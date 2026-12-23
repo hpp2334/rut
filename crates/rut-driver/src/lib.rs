@@ -69,7 +69,7 @@ pub use pack::{Packed, Packer, PackerBuilder};
 pub use program::{Bundle, BundleBuilder, MissWhy, MissingDep, Pkg, PkgBuilder};
 /// The run chain's public face: [`Session`] (`Session::builder()` —
 /// the compose door), [`Compiled`] — the yield, [`RunError`]. The
-/// staged vocabulary ([`rut_compiler::Mounted`], the walk's rows) and
+/// staged vocabulary ([`rut_compiler::StagedPkg`], the walk's rows) and
 /// the engine's faces (the graph, the link pass) answer at
 /// `rut_compiler`'s root — every program composes through the frozen
 /// [`Bundle`] door.

@@ -3,7 +3,7 @@
 //! child at the parent FILE's directory — `src/m/b.rut` (or
 //! `src/m/b/mod.rut`) — never under a directory named after the
 //! parent's mod path (`src/m/a/b/…`). The rule has one home,
-//! `rut_compiler::ModuleMount::child_dir`; each lane's lookup reads it.
+//! `rut_compiler::ModuleEdges::child_dir`; each lane's lookup reads it.
 //!
 //! One pin per lane: the FS walk (green — the reference), the pack
 //! gate, the hand-written source-zip read, and the directory packed to
@@ -173,10 +173,9 @@ fn the_packed_zip_lane_mounts_a_child_beside_a_single_file_parent() {
         let root = proj(if dir_form { "packed-dir" } else { "packed" }, dir_form);
         let bytes = pack_zip(&root.join("proj"), &empty()).expect("pack the source zip");
         let program = rut_driver::Bundle::parse(&bytes).expect("load the source zip");
-        let keys: Vec<&str> = common::pkg_named(&program, "proj")
+        let keys: Vec<String> = common::pkg_named(&program, "proj")
             .children()
-            .keys()
-            .map(String::as_str)
+            .into_keys()
             .collect();
         assert_eq!(keys, vec!["m", "m/a", "m/a/b"], "dir_form={dir_form}");
         assert_eq!(run(program), 1, "dir_form={dir_form}");

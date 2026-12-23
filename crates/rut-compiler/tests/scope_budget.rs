@@ -1,9 +1,9 @@
 //! The scope budget's falsifier (the id law's acceptance pin): a graph
-//! mounting past `MAX_SCOPE` (4095) refuses through the public compile
+//! loading past `MAX_SCOPE` (4095) refuses through the public compile
 //! door with the budget diagnostic naming the ceiling, and produces no
 //! program.
 
-use rut_compiler::{Compiler, Manifest, Mounted, Spec};
+use rut_compiler::{Compiler, Manifest, ModuleSource, Spec, StagedPkg};
 
 #[test]
 fn the_scope_budget_refuses_at_the_sentinel_scope() {
@@ -15,12 +15,13 @@ fn the_scope_budget_refuses_at_the_sentinel_scope() {
         .collect();
     let mut compiler = Compiler::new();
     for (name, spec) in leaf_names.iter().zip(&leaf_specs) {
-        compiler.mount(Mounted {
+        compiler.load(StagedPkg {
             spec: spec.clone(),
-            body: "pub fn f() -> i64 {\n    return 0;\n}\n".to_string(),
-            mods: Default::default(),
+            files: vec![ModuleSource::root(
+                "pub fn f() -> i64 {\n    return 0;\n}\n".to_string(),
+            )],
             manifest: Manifest::lib(name, &[]),
-            mounted_by: None,
+            declared_by: None,
             engine_builtin: false,
         });
     }
@@ -30,12 +31,11 @@ fn the_scope_budget_refuses_at_the_sentinel_scope() {
     }
     let deps: Vec<&str> = leaf_names.iter().map(String::as_str).collect();
     let root = Spec::of("root", 0).expect("a package name");
-    compiler.mount(Mounted {
+    compiler.load(StagedPkg {
         spec: root.clone(),
-        body,
-        mods: Default::default(),
+        files: vec![ModuleSource::root(body)],
         manifest: Manifest::lib("root", &deps),
-        mounted_by: None,
+        declared_by: None,
         engine_builtin: false,
     });
 

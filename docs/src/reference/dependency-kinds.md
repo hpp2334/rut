@@ -154,9 +154,9 @@ works, with current toolchain semantics throughout. Host surfaces,
 concrete-struct libs, and generic owners all deliver the same way,
 because the source is there: a consumer's `JsonArr<Todo>` or
 `decode_json<JsonArr<Todo>>` compiles at the consumer's compile, with
-the generic body owned by the declaring package and materialized from
-that package's source in the same run ([the compilation
-model](compilation-model.md)). The zip is closed: every dep its manifest
+the instantiation emitted beside its owning declaring package in the
+owner's name world from that package's source in the same run ([the
+compilation model](compilation-model.md)). The zip is closed: every dep its manifest
 declares rides embedded, so a json zip carries `strbuild` inside — the
 ordinary closure law, nothing to supply at the consumer's side.
 

@@ -4,7 +4,7 @@
 //! `tests/data/intrinsic_core/src/mod.rut` is a hand-built `builtin`
 //! package mounted straight into the pure compiler
 //! (`rut_compiler::Compiler`) with the engine marker asserted by the
-//! host (`Mounted::engine_builtin` — the pure compiler cannot see
+//! host (`StagedPkg::engine_builtin` — the pure compiler cannot see
 //! bytes, so the marker is the host's assertion there). It is NOT the
 //! embedded tree: the driver's compose door verifies the reserved
 //! name's bytes and would refuse this fixture, so the driver
@@ -19,9 +19,7 @@
 //! - a source literal of the intrinsic type is refused everywhere;
 //! - the export row carries the `Intrinsic` linkage (v36);
 
-use std::collections::BTreeMap;
-
-use rut_compiler::{Compiler, Manifest, Mounted, Spec};
+use rut_compiler::{Compiler, Manifest, ModuleSource, Spec, StagedPkg};
 use rut_ir::ops::Op;
 use rut_ir::types::{FieldVis, TyKind, TY_OPAQUE};
 
@@ -37,13 +35,14 @@ offer fn main() -> i32 { return 0; }\n";
 /// reserved name, and the pure compiler's door is where a host may
 /// assert the marker (the compose door verifies bytes, and this
 /// fixture is not the embedded tree).
-fn engine() -> Mounted {
-    Mounted {
+fn engine() -> StagedPkg {
+    StagedPkg {
         spec: Spec::of("builtin", 7).expect("a package name"),
-        body: include_str!("data/intrinsic_core/src/mod.rut").to_string(),
-        mods: BTreeMap::new(),
+        files: vec![ModuleSource::root(
+            include_str!("data/intrinsic_core/src/mod.rut").to_string(),
+        )],
         manifest: Manifest::lib("builtin", &[]),
-        mounted_by: None,
+        declared_by: None,
         engine_builtin: true,
     }
 }
@@ -51,13 +50,12 @@ fn engine() -> Mounted {
 /// The consumer app — an ordinary package beside the fixture engine
 /// tree (the prelude rides it as the virtual dep; its `use builtin`
 /// head needs no row).
-fn app(src: &str) -> Mounted {
-    Mounted {
+fn app(src: &str) -> StagedPkg {
+    StagedPkg {
         spec: Spec::of("app", 7).expect("a package name"),
-        body: src.to_string(),
-        mods: BTreeMap::new(),
+        files: vec![ModuleSource::root(src.to_string())],
         manifest: Manifest::lib("app", &[]),
-        mounted_by: None,
+        declared_by: None,
         engine_builtin: false,
     }
 }
@@ -65,15 +63,15 @@ fn app(src: &str) -> Mounted {
 /// Compile the consumer over the fixture engine tree.
 fn compiled(src: &str) -> rut_compiler::GraphOutput {
     let mut compiler = Compiler::new();
-    compiler.mount(engine());
-    compiler.mount(app(src));
+    compiler.load(engine());
+    compiler.load(app(src));
     compiler.compile(&Spec::of("app", 7).expect("a package name"))
 }
 
 /// Compile the fixture engine tree alone — the linkage-flag source.
 fn builtin_program() -> rut_ir::program::Program {
     let mut compiler = Compiler::new();
-    compiler.mount(engine());
+    compiler.load(engine());
     let out = compiler.compile(&Spec::of("builtin", 7).expect("a package name"));
     assert!(
         out.diags.is_empty(),

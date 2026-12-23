@@ -2,6 +2,7 @@
 
 use super::method::{member_call_shape, recv_name};
 use crate::pkg::body::*;
+use crate::pkg::state::TypeComposing;
 
 impl<'a, 'b> FnCompiler<'a, 'b> {
     /// `bytes(n)` — a zeroed immutable buffer of `n` octets.
@@ -18,19 +19,19 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             }
             1 => {
                 let t = self.compile_expr(args[0], Some(TY_I32))?;
-                if t != TY_I32 {
-                    self.ctx.err(
+                if t != TY_I32 && !self.placeholder_mentions(t) {
+                    self.build.err(
                         sp,
                         format!(
                             "bytes(n) takes an `i32` length, found `{}`",
-                            self.ctx.type_name(t)
+                            self.types.name(t)
                         ),
                     );
                 }
                 self.code.last_reg()
             }
             _ => {
-                self.ctx.err(sp, "bytes() or bytes(n)");
+                self.build.err(sp, "bytes() or bytes(n)");
                 return Err(());
             }
         };
@@ -64,7 +65,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
     ) -> TcResult<TypeId> {
         // refval-round2: downcast yields `?T` — nil on a mismatch (RFC
         // 0014 amended); the zero-value-on-false `(T, bool)` is gone
-        let nty = self.ctx.mk_opt(want);
+        let nty = TypeComposing::opt(want).intern(self.types, self.names);
         let eq = self.new_reg(TY_BOOL);
         self.emit(
             Op::Holds {
@@ -104,7 +105,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         args: &[ExprRef],
         sp: ModuleFileSpan,
     ) -> TcResult<Option<TypeId>> {
-        match self.ctx.types.kind(rt).clone() {
+        match self.types.table().kind(rt).clone() {
             TyKind::Map { key, val } => {
                 self.compile_map_member(key, val, rreg, name, name_text, args, sp)
             }
@@ -135,13 +136,18 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         // and `has`/`remove`/`len` are raw answers.
         let compile_key = |this: &mut Self, a: ExprRef| -> TcResult<u16> {
             let t = this.compile_expr(a, Some(key))?;
-            if !this.ctx.spells_same(t, key) && !this.ctx.ty_is_err(t) && !this.ctx.ty_is_err(key) {
-                this.ctx.err(
-                    this.ctx.at_any(a.any()),
+            if t != key
+                && !this.types.is_err(t)
+                && !this.types.is_err(key)
+                && !this.placeholder_mentions(t)
+                && !this.placeholder_mentions(key)
+            {
+                this.build.err(
+                    this.at_any(a.any()),
                     format!(
                         "map key is `{}`, found `{}`",
-                        this.ctx.type_name(key),
-                        this.ctx.type_name(t)
+                        this.types.name(key),
+                        this.types.name(t)
                     ),
                 );
             }
@@ -150,7 +156,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         match name {
             sym::PUT => {
                 if args.len() != 2 {
-                    self.ctx.err(sp, "map.put(k, v) takes two arguments");
+                    self.build.err(sp, "map.put(k, v) takes two arguments");
                     return Err(());
                 }
                 let kreg = compile_key(self, args[0])?;
@@ -159,29 +165,31 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                     // the unit map: the value is still checked
                     // as `nil`, but the table stores no column
                     let vt = self.compile_expr(args[1], Some(TY_NIL))?;
-                    if vt != TY_NIL && !self.ctx.ty_is_err(vt) {
-                        self.ctx.err(
-                            self.ctx.at_any(args[1].any()),
-                            format!("map value is `nil`, found `{}`", self.ctx.type_name(vt)),
+                    if vt != TY_NIL && !self.types.is_err(vt) && !self.placeholder_mentions(vt) {
+                        self.build.err(
+                            self.at_any(args[1].any()),
+                            format!("map value is `nil`, found `{}`", self.types.name(vt)),
                         );
                     }
                 } else {
                     let vt = self.compile_expr(args[1], Some(val))?;
-                    if !self.ctx.spells_same(vt, val)
-                        && !self.ctx.ty_is_err(vt)
-                        && !self.ctx.ty_is_err(val)
+                    if vt != val
+                        && !self.types.is_err(vt)
+                        && !self.types.is_err(val)
+                        && !self.placeholder_mentions(vt)
+                        && !self.placeholder_mentions(val)
                     {
-                        self.ctx.err(
-                            self.ctx.at_any(args[1].any()),
+                        self.build.err(
+                            self.at_any(args[1].any()),
                             format!(
                                 "map value is `{}`, found `{}`",
-                                self.ctx.type_name(val),
-                                self.ctx.type_name(vt)
+                                self.types.name(val),
+                                self.types.name(vt)
                             ),
                         );
                     }
                     let vreg = self.code.last_reg();
-                    let opt = self.ctx.mk_opt(val);
+                    let opt = TypeComposing::opt(val).intern(self.types, self.names);
                     let box_reg = self.new_reg(opt);
                     self.emit(
                         Op::MakeOpt {
@@ -211,11 +219,11 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             }
             sym::GET => {
                 if args.len() != 1 {
-                    self.ctx.err(sp, "map.get(k) takes one argument");
+                    self.build.err(sp, "map.get(k) takes one argument");
                     return Err(());
                 }
                 let kreg = compile_key(self, args[0])?;
-                let answer = self.ctx.mk_opt(val);
+                let answer = TypeComposing::opt(val).intern(self.types, self.names);
                 let dst = self.new_reg(answer);
                 {
                     let (argv_off, argc) = self.pool_args(&[kreg]);
@@ -234,7 +242,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             }
             sym::HAS | sym::REMOVE => {
                 if args.len() != 1 {
-                    self.ctx
+                    self.build
                         .err(sp, format!("map.{} takes one argument", name_text));
                     return Err(());
                 }
@@ -262,7 +270,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             }
             sym::LEN => {
                 if !args.is_empty() {
-                    self.ctx.err(sp, "map.len() takes no arguments");
+                    self.build.err(sp, "map.len() takes no arguments");
                     return Err(());
                 }
                 let dst = self.new_reg(TY_I32);
@@ -282,7 +290,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                 Ok(Some(TY_I32))
             }
             _ => {
-                self.ctx.err(
+                self.build.err(
                     sp,
                     format!(
                         "`map<K, V>` has no method `{}` — its members are `put`/`get`/`has`/`remove`/`len` (and the `map<K, V>::new`/`with_capacity` statics)",
@@ -309,14 +317,14 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         if name == sym::SLICE && args.len() == 2 {
             // s.slice(from, to) — an O(1) view
             let ft = self.compile_expr(args[0], Some(TY_I32))?;
-            if ft != TY_I32 {
-                self.ctx.err(sp, "slice(from, to) takes `i32` bounds");
+            if ft != TY_I32 && !self.placeholder_mentions(ft) {
+                self.build.err(sp, "slice(from, to) takes `i32` bounds");
                 return Err(());
             }
             let fr = self.code.last_reg();
             let tt = self.compile_expr(args[1], Some(TY_I32))?;
-            if tt != TY_I32 {
-                self.ctx.err(sp, "slice(from, to) takes `i32` bounds");
+            if tt != TY_I32 && !self.placeholder_mentions(tt) {
+                self.build.err(sp, "slice(from, to) takes `i32` bounds");
                 return Err(());
             }
             let tr = self.code.last_reg();
@@ -347,8 +355,8 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             // codepoint at codepoint index i; out-of-bounds traps
             // (the index is a bug, not data — the `slice` law)
             let it = self.compile_expr(args[0], Some(TY_I32))?;
-            if it != TY_I32 {
-                self.ctx.err(sp, "code_at(i) takes an `i32` index");
+            if it != TY_I32 && !self.placeholder_mentions(it) {
+                self.build.err(sp, "code_at(i) takes an `i32` index");
                 return Err(());
             }
             let ir = self.code.last_reg();
@@ -373,8 +381,8 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             // until the ambient-vocabulary flip; offset cases
             // spell `s.slice(pos, s.len()).starts_with(head)`.
             let ht = self.compile_expr(args[0], Some(TY_STR))?;
-            if ht != TY_STR {
-                self.ctx.err(sp, "starts_with(head) takes a `str` head");
+            if ht != TY_STR && !self.placeholder_mentions(ht) {
+                self.build.err(sp, "starts_with(head) takes a `str` head");
                 return Err(());
             }
             let hr = self.code.last_reg();
@@ -399,8 +407,8 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         // concrete and slot ABIs coincide for ref targets (P1.1),
         // so the raw register crosses as-is (`k.hash()` /
         // `k.hash_eq(..)` in a monomorphized map body, P4)
-        let who = recv_name(self.ctx, recv);
-        self.ctx.err(sp, format!(
+        let who = recv_name(self.pkg_scope, self.module(), recv);
+        self.build.err(sp, format!(
             "`str` has no method `{}` — its members are `len`/`code_at`/`slice`/`starts_with` (the type-methods `str::join`/`str::from_code`; the codec `encode_utf8`/`decode_utf8` are gated free fns; receiver `{who}`)",
             name_text
         ));
@@ -434,14 +442,14 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             // Array-source share (`ArrLen` for live, then
             // `ArrSlice`).
             let ft = self.compile_expr(args[0], Some(TY_I32))?;
-            if ft != TY_I32 {
-                self.ctx.err(sp, "slice(from, to) takes `i32` bounds");
+            if ft != TY_I32 && !self.placeholder_mentions(ft) {
+                self.build.err(sp, "slice(from, to) takes `i32` bounds");
                 return Err(());
             }
             let fr = self.code.last_reg();
             let tt = self.compile_expr(args[1], Some(TY_I32))?;
-            if tt != TY_I32 {
-                self.ctx.err(sp, "slice(from, to) takes `i32` bounds");
+            if tt != TY_I32 && !self.placeholder_mentions(tt) {
+                self.build.err(sp, "slice(from, to) takes `i32` bounds");
                 return Err(());
             }
             let tr = self.code.last_reg();
@@ -479,8 +487,8 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         // a registered trait impl on the ref target dispatches
         // statically on the bare receiver (same law as `str`
         // above — one ABI variant, the raw register crosses)
-        let who = recv_name(self.ctx, recv);
-        self.ctx.err(sp, format!(
+        let who = recv_name(self.pkg_scope, self.module(), recv);
+        self.build.err(sp, format!(
             "`bytes` has no method `{}` — its members are `len`/`slice` (`decode_utf8`/`decode_utf8_lossy` are the gated free fns; `bytes::concat` is the one materializer; receiver `{who}`)",
             name_text
         ));
@@ -513,10 +521,10 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             sym::F64
         };
         let Some(nat) = rut_ir::primitives::float_member(prim_id, name) else {
-            let who = recv_name(self.ctx, recv);
-            self.ctx.err(sp, format!(
+            let who = recv_name(self.pkg_scope, self.module(), recv);
+            self.build.err(sp, format!(
                 "`{}` has no method `{}` — its members are the float math surface: sqrt/floor/ceil/round/trunc/exp/ln/log2/log10/sin/cos/tan/asin/acos/atan/sinh/cosh/tanh/abs/signum/pow/atan2/hypot/copysign/fma/min/max (compiler-lowered; receiver `{who}`)",
-                self.ctx.type_name(rt),
+                self.types.name(rt),
                 name_text
             ));
             return Err(());
@@ -526,27 +534,32 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         // lane — `float_member_args`)
         let want = rut_ir::primitives::float_member_args(nat) as usize;
         if args.len() != want {
-            let call = member_call_shape(self.ctx, name_text, want);
+            let call = member_call_shape(name_text, want);
             let count = match want {
                 0 => "no arguments",
                 1 => "one argument",
                 _ => "two arguments",
             };
-            self.ctx.err(sp, format!("`{call}` takes {count}"));
+            self.build.err(sp, format!("`{call}` takes {count}"));
             return Err(());
         }
         let mut argv = Vec::with_capacity(want);
         for a in args {
             let t = self.compile_expr(*a, Some(rt))?;
-            if !self.ctx.spells_same(t, rt) && !self.ctx.ty_is_err(t) && !self.ctx.ty_is_err(rt) {
-                let call = member_call_shape(self.ctx, name_text, want);
+            if t != rt
+                && !self.types.is_err(t)
+                && !self.types.is_err(rt)
+                && !self.placeholder_mentions(t)
+                && !self.placeholder_mentions(rt)
+            {
+                let call = member_call_shape(name_text, want);
                 let s = if want == 1 { "" } else { "s" };
                 let count = if want == 1 { "one " } else { "two " };
-                self.ctx.err(
-                    self.ctx.at_any(a.any()),
+                self.build.err(
+                    self.at_any(a.any()),
                     format!(
                         "`{call}` takes {count}`{}` argument{s} — the receiver's width",
-                        self.ctx.type_name(rt)
+                        self.types.name(rt)
                     ),
                 );
             }

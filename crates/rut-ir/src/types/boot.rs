@@ -55,10 +55,7 @@ impl TypeTable {
     /// rows.
     pub fn boot() -> TypeTable {
         TypeTable {
-            blocks: vec![Some(Block {
-                rows: boot_rows(),
-                seed: false,
-            })],
+            blocks: vec![Some(Block { rows: boot_rows() })],
             scope: BOOT_SCOPE,
         }
     }
@@ -73,10 +70,7 @@ impl TypeTable {
             if t.blocks.len() < need {
                 t.blocks.resize_with(need, || None);
             }
-            t.blocks[scope as usize] = Some(Block {
-                rows: Vec::new(),
-                seed: false,
-            });
+            t.blocks[scope as usize] = Some(Block { rows: Vec::new() });
         }
         t.scope = scope;
         t

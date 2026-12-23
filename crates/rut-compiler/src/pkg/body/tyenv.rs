@@ -3,7 +3,7 @@
 //! two bound tables the decl's bounds arm. The frame is swapped whole
 //! through doors (`see_as`/`unsee`, `splice_frame`/`restore`); a site
 //! that only resolves a type node under another env hands that env to
-//! the `Ctx` door and swaps nothing.
+//! the resolver door and swaps nothing.
 
 use super::*;
 
@@ -48,7 +48,14 @@ impl TyEnv {
     /// the same two calls the entry's two walks made, in the same
     /// order (the decl's own bounds, then — for a method — the
     /// struct's `requires`).
-    pub(crate) fn new(ctx: &mut Ctx, frame: TyEnvIn) -> TyEnv {
+    pub(crate) fn new(
+        scope: &PkgScope,
+        names: &mut Interner,
+        emit: &mut Emitter<'_>,
+        types: &mut Types,
+        build: &mut Build,
+        frame: TyEnvIn,
+    ) -> TyEnv {
         let mut env = TyEnv {
             ret_ty: TY_NIL,
             self_ty: frame.self_ty,
@@ -62,13 +69,13 @@ impl TyEnv {
             // union-SPELLED bounds register: a trait bound stays
             // admission-only, and its method calls keep resolving per
             // instantiation (the single-trait `K requires Trait` law)
-            if ctx.bound_is_union(b.value) {
+            if types.bound_is_union(scope, b.file, b.value) {
                 env.union_bounds.insert(g.id, *b);
             }
             // a NON-union bound naming an interface arms param ident →
             // interface id, so a member call on a carried instantiation
             // binds through the bound's descriptor
-            let members = ctx.resolve_bound_members(*b, &[]);
+            let members = types.resolve_bound_members(scope, build, names, emit, *b, &[]);
             for m in &members {
                 if let crate::pkg::resolve::BoundMember::Trait(tid) = m {
                     env.iface_bounds.entry(g.id).or_default().push(*tid);
@@ -97,6 +104,16 @@ impl TyEnv {
         &self.subst
     }
 
+    /// Does this body's OWN substitution bind `t` as a value? The
+    /// generic-body check's roots spell their `#<param>` placeholder
+    /// rows here — the one gate a placeholder receiver must pass
+    /// before a stub mints. A hint window's rows (`see_as`'s
+    /// best-effort expected shapes) close before any codegen and are
+    /// in no body's substitution, so they never pass.
+    pub(crate) fn binds(&self, t: TypeId) -> bool {
+        self.subst.iter().any(|(_, v)| *v == t)
+    }
+
     pub(crate) fn current_struct(&self) -> Option<IdentId> {
         self.current_struct
     }
@@ -115,19 +132,26 @@ impl TyEnv {
 
     /// Record (or clear) the union provenance of a freshly bound local:
     /// the declared type NODE spells a union-bounded generic of this
-    /// frame — otherwise the name binds without one.
-    pub(crate) fn note_union_binding(&mut self, ctx: &Ctx, local: IdentId, ty: Option<TyRef>) {
+    /// frame — otherwise the name binds without one. `m` is the file
+    /// the binding's annotation was written in.
+    pub(crate) fn note_union_binding(
+        &mut self,
+        scope: &PkgScope,
+        m: ModuleId,
+        local: IdentId,
+        ty: Option<TyRef>,
+    ) {
         match ty {
             Some(tn) => match tn {
                 TyRef::Path(th)
-                    if th.get(ctx.ast()).segs.len() == 1
-                        && th.get(ctx.ast()).segs[0].generics.is_empty()
+                    if th.get(scope.ast(m)).segs.len() == 1
+                        && th.get(scope.ast(m)).segs[0].generics.is_empty()
                         && self
                             .union_bounds
-                            .contains_key(&th.get(ctx.ast()).segs[0].name.ident) =>
+                            .contains_key(&th.get(scope.ast(m)).segs[0].name.ident) =>
                 {
                     self.union_syms
-                        .insert(local, th.get(ctx.ast()).segs[0].name.ident);
+                        .insert(local, th.get(scope.ast(m)).segs[0].name.ident);
                 }
                 _ => {
                     self.union_syms.remove(&local);
@@ -146,20 +170,21 @@ impl TyEnv {
     /// union law.
     pub(crate) fn arm_union_bounds(
         &mut self,
-        ctx: &Ctx,
+        scope: &PkgScope,
+        types: &Types,
         bounds: &[(rut_ir::Name, InFile<TyRef>)],
         struct_name: Option<IdentId>,
     ) {
         for (g, b) in bounds {
-            if ctx.bound_is_union(b.value) {
+            if types.bound_is_union(scope, b.file, b.value) {
                 self.union_bounds.insert(g.id, *b);
             }
         }
         if let Some(cn) = struct_name {
-            if let Some(d) = ctx.find_data(cn) {
+            if let Some(d) = scope.find_data(cn) {
                 let rs = d.requires.clone();
                 for (g, b) in rs {
-                    if ctx.bound_is_union(b.value) {
+                    if types.bound_is_union(scope, b.file, b.value) {
                         self.union_bounds.insert(g.id, b);
                     }
                 }
@@ -215,7 +240,8 @@ impl TyEnv {
     /// preserved byte for byte (the armed interface table is today's law).
     pub(crate) fn splice_frame(
         &mut self,
-        ctx: &mut Ctx,
+        scope: &PkgScope,
+        types: &mut Types,
         subst: Vec<(rut_ir::Name, TypeId)>,
         ret_ty: TypeId,
         bounds: &[(rut_ir::Name, InFile<TyRef>)],
@@ -232,7 +258,7 @@ impl TyEnv {
         self.self_ty = None;
         self.current_struct = None;
         self.ret_ty = ret_ty;
-        self.arm_union_bounds(ctx, bounds, None);
+        self.arm_union_bounds(scope, types, bounds, None);
         caller
     }
 
@@ -252,12 +278,12 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
     /// This is the only door a `?T → T` peel may demand through: the
     /// assert (`e!`) is the ONE spelling, `deref_one` its ONE emission.
     pub(crate) fn demand_assert(&mut self, ty: TypeId, sp: ModuleFileSpan) -> TcResult<()> {
-        if let TyKind::Opt { .. } = self.ctx.types.kind(ty) {
-            self.ctx.err(
+        if let TyKind::Opt { .. } = self.types.table().kind(ty) {
+            self.build.err(
                 sp,
                 format!(
                     "`{}` derefs only through `!` — spell the assert (`v!`)",
-                    self.ctx.type_name(ty)
+                    self.types.name(ty)
                 ),
             );
             return Err(());
@@ -280,10 +306,10 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         reg: u16,
         sp: ModuleFileSpan,
     ) -> TcResult<(TypeId, u16)> {
-        match self.ctx.types.kind(ty).clone() {
+        match self.types.table().kind(ty).clone() {
             TyKind::Opt { elem } => {
                 let d = self.new_reg(elem);
-                let repr = self.ctx.types.repr_of(elem);
+                let repr = self.types.table().repr_of(elem);
                 self.emit(
                     Op::GetF {
                         dst: d,
@@ -296,12 +322,19 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                 Ok((elem, d))
             }
             _ => {
-                if !self.ctx.ty_is_err(ty) {
-                    self.ctx.err(
+                // the check's placeholder world: peeling a `#<param>`
+                // value defers to the instantiating compile
+                if self.placeholder_head(ty) {
+                    let d = self.new_reg(ty);
+                    self.emit(Op::ConstRaw { dst: d, bits: 0 }, sp);
+                    return Ok((ty, d));
+                }
+                if !self.types.is_err(ty) {
+                    self.build.err(
                         sp,
                         format!(
                             "`!` asserts non-nil — `{}` has no `?` to peel",
-                            self.ctx.type_name(ty)
+                            self.types.name(ty)
                         ),
                     );
                 }
@@ -316,7 +349,18 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         // method bodies. The signature door remembers (the
         // one-resolution law) — a body reads what the box question or
         // a call site already resolved.
-        self.ctx
-            .resolve_sig_ty(node, self.env.subst(), self.env.self_ty())
+        let module = self.module();
+        let subst = self.env.subst().to_vec();
+        let self_ty = self.env.self_ty();
+        self.types.resolve(
+            self.build,
+            self.pkg_scope,
+            self.names,
+            self.emit,
+            module,
+            node,
+            &subst,
+            self_ty,
+        )
     }
 }

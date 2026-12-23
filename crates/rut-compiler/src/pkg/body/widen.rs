@@ -3,21 +3,45 @@
 use super::*;
 
 impl<'a, 'b> FnCompiler<'a, 'b> {
+    /// Does `t` mention a `#<param>` placeholder row — the generic-body
+    /// check's unknown concrete type? A verdict that compares such a
+    /// type with another defers to the instantiating compile, where the
+    /// substitution is concrete.
+    pub(crate) fn placeholder_mentions(&self, t: TypeId) -> bool {
+        self.types.mentions_placeholder(t)
+    }
+
+    /// Is `t` ITSELF a `#<param>` placeholder row — its concrete kind
+    /// unknown until an instantiating compile? A verdict that inspects
+    /// the type's kind defers there.
+    pub(crate) fn placeholder_head(&self, t: TypeId) -> bool {
+        self.types.is_placeholder(t)
+    }
+
+    /// The quiet-audit + placeholder deferral of a type-agreement
+    /// verdict: a poison side (`<err>`, already diagnosed) or a
+    /// placeholder-mentioning side (the instantiating compile settles
+    /// it) skips the diagnostic.
+    pub(crate) fn verdict_deferred(&self, a: TypeId, b: TypeId) -> bool {
+        self.types.is_err(a)
+            || self.types.is_err(b)
+            || self.placeholder_mentions(a)
+            || self.placeholder_mentions(b)
+    }
+
+    /// A deferred check value of type `t` — a fresh register holding a
+    /// placeholder constant; the check's scratch code never ships.
+    pub(crate) fn defer_value(&mut self, t: TypeId, sp: ModuleFileSpan) -> TypeId {
+        let dst = self.new_reg(t);
+        self.emit(Op::ConstRaw { dst, bits: 0 }, sp);
+        t
+    }
+
     /// Implicit widening — exact > interface-typed when the concrete
     /// type's DECLARATION names the interface (the head clause). The
     /// boundary reads the declaration, never re-searches the member set;
     /// the admitted pair records the itable fill demand. Same-type
     /// always widens.
-    /// Are `a` and `b` both `#<param>` placeholder rows of the same
-    /// parameter? (The template law's identity — see `widens`.)
-    pub(crate) fn same_template_row(&self, a: TypeId, b: TypeId) -> bool {
-        a != b
-            && matches!(
-                (self.ctx.types.kind(a), self.ctx.types.kind(b)),
-                (TyKind::Param { name: na }, TyKind::Param { name: nb }) if na.id == nb.id
-            )
-    }
-
     pub(crate) fn widens(&mut self, from: TypeId, to: TypeId) -> bool {
         if from == to {
             return true;
@@ -27,39 +51,46 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         // on the diag list — the poison widens from and to anything,
         // so the failure diagnoses once instead of cascading a false
         // mismatch at every boundary it touches
-        if matches!(self.ctx.types.kind(from), TyKind::Err)
-            || matches!(self.ctx.types.kind(to), TyKind::Err)
+        if matches!(self.types.table().kind(from), TyKind::Err)
+            || matches!(self.types.table().kind(to), TyKind::Err)
         {
             return true;
         }
-        // the template law (v22): two `#<param>` placeholder rows of the
-        // same spelling are ONE parameter — the template window's compile
-        // resolves the same generic through several envs, and equal
-        // spellings dedup to one row unless an env minted its own; the
-        // placeholder's identity IS its name
-        if self.same_template_row(from, to) {
+        // the generic-body check compiles a body ONCE against its
+        // `#<param>` placeholder rows: a compatibility verdict about a
+        // placeholder-mentioning type defers to the instantiating
+        // compile (every concrete instantiation compiles the body with
+        // the concrete substitution)
+        if self.placeholder_mentions(from) || self.placeholder_mentions(to) {
             return true;
         }
-        // mirrors of one owner-anchored instantiation unify at link —
-        // the checker treats the keys as the identity they compile to
-        if self.ctx.same_instantiation(from, to) || self.ctx.spells_same(from, to) {
-            return true;
-        }
-        // equal TUPLE shapes are one shape: a dep export row and
-        // the consumer's own annotation may be minted in different scope
-        // blocks (and a carried export row may be NAME-ONLY — its field
-        // list did not cross). The tuple's spelling — its element types
-        // in order — is the identity, exactly as the link's layout law
-        // speaks it.
-        if self.ctx.is_tuple_ty(from) && self.tuple_widenable(from, to) {
-            return true;
-        }
-        if let TyKind::IfaceObj { iface_id, .. } = self.ctx.types.kind(to).clone() {
-            if self.ctx.declares_impl(from, iface_id) {
+        if let TyKind::IfaceObj { iface_id, .. } = self.types.table().kind(to).clone() {
+            // a BOUND parameter implements its bound — the declaration's
+            // own `requires` is the proof (the generic-body check
+            // compiles the body against the `#<param>` rows, and the
+            // concrete call sites re-prove the bound at their
+            // admission)
+            if let TyKind::Param { name } = self.types.table().kind(from) {
+                if self
+                    .env
+                    .ifaces_of(name.id)
+                    .is_some_and(|b| b.contains(&iface_id))
+                {
+                    return true;
+                }
+            }
+            if self.types.declares_impl(
+                self.build,
+                self.pkg_scope,
+                self.names,
+                self.emit,
+                from,
+                iface_id,
+            ) {
                 return true;
             }
-            let msg = self.ctx.impl_refusal(from, iface_id);
-            self.ctx.err(
+            let msg = self.types.impl_refusal(self.pkg_scope, from, iface_id);
+            self.build.err(
                 self.flow
                     .span()
                     .range(self.flow.span().value.lo, self.flow.span().value.lo),
@@ -68,43 +99,6 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             return false;
         }
         false
-    }
-
-    /// A tuple (or an optional-wrapped tuple) widens when each field has
-    /// the SAME spelling: equality by structure (a carried row may be
-    /// NAME-ONLY) and nested / `?`-wrapped tuples recurse. There is NO
-    /// implicit `T -> ?T` step INSIDE a tuple's fields — tuple fields are
-    /// stored raw, and the slot-coercion lane emits no element-wise
-    /// `MakeOpt`; `?T -> T` is the explicit-assert law's (`!`) in any
-    /// case. The `Opt`-to-`Opt` arm recurses only because both sides
-    /// already carry the optionality.
-    fn tuple_widenable(&self, from: TypeId, to: TypeId) -> bool {
-        if from == to || self.ctx.spells_same(from, to) {
-            return true;
-        }
-        if self.ctx.name_only_same(from, to) {
-            return true;
-        }
-        match (
-            self.ctx.types.kind(from).clone(),
-            self.ctx.types.kind(to).clone(),
-        ) {
-            (TyKind::Opt { elem: a }, TyKind::Opt { elem: b }) => self.tuple_widenable(a, b),
-            // NO per-element (or outer) implicit `T -> ?T` step for
-            // tuples: the slot-coercion lane has no element-wise
-            // `MakeOpt` codegen, so accepting it would hand the VM a
-            // plain cell where an optional box is expected. The tuple
-            // widens only with identical element spellings (equal-shape
-            // unification and the name-only carry still apply).
-            (TyKind::Struct { fields: a }, TyKind::Struct { fields: b })
-                if self.ctx.is_tuple_ty(from) && self.ctx.is_tuple_ty(to) && a.len() == b.len() =>
-            {
-                a.iter()
-                    .zip(b.iter())
-                    .all(|(x, y)| self.tuple_widenable(x.ty, y.ty))
-            }
-            _ => false,
-        }
     }
 
     /// The value-position widening: [`Self::widens`] plus the
@@ -147,26 +141,26 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         // the poison law (see `widens`): one honest failure, never a
         // cascade — checked before the boxed pass so a poison side
         // never runs a satisfaction check of its own
-        if matches!(self.ctx.types.kind(from), TyKind::Err)
-            || matches!(self.ctx.types.kind(to), TyKind::Err)
+        if matches!(self.types.table().kind(from), TyKind::Err)
+            || matches!(self.types.table().kind(to), TyKind::Err)
         {
             return true;
         }
-        if self.same_template_row(from, to) {
+        // the check's placeholder world: a compatibility verdict about a
+        // placeholder-mentioning type defers to the instantiating
+        // compile
+        if self.placeholder_mentions(from) || self.placeholder_mentions(to) {
             return true;
         }
-        if self.ctx.same_instantiation(from, to) || self.ctx.spells_same(from, to) {
-            return true;
-        }
-        if matches!(self.ctx.types.kind(from), TyKind::IfaceObj { .. }) {
-            if matches!(self.ctx.types.kind(to), TyKind::IfaceObj { .. }) {
+        if matches!(self.types.table().kind(from), TyKind::IfaceObj { .. }) {
+            if matches!(self.types.table().kind(to), TyKind::IfaceObj { .. }) {
                 if let TyKind::IfaceObj {
                     iface_id: from_if, ..
-                } = self.ctx.types.kind(from).clone()
+                } = self.types.table().kind(from).clone()
                 {
                     if let TyKind::IfaceObj {
                         iface_id: to_if, ..
-                    } = self.ctx.types.kind(to).clone()
+                    } = self.types.table().kind(to).clone()
                     {
                         if from_if != to_if {
                             return self.widen_boxed(from, to_if, origins);
@@ -198,21 +192,29 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             .span()
             .range(self.flow.span().value.lo, self.flow.span().value.lo);
         if origins.is_empty() {
-            self.ctx.err(sp, format!(
+            self.build.err(sp, format!(
                 "`{}` does not implement `{}` — the value's concrete origin is untracked (the origin law)",
-                self.ctx.type_name(from),
-                self.ctx.iface_display(to_if),
+                self.types.name(from),
+                self.types.iface_display(self.pkg_scope, to_if),
             ));
             return false;
         }
         let mut first_err: Option<String> = None;
         for &origin in &origins {
-            if !self.ctx.declares_impl(origin, to_if) && first_err.is_none() {
-                first_err = Some(self.ctx.impl_refusal(origin, to_if));
+            if !self.types.declares_impl(
+                self.build,
+                self.pkg_scope,
+                self.names,
+                self.emit,
+                origin,
+                to_if,
+            ) && first_err.is_none()
+            {
+                first_err = Some(self.types.impl_refusal(self.pkg_scope, origin, to_if));
             }
         }
         if let Some(msg) = first_err {
-            self.ctx.err(sp, msg);
+            self.build.err(sp, msg);
             return false;
         }
         // no fill demand here — the declared-fill table is complete at
@@ -225,17 +227,10 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
     /// path carries its binding's origins; anything else is untracked.
     pub(super) fn origins_of_expr(&self, node: ExprRef) -> Vec<TypeId> {
         match node {
-            ExprRef::Path(ph) if ph.get(self.ctx.ast()).segs.len() == 1 => self
-                .scope
-                .origins_of(ph.get(self.ctx.ast()).segs[0].name.ident),
+            ExprRef::Path(ph) if ph.get(self.ast()).segs.len() == 1 => self
+                .fn_scope
+                .origins_of(ph.get(self.ast()).segs[0].name.ident),
             _ => Vec::new(),
         }
-    }
-
-    /// Identity-sensitive type equality for the assignment checks: the
-    /// ordinary id compare, plus the owner-anchored mirrors (distinct
-    /// ids pre-link, one row at link).
-    pub(crate) fn same_ty(&self, a: TypeId, b: TypeId) -> bool {
-        self.ctx.same_instantiation(a, b)
     }
 }

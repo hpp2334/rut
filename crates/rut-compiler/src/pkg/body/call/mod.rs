@@ -9,6 +9,7 @@ mod free;
 mod inline;
 mod method;
 mod path;
+mod placeholder;
 mod qualified;
 mod r#static;
 mod trait_static;

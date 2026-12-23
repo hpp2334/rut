@@ -1,6 +1,6 @@
 use super::kind::{RutType, TyKind};
 use super::prim::{ElemRepr, Repr, TypeId};
-use crate::id::ScopeId;
+use crate::id::{ScopeId, BOOT_SCOPE};
 use crate::sym::{self, IdentId};
 
 /// The boot block's row count: the shared boot ids are positional and
@@ -14,9 +14,6 @@ pub const BOOT_LEN: u32 = 30;
 #[derive(Clone, Debug, PartialEq)]
 pub struct Block {
     pub rows: Vec<RutType>,
-    /// seed rows staged for a recompile request — intern's dedup skips
-    /// them (the link claim unifies equal rows)
-    pub seed: bool,
 }
 
 /// The type table as scope blocks — the one layout from checker to wire
@@ -131,21 +128,13 @@ impl TypeTable {
     /// Structural interning for anonymous instantiations (`Box<T>`,
     /// `fn(..)`, tuples): identity is `(name.id, inst, kind)` — names
     /// compare by id (`Name`'s eq IS the id compare) plus the mirror's
-    /// base/args and the kind. Dedup scans the mounted NON-seed blocks
-    /// (scope order then local order) and a hit returns the row's own
-    /// spelling
-    /// `TypeId::pack(scope, local)`; seed blocks are skipped — their
-    /// rows are the requester's (a recompile request's staged rows),
-    /// and an anonymous family's equal rows ACROSS units are unified
-    /// by the link — the family-claim law, the same claim table the
-    /// mirrors feed. A miss appends to the OWN block: rows always land
-    /// in a block.
+    /// base/args and the kind. Dedup scans the mounted blocks (scope
+    /// order then local order) and a hit returns the row's own spelling
+    /// `TypeId::pack(scope, local)`. A miss appends to the OWN block:
+    /// rows always land in a block.
     pub fn intern(&mut self, ty: RutType) -> TypeId {
         for (s, block) in self.blocks.iter().enumerate() {
             let Some(b) = block else { continue };
-            if b.seed {
-                continue;
-            }
             for (l, row) in b.rows.iter().enumerate() {
                 if row.name.id == ty.name.id && row.inst == ty.inst && row.kind == ty.kind {
                     return TypeId::pack(s as ScopeId, l as u32);
@@ -223,31 +212,127 @@ impl TypeTable {
             if self.blocks.len() <= i {
                 self.blocks.resize_with(i + 1, || None);
             }
-            self.blocks[i] = Some(Block { rows, seed: false });
+            self.blocks[i] = Some(Block { rows });
         }
     }
 
-    /// The seed rows a RECOMPILE request stages: rows spelled in the
-    /// requester's ids, mounted as seed blocks so every old id resolves
-    /// (the requester's rows must read during the reseed) while
-    /// [`Self::intern`]'s dedup skips them — an equal row mints fresh
-    /// into the own block, and the link claim unifies the pair. A scope
-    /// already mounted keeps its block (the same one-block-per-scope law
-    /// as [`Self::use_block`]): a seed run is the SPARSE closure of the
-    /// requested arguments, and where a full block stands the sparse run
-    /// is never needed — every block carried under a scope re-ships that
-    /// unit's exports verbatim.
-    pub fn use_seed_rows(&mut self, blocks: Vec<(ScopeId, Vec<RutType>)>) {
-        for (s, rows) in blocks {
-            let i = s as usize;
-            if i < self.blocks.len() && self.blocks[i].is_some() {
+    /// The crossing door (Law 5): the one way rows enter a table that
+    /// already has rows. An owned row is placed at `(scope, local)`; a
+    /// block the table already holds grows by it, and only when the rows
+    /// it holds are a prefix of the arriving ones. An anonymous row
+    /// (`is_anonymous_family_tag`, and an interface object) goes through
+    /// [`Self::intern`], and its id enters the translation. The rows
+    /// placed with it are rewritten through the translation by the
+    /// receiving table's own row rewrite. Answers the old-id → new-id
+    /// translation of every anonymous row that crossed.
+    pub fn take_in(
+        &mut self,
+        blocks: Vec<(ScopeId, Vec<RutType>)>,
+    ) -> std::collections::HashMap<TypeId, TypeId> {
+        use crate::program::is_anonymous_family_tag;
+        use crate::types::TyKind;
+        let anon = |row: &RutType| {
+            is_anonymous_family_tag(row.name.id) || matches!(row.kind, TyKind::IfaceObj { .. })
+        };
+        let mut sender: std::collections::HashMap<TypeId, RutType> =
+            std::collections::HashMap::new();
+        for (s, rows) in &blocks {
+            if *s == BOOT_SCOPE {
                 continue;
             }
-            if self.blocks.len() <= i {
+            for (l, row) in rows.iter().enumerate() {
+                sender.insert(TypeId::pack(*s, l as u32), row.clone());
+            }
+        }
+        let mut trans: std::collections::HashMap<TypeId, TypeId> = std::collections::HashMap::new();
+        for (s, rows) in &blocks {
+            if *s == BOOT_SCOPE {
+                continue;
+            }
+            for (l, row) in rows.iter().enumerate() {
+                let old = TypeId::pack(*s, l as u32);
+                if !anon(row) || trans.contains_key(&old) {
+                    continue;
+                }
+                // an existing row at the same address that is the very
+                // row the block already holds stays put — first writer
+                // wins, and the old id stays its own translation
+                if let Some(existing) = self.try_type_at(old) {
+                    if existing == row {
+                        trans.insert(old, old);
+                        continue;
+                    }
+                }
+                let mapped =
+                    rewrite_row(row, &mut |t| remap_id(self, t, &sender, &mut trans, &anon));
+                let new = self.intern(mapped);
+                trans.insert(old, new);
+            }
+        }
+        for (s, rows) in &blocks {
+            if *s == BOOT_SCOPE {
+                continue;
+            }
+            let mut mapped_rows: Vec<RutType> = Vec::with_capacity(rows.len());
+            for (l, row) in rows.iter().enumerate() {
+                let old = TypeId::pack(*s, l as u32);
+                if anon(row) {
+                    let keep = trans.get(&old).copied() == Some(old)
+                        && self
+                            .try_type_at(old)
+                            .is_some_and(|existing| existing == row);
+                    if keep {
+                        mapped_rows.push(self.type_at(old).clone());
+                    } else {
+                        // the anonymous row lives in the receiver's own
+                        // block now; its old address carries a nil shell
+                        mapped_rows.push(RutType {
+                            name: crate::sym::Name::new(crate::sym::NIL, "nil"),
+                            inst: None,
+                            kind: TyKind::Nil,
+                        });
+                    }
+                } else {
+                    mapped_rows.push(rewrite_row(row, &mut |t| {
+                        remap_id(self, t, &sender, &mut trans, &anon)
+                    }));
+                }
+            }
+            let i = *s as usize;
+            if i >= self.blocks.len() {
                 self.blocks.resize_with(i + 1, || None);
             }
-            self.blocks[i] = Some(Block { rows, seed: true });
+            match &mut self.blocks[i] {
+                None => {
+                    self.blocks[i] = Some(Block { rows: mapped_rows });
+                }
+                Some(existing) => {
+                    // The arriving block is the same scope's rows from the
+                    // live sender: it may have grown, and its rows may have
+                    // filled in place since an earlier crossing (a generic
+                    // template's field shells). The held rows are a prefix
+                    // when their row identities line up; refresh them from
+                    // the arriving block and append the new tail. A block
+                    // whose row identities diverge keeps the first writer,
+                    // as `use_block` does.
+                    let aligns = existing.rows.len() <= mapped_rows.len()
+                        && existing
+                            .rows
+                            .iter()
+                            .zip(mapped_rows.iter())
+                            .all(|(a, b)| row_grows(a, b));
+                    if aligns {
+                        for (k, row) in mapped_rows.iter().take(existing.rows.len()).enumerate() {
+                            existing.rows[k] = row.clone();
+                        }
+                        existing
+                            .rows
+                            .extend(mapped_rows[existing.rows.len()..].iter().cloned());
+                    }
+                }
+            }
         }
+        trans
     }
 
     /// The id of the FIRST row named `name` (the engine singleton
@@ -312,5 +397,128 @@ impl TypeTable {
             TyKind::AsyncFrame { .. } => false,
             _ => false,
         }
+    }
+}
+
+/// Is `new` a grown form of `old` — the same row identity with a
+/// field/member list that only extended (an empty shell filled in, a
+/// frame given its later fields)? A row that changed in any other way
+/// diverges, and the crossing door's first writer wins.
+fn row_grows(old: &RutType, new: &RutType) -> bool {
+    if old.name.id != new.name.id || old.inst != new.inst {
+        return false;
+    }
+    match (&old.kind, &new.kind) {
+        (TyKind::Struct { fields: a }, TyKind::Struct { fields: b }) => {
+            a.len() <= b.len() && a[..] == b[..a.len()]
+        }
+        (
+            TyKind::AsyncFrame {
+                fields: a,
+                host: ha,
+            },
+            TyKind::AsyncFrame {
+                fields: b,
+                host: hb,
+            },
+        ) => ha == hb && a.len() <= b.len() && a[..] == b[..a.len()],
+        (TyKind::Enum { members: a }, TyKind::Enum { members: b }) => {
+            a.len() <= b.len() && a[..] == b[..a.len()]
+        }
+        _ => old.kind == new.kind,
+    }
+}
+
+fn remap_id(
+    table: &mut TypeTable,
+    old: TypeId,
+    sender: &std::collections::HashMap<TypeId, RutType>,
+    trans: &mut std::collections::HashMap<TypeId, TypeId>,
+    anon: &impl Fn(&RutType) -> bool,
+) -> TypeId {
+    if old.scope_id() == BOOT_SCOPE {
+        return old;
+    }
+    if let Some(&new) = trans.get(&old) {
+        return new;
+    }
+    let Some(row) = sender.get(&old) else {
+        return old;
+    };
+    if !anon(row) {
+        return old;
+    }
+    let mapped = rewrite_row(row, &mut |t| remap_id(table, t, sender, trans, anon));
+    let new = table.intern(mapped);
+    trans.insert(old, new);
+    new
+}
+
+fn rewrite_row(row: &RutType, f: &mut impl FnMut(TypeId) -> TypeId) -> RutType {
+    RutType {
+        name: row.name.clone(),
+        inst: row.inst.as_ref().map(|inst| crate::types::Inst {
+            base: f(inst.base),
+            args: inst.args.iter().map(|&a| f(a)).collect(),
+        }),
+        kind: rewrite_kind(&row.kind, f),
+    }
+}
+
+fn rewrite_kind(kind: &TyKind, f: &mut impl FnMut(TypeId) -> TypeId) -> TyKind {
+    use crate::types::{FieldInfo, TyKind};
+    match kind {
+        TyKind::Nil
+        | TyKind::Prim(_)
+        | TyKind::Str
+        | TyKind::Bytes
+        | TyKind::Opaque
+        | TyKind::Err => kind.clone(),
+        TyKind::Array { elem } => TyKind::Array { elem: f(*elem) },
+        TyKind::Map { key, val } => TyKind::Map {
+            key: f(*key),
+            val: f(*val),
+        },
+        TyKind::Opt { elem } => TyKind::Opt { elem: f(*elem) },
+        TyKind::Enum { members } => TyKind::Enum {
+            members: members.clone(),
+        },
+        TyKind::Param { name } => TyKind::Param { name: name.clone() },
+        TyKind::Struct { fields } => TyKind::Struct {
+            fields: fields
+                .iter()
+                .map(|field| FieldInfo {
+                    name: field.name.clone(),
+                    ty: f(field.ty),
+                    vis: field.vis,
+                    is_const: field.is_const,
+                })
+                .collect(),
+        },
+        TyKind::AsyncFrame { fields, host } => TyKind::AsyncFrame {
+            fields: fields
+                .iter()
+                .map(|field| FieldInfo {
+                    name: field.name.clone(),
+                    ty: f(field.ty),
+                    vis: field.vis,
+                    is_const: field.is_const,
+                })
+                .collect(),
+            host: *host,
+        },
+        TyKind::IfaceObj {
+            iface_id,
+            base,
+            args,
+        } => TyKind::IfaceObj {
+            iface_id: *iface_id,
+            base: *base,
+            args: args.iter().map(|&a| f(a)).collect(),
+        },
+        TyKind::Fn { params, ret } => TyKind::Fn {
+            params: params.iter().map(|&p| f(p)).collect(),
+            ret: f(*ret),
+        },
     }
 }

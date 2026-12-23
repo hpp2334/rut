@@ -15,27 +15,37 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         let _ = node;
         // fn-typed local call: `f(x)` where f is a param/local of fn type
         if let ExprRef::Path(cph) = callee {
-            let segs = cph.get(self.ctx.ast()).segs.clone();
-            if segs.len() == 1 && self.scope.lookup(segs[0].name.ident).is_some() {
+            let segs = cph.get(self.ast()).segs.clone();
+            if segs.len() == 1 && self.fn_scope.lookup(segs[0].name.ident).is_some() {
                 let ft = self.compile_expr(callee, None)?;
                 // the callee never peels: `f(x)` on a `?fn` demands
                 // the assert (`f!(x)`) — the erased-program lane
                 // spells it at the call
                 self.demand_assert(ft, sp)?;
-                match self.ctx.types.kind(ft).clone() {
+                // the check's placeholder world: calling a `#<param>`
+                // value defers to the instantiating compile
+                if self.placeholder_head(ft) {
+                    for a in &args {
+                        let _ = self.compile_expr(*a, None)?;
+                    }
+                    let dst = self.new_reg(ft);
+                    self.emit(Op::ConstRaw { dst, bits: 0 }, sp);
+                    return Ok(ft);
+                }
+                match self.types.table().kind(ft).clone() {
                     TyKind::Fn { .. } => {
                         let freg = self.code.last_reg();
                         return self.finish_call_fn(freg, args, expected, sp);
                     }
-                    _ if self.ctx.ty_is_err(ft) => {
+                    _ if self.types.is_err(ft) => {
                         // the quiet-audit law: a poison-typed callee
                         // calls nothing and diagnoses nothing — the
                         // failed annotation already diagnosed
                         return Err(());
                     }
                     _ => {
-                        self.ctx
-                            .err(sp, format!("`{}` is not callable", self.ctx.type_name(ft)));
+                        self.build
+                            .err(sp, format!("`{}` is not callable", self.types.name(ft)));
                         return Err(());
                     }
                 }
@@ -46,19 +56,29 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         // law: a `?fn` callee demands the assert (`f!(x)`)
         let ft = self.compile_expr(callee, None)?;
         self.demand_assert(ft, sp)?;
-        match self.ctx.types.kind(ft).clone() {
+        // the check's placeholder world: calling a `#<param>` value
+        // defers to the instantiating compile
+        if self.placeholder_head(ft) {
+            for a in &args {
+                let _ = self.compile_expr(*a, None)?;
+            }
+            let dst = self.new_reg(ft);
+            self.emit(Op::ConstRaw { dst, bits: 0 }, sp);
+            return Ok(ft);
+        }
+        match self.types.table().kind(ft).clone() {
             TyKind::Fn { .. } => {
                 let freg = self.code.last_reg();
                 self.finish_call_fn(freg, args, expected, sp)
             }
-            _ if self.ctx.ty_is_err(ft) => {
+            _ if self.types.is_err(ft) => {
                 // the quiet-audit law: a poison-typed callee is silent
                 // (see the local arm above)
                 Err(())
             }
             _ => {
-                self.ctx
-                    .err(sp, format!("`{}` is not callable", self.ctx.type_name(ft)));
+                self.build
+                    .err(sp, format!("`{}` is not callable", self.types.name(ft)));
                 Err(())
             }
         }
@@ -71,21 +91,21 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         _expected: Option<TypeId>,
         sp: ModuleFileSpan,
     ) -> TcResult<TypeId> {
-        let (ptys, ret) = match self.ctx.types.kind(self.code.ty_of(freg)).clone() {
+        let (ptys, ret) = match self.types.table().kind(self.code.ty_of(freg)).clone() {
             TyKind::Fn { params, ret } => (params, ret),
             TyKind::Err => {
                 // the quiet-audit law: a poison-typed fn value is silent
                 return Err(());
             }
             _ => {
-                self.ctx.err(sp, "not a function value");
+                self.build.err(sp, "not a function value");
                 return Err(());
             }
         };
         // trailing captures are not callable args
         let declared = ptys.len();
         if args.len() != declared {
-            self.ctx.err(
+            self.build.err(
                 sp,
                 format!("call arity: {} args for {} params", args.len(), declared),
             );
@@ -95,13 +115,13 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         for (i, a) in args.iter().enumerate() {
             let t = self.compile_expr(*a, Some(ptys[i]))?;
             if !self.widens_val(*a, t, ptys[i]) {
-                self.ctx.err(
-                    self.ctx.at_any(a.any()),
+                self.build.err(
+                    self.at_any(a.any()),
                     format!(
                         "argument {} is `{}`, `{}` expected",
                         i + 1,
-                        self.ctx.type_name(t),
-                        self.ctx.type_name(ptys[i])
+                        self.types.name(t),
+                        self.types.name(ptys[i])
                     ),
                 );
             }

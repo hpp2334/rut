@@ -16,8 +16,7 @@ use rut_ir::ops::Op;
 use rut_ir::program::{
     AsyncKind, AsyncRow, ConstVal, ExportedConst, ExportedFn, ExportedGenericFn, ExportedIface,
     ExportedInherent, ExportedMethod, ExportedType, FuncCode, IfaceDesc, IfaceMethod, InstFn,
-    InstFnKind, InstTy, Linkage, ModuleExports, Program, TemplateKind, TemplateRow, TemplateStub,
-    TypeSite, MARKER_NONE,
+    InstFnKind, Linkage, ModuleExports, Program, TypeSite, MARKER_NONE,
 };
 use rut_ir::types::{Block, FieldInfo, FieldVis, Inst, RutType, TyKind, TypeId, TypeTable, TY_I32};
 use rut_ir::{Interner, Name};
@@ -56,10 +55,7 @@ fn all_sites() -> BTreeSet<TypeSite> {
         TypeSite::Consts,
         TypeSite::Funcs,
         TypeSite::FuncsCode,
-        TypeSite::InstTypes,
         TypeSite::InstFns,
-        TypeSite::Templates,
-        TypeSite::TemplateStubs,
     ]
     .into_iter()
     .collect()
@@ -329,13 +325,7 @@ fn the_walk_visits_every_type_id_a_program_carries() {
             }],
         },
         types: TypeTable {
-            blocks: vec![
-                None,
-                Some(Block {
-                    rows: mounted,
-                    seed: false,
-                }),
-            ],
+            blocks: vec![None, Some(Block { rows: mounted })],
             scope: 1,
         },
         ifaces: vec![IfaceDesc {
@@ -381,12 +371,6 @@ fn the_walk_visits_every_type_id_a_program_carries() {
             host: None,
         }],
         offers: vec![("main".into(), 0)],
-        inst_types: vec![InstTy {
-            owner: "owner".into(),
-            decl: nm(&mut names, "Pair"),
-            args: vec![reg(&mut planted, 50)],
-            ty: reg(&mut planted, 51),
-        }],
         inst_fns: vec![
             InstFn {
                 owner: "owner".into(),
@@ -415,21 +399,6 @@ fn the_walk_visits_every_type_id_a_program_carries() {
                 fid: 0,
             },
         ],
-        templates: vec![TemplateRow {
-            kind: TemplateKind::Free {
-                name: names.intern("id"),
-            },
-            param_rows: vec![reg(&mut planted, 56)],
-            bounds: vec![],
-            fid: 0,
-        }],
-        template_stubs: vec![TemplateStub {
-            fid: 0,
-            param: reg(&mut planted, 57),
-            member: names.intern("len"),
-        }],
-        template_first_fid: 0,
-        template_end_fid: 0,
     };
 
     let mut visited: BTreeSet<TypeId> = BTreeSet::new();

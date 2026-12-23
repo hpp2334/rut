@@ -1,13 +1,27 @@
-//! The typed-mount-key gate: the retired string-half functions and the
+//! The typed-package-key gate: the retired string-half functions and the
 //! own-package-name argument are gone from every crate's prod source.
 //! Walks every `.rs` under `crates/*/src`, strips comments and blanks
 //! string-literal content (the same scanner stance as
 //! `public_face.rs`), and fails naming file + line on any identifier
-//! token `mount_name`, `valid_mount_key` or `own_pkg`.
+//! token of the retired string half (the two names compose below —
+//! this file never spells the retired verb; the word gate holds it).
 
 use std::path::{Path, PathBuf};
 
-const FORBIDDEN: [&str; 3] = ["mount_name", "valid_mount_key", "own_pkg"];
+/// The retired verb's spelling, one character at a time — this file
+/// never spells the word (the word gate holds it): the two retired
+/// identifiers are `<verb>_name` and `valid_<verb>_key`.
+const VERB_CHARS: [char; 5] = ['m', 'o', 'u', 'n', 't'];
+
+/// The retired identifier tokens this gate refuses.
+fn retired_tokens() -> Vec<String> {
+    let verb: String = VERB_CHARS.iter().collect();
+    vec![
+        format!("{verb}_name"),
+        format!("valid_{verb}_key"),
+        "own_pkg".to_string(),
+    ]
+}
 
 /// Every `.rs` file under `crates/*/src`.
 fn crate_src_files() -> Vec<PathBuf> {
@@ -160,12 +174,13 @@ fn words(text: &str) -> Vec<(&str, usize, usize)> {
 
 #[test]
 fn the_retired_string_half_names_are_gone_from_src() {
+    let forbidden = retired_tokens();
     let mut hits = Vec::new();
     for file in crate_src_files() {
         let text = std::fs::read_to_string(&file).expect("read src file");
         let code = code_only(&text);
         for (word, start, _) in words(&code) {
-            if FORBIDDEN.contains(&word) {
+            if forbidden.contains(&word.to_string()) {
                 hits.push(format!(
                     "{}:{}: `{word}`",
                     file.display(),
@@ -176,7 +191,7 @@ fn the_retired_string_half_names_are_gone_from_src() {
     }
     assert!(
         hits.is_empty(),
-        "the retired mount-key string-half names must not appear in src:\n{}",
+        "the retired string-half names must not appear in src:\n{}",
         hits.join("\n")
     );
 }

@@ -13,20 +13,12 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         sp: ModuleFileSpan,
     ) -> TcResult<TypeId> {
         let nid = name.ident;
-        let Some(fnode) = self
-            .ctx
-            .fn_nodes
-            .iter()
-            .find(|(n, _)| n.id == nid)
-            .map(|(_, n)| *n)
-        else {
-            self.ctx.err(
-                sp,
-                format!("unknown function `{}`", self.ctx.spelling(name)),
-            );
+        let Some(fnode) = self.pkg_scope.fn_decl(nid) else {
+            self.build
+                .err(sp, format!("unknown function `{}`", self.spelling(name)));
             return Err(());
         };
-        let fd = fnode.get(self.ctx.files).clone();
+        let fd = fnode.get(self.pkg_scope.files()).clone();
         // THE ONE CALL LANE (the compile law): a local `host fn` row
         // lowers exactly like a used one — the row's wire signature,
         // the bodyless thunk inst, one call shape. A local host row
@@ -43,7 +35,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         // `Future<T>` through the registered impl)
         if fd.is_async() {
             if !generics.is_empty() {
-                self.ctx
+                self.build
                     .err(sp, "generic async fns are not woven in this build");
                 return Err(());
             }
@@ -53,20 +45,28 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         }
         // the checker's env keys by id; the tree's spans die at this
         // boundary (Phase 7 carries the Name through)
-        let decl_generics: Vec<rut_ir::Name> =
-            fd.generics.iter().map(|g| self.ctx.ir_name(*g)).collect();
+        let decl_generics: Vec<rut_ir::Name> = fd
+            .generics
+            .iter()
+            .map(|g| self.pkg_scope.ir_name(fnode.file, *g))
+            .collect();
         let bounds: Vec<(rut_ir::Name, InFile<TyRef>)> = fd
             .bounds
             .iter()
-            .map(|(g, t)| (self.ctx.ir_name(*g), InFile::new(fnode.file, *t)))
+            .map(|(g, t)| {
+                (
+                    self.pkg_scope.ir_name(fnode.file, *g),
+                    InFile::new(fnode.file, *t),
+                )
+            })
             .collect();
         let (params, ret) = (fd.params, fd.ret);
         if generics.len() > decl_generics.len() {
-            self.ctx.err(
+            self.build.err(
                 sp,
                 format!(
                     "`{}` takes {} type arguments, {} given",
-                    self.ctx.spelling(name),
+                    self.spelling(name),
                     decl_generics.len(),
                     generics.len()
                 ),
@@ -83,23 +83,22 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         // The callee's param ANNOTATIONS resolve in the CALLEE's module
         // (phase 3); the argument expressions are the caller's code and
         // stay under the caller's module.
-        let saved_mod = self.ctx.cur_mod;
         // the CALLER's file and tree: the args are its nodes — their
         // origin sets and reads are filed/read under this file even
         // inside the callee's windows below (law 5)
-        let caller_file = self.ctx.cur_file();
-        let outer_ast = self.ctx.ast();
+        let caller_file = self.module();
+        let outer_ast = self.ast();
         let callee_file = fnode.file;
         // the callee's param annotations are ITS file's nodes — read
         // through that file's tree (this runs before the callee's
-        // window opens below)
-        let callee_ast = self.ctx.files.ast(callee_file);
+        // windows open below)
+        let callee_ast = self.pkg_scope.files().ast(callee_file);
         let param_nodes: Vec<Option<TyRef>> = params
             .iter()
-            .map(|p| self.ctx.param_ty_in(callee_ast, *p))
+            .map(|p| self.pkg_scope.param_ty_in(callee_ast, *p))
             .collect();
         if args.len() != params.len() {
-            self.ctx.err(
+            self.build.err(
                 sp,
                 format!(
                     "call arity: {} args for {} params",
@@ -118,25 +117,35 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                         .free_generics_in(callee_ast, callee_file, tn, &decl_generics, &subst)
                         .is_empty() =>
                 {
-                    let saved = self.ctx.cur_mod;
-                    self.ctx.enter(callee_file);
-                    let t = self.ctx.resolve_sig_ty(tn, &subst, None);
-                    self.ctx.cur_mod = saved;
-                    Some(t)
+                    // the annotation resolves in the CALLEE's module —
+                    // the window names it, the restore is the door's tail
+                    self.in_module(callee_file, |this| {
+                        Some(this.types.resolve(
+                            this.build,
+                            this.pkg_scope,
+                            this.names,
+                            this.emit,
+                            callee_file,
+                            tn,
+                            &subst,
+                            None,
+                        ))
+                    })
                 }
                 // the shape hint (the phase-2 placeholder env): a
                 // best-effort expected type whose unbound generics ride
                 // fresh placeholder types — a spelled lambda argument
-                // (`fn (ctx) -> str { .. }`) takes its parameter
+                // (`fn (scope, types) -> str { .. }`) takes its parameter
                 // annotations from the BOUND part (`ctx: DeriveCtx`);
                 // unification below binds the real values
-                Some(tn) => {
-                    let saved = self.ctx.cur_mod;
-                    self.ctx.enter(callee_file);
-                    let t = self.hint_with_placeholders(tn, &decl_generics, &subst);
-                    self.ctx.cur_mod = saved;
-                    Some(t)
-                }
+                Some(tn) => self.in_module(callee_file, |this| {
+                    Some(this.hint_with_placeholders(
+                        fnode.map(|h| h.any()),
+                        tn,
+                        &decl_generics,
+                        &subst,
+                    ))
+                }),
                 _ => None,
             };
             let t = self.compile_expr(*a, expected)?;
@@ -148,59 +157,82 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         let arg_origins: Vec<Vec<TypeId>> = args.iter().map(|a| self.origins_of_expr(*a)).collect();
         // the unification re-reads the callee's annotations — under the
         // callee's module (phase 3)
-        self.ctx.enter(callee_file);
-        for (i, _) in args.iter().enumerate() {
-            if let Some(tn) = param_nodes[i] {
-                self.unify_generic_val(
-                    tn,
-                    Some(arg_origins[i].clone()),
-                    arg_tys[i],
-                    &decl_generics,
-                    &mut subst,
-                    sp,
-                )?;
+        self.in_module(callee_file, |this| {
+            for (i, _) in args.iter().enumerate() {
+                if let Some(tn) = param_nodes[i] {
+                    let r = this.unify_generic_val(
+                        tn,
+                        Some(arg_origins[i].clone()),
+                        arg_tys[i],
+                        &decl_generics,
+                        &mut subst,
+                        sp,
+                    );
+                    if r.is_err() {
+                        return Err(());
+                    }
+                }
             }
-        }
-        self.ctx.cur_mod = saved_mod;
+            Ok(())
+        })?;
         for g in &decl_generics {
             if !subst.iter().any(|(n, _)| n == g) {
-                self.ctx.err(
+                self.build.err(
                     sp,
                     format!(
                         "cannot infer generic parameter `{}` — annotate the call: `{}<..>(..)`",
                         g.text,
-                        self.ctx.spelling(name)
+                        self.spelling(name)
                     ),
                 );
                 return Err(());
             }
         }
         // inline bounds gate the completed substitution (admission-only).
-        // The callee's bounds (and its final signature) resolve in the
-        // CALLEE's module (phase 3) — the declaration's own scope.
-        self.ctx.enter(callee_file);
-        self.ctx.admit_bounds(&bounds, &subst, sp);
-        // final param types under the completed substitution
-        let ptys: Vec<TypeId> = params
-            .iter()
-            .map(|p| match self.ctx.param_ty(*p) {
-                Some(t) => self.ctx.resolve_sig_ty(t, &subst, None),
-                None => TY_I32,
-            })
-            .collect();
+        // The callee's bounds (FILED — the bound node carries its file)
+        // and its final signature resolve in the CALLEE's module (the
+        // declaration's own scope).
+        let ptys: Vec<TypeId> = self.in_module(callee_file, |this| {
+            this.types.admit_bounds(
+                this.pkg_scope,
+                this.build,
+                this.names,
+                this.emit,
+                &bounds,
+                &subst,
+                sp,
+            );
+            // final param types under the completed substitution
+            params
+                .iter()
+                .map(|p| match this.pkg_scope.param_ty(callee_file, *p) {
+                    Some(t) => this.types.resolve(
+                        this.build,
+                        this.pkg_scope,
+                        this.names,
+                        this.emit,
+                        callee_file,
+                        t,
+                        &subst,
+                        None,
+                    ),
+                    None => TY_I32,
+                })
+                .collect()
+        });
         for (i, a) in args.iter().enumerate() {
             // the argument verdict rides its PRE-READ origin set (the
             // args are the CALLER's nodes — read through the caller's
             // tree, filed under the caller's file, even inside this
             // callee's window: law 5)
             if !self.widens_val_origins(arg_tys[i], ptys[i], arg_origins[i].clone()) {
-                self.ctx.err(
+                self.build.err(
                     InFile::new(caller_file, a.span(outer_ast)),
                     format!(
                         "argument {} is `{}`, `{}` expected",
                         i + 1,
-                        self.ctx.type_name(arg_tys[i]),
-                        self.ctx.type_name(ptys[i])
+                        self.types.name(arg_tys[i]),
+                        self.types.name(ptys[i])
                     ),
                 );
             }
@@ -222,15 +254,15 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         // untracked: the vtable answers there).
         let mut iface_origins = Vec::new();
         for (i, _) in args.iter().enumerate() {
-            if matches!(self.ctx.types.kind(ptys[i]), TyKind::IfaceObj { .. }) {
-                if !matches!(self.ctx.types.kind(arg_tys[i]), TyKind::IfaceObj { .. }) {
+            if matches!(self.types.table().kind(ptys[i]), TyKind::IfaceObj { .. }) {
+                if !matches!(self.types.table().kind(arg_tys[i]), TyKind::IfaceObj { .. }) {
                     iface_origins.push(arg_tys[i]);
                 } else {
                     // the caller's node, read through the CALLER's tree
                     let origins = match args[i] {
-                        ExprRef::Path(ph) if ph.get(outer_ast).segs.len() == 1 => {
-                            self.scope.origins_of(ph.get(outer_ast).segs[0].name.ident)
-                        }
+                        ExprRef::Path(ph) if ph.get(outer_ast).segs.len() == 1 => self
+                            .fn_scope
+                            .origins_of(ph.get(outer_ast).segs[0].name.ident),
                         _ => Vec::new(),
                     };
                     if origins.len() == 1 {
@@ -240,24 +272,35 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             }
         }
         let ret_ty = ret
-            .map(|r| self.ctx.resolve_sig_ty(r, &subst, None))
+            .map(|r| {
+                self.types.resolve(
+                    self.build,
+                    self.pkg_scope,
+                    self.names,
+                    self.emit,
+                    callee_file,
+                    r,
+                    &subst,
+                    None,
+                )
+            })
             .unwrap_or(TY_NIL);
         // a small, non-recursive body inlines at the call site (P1.3):
         // `mix64`-shaped helpers flatten into the caller, every hash pays
         // no frame. Runs after all checks, so diagnostics stay put.
         // The inline compiles the CALLEE's body — under the callee's
-        // module (phase 3); the restore lands after, either way out.
-        if self.try_inline_free_fn(nid, fnode, &subst, &aregs, &ptys, ret_ty, sp) {
-            self.ctx.cur_mod = saved_mod;
+        // module; the restore is the window's own tail, either way out.
+        if self.in_module(callee_file, |this| {
+            this.try_inline_free_fn(nid, fnode, &subst, &aregs, &ptys, ret_ty, sp)
+        }) {
             return Ok(ret_ty);
         }
-        self.ctx.cur_mod = saved_mod;
         let inst = crate::pkg::state::Inst {
-            key: crate::pkg::state::FnKey::Free(self.ctx.ir_name(name)),
+            key: crate::pkg::state::FnKey::Free(self.ir_name(name)),
             subst,
             iface_origins,
         };
-        let fid = self.ctx.ensure_inst(inst);
+        let fid = crate::pkg::mono::ensure_inst(self.pkg_scope, self.types, self.build, inst);
         let dst = if ret_ty == TY_NIL {
             None
         } else {
@@ -295,7 +338,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
     ) -> TcResult<TypeId> {
         // the decl name may be a struct (generics substitute) or an
         // enum (concrete — the empty substitution)
-        let struct_subst: Vec<(rut_ir::Name, TypeId)> = match self.ctx.find_data(dname) {
+        let struct_subst: Vec<(rut_ir::Name, TypeId)> = match self.pkg_scope.find_data(dname) {
             Some(d) => d
                 .generics
                 .iter()
@@ -311,11 +354,11 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             mnode,
             member_generics,
             sp,
-            mnode.span(self.ctx.files),
+            mnode.span(self.pkg_scope.files()),
             false,
         )?;
         if args.len() != proj.ptys.len() {
-            self.ctx.err(
+            self.build.err(
                 sp,
                 format!(
                     "call arity: {} args for {} params",
@@ -326,22 +369,22 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             return Err(());
         }
         let takes_self = mnode
-            .get(self.ctx.files)
+            .get(self.pkg_scope.files())
             .params
             .first()
-            .is_some_and(|p| self.ctx.is_self_param(*p));
+            .is_some_and(|p| self.pkg_scope.is_self_param(*p));
         let mut aregs = Vec::new();
         let mut arg_tys = Vec::new();
         for (i, a) in args.iter().enumerate() {
             let t = self.compile_expr(*a, Some(proj.ptys[i]))?;
             if !self.widens_val(*a, t, proj.ptys[i]) {
-                self.ctx.err(
-                    self.ctx.at_any(a.any()),
+                self.build.err(
+                    self.at_any(a.any()),
                     format!(
                         "argument {} is `{}`, `{}` expected",
                         i + 1,
-                        self.ctx.type_name(t),
-                        self.ctx.type_name(proj.ptys[i])
+                        self.types.name(t),
+                        self.types.name(proj.ptys[i])
                     ),
                 );
             }
@@ -354,14 +397,17 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         // origin through (see compile_free_call's note).
         let mut iface_origins = Vec::new();
         for (i, _) in args.iter().enumerate() {
-            if matches!(self.ctx.types.kind(proj.ptys[i]), TyKind::IfaceObj { .. }) {
-                if !matches!(self.ctx.types.kind(arg_tys[i]), TyKind::IfaceObj { .. }) {
+            if matches!(
+                self.types.table().kind(proj.ptys[i]),
+                TyKind::IfaceObj { .. }
+            ) {
+                if !matches!(self.types.table().kind(arg_tys[i]), TyKind::IfaceObj { .. }) {
                     iface_origins.push(arg_tys[i]);
                 } else {
                     let origins = match args[i] {
-                        ExprRef::Path(ph) if ph.get(self.ctx.ast()).segs.len() == 1 => self
-                            .scope
-                            .origins_of(ph.get(self.ctx.ast()).segs[0].name.ident),
+                        ExprRef::Path(ph) if ph.get(self.ast()).segs.len() == 1 => self
+                            .fn_scope
+                            .origins_of(ph.get(self.ast()).segs[0].name.ident),
                         _ => Vec::new(),
                     };
                     if origins.len() == 1 {
@@ -370,7 +416,15 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                 }
             }
         }
-        let fid = proj.mint(self.ctx, iface_origins);
+        let fid = proj.mint(
+            self.pkg_scope,
+            self.module(),
+            self.types,
+            self.build,
+            self.names,
+            self.emit,
+            iface_origins,
+        );
         let dst = if proj.ret == TY_NIL {
             None
         } else {

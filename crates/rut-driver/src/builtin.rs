@@ -1,6 +1,6 @@
 //! The toolchain's ONE embedded builtin tree: `builtin`, the language's
 //! engine surface (a lib whose `intrinsic` declarations the compiler
-//! lowers). The compiler mounts it into every session, `rut install`
+//! lowers). The compiler loads it into every session, `rut install`
 //! mirrors it to the store, and the editor mounts the same bytes — a
 //! jump target and the compiled truth can never disagree.
 //!
@@ -13,8 +13,8 @@ use std::collections::BTreeMap;
 use crate::bundle::{parse_manifest_engine, pkg_fp, Builtin};
 use rut_ast::Vis;
 use rut_compiler::ModuleSource;
-use rut_compiler::Mounted;
 use rut_compiler::Spec;
+use rut_compiler::StagedPkg;
 
 /// The package name of the language's own lib — the one home is
 /// [`rut_ir::sym::ENGINE_PKG`].
@@ -50,9 +50,9 @@ pub const BUILTIN_FILES: &[(&str, &str)] = &[
     ("src/reflect.rut", BUILTIN_REFLECT),
 ];
 
-/// The embedded tree's source fingerprint — the mount law's identity
+/// The embedded tree's source fingerprint — the load law's identity
 /// key: the std cut and the store mirror carry the same bytes through
-/// other doors, and the mount ADOPTS the engine marker for them; a
+/// other doors, and the compose door ADOPTS the engine marker for them; a
 /// forged variant's fingerprint diverges and the variant never gains
 /// the engine-only exemptions. Computed over the src files (the root
 /// body + every declared child), sorted.
@@ -60,7 +60,7 @@ pub(crate) fn source_fp(files: &[(&str, &str)]) -> u64 {
     crate::bundle::identity::tree_fp(files.iter().copied())
 }
 
-/// A mounted pkg's source-tree fingerprint — the mount law's identity
+/// A staged pkg's source-tree fingerprint — the load law's identity
 /// key: the root body (`src/mod.rut`) plus every declared child's
 /// file. Files are length-framed and sorted by the identity hasher's
 /// arithmetic, over the SAME store-relative paths the embedded list
@@ -70,22 +70,27 @@ pub(crate) fn source_fp(files: &[(&str, &str)]) -> u64 {
 /// copied. (Was a method on the staged row; it hashes bytes, so it
 /// lives beside the embedded tree — the pure compiler cannot spell
 /// sha256.)
-fn source_fingerprint(pkg: &Mounted, root: &str) -> u64 {
+fn source_fingerprint(pkg: &StagedPkg, root: &str) -> u64 {
     // the store-relative spelling: the root is `src/mod.rut`, every
-    // child `src/<file>` — exactly the embedded list's paths
+    // child `src/<file>` — exactly the embedded list's paths. The one
+    // list's root row carries `path: ""`, every child its own record.
     let mut files: Vec<(String, &[u8])> = Vec::new();
-    files.push((root.to_string(), pkg.body.as_bytes()));
-    for m in pkg.mods.values() {
-        files.push((format!("src/{}", m.file), m.text.as_bytes()));
+    for m in &pkg.files {
+        let path = if m.path.is_empty() {
+            root.to_string()
+        } else {
+            format!("src/{}", m.file)
+        };
+        files.push((path, m.text.as_bytes()));
     }
     crate::bundle::identity::tree_fp(files)
 }
 
 /// Is this pkg byte-identical to the engine's embedded tree of its
-/// own name? (the mount law's adoption key — a walk/pack/store
+/// own name? (the load law's adoption key — a walk/pack/store
 /// door carrying the REAL bytes gains the marker; a forged
 /// variant's fingerprint diverges)
-fn is_engine_tree(pkg: &Mounted) -> bool {
+fn is_engine_tree(pkg: &StagedPkg) -> bool {
     if pkg.spec.pkg() != BUILTIN_PKG {
         return false;
     }
@@ -99,7 +104,7 @@ fn is_engine_tree(pkg: &Mounted) -> bool {
 /// is not the engine is never a prelude. Every other pkg passes
 /// through untouched. (The byte-identity check lives here: the pure
 /// compiler cannot see the embedded bytes.)
-pub(crate) fn admit(pkg: &mut Mounted) -> Result<(), String> {
+pub(crate) fn admit(pkg: &mut StagedPkg) -> Result<(), String> {
     if pkg.engine_builtin || pkg.spec.pkg() != BUILTIN_PKG {
         return Ok(());
     }
@@ -112,9 +117,9 @@ pub(crate) fn admit(pkg: &mut Mounted) -> Result<(), String> {
     ))
 }
 
-/// The mounted `builtin` lib: its root body, its declared child modules,
+/// The staged `builtin` lib: its root body, its declared child modules,
 /// and its manifest.
-pub(crate) fn builtin_pkg() -> Mounted {
+pub(crate) fn builtin_pkg() -> StagedPkg {
     // The provider's truth is the FILE, once: the engine parses its own
     // `rut/builtin/rut.jsonc` bytes — the capability surface is
     // reviewable as a manifest diff on BOTH ends (a code-built record
@@ -167,12 +172,14 @@ pub(crate) fn builtin_pkg() -> Mounted {
         .collect();
     let spec = Spec::of(BUILTIN_PKG, pkg_fp(BUILTIN_MANIFEST.as_bytes(), &rows))
         .expect("the embedded builtin package name is a package name");
-    Mounted {
+    let mut files = Vec::with_capacity(1 + mods.len());
+    files.push(ModuleSource::root(BUILTIN_MOD.to_string()));
+    files.extend(mods.into_values());
+    StagedPkg {
         spec,
-        body: BUILTIN_MOD.to_string(),
-        mods,
+        files,
         manifest,
-        mounted_by: None,
+        declared_by: None,
         engine_builtin: true,
     }
 }

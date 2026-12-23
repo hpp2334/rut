@@ -1,5 +1,5 @@
-//! The mount core (pure) — and the compile's recording door over it
-//! ([`ModuleMount::children`](super::ModuleMount::children)). Every edge
+//! The resolver (pure) — and the compile's recording door over it
+//! ([`ModuleEdges::children`](super::ModuleEdges::children)). Every edge
 //! resolves through a caller-supplied child lookup; no fs, no net, no
 //! `Path` here.
 
@@ -31,7 +31,7 @@ pub enum ChildLookup {
         file: String,
     },
     /// both spellings exist — `NAME/<child file>` AND `NAME.rut`;
-    /// which mounts is ambiguous, named loudly
+    /// which one is taken is ambiguous, named loudly
     Ambiguous,
     /// the directory exists but carries no module file (and no
     /// `NAME.rut` beside it)
@@ -40,16 +40,16 @@ pub enum ChildLookup {
     Missing,
 }
 
-/// The directory a `mod NAME;` declaration mounts its child in — the
+/// The directory a `mod NAME;` declaration stages its child in — the
 /// parent FILE's directory, never a directory named after the parent's
 /// mod path. `mod b;` in `m/a.rut` probes beside `a.rut` (`m/`), so the
-/// child is `m/b.rut` / `m/b/mod.rut`; the root file (`mod.rut`) mounts
+/// child is `m/b.rut` / `m/b/mod.rut`; the root file (`mod.rut`) stages
 /// at the package root (`""`).
 ///
 /// THE ONE HOME of the rule: every lane that holds a parent's
 /// root-relative record derives its probe base here — the source-zip
 /// read and the FS walk alike — and the pack gate reads the record the
-/// mount laid down. A lane that joins the parent's MOD PATH as a
+/// loader laid down. A lane that joins the parent's MOD PATH as a
 /// directory is the mirror this law deleted.
 pub(crate) fn child_dir(parent_file: &str) -> &str {
     parent_file
@@ -74,10 +74,10 @@ pub(crate) fn child_probes(parent_file: &str, name: &str, child_file: &str) -> (
 }
 
 // ---------------------------------------------------------------------
-// the mount core (pure) — and the compile's strict door over it
+// the resolver (pure) — and the compile's strict door over it
 // ---------------------------------------------------------------------
 
-/// one declared `mod NAME;` edge the mount core resolved through the caller's lookup
+/// one declared `mod NAME;` edge the resolver resolved through the caller's lookup
 pub enum Edge<'a> {
     Found {
         path: &'a str,
@@ -107,9 +107,9 @@ pub enum Child {
     Childless,
 }
 
-/// One recorded child-mount miss — the row the ledger door receives
-/// (the driver's `MissWhy::MidEdit` payload, spelled here so the mount
-/// core stays program-free). The walk's ledger stores it; the doors
+/// One recorded child miss — the row the ledger door receives
+/// (the driver's `MissWhy::MidEdit` payload, spelled here so the
+/// resolver stays program-free). The walk's ledger stores it; the doors
 /// render it.
 pub struct MidMiss {
     /// the child the declaration names (`util`)
@@ -121,12 +121,12 @@ pub struct MidMiss {
     pub expected: String,
 }
 
-/// The mount core: depth-first in declaration order from the root file's own
+/// The resolver: depth-first in declaration order from the root file's own
 /// `mod` declarations, every edge resolved through `read`, cycle-guarded by
-/// canonical identity, first mount wins on a repeated path. `visit` sees each
+/// canonical identity, first row wins on a repeated path. `visit` sees each
 /// outcome and answers whether to keep walking. The only `Err` is a cycle or a
 /// failing `read`.
-pub(crate) fn mount_edges(
+pub(crate) fn resolve_edges(
     root_edges: Vec<(String, Vis)>,
     read: &mut dyn FnMut(&str, &str) -> Result<ChildLookup, String>,
     visit: &mut dyn FnMut(Edge<'_>) -> (Child, bool),
@@ -142,7 +142,7 @@ pub(crate) fn mount_edges(
 /// file's own declarations, `depth` levels below it — and recurse into
 /// what `visit` declares. The visiting `chain` is the cycle guard
 /// (pushed before a found child's descent, popped after); `done`
-/// carries the paths already mounted (first mount wins on a repeated
+/// carries the paths already staged (first row wins on a repeated
 /// declaration).
 fn walk_edges(
     parent: &str,
@@ -170,7 +170,7 @@ fn walk_edges(
             format!("{parent}/{name}")
         };
         if done.iter().any(|p| p == &path) {
-            continue; // first mount wins (a repeated declaration)
+            continue; // first row wins (a repeated declaration)
         }
         let resolved = match read(parent, &name)? {
             ChildLookup::Found { text, canon, file } => Resolved::Found { text, canon, file },
@@ -182,7 +182,7 @@ fn walk_edges(
             Resolved::Found { text, canon, file } => {
                 if chain.contains(&canon) {
                     return Err(format!(
-                        "cyclic mod: `{name}` ({file}) is already being mounted"
+                        "cyclic mod: `{name}` ({file}) is already being resolved"
                     ));
                 }
                 chain.push(canon.clone());
@@ -233,15 +233,15 @@ pub(crate) fn mod_edges_of(doc: &Doc) -> Vec<(String, Vis)> {
     out
 }
 
-/// Mount a file's mod tree: parse `root_text`, resolve every
+/// Resolve a file's mod tree: parse `root_text`, resolve every
 /// `ModDecl` against `read(parent_mod_path, name)`, recursively —
 /// the compile's RECORDING DOOR over the pure core
-/// [`ModuleMount::edges`](super::ModuleMount::edges):
+/// [`ModuleEdges::resolve`](super::ModuleEdges::resolve):
 /// a lookup miss is recorded through `miss`, naming the declaring
 /// file and the spellings it probed. Cycle-guarded by canonical file
-/// identity: a file already in the current mount chain is the loud
+/// identity: a file already in the current resolving chain is the loud
 /// `cyclic mod` error (the dep walk's `cyclic use` mirrored); a
-/// repeated NAME mounts once (first mount wins). The root's own
+/// repeated NAME stages once (first row wins). The root's own
 /// identity (`root_canon`) opens the chain — a child aliasing back
 /// onto the root file is a cycle too.
 ///
@@ -251,14 +251,14 @@ pub(crate) fn mod_edges_of(doc: &Doc) -> Vec<(String, Vis)> {
 /// name that spelling). The single-file form (`NAME.rut` beside the
 /// declaring file) spells itself.
 ///
-/// A file that fails to PARSE mounts with no children: the syntax
+/// A file that fails to PARSE stages with no children: the syntax
 /// error is the compile's loud half, and decl-walking a broken file
 /// would guess. A child the lookup cannot resolve RECORDS a
-/// [`MidMiss`] through `miss` and mounts childless the same way —
+/// [`MidMiss`] through `miss` and stages childless the same way —
 /// the walk continues, and the doors apply the policy (the run lane
 /// compiles and the unbound `use` is the loud half; the editor reads
 /// it as a hint). The only remaining `Err` is a cycle.
-pub(crate) fn mount_mod_children(
+pub(crate) fn collect_children(
     root_text: &str,
     root_canon: &str,
     child_file: &str,
@@ -279,7 +279,7 @@ pub(crate) fn mount_mod_children(
     let mut files: BTreeMap<String, String> =
         BTreeMap::from([(String::new(), child_file.to_string())]);
     // a cycle keeps the loud Err — the one refusal the recording law
-    // keeps (the mount cannot continue honestly into a loop)
+    // keeps (the resolver cannot continue honestly into a loop)
     let mut cycle: Option<String> = None;
     let mut visit = |e: Edge<'_>| -> (Child, bool) {
         match e {
@@ -297,13 +297,13 @@ pub(crate) fn mount_mod_children(
                 if canon == root_canon {
                     let name = path.rsplit('/').next().unwrap_or(path);
                     cycle = Some(format!(
-                        "cyclic mod: `{name}` ({file}) is already being mounted"
+                        "cyclic mod: `{name}` ({file}) is already being resolved"
                     ));
                     return (Child::Childless, false);
                 }
                 // the child parses to its OWN module root — its
                 // declarations are the next edges; a broken parse
-                // mounts childless (the compile reports the syntax,
+                // stages childless (the compile reports the syntax,
                 // loudly). The parse interns into the caller's table
                 // (the session's — the ids stay comparable).
                 let cp = parse_with_recover(text.clone(), names);
@@ -335,7 +335,7 @@ pub(crate) fn mount_mod_children(
                 // it exactly as it continues past a broken parse (the
                 // doors apply the policy; the compile's use-site miss
                 // is the loud half). `path` is the refused edge's own
-                // (would-be) mount path — the declaring file is the
+                // (would-be) mod path — the declaring file is the
                 // parent's; `expected` keeps the old refusal's
                 // spelling so the doors' text carries the same
                 // content the strict Err named.
@@ -344,7 +344,7 @@ pub(crate) fn mount_mod_children(
                 let expected = match why {
                     Refusal::Ambiguous => format!(
                         "both `{name}/{child_file}` and `{name}.rut` exist; \
-                         the mount is ambiguous — keep one"
+                         the spelling is ambiguous — keep one"
                     ),
                     Refusal::NoModRut => format!("`{name}/` has no `{child_file}`"),
                     Refusal::Missing => format!("no `{name}/{child_file}` beside it"),
@@ -358,7 +358,7 @@ pub(crate) fn mount_mod_children(
             }
         }
     };
-    mount_edges(root_edges, read, &mut visit)?;
+    resolve_edges(root_edges, read, &mut visit)?;
     match cycle {
         Some(msg) => Err(msg),
         None => Ok(out),

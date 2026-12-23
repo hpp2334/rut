@@ -19,10 +19,7 @@
 //! consumer is the completeness pin (`tests/type_sites.rs`).
 
 use crate::ops::Op;
-use crate::program::{
-    ConstVal, FuncCode, IfaceDesc, InstFnKind, InstTy, ModuleExports, Program, TemplateRow,
-    TemplateStub,
-};
+use crate::program::{ConstVal, FuncCode, IfaceDesc, InstFnKind, ModuleExports, Program};
 use crate::types::{RutType, TyKind, TypeId};
 
 /// Where a visited type id lives — the `Program` field path, named at
@@ -59,14 +56,8 @@ pub enum TypeSite {
     Funcs,
     /// `funcs.code` — the ops' type-id operands
     FuncsCode,
-    /// `inst_types` — the instantiation ledger's `args` and `ty`
-    InstTypes,
     /// `inst_fns` — the instantiation fns' `subst`/`origins`
     InstFns,
-    /// `templates` — the template rows' `param_rows`
-    Templates,
-    /// `template_stubs` — the stubs' `param`
-    TemplateStubs,
 }
 
 impl std::fmt::Display for TypeSite {
@@ -86,10 +77,7 @@ impl std::fmt::Display for TypeSite {
             TypeSite::Consts => "consts",
             TypeSite::Funcs => "funcs",
             TypeSite::FuncsCode => "funcs.code",
-            TypeSite::InstTypes => "inst_types",
             TypeSite::InstFns => "inst_fns",
-            TypeSite::Templates => "templates",
-            TypeSite::TemplateStubs => "template_stubs",
         };
         f.write_str(s)
     }
@@ -336,12 +324,7 @@ impl Program {
             consts,
             funcs,
             offers: _,
-            inst_types,
             inst_fns,
-            templates,
-            template_stubs,
-            template_first_fid: _,
-            template_end_fid: _,
         } = self;
 
         fn exports_walk(
@@ -431,16 +414,9 @@ impl Program {
         }
 
         fn inst_walk(
-            inst_types: &[InstTy],
             inst_fns: &[crate::program::InstFn],
             visit: &mut impl FnMut(TypeSite, TypeId),
         ) {
-            for r in inst_types {
-                for &a in &r.args {
-                    visit(TypeSite::InstTypes, a);
-                }
-                visit(TypeSite::InstTypes, r.ty);
-            }
             for r in inst_fns {
                 let (subst, origins) = match &r.kind {
                     InstFnKind::Free { subst, origins, .. } => (subst, origins),
@@ -450,21 +426,6 @@ impl Program {
                 for &t in subst.iter().chain(origins.iter()) {
                     visit(TypeSite::InstFns, t);
                 }
-            }
-        }
-
-        fn templates_walk(
-            templates: &[TemplateRow],
-            template_stubs: &[TemplateStub],
-            visit: &mut impl FnMut(TypeSite, TypeId),
-        ) {
-            for t in templates {
-                for &p in &t.param_rows {
-                    visit(TypeSite::Templates, p);
-                }
-            }
-            for s in template_stubs {
-                visit(TypeSite::TemplateStubs, s.param);
             }
         }
 
@@ -492,7 +453,6 @@ impl Program {
             }
         }
         funcs_walk(funcs, visit);
-        inst_walk(inst_types, inst_fns, visit);
-        templates_walk(templates, template_stubs, visit);
+        inst_walk(inst_fns, visit);
     }
 }

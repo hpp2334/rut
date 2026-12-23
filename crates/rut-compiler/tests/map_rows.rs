@@ -2,18 +2,17 @@
 //! one `TypeTable` row, and key admission refuses non-keyed types at a
 //! spanned diagnostic.
 
-use rut_compiler::{Compiler, GraphOutput, Manifest, Mounted, Spec};
+use rut_compiler::{Compiler, GraphOutput, Manifest, ModuleSource, Spec, StagedPkg};
 use rut_ir::types::{TyKind, TypeId, TY_BYTES, TY_I32, TY_STR};
 
 fn compile(body: &str) -> GraphOutput {
     let spec = Spec::of("test", 0).expect("a package name");
     let mut compiler = Compiler::new();
-    compiler.mount(Mounted {
+    compiler.load(StagedPkg {
         spec: spec.clone(),
-        body: body.to_string(),
-        mods: Default::default(),
+        files: vec![ModuleSource::root(body.to_string())],
         manifest: Manifest::lib("test", &[]),
-        mounted_by: None,
+        declared_by: None,
         engine_builtin: false,
     });
     compiler.compile(&spec)

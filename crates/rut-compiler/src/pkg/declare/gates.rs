@@ -2,23 +2,33 @@
 //! rule, and the module consts' load-time law.
 
 use super::*;
+use crate::graph::Emitter;
 use crate::module_tree::ModuleId;
+use crate::pkg::scope::PkgScope;
+use crate::pkg::state::Types;
+use rut_ir::Interner;
 
-impl<'a> Ctx<'a> {
+impl PkgScope<'_> {
     /// The crossing rule: what an `offer fn` signature may
     /// carry. Primitives, `str`, `nil`, `bytes` (the binary buffer),
     /// `?T` over crossable, anonymous tuples of crossable types — and
     /// `Opaque`, the host-held box: the ONE cell shape an embedder may
     /// keep and pass back. Every other cell (`TodoList`, `Vec<Todo>`,
     /// a trait object, `Vec<u8>` itself, …) stays inside the VM.
-    pub(crate) fn crosses_boundary(&self, ty: TypeId) -> bool {
-        self.types.crosses_boundary(ty)
+    pub(crate) fn crosses_boundary(&self, types: &Types, ty: TypeId) -> bool {
+        types.table().crosses_boundary(ty)
     }
 
     /// Compile-time enforcement of the crossing rule on every `offer fn`
     ///: a bad surface is a source diagnostic with span and
     /// parameter name — never a runtime "cannot call" surprise.
-    pub(crate) fn check_offers(&mut self) {
+    pub(crate) fn check_offers(
+        &mut self,
+        names: &mut Interner,
+        emit: &mut Emitter<'_>,
+        types: &mut Types,
+        build: &mut Build,
+    ) {
         // THE OFFER GATE (conservative on NAME, not count): the host
         // calls offer fns BY NAME, so one program may spell many
         // differently-named offers (the digest examples' dispatcher
@@ -34,18 +44,18 @@ impl<'a> Ctx<'a> {
         // opens (the fn keys carry their module).
         let mut seen: std::collections::HashMap<IdentId, (ModuleId, ModuleFileSpan)> =
             std::collections::HashMap::new();
-        let offers: Vec<(rut_ir::Name, InFile<Handle<FnNode>>)> = self.offer_nodes.clone();
+        let offers: Vec<(rut_ir::Name, InFile<Handle<FnNode>>)> = self.offer_nodes_of().to_vec();
         for (name, node) in offers {
-            let sp = node.span(self.files);
+            let sp = node.span(self.files());
             let home = self.mod_of(sp);
             match seen.get(&name.id).cloned() {
-                Some((first_mod, _)) => self.err(
+                Some((first_mod, _)) => build.err(
                     sp,
                     format!(
                         "duplicate `offer fn` `{}` — the offer fn in module `{}` ({}) already spells it; the host calls offer fns by name",
                         name.text,
-                        self.mods.key(first_mod),
-                        self.mods.display(first_mod),
+                        self.modules().key(first_mod),
+                        self.modules().display(first_mod),
                     ),
                 ),
                 None => {
@@ -53,20 +63,19 @@ impl<'a> Ctx<'a> {
                 }
             }
         }
-        let offers = self.offers.clone();
+        let offers = self.offers().to_vec();
         for name in offers {
-            let Some((_, node)) = self.fn_nodes.iter().find(|(n, _)| n.id == name.id).cloned()
-            else {
+            let Some((_, node)) = self.fn_nodes_iter().find(|(n, _)| n.id == name.id) else {
                 continue;
             };
             // the offer's signature resolves in its own module —
             // the filed decl's own file
-            self.enter(node.file);
-            let fd = node.get(self.files).clone();
+            let m = node.file;
+            let fd = node.get(self.files()).clone();
             let fname = name.text.to_string();
             if !fd.generics.is_empty() {
-                self.err(
-                    node.span(self.files),
+                build.err(
+                    node.span(self.files()),
                     format!(
                         "`offer fn {fname}` cannot be generic — the offered signature is one concrete shape"
                     ),
@@ -79,47 +88,47 @@ impl<'a> Ctx<'a> {
                 // poison: a bad param/ret type leaves the body
                 // compilable and its true diags landing (phase 3's law,
                 // pinned in diag_once.rs).
-                self.offers.retain(|n| n.id != name.id);
+                self.remove_offer(name.id);
                 continue;
             }
             for p in &fd.params {
                 let ParamRef::Param(pd) = *p else {
                     continue;
                 };
-                let Some(t) = pd.get(self.ast()).ty else {
+                let Some(t) = pd.get(self.ast(m)).ty else {
                     continue;
                 };
-                let ty = self.resolve_sig_ty(t, &[], None);
+                let ty = types.resolve(build, self, names, emit, m, t, &[], None);
                 // the quiet-audit law: a failing signature already
                 // diagnosed at resolution — the crossing verdict on the
                 // poison row would read as a false second error
-                if self.ty_is_err(ty) {
+                if types.is_err(ty) {
                     continue;
                 }
-                if !self.crosses_boundary(ty) {
-                    self.err(
-                        self.at_any(p.any()),
+                if !self.crosses_boundary(types, ty) {
+                    build.err(
+                        self.at_any(m, p.any()),
                         format!(
                             "`offer fn {fname}`: parameter `{}` is `{}` — only primitives, `str`, `nil`, `bytes`, `?T` over those, anonymous tuples of crossable types, and `opaque` cross the host boundary",
-                            self.spelling(pd.get(self.ast()).name),
-                            self.type_name(ty)
+                            self.spelling(m, pd.get(self.ast(m)).name),
+                            types.name(ty)
                         ),
                     );
                 }
             }
             if let Some(r) = fd.ret {
-                let ty = self.resolve_sig_ty(r, &[], None);
+                let ty = types.resolve(build, self, names, emit, m, r, &[], None);
                 // the quiet-audit law (see the param lane): the poison
                 // signature skips the crossing verdict
-                if self.ty_is_err(ty) {
+                if types.is_err(ty) {
                     continue;
                 }
-                if !self.crosses_boundary(ty) {
-                    self.err(
-                        self.at_any(r.any()),
+                if !self.crosses_boundary(types, ty) {
+                    build.err(
+                        self.at_any(m, r.any()),
                         format!(
                             "`offer fn {fname}` returns `{}` — only primitives, `str`, `nil`, `bytes`, `?T` over those, anonymous tuples of crossable types, and `opaque` cross the host boundary",
-                            self.type_name(ty)
+                            types.name(ty)
                         ),
                     );
                 }
@@ -127,13 +136,13 @@ impl<'a> Ctx<'a> {
         }
     }
 
-    pub(crate) fn compile_module_consts(&mut self) {
-        let entries: Vec<ModuleConstRow> = self.module_consts.clone();
+    pub(crate) fn compile_module_consts(&mut self, build: &mut Build) {
+        let entries: Vec<ModuleConstRow> = self.module_consts_of().to_vec();
         for (_, ty, init, _) in entries {
-            let sp = init.span(self.files);
+            let sp = init.span(self.files());
             // the initializer is the DECL's file's node — read through
             // its own file's tree, wherever this walk's scope points
-            let decl_ast = self.files.ast(init.file);
+            let decl_ast = self.files().ast(init.file);
             // the load-time law is the exports fold's (`const_lit_bits`):
             // a literal, or its exact bit-level negation (the sign flip
             // — `-inf` and `-0.0` included)
@@ -153,7 +162,7 @@ impl<'a> Ctx<'a> {
                 _ => false,
             };
             if !lit_is_load_time {
-                self.err(
+                build.err(
                     sp,
                     "module `const` initializers must be load-time expressions — literals only in this build",
                 );

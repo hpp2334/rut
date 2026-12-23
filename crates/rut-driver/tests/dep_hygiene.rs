@@ -8,7 +8,7 @@
 //! shapes (NoModule — pinned unchanged here).
 //!
 //! The law's doors, each pinned end to end:
-//! - the walked world (the run chain's closure check + the graph's
+//! - the walked world (the run chain's program check + the graph's
 //!   `ensure_use`/`validate_qualified_uses` — one door,
 //!   `Session::resolve_use`, feeds both);
 //! - the dev arm (the root's dev-deps nameable at the root only);
@@ -133,7 +133,7 @@ fn refuse_root(dir: &Path, src: &str) -> String {
 fn transitive_head_is_mounted_but_undeclared_is_d5() {
     // app deps {a}; a deps {b}; app uses b — b IS in the closure
     // (transitive mounting is untouched), but app never declared it.
-    // D5, byte-for-byte: the head, the mount edge ("pulled by `a`"),
+    // D5, byte-for-byte: the head, the mount edge ("declared by `a`"),
     // the consumer, and the fix.
     let root = world("d5-text", &[("a", "../a")], &[("b", "../b")], &[]);
     let err = refuse_root(
@@ -142,7 +142,7 @@ fn transitive_head_is_mounted_but_undeclared_is_d5() {
     );
     assert_eq!(
         err,
-        "cannot resolve `b` — `b` is mounted in this program (pulled by `a`) but `app` does not declare it; add \"b\": { \"path\": \"..\" } to `app`'s `rut.jsonc` `deps`",
+        "cannot resolve `b` — `b` is in this program (declared by `a`) but `app` does not declare it; add \"b\": { \"path\": \"..\" } to `app`'s `rut.jsonc` `deps`",
     );
 }
 
@@ -175,7 +175,7 @@ fn declaring_the_transitive_head_compiles() {
 #[test]
 fn the_use_law_is_the_consumers_own_word_at_every_depth() {
     // `a` (a NON-root pkg) using the mounted `b` it never declared is
-    // the same D5, with `a` as the consumer — the closure check reads
+    // the same D5, with `a` as the consumer — the program check reads
     // every mounted source's uses, not just the root's. (`b` mounts
     // through the ROOT's row here; `a` still may not name it.)
     let root = world("d5-mid", &[("a", "../a"), ("b", "../b")], &[], &[]);
@@ -190,7 +190,7 @@ fn the_use_law_is_the_consumers_own_word_at_every_depth() {
     );
     assert_eq!(
         err,
-        "cannot resolve `b` — `b` is mounted in this program (pulled by `app`) but `a` does not declare it; add \"b\": { \"path\": \"..\" } to `a`'s `rut.jsonc` `deps`",
+        "cannot resolve `b` — `b` is in this program (declared by `app`) but `a` does not declare it; add \"b\": { \"path\": \"..\" } to `a`'s `rut.jsonc` `deps`",
     );
 }
 
@@ -209,7 +209,7 @@ fn unmounted_head_stays_the_bare_nomodule() {
     );
     assert_eq!(
         err,
-        "cannot resolve `nosuch` — no module with that name is mounted; declare it in your `rut.jsonc` `deps`",
+        "cannot resolve `nosuch` — no package of that name is loaded; declare it in your `rut.jsonc` `deps`",
     );
 }
 
@@ -255,7 +255,7 @@ fn the_same_dev_name_used_by_a_non_root_is_d5() {
     );
     assert_eq!(
         err,
-        "cannot resolve `b` — `b` is mounted in this program (pulled by `app`) but `a` does not declare it; add \"b\": { \"path\": \"..\" } to `a`'s `rut.jsonc` `deps`",
+        "cannot resolve `b` — `b` is in this program (declared by `app`) but `a` does not declare it; add \"b\": { \"path\": \"..\" } to `a`'s `rut.jsonc` `deps`",
     );
 }
 
@@ -371,7 +371,7 @@ fn bundle_group_with_the_row_stripped_is_d5() {
         .unwrap_err();
     assert_eq!(
         err.to_string(),
-        "cannot resolve `u` — `u` is mounted in this program (pulled by `app`) but `g` does not declare it; add \"u\": { \"path\": \"..\" } to `g`'s `rut.jsonc` `deps`",
+        "cannot resolve `u` — `u` is in this program (declared by `app`) but `g` does not declare it; add \"u\": { \"path\": \"..\" } to `g`'s `rut.jsonc` `deps`",
     );
 }
 
@@ -408,7 +408,7 @@ fn the_compile_door_refuses_through_the_same_resolver() {
         .to_string();
     assert!(
         err.contains("cannot resolve `b`")
-            && err.contains("is mounted in this program (pulled by `a`)")
+            && err.contains("is in this program (declared by `a`)")
             && err.contains("`app` does not declare it"),
         "{err}"
     );
@@ -440,7 +440,7 @@ fn hand_world_without_a_row_is_d5_host_clause() {
         .to_string();
     assert_eq!(
         err,
-        "cannot resolve `b` — `b` is mounted in this program (offered by the host) but `c` does not declare it; declare it in the pkg's manifest — `Manifest::lib(\"c\", &[\"b\"])` or a `\"deps\"` row through `parse_manifest(..)`",
+        "cannot resolve `b` — `b` is in this program (offered by the host) but `c` does not declare it; declare it in the pkg's manifest — `Manifest::lib(\"c\", &[\"b\"])` or a `\"deps\"` row through `parse_manifest(..)`",
     );
 }
 

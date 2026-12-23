@@ -617,7 +617,8 @@ offer fn main() -> nil {
     }
     // the merged table aims at the merged vtable: a recorded slot
     // indexes a fill on its frame's row (the re-lay's law — the rows
-    // with no fill at all are the template window's placeholder frames)
+    // with no fill at all are engine-internal frames no dispatch
+    // reads)
     for (scope, rows) in prog.yield_slot.iter().enumerate() {
         for (local, slot) in rows.iter().enumerate() {
             let Some(s) = slot else { continue };

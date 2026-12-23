@@ -2,6 +2,7 @@
 
 use super::*;
 use crate::pkg::body::call::ResolvedHead;
+use crate::pkg::scope::Binding;
 
 impl<'a, 'b> FnCompiler<'a, 'b> {
     pub(crate) fn compile_path(
@@ -39,19 +40,19 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             return r;
         }
         // a used package's head: uses are the only cross-package door
-        if self.ctx.used_pkgs.contains(self.ctx.spelling(segs[0].name)) {
+        if self.pkg_scope.used_pkg_head(segs[0].name.ident) {
             self.package_head_error(&segs, segs[segs.len() - 1].name, sp);
             return Err(());
         }
-        if self.ctx.poisoned(segs[0].name.ident) {
+        if self.fn_scope.is_poisoned(segs[0].name.ident) {
             return Err(()); // the failed `let` is already diagnosed
         }
-        self.ctx.err(
+        self.build.err(
             sp,
             format!(
                 "unknown name `{}`",
                 segs.iter()
-                    .map(|s| self.ctx.spelling(s.name).to_string())
+                    .map(|s| self.spelling(s.name).to_string())
                     .collect::<Vec<_>>()
                     .join("::")
             ),
@@ -59,9 +60,12 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         Err(())
     }
 
-    /// The single-name rung: a local, an own-use const, a module const, a
-    /// used constant, a fn value, or the terminal miss. `Ok(None)` — the
-    /// path is not a bare name; the caller's rungs carry on.
+    /// The single-name rung: the chain's one question. Level 0 — the
+    /// body's locals — stays `FnScope`'s; levels 1–4 are
+    /// [`PkgScope::lookup`]'s, dispatched on the `Binding`: the consts
+    /// load, the fns mint their value, the terminal miss carries
+    /// [`PkgScope::miss_hint`]'s hints. `Ok(None)` — the path is not a
+    /// bare name; the caller's rungs carry on.
     fn read_single_name(
         &mut self,
         segs: &[PathSeg],
@@ -71,7 +75,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         if segs.len() == 1 && segs[0].generics.is_empty() {
             let src_name = segs[0].name;
             let name = src_name.ident;
-            if let Some(l) = self.scope.lookup(name).cloned() {
+            if let Some(l) = self.fn_scope.lookup(name).cloned() {
                 // inlined `Slice` accessor: `self` is the receiver register
                 // itself — no copy (sequence access)
                 if let Some((sid, reg)) = self.splice.self_reg() {
@@ -88,104 +92,121 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             }
             // a bound intrinsic fn in value position — point at the call
             // form
-            if name == sym::PANIC && self.ctx.foreign_fn(name).is_some_and(|ef| ef.is_intrinsic) {
-                self.ctx.err(
+            if name == sym::PANIC
+                && self
+                    .pkg_scope
+                    .find_foreign_fn(self.module(), name)
+                    .is_some_and(|ef| ef.is_intrinsic)
+            {
+                self.build.err(
                     sp,
                     format!(
                         "`{}` is a function — call it: `{}(..)`",
-                        self.ctx.spelling(src_name),
-                        self.ctx.spelling(src_name)
+                        self.spelling(src_name),
+                        self.spelling(src_name)
                     ),
                 );
                 return Err(());
             }
-            // an own-package use binding: the TARGET module's let — the
-            // crossing predicate gates, the load-time lane loads (this
-            // rung rides ABOVE the module-const arm: `find_module_const` reads the
-            // whole unit and would refuse with the qualify error first)
-            if let Some(target) = self.ctx.own_use_target(name) {
-                if let Some((_, ty_node, init, lvis)) = self.ctx.const_in(target, name) {
-                    let from = self.ctx.cur_mod;
-                    if !self.ctx.vis_crosses(from, target, lvis) {
-                        self.ctx.err(
+            // levels 1–4 — one question, the precedence in the levels
+            let binding = self.pkg_scope.lookup(self.module(), name);
+            match binding {
+                // a `const` — an own-use binding (level 1), the module's
+                // own (level 2): the crossing predicate gates, the
+                // load-time lane loads. The const's annotation and
+                // initializer are the DECLARING file's nodes — resolve
+                // and load under that file's scope (the declaration's
+                // own scope)
+                Some(Binding::Const(home, (_, ty_node, init, lvis))) => {
+                    let from = self.module();
+                    if !self.pkg_scope.vis_crosses(from, home, lvis) {
+                        self.build.err(
                             sp,
                             format!(
                                 "`{}::{}` — {}",
-                                self.ctx.mods.key(target),
-                                self.ctx.spelling(src_name),
-                                self.ctx
-                                    .vis_hint(self.ctx.spelling(src_name), from, target, lvis)
+                                self.pkg_scope.modules().key(home),
+                                self.spelling(src_name),
+                                self.pkg_scope
+                                    .vis_hint(self.spelling(src_name), from, home, lvis)
                             ),
                         );
                         return Err(());
                     }
                     // the const's annotation and initializer are the
-                    // DECLARING file's nodes — resolve and load under
-                    // that file's scope (the declaration's own scope)
-                    let saved_mod = self.ctx.cur_mod;
-                    self.ctx.enter(init.file);
-                    let ty = ty_node
-                        .map(|t| self.resolve_type_now(t.value))
-                        .unwrap_or(TY_I32);
-                    let _reg = self.load_module_const(init, ty, expected, sp)?;
-                    self.ctx.cur_mod = saved_mod;
+                    // DECLARING file's nodes — the window names that file
+                    let ty = self.in_module(init.file, |this| {
+                        let ty = ty_node
+                            .map(|t| this.resolve_type_now(t.value))
+                            .unwrap_or(TY_I32);
+                        let _reg = this.load_module_const(init, ty, expected, sp)?;
+                        Ok(ty)
+                    })?;
                     return Ok(Some(ty));
                 }
-            }
-            // module const (load-time, M1: literals only)
-            if let Some((_, ty_node, init, lvis)) = self.ctx.find_module_const(name).cloned() {
-                // a module const of ANOTHER module is not in scope bare
-                // (single names resolve in the current module only) —
-                // the use fix first (the law's spelling for a legal
-                // sibling name), the qualified spelling second
-                if self.ctx.mod_of(init.span(self.ctx.files)) != self.ctx.cur_mod {
-                    let home = self.ctx.mod_of(init.span(self.ctx.files));
-                    let home_key = self.ctx.mods.key(home);
-                    let q = home_key.replace('/', "::");
-                    self.ctx.err(
-                        sp,
-                        format!(
-                            "`{}` is declared in module `{home_key}` — bind it with `use {q}::{{ {} }}` (or qualify: `{q}::{}`)",
-                            self.ctx.spelling(src_name),
-                            self.ctx.spelling(src_name),
-                            self.ctx.spelling(src_name)
-                        ),
-                    );
-                    return Err(());
+                // a used constant (native modules: `calc::PI`)
+                Some(Binding::ConstVal(ty, bits)) => {
+                    let reg = self.new_reg(ty);
+                    self.emit(Op::ConstRaw { dst: reg, bits }, sp);
+                    return Ok(Some(ty));
                 }
-                let _ = lvis;
-                let ty = ty_node
-                    .map(|t| self.resolve_type_now(t.value))
-                    .unwrap_or(TY_I32);
-                let _reg = self.load_module_const(init, ty, expected, sp)?;
-                return Ok(Some(ty));
+                // a fn name in VALUE position: the fn's own value — the
+                // own node mints here (a fn of ANOTHER module — the use
+                // target's — crosses through the dial), a used row
+                // through its lane
+                Some(Binding::Fn(node)) => {
+                    let from = self.module();
+                    let vis = node.get(self.pkg_scope.files()).vis();
+                    if !self.pkg_scope.vis_crosses(from, node.file, vis) {
+                        self.build.err(
+                            sp,
+                            format!(
+                                "`{}::{}` — {}",
+                                self.pkg_scope.modules().key(node.file),
+                                self.pkg_scope.fn_text(name),
+                                self.pkg_scope.vis_hint(
+                                    &self.pkg_scope.fn_text(name),
+                                    from,
+                                    node.file,
+                                    vis
+                                )
+                            ),
+                        );
+                        return Err(());
+                    }
+                    return Ok(Some(self.fn_value_of_node(name, node, sp)?));
+                }
+                Some(Binding::ForeignFn(ef)) => {
+                    return Ok(Some(self.foreign_fn_value(&ef, sp)?));
+                }
+                // a type, a module, an interface — no value; the miss
+                // ladder names the fix
+                _ => {}
             }
-            // used constant (native modules: `calc::PI`)
-            if let Some((ty, bits)) = self.ctx.foreign_const(name) {
-                let reg = self.new_reg(ty);
-                self.emit(Op::ConstRaw { dst: reg, bits }, sp);
-                return Ok(Some(ty));
-            }
-            // a fn name in VALUE position: the bare fn-path lane —
-            // the fn's own value (call-position resolution keeps its
-            // fast path; only this fallthrough gains the arm)
-            if let Some(r) = self.compile_fn_path_value(name, sp) {
-                return r.map(Some);
-            }
-            if self.ctx.poisoned(name) {
+            if self.fn_scope.is_poisoned(name) {
                 return Err(()); // the failed `let` is already diagnosed
             }
-            // the terminal miss carries the binding hints: another
-            // file's `use` bound it (write the use here), or nobody's
-            // did (no `use` statement names it)
+            // a used GENERIC fn has no monomorphic value — diagnose at
+            // the use site instead of the fallthrough's unknown-name
+            if self
+                .pkg_scope
+                .find_foreign_generic_fn(self.module(), name)
+                .is_some()
+            {
+                self.build.err(
+                    sp,
+                    format!(
+                        "`{}` is generic — call it; generic fns have no value without type arguments",
+                        self.pkg_scope.fn_text(name)
+                    ),
+                );
+                return Err(());
+            }
+            // the terminal miss carries the binding hints, spelled once
             let msg = self
-                .ctx
-                .builtin_spelling_err(src_name)
-                .or_else(|| self.ctx.not_in_prelude_scope(src_name))
-                .or_else(|| self.ctx.use_elsewhere_hint(src_name))
-                .or_else(|| self.ctx.unbound_hint(src_name))
-                .unwrap_or_else(|| format!("unknown name `{}`", self.ctx.spelling(src_name)));
-            self.ctx.err(sp, msg);
+                .pkg_scope
+                .miss_hint(self.module(), src_name)
+                .unwrap_or_else(|| format!("unknown name `{}`", self.spelling(src_name)));
+            self.build.err(sp, msg);
             return Err(());
         }
         Ok(None)
@@ -201,7 +222,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         sp: ModuleFileSpan,
     ) -> TcResult<Option<TypeId>> {
         if segs.len() >= 2 && segs[0].generics.is_empty() {
-            if let Some(l) = self.scope.lookup(segs[0].name.ident).cloned() {
+            if let Some(l) = self.fn_scope.lookup(segs[0].name.ident).cloned() {
                 // the chain head: a promoted binding loads its shared
                 // cell's value first (the capture law's accessor); an
                 // ordinary one chains off its register raw, as before
@@ -213,42 +234,54 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                 let mut cur_ty = l.ty();
                 for seg in &segs[1..] {
                     if !seg.generics.is_empty() {
-                        self.ctx.err(sp, "type arguments are not valid on a field");
+                        self.build
+                            .err(sp, "type arguments are not valid on a field");
                         return Err(());
                     }
                     // the law: the chain never peels — `p.x` through
                     // a nullable demands the assert (`p!.x`)
                     self.demand_assert(cur_ty, sp)?;
-                    let TyKind::Struct { fields } = self.ctx.types.kind(cur_ty).clone() else {
-                        self.ctx.err(
+                    // the check's placeholder world: a field chain on a
+                    // `#<param>` value defers to the instantiating
+                    // compile
+                    if self.placeholder_head(cur_ty) {
+                        let dst = self.new_reg(cur_ty);
+                        self.emit(Op::ConstRaw { dst, bits: 0 }, sp);
+                        return Ok(Some(cur_ty));
+                    }
+                    let TyKind::Struct { fields } = self.types.table().kind(cur_ty).clone() else {
+                        self.build.err(
                             sp,
                             format!(
                                 "`{}` has no field `{}` — `{}` is not a record",
-                                self.ctx.type_name(cur_ty),
-                                self.ctx.spelling(seg.name),
-                                self.ctx.type_name(cur_ty)
+                                self.types.name(cur_ty),
+                                self.spelling(seg.name),
+                                self.types.name(cur_ty)
                             ),
                         );
                         return Err(());
                     };
                     let Some(fidx) = fields.iter().position(|f| f.name.id == seg.name.ident) else {
-                        self.ctx.err(
+                        self.build.err(
                             sp,
                             format!(
                                 "`{}` has no field `{}`",
-                                self.ctx.type_name(cur_ty),
-                                self.ctx.spelling(seg.name)
+                                self.types.name(cur_ty),
+                                self.spelling(seg.name)
                             ),
                         );
                         return Err(());
                     };
                     // the member-visibility law rides each hop: a plain
                     // field is module-private
-                    if let Some(msg) =
-                        self.ctx
-                            .field_vis_err(cur_ty, seg.name.ident, self.ctx.spelling(seg.name))
-                    {
-                        self.ctx.err(sp, msg);
+                    if let Some(msg) = self.pkg_scope.field_vis_err(
+                        self.module(),
+                        self.types,
+                        cur_ty,
+                        seg.name.ident,
+                        self.spelling(seg.name),
+                    ) {
+                        self.build.err(sp, msg);
                         return Err(());
                     }
                     let fty = fields[fidx].ty;
@@ -258,7 +291,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                             dst,
                             obj: cur,
                             field: fidx as u32,
-                            repr: self.ctx.types.repr_of(fty),
+                            repr: self.types.table().repr_of(fty),
                         },
                         sp,
                     );
@@ -289,21 +322,21 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             // the own-package import lane between: the name binds
             // through its target module, the crossing predicate gating
             let enum_hit: Option<(TypeId, Vec<(IdentId, i64)>)> =
-                if let Some(e) = self.ctx.enum_here(base) {
+                if let Some(e) = self.pkg_scope.enum_in(self.module(), base) {
                     Some((e.ty, e.members.iter().map(|m| (m.id, 0)).collect()))
-                } else if let Some(target) = self.ctx.own_use_target(base) {
-                    match self.ctx.enum_in(target, base) {
+                } else if let Some(target) = self.pkg_scope.own_use_target(self.module(), base) {
+                    match self.pkg_scope.enum_in(target, base) {
                         Some(e) => {
-                            let from = self.ctx.cur_mod;
-                            if !self.ctx.vis_crosses(from, target, e.vis) {
-                                self.ctx.err(
+                            let from = self.module();
+                            if !self.pkg_scope.vis_crosses(from, target, e.vis) {
+                                self.build.err(
                                     sp,
                                     format!(
                                         "`{}::{}` — {}",
-                                        self.ctx.mods.key(target),
-                                        self.ctx.spelling(segs[0].name),
-                                        self.ctx.vis_hint(
-                                            self.ctx.spelling(segs[0].name),
+                                        self.pkg_scope.modules().key(target),
+                                        self.spelling(segs[0].name),
+                                        self.pkg_scope.vis_hint(
+                                            self.spelling(segs[0].name),
                                             from,
                                             target,
                                             e.vis
@@ -319,12 +352,12 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                 } else {
                     // the per-file key IS the gate: only the files
                     // whose `use` bound the enum name resolve it
-                    self.ctx.foreign_enum(base)
+                    self.pkg_scope.find_foreign_enum(self.module(), base)
                 };
             if let Some((ty, members)) = enum_hit {
                 if let Some(i) = members.iter().position(|(m, _)| *m == member) {
                     if !segs[0].generics.is_empty() || !segs[1].generics.is_empty() {
-                        self.ctx
+                        self.build
                             .err(sp, "generic paths are not supported in this build");
                         return Err(());
                     }
@@ -360,37 +393,37 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             // law 4 — the head is available exactly where the call
             // lane's is: a bare type name resolves in the CURRENT
             // module, another module's type names its qualified spelling.
-            if let Some(home) = self.ctx.type_home(head.name.ident) {
-                if home != self.ctx.cur_mod {
-                    let home_key = self.ctx.mods.key(home);
+            if let Some(home) = self.pkg_scope.type_home(head.name.ident) {
+                if home != self.module() {
+                    let home_key = self.pkg_scope.modules().key(home);
                     let q = home_key.replace('/', "::");
                     let prefix = if q.is_empty() {
                         String::new()
                     } else {
                         format!("{q}::")
                     };
-                    self.ctx.err(
+                    self.build.err(
                         sp,
                         format!(
                             "`{}` is declared in module `{home_key}` ({}) — bind it with `use {q}::{{ {} }}` (or qualify: `{}{}::{}`)",
-                            self.ctx.spelling(head.name),
-                            self.ctx.mods.display(home),
-                            self.ctx.spelling(head.name),
+                            self.spelling(head.name),
+                            self.pkg_scope.modules().display(home),
+                            self.spelling(head.name),
                             prefix,
-                            self.ctx.spelling(head.name),
-                            self.ctx.spelling(member.name),
+                            self.spelling(head.name),
+                            self.spelling(member.name),
                         ),
                     );
                     return Err(());
                 }
             }
-            if self.ctx.find_iface(head.name.ident).is_some() {
-                self.ctx.err(
+            if self.pkg_scope.find_iface(head.name.ident).is_some() {
+                self.build.err(
                     sp,
                     format!(
                         "`{}` is an interface — its members are signatures; call one on a value (`x.{}(..)`)",
-                        self.ctx.spelling(head.name),
-                        self.ctx.spelling(member.name)
+                        self.spelling(head.name),
+                        self.spelling(member.name)
                     ),
                 );
                 return Err(());
@@ -406,9 +439,17 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                     | ResolvedHead::ForeignData(_)
                     | ResolvedHead::ForeignGeneric(_)
             ) {
-                let home = self.ctx.cur_mod;
+                let home = self.module();
                 let proj = self.project_path(head, member, home, expected, sp)?;
-                let fid = proj.mint(self.ctx, vec![]);
+                let fid = proj.mint(
+                    self.pkg_scope,
+                    self.module(),
+                    self.types,
+                    self.build,
+                    self.names,
+                    self.emit,
+                    vec![],
+                );
                 return self.make_fn_value(fid, proj.ptys, proj.ret, sp).map(Some);
             }
         }
@@ -423,22 +464,22 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         sp: ModuleFileSpan,
     ) -> TcResult<u16> {
         // the shape gate is the declare stage's (`pkg/declare/gates.rs` —
-        // `Ctx::compile_module_consts`, the message the book quotes) —
+        // `compile_module_consts`, the message the book quotes) —
         // this arm never fires on a program that reached codegen. A
         // float literal's exact bit-level negation
         // rides too (the exports fold's `const_lit_bits` law — `-inf`
         // and `-0.0` included; the sign flip, nothing computed).
         let lit = match init.value {
-            ExprRef::Lit(lh) => lh.get(self.ctx.ast()).lit.clone(),
+            ExprRef::Lit(lh) => lh.get(self.ast()).lit.clone(),
             ExprRef::Unary(h) => {
-                let n = h.get(self.ctx.ast());
+                let n = h.get(self.ast());
                 if n.op != UnOp::Neg {
                     return Err(());
                 }
                 let ExprRef::Lit(lh) = n.expr else {
                     return Err(());
                 };
-                match lh.get(self.ctx.ast()).lit.clone() {
+                match lh.get(self.ast()).lit.clone() {
                     Lit::Float(b, sfx) => Lit::Float((-f64::from_bits(b)).to_bits(), sfx),
                     _ => return Err(()),
                 }
@@ -450,7 +491,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                 // the same default-width law as `load_lit` — module scope
                 // gets no free pass
                 if sfx.is_none() && v > i32::MAX as u64 {
-                    self.ctx.err(sp, format!(
+                    self.build.err(sp, format!(
                         "integer literal {v} exceeds the `i32` default — add an explicit suffix like `u64`"
                     ));
                 }

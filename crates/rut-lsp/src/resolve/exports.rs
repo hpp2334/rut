@@ -167,7 +167,7 @@ pub(crate) fn members_for<'a>(
 /// NAMES arm's gate (`use <cursor>`): mounting is TRANSITIVE by
 /// design (a walked dep's own deps mount too — goto-def/hover into
 /// its files need them), but nameability is DECLARATION-scoped —
-/// the compiler's closure check refuses `use` of a
+/// the compiler's program check refuses `use` of a
 /// mounted-but-undeclared package (the D5 diagnostic) — so a
 /// transitive-only module never rides the plain offer (a plain
 /// offer the compile would reject is a trap). The ambient prelude

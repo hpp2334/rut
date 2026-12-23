@@ -129,7 +129,7 @@ pub struct Flow<E> impl IntoFlow<E> {
 ```
 
 `Self` in the body is the **applied** head (`Flow<E>`, not the bare
-template row). The clause itself spells the type's name; `Self` is not
+declaration). The clause itself spells the type's name; `Self` is not
 an interface.
 
 ## Visibility — what crosses

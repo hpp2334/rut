@@ -106,7 +106,7 @@ impl<'w> PkgTree<'w> {
         for (p, id) in &winners {
             let f = w.file(*id);
             let rec = record_of(root, f);
-            let node = builder.mount_row(p, Vis::Self_, rec.as_deref());
+            let node = builder.add_row(p, Vis::Self_, rec.as_deref());
             mounted.push((*id, node));
             path_ids.insert(p.clone(), node);
         }
@@ -132,7 +132,7 @@ impl<'w> PkgTree<'w> {
         if mine(doc) {
             if let Some(p) = doc.stamp.mod_path.as_deref() {
                 let rec = record_of(root, doc);
-                let node = builder.mount_row(p, Vis::Self_, rec.as_deref());
+                let node = builder.add_row(p, Vis::Self_, rec.as_deref());
                 if !p.is_empty() {
                     path_ids.insert(p.into(), node);
                 }

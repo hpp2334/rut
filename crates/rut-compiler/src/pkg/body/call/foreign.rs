@@ -17,7 +17,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
     pub(crate) fn compile_foreign_call(
         &mut self,
         name: IdentId,
-        ef: &crate::pkg::state::ForeignFn,
+        ef: &crate::pkg::scope::ForeignFn,
         generics: Vec<TyRef>,
         args: Vec<ExprRef>,
         expected: Option<TypeId>,
@@ -29,7 +29,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             if let Some(r) = self.lower_intrinsic_free(name, &args, sp) {
                 return r;
             }
-            self.ctx
+            self.build
                 .err(sp, format!("`{}` has no intrinsic lowering", ef.name.text));
             return Err(());
         }
@@ -58,7 +58,14 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         let host = ef.host.as_deref();
         if name == sym::SLEEP_RAW {
             if let Some(host) = host {
-                crate::pkg::body::asyncfn::engine::ensure_sleep_future(self.ctx, host)?;
+                crate::pkg::body::asyncfn::engine::ensure_sleep_future(
+                    self.pkg_scope,
+                    self.names,
+                    self.emit,
+                    self.types,
+                    self.build,
+                    host,
+                )?;
             }
         }
         // the structured-competition mints fire at the wrapper's
@@ -75,7 +82,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         // table, so the id compare is exact where it runs.
         if name == sym::SELECT2_RAW {
             if !generics.is_empty() {
-                self.ctx.err(
+                self.build.err(
                     sp,
                     "`__select2` takes no type arguments — the answers derive from the boxed futures",
                 );
@@ -86,7 +93,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                 match self.sealed_answer_ty(*a) {
                     Some(t) => answers.push(t),
                     None => {
-                        self.ctx.err(
+                        self.build.err(
                             sp,
                             "`__select2` takes two boxed futures (`opaque(f)`) — the typed surface is futures' `select2`",
                         );
@@ -95,7 +102,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                 }
             }
             if answers.len() != 2 {
-                self.ctx.err(
+                self.build.err(
                     sp,
                     "`__select2` takes two boxed futures (`opaque(f)`) — the typed surface is futures' `select2`",
                 );
@@ -103,12 +110,20 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             }
             if let Some(host) = host {
                 crate::pkg::body::asyncfn::engine::ensure_select_future(
-                    self.ctx, host, answers[0], answers[1], sp,
+                    self.pkg_scope,
+                    self.names,
+                    self.emit,
+                    self.types,
+                    self.build,
+                    host,
+                    answers[0],
+                    answers[1],
+                    sp,
                 )?;
             }
         } else if name == sym::SELECT_ALL_RAW {
             if generics.len() != 1 {
-                self.ctx.err(
+                self.build.err(
                     sp,
                     "`__select_all<T>` takes the cohort's answer type — the typed surface is futures' `select_all`",
                 );
@@ -118,7 +133,11 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                 generics.iter().map(|g| self.resolve_type_now(*g)).collect();
             if let Some(host) = host {
                 crate::pkg::body::asyncfn::engine::ensure_select_all_future(
-                    self.ctx,
+                    self.pkg_scope,
+                    self.names,
+                    self.emit,
+                    self.types,
+                    self.build,
                     host,
                     resolved[0],
                     sp,
@@ -131,7 +150,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             // linked type id per parameter — the wire row's
             // signature is unchanged (each id crosses as one u32).
             if generics.len() != ef.type_params as usize {
-                self.ctx.err(
+                self.build.err(
                     sp,
                     format!(
                         "`{}` takes {} type argument{}, {} given",
@@ -151,14 +170,18 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                 // registration name
                 if let Some(host) = host {
                     crate::pkg::body::asyncfn::engine::ensure_completer_future(
-                        self.ctx,
+                        self.pkg_scope,
+                        self.names,
+                        self.emit,
+                        self.types,
+                        self.build,
                         host,
                         resolved[0],
                     )?;
                 }
             }
         } else if !generics.is_empty() {
-            self.ctx.err(
+            self.build.err(
                 sp,
                 format!(
                     "`{}` is a used fn and takes no type arguments",
@@ -168,7 +191,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             return Err(());
         }
         if args.len() != ef.params.len() {
-            self.ctx.err(
+            self.build.err(
                 sp,
                 format!(
                     "call arity: {} args for {} params",
@@ -199,13 +222,13 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         for (i, a) in args.iter().enumerate() {
             let t = self.compile_expr(*a, Some(ef.params[i]))?;
             if !self.widens_val(*a, t, ef.params[i]) {
-                self.ctx.err(
-                    self.ctx.at_any(a.any()),
+                self.build.err(
+                    self.at_any(a.any()),
                     format!(
                         "argument {} is `{}`, `{}` expected",
                         i + 1,
-                        self.ctx.type_name(t),
-                        self.ctx.type_name(ef.params[i])
+                        self.types.name(t),
+                        self.types.name(ef.params[i])
                     ),
                 );
             }

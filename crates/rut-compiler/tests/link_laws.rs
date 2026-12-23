@@ -46,7 +46,7 @@ fn module(name: &str, scope: rut_ir::ScopeId, with_point: bool, names: &mut Inte
         host: None,
     });
     p.offers.push(("main".into(), 0));
-    // the dispatch tables ride the blocks (one row per mounted type)
+    // the dispatch tables ride the blocks (one row per placed type)
     p.vtables = p
         .types
         .blocks
@@ -77,13 +77,13 @@ fn set_yield(p: &mut Program, ty: TypeId, slot: u32) {
 }
 
 #[test]
-fn links_and_mounts_types_and_funcs() {
+fn links_and_lays_types_and_funcs() {
     let mut names = Interner::new();
     let a = module("a", 1, true, &mut names);
     let b = module("b", 2, true, &mut names);
     let out = Linker::link(vec![a, b]).expect("link");
 
-    // each unit's own block mounted under its scope — the pairs ARE
+    // each unit's own block placed under its scope — the pairs ARE
     // the linked ids, nothing appended or rebased
     let pa = TypeId::pack(1, 0);
     let pb = TypeId::pack(2, 0);
@@ -121,7 +121,7 @@ fn duplicate_module_is_an_error() {
 
 /// A scope re-emitted with different rows is a link error — the
 /// one-block-per-scope law's loud arm (here: two units claiming one
-/// scope with different own rows; an agreeing re-emission mounts
+/// scope with different own rows; an agreeing re-emission lands
 /// once, silently).
 #[test]
 fn a_scope_re_emitted_with_different_rows_is_an_error() {
@@ -281,21 +281,18 @@ fn async_rows_merge_first_writer_wins() {
     );
 }
 
-/// A unit that spells ONE instantiation (`Pair<i32>`, owned by
-/// `owner`) in its own block and references that pair from EVERY row
-/// family a program carries.
+/// A unit that spells ONE anonymous family row (`[i32]`) in its own
+/// block and references it from EVERY row family a program carries.
 fn speller(name: &str, scope: rut_ir::ScopeId, names: &mut Interner) -> (Program, TypeId) {
     use rut_ir::program::{
         AsyncKind, AsyncRow, ExportedConst, ExportedFn, ExportedGenericFn, ExportedIface,
-        ExportedInherent, ExportedMethod, ExportedType, InstFn, InstFnKind, InstTy, Linkage,
-        MARKER_NONE,
+        ExportedInherent, ExportedMethod, ExportedType, InstFn, InstFnKind, Linkage, MARKER_NONE,
     };
     let mut p = module(name, scope, false, names);
-    let pair = rut_ir::Name::new(names.intern("Pair"), "Pair");
     let mir = p.types.intern_own(RutType {
-        name: pair.clone(),
+        name: rut_ir::Name::new(sym::ARRAY, "Array<i32>"),
         inst: None,
-        kind: TyKind::Struct { fields: Vec::new() },
+        kind: TyKind::Array { elem: TY_I32 },
     });
     let frame = p.types.intern_own(RutType {
         name: rut_ir::Name::new(names.intern("#frame@completer"), "#frame@completer"),
@@ -332,12 +329,6 @@ fn speller(name: &str, scope: rut_ir::ScopeId, names: &mut Interner) -> (Program
     f.code = vec![Op::NewCell { dst: 1, ty: mir }, Op::Ret { val: None }];
     p.funcs.push(f);
     p.consts.push(ConstVal::TypeId(mir));
-    p.inst_types.push(InstTy {
-        owner: "owner".into(),
-        decl: pair,
-        args: vec![TY_I32],
-        ty: mir,
-    });
     p.inst_fns.push(InstFn {
         owner: "owner".into(),
         kind: InstFnKind::Free {
@@ -441,11 +432,12 @@ fn speller(name: &str, scope: rut_ir::ScopeId, names: &mut Interner) -> (Program
     (p, mir)
 }
 
-/// Two units spell ONE instantiation; link's claim keeps the first
-/// unit's row. Every row the OTHER unit ships — the registry, the
-/// consts, the functions, both ledgers and every export row — names
-/// the claim, whichever unit wins (link both orders). The walk is the
-/// proof: no dead pair survives anywhere (the claim-is-total law).
+/// Two units spell ONE anonymous family row; link's family claim
+/// keeps the first unit's row. Every row the OTHER unit ships — the
+/// registry, the consts, the functions, both ledgers and every export
+/// row — names the claim, whichever unit wins (link both orders). The
+/// walk is the proof: no dead pair survives anywhere (the
+/// claim-is-total law).
 #[test]
 fn every_row_family_rides_the_claim_whichever_unit_wins() {
     use rut_ir::program::InstFnKind;
@@ -490,7 +482,6 @@ fn every_row_family_rides_the_claim_whichever_unit_wins() {
         );
         assert!(out.consts.contains(&ConstVal::TypeId(live)));
         assert!(out.funcs.iter().all(|f| f.ret != dead));
-        assert!(out.inst_types.iter().all(|r| r.ty == live));
         assert!(out.inst_fns.iter().all(|r| match &r.kind {
             InstFnKind::Free { subst, origins, .. } => {
                 subst != &vec![dead] && origins != &vec![dead]
@@ -633,7 +624,7 @@ fn anonymous_families_are_one_row_per_program() {
     }
 }
 
-/// A nested family row follows its parts through the mount's remap:
+/// A nested family row follows its parts through the remap:
 /// `b`'s surviving `?(i64, i64)` reads `a`'s claimed `(i64, i64)` as
 /// its element after link.
 #[test]

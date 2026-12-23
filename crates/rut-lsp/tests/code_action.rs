@@ -169,7 +169,7 @@ fn a_type_position_never_offers_a_value() {
 
 #[test]
 fn a_transitive_only_dep_answers_no_action() {
-    // the D5 gate: the compiler's closure check refuses `use` of a
+    // the D5 gate: the compiler's program check refuses `use` of a
     // mounted-but-undeclared package — the quick fix mirrors it
     let mut io = MemIo::default();
     io.put("/ws/proj/rut.jsonc", "{\n  \"name\": \"proj\"\n}\n");

@@ -90,6 +90,12 @@ across phases.
   covers goes into the run log's NEW FINDINGS section, with its evidence.
   Findings are recorded, never fixed: a fix needs a plan, at the user's ask.
 - Poll status every **60 seconds**. Do not use blocking waits.
+- The batch's model GROUP is `main` — `models.jsonc` carries more than one group
+  (`main` is the Z.AI pair: `main.complex` is the orchestrator's model, `main.balance`
+  every dispatched session's; `oc` is the OpenCode Go pair, used while the Z.AI plan's
+  limit is out, whose keys are `oc.main` and `oc.balance` — its orchestrator key is
+  `main`, not `complex`). To run later batches on another group, replace the group name
+  (`main.`) in this file.
 - Models come from **`models.jsonc`** (repo root), never `opencode.jsonc`.
   There is ONE pair, no window: `main.complex` and `main.balance`. Re-resolve
   before EVERY session create or dispatch — `models.jsonc` can change

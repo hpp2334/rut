@@ -24,7 +24,7 @@
 //!   `src/` files and loads mounting the same tree; retired keys refuse
 //!   at the manifest door — no lane crosses a wire era; and a flat
 //!   package repacks byte-identically;
-//! - a mod file's `use` statements join the run chain's closure check.
+//! - a mod file's `use` statements join the run chain's program check.
 
 use std::path::Path;
 
@@ -116,7 +116,7 @@ fn mod_tree_mounts_two_levels_and_runs() {
     // the root file IS the body — never spliced, never a child row
     assert!(pkg.src().starts_with("// pkg root"), "{:?}", pkg.src());
     // the children: declarations are the graph — both levels mounted
-    let keys: Vec<&str> = pkg.children().keys().map(String::as_str).collect();
+    let keys: Vec<String> = pkg.children().into_keys().collect();
     assert_eq!(keys, vec!["layout", "layout/grid"]);
     // `pub mod` vs `mod` carried faithfully on the edge
     assert_eq!(pkg.children()["layout"].vis, Vis::Self_);
@@ -151,7 +151,7 @@ fn a_file_module_mounts_and_runs() {
         .iter()
         .find(|p| p.name() == "pkg")
         .expect("pkg mounted");
-    let keys: Vec<&str> = pkg.children().keys().map(String::as_str).collect();
+    let keys: Vec<String> = pkg.children().into_keys().collect();
     assert_eq!(
         keys,
         vec!["imp"],
@@ -195,7 +195,7 @@ fn a_mixed_tree_mounts_both_forms_at_every_level() {
         .iter()
         .find(|p| p.name() == "pkg")
         .expect("pkg mounted");
-    let keys: Vec<&str> = pkg.children().keys().map(String::as_str).collect();
+    let keys: Vec<String> = pkg.children().into_keys().collect();
     assert_eq!(keys, vec!["helper", "layout", "layout/grid"]);
     assert_eq!(run_main(loaded), 23);
 }
@@ -447,7 +447,7 @@ fn a_mounted_module_nothing_declares_is_named_at_compile() {
     assert!(
         c.graph.diags.iter().any(|d| d
             .msg
-            .contains("`ghost/mod.rut` is mounted but no `mod ghost;` declares it")),
+            .contains("`ghost/mod.rut` is staged but no `mod ghost;` declares it")),
         "{:?}",
         c.graph.diags
     );
@@ -694,7 +694,7 @@ fn a_mod_dep_group_packs_its_src_tree_and_mounts_as_a_dep() {
     );
     let loaded = rut_driver::Bundle::parse(&bytes).expect("load");
     let pkg = pkg_named(&loaded, "pkg");
-    let keys: Vec<&str> = pkg.children().keys().map(String::as_str).collect();
+    let keys: Vec<String> = pkg.children().into_keys().collect();
     assert_eq!(keys, vec!["layout", "layout/grid"]);
 }
 

@@ -60,7 +60,7 @@ fn source_pkg(name: &str, src: &str) -> rut_driver::PkgBuilder {
 }
 
 /// The pkg list of a composed world, plus one more — the push-shape
-/// the Mounted-era call sites spell.
+/// the StagedPkg-era call sites spell.
 fn with_extra(world: &rut_driver::Bundle, extra: rut_driver::Pkg) -> rut_driver::Bundle {
     let mut program = rut_driver::Bundle::builder().pkg(extra);
     for p in world.pkgs() {
@@ -269,32 +269,27 @@ offer fn go2() -> i64 {
     let g = graph_of(compiled_world(&s, spec_of(&s, "app")));
     assert!(g.diags.is_empty(), "{:?}", g.diags);
     let p = g.program.expect("linked");
-    let cells_spec = spec_of(&s, "cells").expect("cells mounted");
-    // ONE mirror row per (owner, decl, args): the merged ledger carries
-    // every unit's row, and the link mapped them ALL onto one global row
-    let mut tys: Vec<u32> = p
-        .inst_types
+    // one program-wide `Cell<i64>` row: the row lives in the owner's
+    // emitted unit, and every cell-typed operand names that one id
+    let mut rows: Vec<u32> = p
+        .types
+        .blocks
         .iter()
-        .filter(|r| r.owner.as_ref() == cells_spec.to_string() && r.decl.text.as_ref() == "Cell")
-        .map(|r| r.ty.as_bits())
+        .enumerate()
+        .flat_map(|(s, b)| {
+            b.as_ref().into_iter().flat_map(move |blk| {
+                blk.rows.iter().enumerate().filter_map(move |(l, r)| {
+                    (r.name.text.as_ref() == "Cell<i64>")
+                        .then_some(rut_ir::types::TypeId::pack(s as u16, l as u32).as_bits())
+                })
+            })
+        })
         .collect();
-    tys.sort();
-    tys.dedup();
-    assert!(!tys.is_empty(), "the ledger names the instantiation");
-    assert_eq!(tys.len(), 1, "one program-wide Cell<i64> row: {tys:?}");
-    // every cell-typed operand in the program points at that one row —
-    // the dead mirrors the merge left in the table are unreferenced
-    let live = tys[0];
-    let mut mirror = Vec::new();
-    for r in &p.inst_types {
-        if r.owner.as_ref() == cells_spec.to_string()
-            && r.decl.text.as_ref() == "Cell"
-            && r.ty.as_bits() != live
-        {
-            mirror.push(r.ty.as_bits());
-        }
-    }
+    rows.sort();
+    rows.dedup();
+    assert_eq!(rows.len(), 1, "one program-wide Cell<i64> row: {rows:?}");
     use rut_ir::ops::Op;
+    let mut named_cell_i64 = false;
     for f in &p.funcs {
         for op in &f.code {
             let ty_operands: Vec<u32> = match op {
@@ -310,13 +305,20 @@ offer fn go2() -> i64 {
                 _ => vec![],
             };
             for t in ty_operands {
+                if t == rows[0] {
+                    named_cell_i64 = true;
+                }
                 assert!(
-                    !mirror.contains(&t),
-                    "an op still names a dead mirror row: {op:?}"
+                    !rows.contains(&t) || t == rows[0],
+                    "an op names an unknown Cell<i64> row: {op:?}"
                 );
             }
         }
     }
+    assert!(
+        named_cell_i64,
+        "the program's ops name the one Cell<i64> row"
+    );
 
     // ONE body set: every `Cell<i64>` instantiation fn appears once
     // across the whole program

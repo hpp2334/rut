@@ -39,9 +39,9 @@
 //! 3. the host registry: every `.host(..)` pkg installs against the
 //!    rows snapshot (the context is internal now — a wiring drift is
 //!    the loud panic, exactly as before);
-//! 4. the closure check — every `use` name in every offered source
+//! 4. the program check — every `use` name in every offered source
 //!    resolves AND is declared by its consumer (the D5 nameability
-//!    law: mounted-but-undeclared refuses, unmounted keeps NoModule);
+//!    law: loaded-but-undeclared refuses, missing keeps NoModule);
 //!    a miss is [`RunError`], carrying the resolver's own diagnostic;
 //! 5. parse → check → LIR → instantiate → link. The graph walk
 //!    instantiates every consumer request against its owner (template
@@ -55,7 +55,7 @@
 use std::collections::BTreeMap;
 
 pub use crate::program::Bundle;
-use rut_compiler::{Compiler, GraphOutput, Mounted, Spec};
+use rut_compiler::{Compiler, GraphOutput, Spec, StagedPkg};
 
 // the mount act's staging half — source-zip bytes in, the engine's
 // staged rows out ([`stage_srczip`; the row vocabulary is
@@ -69,7 +69,7 @@ pub(crate) use mount::stage_srczip;
 /// pkg at a time. Moved, never cloned: the rows ARE the program's texts.
 #[derive(Debug)]
 pub(crate) struct Walk {
-    pub pkgs: Vec<Mounted>,
+    pub pkgs: Vec<StagedPkg>,
     pub root: Option<Spec>,
 }
 
@@ -166,7 +166,7 @@ impl rut_vm::IntoVmParts for Compiled {
 /// is `Bundle` — this chain is the door's own machinery.
 #[derive(Default)]
 pub(crate) struct RutRun {
-    pkgs: BTreeMap<String, Mounted>,
+    pkgs: BTreeMap<String, StagedPkg>,
     host_pkgs: Vec<rut_vm::HostPkg>,
     entrypoint: Option<Spec>,
 }
@@ -245,15 +245,15 @@ pub(crate) fn host_pkg_context(session: &Compiler) -> rut_vm::interp::HostPkgCon
 }
 
 /// The distillation over a staged pkg list (the
-/// `Bundle::expected_host_fns` lane): dedup last-wins by mount key
-/// over the engine's mount table, then the same walk. A staged
+/// `Bundle::expected_host_fns` lane): dedup last-wins by package key
+/// over the engine's package table, then the same walk. A staged
 /// `builtin`'s rows are expected like any other pkg's — the reserved
 /// name hides nothing at this door (the compose door refuses the
 /// non-engine trees).
-pub(crate) fn host_pkg_ctx(pkgs: Vec<Mounted>) -> rut_vm::interp::HostPkgContext {
+pub(crate) fn host_pkg_ctx(pkgs: Vec<StagedPkg>) -> rut_vm::interp::HostPkgContext {
     let mut compiler = Compiler::new();
     for pkg in pkgs {
-        compiler.mount(pkg);
+        compiler.load(pkg);
     }
     host_pkg_context(&compiler)
 }
@@ -276,12 +276,12 @@ impl RutRun {
 
     /// Mount one walked pkg — the DATA door: the walks' yield (the pack
     /// flow's discovery engine, [`crate::run::Walk`]) and the hand
-    /// mounts' builder shape ([`rut_compiler::Mounted`] over
+    /// mounts' builder shape ([`rut_compiler::StagedPkg`] over
     /// `Pkg::builder(..)`) enter the run here — whole program values
     /// (a parsed [`Bundle`], an assembled source member) ride
     /// [`SessionBuilder::bundle`] instead, which folds into this door.
     /// First offer wins, exactly like the compose lane.
-    pub(crate) fn mount(mut self, pkg: Mounted) -> Self {
+    pub(crate) fn mount(mut self, pkg: StagedPkg) -> Self {
         self.pkgs.entry(pkg.spec.pkg().to_string()).or_insert(pkg);
         self
     }
@@ -319,7 +319,7 @@ impl RutRun {
         for (_name, pkg) in pkgs {
             let mut pkg = pkg;
             crate::builtin::admit(&mut pkg).map_err(RunError::law)?;
-            compiler.mount(pkg);
+            compiler.load(pkg);
         }
         // 3. HostRegistry + install every `.host(..)` pkg against the rows
         //    snapshot (a wiring drift panics — the contract, unchanged)
@@ -328,7 +328,7 @@ impl RutRun {
         for hp in host_pkgs {
             hosts.install_host_pkg(&ctx, hp);
         }
-        // 4. the closure check — every `use` name resolves AND is
+        // 4. the program check — every `use` name resolves AND is
         //    declared (the load-lane gate 7, now the run's law; the
         //    nameability half is D5's). A source that does not parse
         //    stays out of this check; the compile reports it. The
@@ -339,7 +339,7 @@ impl RutRun {
             RunError::law("no entrypoint — .bundle(..) a rooted program to name the root pkg")
         })?;
         compiler
-            .check_closure(&root)
+            .check_program(&root)
             .map_err(|e| RunError::law(e.to_string()))?;
         // 6. parse → check → LIR → instantiate → link (link ends by
         //    finishing the program — the machine's tables, once)

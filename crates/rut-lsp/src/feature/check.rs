@@ -335,7 +335,7 @@ fn blank_dangling_heads(text: &str, group: &PkgFiles, path: &str) -> String {
             let mut b = ModuleTreeBuilder::new().own_name(&group.module);
             for p in group.files.keys() {
                 if !p.is_empty() {
-                    b.mount_row(p, Vis::Pub, None);
+                    b.add_row(p, Vis::Pub, None);
                 }
             }
             b.build()

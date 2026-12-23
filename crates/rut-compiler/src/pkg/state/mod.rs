@@ -1,305 +1,128 @@
-//! Resolve + collect over the flat arena: module symbols,
-//! the type table, ifaces & impls (the requires-graph shape lives here),
-//! visibility. Body compilation (fused typecheck + codegen — see
-//! `pkg::body`, the body compiler's surface) runs over what this pass
-//! collects. Errors are Diags; a module with any diag stops before
-//! emit.
+//! The type rows: identity, layout, instantiations — Law 2's `Types`.
+//! A scope maps names to declarations ([`PkgScope`](crate::pkg::scope::PkgScope));
+//! the types map structure to identity — the type-keyed and
+//! structure-keyed tables live here, behind private fields and doors
+//! named for their job. Body compilation (fused typecheck + codegen —
+//! see `pkg::body`, the body compiler's surface) runs over what the
+//! declare pass collected. Errors are Diags; a module with any diag
+//! stops before emit.
 
-use rut_ast::lexer::diag::Diag;
 use rut_ast::lexer::token::{FloatSuffix, IntSuffix};
 use rut_ast::*;
-use rut_ir::program::{canon, Canon, ConstVal, FuncCode, IfaceDesc, InstKey};
+use rut_ir::program::{canon, Canon, IfaceDesc};
 use rut_ir::types::*;
-use rut_ir::{sym, Interner};
+use rut_ir::{sym, IdentId, Interner, ScopeId};
 
 use crate::filed::InFile;
 use crate::identity::Spec;
-use crate::module_tree::{ModuleId, ModuleTree, ReexportEdge};
+use crate::module_tree::ModuleId;
 use crate::pkg::body::asyncfn::AsyncMint;
-use crate::pkg::body::{Capture, LambdaSig};
-use crate::session::files::{ModuleFileId, ModuleFileSpan, ModuleFiles};
+use crate::pkg::build::Build;
+use crate::session::files::{ModuleFileSpan, PkgFiles};
 use crate::session::Pkg;
 
+mod composing;
 mod conformance;
-mod decls;
-mod foreigns;
-mod labels;
 mod mono;
-mod names;
 mod types;
 
 // The surface's re-exports (the stage-tree law): every item the owner files
 // define that is named outside `state/` — the list the compiler produced —
-// plus the record's own internal names.
-pub(crate) use decls::{
-    AliasDecl, AliasTarget, DataDecl, EnumDecl, FieldRow, IfaceDeclInfo, ModuleConstRow,
-};
-pub(crate) use foreigns::{DepMod, ForeignFn, ForeignGeneric, ForeignGenericFn, Site};
-use foreigns::{ForeignEnumRow, ForeignIface, ForeignInherent};
-pub(crate) use mono::{FnKey, Inst, InstRequest};
-pub(crate) use names::{gate_msg, NameKind};
-use types::SigKey;
+// plus the record's own internal names. The name-world records live with
+// the scope that keys them (`pkg::scope`); the type side imports them
+// beside its own.
+use crate::pkg::scope::{AliasTarget, ForeignInherent, InherentRow};
+pub(crate) use composing::TypeComposing;
+pub(crate) use mono::{FnKey, Inst};
+pub(crate) use types::SigKey;
 pub(crate) use types::{float_suffix_ty, int_suffix_ty, numeric_prim};
 
-pub(crate) struct Ctx<'a> {
-    /// the unit's module-file map — the package the mount parsed: one
-    /// `Doc` per module file, each its own text and tree. Every
-    /// position joins its module file (`Ctx::text`), and every decl's
-    /// module is the file its position names (`Ctx::mod_of` —
-    /// `ModuleFiles::key`). A host row's name is its span's slice,
-    /// never an interner read-back.
-    pub(crate) files: &'a ModuleFiles,
-    /// the session's interner — ONE table per compilation, borrowed
-    /// `&mut`: the parse interned here, every dep's ids already resolve,
-    /// and synthesized names intern alongside. An id compares across
-    /// units; nothing reads a spelling back out of a synthesized id.
-    pub(crate) names: &'a mut Interner,
-    /// every name the module's `use` statements wrote — the binding
-    /// gate for used exports (the prelude is used,
-    /// never ambient)
-    pub(crate) used: std::collections::HashSet<IdentId>,
-    pub(crate) diags: Vec<Diag>,
-    /// Names whose binding `let` FAILED (sibling recovery): a later
-    /// statement's use of one fails SILENTLY — the real cause is
-    /// already on the diag list, and a second diagnostic ("unknown
-    /// name") would read as a false error for a name the programmer
-    /// plainly declared. Block-scoped: the block loops insert on a
-    /// failed `let` and remove at exit, so shadowing and lifetimes
-    /// stay exact.
-    pub(crate) poisoned: std::collections::HashSet<IdentId>,
-    pub(crate) types: TypeTable,
-    pub(crate) ifaces: Vec<IfaceDesc>,
-    pub(crate) iface_decls: Vec<(IdentId, IfaceDeclInfo)>,
-    /// type aliases: `type X = A;` / `type X = A | B;`
-    pub(crate) aliases: Vec<AliasDecl>,
-    pub(crate) funcs: Vec<FuncCode>,
-    pub(crate) consts: Vec<ConstVal>,
-    pub(crate) exports: Vec<(rut_ir::Name, u32)>,
-    // decl tables
-    pub(crate) enums: Vec<(IdentId, EnumDecl)>,
-    pub(crate) datas: Vec<(IdentId, DataDecl)>,
+// The label doors (a row's label by id — the label law) answer from the
+// scope's tables: they are `impl PkgScope`, beside the fields they read
+// (the capsule law — a capsule's state is private to its own file).
+
+/// The assemble's consuming hand: the tables that move onto the linked
+/// `Program` — the type rows, the descriptors, the mint registry's
+/// drained async rows and their extra vtable fills.
+pub(crate) type ProgramParts = (
+    TypeTable,
+    Vec<IfaceDesc>,
+    Vec<rut_ir::program::AsyncRow>,
+    Vec<Vec<Option<u32>>>,
+);
+
+pub(crate) struct Types<'a> {
+    /// the package the rows belong to — the tree its declaration rows
+    /// point into
+    pkg: &'a Pkg,
+    /// the type table: rows, identity, layout
+    types: TypeTable,
+    /// the interface descriptor table — trait rows and their methods,
+    /// indexed by the descriptor id the vtables and the carried rows
+    /// name
+    ifaces: Vec<IfaceDesc>,
+    /// generic-trait instantiation cache: (trait, type args) -> trait id
+    iface_inst: std::collections::HashMap<(IdentId, Vec<TypeId>), u32>,
     /// the emitted (type, interface) declaration pairs — the ONE table
     /// the vtable fill reads (`build_vtables` walks it wholesale, so a
     /// declared pair fills its row even when no site ever boxes the
     /// value as that interface)
-    pub(crate) type_impls: Vec<(TypeId, u32)>,
+    type_impls: Vec<(TypeId, u32)>,
     /// used types' crossable declared impls (consumer-side iface ids)
-    pub(crate) foreign_type_impls: std::collections::HashMap<TypeId, Vec<u32>>,
-    /// used generic templates' declared impl rows (iface-object TypeIds)
-    pub(crate) foreign_generic_impls: std::collections::HashMap<IdentId, Vec<TypeId>>,
-    /// the generic impl templates' parameter names, in declaration order
-    /// (the same rows as `foreign_generic_impls`; used when a carried
-    /// instantiation's base name was never bound in this file)
-    pub(crate) foreign_generic_impl_params: std::collections::HashMap<IdentId, Vec<rut_ir::Name>>,
-    /// the generic type's TEMPLATE row, keyed by its base name — registered
-    /// for every exported generic so a factory-carried instantiation can
-    /// find the inherent surface without a source spelling of the name
-    pub(crate) foreign_generic_templates: std::collections::HashMap<IdentId, TypeId>,
-    /// the per-type memo behind [`Ctx::declared_impls`]
+    foreign_type_impls: std::collections::HashMap<TypeId, Vec<u32>>,
+    /// the per-type memo behind [`Types::impls_of`]
     decl_impls_cache: std::collections::HashMap<TypeId, Option<Vec<u32>>>,
-    /// the carried rows' home spec (the mirror ledger's owner anchor),
-    /// keyed by the row's canonical structural identity; the
-    /// REQUESTER-CARRIED rows themselves are the table's seed blocks —
-    /// [`Ctx::row_is_seed`] reads the block's own marker, the block
-    /// index IS the attribution.
-    pub(crate) carried_names: std::collections::HashMap<Canon, Spec>,
-    /// the requester-carried declared-conformance rows: canonical type
-    /// key → interface ids (mapped into THIS unit's table at the seed
-    /// attach).
+    /// the carried rows' home spec, keyed by the row's canonical
+    /// structural identity; the carried rows themselves are the table's
+    /// carried blocks — the block index IS the attribution on the
+    /// crossing door.
+    carried_names: std::collections::HashMap<Canon, Spec>,
+    /// the carried declared-conformance rows: canonical type key →
+    /// interface ids (mapped into THIS unit's table when the carried
+    /// rows cross).
     /// A carried row with a visible proof may cross an interface
     /// boundary; a carried row with none is refused, never admitted into
     /// an empty fill.
-    pub(crate) carried_impls: std::collections::HashMap<Canon, Vec<u32>>,
+    carried_impls: std::collections::HashMap<Canon, Vec<u32>>,
     /// the owner override for the next mirrored method inst (the
     /// carried-type law: the mirror's ledger row names the type's HOME
     /// unit, so link unifies it with the real body)
-    pub(crate) pending_mirror_owner: Option<Spec>,
-    pub(crate) module_consts: Vec<ModuleConstRow>,
-    // name → index maps
-    pub(crate) fn_index: Vec<rut_ir::Name>,
-    /// free fn decl nodes: (name, Fn node), the node FILED — read
-    /// through its own file's tree (the compile dispatch enters its file)
-    pub(crate) fn_nodes: Vec<(rut_ir::Name, InFile<Handle<FnNode>>)>,
-    /// lambda capture lists, filled when the lambda is created:
-    /// the instantiation's fid → one `Capture` per capture. `cell:
-    /// Some` marks a promoted binding — the closure shares the
-    /// binding's slot cell (the capture law); `None` is the
-    /// immediate-slot copy. Fid-keyed (not node-keyed): one lambda
-    /// node compiles once per enclosing generic substitution, and
-    /// each instantiation's closure carries its own captures-as-typed.
-    pub(crate) lambda_info: std::collections::HashMap<u32, Vec<Capture>>,
-    /// lambda signatures: the instantiation's fid → (resolved param
-    /// types incl. expected-type inference, ret type, the creation
-    /// site's substitution). The substitution re-arms the body
-    /// compiler's type env — a lambda nested inside a generic
-    /// fn/method resolves its annotations (and any lambda it creates)
-    /// against the enclosing generics, which its own unit-local Inst
-    /// key carries as the instantiation's identity.
-    pub(crate) lambda_sigs: std::collections::HashMap<u32, LambdaSig>,
-    /// `offer fn` names: the host-callable surface
-    pub(crate) offers: Vec<rut_ir::Name>,
-    /// the `offer fn` decl nodes (name, Fn node), the node FILED —
-    /// index-aligned with [`Ctx::offers`] — the uniqueness gate cites
-    /// the first offer's module from these (the name alone cannot:
-    /// sibling same-name offers share one IdentId)
-    pub(crate) offer_nodes: Vec<(rut_ir::Name, InFile<Handle<FnNode>>)>,
-    /// used functions, bound before body compilation:
-    /// `(binding site, name)` -> signature + the exporter's
-    /// scope-qualified function id. Per-file (the per-file binding
-    /// law): a `use` binds ITS OWN file — file A's `use pkga::{dup}`
-    /// and file B's `use pkgb::{dup}` are two live bindings. Ambient
-    /// primitive rows bind under [`Site::Ambient`], the wildcard site
-    /// every module resolves through; the prelude's `pub` fns are
-    /// use-gated.
-    pub(crate) foreign_fns: std::collections::HashMap<(Site, IdentId), ForeignFn>,
-    /// The async weave's mint registry — the first `Ctx` capsule (the
+    pending_mirror_owner: Option<Spec>,
+    /// The async weave's mint registry — the first stage capsule (the
     /// stage-capsule law): the minted machinery's ONE home, its fields
     /// private to [`AsyncMint`](crate::pkg::body::asyncfn::AsyncMint); the
     /// module answers outside questions through its three doors
     /// (`drain`, `vtable_fills`, `frame_of_fut`).
-    pub(crate) mint: AsyncMint,
-    /// the prelude's primitive numeric methods: method
-    /// name → `(receiver prim, lowering id)` — ambient on primitives
-    pub(crate) builtin_impls:
-        std::collections::HashMap<IdentId, Vec<(TypeId, rut_ir::ops::Intrinsic)>>,
-    /// used constants (native modules: `calc::PI`):
-    /// `(binding site, name)` -> (type, bits) — per-file
-    pub(crate) foreign_consts: std::collections::HashMap<(Site, IdentId), (TypeId, u64)>,
-    /// used types: `(binding site, name)` -> the exporter's
-    /// scope-qualified type id — per-file (the binding law)
-    pub(crate) foreign_types: std::collections::HashMap<(Site, IdentId), TypeId>,
+    mint: AsyncMint,
     /// intrinsic types bound from used modules' exports (the v36
     /// linkage flag): the literal ban and the hidden-slot law read this
     /// set (a local intrinsic decl is answered by [`DataDecl::linkage`]).
-    pub(crate) intrinsic_types: std::collections::HashSet<TypeId>,
-    /// used prelude builtin ifaces: name -> contract
-    /// ifaces a used module's exports carry:
-    /// name -> the descriptor registered in this module's table. The
-    /// name binds only when the module used it — the use-both gate.
-    pub(crate) foreign_iface_decls: std::collections::HashMap<IdentId, ForeignIface>,
-    /// trait impls registered by used modules' exports
-    /// used enums (the linkable-structs phase): `(binding site, name)`
-    /// → (the enum's type id, its members as bound) — a used enum's
-    /// member paths (`EncodeErrorKind.Depth`) resolve through this
-    /// registry; the descriptor row itself rides the carried type
-    /// block. Per-file (the binding law).
-    pub(crate) foreign_enums: std::collections::HashMap<(Site, IdentId), ForeignEnumRow>,
-    /// inherent-method rows bound from used modules' exports (the
-    /// linkable-structs phase): the struct-method rows a consumer's
-    /// `b.append(..)` / `Logger.new(..)` resolve through
-    pub(crate) foreign_inherents: Vec<ForeignInherent>,
-    /// generic fns bound from used modules' exports:
-    /// `(binding site, name)` → the placeholder signature + parameter
-    /// names. The call mints the mirror instantiation and requests the
-    /// body from the owner. Per-file (the binding law).
-    pub(crate) foreign_generic_fns: std::collections::HashMap<(Site, IdentId), ForeignGenericFn>,
-    /// The intrinsic table's native host rows (v36): registration KEY →
-    /// `(params, ret)` — `compile_host_thunk` mints the bodyless
-    /// `FuncCode` with `host` naming the engine's pre-bound row.
-    pub(crate) native_thunks: std::collections::HashMap<Box<str>, (Vec<TypeId>, TypeId)>,
-    /// The unit's OWN host rows, keyed by the registration string
-    /// (`pkg::path::name`) → the wire `(params, ret)`: recorded
-    /// by the unit lay's `host::collect` walk (and idempotently by the
-    /// local call lane), read by `compile_host_thunk` — a declared
-    /// row's thunk is the bodyless `FuncCode` whose `host` names
-    /// the registration string the embedder binds.
-    pub(crate) host_row_sigs: std::collections::HashMap<Box<str>, (Vec<TypeId>, TypeId)>,
-    /// Dep modules bound by a use (`use calc::{ math }`) — the
-    /// module-qualified access forms (`math::sqrt(x)`, `math::PI`, and
-    /// the pkg-rooted `calc::math::sqrt(x)`) resolve through these
-    /// rows. Keyed `(binding site, module name)`; the pkg-name root
-    /// binds ambient (a declared dep's tree is the whole unit's naming,
-    /// like the trait lane). Per-file for the module spellings.
-    pub(crate) foreign_mods: std::collections::HashMap<(Site, IdentId), DepMod>,
+    intrinsic_types: std::collections::HashSet<TypeId>,
+    /// inherent-method rows bound from used modules' exports: the
+    /// struct-method rows a consumer's
+    /// `b.append(..)` / `Logger.new(..)` resolve through — keyed by the
+    /// struct's own type row
+    foreign_inherents: Vec<ForeignInherent>,
     /// instantiated generic types: id -> (decl, type args)
-    pub(crate) inst_data: std::collections::HashMap<TypeId, (IdentId, Vec<TypeId>)>,
+    inst_data: std::collections::HashMap<TypeId, (IdentId, Vec<TypeId>)>,
     /// monomorphization cache: (decl, type args) -> id
-    pub(crate) type_inst: std::collections::HashMap<(IdentId, Vec<TypeId>), TypeId>,
-    /// generic-trait instantiation cache: (trait, type args) -> trait id
-    pub(crate) iface_inst: std::collections::HashMap<(IdentId, Vec<TypeId>), u32>,
+    type_inst: std::collections::HashMap<(IdentId, Vec<TypeId>), TypeId>,
+    /// The generic declarations' parameter placeholder rows, keyed by
+    /// (the decl's own AST slot, the parameter's ident) — Law 5's
+    /// parameter clause: a parameter has ONE row, laid when its
+    /// declaration first spells it, and every later ask of the same
+    /// declaration reads it. Two generics' `A` are two types.
+    param_rows: std::collections::HashMap<(InFile<AnyHandle>, IdentId), TypeId>,
     /// the async handle's closed vocabulary: the prelude's `Future<T>`
     /// struct
     /// instantiation → its element (the `h` box erases the frame, so the
     /// element has no structural home in the struct row).
-    pub(crate) future_elems: std::collections::HashMap<TypeId, TypeId>,
-    /// the prelude's `Future<T>` generic template, recorded from the
-    /// compiled prelude exports whether or not this file spelled the
-    /// name — the weave mints struct instances without a source `use`.
-    pub(crate) future_generic: Option<ForeignGeneric>,
+    future_elems: std::collections::HashMap<TypeId, TypeId>,
     /// the await shell: a canonical five-field frame view keyed by the
     /// answer element. `await` unwraps the struct's `h` box and types the
     /// result with this row (the engine frame's fixed prefix; the
     /// engine's field indexing needs the static shape).
-    pub(crate) future_frames: std::collections::HashMap<TypeId, TypeId>,
-    /// this unit's own pkg spec (= the module name). Every decl's
-    /// origin IS its module — source crosses no boundary since the
-    /// linkable-structs phase retired splicing, so the orphan rule's
-    /// inputs are this spec and the bound names' exporters
-    /// ([`Ctx::foreign_origins`]).
-    pub(crate) own_spec: Spec,
-    /// The capability keys THIS unit's own manifest declares
-    /// (`Builtin::declared_keys()`) — the declaring side's half of the
-    /// capability contract: an own-export row of a module whose path
-    /// names a declared key carries that key (the row property is laid
-    /// once by the declaring side; the importing unit asks its OWN
-    /// manifest at the bind).
-    pub(crate) declared_keys: Vec<&'static str>,
-    /// THIS unit is the engine's own tree (the marker, set by the
-    /// embedded constructor and adopted for byte-identical trees) — the
-    /// one key of every engine privilege.
-    pub(crate) engine_builtin: bool,
-    /// The module tree: the file layout + scope tree this compilation
-    /// resolves against — the package's own layout, borrowed (flat for
-    /// single-file packages).
-    pub(crate) mods: &'a ModuleTree,
-    /// The module currently being resolved/compiled: set per collected
-    /// item (its declaring file), per compiled fn/method body (its
-    /// decl's file), and around every on-behalf-of-a-decl resolution
-    /// (fields, signatures, surfaces). `ModuleId::ROOT` = the pkg root.
-    pub(crate) cur_mod: ModuleId,
-    /// Every `use`-bound name → the modules whose files bound it
-    /// (uses are per file: the binding gate for exports used from
-    /// other packages). Empty = flat (the unit's own uses gate
-    /// everything, exactly as before).
-    pub(crate) use_sites: std::collections::HashMap<IdentId, Vec<ModuleId>>,
-    /// The FIRST spelling of every file-scope name — the one-name
-    /// registry (the per-file one-name law): `(module, name)` →
-    /// (the binding kind, the item's span, the use head when the
-    /// binder is a `use` leaf). Keyed per FILE (module ↔ file is 1:1),
-    /// so sibling modules never meet. Every collect pass writes it in
-    /// order (uses → types/`mod` edges → fns/consts); the SECOND
-    /// registration errors, citing the first.
-    pub(crate) one_name:
-        std::collections::HashMap<(ModuleId, IdentId), (NameKind, ModuleFileSpan, Option<String>)>,
-    /// The packages this unit's `use` statements name — a qualified
-    /// head that names one of these is the cross-package spelling the
-    /// position grammar refuses, and the diagnostic names the use fix.
-    pub(crate) used_pkgs: std::collections::HashSet<String>,
-    /// The own-package `use` bindings (the intra-package import):
-    /// `(binding module, name)` → the target module node, recorded by
-    /// the graph compiler's validated own lane. A bare name bound by
-    /// `use imp::{ X }` resolves through the TARGET module's decls in
-    /// the file whose `use` wrote it — the dep exports' per-file law,
-    /// pointed inside the package.
-    pub(crate) own_uses: std::collections::HashMap<(ModuleId, IdentId), ModuleId>,
-    /// the origin pkg of every bound (used) name: a used
-    /// type's or trait's DECLARING pkg, recorded beside the binding —
-    /// the origin map covers only spliced text, a linked dep contributes
-    /// no text, so its names carry their exporter's spec here
-    pub(crate) foreign_origins: std::collections::HashMap<IdentId, Spec>,
-    /// the prelude's import-gated `pub` names, keyed by IdentId — a
-    /// resolution miss that hits it names the fix: `use builtin::{ Name }`.
-    /// Filled from the compiled prelude exports' rows.
-    pub(crate) pub_prelude: std::collections::HashSet<IdentId>,
-    /// every value-lane name the mounted dep exports carry (fns,
-    /// generic fns, consts, types) — the terminal-miss hint's input:
-    /// a name in here that no `use` bound in this file spells the
-    /// exact fix ("no `use` statement names it") instead of a plain
-    /// unknown-name.
-    pub(crate) dep_exports: std::collections::HashSet<IdentId>,
-    // instantiation queue
-    pub(crate) inst_map: std::collections::HashMap<Inst, u32>,
-    queue: Vec<Inst>,
+    future_frames: std::collections::HashMap<TypeId, TypeId>,
     /// The one-resolution law's memo: a signature annotation resolves
     /// once per fn (per context — node × substitution × `Self` ×
     /// module) and every consumer reads the remembered answer — the
@@ -308,51 +131,19 @@ pub(crate) struct Ctx<'a> {
     /// diagnoses once, at its declaration, however many lanes consult
     /// the signature.
     sig_memo: std::collections::HashMap<SigKey, TypeId>,
-    /// the pkg whose source declared each record/enum: spliced decls
-    /// carry their splice origin, linked generics their exporter, own
-    /// decls this unit — the instantiation ledger's owner anchor
-    /// (`(owner, decl, args)` keys are global across the graph)
-    pub(crate) decl_owner: std::collections::HashMap<IdentId, Spec>,
-    /// generic templates bound from used modules' surfaces (see
-    /// [`ForeignGeneric`])
-    pub(crate) foreign_generics: std::collections::HashMap<IdentId, ForeignGeneric>,
-    /// requests this unit routed to declaring packages (see
-    /// [`InstRequest`]) — deduplicated, emission order
-    pub(crate) inst_requests: Vec<InstRequest>,
-    requests_seen: std::collections::HashSet<InstKey>,
-    /// instantiations the graph seeded into this unit (the owner side of
-    /// a request): `(decl id, args, the method ids whose bodies ride the
-    /// request)` — materialized after collect, before the compile roots
-    pub(crate) seeded_insts: Vec<(IdentId, Vec<TypeId>, Vec<IdentId>)>,
-    /// the graph-seeded GENERIC FN bodies: `(fn id, type arguments)`
-    /// — the owner side of a consumer's mirrored fn call
-    pub(crate) seeded_fns: Vec<(IdentId, Vec<TypeId>)>,
-    /// the instantiation ledger rows this unit minted (type + fn) —
-    /// copied onto the Program for link's unification
-    pub(crate) ledger_types: Vec<rut_ir::program::InstTy>,
-    pub(crate) ledger_fns: Vec<rut_ir::program::InstFn>,
-    /// The template window (v22): the (parameter, `#<param>` placeholder
-    /// row) pairs of the generic decl whose TEMPLATE the pass is
-    /// compiling. Inside the window, a bound-member call the placeholder
-    /// row cannot resolve (`T::decode(r)` / `v.encode(w)`) mints a
-    /// bodyless STUB instead — the wire's `TemplateRow` records it and
-    /// the link-side materialization resolves each against the concrete
-    /// argument's own surface. Empty outside the pass.
-    pub(crate) template_params: Vec<(rut_ir::Name, TypeId)>,
-    /// The bound-member stubs minted during the template window:
-    /// `(stub fid, parameter placeholder row, member name)`.
-    pub(crate) member_stubs: Vec<(u32, TypeId, rut_ir::Name)>,
-    /// The template window's first fid (v22): every func at or above it
-    /// compiles as a TEMPLATE (its substitution is the placeholder
-    /// rows). `u32::MAX` outside the pass — no body is a template.
-    pub(crate) template_first_fid: u32,
-
+    /// The alias verdicts' memo (the one-resolution law's twin):
+    /// `validate_alias` settles each declared alias's target once —
+    /// pass 1b, at the declaration — and every later reader (a field,
+    /// a bound, a body's spelling) reads the remembered answer. Keyed
+    /// by the alias's name id (one decl per name — the conservative
+    /// cross-module duplicate law).
+    alias_targets: std::collections::HashMap<IdentId, AliasTarget>,
     /// The instantiation span currently resolving a generic record's
     /// template fields (the map key-admission deferral): while set, a
     /// concrete `map<bad-key, V>` is MINTED without diagnosing so
     /// `check_map_field_keys` reports once at the instantiation that
     /// created it, never at the field's declaration spelling.
-    pub(crate) map_key_instantiation: Option<ModuleFileSpan>,
+    map_key_instantiation: Option<ModuleFileSpan>,
 }
 
 /// The compiler-pass result: `Err(())` means a diag has already been
@@ -365,262 +156,598 @@ pub(crate) struct Ctx<'a> {
 /// the verdict lanes skip it).
 pub(crate) type TcResult<T> = Result<T, ()>;
 
-// ---- the pre-`Ctx` lanes' mints ----
-// The mount's use rows, the graph walk's dep tables, the closure check
-// and the demand-side host rows run BEFORE a `Ctx` exists: they hold
-// `&ModuleFiles` and answer positions off the map — the same joins
-// [`Ctx::name_at`] / [`Ctx::spelling`] spell inside a walk. A position
-// is minted FILED at the map's own doors; a file is entered only by a
-// walk, never here.
+/// The one door a package compile holds on the graph, as the type side
+/// sees it: a type ask and a body ask. The graph's `Emitter` implements
+/// it; naming the trait here keeps the state lanes from naming the
+/// graph module itself.
+pub(crate) struct EmittedRows {
+    pub(crate) ty: TypeId,
+    pub(crate) rows: Vec<(ScopeId, Vec<RutType>)>,
+    pub(crate) ifaces: Vec<IfaceDesc>,
+}
 
-impl<'a> Ctx<'a> {
-    /// The checker, built whole over the package the mount parsed: the
-    /// `ModuleFiles` map (the tree and each module file's own text —
-    /// one artifact, read not owned), the package's own layout (the
-    /// scope tree the file-module laws read — borrowed, never owned),
-    /// the manifest's capability keys and the engine marker. Borrows
-    /// the SESSION's interner — the one table the whole compilation
-    /// shares (the mount interned the map's names here, every dep's
-    /// exports already carry ids from it, so nothing bridges two tables
-    /// by text). Synthesized names intern here; the emitted `Program`
-    /// carries a clone (the transitional stamp the VM reads until the
-    /// label law lands).
-    pub(crate) fn new(pkg: &'a Pkg, scope: rut_ir::ScopeId, names: &'a mut Interner) -> Ctx<'a> {
-        Ctx {
-            files: &pkg.files,
-            names,
-            used: std::collections::HashSet::new(),
-            diags: Vec::new(),
-            poisoned: std::collections::HashSet::new(),
+pub(crate) trait TyEmitter {
+    fn ask_ty(
+        &mut self,
+        names: &mut Interner,
+        consumer: &Types<'_>,
+        owner: &Spec,
+        decl: IdentId,
+        args: Vec<TypeId>,
+    ) -> TcResult<EmittedRows>;
+}
+
+/// The generic-body check's rollback mark (Law 4): the check
+/// compiles bodies against its `#<param>` placeholders and mints
+/// rows, instantiations and memos while it does — and nothing it
+/// emits ships. Every table a check may write is captured here and
+/// put back after the check (`Types::rollback`), on both the Ok and
+/// the Err path; no memo or index left behind points at a row the
+/// check minted. The interner is the session's ONE table and is not
+/// rolled back (names interned stay interned).
+pub(crate) struct TypesMark {
+    types: TypeTable,
+    ifaces: Vec<IfaceDesc>,
+    iface_inst: std::collections::HashMap<(IdentId, Vec<TypeId>), u32>,
+    type_impls: Vec<(TypeId, u32)>,
+    foreign_type_impls: std::collections::HashMap<TypeId, Vec<u32>>,
+    decl_impls_cache: std::collections::HashMap<TypeId, Option<Vec<u32>>>,
+    carried_names: std::collections::HashMap<Canon, Spec>,
+    carried_impls: std::collections::HashMap<Canon, Vec<u32>>,
+    pending_mirror_owner: Option<Spec>,
+    mint: AsyncMint,
+    intrinsic_types: std::collections::HashSet<TypeId>,
+    foreign_inherents: Vec<ForeignInherent>,
+    inst_data: std::collections::HashMap<TypeId, (IdentId, Vec<TypeId>)>,
+    type_inst: std::collections::HashMap<(IdentId, Vec<TypeId>), TypeId>,
+    param_rows: std::collections::HashMap<(InFile<AnyHandle>, IdentId), TypeId>,
+    future_elems: std::collections::HashMap<TypeId, TypeId>,
+    future_frames: std::collections::HashMap<TypeId, TypeId>,
+    sig_memo: std::collections::HashMap<SigKey, TypeId>,
+    alias_targets: std::collections::HashMap<IdentId, AliasTarget>,
+    map_key_instantiation: Option<ModuleFileSpan>,
+}
+
+impl<'a> Types<'a> {
+    /// The type rows, built whole over the package the load parsed.
+    /// The session's interner is not a field (Decision 12: two compiles
+    /// intern at once during a nested emission); the doors that intern
+    /// or look a name up take it as a parameter.
+    pub(crate) fn new(pkg: &'a Pkg, scope: rut_ir::ScopeId) -> Types<'a> {
+        Types {
+            pkg,
             types: TypeTable::new_module(scope),
             ifaces: Vec::new(),
-            iface_decls: Vec::new(),
-            aliases: Vec::new(),
-            funcs: Vec::new(),
-            consts: Vec::new(),
-            exports: Vec::new(),
-            enums: Vec::new(),
-            datas: Vec::new(),
-            module_consts: Vec::new(),
-            fn_index: Vec::new(),
-            fn_nodes: Vec::new(),
-            lambda_info: std::collections::HashMap::new(),
-            lambda_sigs: std::collections::HashMap::new(),
-            offers: Vec::new(),
-            offer_nodes: Vec::new(),
-            foreign_fns: std::collections::HashMap::new(),
-            // the async weave's mint registry, built whole (the
-            // stage-capsule law: the capsule's constructor is the one
-            // way it comes to exist)
-            mint: AsyncMint::new(),
-            builtin_impls: std::collections::HashMap::new(),
-            foreign_consts: std::collections::HashMap::new(),
-            foreign_types: std::collections::HashMap::new(),
-            intrinsic_types: std::collections::HashSet::new(),
-            foreign_iface_decls: std::collections::HashMap::new(),
-            foreign_type_impls: std::collections::HashMap::new(),
-            foreign_generic_impls: std::collections::HashMap::new(),
-            foreign_generic_impl_params: std::collections::HashMap::new(),
-            foreign_generic_templates: std::collections::HashMap::new(),
+            iface_inst: std::collections::HashMap::new(),
             type_impls: Vec::new(),
+            foreign_type_impls: std::collections::HashMap::new(),
             decl_impls_cache: std::collections::HashMap::new(),
             carried_names: std::collections::HashMap::new(),
             carried_impls: std::collections::HashMap::new(),
             pending_mirror_owner: None,
+            mint: AsyncMint::new(),
+            intrinsic_types: std::collections::HashSet::new(),
             foreign_inherents: Vec::new(),
-            foreign_enums: std::collections::HashMap::new(),
-            foreign_generic_fns: std::collections::HashMap::new(),
-            native_thunks: std::collections::HashMap::new(),
-            host_row_sigs: std::collections::HashMap::new(),
-            foreign_mods: std::collections::HashMap::new(),
             inst_data: std::collections::HashMap::new(),
             type_inst: std::collections::HashMap::new(),
-            iface_inst: std::collections::HashMap::new(),
+            param_rows: std::collections::HashMap::new(),
             future_elems: std::collections::HashMap::new(),
-            future_generic: None,
             future_frames: std::collections::HashMap::new(),
-            own_spec: pkg.spec.clone(),
-            // the participation contract's taker half: the capability
-            // keys THIS unit's own manifest declares — the declaring
-            // side reads them at the export lay (the gated origin)
-            declared_keys: pkg.manifest.builtin.declared_keys(),
-            // the engine-only exemptions' identity key: THIS unit is the
-            // engine's `builtin` tree (the marker the embedded
-            // constructors set — never the user-controlled spec string)
-            engine_builtin: pkg.engine_builtin,
-            // the file-module inputs (phase 3): the file layout + scope
-            // tree this unit resolves against (flat for single-file
-            // packages) — the package's own layout, borrowed
-            mods: &pkg.layout,
-            cur_mod: ModuleId::ROOT,
-            use_sites: std::collections::HashMap::new(),
-            one_name: std::collections::HashMap::new(),
-            used_pkgs: std::collections::HashSet::new(),
-            own_uses: std::collections::HashMap::new(),
-            foreign_origins: std::collections::HashMap::new(),
-            pub_prelude: std::collections::HashSet::new(),
-            dep_exports: std::collections::HashSet::new(),
-            inst_map: std::collections::HashMap::new(),
-            queue: Vec::new(),
             sig_memo: std::collections::HashMap::new(),
-            decl_owner: std::collections::HashMap::new(),
-            foreign_generics: std::collections::HashMap::new(),
-            inst_requests: Vec::new(),
-            requests_seen: std::collections::HashSet::new(),
-            seeded_insts: Vec::new(),
-            seeded_fns: Vec::new(),
-            ledger_types: Vec::new(),
-            ledger_fns: Vec::new(),
-            template_params: Vec::new(),
-            member_stubs: Vec::new(),
-            template_first_fid: u32::MAX,
+            alias_targets: std::collections::HashMap::new(),
             map_key_instantiation: None,
         }
     }
 
-    // ---- the tree's read doors ----
-
-    /// the file `cur_mod` names — every module a walk enters is a
-    /// mounted file's module (the mount binds each row 1:1)
-    pub(crate) fn cur_file(&self) -> ModuleFileId {
-        self.mods
-            .file_of(self.cur_mod)
-            .expect("cur_mod is a mounted file's module")
-    }
-
-    /// enter a file's scope: the one way a walk changes file — `cur_mod`
-    /// names it and [`Ctx::ast`] is its tree
-    pub(crate) fn enter(&mut self, file: ModuleFileId) {
-        self.cur_mod = self
-            .mods
-            .at_file(file)
-            .expect("every module file of the unit's package is a mounted row of its tree");
-    }
-
-    /// the tree of the file `cur_mod` names — THE read door for a bare
-    /// handle (a local of the walk in progress)
-    pub(crate) fn ast(&self) -> &'a Ast {
-        self.files.ast(self.cur_file())
-    }
-
-    /// a typed handle's own range, filed under the walk's file (a bare
-    /// handle is a local of the walk in progress)
-    pub(crate) fn at<T: NodeStore>(&self, h: Handle<T>) -> ModuleFileSpan {
-        let sp = h.span(self.ast());
-        InFile::new(self.cur_file(), sp)
-    }
-
-    /// a slot-enum value's own range, filed under the walk's file
-    /// (`ItemRef`/`ExprRef`/`TyRef`/… through `.any()`)
-    pub(crate) fn at_any(&self, h: AnyHandle) -> ModuleFileSpan {
-        let sp = h.span(self.ast());
-        InFile::new(self.cur_file(), sp)
-    }
-
-    /// a tree name's own range, filed under the walk's file
-    pub(crate) fn name_at(&self, n: rut_ast::Name) -> ModuleFileSpan {
-        InFile::new(self.cur_file(), n.span)
-    }
-
-    /// Run `f` with the checker resolving in `m`: the module a
-    /// signature resolves in, saved and restored around the call —
-    /// the pipeline's per-decl resolution sites share this one
-    /// window.
-    pub(crate) fn in_mod<T>(&mut self, m: ModuleId, f: impl FnOnce(&mut Self) -> T) -> T {
-        let saved = self.cur_mod;
-        self.cur_mod = m;
-        let out = f(self);
-        self.cur_mod = saved;
-        out
-    }
-
-    /// A diagnostic row at a position — born with its module file's key;
-    /// the "no position" sentinel stays bare.
-    pub(crate) fn diag(&self, at: ModuleFileSpan, msg: impl Into<String>) -> Diag {
-        if at.is_none() {
-            Diag::new(at.span(), msg)
-        } else {
-            self.files.diag(at, msg)
+    /// Capture the pre-check rows and memos (see [`TypesMark`]).
+    pub(crate) fn mark(&self) -> TypesMark {
+        TypesMark {
+            types: self.types.clone(),
+            ifaces: self.ifaces.clone(),
+            iface_inst: self.iface_inst.clone(),
+            type_impls: self.type_impls.clone(),
+            foreign_type_impls: self.foreign_type_impls.clone(),
+            decl_impls_cache: self.decl_impls_cache.clone(),
+            carried_names: self.carried_names.clone(),
+            carried_impls: self.carried_impls.clone(),
+            pending_mirror_owner: self.pending_mirror_owner.clone(),
+            mint: self.mint.clone(),
+            intrinsic_types: self.intrinsic_types.clone(),
+            foreign_inherents: self.foreign_inherents.clone(),
+            inst_data: self.inst_data.clone(),
+            type_inst: self.type_inst.clone(),
+            param_rows: self.param_rows.clone(),
+            future_elems: self.future_elems.clone(),
+            future_frames: self.future_frames.clone(),
+            sig_memo: self.sig_memo.clone(),
+            alias_targets: self.alias_targets.clone(),
+            map_key_instantiation: self.map_key_instantiation,
         }
     }
 
-    pub(crate) fn err(&mut self, at: ModuleFileSpan, msg: impl Into<String>) {
-        self.diags.push(self.diag(at, msg));
+    /// Put the rows and memos back to `mark` — the check's rows die
+    /// with the check.
+    pub(crate) fn rollback(&mut self, mark: TypesMark) {
+        self.types = mark.types;
+        self.ifaces = mark.ifaces;
+        self.iface_inst = mark.iface_inst;
+        self.type_impls = mark.type_impls;
+        self.foreign_type_impls = mark.foreign_type_impls;
+        self.decl_impls_cache = mark.decl_impls_cache;
+        self.carried_names = mark.carried_names;
+        self.carried_impls = mark.carried_impls;
+        self.pending_mirror_owner = mark.pending_mirror_owner;
+        self.mint = mark.mint;
+        self.intrinsic_types = mark.intrinsic_types;
+        self.foreign_inherents = mark.foreign_inherents;
+        self.inst_data = mark.inst_data;
+        self.type_inst = mark.type_inst;
+        self.param_rows = mark.param_rows;
+        self.future_elems = mark.future_elems;
+        self.future_frames = mark.future_frames;
+        self.sig_memo = mark.sig_memo;
+        self.alias_targets = mark.alias_targets;
+        self.map_key_instantiation = mark.map_key_instantiation;
     }
 
-    /// The poisoned-binding check: `true` when `name` names a binding
-    /// whose `let` statement failed. The use site fails SILENTLY — the
-    /// real cause is already on the diag list, and a second diagnostic
-    /// ("unknown name") would read as a false error for a name the
-    /// programmer plainly declared.
-    pub(crate) fn poisoned(&self, name: rut_ir::IdentId) -> bool {
-        self.poisoned.contains(&name)
+    // ---- the package's read doors ----
+
+    /// the package's module-file map
+    pub(crate) fn files(&self) -> &'a PkgFiles {
+        &self.pkg.files
     }
 
-    /// The source door: an AST name's own spelling, sliced from the
-    /// module file it was written in. This is where a row's label
-    /// comes from when the source `rut_ast::Name` is in hand.
-    pub(crate) fn spelling(&self, n: rut_ast::Name) -> &str {
-        self.text(self.name_at(n))
+    // ---- the name table's doors are free functions over the session
+    // interner (Decision 12: no `Types` holds the table — two compiles
+    // intern at once during a nested emission) ----
+
+    // ---- the table's read doors ----
+
+    /// the type rows, read — `TypeTable`'s own doors (`kind`,
+    /// `repr_of`, `type_at`, `is_ref`, `elem_of`) answer through it
+    pub(crate) fn table(&self) -> &TypeTable {
+        &self.types
     }
 
-    /// A position's text — the module file it belongs to, sliced at its
-    /// range.
-    pub(crate) fn text(&self, at: ModuleFileSpan) -> &str {
-        self.files.text(at)
+    /// the interface descriptor table, read
+    pub(crate) fn ifaces(&self) -> &[IfaceDesc] {
+        &self.ifaces
     }
 
-    /// A source name paired with its spelling as an IR row label.
-    pub(crate) fn ir_name(&self, n: rut_ast::Name) -> rut_ir::Name {
-        rut_ir::Name::new(n.ident, self.spelling(n))
+    /// The trait-method slot table enumerates the FINAL trait table —
+    /// after the final drain: bodies compiled since the snapshot may
+    /// mint trait instantiations (a `Readable<T>` dispatch inside a
+    /// generic `get`), and a table snapshotted before them truncates
+    /// their slots.
+    pub(crate) fn iface_slots(&self) -> Vec<(u32, u32)> {
+        let mut slots = Vec::new();
+        for (i, t) in self.ifaces.iter().enumerate() {
+            for m in 0..t.methods.len() {
+                slots.push((i as u32, m as u32));
+            }
+        }
+        slots
     }
 
-    /// Mint a synthesized name: intern the spelling AND spell the
-    /// row label from the text the mint site already built — never read
-    /// back out of the id.
-    pub(crate) fn mint(&mut self, s: &str) -> rut_ir::Name {
-        let id = self.intern(s);
-        rut_ir::Name::new(id, s)
+    // ---- the descriptor table's write doors (the mint lanes) ----
+
+    /// Register a descriptor — the mint lanes' push. Answers the id.
+    pub(crate) fn push_iface(&mut self, desc: IfaceDesc) -> u32 {
+        let id = self.ifaces.len() as u32;
+        self.ifaces.push(desc);
+        id
     }
 
-    // ---- the param lane's v1-parity accessors ----
-    // v2 params are SLOTS (`ParamRef`); the v1 `MemberKind::Param(..)` /
-    // `MemberKind::SelfParam(..)` matches restated as two questions.
-
-    /// A param slot's annotation node — `Some` only for a named
-    /// `Param` that spells a type. `p` is a LOCAL of the walk in
-    /// progress (read through the walk's tree); a param of another
-    /// file's decl reads through that file's tree
-    /// ([`Ctx::param_ty_in`]).
-    pub(crate) fn param_ty(&self, p: ParamRef) -> Option<TyRef> {
-        self.param_ty_in(self.ast(), p)
+    /// Fill a reserved descriptor's row wholesale (the local trait
+    /// mint's second half).
+    pub(crate) fn set_iface(&mut self, id: u32, desc: IfaceDesc) {
+        self.ifaces[id as usize] = desc;
     }
 
-    /// [`Ctx::param_ty`] against an EXPLICIT tree — the read door for a
-    /// param node of a file the walk has not entered (a callee's decl
-    /// read before its window opens).
-    pub(crate) fn param_ty_in(&self, ast: &Ast, p: ParamRef) -> Option<TyRef> {
-        match p {
-            ParamRef::Param(h) => h.get(ast).ty,
-            _ => None,
+    /// Fill a reserved descriptor's methods (the substitution halves).
+    pub(crate) fn set_iface_methods(
+        &mut self,
+        id: u32,
+        methods: Vec<rut_ir::program::IfaceMethod>,
+    ) {
+        self.ifaces[id as usize].methods = methods;
+    }
+
+    /// The cached descriptor id for `(base, args)`, if minted.
+    pub(crate) fn find_iface_inst(&self, base: IdentId, args: &[TypeId]) -> Option<u32> {
+        self.iface_inst.get(&(base, args.to_vec())).copied()
+    }
+
+    /// Cache a descriptor id under its `(base, args)` key.
+    pub(crate) fn record_iface_inst(&mut self, base: IdentId, args: Vec<TypeId>, id: u32) {
+        self.iface_inst.insert((base, args), id);
+    }
+
+    /// The `(base, args)` key a minted descriptor id was cached under —
+    /// the widening lane's reverse read (one id, one key).
+    pub(crate) fn iface_inst_key_of(&self, id: u32) -> Option<(IdentId, Vec<TypeId>)> {
+        self.iface_inst
+            .iter()
+            .find(|(_, &i)| i == id)
+            .map(|(k, _)| k.clone())
+    }
+
+    /// The cached instantiation row for `(decl, args)`, if minted.
+    pub(crate) fn find_inst(&self, decl: IdentId, args: &[TypeId]) -> Option<TypeId> {
+        self.type_inst.get(&(decl, args.to_vec())).copied()
+    }
+
+    /// Cache an instantiation row under its `(decl, args)` key.
+    pub(crate) fn record_inst(&mut self, decl: IdentId, args: Vec<TypeId>, ty: TypeId) {
+        self.type_inst.insert((decl, args), ty);
+    }
+
+    /// Every instantiation minted so far for `decl` — the member walk's
+    /// deferred-pair substitution reads them, sorted on the row id by
+    /// its caller.
+    pub(crate) fn insts_of(&self, decl: IdentId) -> Vec<(TypeId, Vec<TypeId>)> {
+        self.type_inst
+            .iter()
+            .filter(|((n, _), _)| *n == decl)
+            .map(|((_, args), &ty)| (ty, args.clone()))
+            .collect()
+    }
+
+    /// Register an instantiation's `(decl, args)` beside its row — the
+    /// method/dispatch route's read.
+    pub(crate) fn record_inst_data(&mut self, ty: TypeId, decl: IdentId, args: Vec<TypeId>) {
+        self.inst_data.insert(ty, (decl, args));
+    }
+
+    /// Open the deferral window at `at`, answering the previous one.
+    pub(crate) fn replace_map_key_instantiation(
+        &mut self,
+        at: ModuleFileSpan,
+    ) -> Option<ModuleFileSpan> {
+        self.map_key_instantiation.replace(at)
+    }
+
+    /// Close the deferral window (the saved value back).
+    pub(crate) fn restore_map_key_instantiation(&mut self, saved: Option<ModuleFileSpan>) {
+        self.map_key_instantiation = saved;
+    }
+
+    /// Record a used type's crossable declared impls beside its row.
+    pub(crate) fn record_foreign_type_impls(&mut self, ty: TypeId, ids: Vec<u32>) {
+        self.foreign_type_impls.insert(ty, ids);
+    }
+
+    /// Is `t`'s row marked intrinsic (the template mark propagated to a
+    /// mirror instantiation)?
+    pub(crate) fn is_intrinsic_row(&self, t: TypeId) -> bool {
+        self.intrinsic_types.contains(&t)
+    }
+
+    /// the await shell's row for `elem`, if minted
+    pub(crate) fn future_frame(&self, elem: TypeId) -> Option<TypeId> {
+        self.future_frames.get(&elem).copied()
+    }
+
+    /// Record the await shell's row for `elem`.
+    pub(crate) fn record_future_frame(&mut self, elem: TypeId, ty: TypeId) {
+        self.future_frames.insert(elem, ty);
+    }
+
+    /// Record the `Future<E>` handle's element (the closed vocabulary).
+    pub(crate) fn record_future_elem(&mut self, ty: TypeId, elem: TypeId) {
+        self.future_elems.insert(ty, elem);
+    }
+
+    /// the async weave's mint registry, read (the drain's fill pass)
+    pub(crate) fn mint_registry(&self) -> &AsyncMint {
+        &self.mint
+    }
+
+    /// the mint registry, mutable — the weave's own writes (the
+    /// capsule's constructor laid it; only its lanes reach in)
+    pub(crate) fn mint_mut(&mut self) -> &mut AsyncMint {
+        &mut self.mint
+    }
+
+    /// the declared (type, interface) pairs, read — the vtable fill's
+    /// one table
+    pub(crate) fn type_impls(&self) -> &[(TypeId, u32)] {
+        &self.type_impls
+    }
+
+    /// Record one declared `(type × interface)` pair the declared-fill
+    /// table carries. Idempotent per pair: every
+    /// collection point (the head's own clause, an instantiation's
+    /// substituted rows, a used type's surface rows, a boundary read)
+    /// may run twice for one pair, and the table keeps exactly one row.
+    /// Two rows never record: a placeholder-arg instantiation is the
+    /// TEMPLATE row (the generic-body check's scratch compilation mints
+    /// it; nothing it emits ships).
+    pub(crate) fn record_impl(&mut self, ty: TypeId, iface_id: u32) {
+        let template_row = self
+            .inst_data
+            .get(&ty)
+            .is_some_and(|(_, args)| args.iter().any(|&a| self.is_placeholder(a)));
+        if template_row {
+            return;
+        }
+        if !self
+            .type_impls
+            .iter()
+            .any(|&(t, id)| t == ty && id == iface_id)
+        {
+            self.type_impls.push((ty, iface_id));
         }
     }
 
-    /// A param slot's `self`-ness — `true` for a `self` receiver,
-    /// `false` for anything else.
-    pub(crate) fn is_self_param(&self, p: ParamRef) -> bool {
-        matches!(p, ParamRef::SelfParam(_))
+    /// the inherent-method rows bound from used modules' exports, read —
+    /// keyed by the struct's own type row
+    pub(crate) fn foreign_inherents(&self) -> &[ForeignInherent] {
+        &self.foreign_inherents
     }
 
-    /// Intern a synthesized name (type instantiations, trait shapes).
-    /// Source identifiers are interned by the parser — never call this
-    /// for them.
-    pub(crate) fn intern(&mut self, s: &str) -> IdentId {
-        self.names.intern(s)
+    /// the mirrored instantiations' `inst_data`, read
+    pub(crate) fn inst_data(&self) -> &std::collections::HashMap<TypeId, (IdentId, Vec<TypeId>)> {
+        &self.inst_data
     }
 
-    /// look a name up in the interner
-    pub(crate) fn lookup_name(&self, s: &str) -> Option<IdentId> {
-        self.names.lookup(s)
+    /// Record a carried row's home spec — keyed by its canonical
+    /// structural identity when the rows cross
+    pub(crate) fn carry_name(&mut self, key: Canon, owner: Spec) {
+        self.carried_names.entry(key).or_insert(owner);
+    }
+
+    /// A carried declared-conformance row's proof — recorded when the
+    /// carried rows cross, one interface id per canonical key
+    pub(crate) fn carry_impl(&mut self, key: Canon, iface: u32) {
+        let row = self.carried_impls.entry(key).or_default();
+        if !row.contains(&iface) {
+            row.push(iface);
+        }
+    }
+
+    /// the `Future` element map, read — the async lanes' closed
+    /// vocabulary
+    pub(crate) fn future_elems(&self) -> &std::collections::HashMap<TypeId, TypeId> {
+        &self.future_elems
+    }
+
+    /// the mirror ledger's owner override, read and taken — set by the
+    /// mirror site (a carried row's HOME unit), read by the next
+    /// mirrored method inst's ledger row
+    pub(crate) fn take_pending_mirror_owner(&mut self) -> Option<Spec> {
+        self.pending_mirror_owner.take()
+    }
+
+    /// Set the mirror ledger's owner override — the carried-type law:
+    /// the mirror's ledger row names the type's HOME unit, so link
+    /// unifies the stub with the real body there.
+    pub(crate) fn set_pending_mirror_owner(&mut self, owner: Option<Spec>) {
+        self.pending_mirror_owner = owner;
+    }
+
+    /// a type's row, mutated — the two layout mints that fill a
+    /// reserved row in place (`instantiate`'s field pass, the frame
+    /// mints' shells)
+    pub(crate) fn row_mut(&mut self, t: TypeId) -> &mut RutType {
+        self.types.row_mut(t)
+    }
+
+    // ---- the table's write doors ----
+
+    /// Reuse the row for this shape, or create it — `TypeTable::intern`
+    /// through the one door (Law 6: a shape is described, then
+    /// interned; the composing door calls it at every node).
+    pub(crate) fn intern_row(&mut self, row: RutType) -> TypeId {
+        self.types.intern(row)
+    }
+
+    /// Create the row unconditionally — the per-site rows (frames,
+    /// checkpoint enums, capture cells) keep `push` (Law 6: what stays
+    /// outside the composing door).
+    pub(crate) fn push_row(&mut self, row: RutType) -> TypeId {
+        self.types.push(row)
+    }
+
+    /// [`Types::intern_row`] forced into the OWN block — the
+    /// placeholder lane's mint: carried rows are never reused for a
+    /// placeholder in this unit's world.
+    pub(crate) fn intern_own_row(&mut self, row: RutType) -> TypeId {
+        self.types.intern_own(row)
+    }
+
+    /// Place a dependency's type blocks so `(scope, local)` ids
+    /// resolve for typechecking and layout — the rows arrive with
+    /// their ids (one session interner interned every unit, so the
+    /// same spelling IS the same id on both sides and nothing
+    /// re-interns). `tmap` maps the exporter's interface-table indices
+    /// to THIS module's interface ids: interface-typed descriptors
+    /// (`[interface] Shape`) carried across must name the interface
+    /// here.
+    pub(crate) fn place_blocks(
+        &mut self,
+        type_blocks: Vec<(rut_ir::ScopeId, Vec<RutType>)>,
+        tmap: &std::collections::HashMap<u32, u32>,
+    ) {
+        let blocks = type_blocks
+            .into_iter()
+            .map(|(scope, rows)| {
+                let rows = rows
+                    .into_iter()
+                    .map(|mut d| {
+                        if let TyKind::IfaceObj { iface_id, .. } = &mut d.kind {
+                            if let Some(&g) = tmap.get(iface_id) {
+                                *iface_id = g;
+                            }
+                        }
+                        d
+                    })
+                    .collect();
+                (scope, rows)
+            })
+            .collect();
+        self.types.use_block(blocks);
+    }
+
+    /// The tables the assemble lays onto the linked `Program`: the type
+    /// table, the descriptor table, and the mint registry's drained rows.
+    /// Reads `self` without consuming it — `assemble` leaves the owner's
+    /// live `Types` beside its parked scope for the units emitted after.
+    pub(crate) fn program_parts(&mut self) -> ProgramParts {
+        let mint = self.mint.clone();
+        let (async_rows, extra_fills) = mint.drain(&self.types);
+        (
+            self.types.clone(),
+            self.ifaces.clone(),
+            async_rows,
+            extra_fills,
+        )
+    }
+
+    /// The crossing door (Law 5): rows enter this table through
+    /// `TypeTable::take_in`; an anonymous row is re-minted into this
+    /// table's own block and its id translated. An arriving
+    /// interface-object row's descriptor id translates through this
+    /// table's interface table (reuse a matching descriptor, or clone
+    /// the sender's into this table).
+    pub(crate) fn take_in_from(
+        &mut self,
+        rows: Vec<(ScopeId, Vec<RutType>)>,
+        sender_ifaces: &[IfaceDesc],
+    ) -> std::collections::HashMap<TypeId, TypeId> {
+        let mut iface_map: std::collections::HashMap<u32, u32> = std::collections::HashMap::new();
+        let mut created: Vec<u32> = Vec::new();
+        for (_, block) in &rows {
+            for row in block {
+                let TyKind::IfaceObj { iface_id, .. } = &row.kind else {
+                    continue;
+                };
+                let sid = *iface_id;
+                if iface_map.contains_key(&sid) {
+                    continue;
+                }
+                let Some(sd) = sender_ifaces.get(sid as usize) else {
+                    iface_map.insert(sid, sid);
+                    continue;
+                };
+                let found = self.ifaces.iter().position(|d| {
+                    d.base == sd.base
+                        && d.args.len() == sd.args.len()
+                        && d.args.iter().zip(sd.args.iter()).all(|(a, b)| {
+                            a == b
+                                || (self.types.try_type_at(*a).is_some()
+                                    && self.types.try_type_at(*b).is_some()
+                                    && canon(&self.types, *a) == canon(&self.types, *b))
+                        })
+                });
+                let rid = if let Some(i) = found {
+                    i as u32
+                } else {
+                    let i = self.ifaces.len() as u32;
+                    self.ifaces.push(sd.clone());
+                    created.push(i);
+                    i
+                };
+                iface_map.insert(sid, rid);
+            }
+        }
+        let rows: Vec<(ScopeId, Vec<RutType>)> = rows
+            .into_iter()
+            .map(|(s, block)| {
+                let block = block
+                    .into_iter()
+                    .map(|mut row| {
+                        if let TyKind::IfaceObj { iface_id, .. } = &mut row.kind {
+                            *iface_id = *iface_map.get(iface_id).unwrap_or(iface_id);
+                        }
+                        row
+                    })
+                    .collect();
+                (s, block)
+            })
+            .collect();
+        let ids: Vec<TypeId> = rows
+            .iter()
+            .flat_map(|(s, block)| {
+                block
+                    .iter()
+                    .enumerate()
+                    .map(move |(l, _)| TypeId::pack(*s, l as u32))
+            })
+            .collect();
+        let trans = self.types.take_in(rows);
+        for i in created {
+            let desc = &mut self.ifaces[i as usize];
+            for a in &mut desc.args {
+                *a = trans.get(a).copied().unwrap_or(*a);
+            }
+            for m in &mut desc.methods {
+                for p in &mut m.params {
+                    *p = trans.get(p).copied().unwrap_or(*p);
+                }
+                m.ret = trans.get(&m.ret).copied().unwrap_or(m.ret);
+            }
+        }
+        // the arriving instantiation rows join this table's routing
+        // caches: the row is the unit's, but a consumer still asks the
+        // table which `(decl, args)` its id names
+        for old in ids {
+            let new = trans.get(&old).copied().unwrap_or(old);
+            self.note_inst_row(new);
+        }
+        trans
+    }
+
+    /// Register a row's instantiation routing by its own structure: a
+    /// row another unit laid (the unit's row, carried into this table)
+    /// answers the table's `(decl, args)` caches without a copy in the
+    /// own block.
+    pub(crate) fn note_inst_row(&mut self, t: TypeId) {
+        let Some(row) = self.types.try_type_at(t).cloned() else {
+            return;
+        };
+        let Some(inst) = row.inst else {
+            return;
+        };
+        let decl = self
+            .types
+            .try_type_at(inst.base)
+            .map(|b| b.name.id)
+            .unwrap_or(row.name.id);
+        self.inst_data.entry(t).or_insert((decl, inst.args.clone()));
+        self.type_inst.entry((decl, inst.args)).or_insert(t);
+    }
+}
+
+// ---- the pre-scope mints ----
+// The load's use rows, the graph walk's dep tables, the program check
+// and the demand-side host rows run BEFORE a scope exists: they hold
+// `&PkgFiles` and answer positions off the map. A position is minted
+// FILED at the map's own doors; a file is entered only by a walk,
+// never here.
+
+/// Intern a synthesized name in the session's table.
+pub(crate) fn intern(names: &mut Interner, s: &str) -> IdentId {
+    names.intern(s)
+}
+
+/// Look a name up in the session's table.
+pub(crate) fn lookup_name(names: &Interner, s: &str) -> Option<IdentId> {
+    names.lookup(s)
+}
+
+/// Mint a synthesized row label: intern the spelling and carry the text
+/// the mint site built — never read a spelling back out of the id.
+pub(crate) fn mint(names: &mut Interner, s: &str) -> rut_ir::Name {
+    let id = names.intern(s);
+    rut_ir::Name::new(id, s)
+}
+
+pub(crate) fn field_vis_of(fvis: Option<rut_ast::Vis>) -> rut_ir::types::FieldVis {
+    match fvis {
+        Some(rut_ast::Vis::Pub) => rut_ir::types::FieldVis::Pub,
+        Some(rut_ast::Vis::Pkg) => rut_ir::types::FieldVis::Pkg,
+        Some(rut_ast::Vis::Super) => rut_ir::types::FieldVis::Super,
+        Some(rut_ast::Vis::Self_) | None => rut_ir::types::FieldVis::Private,
     }
 }

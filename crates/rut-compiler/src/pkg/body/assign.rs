@@ -1,6 +1,7 @@
 //! Assignment: `compile_assign`'s target forms — the path chain, the local, the field, the index/map entry — under the const law, and the compound `op=` lowering.
 
 use super::*;
+use crate::pkg::state::TypeComposing;
 
 impl<'a, 'b> FnCompiler<'a, 'b> {
     pub(crate) fn compile_assign(
@@ -12,7 +13,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         sp: ModuleFileSpan,
     ) -> TcResult<()> {
         let target_segs: Option<Vec<PathSeg>> = match target {
-            ExprRef::Path(h) => Some(h.get(self.ctx.ast()).segs.clone()),
+            ExprRef::Path(h) => Some(h.get(self.ast()).segs.clone()),
             _ => None,
         };
         if let Some(segs) = target_segs {
@@ -27,7 +28,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         } else if let ExprRef::Index(ih) = target {
             return self.assign_index(ih, op, value, sp);
         }
-        self.ctx.err(sp, "invalid assignment target");
+        self.build.err(sp, "invalid assignment target");
         Err(())
     }
 
@@ -44,7 +45,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         // `p.x = 4`: the head must be a local; build the GetF chain,
         // assign the last field
         if segs[0].generics.is_empty() {
-            if let Some(l) = self.scope.lookup(segs[0].name.ident).cloned() {
+            if let Some(l) = self.fn_scope.lookup(segs[0].name.ident).cloned() {
                 // the chain head: a promoted binding loads its
                 // shared cell's value first (the capture law's
                 // accessor); an ordinary one chains off its
@@ -66,33 +67,43 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                     // the law: a nullable mid-chain demands the
                     // assert at its own layer (`p!.next!.f = v`)
                     self.demand_assert(cur_ty, sp)?;
-                    let TyKind::Struct { fields } = self.ctx.types.kind(cur_ty).clone() else {
+                    // the check's placeholder world: a field write
+                    // through a `#<param>` value defers to the
+                    // instantiating compile
+                    if self.placeholder_head(cur_ty) {
+                        let _ = self.compile_expr(value, None)?;
+                        return Ok(());
+                    }
+                    let TyKind::Struct { fields } = self.types.table().kind(cur_ty).clone() else {
                         // the quiet-audit law: a poison chain
                         // head (or a poison mid-chain field)
                         // already diagnosed at its own failure —
                         // the non-record verdict stays silent
-                        if !self.ctx.ty_is_err(cur_ty) {
-                            self.ctx.err(sp, "field assignment through a non-record");
+                        if !self.types.is_err(cur_ty) {
+                            self.build.err(sp, "field assignment through a non-record");
                         }
                         return Err(());
                     };
                     let Some(fidx) = fields.iter().position(|f| f.name.id == seg.name.ident) else {
-                        self.ctx.err(
+                        self.build.err(
                             sp,
                             format!(
                                 "`{}` has no field `{}`",
-                                self.ctx.type_name(cur_ty),
-                                self.ctx.spelling(seg.name)
+                                self.types.name(cur_ty),
+                                self.spelling(seg.name)
                             ),
                         );
                         return Err(());
                     };
                     // the visibility law rides each GetF hop too
-                    if let Some(msg) =
-                        self.ctx
-                            .field_vis_err(cur_ty, seg.name.ident, self.ctx.spelling(seg.name))
-                    {
-                        self.ctx.err(sp, msg);
+                    if let Some(msg) = self.pkg_scope.field_vis_err(
+                        self.module(),
+                        self.types,
+                        cur_ty,
+                        seg.name.ident,
+                        self.spelling(seg.name),
+                    ) {
+                        self.build.err(sp, msg);
                         return Err(());
                     }
                     let fty = fields[fidx].ty;
@@ -102,7 +113,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                             dst,
                             obj: cur,
                             field: fidx as u32,
-                            repr: self.ctx.types.repr_of(fty),
+                            repr: self.types.table().repr_of(fty),
                         },
                         sp,
                     );
@@ -110,20 +121,24 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                     cur_ty = fty;
                 }
                 let last = &segs[segs.len() - 1];
-                let TyKind::Struct { fields } = self.ctx.types.kind(cur_ty).clone() else {
+                if self.placeholder_head(cur_ty) {
+                    let _ = self.compile_expr(value, None)?;
+                    return Ok(());
+                }
+                let TyKind::Struct { fields } = self.types.table().kind(cur_ty).clone() else {
                     // the quiet-audit law: a poison chain is silent
-                    if !self.ctx.ty_is_err(cur_ty) {
-                        self.ctx.err(sp, "field assignment through a non-record");
+                    if !self.types.is_err(cur_ty) {
+                        self.build.err(sp, "field assignment through a non-record");
                     }
                     return Err(());
                 };
                 let Some(fidx) = fields.iter().position(|f| f.name.id == last.name.ident) else {
-                    self.ctx.err(
+                    self.build.err(
                         sp,
                         format!(
                             "`{}` has no field `{}`",
-                            self.ctx.type_name(cur_ty),
-                            self.ctx.spelling(last.name)
+                            self.types.name(cur_ty),
+                            self.spelling(last.name)
                         ),
                     );
                     return Err(());
@@ -132,15 +147,21 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                 // is the visibility's test; then THE CONST FIELD
                 // LAW's gate — the caller's gates precede `store_field`,
                 // so plain `=` and compound `op=` refuse identically
-                if let Some(msg) =
-                    self.ctx
-                        .field_vis_err(cur_ty, last.name.ident, self.ctx.spelling(last.name))
-                {
-                    self.ctx.err(sp, msg);
+                if let Some(msg) = self.pkg_scope.field_vis_err(
+                    self.module(),
+                    self.types,
+                    cur_ty,
+                    last.name.ident,
+                    self.spelling(last.name),
+                ) {
+                    self.build.err(sp, msg);
                     return Err(());
                 }
-                if let Some(msg) = self.ctx.field_write_err(cur_ty, last.name.ident) {
-                    self.ctx.err(sp, msg);
+                if let Some(msg) =
+                    self.pkg_scope
+                        .field_write_err(self.types, cur_ty, last.name.ident)
+                {
+                    self.build.err(sp, msg);
                     return Err(());
                 }
                 let fty = fields[fidx].ty;
@@ -148,7 +169,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                 return Ok(());
             }
         }
-        self.ctx.err(sp, "invalid assignment target");
+        self.build.err(sp, "invalid assignment target");
         Err(())
     }
 
@@ -163,22 +184,22 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         sp: ModuleFileSpan,
     ) -> TcResult<()> {
         let name = name_sp.ident;
-        let Some(l) = self.scope.lookup(name).cloned() else {
-            if self.ctx.poisoned(name) {
+        let Some(l) = self.fn_scope.lookup(name).cloned() else {
+            if self.fn_scope.is_poisoned(name) {
                 return Err(()); // the failed `let` is already diagnosed
             }
-            self.ctx
-                .err(sp, format!("unknown name `{}`", self.ctx.spelling(name_sp)));
+            self.build
+                .err(sp, format!("unknown name `{}`", self.spelling(name_sp)));
             return Err(());
         };
         if l.is_const() {
             // the const law: the DIRECT reassign lane is the
             // only error — `x = ..` on a `const` binding.
-            self.ctx.err(
+            self.build.err(
                 sp,
                 format!(
                     "cannot reassign `{}` — a `const` binding is not reassignable",
-                    self.ctx.spelling(name_sp)
+                    self.spelling(name_sp)
                 ),
             );
             return Err(());
@@ -200,12 +221,12 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                 // implicit widening at the assignment:
                 // a concrete value coerces to a trait-typed binding
                 if !self.widens_val(value, t, l.ty()) {
-                    self.ctx.err(
+                    self.build.err(
                         sp,
                         format!(
                             "assignment type mismatch: `{}` vs `{}`",
-                            self.ctx.type_name(l.ty()),
-                            self.ctx.type_name(t)
+                            self.types.name(l.ty()),
+                            self.types.name(t)
                         ),
                     );
                 }
@@ -219,13 +240,14 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                 // re-pins the origin; anything else erases it —
                 // a stale origin could statically bind the WRONG
                 // impl, which must be unrepresentable
-                let origins =
-                    if t != l.ty() && !matches!(self.ctx.types.kind(t), TyKind::IfaceObj { .. }) {
-                        vec![t]
-                    } else {
-                        Vec::new()
-                    };
-                self.scope.set_origins(name, origins);
+                let origins = if t != l.ty()
+                    && !matches!(self.types.table().kind(t), TyKind::IfaceObj { .. })
+                {
+                    vec![t]
+                } else {
+                    Vec::new()
+                };
+                self.fn_scope.set_origins(name, origins);
                 // async weave: mirror the write into
                 // the frame cell — the park's ret releases
                 // registers, the fields are what survive
@@ -237,16 +259,16 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                 // through the write path
                 let cur = self.read_local(&l, sp);
                 let t = self.compile_expr(value, Some(l.ty()))?;
-                // the quiet-audit law: a poison binding skips
-                // the verdict (the plain form above rides the
-                // widens door, already silent)
-                if t != l.ty() && !self.ctx.ty_is_err(t) && !self.ctx.ty_is_err(l.ty()) {
-                    self.ctx.err(
+                // the quiet-audit law: a poison binding skips the
+                // verdict; a placeholder side defers (the plain form
+                // above rides the widens door, already silent)
+                if t != l.ty() && !self.verdict_deferred(t, l.ty()) {
+                    self.build.err(
                         sp,
                         format!(
                             "assignment type mismatch: `{}` vs `{}`",
-                            self.ctx.type_name(l.ty()),
-                            self.ctx.type_name(t)
+                            self.types.name(l.ty()),
+                            self.types.name(t)
                         ),
                     );
                 }
@@ -272,7 +294,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         sp: ModuleFileSpan,
     ) -> TcResult<()> {
         let (recv, name_sp) = {
-            let f = fh.get(self.ctx.ast());
+            let f = fh.get(self.ast());
             (f.recv, f.name)
         };
         let name = name_sp.ident;
@@ -284,20 +306,27 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         self.demand_assert(rt, sp)?;
         // the quiet-audit law (receiver silence): a field WRITE on
         // the poison row resolves nothing, diagnoses nothing
-        if self.ctx.ty_is_err(rt) {
+        if self.types.is_err(rt) {
             return Err(());
         }
-        let TyKind::Struct { fields } = self.ctx.types.kind(rt).clone() else {
-            self.ctx.err(sp, "field assignment needs a struct receiver");
+        // the check's placeholder world: a field write through a
+        // `#<param>` value defers to the instantiating compile
+        if self.placeholder_head(rt) {
+            let _ = self.compile_expr(value, None)?;
+            return Ok(());
+        }
+        let TyKind::Struct { fields } = self.types.table().kind(rt).clone() else {
+            self.build
+                .err(sp, "field assignment needs a struct receiver");
             return Err(());
         };
         let Some(fidx) = fields.iter().position(|f| f.name.id == name) else {
-            self.ctx.err(
+            self.build.err(
                 sp,
                 format!(
                     "`{}` has no field `{}`",
-                    self.ctx.type_name(rt),
-                    self.ctx.spelling(name_sp)
+                    self.types.name(rt),
+                    self.spelling(name_sp)
                 ),
             );
             return Err(());
@@ -306,12 +335,18 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         // dial like the path form (structs exempt by law); then THE
         // CONST FIELD LAW's gate — before `match op`, so `=` and
         // `op=` refuse identically
-        if let Some(msg) = self.ctx.field_vis_err(rt, name, self.ctx.spelling(name_sp)) {
-            self.ctx.err(sp, msg);
+        if let Some(msg) = self.pkg_scope.field_vis_err(
+            self.module(),
+            self.types,
+            rt,
+            name,
+            self.spelling(name_sp),
+        ) {
+            self.build.err(sp, msg);
             return Err(());
         }
-        if let Some(msg) = self.ctx.field_write_err(rt, name) {
-            self.ctx.err(sp, msg);
+        if let Some(msg) = self.pkg_scope.field_write_err(self.types, rt, name) {
+            self.build.err(sp, msg);
             return Err(());
         }
         let fty = fields[fidx].ty;
@@ -329,7 +364,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         sp: ModuleFileSpan,
     ) -> TcResult<()> {
         let (recv, idx) = {
-            let f = ih.get(self.ctx.ast());
+            let f = ih.get(self.ast());
             (f.recv, f.idx)
         };
         let rt = self.compile_expr(recv, None)?;
@@ -339,7 +374,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         self.demand_assert(rt, sp)?;
         // the quiet-audit law: a poison indexee already diagnosed at
         // its own failure — the sequence verdict stays silent
-        if self.ctx.ty_is_err(rt) {
+        if self.types.is_err(rt) {
             return Err(());
         }
         // a map target is the keyed table: the index is `K`, the
@@ -368,16 +403,15 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         value: ExprRef,
         sp: ModuleFileSpan,
     ) -> TcResult<Option<()>> {
-        if let TyKind::Map { key, val } = *self.ctx.types.kind(rt) {
+        if let TyKind::Map { key, val } = *self.types.table().kind(rt) {
             let it = self.compile_expr(idx, Some(key))?;
-            if !self.ctx.spells_same(it, key) && !self.ctx.ty_is_err(it) && !self.ctx.ty_is_err(key)
-            {
-                self.ctx.err(
+            if it != key && !self.verdict_deferred(it, key) {
+                self.build.err(
                     sp,
                     format!(
                         "map key is `{}`, found `{}`",
-                        self.ctx.type_name(key),
-                        self.ctx.type_name(it)
+                        self.types.name(key),
+                        self.types.name(it)
                     ),
                 );
             }
@@ -385,23 +419,20 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             match op {
                 None => {
                     let t = self.compile_expr(value, Some(val))?;
-                    if !self.ctx.spells_same(t, val)
-                        && !self.ctx.ty_is_err(t)
-                        && !self.ctx.ty_is_err(val)
-                    {
-                        self.ctx.err(
+                    if t != val && !self.verdict_deferred(t, val) {
+                        self.build.err(
                             sp,
                             format!(
                                 "map value is `{}`, found `{}`",
-                                self.ctx.type_name(val),
-                                self.ctx.type_name(t)
+                                self.types.name(val),
+                                self.types.name(t)
                             ),
                         );
                     }
                     let mut argv = vec![kreg];
                     if val != TY_NIL {
                         let vreg = self.code.last_reg();
-                        let opt = self.ctx.mk_opt(val);
+                        let opt = TypeComposing::opt(val).intern(self.types, self.names);
                         let box_reg = self.new_reg(opt);
                         self.emit(
                             Op::MakeOpt {
@@ -427,13 +458,13 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                 }
                 Some(bin) => {
                     if val == TY_NIL {
-                        self.ctx.err(sp, "a unit map has no value to compound");
+                        self.build.err(sp, "a unit map has no value to compound");
                         return Err(());
                     }
                     // the read half: `TableGet` answers the stored
                     // `?V`; the ordinary assert peels it (a missing
                     // key traps `NilDeref` at the map index)
-                    let opt = self.ctx.mk_opt(val);
+                    let opt = TypeComposing::opt(val).intern(self.types, self.names);
                     let box_reg = self.new_reg(opt);
                     {
                         let (argv_off, argc) = self.pool_args(&[kreg]);
@@ -450,16 +481,13 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                     }
                     let (payload_ty, payload) = self.deref_one(opt, box_reg, sp)?;
                     let t = self.compile_expr(value, Some(val))?;
-                    if !self.ctx.spells_same(t, val)
-                        && !self.ctx.ty_is_err(t)
-                        && !self.ctx.ty_is_err(val)
-                    {
-                        self.ctx.err(
+                    if t != val && !self.verdict_deferred(t, val) {
+                        self.build.err(
                             sp,
                             format!(
                                 "map value is `{}`, found `{}`",
-                                self.ctx.type_name(val),
-                                self.ctx.type_name(t)
+                                self.types.name(val),
+                                self.types.name(t)
                             ),
                         );
                     }
@@ -504,28 +532,35 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         value: ExprRef,
         sp: ModuleFileSpan,
     ) -> TcResult<()> {
+        // the check's placeholder world: an index write through a
+        // `#<param>` value defers to the instantiating compile
+        if self.placeholder_head(rt) {
+            let _ = self.compile_expr(idx, Some(TY_I32))?;
+            let _ = self.compile_expr(value, None)?;
+            return Ok(());
+        }
         let Some(info) = self.slice_info(rt) else {
-            self.ctx.err(
+            self.build.err(
                 sp,
                 format!(
                     "index assignment needs a sequence ([T]) — found `{}`",
-                    self.ctx.type_name(rt)
+                    self.types.name(rt)
                 ),
             );
             return Err(());
         };
         let elem = info.elem;
         let it = self.compile_expr(idx, Some(TY_I32))?;
-        if it != TY_I32 && !self.ctx.ty_is_err(it) {
-            self.ctx.err(sp, "index must be i32");
+        if it != TY_I32 && !self.verdict_deferred(it, TY_I32) {
+            self.build.err(sp, "index must be i32");
         }
         let ireg = self.code.last_reg();
         match op {
             None => {
                 let t = self.compile_expr(value, Some(elem))?;
-                // the quiet-audit law: a poison element skips the verdict
-                if !self.same_ty(t, elem) && !self.ctx.ty_is_err(t) && !self.ctx.ty_is_err(elem) {
-                    self.ctx.err(sp, "element assignment type mismatch");
+                // the quiet-audit law: poison or placeholder sides defer
+                if t != elem && !self.verdict_deferred(t, elem) {
+                    self.build.err(sp, "element assignment type mismatch");
                 }
                 let vreg = self.code.last_reg();
                 self.emit_slice_set(rreg, ireg, vreg, &info, sp)?;
@@ -538,9 +573,9 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                 self.demand_assert(elem, sp)?;
                 let cty = elem;
                 let t = self.compile_expr(value, Some(cty))?;
-                // the quiet-audit law: a poison element skips the verdict
-                if !self.same_ty(t, cty) && !self.ctx.ty_is_err(t) && !self.ctx.ty_is_err(cty) {
-                    self.ctx.err(sp, "element assignment type mismatch");
+                // the quiet-audit law: poison or placeholder sides defer
+                if t != cty && !self.verdict_deferred(t, cty) {
+                    self.build.err(sp, "element assignment type mismatch");
                 }
                 let val_reg = self.code.last_reg();
                 let res = self.new_reg(cty);
@@ -573,17 +608,16 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         match op {
             None => {
                 let t = self.compile_expr(value, Some(fty))?;
-                // the quiet-audit law: a poison field
-                // (or a poison value) skips the verdict
-                if !self.same_ty(t, fty) && !self.ctx.ty_is_err(t) && !self.ctx.ty_is_err(fty) {
-                    self.ctx.err(sp, "field assignment type mismatch");
+                // the quiet-audit law: poison or placeholder sides defer
+                if t != fty && !self.verdict_deferred(t, fty) {
+                    self.build.err(sp, "field assignment type mismatch");
                 }
                 self.emit(
                     Op::SetF {
                         obj,
                         field: fidx,
                         val: self.code.last_reg(),
-                        repr: self.ctx.types.repr_of(fty),
+                        repr: self.types.table().repr_of(fty),
                     },
                     sp,
                 );
@@ -595,7 +629,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                         dst: cur_v,
                         obj,
                         field: fidx,
-                        repr: self.ctx.types.repr_of(fty),
+                        repr: self.types.table().repr_of(fty),
                     },
                     sp,
                 );
@@ -605,10 +639,9 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                 self.demand_assert(fty, sp)?;
                 let cty = fty;
                 let t = self.compile_expr(value, Some(cty))?;
-                // the quiet-audit law: a poison field
-                // (or a poison value) skips the verdict
-                if !self.same_ty(t, cty) && !self.ctx.ty_is_err(t) && !self.ctx.ty_is_err(cty) {
-                    self.ctx.err(sp, "assignment type mismatch");
+                // the quiet-audit law: poison or placeholder sides defer
+                if t != cty && !self.verdict_deferred(t, cty) {
+                    self.build.err(sp, "assignment type mismatch");
                 }
                 let val_reg = self.code.last_reg();
                 let res = self.new_reg(cty);
@@ -619,7 +652,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                         obj,
                         field: fidx,
                         val: res,
-                        repr: self.ctx.types.repr_of(fty),
+                        repr: self.types.table().repr_of(fty),
                     },
                     sp,
                 );
@@ -639,7 +672,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         sp: ModuleFileSpan,
     ) -> TcResult<PrimTy> {
         use rut_ast::BinOp::*;
-        let prim = if let TyKind::Prim(p) = self.ctx.types.kind(ty) {
+        let prim = if let TyKind::Prim(p) = self.types.table().kind(ty) {
             Some(*p)
         } else {
             None
@@ -648,13 +681,10 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             Add | Sub | Mul | Div | Mod => {
                 let Some(prim) = prim.filter(|p| p.is_int() || p.is_float()) else {
                     // the quiet-audit law: the poison row is silent
-                    if !self.ctx.ty_is_err(ty) {
-                        self.ctx.err(
+                    if !self.types.is_err(ty) {
+                        self.build.err(
                             sp,
-                            format!(
-                                "arithmetic needs numbers — found `{}`",
-                                self.ctx.type_name(ty)
-                            ),
+                            format!("arithmetic needs numbers — found `{}`", self.types.name(ty)),
                         );
                     }
                     return Err(());
@@ -664,12 +694,12 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             BitAnd | BitOr | BitXor | Shl | Shr => {
                 let Some(prim) = prim.filter(|p| p.is_int()) else {
                     // the quiet-audit law: the poison row is silent
-                    if !self.ctx.ty_is_err(ty) {
-                        self.ctx.err(
+                    if !self.types.is_err(ty) {
+                        self.build.err(
                             sp,
                             format!(
                                 "bit operations need integers — found `{}`",
-                                self.ctx.type_name(ty)
+                                self.types.name(ty)
                             ),
                         );
                     }
@@ -678,7 +708,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                 Ok(prim)
             }
             And | Or | Eq | Ne | Lt | Gt | Le | Ge => {
-                self.ctx
+                self.build
                     .err(sp, "this operator has no compound-assignment form");
                 Err(())
             }
@@ -695,6 +725,12 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         sp: ModuleFileSpan,
     ) -> TcResult<()> {
         use rut_ast::BinOp::*;
+        // the check's placeholder world: a compound operation on a
+        // `#<param>` value defers to the instantiating compile
+        if self.placeholder_head(ty) {
+            self.emit(Op::ConstRaw { dst, bits: 0 }, sp);
+            return Ok(());
+        }
         let prim = self.compound_prim(bin, ty, sp)?;
         match bin {
             Add | Sub | Mul | Div | Mod => {

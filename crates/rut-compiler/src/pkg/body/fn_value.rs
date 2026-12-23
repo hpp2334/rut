@@ -1,6 +1,7 @@
 //! The fn-value lanes: a qualified head, a dep module, a bare fn name — each answers the empty-closure mint over the shared instantiation.
 
 use super::*;
+use crate::pkg::state::TypeComposing;
 
 impl<'a, 'b> FnCompiler<'a, 'b> {
     /// The qualified VALUE path (`layout::LIMIT`, `mod::Color::Red`):
@@ -20,15 +21,15 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         if segs.len() < 2 || !segs[0].generics.is_empty() {
             return None;
         }
-        let from = self.ctx.cur_mod;
-        let Some(mut m) = self.ctx.resolve_mod_head(from, segs[0].name) else {
+        let from = self.module();
+        let Some(mut m) = self.pkg_scope.resolve_mod_head(from, segs[0].name) else {
             // the dep-module lane (`math::PI` after `use calc::{ math }`,
             // or `calc::math::PI` off the pkg-name root)
             return self.compile_dep_mod_value(segs, sp);
         };
         for (i, seg) in segs.iter().enumerate().skip(1) {
             // a child mod extends the walk
-            if let Some((child, _)) = self.ctx.mods.child(m, self.ctx.spelling(seg.name)) {
+            if let Some((child, _)) = self.pkg_scope.modules().child(m, self.spelling(seg.name)) {
                 m = child;
                 continue;
             }
@@ -40,16 +41,20 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                     // the enum variant namespace keeps precedence: a
                     // variant is the enum's value; a miss falls through
                     // to the member lane below (`m::Color::red`).
-                    if let Some(e) = self.ctx.enum_in(m, seg.name.ident) {
-                        if !self.ctx.vis_crosses(from, m, e.vis) {
-                            self.ctx.err(
+                    if let Some(e) = self.pkg_scope.enum_in(m, seg.name.ident) {
+                        if !self.pkg_scope.vis_crosses(from, m, e.vis) {
+                            self.build.err(
                                 sp,
                                 format!(
                                     "`{}::{}` — {}",
-                                    self.ctx.mods.key(m),
-                                    self.ctx.spelling(seg.name),
-                                    self.ctx
-                                        .vis_hint(self.ctx.spelling(seg.name), from, m, e.vis)
+                                    self.pkg_scope.modules().key(m),
+                                    self.spelling(seg.name),
+                                    self.pkg_scope.vis_hint(
+                                        self.spelling(seg.name),
+                                        from,
+                                        m,
+                                        e.vis
+                                    )
                                 ),
                             );
                             return Some(Err(()));
@@ -73,40 +78,52 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                     // a type + member pair: `m::Bar::g` — the member value.
                     // The type's visibility gates the member exactly as on
                     // the call lane (an enum's was checked above).
-                    if let Some(d) = self.ctx.data_in(m, seg.name.ident) {
-                        if !self.ctx.vis_crosses(from, m, d.vis) {
-                            self.ctx.err(
+                    if let Some(d) = self.pkg_scope.data_in(m, seg.name.ident) {
+                        if !self.pkg_scope.vis_crosses(from, m, d.vis) {
+                            self.build.err(
                                 sp,
                                 format!(
                                     "`{}::{}` — {}",
-                                    self.ctx.mods.key(m),
-                                    self.ctx.spelling(seg.name),
-                                    self.ctx
-                                        .vis_hint(self.ctx.spelling(seg.name), from, m, d.vis)
+                                    self.pkg_scope.modules().key(m),
+                                    self.spelling(seg.name),
+                                    self.pkg_scope.vis_hint(
+                                        self.spelling(seg.name),
+                                        from,
+                                        m,
+                                        d.vis
+                                    )
                                 ),
                             );
                             return Some(Err(()));
                         }
                     }
                     if seg.generics.is_empty()
-                        && (self.ctx.data_in(m, seg.name.ident).is_some()
-                            || self.ctx.enum_in(m, seg.name.ident).is_some())
+                        && (self.pkg_scope.data_in(m, seg.name.ident).is_some()
+                            || self.pkg_scope.enum_in(m, seg.name.ident).is_some())
                     {
                         let proj =
                             match self.project_path(seg, &segs[segs.len() - 1], m, expected, sp) {
                                 Ok(p) => p,
                                 Err(()) => return Some(Err(())),
                             };
-                        let fid = proj.mint(self.ctx, vec![]);
+                        let fid = proj.mint(
+                            self.pkg_scope,
+                            self.module(),
+                            self.types,
+                            self.build,
+                            self.names,
+                            self.emit,
+                            vec![],
+                        );
                         return Some(self.make_fn_value(fid, proj.ptys, proj.ret, sp));
                     }
                 }
-                self.ctx.err(
+                self.build.err(
                     sp,
                     format!(
                         "`{}` is not a module under `{}` — only `mod` children extend a qualified path",
-                        self.ctx.spelling(seg.name),
-                        self.ctx.mods.key(m)
+                        self.spelling(seg.name),
+                        self.pkg_scope.modules().key(m)
                     ),
                 );
                 return Some(Err(()));
@@ -114,103 +131,104 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             // the leaf: a fn value, a module const, or a type (not a value)
             let name = seg.name.ident;
             if !seg.generics.is_empty() {
-                self.ctx
+                self.build
                     .err(sp, "type arguments are not valid in a value path");
                 return Some(Err(()));
             }
-            if let Some(fnode) = self.ctx.fn_in(m, name) {
-                let vis = fnode.get(self.ctx.files).vis();
-                if !self.ctx.vis_crosses(from, m, vis) {
-                    self.ctx.err(
+            if let Some(fnode) = self.pkg_scope.fn_in(m, name) {
+                let vis = fnode.get(self.pkg_scope.files()).vis();
+                if !self.pkg_scope.vis_crosses(from, m, vis) {
+                    self.build.err(
                         sp,
                         format!(
                             "`{}::{}` — {}",
-                            self.ctx.mods.key(m),
-                            self.ctx.spelling(seg.name),
-                            self.ctx.vis_hint(self.ctx.spelling(seg.name), from, m, vis)
+                            self.pkg_scope.modules().key(m),
+                            self.spelling(seg.name),
+                            self.pkg_scope
+                                .vis_hint(self.spelling(seg.name), from, m, vis)
                         ),
                     );
                     return Some(Err(()));
                 }
                 return Some(self.fn_value_of_node(name, fnode, sp));
             }
-            if let Some((_, ty_node, init, lvis)) = self.ctx.const_in(m, name) {
-                if !self.ctx.vis_crosses(from, m, lvis) {
-                    self.ctx.err(
+            if let Some((_, ty_node, init, lvis)) = self.pkg_scope.const_in(m, name) {
+                if !self.pkg_scope.vis_crosses(from, m, lvis) {
+                    self.build.err(
                         sp,
                         format!(
                             "`{}::{}` — {}",
-                            self.ctx.mods.key(m),
-                            self.ctx.spelling(seg.name),
-                            self.ctx
-                                .vis_hint(self.ctx.spelling(seg.name), from, m, lvis)
+                            self.pkg_scope.modules().key(m),
+                            self.spelling(seg.name),
+                            self.pkg_scope
+                                .vis_hint(self.spelling(seg.name), from, m, lvis)
                         ),
                     );
                     return Some(Err(()));
                 }
                 // the const's annotation and initializer are the
                 // DECLARING file's nodes — resolve and load under that
-                // file's scope (the declaration's own scope)
-                let saved_mod = self.ctx.cur_mod;
-                self.ctx.enter(init.file);
-                let ty = ty_node
-                    .map(|t| self.resolve_type_now(t.value))
-                    .unwrap_or(TY_I32);
-                let loaded = self.load_module_const(init, ty, expected, sp);
-                self.ctx.cur_mod = saved_mod;
+                // file's scope; the window names it
+                let (ty, loaded) = self.in_module(init.file, |this| {
+                    let ty = ty_node
+                        .map(|t| this.resolve_type_now(t.value))
+                        .unwrap_or(TY_I32);
+                    let loaded = this.load_module_const(init, ty, expected, sp);
+                    (ty, loaded)
+                });
                 match loaded {
                     Ok(_) => return Some(Ok(ty)),
                     Err(()) => return Some(Err(())),
                 }
             }
-            if let Some(e) = self.ctx.enum_in(m, name) {
-                if !self.ctx.vis_crosses(from, m, e.vis) {
-                    self.ctx.err(
+            if let Some(e) = self.pkg_scope.enum_in(m, name) {
+                if !self.pkg_scope.vis_crosses(from, m, e.vis) {
+                    self.build.err(
                         sp,
                         format!(
                             "`{}::{}` — {}",
-                            self.ctx.mods.key(m),
-                            self.ctx.spelling(seg.name),
-                            self.ctx
-                                .vis_hint(self.ctx.spelling(seg.name), from, m, e.vis)
+                            self.pkg_scope.modules().key(m),
+                            self.spelling(seg.name),
+                            self.pkg_scope
+                                .vis_hint(self.spelling(seg.name), from, m, e.vis)
                         ),
                     );
                     return Some(Err(()));
                 }
-                self.ctx.err(
+                self.build.err(
                     sp,
                     format!(
                         "`{}` is an enum — construct a member: `{}.Member`",
-                        self.ctx.spelling(seg.name),
-                        self.ctx.spelling(seg.name)
+                        self.spelling(seg.name),
+                        self.spelling(seg.name)
                     ),
                 );
                 return Some(Err(()));
             }
-            if self.ctx.data_in(m, name).is_some() {
-                self.ctx.err(sp, format!(
+            if self.pkg_scope.data_in(m, name).is_some() {
+                self.build.err(sp, format!(
                     "`{}` is a type — construct it (a record literal or a struct method call), never name it bare",
-                    self.ctx.spelling(seg.name)
+                    self.spelling(seg.name)
                 ));
                 return Some(Err(()));
             }
-            self.ctx.err(
+            self.build.err(
                 sp,
                 format!(
                     "`{}` is not declared in module `{}` ({})",
-                    self.ctx.spelling(seg.name),
-                    self.ctx.mods.key(m),
-                    self.ctx.mods.display(m),
+                    self.spelling(seg.name),
+                    self.pkg_scope.modules().key(m),
+                    self.pkg_scope.modules().display(m),
                 ),
             );
             return Some(Err(()));
         }
         // the receiver was ALL mods — a module is not a value
-        self.ctx.err(
+        self.build.err(
             sp,
             format!(
                 "`{}` is a module — modules are not values",
-                self.ctx.spelling(segs[segs.len() - 1].name)
+                self.spelling(segs[segs.len() - 1].name)
             ),
         );
         Some(Err(()))
@@ -227,11 +245,13 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         segs: &[PathSeg],
         sp: ModuleFileSpan,
     ) -> Option<TcResult<TypeId>> {
-        let mut m = self.ctx.foreign_mod(segs[0].name.ident)?;
+        let mut m = self
+            .pkg_scope
+            .find_foreign_mod(self.module(), segs[0].name.ident)?;
         let walked = |up_to: usize| -> String {
             segs[..up_to]
                 .iter()
-                .map(|s| self.ctx.spelling(s.name).to_string())
+                .map(|s| self.spelling(s.name).to_string())
                 .collect::<Vec<_>>()
                 .join("::")
         };
@@ -244,17 +264,17 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                     // row names its capability, the gate message
                     // renders from the key
                     if let Some(key) = child.gated {
-                        self.ctx.err(sp, crate::pkg::state::gate_msg(key));
+                        self.build.err(sp, crate::pkg::scope::gate_msg(key));
                         return Some(Err(()));
                     }
                     m = child;
                 }
                 None => {
-                    self.ctx.err(
+                    self.build.err(
                         sp,
                         format!(
                             "`{}` is not a module of `{}` — only `pub mod` children extend a dep module path",
-                            self.ctx.spelling(seg.name),
+                            self.spelling(seg.name),
                             walked(i)
                         ),
                     );
@@ -270,114 +290,24 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             return Some(Ok(ty));
         }
         if m.fns.contains_key(&name) || m.generic_fns.contains_key(&name) {
-            self.ctx.err(
+            self.build.err(
                 sp,
                 format!(
                     "`{path}::{}` is a fn — call it (`{path}::{}(..)`), never name it bare",
-                    self.ctx.spelling(segs[segs.len() - 1].name),
-                    self.ctx.spelling(segs[segs.len() - 1].name)
+                    self.spelling(segs[segs.len() - 1].name),
+                    self.spelling(segs[segs.len() - 1].name)
                 ),
             );
             return Some(Err(()));
         }
-        self.ctx.err(
+        self.build.err(
             sp,
             format!(
                 "`{}` is not exported by the dep module `{path}` — a module's exports are its `pub` names only",
-                self.ctx.spelling(segs[segs.len() - 1].name)
+                self.spelling(segs[segs.len() - 1].name)
             ),
         );
         Some(Err(()))
-    }
-
-    /// A fn NAME in value position resolves to the fn's value — the
-    /// closure shape the fn-typed indirect-call lane already consumes.
-    /// Resolution mirrors the call path: the enclosing unit's fns, then
-    /// imported fns; `None` falls through to the ladder's unknown-name
-    /// diagnostic (the name is not a fn).
-    pub(crate) fn compile_fn_path_value(
-        &mut self,
-        name: IdentId,
-        sp: ModuleFileSpan,
-    ) -> Option<TcResult<TypeId>> {
-        // the enclosing unit's fn (compile_free_fn_call's own lookup) —
-        // single names resolve in the CURRENT module (phase 3; flat
-        // packages gate identically: every fn is the root's)
-        if self.ctx.fn_is_here(name) {
-            let fnode = self
-                .ctx
-                .fn_nodes
-                .iter()
-                .find(|(n, _)| n.id == name)
-                .map(|(_, n)| *n)
-                .unwrap();
-            return Some(self.fn_value_of_node(name, fnode, sp));
-        }
-        // an own-package use binding: the TARGET module's fn — the
-        // crossing predicate gates, the same value mints (names are
-        // package-unique, so the instantiation key is the name either way)
-        if let Some(target) = self.ctx.own_use_target(name) {
-            if let Some(fnode) = self.ctx.fn_in(target, name) {
-                let from = self.ctx.cur_mod;
-                let vis = fnode.get(self.ctx.files).vis();
-                if !self.ctx.vis_crosses(from, target, vis) {
-                    self.ctx.err(
-                        sp,
-                        format!(
-                            "`{}::{}` — {}",
-                            self.ctx.mods.key(target),
-                            self.ctx.fn_text(name),
-                            self.ctx
-                                .vis_hint(&self.ctx.fn_text(name), from, target, vis)
-                        ),
-                    );
-                    return Some(Err(()));
-                }
-                return Some(self.fn_value_of_node(name, fnode, sp));
-            }
-        }
-        // an imported fn (`use pkg::name`): the value binds the
-        // exporter's scope-qualified fn — the same id the direct-call
-        // lane emits; the link relocates closure targets like call ones
-        if let Some(ef) = self.ctx.foreign_fn(name).cloned() {
-            if ef.is_async {
-                self.ctx.err(
-                    sp,
-                    format!(
-                        "`{}` is async — call it; async fns have no value in this build",
-                        self.ctx.fn_text(name)
-                    ),
-                );
-                return Some(Err(()));
-            }
-            // a generic row's wire leads with one linked type id per
-            // declared type parameter — a VALUE cannot supply those
-            // (a call through a value prepends nothing; the thunk's
-            // argv would swallow the first argument into the type-id
-            // slot), so the generic refusal answers exactly like the
-            // local lane's (`fn_value_of_node`'s host arm)
-            if ef.type_params != 0 {
-                self.ctx.err(sp, format!(
-                    "`{}` is generic — call it (spelling the type arguments there); a bare fn path has none to give",
-                    self.ctx.fn_text(name)
-                ));
-                return Some(Err(()));
-            }
-            return Some(self.make_fn_value(ef.func, ef.params, ef.ret, sp));
-        }
-        // a used GENERIC fn has no monomorphic value — diagnose at the
-        // use site instead of the fallthrough's unknown-name
-        if self.ctx.foreign_generic_fn(name).is_some() {
-            self.ctx.err(
-                sp,
-                format!(
-                    "`{}` is generic — call it; generic fns have no value without type arguments",
-                    self.ctx.fn_text(name)
-                ),
-            );
-            return Some(Err(()));
-        }
-        None
     }
 
     /// The fn value of a resolved free-fn node (the local lane's body,
@@ -385,13 +315,13 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
     /// refusals, the fn's own signature, the SAME instantiation key the
     /// direct-call lane mints — the value and every direct call share
     /// one compiled body.
-    fn fn_value_of_node(
+    pub(crate) fn fn_value_of_node(
         &mut self,
         name: IdentId,
         fnode: InFile<Handle<FnNode>>,
         sp: ModuleFileSpan,
     ) -> TcResult<TypeId> {
-        let fd = fnode.get(self.ctx.files).clone();
+        let fd = fnode.get(self.pkg_scope.files()).clone();
         // the compile law: a host row used as a value mints the SAME
         // thunk the call lane aims at — the bodyless `FuncCode`'s fid
         // over the row's value signature (the same lowering
@@ -402,18 +332,18 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             // (a call through a value prepends nothing), so the
             // generic refusal answers exactly like the plain lane's
             if !fd.generics.is_empty() {
-                self.ctx.err(sp, format!(
+                self.build.err(sp, format!(
                     "`{}` is generic — call it (spelling the type arguments there); a bare fn path has none to give",
-                    self.ctx.fn_text(name)
+                    self.pkg_scope.fn_text(name)
                 ));
                 return Err(());
             }
             if fd.is_async() {
-                self.ctx.err(
+                self.build.err(
                     sp,
                     format!(
                         "`{}` is async — call it; async fns have no value in this build",
-                        self.ctx.fn_text(name)
+                        self.pkg_scope.fn_text(name)
                     ),
                 );
                 return Err(());
@@ -422,19 +352,19 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             return self.make_fn_value(ef.func, ef.params, ef.ret, sp);
         }
         if fd.is_async() {
-            self.ctx.err(
+            self.build.err(
                 sp,
                 format!(
                     "`{}` is async — call it; async fns have no value in this build",
-                    self.ctx.fn_text(name)
+                    self.pkg_scope.fn_text(name)
                 ),
             );
             return Err(());
         }
         if !fd.generics.is_empty() {
-            self.ctx.err(sp, format!(
+            self.build.err(sp, format!(
                 "`{}` is generic — call it (spelling the type arguments there); a bare fn path has none to give",
-                self.ctx.fn_text(name)
+                self.pkg_scope.fn_text(name)
             ));
             return Err(());
         }
@@ -442,29 +372,26 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         // generics, so this env resolves it exactly — under the FN's own
         // file (the declaration's scope; the qualified path may reach a
         // fn of another module)
-        let saved_mod = self.ctx.cur_mod;
-        self.ctx.enter(fnode.file);
-        let param_tys: Vec<TyRef> = fd
-            .params
-            .iter()
-            .filter_map(|p| self.ctx.param_ty(*p))
-            .collect();
-        let ptys: Vec<TypeId> = param_tys
-            .iter()
-            .map(|&t| self.resolve_type_now(t))
-            .collect();
-        let ret_ty = fd.ret.map(|r| self.resolve_type_now(r)).unwrap_or(TY_NIL);
-        self.ctx.cur_mod = saved_mod;
+        let (ptys, ret_ty) = self.in_module(fnode.file, |this| {
+            let param_tys: Vec<TyRef> =
+                fd.params.iter().filter_map(|p| this.param_ty(*p)).collect();
+            let ptys: Vec<TypeId> = param_tys
+                .iter()
+                .map(|&t| this.resolve_type_now(t))
+                .collect();
+            let ret_ty = fd.ret.map(|r| this.resolve_type_now(r)).unwrap_or(TY_NIL);
+            (ptys, ret_ty)
+        });
         let inst = crate::pkg::state::Inst {
             key: crate::pkg::state::FnKey::Free(
-                self.ctx
+                self.pkg_scope
                     .fn_label(name)
                     .unwrap_or_else(|| rut_ir::Name::new(name, "")),
             ),
             subst: vec![],
             iface_origins: vec![],
         };
-        let fid = self.ctx.ensure_inst(inst);
+        let fid = crate::pkg::mono::ensure_inst(self.pkg_scope, self.types, self.build, inst);
         self.make_fn_value(fid, ptys, ret_ty, sp)
     }
 
@@ -478,7 +405,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         ret: TypeId,
         sp: ModuleFileSpan,
     ) -> TcResult<TypeId> {
-        let fty = self.ctx.mk_fn_ty(ptys, ret);
+        let fty = TypeComposing::fn_(ptys, ret).intern(self.types, self.names);
         let dst = self.new_reg(fty);
         {
             let (argv_off, argc) = self.pool_args(&[]);
@@ -493,5 +420,39 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             );
         }
         Ok(fty)
+    }
+
+    /// An imported fn's VALUE (the row rides in — the chain's answer,
+    /// not a re-ask): async and generic rows have no value; the plain
+    /// row binds the exporter's scope-qualified fn.
+    pub(crate) fn foreign_fn_value(
+        &mut self,
+        ef: &crate::pkg::scope::ForeignFn,
+        sp: ModuleFileSpan,
+    ) -> TcResult<TypeId> {
+        if ef.is_async {
+            self.build.err(
+                sp,
+                format!(
+                    "`{}` is async — call it; async fns have no value in this build",
+                    self.pkg_scope.fn_text(ef.name.id)
+                ),
+            );
+            return Err(());
+        }
+        // a generic row's wire leads with one linked type id per
+        // declared type parameter — a VALUE cannot supply those
+        // (a call through a value prepends nothing; the thunk's
+        // argv would swallow the first argument into the type-id
+        // slot), so the generic refusal answers exactly like the
+        // local lane's (`fn_value_of_node`'s host arm)
+        if ef.type_params != 0 {
+            self.build.err(sp, format!(
+                "`{}` is generic — call it (spelling the type arguments there); a bare fn path has none to give",
+                self.pkg_scope.fn_text(ef.name.id)
+            ));
+            return Err(());
+        }
+        self.make_fn_value(ef.func, ef.params.clone(), ef.ret, sp)
     }
 }

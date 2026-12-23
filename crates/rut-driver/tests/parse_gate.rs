@@ -1,0 +1,184 @@
+//! The parse gate: the program is collected once, gated first, then
+//! compiled in topological order. A broken dependency reports its own
+//! parse errors (never a consumer's false unknown import), every broken
+//! package is reported in one pass, and every bad `use` head is
+//! reported beside the panels — dependencies first.
+
+use rut_ast::Vis;
+use rut_compiler::{Compiler, GraphOutput, Manifest, ModuleSource, Spec, StagedPkg};
+
+fn spec(name: &str, hash: u64) -> Spec {
+    Spec::of(name, hash).expect("a package name")
+}
+
+fn staged(
+    name: &str,
+    hash: u64,
+    root: &str,
+    children: &[(&str, &str)],
+    deps: &[&str],
+) -> StagedPkg {
+    let mut files = vec![ModuleSource::root(root.to_string())];
+    files.extend(children.iter().map(|(path, text)| ModuleSource {
+        path: path.to_string(),
+        vis: Vis::Pub,
+        text: text.to_string(),
+        file: format!("{path}.rut"),
+    }));
+    StagedPkg {
+        spec: spec(name, hash),
+        files,
+        manifest: Manifest::lib(name, deps),
+        declared_by: None,
+        engine_builtin: false,
+    }
+}
+
+fn compile(pkgs: Vec<StagedPkg>, root: &Spec) -> GraphOutput {
+    let mut compiler = Compiler::new();
+    for pkg in pkgs {
+        compiler.load(pkg);
+    }
+    compiler.compile(root)
+}
+
+fn msgs(g: &GraphOutput) -> Vec<String> {
+    g.diags.iter().map(|d| d.msg.clone()).collect()
+}
+
+#[test]
+fn a_dependency_with_a_syntax_error_reports_its_own_parse_errors() {
+    let widget = staged("widget", 1, "}\n", &[], &[]);
+    let expected = compile(vec![widget.clone()], &widget.spec);
+
+    let app = staged(
+        "app",
+        2,
+        "use widget::{ pi };\npub fn main() -> i64 { return 0; }\n",
+        &[],
+        &["widget"],
+    );
+    let out = compile(vec![widget, app], &spec("app", 2));
+    assert!(out.program.is_none(), "a broken dependency refuses the run");
+    assert!(
+        !expected.diags.is_empty(),
+        "the broken root parses with errors"
+    );
+    assert_eq!(
+        out.diags, expected.diags,
+        "exactly the dependency's own parse errors, labelled"
+    );
+    assert!(
+        out.diags
+            .iter()
+            .all(|d| !d.msg.contains("unknown import") && !d.msg.contains("has no")),
+        "no false unknown import: {:?}",
+        msgs(&out)
+    );
+    assert!(
+        out.diags
+            .iter()
+            .all(|d| d.file.as_deref() == Some("widget")),
+        "every diagnostic is labelled with the dependency: {:?}",
+        out.diags
+    );
+}
+
+#[test]
+fn every_broken_package_is_reported_at_once() {
+    let widget = staged("widget", 1, "}\n", &[], &[]);
+    let app = staged(
+        "app",
+        2,
+        "use widget::{ pi };\nmod broken;\npub fn main() -> nil { return; }\n",
+        &[("broken", "}\n")],
+        &["widget"],
+    );
+    let out = compile(vec![widget, app], &spec("app", 2));
+    assert!(out.program.is_none(), "broken packages refuse the run");
+    let dep_at = out
+        .diags
+        .iter()
+        .position(|d| d.file.as_deref() == Some("widget"))
+        .unwrap_or_else(|| panic!("the dependency's panel is reported: {:?}", out.diags));
+    let consumer_at = out
+        .diags
+        .iter()
+        .position(|d| d.file.as_deref() == Some("app/broken"))
+        .unwrap_or_else(|| panic!("the consumer's panel is reported: {:?}", out.diags));
+    assert!(
+        dep_at < consumer_at,
+        "the dependency's panel prints first: {:?}",
+        out.diags
+    );
+    assert!(
+        out.diags
+            .iter()
+            .all(|d| !d.msg.contains("unknown import") && !d.msg.contains("has no")),
+        "no false unknown import: {:?}",
+        msgs(&out)
+    );
+}
+
+#[test]
+fn a_bad_use_head_is_reported_with_the_broken_packages() {
+    let widget = staged("widget", 1, "}\n", &[], &[]);
+    let app = staged(
+        "app",
+        2,
+        "use widget::{ pi };\nuse missing::{ ghost };\npub fn main() -> nil { return; }\n",
+        &[],
+        &["widget"],
+    );
+    let out = compile(vec![widget, app], &spec("app", 2));
+    assert!(out.program.is_none(), "the broken program refuses");
+    let panel_at = out
+        .diags
+        .iter()
+        .position(|d| d.file.as_deref() == Some("widget"))
+        .unwrap_or_else(|| panic!("the dependency's panel is reported: {:?}", out.diags));
+    let head_at = out
+        .diags
+        .iter()
+        .position(|d| d.msg.contains("cannot resolve `missing`"))
+        .unwrap_or_else(|| panic!("the bad head is reported: {:?}", msgs(&out)));
+    assert!(
+        panel_at < head_at,
+        "the panel prints before the consumer's head: {:?}",
+        out.diags
+    );
+}
+
+#[test]
+fn every_bad_use_head_is_reported_at_once() {
+    let widget = staged(
+        "widget",
+        1,
+        "use missing::{ ghost };\npub fn pi() -> i64 { return 1; }\n",
+        &[],
+        &[],
+    );
+    let app = staged(
+        "app",
+        2,
+        "use widget::{ pi };\nuse nope::{ ghost };\npub fn main() -> i64 { return 0; }\n",
+        &[],
+        &["widget"],
+    );
+    let out = compile(vec![widget, app], &spec("app", 2));
+    assert!(out.program.is_none(), "the bad heads refuse");
+    assert_eq!(out.diags.len(), 2, "both bad heads: {:?}", msgs(&out));
+    let dep_at = out
+        .diags
+        .iter()
+        .position(|d| d.msg.contains("cannot resolve `missing`"))
+        .unwrap_or_else(|| panic!("the dependency's bad head is reported: {:?}", msgs(&out)));
+    let consumer_at = out
+        .diags
+        .iter()
+        .position(|d| d.msg.contains("cannot resolve `nope`"))
+        .unwrap_or_else(|| panic!("the consumer's bad head is reported: {:?}", msgs(&out)));
+    assert!(dep_at < consumer_at, "dependencies first: {:?}", out.diags);
+    assert_eq!(out.diags[dep_at].file.as_deref(), Some("widget"));
+    assert_eq!(out.diags[consumer_at].file.as_deref(), Some("app"));
+}

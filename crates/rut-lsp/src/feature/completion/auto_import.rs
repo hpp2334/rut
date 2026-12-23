@@ -43,7 +43,7 @@ pub(crate) enum ImportSlot {
 /// `deps`/`dev-deps` rows, a state-derived FACT threaded beside the
 /// world (never the state itself). The
 /// direct-dep gate DERIVES here, at the read, never stamped on the
-/// index: the compiler's closure check (`Session::resolve_use` →
+/// index: the compiler's program check (`Session::resolve_use` →
 /// `declares`) refuses `use` of a mounted-but-undeclared package (the
 /// D5 diagnostic), so a TRANSITIVE-only dep stays off — its names
 /// would complete into a compile the program rejects. The gate speaks

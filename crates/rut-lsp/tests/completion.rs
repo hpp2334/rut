@@ -596,7 +596,7 @@ fn a_foreign_dep_fn_rides_only_the_import_tier_until_used() {
 both_uri_shapes! {
 #[test]
 fn a_transitive_only_dep_never_auto_imports() {
-    // the compiler's closure check refuses `use` of a mounted-but-
+    // the compiler's program check refuses `use` of a loaded-but-
     // undeclared package — the auto-import tier mirrors it: a module
     // NOT in the doc's seeded dep set never rides the tier
     let (io, root) = declare_direct(&[]); // the root declares nothing

@@ -117,8 +117,8 @@ pub struct MissingDep {
     pub sha256: Option<String>,
 }
 
-/// `resolve_deps`'s answer — the walk's refused url rows. Mounted
-/// rows carry no row: the defs store they mounted into IS the answer,
+/// `resolve_deps`'s answer — the walk's refused url rows. Staged
+/// rows carry no row: the defs store they staged into IS the answer,
 /// exactly the world a host-indexed dep leaves.
 #[derive(Serialize)]
 pub struct WalkOut {

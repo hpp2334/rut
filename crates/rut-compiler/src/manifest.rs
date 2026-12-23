@@ -6,8 +6,8 @@
 //!
 //! This module is the types: [`Builtin`], [`Manifest`],
 //! [`ManifestError`], and the bare-name law ([`valid_pkg_name`]). They
-//! live in the compiler because the staged rows ([`crate::Mounted`])
-//! carry them and the mount table reads the dep tables off them. The
+//! live in the compiler because the staged rows ([`crate::StagedPkg`])
+//! carry them and the package table reads the dep tables off them. The
 //! TEXT half — the JSONC grammar, `parse_manifest` — needs serde_json
 //! and stays in rut-driver's `bundle::manifest` (one grammar, every
 //! lane; this module stays schema-free data it parses into).
@@ -24,19 +24,19 @@
 //! Strict keys are exactly `name`, `version`, `registry`, `deps`,
 //! `dev-deps`, `style`, `builtin` — there is one package kind and one
 //! root: the body is `src/mod.rut` beside the manifest (the package's
-//! root module), its `mod` declarations mount the child tree, and a
+//! root module), its `mod` declarations stage the child tree, and a
 //! `host fn` row rides any package's module tree. The retired
 //! `type`/`entry` keys refuse loudly at the grammar (rut-driver's
 //! walk), never a silent ignore.
 //!
-//! A consumer mounts modules by exact name → directory:
+//! A consumer loads modules by exact name → directory:
 //!
 //! ```json
 //! { "deps": { "gen": { "path": "dep/gen" } } }
 //! ```
 //!
 //! Resolution is exact and single-step: a use path resolves only if a
-//! module with that `name` is mounted — nothing is derived. Package
+//! module with that `name` is loaded — nothing is derived. Package
 //! names are bare `[a-zA-Z0-9_]+` identifiers; a miss points at the
 //! consumer manifest (the `deps` object).
 
@@ -112,7 +112,7 @@ pub struct Manifest {
     /// Kept for the host to resolve; the run does not read the
     /// filesystem or the network.
     pub deps: BTreeMap<String, BTreeMap<String, String>>,
-    /// `dev-deps` — mounted ONLY when building/testing
+    /// `dev-deps` — loaded ONLY when building/testing
     /// the pkg itself (the program root), never in a consumer's world.
     /// Descriptors: `path` (string) — nothing else (dev presence is
     /// name-based at the root).

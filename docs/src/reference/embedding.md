@@ -307,7 +307,7 @@ is the engine's instantiation law read from the embedding side — a
 request the owner never saw in its own build still compiles, because the
 body's source is right there in the zip and instantiation is
 source-owned ([the compilation model](compilation-model.md)). There are
-no compiled exports to bind and no template lane to miss.
+no compiled exports to bind and no consumer-side template to materialize.
 
 ## The two seams + the tree lane (`rut-native`)
 

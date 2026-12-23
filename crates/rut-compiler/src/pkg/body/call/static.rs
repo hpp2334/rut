@@ -1,7 +1,8 @@
 //! The static-call lane: resolve the head (`resolve_static_head`), then one match over the head's kind.
 
 use crate::pkg::body::*;
-use crate::pkg::state::{DataDecl, EnumDecl, ForeignGeneric, TcResult};
+use crate::pkg::scope::{DataDecl, EnumDecl, ForeignGeneric};
+use crate::pkg::state::{TcResult, TypeComposing};
 use rut_ir::sym;
 
 /// The static head's resolved answer — stage 1's vocabulary. The
@@ -43,21 +44,24 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         head_span: ModuleFileSpan,
         member_span: ModuleFileSpan,
     ) -> TcResult<TypeId> {
-        let btext = self.ctx.spelling(base_name).to_string();
-        let mtext = self.ctx.spelling(member_name).to_string();
+        let btext = self.spelling(base_name).to_string();
+        let mtext = self.spelling(member_name).to_string();
         // Explicit type args on a static head are meaningful only where the
         // member can use them (`Vec<u32>.from(..)` — the element type);
         // everywhere else they stay unsupported rather than silently ignored.
-        // A used struct (own or linked — the linkable-structs phase) takes
+        // A used struct (own or linked) takes
         // them the same way.
-        let is_data = self.ctx.find_data(base).is_some()
-            || self.ctx.foreign_type(base).is_some()
-            || self.ctx.foreign_generics.contains_key(&base);
+        let is_data = self.pkg_scope.find_data(base).is_some()
+            || self
+                .pkg_scope
+                .find_foreign_type(self.module(), base)
+                .is_some()
+            || self.pkg_scope.foreign_generics_of().contains_key(&base);
         // the boot map head takes its two type arguments (`map<K, V>::new`),
         // exactly like a generic struct takes the struct's.
         let is_map = base == sym::MAP;
         if !base_generics.is_empty() && !is_data && !is_map {
-            self.ctx.err(
+            self.build.err(
                 sp,
                 format!(
                     "generic type paths (`{}<..>::{}`) are not supported in this build",
@@ -98,7 +102,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                 }
                 // the arm's miss: the kind the arm holds — the builtin
                 // container — at the member segment
-                self.ctx.err(
+                self.build.err(
                     member_span,
                     format!("no member `{}` on the builtin type `{}`", mtext, btext),
                 );
@@ -153,12 +157,12 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             // annotation slot exactly.
             ResolvedHead::Nothing => {
                 let msg = self
-                    .ctx
-                    .not_in_prelude_scope(base_name)
-                    .or_else(|| self.ctx.use_elsewhere_hint(base_name))
-                    .or_else(|| self.ctx.elsewhere_hint(base_name))
+                    .pkg_scope
+                    .not_in_prelude_scope(self.module(), base_name)
+                    .or_else(|| self.pkg_scope.use_elsewhere_hint(self.module(), base_name))
+                    .or_else(|| self.pkg_scope.elsewhere_hint(self.module(), base_name))
                     .unwrap_or_else(|| format!("unknown type `{}`", btext));
-                self.ctx.err(head_span, msg);
+                self.build.err(head_span, msg);
                 Err(())
             }
         }
@@ -183,22 +187,22 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         // type), the VM reading `K`/`V` off the map's own row.
         if base == sym::MAP {
             if base_generics.len() != 2 {
-                self.ctx
+                self.build
                     .err(head_span, "`map` takes two type arguments (`map<K, V>`)");
                 return Err(());
             }
             let key = self.resolve_type_now(base_generics[0]);
             let val = self.resolve_type_now(base_generics[1]);
-            if !self.ctx.map_key_ok(key) {
-                let msg = self.ctx.map_key_err(key);
-                self.ctx.err(sp, msg);
+            if !self.types.map_key_ok(key) {
+                let msg = self.types.map_key_err(key);
+                self.build.err(sp, msg);
                 return Err(());
             }
-            let map_ty = self.ctx.mk_map(key, val);
+            let map_ty = TypeComposing::map(key, val).intern(self.types, self.names);
             let cap = match member {
                 sym::NEW => {
                     if !args.is_empty() {
-                        self.ctx.err(
+                        self.build.err(
                             sp,
                             "`map<K, V>::new()` takes no arguments — its members are `new`/`with_capacity`/`put`/`get`/`has`/`remove`/`len`",
                         );
@@ -210,26 +214,26 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                 }
                 sym::WITH_CAPACITY => {
                     if args.len() != 1 {
-                        self.ctx.err(
+                        self.build.err(
                             sp,
                             "`map<K, V>::with_capacity(n)` takes one `i32` — its members are `new`/`with_capacity`/`put`/`get`/`has`/`remove`/`len`",
                         );
                         return Err(());
                     }
                     let t = self.compile_expr(args[0], Some(TY_I32))?;
-                    if t != TY_I32 && !self.ctx.ty_is_err(t) {
-                        self.ctx.err(
-                            self.ctx.at_any(args[0].any()),
+                    if t != TY_I32 && !self.types.is_err(t) && !self.placeholder_mentions(t) {
+                        self.build.err(
+                            self.at_any(args[0].any()),
                             format!(
                                 "`with_capacity(n)` takes an `i32`, found `{}`",
-                                self.ctx.type_name(t)
+                                self.types.name(t)
                             ),
                         );
                     }
                     self.code.last_reg()
                 }
                 _ => {
-                    self.ctx.err(
+                    self.build.err(
                         member_span,
                         format!(
                             "`map` has no member `{}` — its members are `new`/`with_capacity`/`put`/`get`/`has`/`remove`/`len`",
@@ -269,19 +273,21 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                 // bytes.from(a) — copy an Array<u8> into an immutable
                 // buffer
                 if args.len() != 1 {
-                    self.ctx.err(sp, "bytes.from(source) takes one `Array<u8>`");
+                    self.build
+                        .err(sp, "bytes.from(source) takes one `Array<u8>`");
                     return Err(());
                 }
-                let hint = Some(self.ctx.mk_array(TY_U8));
+                let hint = Some(TypeComposing::array(TY_U8).intern(self.types, self.names));
                 let at = self.compile_expr(args[0], hint)?;
-                match self.ctx.types.kind(at) {
+                match self.types.table().kind(at) {
                     TyKind::Array { elem } if *elem == TY_U8 => {}
+                    _ if self.placeholder_mentions(at) => {}
                     _ => {
-                        self.ctx.err(
+                        self.build.err(
                             sp,
                             format!(
                                 "bytes.from expects `Array<u8>` — found `{}`",
-                                self.ctx.type_name(at)
+                                self.types.name(at)
                             ),
                         );
                         return Err(());
@@ -302,12 +308,12 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             (sym::BYTES, sym::ZEROED) => {
                 // bytes.zeroed(n) — n zeroed octets
                 if args.len() != 1 {
-                    self.ctx.err(sp, "bytes.zeroed(n) takes one `i32`");
+                    self.build.err(sp, "bytes.zeroed(n) takes one `i32`");
                     return Err(());
                 }
                 let t = self.compile_expr(args[0], Some(TY_I32))?;
-                if t != TY_I32 {
-                    self.ctx.err(sp, "bytes.zeroed takes an `i32`");
+                if t != TY_I32 && !self.placeholder_mentions(t) {
+                    self.build.err(sp, "bytes.zeroed takes an `i32`");
                 }
                 let len_reg = self.code.last_reg();
                 let dst = self.new_reg(TY_BYTES);
@@ -326,28 +332,32 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                 // concatenation materializes, both operands' window
                 // bytes copy out (views flatten to owned)
                 if args.len() != 2 {
-                    self.ctx.err(sp, "bytes.concat(a, b) takes two `bytes`");
+                    self.build.err(sp, "bytes.concat(a, b) takes two `bytes`");
                     return Err(());
                 }
                 let at = self.compile_expr(args[0], Some(TY_BYTES))?;
-                if !matches!(self.ctx.types.kind(at), TyKind::Bytes) {
-                    self.ctx.err(
-                        self.ctx.at_any(args[0].any()),
+                if !matches!(self.types.table().kind(at), TyKind::Bytes)
+                    && !self.placeholder_mentions(at)
+                {
+                    self.build.err(
+                        self.at_any(args[0].any()),
                         format!(
                             "bytes.concat expects `bytes` — found `{}`",
-                            self.ctx.type_name(at)
+                            self.types.name(at)
                         ),
                     );
                     return Err(());
                 }
                 let a = self.code.last_reg();
                 let bt = self.compile_expr(args[1], Some(TY_BYTES))?;
-                if !matches!(self.ctx.types.kind(bt), TyKind::Bytes) {
-                    self.ctx.err(
-                        self.ctx.at_any(args[1].any()),
+                if !matches!(self.types.table().kind(bt), TyKind::Bytes)
+                    && !self.placeholder_mentions(bt)
+                {
+                    self.build.err(
+                        self.at_any(args[1].any()),
                         format!(
                             "bytes.concat expects `bytes` — found `{}`",
-                            self.ctx.type_name(bt)
+                            self.types.name(bt)
                         ),
                     );
                     return Err(());
@@ -376,19 +386,21 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                 // once and allocates once). AMBIENT with the
                 // primitive itself — no `use` needed.
                 if args.len() != 1 {
-                    self.ctx.err(sp, "str::join(parts) takes one `Array<str>`");
+                    self.build
+                        .err(sp, "str::join(parts) takes one `Array<str>`");
                     return Err(());
                 }
-                let hint = Some(self.ctx.mk_array(TY_STR));
+                let hint = Some(TypeComposing::array(TY_STR).intern(self.types, self.names));
                 let at = self.compile_expr(args[0], hint)?;
-                match self.ctx.types.kind(at) {
+                match self.types.table().kind(at) {
                     TyKind::Array { elem } if *elem == TY_STR => {}
+                    _ if self.placeholder_mentions(at) => {}
                     _ => {
-                        self.ctx.err(
+                        self.build.err(
                             sp,
                             format!(
                                 "str::join expects `Array<str>` — found `{}`",
-                                self.ctx.type_name(at)
+                                self.types.name(at)
                             ),
                         );
                         return Err(());
@@ -415,17 +427,17 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                 // str.from_code(n) -> str — the 1-codepoint str for the
                 // codepoint `n` (`char` is gone)
                 if args.len() != 1 {
-                    self.ctx
+                    self.build
                         .err(sp, "str.from_code(n) takes one `u32` codepoint");
                     return Err(());
                 }
                 let t = self.compile_expr(args[0], Some(TY_U32))?;
-                if t != TY_U32 {
-                    self.ctx.err(
-                        self.ctx.at_any(args[0].any()),
+                if t != TY_U32 && !self.placeholder_mentions(t) {
+                    self.build.err(
+                        self.at_any(args[0].any()),
                         format!(
                             "str.from_code takes a `u32`, found `{}`",
-                            self.ctx.type_name(t)
+                            self.types.name(t)
                         ),
                     );
                 }
@@ -469,7 +481,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             match member {
                 sym::DOWNCAST => {
                     if args.len() != 1 || member_generics.len() != 1 {
-                        self.ctx.err(
+                        self.build.err(
                             sp,
                             "opaque.downcast<T>(o) takes one explicit type argument and one value",
                         );
@@ -488,15 +500,15 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                     // recovery stays exact — the effective-type
                     // resolution is `get<T>`'s, not this lane's).
                     let t = self.compile_expr(args[0], Some(TY_OPAQUE))?;
-                    if t != TY_OPAQUE {
-                        self.ctx.err(sp, "downcast takes an `opaque` box");
+                    if t != TY_OPAQUE && !self.placeholder_mentions(t) {
+                        self.build.err(sp, "downcast takes an `opaque` box");
                         return Err(());
                     }
                     let orecv = self.code.last_reg();
                     return self.emit_opaque_downcast(want, orecv, sp).map(Some);
                 }
                 _ => {
-                    self.ctx.err(sp, format!(
+                    self.build.err(sp, format!(
                 "`opaque` has no member `{}` — the primitive's member is `downcast<T>`; construct with `opaque(v)`",
                 mtext
             ));
@@ -532,14 +544,15 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             // the member-visibility law: a static takes the `pub`
             // dial like any member — the construction seal rides
             // the member's `pub` too
-            let mvis = fmnode.get(self.ctx.files).vis();
-            if let Some(msg) = self.ctx.member_vis_err(
-                &self.ctx.type_text(dname),
-                fmnode.span(self.ctx.files),
+            let mvis = fmnode.get(self.pkg_scope.files()).vis();
+            if let Some(msg) = self.pkg_scope.member_vis_err(
+                self.module(),
+                &self.pkg_scope.type_text(dname, self.types),
+                fmnode.span(self.pkg_scope.files()),
                 mtext,
                 mvis,
             ) {
-                self.ctx.err(sp, msg);
+                self.build.err(sp, msg);
                 return Err(());
             }
             // The mint: (decl name, decl, method node, struct args).
@@ -570,7 +583,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                 // same args, so the ordinary `Flow.new` shape mints
                 // identically; the `Self`-ish arm stays as the
                 // fallback (`new` with no expected in sight).
-                match expected.and_then(|e| self.ctx.inst_data.get(&e).cloned()) {
+                match expected.and_then(|e| self.types.inst_data().get(&e).cloned()) {
                     Some((ed, eargs)) if ed == dname => (dname, d.clone(), fmnode, eargs),
                     _ if self.env.current_struct() == Some(dname) => {
                         let args: Vec<TypeId> = d
@@ -588,7 +601,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                         (dname, d.clone(), fmnode, args)
                     }
                     _ => {
-                        self.ctx.err(sp, format!(
+                        self.build.err(sp, format!(
                         "cannot infer the type arguments for `{b}` — annotate the binding (`let c: {b}<T> = {b}::{m}(..)`)",
                         b = btext, m = mtext
                     ));
@@ -600,11 +613,11 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             };
             let (dname, d, mnode, struct_args) = mint;
             if !d.generics.is_empty() && struct_args.len() != d.generics.len() {
-                self.ctx.err(
+                self.build.err(
                     sp,
                     format!(
                         "`{}`<..> takes {} type argument(s), {} given",
-                        self.ctx.type_text(dname),
+                        self.pkg_scope.type_text(dname, self.types),
                         d.generics.len(),
                         struct_args.len()
                     ),
@@ -614,7 +627,15 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             let self_ty = if d.generics.is_empty() {
                 d.ty
             } else {
-                self.ctx.mk_data_inst(dname, struct_args.clone(), sp)
+                self.types.instantiate(
+                    self.pkg_scope,
+                    self.build,
+                    self.names,
+                    self.emit,
+                    dname,
+                    struct_args.clone(),
+                    sp,
+                )
             };
             return self.compile_direct_method(
                 dname,
@@ -637,10 +658,10 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                         .map(|g| self.resolve_type_now(*g))
                         .collect()
                 } else {
-                    match expected.and_then(|e| self.ctx.inst_data.get(&e).cloned()) {
+                    match expected.and_then(|e| self.types.inst_data().get(&e).cloned()) {
                         Some((ed, eargs)) if ed == dname => eargs,
                         _ => {
-                            self.ctx.err(sp, format!(
+                            self.build.err(sp, format!(
                             "cannot infer the type arguments for `{b}` — annotate the binding (`let c: {b}<T> = {b}::{m}(..)`)",
                             b = btext, m = mtext
                         ));
@@ -648,7 +669,15 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                         }
                     }
                 };
-                self.ctx.mk_data_inst(dname, cargs, sp)
+                self.types.instantiate(
+                    self.pkg_scope,
+                    self.build,
+                    self.names,
+                    self.emit,
+                    dname,
+                    cargs,
+                    sp,
+                )
             } else {
                 d.ty
             };
@@ -656,7 +685,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         // neither the inherent surface nor the trait-impl mint
         // answered: the arm's miss — the struct, at the member
         // segment
-        self.ctx.err(
+        self.build.err(
             member_span,
             format!("no member `{}` on struct `{}`", mtext, btext),
         );
@@ -679,7 +708,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         btext: &str,
         mtext: &str,
     ) -> TcResult<TypeId> {
-        // used structs (the linkable-structs phase): the exports'
+        // used structs: the exports'
         // inherent rows answer static (struct-method) calls — a plain
         // struct binds the exporter's fn, a generic struct resolves its
         // arguments here (explicit ones, else the expected type's own
@@ -687,12 +716,12 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         // owner's unit compiles. (Generic structs ride `foreign_types`
         // too — the template row — so the generic arm answers first.)
         if let Some(ih) = self
-            .ctx
-            .foreign_inherents
+            .types
+            .foreign_inherents()
             .iter()
             .position(|x| x.target == g.template)
         {
-            if let Some(midx) = self.ctx.foreign_inherents[ih]
+            if let Some(midx) = self.types.foreign_inherents()[ih]
                 .methods
                 .iter()
                 .position(|m| m.name.id == member)
@@ -704,12 +733,12 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                         .map(|gn| self.resolve_type_now(*gn))
                         .collect()
                 } else if let Some((ed, eargs)) =
-                    expected.and_then(|e| self.ctx.inst_data.get(&e).cloned())
+                    expected.and_then(|e| self.types.inst_data().get(&e).cloned())
                 {
                     if ed == base {
                         eargs
                     } else {
-                        self.ctx.err(sp, format!(
+                        self.build.err(sp, format!(
                             "cannot infer the type arguments for `{b}` — annotate the binding (`let c: {b}<T> = {b}::{m}(..)`)",
                             b = btext, m = mtext
                         ));
@@ -721,9 +750,11 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                     // `T := i32`): compile once here, then reuse
                     // the registers in the call's tail
                     let names = g.params.clone();
-                    let row_params = self.ctx.foreign_inherents[ih].methods[midx].params.clone();
+                    let row_params = self.types.foreign_inherents()[ih].methods[midx]
+                        .params
+                        .clone();
                     if args.len() != row_params.len() {
-                        self.ctx.err(
+                        self.build.err(
                             sp,
                             format!(
                                 "call arity: {} args for {} params",
@@ -752,10 +783,10 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                     }
                     let mut cargs = Vec::with_capacity(g.params.len());
                     for p in &g.params {
-                        match self.ctx.env_arg(&env, p.id) {
+                        match self.types.env_arg(&env, p.id) {
                             Some(t) => cargs.push(t),
                             None => {
-                                self.ctx.err(sp, format!(
+                                self.build.err(sp, format!(
                                     "cannot infer the type arguments for `{b}` — annotate the binding (`let c: {b}<T> = {b}::{m}(..)`)",
                                     b = btext, m = mtext
                                 ));
@@ -766,7 +797,15 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                     precompiled = Some((aregs, tys));
                     cargs
                 };
-                let self_ty = self.ctx.mk_data_inst(base, struct_args.clone(), sp);
+                let self_ty = self.types.instantiate(
+                    self.pkg_scope,
+                    self.build,
+                    self.names,
+                    self.emit,
+                    base,
+                    struct_args.clone(),
+                    sp,
+                );
                 if let Some((aregs, tys)) = precompiled {
                     return self.finish_foreign_struct_method_call(
                         ih,
@@ -793,7 +832,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             }
         }
         // the arm's miss: a used generic struct is a struct
-        self.ctx.err(
+        self.build.err(
             member_span,
             format!("no member `{}` on struct `{}`", mtext, btext),
         );
@@ -815,12 +854,12 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         mtext: &str,
     ) -> TcResult<TypeId> {
         if let Some(ih) = self
-            .ctx
-            .foreign_inherents
+            .types
+            .foreign_inherents()
             .iter()
             .position(|x| x.target == t)
         {
-            if let Some(midx) = self.ctx.foreign_inherents[ih]
+            if let Some(midx) = self.types.foreign_inherents()[ih]
                 .methods
                 .iter()
                 .position(|m| m.name.id == member)
@@ -839,12 +878,12 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         }
         // the arm's miss: the kind the export row carries — a used
         // record is a struct, an enum is an enum
-        let kind = if matches!(self.ctx.types.kind(t), TyKind::Enum { .. }) {
+        let kind = if matches!(self.types.table().kind(t), TyKind::Enum { .. }) {
             "enum"
         } else {
             "struct"
         };
-        self.ctx.err(
+        self.build.err(
             member_span,
             format!("no member `{}` on {} `{}`", mtext, kind, btext),
         );
@@ -864,13 +903,13 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         // enum helpers: Color.to_int(c)
         if member == sym::TO_INT {
             let _ = &e;
-            self.ctx
+            self.build
                 .err(sp, "enum to_int/from_int are not supported in this build");
             return Err(());
         }
         // the arm's miss: the kind the decl holds, at the member
         // segment — an enum is variants only, never a member home
-        self.ctx.err(
+        self.build.err(
             member_span,
             format!("no member `{}` on enum `{}`", mtext, btext),
         );
@@ -893,21 +932,24 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         // member spellings (`bytes`/`str`/`opaque`). A used struct that
         // shadows the name resolves through the foreign lanes below.
         if (base == sym::BYTES || base == sym::STR || base == sym::OPAQUE)
-            && self.ctx.foreign_type(base).is_none()
-            && !self.ctx.foreign_generics.contains_key(&base)
+            && self
+                .pkg_scope
+                .find_foreign_type(self.module(), base)
+                .is_none()
+            && !self.pkg_scope.foreign_generics_of().contains_key(&base)
         {
             return ResolvedHead::Native;
         }
-        if let Some((n, d)) = self.ctx.datas.iter().find(|(n, _)| *n == base) {
+        if let Some((n, d)) = self.pkg_scope.datas_of().iter().find(|(n, _)| *n == base) {
             return ResolvedHead::Data(*n, d.clone());
         }
-        if let Some(g) = self.ctx.foreign_generics.get(&base).cloned() {
+        if let Some(g) = self.pkg_scope.foreign_generics_of().get(&base).cloned() {
             return ResolvedHead::ForeignGeneric(g);
         }
-        if let Some(t) = self.ctx.foreign_type(base) {
+        if let Some(t) = self.pkg_scope.find_foreign_type(self.module(), base) {
             return ResolvedHead::ForeignData(t);
         }
-        if let Some(e) = self.ctx.find_enum(base).cloned() {
+        if let Some(e) = self.pkg_scope.find_enum(base).cloned() {
             return ResolvedHead::Enum(e);
         }
         ResolvedHead::Nothing

@@ -1,42 +1,30 @@
-//! Mounted-graph compilation — the graph compiler.
+//! Program-graph compilation — the graph compiler.
 //!
-//! Every module compiles under its own scope and LINKS: its
-//! `ModuleExports` binds into each using module, struct methods cross
-//! on the exports' inherent rows (the linkable-structs phase), and a
-//! generic export's instantiations are requested from the declaring
-//! package (owner-anchored generics). No source crosses a boundary —
-//! there is no splice, no second compilation model. One body shape:
-//! every package is source (`src/mod.rut`), host rows included — the
-//! rows ride the unit's own compile.
-//!
-//! Programs are pushed in post-order, so the link order registers every
-//! scope before a dependent references it.
-//!
-//! The post-compile chain is two stages: **instantiate**
-//! (`instantiate` — `Instantiate` compiles every requested
-//! instantiation in the package that DECLARED it, cascading until
-//! nothing is left; its owner-side recompile is `recompile_owner`) and
-//! **link**
-//! ([`crate::Linker`] — scope resolution, relocation, merge;
-//! arithmetic only — which finishes the program, the machine's tables
-//! computed once).
+//! Every package compiles under its own scope, once; its exports bind
+//! into each using package. An instantiation a consumer meets is emitted
+//! beside its owner, where it is met, into a unit that follows its owner
+//! in link order. Nothing links until [`crate::Linker::link`] runs once,
+//! last.
 
 // crate-internal (never public — the graph stages are sealed)
-mod instantiate;
-mod seeds;
+mod emit;
+mod inputs;
+mod program;
+mod uses;
 mod walk;
 
-pub(crate) use walk::{diag_file, used_dep_heads};
-
-use std::collections::HashMap;
+pub(crate) use emit::{Emitted, Emitter, Instantiation};
+pub(crate) use inputs::{BoundDep, CompileInputs};
+pub(crate) use program::{Head, ProgramGraph};
+pub(crate) use uses::{DepDecl, UseIndex, UseTarget};
+pub(crate) use walk::diag_file;
 
 use rut_ast::lexer::diag::Diag;
-use rut_ir::program::Program;
+use rut_ir::program::{InstKey, Program};
 use rut_ir::Interner;
 
 use crate::identity::Spec;
-use crate::pkg::LinkInputs;
-use crate::session::MountTable;
+use crate::session::PackageTable;
 
 /// A linked module graph.
 pub struct GraphOutput {
@@ -57,43 +45,69 @@ impl GraphOutput {
     }
 }
 
-/// The module graph as the stages build it — the ONE record that crosses
-/// from the walk to instantiate and out to `Compiler::compile`.
+/// The walk's answer, when the last package is compiled and the parked
+/// scopes die with it: the programs, and a unit per owner beside each.
 pub(crate) struct Graph {
-    /// post-order: dependencies precede their users
-    pub(crate) programs: Vec<Program>,
-    /// every compiled package and its claim ticket into `programs`
-    pub(crate) compiled: HashMap<Spec, Compiled>,
-    /// each unit's link inputs — what every recompile of the unit replays
-    pub(crate) inputs: HashMap<Spec, LinkInputs>,
-    /// instantiations consumers asked for that no owner has compiled yet
-    pub(crate) requests: Vec<Request>,
+    pub(crate) pkgs: Vec<(Spec, Program)>,
+    pub(crate) emitted: Vec<Emitted>,
     pub(crate) diags: Vec<Diag>,
-    /// whether the root produced a program
-    pub(crate) ok: bool,
 }
 
-/// one instantiation a consumer needs from the package that declared it
-#[derive(Clone)]
-pub(crate) struct Request {
-    pub(crate) requester: Spec,
-    pub(crate) instantiation: crate::pkg::state::InstRequest,
+impl Graph {
+    /// Is the package `spec` among the compiled programs?
+    pub(crate) fn has(&self, spec: &Spec) -> bool {
+        self.pkgs.iter().any(|(s, _)| s == spec)
+    }
+
+    /// The programs and their emitted units, in link order — each
+    /// owner's program followed by the units emitted beside it.
+    pub(crate) fn into_programs(mut self) -> Vec<Program> {
+        let mut out = Vec::new();
+        for (spec, program) in std::mem::take(&mut self.pkgs) {
+            out.push(program);
+            let mut i = 0;
+            while i < self.emitted.len() {
+                if self.emitted[i].owner == spec {
+                    let unit = self.emitted.remove(i);
+                    let _ = unit.scope_id;
+                    out.push(unit.program);
+                } else {
+                    i += 1;
+                }
+            }
+        }
+        for unit in self.emitted {
+            let _ = unit.scope_id;
+            out.push(unit.program);
+        }
+        out
+    }
 }
 
-/// A resolved module: the claim ticket into the graph's tables — the
-/// pushed program's index and the unit's scope. One compilation model:
-/// every module links.
-#[derive(Clone)]
-pub(crate) struct Compiled {
-    pub(crate) idx: usize,
-    pub(crate) scope: rut_ir::ScopeId,
+/// The canonical instantiation key: the owner package, declaration,
+/// argument canon through the consumer's table, wanted methods and the
+/// fn-vs-type flag.
+pub(crate) fn inst_key_canon(
+    consumer: &crate::pkg::state::Types<'_>,
+    inst: &Instantiation,
+) -> InstKey {
+    InstKey {
+        owner: inst.owner.to_string().into(),
+        decl: inst.decl,
+        args: inst
+            .args
+            .iter()
+            .map(|&a| rut_ir::program::canon(consumer.table(), a))
+            .collect(),
+        methods: inst.methods.clone(),
+        is_fn: inst.is_fn,
+    }
 }
 
-/// Compile (or mount) every module in `root`'s use closure — the
-/// packer's view of [`crate::Compiler::compile`]. The stages BORROW the
-/// session's name table (`names`): the mounted module-file maps' ids are
-/// its ids, so nothing bridges two tables by text.
-pub(crate) fn compile_pkgs(table: &MountTable, root: &Spec, names: &mut Interner) -> Graph {
-    let graph = walk::GraphWalk::new(table, root, names).run();
-    instantiate::Instantiate::new(table, names, graph).run()
+/// Compile the program's packages — the packer's view of
+/// [`crate::Compiler::compile`]. The stages borrow the session's name
+/// table (`names`): the loaded module-file maps' ids are its ids, so
+/// nothing bridges two tables by text.
+pub(crate) fn compile_pkgs(table: &PackageTable, root: &Spec, names: &mut Interner) -> Graph {
+    walk::GraphWalk::run(table, root, names)
 }

@@ -11,12 +11,12 @@
 pub(crate) enum ResolveError {
     /// not `[a-zA-Z0-9_]+`
     BadSpec { spec: String },
-    /// no module with that exact name is mounted
+    /// no package with that exact name is loaded
     NoModule { spec: String },
-    /// the reserved head found no engine tree: none is mounted, or the
+    /// the reserved head found no engine tree: none is loaded, or the
     /// package of that name is not the engine's own bytes
-    NoPrelude { spec: String, mounted: bool },
-    /// several identities of one bare name are mounted (coexistence) —
+    NoPrelude { spec: String, loaded: bool },
+    /// several identities of one bare name are loaded (coexistence) —
     /// a bare `use` head cannot name one; a source consumer arrives
     /// through its own dep row
     Ambiguous {
@@ -24,11 +24,11 @@ pub(crate) enum ResolveError {
         n: usize,
         list: String,
     },
-    /// D5: the name IS mounted — the closure pulled it in — but the
+    /// D5: the name IS loaded — the program brought it in — but the
     /// CONSUMER does not declare it. Nameability is declaration-scoped:
     /// a pkg may `use` exactly the heads its own manifest names (`deps`
     /// ∪ the program root's `dev-deps`). Names the head,
-    /// the mount edge (who pulled it in — the `mounted_by` first-mount
+    /// the declare edge (who declared it in — the `declared_by` provenance
     /// edge; a hand offer has none and renders the structural
     /// "offered by the host" spelling), the consumer, and the fix.
     /// `via`/`fix` carry the two renderings, computed in
@@ -50,26 +50,26 @@ impl std::fmt::Display for ResolveError {
             ),
             ResolveError::NoModule { spec } => write!(
                 f,
-                "cannot resolve `{spec}` — no module with that name is mounted; declare it in your `rut.jsonc` `deps`"
+                "cannot resolve `{spec}` — no package of that name is loaded; declare it in your `rut.jsonc` `deps`"
             ),
             ResolveError::NoPrelude {
                 spec,
-                mounted: true,
+                loaded: true,
             } => write!(
                 f,
-                "cannot resolve `{spec}` — a package of that name is mounted, but it is not the engine's own tree; the reserved name admits only the engine's bytes"
+                "cannot resolve `{spec}` — a package of that name is loaded, but it is not the engine's own tree; the reserved name admits only the engine's bytes"
             ),
             ResolveError::NoPrelude {
                 spec,
-                mounted: false,
+                loaded: false,
             } => write!(
                 f,
-                "cannot resolve `{spec}` — no engine tree is mounted; the prelude rides the toolchain (every composed world auto-offers it), never a manifest row"
+                "cannot resolve `{spec}` — no engine tree is loaded; the prelude rides the toolchain (every linked world auto-offers it), never a manifest row"
             ),
             ResolveError::Ambiguous { spec, n, list } => write!(
                 f,
-                "cannot resolve `{spec}` — {n} identities of that name are mounted ({list}); \
-                 a bare use head is ambiguous under coexistence — mount one of them under its bare name, \
+                "cannot resolve `{spec}` — {n} identities of that name are loaded ({list}); \
+                 a bare use head is ambiguous under coexistence — load one of them under its bare name, \
                  or declare the dep row your consumer reaches it through"
             ),
             ResolveError::NotDeclared {
@@ -79,7 +79,7 @@ impl std::fmt::Display for ResolveError {
                 fix,
             } => write!(
                 f,
-                "cannot resolve `{head}` — `{head}` is mounted in this program ({via}) but `{consumer}` does not declare it; {fix}"
+                "cannot resolve `{head}` — `{head}` is in this program ({via}) but `{consumer}` does not declare it; {fix}"
             ),
         }
     }
@@ -88,15 +88,15 @@ impl std::fmt::Display for ResolveError {
 impl std::error::Error for ResolveError {}
 
 impl ResolveError {
-    /// D5's two renderings of the mount edge and the fix. A walked
-    /// (or source-zip group) consumer names its puller and the jsonc row
-    /// to add; a hand-mounted one (no `mounted_by` edge) gets the
+    /// D5's two renderings of the declare edge and the fix. A walked
+    /// (or source-zip group) consumer names its declarer and the jsonc row
+    /// to add; a hand-offered one (no `declared_by` edge) gets the
     /// STRUCTURAL spelling — the host builds manifests in memory, so
     /// the fix names the builder doors, never a file.
     pub(crate) fn not_declared(head: &str, consumer: &str, via: Option<&str>) -> ResolveError {
         let (via, fix) = match via {
-            Some(puller) => (
-                format!("pulled by `{puller}`"),
+            Some(declarer) => (
+                format!("declared by `{declarer}`"),
                 format!("add \"{head}\": {{ \"path\": \"..\" }} to `{consumer}`'s `rut.jsonc` `deps`"),
             ),
             None => (

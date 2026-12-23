@@ -76,7 +76,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                 arr,
                 idx,
                 val,
-                repr: self.ctx.types.elem_of(TY_U8),
+                repr: self.types.table().elem_of(TY_U8),
             },
             sp,
         );

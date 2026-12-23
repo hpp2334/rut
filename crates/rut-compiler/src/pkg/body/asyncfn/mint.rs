@@ -38,19 +38,20 @@ pub(crate) struct HostAsyncLayout {
 pub(super) type Layout = AsyncLayout;
 
 /// The mint registry: the async weave's minted machinery in ONE home —
-/// the first `Ctx` capsule (the stage-capsule law). `Ctx` carries it
-/// whole (`Ctx::new` builds it, nothing is poked after); every field is
+/// the first capsule (the stage-capsule law). `Types` carries it whole
+/// (`AsyncMint::new` builds it, nothing is poked after); every field is
 /// private to this file, and an outside question gets a door, never a
 /// field — `drain` (the async-row registry's pass to the program),
 /// `vtable_fills` (the engine-vtable fills to apply), `frame_of_fut`
 /// (the frame behind a minted Future row).
+#[derive(Clone)]
 pub(crate) struct AsyncMint {
     /// The host future lane's minted machinery, one per async host fn
     /// this unit calls (phase 4): `(binding site, foreign fn name)` ->
     /// layout (the hidden `#hframe@` frame type, the `__start` thunk,
     /// the Future inst). Idempotent per (site, fn) — the mint runs at
     /// the first call site of that file's binding.
-    host_async: std::collections::HashMap<(crate::pkg::state::Site, IdentId), HostAsyncLayout>,
+    host_async: std::collections::HashMap<(crate::pkg::scope::Site, IdentId), HostAsyncLayout>,
     /// engine-vtable fills the minted impls contribute: (target type,
     /// trait slot, func id) — the frame's `Future::yield` row and the
     /// sleep future's engine-backed row. `build_vtables` applies them
@@ -72,8 +73,8 @@ pub(crate) struct AsyncMint {
     /// frame type → the `Future<answer>` struct row the mint
     /// materialized (the registry law's record: the mint knows the
     /// pair while the rows are in hand). Keyed by the FRAME, never the
-    /// answer — same-spelling composite rows (a seed-registered row vs
-    /// the unit's own mint) share ONE structurally-deduped Future row,
+    /// answer — same-spelling composite rows (a carried row vs the
+    /// unit's own mint) share ONE structurally-deduped Future row,
     /// so an answer-keyed inversion over `future_elems` is
     /// order-dependent and drops rows. Recorded at every mint
     /// completion; the registry drain reads it directly.
@@ -93,14 +94,14 @@ pub(crate) struct AsyncMint {
     /// runtime cell is the exporter's (minted by its start wrapper);
     /// the await's field ops verify against these rows' fixed prefix.
     /// Idempotent per (file, fn) — the host lane's mint law.
-    crossed_async: std::collections::HashMap<(crate::pkg::state::Site, IdentId), Layout>,
+    crossed_async: std::collections::HashMap<(crate::pkg::scope::Site, IdentId), Layout>,
     /// the `async { }` blocks' mint plans (v20): block node → captures
     /// (the frame's value fields, first-reference order) + the answer
     /// type + the infer-pass flag. Recorded by the block's call site
     /// BEFORE the weave queues; the weave reads it when the block
     /// instantiation compiles. Fid-keyed: one block node may compile
-    /// under several enclosing generic substitutions (the reseeded
-    /// multi-seed shape) and each instantiation's plan is its own.
+    /// under several enclosing generic substitutions and each
+    /// instantiation's plan is its own.
     async_block_sigs: std::collections::HashMap<u32, AsyncBlockSig>,
     /// the infer passes' harvest: block fid → each `return`'s found
     /// type, in order. The call site unifies it into the answer type and
@@ -208,7 +209,7 @@ impl AsyncMint {
                 .into_iter()
                 .filter_map(|(&t, &frame_ty)| row_of(AsyncKind::Completer, vec![t], frame_ty)),
         );
-        // the yield-slot table: one `None` per mounted type row (the
+        // the yield-slot table: one `None` per loaded type row (the
         // shape `disposal_impls` takes), then each frame row aimed at
         // its woven yield slot — array indexing is the dedup, and the
         // link merge re-applies it first-writer-wins
@@ -338,7 +339,7 @@ impl AsyncMint {
     /// The minted machinery of one async host fn, if minted.
     pub(super) fn host_layout_of(
         &self,
-        key: (crate::pkg::state::Site, IdentId),
+        key: (crate::pkg::scope::Site, IdentId),
     ) -> Option<HostAsyncLayout> {
         self.host_async.get(&key).copied()
     }
@@ -346,7 +347,7 @@ impl AsyncMint {
     /// Record the minted machinery of one async host fn.
     pub(super) fn record_host_layout(
         &mut self,
-        key: (crate::pkg::state::Site, IdentId),
+        key: (crate::pkg::scope::Site, IdentId),
         l: HostAsyncLayout,
     ) {
         self.host_async.insert(key, l);
@@ -365,7 +366,7 @@ impl AsyncMint {
     /// The crossed call's annotation layout, if recorded.
     pub(super) fn crossed_layout_of(
         &self,
-        key: (crate::pkg::state::Site, IdentId),
+        key: (crate::pkg::scope::Site, IdentId),
     ) -> Option<Layout> {
         self.crossed_async.get(&key).copied()
     }
@@ -373,7 +374,7 @@ impl AsyncMint {
     /// Record the crossed call's annotation layout.
     pub(super) fn record_crossed_layout(
         &mut self,
-        key: (crate::pkg::state::Site, IdentId),
+        key: (crate::pkg::scope::Site, IdentId),
         l: Layout,
     ) {
         self.crossed_async.insert(key, l);
@@ -387,13 +388,14 @@ impl AsyncMint {
 /// designated yield slot per `Future<elem>`), not a trait: no impl
 /// registers, nothing in source can name it.
 pub(crate) fn ensure_layout(
-    ctx: &mut Ctx,
+    scope: &PkgScope,
+    types: &mut Types,
     fid: u32,
     fname: rut_ir::Name,
     ret_ty: TypeId,
     param_fields: Vec<(rut_ir::Name, TypeId)>,
 ) -> Layout {
-    if let Some(l) = ctx.mint.async_layout.get(&fid) {
+    if let Some(l) = types.mint_registry().async_layout.get(&fid) {
         return *l;
     }
     // the labels render ONCE, at mint: the synthesized row's text is
@@ -402,7 +404,7 @@ pub(crate) fn ensure_layout(
     let s0 = rut_ir::Name::new(rut_ir::sym::CKPT, "#s0");
     let ckpt_ty = {
         let name = rut_ir::Name::new(rut_ir::sym::CKPT, ckpt_label);
-        ctx.types.push(RutType {
+        types.push_row(RutType {
             name,
             inst: None,
             kind: TyKind::Enum {
@@ -411,21 +413,21 @@ pub(crate) fn ensure_layout(
         })
     };
     let frame_label: Box<str> = format!("{}{}", af::FRAME_PREFIX, fname.text).into();
-    let field = |_ctx: &mut Ctx, name: &str, ty: TypeId| FieldInfo {
+    let field = |_scope: &PkgScope, _types: &mut Types, name: &str, ty: TypeId| FieldInfo {
         name: rut_ir::Name::new(rut_ir::sym::FRAME, name),
         ty,
         vis: FieldVis::Pub,
         is_const: false,
     };
     let mut fields = vec![
-        field(ctx, "state", ckpt_ty),
-        field(ctx, "cancelled", TY_BOOL),
-        field(ctx, "awaiter", TY_OPAQUE),
-        field(ctx, "pending", TY_OPAQUE),
+        field(scope, types, "state", ckpt_ty),
+        field(scope, types, "cancelled", TY_BOOL),
+        field(scope, types, "awaiter", TY_OPAQUE),
+        field(scope, types, "pending", TY_OPAQUE),
         // the ANSWER lane (rut-ir/async_frame::ANSWER_FIELD): a
         // completing frame stores its value here before retiring the
         // state field; the awaiting frame's resume arm reads it
-        field(ctx, "answer", ret_ty),
+        field(scope, types, "answer", ret_ty),
     ];
     for (n, t) in &param_fields {
         fields.push(FieldInfo {
@@ -437,7 +439,7 @@ pub(crate) fn ensure_layout(
     }
     let frame_ty = {
         let name = rut_ir::Name::new(rut_ir::sym::FRAME, frame_label);
-        ctx.types.push(RutType {
+        types.push_row(RutType {
             name,
             inst: None,
             kind: TyKind::AsyncFrame {
@@ -449,14 +451,17 @@ pub(crate) fn ensure_layout(
     // the closed struct's designated slot: one global yield slot per
     // `Future<ret>` instantiation, filled per frame type below (the
     // await's `CallI` and the driving loop's `drive` both aim at it)
-    let fut_inst = ctx.mk_future_inst(sym::FUTURE, ret_ty);
-    let slot = ctx
+    let fut_inst = types.mk_future_inst(sym::FUTURE, ret_ty);
+    let slot = types
         .iface_slot(fut_inst, 0)
         .expect("Future has exactly one member");
-    ctx.mint.extra_vtable_fills.push((frame_ty, slot, fid));
-    ctx.mint.frame_yield_slot.insert(frame_ty, slot);
+    types
+        .mint_mut()
+        .extra_vtable_fills
+        .push((frame_ty, slot, fid));
+    types.mint_mut().frame_yield_slot.insert(frame_ty, slot);
     let l = Layout { frame_ty, ckpt_ty };
-    ctx.mint.async_layout.insert(fid, l);
+    types.mint_mut().async_layout.insert(fid, l);
     l
 }
 
@@ -464,19 +469,24 @@ pub(crate) fn ensure_layout(
 /// state (`s0` + one per await). In place through [`TypeTable::row_mut`]
 /// — the type id is stable, and `NewCell` reads the frame's final field
 /// list at runtime.
-pub(crate) fn patch_members(ctx: &mut Ctx, ckpt_ty: TypeId, states: u32) {
+pub(crate) fn patch_members(types: &mut Types, ckpt_ty: TypeId, states: u32) {
     let mut members = Vec::new();
     for i in 0..states {
         let label: Box<str> = format!("#s{i}").into();
         members.push((rut_ir::Name::new(rut_ir::sym::CKPT, label), i as i64));
     }
-    ctx.types.row_mut(ckpt_ty).kind = TyKind::Enum { members };
+    types.row_mut(ckpt_ty).kind = TyKind::Enum { members };
 }
 
 /// Append a binding's field to the frame type (the `mk_data_inst`
 /// in-place patch law) — the runtime allocation grows with the body.
-pub(crate) fn append_frame_field(ctx: &mut Ctx, frame_ty: TypeId, name: rut_ir::Name, ty: TypeId) {
-    if let TyKind::AsyncFrame { fields, .. } = &mut ctx.types.row_mut(frame_ty).kind {
+pub(crate) fn append_frame_field(
+    types: &mut Types,
+    frame_ty: TypeId,
+    name: rut_ir::Name,
+    ty: TypeId,
+) {
+    if let TyKind::AsyncFrame { fields, .. } = &mut types.row_mut(frame_ty).kind {
         fields.push(FieldInfo {
             name,
             ty,

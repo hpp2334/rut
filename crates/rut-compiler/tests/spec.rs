@@ -1,4 +1,4 @@
-//! The `Spec` / `BadSpec` vocabulary law — a mount key is a package's
+//! The `Spec` / `BadSpec` vocabulary law — a package key is a package's
 //! name and the fingerprint of its files, valid by construction.
 
 use rut_compiler::{BadSpec, Spec};
@@ -24,10 +24,10 @@ fn parse_round_trips_display() {
         "x@0000000000000000",
         "x@ffffffffffffffff",
     ] {
-        let parsed = Spec::parse(s).expect("a valid mount key");
+        let parsed = Spec::parse(s).expect("a valid package key");
         assert_eq!(parsed.to_string(), s);
     }
-    let flow = Spec::parse("flow@0f1e2d3c4b5a6978").expect("a valid mount key");
+    let flow = Spec::parse("flow@0f1e2d3c4b5a6978").expect("a valid package key");
     assert_eq!(flow.pkg(), "flow");
     assert_eq!(flow, spec("flow", 0x0f1e2d3c4b5a6978));
 }
@@ -43,10 +43,10 @@ fn parse_refuses_non_keys_with_the_key_sentence() {
         "flow@0F1E2D3C4B5A6978",
         "ink:host",
     ] {
-        let err = Spec::parse(bad).expect_err("not a mount key");
+        let err = Spec::parse(bad).expect_err("not a package key");
         assert_eq!(
             err.to_string(),
-            format!("`{bad}` is not a mount key — expected `name@<16 hex>`")
+            format!("`{bad}` is not a package key — expected `name@<16 hex>`")
         );
         assert_eq!(err, BadSpec::key(bad));
     }

@@ -486,12 +486,7 @@ impl HostMachine {
                 ("probe__take".into(), 10),
                 ("probe".into(), 11),
             ],
-            inst_types: vec![],
             inst_fns: vec![],
-            templates: vec![],
-            template_stubs: vec![],
-            template_first_fid: 0,
-            template_end_fid: 0,
         };
 
         // ---- the registry: the probe row family through the

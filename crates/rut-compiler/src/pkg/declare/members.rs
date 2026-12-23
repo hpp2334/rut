@@ -3,13 +3,28 @@
 //! the DataDecl directly.
 
 use super::*;
+use crate::graph::Emitter;
+use crate::pkg::scope::DataDecl;
+use crate::pkg::scope::PkgScope;
+use crate::pkg::state::Types;
+use rut_ir::Interner;
 
-impl<'a> Ctx<'a> {
+impl PkgScope<'_> {
     /// Pass 2 — a struct decl's body members: the marker
     /// validation (the closed set and the disposal contract's
     /// signature), the duplicate-method check, and the eager
     /// `[disposal]` queue.
-    pub(crate) fn validate_data_members(&mut self, name: IdentId, d: &DataDecl) {
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) fn validate_data_members(
+        &mut self,
+        m: ModuleId,
+        names: &mut Interner,
+        emit: &mut Emitter<'_>,
+        types: &mut Types,
+        build: &mut Build,
+        name: IdentId,
+        d: &DataDecl,
+    ) {
         let mths: Vec<(rut_ir::Name, InFile<Handle<MethodDeclNode>>)> = d.methods.clone();
         // THE MEMBER LAW — an intrinsic struct's layout and implementation
         // belong to the engine: its head carries no user contract (no
@@ -17,15 +32,15 @@ impl<'a> Ctx<'a> {
         // signatures only (the parser refuses bodies and fields).
         if d.linkage == Linkage::Intrinsic {
             if !d.impl_nodes.is_empty() {
-                self.err(
-                    d.node.span(self.files),
+                build.err(
+                    d.node.span(self.files()),
                     "an intrinsic struct carries no user contract",
                 );
             }
             for (_, mh) in &mths {
-                if mh.get(self.files).marker().is_some() {
-                    self.err(
-                        mh.span(self.files),
+                if mh.get(self.files()).marker().is_some() {
+                    build.err(
+                        mh.span(self.files()),
                         "an intrinsic struct carries no user contract",
                     );
                 }
@@ -35,18 +50,23 @@ impl<'a> Ctx<'a> {
             .generics
             .iter()
             .cloned()
-            .map(|p| (p.clone(), self.param_placeholder(p)))
+            .map(|p| {
+                (
+                    p.clone(),
+                    types.param_placeholder(d.node.map(|r| r.any()), p),
+                )
+            })
             .collect();
         let sp = mths
             .first()
-            .map(|(_, m)| m.span(self.files))
-            .unwrap_or(self.files.module_file_span(ModuleFileId(0)));
-        self.validate_markers(d, &mths, &param_env, sp);
+            .map(|(_, mm)| mm.span(self.files()))
+            .unwrap_or(self.files().module_file_span(ModuleId::ROOT));
+        self.validate_markers(m, names, emit, build, d, &mths, &param_env, sp, types);
         // duplicate method names within the one body
         for (i, (n, mnode)) in mths.iter().enumerate() {
             if mths[..i].iter().any(|(pn, _)| pn == n) {
-                self.err(
-                    mnode.span(self.files),
+                build.err(
+                    mnode.span(self.files()),
                     format!("duplicate method `{}` on `{}`", n.text, d.name.text),
                 );
             }
@@ -54,41 +74,52 @@ impl<'a> Ctx<'a> {
         // the head's declared contracts: resolve each named interface and
         // prove the whole body against it ONCE, here (the declared-
         // conformance law — use sites never re-run the member-set search)
-        self.validate_impls(name, d, &param_env);
+        self.validate_impls(m, names, emit, build, name, d, &param_env, types);
         // the engine calls a `[disposal]` member with NO call site: its
         // body queues eagerly, so the per-type disposal row finds a
         // compiled fn
         let disposal = sym::DISPOSAL_MARKER;
         let marked: Vec<rut_ir::Name> = mths
             .iter()
-            .filter(|(_, m)| m.get(self.files).marker().map(|w| w.ident) == Some(disposal))
+            .filter(|(_, mm)| mm.get(self.files()).marker().map(|w| w.ident) == Some(disposal))
             .map(|(n, _)| n.clone())
             .collect();
         for n in marked {
-            self.ensure_inst(Inst {
-                key: FnKey::Method {
-                    data: d.name.clone(),
-                    name: n.clone(),
+            crate::pkg::mono::ensure_inst(
+                self,
+                types,
+                build,
+                Inst {
+                    key: FnKey::Method {
+                        data: d.name.clone(),
+                        name: n.clone(),
+                    },
+                    subst: vec![],
+                    iface_origins: vec![],
                 },
-                subst: vec![],
-                iface_origins: vec![],
-            });
+            );
         }
     }
 
     /// Resolve the head's `impl` list and prove each contract against the
     /// type's own body. The list is a naming position: each entry resolves
     /// at the type's module under the ordinary use/visibility gate.
+    #[allow(clippy::too_many_arguments)]
     fn validate_impls(
         &mut self,
+        m: ModuleId,
+        names: &mut Interner,
+        emit: &mut Emitter<'_>,
+        build: &mut Build,
         name: IdentId,
         d: &DataDecl,
         param_env: &[(rut_ir::Name, TypeId)],
+        types: &mut Types,
     ) {
         if d.impl_nodes.is_empty() {
             return;
         }
-        let sp = d.node.span(self.files);
+        let sp = d.node.span(self.files());
         let self_ty = if d.generics.is_empty() {
             d.ty
         } else {
@@ -103,62 +134,61 @@ impl<'a> Ctx<'a> {
                         .unwrap_or(TY_ERR)
                 })
                 .collect();
-            self.mk_data_inst(name, args, sp)
+            types.instantiate(self, build, names, emit, name, args, sp)
         };
         let mut resolved: Vec<TypeId> = Vec::new();
         for node in &d.impl_nodes {
-            let nsp = node.span(self.files);
-            if self.impl_node_is_self(node.value) {
-                self.err(
+            let nsp = node.span(self.files());
+            if self.impl_node_is_self(m, node.value) {
+                build.err(
                     nsp,
                     "`Self` is not an interface — spell the head's type name",
                 );
                 continue;
             }
-            let t = self.resolve_type(node.value, param_env);
-            if self.ty_is_err(t) {
+            let t = types.resolve(build, self, names, emit, m, node.value, param_env, None);
+            if types.is_err(t) {
                 continue;
             }
-            let TyKind::IfaceObj { iface_id, .. } = *self.types.kind(t) else {
-                self.err(
+            let TyKind::IfaceObj { iface_id, .. } = *types.table().kind(t) else {
+                build.err(
                     nsp,
                     format!(
                         "`{}`'s `impl` list names `{}`, which is not an interface",
                         d.name.text,
-                        self.type_name(t),
+                        types.name(t),
                     ),
                 );
                 continue;
             };
             if resolved.contains(&t) {
-                self.err(
+                build.err(
                     nsp,
                     format!(
                         "`{}` names `{}` twice in its `impl` list",
                         d.name.text,
-                        self.iface_display(iface_id),
+                        types.iface_display(self, iface_id),
                     ),
                 );
                 continue;
             }
-            if let Err(msg) = self.check_impl_members(d, iface_id, param_env, self_ty) {
-                self.err(nsp, msg);
+            if let Err(msg) = self.check_impl_members(
+                m, names, emit, build, d, iface_id, param_env, self_ty, types,
+            ) {
+                build.err(nsp, msg);
             }
             resolved.push(t);
         }
         let cross: Vec<TypeId> = resolved
             .iter()
             .copied()
-            .filter(|t| self.impl_row_crosses(*t, d))
+            .filter(|t| self.impl_row_crosses(types, *t, d))
             .collect();
-        if let Some((_, row)) = self.datas.iter_mut().find(|(n, _)| *n == name) {
-            row.impls = resolved.clone();
-            row.impls_cross = cross;
-        }
+        self.set_data_impls(name, resolved.clone(), cross);
         if d.generics.is_empty() {
             for t in resolved {
-                if let TyKind::IfaceObj { iface_id, .. } = *self.types.kind(t) {
-                    self.record_type_impl(d.ty, iface_id);
+                if let TyKind::IfaceObj { iface_id, .. } = *types.table().kind(t) {
+                    types.record_impl(d.ty, iface_id);
                 }
             }
         } else {
@@ -175,31 +205,27 @@ impl<'a> Ctx<'a> {
             // `record_type_impl` excludes the template row itself.
             let impls = resolved.clone();
             let generics = d.generics.clone();
-            let mut minted: Vec<(TypeId, Vec<TypeId>)> = self
-                .type_inst
-                .iter()
-                .filter(|((n, _), _)| *n == name)
-                .map(|((_, args), &ty)| (ty, args.clone()))
-                .collect();
+            let decl = d.node.map(|r| r.any());
+            let mut minted: Vec<(TypeId, Vec<TypeId>)> = types.insts_of(name);
             #[allow(clippy::unnecessary_sort_by)]
             // the plan's grep gate forbids the key-sorting method spelling here
             minted.sort_by(|a, b| a.0.cmp(&b.0));
             for (ty, args) in minted {
-                let env = self.impl_env(&generics, &args);
-                for id in self.subst_impl_rows(&impls, &env) {
-                    self.record_type_impl(ty, id);
+                let env = types.impl_env(decl, &generics, &args);
+                for id in types.subst_impl_rows(build, self, names, emit, &impls, &env) {
+                    types.record_impl(ty, id);
                 }
             }
         }
     }
 
     /// Is the impl entry the bare `Self` spelling (a type, never an
-    /// interface)?
-    fn impl_node_is_self(&self, node: TyRef) -> bool {
+    /// interface)? `m` is the file the entry was written in.
+    fn impl_node_is_self(&self, m: ModuleId, node: TyRef) -> bool {
         match node {
             TyRef::Self_(_) => true,
             TyRef::Path(h) => {
-                let segs = &h.get(self.ast()).segs;
+                let segs = &h.get(self.ast(m)).segs;
                 segs.len() == 1 && segs[0].generics.is_empty() && segs[0].name.ident == sym::SELF_TY
             }
             _ => false,
@@ -208,28 +234,28 @@ impl<'a> Ctx<'a> {
 
     /// Is this resolved impl row exportable — the interface fully `pub`
     /// and every member it requires fully `pub`?
-    fn impl_row_crosses(&self, row: TypeId, d: &DataDecl) -> bool {
-        let TyKind::IfaceObj { iface_id, .. } = *self.types.kind(row) else {
+    fn impl_row_crosses(&self, types: &Types, row: TypeId, d: &DataDecl) -> bool {
+        let TyKind::IfaceObj { iface_id, .. } = *types.table().kind(row) else {
             return false;
         };
-        if !self.iface_is_pub(iface_id) {
+        if !self.iface_is_pub(types, iface_id) {
             return false;
         }
-        let desc = self.iface_by_id(iface_id).clone();
+        let desc = types.iface(iface_id).clone();
         desc.methods.iter().all(|m| {
             d.methods
                 .iter()
                 .find(|(n, _)| n.id == m.name.id)
-                .is_some_and(|(_, mh)| mh.get(self.files).vis() == Some(Vis::Pub))
+                .is_some_and(|(_, mh)| mh.get(self.files()).vis() == Some(Vis::Pub))
         })
     }
 
     /// The interface's declared visibility (foreign interfaces are
     /// assumed public — their export row only exports the crossable
     /// ones).
-    fn iface_is_pub(&self, iface_id: u32) -> bool {
-        let hid = self.iface_base(iface_id);
-        if let Some((_, info)) = self.iface_decls.iter().find(|(n, _)| *n == hid) {
+    fn iface_is_pub(&self, types: &Types, iface_id: u32) -> bool {
+        let hid = types.iface_base(iface_id);
+        if let Some((_, info)) = self.iface_decls_of().iter().find(|(n, _)| *n == hid) {
             return info.vis == Vis::Pub;
         }
         true
@@ -238,16 +264,22 @@ impl<'a> Ctx<'a> {
     /// Prove one listed interface against the type's body: every member
     /// present and public, receiver/async matching, and the signature
     /// matching under the head's parameters with `Self` the applied head.
+    #[allow(clippy::too_many_arguments)] // the arity IS the pass's shape — plumbing, not an API to nest
     fn check_impl_members(
         &mut self,
+        m: ModuleId,
+        names: &mut Interner,
+        emit: &mut Emitter<'_>,
+        build: &mut Build,
         d: &DataDecl,
         iface_id: u32,
         param_env: &[(rut_ir::Name, TypeId)],
         self_ty: TypeId,
+        types: &mut Types,
     ) -> Result<(), String> {
         let type_text = d.name.text.to_string();
-        let iface_text = self.iface_display(iface_id);
-        let desc = self.iface_by_id(iface_id).clone();
+        let iface_text = types.iface_display(self, iface_id);
+        let desc = types.iface(iface_id).clone();
         for tm in &desc.methods {
             let mtext = tm.name.text.to_string();
             let Some((_, mh)) = d.methods.iter().find(|(n, _)| n.id == tm.name.id) else {
@@ -255,7 +287,7 @@ impl<'a> Ctx<'a> {
                     "`{type_text}` implements `{iface_text}` but has no member `{mtext}`"
                 ));
             };
-            let md = mh.get(self.files);
+            let md = mh.get(self.files());
             if md.vis().is_none() {
                 return Err(format!(
                     "`{type_text}` implements `{iface_text}` but member `{mtext}` is not public"
@@ -278,8 +310,17 @@ impl<'a> Ctx<'a> {
                         got_ptys.push(self_ty);
                     }
                     ParamRef::Param(ph) => {
-                        if let Some(t) = ph.get(self.ast()).ty {
-                            got_ptys.push(self.resolve_sig_ty(t, param_env, Some(self_ty)));
+                        if let Some(t) = ph.get(self.ast(m)).ty {
+                            got_ptys.push(types.resolve(
+                                build,
+                                self,
+                                names,
+                                emit,
+                                m,
+                                t,
+                                param_env,
+                                Some(self_ty),
+                            ));
                         } else {
                             got_ptys.push(TY_I32);
                         }
@@ -289,27 +330,27 @@ impl<'a> Ctx<'a> {
             }
             let got_ret = md
                 .ret
-                .map(|r| self.resolve_sig_ty(r, param_env, Some(self_ty)))
+                .map(|r| types.resolve(build, self, names, emit, m, r, param_env, Some(self_ty)))
                 .unwrap_or(TY_NIL);
             // the quiet-audit law: a poison side carries no signature to
             // compare — its real diagnostic is already recorded
-            if !self.ty_is_err(self_ty)
-                && !got_ptys.iter().copied().any(|t| self.ty_is_err(t))
-                && !self.ty_is_err(got_ret)
+            if !types.is_err(self_ty)
+                && !got_ptys.iter().copied().any(|t| types.is_err(t))
+                && !types.is_err(got_ret)
             {
                 if got_ptys.len() != tm.params.len() {
                     return Err(self.impl_sig_mismatch(&type_text, &iface_text, &mtext));
                 }
                 for (want, got) in tm.params.iter().zip(got_ptys.iter()) {
-                    if self.ty_is_err(*want) {
+                    if types.is_err(*want) {
                         continue;
                     }
-                    if !self.sig_leaf_matches(*want, *got, iface_id, self_ty) {
+                    if !types.sig_leaf_matches(*want, *got, iface_id, self_ty) {
                         return Err(self.impl_sig_mismatch(&type_text, &iface_text, &mtext));
                     }
                 }
-                if !self.ty_is_err(tm.ret)
-                    && !self.sig_leaf_matches(tm.ret, got_ret, iface_id, self_ty)
+                if !types.is_err(tm.ret)
+                    && !types.sig_leaf_matches(tm.ret, got_ret, iface_id, self_ty)
                 {
                     return Err(self.impl_sig_mismatch(&type_text, &iface_text, &mtext));
                 }
@@ -341,22 +382,33 @@ impl<'a> Ctx<'a> {
     ///   target must be a CONCRETE struct (the row keys the
     ///   cell's type id; a generic type has no single concrete cell
     ///   type).
+    #[allow(clippy::too_many_arguments)] // the arity IS the pass's shape — plumbing, not an API to nest
     fn validate_markers(
         &mut self,
+        m: ModuleId,
+        names: &mut Interner,
+        emit: &mut Emitter<'_>,
+        build: &mut Build,
         d: &DataDecl,
         mths: &[(rut_ir::Name, InFile<Handle<MethodDeclNode>>)],
         param_env: &[(rut_ir::Name, TypeId)],
         sp: ModuleFileSpan,
+        types: &mut Types,
     ) {
         let disposal = sym::DISPOSAL_MARKER;
         for (i, (n, mnode)) in mths.iter().enumerate() {
-            let md = mnode.get(self.files);
+            let md = mnode.get(self.files());
             let Some(word) = md.marker() else { continue };
             let word_id = word.ident;
-            let word_text = self.spelling(word).to_string();
+            // the marker's own spelling: the method's file's text —
+            // the filed node carries it
+            let word_text = self
+                .files()
+                .text(InFile::new(mnode.file, word.span))
+                .to_string();
             if word_id != disposal {
-                self.err(
-                    mnode.span(self.files),
+                build.err(
+                    mnode.span(self.files()),
                     format!(
                         "`[{word_text}]` is not a designated surface — the only marker is `[disposal]`"
                     ),
@@ -364,8 +416,8 @@ impl<'a> Ctx<'a> {
                 continue;
             }
             if md.is_async() {
-                self.err(
-                    mnode.span(self.files),
+                build.err(
+                    mnode.span(self.files()),
                     format!(
                         "`[{word_text}]` marks a synchronous contract — `async` is not allowed here"
                     ),
@@ -375,12 +427,12 @@ impl<'a> Ctx<'a> {
             // one a duplicate (the later member is the one the
             // diagnostic names)
             let already = mths[..i].iter().any(|(pn, mh)| {
-                let other = mh.get(self.files);
+                let other = mh.get(self.files());
                 pn.id != n.id && other.marker().map(|w| w.ident) == Some(word_id)
             });
             if already {
-                self.err(
-                    mnode.span(self.files),
+                build.err(
+                    mnode.span(self.files()),
                     format!(
                         "`{}` already carries a `[{}]` member — at most one per contract per struct (the engine's slot is singular)",
                         d.name.text,
@@ -391,7 +443,7 @@ impl<'a> Ctx<'a> {
             match word_id {
                 w if w == disposal => {
                     if !d.generics.is_empty() {
-                        self.err(
+                        build.err(
                             sp,
                             format!(
                                 "`{}` cannot carry `[disposal]` — a generic type has no single concrete cell type; declare it on a concrete struct's own body (the engine's row keys the cell's type id)",
@@ -400,8 +452,8 @@ impl<'a> Ctx<'a> {
                         );
                         continue;
                     }
-                    if !matches!(self.types.kind(d.ty), TyKind::Struct { .. }) {
-                        self.err(
+                    if !matches!(types.table().kind(d.ty), TyKind::Struct { .. }) {
+                        build.err(
                             sp,
                             format!(
                                 "`{}` cannot carry `[disposal]` — only a struct can (the engine calls the member on the record's cell at refcount zero)",
@@ -414,38 +466,38 @@ impl<'a> Ctx<'a> {
                     let mut params = md.params.iter();
                     let takes_self = params.next().is_some_and(|p| self.is_self_param(*p));
                     if !takes_self {
-                        self.err(
-                            mnode.span(self.files),
+                        build.err(
+                            mnode.span(self.files()),
                             "a `[disposal]` member takes `self` first — the engine calls it on the pinned cell",
                         );
                     }
-                    let cx_ok = match params.next().and_then(|p| self.param_ty(*p)) {
+                    let cx_ok = match params.next().and_then(|p| self.param_ty(m, *p)) {
                         Some(t) => {
-                            let ty = self.resolve_sig_ty(t, param_env, None);
-                            self.types.type_at(ty).name.id == sym::DISPOSAL_CONTEXT
+                            let ty = types.resolve(build, self, names, emit, m, t, param_env, None);
+                            types.table().type_at(ty).name.id == sym::DISPOSAL_CONTEXT
                         }
                         None => false,
                     };
                     if !cx_ok {
-                        self.err(
-                            mnode.span(self.files),
+                        build.err(
+                            mnode.span(self.files()),
                             "a `[disposal]` member's second parameter is `cx: DisposalContext` — the engine mints it per call",
                         );
                     }
                     if params.next().is_some() {
-                        self.err(
-                            mnode.span(self.files),
+                        build.err(
+                            mnode.span(self.files()),
                             "a `[disposal]` member takes exactly `(self, cx: DisposalContext)`",
                         );
                     }
                     if md
                         .ret
-                        .map(|r| self.resolve_sig_ty(r, param_env, None))
+                        .map(|r| types.resolve(build, self, names, emit, m, r, param_env, None))
                         .unwrap_or(TY_NIL)
                         != TY_NIL
                     {
-                        self.err(
-                            mnode.span(self.files),
+                        build.err(
+                            mnode.span(self.files()),
                             "a `[disposal]` member returns nil — the engine ignores any answer",
                         );
                     }

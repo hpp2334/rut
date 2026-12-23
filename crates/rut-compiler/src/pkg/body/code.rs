@@ -199,7 +199,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         sp_lo: ModuleFileSpan,
     ) -> u16 {
         if t != to {
-            if let TyKind::Opt { elem } = self.ctx.types.kind(to).clone() {
+            if let TyKind::Opt { elem } = self.types.table().kind(to).clone() {
                 if elem == t {
                     let dst = self.new_reg(to);
                     self.emit(
@@ -223,7 +223,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
     /// Binding is O(1) for records, arrays, `str`, `?T` — a share, never
     /// a copy.
     pub(super) fn mov_slot(&mut self, dst: u16, src: u16, ty: TypeId, sp_lo: ModuleFileSpan) {
-        if self.ctx.types.is_ref(ty) {
+        if self.types.table().is_ref(ty) {
             self.emit(Op::MovRef { dst, src }, sp_lo);
         } else {
             self.emit(Op::Mov { dst, src }, sp_lo);
@@ -287,12 +287,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
     }
 
     pub(crate) fn konst(&mut self, v: ConstVal) -> u16 {
-        // dedup
-        if let Some(i) = self.ctx.consts.iter().position(|c| *c == v) {
-            return i as u16;
-        }
-        self.ctx.consts.push(v);
-        (self.ctx.consts.len() - 1) as u16
+        self.build.konst(v)
     }
 
     pub(super) fn new_label(&mut self) -> u32 {
@@ -361,8 +356,8 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
     }
 
     /// The body's one exit (BC8): resolve the labels, run the
-    /// post-passes, build the `FuncCode` from `shape` and store it in
-    /// `ctx.funcs[fid]`.
+    /// post-passes, build the `FuncCode` from `shape` and place it at
+    /// the slot `fid` of the Build.
     pub(super) fn finish(mut self, fid: u32, shape: FuncShape) {
         assert!(
             self.code.slot_fixups.is_empty(),
@@ -373,13 +368,13 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             self.code.ops,
             self.code.spans,
             &mut self.code.pools,
-            &self.ctx.disposal_set(),
+            &self.pkg_scope.disposal_set(),
         );
         let (code, spans, pools) = opt::peephole::run(
             code,
             spans,
             self.code.pools,
-            &self.ctx.types,
+            self.types.table(),
             &self.code.regs,
         );
         let Pools { argv, labels, .. } = pools;
@@ -400,7 +395,6 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             pos: vec![],
             host: None,
         };
-        let f = &mut self.ctx.funcs[fid as usize];
-        *f = fc;
+        self.build.place(fid, fc);
     }
 }

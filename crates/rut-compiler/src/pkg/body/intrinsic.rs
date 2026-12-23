@@ -11,6 +11,7 @@
 //! *wrapping* result plus a branchless overflow test.
 
 use super::*;
+use crate::pkg::state::TypeComposing;
 
 // crate-internal (never public — `pkg::body::intrinsic` is sealed)
 pub(crate) mod api;
@@ -108,17 +109,17 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
     ) -> TcResult<(TypeId, PrimTy, u16, u16)> {
         // the quiet-audit law: a poison receiver already diagnosed at
         // its own failure — the integer-receiver verdict stays silent
-        if self.ctx.ty_is_err(recv_ty) {
+        if self.types.is_err(recv_ty) {
             return Err(());
         }
-        let prim = match self.ctx.types.kind(recv_ty) {
+        let prim = match self.types.table().kind(recv_ty) {
             TyKind::Prim(p) if p.is_int() => *p,
             _ => {
-                self.ctx.err(
+                self.build.err(
                     sp,
                     format!(
                         "{who} needs an integer receiver — found `{}`",
-                        self.ctx.type_name(recv_ty)
+                        self.types.name(recv_ty)
                     ),
                 );
                 return Err(());
@@ -127,13 +128,13 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         let t2 = self.compile_expr(rhs, Some(recv_ty))?;
         // the quiet-audit law: a poison argument skips the same-type
         // verdict
-        if t2 != recv_ty && !self.ctx.ty_is_err(t2) {
-            self.ctx.err(
+        if t2 != recv_ty && !self.types.is_err(t2) {
+            self.build.err(
                 sp,
                 format!(
                     "{who} operands must have the same type (`{}` vs `{}`)",
-                    self.ctx.type_name(recv_ty),
-                    self.ctx.type_name(t2)
+                    self.types.name(recv_ty),
+                    self.types.name(t2)
                 ),
             );
             return Err(());
@@ -458,7 +459,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         let no = self.new_reg(TY_BOOL);
         self.emit(Op::ConstRaw { dst: no, bits: 0 }, sp);
         let ok = self.cmp(CmpOp::Eq, PrimTy::Bool, ovf, no, sp);
-        let tty = self.ctx.mk_tuple(vec![ty, TY_BOOL]);
+        let tty = TypeComposing::tuple(vec![ty, TY_BOOL]).intern(self.types, self.names);
         let dst = self.new_reg(tty);
         {
             let (argv_off, argc) = self.pool_args(&[r, ok]);

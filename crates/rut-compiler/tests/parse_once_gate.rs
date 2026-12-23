@@ -1,29 +1,48 @@
-//! The mounted-doc law's mechanical gate: a file is parsed ONCE, where
-//! it mounts. In `rut-compiler/src` the only parse entries are the
-//! mount (`Doc::parse` in `session/files.rs` — ONE parse per module
+//! The parsed-once law's mechanical gate: a file is parsed ONCE, when
+//! its package loads. In `rut-compiler/src` the only parse entries are
+//! the load (`Doc::parse` in `session/files.rs` — ONE parse per module
 //! file of a staged package, into the session's one name table) and
 //! the loader's edge discovery (`parse_with_recover` in
 //! `mods/edges.rs` — the `mod NAME;` walk that runs before any session
-//! exists, a different lane). Every other lane reads the mounted map.
+//! exists, a different lane). Every other lane reads the loaded map.
 //! The gate walks `src/` at test time,
 //! strips comments and blanks string literals (the same scanner stance
 //! as `purity_gate.rs`), and asserts each parse token appears only
-//! where it is allowed, and that no lane clones a staged body — the
-//! old law's copy is spelled exactly that way.
+//! where it is allowed, and that the staged row vocabulary stays in
+//! its own homes — a lane that never holds a staged package cannot
+//! copy its texts.
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
 /// Each parse token and the files allowed to spell it (crate-relative,
-/// `/`-separated). A new lane that needs a tree READS the mounted
+/// `/`-separated). A new lane that needs a tree READS the loaded
 /// module-file map; adding a row here is a law change, not a fix.
 const ALLOWED: [(&str, &[&str]); 2] = [
     ("Doc::parse(", &["session/files.rs"]),
     ("parse_with_recover(", &["mods/edges.rs"]),
 ];
 
-/// Copying a staged package's text — the old law's move.
-const NO_COPY: [&str; 2] = [".body.clone(", ".body.to_string("];
+/// The staged row vocabulary's homes (crate-relative): [`StagedPkg`]
+/// (the load's input) and [`ModuleSource`] (its rows) are spelled only
+/// where they are defined, consumed, or re-exported — no lane outside
+/// the load holds a staged package, so no lane can copy its texts.
+const ONLY_IN: [(&str, &[&str]); 2] = [
+    (
+        "StagedPkg",
+        &["session/load.rs", "session/mod.rs", "lib.rs"],
+    ),
+    (
+        "ModuleSource",
+        &[
+            "mods/mod.rs",
+            "mods/edges.rs",
+            "session/files.rs",
+            "session/load.rs",
+            "lib.rs",
+        ],
+    ),
+];
 
 /// Every `.rs` file under the crate's `src/`.
 fn src_files() -> Vec<PathBuf> {
@@ -102,11 +121,13 @@ fn strip(text: &str) -> String {
 }
 
 #[test]
-fn a_file_is_parsed_once_where_it_mounts() {
+fn a_file_is_parsed_once_when_its_package_loads() {
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
-    let mut hits: BTreeMap<&str, Vec<String>> =
-        ALLOWED.iter().map(|(t, _)| (*t, Vec::new())).collect();
-    let mut copies: Vec<String> = Vec::new();
+    let mut hits: BTreeMap<&str, Vec<String>> = ALLOWED
+        .iter()
+        .chain(ONLY_IN.iter())
+        .map(|(t, _)| (*t, Vec::new()))
+        .collect();
     for path in src_files() {
         let rel = path
             .strip_prefix(&root)
@@ -114,31 +135,22 @@ fn a_file_is_parsed_once_where_it_mounts() {
             .to_string_lossy()
             .replace('\\', "/");
         let text = strip(&std::fs::read_to_string(&path).expect("read source"));
-        for (token, _) in ALLOWED {
+        for (token, _) in ALLOWED.iter().chain(ONLY_IN.iter()) {
             if text.contains(token) {
                 hits.get_mut(token)
                     .expect("a listed token")
                     .push(rel.clone());
             }
         }
-        for token in NO_COPY {
-            if text.contains(token) {
-                copies.push(format!("{rel}: {token}"));
-            }
-        }
     }
-    for (token, allowed) in ALLOWED {
+    for (token, allowed) in ALLOWED.iter().chain(ONLY_IN.iter()) {
         let mut found = hits[token].clone();
         found.sort();
         let mut want: Vec<&str> = allowed.to_vec();
         want.sort();
         assert_eq!(
             found, want,
-            "`{token}` is spelled outside its home — a lane that needs a tree reads the mounted map"
+            "`{token}` is spelled outside its home — a lane that needs a tree reads the loaded map"
         );
     }
-    assert!(
-        copies.is_empty(),
-        "a staged body is moved at the mount, never copied: {copies:?}"
-    );
 }

@@ -393,9 +393,8 @@ fn loads_a_directory_graph() {
 #[test]
 fn consumer_uses_gen_box() {
     // gen LINKS (the linkable-classes phase): the consumer's
-    // `Box<i32>` instantiates as a mirror row and requests the bodies
-    // from gen's unit (owner-anchored generics); the methods bind
-    // through the exports' inherent rows
+    // `Box<i32>` is emitted in gen's unit beside its owner; the
+    // methods bind through the exports' inherent rows
     let gen =
         std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/data/sibs/gen/src/mod.rut");
     let base =
@@ -405,7 +404,6 @@ fn consumer_uses_gen_box() {
     let gen_pkg = rut_driver::Pkg::builder("gen", coll_src.as_str())
         .manifest(rut_driver::Manifest::lib("gen", &["base"]))
         .build();
-    let gen_spec = gen_pkg.spec().to_string();
     let out = graph_of(
         rut_driver::Session::builder()
             .bundle(
@@ -441,18 +439,21 @@ fn consumer_uses_gen_box() {
         p.funcs.iter().filter(|f| f.name.as_ref() == "main").count(),
         1
     );
-    // the consumer's `Box<i32>` and gen's own row unify through the
-    // ledger: ONE program-wide instantiation (dead mirrors may sit in
-    // the merged table, but every ledger row maps to one id)
+    // the consumer's `Box<i32>` and gen's own row unify: ONE
+    // program-wide instantiation row
     let mut tys: Vec<u32> = p
-        .inst_types
+        .types
+        .blocks
         .iter()
-        .filter(|r| {
-            r.owner.as_ref() == gen_spec
-                && r.decl.text.as_ref() == "Box"
-                && r.args.iter().all(|&a| p.type_name(a) == "i32")
+        .enumerate()
+        .flat_map(|(s, b)| {
+            b.as_ref().into_iter().flat_map(move |blk| {
+                blk.rows.iter().enumerate().filter_map(move |(l, r)| {
+                    (r.name.text.as_ref() == "Box<i32>")
+                        .then_some(rut_ir::types::TypeId::pack(s as u16, l as u32).as_bits())
+                })
+            })
         })
-        .map(|r| r.ty.as_bits())
         .collect();
     tys.sort();
     tys.dedup();

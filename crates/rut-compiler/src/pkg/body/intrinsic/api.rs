@@ -12,6 +12,7 @@
 //! under [`sym::ENGINE_PKG`] (the engine is their only registrant).
 
 use crate::pkg::body::*;
+use crate::pkg::state::TypeComposing;
 use rut_ir::sym::{self, IdentId};
 
 /// How one intrinsic item lowers at the call site.
@@ -129,17 +130,22 @@ fn entry(owner: Option<IdentId>, name: IdentId) -> Option<&'static Entry> {
 
 impl<'a, 'b> FnCompiler<'a, 'b> {
     /// Mint (or reuse) the bodyless native host row under the engine's
-    /// scope and answer its fn id. The `(params, ret)` ride
-    /// `Ctx::native_thunks`, which `compile_host_thunk` reads.
+    /// scope and answer its fn id. The `(params, ret)` ride the scope's
+    /// `host_sig` records, which `compile_host_thunk` reads.
     fn intrinsic_host_row(&mut self, host: &str, params: Vec<TypeId>, ret: TypeId) -> u32 {
         let full: Box<str> = format!("{}::{host}", sym::ENGINE_PKG).into();
-        let name = self.ctx.intern(&full);
-        self.ctx.native_thunks.insert(full.clone(), (params, ret));
-        self.ctx.ensure_inst(Inst {
-            key: FnKey::HostThunk(rut_ir::Name::new(name, full.clone())),
-            subst: vec![],
-            iface_origins: vec![],
-        })
+        let name = crate::pkg::state::intern(self.names, &full);
+        self.build.record_host_sig(full.clone(), (params, ret));
+        crate::pkg::mono::ensure_inst(
+            self.pkg_scope,
+            self.types,
+            self.build,
+            Inst {
+                key: FnKey::HostThunk(rut_ir::Name::new(name, full.clone())),
+                subst: vec![],
+                iface_origins: vec![],
+            },
+        )
     }
 
     /// Emit `Call` to a native host row over already-compiled args.
@@ -190,7 +196,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                 dst,
                 obj: recv,
                 field: 0,
-                repr: self.ctx.types.repr_of(TY_OPAQUE),
+                repr: self.types.table().repr_of(TY_OPAQUE),
             },
             sp,
         );
@@ -287,7 +293,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                 let slot = self.intrinsic_slot(recv, sp);
                 let opt =
                     self.intrinsic_host_call(e.host, vec![TY_OPAQUE], TY_OPT_OPAQUE, &[slot], sp);
-                let elem = match self.ctx.types.kind(ret_ty) {
+                let elem = match self.types.table().kind(ret_ty) {
                     TyKind::Opt { elem } => *elem,
                     _ => TY_OPAQUE,
                 };
@@ -314,7 +320,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                         dst: boxed,
                         obj: opt,
                         field: 0,
-                        repr: self.ctx.types.repr_of(TY_OPAQUE),
+                        repr: self.types.table().repr_of(TY_OPAQUE),
                     },
                     sp,
                 );
@@ -352,7 +358,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         args: &[ExprRef],
         sp: ModuleFileSpan,
     ) -> Option<TcResult<TypeId>> {
-        let name_text = self.ctx.fn_text(name);
+        let name_text = self.pkg_scope.fn_text(name);
         if let Some(e) = entry(None, name) {
             return Some(self.run_intrinsic_free(e, args, sp));
         }
@@ -364,31 +370,45 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
     /// engine's own source calls its rows directly (e.g. `builtin`'s
     /// `reflect.rut` doors); the declaration's linkage is the lane key.
     fn local_intrinsic_sig(&mut self, name: IdentId) -> Option<(Vec<TypeId>, TypeId)> {
-        let fnode = self
-            .ctx
-            .fn_nodes
-            .iter()
-            .find(|(n, _)| n.id == name)
-            .map(|(_, n)| *n)?;
-        let fd = fnode.get(self.ctx.files).clone();
+        let fnode = self.pkg_scope.fn_decl(name)?;
+        let fd = fnode.get(self.pkg_scope.files()).clone();
         if fd.linkage() != rut_ast::Linkage::Intrinsic || !fd.generics.is_empty() {
             return None;
         }
-        // the row's signature resolves in the CALLEE's file (the filed
-        // decl's own scope)
-        let saved = self.ctx.cur_mod;
-        self.ctx.enter(fnode.file);
-        let mut params = Vec::with_capacity(fd.params.len());
-        for p in &fd.params {
-            let t = self.ctx.param_ty(*p)?;
-            params.push(self.ctx.resolve_type(t, &[]));
-        }
-        let ret = fd
-            .ret
-            .map(|r| self.ctx.resolve_type(r, &[]))
-            .unwrap_or(TY_NIL);
-        self.ctx.cur_mod = saved;
-        Some((params, ret))
+        // the row's signature resolves in the CALLEE's file — the
+        // filed decl's own scope, named by the window
+        self.in_module(fnode.file, |this| {
+            let mut params = Vec::with_capacity(fd.params.len());
+            for p in &fd.params {
+                let t = this.param_ty(*p)?;
+                params.push(this.types.resolve_sig_ty_deep(
+                    this.build,
+                    this.pkg_scope,
+                    this.names,
+                    this.emit,
+                    fnode.file,
+                    t,
+                    &[],
+                    None,
+                ));
+            }
+            let ret = fd
+                .ret
+                .map(|r| {
+                    this.types.resolve_sig_ty_deep(
+                        this.build,
+                        this.pkg_scope,
+                        this.names,
+                        this.emit,
+                        fnode.file,
+                        r,
+                        &[],
+                        None,
+                    )
+                })
+                .unwrap_or(TY_NIL);
+            Some((params, ret))
+        })
     }
 
     /// A host-backed intrinsic free fn: the engine's pre-bound row under
@@ -401,7 +421,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         sp: ModuleFileSpan,
     ) -> TcResult<TypeId> {
         if args.len() != params.len() {
-            self.ctx.err(
+            self.build.err(
                 sp,
                 format!(
                     "`{host}` takes {} argument(s), {} given",
@@ -415,12 +435,12 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         for (a, p) in args.iter().zip(params.iter()) {
             let t = self.compile_expr(*a, Some(*p))?;
             if !self.widens(t, *p) {
-                self.ctx.err(
-                    self.ctx.at_any(a.any()),
+                self.build.err(
+                    self.at_any(a.any()),
                     format!(
                         "argument is `{}`, `{}` expected",
-                        self.ctx.type_name(t),
-                        self.ctx.type_name(*p)
+                        self.types.name(t),
+                        self.types.name(*p)
                     ),
                 );
             }
@@ -440,12 +460,12 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         match e.name {
             id if id == sym::PANIC => {
                 if args.len() != 1 {
-                    self.ctx.err(sp, "panic(msg) takes a message");
+                    self.build.err(sp, "panic(msg) takes a message");
                     return Err(());
                 }
                 let t = self.compile_expr(args[0], Some(TY_STR))?;
-                if t != TY_STR {
-                    self.ctx.err(sp, "panic takes a `str`");
+                if t != TY_STR && !self.placeholder_mentions(t) {
+                    self.build.err(sp, "panic takes a `str`");
                 }
                 self.emit(
                     Op::Panic {
@@ -459,16 +479,16 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                 // `encode_utf8(s) -> bytes`: the UTF-8 octets. The
                 // lowering is the EXISTING inline two-pass walker.
                 if args.len() != 1 {
-                    self.ctx.err(sp, "encode_utf8(s) takes one `str`");
+                    self.build.err(sp, "encode_utf8(s) takes one `str`");
                     return Err(());
                 }
                 let t = self.compile_expr(args[0], Some(TY_STR))?;
-                if t != TY_STR {
-                    self.ctx.err(
+                if t != TY_STR && !self.placeholder_mentions(t) {
+                    self.build.err(
                         sp,
                         format!(
                             "encode_utf8 expects a `str` — found `{}`",
-                            self.ctx.type_name(t)
+                            self.types.name(t)
                         ),
                     );
                     return Err(());
@@ -483,23 +503,23 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                 // `(str, nil)` on success, `(nil, "invalid UTF-8 at
                 // octet {i}")` on failure, exactly one leg non-nil.
                 if args.len() != 1 {
-                    self.ctx.err(sp, "decode_utf8(b) takes one `bytes`");
+                    self.build.err(sp, "decode_utf8(b) takes one `bytes`");
                     return Err(());
                 }
                 let t = self.compile_expr(args[0], Some(TY_BYTES))?;
-                if t != TY_BYTES {
-                    self.ctx.err(
+                if t != TY_BYTES && !self.placeholder_mentions(t) {
+                    self.build.err(
                         sp,
                         format!(
                             "decode_utf8 expects `bytes` — found `{}`",
-                            self.ctx.type_name(t)
+                            self.types.name(t)
                         ),
                     );
                     return Err(());
                 }
                 let src = self.code.last_reg();
-                let os = self.ctx.mk_opt(TY_STR);
-                let tty = self.ctx.mk_tuple(vec![os, os]);
+                let os = TypeComposing::opt(TY_STR).intern(self.types, self.names);
+                let tty = TypeComposing::tuple(vec![os, os]).intern(self.types, self.names);
                 let dst = self.new_reg(tty);
                 self.emit(Op::DecodeUtf8 { dst, src, ty: tty }, sp);
                 self.code.set_last_reg(dst);
@@ -509,16 +529,16 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                 // `decode_utf8_lossy(b) -> str`: the lossy decode —
                 // invalid octets yield U+FFFD.
                 if args.len() != 1 {
-                    self.ctx.err(sp, "decode_utf8_lossy(b) takes one `bytes`");
+                    self.build.err(sp, "decode_utf8_lossy(b) takes one `bytes`");
                     return Err(());
                 }
                 let t = self.compile_expr(args[0], Some(TY_BYTES))?;
-                if t != TY_BYTES {
-                    self.ctx.err(
+                if t != TY_BYTES && !self.placeholder_mentions(t) {
+                    self.build.err(
                         sp,
                         format!(
                             "decode_utf8_lossy expects `bytes` — found `{}`",
-                            self.ctx.type_name(t)
+                            self.types.name(t)
                         ),
                     );
                     return Err(());
@@ -541,9 +561,12 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                 Ok(TY_STR)
             }
             _ => {
-                self.ctx.err(
+                self.build.err(
                     sp,
-                    format!("`{}` has no intrinsic lowering", self.ctx.fn_text(e.name)),
+                    format!(
+                        "`{}` has no intrinsic lowering",
+                        self.pkg_scope.fn_text(e.name)
+                    ),
                 );
                 Err(())
             }

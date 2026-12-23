@@ -82,7 +82,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         let ExprRef::FStr(fsh) = value else {
             return Ok(false);
         };
-        let parts = fsh.get(self.ctx.ast()).parts.clone();
+        let parts = fsh.get(self.ast()).parts.clone();
         if parts.len() < 2 {
             return Ok(false);
         }
@@ -92,14 +92,23 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         let ExprRef::Path(ph0) = *e0 else {
             return Ok(false);
         };
-        let segs = ph0.get(self.ctx.ast()).segs.clone();
+        let segs = ph0.get(self.ast()).segs.clone();
         if segs.len() != 1 || segs[0].name.ident != name || !segs[0].generics.is_empty() {
             return Ok(false);
         }
         for p in &parts[1..] {
             if let FPartAst::Hole(e) = p {
                 let mut names = Vec::new();
-                names.extend(capture::referenced_names(self.ctx, self.env.subst(), *e));
+                names.extend(capture::referenced_names(
+                    self.pkg_scope,
+                    self.module(),
+                    self.names,
+                    self.emit,
+                    self.types,
+                    self.build,
+                    self.env.subst(),
+                    *e,
+                ));
                 if names.contains(&name) {
                     return Ok(false);
                 }
@@ -134,8 +143,8 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                     // payload; the nil trap lands at the hole's own
                     // `!`, not inside the format)
                     let t = self.compile_expr(*e, None)?;
-                    self.demand_assert(t, self.ctx.at_any(e.any()))?;
-                    self.check_formattable(t, self.ctx.at_any(e.any()))?;
+                    self.demand_assert(t, self.at_any(e.any()))?;
+                    self.check_formattable(t, self.at_any(e.any()))?;
                     let src = self.code.last_reg();
                     if t == TY_STR {
                         // already a string: `Str` is a pure alias
@@ -167,16 +176,21 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
     pub(crate) fn check_formattable(&mut self, ty: TypeId, sp: ModuleFileSpan) -> TcResult<()> {
         // the quiet-audit law: a poison interpolation already diagnosed
         // at its own failure — the formattable verdict stays silent
-        if self.ctx.ty_is_err(ty) {
+        if self.types.is_err(ty) {
+            return Ok(());
+        }
+        // the check's placeholder world: formattability depends on the
+        // concrete kind — defer to the instantiating compile
+        if self.placeholder_mentions(ty) {
             return Ok(());
         }
         // Table: ints, floats, bool, char, string, enum
-        match self.ctx.types.kind(ty) {
+        match self.types.table().kind(ty) {
             TyKind::Prim(_) | TyKind::Str | TyKind::Enum { .. } => Ok(()),
             _ => {
-                self.ctx.err(sp, format!(
+                self.build.err(sp, format!(
                     "`{}` is not formattable inside f\"...\" — use `debug.str(x)` or a `to_string()` method",
-                    self.ctx.type_name(ty)
+                    self.types.name(ty)
                 ));
                 Err(())
             }

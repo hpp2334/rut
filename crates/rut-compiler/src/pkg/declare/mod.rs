@@ -11,10 +11,36 @@ use rut_ir::sym;
 use rut_ir::types::*;
 
 use crate::filed::InFile;
-use crate::session::files::{ModuleFileId, ModuleFileSpan};
+use crate::module_tree::ModuleId;
+use crate::session::files::ModuleFileSpan;
 
+use crate::graph::Emitter;
+use crate::pkg::build::Build;
+use crate::pkg::scope::PkgScope;
+use crate::pkg::scope::{AliasDecl, DataDecl, EnumDecl, FieldRow, IfaceDeclInfo, ModuleConstRow};
+use crate::session::Pkg;
+use rut_ir::Interner;
 // `Inst` — the checker's instantiation record; named explicitly so it
 // outranks `rut_ir::types::Inst` (both globs export a name of the spelling)
 use crate::pkg::state::Inst;
 use crate::pkg::state::*;
-use crate::pkg::uses::UseIndex;
+
+/// The declaration stage's one door: the scope fills (the four
+/// collection passes over the root items) and the two gates beside it
+/// run — the `offer fn` crossings and the module consts' load-time
+/// law. The scope is complete when this returns (level 1's bindings
+/// were laid at bind; a `use` is a root item — the first body starts
+/// after this).
+pub(crate) fn all(
+    _pkg: &Pkg,
+    names: &mut Interner,
+    emit: &mut Emitter<'_>,
+    scope: &mut PkgScope<'_>,
+    types: &mut Types<'_>,
+    build: &mut Build<'_>,
+) -> TcResult<()> {
+    scope.collect(names, emit, types, build);
+    scope.check_offers(names, emit, types, build);
+    scope.compile_module_consts(build);
+    Ok(())
+}

@@ -1,10 +1,14 @@
 //! Dead private code is type-checked: the compile roots dropped the
 //! `pub` gate, so a private fn (free or method) nothing calls still
 //! reaches the fused FnCompiler walk and its bogus body diagnoses —
-//! the same driver lane rut-lsp rides. Generic and trait-object-param
-//! bodies stay call-site shapes (no substitution / no origins), so a
-//! dead one of those still compiles unchecked, by design; a dead
-//! async body needs no call site and checks like a sync one.
+//! the same driver lane rut-lsp rides. A dead EXPORTED generic body
+//! is checked too (Law 4: the generic-body check compiles it against
+//! its `#<param>` placeholders once, in its owner, and what the check
+//! records is the package's). A PRIVATE generic body stays a
+//! call-site shape (no substitution roots it), and a trait-object-param
+//! body needs its origins, so a dead one of those still compiles
+//! unchecked, by design; a dead async body needs no call site and
+//! checks like a sync one.
 
 /// One source pkg over the auto core — the chain's graph. Closure and
 /// shape refusals come back as one span-0 diagnostic.
@@ -116,5 +120,32 @@ fn a_valid_dead_async_fn_compiles() {
         out.diags.is_empty(),
         "a valid dead async fn must compile clean: {:?}",
         out.diags
+    );
+}
+
+#[test]
+fn an_exported_uncalled_generic_body_is_checked() {
+    // Law 4's first half: every exported generic body is compiled once,
+    // in its owner, against its `#<param>` placeholders — and what the
+    // check records is the package's. A bogus call inside an exported,
+    // uncalled generic used to compile into the trial's window and be
+    // SWALLOWED with it (the drop took its diagnostics); the check
+    // emits nothing, so there is nothing to drop and nothing to
+    // swallow — the diagnostic is the package's, exactly like the same
+    // error in a non-generic body. The PRIVATE generic beside it stays
+    // a call-site shape (no substitution roots it) and stays silent.
+    let src = "struct Wob { n: i32 ;\n pub fn get(self) -> i32 { return self.n; } }\n\
+               pub fn broken<T>(x: T) -> T { let w = Wob { n: 0 }; return w.add2(1); }\n\
+               fn dead_gen<T>(x: T) -> T { let w = Wob { n: 0 }; return w.add2(1); }\n\
+               offer fn main() -> i32 { return 0; }\n";
+    let ds = compile(src).diags;
+    assert_eq!(
+        ds.len(),
+        1,
+        "exactly one diagnostic — the exported generic's body is checked, the private one stays a call-site shape: {ds:?}"
+    );
+    assert!(
+        ds[0].msg.contains("`Wob` has no method `add2`"),
+        "the exported generic body's bogus call must be checked: {ds:?}"
     );
 }

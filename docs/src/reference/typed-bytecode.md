@@ -168,13 +168,13 @@ ids, below).
 ### The type question's lowering
 
 - `is_same_type<T, U>()` with both type arguments concrete: a constant
-  — the checker folded it at the call, no op runs. Inside a
-  template-placeholder body the call rides the ordinary body, whose
-  comparison stays a runtime compare (two `Const` rows the
-  materialization remaps per substitution); a closed-union generic is
-  enumerated per member at pack time, where the fold is honest per
-  member — the closed-union dispatch's shape (each member's body asks
-  `is_same_type<T, U>()` for its own union arm).
+  — the checker folded it at the call, no op runs. Inside a body
+  checked against its owner's `#<param>` placeholder rows the call
+  rides the ordinary body, whose comparison stays a runtime compare
+  until the concrete instantiation's ids replace the placeholders; a
+  closed-union generic is enumerated per member in its owner's compile, where the
+  fold is honest per member — the closed-union dispatch's shape (each
+  member's body asks `is_same_type<T, U>()` for its own union arm).
 - `opaque::downcast<T>(o)` (yielding `?T`): `Holds { ty: T }`; branch on
   the answer; the hit arm aliases the box itself as the `?T` — one
   `MovRef` retain, the box shares its inner cell and the `?T` auto-deref

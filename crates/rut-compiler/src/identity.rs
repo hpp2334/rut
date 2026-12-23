@@ -1,17 +1,17 @@
-//! A mount key is `rut_compiler::Spec { pkg: Box<str>, hash: u64 }` —
+//! A package key is `rut_compiler::Spec { pkg: Box<str>, hash: u64 }` —
 //! the package's name and the fingerprint of the files it rides
 //! (`rut.jsonc` plus everything under `src/`). Content identity — the
 //! `deps/<name>@<fp16>/` law, the STRING half.
 //! A package's identity is `name@<16 hex>` where fp16 is the first 16
 //! hex chars of sha256 over its source tree; `@` is not in the spec
 //! alphabet, so an identity can never collide with a bare package
-//! name. Two identities of one name mount side by side —
-//! first-mount-wins becomes per-identity exact dedup.
+//! name. Two identities of one name load side by side —
+//! first-offer-wins becomes per-identity exact dedup.
 //!
 //! This module is the pure string half of that law: the identity
-//! shape and the typed mount key ([`Spec`]). It lives in the compiler
-//! because the mount table's resolve laws ([`crate::Compiler`]) carry
-//! it on every mount. The HASHING half — `fp16_of_tree` over a tree's
+//! shape and the typed package key ([`Spec`]). It lives in the compiler
+//! because the package table's resolve laws ([`crate::Compiler`]) carry
+//! it on every load. The HASHING half — `fp16_of_tree` over a tree's
 //! bytes — needs sha256 and stays in rut-driver's `bundle::identity`
 //! (same law, one grammar, two crates: strings here, bytes there).
 //!
@@ -48,7 +48,7 @@ pub fn is_identity(s: &str) -> bool {
     parse_identity(s).is_some()
 }
 
-/// A mount key — the session's address of one mounted package: its
+/// A package key — the session's address of one loaded package: its
 /// name and the fingerprint of the files it rides. Valid by
 /// construction: [`Spec::of`] and [`Spec::parse`] are the constructors.
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -103,10 +103,10 @@ impl BadSpec {
         ))
     }
 
-    /// "`{text}` is not a mount key — expected `name@<16 hex>`" (a key-text door: `Spec::parse`).
+    /// "`{text}` is not a package key — expected `name@<16 hex>`" (a key-text door: `Spec::parse`).
     pub fn key(text: &str) -> BadSpec {
         BadSpec(format!(
-            "`{text}` is not a mount key — expected `name@<16 hex>`"
+            "`{text}` is not a package key — expected `name@<16 hex>`"
         ))
     }
 }

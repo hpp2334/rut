@@ -24,16 +24,18 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             return None;
         }
         if generics.len() != 2 {
-            self.ctx
+            self.build
                 .err(sp, "`is_same_type<T, U>()` takes two type arguments");
             return Some(Err(()));
         }
         let a = self.resolve_type_now(generics[0]);
         let b = self.resolve_type_now(generics[1]);
-        if self.ctx.is_template_param(a) || self.ctx.is_template_param(b) {
+        // a placeholder side keeps the runtime compare (the
+        // generic-body check compiles once against `#<param>` rows)
+        if self.types.is_own_placeholder(a) || self.types.is_own_placeholder(b) {
             return None;
         }
-        let bits = self.same_ty(a, b);
+        let bits = a == b;
         let dst = self.new_reg(TY_BOOL);
         self.emit(
             Op::ConstRaw {
@@ -69,19 +71,19 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                 &args,
                 expected,
                 sp,
-                self.ctx.name_at(segs[segs.len() - 1].name),
+                self.name_at(segs[segs.len() - 1].name),
             ) {
                 return r;
             }
-            if self.ctx.used_pkgs.contains(self.ctx.spelling(segs[0].name)) {
+            if self.pkg_scope.used_pkg_head(segs[0].name.ident) {
                 self.package_head_error(&segs[..segs.len() - 1], segs[segs.len() - 1].name, sp);
                 return Err(());
             }
-            self.ctx.err(
+            self.build.err(
                 sp,
                 format!(
                     "unknown call path `{}` — calls go through a module (`mod::fn(..)`) or a type (`Type::member(..)`)",
-                    segs.iter().map(|s| self.ctx.spelling(s.name).to_string()).collect::<Vec<_>>().join("::")
+                    segs.iter().map(|s| self.spelling(s.name).to_string()).collect::<Vec<_>>().join("::")
                 ),
             );
             return Err(());
@@ -99,12 +101,13 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         // (`assert`, `print`, `i32(x)`, …) are ordinary identifiers:
         // they fall to the resolution miss at the bottom and
         // diagnose as the unknown names they are.
-        if self.ctx.fn_is_here(name) {
+        if self.pkg_scope.fn_is_here(self.module(), name) {
             // a local bodyless intrinsic fn (the engine package's own
             // source calling its engine rows, e.g. `builtin::reflect`)
             // lowers from the table/host lane — never the bodyless stub.
-            let local_intrinsic = self.ctx.fn_nodes.iter().any(|(n, h)| {
-                n.id == name && h.get(self.ctx.files).linkage() == rut_ast::Linkage::Intrinsic
+            let local_intrinsic = self.pkg_scope.fn_nodes_iter().any(|(n, h)| {
+                n.id == name
+                    && h.get(self.pkg_scope.files()).linkage() == rut_ast::Linkage::Intrinsic
             });
             if local_intrinsic {
                 if let Some(r) = self.lower_intrinsic_free(name, &args, sp) {
@@ -130,19 +133,19 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         // name resolves through the TARGET module's fn — names are
         // package-unique, so the ordinary free-fn call lowers it, the
         // crossing predicate gating at the use site
-        if let Some(target) = self.ctx.own_use_target(name) {
-            if let Some(fnode) = self.ctx.fn_in(target, name) {
-                let from = self.ctx.cur_mod;
-                let vis = fnode.get(self.ctx.files).vis();
-                if !self.ctx.vis_crosses(from, target, vis) {
-                    self.ctx.err(
+        if let Some(target) = self.pkg_scope.own_use_target(self.module(), name) {
+            if let Some(fnode) = self.pkg_scope.fn_in(target, name) {
+                let from = self.module();
+                let vis = fnode.get(self.pkg_scope.files()).vis();
+                if !self.pkg_scope.vis_crosses(from, target, vis) {
+                    self.build.err(
                         sp,
                         format!(
                             "`{}::{}` — {}",
-                            self.ctx.mods.key(target),
-                            self.ctx.spelling(src_name),
-                            self.ctx
-                                .vis_hint(self.ctx.spelling(src_name), from, target, vis)
+                            self.pkg_scope.modules().key(target),
+                            self.spelling(src_name),
+                            self.pkg_scope
+                                .vis_hint(self.spelling(src_name), from, target, vis)
                         ),
                     );
                     return Err(());
@@ -157,14 +160,18 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         // prepended, `Op::Call` at the thunk. A consumer call passes
         // the packed `(row_scope, local)`; the boot join binds it
         // through the thunk's `host`.
-        if let Some(ef) = self.ctx.foreign_fn(name).cloned() {
+        if let Some(ef) = self.pkg_scope.find_foreign_fn(self.module(), name).cloned() {
             return self.compile_foreign_call(name, &ef, generics, args, expected, sp);
         }
-        // a used GENERIC fn (the linkable-structs phase): the body
+        // a used GENERIC fn: the body
         // lives per argument list in the owner — infer the type
         // arguments against the placeholder signature, mint the mirror
-        // instantiation, and request the body. Per-file key = the gate.
-        if let Some(gf) = self.ctx.foreign_generic_fn(name).cloned() {
+        // instantiation, and ask the emitter for the body. Per-file key = the gate.
+        if let Some(gf) = self
+            .pkg_scope
+            .find_foreign_generic_fn(self.module(), name)
+            .cloned()
+        {
             return self.compile_foreign_generic_fn_call(name, &gf, generics, args, expected, sp);
         }
         // builtin bytes type-call: `bytes(n)` zeroed
@@ -176,7 +183,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         // compile_static_call carries the semantics). The loud,
         // actionable diagnostic names the fix.
         if name == sym::WEAK {
-            self.ctx.err(
+            self.build.err(
                 sp,
                 "`Weak(v)` is not a function — construction is a struct method: `Weak::new(v)`",
             );
@@ -187,10 +194,10 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         // died with the positional grammar, the v31 marker cut retired
         // `[constructor]`); construction is a struct method or a visible
         // record literal.
-        if self.ctx.data_here(name).is_some() {
-            self.ctx.err(sp, format!(
+        if self.pkg_scope.data_in(self.module(), name).is_some() {
+            self.build.err(sp, format!(
                 "`{0}` is not callable — construct through a struct method (`{0}::new(..)`) or a record literal (`{0} {{ .. }}`) where every field is visible",
-                self.ctx.spelling(src_name)
+                self.spelling(src_name)
             ));
             return Err(());
         }
@@ -199,22 +206,26 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         // record literal (no call form). An unknown name keeps the
         // ordinary miss below.
         // Per-file key = the gate.
-        if self.ctx.foreign_type(name).is_some() {
-            self.ctx.err(sp, format!(
+        if self
+            .pkg_scope
+            .find_foreign_type(self.module(), name)
+            .is_some()
+        {
+            self.build.err(sp, format!(
                 "`{0}` is not callable — construct through a struct method (`{0}::new(..)`) or a record literal (`{0} {{ .. }}`) where every field is visible",
-                self.ctx.spelling(src_name)
+                self.spelling(src_name)
             ));
             return Err(());
         }
         let msg = self
-            .ctx
-            .builtin_spelling_err(src_name)
-            .or_else(|| self.ctx.not_in_prelude_scope(src_name))
-            .or_else(|| self.ctx.use_elsewhere_hint(src_name))
-            .or_else(|| self.ctx.unbound_hint(src_name))
-            .or_else(|| self.ctx.elsewhere_hint(src_name))
-            .unwrap_or_else(|| format!("unknown function `{}`", self.ctx.spelling(src_name)));
-        self.ctx.err(sp, msg);
+            .pkg_scope
+            .builtin_spelling_err(self.module(), src_name)
+            .or_else(|| self.pkg_scope.not_in_prelude_scope(self.module(), src_name))
+            .or_else(|| self.pkg_scope.use_elsewhere_hint(self.module(), src_name))
+            .or_else(|| self.pkg_scope.unbound_hint(self.module(), src_name))
+            .or_else(|| self.pkg_scope.elsewhere_hint(self.module(), src_name))
+            .unwrap_or_else(|| format!("unknown function `{}`", self.spelling(src_name)));
+        self.build.err(sp, msg);
         Err(())
     }
 
@@ -244,7 +255,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                 args,
                 expected,
                 sp,
-                self.ctx.name_at(segs[1].name),
+                self.name_at(segs[1].name),
             ) {
                 return r.map(Some);
             }
@@ -252,32 +263,32 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             let member = segs[1].name.ident;
             // a used package's name as the head: uses are the only
             // cross-package door — the diagnostic names the use fix
-            if self.ctx.used_pkgs.contains(self.ctx.spelling(segs[0].name)) {
+            if self.pkg_scope.used_pkg_head(segs[0].name.ident) {
                 self.package_head_error(&segs[..1], segs[1].name, sp);
                 return Err(());
             }
             // the static head is a bare type name: it resolves in the
             // current module (phase 3). A type of another module names
             // its qualified spelling.
-            if let Some(home) = self.ctx.type_home(base) {
-                if home != self.ctx.cur_mod {
-                    let home_key = self.ctx.mods.key(home);
+            if let Some(home) = self.pkg_scope.type_home(base) {
+                if home != self.module() {
+                    let home_key = self.pkg_scope.modules().key(home);
                     let q = home_key.replace('/', "::");
                     let prefix = if q.is_empty() {
                         String::new()
                     } else {
                         format!("{q}::")
                     };
-                    self.ctx.err(
+                    self.build.err(
                         sp,
                         format!(
                             "`{}` is declared in module `{home_key}` ({}) — bind it with `use {q}::{{ {} }}` (or qualify: `{}{}::{}`(..))",
-                            self.ctx.spelling(segs[0].name),
-                            self.ctx.mods.display(home),
-                            self.ctx.spelling(segs[0].name),
+                            self.spelling(segs[0].name),
+                            self.pkg_scope.modules().display(home),
+                            self.spelling(segs[0].name),
                             prefix,
-                            self.ctx.spelling(segs[0].name),
-                            self.ctx.spelling(segs[1].name),
+                            self.spelling(segs[0].name),
+                            self.spelling(segs[1].name),
                         ),
                     );
                     return Err(());
@@ -325,8 +336,8 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                     expected,
                     sp,
                     // each stage's miss at its own segment's name span
-                    self.ctx.name_at(segs[0].name),
-                    self.ctx.name_at(segs[1].name),
+                    self.name_at(segs[0].name),
+                    self.name_at(segs[1].name),
                 )
                 .map(Some);
         }
@@ -358,7 +369,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                 // type; the old refusal died with the only exception it
                 // kept, the engine-woven Future).
                 if args.len() != 1 {
-                    self.ctx.err(sp, "opaque(v) takes one value");
+                    self.build.err(sp, "opaque(v) takes one value");
                     return Err(());
                 }
                 let t = self.compile_expr(args[0], None)?;
@@ -390,12 +401,12 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                 let (want_node, args) = match generics {
                     [g] => (*g, args),
                     _ => {
-                        self.ctx.err(sp, "unopaque<T>(b) takes one explicit type argument and one `opaque` value");
+                        self.build.err(sp, "unopaque<T>(b) takes one explicit type argument and one `opaque` value");
                         return Err(());
                     }
                 };
                 if args.len() != 1 {
-                    self.ctx.err(
+                    self.build.err(
                         sp,
                         "unopaque<T>(b) takes one explicit type argument and one `opaque` value",
                     );
@@ -403,8 +414,8 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                 }
                 let want = self.resolve_type_now(want_node);
                 let t = self.compile_expr(args[0], Some(TY_OPAQUE))?;
-                if t != TY_OPAQUE {
-                    self.ctx.err(sp, "unopaque takes an `opaque` box");
+                if t != TY_OPAQUE && !self.placeholder_mentions(t) {
+                    self.build.err(sp, "unopaque takes an `opaque` box");
                     return Err(());
                 }
                 let o = self.code.last_reg();
@@ -421,11 +432,11 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             }
             sym::STR => {
                 if args.len() != 1 {
-                    self.ctx.err(sp, "str(x) takes one argument");
+                    self.build.err(sp, "str(x) takes one argument");
                     return Err(());
                 }
                 let t = self.compile_expr(args[0], None)?;
-                self.check_formattable(t, self.ctx.at_any(args[0].any()))?;
+                self.check_formattable(t, self.at_any(args[0].any()))?;
                 let src = self.code.last_reg();
                 let dst = self.new_reg(TY_STR);
                 {
@@ -450,7 +461,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
     /// The LOCAL host row as the foreign-call row (the compile law's
     /// own-package arm): the row lowers through
     /// [`crate::host::row_of`] — the one row-lowering every lane
-    /// shares — the wire signature registers in `ctx.host_row_sigs`
+    /// shares — the wire signature registers in the scope's `host_sig`
     /// (idempotent beside the unit lay), the bodyless thunk inst
     /// ensures (the SAME key the lay used — one fid), and the
     /// `ForeignFn` carries the local fid so the call emits `Op::Call`
@@ -462,59 +473,65 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         name: IdentId,
         node: InFile<Handle<FnNode>>,
         _sp: ModuleFileSpan,
-    ) -> TcResult<crate::pkg::state::ForeignFn> {
+    ) -> TcResult<crate::pkg::scope::ForeignFn> {
         // the row's module is the declaring item's node's segments
         // (`ModuleTree::segments` — empty at the root, the unit lay's
         // same attribution)
-        let module = self.ctx.mod_of(node.span(self.ctx.files));
-        let segments = self.ctx.mods.segments(module);
+        let module = self.pkg_scope.mod_of(node.span(self.pkg_scope.files()));
+        let segments = self.pkg_scope.modules().segments(module);
         let row = match crate::host::row_of(
-            self.ctx.files,
+            self.pkg_scope.files(),
             node.file,
-            self.ctx.files.ast(node.file),
+            self.pkg_scope.files().ast(node.file),
             &segments,
             node.value,
         ) {
             Ok(r) => r,
             Err((rsp, msg)) => {
-                self.ctx.err(rsp, msg);
+                self.build.err(rsp, msg);
                 return Err(());
             }
         };
         // the routed node IS the called name (the caller found it by
         // name) — the row's own name answers it
-        let node_name = node.get(self.ctx.files).name;
+        let node_name = node.get(self.pkg_scope.files()).name;
         debug_assert_eq!(node_name.ident, name, "the routed node names the call");
         debug_assert_eq!(
             row.name,
             // the row's own name, spelled against ITS file's text
-            self.ctx.files.text(InFile::new(node.file, node_name.span))
+            self.pkg_scope
+                .files()
+                .text(InFile::new(node.file, node_name.span))
         );
         // the registration spelling: the bare half of this unit's
-        // mount key prefixes the row's own path-qualified name
-        let full = row.full_name(self.ctx.own_spec.pkg());
-        let id = self.ctx.intern(&full);
+        // package key prefixes the row's own path-qualified name
+        let full = row.full_name(self.pkg_scope.own_spec().pkg());
+        let id = crate::pkg::state::intern(self.names, &full);
         // the row resolves ONCE per lane here too — idempotent
         // interning (L5c): the unit lay resolved the same shapes
         // already, so these land on the same rows
-        let sig = (
-            row.params.iter().map(|s| self.ctx.shape_ty(s)).collect(),
-            self.ctx.shape_ty(&row.ret),
+        let sig = self
+            .build
+            .host_sig(&full)
+            .expect("the lay resolved every declared host row's shape");
+        let fid = crate::pkg::mono::ensure_inst(
+            self.pkg_scope,
+            self.types,
+            self.build,
+            crate::pkg::state::Inst {
+                key: crate::pkg::state::FnKey::HostThunk(rut_ir::Name::new(id, full.clone())),
+                subst: vec![],
+                iface_origins: vec![],
+            },
         );
-        self.ctx
-            .host_row_sigs
-            .insert(full.clone().into_boxed_str(), sig.clone());
-        let fid = self.ctx.ensure_inst(crate::pkg::state::Inst {
-            key: crate::pkg::state::FnKey::HostThunk(rut_ir::Name::new(id, full.clone())),
-            subst: vec![],
-            iface_origins: vec![],
-        });
-        Ok(crate::pkg::state::ForeignFn {
+        Ok(crate::pkg::scope::ForeignFn {
             // the row's own name, spelled against ITS file's text (the
             // decl may live in another module than this call)
             name: rut_ir::Name::new(
                 node_name.ident,
-                self.ctx.files.text(InFile::new(node.file, node_name.span)),
+                self.pkg_scope
+                    .files()
+                    .text(InFile::new(node.file, node_name.span)),
             ),
             func: fid,
             // the checker-facing signature is the VALUE parameters:
@@ -548,16 +565,16 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
     ) {
         let mut fix = String::new();
         for s in segs {
-            fix.push_str(self.ctx.spelling(s.name));
+            fix.push_str(self.spelling(s.name));
             fix.push_str("::");
         }
-        self.ctx.err(
+        self.build.err(
             sp,
             format!(
                 "`{}` is a package, not a module — uses are the only cross-package door: `use {}{{ {} }}` first",
-                self.ctx.spelling(segs[0].name),
+                self.spelling(segs[0].name),
                 fix,
-                self.ctx.spelling(leaf)
+                self.spelling(leaf)
             ),
         );
     }

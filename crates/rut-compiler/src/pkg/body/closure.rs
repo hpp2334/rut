@@ -1,6 +1,7 @@
-//! The lambda expression: parameter and return resolution, the creation-site capture scan, and the `MakeClosure` mint (the body compiles later, seeded).
+//! The lambda expression: parameter and return resolution, the creation-site capture scan, and the `MakeClosure` mint (the body compiles later, in its instantiation).
 
 use super::*;
+use crate::pkg::state::TypeComposing;
 
 impl<'a, 'b> FnCompiler<'a, 'b> {
     pub(crate) fn compile_lambda(
@@ -12,7 +13,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         expected: Option<TypeId>,
         sp: ModuleFileSpan,
     ) -> TcResult<TypeId> {
-        let (eptys, eret) = match expected.map(|e| self.ctx.types.kind(e).clone()) {
+        let (eptys, eret) = match expected.map(|e| self.types.table().kind(e).clone()) {
             Some(TyKind::Fn { params, ret }) => (params, ret),
             _ => (Vec::new(), TY_NIL),
         };
@@ -20,14 +21,14 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         let mut param_tys = Vec::new();
         for (i, p) in params.iter().enumerate() {
             let ty = match *p {
-                ParamRef::Param(ph) => match ph.get(self.ctx.ast()).ty {
+                ParamRef::Param(ph) => match ph.get(self.ast()).ty {
                     Some(t) => self.resolve_type_now(t),
                     None => {
                         if let Some(&t) = eptys.get(i) {
                             t
                         } else {
-                            self.ctx.err(
-                                self.ctx.at_any(p.any()),
+                            self.build.err(
+                                self.at_any(p.any()),
                                 "lambda parameter needs a type annotation (or an expected fn type)",
                             );
                             TY_I32
@@ -35,8 +36,8 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                     }
                 },
                 _ => {
-                    self.ctx
-                        .err(self.ctx.at_any(p.any()), "lambdas take no `self`");
+                    self.build
+                        .err(self.at_any(p.any()), "lambdas take no `self`");
                     TY_I32
                 }
             };
@@ -46,11 +47,20 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         let ret_ty = ret.map(|r| self.resolve_type_now(r)).unwrap_or(eret);
         // capture scan: free names that resolve to enclosing locals
         let mut referenced = Vec::new();
-        referenced.extend(capture::referenced_names(self.ctx, self.env.subst(), body));
+        referenced.extend(capture::referenced_names(
+            self.pkg_scope,
+            self.module(),
+            self.names,
+            self.emit,
+            self.types,
+            self.build,
+            self.env.subst(),
+            body,
+        ));
         let lambda_param_names: Vec<IdentId> = params
             .iter()
             .filter_map(|p| match p {
-                ParamRef::Param(ph) => Some(ph.get(self.ctx.ast()).name.ident),
+                ParamRef::Param(ph) => Some(ph.get(self.ast()).name.ident),
                 _ => None,
             })
             .collect();
@@ -60,7 +70,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             if lambda_param_names.contains(&n) {
                 continue;
             }
-            if let Some(l) = self.scope.lookup(n).cloned() {
+            if let Some(l) = self.fn_scope.lookup(n).cloned() {
                 if l.cell().is_some() {
                     // promoted: pool the SHARED CELL — the closure's
                     // parameter carries the cell handle, reads and
@@ -92,7 +102,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             }
         }
         // register the synthetic fn: params = declared ++ captures
-        let node_id = self.ctx.at_any(body.any()).span().lo; // not unique per node —use the node handle instead
+        let node_id = self.at_any(body.any()).span().lo; // not unique per node —use the node handle instead
         let _ = node_id;
         // the Lambda node id: find it by body —the caller passes parts; the
         // lambda node is the PARENT of body. Store captures keyed by the
@@ -103,8 +113,8 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         // inside a generic fn/method — and any lambda IT creates —
         // resolves annotations against the enclosing generics).
         // Keyed by the INSTANTIATION's fid: one lambda node compiles
-        // once per enclosing generic substitution (a reseeded owner
-        // materializes the same body under several seeds), and the
+        // once per enclosing generic substitution (one body per
+        // instantiation), and the
         // node alone would collapse them onto one body — the LAST
         // writer's substitution silently mistyping every other
         // instantiation's closure.
@@ -113,14 +123,13 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             subst: self.env.subst().to_vec(),
             iface_origins: vec![],
         };
-        let fid = self.ctx.ensure_inst(inst);
-        self.ctx
-            .lambda_sigs
-            .insert(fid, (ptys.clone(), ret_ty, self.env.subst().to_vec()));
-        self.ctx.lambda_info.insert(fid, caps.clone());
+        let fid = crate::pkg::mono::ensure_inst(self.pkg_scope, self.types, self.build, inst);
+        self.build
+            .record_lambda_sig(fid, (ptys.clone(), ret_ty, self.env.subst().to_vec()));
+        self.build.record_lambda(fid, caps.clone());
         // the exported fn type spells the DECLARED params only — the
         // capture tail is ABI, never type-checked against
-        let fty = self.ctx.mk_fn_ty(ptys.clone(), ret_ty);
+        let fty = TypeComposing::fn_(ptys.clone(), ret_ty).intern(self.types, self.names);
         let dst = self.new_reg(fty);
         {
             let (argv_off, argc) = self.pool_args(&cap_regs);

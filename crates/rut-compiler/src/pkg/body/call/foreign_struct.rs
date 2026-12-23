@@ -1,8 +1,7 @@
-//! Used-struct calls (the linkable-structs phase): a consumer's `Logger.new(..)` / `b.append(..)` against a struct that compiled in another package — the plain-struct direct binding and the generic struct's mirror instantiation.
+//! Used-struct calls: a consumer's `Logger.new(..)` / `b.append(..)` against a struct that compiled in another package — the plain-struct direct binding and the generic struct's mirror instantiation.
 
 use crate::pkg::body::*;
 use crate::pkg::state::TcResult;
-use std::collections::HashMap;
 
 impl<'a, 'b> FnCompiler<'a, 'b> {
     /// The signature of an foreign inherent method under the receiver's
@@ -19,19 +18,35 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         subst: &[(rut_ir::Name, TypeId)],
         self_ty: Option<TypeId>,
     ) -> (Vec<TypeId>, TypeId) {
-        let mut env: HashMap<TypeId, TypeId> = self.ctx.subst_env(subst);
-        if let Some(s) = self_ty {
-            if let Some(ph) = self.ctx.find_param_row(rut_ir::sym::SELF_TY) {
-                env.insert(ph, s);
-            }
-        }
-        let m = self.ctx.foreign_inherents[ih].methods[midx].clone();
+        let m = self.types.foreign_inherents()[ih].methods[midx].clone();
         let (params, ret) = (m.params, m.ret);
+        // the env keys are the method row's OWN carried Param rows (Law
+        // 5's carried half) — the struct substitution binds them by the
+        // row's parameter name, `self_ty` binds the carried `#Self`
+        let mut spellings = params.clone();
+        spellings.push(ret);
+        let env = self.types.carried_subst_env(&spellings, subst, self_ty);
         let ptys = params
             .iter()
-            .map(|&p| self.ctx.subst_template_ty(p, &env))
+            .map(|&p| {
+                self.types.subst_template_ty(
+                    self.build,
+                    self.pkg_scope,
+                    self.names,
+                    self.emit,
+                    p,
+                    &env,
+                )
+            })
             .collect();
-        let ret = self.ctx.subst_template_ty(ret, &env);
+        let ret = self.types.subst_template_ty(
+            self.build,
+            self.pkg_scope,
+            self.names,
+            self.emit,
+            ret,
+            &env,
+        );
         (ptys, ret)
     }
 
@@ -53,7 +68,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         _expected: Option<TypeId>,
         sp: ModuleFileSpan,
     ) -> TcResult<TypeId> {
-        let m = self.ctx.foreign_inherents[ih].methods[midx].clone();
+        let m = self.types.foreign_inherents()[ih].methods[midx].clone();
         let (name, func, mgen) = (m.name, m.local, m.generics);
         // the method's own binder ids (the subst vec's key half)
         // a receiver call resolves a SELF-BEARING method: the receiver
@@ -63,15 +78,15 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         // `find_foreign_inherent` matches by NAME only, so a used
         // struct's struct method reaches this arm; the local lane's
         // gate (inline.rs) spells the same diagnostic.
-        let takes_self = self.ctx.exported_method_takes_self(
-            self.ctx.foreign_inherents[ih].target,
-            &self.ctx.foreign_inherents[ih].methods[midx],
+        let takes_self = self.types.exported_method_takes_self(
+            self.types.foreign_inherents()[ih].target,
+            &self.types.foreign_inherents()[ih].methods[midx],
         );
         if !takes_self {
             let owner = dname
-                .map(|d| self.ctx.type_text(d))
-                .unwrap_or_else(|| self.ctx.type_name(rt).to_string());
-            self.ctx.err(
+                .map(|d| self.pkg_scope.type_text(d, self.types))
+                .unwrap_or_else(|| self.types.name(rt).to_string());
+            self.build.err(
                 sp,
                 format!(
                     "`{}` takes no `self` — call it as `{}::{}`, \
@@ -90,10 +105,10 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             // ALL its binders (none spelled rides inference below) —
             // the house text, now at the list's own span
             if generics.len() != mgen.len() {
-                let last_sp = self.ctx.at_any(generics[generics.len() - 1].any());
-                let lo = self.ctx.at_any(generics[0].any()).span().lo;
+                let last_sp = self.at_any(generics[generics.len() - 1].any());
+                let lo = self.at_any(generics[0].any()).span().lo;
                 let hi = last_sp.span().hi;
-                self.ctx.err(
+                self.build.err(
                     last_sp.range(lo, hi),
                     format!(
                         "`{}` takes {} type argument(s), {} given",
@@ -120,9 +135,11 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         // both (free.rs and inline.rs already sit in this shape). The
         // receiver IS params[0] (the one-signature law): the site's args
         // exclude it.
-        let mparams_len = self.ctx.foreign_inherents[ih].methods[midx].params.len();
+        let mparams_len = self.types.foreign_inherents()[ih].methods[midx]
+            .params
+            .len();
         if args.len() + 1 != mparams_len {
-            self.ctx.err(
+            self.build.err(
                 sp,
                 format!(
                     "call arity: {} args for {} params",
@@ -138,19 +155,21 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             // (its shape hint's `#leaf` placeholders would leak into the
             // checks) — diagnose with the fix, mirroring the local inline
             // path's gate
-            let mparams = self.ctx.foreign_inherents[ih].methods[midx].params.clone();
+            let mparams = self.types.foreign_inherents()[ih].methods[midx]
+                .params
+                .clone();
             for (i, a) in args.iter().enumerate() {
                 let mentions_leaf = mparams
                     .get(i + 1)
-                    .is_some_and(|&p| self.ctx.type_has_placeholder(p));
+                    .is_some_and(|&p| self.types.mentions_placeholder(p));
                 if !mentions_leaf {
                     continue;
                 }
                 if let ExprRef::Lambda(lh) = *a {
-                    let ln = lh.get(self.ctx.ast());
+                    let ln = lh.get(self.ast());
                     let (lps, lret) = (ln.params.clone(), ln.ret);
                     let fully_unannotated =
-                        lps.iter().all(|p| self.ctx.param_ty(*p).is_none()) && lret.is_none();
+                        lps.iter().all(|p| self.param_ty(*p).is_none()) && lret.is_none();
                     if fully_unannotated {
                         let free_names = mgen
                             .iter()
@@ -158,9 +177,9 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                             .collect::<Vec<_>>()
                             .join(", ");
                         let recv = dname
-                            .map(|d| self.ctx.type_text(d))
-                            .unwrap_or_else(|| self.ctx.type_name(rt).to_string());
-                        self.ctx.err(sp, format!(
+                            .map(|d| self.pkg_scope.type_text(d, self.types))
+                            .unwrap_or_else(|| self.types.name(rt).to_string());
+                        self.build.err(sp, format!(
                             "cannot infer `{}` of `{}::{}` from an unannotated lambda — annotate its parameters (`fn(x: T) ..`) or spell the type argument (`::{}<{}>(..)`)",
                             free_names, recv, name.text, name.text, free_names,
                         ));
@@ -171,17 +190,29 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             // inference: compile args against the placeholder signature
             // (the receiver's own position excluded — the site's args
             // start at params[1]), binding the method's generics from
-            // the arguments
-            let env0: HashMap<TypeId, TypeId> = self.ctx.subst_env(&full_subst);
-            let mparams = self.ctx.foreign_inherents[ih].methods[midx].params.clone();
+            // the arguments. The env keys are the method row's own
+            // carried Param rows (Law 5).
+            let mparams = self.types.foreign_inherents()[ih].methods[midx]
+                .params
+                .clone();
+            let env0 = self.types.carried_subst_env(&mparams, &full_subst, None);
             let ptys0: Vec<TypeId> = mparams
                 .iter()
                 .skip(1)
-                .map(|&p| self.ctx.subst_template_ty(p, &env0))
+                .map(|&p| {
+                    self.types.subst_template_ty(
+                        self.build,
+                        self.pkg_scope,
+                        self.names,
+                        self.emit,
+                        p,
+                        &env0,
+                    )
+                })
                 .collect();
             let mut arg_tys = Vec::new();
             for (i, a) in args.iter().enumerate() {
-                let hint = match self.ctx.types.kind(ptys0[i]) {
+                let hint = match self.types.table().kind(ptys0[i]) {
                     TyKind::Param { name } if mgen.iter().any(|g| g.id == name.id) => None,
                     _ => Some(ptys0[i]),
                 };
@@ -189,14 +220,14 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                 arg_tys.push(t);
             }
             for (i, _a) in args.iter().enumerate() {
-                let mut env: HashMap<TypeId, TypeId> = self.ctx.subst_env(&full_subst);
+                let mut env = self.types.carried_subst_env(&mparams, &full_subst, None);
                 self.infer_named_placeholders(ptys0[i], arg_tys[i], &mgen, &mut env, sp)?;
                 // the merge walks the METHOD's parameter list, not the
                 // env's hash order — the subst vec's argument ORDER is
-                // positional downstream (a mirror request's args read
+                // positional downstream (an emitted ask's args read
                 // it index-for-index), so it must be deterministic
                 for g in &mgen {
-                    if let Some(t) = self.ctx.env_arg(&env, g.id) {
+                    if let Some(t) = self.types.env_arg(&env, g.id) {
                         if !full_subst.iter().any(|(n, _)| n.id == g.id) {
                             full_subst.push((g.clone(), t));
                         }
@@ -205,7 +236,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             }
             for g in &mgen {
                 if !full_subst.iter().any(|(n, _)| n.id == g.id) {
-                    self.ctx.err(
+                    self.build.err(
                         sp,
                         format!(
                             "cannot infer generic parameter `{}` of `{}` — annotate the call",
@@ -230,13 +261,13 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             let want = ptys[i + 1];
             let t = self.compile_expr(*a, Some(want))?;
             if !self.widens_val(*a, t, want) {
-                self.ctx.err(
-                    self.ctx.at_any(a.any()),
+                self.build.err(
+                    self.at_any(a.any()),
                     format!(
                         "argument {} is `{}`, `{}` expected",
                         i + 1,
-                        self.ctx.type_name(t),
-                        self.ctx.type_name(want)
+                        self.types.name(t),
+                        self.types.name(want)
                     ),
                 );
             }
@@ -245,8 +276,8 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         self.env.unsee(saved);
         // the v36 intrinsic table: an engine-implemented member lowers at
         // the call site from the export row's linkage (no body exists here)
-        if self.ctx.foreign_inherents[ih].is_intrinsic {
-            let owner = dname.unwrap_or_else(|| self.ctx.types.type_at(rt).name.id);
+        if self.types.foreign_inherents()[ih].is_intrinsic {
+            let owner = dname.unwrap_or_else(|| self.types.table().type_at(rt).name.id);
             match self.lower_intrinsic_method(
                 owner,
                 name.id,
@@ -258,11 +289,11 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             ) {
                 Some(r) => return r,
                 None => {
-                    self.ctx.err(
+                    self.build.err(
                         sp,
                         format!(
                             "`{}::{}` has no intrinsic lowering",
-                            self.ctx.type_text(owner),
+                            self.pkg_scope.type_text(owner, self.types),
                             name.text
                         ),
                     );
@@ -275,23 +306,10 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         } else {
             Some(self.new_reg(ret_ty))
         };
-        // the mirror request: a generic struct's method OR a generic
+        // the instantiation ask: a generic struct's method OR a generic
         // method on a plain struct — the bodies live in the owner
         let needs_mirror = dname.is_some() || !mgen.is_empty();
-        let fid = if needs_mirror {
-            let data = dname.unwrap_or_else(|| self.ctx.types.type_at(rt).name.id);
-            let inst = crate::pkg::state::Inst {
-                key: crate::pkg::state::FnKey::Method {
-                    data: self.ctx.any_label(data),
-                    name: name.clone(),
-                },
-                subst: full_subst.iter().map(|(g, t)| (g.clone(), *t)).collect(),
-                iface_origins: vec![],
-            };
-            self.ctx.mirror_inst(inst)
-        } else {
-            func
-        };
+        let fid = self.foreign_method_fid(dname, rt, &name, &full_subst, needs_mirror, func)?;
         {
             let (argv_off, argc) = self.pool_recv_args(rreg, &(aregs));
             self.emit(
@@ -307,6 +325,60 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         Ok(ret_ty)
     }
 
+    /// The call target of a used struct's method: a plain struct's
+    /// exporter fn, a template row's placeholder mint, or an emitted body
+    /// beside its owner.
+    #[allow(clippy::too_many_arguments)]
+    fn foreign_method_fid(
+        &mut self,
+        dname: Option<IdentId>,
+        rt: TypeId,
+        name: &rut_ir::Name,
+        full_subst: &[(rut_ir::Name, TypeId)],
+        needs_mirror: bool,
+        func: u32,
+    ) -> TcResult<u32> {
+        if !needs_mirror {
+            return Ok(func);
+        }
+        let data = dname.unwrap_or_else(|| self.types.table().type_at(rt).name.id);
+        let inst_args: Vec<TypeId> = full_subst.iter().map(|(_, t)| *t).collect();
+        if inst_args
+            .iter()
+            .any(|&t| self.types.mentions_placeholder(t))
+        {
+            return Ok(crate::pkg::mono::mirror_inst(
+                self.pkg_scope,
+                self.module(),
+                self.types,
+                self.build,
+                crate::pkg::state::Inst {
+                    key: crate::pkg::state::FnKey::Method {
+                        data: self.pkg_scope.any_label(self.types, data),
+                        name: name.clone(),
+                    },
+                    subst: full_subst.to_vec(),
+                    iface_origins: vec![],
+                },
+            ));
+        }
+        let owner = self
+            .pkg_scope
+            .foreign_generics_of()
+            .get(&data)
+            .map(|g| g.owner.clone())
+            .unwrap_or_else(|| self.pkg_scope.owner_of_data(data));
+        let inst = crate::graph::Instantiation {
+            owner,
+            decl: data,
+            args: inst_args,
+            methods: vec![name.id],
+            is_fn: false,
+        };
+        let target = self.emit.emit(self.names, self.types, &inst)?;
+        Ok(crate::link::pack_fid(target.scope_id, target.fid))
+    }
+
     /// The struct's substitution: a used generic struct pairs its template
     /// parameters with the site's arguments, in the row's own order.
     pub(super) fn foreign_struct_subst(
@@ -314,7 +386,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         dname: Option<IdentId>,
         struct_args: &[TypeId],
     ) -> Vec<(rut_ir::Name, TypeId)> {
-        match dname.and_then(|d| self.ctx.foreign_generics.get(&d)) {
+        match dname.and_then(|d| self.pkg_scope.foreign_generics_of().get(&d)) {
             Some(g) => g
                 .params
                 .iter()
@@ -354,7 +426,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             false,
         )?;
         if args.len() != proj.ptys.len() {
-            self.ctx.err(
+            self.build.err(
                 sp,
                 format!(
                     "call arity: {} args for {} params",
@@ -404,9 +476,9 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
     ) -> TcResult<TypeId> {
         // the receiver IS params[0] (the one-signature law) — and the
         // static spelling passes it as the first argument
-        let takes_self = self.ctx.exported_method_takes_self(
-            self.ctx.foreign_inherents[ih].target,
-            &self.ctx.foreign_inherents[ih].methods[midx],
+        let takes_self = self.types.exported_method_takes_self(
+            self.types.foreign_inherents()[ih].target,
+            &self.types.foreign_inherents()[ih].methods[midx],
         );
         let proj = self.project_foreign_member(
             ih,
@@ -419,7 +491,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             false,
         )?;
         if aregs.len() != proj.ptys.len() {
-            self.ctx.err(
+            self.build.err(
                 sp,
                 format!(
                     "call arity: {} args for {} params",
@@ -431,13 +503,13 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         }
         for (i, t) in arg_tys.iter().enumerate() {
             if !self.widens(*t, proj.ptys[i]) {
-                self.ctx.err(
+                self.build.err(
                     sp,
                     format!(
                         "argument {} is `{}`, `{}` expected",
                         i + 1,
-                        self.ctx.type_name(*t),
-                        self.ctx.type_name(proj.ptys[i])
+                        self.types.name(*t),
+                        self.types.name(proj.ptys[i])
                     ),
                 );
             }
@@ -445,10 +517,15 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         // the v36 intrinsic table: the static (type-qualified) member
         // lowers from the export row's linkage; `Weak::new` and
         // `StackTrace::capture` are the members that arrive here.
-        if self.ctx.foreign_inherents[ih].is_intrinsic {
-            let mname = self.ctx.foreign_inherents[ih].methods[midx].name.id;
-            let owner =
-                dname.unwrap_or_else(|| self.ctx.types.type_at(self_ty.unwrap_or(TY_NIL)).name.id);
+        if self.types.foreign_inherents()[ih].is_intrinsic {
+            let mname = self.types.foreign_inherents()[ih].methods[midx].name.id;
+            let owner = dname.unwrap_or_else(|| {
+                self.types
+                    .table()
+                    .type_at(self_ty.unwrap_or(TY_NIL))
+                    .name
+                    .id
+            });
             let (recv, cargs, cptys) = if takes_self && aregs.len() == proj.ptys.len() {
                 (Some(aregs[0]), &aregs[1..], &proj.ptys[1..])
             } else {
@@ -457,23 +534,32 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             match self.lower_intrinsic_method(owner, mname, recv, cargs, cptys, proj.ret, sp) {
                 Some(r) => return r,
                 None => {
-                    self.ctx.err(
+                    self.build.err(
                         sp,
                         format!(
                             "`{}::{}` has no intrinsic lowering",
-                            self.ctx.type_text(owner),
-                            self.ctx.method_text(owner, mname)
+                            self.pkg_scope.type_text(owner, self.types),
+                            self.pkg_scope.method_text(self.types, owner, mname)
                         ),
                     );
                     return Err(());
                 }
             }
         }
-        // the mirror request carries no interface origins: the owner-side
-        // body request never does (`compile_foreign_method_call`'s rule),
+        // the instantiation ask carries no interface origins: the
+        // owner-side body ask never does (`compile_foreign_method_call`'s
+        // rule),
         // and link keys the ledger on them — minting with origins here
         // would leave the stub unclaimed
-        let fid = proj.mint(self.ctx, vec![]);
+        let fid = proj.mint(
+            self.pkg_scope,
+            self.module(),
+            self.types,
+            self.build,
+            self.names,
+            self.emit,
+            vec![],
+        );
         let dst = if proj.ret == TY_NIL {
             None
         } else {

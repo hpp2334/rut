@@ -56,7 +56,7 @@ fn a_host_dep_collection_problem_surfaces_in_the_graph_diags() {
         .collect();
     assert!(
         texts.iter().any(|t| {
-            t.contains("`myhost`'s `net/mod.rut` is mounted but no `mod net;` declares it")
+            t.contains("`myhost`'s `net/mod.rut` is staged but no `mod net;` declares it")
         }),
         "the collection problem must name the stitched child: {texts:?}"
     );

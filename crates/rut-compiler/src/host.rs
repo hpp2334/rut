@@ -6,8 +6,8 @@
 //! pkg's own compile collects them (`collect`) beside its ordinary
 //! source, and the demand side (the embedder's expected-fns table)
 //! re-reads them off the same module-file map through
-//! [`Compiler::host_rows`](crate::Compiler::host_rows) — the mount paid
-//! the parse once (the mounted-doc law). The
+//! [`Compiler::host_rows`](crate::Compiler::host_rows) — the load paid
+//! the parse once (the parsed-once law). The
 //! compiler-limitation rule holds at the row: every signature must be
 //! concrete over the crossing set, or the row refuses at its own span.
 //!
@@ -17,10 +17,14 @@
 //! `rut_vm::register_async!`.
 
 use crate::filed::InFile;
-use crate::session::files::{ModuleFileSpan, ModuleFiles};
+use crate::pkg::build::Build;
+
+use crate::pkg::state::{FnKey, Inst, TcResult, Types};
+use crate::session::files::{ModuleFileSpan, PkgFiles};
 use rut_ast::lexer::diag::Diag;
 use rut_ast::{Ast, Handle, ItemRef, Linkage, ParamRef, TyRef, Vis};
 use rut_ir::types::{Shape, TypeId, TY_NIL, TY_OPAQUE, TY_U32};
+use rut_ir::IdentId;
 
 use crate::module_tree::{ModuleId, ModuleTree};
 use crate::session::HostRow;
@@ -150,12 +154,7 @@ fn crossing_refusal(fname: &str, tyname: &str) -> String {
 /// reports as such. `?T` renders as `?` + its inner's text (the answer
 /// optionals are the one legal nesting). Every name is a node of `ast`
 /// — the file `file` names — and spells through its own span.
-fn ty_text(
-    files: &ModuleFiles,
-    file: crate::session::files::ModuleFileId,
-    ast: &Ast,
-    t: TyRef,
-) -> String {
+fn ty_text(files: &PkgFiles, file: ModuleId, ast: &Ast, t: TyRef) -> String {
     let spell = |n: rut_ast::Name| files.text(InFile::new(file, n.span)).to_string();
     match t {
         TyRef::Path(h) => {
@@ -192,8 +191,8 @@ fn ty_text(
 /// `(span, message)` refusal; the row is the compile's diagnostic,
 /// never a silent guess.
 pub(crate) fn row_of(
-    files: &ModuleFiles,
-    file: crate::session::files::ModuleFileId,
+    files: &PkgFiles,
+    file: ModuleId,
     ast: &Ast,
     module: &[&str],
     fh: Handle<rut_ast::FnNode>,
@@ -259,15 +258,14 @@ pub(crate) fn row_of(
 /// diagnostics (a non-crossing signature is the row's own refusal,
 /// never a guess-around). The compile lane's read.
 pub(crate) fn collect(
-    files: &ModuleFiles,
-    layout: &ModuleTree,
+    files: &PkgFiles,
+    modules: &ModuleTree,
 ) -> (Vec<(HostRow, ModuleId)>, Vec<Diag>) {
     let mut rows = Vec::new();
     let mut diags = Vec::new();
-    for (i, _) in files.keys().enumerate() {
-        let file = crate::session::files::ModuleFileId(i as u32);
-        let ast = files.ast(file);
-        for it in ast.root().items(ast) {
+    for m in files.modules() {
+        let ast = files.ast(m);
+        for it in files.items(m) {
             let ItemRef::Fn(fh) = it else {
                 continue;
             };
@@ -276,12 +274,9 @@ pub(crate) fn collect(
             if !matches!(fh.get(ast).linkage(), Linkage::Host) {
                 continue;
             }
-            let module = layout
-                .at_file(file)
-                .expect("every module file of the package is a mounted row of its tree");
-            let segments = layout.segments(module);
-            match row_of(files, file, ast, &segments, *fh) {
-                Ok(row) => rows.push((row, module)),
+            let segments = modules.segments(m);
+            match row_of(files, m, ast, &segments, *fh) {
+                Ok(row) => rows.push((row, m)),
                 Err((sp, msg)) => diags.push(files.diag(sp, msg)),
             }
         }
@@ -289,21 +284,121 @@ pub(crate) fn collect(
     (rows, diags)
 }
 
-/// The demand side's read: the host rows of a MOUNTED pkg, off its
+/// The demand side's read: the host rows of a LOADED pkg, off its
 /// module-file map and through the one row-lowering (`row_of`) —
 /// [`crate::Compiler::host_rows`]'s body. A file that did not parse
 /// contributes no rows (the compile's diagnostics are the loud half),
 /// and a non-crossing row is skipped for the same reason.
-pub(crate) fn rows_of(files: &ModuleFiles, layout: &ModuleTree) -> Vec<HostRow> {
-    let broken: std::collections::HashSet<&str> = files.broken_files().collect();
-    collect(files, layout)
+pub(crate) fn rows_of(files: &PkgFiles, modules: &ModuleTree) -> Vec<HostRow> {
+    let broken: std::collections::HashSet<ModuleId> =
+        files.modules().filter(|&m| files.is_broken(m)).collect();
+    collect(files, modules)
         .0
         .into_iter()
-        .filter_map(|(row, module)| {
-            let key = layout.key(module);
-            (!broken.contains(key.as_str())).then_some(row)
-        })
+        .filter_map(|(row, module)| (!broken.contains(&module)).then_some(row))
         .collect()
+}
+
+/// The unit's own host rows, laid. The stages below read the ids and
+/// never a shape.
+pub(crate) struct HostRows {
+    pub(crate) rows: Vec<HostRowEntry>,
+}
+
+/// One laid host row: the row, its RESOLVED `(params, ret)` type ids
+/// (the shapes answered through `shape_ty` once per row), its module,
+/// the host fn's own name, the thunk's fid. (`name` — the registration
+/// name's id — names the thunk's Inst key here in `lay`; the plan's
+/// final entry carries it once a reader asks for it — the workspace
+/// denies a field no one reads.)
+pub(crate) struct HostRowEntry {
+    pub(crate) row: HostRow,
+    pub(crate) sig: (Vec<TypeId>, TypeId),
+    pub(crate) module: ModuleId,
+    /// the host fn's own name, looked up once beside the lay
+    /// (`Interner::lookup`: the parser interned every source identifier)
+    pub(crate) leaf: IdentId,
+    pub(crate) fid: u32,
+}
+
+/// The unit's own host rows: the thunks lay FIRST (the unit's first
+/// fids). THE COMPILE LAW: the rows collect from the same AST the
+/// ordinary decls compile from (the one parse, one grammar). Each row
+/// lays its bodyless thunk (the `HostThunk` inst, `compile_host_thunk`
+/// filling it from the scope's `host_sig` records at the drain) and registers the
+/// wire signature under the interned registration name — the row's own
+/// `full_name`, the scope the bare half of the package key spells. A
+/// non-crossing signature refuses at the row's own span; the pub rows'
+/// export rows lay beside the ordinary export loop in the exports
+/// build.
+pub(crate) fn lay(
+    pkg: &crate::session::Pkg,
+    names: &mut rut_ir::Interner,
+    types: &mut Types<'_>,
+    build: &mut Build,
+) -> TcResult<HostRows> {
+    let (host_rows, host_diags) = collect(&pkg.files, &pkg.modules);
+    // a host refusal extends the ONE list and stops the unit
+    if !host_diags.is_empty() {
+        build.extend_diags(host_diags);
+        return Err(());
+    }
+    // THE ENGINE SCOPE IS THE ENGINE'S: a unit registers its host rows under its own name, and the
+    // reserved name is the engine's registration scope — an unmarked unit bearing it lays no row
+    // there. (The compose door refuses such a tree before any compile; this is the pure compiler's
+    // own half of the law — its marker is the host's assertion.)
+    if !pkg.engine_builtin && !host_rows.is_empty() && crate::session::is_reserved(pkg.spec.pkg()) {
+        build.err(
+            pkg.files.module_file_span(ModuleId::ROOT),
+            crate::pkg::ENGINE_SCOPE_MSG,
+        );
+        return Err(());
+    }
+    let host_scope = pkg.spec.pkg().to_string();
+    let mut rows: Vec<HostRowEntry> = Vec::new();
+    for (row, module) in host_rows {
+        let reg_name: Box<str> = row.full_name(&host_scope).into();
+        // the row resolves ONCE: the shapes answer their type
+        // ids here — idempotent interning, so the call lane's
+        // second resolve lands on the same rows — and the ids are
+        // what the scope's `host_sig` records and every stage below hold
+        let sig = (
+            row.params
+                .iter()
+                .map(|s| types.shape_ty(s, names))
+                .collect(),
+            types.shape_ty(&row.ret, names),
+        );
+        // the sig record rides the emit sink beside the lambda tables:
+        // `compile_host_thunk` (a body-lane compile) reads it, and the
+        // scope is a shared borrow there
+        build.record_host_sig(reg_name.clone(), sig.clone());
+        let id = crate::pkg::state::intern(names, &reg_name); // the host fn's own name: a source identifier, interned by the
+                                                              // parse — a lookup, never a second intern
+        let leaf = crate::pkg::state::lookup_name(names, &row.name)
+            .expect("a host row's fn name is a source identifier — the parse interned it");
+        let inst = Inst::plain(FnKey::HostThunk(rut_ir::Name::new(id, reg_name)));
+        let fresh = build.fid_of(&inst).is_none();
+        let name = crate::pkg::mono::inst_name(&inst);
+        let fid = build.reserve(inst.clone(), &name);
+        if fresh {
+            build.ledger_fn(rut_ir::program::InstFn {
+                owner: pkg.spec.to_string().into(),
+                kind: rut_ir::program::InstFnKind::HostThunk {
+                    name: name.clone().into_boxed_str(),
+                },
+                fid,
+            });
+        }
+        rows.push(HostRowEntry {
+            row,
+            sig,
+            module,
+            leaf,
+            fid,
+        });
+    }
+    Ok(HostRows { rows })
 }
 
 /// One const row as the fold reads it: the f64 bits of a float

@@ -14,7 +14,7 @@ pub(crate) fn compile_await(
     sp: ModuleFileSpan,
 ) -> TcResult<TypeId> {
     if !c.weave.is_woven() {
-        c.ctx.err(sp, "`await` outside an async fn — async/await is the Future-only vocabulary; drive futures from an async body or through a launcher");
+        c.build.err(sp, "`await` outside an async fn — async/await is the Future-only vocabulary; drive futures from an async body or through a launcher");
         return Err(());
     }
     let entry_top = c.code.highest_reg();
@@ -28,27 +28,24 @@ pub(crate) fn compile_await(
     // mints the closed struct, so `await` never asks "which kind" — and
     // nothing else is awaitable (the walls: a user type cannot BE a
     // Future).
-    let elem = match c.ctx.future_elem(t) {
+    let elem = match c.types.future_elem(t) {
         Some(elem) => elem,
         // the quiet-audit law: a poison operand already diagnosed at
         // its own failure — the awaitable verdict on `<err>` stays
         // silent
-        None if c.ctx.ty_is_err(t) => return Err(()),
+        None if c.types.is_err(t) => return Err(()),
         None => {
-            if c.ctx.types.type_at(t).name.id == sym::LAUNCHED_FUTURE_HANDLE {
-                c.ctx.err(sp, "cannot `await` a LaunchedFutureHandle — the receipt is not a Future and cannot be re-launched");
-            } else if matches!(c.ctx.types.kind(t), TyKind::AsyncFrame { .. }) {
-                c.ctx.err(sp, format!(
+            if c.types.table().type_at(t).name.id == sym::LAUNCHED_FUTURE_HANDLE {
+                c.build.err(sp, "cannot `await` a LaunchedFutureHandle — the receipt is not a Future and cannot be re-launched");
+            } else if matches!(c.types.table().kind(t), TyKind::AsyncFrame { .. }) {
+                c.build.err(sp, format!(
                     "`await` needs a `Future<..>` — `{}` is a raw frame type and cannot surface anymore; the call's `Future<T>` is the awaitable",
-                    c.ctx.type_name(t)
+                    c.types.name(t)
                 ));
             } else {
-                c.ctx.err(
+                c.build.err(
                     sp,
-                    format!(
-                        "`await` needs a Future — `{}` is not one",
-                        c.ctx.type_name(t)
-                    ),
+                    format!("`await` needs a Future — `{}` is not one", c.types.name(t)),
                 );
             }
             return Err(());
@@ -72,7 +69,7 @@ pub(crate) fn compile_await(
     // implementer: unwrap `h` (field 0 is the box's payload slot) and
     // type the result with the canonical frame view the await's field
     // ops and the yield dispatch read.
-    let shell_ty = c.ctx.mk_future_frame(elem);
+    let shell_ty = c.types.mk_future_frame(elem);
     let hbox = c.new_reg(TY_OPT_OPAQUE);
     c.emit(
         Op::GetF {
@@ -96,9 +93,9 @@ pub(crate) fn compile_await(
     // the CallI aims at the `Future<elem>` struct's designated yield slot
     // (the struct layout binding — every engine frame over this elem
     // fills it; the vtable dispatches by the cell's own frame type)
-    let fut_inst = c.ctx.mk_future_inst(sym::FUTURE, elem);
+    let fut_inst = c.types.mk_future_inst(sym::FUTURE, elem);
     let yield_slot = c
-        .ctx
+        .types
         .iface_slot(fut_inst, 0)
         .expect("a Future instantiation has exactly one member");
     let ckpt_ty = c.weave.ckpt_ty().expect("checked above");
@@ -250,7 +247,7 @@ pub(crate) fn compile_await(
             dst: ans,
             obj: fut2,
             field: af::ANSWER_FIELD,
-            repr: c.ctx.types.repr_of(ans_ty),
+            repr: c.types.table().repr_of(ans_ty),
         },
         sp_lo,
     );

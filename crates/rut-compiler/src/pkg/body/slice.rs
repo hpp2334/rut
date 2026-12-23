@@ -47,7 +47,7 @@ impl SliceInfo {
 impl<'a, 'b> FnCompiler<'a, 'b> {
     /// Resolve the `Iter` impl for `ty`, if any.
     pub(crate) fn slice_info(&mut self, ty: TypeId) -> Option<SliceInfo> {
-        match self.ctx.types.kind(ty).clone() {
+        match self.types.table().kind(ty).clone() {
             TyKind::Array { elem } => Some(SliceInfo {
                 source: SliceSource::Array,
                 elem,
@@ -142,7 +142,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
     ) -> TcResult<u16> {
         match &info.source {
             SliceSource::Array => {
-                let repr = self.ctx.types.elem_of(info.elem);
+                let repr = self.types.table().elem_of(info.elem);
                 let dst = self.new_reg(info.elem);
                 self.emit(
                     Op::ArrGet {
@@ -184,7 +184,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                 Ok(dst)
             }
             SliceSource::Bytes => {
-                let repr = self.ctx.types.elem_of(TY_U8);
+                let repr = self.types.table().elem_of(TY_U8);
                 let dst = self.new_reg(TY_U8);
                 self.emit(
                     Op::ArrGet {
@@ -214,7 +214,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
     ) -> TcResult<()> {
         match &info.source {
             SliceSource::Array => {
-                let repr = self.ctx.types.elem_of(info.elem);
+                let repr = self.types.table().elem_of(info.elem);
                 self.emit(
                     Op::ArrSet {
                         arr: recv,
@@ -227,7 +227,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                 Ok(())
             }
             SliceSource::Str | SliceSource::Bytes => {
-                self.ctx.err(
+                self.build.err(
                     sp.range(sp.value.lo, sp.value.lo + 1),
                     "`str`/`bytes` are immutable — element assignment is not allowed",
                 );
@@ -270,14 +270,14 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                 match &info.source {
                     SliceSource::Array => {
                         let ft = self.compile_expr(args[0], Some(TY_I32))?;
-                        if ft != TY_I32 {
-                            self.ctx.err(sp, "slice(from, to) takes `i32` bounds");
+                        if ft != TY_I32 && !self.placeholder_mentions(ft) {
+                            self.build.err(sp, "slice(from, to) takes `i32` bounds");
                             return Err(());
                         }
                         let fr = self.code.last_reg();
                         let tt = self.compile_expr(args[1], Some(TY_I32))?;
-                        if tt != TY_I32 {
-                            self.ctx.err(sp, "slice(from, to) takes `i32` bounds");
+                        if tt != TY_I32 && !self.placeholder_mentions(tt) {
+                            self.build.err(sp, "slice(from, to) takes `i32` bounds");
                             return Err(());
                         }
                         let tr = self.code.last_reg();
@@ -312,7 +312,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                         return Ok(Some(rt));
                     }
                     _ => {
-                        self.ctx
+                        self.build
                             .err(sp, "`slice` on this sequence is not supported");
                         return Err(());
                     }
@@ -326,7 +326,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             if matches!(info.source, SliceSource::Array) {
                 if name == sym::PUSH {
                     if args.len() != 1 {
-                        self.ctx.err(
+                        self.build.err(
                             sp,
                             format!(
                                 "`push` takes one argument — `a.push(v)` (got {})",
@@ -339,12 +339,12 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                     let at = self.compile_expr(args[0], Some(info.elem))?;
                     let arg = self.code.last_reg();
                     if !self.widens_val(args[0], at, info.elem) {
-                        self.ctx.err(
-                            self.ctx.at_any(args[0].any()),
+                        self.build.err(
+                            self.at_any(args[0].any()),
                             format!(
                                 "argument 1 is `{}`, `{}` expected",
-                                self.ctx.type_name(at),
-                                self.ctx.type_name(info.elem)
+                                self.types.name(at),
+                                self.types.name(info.elem)
                             ),
                         );
                     }
@@ -366,7 +366,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                 }
                 if name == sym::POP {
                     if !args.is_empty() {
-                        self.ctx
+                        self.build
                             .err(sp, format!("`pop` takes no arguments (got {})", args.len()));
                         return Err(());
                     }

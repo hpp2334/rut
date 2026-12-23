@@ -46,7 +46,7 @@ use crate::fs::{join, normalize, Fs, FsError};
 use crate::program::{MissWhy, MissingDep};
 use crate::run::RunError;
 use rut_compiler::Spec;
-use rut_compiler::{ChildLookup, MidMiss, ModuleMount, ModuleSource, Mounted};
+use rut_compiler::{ChildLookup, MidMiss, ModuleEdges, ModuleSource, StagedPkg};
 
 use super::LoadError;
 
@@ -57,7 +57,7 @@ use super::LoadError;
 /// Where a walked pkg's files live — the pack lane's group reads
 /// dispatch on it: a `Dir` pkg reads from its directory, a `Staged` pkg
 /// from the entries a source-zip url dep mounted in memory. WALK-LOCAL
-/// bookkeeping: it never rides the [`Mounted`] (pure data).
+/// bookkeeping: it never rides the [`StagedPkg`] (pure data).
 #[derive(Clone, Debug)]
 pub(crate) enum Loc {
     Dir,
@@ -73,7 +73,7 @@ pub struct World<'a> {
     depot: &'a dyn Depot,
     /// The mounted pkgs, keyed by mount key — the first-mount-wins
     /// law's table (the packer's reads dispatch on it).
-    pub(crate) pkgs: BTreeMap<Spec, Mounted>,
+    pub(crate) pkgs: BTreeMap<Spec, StagedPkg>,
     /// The NAME claims: a row key whose package mounted under that name
     /// (the root, plain directories, url/registry rows). An
     /// identity-named directory coexists with other contents of its name
@@ -93,7 +93,7 @@ pub struct World<'a> {
     /// read the entry from, already cut). Recorded at the mount door on
     /// the hit; the pack lane carries it to [`super::Packed::origin_of`].
     /// WALK-LOCAL bookkeeping like the locs — never rides the
-    /// [`Mounted`] (pure data).
+    /// [`StagedPkg`] (pure data).
     pub(crate) origins: BTreeMap<String, String>,
 }
 
@@ -164,7 +164,7 @@ impl<'a> World<'a> {
 
     /// Mount a pkg under `spec` — the table keeps the last; the
     /// first-mount-wins law is the CALLERS' (they resolve-check first).
-    fn register(&mut self, spec: Spec, pkg: Mounted) {
+    fn register(&mut self, spec: Spec, pkg: StagedPkg) {
         self.pkgs.insert(spec, pkg);
     }
 }
@@ -473,7 +473,7 @@ fn read_root_module(fs: &dyn Fs, dir: &str) -> Result<Option<(String, String)>, 
 /// children probe beside the root file — inside the package's `src/`
 /// shell.
 ///
-/// The found child's RECORD — what [`ModuleMount`] answers for its mod
+/// The found child's RECORD — what [`ModuleEdges`] answers for its mod
 /// path — is the found key relative to the root file's directory:
 /// `imp.rut`, `m/a/b.rut`, `imp/mod.rut`, the exact file the user
 /// opens. `root_canon` answers the record when the probe key's shape
@@ -488,7 +488,7 @@ pub(crate) fn dir_child_lookup(
     name: &str,
 ) -> Result<ChildLookup, String> {
     // the probe base IS the parent FILE's directory — the one home of
-    // the rule (`ModuleMount::child_dir`) read over the parent's
+    // the rule (`ModuleEdges::child_dir`) read over the parent's
     // root-relative record; a parent outside that directory falls back
     // to its own physical parent
     let root_dir = files.get("").and_then(|f| dir_of(f));
@@ -504,7 +504,7 @@ pub(crate) fn dir_child_lookup(
             });
             match (&root_dir, rel) {
                 (Some(root), Some(rel)) => {
-                    let child = ModuleMount::child_dir(&rel);
+                    let child = ModuleEdges::child_dir(&rel);
                     if child.is_empty() {
                         root.clone()
                     } else {
@@ -626,13 +626,14 @@ fn lib_pkg(
     manifest: &Manifest,
     spec: Spec,
     miss: &mut dyn FnMut(MidMiss),
-) -> Result<Mounted, LoadError> {
+) -> Result<StagedPkg, LoadError> {
     let root_canon = normalize(root_file);
-    let mut files = BTreeMap::new();
-    files.insert(String::new(), root_file.to_string());
-    let mut lookup =
-        |parent: &str, name: &str| dir_child_lookup(fs, dir, &mut files, &root_canon, parent, name);
-    let mods: BTreeMap<String, ModuleSource> = ModuleMount::children(
+    let mut probed = BTreeMap::new();
+    probed.insert(String::new(), root_file.to_string());
+    let mut lookup = |parent: &str, name: &str| {
+        dir_child_lookup(fs, dir, &mut probed, &root_canon, parent, name)
+    };
+    let mods: BTreeMap<String, ModuleSource> = ModuleEdges::children(
         &root_text,
         &root_canon,
         "mod.rut",
@@ -641,17 +642,19 @@ fn lib_pkg(
         miss,
     )
     .map_err(|e| LoadError::law(format!("{dir}: {e}")))?;
-    Ok(Mounted {
+    let mut files = Vec::with_capacity(1 + mods.len());
+    files.push(ModuleSource::root(root_text));
+    files.extend(mods.into_values());
+    Ok(StagedPkg {
         spec,
-        body: root_text,
-        mods,
+        files,
         manifest: manifest.clone(),
-        mounted_by: None,
+        declared_by: None,
         engine_builtin: false,
     })
 }
 
-/// Build a directory's entry [`Mounted`] from its manifest: `src/mod.rut`
+/// Build a directory's entry [`StagedPkg`] from its manifest: `src/mod.rut`
 /// IS the body (the root module); the root's `mod` declarations mount
 /// the child tree — `NAME/mod.rut` beside the declaring file (else the
 /// single-file `NAME.rut`), recursively, cycle-guarded — the tree
@@ -663,7 +666,7 @@ fn load_entry_module(
     manifest: &Manifest,
     spec: Spec,
     miss: &mut dyn FnMut(MidMiss),
-) -> Result<Mounted, LoadError> {
+) -> Result<StagedPkg, LoadError> {
     match read_root_module(fs, dir)? {
         Some((root, root_file)) => lib_pkg(fs, dir, root, &root_file, manifest, spec, miss),
         None => Err(LoadError::law(format!(
@@ -781,7 +784,7 @@ fn resolve_deps(
 /// `name` disagrees with its key is an error naming both. `visiting`
 /// guards cycles; `parent` is the spec of the pkg whose table this is
 /// — the first-mount edge every pkg mounted here records
-/// ([`Mounted::mounted_by`]). Every mounted pkg's manifest and location
+/// ([`StagedPkg::declared_by`]). Every staged pkg's manifest and location
 /// (directory or staged tree) are recorded — the pack lane's group
 /// reads dispatch on them.
 #[allow(clippy::too_many_arguments)] // the walk threads exactly this state
@@ -870,9 +873,9 @@ fn resolve_table(
         let mut dep_pkg = load_entry_module(fs, &dep_dir, &dm, dep_spec.clone(), &mut |m| {
             world.record_mid_edit(m)
         })?;
-        // the first-mount edge: the declaring pkg's spec (diagnostic
-        // data — the uses diagnostic's "pulled by" clause reads it)
-        dep_pkg.mounted_by = Some(parent.clone());
+        // the declaring edge: the declaring pkg's spec (diagnostic
+        // data — the use diagnostic's "declared by" clause reads it)
+        dep_pkg.declared_by = Some(parent.clone());
         world.register(dep_spec.clone(), dep_pkg);
         if !identity_dir {
             world.claims.insert(spec.clone(), dep_spec.clone());
@@ -939,7 +942,7 @@ fn mount_zip_tree(
     let mut root_module = load_entry_module(&fs, &root, &manifest, pkg_spec.clone(), &mut |m| {
         world.record_mid_edit(m)
     })?;
-    root_module.mounted_by = Some(parent.clone());
+    root_module.declared_by = Some(parent.clone());
     world.register(pkg_spec.clone(), root_module);
     world.claims.insert(spec.to_string(), pkg_spec.clone());
     world.locs.insert(pkg_spec.clone(), Loc::Staged);

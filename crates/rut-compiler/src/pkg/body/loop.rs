@@ -1,6 +1,8 @@
 //! Loops and their analysis: `for..of` lowering with its destructure check, and the break-binding scan behind `while`'s fall-through verdict.
 
+use super::slice::{SliceInfo, SliceSource};
 use super::*;
+use crate::pkg::state::TypeComposing;
 
 impl<'a, 'b> FnCompiler<'a, 'b> {
     /// `while (true)` with no `break` bound to THIS loop never falls
@@ -15,7 +17,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
     /// answer their own fn) — so the walk stops at their edges.
     pub(super) fn while_never_falls_through(&self, cond: ExprRef, body: Handle<BlockNode>) -> bool {
         let cond_is_true = match cond {
-            ExprRef::Lit(lh) => matches!(lh.get(self.ctx.ast()).lit, Lit::Bool(true)),
+            ExprRef::Lit(lh) => matches!(lh.get(self.ast()).lit, Lit::Bool(true)),
             _ => false,
         };
         if !cond_is_true {
@@ -33,16 +35,16 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             StmtRef::Break(_) => depth == 0,
             // loops deepen: their breaks bind to them
             StmtRef::While(h) => {
-                self.binds_break_in_expr(ExprRef::Block(h.get(self.ctx.ast()).body), depth + 1)
+                self.binds_break_in_expr(ExprRef::Block(h.get(self.ast()).body), depth + 1)
             }
             StmtRef::ForOf(h) => {
-                self.binds_break_in_expr(ExprRef::Block(h.get(self.ctx.ast()).body), depth + 1)
+                self.binds_break_in_expr(ExprRef::Block(h.get(self.ast()).body), depth + 1)
             }
             StmtRef::ForC(h) => {
-                self.binds_break_in_expr(ExprRef::Block(h.get(self.ctx.ast()).body), depth + 1)
+                self.binds_break_in_expr(ExprRef::Block(h.get(self.ast()).body), depth + 1)
             }
             StmtRef::If(h) => {
-                let n = h.get(self.ctx.ast());
+                let n = h.get(self.ast());
                 if self.binds_break_in_expr(ExprRef::Block(n.then), depth) {
                     return true;
                 }
@@ -55,11 +57,11 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                 }
             }
             StmtRef::When(h) => h
-                .get(self.ctx.ast())
+                .get(self.ast())
                 .arms
                 .iter()
                 .any(|a| self.binds_break_in_arm(*a, depth)),
-            StmtRef::Let(h) => self.binds_break_in_expr(h.get(self.ctx.ast()).init, depth),
+            StmtRef::Let(h) => self.binds_break_in_expr(h.get(self.ast()).init, depth),
             StmtRef::Expr(e) => self.binds_break_in_expr(e, depth),
             _ => false,
         }
@@ -74,12 +76,12 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
     fn binds_break_in_expr(&self, node: ExprRef, depth: u32) -> bool {
         match node {
             ExprRef::Block(bh) => {
-                let n = bh.get(self.ctx.ast());
+                let n = bh.get(self.ast());
                 n.stmts.iter().any(|s| self.binds_break_stmt(*s, depth))
                     || n.tail.is_some_and(|t| self.binds_break_in_expr(t, depth))
             }
             ExprRef::WhenExpr(h) => h
-                .get(self.ctx.ast())
+                .get(self.ast())
                 .arms
                 .iter()
                 .any(|a| self.binds_break_in_arm(*a, depth)),
@@ -88,7 +90,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             // blocks). `else if` links are if STATEMENTS — the statement
             // walk resumes through them
             ExprRef::If(h) => {
-                let n = h.get(self.ctx.ast());
+                let n = h.get(self.ast());
                 if self.binds_break_in_expr(ExprRef::Block(n.then), depth) {
                     return true;
                 }
@@ -105,7 +107,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
     }
 
     fn binds_break_in_arm(&self, arm: Handle<WhenArmNode>, depth: u32) -> bool {
-        self.binds_break_in_expr(arm.get(self.ctx.ast()).body, depth)
+        self.binds_break_in_expr(arm.get(self.ast()).body, depth)
     }
 
     /// The for-of header's destructure pattern: the element must be a
@@ -121,18 +123,23 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         let Some(names) = destructure else {
             return Ok(());
         };
-        let TyKind::Struct { fields } = self.ctx.types.kind(elem).clone() else {
-            self.ctx.err(
+        // the check's placeholder world: destructuring a `#<param>`
+        // element defers to the instantiating compile
+        if self.placeholder_mentions(elem) {
+            return Ok(());
+        }
+        let TyKind::Struct { fields } = self.types.table().kind(elem).clone() else {
+            self.build.err(
                 sp,
                 format!(
                     "for-of destructuring needs a tuple element — got `{}`",
-                    self.ctx.type_name(elem)
+                    self.types.name(elem)
                 ),
             );
             return Err(());
         };
         if fields.len() != names.len() {
-            self.ctx.err(
+            self.build.err(
                 sp,
                 format!(
                     "the pattern binds {} names but the element tuple has {} fields",
@@ -151,7 +158,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         h: Handle<WhileNode>,
         sp: ModuleFileSpan,
     ) -> TcResult<()> {
-        let WhileNode { cond, body, .. } = h.get(self.ctx.ast()).clone();
+        let WhileNode { cond, body, .. } = h.get(self.ast()).clone();
         // Loops keep the conservative rule — the condition can
         // be false on the first test, so the body's returns
         // stay inside it — EXCEPT the `while (true)` scan-loop:
@@ -196,7 +203,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             update,
             body,
             ..
-        } = h.get(self.ctx.ast()).clone();
+        } = h.get(self.ast()).clone();
         let var_sp = var;
         // loops never terminate (see `While`)
         let saved = self.flow.terminated();
@@ -207,7 +214,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         // update/body assignment to the var is an error
         let t = self.compile_expr(init, None)?;
         let reg = self.code.last_reg();
-        self.bind_local(self.ctx.ir_name(var_sp), reg, t, false, Vec::new(), sp);
+        self.bind_local(self.ir_name(var_sp), reg, t, false, Vec::new(), sp);
         let l_head = self.new_label();
         let l_body = self.new_label();
         let l_end = self.new_label();
@@ -249,17 +256,17 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         // its own failure — the sequence verdict on `<err>` stays
         // silent (the loop cannot lower; the loop var poisons for the
         // body, its uses read the failed-let silence)
-        if self.ctx.ty_is_err(it) {
+        if self.types.is_err(it) {
             return Err(());
         }
         // a map sequence yields the entry pair `(K, V)`: ONE
         // `MapEntries` snapshot into a fresh `[(K, V)]` register, then
         // the ordinary array loop below (puts/removes in the body never
         // touch the snapshot; birth order is the table's).
-        if let TyKind::Map { key, val } = *self.ctx.types.kind(it) {
-            let elem = self.ctx.mk_tuple(vec![key, val]);
+        if let TyKind::Map { key, val } = *self.types.table().kind(it) {
+            let elem = TypeComposing::tuple(vec![key, val]).intern(self.types, self.names);
             self.check_for_of_destructure(destructure.as_deref(), elem, sp)?;
-            let entries_ty = self.ctx.mk_array(elem);
+            let entries_ty = TypeComposing::array(elem).intern(self.types, self.names);
             let entries = self.new_reg(entries_ty);
             self.emit(
                 Op::MapEntries {
@@ -278,12 +285,16 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         // drives its own iteration through ordinary member calls)
         let info = match self.slice_info(it) {
             Some(info) => info,
+            None if self.placeholder_head(it) => SliceInfo {
+                source: SliceSource::Array,
+                elem: it,
+            },
             None => {
-                self.ctx.err(
+                self.build.err(
                     sp,
                     format!(
                         "`for (let .. of ..)` needs a sequence — `{}` is not one",
-                        self.ctx.type_name(it)
+                        self.types.name(it)
                     ),
                 );
                 return Err(());
@@ -298,7 +309,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         self.emit(Op::ConstRaw { dst: idx, bits: 0 }, sp);
         // the sugar law: the loop var is ONE variable reassigned per
         // iteration. When a closure site captures it, the binding is
-        // cell-backed: the hidden cell mints ONCE here (null-seeded —
+        // cell-backed: the hidden cell mints ONCE here (nil-initial,
         // the per-iteration store precedes any read), every iteration
         // stores into it, reads go through the accessor, and captures
         // pool the cell — the fused form behaves exactly like the
@@ -309,7 +320,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         if destructure.is_none() && self.captures.is_captured(var) {
             let cty = self
                 .captures
-                .mint_cell(self.ctx, self.ctx.ir_name(var_sp), elem_ty);
+                .mint_cell(self.types, self.ir_name(var_sp), elem_ty);
             let crec = self.new_reg(cty);
             let null = self.new_reg(elem_ty);
             self.emit(Op::ConstRaw { dst: null, bits: 0 }, sp);
@@ -359,10 +370,18 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         let var_reg = self.emit_slice_get(iter_reg, idx, &info, sp)?;
         let bound = match destructure.as_deref() {
             Some(names) => {
-                let TyKind::Struct { fields } = self.ctx.types.kind(elem_ty).clone() else {
-                    unreachable!("check_for_of_destructure admitted the tuple")
-                };
-                self.bind_tuple_fields(var_reg, &fields, names, is_const, sp);
+                if self.placeholder_mentions(elem_ty) {
+                    for n in names {
+                        let r = self.new_reg(elem_ty);
+                        self.bind_local(self.ir_name(*n), r, elem_ty, is_const, Vec::new(), sp);
+                        self.env.set_union_sym(n.ident, None);
+                    }
+                } else {
+                    let TyKind::Struct { fields } = self.types.table().kind(elem_ty).clone() else {
+                        unreachable!("check_for_of_destructure admitted the tuple")
+                    };
+                    self.bind_tuple_fields(var_reg, &fields, names, is_const, sp);
+                }
                 names.len()
             }
             None => {
@@ -372,7 +391,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                         // binding's register holds the cell, stable across
                         // iterations). The per-iteration element store is
                         // machinery, never gated by `const`.
-                        let repr = self.ctx.types.repr_of(elem_ty);
+                        let repr = self.types.table().repr_of(elem_ty);
                         self.emit(
                             Op::SetF {
                                 obj: cell_reg,
@@ -382,8 +401,8 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                             },
                             sp,
                         );
-                        self.scope.bind_cell(
-                            self.ctx.ir_name(var_sp),
+                        self.fn_scope.bind_cell(
+                            self.ir_name(var_sp),
                             cell_reg,
                             elem_ty,
                             is_const,
@@ -392,8 +411,8 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                         );
                     }
                     None => {
-                        self.scope.bind(
-                            self.ctx.ir_name(var_sp),
+                        self.fn_scope.bind(
+                            self.ir_name(var_sp),
                             var_reg,
                             elem_ty,
                             is_const,
@@ -407,7 +426,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         self.flow.push_loop(l_cont, l_end);
         self.compile_block(body)?;
         self.flow.pop_loop();
-        self.scope.unbind(bound);
+        self.fn_scope.unbind(bound);
         self.bind(l_cont);
         let one = self.new_reg(TY_I32);
         self.emit(Op::ConstRaw { dst: one, bits: 1 }, sp);

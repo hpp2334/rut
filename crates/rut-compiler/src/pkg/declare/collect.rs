@@ -4,22 +4,35 @@
 //! instantiation is `pkg::resolve::inst`.
 
 use super::*;
+use crate::graph::Emitter;
+use crate::pkg::scope::NameKind;
+use crate::pkg::scope::PkgScope;
+use crate::pkg::state::{TyEmitter, Types};
 use rut_ir::program::IfaceDesc;
+use rut_ir::Interner;
 
-impl<'a> Ctx<'a> {
+impl PkgScope<'_> {
     // ---- collection ----
 
-    pub(crate) fn collect(&mut self, uses: &UseIndex) {
+    pub(crate) fn collect(
+        &mut self,
+        names: &mut Interner,
+        emit: &mut Emitter<'_>,
+        types: &mut Types,
+        build: &mut Build,
+    ) {
         // pass 0: the use rows — `use_sites`, and the ONE-NAME
         // REGISTRY's use claims — recorded BEFORE anything resolves (a
         // pass-1b field type may name a used generic, and the per-file
         // gate reads these rows). Each row is keyed by the file whose
         // `use` wrote it — the SAME rows, in the same order, the use
         // index bound from (`used` rides the index's own fill). The
-        // rows' positions and files were minted in the ONE per-file use
-        // walk (`index_uses`); collect reads the records.
-        for row in uses.source_leaves() {
-            self.cur_mod = row.file;
+        // leaves were resolved once, in the graph; collect reads the
+        // records.
+        let use_leaves: Vec<_> = self.use_index().source_leaves().cloned().collect();
+        for row in &use_leaves {
+            let m = row.file;
+            let files = self.files();
             // THE ONE-NAME LAW: the use leaf claims its file-scope
             // name in the one registry — a SECOND spelling of the
             // same name in the SAME file (a decl of any kind, or
@@ -27,33 +40,44 @@ impl<'a> Ctx<'a> {
             // including twice within one list) errors at the second
             // registration, citing the first. `use a::{x}; use
             // a::{y}` is fine: the NAME is the rule, not the package.
-            self.claim_one_name(row.name, NameKind::Use, row.span, Some(row.head.clone()));
+            self.claim_one_name(
+                m,
+                build,
+                row.name(files),
+                NameKind::Use,
+                row.span,
+                Some(row.node.get(files).path[0]),
+            );
             // record what the module wrote — the binding gate for
             // used modules' exports (used, never ambient). The binding is per
             // FILE — each name records the module whose file bound it
             // (a flat package records one module, `""`, and gates
             // exactly as before).
-            let sites = self.use_sites.entry(row.name.ident).or_default();
-            if !sites.contains(&self.cur_mod) {
-                sites.push(self.cur_mod);
-            }
+            self.record_use_site(row.name(files).ident, row.file);
         }
         // pass 1a: declare types (enums, structs, ifaces,
         // aliases) and the `mod NAME;` file edges, so every name is in
         // scope before any field/signature is resolved. Each arm
         // claims its file-scope name in the one-name registry first —
-        // and each file's decls resolve in THEIR module (the walk's).
-        for (i, _) in self.files.keys().enumerate() {
-            self.enter(ModuleFileId(i as u32));
-            let ast = self.ast();
-            for it in ast.root().items(ast).to_vec() {
+        // and each file's decls resolve in THEIR module (the loop's
+        // own `m`).
+        for m in self.files().modules() {
+            let ast = self.ast(m);
+            for &it in self.files().items(m) {
                 match it {
                     ItemRef::ModDecl(h) => {
                         // the `mod NAME;` file edge binds a file-scope name
-                        // like any decl (the loader mounts the body; the
+                        // like any decl (the loader stages the body; the
                         // name is the edge's)
                         let d = h.get(ast);
-                        self.claim_one_name(d.name, NameKind::Mod, self.at_any(it.any()), None);
+                        self.claim_one_name(
+                            m,
+                            build,
+                            d.name,
+                            NameKind::Mod,
+                            self.at_any(m, it.any()),
+                            None,
+                        );
                     }
                     ItemRef::Enum(h) => {
                         let d = h.get(ast);
@@ -65,16 +89,18 @@ impl<'a> Ctx<'a> {
                                 MemberRef::Error(_) => None,
                             })
                             .collect();
-                        self.collect_enum(it, d.vis(), d.name, &members)
+                        self.collect_enum(m, types, build, it, d.vis(), d.name, &members)
                     }
                     ItemRef::Struct(h) => {
                         let d = h.get(ast).clone();
                         // THE INTRINSIC PACKAGE GATE — a struct the engine
                         // implements is legal only in the engine package.
                         if d.linkage() == Linkage::Intrinsic {
-                            self.gate_intrinsic_pkg(self.at_any(it.any()));
+                            self.gate_intrinsic_pkg(build, self.at_any(m, it.any()));
                         }
                         self.declare_data(
+                            m,
+                            build,
                             it,
                             d.vis(),
                             d.name,
@@ -82,24 +108,34 @@ impl<'a> Ctx<'a> {
                             &d.requires,
                             &d.impls,
                             &d.methods,
+                            types,
                         );
                     }
                     ItemRef::Interface(h) => {
                         let d = h.get(ast).clone();
-                        self.declare_iface(it, d.vis(), d.name, &d.generics, &d.methods)
+                        self.declare_iface(
+                            m,
+                            types,
+                            build,
+                            it,
+                            d.vis(),
+                            d.name,
+                            &d.generics,
+                            &d.methods,
+                        )
                     }
-                    ItemRef::Alias(h) => self.declare_alias(it, h.get(ast)),
+                    ItemRef::Alias(h) => self.declare_alias(m, build, it, h.get(ast)),
                     ItemRef::Primitive(h) => {
                         let d = h.get(ast);
                         let pname = d.name.ident;
-                        let plabel = self.spelling(d.name).to_string();
+                        let plabel = self.spelling(m, d.name).to_string();
                         // THE INTRINSIC PACKAGE GATE — a boot primitive is
                         // the engine's; the grammar's one spelling is
                         // `intrinsic primitive`.
-                        if self.gate_intrinsic_pkg(self.at_any(it.any())) {
+                        if self.gate_intrinsic_pkg(build, self.at_any(m, it.any())) {
                             if !rut_ir::primitives::is_boot_primitive(pname) {
-                                self.err(
-                                    self.name_at(d.name),
+                                build.err(
+                                    self.name_at(m, d.name),
                                     format!(
                                         "`{plabel}` is not a boot primitive — the primitive set is `str`/`bytes`/`opaque`/`map` and the numeric widths"
                                     ),
@@ -111,19 +147,19 @@ impl<'a> Ctx<'a> {
                                 // vocabulary, never a user knob)
                                 if pname == sym::MAP {
                                     if d.generics.len() != 2 {
-                                        self.err(
-                                            self.at_any(it.any()),
+                                        build.err(
+                                            self.at_any(m, it.any()),
                                             "`map` takes exactly two type parameters (`map<K, V>`)",
                                         );
                                     }
                                 } else if !d.generics.is_empty() {
-                                    self.err(
-                                        self.at_any(it.any()),
+                                    build.err(
+                                        self.at_any(m, it.any()),
                                         format!("`{plabel}` takes no type parameters"),
                                     );
                                 }
-                                for m in &d.members {
-                                    let MethodRef::Method(mh) = *m else {
+                                for mm in &d.members {
+                                    let MethodRef::Method(mh) = *mm else {
                                         continue;
                                     };
                                     let mname = mh.get(ast).name;
@@ -131,11 +167,11 @@ impl<'a> Ctx<'a> {
                                         pname,
                                         mname.ident,
                                     ) {
-                                        self.err(
-                                            self.at(mh),
+                                        build.err(
+                                            self.at(m, mh),
                                             format!(
                                                 "`{plabel}::{}(..)` has no lowering — a primitive member must be one the compiler implements",
-                                                self.spelling(mname)
+                                                self.spelling(m, mname)
                                             ),
                                         );
                                     }
@@ -152,15 +188,14 @@ impl<'a> Ctx<'a> {
         // field types & trait signatures — with the names declared,
         // self/forward/mutual references are legal (recursive
         // shapes). One file at a time.
-        for (i, _) in self.files.keys().enumerate() {
-            self.enter(ModuleFileId(i as u32));
-            let ast = self.ast();
-            for it in ast.root().items(ast).to_vec() {
+        for m in self.files().modules() {
+            let ast = self.ast(m);
+            for &it in self.files().items(m) {
                 if let ItemRef::Alias(h) = it {
-                    self.validate_alias(h.get(ast).name.ident);
+                    types.validate_alias(build, self, names, emit, h.get(ast).name.ident);
                 }
             }
-            for it in ast.root().items(ast).to_vec() {
+            for &it in self.files().items(m) {
                 let data_decl: Option<(rut_ast::Name, Vec<FieldRef>)> = match it {
                     ItemRef::Struct(h) => {
                         let d = h.get(ast);
@@ -180,9 +215,9 @@ impl<'a> Ctx<'a> {
                         .map(|d| !d.generics.is_empty())
                         .unwrap_or(false);
                     if is_generic {
-                        self.resolve_template_fields(nid, &fields);
+                        self.resolve_template_fields(m, names, emit, types, build, nid, &fields);
                     } else {
-                        self.resolve_data_fields(nid, &fields);
+                        self.resolve_data_fields(m, names, emit, types, build, nid, &fields);
                     }
                 }
                 if let ItemRef::Interface(h) = it {
@@ -190,21 +225,21 @@ impl<'a> Ctx<'a> {
                         let d = h.get(ast);
                         (d.name, d.methods.clone())
                     };
-                    self.resolve_iface_sigs(it, name, &methods)
+                    self.resolve_iface_sigs(m, names, emit, types, build, it, name, &methods)
                 }
             }
         }
         // pass 2: data-body members, fns, consts — each decl's
         // member signatures resolve in ITS module (the filed node's
-        // own file, entered here)
-        for (name, d) in self.datas.clone() {
-            self.enter(d.node.file);
-            self.validate_data_members(name, &d);
+        // own file, the loop's `m`)
+        let decls: Vec<(IdentId, DataDecl)> = self.datas_iter().collect();
+        for (name, d) in decls {
+            let m = d.node.file;
+            self.validate_data_members(m, names, emit, types, build, name, &d);
         }
-        for (i, _) in self.files.keys().enumerate() {
-            self.enter(ModuleFileId(i as u32));
-            let ast = self.ast();
-            for it in ast.root().items(ast).to_vec() {
+        for m in self.files().modules() {
+            let ast = self.ast(m);
+            for &it in self.files().items(m) {
                 match it {
                     ItemRef::Fn(fh) => {
                         let f = fh.get(ast).clone();
@@ -217,12 +252,12 @@ impl<'a> Ctx<'a> {
                         // implicit "bodyless in the prelude" lane is gone.
                         match f.linkage() {
                             Linkage::Intrinsic => {
-                                self.gate_intrinsic_pkg(self.at(fh));
+                                self.gate_intrinsic_pkg(build, self.at(m, fh));
                             }
                             Linkage::Host => {}
                             Linkage::Plain if f.body.is_none() => {
-                                self.err(
-                                self.at(fh),
+                                build.err(
+                                self.at(m, fh),
                                 "a bodyless fn is the engine's — declare it `intrinsic`, or spell a body",
                             );
                             }
@@ -234,15 +269,22 @@ impl<'a> Ctx<'a> {
                         // call or no call — the marker refusal's shape. The
                         // weave's one-refusal-per-fn order is kept.
                         if f.is_async() && !f.generics.is_empty() {
-                            self.err(
-                            self.at(fh),
+                            build.err(
+                            self.at(m, fh),
                             "generic async fns are not woven in this build (v1: monomorphic async fns)",
                         );
                         }
                         // THE ONE-NAME LAW, same file: the fn claims its
                         // file-scope name (the flat fn↔fn duplicate law's
                         // same-file half is the registry now).
-                        if self.claim_one_name(f.name, NameKind::Fn, self.at_any(it.any()), None) {
+                        if self.claim_one_name(
+                            m,
+                            build,
+                            f.name,
+                            NameKind::Fn,
+                            self.at_any(m, it.any()),
+                            None,
+                        ) {
                             // THE CONSERVATIVE CROSS-MODULE GATE: two fns
                             // of one name in DIFFERENT modules still
                             // refuse — the compile keys (`FnKey::Free`,
@@ -252,40 +294,36 @@ impl<'a> Ctx<'a> {
                             // share one compiled body. Same-file pairs
                             // never reach here (the claim above reported
                             // them).
-                            if self.fn_index.iter().any(|n| n.id == f.name.ident) {
+                            if self.fn_decl(f.name.ident).is_some() {
                                 let msg = match self
-                                    .fn_nodes
-                                    .iter()
+                                    .fn_nodes_iter()
                                     .find(|(n, _)| n.id == f.name.ident)
                                 {
                                     Some((_, node))
-                                        if self.mod_of(node.span(self.files)) != self.cur_mod =>
+                                        if self.mod_of(node.span(self.files())) != m =>
                                     {
-                                        let home = self.mod_of(node.span(self.files));
+                                        let home = self.mod_of(node.span(self.files()));
                                         format!(
                                         "duplicate fn `{}` — already declared in module `{}` ({})",
-                                        self.spelling(f.name),
-                                        self.mods.key(home),
-                                        self.mods.display(home)
+                                        self.spelling(m, f.name),
+                                        self.modules().key(home),
+                                        self.modules().display(home)
                                     )
                                     }
                                     _ => {
-                                        format!("duplicate fn `{}`", self.spelling(f.name))
+                                        format!("duplicate fn `{}`", self.spelling(m, f.name))
                                     }
                                 };
-                                self.err(self.at_any(it.any()), msg);
+                                build.err(self.at_any(m, it.any()), msg);
                             }
                         }
-                        let fname = self.ir_name(f.name);
-                        self.fn_index.push(fname.clone());
-                        self.fn_nodes
-                            .push((fname.clone(), InFile::new(self.cur_file(), fh)));
+                        let fname = self.ir_name(m, f.name);
+
+                        self.record_fn(fname.clone(), InFile::new(m, fh));
                         // `offer fn` — the host-callable surface;
                         // signature checked against the crossing rule below
                         if f.is_offer() {
-                            self.offers.push(fname.clone());
-                            self.offer_nodes
-                                .push((fname, InFile::new(self.cur_file(), fh)));
+                            self.record_offer(fname, InFile::new(m, fh));
                         }
                         // a host row is an ordinary DECL but never this
                         // lane's export: its own compile lays the row's
@@ -294,7 +332,6 @@ impl<'a> Ctx<'a> {
                         // so `exports` carries none
                         if is_pub && f.linkage() != Linkage::Host {
                             // name recorded; the func id binds at finalize
-                            self.exports.push((self.ir_name(f.name), u32::MAX));
                         }
                     }
                     ItemRef::ModuleConst(h) => {
@@ -303,15 +340,17 @@ impl<'a> Ctx<'a> {
                         // file-scope name. Cross-module const↔let needs no
                         // gate: the const lane resolves per file (`const_in`).
                         self.claim_one_name(
+                            m,
+                            build,
                             d.name,
                             NameKind::ModuleConst,
-                            self.at_any(it.any()),
+                            self.at_any(m, it.any()),
                             None,
                         );
-                        self.module_consts.push((
-                            self.ir_name(d.name),
-                            d.ty.map(|t| InFile::new(self.cur_file(), t)),
-                            InFile::new(self.cur_file(), d.init),
+                        self.record_module_const((
+                            self.ir_name(m, d.name),
+                            d.ty.map(|t| InFile::new(m, t)),
+                            InFile::new(m, d.init),
                             d.vis(),
                         ));
                     }
@@ -326,11 +365,11 @@ impl<'a> Ctx<'a> {
     /// GRANTS THE PRIVILEGE: the gate reads `engine_builtin`, never the
     /// spec string. The message keeps the name users know (`builtin`).
     /// `true` = the spelling is legal here.
-    fn gate_intrinsic_pkg(&mut self, sp: ModuleFileSpan) -> bool {
-        if self.engine_builtin {
+    fn gate_intrinsic_pkg(&mut self, build: &mut Build, sp: ModuleFileSpan) -> bool {
+        if self.engine_builtin() {
             return true;
         }
-        self.err(
+        build.err(
             sp,
             format!(
                 "`intrinsic` is the engine package's linkage — only `{}` may spell it",
@@ -340,8 +379,8 @@ impl<'a> Ctx<'a> {
         false
     }
 
-    /// THE ONE-NAME LAW (per file): claim `(cur_mod, name)` for
-    /// `kind`. The FIRST spelling claims; the SECOND registration
+    /// THE ONE-NAME LAW (per file): claim `(m, name)` for `kind`.
+    /// The FIRST spelling claims; the SECOND registration
     /// errors at its own span, citing the first — the use-citation
     /// shape when the first binder is a `use` leaf (`` `use
     /// head::{ x }` already binds it in this file ``), the decl shape
@@ -352,69 +391,87 @@ impl<'a> Ctx<'a> {
     /// name was taken; the caller skips its decl.
     fn claim_one_name(
         &mut self,
+        m: ModuleId,
+        build: &mut Build,
         src: rut_ast::Name,
         kind: NameKind,
         sp: ModuleFileSpan,
-        head: Option<String>,
+        head: Option<rut_ast::Name>,
     ) -> bool {
         let name = src.ident;
         // the `__builtin_*` namespace law first: a compiler-internal
         // word never claims a surface name outside the engine tree
-        if let Some(msg) = self.builtin_spelling_err(src) {
-            self.err(sp, msg);
+        if let Some(msg) = self.builtin_spelling_err(m, src) {
+            build.err(sp, msg);
             return false;
         }
-        let key = (self.cur_mod, name);
-        if let Some((prev_kind, _, prev_head)) = self.one_name.get(&key).cloned() {
+        let key = (m, name);
+        if let Some((prev_kind, _, prev_head)) = self.one_name_at(key) {
             let msg = match prev_kind {
                 NameKind::Use => {
-                    let head = prev_head.unwrap_or_default();
+                    // the head's own span: a name of THIS file's tree
+                    // (the registry is per file — the key's module), so
+                    // the citation slices its file's own text
+                    let head = prev_head
+                        .map(|h| self.text(InFile::new(m, h.span)).to_string())
+                        .unwrap_or_default();
                     format!(
                         "duplicate name `{}` — `use {}::{{ {} }}` ({}) already binds it in this file",
-                        self.spelling(src),
+                        self.spelling(m, src),
                         head,
-                        self.spelling(src),
-                        self.mods.display(self.cur_mod),
+                        self.spelling(m, src),
+                        self.modules().display(m),
                     )
                 }
                 prev => format!(
                     "duplicate name `{}` — the {} already declares it in this file",
-                    self.spelling(src),
+                    self.spelling(m, src),
                     prev.word(),
                 ),
             };
-            self.err(sp, msg);
+            build.err(sp, msg);
             return false;
         }
-        self.one_name.insert(key, (kind, sp, head));
+        self.record_one_name(key, (kind, sp, head));
         true
     }
 
     /// The type declare sites' one-name sequence: the same-file law
     /// FIRST (a second same-file spelling errors at its own span,
     /// citing the first — a `use`-bound name cites the use), then the
-    /// conservative cross-module gate ([`Ctx::type_declared_elsewhere`]
+    /// conservative cross-module gate ([`PkgScope::type_declared_elsewhere`]
     /// — the name-keyed type tables keep the retired program-wide
     /// refusal), and only then the registry claim, so a conservatively
     /// refused decl never claims the name (a later same-file spelling
     /// cites what actually exists). `false` = the caller skips its
     /// decl.
-    fn claim_type_name(&mut self, src: rut_ast::Name, kind: NameKind, sp: ModuleFileSpan) -> bool {
+    fn claim_type_name(
+        &mut self,
+        m: ModuleId,
+        build: &mut Build,
+        src: rut_ast::Name,
+        kind: NameKind,
+        sp: ModuleFileSpan,
+    ) -> bool {
         let name = src.ident;
-        let key = (self.cur_mod, name);
-        if self.one_name.contains_key(&key) {
-            self.claim_one_name(src, kind, sp, None);
+        let key = (m, name);
+        if self.one_name_has(key) {
+            self.claim_one_name(m, build, src, kind, sp, None);
             return false;
         }
-        if self.type_declared_elsewhere(name) {
-            self.err(sp, self.dup_type_msg(name));
+        if self.type_declared_elsewhere(m, name) {
+            build.err(sp, self.dup_type_msg(name));
             return false;
         }
-        self.claim_one_name(src, kind, sp, None)
+        self.claim_one_name(m, build, src, kind, sp, None)
     }
 
+    #[allow(clippy::too_many_arguments)] // the arity IS the pass's shape — plumbing, not an API to nest
     pub(crate) fn collect_enum(
         &mut self,
+        m: ModuleId,
+        types: &mut Types,
+        build: &mut Build,
         node: ItemRef,
         _vis: Vis,
         name: rut_ast::Name,
@@ -422,34 +479,35 @@ impl<'a> Ctx<'a> {
     ) {
         let src = name;
         let name = name.ident;
-        let sp = self.at_any(node.any());
-        if !self.claim_type_name(src, NameKind::Enum, sp) {
+        let sp = self.at_any(m, node.any());
+        if !self.claim_type_name(m, build, src, NameKind::Enum, sp) {
             return;
         }
         // member values: sequential from 0 — each member's label is its
         // own source spelling (the AST name in hand)
-        let member_names: Vec<rut_ir::Name> = members.iter().map(|m| self.ir_name(*m)).collect();
+        let member_names: Vec<rut_ir::Name> =
+            members.iter().map(|mm| self.ir_name(m, *mm)).collect();
         let vals: Vec<(rut_ir::Name, i64)> = member_names
             .iter()
             .cloned()
             .enumerate()
-            .map(|(i, m)| (m, i as i64))
+            .map(|(i, mm)| (mm, i as i64))
             .collect();
-        let ty = self.types.intern(RutType {
-            name: self.ir_name(src),
+        let ty = types.intern_row(RutType {
+            name: self.ir_name(m, src),
             inst: None,
             kind: TyKind::Enum { members: vals },
         });
-        self.enums.push((
+        self.record_enum(
             name,
             EnumDecl {
-                name: self.ir_name(src),
+                name: self.ir_name(m, src),
                 ty,
                 members: member_names,
-                node: InFile::new(self.cur_file(), node),
+                node: InFile::new(m, node),
                 vis: _vis,
             },
-        ));
+        );
     }
 
     /// Pass 1a — intern a struct placeholder and register its name.
@@ -458,6 +516,8 @@ impl<'a> Ctx<'a> {
     #[allow(clippy::too_many_arguments)] // the arity IS the pass's shape — plumbing, not an API to nest
     pub(crate) fn declare_data(
         &mut self,
+        m: ModuleId,
+        build: &mut Build,
         node: ItemRef,
         _vis: Vis,
         name: rut_ast::Name,
@@ -465,59 +525,57 @@ impl<'a> Ctx<'a> {
         requires: &[(rut_ast::Name, TyRef)],
         impls: &[TyRef],
         methods: &[MethodRef],
+        types: &mut Types,
     ) {
         let src = name;
         let name = name.ident;
-        let sp = self.at_any(node.any());
-        if !self.claim_type_name(src, NameKind::Struct, sp) {
+        let sp = self.at_any(m, node.any());
+        if !self.claim_type_name(m, build, src, NameKind::Struct, sp) {
             return;
         }
         // the instantiation ledger's owner anchor: this decl's bodies
         // live in this unit — every decl's origin IS its module (no
         // source crosses a boundary)
-        self.decl_owner.insert(name, self.own_spec.clone());
+        self.record_decl_owner(name, self.own_spec().clone());
         // generic records stay a template (empty fields) until instantiated;
         // `Box<T>` and monomorphization enter at `mk_data_inst`
-        let placeholder = self.types.intern(RutType {
-            name: self.ir_name(src),
+        let placeholder = types.intern_row(RutType {
+            name: self.ir_name(m, src),
             inst: None,
             kind: TyKind::Struct { fields: vec![] },
         });
         let mut mths: Vec<(rut_ir::Name, InFile<Handle<MethodDeclNode>>)> = Vec::new();
-        for m in methods {
-            let MethodRef::Method(mh) = *m else {
+        for meth in methods {
+            let MethodRef::Method(mh) = *meth else {
                 continue;
             };
             mths.push((
-                self.ir_name(mh.get(self.ast()).name),
-                InFile::new(self.cur_file(), mh),
+                self.ir_name(m, mh.get(self.ast(m)).name),
+                InFile::new(m, mh),
             ));
         }
-        let node = InFile::new(self.cur_file(), node);
+        let node = InFile::new(m, node);
         let linkage = self.data_linkage(node);
-        self.datas.push((
+        self.record_data(
             name,
             DataDecl {
-                name: self.ir_name(src),
+                name: self.ir_name(m, src),
                 ty: placeholder,
                 node,
                 fields: vec![],
                 methods: mths,
-                generics: generics.iter().map(|g| self.ir_name(*g)).collect(),
+                generics: generics.iter().map(|g| self.ir_name(m, *g)).collect(),
                 requires: requires
                     .iter()
-                    .map(|(g, t)| (self.ir_name(*g), InFile::new(self.cur_file(), *t)))
+                    .map(|(g, t)| (self.ir_name(m, *g), InFile::new(m, *t)))
                     .collect(),
                 impls: Vec::new(),
                 impls_cross: Vec::new(),
-                impl_nodes: impls
-                    .iter()
-                    .map(|t| InFile::new(self.cur_file(), *t))
-                    .collect(),
+                impl_nodes: impls.iter().map(|t| InFile::new(m, *t)).collect(),
                 vis: _vis,
                 linkage,
             },
-        ));
+        );
     }
 
     /// The declaration's linkage, read off its AST slot — an
@@ -525,35 +583,8 @@ impl<'a> Ctx<'a> {
     /// slot is FILED; the read goes through its own file's tree.
     fn data_linkage(&self, node: InFile<ItemRef>) -> Linkage {
         match node.value {
-            ItemRef::Struct(h) => h.get(self.ast()).linkage(),
+            ItemRef::Struct(h) => h.get(self.ast(node.file)).linkage(),
             _ => Linkage::Plain,
-        }
-    }
-
-    /// The hidden-layout law's one synthesized field: an intrinsic
-    /// struct carries exactly one private `opaque` slot at index 0; the
-    /// AST and the source show no field (the engine mints by type name +
-    /// this slot).
-    pub(crate) fn intrinsic_hidden_field(&mut self) -> FieldInfo {
-        FieldInfo {
-            name: self.mint("h"),
-            ty: TY_OPAQUE,
-            vis: FieldVis::Private,
-            is_const: false,
-        }
-    }
-
-    /// The AST member dial → the descriptor row's spelling
-    /// ([`rut_ir::types::FieldVis`]; rut-ir has no AST dep, so the
-    /// row carries this enum and the conversion lives at this
-    /// boundary). A struct member keeps the dial and defaults
-    /// `Private`.
-    pub(crate) fn field_vis_of(fvis: Option<Vis>) -> FieldVis {
-        match fvis {
-            Some(Vis::Pub) => FieldVis::Pub,
-            Some(Vis::Pkg) => FieldVis::Pkg,
-            Some(Vis::Super) => FieldVis::Super,
-            Some(Vis::Self_) | None => FieldVis::Private,
         }
     }
 
@@ -564,72 +595,97 @@ impl<'a> Ctx<'a> {
     /// the placeholders, without the declaring body in sight. The
     /// concrete instantiations still enter at `mk_data_inst`, which
     /// re-reads the declaration under the caller's substitution.
-    pub(crate) fn resolve_template_fields(&mut self, name: IdentId, fields: &[FieldRef]) {
-        let Some(idx) = self.datas.iter().position(|(n, _)| *n == name) else {
+    #[allow(clippy::too_many_arguments)] // the interner and emitter doors are plumbing, not an API to nest
+    pub(crate) fn resolve_template_fields(
+        &mut self,
+        m: ModuleId,
+        names: &mut Interner,
+        emit: &mut Emitter<'_>,
+        types: &mut Types,
+        build: &mut Build,
+        name: IdentId,
+        fields: &[FieldRef],
+    ) {
+        let Some(idx) = self.datas_of().iter().position(|(n, _)| *n == name) else {
             return;
         };
-        let ty = self.datas[idx].1.ty;
-        let linkage = self.data_linkage(self.datas[idx].1.node);
-        let generics = self.datas[idx].1.generics.clone();
+        let ty = self.datas_of()[idx].1.ty;
+        let linkage = self.data_linkage(self.datas_of()[idx].1.node);
+        let generics = self.datas_of()[idx].1.generics.clone();
         let env: Vec<(rut_ir::Name, TypeId)> = generics
             .iter()
             .cloned()
-            .map(|p| (p.clone(), self.param_placeholder(p)))
+            .map(|p| {
+                (
+                    p.clone(),
+                    types.param_placeholder(self.datas_of()[idx].1.node.map(|r| r.any()), p),
+                )
+            })
             .collect();
         let mut resolved: Vec<FieldInfo> = Vec::new();
         for f in fields {
             let FieldRef::Field(fh) = *f else {
                 continue;
             };
-            let fd = fh.get(self.ast());
-            let fty = self.resolve_sig_ty(fd.ty, &env, Some(ty));
+            let fd = fh.get(self.ast(m));
+            let fty = types.resolve(build, self, names, emit, m, fd.ty, &env, Some(ty));
             resolved.push(FieldInfo {
-                name: rut_ir::Name::new(fd.name.ident, self.spelling(fd.name)),
+                name: rut_ir::Name::new(fd.name.ident, self.spelling(m, fd.name)),
                 ty: fty,
-                vis: Self::field_vis_of(fd.vis()),
+                vis: field_vis_of(fd.vis()),
                 is_const: fd.is_const(),
             });
         }
         if linkage == Linkage::Intrinsic {
-            resolved.push(self.intrinsic_hidden_field());
+            resolved.push(types.intrinsic_hidden_field(names));
         }
-        self.types.row_mut(ty).kind = TyKind::Struct { fields: resolved };
+        types.row_mut(ty).kind = TyKind::Struct { fields: resolved };
     }
 
     /// Pass 1b — resolve a declared record's field types, stamp the payload
     /// layout, and fill the `DataDecl`'s field list.
-    pub(crate) fn resolve_data_fields(&mut self, name: IdentId, fields: &[FieldRef]) {
-        let Some(idx) = self.datas.iter().position(|(n, _)| *n == name) else {
+    #[allow(clippy::too_many_arguments)] // the interner and emitter doors are plumbing, not an API to nest
+    pub(crate) fn resolve_data_fields(
+        &mut self,
+        m: ModuleId,
+        names: &mut Interner,
+        emit: &mut Emitter<'_>,
+        types: &mut Types,
+        build: &mut Build,
+        name: IdentId,
+        fields: &[FieldRef],
+    ) {
+        let Some(idx) = self.datas_of().iter().position(|(n, _)| *n == name) else {
             return;
         };
-        let placeholder = self.datas[idx].1.ty;
-        let linkage = self.data_linkage(self.datas[idx].1.node);
+        let placeholder = self.datas_of()[idx].1.ty;
+        let linkage = self.data_linkage(self.datas_of()[idx].1.node);
         let mut resolved: Vec<FieldInfo> = Vec::new();
         for f in fields {
             let FieldRef::Field(fh) = *f else {
                 continue;
             };
-            let fd = fh.get(self.ast());
+            let fd = fh.get(self.ast(m));
             if fd.is_static() {
-                self.err(
-                    self.at(fh),
+                build.err(
+                    self.at(m, fh),
                     "`static` fields do not exist — there is no mutable module state; thread state explicitly or hold it in an `opaque` container the host passes back",
                 );
             }
-            let fty = self.resolve_sig_ty(fd.ty, &[], Some(placeholder));
+            let fty = types.resolve(build, self, names, emit, m, fd.ty, &[], Some(placeholder));
             resolved.push(FieldInfo {
-                name: rut_ir::Name::new(fd.name.ident, self.spelling(fd.name)),
+                name: rut_ir::Name::new(fd.name.ident, self.spelling(m, fd.name)),
                 ty: fty,
-                vis: Self::field_vis_of(fd.vis()),
+                vis: field_vis_of(fd.vis()),
                 is_const: fd.is_const(),
             });
         }
         if linkage == Linkage::Intrinsic {
-            resolved.push(self.intrinsic_hidden_field());
+            resolved.push(types.intrinsic_hidden_field(names));
         }
         // publish the resolved field table on the descriptor (the literal
         // gate reads field visibility, never a kind)
-        self.types.row_mut(placeholder).kind = TyKind::Struct {
+        types.row_mut(placeholder).kind = TyKind::Struct {
             fields: resolved.clone(),
         };
 
@@ -639,23 +695,23 @@ impl<'a> Ctx<'a> {
             let FieldRef::Field(fh) = *f else {
                 continue;
             };
-            let fd = fh.get(self.ast());
+            let fd = fh.get(self.ast(m));
             let fty = resolved
                 .iter()
                 .find(|x| x.name.id == fd.name.ident)
                 .map(|x| x.ty)
                 .unwrap_or(TY_I32);
             flds.push((
-                self.ir_name(fd.name),
+                self.ir_name(m, fd.name),
                 fty,
-                fd.init.map(|e| InFile::new(self.cur_file(), e)),
+                fd.init.map(|e| InFile::new(m, e)),
                 fd.vis(),
             ));
         }
         if linkage == Linkage::Intrinsic {
-            flds.push((self.mint("h"), TY_OPAQUE, None, None));
+            flds.push((crate::pkg::state::mint(names, "h"), TY_OPAQUE, None, None));
         }
-        self.datas[idx].1.fields = flds;
+        self.set_data_fields(idx, flds);
     }
 
     /// Pass 1a — register a `type X = A;` / `type X = A | B;` alias,
@@ -666,25 +722,34 @@ impl<'a> Ctx<'a> {
     /// enum/data/trait declare sites. The
     /// target validates in pass 1b (`validate_alias`), so forward
     /// references are legal.
-    pub(crate) fn declare_alias(&mut self, node: ItemRef, h: &AliasNode) {
+    pub(crate) fn declare_alias(
+        &mut self,
+        m: ModuleId,
+        build: &mut Build,
+        node: ItemRef,
+        h: &AliasNode,
+    ) {
         let d = h;
-        let sp = self.at_any(node.any());
-        if !self.claim_type_name(d.name, NameKind::Alias, sp) {
+        let sp = self.at_any(m, node.any());
+        if !self.claim_type_name(m, build, d.name, NameKind::Alias, sp) {
             return;
         }
-        self.aliases.push(AliasDecl {
-            name: self.ir_name(d.name),
-            node: InFile::new(self.cur_file(), node),
-            target: InFile::new(self.cur_file(), d.target),
-            resolved: None,
+        self.record_alias(AliasDecl {
+            name: self.ir_name(m, d.name),
+            node: InFile::new(m, node),
+            target: InFile::new(m, d.target),
             vis: d.vis(),
         });
     }
 
     /// Pass 1a — reserve the trait's id and register its name; signatures
     /// are resolved in pass 1b, once every type name is in scope.
+    #[allow(clippy::too_many_arguments)] // the arity IS the pass's shape — plumbing, not an API to nest
     pub(crate) fn declare_iface(
         &mut self,
+        m: ModuleId,
+        types: &mut Types,
+        build: &mut Build,
         node: ItemRef,
         vis: Vis,
         name: rut_ast::Name,
@@ -693,14 +758,14 @@ impl<'a> Ctx<'a> {
     ) {
         let src = name;
         let name = name.ident;
-        let sp = self.at_any(node.any());
-        if !self.claim_type_name(src, NameKind::Interface, sp) {
+        let sp = self.at_any(m, node.any());
+        if !self.claim_type_name(m, build, src, NameKind::Interface, sp) {
             return;
         }
         let id = if generics.is_empty() {
-            let id = self.ifaces.len() as u32;
-            self.ifaces.push(IfaceDesc {
-                name: self.ir_name(src),
+            let id = types.ifaces().len() as u32;
+            types.push_iface(IfaceDesc {
+                name: self.ir_name(m, src),
                 base: name,
                 args: vec![],
                 generics: 0,
@@ -712,35 +777,41 @@ impl<'a> Ctx<'a> {
             // one per type-argument list
             u32::MAX
         };
-        self.iface_decls.push((
+        self.record_iface_decl(
             name,
             IfaceDeclInfo {
-                name: self.ir_name(src),
+                name: self.ir_name(m, src),
                 id,
-                node: InFile::new(self.cur_file(), node),
-                generics: generics.iter().map(|g| self.ir_name(*g)).collect(),
+                node: InFile::new(m, node),
+                generics: generics.iter().map(|g| self.ir_name(m, *g)).collect(),
                 vis,
             },
-        ));
+        );
     }
 
     /// Pass 1b — resolve a declared trait's method signatures.
+    #[allow(clippy::too_many_arguments)]
     pub(crate) fn resolve_iface_sigs(
         &mut self,
+        m: ModuleId,
+        names: &mut Interner,
+        emit: &mut Emitter<'_>,
+        types: &mut Types,
+        build: &mut Build,
         _node: ItemRef,
         name: rut_ast::Name,
         methods: &[MethodRef],
     ) {
         let name_id = name.ident;
-        let Some(id) = self.iface_id_of(name_id) else {
+        let Some(id) = types.find_iface(self, name_id) else {
             return;
         };
         let mut tms = Vec::new();
-        for m in methods {
-            let MethodRef::Method(mh) = *m else {
+        for meth in methods {
+            let MethodRef::Method(mh) = *meth else {
                 continue;
             };
-            let md = mh.get(self.ast());
+            let md = mh.get(self.ast(m));
             let mut ptys = Vec::new();
             for (i, p) in md.params.iter().enumerate() {
                 match *p {
@@ -748,21 +819,31 @@ impl<'a> Ctx<'a> {
                         // the receiver IS params[0] (the one-signature
                         // law): an interface member's receiver is the
                         // interface's own object type
-                        ptys.push(self.mk_iface_obj(id));
+                        ptys.push(
+                            crate::pkg::state::TypeComposing::iface_obj(id).intern(types, names),
+                        );
                     }
                     ParamRef::SelfParam(_) => {
-                        self.err(self.at_any(p.any()), "`self` must be the first parameter");
+                        build.err(
+                            self.at_any(m, p.any()),
+                            "`self` must be the first parameter",
+                        );
                     }
-                    ParamRef::Param(ph) if ph.get(self.ast()).ty.is_some() => {
+                    ParamRef::Param(ph) if ph.get(self.ast(m)).ty.is_some() => {
                         ptys.push(self.resolve_iface_sig_ty(
-                            ph.get(self.ast()).ty.expect("checked"),
+                            types,
+                            build,
+                            names,
+                            emit,
+                            m,
+                            ph.get(self.ast(m)).ty.expect("checked"),
                             id,
                             &[],
                         ));
                     }
                     ParamRef::Param(_) => {
-                        self.err(
-                            self.at_any(p.any()),
+                        build.err(
+                            self.at_any(m, p.any()),
                             "interface method parameters need types",
                         );
                         ptys.push(TY_I32);
@@ -770,7 +851,9 @@ impl<'a> Ctx<'a> {
                     ParamRef::Error(_) => ptys.push(TY_I32),
                 }
             }
-            let rty = md.ret.map(|r| self.resolve_iface_sig_ty(r, id, &[]));
+            let rty = md
+                .ret
+                .map(|r| self.resolve_iface_sig_ty(types, build, names, emit, m, r, id, &[]));
             tms.push((md.name, ptys, rty, md.is_async()));
         }
         // trait methods take `self` — except engine-contract
@@ -779,7 +862,7 @@ impl<'a> Ctx<'a> {
         // receiver member's params[0] is the interface's object type, the
         // one shape every call site lowers (the receiver is argv[0]).
         let mut desc = IfaceDesc {
-            name: self.ir_name(name),
+            name: self.ir_name(m, name),
             base: name_id,
             args: vec![],
             generics: 0,
@@ -787,19 +870,26 @@ impl<'a> Ctx<'a> {
         };
         for (mname, ptys, rty, is_async) in tms {
             desc.methods.push(rut_ir::program::IfaceMethod {
-                name: self.ir_name(mname),
+                name: self.ir_name(m, mname),
                 params: ptys,
                 ret: rty.unwrap_or(TY_NIL),
                 is_async,
             });
         }
-        self.ifaces[id as usize] = desc;
+        types.set_iface(id, desc);
     }
 
     /// Resolve a trait-method signature type under `env`: a bare
-    /// `Self` is the trait's object type.
+    /// `Self` is the trait's object type. `m` is the module the
+    /// annotation was written in.
+    #[allow(clippy::too_many_arguments)] // the interner and emitter doors are plumbing, not an API to nest
     pub(crate) fn resolve_iface_sig_ty(
-        &mut self,
+        &self,
+        types: &mut Types,
+        build: &mut Build,
+        names: &mut Interner,
+        ask: &mut dyn TyEmitter,
+        m: ModuleId,
         node: TyRef,
         iface_id: u32,
         env: &[(rut_ir::Name, TypeId)],
@@ -808,7 +898,7 @@ impl<'a> Ctx<'a> {
         // structural depth (`(?Self, ?E)` — the rut-json batch phase 1,
         // gap 2's signature half); the impl side resolves against its
         // concrete target through resolve_sig_ty
-        let tobj = self.mk_iface_obj(iface_id);
-        self.resolve_sig_ty_deep(node, env, Some(tobj))
+        let tobj = crate::pkg::state::TypeComposing::iface_obj(iface_id).intern(types, names);
+        types.resolve_sig_ty_deep(build, self, names, ask, m, node, env, Some(tobj))
     }
 }

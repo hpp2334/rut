@@ -1,5 +1,5 @@
 //! THE MARKER GRANTS EVERY PRIVILEGE, through the public `Compiler`
-//! door. The pure compiler cannot see bytes — [`Mounted::engine_builtin`]
+//! door. The pure compiler cannot see bytes — [`StagedPkg::engine_builtin`]
 //! is the host's assertion there — so the pins stage the same body twice:
 //! once bearing the marker, once an ordinary package that merely carries
 //! the reserved name. The unmarked tree may spell no `intrinsic` and
@@ -8,21 +8,18 @@
 //! door is where a staged `builtin`'s BYTES are verified; that refusal is
 //! the driver's half of the law.)
 
-use std::collections::BTreeMap;
-
-use rut_compiler::{Compiler, Manifest, Mounted, Spec};
+use rut_compiler::{Compiler, Manifest, ModuleSource, Spec, StagedPkg};
 
 fn spec(name: &str, hash: u64) -> Spec {
     Spec::of(name, hash).expect("a package name")
 }
 
-fn mounted(name: &str, hash: u64, body: &str, engine: bool) -> Mounted {
-    Mounted {
+fn staged(name: &str, hash: u64, body: &str, engine: bool) -> StagedPkg {
+    StagedPkg {
         spec: spec(name, hash),
-        body: body.to_string(),
-        mods: BTreeMap::new(),
+        files: vec![ModuleSource::root(body.to_string())],
         manifest: Manifest::lib(name, &[]),
-        mounted_by: None,
+        declared_by: None,
         engine_builtin: engine,
     }
 }
@@ -36,7 +33,7 @@ const ENGINE_SCOPE_MSG: &str =
 fn an_unmarked_tree_named_builtin_may_not_spell_intrinsic() {
     let spec = spec("builtin", 7);
     let mut compiler = Compiler::new();
-    compiler.mount(mounted(
+    compiler.load(staged(
         "builtin",
         7,
         "pub intrinsic fn probe() -> i64;\n",
@@ -60,7 +57,7 @@ fn an_unmarked_tree_named_builtin_may_not_spell_intrinsic() {
 fn the_marked_tree_spells_intrinsic() {
     let spec = spec("builtin", 7);
     let mut compiler = Compiler::new();
-    compiler.mount(mounted(
+    compiler.load(staged(
         "builtin",
         7,
         "pub intrinsic fn probe() -> i64;\n",
@@ -78,12 +75,7 @@ fn the_marked_tree_spells_intrinsic() {
 fn an_unmarked_tree_named_builtin_registers_no_row_under_the_engine_scope() {
     let spec = spec("builtin", 7);
     let mut compiler = Compiler::new();
-    compiler.mount(mounted(
-        "builtin",
-        7,
-        "pub host fn probe() -> i64;\n",
-        false,
-    ));
+    compiler.load(staged("builtin", 7, "pub host fn probe() -> i64;\n", false));
     let out = compiler.compile(&spec);
     assert!(
         out.diags.iter().any(|d| d.msg == ENGINE_SCOPE_MSG),
@@ -96,7 +88,7 @@ fn an_unmarked_tree_named_builtin_registers_no_row_under_the_engine_scope() {
 fn an_ordinary_package_registers_its_rows() {
     let spec = spec("pkg", 7);
     let mut compiler = Compiler::new();
-    compiler.mount(mounted("pkg", 7, "pub host fn probe() -> i64;\n", false));
+    compiler.load(staged("pkg", 7, "pub host fn probe() -> i64;\n", false));
     let out = compiler.compile(&spec);
     assert!(
         out.diags.iter().all(|d| d.msg != ENGINE_SCOPE_MSG),
@@ -109,7 +101,7 @@ fn an_ordinary_package_registers_its_rows() {
 fn the_marked_tree_may_register_under_the_engine_scope() {
     let spec = spec("builtin", 7);
     let mut compiler = Compiler::new();
-    compiler.mount(mounted("builtin", 7, "pub host fn probe() -> i64;\n", true));
+    compiler.load(staged("builtin", 7, "pub host fn probe() -> i64;\n", true));
     let out = compiler.compile(&spec);
     assert!(
         out.diags.iter().all(|d| d.msg != ENGINE_SCOPE_MSG),

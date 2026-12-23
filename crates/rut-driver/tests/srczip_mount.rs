@@ -89,15 +89,13 @@ fn source_zip_mounts_children_by_declaration_with_vis() {
     let program = rut_driver::Bundle::parse(&zip).expect("the tree mounts");
     let tree = &program.pkgs()[0];
     assert_eq!(tree.children().len(), 3);
-    let math = tree.children().get("math").expect("the single-file child");
+    let children = tree.children();
+    let math = children.get("math").expect("the single-file child");
     assert_eq!(math.vis, Vis::Pub);
     assert_eq!(math.file, "math.rut");
-    let imp = tree.children().get("imp").expect("the private child");
+    let imp = children.get("imp").expect("the private child");
     assert_eq!(imp.vis, Vis::Self_);
-    let layout = tree
-        .children()
-        .get("layout")
-        .expect("the directory-form child");
+    let layout = children.get("layout").expect("the directory-form child");
     assert_eq!(layout.file, "layout/mod.rut");
 }
 

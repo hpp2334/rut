@@ -22,7 +22,6 @@ fn boot_table_carries_the_err_row_then_the_opt_lanes() {
     // exactly `BOOT_LEN` rows
     let block = t.blocks[0].as_ref().expect("boot block mounted");
     assert_eq!(block.rows.len() as u32, BOOT_LEN);
-    assert!(!block.seed);
 }
 
 /// The one-lane table: `opt_row` is the ONE home of "`?elem`'s boot
@@ -203,43 +202,70 @@ fn use_block_registers_one_block_per_scope() {
     assert_eq!(t.intern(row(&mut names, "fresh")), TypeId::pack(1, 0));
 }
 
-/// intern's dedup skips seed blocks: a recompile request's staged rows
-/// resolve (the requester's ids must read during the reseed) but never
-/// absorb a fresh equal row — the row mints into the own block, and
-/// the link claim unifies the pair.
+/// The crossing door: owned rows land at their `(scope, local)`
+/// address; an anonymous row is re-minted in the receiver's own block
+/// and every row placed with it is rewritten through the translation.
+/// A block the receiver already holds grows only when the held rows
+/// are a prefix of the arriving ones.
 #[test]
-fn intern_skips_seed_blocks() {
-    fn row(names: &mut Interner, n: &str) -> RutType {
+fn take_in_crosses_rows_and_remints_anonymous_rows() {
+    fn row(names: &mut Interner, n: &str, kind: TyKind) -> RutType {
         RutType {
             name: Name::new(names.intern(n), n),
             inst: None,
-            kind: TyKind::Opt { elem: TY_U64 },
+            kind,
         }
     }
     let mut names = Interner::new();
     let mut t = TypeTable::new_module(3);
-    // the requester's staged rows land as seed blocks
-    t.use_seed_rows(vec![(
-        5,
-        vec![row(&mut names, "req_a"), row(&mut names, "req_b")],
+    let anon_named = names.intern("?u64");
+    let opt = RutType {
+        name: Name::new(rut_ir::sym::OPT, "?u64"),
+        inst: None,
+        kind: TyKind::Opt { elem: TY_U64 },
+    };
+    let wrap = RutType {
+        name: Name::new(names.intern("Wrap"), "Wrap"),
+        inst: None,
+        kind: TyKind::Struct {
+            fields: vec![FieldInfo {
+                name: Name::new(anon_named, "x"),
+                ty: TypeId::pack(5, 1),
+                vis: FieldVis::Pub,
+                is_const: false,
+            }],
+        },
+    };
+    let trans = t.take_in(vec![(5, vec![wrap, opt.clone()])]);
+    // the anonymous row moved into the receiver's own block
+    let new_anon = TypeId::pack(3, 0);
+    assert_eq!(trans.get(&TypeId::pack(5, 1)), Some(&new_anon));
+    assert_eq!(t.kind(new_anon), &TyKind::Opt { elem: TY_U64 });
+    // the owned row stayed at its address, its field rewritten
+    let wrap = t.type_at(TypeId::pack(5, 0));
+    match &wrap.kind {
+        TyKind::Struct { fields } => assert_eq!(fields[0].ty, new_anon),
+        _ => panic!("expected a struct row"),
+    }
+    // the old anonymous address is a nil shell, not a second copy
+    assert_eq!(t.kind(TypeId::pack(5, 1)), &TyKind::Nil);
+    // a prefix of the arriving rows appends; an equal re-mount is a no-op
+    let owned =
+        |names: &mut Interner, n: &str| row(names, n, TyKind::Prim(rut_ir::types::PrimTy::I32));
+    t.take_in(vec![(6, vec![owned(&mut names, "a")])]);
+    assert_eq!(t.blocks[6].as_ref().unwrap().rows.len(), 1);
+    t.take_in(vec![(
+        6,
+        vec![owned(&mut names, "a"), owned(&mut names, "b")],
     )]);
-    let seed = t.blocks[5].as_ref().expect("seed block mounted");
-    assert!(seed.seed, "staged rows mount as seeds");
-    // the seed rows resolve through this table
+    assert_eq!(t.blocks[6].as_ref().unwrap().rows.len(), 2);
+    // `intern` sees the crossed anonymous row in the own block now
     assert_eq!(
-        t.type_at(TypeId::pack(5, 0)).name.id,
-        names.lookup("req_a").unwrap()
+        t.intern(RutType {
+            name: Name::new(rut_ir::sym::OPT, "?u64"),
+            inst: None,
+            kind: TyKind::Opt { elem: TY_U64 },
+        }),
+        new_anon
     );
-    assert_eq!(
-        t.type_at(TypeId::pack(5, 1)).name.id,
-        names.lookup("req_b").unwrap()
-    );
-    // an equal row does NOT dedup onto the seed — it mints into the own block
-    let again = t.intern(row(&mut names, "req_b"));
-    assert_eq!(again, TypeId::pack(3, 0), "the seed block is skipped");
-    assert_eq!(t.blocks[3].as_ref().unwrap().rows.len(), 1);
-    // a NON-seed mounted block still dedups
-    t.use_block(vec![(6, vec![row(&mut names, "used_a")])]);
-    assert!(!t.blocks[6].as_ref().unwrap().seed);
-    assert_eq!(t.intern(row(&mut names, "used_a")), TypeId::pack(6, 0));
 }

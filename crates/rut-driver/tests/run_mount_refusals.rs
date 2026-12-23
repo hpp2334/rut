@@ -1,5 +1,5 @@
 //! The run chain's mount refusals — a `use` head nothing offered
-//! resolves (the closure check carries the resolver's NoModule text,
+//! resolves (the program check carries the resolver's NoModule text,
 //! pointing at the consumer manifest's `deps` table), and the two
 //! builder doors that refuse a malformed text loudly at the door (the
 //! compose lane's name door names `Pkg::builder`; the root door names
@@ -19,7 +19,7 @@ fn bare(src: &str) -> rut_driver::Bundle {
 
 #[test]
 fn missing_module_names_the_manifest() {
-    // the closure check: `use missing::thing;` on a world that offers
+    // the program check: `use missing::thing;` on a world that offers
     // nothing else refuses at `.compile()` — the resolver's NoModule
     // text, pointing at the consumer manifest's `deps` table
     let err = rut_driver::Session::builder()
@@ -28,7 +28,7 @@ fn missing_module_names_the_manifest() {
         .compile()
         .expect_err("an unresolved use head refuses the run");
     let RunError { msg } = err;
-    assert!(msg.contains("no module with that name is mounted"), "{msg}");
+    assert!(msg.contains("no package of that name is loaded"), "{msg}");
     assert!(msg.contains("missing"), "{msg}");
     assert!(msg.contains("`rut.jsonc` `deps`"), "{msg}");
 }

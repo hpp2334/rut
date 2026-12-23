@@ -5,6 +5,7 @@
 use crate::pkg::body::*;
 use crate::pkg::resolve::MemberSrc;
 use crate::pkg::state::TcResult;
+use crate::pkg::state::TypeComposing;
 
 impl<'a, 'b> FnCompiler<'a, 'b> {
     /// A STATIC member call on a bound type parameter's concrete type —
@@ -26,29 +27,27 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         expected: Option<TypeId>,
         sp: ModuleFileSpan,
     ) -> TcResult<TypeId> {
-        // the carried-member law first: a REQUESTER-CARRIED concrete
+        // the carried-member law first: a carried concrete
         // type (an owner-anchored mirror body over a consumer's type)
         // binds through the bound's descriptor — the mirror's ledger
         // row names the type's HOME unit, link unifies it with the
-        // real body. The TEMPLATE window (v22) rides the same shape:
-        // the concrete is a `#<param>` placeholder row, whose member
-        // the descriptor names and the resolution MINTS A STUB for —
-        // the wire's TemplateRow records it, the link-side
-        // materialization resolves it against the concrete argument's
-        // own surface.
-        // the owner's OWN instantiation may dedup onto a seed-carried
+        // real body. The generic-body check (Law 4) rides the same
+        // shape: the concrete is the body's own `#<param>` placeholder
+        // row, whose member the descriptor names and the resolution
+        // MINTS A STUB for — into the check's scratch sink, for its
+        // own type-checking; it dies with the scratch.
+        // an owner's OWN instantiation may dedup onto a carried
         // row (the attach's structural dedup) before any value use
         // registered it — force the inst row first, so the carried test
         // never misfires on the unit's own struct
-        self.ctx.ensure_local_inst_row(concrete);
-        let is_template_row = self.ctx.is_template_param(concrete);
-        if is_template_row || self.ctx.type_is_carried(concrete) {
+        let is_template_row = self.types.is_own_placeholder(concrete) && self.env.binds(concrete);
+        if is_template_row || self.types.type_is_carried(self.pkg_scope, concrete) {
             let Some(ifaces) = iface_id else {
-                self.ctx.err(
+                self.build.err(
                     sp,
                     format!(
                         "`{}` is carried from another unit and names no interface bound here",
-                        self.ctx.type_name(concrete)
+                        self.types.name(concrete)
                     ),
                 );
                 return Err(());
@@ -58,7 +57,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             // the receiver IS params[0] (the one-signature law) — and
             // the static spelling passes it as the FIRST argument
             if args.len() != ptys.len() {
-                self.ctx.err(
+                self.build.err(
                     sp,
                     format!("call arity: {} args for {} params", args.len(), ptys.len()),
                 );
@@ -68,22 +67,23 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             for (i, a) in args.iter().enumerate() {
                 let t = self.compile_expr(*a, Some(ptys[i]))?;
                 if !self.widens_val(*a, t, ptys[i]) {
-                    self.ctx.err(
-                        self.ctx.at_any(a.any()),
+                    self.build.err(
+                        self.at_any(a.any()),
                         format!(
                             "argument {} is `{}`, `{}` expected",
                             i + 1,
-                            self.ctx.type_name(t),
-                            self.ctx.type_name(ptys[i])
+                            self.types.name(t),
+                            self.types.name(ptys[i])
                         ),
                     );
                 }
                 aregs.push(self.code.last_reg());
             }
             let fid = if is_template_row {
-                self.ctx.mint_member_stub(
+                self.build.mint_member_stub(
+                    self.types,
                     concrete,
-                    rut_ir::Name::new(name, self.ctx.spelling(name_sp)),
+                    rut_ir::Name::new(name, self.spelling(name_sp)),
                     ptys,
                     ret_ty,
                 )
@@ -110,40 +110,62 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             }
             return Ok(ret_ty);
         }
-        let Some(member) = self.ctx.find_inherent_member(concrete, name) else {
-            self.ctx.err(
+        let Some(member) = self
+            .types
+            .find_inherent_member(self.pkg_scope, concrete, name)
+        else {
+            self.build.err(
                 sp,
                 format!(
                     "`{}` has no static member `{}`",
-                    self.ctx.type_name(concrete),
-                    self.ctx.spelling(name_sp)
+                    self.types.name(concrete),
+                    self.spelling(name_sp)
                 ),
             );
             return Err(());
         };
         match member {
             crate::pkg::resolve::MemberSrc::Local { node, env, data } => {
-                let md = node.get(self.ctx.files).clone();
+                let md = node.get(self.pkg_scope.files()).clone();
                 // the method's signature resolves in ITS own file (the
                 // impl's decl scope — this lane may reach a member of
-                // another module). The env is handed to the `Ctx` door
-                // explicitly; nothing swaps (BC5)
-                let saved_mod = self.ctx.cur_mod;
-                self.ctx.enter(node.file);
-                let mut ptys = Vec::new();
-                for p in md.params.iter() {
-                    match self.ctx.param_ty(*p) {
-                        Some(t) => ptys.push(self.ctx.resolve_sig_ty(t, &env, Some(concrete))),
-                        _ => ptys.push(TY_I32),
+                // another module); the window names it
+                let (ptys, ret_ty) = self.in_module(node.file, |this| {
+                    let mut ptys = Vec::new();
+                    for p in md.params.iter() {
+                        match this.param_ty(*p) {
+                            Some(t) => ptys.push(this.types.resolve(
+                                this.build,
+                                this.pkg_scope,
+                                this.names,
+                                this.emit,
+                                node.file,
+                                t,
+                                &env,
+                                Some(concrete),
+                            )),
+                            _ => ptys.push(TY_I32),
+                        }
                     }
-                }
-                let ret_ty = md
-                    .ret
-                    .map(|r| self.ctx.resolve_sig_ty(r, &env, Some(concrete)))
-                    .unwrap_or(TY_NIL);
-                self.ctx.cur_mod = saved_mod;
+                    let ret_ty = md
+                        .ret
+                        .map(|r| {
+                            this.types.resolve(
+                                this.build,
+                                this.pkg_scope,
+                                this.names,
+                                this.emit,
+                                node.file,
+                                r,
+                                &env,
+                                Some(concrete),
+                            )
+                        })
+                        .unwrap_or(TY_NIL);
+                    (ptys, ret_ty)
+                });
                 if args.len() != ptys.len() {
-                    self.ctx.err(
+                    self.build.err(
                         sp,
                         format!("call arity: {} args for {} params", args.len(), ptys.len()),
                     );
@@ -153,13 +175,13 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                 for (i, a) in args.iter().enumerate() {
                     let t = self.compile_expr(*a, Some(ptys[i]))?;
                     if !self.widens_val(*a, t, ptys[i]) {
-                        self.ctx.err(
-                            self.ctx.at_any(a.any()),
+                        self.build.err(
+                            self.at_any(a.any()),
                             format!(
                                 "argument {} is `{}`, `{}` expected",
                                 i + 1,
-                                self.ctx.type_name(t),
-                                self.ctx.type_name(ptys[i])
+                                self.types.name(t),
+                                self.types.name(ptys[i])
                             ),
                         );
                     }
@@ -168,12 +190,13 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                 let inst = crate::pkg::state::Inst {
                     key: crate::pkg::state::FnKey::Method {
                         data: data.clone(),
-                        name: self.ctx.any_label(name),
+                        name: self.pkg_scope.any_label(self.types, name),
                     },
                     subst: env,
                     iface_origins: vec![],
                 };
-                let fid = self.ctx.ensure_inst(inst);
+                let fid =
+                    crate::pkg::mono::ensure_inst(self.pkg_scope, self.types, self.build, inst);
                 let dst = if ret_ty == TY_NIL {
                     None
                 } else {
@@ -195,20 +218,16 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                 Ok(ret_ty)
             }
             crate::pkg::resolve::MemberSrc::Foreign { subst, data, .. } => {
-                // the exporter's compiled fn, mirrored: the stub's ledger
-                // row names the declaring package, link redirects it
-                let inst = crate::pkg::state::Inst {
-                    key: crate::pkg::state::FnKey::Method {
-                        data: data.clone(),
-                        name: self.ctx.any_label(name),
-                    },
-                    subst,
-                    iface_origins: vec![],
-                };
-                let fid = self.ctx.mirror_inst(inst);
+                let owner = self
+                    .pkg_scope
+                    .foreign_generics_of()
+                    .get(&data.id)
+                    .map(|g| g.owner.clone())
+                    .unwrap_or_else(|| self.pkg_scope.owner_of_data(data.id));
+                let fid = self.foreign_static_fid(data.clone(), name, subst, owner)?;
                 let md_sig = self
-                    .ctx
-                    .foreign_inherents
+                    .types
+                    .foreign_inherents()
                     .iter()
                     .find_map(|ih| ih.methods.iter().find(|m| m.name.id == name))
                     .cloned();
@@ -217,7 +236,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                     None => (vec![], TY_NIL),
                 };
                 if args.len() != ptys.len() {
-                    self.ctx.err(
+                    self.build.err(
                         sp,
                         format!("call arity: {} args for {} params", args.len(), ptys.len()),
                     );
@@ -227,13 +246,13 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                 for (i, a) in args.iter().enumerate() {
                     let t = self.compile_expr(*a, Some(ptys[i]))?;
                     if !self.widens_val(*a, t, ptys[i]) {
-                        self.ctx.err(
-                            self.ctx.at_any(a.any()),
+                        self.build.err(
+                            self.at_any(a.any()),
                             format!(
                                 "argument {} is `{}`, `{}` expected",
                                 i + 1,
-                                self.ctx.type_name(t),
-                                self.ctx.type_name(ptys[i])
+                                self.types.name(t),
+                                self.types.name(ptys[i])
                             ),
                         );
                     }
@@ -275,19 +294,22 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         // descriptor (spelled, finite — never a search)
         let mut found: Option<(rut_ir::program::IfaceMethod, u32)> = None;
         for tid in ifaces {
-            let desc = self.ctx.iface_by_id(*tid).clone();
+            let desc = self.types.iface(*tid).clone();
             if let Some(tm) = desc.methods.iter().find(|m| m.name.id == name).cloned() {
                 found = Some((tm, *tid));
                 break;
             }
         }
         let Some((tm, iface_id)) = found else {
-            let names: Vec<String> = ifaces.iter().map(|t| self.ctx.iface_display(*t)).collect();
-            self.ctx.err(
+            let names: Vec<String> = ifaces
+                .iter()
+                .map(|t| self.types.iface_display(self.pkg_scope, *t))
+                .collect();
+            self.build.err(
                 sp,
                 format!(
                     "`{}` is not a member of the bound's interfaces ({})",
-                    self.ctx.spelling(name_sp),
+                    self.spelling(name_sp),
                     names.join(", ")
                 ),
             );
@@ -308,9 +330,10 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
     /// exporter's ids), so the match bridges by the row's base name —
     /// the same bridge the dispatch law uses for carried descriptors.
     fn respell_self(&mut self, t: TypeId, iface_id: u32, concrete: TypeId) -> TypeId {
-        match self.ctx.types.kind(t).clone() {
+        match self.types.table().kind(t).clone() {
             TyKind::IfaceObj { iface_id: tid, .. } => {
-                if tid == iface_id || self.ctx.iface_base(tid) == self.ctx.iface_base(iface_id) {
+                if tid == iface_id || self.types.iface_base(tid) == self.types.iface_base(iface_id)
+                {
                     return concrete;
                 }
                 t
@@ -322,7 +345,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                 if e == elem {
                     t
                 } else {
-                    self.ctx.mk_opt(e)
+                    TypeComposing::opt(e).intern(self.types, self.names)
                 }
             }
             TyKind::Array { elem } => {
@@ -330,7 +353,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                 if e == elem {
                     t
                 } else {
-                    self.ctx.mk_array(e)
+                    TypeComposing::array(e).intern(self.types, self.names)
                 }
             }
             TyKind::Map { key, val } => {
@@ -339,7 +362,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                 if k == key && v == val {
                     t
                 } else {
-                    self.ctx.mk_map(k, v)
+                    TypeComposing::map(k, v).intern(self.types, self.names)
                 }
             }
             TyKind::Struct { fields } => {
@@ -368,10 +391,10 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                     })
                     .collect();
                 let (row_name, inst) = {
-                    let row = self.ctx.types.type_at(t);
+                    let row = self.types.table().type_at(t);
                     (row.name.clone(), row.inst.clone())
                 };
-                self.ctx.types.intern(rut_ir::types::RutType {
+                self.types.intern_row(rut_ir::types::RutType {
                     name: row_name,
                     inst,
                     kind: TyKind::Struct { fields },
@@ -382,15 +405,15 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
     }
 
     /// The mirror fn for a carried type's member: the ledger row names
-    /// the type's HOME unit (the requester), so link unifies the stub
+    /// the type's HOME unit (the declaring package), so link unifies the stub
     /// with the real body.
     pub(crate) fn mirror_carried(&mut self, concrete: TypeId, iface_id: u32, name: IdentId) -> u32 {
-        if let Some((d, args)) = self.ctx.inst_data.get(&concrete).cloned() {
+        if let Some((d, args)) = self.types.inst_data().get(&concrete).cloned() {
             // a carried instantiation mirrors at its substitution
             let inst = crate::pkg::state::Inst {
                 key: crate::pkg::state::FnKey::Method {
-                    data: self.ctx.any_label(d),
-                    name: self.ctx.any_label(name),
+                    data: self.pkg_scope.any_label(self.types, d),
+                    name: self.pkg_scope.any_label(self.types, name),
                 },
                 // the mirror never compiles a body — the substitution's
                 // ident half is filler; the ledger key spells the TYPES
@@ -398,8 +421,8 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                     .iter()
                     .map(|&a| {
                         (
-                            self.ctx
-                                .type_label(d)
+                            self.pkg_scope
+                                .type_label(d, self.types)
                                 .unwrap_or_else(|| rut_ir::Name::new(d, "")),
                             a,
                         )
@@ -407,13 +430,19 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                     .collect(),
                 iface_origins: vec![],
             };
-            return self.ctx.mirror_inst(inst);
+            return crate::pkg::mono::mirror_inst(
+                self.pkg_scope,
+                self.module(),
+                self.types,
+                self.build,
+                inst,
+            );
         }
-        let data = self.ctx.types.type_at(concrete).name.id;
+        let data = self.types.table().type_at(concrete).name.id;
         let inst = crate::pkg::state::Inst {
             key: crate::pkg::state::FnKey::Method {
-                data: self.ctx.any_label(data),
-                name: self.ctx.any_label(name),
+                data: self.pkg_scope.any_label(self.types, data),
+                name: self.pkg_scope.any_label(self.types, name),
             },
             subst: vec![],
             iface_origins: vec![],
@@ -422,10 +451,77 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         // the ledger row names the type's HOME unit — link unifies the
         // stub with the real body there (the claim law runs dep-first,
         // so a bodyless stub must spell the winner's key, never win)
-        self.ctx.pending_mirror_owner = self.ctx.carried_home(concrete);
-        let fid = self.ctx.mirror_inst(inst);
-        self.ctx.pending_mirror_owner = None;
+        self.types
+            .set_pending_mirror_owner(self.types.carried_home(concrete));
+        let fid = crate::pkg::mono::mirror_inst(
+            self.pkg_scope,
+            self.module(),
+            self.types,
+            self.build,
+            inst,
+        );
+        self.types.set_pending_mirror_owner(None);
         fid
+    }
+
+    /// The call target of a foreign static member: a plain struct's
+    /// exporter fn, a template row's placeholder mint, or an emitted body
+    /// beside its owner.
+    fn foreign_static_fid(
+        &mut self,
+        data: rut_ir::Name,
+        name: IdentId,
+        subst: Vec<(rut_ir::Name, TypeId)>,
+        owner: crate::identity::Spec,
+    ) -> TcResult<u32> {
+        if subst.is_empty() {
+            // a plain foreign struct's method: the exporter's compiled
+            // body is already in its program
+            if let Some(local) = self
+                .types
+                .foreign_inherents()
+                .iter()
+                .find(|ih| ih.methods.iter().any(|m| m.name.id == name))
+                .and_then(|ih| {
+                    ih.methods
+                        .iter()
+                        .find(|m| m.name.id == name)
+                        .map(|m| m.local)
+                })
+                .filter(|&l| l != 0)
+            {
+                return Ok(local);
+            }
+        }
+        let inst_args: Vec<TypeId> = subst.iter().map(|(_, t)| *t).collect();
+        if inst_args
+            .iter()
+            .any(|&t| self.types.mentions_placeholder(t))
+        {
+            return Ok(crate::pkg::mono::mirror_inst(
+                self.pkg_scope,
+                self.module(),
+                self.types,
+                self.build,
+                crate::pkg::state::Inst {
+                    key: crate::pkg::state::FnKey::Method {
+                        data: data.clone(),
+                        name: self.pkg_scope.any_label(self.types, name),
+                    },
+                    subst,
+                    iface_origins: vec![],
+                },
+            ));
+        }
+        let inst = crate::graph::Instantiation {
+            owner,
+            decl: data.id,
+            args: inst_args,
+            methods: vec![name],
+            is_fn: false,
+        };
+        let target = self.emit.emit(self.names, self.types, &inst)?;
+        Ok(crate::link::pack_fid(target.scope_id, target.fid))
     }
 
     /// The itable-slot call: the vtable form is final — origins
@@ -452,9 +548,9 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         // contract member spells a plain parameter there
         let takes_recv = param_tys
             .first()
-            .is_some_and(|&t| matches!(self.ctx.types.kind(t), TyKind::IfaceObj { .. }));
+            .is_some_and(|&t| matches!(self.types.table().kind(t), TyKind::IfaceObj { .. }));
         if args.len() + usize::from(takes_recv) != param_tys.len() {
-            self.ctx.err(
+            self.build.err(
                 sp,
                 format!(
                     "call arity: {} args for {} params",
@@ -470,13 +566,13 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             let want = param_tys[i + skip];
             let t = self.compile_expr(*a, Some(want))?;
             if !self.widens_val(*a, t, want) {
-                self.ctx.err(
-                    self.ctx.at_any(a.any()),
+                self.build.err(
+                    self.at_any(a.any()),
                     format!(
                         "argument {} is `{}`, `{}` expected",
                         i + 1,
-                        self.ctx.type_name(t),
-                        self.ctx.type_name(want)
+                        self.types.name(t),
+                        self.types.name(want)
                     ),
                 );
             }
@@ -516,19 +612,19 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         expected: Option<TypeId>,
         sp: ModuleFileSpan,
     ) -> TcResult<Option<TypeId>> {
-        if let TyKind::IfaceObj { iface_id, .. } = self.ctx.types.kind(rt).clone() {
+        if let TyKind::IfaceObj { iface_id, .. } = self.types.table().kind(rt).clone() {
             // interface-typed receiver: ONLY that interface's methods.
             // Single concrete origin ⇒ static bind to the origin's OWN
             // inherent member (the slot holds that origin's cell, the
             // register crosses raw); a merged/loaded/unknown origin
             // consults the itable — the vtable row keyed by the value's
             // concrete type (the fill was proved at the boxing site)
-            let tdesc = self.ctx.iface_by_id(iface_id).clone();
+            let tdesc = self.types.iface(iface_id).clone();
             if let Some(midx) = tdesc.methods.iter().position(|m| m.name.id == name) {
                 if let ExprRef::Path(ph) = recv {
-                    let segs = &ph.get(self.ctx.ast()).segs;
+                    let segs = &ph.get(self.ast()).segs;
                     if segs.len() == 1 {
-                        let origins = self.scope.origins_of(segs[0].name.ident);
+                        let origins = self.fn_scope.origins_of(segs[0].name.ident);
                         if origins.len() == 1 {
                             let origin = origins[0];
                             // a `Self`-spelled (or same-interface) PARAMETER
@@ -545,8 +641,8 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                                 .params
                                 .first()
                                 .is_some_and(|&p| {
-                                    matches!(self.ctx.types.kind(p), TyKind::IfaceObj { iface_id: t, .. }
-                                        if self.ctx.iface_base(*t) == self.ctx.iface_base(iface_id))
+                                    matches!(self.types.table().kind(p), TyKind::IfaceObj { iface_id: t, .. }
+                                        if self.types.iface_base(*t) == self.types.iface_base(iface_id))
                                 });
                             let self_param = tdesc.methods[midx]
                                 .params
@@ -554,30 +650,34 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                                 .skip(if recv { 1 } else { 0 })
                                 .any(|&p| {
                                     matches!(
-                                        self.ctx.types.kind(p),
+                                        self.types.table().kind(p),
                                         TyKind::IfaceObj { iface_id: t, .. } if *t == iface_id
                                     )
                                 });
                             if !self_param {
-                                if let Some(member) = self.ctx.find_inherent_member(origin, name) {
+                                if let Some(member) =
+                                    self.types
+                                        .find_inherent_member(self.pkg_scope, origin, name)
+                                {
                                     match member {
                                         MemberSrc::Local { node, data, .. } => {
                                             // the single-origin static bind IS
                                             // a member call — the visibility
                                             // law rides it
-                                            let mvis = node.get(self.ctx.files).vis();
-                                            if let Some(msg) = self.ctx.member_vis_err(
-                                                &self.ctx.type_text(data.id),
-                                                node.span(self.ctx.files),
+                                            let mvis = node.get(self.pkg_scope.files()).vis();
+                                            if let Some(msg) = self.pkg_scope.member_vis_err(
+                                                self.module(),
+                                                &self.pkg_scope.type_text(data.id, self.types),
+                                                node.span(self.pkg_scope.files()),
                                                 name_text,
                                                 mvis,
                                             ) {
-                                                self.ctx.err(sp, msg);
+                                                self.build.err(sp, msg);
                                                 return Err(());
                                             }
                                             let cargs = self
-                                                .ctx
-                                                .inst_data
+                                                .types
+                                                .inst_data()
                                                 .get(&origin)
                                                 .cloned()
                                                 .map(|(_, a)| a)
@@ -607,7 +707,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                         }
                     }
                 }
-                let slot = self.ctx.iface_slot(iface_id, midx as u32).unwrap();
+                let slot = self.types.iface_slot(iface_id, midx as u32).unwrap();
                 return self
                     .finish_iface_call(
                         slot,
@@ -620,7 +720,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                     )
                     .map(Some);
             }
-            self.ctx.err(
+            self.build.err(
                 sp,
                 format!(
                     "`{}` values reach only `{}`'s methods — `{}` is not one of them",

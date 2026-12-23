@@ -1,5 +1,6 @@
 //! The binding table: the scope stack of locals a body binds — one
-//! sealed file (BC2). Every direct binding enters through one of the
+//! sealed file (BC2). `FnScope` — the body's OWN level (level 0 of the
+//! scope chain; the package's outer levels live in `PkgScope`). Every direct binding enters through one of the
 //! three bind doors (`bind`, `bind_cell`, `bind_on_frame`); a block's
 //! scope is `mark`/`unwind`; the compiler's binding recipes
 //! (`bind_local`, the capture law's read/write/mirror paths) live
@@ -66,14 +67,43 @@ impl Local {
 const NO_FIELD: u32 = u32::MAX;
 
 /// The binding table: the scope stack of locals. `locals` is this
-/// file's (BC2); questions and writes go through the doors.
-pub(crate) struct Scope {
+/// file's (BC2); questions and writes go through the doors. The
+/// poisoned names ride beside them: a binding whose `let` FAILED
+/// (sibling recovery) poisons its name — a later statement's use of
+/// one fails SILENTLY, the real cause already on the diag list, a
+/// second diagnostic ("unknown name") reading as a false error for a
+/// name the programmer plainly declared. Block-scoped: the block loops
+/// poison on a failed `let` and unpoison at exit, so shadowing and
+/// lifetimes stay exact.
+pub(crate) struct FnScope {
     locals: Vec<Local>,
+    poisoned: std::collections::HashSet<rut_ir::IdentId>,
 }
 
-impl Scope {
-    pub(crate) fn new() -> Scope {
-        Scope { locals: Vec::new() }
+impl FnScope {
+    pub(crate) fn new() -> FnScope {
+        FnScope {
+            locals: Vec::new(),
+            poisoned: std::collections::HashSet::new(),
+        }
+    }
+
+    /// Poison a name — a binding whose `let` statement failed. `true`
+    /// when the name was not poisoned already (the caller records it
+    /// for the block's exit).
+    pub(crate) fn poison(&mut self, name: rut_ir::IdentId) -> bool {
+        self.poisoned.insert(name)
+    }
+
+    /// Drop one poison addition (a block scope exits).
+    pub(crate) fn unpoison(&mut self, name: rut_ir::IdentId) {
+        self.poisoned.remove(&name);
+    }
+
+    /// The poisoned-binding check: `true` when `name` names a binding
+    /// whose `let` statement failed.
+    pub(crate) fn is_poisoned(&self, name: rut_ir::IdentId) -> bool {
+        self.poisoned.contains(&name)
     }
 
     /// A block's lower mark: the table's length now — `unwind` rolls
@@ -231,10 +261,10 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         // capture-law promotion: `self` never promotes (the Slice
         // accessor inlining reads the receiver register raw, and a
         // reassigned `self` has no cross-frame observer worth the risk)
-        let promote = self.captures.promotes(self.ctx, name.id, ty);
+        let promote = self.captures.promotes(self.types, name.id, ty);
         let mut cell = None;
         if promote {
-            let cty = self.captures.mint_cell(self.ctx, name.clone(), ty);
+            let cty = self.captures.mint_cell(self.types, name.clone(), ty);
             let crec = self.new_reg(cty);
             {
                 let (argv_off, argc) = self.pool_args(&[reg]);
@@ -253,8 +283,8 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             let mut field = NO_FIELD;
             if self.weave.is_woven() {
                 let frame_reg = self.weave.frame_reg();
-                field = self.weave.alloc_field(self.ctx, name.clone(), cty);
-                let repr = self.ctx.types.repr_of(cty);
+                field = self.weave.alloc_field(self.types, name.clone(), cty);
+                let repr = self.types.table().repr_of(cty);
                 self.emit(
                     Op::SetF {
                         obj: frame_reg,
@@ -265,7 +295,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                     sp_lo,
                 );
             }
-            self.scope.locals.push(Local {
+            self.fn_scope.locals.push(Local {
                 name,
                 reg: crec2,
                 ty,
@@ -279,8 +309,8 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         let mut field = NO_FIELD;
         if self.weave.is_woven() {
             let frame_reg = self.weave.frame_reg();
-            field = self.weave.alloc_field(self.ctx, name.clone(), ty);
-            let repr = self.ctx.types.repr_of(ty);
+            field = self.weave.alloc_field(self.types, name.clone(), ty);
+            let repr = self.types.table().repr_of(ty);
             self.emit(
                 Op::SetF {
                     obj: frame_reg,
@@ -291,7 +321,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                 sp_lo,
             );
         }
-        self.scope.locals.push(Local {
+        self.fn_scope.locals.push(Local {
             name,
             reg,
             ty,
@@ -310,14 +340,14 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
     /// a reassigned-and-captured async param is not promoted in v1).
     pub(crate) fn promote_param(&mut self, idx: usize, sp_lo: ModuleFileSpan) {
         let (name, ty) = {
-            let l = &self.scope.locals[idx];
+            let l = &self.fn_scope.locals[idx];
             (l.name.clone(), l.ty)
         };
-        if !self.captures.promotes(self.ctx, name.id, ty) {
+        if !self.captures.promotes(self.types, name.id, ty) {
             return;
         }
-        let cty = self.captures.mint_cell(self.ctx, name.clone(), ty);
-        let old = self.scope.locals[idx].reg;
+        let cty = self.captures.mint_cell(self.types, name.clone(), ty);
+        let old = self.fn_scope.locals[idx].reg;
         let crec = self.new_reg(cty);
         {
             let (argv_off, argc) = self.pool_args(&[old]);
@@ -331,8 +361,8 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                 sp_lo,
             );
         }
-        self.scope.locals[idx].reg = crec;
-        self.scope.locals[idx].cell = Some(cty);
+        self.fn_scope.locals[idx].reg = crec;
+        self.fn_scope.locals[idx].cell = Some(cty);
     }
 
     /// The capture law's read accessor — EVERY read of a local's value
@@ -350,7 +380,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                     dst: d,
                     obj: l.reg,
                     field: 0,
-                    repr: self.ctx.types.repr_of(l.ty),
+                    repr: self.types.table().repr_of(l.ty),
                 },
                 sp_lo,
             );
@@ -367,11 +397,17 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
     /// Callers still run `mirror_local` after (a promoted binding's
     /// cell handle never changes, so the mirror is a harmless re-write).
     pub(crate) fn write_local(&mut self, name: IdentId, val: u16, sp_lo: ModuleFileSpan) {
-        let Some(l) = self.scope.locals.iter().rev().find(|l| l.name.id == name) else {
+        let Some(l) = self
+            .fn_scope
+            .locals
+            .iter()
+            .rev()
+            .find(|l| l.name.id == name)
+        else {
             return;
         };
         if l.cell.is_some() {
-            let repr = self.ctx.types.repr_of(l.ty);
+            let repr = self.types.table().repr_of(l.ty);
             self.emit(
                 Op::SetF {
                     obj: l.reg,
@@ -390,11 +426,17 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
     /// write to an async local lands in its register, mirror it into
     /// the frame field (assignments; bindings go through `bind_local`).
     pub(crate) fn mirror_local(&mut self, name: IdentId, sp_lo: ModuleFileSpan) {
-        let (reg, field, ty) = match self.scope.locals.iter().rev().find(|l| l.name.id == name) {
+        let (reg, field, ty) = match self
+            .fn_scope
+            .locals
+            .iter()
+            .rev()
+            .find(|l| l.name.id == name)
+        {
             Some(l) if l.field != NO_FIELD => (l.reg, l.field, l.ty),
             _ => return,
         };
-        let repr = self.ctx.types.repr_of(ty);
+        let repr = self.types.table().repr_of(ty);
         let frame_reg = self.weave.frame_reg();
         self.emit(
             Op::SetF {

@@ -93,25 +93,25 @@ pipeline lives in the `Doc`.
   The leaf layer lives IN the doc: one deterministic linear pass
   (`rut_ast::lexer::lexer::lex_normalized`) per file derives it cold,
   the splice maintains it edited. A PACKAGE is the compiler's:
-  `rut_compiler`'s `ModuleFiles` — one `Doc` per module file, row `i`
-  addressed as `ModuleFileId(i)`, row 0 the root module file
-  (`mod.rut`, key `""`), built only at the mount (`Doc::parse` once per
+  `rut_compiler`'s `PkgFiles` — one `Doc` per module file, row `i`
+  addressed as `ModuleId(i)`, row 0 the root module file
+  (`mod.rut`, key `""`), built only at load (`Doc::parse` once per
   row, in `session/files.rs`); cold — read doors only, no edit lane.
 - **The filed-node law**: `rut-ast` knows one file — a `Span` is a bare
   range in one file's text and no type under `rut-ast` names a second
   file; the lexer, the grammar and `Doc` never lay files out — no base,
-  no seam, no lift. The compiler walks one file at a time
-  (`Ctx::cur_mod` names it, `Ctx::ast()` is its tree, `Ctx::enter(file)`
-  the one way a walk changes file); a handle, range or row kept past
-  that walk is `InFile<T>` (a position is `ModuleFileSpan = InFile<Span>`
-  in `filed.rs`), read through ITS file's tree (`InFile::get(files)` /
-  `.span(files)`); a bare handle is a local of the walk in progress,
-  filed under the current file by `Ctx::at` / `Ctx::at_any` /
-  `Ctx::name_at` at its mint. The compiler's op table is
-  `(pc, module_file, lo)`; a diagnostic is BORN with its module file
-  key (`ModuleFiles::diag`; the map keys the parse rows) and
-  `label_diags` only spells it; lines are a module file's own
-  (`ModuleFiles::line_of` / `line_start_of`) — a stack frame in a child
+  no seam, no lift. The compiler walks one file at a time — the walk's
+  own module (`Flow::in_module` carries it; no type holds an ambient
+  current file); a handle, range or row kept past that walk is
+  `InFile<T>` — the value UNDER its `ModuleId` (a position is
+  `ModuleFileSpan = InFile<Span>` in `filed.rs`), read through ITS
+  module's tree (`InFile::get(files)` / `.span(files)`); a bare handle
+  is a local of the walk in progress, filed under its module at its mint
+  (`InFile::new(m, ..)`, `PkgScope::at` / `PkgScope::name_at`). The
+  compiler's op table is `(pc, module_file, lo)`; a diagnostic is BORN
+  with its module file key (`PkgFiles::diag`; the map keys the parse
+  rows) and `label_diags` only spells it; lines are a module file's own
+  (`PkgFiles::line_of` / `line_start_of`) — a stack frame in a child
   file reports that file's line. `ModuleFileSpan::NONE` is the one
   "no position".
 - **The capsule law (v4)**: nodes are POD; mutation is MODELED — parse
@@ -138,7 +138,7 @@ pipeline lives in the `Doc`.
   (pub(crate)) — a token window in, root-level items out; a cold parse
   is just the window that covers everything. `Doc::parse` rides it,
   the edit lane rides it with the dirty tail into FRESH slots of the
-  live store, and a package's mount rides it once per module file over
+  live store, and a package's load rides it once per module file over
   that file's own tokens — no second parser to drift. One window is one
   file's tokens over that file's OWN line table; the entry is told
   NOTHING about files. The file is the parse unit (recovery, the BOM
@@ -194,17 +194,17 @@ pipeline lives in the `Doc`.
   declaration — `class` is an ordinary identifier, not a keyword, not
   a declaration, not a node. Field visibility is the seal on the
   literal: `C { .. }` is legal at a site iff every field of `C` is
-  visible there (the one home is `Ctx::field_vis_err`), and the
+  visible there (the one home is `PkgScope::field_vis_err`), and the
   every-field-covered law still applies once it is legal.
   No struct has a call form: construction is a struct method
   (`C::new(..)`) or a record literal where every field is visible —
   `[constructor]` and `[iterable]` are retired (v31), `[disposal]` is
   the one marker.
-- **The node law** — a module is a `ModuleId` of its package's `ModuleTree`;
-  ancestry is pointer-following; a module's path text lives in its node
-  names alone and renders through `key`; slash-joined paths cross only
-  the loader's rows (`mount_row`), the host ABI and the LSP stamp
-  (`PkgTree::of`).
+- **The node law** — a module is a `ModuleId` of its package's `ModuleTree`,
+  one row of the package (the one-module law); ancestry is
+  pointer-following; a module's path text lives in its node names alone
+  and renders through `key`; slash-joined paths cross only the loader's
+  rows (`add_row`), the host ABI and the LSP stamp (`PkgTree::of`).
 - **The LSP verbatim law**: decl text in hover/completion is a
   `Doc::text(span)` slice on the OWNING document; only source-less
   text (inferred or absent — e.g. inlay hints) is rendered.
@@ -286,44 +286,198 @@ pipeline lives in the `Doc`.
 - **No mirrors**: the language laws rut-lsp lives by have ONE home,
   in the compiler's crates — `ModuleTree::vis_crosses`,
   `ModuleTree::head`, `ModuleTree::walk`, `ModuleTree::walk_pub`,
-  `ModuleTree::display_path` (visibility, the mod-tree mount laws, the
+  `ModuleTree::display_path` (visibility, the mod-tree laws, the
   display-path law: a diagnostic names a module's file by its
-  root-relative path) and `ModuleMount::edges` (the mount core). An LSP
+  root-relative path) and `ModuleEdges::resolve` (the resolver). An LSP
   copy of any of them is forbidden: the adapters in `resolve::mods`
   carry the world's stamped files INTO the pure walks; they never
   re-spell a law beside it.
 - **The compiler class face**: `rut-compiler`'s modules are all
   private; its one public face at crate root is the capability classes
-  (`Compiler`, `Linker`, `ModuleTree`, `ModuleTreeBuilder`, `ModuleMount`)
+  (`Compiler`, `Linker`, `ModuleTree`, `ModuleTreeBuilder`, `ModuleEdges`)
   plus the data and result records they speak. Inside private modules
   every item is `pub(crate)`/private unless it is on that root face —
   least visibility, and no test-only public doors; the source gate
   `crates/rut-compiler/tests/public_face.rs` pins the exact root
   `pub use` set, the absence of `pub mod`, and the no-bare-`pub` rule
   in internal implementation files.
+- **The tree-is-the-index law** (Law 1): the parse leaves each module's
+  root items as a list (`ModuleNode.items`; `PkgFiles::items(m)` hands it
+  back as a slice). Nothing copies that list and nothing is built from it
+  up front: no `Decls`, no per-kind vectors, no name→decl table on
+  `Pkg`. A lane reads declarations where it has the reason to —
+  `files.items(m)`, kind by `match`, every fact off the node (`vis()`,
+  `is_async()`, `linkage()`, `generics`, `path`, `names`); a handle is
+  filed from the local as `InFile { file: m, value: h }`. A question
+  several lanes ask is a door on what owns the answer —
+  `PkgFiles::items(m)`, `Pkg::decl_named(m, id)`,
+  `Pkg::modules_declaring(id)`. A `use` is a root item: the only place
+  the grammar has for a `use` is a module file's root item list, so the
+  list is also the complete index of a file's imports; `collect` and the
+  use index read `files.items(m)` and nothing nested; every `use` of a
+  file is known before any of its bodies compiles, so level 1 is
+  finished when the first body starts — why `FnCompiler` holds
+  `&PkgScope`. A name the compiler compares is an id; text is sliced only
+  to render, or to cross into a text-keyed structure (the shared
+  `ModuleTree`, the loader's rows).
+- **The scope-types-build law** (Law 2): a package compile owns two
+  mutable values and builds one that is then read-only — `PkgScope` (the
+  package's names: levels 1–4 of one scope chain, asked from a module,
+  complete after `declare`), `Types` (the type rows: identity, layout,
+  instantiations; they grow while bodies compile), and `Build` (what the
+  compile emits); private fields, every question and write a door. A
+  stage is a function whose signature names exactly the borrows it needs
+  (`&Pkg`, `&PkgScope`, `&mut PkgScope`, `&Types`, `&mut Types`,
+  `&Build`, `&mut Build`, or a consuming move) — no compiler object to
+  take `&mut self` on; a stage's working state is a local, and if a
+  later stage needs it the stage answers a named record. The file is a
+  parameter of a question: a resolver door takes the module it resolves
+  in; the only current file is a walk's own (`Flow`'s), and it never
+  outlives the walk. The snapshot seam is a function boundary
+  (`exports::mint_rows` writes; `exports::snapshot` reads). A stage's
+  answer owns what it carries, and is one list of one record; a fact
+  another field already states is not stored. The chain is one
+  structure: `FnScope` — the body's locals, level 0 — then
+  `PkgScope::lookup(in, id)`, levels 1–4, precedence the order of the
+  levels; a body never binds (`FnCompiler` holds `&PkgScope`; a `use` is
+  a root item, so level 1 is complete before the first body). A scope
+  maps names to declarations; the types map structure to identity; a
+  field keyed by a name lives in `PkgScope`, one keyed by a type or
+  structure lives in `Types`. On `Types` a door is named for its job
+  (read `table()`/`name`; find `find_inst`/`find_iface`; instantiate;
+  place; resolve; record/ask; predicate `is_err`/`mentions`) — the
+  receiver already says *type*, so a door there does not: no `mk_*`, no
+  `add_*`, no `ty_is_*`, no `ensure_*`; a door that needs a name's
+  meaning takes the scope as a parameter. The one-word clause is **the
+  one-spelling law** below.
+- **The one-module law** (Law 3): in the compiler a module is one row:
+  `ModuleId(i)` is node `i` of `Pkg.modules` and row `i` of `Pkg.files`,
+  whose items are `files.items(ModuleId(i))`; `ModuleFileId` and the doc
+  bridge do not exist; `InFile<T>` files its value under a `ModuleId`.
+  The package's module tree is `ModuleTree`, spelled `Pkg.modules`; its
+  files are `PkgFiles`, spelled `Pkg.files`. The compiler's loads are
+  file-complete: `Pkg::load` is the one constructor and asserts it (a
+  staged package whose child rows skip a parent is not a package). A
+  package is its module files — one list: `StagedPkg.files:
+  Vec<ModuleSource>`, root `files[0]` (path `""`, edge `Vis::Self_`,
+  record `mod.rut`, spelled once by `ModuleSource::root`); the load
+  orders the list (stable sort by path) and asserts the first row is
+  the root. Provenance says what happened: `declared_by: Option<Spec>`
+  lives on `StagedPkg` and on the table's row
+  `LoadedPkg { pkg, declared_by }`, never a field of `Pkg`; the use-door
+  answers heads (`PackageTable::resolve_use`). The word `mount` dies in
+  the compiler (`word_gate` holds it); the loader resolves module edges
+  (`ModuleEdges::resolve`, `ModuleTreeBuilder::add_row`). Fileless nodes
+  belong to the editor (`ModuleTreeBuilder::add_child`/`set_children`/
+  `add_row(.., None)`; `PkgTree::file_of`).
+- **The generic law** (Law 4): the owner compiles once — a package is
+  compiled exactly once, nothing is replayed or seeded into it, and its
+  program is never replaced. A generic body is checked once, in its
+  owner, against its `#<param>` placeholder rows; the check records the
+  package's diagnostics in `Build.diags` and emits nothing (no window,
+  no rows, no stubs — a body is not refused for a template-emission
+  limit because nothing is emitted from the check). An instantiation is
+  emitted beside its owner, where it is met: the moment a consumer's
+  body meets one, the compile asks the graph (`emit` / `instantiate`)
+  and the body compiles once in the owner's name world into the unit the
+  graph keeps right after the owner (fresh scope, the owner's blocks,
+  the consumer's carried rows taken in, one fresh block of its own); the
+  consumer takes the row in at its address, so one row is named by every
+  consumer and the body. The owner's name world is kept parked for the
+  unit (`PkgScope`, `Types`, `Build` parked beside the compiled
+  program). Two compiles are alive at once, so the name table is a
+  parameter of the doors that intern (`&mut Interner`), never a field of
+  `Types`. A cycle is refused by name — an emission stack keyed by the
+  canonical instantiation key names the declaration that closes it, and
+  the unit is abandoned. The words are `Instantiation`, `carried`,
+  `emit`/`instantiate`; *seed* and *request* die.
+- **The one-id law** (Law 5): in any table — a package's or a unit's —
+  each type has exactly one `TypeId`, and `a == b` is the only test of
+  same type; `canon` spells what a type is in five clauses (engine row,
+  declared type, instantiation, anonymous structure, parameter). An
+  owned type crosses by address (`TypeTable::use_block` places a
+  dependency's export blocks; `take_in` into a table that already has
+  rows extends the block at the same address). An instantiation's row
+  is its owner's unit's: one row per key `(owner, decl, canon(args))` —
+  the owner's own row if the owner met it first, else one laid in the
+  unit beside the owner; a later asker is answered the first's; key
+  admission belongs to the compile that spelled the instantiation. An
+  anonymous type is re-minted at the crossing door:
+  `TypeTable::take_in(rows) -> HashMap<TypeId, TypeId>` places owned
+  rows at their address, interns anonymous rows into the receiving table
+  and translates ids (link's family claim unifies siblings' copies). A
+  parameter is its generic's row, asked of its declaration, never a name
+  scan. Link rewrites no owned id; `canon` is computed only at the ask's
+  key and link's family claim; no checker door compares two rows'
+  structure.
+- **The describe-then-intern law** (Law 6): a shape is described before
+  it exists — `TypeComposing` is a type described out of ids already in
+  hand (a leaf `TypeId`; a node one of `Array`, `Opt`, `Map`, `Tuple`,
+  `Fn`, `IfaceObj`, constructed by `array`, `opt`, `map`, `tuple`,
+  `fn_`, `iface_obj`; private kinds; it nests as a tree). One door makes
+  it exist: `TypeComposing::intern(self, types, names) -> TypeId` —
+  leaves first, left to right, reuse-or-create (`TypeTable::intern`) at
+  each node; the six makers' work (family tag, label rendered once from
+  the parts' labels, the `?T` boot row, a tuple's field names) lives
+  here and nowhere else under `crates/rut-compiler`. A call site writes
+  the type, not the steps to it — no caller holds an id it only meant to
+  wrap; `shape_at` is the free `shape` translation and `shape_ty` one
+  `intern`; the annotation resolvers describe the node they are at and
+  intern it. Leaves are ids; resolving a name to the first id stays in
+  `resolve`/`instantiate`; per-site rows (frames, checkpoint enums,
+  capture cells) compose privately and keep `push`; `TypeTable::take_in`
+  composes nothing.
+- **The collected-program law** (Law 7):
+  `ProgramGraph::collect(table, roots)` is the only reader of `use` heads
+  and the only asker of the use-door. It is depth-first from each root; a
+  node is a package — the loaded `Pkg`, its scope number (reserved when
+  first reached), its `use` sites, the nodes it binds — and the nodes
+  stand in topological order (everything a node uses precedes it; an edge
+  is `Head::Dep(i)` with `i` earlier). A site's head has four verdicts:
+  `Dep(i)`, `Own(m)`, `Unresolved(diag)`, `Ambiguous(diag)`; a bad head
+  is the diagnostic made at the site and the site binds nothing; a cycle
+  is the `Unresolved` at the site; collection goes on. Every later pass
+  reads that structure and nothing re-reads a head: the gate walks the
+  nodes in order (each one's parse panel, then its bad heads); the
+  compile pass walks them in order (a node's `BoundDep`s are one per
+  entry of its `deps`; its `UseLeaf`s are read off its sites).
+  `GraphWalk` holds the graph as its one state (`graph`, `emitting`,
+  `diags`); a node is `Collected` or `Compiled` (parked scope, parked
+  `Types`/`Build`, program, units), never replaced; the answer `Graph`
+  is read off the nodes in order, each program followed by its units.
+  `check_program` is `collect` over every loaded package and the gate's
+  head half. A package with an unclean parse panel never enters a compile
+  — the graph gates every package in the program's package set before any
+  lane reads a tree for meaning.
 - **The stage-capsule law**: state lives with the stage that touches
-  it. A stage is its own TYPE with private fields — the walk
-  (`graph::walk::GraphWalk`) and instantiate
-  (`graph::instantiate::Instantiate`) meet only through the record
-  `Graph`, handed by value (`GraphWalk::run` answers it,
-  `Instantiate::new` takes it); a capsule's initial state has one
-  home, its constructor (`GraphWalk::new`, `Instantiate::new`,
-  `Ctx::new`) — no outside struct literal, no input written after
-  construction; a loop's own state is a local; maps written in
-  lockstep are one map of one record; a stage boundary passes a named
-  record (`Graph`, `Request`, `LinkInputs`), and a borrowed resource
-  is a borrow, never an owned field taken and handed back; nothing is
-  write-only or constant and nothing carries `#[allow(dead_code)]`;
-  a door's name says what it does in plain words
-  (`compile_package`, `recompile_owner`, `seed_groups_for` — never
-  `ensure_*`, `reseed_*`). Plain input/output records stay open. The
-  mint registry is the first `Ctx` capsule (`pkg::body::asyncfn::AsyncMint`).
-  The body compiler is the same law as a composite: `FnCompiler`
-  is `ctx` plus seven state capsules, each sealed in its own leaf file —
-  `Code` (`pkg/body/code.rs`), `Scope` (`scope.rs`), `Captures`
-  (`capture.rs`), `TyEnv` (`tyenv.rs`), `Splice` (`call/inline.rs`), `Weave`
-  (`asyncfn/weave.rs`), `Flow` (`flow.rs`); a sibling reaches state through a
-  door, never a field, and `capsule_gate.rs` pins `FnCompiler`'s field list.
+  it. A stage is its own TYPE with private fields — the graph walk
+  (`graph::walk::GraphWalk`: `graph`, `emitting`, `diags`), the
+  collected graph (`graph::program::ProgramGraph`), the emitter
+  (`graph::emit::Emitter`), the use index (`graph::uses::UseIndex`), the
+  package name world (`pkg::scope::PkgScope`), the type rows
+  (`pkg::state::Types`), the type shaper
+  (`pkg::state::composing::TypeComposing`), the emit sink
+  (`pkg::build::Build`), the mint registry
+  (`pkg::body::asyncfn::AsyncMint`), and the body compiler's capsules
+  (`FnScope` in `pkg/body/fn_scope.rs`, `Code`, `Captures`, `TyEnv`,
+  `Splice`, `Weave`, `Flow`); a capsule's initial state has one home,
+  its constructor (`GraphWalk::run`, `ProgramGraph::collect`,
+  `Emitter::new`, `PkgScope::new`, `Types::new`, `Build::new`,
+  `AsyncMint::new`, `FnScope::new`) — no outside struct literal, no
+  input written after construction; a loop's own state is a local; maps
+  written in lockstep are one map of one record; a stage boundary passes
+  a named record (`Graph`, `CompileInputs`, `BoundDep`, `Shell`,
+  `MintedExports`), and a borrowed resource is a borrow, never an owned
+  field taken and handed back; nothing is write-only or constant and
+  nothing carries `#[allow(dead_code)]`; a door's name says what it does
+  in plain words (`bind::deps`, `declare::all`, `generic_check::check` —
+  never `ensure_*`). Plain input/output records stay open.
+  The body compiler is the same law as a composite: `FnCompiler` holds
+  `&PkgScope`, `&mut Types`, `&mut Build`, `&mut Interner`, `&mut
+  Emitter` and the fingerprint capsules, each sealed in its own leaf file
+  (`fn_scope` / `code` / `captures` / `env` / `splice` / `weave` /
+  `flow`); a sibling reaches state through a door, never a field, and
+  `capsule_gate.rs` pins the capsule list and `FnCompiler`'s field list.
   The gate `crates/rut-compiler/tests/capsule_gate.rs` names a drift.
 - **The body-home law**: under `pkg/body/` every concern has one home. A
   file is one concern and is named for it; a `mod.rs` is a surface; a
@@ -346,117 +500,124 @@ pipeline lives in the `Doc`.
   The gate `crates/rut-compiler/tests/intrinsic_stub_sigs.rs` names a
   drift.
 - **The reserved-head law** — `builtin` is a reserved `use` head, the
-  prelude, a VIRTUAL dep (every unit references it, no manifest row
+  prelude, a VIRTUAL dep (every package references it, no manifest row
   declares it). The spelling is compared in ONE home, `rut-compiler`'s
-  `session` (`MountTable::resolve_use`, plus `is_reserved` for the
-  engine-scope gate), which answers every head once with a typed
-  `DepRef { pkg, kind }` recorded on the `BoundDep` the walk already
-  builds; every later lane asks the `kind`, never a string. The
-  prelude is the MARKED engine tree (`MountTable::prelude`, a derived
-  question — no index beside the mount map), never "whatever is
-  mounted under the name"; the marker alone grants engine privilege
-  (`intrinsic`, `__builtin_*`, gated-origin rows, the weave's
-  `Future<T>` template, rows under the `builtin::` registration
-  scope); the reserved NAME is verified only where bytes are visible —
-  the driver's compose door adopts or refuses. A gated export row
-  names its capability (`gated: Some(key)`); the importing unit's own
-  manifest answers (`Builtin::declares`) and the message renders from
-  the key.
+  `session` (`PackageTable::resolve_use`, plus `is_reserved` for the
+  engine-scope gate), which answers every head once as a typed
+  `DepRef { pkg }`; the walk records the `DepKind` beside it on the
+  `BoundDep` it builds, and every later lane asks the `kind`, never a
+  string. The prelude is the MARKED engine tree
+  (`PackageTable::prelude`, a derived question — no index beside the row
+  map), never "whatever is loaded under the name"; the marker alone
+  grants engine privilege (`intrinsic`, `__builtin_*`, gated-origin
+  rows, rows under the `builtin::` registration scope); the reserved
+  NAME is verified only where bytes are visible — the driver's compose
+  door adopts or refuses. A gated export row names its capability
+  (`gated: Some(key)`); the importing package's own manifest answers
+  (`Builtin::declares`) and the message renders from the key.
 - **The one-spelling law**: a name another package declares — a `use`d
   fn, const, type, interface, enum, inherent-method row, generic fn or
   dep module — is FOREIGN, one word, everywhere: the identifiers
-  (`Ctx::foreign_fns`, `ForeignFn`, `compile_foreign_call`), the file
-  names (`state/foreigns.rs`, `call/foreign.rs`), the prose, the tests
+  (`PkgScope`'s `foreign_fns`, `ForeignFn`, `compile_foreign_call`), the
+  file names (`state/foreigns.rs`, `call/foreign.rs`), the prose, the tests
   and the book. The vocabulary was named after the retired `extern`
   keyword; that spelling now names nothing — it survives only where the
   text's subject is the WORD itself (Rust's own `extern "abi"` and the
   lexer-history pins that keep the word an ordinary rut identifier).
   The gate `crates/rut-compiler/tests/one_spelling_gate.rs` names a
   drift.
-- **The mounted-doc law**: a file is parsed ONCE, where it mounts.
-  `Compiler::mount` consumes each staged `Mounted` into a crate-private
-  `Pkg` whose `files` IS the package — every file moved in as its own
-  `Doc` (`Doc::parse` at the mount, in `session/files.rs`, keyed by mod
-  path, `""` the root), the layout laid from the same rows — and every
-  lane (the closure check, the walk, the replay, the decl rows, the
-  host rows) READS that map. The package's error panel is its files'
-  panels in file order. The session owns ONE name table (`Compiler` is the
-  mount table plus the name table, so `Compiler::compile` lends the name
-  table to each stage as `&mut` — nothing is taken out and handed back);
-  file geometry lives in each
-  module file's own `Doc` — `ModuleTree` keeps only the mod-path
-  laws. A mount key is `rut_compiler::Spec` — a package's name and the
-  fingerprint of its files (`rut.jsonc` + `src/**`), computed by the
-  driver at every mount lane, carried typed through the session, the
-  graph and the checker; a name resolves to a package when exactly one
-  content claims it; the IR's owner fields stay text (the key's spelling).
-  No lane joins, copies, or re-parses a file's text: in
-  `rut-compiler/src` the only parse entries are the mount
-  (`Doc::parse` is the mount's parse entry, one per module file, in
+- **The parsed-once law**: a file is parsed ONCE, when its package is
+  loaded. `Compiler::load` consumes each staged `StagedPkg` into a
+  crate-private `Pkg` whose `files` IS the package — every file moved in
+  as its own `Doc` (`Doc::parse` at load, in `session/files.rs`, keyed by
+  its `ModuleId`, `""` the root), the module tree laid from the same rows
+  — and every lane (the program check, the walk, the script, the host
+  rows) READS that map. Each file's own item list is the declaration
+  index: nothing copies it and nothing is built from it (`PkgFiles::items`
+  is the one door; the tree-is-the-index law). The package's error panel
+  is its files' panels in file order. The session owns ONE name table
+  (`Compiler` is the package table plus the name table); the doors that
+  intern take it as a parameter — two compiles intern at once. File
+  geometry lives in each module file's own `Doc` — `ModuleTree` keeps
+  only the mod-path laws. A package key is `rut_compiler::Spec` — a
+  package's name and the fingerprint of its files (`rut.jsonc` +
+  `src/**`), computed by the driver at every load lane, carried typed
+  through the session, the graph and the checker; a name resolves to a
+  package when exactly one content claims it; the IR's owner fields stay
+  text (the key's spelling). No lane joins, copies, or re-parses a
+  file's text: in `rut-compiler/src` the only parse entries are the load
+  (`Doc::parse` is the load's parse entry, one per module file, in
   `session/files.rs`) and the loader's pre-session edge discovery
   (`mods/edges.rs`); the gate
-  `crates/rut-compiler/tests/parse_once_gate.rs` names a drift.
-  Diagnostics render off the session the same way — a diag is born
-  keyed (`ModuleFiles::diag`; the map keys the parse rows) and
-  `diag_file` spells its file string with the package's LABEL — its
-  name while unique in the session, its mount key otherwise
+  `crates/rut-compiler/tests/parse_once_gate.rs` names a drift. A
+  package with an unclean parse panel never enters a compile — the graph
+  gates every package in the program's package set before any lane reads
+  a tree for meaning. Diagnostics render off the session the same way —
+  a diag is born keyed (`PkgFiles::diag`; the map keys the parse rows)
+  and `diag_file` spells its file string with the package's LABEL — its
+  name while unique in the session, its package key otherwise
   (`Compiler::label`) — as `label` for a root file, `label/<mod path>`
-  for a child — no rebase; and
-  `Compiler::render_diags` / `Compiled::render_diags` borrow the
-  mounted texts, so no caller keeps a source map to label a diag. The
-  compose door moves what it mounts
+  for a child — no rebase; and `Compiler::render_diags` /
+  `Compiled::render_diags` borrow the loaded texts, so no caller keeps a
+  source map to label a diag. The compose door moves what it loads
   (`Session::builder().bundle(bundle)` takes the program by value —
   `Bundle::into_walk`), and `Compiled` carries the session: a run is
   composed, never assembled.
 - **The package-pipeline law**: a package's compile is ONE ordered
-  list of named stages — `PkgCompiler::run` (`pkg/pipeline.rs`) is the
-  only place the order lives; no stage calls another. A stage reads
-  only what earlier stages handed it as a named record (`UseIndex`,
-  `HostRows`, `Bound`, `ModuleExports`, the seeded bodies,
-  `TemplateWindow`) and answers what later stages read; its working
-  state dies with it. The package is the graph's third stage type:
-  `PkgCompiler` lives on the surface `pkg/mod.rs` with private
-  fields — the directory is the capsule — and its stages are methods
-  split by concern across the pipeline's files (`pipeline`, `imports`,
-  `exports`, `seeds`, `bodies`); the checker gains no field for them.
-  The list has one seam that is law: `lay_exports` is the SNAPSHOT —
-  every stage above it is seed-independent and interns the positional
+  list of named stages — `pipeline::compile`/`run` (`pkg/pipeline.rs`)
+  is the only place the order lives; no stage calls another, and there
+  is no `PkgCompiler`. A stage reads only what earlier stages handed it
+  as a named record (`CompileInputs`, `HostRows`, `Bound`, `MintedExports`,
+  `ModuleExports`, the assemble's `Shell`) and answers what later stages
+  read; its working state dies with it. The compile is a function over
+  locals: the name world (`PkgScope`), the type rows (`Types`) and the
+  emit sink (`Build`, `pkg/build.rs` — private fields, every write a
+  door, `assemble` moves its code/consts/ledgers onto the Program) live
+  only inside the schedule; every stage is a free function in its file
+  taking the borrows it needs (`host::lay`, `bind::deps`,
+  `bind::must_bind`, `declare::all`, `bodies::run`, `mono::drain`,
+  `mono::build_vtables`, `mono::disposal_impls`, `exports::mint_rows`,
+  `exports::snapshot`, `roots::published`/`roots::private`,
+  `generic_check::enumerate_closed_unions`, `generic_check::check`,
+  `assemble::resolve_positions`, `exports::finish`, `assemble::program`).
+  The graph compiles many packages through three passes — `collect`,
+  `gate`, `compile` — and answers `Graph` (the collected-program law).
+  The list has one seam that is law: `exports::mint_rows` is the
+  SNAPSHOT's write half — every stage above it interns the positional
   ids other packages bind (`TypeTable::intern` appends, `ensure_inst`
   reserves), every stage below it mints only what this compile alone
-  knows; `seeds` has exactly one reader, `attach_seeds`, below the
-  seam. Bodies compile in bands — published, private,
-  seeded/templates — each band one method answering its `Inst` list
-  in fid order, never sorted. The package's diagnostics are ONE list
-  (`ctx.diags`): a stage answers `TcResult`, the list stops the
-  pipeline, and a program leaves only with the list empty — and a
-  TRIAL is not the package: the template window is a trial
-  compilation whose dropped window takes its own diagnostics with
-  it. No function in the pipeline's stage files exceeds 300 lines.
-  The gate `crates/rut-compiler/tests/pkg_pipeline_gate.rs` names a
-  drift.
+  knows; `exports::snapshot` is the read half. Bodies compile in two
+  bands — published (before the seam) and private (after it) — each
+  band one call answering its `Inst` list in fid order, never sorted;
+  the exported generic bodies are checked once beside them
+  (`generic_check::check`), and the instantiated bodies are the units'
+  (emitted beside their owner). The package's diagnostics are ONE list
+  (`build.diags`): a stage answers `TcResult`, the list stops the
+  pipeline, and a program leaves only with the list empty. No function
+  in the pipeline's stage files exceeds 300 lines. The gate
+  `crates/rut-compiler/tests/pkg_pipeline_gate.rs` names a drift.
 - **The stage-tree law**: the source tree IS the pipeline. A directory
   is one stage or one state owner, named for what it does today — never
   for a retired phase; `mod.rs` is a surface (module decls, re-exports,
   the primary type); a record or a message lives with the stage that
   produces it and its consumers import it. One package's compile is one
-  tree, `pkg/`: `pipeline` is the schedule; `imports`, `exports`,
-  `seeds`, `bodies` the stages; `uses` the use index; `mono` the
-  instantiation-queue driver and the dispatch tables; `declare/` and
-  `resolve/` the declaration and resolution stages; `state/` the
-  checker's tables, one owner per file; `body/` the per-function
-  compiler (its files, functions and capsules are the body-home law's;
-  `body_home_gate.rs` owns its inventory). `graph/` compiles many
-  packages, `session/` mounts them,
-  `link.rs` merges, `dump.rs` renders the linked program. Nothing under
-  `state/` imports a stage module or names a stage function — the body
-  compiler lives in `body/`, the queue driver in `mono.rs`, and the
-  queue is reached through three doors, never a field: a move changes
-  no field's visibility (a private field's users stay descendants of
-  the module that defines the struct). Three state doors still call
-  resolver doors (`resolve_sig_ty_deep`, `respell_elem_ty`,
-  `subst_impl_rows`); sealing them is the type-owner capsule's named
-  work. The gate `crates/rut-compiler/tests/stage_tree_gate.rs` names a
-  drift.
+  tree, `pkg/`: `pipeline` is the schedule; `bind`, `bodies`, `roots`,
+  `exports`, `generic_check`, `assemble` the stages; `build` the emit
+  sink; `mono` the instantiation-queue driver and the dispatch tables;
+  `declare/` and `resolve/` the declaration and resolution stages;
+  `state/` the checker's type tables, one owner per file
+  (`composing.rs` is the shape door); `body/` the per-function compiler
+  (its files, functions and capsules are the body-home law's;
+  `body_home_gate.rs` owns its inventory). The graph is `graph/` — the
+  collected `program.rs`, `uses.rs` (the use index), `inputs.rs`,
+  `emit.rs`, `walk.rs`; `session/` loads the packages, `link.rs` merges,
+  `dump.rs` renders the linked program. Nothing under `state/` imports a
+  stage module or names a stage function — the body compiler lives in
+  `body/`, the queue driver in `mono.rs`, and the queue is reached
+  through doors, never a field: a move changes no field's visibility (a
+  private field's users stay descendants of the module that defines the
+  struct). The gate `crates/rut-compiler/tests/stage_tree_gate.rs` names
+  a drift.
 - **One caret, one answer**: the editor classifies a caret exactly
   once — `resolve::cursor` derives the `Cursor`; `resolve::walk::resolve`
   walks it to declarations answering the typed `resolve::Def`; a

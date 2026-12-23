@@ -8,38 +8,50 @@ deterministic reference, instantiation, and link — is
 
 ```
 source ─► lex/parse (rut-ast)                            [The frontend](frontend.md)
-      ─► resolve + typecheck (rut-compiler/pkg/declare, pkg/resolve, pkg/state)
-      ─► monomorphize + compile bodies (rut-compiler/pkg/mono, pkg/body)
+      ─► collect + gate the program graph (rut-compiler/graph)
+      ─► resolve + typecheck + compile bodies (rut-compiler/pkg/{declare,resolve,state,body})
       ─► optimize (fold, inline, CSE/LICM, peephole, SROA)
       ─► FuncCode — typed register bytecode       [Typed bytecode](typed-bytecode.md)
       ─► link + flatten (rut-compiler/link)             [Loading](loading.md)
 ```
 
-The unit of compilation is the module. Every module compiles what it
-owns — ordinary bodies and host rows alike: a `host fn` row lays a
-bodyless thunk (its signature the boundary contract, its
-`host` the path-qualified registration key) whose body the
-embedding Rust binds at boot, and a `pub` row joins the module's
+The unit of compilation is the package: every package compiles once, as
+one ordered schedule over one name world (`PkgScope`), one type table
+(`Types`) and one emit sink (`Build`). A package's module files share
+that compile. The graph collects the program once from its `use` heads
+(`ProgramGraph::collect`), gates every package's parse panel and use
+heads together, then compiles the packages in topological order; the
+walk's answer is `Graph`. A dependency's exports bind into each using
+package; nothing links until `Linker::link` finishes.
+
+Every module's ordinary bodies and host rows compile in its package:
+a `host fn` row lays a bodyless thunk (its signature the boundary
+contract, its `host` the path-qualified registration key) whose body
+the embedding Rust binds at boot, and a `pub` row joins the package's
 exports like any other decl.
 
 ## Stages
 
 | stage | crate | in → out | notes |
 |---|---|---|---|
-| lex + parse | `rut-ast` | source → AST + diags | flat arena, no recursion |
-| collect | `rut-compiler/pkg/declare/collect` | AST → types, interfaces | per-module symbol tables |
+| lex + parse | `rut-ast` | source → `Doc` per module file + diags | one flat arena per file, no recursion |
+| collect the graph | `rut-compiler/graph` | `use` heads → `ProgramGraph` | collect once, gate every package, then compile in topological order |
+| declare | `rut-compiler/pkg/declare` | AST items → names, types, interfaces | fills the package's `PkgScope` and `Types` |
 | resolve | `rut-compiler/pkg/resolve` | paths → symbols | imports, `Self`, visibility, use-path routing |
-| typecheck | `rut-compiler/pkg/state` (`Ctx`) | expressions → `TyId`s | bidirectional inference, fused with body compilation |
-| monomorphize | `rut-compiler/pkg/mono` | generic calls → instantiations | a work queue; HIR contains no generic code |
-| compile bodies | `rut-compiler/pkg/body` (`FnCompiler`) | instantiations → `FuncCode` | one function at a time |
+| typecheck + compile bodies | `rut-compiler/pkg/state` (`Types`), `pkg/body` (`FnCompiler`) | declarations → `FuncCode` | bidirectional inference fused with body compilation; one function at a time |
+| generic check | `rut-compiler/pkg/generic_check` | exported generic decls → diagnostics | each body checked once against `#<param>` placeholder rows; emits nothing |
+| instantiate | `rut-compiler/graph` (`Emitter`) | a consumer meeting a generic → body beside its owner | emitted once in the owner's name world, into the unit the graph keeps after the owner |
 | optimize | `rut-compiler/pkg/body/opt` (`peephole`, `sroa`, …) | `FuncCode` → `FuncCode` | fixed pipeline, no flags |
-| link + flatten | `rut-compiler/link` | modules → one `Program` | type-id rebase, interface-table merge |
+| link + flatten | `rut-compiler/link` | units → one `Program` | type-id rebase, interface-table merge |
 
-The middle stages are deliberately **one crate**: the checker's
-monomorphization queue drives the body compiler and the body compiler
-reports new instantiations back through the checking context. The fusion
-keeps instantiation admission exact — every substitution-completing call
-site is checked against its inline `requires` bounds as it is compiled.
+The middle stages are deliberately **one crate**: the package compile
+owns the name world, the type rows and the emit sink, and the graph
+hands it the graph capability (`Emitter`) for instantiations. Bodies
+compile in two bands — published before the exports snapshot, private
+after it — and the exported generic bodies are checked once beside
+them. The fusion keeps instantiation admission exact — every
+substitution-completing call site is checked against its inline
+`requires` bounds as it is compiled.
 
 ## Resolve
 
@@ -110,21 +122,28 @@ bound reads that declaration, never a program-wide search.
 ## Monomorphization
 
 Generic functions never reach the `Program` as generic code. The
-checker's instantiation queue
-compiles one concrete copy per substitution; the queue closes because
-instantiating a body can enqueue more. Instantiation labels (`[i32]`,
+checker compiles one concrete copy per substitution; instantiating a
+body can ask for more, closing the queue. Instantiation labels (`[i32]`,
 `JsonArr<f32>`) are rendered once at mint from the type table and ride
 their rows; the id compares, the label speaks. `is_same_type<T, U>()`
 folds to a constant from the type table at this point — it never
 executes at runtime.
 
-The same law fixes WHERE an instantiation compiles: where the body
-lives. `[i64]` is one type program-wide, and a generic declaration's
-owner is its home package — consumers request instantiations: a
-consumer's spelling lays out the concrete shape and routes the bodies to
-the declaring package's compile, so a linked library's
-`make() -> [i64]` and the consumer's own `[i64]` are one row, and
-the `Program` carries one copy of each instantiation's code.
+A generic body is checked once, in its owner: every exported generic
+body is compiled against its `#<param>` placeholder rows in the owner's
+cold compile, and that check records the package's diagnostics and
+emits nothing — no window, no rows, no stubs (so a body is never
+refused for an emission limit; nothing is emitted from the
+check). An instantiation is emitted beside its owner, where it is met:
+the moment a consumer's body meets `Pair<i64, str>::first`, the graph
+emits the body once, in the owner's name world, into the unit it keeps
+right after the owner — one row per `(owner, decl, canon(args))`
+program-wide. The owner's own row answers if it met the instantiation
+first; otherwise the unit lays it. A linked library's
+`make() -> [i64]` and the consumer's own `[i64]` are one row, and the
+`Program` carries one copy of each instantiation's code. A type's
+identity is its id: an owned row crosses by address and an anonymous
+type row is re-minted at the crossing door.
 
 There is no splice lane and no `inline` flag left: **every module
 links**. A struct's methods cross on the exports' inherent rows (the

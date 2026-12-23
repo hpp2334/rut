@@ -130,12 +130,7 @@ fn parked_machine(
         consts: vec![],
         funcs: vec![wrap],
         offers: vec![],
-        inst_types: vec![],
         inst_fns: vec![],
-        templates: vec![],
-        template_stubs: vec![],
-        template_first_fid: 0,
-        template_end_fid: 0,
     };
     prog.finish();
     let mut vm = Vm::builder()

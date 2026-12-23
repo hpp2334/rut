@@ -375,7 +375,7 @@ fn embedder_mount_outranks_the_url_dep() {
     write_lock(&app, &table);
     let walked = load(&app, &Table::from(table).depot()).expect("mount");
     assert_eq!(walked.root_spec().map(Spec::pkg), Some("app"));
-    // the compile closes the world; the closure check would name a
+    // the compile closes the world; the program check would name a
     // wrong winner, so just compile the offered world's root
     for p in walked.pkgs().iter().cloned() {
         program = program.pkg(p);
@@ -700,7 +700,7 @@ fn a_gutted_mod_child_is_a_ledger_row_and_the_compile_names_it() {
         vec!["layout"],
         "the gutted grandchild mounts childless"
     );
-    // the compile's closure check names the missing module (the
+    // the compile's program check names the missing module (the
     // ordinary unbound signal)
     let out = rut_driver::Session::builder()
         .bundle(program)
@@ -809,7 +809,7 @@ fn a_whole_deep_store_tree_mounts_from_the_store() {
     );
     let grid = util
         .children()
-        .get("layout/grid")
+        .remove("layout/grid")
         .expect("the grandchild mounted");
     assert!(
         grid.text.starts_with("// mounted from the store"),

@@ -2,11 +2,11 @@
 //!
 //! At rest every module's `TypeId`s, function ids, trait ids and trait
 //! slots are module-local — the `(scope, local)` pairs spell the
-//! module's own tables. Linking mounts the modules' type BLOCKS into
+//! module's own tables. Linking places the modules' type BLOCKS into
 //! the merged table first-writer-wins: **a scope number is ONE unit
 //! per walk**, so a module's ids ARE the linked program's ids — there
 //! is no type rebase and no relocation cursor (the one rewrite is the
-//! instantiation-mirror claim, pair → pair, below). Function ids
+//! anonymous-family claim, pair → pair, below). Function ids
 //! and const-pool indices are offset; NAMES pass through untouched —
 //! one session interner interned every unit, so the same spelling is
 //! the same id everywhere and nothing re-interns.
@@ -26,19 +26,17 @@
 //! This pass is pure data — nothing runs — and is the compile/link half;
 //! cyclic uses stay the loader's concern.
 //!
-//! The stage split: this module is the mechanical `link` half —
-//! merge (arithmetic only on fn/const vocabularies, no type knowledge,
-//! no codegen). The semantic work — template monomorphization, the
-//! instantiation-ledger lookups, the repr-dependent refolds — is the
-//! `instantiate` stage's (the driver's consumer-side codegen, the
-//! graph lane's `instantiate`), and the merge ends by finishing the
-//! program (`Program::finish` — the machine's tables, computed once).
+//! The link is the mechanical merge half — arithmetic on fn/const
+//! vocabularies and the one family claim; the semantic work is done
+//! before it (instantiations are emitted beside their owner), and the
+//! merge ends by finishing the program (`Program::finish` — the
+//! machine's tables, computed once).
 
 use rut_ir::ops::Op;
 use rut_ir::program::{
     canon, AsyncRow, Canon, ConstVal, ExportedConst, ExportedFn, ExportedGenericFn, ExportedIface,
     ExportedInherent, ExportedMethod, ExportedType, FuncCode, IfaceDesc, IfaceMethod, InstFn,
-    InstFnKind, InstKey, InstTy, Program,
+    InstFnKind, InstKey, Program,
 };
 use rut_ir::sym;
 use rut_ir::types::{Block, RutType, TyKind, TypeId, TypeTable, BOOT_LEN};
@@ -73,18 +71,6 @@ fn fid_scope(f: u32) -> rut_ir::ScopeId {
 /// The local half of a packed fn id (see [`pack_fid`]).
 fn fid_local(f: u32) -> u32 {
     f & rut_ir::id::LOCAL_MASK
-}
-
-/// The structural instantiation-type ledger key: owner package spec,
-/// declared head ident, canonical argument list.
-pub(crate) fn inst_ty_key(types: &TypeTable, r: &InstTy) -> InstKey {
-    InstKey {
-        owner: r.owner.clone(),
-        decl: r.decl.id,
-        args: r.args.iter().map(|&a| canon(types, a)).collect(),
-        methods: Vec::new(),
-        is_fn: false,
-    }
 }
 
 /// The structural instantiation-fn ledger key: owner package spec,
@@ -135,7 +121,7 @@ pub(crate) fn inst_fn_key(types: &TypeTable, r: &InstFn) -> InstKey {
 
 impl Linker {
     /// Merge `modules` (in use order) into one [`Program`] — the
-    /// load/link pass every composed world rides (the run chain's link
+    /// load/link pass every linked world rides (the run chain's link
     /// step, the tests' lane equality probes). Every unit compiled on the
     /// one session interner, so ids pass through untouched.
     ///
@@ -150,7 +136,7 @@ impl Linker {
     /// declaring-unit pair is consumed by the rebase — the row spells the
     /// global id); the carried type blocks ride verbatim — the ids inside
     /// are the linked program's pairs already, and a scope re-shipped by
-    /// several units' exports mounts once (first writer wins). A consumer
+    /// several units' exports lands once (first writer wins). A consumer
     /// reads a linked program's exported
     /// names straight off [`Program::exports`](rut_ir::program::Program::exports).
     pub fn link(modules: Vec<Program>) -> Result<Program, LinkError> {
@@ -165,11 +151,10 @@ impl Linker {
         }
         // the mirror-stub law: a consumer's mirrored instantiation fn is a
         // BODYLESS stub (the ledger row keys it; link binds the call to the
-        // owner's compiled body). A stub that plans before the body-carrier
+        // unit's compiled body). A stub that plans before its body-carrier
         // would WIN the claim and ship an empty fn — so stub-carriers plan
-        // after the clean modules, and every stub redirect lands on a real
-        // body whichever round the owner compiled in (a re-seeded owner
-        // re-emits as a later module; its bodies claim the same keys).
+        // after the body-carrying units, and every stub redirect lands on a
+        // real body.
         let is_stub_carrier = |m: &Program| -> bool {
             m.inst_fns.iter().any(|r| {
                 m.funcs
@@ -191,34 +176,26 @@ impl Linker {
             ..Default::default()
         };
         out.name = modules.first().map(|m| m.name.clone()).unwrap_or_default();
-        // ---- planning pass: the owner-anchored instantiation ledger ----
+        // ---- planning pass: the family claim and the fn claim ----
         //
-        // Instantiation is owned by the declaring package; the rows each
-        // module carries for a foreign-owned instantiation are MIRRORS. The
-        // first module in link order claims a key; every later mirror
-        // redirects onto the claim — its pair spelling maps to the claimed
-        // row's pair (the ONE type-id rewrite the id law allows), and
-        // duplicate instantiation functions are dropped entirely, their
-        // references remapped (the binary ships one copy). The pass
-        // pre-computes the per-module plans, so the emission pass — which
-        // skips dropped functions — offsets every later module correctly.
-        let mut claim_ty: std::collections::HashMap<InstKey, TypeId> =
-            std::collections::HashMap::new();
-        // the ONE claim table (the claim-is-total law): a losing
-        // instantiation mirror's pair → its claim's pair. Built here, in
-        // the planning pass, flat — a row competes only under its own
-        // canon key and the first claimer wins it, so a loser points
-        // DIRECTLY at the winner (never a chain to follow), and the
-        // sentinel scope is never a key (no row sits there). Every
-        // family that leaves a module rides `redirect`, the table's one
-        // lookup; the link's tail walk proves nothing it retired survived.
+        // An anonymous structural row has no owner, so its key is the
+        // ledger CANON alone — equal structure is the whole identity. The
+        // first module in link order claims a key; a later copy dies into
+        // `dead` and every reference redirects onto the claim (the ONE
+        // type-id rewrite the id law allows). Duplicate instantiation
+        // functions compete under their fn key the same way; the binary
+        // ships one copy and dropped function slots compact. The claim
+        // table is flat — a row competes only under its own canon key and
+        // the first claimer wins it, so a loser points DIRECTLY at the
+        // winner (never a chain to follow). Every row family that leaves a
+        // module rides `redirect`, the table's one lookup; the link's tail
+        // walk proves nothing it retired survived.
         let mut dead: std::collections::HashMap<TypeId, TypeId> = std::collections::HashMap::new();
-        // the family-claim law's second claim table, beside the mirrors':
-        // an anonymous structural row (a tuple, `?T`, `[T]`, `map<K, V>`,
-        // `fn(..)`) has no owner, so its key is the ledger CANON alone —
-        // equal structure is the whole identity. The same `dead` the
-        // mirrors feed serves every reference (`redirect` needs no
-        // second door).
+        // the family-claim law's claim table: an anonymous structural
+        // row (a tuple, `?T`, `[T]`, `map<K, V>`, `fn(..)`) has no owner,
+        // so its key is the ledger CANON alone — equal structure is the
+        // whole identity. The `dead` table it fills serves every
+        // reference (`redirect` needs no second door).
         let mut claim_fam: std::collections::HashMap<Canon, TypeId> =
             std::collections::HashMap::new();
         let mut claim_fn: std::collections::HashMap<InstKey, u32> =
@@ -243,34 +220,16 @@ impl Linker {
             // boot rows by local, declared rows by `(scope, decl)`, mirrors by
             // `(base decl, args)`, family rows by `(tag, parts)` — the local
             // index of a minted row never enters the key, so copies collapse
-            // onto the one-row law across modules and recompile rounds.
+            // onto the one-row law across modules.
             let mut plan = ModulePlan::default();
             let mut won_claims: Vec<(InstKey, u32)> = Vec::new();
             let mut deferred_claims: Vec<(InstKey, u32)> = Vec::new();
             deferred_all.push(Vec::new());
-            // the deferred claims: BODYLESS mirror stubs (the carried-member
-            // law's request rows — an empty code word, where every compiled
-            // body carries at least its implicit `Ret`) never steal a key
-            // from a unit with the real body; a stub claims only what
-            // NOTHING else claimed (checked after the walk)
-            for r in &m.inst_types {
-                let key = inst_ty_key(&m.types, r);
-                match claim_ty.get(&key) {
-                    Some(&g) => {
-                        // the winner's own pair listed again is LIVE — only a
-                        // DIFFERENT pair is a mirror; the pair dies here,
-                        // once, for the whole program
-                        if g != r.ty {
-                            dead.insert(r.ty, g);
-                        }
-                    }
-                    None => {
-                        // the winner's pair IS the global pair (the id law:
-                        // no rebase) — mirrors redirect onto it
-                        claim_ty.insert(key, r.ty);
-                    }
-                }
-            }
+            // the deferred claims: BODYLESS mirror stubs (an empty code
+            // word, where every compiled body carries at least its
+            // implicit `Ret`) never steal a key from a unit with the real
+            // body; a stub claims only what NOTHING else claimed (checked
+            // after the walk)
             claim_anonymous_rows(m, &mut claim_fam, &mut dead);
             for r in &m.inst_fns {
                 let key = inst_fn_key(&m.types, r);
@@ -287,9 +246,9 @@ impl Linker {
                     None if bodyless => {
                         // the stub cannot win — the real body may claim in a
                         // LATER unit (the carried-member law's direction: the
-                        // body lives in the requester, which mounts after its
-                        // deps). The stub stays in the table; if a later unit
-                        // claims the key, emission redirects to it.
+                        // body lives in the declaring unit, which links after
+                        // its deps). The stub stays in the table; if a later
+                        // unit claims the key, emission redirects to it.
                         deferred_claims.push((key, r.fid));
                     }
                     None => {
@@ -300,16 +259,6 @@ impl Linker {
                         // whatever appends there)
                         won_claims.push((key, r.fid));
                     }
-                }
-            }
-            // the template window (v22) dies with the module: the merged
-            // program never consults it (the templates serve the PRE-link
-            // owner mount), and every window fid is append-only — nothing
-            // outside the window references in
-            if !m.templates.is_empty() {
-                let end = m.template_end_fid.min(m.funcs.len() as u32);
-                for fi in m.template_first_fid..end {
-                    plan.skip_fns.insert(fi);
                 }
             }
             let mut next = 0u32;
@@ -346,15 +295,14 @@ impl Linker {
         }
 
         // The claim's ONE lookup: an id leaves a module only through here
-        // (the claim-is-total law) — a losing mirror's pair lands on its
-        // claim. The table is flat by construction (a row competes only
-        // under its own canon key, the first claimer wins it, so a loser
-        // points directly at the winner).
+        // (the claim-is-total law) — a losing family row's pair lands on
+        // its claim. The table is flat by construction (a row competes
+        // only under its own canon key, the first claimer wins it, so a
+        // loser points directly at the winner).
         let redirect = |id: TypeId| -> TypeId { dead.get(&id).copied().unwrap_or(id) };
 
         // Every scope's final linked FUNCTION base, from the settled plans
-        // (the same forward-reference law as the type bases above: a
-        // reseeded owner's seed-impl calls aim at the requesters' fns).
+        // (the same forward-reference law as the type bases above).
         let mut final_func_base: std::collections::HashMap<rut_ir::id::ScopeId, u32> =
             std::collections::HashMap::new();
         final_func_base.insert(rut_ir::id::BOOT_SCOPE, 0);
@@ -366,9 +314,10 @@ impl Linker {
             }
         }
         // the global fn position map: `(scope, local)` → the SURVIVING fn's
-        // global slot. A dropped mirror closes the gap (the owner module's
-        // renumber), and a foreign export row's scope-qualified fn id must land
-        // on the compacted position — the raw local would aim past it.
+        // global slot. A dropped duplicate closes the gap (the owning
+        // module's renumber), and a foreign export row's scope-qualified fn
+        // id must land on the compacted position — the raw local would aim
+        // past it.
         let mut final_fn_pos: std::collections::HashMap<(rut_ir::id::ScopeId, u32), u32> =
             std::collections::HashMap::new();
         for (m, plan) in modules.iter().zip(plans.iter()) {
@@ -381,7 +330,7 @@ impl Linker {
         let mut func_off: u32 = 0;
         let mut const_off: u32 = 0;
 
-        // ---- the global interface table (hoisted before the block mounts:
+        // ---- the global interface table (hoisted before the blocks land:
         // every carried row's `IfaceObj` leaves re-key through it) ----
         // Mapped trait name -> global trait id. A trait bound as an foreign
         // and declared in its owner are ONE trait — dedup by id keeps
@@ -395,7 +344,7 @@ impl Linker {
         let mut tmaps: Vec<Vec<u32>> = Vec::with_capacity(modules.len());
         for m in modules.iter() {
             // method signatures carry type pairs: the claim redirect applies
-            // (a mirror row's structural key lands on the claim), everything
+            // (a family row's structural key lands on the claim), everything
             // else is already its global pair
             let cmap = |id: TypeId| -> TypeId { redirect(id) };
             let mut tmap: Vec<u32> = Vec::with_capacity(m.ifaces.len());
@@ -461,29 +410,25 @@ impl Linker {
             tmaps.push(tmap);
         }
 
-        // ---- block mounting: a scope number is ONE unit per walk ----
+        // ---- block placement: a scope number is ONE unit per walk ----
         //
-        // Pass A mounts every module's OWN block: the unit that owns the
-        // scope speaks for it — its re-derived rows are the truth, and any
-        // copy carried in another table loses. A re-emitted own block (the
-        // same unit compiled twice — the clean and the re-seeded copies a
-        // resolution round leaves) must agree row for row: a disagreeing
+        // Pass A places every module's OWN block: the unit that owns the
+        // scope speaks for it — its rows are the truth, and any copy
+        // carried in another table loses. A re-emitted own block (the same
+        // unit compiled twice) must agree row for row: a disagreeing
         // re-emission is a link error.
         //
-        // Pass B mounts the carried copies (used exports, seed stages):
-        // first writer wins, a scope already mounted keeps its block.
-        // Copies never error: a used copy re-ships the owner's exports
-        // verbatim (equal by construction), and a seed copy is the SPARSE
-        // closure of a recompile request — padded Nil shells beside the
-        // owner's fuller block, the padding existing exactly because the
-        // two shapes may differ (the link claim unifies the rows that
-        // matter).
+        // Pass B places the carried copies (used exports): first writer
+        // wins, a scope already placed keeps its block. Copies never
+        // error: a used copy re-ships the owner's exports verbatim (equal
+        // by construction), and a carried block's rows lead the owner's
+        // fuller block.
         //
-        // The rows mount with their ids (one session interner), re-key
+        // The rows arrive with their ids (one session interner), re-key
         // their `IfaceObj` leaves through the global trait table, and
-        // follow the one claim redirect — a mirror's spelling maps to the
-        // claiming row's pair — and land verbatim otherwise: a module's
-        // ids ARE the linked program's ids.
+        // follow the one claim redirect — a losing family row's spelling
+        // maps to the claiming row's pair — and land verbatim otherwise: a
+        // module's ids ARE the linked program's ids.
         for own_pass in [true, false] {
             for (mi, m) in modules.iter().enumerate() {
                 let tm = |id: u32| -> u32 { tmaps[mi].get(id as usize).copied().unwrap_or(id) };
@@ -513,7 +458,7 @@ impl Linker {
                     if i < out.types.blocks.len() && out.types.blocks[i].is_some() {
                         // the one-block-per-scope law: first writer wins
                         if own_pass {
-                            let prev = out.types.blocks[i].as_ref().expect("mounted");
+                            let prev = out.types.blocks[i].as_ref().expect("loaded");
                             if prev.rows != mapped {
                                 return Err(LinkError(format!(
                                     "scope {s} re-emitted with different rows"
@@ -525,19 +470,16 @@ impl Linker {
                     if out.types.blocks.len() <= i {
                         out.types.blocks.resize_with(i + 1, || None);
                     }
-                    out.types.blocks[i] = Some(Block {
-                        rows: mapped,
-                        seed: false,
-                    });
+                    out.types.blocks[i] = Some(Block { rows: mapped });
                 }
             }
         }
-        // the dispatch tables grow to the mounted shape: one vtable row and
-        // one disposal row per mounted type. The yield table grows the same
+        // the dispatch tables grow to the placed shape: one vtable row and
+        // one disposal row per placed type. The yield table grows the same
         // way, and also to what the units bring (a unit sizes its table to
-        // its own mounted rows, so for a real compile the max IS the
-        // mounted shape): the merge below aims each carried row at its
-        // global spot, dropping what no mounted row receives.
+        // its own rows, so for a real compile the max IS the placed
+        // shape): the merge below aims each carried row at its
+        // global spot, dropping what no placed row receives.
         out.vtables.resize(out.types.blocks.len(), Vec::new());
         out.disposal_impls
             .resize(out.types.blocks.len(), Vec::new());
@@ -561,16 +503,7 @@ impl Linker {
             }
         }
 
-        // the merged instantiation ledger: every row, with its ids mapped to
-        // the global tables — the linked program documents the
-        // instantiations it ships, the same wire rows a consumer's requests
-        // resolve against
-        let mut out_types_ledger = Vec::new();
         let mut out_fns_ledger = Vec::new();
-        // the merged ledger's one-pair-one-row rule: a pair this link
-        // already emitted (the winner's own pair listed again) is the same
-        // row twice — skip it, exactly like a losing mirror
-        let mut emitted_pairs: std::collections::HashSet<TypeId> = std::collections::HashSet::new();
 
         for (mi, (mut m, plan)) in modules.into_iter().zip(plans).enumerate() {
             let nfuncs = plan.appended as u32;
@@ -602,7 +535,7 @@ impl Linker {
                 }
             };
             // the module's ids ARE the linked program's ids: the only
-            // rewrite is the mirror claim (pair -> pair), the sentinel
+            // rewrite is the family claim (pair -> pair), the sentinel
             // short-circuits
             let map = |id: TypeId| -> TypeId { redirect(id) };
 
@@ -635,9 +568,9 @@ impl Linker {
             // Rows for this module's OWN types are assigned; rows for types
             // this module only USES merge — an impl may live in a different
             // module than the type, and its fills must reach
-            // the global row the owner module laid down. A mirrored
-            // instantiation row's fills land on the CLAIMING row (the claim
-            // redirect; every other id is already its global pair).
+            // the global row the owner module laid down. A losing family
+            // row's fills land on the CLAIMING row (the claim redirect;
+            // every other id is already its global pair).
             for (s, per_ty) in m.vtables.into_iter().enumerate() {
                 for (l, vt) in per_ty.into_iter().enumerate() {
                     let tid = TypeId::pack(s as rut_ir::ScopeId, l as u32);
@@ -645,8 +578,8 @@ impl Linker {
                     let (gs, gl) = (g.scope_id() as usize, g.local_id() as usize);
                     let Some(row) = out.vtables.get_mut(gs).and_then(|rows| rows.get_mut(gl))
                     else {
-                        // no mounted block under the row's pair: nothing to
-                        // fill (the mounts above carry every scope this
+                        // no placed block under the row's pair: nothing to
+                        // fill (the passes above carry every scope this
                         // module's table named — this arm is unreachable for
                         // well-formed programs)
                         continue;
@@ -664,7 +597,7 @@ impl Linker {
 
             // per-type disposal rows: `(target type, dispose func id)` — the
             // same remap the vtable loop applies, func ids rebased like every
-            // other func ref; mirrored instantiation rows land on the claim.
+            // other func ref; losing family rows land on the claim.
             for (s, per_ty) in std::mem::take(&mut m.disposal_impls)
                 .into_iter()
                 .enumerate()
@@ -781,44 +714,9 @@ impl Linker {
                 });
             }
 
-            for r in m.inst_types {
-                // a mirror row that lost the claim remaps onto the claiming
-                // copy — re-emitting it would duplicate the row (same key,
-                // same id), and a later pass over this binary would treat
-                // the pair as a fresh collision. One instantiation, one row.
-                if redirect(r.ty) != r.ty {
-                    continue;
-                }
-                // a repeat of a pair this link already emitted is the same
-                // row twice (the winner's own pair listed again) — one
-                // instantiation, one row, whichever list spelled it
-                if !emitted_pairs.insert(r.ty) {
-                    continue;
-                }
-                // the template window's rows (v22) die here too: their
-                // arguments spell `#<param>` placeholder rows — inert keys
-                // that would otherwise ride the merged ledger
-                if m.templates
-                    .iter()
-                    .any(|t| r.args.first().is_some_and(|&a| t.param_rows.contains(&a)))
-                {
-                    continue;
-                }
-                out_types_ledger.push(InstTy {
-                    owner: r.owner,
-                    decl: r.decl,
-                    args: r.args.iter().map(|&a| map(a)).collect(),
-                    ty: map(r.ty),
-                });
-            }
             for r in m.inst_fns {
-                // dropped mirrors stay dropped (see the inst_types note);
-                // the template window's rows (v22) die here too — they are
-                // the placeholder compilations' inert keys, never claims
+                // dropped mirrors stay dropped
                 if plan.skip_fns.contains(&r.fid) {
-                    continue;
-                }
-                if !m.templates.is_empty() && r.fid >= m.template_first_fid {
                     continue;
                 }
                 let kind = match r.kind {
@@ -860,12 +758,12 @@ impl Linker {
             // merged func table (a v27 re-export row's declaring-unit pair
             // is consumed by the rebase — the row spells the global id, no
             // scope); every type id rides the claim table (a losing
-            // mirror's pair lands on its claim — the claim-is-total law),
-            // and a scope re-shipped by several units' exports mounts once
-            // (first writer wins, the same one-block-per-scope law the
-            // table speaks). Inherent method locals ride
-            // verbatim: a generic struct's rows spell 0 by law (bodies ride
-            // the request machinery), and the rebase must not mistake the
+            // anonymous family row lands on its claim — the claim-is-total
+            // law), and a scope re-shipped by several units' exports lands
+            // once (first writer wins, the same one-block-per-scope law
+            // the table speaks). Inherent method locals ride verbatim: a
+            // generic struct's rows spell 0 by law (bodies are emitted
+            // beside the owner), and the rebase must not mistake the
             // placeholder for a fn id.
             for (s, rows) in &m.exports.type_blocks {
                 if out
@@ -1015,7 +913,7 @@ impl Linker {
         out.type_impls.sort_unstable();
         out.type_impls.dedup();
 
-        // the shipped vtable rows settle to the decode shape: every mounted
+        // the shipped vtable rows settle to the decode shape: every placed
         // row carries a slot row of Nones at the merged slot count (the
         // encode skips the unfilled rows, the decode rebuilds them — the
         // in-memory shape matches byte for byte)
@@ -1072,7 +970,6 @@ impl Linker {
             }
         }
 
-        out.inst_types = out_types_ledger;
         out.inst_fns = out_fns_ledger;
 
         // the claim-is-total law's proof: no pair the claim retired survives
@@ -1091,8 +988,8 @@ impl Linker {
 
 /// The family-claim law: every anonymous structural row of the module competes
 /// under its ledger canon — the first module in link order claims, a later copy
-/// dies into the SAME `dead` the mirrors feed (`redirect` needs no second door).
-/// A declared row, an identity-bearing engine row and a template's row never compete.
+/// dies into `dead` (`redirect` needs no second door). A declared row, an
+/// identity-bearing engine row and a template's row never compete.
 fn claim_anonymous_rows(
     m: &Program,
     claim: &mut std::collections::HashMap<Canon, TypeId>,
@@ -1146,7 +1043,7 @@ pub(crate) fn claim_is_total(
             };
             Err(LinkError(format!(
                 "`{site}` carries type id {id} ({name}) — a losing \
-                 instantiation mirror's pair survived the claim; the row family \
+                 anonymous family row survived the claim; the row family \
                  must ride the claim table"
             )))
         }

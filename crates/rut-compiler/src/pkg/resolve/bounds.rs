@@ -2,6 +2,10 @@
 
 use super::*;
 use crate::filed::InFile;
+use crate::pkg::scope::AliasTarget;
+use crate::pkg::scope::PkgScope;
+use crate::pkg::state::{TyEmitter, Types};
+use rut_ir::Interner;
 
 /// Where a concrete type's inherent member was found: a local decl
 /// (its AST node, FILED, resolves under the struct substitution) or a
@@ -29,20 +33,21 @@ pub(crate) enum BoundMember {
     Trait(u32),
 }
 
-impl<'a> Ctx<'a> {
+impl Types<'_> {
     /// The concrete type's own inherent member named `name` — the
     /// declaring decl's methods (a generic instantiation reads its
     /// struct's decl under the instantiation substitution) or a used
     /// struct's surface rows.
     pub(crate) fn find_inherent_member(
         &self,
+        scope: &PkgScope,
         concrete: TypeId,
         name: IdentId,
     ) -> Option<MemberSrc> {
         // the struct substitution (a generic instantiation) and its decl
-        let inst = self.inst_data.get(&concrete).cloned();
+        let inst = self.inst_data().get(&concrete).cloned();
         if let Some((dname, cargs)) = &inst {
-            if let Some(d) = self.find_data(*dname) {
+            if let Some(d) = scope.find_data(*dname) {
                 if let Some((_, node)) = d.methods.iter().find(|(n, _)| n.id == name) {
                     let env = d
                         .generics
@@ -60,10 +65,10 @@ impl<'a> Ctx<'a> {
             }
             // a used generic struct: the surface rows carry the
             // placeholder-spelled signatures
-            if let Some(g) = self.foreign_generics.get(dname) {
-                let data = self.types.type_at(g.template).name.clone();
+            if let Some(g) = scope.foreign_generics_of().get(dname) {
+                let data = self.table().type_at(g.template).name.clone();
                 if let Some(ih) = self
-                    .foreign_inherents
+                    .foreign_inherents()
                     .iter()
                     .find(|ih| ih.target == g.template)
                 {
@@ -81,18 +86,16 @@ impl<'a> Ctx<'a> {
             }
             // an unbound generic template: the factory-carried row's
             // base name still names the exported template
-            if let Some(&tmpl) = self.foreign_generic_templates.get(dname) {
-                if let Some(ih) = self.foreign_inherents.iter().find(|ih| ih.target == tmpl) {
+            if let Some(tmpl) = scope.foreign_generic_template(*dname) {
+                if let Some(ih) = self.foreign_inherents().iter().find(|ih| ih.target == tmpl) {
                     let data = self
-                        .types
+                        .table()
                         .try_type_at(tmpl)
                         .map(|r| r.name.clone())
                         .unwrap_or_else(|| rut_ir::Name::new(*dname, ""));
                     if ih.methods.iter().any(|m| m.name.id == name) {
-                        let params = self
-                            .foreign_generic_impl_params
-                            .get(dname)
-                            .cloned()
+                        let params = scope
+                            .foreign_generic_impl_params_of(*dname)
                             .unwrap_or_default();
                         let subst = params.iter().cloned().zip(cargs.iter().cloned()).collect();
                         return Some(MemberSrc::Foreign { subst, data });
@@ -101,7 +104,12 @@ impl<'a> Ctx<'a> {
                 return None;
             }
         }
-        if let Some((_, d)) = self.datas.iter().find(|(_, d)| d.ty == concrete).cloned() {
+        if let Some((_, d)) = scope
+            .datas_of()
+            .iter()
+            .find(|(_, d)| d.ty == concrete)
+            .cloned()
+        {
             if let Some((_, node)) = d.methods.iter().find(|(n, _)| n.id == name) {
                 return Some(MemberSrc::Local {
                     node: *node,
@@ -115,12 +123,12 @@ impl<'a> Ctx<'a> {
         // mirror's ledger key spells the TYPE's name (the owner's own
         // row claims under it) — never a placeholder
         if let Some(ih) = self
-            .foreign_inherents
+            .foreign_inherents()
             .iter()
             .find(|ih| ih.target == concrete)
         {
             if ih.methods.iter().any(|m| m.name.id == name) {
-                let data = self.types.type_at(ih.target).name.clone();
+                let data = self.table().type_at(ih.target).name.clone();
                 return Some(MemberSrc::Foreign {
                     subst: vec![],
                     data,
@@ -154,13 +162,13 @@ impl<'a> Ctx<'a> {
         // exporter's own base), whose id differs from this unit's
         // registered descriptor for the same interface
         let self_obj = |t: TypeId| -> bool {
-            matches!(self.types.kind(t), TyKind::IfaceObj { iface_id: tid, .. }
+            matches!(self.table().kind(t), TyKind::IfaceObj { iface_id: tid, .. }
                 if *tid == iface_id || self.iface_base(*tid) == self.iface_base(iface_id))
         };
         if self_obj(a) {
             return b == self_ty || self_obj(b);
         }
-        match (self.types.kind(a).clone(), self.types.kind(b).clone()) {
+        match (self.table().kind(a).clone(), self.table().kind(b).clone()) {
             (TyKind::Opt { elem: ae }, TyKind::Opt { elem: be }) => {
                 self.sig_leaf_matches(ae, be, iface_id, self_ty)
             }
@@ -202,13 +210,18 @@ impl<'a> Ctx<'a> {
 
     /// Resolve one bound member — a `TyUnion` fans out; an alias expands
     /// (validated in pass 1b) before interface-vs-concrete detection.
-    /// The bound node is FILED (a stored requires row's node).
+    /// The bound node is FILED (a stored requires row's node) — the file
+    /// is a parameter the node itself carries.
     pub(crate) fn resolve_bound_members(
         &mut self,
+        scope: &PkgScope,
+        build: &mut Build,
+        names: &mut Interner,
+        ask: &mut dyn TyEmitter,
         node: InFile<TyRef>,
         subst: &[(rut_ir::Name, TypeId)],
     ) -> Vec<BoundMember> {
-        self.resolve_bound_members_in(node, subst, false)
+        self.resolve_bound_members_in(scope, build, names, ask, node, subst, false)
     }
 
     /// The bound node's closed concrete member list — `Some([f32, f64])`
@@ -216,9 +229,16 @@ impl<'a> Ctx<'a> {
     /// member is an interface (infinitely many satisfiers). The
     /// closed-union export enumeration's question (the driver's pack
     /// pass): which instantiations of this generic fn exist?
-    pub(crate) fn bound_concrete_members(&mut self, node: InFile<TyRef>) -> Option<Vec<TypeId>> {
+    pub(crate) fn bound_concrete_members(
+        &mut self,
+        scope: &PkgScope,
+        build: &mut Build,
+        names: &mut Interner,
+        ask: &mut dyn TyEmitter,
+        node: InFile<TyRef>,
+    ) -> Option<Vec<TypeId>> {
         let mut out: Vec<TypeId> = Vec::new();
-        for m in self.resolve_bound_members(node, &[]) {
+        for m in self.resolve_bound_members(scope, build, names, ask, node, &[]) {
             match m {
                 BoundMember::Concrete(t) => {
                     if !out.contains(&t) {
@@ -231,30 +251,24 @@ impl<'a> Ctx<'a> {
         Some(out)
     }
 
-    /// The recursive resolver. `in_union` marks members resolved THROUGH a
-    /// union spelling — a `TyUnion` bound node, or a union alias in bound
-    /// position. Type-union bounds:
-    /// a union bound takes type NAMES only — an interface member
-    /// diagnoses and drops out. An interface bound must stand alone
-    /// (`K requires Enc`), where conformance is the declared fact;
-    /// inside a union it would quietly turn capability
-    /// resolution ("every named member has the method") into an
-    /// any-member-suffices fact.
-    ///
-    /// ENTRY CONTRACT (law 5): the walk stands in `node`'s own file's
-    /// scope when this is called — every caller enters the filed
-    /// bound's file first (`admit_bounds`' callers, the closed-union
-    /// enumeration). The alias arm enters the TARGET's file itself for
-    /// its recursion and restores, so the contract holds through it.
+    /// ENTRY CONTRACT: the bound node is FILED — its own file is the
+    /// module the recursion resolves in (`node.file`); no caller
+    /// enters anything. The alias arm recurses into the TARGET's file
+    /// (the alias's filed target carries its own).
+    #[allow(clippy::too_many_arguments)] // the interner and emitter doors are plumbing, not an API to nest
     fn resolve_bound_members_in(
         &mut self,
+        scope: &PkgScope,
+        build: &mut Build,
+        names: &mut Interner,
+        ask: &mut dyn TyEmitter,
         node: InFile<TyRef>,
         subst: &[(rut_ir::Name, TypeId)],
         in_union: bool,
     ) -> Vec<BoundMember> {
         let alias_head = match node.value {
             TyRef::Path(h) => {
-                let segs = &h.get(self.ast()).segs;
+                let segs = &h.get(scope.ast(node.file)).segs;
                 if segs.len() == 1 && segs[0].generics.is_empty() {
                     Some(segs[0].name.ident)
                 } else {
@@ -266,10 +280,14 @@ impl<'a> Ctx<'a> {
         match node.value {
             TyRef::Union(h) => {
                 let mut out = Vec::new();
-                for e in h.get(self.ast()).elems.clone() {
+                for e in h.get(scope.ast(node.file)).elems.clone() {
                     // the union's elements are the bound's own nodes —
                     // the same file as the bound
                     out.extend(self.resolve_bound_members_in(
+                        scope,
+                        build,
+                        names,
+                        ask,
                         InFile::new(node.file, e),
                         subst,
                         true,
@@ -277,27 +295,25 @@ impl<'a> Ctx<'a> {
                 }
                 out
             }
-            TyRef::Path(_) if alias_head.is_some_and(|n| self.find_alias(n).is_some()) => {
+            TyRef::Path(_) if alias_head.is_some_and(|n| scope.find_alias(n).is_some()) => {
                 let name = alias_head.expect("checked");
-                self.validate_alias(name);
-                let idx = self.aliases.iter().position(|a| a.name.id == name).unwrap();
-                match self.aliases[idx].resolved {
+                self.validate_alias(build, scope, names, ask, name);
+                let idx = scope
+                    .aliases_of()
+                    .iter()
+                    .position(|a| a.name.id == name)
+                    .unwrap();
+                match self.alias_verdict(name) {
                     Some(AliasTarget::Union) => {
-                        let target = self.aliases[idx].target;
+                        let target = scope.aliases_of()[idx].target;
                         // the alias's target is the ALIAS's file's node —
-                        // the recursion reads it in that file's scope
-                        // (validate_alias above entered and restored; the
-                        // walk is back in the requiring decl's file here)
-                        let saved_mod = self.cur_mod;
-                        self.enter(target.file);
-                        let members = self.resolve_bound_members_in(target, subst, true);
-                        self.cur_mod = saved_mod;
-                        members
+                        // the recursion reads it in that file
+                        self.resolve_bound_members_in(scope, build, names, ask, target, subst, true)
                     }
-                    _ => self.one_bound_member(node, subst, in_union),
+                    _ => self.one_bound_member(scope, build, names, ask, node, subst, in_union),
                 }
             }
-            _ => self.one_bound_member(node, subst, in_union),
+            _ => self.one_bound_member(scope, build, names, ask, node, subst, in_union),
         }
     }
 
@@ -306,18 +322,24 @@ impl<'a> Ctx<'a> {
     /// JsonDeserialize` admits either capability (any-member-suffices,
     /// the union law), and each member call binds through the
     /// descriptor that declares it.
+    #[allow(clippy::too_many_arguments)] // the interner and emitter doors are plumbing, not an API to nest
     fn one_bound_member(
         &mut self,
+        scope: &PkgScope,
+        build: &mut Build,
+        names: &mut Interner,
+        ask: &mut dyn TyEmitter,
         node: InFile<TyRef>,
         subst: &[(rut_ir::Name, TypeId)],
         _in_union: bool,
     ) -> Vec<BoundMember> {
-        let t = self.resolve_type(node.value, subst);
+        let t =
+            self.resolve_sig_ty_deep(build, scope, names, ask, node.file, node.value, subst, None);
         vec![self.bound_member_of(t)]
     }
 
     fn bound_member_of(&self, t: TypeId) -> BoundMember {
-        match self.types.kind(t) {
+        match self.table().kind(t) {
             TyKind::IfaceObj { iface_id, .. } => BoundMember::Trait(*iface_id),
             _ => BoundMember::Concrete(t),
         }
@@ -326,14 +348,15 @@ impl<'a> Ctx<'a> {
     /// Does the bound node SPELL a union — a `TyUnion`, or an alias
     /// resolving to a union target? pure shape question; alias
     /// validation is the admission path's business.
-    pub(crate) fn bound_is_union(&self, node: TyRef) -> bool {
+    pub(crate) fn bound_is_union(&self, scope: &PkgScope, m: ModuleId, node: TyRef) -> bool {
         match node {
             TyRef::Union(_) => true,
             TyRef::Path(h) => {
-                let segs = &h.get(self.ast()).segs;
+                let segs = &h.get(scope.ast(m)).segs;
                 if segs.len() == 1 && segs[0].generics.is_empty() {
-                    self.find_alias(segs[0].name.ident)
-                        .is_some_and(|a| matches!(a.resolved, Some(AliasTarget::Union)))
+                    scope.find_alias(segs[0].name.ident).is_some_and(|a| {
+                        matches!(self.alias_verdict(a.name.id), Some(AliasTarget::Union))
+                    })
                 } else {
                     false
                 }
@@ -348,8 +371,8 @@ impl<'a> Ctx<'a> {
     /// the declaring decls' inherent methods, and used structs' carried
     /// rows. Arity/signature stay the
     /// call's business: this answers "a member can be called this way".
-    pub(crate) fn member_has_method(&self, ty: TypeId, name: IdentId) -> bool {
-        match self.types.kind(ty) {
+    pub(crate) fn member_has_method(&self, scope: &PkgScope, ty: TypeId, name: IdentId) -> bool {
+        match self.table().kind(ty) {
             TyKind::Str => {
                 matches!(
                     name,
@@ -357,23 +380,23 @@ impl<'a> Ctx<'a> {
                 )
             }
             TyKind::Bytes => matches!(name, sym::LEN | sym::SLICE),
-            TyKind::Prim(_) => self.builtin_impl(name, ty).is_some(),
+            TyKind::Prim(_) => scope.builtin_impl(name, ty).is_some(),
             TyKind::Struct { .. } => {
                 // inherent: the declaring struct's methods — or a
-                // used struct's export rows (the linkable-structs phase)
-                let inherent = match self.inst_data.get(&ty).cloned() {
-                    Some((dname, _)) => self
+                // used struct's export rows
+                let inherent = match self.inst_data().get(&ty).cloned() {
+                    Some((dname, _)) => scope
                         .find_data(dname)
                         .is_some_and(|d| d.methods.iter().any(|(n, _)| n.id == name)),
-                    None => self
-                        .datas
+                    None => scope
+                        .datas_of()
                         .iter()
                         .find(|(_, d)| {
-                            matches!(self.types.kind(d.ty), TyKind::Struct { .. }) && d.ty == ty
+                            matches!(self.table().kind(d.ty), TyKind::Struct { .. }) && d.ty == ty
                         })
                         .is_some_and(|(_, d)| d.methods.iter().any(|(n, _)| n.id == name)),
                 };
-                inherent || self.has_foreign_method(ty, name)
+                inherent || self.has_foreign_method(scope, ty, name)
             }
             TyKind::Enum { .. } => false,
             _ => false,
@@ -385,8 +408,13 @@ impl<'a> Ctx<'a> {
     /// by `TypeId` equality, an interface member by its DECLARED
     /// conformance. Interface-typed instantiations match nothing.
     /// Admission-only: no IR, no dispatch change.
+    #[allow(clippy::too_many_arguments)]
     pub(crate) fn admit_bounds(
         &mut self,
+        scope: &PkgScope,
+        build: &mut Build,
+        names: &mut Interner,
+        ask: &mut dyn TyEmitter,
         bounds: &[(rut_ir::Name, InFile<TyRef>)],
         subst: &[(rut_ir::Name, TypeId)],
         sp: ModuleFileSpan,
@@ -403,7 +431,7 @@ impl<'a> Ctx<'a> {
             // template) defers admission — the real argument's check
             // fires at the CONSUMER's instantiation, where the
             // placeholder is spelled
-            if self.ty_is_placeholder(concrete) {
+            if self.is_placeholder(concrete) {
                 continue;
             }
             // the quiet-audit law: a poison binder carries no member
@@ -413,17 +441,19 @@ impl<'a> Ctx<'a> {
             // quietness the LAW, not an emergent surface shape — a
             // `member_surface` change must never resurrect a false
             // "`<err>` does not satisfy the bound".
-            if self.ty_is_err(concrete) {
+            if self.is_err(concrete) {
                 continue;
             }
-            let members = self.resolve_bound_members(*bnode, subst);
+            let members = self.resolve_bound_members(scope, build, names, ask, *bnode, subst);
             if members.is_empty() {
                 continue; // unresolvable bound — already diagnosed
             }
-            let satisfiable = !matches!(self.types.kind(concrete), TyKind::IfaceObj { .. });
+            let satisfiable = !matches!(self.table().kind(concrete), TyKind::IfaceObj { .. });
             let ok = satisfiable
                 && members.iter().any(|m| match *m {
-                    BoundMember::Trait(tid) => self.declares_impl(concrete, tid),
+                    BoundMember::Trait(tid) => {
+                        self.declares_impl(build, scope, names, ask, concrete, tid)
+                    }
                     BoundMember::Concrete(t) => t == concrete,
                 });
             if !ok {
@@ -431,32 +461,33 @@ impl<'a> Ctx<'a> {
                 // unions keep the bound-matching wording
                 let msg = match members.as_slice() {
                     [BoundMember::Trait(tid)] => {
-                        let tname = self.iface_display(*tid);
-                        let ty = self.type_name(concrete).to_string();
+                        let tname = self.iface_display(scope, *tid);
+                        let ty = self.name(concrete).to_string();
                         format!("`{ty}` does not implement `{tname}`")
                     }
                     _ => format!(
                         "`{}` does not satisfy `{}` requires `{}` — no matching type in the bound",
-                        self.type_name(concrete),
+                        self.name(concrete),
                         g.text,
-                        bound_ty_str(self, bnode.value),
+                        bound_ty_str(scope, bnode.file, bnode.value),
                     ),
                 };
-                self.err(sp, msg);
+                build.err(sp, msg);
             }
         }
     }
 }
 
 /// Display text of a bound/target type node — `A`, `A | B`, `Array<T>`
-/// (diagnostics name the bound).
-pub(crate) fn bound_ty_str(ctx: &Ctx, node: TyRef) -> String {
+/// (diagnostics name the bound). `m` is the file the names were
+/// written in.
+pub(crate) fn bound_ty_str(scope: &PkgScope, m: ModuleId, node: TyRef) -> String {
     match node {
         TyRef::Path(h) => {
-            let segs = &h.get(ctx.ast()).segs;
+            let segs = &h.get(scope.ast(m)).segs;
             let mut s = segs
                 .iter()
-                .map(|sg| ctx.spelling(sg.name).to_string())
+                .map(|sg| scope.spelling(m, sg.name).to_string())
                 .collect::<Vec<_>>()
                 .join("::");
             let last = segs.last().expect("path has a segment");
@@ -465,7 +496,7 @@ pub(crate) fn bound_ty_str(ctx: &Ctx, node: TyRef) -> String {
                     "<{}>",
                     last.generics
                         .iter()
-                        .map(|&g| bound_ty_str(ctx, g))
+                        .map(|&g| bound_ty_str(scope, m, g))
                         .collect::<Vec<_>>()
                         .join(", ")
                 ));
@@ -473,10 +504,10 @@ pub(crate) fn bound_ty_str(ctx: &Ctx, node: TyRef) -> String {
             s
         }
         TyRef::Union(h) => h
-            .get(ctx.ast())
+            .get(scope.ast(m))
             .elems
             .iter()
-            .map(|&e| bound_ty_str(ctx, e))
+            .map(|&e| bound_ty_str(scope, m, e))
             .collect::<Vec<_>>()
             .join(" | "),
         _ => String::new(),

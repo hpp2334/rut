@@ -149,7 +149,7 @@ impl Weave {
     /// the next field index and grows the frame type in the same
     /// breath. The two callers ask `is_woven()` first; with no frame
     /// the door answers the binding table's no-field sentinel.
-    pub(crate) fn alloc_field(&mut self, ctx: &mut Ctx, name: rut_ir::Name, ty: TypeId) -> u32 {
+    pub(crate) fn alloc_field(&mut self, types: &mut Types, name: rut_ir::Name, ty: TypeId) -> u32 {
         let Some(f) = self.frame.as_mut() else {
             return u32::MAX; // the binding table's no-field sentinel
         };
@@ -158,7 +158,7 @@ impl Weave {
         // the frame type's field list grows with the body (the
         // mk_data_inst in-place patch law): NewCell reads the
         // final list at runtime
-        crate::pkg::body::asyncfn::append_frame_field(ctx, f.frame_ty, name, ty);
+        crate::pkg::body::asyncfn::append_frame_field(types, f.frame_ty, name, ty);
         field
     }
 
@@ -173,7 +173,8 @@ impl Weave {
     /// `1..=spill_top`, typed by its register) and answer its base field.
     pub(crate) fn place_spill_run(
         &mut self,
-        ctx: &mut Ctx,
+        names: &mut Interner,
+        types: &mut Types,
         ty_of: impl Fn(u16) -> TypeId,
     ) -> Option<u32> {
         let top = self.spill_top;
@@ -185,9 +186,12 @@ impl Weave {
         let frame_ty = f.frame_ty;
         f.next_field += top as u32;
         for r in 1..=top {
-            let name = rut_ir::Name::new(ctx.intern("#park"), format!("r{r}").into_boxed_str());
+            let name = rut_ir::Name::new(
+                crate::pkg::state::intern(names, "#park"),
+                format!("r{r}").into_boxed_str(),
+            );
             let ty = ty_of(r);
-            append_frame_field(ctx, frame_ty, name, ty);
+            append_frame_field(types, frame_ty, name, ty);
         }
         Some(base)
     }
@@ -205,7 +209,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             return None;
         };
         let (callee, args) = {
-            let n = ch.get(self.ctx.ast());
+            let n = ch.get(self.ast());
             (n.callee, n.args.clone())
         };
         if args.len() != 1 {
@@ -214,18 +218,18 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         let ExprRef::Path(ph) = callee else {
             return None;
         };
-        let segs = ph.get(self.ctx.ast()).segs.clone();
+        let segs = ph.get(self.ast()).segs.clone();
         if segs.len() != 1 || segs[0].name.ident != sym::OPAQUE {
             return None;
         }
         let ExprRef::Path(ih) = args[0] else {
             return None;
         };
-        let isegs = ih.get(self.ctx.ast()).segs.clone();
+        let isegs = ih.get(self.ast()).segs.clone();
         if isegs.len() != 1 || !isegs[0].generics.is_empty() {
             return None;
         }
-        let t = self.scope.lookup(isegs[0].name.ident)?.ty();
+        let t = self.fn_scope.lookup(isegs[0].name.ident)?.ty();
         self.future_answer_ty(t)
     }
 
@@ -236,19 +240,19 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
     /// the runtime derive reads the child FRAME's answer lane: the
     /// Future struct's `h` box erases the element, so same-spelling
     /// composite rows share one structurally-deduped Future row whose
-    /// `future_elems` entry is last-writer-wins (a seed-mounted row's
+    /// `future_elems` entry is last-writer-wins (a carried row's
     /// substitution can overwrite the mint's composite) — the mint
     /// record is the id the runtime will actually see.
     fn future_answer_ty(&self, t: TypeId) -> Option<TypeId> {
-        match self.ctx.types.kind(t) {
+        match self.types.table().kind(t) {
             TyKind::Array { elem } => self.future_answer_ty(*elem),
             _ => {
-                if let Some(frame) = self.ctx.mint.frame_of_fut(t) {
+                if let Some(frame) = self.types.mint_registry().frame_of_fut(t) {
                     if let Some(lane) = self.mint_answer_lane(frame) {
                         return Some(lane);
                     }
                 }
-                self.ctx.future_elems.get(&t).copied()
+                self.types.future_elems().get(&t).copied()
             }
         }
     }
@@ -257,7 +261,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
     /// frame's fixed answer field (the same mechanical read the engine's
     /// `answer_ty_of` performs at runtime).
     fn mint_answer_lane(&self, frame: TypeId) -> Option<TypeId> {
-        match self.ctx.types.kind(frame) {
+        match self.types.table().kind(frame) {
             TyKind::AsyncFrame { fields, .. } => fields
                 .get(rut_ir::async_frame::ANSWER_FIELD as usize)
                 .map(|f| f.ty),
@@ -281,7 +285,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             .frame
             .clone()
             .expect("the woven body's return — the dispatch checked the weave");
-        let ans_ty = match self.ctx.types.kind(f.frame_ty) {
+        let ans_ty = match self.types.table().kind(f.frame_ty) {
             TyKind::Struct { fields } | TyKind::AsyncFrame { fields, .. } => fields
                 .get(rut_ir::async_frame::ANSWER_FIELD as usize)
                 .map(|fi| fi.ty)
@@ -298,17 +302,17 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                 if self.weave.infer {
                     self.weave.founds.push(t);
                 } else if !self.widens_val(v, t, ans_ty) {
-                    self.ctx.err(
+                    self.build.err(
                         sp,
                         format!(
                             "return type mismatch: `{}` expected, `{}` returned",
-                            self.ctx.type_name(ans_ty),
-                            self.ctx.type_name(t)
+                            self.types.name(ans_ty),
+                            self.types.name(t)
                         ),
                     );
                 }
                 let src = self.code.last_reg();
-                let repr = self.ctx.types.repr_of(ans_ty);
+                let repr = self.types.table().repr_of(ans_ty);
                 self.emit(
                     Op::SetF {
                         obj: f.frame_reg,
@@ -320,9 +324,9 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                 );
             }
             None => {
-                if self.ctx.types.is_ref(ans_ty) {
+                if self.types.table().is_ref(ans_ty) {
                     let null = self.emit_null(sp);
-                    let repr = self.ctx.types.repr_of(ans_ty);
+                    let repr = self.types.table().repr_of(ans_ty);
                     self.emit(
                         Op::SetF {
                             obj: f.frame_reg,
@@ -350,7 +354,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
     }
 }
 
-/// Compile one async fn instantiation into `ctx.funcs[fid]`: the weave
+/// Compile one async fn instantiation into the emit sink: the weave
 /// sketched in the module docs. Dispatched from `FnCompiler::compile`
 /// when the fn node is `is_async`.
 ///
@@ -358,15 +362,31 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
 /// over `fn work(params) -> Future<T> { return async { BODY }; }`. No
 /// context is injected — the frame record IS the context; an async
 /// fn's parameters are ordinary values.
-pub(crate) fn compile_async_fn(ctx: &mut Ctx, inst: &Inst, fid: u32) -> TcResult<()> {
+pub(crate) fn compile_async_fn<'a>(
+    scope: &PkgScope<'a>,
+    names: &mut Interner,
+    emit: &mut Emitter<'a>,
+    types: &mut Types<'a>,
+    build: &mut Build<'a>,
+    inst: &Inst,
+    fid: u32,
+) -> TcResult<()> {
     let FnKey::Free(ref name) = inst.key else {
         unreachable!("async dispatch only queues free fns")
     };
-    let Some((fname, node)) = ctx.fn_nodes.iter().find(|(n, _)| n.id == name.id).cloned() else {
+    let Some(node) = scope.fn_decl(name.id) else {
         return Ok(()); // unknown fn — already diagnosed
     };
-    let f = node.get(ctx.files).clone();
-    let ret_ty = f.ret.map(|r| ctx.resolve_type(r, &[])).unwrap_or(TY_NIL);
+    // the fn's label is the declared row's own spelling — the join
+    // reads the fn's own file's text (the filed-node law; the file is
+    // the explicit half)
+    let m = node.file;
+    let fname = scope.ir_name(m, node.get(scope.files()).name);
+    let f = node.get(scope.files()).clone();
+    let ret_ty = f
+        .ret
+        .map(|r| types.resolve_sig_ty_deep(build, scope, names, emit, m, r, &[], None))
+        .unwrap_or(TY_NIL);
     // the fn's parameters become the frame's first cell fields; the
     // yield's argv carries only the frame — the call site writes the
     // params into the frame before it is ever driven. The trait-typed
@@ -379,17 +399,20 @@ pub(crate) fn compile_async_fn(ctx: &mut Ctx, inst: &Inst, fid: u32) -> TcResult
     let mut origin_iter = inst.iface_origins.iter();
     for p in &f.params {
         let ParamRef::Param(ph) = *p else {
-            ctx.err(ctx.at_any(p.any()), "parameter needs a type annotation");
+            build.err(
+                scope.at_any(m, p.any()),
+                "parameter needs a type annotation",
+            );
             return Err(());
         };
         let (name, t) = {
-            let n = ph.get(ctx.ast());
-            (ctx.ir_name(n.name), n.ty)
+            let n = ph.get(scope.ast(m));
+            (scope.ir_name(m, n.name), n.ty)
         };
         match t {
             Some(t) => {
-                let ty = ctx.resolve_type(t, &[]);
-                let origins = if matches!(ctx.types.kind(ty), TyKind::IfaceObj { .. }) {
+                let ty = types.resolve_sig_ty_deep(build, scope, names, emit, m, t, &[], None);
+                let origins = if matches!(types.table().kind(ty), TyKind::IfaceObj { .. }) {
                     origin_iter.next().cloned().into_iter().collect()
                 } else {
                     Vec::new()
@@ -398,7 +421,10 @@ pub(crate) fn compile_async_fn(ctx: &mut Ctx, inst: &Inst, fid: u32) -> TcResult
                 param_fields.push((name, ty));
             }
             None => {
-                ctx.err(ctx.at_any(p.any()), "parameter needs a type annotation");
+                build.err(
+                    scope.at_any(m, p.any()),
+                    "parameter needs a type annotation",
+                );
                 return Err(());
             }
         }
@@ -406,9 +432,21 @@ pub(crate) fn compile_async_fn(ctx: &mut Ctx, inst: &Inst, fid: u32) -> TcResult
     let Some(body) = f.body else {
         return Err(()); // a bodiless signature never weaves — nothing to compile
     };
-    let layout = ensure_layout(ctx, fid, fname.clone(), ret_ty, param_fields.clone());
+    let layout = ensure_layout(
+        scope,
+        types,
+        fid,
+        fname.clone(),
+        ret_ty,
+        param_fields.clone(),
+    );
     weave_async_body_infer(
-        ctx,
+        scope,
+        names,
+        emit,
+        node.file,
+        types,
+        build,
         fid,
         fname,
         layout,
@@ -424,8 +462,13 @@ pub(crate) fn compile_async_fn(ctx: &mut Ctx, inst: &Inst, fid: u32) -> TcResult
 /// `name` is the weaved fn's spelling (the fn's name, or the block's
 /// reserved `#async@<node>`); the frame alone is the yield ABI.
 #[allow(clippy::too_many_arguments)] // the arity IS the pass's shape — plumbing, not an API to nest
-pub(super) fn weave_async_body_infer(
-    ctx: &mut Ctx,
+pub(super) fn weave_async_body_infer<'a>(
+    scope: &PkgScope<'a>,
+    names: &mut Interner,
+    emit: &mut Emitter<'a>,
+    m: ModuleId,
+    types: &mut Types<'a>,
+    build: &mut Build<'a>,
     fid: u32,
     name: rut_ir::Name,
     layout: Layout,
@@ -434,9 +477,9 @@ pub(super) fn weave_async_body_infer(
     param_origins: Vec<Vec<TypeId>>,
     infer: bool,
 ) -> TcResult<()> {
-    let frame_local = rut_ir::Name::new(ctx.intern("#frame"), "#frame");
-    let body_lo = body.span(ctx.files);
-    let ret_ty = match ctx.types.kind(layout.frame_ty) {
+    let frame_local = rut_ir::Name::new(crate::pkg::state::intern(names, "#frame"), "#frame");
+    let body_lo = body.span(scope.files());
+    let ret_ty = match types.table().kind(layout.frame_ty) {
         // the frame is a record cell — Struct | AsyncFrame share the
         // read (the mint above guarantees the row is an AsyncFrame)
         TyKind::Struct { fields } | TyKind::AsyncFrame { fields, .. } => fields
@@ -447,7 +490,11 @@ pub(super) fn weave_async_body_infer(
     };
 
     let env = TyEnv::new(
-        ctx,
+        scope,
+        names,
+        emit,
+        types,
+        build,
         TyEnvIn {
             subst: Vec::new(),
             self_ty: None,
@@ -455,7 +502,17 @@ pub(super) fn weave_async_body_infer(
             bounds: Vec::new(),
         },
     );
-    let mut c = FnCompiler::new(ctx, env, Weave::new(infer), body_lo.range(0, 0));
+    let mut c = FnCompiler::new(
+        scope,
+        types,
+        build,
+        names,
+        emit,
+        env,
+        Weave::new(infer),
+        body_lo.range(0, 0),
+        m,
+    );
     // the USER's return type — `return expr` in the body type-checks
     // against it and its value lands in the frame's answer field
     // (the FuncCode's own ret stays TY_NIL: the weaved fn is the
@@ -465,7 +522,7 @@ pub(super) fn weave_async_body_infer(
     // loop supplies it per drive)
     let frame_reg = c.new_reg(layout.frame_ty);
     let state_reg = c.new_reg(layout.ckpt_ty);
-    c.scope
+    c.fn_scope
         .bind(frame_local, frame_reg, layout.frame_ty, false, Vec::new());
     // the producer's values (an async fn's params; an async block's
     // captures): fields LOCALS_BASE.. — restore at every arm
@@ -473,7 +530,7 @@ pub(super) fn weave_async_body_infer(
         let reg = c.new_reg(*pty);
         let field = af::LOCALS_BASE + i as u32;
         let origins = param_origins.get(i).cloned().unwrap_or_default();
-        c.scope.bind_on_frame(
+        c.fn_scope.bind_on_frame(
             pname.clone(),
             reg,
             *pty,
@@ -507,12 +564,23 @@ pub(super) fn weave_async_body_infer(
     emit_restore(&mut c, body_lo, &[]);
     // the capture law's pre-pass: an async body's locals promote like
     // any frame's (the hidden cell rides the frame field)
-    c.captures
-        .pre_pass(c.ctx, c.env.subst(), ExprRef::Block(body.value));
+    c.captures.pre_pass(
+        c.pkg_scope,
+        m,
+        c.names,
+        c.emit,
+        c.types,
+        c.build,
+        c.env.subst(),
+        ExprRef::Block(body.value),
+    );
     if c.compile_block(body.value).is_err() {
         return Err(());
     }
-    if let Some(base) = c.weave.place_spill_run(c.ctx, |r| c.code.ty_of(r)) {
+    if let Some(base) = c
+        .weave
+        .place_spill_run(c.names, c.types, |r| c.code.ty_of(r))
+    {
         c.code.resolve_slots(base);
     }
     // completion — the value is discarded (no handle can receive it in v1)
@@ -531,7 +599,7 @@ pub(super) fn weave_async_body_infer(
             dst: state_reg,
             obj: frame_reg,
             field: af::STATE_FIELD,
-            repr: c.ctx.types.repr_of(layout.ckpt_ty),
+            repr: c.types.table().repr_of(layout.ckpt_ty),
         },
         body_lo.range(0, 0),
     );
@@ -548,11 +616,11 @@ pub(super) fn weave_async_body_infer(
     // always jumps, this is the unreachable tail
     c.emit(Op::Ret { val: None }, body_lo.range(0, 0));
 
-    patch_members(c.ctx, layout.ckpt_ty, table_labels.len() as u32);
+    patch_members(c.types, layout.ckpt_ty, table_labels.len() as u32);
 
     let founds = std::mem::take(&mut c.weave.founds);
     if c.weave.infer {
-        c.ctx.mint.record_block_founds(fid, founds);
+        c.types.mint_mut().record_block_founds(fid, founds);
     }
     let shape = FuncShape {
         name: name.text.to_string().into_boxed_str(),
@@ -580,7 +648,7 @@ pub(super) fn emit_cancelled_probe(
             dst: flag,
             obj: frame_reg,
             field: af::CANCELLED_FIELD,
-            repr: c.ctx.types.repr_of(TY_BOOL),
+            repr: c.types.table().repr_of(TY_BOOL),
         },
         sp_lo,
     );
@@ -596,7 +664,7 @@ fn park_slot(r: u16) -> u32 {
 /// register in `1..=top` but the frame cell and the mirrored bindings.
 pub(super) fn park_staging(c: &FnCompiler, top: u16) -> Vec<u16> {
     let frame_reg = c.weave.frame_reg();
-    let mirrored: Vec<u16> = c.scope.frame_backed().map(|(reg, ..)| reg).collect();
+    let mirrored: Vec<u16> = c.fn_scope.frame_backed().map(|(reg, ..)| reg).collect();
     (1..=top)
         .filter(|&r| r != frame_reg && !mirrored.contains(&r))
         .collect()
@@ -606,7 +674,7 @@ pub(super) fn park_staging(c: &FnCompiler, top: u16) -> Vec<u16> {
 pub(super) fn emit_park_spill(c: &mut FnCompiler, staging: &[u16], sp_lo: ModuleFileSpan) {
     let frame_reg = c.weave.frame_reg();
     for &r in staging {
-        let repr = c.ctx.types.repr_of(c.code.ty_of(r));
+        let repr = c.types.table().repr_of(c.code.ty_of(r));
         c.emit_frame_slot(
             Op::SetF {
                 obj: frame_reg,
@@ -623,9 +691,9 @@ pub(super) fn emit_park_spill(c: &mut FnCompiler, staging: &[u16], sp_lo: Module
 /// staged register from the park-spill run — no liveness analysis.
 pub(super) fn emit_restore(c: &mut FnCompiler, sp_lo: ModuleFileSpan, staging: &[u16]) {
     let frame_reg = c.weave.frame_reg();
-    let backs: Vec<(u16, u32, TypeId)> = c.scope.frame_backed().collect();
+    let backs: Vec<(u16, u32, TypeId)> = c.fn_scope.frame_backed().collect();
     for (reg, field, ty) in backs {
-        let repr = c.ctx.types.repr_of(ty);
+        let repr = c.types.table().repr_of(ty);
         c.emit(
             Op::GetF {
                 dst: reg,
@@ -637,7 +705,7 @@ pub(super) fn emit_restore(c: &mut FnCompiler, sp_lo: ModuleFileSpan, staging: &
         );
     }
     for &r in staging {
-        let repr = c.ctx.types.repr_of(c.code.ty_of(r));
+        let repr = c.types.table().repr_of(c.code.ty_of(r));
         c.emit_frame_slot(
             Op::GetF {
                 dst: r,
@@ -659,14 +727,14 @@ pub(super) fn emit_restore(c: &mut FnCompiler, sp_lo: ModuleFileSpan, staging: &
 fn emit_completion(c: &mut FnCompiler, sp_lo: ModuleFileSpan) {
     let frame_reg = c.weave.frame_reg();
     let frame_ty = c.weave.frame.as_ref().map(|f| f.frame_ty);
-    let ans_ty = frame_ty.and_then(|ty| match c.ctx.types.kind(ty) {
+    let ans_ty = frame_ty.and_then(|ty| match c.types.table().kind(ty) {
         TyKind::Struct { fields } | TyKind::AsyncFrame { fields, .. } => {
             fields.get(af::ANSWER_FIELD as usize).map(|f| f.ty)
         }
         _ => None,
     });
     if let Some(ans_ty) = ans_ty {
-        if c.ctx.types.is_ref(ans_ty) {
+        if c.types.table().is_ref(ans_ty) {
             // ref answers are nulled explicitly; prim answers are born
             // zeroed by the NewCell (the zero word IS nil/0)
             let null = c.emit_null(sp_lo);
@@ -675,7 +743,7 @@ fn emit_completion(c: &mut FnCompiler, sp_lo: ModuleFileSpan) {
                     obj: frame_reg,
                     field: af::ANSWER_FIELD,
                     val: null,
-                    repr: c.ctx.types.repr_of(ans_ty),
+                    repr: c.types.table().repr_of(ans_ty),
                 },
                 sp_lo,
             );
@@ -705,7 +773,7 @@ pub(super) fn emit_drop_path(c: &mut FnCompiler, sp_lo: ModuleFileSpan, staging:
     // Release the parked reference-typed slots first, youngest first (one null).
     let mut staged_null: Option<u16> = None;
     for &r in staging.iter().rev() {
-        let repr = c.ctx.types.repr_of(c.code.ty_of(r));
+        let repr = c.types.table().repr_of(c.code.ty_of(r));
         if !repr.is_ref() {
             continue;
         }
@@ -778,9 +846,9 @@ pub(super) fn emit_drop_path(c: &mut FnCompiler, sp_lo: ModuleFileSpan, staging:
     // declaration order (the later local's cleanup runs
     // first). `SetF null` drops the refcount; the frame cell's own
     // release later finds nulls.
-    let backs: Vec<(u32, TypeId)> = c.scope.frame_fields().collect();
+    let backs: Vec<(u32, TypeId)> = c.fn_scope.frame_fields().collect();
     for (field, ty) in backs {
-        if !c.ctx.types.is_ref(ty) {
+        if !c.types.table().is_ref(ty) {
             continue;
         }
         let null = c.emit_null(sp_lo);
@@ -789,7 +857,7 @@ pub(super) fn emit_drop_path(c: &mut FnCompiler, sp_lo: ModuleFileSpan, staging:
                 obj: frame_reg,
                 field,
                 val: null,
-                repr: c.ctx.types.repr_of(ty),
+                repr: c.types.table().repr_of(ty),
             },
             sp_lo,
         );

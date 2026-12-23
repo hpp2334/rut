@@ -223,7 +223,7 @@ fn one_unit_links_to_its_own_rebased_exports() {
 }
 
 /// The row at `id` in a linked program's table (the test helper: the
-/// pair reads straight through the mounted blocks).
+/// pair reads straight through the loaded blocks).
 fn out_row(p: &Program, id: TypeId) -> RutType {
     p.types.type_at(id).clone()
 }

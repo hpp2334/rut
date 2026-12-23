@@ -1,4 +1,4 @@
-use rut_compiler::{Compiler, Manifest, Mounted, Spec};
+use rut_compiler::{Compiler, Manifest, ModuleSource, Spec, StagedPkg};
 
 /// The acceptance pkg: a `pub host fn` row beside an ordinary fn
 /// that calls it — the one-package law's whole story in one unit.
@@ -8,26 +8,25 @@ fn key(name: &str) -> Spec {
     Spec::of(name, 0).expect("a package name")
 }
 
-fn mounted(name: &str, body: &str) -> Mounted {
-    Mounted {
+fn staged(name: &str, body: &str) -> StagedPkg {
+    StagedPkg {
         spec: key(name),
-        body: body.to_string(),
-        mods: Default::default(),
+        files: vec![ModuleSource::root(body.to_string())],
         manifest: Manifest::lib(name, &[]),
-        mounted_by: None,
+        declared_by: None,
         engine_builtin: false,
     }
 }
 
-/// The rows re-derive from the mounted module-file map: the crossing row's
+/// The rows re-derive from the loaded module-file map: the crossing row's
 /// relative name, signature, and async flag answer through
-/// `Compiler::host_rows` (the session's door — the mount parsed the
+/// `Compiler::host_rows` (the session's door — the load parsed the
 /// package once); the export gate and type-parameter count answer
 /// through the compiled program.
 #[test]
-fn host_rows_lower_the_mounted_rows() {
+fn host_rows_lower_the_loaded_rows() {
     let mut compiler = Compiler::new();
-    compiler.mount(mounted("pkg", SRC));
+    compiler.load(staged("pkg", SRC));
     let rows = compiler.host_rows(&key("pkg"));
     assert_eq!(rows.len(), 1, "one declared row: {rows:?}");
     let row = &rows[0];
@@ -64,7 +63,7 @@ fn host_rows_lower_the_mounted_rows() {
 fn a_non_crossing_signature_is_a_spanned_diag() {
     let src = "pub host fn bad(x: widget) -> i64;\n";
     let mut compiler = Compiler::new();
-    compiler.mount(mounted("pkg", src));
+    compiler.load(staged("pkg", src));
     let out = compiler.compile(&key("pkg"));
     assert!(out.program.is_none(), "no program lands: {:?}", out.diags);
     let diag = out
@@ -98,7 +97,7 @@ fn a_non_crossing_signature_is_a_spanned_diag() {
 #[test]
 fn a_host_row_compiles_beside_ordinary_source() {
     let mut compiler = Compiler::new();
-    compiler.mount(mounted("pkg", SRC));
+    compiler.load(staged("pkg", SRC));
     let out = compiler.compile(&key("pkg"));
     assert!(
         out.diags.is_empty(),
@@ -162,13 +161,13 @@ fn a_host_row_compiles_beside_ordinary_source() {
 #[test]
 fn a_consumers_use_call_lowers_to_the_thunk() {
     let mut compiler = Compiler::new();
-    compiler.mount(mounted("pkg", SRC));
-    let mut app = mounted(
+    compiler.load(staged("pkg", SRC));
+    let mut app = staged(
         "app",
         "use pkg::{ f };\n\noffer fn main() -> i64 {\n    return f(1);\n}\n",
     );
     app.manifest = Manifest::lib("app", &["pkg"]);
-    compiler.mount(app);
+    compiler.load(app);
     let out = compiler.compile(&key("app"));
     assert!(
         out.diags.is_empty(),
@@ -210,7 +209,7 @@ fn an_async_host_call_mints_the_rows_own_yield_pair() {
     let src = "pub host fn __sleep(ms: u32) -> opaque;\n\npub fn s(ms: u32) -> opaque {\n    \
                    return __sleep(ms);\n}\n";
     let mut compiler = Compiler::new();
-    compiler.mount(mounted("p", src));
+    compiler.load(staged("p", src));
     let out = compiler.compile(&key("p"));
     assert!(
         out.diags.is_empty(),
@@ -247,13 +246,13 @@ fn an_async_host_call_mints_the_rows_own_yield_pair() {
 #[test]
 fn a_generic_host_row_used_as_a_value_refuses() {
     let mut compiler = Compiler::new();
-    compiler.mount(mounted("p", "pub host fn c<T>(x: i64) -> i64;\n"));
-    let mut app = mounted(
+    compiler.load(staged("p", "pub host fn c<T>(x: i64) -> i64;\n"));
+    let mut app = staged(
         "app",
         "use p::{ c };\n\npub fn g() -> i64 {\n    let f = c;\n    return f(1);\n}\n",
     );
     app.manifest = Manifest::lib("app", &["p"]);
-    compiler.mount(app);
+    compiler.load(app);
     let out = compiler.compile(&key("app"));
     assert!(
         out.diags.iter().any(|d| d.msg.contains("is generic")),
@@ -268,7 +267,7 @@ fn a_generic_host_row_used_as_a_value_refuses() {
 fn a_private_host_row_declares_without_exporting() {
     let src = "host fn f(x: i64) -> i64;\n\npub fn g() -> i64 {\n    return f(1);\n}\n";
     let mut compiler = Compiler::new();
-    compiler.mount(mounted("pkg", src));
+    compiler.load(staged("pkg", src));
     let out = compiler.compile(&key("pkg"));
     assert!(
         out.diags.is_empty(),

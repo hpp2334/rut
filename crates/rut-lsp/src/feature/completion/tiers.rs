@@ -98,7 +98,7 @@ pub(super) fn bare_tier_out(w: &World, file: FileId) -> Vec<CompletionOut> {
 /// The mod-name tier — the `mod NAME;` name slot's answer: the module
 /// files beside the open document, listed by the disk probe in
 /// `super::mod_name` (the loader's child spellings — the mount law's
-/// home is `ModuleMount::edges`). The slot's FILE facts derive
+/// home is `ModuleEdges::resolve`). The slot's FILE facts derive
 /// from the file's own entry: the directory from its origin
 /// (`file://` uris only — [`super::mod_name::file_dir`]).
 /// No filesystem to ask (no env, or a non-`file://` uri) is an empty

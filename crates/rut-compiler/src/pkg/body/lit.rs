@@ -3,6 +3,7 @@
 //! literal, and the `[v; n]` repeat fill.
 
 use super::*;
+use crate::pkg::state::TypeComposing;
 use crate::pkg::state::{float_suffix_ty, int_suffix_ty, TcResult};
 use rut_ast::Lit;
 use rut_ir::program::ConstVal;
@@ -34,7 +35,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
     ) -> TcResult<TypeId> {
         // `[e1, .., en] : [T]`; T from expected or the
         // first element; uncontextualized int elements default to i32
-        let elem_hint = match expected.map(|e| self.ctx.types.kind(e).clone()) {
+        let elem_hint = match expected.map(|e| self.types.table().kind(e).clone()) {
             Some(TyKind::Array { elem }) => Some(elem),
             _ => None,
         };
@@ -53,8 +54,8 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                 if self.widens(u, t) {
                     ety = Some(t);
                 } else if !self.widens(t, u) {
-                    self.ctx.err(
-                        self.ctx.at_any(e.any()),
+                    self.build.err(
+                        self.at_any(e.any()),
                         "array literal elements must agree on one type",
                     );
                 }
@@ -62,7 +63,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             eregs.push(self.code.last_reg());
         }
         let elem = ety.unwrap_or(TY_I32);
-        let aty = self.ctx.mk_array(elem);
+        let aty = TypeComposing::array(elem).intern(self.types, self.names);
         let dst = self.new_reg(aty);
         {
             let (argv_off, argc) = self.pool_args(&(eregs));
@@ -90,7 +91,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         expected: Option<TypeId>,
         sp: ModuleFileSpan,
     ) -> TcResult<TypeId> {
-        let elem_hint = match expected.map(|e| self.ctx.types.kind(e).clone()) {
+        let elem_hint = match expected.map(|e| self.types.table().kind(e).clone()) {
             Some(TyKind::Array { elem }) => Some(elem),
             _ => None,
         };
@@ -104,22 +105,22 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         let val = self.code.last_reg();
         let ct = self.compile_expr(count, Some(TY_I32))?;
         if ct != TY_I32 {
-            self.ctx.err(
+            self.build.err(
                 sp,
                 format!(
                     "the repeat count must be `i32`, found `{}`",
-                    self.ctx.type_name(ct)
+                    self.types.name(ct)
                 ),
             );
         }
         let len = self.code.last_reg();
-        let aty = self.ctx.mk_array(elem);
+        let aty = TypeComposing::array(elem).intern(self.types, self.names);
         let dst = self.new_reg(aty);
         self.emit(Op::ArrNew { dst, ty: aty, len }, sp);
         // a `nil` fill IS the zero-fill — ArrNew alone is the memset. Any
         // all-zero literal is too (0, 0u64, 0u8, false, 0.0): the block
         // arrives zeroed, so the fill loop would rewrite zero with zero
-        if is_zero_fill(self.ctx.ast(), value) {
+        if is_zero_fill(self.ast(), value) {
             self.code.set_last_reg(dst);
             return Ok(aty);
         }
@@ -145,7 +146,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         self.emit(cmpop(CmpOp::Lt, PrimTy::I32, more, idx, len), sp);
         self.br(more, l_body, l_end);
         self.bind(l_body);
-        let repr = self.ctx.types.elem_of(elem);
+        let repr = self.types.table().elem_of(elem);
         self.emit(
             Op::ArrSet {
                 arr: dst,
@@ -175,8 +176,10 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
     /// adapts to `T`, and the funnel's `T → ?T` coercion boxes it.
     pub(crate) fn numeric_hint(&self, expected: Option<TypeId>) -> Option<TypeId> {
         match expected {
-            Some(e) => match self.ctx.types.kind(e).clone() {
-                TyKind::Opt { elem } if matches!(self.ctx.types.kind(elem), TyKind::Prim(_)) => {
+            Some(e) => match self.types.table().kind(e).clone() {
+                TyKind::Opt { elem }
+                    if matches!(self.types.table().kind(elem), TyKind::Prim(_)) =>
+                {
                     Some(elem)
                 }
                 _ => Some(e),
@@ -204,13 +207,13 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                         // or doubled digit can't masquerade as a value.
                         let over_default = v > i32::MAX as u64;
                         if over_default {
-                            let hint = match expected.map(|e| self.ctx.types.kind(e).clone()) {
+                            let hint = match expected.map(|e| self.types.table().kind(e).clone()) {
                                 Some(TyKind::Prim(p)) if p.is_float() => {
                                     format!(" — in a float position write `{v}.0`")
                                 }
                                 _ => String::new(),
                             };
-                            self.ctx.err(sp, format!(
+                            self.build.err(sp, format!(
                                 "integer literal {v} exceeds the `i32` default — add an explicit suffix like `u64`{hint}"
                             ));
                         }
@@ -218,10 +221,10 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                             // bidirectional inference: an int
                             // literal adapts to the expected numeric type — int
                             // widths AND float positions (`x: f32 = 1`)
-                            Some(e) if matches!(self.ctx.types.kind(e), TyKind::Prim(p) if p.is_int()) => {
+                            Some(e) if matches!(self.types.table().kind(e), TyKind::Prim(p) if p.is_int()) => {
                                 e
                             }
-                            Some(e) if matches!(self.ctx.types.kind(e), TyKind::Prim(p) if p.is_float()) =>
+                            Some(e) if matches!(self.types.table().kind(e), TyKind::Prim(p) if p.is_float()) =>
                             {
                                 let f = v as f64;
                                 let reg = self.new_reg(e);
@@ -254,7 +257,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                     }
                 };
                 // range check
-                if let TyKind::Prim(p) = self.ctx.types.kind(ty) {
+                if let TyKind::Prim(p) = self.types.table().kind(ty) {
                     let (min, max): (i128, i128) = match p {
                         PrimTy::U8 => (0, u8::MAX as i128),
                         PrimTy::U16 => (0, u16::MAX as i128),
@@ -267,12 +270,9 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                         _ => (i64::MIN as i128, i64::MAX as i128),
                     };
                     if (v as i128) < min || (v as i128) > max {
-                        self.ctx.err(
+                        self.build.err(
                             sp,
-                            format!(
-                                "integer literal {v} does not fit `{}`",
-                                self.ctx.type_name(ty)
-                            ),
+                            format!("integer literal {v} does not fit `{}`", self.types.name(ty)),
                         );
                     }
                 }
@@ -287,7 +287,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                 if sfx.is_none() {
                     let x = f64::from_bits(bits);
                     if !x.is_finite() || x.abs() > f32::MAX as f64 {
-                        self.ctx.err(sp, format!(
+                        self.build.err(sp, format!(
                             "float literal {:e} exceeds the `f32` default — add an explicit `f64` suffix",
                             x
                         ));
@@ -296,7 +296,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                 let ty = match sfx {
                     Some(s) => float_suffix_ty(s),
                     None => match self.numeric_hint(expected) {
-                        Some(e) if matches!(self.ctx.types.kind(e), TyKind::Prim(p) if p.is_float()) => {
+                        Some(e) if matches!(self.types.table().kind(e), TyKind::Prim(p) if p.is_float()) => {
                             e
                         }
                         _ => TY_F32,
@@ -343,7 +343,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                 // `let p: *T = nil`, `p == nil` — and otherwise the `nil`
                 // type's own value. The null slot IS zero bits (Slot::null).
                 let ty = match expected {
-                    Some(e) if matches!(self.ctx.types.kind(e), TyKind::Opt { .. }) => e,
+                    Some(e) if matches!(self.types.table().kind(e), TyKind::Opt { .. }) => e,
                     _ => TY_NIL,
                 };
                 let reg = self.new_reg(ty);

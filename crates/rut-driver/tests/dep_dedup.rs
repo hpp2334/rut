@@ -443,7 +443,7 @@ fn t10_the_collision_was_real() {
     // the dedup removed the second splice. Through the door the doubled
     // text mounts as its own root with the real base fixture as the
     // declared dep: the doubled `use base::{base_tag}` heads resolve,
-    // so the closure check passes and the duplicate error surfaces in
+    // so the program check passes and the duplicate error surfaces in
     // the graph's diags.
     let gen_src = std::fs::read_to_string(Path::new(&format!("{SIBS}/gen/src/mod.rut")))
         .expect("gen fixture source");
@@ -545,10 +545,9 @@ offer fn main() -> i64 {
     let insts: Vec<String> = chain
         .inst_fns
         .iter()
-        // the template window (v22) is not instantiation bodies: those
-        // rows are the placeholder compilations (subst = `#<param>`
-        // rows) the bundle link lane materializes from
-        .filter(|r| r.fid < chain.template_first_fid)
+        // one compilation model: every row in the linked ledger is a
+        // real instantiation (the placeholder compilations are gone —
+        // the generic-body check emits nothing)
         .filter(|r| r.owner.as_ref() == cell_spec)
         .map(|r| match &r.kind {
             rut_ir::program::InstFnKind::Method { data, name, .. } => {

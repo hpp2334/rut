@@ -17,8 +17,8 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         decl_generics: &[rut_ir::Name],
         subst: &[(rut_ir::Name, TypeId)],
     ) -> Vec<rut_ir::Name> {
-        let file = self.ctx.cur_file();
-        self.free_generics_in(self.ctx.ast(), file, node, decl_generics, subst)
+        let file = self.module();
+        self.free_generics_in(self.ast(), file, node, decl_generics, subst)
     }
 
     /// [`Self::free_generics`] against an EXPLICIT tree — the read door
@@ -28,7 +28,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
     pub(crate) fn free_generics_in(
         &self,
         ast: &Ast,
-        file: crate::session::files::ModuleFileId,
+        file: crate::module_tree::ModuleId,
         node: TyRef,
         decl_generics: &[rut_ir::Name],
         subst: &[(rut_ir::Name, TypeId)],
@@ -41,7 +41,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
     pub(crate) fn collect_free(
         &self,
         ast: &Ast,
-        file: crate::session::files::ModuleFileId,
+        file: crate::module_tree::ModuleId,
         node: TyRef,
         decl_generics: &[rut_ir::Name],
         subst: &[(rut_ir::Name, TypeId)],
@@ -55,7 +55,9 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                     // annotation's own file — not the walk's)
                     let n = rut_ir::Name::new(
                         seg.name.ident,
-                        self.ctx.files.text(InFile::new(file, seg.name.span)),
+                        self.pkg_scope
+                            .files()
+                            .text(InFile::new(file, seg.name.span)),
                     );
                     if decl_generics.iter().any(|g| g.id == n.id)
                         && !subst.iter().any(|(x, _)| x.id == n.id)
@@ -89,11 +91,12 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
     /// still mentions unbound generics (`f: fn(DeriveCtx) -> T` at a
     /// call that has not inferred `T` yet): the free generics bind to
     /// fresh placeholder types for the hint only, so a spelled lambda
-    /// (`fn (ctx) -> str { .. }`) takes its parameter annotations from
+    /// (`fn (scope, types) -> str { .. }`) takes its parameter annotations from
     /// the BOUND part of the shape — unification then binds the real
     /// values from the completed argument.
     pub(crate) fn hint_with_placeholders(
         &mut self,
+        decl: InFile<AnyHandle>,
         node: TyRef,
         decl_generics: &[rut_ir::Name],
         subst: &[(rut_ir::Name, TypeId)],
@@ -104,7 +107,9 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         }
         let mut hinted = subst.to_vec();
         for g in &free {
-            let ph = self.ctx.param_placeholder(g.clone());
+            // the callee's OWN declaration names the placeholder row
+            // (Law 5's parameter clause)
+            let ph = self.types.param_placeholder(decl, g.clone());
             hinted.retain(|(n, _)| n.id != g.id);
             hinted.push((g.clone(), ph));
         }
@@ -151,7 +156,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         // the TyPath arms' guard inputs, pre-read once (the slot match
         // cannot re-borrow the node in its guards)
         let path_segs: Option<Vec<PathSeg>> = match param_node {
-            TyRef::Path(h) => Some(h.get(self.ctx.ast()).segs.clone()),
+            TyRef::Path(h) => Some(h.get(self.ast()).segs.clone()),
             _ => None,
         };
         match param_node {
@@ -162,7 +167,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             {
                 let segs = path_segs.expect("guard checked");
                 let name = segs[0].name.ident;
-                let gname = self.ctx.ir_name(segs[0].name);
+                let gname = self.ir_name(segs[0].name);
                 if decl_generics.iter().any(|g| g.id == name) {
                     if let Some(&(_, prev)) = subst.iter().find(|(n, _)| n.id == name) {
                         // the quiet-audit law: a poison argument carries
@@ -171,17 +176,15 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                         // as a false contradiction), and the poison
                         // binder keeps every later check quiet through
                         // the widens door
-                        if prev != arg_ty
-                            && !self.ctx.ty_is_err(prev)
-                            && !self.ctx.ty_is_err(arg_ty)
+                        if prev != arg_ty && !self.types.is_err(prev) && !self.types.is_err(arg_ty)
                         {
-                            self.ctx.err(
+                            self.build.err(
                                 sp,
                                 format!(
                                     "generic parameter `{}` binds to both `{}` and `{}`",
-                                    self.ctx.spelling(segs[0].name),
-                                    self.ctx.type_name(prev),
-                                    self.ctx.type_name(arg_ty)
+                                    self.spelling(segs[0].name),
+                                    self.types.name(prev),
+                                    self.types.name(arg_ty)
                                 ),
                             );
                             return Err(());
@@ -192,20 +195,29 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                 }
                 // non-generic: resolve and compare — a registered impl
                 // (nominal widening) counts as a match
-                let want = self
-                    .ctx
-                    .resolve_sig_ty(param_node, subst, self.env.self_ty());
+                let want_module = self.module();
+                let want_self = self.env.self_ty();
+                let want = self.types.resolve(
+                    self.build,
+                    self.pkg_scope,
+                    self.names,
+                    self.emit,
+                    want_module,
+                    param_node,
+                    subst,
+                    want_self,
+                );
                 let ok = match arg_origins.clone() {
                     Some(origins) => self.widens_val_origins(arg_ty, want, origins),
                     None => self.widens(arg_ty, want),
                 };
                 if !ok {
-                    self.ctx.err(
+                    self.build.err(
                         sp,
                         format!(
                             "argument is `{}`, `{}` expected",
-                            self.ctx.type_name(arg_ty),
-                            self.ctx.type_name(want)
+                            self.types.name(arg_ty),
+                            self.types.name(want)
                         ),
                     );
                     return Err(());
@@ -227,18 +239,27 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                     TyRef::Path(_) => {
                         // builtin containers (`opaque`): resolve and compare — the
                         // core names, gated on the use statement like everywhere
-                        // else (an unused name falls through to `resolve_type`,
+                        // else (an unused name falls through to the leaf resolver,
                         // which reports it as not in scope)
-                        let want = self
-                            .ctx
-                            .resolve_sig_ty(param_node, subst, self.env.self_ty());
+                        let want_module = self.module();
+                        let want_self = self.env.self_ty();
+                        let want = self.types.resolve(
+                            self.build,
+                            self.pkg_scope,
+                            self.names,
+                            self.emit,
+                            want_module,
+                            param_node,
+                            subst,
+                            want_self,
+                        );
                         if !self.widens(arg_ty, want) {
-                            self.ctx.err(
+                            self.build.err(
                                 sp,
                                 format!(
                                     "argument is `{}`, `{}` expected",
-                                    self.ctx.type_name(arg_ty),
-                                    self.ctx.type_name(want)
+                                    self.types.name(arg_ty),
+                                    self.types.name(want)
                                 ),
                             );
                             Err(())
@@ -251,20 +272,20 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                         // quiet-audit law: a poison argument spells no shape —
                         // the fn-type verdict stays silent
                         let (params, ret) = {
-                            let n = fh.get(self.ctx.ast());
+                            let n = fh.get(self.ast());
                             (n.params.clone(), n.ret)
                         };
-                        if self.ctx.ty_is_err(arg_ty) {
+                        if self.types.is_err(arg_ty) {
                             return Err(());
                         }
-                        let arg_kind = self.ctx.types.kind(arg_ty).clone();
+                        let arg_kind = self.types.table().kind(arg_ty).clone();
                         if let TyKind::Fn {
                             params: aps,
                             ret: ar,
                         } = arg_kind
                         {
                             if params.len() != aps.len() {
-                                self.ctx.err(sp, "fn type arity mismatch");
+                                self.build.err(sp, "fn type arity mismatch");
                                 return Err(());
                             }
                             for (p, a) in params.iter().zip(aps.iter()) {
@@ -277,43 +298,47 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                                 // the parse's synthesized path produced
                                 None if self.widens(ar, TY_NIL) => Ok(()),
                                 None => {
-                                    self.ctx.err(
+                                    self.build.err(
                                         sp,
                                         format!(
                                             "argument is `{}`, `nil` expected",
-                                            self.ctx.type_name(ar)
+                                            self.types.name(ar)
                                         ),
                                     );
                                     Err(())
                                 }
                             }
                         } else {
-                            self.ctx.err(
+                            self.build.err(
                                 sp,
-                                format!(
-                                    "expected an fn type, found `{}`",
-                                    self.ctx.type_name(arg_ty)
-                                ),
+                                format!("expected an fn type, found `{}`", self.types.name(arg_ty)),
                             );
                             Err(())
                         }
                     }
                     _ => {
-                        let want = self
-                            .ctx
-                            .resolve_sig_ty(param_node, subst, self.env.self_ty());
+                        let want_module = self.module();
+                        let want_self = self.env.self_ty();
+                        let want = self.types.resolve(
+                            self.build,
+                            self.pkg_scope,
+                            self.names,
+                            self.emit,
+                            want_module,
+                            param_node,
+                            subst,
+                            want_self,
+                        );
                         // the quiet-audit law: a poison argument skips the
                         // equality verdict
-                        if want != arg_ty
-                            && !self.ctx.ty_is_err(arg_ty)
-                            && !self.ctx.ty_is_err(want)
+                        if want != arg_ty && !self.types.is_err(arg_ty) && !self.types.is_err(want)
                         {
-                            self.ctx.err(
+                            self.build.err(
                                 sp,
                                 format!(
                                     "argument is `{}`, `{}` expected",
-                                    self.ctx.type_name(arg_ty),
-                                    self.ctx.type_name(want)
+                                    self.types.name(arg_ty),
+                                    self.types.name(want)
                                 ),
                             );
                             Err(())
@@ -346,20 +371,20 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                 // argument spells no shape — the array verdict stays
                 // silent (the call fails, the failure propagates
                 // quietly)
-                let elem = ah.get(self.ctx.ast()).elem;
-                if self.ctx.ty_is_err(arg_ty) {
+                let elem = ah.get(self.ast()).elem;
+                if self.types.is_err(arg_ty) {
                     return Err(());
                 }
-                let arg_kind = self.ctx.types.kind(arg_ty).clone();
+                let arg_kind = self.types.table().kind(arg_ty).clone();
                 if let TyKind::Array { elem: arg_elem } = arg_kind {
                     self.unify_generic(elem, arg_elem, decl_generics, subst, sp)
                         .map(Some)
                 } else {
-                    self.ctx.err(
+                    self.build.err(
                         sp,
                         format!(
                             "argument is `{}`, an array `[..]` expected",
-                            self.ctx.type_name(arg_ty)
+                            self.types.name(arg_ty)
                         ),
                     );
                     Err(())
@@ -383,26 +408,26 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                 let arg_nodes = segs[0].generics.clone();
                 // the quiet-audit law: a poison argument spells no
                 // shape — the Future verdict stays silent
-                if self.ctx.ty_is_err(arg_ty) {
+                if self.types.is_err(arg_ty) {
                     return Err(());
                 }
-                let Some(elem) = self.ctx.future_elem(arg_ty) else {
-                    self.ctx.err(
+                let Some(elem) = self.types.future_elem(arg_ty) else {
+                    self.build.err(
                         sp,
                         format!(
                             "argument is `{}`, a `Future<..>` expected",
-                            self.ctx.type_name(arg_ty)
+                            self.types.name(arg_ty)
                         ),
                     );
                     return Err(());
                 };
                 let concrete = [elem];
                 if concrete.len() != arg_nodes.len() {
-                    self.ctx.err(
+                    self.build.err(
                         sp,
                         format!(
                             "`{}` takes {} type argument(s), {} given",
-                            self.ctx.spelling(segs[0].name),
+                            self.spelling(segs[0].name),
                             concrete.len(),
                             arg_nodes.len()
                         ),
@@ -419,7 +444,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                     s.len() == 1
                         && !s[0].generics.is_empty()
                         && self
-                            .ctx
+                            .pkg_scope
                             .find_iface(s[0].name.ident)
                             .map(|t| !t.generics.is_empty())
                             .unwrap_or(false)
@@ -441,26 +466,21 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                 let arg_nodes = segs[0].generics.clone();
                 // the quiet-audit law: a poison argument spells no
                 // shape — both inference verdicts below stay silent
-                if self.ctx.ty_is_err(arg_ty) {
+                if self.types.is_err(arg_ty) {
                     return Err(());
                 }
-                let concrete: Vec<TypeId> = match self.ctx.types.kind(arg_ty).clone() {
+                let concrete: Vec<TypeId> = match self.types.table().kind(arg_ty).clone() {
                     TyKind::IfaceObj { iface_id, .. } => {
-                        let hit = self
-                            .ctx
-                            .iface_inst
-                            .iter()
-                            .find(|(_, &id)| id == iface_id)
-                            .map(|(k, _)| k.clone());
+                        let hit = self.types.iface_inst_key_of(iface_id);
                         match hit {
                             Some((n, args)) if n == tname => args,
                             _ => {
-                                self.ctx.err(
+                                self.build.err(
                                     sp,
                                     format!(
                                         "argument is `{}`, `{}` expected",
-                                        self.ctx.type_name(arg_ty),
-                                        self.ctx.spelling(segs[0].name)
+                                        self.types.name(arg_ty),
+                                        self.spelling(segs[0].name)
                                     ),
                                 );
                                 return Err(());
@@ -473,20 +493,20 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                         // call must pass an interface-typed value or
                         // annotate (a later inference lane reads the
                         // declaration's applied rows).
-                        self.ctx.err(sp, format!(
+                        self.build.err(sp, format!(
                             "cannot infer `{}`'s type arguments from `{}` — annotate the binding or pass an interface-typed value",
-                            self.ctx.spelling(segs[0].name),
-                            self.ctx.type_name(arg_ty)
+                            self.spelling(segs[0].name),
+                            self.types.name(arg_ty)
                         ));
                         return Err(());
                     }
                 };
                 if concrete.len() != arg_nodes.len() {
-                    self.ctx.err(
+                    self.build.err(
                         sp,
                         format!(
                             "`{}` takes {} type argument(s), {} given",
-                            self.ctx.spelling(segs[0].name),
+                            self.spelling(segs[0].name),
                             concrete.len(),
                             arg_nodes.len()
                         ),

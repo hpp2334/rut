@@ -2,51 +2,6 @@ use crate::id::{ScopeId, BOOT_SCOPE};
 use crate::sym::{self, IdentId, Name};
 use crate::types::{TyKind, TypeId, TypeTable};
 
-/// One exported GENERIC body's template row (v22): the placeholder
-/// compilation a generic-owning package ships with its program, so a
-/// consumer-spelled shape (`decode_json<Todo>` — a request the pack-time
-/// closure never saw) monomorphizes at link by id substitution. The row
-/// is the INDEX — the body itself is an ordinary `FuncCode` appended
-/// after the module's functions (`fid`), compiled once at pack against
-/// the `#<param>` placeholder rows (`param_rows`, declaration order).
-#[derive(Clone, Debug, PartialEq)]
-pub struct TemplateRow {
-    pub kind: TemplateKind,
-    /// the `#<param>` placeholder rows, in declaration order — the
-    /// substitution source the link lane maps onto a request's args
-    pub param_rows: Vec<TypeId>,
-    /// the bound names from `requires` (diagnostics only)
-    pub bounds: Vec<IdentId>,
-    /// the appended FuncCode (>= the template window's first fid)
-    pub fid: u32,
-}
-
-/// Which decl a [`TemplateRow`] compiles: a free generic fn or a
-/// method (a generic struct's member, or a generic method on a plain
-/// struct — `data` names the struct).
-#[derive(Clone, Debug, PartialEq)]
-pub enum TemplateKind {
-    Free { name: IdentId },
-    Method { data: IdentId, name: IdentId },
-}
-
-/// One bound-member placeholder call inside a template body (v22): a
-/// member the placeholder row itself cannot name (`T::decode(r)` /
-/// `v.encode(w)`). The template's call aims at a bodyless stub (`fid`);
-/// the link-side materialization resolves the stub against the concrete
-/// argument's own inherent surface and rewrites the operand. `param` is
-/// the placeholder row the call dispatches on (a template window row —
-/// the substitution maps it to the concrete argument).
-#[derive(Clone, Debug, PartialEq)]
-pub struct TemplateStub {
-    /// the bodyless placeholder fn the template's call aims at
-    pub fid: u32,
-    /// the template parameter placeholder row the call dispatches on
-    pub param: TypeId,
-    /// the member name (`decode`, `encode`, ..)
-    pub member: IdentId,
-}
-
 // ---- the owner-anchored instantiation ledger ----
 //
 // Instantiation is owned by the declaring package: `Vec<i64>` is ONE row
@@ -58,22 +13,6 @@ pub struct TemplateStub {
 // law, generalized to monomorphizations. Keys carry the ids' full
 // identity, so a consumer's requests resolve against the
 // instantiations the pack baked in.
-
-/// One instantiation's type row: the declaring package (`owner`, the
-/// pkg spec — a package is a string, never a name), the declared
-/// struct/struct name, the concrete type arguments, and the
-/// program-local row the instantiation interned into.
-/// `args` are `TypeId`s into this program's table — foreign arguments
-/// keep their declaring scope (`pack(scope, local)`), which is what makes
-/// the key comparable across programs (both sides spell the requester's
-/// block the same way).
-#[derive(Clone, Debug, PartialEq)]
-pub struct InstTy {
-    pub owner: Box<str>,
-    pub decl: Name,
-    pub args: Vec<TypeId>,
-    pub ty: TypeId,
-}
 
 /// One instantiation fn identity: which member of which owner-anchored
 /// shape this compiled function instantiates. `subst`/`origins` carry the
@@ -147,15 +86,6 @@ pub fn canon(types: &TypeTable, t: TypeId) -> Canon {
     }
     let row = types.type_at(t);
     if let Some(inst) = &row.inst {
-        // the `Future<T>` family's bare fallback row carries the `TY_ERR`
-        // sentinel base; canonicalize every `Future<T>` mirror by its
-        // family tag + args so fallback and template-backed rows agree.
-        if row.name.id == sym::FUTURE {
-            return Canon::Fam(
-                sym::FUTURE,
-                inst.args.iter().map(|&a| canon(types, a)).collect(),
-            );
-        }
         let base = types.type_at(inst.base);
         return Canon::Inst(
             inst.base.scope_id(),

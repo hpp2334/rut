@@ -17,33 +17,74 @@ pub(crate) struct MemberProj {
     pub(crate) ret: TypeId,
     /// the exporter's fn for a plain used struct; `None` = mint locally
     pub(crate) fixed: Option<u32>,
-    /// a used struct's generic row: the body lives in the owner's unit,
-    /// so the mint requests a mirror instead of compiling here
+    /// a used struct's generic row: the body is emitted in the owner's
+    /// unit, so the mint asks the emitter instead of compiling here
     pub(crate) mirror: bool,
 }
 
 impl MemberProj {
     /// The one mint: `ensure_inst` is keyed on (method, subst), so a
     /// value and a direct call of the same member share one body.
-    pub(crate) fn mint(&self, ctx: &mut Ctx, iface_origins: Vec<TypeId>) -> u32 {
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) fn mint<'a>(
+        &self,
+        scope: &PkgScope<'a>,
+        m: ModuleId,
+        types: &mut Types<'a>,
+        build: &mut Build<'a>,
+        names: &mut Interner,
+        emit: &mut Emitter<'a>,
+        iface_origins: Vec<TypeId>,
+    ) -> u32 {
         if let Some(fid) = self.fixed {
             return fid;
         }
+        if self.mirror {
+            let inst_args: Vec<TypeId> = self.subst.iter().map(|(_, t)| *t).collect();
+            if inst_args.iter().any(|&t| types.mentions_placeholder(t)) {
+                let inst = crate::pkg::state::Inst {
+                    key: crate::pkg::state::FnKey::Method {
+                        data: scope.any_label(types, self.dname),
+                        name: scope
+                            .method_label(types, self.dname, self.mname)
+                            .unwrap_or_else(|| rut_ir::Name::new(self.mname, "")),
+                    },
+                    subst: self.subst.clone(),
+                    iface_origins,
+                };
+                let _ = m;
+                return crate::pkg::mono::mirror_inst(scope, m, types, build, inst);
+            }
+            let owner = scope
+                .foreign_generics_of()
+                .get(&self.dname)
+                .map(|g| g.owner.clone())
+                .unwrap_or_else(|| scope.owner_of_data(self.dname));
+            let inst = crate::graph::Instantiation {
+                owner,
+                decl: self.dname,
+                args: inst_args,
+                methods: vec![self.mname],
+                is_fn: false,
+            };
+            let target = match emit.emit(names, types, &inst) {
+                Ok(e) => e,
+                Err(()) => return u32::MAX,
+            };
+            return crate::link::pack_fid(target.scope_id, target.fid);
+        }
         let inst = crate::pkg::state::Inst {
             key: crate::pkg::state::FnKey::Method {
-                data: ctx.any_label(self.dname),
-                name: ctx
-                    .method_label(self.dname, self.mname)
+                data: scope.any_label(types, self.dname),
+                name: scope
+                    .method_label(types, self.dname, self.mname)
                     .unwrap_or_else(|| rut_ir::Name::new(self.mname, "")),
             },
             subst: self.subst.clone(),
             iface_origins,
         };
-        if self.mirror {
-            ctx.mirror_inst(inst)
-        } else {
-            ctx.ensure_inst(inst)
-        }
+        let _ = m;
+        crate::pkg::mono::ensure_inst(scope, types, build, inst)
     }
 }
 
@@ -60,27 +101,31 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         member_span: ModuleFileSpan,
         as_value: bool,
     ) -> TcResult<MemberProj> {
-        let md = mnode.get(self.ctx.files).clone();
+        let md = mnode.get(self.pkg_scope.files()).clone();
         let mname = md.name.ident;
-        let dtext = self.ctx.type_text(dname);
+        let dtext = self.pkg_scope.type_text(dname, self.types);
         // the method's name spells against ITS file's text (the member
         // may live in another module than this call)
         let mtext = self
-            .ctx
-            .files
+            .pkg_scope
+            .files()
             .text(InFile::new(mnode.file, md.name.span))
             .to_string();
-        // the member dial, exactly as on a call
-        if let Some(msg) =
-            self.ctx
-                .member_vis_err(&dtext, mnode.span(self.ctx.files), &mtext, md.vis())
-        {
-            self.ctx.err(sp, msg);
+        // the member dial, exactly as on a call — asked from the
+        // walk's module (the caller's side of the crossing predicate)
+        if let Some(msg) = self.pkg_scope.member_vis_err(
+            self.module(),
+            &dtext,
+            mnode.span(self.pkg_scope.files()),
+            &mtext,
+            md.vis(),
+        ) {
+            self.build.err(sp, msg);
             return Err(());
         }
         // an async member has no value (the free-fn rule)
         if md.is_async() {
-            self.ctx.err(
+            self.build.err(
                 sp,
                 format!("`{dtext}::{mtext}` is async — async methods have no value in this build"),
             );
@@ -95,7 +140,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                 let binders = md
                     .generics
                     .iter()
-                    .map(|g| self.ctx.spelling(*g).to_string())
+                    .map(|g| self.pkg_scope.spelling(mnode.file, *g).to_string())
                     .collect::<Vec<_>>()
                     .join(", ");
                 format!(
@@ -106,43 +151,77 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                     "`{dtext}::{mtext}` is generic — spell the type arguments (`{dtext}::{mtext}<..>`)"
                 )
             };
-            self.ctx.err(member_span, msg);
+            self.build.err(member_span, msg);
             return Err(());
         }
         let mut subst = struct_subst.to_vec();
         subst.extend(
             md.generics
                 .iter()
-                .map(|g| self.ctx.ir_name(*g))
+                .map(|g| self.pkg_scope.ir_name(mnode.file, *g))
                 .zip(site_args),
         );
         // the callee's module and instantiation own the signature —
-        // the filed method node's own file. The env is handed to the
-        // `Ctx` door explicitly; nothing swaps (BC5)
-        let saved_mod = self.ctx.cur_mod;
-        self.ctx.enter(mnode.file);
-        let mbounds: Vec<(rut_ir::Name, InFile<TyRef>)> = md
-            .bounds
-            .iter()
-            .map(|(g, t)| (self.ctx.ir_name(*g), InFile::new(mnode.file, *t)))
-            .collect();
-        self.ctx.admit_bounds(&mbounds, &subst, sp);
-        let mut ptys = Vec::with_capacity(md.params.len());
-        for p in &md.params {
-            ptys.push(if self.ctx.is_self_param(*p) {
-                self_ty // `param_ty` is None for `self`
-            } else {
-                self.ctx
-                    .param_ty(*p)
-                    .map(|t| self.ctx.resolve_sig_ty(t, &subst, Some(self_ty)))
-                    .unwrap_or(TY_I32)
-            });
-        }
-        let ret = md
-            .ret
-            .map(|r| self.ctx.resolve_sig_ty(r, &subst, Some(self_ty)))
-            .unwrap_or(TY_NIL);
-        self.ctx.cur_mod = saved_mod;
+        // the filed method node's own file, the window's module (BC5)
+        let (ptys, ret) = self.in_module(mnode.file, |this| {
+            let mbounds: Vec<(rut_ir::Name, InFile<TyRef>)> = md
+                .bounds
+                .iter()
+                .map(|(g, t)| {
+                    (
+                        this.pkg_scope.ir_name(mnode.file, *g),
+                        InFile::new(mnode.file, *t),
+                    )
+                })
+                .collect();
+            this.types.admit_bounds(
+                this.pkg_scope,
+                this.build,
+                this.names,
+                this.emit,
+                &mbounds,
+                &subst,
+                sp,
+            );
+            let mut ptys = Vec::with_capacity(md.params.len());
+            for p in &md.params {
+                ptys.push(if this.pkg_scope.is_self_param(*p) {
+                    self_ty // `param_ty` is None for `self`
+                } else {
+                    this.pkg_scope
+                        .param_ty(mnode.file, *p)
+                        .map(|t| {
+                            this.types.resolve(
+                                this.build,
+                                this.pkg_scope,
+                                this.names,
+                                this.emit,
+                                mnode.file,
+                                t,
+                                &subst,
+                                Some(self_ty),
+                            )
+                        })
+                        .unwrap_or(TY_I32)
+                });
+            }
+            let ret = md
+                .ret
+                .map(|r| {
+                    this.types.resolve(
+                        this.build,
+                        this.pkg_scope,
+                        this.names,
+                        this.emit,
+                        mnode.file,
+                        r,
+                        &subst,
+                        Some(self_ty),
+                    )
+                })
+                .unwrap_or(TY_NIL);
+            (ptys, ret)
+        });
         Ok(MemberProj {
             dname,
             mname,
@@ -173,26 +252,34 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             ResolvedHead::Data(n, d) => {
                 let Some((_, mnode)) = d.methods.iter().find(|(m, _)| m.id == mname).cloned()
                 else {
-                    self.ctx.err(
-                        self.ctx.name_at(member.name),
+                    self.build.err(
+                        self.name_at(member.name),
                         format!(
                             "no member `{}` on struct `{}`",
-                            self.ctx.spelling(member.name),
-                            self.ctx.type_text(n)
+                            self.spelling(member.name),
+                            self.pkg_scope.type_text(n, self.types)
                         ),
                     );
                     return Err(());
                 };
                 let takes_self = mnode
-                    .get(self.ctx.files)
+                    .get(self.pkg_scope.files())
                     .params
                     .first()
-                    .is_some_and(|p| self.ctx.is_self_param(*p));
+                    .is_some_and(|p| self.pkg_scope.is_self_param(*p));
                 let args = self.struct_args(head, &d.generics, n, mname, takes_self, expected)?;
                 let self_ty = if d.generics.is_empty() {
                     d.ty
                 } else {
-                    self.ctx.mk_data_inst(n, args.clone(), sp)
+                    self.types.instantiate(
+                        self.pkg_scope,
+                        self.build,
+                        self.names,
+                        self.emit,
+                        n,
+                        args.clone(),
+                        sp,
+                    )
                 };
                 let subst: Vec<(rut_ir::Name, TypeId)> =
                     d.generics.iter().cloned().zip(args).collect();
@@ -203,7 +290,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                     mnode,
                     &member.generics,
                     sp,
-                    self.ctx.name_at(member.name),
+                    self.name_at(member.name),
                     true,
                 )
             }
@@ -212,61 +299,61 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                 // refused exactly as on the call lane; and an enum is
                 // variants only, so any member spelling is a miss
                 if !head.generics.is_empty() {
-                    self.ctx.err(
+                    self.build.err(
                         sp,
                         format!(
                             "generic type paths (`{}<..>::{}`) are not supported in this build",
-                            self.ctx.spelling(head.name),
-                            self.ctx.spelling(member.name)
+                            self.spelling(head.name),
+                            self.spelling(member.name)
                         ),
                     );
                     return Err(());
                 }
-                self.ctx.err(
-                    self.ctx.name_at(member.name),
+                self.build.err(
+                    self.name_at(member.name),
                     format!(
                         "no member `{}` on enum `{}`",
-                        self.ctx.spelling(member.name),
-                        self.ctx.spelling(head.name)
+                        self.spelling(member.name),
+                        self.spelling(head.name)
                     ),
                 );
                 Err(())
             }
             ResolvedHead::ForeignData(t) => {
-                let kind = if matches!(self.ctx.types.kind(t), TyKind::Enum { .. }) {
+                let kind = if matches!(self.types.table().kind(t), TyKind::Enum { .. }) {
                     "enum"
                 } else {
                     "struct"
                 };
                 let hit = self
-                    .ctx
-                    .foreign_inherents
+                    .types
+                    .foreign_inherents()
                     .iter()
                     .position(|x| x.target == t)
                     .and_then(|ih| {
-                        self.ctx.foreign_inherents[ih]
+                        self.types.foreign_inherents()[ih]
                             .methods
                             .iter()
                             .position(|m| m.name.id == mname)
                             .map(|midx| (ih, midx))
                     });
                 let Some((ih, midx)) = hit else {
-                    self.ctx.err(
-                        self.ctx.name_at(member.name),
+                    self.build.err(
+                        self.name_at(member.name),
                         format!(
                             "no member `{}` on {} `{}`",
-                            self.ctx.spelling(member.name),
+                            self.spelling(member.name),
                             kind,
-                            self.ctx.spelling(head.name)
+                            self.spelling(head.name)
                         ),
                     );
                     return Err(());
                 };
                 // the receiver IS params[0] (the one-signature law): the
                 // value's fn type spells it first
-                let takes_self = self.ctx.exported_method_takes_self(
-                    self.ctx.foreign_inherents[ih].target,
-                    &self.ctx.foreign_inherents[ih].methods[midx],
+                let takes_self = self.types.exported_method_takes_self(
+                    self.types.foreign_inherents()[ih].target,
+                    &self.types.foreign_inherents()[ih].methods[midx],
                 );
                 let args = self.struct_args(head, &[], dname, mname, takes_self, expected)?;
                 self.project_foreign_member(
@@ -276,43 +363,51 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                     &args,
                     t,
                     &member.generics,
-                    self.ctx.name_at(member.name),
+                    self.name_at(member.name),
                     true,
                 )
             }
             ResolvedHead::ForeignGeneric(g) => {
                 let hit = self
-                    .ctx
-                    .foreign_inherents
+                    .types
+                    .foreign_inherents()
                     .iter()
                     .position(|x| x.target == g.template)
                     .and_then(|ih| {
-                        self.ctx.foreign_inherents[ih]
+                        self.types.foreign_inherents()[ih]
                             .methods
                             .iter()
                             .position(|m| m.name.id == mname)
                             .map(|midx| (ih, midx))
                     });
                 let Some((ih, midx)) = hit else {
-                    self.ctx.err(
-                        self.ctx.name_at(member.name),
+                    self.build.err(
+                        self.name_at(member.name),
                         format!(
                             "no member `{}` on {} `{}`",
-                            self.ctx.spelling(member.name),
+                            self.spelling(member.name),
                             "struct",
-                            self.ctx.spelling(head.name)
+                            self.spelling(head.name)
                         ),
                     );
                     return Err(());
                 };
                 // the receiver IS params[0] (the one-signature law): the
                 // value's fn type spells it first
-                let takes_self = self.ctx.exported_method_takes_self(
-                    self.ctx.foreign_inherents[ih].target,
-                    &self.ctx.foreign_inherents[ih].methods[midx],
+                let takes_self = self.types.exported_method_takes_self(
+                    self.types.foreign_inherents()[ih].target,
+                    &self.types.foreign_inherents()[ih].methods[midx],
                 );
                 let args = self.struct_args(head, &g.params, dname, mname, takes_self, expected)?;
-                let self_ty = self.ctx.mk_data_inst(dname, args.clone(), sp);
+                let self_ty = self.types.instantiate(
+                    self.pkg_scope,
+                    self.build,
+                    self.names,
+                    self.emit,
+                    dname,
+                    args.clone(),
+                    sp,
+                );
                 self.project_foreign_member(
                     ih,
                     midx,
@@ -320,18 +415,18 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                     &args,
                     self_ty,
                     &member.generics,
-                    self.ctx.name_at(member.name),
+                    self.name_at(member.name),
                     true,
                 )
             }
             ResolvedHead::Native => {
                 // `str::len`, `bytes::from` — compiler-lowered, no body
-                self.ctx.err(
-                    self.ctx.name_at(member.name),
+                self.build.err(
+                    self.name_at(member.name),
                     format!(
                         "no member `{}` on the builtin type `{}`",
-                        self.ctx.spelling(member.name),
-                        self.ctx.spelling(head.name)
+                        self.spelling(member.name),
+                        self.spelling(head.name)
                     ),
                 );
                 Err(())
@@ -347,13 +442,13 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
     /// the call lane's full ladder; a walked module answers its own
     /// types (`m::T::m`).
     fn resolve_member_head(&self, base: IdentId, head_mod: ModuleId) -> ResolvedHead {
-        if head_mod == self.ctx.cur_mod {
+        if head_mod == self.module() {
             return self.resolve_static_head(base);
         }
-        if let Some(d) = self.ctx.data_in(head_mod, base) {
+        if let Some(d) = self.pkg_scope.data_in(head_mod, base) {
             return ResolvedHead::Data(base, d);
         }
-        if let Some(e) = self.ctx.enum_in(head_mod, base) {
+        if let Some(e) = self.pkg_scope.enum_in(head_mod, base) {
             return ResolvedHead::Enum(e);
         }
         ResolvedHead::Nothing
@@ -372,13 +467,13 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         takes_self: bool,
         expected: Option<TypeId>,
     ) -> TcResult<Vec<TypeId>> {
-        let dtext = self.ctx.type_text(dname);
+        let dtext = self.pkg_scope.type_text(dname, self.types);
         if !head.generics.is_empty() {
             // the spelled head args are the struct's binders, by arity —
             // the call lane's own text.
             if head.generics.len() != generics.len() {
-                self.ctx.err(
-                    self.ctx.name_at(head.name),
+                self.build.err(
+                    self.name_at(head.name),
                     format!(
                         "`{dtext}`<..> takes {} type argument(s), {} given",
                         generics.len(),
@@ -398,10 +493,10 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         }
         if takes_self {
             if let Some(e) = expected {
-                if let TyKind::Fn { params, .. } = self.ctx.types.kind(e) {
+                if let TyKind::Fn { params, .. } = self.types.table().kind(e) {
                     let hit = params
                         .first()
-                        .and_then(|p| self.ctx.inst_data.get(p))
+                        .and_then(|p| self.types.inst_data().get(p))
                         .filter(|(ed, _)| *ed == dname)
                         .map(|(_, args)| args.clone());
                     if let Some(args) = hit {
@@ -410,11 +505,11 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                 }
             }
         }
-        self.ctx.err(
-            self.ctx.name_at(head.name),
+        self.build.err(
+            self.name_at(head.name),
             format!(
                 "cannot infer the type arguments for `{dtext}` — spell them (`{dtext}<..>::{}`)",
-                self.ctx.method_text(dname, mname)
+                self.pkg_scope.method_text(self.types, dname, mname)
             ),
         );
         Err(())

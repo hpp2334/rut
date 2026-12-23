@@ -1,6 +1,7 @@
 //! Record and map literals: the every-field-covered law, the visibility seal, the initializers, and the keyed-table construction.
 
 use super::*;
+use crate::pkg::state::TypeComposing;
 
 impl<'a, 'b> FnCompiler<'a, 'b> {
     pub(crate) fn compile_record_lit(
@@ -15,23 +16,23 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         // takes them from the expected instantiation — the literal types
         // against its annotation or return (`let m: M<i64, ?Item> = M { .. }`)
         let sty = match ty {
-            TyRef::Path(ph) if ph.get(self.ctx.ast()).segs.len() == 1 => {
-                let seg = &ph.get(self.ctx.ast()).segs[0];
+            TyRef::Path(ph) if ph.get(self.ast()).segs.len() == 1 => {
+                let seg = &ph.get(self.ast()).segs[0];
                 if seg.generics.is_empty() {
                     let arity = self
-                        .ctx
+                        .pkg_scope
                         .find_data(seg.name.ident)
                         .map(|d| d.generics.len())
                         .or_else(|| {
-                            self.ctx
-                                .foreign_generics
+                            self.pkg_scope
+                                .foreign_generics_of()
                                 .get(&seg.name.ident)
                                 .map(|g| g.params.len())
                         });
                     match (arity, expected) {
                         (Some(n), Some(e))
                             if n > 0
-                                && self.ctx.inst_data.get(&e).map(|(d, _)| *d)
+                                && self.types.inst_data().get(&e).map(|(d, _)| *d)
                                     == Some(seg.name.ident) =>
                         {
                             e
@@ -46,7 +47,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         };
         // the one record literal's head decides: a map head is the keyed
         // table's literal (MapNew + one TablePut per entry).
-        if let TyKind::Map { key, val } = *self.ctx.types.kind(sty) {
+        if let TyKind::Map { key, val } = *self.types.table().kind(sty) {
             return self.compile_map_lit(sty, key, val, fields, sp);
         }
         // resolve the record: a local generic instantiation, a local record,
@@ -55,8 +56,8 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         // THE LITERAL BAN — an intrinsic type's layout belongs to the
         // engine; the engine mints it (type name + hidden slot 0), never
         // a source literal (this holds inside the engine package too).
-        if self.ctx.type_is_intrinsic(sty) {
-            self.ctx.err(
+        if self.types.type_is_intrinsic(self.pkg_scope, sty) {
+            self.build.err(
                 sp,
                 "an intrinsic type is minted by the engine — no source literal",
             );
@@ -65,10 +66,14 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         // THE LITERAL LAW — the whole shape must be visible: every
         // declared field takes the one visibility door; the first
         // invisible field in declaration order seals the literal here.
-        let ty_name = self.ctx.type_name(sty).to_string();
+        let ty_name = self.types.name(sty).to_string();
         for (fname, _, _) in &field_list {
-            if self.ctx.field_vis_err(sty, fname.id, &fname.text).is_some() {
-                self.ctx.err(
+            if self
+                .pkg_scope
+                .field_vis_err(self.module(), self.types, sty, fname.id, &fname.text)
+                .is_some()
+            {
+                self.build.err(
                     sp,
                     format!(
                         "struct `{ty_name}` is sealed here — field `{}` is not visible; a record literal needs every field visible (construct through `{ty_name}`'s struct methods)",
@@ -85,26 +90,26 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         let mut set: Vec<bool> = vec![false; field_list.len()];
         for fi in &fields {
             let Some(field) = fi.field else {
-                self.ctx.err(
-                    self.ctx.at_any(fi.key.any()),
+                self.build.err(
+                    self.at_any(fi.key.any()),
                     "a struct literal's field name must be an identifier",
                 );
                 return Err(());
             };
             let (fname, v) = (field, &fi.value);
             let Some(fidx) = field_list.iter().position(|(n, _, _)| n.id == fname.ident) else {
-                self.ctx.err(
-                    self.ctx.at_any(v.any()),
-                    format!("`{}` has no field `{}`", ty_name, self.ctx.spelling(fname)),
+                self.build.err(
+                    self.at_any(v.any()),
+                    format!("`{}` has no field `{}`", ty_name, self.spelling(fname)),
                 );
                 return Err(());
             };
             if set[fidx] {
-                self.ctx.err(
-                    self.ctx.at_any(v.any()),
+                self.build.err(
+                    self.at_any(v.any()),
                     format!(
                         "duplicate field `{}` in the `{}` literal",
-                        self.ctx.spelling(fname),
+                        self.spelling(fname),
                         ty_name
                     ),
                 );
@@ -113,15 +118,21 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             let fty = field_list[fidx].1;
             let t = self.compile_expr(*v, Some(fty))?;
             // the quiet-audit law: a poison field (or a poison value)
-            // skips the verdict
-            if t != fty && !self.ctx.ty_is_err(t) && !self.ctx.ty_is_err(fty) {
-                self.ctx.err(
-                    self.ctx.at_any(v.any()),
+            // skips the verdict; a `#<param>` placeholder side defers
+            // the verdict to the instantiating compile
+            if t != fty
+                && !self.types.is_err(t)
+                && !self.types.is_err(fty)
+                && !self.placeholder_mentions(t)
+                && !self.placeholder_mentions(fty)
+            {
+                self.build.err(
+                    self.at_any(v.any()),
                     format!(
                         "field `{}` is `{}`, found `{}`",
-                        self.ctx.spelling(fname),
-                        self.ctx.type_name(fty),
-                        self.ctx.type_name(t)
+                        self.spelling(fname),
+                        self.types.name(fty),
+                        self.types.name(t)
                     ),
                 );
             }
@@ -133,7 +144,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                 match init {
                     None => {
                         if cross_package {
-                            self.ctx.err(sp, format!(
+                            self.build.err(sp, format!(
                                 "record `{}` from another package must initialize every field — `{}` is missing (cross-package field defaults are not carried)",
                                 ty_name, fname.text.as_ref()
                             ));
@@ -141,7 +152,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                             // the every-field-covered law: an omitted
                             // field is legal only when the field declares
                             // an initializer — no silent zero-fill
-                            self.ctx.err(
+                            self.build.err(
                                 sp,
                                 format!(
                                 "missing field `{}` in the `{}` literal (the every-field-covered law)",
@@ -153,21 +164,28 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                     }
                     Some(init) => {
                         // initializers are struct code: resolve under the struct subst,
-                        // in the initializer's own file (the filed row's — phase 3).
-                        // The struct's env swaps in WHOLE — this site compiles an
+                        // in the initializer's own file (the filed row's). The
+                        // struct's env swaps in WHOLE — this site compiles an
                         // expression under it, not a bare type node (BC5)
                         let saved = self.env.see_as(struct_subst.clone(), Some(sty));
-                        let saved_mod = self.ctx.cur_mod;
-                        self.ctx.enter(init.file);
-                        let t = self.compile_expr(init.value, Some(*fty));
-                        self.ctx.cur_mod = saved_mod;
+                        let t = self
+                            .in_module(init.file, |this| this.compile_expr(init.value, Some(*fty)));
                         self.env.unsee(saved);
                         let t = t?;
                         // the quiet-audit law: a poison field (or a
-                        // poison initializer) skips the verdict
-                        if t != *fty && !self.ctx.ty_is_err(t) && !self.ctx.ty_is_err(*fty) {
-                            self.ctx
-                                .err(init.span(self.ctx.files), "field initializer type mismatch");
+                        // poison initializer) skips the verdict; a
+                        // placeholder side defers to the instantiating
+                        // compile
+                        if t != *fty
+                            && !self.types.is_err(t)
+                            && !self.types.is_err(*fty)
+                            && !self.placeholder_mentions(t)
+                            && !self.placeholder_mentions(*fty)
+                        {
+                            self.build.err(
+                                init.span(self.pkg_scope.files()),
+                                "field initializer type mismatch",
+                            );
                         }
                         val_regs[fidx] = Some(self.code.last_reg());
                     }
@@ -210,15 +228,15 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         Vec<(rut_ir::Name, TypeId)>,
         bool,
     )> {
-        let inst = self.ctx.inst_data.get(&sty).cloned();
+        let inst = self.types.inst_data().get(&sty).cloned();
         let local = self
-            .ctx
-            .datas
+            .pkg_scope
+            .datas_of()
             .iter()
             .find(|(_, d)| d.ty == sty)
             .map(|(n, d)| (*n, d.clone()));
         let (field_list, struct_subst, cross_package) = if let Some((dname, cargs)) = inst.clone() {
-            match self.ctx.find_data(dname).cloned() {
+            match self.pkg_scope.find_data(dname).cloned() {
                 Some(d) => {
                     let struct_subst: Vec<(rut_ir::Name, TypeId)> = d
                         .generics
@@ -228,31 +246,37 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                         .collect();
                     // the field nodes are the DECL's file's — read through
                     // that file's tree, wherever this lane's scope points
-                    let decl_ast = self.ctx.files.ast(d.node.file);
+                    let decl_ast = self.pkg_scope.files().ast(d.node.file);
                     let field_nodes: Vec<FieldRef> = match d.node.value {
                         ItemRef::Struct(ch) => ch.get(decl_ast).fields.clone(),
                         _ => Vec::new(),
                     };
                     // the field types resolve in the DECL's module
-                    // (phase 3) under the STRUCT's instantiation — the
-                    // env handed to the `Ctx` door explicitly; nothing
-                    // swaps (BC5)
-                    let saved_mod = self.ctx.cur_mod;
-                    self.ctx.enter(d.node.file);
+                    // under the STRUCT's instantiation — the env
+                    // handed to the door explicitly; the window names
+                    // the decl's file, nothing swaps (BC5)
                     let mut list: Vec<(rut_ir::Name, TypeId, Option<InFile<ExprRef>>)> = Vec::new();
                     for f in &field_nodes {
                         let FieldRef::Field(fh) = *f else {
                             continue;
                         };
-                        let fd = fh.get(self.ctx.ast());
-                        let fty = self.ctx.resolve_sig_ty(fd.ty, &struct_subst, Some(sty));
+                        let fd = fh.get(decl_ast);
+                        let fty = self.types.resolve(
+                            self.build,
+                            self.pkg_scope,
+                            self.names,
+                            self.emit,
+                            d.node.file,
+                            fd.ty,
+                            &struct_subst,
+                            Some(sty),
+                        );
                         list.push((
-                            self.ctx.ir_name(fd.name),
+                            self.pkg_scope.ir_name(d.node.file, fd.name),
                             fty,
                             fd.init.map(|e| InFile::new(d.node.file, e)),
                         ));
                     }
-                    self.ctx.cur_mod = saved_mod;
                     Ok((list, struct_subst, false))
                 }
                 // a foreign generic's mirror: the row IS the layout — its
@@ -262,13 +286,13 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                 // not-a-record verdict would mint a second diagnostic
                 // FROM the poison row (quoting `<err>`); silent skip.
                 None => {
-                    let TyKind::Struct { fields: desc } = self.ctx.types.kind(sty) else {
-                        if !self.ctx.ty_is_err(sty) {
-                            self.ctx.err(
+                    let TyKind::Struct { fields: desc } = self.types.table().kind(sty) else {
+                        if !self.types.is_err(sty) {
+                            self.build.err(
                                 sp,
                                 format!(
                                     "`{}` is not a record of this module",
-                                    self.ctx.type_name(sty)
+                                    self.types.name(sty)
                                 ),
                             );
                         }
@@ -297,11 +321,11 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             // intern separately), and cross-package field defaults are not
             // carried. The carried `FieldVis` rows are the visibility
             // answer (the all-fields gate below).
-            if self.ctx.ty_is_err(sty) {
+            if self.types.is_err(sty) {
                 return Err(());
             }
-            let TyKind::Struct { fields: desc } = self.ctx.types.kind(sty).clone() else {
-                self.ctx
+            let TyKind::Struct { fields: desc } = self.types.table().kind(sty).clone() else {
+                self.build
                     .err(sp, "a record literal's head must be a struct or a map");
                 return Err(());
             };
@@ -333,7 +357,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
     ) -> TcResult<TypeId> {
         // a poison key/value already diagnosed at its own spelling —
         // quiet audit: no construction row is minted over `<err>`
-        if self.ctx.ty_is_err(sty) || self.ctx.ty_is_err(key) || self.ctx.ty_is_err(val) {
+        if self.types.is_err(sty) || self.types.is_err(key) || self.types.is_err(val) {
             return Err(());
         }
         // the empty/spelled literal's capacity is its entry count
@@ -356,41 +380,47 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         );
         for fi in &fields {
             if !fi.colon {
-                self.ctx.err(
-                    self.ctx.at_any(fi.key.any()),
-                    "map entries spell `key: value`",
-                );
+                self.build
+                    .err(self.at_any(fi.key.any()), "map entries spell `key: value`");
                 return Err(());
             }
             let kt = self.compile_expr(fi.key, Some(key))?;
-            if !self.ctx.spells_same(kt, key) && !self.ctx.ty_is_err(kt) && !self.ctx.ty_is_err(key)
+            if kt != key
+                && !self.types.is_err(kt)
+                && !self.types.is_err(key)
+                && !self.placeholder_mentions(kt)
+                && !self.placeholder_mentions(key)
             {
-                self.ctx.err(
-                    self.ctx.at_any(fi.key.any()),
+                self.build.err(
+                    self.at_any(fi.key.any()),
                     format!(
                         "map key is `{}`, found `{}`",
-                        self.ctx.type_name(key),
-                        self.ctx.type_name(kt)
+                        self.types.name(key),
+                        self.types.name(kt)
                     ),
                 );
             }
             let kreg = self.code.last_reg();
             let vt = self.compile_expr(fi.value, Some(val))?;
-            if !self.ctx.spells_same(vt, val) && !self.ctx.ty_is_err(vt) && !self.ctx.ty_is_err(val)
+            if vt != val
+                && !self.types.is_err(vt)
+                && !self.types.is_err(val)
+                && !self.placeholder_mentions(vt)
+                && !self.placeholder_mentions(val)
             {
-                self.ctx.err(
-                    self.ctx.at_any(fi.value.any()),
+                self.build.err(
+                    self.at_any(fi.value.any()),
                     format!(
                         "map value is `{}`, found `{}`",
-                        self.ctx.type_name(val),
-                        self.ctx.type_name(vt)
+                        self.types.name(val),
+                        self.types.name(vt)
                     ),
                 );
             }
             let mut argv = vec![kreg];
             if val != TY_NIL {
                 let vreg = self.code.last_reg();
-                let opt = self.ctx.mk_opt(val);
+                let opt = TypeComposing::opt(val).intern(self.types, self.names);
                 let box_reg = self.new_reg(opt);
                 self.emit(
                     Op::MakeOpt {
@@ -434,15 +464,21 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
 /// type at the literal, so it is answered without resolution; and
 /// any other head's probe rolls its diagnostics back — the real
 /// compile is the one that speaks.
+#[allow(clippy::too_many_arguments)] // the interner and emitter doors are plumbing, not an API to nest
 pub(crate) fn record_lit_key_is_value(
-    ctx: &mut Ctx,
+    scope: &PkgScope,
+    m: ModuleId,
+    names: &mut Interner,
+    emit: &mut Emitter<'_>,
+    types: &mut Types,
+    build: &mut Build,
     subst: &[(rut_ir::Name, TypeId)],
     ty: TyRef,
 ) -> bool {
     let TyRef::Path(h) = ty else {
         return false;
     };
-    let segs = h.get(ctx.ast()).segs.clone();
+    let segs = h.get(scope.ast(m)).segs.clone();
     let Some(head) = segs.first() else {
         return false;
     };
@@ -457,22 +493,22 @@ pub(crate) fn record_lit_key_is_value(
     // generic one takes its arguments from the literal's expected
     // type, so the ordinary lane would diagnose its missing
     // arguments here
-    let own_use_data = ctx.own_use_target(name).is_some_and(|m| {
-        ctx.data_in(m, name).is_some()
-            || ctx.enum_in(m, name).is_some()
-            || ctx.iface_in(m, name).is_some()
+    let own_use_data = scope.own_use_target(m, name).is_some_and(|m| {
+        scope.data_in(m, name).is_some()
+            || scope.enum_in(m, name).is_some()
+            || scope.iface_in(m, name).is_some()
     });
     if segs.len() == 1
-        && (ctx.data_here(name).is_some()
-            || ctx.enum_here(name).is_some()
-            || ctx.iface_here(name).is_some()
-            || ctx.foreign_generics.contains_key(&name)
+        && (scope.data_in(m, name).is_some()
+            || scope.enum_in(m, name).is_some()
+            || scope.iface_in(m, name).is_some()
+            || scope.foreign_generics_of().contains_key(&name)
             || own_use_data)
     {
         return false;
     }
-    let mark = ctx.diags.len();
-    let t = ctx.resolve_type(ty, subst);
-    ctx.diags.truncate(mark);
-    matches!(ctx.types.kind(t), TyKind::Map { .. })
+    let mark = build.diags().len();
+    let t = types.resolve_sig_ty_deep(build, scope, names, emit, m, ty, subst, None);
+    build.truncate_diags(mark);
+    matches!(types.table().kind(t), TyKind::Map { .. })
 }

@@ -1,32 +1,23 @@
 //! THE PACKAGE, compiler-side: one [`Doc`] per module file. The
-//! mounted-doc law's data home — a file is parsed ONCE, where it
-//! mounts (one [`Doc::parse`] per row, into the session's one name
-//! table), and every lane reads this map. rut-ast knows one file: a
-//! [`Doc`] is one file's text, tokens and tree, and nothing in it
-//! names another file — the package is THIS type's concern.
+//! parsed-once law's data home — a file is parsed ONCE, when its
+//! package is loaded (one [`Doc::parse`] per row, into the session's
+//! one name table), and every lane reads this map. rut-ast knows one
+//! file: a [`Doc`] is one file's text, tokens and tree, and nothing in
+//! it names another file — the package is THIS type's concern.
 //!
-//! Row `i` is addressed as [`ModuleFileId`]; row 0 is the root module
-//! file, `mod.rut` (key `""`), the children follow in mount order,
-//! keyed by their mod paths. Cold — read doors only: no edit lane.
+//! Row `i` is addressed as [`ModuleId`] — the ONE-module law: node `i`
+//! of the package's module tree is row `i` of this map. Row 0 is the
+//! root module file, `mod.rut` (key `""`), the children follow in load
+//! order, keyed by their mod paths. Cold — read doors only: no edit
+//! lane.
 
 use rut_ast::lexer::diag::Diag;
 use rut_ast::lexer::span::Span;
-use rut_ast::{Ast, Doc};
+use rut_ast::{Ast, Doc, ItemRef};
 use rut_ir::Interner;
 
-/// A module file of a package — the row of its `ModuleFiles` map.
-/// `ModuleFileId(0)` is the root module file. An opaque id — the
-/// module key's `Copy` form: it compares, it addresses the row that
-/// minted it, and the map spells its key; nothing else.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
-pub struct ModuleFileId(pub u32);
-
-/// One module file of a package as the mount stages it: its key and
-/// its text.
-pub(crate) struct ModuleFileSrc {
-    pub(crate) key: String,
-    pub(crate) src: String,
-}
+use crate::mods::ModuleSource;
+use crate::module_tree::ModuleId;
 
 /// One row: the module file's key (the mod path; `""` the root
 /// `mod.rut`) and the file's OWN document — text, tokens, tree.
@@ -37,55 +28,61 @@ struct ModuleFile {
 
 /// THE PACKAGE: `<module file key → the module file's own Doc>`, row
 /// 0 the root, children in mod-path order. The only constructor is
-/// [`ModuleFiles::parse`] — ONE `Doc::parse` per row, at the mount.
+/// [`PkgFiles::parse`] — ONE `Doc::parse` per row, at the load. Each
+/// row keeps its mod path as the key and its text moves into the doc.
 /// A file's panel is its doc's own `[lex rows…, parse rows…]`; the
 /// package's panel is its files' panels in file order.
-pub(crate) struct ModuleFiles {
+pub(crate) struct PkgFiles {
     rows: Vec<ModuleFile>,
 }
 
-impl ModuleFiles {
+impl PkgFiles {
     /// The only constructor: ONE `Doc::parse` per row, into the
-    /// session's one name table (the one-way interner law). An empty
-    /// list is one empty root file.
-    pub(crate) fn parse(files: Vec<ModuleFileSrc>, names: &mut Interner) -> ModuleFiles {
+    /// session's one name table (the one-way interner law). The rows
+    /// arrive root first (`Pkg::load` ordered and asserted them).
+    pub(crate) fn parse(files: Vec<ModuleSource>, names: &mut Interner) -> PkgFiles {
         let mut rows: Vec<ModuleFile> = Vec::with_capacity(files.len());
         for f in files {
-            let doc = Doc::parse(f.src, names);
-            rows.push(ModuleFile { key: f.key, doc });
+            let doc = Doc::parse(f.text, names);
+            rows.push(ModuleFile { key: f.path, doc });
         }
-        if rows.is_empty() {
-            rows.push(ModuleFile {
-                key: String::new(),
-                doc: Doc::parse(String::new(), names),
-            });
-        }
-        ModuleFiles { rows }
+        PkgFiles { rows }
     }
 
-    /// THAT file's tree
-    pub(crate) fn ast(&self, file: ModuleFileId) -> &Ast {
-        self.rows[file.0 as usize].doc.ast()
+    /// THAT module's tree — the file row its module id names
+    pub(crate) fn ast(&self, m: ModuleId) -> &Ast {
+        self.rows[m.0 as usize].doc.ast()
     }
 
-    /// THAT file's document — text, tokens, tree
-    pub(crate) fn doc(&self, file: ModuleFileId) -> &Doc {
-        &self.rows[file.0 as usize].doc
+    /// the package's modules, row order (the root first). Node `i` is
+    /// row `i` (the one-module law), so this is the module tree's
+    /// file-complete node list in load order.
+    pub(crate) fn modules(&self) -> impl Iterator<Item = ModuleId> {
+        (0..self.rows.len() as u32).map(ModuleId)
     }
 
-    /// every module file's key (its mod path), mount order (row 0 first)
-    pub(crate) fn keys(&self) -> impl Iterator<Item = &str> + '_ {
-        self.rows.iter().map(|r| r.key.as_str())
+    /// the module count — rows and tree nodes, one number
+    pub(crate) fn len(&self) -> usize {
+        self.rows.len()
     }
 
-    /// the module file's key — its mod path (`""` at the root)
-    pub(crate) fn key(&self, file: ModuleFileId) -> &str {
-        &self.rows[file.0 as usize].key
+    /// the module's key — its mod path (`""` at the root)
+    pub(crate) fn key(&self, m: ModuleId) -> &str {
+        &self.rows[m.0 as usize].key
     }
 
-    /// a file's whole range — `[0, len)` in its own bytes
-    pub(crate) fn module_file_span(&self, file: ModuleFileId) -> ModuleFileSpan {
-        InFile::new(file, Span::new(0, self.rows[file.0 as usize].doc.len()))
+    /// THE ONE SPELLING OF "A MODULE'S ITEMS": the parse's own root
+    /// item list of module `m` — handed back as a slice, nothing
+    /// copied (the tree is the index; every declaration read walks
+    /// this list through this door).
+    pub(crate) fn items(&self, m: ModuleId) -> &[ItemRef] {
+        let ast = self.ast(m);
+        ast.root().items(ast)
+    }
+
+    /// a module's whole range — `[0, len)` in its own bytes
+    pub(crate) fn module_file_span(&self, m: ModuleId) -> ModuleFileSpan {
+        InFile::new(m, Span::new(0, self.rows[m.0 as usize].doc.len()))
     }
 
     /// a position's text — the row it names, sliced at its range
@@ -93,7 +90,7 @@ impl ModuleFiles {
         self.rows[at.file.0 as usize].doc.text(at.value)
     }
 
-    /// a diagnostic row at a position — born with its module file's key;
+    /// a diagnostic row at a position — born with its module's key;
     /// the "no position" sentinel stays bare
     pub(crate) fn diag(&self, at: ModuleFileSpan, msg: impl Into<String>) -> Diag {
         if at.is_none() {
@@ -123,15 +120,11 @@ impl ModuleFiles {
         self.rows.iter().all(|r| r.doc.ast().is_clean())
     }
 
-    /// the keys of the module files carrying at least one diag, each
-    /// once, in file order. A module file named here did not parse:
-    /// the lanes that read a package's rows skip it and let the
+    /// does module `m` carry a diag? A module named true here did not
+    /// parse: the lanes that read a package's rows skip it and let the
     /// compile report the syntax.
-    pub(crate) fn broken_files(&self) -> impl Iterator<Item = &str> + '_ {
-        self.rows
-            .iter()
-            .filter(|r| !r.doc.ast().is_clean())
-            .map(|r| r.key.as_str())
+    pub(crate) fn is_broken(&self, m: ModuleId) -> bool {
+        !self.rows[m.0 as usize].doc.ast().is_clean()
     }
 
     /// the line `at` sits on — 0-based, in ITS OWN FILE
@@ -148,10 +141,10 @@ impl ModuleFiles {
     }
 }
 
-/// A position in a package: a span WITH its module file — the
-/// position half of the filed wrapper. `lo`/`hi` are bytes INSIDE
-/// that module file, counted from its own byte 0; no module file's
-/// offsets say anything about another's.
+/// A position in a package: a span WITH its module — the position half
+/// of the filed wrapper. `lo`/`hi` are bytes INSIDE that module's
+/// file, counted from its own byte 0; no module's offsets say anything
+/// about another's.
 pub(crate) type ModuleFileSpan = InFile<Span>;
 
 use crate::filed::InFile;
@@ -159,16 +152,16 @@ use crate::filed::InFile;
 impl InFile<Span> {
     /// the one "no position"
     pub(crate) const NONE: ModuleFileSpan = InFile {
-        file: ModuleFileId(0),
+        file: ModuleId::ROOT,
         value: Span { lo: 0, hi: 0 },
     };
 
-    /// the range without its module file
+    /// the range without its module
     pub(crate) fn span(self) -> Span {
         self.value
     }
 
-    /// another range of the SAME module file — `[lo, hi)` in the
+    /// another range of the SAME module — `[lo, hi)` in the
     /// coordinates `self` uses
     pub(crate) fn range(self, lo: u32, hi: u32) -> ModuleFileSpan {
         InFile::new(self.file, Span::new(lo, hi))

@@ -6,8 +6,8 @@
 //!
 //! - any source file spells `allow(dead_code)` (nothing is dead, and
 //!   no lint silence hides it — the stage-capsule law);
-//! - a named capsule (`GraphWalk`, `Instantiate`, `AsyncMint`,
-//!   `PkgCompiler`, `UseIndex`, `Code`, `Scope`, `Captures`, `TyEnv`,
+//! - a named capsule (`GraphWalk`, `Emitter`, `AsyncMint`,
+//!   `Build`, `UseIndex`, `Code`, `Scope`, `Captures`, `TyEnv`,
 //!   `Splice`, `Weave`, `Flow`) gives a field a visibility qualifier —
 //!   a capsule's state is private to its own file; a question gets a
 //!   door, never a field.
@@ -16,14 +16,18 @@ use std::path::{Path, PathBuf};
 
 /// the capsules whose fields must stay private: (file under `src/`,
 /// the type's name)
-const CAPSULES: [(&str, &str); 12] = [
+const CAPSULES: [(&str, &str); 16] = [
     ("graph/walk.rs", "GraphWalk"),
-    ("graph/instantiate.rs", "Instantiate"),
+    ("graph/program.rs", "ProgramGraph"),
+    ("graph/emit.rs", "Emitter"),
+    ("graph/uses.rs", "UseIndex"),
+    ("pkg/build.rs", "Build"),
+    ("pkg/scope.rs", "PkgScope"),
+    ("pkg/state/mod.rs", "Types"),
+    ("pkg/state/composing.rs", "TypeComposing"),
     ("pkg/body/asyncfn/mint.rs", "AsyncMint"),
-    ("pkg/mod.rs", "PkgCompiler"),
-    ("pkg/uses.rs", "UseIndex"),
     ("pkg/body/code.rs", "Code"),
-    ("pkg/body/scope.rs", "Scope"),
+    ("pkg/body/fn_scope.rs", "FnScope"),
     ("pkg/body/capture.rs", "Captures"),
     ("pkg/body/tyenv.rs", "TyEnv"),
     ("pkg/body/call/inline.rs", "Splice"),
@@ -295,8 +299,19 @@ fn the_named_capsules_expose_no_field() {
 }
 
 /// The body compiler's whole field list, in order (the body-home law, BH3).
-const FN_COMPILER_FIELDS: [&str; 8] = [
-    "ctx", "code", "scope", "captures", "env", "splice", "weave", "flow",
+const FN_COMPILER_FIELDS: [&str; 12] = [
+    "fn_scope",
+    "pkg_scope",
+    "types",
+    "build",
+    "names",
+    "emit",
+    "code",
+    "captures",
+    "env",
+    "splice",
+    "weave",
+    "flow",
 ];
 
 #[test]

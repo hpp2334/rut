@@ -29,30 +29,41 @@ use std::path::{Path, PathBuf};
 const RETIRED: [&str; 3] = ["check", "lir", "compile"];
 
 /// The stage tree directly under `src/pkg/`: the pipeline's files
-/// and its four sub-directories. Adding a stage file is a law
-/// change: it adds a row here.
-const PKG_FILES: [&str; 8] = [
+/// and its five sub-directories. Adding a stage file is a law
+/// change: it adds a row here. (`uses.rs` moved to its producer —
+/// the graph's `graph/uses.rs` — with the records it carries; the
+/// bind half of the old `imports.rs` is `bind.rs`, the roots'
+/// admission predicates are `roots.rs`, and `scope.rs` is the
+/// package's name world.)
+const PKG_FILES: [&str; 11] = [
     "mod.rs",
     "pipeline.rs",
-    "imports.rs",
+    "build.rs",
+    "assemble.rs",
+    "generic_check.rs",
+    "bind.rs",
+    "roots.rs",
+    "scope.rs",
     "exports.rs",
-    "seeds.rs",
     "bodies.rs",
-    "uses.rs",
     "mono.rs",
 ];
-const PKG_DIRS: [&str; 4] = ["state", "declare", "resolve", "body"];
+const PKG_DIRS: [&str; 5] = ["state", "declare", "resolve", "body", "scope"];
 
-/// `pkg/state/` — the checker's tables, one owner per file.
-const STATE_FILES: [&str; 8] = [
+/// `pkg/state/` — the checker's type tables, one owner per file. The
+/// NAME world moved beside the pipeline: `scope.rs` and its child
+/// modules (`pkg/scope/{names,decls,foreigns,labels}.rs`) own the
+/// name-keyed tables and their doors (a private field is reachable
+/// only from the defining module's descendants — the doors are child
+/// modules of the struct's file, so the capsule stays sealed and one
+/// file stays one concern). `state/` keeps the type-keyed side;
+/// `composing.rs` is the shape-describing door (Law 6).
+const STATE_FILES: [&str; 5] = [
     "mod.rs",
-    "decls.rs",
     "types.rs",
-    "foreigns.rs",
     "conformance.rs",
     "mono.rs",
-    "names.rs",
-    "labels.rs",
+    "composing.rs",
 ];
 
 /// `pkg/declare/` — the declaration stage.
@@ -79,7 +90,7 @@ const BODY_USE_WORDS: [&str; 8] = [
 /// the queue driver's stage type and every stage module path but
 /// `crate::pkg::body` (whose records the law allows, on a `use`
 /// line, by the word rule above).
-const STATE_FORBIDDEN: [&str; 12] = [
+const STATE_FORBIDDEN: [&str; 11] = [
     "FnCompiler",
     "crate::pkg::resolve",
     "crate::pkg::declare",
@@ -88,7 +99,6 @@ const STATE_FORBIDDEN: [&str; 12] = [
     "crate::pkg::imports",
     "crate::pkg::exports",
     "crate::pkg::bodies",
-    "crate::pkg::seeds",
     "crate::pkg::uses",
     "crate::graph",
     "crate::link",
@@ -300,6 +310,74 @@ fn retired_prose_hits(text: &str) -> Vec<(usize, String)> {
     out
 }
 
+/// The one `root().items(` spelling: the parse's own item list is
+/// handed back as a slice through `PkgFiles::items` (the tree is the
+/// index — Law 1), and the loader's edge discovery reads its own doc's
+/// list before any package exists. No third file spells it.
+const ROOT_ITEMS_FILES: [&str; 2] = ["session/files.rs", "mods/edges.rs"];
+
+/// The retired spellings (the tree is the index; the shadow dies): no
+/// `.rs` under `src` spells, as an identifier, a name the laws retired.
+/// What is forbidden is the shadow, not the read — the item-list loops
+/// stay; these names named the copies: the rebuilt declaration rows
+/// (`DeclRow`/`DeclKind`/`decl_rows` and its memo arm, the per-file
+/// `use_rows`), the index rebuilt in the compile (`index_uses`), the
+/// pass named only for its refusals (`validate_uses` — `resolve_uses`
+/// answers the index), the record named for the link that is a
+/// compile's input (`LinkInputs`), the composed text shadows
+/// (`export_text`, `leaf_text`), the dep tables that rode the
+/// dependency's rows (`DepDecls`), and the walk's own collection memo
+/// (`DepRows`).
+const RETIRED_SPELLINGS: [&str; 38] = [
+    "DeclRow",
+    "DeclKind",
+    "decl_rows",
+    "decl_rows_of",
+    "use_rows",
+    "DepDecls",
+    "DepRows",
+    "index_uses",
+    "validate_uses",
+    "LinkInputs",
+    "export_text",
+    "leaf_text",
+    concat!("check", "_clo", "sure"),
+    concat!("Clo", "sure", "Error"),
+    concat!("descriptor", "_clo", "sure"),
+    concat!("collect", "_module_set"),
+    "used_dep_heads",
+    "require_clean_parse",
+    "recompile_owner",
+    "attach_seeds",
+    "Seeds",
+    "InstRequest",
+    concat!("template", "_first_fid"),
+    "spells_same",
+    "mk_foreign_data_inst",
+    "use_seed_rows",
+    "claim_ty",
+    "find_param_row",
+    "mk_array",
+    "mk_opt",
+    "mk_map",
+    "mk_tuple",
+    "mk_fn_ty",
+    "mk_iface_obj",
+    "resolve_local_fn",
+    concat!("template", "_end_fid"),
+    concat!("template", "_stubs"),
+    "same_template_row",
+];
+
+/// Retired prose phrases (not identifiers): no `.rs` under `src` may
+/// spell them anywhere, comments included.
+const RETIRED_PHRASES: [&str; 4] = [
+    concat!("use ", "clo", "sure"),
+    concat!("clo", "sure ", "check"),
+    concat!("check", "_clo", "sure"),
+    concat!("descriptor", "_clo", "sure"),
+];
+
 #[test]
 fn the_retired_directories_name_nothing() {
     let src = Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
@@ -437,6 +515,73 @@ fn the_tree_is_the_pipeline() {
     );
 }
 
+/// The item list has one door: `root().items(` is spelled only in
+/// `session/files.rs` (the `PkgFiles::items` door itself) and
+/// `mods/edges.rs` (the loader's edge discovery, pre-package). Every
+/// declaration read answers through the door.
+#[test]
+fn the_item_list_has_one_door() {
+    let src = Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
+    let mut failures = Vec::new();
+    for file in src_files() {
+        let text = std::fs::read_to_string(&file).expect("read src file");
+        let rel = file
+            .strip_prefix(&src)
+            .expect("src file under src")
+            .to_string_lossy()
+            .replace('\\', "/");
+        for at in offsets_of(&text, "root().items(") {
+            if !ROOT_ITEMS_FILES.contains(&rel.as_str()) {
+                failures.push(format!(
+                    "{}:{}: `root().items(` outside the one door — read the items through `PkgFiles::items`",
+                    file.display(),
+                    line_of(&text, at)
+                ));
+            }
+        }
+    }
+    assert!(
+        failures.is_empty(),
+        "the item list has one door (Law 1 — the tree is the index):\n{}",
+        failures.join("\n")
+    );
+}
+
+/// The retired spellings name nothing: every identifier token of pure
+/// code text (comments stripped, strings blanked — the gate names the
+/// shadow, not a prose mention) is checked against the list.
+#[test]
+fn the_retired_spellings_name_nothing() {
+    let mut failures = Vec::new();
+    for file in src_files() {
+        let text = std::fs::read_to_string(&file).expect("read src file");
+        let code = code_only(&text);
+        for (word, at, _) in words(&code) {
+            if RETIRED_SPELLINGS.contains(&word) {
+                failures.push(format!(
+                    "{}:{}: the retired spelling `{word}` — the tree is the index",
+                    file.display(),
+                    line_of(&code, at)
+                ));
+            }
+        }
+        for phrase in RETIRED_PHRASES {
+            for at in offsets_of(&text, phrase) {
+                failures.push(format!(
+                    "{}:{}: the retired phrase `{phrase}` — the tree is the index",
+                    file.display(),
+                    line_of(&text, at)
+                ));
+            }
+        }
+    }
+    assert!(
+        failures.is_empty(),
+        "a retired spelling names nothing (Law 1 — the shadow dies, the read stays):\n{}",
+        failures.join("\n")
+    );
+}
+
 #[test]
 fn the_state_names_no_stage() {
     let state = Path::new(env!("CARGO_MANIFEST_DIR"))
@@ -450,7 +595,7 @@ fn the_state_names_no_stage() {
         .collect();
     files.sort();
     assert!(
-        files.len() > 5,
+        files.len() > 3,
         "the walk found state's owner files: {}",
         files.len()
     );

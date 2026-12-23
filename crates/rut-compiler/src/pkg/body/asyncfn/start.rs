@@ -21,98 +21,100 @@ use super::*;
 // field ops; the wrapper keeps every mint in the unit that knows the
 // layout.
 
-impl<'a> Ctx<'a> {
-    /// Materialize the start wrapper of one exported async fn: the
-    /// plain fn the export row's `local` names. `params`/`ret` are the
-    /// DECLARED signature the caller resolved for the row (one
-    /// resolution, one spelling). Idempotent per woven fid — the
-    /// wrapper is one body per export, whatever the local call traffic
-    /// wove first.
-    pub(crate) fn ensure_async_start(
-        &mut self,
-        name: IdentId,
-        fid: u32,
-        params: Vec<TypeId>,
-        ret: TypeId,
-    ) -> u32 {
-        if let Some(s) = self.mint.start_of(fid) {
-            return s;
-        }
-        let layout = self
-            .mint
-            .async_layout_of(fid)
-            .expect("the export's woven layout (the eager root wove it)");
-        let fut_ty = self.mk_future(ret);
-        // regs: r0.. the argument values (the CALL ABI — args land at
-        // 0..n), then the frame, then the s0 staging register
-        let n = params.len();
-        let mut regs = params.clone();
-        regs.push(layout.frame_ty);
-        regs.push(layout.ckpt_ty);
-        regs.push(fut_ty);
-        let frame = n as u16;
-        let ckpt = (n + 1) as u16;
-        let fut = (n + 2) as u16;
-        let mut code = Vec::with_capacity(2 * n + 5);
-        code.push(Op::NewCell {
-            dst: frame,
-            ty: layout.frame_ty,
-        });
-        for (i, p) in params.iter().enumerate() {
-            code.push(Op::SetF {
-                obj: frame,
-                field: af::LOCALS_BASE + i as u32,
-                val: i as u16,
-                repr: self.types.repr_of(*p),
-            });
-        }
-        code.push(Op::EnumNew {
-            dst: ckpt,
-            ty: layout.ckpt_ty,
-            member: 0,
-        });
+/// Materialize the start wrapper of one exported async fn: the
+/// plain fn the export row's `local` names. `params`/`ret` are the
+/// DECLARED signature the caller resolved for the row (one
+/// resolution, one spelling). Idempotent per woven fid — the
+/// wrapper is one body per export, whatever the local call traffic
+/// wove first.
+#[allow(clippy::too_many_arguments)] // the interner and emitter doors are plumbing, not an API to nest
+pub(crate) fn ensure_async_start(
+    scope: &PkgScope,
+    names: &mut Interner,
+    emit: &mut Emitter<'_>,
+    types: &mut Types,
+    build: &mut Build,
+    name: IdentId,
+    fid: u32,
+    params: Vec<TypeId>,
+    ret: TypeId,
+) -> u32 {
+    if let Some(s) = types.mint_mut().start_of(fid) {
+        return s;
+    }
+    let layout = types
+        .mint_registry()
+        .async_layout_of(fid)
+        .expect("the export's woven layout (the eager root wove it)");
+    let fut_ty = types.mk_future(build, scope, names, emit, ret);
+    // regs: r0.. the argument values (the CALL ABI — args land at
+    // 0..n), then the frame, then the s0 staging register
+    let n = params.len();
+    let mut regs = params.clone();
+    regs.push(layout.frame_ty);
+    regs.push(layout.ckpt_ty);
+    regs.push(fut_ty);
+    let frame = n as u16;
+    let ckpt = (n + 1) as u16;
+    let fut = (n + 2) as u16;
+    let mut code = Vec::with_capacity(2 * n + 5);
+    code.push(Op::NewCell {
+        dst: frame,
+        ty: layout.frame_ty,
+    });
+    for (i, p) in params.iter().enumerate() {
         code.push(Op::SetF {
             obj: frame,
-            field: af::STATE_FIELD,
-            val: ckpt,
-            repr: self.types.repr_of(layout.ckpt_ty),
+            field: af::LOCALS_BASE + i as u32,
+            val: i as u16,
+            repr: types.table().repr_of(*p),
         });
-        // the crossing's value is the core `Future<T>` struct over the
-        // armed frame — the hidden slot box is the engine's handle
-        code.push(Op::Box {
-            dst: frame,
-            val: frame,
-            ty: layout.frame_ty,
-        });
-        code.push(Op::NewCell {
-            dst: fut,
-            ty: fut_ty,
-        });
-        code.push(Op::SetF {
-            obj: fut,
-            field: af::FUTURE_H_FIELD,
-            val: frame,
-            repr: Repr::Ref,
-        });
-        code.push(Op::Ret { val: Some(fut) });
-        let sname: Box<str> = format!("{}{}", af::START_PREFIX, self.fn_text(name)).into();
-        let sfid = self.funcs.len() as u32;
-        self.funcs.push(rut_ir::program::FuncCode {
-            name: sname,
-            regs,
-            params,
-            ret: fut_ty,
-            n_captures: 0,
-            argv: vec![],
-            labels: vec![],
-            code,
-            spans: vec![],
-            pos: vec![],
-            host: None,
-        });
-        self.mint.record_start(fid, sfid);
-        sfid
     }
+    code.push(Op::EnumNew {
+        dst: ckpt,
+        ty: layout.ckpt_ty,
+        member: 0,
+    });
+    code.push(Op::SetF {
+        obj: frame,
+        field: af::STATE_FIELD,
+        val: ckpt,
+        repr: types.table().repr_of(layout.ckpt_ty),
+    });
+    // the crossing's value is the core `Future<T>` struct over the
+    // armed frame — the hidden slot box is the engine's handle
+    code.push(Op::Box {
+        dst: frame,
+        val: frame,
+        ty: layout.frame_ty,
+    });
+    code.push(Op::NewCell {
+        dst: fut,
+        ty: fut_ty,
+    });
+    code.push(Op::SetF {
+        obj: fut,
+        field: af::FUTURE_H_FIELD,
+        val: frame,
+        repr: Repr::Ref,
+    });
+    code.push(Op::Ret { val: Some(fut) });
+    let sname: Box<str> = format!("{}{}", af::START_PREFIX, scope.fn_text(name)).into();
+    let sfid = build.append(rut_ir::program::FuncCode {
+        name: sname,
+        regs,
+        params,
+        ret: fut_ty,
+        n_captures: 0,
+        argv: vec![],
+        labels: vec![],
+        code,
+        spans: vec![],
+        pos: vec![],
+        host: None,
+    });
+    types.mint_mut().record_start(fid, sfid);
+    sfid
 }
 
 /// The crossed call's ANNOTATION layout (plan10 phase 3): the frame and
@@ -124,12 +126,18 @@ impl<'a> Ctx<'a> {
 /// exporter's own frame row (its unit laid it), and the driving loop
 /// dispatches by the cell's dynamic type. Idempotent per (file, fn) —
 /// the host lane's mint law.
-fn ensure_crossed_async(ctx: &mut Ctx, name: IdentId, ef: &crate::pkg::state::ForeignFn) -> Layout {
-    let key = (crate::pkg::state::Site::Module(ctx.cur_mod), name);
-    if let Some(l) = ctx.mint.crossed_layout_of(key) {
+fn ensure_crossed_async(
+    scope: &PkgScope,
+    m: ModuleId,
+    types: &mut Types,
+    name: IdentId,
+    ef: &crate::pkg::scope::ForeignFn,
+) -> Layout {
+    let key = (crate::pkg::scope::Site::Module(m), name);
+    if let Some(l) = types.mint_registry().crossed_layout_of(key) {
         return l;
     }
-    let field = |_ctx: &mut Ctx, name: String, ty: TypeId| FieldInfo {
+    let field = |_scope: &PkgScope, _types: &mut Types, name: String, ty: TypeId| FieldInfo {
         name: rut_ir::Name::new(rut_ir::sym::FRAME, name),
         ty,
         vis: FieldVis::Pub,
@@ -138,7 +146,7 @@ fn ensure_crossed_async(ctx: &mut Ctx, name: IdentId, ef: &crate::pkg::state::Fo
     let ckpt_label: Box<str> = format!("{}{}", af::CKPT_PREFIX, ef.name.text).into();
     let s0 = rut_ir::Name::new(rut_ir::sym::CKPT, "#s0");
     let ckpt_name = rut_ir::Name::new(rut_ir::sym::CKPT, ckpt_label);
-    let ckpt_ty = ctx.types.push(RutType {
+    let ckpt_ty = types.push_row(RutType {
         name: ckpt_name,
         inst: None,
         kind: TyKind::Enum {
@@ -149,18 +157,18 @@ fn ensure_crossed_async(ctx: &mut Ctx, name: IdentId, ef: &crate::pkg::state::Fo
     // INDICES the await's ops spell; the names stay engine-reserved
     // (the consumer has no param names — the exports carry types)
     let mut fields = vec![
-        field(ctx, "state".into(), ckpt_ty),
-        field(ctx, "cancelled".into(), TY_BOOL),
-        field(ctx, "awaiter".into(), TY_OPAQUE),
-        field(ctx, "pending".into(), TY_OPAQUE),
-        field(ctx, "answer".into(), ef.ret),
+        field(scope, types, "state".into(), ckpt_ty),
+        field(scope, types, "cancelled".into(), TY_BOOL),
+        field(scope, types, "awaiter".into(), TY_OPAQUE),
+        field(scope, types, "pending".into(), TY_OPAQUE),
+        field(scope, types, "answer".into(), ef.ret),
     ];
     for (i, p) in ef.params.iter().enumerate() {
-        fields.push(field(ctx, format!("#arg{i}"), *p));
+        fields.push(field(scope, types, format!("#arg{i}"), *p));
     }
     let frame_label: Box<str> = format!("{}{}", af::FRAME_PREFIX, ef.name.text).into();
     let frame_name = rut_ir::Name::new(rut_ir::sym::FRAME, frame_label);
-    let frame_ty = ctx.types.push(RutType {
+    let frame_ty = types.push_row(RutType {
         name: frame_name,
         inst: None,
         kind: TyKind::AsyncFrame {
@@ -168,9 +176,9 @@ fn ensure_crossed_async(ctx: &mut Ctx, name: IdentId, ef: &crate::pkg::state::Fo
             host: false,
         },
     });
-    ctx.mk_future_inst(sym::FUTURE, ef.ret);
+    types.mk_future_inst(sym::FUTURE, ef.ret);
     let l = Layout { frame_ty, ckpt_ty };
-    ctx.mint.record_crossed_layout(key, l);
+    types.mint_mut().record_crossed_layout(key, l);
     l
 }
 
@@ -183,14 +191,14 @@ fn ensure_crossed_async(ctx: &mut Ctx, name: IdentId, ef: &crate::pkg::state::Fo
 pub(crate) fn compile_crossed_async_call(
     c: &mut FnCompiler,
     name: IdentId,
-    ef: &crate::pkg::state::ForeignFn,
+    ef: &crate::pkg::scope::ForeignFn,
     args: &[ExprRef],
     _expected: Option<TypeId>,
     sp: ModuleFileSpan,
 ) -> TcResult<TypeId> {
     let sp_lo = sp;
     if args.len() != ef.params.len() {
-        c.ctx.err(
+        c.build.err(
             sp,
             format!(
                 "call arity: {} args for {} params",
@@ -204,13 +212,13 @@ pub(crate) fn compile_crossed_async_call(
     for (i, a) in args.iter().enumerate() {
         let t = c.compile_expr(*a, Some(ef.params[i]))?;
         if !c.widens(t, ef.params[i]) {
-            c.ctx.err(
-                c.ctx.at_any(a.any()),
+            c.build.err(
+                c.at_any(a.any()),
                 format!(
                     "argument {} is `{}`, `{}` expected",
                     i + 1,
-                    c.ctx.type_name(t),
-                    c.ctx.type_name(ef.params[i])
+                    c.types.name(t),
+                    c.types.name(ef.params[i])
                 ),
             );
         }
@@ -218,10 +226,12 @@ pub(crate) fn compile_crossed_async_call(
     }
     // the annotation layout keeps the frame/ckpt rows in the unit (the
     // await unwraps the struct's `h` box; the rows are unused here)
-    let _layout = ensure_crossed_async(c.ctx, name, ef);
+    let _layout = ensure_crossed_async(c.pkg_scope, c.module(), c.types, name, ef);
     // the crossing: the exporter's start wrapper answers the armed
     // core `Future<ret>` struct cell
-    let future_ty = c.ctx.mk_future(ef.ret);
+    let future_ty = c
+        .types
+        .mk_future(c.build, c.pkg_scope, c.names, c.emit, ef.ret);
     let frame = c.new_reg(future_ty);
     {
         let (argv_off, argc) = c.pool_args(&aregs);

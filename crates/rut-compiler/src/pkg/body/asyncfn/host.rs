@@ -3,57 +3,44 @@
 use super::mint::HostAsyncLayout;
 use super::*;
 
-/// A `HostThunk` inst's FuncCode — TWO table lookups, one shape. A
-/// DECLARED local row (the unit lay's `host_row_sigs`) is the
-/// bodyless `FuncCode` whose `host` names the registration string
-/// the embedder binds; the intrinsic table's native rows (v36) mint
-/// the same shape over the engine's pre-bound names. The engine-backed
+/// A `HostThunk` inst's FuncCode — ONE table lookup. A DECLARED local
+/// row (the unit lay's `host_sig` records) and the intrinsic table's
+/// native rows (v36) share the one signature home: the lay records the
+/// former and an intrinsic call site mints the latter under the same
+/// door, so both land as the bodyless `FuncCode` whose `host` names
+/// the registration string the embedder binds. The engine-backed
 /// yield pairs (`{host}_yield` + `.wrap`) write their FuncCodes at the
 /// MINT (`ensure_sleep_future` / `ensure_engine_yield_pair` — the
 /// `ensure_host_async` pattern), so nothing re-derives them here, and
 /// a key in neither table (a minted WRAPPER, mostly) keeps the code
 /// its mint already wrote.
-pub(crate) fn compile_host_thunk(
-    ctx: &mut Ctx,
+pub(crate) fn compile_host_thunk<'a>(
+    build: &mut Build<'a>,
     fid: u32,
     thunk_name: rut_ir::Name,
 ) -> TcResult<()> {
     // the registration key is a STRING (the embedder's binding name)
     let key: Box<str> = thunk_name.text;
-    // the unit's own declared rows: the bodyless `FuncCode` whose
-    // `host` routes the registry to the embedder's registered body
-    if let Some((params, ret)) = ctx.host_row_sigs.get(&key).cloned() {
-        ctx.funcs[fid as usize] = rut_ir::program::FuncCode {
-            name: key.clone(),
-            regs: vec![],
-            params,
-            ret,
-            n_captures: 0,
-            argv: vec![],
-            labels: vec![],
-            code: vec![],
-            spans: vec![],
-            pos: vec![],
-            host: Some(key),
-        };
-        return Ok(());
-    }
-    // the intrinsic table's native rows (v36): a bodyless
-    // `FuncCode` whose `host` names the engine's pre-bound row.
-    if let Some((params, ret)) = ctx.native_thunks.get(&key).cloned() {
-        ctx.funcs[fid as usize] = rut_ir::program::FuncCode {
-            name: key.clone(),
-            regs: vec![],
-            params,
-            ret,
-            n_captures: 0,
-            argv: vec![],
-            labels: vec![],
-            code: vec![],
-            spans: vec![],
-            pos: vec![],
-            host: Some(key),
-        };
+    // the one signature home: a declared local row (recorded at the
+    // lay) or the intrinsic table's native row (recorded at its first
+    // lowering) — the same bodyless `FuncCode` either way
+    if let Some((params, ret)) = build.host_sig(&key) {
+        build.place(
+            fid,
+            rut_ir::program::FuncCode {
+                name: key.clone(),
+                regs: vec![],
+                params,
+                ret,
+                n_captures: 0,
+                argv: vec![],
+                labels: vec![],
+                code: vec![],
+                spans: vec![],
+                pos: vec![],
+                host: Some(key),
+            },
+        );
     }
     Ok(())
 }
@@ -90,22 +77,26 @@ pub(crate) fn compile_host_thunk(
 /// wrapper vtable fill, and the four bodyless host thunks (`__start`/
 /// `__yield`/`__take`/`__cancel`) the wrapper and call site dispatch.
 pub(crate) fn ensure_host_async(
-    ctx: &mut Ctx,
+    scope: &PkgScope,
+    names: &mut Interner,
+    m: ModuleId,
+    types: &mut Types,
+    build: &mut Build,
     name: IdentId,
-    ef: &crate::pkg::state::ForeignFn,
+    ef: &crate::pkg::scope::ForeignFn,
 ) -> TcResult<HostAsyncLayout> {
     // the mint is per (file, fn): two files' same-named bindings are
     // two rows (the per-file law) — each mints its own machinery
-    let key = (crate::pkg::state::Site::Module(ctx.cur_mod), name);
-    if let Some(l) = ctx.mint.host_layout_of(key) {
+    let key = (crate::pkg::scope::Site::Module(m), name);
+    if let Some(l) = types.mint_registry().host_layout_of(key) {
         return Ok(l);
     }
-    let sp = ctx.files.module_file_span(ModuleFileId(0));
+    let sp = scope.files().module_file_span(ModuleId::ROOT);
     let ret_ty = ef.ret;
     // the registration name is the row family's ONE source of truth —
     // it rides the decl surface (`ExportedFn::host`)
     let Some(host) = ef.host.clone() else {
-        ctx.err(
+        build.err(
             sp,
             format!(
                 "`{}` is an async host fn, but its export row carries no registration name — only declared host rows can cross async",
@@ -117,7 +108,7 @@ pub(crate) fn ensure_host_async(
     // the hidden frame type: the engine-reserved layout, the HOST cell
     // in the state field, the answer lane at LOCALS_BASE (host frames
     // carry no body locals)
-    let field = |_ctx: &mut Ctx, name: &str, ty: TypeId| FieldInfo {
+    let field = |_scope: &PkgScope, _types: &mut Types, name: &str, ty: TypeId| FieldInfo {
         name: rut_ir::Name::new(rut_ir::sym::FRAME, name),
         ty,
         vis: FieldVis::Pub,
@@ -127,13 +118,13 @@ pub(crate) fn ensure_host_async(
     let frame_ty = {
         let name = rut_ir::Name::new(rut_ir::sym::FRAME, frame_name);
         let fields = vec![
-            field(ctx, "state", TY_OPAQUE),
-            field(ctx, "cancelled", TY_BOOL),
-            field(ctx, "awaiter", TY_OPAQUE),
-            field(ctx, "pending", TY_OPAQUE),
-            field(ctx, "answer", ret_ty),
+            field(scope, types, "state", TY_OPAQUE),
+            field(scope, types, "cancelled", TY_BOOL),
+            field(scope, types, "awaiter", TY_OPAQUE),
+            field(scope, types, "pending", TY_OPAQUE),
+            field(scope, types, "answer", ret_ty),
         ];
-        ctx.types.push(RutType {
+        types.push_row(RutType {
             name,
             inst: None,
             kind: TyKind::AsyncFrame { host: true, fields },
@@ -141,39 +132,86 @@ pub(crate) fn ensure_host_async(
     };
     // the Future<ret> designated slot (the closed struct's layout
     // binding) — the wrapper's vtable fill carries the yield
-    let fut_inst = ctx.mk_future_inst(sym::FUTURE, ret_ty);
-    let slot = ctx
+    let fut_inst = types.mk_future_inst(sym::FUTURE, ret_ty);
+    let slot = types
         .iface_slot(fut_inst, 0)
         .expect("Future has exactly one member");
     // the four bodyless host thunks; the minted FuncCode's NAME is the
     // registered row name (the join resolves `host` by it)
-    let row = |ctx: &mut Ctx, suffix: &str, params: Vec<TypeId>, ret: TypeId| -> u32 {
+    let row = |scope: &PkgScope,
+               names: &mut Interner,
+               types: &mut Types,
+               build: &mut Build,
+               suffix: &str,
+               params: Vec<TypeId>,
+               ret: TypeId|
+     -> u32 {
         let text: Box<str> = format!("{host}{suffix}").into();
-        let id = ctx.intern(&text);
-        let fid = ctx.ensure_inst(crate::pkg::state::Inst {
-            key: crate::pkg::state::FnKey::HostThunk(rut_ir::Name::new(id, text.clone())),
-            subst: vec![],
-            iface_origins: vec![],
-        });
-        ctx.funcs[fid as usize] = rut_ir::program::FuncCode {
-            name: text.clone(),
-            regs: params.clone(),
-            params,
-            ret,
-            n_captures: 0,
-            argv: vec![],
-            labels: vec![],
-            code: vec![],
-            spans: vec![],
-            pos: vec![],
-            host: Some(text),
-        };
+        let id = crate::pkg::state::intern(names, &text);
+        let fid = crate::pkg::mono::ensure_inst(
+            scope,
+            types,
+            build,
+            crate::pkg::state::Inst {
+                key: crate::pkg::state::FnKey::HostThunk(rut_ir::Name::new(id, text.clone())),
+                subst: vec![],
+                iface_origins: vec![],
+            },
+        );
+        build.place(
+            fid,
+            rut_ir::program::FuncCode {
+                name: text.clone(),
+                regs: params.clone(),
+                params,
+                ret,
+                n_captures: 0,
+                argv: vec![],
+                labels: vec![],
+                code: vec![],
+                spans: vec![],
+                pos: vec![],
+                host: Some(text),
+            },
+        );
         fid
     };
-    let start_fid = row(ctx, "__start", ef.params.clone(), TY_OPAQUE);
-    let yield_fid = row(ctx, "__yield", vec![TY_OPAQUE], TY_I32);
-    let take_fid = row(ctx, "__take", vec![TY_OPAQUE], ret_ty);
-    let cancel_fid = row(ctx, "__cancel", vec![TY_OPAQUE], TY_NIL);
+    let start_fid = row(
+        scope,
+        names,
+        types,
+        build,
+        "__start",
+        ef.params.clone(),
+        TY_OPAQUE,
+    );
+    let yield_fid = row(
+        scope,
+        names,
+        types,
+        build,
+        "__yield",
+        vec![TY_OPAQUE],
+        TY_I32,
+    );
+    let take_fid = row(
+        scope,
+        names,
+        types,
+        build,
+        "__take",
+        vec![TY_OPAQUE],
+        ret_ty,
+    );
+    let cancel_fid = row(
+        scope,
+        names,
+        types,
+        build,
+        "__cancel",
+        vec![TY_OPAQUE],
+        TY_NIL,
+    );
     // the sealing wrapper (the `__sleep_yield.wrap` precedent's cousin):
     // the yield slot's ABI is engine-wide — recv = the raw frame, the
     // only argument — and the ROWS cross `opaque`. The state cell IS
@@ -181,15 +219,20 @@ pub(crate) fn ensure_host_async(
     // row call seals; the hand-assembled ops carry the cancel probe and
     // the take marshal. One argv span `[r1]` serves all three row
     // calls — every `argv_off` is 0.
-    let wrap_id = ctx.intern(&format!("{host}__yield.wrap"));
-    let wfid = ctx.ensure_inst(crate::pkg::state::Inst {
-        key: crate::pkg::state::FnKey::HostThunk(rut_ir::Name::new(
-            wrap_id,
-            format!("{host}__yield.wrap"),
-        )),
-        subst: vec![],
-        iface_origins: vec![],
-    });
+    let wrap_id = crate::pkg::state::intern(names, &format!("{host}__yield.wrap"));
+    let wfid = crate::pkg::mono::ensure_inst(
+        scope,
+        types,
+        build,
+        crate::pkg::state::Inst {
+            key: crate::pkg::state::FnKey::HostThunk(rut_ir::Name::new(
+                wrap_id,
+                format!("{host}__yield.wrap"),
+            )),
+            subst: vec![],
+            iface_origins: vec![],
+        },
+    );
     // regs: r0 frame, r1 state cell, r2 probe answer (i32), r3 the
     // null sentinel, r4 the take answer, r5 the cancelled flag.
     let wrap_code = vec![
@@ -211,7 +254,7 @@ pub(crate) fn ensure_host_async(
             dst: 5,
             obj: 0,
             field: af::CANCELLED_FIELD,
-            repr: ctx.types.repr_of(TY_BOOL),
+            repr: types.table().repr_of(TY_BOOL),
         },
         Op::Br {
             cond: 5,
@@ -261,7 +304,7 @@ pub(crate) fn ensure_host_async(
             obj: 0,
             field: af::ANSWER_FIELD,
             val: 4,
-            repr: ctx.types.repr_of(ret_ty),
+            repr: types.table().repr_of(ret_ty),
         },
         Op::ConstRaw { dst: 3, bits: 0 },
         Op::SetF {
@@ -272,25 +315,28 @@ pub(crate) fn ensure_host_async(
         },
         Op::Ret { val: None },
     ];
-    ctx.funcs[wfid as usize] = rut_ir::program::FuncCode {
-        name: format!("{host}__yield.wrap").into(),
-        regs: vec![frame_ty, TY_OPAQUE, TY_I32, TY_OPAQUE, ret_ty, TY_BOOL],
-        params: vec![frame_ty],
-        ret: TY_NIL,
-        n_captures: 0,
-        argv: vec![1],
-        labels: vec![],
-        code: wrap_code,
-        spans: vec![],
-        pos: vec![],
-        host: None,
-    };
-    ctx.mint.record_yield_fill(frame_ty, slot, wfid);
+    build.place(
+        wfid,
+        rut_ir::program::FuncCode {
+            name: format!("{host}__yield.wrap").into(),
+            regs: vec![frame_ty, TY_OPAQUE, TY_I32, TY_OPAQUE, ret_ty, TY_BOOL],
+            params: vec![frame_ty],
+            ret: TY_NIL,
+            n_captures: 0,
+            argv: vec![1],
+            labels: vec![],
+            code: wrap_code,
+            spans: vec![],
+            pos: vec![],
+            host: None,
+        },
+    );
+    types.mint_mut().record_yield_fill(frame_ty, slot, wfid);
     let l = HostAsyncLayout {
         frame_ty,
         start_fid,
     };
-    ctx.mint.record_host_layout(key, l);
+    types.mint_mut().record_host_layout(key, l);
     Ok(l)
 }
 
@@ -302,15 +348,15 @@ pub(crate) fn ensure_host_async(
 pub(crate) fn compile_host_async_call(
     c: &mut FnCompiler,
     name: IdentId,
-    ef: &crate::pkg::state::ForeignFn,
+    ef: &crate::pkg::scope::ForeignFn,
     args: &[ExprRef],
     _expected: Option<TypeId>,
     sp: ModuleFileSpan,
 ) -> TcResult<TypeId> {
     let sp_lo = sp;
-    let layout = ensure_host_async(c.ctx, name, ef)?;
+    let layout = ensure_host_async(c.pkg_scope, c.names, c.module(), c.types, c.build, name, ef)?;
     if args.len() != ef.params.len() {
-        c.ctx.err(
+        c.build.err(
             sp,
             format!(
                 "call arity: {} args for {} params",
@@ -324,13 +370,13 @@ pub(crate) fn compile_host_async_call(
     for (i, a) in args.iter().enumerate() {
         let t = c.compile_expr(*a, Some(ef.params[i]))?;
         if !c.widens(t, ef.params[i]) {
-            c.ctx.err(
-                c.ctx.at_any(a.any()),
+            c.build.err(
+                c.at_any(a.any()),
                 format!(
                     "argument {} is `{}`, `{}` expected",
                     i + 1,
-                    c.ctx.type_name(t),
-                    c.ctx.type_name(ef.params[i])
+                    c.types.name(t),
+                    c.types.name(ef.params[i])
                 ),
             );
         }
@@ -387,7 +433,9 @@ pub(super) fn wrap_frame(
     elem: TypeId,
     sp_lo: ModuleFileSpan,
 ) -> TypeId {
-    let future_ty = c.ctx.mk_future(elem);
+    let future_ty = c
+        .types
+        .mk_future(c.build, c.pkg_scope, c.names, c.emit, elem);
     c.emit(
         Op::Box {
             dst: frame,

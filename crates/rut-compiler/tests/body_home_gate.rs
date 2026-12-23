@@ -28,7 +28,7 @@ const FILE_BUDGET: usize = 800;
 /// The body compiler's file inventory: (path relative to `pkg/body/`,
 /// one-line concern), in path order. Adding a file is a law change: it
 /// adds a row here.
-const INVENTORY: [(&str, &str); 56] = [
+const INVENTORY: [(&str, &str); 57] = [
     (
         "assign.rs",
         "the assignment target forms (path chain, local, field, index/map entry) and compound `op=` lowering",
@@ -112,6 +112,10 @@ const INVENTORY: [(&str, &str); 56] = [
     (
         "call/path.rs",
         "the bare-path call ladder: local rung, ambient constructors, own-use and used-fn landings, static-question fold",
+    ),
+    (
+        "call/placeholder.rs",
+        "the generic-body check's placeholder-call lane: a member call on the body's own `#<param>` row mints its stub into the check's scratch sink",
     ),
     (
         "call/qualified.rs",
@@ -226,7 +230,7 @@ const INVENTORY: [(&str, &str); 56] = [
         "record and map literals: every-field-covered law, visibility seal, initializers and keyed-table construction",
     ),
     (
-        "scope.rs",
+        "fn_scope.rs",
         "the binding table capsule: scope stack of locals, bind doors, mark/unwind and binding recipes",
     ),
     (
@@ -257,28 +261,46 @@ const INVENTORY: [(&str, &str); 56] = [
 
 /// The functions over `FN_BUDGET`: (path relative to `pkg/body/`, function
 /// name, allowed doc-inclusive lines, reason it stays).
-const FN_ALLOW: [(&str, &str, usize, &str); 2] = [
+const FN_ALLOW: [(&str, &str, usize, &str); 3] = [
     (
         "compile.rs",
         "compile",
-        379,
-        "the function-compilation driver's entry dispatch — no lane split owns it; 379 after its entry restructure",
+        470,
+        "the function-compilation driver's entry dispatch — no lane split owns it; 396 after the scope/types split threaded the doors, 411 after the module became a parameter of the entry dispatch, 470 after the interner and emitter doors threaded every call",
     ),
     (
         "call/inline.rs",
         "compile_inherent_call",
-        308,
-        "the inherent-method call lane's fast paths and splice bracket — grown before the capsule doors were spelled; 308",
+        328,
+        "the inherent-method call lane's fast paths and splice bracket — grown before the capsule doors were spelled; 315 after the split's door plumbing, 318 after the callee windows name their module, 321 when the shape hint names the callee's declaration (Law 5's parameter clause: the hint's placeholder rows are asked of it), 328 after the interner and emitter threading",
+    ),
+    (
+        "call/free.rs",
+        "compile_free_fn_call",
+        316,
+        "the free-function call lane's arity/inference and dispatch ladder — 316 after the interner and emitter doors threaded every ask",
     ),
 ];
 
 /// The files over `FILE_BUDGET`: (path relative to `pkg/body/`, allowed
 /// lines, reason it stays).
-const FILE_ALLOW: [(&str, usize, &str); 1] = [(
-    "call/static.rs",
-    915,
-    "the seven resolved-head lanes each carry their own signature, doc and house allow; every function inside is <= 197",
-)];
+const FILE_ALLOW: [(&str, usize, &str); 3] = [
+    (
+        "call/static.rs",
+        957,
+        "the seven resolved-head lanes each carry their own signature, doc and house allow; every function inside is <= 197 (928 after the split's door plumbing, 935 after the per-file asks name their module, 941 after the placeholder-deferral guards — Law 4: a `#<param>` argument's kind verdict defers to the instantiating compile, 957 after the interner and emitter threading)",
+    ),
+    (
+        "asyncfn/weave.rs",
+        866,
+        "the weave is one machine: the fn/block body pass, the arms and the park machinery share one file; every function inside is <= 300 (838 after the split's door plumbing and the async label's filed join, 847 after the weave's reads take the body's file, 866 after the interner and emitter threading)",
+    ),
+    (
+        "capture.rs",
+        993,
+        "the capture law's scan and the cell mint: the walk family took the trial-resolve types whole; every function inside is <= 300 (805 after the types threading, 841 after the walk takes the module it reads in, 993 after the interner and emitter threading)",
+    ),
+];
 
 /// Every `.rs` file under `crates/rut-compiler/src/pkg/body`, recursively:
 /// (path relative to `pkg/body/` with `/`, absolute path), path-sorted.

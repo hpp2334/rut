@@ -1,0 +1,247 @@
+//! A shape described, then interned (Law 6): `TypeComposing` is a type
+//! described out of ids already in hand — a leaf is a `TypeId`, a node
+//! one of the six structural shapes — and [`TypeComposing::intern`] is
+//! the ONE door that makes it a row (reuse the row for this shape, or
+//! create it; leaves first, left to right). The six makers the door
+//! replaces lived on the old checker as `mk_array`, `mk_map`,
+//! `mk_iface_obj`, `mk_opt`, `mk_tuple` and `mk_fn_ty`; their work —
+//! the family tag, the label rendered from the parts' labels, the
+//! boot-row arm for a crossing `?T`, a tuple's field names — lives
+//! here and nowhere else under `crates/rut-compiler`.
+
+use rut_ir::types::{FieldInfo, FieldVis, RutType, TyKind, TypeId};
+use rut_ir::{sym, Name};
+
+use super::{mint, Types};
+use rut_ir::Interner;
+
+/// One of the six structural shapes over ids already in hand — the
+/// five anonymous families (`is_anonymous_family_tag`,
+/// `rut-ir/src/program/inst.rs`) and an interface object. Private: a
+/// shape is named by a constructor, never by a variant, and it ends
+/// in `intern`.
+pub(crate) struct TypeComposing {
+    kind: Composing,
+}
+
+enum Composing {
+    /// a leaf — an id in hand
+    Id(TypeId),
+    Array(Box<TypeComposing>),
+    Opt(Box<TypeComposing>),
+    Map(Box<TypeComposing>, Box<TypeComposing>),
+    Tuple(Vec<TypeComposing>),
+    Fn(Vec<TypeComposing>, Box<TypeComposing>),
+    /// an interface's id in the descriptor table
+    IfaceObj(u32),
+}
+
+impl From<TypeId> for TypeComposing {
+    fn from(id: TypeId) -> TypeComposing {
+        TypeComposing {
+            kind: Composing::Id(id),
+        }
+    }
+}
+
+impl TypeComposing {
+    /// `[T]` — the array type.
+    pub(crate) fn array(elem: impl Into<TypeComposing>) -> TypeComposing {
+        TypeComposing {
+            kind: Composing::Array(Box::new(elem.into())),
+        }
+    }
+
+    /// `?T` — a nil-able cell.
+    pub(crate) fn opt(elem: impl Into<TypeComposing>) -> TypeComposing {
+        TypeComposing {
+            kind: Composing::Opt(Box::new(elem.into())),
+        }
+    }
+
+    /// `map<K, V>` — the keyed table. The map type lane owns key
+    /// admission; this is the plain row mint.
+    pub(crate) fn map(
+        key: impl Into<TypeComposing>,
+        val: impl Into<TypeComposing>,
+    ) -> TypeComposing {
+        TypeComposing {
+            kind: Composing::Map(Box::new(key.into()), Box::new(val.into())),
+        }
+    }
+
+    /// `(A, B, ..)` — a record with numeric field names.
+    pub(crate) fn tuple(
+        elems: impl IntoIterator<Item = impl Into<TypeComposing>>,
+    ) -> TypeComposing {
+        TypeComposing {
+            kind: Composing::Tuple(elems.into_iter().map(Into::into).collect()),
+        }
+    }
+
+    /// `fn(A, B) -> R` — a fn type.
+    pub(crate) fn fn_(
+        params: impl IntoIterator<Item = impl Into<TypeComposing>>,
+        ret: impl Into<TypeComposing>,
+    ) -> TypeComposing {
+        TypeComposing {
+            kind: Composing::Fn(
+                params.into_iter().map(Into::into).collect(),
+                Box::new(ret.into()),
+            ),
+        }
+    }
+
+    /// A trait-typed value (`i: I`) — the trait object type: a cell
+    /// handle whose cell's own type reaches the vtable.
+    pub(crate) fn iface_obj(iface: u32) -> TypeComposing {
+        TypeComposing {
+            kind: Composing::IfaceObj(iface),
+        }
+    }
+
+    /// Reuse the row for this shape, or create it: leaves first, left
+    /// to right, `TypeTable::intern` at each node. A shape nests and
+    /// does not chain — a type is a tree, a chain is a line.
+    pub(crate) fn intern(self, types: &mut Types, names: &mut Interner) -> TypeId {
+        match self.kind {
+            Composing::Id(t) => t,
+            Composing::Array(elem) => {
+                let elem = elem.intern(types, names);
+                let name = Name::new(sym::ARRAY, format!("Array<{}>", types.name(elem)));
+                types.intern_row(RutType {
+                    name,
+                    inst: None,
+                    kind: TyKind::Array { elem },
+                })
+            }
+            Composing::Opt(elem) => {
+                let elem = elem.intern(types, names);
+                mk_opt_row(types, names, elem)
+            }
+            Composing::Map(key, val) => {
+                let key = key.intern(types, names);
+                let val = val.intern(types, names);
+                let name = Name::new(
+                    sym::MAP,
+                    format!("map<{}, {}>", types.name(key), types.name(val)),
+                );
+                types.intern_row(RutType {
+                    name,
+                    inst: None,
+                    kind: TyKind::Map { key, val },
+                })
+            }
+            Composing::Tuple(elems) => {
+                let elems: Vec<TypeId> =
+                    elems.into_iter().map(|e| e.intern(types, names)).collect();
+                mk_tuple_row(types, names, elems)
+            }
+            Composing::Fn(params, ret) => {
+                let params: Vec<TypeId> =
+                    params.into_iter().map(|p| p.intern(types, names)).collect();
+                let ret = ret.intern(types, names);
+                let ps: Vec<String> = params.iter().map(|&p| types.name(p).to_string()).collect();
+                let name = Name::new(
+                    sym::FN,
+                    format!("fn({}) -> {}", ps.join(", "), types.name(ret)),
+                );
+                types.intern_row(RutType {
+                    name,
+                    inst: None,
+                    kind: TyKind::Fn { params, ret },
+                })
+            }
+            Composing::IfaceObj(iface_id) => {
+                let desc = types.ifaces()[iface_id as usize].clone();
+                let tname = desc.name.text.to_string();
+                let name = Name::new(sym::IFACE_OBJ, format!("[interface] {tname}"));
+                types.intern_row(RutType {
+                    name,
+                    inst: None,
+                    kind: TyKind::IfaceObj {
+                        iface_id,
+                        base: desc.base,
+                        args: desc.args,
+                    },
+                })
+            }
+        }
+    }
+}
+
+/// `?T` — the Opt row's one spelling. A crossing elem answers its BOOT
+/// row through `rut_ir::types::opt_row` (the one-lane table): a source-
+/// or host-spelled `?T` over a crossing elem is ONE type — the boot
+/// id — so a wrapper fn returning a host row's optional widens by
+/// identity, never by shape (the nominal law). The boot rows ARE
+/// `Opt { elem }` of exactly the crossing elems, and every program's
+/// table carries them (boot_len). Anything else interns into the own
+/// block.
+fn mk_opt_row(types: &mut Types, _names: &mut Interner, elem: TypeId) -> TypeId {
+    if let Some(row) = rut_ir::types::opt_row(elem) {
+        return row;
+    }
+    let name = Name::new(sym::OPT, format!("?{}", types.name(elem)));
+    types.intern_row(RutType {
+        name,
+        inst: None,
+        kind: TyKind::Opt { elem },
+    })
+}
+
+/// `(A, B, ..)` — the tuple row's one spelling: a record with numeric
+/// field names minted through the interner.
+fn mk_tuple_row(types: &mut Types, names: &mut Interner, elems: Vec<TypeId>) -> TypeId {
+    let name = format!(
+        "({})",
+        elems
+            .iter()
+            .map(|&t| types.name(t))
+            .collect::<Vec<_>>()
+            .join(", ")
+    );
+    let fields = elems
+        .into_iter()
+        .enumerate()
+        .map(|(i, ty)| FieldInfo {
+            name: mint(names, &i.to_string()),
+            ty,
+            vis: FieldVis::Pub,
+            is_const: false,
+        })
+        .collect();
+    let row_name = Name::new(sym::TUPLE, name);
+    types.intern_row(RutType {
+        name: row_name,
+        inst: None,
+        kind: TyKind::Struct { fields },
+    })
+}
+
+/// A host row's SHAPES → the shape they describe (L5c): `Elem(ty)` is
+/// a leaf id, `Opt` the elem's shape, `Tuple(n)` the next *n* nodes.
+/// The row lowering already refused every non-crossing shape, so a
+/// walk that cannot read its node is a miscompile, never a
+/// diagnostic. `i` walks the prefix array; [`Types::shape_ty`] is
+/// `shape(s, &mut 0)`.
+pub(crate) fn shape(s: &rut_ir::types::Shape, i: &mut usize) -> TypeComposing {
+    let node = *s.nodes().get(*i).unwrap_or_else(|| {
+        unreachable!("a host row shape ends mid-node (the lowering refused malformed shapes)")
+    });
+    *i += 1;
+    match node {
+        rut_ir::types::Node::Elem(ty) => TypeComposing::from(ty),
+        rut_ir::types::Node::Opt => {
+            let child = shape(s, i);
+            TypeComposing::opt(child)
+        }
+        rut_ir::types::Node::Tuple(n) => {
+            let mut elems = Vec::with_capacity(n as usize);
+            for _ in 0..n {
+                elems.push(shape(s, i));
+            }
+            TypeComposing::tuple(elems)
+        }
+    }
+}

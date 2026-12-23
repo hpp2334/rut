@@ -16,22 +16,22 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         h: Handle<BlockNode>,
         expected: Option<TypeId>,
     ) -> TcResult<Option<TypeId>> {
-        self.flow.set_span(self.ctx.at(h));
+        self.flow.set_span(self.at(h));
         let (stmts, tail) = {
-            let n = h.get(self.ctx.ast());
+            let n = h.get(self.ast());
             (n.stmts.clone(), n.tail)
         };
         // a trailing `if` STATEMENT with an else is tail position too
         let if_tail = tail.is_none()
-            && stmts.last().is_some_and(
-                |s| matches!(s, StmtRef::If(ih) if ih.get(self.ctx.ast()).els.is_some()),
-            );
+            && stmts
+                .last()
+                .is_some_and(|s| matches!(s, StmtRef::If(ih) if ih.get(self.ast()).els.is_some()));
         let split = if if_tail {
             stmts.len() - 1
         } else {
             stmts.len()
         };
-        let base = self.scope.mark();
+        let base = self.fn_scope.mark();
         // sibling recovery: a failing statement reports its site(s), its
         // partial scope rolls back, and the walk continues — the NEXT
         // statement is an independent site and reports too. Each site
@@ -43,22 +43,22 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         let mut stmt_failed = false;
         let mut poisoned_here: Vec<rut_ir::IdentId> = Vec::new();
         for s in &stmts[..split] {
-            let mark = self.scope.mark();
+            let mark = self.fn_scope.mark();
             let saved_term = self.flow.terminated();
             if self.compile_stmt(*s).is_err() {
                 stmt_failed = true;
-                self.scope.unwind(mark);
+                self.fn_scope.unwind(mark);
                 self.flow.set_terminated(saved_term);
                 self.poison_let_names(*s, &mut poisoned_here);
             }
         }
         if stmt_failed {
-            self.scope.unwind(base);
+            self.fn_scope.unwind(base);
             self.unpoison(&poisoned_here);
             return Err(());
         }
         for name in &poisoned_here {
-            self.ctx.poisoned.remove(name);
+            self.fn_scope.unpoison(*name);
         }
         let produced = if let Some(e) = tail {
             let t = self.compile_expr(e, expected)?;
@@ -67,13 +67,13 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             let StmtRef::If(ih) = stmts[stmts.len() - 1] else {
                 unreachable!("the tail-if shape was checked")
             };
-            let n = ih.get(self.ctx.ast());
+            let n = ih.get(self.ast());
             let t = self.compile_if_value(StmtRef::If(ih), n.cond, n.then, n.els, expected)?;
             Some((t, self.code.last_reg()))
         } else {
             None
         };
-        self.scope.unwind(base);
+        self.fn_scope.unwind(base);
         match produced {
             None | Some((None, _)) => Ok(None),
             Some((Some(TY_NIL), _)) => Ok(Some(TY_NIL)),
@@ -112,7 +112,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             self.compile_stmt(node)?;
             return Ok(None);
         };
-        let sp = self.ctx.at_any(node.any());
+        let sp = self.at_any(node.any());
         // definite-return: the if terminates iff BOTH arms do (the
         // statement form's law, per-arm snapshot/clear)
         let saved = self.flow.terminated();
@@ -133,7 +133,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                         (t, self.flow.terminated())
                     }
                     ElseBranch::If(h) => {
-                        let n = h.get(self.ctx.ast());
+                        let n = h.get(self.ast());
                         let t =
                             self.compile_if_value(StmtRef::If(h), n.cond, n.then, n.els, expected)?;
                         (t, self.flow.terminated())
@@ -169,7 +169,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             ElseBranch::Block(b) => (self.compile_block_value(b, expected)?, self.code.last_reg()),
             // an else-if chain: the nested if STATEMENT is the value
             ElseBranch::If(h) => {
-                let n = h.get(self.ctx.ast());
+                let n = h.get(self.ast());
                 let t = self.compile_if_value(StmtRef::If(h), n.cond, n.then, n.els, expected)?;
                 (t, self.code.last_reg())
             }
@@ -183,18 +183,24 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             (Some(a), Some(b)) => {
                 // the quiet-audit law: a poison arm type already
                 // diagnosed at its own failure — the agreement verdict
-                // against `<err>` would read as a false second error
-                if a != b && !self.ctx.ty_is_err(a) && !self.ctx.ty_is_err(b) {
+                // against `<err>` would read as a false second error; a
+                // placeholder side defers to the instantiating compile
+                if a != b
+                    && !self.types.is_err(a)
+                    && !self.types.is_err(b)
+                    && !self.placeholder_mentions(a)
+                    && !self.placeholder_mentions(b)
+                {
                     let sp = match els {
-                        ElseBranch::Block(b) => self.ctx.at(b),
-                        ElseBranch::If(h) => self.ctx.at(h),
+                        ElseBranch::Block(b) => self.at(b),
+                        ElseBranch::If(h) => self.at(h),
                     };
-                    self.ctx.err(
+                    self.build.err(
                         sp,
                         format!(
                             "`if` arms must agree: `{}` vs `{}`",
-                            self.ctx.type_name(a),
-                            self.ctx.type_name(b)
+                            self.types.name(a),
+                            self.types.name(b)
                         ),
                     );
                 }
@@ -287,7 +293,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                         }
                     }
                     Some(ElseBranch::If(h)) => {
-                        let n = h.get(self.ctx.ast());
+                        let n = h.get(self.ast());
                         self.compile_if_expr(n.cond, n.then, n.els, expected, sp)?
                     }
                     None => None,
@@ -336,8 +342,8 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             // its own all-arms-terminated verdict IS the contribution
             // (None — the chain's `return`s are the answers)
             Some(ElseBranch::If(h)) => {
-                let sp2 = self.ctx.at(h);
-                let n = h.get(self.ctx.ast());
+                let sp2 = self.at(h);
+                let n = h.get(self.ast());
                 self.compile_if_expr(n.cond, n.then, n.els, expected, sp2)?
             }
             // no `else`: the implicit else arm is the nil value
@@ -352,19 +358,25 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         let value: Option<TypeId> = match (t1, t2) {
             (Some(a), Some(b)) => {
                 // the quiet-audit law (see the statement form): a poison
-                // arm type skips the agreement verdict
-                if a != b && !self.ctx.ty_is_err(a) && !self.ctx.ty_is_err(b) {
+                // arm type skips the agreement verdict; a placeholder
+                // side defers to the instantiating compile
+                if a != b
+                    && !self.types.is_err(a)
+                    && !self.types.is_err(b)
+                    && !self.placeholder_mentions(a)
+                    && !self.placeholder_mentions(b)
+                {
                     let esp = match els {
-                        Some(ElseBranch::Block(b)) => self.ctx.at(b),
-                        Some(ElseBranch::If(h)) => self.ctx.at(h),
+                        Some(ElseBranch::Block(b)) => self.at(b),
+                        Some(ElseBranch::If(h)) => self.at(h),
                         None => sp,
                     };
-                    self.ctx.err(
+                    self.build.err(
                         esp,
                         format!(
                             "`if` arms must agree: `{}` vs `{}`",
-                            self.ctx.type_name(a),
-                            self.ctx.type_name(b)
+                            self.types.name(a),
+                            self.types.name(b)
                         ),
                     );
                 }
@@ -421,37 +433,37 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
     /// as the plain statement form here (its value, if any, is nobody's).
     pub(crate) fn compile_block(&mut self, h: Handle<BlockNode>) -> TcResult<()> {
         let (stmts, tail) = {
-            let n = h.get(self.ctx.ast());
+            let n = h.get(self.ast());
             (n.stmts.clone(), n.tail)
         };
-        let base = self.scope.mark();
+        let base = self.fn_scope.mark();
         // sibling recovery (see compile_block_value): a failing
         // statement reports and the walk continues with its siblings;
         // a failed `let`'s names poison for the block's remainder
         let mut stmt_failed = false;
         let mut poisoned_here: Vec<rut_ir::IdentId> = Vec::new();
         for s in &stmts {
-            let mark = self.scope.mark();
+            let mark = self.fn_scope.mark();
             let saved_term = self.flow.terminated();
             if self.compile_stmt(*s).is_err() {
                 stmt_failed = true;
-                self.scope.unwind(mark);
+                self.fn_scope.unwind(mark);
                 self.flow.set_terminated(saved_term);
                 self.poison_let_names(*s, &mut poisoned_here);
             }
         }
         if stmt_failed {
-            self.scope.unwind(base);
+            self.fn_scope.unwind(base);
             self.unpoison(&poisoned_here);
             return Err(());
         }
         for name in &poisoned_here {
-            self.ctx.poisoned.remove(name);
+            self.fn_scope.unpoison(*name);
         }
         if let Some(e) = tail {
             self.compile_expr(e, None)?;
         }
-        self.scope.unwind(base);
+        self.fn_scope.unwind(base);
         Ok(())
     }
 
@@ -462,16 +474,16 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
     fn poison_let_names(&mut self, s: StmtRef, out: &mut Vec<rut_ir::IdentId>) {
         let (name, destructure) = match s {
             StmtRef::Let(h) => {
-                let n = h.get(self.ctx.ast());
+                let n = h.get(self.ast());
                 (n.name.ident, n.destructure.clone())
             }
             _ => return,
         };
-        if destructure.is_none() && self.ctx.poisoned.insert(name) {
+        if destructure.is_none() && self.fn_scope.poison(name) {
             out.push(name);
         }
         for n in destructure.into_iter().flatten() {
-            if self.ctx.poisoned.insert(n.ident) {
+            if self.fn_scope.poison(n.ident) {
                 out.push(n.ident);
             }
         }
@@ -480,7 +492,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
     /// Drop this block's poison additions (block scope exits).
     fn unpoison(&mut self, names: &[rut_ir::IdentId]) {
         for name in names {
-            self.ctx.poisoned.remove(name);
+            self.fn_scope.unpoison(*name);
         }
     }
 
@@ -504,11 +516,11 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                     dst: reg,
                     obj: tuple_reg,
                     field: i as u32,
-                    repr: self.ctx.types.repr_of(fty),
+                    repr: self.types.table().repr_of(fty),
                 },
                 sp_lo,
             );
-            self.bind_local(self.ctx.ir_name(*n), reg, fty, is_const, Vec::new(), sp_lo);
+            self.bind_local(self.ir_name(*n), reg, fty, is_const, Vec::new(), sp_lo);
             // a fresh binding from a tuple field carries no union
             // provenance
             self.env.set_union_sym(n.ident, None);
@@ -534,24 +546,24 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         // the tail's spelling (the widening law's origin probe and the
         // diagnostic anchor): the explicit tail expr, else the
         // tail-position `if` statement
-        let n = body.get(self.ctx.ast());
+        let n = body.get(self.ast());
         let (value, sp_lo) = match n.tail {
-            Some(e) => (Some(e), self.ctx.at_any(e.any())),
+            Some(e) => (Some(e), self.at_any(e.any())),
             None => match n.stmts.last() {
-                Some(s) => (None, self.ctx.at_any(s.any())),
-                None => (None, self.ctx.at(body)),
+                Some(s) => (None, self.at_any(s.any())),
+                None => (None, self.at(body)),
             },
         };
         if tail_ty == TY_NIL {
-            if ret_ty != TY_NIL && !self.ctx.ty_is_err(ret_ty) {
+            if ret_ty != TY_NIL && !self.types.is_err(ret_ty) {
                 // the quiet-audit law: a poison return type already
                 // diagnosed at its resolution — the nil-tail verdict
                 // against `<err>` would read as a false second error
-                self.ctx.err(
+                self.build.err(
                     sp_lo.range(sp_lo.value.lo, sp_lo.value.lo),
                     format!(
                         "tail type mismatch: `{}` expected, `nil` is the body's tail",
-                        self.ctx.type_name(ret_ty)
+                        self.types.name(ret_ty)
                     ),
                 );
             }
@@ -563,12 +575,12 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             None => self.widens(tail_ty, ret_ty),
         };
         if !ok {
-            self.ctx.err(
+            self.build.err(
                 sp_lo.range(sp_lo.value.lo, sp_lo.value.lo),
                 format!(
                     "tail type mismatch: `{}` expected, `{}` is the body's tail",
-                    self.ctx.type_name(ret_ty),
-                    self.ctx.type_name(tail_ty)
+                    self.types.name(ret_ty),
+                    self.types.name(tail_ty)
                 ),
             );
         }

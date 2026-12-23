@@ -9,7 +9,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
     // ---- statements ----
 
     pub(crate) fn compile_stmt(&mut self, node: StmtRef) -> TcResult<()> {
-        let sp = self.ctx.at_any(node.any());
+        let sp = self.at_any(node.any());
         self.flow.set_span(sp);
         match node {
             StmtRef::Let(h) => self.compile_let(h, sp),
@@ -23,7 +23,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                     iter,
                     body,
                     ..
-                } = h.get(self.ctx.ast()).clone();
+                } = h.get(self.ast()).clone();
                 let var_sp = var;
                 // loops never terminate (see `While`)
                 let saved = self.flow.terminated();
@@ -36,7 +36,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             StmtRef::Return(h) => self.compile_return(h, sp),
             StmtRef::When(h) => {
                 let (scrut, arms) = {
-                    let n = h.get(self.ctx.ast());
+                    let n = h.get(self.ast());
                     (n.scrut, n.arms.clone())
                 };
                 // definite-return: an exhaustive `when` (exhaustiveness
@@ -52,7 +52,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             }
             StmtRef::Break(_) => {
                 let Some((_, brk)) = self.flow.loop_labels() else {
-                    self.ctx.err(sp, "`break` outside a loop");
+                    self.build.err(sp, "`break` outside a loop");
                     return Ok(());
                 };
                 self.jmp(brk);
@@ -63,7 +63,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             }
             StmtRef::Continue(_) => {
                 let Some((cont, _)) = self.flow.loop_labels() else {
-                    self.ctx.err(sp, "`continue` outside a loop");
+                    self.build.err(sp, "`continue` outside a loop");
                     return Ok(());
                 };
                 self.jmp(cont);
@@ -77,7 +77,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             StmtRef::Error(_) => {
                 // a broken tree never lowers — the compile lanes refuse
                 // on !ast.is_clean() first; unreachable in practice
-                self.ctx.err(sp, "malformed statement");
+                self.build.err(sp, "malformed statement");
                 Err(())
             }
         }
@@ -93,7 +93,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             ty,
             init,
             ..
-        } = h.get(self.ctx.ast()).clone();
+        } = h.get(self.ast()).clone();
         let name_sp = name;
         let name = name.ident;
         let ty_node = ty; // the annotation node (shadowed below)
@@ -101,13 +101,13 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         let t = self.compile_expr(init, expected)?;
         if let Some(e) = expected {
             if !self.widens_val(init, t, e) {
-                self.ctx.err(
+                self.build.err(
                     sp,
                     format!(
                         "let `{}` is `{}` but the initializer is `{}`",
-                        self.ctx.spelling(name_sp),
-                        self.ctx.type_name(e),
-                        self.ctx.type_name(t)
+                        self.spelling(name_sp),
+                        self.types.name(e),
+                        self.types.name(t)
                     ),
                 );
             }
@@ -118,15 +118,15 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         // the origin; a copy of another trait-typed binding takes
         // its origins; anything else stays unknown (vtable)
         let mut origins: Vec<TypeId> = Vec::new();
-        if matches!(self.ctx.types.kind(ty), TyKind::IfaceObj { .. }) {
-            origins = if t != ty && !matches!(self.ctx.types.kind(t), TyKind::IfaceObj { .. }) {
+        if matches!(self.types.table().kind(ty), TyKind::IfaceObj { .. }) {
+            origins = if t != ty && !matches!(self.types.table().kind(t), TyKind::IfaceObj { .. }) {
                 // a widening let: the initializer's concrete type
                 // is the single origin
                 vec![t]
             } else if let ExprRef::Path(ph) = init {
-                let segs = &ph.get(self.ctx.ast()).segs;
+                let segs = &ph.get(self.ast()).segs;
                 if segs.len() == 1 {
-                    self.scope.origins_of(segs[0].name.ident)
+                    self.fn_scope.origins_of(segs[0].name.ident)
                 } else {
                     Vec::new()
                 }
@@ -139,18 +139,19 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                 // the sharing law: the binding takes the
                 // initializer's cell handle — a share, never a copy
                 let reg = self.code.last_reg();
-                self.bind_local(self.ctx.ir_name(name_sp), reg, ty, is_const, origins, sp);
+                self.bind_local(self.ir_name(name_sp), reg, ty, is_const, origins, sp);
                 // union provenance (native-fastpath
                 // phase 1): an annotation spelling a union-bounded
                 // generic carries it; a copy takes its
                 // initializer's; anything else clears
                 if let Some(tn) = ty_node {
-                    self.env.note_union_binding(self.ctx, name, Some(tn));
+                    self.env
+                        .note_union_binding(self.pkg_scope, self.module(), name, Some(tn));
                 } else {
                     let copied = match init {
-                        ExprRef::Path(ph) if ph.get(self.ctx.ast()).segs.len() == 1 => self
-                            .env
-                            .union_sym(ph.get(self.ctx.ast()).segs[0].name.ident),
+                        ExprRef::Path(ph) if ph.get(self.ast()).segs.len() == 1 => {
+                            self.env.union_sym(ph.get(self.ast()).segs[0].name.ident)
+                        }
                         _ => self.union_provenance(init).map(|(g, _)| g),
                     };
                     match copied {
@@ -173,21 +174,21 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                 // tuple keeps every binding honest, so no
                 // "needs a tuple" verdict on `<err>` and no
                 // poison cascade into the bound names.
-                if self.ctx.ty_is_err(ty) {
+                if self.types.is_err(ty) {
                     ty = t;
                 }
-                let TyKind::Struct { fields } = self.ctx.types.kind(ty).clone() else {
-                    self.ctx.err(
+                let TyKind::Struct { fields } = self.types.table().kind(ty).clone() else {
+                    self.build.err(
                         sp,
                         format!(
                             "destructuring needs a tuple — got `{}`",
-                            self.ctx.type_name(ty)
+                            self.types.name(ty)
                         ),
                     );
                     return Err(());
                 };
                 if fields.len() != names.len() {
-                    self.ctx.err(
+                    self.build.err(
                         sp,
                         format!(
                             "the pattern binds {} names but the tuple has {} fields",
@@ -209,7 +210,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
     fn compile_if_stmt(&mut self, h: Handle<IfNode>) -> TcResult<()> {
         let IfNode {
             cond, then, els, ..
-        } = h.get(self.ctx.ast()).clone();
+        } = h.get(self.ast()).clone();
         // definite-return: the if terminates iff BOTH arms do —
         // a missing `else` leaves the condition-false path open.
         // Per-arm snapshot/clear: each arm's verdict is read off
@@ -269,7 +270,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
 
     /// The `return` statement: the inliner's jump, the woven frame's retire, or the plain ABI ret.
     fn compile_return(&mut self, h: Handle<ReturnNode>, sp: ModuleFileSpan) -> TcResult<()> {
-        let value = h.get(self.ctx.ast()).value;
+        let value = h.get(self.ast()).value;
         // every return shape below ends this statement — the
         // inlined-method jump, the async frame's retire, the
         // plain ABI ret
@@ -279,19 +280,19 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             if let Some(v) = value {
                 let t = self.compile_expr(v, Some(self.env.ret_ty()))?;
                 if !self.widens_val(v, t, self.env.ret_ty()) {
-                    self.ctx.err(
+                    self.build.err(
                         sp,
                         format!(
                             "return type mismatch: `{}` ({:?}) expected, `{}` ({:?}) returned",
-                            self.ctx.type_name(self.env.ret_ty()),
+                            self.types.name(self.env.ret_ty()),
                             self.env.ret_ty(),
-                            self.ctx.type_name(t),
+                            self.types.name(t),
                             t
                         ),
                     );
                 }
                 let src = self.code.last_reg();
-                if self.ctx.types.is_ref(self.env.ret_ty()) {
+                if self.types.table().is_ref(self.env.ret_ty()) {
                     self.emit(Op::MovRef { dst, src }, sp);
                 } else {
                     self.emit(Op::Mov { dst, src }, sp);
@@ -309,13 +310,13 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                 // implicit widening at the return:
                 // a concrete value coerces to a trait-typed return
                 if !self.widens_val(v, t, self.env.ret_ty()) {
-                    self.ctx.err(
+                    self.build.err(
                         sp,
                         format!(
                             "return type mismatch: `{}` ({:?}) expected, `{}` ({:?}) returned",
-                            self.ctx.type_name(self.env.ret_ty()),
+                            self.types.name(self.env.ret_ty()),
                             self.env.ret_ty(),
-                            self.ctx.type_name(t),
+                            self.types.name(t),
                             t
                         ),
                     );
@@ -332,8 +333,8 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                 // already diagnosed at its resolution — the
                 // missing-value verdict against `<err>` stays
                 // silent
-                if self.env.ret_ty() != TY_NIL && !self.ctx.ty_is_err(self.env.ret_ty()) {
-                    self.ctx.err(sp, "missing return value");
+                if self.env.ret_ty() != TY_NIL && !self.types.is_err(self.env.ret_ty()) {
+                    self.build.err(sp, "missing return value");
                 }
                 self.emit(Op::Ret { val: None }, sp);
             }

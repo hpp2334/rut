@@ -6,7 +6,7 @@
 
 use rut_compiler::GraphOutput;
 
-/// One source pkg over the auto core — the linked graph (the mount
+/// One source pkg over the auto core — the linked graph (the load
 /// `tests/param_trait_impls.rs` spells).
 fn compile(src: &str) -> GraphOutput {
     match rut_driver::Session::builder()
@@ -25,7 +25,7 @@ fn compile(src: &str) -> GraphOutput {
     }
 }
 
-/// Every row of every mounted block past the boot table, spelled
+/// Every row of every loaded block past the boot table, spelled
 /// `scope: name` — the boot block (scope 0) carries the one legitimate
 /// `<err>` poison row.
 fn err_rows_outside_boot(program: &rut_ir::program::Program) -> Vec<String> {

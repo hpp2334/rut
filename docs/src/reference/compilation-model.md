@@ -14,21 +14,21 @@ equivalence, and no artifact wire to stay compatible with.
 ## The pipeline
 
 ```text
-compile:     sources + manifests → one unit graph (lex/parse)
+compile:     sources + manifests → one package graph (lex/parse, collect)
 check:       resolve + typecheck; every use resolves against the offered world
 LIR:         bodies compile (monomorphize), optimize, emit typed bytecode
-instantiate: only consumer-spelled generic shapes materialize — at their
-             declaring package, from that package's source
+generics:    a generic body is checked once in its owner; each instantiation
+             is emitted beside its owner where it is met
 link:        rebase + merge into one program — arithmetic only — and finishes it
 run:         boot the VM and drive the offer fn
 ```
 
 | stage | what happens | more |
 |---|---|---|
-| compile | the closure's sources become one unit graph | [The frontend](frontend.md) |
-| check | resolve + typecheck every unit; a `use` head, member, or type that does not bind is a compile diagnostic | [The compiler pipeline](compiler.md) |
-| LIR | bodies compile one at a time; generic instantiations are queued and compiled; the fixed optimizer runs; typed bytecode comes out | [The compiler pipeline](compiler.md) |
-| instantiate | the only consumer-side codegen: a consumer's spelling picks the concrete shape, and the body compiles where the declaration lives — one row program-wide | [The compiler pipeline](compiler.md) |
+| compile | the closure's sources become one package graph; every package is collected and gated once | [The frontend](frontend.md) |
+| check | resolve + typecheck every package; a `use` head, member, or type that does not bind is a compile diagnostic | [The compiler pipeline](compiler.md) |
+| LIR | bodies compile one at a time; a generic body is checked once against placeholders; the fixed optimizer runs; typed bytecode comes out | [The compiler pipeline](compiler.md) |
+| generics | an instantiation a consumer meets is emitted beside its owner in the owner's name world — one row program-wide, no consumer-side materialization | [The compiler pipeline](compiler.md) |
 | link | scope resolution + relocation + merge into one `Program` — arithmetic only, never type-aware, never code-generating | [Loading and the embed loop](loading.md) |
 | run | mount, install host rows, boot, drive | [Loading and the embed loop](loading.md) |
 
@@ -56,18 +56,22 @@ makes traces restorable by recompilation ([Diagnostics, traces, and
 symbolication](diagnostics.md)); the packer's determinism is what makes
 published source zips cacheable and pin-stable.
 
-## Instantiation is lazy and source-owned
+## Instantiation is emitted beside its owner
 
-Only consumer-spelled shapes materialize. The generic body lives at its
-**declaring package** — its home — and the consumer's spelling lays out
-the concrete shape while the body compiles from the owner's source in the
-same whole-closure run. One row program-wide per shape, owner-anchored,
-nothing persisted: a linked library's `make() -> [i64]` and the
-consumer's own `[i64]` are one row, and the program carries one copy of
-each instantiation's code.
+Only instantiated shapes are emitted. The owner compiles once: every
+exported generic body is checked once against its `#<param>` placeholder
+rows in the owner, and that check emits nothing. The moment a
+consumer's body meets an instantiation, the graph emits the body beside
+its owner — in the owner's name world, into the unit the graph keeps
+right after the owner — in the same whole-program compile. One row
+program-wide per `(owner, decl, canon(args))`, owner-anchored, nothing
+persisted: a linked library's `make() -> [i64]` and the consumer's own
+`[i64]` are one row, and the program carries one copy of each
+instantiation's code.
 
-A shape nobody spells compiles nowhere. That laziness is what keeps a
-consumer's one-off `JsonArr<Todo>` out of every other consumer's program.
+A shape nobody instantiates compiles nowhere. That laziness is what
+keeps a consumer's one-off `JsonArr<Todo>` out of every other consumer's
+program.
 
 ## The exports a consumer compiles against
 

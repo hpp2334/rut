@@ -4,7 +4,7 @@
 //! ([`crate::env::Io`]): pure reads, one fast handler turn, no walk
 //! task, no awaits (the actor seam's law — the walk is a sync body
 //! over `&mut Session` exactly like every other handler). The mod
-//! tree mounts through rut-compiler's ONE mount core (`ModuleMount::edges`) —
+//! tree mounts through rut-compiler's ONE mount core (`ModuleEdges::resolve`) —
 //! the compile's own law, no second walker. The mod-name completion
 //! slot's disk probe (the module files beside the current file, the
 //! env capability's second pure read) lives in
@@ -59,7 +59,7 @@ use std::cell::RefCell;
 use std::collections::{BTreeMap, HashSet};
 
 use rut_ast::Vis;
-use rut_compiler::{Child, ChildLookup, Edge, ModuleMount, Refusal};
+use rut_compiler::{Child, ChildLookup, Edge, ModuleEdges, Refusal};
 use rut_ir::Interner;
 
 use crate::doc::Document;
@@ -94,8 +94,8 @@ pub(crate) struct MissingDep {
     pub sha256: Option<String>,
 }
 
-/// the walk's whole answer: the refused url rows. Mounted rows need
-/// no row — the world they mounted into IS the answer.
+/// the walk's whole answer: the refused url rows. Staged rows need
+/// no row — the world they staged into IS the answer.
 #[derive(Debug, Clone, Default)]
 pub(crate) struct WalkOut {
     pub missing: Vec<MissingDep>,
@@ -199,7 +199,7 @@ fn walk_manifest(ctx: &mut WalkCtx, state: &mut Session, dir: &str, depth: usize
     };
     let module = table.name.clone().unwrap_or_else(|| basename(dir));
     // the ROOT manifest's own rows are the doc's DIRECT deps — the
-    // compiler's closure check refuses `use` of a mounted-but-
+    // compiler's program check refuses `use` of a loaded-but-
     // undeclared package, so the auto-import tier gates on this set
     // (reads it LIVE at query time — no ordering against the mounts,
     // the gate is structural). Names accumulate across roots and
@@ -227,19 +227,19 @@ fn walk_manifest(ctx: &mut WalkCtx, state: &mut Session, dir: &str, depth: usize
     // probe `NAME/mod.rut` then `NAME.rut`, the compiler's own probe.
     mount_mod_tree(ctx, state, dir, &module, depth);
     for row in &table.deps {
-        mount_row(ctx, state, dir, row, depth);
+        add_row(ctx, state, dir, row, depth);
     }
     if depth == 1 {
         for row in &table.dev_deps {
-            mount_row(ctx, state, dir, row, depth);
+            add_row(ctx, state, dir, row, depth);
         }
     }
 }
 
-/// one dep row's mount door: url rows go through the store lane, path
+/// one dep row's door: url rows go through the store lane, path
 /// rows recurse into the directory beside the manifest (OUTSIDE the
 /// walk root is the point).
-fn mount_row(ctx: &mut WalkCtx, state: &mut Session, dir: &str, row: &DepRow, depth: usize) {
+fn add_row(ctx: &mut WalkCtx, state: &mut Session, dir: &str, row: &DepRow, depth: usize) {
     if ctx.files == 0 {
         return; // the budget died — the set stays incomplete
     }
@@ -264,8 +264,8 @@ fn mount_row(ctx: &mut WalkCtx, state: &mut Session, dir: &str, row: &DepRow, de
     }
 }
 
-/// one package's mod tree through rut-compiler's ONE mount core
-/// ([`ModuleMount::edges`]): the root module (`src/mod.rut`) stamps at mod
+/// one package's mod tree through rut-compiler's ONE resolver
+/// ([`ModuleEdges::resolve`]): the root module (`src/mod.rut`) stamps at mod
 /// path `""`, then every `mod NAME;` edge resolves through `read` —
 /// the directory form `NAME/mod.rut` beside the declaring file first,
 /// then the single-file spelling `NAME.rut`; BOTH present is the
@@ -433,7 +433,7 @@ fn mount_mod_tree(
     // the builtin's Err — a cyclic mount (the chain repeats a canonical
     // identity) or a failing read — ends this package's walk with ONE
     // hint naming the reason
-    if let Err(e) = ModuleMount::edges(root_edges, &mut read, &mut visit) {
+    if let Err(e) = ModuleEdges::resolve(root_edges, &mut read, &mut visit) {
         state.hint_once(
             io,
             &format!("mods:{root_path}"),

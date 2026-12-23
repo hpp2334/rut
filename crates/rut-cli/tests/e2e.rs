@@ -175,7 +175,7 @@ fn compile(src: &str, module: &str) -> rut_driver::Compiled {
 /// single-module diags the old `compile_module` lane answered (the
 /// case world's helpers above mount the logger/case libs; these sites
 /// assert the bare lane, and their sources have no `use` heads, so the
-/// closure check passes).
+/// program check passes).
 fn compile_bare(src: &str, module: &str) -> rut_driver::Compiled {
     rut_driver::Session::builder()
         .bundle(rut_driver::BundleBuilder::module(module, src).build())

@@ -1,8 +1,13 @@
-//! A row's label by id (the label law's doors).
+//! The label doors (a row's label by id — the label law): one
+//! lookup each over the scope's tables and the type rows beside them
+//! ([`Types`], passed in — labels join both worlds).
 
-use super::*;
+use rut_ir::IdentId;
 
-impl<'a> Ctx<'a> {
+use super::PkgScope;
+use crate::pkg::state::Types;
+
+impl<'a> PkgScope<'a> {
     /// A free fn's label: the declared row, or the imported row that
     /// bound the name (the compiler's own labels, never a reverse read).
     pub(crate) fn fn_label(&self, id: IdentId) -> Option<rut_ir::Name> {
@@ -25,8 +30,8 @@ impl<'a> Ctx<'a> {
     }
 
     /// A declared type's label (the base spelling): the struct/enum
-    /// table, the generic template row, or any mounted row naming it.
-    pub(crate) fn type_label(&self, id: IdentId) -> Option<rut_ir::Name> {
+    /// table, the generic template row, or any loaded row naming it.
+    pub(crate) fn type_label(&self, id: IdentId, types: &Types) -> Option<rut_ir::Name> {
         self.datas
             .iter()
             .find(|(n, _)| *n == id)
@@ -38,12 +43,12 @@ impl<'a> Ctx<'a> {
                     .map(|(_, d)| d.name.clone())
             })
             .or_else(|| {
-                self.foreign_generics
+                self.foreign_generics_of()
                     .get(&id)
-                    .map(|g| self.types.type_at(g.template).name.clone())
+                    .map(|g| types.table().type_at(g.template).name.clone())
             })
             .or_else(|| {
-                self.types.blocks.iter().flatten().find_map(|b| {
+                types.table().blocks.iter().flatten().find_map(|b| {
                     b.rows
                         .iter()
                         .find(|r| r.name.id == id)
@@ -54,7 +59,12 @@ impl<'a> Ctx<'a> {
 
     /// A method's label on its data type: the declared body member, or
     /// a carried inherent/interface row.
-    pub(crate) fn method_label(&self, data: IdentId, name: IdentId) -> Option<rut_ir::Name> {
+    pub(crate) fn method_label(
+        &self,
+        types: &Types,
+        data: IdentId,
+        name: IdentId,
+    ) -> Option<rut_ir::Name> {
         self.find_data(data)
             .and_then(|d| {
                 d.methods
@@ -63,7 +73,7 @@ impl<'a> Ctx<'a> {
                     .map(|(n, _)| n.clone())
             })
             .or_else(|| {
-                self.foreign_inherents.iter().find_map(|ih| {
+                types.foreign_inherents().iter().find_map(|ih| {
                     ih.methods
                         .iter()
                         .find(|m| m.name.id == name)
@@ -71,7 +81,7 @@ impl<'a> Ctx<'a> {
                 })
             })
             .or_else(|| {
-                self.ifaces.iter().find_map(|f| {
+                types.ifaces().iter().find_map(|f| {
                     f.methods
                         .iter()
                         .find(|m| m.name.id == name)
@@ -88,26 +98,26 @@ impl<'a> Ctx<'a> {
     }
 
     /// A declared type's display text (its row label).
-    pub(crate) fn type_text(&self, id: IdentId) -> String {
-        self.type_label(id)
+    pub(crate) fn type_text(&self, id: IdentId, types: &Types) -> String {
+        self.type_label(id, types)
             .map(|n| n.text.to_string())
             .unwrap_or_default()
     }
 
     /// A method's display text (its member row label).
-    pub(crate) fn method_text(&self, data: IdentId, name: IdentId) -> String {
-        self.method_label(data, name)
+    pub(crate) fn method_text(&self, types: &Types, data: IdentId, name: IdentId) -> String {
+        self.method_label(types, data, name)
             .map(|n| n.text.to_string())
             .unwrap_or_default()
     }
 
     /// Any declared row's label by id, in table order: fn, type, host
     /// thunk, interface, alias, module const, or a method anywhere.
-    pub(crate) fn any_label(&self, id: IdentId) -> rut_ir::Name {
+    pub(crate) fn any_label(&self, types: &Types, id: IdentId) -> rut_ir::Name {
         if let Some(n) = self.fn_label(id) {
             return n;
         }
-        if let Some(n) = self.type_label(id) {
+        if let Some(n) = self.type_label(id, types) {
             return n;
         }
         if let Some((_, info)) = self.iface_decls.iter().find(|(n, _)| *n == id) {
@@ -119,7 +129,11 @@ impl<'a> Ctx<'a> {
         if let Some((n, _, _, _)) = self.module_consts.iter().find(|(n, _, _, _)| n.id == id) {
             return n.clone();
         }
-        if let Some(f) = self.ifaces.iter().find(|f| f.base == id || f.name.id == id) {
+        if let Some(f) = types
+            .ifaces()
+            .iter()
+            .find(|f| f.base == id || f.name.id == id)
+        {
             return f.name.clone();
         }
         if let Some((_, d)) = self
@@ -135,7 +149,7 @@ impl<'a> Ctx<'a> {
     }
 
     /// [`Self::any_label`]'s text.
-    pub(crate) fn any_text(&self, id: IdentId) -> String {
-        self.any_label(id).text.to_string()
+    pub(crate) fn any_text(&self, types: &Types, id: IdentId) -> String {
+        self.any_label(types, id).text.to_string()
     }
 }

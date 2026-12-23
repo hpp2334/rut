@@ -23,16 +23,30 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         // poison row resolves NOTHING and diagnoses NOTHING — the
         // annotation failure already diagnosed, and `"<err>` has no
         // field ..." would read as a false error
-        if self.ctx.ty_is_err(rt) {
+        if self.types.is_err(rt) {
             return Err(());
         }
-        if let TyKind::Struct { fields } = self.ctx.types.kind(rt).clone() {
+        // the check's placeholder world: a field read on a `#<param>`
+        // value defers to the instantiating compile (its concrete type's
+        // fields are known there)
+        if self.placeholder_head(rt) {
+            let dst = self.new_reg(rt);
+            self.emit(Op::ConstRaw { dst, bits: 0 }, sp);
+            return Ok(rt);
+        }
+        if let TyKind::Struct { fields } = self.types.table().kind(rt).clone() {
             if let Some(fidx) = fields.iter().position(|f| f.name.id == nid) {
                 // the member-visibility law: a plain field is
                 // module-private — the read site's module must see the
                 // declaring module through the dial
-                if let Some(msg) = self.ctx.field_vis_err(rt, nid, self.ctx.spelling(name)) {
-                    self.ctx.err(sp, msg);
+                if let Some(msg) = self.pkg_scope.field_vis_err(
+                    self.module(),
+                    self.types,
+                    rt,
+                    nid,
+                    self.spelling(name),
+                ) {
+                    self.build.err(sp, msg);
                     return Err(());
                 }
                 let fty = fields[fidx].ty;
@@ -42,7 +56,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                         dst,
                         obj: rreg,
                         field: fidx as u32,
-                        repr: self.ctx.types.repr_of(fty),
+                        repr: self.types.table().repr_of(fty),
                     },
                     sp,
                 );
@@ -52,46 +66,54 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             // The decl is found off the receiver's type (an instantiation
             // names its decl through `inst_data`; a concrete one matches
             // `datas` by its own `ty`).
-            let dname = self.ctx.inst_data.get(&rt).map(|(n, _)| *n).or_else(|| {
-                self.ctx
-                    .datas
-                    .iter()
-                    .find(|(_, d)| d.ty == rt)
-                    .map(|(n, _)| *n)
-            });
+            let dname = self
+                .types
+                .inst_data()
+                .get(&rt)
+                .map(|(n, _)| *n)
+                .or_else(|| {
+                    self.pkg_scope
+                        .datas_of()
+                        .iter()
+                        .find(|(_, d)| d.ty == rt)
+                        .map(|(n, _)| *n)
+                });
             let is_a_member = dname
-                .and_then(|n| self.ctx.find_data(n))
+                .and_then(|n| self.pkg_scope.find_data(n))
                 .is_some_and(|d| d.methods.iter().any(|(m, _)| m.id == nid))
-                || self.ctx.find_foreign_method(rt, nid).is_some();
+                || self
+                    .types
+                    .find_foreign_method(self.pkg_scope, rt, nid)
+                    .is_some();
             let msg = if is_a_member {
                 format!(
                     "`{}` has no field `{}` — a method is a value at `{}::{}`, or call it (`x.{}(..)`)",
-                    self.ctx.type_name(rt),
-                    self.ctx.spelling(name),
-                    self.ctx.type_name(rt),
-                    self.ctx.spelling(name),
-                    self.ctx.spelling(name)
+                    self.types.name(rt),
+                    self.spelling(name),
+                    self.types.name(rt),
+                    self.spelling(name),
+                    self.spelling(name)
                 )
             } else {
                 format!(
                     "`{}` has no field `{}`",
-                    self.ctx.type_name(rt),
-                    self.ctx.spelling(name)
+                    self.types.name(rt),
+                    self.spelling(name)
                 )
             };
-            self.ctx.err(sp, msg);
+            self.build.err(sp, msg);
             return Err(());
         }
-        if matches!(self.ctx.types.kind(rt), TyKind::IfaceObj { .. }) {
-            self.ctx.err(sp, "interface objects have no fields — `d.x` on an interface-typed value is a compile error");
+        if matches!(self.types.table().kind(rt), TyKind::IfaceObj { .. }) {
+            self.build.err(sp, "interface objects have no fields — `d.x` on an interface-typed value is a compile error");
             return Err(());
         }
-        self.ctx.err(
+        self.build.err(
             sp,
             format!(
                 "`{}` has no field `{}`",
-                self.ctx.type_name(rt),
-                self.ctx.spelling(name)
+                self.types.name(rt),
+                self.spelling(name)
             ),
         );
         Err(())
@@ -105,38 +127,36 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
     /// question — the receiver does not need compiling twice.
     pub(crate) fn union_provenance(&mut self, recv: ExprRef) -> Option<(IdentId, InFile<TyRef>)> {
         match recv {
-            ExprRef::Path(ph) if ph.get(self.ctx.ast()).segs.len() == 1 => {
-                let g = self
-                    .env
-                    .union_sym(ph.get(self.ctx.ast()).segs[0].name.ident)?;
+            ExprRef::Path(ph) if ph.get(self.ast()).segs.len() == 1 => {
+                let g = self.env.union_sym(ph.get(self.ast()).segs[0].name.ident)?;
                 self.env.union_bound(g).map(|b| (g, b))
             }
             ExprRef::Field(fh) => {
                 let (base, name) = {
-                    let n = fh.get(self.ctx.ast());
+                    let n = fh.get(self.ast());
                     (n.recv, n.name.ident)
                 };
                 // the chain head: a single-seg path — or the receiver
                 // itself (`self.k`: the `Self_` node, bound as `self`)
                 let head = match base {
                     ExprRef::Path(ph) => {
-                        let segs = &ph.get(self.ctx.ast()).segs;
+                        let segs = &ph.get(self.ast()).segs;
                         if segs.len() != 1 || !segs[0].generics.is_empty() {
                             return None;
                         }
                         segs[0].name.ident
                     }
-                    ExprRef::Self_(h) if !h.get(self.ctx.ast()).is_ty => sym::SELF,
+                    ExprRef::Self_(h) if !h.get(self.ast()).is_ty => sym::SELF,
                     _ => return None,
                 };
-                let base_ty = self.scope.lookup(head)?.ty();
+                let base_ty = self.fn_scope.lookup(head)?.ty();
                 let field_ty_node = self.declared_field_ty_node(base_ty, name)?;
                 match field_ty_node {
                     TyRef::Path(th)
-                        if th.get(self.ctx.ast()).segs.len() == 1
-                            && th.get(self.ctx.ast()).segs[0].generics.is_empty() =>
+                        if th.get(self.ast()).segs.len() == 1
+                            && th.get(self.ast()).segs[0].generics.is_empty() =>
                     {
-                        let g = th.get(self.ctx.ast()).segs[0].name.ident;
+                        let g = th.get(self.ast()).segs[0].name.ident;
                         self.env.union_bound(g).map(|b| (g, b))
                     }
                     _ => None,
@@ -150,13 +170,20 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
     /// the instantiation's substitute types are concrete, but the
     /// capability gate spells the GENERIC through the original decl.
     fn declared_field_ty_node(&self, base_ty: TypeId, name: IdentId) -> Option<TyRef> {
-        let decl_node: InFile<ItemRef> = match self.ctx.inst_data.get(&base_ty).cloned() {
-            Some((dname, _)) => self.ctx.find_data(dname)?.node,
-            None => self.ctx.datas.iter().find(|(_, d)| d.ty == base_ty)?.1.node,
+        let decl_node: InFile<ItemRef> = match self.types.inst_data().get(&base_ty).cloned() {
+            Some((dname, _)) => self.pkg_scope.find_data(dname)?.node,
+            None => {
+                self.pkg_scope
+                    .datas_of()
+                    .iter()
+                    .find(|(_, d)| d.ty == base_ty)?
+                    .1
+                    .node
+            }
         };
         // the field decls are the TYPE's file's nodes — read through
         // that file's tree, wherever this walk's scope points
-        let decl_ast = self.ctx.files.ast(decl_node.file);
+        let decl_ast = self.pkg_scope.files().ast(decl_node.file);
         let fields = match decl_node.value {
             ItemRef::Struct(h) => h.get(decl_ast).fields.clone(),
             _ => return None,
@@ -189,14 +216,22 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         let Some((g, bnode)) = self.union_provenance(recv) else {
             return;
         };
-        let members = self.ctx.resolve_bound_members(bnode, self.env.subst());
+        let members = self.types.resolve_bound_members(
+            self.pkg_scope,
+            self.build,
+            self.names,
+            self.emit,
+            bnode,
+            self.env.subst(),
+        );
         for m in members {
             let crate::pkg::resolve::BoundMember::Concrete(c) = m else {
                 continue;
             };
-            if !self.ctx.member_has_method(c, nid) {
-                let ty = self.ctx.type_name(c).to_string();
-                let union = crate::pkg::resolve::bound_ty_str(self.ctx, bnode.value);
+            if !self.types.member_has_method(self.pkg_scope, c, nid) {
+                let ty = self.types.name(c).to_string();
+                let union =
+                    crate::pkg::resolve::bound_ty_str(self.pkg_scope, bnode.file, bnode.value);
                 let gtext = self
                     .env
                     .subst()
@@ -204,9 +239,9 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                     .find(|(n, _)| n.id == g)
                     .map(|(n, _)| n.text.to_string())
                     .unwrap_or_default();
-                self.ctx.err(sp, format!(
+                self.build.err(sp, format!(
                     "`{ty}` does not provide `{}` — `{}` requires `{union}` and a call on `{}` needs every member of the union to provide it",
-                    self.ctx.spelling(name), gtext, gtext
+                    self.spelling(name), gtext, gtext
                 ));
                 return;
             }

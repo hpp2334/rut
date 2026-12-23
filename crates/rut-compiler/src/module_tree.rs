@@ -8,25 +8,24 @@
 //! its package's [`ModuleTree`]. A module's path text lives in its node
 //! names alone and renders through [`ModuleTree::key`]; slash-joined
 //! paths exist only at the named boundaries (the loader's rows parsed by
-//! [`ModuleTreeBuilder::mount_row`], the host ABI and the LSP stamp
+//! [`ModuleTreeBuilder::add_row`], the host ABI and the LSP stamp
 //! parsed by [`ModuleTree::key`]'s reader lanes, and the display record
 //! rendered by [`ModuleTree::display_path`]). Ancestry is
 //! pointer-following, never string arithmetic.
 
 use std::collections::BTreeMap;
 
-use crate::ModuleFileId;
 use rut_ast::Vis;
 
-/// A module of one package — a node of its [`ModuleTree`].
+/// A module of one package — a node of its [`ModuleTree`]. ONE number:
+/// node `i` of the tree is row `i` of the package's `PkgFiles` map
+/// (the one-module law), so `ModuleId(i)` addresses both.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub struct ModuleId(u32);
+pub struct ModuleId(pub(crate) u32);
 
 impl ModuleId {
     /// the package root — node 0, present whether the package is flat or not
     pub const ROOT: ModuleId = ModuleId(0);
-    /// internal placeholder for an unbound module-file row
-    const UNBOUND: ModuleId = ModuleId(u32::MAX);
 }
 
 /// One module node: its parent link, its own `mod NAME;` segment, the
@@ -54,20 +53,17 @@ struct Node {
 }
 
 /// The module tree one compilation resolves against — a FROZEN value:
-/// the package's nodes, the doc bridge (its module-file rows → nodes),
-/// and the package's bare name. Construction and mutation live on
-/// [`ModuleTreeBuilder`]; this type only reads. It holds no byte
-/// geometry: which file a declaration belongs to is the package's
-/// module-file map's question (`ModuleFiles::key` over the position's
-/// `ModuleFileId`), and the tree is laid ONCE at a package's mount
-/// (`Pkg::mount`). The Ctx reads it for every mod-aware lookup.
+/// the package's nodes and the package's bare name. Construction and
+/// mutation live on [`ModuleTreeBuilder`]; this type only reads. It
+/// holds no byte geometry: which file a declaration belongs to is the
+/// package's module-file map's question (`PkgFiles::key` over the
+/// row's `ModuleId` — node `i` IS row `i`), and the tree is laid ONCE
+/// when a package is loaded (`Pkg::load`). The package's scope reads it
+/// for every mod-aware lookup.
 #[derive(Clone, Debug)]
 pub struct ModuleTree {
     /// nodes[0] is the root
     nodes: Vec<Node>,
-    /// the doc bridge: the doc's module-file row → its node. Indexed by
-    /// `ModuleFileId`; the keys are opaque ordinals, never module paths.
-    files: Vec<ModuleId>,
     /// the package's BARE name — the spelling a `use` head can write,
     /// laid once where the tree is built (the own-package arm of
     /// [`ModuleTree::head`]).
@@ -121,7 +117,6 @@ impl ModuleTreeBuilder {
         ModuleTreeBuilder {
             tree: ModuleTree {
                 nodes: vec![root],
-                files: Vec::new(),
                 own_name: "".into(),
             },
             rows: BTreeMap::new(),
@@ -137,13 +132,17 @@ impl ModuleTreeBuilder {
 
     /// THE row-path parser — the only code that splits a slash path.
     /// Walks/creates the node chain `a/b/c` (a missing ancestor becomes a
-    /// fileless node) and answers the chain's end. A path not mounted
+    /// fileless node) and answers the chain's end. A path not added
     /// before takes `edge` and `file` — a fileless placeholder created
     /// earlier as an ancestor or a declared child is completed in place;
-    /// a path mounted before answers its node unchanged (first mount
-    /// wins). `""` is the root.
-    pub fn mount_row(&mut self, path: &str, edge: Vis, file: Option<&str>) -> ModuleId {
+    /// a path added before answers its node unchanged (first row
+    /// wins). `""` is the root, and its row carries its record like
+    /// every row's.
+    pub fn add_row(&mut self, path: &str, edge: Vis, file: Option<&str>) -> ModuleId {
         if path.is_empty() {
+            if let Some(f) = file {
+                self.tree.nodes[0].file = Some(f.into());
+            }
             return ModuleId::ROOT;
         }
         if let Some(&id) = self.rows.get(path) {
@@ -162,15 +161,6 @@ impl ModuleTreeBuilder {
         node.file = file.map(Box::from);
         self.rows.insert(path.into(), cur);
         cur
-    }
-
-    /// THE doc bridge's write: bind the doc's module-file row to its node.
-    pub fn bind_file(&mut self, file: ModuleFileId, id: ModuleId) {
-        let i = file.0 as usize;
-        if self.tree.files.len() <= i {
-            self.tree.files.resize(i + 1, ModuleId::UNBOUND);
-        }
-        self.tree.files[i] = id;
     }
 
     /// declare (or re-declare) one `mod NAME;` edge of the file `of`; the
@@ -263,26 +253,6 @@ impl ModuleTree {
         ModuleId::ROOT
     }
 
-    /// The doc bridge's read: the doc's module-file row → its node.
-    pub fn at_file(&self, file: ModuleFileId) -> Option<ModuleId> {
-        self.files
-            .get(file.0 as usize)
-            .copied()
-            .filter(|id| *id != ModuleId::UNBOUND)
-    }
-
-    /// The doc bridge's inverse: the module node → its module-file row.
-    /// A scan over as many entries as the package has files (the bridge
-    /// is a Vec, never a second table) — called once per `Ctx::ast()`,
-    /// never per node. `None` for a module no file is bound to (a
-    /// fileless ancestor, or a tree built with no files).
-    pub(crate) fn file_of(&self, id: ModuleId) -> Option<ModuleFileId> {
-        self.files
-            .iter()
-            .position(|&bound| bound == id)
-            .map(|i| ModuleFileId(i as u32))
-    }
-
     /// The unit-boundary render door: the module's segments, root first;
     /// the root itself contributes nothing.
     pub fn segments(&self, id: ModuleId) -> Vec<&str> {
@@ -335,15 +305,6 @@ impl ModuleTree {
             let edge = self.nodes[id.0 as usize].edge;
             (name.as_ref(), id, edge)
         })
-    }
-
-    /// The files of the doc (module-file rows bound to a node), in row
-    /// order; the root excluded.
-    pub fn mounted(&self) -> impl Iterator<Item = ModuleId> + '_ {
-        self.files
-            .iter()
-            .copied()
-            .filter(|id| *id != ModuleId::ROOT && *id != ModuleId::UNBOUND)
     }
 
     /// True when the compilation has no module structure — the root has
@@ -466,7 +427,7 @@ impl ModuleTree {
     /// THE DISPLAY-PATH LAW — one home for every diagnostic that names a
     /// module's file: the path RELATIVE TO THE PACKAGE'S ROOT-FILE
     /// DIRECTORY (`imp.rut`, `m/a/b.rut`, `imp/mod.rut`). A lane that
-    /// mounted the file hands its record in (`file`); the bare law is the
+    /// staged the file hands its record in (`file`); the bare law is the
     /// directory-form guess (`""` → `mod.rut`, `p` → `p/mod.rut`) for the
     /// lanes that keep none.
     pub fn display_path(path: &str, file: Option<&str>) -> String {

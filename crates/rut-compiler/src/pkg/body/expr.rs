@@ -4,6 +4,7 @@
 //! boundary.
 
 use super::*;
+use crate::pkg::state::TypeComposing;
 use crate::pkg::state::{numeric_prim, TcResult};
 use rut_ir::program::ConstVal;
 use rut_ir::sym;
@@ -19,12 +20,12 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         node: ExprRef,
         expected: Option<TypeId>,
     ) -> TcResult<TypeId> {
-        if !self.enter() {
-            self.leave();
+        if !self.descend() {
+            self.ascend();
             return Err(());
         }
         let mut r = self.compile_expr_inner(node, expected);
-        self.leave();
+        self.ascend();
         // nullable coercion at value positions — ONE direction only:
         // a `T` where `?T` is expected boxes into a fresh one-slot
         // cell (the old `&v`), TRANSITIVELY for `??T` slots. The
@@ -37,21 +38,21 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         // asserted forms are the author's to spell.
         if let Ok(mut t) = r {
             if let Some(e) = expected {
-                if !self.ctx.spells_same(e, t) {
-                    let sp = self.ctx.at_any(node.any());
-                    while !self.ctx.spells_same(t, e) {
+                if e != t {
+                    let sp = self.at_any(node.any());
+                    while t != e {
                         let step = match (
-                            self.ctx.types.kind(t).clone(),
-                            self.ctx.types.kind(e).clone(),
+                            self.types.table().kind(t).clone(),
+                            self.types.table().kind(e).clone(),
                         ) {
-                            (TyKind::Opt { elem }, _) if self.ctx.spells_same(elem, e) => {
+                            (TyKind::Opt { elem }, _) if elem == e => {
                                 // the law: the implicit peel is dead —
                                 // the payload the position expects is
                                 // the author's assert to spell (`v!`)
                                 self.demand_assert(t, sp)?;
                                 None
                             }
-                            (_, TyKind::Opt { elem }) if self.ctx.spells_same(elem, t) => {
+                            (_, TyKind::Opt { elem }) if elem == t => {
                                 let src = self.code.last_reg();
                                 let dst = self.new_reg(e);
                                 self.emit(Op::MakeOpt { dst, src, ty: e }, sp);
@@ -80,22 +81,22 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         node: ExprRef,
         expected: Option<TypeId>,
     ) -> TcResult<TypeId> {
-        let sp = self.ctx.at_any(node.any());
+        let sp = self.at_any(node.any());
         self.flow.set_span(sp);
         match node {
             ExprRef::Lit(lh) => {
-                let (ty, reg) = self.load_lit(lh.get(self.ctx.ast()).lit.clone(), expected, sp)?;
+                let (ty, reg) = self.load_lit(lh.get(self.ast()).lit.clone(), expected, sp)?;
                 let _ = reg;
                 Ok(ty)
             }
             ExprRef::Path(ph) => {
-                self.compile_path(node, ph.get(self.ctx.ast()).segs.clone(), expected, sp)
+                self.compile_path(node, ph.get(self.ast()).segs.clone(), expected, sp)
             }
             ExprRef::Self_(sh) => {
                 // the receiver reads through the same single-name lane a
                 // `self` path did (the synthesized binding; `Self` in
                 // value position keeps its old unknown-name diagnostic)
-                let is_ty = sh.get(self.ctx.ast()).is_ty;
+                let is_ty = sh.get(self.ast()).is_ty;
                 let seg = PathSeg {
                     name: rut_ast::Name {
                         ident: if is_ty { sym::SELF_TY } else { sym::SELF },
@@ -107,14 +108,14 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             }
             ExprRef::Call(ch) => {
                 let (callee, args) = {
-                    let n = ch.get(self.ctx.ast());
+                    let n = ch.get(self.ast());
                     (n.callee, n.args.clone())
                 };
                 self.compile_call(node, callee, args, expected, sp)
             }
             ExprRef::Method(mh) => {
                 let (recv, name, generics, args) = {
-                    let n = mh.get(self.ctx.ast());
+                    let n = mh.get(self.ast());
                     let name = n
                         .member
                         .expect("a broken tree never lowers — is_clean gates first");
@@ -124,7 +125,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             }
             ExprRef::Field(fh) => {
                 let (recv, name) = {
-                    let n = fh.get(self.ctx.ast());
+                    let n = fh.get(self.ast());
                     (n.recv, n.name)
                 };
                 self.compile_field(recv, name, sp)
@@ -134,14 +135,14 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             ExprRef::Unary(uh) => self.compile_unary(uh, expected, sp),
             ExprRef::Binary(bh) => {
                 let (op, lhs, rhs) = {
-                    let n = bh.get(self.ctx.ast());
+                    let n = bh.get(self.ast());
                     (n.op, n.lhs, n.rhs)
                 };
                 self.compile_binary(node, op, lhs, rhs, expected, sp)
             }
             ExprRef::Assign(ah) => {
                 let (op, target, value) = {
-                    let n = ah.get(self.ctx.ast());
+                    let n = ah.get(self.ast());
                     (n.op, n.target, n.value)
                 };
                 self.compile_assign(node, op, target, value, sp)?;
@@ -149,11 +150,11 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             }
             ExprRef::Lambda(lh) => {
                 let (params, ret, body) = {
-                    let n = lh.get(self.ctx.ast());
+                    let n = lh.get(self.ast());
                     (n.params.clone(), n.ret, n.body)
                 };
                 self.compile_lambda(
-                    InFile::new(self.ctx.cur_file(), lh),
+                    InFile::new(self.module(), lh),
                     params,
                     ret,
                     body,
@@ -164,7 +165,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             ExprRef::Await(ah) => {
                 // the landing: the await expansion runs inside
                 // an async body — elsewhere it diagnoses
-                let expr = ah.get(self.ctx.ast()).expr;
+                let expr = ah.get(self.ast()).expr;
                 crate::pkg::body::asyncfn::r#await::compile_await(self, expr, sp)
             }
             ExprRef::Assert(nh) => {
@@ -174,7 +175,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                 // `NilDeref` HERE (GetF-on-nil, the engine's law); a
                 // non-Opt operand diagnoses inside `deref_one`; the
                 // poison row answers poison, silent
-                let expr = nh.get(self.ctx.ast()).expr;
+                let expr = nh.get(self.ast()).expr;
                 let t = self.compile_expr(expr, None)?;
                 let (t, _) = self.deref_one(t, self.code.last_reg(), sp)?;
                 Ok(t)
@@ -185,36 +186,36 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                 // `await` needs an async body.
                 crate::pkg::body::asyncfn::block::compile_async_block(
                     self,
-                    InFile::new(self.ctx.cur_file(), ah),
+                    InFile::new(self.module(), ah),
                     expected,
                     sp,
                 )
             }
             ExprRef::FStr(fsh) => {
-                self.compile_fstr(fsh.get(self.ctx.ast()).parts.clone(), expected, sp)
+                self.compile_fstr(fsh.get(self.ast()).parts.clone(), expected, sp)
             }
             ExprRef::Record(sh) => {
                 let (ty, fields) = {
-                    let n = sh.get(self.ctx.ast());
+                    let n = sh.get(self.ast());
                     (n.ty, n.fields.clone())
                 };
                 self.compile_record_lit(ty, fields, expected, sp)
             }
             ExprRef::ArrayLit(ah) => {
-                let elems = ah.get(self.ctx.ast()).elems.clone();
+                let elems = ah.get(self.ast()).elems.clone();
                 let arr_ty = self.compile_array_lit(elems, expected, sp)?;
                 Ok(arr_ty)
             }
             ExprRef::ArrayRepeat(ah) => {
                 let (value, count) = {
-                    let n = ah.get(self.ctx.ast());
+                    let n = ah.get(self.ast());
                     (n.value, n.count)
                 };
                 self.compile_array_repeat(value, count, expected, sp)
             }
             ExprRef::WhenExpr(wh) => {
                 let (scrut, arms) = {
-                    let n = wh.get(self.ctx.ast());
+                    let n = wh.get(self.ast());
                     (n.scrut, n.arms.clone())
                 };
                 self.compile_when(scrut, &arms, expected, sp, false)
@@ -224,7 +225,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                 // terminated) reads as the nil value here, the funnel's
                 // business
                 let (cond, then, els) = {
-                    let n = ih.get(self.ctx.ast());
+                    let n = ih.get(self.ast());
                     (n.cond, n.then, n.els)
                 };
                 self.compile_if_expr(cond, then, els, expected, sp)
@@ -234,8 +235,8 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                 // the `__builtin_*` namespace law: the raw type-id word
                 // is compiler-internal — only the engine's own tree
                 // spells it
-                if let Some(msg) = self.ctx.builtin_spelling_err_id(sym::BUILTIN_TYPEOF) {
-                    self.ctx.err(sp, msg);
+                if let Some(msg) = self.pkg_scope.builtin_spelling_err_id(sym::BUILTIN_TYPEOF) {
+                    self.build.err(sp, msg);
                     return Err(());
                 }
                 // the vocabulary law: `__builtin_typeof T` is the
@@ -248,7 +249,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                 // BOTH sides are marked folds to a constant and re-marks
                 // the pruning tail (the static type question's dispatch —
                 // see compile_binary).
-                let t = self.resolve_type_now(th.get(self.ctx.ast()).ty);
+                let t = self.resolve_type_now(th.get(self.ast()).ty);
                 let dst = self.new_reg(TY_U32);
                 let k = self.konst(ConstVal::TypeId(t));
                 self.emit(Op::Const { dst, k: k as u32 }, sp);
@@ -267,7 +268,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             ExprRef::Error(_) => {
                 // a broken tree never lowers — the compile lanes refuse
                 // on !ast.is_clean() first; unreachable in practice
-                self.ctx.err(sp, "malformed expression");
+                self.build.err(sp, "malformed expression");
                 Err(())
             }
         }
@@ -280,7 +281,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         expected: Option<TypeId>,
         sp: ModuleFileSpan,
     ) -> TcResult<TypeId> {
-        let elems = th.get(self.ctx.ast()).elems.clone();
+        let elems = th.get(self.ast()).elems.clone();
         // `(a, b, ..)`: a record with numeric fields.
         // `()` no longer reaches here — the parser rejects it and
         // points at `nil` (v1.2).
@@ -293,7 +294,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         // null slot) — the same field-by-field shape the crossing
         // rule already speaks.
         let hints: Option<Vec<TypeId>> =
-            expected.and_then(|e| match self.ctx.types.kind(e).clone() {
+            expected.and_then(|e| match self.types.table().kind(e).clone() {
                 TyKind::Struct { fields } if fields.len() == elems.len() => {
                     Some(fields.iter().map(|f| f.ty).collect())
                 }
@@ -306,7 +307,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             etys.push(t);
             vals.push(self.code.last_reg());
         }
-        let ty = self.ctx.mk_tuple(etys);
+        let ty = TypeComposing::tuple(etys).intern(self.types, self.names);
         let dst = self.new_reg(ty);
         {
             let (argv_off, argc) = self.pool_args(&(vals));
@@ -326,7 +327,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
     /// The index read: the map's keyed-table get, or the sequence element.
     fn compile_index(&mut self, ih: Handle<IndexNode>, sp: ModuleFileSpan) -> TcResult<TypeId> {
         let (recv, idx) = {
-            let n = ih.get(self.ctx.ast());
+            let n = ih.get(self.ast());
             (n.recv, n.idx)
         };
         let rt = self.compile_expr(recv, None)?;
@@ -336,27 +337,40 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         // law: a poison indexee already diagnosed at its own
         // failure — the sequence/index verdicts stay silent
         self.demand_assert(rt, sp)?;
-        if self.ctx.ty_is_err(rt) {
+        if self.types.is_err(rt) {
             return Err(());
+        }
+        // the check's placeholder world: indexing a `#<param>` value is
+        // deferred to the instantiating compile — compile the index and
+        // answer the placeholder type (unknown until instantiation)
+        if self.placeholder_head(rt) {
+            let _ = self.compile_expr(idx, Some(TY_I32))?;
+            let dst = self.new_reg(rt);
+            self.emit(Op::ConstRaw { dst, bits: 0 }, sp);
+            return Ok(rt);
         }
         // a map receiver is the keyed table: the index is `K`
         // and the read answers the stored `?V` box (nil =
         // absent). The sequence/i32 lanes never answer for a map.
-        if let TyKind::Map { key, val } = *self.ctx.types.kind(rt) {
+        if let TyKind::Map { key, val } = *self.types.table().kind(rt) {
             let it = self.compile_expr(idx, Some(key))?;
-            if !self.ctx.spells_same(it, key) && !self.ctx.ty_is_err(it) && !self.ctx.ty_is_err(key)
+            if it != key
+                && !self.types.is_err(it)
+                && !self.types.is_err(key)
+                && !self.placeholder_mentions(it)
+                && !self.placeholder_mentions(key)
             {
-                self.ctx.err(
+                self.build.err(
                     sp,
                     format!(
                         "map key is `{}`, found `{}`",
-                        self.ctx.type_name(key),
-                        self.ctx.type_name(it)
+                        self.types.name(key),
+                        self.types.name(it)
                     ),
                 );
             }
             let kreg = self.code.last_reg();
-            let answer = self.ctx.mk_opt(val);
+            let answer = TypeComposing::opt(val).intern(self.types, self.names);
             let dst = self.new_reg(answer);
             {
                 let (argv_off, argc) = self.pool_args(&[kreg]);
@@ -374,10 +388,10 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             return Ok(answer);
         }
         let it = self.compile_expr(idx, Some(TY_I32))?;
-        if it != TY_I32 && !self.ctx.ty_is_err(it) {
-            self.ctx.err(
+        if it != TY_I32 && !self.types.is_err(it) && !self.placeholder_mentions(it) {
+            self.build.err(
                 sp,
-                format!("index must be `i32`, found `{}`", self.ctx.type_name(it)),
+                format!("index must be `i32`, found `{}`", self.types.name(it)),
             );
         }
         let ireg = self.code.last_reg();
@@ -385,11 +399,11 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             self.emit_slice_get(rreg, ireg, &info, sp)?;
             return Ok(info.elem);
         }
-        self.ctx.err(
+        self.build.err(
             sp,
             format!(
                 "indexing needs a sequence ([T], str, or bytes) — found `{}`",
-                self.ctx.type_name(rt)
+                self.types.name(rt)
             ),
         );
         Err(())
@@ -403,7 +417,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         sp: ModuleFileSpan,
     ) -> TcResult<TypeId> {
         let (op, expr) = {
-            let n = uh.get(self.ctx.ast());
+            let n = uh.get(self.ast());
             (n.op, n.expr)
         };
         use rut_ast::UnOp::*;
@@ -420,6 +434,18 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             // the funnel re-boxes the result
             _ => self.compile_expr(expr, self.numeric_hint(expected))?,
         };
+        // the check's placeholder world: an operator on a `#<param>`
+        // value defers its kind verdict to the instantiating compile
+        // (every concrete instantiation re-checks it)
+        if self.placeholder_head(t) {
+            let out = match op {
+                Neg => t,
+                Not => TY_BOOL,
+            };
+            let dst = self.new_reg(out);
+            self.emit(Op::ConstRaw { dst, bits: 0 }, sp);
+            return Ok(out);
+        }
         // capture the operand's register BEFORE new_reg — it
         // overwrites last_reg with the destination
         let src = self.code.last_reg();
@@ -427,17 +453,17 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         // the quiet-audit law: a poison operand already
         // diagnosed at its own failure — the prim/bool verdicts
         // stay silent (the op still lowers; the poison is inert)
-        let poison = self.ctx.ty_is_err(t);
+        let poison = self.types.is_err(t);
         match op {
             Neg => {
-                let prim = if let TyKind::Prim(p) = self.ctx.types.kind(t) {
+                let prim = if let TyKind::Prim(p) = self.types.table().kind(t) {
                     Some(*p)
                 } else {
                     None
                 };
                 let Some(prim) = prim else {
                     if !poison {
-                        self.ctx.err(sp, "negation needs a number");
+                        self.build.err(sp, "negation needs a number");
                         return Err(());
                     }
                     return Ok(t);
@@ -446,7 +472,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             }
             Not => {
                 if t != TY_BOOL && !poison {
-                    self.ctx.err(sp, "`!` needs a bool");
+                    self.build.err(sp, "`!` needs a bool");
                 }
                 self.emit(Op::Not { dst, a: src }, sp);
             }
@@ -457,7 +483,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
     /// The numeric `as` cast: one `Op::Conv` between primitives.
     fn compile_cast(&mut self, ch: Handle<CastNode>, sp: ModuleFileSpan) -> TcResult<TypeId> {
         let (expr, ty) = {
-            let n = ch.get(self.ctx.ast());
+            let n = ch.get(self.ast());
             (n.expr, n.ty)
         };
         // `expr as T`: the numeric cast — truncating,
@@ -473,29 +499,38 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         // diagnosed at its own failure — the numeric-prim
         // verdicts against `<err>` stay silent (the cast cannot
         // lower)
-        if self.ctx.ty_is_err(want) || self.ctx.ty_is_err(from) {
+        if self.types.is_err(want) || self.types.is_err(from) {
             return Err(());
         }
-        let Some(to) = (if let TyKind::Prim(p) = self.ctx.types.kind(want) {
+        // the generic-body check's placeholder world: a cast whose
+        // operand or target is a `#<param>` placeholder row is
+        // deferred to the instantiating compile, where the concrete
+        // type decides the conversion
+        if self.placeholder_head(from) || self.placeholder_head(want) {
+            let dst = self.new_reg(want);
+            self.emit(Op::ConstRaw { dst, bits: 0 }, sp);
+            return Ok(want);
+        }
+        let Some(to) = (if let TyKind::Prim(p) = self.types.table().kind(want) {
             numeric_prim(*p).then_some(*p)
         } else {
             None
         }) else {
-            self.ctx.err(
+            self.build.err(
                 sp,
                 format!(
                     "`as` converts between numeric primitives — `{}` is not one",
-                    self.ctx.type_name(want)
+                    self.types.name(want)
                 ),
             );
             return Err(());
         };
-        let TyKind::Prim(from_prim) = self.ctx.types.kind(from).clone() else {
-            self.ctx.err(
+        let TyKind::Prim(from_prim) = self.types.table().kind(from).clone() else {
+            self.build.err(
                 sp,
                 format!(
                     "`as` converts between numeric primitives — found `{}`",
-                    self.ctx.type_name(from)
+                    self.types.name(from)
                 ),
             );
             return Err(());

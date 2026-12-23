@@ -1,0 +1,130 @@
+//! The generic-body check (Law 4): every exported generic body is
+//! compiled once, in its owner, against its `#<param>` placeholders,
+//! into a scratch sink — what the check records is the package's ONE
+//! diagnostic list, and what it emits dies with the scratch. Verdicts
+//! that depend on a placeholder's concrete kind (an `as` cast, an
+//! arithmetic/ordering operation, a field read, a member call, ...)
+//! defer to the instantiating compile, where the substitution is
+//! concrete.
+
+/// One source pkg over the auto core — the chain's graph.
+fn compile(src: &str) -> rut_compiler::GraphOutput {
+    match rut_driver::Session::builder()
+        .bundle(rut_driver::BundleBuilder::module("test", src).build())
+        .build()
+        .compile()
+    {
+        Ok(c) => c.graph,
+        Err(e) => rut_compiler::GraphOutput {
+            diags: vec![rut_ast::lexer::diag::Diag::new(
+                rut_ast::lexer::span::Span::new(0, 0),
+                e.msg,
+            )],
+            program: None,
+        },
+    }
+}
+
+#[test]
+fn a_body_the_old_lane_could_not_emit_is_not_refused() {
+    // What this pins: a well-typed exported generic, uncalled, whose
+    // body touches placeholder-spelled structs (field read, field-array
+    // element read, optional peel) compiles clean — the check runs the
+    // body against its placeholder rows and records nothing, and the
+    // package produces a program.
+    //
+    // What it cannot catch: the old trial's placeholder-stability
+    // refusal itself. That audit compared `Op::GetF`'s baked repr with
+    // `repr_of(field_ty)` of the same row the emitter took it from, so
+    // the two were equal by construction and the audit never fired on
+    // any corpus body (Phase 0's dropped-window census measured zero
+    // `!stable` drops); a fixture cannot reproduce a divergence that
+    // does not exist. The old silent drop also satisfied this test —
+    // the pin guards the check's clean path, not the audit's absence.
+    let out = compile(
+        "struct Box<T> {\n\
+         \x20   value: T;\n\
+         \x20   buf: [T];\n\
+         \x20   pub fn get(self) -> T { return self.value; }\n\
+         \x20   pub fn first(self) -> T { return self.buf[0]; }\n\
+         }\n\
+         struct Cell<T> {\n\
+         \x20   v: ?T;\n\
+         \x20   pub fn unwrap(self) -> T { return self.v!; }\n\
+         }\n\
+         offer fn main() -> i32 { return 0; }\n",
+    );
+    assert!(
+        out.diags.is_empty(),
+        "a well-typed exported generic's body is checked, never refused: {:?}",
+        out.diags
+    );
+    assert!(
+        out.program.is_some(),
+        "the program is clean — the check wrote nothing and refused nothing"
+    );
+}
+
+#[test]
+fn a_placeholder_kind_verdict_defers_to_the_instantiating_compile() {
+    // a body that does a `#<param>`-kind-dependent operation — an `as`
+    // cast, arithmetic, a comparison — is accepted at placeholder time
+    // (the concrete instantiation decides); a concrete instantiation
+    // that cannot perform the operation still diagnoses it
+    let ok = compile(
+        "pub fn addg<A>(a: A, b: A) -> A { return a + b; }\n\
+         pub fn castg<A>(a: A) -> u64 { return a as u64; }\n\
+         offer fn main() -> i32 {\n\
+         \x20   let x = addg<i64>(2, 3);\n\
+         \x20   let y = castg<i64>(5);\n\
+         \x20   if (x == 5 && y == 5u64) { return 0; }\n\
+         \x20   return 1;\n\
+         }\n",
+    );
+    assert!(
+        ok.diags.is_empty(),
+        "a well-typed generic body's placeholder-kind verdict defers: {:?}",
+        ok.diags
+    );
+    let bad = compile(
+        "pub fn castg<A>(a: A) -> u64 { return a as u64; }\n\
+         offer fn main() -> i32 {\n\
+         \x20   let y = castg<str>(\"nope\");\n\
+         \x20   return 0;\n\
+         }\n",
+    );
+    assert!(
+        bad.diags
+            .iter()
+            .any(|d| d.msg.contains("`as` converts between numeric primitives")),
+        "the concrete instantiation still diagnoses the cast: {:?}",
+        bad.diags
+    );
+}
+
+#[test]
+fn a_well_typed_exported_generic_uncalled_compiles_clean() {
+    // the control: an exported generic whose body is real compiles
+    // clean — the check runs (its placeholder rows exist), a call into
+    // a generic struct's method over the placeholders lays the check's
+    // scratch row (no ledger, no request), and nothing records
+    let out = compile(
+        "struct Pair<A, B> {\n\
+         \x20   a: A;\n\
+         \x20   b: B;\n\
+         \x20   pub fn fst(self) -> A { return self.a; }\n\
+         \x20   pub fn snd(self) -> B { return self.b; }\n\
+         }\n\
+         pub fn first_of<A, B>(p: Pair<A, B>) -> A { return p.fst(); }\n\
+         offer fn main() -> i32 { return 0; }\n",
+    );
+    assert!(
+        out.diags.is_empty(),
+        "a well-typed exported generic must compile clean: {:?}",
+        out.diags
+    );
+    assert!(
+        out.program.is_some(),
+        "the program is clean — the check wrote nothing and refused nothing"
+    );
+}

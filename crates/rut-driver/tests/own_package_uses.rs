@@ -305,7 +305,7 @@ offer fn main() -> i32 { return x(); }
     assert_eq!(g.diags.len(), 1, "exactly one diagnostic: {:?}", msgs(&g));
     assert_eq!(
         g.diags[0].msg,
-        "cannot resolve `flat` — `flat` is mounted in this program (offered by the host) \
+        "cannot resolve `flat` — `flat` is in this program (offered by the host) \
          but `flat` does not declare it; declare it in the pkg's manifest — \
          `Manifest::lib(\"flat\", &[\"flat\"])` or a `\"deps\"` row through `parse_manifest(..)`"
     );
@@ -694,7 +694,7 @@ fn a_true_miss_keeps_todays_text() {
     assert!(
         g.diags[0]
             .msg
-            .contains("cannot resolve `nope` — no module with that name is mounted; declare it in your `rut.jsonc` `deps`"),
+            .contains("cannot resolve `nope` — no package of that name is loaded; declare it in your `rut.jsonc` `deps`"),
         "got: {}",
         g.diags[0].msg
     );

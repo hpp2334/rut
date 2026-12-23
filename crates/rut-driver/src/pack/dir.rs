@@ -18,7 +18,7 @@ use crate::pack::walk::{
     collect_src_files, dir_spec, read_lock, walk_dir, World, MANIFEST_RETIRED,
 };
 use crate::pack::{rewrite_dev_deps_for_zip, PackError};
-use rut_compiler::{Mounted, Spec};
+use rut_compiler::{Spec, StagedPkg};
 
 // ---------------------------------------------------------------------
 // the seam reads
@@ -460,7 +460,7 @@ fn collect_files_under(
 /// The mount a walked pkg registered — the tree gates' ctx. A walk that
 /// answers a name without mounting it is the closure/world disagreement:
 /// loud, never a silent skip of a gate.
-fn mounted_of<'w>(world: &'w World, key: &Spec) -> Result<&'w Mounted, PackError> {
+fn mounted_of<'w>(world: &'w World, key: &Spec) -> Result<&'w StagedPkg, PackError> {
     world.pkgs.get(key).ok_or_else(|| {
         PackError::law(format!(
             "pack: `{key}` walked but never mounted — the closure and the world disagree"
@@ -473,7 +473,7 @@ fn mounted_of<'w>(world: &'w World, key: &Spec) -> Result<&'w Mounted, PackError
 /// not this pkg's code and skips), and nothing under `src/` the mount
 /// never reads — an undeclared `.rut` is either dead (delete it) or a
 /// mistake (declare it), never a silent ride-along.
-fn validate_tree(fs: &dyn Fs, dir: &str, mounted: &Mounted) -> Result<(), PackError> {
+fn validate_tree(fs: &dyn Fs, dir: &str, mounted: &StagedPkg) -> Result<(), PackError> {
     // every file under the dir, dot entries skipped
     let mut all = Vec::new();
     collect_files_under(fs, dir, dir, &mut all)?;
@@ -506,7 +506,7 @@ fn validate_tree(fs: &dyn Fs, dir: &str, mounted: &Mounted) -> Result<(), PackEr
     // gate B — every `src/**.rut` is mounted: the root file, or a
     // declared child's file. The child's answer is the RECORD the
     // mount laid down beside its declaring file
-    // (`rut_compiler::ModuleMount::child_dir`) — never a mod path re-derived
+    // (`rut_compiler::ModuleEdges::child_dir`) — never a mod path re-derived
     // from the file's shape, which reads `m/b.rut` as `m/b` and refuses
     // a single-file parent's child mounted at `m/a/b`. The records are
     // ROOT-FILE-DIR-relative (`src/`, the one root at `src/mod.rut`).
@@ -515,8 +515,7 @@ fn validate_tree(fs: &dyn Fs, dir: &str, mounted: &Mounted) -> Result<(), PackEr
             continue;
         }
         let src_rel = &rel["src/".len()..];
-        let declared =
-            src_rel == "mod.rut" || mounted.mods.values().any(|m| m.file.as_str() == src_rel);
+        let declared = mounted.files.iter().any(|m| m.file.as_str() == src_rel);
         if !declared {
             return Err(PackError::law(format!(
                 "pack: {}: nothing declares this module — `mod …;` it from its parent or delete it",

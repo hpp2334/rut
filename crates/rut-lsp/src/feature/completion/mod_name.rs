@@ -1,6 +1,6 @@
 //! The mod-name completion slot's disk probe — the module files
 //! beside the open document, exactly the loader's child spellings
-//! (the mount law's one home is `ModuleMount::edges`). The env
+//! (the mount law's one home is `ModuleEdges::resolve`). The env
 //! capability's second pure read: [`list_child_mods`] asks the host's
 //! `read_dir`; [`file_dir`] spells the open uri's directory.
 
@@ -31,7 +31,7 @@ pub(crate) fn file_dir(uri: &str) -> Option<String> {
 /// the mod-name slot's disk probe — the module files beside the
 /// current file, exactly the user's rule: the ONE directory probed is
 /// the open document's own directory, and a candidate is what the
-/// LOADER mounts there ([`rut_compiler::ModuleMount::edges`]'s spellings, the one
+/// LOADER mounts there ([`rut_compiler::ModuleEdges::resolve`]'s spellings, the one
 /// home of that law): a folder containing the module file
 /// (`mod.rut`), or the single-file `NAME.rut` twin. Nothing else:
 /// not the indexed chain (it can be stale, it cannot see an

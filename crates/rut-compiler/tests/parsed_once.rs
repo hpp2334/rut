@@ -1,17 +1,17 @@
-//! The mounted-doc law's behavior pins, through the public door: a
-//! staged package is parsed ONCE at its mount — every module file its
-//! own `Doc` in the compiler's `ModuleFiles` map (one `Doc::parse` per
-//! row, row `i` = `ModuleFileId(i)`) — and every lane reads that map.
+//! The parsed-once law's behavior pins, through the public door: a
+//! staged package is parsed ONCE when its package loads — every module file its
+//! own `Doc` in the compiler's `PkgFiles` map (one `Doc::parse` per
+//! row, row `i` = `ModuleId(i)`) — and every lane reads that map.
 //! What that buys the user: each file is its own parse unit, so nothing
 //! recovers across a file boundary (a real error in one child is
 //! reported in THAT child, never in the next), a child may open with a
 //! BOM (a document marker at its own byte 0), a CRLF child no longer
 //! shifts the files after it, the package's error panel is its files'
-//! panels in file order, and the closure check's miss still names the
+//! panels in file order, and the program check's miss still names the
 //! file the `use` was written in.
 
 use rut_ast::Vis;
-use rut_compiler::{Compiler, Manifest, ModuleSource, Mounted, Spec};
+use rut_compiler::{Compiler, Manifest, ModuleSource, Spec, StagedPkg};
 
 /// A staged package: the root file, then `(mod path, edge vis, text)`
 /// children — each recorded as `<path>.rut`.
@@ -19,26 +19,20 @@ fn key(name: &str) -> Spec {
     Spec::of(name, 0).expect("a package name")
 }
 
-fn pkg(name: &str, root: &str, children: &[(&str, Vis, &str)]) -> Mounted {
-    Mounted {
+fn pkg(name: &str, root: &str, children: &[(&str, Vis, &str)]) -> StagedPkg {
+    let mut files = Vec::with_capacity(1 + children.len());
+    files.push(ModuleSource::root(root.to_string()));
+    files.extend(children.iter().map(|(path, vis, text)| ModuleSource {
+        path: path.to_string(),
+        vis: *vis,
+        text: text.to_string(),
+        file: format!("{path}.rut"),
+    }));
+    StagedPkg {
         spec: key(name),
-        body: root.to_string(),
-        mods: children
-            .iter()
-            .map(|(path, vis, text)| {
-                (
-                    path.to_string(),
-                    ModuleSource {
-                        path: path.to_string(),
-                        vis: *vis,
-                        text: text.to_string(),
-                        file: format!("{path}.rut"),
-                    },
-                )
-            })
-            .collect(),
+        files,
         manifest: Manifest::lib(name, &[]),
-        mounted_by: None,
+        declared_by: None,
         engine_builtin: false,
     }
 }
@@ -59,7 +53,7 @@ fn line_of(text: &str, lo: u32) -> usize {
 #[test]
 fn an_open_body_at_a_childs_end_does_not_swallow_the_next_file() {
     let mut compiler = Compiler::new();
-    compiler.mount(pkg(
+    compiler.load(pkg(
         "app",
         ROOT,
         &[
@@ -82,7 +76,7 @@ fn an_open_body_at_a_childs_end_does_not_swallow_the_next_file() {
 #[test]
 fn a_real_error_in_a_child_names_only_that_child() {
     let mut compiler = Compiler::new();
-    compiler.mount(pkg(
+    compiler.load(pkg(
         "app",
         ROOT,
         &[
@@ -109,7 +103,7 @@ fn a_real_error_in_a_child_names_only_that_child() {
 #[test]
 fn a_bom_child_file_compiles() {
     let mut compiler = Compiler::new();
-    compiler.mount(pkg(
+    compiler.load(pkg(
         "app",
         "mod a;\n\npub fn root_fn() {\n    a::ok();\n}\n",
         &[("a", Vis::Pub, "\u{FEFF}pub fn ok() {}\n")],
@@ -127,7 +121,7 @@ fn a_bom_child_file_compiles() {
 fn a_crlf_child_file_does_not_move_the_next_file() {
     let b = "pub fn ok() {\n    let q = undefined_name;\n}\n";
     let mut compiler = Compiler::new();
-    compiler.mount(pkg(
+    compiler.load(pkg(
         "app",
         ROOT,
         &[
@@ -158,7 +152,7 @@ fn a_crlf_child_file_does_not_move_the_next_file() {
 #[test]
 fn host_rows_skip_only_the_broken_file() {
     let mut compiler = Compiler::new();
-    compiler.mount(pkg(
+    compiler.load(pkg(
         "app",
         "pub host fn top(x: i64) -> i64;\n",
         &[
@@ -175,16 +169,16 @@ fn host_rows_skip_only_the_broken_file() {
     assert_eq!(names, vec!["a::inner".to_string(), "top".to_string()]);
     assert!(
         compiler.host_rows(&key("nope")).is_empty(),
-        "an unmounted spec answers nothing"
+        "an unloaded spec answers nothing"
     );
 }
 
 /// The session owns one name table: the walk borrows it and hands it
-/// back, so a second compile over the same mounts rides the same ids.
+/// back, so a second compile over the same loads rides the same ids.
 #[test]
 fn a_second_compile_rides_the_same_table() {
     let mut compiler = Compiler::new();
-    compiler.mount(pkg(
+    compiler.load(pkg(
         "app",
         ROOT,
         &[("a", Vis::Pkg, "pub fn a_fn() {}\n"), ("b", Vis::Pkg, B)],
@@ -196,26 +190,26 @@ fn a_second_compile_rides_the_same_table() {
     }
 }
 
-/// The closure check reads the same module-file map: a `use` in a child naming an
-/// unmounted head refuses with the child-file message shape.
+/// The program check reads the same module-file map: a `use` in a child naming an
+/// unloaded head refuses with the child-file message shape.
 #[test]
-fn closure_check_names_the_importing_file() {
+fn program_check_names_the_importing_file() {
     let mut compiler = Compiler::new();
-    compiler.mount(pkg(
+    compiler.load(pkg(
         "app",
         "mod imp;\npub fn root_fn() {}\n",
         &[("imp", Vis::Pub, "use missing::{Thing};\n")],
     ));
     let err = compiler
-        .check_closure(&key("app"))
+        .check_program(&key("app"))
         .expect_err("the head is not offered")
         .to_string();
     assert!(err.starts_with("`app` (imp): "), "{err}");
     // and a root-level use keeps the bare shape
     let mut flat = Compiler::new();
-    flat.mount(pkg("app", "use missing::{Thing};\n", &[]));
+    flat.load(pkg("app", "use missing::{Thing};\n", &[]));
     let err = flat
-        .check_closure(&key("app"))
+        .check_program(&key("app"))
         .expect_err("not offered")
         .to_string();
     assert!(
@@ -228,13 +222,13 @@ fn closure_check_names_the_importing_file() {
 /// `x` carries a parse-tier error and child `y` a lex-tier error (an
 /// unterminated string literal). Every lex row of the package once
 /// preceded every parse row — so the lex child's row led the panel no
-/// matter which file was mounted first. Per file, the panel is row
+/// matter which file was loaded first. Per file, the panel is row
 /// order: `x`'s rows (file 1) precede `y`'s (file 2), each file's own
 /// `[lex…, parse…]` kept whole.
 #[test]
 fn a_packages_panel_is_its_files_panels_in_file_order() {
     let mut compiler = Compiler::new();
-    compiler.mount(pkg(
+    compiler.load(pkg(
         "app",
         "mod x;\nmod y;\n\npub fn root_fn() {\n    x::ok();\n    y::ok();\n}\n",
         &[
@@ -272,7 +266,7 @@ fn a_packages_panel_is_its_files_panels_in_file_order() {
 #[test]
 fn a_call_site_argument_diag_names_the_callers_file() {
     let mut compiler = Compiler::new();
-    compiler.mount(pkg(
+    compiler.load(pkg(
         "app",
         "mod b;\noffer fn main() {\n    b::take(1);\n}\n",
         &[("b", Vis::Pub, "pub fn take(s: str) {}\n")],
@@ -309,7 +303,7 @@ fn a_call_site_argument_diag_names_the_callers_file() {
 fn a_union_alias_bound_resolves_in_the_alias_own_file() {
     // the cross-file shape: the alias lives in `num`, the bound in `b`
     let mut compiler = Compiler::new();
-    compiler.mount(pkg(
+    compiler.load(pkg(
         "app",
         "mod num;\nmod b;\noffer fn main() {\n    let r = b::f(1);\n}\n",
         &[
@@ -330,7 +324,7 @@ fn a_union_alias_bound_resolves_in_the_alias_own_file() {
 
     // the control: alias, bound, and call in ONE file
     let mut same = Compiler::new();
-    same.mount(pkg(
+    same.load(pkg(
         "app",
         "type Numeric = i32 | f64;\n\nfn f<K requires Numeric>(k: K) -> K {\n    return k;\n}\n\noffer fn main() -> i32 {\n    return f(1);\n}\n",
         &[],
@@ -358,7 +352,7 @@ fn pad(n: usize) -> String {
 fn an_ops_row_carries_its_fn_module_file() {
     let ok = format!("pub fn ok() -> i64 {{\n{}    return p24;\n}}\n", pad(25));
     let mut compiler = Compiler::new();
-    compiler.mount(pkg(
+    compiler.load(pkg(
         "app",
         "mod b;\noffer fn main() -> i64 {\n    return b::ok();\n}\n",
         &[("b", Vis::Pub, &ok)],
@@ -396,7 +390,7 @@ fn a_child_fn_positions_are_its_own_files_lines() {
         pad(25)
     );
     let mut compiler = Compiler::new();
-    compiler.mount(pkg("app", &root, &[("b", Vis::Pub, &b)]));
+    compiler.load(pkg("app", &root, &[("b", Vis::Pub, &b)]));
     let out = compiler.compile(&key("app"));
     assert!(out.diags.is_empty(), "{:?}", out.diags);
     let program = out.program.expect("the package links");

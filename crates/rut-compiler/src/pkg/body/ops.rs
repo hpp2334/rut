@@ -19,10 +19,10 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         b: Reg,
         sp: ModuleFileSpan,
     ) {
-        let TyKind::Opt { elem: u } = self.ctx.types.kind(opt_ty).clone() else {
+        let TyKind::Opt { elem: u } = self.types.table().kind(opt_ty).clone() else {
             unreachable!("the optional compare on a non-optional type");
         };
-        let law = match self.ctx.types.eq_law_of(u) {
+        let law = match self.types.table().eq_law_of(u) {
             EqLaw::Prim(p) => OptLaw::Prim(p),
             EqLaw::Str => OptLaw::Str,
             EqLaw::Bytes => OptLaw::Bytes,
@@ -99,7 +99,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         self.jmp(l_end);
         // both present: compare the peeled `?V` values
         self.bind(l_both);
-        let repr = self.ctx.types.repr_of(v);
+        let repr = self.types.table().repr_of(v);
         let pa = self.new_reg(v);
         self.emit(
             Op::GetF {
@@ -178,10 +178,10 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         // stay) or would now demand there; the mixed verdict below
         // decides the paylee rhs honestly.
         let rhs_is_nil = match rhs {
-            ExprRef::Lit(lh) => matches!(lh.get(self.ctx.ast()).lit, Lit::Nil),
+            ExprRef::Lit(lh) => matches!(lh.get(self.ast()).lit, Lit::Nil),
             _ => false,
         };
-        let rhs_hint = match (op, self.ctx.types.kind(lt).clone()) {
+        let rhs_hint = match (op, self.types.table().kind(lt).clone()) {
             (Eq | Ne, TyKind::Opt { .. }) => rhs_is_nil.then_some(lt),
             _ => Some(lt),
         };
@@ -199,7 +199,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         // compare, `?T == ?T`) and the nil literal (the null-slot
         // compare) equal the lhs type and pass untouched.
         if matches!(op, Eq | Ne) && rt_ != lt {
-            if let TyKind::Opt { elem } = self.ctx.types.kind(lt).clone() {
+            if let TyKind::Opt { elem } = self.types.table().kind(lt).clone() {
                 if rt_ == elem {
                     self.demand_assert(lt, sp)?;
                 }
@@ -207,15 +207,16 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         }
         // the quiet-audit law: a poison operand already diagnosed at
         // its own failure — the equal-width verdict against `<err>`
-        // would read as a false second error (the poison is inert:
-        // either side skips the verdict)
-        if lt != rt_ && !self.ctx.ty_is_err(lt) && !self.ctx.ty_is_err(rt_) {
-            self.ctx.err(
+        // would read as a false second error; the check's placeholder
+        // world: a width verdict with a `#<param>` side defers to the
+        // instantiating compile (the concrete substitution decides it)
+        if lt != rt_ && !self.verdict_deferred(lt, rt_) {
+            self.build.err(
                 sp,
                 format!(
                     "operands must have equal width: `{}` vs `{}` — convert first",
-                    self.ctx.type_name(lt),
-                    self.ctx.type_name(rt_)
+                    self.types.name(lt),
+                    self.types.name(rt_)
                 ),
             );
             return Err(());
@@ -238,15 +239,16 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                 // `calc::sqrt<T>`'s dispatch. Mirror rows of one
                 // instantiation (distinct ids pre-link, one row at
                 // link) fold through same_ty — the same answer the
-                // linked runtime compare would give. A template
-                // placeholder side keeps the runtime compare: the
-                // template body compiles ONCE for every T, and the
-                // materialization remaps both const rows through the
-                // substitution — a baked fold there would prune the arm
-                // that another instantiation needs.
+                // linked runtime compare would give. A placeholder
+                // side keeps the runtime compare: the generic-body
+                // check compiles ONCE against the `#<param>` rows, and
+                // a baked fold there would answer for one concrete T.
                 if let (Some((_, a)), Some((_, b))) = (lhs_mark, rhs_mark) {
-                    if !self.ctx.is_template_param(a) && !self.ctx.is_template_param(b) {
-                        let bits = self.same_ty(a, b) == eq;
+                    // a placeholder side keeps the runtime compare (the
+                    // generic-body check compiles once against
+                    // `#<param>` rows)
+                    if !self.types.is_own_placeholder(a) && !self.types.is_own_placeholder(b) {
+                        let bits = (a == b) == eq;
                         self.emit(
                             Op::ConstRaw {
                                 dst,
@@ -258,7 +260,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                         return Ok(TY_BOOL);
                     }
                 }
-                match self.ctx.types.eq_law_of(ty) {
+                match self.types.table().eq_law_of(ty) {
                     EqLaw::Prim(p) => {
                         let cop = if eq { CmpOp::Eq } else { CmpOp::Ne };
                         self.emit(cmpop(cop, p, dst, lhs_reg, rhs_reg), sp);
@@ -316,20 +318,26 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                 Ok(TY_BOOL)
             }
             Lt | Gt | Le | Ge => {
-                let prim = if let TyKind::Prim(p) = self.ctx.types.kind(ty) {
-                    Some(*p)
+                let prim = if let TyKind::Prim(p) = self.types.table().kind(ty) {
+                    Some(*p) // PROBE1
                 } else {
                     None
                 };
                 let Some(prim) = prim else {
+                    // the check's placeholder world: ordering a
+                    // `#<param>` value defers to the instantiating
+                    // compile
+                    if self.placeholder_head(ty) {
+                        return Ok(self.defer_value(TY_BOOL, sp));
+                    }
                     // the quiet-audit law: the poison row has no prims
                     // to consult — silent
-                    if !self.ctx.ty_is_err(ty) {
-                        self.ctx.err(
+                    if !self.types.is_err(ty) {
+                        self.build.err(
                             sp,
                             format!(
                                 "ordering comparisons need numbers — `{}` has none",
-                                self.ctx.type_name(ty)
+                                self.types.name(ty)
                             ),
                         );
                     }
@@ -346,20 +354,23 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                 Ok(TY_BOOL)
             }
             Add | Sub | Mul | Div | Mod => {
-                let prim = if let TyKind::Prim(p) = self.ctx.types.kind(ty) {
+                let prim = if let TyKind::Prim(p) = self.types.table().kind(ty) {
                     Some(*p)
                 } else {
                     None
                 };
                 let Some(prim) = prim.filter(|p| p.is_int() || p.is_float()) else {
+                    // the check's placeholder world: arithmetic on a
+                    // `#<param>` value defers to the instantiating
+                    // compile
+                    if self.placeholder_head(ty) {
+                        return Ok(self.defer_value(ty, sp));
+                    }
                     // the quiet-audit law: the poison row is silent
-                    if !self.ctx.ty_is_err(ty) {
-                        self.ctx.err(
+                    if !self.types.is_err(ty) {
+                        self.build.err(
                             sp,
-                            format!(
-                                "arithmetic needs numbers — found `{}`",
-                                self.ctx.type_name(ty)
-                            ),
+                            format!("arithmetic needs numbers — found `{}`", self.types.name(ty)),
                         );
                     }
                     return Err(());
@@ -376,19 +387,25 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                 Ok(ty)
             }
             BitAnd | BitOr | BitXor | Shl | Shr => {
-                let prim = if let TyKind::Prim(p) = self.ctx.types.kind(ty) {
+                let prim = if let TyKind::Prim(p) = self.types.table().kind(ty) {
                     Some(*p)
                 } else {
                     None
                 };
                 let Some(prim) = prim.filter(|p| p.is_int()) else {
+                    // the check's placeholder world: a bit operation on
+                    // a `#<param>` value defers to the instantiating
+                    // compile
+                    if self.placeholder_head(ty) {
+                        return Ok(self.defer_value(ty, sp));
+                    }
                     // the quiet-audit law: the poison row is silent
-                    if !self.ctx.ty_is_err(ty) {
-                        self.ctx.err(
+                    if !self.types.is_err(ty) {
+                        self.build.err(
                             sp,
                             format!(
                                 "bit operations need integers — found `{}`",
-                                self.ctx.type_name(ty)
+                                self.types.name(ty)
                             ),
                         );
                     }
@@ -417,13 +434,13 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         sp: ModuleFileSpan,
     ) -> TcResult<TypeId> {
         let lt = self.compile_expr(lhs, Some(TY_BOOL))?;
-        if lt != TY_BOOL && !self.ctx.ty_is_err(lt) {
+        if lt != TY_BOOL && !self.types.is_err(lt) && !self.placeholder_head(lt) {
             // the quiet-audit law: a poison operand skips the verdict
-            self.ctx.err(
+            self.build.err(
                 sp,
                 format!(
                     "`&&`/`||` need `bool` operands, found `{}`",
-                    self.ctx.type_name(lt)
+                    self.types.name(lt)
                 ),
             );
         }
@@ -459,13 +476,13 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         self.jmp(l_end);
         self.bind(l_rhs);
         let rt_ = self.compile_expr(rhs, Some(TY_BOOL))?;
-        if rt_ != TY_BOOL && !self.ctx.ty_is_err(rt_) {
+        if rt_ != TY_BOOL && !self.types.is_err(rt_) && !self.placeholder_head(rt_) {
             // the quiet-audit law: a poison operand skips the verdict
-            self.ctx.err(
+            self.build.err(
                 sp,
                 format!(
                     "`&&`/`||` need `bool` operands, found `{}`",
-                    self.ctx.type_name(rt_)
+                    self.types.name(rt_)
                 ),
             );
         }

@@ -1,13 +1,13 @@
-//! The source-zip staging — the Bundle-reading half of the mount act.
+//! The source-zip staging — the Bundle-reading half of the staging act.
 //! Archive entries go in, the engine's staged rows
-//! ([`rut_compiler::Mounted`]) come out: the row vocabulary is the
+//! ([`rut_compiler::StagedPkg`]) come out: the row vocabulary is the
 //! compiler's public input face, and this module is the load lane that
 //! stages it. Nothing compiles here.
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use rut_compiler::Mounted;
-use rut_compiler::{ChildLookup, ModuleMount, ModuleSource, Spec};
+use rut_compiler::StagedPkg;
+use rut_compiler::{ChildLookup, ModuleEdges, ModuleSource, Spec};
 
 /// one zip entry's text, decoded — `None` when the name is absent
 /// (a missing module is the caller's loud error to name)
@@ -23,12 +23,12 @@ fn zip_text(entries: &[(String, Vec<u8>)], rel: &str) -> Option<String> {
 /// spellings BESIDE THE DECLARING FILE — `<parent dir>/NAME/<child_file>`
 /// and `<parent dir>/NAME.rut` — both present is the loader's loud
 /// ambiguity, either alone mounts, neither the loud miss. The parent
-/// file's directory has one home, [`rut_compiler::ModuleMount::child_dir`] (the
+/// file's directory has one home, [`rut_compiler::ModuleEdges::child_dir`] (the
 /// parent's root-relative record), so a single-file parent
 /// `src/m/a.rut` probes `src/m/b/…`, never `src/m/a/b/…`. The read
 /// closure remembers each mounted child's record by mod path (the root
 /// seeded with its own `src/`-relative name) — the record is also what
-/// it lays down for the display law. [`rut_compiler::ModuleMount::children`]
+/// it lays down for the display law. [`rut_compiler::ModuleEdges::children`]
 /// with the archive lookup; `root_rel` (prefix-joined) is the root's
 /// file identity for the cycle guard.
 fn srczip_mods(
@@ -52,7 +52,7 @@ fn srczip_mods(
     // lane's record is the found file relative to the ROOT FILE's
     // directory: `tool/mod.rut` under a root at `src/app/mod.rut`,
     // `mod.rut`'s own directory empty for the default root)
-    let root_dir = ModuleMount::child_dir(&root_record).to_string();
+    let root_dir = ModuleEdges::child_dir(&root_record).to_string();
     let display = |rel: &str| -> String {
         // the subtraction is a no-op for the default root (the prefix
         // is empty), so the flat-root records stay byte-identical
@@ -67,7 +67,7 @@ fn srczip_mods(
         let parent_file = records
             .get(parent)
             .map_or(root_record.as_str(), String::as_str);
-        let (dir_rel, file_rel) = ModuleMount::child_probes(parent_file, child, child_file);
+        let (dir_rel, file_rel) = ModuleEdges::child_probes(parent_file, child, child_file);
         let dir_form = format!("{base}{dir_rel}");
         let file_form = format!("{base}{file_rel}");
         let child_path = if parent.is_empty() {
@@ -99,7 +99,7 @@ fn srczip_mods(
     // the source-zip wire lane: no ledger rides it (a parsed srczip
     // cannot carry the pack-time ledger) — a declared-but-missing child
     // mounts childless, the compile's use-site miss is the loud half
-    ModuleMount::children(
+    ModuleEdges::children(
         root_text,
         &format!("{prefix}{root_rel}"),
         child_file,
@@ -125,7 +125,7 @@ struct GroupExpect {
 struct Queued {
     prefix: String,
     row_key: Option<String>,
-    mounted_by: Option<Spec>,
+    declared_by: Option<Spec>,
     expect: Option<GroupExpect>,
 }
 
@@ -139,9 +139,9 @@ struct PendingGroup {
 
 /// Mount one package under `prefix` — the source-zip root (`""`), or an
 /// embedded `deps/<name>@<fp16>/` group (`row_key` then carries the
-/// group's row key, `mounted_by` the declaring pkg). The tree mounts by
+/// group's row key, `declared_by` the declaring pkg). The tree stages by
 /// DECLARATION over the entries
-/// ([`rut_compiler::ModuleMount::children`]
+/// ([`rut_compiler::ModuleEdges::children`]
 /// with a lookup resolving the two child spellings against the
 /// archive), and the embedded groups' identities are VERIFIED —
 /// `pkg_fp` over the group's riding set must equal the directory's
@@ -153,13 +153,13 @@ pub(crate) fn stage_srczip(
     entries: &[(String, Vec<u8>)],
     prefix: &str,
     key: Option<String>,
-    mounted_by: Option<Spec>,
-    pkgs: &mut Vec<Mounted>,
+    declared_by: Option<Spec>,
+    pkgs: &mut Vec<StagedPkg>,
 ) -> Result<Spec, String> {
     let mut queue = vec![Queued {
         prefix: prefix.to_string(),
         row_key: key,
-        mounted_by,
+        declared_by,
         expect: None,
     }];
     let mut root: Option<Spec> = None;
@@ -175,7 +175,7 @@ pub(crate) fn stage_srczip(
         let Queued {
             prefix: at,
             row_key,
-            mounted_by,
+            declared_by,
             expect,
         } = item;
         if let Some(key) = &row_key {
@@ -183,7 +183,7 @@ pub(crate) fn stage_srczip(
                 continue;
             }
         }
-        let (spec, groups) = stage_package(entries, &at, mounted_by, expect, pkgs)?;
+        let (spec, groups) = stage_package(entries, &at, declared_by, expect, pkgs)?;
         if let Some(key) = row_key {
             mounted_row_keys.insert(key);
         }
@@ -194,7 +194,7 @@ pub(crate) fn stage_srczip(
             queue.push(Queued {
                 prefix: group.group_prefix,
                 row_key: Some(group.row_key),
-                mounted_by: Some(spec.clone()),
+                declared_by: Some(spec.clone()),
                 expect: Some(group.expect),
             });
         }
@@ -208,9 +208,9 @@ pub(crate) fn stage_srczip(
 fn stage_package(
     entries: &[(String, Vec<u8>)],
     prefix: &str,
-    mounted_by: Option<Spec>,
+    declared_by: Option<Spec>,
     expect: Option<GroupExpect>,
-    pkgs: &mut Vec<Mounted>,
+    pkgs: &mut Vec<StagedPkg>,
 ) -> Result<(Spec, Vec<PendingGroup>), String> {
     let manifest_key = format!("{prefix}rut.jsonc");
     let manifest_bytes = entries
@@ -273,12 +273,14 @@ fn stage_package(
                 .map(|p| (key.clone(), p.clone()))
         })
         .collect();
-    pkgs.push(Mounted {
+    let mut files = Vec::with_capacity(1 + mods.len());
+    files.push(ModuleSource::root(root_text));
+    files.extend(mods.into_values());
+    pkgs.push(StagedPkg {
         spec: spec.clone(),
-        body: root_text,
-        mods,
+        files,
         manifest,
-        mounted_by,
+        declared_by,
         engine_builtin: false,
     });
     let mut staged = Vec::new();
