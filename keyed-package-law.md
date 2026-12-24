@@ -14,6 +14,21 @@ branch tip (cited `@fim`). Nothing was committed or branched for this plan.
 **This plan removes itself.** The author's order: after its last phase, the
 plan file is deleted (see "The closing act" at the end of Phase 4).
 
+> **STATUS — superseded in part by measurement.** The four read-only surveys
+> ordered after the first draft are in (§Measured facts, at the end of this
+> file). They answer every question Phase 0 deferred, and they invalidate
+> one mechanism: **a template cannot be a keyed op stream with a few
+> deferred ops.** 97 lowering sites in 20 decision kinds need the concrete
+> type argument, and several of them change the *shape* of the code (the
+> branch layout of checked/saturating expansions, capture promotion, merge
+> moves, the loop family, inlining, compile-time folds with dead-arm
+> pruning, async-block frames). Until the author picks a direction
+> (§The open decision), these parts are NOT implementable as written:
+> §Expected behaviour "The keyed ops" and "Templates — how a generic
+> crosses"; law clauses K6 and K7; Phase 0 Tasks B, D, E (now answered);
+> Phases 1 and 2 as scheduled. Everything about keys, local ids, the
+> record, the Linker's numbering and the two graph laws stands.
+
 **Locked decisions** (the author's, answered this session):
 
 | question | decision |
@@ -1107,6 +1122,345 @@ The wasm release lane (`cd integrations/vscode-extension && npm run release
   std's surface does not move; the demo's wasm copy is not refreshed.
 
 ---
+
+## Measured facts (read-only surveys, this session, at `0ab879b3`)
+
+Four surveys read the compiler whole; their load-bearing lines are below.
+Line numbers hold for `crates/` on this branch too (the two commits ahead of
+`main` touch only this file).
+
+### M14 — the surface a new IR must cover
+
+- Expressions the body compiler dispatches on — the 25 `ExprRef` variants
+  (`crates/rut-ast/src/ast/expr/mod.rs`): Block Lit Path Self Call Method
+  Field Index Assert Unary Binary Assign Lambda FStr Record Tuple ArrayLit
+  ArrayRepeat WhenExpr If Await AsyncBlock Typeid Cast Error.
+- Statements — the 11 arms of `compile_stmt`
+  (`crates/rut-compiler/src/pkg/body/stmt.rs`): Let If While ForOf ForC
+  Return When Break Continue Expr Error.
+- Size of `pkg/body/`: 23,657 lines — top level 11,514, `call/` 6,571,
+  `asyncfn/` 3,227, `opt/` 1,770, `intrinsic/` 575; 57 files.
+
+### M1 — the deferral table (the closed set of decisions that need the concrete `T`)
+
+**The placeholder.** `Types::param_placeholder` mints one `Param` row per
+(declaration, parameter) (`pkg/state/types.rs:65-83`). `Param` has no arm of
+its own anywhere and falls into the catch-alls: `repr_of(#T) = Ref`,
+`is_ref(#T) = true`, `elem_of → Plain(Ref)`, `eq_law_of → Ref`
+(`crates/rut-ir/src/types/table.rs:65-96`, `types/eq.rs:51-62`). So today's
+placeholder compile lowers a `T`-typed move to `MovRef`
+(`pkg/body/code.rs:226-227`) and everything else on a bare `#T` to a
+`ConstRaw { 0 }` stub through `defer_value` (`pkg/body/widen.rs:34-38`). A
+member call on `#T` becomes a direct `Call` to a bodyless stub
+(`mint_member_stub`, `pkg/sink.rs:278-303`; lanes `pkg/body/call/placeholder.rs:76,178,219`,
+`call/trait_static.rs:83`); a generic callee whose arguments mention a
+parameter gets a keyless slot (`reserve_scratch`, `pkg/sink.rs:202-220`;
+`body/member.rs:64`, `call/foreign_generic.rs:196`,
+`call/trait_static.rs:495`, `call/foreign_struct.rs:358`).
+
+**What the placeholder compile bakes wrong** (why that code is not a
+template): capture promotion is always on for an assigned, captured `T`
+local, and it changes the lambda's parameter list
+(`pkg/body/capture.rs:103-108`); an unsuffixed literal in a `T` position
+becomes `i32` (`body/lit.rs:255`); an else-arm merge move is emitted only
+when the arm types agree, which a placeholder pair never is
+(`body/block.rs:209`, `:385`); `for (x of t)` with `t: #T` is assumed to be
+an array of `#T` (`body/loop.rs:288-291`); a lambda in a `#T` position gets
+no parameter hints (`body/closure.rs:16-19`, `:30-34`); a union-bound
+member's return is the first member's (`call/placeholder.rs:136-168`); an
+intrinsic host thunk's signature is keyed by name only
+(`body/intrinsic/api.rs:135-149`).
+
+**The closed set.** `in` = the type facts needed; `out` = what is picked.
+
+| # | decision | in | out | sites |
+|---|---|---|---|---|
+| K1 | move kind | `repr_of(T)` | `Mov` ∣ `MovRef` | `body/code.rs:226` ← `block.rs:85,161,210,233,324,386,409,423`, `fn_scope.rs:390,421`, `when.rs:107,138`, `stmt.rs:295`, `call/inline.rs:515` |
+| K2 | field-slot repr | `repr_of(field ty)` | `GetF/SetF.repr` | `body/tyenv.rs:312`, `assign.rs:116,620,632,655`, `call/field.rs:59`, `path.rs:294`, `block.rs:519`, `loop.rs:394`, `fn_scope.rs:383,410`, `asyncfn/block.rs:323` |
+| K3 | element repr | `elem_of(elem)` | `ArrGet/ArrSet.repr` | `body/slice.rs:145,217`, `lit.rs:149` |
+| K4 | `==` law | `eq_law_of` | `EqI` ∣ `EqF` ∣ `StrCmp` ∣ `ArrayCmp` ∣ `RefEq` ∣ `OptCmp` ∣ chain | `body/ops.rs:25-32`, `:263-317`, `when.rs:321-323` |
+| K5 | numeric family, width, signedness | `Prim(p)` | the `*I`/`*F` families, `Conv`, const bits, **the branch layout of checked/saturating expansions**, the float `Nat` | `body/ops.rs:321-422`, `assign.rs:675-754`, `expr.rs:459-471`, `:514-546`, `intrinsic.rs:83-478`, `call/builtin.rs:518-572` |
+| K6 | literal typing | the expected type | register type, `ConstRaw.bits` | `body/lit.rs:220-313` |
+| K7 | type-id operands | the substituted type, maybe a fresh row | `ty:` on the 13 carriers, `ConstVal::TypeId`, capture-cell rows | `body/expr.rs:58,254,315`, `code.rs:206`, `lit.rs:71,119`, `record.rs:203,374,426`, `assign.rs:438,499`, `call/builtin.rs:71,195`, `call/static.rs:248`, `loop.rs:272,330`, `intrinsic.rs:467`, `call/path.rs:379,424`, `call/foreign.rs:210`, `fn_scope.rs:272,355`, `capture.rs:125`, `intrinsic/api.rs:178,258`, `asyncfn/block.rs:315` |
+| K8 | call target | the concrete receiver and args | the callee's key: a member instantiation, a generic per args, a lambda per enclosing substitution, an engine mint per answer type | `call/placeholder.rs:76,178,219`, `call/trait_static.rs:83,196,495`, `member.rs:64,78`, `call/method.rs:357`, `call/free.rs:303`, `call/inline.rs:347`, `call/static.rs:640,810`, `call/foreign_generic.rs:196`, `call/foreign_struct.rs:358`, `closure.rs:126`, `call/foreign.rs:112,135`, `intrinsic/api.rs:139` |
+| K9 | dispatch form by receiver kind | `kind(T)`, intrinsic, carried, instantiated | intrinsic inline ∣ builtin `CallNat` ∣ sequence ∣ inherent `Call` ∣ `CallI` ∣ `CallFn` ∣ refuse | `call/method.rs:49-142`, `call/dispatch.rs:35,69`, `call/builtin.rs:108-116`, `slice.rs:49-65`, `expr.rs:355,398`, `loop.rs:266,286`, `intrinsic.rs:115` |
+| K10 | devirtualization | a binding's single origin and the member on it | direct `Call` ∣ `CallI` | `call/trait_static.rs:596-702`; origins at `stmt.rs:121-136`, `assign.rs:243-250`, `call/free.rs:257-270` |
+| K11 | emit or not on a head | `kind(T)` | an op ∣ nothing | `call/field.rs:32`, `path.rs:247`, `assign.rs:73,124,314,537`, `expr.rs:346,440,509`, `call/dispatch.rs:27,61`, `tyenv.rs:327`, `ops.rs:330,366,399`, `assign.rs:730`, `when.rs:299`, `loop.rs:373`, `fstr.rs:143` |
+| K12 | compile-time folds on type identity | the substituted types | `ConstRaw` and a pruned arm ∣ a runtime compare | `ops.rs:246-262`, `call/path.rs:17-49`, `call/qualified.rs:222`; consumed `block.rs:125,275`, `stmt.rs:230` |
+| K13 | capture promotion | `is_ref(ty)` ∩ the captured ∩ the assigned sets | a cell-backed binding ∣ a plain register | `capture.rs:103-108`, `fn_scope.rs:264-307`, `:346-365`, `closure.rs:74-101` |
+| K14 | merge shape | whether the arm types agree | the merge move ∣ none | `block.rs:209`, `:385` |
+| K15 | loop family | `slice_info` ∣ `Map` | map ∣ str ∣ bytes ∣ array loop | `loop.rs:266-370` |
+| K16 | inlining | callee kinds, flags, size, "compiles clean" | a spliced body ∣ `Call` | `call/inline.rs:431-455` (methods are off, `:382-408`) |
+| K17 | optimizer rewrites | op variants, baked reprs, the disposal set | elide ∣ fuse ∣ `OptValue→OptRaw` ∣ SROA | `opt/peephole.rs:111`, `opt/copy_fwd.rs:58`, `opt/fuse.rs:72-94`, `opt/prim.rs:79-171`, `opt/sroa.rs:146,171,373,486` |
+| K18 | async-block frame | the captured locals' substituted types | frame fields, park-spill, release | `asyncfn/block.rs:161`, `:315-351`, `asyncfn/weave.rs:675-706`, `:735-775`, `:849-858` |
+| K19 | releases | `is_ref` of every register type | derived by `Program::finish` — `regs` must be substituted first | `crates/rut-ir/src/program/finish.rs:18-55` |
+| K20 | verdicts to re-run | the concrete types | equal-width, formattable, when-exhaustive, arm agreement, for-of destructure, map key, union capability, intrinsic literal ban, bound admission | `ops.rs:213`, `fstr.rs:178`, `when.rs:236`, `block.rs:191,366`, `loop.rs:128`, `call/static.rs:196`, `call/field.rs:209`, `record.rs:59`, `widen.rs:64,152`, `call/free.rs:196` |
+
+**Counts.** 128 sites: 97 DEFERRED (a bare head 35, a call target or origin
+15, a nested operand 12, a type-id operand 10, a structural change 10, a
+fold 8, a verdict 7), 14 template-time (field indices, `Fn`-typed calls,
+interface slots under a bound, the for-of loop var), 12 with no parameter
+reachable (async fns and methods, host rows, codec, str/bytes members).
+
+**Not verified by the survey:** whether an exported generic `async fn`
+reaches `roots::templates` (no `is_async` filter at `pkg/roots.rs:222-233`);
+what an `async { }` block inside a generic body does today (its weave builds
+an empty substitution, `asyncfn/weave.rs:497`); whether a type argument may
+be `?T`, `nil` or an interface object.
+
+### M2 — where a type row enters, and how it is keyed
+
+- Two doors append rows and they are the compiler's only callers of the
+  table's: `Types::intern_row` (dedups on `(name.id, inst, kind)`,
+  `crates/rut-ir/src/types/table.rs:103-110`) and `Types::push_row` (never,
+  `:116-119`), both at `pkg/state/mod.rs:518-532`. A third door patches in
+  place and bypasses both: `Types::row_mut` (`pkg/state/mod.rs:508-510`).
+  **A key is recorded at exactly these three doors.**
+- `intern_row` sites: `pkg/state/composing.rs:112,129,149,159,186,215`
+  (`[T]`, map, fn type, interface object, non-crossing `?T`, tuple);
+  `pkg/resolve/inst.rs:288` (the check's scratch instantiation), `:355`
+  (a generic instantiation, `{ name: "X<..>", inst: Some { base, args },
+  Struct { fields: [] } }`, fields patched at `:419`);
+  `pkg/declare/collect.rs:496` (a declared enum, whole), `:542` (a declared
+  struct, an EMPTY placeholder, fields patched at `:645` for the generic
+  template and `:691` for a plain one);
+  `pkg/body/call/trait_static.rs:394` (`respell_self`, keeps name and inst).
+- `push_row` sites — all package-private rows: the `Param` row
+  (`pkg/state/types.rs:76`, memo `param_rows`); the await shell
+  (`pkg/resolve/ty.rs:185`, memo `future_frames`); async frames and
+  checkpoint enums (`asyncfn/start.rs:149,171`, `asyncfn/mint.rs:399,434`,
+  `asyncfn/engine.rs:34,58,466,481`, `asyncfn/host.rs:127`); capture cells
+  (`body/capture.rs:125`, no memo, a per-capsule counter).
+- A crossing `?T` mints no row: it answers a boot row through `opt_row`
+  (`crates/rut-ir/src/types/boot.rs:151-161`).
+
+### M3 — declared types across packages are inconsistent today
+
+A struct is interned with empty fields and patched afterwards, so two
+packages that each declare `struct Pair { a: i32 }` get two rows with equal
+`(name.id, inst, kind)` — the second placeholder misses against the first
+package's patched row — while a field-less `struct Pair {}`, every
+same-member enum, and a field-less generic share one row. Name-keyed reads
+(`TypeTable::id_of_name`) answer the first. No test pins either outcome;
+the only same-name gate is intra-package (`pkg/scope/names.rs:179-205`).
+A key per declaration makes every declared type one row per declaration.
+
+### M4 — the type asks: the consumer can lay the row from data
+
+- The two asks — `pkg/resolve/inst.rs:216` (a foreign generic) and
+  `pkg/resolve/ty.rs:217` (`Future<T>`) — reach `Emitter::instantiate`
+  (`graph/emit.rs:72-122`), which runs `instantiate_local`
+  (`pkg/resolve/inst.rs:323-430`) in the owner's parked scope. That reads:
+  `scope.find_data`, the declaration's file, `decl.ty` as `inst.base`,
+  `decl.generics`, `decl.impls` substituted then `record_impl`,
+  `decl.requires` → `admit_bounds` (`:385`), and the AST's field list — each
+  field's type re-resolved plus its name, visibility, const and static flags
+  (`:386-413`) — and the hidden field for an intrinsic linkage (`:415`).
+- **The tree already lays such a row without the owner**:
+  `scratch_foreign_inst` (`pkg/resolve/inst.rs:249-316`) reads the template
+  row's fields, builds the environment with `carried_subst_env`
+  (`pkg/state/types.rs:188-212`), substitutes each field with
+  `subst_template_ty` (`inst.rs:599-697`) and interns.
+- **What the data must therefore carry for a declared type:** the fields
+  under placeholders (name, visibility, const, and a type whose leaves are
+  parameter positions); the parameters in order; linkage and the capability
+  key; the `implements` list as interface expressions plus each interface's
+  own record; the `requires` bounds (not exported today); the inherent
+  members' signatures (`ExportedMethod`, `crates/rut-ir/src/program/exports.rs:159-180`).
+- A latent gap, not verified: after an ask succeeds, the block that would
+  run `record_intrinsic` and `check_map_field_keys` (`pkg/resolve/inst.rs:224-236`)
+  looks unreachable, because the owner's path has already marked the row
+  routed (`routed`, `pkg/state/mod.rs:495-497`).
+
+### M5 — what binding reads, and how types cross today
+
+- Nothing is carried or re-spelled: `LinkedDep::ty_of` returns the row id
+  verbatim (`pkg/bind.rs:139-141`); the "the link rebases it" comments are
+  stale (`:947-949`, `:984-985`).
+- Lanes and the fields each reads: interfaces (`:211-268`: name id,
+  descriptor id, generics), functions (`:313-426`: every `ExportedFn`
+  field), generic functions (`:432-496`: every field), constants
+  (`:509-536`), types (`:540-696`: name id, module, row, impls, is_generic,
+  params, owner, gated, linkage — plus two reads of the shared table for
+  enum members and interface ids), inherents (`:707-744`), dep modules
+  (`:756-909`).
+- The binding rows (`pkg/scope/foreigns.rs`): `ForeignFn { name, func: u32,
+  params, ret, is_async, host, type_params, is_intrinsic }` (`:488-503`),
+  `ForeignGenericFn { name, owner, params, args, ret }` (`:563-570`),
+  `ForeignGeneric { owner, params, template: TypeId }` (`:473-483`),
+  `ForeignIface { id: u32, generics }` (`:537-541`), `ForeignInherent {
+  target: TypeId, methods: Vec<ExportedMethod>, is_intrinsic }`
+  (`:550-559`), `DepMod` (`:511-530`).
+
+### M6 — interfaces, slots, and the dispatch rows
+
+- A descriptor enters through `push_iface` (id = `ifaces.len()`,
+  `pkg/state/mod.rs:332-336`) from five sites: a declared non-generic
+  interface (`pkg/declare/collect.rs:770`, filled at `:882`), a local
+  generic instantiation (`pkg/resolve/inst.rs:113`), a substituted one
+  (`:551`), a foreign one (`pkg/resolve/ty.rs:78`), and the engine's
+  `Future<elem>` (`ty.rs:146`). Keys: `iface_inst` on `(base descriptor id,
+  args)` (`state/mod.rs:66`), with the reserved bases `IFACE_DECL_BASE` and
+  `FUTURE_BASE` (`:52-53`).
+- **A slot is a position in the final table** — a running sum of method
+  counts (`iface_slot`, `pkg/state/types.rs:1374-1385`) — baked at body
+  compile time into `Op::CallI { slot }` (`call/trait_static.rs:570`,
+  `asyncfn/await.rs:140`) and the fills (`pkg/mono.rs:211`,
+  `asyncfn/mint.rs:447-453`, `asyncfn/engine.rs:76-78,512-515`,
+  `asyncfn/host.rs:136-138`). It is correct for an early package only
+  because the one descriptor table is append-only and method counts are
+  fixed before any body compiles; nothing asserts that.
+- Dispatch rows: `record_impl` (`state/mod.rs:471-486`), `fill_vtable`
+  (`:551-561`; written at `pkg/mono.rs:280,293`), `set_disposal`
+  (`:565-571`; `pkg/mono.rs:322`), `set_yield_slots` (`:597-599`; from the
+  mint's drain at `graph/emit.rs:563`), and the mint registry's records
+  (`asyncfn/mint.rs:321-373`, `:446-456`).
+
+### M7 — how the program is assembled, and what the VM relies on
+
+- `Emitter::finish` (`graph/emit.rs:536-658`), in order: grow every
+  vtable row to the total slot count (`:554-555`); sort and dedup the
+  declared pairs (`:558`); drain the mint registry into async rows and
+  yield rows (`:561-563`); derive the slot table (`:564`); move the tables
+  out (`:566`); build `Program` (`:567-586`); the declared-fill check
+  (`:593-636`); `unsettled_id` (`:641`); `Program::finish()` (`:653`).
+- `Program::finish` (`crates/rut-ir/src/program/finish.rs:18-64`) derives
+  four tables from the rows and the bodies and requires both final.
+- **Boot ids are load-bearing**: the VM compares program type ids with the
+  boot constants throughout (`crates/rut-vm/src/heap/map.rs:60-76`,
+  `engine/vm.rs:193,217`, `engine/threaded/map.rs:25,50`,
+  `host/handler.rs:94-227`, `host/ret.rs:175-362`, …).
+- **Names are load-bearing**: the VM finds rows by name id
+  (`engine/disposal.rs:52`, `host/reflect/value.rs:12-53`). The session's
+  one interner stays.
+- The VM reads a vtable row by direct index and panics on a hole
+  (`engine/threaded/call.rs:174`); `type_impls` is binary-searched and must
+  stay sorted (`host/reflect/value.rs:382-385`).
+- `compile_bytes.rs` pins function order, count, register type ids and op
+  operands (`:346-411`); it does not print the type table, vtables,
+  interfaces, constants or offers.
+
+### M8 — `Op` and its hand-written lists
+
+- `#[derive(Clone, Debug, PartialEq)]`, no `repr`; 74 real variants (73
+  with named fields and a bare `LoopHead`) plus the `Pad` pin; a 24-byte
+  size assertion (`crates/rut-ir/src/ops/op.rs:5-7`, `:502`, `:510-513`,
+  `:553`).
+- Per-variant hand-written sites: the enum; `op_table!`'s 74 tag rows,
+  which spell `Op::` patterns (`ops/table.rs:28-101`); `Op::map_type_ids`
+  (`program/walk.rs:121-259`); `argv_span` (`op.rs:521-546`);
+  `def_use`/`dst_slot`/`replace_reads` (`pkg/body/opt/def_use.rs`);
+  the dump printer (`dump.rs:44-289`). Id-bearing operands are
+  distinguished only by field name: `func`, `slot`, `k`, `argv_off`,
+  `table_off`, `field` and `member` are all `u32`.
+- No `const` or `static` of `Op`, no encoding of ops, and the VM dispatches
+  on tags, never on `KOp`. `#[allow(dead_code)]` is refused under
+  `crates/rut-compiler/src` (`tests/capsule_gate.rs:176`).
+
+### M9 — the emitter and the optimizer
+
+- `Code` (`pkg/body/code.rs:72-99`): a typed register file, an op buffer
+  that only `emit` touches (`:74`, `:243-253`), one span per op
+  (`:244-246`), deduplicated argument pools, a label table with fixups,
+  frame-slot fixups, and two peephole tails.
+- `finish` (`:361-419`): resolve labels → SROA → peephole (copy-forward,
+  fuse, primitive-opt) → resolve positions through the package's own files
+  → `FuncCode` → place. The passes read laid rows and baked reprs; none
+  reads a call target, a slot, a constant index or a field index. They run
+  on every body, the placeholder compile included.
+- 286 `emit(` sites in 41 files.
+
+### M10 — the sink, and how a call gets its target
+
+- A body's id: `ensure_inst` (`pkg/mono.rs:21-64`) reserves a slot, queues
+  the body, and writes the body index for a declared body. `drain`
+  (`:113-153`) compiles the queue.
+- A local call: `ensure_inst(FnKey::Free | Method)` → `Op::Call { func }`
+  (`call/free.rs:298-319`, `call/trait_static.rs:190-214`).
+- A foreign call: `ForeignFn.func`, read straight into `Op::Call`
+  (`call/foreign.rs:238-246`, `call/qualified.rs:320-328`) or
+  `MakeClosure` (`body/fn_value.rs:452`).
+- A generic callee: a placeholder argument → `reserve_scratch`; otherwise
+  the ask (`call/foreign_generic.rs:189-222`,
+  `call/foreign_struct.rs:341-374`).
+- An interface call: the slot from `iface_slot` → `Op::CallI`
+  (`call/trait_static.rs:569-577`).
+
+### M11 — lambdas, the compiler, substitution
+
+- **Lambdas are legal inside generic functions** and compile once per
+  enclosing substitution: `Inst { key: FnKey::Lambda, subst: env.subst() }`
+  (`body/closure.rs:115-145`; `pkg/sink.rs:41-56`). The doc at
+  `pkg/state/mono.rs:15-16` saying otherwise is stale.
+- `FnCompiler` (`body/mod.rs:62-109`): twelve fields; `compile` sets the
+  substitution into `TyEnv` (`body/compile.rs:277-312`) and finishes through
+  `Code::finish` (`:451`).
+- Substitution is by name: `resolve_leaf` looks the environment up by name
+  id and falls to the declaration's `#<name>` row (`pkg/state/types.rs:685-689`).
+
+### M12 — spans, host thunks, stubs
+
+- `spans` has one writer (`pkg/body/code.rs:244-246`) and one reader, the
+  package's own `finish`, which turns each into a line and column
+  (`:391-404`). The VM reads only `pos` (`crates/rut-vm/src/engine/trace.rs:96-102`).
+  **No reader needs a function's package.**
+- A declared host row's thunk is keyed by its registration string and
+  referenced across packages through `ExportedFn.fid` → `ForeignFn.func`
+  (`pkg/host.rs:365-387`, `pkg/bind.rs:802-811`). Host-async families,
+  engine yield pairs and `__select*` are minted at the consumer's call
+  (`asyncfn/host.rs:79-214`, `asyncfn/engine.rs:84-247`,
+  `call/foreign.rs:59-70`). A start wrapper is appended by its exporter
+  (`asyncfn/start.rs:58-115`). Intrinsic stubs are engine-only
+  (`body/compile.rs:139-185`).
+
+### M13 — pins that move with any of the directions
+
+`compile_bytes.rs` (nine digests); `emit_instantiation.rs:183,212,262,380,428`
+(order); `final_id_falsifiers.rs:125,177,222`;
+`param_trait_impls.rs:215-232`; `std_cdn_laws.rs:275`;
+`source_pack.rs:186`; `intent_api.rs:60,113`; `crates/rut-ir/tests/type_sites.rs`;
+`crates/rut-compiler/tests/parsed_once.rs:369-408` (per-package `spans.1`).
+
+---
+
+## The open decision
+
+The deferral table (M1) is the fact that decides the shape of the rest.
+
+**Typechecking never needs the concrete `T`; lowering always does.** A bare
+`T` has no methods and a bound is admission-only, so a generic body is
+checked once, against its bounds. All 20 kinds above are decisions about
+*code*: which op, which operand, whether to emit, which shape. So the IR a
+package answers cannot be "VM ops with keys" if it is to carry a generic.
+It has to sit one level higher — **a typed IR** the typechecker produces,
+in which none of those decisions are made — and one pass must make them:
+**lowering**. That is what "introduce a new IR" costs: the body compiler's
+fused walk (M14: 23,657 lines, 36 forms) is split into *typecheck → typed
+IR* and *lower → ops*, and the emission half moves into the lowering pass.
+
+Three directions remain inside the author's decisions (local ids over keys;
+data only at link; every consumer records its instantiations; the Linker
+dedups):
+
+| | **L — lower at link** | **S — lower in the compile** | **O — the owner compiles** |
+|---|---|---|---|
+| what the data holds | typed IR only | keyed ops for concrete bodies, typed IR for templates | keyed ops only |
+| a consumer's specialization | substitution, nothing else | substitution + lowering | nothing — it records an ask |
+| the Linker | numbers, lowers every body (registers, optimizer, async weave, engine mints, inlining), assembles, proves | numbers and translates keyed ops | numbers and translates keyed ops |
+| the body compiler | split (typed IR + lowering) | split (typed IR + lowering) | unchanged |
+| where a `T`-dependent error surfaces | at link | in the compile that meets it | in the owner, as today |
+| order of compiles | dependencies first | dependencies first | declarations first, bodies last |
+| new IR | one | two tiers | keyed ops |
+| size | the split, plus the Linker | the split, plus two tiers | the smallest |
+
+**L** is the author's own sentence taken literally — the Linker translates
+the IR into the final IR — and it has one representation and one lowering.
+**S** keeps diagnostics inside compiles at the price of two tiers. **O**
+needs no split at all, but a package's data then depends on who consumes
+it, which the author declined.
+
+The phases below this point are written for the superseded mechanism and
+will be rescheduled once the author chooses.
 
 ## Pre-flight audit
 
