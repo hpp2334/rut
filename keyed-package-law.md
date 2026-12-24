@@ -1,47 +1,30 @@
-# The keyed-package law — a package compiles alone into keyed IR (local ids over keys), the Linker alone mints program ids, and generics cross as templates
+# The keyed-package law — a package compiles alone into keyed data (local ids over keys), generics cross as typed IR, and the Linker alone mints program ids
 
 A proposal. At plan time `main` is `0ab879b3` (tree clean). **The base is
 `main` plus the file-is-the-module law landed** — the branch
 `origin/batch-plan-impl/the-file-is-the-module` (tip `7d4c6c5a`, based on
-`4e9645d9`; it does not yet contain `0ab879b3`). Every line number for the
-compiler's internals is at `0ab879b3`, read this session — directly, or
-through three read-only survey passes; entries marked *(survey)* were read
-by a pass and are re-read by Phase 0 before any code moves. Every name of
-the import vocabulary is the landed spelling, cited from the landing plan
-(`~/.opencode/plan/the-file-is-the-module.md`, cited `fim:LINE`) or the
-branch tip (cited `@fim`). Nothing was committed or branched for this plan.
-
-**This plan removes itself.** The author's order: after its last phase, the
-plan file is deleted (see "The closing act" at the end of Phase 4).
-
-> **STATUS — superseded in part by measurement.** The four read-only surveys
-> ordered after the first draft are in (§Measured facts, at the end of this
-> file). They answer every question Phase 0 deferred, and they invalidate
-> one mechanism: **a template cannot be a keyed op stream with a few
-> deferred ops.** 97 lowering sites in 20 decision kinds need the concrete
-> type argument, and several of them change the *shape* of the code (the
-> branch layout of checked/saturating expansions, capture promotion, merge
-> moves, the loop family, inlining, compile-time folds with dead-arm
-> pruning, async-block frames). Until the author picks a direction
-> (§The open decision), these parts are NOT implementable as written:
-> §Expected behaviour "The keyed ops" and "Templates — how a generic
-> crosses"; law clauses K6 and K7; Phase 0 Tasks B, D, E (now answered);
-> Phases 1 and 2 as scheduled. Everything about keys, local ids, the
-> record, the Linker's numbering and the two graph laws stands.
+`4e9645d9`; it does not yet contain `0ab879b3`). Every line number is at
+`0ab879b3`, read this session — directly, or through seven read-only
+survey passes whose load-bearing citations are folded into §Ground truth
+and §Measured facts; Phase 0 re-reads them on the real base. Names of the
+import vocabulary are the landed spelling, cited from the landing plan
+(`~/.opencode/plan/the-file-is-the-module.md`, `fim:LINE`) or the branch tip
+(`@fim`). Nothing was committed for this plan beyond this file.
 
 **Locked decisions** (the author's, answered this session):
 
 | question | decision |
 |---|---|
 | where a dependency's generic body compiles | in **every consumer that meets it**; the consumer records it under `instantiations`; the Linker keeps one body per key |
-| how the consumer gets the body | **a new IR**: the owner's data carries the generic as a template; the link phase reads **no source and no AST** |
-| what the new IR covers | **all of `PkgCompiledData`**, not only generics; the Linker translates it into the VM's IR |
-| ids inside `PkgCompiledData` | **local ids**, each referencing a **key stored once** in a table (fast compares, small data) |
+| how the consumer gets the body | the owner's data carries the generic as **typed IR**; the link phase reads **no source and no AST** |
+| where code shape is decided | **S — in the compile.** Concrete bodies are lowered inside their package's compile and stored as code over the package's own tables; a consumer lowers its specialization the same way; the Linker only renumbers |
+| ids inside `PkgCompiledData` | **local ids**, each referencing a **key stored once** in a table |
 | file import cycles | **rejected** (reverses the landing plan's law L5) |
 | what "serializable" means | **self-contained data**; interned names may stay session-global `IdentId`s |
 | PkgGraph edges | **manifest-driven**: every `deps` row is an edge, every declared dependency is a node |
 
----
+**This plan removes itself.** The author's order: after its last phase, the
+plan file is deleted (see "The closing act" at the end of the last phase).
 
 ## Goal
 
@@ -92,8 +75,8 @@ compiler happens once, in the Linker, from keys. The final-id plan itself
 named this as the shape a future scheme must take — "private rows plus one
 deterministic renumbering" (`an-id-is-final-at-its-mint.md:1256-1257`).
 
-**The new law in one line.** *A package compiles alone into keyed IR — local
-ids over keys — and the Linker alone mints program ids.*
+**The new law in one line.** *A package compiles alone into keyed data —
+local ids over keys — and the Linker alone mints program ids.*
 
 ---
 
@@ -218,7 +201,8 @@ How many op choices read a type (at `0ab879b3`, under `pkg/`):
 `elem_of(` 5, `wrap_arith(` 2, `law_of(` 2, `eq_law_of(` 2; `TyKind::`
 appears 148 times under `pkg/body` (IfaceObj 26, Struct 19, Prim 18,
 AsyncFrame 16, Opt 14, Enum 12, Array 10, Map 8, Fn 8). Not every one is an
-emission site — separating them is Phase 0's deliverable.
+emission site; §Measured M1 separates them into the twenty decisions a
+lowering pass makes.
 
 ### 7. Data flow — today
 
@@ -235,6 +219,18 @@ use/import sites → ProgramGraph::collect (Head verdicts) → gate
 
 ## Expected behaviour
 
+### The three representations
+
+| representation | what it is | who makes it | who reads it |
+|---|---|---|---|
+| **typed IR** | a tree: every node typed, every reference a key, **no op** | the typecheck half of the body compiler | the lowering pass |
+| **code over local tables** | an ordinary `FuncCode` whose `TypeId`s index the package's own type table and whose fids index the package's own body table | the lowering pass, inside a compile | the package's own data; then the Linker |
+| **the `Program`** | the VM's IR: every id a program id | the Linker | the VM |
+
+A concrete body never needs the typed IR to outlive its compile: it is
+typechecked, lowered at once, and stored as code. Only a generic keeps the
+typed IR, because its shape cannot be decided until the arguments are known.
+
 ### The two phases
 
 ```text
@@ -243,7 +239,7 @@ Compiler::compile(root):
   gate(graph)                                   every parse panel + every unresolved import, at once
   for node in graph, topological order:         dependencies first
       data[node] = pkg::compile(node.pkg, world = the data compiled so far, names)
-  Program = Linker::link(graph, data, root)     the ONLY place an id is minted
+  Program = Linker::link(graph, data, root)     the ONLY place a program id is minted
 ```
 
 `pkg::compile` is a function: source in, the dependencies' data in, one
@@ -259,18 +255,22 @@ pub(crate) struct DeclId(pub u32);          // the declaration node's slot index
 pub(crate) enum TypeKey {
     Boot(TypeId),                                    // a boot row; its id is fixed in every table
     Decl { decl: DeclKey, args: Vec<TypeKey> },      // a declared struct/enum, instantiated
-    Iface { decl: DeclKey, args: Vec<TypeKey> },     // an interface descriptor
     Array(Box<TypeKey>), Opt(Box<TypeKey>), Map(Box<TypeKey>, Box<TypeKey>),
     Tuple(Vec<TypeKey>), Fn { params: Vec<TypeKey>, ret: Box<TypeKey> },
     Param { decl: DeclKey, param: IdentId },         // a generic parameter's own row — inside its declaration only
 }
-pub(crate) struct BodyKey { pub decl: DeclKey, pub args: Vec<TypeKey>, pub origins: Vec<TypeKey> }
+pub(crate) struct IfaceKey { pub decl: DeclKey, pub args: Vec<TypeKey> }
+pub(crate) enum BodyKey {
+    Decl { decl: DeclKey, args: Vec<TypeKey>, origins: Vec<TypeKey> },   // a fn, a method, a lambda, an instantiation
+    Start(DeclKey),                          // an exported async fn's start wrapper
+    Host(Box<str>),                          // a host thunk, by registration string
+}
 ```
 
-`DeclKey` is the triple `InPkg<T>` already carries (`filed.rs:52-58`),
-`BodyKey` is `InstKey` (`pkg/state/mono.rs:63-67`) with keys for ids. The
-author's `(Spec, ModuleId, …)` is `DeclKey`; a type's key is that, plus its
-arguments.
+`DeclKey` is the triple `InPkg<T>` carries today (`filed.rs:52-58`);
+`BodyKey::Decl` is `InstKey` (`pkg/state/mono.rs:63-67`) with keys for ids.
+A type's key is its declaration plus its arguments; a shape's key is the
+shape.
 
 ### Local ids — the data's only references
 
@@ -292,83 +292,171 @@ key, once per table entry, in the Linker.
 pub(crate) struct PkgCompiledData {
     pub spec: Spec,
     pub modules: Vec<ModuleRow>,              // ModuleId -> { key: the key path, record }
-    pub decls: Vec<DeclEntry>,                // LocalDecl -> kind, name, vis, signature, generics, impls — PUBLIC AND PRIVATE
-    pub types: Vec<TypeEntry>,                // LocalTy  -> what the id denotes: Boot | Key(TypeKey) | Own(the row verbatim)
-    pub ifaces: Vec<IfaceEntry>,              // LocalIface -> key + methods (signatures in LocalTy)
-    pub bodies: Vec<BodyEntry>,               // LocalFn  -> Defined(KFunc) | Extern(BodyKey)
-    pub instantiations: Vec<Instantiation>,   // the bodies this package SPECIALIZED from a dependency's template
-    pub templates: Vec<Template>,             // the generics this package EXPORTS
+    pub decls: Vec<DeclEntry>,                // LocalDecl -> a declaration, public or private, and its key
+    pub types: Vec<TypeEntry>,                // LocalTy  -> { key, row } — the row AS THIS PACKAGE LAID IT
+    pub ifaces: Vec<IfaceEntry>,              // LocalIface -> { key, descriptor }
+    pub bodies: Vec<BodyEntry>,               // LocalFn  -> code over local ids, or a reference to code elsewhere
+    pub instantiations: Vec<Instantiation>,   // what this package specialized from a template
+    pub templates: Vec<Template>,             // the generics this package EXPORTS — typed IR
     pub consts: Vec<ConstVal>,
     pub offers: Vec<(Name, LocalFn)>,
     pub type_impls: Vec<(LocalTy, LocalIface)>,
-    pub dispatch: DispatchRows,               // vtable rows, disposal, yield slots, async rows — keyed
+    pub dispatch: DispatchRows,               // vtable rows, disposal, yield slots, async rows
     pub host_rows: Vec<HostRowRecord>,
 }
 
+pub(crate) struct TypeEntry { pub key: TypeKey, pub row: RutType }   // RutType's ids are this package's
+pub(crate) enum BodyEntry { Defined(FuncCode), Extern(BodyKey) }     // FuncCode's ids are this package's
+
 /// the author's shape: a generic's key and its arguments' keys, each referenced by local id
 pub(crate) struct Instantiation { pub generic: LocalDecl, pub arguments: Vec<LocalTy>, pub body: LocalFn }
+
+pub(crate) struct Template {
+    pub decl: LocalDecl,                      // the generic this is the body of
+    pub params: Vec<IdentId>,                 // in order
+    pub ir: TypedIr,                          // typed IR over the parameters
+}
 ```
 
-A type's **structure** is not copied between packages: it lives with the
-declaration that owns it (`decls`, for a `Decl`/`Iface` key), in the key
-itself (a shape), or verbatim in the one package that minted it (`Own`: a
-capture cell, an async frame, a checkpoint enum — rows that never cross).
+- **A type's row is stored as the package laid it.** A dependency's type is
+  never re-derived by the Linker: the first package that shows a key
+  supplies the program's row. A declared type's structure lives with the
+  declaration that owns it, and `place` (below) is how another package
+  obtains a row from it.
+- **`Extern` is a reference, not a copy.** `app` calling `len` records one
+  line: "the body with this key". `len` is compiled exactly once, in
+  `greet`.
+- **A template is typed IR.** It carries no ops, so nothing in it was
+  decided for a particular `T`.
 
-### The keyed ops
+### The typed IR
 
-`KOp` is the VM's `Op` with its id operands re-spelled, plus a closed set of
-**deferred** ops that appear only inside a `Template`:
+The body compiler's walk is fused typecheck + emit (`pkg/body/mod.rs:1-6`).
+It is split in two halves that share one intermediate:
 
-| VM operand | keyed spelling |
-|---|---|
-| a `TypeId` (the 13 carriers) | `LocalTy` |
-| `Call.func`, `MakeClosure.func` | `LocalFn` |
-| `CallI.slot` | `{ iface: LocalIface, method: u16 }` |
-| `Const.k` | a local const index |
-| everything else (`Reg`, `Label`, `Nat`, field and member indices, `Repr`/`PrimTy`/`OptLaw`) | unchanged |
+```text
+typecheck half (the walk, emission removed) ──▶ typed IR ──▶ lowering half ──▶ code over local tables
+```
 
-`lower_op: fn(&KOp, &Numbering) -> Op` is total — no wildcard arm — so a new
-`KOp` cannot ship without its lowering rule.
+**Rules of the typed IR:**
+
+- **T1 — typed, keyed, op-free.** Every node carries its type as a key
+  expression and every reference as a key. No node holds an `Op`, a
+  register or a label.
+- **T2 — keyed from birth.** A node's type is recorded as a key the moment
+  inference fixes it (through `Keys`, below). The same text serves an own
+  body, a template and a specialization.
+- **T3 — open exactly where `T` matters.** The typed IR records everything
+  typecheck resolved and leaves open the twenty decisions of §Measured M1
+  — no more.
+- **T4 — one reader makes code of it.** Lowering is a function of (typed
+  IR, the type table in hand, the members by key) and writes into the code
+  sink in hand. It never reads an AST node.
+
+**The inventory** — one node per form the walk dispatches on (the 25
+`ExprRef` and 11 `StmtRef` variants, §Measured M14):
+
+| form | the node carries | decided at lowering |
+|---|---|---|
+| `Lit` | the literal's value and suffix; the type when the context fixes it | K6 the register type and bits |
+| `Path` | which kind: a local binding, a module const (its key and value), an enum member (the enum's key, the index), a function (its body key) | K7 a `ConstVal::TypeId`; K8 a fn value's closure |
+| `Call`, `Method` | the receiver, the member name, the arguments, the receiver's type; what typecheck could resolve — a free fn's key, a concrete member's key, an intrinsic id, an interface and method under a bound — or **open** when the receiver's type mentions a parameter | K8 the target, K9 the dispatch form, K10 devirtualization, K16 inlining, K5 an intrinsic expansion |
+| `Field` | the receiver, the name; the index when the receiver's type is concrete | K2 the repr; the index when open |
+| `Index` | the receiver, the index | K9 the family, K3 |
+| `Unary`, `Binary` | the operator, the operands, their types and the result type | K5 the family, K4 the `==` law, K11 |
+| `Assign` | the place (a binding, a field chain, an index, a map entry), the value, the compound operator | K1, K2, K3, K5, K11 |
+| `Cast` | the operand, both types | K5 `Conv` |
+| `Tuple`, `Record`, `ArrayLit`, `ArrayRepeat`, map literal | the elements; the result type | K7 the `ty` operand |
+| `FStr` | the parts | K11 |
+| `Lambda` | its own typed IR, its parameter types, **the captured and the assigned sets** | K13 promotion, K8 its body key, K7 the cells |
+| `Block`, `If`, `WhenExpr` | the statements, the arms, the result type | K14 the merge move, K12 a fold |
+| `When` | the scrutinee, the arms, the patterns | K4, K12 |
+| `Await`, `AsyncBlock` | the operand; the block's typed IR and captured locals | K18 the frame |
+| `Typeid` | the type | K7 `ConstVal::TypeId` |
+| `Let`, `Return`, `Break`, `Continue`, `Expr` | the binding and its type; the value | K1, K13 |
+| `While`, `ForOf`, `ForC` | the parts; the loop binding | K15 the loop family, K13 |
+| `Self`, `Assert`, `Error` | — | the self binding; never lowered; never lowered |
+
+### Lowering — the pass that decides code shape
+
+Lowering makes the twenty decisions (§Measured M1, K1–K20) for one body
+with concrete types. It is the emission half of today's walk, re-homed:
+each `lower_*` function owns one inventory row and holds the code that
+today sits at the M1 sites. It uses the emitter's existing capsules —
+`Code`, `Captures`, `Splice`, `Weave`, and a register-and-cell allocation
+for bindings — and ends in today's `Code::finish`, so the optimizer runs
+where it runs now.
+
+Lowering has exactly **two callers**, both inside a compile:
+
+1. a package's **own body**, right after its typecheck;
+2. a **specialization**, right after substitution.
+
+Never the Linker.
+
+**The one door lowering asks about names.** Deciding a call on a concrete
+receiver needs that type's members:
+
+```rust
+impl World { fn member(&mut self, types: &mut Types, ty: TypeId, name: IdentId) -> Option<MemberKey> }
+```
+
+An own type answers from the scope; a placed type answers from its owner's
+`decls` through the row's key. This is the only name question that
+survives typecheck, because it is the only one whose answer depends on
+`T`.
 
 ### Templates — how a generic crosses
 
-**A template is the generic's body compiled once, by its owner, against its
-own parameter rows, with every op whose choice reads a type that mentions a
-parameter left deferred.**
+**A template is the generic's body typechecked once, against its own
+parameter rows, and recorded as typed IR.**
 
-The mechanism is one layer. Every place the body compiler picks an op *by a
-type* — a move or a move-ref, a compare under the `==` law, an arithmetic
-family, a field's `Repr`, an element's `ElemRepr`, a box/own/release, an
-interface call that a concrete receiver would devirtualize, an
-`is_same_type` fold — goes through the **verb layer** (`pkg/body/verbs.rs`).
-A verb takes the type it selects by and asks one question,
-`types.mentions(ty, params)` (the door exists: `pkg/state/types.rs:289`):
+Typecheck never needs the concrete `T`: a bare `T` has no methods and a
+bound is admission-only, so the walk resolves every name and fixes every
+type as a key expression with `Param` leaves. Nothing is stubbed, because
+nothing is emitted: the stubs today's generic check mints are artifacts of
+emitting against placeholders (§Measured M1).
 
-- no parameter in the type → the concrete `Op`, as today;
-- a parameter in the type → the deferred `KOp`, carrying the type as an
-  expression over the parameters.
+A consumer that meets an instantiation does two things, both in its own
+compile:
 
-**The law of the deferral: an op chosen by a type that mentions a template
-parameter is a deferred op.** Nothing else in the compiler decides what is
-deferred, so the set cannot drift from the verb layer.
+```rust
+// pkg/templates.rs
+pub(crate) fn specialize(world: &World, types: &mut Types, build: &mut Build, names: &mut Interner,
+                         tpl: &Template, args: &[TypeKey]) -> TcResult<u32> {
+    let ir = tpl.ir.substitute(&tpl.params, args);      // 1. Param leaves -> the arguments' keys; pure
+    lower::body(world, types, build, names, &ir, &shape(tpl, args))   // 2. the same lowering pass
+}
+```
 
-A consumer that meets an instantiation **specializes**: it substitutes the
-parameters with its own local ids, resolves each type through the one
-crossing door, and lowers each op through the same verbs' concrete target.
-It reads the template and the declarations the template names — all data.
+It reads the template and the declarations the template names. It reads no
+source and no AST. The twenty decisions are made here, with `T` known.
 
 ### The one crossing door
 
 ```rust
-impl Types { pub(crate) fn place(&mut self, world: &World, key: &TypeKey) -> TypeId }
+impl Types {
+    /// make `key` a row of THIS table and answer its local id
+    pub(crate) fn place(&mut self, world: &World, key: &TypeKey) -> TypeId;
+}
 ```
 
-To use a dependency's type a package places its key into its own table:
-a `Boot` key is the boot row; a `Decl`/`Iface` key is laid from the owning
-package's `decls` and interned; a shape is interned over its placed
-children. The result is memoized by key, so a declared type has exactly one
-local row however many lanes place it. `place` is the **only** way a fact
-about another package's type enters a compile.
+To use a dependency's type a package places its key into its own table: a
+`Boot` key is the boot row; any other key is found in the owner's `types`
+(as `{ key, row }`), and that row is re-laid here by placing each embedded
+id through its key. The result is memoized by key, so a type has exactly
+one local row however many lanes place it. `place` is the **only** way a
+fact about another package's type enters a compile.
+
+`Keys` is the two-way memo behind it, written at the three doors where a
+row enters or changes (§Measured M2: `intern_row`, `push_row`, `row_mut`):
+
+```rust
+pub(crate) struct Keys {
+    by_id: HashMap<TypeId, TypeKey>,     // a row this package minted or placed -> its key
+    by_key: HashMap<TypeKey, TypeId>,    // the reverse: the placement memo
+}
+```
 
 ### The Linker — the only minter
 
@@ -377,68 +465,64 @@ impl Linker<'_> { pub(crate) fn link(world: &World, root: &Spec) -> Result<Progr
 ```
 
 1. **Number types.** Packages in topological order, each table in local
-   order. `Boot` → its fixed id. `Decl`/`Iface` → one row per key (the first
-   package to show it claims it; its structure is read from the owner's
-   `decls`). Shapes → structural interning over program ids, children first.
-   `Own` → a row per package.
-2. **Number interfaces and slots** by key; derive `iface_slots` from the
-   final descriptor table, as `Types::iface_slots` does today
-   (`pkg/state/mod.rs:319-327`).
+   order. A key seen for the first time takes the next program row and the
+   package's stored `row` is kept as the program's; a key seen again maps
+   to the row already taken. Boot rows map to themselves.
+2. **Number interfaces** by key; derive the slot table from the final
+   descriptors.
 3. **Number bodies.** The same walk over `bodies`. A `Defined` body whose
-   key is unclaimed takes the next fid and claims the key; a duplicate or an
-   `Extern` maps to the claimed fid. **This is the duplication removal**: the
-   diamond's three copies of `first<i32>` become one body, and the two
-   dropped copies cost nothing but the compile that produced them.
-4. **Number consts** by union on value (today's `ProgramBuild::konst`,
-   `pkg/sink.rs:166-172`).
-5. **Lower** each kept body through `lower_op`.
-6. **Assemble** `Program` — types, descriptors, the sorted union of
+   key is unclaimed takes the next fid; a duplicate or an `Extern` maps to
+   the claimed fid. **This is the duplication removal.**
+4. **Number consts** by union on value, after their `TypeId`s are
+   renumbered.
+5. **Renumber** each kept body in place: `params`, `ret`, `regs`, then
+   every op's type operands, call targets, slots and const indices.
+6. **Assemble** `Program` — the kept rows, descriptors, the sorted union of
    `type_impls`, the dispatch rows through the numberings, consts, funcs,
    offers.
 7. **Prove, then finish.** Every reference resolves; every declared pair
-   fills every slot (today's check, `graph/emit.rs:593-636`, moves here);
-   `unsettled_id` (`program/walk.rs:354-362`); `Program::finish()`.
+   fills every slot; `unsettled_ref`; `Program::finish()`.
 
-The program's function order is: packages in topological order, each
-package's bodies in local order, duplicates skipped. Same source ⇒ same
-order ⇒ the same `Program`.
+The program's function order is packages in topological order, each
+package's bodies in local order, duplicates skipped. Same source ⇒ the same
+`Program`.
 
 ### The proof grows to every reference
 
 `Program::unsettled_id` becomes `unsettled_ref`: its walk gains the four
-sites it cannot see today — fid, slot, iface id, const index
-(`program/walk.rs:277-347`). The Linker is the one minter of all five
-kinds, so one proof covers all five.
+sites it cannot see today — fid, slot, interface id, const index
+(§Measured M7). The Linker is the one minter of all five kinds, so one
+proof covers all five.
 
 ### The graphs
 
 **The module graph is a DAG.** The loader's walk keeps a visiting stack; a
-back edge is a refusal at the specifier's span. Rows stay key-sorted
-(`session/load.rs:211` @fim) — the graph is **verified, not ordered**:
-parsing never reads another file, and a package collects every file's
-declarations before any body compiles, so no topological file order is
-needed beyond the check. The `(spec, module path) → (Spec, ModuleId)` door
-the author asked for exists: `ModuleEdges::resolve(from_file, spec)` yields
-the stem (`mods/mod.rs:159` @fim) and `ModuleTree::row_of_key` yields the
-row (`module_tree.rs:195` @fim).
+back edge is a refusal at the specifier's span. Rows stay key-sorted. The
+graph is verified, not ordered: parsing never reads another file, and a
+package declares every file's names before any body is typechecked. The
+`(spec, module path) → (Spec, ModuleId)` door exists:
+`ModuleEdges::resolve` (`mods/mod.rs:159` @fim) yields the stem and
+`ModuleTree::row_of_key` (`module_tree.rs:195` @fim) the row.
 
-**The PkgGraph is the manifests'.** From the root, every `deps` row (and the
-root's `dev-deps`) is an edge to the package that answers that name;
+**The PkgGraph is the manifests'.** From the root, every `deps` row (and
+the root's `dev-deps`) is an edge to the package that answers that name;
 recursion is cycle-guarded; the prelude is every node's virtual dependency.
 A dependency nobody imports is still a node: it compiles, its exported
 bodies ship, and its diagnostics surface.
 
-### User journey
+### Walkthrough — the example from source to program
 
-The same program, in the landed grammar:
+This section is the design as an implementer meets it. The structures are
+this plan's contracts; the function bodies illustrate them.
+
+#### The program
 
 ```rut
-// greet/src/index.rut — a library
-export interface Shape { function area(self) -> f64; function name(self) -> str; }
+// greet/src/index.rut          rut.jsonc: { "name": "greet" }
+export struct Vec2 { public x: f64, public y: f64 }
 
-export struct Circle implement Shape { public r: f64;
-    public function area(self) -> f64 { return 3.14159 * self.r * self.r; }
-    public function name(self) -> str { return "circle"; }
+export function len(v: Vec2) -> f64 {
+    return (v.x * v.x + v.y * v.y).sqrt();
 }
 
 export function first<T>(xs: [T], fallback: T) -> T {
@@ -446,120 +530,420 @@ export function first<T>(xs: [T], fallback: T) -> T {
     return xs[0];
 }
 
-function shout(msg: str) -> str { return f"{msg}!"; }     // private: never crosses
+function shout(msg: str) -> str { return f"{msg}!"; }   // private to greet
 ```
 
 ```rut
-// libb/src/index.rut            // libc/src/index.rut
-import { first } from "greet";   import { first } from "greet";
-export function head(xs: [i32]) -> i32 {
-    return first(xs, -1);        export function word(xs: [str]) -> str {
-}                                   return first(xs, "?");
-                                 }
-```
-
-```rut
-// app/src/index.rut — deps: libb, libc
-import { head } from "libb";
-import { word } from "libc";
-import { first } from "greet";
+// app/src/index.rut
+import { Vec2, first, len } from "greet";
 
 offer function main() {
-    let n = head([10, 20]);          // libb's body; libb specialized first<i32>
-    let s = word(["a", "b"]);        // libc's body; libc specialized first<str>
-    let m = first([10, 20], -1);     // app specializes first<i32> too
+    let v = Vec2 { x: 3.0, y: 4.0 };
+    let n = first([10, 20], -1);
+    let d = len(v);
+}
+```
+
+```jsonc
+// app/rut.jsonc
+{ "name": "app", "deps": { "greet": { "path": "../greet" } } }
+```
+
+| in the example | what it exercises |
+|---|---|
+| `Vec2` | a declared type that crosses packages, and `place` |
+| `len` | an ordinary exported function: compiled once, referenced from `app` |
+| `first<T>` | a template, a specialization, an `instantiations` record |
+| `shout` | a private body: compiled, never exported |
+| `main` | an `offer function` |
+
+#### Three names for one thing
+
+| identity | what it is | who sees it |
+|---|---|---|
+| **key** | the thing's program-wide identity | stored once per package; compared only by the Linker |
+| **local id** | the key's index in one package's table | the compiler, while compiling that package |
+| **program id** | the number the VM sees | minted once, by the Linker |
+
+`Vec2` is one key. It might be local `t30` in `greet`'s table and `t31` in
+`app`'s; neither is the program's `TypeId(41)`.
+
+#### Step 1 — the whole compile
+
+```rust
+// graph/walk.rs
+pub(crate) fn compile_pkgs(table: &PackageTable, root: &Spec, names: &mut Interner) -> GraphOutput {
+    let graph = match ProgramGraph::of_manifests(table, root) {
+        Ok(g) => g,
+        Err(diags) => return GraphOutput { diags, program: None },
+    };
+    if let Err(diags) = gate(table, &graph) {
+        return GraphOutput { diags, program: None };
+    }
+    let mut world = World::empty();
+    for node in graph.nodes() {                              // dependencies first
+        match pkg::compile(node.pkg, &world, names) {
+            Ok(data) => world.push(node.pkg.spec.clone(), data),
+            Err(diags) => return GraphOutput { diags, program: None },
+        }
+    }
+    match Linker::link(&world, root) {
+        Ok(program) => GraphOutput { diags: Vec::new(), program: Some(program) },
+        Err(diags) => GraphOutput { diags, program: None },
+    }
+}
+```
+
+#### Step 2 — the package graph, from the manifests
+
+```rust
+// graph/program.rs
+fn collect(&mut self, spec: &Spec) -> Result<usize, Vec<Diag>> {
+    if let Some(&i) = self.indices.get(spec) { return Ok(i); }
+    let pkg = self.table.resolve(spec)?;
+    self.visiting.insert(spec.clone());
+    let mut deps = vec![self.prelude()?];                   // builtin: every package's virtual dependency
+    for name in pkg.manifest.deps.keys().chain(dev_deps_of_the_root(pkg, self.root)) {
+        let dep = self.table.resolve_dep(spec, name, self.root)?;   // not loaded / ambiguous → C2
+        if self.visiting.contains(&dep.pkg.spec) {
+            return Err(cyclic_import(spec, &dep.pkg.spec));         // C3
+        }
+        deps.push(self.collect(&dep.pkg.spec)?);
+    }
+    let i = self.nodes.len();
+    self.nodes.push(Node::Collected(CollectedPkg { pkg, deps }));
+    self.indices.insert(spec.clone(), i);
+    self.visiting.remove(spec);
+    Ok(i)
 }
 ```
 
 ```text
-              app
-             /    \
-          libb    libc
-             \    /
-             greet        deps: greet → (none); libb, libc → greet; app → libb, libc
+node 0  builtin   (the prelude)
+node 1  greet     deps: builtin
+node 2  app       deps: builtin, greet
 ```
 
-| step | what happens |
-|---|---|
-| load | four packages parsed once; four key-sorted module trees |
-| graph | nodes in topological order: `builtin`, `greet`, `libb`, `libc`, `app` |
-| greet compiles | declares `Shape`, `Circle`, `first`, `shout`; lays `first`'s **template** (its `return xs[0]` is a deferred move of type `T`); compiles `Circle`'s methods and `shout`; answers its data — every id local, every key in a table |
-| libb compiles | places `greet`'s types by key; its `head` meets `first<i32>` → takes greet's **template** → specializes it into its own table → records `instantiations: [ { generic: greet·index.rut·first, arguments: [i32] } ]` |
-| libc compiles | the same, with `first<str>` |
-| app compiles | `head` and `word` are `Extern` entries (libb's and libc's bodies); `first([10, 20], -1)` is specialized **again** — a second copy of `first<i32>` |
-| Linker | numbers keys: one row per type; claims `first<i32>` for libb's copy and `first<str>` for libc's; **app's copy of `first<i32>` is dropped** and its call site is pointed at libb's fid; resolves `Extern`s; lowers; proves; finishes |
+#### Step 3 — the gate
 
-What a user notices: nothing, except the two law changes below. `rut run`
-prints the same lines; `Compiled::ir_dump()` shows the same bodies in a
-different order (each package's block together, duplicates gone).
+Unchanged from today: every package's parse errors and every unresolved
+import head, collected and reported together. Nothing compiles unless the
+list is empty.
 
-**Observable changes.**
+#### Step 4 — one package's compile
 
-1. An import cycle between two files of one package now refuses:
-   ```rut
-   // a.rut                                // b.rut
-   import { b } from "./b";                import { a } from "./a";
+```rust
+// pkg/pipeline.rs
+pub(crate) fn compile(pkg: &Pkg, world: &World, names: &mut Interner)
+    -> Result<PkgCompiledData, Vec<Diag>>
+{
+    let imports = world.imports_of(pkg);
+    let mut scope = PkgScope::new(pkg, imports);
+    let mut types = Types::new();                  // THIS package's table — minted here, nowhere else
+    let mut build = Build::over(pkg);              // THIS package's code
+    let deps = world.bound_deps_of(pkg);
+
+    let diags = match run(names, world, &mut scope, &mut types, &mut build, &deps) {
+        Ok(()) | Err(()) => build.take_diags(),
+    };
+    if !diags.is_empty() {
+        return Err(diags);
+    }
+    Ok(data::lay(pkg, &scope, &types, &build, &deps))
+}
+
+fn run(names, world, scope, types, build, deps) -> TcResult<()> {
+    host::lay(scope.pkg(), names, types, build)?;
+    let bound = bind::deps(world, &deps, names, scope, types, build)?;
+    bind::must_bind(scope, &bound, build)?;
+
+    declare::all(scope.pkg(), names, scope, types, build)?;
+    exports::mint_rows(scope, names, world, types, build);
+
+    bodies::run(scope, names, world, types, build, roots::published(scope))?;
+    mono::drain(scope, names, world, types, build)?;
+    mono::build_vtables(scope, names, world, types, build)?;
+    mono::disposal_impls(scope, types, build);
+
+    bodies::run(scope, names, world, types, build, roots::private(scope, types)?)?;
+    mono::build_vtables(scope, names, world, types, build)?;
+
+    templates::lay(scope, names, types, build)?;                // was generic_check::check
+    Ok(())
+}
+```
+
+The stage order is today's. What is gone is the third parameter on every
+line: no stage receives a handle on another package. A body's journey
+through this schedule is `drain` → **typecheck** (the walk, recording) →
+**lower** (`lower::body`) → `Code::finish` → `place`.
+
+#### Step 5 — `greet` typechecks `first` and lays its template
+
+The walk over `first`'s body, with `T` bound to its parameter row, records
+this — keyed from birth, no ops:
+
+```text
+; greet's template for first<T>
+b0  param xs        : Array(Param(first, T))
+b1  param fallback  : Param(first, T)
+
+n0  Local(b0)                                   : Array(Param(first, T))
+n1  Call { recv: n0, member: len, dispatch: Open }        : i32      ← the receiver mentions T
+n2  Lit { value: 0 }                            : i32
+n3  Binary { op: Eq, lhs: n1, rhs: n2 }         : bool
+n4  Local(b1)                                   : Param(first, T)
+n5  Return { value: n4 }
+n6  Lit { value: 0 }                            : i32
+n7  Index { recv: n0, index: n6 }               : Param(first, T)
+n8  Return { value: n7 }
+n9  If { cond: n3, then: [n5], else: [n8] }
+```
+
+`dispatch: Open` is the whole deferral: whether `len` is a native on an
+array, a method on a struct, or a refusal is decided when `T` is known.
+`greet`'s ordinary bodies (`len`, `shout`) went straight on to lowering.
+
+```text
+greet's data
+  decls     d0 Vec2   struct    export    fields x: f64 (public), y: f64 (public)
+            d1 len    function  export   (Vec2) -> f64
+            d2 first  function  export   generic <T>   ([T], T) -> T
+            d3 shout  function  private  (str) -> str
+  types     t0 … t29  boot rows
+            t30  { key: Decl(greet, m0, d0), row: Struct { x: f64, y: f64 } }
+  bodies    f0  len      Defined   key Body(greet, m0, d1) []
+            f1  shout    Defined   key Body(greet, m0, d3) []
+  templates first<T>   (the typed IR above)
+  instantiations   —
+```
+
+`shout` is in `decls` although nobody outside can name it: a template may
+call private helpers, so `decls` records everything.
+
+#### Step 6 — `app` compiles alone
+
+1. **Imports.** Each name is looked up in `greet`'s `decls`; `import {
+   shout }` would be refused at the line. For `Vec2`, `app` **places** the
+   key into its own table:
+
+   ```rust
+   // pkg/state/keys.rs
+   impl Types {
+       pub(crate) fn place(&mut self, world: &World, key: &TypeKey) -> TypeId {
+           if let Some(ty) = self.keys.by_key(key) { return ty; }        // memoized: one local row per key
+           let ty = match key {
+               TypeKey::Boot(id) => *id,
+               _ => {
+                   let owner = world.owner_of(key);                      // the package whose table holds this key
+                   let row = owner.relay(key, |k| self.place(world, k)); // its row, each embedded id placed
+                   self.intern_row(row)
+               }
+           };
+           self.keys.record(ty, key.clone());
+           ty
+       }
+   }
    ```
+
+2. **`len(v)`.** `len` is `greet`'s body. `app` records an **extern** and
+   emits `Op::Call { func: f1 }`, where `f1` is `app`'s local slot for it.
+3. **`first([10, 20], -1)`.** The call site infers `T = i32`, finds the
+   template, substitutes, and lowers with the same pass `greet` used for
+   `len`:
+
    ```text
-   cyclic import — `a.rut` imports itself through `a.rut` -> `b.rut` -> `a.rut`
+   ; app's code for first<i32>      key Body(greet, m0, d2) [Boot i32]
+   ; params  r0 : [i32]   r1 : i32        ret: i32
+    0 arr.len     r2, r0                    ; K9: an array's len is a native
+    1 const       r3, 0                     ; K6: a literal typed i32
+    2 eq.i32      r4, r2, r3                ; K4, K5
+    3 br          r4, L0, L1
+    4 jmp         L2
+   L0:
+    5 mov         r5, r1                    ; K1: i32 copies
+    6 ret         r5
+   L1:
+    7 const       r3, 0
+    8 arr.get     r6, r0, r3                ; K3: a primitive element
+    9 mov         r5, r6
+   10 ret         r5
    ```
-2. A dependency that is declared and never imported now compiles. A
-   `deps` row naming a package nothing loaded answers is a diagnostic of the
-   consumer's manifest rather than a silently skipped row.
+
+   Had the call been `first([v], v)`, K1 would choose `mov.ref`.
+
+```text
+app's data
+  modules   m0 = "" (index.rut)
+  decls     d0 main (own)       d1 Vec2, d2 first, d3 len   (references into greet's data)
+  types     t0 … t29 boot rows
+            t30 { key: Decl(greet, m0, d0), row: Struct { x: f64, y: f64 } }   — placed from greet
+            t31 { key: Array(Boot i32),     row: Array { elem: i32 } }         — minted for the call
+  bodies    f0  main         Defined   key Body(app, m0, d0) []
+            f1  len          Extern    key Body(greet, m0, d1) []
+            f2  first<i32>   Defined   key Body(greet, m0, d2) [Boot i32]
+  instantiations   { generic: d2, arguments: [t7], body: f2 }
+```
+
+Three kinds of body entry: **`main`** is `app`'s own; **`len`** is an
+extern, one line pointing at `greet`'s body; **`first<i32>`** was lowered
+here from `greet`'s template and is keyed by **`greet`'s** declaration
+plus the arguments — which is what lets the Linker recognize it later.
+
+#### Step 7 — the Linker
+
+```rust
+// link/mod.rs
+pub(crate) struct Linker<'w> {
+    world: &'w World,
+    types: HashMap<TypeKey, TypeId>,     // key -> program row
+    ifaces: HashMap<IfaceKey, u32>,
+    bodies: HashMap<BodyKey, u32>,       // key -> program fid
+    per_pkg: HashMap<Spec, Numbering>,
+}
+/// indexed by local id: this package's local id -> the program id
+struct Numbering { types: Vec<TypeId>, fns: Vec<u32>, ifaces: Vec<u32>, consts: Vec<u32> }
+
+impl<'w> Linker<'w> {
+    pub(crate) fn link(world: &'w World, root: &Spec) -> Result<Program, Vec<Diag>> {
+        let mut l = Linker { world, ..Default::default() };
+        l.number_types();        // 1
+        l.number_ifaces();       // 2
+        l.number_bodies()?;      // 3 — the duplication removal
+        l.number_consts();       // 4
+        let funcs = l.renumber_bodies();
+        let mut program = l.assemble(root);
+        l.prove(&program)?;      // 7
+        program.finish();
+        Ok(program)
+    }
+
+    fn number_bodies(&mut self) -> Result<(), Vec<Diag>> {
+        for (spec, data) in self.world.iter() {                 // graph order
+            let mut numbering = Numbering::default();
+            for (local, entry) in data.bodies.iter().enumerate() {
+                let fid = match self.bodies.entry(entry.key()) {
+                    Entry::Occupied(claimed) => match entry {  // the same key is already compiled
+                        BodyEntry::Extern(_) => *claimed.get(),
+                        BodyEntry::Defined(_) => *claimed.get(),   // a duplicate: its code is dropped
+                    },
+                    Entry::Vacant(v) => match entry {
+                        BodyEntry::Extern(key) => return Err(nothing_defines(key)),   // L1
+                        BodyEntry::Defined(_) => { let fid = self.next_fid(); v.insert(fid); fid }
+                    },
+                };
+                numbering.fns.push(fid);
+            }
+            self.per_pkg.insert(spec.clone(), numbering);
+        }
+        Ok(())
+    }
+}
+```
+
+| package | local id | entry | key | outcome |
+|---|---|---|---|---|
+| greet | `t30` | `{ key, row }` | `Decl(greet, d0)` | claims `TypeId(41)`; its row is kept |
+| app | `t30` | `{ key, row }` | `Decl(greet, d0)` | maps to `TypeId(41)` |
+| app | `t31` | `{ key, row }` | `Array(Boot i32)` | claims `TypeId(42)` |
+| greet | `f0` | Defined | `(greet, d1) []` | claims fid 62 |
+| greet | `f1` | Defined | `(greet, d3) []` | claims fid 63 |
+| app | `f0` | Defined | `(app, d0) []` | claims fid 64 |
+| app | `f1` | Extern | `(greet, d1) []` | resolves to 62 |
+| app | `f2` | Defined | `(greet, d2) [i32]` | claims fid 65 |
+
+Renumbering is in place, per kept body:
+
+```rust
+// link/renumber.rs
+fn renumber(fc: &mut FuncCode, n: &Numbering) {
+    let ty = |t: TypeId| n.types[t.as_bits() as usize];
+    fc.params.iter_mut().for_each(|t| *t = ty(*t));
+    fc.ret = ty(fc.ret);
+    fc.regs.iter_mut().for_each(|t| *t = ty(*t));
+    for op in &mut fc.code {
+        op.map_type_ids(&ty);                            // the 13 type operands — exists today
+        op.map_refs(&|r| match r {                       // fid, slot, const — new, beside it
+            Ref::Fn(f) => Ref::Fn(n.fns[f as usize]),
+            Ref::Slot { iface, method } => Ref::Slot(self.slot(n.ifaces[iface as usize], method)),
+            Ref::Const(k) => Ref::Const(n.consts[k as usize]),
+        });
+    }
+}
+```
+
+**Why duplicates are expected.** `app` lowered `first<i32>` itself, and so
+would any other package that calls it:
+
+```text
+        app
+       /    \
+    libb    libc      both call first([..], ..)
+       \    /
+       greet
+```
+
+`libb`, `libc` and `app` each lower their own copy and each record it under
+`instantiations`. The Linker sees three bodies with one key, keeps the first
+in graph order (`libb`'s), and drops the other two. No package ever knew
+about the others.
+
+#### The finished program
+
+```text
+fn #0 … #61   builtin's functions
+fn #62  greet · len          (Vec2) -> f64
+fn #63  greet · shout        (str) -> str
+fn #64  app · main           () -> nil
+fn #65  app · first<i32>     ([i32], i32) -> i32
+```
+
+The VM boots this exactly as it boots a program today.
 
 ### Diagnostics
 
 | id | site | text |
 |---|---|---|
-| C1 | the loader's walk, a back edge | ``cyclic import — `{file}` imports itself through {through}`` (`through` = records joined ` -> `, closing on `{file}`); the landed ambiguity hint's channel |
+| C1 | the loader's walk, a back edge | ``cyclic import — `{file}` imports itself through {through}`` (`through` = records joined ` -> `, closing on `{file}`) |
 | C2 | `PkgGraph::of_manifests`, an unresolvable row | `` `{consumer}` declares dependency `{name}` — nothing loaded answers it ``; the existing `ResolveError` rows for an ambiguous name (`session/error.rs:49-115`) |
 | C3 | `PkgGraph::of_manifests`, a package cycle | ``cyclic import: `{dep}` is already being compiled`` (today's text, `graph/program.rs:244-250`; now unpositioned) |
 | L1 | the Linker, an `Extern` no package defines | ``nothing defines `{owner}`'s `{decl}` — its body compiled nowhere`` |
 | L2 | the Linker, a declared pair with an unfilled slot | today's text, unchanged (`graph/emit.rs:623-628`) |
 | L3 | the Linker, an unsettled reference | today's `{site} carries type id {id}, which names no row` (`graph/emit.rs:641-645`), generalized to every reference kind |
 
-Unchanged: every diagnostic a package's own compile records — a broken
+Unchanged: every diagnostic a package's own compile records. A broken
 exported generic body is refused **by its owner** when the template is
-laid, whether or not anything instantiates it.
+laid, whether or not anything instantiates it; a diagnostic that depends on
+`T` is recorded by the compile that lowers the instantiation, against the
+owner's span — exactly where it is recorded today.
 
 ### Acceptance criteria
 
-A reviewer can check the landed tree against each of these:
-
-1. `rg -n '\b(Emitter|TyEmitter|ask_ty|lend_program|InPkg|InstKey|ModuleExports|ExportedFn|ExportedType|ExportedIface|ExportedInherent|ExportedGenericFn|CompiledPkg)\b' crates/*/src`
-   is empty. `stage_tree_gate.rs`'s `RETIRED_SPELLINGS` lists every one.
-2. `rg -n 'TypeId|Ast|Doc|PkgFiles|PkgScope' crates/rut-compiler/src/keyed crates/rut-compiler/src/link`
-   is empty: the keyed IR and the Linker name no program id, no source, no
-   tree. `crates/rut-compiler/tests/keyed_law.rs` pins it.
-3. `rg -n 'Types::new\(\)' crates/rut-compiler/src` answers exactly
-   `pkg/pipeline.rs` — every package mints its own table.
-4. `crates/rut-driver/tests/keyed_link.rs` passes:
-   - `a_diamond_keeps_one_body_per_key` — `first<i32>` and `first<str>`
-     each ship once; every call site names the kept fid;
-   - `an_extern_resolves_to_its_owner_s_body` — a call to greet's
-     `Circle::area` written in libb and the same call written in libc both
-     name greet's one fid;
-   - `two_packages_anonymous_families_are_one_program_row` — two packages'
-     `[i32]` are two local ids and one program row;
-   - `same_named_declarations_in_two_packages_keep_their_own_bodies` —
-     `final_id_falsifiers.rs:125`'s scenario, still `44`;
-   - `the_program_is_identical_across_runs` — four compiles, `assert_eq!`
-     on `Program` (the `param_trait_impls.rs:215-232` judge);
-   - `an_extern_nobody_defines_is_one_diagnostic`;
-   - `a_declared_but_unimported_dependency_compiles`.
-5. `crates/rut-driver/tests/specifiers.rs`: "an import cycle between two
-   files compiles" is replaced by `an_import_cycle_between_files_refuses`
-   (message C1, at the specifier's span).
-6. Every digest in `crates/rut-driver/tests/compile_bytes.rs` is re-pinned
-   in Phase 3 and Phase 4 only, each with its declared delta written beside
-   it; Phase 1 and Phase 2 move none.
-7. `crates/rut-driver/tests/templates.rs` passes:
-   `a_specialized_body_equals_the_directly_compiled_one` (every generic
-   fixture, judged by the frozen digests), `a_broken_exported_generic_is_refused_by_its_owner_with_no_consumer`,
-   `specializing_reads_no_source` (a source gate).
-8. The gates in §Gates are green at the end of every phase.
-9. `keyed-package-law.md` is gone from the tree — the closing act at the
-   end of Phase 4 has run.
+1. `rg -n '\b(Emitter|TyEmitter|ask_ty|lend_program|InPkg|InstKey|ModuleExports|ExportedFn|ExportedType|ExportedIface|ExportedInherent|ExportedGenericFn|CompiledPkg|reserve_scratch|mint_member_stub|defer_value)\b' crates/*/src`
+   is empty; `stage_tree_gate.rs`'s `RETIRED_SPELLINGS` lists every one.
+2. `rg -n '\bDoc\b|\bAst\b|PkgFiles|PkgScope' crates/rut-compiler/src/pkg/lower crates/rut-compiler/src/typed crates/rut-compiler/src/keyed crates/rut-compiler/src/link`
+   is empty: the typed IR, lowering, the keyed data and the Linker name no
+   source and no tree. `crates/rut-compiler/tests/keyed_law.rs` pins it.
+3. `rg -n '\bOp::' crates/rut-compiler/src/pkg/body` matches nothing: the
+   typecheck half emits nothing.
+4. `rg -n 'Types::new\(\)' crates/rut-compiler/src` answers exactly one
+   site, inside `pkg/pipeline.rs`.
+5. `crates/rut-driver/tests/keyed_link.rs` passes:
+   `a_diamond_keeps_one_body_per_key`, `an_extern_resolves_to_its_owner_s_body`,
+   `two_packages_anonymous_families_are_one_program_row`,
+   `same_named_declarations_in_two_packages_keep_their_own_bodies` (still `44`),
+   `the_program_is_identical_across_runs`, `an_extern_nobody_defines_is_one_diagnostic`,
+   `a_declared_but_unimported_dependency_compiles`.
+6. `crates/rut-driver/tests/templates.rs` passes:
+   `a_specialized_body_equals_the_directly_compiled_one` (the frozen
+   digests over every generic fixture), `a_broken_exported_generic_is_refused_by_its_owner_with_no_consumer`,
+   `a_lambda_inside_a_generic_specializes_per_enclosing_substitution`.
+7. `crates/rut-driver/tests/specifiers.rs`: "an import cycle between two
+   files compiles" is replaced by `an_import_cycle_between_files_refuses`.
+8. Every digest in `crates/rut-driver/tests/compile_bytes.rs` is unchanged
+   through Phase 4 and re-pinned in Phase 5 only, each with its declared
+   delta written beside it.
+9. The gates in §Gates are green at the end of every phase.
 
 ---
 
@@ -577,83 +961,94 @@ ids are ever compared.
 
 **K3 — A key names a declaration.** `DeclKey { pkg, module, decl }` is the
 one program-wide identity of a declaration — the triple `InPkg<T>` carries
-today. `InPkg<T>` dies; `InFile<T>` stays (the filed-node law within a
-package).
+today. `InPkg<T>` dies; `InFile<T>` stays.
 
-**K4 — The Linker alone mints ids.** It numbers keys once, resolves every
-local reference through its package's tables, and lowers keyed ops to VM
-ops. Nothing after it renumbers, and nothing before it mints a program id.
+**K4 — The Linker alone mints ids.** It numbers keys once and renumbers
+every reference through its package's numbering. Nothing after it
+renumbers, and nothing before it mints a program id.
 
 **K5 — One body per key ships.** Duplicates are removed by key; the copy
 kept is the one compiled by the earliest node in topological order.
 
-**K6 — A generic crosses as a template.** Its owner compiles it once, in
-template mode, and lays the template in its data. A consumer that meets an
-instantiation specializes the template — from data alone — into its own
-tables and records it under `instantiations`.
+**K6 — A generic crosses as typed IR.** Its owner typechecks it once and
+lays the typed IR in its data. A consumer that meets an instantiation
+**substitutes** the template and **lowers** it in its own compile, then
+records it under `instantiations`.
 
-**K7 — An op chosen by a type that mentions a template parameter is a
-deferred op.** The verb layer is the only place the choice is made. The
-specializer lowers a deferred op through the same verb's concrete target.
+**K7 — The typed IR is typed, keyed and op-free, and open exactly where
+`T` matters.** Rules T1–T4 (§Expected behaviour). Its node set is the
+inventory table: one node per form the walk dispatches on.
 
-**K8 — `place` is the one crossing door for types.** A fact about another
-package's type enters a compile only by placing its key. There is no
-carried row, no re-spelled id, no second table of a dependency's types.
+**K8 — Lowering decides code shape, and it decides in a compile.** The
+twenty decisions of §Measured M1 are made by the lowering pass and nowhere
+else. It has two callers — a package's own body, a specialization — and
+never the Linker.
 
-**K9 — The link reads data only.** `link/` names no `Doc`, `Ast`, `Pkg`,
-`PkgFiles` or `PkgScope`. Names in data stay session-global `IdentId`s with
-their `Name.text` sidecars (the one-way interner law is untouched).
+**K9 — Two crossing doors, no more.** A fact about another package's type
+enters a compile only through `Types::place`; a fact about a concrete
+type's members only through `World::member`. There is no carried row, no
+re-spelled id, no second table of a dependency's types.
 
-**K10 — The module graph is a DAG; rows stay key-sorted.** An import cycle
+**K10 — The link reads data only.** `link/` and `keyed/` name no `Doc`,
+`Ast`, `Pkg`, `PkgFiles` or `PkgScope`. Names in data stay session-global
+`IdentId`s with their `Name.text` sidecars.
+
+**K11 — The module graph is a DAG; rows stay key-sorted.** An import cycle
 between files is the refusal C1. The graph is verified, not ordered.
 
-**K11 — The PkgGraph is the manifests'.** Every `deps` row (and the root's
+**K12 — The PkgGraph is the manifests'.** Every `deps` row (and the root's
 `dev-deps`) is an edge. Compilation is no longer use-driven.
 
-**K12 — The proof covers every reference.** `unsettled_ref` visits fid,
-slot, iface id and const index beside `TypeId`; the Linker runs it and the
-declared-fill check before `Program::finish()`.
+**K13 — The proof covers every reference.** `unsettled_ref` visits fid,
+slot, interface id and const index beside `TypeId`; the Linker runs it and
+the declared-fill check before `Program::finish()`.
 
-**K13 — Boot rows never move.** Ids `0..BOOT_LEN` are the same in every
-local table and in the program; a `Boot` key lowers to itself.
+**K14 — Boot rows never move, and names never move.** The VM compares
+program type ids with the boot constants and finds rows by name id
+(§Measured M7); the Linker keeps both as they are.
 
-**K14 — Vocabulary.** The IR is *the keyed IR* (`keyed/`, prefix `K`:
-`KOp`, `KFunc`); its record is `PkgCompiledData`; the stage that lays it is
-`pkg::data::lay`; the minter is `Linker` in `link/`. *Unit*, *scope id*,
-*park*, *carry*, *mirror* name nothing in `rut-compiler`.
+**K15 — Vocabulary.** The intermediate is *the typed IR* (`typed/`); the
+pass that makes code of it is *lowering* (`pkg/lower/`); the record is
+`PkgCompiledData` (`keyed/`); the stage that lays it is `pkg::data::lay`;
+the minter is `Linker` (`link/`). *Unit*, *scope id*, *park*, *carry*,
+*mirror*, *stub* name nothing in `rut-compiler`.
 
 **Decisions taken by default** (the author may overturn any before Phase 1):
 
 | # | decision |
 |---|---|
 | 1 | the kept copy of a duplicated body is the earliest node's (K5) |
-| 2 | `DeclId` is the declaration node's arena slot index — the number `InPkg<Handle>` already carries; no new mint |
+| 2 | `DeclId` is the declaration node's arena slot index — the number `InPkg<Handle>` already carries |
 | 3 | program function order = packages in topological order × local body order, duplicates skipped |
-| 4 | the export snapshot's **read** half moves to the end of the schedule (it reads keys, which never shift); its **mint** half and the two root bands keep today's positions, so each package's body order is unchanged |
-| 5 | module rows stay key-sorted; no topological re-numbering (K10) |
-| 6 | `FuncCode.spans.1` stays a `ModuleId`; a function's package is its data's — unless Phase 0 finds a reader that needs the package (Ground truth 12) |
-| 7 | the name table stays a parameter of the doors that intern (its spelling does not move) |
-| 8 | a private generic lays no template: it compiles at its own package's call sites, as today |
-| 9 | a closed-union exported generic keeps its enumeration (`generic_check::enumerate_closed_unions`): its owner compiles each member concretely |
-| 10 | `ModuleExports` and the `Exported*` rows die; `PkgCompiledData.decls` is their successor (no external reader exists) |
+| 4 | the export snapshot's **read** half moves to the end of the schedule; its **mint** half and the two root bands keep today's positions, so each package's body order is unchanged |
+| 5 | module rows stay key-sorted (K11) |
+| 6 | `FuncCode.spans` and `pos` are unchanged; a template carries both, computed once by its owner, because only the owner holds the files (§Measured M12) |
+| 7 | the name table stays a parameter of the doors that intern |
+| 8 | **only an exported generic lays a template.** A generic called inside its own package is typechecked per call site with the concrete substitution, as today |
+| 9 | a closed-union exported generic keeps its enumeration (`generic_check::enumerate_closed_unions`) |
+| 10 | `ModuleExports` and the `Exported*` rows die; `PkgCompiledData.decls` is their successor |
 | 11 | the Linker is crate-private; the root public face stays the 33 names `public_face.rs:16-50` pins |
-| 12 | parallel compilation stays unscheduled: the law permits it, nothing starts it |
+| 12 | parallel compilation stays unscheduled |
+| 13 | **the shadow judge.** In Phases 2 and 3 every body is compiled twice in debug builds — emitted by the walk, lowered from the recorded typed IR — and the two must be equal. It dies at the flip |
+| 14 | **no mirrored op enum.** Concrete code is `FuncCode` over the package's own tables; the Linker rewrites its ids in place. During a compile only one table exists, so a local id cannot be mistaken for a program id |
+| 15 | a row whose key mentions a `Param` is not laid in the data: it is the checker's scratch, and the Linker never sees it |
+| 16 | engine mints — host-async families, yield pairs, `__select*` — are lowered in the package whose body calls them, as today |
 
-**L15 — What dies, in the change that replaces it.**
+**K16 — What dies, in the change that replaces it.**
 
 | area | what dies |
 |---|---|
-| graph | `Emitter` and all of `graph/emit.rs` (`emit`, `instantiate`, `compile_body`, `compile_body_inner`, `compile_all`, `finish`), `Instantiation`, `CompiledPkg.scope` (the parked name world), `take_compiled`/`put_compiled`/`put_node` |
+| graph | `Emitter` and all of `graph/emit.rs`, `Instantiation`, `CompiledPkg.scope` (the parked name world), `take_compiled`/`put_compiled`/`put_node` |
 | capability | `TyEmitter`, `ask_ty`, every `emit: &mut Emitter` parameter, `FnCompiler.emit` |
-| sink | `ProgramBuild` (`pkg/sink.rs`), `Build::{lend_program, scratch_program, copy_host_sigs_from, reserve_scratch, mint_member_stub}`; `Build` owns the package's code outright |
+| emission in the walk | every `Op::` construction and every `emit(` under `pkg/body/**` (286 sites in 41 files); they move to `pkg/lower/` |
+| placeholder stubs | `reserve_scratch`, `mint_member_stub`, `defer_value`'s `ConstRaw { 0 }`, `scratch_program`, `copy_host_sigs_from`, `Build::scratch`, `Types::rollback` and the check's use of `TypesMark` |
+| sink | `ProgramBuild` (`pkg/sink.rs`); `Build::{lend_program}`; `Build` owns the package's code outright |
 | keys | `InPkg<T>`, `InstKey` (→ `BodyKey`), the `InPkg<AnyHandle>`-keyed maps on `Types` |
-| exports | `ModuleExports`, `ExportedFn`, `ExportedConst`, `ExportedType`, `ExportedIface`, `ExportedInherent`, `ExportedMethod`, `ExportedGenericFn` (rut-ir), `pkg/exports.rs`'s `snapshot` position, `ProgramOutput.exports` |
+| exports | `ModuleExports`, `ExportedFn`, `ExportedConst`, `ExportedType`, `ExportedIface`, `ExportedInherent`, `ExportedMethod`, `ExportedGenericFn`; `pkg/exports.rs`'s `snapshot` position; `ProgramOutput.exports` |
 | type asks | `Emitter::instantiate` and the two `ask_ty` sites; the carried-row placement in `pkg/bind.rs` |
-| graph | the site-less/import-site collection split in `ProgramGraph::collect`; the cycle-tolerant file walk in `mods/edges.rs` |
+| graph | the import-site/site-less collection split in `ProgramGraph::collect`; the cycle-tolerant file walk in `mods/edges.rs` |
 | proofs | `unsettled_id` (→ `unsettled_ref`) |
-| tests | `emit_instantiation.rs`'s "beside its owner" order pins; `modules.rs:226`; the landed `specifiers.rs` cycle pin; the nine `compile_bytes` digests (re-pinned) |
-
----
+| tests | `emit_instantiation.rs`'s "beside its owner" order pins; `modules.rs:226`; the landed `specifiers.rs` cycle pin; the nine `compile_bytes` digests (re-pinned once, in Phase 5) |
 
 ## Ground truth
 
@@ -692,8 +1087,8 @@ citation, re-read by Phase 0.
     `program/finish.rs:18-64`; `unsettled_id` `program/walk.rs:354-362`
     (*survey* for rut-ir lines).
 12. **Spans carry a package-local module index.** `program/code.rs:49-51`
-    (*survey*), written at `pkg/body/code.rs:243-246`; no reader of
-    `.spans.1`'s package was established this session.
+    (*survey*), written at `pkg/body/code.rs:243-246`; no reader needs the
+    package (§Measured M12).
 13. **The generic check compiles into a scratch sink.**
     `pkg/generic_check.rs:147-257`; placeholder stubs `pkg/mono.rs:104-111`.
 14. **The body compiler is fused.** `pkg/body/mod.rs:1-6`.
@@ -748,6 +1143,34 @@ citation, re-read by Phase 0.
 ## Contracts (binding across tasks and crates)
 
 ```rust
+// crates/rut-compiler/src/typed/ir.rs — the typed IR (rules T1–T4)
+pub(crate) struct TypedIr {
+    pub params: Vec<Binding>,          // the parameters, in order: a binding id and its type
+    pub ret: TypeExpr,
+    pub nodes: Vec<Node>,              // an arena; a child is a NodeId pushed after its parent's mark
+    pub body: NodeId,
+    pub spans: Vec<ModuleFileSpan>,    // one per node
+    pub pos: Vec<(u32, u32)>,          // one per node, resolved by the owner
+}
+pub(crate) struct Node { pub kind: Kind, pub ty: TypeExpr }
+pub(crate) enum Kind { /* exactly one variant per row of the inventory table (§Expected behaviour) */ }
+pub(crate) const KINDS: &[&str];       // the inventory, spelled once; typed_vocab.rs pins it to the AST's forms
+impl TypedIr {
+    /// the only transformation a template undergoes: `Param` leaves become the arguments' keys
+    pub(crate) fn substitute(&self, params: &[IdentId], args: &[TypeKey]) -> TypedIr;
+}
+/// a type as the typed IR sees it: a `TypeKey` whose leaves may be a parameter
+pub(crate) type TypeExpr = TypeKey;
+
+// crates/rut-compiler/src/pkg/body/recorder.rs — the Recorder capsule (the stage-capsule law)
+pub(crate) struct Recorder { /* ir, the mark stack — private */ }
+impl Recorder {
+    pub(crate) fn mark(&mut self) -> Mark;
+    /// push a node whose children are the nodes pushed since `mark`
+    pub(crate) fn node(&mut self, kind: Kind, ty: impl Into<TypeExpr>, mark: Mark, at: ModuleFileSpan) -> NodeId;
+    pub(crate) fn finish(self, params: Vec<Binding>, ret: impl Into<TypeExpr>, body: NodeId) -> TypedIr;
+}
+
 // crates/rut-compiler/src/keyed/key.rs
 pub(crate) struct DeclId(pub u32);
 #[derive(Clone, PartialEq, Eq, Hash, Debug)]
@@ -755,81 +1178,95 @@ pub(crate) struct DeclKey { pub pkg: Spec, pub module: ModuleId, pub decl: DeclI
 #[derive(Clone, PartialEq, Eq, Hash, Debug)]
 pub(crate) enum TypeKey { /* the shape in §Expected behaviour */ }
 #[derive(Clone, PartialEq, Eq, Hash, Debug)]
-pub(crate) struct BodyKey { pub decl: DeclKey, pub args: Vec<TypeKey>, pub origins: Vec<TypeKey> }
+pub(crate) struct IfaceKey { pub decl: DeclKey, pub args: Vec<TypeKey> }
+#[derive(Clone, PartialEq, Eq, Hash, Debug)]
+pub(crate) enum BodyKey { Decl { decl: DeclKey, args: Vec<TypeKey>, origins: Vec<TypeKey> }, Start(DeclKey), Host(Box<str>) }
 pub(crate) struct LocalDecl(pub u32); pub(crate) struct LocalTy(pub u32);
 pub(crate) struct LocalFn(pub u32);   pub(crate) struct LocalIface(pub u32);
 
-// keyed/op.rs
-pub(crate) enum KOp { /* Op's 74 variants with the operands re-spelled per the table; + the deferred variants */ }
-impl KOp {
-    /// every local reference, by kind — the Linker's and the proof's one walk over a body
-    pub(crate) fn for_each_ref(&self, f: &mut dyn FnMut(Ref));
-    /// rewrite the references in place — the lowering's second half
-    pub(crate) fn map_refs(&mut self, f: &dyn Fn(Ref) -> Ref);
-}
-pub(crate) enum Ref { Ty(LocalTy), Fn(LocalFn), Iface(LocalIface), Const(u32) }
-
-// keyed/func.rs
-pub(crate) struct KFunc {
-    pub name: Box<str>, pub params: Vec<LocalTy>, pub ret: LocalTy, pub n_captures: u32,
-    pub regs: Vec<LocalTy>, pub argv: Vec<Reg>, pub labels: Vec<Label>,
-    pub code: Vec<KOp>, pub spans: Vec<(u32, ModuleId, u32)>, pub pos: Vec<(u32, u32)>,
-    pub host: Option<Box<str>>,
-}
-
-// keyed/template.rs
-/// one exported generic: its body compiled once against its parameters
-pub(crate) struct Template {
-    pub decl: LocalDecl, pub params: Vec<IdentId>,
-    pub params_ty: Vec<TypeExpr>, pub ret: TypeExpr, pub regs: Vec<TypeExpr>,
-    pub argv: Vec<Reg>, pub labels: Vec<Label>, pub code: Vec<KOp>,     // deferred ops allowed
-    pub n_captures: u32,
-}
-/// a type as a template sees it: a `TypeKey` whose leaves may be the template's own parameters
-pub(crate) type TypeExpr = TypeKey;
-
 // keyed/mod.rs
 pub(crate) struct PkgCompiledData { /* the record in §Expected behaviour */ }
-pub(crate) enum BodyEntry { Defined(KFunc), Extern(BodyKey) }
+pub(crate) struct DeclEntry { pub key: DeclKey, pub name: Name, pub vis: Vis, pub kind: DeclKind }
+pub(crate) enum DeclKind {
+    Struct { generics: Vec<IdentId>, fields: Vec<FieldRow>, impls: Vec<IfaceKey>, requires: Vec<Bound> },
+    Enum { generics: Vec<IdentId>, members: Vec<(Name, i64)> },
+    Interface { generics: Vec<IdentId>, methods: Vec<MethodSig> },
+    Function { generics: Vec<IdentId>, params: Vec<TypeExpr>, ret: TypeExpr, is_async: bool,
+               linkage: Linkage, host: Option<Box<str>>, start: Option<LocalFn>, requires: Vec<Bound> },
+    Const { ty: TypeExpr, bits: u64 },
+}
+pub(crate) struct FieldRow { pub name: Name, pub vis: FieldVis, pub is_const: bool, pub ty: TypeExpr }
+pub(crate) struct MethodSig { pub name: Name, pub generics: Vec<IdentId>, pub params: Vec<TypeExpr>, pub ret: TypeExpr,
+                              pub is_async: bool, pub body: Option<BodyKey> }
+pub(crate) struct TypeEntry { pub key: TypeKey, pub row: RutType }
+pub(crate) struct IfaceEntry { pub key: IfaceKey, pub desc: IfaceDesc }
+pub(crate) enum BodyEntry { Defined(FuncCode), Extern(BodyKey) }
+pub(crate) struct Instantiation { pub generic: LocalDecl, pub arguments: Vec<LocalTy>, pub body: LocalFn }
+pub(crate) struct Template { pub decl: LocalDecl, pub params: Vec<IdentId>, pub ir: TypedIr }
 
-// pkg/state/keys.rs — the Keys capsule (the stage-capsule law)
-pub(crate) struct Keys { /* TypeId <-> TypeKey, both directions; one per compile */ }
-impl Types { pub(crate) fn place(&mut self, world: &World, key: &TypeKey) -> TypeId; }
+// pkg/state/keys.rs — the Keys capsule
+pub(crate) struct Keys { /* TypeId <-> TypeKey, both directions — private */ }
+impl Types {
+    pub(crate) fn key_of(&self, ty: TypeId) -> TypeKey;
+    /// the one crossing door for types
+    pub(crate) fn place(&mut self, world: &World, key: &TypeKey) -> TypeId;
+}
 
-// pkg/data.rs — the keying stage (was pkg/exports.rs's read half)
-pub(crate) fn lay(pkg: &Pkg, scope: &PkgScope, types: &Types, build: &Build, keys: &Keys,
-                  bound: &[BoundDep]) -> PkgCompiledData;
+// pkg/lower/mod.rs — the lowering pass (K8)
+pub(crate) struct Lowerer<'w> { /* Code, the frame, Captures, Splice, Weave, the loop stack — private */ }
+/// one body: typed IR with every type concrete -> code over the tables in hand
+pub(crate) fn body(world: &'w World, types: &mut Types, build: &mut Build, names: &mut Interner,
+                   ir: &TypedIr, shape: FuncShape) -> TcResult<()>;
+
+// pkg/world.rs — what a compile may ask of the data compiled before it
+pub(crate) struct World<'w> { /* &[(Spec, &PkgCompiledData)] in graph order — private */ }
+impl<'w> World<'w> {
+    pub(crate) fn data(&self, spec: &Spec) -> Option<&'w PkgCompiledData>;
+    pub(crate) fn template_of(&self, decl: &DeclKey) -> Option<(&'w PkgCompiledData, LocalDecl)>;
+    /// the one crossing door for members
+    pub(crate) fn member(&self, types: &Types, ty: TypeId, name: IdentId) -> Option<MemberKey>;
+}
+
+// pkg/templates.rs
+pub(crate) fn lay(scope: &PkgScope, names: &mut Interner, types: &mut Types, build: &mut Build) -> TcResult<Vec<Template>>;
+pub(crate) fn specialize(world: &World, types: &mut Types, build: &mut Build, names: &mut Interner,
+                         tpl: &Template, args: &[TypeKey], at: ModuleFileSpan) -> TcResult<u32>;
+
+// pkg/data.rs — the keying stage
+pub(crate) fn lay(pkg: &Pkg, scope: &PkgScope, types: &Types, build: &Build,
+                  templates: Vec<Template>) -> PkgCompiledData;
 
 // link/mod.rs
-pub(crate) struct Linker<'w> { /* the world, the node order, the five numberings — private fields */ }
+pub(crate) struct Linker<'w> { /* the world, the three numberings, the per-package numberings — private */ }
+struct Numbering { types: Vec<TypeId>, fns: Vec<u32>, ifaces: Vec<u32>, consts: Vec<u32> }
 impl<'w> Linker<'w> { pub(crate) fn link(world: &'w World, root: &Spec) -> Result<Program, Vec<Diag>>; }
 
-// graph/walk.rs
+// graph/
 pub(crate) fn compile_pkgs(table: &PackageTable, root: &Spec, names: &mut Interner) -> GraphOutput;
-//   collect → gate → `for node in order { data[node] = pkg::compile(..) }` → `Linker::link`
-
-// graph/program.rs
 impl ProgramGraph { pub(crate) fn of_manifests(table: &PackageTable, root: &Spec) -> Result<ProgramGraph<'_>, Vec<Diag>>; }
 
 // mods/mod.rs — the cycle refusal rides the existing refusal vocabulary
 pub(crate) enum SpecRefused { Bare, Escapes, Ambiguous, NoIndexRut, Missing, Cycle(Vec<String>) }
 
-// rut-ir
+// crates/rut-ir
+pub(crate) enum Ref<'a> { Fn(&'a mut u32), Slot { iface: &'a mut u32, method: u16 }, Const(&'a mut u32) }
+impl Op { pub fn map_refs(&mut self, f: &dyn Fn(Ref)); }             // beside map_type_ids
+impl RutType { pub fn map_type_ids(&mut self, f: &dyn Fn(TypeId) -> TypeId); }
+impl IfaceDesc { pub fn map_type_ids(&mut self, f: &dyn Fn(TypeId) -> TypeId); }
 impl Program { pub fn unsettled_ref(&self) -> Option<(String, u32)>; }   // replaces unsettled_id
 ```
 
 Names this plan coins, defined once:
 
-- **the keyed IR** — `keyed/`: the data every package answers and the only
-  thing the Linker reads.
-- **the verb layer** — `pkg/body/verbs.rs`: the one home that picks an op
-  by a type; two targets, the concrete `Op` and the deferred `KOp`.
-- **template mode** — the body compiler running with parameters in scope,
-  every verb answering through its deferred target.
-- **to specialize** — `(Template, substitution) → KFunc`, by data alone.
+- **the typed IR** — `typed/`: the typecheck half's output, the lowering
+  pass's input, and the form a generic crosses in.
+- **lowering** — `pkg/lower/`: the pass that turns typed IR with concrete
+  types into code; the only place code shape is decided.
 - **to place** — `Types::place`: a key becomes a row of the table in hand.
-- **the `World`** — the walk's read-only view of the data compiled so far,
-  `&[(Spec, &PkgCompiledData)]`, asked by `Spec`.
+- **to specialize** — `(Template, arguments) → TypedIr` by substitution,
+  then one lowering.
+- **the `World`** — a compile's read-only view of the data compiled before
+  it, asked by `Spec`, by `DeclKey` and by `(type, member name)`.
 - **an `Extern`** — a body entry with a key and no code: a reference to a
   body another package compiled.
 
@@ -837,231 +1274,343 @@ Names this plan coins, defined once:
 
 ## Phases
 
-### Phase 0 — Verify the base and finish the measurement (no code moves)
+Each phase leaves every gate green. "The bytes do not move" means every one
+of the nine `compile_bytes.rs` digests and every existing test passes
+unchanged; it is the judge of Phases 1–4, and it is what makes the split
+safe to land in four steps.
+
+### Phase 0 — Re-cite on the real base (no code moves)
 
 **Precondition.** The file-is-the-module law is on `main` (rebased, merged,
 tree clean). Nothing in this phase touches `crates/`.
 
-Five read-only tasks; each writes its answer into this plan.
+1. Re-read every `path:line` in §Ground truth and §Measured facts on the
+   real base; turn each `@fim` and `fim:` into a plain citation.
+2. Re-run the counts behind M1 (`is_ref(`, `repr_of(`, `elem_of(`, the
+   `arith`/`cmpop`/`bitop`/`wrap_arith` families, `TyKind::` under
+   `pkg/body`) and confirm the 128 rows; re-read the sites the landing
+   renamed (`use` → `import`).
+3. Re-run the M14 inventory: a form the landing added to `ExprRef` or
+   `StmtRef` joins the inventory table before Phase 1.
+4. Settle the three items M1 marks unverified, by reading: whether an
+   exported generic `async fn` reaches `roots::templates`
+   (`pkg/roots.rs:222-233`); what an `async { }` block inside a generic
+   body does today (`asyncfn/weave.rs:497`); whether a type argument may be
+   `?T`, `nil` or an interface object.
 
-**Task A — Re-cite.** Every `path:line` in §Ground truth on the real base;
-every `@fim` becomes a plain citation; every *(survey)* mark is either
-re-read and kept or corrected. Confirm by grep that the landed names in
-§Contracts exist: `ImportIndex`, `ImportTarget`, `resolve_imports`,
-`key_of`, `row_of_key`, `SpecRefused`, `resolve_dep`, `ExportedNamespace`.
+**Exit.** The citations are corrected in place; the inventory table is
+complete.
 
-**Task B — The deferral table.** For every site in §Current situation 6
-(`is_ref`, `repr_of`, `elem_of`, `law_of`, `eq_law_of`, the `arith`/`cmpop`/
-`bitop`/`wrap_arith` families, every `TyKind::` match under `pkg/body`):
-`path:line`, the ops chosen, the type fact read, and one verdict —
+### Phase 1 — Record: the typed IR shadows the walk (the bytes do not move)
 
-- *template-time* — decided with the parameter's bounds alone (stays in the
-  template compile);
-- *deferred* — needs the concrete argument (becomes a `KOp`).
+**Law in this phase:** K7's shape. The walk is untouched where it emits; it
+gains a second output.
 
-**Output:** the closed list of deferred ops, each with the verb that
-produces it and the concrete ops it lowers to. Phase 2 implements exactly
-this list and `templates.rs`'s falsifier proves it complete.
+**Task A — the vocabulary.** Scope: `crates/rut-compiler/src/typed/**`
+(new), `src/lib.rs` (one `mod typed;`),
+`crates/rut-compiler/tests/typed_vocab.rs` (new), and the gate lists that
+enumerate files (`stage_tree_gate.rs`, `public_face.rs:84-114`).
 
-**Task C — The span readers.** Who reads `FuncCode.spans.1` (VM trace,
-driver symbolication) and whether any of them needs the function's
-package. **Output:** decision 6 confirmed, or a `Program` field named.
+1. `typed/ir.rs` per §Contracts. `TypeExpr` is an alias in this file:
+   `pub(crate) type TypeExpr = TypeId;` now — the table is still the
+   walk's one table — and `TypeKey` from Phase 5 on.
+2. `Kind` has exactly one variant per row of the inventory table. Each
+   variant's fields are what that row's "the node carries" column says.
+3. `typed_vocab.rs`: (1) a source gate — `typed/` names no `Op`, `Reg`,
+   `Label`, `Doc` or `Ast`; (2) the inventory is the AST's — the test reads
+   the `ExprRef` and `StmtRef` declarations as text
+   (`crates/rut-ast/src/ast/expr/mod.rs`) and asserts every variant has a
+   row; (3) `substitute` replaces parameter leaves and nothing else.
 
-**Task D — The type-ask audit.** For each `ask_ty` caller
-(`resolve/inst.rs:216`, `resolve/ty.rs:217`) and each `Types::instantiate`
-arm (`state/types.rs:829`, `:981`, `:1237`): what it reads from the
-**owner's** scope or AST that the carried template row lacks. **Output:**
-the facts a **type template** in data must carry (`decls`' struct/interface
-records), and whether any body can be asked with non-empty `origins`
-across a package (if so, it is a template too — the same mechanism).
+**Task B — the recording.** Scope: `crates/rut-compiler/src/pkg/body/**`,
+`crates/rut-compiler/tests/{capsule_gate,body_home_gate}.rs`,
+`crates/rut-driver/tests/typed_ir.rs` (new).
 
-**Task E — The declared-row audit.** How a declared struct/enum row enters
-the table (`push` or `intern`), and whether two packages' same-named,
-same-shaped structs share a row today (Ground truth 10). **Output:** the
-placement rule for `TypeKey::Decl` and the status of
-`final_id_falsifiers.rs:125`.
+1. `pkg/body/recorder.rs`: the `Recorder` capsule. Add
+   `("pkg/body/recorder.rs", "Recorder")` to `CAPSULES` and the field
+   `recorder` to `FnCompiler`, appended last (`FN_COMPILER_FIELDS` 12 →
+   13); `INVENTORY` gains the file.
+2. **The wrapping recipe.** Each `compile_*` that owns an inventory row
+   becomes a thin wrapper; its old body is renamed `*_inner` and **not
+   edited**, so emission cannot move:
 
-**Exit.** All five outputs reviewed; Phases 1–4 amended where an output
-contradicts them.
+   ```rust
+   // before
+   fn compile_binary(&mut self, h, e, want) -> TcResult<Reg> { /* typecheck, pick the op, emit */ }
+   // after
+   fn compile_binary(&mut self, h, e, want) -> TcResult<Reg> {
+       let m = self.recorder.mark();
+       let r = self.compile_binary_inner(h, e, want)?;
+       let (kind, ty) = self.binary_node(e, &r);       // what the walk resolved
+       self.recorder.node(kind, ty, m, sp);
+       Ok(r.value)
+   }
+   ```
 
-### Phase 1 — Two independent preparations (the bytes do not move)
+   `*_node` reads only what the walk already computed: the types of the
+   operands and the result, the resolved targets (a free fn's key, a
+   concrete member's key, an intrinsic id, an interface and method under a
+   bound), and for `Lambda` the captured and assigned sets from
+   `captures.pre_pass` (`pkg/body/compile.rs:303-312`).
+3. **The openness rule.** A node is recorded where the walk knows its type,
+   and it is **open** — its dispatch or field index left unset — exactly
+   when the type it depends on mentions a parameter
+   (`types.mentions_placeholder`, `pkg/state/types.rs:335`).
+4. Apply the recipe to the 11 statement arms (`pkg/body/stmt.rs`), the 25
+   expression forms (`pkg/body/expr.rs:18`, `:79`), and the sub-compilers
+   that own a kind: `ops.rs` (operators, the `==` law), `assign.rs`,
+   `lit.rs`, `record.rs`, `slice.rs`, `fstr.rs`, `closure.rs`, `loop.rs`,
+   `when.rs`, `block.rs`, `fn_scope.rs`, `call/*.rs`, `intrinsic.rs`,
+   `intrinsic/api.rs`, `asyncfn/*.rs`.
+5. `typed_ir.rs` pins the recorded tree of seven fixtures, one per family:
+   a binary, a method call, a lambda with captures, a for-of, a when, an
+   f-string, and a generic body recorded with its dispatch open.
 
-Every existing test passes unchanged, including all nine `compile_bytes`
-digests.
+**Judge.** Every existing test passes; all nine digests unchanged.
 
-**Task A — The keyed IR vocabulary.** Scope: `crates/rut-compiler/src/keyed/**`
-(new), `src/lib.rs` (one `mod keyed;`), the three gate lists that enumerate
-files (`stage_tree_gate.rs`, `public_face.rs:84-114`, `capsule_gate.rs` if a
-capsule type appears), and a new `crates/rut-compiler/tests/keyed_vocab.rs`.
+### Phase 2 — Lower: the second half, proven equal (the bytes do not move)
 
-- `key.rs`, `op.rs`, `func.rs`, `template.rs`, `mod.rs` per §Contracts.
-- `KOp` mirrors `Op` variant for variant — the 74 real variants of
-  `ops/op.rs:7-514` (the 75th, `Pad`, is a layout pin with no keyed form) —
-  with the operands re-spelled per the table; the deferred variants are
-  **not** added yet (Phase 2 lays them from the deferral table).
-- `KOp::for_each_ref` / `map_refs`; `lower_op(&KOp, &Numbering) -> Op` with
-  no wildcard arm.
-- `keyed_vocab.rs`: (1) a source gate — `keyed/` names no `TypeId`, no
-  `Doc`/`Ast`; (2) `lower_op` has no `_` arm; (3) a value test per operand
-  family: a hand-built `KOp` lowers to the hand-built `Op`; (4) `TypeKey`
-  and `DeclKey` hash and compare by structure.
+**Law in this phase:** K8. The lowering pass is built beside the walk, and
+every body is compiled both ways.
 
-**Task B — The verb layer.** Scope: `crates/rut-compiler/src/pkg/body/**`
-and `body_home_gate.rs`.
+**Task A — the lowering pass.** Scope: `crates/rut-compiler/src/pkg/lower/**`
+(new), `pkg/world.rs` (new),
+`crates/rut-compiler/tests/{capsule_gate,stage_tree_gate,body_home_gate,public_face}.rs`.
 
-- `pkg/body/verbs.rs`: one verb per selection family, each taking the type
-  it selects by (move, compare, arithmetic, bit, field get/set, element
-  get/set, box/own/release, opt compare, the interface call).
-- Every site in Phase 0's deferral table routes through its verb; no site
-  reads `is_ref`/`repr_of`/`elem_of`/`TyKind` to choose an op outside the
-  layer. The emitted `Op`s are byte-identical: the digests are the
-  judge.
-- `body_home_gate.rs`'s `INVENTORY` gains `verbs.rs`; the function and file
-  budgets hold (sites only shrink).
+1. The tree, one file one concern:
 
-**Gates.** §Gates, all green; `compile_bytes.rs`, `param_trait_impls.rs`
-and `emit_instantiation.rs` pass with no edit.
+   ```text
+   pkg/lower/
+   ├── mod.rs        the Lowerer capsule and `body` — the per-body driver
+   ├── frame.rs      a binding -> a register or a cell (K13)
+   ├── expr.rs       literals, paths, operators, casts, index, field, tuple, record, arrays, maps, f-strings
+   ├── stmt.rs       let, assign, if, when, loops, return
+   ├── call/         free · method (the ladder, K9/K10) · intrinsic (K5's expansions) · host · iface · fn_value · inline (K16)
+   ├── lambda.rs     closures and the capture cells (K13)
+   ├── async/        weave · await · block (K18) — from pkg/body/asyncfn/
+   └── opt/          from pkg/body/opt/, unchanged: it runs inside Code::finish
+   ```
 
-### Phase 2 — Templates: the ask dies (the bytes still do not move)
+2. **The move, not a copy.** For each row of M1's table: the lines it
+   cites are cut out of the walk's `compile_*_inner` and pasted into the
+   `lower_*` that owns the node. Their inputs change in exactly two ways:
+   an AST node becomes a typed-IR node, and a fact the walk resolved on the
+   fly is read off that node. The row's K-number names the decision the
+   moved lines make.
+3. **The order of work** — each step's functions are exercised by Task B's
+   shadow the moment they exist:
+   1. the driver, the frame, literals, paths, locals, `return` (K1, K6, K7);
+   2. operators, casts, field, index, assignment (K2–K5, K11);
+   3. free, inherent, host and fn-value calls (K8);
+   4. the method ladder, bound and union members, devirtualization (K9,
+      K10) and `World::member`;
+   5. the intrinsic expansions and their branch layouts (K5);
+   6. blocks, if-values, when (K12, K14);
+   7. loops (K15); lambdas and promotion (K13); the inliner (K16);
+   8. async: function, method, host, block, await (K18) — the weave's AST
+      reads become typed-IR reads.
+4. **The capsules.** `Code` moves from `FnCompiler` to `Lowerer`, and so do
+   `Splice` and `Weave`; their `CAPSULES` rows move with them. `Captures`
+   splits: the pre-pass that computes the captured and assigned sets stays
+   with typecheck and records them on the `Lambda` node; the cell
+   allocation moves to `lower/lambda.rs`. `Flow`'s loop-label stack and
+   definite-return flag move; its module and span stay. `CAPSULES` and
+   `FN_COMPILER_FIELDS` are re-pinned at each step.
+5. **`World::member`** (K9's door): an own type answers from the scope's
+   member doors (`find_inherent_member`, `builtin_impl`,
+   `pkg/scope.rs:198`); Phase 5 adds the placed-type arm.
 
-**Law in this phase:** K6, K7, K9. The table is still the walk's one table
-and ids are still final at their mint — this phase changes **who compiles
-an instantiation and from what**, nothing else. The judge is unchanged
-bytes: every digest in `compile_bytes.rs` and every order pin in
-`emit_instantiation.rs` stays as it is.
+**Task B — the shadow.** Scope: `pkg/body/compile.rs`, `pkg/mono.rs`.
 
-**Task A — Template mode and the specializer.** Scope: `pkg/body/**`,
-`keyed/template.rs`, `pkg/templates.rs` (new), `pkg/generic_check.rs`,
-`pkg/state/keys.rs` (new), `pkg/state/mod.rs`.
+- After `FnCompiler::compile` places a body at `fid`, `drain`
+  (`pkg/mono.rs:113-153`) runs `lower::body` on the recorded typed IR into
+  a private `Build`, then:
 
-- The `Keys` capsule: every row minted or placed records its key, both
-  directions. `InPkg<T>` → `DeclKey`; `InstKey` → `BodyKey`; the
-  `InPkg<AnyHandle>`-keyed maps on `Types` key by `DeclKey`.
-- The deferred `KOp`s, exactly Phase 0's list. Each verb gains its second
-  target: `types.mentions(ty, params)` selects it.
-- `templates::lay` replaces `generic_check::check`: each exported generic
-  compiles once in template mode into a `Template`; its diagnostics join
-  the package's one list; `Types::mark`/`rollback` keep the check's rows
-  out of the tables, exactly as today.
-- `specialize(template, subst) -> KFunc`, then `lower_op` into the table in
-  hand: types by `place` (in this phase: the key's row in the one table),
-  body references by `BodyKey` through `bodies`, a nested instantiation by
-  recursing (memoized by key).
+  ```rust
+  debug_assert_eq!(lowered, emitted,
+      "lowering from the typed IR differs from the walk: {fn} at pc {pc}: {op_a} vs {op_b}");
+  ```
 
-**Task B — The ask is removed.** Scope: `graph/**`, `pkg/{pipeline,bodies,
-mono,roots,exports}.rs`, `pkg/{state,resolve,declare}/**` outside Task A's
-files, `crates/rut-compiler/tests/{capsule_gate,pkg_pipeline_gate,stage_tree_gate,word_gate}.rs`.
+  `FuncCode` already derives `PartialEq` (whole-`Program` equality is a
+  pin today, `param_trait_impls.rs:215-232`).
 
-- The six body-ask sites call the specializer on the owner's template; the
-  two type-ask sites lay the row from the owner's type template in data
-  (Phase 0 Task D's facts).
-- `Emitter::{emit, instantiate, compile_body, compile_body_inner}`, `TyEmitter`
-  and `ask_ty` die; `emit` leaves every stage signature and
-  `FnCompiler`'s field list (`capsule_gate.rs:303-316` re-pinned to 11).
-- `CompiledPkg` parks no scope: a compiled node carries its templates.
-- `Build::{lend_program, reserve_scratch, mint_member_stub}` and
-  `scratch_program` die with their last caller.
-- `pkg_pipeline_gate.rs` loses its two `graph/emit.rs` exceptions.
+**Judge.** **Every existing test is a differential**: a mismatch fails the
+test that compiles that body and names the site. Exit when the corpus is
+green in debug: `rut-driver`'s suites, `rut-compiler`'s, the examples'
+suites, `book_blocks`. The digests are unchanged — the walk still produces
+the shipped code in this phase.
 
-**Tests.** New `crates/rut-driver/tests/templates.rs`:
-`a_specialized_body_equals_the_directly_compiled_one` (the frozen digests
-over every generic fixture), `a_broken_exported_generic_is_refused_by_its_owner_with_no_consumer`,
-`specializing_reads_no_source` (a source gate over `pkg/specialize`'s
-files), `a_template_leaves_nothing_in_the_program`
-(`final_id_falsifiers.rs:177` re-pinned). `final_id_falsifiers.rs:125` and
-`:222` pass unchanged.
+### Phase 3 — Flip: the walk stops emitting (the bytes do not move)
 
-### Phase 3 — Local worlds and the Linker
+**Law in this phase:** K7, K8. One path: typecheck → typed IR → lowering.
 
-**Law in this phase:** K1–K5, K8, K9, K12, K13. Ids are local; the Linker
-mints.
+1. For each `compile_*_inner`: delete every `Op::` construction and every
+   `emit(`; the function returns what it resolved — its value's node and
+   its type — instead of a register. `FnCompiler` loses `code`, `splice`
+   and `weave`.
+2. `drain`: typecheck (which records the typed IR) → `lower::body` → the
+   body is placed by `Code::finish`, as today. The shadow assertion is
+   deleted with the first half.
+3. Async: `compile_async_fn` typechecks the body to typed IR, then
+   `lower::async::function` weaves from it; the start wrapper, the host
+   families and the engine pairs are lowered where they are minted today.
+4. Gates: `crates/rut-compiler/tests/keyed_law.rs` gains the source rule
+   "no `Op::` under `pkg/body`" (acceptance 3); `body_home_gate.rs`'s
+   `INVENTORY` is re-pinned to the new tree; `pkg_pipeline_gate.rs`'s rules
+   on `drain` and `build_vtables` are re-read against the new call sites.
 
-**Task A — A package owns its tables.** Scope: `pkg/**`, `keyed/mod.rs`.
+**Judge.** Every existing test passes; all nine digests unchanged — which
+Phase 2's shadow already established on the same corpus.
 
-- `pipeline::compile(pkg, world, names) -> PkgCompiledData`: `Types::new()`
-  moves inside it (the one site); `Build` absorbs `ProgramBuild`
-  (`pkg/sink.rs` dies); the generic check's private sink stays private to
-  the package.
-- `pkg/bind.rs` binds from the dependencies' **data** by key; `Types::place`
-  is the one crossing door; the carried-row placement dies.
-- `pkg/exports.rs` → `pkg/data.rs`: `data::lay` answers `PkgCompiledData`;
-  the snapshot's read half runs at the end of the schedule (decision 4);
-  `ModuleExports` and the `Exported*` rows leave rut-ir.
-- `roots::templates` and `enumerate_closed_unions` read the generic surface
-  from the scope's tables, not from the export snapshot.
+### Phase 4 — Templates: the ask dies (the bytes do not move)
 
-**Task B — The Linker.** Scope: `link/**` (new), `graph/walk.rs`,
-`graph/program.rs`, `graph/inputs.rs`, `crates/rut-ir/src/program/{walk,finish,mod}.rs`,
-`crates/rut-ir/src/program/exports.rs` (deleted), `crates/rut-ir/tests/{type_sites,surface_audit}.rs`.
+**Law in this phase:** K6, K9's type half, decision 8. The table is still
+the walk's one table; only who compiles an instantiation, and from what,
+changes.
 
-- `link/{mod,number,lower,assemble}.rs` per §Expected behaviour; the
-  `Linker` capsule.
-- `graph/walk.rs`: collect → gate → compile in order → `Linker::link`;
-  `graph/emit.rs` is deleted; a node is `Collected` or `Compiled(PkgCompiledData)`.
-- `unsettled_id` → `unsettled_ref`: the walk gains the fid, slot, iface and
-  const sites; `type_sites.rs` is re-pinned to name them.
+**Task A — lay and specialize.** Scope: `pkg/templates.rs` (new, from
+`pkg/generic_check.rs`), `pkg/roots.rs`, `pkg/mono.rs`, `pkg/body/**` (the
+call sites), `pkg/resolve/{inst,ty}.rs`, `pkg/state/**`, `graph/**`.
 
-**Tests.** `compile_bytes.rs` re-pinned (declared deltas: a package's block
-is contiguous; duplicates are gone; ids follow key order). The order pins in
-`emit_instantiation.rs` flip to "the instantiation sits in each consumer's
-block". New `crates/rut-driver/tests/keyed_link.rs` (acceptance 4) and
-`crates/rut-compiler/tests/keyed_law.rs` (acceptance 2 and 3).
+1. `templates::lay` replaces `generic_check::check` (`pkg/generic_check.rs:147-257`):
+   for each root of `roots::templates` the walk typechecks the body with
+   the parameters bound to their `#<param>` rows and records typed IR.
+   Nothing is emitted, so no stub is minted: `reserve_scratch`
+   (`pkg/sink.rs:202-220`), `mint_member_stub` (`:278-303`),
+   `defer_value`'s stub (`pkg/body/widen.rs:34-38`), the stub lanes of
+   `call/placeholder.rs`, and `Build::scratch`, `scratch_program`,
+   `copy_host_sigs_from` lose their last callers and die. The check's
+   diagnostics are the walk's, as today. `enumerate_closed_unions` moves
+   unchanged.
+2. `templates::specialize` — `ir.substitute(params, args)`, then
+   `lower::body`. The six body-ask sites call it: `call/foreign_generic.rs:205`,
+   `call/foreign_struct.rs:373`, `call/trait_static.rs:452-453` and `:504`,
+   `body/member.rs:78-81` (which today swallows its `Err`),
+   `pkg/mono.rs:259`.
+3. The two type asks (`resolve/inst.rs:216`, `resolve/ty.rs:217`) lay the
+   row locally from the owner's template row by substitution — the
+   `scratch_foreign_inst` path (`inst.rs:249-316`) generalized to concrete
+   arguments — so the consumer also runs the checks that path skips today
+   (`inst.rs:224-236`, §Measured M4).
+4. `Emitter::{emit, instantiate, compile_body, compile_body_inner}`,
+   `TyEmitter` and `ask_ty` die; `emit` leaves every stage signature (the
+   list in §Ground truth 3); a compiled node carries its templates instead
+   of a parked scope; `Build::lend_program` and `Types::rollback` die with
+   their last callers.
 
-**Gates re-pinned.** `capsule_gate.rs` (`CAPSULES`: −`graph/emit.rs Emitter`,
-−`pkg/sink.rs ProgramBuild`; +`link/mod.rs Linker`, +`pkg/state/keys.rs Keys`);
-`stage_tree_gate.rs` (`PKG_FILES`: −`sink.rs`, `+data.rs`; `PKG_DIRS`
-unchanged; the top-level list gains `keyed` and `link`);
-`public_face.rs:84-114` gains `link/*` and `keyed/*`;
-`word_gate.rs` un-retires `linker` and `link::` and retires `Emitter`,
-`TyEmitter`, `ask_ty`, `lend_program`, `InPkg`.
+**Task B — tests.** `crates/rut-driver/tests/templates.rs` (new):
+`a_specialized_body_equals_the_directly_compiled_one` — judged by the
+frozen digests `bytes_generic_struct_with_methods`,
+`bytes_generic_fn_and_method_called` and `bytes_cross_pkg_generic_method`;
+`a_broken_exported_generic_is_refused_by_its_owner_with_no_consumer`;
+`a_lambda_inside_a_generic_specializes_per_enclosing_substitution`
+(`closure.rs:115-145`).
 
-**Prose.** `docs/src/reference/compiler.md` (the pipeline, the stage table,
-the "Monomorphization" section) and `compilation-model.md:59-74`;
-`AGENTS.md` laws 2, 4, 5 and 7, the stage-capsule list, the
-package-pipeline law's seam sentence, the stage-tree's `pkg/` inventory.
+**Judge.** All nine digests unchanged; `emit_instantiation.rs`'s order pins
+pass unchanged — the specialization happens exactly where the ask happened;
+`final_id_falsifiers.rs:125` and `:222` pass unchanged and `:177` is
+re-pinned (a template leaves nothing in the program).
 
-### Phase 4 — The two graph laws
+### Phase 5 — Local worlds, keys, the Linker
 
-**Law in this phase:** K10, K11.
+**Law in this phase:** K1–K5, K9, K10, K13–K15. Ids become local; the
+Linker mints.
 
-**Task A — File import cycles refuse.** Scope: `crates/rut-compiler/src/mods/**`,
-`crates/rut-lsp/src/load/**`, the driver's pack and mount lanes where they
-surface a refusal, `docs/src/tutorial/modules.md`,
-`docs/src/reference/modules-and-visibility.md`.
+**Task A — a package owns its tables, and every row has a key.** Scope:
+`pkg/**`, `typed/ir.rs`, `keyed/**` (new).
 
-- `ModuleEdges::resolve_graph` keeps a visiting stack; a back edge is
-  `SpecEdge::Refused { why: SpecRefused::Cycle(chain) }`;
-  `refusal_msg` gains the C1 sentence.
-- `specifiers.rs`: the cycle pin flips to the refusal;
-  `modules.rs:226`'s scenario re-homes on the specifier grammar.
-- The editor's dep walk shows the C1 hint beside its ambiguity hint.
+1. **`Keys`** (`pkg/state/keys.rs`), written at the three doors where a row
+   enters or changes — `Types::intern_row`, `Types::push_row`,
+   `Types::row_mut` (`pkg/state/mod.rs:508-532`). A row's key is computed
+   once, when it is minted or first asked: a boot row → `Boot`; a declared
+   row → `Decl(DeclKey)`; an instantiation → `Decl(decl, args keys)`; a
+   shape → its kind over its children's keys; a `Param` row →
+   `Param(decl, name)`; a `push_row` row → `Own(pkg, index)`. `TypeExpr`
+   becomes `TypeKey` and the `Recorder` records `types.key_of(ty)`.
+2. `pipeline::compile(pkg, world, names)`: `Types::new()` moves inside it —
+   the one site; `Build` absorbs `ProgramBuild` and `pkg/sink.rs` dies.
+3. **`Types::place`** (§Expected behaviour). `pkg/bind.rs` binds from the
+   dependencies' data by key: every lane of §Measured M5 reads `decls` and
+   `types` instead of export rows.
+4. `pkg/data.rs` replaces `pkg/exports.rs`'s read half: `lay` answers
+   `PkgCompiledData`; the snapshot runs at the end of the schedule
+   (decision 4); a row whose key mentions a `Param` is not laid (decision
+   15). `ModuleExports` and the `Exported*` rows leave rut-ir.
+5. `World` gains its by-key arms: `data`, `template_of`, and `member`'s
+   placed-type arm (the owner's `decls`, through the row's key).
 
-**Task B — The PkgGraph is the manifests'.** Scope: `crates/rut-compiler/src/graph/program.rs`,
-the collection half of `graph/walk.rs`, `session/mod.rs`'s doc,
+**Task B — the Linker.** Scope: `link/**` (new), `graph/walk.rs`,
+`graph/program.rs`, `graph/inputs.rs`,
+`crates/rut-ir/src/program/{walk,finish,mod,exports}.rs`,
+`crates/rut-ir/tests/{type_sites,surface_audit,types,id}.rs`.
+
+1. `link/{mod,number,renumber,assemble}.rs` per §Expected behaviour. A
+   program row is the stored `row` of the first package that shows its key,
+   renumbered through that package's numbering (`RutType::map_type_ids`,
+   new); a descriptor likewise.
+2. `Op::map_refs` (new, beside `map_type_ids`): `Call.func`,
+   `MakeClosure.func`, `CallI.slot`, `Const.k`; a `ConstVal::TypeId` is
+   renumbered before the union.
+3. `graph/walk.rs`: collect → gate → compile in order → `Linker::link`; a
+   node is `Collected` or `Compiled(PkgCompiledData)`.
+4. `unsettled_id` → `unsettled_ref`: the walk's four new sites
+   (§Measured M7); `type_sites.rs` re-pinned with a sentinel per kind.
+5. Tests: `compile_bytes.rs` re-pinned with declared deltas (a package's
+   block is contiguous; duplicates are gone; ids follow key order); the
+   order pins in `emit_instantiation.rs` flip to "the instantiation sits
+   in each consumer's block"; `crates/rut-driver/tests/keyed_link.rs`
+   (acceptance 5) and `crates/rut-compiler/tests/keyed_law.rs`
+   (acceptances 2–4).
+6. Gates re-pinned: `capsule_gate.rs` (`CAPSULES`: −`graph/emit.rs Emitter`,
+   −`pkg/sink.rs ProgramBuild`; +`link/mod.rs Linker`,
+   +`pkg/state/keys.rs Keys`); `stage_tree_gate.rs` (`PKG_FILES`: −`sink.rs`,
+   +`data.rs`, +`templates.rs`; `PKG_DIRS` gains `lower`; the top-level list
+   gains `typed`, `keyed`, `link`); `public_face.rs:84-114` gains the new
+   internal files; `word_gate.rs` un-retires `linker` and `link::` and
+   retires `Emitter`, `TyEmitter`, `ask_ty`, `lend_program`, `InPkg`,
+   `reserve_scratch`, `mint_member_stub`.
+7. Prose: `docs/src/reference/compiler.md` (the pipeline, the stage table,
+   "Monomorphization") and `compilation-model.md:59-74`; `AGENTS.md` laws 2,
+   4, 5 and 7, the stage-capsule list, the package-pipeline law's seam
+   sentence, the stage-tree inventory.
+
+### Phase 6 — The two graph laws
+
+**Law in this phase:** K11, K12.
+
+**Task A — file import cycles refuse.** Scope:
+`crates/rut-compiler/src/mods/**`, `crates/rut-lsp/src/load/**`, the driver's
+pack and mount lanes where they surface a refusal,
+`docs/src/tutorial/modules.md`, `docs/src/reference/modules-and-visibility.md`.
+
+1. `ModuleEdges::resolve_graph` keeps a visiting stack; a back edge is
+   `SpecEdge::Refused { why: SpecRefused::Cycle(chain) }`; `refusal_msg`
+   gains the C1 sentence.
+2. `crates/rut-driver/tests/specifiers.rs`: the cycle pin flips to
+   `an_import_cycle_between_files_refuses`; `modules.rs:226`'s scenario
+   re-homes on the specifier grammar.
+3. The editor's dep walk shows the C1 hint beside its ambiguity hint.
+
+**Task B — the PkgGraph is the manifests'.** Scope:
+`crates/rut-compiler/src/graph/program.rs`, the collection half of
+`graph/walk.rs`, `session/mod.rs`'s doc,
 `docs/src/reference/compilation-model.md`.
 
-- `ProgramGraph::of_manifests`: every `deps` row (and the root's
-  `dev-deps`) is an edge; the site/import-site split dies; diagnostics C2
-  and C3.
-- `keyed_link.rs` gains `a_declared_but_unimported_dependency_compiles`;
-  `modules.rs:458` and `dep_dedup.rs` re-pin where they assert an unimported
-  dependency's absence.
-- `compilation-model.md:41-45` reverses: compilation is manifest-driven.
+1. `ProgramGraph::of_manifests` per §Expected behaviour; the
+   import-site/site-less split dies; diagnostics C2 and C3.
+2. `keyed_link.rs` gains `a_declared_but_unimported_dependency_compiles`;
+   `modules.rs:458` and `dep_dedup.rs` re-pin where they assert an
+   unimported dependency's absence.
+3. `compilation-model.md:41-45` reverses: compilation is manifest-driven.
 
-**Gates.** §Gates; the wasm lane runs because `SpecRefused` gains a variant
-the editor's wire may carry (`build:wasm` + `test:e2e` at minimum);
-`book_blocks` because book code moves.
-
-### The closing act — this plan is removed
-
-The author's order: **after the last phase, delete this plan.** Once Phase
-4's gates are green and its plan-alignment review has run, the same change
-— or the commit right after it — deletes `keyed-package-law.md` from the
-repository root. From then on the law's text lives in exactly two places,
-which is where an implementer reads it: `AGENTS.md` (the keyed-package law,
-the template law, the stage-capsule list, the stage-tree inventory) and the
-book (`docs/src/reference/compiler.md`, `compilation-model.md`, the modules
-pages). The plan stays reachable in history
+**The closing act — this plan is removed.** The author's order: **after the
+last phase, delete this plan.** Once Phase 6's gates are green and its
+plan-alignment review has run, the same change — or the commit right after
+it — deletes `keyed-package-law.md` from the repository root. From then on
+the law's text lives in `AGENTS.md` (the keyed-package law, the typed-IR
+and lowering rules, the stage-capsule list, the stage-tree inventory) and
+the book (`docs/src/reference/compiler.md`, `compilation-model.md`, the
+modules pages). The plan stays reachable in history
 (`git show 48292d8a:keyed-package-law.md`); no second copy is kept anywhere.
 
 ---
@@ -1073,24 +1622,35 @@ At the end of every phase, from the repository root:
 ```sh
 cargo fmt --all --check
 cargo clippy --workspace --all-targets
-cargo clippy --workspace --all-targets --target wasm32-unknown-unknown   # Phase 4 only (the editor's wire)
+cargo clippy --workspace --all-targets --target wasm32-unknown-unknown   # Phase 6 only (the editor's wire)
 RUSTDOCFLAGS="-D warnings" cargo doc --workspace --no-deps
 ```
 
-Only the tests each phase touches:
+Only the tests each phase touches — never the full workspace suite:
 
 ```sh
-cargo nextest run -p rut-compiler                      # the gate suite flips with every phase
+cargo nextest run -p rut-compiler                      # the gate suite is re-pinned by every phase
 cargo nextest run -p rut-driver --test compile_bytes --test emit_instantiation --test final_id_falsifiers
-cargo nextest run -p rut-driver --test templates --test keyed_link                     # as each lands
-cargo nextest run -p rut-driver --test specifiers --test modules --test dep_dedup       # Phase 4
-cargo nextest run -p rut-ir --test type_sites --test surface_audit                     # Phase 3
-cargo nextest run -p rut-lsp --test walk                                                # Phase 4
+cargo nextest run -p rut-driver --test typed_ir                                       # Phase 1
+cargo nextest run -p rut-driver                        # Phase 2 and 3: every suite is the differential
+cargo nextest run -p rut-driver --test templates                                      # Phase 4
+cargo nextest run -p rut-driver --test keyed_link                                     # Phase 5
+cargo nextest run -p rut-ir --test type_sites --test surface_audit --test types       # Phase 5
+cargo nextest run -p rut-driver --test specifiers --test modules --test dep_dedup     # Phase 6
+cargo nextest run -p rut-lsp --test walk                                               # Phase 6
 ```
 
-Never the full workspace suite. `mdbook build docs` after any book edit.
-The wasm release lane (`cd integrations/vscode-extension && npm run release
--- --dry-run`) in Phase 4 only, if the ABI moves.
+Phase 2 and Phase 3 additionally run the examples' suites and the book
+blocks, because their judge is "every body compiles both ways equally":
+
+```sh
+cargo nextest run -p rut-cli --test book_blocks
+cargo nextest run -p rut-example-todolist -p rut-example-sort      # the workspace `examples/*` members
+```
+
+`mdbook build docs` after any book edit. The wasm release lane
+(`cd integrations/vscode-extension && npm run release -- --dry-run`) in
+Phase 6 only, if the ABI moves.
 
 ---
 
@@ -1109,12 +1669,12 @@ The wasm release lane (`cd integrations/vscode-extension && npm run release
   mechanism — a language change, not this plan's.
 - **Merging the two root bands into one.** The seam's read half moves; the
   bands keep their order so each package's body order does not move.
-- **The optimizer.** `pkg/body/opt/**` is untouched; it runs where it runs
-  today, inside the body compile.
+- **The optimizer.** `pkg/body/opt/**` moves to `pkg/lower/opt/` unchanged
+  in Phase 2; its passes, their order and their budgets are not redesigned.
 - **The VM's tables**, beyond the proof's new sites. `Program`'s shape is
   the contract; the machine boots it as-is.
-- **`FuncCode.spans` and a per-function package tag**, unless Phase 0 Task C
-  finds a reader.
+- **`FuncCode.spans` and a per-function package tag.** No reader needs
+  one (§Measured M12), so neither changes.
 - **The stale wasm32 path `examples/05-todolist-web/src/web_dom.rs:246-262`**
   (it names a private and a nonexistent compiler item); it belongs to the
   landing.
@@ -1353,9 +1913,9 @@ A key per declaration makes every declared type one row per declaration.
   the dump printer (`dump.rs:44-289`). Id-bearing operands are
   distinguished only by field name: `func`, `slot`, `k`, `argv_off`,
   `table_off`, `field` and `member` are all `u32`.
-- No `const` or `static` of `Op`, no encoding of ops, and the VM dispatches
-  on tags, never on `KOp`. `#[allow(dead_code)]` is refused under
-  `crates/rut-compiler/src` (`tests/capsule_gate.rs:176`).
+- No `const` or `static` of `Op`, no encoding of ops; the VM dispatches on
+  tags and needs nothing from the typed IR. `#[allow(dead_code)]` is
+  refused under `crates/rut-compiler/src` (`tests/capsule_gate.rs:176`).
 
 ### M9 — the emitter and the optimizer
 
@@ -1423,65 +1983,29 @@ A key per declaration makes every declared type one row per declaration.
 
 ---
 
-## The open decision
-
-The deferral table (M1) is the fact that decides the shape of the rest.
-
-**Typechecking never needs the concrete `T`; lowering always does.** A bare
-`T` has no methods and a bound is admission-only, so a generic body is
-checked once, against its bounds. All 20 kinds above are decisions about
-*code*: which op, which operand, whether to emit, which shape. So the IR a
-package answers cannot be "VM ops with keys" if it is to carry a generic.
-It has to sit one level higher — **a typed IR** the typechecker produces,
-in which none of those decisions are made — and one pass must make them:
-**lowering**. That is what "introduce a new IR" costs: the body compiler's
-fused walk (M14: 23,657 lines, 36 forms) is split into *typecheck → typed
-IR* and *lower → ops*, and the emission half moves into the lowering pass.
-
-Three directions remain inside the author's decisions (local ids over keys;
-data only at link; every consumer records its instantiations; the Linker
-dedups):
-
-| | **L — lower at link** | **S — lower in the compile** | **O — the owner compiles** |
-|---|---|---|---|
-| what the data holds | typed IR only | keyed ops for concrete bodies, typed IR for templates | keyed ops only |
-| a consumer's specialization | substitution, nothing else | substitution + lowering | nothing — it records an ask |
-| the Linker | numbers, lowers every body (registers, optimizer, async weave, engine mints, inlining), assembles, proves | numbers and translates keyed ops | numbers and translates keyed ops |
-| the body compiler | split (typed IR + lowering) | split (typed IR + lowering) | unchanged |
-| where a `T`-dependent error surfaces | at link | in the compile that meets it | in the owner, as today |
-| order of compiles | dependencies first | dependencies first | declarations first, bodies last |
-| new IR | one | two tiers | keyed ops |
-| size | the split, plus the Linker | the split, plus two tiers | the smallest |
-
-**L** is the author's own sentence taken literally — the Linker translates
-the IR into the final IR — and it has one representation and one lowering.
-**S** keeps diagnostics inside compiles at the price of two tiers. **O**
-needs no split at all, but a package's data then depends on who consumes
-it, which the author declined.
-
-The phases below this point are written for the superseded mechanism and
-will be rescheduled once the author chooses.
-
 ## Pre-flight audit
 
-1. **A stated law?** K1–K14; every edit below is derived from one.
-2. **Symptom-only edits?** None: the verb layer, the templates and the
-   Linker each exist because a clause demands them.
-3. **What dies?** L15, beside what replaces it.
+1. **A stated law?** K1–K16; every edit below is derived from one.
+2. **Symptom-only edits?** None. The typed IR exists because K6 and K7
+   demand it; lowering because K8; `place` and `member` because K9.
+3. **What dies?** K16, beside what replaces it.
 4. **Fresh restart?** Written from scratch for "packages compile alone",
-   this is the shape: keys, local ids, one minter, templates as data.
+   this is the shape: typecheck once to typed IR, lower where the types are
+   concrete, keys for identity, one minter.
 5. **Kept for compatibility?** Nothing; `ModuleExports` dies with its last
-   reader.
-6. **Facts cited?** §Ground truth; *(survey)* marks and `@fim` are Phase 0's
-   first act.
-7. **Current situation with folded code?** §Current situation 1–3, 6.
-8. **Expected behaviour and user journey?** §Expected behaviour, in the
-   landed grammar.
-9. **Disjoint parallel tasks?** Phase 1 (`keyed/**` vs `pkg/body/**`) and
-   Phase 4 (`mods`+editor vs `graph`+book) — no shared file; the book pages
-   they touch are different files.
-10. **Every phase green?** §Gates per phase.
-11. **A stranger could implement it?** With Phase 0's five outputs in hand,
-    yes; without them, the deferral list and the type-template facts are
-    named gaps, not assumptions.
+   reader, and no mirrored op enum is built (decision 14).
+6. **Facts cited?** §Ground truth and §Measured facts, read this session;
+   Phase 0 re-reads them on the real base.
+7. **Current situation with folded code?** §Current situation 1–3 and 6;
+   §Measured facts M1–M14 with their sites.
+8. **Expected behaviour and the walkthrough?** §Expected behaviour, from
+   the example's source to the finished program, in the landed grammar.
+9. **Disjoint parallel tasks?** No phase schedules parallel tasks: where a
+   phase lists Task A and Task B, B consumes A's output and follows it.
+10. **Every phase green?** §Gates per phase, and "the bytes do not move" is
+    the judge of the four phases that split the compiler.
+11. **A stranger could implement it?** The split is a large mechanical move
+    with a recipe (the wrapping rule, the move-not-a-copy rule, the order
+    of work) and a differential judge on every body; M1 names the lines to
+    move and the decision each makes.
 12. **Out of scope explicit?** Yes, including the human acts.
