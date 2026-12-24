@@ -288,11 +288,15 @@ the constructor is not in this plan.
 (`pkg/state/mono.rs:36-42`): the concrete types of a function's
 interface-typed parameters, recorded when a body is compiled per call site
 so that calls through those parameters are direct calls to the member
-instead of calls through an interface slot. An exported function is compiled once with no
-origins — its interface calls stay indirect — and every consumer calls
-that one body (`pkg/roots.rs:66-118`, `Inst::plain`). A private function
-with interface-typed parameters is compiled per call site instead, one
-body per distinct list of concrete argument types (`pkg/roots.rs:120-146`).
+instead of calls through an interface slot. An exported function's
+**published** body is compiled once with no origins — its interface calls
+stay indirect, and it is the body every other package calls
+(`pkg/roots.rs:66-118`, `Inst::plain`). A call inside the same package that
+passes a concrete argument still mints an origin variant, whether the
+function is exported or private (`pkg/body/call/free.rs:249-270`); a private
+function with interface-typed parameters has no published body, so it is
+compiled *only* per call site, one body per distinct list of concrete
+argument types (`pkg/roots.rs:120-146`).
 Origins therefore never cross a package, but they must be part of the
 key: two origin variants of one private function share their declaration
 and their arguments, and without `origins` the Linker would keep one and
