@@ -257,7 +257,7 @@ pub(crate) enum TypeKey {
     Decl { decl: DeclKey, args: Vec<TypeKey> },      // a declared struct/enum, instantiated
     Array(Box<TypeKey>), Opt(Box<TypeKey>), Map(Box<TypeKey>, Box<TypeKey>),
     Tuple(Vec<TypeKey>), Fn { params: Vec<TypeKey>, ret: Box<TypeKey> },
-    Param { decl: DeclKey, param: IdentId },         // a generic parameter's own row — inside its declaration only
+    GenericParam { decl: DeclKey, param: IdentId },  // a generic parameter's own row — inside its declaration only
 }
 pub(crate) struct IfaceKey { pub decl: DeclKey, pub args: Vec<TypeKey> }
 pub(crate) enum BodyKey {
@@ -266,6 +266,30 @@ pub(crate) enum BodyKey {
     Host(Box<str>),                          // a host thunk, by registration string
 }
 ```
+
+**Boot** is the repository's word for the rows every type table starts
+with. `TypeTable::boot()` is the table's one constructor and pre-seeds
+thirty of them at fixed ids 0..29 (`crates/rut-ir/src/types/boot.rs:51-58`;
+`BOOT_LEN` at `types/table.rs:7`): `nil`, the ten numeric primitives and
+`bool`, `str`, `opaque`, `bytes`, the error row, and the optionals of the
+crossing primitives (`?str`, `?bytes`, `?opaque`, `?u8` … `?bool`). They
+belong to no package and to no declaration, so they have no `DeclKey`:
+`TypeKey::Boot(id)` is their key, and the id is the same in every
+package's table and in the program — the VM compares program type ids
+with these constants (K14, §Measured M7).
+
+`origins` is today's `Inst.iface_origins` (`pkg/state/mono.rs:36-42`):
+the concrete types of a function's interface-typed parameters, recorded
+when a body is compiled per call site so that calls through those
+parameters bind directly. An exported function is compiled once with no
+origins — its interface calls stay indirect — and every consumer calls
+that one body (`pkg/roots.rs:66-118`, `Inst::plain`). A private function
+with interface-typed parameters is compiled per call site instead, one
+body per distinct list of concrete argument types (`pkg/roots.rs:120-146`).
+Origins therefore never cross a package, but they must be part of the
+key: two origin variants of one private function share their declaration
+and their arguments, and without `origins` the Linker would keep one and
+drop the other as a duplicate.
 
 `DeclKey` is the triple `InPkg<T>` carries today (`filed.rs:52-58`);
 `BodyKey::Decl` is `InstKey` (`pkg/state/mono.rs:63-67`) with keys for ids.
@@ -306,7 +330,7 @@ pub(crate) struct PkgCompiledData {
 }
 
 pub(crate) struct TypeEntry { pub key: TypeKey, pub row: RutType }   // RutType's ids are this package's
-pub(crate) enum BodyEntry { Defined(FuncCode), Extern(BodyKey) }     // FuncCode's ids are this package's
+pub(crate) enum BodyEntry { Defined(FuncCode), Foreign(BodyKey) }    // FuncCode's ids are this package's
 
 /// the author's shape: a generic's key and its arguments' keys, each referenced by local id
 pub(crate) struct Instantiation { pub generic: LocalDecl, pub arguments: Vec<LocalTy>, pub body: LocalFn }
@@ -323,7 +347,7 @@ pub(crate) struct Template {
   supplies the program's row. A declared type's structure lives with the
   declaration that owns it, and `place` (below) is how another package
   obtains a row from it.
-- **`Extern` is a reference, not a copy.** `app` calling `len` records one
+- **A `Foreign` entry is a reference, not a copy.** `app` calling `len` records one
   line: "the body with this key". `len` is compiled exactly once, in
   `greet`.
 - **A template is typed IR.** It carries no ops, so nothing in it was
@@ -413,7 +437,7 @@ parameter rows, and recorded as typed IR.**
 
 Typecheck never needs the concrete `T`: a bare `T` has no methods and a
 bound is admission-only, so the walk resolves every name and fixes every
-type as a key expression with `Param` leaves. Nothing is stubbed, because
+type as a key expression with `GenericParam` leaves. Nothing is stubbed, because
 nothing is emitted: the stubs today's generic check mints are artifacts of
 emitting against placeholders (§Measured M1).
 
@@ -424,7 +448,7 @@ compile:
 // pkg/templates.rs
 pub(crate) fn specialize(world: &World, types: &mut Types, build: &mut Build, names: &mut Interner,
                          tpl: &Template, args: &[TypeKey]) -> TcResult<u32> {
-    let ir = tpl.ir.substitute(&tpl.params, args);      // 1. Param leaves -> the arguments' keys; pure
+    let ir = tpl.ir.substitute(&tpl.params, args);      // 1. GenericParam leaves -> the arguments' keys; pure
     lower::body(world, types, build, names, &ir, &shape(tpl, args))   // 2. the same lowering pass
 }
 ```
@@ -471,7 +495,7 @@ impl Linker<'_> { pub(crate) fn link(world: &World, root: &Spec) -> Result<Progr
 2. **Number interfaces** by key; derive the slot table from the final
    descriptors.
 3. **Number bodies.** The same walk over `bodies`. A `Defined` body whose
-   key is unclaimed takes the next fid; a duplicate or an `Extern` maps to
+   key is unclaimed takes the next fid; a duplicate or a `Foreign` entry maps to
    the claimed fid. **This is the duplication removal.**
 4. **Number consts** by union on value, after their `TypeId`s are
    renumbered.
@@ -685,17 +709,17 @@ this — keyed from birth, no ops:
 
 ```text
 ; greet's template for first<T>
-b0  param xs        : Array(Param(first, T))
-b1  param fallback  : Param(first, T)
+b0  param xs        : Array(GenericParam(first, T))
+b1  param fallback  : GenericParam(first, T)
 
-n0  Local(b0)                                   : Array(Param(first, T))
+n0  Local(b0)                                   : Array(GenericParam(first, T))
 n1  Call { recv: n0, member: len, dispatch: Open }        : i32      ← the receiver mentions T
 n2  Lit { value: 0 }                            : i32
 n3  Binary { op: Eq, lhs: n1, rhs: n2 }         : bool
-n4  Local(b1)                                   : Param(first, T)
+n4  Local(b1)                                   : GenericParam(first, T)
 n5  Return { value: n4 }
 n6  Lit { value: 0 }                            : i32
-n7  Index { recv: n0, index: n6 }               : Param(first, T)
+n7  Index { recv: n0, index: n6 }               : GenericParam(first, T)
 n8  Return { value: n7 }
 n9  If { cond: n3, then: [n5], else: [n8] }
 ```
@@ -746,7 +770,7 @@ call private helpers, so `decls` records everything.
    }
    ```
 
-2. **`len(v)`.** `len` is `greet`'s body. `app` records an **extern** and
+2. **`len(v)`.** `len` is `greet`'s body. `app` records a **foreign entry** and
    emits `Op::Call { func: f1 }`, where `f1` is `app`'s local slot for it.
 3. **`first([10, 20], -1)`.** The call site infers `T = i32`, finds the
    template, substitutes, and lowers with the same pass `greet` used for
@@ -780,13 +804,13 @@ app's data
             t30 { key: Decl(greet, m0, d0), row: Struct { x: f64, y: f64 } }   — placed from greet
             t31 { key: Array(Boot i32),     row: Array { elem: i32 } }         — minted for the call
   bodies    f0  main         Defined   key Body(app, m0, d0) []
-            f1  len          Extern    key Body(greet, m0, d1) []
+            f1  len          Foreign   key Body(greet, m0, d1) []
             f2  first<i32>   Defined   key Body(greet, m0, d2) [Boot i32]
   instantiations   { generic: d2, arguments: [t7], body: f2 }
 ```
 
-Three kinds of body entry: **`main`** is `app`'s own; **`len`** is an
-extern, one line pointing at `greet`'s body; **`first<i32>`** was lowered
+Three kinds of body entry: **`main`** is `app`'s own; **`len`** is a
+foreign entry, one line pointing at `greet`'s body; **`first<i32>`** was lowered
 here from `greet`'s template and is keyed by **`greet`'s** declaration
 plus the arguments — which is what lets the Linker recognize it later.
 
@@ -824,11 +848,11 @@ impl<'w> Linker<'w> {
             for (local, entry) in data.bodies.iter().enumerate() {
                 let fid = match self.bodies.entry(entry.key()) {
                     Entry::Occupied(claimed) => match entry {  // the same key is already compiled
-                        BodyEntry::Extern(_) => *claimed.get(),
+                        BodyEntry::Foreign(_) => *claimed.get(),
                         BodyEntry::Defined(_) => *claimed.get(),   // a duplicate: its code is dropped
                     },
                     Entry::Vacant(v) => match entry {
-                        BodyEntry::Extern(key) => return Err(nothing_defines(key)),   // L1
+                        BodyEntry::Foreign(key) => return Err(nothing_compiled(key)),   // L1
                         BodyEntry::Defined(_) => { let fid = self.next_fid(); v.insert(fid); fid }
                     },
                 };
@@ -849,7 +873,7 @@ impl<'w> Linker<'w> {
 | greet | `f0` | Defined | `(greet, d1) []` | claims fid 62 |
 | greet | `f1` | Defined | `(greet, d3) []` | claims fid 63 |
 | app | `f0` | Defined | `(app, d0) []` | claims fid 64 |
-| app | `f1` | Extern | `(greet, d1) []` | resolves to 62 |
+| app | `f1` | Foreign | `(greet, d1) []` | resolves to 62 |
 | app | `f2` | Defined | `(greet, d2) [i32]` | claims fid 65 |
 
 Renumbering is in place, per kept body:
@@ -907,7 +931,7 @@ The VM boots this exactly as it boots a program today.
 | C1 | the loader's walk, a back edge | ``cyclic import — `{file}` imports itself through {through}`` (`through` = records joined ` -> `, closing on `{file}`) |
 | C2 | `PkgGraph::of_manifests`, an unresolvable row | `` `{consumer}` declares dependency `{name}` — nothing loaded answers it ``; the existing `ResolveError` rows for an ambiguous name (`session/error.rs:49-115`) |
 | C3 | `PkgGraph::of_manifests`, a package cycle | ``cyclic import: `{dep}` is already being compiled`` (today's text, `graph/program.rs:244-250`; now unpositioned) |
-| L1 | the Linker, an `Extern` no package defines | ``nothing defines `{owner}`'s `{decl}` — its body compiled nowhere`` |
+| L1 | the Linker, a `Foreign` entry no package has compiled | ``nothing defines `{owner}`'s `{decl}` — its body compiled nowhere`` |
 | L2 | the Linker, a declared pair with an unfilled slot | today's text, unchanged (`graph/emit.rs:623-628`) |
 | L3 | the Linker, an unsettled reference | today's `{site} carries type id {id}, which names no row` (`graph/emit.rs:641-645`), generalized to every reference kind |
 
@@ -929,10 +953,10 @@ owner's span — exactly where it is recorded today.
 4. `rg -n 'Types::new\(\)' crates/rut-compiler/src` answers exactly one
    site, inside `pkg/pipeline.rs`.
 5. `crates/rut-driver/tests/keyed_link.rs` passes:
-   `a_diamond_keeps_one_body_per_key`, `an_extern_resolves_to_its_owner_s_body`,
+   `a_diamond_keeps_one_body_per_key`, `a_foreign_body_resolves_to_its_owner_s`,
    `two_packages_anonymous_families_are_one_program_row`,
    `same_named_declarations_in_two_packages_keep_their_own_bodies` (still `44`),
-   `the_program_is_identical_across_runs`, `an_extern_nobody_defines_is_one_diagnostic`,
+   `the_program_is_identical_across_runs`, `a_foreign_body_nobody_compiled_is_one_diagnostic`,
    `a_declared_but_unimported_dependency_compiles`.
 6. `crates/rut-driver/tests/templates.rs` passes:
    `a_specialized_body_equals_the_directly_compiled_one` (the frozen
@@ -1011,7 +1035,8 @@ program type ids with the boot constants and finds rows by name id
 pass that makes code of it is *lowering* (`pkg/lower/`); the record is
 `PkgCompiledData` (`keyed/`); the stage that lays it is `pkg::data::lay`;
 the minter is `Linker` (`link/`). *Unit*, *scope id*, *park*, *carry*,
-*mirror*, *stub* name nothing in `rut-compiler`.
+*mirror*, *stub*, and the one-spelling law's retired keyword name nothing
+in `rut-compiler`.
 
 **Decisions taken by default** (the author may overturn any before Phase 1):
 
@@ -1031,7 +1056,7 @@ the minter is `Linker` (`link/`). *Unit*, *scope id*, *park*, *carry*,
 | 12 | parallel compilation stays unscheduled |
 | 13 | **the shadow judge.** In Phases 2 and 3 every body is compiled twice in debug builds — emitted by the walk, lowered from the recorded typed IR — and the two must be equal. It dies at the flip |
 | 14 | **no mirrored op enum.** Concrete code is `FuncCode` over the package's own tables; the Linker rewrites its ids in place. During a compile only one table exists, so a local id cannot be mistaken for a program id |
-| 15 | a row whose key mentions a `Param` is not laid in the data: it is the checker's scratch, and the Linker never sees it |
+| 15 | a row whose key mentions a `GenericParam` is not laid in the data: it is the checker's scratch, and the Linker never sees it |
 | 16 | engine mints — host-async families, yield pairs, `__select*` — are lowered in the package whose body calls them, as today |
 
 **K16 — What dies, in the change that replaces it.**
@@ -1156,7 +1181,7 @@ pub(crate) struct Node { pub kind: Kind, pub ty: TypeExpr }
 pub(crate) enum Kind { /* exactly one variant per row of the inventory table (§Expected behaviour) */ }
 pub(crate) const KINDS: &[&str];       // the inventory, spelled once; typed_vocab.rs pins it to the AST's forms
 impl TypedIr {
-    /// the only transformation a template undergoes: `Param` leaves become the arguments' keys
+    /// the only transformation a template undergoes: `GenericParam` leaves become the arguments' keys
     pub(crate) fn substitute(&self, params: &[IdentId], args: &[TypeKey]) -> TypedIr;
 }
 /// a type as the typed IR sees it: a `TypeKey` whose leaves may be a parameter
@@ -1200,7 +1225,7 @@ pub(crate) struct MethodSig { pub name: Name, pub generics: Vec<IdentId>, pub pa
                               pub is_async: bool, pub body: Option<BodyKey> }
 pub(crate) struct TypeEntry { pub key: TypeKey, pub row: RutType }
 pub(crate) struct IfaceEntry { pub key: IfaceKey, pub desc: IfaceDesc }
-pub(crate) enum BodyEntry { Defined(FuncCode), Extern(BodyKey) }
+pub(crate) enum BodyEntry { Defined(FuncCode), Foreign(BodyKey) }
 pub(crate) struct Instantiation { pub generic: LocalDecl, pub arguments: Vec<LocalTy>, pub body: LocalFn }
 pub(crate) struct Template { pub decl: LocalDecl, pub params: Vec<IdentId>, pub ir: TypedIr }
 
@@ -1267,8 +1292,10 @@ Names this plan coins, defined once:
   then one lowering.
 - **the `World`** — a compile's read-only view of the data compiled before
   it, asked by `Spec`, by `DeclKey` and by `(type, member name)`.
-- **an `Extern`** — a body entry with a key and no code: a reference to a
-  body another package compiled.
+- **a foreign entry** — `BodyEntry::Foreign`: a body entry with a key and
+  no code, a reference to a body another package compiled. The word is the
+  one-spelling law's (`one_spelling_gate.rs`); the retired keyword names
+  nothing.
 
 ---
 
@@ -1320,7 +1347,7 @@ enumerate files (`stage_tree_gate.rs`, `public_face.rs:84-114`).
    `Label`, `Doc` or `Ast`; (2) the inventory is the AST's — the test reads
    the `ExprRef` and `StmtRef` declarations as text
    (`crates/rut-ast/src/ast/expr/mod.rs`) and asserts every variant has a
-   row; (3) `substitute` replaces parameter leaves and nothing else.
+   row; (3) ``substitute` replaces `GenericParam` leaves and nothing else.
 
 **Task B — the recording.** Scope: `crates/rut-compiler/src/pkg/body/**`,
 `crates/rut-compiler/tests/{capsule_gate,body_home_gate}.rs`,
@@ -1524,8 +1551,8 @@ Linker mints.
    `Types::row_mut` (`pkg/state/mod.rs:508-532`). A row's key is computed
    once, when it is minted or first asked: a boot row → `Boot`; a declared
    row → `Decl(DeclKey)`; an instantiation → `Decl(decl, args keys)`; a
-   shape → its kind over its children's keys; a `Param` row →
-   `Param(decl, name)`; a `push_row` row → `Own(pkg, index)`. `TypeExpr`
+   shape → its kind over its children's keys; a generic parameter's row →
+   `GenericParam(decl, name)`; a `push_row` row → `Own(pkg, index)`. `TypeExpr`
    becomes `TypeKey` and the `Recorder` records `types.key_of(ty)`.
 2. `pipeline::compile(pkg, world, names)`: `Types::new()` moves inside it —
    the one site; `Build` absorbs `ProgramBuild` and `pkg/sink.rs` dies.
@@ -1534,7 +1561,7 @@ Linker mints.
    `types` instead of export rows.
 4. `pkg/data.rs` replaces `pkg/exports.rs`'s read half: `lay` answers
    `PkgCompiledData`; the snapshot runs at the end of the schedule
-   (decision 4); a row whose key mentions a `Param` is not laid (decision
+   (decision 4); a row whose key mentions a `GenericParam` is not laid (decision
    15). `ModuleExports` and the `Exported*` rows leave rut-ir.
 5. `World` gains its by-key arms: `data`, `template_of`, and `member`'s
    placed-type arm (the owner's `decls`, through the row's key).
@@ -1703,8 +1730,9 @@ Line numbers hold for `crates/` on this branch too (the two commits ahead of
 
 ### M1 — the deferral table (the closed set of decisions that need the concrete `T`)
 
-**The placeholder.** `Types::param_placeholder` mints one `Param` row per
-(declaration, parameter) (`pkg/state/types.rs:65-83`). `Param` has no arm of
+**The placeholder.** `Types::param_placeholder` mints one `Param` row —
+today's `TyKind::Param`; its key in this plan is `TypeKey::GenericParam` —
+per (declaration, parameter) (`pkg/state/types.rs:65-83`). `Param` has no arm of
 its own anywhere and falls into the catch-alls: `repr_of(#T) = Ref`,
 `is_ref(#T) = true`, `elem_of → Plain(Ref)`, `eq_law_of → Ref`
 (`crates/rut-ir/src/types/table.rs:65-96`, `types/eq.rs:51-62`). So today's
