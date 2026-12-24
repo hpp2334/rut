@@ -266,7 +266,7 @@ pub(crate) enum TypeKey {
 }
 pub(crate) struct IfaceKey { pub decl: DeclKey, pub args: Vec<TypeKey> }
 pub(crate) enum BodyKey {
-    Decl { decl: DeclKey, args: Vec<TypeKey>, origins: Vec<TypeKey> },   // a fn, a method, a lambda, an instantiation
+    Decl { decl: DeclKey, args: Vec<TypeKey> },   // a fn, a method, a lambda; `args` is empty unless it is a generic instantiation
     Start(DeclKey),                          // an exported async fn's start wrapper
     Host(Box<str>),                          // a host thunk, by registration string
 }
@@ -284,34 +284,21 @@ in the program, because the VM compares program type ids with these
 constants (K14, §Measured M7). The key is named for that property; renaming
 the constructor is not in this plan.
 
-`origins` exists for static dispatch. It is today's `Inst.iface_origins`
-(`pkg/state/mono.rs:36-42`): the concrete types of a function's
-interface-typed parameters, recorded when a body is compiled per call site
-so that calls through those parameters are direct calls to the member
-instead of calls through an interface slot.
-
-For compilation an interface-typed parameter acts as a type parameter — the
-code's own words: "a trait parameter IS an implicit generic bound"
-(`pkg/state/mono.rs:30-34`) — so `args` and `origins` are both lists of
-concrete types. They stay two lists because they act differently. `args`
-retype the body: with `T = Circle` a value of type `T` is a `Circle`. `origins`
-leave every type as declared and only pin which member a call binds to: the
-parameter's register keeps the interface type (`pkg/body/compile.rs:364`) and
-its binding carries the origins (`pkg/body/fn_scope.rs:29-34`), so a field of
-`Circle` is not reachable through it.
-
-An exported function's **published** body is compiled once with no origins — its interface calls
-stay indirect, and it is the body every other package calls
-(`pkg/roots.rs:66-118`, `Inst::plain`). A call inside the same package that
-passes a concrete argument still mints an origin variant, whether the
-function is exported or private (`pkg/body/call/free.rs:249-270`); a private
-function with interface-typed parameters has no published body, so it is
-compiled *only* per call site, one body per distinct list of concrete
-argument types (`pkg/roots.rs:120-146`).
-Origins therefore never cross a package, but they must be part of the
-key: two origin variants of one private function share their declaration
-and their arguments, and without `origins` the Linker would keep one and
-drop the other as a duplicate.
+**One body per declaration.** A non-generic function has exactly one body,
+whether it is private or exported, and an interface-typed parameter does
+not change that. Its calls through such a parameter are indirect, and
+**the call site is the specialization site**: when a call passes a single
+concrete type, the callee may be inlined there and the inlined calls bind
+directly (K16). Today is different. A function with an interface-typed
+parameter is compiled again per call site that passes a concrete type —
+one body per list of "origins", each binding its interface calls directly
+(`Inst.iface_origins`, `pkg/state/mono.rs:30-42`) — and a private one is
+skipped as a root so that it is not compiled twice
+(`pkg/roots.rs:120-146`). This plan drops the variants (Phase 5), so
+`BodyKey` has no origins. For compilation an interface-typed parameter does
+act as a type parameter — the code's words: "a trait parameter IS an
+implicit generic bound" — and its concrete types would have been a second
+`args`; the plan keeps neither that list nor the bodies it keyed.
 
 `DeclKey` is the triple `InPkg<T>` carries today (`filed.rs:52-58`);
 `BodyKey::Decl` is `InstKey` (`pkg/state/mono.rs:63-67`) with keys for ids.
@@ -405,27 +392,27 @@ typecheck half (the walk, emission removed) ──▶ typed IR ──▶ lowerin
 | form | the node carries | decided at lowering |
 |---|---|---|
 | `Lit` | the literal's value and suffix; the type when the context fixes it | K6 the register type and bits |
-| `Path` | which kind: a local binding, a module const (its key and value), an enum member (the enum's key, the index), a function (its body key) | K7 a `ConstVal::TypeId`; K8 a fn value's closure |
-| `Call`, `Method` | the receiver, the member name, the arguments, the receiver's type; what typecheck could resolve — a free fn's key, a concrete member's key, an intrinsic id, an interface and method under a bound — or **open** when the receiver's type mentions a parameter | K8 the target, K9 the dispatch form, K10 devirtualization, K16 inlining, K5 an intrinsic expansion |
-| `Field` | the receiver, the name; the index when the receiver's type is concrete | K2 the repr; the index when open |
-| `Index` | the receiver, the index | K9 the family, K3 |
-| `Unary`, `Binary` | the operator, the operands, their types and the result type | K5 the family, K4 the `==` law, K11 |
-| `Assign` | the place (a binding, a field chain, an index, a map entry), the value, the compound operator | K1, K2, K3, K5, K11 |
-| `Cast` | the operand, both types | K5 `Conv` |
-| `Tuple`, `Record`, `ArrayLit`, `ArrayRepeat`, map literal | the elements; the result type | K7 the `ty` operand |
-| `FStr` | the parts | K11 |
-| `Lambda` | its own typed IR, its parameter types, **the captured and the assigned sets** | K13 promotion, K8 its body key, K7 the cells |
-| `Block`, `If`, `WhenExpr` | the statements, the arms, the result type | K14 the merge move, K12 a fold |
-| `When` | the scrutinee, the arms, the patterns | K4, K12 |
-| `Await`, `AsyncBlock` | the operand; the block's typed IR and captured locals | K18 the frame |
-| `Typeid` | the type | K7 `ConstVal::TypeId` |
-| `Let`, `Return`, `Break`, `Continue`, `Expr` | the binding and its type; the value | K1, K13 |
-| `While`, `ForOf`, `ForC` | the parts; the loop binding | K15 the loop family, K13 |
+| `Path` | which kind: a local binding, a module const (its key and value), an enum member (the enum's key, the index), a function (its body key) | D7 a `ConstVal::TypeId`; D8 a fn value's closure |
+| `Call`, `Method` | the receiver, the member name, the arguments, the receiver's type; what typecheck could resolve — a free fn's key, a concrete member's key, an intrinsic id, an interface and method under a bound — or **open** when the receiver's type mentions a parameter | D8 the target, D9 the dispatch form, D10 devirtualization, D16 inlining, D5 an intrinsic expansion |
+| `Field` | the receiver, the name; the index when the receiver's type is concrete | D2 the repr; the index when open |
+| `Index` | the receiver, the index | D9 the family, D3 |
+| `Unary`, `Binary` | the operator, the operands, their types and the result type | D5 the family, D4 the `==` law, D11 |
+| `Assign` | the place (a binding, a field chain, an index, a map entry), the value, the compound operator | D1, D2, D3, D5, D11 |
+| `Cast` | the operand, both types | D5 `Conv` |
+| `Tuple`, `Record`, `ArrayLit`, `ArrayRepeat`, map literal | the elements; the result type | D7 the `ty` operand |
+| `FStr` | the parts | D11 |
+| `Lambda` | its own typed IR, its parameter types, **the captured and the assigned sets** | D13 promotion, D8 its body key, D7 the cells |
+| `Block`, `If`, `WhenExpr` | the statements, the arms, the result type | D14 the merge move, D12 a fold |
+| `When` | the scrutinee, the arms, the patterns | D4, D12 |
+| `Await`, `AsyncBlock` | the operand; the block's typed IR and captured locals | D18 the frame |
+| `Typeid` | the type | D7 `ConstVal::TypeId` |
+| `Let`, `Return`, `Break`, `Continue`, `Expr` | the binding and its type; the value | D1, D13 |
+| `While`, `ForOf`, `ForC` | the parts; the loop binding | D15 the loop family, D13 |
 | `Self`, `Assert`, `Error` | — | the self binding; never lowered; never lowered |
 
 ### Lowering — the pass that decides code shape
 
-Lowering makes the twenty decisions (§Measured M1, K1–K20) for one body
+Lowering makes the twenty decisions (§Measured M1, D1–D20) for one body
 with concrete types. It is the emission half of today's walk, re-homed:
 each `lower_*` function owns one inventory row and holds the code that
 today sits at the M1 sites. It uses the emitter's existing capsules —
@@ -817,22 +804,22 @@ call private helpers, so `decls` records everything.
    ```text
    ; app's code for first<i32>      key Body(greet, m0, d2) [Fixed(i32)]
    ; params  r0 : [i32]   r1 : i32        ret: i32
-    0 arr.len     r2, r0                    ; K9: an array's len is a native
-    1 const       r3, 0                     ; K6: a literal typed i32
-    2 eq.i32      r4, r2, r3                ; K4, K5
+    0 arr.len     r2, r0                    ; D9: an array's len is a native
+    1 const       r3, 0                     ; D6: a literal typed i32
+    2 eq.i32      r4, r2, r3                ; D4, D5
     3 br          r4, L0, L1
     4 jmp         L2
    L0:
-    5 mov         r5, r1                    ; K1: i32 copies
+    5 mov         r5, r1                    ; D1: i32 copies
     6 ret         r5
    L1:
     7 const       r3, 0
-    8 arr.get     r6, r0, r3                ; K3: a primitive element
+    8 arr.get     r6, r0, r3                ; D3: a primitive element
     9 mov         r5, r6
    10 ret         r5
    ```
 
-   Had the call been `first([v], v)`, K1 would choose `mov.ref`.
+   Had the call been `first([v], v)`, D1 would choose `mov.ref`.
 
 ```text
 app's data
@@ -1003,9 +990,13 @@ owner's span — exactly where it is recorded today.
 7. `crates/rut-driver/tests/specifiers.rs`: "an import cycle between two
    files compiles" is replaced by `an_import_cycle_between_files_refuses`.
 8. Every digest in `crates/rut-driver/tests/compile_bytes.rs` is unchanged
-   through Phase 4 and re-pinned in Phase 5 only, each with its declared
-   delta written beside it.
-9. The gates in §Gates are green at the end of every phase.
+   through Phase 4; from Phase 5 on it is re-pinned only where a phase's
+   declared delta moves it, and the delta is written beside it.
+9. `crates/rut-driver/tests/one_body.rs` passes:
+   `a_private_function_with_an_interface_parameter_compiles_once`,
+   `an_inlined_call_site_binds_the_member_directly`,
+   `a_dead_private_function_with_an_interface_parameter_is_still_checked`.
+10. The gates in §Gates are green at the end of every phase.
 
 ---
 
@@ -1098,8 +1089,17 @@ in `rut-compiler`.
 | 14 | **no mirrored op enum.** Concrete code is `FuncCode` over the package's own tables; the Linker rewrites its ids in place. During a compile only one table exists, so a local id cannot be mistaken for a program id |
 | 15 | a row whose key mentions a `GenericParam` is not laid in the data: it is the checker's scratch, and the Linker never sees it |
 | 16 | engine mints — host-async families, yield pairs, `__select*` — are lowered in the package whose body calls them, as today |
+| 17 | bodies nothing references still ship, as dead private functions ship today. The Linker sees every reference, so dropping them is a reachability pass it can grow later (tree shaking); it is not in this plan |
 
-**K16 — What dies, in the change that replaces it.**
+**K16 — One body per declaration; the call site is the specialization
+site.** A non-generic function or method has exactly one body, compiled once
+whether private or exported; a call through an interface-typed parameter is
+indirect in it. When a call site passes a single concrete type, the callee
+may be inlined there and the inlined calls bind directly. That is the only
+static dispatch for interface-typed parameters, and it never produces a
+second body.
+
+**K17 — What dies, in the change that replaces it.**
 
 | area | what dies |
 |---|---|
@@ -1112,8 +1112,9 @@ in `rut-compiler`.
 | exports | `ModuleExports`, `ExportedFn`, `ExportedConst`, `ExportedType`, `ExportedIface`, `ExportedInherent`, `ExportedMethod`, `ExportedGenericFn`; `pkg/exports.rs`'s `snapshot` position; `ProgramOutput.exports` |
 | type asks | `Emitter::instantiate` and the two `ask_ty` sites; the carried-row placement in `pkg/bind.rs` |
 | graph | the import-site/site-less collection split in `ProgramGraph::collect`; the cycle-tolerant file walk in `mods/edges.rs` |
+| origins | `Inst.iface_origins`; the call site's origin minting (`pkg/body/call/free.rs:249-270`, `call/inline.rs:325-331`, `call/path.rs:311`); the per-parameter origin binding at a body's start (`pkg/body/compile.rs:338-341`); the call-site-shaped skip in `roots::private` (`pkg/roots.rs:173-186`); the inliner's refusal of interface-typed callees (`pkg/body/call/inline.rs:434-443`). Origin counting on LOCAL bindings stays (`pkg/body/fn_scope.rs:29-34`) |
 | proofs | `unsettled_id` (→ `unsettled_ref`) |
-| tests | `emit_instantiation.rs`'s "beside its owner" order pins; `modules.rs:226`; the landed `specifiers.rs` cycle pin; the nine `compile_bytes` digests (re-pinned once, in Phase 5) |
+| tests | `emit_instantiation.rs`'s "beside its owner" order pins; `modules.rs:226`; the landed `specifiers.rs` cycle pin; the nine `compile_bytes` digests (re-pinned from Phase 5 on, each with its declared delta) |
 
 ## Ground truth
 
@@ -1245,7 +1246,7 @@ pub(crate) enum TypeKey { /* the shape in §Expected behaviour */ }
 #[derive(Clone, PartialEq, Eq, Hash, Debug)]
 pub(crate) struct IfaceKey { pub decl: DeclKey, pub args: Vec<TypeKey> }
 #[derive(Clone, PartialEq, Eq, Hash, Debug)]
-pub(crate) enum BodyKey { Decl { decl: DeclKey, args: Vec<TypeKey>, origins: Vec<TypeKey> }, Start(DeclKey), Host(Box<str>) }
+pub(crate) enum BodyKey { Decl { decl: DeclKey, args: Vec<TypeKey> }, Start(DeclKey), Host(Box<str>) }
 pub(crate) struct LocalDecl(pub u32); pub(crate) struct LocalTy(pub u32);
 pub(crate) struct LocalFn(pub u32);   pub(crate) struct LocalIface(pub u32);
 
@@ -1359,7 +1360,8 @@ Names this plan coins, defined once:
 Each phase leaves every gate green. "The bytes do not move" means every one
 of the nine `compile_bytes.rs` digests and every existing test passes
 unchanged; it is the judge of Phases 1–4, and it is what makes the split
-safe to land in four steps.
+safe to land in four steps. Phase 5's judge is
+stated there: the results do not move.
 
 ### Phase 0 — Re-cite on the real base (no code moves)
 
@@ -1395,7 +1397,7 @@ enumerate files (`stage_tree_gate.rs`, `public_face.rs:84-114`).
 
 1. `typed/ir.rs` per §Contracts. `TypeExpr` is an alias in this file:
    `pub(crate) type TypeExpr = TypeId;` now — the table is still the
-   walk's one table — and `TypeKey` from Phase 5 on.
+   walk's one table — and `TypeKey` from Phase 6 on.
 2. `Kind` has exactly one variant per row of the inventory table. Each
    variant's fields are what that row's "the node carries" column says.
 3. `typed_vocab.rs`: (1) a source gate — `typed/` names no `Op`, `Reg`,
@@ -1463,12 +1465,12 @@ every body is compiled both ways.
    ```text
    pkg/lower/
    ├── mod.rs        the Lowerer capsule and `body` — the per-body driver
-   ├── frame.rs      a binding -> a register or a cell (K13)
+   ├── frame.rs      a binding -> a register or a cell (D13)
    ├── expr.rs       literals, paths, operators, casts, index, field, tuple, record, arrays, maps, f-strings
    ├── stmt.rs       let, assign, if, when, loops, return
-   ├── call/         free · method (the ladder, K9/K10) · intrinsic (K5's expansions) · host · iface · fn_value · inline (K16)
-   ├── lambda.rs     closures and the capture cells (K13)
-   ├── async/        weave · await · block (K18) — from pkg/body/asyncfn/
+   ├── call/         free · method (the ladder, D9/D10) · intrinsic (D5's expansions) · host · iface · fn_value · inline (D16)
+   ├── lambda.rs     closures and the capture cells (D13)
+   ├── async/        weave · await · block (D18) — from pkg/body/asyncfn/
    └── opt/          from pkg/body/opt/, unchanged: it runs inside Code::finish
    ```
 
@@ -1480,15 +1482,15 @@ every body is compiled both ways.
    moved lines make.
 3. **The order of work** — each step's functions are exercised by Task B's
    shadow the moment they exist:
-   1. the driver, the frame, literals, paths, locals, `return` (K1, K6, K7);
-   2. operators, casts, field, index, assignment (K2–K5, K11);
-   3. free, inherent, host and fn-value calls (K8);
-   4. the method ladder, bound and union members, devirtualization (K9,
-      K10) and the lowering's `member` door;
-   5. the intrinsic expansions and their branch layouts (K5);
-   6. blocks, if-values, when (K12, K14);
-   7. loops (K15); lambdas and promotion (K13); the inliner (K16);
-   8. async: function, method, host, block, await (K18) — the weave's AST
+   1. the driver, the frame, literals, paths, locals, `return` (D1, D6, D7);
+   2. operators, casts, field, index, assignment (D2–D5, D11);
+   3. free, inherent, host and fn-value calls (D8);
+   4. the method ladder, bound and union members, devirtualization (D9,
+      D10) and the lowering's `member` door;
+   5. the intrinsic expansions and their branch layouts (D5);
+   6. blocks, if-values, when (D12, D14);
+   7. loops (D15); lambdas and promotion (D13); the inliner (D16);
+   8. async: function, method, host, block, await (D18) — the weave's AST
       reads become typed-IR reads.
 4. **The capsules.** `Code` moves from `FnCompiler` to `Lowerer`, and so do
    `Splice` and `Weave`; their `CAPSULES` rows move with them. `Captures`
@@ -1499,7 +1501,7 @@ every body is compiled both ways.
    `FN_COMPILER_FIELDS` are re-pinned at each step.
 5. **`Lowerer::member`** (K9's door): an own type answers from the scope's
    member doors (`find_inherent_member`, `builtin_impl`,
-   `pkg/scope.rs:198`); Phase 5 adds the placed-type arm.
+   `pkg/scope.rs:198`); Phase 6 adds the placed-type arm.
 
 **Task B — the shadow.** Scope: `pkg/body/compile.rs`, `pkg/mono.rs`.
 
@@ -1592,7 +1594,63 @@ pass unchanged — the specialization happens exactly where the ask happened;
 `final_id_falsifiers.rs:125` and `:222` pass unchanged and `:177` is
 re-pinned (a template leaves nothing in the program).
 
-### Phase 5 — Local tables, keys, the Linker
+### Phase 5 — One body per declaration (the results do not move)
+
+**Law in this phase:** K16. What a body is keyed by becomes final before the
+Linker is built: a declaration and, for a generic, its type arguments.
+
+**Task A — every non-generic body is an eager root, and the call site
+specializes.** Scope: `pkg/roots.rs`, `pkg/body/call/{free,inline,path}.rs`,
+`pkg/body/compile.rs`, `pkg/state/mono.rs`, `pkg/mono.rs`.
+
+1. `roots::private` loses its exception: the `boxed` test and its
+   `continue` (`pkg/roots.rs:173-186`) are deleted, so a private function
+   with an interface-typed parameter is compiled exactly like an exported
+   one — once, as a plain root. From then on every private non-generic body
+   is checked, called or not.
+2. A call site no longer mints an origin list. The `iface_origins` loop at
+   `pkg/body/call/free.rs:249-270` and its twins (`call/inline.rs:325-331`,
+   `call/path.rs:311`) are deleted; every non-generic callee is asked for as
+   `Inst::plain`. `Inst.iface_origins` dies.
+3. A body's parameters bind untracked: the `param_origins` drain at
+   `pkg/body/compile.rs:338-341` is deleted. Inside the one body, a call
+   through an interface-typed parameter is `CallI`. **Origin counting on
+   local bindings stays** (`pkg/body/fn_scope.rs:29-34`): a value constructed
+   or widened on the spot still binds its calls directly.
+4. **The call site becomes the specialization site.** The inliner's refusal
+   of a callee with an interface-typed parameter
+   (`pkg/body/call/inline.rs:434-443`) is replaced: such a callee is
+   inlinable on the same terms as any other (statement count, depth, not
+   async), and each interface-typed parameter of the spliced body binds with
+   the argument's origin — the argument's type when it is concrete, the
+   argument binding's tracked origin when it is a path with one, untracked
+   otherwise. That is the computation the call site used to do for
+   `iface_origins`, applied to the spliced bindings; the lowering's
+   devirtualization rule (D10) then binds the member directly, unchanged.
+5. A helper too large to inline keeps its indirect calls. That is the one
+   cost of this phase, and it is deliberate: a link-time pass could later
+   clone such a body per call site, which is the same idea — the call site
+   is the specialization site — applied at link.
+
+**Task B — tests.** New `crates/rut-driver/tests/one_body.rs`:
+`a_private_function_with_an_interface_parameter_compiles_once` (the program
+carries one body for it, however many concrete types are passed),
+`an_inlined_call_site_binds_the_member_directly` (the caller's body carries a
+direct call for a concrete argument and a slot call for an unknown one),
+`a_dead_private_function_with_an_interface_parameter_is_still_checked` (a
+type error in it is a diagnostic although nothing calls it — today it is
+not, because the body is skipped).
+
+**Judge.** **The results do not move**: every test that runs a program —
+`rut-driver`'s suites, the examples' suites, the VM's suites — passes with
+the same output. Code-shape pins flip with declared deltas:
+`compile_bytes.rs` for the fixtures that have such functions (fewer bodies),
+and any pin that asserts a per-call-site variant. One tightening is
+declared: a private function that widens an interface-typed parameter into
+another interface now refuses, as an exported one already does
+(`pkg/body/widen.rs:196`).
+
+### Phase 6 — Local tables, keys, the Linker
 
 **Law in this phase:** K1–K5, K9, K10, K13–K15. Ids become local; the
 Linker mints.
@@ -1656,7 +1714,7 @@ Linker mints.
    4, 5 and 7, the stage-capsule list, the package-pipeline law's seam
    sentence, the stage-tree inventory.
 
-### Phase 6 — The two graph laws
+### Phase 7 — The two graph laws
 
 **Law in this phase:** K11, K12.
 
@@ -1686,7 +1744,7 @@ pack and mount lanes where they surface a refusal,
 3. `compilation-model.md:41-45` reverses: compilation is manifest-driven.
 
 **The closing act — this plan is removed.** The author's order: **after the
-last phase, delete this plan.** Once Phase 6's gates are green and its
+last phase, delete this plan.** Once Phase 7's gates are green and its
 plan-alignment review has run, the same change — or the commit right after
 it — deletes `keyed-package-law.md` from the repository root. From then on
 the law's text lives in `AGENTS.md` (the keyed-package law, the typed-IR
@@ -1704,7 +1762,7 @@ At the end of every phase, from the repository root:
 ```sh
 cargo fmt --all --check
 cargo clippy --workspace --all-targets
-cargo clippy --workspace --all-targets --target wasm32-unknown-unknown   # Phase 6 only (the editor's wire)
+cargo clippy --workspace --all-targets --target wasm32-unknown-unknown   # Phase 7 only (the editor's wire)
 RUSTDOCFLAGS="-D warnings" cargo doc --workspace --no-deps
 ```
 
@@ -1716,10 +1774,11 @@ cargo nextest run -p rut-driver --test compile_bytes --test emit_instantiation -
 cargo nextest run -p rut-driver --test typed_ir                                       # Phase 1
 cargo nextest run -p rut-driver                        # Phase 2 and 3: every suite is the differential
 cargo nextest run -p rut-driver --test templates                                      # Phase 4
-cargo nextest run -p rut-driver --test keyed_link                                     # Phase 5
-cargo nextest run -p rut-ir --test type_sites --test surface_audit --test types       # Phase 5
-cargo nextest run -p rut-driver --test specifiers --test modules --test dep_dedup     # Phase 6
-cargo nextest run -p rut-lsp --test walk                                               # Phase 6
+cargo nextest run -p rut-driver --test one_body                                       # Phase 5 — the results do not move
+cargo nextest run -p rut-driver --test keyed_link                                     # Phase 6
+cargo nextest run -p rut-ir --test type_sites --test surface_audit --test types       # Phase 6
+cargo nextest run -p rut-driver --test specifiers --test modules --test dep_dedup     # Phase 7
+cargo nextest run -p rut-lsp --test walk                                               # Phase 7
 ```
 
 Phase 2 and Phase 3 additionally run the examples' suites and the book
@@ -1727,12 +1786,12 @@ blocks, because their judge is "every body compiles both ways equally":
 
 ```sh
 cargo nextest run -p rut-cli --test book_blocks
-cargo nextest run -p rut-example-todolist -p rut-example-sort      # the workspace `examples/*` members
+cargo nextest run -p todolist -p sort -p digests -p plugin -p todolist-web -p rgh   # the examples
 ```
 
 `mdbook build docs` after any book edit. The wasm release lane
 (`cd integrations/vscode-extension && npm run release -- --dry-run`) in
-Phase 6 only, if the ABI moves.
+Phase 7 only, if the ABI moves.
 
 ---
 
@@ -1743,6 +1802,9 @@ Phase 6 only, if the ABI moves.
 - **A compile cache, bytes on disk, or any encoding of `PkgCompiledData`.**
   The record is self-contained data (the author's decision); it is not
   written anywhere.
+- **Tree shaking.** Bodies that nothing references ship, as dead private
+  functions ship today. The Linker sees every reference, so a later pass can
+  drop the unreachable ones (decision 17).
 - **Separate compilation.** A consumer still reads its dependency's
   declarations through data placed by key; a compiler in which a package
   compiles without its dependencies present is a later plan.
@@ -1818,26 +1880,26 @@ intrinsic host thunk's signature is keyed by name only
 
 | # | decision | in | out | sites |
 |---|---|---|---|---|
-| K1 | move kind | `repr_of(T)` | `Mov` ∣ `MovRef` | `body/code.rs:226` ← `block.rs:85,161,210,233,324,386,409,423`, `fn_scope.rs:390,421`, `when.rs:107,138`, `stmt.rs:295`, `call/inline.rs:515` |
-| K2 | field-slot repr | `repr_of(field ty)` | `GetF/SetF.repr` | `body/tyenv.rs:312`, `assign.rs:116,620,632,655`, `call/field.rs:59`, `path.rs:294`, `block.rs:519`, `loop.rs:394`, `fn_scope.rs:383,410`, `asyncfn/block.rs:323` |
-| K3 | element repr | `elem_of(elem)` | `ArrGet/ArrSet.repr` | `body/slice.rs:145,217`, `lit.rs:149` |
-| K4 | `==` law | `eq_law_of` | `EqI` ∣ `EqF` ∣ `StrCmp` ∣ `ArrayCmp` ∣ `RefEq` ∣ `OptCmp` ∣ chain | `body/ops.rs:25-32`, `:263-317`, `when.rs:321-323` |
-| K5 | numeric family, width, signedness | `Prim(p)` | the `*I`/`*F` families, `Conv`, const bits, **the branch layout of checked/saturating expansions**, the float `Nat` | `body/ops.rs:321-422`, `assign.rs:675-754`, `expr.rs:459-471`, `:514-546`, `intrinsic.rs:83-478`, `call/builtin.rs:518-572` |
-| K6 | literal typing | the expected type | register type, `ConstRaw.bits` | `body/lit.rs:220-313` |
-| K7 | type-id operands | the substituted type, maybe a fresh row | `ty:` on the 13 carriers, `ConstVal::TypeId`, capture-cell rows | `body/expr.rs:58,254,315`, `code.rs:206`, `lit.rs:71,119`, `record.rs:203,374,426`, `assign.rs:438,499`, `call/builtin.rs:71,195`, `call/static.rs:248`, `loop.rs:272,330`, `intrinsic.rs:467`, `call/path.rs:379,424`, `call/foreign.rs:210`, `fn_scope.rs:272,355`, `capture.rs:125`, `intrinsic/api.rs:178,258`, `asyncfn/block.rs:315` |
-| K8 | call target | the concrete receiver and args | the callee's key: a member instantiation, a generic per args, a lambda per enclosing substitution, an engine mint per answer type | `call/placeholder.rs:76,178,219`, `call/trait_static.rs:83,196,495`, `member.rs:64,78`, `call/method.rs:357`, `call/free.rs:303`, `call/inline.rs:347`, `call/static.rs:640,810`, `call/foreign_generic.rs:196`, `call/foreign_struct.rs:358`, `closure.rs:126`, `call/foreign.rs:112,135`, `intrinsic/api.rs:139` |
-| K9 | dispatch form by receiver kind | `kind(T)`, intrinsic, carried, instantiated | intrinsic inline ∣ builtin `CallNat` ∣ sequence ∣ inherent `Call` ∣ `CallI` ∣ `CallFn` ∣ refuse | `call/method.rs:49-142`, `call/dispatch.rs:35,69`, `call/builtin.rs:108-116`, `slice.rs:49-65`, `expr.rs:355,398`, `loop.rs:266,286`, `intrinsic.rs:115` |
-| K10 | devirtualization | a binding's single origin and the member on it | direct `Call` ∣ `CallI` | `call/trait_static.rs:596-702`; origins at `stmt.rs:121-136`, `assign.rs:243-250`, `call/free.rs:257-270` |
-| K11 | emit or not on a head | `kind(T)` | an op ∣ nothing | `call/field.rs:32`, `path.rs:247`, `assign.rs:73,124,314,537`, `expr.rs:346,440,509`, `call/dispatch.rs:27,61`, `tyenv.rs:327`, `ops.rs:330,366,399`, `assign.rs:730`, `when.rs:299`, `loop.rs:373`, `fstr.rs:143` |
-| K12 | compile-time folds on type identity | the substituted types | `ConstRaw` and a pruned arm ∣ a runtime compare | `ops.rs:246-262`, `call/path.rs:17-49`, `call/qualified.rs:222`; consumed `block.rs:125,275`, `stmt.rs:230` |
-| K13 | capture promotion | `is_ref(ty)` ∩ the captured ∩ the assigned sets | a cell-backed binding ∣ a plain register | `capture.rs:103-108`, `fn_scope.rs:264-307`, `:346-365`, `closure.rs:74-101` |
-| K14 | merge shape | whether the arm types agree | the merge move ∣ none | `block.rs:209`, `:385` |
-| K15 | loop family | `slice_info` ∣ `Map` | map ∣ str ∣ bytes ∣ array loop | `loop.rs:266-370` |
-| K16 | inlining | callee kinds, flags, size, "compiles clean" | a spliced body ∣ `Call` | `call/inline.rs:431-455` (methods are off, `:382-408`) |
-| K17 | optimizer rewrites | op variants, baked reprs, the disposal set | elide ∣ fuse ∣ `OptValue→OptRaw` ∣ SROA | `opt/peephole.rs:111`, `opt/copy_fwd.rs:58`, `opt/fuse.rs:72-94`, `opt/prim.rs:79-171`, `opt/sroa.rs:146,171,373,486` |
-| K18 | async-block frame | the captured locals' substituted types | frame fields, park-spill, release | `asyncfn/block.rs:161`, `:315-351`, `asyncfn/weave.rs:675-706`, `:735-775`, `:849-858` |
-| K19 | releases | `is_ref` of every register type | derived by `Program::finish` — `regs` must be substituted first | `crates/rut-ir/src/program/finish.rs:18-55` |
-| K20 | verdicts to re-run | the concrete types | equal-width, formattable, when-exhaustive, arm agreement, for-of destructure, map key, union capability, intrinsic literal ban, bound admission | `ops.rs:213`, `fstr.rs:178`, `when.rs:236`, `block.rs:191,366`, `loop.rs:128`, `call/static.rs:196`, `call/field.rs:209`, `record.rs:59`, `widen.rs:64,152`, `call/free.rs:196` |
+| D1 | move kind | `repr_of(T)` | `Mov` ∣ `MovRef` | `body/code.rs:226` ← `block.rs:85,161,210,233,324,386,409,423`, `fn_scope.rs:390,421`, `when.rs:107,138`, `stmt.rs:295`, `call/inline.rs:515` |
+| D2 | field-slot repr | `repr_of(field ty)` | `GetF/SetF.repr` | `body/tyenv.rs:312`, `assign.rs:116,620,632,655`, `call/field.rs:59`, `path.rs:294`, `block.rs:519`, `loop.rs:394`, `fn_scope.rs:383,410`, `asyncfn/block.rs:323` |
+| D3 | element repr | `elem_of(elem)` | `ArrGet/ArrSet.repr` | `body/slice.rs:145,217`, `lit.rs:149` |
+| D4 | `==` law | `eq_law_of` | `EqI` ∣ `EqF` ∣ `StrCmp` ∣ `ArrayCmp` ∣ `RefEq` ∣ `OptCmp` ∣ chain | `body/ops.rs:25-32`, `:263-317`, `when.rs:321-323` |
+| D5 | numeric family, width, signedness | `Prim(p)` | the `*I`/`*F` families, `Conv`, const bits, **the branch layout of checked/saturating expansions**, the float `Nat` | `body/ops.rs:321-422`, `assign.rs:675-754`, `expr.rs:459-471`, `:514-546`, `intrinsic.rs:83-478`, `call/builtin.rs:518-572` |
+| D6 | literal typing | the expected type | register type, `ConstRaw.bits` | `body/lit.rs:220-313` |
+| D7 | type-id operands | the substituted type, maybe a fresh row | `ty:` on the 13 carriers, `ConstVal::TypeId`, capture-cell rows | `body/expr.rs:58,254,315`, `code.rs:206`, `lit.rs:71,119`, `record.rs:203,374,426`, `assign.rs:438,499`, `call/builtin.rs:71,195`, `call/static.rs:248`, `loop.rs:272,330`, `intrinsic.rs:467`, `call/path.rs:379,424`, `call/foreign.rs:210`, `fn_scope.rs:272,355`, `capture.rs:125`, `intrinsic/api.rs:178,258`, `asyncfn/block.rs:315` |
+| D8 | call target | the concrete receiver and args | the callee's key: a member instantiation, a generic per args, a lambda per enclosing substitution, an engine mint per answer type | `call/placeholder.rs:76,178,219`, `call/trait_static.rs:83,196,495`, `member.rs:64,78`, `call/method.rs:357`, `call/free.rs:303`, `call/inline.rs:347`, `call/static.rs:640,810`, `call/foreign_generic.rs:196`, `call/foreign_struct.rs:358`, `closure.rs:126`, `call/foreign.rs:112,135`, `intrinsic/api.rs:139` |
+| D9 | dispatch form by receiver kind | `kind(T)`, intrinsic, carried, instantiated | intrinsic inline ∣ builtin `CallNat` ∣ sequence ∣ inherent `Call` ∣ `CallI` ∣ `CallFn` ∣ refuse | `call/method.rs:49-142`, `call/dispatch.rs:35,69`, `call/builtin.rs:108-116`, `slice.rs:49-65`, `expr.rs:355,398`, `loop.rs:266,286`, `intrinsic.rs:115` |
+| D10 | devirtualization | a binding's single origin and the member on it | direct `Call` ∣ `CallI` | `call/trait_static.rs:596-702`; origins at `stmt.rs:121-136`, `assign.rs:243-250`, `call/free.rs:257-270` |
+| D11 | emit or not on a head | `kind(T)` | an op ∣ nothing | `call/field.rs:32`, `path.rs:247`, `assign.rs:73,124,314,537`, `expr.rs:346,440,509`, `call/dispatch.rs:27,61`, `tyenv.rs:327`, `ops.rs:330,366,399`, `assign.rs:730`, `when.rs:299`, `loop.rs:373`, `fstr.rs:143` |
+| D12 | compile-time folds on type identity | the substituted types | `ConstRaw` and a pruned arm ∣ a runtime compare | `ops.rs:246-262`, `call/path.rs:17-49`, `call/qualified.rs:222`; consumed `block.rs:125,275`, `stmt.rs:230` |
+| D13 | capture promotion | `is_ref(ty)` ∩ the captured ∩ the assigned sets | a cell-backed binding ∣ a plain register | `capture.rs:103-108`, `fn_scope.rs:264-307`, `:346-365`, `closure.rs:74-101` |
+| D14 | merge shape | whether the arm types agree | the merge move ∣ none | `block.rs:209`, `:385` |
+| D15 | loop family | `slice_info` ∣ `Map` | map ∣ str ∣ bytes ∣ array loop | `loop.rs:266-370` |
+| D16 | inlining | callee kinds, flags, size, "compiles clean" | a spliced body ∣ `Call` | `call/inline.rs:431-455` (methods are off, `:382-408`) |
+| D17 | optimizer rewrites | op variants, baked reprs, the disposal set | elide ∣ fuse ∣ `OptValue→OptRaw` ∣ SROA | `opt/peephole.rs:111`, `opt/copy_fwd.rs:58`, `opt/fuse.rs:72-94`, `opt/prim.rs:79-171`, `opt/sroa.rs:146,171,373,486` |
+| D18 | async-block frame | the captured locals' substituted types | frame fields, park-spill, release | `asyncfn/block.rs:161`, `:315-351`, `asyncfn/weave.rs:675-706`, `:735-775`, `:849-858` |
+| D19 | releases | `is_ref` of every register type | derived by `Program::finish` — `regs` must be substituted first | `crates/rut-ir/src/program/finish.rs:18-55` |
+| D20 | verdicts to re-run | the concrete types | equal-width, formattable, when-exhaustive, arm agreement, for-of destructure, map key, union capability, intrinsic literal ban, bound admission | `ops.rs:213`, `fstr.rs:178`, `when.rs:236`, `block.rs:191,366`, `loop.rs:128`, `call/static.rs:196`, `call/field.rs:209`, `record.rs:59`, `widen.rs:64,152`, `call/free.rs:196` |
 
 **Counts.** 128 sites: 97 DEFERRED (a bare head 35, a call target or origin
 15, a nested operand 12, a type-id operand 10, a structural change 10, a
@@ -2068,10 +2130,10 @@ A key per declaration makes every declared type one row per declaration.
 
 ## Pre-flight audit
 
-1. **A stated law?** K1–K16; every edit below is derived from one.
+1. **A stated law?** K1–K17; every edit below is derived from one.
 2. **Symptom-only edits?** None. The typed IR exists because K6 and K7
    demand it; lowering because K8; `place` and `member` because K9.
-3. **What dies?** K16, beside what replaces it.
+3. **What dies?** K17, beside what replaces it.
 4. **Fresh restart?** Written from scratch for "packages compile alone",
    this is the shape: typecheck once to typed IR, lower where the types are
    concrete, keys for identity, one minter.
