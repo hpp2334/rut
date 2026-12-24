@@ -288,8 +288,19 @@ the constructor is not in this plan.
 (`pkg/state/mono.rs:36-42`): the concrete types of a function's
 interface-typed parameters, recorded when a body is compiled per call site
 so that calls through those parameters are direct calls to the member
-instead of calls through an interface slot. An exported function's
-**published** body is compiled once with no origins — its interface calls
+instead of calls through an interface slot.
+
+For compilation an interface-typed parameter acts as a type parameter — the
+code's own words: "a trait parameter IS an implicit generic bound"
+(`pkg/state/mono.rs:30-34`) — so `args` and `origins` are both lists of
+concrete types. They stay two lists because they act differently. `args`
+retype the body: with `T = Circle` a value of type `T` is a `Circle`. `origins`
+leave every type as declared and only pin which member a call binds to: the
+parameter's register keeps the interface type (`pkg/body/compile.rs:364`) and
+its binding carries the origins (`pkg/body/fn_scope.rs:29-34`), so a field of
+`Circle` is not reachable through it.
+
+An exported function's **published** body is compiled once with no origins — its interface calls
 stay indirect, and it is the body every other package calls
 (`pkg/roots.rs:66-118`, `Inst::plain`). A call inside the same package that
 passes a concrete argument still mints an origin variant, whether the
