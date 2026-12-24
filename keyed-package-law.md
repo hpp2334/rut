@@ -177,7 +177,7 @@ impls: Vec<TypeId>, .. }`, `ExportedIface { iface_id: u32, args }`,
 | slot | `Op::CallI.slot` (`ops/op.rs:289-298`), `yield_slot` | **no** |
 
 (*survey*; `program/walk.rs:277-347` visits `TypeId`s only — no
-`for_each_fid` exists in `rut-ir`.) Boot rows are fixed: `BOOT_LEN = 30`
+`for_each_fid` exists in `rut-ir`.) The table's fixed prefix — its *boot* rows — is: `BOOT_LEN = 30`
 (`types/table.rs:7`), `TypeTable::boot()` is the one constructor
 (`types/boot.rs:51-58`), and `Types::new()` starts from it
 (`pkg/state/mod.rs:223`). `FuncCode.spans` carries a **package-local**
@@ -228,7 +228,7 @@ use/import sites → ProgramGraph::collect (Head verdicts) → gate
 | **the `Program`** | the VM's IR: every id a program id | the Linker | the VM |
 
 A concrete body never needs the typed IR to outlive its compile: it is
-typechecked, lowered at once, and stored as code. Only a generic keeps the
+typechecked, lowered at once, and stored as code. Only a template keeps the
 typed IR, because its shape cannot be decided until the arguments are known.
 
 ### The two phases
@@ -238,9 +238,14 @@ Compiler::compile(root):
   graph = PkgGraph::of_manifests(root)          every deps row an edge; a cycle is a diagnostic
   gate(graph)                                   every parse panel + every unresolved import, at once
   for node in graph, topological order:         dependencies first
-      data[node] = pkg::compile(node.pkg, world = the data compiled so far, names)
-  Program = Linker::link(graph, data, root)     the ONLY place a program id is minted
+      data = pkg::compile(node.pkg, inputs = the node's dependencies' data, borrowed, names)
+      the node becomes Compiled(data)
+  Program = Linker::link(graph, root)           the ONLY place a program id is minted
 ```
+
+There is no session-wide object beside the graph: a compile's only view of
+another package is the `CompileInputs` the graph hands it, and the Linker
+reads the graph.
 
 `pkg::compile` is a function: source in, the dependencies' data in, one
 `PkgCompiledData` out. It borrows no other package's scope, AST, table or
@@ -253,7 +258,7 @@ pub(crate) struct DeclKey { pub pkg: Spec, pub module: ModuleId, pub decl: DeclI
 pub(crate) struct DeclId(pub u32);          // the declaration node's slot index in its module's arena
 
 pub(crate) enum TypeKey {
-    Boot(TypeId),                                    // a boot row; its id is fixed in every table
+    Fixed(TypeId),                                   // a row of the fixed prefix — the same id in every table and in the program
     Decl { decl: DeclKey, args: Vec<TypeKey> },      // a declared struct/enum, instantiated
     Array(Box<TypeKey>), Opt(Box<TypeKey>), Map(Box<TypeKey>, Box<TypeKey>),
     Tuple(Vec<TypeKey>), Fn { params: Vec<TypeKey>, ret: Box<TypeKey> },
@@ -267,21 +272,23 @@ pub(crate) enum BodyKey {
 }
 ```
 
-**Boot** is the repository's word for the rows every type table starts
-with. `TypeTable::boot()` is the table's one constructor and pre-seeds
-thirty of them at fixed ids 0..29 (`crates/rut-ir/src/types/boot.rs:51-58`;
-`BOOT_LEN` at `types/table.rs:7`): `nil`, the ten numeric primitives and
-`bool`, `str`, `opaque`, `bytes`, the error row, and the optionals of the
-crossing primitives (`?str`, `?bytes`, `?opaque`, `?u8` … `?bool`). They
-belong to no package and to no declaration, so they have no `DeclKey`:
-`TypeKey::Boot(id)` is their key, and the id is the same in every
-package's table and in the program — the VM compares program type ids
-with these constants (K14, §Measured M7).
+**The fixed prefix.** Every type table starts with thirty rows that its
+one constructor pre-seeds at ids 0..29 — the code's *boot* rows:
+`TypeTable::boot()`, `crates/rut-ir/src/types/boot.rs:51-58`, `BOOT_LEN` at
+`types/table.rs:7`. They are `nil`, the ten numeric primitives and `bool`,
+`str`, `opaque`, `bytes`, the error row, and the optionals of the crossing
+primitives (`?str`, `?bytes`, `?opaque`, `?u8` … `?bool`). They belong to
+no package and to no declaration, so they have no `DeclKey`. Their key is
+`TypeKey::Fixed(id)`: the id itself, the same in every package's table and
+in the program, because the VM compares program type ids with these
+constants (K14, §Measured M7). The key is named for that property; renaming
+the constructor is not in this plan.
 
-`origins` is today's `Inst.iface_origins` (`pkg/state/mono.rs:36-42`):
-the concrete types of a function's interface-typed parameters, recorded
-when a body is compiled per call site so that calls through those
-parameters bind directly. An exported function is compiled once with no
+`origins` exists for static dispatch. It is today's `Inst.iface_origins`
+(`pkg/state/mono.rs:36-42`): the concrete types of a function's
+interface-typed parameters, recorded when a body is compiled per call site
+so that calls through those parameters are direct calls to the member
+instead of calls through an interface slot. An exported function is compiled once with no
 origins — its interface calls stay indirect — and every consumer calls
 that one body (`pkg/roots.rs:66-118`, `Inst::plain`). A private function
 with interface-typed parameters is compiled per call site instead, one
@@ -422,7 +429,7 @@ Never the Linker.
 receiver needs that type's members:
 
 ```rust
-impl World { fn member(&mut self, types: &mut Types, ty: TypeId, name: IdentId) -> Option<MemberKey> }
+impl Lowerer<'_> { fn member(&mut self, ty: TypeId, name: IdentId) -> Option<MemberKey> }
 ```
 
 An own type answers from the scope; a placed type answers from its owner's
@@ -430,7 +437,24 @@ An own type answers from the scope; a placed type answers from its owner's
 survives typecheck, because it is the only one whose answer depends on
 `T`.
 
-### Templates — how a generic crosses
+### Templates — how a generic's body crosses
+
+**A generic is a declaration; a template is compiled data.** The plan keeps
+the words apart:
+
+| word | what it is | where it lives |
+|---|---|---|
+| **generic** | a declaration with type parameters — `first<T>`, `struct Pair<A, B>`, a generic method | the source; `decls`, under a `DeclKey`, with its parameters and bounds |
+| **type template** | a generic struct's fields laid over its parameters — field types as key expressions with `GenericParam` leaves (today's "template row", `pkg/declare/collect.rs:645`) | `DeclEntry::Struct { fields }` |
+| **template** | the body of an exported generic function or method, typechecked once | `Template { decl, params, ir }`, in `templates` |
+| **instantiation** | a concrete type or body made from a template | a type by `place`; a body by substitution and lowering, listed in `instantiations` |
+| **to specialize** | to make a body from a template: substitute the parameters, then lower | the consumer's compile |
+
+What has no template: a generic struct (it has a type template), a private
+generic (compiled per call site in its own package — decision 8), a
+closed-union exported generic (enumerated concretely by its owner —
+decision 9), and a declaration without a body. Below, *the template* always
+means the third row.
 
 **A template is the generic's body typechecked once, against its own
 parameter rows, and recorded as typed IR.**
@@ -446,10 +470,10 @@ compile:
 
 ```rust
 // pkg/templates.rs
-pub(crate) fn specialize(world: &World, types: &mut Types, build: &mut Build, names: &mut Interner,
+pub(crate) fn specialize(deps: &[BoundDep<'_>], types: &mut Types, build: &mut Build, names: &mut Interner,
                          tpl: &Template, args: &[TypeKey]) -> TcResult<u32> {
     let ir = tpl.ir.substitute(&tpl.params, args);      // 1. GenericParam leaves -> the arguments' keys; pure
-    lower::body(world, types, build, names, &ir, &shape(tpl, args))   // 2. the same lowering pass
+    lower::body(deps, types, build, names, &ir, &shape(tpl, args))    // 2. the same lowering pass
 }
 ```
 
@@ -461,12 +485,12 @@ source and no AST. The twenty decisions are made here, with `T` known.
 ```rust
 impl Types {
     /// make `key` a row of THIS table and answer its local id
-    pub(crate) fn place(&mut self, world: &World, key: &TypeKey) -> TypeId;
+    pub(crate) fn place(&mut self, deps: &[BoundDep<'_>], key: &TypeKey) -> TypeId;
 }
 ```
 
 To use a dependency's type a package places its key into its own table: a
-`Boot` key is the boot row; any other key is found in the owner's `types`
+`Fixed` key is that very row; any other key is found in the owner's `types`
 (as `{ key, row }`), and that row is re-laid here by placing each embedded
 id through its key. The result is memoized by key, so a type has exactly
 one local row however many lanes place it. `place` is the **only** way a
@@ -485,13 +509,13 @@ pub(crate) struct Keys {
 ### The Linker — the only minter
 
 ```rust
-impl Linker<'_> { pub(crate) fn link(world: &World, root: &Spec) -> Result<Program, Vec<Diag>> }
+impl Linker<'_> { pub(crate) fn link(graph: &ProgramGraph<'_>, root: &Spec) -> Result<Program, Vec<Diag>> }
 ```
 
 1. **Number types.** Packages in topological order, each table in local
    order. A key seen for the first time takes the next program row and the
    package's stored `row` is kept as the program's; a key seen again maps
-   to the row already taken. Boot rows map to themselves.
+   to the row already taken. Fixed rows map to themselves.
 2. **Number interfaces** by key; derive the slot table from the final
    descriptors.
 3. **Number bodies.** The same walk over `bodies`. A `Defined` body whose
@@ -604,14 +628,14 @@ pub(crate) fn compile_pkgs(table: &PackageTable, root: &Spec, names: &mut Intern
     if let Err(diags) = gate(table, &graph) {
         return GraphOutput { diags, program: None };
     }
-    let mut world = World::empty();
-    for node in graph.nodes() {                              // dependencies first
-        match pkg::compile(node.pkg, &world, names) {
-            Ok(data) => world.push(node.pkg.spec.clone(), data),
+    for i in 0..graph.node_count() {                         // dependencies first
+        let inputs = graph.inputs_of(i);                     // this node's dependencies' data, borrowed
+        match pkg::compile(graph.pkg_at(i), inputs, names) {
+            Ok(data) => graph.put_compiled(i, data),
             Err(diags) => return GraphOutput { diags, program: None },
         }
     }
-    match Linker::link(&world, root) {
+    match Linker::link(&graph, root) {
         Ok(program) => GraphOutput { diags: Vec::new(), program: Some(program) },
         Err(diags) => GraphOutput { diags, program: None },
     }
@@ -658,16 +682,15 @@ list is empty.
 
 ```rust
 // pkg/pipeline.rs
-pub(crate) fn compile(pkg: &Pkg, world: &World, names: &mut Interner)
+pub(crate) fn compile<'g>(pkg: &Pkg, inputs: CompileInputs<'g>, names: &mut Interner)
     -> Result<PkgCompiledData, Vec<Diag>>
 {
-    let imports = world.imports_of(pkg);
+    let CompileInputs { deps, imports } = inputs;  // the dependencies' data, borrowed; this package's imports
     let mut scope = PkgScope::new(pkg, imports);
     let mut types = Types::new();                  // THIS package's table — minted here, nowhere else
     let mut build = Build::over(pkg);              // THIS package's code
-    let deps = world.bound_deps_of(pkg);
 
-    let diags = match run(names, world, &mut scope, &mut types, &mut build, &deps) {
+    let diags = match run(names, &deps, &mut scope, &mut types, &mut build) {
         Ok(()) | Err(()) => build.take_diags(),
     };
     if !diags.is_empty() {
@@ -676,21 +699,21 @@ pub(crate) fn compile(pkg: &Pkg, world: &World, names: &mut Interner)
     Ok(data::lay(pkg, &scope, &types, &build, &deps))
 }
 
-fn run(names, world, scope, types, build, deps) -> TcResult<()> {
+fn run(names, deps: &[BoundDep<'_>], scope, types, build) -> TcResult<()> {
     host::lay(scope.pkg(), names, types, build)?;
-    let bound = bind::deps(world, &deps, names, scope, types, build)?;
+    let bound = bind::deps(deps, names, scope, types, build)?;
     bind::must_bind(scope, &bound, build)?;
 
     declare::all(scope.pkg(), names, scope, types, build)?;
-    exports::mint_rows(scope, names, world, types, build);
+    exports::mint_rows(scope, names, deps, types, build);
 
-    bodies::run(scope, names, world, types, build, roots::published(scope))?;
-    mono::drain(scope, names, world, types, build)?;
-    mono::build_vtables(scope, names, world, types, build)?;
+    bodies::run(scope, names, deps, types, build, roots::published(scope))?;
+    mono::drain(scope, names, deps, types, build)?;
+    mono::build_vtables(scope, names, deps, types, build)?;
     mono::disposal_impls(scope, types, build);
 
-    bodies::run(scope, names, world, types, build, roots::private(scope, types)?)?;
-    mono::build_vtables(scope, names, world, types, build)?;
+    bodies::run(scope, names, deps, types, build, roots::private(scope, types)?)?;
+    mono::build_vtables(scope, names, deps, types, build)?;
 
     templates::lay(scope, names, types, build)?;                // was generic_check::check
     Ok(())
@@ -734,7 +757,7 @@ greet's data
             d1 len    function  export   (Vec2) -> f64
             d2 first  function  export   generic <T>   ([T], T) -> T
             d3 shout  function  private  (str) -> str
-  types     t0 … t29  boot rows
+  types     t0 … t29  the fixed prefix
             t30  { key: Decl(greet, m0, d0), row: Struct { x: f64, y: f64 } }
   bodies    f0  len      Defined   key Body(greet, m0, d1) []
             f1  shout    Defined   key Body(greet, m0, d3) []
@@ -754,13 +777,13 @@ call private helpers, so `decls` records everything.
    ```rust
    // pkg/state/keys.rs
    impl Types {
-       pub(crate) fn place(&mut self, world: &World, key: &TypeKey) -> TypeId {
+       pub(crate) fn place(&mut self, deps: &[BoundDep<'_>], key: &TypeKey) -> TypeId {
            if let Some(ty) = self.keys.by_key(key) { return ty; }        // memoized: one local row per key
            let ty = match key {
-               TypeKey::Boot(id) => *id,
+               TypeKey::Fixed(id) => *id,
                _ => {
-                   let owner = world.owner_of(key);                      // the package whose table holds this key
-                   let row = owner.relay(key, |k| self.place(world, k)); // its row, each embedded id placed
+                   let owner = deps.owner_of(key);                      // the package whose table holds this key
+                   let row = owner.relay(key, |k| self.place(deps, k)); // its row, each embedded id placed
                    self.intern_row(row)
                }
            };
@@ -777,7 +800,7 @@ call private helpers, so `decls` records everything.
    `len`:
 
    ```text
-   ; app's code for first<i32>      key Body(greet, m0, d2) [Boot i32]
+   ; app's code for first<i32>      key Body(greet, m0, d2) [Fixed(i32)]
    ; params  r0 : [i32]   r1 : i32        ret: i32
     0 arr.len     r2, r0                    ; K9: an array's len is a native
     1 const       r3, 0                     ; K6: a literal typed i32
@@ -800,12 +823,12 @@ call private helpers, so `decls` records everything.
 app's data
   modules   m0 = "" (index.rut)
   decls     d0 main (own)       d1 Vec2, d2 first, d3 len   (references into greet's data)
-  types     t0 … t29 boot rows
+  types     t0 … t29 the fixed prefix
             t30 { key: Decl(greet, m0, d0), row: Struct { x: f64, y: f64 } }   — placed from greet
-            t31 { key: Array(Boot i32),     row: Array { elem: i32 } }         — minted for the call
+            t31 { key: Array(Fixed(i32)),     row: Array { elem: i32 } }         — minted for the call
   bodies    f0  main         Defined   key Body(app, m0, d0) []
             f1  len          Foreign   key Body(greet, m0, d1) []
-            f2  first<i32>   Defined   key Body(greet, m0, d2) [Boot i32]
+            f2  first<i32>   Defined   key Body(greet, m0, d2) [Fixed(i32)]
   instantiations   { generic: d2, arguments: [t7], body: f2 }
 ```
 
@@ -819,7 +842,7 @@ plus the arguments — which is what lets the Linker recognize it later.
 ```rust
 // link/mod.rs
 pub(crate) struct Linker<'w> {
-    world: &'w World,
+    graph: &'w ProgramGraph<'w>,
     types: HashMap<TypeKey, TypeId>,     // key -> program row
     ifaces: HashMap<IfaceKey, u32>,
     bodies: HashMap<BodyKey, u32>,       // key -> program fid
@@ -829,8 +852,8 @@ pub(crate) struct Linker<'w> {
 struct Numbering { types: Vec<TypeId>, fns: Vec<u32>, ifaces: Vec<u32>, consts: Vec<u32> }
 
 impl<'w> Linker<'w> {
-    pub(crate) fn link(world: &'w World, root: &Spec) -> Result<Program, Vec<Diag>> {
-        let mut l = Linker { world, ..Default::default() };
+    pub(crate) fn link(graph: &'w ProgramGraph<'w>, root: &Spec) -> Result<Program, Vec<Diag>> {
+        let mut l = Linker { graph, ..Default::default() };
         l.number_types();        // 1
         l.number_ifaces();       // 2
         l.number_bodies()?;      // 3 — the duplication removal
@@ -843,7 +866,7 @@ impl<'w> Linker<'w> {
     }
 
     fn number_bodies(&mut self) -> Result<(), Vec<Diag>> {
-        for (spec, data) in self.world.iter() {                 // graph order
+        for (spec, data) in self.graph.compiled() {                 // graph order
             let mut numbering = Numbering::default();
             for (local, entry) in data.bodies.iter().enumerate() {
                 let fid = match self.bodies.entry(entry.key()) {
@@ -869,7 +892,7 @@ impl<'w> Linker<'w> {
 |---|---|---|---|---|
 | greet | `t30` | `{ key, row }` | `Decl(greet, d0)` | claims `TypeId(41)`; its row is kept |
 | app | `t30` | `{ key, row }` | `Decl(greet, d0)` | maps to `TypeId(41)` |
-| app | `t31` | `{ key, row }` | `Array(Boot i32)` | claims `TypeId(42)` |
+| app | `t31` | `{ key, row }` | `Array(Fixed(i32))` | claims `TypeId(42)` |
 | greet | `f0` | Defined | `(greet, d1) []` | claims fid 62 |
 | greet | `f1` | Defined | `(greet, d3) []` | claims fid 63 |
 | app | `f0` | Defined | `(app, d0) []` | claims fid 64 |
@@ -973,10 +996,11 @@ owner's span — exactly where it is recorded today.
 
 ## The law / decision cascade (binding on the implementer)
 
-**K1 — A package compiles alone.** `pkg::compile(pkg, world, names) ->
-PkgCompiledData` is a function. It borrows no other package's scope, AST,
-table or sink. One compile is alive at a time; packages compile in
-topological order.
+**K1 — A package compiles alone.** `pkg::compile(pkg, inputs, names) ->
+PkgCompiledData` is a function. Its only view of another package is the
+`CompileInputs` the graph hands it — its dependencies' data, borrowed. It
+borrows no other package's scope, AST, table or sink. One compile is alive
+at a time; packages compile in topological order.
 
 **K2 — Keys name; local ids reference.** Every entity a package's data
 mentions has a key. The data stores each key once and references it by its
@@ -994,8 +1018,9 @@ renumbers, and nothing before it mints a program id.
 **K5 — One body per key ships.** Duplicates are removed by key; the copy
 kept is the one compiled by the earliest node in topological order.
 
-**K6 — A generic crosses as typed IR.** Its owner typechecks it once and
-lays the typed IR in its data. A consumer that meets an instantiation
+**K6 — An exported generic's body crosses as a template.** A *generic* is
+a declaration; a *template* is the typed IR its owner lays from that
+declaration's body, once. A consumer that meets an instantiation
 **substitutes** the template and **lowers** it in its own compile, then
 records it under `instantiations`.
 
@@ -1010,8 +1035,8 @@ never the Linker.
 
 **K9 — Two crossing doors, no more.** A fact about another package's type
 enters a compile only through `Types::place`; a fact about a concrete
-type's members only through `World::member`. There is no carried row, no
-re-spelled id, no second table of a dependency's types.
+type's members only through the lowering's `member` door. There is no
+carried row, no re-spelled id, no second table of a dependency's types.
 
 **K10 — The link reads data only.** `link/` and `keyed/` name no `Doc`,
 `Ast`, `Pkg`, `PkgFiles` or `PkgScope`. Names in data stay session-global
@@ -1027,9 +1052,9 @@ between files is the refusal C1. The graph is verified, not ordered.
 slot, interface id and const index beside `TypeId`; the Linker runs it and
 the declared-fill check before `Program::finish()`.
 
-**K14 — Boot rows never move, and names never move.** The VM compares
-program type ids with the boot constants and finds rows by name id
-(§Measured M7); the Linker keeps both as they are.
+**K14 — The fixed prefix never moves, and names never move.** The VM
+compares program type ids with the prefix's constants and finds rows by
+name id (§Measured M7); the Linker keeps both as they are.
 
 **K15 — Vocabulary.** The intermediate is *the typed IR* (`typed/`); the
 pass that makes code of it is *lowering* (`pkg/lower/`); the record is
@@ -1234,27 +1259,36 @@ pub(crate) struct Keys { /* TypeId <-> TypeKey, both directions — private */ }
 impl Types {
     pub(crate) fn key_of(&self, ty: TypeId) -> TypeKey;
     /// the one crossing door for types
-    pub(crate) fn place(&mut self, world: &World, key: &TypeKey) -> TypeId;
+    pub(crate) fn place(&mut self, deps: &[BoundDep<'_>], key: &TypeKey) -> TypeId;
 }
 
 // pkg/lower/mod.rs — the lowering pass (K8)
-pub(crate) struct Lowerer<'w> { /* Code, the frame, Captures, Splice, Weave, the loop stack — private */ }
+pub(crate) struct Lowerer<'g> { /* deps, Code, the frame, Captures, Splice, Weave, the loop stack — private */ }
+impl Lowerer<'_> {
+    /// the one crossing door for members
+    pub(crate) fn member(&mut self, ty: TypeId, name: IdentId) -> Option<MemberKey>;
+}
 /// one body: typed IR with every type concrete -> code over the tables in hand
-pub(crate) fn body(world: &'w World, types: &mut Types, build: &mut Build, names: &mut Interner,
+pub(crate) fn body(deps: &[BoundDep<'_>], types: &mut Types, build: &mut Build, names: &mut Interner,
                    ir: &TypedIr, shape: FuncShape) -> TcResult<()>;
 
-// pkg/world.rs — what a compile may ask of the data compiled before it
-pub(crate) struct World<'w> { /* &[(Spec, &PkgCompiledData)] in graph order — private */ }
-impl<'w> World<'w> {
-    pub(crate) fn data(&self, spec: &Spec) -> Option<&'w PkgCompiledData>;
-    pub(crate) fn template_of(&self, decl: &DeclKey) -> Option<(&'w PkgCompiledData, LocalDecl)>;
-    /// the one crossing door for members
-    pub(crate) fn member(&self, types: &Types, ty: TypeId, name: IdentId) -> Option<MemberKey>;
+// graph/inputs.rs — what the graph hands a package compile: today's names, carrying data
+pub(crate) struct CompileInputs<'g> { pub deps: Vec<BoundDep<'g>>, pub imports: ImportIndex }
+pub(crate) struct BoundDep<'g> { pub data: &'g PkgCompiledData, pub kind: DepKind }
+impl<'g> BoundDep<'g> {
+    /// the dependency whose table holds `key`
+    pub(crate) fn owner_of(deps: &[Self], key: &TypeKey) -> Option<&'g PkgCompiledData>;
+    /// the template of the generic `decl`, from whichever dependency declares it
+    pub(crate) fn template_of(deps: &[Self], decl: &DeclKey) -> Option<(&'g Template, usize)>;
+}
+impl ProgramGraph<'_> {
+    /// a node's dependencies' data, borrowed — a compile's only view of another package
+    pub(crate) fn inputs_of(&self, node: usize) -> CompileInputs<'_>;
 }
 
 // pkg/templates.rs
 pub(crate) fn lay(scope: &PkgScope, names: &mut Interner, types: &mut Types, build: &mut Build) -> TcResult<Vec<Template>>;
-pub(crate) fn specialize(world: &World, types: &mut Types, build: &mut Build, names: &mut Interner,
+pub(crate) fn specialize(deps: &[BoundDep<'_>], types: &mut Types, build: &mut Build, names: &mut Interner,
                          tpl: &Template, args: &[TypeKey], at: ModuleFileSpan) -> TcResult<u32>;
 
 // pkg/data.rs — the keying stage
@@ -1262,9 +1296,9 @@ pub(crate) fn lay(pkg: &Pkg, scope: &PkgScope, types: &Types, build: &Build,
                   templates: Vec<Template>) -> PkgCompiledData;
 
 // link/mod.rs
-pub(crate) struct Linker<'w> { /* the world, the three numberings, the per-package numberings — private */ }
+pub(crate) struct Linker<'w> { /* the graph, the three numberings, the per-package numberings — private */ }
 struct Numbering { types: Vec<TypeId>, fns: Vec<u32>, ifaces: Vec<u32>, consts: Vec<u32> }
-impl<'w> Linker<'w> { pub(crate) fn link(world: &'w World, root: &Spec) -> Result<Program, Vec<Diag>>; }
+impl<'w> Linker<'w> { pub(crate) fn link(graph: &'w ProgramGraph<'w>, root: &Spec) -> Result<Program, Vec<Diag>>; }
 
 // graph/
 pub(crate) fn compile_pkgs(table: &PackageTable, root: &Spec, names: &mut Interner) -> GraphOutput;
@@ -1284,14 +1318,20 @@ impl Program { pub fn unsettled_ref(&self) -> Option<(String, u32)>; }   // repl
 Names this plan coins, defined once:
 
 - **the typed IR** — `typed/`: the typecheck half's output, the lowering
-  pass's input, and the form a generic crosses in.
+  pass's input, and the form an exported generic's body crosses in.
 - **lowering** — `pkg/lower/`: the pass that turns typed IR with concrete
   types into code; the only place code shape is decided.
 - **to place** — `Types::place`: a key becomes a row of the table in hand.
 - **to specialize** — `(Template, arguments) → TypedIr` by substitution,
   then one lowering.
-- **the `World`** — a compile's read-only view of the data compiled before
-  it, asked by `Spec`, by `DeclKey` and by `(type, member name)`.
+- **generic · type template · template · instantiation** — defined once, in
+  §Expected behaviour "Templates": a generic is a declaration; a template
+  is the typed IR of an exported generic's body.
+- **`CompileInputs` and `BoundDep`** — today's names, kept (`graph/inputs.rs`):
+  what the graph hands a package compile. A `BoundDep` now carries its
+  dependency's whole `PkgCompiledData` by reference instead of an export
+  view. This is a compile's only view of another package; this plan has no
+  session-wide world type.
 - **a foreign entry** — `BodyEntry::Foreign`: a body entry with a key and
   no code, a reference to a body another package compiled. The word is the
   one-spelling law's (`one_spelling_gate.rs`); the retired keyword names
@@ -1401,8 +1441,7 @@ enumerate files (`stage_tree_gate.rs`, `public_face.rs:84-114`).
 every body is compiled both ways.
 
 **Task A — the lowering pass.** Scope: `crates/rut-compiler/src/pkg/lower/**`
-(new), `pkg/world.rs` (new),
-`crates/rut-compiler/tests/{capsule_gate,stage_tree_gate,body_home_gate,public_face}.rs`.
+(new), `crates/rut-compiler/tests/{capsule_gate,stage_tree_gate,body_home_gate,public_face}.rs`.
 
 1. The tree, one file one concern:
 
@@ -1430,7 +1469,7 @@ every body is compiled both ways.
    2. operators, casts, field, index, assignment (K2–K5, K11);
    3. free, inherent, host and fn-value calls (K8);
    4. the method ladder, bound and union members, devirtualization (K9,
-      K10) and `World::member`;
+      K10) and the lowering's `member` door;
    5. the intrinsic expansions and their branch layouts (K5);
    6. blocks, if-values, when (K12, K14);
    7. loops (K15); lambdas and promotion (K13); the inliner (K16);
@@ -1443,7 +1482,7 @@ every body is compiled both ways.
    allocation moves to `lower/lambda.rs`. `Flow`'s loop-label stack and
    definite-return flag move; its module and span stay. `CAPSULES` and
    `FN_COMPILER_FIELDS` are re-pinned at each step.
-5. **`World::member`** (K9's door): an own type answers from the scope's
+5. **`Lowerer::member`** (K9's door): an own type answers from the scope's
    member doors (`find_inherent_member`, `builtin_impl`,
    `pkg/scope.rs:198`); Phase 5 adds the placed-type arm.
 
@@ -1538,7 +1577,7 @@ pass unchanged — the specialization happens exactly where the ask happened;
 `final_id_falsifiers.rs:125` and `:222` pass unchanged and `:177` is
 re-pinned (a template leaves nothing in the program).
 
-### Phase 5 — Local worlds, keys, the Linker
+### Phase 5 — Local tables, keys, the Linker
 
 **Law in this phase:** K1–K5, K9, K10, K13–K15. Ids become local; the
 Linker mints.
@@ -1549,12 +1588,12 @@ Linker mints.
 1. **`Keys`** (`pkg/state/keys.rs`), written at the three doors where a row
    enters or changes — `Types::intern_row`, `Types::push_row`,
    `Types::row_mut` (`pkg/state/mod.rs:508-532`). A row's key is computed
-   once, when it is minted or first asked: a boot row → `Boot`; a declared
+   once, when it is minted or first asked: a row of the fixed prefix → `Fixed`; a declared
    row → `Decl(DeclKey)`; an instantiation → `Decl(decl, args keys)`; a
    shape → its kind over its children's keys; a generic parameter's row →
    `GenericParam(decl, name)`; a `push_row` row → `Own(pkg, index)`. `TypeExpr`
    becomes `TypeKey` and the `Recorder` records `types.key_of(ty)`.
-2. `pipeline::compile(pkg, world, names)`: `Types::new()` moves inside it —
+2. `pipeline::compile(pkg, inputs, names)`: `Types::new()` moves inside it —
    the one site; `Build` absorbs `ProgramBuild` and `pkg/sink.rs` dies.
 3. **`Types::place`** (§Expected behaviour). `pkg/bind.rs` binds from the
    dependencies' data by key: every lane of §Measured M5 reads `decls` and
@@ -1563,8 +1602,9 @@ Linker mints.
    `PkgCompiledData`; the snapshot runs at the end of the schedule
    (decision 4); a row whose key mentions a `GenericParam` is not laid (decision
    15). `ModuleExports` and the `Exported*` rows leave rut-ir.
-5. `World` gains its by-key arms: `data`, `template_of`, and `member`'s
-   placed-type arm (the owner's `decls`, through the row's key).
+5. `BoundDep` answers by key — `owner_of`, `template_of` — and
+   `Lowerer::member` gains its placed-type arm (the owner's `decls`,
+   through the row's key).
 
 **Task B — the Linker.** Scope: `link/**` (new), `graph/walk.rs`,
 `graph/program.rs`, `graph/inputs.rs`,
@@ -1689,7 +1729,7 @@ Phase 6 only, if the ABI moves.
   The record is self-contained data (the author's decision); it is not
   written anywhere.
 - **Separate compilation.** A consumer still reads its dependency's
-  declarations through data placed by key; a world in which a package
+  declarations through data placed by key; a compiler in which a package
   compiles without its dependencies present is a later plan.
 - **Lifting the sibling rule** (two modules may not each declare
   `function dup`). `DeclKey` carries the module, so the rule loses its
