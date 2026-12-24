@@ -29,10 +29,8 @@ fn value_pair_ty(vm: &Vm) -> Result<TypeId, Trap> {
         let names: Vec<&str> = vm
             .program()
             .types
-            .blocks
+            .rows
             .iter()
-            .flatten()
-            .flat_map(|b| b.rows.iter())
             .map(|t| t.name.text.as_ref())
             .filter(|n| n.contains("Value"))
             .collect();
@@ -378,35 +376,17 @@ pub(super) fn reflect_value_get_row(
     let (slot, eff) = effective_of(vm, Slot { r: v.ptr() })?;
     let hit = match vm.program().types.kind(want).clone() {
         rut_ir::types::TyKind::IfaceObj { iface_id, .. } => {
-            // THE IDENTITY LAW'S LAST MILE: the registry's pairs and the
-            // values' tags may spell two units' rows for ONE
-            // instantiation — different dense ids, identical spellings
-            // (the owner's staged copy vs the requester's own
-            // declaration). The exact pair answers first; the miss falls
-            // back to the LAYOUT LAW (the same law verify's record check
-            // and the dispatch's argument gate apply): the pair whose
-            // row spells the same name answers — the carried copy's
-            // layout IS the declaration's layout.
-            let exact = vm
-                .program()
+            // the declared-conformance pairs: one table, one row per
+            // type everywhere — the pair is the id pair, and the
+            // sorted table answers by its ids alone
+            vm.program()
                 .type_impls
                 .binary_search(&(eff, iface_id))
-                .is_ok();
-            let hit = if exact {
-                true
-            } else {
-                vm.program()
-                    .type_impls
-                    .iter()
-                    .any(|&(r, i)| i == iface_id && vm.program().types.spelling_same(eff, r))
-            };
-            hit
+                .is_ok()
         }
-        // a CONCRETE want (the decoded payload's `v!.get<T>()`): the
-        // payload may spell the home's carried copy while `T` spells the
-        // requester's own declaration row — the same two-spelling shape.
-        // The layout law decides.
-        _ => eff == want || vm.program().types.spelling_same(eff, want),
+        // a CONCRETE want (the decoded payload's `v!.get<T>()`): one
+        // row per type everywhere, so the ids decide
+        _ => eff == want,
     };
     if !hit {
         return Ok(None);

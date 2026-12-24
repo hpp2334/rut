@@ -37,7 +37,7 @@ registration key: a host function is a bodyless `FuncCode` whose `call`
 dispatches to the embedder's registered body instead of interpreting
 ([Embedding](embedding.md)). Everything else that names a value — a
 type's, field's, or export row's `Name` — is an id-plus-label pair: the
-id compares across units, the label speaks in dumps and traces.
+id compares by equality, the label speaks in dumps and traces.
 
 ## Operand pools
 

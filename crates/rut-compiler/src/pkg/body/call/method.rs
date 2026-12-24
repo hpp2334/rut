@@ -8,7 +8,7 @@ type ForeignInherentHit = (usize, usize, Vec<(rut_ir::Name, TypeId)>, Option<Ide
 
 use crate::pkg::body::*;
 
-impl<'a, 'b> FnCompiler<'a, 'b> {
+impl<'a, 'b, 'r> FnCompiler<'a, 'b, 'r> {
     #[allow(clippy::too_many_arguments)] // call site + source spelling — plumbing, not an API to nest
     pub(crate) fn compile_method(
         &mut self,
@@ -447,7 +447,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             Some((d, args)) => (Some(*d), args.clone()),
             None => (None, vec![]),
         };
-        for (i, ih) in self.types.foreign_inherents().iter().enumerate() {
+        for (i, ih) in self.pkg_scope.foreign_inherents().iter().enumerate() {
             let generic = dname.and_then(|d| self.pkg_scope.foreign_generics_of().get(&d));
             let hit = ih.target == rt || generic.is_some_and(|g| g.template == ih.target);
             if !hit {

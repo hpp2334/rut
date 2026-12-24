@@ -4,7 +4,7 @@ use super::slice::{SliceInfo, SliceSource};
 use super::*;
 use crate::pkg::state::TypeComposing;
 
-impl<'a, 'b> FnCompiler<'a, 'b> {
+impl<'a, 'b, 'r> FnCompiler<'a, 'b, 'r> {
     /// `while (true)` with no `break` bound to THIS loop never falls
     /// through: every exit from the body region is a `return` (leaves
     /// the fn) or a `continue` (re-enters the head), so the loop's end

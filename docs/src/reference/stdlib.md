@@ -3,7 +3,7 @@
 The standard library splits in two:
 
 - **`builtin`** — the language's one engine surface. A single package,
-  embedded in the toolchain, mounted into every compilation unit, and
+  embedded in the toolchain, mounted into every package compile, and
   mirrored to the store (`$RUT_HOME/builtin/`). Its source IS its
   surface: the boot primitives, the four intrinsic structs, the
   intrinsic fns, `NAN`, and the math constants. The compiler is their
@@ -28,13 +28,13 @@ store (`$RUT_HOME/builtin/`):
 
 | package | kind | carries |
 |---|---|---|
-| `builtin` | engine surface (rut source) | the primitives, the four intrinsic structs (`Future<T>`, `DisposalContext`, `StackTrace`, `Weak<T>`), the intrinsic fns, and the constants (`NAN` + the `math` family); auto-mounted into every compilation unit |
+| `builtin` | engine surface (rut source) | the primitives, the four intrinsic structs (`Future<T>`, `DisposalContext`, `StackTrace`, `Weak<T>`), the intrinsic fns, and the constants (`NAN` + the `math` family); auto-mounted into every package compile |
 
 The **name prelude is exactly the primitive items**: `intrinsic
 primitive str`, `intrinsic primitive bytes`, `intrinsic primitive
 opaque`, and the integer and float widths' bodies are top-level items
-in builtin's source, ambient by kind, in scope in every compilation
-unit with no `use` needed — their member contracts included. (`typeid T`
+in builtin's source, ambient by kind, in scope in every package
+compile with no `use` needed — their member contracts included. (`typeid T`
 and `str(x)` are compiler syntax folded before name resolution — not
 prelude names.) Everything a program *calls* is builtin's `pub`
 surface and resolves only through `use builtin::{ .. }` — the
@@ -162,7 +162,7 @@ The family is f64-only: the width falls out of the float members
 ## The swappable set
 
 Every package below is an ordinary source package — every module
-links ([the compiler pipeline](compiler.md)). A package may carry
+compiles into the one program ([the compiler pipeline](compiler.md)). A package may carry
 `host fn` rows beside its structs: the rows are part of the package's
 own module tree, and the embedding Rust binds their bodies
 ([host fns](host-fns.md)).
@@ -598,7 +598,7 @@ For the common accumulator shape no builder is needed at all:
 
 ## Offering
 
-- `builtin` is auto-mounted — every compilation unit is offered the
+- `builtin` is auto-mounted — every package compile is offered the
   engine's own compiled exports, and the package name is reserved
   against user packages. Float math needs no offer at all: the members
   live on the float primitives and the engine executes them
@@ -616,7 +616,8 @@ For the common accumulator shape no builder is needed at all:
   `json`, `flow`, and `sse` pull their
   own wrapper-deps the same way (`sse` is pure rut — `http` +
   `futures` are its deps); there is no special compilation lane —
-  every module links ([the compiler pipeline](compiler.md)).
-- Generic exports link on their own: instantiation happens where the
-  body lives, consumers request it, and `[i64]` is one type
+  every module compiles into the one program ([the compiler
+  pipeline](compiler.md)).
+- Generic exports instantiate on their own: instantiation happens where
+  the body lives, consumers request it, and `[i64]` is one type
   program-wide ([the compiler pipeline](compiler.md)).

@@ -45,15 +45,16 @@ fn host_rows_lower_the_loaded_rows() {
         out.diags.iter().map(|d| d.msg.clone()).collect::<Vec<_>>()
     );
     let prog = out.program.as_ref().expect("a program");
-    let export = prog
-        .exports
+    // the row's own signature, through the behavior: the thunk rides
+    // the program with the declared value signature (the demand-side
+    // door above already spelled `type_params`)
+    let thunk = prog
         .funcs
         .iter()
         .find(|f| f.host.as_deref() == Some("pkg::f"))
-        .expect("`pub host fn` lays the export row");
-    assert_eq!(export.type_params, 0);
-    assert_eq!(export.params, vec![rut_ir::types::TY_I64]);
-    assert_eq!(export.ret, rut_ir::types::TY_I64);
+        .expect("`pub host fn` lays the thunk");
+    assert_eq!(thunk.params, vec![rut_ir::types::TY_I64]);
+    assert_eq!(thunk.ret, rut_ir::types::TY_I64);
 }
 
 /// A non-crossing signature refuses through the public compile door
@@ -105,29 +106,24 @@ fn a_host_row_compiles_beside_ordinary_source() {
         out.diags.iter().map(|d| d.msg.clone()).collect::<Vec<_>>()
     );
     let prog = out.program.as_ref().expect("a program");
-    // the export row
-    let row = prog
-        .exports
-        .funcs
-        .iter()
-        .find(|f| f.host.is_some())
-        .expect("the pub host row lays an export row");
-    assert_eq!(row.host.as_deref(), Some("pkg::f"));
-    assert_eq!(row.name.text.as_ref(), "f");
-    assert_eq!(row.linkage, rut_ir::program::Linkage::Host);
-    assert_eq!(row.params, vec![rut_ir::types::TY_I64]);
-    assert_eq!(row.ret, rut_ir::types::TY_I64);
-    assert!(!row.is_async);
-    assert_eq!(row.type_params, 0);
-    let host_key: Box<str> = row.host.clone().expect("checked");
+    // the row's declared surface, through the demand-side door
+    let row = compiler
+        .host_rows(&key("pkg"))
+        .into_iter()
+        .next()
+        .expect("the pub host row declares");
+    assert_eq!(row.rel_name(), "f");
+    assert!(!row.is_async());
     // the thunk: bodyless, `host` names the registration
     let thunk = prog
         .funcs
         .iter()
-        .find(|f| f.host.as_deref() == Some(host_key.as_ref()))
+        .find(|f| f.host.as_deref() == Some("pkg::f"))
         .expect("the bodyless thunk rides the program");
     assert!(thunk.code.is_empty(), "a host thunk is bodyless");
     assert_eq!(thunk.params, vec![rut_ir::types::TY_I64]);
+    assert_eq!(thunk.ret, rut_ir::types::TY_I64);
+    let host_key: Box<str> = "pkg::f".into();
     // the local call in `g` aims at the same thunk: g's compiled
     // body emits exactly one Op::Call, at the thunk's fid
     let g = prog
@@ -275,15 +271,6 @@ fn a_private_host_row_declares_without_exporting() {
         out.diags.iter().map(|d| d.msg.clone()).collect::<Vec<_>>()
     );
     let prog = out.program.as_ref().expect("a program");
-    assert!(
-        prog.exports.funcs.iter().all(|f| f.host.is_none()),
-        "no host export row: {:?}",
-        prog.exports
-            .funcs
-            .iter()
-            .map(|f| f.name.text.to_string())
-            .collect::<Vec<_>>()
-    );
     assert!(
         prog.funcs
             .iter()

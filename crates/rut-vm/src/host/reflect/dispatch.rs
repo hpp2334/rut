@@ -2,10 +2,7 @@
 //! and the interface static-method dispatch door.
 use crate::engine::Vm;
 use crate::heap::{cell_of, CellData, KeyKind, KeyRef, OpaqueRef, Slot, Trap, TrapKind};
-use rut_ir::{
-    types::{FieldVis, TypeId, TY_NIL},
-    ScopeId,
-};
+use rut_ir::types::{FieldVis, TypeId, TY_NIL};
 
 use super::{effective_of, seal_view};
 
@@ -320,42 +317,14 @@ pub(super) fn reflect_dispatch_row(
     let fid = match vm
         .program()
         .vtables
-        .get(t.scope_id() as usize)
-        .and_then(|rows| rows.get(t.local_id() as usize))
+        .get(t.as_bits() as usize)
         .and_then(|row| row.get(slot as usize))
         .and_then(|f| *f)
     {
         Some(f) => f,
-        // THE IDENTITY LAW'S LAST MILE (the decode's half): the target
-        // row may spell an owner's carried copy while the fill landed on
-        // the requester's own declaration row (the T2b lay skips
-        // consumer-local members in the owner's unit). The exact row
-        // answers first; the miss falls back to the row whose name
-        // spells the same — the carried copy's layout IS the
-        // declaration's layout, and the redirected fill's body is the
-        // home's own member.
-        None => {
-            let mut found = None;
-            'scopes: for (s, rows) in vm.program().vtables.iter().enumerate() {
-                for (l, row) in rows.iter().enumerate() {
-                    let id = TypeId::pack(s as ScopeId, l as u32);
-                    if id == t {
-                        continue;
-                    }
-                    if !vm.program().types.spelling_same(id, t) {
-                        continue;
-                    }
-                    if let Some(f) = row.get(slot as usize).and_then(|f| *f) {
-                        found = Some(f);
-                        break 'scopes;
-                    }
-                }
-            }
-            match found {
-                Some(f) => f,
-                None => return Ok(None),
-            }
-        }
+        // no fill for this (type × slot): the undeclared nil — the
+        // dispatch's honest miss
+        None => return Ok(None),
     };
     if vm.program().funcs[fid as usize].host.is_some() {
         return Err(Trap::new(
@@ -378,16 +347,11 @@ pub(super) fn reflect_dispatch_row(
         ));
     }
     // the matching law is exact: each argument's type IS the
-    // parameter's declared type
+    // parameter's declared type — one row per type everywhere, so
+    // the ids decide
     let mut regs = Vec::with_capacity(views.len());
     for (i, (payload, payload_ty)) in views.into_iter().enumerate() {
-        // the crossing's type gate is the LAYOUT LAW (the same law
-        // verify's record check applies): two units' rows for ONE
-        // instantiation carry different (scope, local) pairs and
-        // identical spellings — the call is sound when the spellings
-        // agree, and the raw-id equality alone would refuse the
-        // toolchain's own carried copies
-        if payload_ty != params[i] && !vm.program().types.spelling_same(payload_ty, params[i]) {
+        if payload_ty != params[i] {
             return Err(Trap::new(
                 TrapKind::Invalid,
                 format!(

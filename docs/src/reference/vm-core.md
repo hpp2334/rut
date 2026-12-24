@@ -8,7 +8,7 @@ destruction — no JIT, no garbage-collection pass, no background threads.
 
 ```rust
 pub struct Vm {
-    code: Code,                   // linked program + consts + threaded table
+    code: Code,                   // the program + consts + threaded table
     heap: Heap,                   // the RC heap — refcounted, self-managed
     stack: CallStack,             // the ONE call stack: frame records + register windows
     budget: Budget,               // fuel: the per-op countdown + the ops-spent counter
@@ -19,7 +19,7 @@ pub struct Vm {
 }
 ```
 
-`Vm`'s state fields are private. The linked program is read through `vm.program()`, and the heap and budget are observed or refueled through the telemetry/budget doors — `vm.heap_usage()`, `vm.heap_peak()`, `vm.fuel_used()`, and `vm.add_fuel()`. Engine domain modules borrow the capsules only through capsule methods; `Domains` is engine-internal.
+`Vm`'s state fields are private. The program is read through `vm.program()`, and the heap and budget are observed or refueled through the telemetry/budget doors — `vm.heap_usage()`, `vm.heap_peak()`, `vm.fuel_used()`, and `vm.add_fuel()`. Engine domain modules borrow the capsules only through capsule methods; `Domains` is engine-internal.
 
 A `Vm` is single-threaded by construction. The `CallStack` capsule holds
 the frame records and the one register window stack; its fields are

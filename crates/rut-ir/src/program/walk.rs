@@ -1,48 +1,31 @@
-//! The type-id walk — the claim-is-total law's eyes.
+//! The type-id walk — the final-id law's eyes.
 //!
 //! [`Program::for_each_type_id`] visits EVERY `TypeId` a program
-//! carries inside its rows: the export record's signatures and
-//! descriptors, the mounted and carried type rows, the interface
+//! carries inside its rows: the mounted type rows, the interface
 //! descriptors, the declared-conformance pairs, the async registry,
-//! the consts, the function bodies' ops, the instantiation ledgers
-//! and the template rows. It never yields a table's own row
-//! positions — the vtable matrix and the disposal matrix ARE
-//! positions — and it never yields anything the program does not
-//! store.
+//! the consts and the function bodies' ops. It never yields a table's
+//! own row positions — the vtable, disposal, yield, repr and
+//! data-ref tables ARE positions — and it never yields anything the
+//! program does not store.
 //!
 //! The walk is the forcing function: the `Program` destructuring
 //! names every field (no `..`), `TyKind` and the op table are matched
 //! exhaustively with no wildcard, so a field or id-bearing operand
 //! added anywhere breaks THIS build until the walk visits it. Its
-//! production consumer is the link's tail check (the claim-is-total
-//! law: no pair the claim retired survives the link); its test
-//! consumer is the completeness pin (`tests/type_sites.rs`).
+//! production consumer is the ids proof ([`Program::unsettled_id`]:
+//! the first visited id that names no row); its test consumer is the
+//! completeness pin (`tests/type_sites.rs`).
 
 use crate::ops::Op;
-use crate::program::{ConstVal, FuncCode, IfaceDesc, InstFnKind, ModuleExports, Program};
+use crate::program::{ConstVal, FuncCode, IfaceDesc, Program};
 use crate::types::{RutType, TyKind, TypeId};
 
 /// Where a visited type id lives — the `Program` field path, named at
-/// family granularity so a survivor of the link's tail check names
-/// the row family that must ride the claim table.
+/// family granularity so a survivor of the ids proof names the row
+/// family the unsettled id lives in.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum TypeSite {
-    /// `exports.funcs` — `ExportedFn`'s `params`/`ret`
-    ExportsFuncs,
-    /// `exports.consts` — the exported constants' `ty`
-    ExportsConsts,
-    /// `exports.type_blocks` — the carried descriptors' rows
-    ExportsTypeBlocks,
-    /// `exports.type_exports` — the exported types' `impls` and own
-    /// `(scope, local)` pair
-    ExportsTypeExports,
-    /// `exports.fn_generics` — the generic fns' `args`/`ret`
-    ExportsFnGenerics,
-    /// `exports.ifaces` — the exported traits' `args` and methods
-    ExportsIfaces,
-    /// `exports.inherents` — the inherent rows' `target` and methods
-    ExportsInherents,
-    /// `types` — the mounted blocks' rows
+    /// `types` — the mounted rows
     Types,
     /// `ifaces` — the interface descriptors' `args` and methods
     Ifaces,
@@ -56,20 +39,11 @@ pub enum TypeSite {
     Funcs,
     /// `funcs.code` — the ops' type-id operands
     FuncsCode,
-    /// `inst_fns` — the instantiation fns' `subst`/`origins`
-    InstFns,
 }
 
 impl std::fmt::Display for TypeSite {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         let s = match self {
-            TypeSite::ExportsFuncs => "exports.funcs",
-            TypeSite::ExportsConsts => "exports.consts",
-            TypeSite::ExportsTypeBlocks => "exports.type_blocks",
-            TypeSite::ExportsTypeExports => "exports.type_exports",
-            TypeSite::ExportsFnGenerics => "exports.fn_generics",
-            TypeSite::ExportsIfaces => "exports.ifaces",
-            TypeSite::ExportsInherents => "exports.inherents",
             TypeSite::Types => "types",
             TypeSite::Ifaces => "ifaces",
             TypeSite::TypeImpls => "type_impls",
@@ -77,7 +51,6 @@ impl std::fmt::Display for TypeSite {
             TypeSite::Consts => "consts",
             TypeSite::Funcs => "funcs",
             TypeSite::FuncsCode => "funcs.code",
-            TypeSite::InstFns => "inst_fns",
         };
         f.write_str(s)
     }
@@ -144,8 +117,7 @@ impl Op {
     /// match is exhaustive with NO wildcard — a new variant, or a new
     /// id-bearing operand on an existing one, breaks this build until
     /// the table names it. This is the one place the question "does
-    /// this op carry a type id?" has an answer; the link's rebase and
-    /// this walk both ride it.
+    /// this op carry a type id?" has an answer; the walk rides it.
     pub fn map_type_ids(self, f: &mut impl FnMut(TypeId) -> TypeId) -> Op {
         match self {
             Op::NewCell { dst, ty } => Op::NewCell { dst, ty: f(ty) },
@@ -301,14 +273,10 @@ impl Program {
     /// THE walk: every `TypeId` the program carries inside its rows,
     /// each named by its [`TypeSite`]. The destructuring names every
     /// `Program` field — no `..` — so a new field breaks this build
-    /// until the walk visits it. A pre-link `Program` names its
-    /// export rows' own pairs through `scope.unwrap_or(self.scope)`;
-    /// the linked program spells every row's scope out.
+    /// until the walk visits it.
     pub fn for_each_type_id(&self, visit: &mut impl FnMut(TypeSite, TypeId)) {
         let Program {
             name: _,
-            scope,
-            exports,
             types,
             ifaces,
             iface_slots: _,
@@ -324,65 +292,7 @@ impl Program {
             consts,
             funcs,
             offers: _,
-            inst_fns,
         } = self;
-
-        fn exports_walk(
-            ex: &ModuleExports,
-            scope: crate::id::ScopeId,
-            visit: &mut impl FnMut(TypeSite, TypeId),
-        ) {
-            for f in &ex.funcs {
-                for &t in &f.params {
-                    visit(TypeSite::ExportsFuncs, t);
-                }
-                visit(TypeSite::ExportsFuncs, f.ret);
-            }
-            for c in &ex.consts {
-                visit(TypeSite::ExportsConsts, c.ty);
-            }
-            for (_, rows) in &ex.type_blocks {
-                for row in rows {
-                    row.for_each_type_id(&mut |t| visit(TypeSite::ExportsTypeBlocks, t));
-                }
-            }
-            for t in &ex.type_exports {
-                // the row's own packed pair names the type it exports
-                visit(
-                    TypeSite::ExportsTypeExports,
-                    TypeId::pack(t.scope.unwrap_or(scope), t.local),
-                );
-                for &i in &t.impls {
-                    visit(TypeSite::ExportsTypeExports, i);
-                }
-            }
-            for g in &ex.fn_generics {
-                for &t in &g.args {
-                    visit(TypeSite::ExportsFnGenerics, t);
-                }
-                visit(TypeSite::ExportsFnGenerics, g.ret);
-            }
-            for t in &ex.ifaces {
-                for &a in &t.args {
-                    visit(TypeSite::ExportsIfaces, a);
-                }
-                for meth in &t.methods {
-                    for &p in &meth.params {
-                        visit(TypeSite::ExportsIfaces, p);
-                    }
-                    visit(TypeSite::ExportsIfaces, meth.ret);
-                }
-            }
-            for ih in &ex.inherents {
-                visit(TypeSite::ExportsInherents, ih.target);
-                for meth in &ih.methods {
-                    for &p in &meth.params {
-                        visit(TypeSite::ExportsInherents, p);
-                    }
-                    visit(TypeSite::ExportsInherents, meth.ret);
-                }
-            }
-        }
 
         fn ifaces_walk(ifaces: &[IfaceDesc], visit: &mut impl FnMut(TypeSite, TypeId)) {
             for d in ifaces {
@@ -413,27 +323,8 @@ impl Program {
             }
         }
 
-        fn inst_walk(
-            inst_fns: &[crate::program::InstFn],
-            visit: &mut impl FnMut(TypeSite, TypeId),
-        ) {
-            for r in inst_fns {
-                let (subst, origins) = match &r.kind {
-                    InstFnKind::Free { subst, origins, .. } => (subst, origins),
-                    InstFnKind::Method { subst, origins, .. } => (subst, origins),
-                    InstFnKind::HostThunk { .. } => continue,
-                };
-                for &t in subst.iter().chain(origins.iter()) {
-                    visit(TypeSite::InstFns, t);
-                }
-            }
-        }
-
-        exports_walk(exports, *scope, visit);
-        for block in types.blocks.iter().flatten() {
-            for row in &block.rows {
-                row.for_each_type_id(&mut |t| visit(TypeSite::Types, t));
-            }
+        for row in &types.rows {
+            row.for_each_type_id(&mut |t| visit(TypeSite::Types, t));
         }
         ifaces_walk(ifaces, visit);
         for &(t, _) in type_impls {
@@ -453,6 +344,20 @@ impl Program {
             }
         }
         funcs_walk(funcs, visit);
-        inst_walk(inst_fns, visit);
+    }
+
+    /// The final-id law's proof: the first type id the program carries
+    /// that names no row — `None` when every carried id is settled.
+    /// Rides the walk (the forcing function): the first visited id the
+    /// table cannot answer. The walk's finish is the one production
+    /// caller — the proof runs immediately before it.
+    pub fn unsettled_id(&self) -> Option<(TypeSite, TypeId)> {
+        let mut found: Option<(TypeSite, TypeId)> = None;
+        self.for_each_type_id(&mut |site, id| {
+            if found.is_none() && self.types.try_type_at(id).is_none() {
+                found = Some((site, id));
+            }
+        });
+        found
     }
 }

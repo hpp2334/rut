@@ -18,8 +18,9 @@
 use rut_ast::*;
 use rut_ir::types::TypeId;
 use rut_ir::IdentId;
+use std::collections::HashMap;
 
-use crate::filed::InFile;
+use crate::filed::{InFile, InPkg};
 use crate::graph::{BoundDep, UseIndex};
 use crate::identity::Spec;
 use crate::module_tree::{ModuleId, ModuleTree};
@@ -144,6 +145,14 @@ pub(crate) struct PkgScope<'a> {
     module_consts: Vec<ModuleConstRow>,
     /// used generic templates' declared impl rows (iface-object TypeIds)
     foreign_generic_impls: std::collections::HashMap<IdentId, Vec<TypeId>>,
+    /// the pairs that cross INTO this consumer, keyed by the type's
+    /// row: the export row's crossable list (`ExportedType.impls` — the
+    /// visibility-filtered view the declaring package laid), recorded
+    /// at bind for every exported plain type. A `pub(pkg)` member's
+    /// pair never rides it — WHETHER a pair crosses is the consumer's
+    /// own verdict, and this binding is where a consumer's bindings
+    /// live.
+    foreign_impls: std::collections::HashMap<TypeId, Vec<u32>>,
     /// the generic impl templates' parameter names, in declaration order
     /// (the same rows as `foreign_generic_impls`; used when a carried
     /// instantiation's base name was never bound in this file)
@@ -152,6 +161,21 @@ pub(crate) struct PkgScope<'a> {
     /// for every exported generic so a factory-carried instantiation can
     /// find the inherent surface without a source spelling of the name
     foreign_generic_templates: std::collections::HashMap<IdentId, TypeId>,
+    /// inherent-method rows bound from used modules' exports: the
+    /// struct-method rows a consumer's
+    /// `b.append(..)` / `Logger.new(..)` resolve through — keyed by the
+    /// struct's own type row (a name-keyed binding's home is the name
+    /// world — Law 2)
+    foreign_inherents: Vec<ForeignInherent>,
+    /// The alias verdicts' memo (the one-resolution law's twin):
+    /// `validate_alias` settles each declared alias's target once —
+    /// pass 1b, at the declaration — and every later reader (a field,
+    /// a bound, a body's spelling) reads the remembered answer. Keyed
+    /// by the alias's name id (one decl per name — the conservative
+    /// cross-module duplicate law). A name keys it, so it lives in the
+    /// name world (Law 2); the settling lane holds the scope shared and
+    /// settles through the memo's own cell.
+    alias_targets: std::cell::RefCell<HashMap<IdentId, AliasTarget>>,
     /// The FIRST spelling of every file-scope name — the one-name
     /// registry (the per-file one-name law): `(module, name)` →
     /// (the binding kind, the item's span, the use head when the
@@ -213,8 +237,11 @@ impl<'a> PkgScope<'a> {
             iface_decls: Vec::new(),
             module_consts: Vec::new(),
             foreign_generic_impls: std::collections::HashMap::new(),
+            foreign_impls: std::collections::HashMap::new(),
             foreign_generic_impl_params: std::collections::HashMap::new(),
             foreign_generic_templates: std::collections::HashMap::new(),
+            foreign_inherents: Vec::new(),
+            alias_targets: std::cell::RefCell::new(std::collections::HashMap::new()),
             one_name: std::collections::HashMap::new(),
             use_sites: std::collections::HashMap::new(),
             builtin_impls: std::collections::HashMap::new(),
@@ -245,6 +272,13 @@ impl<'a> PkgScope<'a> {
         &self.pkg.files
     }
 
+    /// this package — the whole-package handle a door needs when one
+    /// of its parts is not enough (`Build::scratch`'s constructor
+    /// takes it for the scratch's diagnostics' files)
+    pub(crate) fn pkg(&self) -> &'a Pkg {
+        self.pkg
+    }
+
     /// the module tree this compilation resolves against
     pub(crate) fn modules(&self) -> &'a ModuleTree {
         &self.pkg.modules
@@ -256,6 +290,17 @@ impl<'a> PkgScope<'a> {
     /// inputs are this spec and the bound names' exporters
     pub(crate) fn own_spec(&self) -> &Spec {
         &self.pkg.spec
+    }
+
+    /// File a declaration under ITS package — the L7 key's one mint:
+    /// the node rides its module (`InFile`) and this scope's own spec.
+    /// Every body, instantiation, signature and parameter key is
+    /// spelled through this door, never by hand.
+    pub(crate) fn in_pkg<T>(&self, at: InFile<T>) -> InPkg<T> {
+        InPkg {
+            pkg: self.own_spec().clone(),
+            at,
+        }
     }
 
     /// The capability keys THIS package's own manifest declares

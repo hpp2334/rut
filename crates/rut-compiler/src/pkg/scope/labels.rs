@@ -48,12 +48,12 @@ impl<'a> PkgScope<'a> {
                     .map(|g| types.table().type_at(g.template).name.clone())
             })
             .or_else(|| {
-                types.table().blocks.iter().flatten().find_map(|b| {
-                    b.rows
-                        .iter()
-                        .find(|r| r.name.id == id)
-                        .map(|r| r.name.clone())
-                })
+                types
+                    .table()
+                    .rows
+                    .iter()
+                    .find(|r| r.name.id == id)
+                    .map(|r| r.name.clone())
             })
     }
 
@@ -73,7 +73,7 @@ impl<'a> PkgScope<'a> {
                     .map(|(n, _)| n.clone())
             })
             .or_else(|| {
-                types.foreign_inherents().iter().find_map(|ih| {
+                self.foreign_inherents().iter().find_map(|ih| {
                     ih.methods
                         .iter()
                         .find(|m| m.name.id == name)

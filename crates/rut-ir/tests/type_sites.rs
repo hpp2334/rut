@@ -1,28 +1,26 @@
 //! The walk's completeness pin.
 //!
 //! Every `TypeId`-bearing slot of a `Program` holds its OWN sentinel
-//! (`0x8000_0000 + n` — scope 2048, a valid never-mounted pair), the
-//! fixture is a full literal of every record, and the visited id set
-//! must EQUAL the planted sentinel set — no missing site, no
-//! accidental visit. The literals name every field of every record,
-//! so a field added anywhere breaks this file until a sentinel is
-//! planted — and then the walk must visit it or the set equality
-//! fails. The op-table test pins the carriers and that
-//! `Op::map_type_ids` is the one exhaustive answer.
+//! (`0x8000_0000 + n` — a valid never-minted index), the fixture is a
+//! full literal of every record, and the visited id set must EQUAL
+//! the planted sentinel set — no missing site, no accidental visit.
+//! The literals name every field of every record, so a field added
+//! anywhere breaks this file until a sentinel is planted — and then
+//! the walk must visit it or the set equality fails. The op-table
+//! test pins the carriers and that `Op::map_type_ids` is the one
+//! exhaustive answer.
 
 use std::collections::BTreeSet;
 
 use rut_ir::ops::Op;
 use rut_ir::program::{
-    AsyncKind, AsyncRow, ConstVal, ExportedConst, ExportedFn, ExportedGenericFn, ExportedIface,
-    ExportedInherent, ExportedMethod, ExportedType, FuncCode, IfaceDesc, IfaceMethod, InstFn,
-    InstFnKind, Linkage, ModuleExports, Program, TypeSite, MARKER_NONE,
+    AsyncKind, AsyncRow, ConstVal, FuncCode, IfaceDesc, IfaceMethod, Program, TypeSite,
 };
-use rut_ir::types::{Block, FieldInfo, FieldVis, Inst, RutType, TyKind, TypeId, TypeTable, TY_I32};
+use rut_ir::types::{FieldInfo, FieldVis, Inst, RutType, TyKind, TypeId, TypeTable, TY_I32};
 use rut_ir::{Interner, Name};
 
-/// A fresh sentinel — scope 2048 (valid, never mounted in the
-/// fixture), local `n`.
+/// A fresh sentinel — an index far past the fixture table's rows
+/// (valid bits, never minted here).
 fn tid(n: u32) -> TypeId {
     TypeId::from_bits(0x8000_0000 + n)
 }
@@ -41,13 +39,6 @@ fn nm(names: &mut Interner, s: &str) -> Name {
 
 fn all_sites() -> BTreeSet<TypeSite> {
     [
-        TypeSite::ExportsFuncs,
-        TypeSite::ExportsConsts,
-        TypeSite::ExportsTypeBlocks,
-        TypeSite::ExportsTypeExports,
-        TypeSite::ExportsFnGenerics,
-        TypeSite::ExportsIfaces,
-        TypeSite::ExportsInherents,
         TypeSite::Types,
         TypeSite::Ifaces,
         TypeSite::TypeImpls,
@@ -55,7 +46,6 @@ fn all_sites() -> BTreeSet<TypeSite> {
         TypeSite::Consts,
         TypeSite::Funcs,
         TypeSite::FuncsCode,
-        TypeSite::InstFns,
     ]
     .into_iter()
     .collect()
@@ -66,9 +56,9 @@ fn the_walk_visits_every_type_id_a_program_carries() {
     let mut planted: BTreeSet<TypeId> = BTreeSet::new();
     let mut names = Interner::new();
 
-    // the mounted block (scope 1): every id-bearing TyKind, an
-    // instantiation row, and id-free rows that must visit nothing
-    let mounted = vec![
+    // the table's rows: every id-bearing TyKind, an instantiation row,
+    // and id-free rows that must visit nothing
+    let rows = vec![
         RutType {
             name: nm(&mut names, "Array"),
             inst: None,
@@ -232,102 +222,7 @@ fn the_walk_visits_every_type_id_a_program_carries() {
 
     let prog = Program {
         name: "fixture".into(),
-        scope: 1,
-        exports: ModuleExports {
-            funcs: vec![ExportedFn {
-                name: nm(&mut names, "get"),
-                module: Box::default(),
-                params: vec![reg(&mut planted, 13)],
-                ret: reg(&mut planted, 14),
-                local: 0,
-                scope: None,
-                is_async: false,
-                host: None,
-                type_params: 0,
-                gated: None,
-                linkage: Linkage::Plain,
-            }],
-            consts: vec![ExportedConst {
-                name: nm(&mut names, "K"),
-                module: Box::default(),
-                ty: reg(&mut planted, 15),
-                bits: 0,
-            }],
-            type_blocks: vec![(
-                2,
-                vec![
-                    RutType {
-                        name: nm(&mut names, "Wrap"),
-                        inst: None,
-                        kind: TyKind::Opt {
-                            elem: reg(&mut planted, 11),
-                        },
-                    },
-                    RutType {
-                        name: nm(&mut names, "Cell"),
-                        inst: None,
-                        kind: TyKind::Struct {
-                            fields: vec![FieldInfo {
-                                name: nm(&mut names, "v"),
-                                ty: reg(&mut planted, 12),
-                                vis: FieldVis::Pub,
-                                is_const: false,
-                            }],
-                        },
-                    },
-                ],
-            )],
-            type_exports: vec![ExportedType {
-                name: nm(&mut names, "Pair"),
-                module: Box::default(),
-                // the row's own packed pair is itself a planted sentinel
-                local: 99,
-                is_generic: false,
-                params: vec![nm(&mut names, "T")],
-                scope: Some(2048),
-                owner: None,
-                impls: vec![reg(&mut planted, 16)],
-                gated: None,
-                linkage: Linkage::Plain,
-            }],
-            fn_generics: vec![ExportedGenericFn {
-                name: nm(&mut names, "id"),
-                module: Box::default(),
-                params: vec![nm(&mut names, "T")],
-                args: vec![reg(&mut planted, 17)],
-                ret: reg(&mut planted, 18),
-                owner: None,
-                gated: None,
-            }],
-            ifaces: vec![ExportedIface {
-                local: 0,
-                name: nm(&mut names, "Holder"),
-                base: names.intern("Holder"),
-                args: vec![reg(&mut planted, 19)],
-                generics: 0,
-                methods: vec![IfaceMethod {
-                    name: nm(&mut names, "get"),
-                    params: vec![reg(&mut planted, 20)],
-                    ret: reg(&mut planted, 21),
-                    is_async: false,
-                }],
-            }],
-            inherents: vec![ExportedInherent {
-                target: reg(&mut planted, 22),
-                methods: vec![ExportedMethod {
-                    name: nm(&mut names, "len"),
-                    params: vec![reg(&mut planted, 23)],
-                    ret: reg(&mut planted, 24),
-                    local: 0,
-                    generics: vec![],
-                    marker: MARKER_NONE,
-                }],
-            }],
-        },
-        types: TypeTable {
-            blocks: vec![None, Some(Block { rows: mounted })],
-            scope: 1,
-        },
+        types: TypeTable { rows },
         ifaces: vec![IfaceDesc {
             name: nm(&mut names, "Holder"),
             base: names.intern("Holder"),
@@ -371,43 +266,13 @@ fn the_walk_visits_every_type_id_a_program_carries() {
             host: None,
         }],
         offers: vec![("main".into(), 0)],
-        inst_fns: vec![
-            InstFn {
-                owner: "owner".into(),
-                kind: InstFnKind::Free {
-                    name: nm(&mut names, "pair_new"),
-                    subst: vec![reg(&mut planted, 52)],
-                    origins: vec![reg(&mut planted, 53)],
-                },
-                fid: 0,
-            },
-            InstFn {
-                owner: "owner".into(),
-                kind: InstFnKind::Method {
-                    data: nm(&mut names, "Pair"),
-                    name: nm(&mut names, "get"),
-                    subst: vec![reg(&mut planted, 54)],
-                    origins: vec![reg(&mut planted, 55)],
-                },
-                fid: 0,
-            },
-            InstFn {
-                owner: "owner".into(),
-                kind: InstFnKind::HostThunk {
-                    name: "thunk".into(),
-                },
-                fid: 0,
-            },
-        ],
     };
 
     let mut visited: BTreeSet<TypeId> = BTreeSet::new();
     let mut sites: BTreeSet<TypeSite> = BTreeSet::new();
-    // the two fixture ids spelled by value, not by reg(): the boot i32
-    // riding `regs`, and the type_exports row's own packed pair
-    // (scope 2048, local 99)
+    // the one fixture id spelled by value, not by reg(): the boot i32
+    // riding `regs`
     planted.insert(TY_I32);
-    planted.insert(tid(99));
     prog.for_each_type_id(&mut |site, id| {
         sites.insert(site);
         visited.insert(id);
@@ -426,6 +291,57 @@ fn an_id_free_program_visits_nothing() {
         n += 1;
     });
     assert_eq!(n, 0);
+}
+
+/// The ids proof answers the first carried id that names no row, and
+/// `None` over a settled program.
+#[test]
+fn unsettled_id_answers_the_first_id_that_names_no_row() {
+    // a settled program: every id rides the boot table
+    let settled = Program {
+        name: "settled".into(),
+        types: TypeTable::boot(),
+        consts: vec![ConstVal::TypeId(rut_ir::types::TY_I64)],
+        funcs: vec![FuncCode {
+            name: "main".into(),
+            params: vec![rut_ir::types::TY_I32],
+            ret: rut_ir::types::TY_I64,
+            n_captures: 0,
+            regs: vec![],
+            argv: vec![],
+            labels: vec![],
+            code: vec![Op::NewCell {
+                dst: 0,
+                ty: rut_ir::types::TY_STR,
+            }],
+            spans: vec![],
+            pos: vec![],
+            host: None,
+        }],
+        ..Program::default()
+    };
+    assert_eq!(settled.unsettled_id(), None, "every id names a row");
+
+    // one unsettled id in the consts — the first carried answer
+    let mut torn = settled.clone();
+    torn.consts = vec![ConstVal::TypeId(tid(7))];
+    assert_eq!(
+        torn.unsettled_id(),
+        Some((TypeSite::Consts, tid(7))),
+        "the first visited id with no row, named by its site"
+    );
+
+    // an unsettled id in an op operand is visited too
+    let mut torn_code = settled;
+    torn_code.funcs[0].code = vec![Op::Box {
+        dst: 0,
+        val: 1,
+        ty: tid(9),
+    }];
+    assert_eq!(
+        torn_code.unsettled_id(),
+        Some((TypeSite::FuncsCode, tid(9)))
+    );
 }
 
 #[test]

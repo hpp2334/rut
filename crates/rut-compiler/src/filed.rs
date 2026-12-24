@@ -8,6 +8,7 @@
 
 use rut_ast::{ExprRef, Handle, ItemRef, NodeStore, TyRef};
 
+use crate::identity::Spec;
 use crate::module_tree::ModuleId;
 use crate::session::files::{ModuleFileSpan, PkgFiles};
 
@@ -39,6 +40,37 @@ impl<T> InFile<T> {
             file: self.file,
             value: f(self.value),
         }
+    }
+}
+
+/// A declaration: `(Spec, ModId, node)` — a value filed under its module
+/// (`InFile`) and its package. Two packages' equal (module, index) pairs
+/// stay two keys, as `InFile` keeps two files' equal indices two keys.
+/// The key of every body, instantiation, signature and parameter row
+/// (L7): a key names its declaration, never its spelling.
+#[derive(Clone, PartialEq, Eq, Hash, Debug)]
+pub(crate) struct InPkg<T> {
+    /// the package the declaration belongs to — its own spec, taken
+    /// from the scope in hand at the mint (`PkgScope::in_pkg`)
+    pub(crate) pkg: Spec,
+    /// the declaration, filed under its module
+    pub(crate) at: InFile<T>,
+}
+
+impl<T> InPkg<T> {
+    /// re-file the payload, keeping the package and the file
+    pub(crate) fn map<U>(self, f: impl FnOnce(T) -> U) -> InPkg<U> {
+        InPkg {
+            pkg: self.pkg,
+            at: self.at.map(f),
+        }
+    }
+}
+
+impl<T: NodeStore> InPkg<Handle<T>> {
+    /// the node, read through its own module's tree
+    pub(crate) fn get<'f>(&self, files: &'f PkgFiles) -> &'f T {
+        self.at.get(files)
     }
 }
 

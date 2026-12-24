@@ -5,7 +5,7 @@
 use super::*;
 use crate::pkg::state::TcResult;
 
-impl<'a, 'b> FnCompiler<'a, 'b> {
+impl<'a, 'b, 'r> FnCompiler<'a, 'b, 'r> {
     // ---- statements ----
 
     pub(crate) fn compile_stmt(&mut self, node: StmtRef) -> TcResult<()> {

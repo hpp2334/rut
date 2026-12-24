@@ -23,7 +23,7 @@ fn answer_ty_of_layout(types: &Types, layout: &Layout) -> TypeId {
 /// keeps the frame's own type for the field ops the await emits).
 pub(crate) fn compile_async_call(
     c: &mut FnCompiler,
-    name: rut_ast::Name,
+    _name: rut_ast::Name,
     fnode: InFile<Handle<FnNode>>,
     args: &[ExprRef],
     _expected: Option<TypeId>,
@@ -97,7 +97,7 @@ pub(crate) fn compile_async_call(
         }
     }
     let inst = crate::pkg::state::Inst {
-        key: crate::pkg::state::FnKey::Free(c.ir_name(name)),
+        key: crate::pkg::state::FnKey::Free(c.pkg_scope.in_pkg(fnode)),
         subst: vec![],
         iface_origins: origins,
     };
@@ -168,7 +168,7 @@ pub(crate) fn compile_async_block(
     // block node compiles once per enclosing generic substitution) and
     // the sig keys by the instantiation's fid.
     let inst = crate::pkg::state::Inst {
-        key: crate::pkg::state::FnKey::AsyncBlock(node),
+        key: crate::pkg::state::FnKey::AsyncBlock(c.pkg_scope.in_pkg(node)),
         subst: c.env.subst().to_vec(),
         iface_origins: vec![],
     };
@@ -270,8 +270,8 @@ pub(crate) fn compile_async_block_fn<'a>(
     scope: &PkgScope<'a>,
     names: &mut Interner,
     emit: &mut Emitter<'a>,
-    types: &mut Types<'a>,
-    build: &mut Build<'a>,
+    types: &mut Types,
+    build: &mut Build<'a, '_>,
     fid: u32,
     node: InFile<Handle<AsyncBlockNode>>,
 ) -> TcResult<()> {

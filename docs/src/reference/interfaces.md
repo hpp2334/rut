@@ -290,7 +290,7 @@ a property of the call site, fixed at compile time.
 
 The itable rows are synthesized **from the declarations** — every
 declared `(type × interface)` pair fills its row, whether or not a
-site boxes the value as that interface (the linker refuses a declared
+site boxes the value as that interface (the compiler refuses a declared
 pair whose row is unfilled). Origin counting
 is conservative: any merge, indirection load, or cross-function flow
 counts as multiple. Mis-analysis cannot produce wrong code — an

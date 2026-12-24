@@ -3,7 +3,7 @@
 use super::*;
 use crate::pkg::state::TypeComposing;
 
-impl<'a, 'b> FnCompiler<'a, 'b> {
+impl<'a, 'b, 'r> FnCompiler<'a, 'b, 'r> {
     pub(crate) fn compile_lambda(
         &mut self,
         lambda_node: InFile<Handle<LambdaNode>>,
@@ -119,7 +119,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         // writer's substitution silently mistyping every other
         // instantiation's closure.
         let inst = crate::pkg::state::Inst {
-            key: crate::pkg::state::FnKey::Lambda(lambda_node),
+            key: crate::pkg::state::FnKey::Lambda(self.pkg_scope.in_pkg(lambda_node)),
             subst: self.env.subst().to_vec(),
             iface_origins: vec![],
         };

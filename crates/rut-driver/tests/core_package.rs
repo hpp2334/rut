@@ -244,12 +244,10 @@ use rut_ir::ops::Op;
 use rut_ir::types::{FieldVis, TyKind, TY_OPAQUE};
 
 fn named(p: &rut_ir::program::Program, base: &str) -> Vec<String> {
-    // the `(scope, block) → (local, row)` walk over the linked table
+    // the one table's row walk over the linked program
     p.types
-        .blocks
+        .rows
         .iter()
-        .flatten()
-        .flat_map(|b| b.rows.iter())
         .map(|t| t.name.text.to_string())
         .filter(|n| n == base || n.starts_with(&format!("{base}<")))
         .collect()
@@ -275,9 +273,9 @@ fn the_four_engine_structs_carry_one_hidden_private_opaque_slot() {
         assert!(!named(&p, base).is_empty(), "`{base}` compiled");
     }
     for base in ["StackTrace", "Weak", "Future", "DisposalContext"] {
-        // the `(scope, block) → (local, row)` walk over the linked
-        // table; exact name first, then the generic spelling `{base}<…>`
-        let rows = || p.types.blocks.iter().flatten().flat_map(|b| b.rows.iter());
+        // the one table's row walk; exact name first, then the generic
+        // spelling `{base}<…>`
+        let rows = || p.types.rows.iter();
         let row = rows()
             .find(|t| t.name.text.as_ref() == base)
             .or_else(|| rows().find(|t| t.name.text.starts_with(&format!("{base}<"))))

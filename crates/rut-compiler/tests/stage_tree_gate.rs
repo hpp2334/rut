@@ -34,12 +34,14 @@ const RETIRED: [&str; 3] = ["check", "lir", "compile"];
 /// the graph's `graph/uses.rs` — with the records it carries; the
 /// bind half of the old `imports.rs` is `bind.rs`, the roots'
 /// admission predicates are `roots.rs`, and `scope.rs` is the
-/// package's name world.)
+/// package's name world. `sink.rs` is the program's code — the
+/// state half the emit handle `build.rs` borrows, L1's
+/// `ProgramBuild`.)
 const PKG_FILES: [&str; 11] = [
     "mod.rs",
     "pipeline.rs",
     "build.rs",
-    "assemble.rs",
+    "sink.rs",
     "generic_check.rs",
     "bind.rs",
     "roots.rs",
@@ -90,7 +92,7 @@ const BODY_USE_WORDS: [&str; 8] = [
 /// the queue driver's stage type and every stage module path but
 /// `crate::pkg::body` (whose records the law allows, on a `use`
 /// line, by the word rule above).
-const STATE_FORBIDDEN: [&str; 11] = [
+const STATE_FORBIDDEN: [&str; 10] = [
     "FnCompiler",
     "crate::pkg::resolve",
     "crate::pkg::declare",
@@ -101,7 +103,6 @@ const STATE_FORBIDDEN: [&str; 11] = [
     "crate::pkg::bodies",
     "crate::pkg::uses",
     "crate::graph",
-    "crate::link",
 ];
 
 /// Every `.rs` file under `crates/rut-compiler/src`.

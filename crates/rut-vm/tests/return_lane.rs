@@ -99,15 +99,15 @@ fn vm_with_null_bytes_ret() -> Vm {
         .expect("test fixture boots")
 }
 
-/// The fixture's type table: the boot rows plus the fixture's OWN
-/// block at scope 2 — the tuple rows the hand-built fixtures intern
-/// live there (the anonymous family, one row per table).
+/// The fixture's type table: the boot rows, and the tuple rows the
+/// hand-built fixtures intern append after them (the anonymous family,
+/// one row per table — the id is final at its mint).
 fn fixture_tables() -> (TypeTable, Interner) {
-    (TypeTable::new_module(2), Interner::new())
+    (TypeTable::boot(), Interner::new())
 }
 
 /// The hand-interned `(i32, i64)` row — the anonymous tuple family,
-/// ONE row per table, interned once into the fixture's own block.
+/// ONE row per table, interned once into the fixture's own table.
 fn intern_pair_row(types: &mut TypeTable, names: &mut Interner) -> TypeId {
     types.intern(RutType {
         name: Name::new(sym::TUPLE, "(i32, i64)"),

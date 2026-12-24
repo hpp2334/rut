@@ -19,7 +19,7 @@ check:       resolve + typecheck; every use resolves against the offered world
 LIR:         bodies compile (monomorphize), optimize, emit typed bytecode
 generics:    a generic body is checked once in its owner; each instantiation
              is emitted beside its owner where it is met
-link:        rebase + merge into one program — arithmetic only — and finishes it
+finish:      the walk's finish lays the one Program and finishes it
 run:         boot the VM and drive the offer fn
 ```
 
@@ -29,7 +29,7 @@ run:         boot the VM and drive the offer fn
 | check | resolve + typecheck every package; a `use` head, member, or type that does not bind is a compile diagnostic | [The compiler pipeline](compiler.md) |
 | LIR | bodies compile one at a time; a generic body is checked once against placeholders; the fixed optimizer runs; typed bytecode comes out | [The compiler pipeline](compiler.md) |
 | generics | an instantiation a consumer meets is emitted beside its owner in the owner's name world — one row program-wide, no consumer-side materialization | [The compiler pipeline](compiler.md) |
-| link | scope resolution + relocation + merge into one `Program` — arithmetic only, never type-aware, never code-generating | [Loading and the embed loop](loading.md) |
+| finish | the walk's `Emitter::finish` lays the one `Program` — ids final at their mint, the machine's tables computed once — and answers it | [The compiler pipeline](compiler.md) |
 | run | mount, install host rows, boot, drive | [Loading and the embed loop](loading.md) |
 
 The stages are the model's wiring, not the API's surface: a consumer
@@ -62,10 +62,10 @@ Only instantiated shapes are emitted. The owner compiles once: every
 exported generic body is checked once against its `#<param>` placeholder
 rows in the owner, and that check emits nothing. The moment a
 consumer's body meets an instantiation, the graph emits the body beside
-its owner — in the owner's name world, into the unit the graph keeps
-right after the owner — in the same whole-program compile. One row
-program-wide per `(owner, decl, canon(args))`, owner-anchored, nothing
-persisted: a linked library's `make() -> [i64]` and the consumer's own
+its owner — in the owner's name world, over the program's
+one table and sink — in the same whole-program compile. One row per
+structure program-wide, owner-anchored, nothing
+persisted: a dependency's `make() -> [i64]` and the consumer's own
 `[i64]` are one row, and the program carries one copy of each
 instantiation's code.
 
@@ -79,7 +79,7 @@ A dependency's exports — exported names, signatures, types, interface
 and inherent-method rows — are derived from that dependency's source as
 part of the same compile. A consumer's `use` heads, member sets, and
 types validate at compile time; a missing member is a compile
-diagnostic, never a link or load surprise. There are no separately
+diagnostic, never a load surprise. There are no separately
 published exports to drift from what compiles: the source is the truth,
 and a source zip carries it.
 
@@ -90,4 +90,4 @@ and a source zip carries it.
 - [Source packages and the source zip](source-zip.md) — the one
   artifact: layout, identities, the store, the CDN lane.
 - [Loading and the embed loop](loading.md) — the consume tail: offer,
-  link, boot.
+  boot.

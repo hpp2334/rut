@@ -85,7 +85,7 @@ mismatch, checked, never a trap ([opaque](opaque.md)).
 | checkpoint | when | checks | errors to |
 |---|---|---|---|
 | **compile/verify** | compile / verify | every call vs the declared host rows: concrete types over the crossing set. Checking needs **no Rust**. | rut author |
-| **link** | boot | every host fn referenced by rut code has a bound, signature-equal implementation — a pure data compare ([host fns](host-fns.md)). | loader / embedder |
+| **boot join** | boot | every host fn referenced by rut code has a bound, signature-equal implementation — a pure data compare ([host fns](host-fns.md)). | loader / embedder |
 
 A name bound that no decl declares is an embedder startup error (typo
 guard). Drift between the halves never reaches a rut runtime.

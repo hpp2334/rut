@@ -3,7 +3,7 @@
 use crate::pkg::body::*;
 use crate::pkg::state::TcResult;
 
-impl<'a, 'b> FnCompiler<'a, 'b> {
+impl<'a, 'b, 'r> FnCompiler<'a, 'b, 'r> {
     /// The signature of an foreign inherent method under the receiver's
     /// instantiation: the row's carried types spell the exporter's
     /// table — placeholder leaves (`#<param>`, and `#Self` for a
@@ -18,7 +18,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         subst: &[(rut_ir::Name, TypeId)],
         self_ty: Option<TypeId>,
     ) -> (Vec<TypeId>, TypeId) {
-        let m = self.types.foreign_inherents()[ih].methods[midx].clone();
+        let m = self.pkg_scope.foreign_inherents()[ih].methods[midx].clone();
         let (params, ret) = (m.params, m.ret);
         // the env keys are the method row's OWN carried Param rows (Law
         // 5's carried half) — the struct substitution binds them by the
@@ -68,8 +68,8 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         _expected: Option<TypeId>,
         sp: ModuleFileSpan,
     ) -> TcResult<TypeId> {
-        let m = self.types.foreign_inherents()[ih].methods[midx].clone();
-        let (name, func, mgen) = (m.name, m.local, m.generics);
+        let m = self.pkg_scope.foreign_inherents()[ih].methods[midx].clone();
+        let (name, func, mgen) = (m.name, m.fid, m.generics);
         // the method's own binder ids (the subst vec's key half)
         // a receiver call resolves a SELF-BEARING method: the receiver
         // IS the signature's params[0] (the one-signature law) — spelled
@@ -79,8 +79,8 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         // struct's struct method reaches this arm; the local lane's
         // gate (inline.rs) spells the same diagnostic.
         let takes_self = self.types.exported_method_takes_self(
-            self.types.foreign_inherents()[ih].target,
-            &self.types.foreign_inherents()[ih].methods[midx],
+            self.pkg_scope.foreign_inherents()[ih].target,
+            &self.pkg_scope.foreign_inherents()[ih].methods[midx],
         );
         if !takes_self {
             let owner = dname
@@ -135,7 +135,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         // both (free.rs and inline.rs already sit in this shape). The
         // receiver IS params[0] (the one-signature law): the site's args
         // exclude it.
-        let mparams_len = self.types.foreign_inherents()[ih].methods[midx]
+        let mparams_len = self.pkg_scope.foreign_inherents()[ih].methods[midx]
             .params
             .len();
         if args.len() + 1 != mparams_len {
@@ -155,7 +155,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             // (its shape hint's `#leaf` placeholders would leak into the
             // checks) — diagnose with the fix, mirroring the local inline
             // path's gate
-            let mparams = self.types.foreign_inherents()[ih].methods[midx]
+            let mparams = self.pkg_scope.foreign_inherents()[ih].methods[midx]
                 .params
                 .clone();
             for (i, a) in args.iter().enumerate() {
@@ -192,7 +192,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             // start at params[1]), binding the method's generics from
             // the arguments. The env keys are the method row's own
             // carried Param rows (Law 5).
-            let mparams = self.types.foreign_inherents()[ih].methods[midx]
+            let mparams = self.pkg_scope.foreign_inherents()[ih].methods[midx]
                 .params
                 .clone();
             let env0 = self.types.carried_subst_env(&mparams, &full_subst, None);
@@ -276,7 +276,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         self.env.unsee(saved);
         // the v36 intrinsic table: an engine-implemented member lowers at
         // the call site from the export row's linkage (no body exists here)
-        if self.types.foreign_inherents()[ih].is_intrinsic {
+        if self.pkg_scope.foreign_inherents()[ih].is_intrinsic {
             let owner = dname.unwrap_or_else(|| self.types.table().type_at(rt).name.id);
             match self.lower_intrinsic_method(
                 owner,
@@ -347,20 +347,15 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             .iter()
             .any(|&t| self.types.mentions_placeholder(t))
         {
-            return Ok(crate::pkg::mono::mirror_inst(
-                self.pkg_scope,
-                self.module(),
-                self.types,
-                self.build,
-                crate::pkg::state::Inst {
-                    key: crate::pkg::state::FnKey::Method {
-                        data: self.pkg_scope.any_label(self.types, data),
-                        name: name.clone(),
-                    },
-                    subst: full_subst.to_vec(),
-                    iface_origins: vec![],
-                },
-            ));
+            // a placeholder argument: the generic-body check's scratch
+            // world — a bodyless slot with no key at all; the check
+            // never runs this body and the scratch dies with it
+            let label = format!(
+                "{}${}",
+                self.pkg_scope.any_text(self.types, data),
+                name.text
+            );
+            return Ok(self.build.reserve_scratch(&label));
         }
         let owner = self
             .pkg_scope
@@ -375,8 +370,8 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             methods: vec![name.id],
             is_fn: false,
         };
-        let target = self.emit.emit(self.names, self.types, &inst)?;
-        Ok(crate::link::pack_fid(target.scope_id, target.fid))
+        let target = self.emit.emit(self.names, self.types, self.build, &inst)?;
+        Ok(target)
     }
 
     /// The struct's substitution: a used generic struct pairs its template
@@ -477,8 +472,8 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         // the receiver IS params[0] (the one-signature law) — and the
         // static spelling passes it as the first argument
         let takes_self = self.types.exported_method_takes_self(
-            self.types.foreign_inherents()[ih].target,
-            &self.types.foreign_inherents()[ih].methods[midx],
+            self.pkg_scope.foreign_inherents()[ih].target,
+            &self.pkg_scope.foreign_inherents()[ih].methods[midx],
         );
         let proj = self.project_foreign_member(
             ih,
@@ -517,8 +512,8 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         // the v36 intrinsic table: the static (type-qualified) member
         // lowers from the export row's linkage; `Weak::new` and
         // `StackTrace::capture` are the members that arrive here.
-        if self.types.foreign_inherents()[ih].is_intrinsic {
-            let mname = self.types.foreign_inherents()[ih].methods[midx].name.id;
+        if self.pkg_scope.foreign_inherents()[ih].is_intrinsic {
+            let mname = self.pkg_scope.foreign_inherents()[ih].methods[midx].name.id;
             let owner = dname.unwrap_or_else(|| {
                 self.types
                     .table()

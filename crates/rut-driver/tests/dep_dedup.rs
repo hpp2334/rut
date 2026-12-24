@@ -14,7 +14,7 @@
 //! (`sib_a`/`sib_b` share the transitive `gen` dep; `cons_sibs`
 //! imports both).
 
-use std::collections::{BTreeMap, HashSet};
+use std::collections::BTreeMap;
 use std::path::Path;
 
 const SIBS: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/data/sibs");
@@ -514,7 +514,6 @@ offer fn main() -> i64 {
     // each hand pkg declares the head it names (the nameability law —
     // the declarations bound uses, never the reverse)
     let cell = rut_driver::Pkg::builder("cell", cell_src).build();
-    let cell_spec = cell.spec().to_string();
     let program = rut_driver::Bundle::builder()
         .pkg(cell)
         .pkg(
@@ -539,28 +538,38 @@ offer fn main() -> i64 {
     let chain = g.program.expect("linked program");
 
     // one compilation model: the graph compiles each owner once and the
-    // consumers request instantiations — the chain's law is behavior
-    // (it runs), plus the single-instantiation ledger proving the
-    // bodies materialized once
-    let insts: Vec<String> = chain
-        .inst_fns
-        .iter()
-        // one compilation model: every row in the linked ledger is a
-        // real instantiation (the placeholder compilations are gone —
-        // the generic-body check emits nothing)
-        .filter(|r| r.owner.as_ref() == cell_spec)
-        .map(|r| match &r.kind {
-            rut_ir::program::InstFnKind::Method { data, name, .. } => {
-                format!("{}${}", data.text, name.text)
-            }
-            _ => String::new(),
-        })
-        .collect();
+    // consumers ask for instantiations — the chain's law is behavior
+    // (it runs), plus one body per instantiation read off the program's
+    // funcs: a shipped body is named by its DECLARATION's spelling
+    // (`make`/`get`, never `Cell$make` — `body/compile.rs:478`; the
+    // `InstFn` ledger that carried the reservation labels died with the
+    // link). Four member declarations ship exactly four bodies: cell's
+    // `Cell<i64>::make`/`get` (the one emitted instantiation) and
+    // wrap's own `Wrap::make`/`get`. A second consumer copy of the
+    // instantiation would raise a count.
+    let bodies_named = |p: &rut_ir::program::Program, name: &str| {
+        p.funcs.iter().filter(|f| f.name.as_ref() == name).count()
+    };
     assert_eq!(
-        insts.len(),
-        insts.iter().cloned().collect::<HashSet<String>>().len(),
-        "one compiled body per instantiation: {insts:?}"
+        bodies_named(&chain, "make"),
+        2,
+        "one body per declaration: cell's and wrap's `make`"
     );
+    assert_eq!(
+        bodies_named(&chain, "get"),
+        2,
+        "one body per declaration: cell's and wrap's `get`"
+    );
+    // each kept body carries ops — the reservation stubs are gone
+    for f in &chain.funcs {
+        if matches!(f.name.as_ref(), "make" | "get") {
+            assert!(
+                !f.code.is_empty() || f.host.is_some(),
+                "a shipped member body carries ops: {}",
+                f.name
+            );
+        }
+    }
 }
 
 #[test]
@@ -642,7 +651,6 @@ offer fn main() -> i64 {
     // export alone no longer forces it (owner-anchored instantiation)
     // each hand pkg declares the heads it names (the nameability law)
     let cell = rut_driver::Pkg::builder("cell", cell_src).build();
-    let cell_spec = cell.spec().to_string();
     let g = graph_of(
         rut_driver::Session::builder()
             .bundle(
@@ -680,24 +688,21 @@ offer fn main() -> i64 {
             .join("\n")
     );
     // one compilation model: the multi-dep chain compiles, verifies, and
-    // the two generic exports' bodies materialized once each (the
-    // ledger's cell rows are unique)
+    // one body ships per instantiation — read off the program's funcs
+    // by each declaration's own spelling (`make`/`get`; the
+    // reservation-label ledger died with the link). Four member
+    // declarations, four bodies each name: cell's `Cell<i64>` pair
+    // (wrap's ask), boxx's `Boxx<i64>` pair (held's ask), and the two
+    // plain structs' own eager bodies. A consumer re-emitting an
+    // instantiation would raise a count.
     let chain = g.program.expect("linked program");
-    let flat = chain;
-    let insts: Vec<String> = flat
-        .inst_fns
-        .iter()
-        .filter(|r| r.owner.as_ref() == cell_spec)
-        .map(|r| match &r.kind {
-            rut_ir::program::InstFnKind::Method { data, name, .. } => {
-                format!("{}${}", data.text, name.text)
-            }
-            _ => String::new(),
-        })
-        .collect();
-    assert_eq!(
-        insts.len(),
-        insts.iter().cloned().collect::<HashSet<String>>().len(),
-        "one compiled body per instantiation: {insts:?}"
-    );
+    let bodies_named = |name: &str| {
+        chain
+            .funcs
+            .iter()
+            .filter(|f| f.name.as_ref() == name)
+            .count()
+    };
+    assert_eq!(bodies_named("make"), 4, "one body per member declaration");
+    assert_eq!(bodies_named("get"), 4, "one body per member declaration");
 }

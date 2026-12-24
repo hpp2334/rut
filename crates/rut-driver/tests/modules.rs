@@ -125,26 +125,15 @@ fn uses_and_links_a_type() {
     );
     assert!(out.diags.is_empty(), "{:?}", out.diags);
     let linked = out.program.expect("linked program");
-    // the used type made it into the global table once — the
-    // `(scope, block) → (local, row)` walk, ids minted as
-    // `TypeId::pack(scope, local)` pairs
+    // the used type made it into the one table once — a row's id is
+    // its index
     let point_ids: Vec<rut_ir::types::TypeId> = linked
         .types
-        .blocks
+        .rows
         .iter()
         .enumerate()
-        .filter_map(|(s, b)| {
-            let block = b.as_ref()?;
-            Some(
-                block
-                    .rows
-                    .iter()
-                    .enumerate()
-                    .filter(|(_, row)| row.name.text.as_ref() == "Point")
-                    .map(move |(l, _)| rut_ir::types::TypeId::pack(s as u16, l as u32)),
-            )
-        })
-        .flatten()
+        .filter(|(_, row)| row.name.text.as_ref() == "Point")
+        .map(|(i, _)| rut_ir::types::TypeId::from_bits(i as u32))
         .collect();
     assert_eq!(point_ids.len(), 1, "Point appears exactly once");
     let point = point_ids[0];
@@ -166,10 +155,8 @@ fn uses_and_links_a_type() {
 
 #[test]
 fn the_linked_program_carries_the_whole_exports() {
-    // the linked program carries the merged rows itself: its fns, type
-    // descriptors, and exports answer a consumer's read directly. (The
-    // graph's unit records are internal staging, and the linked
-    // record's `.exports` carries the merge — populated at link.)
+    // the program carries the whole world itself: its fns, type rows
+    // and export rows answer a consumer's read directly
     let out = world(
         "app",
         "use geo::{Point, origin};\n\
@@ -184,10 +171,8 @@ fn the_linked_program_carries_the_whole_exports() {
     assert!(
         p.funcs.iter().any(|f| f.name.as_ref() == "area")
             && p.types
-                .blocks
+                .rows
                 .iter()
-                .flatten()
-                .flat_map(|b| b.rows.iter())
                 .any(|row| row.name.text.as_ref() == "Point"),
         "the linked world carries geo's members"
     );
@@ -288,10 +273,8 @@ fn graph_threads_a_type_through_a_chain() {
     let p = out.program.expect("linked program");
     let points = p
         .types
-        .blocks
+        .rows
         .iter()
-        .flatten()
-        .flat_map(|b| b.rows.iter())
         .filter(|row| row.name.text.as_ref() == "Point")
         .count();
     assert_eq!(
@@ -323,10 +306,8 @@ fn gen_module_source_compiles() {
     let p = out.program.expect("program");
     assert_eq!(
         p.types
-            .blocks
+            .rows
             .iter()
-            .flatten()
-            .flat_map(|b| b.rows.iter())
             .filter(|t| t.name.text.as_ref() == "Box<i32>")
             .count(),
         1
@@ -393,8 +374,8 @@ fn loads_a_directory_graph() {
 #[test]
 fn consumer_uses_gen_box() {
     // gen LINKS (the linkable-classes phase): the consumer's
-    // `Box<i32>` is emitted in gen's unit beside its owner; the
-    // methods bind through the exports' inherent rows
+    // `Box<i32>` is the owner's own row (the ask answers the one
+    // table's id); the methods bind through the exports' inherent rows
     let gen =
         std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/data/sibs/gen/src/mod.rut");
     let base =
@@ -443,17 +424,10 @@ fn consumer_uses_gen_box() {
     // program-wide instantiation row
     let mut tys: Vec<u32> = p
         .types
-        .blocks
+        .rows
         .iter()
         .enumerate()
-        .flat_map(|(s, b)| {
-            b.as_ref().into_iter().flat_map(move |blk| {
-                blk.rows.iter().enumerate().filter_map(move |(l, r)| {
-                    (r.name.text.as_ref() == "Box<i32>")
-                        .then_some(rut_ir::types::TypeId::pack(s as u16, l as u32).as_bits())
-                })
-            })
-        })
+        .filter_map(|(i, r)| (r.name.text.as_ref() == "Box<i32>").then_some(i as u32))
         .collect();
     tys.sort();
     tys.dedup();

@@ -1,21 +1,22 @@
 //! The graph walk itself: [`GraphWalk`] compiles every package in the
-//! program's packages, each under its own scope, and keeps the one
-//! structure — the collected [`ProgramGraph`] — as its state.
+//! program's packages, each over the ONE table and the ONE sink the
+//! walk owns, and keeps the one structure — the collected
+//! [`ProgramGraph`] — as its state.
 
 use rut_ast::lexer::diag::Diag;
 use rut_ast::lexer::span::Span;
 use rut_ast::{Ast, ItemRef, Vis};
-use rut_ir::program::InstKey;
 use rut_ir::{IdentId, Interner};
 use std::collections::BTreeSet;
 
 use super::emit::Emitter;
 use super::program::{CollectedPkg, Head, ProgramGraph};
 use super::uses::{DepDecl, UseIndex, UseLeaf, UseTarget};
-use super::Graph;
 use crate::filed::InFile;
 use crate::identity::Spec;
 use crate::module_tree::{ModuleId, PubMiss, ReexportEdge};
+use crate::pkg::sink::ProgramBuild;
+use crate::pkg::state::Types;
 use crate::session::files::PkgFiles;
 use crate::session::PackageTable;
 
@@ -24,45 +25,47 @@ use crate::session::PackageTable;
 /// every package compile is handed.
 pub(super) struct GraphWalk<'a> {
     graph: ProgramGraph<'a>,
-    emitting: Vec<InstKey>,
     diags: Vec<Diag>,
 }
 
 impl<'a> GraphWalk<'a> {
-    /// Collect the program, gate it, then compile the nodes in order;
-    /// answer the graph as the walk left it.
-    pub(super) fn run(table: &'a PackageTable, root: &Spec, names: &mut Interner) -> Graph {
+    /// Collect the program, gate it, then compile the nodes in order
+    /// over the ONE table and the ONE sink; answer the finished
+    /// program as the walk left it.
+    pub(super) fn run(
+        table: &'a PackageTable,
+        root: &Spec,
+        names: &mut Interner,
+    ) -> super::GraphOutput {
         let roots = [root.clone()];
         let graph = match ProgramGraph::collect(table, &roots) {
             Ok(graph) => graph,
             Err(diags) => {
-                return Graph {
-                    pkgs: Vec::new(),
-                    emitted: Vec::new(),
+                return super::GraphOutput {
                     diags,
+                    program: None,
                 }
             }
         };
         let mut walk = GraphWalk {
             graph,
-            emitting: Vec::new(),
             diags: Vec::new(),
         };
         if walk.gate(table).is_err() {
-            return Graph {
-                pkgs: Vec::new(),
-                emitted: Vec::new(),
+            return super::GraphOutput {
                 diags: walk.diags,
+                program: None,
             };
         }
-        let GraphWalk {
-            graph,
-            emitting,
-            diags,
-        } = walk;
-        let mut emitter = Emitter::new(graph, emitting, diags, table);
-        emitter.compile_all(root, names);
-        emitter.finish(names)
+        let GraphWalk { graph, diags } = walk;
+        let mut emitter = Emitter::new(graph, diags, table);
+        // the ONE table and the ONE sink — created once by the walk,
+        // lent to every package compile and every emission, moved onto
+        // the Program at the end (L1)
+        let mut types = Types::new();
+        let mut program = ProgramBuild::new();
+        emitter.compile_all(root, names, &mut types, &mut program);
+        emitter.finish(root, types, program)
     }
 
     /// Report the whole program's shape at once: each node's parse

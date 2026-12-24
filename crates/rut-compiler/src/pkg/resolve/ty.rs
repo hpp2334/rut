@@ -7,7 +7,7 @@ use crate::pkg::scope::PkgScope;
 use crate::pkg::state::{TyEmitter, Types};
 use rut_ir::Interner;
 
-impl<'a> Types<'a> {
+impl Types {
     /// The FOREIGN generic trait's mint half: one descriptor per
     /// type-argument list, built out of the CARRIED placeholder
     /// descriptor (the declaration arrived with the used module's
@@ -29,21 +29,24 @@ impl<'a> Types<'a> {
         name: IdentId,
         args: Vec<TypeId>,
     ) -> u32 {
-        if let Some(id) = self.find_iface_inst(name, &args) {
-            return id;
-        }
+        // the base descriptor is the DECLARATION's own row — the owner's
+        // descriptor id, final at its mint (L7: the key names it)
         let base_id = scope
             .find_foreign_trait(name)
             .map(|e| e.id)
             .unwrap_or(u32::MAX);
+        if let Some(id) = self.find_iface_inst(base_id, &args) {
+            return id;
+        }
         self.mint_iface_inst_from_desc(build, scope, names, ask, base_id, name, args)
     }
 
-    /// The mint core, keyed by the BASE DESCRIPTOR's table row (not a
+    /// The mint core, keyed by the BASE DESCRIPTOR's id (not a
     /// name): the use-both gate leaves interfaces the consumer never
-    /// NAMED registered namelessly (`record_foreign_iface_decl`'s `None`
-    /// binding) — a signature's interface-typed param still carries the
-    /// descriptor id, and the substitution re-mints from it directly.
+    /// NAMED unbound — a signature's interface-typed param still
+    /// carries the descriptor id, and the substitution re-mints from
+    /// it directly. The key names the base descriptor (L7), never a
+    /// spelling.
     #[allow(clippy::too_many_arguments)] // the interner and emitter doors are plumbing, not an API to nest
     pub(crate) fn mint_iface_inst_from_desc(
         &mut self,
@@ -55,7 +58,7 @@ impl<'a> Types<'a> {
         base_ident: IdentId,
         args: Vec<TypeId>,
     ) -> u32 {
-        if let Some(id) = self.find_iface_inst(base_ident, &args) {
+        if let Some(id) = self.find_iface_inst(base_id, &args) {
             return id;
         }
         let base_label = self.iface_base_label(scope, base_ident).unwrap_or_default();
@@ -79,7 +82,7 @@ impl<'a> Types<'a> {
             generics: 0,
             methods: vec![],
         });
-        self.record_iface_inst(base_ident, args.clone(), id);
+        self.record_iface_inst(base_id, args.clone(), id);
         let Some(base) = (base_id != u32::MAX)
             .then(|| self.ifaces().get(base_id as usize).cloned())
             .flatten()
@@ -130,7 +133,10 @@ impl<'a> Types<'a> {
     /// elem fills it (`extra_vtable_fills`). No export row exists;
     /// nothing in source can name or implement it.
     pub(crate) fn mk_future_inst(&mut self, name: IdentId, arg: TypeId) -> u32 {
-        if let Some(id) = self.find_iface_inst(name, &[arg]) {
+        // the key names the family's base — a reserved id no descriptor
+        // row can carry (L7's clause for a family with no declaration
+        // descriptor)
+        if let Some(id) = self.find_iface_inst(super::super::state::FUTURE_BASE, &[arg]) {
             return id;
         }
         let id = self.ifaces().len() as u32;
@@ -149,7 +155,7 @@ impl<'a> Types<'a> {
                 is_async: false,
             }],
         });
-        self.record_iface_inst(name, vec![arg], id);
+        self.record_iface_inst(super::super::state::FUTURE_BASE, vec![arg], id);
         id
     }
 
@@ -198,7 +204,7 @@ impl<'a> Types<'a> {
     /// exists.
     pub(crate) fn mk_future(
         &mut self,
-        _build: &mut Build,
+        build: &mut Build,
         scope: &PkgScope,
         names: &mut Interner,
         ask: &mut dyn TyEmitter,
@@ -206,10 +212,10 @@ impl<'a> Types<'a> {
     ) -> TypeId {
         self.mk_future_inst(sym::FUTURE, elem);
         let ty = match scope.future_generic().cloned() {
-            Some(g) => match ask.ask_ty(names, self, &g.owner, sym::FUTURE, vec![elem]) {
-                Ok(got) => {
-                    let trans = self.take_in_from(got.rows, &got.ifaces);
-                    let ty = trans.get(&got.ty).copied().unwrap_or(got.ty);
+            // the ask rides the ONE table and the ONE sink — the row's
+            // id is final at its mint, nothing translates
+            Some(g) => match ask.ask_ty(names, self, build, &g.owner, sym::FUTURE, vec![elem]) {
+                Ok(ty) => {
                     // the unit row inherits the prelude template's
                     // intrinsic mark (the literal ban reads it here)
                     if self.is_intrinsic_row(g.template) {

@@ -7,7 +7,7 @@ use crate::pkg::resolve::MemberSrc;
 use crate::pkg::state::TcResult;
 use crate::pkg::state::TypeComposing;
 
-impl<'a, 'b> FnCompiler<'a, 'b> {
+impl<'a, 'b, 'r> FnCompiler<'a, 'b, 'r> {
     /// A STATIC member call on a bound type parameter's concrete type —
     /// `T.decode(r)` inside a monomorphized body (`decode_json<T>`'s
     /// wrapper story): the body compiles per instantiation, so the
@@ -28,10 +28,10 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         sp: ModuleFileSpan,
     ) -> TcResult<TypeId> {
         // the carried-member law first: a carried concrete
-        // type (an owner-anchored mirror body over a consumer's type)
-        // binds through the bound's descriptor — the mirror's ledger
-        // row names the type's HOME unit, link unifies it with the
-        // real body. The generic-body check (Law 4) rides the same
+        // type binds through the bound's descriptor — the body ask
+        // goes to the graph, the owner's (or its unit's) compiled body
+        // answers, and the answered fid maps into this build's
+        // numbering. The generic-body check (Law 4) rides the same
         // shape: the concrete is the body's own `#<param>` placeholder
         // row, whose member the descriptor names and the resolution
         // MINTS A STUB for — into the check's scratch sink, for its
@@ -125,7 +125,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             return Err(());
         };
         match member {
-            crate::pkg::resolve::MemberSrc::Local { node, env, data } => {
+            crate::pkg::resolve::MemberSrc::Local { node, env, .. } => {
                 let md = node.get(self.pkg_scope.files()).clone();
                 // the method's signature resolves in ITS own file (the
                 // impl's decl scope — this lane may reach a member of
@@ -188,10 +188,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                     aregs.push(self.code.last_reg());
                 }
                 let inst = crate::pkg::state::Inst {
-                    key: crate::pkg::state::FnKey::Method {
-                        data: data.clone(),
-                        name: self.pkg_scope.any_label(self.types, name),
-                    },
+                    key: crate::pkg::state::FnKey::Method(self.pkg_scope.in_pkg(node)),
                     subst: env,
                     iface_origins: vec![],
                 };
@@ -226,7 +223,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                     .unwrap_or_else(|| self.pkg_scope.owner_of_data(data.id));
                 let fid = self.foreign_static_fid(data.clone(), name, subst, owner)?;
                 let md_sig = self
-                    .types
+                    .pkg_scope
                     .foreign_inherents()
                     .iter()
                     .find_map(|ih| ih.methods.iter().find(|m| m.name.id == name))
@@ -404,64 +401,57 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         }
     }
 
-    /// The mirror fn for a carried type's member: the ledger row names
-    /// the type's HOME unit (the declaring package), so link unifies the stub
-    /// with the real body.
+    /// The call target of a carried type's member. A plain used
+    /// struct's member answers from the bound export row's own id (the
+    /// exporter's eager body — the fid the link's claim would redirect
+    /// any copy onto, mapped at bind). A generic instantiation's member
+    /// asks the graph: the body emits beside its owner, that copy is
+    /// the claim winner, and the answered fid maps into this build's
+    /// numbering the way any unit's fn does. (The old lane reserved a
+    /// bodyless mirror stub keyed by the carried type's HOME package
+    /// and let link redirect it; both lanes land on the same fn.)
     pub(crate) fn mirror_carried(&mut self, concrete: TypeId, iface_id: u32, name: IdentId) -> u32 {
-        if let Some((d, args)) = self.types.inst_data().get(&concrete).cloned() {
-            // a carried instantiation mirrors at its substitution
-            let inst = crate::pkg::state::Inst {
-                key: crate::pkg::state::FnKey::Method {
-                    data: self.pkg_scope.any_label(self.types, d),
-                    name: self.pkg_scope.any_label(self.types, name),
-                },
-                // the mirror never compiles a body — the substitution's
-                // ident half is filler; the ledger key spells the TYPES
-                subst: args
-                    .iter()
-                    .map(|&a| {
-                        (
-                            self.pkg_scope
-                                .type_label(d, self.types)
-                                .unwrap_or_else(|| rut_ir::Name::new(d, "")),
-                            a,
-                        )
-                    })
-                    .collect(),
-                iface_origins: vec![],
-            };
-            return crate::pkg::mono::mirror_inst(
-                self.pkg_scope,
-                self.module(),
-                self.types,
-                self.build,
-                inst,
-            );
-        }
-        let data = self.types.table().type_at(concrete).name.id;
-        let inst = crate::pkg::state::Inst {
-            key: crate::pkg::state::FnKey::Method {
-                data: self.pkg_scope.any_label(self.types, data),
-                name: self.pkg_scope.any_label(self.types, name),
-            },
-            subst: vec![],
-            iface_origins: vec![],
-        };
         let _ = iface_id;
-        // the ledger row names the type's HOME unit — link unifies the
-        // stub with the real body there (the claim law runs dep-first,
-        // so a bodyless stub must spell the winner's key, never win)
-        self.types
-            .set_pending_mirror_owner(self.types.carried_home(concrete));
-        let fid = crate::pkg::mono::mirror_inst(
-            self.pkg_scope,
-            self.module(),
-            self.types,
-            self.build,
-            inst,
-        );
-        self.types.set_pending_mirror_owner(None);
-        fid
+        // the eager half first: a plain used struct's bound row carries
+        // the exporter's fn id
+        let eager = self
+            .types
+            .find_foreign_method(self.pkg_scope, concrete, name)
+            .and_then(|(ih, midx, _)| {
+                self.pkg_scope
+                    .foreign_inherents()
+                    .get(ih)
+                    .and_then(|row| row.methods.get(midx))
+            })
+            .map(|m| m.fid)
+            .filter(|&f| f != 0);
+        if let Some(fid) = eager {
+            return fid;
+        }
+        // the ask's shape: the declaring package owns the instantiation —
+        // the decl and its arguments come off the carried row's own
+        // routing record (`inst_data`), or off the row's base name for a
+        // plain struct (no type arguments)
+        let (decl, args) = match self.types.inst_data().get(&concrete).cloned() {
+            Some((d, args)) => (d, args),
+            None => (self.types.table().type_at(concrete).name.id, Vec::new()),
+        };
+        let owner = self
+            .pkg_scope
+            .foreign_generics_of()
+            .get(&decl)
+            .map(|g| g.owner.clone())
+            .unwrap_or_else(|| self.pkg_scope.owner_of_data(decl));
+        let inst = crate::graph::Instantiation {
+            owner,
+            decl,
+            args,
+            methods: vec![name],
+            is_fn: false,
+        };
+        self.emit
+            .emit(self.names, self.types, self.build, &inst)
+            .unwrap_or(u32::MAX)
     }
 
     /// The call target of a foreign static member: a plain struct's
@@ -478,17 +468,12 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             // a plain foreign struct's method: the exporter's compiled
             // body is already in its program
             if let Some(local) = self
-                .types
+                .pkg_scope
                 .foreign_inherents()
                 .iter()
                 .find(|ih| ih.methods.iter().any(|m| m.name.id == name))
-                .and_then(|ih| {
-                    ih.methods
-                        .iter()
-                        .find(|m| m.name.id == name)
-                        .map(|m| m.local)
-                })
-                .filter(|&l| l != 0)
+                .and_then(|ih| ih.methods.iter().find(|m| m.name.id == name).map(|m| m.fid))
+                .filter(|&f| f != 0)
             {
                 return Ok(local);
             }
@@ -498,20 +483,16 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             .iter()
             .any(|&t| self.types.mentions_placeholder(t))
         {
-            return Ok(crate::pkg::mono::mirror_inst(
-                self.pkg_scope,
-                self.module(),
-                self.types,
-                self.build,
-                crate::pkg::state::Inst {
-                    key: crate::pkg::state::FnKey::Method {
-                        data: data.clone(),
-                        name: self.pkg_scope.any_label(self.types, name),
-                    },
-                    subst,
-                    iface_origins: vec![],
-                },
-            ));
+            // a placeholder argument: the generic-body check's scratch
+            // world. The call needs a fid to aim at; the check never
+            // runs this body and the scratch sink dies with it — a
+            // bodyless slot with no key at all.
+            let label = format!(
+                "{}${}",
+                self.pkg_scope.any_text(self.types, data.id),
+                self.pkg_scope.any_text(self.types, name)
+            );
+            return Ok(self.build.reserve_scratch(&label));
         }
         let inst = crate::graph::Instantiation {
             owner,
@@ -520,8 +501,8 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             methods: vec![name],
             is_fn: false,
         };
-        let target = self.emit.emit(self.names, self.types, &inst)?;
-        Ok(crate::link::pack_fid(target.scope_id, target.fid))
+        let target = self.emit.emit(self.names, self.types, self.build, &inst)?;
+        Ok(target)
     }
 
     /// The itable-slot call: the vtable form is final — origins

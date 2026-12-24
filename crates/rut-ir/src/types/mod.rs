@@ -1,14 +1,12 @@
 //! RutType descriptors — every value's type exists at runtime;
 //! kind + field tables drive `is`, dispatch, and serialization.
-//! A [`TypeId`] is ONE packed `(scope, local)` scalar and the table is
-//! scope blocks: `blocks[scope][local]`, the same ids from checker to
-//! machine.
+//! A [`TypeId`] is a row's index into the ONE type table and the table
+//! is the one layout: `rows[id]`, the same ids from checker to machine.
 
 mod boot;
 mod crossing;
 mod eq;
 mod kind;
-mod layout;
 mod prim;
 mod table;
 pub use boot::{
@@ -21,4 +19,4 @@ pub use crossing::{Node, Shape, SHAPE_CAP};
 pub use eq::{EqLaw, OptLaw};
 pub use kind::{FieldInfo, FieldVis, Inst, RutType, TyKind};
 pub use prim::{ElemRepr, PrimTy, Repr, TypeId};
-pub use table::{Block, TypeTable, BOOT_LEN};
+pub use table::{TypeTable, BOOT_LEN};

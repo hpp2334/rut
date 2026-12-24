@@ -27,7 +27,7 @@ fn the_eq_law_table_mirrors_the_book() {
 #[test]
 fn every_cell_kind_is_by_reference() {
     let mut names = Interner::new();
-    let mut t = TypeTable::new_module(1);
+    let mut t = TypeTable::boot();
     let arr = t.intern(row(&mut names, "[i64]", TyKind::Array { elem: TY_I64 }));
     let map = t.intern(row(
         &mut names,

@@ -4,7 +4,7 @@ use crate::pkg::body::*;
 use crate::pkg::state::TcResult;
 use rut_ir::sym;
 
-impl<'a, 'b> FnCompiler<'a, 'b> {
+impl<'a, 'b, 'r> FnCompiler<'a, 'b, 'r> {
     /// The ONE call lane for a host row or any other used fn (the
     /// compile law): resolve the row's `(params, ret)`, the v36
     /// intrinsic gate, the host future's async split, the engine-backed
@@ -209,13 +209,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                 let t = self.resolve_type_now(*g);
                 let k = self.konst(ConstVal::TypeId(t));
                 let r = self.new_reg(TY_U32);
-                self.emit(
-                    Op::Const {
-                        dst: r,
-                        k: k as u32,
-                    },
-                    sp,
-                );
+                self.emit(Op::Const { dst: r, k }, sp);
                 aregs.push(r);
             }
         }

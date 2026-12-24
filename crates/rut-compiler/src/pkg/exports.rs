@@ -166,14 +166,28 @@ pub(crate) fn snapshot(
         |a, b| a.0 == b.0 && a.1 == b.1 && a.2.target == b.2.target,
         |_, _, (_, _, row)| exports.inherents.push(row),
     );
+    // a re-exported foreign interface: one row per (importing file's
+    // mod path, bound leaf), naming the declaring package's descriptor
+    // id — the consumer one link down binds the name from this view
+    lay_reexport_rows(
+        scope,
+        types,
+        bound.reexports.ifaces.clone(),
+        |scope, types, (f, n, _)| {
+            (
+                scope.modules().key(*f),
+                scope.any_text(types, *n).to_string(),
+            )
+        },
+        |a, b| a.0 == b.0 && a.1 == b.1 && a.2.iface_id == b.2.iface_id,
+        |_, _, (_, _, row)| exports.ifaces.push(row),
+    );
     for row in &minted.inherents {
         exports.inherents.push(row.clone());
     }
     for row in &minted.generic_fns {
         exports.fn_generics.push(row.clone());
     }
-    snapshot_type_blocks(types.table().scope, types, &mut exports);
-    lay_carried_ifaces(scope, types, &mut exports);
     lay_type_exports(scope, types, &mut exports);
     lay_iface_rows(scope, types, &mut exports, minted.generic_traits.clone());
     exports
@@ -201,7 +215,7 @@ fn lay_exported_fns(
         if !exported_pub_fn(scope, node) {
             continue;
         }
-        let fid = match build.fid_of(&Inst::plain(FnKey::Free(name.clone()))) {
+        let fid = match build.fid_of(&Inst::plain(FnKey::Free(scope.in_pkg(node)))) {
             Some(f) => f,
             None => continue,
         };
@@ -276,7 +290,7 @@ fn lay_fn_rows(
         if !exported_pub_fn(scope, node) {
             continue;
         }
-        let Some(fid) = build.fid_of(&Inst::plain(FnKey::Free(name.clone()))) else {
+        let Some(fid) = build.fid_of(&Inst::plain(FnKey::Free(scope.in_pkg(node)))) else {
             continue;
         };
         let fd = node.get(scope.files());
@@ -287,7 +301,7 @@ fn lay_fn_rows(
         // dep-module paths match the spelled path; a
         // root fn stays bare (flat pkgs byte-identical)
         let mod_id = scope.mod_of(node.span(scope.files()));
-        let (params, ret, local) = if is_async {
+        let (params, ret, fid) = if is_async {
             let (ps, r, start) = minted
                 .async_sigs
                 .get(&name.id)
@@ -305,8 +319,7 @@ fn lay_fn_rows(
             module: module_path(scope, mod_id),
             params,
             ret,
-            local,
-            scope: None,
+            fid,
             is_async,
             host: None,
             type_params: 0,
@@ -358,8 +371,7 @@ fn lay_host_export_rows(
             module: module_path(scope, *module),
             params: value_params,
             ret,
-            local: *fid,
-            scope: None,
+            fid: *fid,
             is_async: row.is_async,
             type_params: row.type_params as u32,
             gated,
@@ -426,7 +438,7 @@ fn lay_inherent_rows(
 ) -> Vec<rut_ir::program::ExportedInherent> {
     let mut rows = Vec::new();
     let decls: Vec<(IdentId, crate::pkg::scope::DataDecl)> = scope.datas_iter().collect();
-    for (dname, d) in decls {
+    for (_dname, d) in decls {
         if d.methods.is_empty() {
             continue;
         }
@@ -444,7 +456,7 @@ fn lay_inherent_rows(
         let generic = !d.generics.is_empty();
         let self_ph = if generic {
             Some(types.param_placeholder(
-                d.node.map(|r| r.any()),
+                scope.in_pkg(d.node.map(|r| r.any())),
                 rut_ir::Name::new(sym::SELF_TY, "Self"),
             ))
         } else {
@@ -457,7 +469,7 @@ fn lay_inherent_rows(
             .map(|p| {
                 (
                     p.clone(),
-                    types.param_placeholder(d.node.map(|r| r.any()), p),
+                    types.param_placeholder(scope.in_pkg(d.node.map(|r| r.any())), p),
                 )
             })
             .collect();
@@ -480,7 +492,7 @@ fn lay_inherent_rows(
                 let name = scope.ir_name(m, *p);
                 (
                     name.clone(),
-                    types.param_placeholder(mnode.map(|h| h.any()), name),
+                    types.param_placeholder(scope.in_pkg(mnode.map(|h| h.any())), name),
                 )
             }));
             let self_ty = self_ph.unwrap_or(d.ty);
@@ -516,21 +528,18 @@ fn lay_inherent_rows(
             // a plain non-generic method's fn id: the eager struct-method
             // roots compiled it; a generic struct's or generic method's
             // body is per instantiation — zero, the emitter carries it
-            let local = if generic || method_generic {
+            let fid = if generic || method_generic {
                 0
             } else {
                 build
-                    .fid_of(&Inst::plain(FnKey::Method {
-                        data: scope.any_label(types, dname),
-                        name: mname.clone(),
-                    }))
+                    .fid_of(&Inst::plain(FnKey::Method(scope.in_pkg(*mnode))))
                     .unwrap_or(0)
             };
             methods.push(rut_ir::program::ExportedMethod {
                 name: mname.clone(),
                 params,
                 ret,
-                local,
+                fid,
                 // the designated-slot marker crosses with the exports (the
                 // consumer's disposal path reads it): the checker
                 // validated the closed set at collect
@@ -597,7 +606,7 @@ fn lay_generic_fns(
                 let name = scope.ir_name(mod_id, *p);
                 (
                     name.clone(),
-                    types.param_placeholder(node.map(|h| h.any()), name),
+                    types.param_placeholder(scope.in_pkg(node.map(|h| h.any())), name),
                 )
             })
             .collect();
@@ -665,7 +674,7 @@ fn lay_generic_traits(
         let ph_args: Vec<TypeId> = generics
             .iter()
             .cloned()
-            .map(|g| types.param_placeholder(node.map(|r| r.any()), g))
+            .map(|g| types.param_placeholder(scope.in_pkg(node.map(|r| r.any())), g))
             .collect();
         let ph_id = types.mk_iface_inst(build, scope, names, emit, name, ph_args);
         generic_trait_rows.push((name, ph_id, generics.len()));
@@ -673,119 +682,24 @@ fn lay_generic_traits(
     generic_trait_rows
 }
 
-/// The carried types: every loaded non-boot block, rows verbatim
-/// (so `(scope, local)` ids and field layouts resolve in a using
-/// module) + the exported names. The inherent rows above ran FIRST:
-/// its template signature rows (`#<param>`, `#Self`, their structural
-/// spellings) are interned before this snapshot carries them. Used
-/// blocks ride in scope order, the package's OWN block closes the list
-/// — the consumer reads the own scope off the last row.
-fn snapshot_type_blocks(scope_id: rut_ir::ScopeId, types: &Types, exports: &mut ModuleExports) {
-    let mut blocks: Vec<(rut_ir::ScopeId, Vec<rut_ir::types::RutType>)> = types
-        .table()
-        .blocks
-        .iter()
-        .enumerate()
-        .filter(|&(s, _)| s != rut_ir::BOOT_SCOPE as usize && s != scope_id as usize)
-        .filter_map(|(s, b)| b.as_ref().map(|b| (s as rut_ir::ScopeId, b.rows.clone())))
-        .collect();
-    // the package's OWN block closes the list — `own_scope` reads it
-    // back as the last row, which stays unambiguous even when blocks
-    // are empty (a pkg with no own types ties the list at the used
-    // blocks)
-    if let Some(own) = types
-        .table()
-        .blocks
-        .get(scope_id as usize)
-        .and_then(|b| b.as_ref())
-    {
-        blocks.push((scope_id, own.rows.clone()));
-    }
-    exports.type_blocks = blocks;
-}
-
-/// The type block's interface-object references: each carried
-/// `[interface] ..` row names an interface-table index the consumer's
-/// `use_types` remaps through the interface map. EVERY referenced
-/// id must ride — the per-argument-list INST DESCRIPTORS of
-/// generic ifaces AND bare base declarations alike: a carried row
-/// crosses with ids in THIS package's private numbering (this package's
-/// own `use_types` already remapped the original exporter's ids
-/// into it), so a referenced id the exports do not re-declare
-/// lands in the consumer unmapped — a stale index that names
-/// whatever interface sits at that position in the consumer's
-/// table, silently mistyping every signature that mentions it.
-/// (Re-declared base rows are safe at link: the global iface
-/// table dedups by name and only checks member agreement.)
-fn lay_carried_ifaces(scope: &PkgScope, types: &Types, exports: &mut ModuleExports) {
-    let mut inst_traits: Vec<u32> = Vec::new();
-    for d in exports.type_blocks.iter().flat_map(|(_, rows)| rows) {
-        if let rut_ir::types::TyKind::IfaceObj { iface_id, .. } = d.kind {
-            if iface_id == u32::MAX || inst_traits.contains(&iface_id) {
-                continue;
-            }
-            if types.ifaces().get(iface_id as usize).is_none() {
-                continue;
-            }
-            // this package's OWN declarations export through the decl
-            // lane below (with their true generics count) —
-            // re-exporting them here would double-declare the local
-            // and the two registrations would split the consumer's
-            // identity for one interface
-            if scope
-                .iface_decls_of()
-                .iter()
-                .any(|(_, info)| info.id == iface_id)
-            {
-                continue;
-            }
-            inst_traits.push(iface_id);
-        }
-    }
-    for tid in inst_traits {
-        let Some(row) = types.ifaces().get(tid as usize) else {
-            continue;
-        };
-        if exports.ifaces.iter().any(|t| t.local == tid) {
-            continue;
-        }
-        // a re-declared BARE base row carries the base's true
-        // generics count (the distinct `#`-leaves across its
-        // placeholder signatures — the crossing template law): a
-        // consumer that binds THIS row (the declaring record not
-        // yet seen, or never — the transitive shape) type-checks
-        // `Base<args>` spellings against it. Inst descriptors keep
-        // the historical 0 (they never bind a name).
-        exports.ifaces.push(rut_ir::program::ExportedIface {
-            local: tid,
-            name: row.name.clone(),
-            base: row.base,
-            args: row.args.clone(),
-            generics: row.generics,
-            methods: row.methods.clone(),
-        });
-    }
-}
-
-/// The exported types: every declared struct, enum and alias as a
-/// row keyed by the exporter's `(scope, local)` — a single-target
-/// alias adds a row keyed by the TARGET's id (importers need zero
-/// changes, cross-module transparency by construction); union
-/// aliases stay module-local. A boot target (`pub type Meters =
-/// i64;`) keeps the shared boot scope — its id needs no rebase.
+/// The exported types: every declared struct, enum and alias as a row
+/// keyed by its own id — final at its mint (a single-target alias
+/// adds a row keyed by the TARGET's id: importers need zero changes,
+/// cross-module transparency by construction); union aliases stay
+/// module-local. A boot target (`pub type Meters = i64;`) keeps the
+/// boot row's id — its id needs no rebase.
 fn lay_type_exports(scope: &PkgScope, types: &Types, exports: &mut ModuleExports) {
     for (name, d) in scope.datas_iter() {
         exports.type_exports.push(rut_ir::program::ExportedType {
             name: scope.any_label(types, name),
             module: Box::default(),
-            local: d.ty.local_id(),
+            ty: d.ty,
             is_generic: !d.generics.is_empty(),
             params: if d.generics.is_empty() {
                 Vec::new()
             } else {
                 d.generics.clone()
             },
-            scope: None,
             owner: None,
             impls: d.impls_cross.clone(),
             // the capability, laid by the declaring side (the
@@ -798,10 +712,9 @@ fn lay_type_exports(scope: &PkgScope, types: &Types, exports: &mut ModuleExports
         exports.type_exports.push(rut_ir::program::ExportedType {
             name: scope.any_label(types, name),
             module: Box::default(),
-            local: e.ty.local_id(),
+            ty: e.ty,
             is_generic: false,
             params: Vec::new(),
-            scope: None,
             owner: None,
             impls: Vec::new(),
             // the struct lay's twin (the enum's own module)
@@ -809,8 +722,7 @@ fn lay_type_exports(scope: &PkgScope, types: &Types, exports: &mut ModuleExports
             linkage: rut_ir::program::Linkage::Plain,
         });
     }
-    for (name, ty) in scope.alias_exports(types) {
-        let ty_scope = ty.scope_id();
+    for (name, ty) in scope.alias_exports() {
         let mod_id = scope
             .alias_row(name)
             .map(|a| scope.mod_of(a.node.span(scope.files())))
@@ -818,10 +730,9 @@ fn lay_type_exports(scope: &PkgScope, types: &Types, exports: &mut ModuleExports
         exports.type_exports.push(rut_ir::program::ExportedType {
             name: scope.any_label(types, name),
             module: Box::default(),
-            local: ty.local_id(),
+            ty,
             is_generic: false,
             params: Vec::new(),
-            scope: (ty_scope == rut_ir::BOOT_SCOPE).then_some(ty_scope),
             owner: None,
             impls: Vec::new(),
             // the struct lay's twin (the alias decl's own module)
@@ -868,7 +779,7 @@ fn lay_iface_rows(
                 continue;
             };
             exports.ifaces.push(rut_ir::program::ExportedIface {
-                local: ph_id,
+                iface_id: ph_id,
                 name: scope.any_label(types, *name),
                 base: *name,
                 args: types.ifaces()[ph_id as usize].args.clone(),
@@ -881,7 +792,7 @@ fn lay_iface_rows(
             continue;
         }
         exports.ifaces.push(rut_ir::program::ExportedIface {
-            local: *id,
+            iface_id: *id,
             name: scope.any_label(types, *name),
             base: *name,
             args: types.ifaces()[*id as usize].args.clone(),
@@ -908,7 +819,6 @@ pub(crate) fn finish(
     types: &mut Types,
     build: &mut Build,
 ) -> ModuleExports {
-    let scope_id = types.table().scope;
     let uses = scope.use_index();
     // First, a `pub const` whose initializer folds to an f64 literal
     // is an export const (the export-const law: literals only).
@@ -971,7 +881,7 @@ pub(crate) fn finish(
             |t, leaf, module| t.name.id == leaf && &*t.module == module,
             |t, leaf_name, module| t.name == *leaf_name && &*t.module == module,
         ) {
-            let ty_id = TypeId::pack(row.scope.unwrap_or(scope_id), row.local);
+            let ty_id = row.ty;
             row.name = leaf_name;
             row.module = file_module;
             exports.type_exports.push(row);

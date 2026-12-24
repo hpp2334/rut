@@ -33,7 +33,7 @@ pub(crate) enum BoundMember {
     Trait(u32),
 }
 
-impl Types<'_> {
+impl Types {
     /// The concrete type's own inherent member named `name` — the
     /// declaring decl's methods (a generic instantiation reads its
     /// struct's decl under the instantiation substitution) or a used
@@ -67,7 +67,7 @@ impl Types<'_> {
             // placeholder-spelled signatures
             if let Some(g) = scope.foreign_generics_of().get(dname) {
                 let data = self.table().type_at(g.template).name.clone();
-                if let Some(ih) = self
+                if let Some(ih) = scope
                     .foreign_inherents()
                     .iter()
                     .find(|ih| ih.target == g.template)
@@ -87,7 +87,11 @@ impl Types<'_> {
             // an unbound generic template: the factory-carried row's
             // base name still names the exported template
             if let Some(tmpl) = scope.foreign_generic_template(*dname) {
-                if let Some(ih) = self.foreign_inherents().iter().find(|ih| ih.target == tmpl) {
+                if let Some(ih) = scope
+                    .foreign_inherents()
+                    .iter()
+                    .find(|ih| ih.target == tmpl)
+                {
                     let data = self
                         .table()
                         .try_type_at(tmpl)
@@ -122,7 +126,7 @@ impl Types<'_> {
         // a used plain struct: its carried rows are the surface. The
         // mirror's ledger key spells the TYPE's name (the owner's own
         // row claims under it) — never a placeholder
-        if let Some(ih) = self
+        if let Some(ih) = scope
             .foreign_inherents()
             .iter()
             .find(|ih| ih.target == concrete)
@@ -303,7 +307,7 @@ impl Types<'_> {
                     .iter()
                     .position(|a| a.name.id == name)
                     .unwrap();
-                match self.alias_verdict(name) {
+                match scope.alias_verdict(name) {
                     Some(AliasTarget::Union) => {
                         let target = scope.aliases_of()[idx].target;
                         // the alias's target is the ALIAS's file's node —
@@ -355,7 +359,7 @@ impl Types<'_> {
                 let segs = &h.get(scope.ast(m)).segs;
                 if segs.len() == 1 && segs[0].generics.is_empty() {
                     scope.find_alias(segs[0].name.ident).is_some_and(|a| {
-                        matches!(self.alias_verdict(a.name.id), Some(AliasTarget::Union))
+                        matches!(scope.alias_verdict(a.name.id), Some(AliasTarget::Union))
                     })
                 } else {
                     false

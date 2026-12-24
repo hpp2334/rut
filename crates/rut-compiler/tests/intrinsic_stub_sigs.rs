@@ -25,25 +25,17 @@ fn compile(src: &str) -> GraphOutput {
     }
 }
 
-/// Every row of every loaded block past the boot table, spelled
-/// `scope: name` — the boot block (scope 0) carries the one legitimate
-/// `<err>` poison row.
+/// Every row of the table past the boot rows, spelled `row: name` —
+/// the boot rows carry the one legitimate `<err>` poison row.
 fn err_rows_outside_boot(program: &rut_ir::program::Program) -> Vec<String> {
     program
         .types
-        .blocks
+        .rows
         .iter()
         .enumerate()
-        .skip(1)
-        .filter_map(|(scope, block)| {
-            let rows = &block.as_ref()?.rows;
-            Some(
-                rows.iter()
-                    .filter(|r| r.name.text.contains("<err>"))
-                    .map(move |r| format!("scope {scope}: {}", r.name.text)),
-            )
-        })
-        .flatten()
+        .skip(rut_ir::types::BOOT_LEN as usize)
+        .filter(|(_, row)| row.name.text.contains("<err>"))
+        .map(|(i, row)| format!("row {i}: {}", row.name.text))
         .collect()
 }
 
@@ -97,16 +89,12 @@ fn a_plain_intrinsic_members_stub_keeps_its_declared_signature() {
     );
     assert!(out.diags.is_empty(), "{:?}", out.diags);
     let program = out.program.expect("a linked program");
-    let trace = program
-        .exports
-        .inherents
+    // the signature, through the behavior: the stub slot's reservation
+    // label spells `Data$method` (the stub fills the reserved slot)
+    let capture = program
+        .funcs
         .iter()
-        .find(|ih| program.types.type_at(ih.target).name.text.as_ref() == "StackTrace")
-        .expect("StackTrace's inherent rows cross");
-    let capture = trace
-        .methods
-        .iter()
-        .find(|m| m.name.text.as_ref() == "capture")
+        .find(|f| f.name.as_ref() == "StackTrace$capture")
         .expect("capture crosses");
     assert!(capture.params.is_empty(), "{:?}", capture.params);
     assert_eq!(

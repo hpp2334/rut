@@ -1,9 +1,9 @@
 //! The boot door: [`VmBuilder`], its three parts ([`VmParts`] /
 //! [`IntoVmParts`]), the boot error ([`VmError`]), and the host join
 //! ([`resolve_hosts`]). Ring 3 owns the whole construction lane: the
-//! builder expects a FINISHED program (the compiler's `Linker::link`
-//! ends by finishing it; a hand-built fixture calls `finish()` itself),
-//! joins every declared host thunk against the registry, and only then
+//! builder expects a FINISHED program (the compiler's walk —
+//! `Emitter::finish` — ends by finishing it; a hand-built fixture
+//! calls `finish()` itself), joins every declared host thunk against the registry, and only then
 //! does ring 2 materialize the machine.
 //!
 //! ```ignore
@@ -99,8 +99,8 @@ impl VmBuilder {
     }
 
     /// Boot. The builder expects a finished program — the compiler's
-    /// `Linker::link` ends by finishing it, and a hand-built fixture
-    /// calls `finish()` itself — then the join: every host thunk the
+    /// walk (`Emitter::finish`) ends by finishing it, and a hand-built
+    /// fixture calls `finish()` itself — then the join: every host thunk the
     /// program declares must resolve against the registry, so a
     /// declared-but-unbound fn is a construction error, never a mid-run
     /// trap.

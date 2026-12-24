@@ -4,7 +4,7 @@ use crate::pkg::body::*;
 use crate::pkg::scope::PkgScope;
 use crate::pkg::state::TcResult;
 
-impl<'a, 'b> FnCompiler<'a, 'b> {
+impl<'a, 'b, 'r> FnCompiler<'a, 'b, 'r> {
     /// The unified qualified CALL (`layout::mk(3)`, `pkg::a::five()`,
     /// `a::c::Circle::area(..)`): `segs` is the receiver path, `name` the
     /// trailing member. The head names a child `mod` of the current

@@ -59,7 +59,7 @@ pub(crate) fn intrinsic_name(i: Intrinsic) -> &'static str {
     }
 }
 
-impl<'a, 'b> FnCompiler<'a, 'b> {
+impl<'a, 'b, 'r> FnCompiler<'a, 'b, 'r> {
     /// `x.wrapping_add(y)` — a numeric-method call on a primitive
     /// receiver (core's numeric-method table — the methods the
     /// primitive's own body spells).

@@ -85,7 +85,7 @@ impl Flow {
     }
 }
 
-impl<'a, 'b> FnCompiler<'a, 'b> {
+impl<'a, 'b, 'r> FnCompiler<'a, 'b, 'r> {
     /// The expression nesting depth's gate: `descend` before each
     /// nested expression's compile, `ascend` after — past the cap the
     /// walk diagnoses and refuses.

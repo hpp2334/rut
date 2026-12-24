@@ -169,11 +169,10 @@ impl Vm {
             .scalar_recv_ty(recv)
             .unwrap_or_else(|| self.effective_ty(self.reg(recv)));
         // the declared-fill law: every declared (type × interface) pair
-        // answers EVERY slot of that interface — link checks it at boot
-        let Some(fid) = self.code().program().vtables[ty.scope_id() as usize]
-            [ty.local_id() as usize][slot as usize]
-        else {
-            unreachable!("declared-fill law, link.rs:972")
+        // answers EVERY slot of that interface — the walk's finish
+        // (`Emitter::finish`) checks it
+        let Some(fid) = self.code().program().vtables[ty.as_bits() as usize][slot as usize] else {
+            unreachable!("declared-fill law, the walk (Emitter::finish)")
         };
         // an engine-backed thunk: a bodyless FuncCode whose
         // `host` names the registered body — the sleep future's

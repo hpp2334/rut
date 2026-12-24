@@ -86,7 +86,7 @@ impl Code {
     }
 
     pub(in crate::engine) fn data_ref_fields(&self, ty: TypeId) -> &[u16] {
-        &self.prog.data_ref_fields[ty.scope_id() as usize][ty.local_id() as usize]
+        &self.prog.data_ref_fields[ty.as_bits() as usize]
     }
 
     pub(in crate::engine) fn op_tags(&self, func: u32) -> *const u8 {
@@ -96,8 +96,7 @@ impl Code {
     pub(in crate::engine) fn yield_slot(&self, ty: TypeId) -> Option<u32> {
         self.prog
             .yield_slot
-            .get(ty.scope_id() as usize)
-            .and_then(|rows| rows.get(ty.local_id() as usize))
+            .get(ty.as_bits() as usize)
             .copied()
             .flatten()
     }

@@ -334,7 +334,7 @@ pub(crate) struct HostRowEntry {
 pub(crate) fn lay(
     pkg: &crate::session::Pkg,
     names: &mut rut_ir::Interner,
-    types: &mut Types<'_>,
+    types: &mut Types,
     build: &mut Build,
 ) -> TcResult<HostRows> {
     let (host_rows, host_diags) = collect(&pkg.files, &pkg.modules);
@@ -377,19 +377,14 @@ pub(crate) fn lay(
                                                               // parse — a lookup, never a second intern
         let leaf = crate::pkg::state::lookup_name(names, &row.name)
             .expect("a host row's fn name is a source identifier — the parse interned it");
-        let inst = Inst::plain(FnKey::HostThunk(rut_ir::Name::new(id, reg_name)));
-        let fresh = build.fid_of(&inst).is_none();
-        let name = crate::pkg::mono::inst_name(&inst);
+        let inst = Inst::plain(FnKey::HostThunk(rut_ir::Name::new(id, reg_name.clone())));
+        // the machine label: the thunk key's registration string (the
+        // host lay runs before a scope exists — the label needs no
+        // scope, the HostThunk key is its own spelling)
+        let name = format!("host@{}", reg_name);
+        // no body-index row: a host thunk keys by its registration
+        // string and is never referenced across a package (L4's clause)
         let fid = build.reserve(inst.clone(), &name);
-        if fresh {
-            build.ledger_fn(rut_ir::program::InstFn {
-                owner: pkg.spec.to_string().into(),
-                kind: rut_ir::program::InstFnKind::HostThunk {
-                    name: name.clone().into_boxed_str(),
-                },
-                fid,
-            });
-        }
         rows.push(HostRowEntry {
             row,
             sig,

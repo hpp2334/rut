@@ -85,19 +85,12 @@ fn generic_box_over_pointer_array_compiles() {
     assert_eq!(rows_named(&p, "Box<i32>"), 1);
 }
 
-/// The rows named `name` — the `(scope, block) → (local, row)` walk over
-/// the linked table (the id law: a row's id IS its
-/// `TypeId::pack(scope, local)` pair).
+/// The rows named `name` — the one table's row walk (the id law: a
+/// row's id IS its index, `rows[id.as_bits()]`).
 fn rows_named(p: &rut_ir::program::Program, name: &str) -> usize {
     p.types
-        .blocks
+        .rows
         .iter()
-        .flatten()
-        .map(|b| {
-            b.rows
-                .iter()
-                .filter(|row| row.name.text.as_ref() == name)
-                .count()
-        })
-        .sum()
+        .filter(|row| row.name.text.as_ref() == name)
+        .count()
 }

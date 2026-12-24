@@ -99,7 +99,7 @@ VTable := { exact type id, dispose trampoline, interface member slots }
   type's vtable fills every slot of every interface its declaration
   names. Fill ≡ declaration: the emitted `(type × interface)` pairs
   drive the fill, so a declared pair answers even when no site ever
-  boxes the value as that interface — and the linker refuses a
+  boxes the value as that interface — and the compiler refuses a
   declared pair whose row is unfilled, so dispatch and the declaration
   can never disagree.
 - Widening a composite to an interface `I` **reuses the same cell and

@@ -8,19 +8,14 @@ use std::collections::{HashMap, HashSet};
 use rut_ast::lexer::diag::Diag;
 use rut_ast::lexer::span::Span;
 use rut_ast::{Handle, ItemRef, UseNode};
-use rut_ir::ScopeId;
 
-use rut_ir::program::Program;
+use rut_ir::program::ModuleExports;
 
 use crate::filed::InFile;
 use crate::identity::Spec;
 use crate::module_tree::ModuleId;
-use crate::pkg::build::Build;
 use crate::pkg::scope::PkgScope;
-use crate::pkg::state::Types;
 use crate::session::{PackageTable, Pkg};
-
-use super::emit::UnitState;
 
 use super::walk::label_diags;
 
@@ -33,26 +28,18 @@ pub(crate) struct ProgramGraph<'a> {
 /// A package, before and after its compile — one state at a time; the
 /// second is never replaced.
 pub(crate) enum Node<'a> {
-    /// collected: its scope reserved, its sites read
+    /// collected: its sites read
     Collected(CollectedPkg<'a>),
-    /// compiled once: the parked name world, the program, the units
-    /// emitted beside it
+    /// compiled once: the parked name world and the export view it laid
     Compiled(Box<CompiledPkg<'a>>),
 }
 
-/// One compiled package.
+/// One compiled package: the parked name world (the ask's scope) and
+/// the export view its compile laid.
 pub(crate) struct CompiledPkg<'a> {
     pub(crate) pkg: &'a Pkg,
-    pub(crate) scope_id: ScopeId,
     pub(crate) scope: PkgScope<'a>,
-    pub(crate) program: Program,
-    /// the owner's live type tables, parked beside the scope for the
-    /// units emitted after it (`Types::for_unit` reads them)
-    pub(crate) parked: Types<'a>,
-    /// the owner's sink, parked for the host-row signatures a unit's
-    /// body reads
-    pub(crate) parked_build: Build<'a>,
-    pub(crate) units: Vec<UnitState<'a>>,
+    pub(crate) exports: ModuleExports,
 }
 
 impl<'a> Node<'a> {
@@ -64,12 +51,10 @@ impl<'a> Node<'a> {
     }
 }
 
-/// One package of the collected program: its loaded tree, its scope
-/// number (reserved when it was first reached), its `use` sites and the
-/// nodes it binds.
+/// One package of the collected program: its loaded tree, its `use`
+/// sites and the nodes it binds.
 pub(crate) struct CollectedPkg<'a> {
     pub(crate) pkg: &'a Pkg,
-    pub(crate) scope: ScopeId,
     pub(crate) uses: Vec<UseSite>,
     pub(crate) deps: Vec<usize>,
 }
@@ -116,7 +101,6 @@ impl<'a> ProgramGraph<'a> {
             nodes: Vec::new(),
             indices: HashMap::new(),
             visiting: HashSet::new(),
-            next_scope: 1,
         };
         for spec in roots {
             collector.collect_pkg(spec)?;
@@ -161,13 +145,6 @@ impl<'a> ProgramGraph<'a> {
     }
 
     /// Find the compiled package whose key is `spec`, with its node index.
-    pub(crate) fn find_compiled(&self, spec: &Spec) -> Option<(usize, &CompiledPkg<'a>)> {
-        self.nodes.iter().enumerate().find_map(|(i, n)| match n {
-            Some(Node::Compiled(c)) if c.pkg.spec == *spec => Some((i, c.as_ref())),
-            _ => None,
-        })
-    }
-
     pub(crate) fn take_compiled(&mut self, spec: &Spec) -> Option<(usize, CompiledPkg<'a>)> {
         let idx = self
             .nodes
@@ -182,30 +159,12 @@ impl<'a> ProgramGraph<'a> {
         }
     }
 
-    pub(crate) fn take_node(&mut self, idx: usize) -> Option<Node<'a>> {
-        self.nodes.get_mut(idx)?.take()
-    }
-
     pub(crate) fn put_node(&mut self, idx: usize, node: Node<'a>) {
         self.nodes[idx] = Some(node);
     }
 
     pub(crate) fn put_compiled(&mut self, idx: usize, pkg: CompiledPkg<'a>) {
         self.nodes[idx] = Some(Node::Compiled(Box::new(pkg)));
-    }
-
-    pub(crate) fn next_scope(&self) -> ScopeId {
-        let mut max = 0;
-        for n in self.nodes.iter().flatten() {
-            let scope = match n {
-                Node::Collected(c) => c.scope,
-                Node::Compiled(c) => c.scope_id,
-            };
-            if scope > max {
-                max = scope;
-            }
-        }
-        max + 1
     }
 }
 
@@ -215,7 +174,6 @@ struct Collector<'a> {
     nodes: Vec<CollectedPkg<'a>>,
     indices: HashMap<Spec, usize>,
     visiting: HashSet<Spec>,
-    next_scope: ScopeId,
 }
 
 impl<'a> Collector<'a> {
@@ -233,7 +191,6 @@ impl<'a> Collector<'a> {
             return Ok(idx);
         }
         let label = table.label(&spec).into_owned();
-        let scope = self.reserve_scope(&label)?;
         self.visiting.insert(spec.clone());
 
         let files = &pkg.files;
@@ -341,30 +298,10 @@ impl<'a> Collector<'a> {
         }
 
         let idx = self.nodes.len();
-        self.nodes.push(CollectedPkg {
-            pkg,
-            scope,
-            uses,
-            deps,
-        });
+        self.nodes.push(CollectedPkg { pkg, uses, deps });
         self.indices.insert(spec.clone(), idx);
         self.visiting.remove(&spec);
         Ok(idx)
-    }
-
-    fn reserve_scope(&mut self, label: &str) -> Result<ScopeId, Vec<Diag>> {
-        if u32::from(self.next_scope) >= rut_ir::id::MAX_SCOPE {
-            return Err(vec![Diag::new(
-                Span::new(0, 0),
-                format!(
-                    "the module graph exceeds the scope budget ({}) — `{label}` loads past it",
-                    rut_ir::id::MAX_SCOPE
-                ),
-            )]);
-        }
-        let scope = self.next_scope;
-        self.next_scope += 1;
-        Ok(scope)
     }
 }
 

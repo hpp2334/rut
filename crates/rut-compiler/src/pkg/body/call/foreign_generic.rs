@@ -5,7 +5,7 @@ use crate::pkg::body::*;
 use crate::pkg::state::TcResult;
 use std::collections::HashMap;
 
-impl<'a, 'b> FnCompiler<'a, 'b> {
+impl<'a, 'b, 'r> FnCompiler<'a, 'b, 'r> {
     /// A used GENERIC fn (`decode_json<i64>(s)`): the type arguments
     /// resolve from the site's explicit list, else unify structurally
     /// against the placeholder signature (`#T` leaves bind; wrappers
@@ -190,17 +190,10 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             .iter()
             .any(|&t| self.types.mentions_placeholder(t))
         {
-            crate::pkg::mono::mirror_inst(
-                self.pkg_scope,
-                self.module(),
-                self.types,
-                self.build,
-                crate::pkg::state::Inst {
-                    key: crate::pkg::state::FnKey::Free(gf.name.clone()),
-                    subst,
-                    iface_origins: vec![],
-                },
-            )
+            // a placeholder argument: the generic-body check's scratch
+            // world — a bodyless slot with no key at all; the check
+            // never runs this body and the scratch dies with it
+            self.build.reserve_scratch(gf.name.text.as_ref())
         } else {
             let inst = crate::graph::Instantiation {
                 owner: gf.owner.clone(),
@@ -209,8 +202,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                 methods: Vec::new(),
                 is_fn: true,
             };
-            let target = self.emit.emit(self.names, self.types, &inst)?;
-            crate::link::pack_fid(target.scope_id, target.fid)
+            self.emit.emit(self.names, self.types, self.build, &inst)?
         };
         let dst = if ret == TY_NIL {
             None
@@ -333,8 +325,8 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         member_span: ModuleFileSpan,
         as_value: bool,
     ) -> TcResult<MemberProj> {
-        let m = self.types.foreign_inherents()[ih].methods[midx].clone();
-        let (name, func, mgen) = (m.name, m.local, m.generics);
+        let m = self.pkg_scope.foreign_inherents()[ih].methods[midx].clone();
+        let (name, func, mgen) = (m.name, m.fid, m.generics);
         // the method's own binder ids (the subst vec's key half)
         // the method's own binders: spelled, or the law's fix
         let site_args = self.check_method_generics(&name.text, mgen.len(), member_generics)?;
@@ -382,6 +374,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         Ok(MemberProj {
             dname: dname.unwrap_or(name.id),
             mname: name.id,
+            mnode: None,
             subst: full,
             ptys,
             ret,

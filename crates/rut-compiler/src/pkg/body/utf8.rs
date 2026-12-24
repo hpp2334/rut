@@ -14,7 +14,7 @@
 
 use super::*;
 
-impl<'a, 'b> FnCompiler<'a, 'b> {
+impl<'a, 'b, 'r> FnCompiler<'a, 'b, 'r> {
     // ---- immediate/register helpers ----
 
     fn imm_i32(&mut self, v: i64, sp: ModuleFileSpan) -> u16 {

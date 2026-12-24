@@ -14,8 +14,39 @@ use std::path::{Path, PathBuf};
 
 /// The retired spellings, and the words that contain them. A raw
 /// case-insensitive substring check over the root spelling covers all
-/// of them — one hit is one drift.
-const RETIRED: [&str; 4] = ["mount", "mounted", "mounts", "mounting"];
+/// of them — one hit is one drift. `mirror_inst` is the mirror lane's
+/// word: a consumer asks the graph for a body and uses the fid it is
+/// answered — no mirror is reserved anywhere. The link's vocabulary is
+/// gone with the merge: the linker, the link path, the fn packing, the
+/// scope-numbered ids, the block placement, the unit tables, the
+/// spelling compare, the claim table. (`linked` is NOT retired: the
+/// living word's own spellings — `symlinked` in the loader's edge
+/// discovery, "stay linked" in the register capsules — contain it as a
+/// substring, and the vocabulary the merge retired is covered by
+/// `linker` and `link::`.)
+const RETIRED: [&str; 21] = [
+    "mount",
+    "mounted",
+    "mounts",
+    "mounting",
+    "mirror_inst",
+    "linker",
+    "link::",
+    "pack_fid",
+    "fid_scope",
+    "scope_id",
+    "scopeid",
+    "boot_scope",
+    "max_scope",
+    "take_in",
+    "use_block",
+    "place_blocks",
+    "new_module",
+    "spelling_same",
+    "claim_is_total",
+    "for_unit",
+    "type_blocks",
+];
 
 /// The files whose subject is the closure language feature — its
 /// captures, lambdas, `MakeClosure` op and the body-home inventory row.
@@ -23,7 +54,6 @@ const RETIRED: [&str; 4] = ["mount", "mounted", "mounts", "mounting"];
 /// package-set word.
 const CLOSURE_HOMES: [&str; 13] = [
     "src/dump.rs",
-    "src/link.rs",
     "src/pkg/body/asyncfn/block.rs",
     "src/pkg/body/capture.rs",
     "src/pkg/body/closure.rs",
@@ -34,6 +64,7 @@ const CLOSURE_HOMES: [&str; 13] = [
     "src/pkg/body/mod.rs",
     "src/pkg/body/opt/def_use.rs",
     "src/pkg/build.rs",
+    "src/pkg/sink.rs",
     "tests/body_home_gate.rs",
 ];
 

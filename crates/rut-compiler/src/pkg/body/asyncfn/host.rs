@@ -15,7 +15,7 @@ use super::*;
 /// a key in neither table (a minted WRAPPER, mostly) keeps the code
 /// its mint already wrote.
 pub(crate) fn compile_host_thunk<'a>(
-    build: &mut Build<'a>,
+    build: &mut Build<'a, '_>,
     fid: u32,
     thunk_name: rut_ir::Name,
 ) -> TcResult<()> {

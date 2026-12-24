@@ -3,7 +3,7 @@
 Compilation is AOT, in-process, and deterministic. There is no JIT and no
 deoptimization: whatever the checker proves is final, and the emitted
 bytecode is the whole story. The model around this stage — the
-deterministic reference, instantiation, and link — is
+deterministic reference, instantiation, and the one program — is
 [The compilation model](compilation-model.md).
 
 ```
@@ -12,17 +12,19 @@ source ─► lex/parse (rut-ast)                            [The frontend](fron
       ─► resolve + typecheck + compile bodies (rut-compiler/pkg/{declare,resolve,state,body})
       ─► optimize (fold, inline, CSE/LICM, peephole, SROA)
       ─► FuncCode — typed register bytecode       [Typed bytecode](typed-bytecode.md)
-      ─► link + flatten (rut-compiler/link)             [Loading](loading.md)
+      ─► the walk's finish — one finished Program [Loading](loading.md)
 ```
 
 The unit of compilation is the package: every package compiles once, as
-one ordered schedule over one name world (`PkgScope`), one type table
-(`Types`) and one emit sink (`Build`). A package's module files share
+one ordered schedule over its name world (`PkgScope`) and its emit
+handle (`Build`), borrowing the program's one type table (`Types`) and
+one code sink (`ProgramBuild`) — the walk owns the table and the sink
+and lends them to every compile. A package's module files share
 that compile. The graph collects the program once from its `use` heads
 (`ProgramGraph::collect`), gates every package's parse panel and use
 heads together, then compiles the packages in topological order; the
-walk's answer is `Graph`. A dependency's exports bind into each using
-package; nothing links until `Linker::link` finishes.
+walk's answer is the `Program`. A dependency's exports bind into each
+using package; the program is finished when the walk's `finish` runs.
 
 Every module's ordinary bodies and host rows compile in its package:
 a `host fn` row lays a bodyless thunk (its signature the boundary
@@ -40,13 +42,13 @@ exports like any other decl.
 | resolve | `rut-compiler/pkg/resolve` | paths → symbols | imports, `Self`, visibility, use-path routing |
 | typecheck + compile bodies | `rut-compiler/pkg/state` (`Types`), `pkg/body` (`FnCompiler`) | declarations → `FuncCode` | bidirectional inference fused with body compilation; one function at a time |
 | generic check | `rut-compiler/pkg/generic_check` | exported generic decls → diagnostics | each body checked once against `#<param>` placeholder rows; emits nothing |
-| instantiate | `rut-compiler/graph` (`Emitter`) | a consumer meeting a generic → body beside its owner | emitted once in the owner's name world, into the unit the graph keeps after the owner |
+| instantiate | `rut-compiler/graph` (`Emitter`) | a consumer meeting a generic → body beside its owner | emitted once in the owner's name world, over the program's one table |
 | optimize | `rut-compiler/pkg/body/opt` (`peephole`, `sroa`, …) | `FuncCode` → `FuncCode` | fixed pipeline, no flags |
-| link + flatten | `rut-compiler/link` | units → one `Program` | type-id rebase, interface-table merge |
 
 The middle stages are deliberately **one crate**: the package compile
-owns the name world, the type rows and the emit sink, and the graph
-hands it the graph capability (`Emitter`) for instantiations. Bodies
+owns the name world and its emit handle, and the graph
+hands it the graph capability (`Emitter`) for instantiations over the
+program's one table and sink. Bodies
 compile in two bands — published before the exports snapshot, private
 after it — and the exported generic bodies are checked once beside
 them. The fusion keeps instantiation admission exact — every
@@ -80,7 +82,7 @@ Name resolution walks the AST and binds every path to a symbol:
 
 Bidirectional inference: expected types flow down, literal types flow up.
 Every expression node is decorated with a type id (an index into the
-module's type table). Generic calls get their instantiation inferred or
+program's type table). Generic calls get their instantiation inferred or
 take it explicitly (`downcast<Point>(o)`).
 
 Laws enforced here:
@@ -92,7 +94,7 @@ Laws enforced here:
   nullable/plain compare is the demand-`!` error (spell `p! == t`).
 - **The type-question folds** — an `is_same_type<T, U>()` call with
   both arguments concrete folds to a constant (the same answer the
-  linked runtime compare would give); and when BOTH sides of an
+  runtime compare would give); and when BOTH sides of an
   `==`/`!=` are `__builtin_typeof` spellings, the comparison folds
   the same way: the if lowerings prune the dead arm, which then
   neither compiles nor typechecks — the closed-union generic's
@@ -136,22 +138,24 @@ emits nothing — no window, no rows, no stubs (so a body is never
 refused for an emission limit; nothing is emitted from the
 check). An instantiation is emitted beside its owner, where it is met:
 the moment a consumer's body meets `Pair<i64, str>::first`, the graph
-emits the body once, in the owner's name world, into the unit it keeps
-right after the owner — one row per `(owner, decl, canon(args))`
-program-wide. The owner's own row answers if it met the instantiation
-first; otherwise the unit lays it. A linked library's
+emits the body once, in the owner's name world, over the program's one
+table — one body per `(declaration, arguments)` program-wide. The
+first asker mints the row; a later asker is answered the first's. A
+dependency's
 `make() -> [i64]` and the consumer's own `[i64]` are one row, and the
 `Program` carries one copy of each instantiation's code. A type's
-identity is its id: an owned row crosses by address and an anonymous
-type row is re-minted at the crossing door.
+identity is its id: an id is the row's index in the program's one
+table, and an anonymous structural type is one row wherever it is
+spelled.
 
 There is no splice lane and no `inline` flag left: **every module
-links**. A struct's methods cross on the exports' inherent rows (the
+compiles into the one program**. A struct's methods cross on the
+exports' inherent rows (the
 ordinary call boundary — the `ink`-pattern packages over host rows
-compile like any other), and a generic export links owner-anchored,
-the way the section above describes. The swappable std packages
-(`ink`, `flow`, `json`, `strbuild`, `futures`, `http`,
-`sse`) are ordinary linked packages. See
+compile like any other), and a generic export instantiates
+owner-anchored, the way the section above describes. The swappable std
+packages (`ink`, `flow`, `json`, `strbuild`, `futures`, `http`,
+`sse`) are ordinary packages. See
 [Project structure and rut.jsonc](project-structure.md).
 
 ## The type lattice
@@ -194,7 +198,7 @@ A fixed pipeline with no flags:
    (`is_same_type` calls, folded `__builtin_typeof` comparisons),
    dead branches.
 2. **Inlining** — single-callee calls and small bodies (a callee op-count
-   budget). Cross-module inlining after linking is future work; binaries
+   budget). Cross-module inlining is future work; binaries
    carry no cross-function inlined code.
 3. **CSE / LICM** over pure operations — type-id loads, downcast checks,
    field loads on immutable records.
@@ -225,6 +229,7 @@ engine ABI). The full protocol lives in
 Same source + same dependency versions + same compiler version ⇒ the
 identical `Program` value, on any machine, any day. Every stage's
 ordering is fixed, and the graph compiles dependencies in a fixed
-post-order before flattening. This is what makes packed source zips
+post-order before the walk's finish lays the program. This is what
+makes packed source zips
 pin-stable and trace restoration by recompilation possible
 ([Diagnostics, traces, and symbolication](diagnostics.md)).

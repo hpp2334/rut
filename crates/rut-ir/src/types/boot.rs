@@ -1,7 +1,6 @@
 use super::kind::{RutType, TyKind};
 use super::prim::{PrimTy, TypeId};
-use super::table::{Block, TypeTable, BOOT_LEN};
-use crate::id::{ScopeId, BOOT_SCOPE};
+use super::table::{TypeTable, BOOT_LEN};
 use crate::sym::{self, IdentId, Name};
 
 pub const TY_NIL: TypeId = TypeId(0);
@@ -49,31 +48,13 @@ pub const TY_OPT_F64: TypeId = TypeId(28);
 pub const TY_OPT_BOOL: TypeId = TypeId(29);
 
 impl TypeTable {
-    /// The boot table: block 0 (the shared boot rows, positional ids
-    /// — rows append, `BOOT_LEN` is the count), scope BOOT_SCOPE, no
-    /// own block — a host/bootstrap lane that never interns module
-    /// rows.
+    /// The boot table: the shared boot rows, positional ids — rows
+    /// append, `BOOT_LEN` is the count — and nothing else. The ONE
+    /// constructor of [`TypeTable`]: a program's table is born with
+    /// these rows and grows only by push/intern, each new id final at
+    /// the mint.
     pub fn boot() -> TypeTable {
-        TypeTable {
-            blocks: vec![Some(Block { rows: boot_rows() })],
-            scope: BOOT_SCOPE,
-        }
-    }
-
-    /// A compiler module's table: the boot block plus an empty own block
-    /// at `scope` — every own intern appends there and spells
-    /// `TypeId::pack(scope, local)`.
-    pub fn new_module(scope: ScopeId) -> TypeTable {
-        let mut t = Self::boot();
-        if scope != BOOT_SCOPE {
-            let need = scope as usize + 1;
-            if t.blocks.len() < need {
-                t.blocks.resize_with(need, || None);
-            }
-            t.blocks[scope as usize] = Some(Block { rows: Vec::new() });
-        }
-        t.scope = scope;
-        t
+        TypeTable { rows: boot_rows() }
     }
 }
 

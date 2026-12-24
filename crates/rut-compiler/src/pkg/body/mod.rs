@@ -59,7 +59,7 @@ use fn_scope::FnScope;
 pub(crate) use tyenv::LambdaSig;
 use tyenv::{TyEnv, TyEnvIn};
 
-pub(crate) struct FnCompiler<'a, 'b> {
+pub(crate) struct FnCompiler<'a, 'b, 'r> {
     /// the binding table: the scope stack of locals — level 0 of the
     /// scope chain, sealed in `body/fn_scope.rs`
     fn_scope: FnScope,
@@ -71,11 +71,12 @@ pub(crate) struct FnCompiler<'a, 'b> {
     pkg_scope: &'b PkgScope<'a>,
     /// the type rows: identity, layout, instantiations — they grow
     /// while bodies compile
-    types: &'b mut Types<'a>,
+    types: &'b mut Types,
     /// the emit sink: the code, the diagnostics, the instantiation
     /// slots and queue, the ledgers, the lambda tables —
-    /// appended through `pkg::build`'s doors
-    build: &'b mut Build<'a>,
+    /// appended through `pkg::build`'s doors onto the program it
+    /// borrows (`pkg/sink.rs`)
+    build: &'b mut Build<'a, 'r>,
     /// the session's name table — a parameter of every door that
     /// interns or looks a name up (two compiles intern at once)
     names: &'b mut Interner,
@@ -107,7 +108,7 @@ pub(crate) struct FnCompiler<'a, 'b> {
     flow: Flow,
 }
 
-impl<'a, 'b> FnCompiler<'a, 'b> {
+impl<'a, 'b, 'r> FnCompiler<'a, 'b, 'r> {
     /// A body compiler over the package scope, type rows and build sink:
     /// the environment of the
     /// body about to compile, its weave (plain bodies pass
@@ -116,15 +117,15 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
     #[allow(clippy::too_many_arguments)]
     pub(crate) fn new(
         pkg_scope: &'b PkgScope<'a>,
-        types: &'b mut Types<'a>,
-        build: &'b mut Build<'a>,
+        types: &'b mut Types,
+        build: &'b mut Build<'a, 'r>,
         names: &'b mut Interner,
         emit: &'b mut Emitter<'a>,
         env: TyEnv,
         weave: Weave,
         at: ModuleFileSpan,
         m: ModuleId,
-    ) -> FnCompiler<'a, 'b> {
+    ) -> FnCompiler<'a, 'b, 'r> {
         FnCompiler {
             fn_scope: FnScope::new(),
             pkg_scope,

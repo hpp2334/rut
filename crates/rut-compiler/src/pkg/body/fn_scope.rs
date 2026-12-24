@@ -233,7 +233,7 @@ impl FnScope {
     }
 }
 
-impl<'a, 'b> FnCompiler<'a, 'b> {
+impl<'a, 'b, 'r> FnCompiler<'a, 'b, 'r> {
     /// Bind a local, mirroring it into the async frame cell when the
     /// async weave is active: the binding takes the next
     /// frame field and a `SetF` lands the value. Every body binding

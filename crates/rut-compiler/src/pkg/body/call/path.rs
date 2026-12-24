@@ -4,7 +4,7 @@ use crate::pkg::body::*;
 use crate::pkg::state::TcResult;
 use rut_ir::sym;
 
-impl<'a, 'b> FnCompiler<'a, 'b> {
+impl<'a, 'b, 'r> FnCompiler<'a, 'b, 'r> {
     /// The static type question's call-site fold (`builtin::ty::is_same_type`):
     /// both type arguments concrete → the call IS the answer — one
     /// `ConstRaw` of `same_ty`, the pruning tail re-marked (the if

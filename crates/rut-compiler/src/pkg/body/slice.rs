@@ -44,7 +44,7 @@ impl SliceInfo {
     }
 }
 
-impl<'a, 'b> FnCompiler<'a, 'b> {
+impl<'a, 'b, 'r> FnCompiler<'a, 'b, 'r> {
     /// Resolve the `Iter` impl for `ty`, if any.
     pub(crate) fn slice_info(&mut self, ty: TypeId) -> Option<SliceInfo> {
         match self.types.table().kind(ty).clone() {

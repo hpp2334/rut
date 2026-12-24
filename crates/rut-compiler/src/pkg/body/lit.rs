@@ -26,7 +26,7 @@ fn is_zero_fill(ast: &rut_ast::Ast, e: ExprRef) -> bool {
     }
 }
 
-impl<'a, 'b> FnCompiler<'a, 'b> {
+impl<'a, 'b, 'r> FnCompiler<'a, 'b, 'r> {
     pub(crate) fn compile_array_lit(
         &mut self,
         elems: Vec<ExprRef>,
@@ -318,13 +318,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             Lit::Str(s) | Lit::RawStr(s) => {
                 let k = self.konst(ConstVal::Str(s));
                 let reg = self.new_reg(TY_STR);
-                self.emit(
-                    Op::Const {
-                        dst: reg,
-                        k: k as u32,
-                    },
-                    sp,
-                );
+                self.emit(Op::Const { dst: reg, k }, sp);
                 Ok((TY_STR, reg))
             }
             Lit::Bool(b) => {

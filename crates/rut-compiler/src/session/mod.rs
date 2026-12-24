@@ -59,7 +59,6 @@ use std::borrow::Cow;
 use std::collections::BTreeMap;
 
 use rut_ast::lexer::diag::Diag;
-use rut_ast::lexer::span::Span;
 use rut_ir::sym;
 use rut_ir::Interner;
 
@@ -342,41 +341,14 @@ impl Compiler {
         self.table.rows.keys()
     }
 
-    /// Compile `root` and its transitive uses. The stages borrow the
+    /// Compile `root` and its transitive uses. The walk borrows the
     /// session's name table: it is lent to each stage as `&mut`, so a
-    /// later compile (or load) sees every id.
+    /// later compile (or load) sees every id. The walk's answer is the
+    /// program — one table, ids final at their mint — or the
+    /// diagnostics that stopped it.
     pub fn compile(&mut self, root: &Spec) -> GraphOutput {
-        let graph = {
-            let Self { table, names } = self;
-            crate::graph::compile_pkgs(table, root, names)
-        };
-        let diags = graph.diags.clone();
-        if !diags.is_empty() || !graph.has(root) {
-            return GraphOutput {
-                diags,
-                program: None,
-            };
-        }
-        match crate::link::Linker::link(graph.into_programs()) {
-            Ok(mut p) => {
-                // the rendered trace label is the USER's program (the entry
-                // package), never the first post-order dependency (which is
-                // the engine's `builtin` pkg in every world)
-                p.name = self.table.label(root).into_owned();
-                GraphOutput {
-                    diags,
-                    program: Some(p),
-                }
-            }
-            Err(e) => {
-                let mut diags = diags;
-                diags.push(Diag::new(Span::new(0, 0), format!("link: {e}")));
-                GraphOutput {
-                    diags,
-                    program: None,
-                }
-            }
-        }
+        let Self { table, names } = self;
+        crate::graph::compile_pkgs(table, root, names)
     }
 
     /// One loaded package's derived host rows (the demand side's

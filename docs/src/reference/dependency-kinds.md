@@ -187,7 +187,8 @@ All loader-owned; the run stays I/O-free.
    Offering a package to someone else's program
    (`rut_native::dir_pkgs`, or `.pkg(..)` by hand) is the same law:
    it walks no dev-deps.
-3. **Compile.** Every mounted module links — sources compile in
+3. **Compile.** Every mounted module compiles into the one program —
+   sources compile in
    dependency post-order, and the walk's yield is the whole program.
    There is no presence-gated append and no splice lane: nothing
    changes shape after the walk.

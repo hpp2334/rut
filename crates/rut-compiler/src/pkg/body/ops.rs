@@ -5,7 +5,7 @@
 use super::*;
 use crate::pkg::state::TcResult;
 
-impl<'a, 'b> FnCompiler<'a, 'b> {
+impl<'a, 'b, 'r> FnCompiler<'a, 'b, 'r> {
     /// `a == b` / `a != b` for two `?U` registers — the optional compare:
     /// nil equals only nil; two present values compare by `U`'s law. One
     /// optional layer is one `OptCmp`; a `??V` chain composes in

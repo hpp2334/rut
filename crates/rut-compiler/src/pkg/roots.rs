@@ -9,7 +9,7 @@
 use rut_ast::Vis;
 use rut_ir::types::TyKind;
 
-use crate::filed::InFile;
+use crate::filed::{InFile, InPkg};
 use crate::graph::Emitter;
 use crate::pkg::build::Build;
 use crate::pkg::scope::PkgScope;
@@ -25,21 +25,23 @@ use std::collections::HashSet;
 /// placeholder substitution per decl and compiles the body once.
 /// `slot` is the DECLARATION's own AST slot — the parameter rows are
 /// asked of it (Law 5's parameter clause), so the check's substitution
-/// spells the very rows the export row does.
+/// spells the very rows the export row does. `node`/`mnode` carry the
+/// declaration itself, FILED — the body key names the declaration
+/// (L7), so the check's roots key by the node in hand.
 pub(crate) enum TemplateDecl {
     Free {
-        slot: InFile<AnyHandle>,
-        name: rut_ir::Name,
+        slot: InPkg<AnyHandle>,
+        node: InFile<Handle<rut_ast::FnNode>>,
         generics: Vec<rut_ir::Name>,
     },
     Method {
         /// the STRUCT's declaration slot — its own parameters key here
         /// (the rows the template's fields and the export row spell)
-        struct_slot: InFile<AnyHandle>,
+        struct_slot: InPkg<AnyHandle>,
         /// the METHOD's declaration slot — its own generics key here
-        slot: InFile<AnyHandle>,
-        data: rut_ir::Name,
-        name: rut_ir::Name,
+        slot: InPkg<AnyHandle>,
+        /// the method's decl node, FILED — the body key's half
+        mnode: InFile<Handle<rut_ast::MethodDeclNode>>,
         generics: Vec<rut_ir::Name>,
         /// how many of `generics` head the STRUCT (they key under
         /// `struct_slot`; the tail keys under `slot`)
@@ -64,8 +66,8 @@ fn exported_fn(scope: &PkgScope, node: InFile<Handle<rut_ast::FnNode>>) -> bool 
 pub(crate) fn published(scope: &PkgScope) -> Vec<Inst> {
     let mut roots: Vec<Inst> = Vec::new();
     for name in scope.offers() {
-        if scope.fn_decl(name.id).is_some() {
-            roots.push(Inst::plain(FnKey::Free(name.clone())));
+        if let Some(node) = scope.fn_decl(name.id) {
+            roots.push(Inst::plain(FnKey::Free(scope.in_pkg(node))));
         }
     }
     // library surface: every non-generic `pub fn` is usable, so its body
@@ -74,7 +76,7 @@ pub(crate) fn published(scope: &PkgScope) -> Vec<Inst> {
     // before the final drain) — the pre-snapshot root set stays exactly
     // what the published envelopes were packed with, so every id a
     // consumer may already have bound keeps its local.
-    for (name, node) in scope.fn_nodes_iter() {
+    for (_name, node) in scope.fn_nodes_iter() {
         if !exported_fn(scope, node) {
             continue;
         }
@@ -87,7 +89,7 @@ pub(crate) fn published(scope: &PkgScope) -> Vec<Inst> {
         // an uncalled export must cross exactly like a called one.
         // GENERIC async fns skipped above stay uncrossed (the weave
         // refuses generics; the use line speaks the gap).
-        roots.push(Inst::plain(FnKey::Free(name.clone())));
+        roots.push(Inst::plain(FnKey::Free(scope.in_pkg(node))));
     }
     // library surface, struct half: every
     // non-generic data's pub methods are callable from a
@@ -103,16 +105,13 @@ pub(crate) fn published(scope: &PkgScope) -> Vec<Inst> {
         if !d.generics.is_empty() {
             continue;
         }
-        for (mname, mnode) in &d.methods {
+        for (_mname, mnode) in &d.methods {
             let md = mnode.get(scope.files());
             let exported = md.vis() == Some(Vis::Pub);
             if !exported || !md.generics.is_empty() {
                 continue;
             }
-            roots.push(Inst::plain(FnKey::Method {
-                data: d.name.clone(),
-                name: mname.clone(),
-            }));
+            roots.push(Inst::plain(FnKey::Method(scope.in_pkg(*mnode))));
         }
     }
     roots
@@ -155,7 +154,7 @@ pub(crate) fn private(
     let mut late_roots: Vec<Inst> = Vec::new();
     let nodes: Vec<(rut_ir::Name, InFile<Handle<rut_ast::FnNode>>)> =
         scope.fn_nodes_iter().collect();
-    for (name, node) in nodes {
+    for (_name, node) in nodes {
         if exported_fn(scope, node) {
             continue;
         }
@@ -184,23 +183,20 @@ pub(crate) fn private(
         if boxed {
             continue;
         }
-        late_roots.push(Inst::plain(FnKey::Free(name.clone())));
+        late_roots.push(Inst::plain(FnKey::Free(scope.in_pkg(node))));
     }
     let datas: Vec<_> = scope.datas_iter().collect();
-    for (dname, d) in datas {
+    for (_dname, d) in datas {
         if !d.generics.is_empty() {
             continue;
         }
-        for (mname, mnode) in &d.methods {
+        for (_mname, mnode) in &d.methods {
             let md = mnode.get(scope.files());
             let exported = md.vis() == Some(Vis::Pub);
             if exported || !md.generics.is_empty() {
                 continue;
             }
-            late_roots.push(Inst::plain(FnKey::Method {
-                data: scope.any_label(types, dname),
-                name: mname.clone(),
-            }));
+            late_roots.push(Inst::plain(FnKey::Method(scope.in_pkg(*mnode))));
         }
     }
     late_roots
@@ -227,16 +223,16 @@ pub(crate) fn templates(
         if enumerated.contains(&g.name.id) {
             continue;
         }
-        if let Some((local_name, node)) = scope.fn_decl_at_path(g.name.id, &g.module) {
+        if let Some((_, node)) = scope.fn_decl_at_path(g.name.id, &g.module) {
             decls.push(TemplateDecl::Free {
-                slot: node.map(|h| h.any()),
-                name: local_name,
+                slot: scope.in_pkg(node.map(|h| h.any())),
+                node,
                 generics: g.params.clone(),
             });
         }
     }
     for (_dname, d) in scope.datas_iter() {
-        for (mname, mnode) in &d.methods {
+        for (_mname, mnode) in &d.methods {
             let md = mnode.get(scope.files());
             if md.vis() != Some(Vis::Pub) || md.is_async() {
                 continue;
@@ -248,10 +244,9 @@ pub(crate) fn templates(
             let mut generics = d.generics.clone();
             generics.extend(md.generics.iter().map(|g| scope.ir_name(mnode.file, *g)));
             decls.push(TemplateDecl::Method {
-                struct_slot: d.node.map(|r| r.any()),
-                slot: mnode.map(|h| h.any()),
-                data: d.name.clone(),
-                name: mname.clone(),
+                struct_slot: scope.in_pkg(d.node.map(|r| r.any())),
+                slot: scope.in_pkg(mnode.map(|h| h.any())),
+                mnode: *mnode,
                 generics,
                 struct_generics,
             });

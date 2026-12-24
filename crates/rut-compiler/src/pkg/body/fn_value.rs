@@ -3,7 +3,7 @@
 use super::*;
 use crate::pkg::state::TypeComposing;
 
-impl<'a, 'b> FnCompiler<'a, 'b> {
+impl<'a, 'b, 'r> FnCompiler<'a, 'b, 'r> {
     /// The qualified VALUE path (`layout::LIMIT`, `mod::Color::Red`):
     /// the head names a child `mod` of the current module or of an
     /// ancestor; further segments walk child mods until one names an
@@ -383,11 +383,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             (ptys, ret_ty)
         });
         let inst = crate::pkg::state::Inst {
-            key: crate::pkg::state::FnKey::Free(
-                self.pkg_scope
-                    .fn_label(name)
-                    .unwrap_or_else(|| rut_ir::Name::new(name, "")),
-            ),
+            key: crate::pkg::state::FnKey::Free(self.pkg_scope.in_pkg(fnode)),
             subst: vec![],
             iface_origins: vec![],
         };

@@ -50,7 +50,7 @@ Consumers reach such a package the ordinary ways:
   hand lanes beside it
   ([embedding and native modules](embedding.md)).
 
-The rows compile in the owning package's own units, like every other
+The rows compile in the owning package's own compile, like every other
 decl it owns: each row lays one bodyless thunk whose registration name
 is the path-qualified `pkg::path::name`, and a `pub` row joins the
 package's exports (the spelled visibility gates the export exactly as
@@ -79,7 +79,7 @@ host async fn name(params) -> T;      // the async twin — a five-row family
 // builtin's source only — the engine surface
 intrinsic fn panic(msg: str) -> nil;  // compiler-lowered; no body
 intrinsic primitive str {             // a top-level item; no visibility, and
-    fn len(self) -> i32;              // the name binds in every unit
+    fn len(self) -> i32;              // the name binds in every package
     fn join(parts: [str]) -> str;     // a type-method (no `self`)
 }
 ```

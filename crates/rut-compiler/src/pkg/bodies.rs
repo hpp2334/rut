@@ -20,8 +20,8 @@ pub(crate) fn run<'a>(
     scope: &PkgScope<'a>,
     names: &mut Interner,
     emit: &mut Emitter<'a>,
-    types: &mut Types<'a>,
-    build: &mut Build<'a>,
+    types: &mut Types,
+    build: &mut Build<'a, '_>,
     roots: Vec<Inst>,
 ) -> TcResult<()> {
     for root in roots {

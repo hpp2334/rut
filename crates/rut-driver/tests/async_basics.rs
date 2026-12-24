@@ -486,7 +486,7 @@ offer fn main() -> nil {
     }
     // the cx record is gone: no type row names `RunContext` bare or as
     // a `::`-tail
-    for t in p.types.blocks.iter().flatten().flat_map(|b| b.rows.iter()) {
+    for t in p.types.rows.iter() {
         let n = t.name.text.as_ref();
         assert!(
             n != "RunContext" && !n.ends_with("::RunContext"),
@@ -700,7 +700,7 @@ offer fn main() -> nil {
         })
         .expect("the wrapper mints the kit's frame");
     assert!(
-        flat.vtables[frame_row.scope_id() as usize][frame_row.local_id() as usize]
+        flat.vtables[frame_row.as_bits() as usize]
             .iter()
             .any(|f| f.is_some()),
         "the driven half fills the kit frame's yield slot"

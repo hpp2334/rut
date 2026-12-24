@@ -17,7 +17,8 @@
 //! - a consumer's `t.len()` lowers to `GetF 0` + the engine's
 //!   `builtin::trace_len` host row (the one-home lowering law);
 //! - a source literal of the intrinsic type is refused everywhere;
-//! - the export row carries the `Intrinsic` linkage (v36);
+//! - an intrinsic row binds and lowers (the old export row's
+//!   `Intrinsic` linkage flag, asserted through its behavior);
 
 use rut_compiler::{Compiler, Manifest, ModuleSource, Spec, StagedPkg};
 use rut_ir::ops::Op;
@@ -86,10 +87,8 @@ fn the_compiled_intrinsic_type_carries_one_private_opaque_slot() {
     let p = builtin_program();
     let row = p
         .types
-        .blocks
+        .rows
         .iter()
-        .flatten()
-        .flat_map(|b| b.rows.iter())
         .find(|row| row.name.text.as_ref() == "StackTrace")
         .expect("the compiled StackTrace row");
     let TyKind::Struct { fields } = &row.kind else {
@@ -162,13 +161,53 @@ fn a_source_literal_of_an_intrinsic_type_is_refused() {
 }
 
 #[test]
-fn the_exports_linkage_flag_rides_the_program() {
-    let p = builtin_program();
-    let row = p
-        .exports
-        .type_exports
+fn an_intrinsic_row_binds_and_lowers() {
+    // the export row's Intrinsic linkage flag died with the exports'
+    // read — its law is asserted through the behavior the flag stood
+    // for: a consumer's `use builtin::{ StackTrace }` binds the row
+    // (it is in the one table, typed as declared) and the member call
+    // lowers to the engine's host row.
+    let out = compiled(CONSUMER);
+    assert!(
+        out.diags.is_empty(),
+        "the consumer compiles clean: {:?}",
+        out.diags.iter().map(|d| &d.msg).collect::<Vec<_>>()
+    );
+    let p = out.program.expect("linked program");
+    let stack_trace = p
+        .types
+        .rows
         .iter()
-        .find(|t| t.name.text.as_ref() == "StackTrace")
-        .expect("the StackTrace export row");
-    assert_eq!(row.linkage, rut_ir::program::Linkage::Intrinsic);
+        .find(|row| row.name.text.as_ref() == "StackTrace")
+        .expect("the intrinsic row binds: StackTrace is in the table");
+    let TyKind::Struct { fields } = &stack_trace.kind else {
+        panic!("StackTrace is a data row: {:?}", stack_trace.kind);
+    };
+    assert_eq!(fields.len(), 1, "the declared hidden-slot shape");
+    let probe = p
+        .funcs
+        .iter()
+        .find(|f| f.name.as_ref() == "probe")
+        .expect("the consumer's probe compiled");
+    assert!(
+        probe
+            .code
+            .iter()
+            .any(|op| matches!(op, Op::GetF { field: 0, .. })),
+        "the intrinsic member lowers to the engine's slot read: {:?}",
+        probe.code
+    );
+    assert!(
+        probe.code.iter().any(|op| {
+            let Op::Call { func, .. } = op else {
+                return false;
+            };
+            p.funcs
+                .get(*func as usize)
+                .and_then(|f| f.host.as_ref())
+                .is_some_and(|id| id.as_ref() == "builtin::trace_len")
+        }),
+        "the member call lowers to the engine's host row: {:?}",
+        probe.code
+    );
 }

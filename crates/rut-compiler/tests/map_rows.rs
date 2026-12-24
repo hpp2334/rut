@@ -53,24 +53,21 @@ fn map_shapes_intern_to_one_structural_row() {
 
     let mut str_i32 = Vec::new();
     let mut bytes_opt_i32 = Vec::new();
-    for (s, block) in prog.types.blocks.iter().enumerate() {
-        let Some(block) = block else { continue };
-        for (l, row) in block.rows.iter().enumerate() {
-            let TyKind::Map { key, val } = &row.kind else {
-                continue;
-            };
-            let id = TypeId::pack(s as u16, l as u32);
-            if *key == TY_STR && *val == TY_I32 {
-                str_i32.push(id);
-            }
-            if *key == TY_BYTES
-                && matches!(
-                    prog.types.kind(*val),
-                    TyKind::Opt { elem } if *elem == TY_I32
-                )
-            {
-                bytes_opt_i32.push(id);
-            }
+    for (i, row) in prog.types.rows.iter().enumerate() {
+        let TyKind::Map { key, val } = &row.kind else {
+            continue;
+        };
+        let id = TypeId::from_bits(i as u32);
+        if *key == TY_STR && *val == TY_I32 {
+            str_i32.push(id);
+        }
+        if *key == TY_BYTES
+            && matches!(
+                prog.types.kind(*val),
+                TyKind::Opt { elem } if *elem == TY_I32
+            )
+        {
+            bytes_opt_i32.push(id);
         }
     }
     assert_eq!(

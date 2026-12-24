@@ -3,7 +3,7 @@
 use super::*;
 use crate::pkg::state::TypeComposing;
 
-impl<'a, 'b> FnCompiler<'a, 'b> {
+impl<'a, 'b, 'r> FnCompiler<'a, 'b, 'r> {
     pub(crate) fn compile_record_lit(
         &mut self,
         ty: TyRef,

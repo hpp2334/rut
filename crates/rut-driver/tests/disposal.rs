@@ -192,18 +192,13 @@ offer fn main() -> i32 { let a = A { n: 9 }; return 0; }
     assert!(out.diags.is_empty(), "diags: {:?}", out.diags);
     let prog = out.program.as_ref().expect("linked program");
     // exactly one disposal row: the `dispose` func id for A — not a boot
-    // type, not a fn-less shell. The rows ride the block shape
-    // (scope → type), so the walk is `(scope, block) → (local, row)`
-    // and the id is the `TypeId::pack(scope, local)` pair.
+    // type, not a fn-less shell. The rows ride the one table (type →
+    // fid), so the walk is the flat index and the id is the row index.
     let rows: Vec<(rut_ir::types::TypeId, u32)> = prog
         .disposal_impls
         .iter()
         .enumerate()
-        .flat_map(|(s, row)| {
-            row.iter().enumerate().filter_map(move |(l, f)| {
-                f.map(|f| (rut_ir::types::TypeId::pack(s as u16, l as u32), f))
-            })
-        })
+        .filter_map(|(t, f)| f.map(|f| (rut_ir::types::TypeId::from_bits(t as u32), f)))
         .collect();
     assert_eq!(rows.len(), 1, "one row: {:?}", rows);
     let (ty, fid) = rows[0];
@@ -214,19 +209,12 @@ offer fn main() -> i32 { let a = A { n: 9 }; return 0; }
         "the marked member's inst: {fname}"
     );
     assert!(
-        ty.scope_id() != rut_ir::id::BOOT_SCOPE,
+        ty.as_bits() >= rut_ir::types::BOOT_LEN,
         "a user type, not a boot id"
     );
-    // the linked program keeps the row and the VM releases cleanly
+    // the program keeps the row and the VM releases cleanly
     let flat = prog.clone();
-    assert!(
-        flat.disposal_impls
-            .iter()
-            .flatten()
-            .filter(|f| f.is_some())
-            .count()
-            >= 1
-    );
+    assert!(flat.disposal_impls.iter().filter(|f| f.is_some()).count() >= 1);
 }
 
 /// Import gating (core's `pub` surface): `DisposalContext`

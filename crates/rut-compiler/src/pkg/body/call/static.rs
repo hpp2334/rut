@@ -28,7 +28,7 @@ pub(crate) enum ResolvedHead {
     Nothing,
 }
 
-impl<'a, 'b> FnCompiler<'a, 'b> {
+impl<'a, 'b, 'r> FnCompiler<'a, 'b, 'r> {
     #[allow(clippy::too_many_arguments)] // the arity IS the pass's shape — plumbing, not an API to nest
     pub(crate) fn compile_static_call(
         &mut self,
@@ -716,12 +716,12 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         // owner's unit compiles. (Generic structs ride `foreign_types`
         // too — the template row — so the generic arm answers first.)
         if let Some(ih) = self
-            .types
+            .pkg_scope
             .foreign_inherents()
             .iter()
             .position(|x| x.target == g.template)
         {
-            if let Some(midx) = self.types.foreign_inherents()[ih]
+            if let Some(midx) = self.pkg_scope.foreign_inherents()[ih]
                 .methods
                 .iter()
                 .position(|m| m.name.id == member)
@@ -750,7 +750,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                     // `T := i32`): compile once here, then reuse
                     // the registers in the call's tail
                     let names = g.params.clone();
-                    let row_params = self.types.foreign_inherents()[ih].methods[midx]
+                    let row_params = self.pkg_scope.foreign_inherents()[ih].methods[midx]
                         .params
                         .clone();
                     if args.len() != row_params.len() {
@@ -854,12 +854,12 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         mtext: &str,
     ) -> TcResult<TypeId> {
         if let Some(ih) = self
-            .types
+            .pkg_scope
             .foreign_inherents()
             .iter()
             .position(|x| x.target == t)
         {
-            if let Some(midx) = self.types.foreign_inherents()[ih]
+            if let Some(midx) = self.pkg_scope.foreign_inherents()[ih]
                 .methods
                 .iter()
                 .position(|m| m.name.id == member)

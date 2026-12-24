@@ -1,4 +1,4 @@
-use rut_ir::{sym::Interner, types::*, Name};
+use rut_ir::{sym, sym::Interner, types::*, Name};
 
 /// The poison row's boot facts: the id, the kind, the name, and the
 /// boot-block position (boot ids are positional — rows append, and
@@ -18,10 +18,8 @@ fn boot_table_carries_the_err_row_then_the_opt_lanes() {
     assert_eq!(t.kind(TY_OPT_U8), &TyKind::Opt { elem: TY_U8 });
     assert_eq!(t.kind(TY_OPT_I32), &TyKind::Opt { elem: TY_I32 });
     assert_eq!(t.kind(TY_OPT_BOOL), &TyKind::Opt { elem: TY_BOOL });
-    // boot is block 0, mounted under the boot scope, and carries
-    // exactly `BOOT_LEN` rows
-    let block = t.blocks[0].as_ref().expect("boot block mounted");
-    assert_eq!(block.rows.len() as u32, BOOT_LEN);
+    // boot is the table's prefix, and carries exactly `BOOT_LEN` rows
+    assert_eq!(t.rows.len() as u32, BOOT_LEN);
 }
 
 /// The one-lane table: `opt_row` is the ONE home of "`?elem`'s boot
@@ -39,10 +37,7 @@ fn opt_row_answers_the_one_lane_table() {
         assert_eq!(t.kind(row), &TyKind::Opt { elem });
     }
     // the boot table carries exactly `BOOT_LEN` rows
-    assert_eq!(
-        t.blocks[0].as_ref().expect("boot block mounted").rows.len() as u32,
-        BOOT_LEN
-    );
+    assert_eq!(t.rows.len() as u32, BOOT_LEN);
 }
 
 /// The eleven appended lanes at their boot positions, each the boot
@@ -115,7 +110,7 @@ fn elem_of_is_the_array_side_twin_of_repr_of() {
     );
 
     let mut names = Interner::new();
-    let mut types = TypeTable::new_module(1);
+    let mut types = TypeTable::boot();
     let opt_i64 = types.intern(RutType {
         name: Name::new(names.intern("?i64"), "?i64"),
         inst: None,
@@ -143,129 +138,37 @@ fn the_reprs_spell_names() {
     assert_eq!(ElemRepr::OptRaw(PrimTy::U8).to_string(), "raw(u8)");
 }
 
-/// One block per scope: an export record that re-ships a
-/// dependency's block never displaces the copy an earlier export
-/// record registered.
-/// Three registrations of scope 2 used to leave two stale copies in
-/// the table, and the middle one — sitting right above scope 3's
-/// own block — still read as "registered", so a structural spelling
-/// of one of its rows came back spelled through scope 3. Link maps
-/// such an id past scope 3's real block.
+/// `intern` dedups over the one table on the structural key
+/// `(name.id, inst, kind)`: an equal row answers the first one's id,
+/// a `push` is always fresh — and the first minted row lands right
+/// after the boot prefix (the id is final at its mint).
 #[test]
-fn use_block_registers_one_block_per_scope() {
-    fn row(names: &mut Interner, n: &str) -> RutType {
+fn intern_dedups_over_the_one_table() {
+    fn row(name: Name) -> RutType {
         RutType {
-            name: Name::new(names.intern(n), n),
+            name,
             inst: None,
-            kind: TyKind::Opt { elem: TY_U64 },
+            kind: TyKind::Struct {
+                fields: vec![FieldInfo {
+                    name: Name::new(sym::TUPLE, "0"),
+                    ty: TY_I32,
+                    vis: FieldVis::Pub,
+                    is_const: false,
+                }],
+            },
         }
     }
-    let mut names = Interner::new();
-    let mut t = TypeTable::new_module(1);
-    // x's exports: dep's block, then x's own
-    t.use_block(vec![
-        (2, vec![row(&mut names, "dep_a"), row(&mut names, "dep_b")]),
-        (3, vec![row(&mut names, "x_own")]),
-    ]);
-    // the dependency's own exports: dep's block again
-    t.use_block(vec![(
-        2,
-        vec![row(&mut names, "dep_a"), row(&mut names, "dep_b")],
-    )]);
-    // y's exports: dep's block, then y's own
-    t.use_block(vec![
-        (2, vec![row(&mut names, "dep_a"), row(&mut names, "dep_b")]),
-        (4, vec![row(&mut names, "y_own")]),
-    ]);
-    // exactly one block per scope: dep (2 rows), x, y — scope 2
-    // mounted once, nothing else in the table
-    let block_rows = |t: &TypeTable, s: u16| {
-        t.blocks[s as usize]
-            .as_ref()
-            .unwrap_or_else(|| panic!("scope {s} never mounted"))
-            .rows
-            .len()
-    };
-    assert_eq!(block_rows(&t, 2), 2, "one block per scope");
-    assert_eq!(block_rows(&t, 3), 1);
-    assert_eq!(block_rows(&t, 4), 1);
+    let mut types = TypeTable::boot();
+    let name = Name::new(sym::TUPLE, "(i32)");
+    let one = types.intern(row(name.clone()));
     assert_eq!(
-        t.blocks.iter().filter_map(|b| b.as_ref()).count(),
-        5,
-        "boot + own + three carried blocks, no copies"
+        one.as_bits(),
+        BOOT_LEN,
+        "the first row past the boot prefix"
     );
-    // a structural spelling of a carried row resolves through ITS scope
-    assert_eq!(t.intern(row(&mut names, "dep_b")), TypeId::pack(2, 1));
-    assert_eq!(t.intern(row(&mut names, "x_own")), TypeId::pack(3, 0));
-    assert_eq!(t.intern(row(&mut names, "y_own")), TypeId::pack(4, 0));
-    // a miss mints into the own block
-    assert_eq!(t.intern(row(&mut names, "fresh")), TypeId::pack(1, 0));
-}
-
-/// The crossing door: owned rows land at their `(scope, local)`
-/// address; an anonymous row is re-minted in the receiver's own block
-/// and every row placed with it is rewritten through the translation.
-/// A block the receiver already holds grows only when the held rows
-/// are a prefix of the arriving ones.
-#[test]
-fn take_in_crosses_rows_and_remints_anonymous_rows() {
-    fn row(names: &mut Interner, n: &str, kind: TyKind) -> RutType {
-        RutType {
-            name: Name::new(names.intern(n), n),
-            inst: None,
-            kind,
-        }
-    }
-    let mut names = Interner::new();
-    let mut t = TypeTable::new_module(3);
-    let anon_named = names.intern("?u64");
-    let opt = RutType {
-        name: Name::new(rut_ir::sym::OPT, "?u64"),
-        inst: None,
-        kind: TyKind::Opt { elem: TY_U64 },
-    };
-    let wrap = RutType {
-        name: Name::new(names.intern("Wrap"), "Wrap"),
-        inst: None,
-        kind: TyKind::Struct {
-            fields: vec![FieldInfo {
-                name: Name::new(anon_named, "x"),
-                ty: TypeId::pack(5, 1),
-                vis: FieldVis::Pub,
-                is_const: false,
-            }],
-        },
-    };
-    let trans = t.take_in(vec![(5, vec![wrap, opt.clone()])]);
-    // the anonymous row moved into the receiver's own block
-    let new_anon = TypeId::pack(3, 0);
-    assert_eq!(trans.get(&TypeId::pack(5, 1)), Some(&new_anon));
-    assert_eq!(t.kind(new_anon), &TyKind::Opt { elem: TY_U64 });
-    // the owned row stayed at its address, its field rewritten
-    let wrap = t.type_at(TypeId::pack(5, 0));
-    match &wrap.kind {
-        TyKind::Struct { fields } => assert_eq!(fields[0].ty, new_anon),
-        _ => panic!("expected a struct row"),
-    }
-    // the old anonymous address is a nil shell, not a second copy
-    assert_eq!(t.kind(TypeId::pack(5, 1)), &TyKind::Nil);
-    // a prefix of the arriving rows appends; an equal re-mount is a no-op
-    let owned =
-        |names: &mut Interner, n: &str| row(names, n, TyKind::Prim(rut_ir::types::PrimTy::I32));
-    t.take_in(vec![(6, vec![owned(&mut names, "a")])]);
-    assert_eq!(t.blocks[6].as_ref().unwrap().rows.len(), 1);
-    t.take_in(vec![(
-        6,
-        vec![owned(&mut names, "a"), owned(&mut names, "b")],
-    )]);
-    assert_eq!(t.blocks[6].as_ref().unwrap().rows.len(), 2);
-    // `intern` sees the crossed anonymous row in the own block now
-    assert_eq!(
-        t.intern(RutType {
-            name: Name::new(rut_ir::sym::OPT, "?u64"),
-            inst: None,
-            kind: TyKind::Opt { elem: TY_U64 },
-        }),
-        new_anon
-    );
+    let again = types.intern(row(name.clone()));
+    assert_eq!(one, again, "an equal row answers the first one's id");
+    let fresh = types.push(row(name));
+    assert_ne!(fresh, one, "`push` never dedups");
+    assert_eq!(fresh.as_bits(), BOOT_LEN + 1);
 }

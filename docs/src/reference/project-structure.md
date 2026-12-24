@@ -106,7 +106,7 @@ the fix — comments are the prose now.
 - **The cross-table law.** A name in `deps` beside `dev-deps` is an
   error naming both rows — a package is either pulled transitively or
   held for development, never both.
-- **`builtin` needs no `deps` row** — every compilation unit is offered
+- **`builtin` needs no `deps` row** — every package compile is offered
   the engine's compiled exports unconditionally, and the package name
   is reserved against user manifests
   ([builtin and the swappable packages](stdlib.md)). Every name still
@@ -191,7 +191,7 @@ rut/
 │   │                     #   machine (src/parser — one grammar)
 │   ├── rut-compiler/     # the compiler: pkg/ (declare, resolve, state,
 │   │                     #   mono, body with its capsules and passes),
-│   │                     #   then link (the terminal pass); the dep graph,
+│   │                     #   then the walk's finish (the terminal pass); the dep graph,
 │   │                     #   mods, host
 │   ├── rut-ir/           # the IR: sym, types, ops + the op table,
 │   │                     #   the machine's tables, binary,
@@ -218,8 +218,9 @@ rut/
 ```
 
 Dependency line: `rut-ast (lexer + tree + grammar) ← rut-driver →
-rut-compiler → rut-ir ← rut-vm` (link is the compiler's terminal pass;
-the VM never links; `rut-vm-threaded` behind the vm; the driver sits
+rut-compiler → rut-ir ← rut-vm` (the walk's finish is the compiler's
+terminal pass; the VM consumes the program;
+`rut-vm-threaded` behind the vm; the driver sits
 on the vm's `HostPkgContext`/`HostRegistry` for the install law),
 `rut-native`
 beside the driver (it depends on the driver, never the reverse — the
@@ -247,7 +248,7 @@ demand:
 
 | package | shape |
 |---|---|
-| `builtin` | the language's engine surface — the intrinsic primitives (the float math members on `f32`/`f64` included), the four intrinsic structs, the intrinsic fns, and the constants, written in rut as `intrinsic` declarations the compiler lowers; auto-mounted into every compilation unit, and reserved against user packages |
+| `builtin` | the language's engine surface — the intrinsic primitives (the float math members on `f32`/`f64` included), the four intrinsic structs, the intrinsic fns, and the constants, written in rut as `intrinsic` declarations the compiler lowers; auto-mounted into every package compile, and reserved against user packages |
 | `ink` | the logger — its two `pub host fn` rows and the `Logger` wrapper struct in one package; bodies in `rut-std` (`ink::pkg`) |
 | `strbuild` | the string builder — the five rows beside the `StringBuilder` struct; bodies in `rut-std` |
 | `futures` | the launcher rows (`__launch`/`__abort`/`__sleep`/…) beside the typed surface (`launch_future`, `sleep`); bodies in `rut-std` |

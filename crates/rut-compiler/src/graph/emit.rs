@@ -1,30 +1,28 @@
-//! The graph's emission: one instantiation met by a consumer is emitted
-//! beside its owner, where it is met. The owner's name world is parked
-//! on its node (`CompiledPkg`); the unit carries the instantiated rows
-//! and bodies and follows its owner in link order.
+//! The graph's emission: one instantiation met by a consumer is asked
+//! of its owner, and the body compiles ONCE, beside its owner, into
+//! the program's ONE table and ONE sink (L1 — the walk owns
+//! `Types` and `ProgramBuild`; the ask borrows both while the
+//! consumer's handles are suspended). The owner's name world is parked
+//! on its node ([`CompiledPkg`]); the ask takes the node out, compiles
+//! over the owner's scope, and puts the node back.
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::HashMap;
 
 use rut_ast::lexer::diag::Diag;
 use rut_ast::lexer::span::Span;
-use rut_ir::program::{canon, Canon, InstKey, Program};
-use rut_ir::types::{RutType, TyKind, TypeId};
-use rut_ir::{IdentId, Interner, ScopeId};
+use rut_ast::AnyHandle;
+use rut_ir::program::Program;
+use rut_ir::types::TypeId;
+use rut_ir::{IdentId, Interner};
 
+use crate::filed::InPkg;
 use crate::identity::Spec;
 use crate::pkg::build::Build;
-use crate::pkg::state::{EmittedRows, FnKey, Inst, TcResult, TyEmitter, Types};
+use crate::pkg::sink::ProgramBuild;
+use crate::pkg::state::{FnKey, Inst, TcResult, TyEmitter, Types};
 use crate::session::files::ModuleFileSpan;
 
 use super::program::{CompiledPkg, Node, ProgramGraph};
-
-/// The raw answer of a type-row ask: the row, its carried blocks and its
-/// interface descriptor table.
-type AskedRow = (
-    TypeId,
-    Vec<(ScopeId, Vec<RutType>)>,
-    Vec<rut_ir::program::IfaceDesc>,
-);
 use super::walk::label_diags;
 
 /// One instantiation of an owner's generic: a generic declaration and
@@ -38,336 +36,109 @@ pub(crate) struct Instantiation {
     pub(crate) is_fn: bool,
 }
 
-/// What crosses from the consumer's `Types` into the unit's table.
-pub(crate) struct Carried {
-    pub(crate) rows: Vec<(ScopeId, Vec<RutType>)>,
-    pub(crate) impls: Vec<(Canon, IdentId, Vec<Canon>)>,
-    ifaces: Vec<rut_ir::program::IfaceDesc>,
-    names: Vec<(Canon, Spec)>,
-}
-
-impl Carried {
-    fn of(consumer: &Types, inst: &Instantiation) -> Carried {
-        let rows = reachable_blocks(consumer, &inst.args);
-        let mut names = Vec::new();
-        for (s, block) in &rows {
-            for (l, _) in block.iter().enumerate() {
-                let id = TypeId::pack(*s, l as u32);
-                let key = canon(consumer.table(), id);
-                names.push((key, consumer.spec().clone()));
-            }
-        }
-        let mut impls = Vec::new();
-        for &(ty, iface_id) in consumer.type_impls() {
-            let Some(desc) = consumer.ifaces().get(iface_id as usize) else {
-                continue;
-            };
-            impls.push((
-                canon(consumer.table(), ty),
-                desc.base,
-                desc.args
-                    .iter()
-                    .map(|&a| canon(consumer.table(), a))
-                    .collect(),
-            ));
-        }
-        Carried {
-            rows,
-            impls,
-            ifaces: consumer.ifaces().to_vec(),
-            names,
-        }
-    }
-}
-
-/// The rows the arguments reach, as dense padded blocks per scope (nil
-/// shells fill gaps) — the crossing door places them at their exact
-/// `(scope, local)` addresses.
-fn reachable_blocks(consumer: &Types, args: &[TypeId]) -> Vec<(ScopeId, Vec<RutType>)> {
-    let table = consumer.table();
-    let mut scopes: BTreeMap<ScopeId, ()> = BTreeMap::new();
-    let mut seen: std::collections::HashSet<TypeId> = std::collections::HashSet::new();
-    let mut stack: Vec<TypeId> = args.to_vec();
-    while let Some(id) = stack.pop() {
-        let s = id.scope_id();
-        if s == rut_ir::BOOT_SCOPE {
-            continue;
-        }
-        if !seen.insert(id) {
-            continue;
-        }
-        let Some(row) = table.try_type_at(id) else {
-            continue;
-        };
-        if scopes.insert(s, ()).is_none() {
-            // the whole block crosses: walk every row it carries so the
-            // the set of scopes includes what those rows reference
-            if let Some(block) = table.blocks.get(s as usize).and_then(|b| b.as_ref()) {
-                for l in 0..block.rows.len() as u32 {
-                    stack.push(TypeId::pack(s, l));
-                }
-            }
-        }
-        if let Some(inst) = &row.inst {
-            stack.push(inst.base);
-            stack.extend(inst.args.iter().copied());
-        }
-        match &row.kind {
-            TyKind::Array { elem } | TyKind::Opt { elem } => stack.push(*elem),
-            TyKind::Map { key, val } => {
-                stack.push(*key);
-                stack.push(*val);
-            }
-            TyKind::Struct { fields } | TyKind::AsyncFrame { fields, .. } => {
-                for f in fields {
-                    stack.push(f.ty);
-                }
-            }
-            TyKind::Fn { params, ret } => {
-                stack.extend_from_slice(params);
-                stack.push(*ret);
-            }
-            TyKind::IfaceObj { args, .. } => {
-                stack.extend_from_slice(args);
-            }
-            _ => {}
-        }
-    }
-    scopes
-        .into_keys()
-        .filter_map(|s| {
-            consumer
-                .table()
-                .blocks
-                .get(s as usize)
-                .and_then(|b| b.as_ref())
-                .map(|b| (s, b.rows.clone()))
-        })
-        .collect()
-}
-
-/// The answer to an instantiation's type-row ask.
-pub(crate) struct EmittedTy {
-    pub(crate) ty: TypeId,
-    pub(crate) rows: Vec<(ScopeId, Vec<RutType>)>,
-    pub(crate) ifaces: Vec<rut_ir::program::IfaceDesc>,
-}
-
-/// Where a call to an emitted body aims.
-#[derive(Clone, Copy, Debug)]
-pub(crate) struct EmittedFn {
-    pub(crate) scope_id: ScopeId,
-    pub(crate) fid: u32,
-}
-
-/// A unit the graph keeps on its owner's node: one per owner, grown as
-/// instantiations are met; assembled when the walk finishes.
-pub(crate) struct Emitted {
-    pub(crate) owner: Spec,
-    pub(crate) scope_id: ScopeId,
-    pub(crate) program: Program,
-}
-
-/// The live state of one emitted unit while the walk compiles: the
-/// owner's name world is borrowed from the owner node, the unit's own
-/// rows and sink are here.
-pub(crate) struct UnitState<'a> {
-    pub(crate) owner: Spec,
-    pub(crate) scope_id: ScopeId,
-    pub(crate) types: Types<'a>,
-    pub(crate) build: Build<'a>,
-}
-
 /// The one capability a package compile holds on the graph.
 pub(crate) struct Emitter<'a> {
     graph: ProgramGraph<'a>,
-    emitting: Vec<InstKey>,
+    /// the declarations currently compiling — the generic-instantiation
+    /// cycle's guard. A key already on the stack is a cycle: the ask
+    /// names its declaration and the stack holds it.
+    emitting: Vec<InPkg<AnyHandle>>,
     diags: Vec<Diag>,
     table: &'a crate::session::PackageTable,
-    emitted_types: HashMap<InstKey, TypeId>,
-    emitted_fns: HashMap<InstKey, EmittedFn>,
-    next_scope: ScopeId,
     active_labels: HashMap<(String, IdentId), String>,
 }
 
 impl<'a> Emitter<'a> {
     pub(super) fn new(
         graph: ProgramGraph<'a>,
-        emitting: Vec<InstKey>,
         diags: Vec<Diag>,
         table: &'a crate::session::PackageTable,
     ) -> Emitter<'a> {
-        let next_scope = graph.next_scope();
         Emitter {
             graph,
-            emitting,
+            emitting: Vec::new(),
             diags,
             table,
-            emitted_types: HashMap::new(),
-            emitted_fns: HashMap::new(),
-            next_scope,
             active_labels: HashMap::new(),
         }
     }
 
-    fn alloc_scope(&mut self, owner_label: &str) -> TcResult<ScopeId> {
-        if u32::from(self.next_scope) >= rut_ir::id::MAX_SCOPE {
-            self.diags.push(Diag::new(
-                Span::new(0, 0),
-                format!(
-                    "the module graph exceeds the scope budget ({}) — `{owner_label}` loads past it",
-                    rut_ir::id::MAX_SCOPE
-                ),
-            ));
-            return Err(());
-        }
-        let s = self.next_scope;
-        self.next_scope += 1;
-        Ok(s)
-    }
-
-    /// The one type-row ask (Law 5): one row per key `(owner, decl,
-    /// canon(args))`. The owner's own row answers if the owner met it
-    /// first; otherwise the unit beside the owner lays it. Compiles no
+    /// The one type-row ask (L4 — the claim is at the mint): one row
+    /// per `(the generic's declaration slot, args)` in the ONE table.
+    /// The owner's own row answers if the owner met it first; otherwise
+    /// the ask lays it here — `instantiate_local` over the owner's
+    /// parked name world, into the program's one sink. Compiles no
     /// body.
     pub(crate) fn instantiate(
         &mut self,
         names: &mut Interner,
-        consumer: &Types,
+        types: &mut Types,
+        build: &mut Build<'_, '_>,
         owner: &Spec,
         decl: IdentId,
         args: Vec<TypeId>,
-    ) -> TcResult<EmittedTy> {
-        let key = InstKey {
-            owner: owner.to_string().into(),
-            decl,
-            args: args.iter().map(|&a| canon(consumer.table(), a)).collect(),
-            methods: Vec::new(),
-            is_fn: false,
-        };
-        if let Some(&ty) = self.emitted_types.get(&key) {
-            let rows = self.rows_for_ty(owner, ty, consumer);
-            let ifaces = self.ifaces_for_ty(owner, ty);
-            return Ok(EmittedTy { ty, rows, ifaces });
-        }
-        let inst = Instantiation {
-            owner: owner.clone(),
-            decl,
-            args: args.clone(),
-            methods: Vec::new(),
-            is_fn: false,
-        };
-        let carried = Carried::of(consumer, &inst);
-        let Some((idx, mut node)) = self.graph.take_compiled(owner) else {
+    ) -> TcResult<TypeId> {
+        let Some((idx, node)) = self.graph.take_compiled(owner) else {
             return Err(());
         };
-        let result = (|| -> TcResult<AskedRow> {
-            let (mut unit, trans) = if let Some(unit) = node.units.pop() {
-                let mut unit = unit;
-                let trans = unit
-                    .types
-                    .take_in_from(carried.rows.clone(), &carried.ifaces);
-                absorb_carried_consumer(&mut unit.types, &carried);
-                (unit, trans)
-            } else {
-                let owner_label = self.table.label(owner).into_owned();
-                let unit_scope = self.alloc_scope(&owner_label)?;
-                let pkg = node.pkg;
-                let mut types =
-                    Types::for_unit(pkg, &node.program, &node.parked, unit_scope, names);
-                let trans = types.take_in_from(carried.rows.clone(), &carried.ifaces);
-                absorb_carried_consumer(&mut types, &carried);
-                let mut build = Build::new(&pkg.files);
-                build.copy_host_sigs_from(&node.parked_build);
-                (
-                    UnitState {
-                        owner: owner.clone(),
-                        scope_id: unit_scope,
-                        types,
-                        build,
-                    },
-                    trans,
-                )
+        let result = (|| -> TcResult<TypeId> {
+            let Some(d) = node.scope.find_data(decl) else {
+                // today's shape: no diagnostic — the ask's caller
+                // answers the poison row beside its own report
+                return Err(());
             };
-            let mapped_args: Vec<TypeId> = inst
-                .args
+            // the generic's declaration slot, filed under its owner —
+            // the ONE table's memo key (L7)
+            let slot = node.scope.in_pkg(d.node.map(|r| r.any()));
+            if let Some(t) = types.find_inst(&slot, &args) {
+                return Ok(t);
+            }
+            let mut eb = Build::over(node.pkg, build.lend_program());
+            let struct_arity = d.generics.len();
+            let row_args: Vec<TypeId> = args
                 .iter()
-                .map(|&a| trans.get(&a).copied().unwrap_or(a))
-                .collect();
-            let struct_arity = node
-                .scope
-                .find_data(inst.decl)
-                .map(|d| d.generics.len())
-                .unwrap_or(0);
-            let row_args: Vec<TypeId> = mapped_args
-                .iter()
-                .take(struct_arity.min(mapped_args.len()))
+                .take(struct_arity.min(args.len()))
                 .copied()
                 .collect();
-            let ty = unit.types.instantiate_local(
+            let ty = types.instantiate_local(
                 &node.scope,
-                &mut unit.build,
+                &mut eb,
                 names,
                 self,
-                inst.decl,
+                decl,
                 row_args,
                 ModuleFileSpan::NONE,
                 false,
             );
-            if !unit.build.diags().is_empty() {
+            if !eb.diags().is_empty() {
                 let label = self.table.label(owner).into_owned();
-                self.diags
-                    .extend(label_diags(unit.build.take_diags(), &label));
+                self.diags.extend(label_diags(eb.take_diags(), &label));
                 return Err(());
             }
-            let rows = rows_for_consumer(consumer, unit.types.table(), Some(unit.scope_id));
-            let ifaces = unit.types.ifaces().to_vec();
-            node.units.push(unit);
-            Ok((ty, rows, ifaces))
+            Ok(ty)
         })();
         self.graph.put_compiled(idx, node);
-        match result {
-            Ok((ty, rows, ifaces)) => {
-                self.emitted_types.insert(key, ty);
-                Ok(EmittedTy { ty, rows, ifaces })
-            }
-            Err(()) => Err(()),
-        }
+        result
     }
 
-    /// Emit the body of an instantiation now, in its owner's parked name
-    /// world, into the owner's unit. A second call with the same key
-    /// answers the first; a key already on the emission stack is a cycle.
+    /// Emit the body of an instantiation now, in its owner's parked
+    /// name world, into the program's one sink and ONE table. A second
+    /// call with the same `(declaration, arguments, origins)` answers
+    /// the first (`ProgramBuild::body_of` — the claim at the mint, L4);
+    /// a declaration already on the emission stack is a cycle.
     pub(crate) fn emit(
         &mut self,
         names: &mut Interner,
-        consumer: &Types,
+        types: &mut Types,
+        build: &mut Build<'_, '_>,
         inst: &Instantiation,
-    ) -> TcResult<EmittedFn> {
-        let key = crate::graph::inst_key_canon(consumer, inst);
-        if let Some(&target) = self.emitted_fns.get(&key) {
-            return Ok(target);
-        }
-        if self.emitting.iter().any(|k| {
-            k.owner == key.owner
-                && k.decl == key.decl
-                && k.methods == key.methods
-                && k.is_fn == key.is_fn
-        }) {
-            self.diags.push(self.cycle_diag(inst));
+    ) -> TcResult<u32> {
+        let Some((idx, mut node)) = self.graph.take_compiled(&inst.owner) else {
             return Err(());
-        }
-        self.emitting.push(key.clone());
-        let carried = Carried::of(consumer, inst);
-        let result = self.compile_body(names, inst, carried);
-        self.emitting.pop();
-        match result {
-            Ok(target) => {
-                self.emitted_fns.insert(key, target);
-                Ok(target)
-            }
-            Err(()) => Err(()),
-        }
+        };
+        let result = self.compile_body(names, types, build, inst, &mut node);
+        self.graph.put_compiled(idx, node);
+        result
     }
 
     fn cycle_diag(&self, inst: &Instantiation) -> Diag {
@@ -382,24 +153,27 @@ impl<'a> Emitter<'a> {
         )
     }
 
-    /// Compile one body into its owner's unit: ensure the unit, place the
-    /// row, build the wanted body's `Inst`, drain through `bodies::run`.
+    /// Compile one body into its owner's parked name world: resolve the
+    /// ask to its declaration, hit the body index, build the wanted
+    /// body's `Inst`, drain through `bodies::run`, then fill the
+    /// declared itables the emission recorded (the per-unit
+    /// `build_vtables` of the old finish, moved to where the pairs are
+    /// born). Answers the body's fid — the program's own.
     fn compile_body(
         &mut self,
         names: &mut Interner,
+        types: &mut Types,
+        build: &mut Build<'_, '_>,
         inst: &Instantiation,
-        carried: Carried,
-    ) -> TcResult<EmittedFn> {
+        node: &mut CompiledPkg<'a>,
+    ) -> TcResult<u32> {
         let owner = inst.owner.clone();
-        let Some((idx, mut node)) = self.graph.take_compiled(&owner) else {
-            return Err(());
-        };
         let owner_label = self.table.label(&owner).into_owned();
-        let decl_label = node.scope.any_text(&node.parked, inst.decl);
+        let decl_label = node.scope.any_text(types, inst.decl);
         let this_label = if inst.is_fn {
             node.scope.fn_text(inst.decl)
         } else {
-            node.scope.type_text(inst.decl, &node.parked)
+            node.scope.type_text(inst.decl, types)
         };
         let decl_label = if this_label.is_empty() {
             decl_label
@@ -408,62 +182,12 @@ impl<'a> Emitter<'a> {
         };
         self.active_labels
             .insert((owner.to_string(), inst.decl), decl_label.clone());
-        let result = (|| -> TcResult<EmittedFn> {
-            let (mut unit, trans) = if let Some(unit) = node.units.pop() {
-                let mut unit = unit;
-                let trans = unit
-                    .types
-                    .take_in_from(carried.rows.clone(), &carried.ifaces);
-                absorb_carried_consumer(&mut unit.types, &carried);
-                (unit, trans)
-            } else {
-                let unit_scope = self.alloc_scope(&owner_label)?;
-                let pkg = node.pkg;
-                let mut types =
-                    Types::for_unit(pkg, &node.program, &node.parked, unit_scope, names);
-                let trans = types.take_in_from(carried.rows.clone(), &carried.ifaces);
-                absorb_carried_consumer(&mut types, &carried);
-                let mut build = Build::new(&pkg.files);
-                build.copy_host_sigs_from(&node.parked_build);
-                (
-                    UnitState {
-                        owner: owner.clone(),
-                        scope_id: unit_scope,
-                        types,
-                        build,
-                    },
-                    trans,
-                )
-            };
-            let args: Vec<TypeId> = inst
-                .args
-                .iter()
-                .map(|&a| trans.get(&a).copied().unwrap_or(a))
-                .collect();
+        let result = (|| -> TcResult<u32> {
+            // the ask resolves in the OWNER's scope to its declaration:
+            // a free fn through `fn_decl`, a method through `find_data`
+            // and its methods — the key names the declaration (L7)
             let scope = &node.scope;
-            let d = scope.find_data(inst.decl).cloned();
-            let struct_arity = d.as_ref().map(|d| d.generics.len()).unwrap_or(0);
-            let row_args: Vec<TypeId> = args
-                .iter()
-                .take(struct_arity.min(args.len()))
-                .copied()
-                .collect();
-            if !inst.is_fn && d.is_some() && struct_arity > 0 {
-                // the row is `instantiate`'s, asked first; a plain
-                // struct has no type row to lay
-                unit.types.instantiate_local(
-                    scope,
-                    &mut unit.build,
-                    names,
-                    self,
-                    inst.decl,
-                    row_args.clone(),
-                    ModuleFileSpan::NONE,
-                    false,
-                );
-            }
-            let mut roots: Vec<Inst> = Vec::new();
-            if inst.is_fn {
+            let primary_decl: crate::filed::InPkg<AnyHandle> = if inst.is_fn {
                 let Some(fnode) = scope.fn_decl(inst.decl) else {
                     self.diags.push(Diag::new(
                         Span::new(0, 0),
@@ -473,139 +197,196 @@ impl<'a> Emitter<'a> {
                     ));
                     return Err(());
                 };
-                let fd = fnode.get(scope.files());
-                let generics: Vec<rut_ir::Name> = fd
-                    .generics
-                    .iter()
-                    .map(|g| scope.ir_name(fnode.file, *g))
-                    .collect();
-                let subst: Vec<(rut_ir::Name, TypeId)> =
-                    generics.into_iter().zip(args.iter().copied()).collect();
-                let fname = scope.any_label(&unit.types, inst.decl);
-                roots.push(Inst {
-                    key: FnKey::Free(fname),
-                    subst,
-                    iface_origins: vec![],
-                });
-            } else if let Some(d) = d.as_ref() {
-                let struct_env: Vec<(rut_ir::Name, TypeId)> = d
-                    .generics
-                    .iter()
-                    .cloned()
-                    .zip(args.iter().copied())
-                    .collect();
-                for &mid in &inst.methods {
-                    let Some((mname, mnode)) = d.methods.iter().find(|(n, _)| n.id == mid) else {
-                        continue;
-                    };
-                    let mgen: Vec<rut_ir::Name> = mnode
-                        .get(scope.files())
-                        .generics
-                        .iter()
-                        .map(|g| scope.ir_name(mnode.file, *g))
-                        .collect();
-                    let mut full = struct_env.clone();
-                    for (g, t) in mgen.iter().zip(args.iter().skip(struct_arity).copied()) {
-                        if !full.iter().any(|(n, _)| n.id == g.id) {
-                            full.push((g.clone(), t));
-                        }
-                    }
-                    roots.push(Inst {
-                        key: FnKey::Method {
-                            data: scope.any_label(&unit.types, inst.decl),
-                            name: scope.any_label(&unit.types, mname.id),
-                        },
-                        subst: full,
-                        iface_origins: vec![],
-                    });
-                }
+                scope.in_pkg(fnode.map(|h| h.any()))
             } else {
-                self.diags.push(Diag::new(
-                    Span::new(0, 0),
-                    format!(
-                        "`{owner_label}` declares no type `{decl_label}` for the instantiation a consumer asked"
-                    ),
-                ));
-                return Err(());
-            }
-            if roots.is_empty() {
-                self.diags.push(Diag::new(
-                    Span::new(0, 0),
-                    format!(
-                        "`{owner_label}` declares no body `{decl_label}` for the instantiation a consumer asked"
-                    ),
-                ));
-                return Err(());
-            }
-            let primary = roots[0].clone();
-            crate::pkg::bodies::run(scope, names, self, &mut unit.types, &mut unit.build, roots)?;
-            if !unit.build.diags().is_empty() {
-                self.diags
-                    .extend(label_diags(unit.build.take_diags(), &owner_label));
-                return Err(());
-            }
-            let Some(fid) = unit.build.fid_of(&primary) else {
-                return Err(());
+                let Some(d) = scope.find_data(inst.decl) else {
+                    self.diags.push(Diag::new(
+                        Span::new(0, 0),
+                        format!(
+                            "`{owner_label}` declares no type `{decl_label}` for the instantiation a consumer asked"
+                        ),
+                    ));
+                    return Err(());
+                };
+                let Some(&mid) = inst.methods.first() else {
+                    self.diags.push(Diag::new(
+                        Span::new(0, 0),
+                        format!(
+                            "`{owner_label}` declares no body `{decl_label}` for the instantiation a consumer asked"
+                        ),
+                    ));
+                    return Err(());
+                };
+                let Some((_mname, mnode)) = d.methods.iter().find(|(n, _)| n.id == mid) else {
+                    self.diags.push(Diag::new(
+                        Span::new(0, 0),
+                        format!(
+                            "`{owner_label}` declares no body `{decl_label}` for the instantiation a consumer asked"
+                        ),
+                    ));
+                    return Err(());
+                };
+                scope.in_pkg(mnode.map(|h| h.any()))
             };
-            let target = EmittedFn {
-                scope_id: unit.scope_id,
-                fid,
+            // the body index answers on a hit — one body per
+            // `(declaration, arguments, origins)` program-wide (L4)
+            let key = crate::pkg::state::InstKey {
+                decl: primary_decl.clone(),
+                args: inst.args.clone(),
+                origins: vec![],
             };
-            node.units.push(unit);
-            Ok(target)
+            if let Some(fid) = build.body_of(&key) {
+                return Ok(fid);
+            }
+            // the cycle guard holds the declaration: the same
+            // declaration on the stack instantiates itself, whatever the
+            // arguments
+            if self.emitting.contains(&primary_decl) {
+                self.diags.push(self.cycle_diag(inst));
+                return Err(());
+            }
+            self.emitting.push(primary_decl.clone());
+            let r = self.compile_body_inner(names, types, build, inst, node, decl_label);
+            self.emitting.pop();
+            r
         })();
         self.active_labels.remove(&(owner.to_string(), inst.decl));
-        self.graph.put_compiled(idx, node);
         result
     }
 
-    /// The interface descriptors of the table that owns `ty`.
-    fn ifaces_for_ty(&self, owner: &Spec, ty: TypeId) -> Vec<rut_ir::program::IfaceDesc> {
-        let Some((_, node)) = self.graph.find_compiled(owner) else {
-            return Vec::new();
-        };
-        if let Some(unit) = node.units.iter().find(|u| u.scope_id == ty.scope_id()) {
-            if ty.scope_id() == unit.scope_id {
-                return unit.types.ifaces().to_vec();
-            }
-        }
-        if let Some(unit) = node
-            .units
+    /// The emission's compile half, under the cycle guard: the row (a
+    /// generic struct's method asks it first — memo-hit when the
+    /// consumer's type ask laid it), the roots, the drain, the fills.
+    fn compile_body_inner(
+        &mut self,
+        names: &mut Interner,
+        types: &mut Types,
+        build: &mut Build<'_, '_>,
+        inst: &Instantiation,
+        node: &mut CompiledPkg<'a>,
+        decl_label: String,
+    ) -> TcResult<u32> {
+        let owner = inst.owner.clone();
+        let owner_label = self.table.label(&owner).into_owned();
+        // the emission's own sink over the program's ONE code, and the
+        // SAME types the consumer handed in (L1 — the borrow proof)
+        let mut eb = Build::over(node.pkg, build.lend_program());
+        // the pairs the emission records fill here, where they are born
+        let mark = types.mark();
+        let scope = &node.scope;
+        let args = inst.args.clone();
+        let d = scope.find_data(inst.decl).cloned();
+        let struct_arity = d.as_ref().map(|d| d.generics.len()).unwrap_or(0);
+        let row_args: Vec<TypeId> = args
             .iter()
-            .find(|u| u.types.table().try_type_at(ty).is_some())
-        {
-            return unit.types.ifaces().to_vec();
+            .take(struct_arity.min(args.len()))
+            .copied()
+            .collect();
+        if !inst.is_fn && d.is_some() && struct_arity > 0 {
+            // the row is `instantiate`'s, asked first; a plain
+            // struct has no type row to lay
+            types.instantiate_local(
+                scope,
+                &mut eb,
+                names,
+                self,
+                inst.decl,
+                row_args.clone(),
+                ModuleFileSpan::NONE,
+                false,
+            );
         }
-        node.parked.ifaces().to_vec()
-    }
-
-    /// The rows the consumer cannot read yet for an already-laid row.
-    fn rows_for_ty(
-        &self,
-        owner: &Spec,
-        ty: TypeId,
-        consumer: &Types,
-    ) -> Vec<(ScopeId, Vec<RutType>)> {
-        let Some((_, node)) = self.graph.find_compiled(owner) else {
-            return Vec::new();
-        };
-        if let Some(unit) = node.units.iter().find(|u| u.scope_id == ty.scope_id()) {
-            if ty.scope_id() == unit.scope_id {
-                return rows_for_consumer(consumer, unit.types.table(), Some(unit.scope_id));
+        let mut roots: Vec<Inst> = Vec::new();
+        if inst.is_fn {
+            let Some(fnode) = scope.fn_decl(inst.decl) else {
+                self.diags.push(Diag::new(
+                    Span::new(0, 0),
+                    format!(
+                        "`{owner_label}` declares no fn `{decl_label}` for the instantiation a consumer asked"
+                    ),
+                ));
+                return Err(());
+            };
+            let fd = fnode.get(scope.files());
+            let generics: Vec<rut_ir::Name> = fd
+                .generics
+                .iter()
+                .map(|g| scope.ir_name(fnode.file, *g))
+                .collect();
+            let subst: Vec<(rut_ir::Name, TypeId)> =
+                generics.into_iter().zip(args.iter().copied()).collect();
+            roots.push(Inst {
+                key: FnKey::Free(scope.in_pkg(fnode)),
+                subst,
+                iface_origins: vec![],
+            });
+        } else if let Some(d) = d.as_ref() {
+            let struct_env: Vec<(rut_ir::Name, TypeId)> = d
+                .generics
+                .iter()
+                .cloned()
+                .zip(args.iter().copied())
+                .collect();
+            for &mid in &inst.methods {
+                let Some((_mname, mnode)) = d.methods.iter().find(|(n, _)| n.id == mid) else {
+                    continue;
+                };
+                let mgen: Vec<rut_ir::Name> = mnode
+                    .get(scope.files())
+                    .generics
+                    .iter()
+                    .map(|g| scope.ir_name(mnode.file, *g))
+                    .collect();
+                let mut full = struct_env.clone();
+                for (g, t) in mgen.iter().zip(args.iter().skip(struct_arity).copied()) {
+                    if !full.iter().any(|(n, _)| n.id == g.id) {
+                        full.push((g.clone(), t));
+                    }
+                }
+                roots.push(Inst {
+                    key: FnKey::Method(scope.in_pkg(*mnode)),
+                    subst: full,
+                    iface_origins: vec![],
+                });
             }
-        }
-        let source = if node.program.types.try_type_at(ty).is_some() {
-            &node.program.types
-        } else if let Some(unit) = node
-            .units
-            .iter()
-            .find(|u| u.types.table().try_type_at(ty).is_some())
-        {
-            unit.types.table()
         } else {
-            &node.program.types
+            self.diags.push(Diag::new(
+                Span::new(0, 0),
+                format!(
+                    "`{owner_label}` declares no type `{decl_label}` for the instantiation a consumer asked"
+                ),
+            ));
+            return Err(());
+        }
+        if roots.is_empty() {
+            self.diags.push(Diag::new(
+                Span::new(0, 0),
+                format!(
+                    "`{owner_label}` declares no body `{decl_label}` for the instantiation a consumer asked"
+                ),
+            ));
+            return Err(());
+        }
+        let primary = roots[0].clone();
+        crate::pkg::bodies::run(scope, names, self, types, &mut eb, roots)?;
+        if !eb.diags().is_empty() {
+            self.diags
+                .extend(label_diags(eb.take_diags(), &owner_label));
+            return Err(());
+        }
+        // the fills of the pairs the emission recorded — `type_impls`
+        // since the emission's mark (the fill bodies compile over the
+        // owner's scope, where the member surface lives)
+        crate::pkg::mono::build_vtables(scope, names, self, types, &mut eb, &mark)?;
+        if !eb.diags().is_empty() {
+            self.diags
+                .extend(label_diags(eb.take_diags(), &owner_label));
+            return Err(());
+        }
+        let Some(fid) = eb.fid_of(&primary) else {
+            return Err(());
         };
-        rows_for_consumer(consumer, source, Some(ty.scope_id()))
+        Ok(fid)
     }
 }
 
@@ -613,17 +394,13 @@ impl<'a> TyEmitter for Emitter<'a> {
     fn ask_ty(
         &mut self,
         names: &mut Interner,
-        consumer: &Types<'_>,
+        types: &mut Types,
+        build: &mut Build<'_, '_>,
         owner: &Spec,
         decl: IdentId,
         args: Vec<TypeId>,
-    ) -> TcResult<EmittedRows> {
-        self.instantiate(names, consumer, owner, decl, args)
-            .map(|e| EmittedRows {
-                ty: e.ty,
-                rows: e.rows,
-                ifaces: e.ifaces,
-            })
+    ) -> TcResult<TypeId> {
+        self.instantiate(names, types, build, owner, decl, args)
     }
 }
 
@@ -631,13 +408,18 @@ impl<'a> Emitter<'a> {
     /// The compile pass: compile every collected node in topological
     /// order, parking its `CompiledPkg` on the node. Stops at the first
     /// failure; the diags say why.
-    pub(super) fn compile_all(&mut self, root: &Spec, names: &mut Interner) {
+    pub(super) fn compile_all(
+        &mut self,
+        root: &Spec,
+        names: &mut Interner,
+        types: &mut Types,
+        program: &mut ProgramBuild,
+    ) {
         for i in 0..self.graph.node_count() {
             let Some(node) = self.graph.collected_at(i) else {
                 continue;
             };
             let pkg = node.pkg;
-            let scope = node.scope;
             let spec = pkg.spec.clone();
             let label = self.table.label(&spec).into_owned();
             if !pkg.modules.is_flat() {
@@ -666,8 +448,7 @@ impl<'a> Emitter<'a> {
                     return;
                 };
                 let dep_spec = dep_cp.pkg.spec.clone();
-                let dep_scope = dep_cp.scope_id;
-                let exports = dep_cp.program.exports.clone();
+                let exports = dep_cp.exports.clone();
                 let head = self.dep_head_id(i, j, &spec, &dep_spec, root, names);
                 let kind = if self.table.prelude().is_some_and(|p| p.spec == dep_spec) {
                     crate::session::DepKind::Prelude
@@ -675,7 +456,6 @@ impl<'a> Emitter<'a> {
                     crate::session::DepKind::Declared
                 };
                 bound.push(super::BoundDep {
-                    scope_id: dep_scope,
                     exports,
                     origin: dep_spec,
                     head,
@@ -683,48 +463,20 @@ impl<'a> Emitter<'a> {
                 });
             }
             let inputs = super::CompileInputs { deps: bound, uses };
-            let out = crate::pkg::compile(pkg, scope, names, inputs, self);
+            let out = crate::pkg::compile(pkg, names, inputs, self, types, program);
             if !self.diags.is_empty() {
-                if !out.diags.is_empty() {
-                    self.diags.extend(label_diags(out.diags, &label));
-                }
                 return;
             }
-            if !out.diags.is_empty() || out.program.is_none() {
+            if !out.diags.is_empty() {
                 self.diags.extend(label_diags(out.diags, &label));
-                if out.program.is_none() && self.diags.is_empty() {
-                    self.diags.push(Diag::new(
-                        Span::new(0, 0),
-                        format!("module `{label}` produced no program"),
-                    ));
-                }
                 return;
             }
-            let program = out.program.expect("checked above");
-            self.absorb_owner(&spec, &out.parked);
             let cp = CompiledPkg {
                 pkg,
-                scope_id: scope,
                 scope: out.scope,
-                program,
-                parked: out.parked,
-                parked_build: out.parked_build,
-                units: Vec::new(),
+                exports: out.exports,
             };
             self.graph.put_node(i, Node::Compiled(Box::new(cp)));
-        }
-    }
-
-    fn absorb_owner(&mut self, spec: &Spec, parked: &Types<'_>) {
-        for (decl, args, ty) in parked.local_insts() {
-            let key = InstKey {
-                owner: spec.to_string().into(),
-                decl,
-                args: args.iter().map(|&a| canon(parked.table(), a)).collect(),
-                methods: Vec::new(),
-                is_fn: false,
-            };
-            self.emitted_types.entry(key).or_insert(ty);
         }
     }
 
@@ -773,125 +525,135 @@ impl<'a> Emitter<'a> {
         }
     }
 
-    /// Assemble the answer: each compiled package's program and the
-    /// units on its node, in topological order. Each unit settles its
-    /// vtables and disposal rows from its live types before assembly.
-    pub(super) fn finish(mut self, names: &mut Interner) -> super::Graph {
-        let mut pkgs: Vec<(Spec, Program)> = Vec::new();
-        let mut emitted: Vec<Emitted> = Vec::new();
-        for i in 0..self.graph.node_count() {
-            let Some(Node::Compiled(cp)) = self.graph.take_node(i) else {
-                continue;
+    /// Assemble the answer: the ONE program, out of the ONE table and
+    /// the ONE sink. The vtable rows grow to the final slot count, the
+    /// declared pairs sort, the mint registry drains once — then the
+    /// declared-fill completeness check and the ids proof run, and the
+    /// program finishes. Either proof's failure is a compile
+    /// diagnostic (the old link errors, minus the `link: ` prefix and
+    /// the *"recompile the unit"* tail): the diags ARE the report and
+    /// the program is `None`.
+    pub(super) fn finish(
+        mut self,
+        root: &Spec,
+        types: Types,
+        mut program: ProgramBuild,
+    ) -> super::GraphOutput {
+        // a diagnostic stops the walk: the diags ARE the report and no
+        // program lands (one diagnostic list, one exit)
+        if !self.diags.is_empty() {
+            return super::GraphOutput {
+                diags: self.diags,
+                program: None,
             };
-            let cp = *cp;
-            let spec = cp.pkg.spec.clone();
-            let program = cp.program;
-            for mut unit in cp.units {
-                let owner_label = self.table.label(&unit.owner).into_owned();
-                let vtables = match crate::pkg::mono::build_vtables(
-                    &cp.scope,
-                    names,
-                    &mut self,
-                    &mut unit.types,
-                    &mut unit.build,
-                ) {
-                    Ok(v) => v,
-                    Err(()) => {
-                        self.diags
-                            .extend(label_diags(unit.build.take_diags(), &owner_label));
-                        continue;
-                    }
-                };
-                let disposal =
-                    crate::pkg::mono::disposal_impls(&cp.scope, &mut unit.types, &unit.build);
-                let slots = unit.types.iface_slots();
-                let mut build = unit.build;
-                crate::pkg::assemble::resolve_positions(&cp.pkg.files, &mut build);
-                let mut p = crate::pkg::assemble::program(
-                    cp.pkg,
-                    unit.scope_id,
-                    &cp.scope,
-                    &mut unit.types,
-                    &mut build,
-                    crate::pkg::assemble::Shell {
-                        exports: rut_ir::program::ModuleExports::default(),
-                        offers: Vec::new(),
-                        vtables,
-                        disposal,
-                        slots,
-                    },
-                );
-                // one program per module name in the link: the unit
-                // sits beside its owner, distinct from it. The plan's
-                // "Program.name is the owner's label" is superseded by
-                // link's duplicate-module check (`link.rs`); diagnostics
-                // still render in the owner's files via `label_diags`
-                p.name = format!("{}#unit@{}", cp.pkg.spec, unit.scope_id);
-                emitted.push(Emitted {
-                    owner: unit.owner,
-                    scope_id: unit.scope_id,
-                    program: p,
-                });
-            }
-            pkgs.push((spec, program));
         }
-        super::Graph {
-            pkgs,
-            emitted,
-            diags: self.diags,
-        }
-    }
-}
-
-fn absorb_carried_consumer(types: &mut Types, carried: &Carried) {
-    for (key, spec) in &carried.names {
-        types.carry_name(key.clone(), spec.clone());
-    }
-    for (ty_key, base, args) in &carried.impls {
-        let pos = types.ifaces().iter().position(|d| {
-            d.base == *base
-                && d.args
-                    .iter()
-                    .map(|&a| canon(types.table(), a))
-                    .collect::<Vec<_>>()
-                    == *args
-        });
-        if let Some(i) = pos {
-            types.carry_impl(ty_key.clone(), i as u32);
-        }
-    }
-}
-
-fn rows_for_consumer(
-    consumer: &Types,
-    source: &rut_ir::types::TypeTable,
-    force_scope: Option<ScopeId>,
-) -> Vec<(ScopeId, Vec<RutType>)> {
-    let mut out = Vec::new();
-    for (s, block) in source.blocks.iter().enumerate() {
-        if s == rut_ir::BOOT_SCOPE as usize {
-            continue;
-        }
-        let Some(b) = block else { continue };
-        if b.rows.is_empty() {
-            continue;
-        }
-        let s = s as ScopeId;
-        let existing = consumer
-            .table()
-            .blocks
-            .get(s as usize)
-            .and_then(|b| b.as_ref());
-        match existing {
-            None => out.push((s, b.rows.clone())),
-            Some(ex) => {
-                if (ex.rows.len() < b.rows.len() && ex.rows[..] == b.rows[..ex.rows.len()])
-                    || (force_scope == Some(s) && ex.rows != b.rows)
-                {
-                    out.push((s, b.rows.clone()));
+        let mut types = types;
+        // every vtable row grows to the final slot count — the shape
+        // the wire decode rebuilds, so encode → decode round-trips the
+        // table exactly
+        let total_slots: u32 = types.ifaces().iter().map(|t| t.methods.len() as u32).sum();
+        types.grow_vtables(total_slots);
+        // the declared pairs: sorted and deduped — the wire and the
+        // pack must be byte-deterministic for the same source
+        types.sort_type_impls();
+        // the mint registry is drained once, by the walk: the
+        // engine-minted async rows and their yield-slot fills
+        let mint = types.mint_registry().clone();
+        let (async_rows, yield_rows) = mint.drain(types.table());
+        types.set_yield_slots(yield_rows);
+        let slots = types.iface_slots();
+        // the program's tables move in
+        let (table, ifaces, type_impls, vtables, disposal, yield_slot) = types.into_parts();
+        let mut p = Program {
+            // the rendered trace label is the USER's program (the entry
+            // package), never the first post-order dependency
+            name: self.table.label(root).into_owned(),
+            types: table,
+            ifaces,
+            iface_slots: slots,
+            type_impls,
+            vtables,
+            disposal_impls: disposal,
+            async_rows,
+            yield_slot,
+            type_repr: Vec::new(),
+            ref_regs: Vec::new(),
+            data_ref_fields: Vec::new(),
+            op_tags: Vec::new(),
+            consts: program.take_consts(),
+            funcs: program.take_funcs(),
+            offers: program.take_offers(),
+        };
+        // the declared-fill law's completeness check: every declared
+        // (type × interface) pair answers EVERY slot of that interface.
+        // The fill is declaration-driven (`build_vtables` walks the
+        // same pairs), so a `None` slot under a surviving pair is drift
+        // between the declaration and the fill — it dies here at the
+        // walk's finish, loudly, never at the first dispatch.
+        for &(ty, iface) in &p.type_impls {
+            for (slot, &(row, _)) in p.iface_slots.iter().enumerate() {
+                if row != iface {
+                    continue;
+                }
+                let filled = p
+                    .vtables
+                    .get(ty.as_bits() as usize)
+                    .and_then(|r| r.get(slot))
+                    .is_some_and(|f| f.is_some());
+                if !filled {
+                    let tname = if p.types.try_type_at(ty).is_some() {
+                        p.type_name(ty).to_string()
+                    } else {
+                        format!("#{ty}")
+                    };
+                    let iname = p
+                        .ifaces
+                        .get(iface as usize)
+                        .map(|d| d.name.text.to_string())
+                        .unwrap_or_else(|| format!("#{iface}"));
+                    let mname = p
+                        .iface_slots
+                        .get(slot)
+                        .and_then(|&(_, m)| {
+                            p.ifaces.get(iface as usize).and_then(|d| {
+                                d.methods.get(m as usize).map(|mm| mm.name.text.as_ref())
+                            })
+                        })
+                        .unwrap_or("?");
+                    let diags = &mut self.diags;
+                    diags.push(Diag::new(
+                        Span::new(0, 0),
+                        format!(
+                            "declared `{tname}` as `{iname}`, but the fill for member `{mname}` (slot {slot}) is missing — the fill and the declaration must agree"
+                        ),
+                    ));
+                    return super::GraphOutput {
+                        diags: std::mem::take(diags),
+                        program: None,
+                    };
                 }
             }
         }
+        // the final-id law's proof: no type id the program carries
+        // names no row. The first survivor names its site — the row
+        // family that must ride the table. It dies here at the walk's
+        // finish, loudly, never at first dispatch.
+        if let Some((site, id)) = p.unsettled_id() {
+            self.diags.push(Diag::new(
+                Span::new(0, 0),
+                format!("{site} carries type id {id}, which names no row"),
+            ));
+            return super::GraphOutput {
+                diags: self.diags,
+                program: None,
+            };
+        }
+        // the program is the executable artifact — finish it here, at
+        // the walk's end (the machine's tables, computed once)
+        p.finish();
+        super::GraphOutput {
+            diags: self.diags,
+            program: Some(p),
+        }
     }
-    out
 }

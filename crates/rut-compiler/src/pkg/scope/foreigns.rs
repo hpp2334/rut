@@ -35,6 +35,21 @@ impl<'a> PkgScope<'a> {
         self.foreign_generic_impls.get(&name).cloned()
     }
 
+    /// The pairs that cross INTO this consumer, by the type's row — the
+    /// export row's crossable list, recorded at bind. `None` = the row
+    /// arrived with no export record (its declaring package laid no
+    /// crossable pairs); `Some([])` = a visible export with no
+    /// crossable pairs — a `pub(pkg)` member's pair never rides it.
+    pub(crate) fn foreign_impls_of(&self, ty: TypeId) -> Option<&Vec<u32>> {
+        self.foreign_impls.get(&ty)
+    }
+
+    /// Record a type's crossable pairs beside its row — the exports
+    /// binder's one write, off the export row's own list.
+    pub(crate) fn record_foreign_impls(&mut self, ty: TypeId, ids: Vec<u32>) {
+        self.foreign_impls.entry(ty).or_insert(ids);
+    }
+
     /// the template's parameter names, read
     pub(crate) fn foreign_generic_impl_params_of(
         &self,
@@ -390,6 +405,33 @@ impl<'a> PkgScope<'a> {
             .get(&(Site::Module(in_), name))
             .or_else(|| self.foreign_mods.get(&(Site::Ambient, name)))
             .cloned()
+    }
+
+    /// Bind a used struct's inherent-method rows: `methods` ride the
+    /// exports verbatim,
+    /// each fn id scope-qualified with the exporter's scope. (The
+    /// rows' marker byte rides along for the consumer's own reads;
+    /// since v31 the closed set is `{none, [disposal]}`.)
+    pub(crate) fn record_members(
+        &mut self,
+        target: TypeId,
+        methods: Vec<rut_ir::program::ExportedMethod>,
+        is_intrinsic: bool,
+    ) {
+        if methods.is_empty() {
+            return;
+        }
+        self.foreign_inherents.push(ForeignInherent {
+            target,
+            methods,
+            is_intrinsic,
+        });
+    }
+
+    /// the inherent-method rows bound from used modules' exports, read —
+    /// keyed by the struct's own type row
+    pub(crate) fn foreign_inherents(&self) -> &[ForeignInherent] {
+        &self.foreign_inherents
     }
 
     /// this unit's own pkg spec. Every definition in the unit is the

@@ -1,19 +1,18 @@
 //! The package pipeline — the engine room: every package compiles
-//! here, and the crate's `dump.rs` renders the linked program's IR
+//! here, and the crate's `dump.rs` renders the program's IR
 //! pane. The package compiles as one schedule — [`pipeline::compile`],
 //! the only place the package's stage order lives: its stages are free
 //! functions split by concern across the pipeline's files (`bind`
 //! binds the deps, `exports` lays the snapshot, `roots` admits the
 //! compilation roots, `bodies` compiles the bands, `generic_check`
-//! checks the exported generic bodies, `assemble` lays the
-//! linked-program shell, `build` is the emit sink, `mono` drives the
-//! instantiation queue, `pipeline` spells the order); `scope` is the
-//! package's name world and `state` its type rows. All of it sits
+//! checks the exported generic bodies, `build` is the compile's emit
+//! handle and `sink` the program's code it lays into, `mono` drives
+//! the instantiation queue, `pipeline` spells the order); `scope` is
+//! the package's name world and `state` its type rows. All of it sits
 //! behind the run chain one crate up — [`crate::Compiler`] is the one
 //! compile door, and [`crate::GraphOutput::ir_dump`] the one dump
 //! read; no free compile door and no free dump fn are public.
 
-pub(crate) mod assemble;
 mod bind;
 pub(crate) mod bodies;
 mod body;
@@ -26,6 +25,7 @@ mod pipeline;
 mod resolve;
 mod roots;
 pub(crate) mod scope;
+pub(crate) mod sink;
 pub(crate) mod state;
 
 /// The engine-scope gate's message — a package bearing the reserved name

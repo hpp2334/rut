@@ -172,7 +172,7 @@ pub(crate) struct FuncShape {
     pub(crate) n_captures: u32,
 }
 
-impl<'a, 'b> FnCompiler<'a, 'b> {
+impl<'a, 'b, 'r> FnCompiler<'a, 'b, 'r> {
     // ---- infrastructure ----
 
     pub(super) fn new_reg(&mut self, ty: TypeId) -> u16 {
@@ -286,7 +286,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         dst
     }
 
-    pub(crate) fn konst(&mut self, v: ConstVal) -> u16 {
+    pub(crate) fn konst(&mut self, v: ConstVal) -> u32 {
         self.build.konst(v)
     }
 
@@ -379,6 +379,29 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         );
         let Pools { argv, labels, .. } = pools;
         let regs = self.code.regs;
+        // pc → (line, col) beside the byte-offset span table, HERE
+        // where the body is placed — this package's module-file map is
+        // in hand (the compiler's lowering carries byte offsets only).
+        // 1-based both; parallel to `spans` entry-for-entry, consumed
+        // lazily by the StackTrace members. Each frame's line is read
+        // from ITS module file's own table — over the normalized text
+        // the span indexes; never a caller's raw input, and never a
+        // scan of a joined text (there is none). The engine-minted
+        // bodies carry no spans and so no positions.
+        let files = self.pkg_scope.files();
+        let pos: Vec<(u32, u32)> = spans
+            .iter()
+            .map(|&(_, module_file, lo)| {
+                let at = crate::filed::InFile::new(
+                    crate::module_tree::ModuleId(module_file),
+                    rut_ast::lexer::span::Span::new(lo, lo),
+                );
+                (
+                    files.line_of(at) + 1,
+                    at.value.lo - files.line_start_of(at) + 1,
+                )
+            })
+            .collect();
         let fc = rut_ir::program::FuncCode {
             name: shape.name,
             params: shape.params,
@@ -389,10 +412,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             labels,
             code,
             spans,
-            // pc → (line, col) is filled by the DRIVER, while the module
-            // source is in hand — the compiler's span table stays
-            // byte-offset-only
-            pos: vec![],
+            pos,
             host: None,
         };
         self.build.place(fid, fc);

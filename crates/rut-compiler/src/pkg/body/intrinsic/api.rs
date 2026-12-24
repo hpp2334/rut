@@ -128,7 +128,7 @@ fn entry(owner: Option<IdentId>, name: IdentId) -> Option<&'static Entry> {
     ENTRIES.iter().find(|e| e.owner == owner && e.name == name)
 }
 
-impl<'a, 'b> FnCompiler<'a, 'b> {
+impl<'a, 'b, 'r> FnCompiler<'a, 'b, 'r> {
     /// Mint (or reuse) the bodyless native host row under the engine's
     /// scope and answer its fn id. The `(params, ret)` ride the scope's
     /// `host_sig` records, which `compile_host_thunk` reads.

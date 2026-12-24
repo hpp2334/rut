@@ -36,8 +36,8 @@ pub(crate) fn all(
     names: &mut Interner,
     emit: &mut Emitter<'_>,
     scope: &mut PkgScope<'_>,
-    types: &mut Types<'_>,
-    build: &mut Build<'_>,
+    types: &mut Types,
+    build: &mut Build<'_, '_>,
 ) -> TcResult<()> {
     scope.collect(names, emit, types, build);
     scope.check_offers(names, emit, types, build);

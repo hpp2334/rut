@@ -1,15 +1,16 @@
-//! rut-compiler — the pure engine: loaded packages in, ONE linked IR
-//! program out. The tree is the pipeline (the stage-tree law):
-//! `session/` is the package table; `graph/` compiles the package graph
-//! (every package under its own scope, post-order; instantiations are
-//! emitted beside their owner where met); `pkg/` compiles ONE package —
+//! rut-compiler — the pure engine: loaded packages in, ONE IR program
+//! out. The tree is the pipeline (the stage-tree law): `session/` is
+//! the package table; `graph/` compiles the package graph (every
+//! package over the ONE table and ONE sink the walk owns,
+//! topologically; instantiations are asked of their owner and the body
+//! compiles beside it, where it is met); `pkg/` compiles ONE package —
 //! `pipeline` is the schedule, `bind`/`exports`/`bodies` its stages,
 //! `mono` the instantiation-queue driver and the dispatch tables,
 //! `declare/` and `resolve/` its declaration and resolution stages,
-//! `state/` the checker's tables, `body/` the per-function compiler
-//! (fused typecheck + emission — the M1 design); `link.rs` merges;
-//! `dump.rs` renders the linked program's IR pane; `mods/` is the
-//! mod-tree law; `host.rs` the one host-row lowering.
+//! `state/` the checker's type tables, `body/` the per-function
+//! compiler (fused typecheck + emission — the M1 design); `dump.rs`
+//! renders the program's IR pane; `mods/` is the mod-tree law;
+//! `host.rs` the one host-row lowering.
 //!
 //! PROVABLY PURE, and the dependency line IS the proof: this crate's
 //! `[dependencies]` are exactly `rut-ast` + `rut-ir` — no fs, no
@@ -17,21 +18,21 @@
 //! staging half lives one crate up: `rut-driver` reads the world (the
 //! source zip, the packer, the builtin tree), loads the rows through
 //! [`Compiler`]'s public load door, and calls [`Compiler::compile`];
-//! the VM consumes the linked program — it never names this crate. The
+//! the VM consumes the program — it never names this crate. The
 //! row vocabulary the driver stages ([`StagedPkg`], the manifest data in
 //! [`Manifest`]) is this crate's public input face.
 
 // the stage-tree law — the source tree IS the pipeline: `pkg/` compiles
 // ONE package (every stage of that compile under one tree) and `dump.rs`
-// renders the linked program's IR pane
+// renders the program's IR pane
 mod dump;
 mod pkg;
 
 // the filed-node law's wrapper — every stored node rides `InFile`
 mod filed;
 
-// the graph compiler — the orchestration (per-pkg scopes, post-order
-// link order, owner-anchored generics)
+// the graph compiler — the orchestration (one table, one sink,
+// topological order, owner-anchored generics)
 mod graph;
 
 // the package table + its resolve laws; the staged row vocabulary
@@ -46,23 +47,17 @@ mod mods;
 // laws and the builder that is its only constructor
 mod module_tree;
 
-// the mechanical link pass (relocation and merge, arithmetic only)
-mod link;
-
 // the manifest data (the rows the driver stages carry it) and the
 // identity string laws — the pure halves of the bundle format; the
 // JSONC grammar and the hashing stay in rut-driver
 mod identity;
 mod manifest;
 
-/// A linked module graph.
+/// A compiled module graph.
 pub use graph::GraphOutput;
 /// The identity string laws — the `name@fp16` shape, the typed package
 /// key, and the `deps/` directory group name.
 pub use identity::{identity, is_identity, parse_identity, BadSpec, Spec, DEPS_DIR};
-/// The link pass's public face — [`Linker`] (merge module binaries
-/// into one program) and [`LinkError`].
-pub use link::{LinkError, Linker};
 /// The manifest data and its pure validators — the rows the driver's
 /// bundle grammar reads and builds on.
 pub use manifest::{

@@ -106,7 +106,7 @@ global (interface
 instantiation, member) id
 — `Box<Point>` and `Box<str>` have separate slot sets, because they
 are separate interface instantiations. The fill is declaration-driven:
-each declared `(type × interface)` pair fills its row, and the linker
+each declared `(type × interface)` pair fills its row, and the compiler
 refuses a declared pair whose row is unfilled.
 
 A call through an interface object is two loads and an indirect jump:

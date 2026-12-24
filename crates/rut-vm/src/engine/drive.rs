@@ -333,18 +333,16 @@ impl Vm {
             return Err(Trap::new(TrapKind::NilDeref, "drive on nil"));
         }
         let ty = cell_of(fut).ty;
-        // the frame's yield slot: the program's per-scope table, filled
-        // at the unit and merged at link (one O(1) read), then the
-        // vtable row's fill at it
+        // the frame's yield slot: the program's flat table (one entry
+        // per type row — one O(1) read), then the vtable row's fill at it
         let fid = self
             .code()
             .yield_slot(ty)
             .map(|slot| {
                 // the declared-fill law: the vtable row answers every slot
-                let Some(fid) = self.code().program().vtables[ty.scope_id() as usize]
-                    [ty.local_id() as usize][slot as usize]
+                let Some(fid) = self.code().program().vtables[ty.as_bits() as usize][slot as usize]
                 else {
-                    unreachable!("declared-fill law, link.rs:972")
+                    unreachable!("declared-fill law, the walk (Emitter::finish)")
                 };
                 fid
             })

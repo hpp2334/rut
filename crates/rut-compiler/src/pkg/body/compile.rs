@@ -12,15 +12,15 @@ enum FoundDecl {
     Method(InFile<Handle<MethodDeclNode>>),
 }
 
-impl<'a, 'b> FnCompiler<'a, 'b> {
+impl<'a, 'b, 'r> FnCompiler<'a, 'b, 'r> {
     /// Compile one instantiation into the slot `fid` of the Build.
     #[allow(clippy::result_unit_err)] // TcResult's unit marks "diag recorded"
     pub(crate) fn compile(
         scope: &PkgScope<'a>,
         names: &mut Interner,
         emit: &mut Emitter<'a>,
-        types: &mut Types<'a>,
-        build: &mut Build<'a>,
+        types: &mut Types,
+        build: &mut Build<'a, '_>,
         inst: &Inst,
         fid: u32,
     ) -> TcResult<()> {
@@ -29,33 +29,17 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         // its Flow. Bare names and qualified heads from here on walk
         // that module's scope.
         let walk_mod = match &inst.key {
-            FnKey::Lambda(n) => n.file,
-            FnKey::AsyncBlock(n) => n.file,
+            FnKey::Lambda(at) => at.at.file,
+            FnKey::AsyncBlock(at) => at.at.file,
             FnKey::HostThunk(_) => ModuleId::ROOT,
-            FnKey::Free(name) => scope
-                .fn_decl(name.id)
-                .map(|node| node.file)
-                .unwrap_or(ModuleId::ROOT),
-            FnKey::Method { data, .. } => {
-                // methods live in the type's file (the member-home law),
-                // so the type decl's module is the body's
-                scope
-                    .datas_of()
-                    .iter()
-                    .find(|(n, _)| *n == data.id)
-                    .map(|(_, d)| d.node.file)
-                    .or_else(|| {
-                        scope
-                            .enums_of()
-                            .iter()
-                            .find(|(n, _)| *n == data.id)
-                            .map(|(_, e)| e.node.file)
-                    })
-                    .unwrap_or(ModuleId::ROOT)
-            }
+            // the key carries the declaration: its own file IS the
+            // body's module (a method's file is its struct's — the
+            // member-home law)
+            FnKey::Free(at) => at.at.file,
+            FnKey::Method(at) => at.at.file,
         };
         // lambdas carry their capture list in the Build (`lambda_captures`)
-        if let FnKey::Lambda(lambda_node) = inst.key {
+        if let FnKey::Lambda(lambda_node) = &inst.key {
             return Self::compile_lambda_fn(
                 scope,
                 names,
@@ -64,7 +48,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                 build,
                 inst,
                 fid,
-                lambda_node,
+                lambda_node.at,
             );
         }
         // an engine-backed thunk: a bodyless FuncCode whose
@@ -74,70 +58,54 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         }
         // an `async { }` block: the weave reads its mint plan (captures +
         // answer type) from types.mint_registry().async_block_sigs
-        if let FnKey::AsyncBlock(node) = inst.key {
+        if let FnKey::AsyncBlock(node) = &inst.key {
             return super::asyncfn::block::compile_async_block_fn(
-                scope, names, emit, types, build, fid, node,
+                scope, names, emit, types, build, fid, node.at,
             );
         }
         // (fn decl handle | method decl handle, self_ty, struct_name) —
-        // the FnNode/MethodDeclNode halves dispatch below
+        // the FnNode/MethodDeclNode halves dispatch below. The key
+        // carries the declaration — nothing looks it up by name here.
         let (found, self_ty, struct_name, fn_sp) = match &inst.key {
-            FnKey::Free(name) => {
-                let Some(fh) = scope.fn_decl(name.id) else {
-                    return Ok(()); // unknown fn — already diagnosed
-                };
-                (FoundDecl::Fn(fh), None, None, fh.span(scope.files()))
-            }
-            FnKey::Method { data, name } => {
-                let found =
-                    if let Some((_, d)) = scope.datas_of().iter().find(|(n, _)| *n == data.id) {
-                        let d = d.clone();
-                        let m = d
-                            .methods
-                            .iter()
-                            .find(|(n, _)| n.id == name.id)
-                            .map(|(_, n)| *n);
-                        m.map(|m| {
-                            // a generic struct's method is monomorphized per instantiation:
-                            // `self_ty` is `Name<args>` from the Inst substitution, not the
-                            // uninstantiated template
-                            let self_ty = if d.generics.is_empty() {
-                                d.ty
-                            } else {
-                                let args: Vec<TypeId> = d
-                                    .generics
-                                    .iter()
-                                    .map(|g| {
-                                        inst.subst
-                                            .iter()
-                                            .find(|(n, _)| n.id == g.id)
-                                            .map(|(_, t)| *t)
-                                            .unwrap_or(TY_I32)
-                                    })
-                                    .collect();
-                                types.instantiate(
-                                    scope,
-                                    build,
-                                    names,
-                                    emit,
-                                    data.id,
-                                    args,
-                                    m.span(scope.files()),
-                                )
-                            };
-                            (m, Some(self_ty), Some(data.id))
-                        })
-                    } else {
-                        None
-                    };
-                let Some((mh, self_ty, cname)) = found else {
+            FnKey::Free(fh) => (FoundDecl::Fn(fh.at), None, None, fh.at.span(scope.files())),
+            FnKey::Method(mh) => {
+                // the struct a method belongs to is found by the
+                // method's NODE through the scope's door
+                let Some(d) = scope.data_of(mh.at).cloned() else {
                     return Ok(());
                 };
+                // a generic struct's method is monomorphized per instantiation:
+                // `self_ty` is `Name<args>` from the Inst substitution, not the
+                // uninstantiated template
+                let self_ty = if d.generics.is_empty() {
+                    d.ty
+                } else {
+                    let args: Vec<TypeId> = d
+                        .generics
+                        .iter()
+                        .map(|g| {
+                            inst.subst
+                                .iter()
+                                .find(|(n, _)| n.id == g.id)
+                                .map(|(_, t)| *t)
+                                .unwrap_or(TY_I32)
+                        })
+                        .collect();
+                    types.instantiate(
+                        scope,
+                        build,
+                        names,
+                        emit,
+                        d.name.id,
+                        args,
+                        mh.at.span(scope.files()),
+                    )
+                };
                 (
-                    FoundDecl::Method(mh),
-                    self_ty,
-                    cname,
-                    mh.span(scope.files()),
+                    FoundDecl::Method(mh.at),
+                    Some(self_ty),
+                    Some(d.name.id),
+                    mh.at.span(scope.files()),
                 )
             }
             FnKey::Lambda(_) | FnKey::AsyncBlock(_) => unreachable!(),
@@ -492,8 +460,8 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         scope: &PkgScope<'a>,
         names: &mut Interner,
         emit: &mut Emitter<'a>,
-        types: &mut Types<'a>,
-        build: &mut Build<'a>,
+        types: &mut Types,
+        build: &mut Build<'a, '_>,
         _inst: &Inst,
         fid: u32,
         lambda_node: InFile<Handle<LambdaNode>>,

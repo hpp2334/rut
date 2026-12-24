@@ -20,9 +20,10 @@ use rut_vm::Slot;
 /// trades in.
 fn future_vm() -> (Vm, TypeId, TypeId) {
     let mut interner = Interner::new();
-    // the own block is scope 1 (the id law: a hand-built unit interns
-    // into ITS block, never into the boot block)
-    let mut types = TypeTable::new_module(1);
+    // the fixture's rows append after the boot rows — the id is final
+    // at its mint (`TypeTable::boot()` is the one constructor; a
+    // hand-built fixture pushes its own rows on top of it)
+    let mut types = TypeTable::boot();
     let mut name = |s: &str| Name::new(interner.intern(s), s);
     let frame_ty = types.intern(RutType {
         name: name(rut_ir::async_frame::FRAME_PREFIX),

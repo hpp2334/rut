@@ -10,6 +10,11 @@ use crate::pkg::body::call::ResolvedHead;
 pub(crate) struct MemberProj {
     pub(crate) dname: IdentId,
     pub(crate) mname: IdentId,
+    /// the method's decl node, FILED — the body key names the
+    /// declaration (L7); the mint keys its instantiation by it. `None`
+    /// for a foreign projection: its body is emitted in the owner, and
+    /// the mint asks the graph — no local key is spelled.
+    pub(crate) mnode: Option<InFile<Handle<MethodDeclNode>>>,
     /// struct substitution ++ the member's own (already spelled) args
     pub(crate) subst: Vec<(rut_ir::Name, TypeId)>,
     /// [self_ty?, ...declared] — the callee body's own `params` rows
@@ -23,15 +28,16 @@ pub(crate) struct MemberProj {
 }
 
 impl MemberProj {
-    /// The one mint: `ensure_inst` is keyed on (method, subst), so a
-    /// value and a direct call of the same member share one body.
+    /// The one mint: `ensure_inst` is keyed on the method's declaration
+    /// and the substitution, so a value and a direct call of the same
+    /// member share one body.
     #[allow(clippy::too_many_arguments)]
     pub(crate) fn mint<'a>(
         &self,
         scope: &PkgScope<'a>,
         m: ModuleId,
-        types: &mut Types<'a>,
-        build: &mut Build<'a>,
+        types: &mut Types,
+        build: &mut Build<'a, '_>,
         names: &mut Interner,
         emit: &mut Emitter<'a>,
         iface_origins: Vec<TypeId>,
@@ -42,18 +48,20 @@ impl MemberProj {
         if self.mirror {
             let inst_args: Vec<TypeId> = self.subst.iter().map(|(_, t)| *t).collect();
             if inst_args.iter().any(|&t| types.mentions_placeholder(t)) {
-                let inst = crate::pkg::state::Inst {
-                    key: crate::pkg::state::FnKey::Method {
-                        data: scope.any_label(types, self.dname),
-                        name: scope
-                            .method_label(types, self.dname, self.mname)
-                            .unwrap_or_else(|| rut_ir::Name::new(self.mname, "")),
-                    },
-                    subst: self.subst.clone(),
-                    iface_origins,
-                };
+                // a placeholder argument: the generic-body check's
+                // scratch world — a bodyless slot with no key at all;
+                // the check never runs this body and the scratch dies
+                // with it
                 let _ = m;
-                return crate::pkg::mono::mirror_inst(scope, m, types, build, inst);
+                let label = format!(
+                    "{}${}",
+                    scope.any_text(types, self.dname),
+                    scope
+                        .method_label(types, self.dname, self.mname)
+                        .map(|n| n.text.to_string())
+                        .unwrap_or_default()
+                );
+                return build.reserve_scratch(&label);
             }
             let owner = scope
                 .foreign_generics_of()
@@ -67,19 +75,16 @@ impl MemberProj {
                 methods: vec![self.mname],
                 is_fn: false,
             };
-            let target = match emit.emit(names, types, &inst) {
+            let target = match emit.emit(names, types, build, &inst) {
                 Ok(e) => e,
                 Err(()) => return u32::MAX,
             };
-            return crate::link::pack_fid(target.scope_id, target.fid);
+            return target;
         }
         let inst = crate::pkg::state::Inst {
-            key: crate::pkg::state::FnKey::Method {
-                data: scope.any_label(types, self.dname),
-                name: scope
-                    .method_label(types, self.dname, self.mname)
-                    .unwrap_or_else(|| rut_ir::Name::new(self.mname, "")),
-            },
+            key: crate::pkg::state::FnKey::Method(
+                scope.in_pkg(self.mnode.expect("a local mint keys its own method node")),
+            ),
             subst: self.subst.clone(),
             iface_origins,
         };
@@ -88,7 +93,7 @@ impl MemberProj {
     }
 }
 
-impl<'a, 'b> FnCompiler<'a, 'b> {
+impl<'a, 'b, 'r> FnCompiler<'a, 'b, 'r> {
     #[allow(clippy::too_many_arguments)] // the law's one face: owner, subst, span
     pub(crate) fn project_member(
         &mut self,
@@ -225,6 +230,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         Ok(MemberProj {
             dname,
             mname,
+            mnode: Some(mnode),
             subst,
             ptys,
             ret,
@@ -326,12 +332,12 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                     "struct"
                 };
                 let hit = self
-                    .types
+                    .pkg_scope
                     .foreign_inherents()
                     .iter()
                     .position(|x| x.target == t)
                     .and_then(|ih| {
-                        self.types.foreign_inherents()[ih]
+                        self.pkg_scope.foreign_inherents()[ih]
                             .methods
                             .iter()
                             .position(|m| m.name.id == mname)
@@ -352,8 +358,8 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                 // the receiver IS params[0] (the one-signature law): the
                 // value's fn type spells it first
                 let takes_self = self.types.exported_method_takes_self(
-                    self.types.foreign_inherents()[ih].target,
-                    &self.types.foreign_inherents()[ih].methods[midx],
+                    self.pkg_scope.foreign_inherents()[ih].target,
+                    &self.pkg_scope.foreign_inherents()[ih].methods[midx],
                 );
                 let args = self.struct_args(head, &[], dname, mname, takes_self, expected)?;
                 self.project_foreign_member(
@@ -369,12 +375,12 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             }
             ResolvedHead::ForeignGeneric(g) => {
                 let hit = self
-                    .types
+                    .pkg_scope
                     .foreign_inherents()
                     .iter()
                     .position(|x| x.target == g.template)
                     .and_then(|ih| {
-                        self.types.foreign_inherents()[ih]
+                        self.pkg_scope.foreign_inherents()[ih]
                             .methods
                             .iter()
                             .position(|m| m.name.id == mname)
@@ -395,8 +401,8 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                 // the receiver IS params[0] (the one-signature law): the
                 // value's fn type spells it first
                 let takes_self = self.types.exported_method_takes_self(
-                    self.types.foreign_inherents()[ih].target,
-                    &self.types.foreign_inherents()[ih].methods[midx],
+                    self.pkg_scope.foreign_inherents()[ih].target,
+                    &self.pkg_scope.foreign_inherents()[ih].methods[midx],
                 );
                 let args = self.struct_args(head, &g.params, dname, mname, takes_self, expected)?;
                 let self_ty = self.types.instantiate(

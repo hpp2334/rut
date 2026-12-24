@@ -267,7 +267,7 @@ impl TyEnv {
     }
 }
 
-impl<'a, 'b> FnCompiler<'a, 'b> {
+impl<'a, 'b, 'r> FnCompiler<'a, 'b, 'r> {
     /// The explicit-deref law's ONE demand — every position that used
     /// to peel a nullable implicitly now diagnoses here (ONE message
     /// family, ONE home beside `deref_one`): `` `?Foo` derefs only

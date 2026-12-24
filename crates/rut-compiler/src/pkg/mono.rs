@@ -12,7 +12,7 @@ use crate::module_tree::ModuleId;
 use crate::pkg::body::FnCompiler;
 use crate::pkg::build::Build;
 use crate::pkg::scope::PkgScope;
-use crate::pkg::state::{FnKey, Inst, TcResult, Types};
+use crate::pkg::state::{FnKey, Inst, InstKey, TcResult, Types, TypesMark};
 use rut_ir::Interner;
 
 // ---- monomorphization driver (generic calls enter the
@@ -20,14 +20,14 @@ use rut_ir::Interner;
 
 pub(crate) fn ensure_inst(
     scope: &PkgScope,
-    types: &mut Types,
+    _types: &mut Types,
     build: &mut Build,
     inst: Inst,
 ) -> u32 {
     let fresh = build.fid_of(&inst).is_none();
     // reserve the slot (and queue the body) — the machine label IS the
     // inst name this site already renders
-    let name = inst_name(&inst);
+    let name = inst_name(scope, &inst);
     if fresh && build.declaration_cycle(&inst) {
         build.err(
             scope.files().module_file_span(ModuleId::ROOT),
@@ -40,115 +40,50 @@ pub(crate) fn ensure_inst(
         if let Some(parent) = build.active_inst() {
             build.record_inst_parent(inst.clone(), parent);
         }
-        // the owner-anchored fn ledger: link unifies instantiations
-        // sharing a canonical `(owner, decl, args)` key into ONE
-        // program-wide copy. Lambdas and async blocks are
-        // package-local by construction (their keys name this package's AST
-        // nodes) and never referenced across packages — no row.
-        ledger_fn_row(scope, ModuleId::ROOT, types, build, &inst, fid);
+        // the body index (L4 — the claim is at the mint): one row per
+        // `(declaration, arguments, origins)` program-wide, written the
+        // moment the body is reserved and read when one is asked for.
+        // Lambdas and async blocks are package-local by construction
+        // (their keys name this package's AST nodes) and host thunks
+        // key by their registration string — none is ever referenced
+        // across a package, so none writes a row.
+        if let Some(decl) = inst.key.inst_decl() {
+            let args: Vec<TypeId> = inst.subst.iter().map(|(_, t)| *t).collect();
+            let origins = inst.iface_origins.clone();
+            build.index_body(
+                InstKey {
+                    decl,
+                    args,
+                    origins,
+                },
+                fid,
+            );
+        }
     }
     fid
 }
 
-/// Mint an instantiation's fn id + ledger row WITHOUT queueing a
-/// body — the mirror arm of [`ensure_inst`]: a consumer's call into a
-/// used generic
-/// struct's method binds a mirror fn that has no body here. The
-/// ledger row names the declaring package as owner, so LINK
-/// redirects the mirror onto the owner's compiled copy (the key
-/// canonicalizes the instantiation the same way the owner's own
-/// row spells it) and drops the bodyless stub. `m` is the module
-/// the mirror is minted in (the per-file binding law's ask).
-pub(crate) fn mirror_inst(
-    scope: &PkgScope,
-    m: ModuleId,
-    types: &mut Types,
-    build: &mut Build,
-    inst: Inst,
-) -> u32 {
-    if let Some(f) = build.fid_of(&inst) {
-        return f;
-    }
-    let name = inst_name(&inst);
-    let fid = build.reserve_aside(inst.clone(), &name);
-    ledger_fn_row(scope, m, types, build, &inst, fid);
-    fid
-}
-
-/// The owner-anchored fn ledger row of one reserved instantiation —
-/// `ensure_inst`/`mirror_inst`'s fresh arm. `m` is the module the
-/// mint runs in (a foreign generic fn's owner ask is per-file).
-fn ledger_fn_row(
-    scope: &PkgScope,
-    m: ModuleId,
-    types: &mut Types,
-    build: &mut Build,
-    inst: &Inst,
-    fid: u32,
-) {
-    let subst: Vec<TypeId> = inst.subst.iter().map(|(_, t)| *t).collect();
-    let origins = inst.iface_origins.clone();
+/// An instantiation's machine label, read off the key's own NODE
+/// through its package's files — the key names the declaration, so the
+/// label is the declaration's own spelling (the span×src join), never
+/// a name carried in the key.
+pub(crate) fn inst_name(scope: &PkgScope, inst: &Inst) -> String {
     match &inst.key {
-        FnKey::Lambda(_) | FnKey::AsyncBlock(_) => {}
-        FnKey::Free(n) => {
-            // a mirrored FOREIGN generic fn names its owner: the stub's
-            // row must spell the
-            // same owner text the real body's row does, or the keys
-            // never unify at link. Own fns keep this package's spec.
-            let origin = match scope.find_foreign_generic_fn(m, n.id) {
-                Some(gf) => gf.owner.clone(),
-                None => scope.own_spec().clone(),
-            };
-            let owner: Box<str> = origin.to_string().into();
-            build.ledger_fn(rut_ir::program::InstFn {
-                owner,
-                kind: rut_ir::program::InstFnKind::Free {
-                    name: n.clone(),
-                    subst,
-                    origins,
-                },
-                fid,
-            });
+        FnKey::Free(at) => scope
+            .spelling(at.at.file, at.get(scope.files()).name)
+            .to_string(),
+        FnKey::Method(at) => {
+            let m = scope
+                .spelling(at.at.file, at.get(scope.files()).name)
+                .to_string();
+            let d = scope
+                .data_of(at.at)
+                .map(|d| d.name.text.to_string())
+                .unwrap_or_default();
+            format!("{d}${m}")
         }
-        FnKey::Method { data, name, .. } => {
-            // the carried-type law: a mirror over a carried
-            // row names the row's HOME package (set by the mirror site),
-            // so link unifies the stub with the real body there
-            let owner = match types.take_pending_mirror_owner() {
-                Some(o) => o,
-                None => scope.owner_of_data(data.id),
-            };
-            let owner: Box<str> = owner.to_string().into();
-            build.ledger_fn(rut_ir::program::InstFn {
-                owner,
-                kind: rut_ir::program::InstFnKind::Method {
-                    data: data.clone(),
-                    name: name.clone(),
-                    subst,
-                    origins,
-                },
-                fid,
-            });
-        }
-        FnKey::HostThunk(n) => {
-            let owner: Box<str> = scope.own_spec().to_string().into();
-            build.ledger_fn(rut_ir::program::InstFn {
-                owner,
-                kind: rut_ir::program::InstFnKind::HostThunk {
-                    name: n.text.clone(),
-                },
-                fid,
-            });
-        }
-    }
-}
-
-pub(crate) fn inst_name(inst: &Inst) -> String {
-    match &inst.key {
-        FnKey::Free(n) => n.text.to_string(),
-        FnKey::Method { data, name } => format!("{}${}", data.text, name.text),
-        FnKey::Lambda(node) => format!("lambda@{}", node.value.index()),
-        FnKey::AsyncBlock(node) => format!("async@{}", node.value.index()),
+        FnKey::Lambda(at) => format!("lambda@{}", at.at.value.index()),
+        FnKey::AsyncBlock(at) => format!("async@{}", at.at.value.index()),
         FnKey::HostThunk(name) => format!("host@{}", name.text),
     }
 }
@@ -158,8 +93,8 @@ pub(crate) fn compile_queue<'a>(
     scope: &PkgScope<'a>,
     names: &mut Interner,
     emit: &mut Emitter<'a>,
-    types: &mut Types<'a>,
-    build: &mut Build<'a>,
+    types: &mut Types,
+    build: &mut Build<'a, '_>,
     root: Inst,
 ) -> TcResult<()> {
     ensure_inst(scope, types, build, root);
@@ -179,8 +114,8 @@ pub(crate) fn drain<'a>(
     scope: &PkgScope<'a>,
     names: &mut Interner,
     emit: &mut Emitter<'a>,
-    types: &mut Types<'a>,
-    build: &mut Build<'a>,
+    types: &mut Types,
+    build: &mut Build<'a, '_>,
 ) -> TcResult<()> {
     let mut guard = 0;
     let mut failed = false;
@@ -217,33 +152,55 @@ pub(crate) fn drain<'a>(
     Ok(())
 }
 
-/// after all instantiations: materialize the declared itables.
-/// Each fill is a (concrete type × interface) pair the type's head
-/// DECLARES (the declared-fill law: the walk reads the emitted
-/// declaration table, never the boxing sites); the pair's row
-/// binds every interface member slot to the concrete type's own
-/// inherent member — the member compiles here (with its transitive
-/// calls) so every reachable slot carries a real function id. A
-/// fill body that cannot compile is a package error — the diag is
-/// already in the Build; swallowing it here would ship the
-/// reserved empty fn and fail verification instead.
+/// One collected vtable fill: the local member's instantiation (its
+/// body compiles in this build) or the exporter's fn id, already
+/// answered by the graph and mapped into this build's numbering.
+enum Fill {
+    Own(Inst),
+    Mapped(u32),
+}
+
+/// after the instantiations: fill the declared itables. Each fill is a
+/// (concrete type × interface) pair the type's head DECLARES (the
+/// declared-fill law: the fill reads the emitted declaration table,
+/// never the boxing sites); the pair's row binds every interface
+/// member slot to the concrete type's own inherent member — the member
+/// compiles here (with its transitive calls) so every reachable slot
+/// carries a real function id. A fill body that cannot compile is a
+/// package error — the diag is already in the Build; swallowing it
+/// here would ship the reserved empty fn and fail verification instead.
+///
+/// Only the pairs `type_impls` gained since `mark` fill: the mark is
+/// the one the schedule took when the package began (or the emission
+/// took when it began — the same fill runs where the pairs are born),
+/// so every pair is filled by the compile that declared it, and
+/// another package's pairs — already filled by their owner — are never
+/// touched. Writes land on `types` (`Types::fill_vtable`); the walk's
+/// finish lays the rows onto the Program.
 #[allow(clippy::result_unit_err)] // TcResult's error marks "diag recorded"
 pub(crate) fn build_vtables<'a>(
     scope: &PkgScope<'a>,
     names: &mut Interner,
     emit: &mut Emitter<'a>,
-    types: &mut Types<'a>,
-    build: &mut Build<'a>,
-) -> TcResult<Vec<Vec<Vec<Option<u32>>>>> {
+    types: &mut Types,
+    build: &mut Build<'a, '_>,
+    mark: &TypesMark,
+) -> TcResult<()> {
     // (type, slot, inst) — collected first, compiled after, so
     // queue-driven interning cannot mutate what we walk. Pairs sort
-    // on the type id (the packed `(scope, local)` bits — scope
-    // order then local order, deterministic emission — the same
-    // source always emits the same binary); the dedupe is a no-op
+    // on the type id (the row index — deterministic emission — the
+    // same source always emits the same binary); the dedupe is a no-op
     // by construction (every collection point checks) and keeps
     // the walk honest if that ever drifts.
-    let mut fills: Vec<(TypeId, u32, Inst)> = Vec::new();
-    let mut pairs: Vec<(TypeId, u32)> = types.type_impls().to_vec();
+    let laid: std::collections::HashSet<(TypeId, u32)> =
+        mark.type_impls().iter().copied().collect();
+    let mut fills: Vec<(TypeId, u32, Fill)> = Vec::new();
+    let mut pairs: Vec<(TypeId, u32)> = types
+        .type_impls()
+        .iter()
+        .copied()
+        .filter(|pair| !laid.contains(pair))
+        .collect();
     #[allow(clippy::unnecessary_sort_by)]
     // the plan's grep gate forbids the key-sorting method spelling here
     pairs.sort_by(|a, b| (a.0, a.1).cmp(&(b.0, b.1)));
@@ -256,60 +213,71 @@ pub(crate) fn build_vtables<'a>(
             };
             let Some(member) = types.find_inherent_member(scope, concrete, tm.name.id) else {
                 // no member surface for this pair in THIS package (a
-                // carried/mirror row): the declaring package's fill
-                // merges onto the same global row at link
+                // row another package declared): its owner's fill
+                // already wrote the same shared row
                 continue;
             };
-            let inst = match member {
-                crate::pkg::resolve::MemberSrc::Local { env, data, .. } => Inst {
-                    key: FnKey::Method {
-                        data,
-                        name: tm.name.clone(),
-                    },
+            let fill = match member {
+                crate::pkg::resolve::MemberSrc::Local { node, env, .. } => Fill::Own(Inst {
+                    key: FnKey::Method(scope.in_pkg(node)),
                     subst: env,
                     iface_origins: vec![],
-                },
+                }),
                 crate::pkg::resolve::MemberSrc::Foreign { subst, data, .. } => {
-                    // the exporter's compiled fn, mirrored: the stub's
-                    // ledger row names the declaring package, link
-                    // redirects it onto the owner's copy. The fill
-                    // STILL lands (the vtable row binds the slot to
-                    // the mirror's fn id) — skipping the push left
-                    // every (concrete × iface) pair whose members
-                    // live in another module with an EMPTY slot,
-                    // and the first dispatch trapped.
-                    let inst = Inst {
-                        key: FnKey::Method {
-                            data,
-                            name: tm.name.clone(),
-                        },
-                        subst,
-                        iface_origins: vec![],
+                    // a plain used struct's member: the exporter's
+                    // compiled fn — the bound export row's own fid (the
+                    // eager body the owner compiled; Phase 1's finding).
+                    // A generic struct's member (its export row's fid is
+                    // zero — the body is per instantiation) asks the
+                    // graph: the body emits beside its owner, and the
+                    // answered fid IS the program's own.
+                    let eager = types
+                        .find_foreign_method(scope, concrete, tm.name.id)
+                        .and_then(|(ih, midx, _)| {
+                            scope
+                                .foreign_inherents()
+                                .get(ih)
+                                .and_then(|row| row.methods.get(midx))
+                        })
+                        .map(|m| m.fid)
+                        .filter(|&f| f != 0);
+                    let fid = match eager {
+                        Some(fid) => fid,
+                        None => {
+                            let owner = scope
+                                .foreign_generics_of()
+                                .get(&data.id)
+                                .map(|g| g.owner.clone())
+                                .unwrap_or_else(|| scope.owner_of_data(data.id));
+                            let inst = crate::graph::Instantiation {
+                                owner,
+                                decl: data.id,
+                                args: subst.iter().map(|(_, t)| *t).collect(),
+                                methods: vec![tm.name.id],
+                                is_fn: false,
+                            };
+                            emit.emit(names, types, build, &inst)?
+                        }
                     };
-                    mirror_inst(scope, ModuleId::ROOT, types, build, inst.clone());
-                    inst
+                    Fill::Mapped(fid)
                 }
             };
-            fills.push((concrete, slot, inst));
+            fills.push((concrete, slot, fill));
         }
     }
-    for (_, _, inst) in &fills {
-        compile_queue(scope, names, emit, types, build, inst.clone())?;
+    for (_, _, fill) in &fills {
+        if let Fill::Own(inst) = fill {
+            compile_queue(scope, names, emit, types, build, inst.clone())?;
+        }
     }
 
-    let total_slots: usize = types.ifaces().iter().map(|t| t.methods.len()).sum();
-    // the shipped rows: scope → type local → slot — every loaded
-    // row gets a slot row of Nones (the shape the wire decode
-    // rebuilds, so encode → decode round-trips the table exactly)
-    let mut vt: Vec<Vec<Vec<Option<u32>>>> = types
-        .table()
-        .blocks
-        .iter()
-        .map(|b| vec![vec![None; total_slots]; b.as_ref().map_or(0, |b| b.rows.len())])
-        .collect();
-    for (ty, slot, inst) in fills {
-        if let Some(fid) = build.fid_of(&inst) {
-            vt[ty.scope_id() as usize][ty.local_id() as usize][slot as usize] = Some(fid);
+    for (ty, slot, fill) in fills {
+        let fid = match fill {
+            Fill::Own(inst) => build.fid_of(&inst),
+            Fill::Mapped(fid) => Some(fid),
+        };
+        if let Some(fid) = fid {
+            types.fill_vtable(ty, slot, fid);
         }
     }
     // the async weave's engine-minted fills: the hidden
@@ -320,53 +288,40 @@ pub(crate) fn build_vtables<'a>(
     // fid rewrites the same slot), and a later pass — the driver
     // builds vtables twice around the fill-body drain — must see
     // them again.
-    for (ty, slot, fid) in types.mint_registry().vtable_fills() {
-        vt[ty.scope_id() as usize][ty.local_id() as usize][*slot as usize] = Some(*fid);
+    let mint_fills = types.mint_registry().vtable_fills().to_vec();
+    for (ty, slot, fid) in mint_fills {
+        types.fill_vtable(ty, slot, fid);
     }
-    Ok(vt)
+    Ok(())
 }
 
 // ---- module consts (load-time expressions only) ----
 
 /// The per-type disposal rows (the cell-death dispatch): entry per
 /// type row — `Some(dispose func id)` when the type carries a
-/// `[disposal]`-marked member, None otherwise, nested scope → type
-/// local (the table's own layout). The engine's release
+/// `[disposal]`-marked member, None otherwise. The engine's release
 /// path reads this table at refcount zero; no vtable and no trait
 /// lookup — the marker IS the designated slot (v20). The member
 /// queues eagerly at its impl (no call site exists); a generic
-/// target was refused at collect — no static row.
-pub(crate) fn disposal_impls(
-    scope: &PkgScope,
-    types: &mut Types,
-    build: &Build,
-) -> Vec<Vec<Option<u32>>> {
-    let mut out: Vec<Vec<Option<u32>>> = types
-        .table()
-        .blocks
-        .iter()
-        .map(|b| vec![None; b.as_ref().map_or(0, |b| b.rows.len())])
-        .collect();
+/// target was refused at collect — no static row. Writes land on
+/// `types` (`Types::set_disposal`).
+pub(crate) fn disposal_impls(scope: &PkgScope, types: &mut Types, build: &Build) {
     let disposal = sym::DISPOSAL_MARKER;
     let datas = scope.datas_of().to_vec();
     for (_dname, d) in datas {
-        for (n, mnode) in &d.methods {
+        for (_, mnode) in &d.methods {
             if mnode.get(scope.files()).marker().map(|w| w.ident) != Some(disposal) {
                 continue;
             }
             let key = Inst {
-                key: FnKey::Method {
-                    data: d.name.clone(),
-                    name: n.clone(),
-                },
+                key: FnKey::Method(scope.in_pkg(*mnode)),
                 subst: vec![],
                 iface_origins: vec![],
             };
             if let Some(fid) = build.fid_of(&key) {
-                out[d.ty.scope_id() as usize][d.ty.local_id() as usize] = Some(fid);
+                types.set_disposal(d.ty, fid);
             }
             break;
         }
     }
-    out
 }

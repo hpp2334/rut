@@ -2,10 +2,10 @@
 
 The standard library splits in two. **`builtin`** is the language's
 engine surface — one package of `intrinsic` declarations that the
-compiler implements, auto-mounted into every compilation unit and
+compiler implements, auto-mounted into every package compile and
 reserved against user packages. Its *ambient* half is the name prelude
 — exactly the primitive items: the primitives and their members, in
-scope in every compilation unit, no `use` needed. Everything a program
+scope in every package compile, no `use` needed. Everything a program
 *calls* — `panic`, the `str`↔`bytes` codec fns, `StackTrace::capture`
 — plus every opt-in struct is builtin's `pub` surface,
 **import-gated**: it resolves only through `use builtin::{ .. }`.

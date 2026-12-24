@@ -18,7 +18,7 @@ use rut_vm::TrapKind;
 /// `obj`.
 fn vm_with_null_setf() -> Vm {
     let mut types = TypeTable::boot();
-    let rec_ty = types.intern_own(RutType {
+    let rec_ty = types.push(RutType {
         name: Name::new(sym::MAP, "Rec"),
         inst: None,
         kind: TyKind::Struct {

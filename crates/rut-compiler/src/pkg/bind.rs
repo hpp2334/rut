@@ -77,17 +77,6 @@ fn unbound_use_msg(leaf: &str, head: &str, module: &str, decl: DepDecl) -> Strin
     }
 }
 
-fn respell_exported_ty(
-    t: TypeId,
-    own_scope: rut_ir::ScopeId,
-    dep_scope: rut_ir::ScopeId,
-) -> TypeId {
-    if t.scope_id() == own_scope && own_scope != dep_scope {
-        return TypeId::pack(dep_scope, t.local_id());
-    }
-    t
-}
-
 /// The declaring package of a carried export row: the row's own owner
 /// text (a re-export names the package that compiled the template — a
 /// package key this session's own lay spelled), else the exporter's.
@@ -108,11 +97,11 @@ pub(crate) struct Bound {
 
 /// The `pub use` re-export rows of every kind — one per (importing
 /// file's mod path, bound leaf). A row carries the DECLARING package's
-/// identity (the fn's `(scope, local)`, the type's scope + local, the
-/// generic's owner), never the re-exporter's, so a chain of re-exports
-/// collapses to the original spelling. Each vector is sorted by (file,
-/// leaf text) before it is laid: the pack's bytes must not depend on
-/// the dep iteration order.
+/// identity (the fn's id, the type's row, the interface's descriptor
+/// id, the generic's owner), never the re-exporter's, so a chain of
+/// re-exports collapses to the original spelling. Each vector is
+/// sorted by (file, leaf text) before it is laid: the pack's bytes
+/// must not depend on the dep iteration order.
 #[derive(Default)]
 pub(crate) struct Reexports {
     /// (importing file's mod path, the bound name, ty, bits) — laid
@@ -122,6 +111,9 @@ pub(crate) struct Reexports {
     pub(crate) fns: Vec<(ModuleId, IdentId, rut_ir::program::ExportedFn)>,
     pub(crate) generic_fns: Vec<(ModuleId, IdentId, rut_ir::program::ExportedGenericFn)>,
     pub(crate) types: Vec<(ModuleId, IdentId, rut_ir::program::ExportedType)>,
+    /// a re-exported foreign interface re-publishes its row — the
+    /// declaring package's descriptor id is final, the row names it
+    pub(crate) ifaces: Vec<(ModuleId, IdentId, rut_ir::program::ExportedIface)>,
     /// a re-exported struct carries its DECLARING package's inherent rows
     /// too — the methods are part of the type's usable surface (a
     /// consumer's declared conformance and method calls read them),
@@ -133,9 +125,7 @@ pub(crate) struct Reexports {
 /// One dep beside what the binder derived from it once.
 struct LinkedDep<'d> {
     input: &'d BoundDep,
-    /// exporter iface index → this package's
-    iface_map: std::collections::HashMap<u32, u32>,
-    /// the type exports' (name id, packed row id) pairs — built ONCE
+    /// the type exports' (name id, row id) pairs — built ONCE
     /// (the fns lane's and the dep-module lane's respell input)
     exported_types: Vec<(IdentId, TypeId)>,
     /// row id → index into the exports' `type_exports` (the inherents
@@ -144,19 +134,15 @@ struct LinkedDep<'d> {
 }
 
 impl<'d> LinkedDep<'d> {
-    /// An export row's packed row id: the row's own scope when it
-    /// carries one, else the exporter's — the row id of an export,
-    /// derived ONCE (the fns lane's respell, the dep-module lane's
-    /// respell, the inherents lane's linkage + owner reads, and the
-    /// generic template row all read it).
+    /// An export row's id — the row's own, final at its mint (the
+    /// program's one table; nothing re-spells it).
     fn ty_of(&self, t: &rut_ir::program::ExportedType) -> TypeId {
-        TypeId::pack(t.scope.unwrap_or(self.input.scope_id), t.local)
+        t.ty
     }
 
     /// The dep's type exports, keyed ONCE: the (name id, row id)
-    /// pairs — the respell input the fns lane and the dep-module lane
-    /// share — and the row id → export index map the inherents lane
-    /// reads.
+    /// pairs — the fns lane's and the dep-module lane's shared input —
+    /// and the row id → export index map the inherents lane reads.
     fn derive_type_rows(&mut self) {
         let exported_types: Vec<(IdentId, TypeId)> = self
             .input
@@ -186,13 +172,12 @@ pub(crate) fn deps(
     types: &mut Types,
     build: &mut Build,
 ) -> TcResult<Bound> {
-    let deps = bind_ifaces(scope, types, deps_input);
-    bind_types(scope, types, &deps);
-    let uses = scope.take_uses();
     let mut bound = Bound {
         sites: std::collections::HashSet::new(),
         reexports: Reexports::default(),
     };
+    let deps = bind_ifaces(scope, types, deps_input, &mut bound);
+    let uses = scope.take_uses();
     let mut refused = false;
     refused |= bind_values(names, scope, types, build, &deps, &uses, &mut bound);
     refused |= bind_dep_modules(names, scope, types, build, &deps, &uses, &mut bound);
@@ -215,72 +200,64 @@ fn refuse_gated(build: &mut Build, at: ModuleFileSpan, key: &'static str) {
     build.err(at, gate_msg(key));
 }
 
-/// Pass 1: interface declarations from every dep's exports. A
-/// descriptor registers when its name was used (the use-both
-/// gate's binding); inst-descriptor rows ride nameless. A
-/// descriptor whose local the exports' OWN type rows reference
-/// in an `[interface]` row ALSO registers — namelessly when the
-/// name was not used: `place_blocks` remaps those rows' iface ids
-/// through this pass's trait map, and an unregistered local
-/// leaves the id stale. The re-shipped rows carry the
-/// intermediate exporter's private numbering, so the stale id
-/// names whatever interface happens to sit at that index in
-/// THIS table — the cross-scope misbind that mistypes every
-/// signature mentioning it (the duplicate-boot-scope family).
+/// Pass 1: interface NAMES from every dep's exports. A used name binds
+/// to the owner's descriptor id — the id is final at its mint (the
+/// program's one table), so the binding records a NAME → id pair and
+/// registers nothing of its own (no descriptor is copied, no ids are
+/// remapped; inst-descriptor rows name no declaration and bind
+/// nothing). A `pub use`d foreign interface re-publishes its row: the
+/// declaring package's descriptor id is final, the row names it — the
+/// consumer one link down binds the name from THIS package's view.
 fn bind_ifaces<'d>(
     scope: &mut PkgScope,
-    types: &mut Types,
+    types: &Types,
     deps_input: &'d [BoundDep],
+    bound: &mut Bound,
 ) -> Vec<LinkedDep<'d>> {
     let mut deps: Vec<LinkedDep<'d>> = Vec::new();
     for dep in deps_input {
-        let exports = &dep.exports;
-        let iface_refs: std::collections::HashSet<u32> = exports
-            .type_blocks
-            .iter()
-            .flat_map(|(_, rows)| rows.iter())
-            .filter_map(|d| match &d.kind {
-                TyKind::IfaceObj { iface_id, .. } => Some(*iface_id),
-                _ => None,
-            })
-            .collect();
-        let mut tmap: std::collections::HashMap<u32, u32> = std::collections::HashMap::new();
-        for t in &exports.ifaces {
-            // an inst descriptor is not a declaration name: it rides for
-            // the trait map's remap and registers nameless (no use-gate,
-            // no dispatch registry)
-            let is_inst_desc = t.generics == 0 && !t.args.is_empty();
+        for t in &dep.exports.ifaces {
+            // the use-both gate's binding: a name the file used binds
+            // here — one pair, the owner's descriptor id. The index is
+            // read per row (a held borrow would fence the binding
+            // writes below).
             let used_name = scope.used(t.name.id).then_some(t.name.id);
-            let carried_ref = iface_refs.contains(&t.local);
-            if !carried_ref && !is_inst_desc && used_name.is_none() {
-                continue;
-            }
-            let reg_name = if is_inst_desc || (carried_ref && used_name.is_none()) {
-                None
-            } else {
-                used_name
-            };
-            // a re-export must never steal an existing NAME binding:
-            // the declaring record's row carries the true generics
-            // count and origin (a carried-ref re-registration exists to
-            // decode the re-shipped rows' ids, not to rebind the name)
-            let reg_name = match reg_name {
+            let reexport_file = scope
+                .use_index()
+                .reexport_site(scope.files(), dep.head, t.name.id);
+            let reg_name = match used_name {
                 Some(n) if scope.find_foreign_trait(n).is_some() => None,
                 r => r,
             };
-            let cid = types.record_foreign_iface_decl(scope, reg_name, t);
+            scope.record_foreign_iface_decl(reg_name, t.iface_id, t.generics);
             // the trait's origin pkg rides the binding
             if let Some(n) = reg_name {
                 scope.record_foreign_origin(n, dep.origin.clone());
             }
-            tmap.insert(t.local, cid);
+            // the re-export edge: the row rides this package's own
+            // exports under the importing file's mod path, naming the
+            // declaring package's descriptor id
+            if let Some(file) = reexport_file {
+                let desc = types.iface(t.iface_id);
+                bound.reexports.ifaces.push((
+                    file,
+                    t.name.id,
+                    rut_ir::program::ExportedIface {
+                        iface_id: t.iface_id,
+                        name: scope.any_label(types, t.name.id),
+                        base: desc.base,
+                        args: desc.args.clone(),
+                        generics: t.generics,
+                        methods: desc.methods.clone(),
+                    },
+                ));
+            }
         }
         // the dep's type exports, keyed ONCE (the fns lane's and the
-        // dep-module lane's respell input, and the inherents lane's
+        // dep-module lane's shared input, and the inherents lane's
         // row reads)
         let mut linked = LinkedDep {
             input: dep,
-            iface_map: tmap,
             exported_types: Vec::new(),
             type_row_of: std::collections::HashMap::new(),
         };
@@ -288,19 +265,6 @@ fn bind_ifaces<'d>(
         deps.push(linked);
     }
     deps
-}
-
-/// Pass 2: type descriptors (types first: descriptors must be in
-/// the table before any own type is interned — the rows arrive with
-/// their ids)
-fn bind_types(scope: &mut PkgScope, types: &mut Types, deps: &[LinkedDep]) {
-    for dep in deps {
-        types.place_blocks(dep.input.exports.type_blocks.clone(), &dep.iface_map);
-        let _ = scope;
-    }
-    // the owner's own block interns at the exact locals its compile
-    // gave it, or every export id an earlier-compiled consumer
-    // already bound goes stale.
 }
 
 /// Pass 3: fns, consts, types, impls, natives — per dep, in today's
@@ -355,7 +319,7 @@ fn bind_fns(
     uses: &UseIndex,
     bound: &mut Bound,
 ) -> bool {
-    let (dep_scope, exports, head) = (dep.input.scope_id, &dep.input.exports, dep.input.head);
+    let (exports, head) = (&dep.input.exports, dep.input.head);
     let mut refused = false;
     // the prelude's `pub` names feed the not-in-scope hint: the
     // `use builtin::{ X }` miss derives from the prelude exports'
@@ -401,13 +365,8 @@ fn bind_fns(
         // keys the Future iface_inst per-package, so the ret re-spells to
         // THIS package's `Future<Response>` — the element decodes from the
         // instantiation's name (its only carrier) and resolves through
-        // the same record's own type exports (carried unconditionally
-        // by `place_blocks`)
+        // the same record's own type exports
         let ret2 = f.ret;
-        // the row's declaring package: an ordinary row is the exporter's
-        // own (`None`), a re-export row spells the package that compiled
-        // the fn
-        let row_scope = f.scope.unwrap_or(dep_scope);
         for (site, id) in sites {
             bound.sites.insert((site, id));
             // the manifest gate's law: a row naming a capability IS
@@ -424,7 +383,7 @@ fn bind_fns(
             scope.record_foreign_fn(
                 Site::Module(site),
                 f.name.clone(),
-                crate::link::pack_fid(row_scope, f.local),
+                f.fid,
                 f.params.clone(),
                 ret2,
                 f.is_async,
@@ -446,11 +405,9 @@ fn bind_fns(
                         module: f.module.clone(),
                         params: f.params.clone(),
                         ret: f.ret,
-                        local: f.local,
-                        // the DECLARING package (a chain's carried scope
-                        // wins; an ordinary row's exporter is
-                        // `dep_scope`)
-                        scope: Some(row_scope),
+                        // the fn's id is final at its mint — the row
+                        // carries the program's own
+                        fid: f.fid,
                         is_async: f.is_async,
                         type_params: f.type_params,
                         gated,
@@ -598,10 +555,13 @@ fn bind_exported_types(
             continue;
         };
         let ty_id = dep.ty_of(t);
-        let ty_scope = ty_id.scope_id();
-        // declared-conformance rows cross for EVERY exported type, not
-        // only names this file binds: a factory's return type can carry
-        // a generic instantiation the consumer never spells.
+        // declared-conformance: what crosses INTO this consumer is the
+        // export row's crossable list (`impls_cross` — the declaring
+        // package's visibility verdict), recorded here as the
+        // consumer's own binding. A `pub(pkg)` member's pair never
+        // rides it; the owner's full table stays its own. A generic's
+        // crossable rows ride the template records the per-instantiation
+        // substitution reads.
         if !t.impls.is_empty() {
             if t.is_generic {
                 let base = t.name.id;
@@ -611,15 +571,18 @@ fn bind_exported_types(
                 let owner = carried_owner(t.owner.as_deref(), origin);
                 scope.record_decl_owner(base, owner);
             } else {
-                types.record_foreign_impls(ty_id, &t.impls);
+                let ids = types.iface_ids_of(&t.impls);
+                scope.record_foreign_impls(ty_id, ids);
             }
         }
-        // the head's declared conformance crosses by TYPE ROW, not
-        // only by a used NAME: a concrete returned by a used fn is
-        // bound to the interface at the consumer's boundary even
-        // when the consumer never wrote the type's name
+        // the head's declared conformance crosses by TYPE ROW, not only
+        // by a used NAME: a concrete returned by a used fn is bound at
+        // the consumer's boundary even when the consumer never spelled
+        // the type's name (an empty list records the visible export
+        // with no crossable pairs — the refusal speaks its own wording)
         if !t.is_generic {
-            types.record_foreign_impls(ty_id, &t.impls);
+            let ids = types.iface_ids_of(&t.impls);
+            scope.record_foreign_impls(ty_id, ids);
         }
         // the prelude's `Future<T>` template: the weave mints struct
         // instances without a source `use`, so the template is
@@ -648,7 +611,7 @@ fn bind_exported_types(
             // wins; an ordinary row is this exporter's)
             let owner = carried_owner(t.owner.as_deref(), origin);
             // a used enum: the member paths resolve through the
-            // registry; the descriptor row rode place_blocks above
+            // registry; the row's id is already the table's
             if let TyKind::Enum { members } = types.table().kind(ty_id).clone() {
                 scope.record_foreign_enum(Site::Module(site), id, ty_id, members);
             }
@@ -660,9 +623,9 @@ fn bind_exported_types(
             }
             // the type's origin pkg rides the binding
             scope.record_foreign_origin(id, owner.clone());
-            // the head's declared conformance: a plain type binds its
-            // crossable rows; a generic template binds the rows per
-            // instantiation (the consumer substitutes its arguments)
+            // the head's declared conformance: a generic template binds
+            // the rows per instantiation (the consumer substitutes its
+            // arguments)
             if t.is_generic {
                 scope.record_foreign_generic_impls(id, t.impls.clone());
             }
@@ -686,10 +649,10 @@ fn bind_exported_types(
                     rut_ir::program::ExportedType {
                         name: rut_ir::Name::new(id, scope.any_text(types, id)),
                         module: t.module.clone(),
-                        local: t.local,
+                        // the type's id is final at its mint
+                        ty: ty_id,
                         is_generic: t.is_generic,
                         params: t.params.clone(),
-                        scope: Some(ty_scope),
                         // the DECLARING package: the owner anchor a
                         // generic instantiation routes to, and the
                         // origin a carried field's visibility hint
@@ -712,7 +675,7 @@ fn bind_exported_types(
                             name: m.name.clone(),
                             params: m.params.clone(),
                             ret: m.ret,
-                            local: m.local,
+                            fid: m.fid,
                             marker: m.marker,
                             generics: m.generics.clone(),
                         })
@@ -733,57 +696,37 @@ fn bind_exported_types(
 }
 
 /// The inherents lane: the used structs' method signatures + fn
-/// ids, each fn scope-qualified with the exporter's scope. A
+/// ids. The rows' ids (target, params, rets, fids) are final at their
+/// mint — the program's own — so the lane lays them verbatim; a
 /// generic struct's row carries the TEMPLATE (placeholder
-/// signatures, fn local zero) — the call site substitutes and asks
-/// the emitter. The rows' ids (target, params, rets) spell the
-/// EXPORTER'S own scope verbatim — re-spelled here to
-/// `TypeId::pack(dep_scope, local)`, the same law the type exports
-/// speak, or two linked pkgs (each compiling as its own scope 1)
-/// collide on their ids.
+/// signatures, fn id zero) — the call site substitutes and asks
+/// the emitter.
 ///
 /// A package that binds no inherent-method rows compiles to the same
 /// bytes whether or not the prelude is loaded.
 fn bind_inherents(scope: &mut PkgScope, types: &mut Types, dep: &LinkedDep) {
-    let (dep_scope, exports, origin) = (dep.input.scope_id, &dep.input.exports, &dep.input.origin);
+    let (exports, origin) = (&dep.input.exports, &dep.input.origin);
     if !exports.inherents.is_empty() {
-        // the exporter's OWN block closes the carried list (the
-        // emission law), so the last block names the exporter's own
-        // scope
-        let own_scope = exports
-            .type_blocks
-            .last()
-            .map(|(s, _)| *s)
-            .unwrap_or(dep_scope);
         for ih in &exports.inherents {
-            // the struct's declaring package: an ordinary row is the
-            // exporter's own packed scope; a re-exported struct's row
-            // spells its declaring package (and the method locals belong
-            // to THAT package's fn table)
-            let target2 = respell_exported_ty(ih.target, own_scope, dep_scope);
-            let row_scope = target2.scope_id();
+            let target = ih.target;
             let methods: Vec<rut_ir::program::ExportedMethod> = ih
                 .methods
                 .iter()
                 .map(|m| rut_ir::program::ExportedMethod {
                     name: m.name.clone(),
-                    params: m
-                        .params
-                        .iter()
-                        .map(|p| respell_exported_ty(*p, own_scope, dep_scope))
-                        .collect(),
-                    ret: respell_exported_ty(m.ret, own_scope, dep_scope),
-                    local: crate::link::pack_fid(row_scope, m.local),
+                    params: m.params.clone(),
+                    ret: m.ret,
+                    fid: m.fid,
                     marker: m.marker,
                     generics: m.generics.clone(),
                 })
                 .collect();
             // the v36 linkage flag rides the type row: a type's
             // members inherit its linkage
-            let is_intrinsic = dep.type_row_of.get(&target2).is_some_and(|&i| {
+            let is_intrinsic = dep.type_row_of.get(&target).is_some_and(|&i| {
                 exports.type_exports[i].linkage == rut_ir::program::Linkage::Intrinsic
             });
-            types.record_members(target2, methods, is_intrinsic);
+            scope.record_members(target, methods, is_intrinsic);
             // the struct's declaring pkg anchors the emission owner
             // (`MutCtx::set<A, R>` — a PLAIN struct's generic method —
             // names its owner through this row; `owner_of_data`
@@ -791,11 +734,11 @@ fn bind_inherents(scope: &mut PkgScope, types: &mut Types, dep: &LinkedDep) {
             // package; an ordinary row is this exporter's.
             let owner = carried_owner(
                 dep.type_row_of
-                    .get(&target2)
+                    .get(&target)
                     .and_then(|&i| exports.type_exports[i].owner.as_deref()),
                 origin,
             );
-            scope.record_decl_owner(types.table().type_at(target2).name.id, owner);
+            scope.record_decl_owner(types.table().type_at(target).name.id, owner);
         }
     }
 }
@@ -822,7 +765,6 @@ fn bind_dep_modules(
     let mut refused = false;
     let files = scope.files();
     for dep in deps {
-        let dep_scope = dep.input.scope_id;
         let exports = &dep.input.exports;
         let origin = &dep.input.origin;
         let head = dep.input.head;
@@ -859,7 +801,7 @@ fn bind_dep_modules(
             let ret2 = f.ret;
             let row = ForeignFn {
                 name: f.name.clone(),
-                func: crate::link::pack_fid(f.scope.unwrap_or(dep_scope), f.local),
+                func: f.fid,
                 params: f.params.clone(),
                 ret: ret2,
                 is_async: f.is_async,

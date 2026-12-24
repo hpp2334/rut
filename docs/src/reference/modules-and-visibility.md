@@ -295,7 +295,7 @@ export shape beside the woven body — a hidden start wrapper spelling
 `fn f(p) -> Future<T>` that mints the frame — and the export row
 carries the declared **answer** type. The consumer's `use` binds the
 name, a call answers the closed `Future<answer>`, and `await` drives
-it like any future: the wrapper mints the frame in the one unit that
+it like any future: the wrapper mints the frame in the one compile that
 knows its full layout, and the drive reaches the exporter's woven
 body through the frame's yield slot exactly as a local call would.
 The one gap is the **generic** async fn — the weave refuses generics,
@@ -352,7 +352,8 @@ struct and the constant `NAN`: `StackTrace` (with
 `StackTrace::capture()`), the disposal context `DisposalContext`, the
 weak reference `Weak<T>`, and the async struct `Future<T>`.
 `builtin` is the language's one engine-surface package,
-auto-mounted into every unit and reserved against user packages, so its
+auto-mounted into every package compile and reserved against user
+packages, so its
 names follow the same import law; the engine's weave never needs the
 import, only source that spells one of the names does. The `[disposal]`
 marker needs no import — the marker word

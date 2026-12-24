@@ -41,7 +41,7 @@ impl Splice {
     }
 }
 
-impl<'a, 'b> FnCompiler<'a, 'b> {
+impl<'a, 'b, 'r> FnCompiler<'a, 'b, 'r> {
     /// Instance-method call on a concrete receiver. The method may be
     /// GENERIC in its own right (`store.get<T>(a)`, the two-pkg store's
     /// whole surface): its type arguments — spelled at the site or
@@ -340,13 +340,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             return Ok(ret_ty);
         }
         let inst = crate::pkg::state::Inst {
-            key: crate::pkg::state::FnKey::Method {
-                data: self.pkg_scope.any_label(self.types, dname),
-                name: self
-                    .pkg_scope
-                    .method_label(self.types, dname, mname)
-                    .unwrap_or_else(|| rut_ir::Name::new(mname, "")),
-            },
+            key: crate::pkg::state::FnKey::Method(self.pkg_scope.in_pkg(mnode)),
             subst,
             iface_origins,
         };

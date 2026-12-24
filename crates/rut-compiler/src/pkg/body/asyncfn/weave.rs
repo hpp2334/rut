@@ -197,7 +197,7 @@ impl Weave {
     }
 }
 
-impl<'a, 'b> FnCompiler<'a, 'b> {
+impl<'a, 'b, 'r> FnCompiler<'a, 'b, 'r> {
     /// The sealed argument's answer type — the compile-time mirror of
     /// what the engine rows read at runtime: `opaque(f)` seals ONE
     /// future (a plain path is the only spelling the typed surface
@@ -366,17 +366,15 @@ pub(crate) fn compile_async_fn<'a>(
     scope: &PkgScope<'a>,
     names: &mut Interner,
     emit: &mut Emitter<'a>,
-    types: &mut Types<'a>,
-    build: &mut Build<'a>,
+    types: &mut Types,
+    build: &mut Build<'a, '_>,
     inst: &Inst,
     fid: u32,
 ) -> TcResult<()> {
-    let FnKey::Free(ref name) = inst.key else {
+    let FnKey::Free(ref at) = inst.key else {
         unreachable!("async dispatch only queues free fns")
     };
-    let Some(node) = scope.fn_decl(name.id) else {
-        return Ok(()); // unknown fn — already diagnosed
-    };
+    let node = at.at;
     // the fn's label is the declared row's own spelling — the join
     // reads the fn's own file's text (the filed-node law; the file is
     // the explicit half)
@@ -467,8 +465,8 @@ pub(super) fn weave_async_body_infer<'a>(
     names: &mut Interner,
     emit: &mut Emitter<'a>,
     m: ModuleId,
-    types: &mut Types<'a>,
-    build: &mut Build<'a>,
+    types: &mut Types,
+    build: &mut Build<'a, '_>,
     fid: u32,
     name: rut_ir::Name,
     layout: Layout,

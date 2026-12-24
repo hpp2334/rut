@@ -6,7 +6,7 @@ use crate::pkg::scope::PkgScope;
 use crate::pkg::state::TyEmitter;
 use rut_ir::Interner;
 
-impl<'a> Types<'a> {
+impl Types {
     // ---- the declared-conformance reader ----
 
     /// The declared interface ids a concrete type carries, in declaration
@@ -14,6 +14,12 @@ impl<'a> Types<'a> {
     /// the declaring package's boundary proved it); `Some([])` =
     /// visible declaration with no impls; `Some(ids)` = declared interface
     /// ids.
+    ///
+    /// No memo: under the ONE table a `TypeId`-keyed memo would hand one
+    /// package compile another's verdict — the same row is the owner's
+    /// full list to its own compile and the crossable view to a
+    /// consumer's — and the ask is substitution-shaped work, cheap at
+    /// the sizes the repo compiles.
     pub(crate) fn impls_of(
         &mut self,
         build: &mut Build,
@@ -22,21 +28,17 @@ impl<'a> Types<'a> {
         ask: &mut dyn TyEmitter,
         concrete: TypeId,
     ) -> Option<Vec<u32>> {
-        if let Some(v) = self.decl_impls_cache.get(&concrete) {
-            return v.clone();
-        }
         let ans = self.compute_declared_impls(build, scope, names, ask, concrete);
         if let Some(ids) = &ans {
             for &id in ids {
                 self.record_impl(concrete, id);
             }
         }
-        self.decl_impls_cache.insert(concrete, ans.clone());
         ans
     }
 
-    /// Does `concrete`'s declaration name `iface_id`? A carried row's
-    /// own boundary proved the pair.
+    /// Does `concrete`'s declaration name `iface_id`? A row's own
+    /// declaration proved the pair — wherever its owner laid it.
     pub(crate) fn declares_impl(
         &mut self,
         build: &mut Build,
@@ -55,49 +57,6 @@ impl<'a> Types<'a> {
             None => false,
             Some(ids) => ids.contains(&iface_id),
         }
-    }
-
-    /// The carried rows' proof, keyed by the row's canonical structure
-    /// (the carried block crosses rows verbatim). `None` = nothing was
-    /// declared for this carried row.
-    fn carried_impl_ids(&self, concrete: TypeId) -> Option<Vec<u32>> {
-        self.carried_impls
-            .get(&canon(&self.types, concrete))
-            .cloned()
-    }
-
-    /// A carried/used generic instantiation whose base template arrived
-    /// with the used module's exports: substitute the template's impl
-    /// rows by the instantiation's structural args.
-    fn template_impls(
-        &mut self,
-        build: &mut Build,
-        scope: &PkgScope,
-        names: &mut Interner,
-        ask: &mut dyn TyEmitter,
-        concrete: TypeId,
-    ) -> Option<Vec<u32>> {
-        let row = self.types.try_type_at(concrete)?;
-        let inst = row.inst.clone()?;
-        let base = self
-            .types
-            .try_type_at(inst.base)
-            .map(|b| b.name.id)
-            .unwrap_or(row.name.id);
-        let params = scope.foreign_generic_impl_params_of(base)?;
-        let rows = scope.foreign_generic_impls_of(base)?;
-        if inst.args.len() != params.len() {
-            return None;
-        }
-        // the env keys are the carried spellings' own Param rows (Law
-        // 5): the impl rows spell them
-        let subst: Vec<(rut_ir::Name, TypeId)> = params
-            .iter()
-            .cloned()
-            .zip(inst.args.iter().copied())
-            .collect();
-        let env = self.carried_subst_env(&rows, &subst, None);
-        Some(self.subst_impl_rows(build, scope, names, ask, &rows, &env))
     }
 
     /// The one declaration reader behind [`Types::impls_of`].
@@ -132,16 +91,36 @@ impl<'a> Types<'a> {
         // a local decl's instantiation (generic rows substitute per args)
         if let Some((dname, args)) = self.inst_data.get(&concrete).cloned() {
             if let Some(d) = scope.find_data(dname).cloned() {
-                let env = self.impl_env(d.node.map(|r| r.any()), &d.generics, &args);
+                let env = self.impl_env(scope.in_pkg(d.node.map(|r| r.any())), &d.generics, &args);
                 let out = self.subst_impl_rows(build, scope, names, ask, &d.impls, &env);
                 return Some(out);
             }
-            if let Some(g) = scope.foreign_generics_of().get(&dname).cloned() {
-                let rows = scope.foreign_generic_impls_of(dname).unwrap_or_default();
-                let subst: Vec<(rut_ir::Name, TypeId)> =
-                    g.params.iter().cloned().zip(args.iter().copied()).collect();
-                let env = self.carried_subst_env(&rows, &subst, None);
-                return Some(self.subst_impl_rows(build, scope, names, ask, &rows, &env));
+            // a foreign generic's instantiation: the pairs that cross
+            // INTO this consumer — the template's export row crossable
+            // rows, substituted per the instantiation's arguments. The
+            // owner's own pairs (its full list, recorded when it laid
+            // the row) are its own view; `pub(pkg)` members do not
+            // cross. `inst_data` names the declaration, and the row's
+            // own inst names its base — the factory's return type
+            // answers here even when the consumer never spelled the
+            // generic's name.
+            let base = self
+                .types
+                .try_type_at(concrete)
+                .and_then(|row| row.inst.as_ref())
+                .and_then(|inst| self.types.try_type_at(inst.base))
+                .map(|b| b.name.id)
+                .unwrap_or(dname);
+            if let (Some(params), Some(rows)) = (
+                scope.foreign_generic_impl_params_of(base),
+                scope.foreign_generic_impls_of(base),
+            ) {
+                if args.len() == params.len() {
+                    let subst: Vec<(rut_ir::Name, TypeId)> =
+                        params.iter().cloned().zip(args.iter().copied()).collect();
+                    let env = self.carried_subst_env(&rows, &subst, None);
+                    return Some(self.subst_impl_rows(build, scope, names, ask, &rows, &env));
+                }
             }
         }
         // a local decl's own row (non-generic)
@@ -153,49 +132,27 @@ impl<'a> Types<'a> {
         {
             return Some(self.iface_ids_of(&d.impls));
         }
-        // a used type: its declaration arrived with the used module's exports
-        // has no inherent members (a methodless struct with `impl Mark`)
-        if scope.foreign_types_of().values().any(|&t| t == concrete)
-            || self
-                .foreign_inherents()
-                .iter()
-                .any(|ih| ih.target == concrete)
-            || scope
-                .foreign_generics_of()
-                .values()
-                .any(|g| g.template == concrete)
-        {
-            return Some(
-                self.foreign_type_impls
-                    .get(&concrete)
-                    .cloned()
-                    .unwrap_or_default(),
-            );
-        }
-        // a carried/used generic instantiation: its base template's rows
-        // arrived with the used module's exports even when the consumer never spelled the
-        // generic name (a factory return type)
-        if let Some(ids) = self.template_impls(build, scope, names, ask, concrete) {
-            return Some(ids);
-        }
-        // a carried row carries the declaring unit's declared rows
-        // with the carried block; no row = no proof visible here
-        if self.type_is_carried(scope, concrete) {
-            return self.carried_impl_ids(concrete);
-        }
-        Some(Vec::new())
+        // a row of another package: the pairs that cross INTO this
+        // consumer — the export row's crossable list, recorded at bind
+        // as the consumer's own binding (a `pub(pkg)` member's pair
+        // never rides it; the owner's full table stays its own)
+        let ids: Vec<u32> = scope
+            .foreign_impls_of(concrete)
+            .cloned()
+            .unwrap_or_default();
+        Some(ids)
     }
 
     pub(crate) fn impl_env(
         &mut self,
-        decl: InFile<AnyHandle>,
+        decl: InPkg<AnyHandle>,
         generics: &[rut_ir::Name],
         args: &[TypeId],
     ) -> std::collections::HashMap<TypeId, TypeId> {
         self.placeholder_env(decl, generics, args)
     }
 
-    fn iface_ids_of(&self, rows: &[TypeId]) -> Vec<u32> {
+    pub(crate) fn iface_ids_of(&self, rows: &[TypeId]) -> Vec<u32> {
         let mut out = Vec::new();
         for &r in rows {
             if let TyKind::IfaceObj { iface_id, .. } = *self.types.kind(r) {
@@ -233,17 +190,6 @@ impl<'a> Types<'a> {
             }
         }
         out
-    }
-
-    /// Record a used type's crossable declared impls (the exports binder's
-    /// one door) and emit the eager pairs.
-    pub(crate) fn record_foreign_impls(&mut self, ty: TypeId, rows: &[TypeId]) {
-        let ids = self.iface_ids_of(rows);
-        for &id in &ids {
-            self.record_impl(ty, id);
-        }
-        self.foreign_type_impls.insert(ty, ids.clone());
-        self.decl_impls_cache.insert(ty, Some(ids));
     }
 
     /// The refusal text a boundary site emits when a type's
@@ -285,7 +231,11 @@ impl<'a> Types<'a> {
                 );
             }
         }
-        if self.foreign_type_impls.contains_key(&concrete)
+        // a used type: its export row arrived with the used module's
+        // exports (the crossable record rides it, named or not — the
+        // factory's return type included)
+        if scope.foreign_impls_of(concrete).is_some()
+            || self.foreign_type_impls.contains_key(&concrete)
             || scope.foreign_types_of().values().any(|&t| t == concrete)
         {
             let owner = scope
@@ -313,7 +263,7 @@ impl<'a> Types<'a> {
         {
             return false;
         }
-        if self
+        if scope
             .foreign_inherents()
             .iter()
             .any(|ih| ih.target == concrete)

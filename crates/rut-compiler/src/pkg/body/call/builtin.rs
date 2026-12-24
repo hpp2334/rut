@@ -4,7 +4,7 @@ use super::method::{member_call_shape, recv_name};
 use crate::pkg::body::*;
 use crate::pkg::state::TypeComposing;
 
-impl<'a, 'b> FnCompiler<'a, 'b> {
+impl<'a, 'b, 'r> FnCompiler<'a, 'b, 'r> {
     /// `bytes(n)` — a zeroed immutable buffer of `n` octets.
     pub(crate) fn compile_bytes_alloc(
         &mut self,

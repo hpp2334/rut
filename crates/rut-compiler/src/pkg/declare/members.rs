@@ -53,7 +53,7 @@ impl PkgScope<'_> {
             .map(|p| {
                 (
                     p.clone(),
-                    types.param_placeholder(d.node.map(|r| r.any()), p),
+                    types.param_placeholder(self.in_pkg(d.node.map(|r| r.any())), p),
                 )
             })
             .collect();
@@ -79,21 +79,18 @@ impl PkgScope<'_> {
         // body queues eagerly, so the per-type disposal row finds a
         // compiled fn
         let disposal = sym::DISPOSAL_MARKER;
-        let marked: Vec<rut_ir::Name> = mths
+        let marked: Vec<InFile<Handle<MethodDeclNode>>> = mths
             .iter()
             .filter(|(_, mm)| mm.get(self.files()).marker().map(|w| w.ident) == Some(disposal))
-            .map(|(n, _)| n.clone())
+            .map(|(_, mm)| *mm)
             .collect();
-        for n in marked {
+        for mm in marked {
             crate::pkg::mono::ensure_inst(
                 self,
                 types,
                 build,
                 Inst {
-                    key: FnKey::Method {
-                        data: d.name.clone(),
-                        name: n.clone(),
-                    },
+                    key: FnKey::Method(self.in_pkg(mm)),
                     subst: vec![],
                     iface_origins: vec![],
                 },
@@ -205,13 +202,13 @@ impl PkgScope<'_> {
             // `record_type_impl` excludes the template row itself.
             let impls = resolved.clone();
             let generics = d.generics.clone();
-            let decl = d.node.map(|r| r.any());
-            let mut minted: Vec<(TypeId, Vec<TypeId>)> = types.insts_of(name);
+            let decl = self.in_pkg(d.node.map(|r| r.any()));
+            let mut minted: Vec<(TypeId, Vec<TypeId>)> = types.insts_of(&decl);
             #[allow(clippy::unnecessary_sort_by)]
             // the plan's grep gate forbids the key-sorting method spelling here
             minted.sort_by(|a, b| a.0.cmp(&b.0));
             for (ty, args) in minted {
-                let env = types.impl_env(decl, &generics, &args);
+                let env = types.impl_env(decl.clone(), &generics, &args);
                 for id in types.subst_impl_rows(build, self, names, emit, &impls, &env) {
                     types.record_impl(ty, id);
                 }

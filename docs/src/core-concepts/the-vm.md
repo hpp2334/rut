@@ -11,7 +11,7 @@ finished tables, and the interpreter's execution and budgeting model.
 
 ```rust
 pub struct Vm {
-    code: Code,                   // linked program + consts + threaded table
+    code: Code,                   // the program + consts + threaded table
     heap: Heap,                   // the RC heap — refcounted, self-managed
     stack: CallStack,             // the ONE call stack: frame records + register windows
     budget: Budget,               // fuel: the per-op countdown + the ops-spent counter
@@ -22,7 +22,7 @@ pub struct Vm {
 }
 ```
 
-`Vm`'s state fields are private. The linked program is read through `vm.program()`, and the heap and budget are observed or refueled through the telemetry/budget doors — `vm.heap_usage()`, `vm.heap_peak()`, `vm.fuel_used()`, and `vm.add_fuel()`. Engine domain modules borrow the capsules only through capsule methods; `Domains` is engine-internal.
+`Vm`'s state fields are private. The program is read through `vm.program()`, and the heap and budget are observed or refueled through the telemetry/budget doors — `vm.heap_usage()`, `vm.heap_peak()`, `vm.fuel_used()`, and `vm.add_fuel()`. Engine domain modules borrow the capsules only through capsule methods; `Domains` is engine-internal.
 
 A VM is single-threaded by construction (`!Send`). The host holds one
 and drives it with methods: `call` an offer fn, then
@@ -82,7 +82,7 @@ The type system also decides what is *not* an op:
 
 Compilation produces one self-contained `Program` in memory: types,
 constants, functions (with their typed register signatures), and the
-merged exports. Its properties matter more than its layout:
+offers' names. Its properties matter more than its layout:
 
 - **Deterministic.** The same sources plus the same dependency versions
   and compiler version produce an identical `Program` value
@@ -94,11 +94,11 @@ merged exports. Its properties matter more than its layout:
   loader accepts one from disk: there is no strip lane and no sidecar map;
   symbolication comes from compiling the source with the running toolchain.
   See the reference on [diagnostics](../reference/diagnostics.md).
-- **Link-time identity.** Type ids are module-local per compile and
-  rebased into the VM's global table at link, where the interface tables
-  merge by name. An anonymous structural type — a tuple, `?T`, `[T]`,
-  `map<K, V>`, `fn(..)` — spelled in several modules is several rows at
-  compile and one row at link; a declared type stays its module's own.
+- **Type identity.** A type id is the row's index in the program's one
+  type table — the same id everywhere, final from the moment it is
+  minted. An anonymous structural type — a tuple, `?T`, `[T]`,
+  `map<K, V>`, `fn(..)` — is one row wherever it is
+  spelled; a declared type stays its declaration's own row.
   Cross-module interface-typed calls specialize per
   concrete argument here too — the static-dispatch rule of
   [interfaces and dispatch](interfaces-and-dispatch.md) holds across module
@@ -106,8 +106,9 @@ merged exports. Its properties matter more than its layout:
 
 ## The finished program
 
-The linked `Program` is the executable artifact. `link` ends by
-calling `Program::finish()`, which fills the machine's tables once:
+The `Program` is the executable artifact. The walk's `Emitter::finish`
+ends the compile by calling `Program::finish()`, which fills the
+machine's tables once:
 the baked representation of every type, each function's
 reference-typed registers, each record's reference-typed fields, and
 each function's dispatch tags. The compiler is trusted — nothing

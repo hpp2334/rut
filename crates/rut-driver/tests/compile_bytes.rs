@@ -321,10 +321,30 @@ fn cross_pkg_generics() -> Bundle {
 }
 
 // ---- the pins -------------------------------------------------------------
+//
+// Phase 3's switch re-pins all nine (the plan's declared deltas, which are
+// five, program-wide: every type id is a row index — boot rows unchanged,
+// package rows in compile order; function order is compile order; an
+// anonymous structure is one row, the first asker's; one const pool; no
+// bodyless stub ships). What each digest here actually moved by, re-derived
+// from the phase-2 and phase-3 dumps of these same fixtures (each fixture's
+// `main` still answers its pre-switch value — flat 5, two_modules 7,
+// dep_pair 42, generic_struct 19, generic_fns 5, async_fn 3, disposal 1,
+// cross_pkg_generics 42; host_rows has no main, its behavior is the
+// rut-compiler `host_rows` suite's):
+//
+// - every fixture: THE ID RESPELLING — the dump's only other content (fn
+//   count, fn order, fn bodies, op order, bodyless thunks) is byte-identical;
+//   every changed word is a `(scope, local)` pair spelling becoming the
+//   row's index (boot ids unchanged: `i64` is still `8`).
+// - `cross_pkg_generics` adds the one FUNCTION ORDER delta: the emitted
+//   instantiation body `first` now compiles after the consumer's `main`
+//   (the old link slid the unit between the owner's and the consumer's
+//   funcs; the walk's compile order puts the consumer's own body first).
 
 #[test]
 fn bytes_flat() {
-    pin("flat", compile_bytes(flat()), "50d7e08bc80d4815");
+    pin("flat", compile_bytes(flat()), "3d875edd71947f71");
 }
 
 #[test]
@@ -332,81 +352,81 @@ fn bytes_two_modules_with_a_pub_use() {
     pin(
         "two_modules",
         compile_bytes(two_modules()),
-        "52671fbfd7ba8786",
+        "1d48916725b30411",
     );
 }
 
 #[test]
 fn bytes_dep_pair() {
-    pin("dep_pair", compile_bytes(dep_pair()), "7494176983f6c289");
+    pin("dep_pair", compile_bytes(dep_pair()), "8058fd5c756452cb");
 }
 
 #[test]
 fn bytes_generic_struct_with_methods() {
-    // Phase 7's parameter clause (Law 5): a generic's parameter rows are
-    // per DECLARATION now — the old name-keyed reuse handed `Cell` its
-    // `#T`/`#Self`/`#U` rows out of the BUILTIN prelude's own block
-    // (same-spelled placeholders of another package's generics —
-    // `Weak<T>`'s `#T`, `Future`'s `#Self`). The package declaring a
-    // generic whose parameter shares a name with another generic's (the
-    // prelude is a mounted package) gains its own rows in its own
-    // block — the plan's declared exception, with the prelude as the
-    // second declaration.
+    // The parameter clause's own comment (Phase 7's per-declaration
+    // parameter rows) rides along: under one table the declaration's
+    // `#T`/`#Self`/`#U` rows are the package's own indices in compile
+    // order — the prelude's same-spelled placeholders stay its own
+    // rows, two declarations never share a row id.
     pin(
         "generic_struct",
         compile_bytes(generic_struct()),
-        "4a970de6c95ae4aa",
+        "3e9a2c97a09712c9",
     );
 }
 
 #[test]
 fn bytes_generic_fn_and_method_called() {
-    // The window's death: the old template trial compiled the mounted
-    // PRELUDE's exported generic decls into the prelude unit's build and
-    // truncated funcs/ledgers/requests/diags — never the **const pool**.
-    // `ConstVal::TypeId` is minted on a placeholder compile by
-    // `__builtin_typeof` (`body/expr.rs`) and a generic host call's type
-    // parameter row (`body/call/foreign.rs`), and link merges every
-    // `m.consts` wholesale (`link.rs`), so the trial's dead const-pool
-    // entries rode the linked program. The check emits nothing, so those
-    // entries are gone: this pin equals the base digest with the trial
-    // disabled exactly (the parameter clause's own rows for `pick` /
-    // `first_arg` do not move this digest).
+    // The window's death (Phase 7) already emptied the trial's const-pool
+    // entries; the switch adds nothing here but the id respelling — one
+    // const pool is the walk's own sink now, and this fixture's two
+    // `ConstVal`s ride it in mint order.
     pin(
         "generic_fns",
         compile_bytes(generic_fns()),
-        "378f3cd016887eec",
+        "f3a7fa16f8f87ee0",
     );
 }
 
 #[test]
 fn bytes_host_row_package() {
-    pin("host_rows", compile_bytes(host_rows()), "83d2a81862ad9c21");
+    pin("host_rows", compile_bytes(host_rows()), "1265bf86bd4cedf2");
 }
 
 #[test]
 fn bytes_async_fn() {
-    // Phase 9's declared delta: the async weave's `Future<T>` asks the
-    // prelude's owner for its instantiation, so the prelude's emitted
-    // unit joins the link beside its owner and the `Future` row and its
-    // body leave the consumer's program for that unit.
-    pin("async_fn", compile_bytes(async_fn()), "747eb7dc143dbd8b");
+    // The async weave's `Future<T>` ask now answers the prelude owner's
+    // row id straight from the one table — no unit, no carried block;
+    // the digest moves by the id respelling alone (fn count and order
+    // are identical).
+    pin("async_fn", compile_bytes(async_fn()), "2518938e6f1fc5fc");
 }
 
 #[test]
 fn bytes_disposal_member() {
-    pin("disposal", compile_bytes(disposal()), "f4966c71ff05bb01");
+    pin("disposal", compile_bytes(disposal()), "3067aff4117a4601");
 }
 
 #[test]
 fn bytes_cross_pkg_generic_method() {
-    // Phase 9's declared delta: the instantiated `Pair<i64, str>` body
-    // is emitted where it is met, in a unit beside its owner, and the
-    // consumer's call names the unit's row and body — no copy in the
-    // consumer's own block.
+    // Two deltas: the id respelling, and FUNCTION ORDER — the
+    // instantiated `Pair<i64, str>` body is emitted where it is met (the
+    // ask fires during the consumer's body compile), so `first` now
+    // follows `main` where the old link slid the unit before the
+    // consumer's funcs. One body, one row: the consumer names the
+    // owner's program-wide ids.
     pin(
         "cross_pkg_generics",
         compile_bytes(cross_pkg_generics()),
-        "b3e4e8703fa7f9e7",
+        "c5b5a0ab67c07e59",
     );
+}
+
+#[test]
+fn bytes_are_stable_across_runs() {
+    // the digest is a pure function of the sources: the same fixture
+    // compiled twice hashes the same (no ambient state rides a run).
+    let first = compile_bytes(dep_pair());
+    let second = compile_bytes(dep_pair());
+    assert_eq!(first, second, "`dep_pair` moved the bytes between two runs");
 }

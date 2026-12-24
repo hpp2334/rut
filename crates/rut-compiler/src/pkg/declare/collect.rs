@@ -618,7 +618,10 @@ impl PkgScope<'_> {
             .map(|p| {
                 (
                     p.clone(),
-                    types.param_placeholder(self.datas_of()[idx].1.node.map(|r| r.any()), p),
+                    types.param_placeholder(
+                        self.in_pkg(self.datas_of()[idx].1.node.map(|r| r.any())),
+                        p,
+                    ),
                 )
             })
             .collect();

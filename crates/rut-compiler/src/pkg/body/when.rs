@@ -3,7 +3,7 @@
 use super::*;
 use crate::pkg::state::{float_suffix_ty, int_suffix_ty};
 
-impl<'a, 'b> FnCompiler<'a, 'b> {
+impl<'a, 'b, 'r> FnCompiler<'a, 'b, 'r> {
     pub(crate) fn compile_when(
         &mut self,
         scrut: ExprRef,

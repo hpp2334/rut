@@ -131,17 +131,14 @@ fn iface_of<'p>(
 }
 
 fn type_of(p: &rut_ir::program::Program, name: &str) -> Option<rut_ir::types::TypeId> {
-    // the `(scope, block) → (local, row)` walk; a row's id IS its
-    // `TypeId::pack(scope, local)` pair
-    p.types.blocks.iter().enumerate().find_map(|(s, b)| {
-        let block = b.as_ref()?;
-        block
-            .rows
-            .iter()
-            .enumerate()
-            .find(|(_, row)| row.name.text.as_ref() == name)
-            .map(move |(l, _)| rut_ir::types::TypeId::pack(s as u16, l as u32))
-    })
+    // the one table's row walk; a row's id IS its index
+    // (`rows[id.as_bits()]`)
+    p.types
+        .rows
+        .iter()
+        .enumerate()
+        .find(|(_, row)| row.name.text.as_ref() == name)
+        .map(|(i, _)| rut_ir::types::TypeId::from_bits(i as u32))
 }
 
 #[test]
@@ -211,16 +208,15 @@ offer fn main() -> i32 {
     let slot = p.slot_of(gid, 0).expect("global slot");
     for ty in ["Point", "Circle"] {
         let t = type_of(&p, ty).unwrap_or_else(|| panic!("{ty} in the global table"));
-        let row = &p.vtables[t.scope_id() as usize][t.local_id() as usize];
+        let row = &p.vtables[t.as_bits() as usize];
         let f = row.get(slot as usize).and_then(|f| *f);
         assert!(f.is_some(), "{ty} fills Shape's slot: row {row:?}");
     }
     // and the two rows name DIFFERENT impl fns
     let point_t = type_of(&p, "Point").unwrap();
     let circle_t = type_of(&p, "Circle").unwrap();
-    let point = p.vtables[point_t.scope_id() as usize][point_t.local_id() as usize][slot as usize];
-    let circle =
-        p.vtables[circle_t.scope_id() as usize][circle_t.local_id() as usize][slot as usize];
+    let point = p.vtables[point_t.as_bits() as usize][slot as usize];
+    let circle = p.vtables[circle_t.as_bits() as usize][slot as usize];
     assert_ne!(point, circle, "each type carries its own impl");
 }
 
@@ -241,11 +237,12 @@ fn consumer_satisfies_a_foreign_interface_on_its_own_type() {
     let p = g
         .program
         .expect("the consumer's own type satisfies the foreign interface");
-    // the consumer's boxing site filled the GLOBAL row of its own type
-    // under extras' interface (link merges used-interface ids)
+    // the consumer's boxing site filled its own type's row under
+    // extras' interface (the declared pair and the boxing fill land on
+    // the one program's rows)
     let Some((gid, _)) = iface_of(&p, "Shape") else {
         panic!(
-            "Shape in the global interface table: {:?}",
+            "Shape in the interface table: {:?}",
             p.ifaces
                 .iter()
                 .map(|t| t.name.text.as_ref())
@@ -253,13 +250,12 @@ fn consumer_satisfies_a_foreign_interface_on_its_own_type() {
         )
     };
     let slot = p.slot_of(gid, 0).expect("global slot");
-    let square = type_of(&p, "Square").expect("one global Square");
-    let (s, l) = (square.scope_id() as usize, square.local_id() as usize);
-    let f = p.vtables[s][l][slot as usize];
+    let square = type_of(&p, "Square").expect("one Square row");
+    let f = p.vtables[square.as_bits() as usize][slot as usize];
     assert!(
         f.is_some(),
         "the boxing site fills Square's row: {:?}",
-        p.vtables[s][l]
+        p.vtables[square.as_bits() as usize]
     );
     let fname = p.funcs[f.unwrap() as usize].name.to_string();
     assert!(
@@ -407,7 +403,7 @@ fn declaration_names_the_signature_mismatch() {
 fn two_phase_exports_carry_interfaces() {
     // the lower-level pattern: a library's exports publish its
     // interface decls; a consumer compiled against it links into one
-    // program with one merged interface table (no impl registrations —
+    // program with one interface table (no impl registrations —
     // the fills are demand-recorded at boxing sites)
     let compiled = linked(&[
         ("shapes", SHAPES),
@@ -423,9 +419,111 @@ fn two_phase_exports_carry_interfaces() {
     ]);
     let dump = compiled.ir_dump();
     let p = compiled.graph.program.expect("linked program");
-    assert!(iface_of(&p, "Shape").is_some(), "one merged Shape");
+    assert!(iface_of(&p, "Shape").is_some(), "one Shape");
     assert!(
         dump.contains("call f") && !dump.contains("calli"),
         "\n{dump}"
+    );
+}
+
+#[test]
+fn two_packages_may_each_declare_an_interface_of_the_same_name() {
+    // Decision 10's pin: under one table a descriptor's id is its
+    // declaration's — two packages' same-named interfaces are TWO
+    // interfaces, never merged by name (the old link errored when the
+    // members differed). `lib` declares `Reader` with a `read` member
+    // and conforms its own type; `app` declares its OWN `Reader` with a
+    // `peek` member and implements ITS OWN on its type (reaching lib's
+    // through `mk`/`take` — the one-name law forbids importing a name
+    // the file also declares). The program compiles and runs; each
+    // type's dispatch answers through its OWN declaration's slots.
+    const LIB: &str = "\
+pub interface Reader { fn read(self) -> i64; }
+pub struct Log impl Reader { pub n: i64;
+    pub fn read(self) -> i64 { return self.n; }
+}
+pub fn mk() -> Reader {
+    return Log { n: 1 };
+}
+pub fn take(r: Reader) -> i64 {
+    return r.read();
+}
+";
+    const APP: &str = "\
+use lib::{ mk, take };
+interface Reader { fn peek(self) -> u64; }
+struct Src impl Reader { pub n: u64;
+    pub fn peek(self) -> u64 { return self.n; }
+}
+offer fn main() -> i32 {
+    let s = Src { n: 41 };
+    let r = mk();
+    let _ = take(r);
+    return s.peek() as i32;
+}
+";
+    let compiled = linked(&[("lib", LIB), ("app", APP)]);
+    let p = compiled.graph.program.expect("linked program");
+
+    // two descriptors, both spelled `Reader`
+    let readers: Vec<&rut_ir::program::IfaceDesc> = p
+        .ifaces
+        .iter()
+        .filter(|t| t.name.text.as_ref() == "Reader")
+        .collect();
+    assert_eq!(
+        readers.len(),
+        2,
+        "two same-named interfaces are two descriptors: {:?}",
+        p.ifaces
+            .iter()
+            .map(|t| t.name.text.as_ref())
+            .collect::<Vec<_>>()
+    );
+    // they are DIFFERENT declarations: one carries `read`, the other `peek`
+    let member = |t: &rut_ir::program::IfaceDesc, name: &str| {
+        t.methods.iter().any(|m| m.name.text.as_ref() == name)
+    };
+    let peek_idx = readers
+        .iter()
+        .position(|t| member(t, "peek"))
+        .expect("one Reader carries peek");
+    let read_idx = readers
+        .iter()
+        .position(|t| member(t, "read"))
+        .expect("the other Reader carries read");
+    assert_ne!(peek_idx, read_idx, "the two declarations are distinct");
+
+    // app's type fills ITS OWN interface's slot — the `peek` Reader's
+    let slot = p
+        .slot_of(peek_idx as u32, 0)
+        .expect("the peek Reader's slot");
+    let src = type_of(&p, "Src").expect("Src in the table");
+    let f = p.vtables[src.as_bits() as usize][slot as usize];
+    assert!(f.is_some(), "Src fills its own Reader's slot");
+    let fname = p.funcs[f.unwrap() as usize].name.to_string();
+    assert!(
+        fname.contains("peek"),
+        "the fill is the peek member: {fname}"
+    );
+
+    // and lib's type fills lib's own — the two dispatch lanes never mix
+    let rslot = p
+        .slot_of(read_idx as u32, 0)
+        .expect("the read Reader's slot");
+    let log = type_of(&p, "Log").expect("Log in the table");
+    let rf = p.vtables[log.as_bits() as usize][rslot as usize];
+    assert!(rf.is_some(), "Log fills lib's own Reader's slot");
+    let rname = p.funcs[rf.unwrap() as usize].name.to_string();
+    assert!(
+        rname.contains("read"),
+        "the fill is the read member: {rname}"
+    );
+
+    // and both dispatches answer at run time
+    let got = run_main(p);
+    assert_eq!(
+        got, 41,
+        "each package's Reader dispatches through its own slots"
     );
 }

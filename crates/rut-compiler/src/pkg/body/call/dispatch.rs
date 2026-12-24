@@ -3,7 +3,7 @@
 use crate::pkg::body::*;
 use crate::pkg::state::TcResult;
 
-impl<'a, 'b> FnCompiler<'a, 'b> {
+impl<'a, 'b, 'r> FnCompiler<'a, 'b, 'r> {
     pub(crate) fn compile_call(
         &mut self,
         node: ExprRef,

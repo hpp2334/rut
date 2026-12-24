@@ -13,7 +13,7 @@ use rut_ir::types::{TyKind, TypeId, TY_BOOL, TY_NIL};
 use crate::pkg::body::*;
 use crate::pkg::state::TcResult;
 
-impl<'a, 'b> FnCompiler<'a, 'b> {
+impl<'a, 'b, 'r> FnCompiler<'a, 'b, 'r> {
     /// A member call whose receiver is the body's own placeholder row.
     /// A hint window's placeholder row is in no body's substitution, so
     /// it never passes the gate — the caller checked

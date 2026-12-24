@@ -1,91 +1,97 @@
-//! What one package compile emits — the code, the diagnostics, the
-//! instantiation slots and queue, the ledgers, the lambda tables and
-//! consts (Law 2's `Build`: the emit sink is one value).
-//! Private fields; every write is a door. The schedule's `assemble`
-//! consumes it.
+//! What ONE package compile owns while it runs — its diagnostics, its
+//! instantiation queue, its declaration-cycle guard and the generic
+//! check's scratch rows (Law 2's `Build`) — beside the program's code
+//! it borrows: `program: &'r mut ProgramBuild` (`pkg/sink.rs`), the
+//! sink every compile and every emission of one program walk lays
+//! into. Private fields; every question and every write is a door
+//! (every code-side door keeps its name and forwards). The schedule's
+//! `assemble` consumes the program.
 
 use rut_ast::lexer::diag::Diag;
 use rut_ir::program::{ConstVal, FuncCode};
-use rut_ir::types::{TypeId, TY_NIL};
+use rut_ir::types::TypeId;
+use rut_ir::IdentId;
 use std::collections::HashMap;
 
 use crate::pkg::body::{Capture, LambdaSig};
-use crate::pkg::state::Inst;
-use crate::pkg::state::Types;
+use crate::pkg::scope::PkgScope;
+use crate::pkg::sink::ProgramBuild;
+use crate::pkg::state::{Inst, Types};
 use crate::session::files::{ModuleFileSpan, PkgFiles};
+use crate::session::Pkg;
 
-/// What one package compile emits. The code, the diagnostics, the
-/// instantiation slots and queue, the ledgers, the lambda tables, the
-/// consts and the host rows' signatures (Law 2's `Build`:
-/// the emit sink is one value); every question and every write is a
-/// door. The schedule's `assemble` consumes it.
-pub(crate) struct Build<'a> {
+/// What ONE package compile owns, beside the program's code it
+/// borrows: the diagnostics, the instantiation slots' queue and the
+/// declaration-cycle guard, and the generic check's foreign scratch
+/// rows. The code itself — funcs, consts, the instantiation slots,
+/// the ledger, the host signatures, the lambda tables — lives on
+/// [`ProgramBuild`] (`pkg/sink.rs`).
+pub(crate) struct Build<'a, 'r> {
     /// the package's module-file map — `err`'s diagnostics are born
     /// through it (a diagnostic is born with its module file's key)
     files: &'a PkgFiles,
-    funcs: Vec<FuncCode>,
-    consts: Vec<ConstVal>,
     diags: Vec<Diag>,
-    /// monomorphization cache: instantiation → its `FuncCode` slot
-    inst_map: HashMap<Inst, u32>,
     /// instantiations reserved but not yet compiled — the drain pops
     queue: Vec<Inst>,
+    /// the generic-body check's foreign scratch rows: `(the foreign
+    /// generic's name, args)` → the scratch row. Keyed by a name that
+    /// is only ever asked inside one check — the check's own sink
+    /// (this one, during the check) dies with it, never `Types`.
+    scratch_insts: HashMap<(IdentId, Vec<TypeId>), TypeId>,
     /// the instantiation whose body is compiling right now (the
     /// declaration-cycle guard's active frame)
     active_inst: Option<Inst>,
     /// fresh queued instantiation → the instantiation being compiled
     /// when it was queued (the declaration-cycle guard's ancestry)
     inst_parent: HashMap<Inst, Inst>,
-    /// the instantiation fn ledger rows this package minted — copied onto
-    /// the Program for link's unification
-    ledger_fns: Vec<rut_ir::program::InstFn>,
-    /// lambda capture lists, filled when the lambda is created:
-    /// the instantiation's fid → one `Capture` per capture. `cell:
-    /// Some` marks a promoted binding — the closure shares the
-    /// binding's slot cell (the capture law); `None` is the
-    /// immediate-slot copy. Fid-keyed (not node-keyed): one lambda
-    /// node compiles once per enclosing generic substitution, and
-    /// each instantiation's closure carries its own captures-as-typed.
-    lambda_info: HashMap<u32, Vec<Capture>>,
-    /// lambda signatures: the instantiation's fid → (resolved param
-    /// types incl. expected-type inference, ret type, the creation
-    /// site's substitution). The substitution re-arms the body
-    /// compiler's type env — a lambda nested inside a generic
-    /// fn/method resolves its annotations (and any lambda it creates)
-    /// against the enclosing generics, which its own package-local Inst
-    /// key carries as the instantiation's identity.
-    lambda_sigs: HashMap<u32, LambdaSig>,
-    /// The host rows' signatures, keyed by the registration string
-    /// (`pkg::path::name`): the package lay's declared rows and the
-    /// engine's native rows — both homes in one map (Task J's). Read
-    /// by `compile_host_thunk` (a declared row's thunk is the bodyless
-    /// `FuncCode` whose `host` names the registration string the
-    /// embedder binds) and asked by the local-call lane (the lay
-    /// resolved the shapes once — the ask re-reads them). It rides the
-    /// emit sink beside `lambda_sigs`: the body compiler appends to it
-    /// (an intrinsic call site mints its row lazily), and the scope is
-    /// a shared borrow there — what a body writes lives in `Build`.
-    host_sigs: HashMap<Box<str>, (Vec<TypeId>, TypeId)>,
+    /// THE PROGRAM'S CODE — the sink every compile and every emission
+    /// of one program walk lays into; the schedule's `assemble`
+    /// consumes it. Each package owns its `ProgramBuild` until the
+    /// walk shares one (L1).
+    program: &'r mut ProgramBuild,
 }
 
-impl<'a> Build<'a> {
+impl<'a, 'r> Build<'a, 'r> {
     /// The emit sink, built whole over the package the load parsed —
-    /// its files make `err`'s diagnostics.
-    pub(crate) fn new(files: &'a PkgFiles) -> Build<'a> {
+    /// its files make `err`'s diagnostics; the code lands in
+    /// `program`.
+    pub(crate) fn over(pkg: &'a Pkg, program: &'r mut ProgramBuild) -> Build<'a, 'r> {
         Build {
-            files,
-            funcs: Vec::new(),
-            consts: Vec::new(),
+            files: &pkg.files,
             diags: Vec::new(),
-            inst_map: HashMap::new(),
             queue: Vec::new(),
+            scratch_insts: HashMap::new(),
             active_inst: None,
             inst_parent: HashMap::new(),
-            ledger_fns: Vec::new(),
-            lambda_info: HashMap::new(),
-            lambda_sigs: HashMap::new(),
-            host_sigs: HashMap::new(),
+            program,
         }
+    }
+
+    /// The generic-body check's scratch sink: the check's own emit
+    /// sink, over the caller's PRIVATE program (carrying the real
+    /// program's `host_sigs` alone — [`Build::scratch_program`] mints
+    /// it). The scratch's code, ledger and instantiation map die with
+    /// the check.
+    pub(crate) fn scratch(pkg: &'a Pkg, program: &'r mut ProgramBuild) -> Build<'a, 'r> {
+        Build::over(pkg, program)
+    }
+
+    /// The program's code, re-lent — the ask's shape (L1): an emission
+    /// borrows the ONE sink behind the consumer's handle while the
+    /// consumer's own handles are suspended.
+    pub(crate) fn lend_program(&mut self) -> &mut ProgramBuild {
+        self.program
+    }
+
+    /// The generic-body check's private program: the real program's
+    /// `host_sigs` alone — the lay resolved the shapes once (a checked
+    /// body's `host fn` call reads them in the scratch, exactly as it
+    /// would in the real sink); the scratch's code, ledger and
+    /// instantiation map die with the check.
+    pub(crate) fn scratch_program(&self) -> ProgramBuild {
+        let mut p = ProgramBuild::new();
+        p.copy_host_sigs_from(self.program);
+        p
     }
 
     /// A host row's resolved `(params, ret)`, by its registration
@@ -93,25 +99,14 @@ impl<'a> Build<'a> {
     /// home. `None` = the key names no thunk (a minted WRAPPER keeps
     /// the code its mint already wrote).
     pub(crate) fn host_sig(&self, key: &str) -> Option<(Vec<TypeId>, TypeId)> {
-        self.host_sigs.get(key).cloned()
-    }
-
-    /// The lay's host-row signatures, copied into THIS sink — the
-    /// generic-body check's scratch build answers the same host-call
-    /// questions the real one does (the lay resolved the shapes once,
-    /// before the check runs; a checked body's `host fn` call reads
-    /// them here).
-    pub(crate) fn copy_host_sigs_from(&mut self, laid: &Build<'_>) {
-        for (k, v) in &laid.host_sigs {
-            self.host_sigs.insert(k.clone(), v.clone());
-        }
+        self.program.host_sig(key)
     }
 
     /// Record a host row's signature under its registration string —
     /// the lay's declared rows and the engine's native rows both
     /// arrive here (idempotent: the same key rewrites the same sig).
     pub(crate) fn record_host_sig(&mut self, key: Box<str>, sig: (Vec<TypeId>, TypeId)) {
-        self.host_sigs.insert(key, sig);
+        self.program.record_host_sig(key, sig);
     }
 
     // ---- the diagnostics ----
@@ -150,13 +145,23 @@ impl<'a> Build<'a> {
     /// (`main` is an ordinary name: a `pub fn main` crosses no offer
     /// row, only the crossing-checked `offer fn`s do) — name → fid,
     /// after its bodies exist. `offers` is the checker's offer-name
-    /// list, in declaration order.
-    pub(crate) fn offers_table(&self, offers: &[rut_ir::Name]) -> Vec<(Box<str>, u32)> {
+    /// list, in declaration order; each offer's node comes from
+    /// [`PkgScope::fn_decl`] — the key names the declaration.
+    pub(crate) fn offers_table(
+        &self,
+        scope: &PkgScope,
+        offers: &[rut_ir::Name],
+    ) -> Vec<(Box<str>, u32)> {
         let mut table: Vec<(Box<str>, u32)> = Vec::new();
         for n in offers {
-            if let Some(&f) = self
-                .inst_map
-                .get(&Inst::plain(crate::pkg::state::FnKey::Free(n.clone())))
+            let Some(node) = scope.fn_decl(n.id) else {
+                continue;
+            };
+            if let Some(f) = self
+                .program
+                .fid_of(&Inst::plain(crate::pkg::state::FnKey::Free(
+                    scope.in_pkg(node),
+                )))
             {
                 table.push((n.text.to_string().into(), f));
             }
@@ -176,45 +181,28 @@ impl<'a> Build<'a> {
 
     /// the code so far, read
     pub(crate) fn funcs(&self) -> &[FuncCode] {
-        &self.funcs
+        self.program.funcs()
     }
 
-    /// The code, mutable — the position resolve's one write (the
-    /// assemble's `pos` fill). Every other write goes through
-    /// [`Build::place`]/[`Build::fill_stub`].
-    pub(crate) fn funcs_mut(&mut self) -> &mut Vec<FuncCode> {
-        &mut self.funcs
-    }
-
-    /// The code, taken — `assemble` moves it onto the Program.
-    pub(crate) fn take_funcs(&mut self) -> Vec<FuncCode> {
-        std::mem::take(&mut self.funcs)
-    }
-
-    /// The consts, taken — `assemble` moves them onto the Program.
-    pub(crate) fn take_consts(&mut self) -> Vec<ConstVal> {
-        std::mem::take(&mut self.consts)
-    }
-
-    /// The fn ledger, mutable — `assemble`'s canonical sort.
-    pub(crate) fn ledger_fns_mut(&mut self) -> &mut Vec<rut_ir::program::InstFn> {
-        &mut self.ledger_fns
+    /// Record the package's offers — the schedule's lay, after the
+    /// bodies exist (the key names the declaration, the fid is its
+    /// slot).
+    pub(crate) fn record_offers(&mut self, offers: Vec<(Box<str>, u32)>) {
+        self.program.extend_offers(offers);
     }
 
     /// Place a finished body at its reserved slot (the slot
     /// `reserve`/`reserve_aside` minted). The one write to an
     /// emitted body.
     pub(crate) fn place(&mut self, fid: u32, fc: FuncCode) {
-        self.funcs[fid as usize] = fc;
+        self.program.place(fid, fc);
     }
 
     /// Append a whole body — the mints that lay their OWN slot (the
     /// start wrappers; the member stubs) rather than reserving one.
     /// Answers the appended fid.
     pub(crate) fn append(&mut self, fc: FuncCode) -> u32 {
-        let fid = self.funcs.len() as u32;
-        self.funcs.push(fc);
-        fid
+        self.program.append(fc)
     }
 
     /// Give a reserved slot its declared signature and terminator —
@@ -223,78 +211,65 @@ impl<'a> Build<'a> {
     /// substitution, and every call is lowered before it can reach
     /// the stub).
     pub(crate) fn fill_stub(&mut self, fid: u32, params: Vec<TypeId>, ret: TypeId) {
-        let fc = &mut self.funcs[fid as usize];
-        fc.params = params;
-        fc.ret = ret;
-        // a body always ends in its terminator (the compiler's
-        // well-formedness law)
-        fc.code = vec![rut_ir::ops::Op::Ret { val: None }];
+        self.program.fill_stub(fid, params, ret);
     }
 
     /// A constant slot: reuse the row for this value, or append it.
-    pub(crate) fn konst(&mut self, v: ConstVal) -> u16 {
-        if let Some(i) = self.consts.iter().position(|c| *c == v) {
-            return i as u16;
-        }
-        self.consts.push(v);
-        (self.consts.len() - 1) as u16
+    /// Answers `u32` — the `Op::Const` operand's own width (Decision
+    /// 11: the old `u16` narrowed and widened for nothing).
+    pub(crate) fn konst(&mut self, v: ConstVal) -> u32 {
+        self.program.konst(v)
     }
 
     // ---- the instantiation slots and queue ----
-
-    /// The slot half of both reserve doors: dedup, the slot's address,
-    /// the placeholder `FuncCode`. `true` = a FRESH slot — the caller
-    /// queues (or not).
-    fn slot(&mut self, inst: &Inst, name: &str) -> (u32, bool) {
-        if let Some(&f) = self.inst_map.get(inst) {
-            return (f, false);
-        }
-        // reserve the slot with a placeholder so recursion terminates
-        let fid = self.funcs.len() as u32;
-        self.inst_map.insert(inst.clone(), fid);
-        self.funcs.push(FuncCode {
-            name: name.into(),
-            params: vec![],
-            ret: TY_NIL,
-            n_captures: 0,
-            regs: vec![],
-            argv: vec![],
-            labels: vec![],
-            code: vec![],
-            spans: vec![],
-            pos: vec![],
-            host: None,
-        });
-        (fid, true)
-    }
 
     /// Reserve the instantiation's `FuncCode` slot AND queue its body:
     /// the deduped mint the roots ride (`ensure_inst`). `name` is the
     /// machine label the site already renders.
     pub(crate) fn reserve(&mut self, inst: Inst, name: &str) -> u32 {
-        let (fid, fresh) = self.slot(&inst, name);
+        let (fid, fresh) = self.program.slot(&inst, name);
         if fresh {
             self.queue.push(inst);
         }
         fid
     }
 
-    /// Reserve the slot WITHOUT queueing a body — the mirror arm
-    /// (`mirror_inst`): a mirror fn has no body here. The ledger row
-    /// names the declaring package, so LINK redirects the mirror onto
-    /// the owner's compiled copy and drops the bodyless stub.
+    /// Reserve the slot WITHOUT queueing a body — the declaration-cycle
+    /// arm of [`crate::pkg::mono::ensure_inst`]: the cycle's slot exists
+    /// so recursion terminates; its body never compiles.
     pub(crate) fn reserve_aside(&mut self, inst: Inst, name: &str) -> u32 {
-        self.slot(&inst, name).0
+        self.program.slot(&inst, name).0
+    }
+
+    /// A bodyless slot with NO key at all — the generic-body check's
+    /// placeholder arms: a call whose arguments still mention a
+    /// `#<param>` row needs a fid to aim at, the check never RUNS the
+    /// body, and the scratch sink (this one, during the check) dies
+    /// with it. Nothing is queued, nothing is indexed, nothing ships.
+    pub(crate) fn reserve_scratch(&mut self, name: &str) -> u32 {
+        self.program.reserve_scratch(name)
     }
 
     /// An instantiation's slot, read.
     pub(crate) fn fid_of(&self, inst: &Inst) -> Option<u32> {
-        self.inst_map.get(inst).copied()
+        self.program.fid_of(inst)
     }
 
     /// The next queued instantiation — the drain's pop.
     pub(crate) fn next_queued(&mut self) -> Option<Inst> {
         self.queue.pop()
+    }
+
+    /// The check's scratch row for a foreign generic's instantiation,
+    /// if minted — the placeholder arm's memo (the check's own sink).
+    pub(crate) fn scratch_inst_of(&self, decl: IdentId, args: &[TypeId]) -> Option<TypeId> {
+        self.scratch_insts.get(&(decl, args.to_vec())).copied()
+    }
+
+    /// Record the check's scratch row for a foreign generic's
+    /// instantiation — dies with the check's sink.
+    pub(crate) fn record_scratch_inst(&mut self, decl: IdentId, args: Vec<TypeId>, ty: TypeId) {
+        self.scratch_insts.insert((decl, args), ty);
     }
 
     /// The instantiation whose body is compiling now, read.
@@ -326,12 +301,17 @@ impl<'a> Build<'a> {
         false
     }
 
-    // ---- the ledgers ----
+    // ---- the body index ----
 
-    /// A fn ledger row — the owner-anchored `(owner, decl, args)` row
-    /// link unifies instantiations through.
-    pub(crate) fn ledger_fn(&mut self, row: rut_ir::program::InstFn) {
-        self.ledger_fns.push(row);
+    /// A body's fid by its `(declaration, arguments, origins)` key —
+    /// the ask's hit path (L4: one body per key, claimed at the mint).
+    pub(crate) fn body_of(&self, key: &crate::pkg::state::InstKey) -> Option<u32> {
+        self.program.body_of(key)
+    }
+
+    /// Index a body under its key — `ensure_inst`'s fresh arm.
+    pub(crate) fn index_body(&mut self, key: crate::pkg::state::InstKey, fid: u32) {
+        self.program.index_body(key, fid);
     }
 
     // ---- the lambda tables ----
@@ -339,23 +319,23 @@ impl<'a> Build<'a> {
     /// Record a lambda's capture list at its instantiation's fid (the
     /// creation site's scan).
     pub(crate) fn record_lambda(&mut self, fid: u32, caps: Vec<Capture>) {
-        self.lambda_info.insert(fid, caps);
+        self.program.record_lambda(fid, caps);
     }
 
     /// A lambda instantiation's capture list, read.
     pub(crate) fn lambda_captures(&self, fid: u32) -> Vec<Capture> {
-        self.lambda_info.get(&fid).cloned().unwrap_or_default()
+        self.program.lambda_captures(fid)
     }
 
     /// Record a lambda's resolved signature (params, ret, the creation
     /// site's substitution).
     pub(crate) fn record_lambda_sig(&mut self, fid: u32, sig: LambdaSig) {
-        self.lambda_sigs.insert(fid, sig);
+        self.program.record_lambda_sig(fid, sig);
     }
 
     /// A lambda instantiation's recorded signature, read.
     pub(crate) fn lambda_sig(&self, fid: u32) -> Option<LambdaSig> {
-        self.lambda_sigs.get(&fid).cloned()
+        self.program.lambda_sig(fid)
     }
 
     // ---- the placeholder-call stub ----
@@ -370,29 +350,13 @@ impl<'a> Build<'a> {
     /// its machine label spells the placeholder row's own label.
     pub(crate) fn mint_member_stub(
         &mut self,
-        types: &Types<'_>,
+        types: &Types,
         param: TypeId,
         member: rut_ir::Name,
         params: Vec<TypeId>,
         ret: TypeId,
     ) -> u32 {
-        // the machine label is the placeholder row's own label plus
-        // the member (`#T.$decode`)
-        let fname: Box<str> = format!("{}.${}", types.name(param), member.text).into();
-        let fid = self.funcs.len() as u32;
-        self.funcs.push(FuncCode {
-            name: fname,
-            params,
-            ret,
-            n_captures: 0,
-            regs: vec![],
-            argv: vec![],
-            labels: vec![],
-            code: vec![],
-            spans: vec![],
-            pos: vec![],
-            host: None,
-        });
-        fid
+        self.program
+            .mint_member_stub(types, param, member, params, ret)
     }
 }

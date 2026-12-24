@@ -114,7 +114,7 @@ impl<'a> PkgScope<'a> {
     }
 
     /// An alias's row by name (cloned — the row's verdict memo lives
-    /// in `Types`, read through `alias_verdict`).
+    /// here beside it, read through `alias_verdict`).
     pub(crate) fn alias_row(&self, name: IdentId) -> Option<AliasDecl> {
         self.aliases.iter().find(|a| a.name.id == name).cloned()
     }
@@ -323,6 +323,18 @@ impl<'a> PkgScope<'a> {
         self.enums.iter().find(|(n, _)| *n == name).map(|(_, d)| d)
     }
 
+    /// The struct a method NODE belongs to, found by the node — never
+    /// by its name: the method's decl lives in exactly one body, and
+    /// the body's `DataDecl` is the one whose `methods` carry it. The
+    /// body compile asks this of the key's own node (the key carries
+    /// the declaration; nothing looks a declaration up by spelling).
+    pub(crate) fn data_of(&self, m: InFile<Handle<MethodDeclNode>>) -> Option<&DataDecl> {
+        self.datas
+            .iter()
+            .find(|(_, d)| d.methods.iter().any(|(_, n)| *n == m))
+            .map(|(_, d)| d)
+    }
+
     pub(crate) fn find_data(&self, name: IdentId) -> Option<&DataDecl> {
         self.datas.iter().find(|(n, _)| *n == name).map(|(_, d)| d)
     }
@@ -341,15 +353,30 @@ impl<'a> PkgScope<'a> {
     /// Single-target aliases as export rows: the alias name
     /// binds the TARGET's id, so importers need zero changes —
     /// cross-module transparency by construction. Union aliases are
-    /// module-local, never exported. `types` is the verdict memo.
-    pub(crate) fn alias_exports(&self, types: &crate::pkg::state::Types) -> Vec<(IdentId, TypeId)> {
+    /// module-local, never exported. The verdict memo is this scope's
+    /// own (`alias_verdict`).
+    pub(crate) fn alias_exports(&self) -> Vec<(IdentId, TypeId)> {
         self.aliases
             .iter()
-            .filter_map(|a| match types.alias_verdict(a.name.id) {
+            .filter_map(|a| match self.alias_verdict(a.name.id) {
                 Some(AliasTarget::Ty(t)) => Some((a.name.id, t)),
                 _ => None,
             })
             .collect()
+    }
+
+    /// An alias's settled verdict — the memo read (a name keys it, so
+    /// the memo lives in the name world; the settling lane may re-enter
+    /// mid-resolution — a shared borrow settles through the memo's own
+    /// cell).
+    pub(crate) fn alias_verdict(&self, name: IdentId) -> Option<AliasTarget> {
+        self.alias_targets.borrow().get(&name).copied()
+    }
+
+    /// Settle an alias's verdict (the memo write — `validate_alias`'s
+    /// half).
+    pub(crate) fn settle_alias(&self, name: IdentId, verdict: AliasTarget) {
+        self.alias_targets.borrow_mut().insert(name, verdict);
     }
 
     /// The set of types carrying a `[disposal]` member (the SROA

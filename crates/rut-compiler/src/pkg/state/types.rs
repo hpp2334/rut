@@ -16,74 +16,13 @@ use crate::pkg::state::TypeComposing;
 /// partial substitution and a read under the completed one are ONE
 /// question. See [`Types::resolve`].
 pub(crate) type SigKey = (
-    InFile<AnyHandle>,
+    InPkg<AnyHandle>,
     Vec<(rut_ir::Name, TypeId)>,
     Option<TypeId>,
     ModuleId,
 );
 
-impl<'a> Types<'a> {
-    /// A unit's `Types`: the owner's blocks placed under the owner's
-    /// scope, read off its program; one fresh block of its own under
-    /// `unit_scope`; whatever of the owner's `Types` an instantiated
-    /// body reads is parked here too. The consumer's rows arrive through
-    /// the crossing door (`take_in`). The interner stays a parameter.
-    pub(crate) fn for_unit(
-        pkg: &'a Pkg,
-        owner: &rut_ir::program::Program,
-        park: &Types<'a>,
-        unit_scope: rut_ir::ScopeId,
-        names: &mut Interner,
-    ) -> Types<'a> {
-        let mut types = Types::new(pkg, unit_scope);
-        let blocks: Vec<(rut_ir::ScopeId, Vec<RutType>)> = owner
-            .types
-            .blocks
-            .iter()
-            .enumerate()
-            .filter(|&(s, _)| s != rut_ir::BOOT_SCOPE as usize)
-            .filter_map(|(s, b)| b.as_ref().map(|b| (s as rut_ir::ScopeId, b.rows.clone())))
-            .collect();
-        types.types.use_block(blocks);
-        types.ifaces = owner.ifaces.clone();
-        types.type_impls = owner.type_impls.clone();
-        types.sig_memo = park.sig_memo.clone();
-        types.inst_data = park.inst_data.clone();
-        types.foreign_inherents = park.foreign_inherents.clone();
-        // the owner's async mint registry keys layouts and vtable fills
-        // by the owner build's fids — a unit starts a fresh registry
-        // (the type rows it reads live in the blocks placed above)
-        types.mint = AsyncMint::new();
-        types.intrinsic_types = park.intrinsic_types.clone();
-        types.foreign_type_impls = park.foreign_type_impls.clone();
-        types.type_inst = park.type_inst.clone();
-        types.iface_inst = park.iface_inst.clone();
-        types.decl_impls_cache = park.decl_impls_cache.clone();
-        types.carried_names = park.carried_names.clone();
-        types.carried_impls = park.carried_impls.clone();
-        types.future_elems = park.future_elems.clone();
-        types.future_frames = park.future_frames.clone();
-        types.param_rows = park.param_rows.clone();
-        types.alias_targets = park.alias_targets.clone();
-        let _ = names;
-        types
-    }
-
-    /// Every local generic instantiation minted in this compile:
-    /// `(decl, args, ty)` — read by the graph to absorb the owner's own
-    /// rows into its emitted-type ledger.
-    pub(crate) fn local_insts(&self) -> Vec<(IdentId, Vec<TypeId>, TypeId)> {
-        self.type_inst
-            .iter()
-            .map(|((decl, args), &ty)| (*decl, args.clone(), ty))
-            .collect()
-    }
-
-    /// The package this table belongs to (the unit's owner pkg).
-    pub(crate) fn spec(&self) -> &Spec {
-        &self.pkg.spec
-    }
-
+impl Types {
     /// A type's display name — the row's own label (the span×src join
     /// is the unit's; synthesized rows carry their rendered text).
     pub(crate) fn name(&self, id: TypeId) -> &str {
@@ -97,7 +36,7 @@ impl<'a> Types<'a> {
     /// declaration that names the parameters).
     pub(crate) fn placeholder_env(
         &mut self,
-        decl: InFile<AnyHandle>,
+        decl: InPkg<AnyHandle>,
         params: &[rut_ir::Name],
         args: &[TypeId],
     ) -> std::collections::HashMap<TypeId, TypeId> {
@@ -105,7 +44,7 @@ impl<'a> Types<'a> {
             .iter()
             .cloned()
             .zip(args.iter().copied())
-            .map(|(p, a)| (self.param_placeholder(decl, p), a))
+            .map(|(p, a)| (self.param_placeholder(decl.clone(), p), a))
             .collect()
     }
     /// A template-level placeholder type for a generic target's parameter
@@ -123,7 +62,7 @@ impl<'a> Types<'a> {
     /// (`decl` — the generic decl's own AST slot) and laid once for it,
     /// so two generics' `A` are two types; a placeholder's identity is
     /// the declaration that declares it, never its spelling.
-    pub(crate) fn param_placeholder(&mut self, decl: InFile<AnyHandle>, p: rut_ir::Name) -> TypeId {
+    pub(crate) fn param_placeholder(&mut self, decl: InPkg<AnyHandle>, p: rut_ir::Name) -> TypeId {
         // laid once per (declaration, parameter): every later ask of the
         // same declaration reads the same row — the export row's
         // spelling and the body check's substitution are one row
@@ -134,7 +73,7 @@ impl<'a> Types<'a> {
         let spelling: Box<str> = format!("#{}", p.text).into();
         let name = rut_ir::Name::new(p.id, spelling);
         let kind_name = p;
-        let row = self.intern_own_row(RutType {
+        let row = self.push_row(RutType {
             name,
             inst: None,
             kind: TyKind::Param { name: kind_name },
@@ -143,11 +82,12 @@ impl<'a> Types<'a> {
         row
     }
 
-    /// Is `t` a placeholder row THIS unit laid — its own block's `Param`
-    /// row (the generic-body check's `#<param>` world)? A carried
-    /// row's placeholder is another unit's spelling, never this one's.
+    /// Is `t` a placeholder row THIS program laid — a row some
+    /// declaration's parameter minted (the `#<param>` rows)? The
+    /// generic-body check's `#<param>` world and every real
+    /// declaration's parameters answer here.
     pub(crate) fn is_own_placeholder(&self, t: TypeId) -> bool {
-        self.is_placeholder(t)
+        self.param_rows.values().any(|&row| row == t)
     }
 
     /// The Param rows a FOREIGN declaration's carried spellings
@@ -504,10 +444,15 @@ impl<'a> Types<'a> {
         } else {
             Vec::new()
         };
-        // the memo key files the annotation node under the module it
-        // resolves in (two files can mint the same arena index — the
-        // key carries the file, like every stored shape)
-        let key = (InFile::new(m, node).map(|t| t.any()), key_env, self_ty, m);
+        // the memo key files the annotation node under the package and
+        // module it resolves in — the key names the declaration's slot
+        // (L7), like every stored shape
+        let key = (
+            scope.in_pkg(InFile::new(m, node).map(|t| t.any())),
+            key_env,
+            self_ty,
+            m,
+        );
         if let Some(&t) = self.sig_memo.get(&key) {
             return t;
         }
@@ -1067,7 +1012,7 @@ impl<'a> Types<'a> {
                                 ),
                             );
                         }
-                        return match self.alias_verdict(name) {
+                        return match scope.alias_verdict(name) {
                             Some(AliasTarget::Ty(t)) => t,
                             Some(AliasTarget::Union) => {
                                 build.err(sp, format!(
@@ -1339,7 +1284,7 @@ impl<'a> Types<'a> {
                     ),
                 );
             }
-            return match self.alias_verdict(name) {
+            return match scope.alias_verdict(name) {
                 Some(AliasTarget::Ty(t)) => t,
                 Some(AliasTarget::Union) => {
                     build.err(sp, format!(
@@ -1376,7 +1321,7 @@ impl<'a> Types<'a> {
         let Some(a) = scope.alias_row(name) else {
             return;
         };
-        match self.alias_verdict(name) {
+        match scope.alias_verdict(name) {
             Some(AliasTarget::Pending) => {
                 let sp = a.node.span(scope.files());
                 let n = a.name.text.clone();
@@ -1384,13 +1329,13 @@ impl<'a> Types<'a> {
                     sp,
                     format!("recursive type alias `{n}` — an alias chain must end at a real type"),
                 );
-                self.settle_alias(name, AliasTarget::Error);
+                scope.settle_alias(name, AliasTarget::Error);
                 return;
             }
             Some(_) => return,
             None => {}
         }
-        self.settle_alias(name, AliasTarget::Pending);
+        scope.settle_alias(name, AliasTarget::Pending);
         let target = a.target;
         // the target resolves in the ALIAS's own file — the declaration's
         // own scope (a qualified leaf may validate an alias of another
@@ -1402,8 +1347,8 @@ impl<'a> Types<'a> {
                 for e in h.get(scope.ast(target.file)).elems.clone() {
                     self.resolve_sig_ty_deep(build, scope, names, ask, target.file, e, &[], None);
                 }
-                if matches!(self.alias_verdict(name), Some(AliasTarget::Pending)) {
-                    self.settle_alias(name, AliasTarget::Union);
+                if matches!(scope.alias_verdict(name), Some(AliasTarget::Pending)) {
+                    scope.settle_alias(name, AliasTarget::Union);
                 }
             }
             _ => {
@@ -1417,22 +1362,11 @@ impl<'a> Types<'a> {
                     &[],
                     None,
                 );
-                if matches!(self.alias_verdict(name), Some(AliasTarget::Pending)) {
-                    self.settle_alias(name, AliasTarget::Ty(t));
+                if matches!(scope.alias_verdict(name), Some(AliasTarget::Pending)) {
+                    scope.settle_alias(name, AliasTarget::Ty(t));
                 }
             }
         }
-    }
-
-    /// An alias's settled verdict — the memo read.
-    pub(crate) fn alias_verdict(&self, name: IdentId) -> Option<AliasTarget> {
-        self.alias_targets.get(&name).copied()
-    }
-
-    /// Settle an alias's verdict (the memo write — `validate_alias`'s
-    /// half).
-    fn settle_alias(&mut self, name: IdentId, verdict: AliasTarget) {
-        self.alias_targets.insert(name, verdict);
     }
 
     /// global trait-method slot id (assigned per trait
@@ -1551,70 +1485,7 @@ pub(crate) fn float_suffix_ty(s: FloatSuffix) -> TypeId {
 
 // ---- the foreign rows on the type side (from state/foreigns.rs) ----
 
-impl Types<'_> {
-    /// Bind a trait from a used module's exports: the
-    /// descriptor joins THIS module's trait table (so slot numbering,
-    /// widening and vtables treat it like a declared trait) and the
-    /// name binds in the scope — the use-both gate's enforcement
-    /// point. The rows arrive with their ids — one session
-    /// interner interned every unit, nothing re-interns. Parameter/ret
-    /// ids pass through verbatim — they are packed with the scopes the
-    /// exports' type blocks were registered under (`place_blocks`).
-    ///
-    /// `name` is the consumer-side name (already looked up); `None`
-    /// registers the descriptor without a name binding (an impl's trait
-    /// the module never named — visible to the use-gate diagnostic,
-    /// invisible to resolution).
-    pub(crate) fn record_foreign_iface_decl(
-        &mut self,
-        scope: &mut PkgScope,
-        name: Option<IdentId>,
-        desc: &rut_ir::program::ExportedIface,
-    ) -> u32 {
-        let tname = desc.name.clone();
-        let mut methods = Vec::with_capacity(desc.methods.len());
-        for m in &desc.methods {
-            methods.push(rut_ir::program::IfaceMethod {
-                name: m.name.clone(),
-                params: m.params.clone(),
-                ret: m.ret,
-                is_async: m.is_async,
-            });
-        }
-        let id = self.ifaces.len() as u32;
-        self.push_iface(IfaceDesc {
-            name: tname,
-            base: desc.base,
-            args: desc.args.clone(),
-            generics: desc.generics,
-            methods,
-        });
-        self.iface_inst.insert((desc.base, desc.args.clone()), id);
-        scope.record_foreign_iface_decl(name, id, desc.generics);
-        id
-    }
-
-    /// Bind a used struct's inherent-method rows: `methods` ride the
-    /// exports verbatim,
-    /// each fn id scope-qualified with the exporter's scope. (The
-    /// rows' marker byte rides along for the consumer's own reads;
-    /// since v31 the closed set is `{none, [disposal]}`.)
-    pub(crate) fn record_members(
-        &mut self,
-        target: TypeId,
-        methods: Vec<rut_ir::program::ExportedMethod>,
-        is_intrinsic: bool,
-    ) {
-        if methods.is_empty() {
-            return;
-        }
-        self.foreign_inherents.push(ForeignInherent {
-            target,
-            methods,
-            is_intrinsic,
-        });
-    }
-
+impl Types {
     /// The used struct whose inherent surface answers `name` on
     /// receiver `rt`, with the receiver's struct substitution: the
     /// row's target matches either the receiver's own id (a plain
@@ -1629,7 +1500,7 @@ impl Types<'_> {
         rt: TypeId,
         name: IdentId,
     ) -> Option<InherentRow> {
-        for (i, ih) in self.foreign_inherents.iter().enumerate() {
+        for (i, ih) in scope.foreign_inherents().iter().enumerate() {
             // the receiver names the struct: either directly (the plain
             // foreign row) or through its instantiation's decl name
             let (dname, cargs) = match self.inst_data.get(&rt) {
@@ -1671,14 +1542,6 @@ impl Types<'_> {
     /// capability probe for union bounds and diagnostics)?
     pub(crate) fn has_foreign_method(&self, scope: &PkgScope, rt: TypeId, name: IdentId) -> bool {
         self.find_foreign_method(scope, rt, name).is_some()
-    }
-
-    /// The carried type's HOME unit spec — recorded per carried row
-    /// canonical key when the rows cross.
-    pub(crate) fn carried_home(&self, concrete: TypeId) -> Option<Spec> {
-        self.carried_names
-            .get(&canon(&self.types, concrete))
-            .cloned()
     }
 
     /// Mark a type id bound from a used surface as intrinsic (v36) — the

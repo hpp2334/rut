@@ -9,7 +9,7 @@ use crate::pkg::state::{numeric_prim, TcResult};
 use rut_ir::program::ConstVal;
 use rut_ir::sym;
 
-impl<'a, 'b> FnCompiler<'a, 'b> {
+impl<'a, 'b, 'r> FnCompiler<'a, 'b, 'r> {
     // ---- expressions ----
 
     /// Compile an expression; the value lands in a fresh register (the
@@ -252,7 +252,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                 let t = self.resolve_type_now(th.get(self.ast()).ty);
                 let dst = self.new_reg(TY_U32);
                 let k = self.konst(ConstVal::TypeId(t));
-                self.emit(Op::Const { dst, k: k as u32 }, sp);
+                self.emit(Op::Const { dst, k }, sp);
                 self.code.mark_typeid_tail(dst, t);
                 Ok(TY_U32)
             }

@@ -63,9 +63,10 @@ impl HostMachine {
         let s_mini_wrap = name("mini__yield.wrap");
         let _s_probe = name("probe");
 
-        // the own block is scope 1 (the id law: a hand-built unit
-        // interns into ITS block, never into the boot block)
-        let mut types = rut_ir::types::TypeTable::new_module(1);
+        // the fixture's rows append after the boot rows — the id is
+        // final at its mint (`TypeTable::boot()` is the one constructor;
+        // a hand-built fixture pushes its own rows on top of it)
+        let mut types = rut_ir::types::TypeTable::boot();
         // the HOST frame: `host: true` — the poll lane reads the kind,
         // not the name
         let frame_ty = types.intern(RutType {
@@ -159,7 +160,7 @@ impl HostMachine {
                 ],
             },
         });
-        let n_types = types.blocks.len();
+        let n_types = types.rows.len();
 
         // the funcs: the four sugar rows (bodyless host thunks
         // — the boot join resolves `host` against the
@@ -422,8 +423,6 @@ impl HostMachine {
 
         let mut prog = Program {
             name: "idle_fixture".into(),
-            scope: 0,
-            exports: Default::default(),
             types,
             ifaces: vec![IfaceDesc {
                 name: s_future,
@@ -439,41 +438,33 @@ impl HostMachine {
             }],
             iface_slots: vec![(0, 0)],
             type_impls: Vec::new(),
-            // the vtables, per scope (the id law): scope 1's rows spell
-            // the `Future::yield` slot for the two frames' types; scope 0
-            // (the boot block) carries none
+            // the vtables, flat — one row per type id:
+            // `vtables[t.as_bits()]` is type `t`'s row, spelling the
+            // `Future::yield` slot for the two frames' types; every
+            // other row carries none
             vtables: {
-                let mut v: Vec<Vec<Vec<Option<u32>>>> = vec![Vec::new(); n_types];
-                let rows = &mut v[1];
+                let mut v: Vec<Vec<Option<u32>>> = vec![Vec::new(); n_types];
                 for (ty, fid) in [(frame_ty, WRAP_FID), (sleep_ty, MINI_WRAP_FID)] {
-                    let l = ty.local_id() as usize;
-                    if rows.len() <= l {
-                        rows.resize(l + 1, Vec::new());
-                    }
-                    rows[l] = vec![Some(fid)];
+                    v[ty.as_bits() as usize] = vec![Some(fid)];
                 }
                 v
             },
-            disposal_impls: Vec::new(),
+            disposal_impls: vec![None; n_types],
             async_rows: Vec::new(),
             // the frame-yield table the drive lane reads: each frame
             // type's `Future::yield` slot — `iface_slots`
             // spells ONE slot (the `Future<i64>` iface's `yield`), and
             // both vtable rows carry their fill at it
             yield_slot: {
-                let mut y: Vec<Vec<Option<u32>>> = vec![Vec::new(); n_types];
-                let rows = &mut y[1];
+                let mut y: Vec<Option<u32>> = vec![None; n_types];
                 for ty in [frame_ty, sleep_ty] {
-                    let l = ty.local_id() as usize;
-                    if rows.len() <= l {
-                        rows.resize(l + 1, None);
-                    }
-                    rows[l] = Some(0);
+                    y[ty.as_bits() as usize] = Some(0);
                 }
                 y
             },
-            // a unit is not executable — `Linker::link` finishes the
-            // merged program; this fixture finishes itself
+            // a program is executable only finished — the walk's finish
+            // (`Emitter::finish`) finishes the compiled program; this
+            // fixture finishes itself
             type_repr: vec![],
             ref_regs: vec![],
             data_ref_fields: vec![],
@@ -486,7 +477,6 @@ impl HostMachine {
                 ("probe__take".into(), 10),
                 ("probe".into(), 11),
             ],
-            inst_fns: vec![],
         };
 
         // ---- the registry: the probe row family through the

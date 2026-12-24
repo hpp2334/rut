@@ -69,7 +69,6 @@ pub enum ConstVal {
     F64(f64),
     Bool(bool),
     Str(String),
-    /// a `typeid T` constant — a module-local `TypeId` at rest, rebased
-    /// to the global type table at link
+    /// a `typeid T` constant — the type id the constant names
     TypeId(TypeId),
 }

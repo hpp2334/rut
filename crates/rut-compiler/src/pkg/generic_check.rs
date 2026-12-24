@@ -16,7 +16,7 @@ use rut_ir::types::TypeId;
 use rut_ir::IdentId;
 use std::collections::HashSet;
 
-use crate::filed::InFile;
+use crate::filed::InPkg;
 use crate::graph::Emitter;
 use crate::pkg::build::Build;
 use crate::pkg::scope::PkgScope;
@@ -50,15 +50,15 @@ pub(crate) fn enumerate_closed_unions<'a>(
     scope: &PkgScope<'a>,
     names: &mut Interner,
     emit: &mut Emitter<'a>,
-    types: &mut Types<'a>,
-    build: &mut Build<'a>,
+    types: &mut Types,
+    build: &mut Build<'a, '_>,
     exports: &ModuleExports,
 ) -> TcResult<HashSet<IdentId>> {
     let mut enumerated: HashSet<IdentId> = HashSet::new();
     if !exports.fn_generics.is_empty() {
         let mut combos_inst: Vec<Inst> = Vec::new();
         for g in &exports.fn_generics {
-            let Some((local_name, node)) = scope.fn_decl_at_path(g.name.id, &g.module) else {
+            let Some((_local_name, node)) = scope.fn_decl_at_path(g.name.id, &g.module) else {
                 continue;
             };
             // the fn's bounds resolve in the FN's file — the filed
@@ -111,12 +111,11 @@ pub(crate) fn enumerate_closed_unions<'a>(
             for combo in combos {
                 let subst: Vec<(rut_ir::Name, TypeId)> =
                     g.params.iter().cloned().zip(combo).collect();
-                // the key spells the LOCAL name id — the checker's
-                // FnKey::Free resolution walks `fn_nodes` by that id,
-                // and a mod-qualified key misses it (the silent
-                // empty-body lane: "unknown fn — already diagnosed")
+                // the key names the DECLARATION — the node the
+                // mod-qualified export row resolved back to (`fn_decl_at_path`),
+                // filed under this package
                 combos_inst.push(Inst {
-                    key: FnKey::Free(local_name.clone()),
+                    key: FnKey::Free(scope.in_pkg(node)),
                     subst,
                     iface_origins: vec![],
                 });
@@ -151,14 +150,14 @@ pub(crate) fn check<'a>(
     scope: &PkgScope<'a>,
     exports: &ModuleExports,
     enumerated: &HashSet<IdentId>,
-    types: &mut Types<'a>,
-    build: &mut Build<'a>,
+    types: &mut Types,
+    build: &mut Build<'a, '_>,
 ) -> TcResult<()> {
     let generic_surface = !exports.fn_generics.is_empty()
         || exports
             .inherents
             .iter()
-            .any(|ih| ih.methods.iter().any(|m| m.local == 0));
+            .any(|ih| ih.methods.iter().any(|m| m.fid == 0));
     if !generic_surface {
         return Ok(());
     }
@@ -166,13 +165,14 @@ pub(crate) fn check<'a>(
     if decls.is_empty() {
         return Ok(());
     }
-    // the scratch: the check's own emit sink. It borrows the package's
-    // files so its diagnostics are born keyed like the real ones; the
-    // schedule's ONE list takes only the diagnostics. The lay's
-    // host-row signatures ride: a checked body's `host fn` call reads
-    // its resolved shape here, exactly as it would in the real sink.
-    let mut scratch = Build::new(scope.files());
-    scratch.copy_host_sigs_from(build);
+    // the scratch: the check's own emit sink, over a PRIVATE program
+    // carrying the real program's `host_sigs` alone (the lay resolved
+    // the shapes once — a checked body's `host fn` call reads them
+    // here, exactly as it would in the real sink). The schedule's ONE
+    // list takes only the diagnostics; the scratch's code, ledger and
+    // instantiation map die with the check.
+    let mut scratch_program = build.scratch_program();
+    let mut scratch = Build::scratch(scope.pkg(), &mut scratch_program);
     // the check's own rows: everything minted from here on (the
     // placeholder-arg scratch rows, their instantiations and memos)
     // lives and dies with the check — put the package's `Types` back to
@@ -192,7 +192,7 @@ pub(crate) fn check<'a>(
         // the export row spells — a method root keys its STRUCT's
         // parameters under the struct's declaration, its OWN generics
         // under the method's — never a name scan.
-        let params: Vec<(&InFile<AnyHandle>, &rut_ir::Name)> = match decl {
+        let params: Vec<(&InPkg<AnyHandle>, &rut_ir::Name)> = match decl {
             TemplateDecl::Free { slot, generics, .. } => {
                 generics.iter().map(|p| (slot, p)).collect()
             }
@@ -217,20 +217,20 @@ pub(crate) fn check<'a>(
                 })
                 .collect(),
         };
-        let (name, data) = match decl {
-            TemplateDecl::Free { name, .. } => (name, None),
-            TemplateDecl::Method { data, name, .. } => (name, Some(data)),
-        };
         let subst: Vec<(rut_ir::Name, TypeId)> = params
             .iter()
-            .map(|(slot, p)| ((*p).clone(), types.param_placeholder(**slot, (*p).clone())))
+            .map(|(slot, p)| {
+                (
+                    (*p).clone(),
+                    types.param_placeholder((*slot).clone(), (*p).clone()),
+                )
+            })
             .collect();
-        let key = match data {
-            Some(d) => FnKey::Method {
-                data: d.clone(),
-                name: name.clone(),
-            },
-            None => FnKey::Free(name.clone()),
+        // the key names the DECLARATION — the node the template
+        // carries, filed under this package
+        let key = match decl {
+            TemplateDecl::Free { node, .. } => FnKey::Free(scope.in_pkg(*node)),
+            TemplateDecl::Method { mnode, .. } => FnKey::Method(scope.in_pkg(*mnode)),
         };
         let inst = Inst {
             key,

@@ -6,16 +6,18 @@ use crate::pkg::scope::PkgScope;
 use crate::pkg::state::{field_vis_of, TyEmitter, TypeComposing, Types};
 use rut_ir::Interner;
 
-impl<'a> Types<'a> {
+impl Types {
     /// Instantiate a generic trait for concrete type arguments:
-    /// one `IfaceDesc` (and trait id) per type-argument list, cached.
-    /// An IMPORTED generic interface routes to the carried-descriptor
-    /// mint (`mint_foreign_iface_inst`) at this choke point — a local
-    /// `mk_iface_inst` run against an imported name would find no local
-    /// decl, allocate, and CACHE AN EMPTY DESCRIPTOR under the same
-    /// `(name, args)` key every later legit mint (an annotation, a
-    /// signature substitution) fetches — the emptiness then leaks into
-    /// the link's cross-module member check.
+    /// one `IfaceDesc` (and trait id) per type-argument list, cached
+    /// under the BASE DESCRIPTOR's id (L7 — a key names its
+    /// declaration, never a spelling; two packages' same-named traits
+    /// stay two descriptors). An IMPORTED generic interface routes to
+    /// the carried-descriptor mint (`mint_foreign_iface_inst`) at this
+    /// choke point — a local `mk_iface_inst` run against an imported
+    /// name would find no local decl, allocate, and CACHE AN EMPTY
+    /// DESCRIPTOR under the same key every later legit mint (an
+    /// annotation, a signature substitution) fetches — the emptiness
+    /// then leaks into every signature mentioning it.
     pub(crate) fn mk_iface_inst(
         &mut self,
         build: &mut Build,
@@ -28,9 +30,66 @@ impl<'a> Types<'a> {
         if scope.find_foreign_trait(name).is_some() {
             return self.mint_foreign_iface_inst(build, scope, names, ask, name, args);
         }
-        if let Some(id) = self.find_iface_inst(name, &args) {
+        let Some(info) = scope.find_iface(name).cloned() else {
+            return u32::MAX;
+        };
+        if info.id != u32::MAX {
+            // a NON-generic local trait: the declaration descriptor IS
+            // the base — minted at declare, its id final
+            if let Some(id) = self.find_iface_inst(info.id, &args) {
+                return id;
+            }
+            return self.mint_iface_under(build, scope, names, ask, name, info.id, args);
+        }
+        // a GENERIC local trait: the DECLARATION descriptor — the
+        // placeholder instantiation (`lay_generic_traits`'s row) — is
+        // the base. Its reserved base key no descriptor row can carry;
+        // the descriptor is minted here when a body names the trait
+        // before the seam (idempotent with the seam's own mint).
+        let ph_args: Vec<TypeId> = info
+            .generics
+            .iter()
+            .cloned()
+            .map(|g| self.param_placeholder(scope.in_pkg(info.node.map(|r| r.any())), g))
+            .collect();
+        let base_id = match self.find_iface_inst(crate::pkg::state::IFACE_DECL_BASE, &ph_args) {
+            Some(id) => id,
+            None => self.mint_iface_under(
+                build,
+                scope,
+                names,
+                ask,
+                name,
+                crate::pkg::state::IFACE_DECL_BASE,
+                ph_args.clone(),
+            ),
+        };
+        if args == ph_args {
+            // the ask IS the declaration descriptor (the seam's own
+            // placeholder mint)
+            return base_id;
+        }
+        if let Some(id) = self.find_iface_inst(base_id, &args) {
             return id;
         }
+        self.mint_iface_under(build, scope, names, ask, name, base_id, args)
+    }
+
+    /// The mint, keyed under `base_key`: reserve the descriptor, cache
+    /// it under `(base_key, args)`, then resolve the trait's methods
+    /// from ITS file under the substitution (the filed decl's own — a
+    /// re-export row lands on the DECLARING module).
+    #[allow(clippy::too_many_arguments)] // the interner and emitter doors are plumbing, not an API to nest
+    fn mint_iface_under(
+        &mut self,
+        build: &mut Build,
+        scope: &PkgScope,
+        names: &mut Interner,
+        ask: &mut dyn TyEmitter,
+        name: IdentId,
+        base_key: u32,
+        args: Vec<TypeId>,
+    ) -> u32 {
         let base_label = scope
             .iface_decls_of()
             .iter()
@@ -58,7 +117,7 @@ impl<'a> Types<'a> {
             generics: 0,
             methods: vec![],
         });
-        self.record_iface_inst(name, args.clone(), id);
+        self.record_iface_inst(base_key, args.clone(), id);
         let Some(info) = scope.find_iface(name).cloned() else {
             return id;
         };
@@ -136,45 +195,45 @@ impl<'a> Types<'a> {
         args: Vec<TypeId>,
         at: ModuleFileSpan,
     ) -> TypeId {
-        if let Some(t) = self.find_inst(data, &args) {
-            return t;
-        }
-        if scope.find_data(data).is_some() {
+        if let Some(decl) = scope.find_data(data).cloned() {
+            let slot = scope.in_pkg(decl.node.map(|r| r.any()));
+            if let Some(t) = self.find_inst(&slot, &args) {
+                return t;
+            }
             return self.instantiate_local(scope, build, names, ask, data, args, at, true);
         }
         // a generic bound from a used module's exports: the DECLARING
-        // package owns the instantiation. Ask the graph for its one row
-        // and take the rows this table cannot read yet.
+        // package owns the instantiation. Ask the graph for its one row —
+        // the row is laid in the ONE table, its id final at its mint,
+        // and nothing translates (L3).
         if let Some(g) = scope.foreign_generics_of().get(&data).cloned() {
             if args.iter().any(|&a| self.mentions_placeholder(a)) {
                 // a placeholder argument is the generic-body check's
                 // scratch row — nothing is asked of the graph
-                let t = self.scratch_foreign_inst(build, scope, names, ask, data, &g, args);
+                let t = self.scratch_foreign_inst(build, scope, names, ask, data, &g, args, at);
+                return t;
+            }
+            let t = match ask.ask_ty(names, self, build, &g.owner, data, args) {
+                Ok(t) => t,
+                Err(()) => return TY_ERR,
+            };
+            // a row the table already routed answers the memo's work
+            // once — the ask's record (the routing, the intrinsic mark,
+            // the key-admission report) ran at its first arrival, the
+            // second spelling reads it (the memo-hit shape)
+            if !self.routed(t) {
+                // the row inherits its template's intrinsic mark: the
+                // consumer's `type_is_intrinsic` cannot see the foreign
+                // declaration's linkage through a delivered row otherwise
+                if self.is_intrinsic_row(g.template) {
+                    self.record_intrinsic(t);
+                }
                 let fields = match self.table().kind(t) {
                     TyKind::Struct { fields } => fields.clone(),
                     _ => Vec::new(),
                 };
                 self.check_map_field_keys(build, &fields, at);
-                return t;
             }
-            let got = match ask.ask_ty(names, self, &g.owner, data, args) {
-                Ok(got) => got,
-                Err(()) => return TY_ERR,
-            };
-            let trans = self.take_in_from(got.rows, &got.ifaces);
-            let t = trans.get(&got.ty).copied().unwrap_or(got.ty);
-            self.note_inst_row(t);
-            // the unit-scope row inherits its template's intrinsic mark:
-            // the consumer's `type_is_intrinsic` cannot see the foreign
-            // declaration's linkage through a delivered row otherwise
-            if self.is_intrinsic_row(g.template) {
-                self.record_intrinsic(t);
-            }
-            let fields = match self.table().kind(t) {
-                TyKind::Struct { fields } => fields.clone(),
-                _ => Vec::new(),
-            };
-            self.check_map_field_keys(build, &fields, at);
             return t;
         }
         TY_ERR
@@ -182,7 +241,10 @@ impl<'a> Types<'a> {
 
     /// The generic-body check's scratch instantiation: substitute the
     /// foreign template's fields in THIS table under placeholder
-    /// arguments — no ledger row, no graph ask.
+    /// arguments — no ledger row, no graph ask. The scratch row's memo
+    /// rides the check's own sink (`Build::scratch_insts`, keyed by the
+    /// foreign generic's name — a name that is only ever asked inside
+    /// one check), never `Types`.
     #[allow(clippy::too_many_arguments)]
     fn scratch_foreign_inst(
         &mut self,
@@ -193,55 +255,63 @@ impl<'a> Types<'a> {
         data: IdentId,
         g: &crate::pkg::scope::ForeignGeneric,
         args: Vec<TypeId>,
+        at: ModuleFileSpan,
     ) -> TypeId {
-        if let Some(t) = self.find_inst(data, &args) {
-            return t;
-        }
-        let base_name = self.table().type_at(g.template).name.clone();
-        let name = format!(
-            "{}<{}>",
-            base_name.text,
-            args.iter()
-                .map(|a| self.name(*a).to_string())
-                .collect::<Vec<_>>()
-                .join(", ")
-        );
-        let TyKind::Struct { fields: template } = self.table().kind(g.template) else {
-            return TY_ERR;
-        };
-        let template = template.clone();
-        let subst: Vec<(rut_ir::Name, TypeId)> =
-            g.params.iter().cloned().zip(args.iter().copied()).collect();
-        let field_tys: Vec<TypeId> = template.iter().map(|f| f.ty).collect();
-        let env = self.carried_subst_env(&field_tys, &subst, None);
-        let fields: Vec<FieldInfo> = template
-            .into_iter()
-            .map(|mut f| {
-                f.ty = self.subst_template_ty(build, scope, names, ask, f.ty, &env);
-                f
-            })
-            .collect();
-        let row_name = rut_ir::Name::new(base_name.id, name);
-        let ty = self.intern_row(RutType {
-            name: row_name,
-            inst: Some(rut_ir::types::Inst {
-                base: g.template,
-                args: args.clone(),
-            }),
-            kind: TyKind::Struct { fields },
-        });
-        self.record_inst(data, args.clone(), ty);
-        self.record_inst_data(ty, data, args.clone());
-        if self.is_intrinsic_row(g.template) {
-            self.record_intrinsic(ty);
-        }
-        if let Some(rows) = scope.foreign_generic_impls_of(data) {
-            let ids = self.subst_impl_rows(build, scope, names, ask, &rows, &env);
-            for &id in &ids {
-                self.record_impl(ty, id);
+        let ty = if let Some(t) = build.scratch_inst_of(data, &args) {
+            t
+        } else {
+            let base_name = self.table().type_at(g.template).name.clone();
+            let name = format!(
+                "{}<{}>",
+                base_name.text,
+                args.iter()
+                    .map(|a| self.name(*a).to_string())
+                    .collect::<Vec<_>>()
+                    .join(", ")
+            );
+            let TyKind::Struct { fields: template } = self.table().kind(g.template) else {
+                return TY_ERR;
+            };
+            let template = template.clone();
+            let subst: Vec<(rut_ir::Name, TypeId)> =
+                g.params.iter().cloned().zip(args.iter().copied()).collect();
+            let field_tys: Vec<TypeId> = template.iter().map(|f| f.ty).collect();
+            let env = self.carried_subst_env(&field_tys, &subst, None);
+            let fields: Vec<FieldInfo> = template
+                .into_iter()
+                .map(|mut f| {
+                    f.ty = self.subst_template_ty(build, scope, names, ask, f.ty, &env);
+                    f
+                })
+                .collect();
+            let row_name = rut_ir::Name::new(base_name.id, name);
+            let ty = self.intern_row(RutType {
+                name: row_name,
+                inst: Some(rut_ir::types::Inst {
+                    base: g.template,
+                    args: args.clone(),
+                }),
+                kind: TyKind::Struct { fields },
+            });
+            build.record_scratch_inst(data, args.clone(), ty);
+            self.record_inst_data(ty, data, args.clone());
+            if self.is_intrinsic_row(g.template) {
+                self.record_intrinsic(ty);
             }
-            self.record_foreign_type_impls(ty, ids);
-        }
+            if let Some(rows) = scope.foreign_generic_impls_of(data) {
+                let ids = self.subst_impl_rows(build, scope, names, ask, &rows, &env);
+                for &id in &ids {
+                    self.record_impl(ty, id);
+                }
+                self.record_foreign_type_impls(ty, ids);
+            }
+            ty
+        };
+        let fields = match self.table().kind(ty) {
+            TyKind::Struct { fields } => fields.clone(),
+            _ => Vec::new(),
+        };
+        self.check_map_field_keys(build, &fields, at);
         ty
     }
 
@@ -261,11 +331,12 @@ impl<'a> Types<'a> {
         at: ModuleFileSpan,
         admit: bool,
     ) -> TypeId {
-        if let Some(t) = self.find_inst(data, &args) {
-            return t;
-        }
         let Some(decl) = scope.find_data(data).cloned() else {
             return TY_ERR;
+        };
+        let slot = scope.in_pkg(decl.node.map(|r| r.any()));
+        if let Some(t) = self.find_inst(&slot, &args) {
+            return t;
         };
         // the declaration's fields and bounds resolve in the DECL's
         // module — the filed node's own file; a call site in any other
@@ -289,12 +360,16 @@ impl<'a> Types<'a> {
             }),
             kind: TyKind::Struct { fields: vec![] },
         });
-        self.record_inst(data, args.clone(), ty);
+        self.record_inst(slot, args.clone(), ty);
         self.record_inst_data(ty, data, args.clone());
         // the declaration's impl rows substitute per instantiation. The
         // declared-fill walk reads this table wholesale, so the pair must
         // exist even when no site ever crosses the boundary.
-        let env = self.impl_env(decl.node.map(|r| r.any()), &decl.generics, &args);
+        let env = self.impl_env(
+            scope.in_pkg(decl.node.map(|r| r.any())),
+            &decl.generics,
+            &args,
+        );
         for id in self.subst_impl_rows(build, scope, names, ask, &decl.impls, &env) {
             self.record_impl(ty, id);
         }
@@ -441,20 +516,25 @@ impl<'a> Types<'a> {
         if new_args == desc.args {
             return None;
         }
-        let base = desc.base;
+        // the substitution's base descriptor id — the key the
+        // descriptor itself was minted under (the reverse read; L7)
+        let (base, _) = self.iface_inst_key_of(iface_id)?;
         if let Some(existing) = self.find_iface_inst(base, &new_args) {
             return Some(TypeComposing::iface_obj(existing).intern(self, names));
         }
+        // the base trait's own ident — the label and the signature
+        // substitution read it off the descriptor
+        let base_ident = desc.base;
         let id = self.ifaces().len() as u32;
         let base_label = scope
             .iface_decls_of()
             .iter()
-            .find(|(n, _)| *n == base)
+            .find(|(n, _)| *n == base_ident)
             .map(|(_, i)| i.name.text.to_string())
             .or_else(|| {
                 self.ifaces()
                     .iter()
-                    .find(|f| f.base == base && f.args.is_empty())
+                    .find(|f| f.base == base_ident && f.args.is_empty())
                     .map(|f| f.name.text.to_string())
             })
             .unwrap_or_default();
@@ -467,23 +547,23 @@ impl<'a> Types<'a> {
                 .collect::<Vec<_>>()
                 .join(", ")
         );
-        let row_name = rut_ir::Name::new(base, tname);
+        let row_name = rut_ir::Name::new(base_ident, tname);
         self.push_iface(IfaceDesc {
             name: row_name,
-            base,
+            base: base_ident,
             args: new_args.clone(),
             generics: 0,
             methods: vec![],
         });
-        self.record_iface_inst(base, new_args, id);
+        self.record_iface_inst(base, new_args.clone(), id);
         let mut methods = Vec::with_capacity(desc.methods.len());
         for tm in &desc.methods {
             let params = tm
                 .params
                 .iter()
-                .map(|&p| self.subst_carried_sig(build, scope, names, ask, p, base, id, env))
+                .map(|&p| self.subst_carried_sig(build, scope, names, ask, p, base_ident, id, env))
                 .collect();
-            let ret = self.subst_carried_sig(build, scope, names, ask, tm.ret, base, id, env);
+            let ret = self.subst_carried_sig(build, scope, names, ask, tm.ret, base_ident, id, env);
             methods.push(rut_ir::program::IfaceMethod {
                 name: tm.name.clone(),
                 params,
@@ -560,20 +640,13 @@ impl<'a> Types<'a> {
                 }
                 if let Some(g) = scope.foreign_generics_of().get(&base_id).cloned() {
                     if g.params.len() == new_args.len() {
-                        return self.instantiate(
-                            scope,
-                            build,
-                            names,
-                            ask,
-                            base_id,
-                            new_args,
-                            self.files().module_file_span(ModuleId::ROOT),
-                        );
+                        let sp = scope.files().module_file_span(ModuleId::ROOT);
+                        return self.instantiate(scope, build, names, ask, base_id, new_args, sp);
                     }
                 }
                 if let Some(d) = scope.find_data(base_id).cloned() {
                     if !d.generics.is_empty() && d.generics.len() == new_args.len() {
-                        let sp = self.files().module_file_span(ModuleId::ROOT);
+                        let sp = scope.files().module_file_span(ModuleId::ROOT);
                         return self.instantiate(scope, build, names, ask, base_id, new_args, sp);
                     }
                 }

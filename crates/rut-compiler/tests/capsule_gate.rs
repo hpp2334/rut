@@ -16,12 +16,13 @@ use std::path::{Path, PathBuf};
 
 /// the capsules whose fields must stay private: (file under `src/`,
 /// the type's name)
-const CAPSULES: [(&str, &str); 16] = [
+const CAPSULES: [(&str, &str); 17] = [
     ("graph/walk.rs", "GraphWalk"),
     ("graph/program.rs", "ProgramGraph"),
     ("graph/emit.rs", "Emitter"),
     ("graph/uses.rs", "UseIndex"),
     ("pkg/build.rs", "Build"),
+    ("pkg/sink.rs", "ProgramBuild"),
     ("pkg/scope.rs", "PkgScope"),
     ("pkg/state/mod.rs", "Types"),
     ("pkg/state/composing.rs", "TypeComposing"),

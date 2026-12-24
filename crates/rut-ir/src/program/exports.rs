@@ -15,7 +15,7 @@ pub enum Linkage {
 }
 
 /// One exported function in a module's exports: the usable name, its
-/// signature, and its module-local id. Names are session
+/// signature, and its function id. Names are session
 /// [`Name`]s — one interner interned the session, so the exports
 /// cross modules intact.
 #[derive(Clone, Debug, PartialEq)]
@@ -27,13 +27,8 @@ pub struct ExportedFn {
     pub module: Box<[Box<str>]>,
     pub params: Vec<TypeId>,
     pub ret: TypeId,
-    /// module-local function id (the exporter's)
-    pub local: u32,
-    /// the fn id's unit scope: `None` — the exporter's own scope
-    /// (ordinary rows); `Some(s)` — the DECLARING unit of a `pub use`
-    /// re-export row. The row's `(scope, local)` is the declaring
-    /// fn's identity; the consumer binds it and `ensure`s that unit.
-    pub scope: Option<crate::id::ScopeId>,
+    /// the fn's id — final at its mint, the program's own
+    pub fid: u32,
     /// `host async fn` — the host future lane: the importing compiler
     /// weaves the call into a cold engine-woven Future frame whose row
     /// family (`{host}__start`/`__yield`/`__take`/`__cancel`) the
@@ -76,15 +71,15 @@ pub struct ExportedConst {
     pub bits: u64,
 }
 
-/// One exported type: its usable name and module-local id.
+/// One exported type: its usable name and its type id.
 #[derive(Clone, Debug, PartialEq)]
 pub struct ExportedType {
     pub name: Name,
     /// the module's segments the row lives under, root first (empty = the
     /// package root)
     pub module: Box<[Box<str>]>,
-    /// local id within the exporter's own type block
-    pub local: u32,
+    /// the type's id — final at its mint, the program's own
+    pub ty: TypeId,
     /// a generic template (`Box<T>`): the consumer does not monomorphize
     /// it locally — it binds the template, instantiates a mirror row, and
     /// REQUESTS the instantiation from the declaring package (whose unit
@@ -95,12 +90,6 @@ pub struct ExportedType {
     /// the generic parameters in declaration order — the positional key
     /// a consumer's `Vec<i64>` spells its arguments against
     pub params: Vec<Name>,
-    /// the id's scope: `None` — the exporter's own scope (ordinary rows);
-    /// `Some(s)` — an explicit one. A transparent alias to a BOOT type
-    /// (`pub type Meters = i64;`) points at the shared boot
-    /// table: its id needs no rebase, so the row spells scope 0. A
-    /// `pub use` re-export row spells the DECLARING unit's scope.
-    pub scope: Option<crate::id::ScopeId>,
     /// the DECLARING package's mount key for a GENERIC row (the owner
     /// an instantiation request routes to): `None` — the exporter owns
     /// it (ordinary rows); `Some(spec)` — a `pub use` re-export row
@@ -124,13 +113,12 @@ pub struct ExportedType {
 /// One exported trait declaration (trait impls may live in
 /// any module, so every module publishes the ifaces it declares): the
 /// name, its generic parameter count, and the resolved method signatures.
-/// `local` is the trait's index in the exporter's own trait table — the
-/// key `TyKind::IfaceObj` ids inside carried type descriptors resolve
-/// under.
+/// `iface_id` is the trait's descriptor id — the key `TyKind::IfaceObj`
+/// ids inside carried type descriptors resolve under.
 #[derive(Clone, Debug, PartialEq)]
 pub struct ExportedIface {
-    /// the exporter's trait-table index
-    pub local: u32,
+    /// the trait's descriptor id — final at its mint, the program's own
+    pub iface_id: u32,
     pub name: Name,
     /// the base trait's IdentId (session-global)
     pub base: IdentId,
@@ -148,8 +136,8 @@ pub struct ExportedIface {
 }
 
 /// One exported struct's inherent-method rows (the linkable-classes
-/// phase): `(struct row → method name → fn local + signature)`. The
-/// struct row is packed in the exporter's table — a plain struct's own
+/// phase): `(struct row → method name → fn id + signature)`. The
+/// struct row is the exporter's type row — a plain struct's own
 /// row, a generic struct's TEMPLATE row (signatures spell the
 /// `#<param>` placeholder rows; the consumer substitutes per
 /// instantiation and REQUESTS the bodies from the owner). Struct
@@ -159,10 +147,10 @@ pub struct ExportedIface {
 /// `#Self` placeholder for a generic).
 #[derive(Clone, Debug, PartialEq)]
 pub struct ExportedInherent {
-    /// the struct's type id, packed in the exporter's table
+    /// the struct's type id
     pub target: TypeId,
     /// the methods: the full signature (receiver included when the
-    /// member bears `self`), return, fn local
+    /// member bears `self`), return, fn id
     pub methods: Vec<ExportedMethod>,
 }
 
@@ -174,10 +162,10 @@ pub struct ExportedMethod {
     /// receiver
     pub params: Vec<TypeId>,
     pub ret: TypeId,
-    /// the exporter's module-local fn id (a plain struct: the one
-    /// compiled body; a generic struct: zero — bodies are per
-    /// instantiation and ride the request machinery)
-    pub local: u32,
+    /// the method's fn id (a plain struct: the one compiled body; a
+    /// generic struct: zero — bodies are per instantiation and ride the
+    /// request machinery)
+    pub fid: u32,
     /// a generic method's own type parameters (`store.source<T>`) —
     /// the call site substitutes and the bodies ride the request
     /// machinery; empty for plain methods
@@ -226,23 +214,17 @@ pub struct ExportedGenericFn {
 }
 
 /// The exports a module publishes — its export record: the exported
-/// rows and the carried type descriptors a using module binds against.
-/// Names are [`Name`]s — one session interned them, so the same
-/// spelling has the same id in every unit of the session (including
-/// the names inside the carried [`crate::types::RutType`] descriptors) and
-/// exports cross modules without a lookup context.
+/// rows a using module binds against. Names are [`Name`]s — one
+/// session interned them, so the same spelling has the same id in
+/// every unit of the session (including the names inside the carried
+/// [`crate::types::RutType`] descriptors) and exports cross modules
+/// without a lookup context. Every row names FINAL ids.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct ModuleExports {
     pub funcs: Vec<ExportedFn>,
     /// exported constants (a lib's `pub const` literal rows — core's
     /// `math`; host surfaces carry none)
     pub consts: Vec<ExportedConst>,
-    /// the exporter's non-boot type blocks, verbatim — one
-    /// `(scope, rows)` pair per carried scope; ids inside are packed
-    /// with the exporter's scope (the v41 id law: the exports carry
-    /// blocks, not offsets — scope 0 is the shared boot table and is
-    /// never carried)
-    pub type_blocks: Vec<(crate::id::ScopeId, Vec<crate::types::RutType>)>,
     /// exported (pub) type names
     pub type_exports: Vec<ExportedType>,
     /// exported GENERIC fns (the linkable-classes phase): names +

@@ -10,7 +10,7 @@ member has a bound, signature-equal implementation before the first
 instruction runs.
 
 There is no load-time execution: composing and compiling check and
-link; the host runs offer fns explicitly.
+build the whole program; the host runs offer fns explicitly.
 
 ## Getting the crates
 
@@ -125,10 +125,11 @@ the graph, the registration strings must spell the same tree.
 `Session::compile()` is the single terminal step. In order:
 
 1. **mount the builtin surface** — the embedded `builtin` package;
-   every unit is offered the engine's compiled exports;
+   every package compile is offered the engine's compiled exports;
 2. **close the world** — every offered pkg mounts into the run's
    internal table; the program value already carried its packages, and
-   every module links — nothing appends after the mount. The reserved
+   every module compiles into the one program — nothing appends after
+   the mount. The reserved
    name is verified here: a pkg named `builtin` adopts the engine
    marker when its bytes are the embedded tree's, and any other tree
    of that name is refused — `Err(RunError)`:
@@ -146,7 +147,7 @@ the graph, the registration strings must spell the same tree.
    D5 diagnostic, its host clause naming the builder doors for a hand
    offer); a miss is `Err(RunError)`, carrying the resolver's own
    diagnostic;
-5. **parse → check → LIR → link.**
+5. **parse → check → LIR → finish.**
 
 Shape/closure failures (a bad package name, a missing entrypoint, an
 unresolved use) are `Err(RunError)`. Compile diagnostics are NOT
@@ -325,7 +326,7 @@ no compiled exports to bind and no consumer-side template to materialize.
 | API | Meaning |
 |---|---|
 | `Session::builder()` | the compose lane: `.bundle(program)` (the program is CONSUMED — its packages move into the run, each file parsed once at its mount; first mount wins per pkg name; the last rooted bundle claims the entrypoint), `.host(host_pkg)` (the binding lane — the ONE non-bundle door), `.build()`, `.compile()` ([the law](#the-compile-law)) |
-| `Compiled { graph, hosts }` | the linked graph (diags inside — check `graph.diags` before trusting `graph.program`), the host registry every `.host(..)` pkg installed, `Compiled::render_diags()` (the diagnostics rendered against the run's own mounted files — nothing for the caller to supply), and `Compiled::ir_dump()` — the record's own IR read. A `Compiled` is composed, never assembled: `Session::compile()` is its only source |
+| `Compiled { graph, hosts }` | the compiled graph (diags inside — check `graph.diags` before trusting `graph.program`), the host registry every `.host(..)` pkg installed, `Compiled::render_diags()` (the diagnostics rendered against the run's own mounted files — nothing for the caller to supply), and `Compiled::ir_dump()` — the record's own IR read. A `Compiled` is composed, never assembled: `Session::compile()` is its only source |
 | `Bundle::parse(&bytes)` | unpack + validate a packed source zip ONCE (placement grammar, dep identity) — the handle CLONES (parse once, offer many) |
 | `Bundle::builder()` / `BundleBuilder::module / root / manifest / pkg / build` | the compose lane over HANDS: `module(name, src)` starts a source root, `.root(name or key)` designates an added package as the root by name or mount-key spelling; `.pkg(Pkg)` adds a package; `.build()` freezes (the root's manifest rides the bundle). The builder doors parse their names at the door and panic on a malformed name |
 | `Pkg::builder(name, src)` / `.children(rows)` / `.manifest(m)` / `.build()` | the open record — a source body (host rows included), its mounted mod tree, its declaration; the name parses at the door (a malformed one panics) |
@@ -350,7 +351,7 @@ lives in `rut-native`.
 | `pkg_fn!` / `pkg_async_fn!` | the builder's sugar: one spelling → one row / the five-row async family (the spelling may carry the mod path: `"net::send"` → `net::send__start` et al) |
 | `hosts.register::<_, (P…), R, _>(name, f)` | the raw lane: bind one body under a full `scope::name` string |
 | `hosts.verify_against(&expected)` | the raw lane's net: panic on declared-unbound / bound-undeclared / signature drift |
-| `vm.program()` | the linked program (read-only) |
+| `vm.program()` | the compiled program (read-only) |
 | `vm.call::<A, R>(export, args)` | call an export with Rust values, get a Rust value back ([value boundary](value-boundary.md)) |
 | `vm.resume::<R>()` | resume a budget-parked call after refueling |
 | `vm.run_until_idle(wait) -> Result<Idle, Trap>` | the driving protocol — the one loop a host needs ([the contract](#the-embedders-driving-contract)) |

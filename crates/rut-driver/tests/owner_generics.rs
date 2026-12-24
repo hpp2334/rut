@@ -269,21 +269,14 @@ offer fn go2() -> i64 {
     let g = graph_of(compiled_world(&s, spec_of(&s, "app")));
     assert!(g.diags.is_empty(), "{:?}", g.diags);
     let p = g.program.expect("linked");
-    // one program-wide `Cell<i64>` row: the row lives in the owner's
-    // emitted unit, and every cell-typed operand names that one id
+    // one program-wide `Cell<i64>` row: the row is the owner's mint,
+    // and every cell-typed operand names that one id
     let mut rows: Vec<u32> = p
         .types
-        .blocks
+        .rows
         .iter()
         .enumerate()
-        .flat_map(|(s, b)| {
-            b.as_ref().into_iter().flat_map(move |blk| {
-                blk.rows.iter().enumerate().filter_map(move |(l, r)| {
-                    (r.name.text.as_ref() == "Cell<i64>")
-                        .then_some(rut_ir::types::TypeId::pack(s as u16, l as u32).as_bits())
-                })
-            })
-        })
+        .filter_map(|(i, r)| (r.name.text.as_ref() == "Cell<i64>").then_some(i as u32))
         .collect();
     rows.sort();
     rows.dedup();

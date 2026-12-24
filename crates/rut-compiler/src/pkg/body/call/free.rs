@@ -3,7 +3,7 @@
 use crate::pkg::body::*;
 use crate::pkg::state::TcResult;
 
-impl<'a, 'b> FnCompiler<'a, 'b> {
+impl<'a, 'b, 'r> FnCompiler<'a, 'b, 'r> {
     pub(crate) fn compile_free_fn_call(
         &mut self,
         name: rut_ast::Name,
@@ -296,7 +296,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             return Ok(ret_ty);
         }
         let inst = crate::pkg::state::Inst {
-            key: crate::pkg::state::FnKey::Free(self.ir_name(name)),
+            key: crate::pkg::state::FnKey::Free(self.pkg_scope.in_pkg(fnode)),
             subst,
             iface_origins,
         };

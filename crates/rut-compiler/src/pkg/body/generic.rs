@@ -6,7 +6,7 @@
 
 use super::*;
 
-impl<'a, 'b> FnCompiler<'a, 'b> {
+impl<'a, 'b, 'r> FnCompiler<'a, 'b, 'r> {
     /// generic params in a type node that are not yet bound — the node
     /// is a LOCAL of the walk in progress (read through the walk's
     /// tree); a node of another file's decl reads through that file's
@@ -109,7 +109,9 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         for g in &free {
             // the callee's OWN declaration names the placeholder row
             // (Law 5's parameter clause)
-            let ph = self.types.param_placeholder(decl, g.clone());
+            let ph = self
+                .types
+                .param_placeholder(self.pkg_scope.in_pkg(decl), g.clone());
             hinted.retain(|(n, _)| n.id != g.id);
             hinted.push((g.clone(), ph));
         }
@@ -471,10 +473,12 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                 }
                 let concrete: Vec<TypeId> = match self.types.table().kind(arg_ty).clone() {
                     TyKind::IfaceObj { iface_id, .. } => {
-                        let hit = self.types.iface_inst_key_of(iface_id);
-                        match hit {
-                            Some((n, args)) if n == tname => args,
-                            _ => {
+                        // the descriptor's own record names its base and
+                        // its arguments — no reverse read
+                        let desc = self.types.iface(iface_id);
+                        match (desc.base == tname).then(|| desc.args.clone()) {
+                            Some(args) => args,
+                            None => {
                                 self.build.err(
                                     sp,
                                     format!(

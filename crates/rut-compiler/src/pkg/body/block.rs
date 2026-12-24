@@ -2,7 +2,7 @@
 
 use super::*;
 
-impl<'a, 'b> FnCompiler<'a, 'b> {
+impl<'a, 'b, 'r> FnCompiler<'a, 'b, 'r> {
     /// The block's VALUE (Rust-style tail law): statements compile in
     /// scope, then the tail — the explicit tail expression, else a
     /// tail-position `if` statement — with the caller's `expected`

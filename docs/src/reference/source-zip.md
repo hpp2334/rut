@@ -218,7 +218,7 @@ The laws:
 - **Generics compile at the consumer.** A source zip delivers by
   compiling: the consumer's toolchain compiles the embedded trees in its
   own closure, so a consumer-spelled `JsonArr<Todo>` monomorphizes from
-  source at the consumer's link — there is no compiled ledger to
+  source at the consumer's compile — there is no compiled ledger to
   consult.
 - **Duplicate mounts are safe.** Two source zips may carry the same dep
   (`json`'s and `http`'s closures both carry `strbuild`): the same

@@ -3,25 +3,27 @@
 //! `pkg::build::Build`).
 
 use super::*;
+use crate::filed::InPkg;
 
 #[derive(Clone, PartialEq, Eq, Hash, Debug)]
 pub(crate) enum FnKey {
-    Free(rut_ir::Name),
-    Method {
-        data: rut_ir::Name,
-        name: rut_ir::Name,
-    },
+    /// one free fn's declaration, FILED UNDER ITS PACKAGE (L7) —
+    /// the key names the declaration, never its spelling
+    Free(InPkg<Handle<FnNode>>),
+    /// one method's declaration, filed under its package
+    Method(InPkg<Handle<MethodDeclNode>>),
     /// one lambda AST node (its enclosing fn is non-generic in this build,
-    /// so one instantiation per node), FILED — the key carries the file
-    /// (two files mint the same arena index)
-    Lambda(InFile<Handle<LambdaNode>>),
+    /// so one instantiation per node), FILED under its package — the
+    /// key names the declaration
+    Lambda(InPkg<Handle<LambdaNode>>),
     /// one `async { }` block AST node (v20): the mint plan (captures +
     /// answer type) rides `Types::mint_registry().async_block_sigs`; unit-local like a
     /// lambda — no ledger row. FILED, like the lambda.
-    AsyncBlock(InFile<Handle<AsyncBlockNode>>),
+    AsyncBlock(InPkg<Handle<AsyncBlockNode>>),
     /// An engine-backed thunk: a bodyless FuncCode whose
     /// `host` names the embedder's registered body — the sleep
     /// future's `Future::yield`. The VM joins it like any host fn.
+    /// Keyed by its registration string: unique program-wide.
     HostThunk(rut_ir::Name),
 }
 
@@ -47,6 +49,32 @@ impl Inst {
             key,
             subst: vec![],
             iface_origins: vec![],
+        }
+    }
+}
+
+/// One body per `(declaration, arguments, origins)` program-wide (L4:
+/// the claim is at the mint — `ProgramBuild::bodies` is the index).
+/// `decl` names the declaration's node, filed under its package; a
+/// lambda, an async block and a host thunk write no row (they are
+/// never referenced across packages — their keys name this package's
+/// AST nodes or the registration string).
+#[derive(Clone, PartialEq, Eq, Hash, Debug)]
+pub(crate) struct InstKey {
+    pub(crate) decl: InPkg<AnyHandle>,
+    pub(crate) args: Vec<TypeId>,
+    pub(crate) origins: Vec<TypeId>,
+}
+
+impl FnKey {
+    /// The declaration slot this body key names, as a body-index key —
+    /// `None` for the package-local and registration-keyed kinds
+    /// (`Lambda`, `AsyncBlock`, `HostThunk`): no row.
+    pub(crate) fn inst_decl(&self) -> Option<InPkg<AnyHandle>> {
+        match self {
+            FnKey::Free(at) => Some(at.clone().map(|h| h.any())),
+            FnKey::Method(at) => Some(at.clone().map(|h| h.any())),
+            FnKey::Lambda(_) | FnKey::AsyncBlock(_) | FnKey::HostThunk(_) => None,
         }
     }
 }

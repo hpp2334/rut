@@ -2,8 +2,8 @@
 //!
 //! An embedder names [`Vm`], boots it through the [`VmBuilder`] (the one
 //! load door — the builder expects a finished program: the compiler's
-//! `Linker::link` ends by finishing it, and a hand-built fixture calls
-//! `finish()` itself), registers host functions into a
+//! walk (`Emitter::finish`) ends by finishing it, and a hand-built
+//! fixture calls `finish()` itself), registers host functions into a
 //! [`HostRegistry`], calls exports with Rust types through [`Ret`] /
 //! [`CallArg`], and drives async work with [`Drive`] / [`Wait`] / [`Idle`].
 //!

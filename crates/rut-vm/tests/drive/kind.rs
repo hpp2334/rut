@@ -52,15 +52,16 @@ fn parked_machine(
     let s_frame = name(frame_name);
     let kind = kind(&mut interner);
 
-    // the own block is scope 1 (the id law: a hand-built unit interns
-    // into ITS block, never into the boot block)
-    let mut types = rut_ir::types::TypeTable::new_module(1);
+    // the fixture's rows append after the boot rows — the id is
+    // final at its mint (`TypeTable::boot()` is the one constructor;
+    // a hand-built fixture pushes its own rows on top of it)
+    let mut types = rut_ir::types::TypeTable::boot();
     let frame_ty = types.intern(RutType {
         name: s_frame,
         inst: None,
         kind,
     });
-    let n_types = types.blocks.len();
+    let n_types = types.rows.len();
 
     let wrap = FuncCode {
         name: "kind_pin__yield.wrap".into(),
@@ -77,8 +78,6 @@ fn parked_machine(
     };
     let mut prog = Program {
         name: "kind_pin".into(),
-        scope: 0,
-        exports: Default::default(),
         types,
         ifaces: vec![IfaceDesc {
             name: s_future,
@@ -94,17 +93,14 @@ fn parked_machine(
         }],
         iface_slots: vec![(0, 0)],
         type_impls: Vec::new(),
-        // the vtable, per scope (the id law): scope 1's row spells the
-        // `Future::yield` slot for the frame's type
+        // the vtable, flat — one row per type id: the frame type's row
+        // spells the `Future::yield` slot
         vtables: {
-            let mut v: Vec<Vec<Vec<Option<u32>>>> = vec![Vec::new(); n_types];
-            let l = frame_ty.local_id() as usize;
-            let rows = &mut v[1];
-            rows.resize(l + 1, Vec::new());
-            rows[l] = vec![Some(0)];
+            let mut v: Vec<Vec<Option<u32>>> = vec![Vec::new(); n_types];
+            v[frame_ty.as_bits() as usize] = vec![Some(0)];
             v
         },
-        disposal_impls: Vec::new(),
+        disposal_impls: vec![None; n_types],
         async_rows: Vec::new(),
         // the frame-yield table the drive lane reads: the one minted
         // row's `Future::yield` slot — `iface_slots`
@@ -114,15 +110,13 @@ fn parked_machine(
         // (`note_host_park` reads `TyKind::AsyncFrame { host }`), so
         // the decoy's Struct row still never joins the poll set.
         yield_slot: {
-            let mut y: Vec<Vec<Option<u32>>> = vec![Vec::new(); n_types];
-            let l = frame_ty.local_id() as usize;
-            let rows = &mut y[1];
-            rows.resize(l + 1, None);
-            rows[l] = Some(0);
+            let mut y: Vec<Option<u32>> = vec![None; n_types];
+            y[frame_ty.as_bits() as usize] = Some(0);
             y
         },
-        // a unit is not executable — `Linker::link` finishes the merged
-        // program; this fixture finishes itself
+        // a program is executable only finished — the walk's finish
+        // (`Emitter::finish`) finishes the compiled program; this
+        // fixture finishes itself
         type_repr: vec![],
         ref_regs: vec![],
         data_ref_fields: vec![],
@@ -130,7 +124,6 @@ fn parked_machine(
         consts: vec![],
         funcs: vec![wrap],
         offers: vec![],
-        inst_fns: vec![],
     };
     prog.finish();
     let mut vm = Vm::builder()

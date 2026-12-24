@@ -5,25 +5,23 @@
 //! door reads the table again after the stages return).
 
 use rut_ir::program::ModuleExports;
-use rut_ir::{IdentId, ScopeId};
+use rut_ir::IdentId;
 
 use crate::identity::Spec;
 use crate::session::DepKind;
 
 use super::uses::UseIndex;
 
-/// One bound dependency: the exporter's scope beside the exports that
-/// bind into the unit, and THE USE-DOOR's answer for THIS unit — how
-/// the consumer may reference the head (`kind`; the prelude is the
-/// reserved head's virtual dep, every other head a declared row). Each
-/// bound record rides BOTH names: `origin` the exporter's package key
-/// (the owner-anchor spelling — a bundle group's content identity),
-/// `head` the head the consumer's `use` spelled (the per-file binding
-/// key — the use leaf that binds a row of these exports).
+/// One bound dependency: the exports that bind into the unit, and THE
+/// USE-DOOR's answer for THIS unit — how the consumer may reference
+/// the head (`kind`; the prelude is the reserved head's virtual dep,
+/// every other head a declared row). Each bound record rides BOTH
+/// names: `origin` the exporter's package key (the owner-anchor
+/// spelling — a bundle group's content identity), `head` the head the
+/// consumer's `use` spelled (the per-file binding key — the use leaf
+/// that binds a row of these exports).
 #[derive(Clone)]
 pub(crate) struct BoundDep {
-    /// the exporter's scope number — its ids are `(scope, local)`
-    pub(crate) scope_id: ScopeId,
     pub(crate) exports: ModuleExports,
     /// the exporter's package key — the owner anchor
     pub(crate) origin: Spec,

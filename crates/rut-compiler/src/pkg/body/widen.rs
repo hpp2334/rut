@@ -2,7 +2,7 @@
 
 use super::*;
 
-impl<'a, 'b> FnCompiler<'a, 'b> {
+impl<'a, 'b, 'r> FnCompiler<'a, 'b, 'r> {
     /// Does `t` mention a `#<param>` placeholder row — the generic-body
     /// check's unknown concrete type? A verdict that compares such a
     /// type with another defers to the instantiating compile, where the
