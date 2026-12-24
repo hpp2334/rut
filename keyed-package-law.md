@@ -11,6 +11,9 @@ the import vocabulary is the landed spelling, cited from the landing plan
 (`~/.opencode/plan/the-file-is-the-module.md`, cited `fim:LINE`) or the
 branch tip (cited `@fim`). Nothing was committed or branched for this plan.
 
+**This plan removes itself.** The author's order: after its last phase, the
+plan file is deleted (see "The closing act" at the end of Phase 4).
+
 **Locked decisions** (the author's, answered this session):
 
 | question | decision |
@@ -540,6 +543,8 @@ A reviewer can check the landed tree against each of these:
    fixture, judged by the frozen digests), `a_broken_exported_generic_is_refused_by_its_owner_with_no_consumer`,
    `specializing_reads_no_source` (a source gate).
 8. The gates in §Gates are green at the end of every phase.
+9. `keyed-package-law.md` is gone from the tree — the closing act at the
+   end of Phase 4 has run.
 
 ---
 
@@ -1031,6 +1036,18 @@ the collection half of `graph/walk.rs`, `session/mod.rs`'s doc,
 **Gates.** §Gates; the wasm lane runs because `SpecRefused` gains a variant
 the editor's wire may carry (`build:wasm` + `test:e2e` at minimum);
 `book_blocks` because book code moves.
+
+### The closing act — this plan is removed
+
+The author's order: **after the last phase, delete this plan.** Once Phase
+4's gates are green and its plan-alignment review has run, the same change
+— or the commit right after it — deletes `keyed-package-law.md` from the
+repository root. From then on the law's text lives in exactly two places,
+which is where an implementer reads it: `AGENTS.md` (the keyed-package law,
+the template law, the stage-capsule list, the stage-tree inventory) and the
+book (`docs/src/reference/compiler.md`, `compilation-model.md`, the modules
+pages). The plan stays reachable in history
+(`git show 48292d8a:keyed-package-law.md`); no second copy is kept anywhere.
 
 ---
 
