@@ -3242,7 +3242,10 @@ and the docs listed below.
    two consumers of one host async row one family, engine native vs
    declared intrinsic, re-export origin in closure, generic in `mid`
    returning `base::Pair` places in `app`, two packages with different
-   iface order keep distinct slots, duplicate import paths share one row.
+   iface order keep distinct slots, duplicate import paths share one row,
+   field-default lambdas/async blocks specialize per enclosing struct
+   `type_args` (`Holder<i32>` vs `Holder<str>`, same package and cross-package:
+   `field_default_lambdas_specialize_per_struct_args`).
    `keyed_law.rs`: contract closure, exhaustive matches, local-id indexes,
    canonical `Opt`, boot `key_of`, `TypeEntry` fields/label cases, open
    rows, source gates for `Op::`/`Doc`/`Ast`/`PkgScope`. Gates re-pinned:
@@ -3325,7 +3328,7 @@ callers), `crates/rut-compiler/src/graph/emit.rs` (delete),
    adds `pkg/templates.rs`; `Emitter`/`TyEmitter`/`ask_ty` and the placeholder
    words are deleted from source (no retired registry, no alias); `pkg_pipeline_gate` exceptions for
    `graph/emit.rs` leave; `body_home_gate` updates the template root.
-6. Tests `templates.rs`: the frozen digests
+6. Tests `templates.rs`: `a_field_default_lambda_specializes_per_struct_args` (same and cross-package `Holder<i32>`/`Holder<str>` double instantiation); the frozen digests
    `bytes_generic_struct_with_methods`,
    `bytes_generic_fn_and_method_called`,
    `bytes_cross_pkg_generic_method`; `a_broken_exported_generic_is_refused_by_its_owner_with_no_consumer`;
