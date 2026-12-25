@@ -383,11 +383,7 @@ family: HostAsync(part) }`; its frame row is the deterministic
 `TypeKey::Engine(EngineKey::HostFrame { of: called_row, type_args })`, so
 two consumers share both the frame row and the `Wrap` body safely. An
 engine yield pair is `HostFamily { of: called_raw_row, family:
-EngineYield(part) }`; the four declared `__*_yield` rows in `futures` are
-removed as separate declarations and their `HostRowRecord`s are synthesized
-from the raw row's `NodeKey` by `host::lay`, so `__sleep_yield` is
-`HostFamily { of: __sleep, family: EngineYield(Thunk) }` (not a second
-`Node` key). A declared bodyless `intrinsic function` in `builtin` is
+EngineYield(part) }`; the four declared `__*_yield` rows in `futures` stay as `export host function` declarations (the std surface does not move); `host::lay` gives their thunk bodies the key `HostFamily { of: raw_row, family: EngineYield(Thunk) }` and records their `HostRowRecord` with that `BodyKey`, so a declared yield row and the engine mint share one key. A declared bodyless `intrinsic function` in `builtin` is
 `BodyKey::Node`; only a compiler-intrinsic table entry is
 `BodyKey::EngineNative(NativeId)`, with a `NativeEntry { host, params, ret }`
 entry in the compiler table (no package declares it).
@@ -406,8 +402,7 @@ wrapper (a wrapper's `host` is `None`). The suffix table is fixed:
 then the row name, plus any family suffix. The Linker asserts that two different `(of, family)` families never render the same registration string; distinct `type_args` on one family share the registration string (the embedder registers one row per family). The
 embedder's spelling (`pkg::net::connect`) does not move; `PkgCompiledData`
 carries `host_rows: Vec<HostRowRecord>` (declared rows and synthesized yield
-rows), and `CompileInputs::{decl_facts, registration, template_of}` search
-`deps ∪ closure` and the compiling package's own data.
+rows), and `CompileInputs::{decl_facts, registration, template_of}` search only `deps ∪ closure`; own-package facts come from `PlaceCtx::own_*`.
 
 **`GenericParam` rows stay.** A generic parameter's placeholder row is
 `TypeKey::GenericParam(GenericParamKey { owner, param })`; the row stays in
@@ -719,7 +714,7 @@ pub(crate) struct PkgCompiledData {
   visibility, marker (`[disposal]`), generics and owner. An inherent
   method's body key is `BodyKey::Node { node: method_key, type_args:
   receiver_args ++ method_args }`; an interface method has no body key.
-  `MethodSig` no longer carries `body: Option<BodyKey>` (an interface method
+  `MemberSig` no longer carries `body: Option<BodyKey>` (an interface method
   has no body; an inherent method's body is derived from its key).
 
 - **A body entry carries its key.** `BodyEntry { key: BodyKey, code:
@@ -1440,6 +1435,7 @@ pub(crate) struct RunOut {
     pub bound: Bound,
     pub minted: MintRows,
     pub templates: Vec<Template>,
+    pub specializations: Vec<Specialization>,
 }
 
 pub(crate) fn compile<'g>(pkg: &Pkg, inputs: CompileInputs<'g>, names: &mut Interner)
@@ -2546,9 +2542,7 @@ pub(crate) enum BodyKey {
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub(crate) enum HostFamily { HostAsync(HostAsyncPart), EngineYield(EngineYieldPart) }
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
-#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub(crate) enum HostAsyncPart { Start, Yield, Take, Cancel, Wrap }
-#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub(crate) enum EngineYieldPart { Thunk, Wrap }
 
@@ -2784,7 +2778,7 @@ impl Lowerer<'_> {
         -> Option<MemberKey>;   // foreign non-pub inherent methods answer None
 }
 pub(crate) fn body(ctx: &mut PlaceCtx<'_>, ir: &TypedIr, shape: FuncShape) -> TcResult<LocalBody>; // defines the body via ctx.build.define_body(ctx.body_key, code)
-    // owner provenance in `ctx` and `TypedIr.owner`; template `pos` already owner-resolved
+    // owner provenance in `ctx` and `TypedIr.pkg`; template `pos` already owner-resolved
 
 // crates/rut-compiler/src/pkg/templates.rs — templates (Phase 6, before bodies)
 pub(crate) fn typecheck(ctx: &mut PlaceCtx<'_>) -> TcResult<Vec<Template>>;
@@ -2803,6 +2797,7 @@ pub(crate) struct SnapshotInputs<'a> {
 pub(crate) fn snapshot(pkg: &Pkg, args: SnapshotInputs<'_>) -> PkgCompiledData;
 
 // crates/rut-compiler/src/pkg/pipeline.rs — the one schedule (Phase 6)
+pub(crate) struct MintRows { pub starts: Vec<(NodeKey, BodyKey)> }
 pub(crate) struct RunOut { pub hosts: HostRows, pub bound: Bound, pub minted: MintRows, pub templates: Vec<Template>, pub specializations: Vec<Specialization> }
 pub(crate) fn compile<'g>(pkg: &Pkg, inputs: CompileInputs<'g>, names: &mut Interner)
     -> Result<PkgCompiledData, Vec<OwnedDiag>>;
@@ -2887,9 +2882,10 @@ impl DiagLabels {
 pub(crate) fn label_owned(diags: Vec<OwnedDiag>, labels: &DiagLabels) -> Vec<Diag>;
 pub(crate) fn compile_pkgs(table: &PackageTable, root: &Spec, names: &mut Interner) -> GraphOutput;
 impl ProgramGraph<'_> {
-    pub(crate) fn of_manifests(table: &PackageTable, roots: &[Spec]) -> Result<ProgramGraph<'_>, Vec<Diag>>;
+    pub(crate) fn of_manifests<'a>(table: &'a PackageTable, roots: &[Spec]) -> Result<ProgramGraph<'a>, Vec<Diag>>;
     pub(crate) fn inputs_of(&self, node: usize) -> CompileInputs<'_>;
     pub(crate) fn put_compiled(&mut self, node: usize, data: PkgCompiledData);
+    pub(crate) fn compiled(&self) -> impl Iterator<Item = (&Spec, &PkgCompiledData)>;
 }
 
 // link/mod.rs — the Linker (Phase 6)
@@ -3305,14 +3301,14 @@ interface now refuses, as an exported one already does (`pkg/body/widen.rs:196`)
 ### Phase 6 — Local tables, the compiled data, crossing, the Linker, graph inputs and labels
 
 **Law in this phase:** K1–K5, K9, K10, K12–K15, K18 (except the template
-closure, which Phase 7 adds). Ids become local; the compiled data is complete; the
+closure, which Phase 6 Part B adds). Ids become local; the compiled data is complete; the
 Linker mints. This is one coherent deliverable; it cannot be split across
 dependent tasks.
 
-**Scope:** `rut/futures/src/index.rut` (remove four `__*_yield` declarations; `host::lay`/demand-side `host_rows` synthesize the yield rows), `rut-std/src/futures.rs`, `crates/rut-driver/src/run/mod.rs`, `crates/rut-compiler/src/host.rs`, `crates/rut-compiler/src/keyed/**` (data.rs is new; label.rs
+**Scope:** `rut/futures/src/index.rut` (no surface change: `host::lay` maps the four declared yield thunks to `HostFamily` keys), `rut-std/src/futures.rs`, `crates/rut-driver/src/run/mod.rs`, `crates/rut-compiler/src/host.rs`, `crates/rut-compiler/src/keyed/**` (data.rs is new; label.rs
 gains the compile/graph contexts), `pkg/data.rs` (new, replaces
 `pkg/exports.rs`'s read half), `pkg/exports.rs` (only `mint_rows`/`MintRows`
-survive to Phase 7's template deletion), `pkg/pipeline.rs`, `pkg/build.rs`,
+survive to Phase 6 Part B's template deletion), `pkg/pipeline.rs`, `pkg/build.rs`,
 `pkg/bind.rs`, `pkg/state/{mod.rs, keys.rs, types.rs, composing.rs, mono.rs}`,
 `pkg/resolve/{inst.rs, ty.rs}`, `pkg/declare/**`, `pkg/roots.rs`,
 `pkg/mono.rs`, `pkg/lower/**`, `pkg/body/**` (call facts/typed IR
@@ -3332,9 +3328,8 @@ and the docs listed below.
    ret/requires, `Function`, `Const { ty, value }` (crossable on `ExportRow`), `Alias`),
    `types` (`TypeEntry { key, kind, label, open }`, open rows kept),
    `ifaces` (`IfaceEntry { key, desc: IfaceDescKeys, open }`), `bodies`
-   (`BodyEntry { key, code: Option<FuncCode> }`), `consts`, `offers`,
-   `type_impls`, `dispatch` (`DispatchRows`), `host_rows`. `templates` is added by Phase 7; this phase's `snapshot`
-   has the Phase-6 fields and Phase 7 extends its signature. The read doors
+   (`BodyEntry { key, code: Option<FuncCode> }`), `consts`, `offers`, `dispatch` (`DispatchRows`, including `type_impls`), `host_rows`. `templates` is added by Phase 6 Part B; this phase's `snapshot`
+   has the Phase-6 fields and Phase 6 Part B extends its signature. The read doors
    of §Contracts exist.
 2. **The export surface and binding.** `snapshot` lays each module's
    `surfaces` from the package's declarations and export lanes: own
@@ -3358,8 +3353,8 @@ and the docs listed below.
    by their key; `GenericParam` panics outside substitution; memoized by
    canonical key; own data from `PlaceCtx.scope`, foreign from `deps ∪ closure`. Delete the separate type-ask
    path (`resolve/inst.rs`'s carried placement / `Emitter::instantiate`
-   body-ask remains until Phase 7? The `ask_ty`/`Emitter::instantiate` type
-   asks move to `place` here; the body-ask template path moves in Phase 7).
+   body-ask remains until Phase 6 Part B? The `ask_ty`/`Emitter::instantiate` type
+   asks move to `place` here; the body-ask template path moves in Phase 6 Part B).
    `LabelNames`/`CompileLabels`/`GraphLabels` implement the one label law
    in `keyed/label.rs`; the seven old label renders and the pushed-row
    renders call it; `TypeEntry.label` is `Some` only on `BodyLocal`/`Derived`.
@@ -3388,7 +3383,7 @@ and the docs listed below.
    vtables, disposal and offers, before private roots, and returns
    `MintRows`; `build.record_offers` and closed-union enumeration are
    in the schedule; `data::snapshot` is the one read-half door at the end,
-   taking `minted`, `bound`, `hosts` and (from Phase 7) `templates`;
+   taking `minted`, `bound`, `hosts` and (from Phase 6 Part B) `templates`;
    `exports::finish`/the old export snapshot die. `enumerate_closed_unions`
    reads the package's declarations/templates, not `ModuleExports`.
 7. **The Linker** per §Contracts: assign type/iface/const/body ids first
@@ -3434,7 +3429,7 @@ and the docs listed below.
    existing suites' outputs unchanged except declared code-shape deltas
    (`compile_bytes` from this phase; each delta written beside it).
 10. **Phase 6 has one gate boundary:** the template/Emitter deletion work
-    listed as Phase 7 is Part B of this same phase (no commit/gate boundary
+    listed as Phase 6 Part B is Part B of this same phase (no commit/gate boundary
     between them). The schedule, record (`templates`, `specializations`),
     crossing, Linker and old-path deletion all land together; `Emitter`,
     `TyEmitter`, `ask_ty` and `graph/emit.rs` die in the same phase as the
@@ -3444,7 +3439,7 @@ and the docs listed below.
 existing tests' program output is unchanged; `compile_bytes` digests move
 only where a declared delta says so; all phases' gates green.
 
-### Phase 7 — Templates: the ask dies — Phase 6 Part B (same gate boundary; no separate phase)
+#### Phase 6 Part B — Templates: the ask dies (same gate boundary; no separate phase)
 
 **Law in this phase:** K6, K9's template half, decision 8/26. The compiled data
 gains `templates`/`specializations` and the schedule its
@@ -3790,7 +3785,7 @@ cargo nextest run -p rut-driver --test one_body        # Phase 5
 cargo nextest run -p rut-vm                            # Phase 5: results do not move
 cargo nextest run -p rut-driver --test keyed_link      # Phase 6
 cargo nextest run -p rut-ir --test type_sites --test surface_audit --test types   # Phase 6
-cargo nextest run -p rut-driver --test templates       # Phase 7
+cargo nextest run -p rut-driver --test templates       # Phase 6 Part B
 cargo nextest run -p rut-driver --test modules --test dep_dedup --test specifiers  # Phase 8 (and specifiers in Phase 9)
 cargo nextest run -p rut-compiler --test module_tree_builder --test stage_tree_gate # Phase 9
 cargo nextest run -p rut-lsp                           # Phase 9
@@ -4259,7 +4254,7 @@ A key per declaration makes every declared type one row per declaration.
     `public_face`/`stage_tree_gate`/`capsule_gate` in Phases 1–4, 6, 7 and 9;
     `body_home_gate`/`pkg_pipeline_gate` where their inventories move;
     `STATE_FILES` for `pkg/state/keys.rs` in Phase 1; `templates.rs` and
-    `generic_check.rs` in Phase 7, not Phase 6. Phase 5's judge includes
+    `generic_check.rs` in Phase 6 Part B, not Phase 6. Phase 5's judge includes
     `rut-driver`, the examples and `rut-vm` suites in §Gates.
 11. **A stranger could implement it?** The contracts define every named
     type/function; the stage table is copied once; the key invariants,
