@@ -2373,7 +2373,9 @@ pub(crate) struct FieldDefaultIr {
 }
 // params is the owning struct's GenericParamKey list; field_default substitutes ir with params/type_args via TypedIr::substitute_expr
 // and sets type_args to that instantiation's TypeExpr slice. `field_defaults::typecheck(ctx)` runs after `declare::all` and before
-// `templates::typecheck`; it records one FieldDefaultIr per omitted-field default; the template closure scans them; lowering an
+// `templates::typecheck`; it records one FieldDefaultIr per omitted-field default via `ctx.build.put_field_defaults`;
+// `templates::typecheck`/`snapshot` read them via `Build::field_defaults()`, and `snapshot` attaches each into
+// `DeclEntry::Struct.fields[*].default` (the compiled-data read path); lowering an
 // omitted field default uses Lowerer::lower_inline(default, expected) (binding/frame rebasing, ctx.owner pushed/popped to default.ir.pkg;
 // the owner struct's substituted type_args resolve to TypeKeys and key every lambda/async block inside the default as
 // BodyKey::Node { node, type_args: struct_args }).
@@ -3327,7 +3329,9 @@ callers), `crates/rut-compiler/src/graph/emit.rs` (delete),
    callers (`reserve_scratch`, `mint_member_stub`, `defer_value`'s stub, the
    stub lanes of `call/placeholder.rs` die; `Build::scratch`, `scratch_program`,
    `copy_host_sigs_from` and `Types::rollback` already died in Phase 4 with
-   the typecheck-only `generic_check::check`). `enumerate_closed_unions` runs at the separate `closed_unions` stage after `build_vtables` pass 2. `Template { decl:
+   the typecheck-only `generic_check::check`). `enumerate_closed_unions` moves
+   from deleted `pkg/generic_check.rs` into `pkg/templates.rs` and runs at the
+   separate `closed_unions` stage after `build_vtables` pass 2. `Template { decl:
    NodeKey, params: Vec<GenericParamKey>, ir: TypedIr }`; `templates` is the
    closure; `PkgCompiledData.templates` (exported ∪ own-reachable closure)/`specializations` are added to the record and `snapshot` takes `templates: Vec<Template>` (signature and
    call updated together).
