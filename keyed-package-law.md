@@ -324,7 +324,7 @@ key, once per table entry, in the Linker.
 ```rust
 pub(crate) struct PkgCompiledData {
     pub spec: Spec,
-    pub modules: Vec<ModuleRow>,              // ModuleId -> { key: the key path, record }
+    pub modules: Vec<ModuleRow>,              // ModuleId -> { module_path: the module's file }
     pub decls: Vec<DeclEntry>,                // LocalDecl -> a declaration, public or private, and its key
     pub types: Vec<TypeEntry>,                // LocalTy  -> { key, row } — the row AS THIS PACKAGE LAID IT
     pub ifaces: Vec<IfaceEntry>,              // LocalIface -> { key, descriptor }
@@ -361,6 +361,15 @@ pub(crate) struct Template {
   `greet`.
 - **A template is typed IR.** It carries no ops, so nothing in it was
   decided for a particular `T`.
+- **A module row is the module's file.** `ModuleRow { module_path }` is the
+  file's path under `src/` (`index.rut`, `a/b.rut`, `a/b/index.rut`), rows
+  key-sorted with the root at row 0 — the row `DeclKey.module` indexes. Its
+  key is not stored: `ModuleEdges::key_of` is the one record → key law
+  (`mods/mod.rs:142`), and a reader that needs a module's name — a namespace
+  walk, a key → row lookup — calls it. The file is what a consumer needs:
+  the S9 refusal's `{file}` (`DepMod.file`, `pkg/scope/foreigns.rs:513`)
+  and the key segments it spells for a namespace tree or a re-export row it
+  lays (`ns_module_path`, `pkg/bind.rs:1181`).
 
 ### The typed IR
 
@@ -549,9 +558,9 @@ proof covers all five.
 **The module graph is a DAG — the landed law, untouched.**
 `ModuleEdges::resolve_graph` reports a back edge as `SpecEdge::Cycle`
 (`mods/edges.rs:129`) and the recording door refuses it (G7, `:392`). This
-plan changes nothing there. Rows stay key-sorted. The `(spec, module path) →
-(Spec, ModuleId)` door exists: `ModuleEdges::resolve` yields the stem and
-`ModuleTree::row_of_key` the row.
+plan changes nothing there. Rows stay key-sorted. The `(spec, module key) →
+(Spec, ModuleId)` door exists: `ModuleEdges::resolve` yields the stem, which
+is the key, and `ModuleTree::row_of_key` the row.
 
 **The PkgGraph is the manifests'.** From the root, every `deps` row (and
 the root's `dev-deps`) is an edge to the package that answers that name;
@@ -822,7 +831,7 @@ call private helpers, so `decls` records everything.
 
 ```text
 app's data
-  modules   m0 = "" (index.rut)
+  modules   m0 = index.rut
   decls     d0 main (own)       d1 Vec2, d2 first, d3 len   (references into greet's data)
   types     t0 … t29 the fixed prefix
             t30 { key: Decl(greet, m0, d0), row: Struct { x: f64, y: f64 } }   — placed from greet
@@ -1255,6 +1264,11 @@ pub(crate) struct LocalDecl(pub u32); pub(crate) struct LocalTy(pub u32);
 pub(crate) struct LocalFn(pub u32);   pub(crate) struct LocalIface(pub u32);
 
 // keyed/mod.rs
+/// one module row: the module's FILE, root-relative under `src/` (`index.rut`,
+/// `a/b.rut`, `a/b/index.rut`); rows key-sorted, row 0 the root. Its KEY is
+/// `ModuleEdges::key_of` of it — derived at the read, never stored (the one
+/// record → key law, `mods/mod.rs:142`)
+pub(crate) struct ModuleRow { pub module_path: Box<str> }
 pub(crate) struct PkgCompiledData { /* the record in §Expected behaviour */ }
 pub(crate) struct DeclEntry { pub key: DeclKey, pub name: Name, pub vis: Vis, pub kind: DeclKind }
 pub(crate) enum DeclKind {
@@ -1676,7 +1690,9 @@ Linker mints.
 4. `pkg/data.rs` replaces `pkg/exports.rs`'s read half: `lay` answers
    `PkgCompiledData`; the snapshot runs at the end of the schedule
    (decision 4); a row whose key mentions a `GenericParam` is not laid (decision
-   15). `ModuleExports` and the `Exported*` rows leave rut-ir.
+   15). `modules` is one `ModuleRow` per row of `pkg.modules`, its
+   `module_path` the row's record (`ModuleTree::record`, `module_tree.rs:190`).
+   `ModuleExports` and the `Exported*` rows leave rut-ir.
 5. `BoundDep` answers by key — `owner_of`, `template_of` — and
    `Lowerer::member` gains its placed-type arm (the owner's `decls`,
    through the row's key).
