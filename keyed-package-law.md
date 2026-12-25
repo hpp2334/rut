@@ -510,7 +510,7 @@ package's own names; a dependency's `Decl`, the shape children and the
 | `Decl { decl, type_args }` | the declaration's (`DeclEntry.name.id`) | the declaration's name, then `<a, b>` when `type_args` is not empty |
 | `GenericParam { owner, param }` | the parameter's | `#<name>` from the owner declaration's `generics` |
 | a shape (`Array`, `Opt`, `Map`, `Tuple`, `Fn`) | the family's well-known symbol | today's spelling over the children's labels — `Array<{}>`, `?{}`, `map<{}, {}>`, `({})`, `function(..) -> (String, String)` |
-| `IfaceObj(iface)` | the interface's label | the interface's label |
+| `IfaceObj(iface)` | `sym::IFACE_OBJ` | `[interface] <iface label>` (exact pinned `Name::new(sym::IFACE_OBJ, ...)`) |
 | `Engine(EngineKey::Weave { family, role, type_args })` | the family's symbol | the family's spelling over the arguments' labels (`#frame@select2<Either2<A, B>>`, `#future_frame<T>`, …) |
 | `BodyLocal { body, role, .. }` / `Derived { source, .. }` | stored on the row (source's label for `Derived`) | stored on the row |
 
@@ -2225,9 +2225,17 @@ pub(crate) enum Kind { /* Block, Lit, Path, SelfExpr, Call, Method, Field, Index
     AsyncBlock, Typeid, Cast, ErrorExpr, Let, IfStmt, While, ForOf, ForC, Return, When, Break,
     Continue, ExprStmt, ErrorStmt — fields per the inventory table, with Call/Method carrying CallTarget */ }
 pub(crate) const KINDS: &[&str] = &[]; // generated from the inventory rows
-pub(crate) type TypeExpr = TypeKey;
+pub(crate) type TypeExpr = TypeKey; // plus Deferred projection nodes below
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub(crate) enum TypeExpr {
+    Key(TypeKey),
+    Elem(Box<TypeExpr>),                         // xs[i] / for-of element on an open receiver
+    Deref(Box<TypeExpr>),                        // x! on an open optional
+    Field(Box<TypeExpr>, IdentId),               // x.f on an open receiver
+    Member { of: Box<TypeExpr>, name: IdentId, type_args: Vec<TypeExpr> }, // x.m<..> on an open receiver
+}
 impl TypedIr {
-    /// exact GenericParamKey substitution over EVERY type/key child: node types; Kind payloads (Typeid,
+    /// exact GenericParamKey substitution over EVERY TypeExpr/TypeKey/IfaceKey/BodyKey child, including Deferred projections: node types; Kind payloads (Typeid,
     /// Record default/resolved fields, cast/index/binding types); CallTarget::Free/Host type_args,
     /// Interface iface, FnValue fn_ty, Open receiver/method_type_args; BoundTarget; ConstValue::Type;
     /// MemberKey receiver/sig/type_args/body keys; BodyKey type_args; Derived/IfaceObj children; nested
@@ -2386,7 +2394,6 @@ impl PkgCompiledData {
     pub(crate) fn module_path(&self, module: ModuleId) -> &str;
     pub(crate) fn registration(&self, key: &BodyKey) -> Option<Box<str>>;
     pub(crate) fn field_default(&self, decl: &NodeKey, type_args: &[TypeKey], field: IdentId) -> Option<FieldDefaultIr>;
-    pub(crate) fn body_key_of(&self, decl: &NodeKey) -> Option<BodyKey>; // host_row declared→BodyKey (including declared __*_yield)
 }
 impl BodyEntry { pub(crate) fn key(&self) -> &BodyKey }
 impl Template { pub(crate) fn method_params(struct_key: NodeKey, struct_generics: &[Name],
@@ -2546,7 +2553,6 @@ impl<'g> CompileInputs<'g> {
     pub(crate) fn decl_facts(&self, decl: &NodeKey) -> Option<DeclFacts>;
     pub(crate) fn registration(&self, key: &BodyKey) -> Option<Box<str>>;
     pub(crate) fn field_default(&self, decl: &NodeKey, type_args: &[TypeKey], field: IdentId) -> Option<FieldDefaultIr>;
-    pub(crate) fn body_key_of(&self, decl: &NodeKey) -> Option<BodyKey>; // host_row declared→BodyKey (including declared __*_yield)
 }
 // graph/imports.rs — resolved per node after its dependencies compiled
 pub(crate) struct ImportIndex { /* Vec<ImportLeaf> + queries */ }
@@ -2838,7 +2844,7 @@ into `pkg/lower/`; the old `compile_*_inner` bodies are not edited.
 `crates/rut-compiler/src/pkg/lower/**` (new),
 `crates/rut-compiler/src/pkg/mono.rs`, `crates/rut-compiler/src/pkg/body/compile.rs`
 (the shadow call only),
-`crates/rut-compiler/tests/{capsule_gate,stage_tree_gate,body_home_gate,public_face}.rs`.
+`crates/rut-compiler/tests/{capsule_gate,stage_tree_gate,body_home_gate,public_face,word_gate}.rs`.
 
 1. The tree, one file one concern:
    ```text
@@ -2897,8 +2903,7 @@ that compiles that body and names the site. Run `rut-driver`,
 unchanged. The phase is one deliverable; the shadow cannot pass before the
 lowering exists.
 
-**Gates moved with this phase:** `stage_tree_gate` (`PKG_FILES`/`PKG_DIRS`
-gain `lower`), `public_face` (new internal files), `body_home_gate`/`capsule_gate` for the new lower files. No retired-word list is extended.
+**Gates moved with this phase:** `stage_tree_gate` (`PKG_FILES`/`PKG_DIRS` gain `lower`), `public_face` (new internal files), `body_home_gate`/`capsule_gate` for the new lower files, and `word_gate.rs` (`CLOSURE_HOMES` gains the new `pkg/lower/**` paths; `RETIRED`/retired lists are deleted here, not extended).
 
 ### Phase 4 — Flip: the walk stops emitting (the bytes do not move)
 
