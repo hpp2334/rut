@@ -419,13 +419,16 @@ pub(crate) struct Template {
   decided for a particular `T`.
 - **A module row is the module's file.** `ModuleRow { module_path }` is the
   file's path under `src/` (`index.rut`, `a/b.rut`, `a/b/index.rut`), rows
-  key-sorted with the root at row 0 — the row `DeclKey.module` indexes. Its
-  key is not stored: `ModuleEdges::key_of` is the one record → key law
-  (`mods/mod.rs:142`), and a reader that needs a module's name — a namespace
-  walk, a key → row lookup — calls it. The file is what a consumer needs:
-  the S9 refusal's `{file}` (`DepMod.file`, `pkg/scope/foreigns.rs:513`)
-  and the key segments it spells for a namespace tree or a re-export row it
-  lays (`ns_module_path`, `pkg/bind.rs:1181`).
+  key-sorted with the root at row 0 — the row `DeclKey.module` indexes. A
+  consumer reads it for one diagnostic, the S9 refusal's `{file}`
+  (`DepMod.file`, `pkg/scope/foreigns.rs:513`). The module's KEY is not
+  stored. `ModuleEdges::key_of` is the one record → key law
+  (`mods/mod.rs:142`), and every lane that asks a module's name reads it
+  where the load already computed it: the row order
+  (`session/load.rs:211`), the tree's rows (`module_tree.rs:123`), an import
+  site's key → row lookup (`graph/program.rs:264`), a host row's
+  registration string (`host.rs:279`). The Linker compares `DeclKey.module`
+  as an index and asks no name; a reader of the data that does calls `key_of`.
 
 ### The typed IR
 
