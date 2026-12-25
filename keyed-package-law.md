@@ -397,8 +397,7 @@ wrapper (a wrapper's `host` is `None`). The suffix table is fixed:
 `builtin::<row name>` (it ignores the module segment, matching
 `builtin::reflect_value_ty`); a normal host row renders `pkg`, then
 `ModuleEdges::name_of(module_path)` segments (empty root segment dropped),
-then the row name, plus any family suffix. The Linker asserts that two
-different body keys never render the same registration string. The
+then the row name, plus any family suffix. The Linker asserts that two different `(of, family)` families never render the same registration string; distinct `type_args` on one family share the registration string (the embedder registers one row per family). The
 embedder's spelling (`pkg::net::connect`) does not move; `PkgCompiledData`
 carries `host_rows: Vec<HostRowRecord>` (declared rows and synthesized yield
 rows), and `CompileInputs::{decl_facts, registration, template_of}` search
@@ -436,7 +435,7 @@ row. `respell_self` is `Derived { source, iface, concrete }`. No key that a shar
 stored only where the key cannot derive it (`BodyLocal`/`Derived`) and must
 be equal for equal keys. There is no `Synthetic { pkg, ordinal }` variant;
 `push_row` takes an already-complete key, and `push_local` takes a body key
-and role and returns the assigned `TypeKey` (one package counter is not a
+and role and returns the assigned `TypeKey` (per-body counter is not a
 key component). Every `TypeKey` constructor normalizes `Opt(Fixed(e))` to
 the boot optional row and recurses through every child-bearing variant;
 `TypedIr::substitute` and `IfaceKey` construction call the same
@@ -647,7 +646,7 @@ rewrites a struct's fields under `Self := concrete` and today hands the
 result its source's `name` and `inst` — a second row with the first one's
 name and `inst`, told apart only by its `kind`. It is `Derived { source,
 concrete }`, a view derived from two keys, storing its source's label,
-and memoized on `(key_of(source), key_of(concrete))`.
+and memoized on `(key_of(source), iface, key_of(concrete))`.
 
 ### The compiled data
 
@@ -775,9 +774,9 @@ pub(crate) struct PkgCompiledData {
   `crates/rut-ir/src/program/mod.rs:24-58`; the old code grew them in
   `Emitter::finish`, `graph/emit.rs:589-603`).
 
-- **Host rows are keyed rows.** `HostRowRecord { key: NodeKey, params:
+- **Host rows are keyed rows.** `HostRowRecord { key: BodyKey, params:
   Vec<TypeKey>, ret: TypeKey, is_async: bool, type_params: usize }`;
-  `host_rows` is one per declared host row (declared in this package),
+  `host_rows` holds each declared host row (`BodyKey::Node`) and each synthesized yield thunk (`BodyKey::HostFamily`),
   including nested-module rows (`rut/http/src/stream/index.rut:14`). The
   embedder's table and the Linker read these records; `registration`
   renders a row's string from its key; no `host_sigs` map survives beside
@@ -1046,10 +1045,10 @@ K9 now has **two crossing operations and three read doors**:
 
 ```rust
 impl Types {
-    pub(crate) fn place(&mut self, inputs: &CompileInputs<'_>, names: &dyn LabelNames,
-                        key: &TypeKey) -> TypeId {
+    pub(crate) fn place(ctx: &mut PlaceCtx<'_>, key: &TypeKey) -> Result<TypeId, PlaceError> {
         let key = key.clone().canonical();
-        if let Some(ty) = self.keys.lookup(&key) { return ty; }     // memoized: one local row per key
+        if let Some(ty) = self.keys.lookup(&key) { return Ok(ty); }     // memoized: one local row per key
+        // reserve/record placeholder before placing children; return Err(OpenKey) on GenericParam
         let ty = match &key {
             TypeKey::Fixed(id) => *id,                           // boot rows are shared constants
             TypeKey::Array(e) => self.intern_shape(key.clone(), TyKind::Array { elem: self.place(inputs, names, e) }),
@@ -1107,7 +1106,7 @@ two-way memo (`by_id`/`by_key`) seeded with the boot rows in
 `Types::new()`. It is written at the two row-creating doors,
 `intern_row(row, key)` and `push_row(row, key)`; `row_mut` patches a kind
 and changes no key. `push_local(body, role, local)` assigns the next `BodyLocal`
-ordinal from the one package counter.
+ordinal from the per-body counter.
 
 ```rust
 pub(crate) struct Keys {
@@ -1450,8 +1449,10 @@ pub(crate) fn compile<'g>(pkg: &Pkg, inputs: CompileInputs<'g>, names: &mut Inte
         return Err(diags);                          // each is an OwnedDiag with its owner Spec
     }
     let out = result.expect("the diagnostics were empty");
-    Ok(data::snapshot(pkg, &scope, &types, &build,
-                      &out.minted, &out.bound, &out.hosts, out.templates))
+    Ok(data::snapshot(pkg, SnapshotInputs {
+        scope: &scope, types: &types, build: &build, minted: &out.minted, bound: &out.bound,
+        hosts: &out.hosts, templates: out.templates, specializations: out.specializations, inputs: &inputs,
+    }))
 }
 
 fn run(names: &mut Interner, inputs: &CompileInputs<'_>, scope: &mut PkgScope<'_>,
@@ -1461,7 +1462,7 @@ fn run(names: &mut Interner, inputs: &CompileInputs<'_>, scope: &mut PkgScope<'_
     bind::must_bind(scope, &bound, build)?;
 
     declare::all(scope.pkg(), names, scope, types, build)?;
-    let templates = templates::typecheck(scope, names, types, build)?;
+    let templates = templates::typecheck(&mut place_ctx)?;
     stop_on_diags(build)?;
 
     // published prefix: positionally stable, ids other packages bind
@@ -1485,7 +1486,7 @@ fn run(names: &mut Interner, inputs: &CompileInputs<'_>, scope: &mut PkgScope<'_
     stop_on_diags(build)?;
 
     // closed_unions enumerates here; mono::drain/lower lowers its queued instances
-    Ok(RunOut { hosts, bound, minted, templates })
+    Ok(RunOut { hosts, bound, minted, templates, specializations: build.specializations() })
 }
 ```
 
@@ -1558,11 +1559,11 @@ checked on the surface, not by omitting the declaration.
    ```rust
    // pkg/state/keys.rs
    impl Types {
-       pub(crate) fn place(&mut self, inputs: &CompileInputs<'_>, names: &dyn LabelNames,
-                           key: &TypeKey) -> TypeId {
+       pub(crate) fn place(ctx: &mut PlaceCtx<'_>, key: &TypeKey) -> Result<TypeId, PlaceError> {
            let key = key.clone().canonical();
-           if let Some(ty) = self.keys.lookup(&key) { return ty; }
-           let ty = match &key {
+           if let Some(ty) = self.keys.lookup(&key) { return Ok(ty); }
+           // reserve/record placeholder before placing children; return Err(OpenKey) on GenericParam
+        let ty = match &key {
                TypeKey::Fixed(id) => *id,
                TypeKey::Decl { decl, type_args } => self.place_decl(inputs, names, decl, type_args),
                TypeKey::Array(e) => /* compose Array { elem: self.place(inputs, names, e) } */,
@@ -1677,7 +1678,7 @@ impl<'w> Linker<'w> {
                         Some(_) => { let fid = self.next_fid; self.next_fid += 1; v.insert(fid); fid }
                     },
                 };
-                numbering.bodies.push(fid);
+                numbering.bodies[local] = fid;
             }
         }
         Ok(())
@@ -2160,7 +2161,7 @@ a `BodyLocal`/`Derived` row, whose key cannot derive the whole label and which s
 | 1 | the kept copy of a duplicated body is the earliest node's (K5) |
 | 2 | `NodeId` is `{ kind, idx }` — the node's address, the pair `InPkg<Handle>` carries once it names more than one node kind (`AnyHandle`, `crates/rut-ast/src/ast/handle.rs:199-202`); one arena per kind, so an index alone collides |
 | 3 | program function order = packages in topological order × local body order, duplicates skipped; local body order is reservation order (`body_slot`) |
-| 4 | the export snapshot's **read** half moves to the end of the schedule; its **mint** half (`exports::mint_rows`, returning `MintRows`) and the two root bands keep today's positions, so each package's body order is unchanged: `host::lay` → `bind::deps`/`must_bind` → `declare::all` → published `bodies::run` → `drain` → `build_vtables` (pass 1) → `disposal_impls` → `record_offers` → `mint_rows` → private `bodies::run` → `build_vtables` (pass 2) → `templates::typecheck` → `data::snapshot` |
+| 4 | the export snapshot's **read** half moves to the end of the schedule; its **mint** half (`exports::mint_rows`, returning `MintRows`) and the two root bands keep today's positions, so each package's body order is unchanged: `host::lay` → `bind::deps`/`must_bind` → `declare::all` → `templates::typecheck` → published `bodies::run` → `drain` → `build_vtables` (pass 1) → `disposal_impls` → `record_offers` → `mint_rows` → private `bodies::run` → `build_vtables` (pass 2) → `templates::typecheck` → `data::snapshot` |
 | 5 | module rows keep today's order — the root first, then by the module's name — so no `ModuleId` moves (K11) |
 | 6 | a template carries owner-resolved `pos` and owner `ModuleFileSpan`s; `Code::finish` does not resolve a foreign template's spans through the consumer's files; a specialized body's `FuncCode.spans` is owner-qualified or `NONE`, and `OwnedDiag` carries the owner `Spec` for rendering |
 | 7 | the name table stays a parameter of the doors that intern |
@@ -2182,7 +2183,7 @@ a `BodyLocal`/`Derived` row, whose key cannot derive the whole label and which s
 | 23 | `CompileInputs { deps, closure, imports }`: `deps` = declared direct deps, `closure` = the reference closure (re-export/namespace/template/placed-key owners), `imports` = resolved index; `BoundDep { graph_node, pkg, kind, data }`; `owner_of`/`template_of`/`decl_facts`/`registration` search `deps ∪ closure`; declared-name binding and capability gates search `deps` only; the compile's only view is still `CompileInputs` |
 | 24 | every compile diagnostic is `OwnedDiag { pkg: Spec, diag: Diag }`; `compile_pkgs` labels it with `DiagLabels` (from `PackageTable::label`); a template-lowering diagnostic is owned by the template's package and rendered with its label/module name; `Linker::link` takes `DiagLabels`; `Program.name` is the root label; `ProgramGraph::of_manifests` takes a roots slice and `check_program` gates every loaded root |
 | 25 | the Linker assigns program ids for types, interfaces, consts and bodies in that order before laying any row or descriptor; interface descriptors are built from keys; slots are package-local ordinals mapped by a per-package `Numbering.slots` to final slots assigned by final topological iface order; `DispatchRows` merge/dedup by key, first writer wins, conflict is a diagnostic, every final type gets a `None` default row; `Program::finish` owns D19 |
-| 26 | `Template { decl: NodeKey, params: Vec<GenericParamKey>, ir: TypedIr }`; `TypedIr::substitute` matches exact `(owner, param)` pairs; a specialization cycle is caught by an in-progress stack keyed `(NodeKey, Vec<TypeKey>)`, memoized in `specializations`; template `templates` is the transitive closure of exported templates |
+| 26 | `Template { decl: NodeKey, params: Vec<GenericParamKey>, ir: TypedIr }`; `TypedIr::substitute` matches exact `(owner, param)` pairs; a specialization cycle is caught by an in-progress stack keyed by active declaration `NodeKey`, memoized in `specializations`; template `templates` is the transitive closure of exported templates |
 | 27 | `Types::place` is an exhaustive match over `TypeKey` taking a `PlaceCtx { inputs, scope, names, owner, at, build }`: `Fixed` → same id; shapes via `TypeComposing`; `Decl` uses owner's concrete row or substitutes the type template (with intrinsic/linkage rules); `IfaceObj` lays row + descriptor via `place_iface` (reserve slot before signatures); `Engine(EngineKey)` lays role rows/host frames; `BodyLocal`/`Derived` resolve by their key; `GenericParam` only inside substitution; memoized by canonical key; owner lookup searches own scope then `deps ∪ closure` |
 | 28 | `TypeKey::canonical` normalizes `Opt(Fixed(e))` to the boot optional row recursively; no non-canonical `Opt` key is stored; `Types::new()` seeds `Keys` with `Fixed(0..BOOT_LEN)`; `row_mut` writes no `Keys`; `Keys` is written at `intern_row`/`push_row` only; boot rows never enter through them |
 | 29 | type/interface keys: `IfaceKey { Decl { decl, type_args }, Engine { iface: EngineIface::FutureBase, type_args } }` (generic trait descriptors are open `Decl`); `TypeKey::IfaceObj(IfaceKey)`; `IfaceEntry` descriptors are key-based (`IfaceDescKeys`) until placed; `TypeKey::Engine(EngineKey::{Weave{family,role,type_args}, FutureFrame{type_args}, HostFrame{of,type_args}})`; `BodyLocal`/`Derived` replace package-local synthetic rows; every key constructor canonicalizes |
@@ -2912,7 +2913,7 @@ table, and no section restates it differently:
 | `exports::mint_rows` | pkg, names, inputs, scope, types, build | `MintRows` | `snapshot` |
 | `bodies::run(private)` | scope, names, inputs, types, build, roots::private | private code | `build_vtables` (pass 2) |
 | `mono::build_vtables` (pass 2) | same | settled vtables | snapshot |
-| `templates::typecheck` | scope, names, types, build | `Vec<Template>` (incl. closure) | `snapshot` (`templates`) |
+| `templates::typecheck` (after `declare::all`, before published bodies) | `PlaceCtx` | `Vec<Template>` (incl. closure) | body lowering, `snapshot` (`templates`) |
 | `data::snapshot` | pkg, scope, types, build, minted, bound, hosts, templates | `PkgCompiledData` | graph / Linker |
 
 `stop_on_diags(build)` runs after each fallible stage; a diagnostic list
@@ -3016,7 +3017,7 @@ and the top-level `keyed`/gate lists.
    from today's labels (`asyncfn/engine.rs:79-84`, `pkg/resolve/ty.rs:167-195`);
    `respell_self` → `Derived { source, iface, concrete }`; capture cells and async
    frames/checkpoints → `BodyLocal { body, role, local, ordinal }` from the
-   package-wide `Types` counter; engine frames/checkpoints → `Engine(Weave { .. })`;
+   per-body counter; engine frames/checkpoints → `Engine(Weave { .. })`;
    host frames → `Engine(HostFrame { of, type_args })`. `row_mut` patches a kind and
    writes no `Keys`; `Types::key_of` is total (boot rows answer `Fixed`).
    `Types::new()` stays the only construction site (now in `pkg/pipeline.rs`
