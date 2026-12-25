@@ -326,7 +326,7 @@ family: HostAsync(part) }`; its frame row is the deterministic
 `TypeKey::Engine(EngineKey::HostFrame { of: called_row, type_args })`, so
 two consumers share both the frame row and the `Wrap` body safely. An
 engine yield pair is `HostFamily { of: called_raw_row, type_args, family:
-EngineYield(part) }`; the four declared `__*_yield` rows in `futures` stay as `export host function` declarations (the std surface does not move); `host::lay` gives their thunk bodies the key `HostFamily { of: raw_row, type_args, family: EngineYield(Thunk) }` and records their `HostRowRecord` with that `BodyKey`, so a declared yield row and the engine mint share one key. A declared bodyless `intrinsic function` in `builtin` is `BodyKey::Node` and its bodyless `FuncCode { host: Some("builtin::<name>") }` is defined by `host::lay` for the builtin tree (or snapshot creation path) so `assign_bodies` sees `Some`; only a compiler-intrinsic table entry is
+EngineYield(part) }`; the four declared `__*_yield` rows in `futures` stay as `export host function` declarations (the std surface does not move); `host::lay` gives their thunk bodies the key `HostFamily { of: raw_row, type_args, family: EngineYield(Thunk) }` and records their `HostRowRecord` with that `BodyKey`, so a declared yield row and the engine mint share one key. A declared bodyless `intrinsic function` in `builtin` is `BodyKey::Node`; only host-backed rows (`reflect_*`, present in the VM host registry) get `FuncCode { host: Some("builtin::<name>") }` from `host::lay`; inline-lowered codec/panic rows (`panic`, `encode_utf8`, `decode_utf8`, `decode_utf8_lossy`) get no host string (their lowering emits the inline intrinsic / bodiless stub), so no missing host binds at boot; only a compiler-intrinsic table entry is
 `BodyKey::EngineNative(NativeId)`, with a `NativeEntry { id, host, params, ret }`
 entry in the compiler table (no package declares it).
 
@@ -2257,7 +2257,7 @@ pub(crate) enum DeclSpec {
     Interface { generics: Vec<Name>, base: IfaceBase, args: Vec<TypeKey>, methods: Vec<NodeKey> },
     Method { owner: NodeKey, takes_self: bool, vis: FieldVis, marker: Option<Name>,
              generics: Vec<Name>, params: Vec<TypeKey>, ret: TypeKey, is_async: bool,
-             requires: Vec<BoundRow> },
+             requires: Vec<BoundRow>, body: Option<BodyKey> }, // explicit body key; StackTrace/Weak members use EngineNative(NativeId)
     Function { generics: Vec<Name>, params: Vec<TypeKey>, ret: TypeKey,
                is_async: bool, linkage: Linkage, requires: Vec<BoundRow> },
     Const { ty: TypeKey, value: ConstValue },
@@ -2311,9 +2311,12 @@ pub(crate) struct DispatchRows {
     pub type_impls: Vec<(LocalTy, LocalIface)>,
 }
 pub(crate) struct HostRowRecord {
-    pub key: BodyKey, pub params: Vec<TypeKey>, pub ret: TypeKey,
+    pub key: BodyKey, pub decl: Option<NodeKey>, pub params: Vec<TypeKey>, pub ret: TypeKey,
     pub is_async: bool, pub type_params: usize,
 }
+// `decl` records the declaring NodeKey for a host row whose body key is a HostFamily (the four
+// declared __*_yield rows): a direct call/import of that declaration resolves to `key`, not to a
+// second BodyKey::Node body.
 pub(crate) struct NativeEntry { pub id: NativeId, pub host: Box<str>, pub params: Vec<TypeKey>, pub ret: TypeKey }
 pub(crate) struct NativeTable { pub entries: Vec<NativeEntry> } // compiler-global; NativeTable::get() -> &'static NativeTable, indexed by NativeId
 
@@ -2385,7 +2388,7 @@ pub(crate) struct MemberSig {
 pub(crate) struct MemberKey {
     pub owner: NodeKey, pub member: NodeKey, pub receiver: TypeKey,
     pub type_args: Vec<TypeKey>, pub sig: MemberSig, pub body: Option<BodyKey>,
-}
+} // body comes from the owner Method row (EngineNative for native members)
 pub(crate) struct FuncShape { pub name: Name, pub params: Vec<TypeKey>, pub ret: TypeKey, pub n_captures: usize }
 pub(crate) struct Lowerer<'g> {
     inputs: &'g CompileInputs<'g>, scope: &'g PkgScope<'g>, types: &'g mut Types,
@@ -2506,7 +2509,8 @@ impl DiagLabels {
 pub(crate) fn label_owned(diags: Vec<OwnedDiag>, labels: &DiagLabels) -> Vec<Diag>;
 pub(crate) fn compile_pkgs(table: &PackageTable, root: &Spec, names: &mut Interner) -> GraphOutput;
 impl ProgramGraph<'_> {
-    pub(crate) fn of_manifests<'a>(table: &'a PackageTable, roots: &[Spec]) -> Result<ProgramGraph<'a>, Vec<Diag>>;
+    pub(crate) fn of_manifests<'a>(table: &'a PackageTable, entry_root: &Spec, roots: &[Spec]) -> Result<ProgramGraph<'a>, Vec<Diag>>;
+// dev-deps are edges only for entry_root; other roots add only their manifest dependency closure
     pub(crate) fn inputs_of(&self, node: usize) -> CompileInputs<'_>;
     pub(crate) fn store_compiled(&mut self, node: usize, data: PkgCompiledData);
     pub(crate) fn compiled(&self) -> impl Iterator<Item = (&Spec, &PkgCompiledData)>;
@@ -3136,7 +3140,7 @@ file-import-cycle law stays landed (G7).
 `crates/rut-driver/tests/{keyed_link.rs, modules.rs, dep_dedup.rs, specifiers.rs}`,
 `docs/src/reference/compilation-model.md`.
 
-1. `ProgramGraph::of_manifests(table, roots: &[Spec])` per §Expected
+1. `ProgramGraph::of_manifests(table, entry_root: &Spec, roots: &[Spec])` per §Expected
    behaviour: every `deps` row (and root `dev-deps`) is an edge; the
    prelude is every non-prelude node's virtual dependency (`prelude_spec !=
    spec`); a declared unimported dep is a node; C2/C3 diagnostics; the
