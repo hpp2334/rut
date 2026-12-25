@@ -672,7 +672,6 @@ pub(crate) struct PkgCompiledData {
     pub specializations: Vec<Specialization>,  // what this package specialized from a template
     pub templates: Vec<Template>,              // the generic-template closure — typed IR
     pub offers: Vec<(Name, LocalBody)>,
-    pub type_impls: Vec<(LocalTy, LocalIface)>,
     pub dispatch: DispatchRows,                // vtables, disposal, yield slots, async rows
     pub host_rows: Vec<HostRowRecord>,          // one per declared host row, by NodeKey
 }
@@ -1516,6 +1515,8 @@ fn run(names: &mut Interner, inputs: &CompileInputs<'_>, scope: &mut PkgScope<'_
     bind::must_bind(scope, &bound, build)?;
 
     declare::all(scope.pkg(), names, scope, types, build)?;
+    let templates = templates::typecheck(scope, names, types, build)?;
+    stop_on_diags(build)?;
 
     // published prefix: positionally stable, ids other packages bind
     bodies::run(scope, names, inputs, types, build, roots::published(scope))?;
@@ -1537,7 +1538,7 @@ fn run(names: &mut Interner, inputs: &CompileInputs<'_>, scope: &mut PkgScope<'_
     mono::build_vtables(scope, names, inputs, types, build)?;      // pass 2 — the settled rows
     stop_on_diags(build)?;
 
-    // templates includes closed-union enumeration, then typechecks every generic template
+    // templates::typecheck already ran after declare::all; closed_unions runs here, then drain/lower
     let templates = templates::typecheck(scope, names, types, build)?;
     stop_on_diags(build)?;
     Ok(RunOut { hosts, bound, minted, templates })
@@ -1942,7 +1943,7 @@ the owner had raised it.
 
 1. `rg -n '\b(Emitter|TyEmitter|ask_ty|lend_program|InPkg|InstKey|ModuleExports|ExportedFn|ExportedType|ExportedIface|ExportedInherent|ExportedGenericFn|CompiledPkg|reserve_scratch|mint_member_stub|defer_value|module_ids|HostThunk)\b' crates/*/src`
    is empty, and no deleted identifier survives as an alias, deprecated re-export or shim. There is no retired-spelling registry: `RETIRED_SPELLINGS`, `RETIRED_PHRASES` and the retired-word lists are deleted with their last reader; gates check only active forbidden tokens.
-2. `rg -n '\bDoc\b|\bAst\b|PkgFiles|PkgScope' crates/rut-compiler/src/pkg/lower crates/rut-compiler/src/typed crates/rut-compiler/src/keyed crates/rut-compiler/src/link`
+2. `rg -n '\bDoc\b|\bAst\b|PkgFiles|PkgScope' crates/rut-compiler/src/typed crates/rut-compiler/src/keyed crates/rut-compiler/src/link` (the typed IR, keyed data and Linker are source-free; `pkg/lower` holds the own `PkgScope` crossing context)
    is empty: the typed IR, lowering, the keyed data and the Linker name no
    source and no tree. `crates/rut-compiler/tests/keyed_law.rs` pins it.
 3. `rg -n '\bOp::' crates/rut-compiler/src/pkg/body` matches nothing: the
@@ -2608,7 +2609,7 @@ pub(crate) trait LabelNames {
     fn iface_label(&self, key: &IfaceKey) -> Name;
 }
 pub(crate) fn label(key: &TypeKey, stored: Option<&Name>, names: &dyn LabelNames) -> Name;
-pub(crate) struct CompileLabels<'a> { pub scope: &'a PkgScope<'a>, pub inputs: &'a CompileInputs<'a> }
+// pkg/label.rs: pub(crate) struct CompileLabels<'a> { pub scope: &'a PkgScope<'a>, pub inputs: &'a CompileInputs<'a> }
 impl LabelNames for CompileLabels<'_> { /* own scope + deps ∪ closure */ }
 pub(crate) struct GraphLabels<'a> { pub graph: &'a ProgramGraph<'a> }
 impl LabelNames for GraphLabels<'_> { /* compiled data graph; boot rows from the IR */ }
@@ -2997,6 +2998,8 @@ is the one read-half door at the end.
 ---
 
 ## Phases
+
+**Test rule.** Any integration test named below is a source-text gate or a public `rut-driver`/`Compiler` behaviour test; no `crates/*/tests/*.rs` asserts `pub(crate)` state, and no test-only `pub` door is added.
 
 Each phase leaves every gate green. "The bytes do not move" means every one
 of the nine `compile_bytes.rs` digests and every existing test passes
@@ -3443,17 +3446,18 @@ and the docs listed below.
    `cargo nextest run -p rut-driver --test keyed_link`; `pkg` tests;
    existing suites' outputs unchanged except declared code-shape deltas
    (`compile_bytes` from this phase; each delta written beside it).
-10. **What this phase deliberately does not do:** it does not delete
-    `Emitter`, `TyEmitter`, `ask_ty`, or `graph/emit.rs` (Phase 7 does);
-    `exports::mint_rows` remains the mint stage; `templates`/`specializations`
-    fields and `templates::typecheck` land in Phase 7; `ModuleExports` is
-    already dead because its last readers were moved to the compiled data here.
+10. **Phase 6 has one gate boundary:** the template/Emitter deletion work
+    listed as Phase 7 is Part B of this same phase (no commit/gate boundary
+    between them). The schedule, record (`templates`, `specializations`),
+    crossing, Linker and old-path deletion all land together; `Emitter`,
+    `TyEmitter`, `ask_ty` and `graph/emit.rs` die in the same phase as the
+    types they still import.
 
 **Judge.** `rut-compiler`'s gates and `keyed_link`/`keyed_law` pass; the
 existing tests' program output is unchanged; `compile_bytes` digests move
 only where a declared delta says so; all phases' gates green.
 
-### Phase 7 — Templates: the ask dies (the bytes do not move)
+### Phase 7 — Templates: the ask dies — Phase 6 Part B (same gate boundary; no separate phase)
 
 **Law in this phase:** K6, K9's template half, decision 8/26. The compiled data
 gains `templates`/`specializations` and the schedule its
@@ -3564,6 +3568,8 @@ file-import-cycle law stays landed (G7).
 nine digests unchanged; `keyed_law` contract checks pass; every gate green.
 
 ### Phase 9 — The module tree is keyed by its file (the bytes do not move)
+
+**Task order.** Task A (compiler/tree/loader) and Task B (editor) are two sequential phases (9a, 9b): B compiles against A's new API; C (docs/AGENTS) follows; no task consumes a sibling's mid-flight output.
 
 **Law in this phase:** K11 and K15's spelling. A module is its file; the
 file's path is the **module path**, the stem is a name. This phase does not
@@ -3779,6 +3785,7 @@ At the end of every phase, from the repository root:
 cargo fmt --all --check
 cargo clippy --workspace --all-targets
 RUSTDOCFLAGS="-D warnings" cargo doc --workspace --no-deps
+cargo clippy -p rut-lsp -p rut-wasm --target wasm32-unknown-unknown --all-targets
 ```
 
 Only the tests each phase touches — never the full workspace suite:
