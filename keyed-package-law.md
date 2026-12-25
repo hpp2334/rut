@@ -17,8 +17,9 @@ Nothing was committed for this plan beyond this file.
 | how the consumer gets the body | the owner's data carries the generic as **typed IR**; the link phase reads **no source and no AST** |
 | where code shape is decided | **S — in the compile.** Concrete bodies are lowered inside their package's compile and stored as code over the package's own tables; a consumer lowers its specialization the same way; the Linker only renumbers |
 | ids inside `PkgCompiledData` | **local ids**, each referencing a **key stored once** in a table |
-| the module in a `DeclKey` | **`ModuleId`**, the owner's row index — kept for performance: a key carries a `u32` there, not a path; the path is stored once, in the owner's `modules` row |
-| a module's identity | its **file**: `ModuleTree`'s rows are keyed by the record and `add_row` records the doubled spelling (`x.rut` beside `x/index.rut`); the stem is a name derived when source spells it (Phase 8) |
+| the module in a `DeclKey` | **`ModuleId`**, the owner's row index — kept for performance: a key carries a `u32` there, not a module path; the module path is stored once, in the owner's `modules` row |
+| a module's identity | its **file**: `ModuleTree`'s rows are keyed by the **module path** — the file's path under `src/` — and `add_row` records the doubled spelling (`x.rut` beside `x/index.rut`); the stem is a name derived when source spells it (Phase 8) |
+| the file's name | **`module_path`**, everywhere the datum is carried — `ModuleSource`, `ModuleTree`'s row, `ModuleRow`, the editor's `Stamp`; *record* names no file, and the stem is a *name* that rides no "path" word (Phase 8) |
 | file import cycles | **rejected** — the landed law already refuses them (G7); this plan leaves that as it landed |
 | what "serializable" means | **self-contained data**; interned names may stay session-global `IdentId`s |
 | PkgGraph edges | **manifest-driven**: every `deps` row is an edge, every declared dependency is a node |
@@ -471,7 +472,7 @@ the class today's scan dedups on.
 ```rust
 pub(crate) struct PkgCompiledData {
     pub spec: Spec,
-    pub modules: Vec<ModuleRow>,              // ModuleId -> { module_path: the module's file }
+    pub modules: Vec<ModuleRow>,              // ModuleId -> { module_path: the file's path under src/, the row's identity }
     pub decls: Vec<DeclEntry>,                // LocalDecl -> a declaration, public or private, and its key
     pub types: Vec<TypeEntry>,                // LocalTy  -> { key, kind } — what the type IS; who it is, is the key
     pub ifaces: Vec<IfaceEntry>,              // LocalIface -> { key, descriptor }
@@ -511,17 +512,18 @@ pub(crate) struct Template {
 - **A template is typed IR.** It carries no ops, so nothing in it was
   decided for a particular `T`.
 - **A module row is the module's file.** `ModuleRow { module_path }` is the
-  file's path under `src/` (`index.rut`, `a/b.rut`, `a/b/index.rut`), the
-  root at row 0 — the row `DeclKey.module` indexes. A consumer reads it for
-  one diagnostic, the S9 refusal's `{file}` (`DepMod.file`,
-  `pkg/scope/foreigns.rs:513`). The stem of that path is the module's NAME,
-  never its identity: `ModuleEdges::name_of` derives it when source spells
-  one — a diagnostic's file label, a host row's registration string, a
-  capability key — and no row is looked up through it (K11, Phase 8). The
-  Linker compares `DeclKey.module` as an index and asks no name, and so does
-  a consumer: the import index hands a dependency module as the owner's
-  `ModuleId`, resolved once in the graph (Phase 6, Task A.3), so no reader of
-  the data turns a path into a row.
+  module's **module path** — its file's path under `src/` (`index.rut`,
+  `a/b.rut`, `a/b/index.rut`), the row's identity (K11), the root at row 0 —
+  the row `DeclKey.module` indexes. A consumer reads it for one diagnostic,
+  the S9 refusal's `{file}` (`DepMod.file`, `pkg/scope/foreigns.rs:513`).
+  The stem of that path is the module's NAME, never its identity:
+  `ModuleEdges::name_of` derives it when source spells one — a diagnostic's
+  file label, a host row's registration string, a capability key — and no
+  row is looked up through it (K11, Phase 8). The Linker compares
+  `DeclKey.module` as an index and asks no name, and so does a consumer: the
+  import index hands a dependency module as the owner's `ModuleId`, resolved
+  once in the graph (Phase 6, Task A.3), so no reader of the data turns a
+  module path into a row.
 
 ### The typed IR
 
@@ -717,10 +719,10 @@ proof covers all five.
 cycle between files is refused by the landed law: `ModuleEdges::resolve_graph`
 reports a back edge as `SpecEdge::Cycle` (`mods/edges.rs:129`) and the
 recording door refuses it (G7, `:392`); this plan changes nothing there. The
-tree's rows are keyed by the record (Phase 8): `ModuleTreeBuilder::add_row`
-answers a file's `ModuleId` and records the doubled spelling, and a
-specifier's stem reaches a row by probing its two spellings
-(`ModuleTree::row_of_stem`).
+tree's rows are keyed by the module path (Phase 8):
+`ModuleTreeBuilder::add_row` answers a file's `ModuleId` and records the
+doubled spelling, and a specifier's stem reaches a row by probing its two
+spellings (`ModuleTree::row_of_stem`).
 
 **The PkgGraph is the manifests'.** From the root, every `deps` row (and
 the root's `dev-deps`) is an edge to the package that answers that name;
@@ -1170,14 +1172,17 @@ against the owner's span — exactly where it is recorded today.
 10. The gates in §Gates are green at the end of every phase.
 11. `rg -n '\brow_of_key\b|ModuleEdges::key_of' crates/*/src` is empty, and
     `.key(` names no module door under `crates/rut-compiler/src` or
-    `crates/rut-lsp/src`: a module's stem is `name_of` of its record and no
-    row is found through it. Through Phase 8 the nine digests and every
-    diagnostic text are unchanged.
+    `crates/rut-lsp/src`: a module's name is `name_of` of its module path
+    and no row is found through it. Through Phase 8 the nine digests and
+    every diagnostic text are unchanged.
 12. `crates/rut-compiler/tests/keyed_law.rs` pins K18: `TypeEntry` has exactly
     the fields `key`, `kind`, `label`, and `label` is `Some` only on a pushed
     row; `rg -n 'types::Inst\b|\.inst\b' crates/*/src` is empty; `label`
     spells `Pair<i64, str>` for `Decl { Pair, [i64, str] }` and `Array<i32>`
     for `Array(i32)`.
+13. The module path has one spelling (Phase 8): `rg -n '\.record\(|\bmod_path\b|doc_mod_path|own_records|\brecord_of\b' crates/*/src`
+    is empty, and so is `rg -n "record's|RECORD|record →|root-relative record" AGENTS.md docs/src/reference/modules-and-visibility.md`
+    — *record* names no file.
 
 ---
 
@@ -1237,9 +1242,10 @@ carried row, no re-spelled id, no second table of a dependency's types.
 **K11 — The module graph is a DAG, and a module is its file.** An import
 cycle between files is refused by the landed law (G7); this plan leaves that
 as it landed. The graph is verified, not ordered. `ModuleTree`'s rows are
-keyed by the record (`index.rut`, `a/b.rut`, `a/b/index.rut`) and keep
-today's order — the root first, then by the module's name — so no `ModuleId`
-moves. The stem is the module's NAME: `ModuleEdges::name_of` derives it when
+keyed by the module path — the file's path under `src/` (`index.rut`,
+`a/b.rut`, `a/b/index.rut`) — and keep today's order: the root first, then
+by the module's name, so no `ModuleId` moves.
+The stem is the module's NAME: `ModuleEdges::name_of` derives it when
 source spells one (a diagnostic's file label or text, a host row's
 registration string, a capability key), and it is never a row's identity — no
 row is looked up through it. A specifier's stem reaches a row by probing its
@@ -1268,10 +1274,13 @@ pass that makes code of it is *lowering* (`pkg/lower/`); the record is
 `pkg::data::snapshot`; a *template* is answered by
 `pkg::templates::typecheck`; the minter is `Linker` (`link/`). *Unit*,
 *scope id*, *park*, *carry*, *mirror*, *stub*, and the one-spelling law's
-retired keyword name nothing
-in `rut-compiler`. A module's *name* is the stem of its record
-(`ModuleEdges::name_of`); *key* names identity — `DeclKey`, `TypeKey` — never
-a module's path (Phase 8).
+retired keyword name nothing in `rut-compiler`. A module's *module path* is
+its file's path under `src/`, spelled `module_path` in every structure that
+carries it — `ModuleSource`, `ModuleTree`'s row, `ModuleRow`, the editor's
+`Stamp`; *record* names no file. A module's *name* is the stem of its module
+path (`ModuleEdges::name_of`) and rides no "path" word; *key* names identity
+— `DeclKey`, `TypeKey` — and a module's identity is its module path, never
+its name (Phase 8).
 
 **Decisions taken by default** (the author may overturn any before Phase 1):
 
@@ -1295,6 +1304,7 @@ a module's path (Phase 8).
 | 16 | engine mints are lowered in the package whose body calls them. Today the registry on the walk's one `Types` mints each once per program (`asyncfn/mint.rs:276-312`); under K1 each calling package mints its own, so a registry mint's rows are `Engine` and its bodies `Host` — a yield pair, an engine native's `__select*` thunk — and the Linker folds them back to one. A host-async family's rows are the importer's own (`Own`) |
 | 17 | bodies nothing references still ship, as dead private functions ship today. The Linker sees every reference, so dropping them is a reachability pass it can grow later (tree shaking); it is not in this plan |
 | 18 | the rows a package pushes carry their label — `label` is `Some` on an `Own` or `Engine` row — because a pushed row's key spells no `IdentId`; every other row's label is derived, and no label is interned at the link (K18) |
+| 19 | **`ModuleSource.file` is renamed with the rest** (Phase 8): the datum's one spelling is worth 32 struct literals — 5 under `crates/*/src`, 27 under `crates/*/tests` — and three reads (`session/load.rs:211`, `:213`, `:217`). *Record* keeps its other senses: `PkgCompiledData` (K15) and `struct` (the one-record law) |
 
 **K16 — One body per declaration; the call site is the specialization
 site.** A non-generic function or method has exactly one body, compiled once
@@ -1314,12 +1324,13 @@ second body.
 | placeholder stubs | `reserve_scratch`, `mint_member_stub`, `defer_value`'s `ConstRaw { 0 }`, `scratch_program`, `copy_host_sigs_from`, `Build::scratch`, `Types::rollback` and the check's use of `TypesMark` |
 | sink | `ProgramBuild` (`pkg/sink.rs`); `Build::{lend_program}`; `Build` owns the package's code outright |
 | keys | `InPkg<T>`, `InstKey` (→ `BodyKey`), the `InPkg<AnyHandle>`-keyed maps on `Types` |
-| exports | `ModuleExports`, `ExportedFn`, `ExportedConst`, `ExportedType`, `ExportedIface`, `ExportedInherent`, `ExportedMethod`, `ExportedNamespace`, `ExportedGenericFn`; `pkg/exports.rs`'s `snapshot` position; `ProgramOutput.exports`; the module-path forward door — `module_ids`, `ns_module_path` (`pkg/bind.rs`) — and `BoundDep.records` |
+| exports | `ModuleExports`, `ExportedFn`, `ExportedConst`, `ExportedType`, `ExportedIface`, `ExportedInherent`, `ExportedMethod`, `ExportedNamespace`, `ExportedGenericFn`; `pkg/exports.rs`'s `snapshot` position; `ProgramOutput.exports`; the module-name forward door — `module_ids`, `ns_module_path` (`pkg/bind.rs`; `ns_name_segments` once Phase 8 has landed) — and `BoundDep.records` (`module_paths` once Phase 8 has landed) |
 | type asks | `Emitter::instantiate` and the three `ask_ty` sites; the carried-row placement in `pkg/bind.rs` |
 | graph | the import-site/site-less collection split in `ProgramGraph::collect` |
 | origins | `Inst.iface_origins`; the call site's origin minting (`pkg/body/call/free.rs:249-270`, `call/inline.rs:325-331`, `call/free.rs:394-418`); the per-parameter origin binding at a body's start (`pkg/body/compile.rs:338-341`); the call-site-shaped skip in `roots::private` (`pkg/roots.rs:173-186`); the inliner's refusal of interface-typed callees (`pkg/body/call/inline.rs:434-443`). Origin counting on LOCAL bindings stays (`pkg/body/fn_scope.rs:29-34`) |
 | proofs | `unsettled_id` (→ `unsettled_ref`) |
-| module tree (Phase 8) | the stored stem (`ModuleTree`'s `Node.key`), `by_key`, `row_of_key` (→ `row_of_stem`), `ModuleEdges::key_of` (→ `name_of`), `ModuleTree::key` and `segments` (→ `name`, `name_segments`, derived), `PkgFiles::key` (→ `name`), the editor's first-wins-by-stem row and its own duplicate count (`own_records`) |
+| module tree (Phase 8) | the stored stem (`ModuleTree`'s `Node.key`), `by_key`, `row_of_key` (→ `row_of_stem`), `ModuleEdges::key_of` (→ `name_of`), `ModuleTree::key` and `segments` (→ `name`, `name_segments`, derived), `PkgFiles::key` (→ `name`), the editor's first-wins-by-stem row and its own duplicate count (`own_records` → `own_module_paths`) |
+| the module path's spelling (Phase 8) | `ModuleTree::record` and `Node.record` (→ `module_path`), `ModuleSource.file` (→ `module_path`), the editor's `Stamp.record` and `check.rs`'s `record` (→ `module_path`), `record_of` (→ `module_path_of`), `BoundDep.records` (→ `module_paths`); the stem's "path" words — `fn module_path` (`pkg/exports.rs:999` → `name_segments`), `ns_module_path` (`pkg/bind.rs:1181` → `ns_name_segments`), `Stamp.mod_path` (→ `module_name`), `check.rs`'s `mod_path` and `doc_mod_path` (→ `module_name`, `doc_module_name`); the word *record* for a file in the code's comments, `AGENTS.md` and the book |
 | type rows (K18) | `RutType.inst` and `types::Inst` (`crates/rut-ir/src/types/kind.rs:128-136`); the `inst` arm of `RutType::for_each_type_id` (`crates/rut-ir/src/program/walk.rs:104-109`); `TypeTable::intern`'s scan on `(name.id, inst, kind)` (`crates/rut-ir/src/types/table.rs:103-110`); the seven label renders where the row is made (`pkg/state/composing.rs:111`, `:125`, `:145`, `:158`, `:185`, `:196-214`, `pkg/resolve/inst.rs:386-393`); `TypeEntry.row` |
 | tests | `emit_instantiation.rs`'s "beside its owner" order pins and its `row.inst` read (`:156-166`); `type_sites.rs`'s `inst: Some` row (`:122-131`); `modules.rs:226`; the nine `compile_bytes` digests (re-pinned from Phase 5 on, each with its declared delta) |
 
@@ -1381,8 +1392,9 @@ read-only survey pass; every one was re-read on the landed tree.
     (`:308-329`); a package cycle is `:234-242` and `:294-302`. A declared
     dependency that nothing imports or re-exports is no longer a node.
 17. **The landed vocabulary** (cited on `2e2a7317`, the base).
-    `ModuleSource { text, file }` (`mods/mod.rs:42`), `key_of` (`:142`;
-    Phase 8 renames it `name_of`), `resolve` (`:160`), `row_of_key`
+    `ModuleSource { text, file }` (`mods/mod.rs:42`; its `file` is the module
+    path, which Phase 8 renames `module_path`), `key_of` (`:142`; Phase 8
+    renames it `name_of`), `resolve` (`:160`), `row_of_key`
     (`module_tree.rs:195`; → `row_of_stem`), rows sorted by that stem
     (`session/load.rs:211`), `Head { Dep, Own, Unresolved }`
     (`graph/program.rs:75`), `graph/imports.rs`. File import cycles
@@ -1458,17 +1470,47 @@ read-only survey pass; every one was re-read on the landed tree.
     `session/files.rs:49`); eight are dead by Phase 6 (`graph/emit.rs:475-476`,
     `pkg/bind.rs:833`, `pkg/exports.rs:114`, `:131`, `:148`, `:178`, `:1002`);
     the other 57 change by a rename at most (`.key(` and `.segments(` become
-    `.name(` and `.name_segments(`; `.record(` reads do not move). In the
-    editor eight sites are lookups (`feature/completion/paths.rs:382`,
-    `feature/hover/render.rs:465`, `resolve/exports.rs:183`,
-    `resolve/mods.rs:137`, `:173`, `resolve/scope.rs:277`, `:614`,
-    `resolve/walk.rs:133`) and the row → file door matches the stamp's name
-    (`resolve/mods.rs:45-57`, `:129-142`, `:177-179`). Under `crates/*/tests`
-    only `crates/rut-compiler/tests/module_tree_builder.rs` names a door (22
-    sites); the LSP suites carry four `mod_path` stamp fields. The book
-    already says "A module's identity is its record's path under `src/`"
-    (`docs/src/reference/modules-and-visibility.md:76-78`); AGENTS.md's node
-    law (`:205-208`) says "keyed by its record's stem".
+    `.name(` and `.name_segments(`). The `.record(` reads are 19 lines in 11
+    files under `crates/rut-compiler/src`, from `pkg/state/types.rs:1258` to
+    `graph/walk.rs:408`. In the editor eight sites are lookups
+    (`feature/completion/paths.rs:382`, `feature/hover/render.rs:465`,
+    `resolve/exports.rs:183`, `resolve/mods.rs:137`, `:173`,
+    `resolve/scope.rs:277`, `:614`, `resolve/walk.rs:133`) and the row → file
+    door matches the stamp's name (`resolve/mods.rs:45-57`, `:129-142`,
+    `:177-179`). Under `crates/*/tests` only
+    `crates/rut-compiler/tests/module_tree_builder.rs` names a door (22
+    sites).
+    **The word** (read for the module path's one spelling). The landed code
+    calls the file *record*: `Node.record` and `ModuleTree::record`
+    (`module_tree.rs:37`, `:190-191`), `ModuleSource`'s doc
+    (`mods/mod.rs:36-45`), `key_of`'s doc, "THE record → key law"
+    (`:139-141`), the editor's `Stamp.record`
+    (`crates/rut-lsp/src/world/mod.rs:99-101`), `own_records`
+    (`resolve/mods.rs:378`), `record_of` (`resolve/scope.rs:212`); the pin is
+    `tree.record(layout) == "layout.rut"` (`tests/module_tree_builder.rs:30`).
+    It calls the STEM a path: `fn module_path(scope, m)` — "A module's export
+    path — the segments as the exports spell them" (`pkg/exports.rs:998-1006`,
+    15 calls), `ns_module_path` (`pkg/bind.rs:1181`, `:830`), the editor's
+    `Stamp.mod_path` — "the module key" (`world/mod.rs:102-104`) — and 15
+    more lines under `crates/rut-lsp/src` (`load/prelude.rs:76-112`,
+    `feature/check.rs:97-159`, `feature/analysis.rs:244`,
+    `feature/completion/auto_import.rs:102`, `resolve/mods.rs:49-164`,
+    `resolve/walk.rs:441`): 18 lines under `crates/rut-compiler/src`, 19
+    under `crates/rut-lsp/src`. `ModuleSource.file` is built at 32 struct
+    literals — 5 under `crates/*/src` (`mods/mod.rs:53`, `mods/edges.rs:365`,
+    `rut-lsp/src/feature/check.rs:387`, `rut-driver/src/builtin.rs:147`,
+    `rut-wasm/src/lib.rs:486`) and 27 under `crates/*/tests` (24 in 20 files
+    of `crates/rut-driver/tests/`, `crates/rut-compiler/tests/parsed_once.rs:24`
+    and `identity_load.rs:15`, `crates/rut-cli/tests/member_values.rs:29`) —
+    and read at `session/load.rs:211`, `:213`, `:217`. In tests the stem is a
+    path in four names and one binding (`crates/rut-driver/tests/mods.rs:411`,
+    `:2122`, `:2246`, `crates/rut-lsp/tests/deps.rs:638`,
+    `crates/rut-lsp/tests/common/mod.rs:948-952`); no stamp field there is
+    spelled `record:` or `mod_path:`. The book says *record* for a file once
+    — "A module's identity is its record's path under `src/`"
+    (`docs/src/reference/modules-and-visibility.md:76-78`); AGENTS.md says it
+    at `:205`, `:293`, `:375`, `:385`, `:604`, `:935`, and its node law
+    (`:205-208`) says "keyed by its record's stem".
 27. **Who reads a type row's `name` and `inst`.** After the link the VM
     finds rows by `name.id` for three symbols only — `DisposalContext`
     (`crates/rut-vm/src/engine/disposal.rs:52`), `Value`
@@ -1547,9 +1589,10 @@ pub(crate) struct LocalDecl(pub u32); pub(crate) struct LocalTy(pub u32);
 pub(crate) struct LocalFn(pub u32);   pub(crate) struct LocalIface(pub u32);
 
 // keyed/mod.rs
-/// one module row: the module's FILE, root-relative under `src/` (`index.rut`,
-/// `a/b.rut`, `a/b/index.rut`); row 0 the root. The stem is the module's NAME —
-/// `ModuleEdges::name_of` of it, derived when source spells it; never an identity (K11)
+/// one module row: the module's MODULE PATH — its file's path under `src/`
+/// (`index.rut`, `a/b.rut`, `a/b/index.rut`), the row's identity; row 0 the
+/// root. The stem is the module's NAME — `ModuleEdges::name_of` of it,
+/// derived when source spells it; never an identity (K11)
 pub(crate) struct ModuleRow { pub module_path: Box<str> }
 pub(crate) struct PkgCompiledData { /* the record in §Expected behaviour */ }
 pub(crate) struct DeclEntry { pub key: DeclKey, pub name: Name, pub vis: Vis, pub kind: DeclKind }
@@ -1986,15 +2029,16 @@ Linker mints.
    once, in the graph, against the owner's tree (today it interns the
    segments, `graph/walk.rs:477-482`), so every lane compares
    `decl.key.module` as a `u32`. `module_ids`'s seventeen call sites,
-   `ns_module_path` and `BoundDep.records` (`graph/inputs.rs:31`) die with
-   the export rows.
+   `ns_module_path` (`pkg/bind.rs:1181`) and `BoundDep.records`
+   (`graph/inputs.rs:31`) die with the export rows.
 4. `pkg/data.rs` replaces `pkg/exports.rs`'s read half: `snapshot` answers
    `PkgCompiledData`, at the end of the schedule (decision 4); a row whose
    key mentions a `GenericParam` is left out of it (decision 15). Each row
    it answers is `TypeEntry { key, kind, label }` — the row's `kind`, its
    `name` on a pushed row and `None` on every other (K18).
    `modules` is one `ModuleRow` per row of `pkg.modules`, its
-   `module_path` the row's record (`ModuleTree::record`, `module_tree.rs:190`).
+   `module_path` the row's module path (`ModuleTree::module_path`,
+   `module_tree.rs:190` — `ModuleTree::record` until Phase 8 lands).
    `ModuleExports` and the `Exported*` rows leave rut-ir.
 5. `BoundDep` answers by key — `owner_of`, `template_of` — and
    `Lowerer::member` gains its placed-type arm (the owner's `decls`,
@@ -2069,12 +2113,14 @@ work.
 
 ### Phase 8 — The module tree is keyed by its file (the bytes do not move)
 
-**Law in this phase:** K11. A module is its file; the stem is a name. The
-phase is independent of Phases 1–7: it renames no key and moves no body.
+**Law in this phase:** K11, and K15's spelling. A module is its file; the
+file's path is the **module path**, and the stem is a name. The phase is
+independent of Phases 1–7: it renames no key and moves no body.
 
-**The old law.** `ModuleTree` keys a row by its record's stem and stores the
-stem: `Node { key, record, reexports }` and `by_key: BTreeMap<Box<str>,
-ModuleId>` (`crates/rut-compiler/src/module_tree.rs:33-42`, `:70-76`).
+**The old law.** `ModuleTree` keys a row by the stem of the module's file and
+stores the stem: `Node { key, record, reexports }` and
+`by_key: BTreeMap<Box<str>, ModuleId>`
+(`crates/rut-compiler/src/module_tree.rs:33-42`, `:70-76`).
 `add_row` computes the stem with `ModuleEdges::key_of` and lays or reuses a
 row by it (`:122-140`); every lookup goes through the stem — `row_of_key`
 (`:195-197`) and the two re-export walks (`:242-263`, `:271-279`). The same
@@ -2086,31 +2132,46 @@ second made the first look necessary. It is not: the two spellings of one
 name never share a package — the specifier refuses them (`mods/edges.rs:245`)
 — so the file alone tells rows apart.
 
+**The old word.** The landed code calls the file *record* and the stem a
+*path*, in one struct side by side: the editor's `Stamp.record` is "the
+file's path relative to its package's `src/` shell" and its `Stamp.mod_path`
+is "the module key" (`crates/rut-lsp/src/world/mod.rs:99-104`);
+`ModuleTree::record` hands back the file (`module_tree.rs:188-192`, pinned
+by `tree.record(layout) == "layout.rut"`,
+`crates/rut-compiler/tests/module_tree_builder.rs:30`) while
+`fn module_path(scope, m)` hands back the stem's segments
+(`pkg/exports.rs:998-1006`). The author's decision (§Locked decisions): the
+file is the **module path**, spelled `module_path` in every structure that
+carries it; *record* names no file; the stem is a *name*.
+
 **The new law in one line.** *A module is its file: rows are keyed by the
-record, the stem is a name derived when source spells it, and `add_row`
-records the doubled spelling.*
+module path, the stem is a name derived when source spells it, `add_row`
+records the doubled spelling, and the module path is spelled `module_path`
+wherever it is carried.*
 
 ```rust
 // crates/rut-compiler/src/module_tree.rs
-struct Node { record: Box<str>, reexports: BTreeMap<Box<str>, (Vis, ReexportTarget)> }
+struct Node { module_path: Box<str>, reexports: BTreeMap<Box<str>, (Vis, ReexportTarget)> }
 pub struct ModuleTree {
     nodes: Vec<Node>,
-    by_record: BTreeMap<Box<str>, ModuleId>,     // the file -> its row
+    by_module_path: BTreeMap<Box<str>, ModuleId>,   // the module path -> its row
     doubled: Vec<DoubledSpelling>,
 }
-/// two files whose records spell one module name (`x.rut` beside `x/index.rut`)
+/// two files whose module paths spell one module name (`x.rut` beside `x/index.rut`)
 pub struct DoubledSpelling { pub name: Box<str>, pub first: ModuleId, pub second: ModuleId }
 impl ModuleTreeBuilder {
-    /// THE row door: lay `file`'s row, keyed by its record; a file already laid answers its row
+    /// THE row door: lay `file`'s row, keyed by its module path; a file already laid answers its row
     pub fn add_row(&mut self, file: &str) -> ModuleId;
 }
 impl ModuleTree {
-    /// the module's NAME — `ModuleEdges::name_of` of its record; derived, never stored
+    /// the module path — the file the row was laid from (`record` before this phase)
+    pub fn module_path(&self, id: ModuleId) -> &str;
+    /// the module's NAME — `ModuleEdges::name_of` of its module path; derived, never stored
     pub fn name(&self, id: ModuleId) -> String;
     /// the name, split — the form a host row's registration string spells
     pub fn name_segments(&self, id: ModuleId) -> Vec<&str>;
-    /// the row laid from `record`
-    pub fn row_of_record(&self, record: &str) -> Option<ModuleId>;
+    /// the row laid from `module_path`
+    pub fn row_of_module_path(&self, module_path: &str) -> Option<ModuleId>;
     /// the row a specifier's stem names: the root for the empty stem, else
     /// `{stem}.rut` first, `{stem}/index.rut` second (`ModuleEdges::probes`)
     pub fn row_of_stem(&self, stem: &str) -> Option<ModuleId>;
@@ -2118,14 +2179,15 @@ impl ModuleTree {
     pub fn doubled(&self) -> &[DoubledSpelling];
 }
 // crates/rut-compiler/src/mods/mod.rs
-impl ModuleEdges { pub fn name_of(record: &str) -> String; }   // was `key_of`; the same five lines
+pub struct ModuleSource { pub text: String, pub module_path: String }   // `file` before this phase
+impl ModuleEdges { pub fn name_of(module_path: &str) -> String; }   // was `key_of`; the same five lines
 ```
 
 `add_row` recognizes the doubled spelling as it lays: the builder alone
-holds a name → first-row map, asks it for each file whose record is new,
-records `DoubledSpelling { name, first, second }` when another row already
-owns the name, and drops the map at `build()`. The frozen tree never looks a
-name up.
+holds a name → first-row map, asks it for each file whose module path is
+new, records `DoubledSpelling { name, first, second }` when another row
+already owns the name, and drops the map at `build()`. The frozen tree never
+looks a name up.
 
 **No user-facing surface moves.** Every diagnostic text and file label,
 every host registration string and all nine digests are byte-identical; the
@@ -2133,33 +2195,61 @@ judge is that only pins naming a door flip.
 
 | caller | today | from this phase |
 |---|---|---|
-| the load (`session/load.rs:211`) | rows sorted by `key_of` of the record | sorted by `name_of` — the same order, so no `ModuleId` moves |
+| the load (`session/load.rs:211`) | rows sorted by `key_of` of `ModuleSource.file` | sorted by `name_of` of `ModuleSource.module_path` — the same order, so no `ModuleId` moves |
 | the load, once the tree is built (`:247`) | — | asserts `doubled()` is empty: the specifier already refused the pair, so a staged pair is a caller bug |
 | an import site (`graph/program.rs:264`) | `modules.row_of_key(&stem)` | `modules.row_of_stem(&stem)` |
 | a re-export walk (`module_tree.rs:244`, `:258`, `:277`) | `by_key.get(path.join("/"))` | `self.row_of_stem(&path.join("/"))` |
 | a diagnostic, a host row, a capability key | `modules().key(m)`, `.segments(m)`, `files.key(m)` | `.name(m)`, `.name_segments(m)` |
-| the editor | `tree.row_of_key(stem)`, `tree.key(id)`, a stamp's `mod_path` as the row → file door | `tree.row_of_stem(stem)`, `tree.name(id)`, the stamp's `record` as that door |
+| a module's file | `ModuleTree::record(m)` — 19 lines in 11 files under `crates/rut-compiler/src`, and `feature/hover/render.rs:294`, `:467` in the editor | `ModuleTree::module_path(m)` |
+| the stem under a "path" word | `fn module_path(scope, m)` (`pkg/exports.rs:999`), `ns_module_path` (`pkg/bind.rs:1181`), `Stamp.mod_path` (`world/mod.rs:104`) | `fn name_segments(scope, m)`, `fn ns_name_segments`, `Stamp.module_name` |
+| the editor | `tree.row_of_key(stem)`, `tree.key(id)`, a stamp's `mod_path` as the row → file door | `tree.row_of_stem(stem)`, `tree.name(id)`, the stamp's `module_path` as that door |
 
-**Task A — the tree and the compiler's readers.** Scope:
-`crates/rut-compiler/src/{module_tree.rs, mods/mod.rs, session/load.rs,
+**Task A — the tree, the datum's spelling, and the compiler's readers.**
+Scope: `crates/rut-compiler/src/{module_tree.rs, mods/**, session/load.rs,
 session/files.rs, graph/**, host.rs, pkg/**}`,
-`crates/rut-compiler/tests/{module_tree_builder,stage_tree_gate}.rs`.
+`crates/rut-compiler/tests/{module_tree_builder,stage_tree_gate}.rs`,
+`crates/rut-driver/{src/builtin.rs, src/pack/walk.rs, src/run/mount.rs,
+tests/**}`, `crates/rut-wasm/src/lib.rs`, `crates/rut-cli/tests/**` — the
+last three for the `ModuleSource` literals and the driver's spellers of the
+datum (decision 19).
 
-1. `module_tree.rs` per the shape above. `ReexportTarget` is unchanged: it
-   carries the specifier's normalized stem (`session/load.rs:342-348`), a
-   name source spells, and the tree resolves it at the walk.
-2. `ModuleEdges::key_of` becomes `name_of` (`mods/mod.rs:142`), the same
-   body. No other bare `key_of` remains under `crates/rut-compiler/src`;
-   the plan's own `Types::key_of` (§Contracts) is a type row's key.
-3. `session/files.rs:49`: `ModuleFile` keeps its cached field as `name` —
+1. `module_tree.rs` per the shape above: `Node.record` and
+   `ModuleTree::record` are `module_path`, `by_key` is `by_module_path`.
+   `ReexportTarget` is unchanged: it carries the specifier's normalized stem
+   (`session/load.rs:342-348`), a name source spells, and the tree resolves
+   it at the walk.
+2. `ModuleSource.file` is `module_path` (`mods/mod.rs:42`) at its 32 struct
+   literals — 5 under `crates/*/src` (`mods/mod.rs:53`, `mods/edges.rs:365`,
+   `rut-driver/src/builtin.rs:147`, `rut-wasm/src/lib.rs:486`, and the
+   editor's `feature/check.rs:387`, which Task B renames) and 27 under
+   `crates/*/tests` — and at its three reads (`session/load.rs:211`,
+   `:213`, `:217`); its doc says *module path*.
+3. `ModuleEdges::key_of` becomes `name_of` (`mods/mod.rs:142`), the same
+   body, its doc "THE module path → name law". No other bare `key_of`
+   remains under `crates/rut-compiler/src`; the plan's own `Types::key_of`
+   (§Contracts) is a type row's key.
+4. `session/files.rs:49`: `ModuleFile` keeps its cached field as `name` —
    it caches the diagnostic label (`:103`); `PkgFiles::key` becomes
    `PkgFiles::name` (`:73-76`).
-4. The rename at the name sites under `graph/`, `host.rs`, `pkg/` and
-   `session/` (§Ground truth 26); `.record(` reads do not move.
-5. `session/load.rs:211` sorts by `name_of`; the row assert's words
+5. The rename at the name sites under `graph/`, `host.rs`, `pkg/` and
+   `session/` (§Ground truth 26). The `.record(` reads — 19 today, 18 once
+   `graph/emit.rs` is gone (Phase 4) — become `.module_path(`. The stem's
+   "path" words die: `fn module_path`
+   (`pkg/exports.rs:999`) is `fn name_segments`, `ns_module_path`
+   (`pkg/bind.rs:1181`) is `fn ns_name_segments`. `BoundDep.records`
+   (`graph/inputs.rs:31`) is `BoundDep.module_paths`; it dies in Phase 6
+   with the export rows.
+6. `session/load.rs:211` sorts by `name_of`; the row assert's words
    (`:243`) say "name-ordered"; beside `builder.build()` (`:247`),
-   `assert!(modules.doubled().is_empty(), ..)` names both records.
-6. `stage_tree_gate.rs`'s `RETIRED_SPELLINGS` (`:332`) gains `row_of_key`.
+   `assert!(modules.doubled().is_empty(), ..)` names both module paths.
+7. The driver's spellers of the datum say *module path*: `from_record`
+   (`pack/walk.rs:477`, `run/mount.rs:39`), the closures' `record`
+   (`pack/walk.rs:488`, `run/mount.rs:44`), and `builtin.rs:147-150`.
+8. The comments that say *record* for a file say *module path*:
+   `module_tree.rs`, `mods/mod.rs`, `mods/edges.rs`, `session/load.rs`,
+   `session/mod.rs`, `session/files.rs`.
+9. `stage_tree_gate.rs` (`:332`): `RETIRED_SPELLINGS` gains `row_of_key`
+   and `mod_path`; `RETIRED_PHRASES` gains `.record(`.
 
 **Task B — the editor.** Scope: `crates/rut-lsp/src/**`,
 `crates/rut-lsp/tests/**`. It needs only Task A's door names, spelled above.
@@ -2168,57 +2258,85 @@ session/files.rs, graph/**, host.rs, pkg/**}`,
    `feature/completion/paths.rs:382`, `feature/hover/render.rs:465`,
    `resolve/exports.rs:183`, `resolve/mods.rs:137`, `:173`,
    `resolve/scope.rs:277`, `:614`, `resolve/walk.rs:133`.
-2. The row → file door matches the stamp's `record`, not its name:
-   `PkgTree::of` files each stamp through `row_of_record`
+2. The row → file door matches the stamp's module path, not its name:
+   `PkgTree::of` files each stamp through `row_of_module_path`
    (`resolve/mods.rs:129-142`), and `matches_mod` (`:45-56`, `find_mod`
-   `:63`) compares `stamp.record` — the root's record `index.rut` is also
-   answered by the flat shape (no record), as today. `label` (`:183-189`)
-   reads `tree.name(id)`.
-3. `own_records` (`resolve/mods.rs:378-413`) stops counting duplicates
-   itself: the completion offer lists `tree.name(id)` over the tree's rows
-   and flags the rows `doubled()` names
+   `:63`) compares `stamp.module_path` — the root's `index.rut` is also
+   answered by the flat shape (no module path), as today. `label`
+   (`:183-189`) reads `tree.name(id)`.
+3. `own_records` (`resolve/mods.rs:378-413`) is `own_module_paths` and
+   stops counting duplicates itself: the completion offer lists
+   `tree.name(id)` over the tree's rows and flags the rows `doubled()` names
    (`feature/completion/specifier.rs:41` builds the tree from the `file` it
    already holds).
-4. `Stamp.mod_path` stays — the name, cached at the stamp
-   (`world/mod.rs:102-104`) for the lanes that match diagnostic labels and
-   spell specifiers (`feature/check.rs:97`,
-   `feature/completion/auto_import.rs:102`); its constructor is
-   `ModuleEdges::name_of` (`world/mod.rs:110`, `load/prelude.rs:76`).
+4. `Stamp.record` is `Stamp.module_path` and `Stamp.mod_path` is
+   `Stamp.module_name` (`world/mod.rs:101`, `:104`) — the name, cached at
+   the stamp (`Stamp.module` stays the package's manifest name) for the
+   lanes that match diagnostic labels and spell specifiers
+   (`feature/check.rs:97`, `feature/completion/auto_import.rs:102`); its
+   constructor is `ModuleEdges::name_of` (`world/mod.rs:110`,
+   `load/prelude.rs:76`).
+5. The editor's other spellings of the datum follow: the constructors'
+   parameter (`world/mod.rs:129`, `:143`), `check.rs`'s field (`:64`) and
+   its `mod_path`, `doc_mod_path` (`:136`, `:153` — `module_name`,
+   `doc_module_name`), `record_of` → `module_path_of`
+   (`resolve/scope.rs:212`), `session.rs`'s `index_dep_at` parameter
+   (`:188`), `load/dep_walk.rs:306`, `feature/hover/render.rs:294`,
+   `:458-467`, `feature/completion/paths.rs:380`, the locals of
+   `resolve/{mods,walk,exports}.rs`, and the one `ModuleSource` literal
+   (`feature/check.rs:387`). The tests' names follow the vocabulary:
+   `tests/deps.rs:638` is `module_name_stamps_spell_the_tree`, and
+   `tests/common/mod.rs:948-952` binds `module_name`.
 
-**Task C — the law's text.** Scope: `AGENTS.md`.
+**Task C — the law's text.** Scope: `AGENTS.md`,
+`docs/src/reference/modules-and-visibility.md`.
 
-1. The node law (`:205-208`): a module is a FILE keyed by its record; the
-   record's stem is its NAME (`ModuleEdges::name_of`), derived when source
-   spells one and never a row's identity; `add_row` records the doubled
-   spelling.
-2. `:377` and `:577` sort by `name_of(file)`; `:385` names
-   `ModuleEdges::name_of` the one record → name law; `:399` adds that
+1. The node law (`:205-208`): a module is a FILE keyed by its module path;
+   the stem of that path is its NAME (`ModuleEdges::name_of`), derived when
+   source spells one and never a row's identity; `add_row` records the
+   doubled spelling.
+2. `:377` and `:577` sort by `name_of(module_path)`; `:385` names
+   `ModuleEdges::name_of` the one module path → name law; `:399` adds that
    `add_row` records the doubled spelling beside the specifier's refusal.
-3. The book already states the law — "A module's identity is its record's
-   path under `src/`" (`docs/src/reference/modules-and-visibility.md:76-78`)
-   — so no book edit and no `mdbook build`.
+3. The word: `:205`, `:293`, `:375` (`ModuleSource { text, module_path }`),
+   `:385`, `:604` and `:935` say *module path* where they say *record* for a
+   file.
+   The other senses of *record* — the one-record law, a plain data struct —
+   do not move.
+4. The book's one sentence (`:76-78`) reads "A module's identity is its
+   module path under `src/`"; its gates are `mdbook build docs` and
+   `node scripts/deploy.cjs --book --dry-run`.
 
 **Pins.**
 
 - `crates/rut-compiler/tests/module_tree_builder.rs:11-17` becomes
-  `name_is_the_one_record_to_name_law`: the same three values through
+  `name_is_the_one_module_path_to_name_law`: the same three values through
   `name_of`.
-- `:20-35` becomes `added_rows_answer_by_record`: `name`, `record` and
-  `name_segments` answer as today's `key`, `record` and `segments`, plus
+- `:20-35` becomes `added_rows_answer_by_module_path`: `name`, `module_path`
+  and `name_segments` answer as today's `key`, `record` and `segments`, plus
   `row_of_stem("layout")`, `row_of_stem("layout/grid")` and
   `row_of_stem("")`.
 - `:39-43` flips: `layout.rut` and `layout/index.rut` are two rows, each
-  with its own record; `doubled()` is `[{ name: "layout", first: a1,
+  with its own module path; `doubled()` is `[{ name: "layout", first: a1,
   second: a2 }]`; `row_of_stem("layout")` answers `a1`, the file spelling
   first.
 - `:147` reads `tree.name(ns)`; every walk's answer is unchanged.
+- The 27 test literals `ModuleSource { text, file }` spell `module_path` (24
+  in 20 files of `crates/rut-driver/tests/`,
+  `crates/rut-compiler/tests/parsed_once.rs:24`, `identity_load.rs:15`,
+  `crates/rut-cli/tests/member_values.rs:29`); no assertion moves.
+- The names that spell the stem a path: `crates/rut-driver/tests/mods.rs:411`
+  is `collection_gathers_every_file_with_its_module_name`, `:2122`
+  `a_dep_module_name_without_a_namespace_is_refused`, `:2246`
+  `qualified_static_call_through_the_module_name`, and `:495`'s message says
+  "the refusal names the module path".
 - Unchanged and still green: `crates/rut-cli/tests/own_package_uses.rs:227-254`
   (`pack`'s stray-file gate still names `src/imp.rut`),
   `crates/rut-driver/tests/specifiers.rs` (the doubled-spelling and the
   cycle texts), the nine `compile_bytes.rs` digests.
 
 **Judge.** Every existing test passes; the nine digests and every diagnostic
-text are unchanged.
+text are unchanged; the two greps of acceptance 13 are empty.
 
 **The closing act — this plan is removed.** The author's order: **after the
 last phase, delete this plan.** Once Phase 8's gates are green and its
@@ -2258,7 +2376,8 @@ cargo nextest run -p rut-driver --test modules --test dep_dedup                 
 cargo nextest run -p rut-compiler --test module_tree_builder --test stage_tree_gate # Phase 8
 cargo nextest run -p rut-lsp                                                          # Phase 8
 cargo nextest run -p rut-driver --test compile_bytes --test modules --test specifiers  # Phase 8
-cargo nextest run -p rut-cli --test own_package_uses                                 # Phase 8
+cargo nextest run -p rut-driver                                               # Phase 8: the ModuleSource literals touch 20 suites
+cargo nextest run -p rut-cli --test own_package_uses --test member_values         # Phase 8
 ```
 
 Phase 2 and Phase 3 additionally run the examples' suites and the book
@@ -2269,7 +2388,9 @@ cargo nextest run -p rut-cli --test book_blocks
 cargo nextest run -p todolist -p sort -p digests -p plugin -p todolist-web -p rgh   # the examples
 ```
 
-`mdbook build docs` after any book edit. No phase moves the lexer, the
+`mdbook build docs` after any book edit — Phase 8 rewrites one sentence of
+`modules-and-visibility.md`, so it also runs `node scripts/deploy.cjs --book
+--dry-run`, the book lane's own gate. No phase moves the lexer, the
 parser, `rut-lsp-wasm` or the grammar, so the wasm release lane is not
 triggered. Phase 8 edits `rut-lsp`'s core without moving a behaviour; the
 shipped wasm is not refreshed.
@@ -2304,6 +2425,9 @@ shipped wasm is not refreshed.
   the contract; the machine boots it as-is.
 - **`FuncCode.spans` and a per-function package tag.** No reader needs
   one (§Measured M12), so neither changes.
+- **The other senses of *record*.** `PkgCompiledData` is *the record*
+  (K15), and `struct` is the one-record law's record (`pkg/body/record.rs`,
+  "a record literal"). Phase 8 moves only the word for a module's file.
 - **Human acts.** Nothing is published, deployed or version-bumped; the
   std's surface does not move; the demo's wasm copy is not refreshed.
 
@@ -2658,7 +2782,8 @@ A key per declaration makes every declared type one row per declaration.
 1. **A stated law?** K1–K18; every edit below is derived from one.
 2. **Symptom-only edits?** None. The typed IR exists because K6 and K7
    demand it; lowering because K8; `place` and `member` because K9; the
-   module tree's re-keying because K11; the key-and-kind row because K18.
+   module tree's re-keying because K11; the key-and-kind row because K18;
+   and the module path's one spelling because K15.
 3. **What dies?** K17, beside what replaces it.
 4. **Fresh restart?** Written from scratch for "packages compile alone",
    this is the shape: typecheck once to typed IR, lower where the types are
@@ -2673,9 +2798,10 @@ A key per declaration makes every declared type one row per declaration.
 8. **Expected behaviour and the walkthrough?** §Expected behaviour, from
    the example's source to the finished program, in the landed grammar.
 9. **Disjoint parallel tasks?** Phase 8's three tasks are parallel with
-   disjoint scopes (`rut-compiler`, `rut-lsp`, `AGENTS.md`); its Task B needs
-   only Task A's door names, spelled in the phase. In every other phase, where
-   a phase lists Task A and Task B, B consumes A's output and follows it.
+   disjoint scopes (`rut-compiler` and the `ModuleSource` literal sites,
+   `rut-lsp`, `AGENTS.md` and the book); its Task B needs only Task A's door
+   names, spelled in the phase. In every other phase, where a phase lists
+   Task A and Task B, B consumes A's output and follows it.
 10. **Every phase green?** §Gates per phase, and "the bytes do not move" is
     the judge of the four phases that split the compiler.
 11. **A stranger could implement it?** The split is a large mechanical move
