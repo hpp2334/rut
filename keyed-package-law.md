@@ -912,7 +912,9 @@ K9 now has **two crossing operations and three read doors**:
 
 `place_decl` handles a declared type key: if the owner has a concrete
 `TypeEntry` for the key, re-lay its kind by placing each embedded type key
-(and iface key); otherwise substitute the owner's type template
+(and iface key); otherwise substitute the owner's type template — every field
+`TypeKey` **and** every `FieldDefaultIr.ir` via `TypedIr::substitute` against
+the struct's `GenericParamKey` list and the concrete `type_args`
 (`DeclEntry::Struct.fields` / `Enum`/`Interface` signatures as `TypeKey`
 expressions) at `type_args`, apply `Linkage::Intrinsic`'s hidden field and
 intrinsic mark (`pkg/resolve/inst.rs:454-456`), lay the `impls`/`requires`
@@ -2184,7 +2186,7 @@ pub(crate) struct TypedIr {
 pub(crate) struct Node { pub kind: Kind, pub ty: TypeExpr }
 pub(crate) struct BuiltinOp { pub symbol: IdentId }
 // graph/program.rs: pub(crate) struct CollectedPkg<'a> { pub pkg: &'a Pkg, pub deps: Vec<usize>, pub imports: Option<ImportIndex> }
-pub(crate) fn shape_of(tpl: &Template, type_args: &[TypeKey]) -> FuncShape;
+pub(crate) fn shape_of(tpl: &Template, type_args: &[TypeKey]) -> FuncShape; // uses tpl.name; no reverse interner read
 pub(crate) enum CallTarget {
     Free { decl: NodeKey, type_args: Vec<TypeKey> }, Method(MemberKey),
     FnValue { callee: IrNode, fn_ty: TypeKey }, Builtin(BuiltinOp),
@@ -2297,7 +2299,8 @@ pub(crate) struct Specialization { pub generic: NodeKey, pub type_args: Vec<Type
 #[derive(Clone, PartialEq, Eq, Hash, Debug)]
 pub(crate) enum ConstKey { Module(NodeKey), Value(ConstValue) }
 pub(crate) struct PoolConst { pub key: ConstKey, pub value: ConstValue } // vector index is LocalConst
-pub(crate) struct Template { pub decl: NodeKey, pub params: Vec<GenericParamKey>, pub ir: TypedIr }
+pub(crate) struct Template { pub decl: NodeKey, pub name: Name, pub params: Vec<GenericParamKey>, pub ir: TypedIr }
+// `name` is the resolved declaration Name captured at typecheck (no reverse interner read); shape_of uses it
 
 pub(crate) struct AsyncRowEntry {
     pub kind: AsyncKind, pub keys: Vec<LocalTy>, pub frame: LocalTy, pub ckpt: LocalTy, pub fut: LocalTy,
@@ -2317,8 +2320,9 @@ pub(crate) struct HostRowRecord {
 // `decl` records the declaring NodeKey for a host row whose body key is a HostFamily (the four
 // declared __*_yield rows): a direct call/import of that declaration resolves to `key`, not to a
 // second BodyKey::Node body.
-pub(crate) struct NativeEntry { pub id: NativeId, pub host: Box<str>, pub params: Vec<TypeKey>, pub ret: TypeKey }
+pub(crate) struct NativeEntry { pub id: NativeId, pub host: Box<str>, pub params: Vec<TypeKey>, pub ret: TypeKey, pub shape: NativeShape }
 pub(crate) struct NativeTable { pub entries: Vec<NativeEntry> } // compiler-global; NativeTable::get() -> &'static NativeTable, indexed by NativeId
+pub(crate) enum NativeShape { SlotHost, Mint, MintFromArg, SlotDowncast }
 
 pub(crate) struct PkgCompiledData {
     pub spec: Spec,
