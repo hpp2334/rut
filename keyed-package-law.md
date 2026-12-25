@@ -326,7 +326,7 @@ family: HostAsync(part) }`; its frame row is the deterministic
 `TypeKey::Engine(EngineKey::HostFrame { of: called_row, type_args })`, so
 two consumers share both the frame row and the `Wrap` body safely. An
 engine yield pair is `HostFamily { of: called_raw_row, type_args, family:
-EngineYield(part) }`; the four declared `__*_yield` rows in `futures` stay as `export host function` declarations (the std surface does not move); `host::lay` gives their thunk bodies the key `HostFamily { of: raw_row, type_args, family: EngineYield(Thunk) }` and records their `HostRowRecord` with that `BodyKey`, so a declared yield row and the engine mint share one key. A declared bodyless `intrinsic function` in `builtin` is `BodyKey::Node`; only host-backed rows (`reflect_*`, present in the VM host registry) get `FuncCode { host: Some("builtin::<name>") }` from `host::lay`; inline-lowered codec/panic rows (`panic`, `encode_utf8`, `decode_utf8`, `decode_utf8_lossy`) get no host string (their lowering emits the inline intrinsic / bodiless stub), so no missing host binds at boot; only a compiler-intrinsic table entry is
+EngineYield(part) }`; the four declared `__*_yield` rows in `futures` stay as `export host function` declarations (the std surface does not move); `host::lay` pairs each declared `__*_yield` row with its raw row by the declared `_yield` suffix at compile time and gives its thunk body the key `HostFamily { of: raw_row, type_args: [], family: EngineYield(Thunk) }` and records their `HostRowRecord` with that `BodyKey`, so a declared yield row and the engine mint share one key. A declared bodyless `intrinsic function` in `builtin` is `BodyKey::Node`; only host-backed rows (`reflect_*`, present in the VM host registry) get `FuncCode { host: Some("builtin::<name>") }` from `host::lay`; inline-lowered codec/panic rows (`panic`, `encode_utf8`, `decode_utf8`, `decode_utf8_lossy`) get no host string (their lowering emits the inline intrinsic / bodiless stub), so no missing host binds at boot; only a compiler-intrinsic table entry is
 `BodyKey::EngineNative(NativeId)`, with a `NativeEntry { id, host, params, ret, shape }`
 entry in the compiler table (no package declares it).
 
@@ -2431,6 +2431,7 @@ pub(crate) fn body(ctx: &mut PlaceCtx<'_>, ir: &TypedIr, shape: FuncShape) -> Tc
 
 // crates/rut-compiler/src/pkg/templates.rs — templates (Phase 6, before bodies)
 pub(crate) fn typecheck(ctx: &mut PlaceCtx<'_>) -> TcResult<Vec<Template>>;
+// typecheck::own(ctx) records every own body root's TypedIr into ctx.build.put_body_ir; no field defaults (those are field_defaults::typecheck)
     // records the transitive closure of every template the package can specialize (own + exported)
 pub(crate) fn specialize(ctx: &mut PlaceCtx<'_>, tpl: &Template, type_args: &[TypeKey],
                          at: ModuleFileSpan) -> TcResult<LocalBody>;
@@ -2472,7 +2473,7 @@ impl Build<'_> {
     pub(crate) fn over(pkg: &Pkg) -> Build<'_>;
     pub(crate) fn body_slot(&mut self, key: BodyKey) -> u32;
     pub(crate) fn define_body(&mut self, key: BodyKey, code: FuncCode) -> u32;
-    pub(crate) fn err(&mut self, owner: Spec, at: ModuleFileSpan, msg: impl Into<String>);
+    pub(crate) fn err(&mut self, pkg: Spec, module_name: Box<str>, at: ModuleFileSpan, msg: impl Into<String>);
     pub(crate) fn take_diags(&mut self) -> Vec<OwnedDiag>;
     pub(crate) fn record_offers(&mut self, offers: Vec<(Name, u32)>);
     pub(crate) fn offers_table(&self) -> Vec<(Name, u32)>;
