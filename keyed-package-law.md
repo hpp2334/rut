@@ -1,15 +1,14 @@
 # The keyed-package law — a package compiles alone into keyed data (local ids over keys), generics cross as typed IR, and the Linker alone mints program ids
 
-A proposal. At plan time `main` is `0ab879b3` (tree clean). **The base is
-`main` plus the file-is-the-module law landed** — the branch
-`origin/batch-plan-impl/the-file-is-the-module` (tip `7d4c6c5a`, based on
-`4e9645d9`; it does not yet contain `0ab879b3`). Every line number is at
-`0ab879b3`, read this session — directly, or through seven read-only
-survey passes whose load-bearing citations are folded into §Ground truth
-and §Measured facts; Phase 0 re-reads them on the real base. Names of the
-import vocabulary are the landed spelling, cited from the landing plan
-(`~/.opencode/plan/the-file-is-the-module.md`, `fim:LINE`) or the branch tip
-(`@fim`). Nothing was committed for this plan beyond this file.
+A proposal, rebased onto `main` at `2e2a7317` — the commit that landed the
+file-is-the-module law. Every line number was read at `0ab879b3`, the commit
+before the landing: directly, or through seven read-only survey passes whose
+load-bearing citations are folded into §Ground truth and §Measured facts. The
+landing renamed the import vocabulary (`use` → `import`, `graph/uses.rs` →
+`graph/imports.rs`, `PackageTable::resolve_use` → `resolve_dep`) and moved
+lines under `graph/`, `session/`, `mods/` and `pkg/`, so **Phase 0 re-reads
+every citation on `2e2a7317`** — it is unblocked and still the first act.
+Names of the import vocabulary are spelled as landed. Nothing was committed for this plan beyond this file.
 
 **Locked decisions** (the author's, answered this session):
 
@@ -19,7 +18,7 @@ import vocabulary are the landed spelling, cited from the landing plan
 | how the consumer gets the body | the owner's data carries the generic as **typed IR**; the link phase reads **no source and no AST** |
 | where code shape is decided | **S — in the compile.** Concrete bodies are lowered inside their package's compile and stored as code over the package's own tables; a consumer lowers its specialization the same way; the Linker only renumbers |
 | ids inside `PkgCompiledData` | **local ids**, each referencing a **key stored once** in a table |
-| file import cycles | **rejected** (reverses the landing plan's law L5) |
+| file import cycles | **rejected** — the landed law already refuses them (G7); this plan leaves that as it landed |
 | what "serializable" means | **self-contained data**; interned names may stay session-global `IdentId`s |
 | PkgGraph edges | **manifest-driven**: every `deps` row is an edge, every declared dependency is a node |
 
@@ -546,13 +545,12 @@ proof covers all five.
 
 ### The graphs
 
-**The module graph is a DAG.** The loader's walk keeps a visiting stack; a
-back edge is a refusal at the specifier's span. Rows stay key-sorted. The
-graph is verified, not ordered: parsing never reads another file, and a
-package declares every file's names before any body is typechecked. The
-`(spec, module path) → (Spec, ModuleId)` door exists:
-`ModuleEdges::resolve` (`mods/mod.rs:159` @fim) yields the stem and
-`ModuleTree::row_of_key` (`module_tree.rs:195` @fim) the row.
+**The module graph is a DAG — the landed law, untouched.**
+`ModuleEdges::resolve_graph` reports a back edge as `SpecEdge::Cycle`
+(`mods/edges.rs:129`) and the recording door refuses it (G7, `:392`). This
+plan changes nothing there. Rows stay key-sorted. The `(spec, module path) →
+(Spec, ModuleId)` door exists: `ModuleEdges::resolve` yields the stem and
+`ModuleTree::row_of_key` the row.
 
 **The PkgGraph is the manifests'.** From the root, every `deps` row (and
 the root's `dev-deps`) is an edge to the package that answers that name;
@@ -953,7 +951,7 @@ The VM boots this exactly as it boots a program today.
 
 | id | site | text |
 |---|---|---|
-| C1 | the loader's walk, a back edge | ``cyclic import — `{file}` imports itself through {through}`` (`through` = records joined ` -> `, closing on `{file}`) |
+| C1 | the landed law, untouched | ``cyclic import: `{file}` is already being resolved`` (G7, `mods/edges.rs:392`) |
 | C2 | `PkgGraph::of_manifests`, an unresolvable row | `` `{consumer}` declares dependency `{name}` — nothing loaded answers it ``; the existing `ResolveError` rows for an ambiguous name (`session/error.rs:49-115`) |
 | C3 | `PkgGraph::of_manifests`, a package cycle | ``cyclic import: `{dep}` is already being compiled`` (today's text, `graph/program.rs:244-250`; now unpositioned) |
 | L1 | the Linker, a `Foreign` entry no package has compiled | ``nothing defines `{owner}`'s `{decl}` — its body compiled nowhere`` |
@@ -987,8 +985,8 @@ owner's span — exactly where it is recorded today.
    `a_specialized_body_equals_the_directly_compiled_one` (the frozen
    digests over every generic fixture), `a_broken_exported_generic_is_refused_by_its_owner_with_no_consumer`,
    `a_lambda_inside_a_generic_specializes_per_enclosing_substitution`.
-7. `crates/rut-driver/tests/specifiers.rs`: "an import cycle between two
-   files compiles" is replaced by `an_import_cycle_between_files_refuses`.
+7. The module graph law is untouched: `crates/rut-driver/tests/specifiers.rs`
+   passes as landed.
 8. Every digest in `crates/rut-driver/tests/compile_bytes.rs` is unchanged
    through Phase 4; from Phase 5 on it is re-pinned only where a phase's
    declared delta moves it, and the delta is written beside it.
@@ -1049,7 +1047,8 @@ carried row, no re-spelled id, no second table of a dependency's types.
 `IdentId`s with their `Name.text` sidecars.
 
 **K11 — The module graph is a DAG; rows stay key-sorted.** An import cycle
-between files is the refusal C1. The graph is verified, not ordered.
+between files is refused by the landed law (G7); this plan leaves it as it
+landed. The graph is verified, not ordered.
 
 **K12 — The PkgGraph is the manifests'.** Every `deps` row (and the root's
 `dev-deps`) is an edge. Compilation is no longer use-driven.
@@ -1111,10 +1110,10 @@ second body.
 | keys | `InPkg<T>`, `InstKey` (→ `BodyKey`), the `InPkg<AnyHandle>`-keyed maps on `Types` |
 | exports | `ModuleExports`, `ExportedFn`, `ExportedConst`, `ExportedType`, `ExportedIface`, `ExportedInherent`, `ExportedMethod`, `ExportedGenericFn`; `pkg/exports.rs`'s `snapshot` position; `ProgramOutput.exports` |
 | type asks | `Emitter::instantiate` and the two `ask_ty` sites; the carried-row placement in `pkg/bind.rs` |
-| graph | the import-site/site-less collection split in `ProgramGraph::collect`; the cycle-tolerant file walk in `mods/edges.rs` |
+| graph | the import-site/site-less collection split in `ProgramGraph::collect` |
 | origins | `Inst.iface_origins`; the call site's origin minting (`pkg/body/call/free.rs:249-270`, `call/inline.rs:325-331`, `call/path.rs:311`); the per-parameter origin binding at a body's start (`pkg/body/compile.rs:338-341`); the call-site-shaped skip in `roots::private` (`pkg/roots.rs:173-186`); the inliner's refusal of interface-typed callees (`pkg/body/call/inline.rs:434-443`). Origin counting on LOCAL bindings stays (`pkg/body/fn_scope.rs:29-34`) |
 | proofs | `unsettled_id` (→ `unsettled_ref`) |
-| tests | `emit_instantiation.rs`'s "beside its owner" order pins; `modules.rs:226`; the landed `specifiers.rs` cycle pin; the nine `compile_bytes` digests (re-pinned from Phase 5 on, each with its declared delta) |
+| tests | `emit_instantiation.rs`'s "beside its owner" order pins; `modules.rs:226`; the nine `compile_bytes` digests (re-pinned from Phase 5 on, each with its declared delta) |
 
 ## Ground truth
 
@@ -1163,12 +1162,13 @@ citation, re-read by Phase 0.
 16. **Collection today.** `graph/program.rs:180-305`: sites, then the
     site-less declared trees, then the prelude; a package cycle is
     `:244-250` and `:286-293`.
-17. **The landed vocabulary.** `ModuleSource { text, file }`
-    (`mods/mod.rs:41-46` @fim), `key_of` (`:141` @fim), `resolve` (`:159`
-    @fim), `row_of_key` (`module_tree.rs:195` @fim), rows sorted by key
-    (`session/load.rs:211` @fim), `Head { Dep, Own, Unresolved }`
-    (`graph/program.rs:90-98` @fim), `graph/imports.rs`. File import cycles
-    are legal there: `fim:472-475`, pinned by `fim:773-774`.
+17. **The landed vocabulary** (cited on `2e2a7317`, the base).
+    `ModuleSource { text, file }` (`mods/mod.rs:42`), `key_of` (`:142`),
+    `resolve` (`:160`), `row_of_key` (`module_tree.rs:195`), rows sorted by
+    key (`session/load.rs:211`), `Head { Dep, Own, Unresolved }`
+    (`graph/program.rs:75`), `graph/imports.rs`. File import cycles
+    are refused there — G7: `SpecEdge::Cycle` (`mods/edges.rs:129`), the message
+    at `:392`, pinned at `crates/rut-driver/tests/specifiers.rs:429-480`.
 18. **The book today.** `docs/src/reference/compiler.md:124-149`
     ("instantiation is emitted beside its owner");
     `compilation-model.md:41-45` ("Compilation is use-driven") and `:59-74`.
@@ -1320,8 +1320,6 @@ impl<'w> Linker<'w> { pub(crate) fn link(graph: &'w ProgramGraph<'w>, root: &Spe
 pub(crate) fn compile_pkgs(table: &PackageTable, root: &Spec, names: &mut Interner) -> GraphOutput;
 impl ProgramGraph { pub(crate) fn of_manifests(table: &PackageTable, root: &Spec) -> Result<ProgramGraph<'_>, Vec<Diag>>; }
 
-// mods/mod.rs — the cycle refusal rides the existing refusal vocabulary
-pub(crate) enum SpecRefused { Bare, Escapes, Ambiguous, NoIndexRut, Missing, Cycle(Vec<String>) }
 
 // crates/rut-ir
 pub(crate) enum Ref<'a> { Fn(&'a mut u32), Slot { iface: &'a mut u32, method: u16 }, Const(&'a mut u32) }
@@ -1365,11 +1363,18 @@ stated there: the results do not move.
 
 ### Phase 0 — Re-cite on the real base (no code moves)
 
-**Precondition.** The file-is-the-module law is on `main` (rebased, merged,
-tree clean). Nothing in this phase touches `crates/`.
+**Precondition — met.** The file-is-the-module law is on `main` as
+`2e2a7317`. Nothing in this phase touches `crates/`.
 
 1. Re-read every `path:line` in §Ground truth and §Measured facts on the
-   real base; turn each `@fim` and `fim:` into a plain citation.
+   real base. **Checked already, at the rebase:** the landing moved the
+   graph — `graph/emit.rs` now has `instantiate` at `:72`, `emit` at `:141`,
+   `compile_body` at `:174`, `compile_body_inner` at `:272`, `compile_all`
+   at `:491`, `finish` at `:572`; `graph/walk.rs` has `gate` at `:73`,
+   `resolve_imports` at `:166`, `label_diags` at `:717`; `mods/collect.rs`
+   (`check_modules`) is gone. Everything under `pkg/body/`, `pkg/state/`,
+   `pkg/resolve/` and `pkg/declare/` is expected to have moved little —
+   confirm, do not assume.
 2. Re-run the counts behind M1 (`is_ref(`, `repr_of(`, `elem_of(`, the
    `arith`/`cmpop`/`bitop`/`wrap_arith` families, `TyKind::` under
    `pkg/body`) and confirm the 128 rows; re-read the sites the landing
@@ -1714,34 +1719,23 @@ Linker mints.
    4, 5 and 7, the stage-capsule list, the package-pipeline law's seam
    sentence, the stage-tree inventory.
 
-### Phase 7 — The two graph laws
+### Phase 7 — The PkgGraph is the manifests'
 
-**Law in this phase:** K11, K12.
+**Law in this phase:** K12. The other graph law — an import cycle between
+files is refused — landed with the file-is-the-module law (G7) and needs no
+work.
 
-**Task A — file import cycles refuse.** Scope:
-`crates/rut-compiler/src/mods/**`, `crates/rut-lsp/src/load/**`, the driver's
-pack and mount lanes where they surface a refusal,
-`docs/src/tutorial/modules.md`, `docs/src/reference/modules-and-visibility.md`.
-
-1. `ModuleEdges::resolve_graph` keeps a visiting stack; a back edge is
-   `SpecEdge::Refused { why: SpecRefused::Cycle(chain) }`; `refusal_msg`
-   gains the C1 sentence.
-2. `crates/rut-driver/tests/specifiers.rs`: the cycle pin flips to
-   `an_import_cycle_between_files_refuses`; `modules.rs:226`'s scenario
-   re-homes on the specifier grammar.
-3. The editor's dep walk shows the C1 hint beside its ambiguity hint.
-
-**Task B — the PkgGraph is the manifests'.** Scope:
+**Task — the PkgGraph is the manifests'.** Scope:
 `crates/rut-compiler/src/graph/program.rs`, the collection half of
 `graph/walk.rs`, `session/mod.rs`'s doc,
 `docs/src/reference/compilation-model.md`.
 
 1. `ProgramGraph::of_manifests` per §Expected behaviour; the
-   import-site/site-less split dies; diagnostics C2 and C3.
+   import-site/site-less collection split dies; diagnostics C2 and C3.
 2. `keyed_link.rs` gains `a_declared_but_unimported_dependency_compiles`;
-   `modules.rs:458` and `dep_dedup.rs` re-pin where they assert an
-   unimported dependency's absence.
-3. `compilation-model.md:41-45` reverses: compilation is manifest-driven.
+   the tests that assert an unimported dependency's absence re-pin.
+3. `compilation-model.md` reverses its use-driven paragraph: compilation is
+   manifest-driven.
 
 **The closing act — this plan is removed.** The author's order: **after the
 last phase, delete this plan.** Once Phase 7's gates are green and its
@@ -1751,7 +1745,7 @@ the law's text lives in `AGENTS.md` (the keyed-package law, the typed-IR
 and lowering rules, the stage-capsule list, the stage-tree inventory) and
 the book (`docs/src/reference/compiler.md`, `compilation-model.md`, the
 modules pages). The plan stays reachable in history
-(`git show 48292d8a:keyed-package-law.md`); no second copy is kept anywhere.
+(`git show 7f56579d:keyed-package-law.md`); no second copy is kept anywhere.
 
 ---
 
@@ -1762,7 +1756,6 @@ At the end of every phase, from the repository root:
 ```sh
 cargo fmt --all --check
 cargo clippy --workspace --all-targets
-cargo clippy --workspace --all-targets --target wasm32-unknown-unknown   # Phase 7 only (the editor's wire)
 RUSTDOCFLAGS="-D warnings" cargo doc --workspace --no-deps
 ```
 
@@ -1777,8 +1770,7 @@ cargo nextest run -p rut-driver --test templates                                
 cargo nextest run -p rut-driver --test one_body                                       # Phase 5 — the results do not move
 cargo nextest run -p rut-driver --test keyed_link                                     # Phase 6
 cargo nextest run -p rut-ir --test type_sites --test surface_audit --test types       # Phase 6
-cargo nextest run -p rut-driver --test specifiers --test modules --test dep_dedup     # Phase 7
-cargo nextest run -p rut-lsp --test walk                                               # Phase 7
+cargo nextest run -p rut-driver --test modules --test dep_dedup                     # Phase 7
 ```
 
 Phase 2 and Phase 3 additionally run the examples' suites and the book
@@ -1789,9 +1781,9 @@ cargo nextest run -p rut-cli --test book_blocks
 cargo nextest run -p todolist -p sort -p digests -p plugin -p todolist-web -p rgh   # the examples
 ```
 
-`mdbook build docs` after any book edit. The wasm release lane
-(`cd integrations/vscode-extension && npm run release -- --dry-run`) in
-Phase 7 only, if the ABI moves.
+`mdbook build docs` after any book edit. No phase moves the lexer, the
+parser, `rut-lsp-wasm` or the grammar, so the wasm release lane is not
+triggered.
 
 ---
 
@@ -1805,6 +1797,8 @@ Phase 7 only, if the ABI moves.
 - **Tree shaking.** Bodies that nothing references ship, as dead private
   functions ship today. The Linker sees every reference, so a later pass can
   drop the unreachable ones (decision 17).
+- **The module graph law.** The landed file-is-the-module law already
+  refuses an import cycle between files (G7); this plan does not touch it.
 - **Separate compilation.** A consumer still reads its dependency's
   declarations through data placed by key; a compiler in which a package
   compiles without its dependencies present is a later plan.
