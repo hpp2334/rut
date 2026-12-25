@@ -642,8 +642,9 @@ and memoized on `(key_of(source), iface, key_of(concrete))`.
 
 - **Interface descriptors are keyed, not owner-local ids.** `IfaceEntry {
   key: IfaceKey, desc: IfaceDescKeys, open: bool }` where `IfaceDescKeys {
-  base: IdentId, args: Vec<TypeKey>, methods: Vec<IfaceMethodKeys> }` and
-  `IfaceMethodKeys { name: Name, params: Vec<TypeKey>, ret: TypeKey }`.
+  base: IfaceBase, args: Vec<TypeKey>, generics: usize, methods: Vec<IfaceMethodKeys> }`
+  and `IfaceMethodKeys { name: Name, takes_self: bool, is_async: bool,
+  params: Vec<TypeKey>, ret: TypeKey }`.
   `IfaceKey::Engine { iface: EngineIface::FutureBase, type_args }` or an open `IfaceKey::Decl` for a generic trait names the
   engine descriptors (`IFACE_DECL_BASE` and `FUTURE_BASE`,
   `pkg/state/mod.rs:52-53`); `TypeKey::IfaceObj(IfaceKey)` names an
@@ -689,7 +690,7 @@ and memoized on `(key_of(source), iface, key_of(concrete))`.
   Option<&IfaceEntry>`, `template(&NodeKey) -> Option<&Template>`,
   `body(&BodyKey) -> Option<LocalBody>`, `surface(ModuleId) -> &[ExportRow]`,
   `module_path(ModuleId) -> &str`, and `registration(&BodyKey) ->
-  Box<str>`. `place`, `member`, `label`, the binder and the Linker use these
+  Option<Box<str>>`. `place`, `member`, `label`, the binder and the Linker use these
   doors; `relay` is not a separate mechanism — `place` reads the owner's
   entry or declaration template directly.
 ### The typed IR
@@ -809,7 +810,7 @@ recorded target plus `CompileInputs::decl_facts(&NodeKey)`:
 
 `DeclFacts { is_async: bool, linkage: Linkage, type_params: usize, params, ret, gated, marker }` (host is `linkage == Linkage::Host`) is a read of
 the owner's data, never a copied row; `decl_facts` searches `deps ∪
-origins`. K9 below records the resulting crossing law.
+closure`. K9 below records the resulting crossing law.
 
 ### Templates — how a generic's body crosses
 
@@ -1071,35 +1072,45 @@ a node: it compiles, its exported bodies ship, and its diagnostics surface.
 only the entry root; `compile_pkgs` passes the root. The task order is the
 manifest topological order.
 
-**Import resolution is a stage.** After collection and before any package
-compile, `resolve_imports` builds each node's `ImportIndex` from the owner
-records' `surfaces`: every import leaf resolves to `ImportTarget::Own {
-target: ModuleId }` or `ImportTarget::Dep { node: usize, module: ModuleId,
-decl: NodeId }` — the owner is identified by the graph node and the module
-row is compared only inside that owner's data (or as the whole `NodeKey`
-`{ pkg, module, node }`), never by comparing bare `ModuleId` numbers across
-packages. Strings are resolved once in the graph; no reader turns a module
-path into a row. The gate collects every parse panel, every unresolved
-import head, every unresolved import leaf and every cycle (including a
-cyclic re-export and a file-cycle import) before that node compiles after its deps compile starts:
-today `resolve_imports` emits G1/G2/G4/G5 and the file-cycle refusal
-(`graph/walk.rs:166-188`, `:239-333`, `:393-421`, `:537-553`), and the
-diagnostics table below carries their rows. The import index, the
-`CompileInputs` lists and the closure are produced from the same
-pass; the closure includes every package a leaf, a namespace target or a
-template key names (the graph's `bound_dep_origins` closure,
-`graph/emit.rs:425-458`, now recorded on the compiled data's surfaces and
-templates rather than read off `ModuleExports`).
+**Import resolution is a per-node stage.** `resolve_imports` runs for a node
+after all of that node's dependencies have compiled and before the node
+itself compiles. It builds the node's `ImportIndex` from the node's own
+loaded declaration/module trees and each dependency's compiled `surfaces`
+(dependencies compile first in topological order): every import leaf
+resolves to `ImportTarget::Own { target, decl: Option<NodeId>, alias }`,
+`ImportTarget::OwnNamespace { target }` or `ImportTarget::Dep { graph_node,
+module, decl: Option<NodeId>, namespace }`. The owner is identified by the
+graph node and the module row is compared only inside that owner's data (or
+as the whole `NodeKey` `{ pkg, module, node }`), never by comparing bare
+`ModuleId` numbers across packages. Strings are resolved once in the graph;
+no reader turns a module path into a row. The pre-compile gate reads
+manifests and loaded declaration trees only: it collects every parsed/staged
+package's parse panel, every unresolved manifest head (C2), every
+package/file cycle (C1/C3) and every doubled module spelling (I4).
+Import-leaf verdicts (I1/I2/I3) are resolved per node by `resolve_imports`
+from those loaded declarations and dependencies' compiled surfaces; an I2
+capability-gated refusal happens in `bind::deps` from compiled data. A
+cyclic re-export is I3; a file import cycle is C1. Nothing compiles while
+the gate or the node's leaf list has a diagnostic. `resolve_imports` emits
+G1/G2/G4/G5 and the file-cycle refusal (`graph/walk.rs:166-188`, `:239-333`,
+`:393-421`, `:537-553`), and the diagnostics table below carries their rows.
+The import index, the `CompileInputs` lists and the closure are produced
+from that same per-node resolution; the closure includes every package a
+leaf, a namespace target or a template key names (the graph's
+`bound_dep_origins` closure, `graph/emit.rs:425-458`, now recorded on the
+compiled data's surfaces and templates rather than read off
+`ModuleExports`).
 
 **`CompileInputs` is the reference closure.** `deps` is the manifest-declared
 direct set; `closure` is the closure; `imports` is the resolved index.
 `BoundDep` keeps `node: usize` (the import leaves match it) and `origin:
 Spec` and `kind: DepKind` beside the data reference:
-`BoundDep { node, origin, kind, data: &PkgCompiledData }`. (The old draft
+`BoundDep { graph_node, pkg, kind, data: &PkgCompiledData }`. (The old draft
 dropped `closure`, `graph_node` and `pkg`, which broke every transitive owner
-and every re-export leaf.) `CompileInputs::declared(name)` searches `deps`
-only for declared-name binding and capability gates; `owner_of`,
-`template_of`, `decl_facts`, `registration` search `deps ∪ closure`.
+and every re-export leaf.) Declared-name binding searches `deps` only;
+capability checks read the consumer manifest; data lookups (`owner_of`,
+`template_of`, `decl_facts`, `registration`, `body_key_of`) search
+`deps ∪ closure`.
 This is still a compile's only view of another package; K1 and K12 are
 updated together.
 ### Walkthrough — the example from source to program
@@ -1179,12 +1190,7 @@ node 2  app       deps: builtin, greet
 
 #### Step 3 — the gate and import resolution
 
-`resolve_imports` runs **per node, from its dependencies’ compiled data after they compiled and before that node compiles**: it reads each owner's `surfaces` (from a node's compiled data — or
-from the loaded package's declarations during the pre-compile gate) and
-answers every leaf as `ImportTarget::Own` or `ImportTarget::Dep { graph_node,
-module, decl }`. The gate reads manifests and loaded declarations only: it reports every parsed/staged package's parse errors, every unresolved manifest head (C2), every package/file cycle (C3/C1) and every doubled module spelling (I4). Import-leaf verdicts (I1/I2/I3) are resolved per node from loaded declaration/module trees after dependencies compile; compiled surfaces are never read at gate time; I2 capability gated refusals happen later in bind::deps from compiled data. Nothing compiles while the gate or the node's leaf list has a diagnostic. A cyclic re-export is an I3; a file
-import cycle is C1; a package named both `x.rut` and `x/index.rut` is I4
-that names both module paths, not a panic.
+`resolve_imports` runs **per node, after all of its dependencies have compiled and before that node compiles**: it reads the node's own loaded declaration/module trees and each dependency's compiled `surfaces` (dependencies compile first in topological order) and answers every leaf as `ImportTarget::Own { target, decl: Option<NodeId>, alias }`, `ImportTarget::OwnNamespace { target }` or `ImportTarget::Dep { graph_node, module, decl: Option<NodeId>, namespace }`. The pre-compile gate reads manifests and loaded declaration trees only: it reports every parsed/staged package's parse errors, every unresolved manifest head (C2), every package/file cycle (C3/C1) and every doubled module spelling (I4). Import-leaf verdicts (I1/I2/I3) are resolved per node by `resolve_imports`; compiled surfaces are never read at gate time; I2 capability-gated refusals happen in bind::deps from compiled data. Nothing compiles while the gate or the node's leaf list has a diagnostic. A cyclic re-export is an I3; a file import cycle is C1; a package named both `x.rut` and `x/index.rut` is I4 that names both module paths, not a panic.
 
 #### Step 4 — one package's compile
 
@@ -1742,7 +1748,7 @@ backward-compatibility paths: a deleted type, function, field or spelling is
 removed outright in the phase that lands its replacement, with no alias, no
 re-export, no `#[deprecated]` shim, no dual pipeline and no retired-spelling
 registry; the plan's own `RETIRED_SPELLINGS`/`RETIRED_PHRASES` gate lists are
-dropped in the keyed-compiler phase.
+dropped in Phase 3.
 
 | area | what dies |
 |---|---|
@@ -1758,7 +1764,7 @@ dropped in the keyed-compiler phase.
 | origins | `Inst.iface_origins`; the call site's origin minting (`pkg/body/call/free.rs:249-270`, `call/inline.rs:325-331`, `call/free.rs:394-418`); the per-parameter origin binding at a body's start (`pkg/body/compile.rs:338-341`); the call-site-shaped skip in `roots::private` (`pkg/roots.rs:173-186`); the inliner's refusal of interface-typed callees (`pkg/body/call/inline.rs:434-443`). Origin counting on LOCAL bindings stays (`pkg/body/fn_scope.rs:29-34`) |
 | proofs | `unsettled_id` (→ `unsettled_ref`) |
 | type rows (K18) | `RutType.inst` and `types::Inst` (`crates/rut-ir/src/types/kind.rs:128-136`); the `inst` arm of `RutType::for_each_type_id` (`crates/rut-ir/src/program/walk.rs:104-109`); `TypeTable::intern`'s scan on `(name.id, inst, kind)` (`crates/rut-ir/src/types/table.rs:103-110`); the seven label renders where the row is made (`pkg/state/composing.rs:111`, `:125`, `:145`, `:158`, `:185`, `:196-214`, `pkg/resolve/inst.rs:386-393`). `TypeEntry.row` never existed; it is deleted from the prose |
-| module tree (Phase 8) | the stored stem (`ModuleTree`'s `Node.key`), `by_key`, `row_of_key` (→ `row_of_stem`), `ModuleEdges::key_of` (→ `name_of`), `ModuleTree::key` and `segments` (→ `name`, `name_segments`, derived), `PkgFiles::key` (→ `name`), the editor's first-wins-by-stem row and its own duplicate count (`own_records` → `own_module_names`); `DepMod.file` → `module_path`; `add_row(file)` → `add_row(module_path)` (all `Stamp.*`/prelude renames are Task B) |
+| module tree (Phase 8) | the stored stem (`ModuleTree`'s `Node.key`), `by_key`, `row_of_key` (→ `row_of_stem`), `ModuleEdges::key_of` (→ `name_of`), `ModuleTree::key` and `segments` (→ `name`, `name_segments`, derived), `PkgFiles::key` (→ `name`), the editor's first-wins-by-stem row and its own duplicate count (`own_records` → `own_module_names`); `DepMod.file` → `module_path`; `add_row(file)` → `add_row(module_path)` (all `Stamp.*`/prelude renames are substep 8b) |
 | the module path's spelling (Phase 8) | `ModuleTree::record` and `Node.record` (→ `module_path`), `ModuleSource.file` (→ `module_path`), the editor's `Stamp.record` and `check.rs`'s `record` (→ `module_path`), `record_of` (→ `module_path_of`); `Stamp.mod_path` (→ `module_name`), `check.rs`'s `mod_path` and `doc_mod_path` (→ `module_name`, `doc_module_name`); the word *record* for a file in the code's comments, `AGENTS.md` and the book. `BoundDep.records`/`ns_module_path`/`fn module_path` are already gone in Phase 6 and are not renamed here |
 | tests | `emit_instantiation.rs`'s "beside its owner" order pins and its `row.inst` read (`:156-166`); `type_sites.rs`'s `inst: Some` row (`:122-131`); `modules.rs:221-225`; the nine `compile_bytes` digests (re-pinned from Phase 5 on, each with its declared delta); the `CompileInputs`/`BoundDep`/`ProgramGraph` signatures in tests |
 
@@ -1778,7 +1784,7 @@ a `BodyLocal`/`Derived` row, whose key cannot derive the whole label and which s
 | 1 | the kept copy of a duplicated body is the earliest node's (K5) |
 | 2 | `NodeId` is `{ kind, idx }` — the node's address, the pair `InPkg<Handle>` carries once it names more than one node kind (`AnyHandle`, `crates/rut-ast/src/ast/handle.rs:199-202`); one arena per kind, so an index alone collides |
 | 3 | program function order = packages in topological order × local body order, duplicates skipped; local body order is reservation order (`body_slot`) |
-| 4 | the export snapshot's **read** half moves to the end of the schedule; its **mint** half (`exports::mint_rows`, returning `MintRows`) and the two root bands keep today's positions, so each package's body order is unchanged: `host::lay` → `bind::deps`/`must_bind` → `declare::all` → `field_defaults::typecheck` → `templates::typecheck` → published `bodies::run` → `drain` → `build_vtables` (pass 1) → `disposal_impls` → `record_offers` → `mint_rows` → private `bodies::run` → `build_vtables` (pass 2) → `closed_unions` + `mono::drain` → `data::snapshot` |
+| 4 | the export snapshot's **read** half moves to the end of the schedule; its **mint** half (`exports::mint_rows`, returning `MintRows`) and the two root bands keep today's positions, so each package's body order is unchanged: `host::lay` → `bind::deps`/`must_bind` → `declare::all` → `field_defaults::typecheck` → `templates::typecheck` → `typecheck::own` → published `bodies::run` → `drain` → `build_vtables` (pass 1) → `disposal_impls` → `record_offers` → `mint_rows` → private `bodies::run` → `build_vtables` (pass 2) → `closed_unions` + `mono::drain` → `data::snapshot` |
 | 5 | module rows keep today's order — the root first, then by the module's name — so no `ModuleId` moves (K11) |
 | 6 | a template carries owner-resolved `pos` and owner `ModuleFileSpan`s; `Code::finish` does not resolve a foreign template's spans through the consumer's files; a specialized body's `FuncCode.spans` is owner-qualified or `NONE`, and `OwnedDiag` carries the owner `Spec` for rendering |
 | 7 | the name table stays a parameter of the doors that intern |
@@ -1797,7 +1803,7 @@ a `BodyLocal`/`Derived` row, whose key cannot derive the whole label and which s
 | 20 | host keying: a declared host row's thunk is `BodyKey::Node` (its node) — except the four declared `__*_yield` rows, whose thunk keys are `HostFamily { of: raw_row, type_args, family: EngineYield(Thunk) }`; a host-async family is `HostFamily { of: the called row, type_args, family: HostAsync(part) }`; an engine yield pair is `HostFamily { of: the called row, type_args, family: EngineYield(part) }` (never a string-derived sibling `Decl`); a declared bodyless `intrinsic function` is `Node`; only a compiler-intrinsic table entry is `EngineNative(NativeId)`. The registration string is rendered onto `FuncCode.host` by `registration`; the embedder's spelling `pkg::net::connect` does not move |
 | 21 | the compiled data's export surface is `surfaces: Vec<ModuleSurface>` (`ExportRow { name, vis, target: ExportTarget::{Decl(NodeKey), Namespace(ModuleRef)}, gated, crossable }`); re-export aliases, namespace rows, edge visibility and `gated` live there; `decls` holds own declarations only |
 | 22 | declaration records carry what the binder/member door read: `gated`, `linkage` on type decls, `impls` and visibility-filtered `crossable_impls`, methods as `DeclSpec::Method` rows with `vis`/`marker`/generics/params/ret/requires, aliases as `DeclSpec::Alias { target }` (transparent, no type row of their own), consts as `DeclSpec::Const { ty, value: ConstValue }` (all value shapes; the current f64-literal-only crossing rule is kept and recorded in `crossable`) |
-| 23 | `CompileInputs { deps, closure, imports }`: `deps` = declared direct deps, `closure` = the reference closure (re-export/namespace/template/placed-key owners), `imports` = resolved index; `BoundDep { graph_node, pkg, kind, data }`; `owner_of`/`template_of`/`decl_facts`/`registration` search `deps ∪ closure`; declared-name binding and capability gates read the consumer manifest and declared-name binding uses `deps` only; the compile's only view is still `CompileInputs` |
+| 23 | `CompileInputs { deps, closure, imports }`: `deps` = declared direct deps, `closure` = the reference closure (re-export/namespace/template/placed-key owners), `imports` = resolved index; `BoundDep { graph_node, pkg, kind, data }`; `owner_of`/`template_of`/`decl_facts`/`registration` search `deps ∪ closure`; declared-name binding uses `deps` only; capability checks read the consumer manifest; data lookups use `deps ∪ closure`; the compile's only view is still `CompileInputs` |
 | 24 | every compile diagnostic is `OwnedDiag { pkg, module_name, diag }`; `compile_pkgs` labels it with `DiagLabels` (from `PackageTable::label`); a template-lowering diagnostic is owned by the template's package and rendered with its label/module name; `Linker::link` takes `DiagLabels`; `Program.name` is the root label; `ProgramGraph::of_manifests` takes a roots slice and `check_program` gates every loaded root |
 | 25 | the Linker assigns program ids for types, interfaces, consts and bodies in that order before laying any row or descriptor; interface descriptors are built from keys; slots are package-local ordinals mapped by a per-package `Numbering.slots` to final slots assigned by final topological iface order; `DispatchRows` merge/dedup by key, first writer wins, conflicting filler rejected by key equality (no diagnostic), every final type gets a `None` default row; `Program::finish` owns D19 |
 | 26 | `Template { decl: NodeKey, name: Name, params: Vec<GenericParamKey>, ir: TypedIr }`; `TypedIr::substitute` matches exact `(owner, param)` pairs; a specialization cycle is caught by an in-progress stack keyed by active declaration `NodeKey`, memoized in `specializations`; template `templates` is the transitive closure of exported templates ∪ own-reachable generic roots |
@@ -2504,7 +2510,7 @@ pub(crate) fn compile<'g>(pkg: &Pkg, inputs: CompileInputs<'g>, names: &mut Inte
 fn run(names: &mut Interner, inputs: &CompileInputs<'_>, scope: &mut PkgScope<'_>,
        types: &mut Types, build: &mut Build<'_>) -> TcResult<RunOut>;
 // stages in this order (phase 6): host::lay -> bind::deps -> bind::must_bind -> declare::all ->
-// field_defaults::typecheck -> templates::typecheck (records all own/exported template closure) -> bodies::run(published) ->
+// field_defaults::typecheck -> templates::typecheck (records all own/exported template closure) -> typecheck::own -> bodies::run(published) ->
 // mono::drain -> mono::build_vtables(1) -> mono::disposal_impls -> build.record_offers ->
 // exports::mint_rows -> bodies::run(private) -> mono::build_vtables(2) -> closed_unions (enqueues,
 // then mono::drain/lower); run answers RunOut; compile calls data::snapshot(pkg, SnapshotInputs { .. })
@@ -2573,6 +2579,7 @@ impl<'g> CompileInputs<'g> {
     pub(crate) fn decl_facts(&self, decl: &NodeKey) -> Option<DeclFacts>;
     pub(crate) fn registration(&self, key: &BodyKey) -> Option<Box<str>>;
     pub(crate) fn field_default(&self, decl: &NodeKey, type_args: &[TypeKey], field: IdentId) -> Option<FieldDefaultIr>;
+    pub(crate) fn body_key_of(&self, decl: &NodeKey) -> Option<BodyKey>;
 }
 // graph/imports.rs — resolved per node after its dependencies compiled
 pub(crate) struct ImportIndex { /* Vec<ImportLeaf> + queries */ }
@@ -2659,8 +2666,9 @@ table, and no section restates it differently:
 | `exports::mint_rows` | pkg, names, inputs, scope, types, build | `MintRows` | `snapshot` |
 | `bodies::run(private)` | scope, names, inputs, types, build, roots::private | private code | `build_vtables` (pass 2) |
 | `mono::build_vtables` (pass 2) | same | settled vtables | snapshot |
-| `closed_unions` (after `build_vtables` pass 2) | `PlaceCtx` | queued specializations | `mono::drain`/lower → `snapshot` |
-| `data::snapshot` | pkg, scope, types, build, minted, bound, hosts, templates | `PkgCompiledData` | graph / Linker |
+| `closed_unions` (after `build_vtables` pass 2) | `PlaceCtx` | queued specializations | `mono::drain` (second) |
+| `mono::drain` (second, after `closed_unions`) | same | queued specializations lowered | `data::snapshot` |
+| `data::snapshot` | `SnapshotInputs`: pkg, scope, types, build, minted, bound, hosts, templates, specializations, field_defaults, bodies, consts, inputs | `PkgCompiledData` | graph / Linker |
 
 `stop_on_diags(build)` runs after each fallible stage; a diagnostic list
 stops the schedule. `exports::finish` and the `exports::snapshot` that
@@ -2922,7 +2930,7 @@ that compiles that body and names the site. Run `rut-driver`,
 unchanged. The phase is one deliverable; the shadow cannot pass before the
 lowering exists.
 
-**Gates moved with this phase:** `stage_tree_gate` (`PKG_DIRS` gains `lower`), `public_face` (new internal files), `body_home_gate`/`capsule_gate` for the new lower files, and `word_gate.rs` (its `CLOSURE_HOMES`/closure restriction and `RETIRED`/retired lists are deleted here, not extended).
+**Gates moved with this phase:** `stage_tree_gate` (`PKG_DIRS` gains `lower`, and its `RETIRED_SPELLINGS`/`RETIRED_PHRASES` retired-word lists are deleted here), `public_face` (new internal files), `body_home_gate`/`capsule_gate` for the new lower files, and `word_gate.rs` (its `CLOSURE_HOMES`/closure restriction and retired lists are deleted here, not extended). No later phase re-deletes these lists; later phases keep the gates' active invariants only.
 
 ### Phase 4 — Flip: the walk stops emitting (the bytes do not move)
 
@@ -3235,15 +3243,20 @@ file-import-cycle law stays landed (G7).
    import-site/site-less `collect_pkg` split dies. `check_program` passes
    every loaded package's `Spec` as roots (the session's loaded set), not
    only the entry root.
-2. `resolve_imports` is an explicit stage after collection and before the
-   first compile: build `ImportIndex` from owner surfaces (or the loaded
-   declarations at gate time), resolve each leaf once to `ImportTarget::Own
-   { target }` / `Dep { node, module, decl }`; `binding_sites` matches
+2. `resolve_imports` is an explicit per-node stage after collection and
+   after a node's dependencies have compiled: build that node's
+   `ImportIndex` from the node's own loaded declaration/module trees and
+   its dependencies' compiled `surfaces`, resolve each leaf once to
+   `ImportTarget::Own { target, decl: Option<NodeId>, alias }`,
+   `OwnNamespace { target }` or `Dep { graph_node, module,
+   decl: Option<NodeId>, namespace }`; `binding_sites` matches
    `BoundDep.graph_node` and the owner module inside that dep's data, never a
-   bare `ModuleId` across packages. The gate collects every parse panel,
-   unresolved head (C2), unresolved leaf (I1/I2), cyclic re-export (I3)
-   and file-cycle import (C1) together; `CollectedPkg` carries `pkg, deps,
-   imports`; the import resolution diagnostics are in the table.
+   bare `ModuleId` across packages. The pre-compile gate collects every
+   parse panel, unresolved manifest head (C2), package/file cycle (C1/C3)
+   and doubled module spelling (I4); `resolve_imports` collects unresolved
+   leaf (I1), cyclic re-export (I3), and capability-gated refusal (I2) is in
+   `bind::deps`; `CollectedPkg` carries `pkg, deps, imports`; the import
+   resolution diagnostics are in the table.
 3. `keyed_link.rs` gains    `a_declared_unimported_dependency_with_a_broken_file_is_a_gate_error` (parsed only
    when its file is loaded/needed; a declared-but-unimported dep compiles),
    and the re-export origin/generic-through-mid tests; tests asserting an
@@ -3258,7 +3271,7 @@ nine digests unchanged; `keyed_law` contract checks pass; every gate green.
 
 ### Phase 8 — The module tree is keyed by its file (the bytes do not move)
 
-**Task order.** The compiler/tree/loader, editor and docs edits land in one gate boundary (8a, 8b): B compiles against A's new API; C (docs/AGENTS) follows; no task consumes a sibling's mid-flight output.
+**One task deliverable (ordered substeps 8a → 8b → 8c).** The compiler/tree/loader, editor and docs edits are one task in one gate boundary, edited in this order: 8a compiler/tree/loader, 8b editor, 8c docs/AGENTS. No parallel sibling consumes a mid-flight API; the gate is green at the end of the task.
 
 **Law in this phase:** K11 and K15's spelling. A module is its file; the
 file's path is the **module path**, the stem is a name. This phase does not
@@ -3290,6 +3303,7 @@ pub struct ModuleTree {
 }
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct DoubledSpelling { pub name: Box<str>, pub first: ModuleId, pub second: ModuleId }
+// crates/rut-compiler/src/lib.rs re-exports `DoubledSpelling` on the root face (public_face 33 -> 34)
 impl ModuleTreeBuilder {
     /// THE row door: lay `module_path`'s row, keyed by its module path; a file already laid answers its row
     pub fn add_row(&mut self, module_path: &str) -> ModuleId;
@@ -3330,9 +3344,9 @@ load sorts rows by `name_of(ModuleSource.module_path)` — same order, so no
 | the stem under a "path" word | `fn module_path(scope, m)` (`pkg/exports.rs:999`), `ns_module_path` (`pkg/bind.rs:1181`), `DepMod.file` (`pkg/scope/foreigns.rs:513`), `Stamp.mod_path` (`world/mod.rs:104`) | `fn name_segments(scope, m) -> Vec<String>`, `ns_name_segments` already dead, `DepMod.module_path`, `Stamp.module_name` |
 | the editor | `tree.row_of_key(stem)`, `tree.key(id)`, a stamp's `mod_path` as the row → file door, `Stamp.module` as package, `Stamp::key_of`, `own_records`, prelude `mod_path` | `tree.row_of_stem(stem)`, `tree.name(id)`, the stamp's `module_path`, `Stamp.package`, `Stamp::name_of` (`ModuleEdges::name_of`), `own_module_names`, prelude `module_name` |
 
-**Task A — the tree, the datum's spelling, and the compiler's readers.**
+**Substep 8a — the tree, the datum's spelling, and the compiler's readers.**
 Scope: `crates/rut-compiler/src/{module_tree.rs, mods/**, session/{load,files,mod}.rs, graph/**, host.rs, pkg/**}`,
-`crates/rut-compiler/tests/{module_tree_builder, stage_tree_gate, parsed_once, identity_load}.rs`,
+`crates/rut-compiler/tests/{module_tree_builder, stage_tree_gate, parsed_once, identity_load, public_face}.rs`,
 `crates/rut-driver/{src/builtin.rs, src/pack/walk.rs, src/run/mount.rs,
 tests/**}`, `crates/rut-wasm/src/lib.rs`, `crates/rut-cli/tests/**` — the
 last three for the `ModuleSource` literals and the driver's spellers of the
@@ -3343,11 +3357,11 @@ datum.
    no such door; `row_of_stem` calls `ModuleEdges::probes`; `doubled`
    returned to the load and reported as I4 by the gate, not asserted.
    `ReexportTarget` unchanged (the specifier's normalized stem).
-2. `ModuleSource.file` → `module_path` at its 32 struct literals (5 under
-   `crates/*/src`: `mods/mod.rs:53`, `mods/edges.rs:365`, `rut-driver/src/builtin.rs:147`,
-   `rut-wasm/src/lib.rs:486`, and the editor's `feature/check.rs:387`; 27
-   under `crates/*/tests`) and its three reads (`session/load.rs:211`,
-   `:213`, `:217`).
+2. `ModuleSource.file` → `module_path` at its 31 non-editor struct literals
+   (4 under `crates/*/src`: `mods/mod.rs:53`, `mods/edges.rs:365`,
+   `rut-driver/src/builtin.rs:147`, `rut-wasm/src/lib.rs:486`; 27 under
+   `crates/*/tests`; the editor literal `feature/check.rs:387` is substep
+   8b) and its three reads (`session/load.rs:211`, `:213`, `:217`).
 3. `ModuleEdges::key_of` becomes `name_of` (`mods/mod.rs:142`), same body,
    doc "THE module path → name law". No other bare `key_of` remains under
    `crates/rut-compiler/src` except `Types::key_of` (a type row's key).
@@ -3356,9 +3370,9 @@ datum.
    `PkgFiles::key` → `PkgFiles::name` (`:73-76`).
 5. The rename at the name sites under `graph/`, `host.rs`, `pkg/` and
    `session/`: `.record(` reads (19 today, 18 once `graph/emit.rs` is gone)
-   → `.module_path(`; `DepMod.file` → `module_path`; `Stamp.module` →
-   `Stamp.package`; `Stamp::key_of` → `Stamp::name_of`; the prelude's
-   `mod_path` → `module_name`; `add_row(file)` → `add_row(module_path)`.
+   → `.module_path(`; `DepMod.file` → `module_path`; `add_row(file)` →
+   `add_row(module_path)`. The editor's `Stamp.module`/`Stamp::key_of`/
+   prelude `mod_path` renames are substep 8b.
    Do **not** look for `BoundDep.records`, `ns_module_path`, or
    `fn module_path`: they died in Phase 6.
 6. `session/load.rs:211` sorts by `name_of`; the row assert's words
@@ -3373,20 +3387,21 @@ datum.
    `session/mod.rs`, `session/files.rs`; check that no surviving comment
    spells `.record(` as a module file: the comment sweep is part of this task
    (`rg` the listed files); no retired-phrase gate exists.
-9. `stage_tree_gate.rs` does not grow: this phase deletes `RETIRED_SPELLINGS`,
-   `RETIRED_PHRASES` and any retired-word list (the gate keeps only active
+9. `stage_tree_gate.rs` does not grow: the retired-word lists were deleted in
+   Phase 3; Phase 8 adds only active invariants (the gate keeps only active
    invariants — exact files/dirs, capsules, public face); renamed names have
    no alias. `PKG_FILES`/`STATE_FILES` unchanged unless files move.
    The `ModuleTreeBuilder` tests: `name_is_the_one_module_path_to_name_law`,
    `added_rows_answer_by_module_path` (includes `row_of_stem("layout")`,
    `row_of_stem("layout/grid")`, `row_of_stem("")`), the doubled test
-   (`layout.rut` + `layout/index.rut` → two rows and `doubled() == [{ name:
-   "layout", first: a1, second: a2 }]`, `row_of_stem("layout")` answers a1),
+   (`layout.rut` + `layout/index.rut` → two rows and `doubled() ==
+   &[DoubledSpelling { name: "layout".into(), first: a1, second: a2 }]`,
+   `row_of_stem("layout")` answers a1),
    `:147` reads `tree.name(ns)`; the 27 test literals `ModuleSource { text,
    file }` spell `module_path`; the stem-named tests in `mods.rs` rename
    (`collection_gathers_every_file_with_its_module_name`, etc.).
 
-**Task B — the editor.** Scope: `crates/rut-lsp/src/**`,
+**Substep 8b — the editor.** Scope: `crates/rut-lsp/src/**`,
 `crates/rut-lsp/tests/**`.
 
 1. The eight `row_of_key` sites → `row_of_stem` (`feature/completion/paths.rs:382`,
@@ -3415,7 +3430,7 @@ datum.
    `module_name_stamps_spell_the_tree`, `tests/common/mod.rs:948-952` binds
    `module_name`.
 
-**Task C — the law's text.** Scope: `AGENTS.md`, `docs/src/reference/modules-and-visibility.md`, `docs/src/reference/compiler.md`, `docs/src/reference/compilation-model.md`.
+**Substep 8c — the law's text.** Scope: `AGENTS.md`, `docs/src/reference/modules-and-visibility.md`, `docs/src/reference/compiler.md`, `docs/src/reference/compilation-model.md`.
 
 1. The node law (`:205-208`): a module is a FILE keyed by its module path;
    the stem of that path is its NAME (`ModuleEdges::name_of`), derived when
@@ -3949,12 +3964,11 @@ A key per declaration makes every declared type one row per declaration.
    plus the five open-case user examples (async start wrapper; generic
    struct/method crossing; transitive re-export; host/engine/intrinsic keys;
    interface object/alias and `?T` canonicalization).
-9. **Disjoint parallel tasks?** Each phase has one coherent task deliverable,
-   or disjoint tasks: Phase 8's three tasks own `rut-compiler` + datum
-   literals, `rut-lsp`, and `AGENTS.md`/book, and Task B needs only the
-   door names spelled in the phase. No task consumes a sibling's mid-flight
-   output; where two changes are sequential (Phase 3's lowering and its
-   shadow) they are one task deliverable.
+9. **Disjoint parallel tasks?** Each phase has one coherent task deliverable;
+   Phase 8 is one task deliverable with ordered substeps 8a (compiler/tree/
+   loader), 8b (editor), 8c (docs/AGENTS). No parallel task consumes a
+   sibling's mid-flight output; where two changes are sequential (Phase 3's
+   lowering and its shadow) they are one task deliverable.
 10. **Every phase green?** §Gates per phase, and every gate file tripped by
     a phase is in that phase's scope and gate-edit list: `capsule_gate`/
     `public_face`/`stage_tree_gate`/`capsule_gate` in Phases 1–4, 6, 7 and 8;
