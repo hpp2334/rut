@@ -2277,6 +2277,8 @@ impl TypeExpr {
     /// lowering resolves every node/binding/param/ret TypeExpr BEFORE any D-decision
     pub(crate) fn resolve(&self, ctx: &mut PlaceCtx<'_>) -> Result<TypeKey, PlaceError>;
 }
+impl IfaceExpr { pub(crate) fn resolve(&self, ctx: &mut PlaceCtx<'_>) -> Result<IfaceKey, PlaceError>; }
+impl EngineExpr { pub(crate) fn resolve(&self, ctx: &mut PlaceCtx<'_>) -> Result<EngineKey, PlaceError>; }
 
 // crates/rut-compiler/src/pkg/body/recorder.rs — the Recorder capsule
 pub(crate) struct Recorder { /* ir, the mark stack — private */ }
