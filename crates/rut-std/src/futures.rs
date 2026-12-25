@@ -3,8 +3,8 @@
 //! (the async model: `docs/src/reference/async.md`):
 //!
 //! ```rut
-//! pub host fn __launch(f: opaque);                       // enqueue the frame
-//! pub host fn __abort(f: opaque) -> bool;                // cancel flag + re-enqueue
+//! host fn __launch(f: opaque);                       // enqueue the frame
+//! host fn __abort(f: opaque) -> bool;                // cancel flag + re-enqueue
 //! pub host fn __sleep(ms: u32) -> opaque;                // mint + seal the sleep future
 //! pub host fn __sleep_yield(f: opaque);                  // the sleep future's yield
 //! pub host fn __select2(a: opaque, b: opaque) -> opaque;          // race mint
@@ -16,7 +16,8 @@
 //! pub host fn __completer_yield(f: opaque);                       // cancelled retire
 //! ```
 //!
-//! Declared in `rut/futures`' own module (scope `futures`) as
+//! Declared in `rut/futures`' own module (scope `futures`) — the two
+//! launcher rows file-private (the one-launcher law), the rest
 //! `pub host fn` rows; the same package's typed surface
 //! (`launch_future`, `LaunchedFutureHandle::abort`,
 //! `sleep`) wraps them. Each embedder mounts the modules AND installs these bodies

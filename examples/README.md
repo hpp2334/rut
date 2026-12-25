@@ -1,8 +1,7 @@
 # rut examples — the runnable projects
 
 Six Cargo projects, six workspace members — six runnable end to end
-(five on the console, one in a browser), plus one parse-only corpus
-example:
+(five on the console, one in a browser):
 
 | Project | Run | Demonstrates |
 |---|---|---|
@@ -10,7 +9,6 @@ example:
 | [`01-sort/`](01-sort/) | `cargo run -p sort` | a sorting library behind one dispatcher offer function; `Result` at the boundary, known-input gates |
 | [`02-digest/`](02-digest/) | `cargo run -p digests` | byte-level codecs and hashes (MD5/SHA/base64/CRC/FNV), the host as test oracle |
 | [`03-plugin/`](03-plugin/) | `cargo run -p plugin` | a module directory + [source `.zip`](../docs/src/reference/source-zip.md) chat-moderator plugin; re-entrant `vm.call`, both `opaque` directions; the moderator's muted list is a builtin `[str]`, and the packed source zip carries its own closure |
-| [`04-custom-async/`](04-custom-async/) | parse-only — no runnable harness yet (the disclosed follow-up); the dir carries its `rut.jsonc` for the shape law | a user-written launcher (`launch_custom`) over the CLOSED builtin `Future` struct — launch and cancellation audits. The engine mints every future (`async function`/`async {}`/`sleep`); a user type cannot BE a future. `await` targets engine-woven futures — `select2`/`select_all` are the competition surface (`join` on a launched receipt is compile-gated in this build) |
 | [`05-todolist-web/`](05-todolist-web/) | `cargo test -p todolist-web` + `node tests/e2e-browser.mjs` | the full page app: a todolist with a simulated server (request table + per-kind `tim_after` latency) whose brain is pure rut — ten DOM/timer crossings over web_sys on wasm32, the fake-DOM twin as the cargo gate, a through-the-artifact e2e in node and Firefox headless; the wasm mirror takes the std source zips (`read_srczip` over `include_bytes!` — the keyed table is the VM's primitive `map`, so no host group rides) |
 | [`06-github-viewer-cli/`](06-github-viewer-cli/) | `cargo run -p rgh -- --repo=… --ref=… list` | `rgh` — a GitHub viewer over the jsDelivr CDN whose brain is rut (`src/index.rut`, an ASYNC free function over the redesigned std `rut/http` lane): argv carving, the tree JSON decode, and the human-size formatter run in the VM; `send` resolves at headers, the list drains in one body await, the download walks the byte stream chunk by chunk through the sync `append_file` row; the embedder launches the brain (`boot` + `launch_future`), rides the engine's driving loop to idle, exits with the brain's i32; the offline suite rides the fixture lane keyed on method+URL with virtual-clock chunk arrival; the std closure mounts through the project manifest (`rut.jsonc` — the url carrier), with `http` riding the committed source zip (sha256-pinned) and the generic owners on path rows (the tree checkout is this example's hermetic test input; their zips would serve the shapes the same way — the source compiles the consumer-spelled shapes) |
 
@@ -31,8 +29,7 @@ depot, the gates never touch the network) instead of in-code
 `mount_dir` calls — same host half, new mount lane. `03`'s plugin
 rides no third-party row: its `[str]` and pack closure are its own,
 and its pack lane reads the same primed depot, embedding that closure
-as source inside the plugin's own source zip. `04`'s manifest is the
-shape law alone: parse-only, nothing loads that dir yet.
+as source inside the plugin's own source zip.
 
 Short, self-contained programs — the classics — live in
 [`demo/src/examples/`](../demo/src/examples/): the playground imports

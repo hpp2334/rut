@@ -191,7 +191,7 @@ with heap ceilings and depth limits
 
 - The [tutorial](../tutorial/values-and-variables.md) teaches the
   language hands-on, one concept per chapter.
-- The [examples](../examples/index.md) are seven complete projects you
+- The [examples](../examples/index.md) are six complete projects you
   can run today.
 - [Core concepts](../core-concepts/design-goals.md) explains *why* the
   language is shaped the way it is.

@@ -1,8 +1,10 @@
 // futures/src/index.rut — the standard launcher surface in rut
 // (ruling 8: launch_future / LaunchedFutureHandle / sleep are HOST
 // surface — ordinary code over the closed `Future` struct, mounted by
-// each embedder by choice; users may write their own launchers the
-// same way). The engine rows cross the erasure box (`opaque`);
+// each embedder by choice). The launcher rows are THIS FILE'S OWN (the
+// one-launcher law): a launch is `launch_future`, a cancel is
+// `LaunchedFutureHandle::abort` — no other module spells either.
+// The engine rows cross the erasure box (`opaque`);
 // this package restores the typed arrow: `opaque(f)` seals the frame
 // on the way out, `opaque::downcast<Future<nil>>` recovers the sleep
 // mint on the way in.
@@ -87,9 +89,9 @@ import { Future } from "builtin";
 // source — `opaque` is the honest crossing spelling: a sealed cell the
 // body recovers through the erasure box.
 
-export host function __launch(f: opaque);
+host function __launch(f: opaque);
 
-export host function __abort(f: opaque) -> bool;
+host function __abort(f: opaque) -> bool;
 
 export host function __sleep(ms: u32) -> opaque;
 

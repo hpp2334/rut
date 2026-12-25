@@ -1,8 +1,8 @@
 # 00-todolist — a Rust app that embeds rut
 
-The smallest **runnable** host example: six of the seven `examples/`
-projects run end to end today (`04-custom-async` is the parse-only
-corpus), and this one is the shortest walk through the embed loop.
+The smallest **runnable** host example: all six `examples/` projects
+run end to end today, and this is the shortest walk through the embed
+loop.
 
 The split:
 

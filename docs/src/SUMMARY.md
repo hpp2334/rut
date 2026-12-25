@@ -40,7 +40,6 @@
 - [01 — Sort](examples/01-sort.md)
 - [02 — Digest](examples/02-digest.md)
 - [03 — Plugin](examples/03-plugin.md)
-- [04 — Custom async](examples/04-custom-async.md)
 - [05 — Todolist web](examples/05-todolist-web.md)
 - [06 — GitHub viewer CLI](examples/06-github-viewer-cli.md)
 - [The playground corpus](examples/playground-corpus.md)

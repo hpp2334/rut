@@ -1,7 +1,7 @@
-// the async/await landing: the legality diagnostics and the
-// open-surface story. Every pinned message is the contract; the
-// no-launcher mode proves ruling 8 (users may write their own
-// launchers — the engine knows none of these names).
+// the async/await landing: the legality diagnostics and the launcher
+// law. Every pinned message is the contract. The launcher rows are
+// `futures`' own and the engine knows none of their names — a plain
+// async fn compiles beside the source with no launcher at all.
 
 fn graph_diags(src: &str) -> Vec<rut_ast::lexer::diag::Diag> {
     let program = rut_native::dir_pkgs(
@@ -291,58 +291,53 @@ fn a_dead_pub_async_method_refuses_at_its_declaration() {
     );
 }
 
-// ---- the open surface: users may write their own launchers ----
+// ---- the one-launcher law: `futures`' launcher rows are its own ----
 
+/// The launcher rows do not cross their package: a flat import of
+/// either refuses on the import line with the private-decl message,
+/// and nothing else is reported (the uses bind nothing).
 #[test]
-fn a_user_launcher_over_the_same_future_surface() {
-    // a minimal private launcher, typed by the SAME core surface: the
-    // engine's standard set is untouched, the receipt is a user struct,
-    // and the driving API is the engine half the user's row binds to
-    // the launcher rows spelled inline — the open surface: the engine
-    // knows none of these names, the pkg's own rows are the launcher
-    let engine = rut_driver::Pkg::builder(
-        "my_engine",
-        "export host async function __launch(f: opaque) -> opaque;\n",
-    )
-    .build();
-    let src = r#"
-import { Future } from "builtin";
-import { __launch } from "my_engine";
+fn a_launcher_row_does_not_cross_its_package() {
+    let ds = diags_of(
+        r#"
+import { __launch, __abort } from "futures";
 
-struct MyHandle {
-    f: ?Future<nil>;
-}
-
-function launch(f: Future<nil>) -> MyHandle {
-    __launch(opaque(f));
-    return MyHandle { f: f };
-}
-
-async function tick() -> nil { }
+async function tick() -> nil {}
 
 offer function main() -> nil {
-    launch(tick());
+    let f = tick();
+    __launch(opaque(f));
+    let _ = __abort(opaque(f));
 }
-"#;
-    let compiled = rut_driver::Session::builder()
-        .bundle(
-            rut_driver::Bundle::builder()
-                .pkg(engine)
-                .pkg(
-                    rut_driver::Pkg::builder("app", src)
-                        .manifest(rut_driver::Manifest::lib("app", &["my_engine"]))
-                        .build(),
-                )
-                .root("app")
-                .build(),
-        )
-        .build()
-        .compile()
-        .unwrap();
-    assert!(
-        compiled.graph.diags.is_empty(),
-        "diags: {:?}",
-        compiled.graph.diags
+"#,
+    );
+    assert_eq!(
+        ds,
+        vec![
+            "`__launch` is not exported by `futures` — mark it `export` there",
+            "`__abort` is not exported by `futures` — mark it `export` there",
+        ]
+    );
+}
+
+/// The namespace spelling is refused the same way, at the use line.
+#[test]
+fn a_launcher_row_is_not_reached_through_the_namespace() {
+    let ds = diags_of(
+        r#"
+import * as fut from "futures";
+
+async function tick() -> nil {}
+
+offer function main() -> nil {
+    let f = tick();
+    fut::__launch(opaque(f));
+}
+"#,
+    );
+    assert_eq!(
+        ds,
+        vec!["`fut.__launch` — `__launch` is not exported by `index.rut`"]
     );
 }
 

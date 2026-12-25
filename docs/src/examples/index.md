@@ -2,10 +2,10 @@
 
 The repo ships two kinds of example material. The `examples/` directory
 holds **six runnable Cargo projects** (five console programs and one
-browser page) plus **one parse-only corpus example**. Alongside
-them, `demo/src/examples/` holds the **playground classics** — short,
-self-contained programs the web playground runs in the browser, the
-same programs the repo's gates compile and run in CI.
+browser page). Alongside them, `demo/src/examples/` holds the
+**playground classics** — short, self-contained programs the web
+playground runs in the browser, the same programs the repo's gates
+compile and run in CI.
 Each project has its own page in this chapter; the classics share
 [The playground corpus](playground-corpus.md).
 
@@ -15,7 +15,6 @@ Each project has its own page in this chapter; the classics share
 | [01 — Sort](01-sort.md) | `cargo run -p sort` | five sorting algorithms behind one dispatcher offer function; `when` on strings, the const-binding law, fuel budgets |
 | [02 — Digest](02-digest.md) | `cargo run -p digests` | byte-level codecs and hashes (MD5/SHA/base64/CRC/FNV); the host as an independent test oracle |
 | [03 — Plugin](03-plugin.md) | `cargo run -p plugin` | a package directory + source `.zip` chat-moderator plugin; re-entrant `vm.call`, both `opaque` directions |
-| [04 — Custom async](04-custom-async.md) | parse-only — no runnable harness | a user launcher re-spelled over the closed `Future` surface (no user type can BE a future) with launch and cancellation audits |
 | [05 — Todolist web](05-todolist-web.md) | `cargo test -p todolist-web` + `node tests/e2e-browser.mjs` | a full page app whose brain is a two-package rut project — ten DOM/timer crossings over web_sys on wasm32 |
 | [06 — GitHub viewer CLI](06-github-viewer-cli.md) | `cargo run -p rgh -- --repo=… --ref=… list` | `rgh` — an async rut brain over the std `http` lane; headers-then-stream downloads, fixture-lane tests |
 | [The playground corpus](playground-corpus.md) | `cd demo && npm run smoke` | the classics: runnable programs, compiled and run by two gates |
@@ -63,6 +62,4 @@ New to the language: read [00 — Todolist](00-todolist.md) and
 in small doses. For the web story, [05 — Todolist web](05-todolist-web.md)
 is the centerpiece and [06 — GitHub viewer CLI](06-github-viewer-cli.md)
 is the networking counterpart. [03 — Plugin](03-plugin.md) is the one
-to study for packaging and module loading, and
-[04 — Custom async](04-custom-async.md) for what the future protocol
-looks like from user code.
+to study for packaging and module loading.

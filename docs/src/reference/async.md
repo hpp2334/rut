@@ -105,8 +105,10 @@ Rules:
 ## The standard launcher set
 
 Launchers are **host rows** — ordinary rut code over the closed
-`Future` struct, provided by the `rut/futures` package (users may
-write their own the same way):
+`Future` struct, provided by the `rut/futures` package alone. Its
+`__launch`/`__abort` rows are file-private there: a launch is
+`launch_future(f)`, a cancel is `LaunchedFutureHandle::abort()` — no
+other module spells either:
 
 ```rut
 export function launch_future<T>(f: Future<T>) -> LaunchedFutureHandle<T>;
