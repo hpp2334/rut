@@ -663,7 +663,7 @@ and memoized on `(key_of(source), iface, key_of(concrete))`.
   `type_impls` (`Vec<(LocalTy, LocalIface)>`). The Linker maps each local id
   through the package's numbering, dedups by key (`(final type, final
   iface, slot)` for a vtable fill; `(kind, key args)` for an async row;
-  first writer wins and a conflicting filler is a diagnostic), orders by
+  first writer wins and a conflicting filler is rejected by key equality (no diagnostic row)), orders by
   final package/type/iface order, and materializes every `Program` table
   with default `None` rows for all final types (`Program` fields at
   `crates/rut-ir/src/program/mod.rs:24-58`; the old code grew them in
@@ -1011,13 +1011,13 @@ the `PackageTable` (label rendering needs the session's uniqueness rule,
    writes through the operand it is handed.
 4. **Assemble** `Program`: built rows, descriptors, the sorted union of
    `type_impls`, dispatch tables from `DispatchRows` (mapped, deduped by
-   key, first-writer wins, conflict diagnostic, deterministic order),
+   key, first-writer wins, no diagnostic, deterministic order),
    consts (each kept `PoolConst` maps `ConstValue::Type(key)` through the
    type map to `ConstVal::TypeId`, `Float(bits)` to `F64`, `Str` to `String`;
    indices by canonical `ConstKey`, deterministic order), funcs, offers. Every `Program` table gets a row for every final
    type — `vtables` and `yield_slot` with `None` where no fill exists (the
    VM indexes directly and panics on a hole). `Program.name` is
-   `labels.package_label(root)`.
+   `labels.package_label(root).to_owned()`.
 5. **Prove, then finish.** Every reference resolves; every declared pair
    fills every slot; `unsettled_ref`; `Program::finish()`.
 
@@ -2131,6 +2131,7 @@ pub(crate) enum TypeKey {
     Derived { source: Box<TypeKey>, iface: IfaceKey, concrete: Box<TypeKey> },
 }
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub(crate) enum BodyLocalRole { Frame, Checkpoint, Cell }
 #[derive(Clone, PartialEq, Eq, Hash, Debug)]
 pub(crate) enum EngineKey {
@@ -2141,8 +2142,10 @@ pub(crate) enum EngineKey {
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub(crate) enum WeaveFamily { Sleep, Select2, SelectAll, Completer }
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub(crate) enum WeaveRole { Frame, Checkpoint }
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub(crate) enum EngineIface { FutureBase }
 #[derive(Clone, PartialEq, Eq, Hash, Debug)]
 pub(crate) enum IfaceKey {
@@ -2183,9 +2186,13 @@ pub(crate) struct GraphLabels<'a> { pub graph: &'a ProgramGraph<'a> }
 impl LabelNames for GraphLabels<'_> { /* compiled data graph; boot rows from the IR */ }
 
 // crates/rut-compiler/src/typed/ir.rs — the typed IR (rules T1–T4)
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub(crate) struct BindingId(pub u32);
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub(crate) struct IrNode(pub u32);
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub(crate) struct Mark(pub u32);
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub(crate) struct ParamBinding { pub binding: BindingId, pub ty: TypeExpr }
 #[derive(Clone, Debug)]
 pub(crate) struct TypedIr {
@@ -2193,12 +2200,15 @@ pub(crate) struct TypedIr {
     pub nodes: Vec<Node>, pub body: IrNode, pub spans: Vec<ModuleFileSpan>,
     pub pos: Vec<(u32, u32)>, pub pkg: Spec,
 }
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub(crate) struct BindingInfo { pub binding: BindingId, pub name: Name, pub ty: TypeExpr } // capture/frame labels read `name` (no reverse interner)
 #[derive(Clone, Debug)]
 pub(crate) struct Node { pub kind: Kind, pub ty: TypeExpr }
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub(crate) struct BuiltinOp { pub symbol: IdentId }
 // graph/program.rs: pub(crate) struct CollectedPkg<'a> { pub pkg: &'a Pkg, pub deps: Vec<usize>, pub imports: Option<ImportIndex> }
 pub(crate) fn shape_of(tpl: &Template, type_args: &[TypeKey]) -> FuncShape; // uses tpl.name; no reverse interner read
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub(crate) enum CallTarget {
     Free { decl: NodeKey, type_args: Vec<TypeKey> }, Method(MemberKey),
     FnValue { callee: IrNode, fn_ty: TypeKey }, Builtin(BuiltinOp),
@@ -2261,7 +2271,9 @@ pub(crate) struct DeclEntry {
     pub key: NodeKey, pub name: Name, pub vis: Vis,
     pub gated: Option<CapabilityKey>, pub kind: DeclSpec,
 }
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub(crate) enum BoundTarget { Iface(IfaceKey), Type(TypeKey), Union(Vec<TypeKey>) }
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub(crate) struct BoundRow { pub param: GenericParamKey, pub bound: BoundTarget }
 pub(crate) enum AliasTarget { Type(TypeKey), Union(Vec<TypeKey>) }
 pub(crate) enum DeclSpec {
@@ -2341,6 +2353,8 @@ pub(crate) struct HostRowRecord {
 pub(crate) struct NativeEntry { pub id: NativeId, pub host: Box<str>, pub params: Vec<TypeKey>, pub ret: TypeKey, pub shape: NativeShape }
 pub(crate) struct NativeTable { pub entries: Vec<NativeEntry> } // compiler-global; NativeTable::get() -> &'static NativeTable, indexed by NativeId
 pub(crate) enum NativeShape { SlotHost, Mint, MintFromArg, SlotDowncast }
+// host-backed intrinsic classification table: `builtin_reflect` rows (28 `reflect_*`) are host-backed;
+// `builtin_codec` rows (`panic`, encode/decode_utf8) are inline-lowered; `host::lay` consults this table.
 // Linker assigns fids in pass 1: for every referenced EngineNative(id) it creates
 // BodyEntry { key: EngineNative(id), code: Some(FuncCode { name: format!("builtin::{host}"),
 // host: Some(format!("builtin::{host}")), params: mapped(entry.params), ret: mapped(entry.ret), code: [] }) }
@@ -2412,10 +2426,12 @@ impl PlaceCtx<'_> {
 pub(crate) enum PlaceError { NotPlaced, OpenKey(TypeKey), Cycle(TypeKey), Diagnostic }
 
 // keyed/data.rs — member records (used by typed IR from Phase 2); lower/mod.rs consumes them
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub(crate) struct MemberSig {
     pub generics: Vec<Name>, pub takes_self: bool, pub params: Vec<TypeKey>, pub ret: TypeKey,
     pub is_async: bool, pub marker: Option<Name>, pub requires: Vec<BoundRow>, pub vis: FieldVis,
 }
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub(crate) struct MemberKey {
     pub owner: NodeKey, pub member: NodeKey, pub receiver: TypeKey,
     pub type_args: Vec<TypeKey>, pub sig: MemberSig, pub body: Option<BodyKey>,
@@ -2503,7 +2519,7 @@ impl Build<'_> {
 
 // crates/rut-compiler/src/graph/inputs.rs — what the graph hands a package compile
 pub(crate) struct CompileInputs<'g> {
-    pub deps: Vec<BoundDep<'g>>,      // direct graph edges: manifest deps plus the virtual prelude edge (declared(name) searches this set)
+    pub deps: Vec<BoundDep<'g>>,      // direct manifest deps only (declared(name) searches this set); the virtual prelude edge is in closure, not deps
     pub closure: Vec<BoundDep<'g>>,   // reference closure: every owner a leaf/namespace/template/key can name
     pub imports: ImportIndex,
 }
@@ -2545,8 +2561,8 @@ impl ImportIndex {
 }
 
 // graph/ and session — labels and diagnostics
-pub(crate) struct OwnedDiag { pkg, module_name, diag }
-// label_owned formats diag_file(DiagLabels::package_label(pkg), module_path) once
+pub(crate) struct OwnedDiag { pub pkg: Spec, pub module_name: Box<str>, pub diag: Diag }
+// label_owned formats diag_file(labels.package_label(&pkg), module_name) once
 pub(crate) struct DiagLabels { /* Spec -> package label */ }
 impl DiagLabels {
     pub(crate) fn of(table: &PackageTable) -> Self;
@@ -2608,6 +2624,7 @@ table, and no section restates it differently:
 | `declare::all` | pkg, names, scope, types, build | declarations in scope/decls | every later stage |
 | `field_defaults::typecheck` | `PlaceCtx` | `FieldDefaultIr` per defaulted field | `templates::typecheck`, `snapshot` |
 | `templates::typecheck` (after `field_defaults`, before published bodies) | `PlaceCtx` | `Vec<Template>` (incl. closure) | body lowering, `snapshot` |
+| `typecheck::own` | `PlaceCtx` | roots in `Build::body_ir` | `bodies::run`/inliner |
 | `bodies::run(published)` | scope, names, inputs, types, build, roots::published | code/body entries | `drain`, `mint_rows` |
 | `mono::drain` | same | queued specializations lowered | `build_vtables` |
 | `mono::build_vtables` (pass 1) | same | vtable fills queued | `mint_rows` |
@@ -2981,7 +2998,7 @@ Linker mints. This is one coherent deliverable; it cannot be split across
 dependent tasks.
 
 **Scope:** `rut/futures/src/index.rut` (no surface change: `host::lay` maps the four declared yield thunks to `HostFamily` keys), `rut-std/src/futures.rs`, `crates/rut-driver/src/run/mod.rs`, `crates/rut-compiler/src/host.rs`, `crates/rut-compiler/src/filed.rs` (`InPkg<T>` dies), `crates/rut-compiler/src/keyed/**` (data.rs is new; label.rs
-gains the compile/graph contexts), `pkg/data.rs` (new, replaces `pkg/exports.rs`'s read half), `pkg/label.rs` (new), `pkg/mod.rs`, `crates/rut-compiler/src/lib.rs`, `pkg/exports.rs` (only `mint_rows`/`MintRows`
+gains the compile/graph contexts), `pkg/data.rs` (new, replaces `pkg/exports.rs`'s read half), `pkg/label.rs` (new), `pkg/field_defaults.rs` (new), `pkg/mod.rs`, `crates/rut-compiler/src/lib.rs`, `pkg/exports.rs` (only `mint_rows`/`MintRows`
 survive to Phase 6 Part B's template deletion), `pkg/pipeline.rs`, `pkg/build.rs`,
 `pkg/bind.rs`, `pkg/state/{mod.rs, keys.rs, types.rs, composing.rs, mono.rs}`,
 `pkg/resolve/{inst.rs, ty.rs}`, `pkg/declare/**`, `pkg/roots.rs`, `graph/imports.rs`,
@@ -3029,8 +3046,7 @@ and the docs listed below.
    path (`resolve/inst.rs`'s carried placement / The `ask_ty`/`Emitter::instantiate` type asks move to `place` here; the body-ask template path moves in Phase 6 Part B.
    `LabelNames`/`label` live in `keyed/label.rs`; `CompileLabels` in `pkg/label.rs`; `GraphLabels` in `link/label.rs`; the seven old label renders and the pushed-row
    renders call it; `TypeEntry.label` is `Some` only on `BodyLocal`/`Derived`.
-4. **`CompileInputs`** `{ deps, closure, imports }` and `BoundDep { node,
-   origin, kind, data }`: `graph/inputs.rs` builds the reference closure
+4. **`CompileInputs`** `{ deps, closure, imports }` and `BoundDep { graph_node, pkg, kind, data }`: `graph/inputs.rs` builds the reference closure
    `closure` from the current graph's resolved leaves, namespace rows,
    placed keys and templates (`graph/emit.rs:425-458`'s closure now reads
    the data's surfaces/templates); `owner_of`/`template_of`/
@@ -3066,7 +3082,7 @@ and the docs listed below.
    renumber each kept body through in-place `map_type_ids`/`map_refs`
    (`Ref::Fn/Slot/Const(&mut u32)`); assemble `Program` with `DispatchRows`
    mapped/deduped/deterministically ordered and default `None` rows for all
-   final types; `Program.name = labels.package_label(root)`; `unsettled_ref`;
+   final types; `Program.name = labels.package_label(root).to_owned()`; `unsettled_ref`;
    `Program::finish` (D19). `Linker::link(graph, root, labels)`;
    L1–L3 diagnostics use `DiagLabels`.
 8. **Diagnostics and labels.** `OwnedDiag { pkg, module_name, diag }`; `Build::err`
@@ -3133,8 +3149,7 @@ callers), `crates/rut-compiler/src/graph/emit.rs` (delete),
    lanes of `call/placeholder.rs`, `Build::scratch`, `scratch_program`,
    `copy_host_sigs_from` die). `enumerate_closed_unions` runs at the separate `closed_unions` stage after `build_vtables` pass 2. `Template { decl:
    NodeKey, params: Vec<GenericParamKey>, ir: TypedIr }`; `templates` is the
-   closure; `PkgCompiledData.templates`/`specializations` are added to the
-   record and `snapshot` takes `templates: Vec<Template>` (signature and
+   closure; `PkgCompiledData.templates` (exported ∪ own-reachable closure)/`specializations` are added to the record and `snapshot` takes `templates: Vec<Template>` (signature and
    call updated together).
 2. `templates::specialize` — `ir.substitute(params, type_args)` (exact
    `GenericParamKey`), `shape_of(tpl, type_args)`, `lower::body`; returns
