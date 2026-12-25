@@ -741,12 +741,12 @@ typecheck half (the walk, emission removed) ──▶ typed IR ──▶ lowerin
 | `Tuple`, `Record`, `ArrayLit`, `ArrayRepeat`, map literal | the elements; the result type | D7 the `ty` operand |
 | `FStr` | the parts | D11 |
 | `Lambda` | its own typed IR, its parameter types, **the captured and the assigned sets** | D13 promotion, D8 its body key, D7 the cells |
-| `Block`, `If`, `WhenExpr` | the statements, the arms, the result type | D14 the merge move, D12 a fold |
+| `Block`, `If`, `WhenExpr` | Block `stmts` + `tail: Option<IrNode>`; If/WhenExpr arms; result type | D14 the merge move, D12 a fold |
 | `When` | the scrutinee, the arms, the patterns | D4, D12 |
 | `Await`, `AsyncBlock` | the operand; the block's own typed IR and captured locals | D18 the frame |
 | `Typeid` | the type | D7 `ConstValue::Type` |
-| `Let`, `Return`, `Break`, `Continue`, `Expr` | the binding and its type; the value | D1, D13 |
-| `While`, `ForOf`, `ForC` | the parts; the loop binding | D15 the loop family, D13 |
+| `Let`, `Return`, `Break`, `Continue`, `Expr` | Let carries `bindings: Vec<(BindingId, TypeExpr)>` (destructuring tuples included); value | D1, D13 |
+| `While`, `ForOf`, `ForC` | parts; ForOf carries destructure bindings `Vec<(BindingId, TypeExpr)>` | D15 the loop family, D13 |
 | `Self` | — | the receiver binding (`self`) |
 | `Error` | — | never lowered |
 | `Assert` | the operand and its type | the nil-checking field read / `NilDeref` trap (one `GetF`, not "never lowered" — see §Measured M1's Assert row; today `pkg/body/expr.rs:171-182` lowers `postfix e!` that way) |
@@ -913,10 +913,14 @@ K9 now has **two crossing operations and three read doors**:
 
 
 `place_decl` handles a declared type key: if the owner has a concrete
-`TypeEntry` for the key, re-lay its kind by placing each embedded type key
-(and iface key); otherwise substitute the owner's type template — every field
-`TypeKey` **and** every `FieldDefaultIr.ir` via `TypedIr::substitute` against
-the struct's `GenericParamKey` list and the concrete `type_args`
+`TypeEntry` for the key, re-lay its kind; otherwise substitute the owner's
+type template fields. In both branches field defaults come from the owner's
+`DeclEntry::Struct` via `CompileInputs::field_default(decl, type_args, field)
+-> Option<FieldDefaultIr>` (substituted `FieldDefaultIr.ir`); record typecheck
+and lowering read that door, so defaults cross even when the owner already
+instantiated the concrete row (the old `record_literals` cross-package-default
+refusal pin is updated to the carried behavior and the structs book page
+notes it).
 (`DeclEntry::Struct.fields` / `Enum`/`Interface` signatures as `TypeKey`
 expressions) at `type_args`, apply `Linkage::Intrinsic`'s hidden field and
 intrinsic mark (`pkg/resolve/inst.rs:454-456`), lay the `impls`/`requires`
@@ -1190,8 +1194,7 @@ that names both module paths, not a panic.
 
 
 The stage order is today's (`pkg/pipeline.rs:120-165`), with the read half
-moved to the final `data::snapshot`. Each body band first typechecks its roots
-and records their `TypedIr` in `Build::body_ir`, then lowers that band; the
+moved to the final `data::snapshot`. Before the published band lowers, `typecheck::own` typechecks **all** own body roots (published and private, plus field-default IR) and records every `TypedIr` in `Build::body_ir`; then the bands lower; the
 inliner reads same-package callee IR from `Build::body_ir` and generic
 callees from `Build`'s template table; foreign non-generic callees stay
 indirect calls. `Build::body_ir` is compile-local and dropped at snapshot. and the mint half kept at its position
@@ -2186,9 +2189,11 @@ pub(crate) struct IrNode(pub u32);
 pub(crate) struct Mark(pub u32);
 pub(crate) struct ParamBinding { pub binding: BindingId, pub ty: TypeExpr }
 pub(crate) struct TypedIr {
-    pub params: Vec<ParamBinding>, pub ret: TypeExpr, pub nodes: Vec<Node>, pub body: IrNode,
-    pub spans: Vec<ModuleFileSpan>, pub pos: Vec<(u32, u32)>, pub pkg: Spec,
+    pub params: Vec<ParamBinding>, pub bindings: Vec<BindingInfo>, pub ret: TypeExpr,
+    pub nodes: Vec<Node>, pub body: IrNode, pub spans: Vec<ModuleFileSpan>,
+    pub pos: Vec<(u32, u32)>, pub pkg: Spec,
 }
+pub(crate) struct BindingInfo { pub binding: BindingId, pub name: Name, pub ty: TypeExpr } // capture/frame labels read `name` (no reverse interner)
 pub(crate) struct Node { pub kind: Kind, pub ty: TypeExpr }
 pub(crate) struct BuiltinOp { pub symbol: IdentId }
 // graph/program.rs: pub(crate) struct CollectedPkg<'a> { pub pkg: &'a Pkg, pub deps: Vec<usize>, pub imports: Option<ImportIndex> }
@@ -2329,6 +2334,10 @@ pub(crate) struct HostRowRecord {
 pub(crate) struct NativeEntry { pub id: NativeId, pub host: Box<str>, pub params: Vec<TypeKey>, pub ret: TypeKey, pub shape: NativeShape }
 pub(crate) struct NativeTable { pub entries: Vec<NativeEntry> } // compiler-global; NativeTable::get() -> &'static NativeTable, indexed by NativeId
 pub(crate) enum NativeShape { SlotHost, Mint, MintFromArg, SlotDowncast }
+// Linker assigns fids in pass 1: for every referenced EngineNative(id) it creates
+// BodyEntry { key: EngineNative(id), code: Some(FuncCode { name: format!("builtin::{host}"),
+// host: Some(format!("builtin::{host}")), params: mapped(entry.params), ret: mapped(entry.ret), code: [] }) }
+// from NativeTable::get() before L1; a program using StackTrace::capture()/Weak::new() gets it.
 
 pub(crate) struct PkgCompiledData {
     pub spec: Spec,
@@ -2355,6 +2364,7 @@ impl PkgCompiledData {
     pub(crate) fn surface(&self, module: ModuleId) -> &[ExportRow];
     pub(crate) fn module_path(&self, module: ModuleId) -> &str;
     pub(crate) fn registration(&self, key: &BodyKey) -> Option<Box<str>>;
+    pub(crate) fn field_default(&self, decl: &NodeKey, type_args: &[TypeKey], field: IdentId) -> Option<FieldDefaultIr>;
     pub(crate) fn body_key_of(&self, decl: &NodeKey) -> Option<BodyKey>; // host_row declared→BodyKey (including declared __*_yield)
 }
 impl BodyEntry { pub(crate) fn key(&self) -> &BodyKey }
@@ -2390,6 +2400,7 @@ impl PlaceCtx<'_> {
     pub(crate) fn own_template(&self, key: &NodeKey) -> Option<&Template>;
     pub(crate) fn own_decl_facts(&self, key: &NodeKey) -> Option<DeclFacts>;
     pub(crate) fn own_registration(&self, key: &BodyKey) -> Option<Box<str>>;
+    pub(crate) fn own_field_default(&self, decl: &NodeKey, type_args: &[TypeKey], field: IdentId) -> Option<FieldDefaultIr>;
 }
 pub(crate) enum PlaceError { NotPlaced, OpenKey(TypeKey), Cycle(TypeKey), Diagnostic }
 
@@ -2478,7 +2489,9 @@ impl Build<'_> {
     pub(crate) fn put_body_ir(&mut self, key: BodyKey, ir: TypedIr);
     pub(crate) fn konst(&mut self, key: ConstKey, value: ConstValue) -> LocalConst; // dedup by ConstKey; first-seen index
     pub(crate) fn consts(&self) -> &[PoolConst];
-    pub(crate) fn body_ir(&self, key: &BodyKey) -> Option<&TypedIr>; // dropped at snapshot; never in PkgCompiledData
+    pub(crate) fn body_ir(&self, key: &BodyKey) -> Option<&TypedIr>;
+    pub(crate) fn ensure_body_ir(&mut self, key: NodeKey) -> TcResult<&TypedIr>; // lazy fallback for an own callee
+    // body_ir is dropped at snapshot; never in PkgCompiledData
 }
 
 // crates/rut-compiler/src/graph/inputs.rs — what the graph hands a package compile
@@ -2509,6 +2522,7 @@ impl<'g> CompileInputs<'g> {
     pub(crate) fn template_of(&self, decl: &NodeKey) -> Option<&'g Template>;
     pub(crate) fn decl_facts(&self, decl: &NodeKey) -> Option<DeclFacts>;
     pub(crate) fn registration(&self, key: &BodyKey) -> Option<Box<str>>;
+    pub(crate) fn field_default(&self, decl: &NodeKey, type_args: &[TypeKey], field: IdentId) -> Option<FieldDefaultIr>;
     pub(crate) fn body_key_of(&self, decl: &NodeKey) -> Option<BodyKey>; // host_row declared→BodyKey (including declared __*_yield)
 }
 // graph/imports.rs — resolved per node after its dependencies compiled
