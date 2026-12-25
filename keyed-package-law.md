@@ -459,10 +459,10 @@ package data is in its own table and the Linker converts at the boundary.
 
 Every per-table key→local memo lives beside its table: `Types` uses `Keys`
 (`by_id`/`by_key`, boot-seeded, written at the two row-creating doors
-`intern_row`/`push_row`; `row_mut` changes no key), and `DeclTable`,
-`IfaceTable` and `BodyTable` expose the same `intern`/`lookup` doors so two
-import paths of one declaration produce one row, one `LocalDecl` and one
-`LocalBody`. A key appears once per table; duplicate imports share its
+`intern_row`/`push_row`; `row_mut` changes no key), and the declaration,
+interface and body row tables expose the same `intern`/`lookup` doors (keyed
+by `NodeKey`, `IfaceKey`, `BodyKey`) so two import paths of one declaration
+produce one row, one `LocalDecl` and one `LocalBody`. A key appears once per table; duplicate imports share its
 local id. Typed declarations, field rows, `DeclSpec` signatures and typed IR
 spell `TypeKey` expressions inline; K2's "stored once" applies to entries,
 not to the occurrence of a key in a signature.
@@ -1271,8 +1271,9 @@ checked on the surface, not by omitting the declaration.
 
    `place_decl` uses `greet`'s stored row for `Decl { Vec2, [] }` or, for a
    generic struct, substitutes `DeclSpec::Struct.fields` at `type_args`; the
-   label comes from `label(&key, None, &CompileLabels { scope, inputs })`;
-   the row is interned with `intern_row(kind, key, None)`.
+   label comes from a transient `CompileLabels { scope, inputs, stored }`
+   (the `types.stored_labels()` snapshot) passed to `label`; the row is
+   interned with `intern_row(kind, key, None)`.
 2. **`len(v)`.** `len` is `greet`'s body. `app` records a **shared body
    entry** — `BodyEntry { key: Node(greet,m0,d1) [], code: None }` — a
    reference into `greet`'s data, not a copy; lowering emits `Op::Call
@@ -2818,7 +2819,9 @@ gains a second output. `TypeExpr = Key(TypeKey) | Elem | Deref | Field | Member`
    and what depends on the parameter.
 2. `pkg/body/recorder.rs`: the `Recorder` capsule; add
    `("pkg/body/recorder.rs", "Recorder")` to `CAPSULES`, append `recorder`
-   to `FnCompiler` (`FN_COMPILER_FIELDS` 12 → 13), `INVENTORY` gains the
+   to `FnCompiler` (`FN_COMPILER_FIELDS` 12 → exact 13: the 12 current fields
+   `fn_scope`, `pkg_scope`, `types`, `build`, `names`, `emit`, `code`,
+   `captures`, `env`, `splice`, `weave`, `flow` plus `recorder`), `INVENTORY` gains the
    file. The wrapping recipe: each `compile_*` that owns an inventory row
    becomes a thin wrapper; its old body is renamed `*_inner` and **not
    edited**, so emission cannot move:
@@ -2941,7 +2944,7 @@ lowering exists.
 1. For each `compile_*_inner`: delete every `Op::` construction and every
    `emit(`; the function returns what it resolved — the node's value and
    type (an `IrNode`/`TypeExpr`) — instead of a register. `FnCompiler`
-   loses `code`, `splice` and `weave`; `Code`/`Splice`/`Weave`/`Captures`
+   loses `code`, `captures`, `splice` and `weave`; `Code`/`Splice`/`Weave`/`Captures`
    move to `Lowerer` (the capsule rows move with them; `Captures` splits:
    the pre-pass sets stay with typecheck and record the captured/assigned
    sets on the `Lambda` node, cell allocation moves to `lower/lambda.rs`;
@@ -2956,7 +2959,9 @@ lowering exists.
    plan keys (`AsyncStartWrapper`, `HostFamily`, `EngineNative`).
 4. Gates: `keyed_law.rs` gains "no `Op::` under `pkg/body`"; `body_home_gate`
    `INVENTORY` re-pinned to the new tree; `capsule_gate` `FN_COMPILER_FIELDS`
-   (11 now; no `emit`, `code`, `splice`, `weave`) and `CAPSULES` moved;
+   drops `code`/`captures`/`splice`/`weave` (13 → exact 9: `fn_scope`, `pkg_scope`,
+   `types`, `build`, `names`, `emit`, `env`, `flow`, `recorder`) and
+   `CAPSULES` moved;
    `word_gate`'s file-scoped checks updated for moved files where they still
    name an active word (deleted words are deleted outright, never added to a
    retired list); `stage_tree_gate` moves/removes old body files only where
@@ -3203,8 +3208,10 @@ callers), `crates/rut-compiler/src/graph/emit.rs` (delete),
    `Build::lend_program` and `Types::rollback` die with their last callers.
 5. Gates move here: `stage_tree_gate` `PKG_FILES` removes `generic_check.rs`
    and adds `templates.rs` (count updated in this phase, not earlier);
-   `capsule_gate` removes `graph/emit.rs Emitter` and any template-check
-   capsule whose file is gone; `public_face` removes `graph/emit.rs` and
+   `capsule_gate` removes `graph/emit.rs Emitter`, removes `emit` from
+   `FN_COMPILER_FIELDS` (9 → exact 8: `fn_scope`, `pkg_scope`, `types`,
+   `build`, `names`, `env`, `flow`, `recorder`), and drops any
+   template-check capsule whose file is gone; `public_face` removes `graph/emit.rs` and
    adds `pkg/templates.rs`; `Emitter`/`TyEmitter`/`ask_ty` and the placeholder
    words are deleted from source (no retired registry, no alias); `pkg_pipeline_gate` exceptions for
    `graph/emit.rs` leave; `body_home_gate` updates the template root.
@@ -3966,7 +3973,7 @@ A key per declaration makes every declared type one row per declaration.
    interface object/alias and `?T` canonicalization).
 9. **Disjoint parallel tasks?** Each phase has one coherent task deliverable;
    Phase 8 is one task deliverable with ordered substeps 8a (compiler/tree/
-   loader), 8b (editor), 8c (docs/AGENTS). No parallel task consumes a
+   loader), 8b (editor), 8c (docs/AGENTS); the phase lands as one gate boundary. No parallel task consumes a
    sibling's mid-flight output; where two changes are sequential (Phase 3's
    lowering and its shadow) they are one task deliverable.
 10. **Every phase green?** §Gates per phase, and every gate file tripped by
