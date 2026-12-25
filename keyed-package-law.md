@@ -719,8 +719,11 @@ typecheck half (the walk, emission removed) ──▶ typed IR ──▶ lowerin
   lowering does not re-resolve a target from source.
 - **T4 — one reader makes code of it.** Lowering is a function of (typed
   IR, the package's `CompileInputs`, the own `PkgScope`, the type table in
-  hand, the members by key) and writes into the code sink in hand. It never
-  reads an AST node.
+  hand, the members by key, and the package-local `Build::body_ir` store for
+  same-package callee IR) and writes into the code sink in hand. It never
+  reads an AST node. A foreign non-generic callee with no retained typed IR
+  is called indirectly (not inlined); same-package non-generic callees and
+  generic-template callees are inlined from their recorded typed IR/template.
 
 **The inventory** — one node per form the walk dispatches on (the 25
 `ExprRef` and 11 `StmtRef` variants, §Measured M14):
@@ -1187,7 +1190,11 @@ that names both module paths, not a panic.
 
 
 The stage order is today's (`pkg/pipeline.rs:120-165`), with the read half
-moved to the final `data::snapshot` and the mint half kept at its position
+moved to the final `data::snapshot`. Each body band first typechecks its roots
+and records their `TypedIr` in `Build::body_ir`, then lowers that band; the
+inliner reads same-package callee IR from `Build::body_ir` and generic
+callees from `Build`'s template table; foreign non-generic callees stay
+indirect calls. `Build::body_ir` is compile-local and dropped at snapshot. and the mint half kept at its position
 (`exports::mint_rows` after published bodies, drain, vtables, disposal and
 offers, before the private roots). `stop_on_diags` runs after each stage
 that can record a diagnostic. What is gone is the third parameter on every
@@ -2465,6 +2472,8 @@ impl Build<'_> {
     pub(crate) fn templates(&self) -> &[Template]; // Build owns the template table; RunOut/SnapshotInputs carry its drained copy
     pub(crate) fn field_defaults(&self) -> &[FieldDefaultIr];
     pub(crate) fn bodies(&self) -> &[BodyEntry];
+    pub(crate) fn put_body_ir(&mut self, key: BodyKey, ir: TypedIr);
+    pub(crate) fn body_ir(&self, key: &BodyKey) -> Option<&TypedIr>; // dropped at snapshot; never in PkgCompiledData
 }
 
 // crates/rut-compiler/src/graph/inputs.rs — what the graph hands a package compile
