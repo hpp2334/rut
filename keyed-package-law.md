@@ -738,7 +738,7 @@ typecheck half (the walk, emission removed) ──▶ typed IR ──▶ lowerin
 | `Cast` | the operand, both types | D5 `Conv` |
 | `Tuple`, `Record`, `ArrayLit`, `ArrayRepeat`, map literal | the elements; the result type | D7 the `ty` operand |
 | `FStr` | the parts | D11 |
-| `Lambda` | its own typed IR, its parameter types, **the captured and the assigned sets** | D13 promotion, D8 its body key, D7 the cells |
+| `Lambda` | source `node: NodeKey`, its own typed IR, its parameter types, **the captured and the assigned sets** | D13 promotion, D8 its body key, D7 the cells |
 | `Block`, `If`, `WhenExpr` | Block `stmts` + `tail: Option<IrNode>`; If/WhenExpr arms; result type | D14 the merge move, D12 a fold |
 | `When` | the scrutinee, the arms, the patterns | D4, D12 |
 | `Await`, `AsyncBlock` | the operand; the block's own typed IR and captured locals | D18 the frame |
@@ -2176,7 +2176,7 @@ pub(crate) trait LabelNames {
 pub(crate) fn label(key: &TypeKey, stored: Option<&Name>, names: &dyn LabelNames) -> Name;
 // recursive label(): a nested BodyLocal/Derived child in a shape/iface uses names.stored_label(child);
 // CompileLabels reads the compile Types table + owner data; GraphLabels reads graph TypeEntry labels.
-// pkg/label.rs: pub(crate) struct CompileLabels<'a> { pub scope: &'a PkgScope<'a>, pub inputs: &'a CompileInputs<'a>, pub stored: &'a [(TypeKey, Name)] }
+pub(crate) struct CompileLabels<'a> { pub scope: &'a PkgScope<'a>, pub inputs: &'a CompileInputs<'a>, pub stored: &'a [(TypeKey, Name)] }
 // PlaceCtx does not store labels; before mutating, place/body snapshot Types::stored_labels() and build a transient CompileLabels.
 impl LabelNames for CompileLabels<'_> { /* own scope + deps ∪ closure */ }
 pub(crate) struct GraphLabels<'a> { pub graph: &'a ProgramGraph<'a> }
@@ -2213,9 +2213,9 @@ pub(crate) enum CallTarget {
     Free { decl: NodeKey, type_args: Vec<TypeKey> }, Method(MemberKey),
     FnValue { callee: IrNode, fn_ty: TypeKey }, Builtin(BuiltinOp),
     Interface { iface: IfaceKey, method: u16, method_name: IdentId }, Intrinsic(NativeId),
-    Host { decl: NodeKey, type_args: Vec<TypeKey>, is_async: bool },
-    Open { bound: Option<BoundTarget>, method: IdentId, receiver: TypeKey,
-           method_type_args: Vec<TypeKey> },
+    Host { decl: NodeKey, type_args: Vec<TypeExpr>, is_async: bool },
+    Open { bound: Option<BoundTarget>, method: IdentId, receiver: TypeExpr,
+           method_type_args: Vec<TypeExpr> },
 }
 /// one variant per AST form the typecheck walk dispatches on (ExprRef and StmtRef separately);
 /// the payload is the inventory table's "the node carries" columns.
@@ -2224,16 +2224,22 @@ pub(crate) enum CallTarget {
 pub(crate) enum Kind { /* Block, Lit, Path, SelfExpr, Call, Method, Field, Index, Assert, Unary,
     Binary, Assign, Lambda, FStr, Record, Tuple, ArrayLit, ArrayRepeat, WhenExpr, IfExpr, Await,
     AsyncBlock, Typeid, Cast, ErrorExpr, Let, IfStmt, While, ForOf, ForC, Return, When, Break,
-    Continue, ExprStmt, ErrorStmt — fields per the inventory table, with Call/Method carrying CallTarget */ }
+    Continue, ExprStmt, ErrorStmt — fields per the inventory table; Call/Method carry CallTarget; Lambda/AsyncBlock carry source node: NodeKey for BodyKey::Node and body_ir */ }
 pub(crate) const KINDS: &[&str] = &[]; // generated from the inventory rows
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub(crate) enum TypeExpr {
     Key(TypeKey),
-    Elem(Box<TypeExpr>),                         // xs[i] / for-of element on an open receiver
-    Deref(Box<TypeExpr>),                        // x! on an open optional
-    Field(Box<TypeExpr>, IdentId),               // x.f on an open receiver
-    Member { of: Box<TypeExpr>, name: IdentId, type_args: Vec<TypeExpr> }, // x.m<..> on an open receiver
-}
+    Decl { decl: NodeKey, type_args: Vec<TypeExpr> },
+    GenericParam(GenericParamKey),
+    Array(Box<TypeExpr>), Opt(Box<TypeExpr>), Map(Box<TypeExpr>, Box<TypeExpr>),
+    Tuple(Vec<TypeExpr>), Fn { params: Vec<TypeExpr>, ret: Box<TypeExpr> },
+    IfaceObj(IfaceKey),
+    Engine(EngineKey),
+    BodyLocal { body: BodyKey, role: BodyLocalRole, local: Option<IdentId>, ordinal: u32 },
+    Derived { source: Box<TypeExpr>, iface: IfaceKey, concrete: Box<TypeExpr> },
+    Elem(Box<TypeExpr>), Deref(Box<TypeExpr>), Field(Box<TypeExpr>, IdentId),
+    Member { of: Box<TypeExpr>, name: IdentId, type_args: Vec<TypeExpr> },
+} // resolve() recursively resolves every child/projection to one canonical TypeKey
 impl TypedIr {
     /// exact GenericParamKey substitution over EVERY TypeExpr/TypeKey/IfaceKey/BodyKey child, including Deferred projections: node types; Kind payloads (Typeid,
     /// Record default/resolved fields, cast/index/binding types); CallTarget::Free/Host type_args,
@@ -2410,7 +2416,7 @@ impl PkgCompiledData {
     pub(crate) fn surface(&self, module: ModuleId) -> &[ExportRow];
     pub(crate) fn module_path(&self, module: ModuleId) -> &str;
     pub(crate) fn registration(&self, key: &BodyKey) -> Option<Box<str>>;
-    pub(crate) fn field_default(&self, decl: &NodeKey, type_args: &[TypeKey], field: IdentId) -> Option<FieldDefaultIr>;
+    pub(crate) fn field_default(&self, decl: &NodeKey, type_args: &[TypeExpr], field: IdentId) -> Option<FieldDefaultIr>;
 }
 impl BodyEntry { pub(crate) fn key(&self) -> &BodyKey }
 impl Template { pub(crate) fn method_params(struct_key: NodeKey, struct_generics: &[Name],
@@ -2438,8 +2444,7 @@ impl Types {
 pub(crate) struct PlaceCtx<'a> {
     pub inputs: &'a CompileInputs<'a>, pub scope: &'a PkgScope<'a>,
     pub types: &'a mut Types, pub names: &'a mut Interner,
-    pub labels: &'a dyn LabelNames, pub pkg: Spec, pub at: ModuleFileSpan,
-    pub body_key: BodyKey, pub build: &'a mut Build<'a>,
+    pub pkg: Spec, pub at: ModuleFileSpan, pub body_key: BodyKey, pub build: &'a mut Build<'a>,
 }
 impl PlaceCtx<'_> {
     pub(crate) fn own_decl(&self, key: &NodeKey) -> Option<&DeclEntry>;
@@ -2459,7 +2464,7 @@ pub(crate) struct MemberSig {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct MemberKey {
     pub owner: NodeKey, pub member: NodeKey, pub receiver: TypeKey,
-    pub type_args: Vec<TypeKey>, pub sig: MemberSig, pub body: Option<BodyKey>,
+    pub type_args: Vec<TypeExpr>, pub sig: MemberSig, pub body: Option<BodyKey>,
 } // body comes from the owner Method row (EngineNative for native members)
 pub(crate) struct FuncShape { pub name: Name, pub params: Vec<TypeKey>, pub ret: TypeKey, pub n_captures: usize }
 pub(crate) struct Lowerer<'g> {
@@ -2556,7 +2561,7 @@ pub(crate) struct BoundDep<'g> {
 }
 pub(crate) struct DeclFacts {
     pub is_async: bool, pub linkage: Linkage, pub type_params: usize,
-    pub params: Vec<TypeKey>, pub ret: TypeKey, pub gated: Option<CapabilityKey>,
+    pub params: Vec<TypeExpr>, pub ret: TypeExpr, pub gated: Option<CapabilityKey>,
     pub marker: Option<Name>,
 }
 impl<'g> CompileInputs<'g> {
@@ -2570,7 +2575,7 @@ impl<'g> CompileInputs<'g> {
     pub(crate) fn template_of(&self, decl: &NodeKey) -> Option<&'g Template>;
     pub(crate) fn decl_facts(&self, decl: &NodeKey) -> Option<DeclFacts>;
     pub(crate) fn registration(&self, key: &BodyKey) -> Option<Box<str>>;
-    pub(crate) fn field_default(&self, decl: &NodeKey, type_args: &[TypeKey], field: IdentId) -> Option<FieldDefaultIr>;
+    pub(crate) fn field_default(&self, decl: &NodeKey, type_args: &[TypeExpr], field: IdentId) -> Option<FieldDefaultIr>;
 }
 // graph/imports.rs — resolved per node after its dependencies compiled
 pub(crate) struct ImportIndex { /* Vec<ImportLeaf> + queries */ }
