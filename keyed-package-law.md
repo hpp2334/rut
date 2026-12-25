@@ -346,7 +346,7 @@ and friends from `func.name`), and onto `FuncCode.name` only (with
 `_yield`, `_yield.wrap`; a declared `builtin` intrinsic row renders `builtin::<row name>`; `EngineNative(id)` renders `builtin::{NativeEntry.host}` (it ignores the module segment, matching
 `builtin::reflect_value_ty`); a normal host row renders `pkg`, then
 `ModuleEdges::name_of(module_path)` segments (empty root segment dropped),
-then the row name, plus any family suffix. The Linker checks uniqueness over EVERY rendered host-bound registration string across all `FuncCode.host` sites — plain `BodyKey::Node` host thunks (e.g. `host function f`), `HostFamily` parts (including a `host async function f` colliding with a plain `host function f__start`, and `EngineYield(Thunk)` of `x` colliding with a plain host `x_yield`), `EngineNative(NativeId)` and declared intrinsic host rows — and reports a collision diagnostic naming both owners instead of letting VM boot fail in `resolve_hosts` (which consumes each registration binding once via `take_binding`, `crates/rut-vm/src/host/boot.rs:136-166`). One `(of, family)` key renders one registration string and lays one host-bound `FuncCode`; `HostFamily` has no `type_args`, so distinct call type arguments never mint a second host-bound row. The
+then the row name, plus any family suffix. The Linker checks uniqueness over EVERY rendered host-bound registration string across all `FuncCode.host` sites — plain `BodyKey::Node` host thunks (e.g. `host function f`), `HostFamily` parts (including a `host async function f` colliding with a plain `host function f__start`, and `EngineYield(Thunk)` of `x` colliding with a plain host `x_yield`), `EngineNative(NativeId)` and declared intrinsic host rows — and reports the L4 diagnostic (below) naming both owners, returning `Err(vec![diag])` before `Program::finish`, instead of letting VM boot fail in `resolve_hosts` (which consumes each registration binding once via `take_binding`, `crates/rut-vm/src/host/boot.rs:136-166`). One `(of, family)` key renders one registration string and lays one host-bound `FuncCode`; `HostFamily` has no `type_args`, so distinct call type arguments never mint a second host-bound row. The
 embedder's spelling (`pkg::net::connect`) does not move; `PkgCompiledData`
 carries `host_rows: Vec<HostRowRecord>` (declared rows and synthesized yield
 rows), and `CompileInputs::{decl_facts, registration, template_of}` search only `deps ∪ closure`; own-package facts come from `PlaceCtx::own_*`.
@@ -1002,11 +1002,13 @@ the `PackageTable` (label rendering needs the session's uniqueness rule,
      (K18);
    - interface descriptors are built from `IfaceDescKeys` by mapping every
      argument/method key through the assigned maps (the Linker maps every key in `IfaceDescKeys` through its key→program-type map).
-2. **Slots.** Final interface order is packages in topological order × each
-   package's non-open `ifaces` in local order; a final slot is the running
-   sum of the final interfaces' method counts in that order (the same
-   `iface_slot` rule as today, `pkg/state/types.rs:1465-1476`, now over the
-   final order). For each package, `Numbering.slots` maps each local slot
+2. **Slots.** Final interface order is the UNIQUE final `iface` rows in
+   program-id order (pass 1's first-assignment order over all packages in
+   topological order; duplicate `IfaceKey`s skipped exactly as pass 1 maps
+   them to one row); a final slot is the running sum of those final
+   interfaces' method counts in that order (the same `iface_slot` rule as
+   today, `pkg/state/types.rs:1465-1476`, now over the unique final order —
+   shared interfaces are counted once). For each package, `Numbering.slots` maps each local slot
    ordinal (the package's own interface order, as its lowering baked into
    `Op::CallI.slot`, vtable fills and yield fills) to its final slot.
    Packages with different local iface orders therefore map independently;
@@ -1097,13 +1099,14 @@ no reader turns a module path into a row. The pre-compile gate reads
 manifests and loaded declaration trees only: it collects every parsed/staged
 package's parse panel, every unresolved manifest head (C2), every
 package/file cycle (C1/C3) and every doubled module spelling (I4).
-Import-leaf verdicts (I1/I2/I3) are resolved per node by `resolve_imports`
-from those loaded declarations and dependencies' compiled surfaces; an I2
-capability-gated refusal happens in `bind::deps` from compiled data. A
-cyclic re-export is I3; a file import cycle is C1. Nothing compiles while
-the gate or the node's leaf list has a diagnostic. `resolve_imports` emits
-G1/G2/G4/G5 and the file-cycle refusal (`graph/walk.rs:166-188`, `:239-333`,
-`:393-421`, `:537-553`), and the diagnostics table below carries their rows.
+Import-leaf verdicts are split: the pre-compile gate reports C1/C2/C3/I4 only;
+`resolve_imports` reports I1 (unresolved head/leaf) and I3 (cyclic re-export)
+and the unexported/wrong-visibility I2 rows (G1/G2/G5 from
+`graph/walk.rs:239-333`, `:537-553`); a capability-gated I2 refusal happens in
+`bind::deps` from compiled data. A file import cycle is C1 (the landed G7
+law); `resolve_imports` never emits G4 or a file-cycle refusal. Nothing
+compiles while the gate or the node's leaf list has a diagnostic. The
+diagnostics table below carries the rows.
 The import index, the `CompileInputs` lists and the closure are produced
 from that same per-node resolution; the closure includes every package a
 leaf, a namespace target or a template key names (the graph's
@@ -1200,7 +1203,7 @@ node 2  app       deps: builtin, greet
 
 #### Step 3 — the gate and import resolution
 
-`resolve_imports` runs **per node, after all of its dependencies have compiled and before that node compiles**: it reads the node's own loaded declaration/module trees and each dependency's compiled `surfaces` (dependencies compile first in topological order) and answers every leaf as `ImportTarget::Own { target, decl: Option<NodeId>, alias }`, `ImportTarget::OwnNamespace { target }` or `ImportTarget::Dep { graph_node, module, decl: Option<NodeId>, namespace }`. The pre-compile gate reads manifests and loaded declaration trees only: it reports every parsed/staged package's parse errors, every unresolved manifest head (C2), every package/file cycle (C3/C1) and every doubled module spelling (I4). Import-leaf verdicts (I1/I2/I3) are resolved per node by `resolve_imports`; compiled surfaces are never read at gate time; I2 capability-gated refusals happen in bind::deps from compiled data. Nothing compiles while the gate or the node's leaf list has a diagnostic. A cyclic re-export is an I3; a file import cycle is C1; a package named both `x.rut` and `x/index.rut` is I4 that names both module paths, not a panic.
+`resolve_imports` runs **per node, after all of its dependencies have compiled and before that node compiles**: it reads the node's own loaded declaration/module trees and each dependency's compiled `surfaces` (dependencies compile first in topological order) and answers every leaf as `ImportTarget::Own { target, decl: Option<NodeId>, alias }`, `ImportTarget::OwnNamespace { target }` or `ImportTarget::Dep { graph_node, module, decl: Option<NodeId>, namespace }`. The pre-compile gate reads manifests and loaded declaration trees only: it reports every parsed/staged package's parse errors, every unresolved manifest head (C2), every package/file cycle (C3/C1) and every doubled module spelling (I4). Import-leaf verdicts: the pre-compile gate reports C1/C2/C3/I4 only; `resolve_imports` reports I1, I3 and the unexported/wrong-visibility I2 rows; capability-gated I2 refusals happen in bind::deps from compiled data; compiled surfaces are never read at gate time. Nothing compiles while the gate or the node's leaf list has a diagnostic. A cyclic re-export is an I3; a file import cycle is C1; a package named both `x.rut` and `x/index.rut` is I4 that names both module paths, not a panic.
 
 #### Step 4 — one package's compile
 
@@ -1502,12 +1505,13 @@ use the same labels.
 | C2 | `ProgramGraph::of_manifests`, an unresolvable manifest row | `` `{consumer}` declares dependency `{name}` — nothing loaded answers it ``; existing `ResolveError` rows (`session/error.rs:49-115`) |
 | C3 | `ProgramGraph::of_manifests`, a package cycle | today's ``cyclic import: `{dep}` is already being compiled`` (`graph/program.rs:234-242`; now unpositioned) |
 | I1 | `resolve_imports`, an unresolved import head/leaf (G1/G2) | today's `graph/walk.rs:239-273` text, now labelled with `DiagLabels` |
-| I2 | `resolve_imports` (per node) / gated in `bind::deps`, a declared but unexported name / wrong visibility (G1/G2) | today's text; a gated import from an unconfigured capability is refused from the compiled data's `gated` |
+| I2 | `resolve_imports` (per node) for a declared but unexported name / wrong visibility (G1/G2); capability-gated I2 is refused in `bind::deps` | today's text; a gated import from an unconfigured capability is refused from the compiled data's `gated` |
 | I3 | `resolve_imports`, a cyclic re-export (G5) | today's ``cyclic re-export — `x` re-exports itself through `a` -> `b` -> `a` `` (`graph/walk.rs:316-333`, `:537-553`) |
 | I4 | graph gate after load, a doubled module spelling (`x.rut` beside `x/index.rut`) | names both module paths (`ModuleTree::doubled`); the gate reads `pkg.modules.doubled()` and emits I4 instead of load asserting |
 | L1 | the Linker, a `None` body entry no package compiled | ``nothing defines `{owner}`'s `{decl}` — its body compiled nowhere`` |
 | L2 | the Linker, a declared pair with an unfilled slot | today's text unchanged (`graph/emit.rs:659-664`) |
 | L3 | the Linker, an unsettled reference | today's ``{site} carries type id {id}, which names no row`` (`graph/emit.rs:677-681`), generalized to every reference kind; fid/slot/iface/const included |
+| L4 | the Linker, before `Program::finish`, two host-bound `FuncCode.host` sites render one registration string | ``host registration `{string}` is rendered by both `{owner_a}` and `{owner_b}` ``; `Linker::link` returns `Err(vec![diag])` before `finish` (never reaching VM boot) |
 
 Unchanged: every diagnostic a package's own compile records. A broken
 exported generic body is refused **by its owner** when its template is
@@ -1819,7 +1823,7 @@ a `BodyLocal`/`Derived` row, whose key cannot derive the whole label and which s
 | 24 | every compile diagnostic is `OwnedDiag { pkg, module_name, diag }`; `compile_pkgs` labels it with `DiagLabels` (from `PackageTable::label`); a template-lowering diagnostic is owned by the template's package and rendered with its label/module name; `Linker::link` takes `DiagLabels`; `Program.name` is the root label; `ProgramGraph::of_manifests` takes a roots slice and `check_program` gates every loaded root |
 | 25 | the Linker assigns program ids for types, interfaces, consts and bodies in that order before laying any row or descriptor; interface descriptors are built from keys; slots are package-local ordinals mapped by a per-package `Numbering.slots` to final slots assigned by final topological iface order; `DispatchRows` merge/dedup by key, first writer wins, conflicting filler rejected by key equality (no diagnostic), every final type gets a `None` default row; `Program::finish` owns D19 |
 | 26 | `Template { decl: NodeKey, name: Name, params: Vec<GenericParamKey>, ir: TypedIr }`; `TypedIr::substitute` matches exact `(owner, param)` pairs; a specialization cycle is caught by an in-progress stack keyed by active declaration `NodeKey`, memoized in `specializations`; template `templates` is the transitive closure of exported templates ∪ own-reachable generic roots |
-| 27 | `Types::place` is an exhaustive match over `TypeKey` taking a `PlaceCtx { inputs, scope, types, names, pkg, owner, at, body_key, build }`: `Fixed` → same id; shapes via `TypeComposing`; `Decl` uses owner's concrete row or substitutes the type template (with intrinsic/linkage rules); `IfaceObj` lays row + descriptor via `place_iface` (reserve slot before signatures); `Engine(EngineKey)` lays role rows/host frames; `BodyLocal`/`Derived` resolve by their key; `GenericParam` only inside substitution; memoized by canonical key; owner lookup searches own scope then `deps ∪ closure` |
+| 27 | `Types::place` is an exhaustive match over `TypeKey` taking a `PlaceCtx { inputs, scope, types, names, pkg, owner, at, body_key, hosts, build }`: `Fixed` → same id; shapes via `TypeComposing`; `Decl` uses owner's concrete row or substitutes the type template (with intrinsic/linkage rules); `IfaceObj` lays row + descriptor via `place_iface` (reserve slot before signatures); `Engine(EngineKey)` lays role rows/host frames; `BodyLocal`/`Derived` resolve by their key; `GenericParam` only inside substitution; memoized by canonical key; owner lookup searches own scope then `deps ∪ closure` |
 | 28 | `TypeKey::canonical` normalizes `Opt(Fixed(e))` to the boot optional row recursively; no non-canonical `Opt` key is stored; `Types::new()` seeds `Keys` with `Fixed(0..BOOT_LEN)`; `row_mut` writes no `Keys`; `Keys` is written at `intern_row`/`push_row` only; boot rows never enter through them |
 | 29 | type/interface keys: `IfaceKey { Decl { decl, type_args }, Engine { iface: EngineIface::FutureBase, type_args } }` (generic trait descriptors are open `Decl`); `TypeKey::IfaceObj(IfaceKey)`; `IfaceEntry` descriptors are key-based (`IfaceDescKeys`) until the Linker maps them; `TypeKey::Engine(EngineKey::{Weave{family,role,type_args}, FutureFrame{type_args}, HostFrame{of,type_args}})`; `BodyLocal`/`Derived` replace package-local synthetic rows; every key constructor canonicalizes |
 | 30 | `BodyEntry { key: BodyKey, code: Option<FuncCode> }`; `Specialization { generic: NodeKey, type_args: Vec<TypeKey>, body: LocalBody }`; `Build` exposes `body_slot`/`define_body`; the old body sink `Build::place` is renamed so `place` names only the type crossing; `LocalFn` is `LocalBody` |
@@ -2196,6 +2200,24 @@ impl TypeKey {
     pub(crate) fn canonical(self) -> TypeKey;
 }
 impl IfaceKey { pub(crate) fn canonical(self) -> IfaceKey; }
+// Phase-1/2 shared vocabulary (used by typed IR from Phase 2 and by place/data later):
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) enum BoundTarget { Iface(IfaceKey), Type(TypeKey), Union(Vec<TypeKey>) }
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct BoundRow { pub param: GenericParamKey, pub bound: BoundTarget }
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct MemberSig {
+    pub generics: Vec<Name>, pub takes_self: bool, pub params: Vec<TypeKey>, pub ret: TypeKey,
+    pub is_async: bool, pub marker: Option<Name>, pub requires: Vec<BoundRow>, pub vis: FieldVis,
+}
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct MemberKey {
+    pub owner: NodeKey, pub member: NodeKey, pub receiver: TypeKey,
+    pub type_args: Vec<TypeKey>, pub sig: MemberSig, pub body: Option<BodyKey>,
+} // body comes from the owner Method row (EngineNative for native members)
+#[derive(Clone, PartialEq, Eq, Hash, Debug)]
+pub(crate) enum ConstValue { Int(i64), Float(u64), Bool(bool), Str(Box<str>), Type(TypeKey) } // Float = f64 bits; TypeKey canonical by construction
+pub(crate) enum PlaceError { NotPlaced, OpenKey(TypeKey), Cycle(TypeKey), Diagnostic, ProjectionInKey(TypeKey) }
 
 // keyed/label.rs — one label law with an explicit context (Phase 1/6)
 pub(crate) trait LabelNames {
@@ -2324,10 +2346,6 @@ pub(crate) struct DeclEntry {
     pub key: NodeKey, pub name: Name, pub vis: Vis,
     pub gated: Option<CapabilityKey>, pub kind: DeclSpec,
 }
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub(crate) enum BoundTarget { Iface(IfaceKey), Type(TypeKey), Union(Vec<TypeKey>) }
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub(crate) struct BoundRow { pub param: GenericParamKey, pub bound: BoundTarget }
 #[derive(Clone, Debug)]
 pub(crate) enum AliasTarget { Type(TypeKey), Union(Vec<TypeKey>) }
 pub(crate) enum DeclSpec {
@@ -2359,9 +2377,6 @@ pub(crate) struct FieldDefaultIr {
 // omitted field default uses Lowerer::lower_inline(default, expected) (binding/frame rebasing, ctx.owner pushed/popped to default.ir.pkg;
 // the owner struct's substituted type_args resolve to TypeKeys and key every lambda/async block inside the default as
 // BodyKey::Node { node, type_args: struct_args }).
-#[derive(Clone, PartialEq, Eq, Hash, Debug)]
-pub(crate) enum ConstValue { Int(i64), Float(u64), Bool(bool), Str(Box<str>), Type(TypeKey) } // Float = f64 bits; TypeKey canonical by construction
-
 /// the compiler's laid row (keyed; label derived except BodyLocal/Derived; open derived)
 pub(crate) struct TypeRow { pub key: TypeKey, pub kind: TyKind, pub label: Option<Name>, pub open: bool }
 /// the snapshot row (same fields; projected into the record)
@@ -2516,6 +2531,7 @@ pub(crate) struct PlaceCtx<'a> {
     pub inputs: &'a CompileInputs<'a>, pub scope: &'a PkgScope<'a>,
     pub types: &'a mut Types, pub names: &'a mut Interner,
     pub pkg: Spec, pub owner: Spec, pub at: ModuleFileSpan, pub body_key: BodyKey,
+    pub hosts: &'a HostRows, // host::lay's returned rows for this package (yield pairing, EngineNative members, reflect_* records)
     pub build: &'a mut Build<'a>,
 }
 impl PlaceCtx<'_> {
@@ -2524,13 +2540,12 @@ impl PlaceCtx<'_> {
     pub(crate) fn own_decl_facts(&self, key: &NodeKey) -> Option<DeclFacts>;
     pub(crate) fn own_registration(&self, key: &BodyKey) -> Option<Box<str>>;
     pub(crate) fn own_field_default(&self, decl: &NodeKey, type_args: &[TypeExpr], field: IdentId)
-        -> Result<Option<FieldDefaultIr>, PlaceError>;
+        -> Result<Option<FieldDefaultIr>, PlaceError>; // searches Build::field_defaults() by owner/field
     pub(crate) fn own_body_key_of(&self, decl: &NodeKey) -> Option<BodyKey>; // own package (ctx.pkg), not ctx.owner
     pub(crate) fn member(&mut self, ty: TypeId, name: IdentId, method_args: &[TypeKey]) -> Option<MemberKey>;
     // member() is the one member-lookup crossing (visibility relative to self.owner); TypeExpr::resolve and Lowerer::member both call it.
 }
-pub(crate) enum PlaceError { NotPlaced, OpenKey(TypeKey), Cycle(TypeKey), Diagnostic, ProjectionInKey(TypeKey) }
-// Phase 6 additions to pkg/lower/place.rs (these compile once PlaceCtx/PlaceError exist):
+// Phase 6 additions to pkg/lower/place.rs (these compile once PlaceCtx exists; PlaceError is Phase-1 keyed/key.rs):
 impl TypeExpr {
     /// resolve Key/Elem/Deref/Field/Member (and every nested IfaceExpr/EngineExpr argument) against the
     /// concrete type in `ctx` through the shared `Types::place` and `PlaceCtx::member` doors; canonicalize;
@@ -2540,17 +2555,7 @@ impl TypeExpr {
 impl IfaceExpr { pub(crate) fn resolve(&self, ctx: &mut PlaceCtx<'_>) -> Result<IfaceKey, PlaceError>; }
 impl EngineExpr { pub(crate) fn resolve(&self, ctx: &mut PlaceCtx<'_>) -> Result<EngineKey, PlaceError>; }
 
-// keyed/data.rs — member records (used by typed IR from Phase 2); lower/mod.rs consumes them
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub(crate) struct MemberSig {
-    pub generics: Vec<Name>, pub takes_self: bool, pub params: Vec<TypeKey>, pub ret: TypeKey,
-    pub is_async: bool, pub marker: Option<Name>, pub requires: Vec<BoundRow>, pub vis: FieldVis,
-}
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub(crate) struct MemberKey {
-    pub owner: NodeKey, pub member: NodeKey, pub receiver: TypeKey,
-    pub type_args: Vec<TypeKey>, pub sig: MemberSig, pub body: Option<BodyKey>,
-} // body comes from the owner Method row (EngineNative for native members)
+// keyed/data.rs — member records come from keyed/key.rs (Phase 1/2 shared vocabulary); lower/mod.rs consumes them
 pub(crate) struct FuncShape { pub name: Name, pub params: Vec<TypeKey>, pub ret: TypeKey, pub n_captures: usize }
 pub(crate) struct Lowerer<'g> {
     ctx: &'g mut PlaceCtx<'g>, // sole owner of inputs/scope/types/names/build and owner provenance (ctx.owner)
@@ -2576,6 +2581,7 @@ pub(crate) fn own(ctx: &mut PlaceCtx<'_>) -> TcResult<()>;
 // crates/rut-compiler/src/pkg/templates.rs — templates (Phase 6, before bodies)
 pub(crate) fn typecheck(ctx: &mut PlaceCtx<'_>) -> TcResult<Vec<Template>>;
 pub(crate) fn shape_of(tpl: &Template, type_args: &[TypeKey]) -> FuncShape; // uses tpl.name; no reverse interner read
+pub(crate) fn enumerate_closed_unions(ctx: &mut PlaceCtx<'_>, ...) -> TcResult<()>; // moved from generic_check.rs
     // records the transitive closure of every template the package can specialize (own + exported)
 pub(crate) fn specialize(ctx: &mut PlaceCtx<'_>, tpl: &Template, type_args: &[TypeKey],
                          at: ModuleFileSpan) -> TcResult<LocalBody>;
@@ -2630,6 +2636,7 @@ impl Build<'_> {
     pub(crate) fn put_templates(&mut self, tpls: Vec<Template>);
     pub(crate) fn templates(&self) -> &[Template]; // Build owns the template table; RunOut/SnapshotInputs carry its drained copy
     pub(crate) fn field_defaults(&self) -> &[FieldDefaultIr];
+    pub(crate) fn put_field_defaults(&mut self, defaults: Vec<FieldDefaultIr>);
     pub(crate) fn bodies(&self) -> &[BodyEntry];
     pub(crate) fn put_body_ir(&mut self, key: BodyKey, ir: TypedIr);
     pub(crate) fn konst(&mut self, key: ConstKey, value: ConstValue) -> LocalConst; // dedup by ConstKey; first-seen index
@@ -2861,13 +2868,18 @@ and the `public_face` internal-file list (no `stage_tree_gate` top-level module 
    `respell_self` → `Derived { source, iface, concrete }`; capture cells and async
    frames/checkpoints → `BodyLocal { body, role, local, ordinal }` from the
    per-body counter; engine frames/checkpoints → `Engine(Weave { .. })`;
-   host frames → `Engine(HostFrame { of, type_args })`. `row_mut` patches a kind and
+   host frames → `Engine(HostFrame { of, type_args })`; the `future_frames`
+   push_row site (`pkg/resolve/ty.rs:185`) names
+   `TypeKey::Engine(EngineKey::FutureFrame { type_args: [elem_key] })`. `row_mut` patches a kind and
    writes no `Keys`; `Types::key_of` is total (boot rows answer `Fixed`).
    `Types::new()` stays the only construction site in `graph/walk.rs` through Phase 5; it moves into `pkg/pipeline.rs` in Phase 6.
-3. `TypeKey` values for bodies are introduced type-level in `typed/ir.rs`
-   (`TypeExpr` = the full structural §Contracts mirror, `IfaceExpr`/`EngineExpr` included, plus deferred projections `Elem`/`Deref`/`Field`/`Member`) but the compiled dataer is not yet written; Phase 2 wires
-   it. `pkg/state/types.rs`'s `param_rows` keys become `GenericParamKey`;
-   `FieldRow`/`TypeExpr` aliases stay compile-clean.
+3. `TypeKey` values for bodies: Phase 2's `typed/ir.rs` adds the full structural
+   `TypeExpr` vocabulary (`IfaceExpr`/`EngineExpr` and deferred projections
+   `Elem`/`Deref`/`Field`/`Member`); Phase 1 keeps `FieldRow`/aliases compile-clean
+   with `TypeKey`, and `pkg/state/types.rs`'s `param_rows` keys become
+   `GenericParamKey`. The shared Phase-1/2 vocabulary (`BoundTarget`/`BoundRow`,
+   `MemberSig`/`MemberKey`, `ConstValue`/`ConstKey`/`PoolConst`, `PlaceError`)
+   lives in `keyed/key.rs`.
 4. Gates: add `pkg/state/keys.rs` to `STATE_FILES` and `CAPSULES`
    (`Keys`); add `keyed/key.rs` and `keyed/label.rs` to `public_face.rs`
    internal files; ensure `pkg/state/keys.rs` names
@@ -3044,16 +3056,21 @@ lowering exists.
    sets on the `Lambda` node, cell allocation moves to `lower/lambda.rs`;
    `Flow`'s loop-label stack and definite-return flag move, its module and
    span stay). This is the only move of the capsules.
-2. `drain`: typecheck (records typed IR) → `lower::body` → `Build::define_body`
-   via `Code::finish`. `generic_check::check` becomes typecheck-only: it
+2. `drain`: typecheck (records typed IR) → `lower::body` → the existing
+   `Build::place(fid, code)` sink via `Code::finish`, with the old `Inst`
+   keys still in place (the `BodyKey`/`BodyEntry`/`Build::define_body` sink
+   flip belongs to Phase 6). `generic_check::check` becomes typecheck-only: it
    drains the exported generic bodies through the typecheck half against
    their `GenericParam` placeholder rows, records diagnostics into the live
    `Build`, and never calls `lower::body` or emits; its private program/scratch
    `Build` (`scratch_program`, `Build::scratch`, `copy_host_sigs_from`) and
-   `Types::rollback`/`TypesMark` die with their last callers here, and
-   placeholder rows stay in `Types`. The shadow assertion and its private
-   scratch table are deleted with the first half; lowering now uses the live
-   table.
+   `Types::rollback` (plus the check's mark/rollback use) die with their last
+   callers here, and placeholder rows stay in `Types`. `Types::mark`/`TypesMark`
+   stay for the shared-table per-package `type_impls` delta (`pipeline.rs:67,113`,
+   `mono::build_vtables:187`, `graph/emit.rs:101,287`) until Phase 6 Part B
+   deletes `graph/emit.rs` and replaces the delta. The shadow assertion and its
+   private scratch table are deleted with the first half; lowering now uses the
+   live table.
 3. Async: `compile_async_fn` typechecks to typed IR, then
    `lower::async::function` weaves from it; start wrappers, host families
    and engine pairs are lowered where they are minted today, with their
@@ -3114,7 +3131,10 @@ the old `pkg/body/call/inline.rs` lines moved to the lower tree in Phase
 5. **Async supervisors:** an exported async function has its `Node` body
    and its `AsyncStartWrapper` body (two keys); an ordinary non-generic
    function still has one `Node` body. A generic has one body per
-   `type_args`; a method's arguments are struct args ++ method args.
+   `type_args`; a method's arguments are struct args ++ method args. The
+   body sink still stores by the old `Inst` fids through Phase 5; Phase 6
+   flips `Build` to `BodyKey`/`define_body`/`BodyEntry` when the compiled data
+   is assembled.
 6. Tests `crates/rut-driver/tests/one_body.rs`:
    `a_private_function_with_an_interface_parameter_compiles_once`,
    `an_inlined_call_site_binds_the_member_directly`,
@@ -3146,6 +3166,7 @@ adjustments), `graph/{inputs.rs, walk.rs, program.rs}`,
 `crates/rut-ir/src/program/code.rs` if the Linker maps every key in `IfaceDescKeys` through its key→program-type map needs a
 helper, tests:
 `crates/rut-driver/tests/keyed_link.rs` (new), `crates/rut-compiler/tests/keyed_law.rs` (new),
+`crates/rut-driver/tests/{compile_bytes.rs, record_literals.rs, field_laws.rs}`,
 `crates/rut-ir/tests/{type_sites, surface_audit, types, id, eq}.rs`, `crates/rut-ir/src/types/boot.rs`, `crates/rut-vm/tests/{return_lane,builtin}.rs` and the VM drive fixtures constructing RutType,
 `crates/rut-compiler/tests/{capsule_gate, stage_tree_gate, public_face, pkg_pipeline_gate, parsed_once, word_gate}.rs`,
 and the docs listed below.
@@ -3158,7 +3179,13 @@ and the docs listed below.
    `types` (`TypeEntry { key, kind, label, open }`, open rows kept),
    `ifaces` (`IfaceEntry { key, desc: IfaceDescKeys, open }`), `bodies`
    (`BodyEntry { key, code: Option<FuncCode> }`), `consts`, `offers`, `dispatch` (`DispatchRows`, including `type_impls`), `host_rows`. `templates` is added by Phase 6 Part B; this phase's `snapshot`
-   has the Phase-6 fields and Phase 6 Part B extends its signature. The read doors
+   has the Phase-6 fields and Phase 6 Part B extends its signature. `field_defaults::typecheck`
+   writes its `Vec<FieldDefaultIr>` through `Build::put_field_defaults`;
+   `templates::typecheck` and `snapshot` read it through `Build::field_defaults()`;
+   `snapshot` attaches each default into `DeclEntry::Struct.fields[*].default`
+   (the `Struct` field rows) so `PkgCompiledData::field_default` and
+   `CompileInputs::field_default` read the compiled data, while own-package
+   `PlaceCtx::own_field_default` reads `Build::field_defaults()`. The read doors
    of §Contracts exist.
 2. **The export surface and binding.** `snapshot` lays each module's
    `surfaces` from the package's declarations and export lanes: own
@@ -3199,6 +3226,9 @@ and the docs listed below.
    but the index reads only the compiled-data doors from this phase onward.
 5. **Lowering inputs and target facts.** `Lowerer`/`lower::body`/
    `specialize` take `inputs: &CompileInputs`, `scope: &PkgScope`;
+   The `HostRows` returned by `host::lay` is lent as `PlaceCtx.hosts` to every stage
+   that constructs a `PlaceCtx`, so `own_body_key_of`/`own_registration` see the
+   declared `__*_yield` → `HostFamily` pairing and `reflect_*`/`EngineNative` records;
    `Lowerer::member` answers own and placed types with `MemberKey { owner,
    member, receiver, type_args, sig, body }` (method `type_args` = struct
    args ++ method args); `decl_facts`/`registration` feed lowered call
@@ -3208,7 +3238,9 @@ and the docs listed below.
    substituted `type_args`, so its lambdas/async blocks key
    `BodyKey::Node { node, type_args: struct_args }`; `BodyEntry` carries its key;
    `Build` absorbs `ProgramBuild` (`body_slot`, `define_body`, offers and
-   diagnostics) and `pkg/sink.rs` dies; `Build::place` is `define_body`.
+   diagnostics), flips the body sink from old `Inst` fids to
+   `BodyKey`/`BodyEntry`/`define_body`, and `pkg/sink.rs` dies; the old
+   `Build::place` is renamed `define_body`.
 6. **The schedule** per decision 4: `run` performs the stage table in
    order; `exports::mint_rows` stays after published bodies, drain,
    vtables, disposal and offers, before private roots, and returns
@@ -3237,7 +3269,7 @@ and the docs listed below.
    read records/scopes, never source.
 9. **Tests and gates.** `keyed_link.rs`: the diamond, foreign body owner,
    two packages' anonymous families one row, same-named decls keep own
-   bodies (44), determinism, missing body L1, dead dep compiles, two
+   bodies (44), determinism, missing body L1, two
    packages' engine future one frame row, host row keyed by declaration,
    two consumers of one host async row one family, engine native vs
    declared intrinsic, re-export origin in closure, generic in `mid`
@@ -3249,15 +3281,15 @@ and the docs listed below.
    `keyed_law.rs`: contract closure, exhaustive matches, local-id indexes,
    canonical `Opt`, boot `key_of`, `TypeEntry` fields/label cases, open
    rows, source gates for `Op::`/`Doc`/`Ast`/`PkgScope`. Gates re-pinned:
-   `stage_tree_gate` (`PKG_DIRS` +`lower`; `PKG_FILES` −`sink.rs` −`generic_check.rs` +`data.rs` +`label.rs` +`field_defaults.rs` +`templates.rs` +`typecheck.rs`; `STATE_FILES` removes `mono.rs` when `FnKey`/`Inst`/`InstKey` die; `link/` is crate-root, not in `PKG_DIRS`),
-   `capsule_gate` +`link/mod.rs Linker`, −`("graph/walk.rs","GraphWalk")`, −`pkg/sink.rs ProgramBuild` (−`graph/emit.rs Emitter` in Part B),
-   `public_face` adds `link/**`, `keyed/**`, `pkg/data.rs`, `pkg/label.rs`, `pkg/field_defaults.rs`, `pkg/templates.rs`, `pkg/typecheck.rs`, `pkg/lower/**`; deleted identifiers are removed from
+   `stage_tree_gate` (`PKG_FILES` −`sink.rs` +`data.rs` +`label.rs` +`field_defaults.rs` +`typecheck.rs`; `STATE_FILES` removes `mono.rs` when `FnKey`/`Inst`/`InstKey` die; `PKG_DIRS` +`lower` already landed in Phase 3; `link/` is crate-root, not in `PKG_DIRS`),
+   `capsule_gate` +`link/mod.rs Linker`, −`("graph/walk.rs","GraphWalk")`, −`pkg/sink.rs ProgramBuild` (`graph/emit.rs Emitter` and `generic_check.rs`/`templates.rs` gate rows move only in Part B),
+   `public_face` adds `link/**`, `keyed/**`, `pkg/data.rs`, `pkg/label.rs`, `pkg/field_defaults.rs`, `pkg/typecheck.rs` (`pkg/lower/**` already landed in Phase 3); deleted identifiers are removed from
    source in this phase (no retired list, alias or re-export), and the
    retired-spelling registry (retired lists were deleted in Phase 3; `pkg_pipeline_gate`
    stage exceptions; `parsed_once`/per-package span tests updated for
    owner-qualified template spans). Docs: `docs/src/reference/compiler.md`,
-   `compilation-model.md` (stage table), and AGENTS.md's type/key and
-   stage-capsule laws are updated here; `mdbook build docs` after.
+   `compilation-model.md` (stage table), `structs.md` (carried defaults),
+   and AGENTS.md's type/key and stage-capsule laws are updated here; `mdbook build docs` after.
    `cargo nextest run -p rut-driver --test keyed_link`; `pkg` tests;
    existing suites' outputs unchanged except declared code-shape deltas
    (`compile_bytes` from this phase; each delta written beside it).
@@ -3279,7 +3311,7 @@ gains `templates`/`specializations` and the schedule its
 `templates::typecheck` stage; the Emitter ask path dies.
 
 **Scope:** `pkg/templates.rs` (new, from `pkg/generic_check.rs`),
-`pkg/roots.rs`, `pkg/mono.rs`, `pkg/body/**` (remaining call sites),
+`pkg/generic_check.rs` (delete), `pkg/roots.rs`, `pkg/mono.rs`, `pkg/body/**` (remaining call sites),
 `pkg/lower/**`, `pkg/resolve/{inst,ty}.rs`, `pkg/state/**`,
 `pkg/data.rs`, `pkg/pipeline.rs`, `graph/**` (removal of graph emit's last
 callers), `crates/rut-compiler/src/graph/emit.rs` (delete),
@@ -3317,7 +3349,8 @@ callers), `crates/rut-compiler/src/graph/emit.rs` (delete),
    list is §Current situation 2's 26 parameters, not §Ground truth 3);
    a compiled node carries its compiled data instead of a parked scope;
    `Build::lend_program` dies with its last callers (`Types::rollback` already
-   died in Phase 4).
+   died in Phase 4; `Types::mark`/`TypesMark` die here with the last
+   `graph/emit.rs` users as the shared-table delta is replaced).
 5. Gates move here: `stage_tree_gate` `PKG_FILES` removes `generic_check.rs`
    and adds `templates.rs` (count updated in this phase, not earlier;
    `typecheck.rs` is already in `PKG_FILES` from Phase 6);
@@ -3374,10 +3407,10 @@ file-import-cycle law stays landed (G7).
    bare `ModuleId` across packages. The pre-compile gate collects every
    parse panel, unresolved manifest head (C2), package/file cycle (C1/C3)
    and doubled module spelling (I4); `resolve_imports` collects unresolved
-   leaf (I1), cyclic re-export (I3), and capability-gated refusal (I2) is in
-   `bind::deps`; `CollectedPkg` carries `pkg, deps, imports`; the import
-   resolution diagnostics are in the table.
-3. `keyed_link.rs` gains    `a_declared_unimported_dependency_with_a_broken_file_is_a_gate_error` (parsed only
+   leaf (I1), unexported/wrong-visibility (I2), cyclic re-export (I3), and
+   capability-gated refusal (I2 gated) is in `bind::deps`; `CollectedPkg`
+   carries `pkg, deps, imports`; the import resolution diagnostics are in the table.
+3. `keyed_link.rs` gains `a_declared_unimported_dependency_compiles` (a manifest-declared dep with no import edge is a node) and `a_declared_unimported_dependency_with_a_broken_file_is_a_gate_error` (parsed only
    when its file is loaded/needed; a declared-but-unimported dep compiles),
    and the re-export origin/generic-through-mid tests; tests asserting an
    unimported dependency's absence re-pin.
@@ -3632,10 +3665,11 @@ cargo nextest run -p rut-compiler --test typed_vocab --test typed_ir   # Phase 2
 cargo nextest run -p rut-compiler --test keyed_law     # Phase 6 contract/source gates
 cargo nextest run -p rut-driver --test compile_bytes --test emit_instantiation --test final_id_falsifiers
 cargo nextest run -p rut-driver --test typed_ir        # Phase 2
-cargo nextest run -p rut-driver                        # Phases 3 and 4: every suite is the differential
+cargo nextest run -p rut-driver                        # Phases 3, 4 and 5: every suite is the differential
 cargo nextest run -p rut-driver --test one_body        # Phase 5
 cargo nextest run -p rut-vm                            # Phase 5: results do not move
 cargo nextest run -p rut-driver --test keyed_link      # Phases 6 and 7
+cargo nextest run -p rut-driver --test record_literals --test field_laws   # Phase 6 field defaults
 cargo nextest run -p rut-ir --test type_sites --test surface_audit --test types --test id --test eq   # Phase 6
 cargo nextest run -p rut-driver --test templates       # Phase 6 Part B
 cargo nextest run -p rut-driver --test modules --test dep_dedup --test specifiers  # Phase 7 (and specifiers in Phase 8)
