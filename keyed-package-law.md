@@ -331,7 +331,7 @@ EngineYield(part) }`; the four declared `__*_yield` rows in `futures` stay as `e
 entry in the compiler table (no package declares it).
 
 **The registration string is a rendering, never a key.** The string is
-rendered from the `BodyKey` by `RegistrationCtx` (the owner data, or the
+rendered from the `BodyKey` by the registration context (the owner data, or the
 compiling package's own data through the `PlaceCtx::own_*` doors), onto
 `FuncCode.host` for a host thunk and onto `FuncCode.name` for a compiled
 wrapper (a wrapper's `host` is `None`). The suffix table is fixed:
@@ -512,7 +512,7 @@ package's own names; a dependency's `Decl`, the shape children and the
 | `GenericParam { owner, param }` | the parameter's | `#<name>` from the owner declaration's `generics` |
 | a shape (`Array`, `Opt`, `Map`, `Tuple`, `Fn`) | the family's well-known symbol | today's spelling over the children's labels — `Array<{}>`, `?{}`, `map<{}, {}>`, `({})`, `function(..) -> (String, String)` |
 | `IfaceObj(iface)` | the interface's label | the interface's label |
-| `Engine { family, type_args }` | the family's symbol | the family's spelling over the arguments' labels (`select2<A, B>`, `?future_frame<T>`, …) |
+| `Engine(EngineKey::Weave { family, role, type_args })` | the family's symbol | the family's spelling over the arguments' labels (`select2<A, B>`, `?future_frame<T>`, …) |
 | `BodyLocal { body, role, .. }` / `Derived { source, .. }` | stored on the row (source's label for `Derived`) | stored on the row |
 
 The exceptions are only the local/derived rows: a frame is keyed
@@ -1710,7 +1710,7 @@ keeps its name only as the stage returning `MintRows`, and its rows are
 *minted export rows*). The Linker **numbers** keys (assigns program ids) and
 **renumbers** references. `walk` names `GraphWalk` or the body
 compiler's typecheck walk, never a bare Linker loop. `phase` is reserved for
-Phases 0–9; the compile/link split is two *halves*. `Own` and `Synthetic` both die; local rows are `Engine`/`BodyLocal`/`Derived`; the old `Instantiation` record is `Specialization`; `LocalFn`
+Phases 0–8; the compile/link split is two *halves*. `Own` and `Synthetic` both die; local rows are `Engine`/`BodyLocal`/`Derived`; the old `Instantiation` record is `Specialization`; `LocalFn`
 is `LocalBody`. *Unit*, *scope id*, *park*, *mirror*, *stub*, and the
 one-spelling law's retired keyword name nothing in `rut-compiler`. A module's
 *module path* is its file's path under `src/`, spelled `module_path` in
@@ -1783,7 +1783,7 @@ a `BodyLocal`/`Derived` row, whose key cannot derive the whole label and which s
 | 13 | **the shadow judge.** In Phase 3 every body is compiled twice in debug builds — emitted by the walk, lowered from the compiled dataed typed IR into a private scratch `Types`/`Build` — and the two must be equal. It dies at the flip in Phase 4 |
 | 14 | **no mirrored op enum.** Concrete code is `FuncCode` over the package's own tables; the Linker rewrites its ids in place. The compiled data's table wrappers use `Local*`; its `TyKind`/`FuncCode`/`IfaceDesc` carry local table indices by contract, and a gate/test asserts every index is in its own table rather than claiming the type system prevents confusion |
 | 15 | an open (`GenericParam`/template) row is **kept** in its table (`open: true`) with its stable local index; the Linker skips it, a consumer never places it; no row is removed from a `Vec` |
-| 16 | engine mints are lowered in the package whose body calls them. A registry mint's rows are `Engine { family, type_args }` and its bodies `HostFamily { of: called_row, type_args, family: EngineYield(..) }`; a host-async family's bodies are `HostFamily { of: called_row, type_args, family: HostAsync(..) }` and its frame rows are `Engine(HostFrame { of: called_row, type_args })`; the Linker folds equal keys. Only a package that calls a raw engine row mints an engine family; `futures::sleep` is a plain wrapper (`rut/futures/src/index.rut:154-155`) |
+| 16 | engine mints are lowered in the package whose body calls them. A registry mint's rows are `Engine(EngineKey::Weave { family, role, type_args })` and its bodies `HostFamily { of: called_row, type_args, family: EngineYield(..) }`; a host-async family's bodies are `HostFamily { of: called_row, type_args, family: HostAsync(..) }` and its frame rows are `Engine(HostFrame { of: called_row, type_args })`; the Linker folds equal keys. Only a package that calls a raw engine row mints an engine family; `futures::sleep` is a plain wrapper (`rut/futures/src/index.rut:154-155`) |
 | 17 | bodies nothing references still ship, as dead private functions ship today. The Linker sees every reference, so dropping them is a reachability pass it can grow later (tree shaking); it is not in this plan |
 | 18 | a `BodyLocal`/`Derived` row stores its label (`TypeEntry.label = Some` only for those); every other row's label is derived by the one label law with `LabelNames`; `Engine` is role-keyed and symbolic; no label is interned at the link (K18) |
 | 19 | **`ModuleSource.file` is renamed with the rest** (Phase 8): the datum's one spelling is worth 32 struct literals — 5 under `crates/*/src`, 27 under `crates/*/tests` — and three reads (`session/load.rs:211`, `:213`, `:217`). *Record* keeps only the language senses (the one-record law, a record literal) |
@@ -2183,7 +2183,7 @@ pub(crate) struct TypedIr {
 }
 pub(crate) struct Node { pub kind: Kind, pub ty: TypeExpr }
 pub(crate) struct BuiltinOp { pub symbol: IdentId }
-pub(crate) struct CollectedPkg { pub pkg: Pkg, pub deps: Vec<usize>, pub imports: Option<ImportIndex> }
+// graph/program.rs: pub(crate) struct CollectedPkg<'a> { pub pkg: &'a Pkg, pub deps: Vec<usize>, pub imports: Option<ImportIndex> }
 pub(crate) fn shape_of(tpl: &Template, type_args: &[TypeKey]) -> FuncShape;
 pub(crate) enum CallTarget {
     Free { decl: NodeKey, type_args: Vec<TypeKey> }, Method(MemberKey),
@@ -2418,7 +2418,7 @@ pub(crate) fn snapshot(pkg: &Pkg, args: SnapshotInputs<'_>) -> PkgCompiledData;
 // crates/rut-compiler/src/pkg/pipeline.rs — the one schedule (Phase 6)
 pub(crate) struct MintRows { pub starts: Vec<(NodeKey, BodyKey)> }
 pub(crate) struct RunOut { pub hosts: HostRows, pub bound: Bound, pub minted: MintRows, pub templates: Vec<Template>, pub specializations: Vec<Specialization> }
-pub(crate) fn compile<'g>(pkg: &Pkg, inputs: CompileInputs<'g>, names: &mut Interner)
+pub(crate) fn compile<'g>(pkg: &Pkg, inputs: CompileInputs<'g>, natives: &NativeTable, names: &mut Interner)
     -> Result<PkgCompiledData, Vec<OwnedDiag>>;
 fn run(names: &mut Interner, inputs: &CompileInputs<'_>, scope: &mut PkgScope<'_>,
        types: &mut Types, build: &mut Build<'_>) -> TcResult<RunOut>;
@@ -2451,7 +2451,7 @@ impl Build<'_> {
 
 // crates/rut-compiler/src/graph/inputs.rs — what the graph hands a package compile
 pub(crate) struct CompileInputs<'g> {
-    pub deps: Vec<BoundDep<'g>>,      // direct graph edges (manifest deps; prelude handled separately)
+    pub deps: Vec<BoundDep<'g>>,      // direct graph edges (manifest deps; the virtual prelude edge is included)
     pub closure: Vec<BoundDep<'g>>,   // reference closure: every owner a leaf/namespace/template/key can name
     pub imports: ImportIndex,
 }
@@ -2522,7 +2522,7 @@ pub(crate) struct Linker<'w> {
     /* key maps, per-package Numbering map, allocator cursors, iface_slots — private */
 }
 impl<'w> Linker<'w> {
-    pub(crate) fn link(graph: &'w ProgramGraph<'w>, root: &Spec, labels: &'w DiagLabels)
+    pub(crate) fn link(graph: &'w ProgramGraph<'w>, root: &Spec, labels: &'w DiagLabels, natives: &NativeTable)
         -> Result<Program, Vec<Diag>>;
 }
 
@@ -2606,7 +2606,7 @@ is the one read-half door at the end.
 
 Each phase leaves every gate green. "The bytes do not move" means every one
 of the nine `compile_bytes.rs` digests and every existing test passes
-unchanged. Phases 1–4 and 7–9 keep that judge; Phases 5–6 state their
+unchanged. Phases 1–4 and 7–8 keep that judge; Phases 5–6 state their
 declared deltas. Every phase's gate-list edits belong to the phase whose
 tree change trips them. Tasks inside a phase own disjoint file scopes and
 never consume a sibling task's output.
@@ -2659,7 +2659,7 @@ and the top-level `keyed`/gate lists.
    and `push_row` (12 sites) caller names its key: fixed → `Fixed`;
    declared → `Decl(decl, [])`; instantiation → `Decl(decl, args)`;
    shape → children's keys; parameter → `GenericParam(owner, param)`;
-   engine/frame → `Engine { family, type_args }` with the family mapping
+   engine/frame → `Engine(EngineKey::Weave { family, role, type_args })` with the family mapping
    from today's labels (`asyncfn/engine.rs:79-84`, `pkg/resolve/ty.rs:167-195`);
    `respell_self` → `Derived { source, iface, concrete }`; capture cells and async
    frames/checkpoints → `BodyLocal { body, role, local, ordinal }` from the
@@ -2966,13 +2966,12 @@ and the docs listed below.
    template (`fields`/`impls`/`requires`, `Linkage::Intrinsic` hidden field
    + intrinsic mark); `IfaceObj` lays the object row and its descriptor via
    `place_iface`; `Engine(EngineKey)` by family/role/args; `BodyLocal`/`Derived`
-   by their key; `GenericParam` panics outside substitution; memoized by
+   by their key; `a `GenericParam` key returns `Err(PlaceError::OpenKey(key))` outside substitution; memoized by
    canonical key; own data from `PlaceCtx.scope`, foreign from `deps ∪ closure`. Delete the separate type-ask
    path (`resolve/inst.rs`'s carried placement / `Emitter::instantiate`
    body-ask remains until Phase 6 Part B? The `ask_ty`/`Emitter::instantiate` type
    asks move to `place` here; the body-ask template path moves in Phase 6 Part B).
-   `LabelNames`/`CompileLabels`/`GraphLabels` implement the one label law
-   in `keyed/label.rs`; the seven old label renders and the pushed-row
+   `LabelNames`/`label` live in `keyed/label.rs`; `CompileLabels` in `pkg/label.rs`; `GraphLabels` in `link/label.rs`; the seven old label renders and the pushed-row
    renders call it; `TypeEntry.label` is `Some` only on `BodyLocal`/`Derived`.
 4. **`CompileInputs`** `{ deps, closure, imports }` and `BoundDep { node,
    origin, kind, data }`: `graph/inputs.rs` builds the reference closure
@@ -3077,8 +3076,7 @@ callers), `crates/rut-compiler/src/graph/emit.rs` (delete),
    Nothing is emitted, so the stubs lose their last callers
    (`reserve_scratch`, `mint_member_stub`, `defer_value`'s stub, the stub
    lanes of `call/placeholder.rs`, `Build::scratch`, `scratch_program`,
-   `copy_host_sigs_from` die). `enumerate_closed_unions` runs inside this
-   stage over the owner's declarations/templates. `Template { decl:
+   `copy_host_sigs_from` die). `enumerate_closed_unions` runs at the separate `closed_unions` stage after `build_vtables` pass 2. `Template { decl:
    NodeKey, params: Vec<GenericParamKey>, ir: TypedIr }`; `templates` is the
    closure; `PkgCompiledData.templates`/`specializations` are added to the
    record and `snapshot` takes `templates: Vec<Template>` (signature and
@@ -3166,7 +3164,7 @@ nine digests unchanged; `keyed_law` contract checks pass; every gate green.
 
 ### Phase 8 — The module tree is keyed by its file (the bytes do not move)
 
-**Task order.** Task A (compiler/tree/loader) and Task B (editor) are two sequential phases (8a, 8b): B compiles against A's new API; C (docs/AGENTS) follows; no task consumes a sibling's mid-flight output.
+**Task order.** The compiler/tree/loader, editor and docs edits land in one gate boundary (8a, 8b): B compiles against A's new API; C (docs/AGENTS) follows; no task consumes a sibling's mid-flight output.
 
 **Law in this phase:** K11 and K15's spelling. A module is its file; the
 file's path is the **module path**, the stem is a name. This phase does not
@@ -3190,7 +3188,7 @@ hands back the file (`module_tree.rs:188-192`, pinned by
 
 ```rust
 // crates/rut-compiler/src/module_tree.rs
-struct Node { module_name: Box<str>, reexports: BTreeMap<Box<str>, (Vis, ReexportTarget)> }
+struct Node { module_path: Box<str>, reexports: BTreeMap<Box<str>, (Vis, ReexportTarget)> }
 pub struct ModuleTree {
     nodes: Vec<Node>,
     by_module_path: BTreeMap<Box<str>, ModuleId>,   // the module path -> its row (tree lookup)
@@ -3419,7 +3417,7 @@ cargo nextest run -p rut-cli --test book_blocks
 cargo nextest run -p todolist -p sort -p digests -p plugin -p todolist-web -p rgh   # the examples
 ```
 
-`mdbook build docs` after any book edit — Phases 6, 7, 9 edit pages — and
+`mdbook build docs` after any book edit — Phases 6, 7, 8 edit pages — and
 `node scripts/deploy.cjs --book --dry-run`, the book lane's own gate. No
 phase moves the lexer, the parser, `rut-lsp-wasm` or the grammar, so the
 wasm release lane is not triggered. Phase 8 edits `rut-lsp`'s core without
