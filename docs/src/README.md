@@ -82,8 +82,9 @@ crates are not on crates.io
 
 ## License
 
-MITNC-1.0 — the
-[MIT + NO CLAUDE License](https://github.com/the-shop/mitnc/blob/main/LICENSE): MIT-style
-terms for everyone except Anthropic, PBC. It is source-available, not OSI open source.
+MITNC-1.1 — the
+[MIT + No Capture License](https://github.com/the-shop/mitnc/blob/v1.1/LICENSE): MIT-style
+terms for everyone except Excluded Parties under its conduct-based capture rule. It is
+source-available, not OSI open source.
 The full text is the repository's root
 [`LICENSE`](https://github.com/hpp2334/rut/blob/main/LICENSE).
