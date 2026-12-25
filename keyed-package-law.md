@@ -926,7 +926,7 @@ through `scope`/own decls (`place_decl` reads own `DeclEntry` too).
 type_args }`, use the owner's `IfaceEntry` if present (mapping its key
 signatures through `place`), else substitute the owner's
 `DeclSpec::Interface` method signatures and declared `args`/`base` at
-`type_args`; for `IfaceKey::Engine(EngineIface::FutureBase)`, use the
+`type_args`; for `IfaceKey::Engine { iface: EngineIface::FutureBase, type_args }`, use the
 engine descriptor template with `args` placed (the `Future<elem>` family),
 and a generic trait's declaration descriptor is the open `IfaceKey::Decl` row.
 `type_impls` resolves a foreign `IfaceKey` to the local iface id via
@@ -1771,7 +1771,7 @@ a `BodyLocal`/`Derived` row, whose key cannot derive the whole label and which s
 | 1 | the kept copy of a duplicated body is the earliest node's (K5) |
 | 2 | `NodeId` is `{ kind, idx }` — the node's address, the pair `InPkg<Handle>` carries once it names more than one node kind (`AnyHandle`, `crates/rut-ast/src/ast/handle.rs:199-202`); one arena per kind, so an index alone collides |
 | 3 | program function order = packages in topological order × local body order, duplicates skipped; local body order is reservation order (`body_slot`) |
-| 4 | the export snapshot's **read** half moves to the end of the schedule; its **mint** half (`exports::mint_rows`, returning `MintRows`) and the two root bands keep today's positions, so each package's body order is unchanged: `host::lay` → `bind::deps`/`must_bind` → `declare::all` → `templates::typecheck` → published `bodies::run` → `drain` → `build_vtables` (pass 1) → `disposal_impls` → `record_offers` → `mint_rows` → private `bodies::run` → `build_vtables` (pass 2) → `templates::typecheck` → `data::snapshot` |
+| 4 | the export snapshot's **read** half moves to the end of the schedule; its **mint** half (`exports::mint_rows`, returning `MintRows`) and the two root bands keep today's positions, so each package's body order is unchanged: `host::lay` → `bind::deps`/`must_bind` → `declare::all` → `templates::typecheck` → published `bodies::run` → `drain` → `build_vtables` (pass 1) → `disposal_impls` → `record_offers` → `mint_rows` → private `bodies::run` → `build_vtables` (pass 2) → `closed_unions` + `mono::drain` → `data::snapshot` |
 | 5 | module rows keep today's order — the root first, then by the module's name — so no `ModuleId` moves (K11) |
 | 6 | a template carries owner-resolved `pos` and owner `ModuleFileSpan`s; `Code::finish` does not resolve a foreign template's spans through the consumer's files; a specialized body's `FuncCode.spans` is owner-qualified or `NONE`, and `OwnedDiag` carries the owner `Spec` for rendering |
 | 7 | the name table stays a parameter of the doors that intern |
@@ -1787,7 +1787,7 @@ a `BodyLocal`/`Derived` row, whose key cannot derive the whole label and which s
 | 17 | bodies nothing references still ship, as dead private functions ship today. The Linker sees every reference, so dropping them is a reachability pass it can grow later (tree shaking); it is not in this plan |
 | 18 | a `BodyLocal`/`Derived` row stores its label (`TypeEntry.label = Some` only for those); every other row's label is derived by the one label law with `LabelNames`; `Engine` is role-keyed and symbolic; no label is interned at the link (K18) |
 | 19 | **`ModuleSource.file` is renamed with the rest** (Phase 8): the datum's one spelling is worth 32 struct literals — 5 under `crates/*/src`, 27 under `crates/*/tests` — and three reads (`session/load.rs:211`, `:213`, `:217`). *Record* keeps only the language senses (the one-record law, a record literal) |
-| 20 | host keying: a declared host row's thunk is `BodyKey::Node` (its node); a host-async family is `HostFamily { of: the called row, type_args, family: HostAsync(part) }`; an engine yield pair is `HostFamily { of: the called row, type_args, family: EngineYield(part) }` (never a string-derived sibling `Decl`); a declared bodyless `intrinsic function` is `Node`; only a compiler-intrinsic table entry is `EngineNative(NativeId)`. The registration string is rendered onto `FuncCode.host` by `registration`; the embedder's spelling `pkg::net::connect` does not move |
+| 20 | host keying: a declared host row's thunk is `BodyKey::Node` (its node) — except the four declared `__*_yield` rows, whose thunk keys are `HostFamily { of: raw_row, type_args, family: EngineYield(Thunk) }`; a host-async family is `HostFamily { of: the called row, type_args, family: HostAsync(part) }`; an engine yield pair is `HostFamily { of: the called row, type_args, family: EngineYield(part) }` (never a string-derived sibling `Decl`); a declared bodyless `intrinsic function` is `Node`; only a compiler-intrinsic table entry is `EngineNative(NativeId)`. The registration string is rendered onto `FuncCode.host` by `registration`; the embedder's spelling `pkg::net::connect` does not move |
 | 21 | the compiled data's export surface is `surfaces: Vec<ModuleSurface>` (`ExportRow { name, vis, target: ExportTarget::{Decl(NodeKey), Namespace(ModuleRef)}, gated }`); re-export aliases, namespace rows, edge visibility and `gated` live there; `decls` holds own declarations only |
 | 22 | declaration records carry what the binder/member door read: `gated`, `linkage` on type decls, `impls` and visibility-filtered `crossable_impls`, methods as `DeclSpec::Method` rows with `vis`/`marker`/generics/params/ret/requires, aliases as `DeclSpec::Alias { target }` (transparent, no type row of their own), consts as `DeclSpec::Const { ty, value: ConstValue, crossable }` (all value shapes; the current f64-literal-only crossing rule is kept and recorded in `crossable`) |
 | 23 | `CompileInputs { deps, closure, imports }`: `deps` = declared direct deps, `closure` = the reference closure (re-export/namespace/template/placed-key owners), `imports` = resolved index; `BoundDep { graph_node, pkg, kind, data }`; `owner_of`/`template_of`/`decl_facts`/`registration` search `deps ∪ closure`; declared-name binding and capability gates read the consumer manifest over `deps ∪ closure`; the compile's only view is still `CompileInputs` |
@@ -2221,7 +2221,6 @@ impl Recorder {
 // crates/rut-compiler/src/keyed/data.rs — the compiled data (K18)
 #[derive(Clone, PartialEq, Eq, Hash, Debug)]
 pub(crate) struct CapabilityKey(pub Box<str>);
-#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)] pub(crate) struct LocalDecl(pub u32);
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)] pub(crate) struct LocalTy(pub u32);
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)] pub(crate) struct LocalBody(pub u32);
@@ -2312,7 +2311,7 @@ pub(crate) struct HostRowRecord {
     pub is_async: bool, pub type_params: usize,
 }
 pub(crate) struct NativeEntry { pub id: NativeId, pub host: Box<str>, pub params: Vec<TypeKey>, pub ret: TypeKey }
-pub(crate) struct NativeTable { pub entries: Vec<NativeEntry> } // compiler-global, indexed by NativeId
+pub(crate) struct NativeTable { pub entries: Vec<NativeEntry> } // compiler-global; NativeTable::get() -> &'static NativeTable, indexed by NativeId
 
 pub(crate) struct PkgCompiledData {
     pub spec: Spec,
@@ -2418,7 +2417,7 @@ pub(crate) fn snapshot(pkg: &Pkg, args: SnapshotInputs<'_>) -> PkgCompiledData;
 // crates/rut-compiler/src/pkg/pipeline.rs — the one schedule (Phase 6)
 pub(crate) struct MintRows { pub starts: Vec<(NodeKey, BodyKey)> }
 pub(crate) struct RunOut { pub hosts: HostRows, pub bound: Bound, pub minted: MintRows, pub templates: Vec<Template>, pub specializations: Vec<Specialization> }
-pub(crate) fn compile<'g>(pkg: &Pkg, inputs: CompileInputs<'g>, natives: &NativeTable, names: &mut Interner)
+pub(crate) fn compile<'g>(pkg: &Pkg, inputs: CompileInputs<'g>, names: &mut Interner)
     -> Result<PkgCompiledData, Vec<OwnedDiag>>;
 fn run(names: &mut Interner, inputs: &CompileInputs<'_>, scope: &mut PkgScope<'_>,
        types: &mut Types, build: &mut Build<'_>) -> TcResult<RunOut>;
@@ -2447,6 +2446,7 @@ impl Build<'_> {
     pub(crate) fn offers_table(&self) -> Vec<(Name, u32)>;
     pub(crate) fn ensure_template(&mut self, key: NodeKey) -> TcResult<&Template>;
     pub(crate) fn specializations(&self) -> Vec<Specialization>;
+    pub(crate) fn templates(&self) -> Vec<Template>; // Build owns the template table; RunOut/SnapshotInputs carry its drained copy
 }
 
 // crates/rut-compiler/src/graph/inputs.rs — what the graph hands a package compile
@@ -2522,7 +2522,7 @@ pub(crate) struct Linker<'w> {
     /* key maps, per-package Numbering map, allocator cursors, iface_slots — private */
 }
 impl<'w> Linker<'w> {
-    pub(crate) fn link(graph: &'w ProgramGraph<'w>, root: &Spec, labels: &'w DiagLabels, natives: &NativeTable)
+    pub(crate) fn link(graph: &'w ProgramGraph<'w>, root: &Spec, labels: &'w DiagLabels)
         -> Result<Program, Vec<Diag>>;
 }
 
@@ -3237,8 +3237,7 @@ load sorts rows by `name_of(ModuleSource.module_path)` — same order, so no
 | the editor | `tree.row_of_key(stem)`, `tree.key(id)`, a stamp's `mod_path` as the row → file door, `Stamp.module` as package, `Stamp::key_of`, `own_records`, prelude `mod_path` | `tree.row_of_stem(stem)`, `tree.name(id)`, the stamp's `module_path`, `Stamp.package`, `Stamp::name_of` (`ModuleEdges::name_of`), `own_module_paths`, prelude `module_name` |
 
 **Task A — the tree, the datum's spelling, and the compiler's readers.**
-Scope: `crates/rut-compiler/src/{module_tree.rs, mods/**, session/load.rs,
-session/files.rs, graph/**, host.rs, pkg/**}`,
+Scope: `crates/rut-compiler/src/{module_tree.rs, mods/**, session/{load,files,mod}.rs, graph/**, host.rs, pkg/**}`,
 `crates/rut-compiler/tests/{module_tree_builder, stage_tree_gate}.rs`,
 `crates/rut-driver/{src/builtin.rs, src/pack/walk.rs, src/run/mount.rs,
 tests/**}`, `crates/rut-wasm/src/lib.rs`, `crates/rut-cli/tests/**` — the
