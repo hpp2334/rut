@@ -769,7 +769,7 @@ pub(crate) fn compile<'g>(pkg: &Pkg, inputs: CompileInputs<'g>, names: &mut Inte
     if !diags.is_empty() {
         return Err(diags);
     }
-    Ok(data::lay(pkg, &scope, &types, &build, &deps))
+    Ok(data::snapshot(pkg, &scope, &types, &build, &deps))
 }
 
 fn run(names, deps: &[BoundDep<'_>], scope, types, build) -> TcResult<()> {
@@ -788,7 +788,7 @@ fn run(names, deps: &[BoundDep<'_>], scope, types, build) -> TcResult<()> {
     bodies::run(scope, names, deps, types, build, roots::private(scope, types)?)?;
     mono::build_vtables(scope, names, deps, types, build)?;
 
-    templates::lay(scope, names, types, build)?;                // was generic_check::check
+    templates::typecheck(scope, names, types, build)?;          // was generic_check::check
     Ok(())
 }
 ```
@@ -798,7 +798,7 @@ line: no stage receives a handle on another package. A body's journey
 through this schedule is `drain` → **typecheck** (the walk, recording) →
 **lower** (`lower::body`) → `Code::finish` → `place`.
 
-#### Step 5 — `greet` typechecks `first` and lays its template
+#### Step 5 — `greet` typechecks `first` and records its template
 
 The walk over `first`'s body, with `T` bound to its parameter row, records
 this — keyed from birth, no ops:
@@ -1032,10 +1032,10 @@ The VM boots this exactly as it boots a program today.
 | L3 | the Linker, an unsettled reference | today's `{site} carries type id {id}, which names no row` (`graph/emit.rs:677-681`), generalized to every reference kind |
 
 Unchanged: every diagnostic a package's own compile records. A broken
-exported generic body is refused **by its owner** when the template is
-laid, whether or not anything instantiates it; a diagnostic that depends on
-`T` is recorded by the compile that lowers the instantiation, against the
-owner's span — exactly where it is recorded today.
+exported generic body is refused **by its owner** when its template is
+typechecked, whether or not anything instantiates it; a diagnostic that
+depends on `T` is recorded by the compile that lowers the instantiation,
+against the owner's span — exactly where it is recorded today.
 
 ### Acceptance criteria
 
@@ -1108,8 +1108,8 @@ renumbers, and nothing before it mints a program id.
 kept is the one compiled by the earliest node in topological order.
 
 **K6 — An exported generic's body crosses as a template.** A *generic* is
-a declaration; a *template* is the typed IR its owner lays from that
-declaration's body, once. A consumer that meets an instantiation
+a declaration; a *template* is the typed IR its owner records from that
+declaration's body, typechecked once. A consumer that meets an instantiation
 **substitutes** the template and **lowers** it in its own compile, then
 records it under `instantiations`.
 
@@ -1158,9 +1158,11 @@ name id (§Measured M7); the Linker keeps both as they are.
 
 **K15 — Vocabulary.** The intermediate is *the typed IR* (`typed/`); the
 pass that makes code of it is *lowering* (`pkg/lower/`); the record is
-`PkgCompiledData` (`keyed/`); the stage that lays it is `pkg::data::lay`;
-the minter is `Linker` (`link/`). *Unit*, *scope id*, *park*, *carry*,
-*mirror*, *stub*, and the one-spelling law's retired keyword name nothing
+`PkgCompiledData` (`keyed/`), and the stage that answers it is
+`pkg::data::snapshot`; a *template* is answered by
+`pkg::templates::typecheck`; the minter is `Linker` (`link/`). *Unit*,
+*scope id*, *park*, *carry*, *mirror*, *stub*, and the one-spelling law's
+retired keyword name nothing
 in `rut-compiler`. A module's *name* is the stem of its record
 (`ModuleEdges::name_of`); *key* names identity — `DeclKey`, `TypeKey` — never
 a module's path (Phase 8).
@@ -1176,14 +1178,14 @@ a module's path (Phase 8).
 | 5 | module rows keep today's order — the root first, then by the module's name — so no `ModuleId` moves (K11) |
 | 6 | `FuncCode.spans` and `pos` are unchanged; a template carries both, computed once by its owner, because only the owner holds the files (§Measured M12) |
 | 7 | the name table stays a parameter of the doors that intern |
-| 8 | **only an exported generic lays a template.** A generic called inside its own package is typechecked per call site with the concrete substitution, as today |
+| 8 | **only an exported generic gets a template.** A generic called inside its own package is typechecked per call site with the concrete substitution, as today |
 | 9 | a closed-union exported generic keeps its enumeration (`generic_check::enumerate_closed_unions`) |
 | 10 | `ModuleExports` and the `Exported*` rows die; `PkgCompiledData.decls` is their successor |
 | 11 | the Linker is crate-private; the root public face stays the 33 names `public_face.rs:16-50` pins |
 | 12 | parallel compilation stays unscheduled |
 | 13 | **the shadow judge.** In Phases 2 and 3 every body is compiled twice in debug builds — emitted by the walk, lowered from the recorded typed IR — and the two must be equal. It dies at the flip |
 | 14 | **no mirrored op enum.** Concrete code is `FuncCode` over the package's own tables; the Linker rewrites its ids in place. During a compile only one table exists, so a local id cannot be mistaken for a program id |
-| 15 | a row whose key mentions a `GenericParam` is not laid in the data: it is the checker's scratch, and the Linker never sees it |
+| 15 | a row whose key mentions a `GenericParam` is left out of the snapshot: it is the checker's scratch, and the Linker never sees it |
 | 16 | engine mints are lowered in the package whose body calls them. Today the registry on the walk's one `Types` mints each once per program (`asyncfn/mint.rs:276-312`); under K1 each calling package mints its own, so a registry mint's rows are `Engine` and its bodies `Host` — a yield pair, an engine native's `__select*` thunk — and the Linker folds them back to one. A host-async family's rows are the importer's own (`Own`) |
 | 17 | bodies nothing references still ship, as dead private functions ship today. The Linker sees every reference, so dropping them is a reachability pass it can grow later (tree shaking); it is not in this plan |
 
@@ -1303,7 +1305,7 @@ read-only survey pass; every one was re-read on the landed tree.
     `pkg/body/member.rs:78-81` this is the shape behind an observation made
     this session (a dependency's exported generic with a broken body let a
     program link with no diagnostics and no offer). K6 closes it: the
-    template is laid by the owner and its diagnostics are the owner's.
+    template is typechecked by the owner and its diagnostics are the owner's.
 25. **Body keys, node addresses, and the mints' registry.** `FnKey`
     (`pkg/state/mono.rs:9-28`): `Free`, `Method`, `Lambda`, `AsyncBlock`
     — a node under its package — and `HostThunk(Name)`, "keyed by its
@@ -1455,13 +1457,13 @@ impl ProgramGraph<'_> {
 }
 
 // pkg/templates.rs
-pub(crate) fn lay(scope: &PkgScope, names: &mut Interner, types: &mut Types, build: &mut Build) -> TcResult<Vec<Template>>;
+pub(crate) fn typecheck(scope: &PkgScope, names: &mut Interner, types: &mut Types, build: &mut Build) -> TcResult<Vec<Template>>;
 pub(crate) fn specialize(deps: &[BoundDep<'_>], types: &mut Types, build: &mut Build, names: &mut Interner,
                          tpl: &Template, type_args: &[TypeKey], at: ModuleFileSpan) -> TcResult<u32>;
 
-// pkg/data.rs — the keying stage
-pub(crate) fn lay(pkg: &Pkg, scope: &PkgScope, types: &Types, build: &Build,
-                  templates: Vec<Template>) -> PkgCompiledData;
+// pkg/data.rs — the compile's read half (the snapshot)
+pub(crate) fn snapshot(pkg: &Pkg, scope: &PkgScope, types: &Types, build: &Build,
+                       templates: Vec<Template>) -> PkgCompiledData;
 
 // link/mod.rs
 pub(crate) struct Linker<'w> { /* the graph, the three numberings, the per-package numberings — private */ }
@@ -1696,13 +1698,14 @@ Phase 2's shadow already established on the same corpus.
 the walk's one table; only who compiles an instantiation, and from what,
 changes.
 
-**Task A — lay and specialize.** Scope: `pkg/templates.rs` (new, from
+**Task A — typecheck and specialize.** Scope: `pkg/templates.rs` (new, from
 `pkg/generic_check.rs`), `pkg/roots.rs`, `pkg/mono.rs`, `pkg/body/**` (the
 call sites), `pkg/resolve/{inst,ty}.rs`, `pkg/state/**`, `graph/**`.
 
-1. `templates::lay` replaces `generic_check::check` (`pkg/generic_check.rs:147-257`):
-   for each root of `roots::templates` the walk typechecks the body with
-   the parameters bound to their `#<param>` rows and records typed IR.
+1. `templates::typecheck` replaces `generic_check::check`
+   (`pkg/generic_check.rs:147-257`): for each root of `roots::templates` the
+   walk typechecks the body with the parameters bound to their `#<param>` rows
+   and records typed IR.
    Nothing is emitted, so no stub is minted: `reserve_scratch`
    (`pkg/sink.rs:202-220`), `mint_member_stub` (`:278-303`),
    `defer_value`'s stub (`pkg/body/widen.rs:34-38`), the stub lanes of
@@ -1830,10 +1833,10 @@ Linker mints.
    `decl.key.module` as a `u32`. `module_ids`'s seventeen call sites,
    `ns_module_path` and `BoundDep.records` (`graph/inputs.rs:31`) die with
    the export rows.
-4. `pkg/data.rs` replaces `pkg/exports.rs`'s read half: `lay` answers
-   `PkgCompiledData`; the snapshot runs at the end of the schedule
-   (decision 4); a row whose key mentions a `GenericParam` is not laid (decision
-   15). `modules` is one `ModuleRow` per row of `pkg.modules`, its
+4. `pkg/data.rs` replaces `pkg/exports.rs`'s read half: `snapshot` answers
+   `PkgCompiledData`, at the end of the schedule (decision 4); a row whose
+   key mentions a `GenericParam` is left out of it (decision 15).
+   `modules` is one `ModuleRow` per row of `pkg.modules`, its
    `module_path` the row's record (`ModuleTree::record`, `module_tree.rs:190`).
    `ModuleExports` and the `Exported*` rows leave rut-ir.
 5. `BoundDep` answers by key — `owner_of`, `template_of` — and
