@@ -262,8 +262,7 @@ AST, table or sink, and no second compile is ever alive.
 
 `CompileInputs` has two data lists. `deps` is the manifest-declared set
 (the compile's declared dependencies, used for declared-name binding and
-capability gates). `closure` is the **reference closure**: every package
-named by an imported leaf, a re-export or namespace row, a placed type key
+capability gates). `closure` is the **reference closure**: every package earlier in the manifest-transitive topological closure of `deps` plus every `Spec` named by any reachable key (TypeKey/IfaceKey/NodeKey/BodyKey/MemberKey) in surfaces, decls (signatures, aliases, fields/methods/impls/requires/field defaults), types, ifaces, consts, host_rows, dispatch and templates IR
 or a template's key — the transitive owners a consumer needs even when it
 does not declare them (for example `app` depending only on `mid`, while
 `mid` re-exports a declaration from `base`). `owner_of`, `template_of`,
@@ -2235,6 +2234,11 @@ impl TypedIr {
     /// Lambda/AsyncBlock IR; then structural canonicalization
     pub(crate) fn substitute(&self, params: &[GenericParamKey], type_args: &[TypeKey]) -> TypedIr;
 }
+impl TypeExpr {
+    /// resolve Key/Elem/Deref/Field/Member against the concrete type in `ctx` using place/member/type
+    /// lookups, canonicalize; lowering resolves every node/binding/param/ret TypeExpr BEFORE any D-decision
+    pub(crate) fn resolve(&self, ctx: &mut PlaceCtx<'_>) -> Result<TypeKey, PlaceError>;
+}
 
 // crates/rut-compiler/src/pkg/body/recorder.rs — the Recorder capsule
 pub(crate) struct Recorder { /* ir, the mark stack — private */ }
@@ -2294,10 +2298,11 @@ pub(crate) enum DeclSpec {
 pub(crate) struct FieldRow { pub name: Name, pub vis: FieldVis, pub is_const: bool, pub ty: TypeKey,
                              pub default: Option<Box<FieldDefaultIr>> }
 #[derive(Clone, Debug)]
-pub(crate) struct FieldDefaultIr { pub owner: NodeKey, pub field: Name, pub ir: TypedIr }
+pub(crate) struct FieldDefaultIr { pub owner: NodeKey, pub field: Name, pub params: Vec<GenericParamKey>, pub ir: TypedIr }
+// params is the owning struct's GenericParamKey list; field_default substitutes ir with params/type_args
 // `field_defaults::typecheck(ctx)` runs after `declare::all` and before `templates::typecheck`;
-// it records one FieldDefaultIr per omitted-field default; the template closure scans them and
-// lowering a nested default uses ir.pkg/owner for visibility and diagnostics.
+// it records one FieldDefaultIr per omitted-field default; the template closure scans them; lowering
+// an omitted field default uses Lowerer::lower_inline (binding/frame rebasing) with ir.pkg owner push/pop.
 #[derive(Clone, PartialEq, Eq, Hash, Debug)]
 pub(crate) enum ConstValue { Int(i64), Float(u64), Bool(bool), Str(Box<str>), Type(TypeKey) } // Float = f64 bits; TypeKey canonical by construction
 
