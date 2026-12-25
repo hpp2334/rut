@@ -267,7 +267,7 @@ or a template's key — the transitive owners a consumer needs even when it
 does not declare them (for example `app` depending only on `mid`, while
 `mid` re-exports a declaration from `base`). `owner_of`, `template_of`,
 `decl_facts` and `registration` search `deps ∪ closure`; declared-name
-binding and capability checks read the consumer manifest over `deps ∪ closure`; declared-name binding uses `deps` only. No package's data is
+binding and declared-name binding uses `deps` only; capability checks read the consumer manifest; data lookups use `deps ∪ closure`. No package's data is
 reachable through any other door.
 
 ### Keys — a package's program-wide identity
@@ -1192,7 +1192,7 @@ that names both module paths, not a panic.
 
 
 The stage order is today's (`pkg/pipeline.rs:120-165`), with the read half
-moved to the final `data::snapshot`. Before the published band lowers, `typecheck::own` typechecks **all** own body roots (published and private, plus field-default IR) and records every `TypedIr` in `Build::body_ir`; then the bands lower; the
+moved to the final `data::snapshot`. Before the published band lowers, `typecheck::own` typechecks **all** own body roots (published and private, (field defaults stay in field_defaults::typecheck)) and records every `TypedIr` in `Build::body_ir`; then the bands lower; the
 inliner reads same-package callee IR from `Build::body_ir` and generic
 callees from `Build`'s template table; foreign non-generic callees stay
 indirect calls. `Build::body_ir` is compile-local and dropped at snapshot. and the mint half kept at its position
@@ -1654,7 +1654,7 @@ another package's type or interface enters a compile only through
 substituting a declaration's type template when the owner has no concrete
 row); a fact about a concrete type's members only through the lowering's
 `member` door; lowering's target/registration/template facts only through
-the read doors `CompileInputs::{decl_facts, registration, template_of, field_default}`.
+the read doors `CompileInputs::{decl_facts, registration, template_of, field_default, body_key_of}`.
 There is no carried row, no re-spelled id, no second table of a
 dependency's types, and no second "lay from the owner's template" path beside
 `place`.
@@ -2176,7 +2176,8 @@ pub(crate) trait LabelNames {
 pub(crate) fn label(key: &TypeKey, stored: Option<&Name>, names: &dyn LabelNames) -> Name;
 // recursive label(): a nested BodyLocal/Derived child in a shape/iface uses names.stored_label(child);
 // CompileLabels reads the compile Types table + owner data; GraphLabels reads graph TypeEntry labels.
-// pkg/label.rs: pub(crate) struct CompileLabels<'a> { pub scope: &'a PkgScope<'a>, pub inputs: &'a CompileInputs<'a>, pub types: &'a Types }
+// pkg/label.rs: pub(crate) struct CompileLabels<'a> { pub scope: &'a PkgScope<'a>, pub inputs: &'a CompileInputs<'a>, pub stored: &'a [(TypeKey, Name)] }
+// PlaceCtx does not store labels; before mutating, place/body snapshot Types::stored_labels() and build a transient CompileLabels.
 impl LabelNames for CompileLabels<'_> { /* own scope + deps ∪ closure */ }
 pub(crate) struct GraphLabels<'a> { pub graph: &'a ProgramGraph<'a> }
 impl LabelNames for GraphLabels<'_> { /* compiled data graph; boot rows from the IR */ }
@@ -2191,6 +2192,7 @@ pub(crate) struct Mark(pub u32);
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct ParamBinding { pub binding: BindingId, pub ty: TypeExpr }
 #[derive(Clone, Debug)]
+#[derive(Clone, Debug)]
 pub(crate) struct TypedIr {
     pub params: Vec<ParamBinding>, pub bindings: Vec<BindingInfo>, pub ret: TypeExpr,
     pub nodes: Vec<Node>, pub body: IrNode, pub spans: Vec<ModuleFileSpan>,
@@ -2198,6 +2200,7 @@ pub(crate) struct TypedIr {
 }
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct BindingInfo { pub binding: BindingId, pub name: Name, pub ty: TypeExpr } // capture/frame labels read `name` (no reverse interner)
+#[derive(Clone, Debug)]
 #[derive(Clone, Debug)]
 pub(crate) struct Node { pub kind: Kind, pub ty: TypeExpr }
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
@@ -2216,6 +2219,7 @@ pub(crate) enum CallTarget {
 }
 /// one variant per AST form the typecheck walk dispatches on (ExprRef and StmtRef separately);
 /// the payload is the inventory table's "the node carries" columns.
+#[derive(Clone, Debug)]
 #[derive(Clone, Debug)]
 pub(crate) enum Kind { /* Block, Lit, Path, SelfExpr, Call, Method, Field, Index, Assert, Unary,
     Binary, Assign, Lambda, FStr, Record, Tuple, ArrayLit, ArrayRepeat, WhenExpr, IfExpr, Await,
@@ -2281,9 +2285,11 @@ pub(crate) struct DeclEntry {
     pub gated: Option<CapabilityKey>, pub kind: DeclSpec,
 }
 #[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug)]
 pub(crate) enum BoundTarget { Iface(IfaceKey), Type(TypeKey), Union(Vec<TypeKey>) }
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct BoundRow { pub param: GenericParamKey, pub bound: BoundTarget }
+#[derive(Clone, Debug)]
 pub(crate) enum AliasTarget { Type(TypeKey), Union(Vec<TypeKey>) }
 pub(crate) enum DeclSpec {
     Struct { generics: Vec<Name>, linkage: Linkage, fields: Vec<FieldRow>,
@@ -2299,8 +2305,10 @@ pub(crate) enum DeclSpec {
     Const { ty: TypeKey, value: ConstValue },
     Alias { target: AliasTarget },
 }
+#[derive(Clone, Debug)]
 pub(crate) struct FieldRow { pub name: Name, pub vis: FieldVis, pub is_const: bool, pub ty: TypeKey,
                              pub default: Option<Box<FieldDefaultIr>> }
+#[derive(Clone, Debug)]
 #[derive(Clone, Debug)]
 pub(crate) struct FieldDefaultIr { pub owner: NodeKey, pub field: Name, pub params: Vec<GenericParamKey>, pub ir: TypedIr }
 // params is the owning struct's GenericParamKey list; field_default substitutes ir with params/type_args
@@ -2319,6 +2327,7 @@ pub(crate) struct TypeEntry {
 // Linker builds the program row as `rut_ir::RutType { name: label(key, stored, GraphLabels), kind }` (inst gone);
 // `Types` stores `TypeRow`; snapshot projects TypeRow -> TypeEntry.
 pub(crate) struct IfaceEntry { pub key: IfaceKey, pub desc: IfaceDescKeys, pub open: bool }
+#[derive(Clone, Debug)]
 pub(crate) enum IfaceBase { Ident(IdentId), Engine(EngineIface) }
 pub(crate) struct IfaceDescKeys {
     pub base: IfaceBase, pub args: Vec<TypeKey>, pub generics: usize, pub methods: Vec<IfaceMethodKeys>,
@@ -2361,7 +2370,10 @@ pub(crate) struct HostRowRecord {
 // declared __*_yield rows): a direct call/import of that declaration resolves to `key`, not to a
 // second BodyKey::Node body.
 pub(crate) struct NativeEntry { pub id: NativeId, pub host: Box<str>, pub params: Vec<TypeKey>, pub ret: TypeKey, pub shape: NativeShape }
-pub(crate) struct NativeTable { pub entries: Vec<NativeEntry> } // compiler-global; NativeTable::get() -> &'static NativeTable, indexed by NativeId
+pub(crate) struct NativeTable { pub entries: Vec<NativeEntry> } // compiler-global, indexed by NativeId
+impl NativeTable { pub(crate) fn get() -> &'static NativeTable; }
+impl From<TypeKey> for TypeExpr { fn from(k: TypeKey) -> TypeExpr { TypeExpr::Key(k) } }
+impl IntrinsicClass { pub(crate) fn classify(key: &NodeKey) -> IntrinsicClass; }
 pub(crate) enum NativeShape { SlotHost, Mint, MintFromArg, SlotDowncast, Free }
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(crate) enum IntrinsicClass { HostBacked, InlineCodec }
@@ -2395,7 +2407,6 @@ impl PkgCompiledData {
     pub(crate) fn iface(&self, key: &IfaceKey) -> Option<&IfaceEntry>;
     pub(crate) fn template(&self, decl: &NodeKey) -> Option<&Template>;
     pub(crate) fn body(&self, key: &BodyKey) -> Option<LocalBody>;
-    pub(crate) fn body_key_of(&self, decl: &NodeKey) -> Option<BodyKey>;
     pub(crate) fn surface(&self, module: ModuleId) -> &[ExportRow];
     pub(crate) fn module_path(&self, module: ModuleId) -> &str;
     pub(crate) fn registration(&self, key: &BodyKey) -> Option<Box<str>>;
@@ -2413,6 +2424,7 @@ impl Keys {
 }
 impl Types {
     pub(crate) fn key_of(&self, ty: TypeId) -> TypeKey;
+    pub(crate) fn stored_labels(&self) -> Vec<(TypeKey, Name)>;
     pub(crate) fn intern_row(&mut self, kind: TyKind, key: TypeKey, label: Option<Name>) -> TypeId;
     pub(crate) fn push_row(&mut self, kind: TyKind, key: TypeKey, label: Option<Name>) -> TypeId;
     pub(crate) fn push_local(&mut self, kind: TyKind, body: BodyKey, role: BodyLocalRole,
@@ -2503,7 +2515,7 @@ fn run(names: &mut Interner, inputs: &CompileInputs<'_>, scope: &mut PkgScope<'_
 // mono::drain(scope, names, inputs, types, build), mono::build_vtables(...), mono::disposal_impls(...),
 // exports::mint_rows(pkg, names, inputs, scope, types, build) -> MintRows,
 // roots::published/private(scope, ...), data::snapshot(pkg, SnapshotInputs { .. }).
-pub(crate) struct Build<'a> { /* pkg, code, offers, diagnostics, body slots, template table — private */ }
+pub(crate) struct Build<'a> { pkg: &'a Pkg, /* code, offers, diagnostics, body slots, template table — private */ }
 impl Build<'_> {
     pub(crate) fn over(pkg: &Pkg) -> Build<'_>;
     pub(crate) fn body_slot(&mut self, key: BodyKey) -> u32;
