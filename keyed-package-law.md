@@ -2106,7 +2106,7 @@ read-only survey pass; every one was re-read on the landed tree.
 Every name below is defined here or is an existing type in the named
 module (`Spec`, `ModuleId`, `TypeId`, `IdentId`, `Vis`, `FieldVis`,
 `Linkage`, `Name`, `Diag`, `TyKind`, `FuncCode`, `IfaceDesc`, `AsyncKind`,
-`Bound`, `HostRows`, `MintRows`, `TcResult`). The contracts are the canonical definition; method signatures are schematic declarations whose bodies live in the named module, and §Expected behaviour explains them. In internal compiler files every field shown `pub` below is `pub(crate)` in code (bare `pub` is refused there); only root-face items are `pub`.
+`Bound`, `HostRows`, `MintRows`, `TcResult`). The contracts are the canonical definition; method signatures are schematic declarations whose bodies live in the named module, and §Expected behaviour explains them. In compiler-internal modules every bare `pub` item or field shown below is `pub(crate)` in code (the `public_face` gate refuses bare `pub` there); only the root-face items named in decision 11 and `ModuleTree`/`ModuleTreeBuilder`/`ModuleEdges`/`DoubledSpelling`/`ModuleSource` are `pub` re-exported at crate root.
 
 ```rust
 // crates/rut-compiler/src/keyed/key.rs — identity (Phase 1)
