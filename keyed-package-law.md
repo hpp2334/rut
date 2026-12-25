@@ -875,7 +875,7 @@ and does not recurse, so it does not catch this; the stack does.
 on `T` is raised while lowering the instantiation in the consumer, but its
 span is an owner `ModuleFileSpan` and its text is rendered against the
 owner's label and source. Every compile diagnostic is born as an
-`OwnedDiag { pkg: Spec, diag: Diag }`: an own-package error uses the
+`OwnedDiag { pkg, module_name, diag }`: an own-package error uses the
 compiling `Spec`, a template error uses the template's owner `Spec` and the
 owner's module name (resolved from the owner data's `ModuleRow.module_path`
 via `ModuleEdges::name_of`, never from the consumer's `PkgFiles`).
@@ -1800,7 +1800,7 @@ a `BodyLocal`/`Derived` row, whose key cannot derive the whole label and which s
 | 21 | the compiled data's export surface is `surfaces: Vec<ModuleSurface>` (`ExportRow { name, vis, target: ExportTarget::{Decl(NodeKey), Namespace(ModuleRef)}, gated, crossable }`); re-export aliases, namespace rows, edge visibility and `gated` live there; `decls` holds own declarations only |
 | 22 | declaration records carry what the binder/member door read: `gated`, `linkage` on type decls, `impls` and visibility-filtered `crossable_impls`, methods as `DeclSpec::Method` rows with `vis`/`marker`/generics/params/ret/requires, aliases as `DeclSpec::Alias { target }` (transparent, no type row of their own), consts as `DeclSpec::Const { ty, value: ConstValue, crossable }` (all value shapes; the current f64-literal-only crossing rule is kept and recorded in `crossable`) |
 | 23 | `CompileInputs { deps, closure, imports }`: `deps` = declared direct deps, `closure` = the reference closure (re-export/namespace/template/placed-key owners), `imports` = resolved index; `BoundDep { graph_node, pkg, kind, data }`; `owner_of`/`template_of`/`decl_facts`/`registration` search `deps ∪ closure`; declared-name binding and capability gates read the consumer manifest and declared-name binding uses `deps` only; the compile's only view is still `CompileInputs` |
-| 24 | every compile diagnostic is `OwnedDiag { pkg: Spec, diag: Diag }`; `compile_pkgs` labels it with `DiagLabels` (from `PackageTable::label`); a template-lowering diagnostic is owned by the template's package and rendered with its label/module name; `Linker::link` takes `DiagLabels`; `Program.name` is the root label; `ProgramGraph::of_manifests` takes a roots slice and `check_program` gates every loaded root |
+| 24 | every compile diagnostic is `OwnedDiag { pkg, module_name, diag }`; `compile_pkgs` labels it with `DiagLabels` (from `PackageTable::label`); a template-lowering diagnostic is owned by the template's package and rendered with its label/module name; `Linker::link` takes `DiagLabels`; `Program.name` is the root label; `ProgramGraph::of_manifests` takes a roots slice and `check_program` gates every loaded root |
 | 25 | the Linker assigns program ids for types, interfaces, consts and bodies in that order before laying any row or descriptor; interface descriptors are built from keys; slots are package-local ordinals mapped by a per-package `Numbering.slots` to final slots assigned by final topological iface order; `DispatchRows` merge/dedup by key, first writer wins, conflict is a diagnostic, every final type gets a `None` default row; `Program::finish` owns D19 |
 | 26 | `Template { decl: NodeKey, name: Name, params: Vec<GenericParamKey>, ir: TypedIr }`; `TypedIr::substitute` matches exact `(owner, param)` pairs; a specialization cycle is caught by an in-progress stack keyed by active declaration `NodeKey`, memoized in `specializations`; template `templates` is the transitive closure of exported templates ∪ own-reachable generic roots |
 | 27 | `Types::place` is an exhaustive match over `TypeKey` taking a `PlaceCtx { inputs, scope, types, names, labels, pkg, at, body_key, build }`: `Fixed` → same id; shapes via `TypeComposing`; `Decl` uses owner's concrete row or substitutes the type template (with intrinsic/linkage rules); `IfaceObj` lays row + descriptor via `place_iface` (reserve slot before signatures); `Engine(EngineKey)` lays role rows/host frames; `BodyLocal`/`Derived` resolve by their key; `GenericParam` only inside substitution; memoized by canonical key; owner lookup searches own scope then `deps ∪ closure` |
@@ -2351,15 +2351,17 @@ impl PkgCompiledData {
     pub(crate) fn iface(&self, key: &IfaceKey) -> Option<&IfaceEntry>;
     pub(crate) fn template(&self, decl: &NodeKey) -> Option<&Template>;
     pub(crate) fn body(&self, key: &BodyKey) -> Option<LocalBody>;
+    pub(crate) fn body_key_of(&self, decl: &NodeKey) -> Option<BodyKey>;
     pub(crate) fn surface(&self, module: ModuleId) -> &[ExportRow];
     pub(crate) fn module_path(&self, module: ModuleId) -> &str;
     pub(crate) fn registration(&self, key: &BodyKey) -> Option<Box<str>>;
+    pub(crate) fn body_key_of(&self, decl: &NodeKey) -> Option<BodyKey>; // host_row declared→BodyKey (including declared __*_yield)
 }
 impl BodyEntry { pub(crate) fn key(&self) -> &BodyKey }
 impl Template { pub(crate) fn method_params(struct_key: NodeKey, struct_generics: &[Name],
                                           method: &DeclEntry) -> Vec<GenericParamKey>; }
 
-// crates/rut-compiler/src/pkg/state/keys.rs — the Keys capsule (Phase 1)
+// pkg/state/keys.rs — Keys only (Phase 1); the place/PlaceCtx/PlaceError block below lives in pkg/lower/place.rs (non-state)
 pub(crate) struct Keys { /* TypeId <-> TypeKey, both directions, boot-seeded — private */ }
 impl Keys {
     pub(crate) fn lookup(&self, key: &TypeKey) -> Option<TypeId>;
@@ -2376,6 +2378,7 @@ impl Types {
     pub(crate) fn place(ctx: &mut PlaceCtx<'_>, key: &TypeKey) -> Result<TypeId, PlaceError>;
     pub(crate) fn place_iface(ctx: &mut PlaceCtx<'_>, key: &IfaceKey) -> Result<u32, PlaceError>;
 }
+// pkg/lower/place.rs
 pub(crate) struct PlaceCtx<'a> {
     pub inputs: &'a CompileInputs<'a>, pub scope: &'a PkgScope<'a>,
     pub types: &'a mut Types, pub names: &'a mut Interner,
@@ -2390,7 +2393,7 @@ impl PlaceCtx<'_> {
 }
 pub(crate) enum PlaceError { NotPlaced, OpenKey(TypeKey), Cycle(TypeKey), Diagnostic }
 
-// crates/rut-compiler/src/pkg/lower/mod.rs — lowering (K8)
+// keyed/data.rs — member records (used by typed IR from Phase 2); lower/mod.rs consumes them
 pub(crate) struct MemberSig {
     pub generics: Vec<Name>, pub takes_self: bool, pub params: Vec<TypeKey>, pub ret: TypeKey,
     pub is_async: bool, pub marker: Option<Name>, pub requires: Vec<BoundRow>, pub vis: FieldVis,
@@ -2427,14 +2430,14 @@ pub(crate) struct SnapshotInputs<'a> {
     pub scope: &'a PkgScope<'a>, pub types: &'a Types, pub build: &'a Build<'a>,
     pub minted: &'a MintRows, pub bound: &'a Bound, pub hosts: &'a HostRows,
     pub templates: Vec<Template>, pub specializations: Vec<Specialization>,
-    pub field_defaults: Vec<FieldDefaultIr>, pub bodies: Vec<BodyEntry>,
+    pub field_defaults: Vec<FieldDefaultIr>, pub bodies: Vec<BodyEntry>, pub consts: Vec<PoolConst>,
     pub inputs: &'a CompileInputs<'a>,
 }
 pub(crate) fn snapshot(pkg: &Pkg, args: SnapshotInputs<'_>) -> PkgCompiledData;
 
 // crates/rut-compiler/src/pkg/pipeline.rs — the one schedule (Phase 6)
 pub(crate) struct MintRows { pub starts: Vec<(NodeKey, BodyKey)> }
-pub(crate) struct RunOut { pub hosts: HostRows, pub bound: Bound, pub minted: MintRows, pub templates: Vec<Template>, pub specializations: Vec<Specialization>, pub field_defaults: Vec<FieldDefaultIr>, pub bodies: Vec<BodyEntry> }
+pub(crate) struct RunOut { pub hosts: HostRows, pub bound: Bound, pub minted: MintRows, pub templates: Vec<Template>, pub specializations: Vec<Specialization>, pub field_defaults: Vec<FieldDefaultIr>, pub bodies: Vec<BodyEntry>, pub consts: Vec<PoolConst> }
 pub(crate) fn compile<'g>(pkg: &Pkg, inputs: CompileInputs<'g>, names: &mut Interner)
     -> Result<PkgCompiledData, Vec<OwnedDiag>>;
 fn run(names: &mut Interner, inputs: &CompileInputs<'_>, scope: &mut PkgScope<'_>,
@@ -2473,6 +2476,8 @@ impl Build<'_> {
     pub(crate) fn field_defaults(&self) -> &[FieldDefaultIr];
     pub(crate) fn bodies(&self) -> &[BodyEntry];
     pub(crate) fn put_body_ir(&mut self, key: BodyKey, ir: TypedIr);
+    pub(crate) fn konst(&mut self, key: ConstKey, value: ConstValue) -> LocalConst; // dedup by ConstKey; first-seen index
+    pub(crate) fn consts(&self) -> &[PoolConst];
     pub(crate) fn body_ir(&self, key: &BodyKey) -> Option<&TypedIr>; // dropped at snapshot; never in PkgCompiledData
 }
 
@@ -2504,6 +2509,7 @@ impl<'g> CompileInputs<'g> {
     pub(crate) fn template_of(&self, decl: &NodeKey) -> Option<&'g Template>;
     pub(crate) fn decl_facts(&self, decl: &NodeKey) -> Option<DeclFacts>;
     pub(crate) fn registration(&self, key: &BodyKey) -> Option<Box<str>>;
+    pub(crate) fn body_key_of(&self, decl: &NodeKey) -> Option<BodyKey>; // host_row declared→BodyKey (including declared __*_yield)
 }
 // graph/imports.rs — resolved per node after its dependencies compiled
 pub(crate) struct ImportIndex { /* Vec<ImportLeaf> + queries */ }
@@ -2518,7 +2524,7 @@ impl ImportIndex {
 }
 
 // graph/ and session — labels and diagnostics
-pub(crate) struct OwnedDiag { pub pkg: Spec, pub module_name: Box<str>, pub diag: Diag }
+pub(crate) struct OwnedDiag { pkg, module_name, diag }
 // label_owned formats diag_file(DiagLabels::package_label(pkg), module_path) once
 pub(crate) struct DiagLabels { /* Spec -> package label */ }
 impl DiagLabels {
@@ -2579,6 +2585,8 @@ table, and no section restates it differently:
 | `bind::deps` | `CompileInputs` (deps ∪ closure), names, scope, types, build | `Bound` | `must_bind`, `snapshot` |
 | `bind::must_bind` | scope, `Bound` | diagnostics | compile |
 | `declare::all` | pkg, names, scope, types, build | declarations in scope/decls | every later stage |
+| `field_defaults::typecheck` | `PlaceCtx` | `FieldDefaultIr` per defaulted field | `templates::typecheck`, `snapshot` |
+| `templates::typecheck` (after `field_defaults`, before published bodies) | `PlaceCtx` | `Vec<Template>` (incl. closure) | body lowering, `snapshot` |
 | `bodies::run(published)` | scope, names, inputs, types, build, roots::published | code/body entries | `drain`, `mint_rows` |
 | `mono::drain` | same | queued specializations lowered | `build_vtables` |
 | `mono::build_vtables` (pass 1) | same | vtable fills queued | `mint_rows` |
@@ -2587,7 +2595,6 @@ table, and no section restates it differently:
 | `exports::mint_rows` | pkg, names, inputs, scope, types, build | `MintRows` | `snapshot` |
 | `bodies::run(private)` | scope, names, inputs, types, build, roots::private | private code | `build_vtables` (pass 2) |
 | `mono::build_vtables` (pass 2) | same | settled vtables | snapshot |
-| `templates::typecheck` (after `declare::all`, before published bodies) | `PlaceCtx` | `Vec<Template>` (incl. closure) | body lowering, `snapshot` (`templates`) |
 | `closed_unions` (after `build_vtables` pass 2) | `PlaceCtx` | queued specializations | `mono::drain`/lower → `snapshot` |
 | `data::snapshot` | pkg, scope, types, build, minted, bound, hosts, templates | `PkgCompiledData` | graph / Linker |
 
@@ -2663,7 +2670,7 @@ Every citation in this plan was re-read on the landed tree; the counts in
 ids; keys are added as row metadata. No table id shape changes.
 
 **Task — keyed/key.rs + the Keys capsule.** Scope:
-`crates/rut-compiler/src/keyed/**` (new), `crates/rut-compiler/src/filed.rs` (`InPkg<T>` dies), `crates/rut-compiler/src/pkg/state/{keys.rs (new), mod.rs, types.rs, composing.rs}`,
+`crates/rut-compiler/src/keyed/**` (new), `crates/rut-compiler/src/pkg/state/{keys.rs (new), mod.rs, types.rs, composing.rs}`,
 `crates/rut-compiler/src/pkg/resolve/{inst.rs, ty.rs}`,
 `crates/rut-compiler/src/pkg/declare/{collect.rs, mod.rs}`,
 `crates/rut-compiler/src/pkg/body/{capture.rs, call/trait_static.rs}`,
@@ -2952,7 +2959,7 @@ closure, which Phase 6 Part B adds). Ids become local; the compiled data is comp
 Linker mints. This is one coherent deliverable; it cannot be split across
 dependent tasks.
 
-**Scope:** `rut/futures/src/index.rut` (no surface change: `host::lay` maps the four declared yield thunks to `HostFamily` keys), `rut-std/src/futures.rs`, `crates/rut-driver/src/run/mod.rs`, `crates/rut-compiler/src/host.rs`, `crates/rut-compiler/src/keyed/**` (data.rs is new; label.rs
+**Scope:** `rut/futures/src/index.rut` (no surface change: `host::lay` maps the four declared yield thunks to `HostFamily` keys), `rut-std/src/futures.rs`, `crates/rut-driver/src/run/mod.rs`, `crates/rut-compiler/src/host.rs`, `crates/rut-compiler/src/filed.rs` (`InPkg<T>` dies), `crates/rut-compiler/src/keyed/**` (data.rs is new; label.rs
 gains the compile/graph contexts), `pkg/data.rs` (new, replaces `pkg/exports.rs`'s read half), `pkg/label.rs` (new), `pkg/mod.rs`, `crates/rut-compiler/src/lib.rs`, `pkg/exports.rs` (only `mint_rows`/`MintRows`
 survive to Phase 6 Part B's template deletion), `pkg/pipeline.rs`, `pkg/build.rs`,
 `pkg/bind.rs`, `pkg/state/{mod.rs, keys.rs, types.rs, composing.rs, mono.rs}`,
