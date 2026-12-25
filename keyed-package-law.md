@@ -28,7 +28,7 @@ Nothing was committed for this plan beyond this file.
 | `respell_self`'s struct row | a **`Derived` row** carrying its source's label — a view a compile derives, no declaration's; confirmed by the author (K18) |
 | host row keys | a declared host row's thunk is its `NodeKey`; a host-async family and an engine yield pair are keyed by the called row + family/part; an engine native by its intrinsic table entry; the registration string is rendered onto `FuncCode.host`, never a key |
 | the compiled data's export surface | `surfaces: Vec<ModuleSurface>` carries own exports, re-export aliases, namespace rows, edge visibility and `gated`; `decls` holds own declarations only |
-| a compile's data lists | `CompileInputs { deps (declared), origins (reference closure), imports (resolved index) }`; `owner_of`/`template_of`/`decl_facts`/`registration` search both lists |
+| a compile's data lists | `CompileInputs { deps (declared), closure (reference closure), imports (resolved index) }`; `owner_of`/`template_of`/`decl_facts`/`registration` search both lists |
 
 **This plan removes itself.** The author's order: after its last phase, the
 plan file is deleted (see "The closing act" at the end of the last phase).
@@ -295,7 +295,7 @@ pub(crate) enum TypeKey {
     IfaceObj(IfaceKey),                              // an interface object's type row
     Engine(EngineKey),                               // an engine/host-frame row, by symbolic family and role
     BodyLocal { body: BodyKey, role: BodyLocalRole, local: Option<IdentId>, ordinal: u32 },
-    Derived { source: Box<TypeKey>, concrete: Box<TypeKey> }, // a compile-derived view (respell_self)
+    Derived { source: Box<TypeKey>, iface: IfaceKey, concrete: Box<TypeKey> }, // respell_self, folded to canonical shape key
 }
 #[derive(Clone, PartialEq, Eq, Hash, Debug)]
 pub(crate) struct GenericParamKey { pub owner: NodeKey, pub param: IdentId }
@@ -307,7 +307,7 @@ pub(crate) enum EngineKey {
 }
 pub(crate) enum WeaveFamily { Sleep, Select2, SelectAll, Completer }
 pub(crate) enum WeaveRole { Frame, Checkpoint }
-pub(crate) enum EngineIface { FutureBase }
+pub(crate) enum EngineIface { FutureBase, IfaceDeclBase }
 #[derive(Clone, PartialEq, Eq, Hash, Debug)]
 pub(crate) enum IfaceKey {
     Decl { decl: NodeKey, type_args: Vec<TypeKey> }, // generic-trait declaration descriptors are open Decl rows
@@ -640,8 +640,8 @@ say which instantiation it is, so the two doors where a row enters take it:
 key, which is also what keeps two specializations apart when a parameter
 their fields do not mention differs — `Phantom<i64>` and `Phantom<str>` —
 where `(name.id, kind)` could not. `Types::new()` seeds `Keys` with the boot
-rows; `push_local(body, role, local)` assigns the next `BodyLocal` ordinal from
-the one package counter and returns the `TypeKey`.
+rows; `push_local(body, role, local)` assigns the next `BodyLocal` ordinal from a
+per-body counter (deterministic in both consumers) and returns `(TypeKey, TypeId)`.
 
 `respell_self` (`pkg/body/call/trait_static.rs:329-398`) is the one
 row-making site that is no declaration's: for a devirtualized call (D10) it
@@ -668,7 +668,8 @@ pub(crate) struct PkgCompiledData {
     pub types: Vec<TypeEntry>,                 // LocalTy   -> { key, kind, label?, open }
     pub ifaces: Vec<IfaceEntry>,               // LocalIface -> { key, desc: IfaceDescKeys, open }
     pub bodies: Vec<BodyEntry>,                // LocalBody -> { key, code: Option<FuncCode> }
-    pub consts: Vec<PoolConst>,               // LocalConst -> { key, value }
+    pub consts: Vec<PoolConst>,
+    pub natives: Vec<NativeEntry>,               // LocalConst -> { key, value }
     pub specializations: Vec<Specialization>,  // what this package specialized from a template
     pub templates: Vec<Template>,              // the generic-template closure — typed IR
     pub offers: Vec<(Name, LocalBody)>,
@@ -1091,8 +1092,7 @@ K9 now has **two crossing operations and three read doors**:
    the owner's data for lowering targets, registration rendering and
    template lookup; they copy no row and add no second placement path.
 
-`place` is an exhaustive match on `TypeKey`; it does not ask the owner's
-`types` table for a row that may not exist:
+`place` reserves and records `key -> TypeId` **before** placing children (a placeholder kind patched by `row_mut`); `place_iface` reserves its local iface id and memo key before mapping method keys. A recursive struct (`?Self`) and a self-receiving interface therefore terminate; `PlaceError::Cycle` is only for true template/alias cycles. The match is exhaustive and does not ask the owner's `types` for a row that may not exist:
 
 ```rust
 impl Types {
@@ -1264,14 +1264,14 @@ The contracts below pin the new shapes:
 ```rust
 // link/renumber.rs
 fn renumber(fc: &mut FuncCode, n: &Numbering) {
-    let ty = |t: TypeId| n.types[t.as_bits() as usize];
+    let ty = |t: TypeId| n.types[t.as_bits() as usize].expect("closed type row");
     fc.params.iter_mut().for_each(|t| *t = ty(*t));
     fc.ret = ty(fc.ret);
     fc.regs.iter_mut().for_each(|t| *t = ty(*t));
     for op in &mut fc.code {
-        op.map_type_ids(&mut |t| n.types[t.as_bits() as usize].program);
+        op.map_type_ids(&mut |t| n.types[t.as_bits() as usize].expect("closed type row"));
         op.map_refs(&mut |r| match r {
-            Ref::Fn(f) => *f = n.fns[*f as usize],
+            Ref::Fn(f) => *f = n.bodies[*f as usize],
             Ref::Slot(s) => *s = n.slots[*s as usize],
             Ref::Const(k) => *k = n.consts[*k as usize],
         });
@@ -1538,9 +1538,7 @@ fn run(names: &mut Interner, inputs: &CompileInputs<'_>, scope: &mut PkgScope<'_
     mono::build_vtables(scope, names, inputs, types, build)?;      // pass 2 — the settled rows
     stop_on_diags(build)?;
 
-    // templates::typecheck already ran after declare::all; closed_unions runs here, then drain/lower
-    let templates = templates::typecheck(scope, names, types, build)?;
-    stop_on_diags(build)?;
+    // closed_unions enumerates here; mono::drain/lower lowers its queued instances
     Ok(RunOut { hosts, bound, minted, templates })
 }
 ```
@@ -1698,7 +1696,7 @@ pub(crate) struct Linker<'w> {
     next_fid: u32,
 }
 /// indexed by local id: this package's local id -> the program id
-struct Numbering { types: Vec<TypeId>, fns: Vec<u32>, ifaces: Vec<u32>, slots: Vec<u32>, consts: Vec<u32> }
+struct Numbering { types: Vec<Option<TypeId>>, bodies: Vec<u32>, ifaces: Vec<Option<u32>>, slots: Vec<u32>, consts: Vec<u32> }
 
 impl<'w> Linker<'w> {
     pub(crate) fn link(graph: &'w ProgramGraph<'w>, root: &Spec, labels: &'w DiagLabels)
@@ -1733,7 +1731,7 @@ impl<'w> Linker<'w> {
                         Some(_) => { let fid = self.next_fid(); self.next_fid += 1; v.insert(fid); fid }
                     },
                 };
-                numbering.fns.push(fid);
+                numbering.bodies.push(fid);
             }
         }
         Ok(())
@@ -1760,14 +1758,14 @@ mapped by `Numbering.slots`):
 ```rust
 // link/renumber.rs
 fn renumber(fc: &mut FuncCode, n: &Numbering) {
-    let ty = |t: TypeId| n.types[t.as_bits() as usize];
+    let ty = |t: TypeId| n.types[t.as_bits() as usize].expect("closed type row");
     fc.params.iter_mut().for_each(|t| *t = ty(*t));
     fc.ret = ty(fc.ret);
     fc.regs.iter_mut().for_each(|t| *t = ty(*t));
     for op in &mut fc.code {
-        op.map_type_ids(&mut |t| n.types[t.as_bits() as usize]);
+        op.map_type_ids(&mut |t| n.types[t.as_bits() as usize].expect("closed type row"));
         op.map_refs(&mut |r| match r {
-            Ref::Fn(f) => *f = n.fns[*f as usize],
+            Ref::Fn(f) => *f = n.bodies[*f as usize],
             Ref::Slot(s) => *s = n.slots[*s as usize],
             Ref::Const(k) => *k = n.consts[*k as usize],
         });
@@ -2575,7 +2573,7 @@ pub(crate) enum EngineKey {
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub(crate) enum WeaveFamily { Sleep, Select2, SelectAll, Completer }
 pub(crate) enum WeaveRole { Frame, Checkpoint }
-pub(crate) enum EngineIface { FutureBase }
+pub(crate) enum EngineIface { FutureBase, IfaceDeclBase }
 #[derive(Clone, PartialEq, Eq, Hash, Debug)]
 pub(crate) enum IfaceKey {
     Decl { decl: NodeKey, type_args: Vec<TypeKey> },
@@ -2625,9 +2623,11 @@ pub(crate) struct TypedIr {
 }
 pub(crate) struct Node { pub kind: Kind, pub ty: TypeExpr }
 pub(crate) enum CallTarget {
-    Free(NodeKey), Method(MemberKey), FnValue { callee: IrNode, fn_ty: TypeKey },
-    Interface { iface: IfaceKey, method: u16 }, Intrinsic(NativeId),
-    Host { decl: NodeKey, type_args: Vec<TypeKey>, is_async: bool }, Open { bound: BoundTarget },
+    Free { decl: NodeKey, type_args: Vec<TypeKey> }, Method(MemberKey),
+    FnValue { callee: IrNode, fn_ty: TypeKey }, Builtin(BuiltinOp),
+    Interface { iface: IfaceKey, method: u16, method_name: IdentId }, Intrinsic(NativeId),
+    Host { decl: NodeKey, type_args: Vec<TypeKey>, is_async: bool },
+    Open { bound: Option<BoundTarget>, method: IdentId },
 }
 /// one variant per AST form the typecheck walk dispatches on (ExprRef and StmtRef separately);
 /// the payload is the inventory table's "the node carries" columns.
@@ -2675,7 +2675,7 @@ pub(crate) struct DeclEntry {
     pub gated: Option<CapabilityKey>, pub kind: DeclSpec,
 }
 pub(crate) enum BoundTarget { Iface(IfaceKey), Type(TypeKey), Union(Vec<TypeKey>) }
-pub(crate) struct BoundRow { pub param: IdentId, pub bound: BoundTarget }
+pub(crate) struct BoundRow { pub param: GenericParamKey, pub bound: BoundTarget }
 pub(crate) enum AliasTarget { Type(TypeKey), Union(Vec<TypeKey>) }
 pub(crate) enum DeclSpec {
     Struct { generics: Vec<Name>, linkage: Linkage, fields: Vec<FieldRow>,
@@ -2709,8 +2709,9 @@ pub(crate) struct IfaceMethodKeys {
 /// `code: Some` = a body this package compiled; `None` = another package compiled the body with this key
 pub(crate) struct BodyEntry { pub key: BodyKey, pub code: Option<FuncCode> }
 pub(crate) struct Specialization { pub generic: NodeKey, pub type_args: Vec<TypeKey>, pub body: LocalBody }
-pub(crate) enum ConstKey { Module(NodeKey), Value(Box<str>) }
-pub(crate) struct PoolConst { pub key: ConstKey, pub value: ConstValue }
+pub(crate) enum ConstKey { Module(NodeKey), Value(ConstValue) }
+// ConstValue derives PartialEq, Eq, Hash (strings by bytes; Type by canonical TypeKey)
+pub(crate) struct PoolConst { pub key: ConstKey, pub value: ConstValue, pub local: LocalConst }
 pub(crate) struct Template { pub decl: NodeKey, pub params: Vec<GenericParamKey>, pub ir: TypedIr }
 
 pub(crate) struct AsyncRowEntry {
@@ -2725,7 +2726,7 @@ pub(crate) struct DispatchRows {
     pub type_impls: Vec<(LocalTy, LocalIface)>,
 }
 pub(crate) struct HostRowRecord {
-    pub key: NodeKey, pub params: Vec<TypeKey>, pub ret: TypeKey,
+    pub key: BodyKey, pub params: Vec<TypeKey>, pub ret: TypeKey,
     pub is_async: bool, pub type_params: usize,
 }
 pub(crate) struct NativeEntry { pub host: Box<str>, pub params: Vec<TypeKey>, pub ret: TypeKey }
@@ -2739,6 +2740,7 @@ pub(crate) struct PkgCompiledData {
     pub ifaces: Vec<IfaceEntry>,
     pub bodies: Vec<BodyEntry>,
     pub consts: Vec<PoolConst>,
+    pub natives: Vec<NativeEntry>,
     pub specializations: Vec<Specialization>,
     pub templates: Vec<Template>,
     pub offers: Vec<(Name, LocalBody)>,
@@ -2772,13 +2774,13 @@ impl Types {
     pub(crate) fn push_row(&mut self, row: RutType, key: TypeKey) -> TypeId;
     pub(crate) fn push_local(&mut self, row: RutType, body: BodyKey, role: BodyLocalRole,
                              local: Option<IdentId>) -> TypeKey;
-    pub(crate) fn place(&mut self, ctx: &PlaceCtx<'_>, key: &TypeKey) -> Result<TypeId, PlaceError>;
-    pub(crate) fn place_iface(&mut self, ctx: &PlaceCtx<'_>, key: &IfaceKey) -> Result<u32, PlaceError>;
+    pub(crate) fn place(ctx: &mut PlaceCtx<'_>, types: &mut Types, key: &TypeKey) -> Result<TypeId, PlaceError>;
+    pub(crate) fn place_iface(ctx: &mut PlaceCtx<'_>, types: &mut Types, key: &IfaceKey) -> Result<u32, PlaceError>;
 }
 pub(crate) struct PlaceCtx<'a> {
     pub inputs: &'a CompileInputs<'a>, pub scope: &'a PkgScope<'a>,
-    pub names: &'a dyn LabelNames, pub pkg: Spec, pub at: ModuleFileSpan,
-    pub build: &'a mut Build<'a>,
+    pub names: &'a mut Interner, pub labels: &'a dyn LabelNames,
+    pub pkg: Spec, pub at: ModuleFileSpan, pub build: &'a mut Build<'a>,
 }
 pub(crate) enum PlaceError { NotPlaced, OpenKey(TypeKey), Cycle(TypeKey), Diagnostic }
 
@@ -2800,16 +2802,13 @@ impl Lowerer<'_> {
     pub(crate) fn member(&mut self, ty: TypeId, name: IdentId, method_args: &[TypeKey])
         -> Option<MemberKey>;   // foreign non-pub inherent methods answer None
 }
-pub(crate) fn body(ctx: &PlaceCtx<'_>, types: &mut Types, build: &mut Build,
-                   names: &mut Interner, ir: &TypedIr, shape: FuncShape) -> TcResult<LocalBody>;
+pub(crate) fn body(ctx: &mut PlaceCtx<'_>, ir: &TypedIr, shape: FuncShape) -> TcResult<LocalBody>;
     // owner provenance in `ctx` and `TypedIr.owner`; template `pos` already owner-resolved
 
 // crates/rut-compiler/src/pkg/templates.rs — templates (Phase 6, before bodies)
-pub(crate) fn typecheck(ctx: &PlaceCtx<'_>, scope: &PkgScope<'_>, names: &mut Interner,
-                        types: &mut Types, build: &mut Build) -> TcResult<Vec<Template>>;
+pub(crate) fn typecheck(ctx: &mut PlaceCtx<'_>) -> TcResult<Vec<Template>>;
     // records the transitive closure of every template the package can specialize (own + exported)
-pub(crate) fn specialize(ctx: &PlaceCtx<'_>, types: &mut Types, build: &mut Build,
-                         names: &mut Interner, tpl: &Template, type_args: &[TypeKey],
+pub(crate) fn specialize(ctx: &mut PlaceCtx<'_>, tpl: &Template, type_args: &[TypeKey],
                          at: ModuleFileSpan) -> TcResult<LocalBody>;
     // in-progress stack keyed (NodeKey, Vec<TypeKey>); memoizes in specializations
 
@@ -2891,7 +2890,7 @@ pub(crate) enum ImportTarget {
 }
 impl ImportIndex {
     pub(crate) fn resolve_node(graph: &ProgramGraph<'_>, node: usize, table: &PackageTable,
-                               manifest: &PkgManifest) -> Result<Self, Vec<Diag>>;
+                               manifest: &Manifest) -> Result<Self, Vec<Diag>>;
 }
 
 // graph/ and session — labels and diagnostics
@@ -3322,7 +3321,7 @@ closure, which Phase 7 adds). Ids become local; the compiled data is complete; t
 Linker mints. This is one coherent deliverable; it cannot be split across
 dependent tasks.
 
-**Scope:** `crates/rut-compiler/src/keyed/**` (data.rs is new; label.rs
+**Scope:** `rut/futures/src/index.rut` (remove four `__*_yield` declarations; `host::lay`/demand-side `host_rows` synthesize the yield rows), `rut-std/src/futures.rs`, `crates/rut-driver/src/run/mod.rs`, `crates/rut-compiler/src/host.rs`, `crates/rut-compiler/src/keyed/**` (data.rs is new; label.rs
 gains the compile/graph contexts), `pkg/data.rs` (new, replaces
 `pkg/exports.rs`'s read half), `pkg/exports.rs` (only `mint_rows`/`MintRows`
 survive to Phase 7's template deletion), `pkg/pipeline.rs`, `pkg/build.rs`,
@@ -3555,7 +3554,7 @@ file-import-cycle law stays landed (G7).
    and file-cycle import (C1) together; `CollectedPkg` carries `pkg, deps,
    imports`; the import resolution diagnostics are in the table.
 3. `keyed_link.rs` gains `a_declared_but_unimported_dependency_compiles`,
-   `an_unimported_dep_with_a_broken_file_is_not_a_gate_error` (parsed only
+   `a_declared_unimported_dependency_with_a_broken_file_is_a_gate_error` (parsed only
    when its file is loaded/needed; a declared-but-unimported dep compiles),
    and the re-export origin/generic-through-mid tests; tests asserting an
    unimported dependency's absence re-pin.
@@ -3745,7 +3744,8 @@ datum.
    the Linker, the template closure, the host/engine keys, the module law's
    sentence): this plan deletes itself after this phase, so the law must
    live in AGENTS.md and the book by then.
-4. The book's one sentence (`:76-78`) reads "A module's identity is its
+4. **Supersede the old laws explicitly:** delete/rewrite AGENTS.md's final-id law, collected-program law, generic law's parked-scope sentence, stage-capsule list (`Emitter`, `ProgramBuild`, `GraphWalk`, `FnCompiler` fields), package-pipeline stage list and stage-tree inventory; add the keyed-package law, typed-IR/lowering rules, stage table and new capsule/tree lists; add acceptance grep forbidding `final-id law`, `parked`, `GraphWalk`, `ProgramBuild`, `beside its owner` in AGENTS.md and the book pages (`compiler.md`, `compilation-model.md`, modules pages).
+5. The book's one sentence (`:76-78`) reads "A module's identity is its
    module path under `src/`"; its gates are `mdbook build docs` and
    `node scripts/deploy.cjs --book --dry-run`.
 
