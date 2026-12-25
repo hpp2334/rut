@@ -557,7 +557,7 @@ say which instantiation it is, so the two doors where a row enters take it:
 key, which is also what keeps two specializations apart when a parameter
 their fields do not mention differs — `Phantom<i64>` and `Phantom<str>` —
 where `(name.id, kind)` could not. `Types::new()` seeds `Keys` with the boot
-rows; `push_local(kind, body, role, local)` assigns the next `BodyLocal` ordinal from a
+rows; `push_local(kind, body, role, local, label)` assigns the next `BodyLocal` ordinal from a
 per-body counter (deterministic in both consumers) and returns `(TypeKey, TypeId)`.
 
 `respell_self` (`pkg/body/call/trait_static.rs:329-398`) is the one
@@ -934,7 +934,7 @@ and a generic trait's declaration descriptor is the open `IfaceKey::Decl` row.
 two-way memo (`by_id`/`by_key`) seeded with the boot rows in
 `Types::new()`. It is written at the two row-creating doors,
 `intern_row(kind, key, label)` and `push_row(kind, key, label)`; `row_mut` patches a kind
-and changes no key. `push_local(kind, body, role, local)` assigns the next `BodyLocal`
+and changes no key. `push_local(kind, body, role, local, label)` assigns the next `BodyLocal`
 ordinal from the per-body counter.
 
 > **Canonical types:** see §Contracts (the code fragment is defined there once).
@@ -2202,9 +2202,11 @@ pub(crate) enum Kind { /* Block, Lit, Path, SelfExpr, Call, Method, Field, Index
 pub(crate) const KINDS: &[&str] = &[]; // generated from the inventory rows
 pub(crate) type TypeExpr = TypeKey;
 impl TypedIr {
-    /// exact GenericParamKey substitution over every TypeKey child: node types, CallTarget
-    /// receiver/method_type_args, BoundTarget, MemberKey receiver/sig/type_args/body keys,
-    /// BodyKey type_args, nested Lambda/AsyncBlock IR; then structural canonicalization
+    /// exact GenericParamKey substitution over EVERY type/key child: node types; Kind payloads (Typeid,
+    /// Record default/resolved fields, cast/index/binding types); CallTarget::Free/Host type_args,
+    /// Interface iface, FnValue fn_ty, Open receiver/method_type_args; BoundTarget; ConstValue::Type;
+    /// MemberKey receiver/sig/type_args/body keys; BodyKey type_args; Derived/IfaceObj children; nested
+    /// Lambda/AsyncBlock IR; then structural canonicalization
     pub(crate) fn substitute(&self, params: &[GenericParamKey], type_args: &[TypeKey]) -> TypedIr;
 }
 
@@ -2226,7 +2228,7 @@ pub(crate) struct CapabilityKey(pub Box<str>);
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)] pub(crate) struct LocalIface(pub u32);
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)] pub(crate) struct LocalConst(pub u32);
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)] pub(crate) struct LocalSlot(pub u32);
-pub(crate) struct ModuleRow { pub module_name: Box<str> }
+pub(crate) struct ModuleRow { pub module_path: Box<str> }
 
 pub(crate) struct ModuleSurface { pub module: ModuleId, pub exports: Vec<ExportRow> }
 pub(crate) struct ExportRow {
@@ -2262,7 +2264,8 @@ pub(crate) enum DeclSpec {
     Const { ty: TypeKey, value: ConstValue },
     Alias { target: AliasTarget },
 }
-pub(crate) struct FieldRow { pub name: Name, pub vis: FieldVis, pub is_const: bool, pub ty: TypeKey }
+pub(crate) struct FieldRow { pub name: Name, pub vis: FieldVis, pub is_const: bool, pub ty: TypeKey,
+                             pub default: Option<Box<TypedIr>> } // owner-typed initializer IR; substituted
 #[derive(Clone, PartialEq, Eq, Hash, Debug)]
 pub(crate) enum ConstValue { Int(i64), Float(u64), Bool(bool), Str(Box<str>), Type(TypeKey) } // Float = f64 bits; TypeKey canonical by construction
 
@@ -2351,7 +2354,7 @@ impl Types {
     pub(crate) fn intern_row(&mut self, kind: TyKind, key: TypeKey, label: Option<Name>) -> TypeId;
     pub(crate) fn push_row(&mut self, kind: TyKind, key: TypeKey, label: Option<Name>) -> TypeId;
     pub(crate) fn push_local(&mut self, kind: TyKind, body: BodyKey, role: BodyLocalRole,
-                             local: Option<IdentId>) -> (TypeKey, TypeId);
+                             local: Option<IdentId>, label: Name) -> (TypeKey, TypeId);
     pub(crate) fn derived(ctx: &mut PlaceCtx<'_>, source: &TypeKey, iface: &IfaceKey,
                           concrete: &TypeKey) -> TypeId; // stores source label, memo by (source, iface, concrete)
     pub(crate) fn place(ctx: &mut PlaceCtx<'_>, key: &TypeKey) -> Result<TypeId, PlaceError>;
@@ -2388,7 +2391,10 @@ pub(crate) struct Lowerer<'g> {
 }
 impl Lowerer<'_> {
     pub(crate) fn member(&mut self, ty: TypeId, name: IdentId, method_args: &[TypeKey])
-        -> Option<MemberKey>;   // member visibility is checked relative to Lowerer.owner (the template owner), not the consumer
+        -> Option<MemberKey>;   // member visibility is checked relative to Lowerer.owner (the template owner), not the consumer.
+// Typecheck in the owner records resolved field indices and every effective record field (including
+// omitted default initializer IR); lowering uses recorded fields and does not re-check field/literal
+// visibility against the consumer scope.
 }
 pub(crate) fn body(ctx: &mut PlaceCtx<'_>, ir: &TypedIr, shape: FuncShape) -> TcResult<LocalBody>; // defines the body via ctx.build.define_body(ctx.body_key, code)
     // owner provenance in `ctx` and `TypedIr.pkg`; template `pos` already owner-resolved
