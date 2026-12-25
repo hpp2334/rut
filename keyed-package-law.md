@@ -1210,7 +1210,7 @@ second body.
 | graph | the import-site/site-less collection split in `ProgramGraph::collect` |
 | origins | `Inst.iface_origins`; the call site's origin minting (`pkg/body/call/free.rs:249-270`, `call/inline.rs:325-331`, `call/free.rs:394-418`); the per-parameter origin binding at a body's start (`pkg/body/compile.rs:338-341`); the call-site-shaped skip in `roots::private` (`pkg/roots.rs:173-186`); the inliner's refusal of interface-typed callees (`pkg/body/call/inline.rs:434-443`). Origin counting on LOCAL bindings stays (`pkg/body/fn_scope.rs:29-34`) |
 | proofs | `unsettled_id` (→ `unsettled_ref`) |
-| module tree (Phase 8) | the stored stem (`ModuleTree`'s `Node.key`), `by_key`, `row_of_key` (→ `row_of_stem`), `ModuleEdges::key_of` (→ `name_of`), `ModuleTree::key` and `segments` (→ `name`, `name_segments`, derived), `PkgFiles::key` (→ `name`), the editor's first-wins-by-stem row and its own duplicate count (`own_records`) |
+| module tree (Phase 8) | the stored stem (`ModuleTree`'s `Node.key`), `by_key`, `row_of_key` (→ `row_of_stem`), `ModuleEdges::key_of` (→ `name_of`), `ModuleTree::key` and `segments` (→ `ModuleEdges::name_of` over `record`), `PkgFiles::key` (→ `name`), the editor's first-wins-by-stem row and its own duplicate count (`own_records`) |
 | tests | `emit_instantiation.rs`'s "beside its owner" order pins; `modules.rs:226`; the nine `compile_bytes` digests (re-pinned from Phase 5 on, each with its declared delta) |
 
 ## Ground truth
@@ -1339,8 +1339,9 @@ read-only survey pass; every one was re-read on the landed tree.
     are identity or order (`graph/program.rs:264`, `session/load.rs:211`,
     `session/files.rs:49`); eight are dead by Phase 6 (`graph/emit.rs:475-476`,
     `pkg/bind.rs:833`, `pkg/exports.rs:114`, `:131`, `:148`, `:178`, `:1002`);
-    the other 57 change by a rename at most (`.key(` and `.segments(` become
-    `.name(` and `.name_segments(`; `.record(` reads do not move). In the
+    the other 57 are 39 stem reads (`.key(`, `.segments(`), which spell
+    `ModuleEdges::name_of` over `.record(`, and 18 `.record(` reads, which
+    do not move. In the
     editor eight sites are lookups (`feature/completion/paths.rs:382`,
     `feature/hover/render.rs:465`, `resolve/exports.rs:183`,
     `resolve/mods.rs:137`, `:173`, `resolve/scope.rs:277`, `:614`,
@@ -1931,10 +1932,6 @@ impl ModuleTreeBuilder {
     pub fn add_row(&mut self, file: &str) -> ModuleId;
 }
 impl ModuleTree {
-    /// the module's NAME — `ModuleEdges::name_of` of its record; derived, never stored
-    pub fn name(&self, id: ModuleId) -> String;
-    /// the name, split — the form a host row's registration string spells
-    pub fn name_segments(&self, id: ModuleId) -> Vec<&str>;
     /// the row laid from `record`
     pub fn row_of_record(&self, record: &str) -> Option<ModuleId>;
     /// the row a specifier's stem names: the root for the empty stem, else
@@ -1953,6 +1950,19 @@ records `DoubledSpelling { name, first, second }` when another row already
 owns the name, and drops the map at `build()`. The frozen tree never looks a
 name up.
 
+**Why three doors and no more.** Source writes a module as a stem, never as
+its file: a specifier's segments are `[A-Za-z0-9_]+`
+(`crates/rut-ast/src/parser/mod.rs:752-755`), so `./util` and `@/util` are
+spellings and `@/util.rut` is not. That one fact needs both directions.
+`ModuleEdges::name_of` goes file → stem for a lane that writes a module the
+way source does — a diagnostic's label or `@/…` suggestion, a host row's
+registration string, a capability key, the load's order, the doubled-spelling
+check. `ModuleTree::row_of_stem` goes stem → row for a lane that resolves a
+specifier on a loaded tree — the collector's import sites, the re-export
+walks, the editor. `row_of_record` is the file → row door the editor files
+its stamps through. Nothing else is kept: a caller that wants a module's
+name derives it from `record`, and `host.rs` splits the name on `/` itself.
+
 **No user-facing surface moves.** Every diagnostic text and file label,
 every host registration string and all nine digests are byte-identical; the
 judge is that only pins naming a door flip.
@@ -1963,8 +1973,8 @@ judge is that only pins naming a door flip.
 | the load, once the tree is built (`:247`) | — | asserts `doubled()` is empty: the specifier already refused the pair, so a staged pair is a caller bug |
 | an import site (`graph/program.rs:264`) | `modules.row_of_key(&stem)` | `modules.row_of_stem(&stem)` |
 | a re-export walk (`module_tree.rs:244`, `:258`, `:277`) | `by_key.get(path.join("/"))` | `self.row_of_stem(&path.join("/"))` |
-| a diagnostic, a host row, a capability key | `modules().key(m)`, `.segments(m)`, `files.key(m)` | `.name(m)`, `.name_segments(m)` |
-| the editor | `tree.row_of_key(stem)`, `tree.key(id)`, a stamp's `mod_path` as the row → file door | `tree.row_of_stem(stem)`, `tree.name(id)`, the stamp's `record` as that door |
+| a diagnostic, a host row, a capability key | `modules().key(m)`, `.segments(m)` | `ModuleEdges::name_of(&modules.record(m))` |
+| the editor | `tree.row_of_key(stem)`, `tree.key(id)`, a stamp's `mod_path` as the row → file door | `tree.row_of_stem(stem)`, `ModuleEdges::name_of(tree.record(id))`, the stamp's `record` as that door |
 
 **Task A — the tree and the compiler's readers.** Scope:
 `crates/rut-compiler/src/{module_tree.rs, mods/mod.rs, session/load.rs,
@@ -1978,10 +1988,14 @@ session/files.rs, graph/**, host.rs, pkg/**}`,
    body. No other bare `key_of` remains under `crates/rut-compiler/src`;
    the plan's own `Types::key_of` (§Contracts) is a type row's key.
 3. `session/files.rs:49`: `ModuleFile` keeps its cached field as `name` —
-   it caches the diagnostic label (`:103`); `PkgFiles::key` becomes
+   the one name cache, because `PkgFiles` holds no tree and every
+   diagnostic is born with its label (`:103`); `PkgFiles::key` becomes
    `PkgFiles::name` (`:73-76`).
-4. The rename at the name sites under `graph/`, `host.rs`, `pkg/` and
-   `session/` (§Ground truth 26); `.record(` reads do not move.
+4. The 39 stem-reading sites under `graph/`, `host.rs`, `pkg/` and
+   `session/` (§Ground truth 26) spell `ModuleEdges::name_of(&modules.record(m))`
+   where they spelled `.key(m)` and `.segments(m)`; `host.rs:279` splits
+   the name on `/` for the registration string; the 18 `.record(` reads
+   do not move.
 5. `session/load.rs:211` sorts by `name_of`; the row assert's words
    (`:243`) say "name-ordered"; beside `builder.build()` (`:247`),
    `assert!(modules.doubled().is_empty(), ..)` names both records.
@@ -1999,10 +2013,10 @@ session/files.rs, graph/**, host.rs, pkg/**}`,
    (`resolve/mods.rs:129-142`), and `matches_mod` (`:45-56`, `find_mod`
    `:63`) compares `stamp.record` — the root's record `index.rut` is also
    answered by the flat shape (no record), as today. `label` (`:183-189`)
-   reads `tree.name(id)`.
+   derives the name through `ModuleEdges::name_of(tree.record(id))`.
 3. `own_records` (`resolve/mods.rs:378-413`) stops counting duplicates
-   itself: the completion offer lists `tree.name(id)` over the tree's rows
-   and flags the rows `doubled()` names
+   itself: the completion offer lists `ModuleEdges::name_of(tree.record(id))`
+   over the tree's rows, name order, and flags the rows `doubled()` names
    (`feature/completion/specifier.rs:41` builds the tree from the `file` it
    already holds).
 4. `Stamp.mod_path` stays — the name, cached at the stamp
@@ -2029,15 +2043,17 @@ session/files.rs, graph/**, host.rs, pkg/**}`,
 - `crates/rut-compiler/tests/module_tree_builder.rs:11-17` becomes
   `name_is_the_one_record_to_name_law`: the same three values through
   `name_of`.
-- `:20-35` becomes `added_rows_answer_by_record`: `name`, `record` and
-  `name_segments` answer as today's `key`, `record` and `segments`, plus
+- `:20-35` becomes `added_rows_answer_by_record`: `record` answers as
+  today, `ModuleEdges::name_of(tree.record(id))` answers as today's `key`
+  and, split on `/`, as `segments`, plus
   `row_of_stem("layout")`, `row_of_stem("layout/grid")` and
   `row_of_stem("")`.
 - `:39-43` flips: `layout.rut` and `layout/index.rut` are two rows, each
   with its own record; `doubled()` is `[{ name: "layout", first: a1,
   second: a2 }]`; `row_of_stem("layout")` answers `a1`, the file spelling
   first.
-- `:147` reads `tree.name(ns)`; every walk's answer is unchanged.
+- `:147` derives the name through `ModuleEdges::name_of(tree.record(ns))`;
+  every walk's answer is unchanged.
 - Unchanged and still green: `crates/rut-cli/tests/own_package_uses.rs:227-254`
   (`pack`'s stray-file gate still names `src/imp.rut`),
   `crates/rut-driver/tests/specifiers.rs` (the doubled-spelling and the
