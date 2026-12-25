@@ -2945,7 +2945,7 @@ gains a second output. `TypeExpr` from Phase 1 is the full §Contracts structura
    `params: Vec<ParamBinding>`, `ret`, `nodes`, `body`, `spans`, `pos`;
    `Node { kind, ty }`; `Kind` has exactly one variant per inventory row
    (including `Assert`, whose lowering emits the nil-checking read, and
-   `Self` lowers to the receiver binding; `Error` is the only never-lowered form); `TypeExpr` is the full §Contracts structural mirror (`IfaceExpr`/`EngineExpr` and all projections included). `TypedIr::substitute_expr(&self, params: &[GenericParamKey], type_args: &[TypeExpr]) -> Result<TypedIr, PlaceError>` replaces exact `TypeKey::GenericParam(GenericParamKey)` leaves with any `TypeExpr` in open positions and through `subst_key` in key-only slots (`Err(ProjectionInKey)` if a projection would enter one); `TypedIr::substitute` is the infallible `&[TypeKey]` convenience delegating to it. `Kind::Call`/`Method` carries a `CallTarget` (`Free { decl, type_args: Vec<TypeExpr> }`, `Method(MemberKey)`, `FnValue { callee, fn_ty: TypeExpr }`, `Builtin(BuiltinOp)`, `Interface { iface: IfaceExpr, method, method_name }`, `Intrinsic(NativeId)`, `Host { decl, type_args: Vec<TypeExpr>, is_async }`, `Open { bound, method, receiver: TypeExpr, method_type_args: Vec<TypeExpr> }`) and the static target facts; an `Open` node records what typecheck resolved and what depends on the parameter.
+   `Self` lowers to the receiver binding; `Error` is the only never-lowered form); `TypeExpr` is the full §Contracts structural mirror (`IfaceExpr`/`EngineExpr` and all projections included). `TypedIr::substitute_expr(&self, params: &[GenericParamKey], type_args: &[TypeExpr]) -> Result<TypedIr, PlaceError>` replaces exact `TypeKey::GenericParam(GenericParamKey)` leaves with any `TypeExpr` in open positions and through `subst_key` in key-only slots (`Err(ProjectionInKey)` if a projection would enter one); `TypedIr::substitute` is the infallible `&[TypeKey]` convenience delegating to it. `Kind::Call`/`Method` carries a `CallTarget` (`Free { decl, type_args: Vec<TypeExpr> }`, `Method(MemberKey)`, `FnValue { callee, fn_ty: TypeExpr }`, `Builtin(BuiltinOp)`, `Interface { iface: IfaceExpr, method, method_name }`, `Intrinsic(NativeId)`, `Host { decl, type_args: Vec<TypeExpr>, is_async, mint: Option<EngineMint> }`, `Open { bound, method, receiver: TypeExpr, method_type_args: Vec<TypeExpr> }`) and the static target facts; an `Open` node records what typecheck resolved and what depends on the parameter.
 2. `pkg/body/recorder.rs`: the `Recorder` capsule; add
    `("pkg/body/recorder.rs", "Recorder")` to `CAPSULES`, append `recorder`
    to `FnCompiler` (`FN_COMPILER_FIELDS` 12 → exact 13: the 12 current fields
@@ -3269,9 +3269,11 @@ and the docs listed below.
    declared `__*_yield` → `HostFamily` pairing and `reflect_*`/`EngineNative` records;
    `Lowerer::member` answers own and placed types with `MemberKey { owner,
    member, receiver, type_args, sig, body }` (method `type_args` = struct
-   args ++ method args); `decl_facts`/`registration` feed lowered call
-   targets (plain imported async → `AsyncStartWrapper`, host async → `HostFamily(HostAsync(Start))`,
-   host raw rows → family mint, generic host types, intrinsic table); omitted
+   args ++ method args); `decl_facts`/`registration`/`async_layout` feed lowered call
+   targets (plain imported exported async → `AsyncStartWrapper`, host async → `HostFamily(HostAsync(Start))`,
+   private async helpers → owner `AsyncLayout` keys + frame mint, host raw rows → recorded
+   `EngineMint` → `EngineKey::Weave { family, role, type_args, composite }`, generic host types,
+   intrinsic table); omitted
    field defaults call `lower_inline` with the instantiated struct's
    substituted `type_args`, so its lambdas/async blocks key
    `BodyKey::Node { node, type_args: struct_args }`; `BodyEntry` carries its key;
