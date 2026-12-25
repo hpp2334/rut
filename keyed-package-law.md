@@ -326,8 +326,7 @@ family: HostAsync(part) }`; its frame row is the deterministic
 `TypeKey::Engine(EngineKey::HostFrame { of: called_row, type_args })`, so
 two consumers share both the frame row and the `Wrap` body safely. An
 engine yield pair is `HostFamily { of: called_raw_row, type_args, family:
-EngineYield(part) }`; the four declared `__*_yield` rows in `futures` stay as `export host function` declarations (the std surface does not move); `host::lay` gives their thunk bodies the key `HostFamily { of: raw_row, type_args, family: EngineYield(Thunk) }` and records their `HostRowRecord` with that `BodyKey`, so a declared yield row and the engine mint share one key. A declared bodyless `intrinsic function` in `builtin` is
-`BodyKey::Node`; only a compiler-intrinsic table entry is
+EngineYield(part) }`; the four declared `__*_yield` rows in `futures` stay as `export host function` declarations (the std surface does not move); `host::lay` gives their thunk bodies the key `HostFamily { of: raw_row, type_args, family: EngineYield(Thunk) }` and records their `HostRowRecord` with that `BodyKey`, so a declared yield row and the engine mint share one key. A declared bodyless `intrinsic function` in `builtin` is `BodyKey::Node` and its bodyless `FuncCode { host: Some("builtin::<name>") }` is defined by `host::lay` for the builtin tree (or snapshot creation path) so `assign_bodies` sees `Some`; only a compiler-intrinsic table entry is
 `BodyKey::EngineNative(NativeId)`, with a `NativeEntry { id, host, params, ret }`
 entry in the compiler table (no package declares it).
 
@@ -2191,7 +2190,8 @@ pub(crate) enum CallTarget {
     FnValue { callee: IrNode, fn_ty: TypeKey }, Builtin(BuiltinOp),
     Interface { iface: IfaceKey, method: u16, method_name: IdentId }, Intrinsic(NativeId),
     Host { decl: NodeKey, type_args: Vec<TypeKey>, is_async: bool },
-    Open { bound: Option<BoundTarget>, method: IdentId },
+    Open { bound: Option<BoundTarget>, method: IdentId, receiver: TypeKey,
+           method_type_args: Vec<TypeKey> },
 }
 /// one variant per AST form the typecheck walk dispatches on (ExprRef and StmtRef separately);
 /// the payload is the inventory table's "the node carries" columns.
@@ -2202,8 +2202,9 @@ pub(crate) enum Kind { /* Block, Lit, Path, SelfExpr, Call, Method, Field, Index
 pub(crate) const KINDS: &[&str] = &[]; // generated from the inventory rows
 pub(crate) type TypeExpr = TypeKey;
 impl TypedIr {
-    /// exact GenericParamKey substitution, recursing through nested Lambda/AsyncBlock IR and every
-    /// TypeKey child, then structural canonicalization; the one transformation a template undergoes
+    /// exact GenericParamKey substitution over every TypeKey child: node types, CallTarget
+    /// receiver/method_type_args, BoundTarget, MemberKey receiver/sig/type_args/body keys,
+    /// BodyKey type_args, nested Lambda/AsyncBlock IR; then structural canonicalization
     pub(crate) fn substitute(&self, params: &[GenericParamKey], type_args: &[TypeKey]) -> TypedIr;
 }
 
@@ -2382,11 +2383,12 @@ pub(crate) struct MemberKey {
 pub(crate) struct FuncShape { pub name: Name, pub params: Vec<TypeKey>, pub ret: TypeKey, pub n_captures: usize }
 pub(crate) struct Lowerer<'g> {
     inputs: &'g CompileInputs<'g>, scope: &'g PkgScope<'g>, types: &'g mut Types,
+    owner: Spec, // template owner; member visibility is checked relative to this package
     /* Code, the frame, Captures, Splice, Weave, the loop stack — private */
 }
 impl Lowerer<'_> {
     pub(crate) fn member(&mut self, ty: TypeId, name: IdentId, method_args: &[TypeKey])
-        -> Option<MemberKey>;   // foreign non-pub inherent methods answer None
+        -> Option<MemberKey>;   // member visibility is checked relative to Lowerer.owner (the template owner), not the consumer
 }
 pub(crate) fn body(ctx: &mut PlaceCtx<'_>, ir: &TypedIr, shape: FuncShape) -> TcResult<LocalBody>; // defines the body via ctx.build.define_body(ctx.body_key, code)
     // owner provenance in `ctx` and `TypedIr.pkg`; template `pos` already owner-resolved
