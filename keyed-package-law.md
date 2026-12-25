@@ -255,22 +255,78 @@ sink, and no second compile is ever alive.
 
 ```rust
 pub(crate) struct DeclKey { pub pkg: Spec, pub module: ModuleId, pub decl: DeclId }
-pub(crate) struct DeclId(pub u32);          // the declaration node's slot index in its module's arena
+pub(crate) struct DeclId { pub kind: NodeKindId, pub idx: u32 }
+// a source node's address in its module's tree — the pair `AnyHandle` is. One arena per
+// kind, so an index alone names nothing: a function and a struct can both sit at slot 0
 
 pub(crate) enum TypeKey {
     Fixed(TypeId),                                   // a row of the fixed prefix — the same id in every table and in the program
-    Decl { decl: DeclKey, args: Vec<TypeKey> },      // a declared struct/enum, instantiated
+    Decl { decl: DeclKey, type_args: Vec<TypeKey> },  // a declared struct/enum, instantiated
     Array(Box<TypeKey>), Opt(Box<TypeKey>), Map(Box<TypeKey>, Box<TypeKey>),
     Tuple(Vec<TypeKey>), Fn { params: Vec<TypeKey>, ret: Box<TypeKey> },
     GenericParam { decl: DeclKey, param: IdentId },  // a generic parameter's own row — inside its declaration only
+    Own { pkg: Spec, index: u32 },                    // a row a package pushes for itself alone
+    Mint { name: Box<str>, type_args: Vec<TypeKey> },  // a synthesized row — the same row wherever it is minted
 }
-pub(crate) struct IfaceKey { pub decl: DeclKey, pub args: Vec<TypeKey> }
+pub(crate) struct IfaceKey { pub decl: DeclKey, pub type_args: Vec<TypeKey> }
 pub(crate) enum BodyKey {
-    Decl { decl: DeclKey, args: Vec<TypeKey> },   // a fn, a method, a lambda; `args` is empty unless it is a generic instantiation
-    Start(DeclKey),                          // an exported async function's start wrapper
-    Host(Box<str>),                          // a host thunk, by registration string
+    Decl { decl: DeclKey, type_args: Vec<TypeKey> },  // a body that is a source node's
+    AsyncStartWrapper(DeclKey),                       // the start wrapper of an exported `async function`
+    Host(Box<str>),                                   // a body that is no node's, by a string unique program-wide
 }
 ```
+
+**`type_args` — the type arguments, as keys.** A declared type's or an
+interface's are its own, in the order of its generic parameters. A body's
+are the substitution it is compiled under, in the order of the generic
+that owns it: a generic function's or method's own arguments; the
+enclosing generic's, for a lambda or an `async { }` block inside a
+generic body (`body/closure.rs:115-145`, `asyncfn/block.rs:167-174`);
+empty otherwise. Today's body index derives its list the same way
+(`pkg/mono.rs:50-58`). Two consumers that specialize one template write
+the same list — which is what makes their two bodies one key.
+
+**`Decl` names four kinds of node:** a function, a method, a lambda and
+an `async { }` block — the four `FnKey` variants that are a node under
+its package (`pkg/state/mono.rs:9-22`). A lambda and a block have no
+generics of their own; inside a generic body each is one body per
+enclosing substitution (§Measured M11), which is why they take
+`type_args` too.
+
+**`AsyncStartWrapper`** is the wrapper an exported `async function`
+crosses through: the plain function that mints the frame and returns the
+`Future`, which an importer's call resolves to (`asyncfn/start.rs:6-29`).
+The export lane is its only caller (`pkg/exports.rs:255`) and lays one
+per export. It takes no `type_args`: a generic `async function` is
+refused at its declaration (`pkg/declare/collect.rs:259-264`).
+
+**`Host`** is a body that is no node's — today's `FnKey::HostThunk`
+(`pkg/state/mono.rs:23-27`). Four things ride it: a declared host row's
+thunk; an engine native's thunk (`body/intrinsic/api.rs:144`); an engine
+yield pair's two bodies, the bodyless thunk and its sealing wrapper,
+which has code (`asyncfn/engine.rs:91-175`, `:191-280`); a host-async
+family's rows (`asyncfn/host.rs:149-240`).
+
+**`Own` and `Mint` — the two kinds of pushed row.** A row a package
+pushes for itself is `Own`: a body's per-site row (a frame, a checkpoint
+enum, a capture cell — `asyncfn/mint.rs:399`, `:434`,
+`body/capture.rs:125`) and the rows a call to an imported async function
+mints (`asyncfn/start.rs:149-171`, `:229`, `asyncfn/host.rs:127`,
+`:357`). A row whose identity is a name and type arguments is `Mint`,
+keyed by the label the mint passes and its answer types' keys — never by
+its rendered text, which spells the types' names. Two mints make those:
+the engine futures (sleep, select, select-all, completer) and the
+`Future<T>` frame view (`pkg/resolve/ty.rs:167-195`).
+
+**An engine mint's rows fold with its bodies.** The mints are memoized
+in a registry on `Types` (`asyncfn/mint.rs:276-312`). Today that is the
+walk's one table, so the first package to await `sleep` mints one frame
+row and one yield pair for the whole program, and the sleep wrapper's
+code names that frame row (`asyncfn/engine.rs:136-175`). Under K1 every
+package that awaits `sleep` mints its own. The wrapper folds back to one
+(`Host`, by label); the frame row folds only because its key is the
+mint's. Keyed `Own`, each further package would add a frame row and a
+checkpoint enum that the kept wrapper never names.
 
 **The fixed prefix.** Every type table starts with thirty rows that its
 one constructor pre-seeds at ids 0..29 — the code's *boot* rows:
@@ -298,12 +354,12 @@ skipped as a root so that it is not compiled twice
 `BodyKey` has no origins. For compilation an interface-typed parameter does
 act as a type parameter — the code's words: "a trait parameter IS an
 implicit generic bound" — and its concrete types would have been a second
-`args`; the plan keeps neither that list nor the bodies it keyed.
+`type_args`; the plan keeps neither that list nor the bodies it keyed.
 
 `DeclKey` is the triple `InPkg<T>` carries today (`filed.rs:52-58`);
 `BodyKey::Decl` is `InstKey` (`pkg/state/mono.rs:63-67`) with keys for ids.
-A type's key is its declaration plus its arguments; a shape's key is the
-shape.
+A type's key is its declaration plus its `type_args`; a shape's key is
+the shape.
 
 ### Local ids — the data's only references
 
@@ -482,9 +538,9 @@ compile:
 ```rust
 // pkg/templates.rs
 pub(crate) fn specialize(deps: &[BoundDep<'_>], types: &mut Types, build: &mut Build, names: &mut Interner,
-                         tpl: &Template, args: &[TypeKey]) -> TcResult<u32> {
-    let ir = tpl.ir.substitute(&tpl.params, args);      // 1. GenericParam leaves -> the arguments' keys; pure
-    lower::body(deps, types, build, names, &ir, &shape(tpl, args))    // 2. the same lowering pass
+                         tpl: &Template, type_args: &[TypeKey]) -> TcResult<u32> {
+    let ir = tpl.ir.substitute(&tpl.params, type_args);   // 1. GenericParam leaves -> the arguments' keys; pure
+    lower::body(deps, types, build, names, &ir, &shape(tpl, type_args))   // 2. the same lowering pass
 }
 ```
 
@@ -990,7 +1046,8 @@ owner's span — exactly where it is recorded today.
    `two_packages_anonymous_families_are_one_program_row`,
    `same_named_declarations_in_two_packages_keep_their_own_bodies` (still `44`),
    `the_program_is_identical_across_runs`, `a_foreign_body_nobody_compiled_is_one_diagnostic`,
-   `a_declared_but_unimported_dependency_compiles`.
+   `a_declared_but_unimported_dependency_compiles`,
+   `two_packages_awaiting_the_same_engine_future_keep_one_frame_row`.
 6. `crates/rut-driver/tests/templates.rs` passes:
    `a_specialized_body_equals_the_directly_compiled_one` (the frozen
    digests over every generic fixture), `a_broken_exported_generic_is_refused_by_its_owner_with_no_consumer`,
@@ -1084,7 +1141,7 @@ in `rut-compiler`.
 | # | decision |
 |---|---|
 | 1 | the kept copy of a duplicated body is the earliest node's (K5) |
-| 2 | `DeclId` is the declaration node's arena slot index — the number `InPkg<Handle>` already carries |
+| 2 | `DeclId` is `{ kind, idx }` — the node's address, the pair `InPkg<Handle>` carries once it names more than one node kind (`AnyHandle`, `crates/rut-ast/src/ast/handle.rs:199-202`); one arena per kind, so an index alone collides |
 | 3 | program function order = packages in topological order × local body order, duplicates skipped |
 | 4 | the export snapshot's **read** half moves to the end of the schedule; its **mint** half and the two root bands keep today's positions, so each package's body order is unchanged |
 | 5 | module rows stay key-sorted (K11) |
@@ -1098,7 +1155,7 @@ in `rut-compiler`.
 | 13 | **the shadow judge.** In Phases 2 and 3 every body is compiled twice in debug builds — emitted by the walk, lowered from the recorded typed IR — and the two must be equal. It dies at the flip |
 | 14 | **no mirrored op enum.** Concrete code is `FuncCode` over the package's own tables; the Linker rewrites its ids in place. During a compile only one table exists, so a local id cannot be mistaken for a program id |
 | 15 | a row whose key mentions a `GenericParam` is not laid in the data: it is the checker's scratch, and the Linker never sees it |
-| 16 | engine mints — host-async families, yield pairs, `__select*` — are lowered in the package whose body calls them, as today |
+| 16 | engine mints are lowered in the package whose body calls them. Today the registry on the walk's one `Types` mints each once per program (`asyncfn/mint.rs:276-312`); under K1 each calling package mints its own, so a registry mint's rows are `Mint` and its bodies `Host` — a yield pair, an engine native's `__select*` thunk — and the Linker folds them back to one. A host-async family's rows are the importer's own (`Own`) |
 | 17 | bodies nothing references still ship, as dead private functions ship today. The Linker sees every reference, so dropping them is a reachability pass it can grow later (tree shaking); it is not in this plan |
 
 **K16 — One body per declaration; the call site is the specialization
@@ -1216,6 +1273,31 @@ read-only survey pass; every one was re-read on the landed tree.
     this session (a dependency's exported generic with a broken body let a
     program link with no diagnostics and no offer). K6 closes it: the
     template is laid by the owner and its diagnostics are the owner's.
+25. **Body keys, node addresses, and the mints' registry.** `FnKey`
+    (`pkg/state/mono.rs:9-28`): `Free`, `Method`, `Lambda`, `AsyncBlock`
+    — a node under its package — and `HostThunk(Name)`, "keyed by its
+    registration string: unique program-wide", which keys a declared
+    host row's thunk, an engine native's (`body/intrinsic/api.rs:144`),
+    an engine yield pair's two bodies (`asyncfn/engine.rs:91-175`,
+    `:191-280`) and a host-async family's (`asyncfn/host.rs:149-240`).
+    `InstKey.args` is the substitution's types in the environment's
+    order (`pkg/mono.rs:50-58`); a lambda's and a block's `Inst` carries
+    `env.subst()` (`body/closure.rs:115-145`, `asyncfn/block.rs:167-174`).
+    The start wrapper is `ensure_async_start` (`asyncfn/start.rs:24-29`),
+    with one caller (`pkg/exports.rs:255`). `AnyHandle` is `{ kind, idx }`
+    — "never a handle into the wrong arena"
+    (`crates/rut-ast/src/ast/handle.rs:11-16`, `:199-202`). The mints are
+    memoized on `Types`' registry: `sleep_is_minted`,
+    `select2_is_minted`, `select_all_is_minted`, `completer_is_minted`
+    (`asyncfn/mint.rs:276-312`), `host_layout_of` and `crossed_layout_of`
+    per `(module, name)` (`asyncfn/host.rs:88-92`, `asyncfn/start.rs:137`).
+    Twelve `push_row(` sites under `pkg/`: a parameter's row
+    (`pkg/state/types.rs:76`), the engine futures' (`asyncfn/engine.rs:34`,
+    `:58`, `:466`, `:481`), an own async function's (`asyncfn/mint.rs:399`,
+    `:434`), an imported async function's (`asyncfn/host.rs:127`,
+    `asyncfn/start.rs:149`, `:171`), a capture cell's
+    (`body/capture.rs:125`) and the `Future<T>` frame view's
+    (`pkg/resolve/ty.rs:185`).
 
 ---
 
@@ -1236,7 +1318,7 @@ pub(crate) enum Kind { /* exactly one variant per row of the inventory table (§
 pub(crate) const KINDS: &[&str];       // the inventory, spelled once; typed_vocab.rs pins it to the AST's forms
 impl TypedIr {
     /// the only transformation a template undergoes: `GenericParam` leaves become the arguments' keys
-    pub(crate) fn substitute(&self, params: &[IdentId], args: &[TypeKey]) -> TypedIr;
+    pub(crate) fn substitute(&self, params: &[IdentId], type_args: &[TypeKey]) -> TypedIr;
 }
 /// a type as the typed IR sees it: a `TypeKey` whose leaves may be a parameter
 pub(crate) type TypeExpr = TypeKey;
@@ -1251,15 +1333,15 @@ impl Recorder {
 }
 
 // crates/rut-compiler/src/keyed/key.rs
-pub(crate) struct DeclId(pub u32);
+pub(crate) struct DeclId { pub kind: NodeKindId, pub idx: u32 }
 #[derive(Clone, PartialEq, Eq, Hash, Debug)]
 pub(crate) struct DeclKey { pub pkg: Spec, pub module: ModuleId, pub decl: DeclId }
 #[derive(Clone, PartialEq, Eq, Hash, Debug)]
 pub(crate) enum TypeKey { /* the shape in §Expected behaviour */ }
 #[derive(Clone, PartialEq, Eq, Hash, Debug)]
-pub(crate) struct IfaceKey { pub decl: DeclKey, pub args: Vec<TypeKey> }
+pub(crate) struct IfaceKey { pub decl: DeclKey, pub type_args: Vec<TypeKey> }
 #[derive(Clone, PartialEq, Eq, Hash, Debug)]
-pub(crate) enum BodyKey { Decl { decl: DeclKey, args: Vec<TypeKey> }, Start(DeclKey), Host(Box<str>) }
+pub(crate) enum BodyKey { Decl { decl: DeclKey, type_args: Vec<TypeKey> }, AsyncStartWrapper(DeclKey), Host(Box<str>) }
 pub(crate) struct LocalDecl(pub u32); pub(crate) struct LocalTy(pub u32);
 pub(crate) struct LocalFn(pub u32);   pub(crate) struct LocalIface(pub u32);
 
@@ -1323,7 +1405,7 @@ impl ProgramGraph<'_> {
 // pkg/templates.rs
 pub(crate) fn lay(scope: &PkgScope, names: &mut Interner, types: &mut Types, build: &mut Build) -> TcResult<Vec<Template>>;
 pub(crate) fn specialize(deps: &[BoundDep<'_>], types: &mut Types, build: &mut Build, names: &mut Interner,
-                         tpl: &Template, args: &[TypeKey], at: ModuleFileSpan) -> TcResult<u32>;
+                         tpl: &Template, type_args: &[TypeKey], at: ModuleFileSpan) -> TcResult<u32>;
 
 // pkg/data.rs — the keying stage
 pub(crate) fn lay(pkg: &Pkg, scope: &PkgScope, types: &Types, build: &Build,
@@ -1576,7 +1658,7 @@ call sites), `pkg/resolve/{inst,ty}.rs`, `pkg/state/**`, `graph/**`.
    `copy_host_sigs_from` lose their last callers and die. The check's
    diagnostics are the walk's, as today. `enumerate_closed_unions` moves
    unchanged.
-2. `templates::specialize` — `ir.substitute(params, args)`, then
+2. `templates::specialize` — `ir.substitute(params, type_args)`, then
    `lower::body`. The six body-ask sites call it: `call/foreign_generic.rs:205`,
    `call/foreign_struct.rs:373`, `call/trait_static.rs:452-453` and `:504`,
    `body/member.rs:78-81` (which today swallows its `Err`),
@@ -1678,9 +1760,12 @@ Linker mints.
    enters or changes — `Types::intern_row`, `Types::push_row`,
    `Types::row_mut` (`pkg/state/mod.rs:508-532`). A row's key is computed
    once, when it is minted or first asked: a row of the fixed prefix → `Fixed`; a declared
-   row → `Decl(DeclKey)`; an instantiation → `Decl(decl, args keys)`; a
-   shape → its kind over its children's keys; a generic parameter's row →
-   `GenericParam(decl, name)`; a `push_row` row → `Own(pkg, index)`. `TypeExpr`
+   row → `Decl(DeclKey)`; an instantiation → `Decl(decl, its type arguments'
+   keys)`; a shape → its kind over its children's keys; a generic
+   parameter's row → `GenericParam(decl, name)`. A pushed row is keyed by
+   what makes it the same row elsewhere (§Expected behaviour): an engine
+   mint's, and the `Future<T>` frame view → `Mint(label, the answer types'
+   keys)`; any other → `Own(pkg, index)`. `TypeExpr`
    becomes `TypeKey` and the `Recorder` records `types.key_of(ty)`.
 2. `pipeline::compile(pkg, inputs, names)`: `Types::new()` moves inside it —
    the one site; `Build` absorbs `ProgramBuild` and `pkg/sink.rs` dies.
