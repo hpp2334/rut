@@ -512,7 +512,7 @@ package's own names; a dependency's `Decl`, the shape children and the
 | `GenericParam { owner, param }` | the parameter's | `#<name>` from the owner declaration's `generics` |
 | a shape (`Array`, `Opt`, `Map`, `Tuple`, `Fn`) | the family's well-known symbol | today's spelling over the children's labels — `Array<{}>`, `?{}`, `map<{}, {}>`, `({})`, `function(..) -> (String, String)` |
 | `IfaceObj(iface)` | the interface's label | the interface's label |
-| `Engine(EngineKey::Weave { family, role, type_args })` | the family's symbol | the family's spelling over the arguments' labels (`select2<A, B>`, `?future_frame<T>`, …) |
+| `Engine(EngineKey::Weave { family, role, type_args })` | the family's symbol | the family's spelling over the arguments' labels (`#frame@select2<Either2<A, B>>`, `#future_frame<T>`, …) |
 | `BodyLocal { body, role, .. }` / `Derived { source, .. }` | stored on the row (source's label for `Derived`) | stored on the row |
 
 The exceptions are only the local/derived rows: a frame is keyed
@@ -670,7 +670,7 @@ and memoized on `(key_of(source), iface, key_of(concrete))`.
   `crates/rut-ir/src/program/mod.rs:24-58`; the old code grew them in
   `Emitter::finish`, `graph/emit.rs:589-603`).
 
-- **Host rows are keyed rows.** `HostRowRecord { key: BodyKey, params:
+- **Host rows are keyed rows.** `HostRowRecord { key: BodyKey, decl: Option<NodeKey>, params:
   Vec<TypeKey>, ret: TypeKey, is_async: bool, type_params: usize }`;
   `host_rows` holds each declared host row (`BodyKey::Node`) and each synthesized yield thunk (`BodyKey::HostFamily`),
   including nested-module rows (`rut/http/src/stream/index.rut:14`). The
@@ -1175,7 +1175,7 @@ node 2  app       deps: builtin, greet
 
 `resolve_imports` runs **per node, after its dependencies have compiled and before that node compiles**: it reads each owner's `surfaces` (from a node's compiled data — or
 from the loaded package's declarations during the pre-compile gate) and
-answers every leaf as `ImportTarget::Own` or `ImportTarget::Dep { node,
+answers every leaf as `ImportTarget::Own` or `ImportTarget::Dep { graph_node,
 module, decl }`. The gate reads manifests and loaded declarations only: it reports every parsed/staged package's parse errors, every unresolved manifest head (C2), every package/file cycle (C3/C1) and every doubled module spelling (I4). Import-leaf verdicts (I1/I2/I3) are resolved per node from loaded declaration/module trees after dependencies compile; no compiled `surfaces` are read before compile. Nothing compiles while the gate or the node's leaf list has a diagnostic. A cyclic re-export is an I3; a file
 import cycle is C1; a package named both `x.rut` and `x/index.rut` is I4
 that names both module paths, not a panic.
@@ -1549,7 +1549,7 @@ the owner had raised it.
     `BodyLocal`/`Derived` row; `rg -n 'types::Inst\b|\.inst\b' crates/*/src` is empty
     (comments included); `label` spells `Pair<i64, str>` for `Decl { Pair,
     [i64, str] }`, `#T` for a `GenericParam`, `Array<i32>` for `Array(i32)`,
-    `select2<A, B>` from `Engine`, and uses the stored label for
+    `#frame@select2<Either2<A, B>>` from `Engine`, and uses the stored label for
     `BodyLocal`/`Derived`; an `open` row is never numbered or placed.
 13. The module path has one spelling (module-tree phase):
     `rg -n '\.record\(|\bmod_path\b|doc_mod_path|own_records|\brecord_of\b|\.file\b'`
@@ -2417,13 +2417,14 @@ pub(crate) struct SnapshotInputs<'a> {
     pub scope: &'a PkgScope<'a>, pub types: &'a Types, pub build: &'a Build<'a>,
     pub minted: &'a MintRows, pub bound: &'a Bound, pub hosts: &'a HostRows,
     pub templates: Vec<Template>, pub specializations: Vec<Specialization>,
+    pub field_defaults: Vec<FieldDefaultIr>, pub bodies: Vec<BodyEntry>,
     pub inputs: &'a CompileInputs<'a>,
 }
 pub(crate) fn snapshot(pkg: &Pkg, args: SnapshotInputs<'_>) -> PkgCompiledData;
 
 // crates/rut-compiler/src/pkg/pipeline.rs — the one schedule (Phase 6)
 pub(crate) struct MintRows { pub starts: Vec<(NodeKey, BodyKey)> }
-pub(crate) struct RunOut { pub hosts: HostRows, pub bound: Bound, pub minted: MintRows, pub templates: Vec<Template>, pub specializations: Vec<Specialization> }
+pub(crate) struct RunOut { pub hosts: HostRows, pub bound: Bound, pub minted: MintRows, pub templates: Vec<Template>, pub specializations: Vec<Specialization>, pub field_defaults: Vec<FieldDefaultIr>, pub bodies: Vec<BodyEntry> }
 pub(crate) fn compile<'g>(pkg: &Pkg, inputs: CompileInputs<'g>, names: &mut Interner)
     -> Result<PkgCompiledData, Vec<OwnedDiag>>;
 fn run(names: &mut Interner, inputs: &CompileInputs<'_>, scope: &mut PkgScope<'_>,
@@ -2432,7 +2433,7 @@ fn run(names: &mut Interner, inputs: &CompileInputs<'_>, scope: &mut PkgScope<'_
 // field_defaults::typecheck -> templates::typecheck (records all own/exported template closure) -> bodies::run(published) ->
 // mono::drain -> mono::build_vtables(1) -> mono::disposal_impls -> build.record_offers ->
 // exports::mint_rows -> bodies::run(private) -> mono::build_vtables(2) -> closed_unions (enqueues,
-// then mono::drain/lower) -> data::snapshot; stop_on_diags after each fallible stage.
+// then mono::drain/lower); run answers RunOut; compile calls data::snapshot(pkg, SnapshotInputs { .. })
 pub(crate) fn host::lay(pkg: &Pkg, names: &mut Interner, types: &mut Types, build: &mut Build) -> TcResult<HostRows>;
 pub(crate) fn bind::deps(inputs: &CompileInputs<'_>, names: &mut Interner, scope: &mut PkgScope<'_>,
                         types: &mut Types, build: &mut Build) -> TcResult<Bound>;
@@ -2452,9 +2453,11 @@ impl Build<'_> {
     pub(crate) fn record_offers(&mut self, offers: Vec<(Name, u32)>);
     pub(crate) fn offers_table(&self) -> Vec<(Name, u32)>;
     pub(crate) fn ensure_template(&mut self, key: NodeKey) -> TcResult<&Template>;
-    pub(crate) fn take_specializations(&mut self) -> Vec<Specialization>;
-    pub(crate) fn take_templates(&mut self) -> Vec<Template>; // Build owns the template table; RunOut/SnapshotInputs carry its drained copy
-    pub(crate) fn take_field_defaults(&mut self) -> Vec<FieldDefaultIr>;
+    pub(crate) fn specializations(&self) -> &[Specialization];
+    pub(crate) fn put_templates(&mut self, tpls: Vec<Template>);
+    pub(crate) fn templates(&self) -> &[Template]; // Build owns the template table; RunOut/SnapshotInputs carry its drained copy
+    pub(crate) fn field_defaults(&self) -> &[FieldDefaultIr];
+    pub(crate) fn bodies(&self) -> &[BodyEntry];
 }
 
 // crates/rut-compiler/src/graph/inputs.rs — what the graph hands a package compile
@@ -2555,7 +2558,7 @@ table, and no section restates it differently:
 
 | stage | inputs | output | read by |
 |---|---|---|---|
-| `host::lay` | pkg, names, scope, types, build | `HostRows` | `snapshot` (`host_rows`) |
+| `host::lay` | pkg, names, types, build | `HostRows` | `snapshot` (`host_rows`) |
 | `bind::deps` | `CompileInputs` (deps ∪ closure), names, scope, types, build | `Bound` | `must_bind`, `snapshot` |
 | `bind::must_bind` | scope, `Bound` | diagnostics | compile |
 | `declare::all` | pkg, names, scope, types, build | declarations in scope/decls | every later stage |
@@ -2935,7 +2938,7 @@ gains the compile/graph contexts), `pkg/data.rs` (new, replaces
 `pkg/exports.rs`'s read half), `pkg/exports.rs` (only `mint_rows`/`MintRows`
 survive to Phase 6 Part B's template deletion), `pkg/pipeline.rs`, `pkg/build.rs`,
 `pkg/bind.rs`, `pkg/state/{mod.rs, keys.rs, types.rs, composing.rs, mono.rs}`,
-`pkg/resolve/{inst.rs, ty.rs}`, `pkg/declare/**`, `pkg/roots.rs`,
+`pkg/resolve/{inst.rs, ty.rs}`, `pkg/declare/**`, `pkg/roots.rs`, `graph/imports.rs`,
 `pkg/mono.rs`, `pkg/sink.rs`, `pkg/layer.rs` if present, `pkg/scope.rs`, `pkg/scope/**`, `pkg/lower/**`, `pkg/body/**` (call facts/typed IR
 adjustments), `graph/{inputs.rs, walk.rs, program.rs}`,
 `link/**` (new), `crates/rut-ir/src/{program/{walk,finish,mod,exports}.rs, types/{kind,table,mod}.rs}`,
@@ -2943,7 +2946,7 @@ adjustments), `graph/{inputs.rs, walk.rs, program.rs}`,
 helper, tests:
 `crates/rut-driver/tests/keyed_link.rs` (new), `crates/rut-compiler/tests/keyed_law.rs` (new),
 `crates/rut-ir/tests/{type_sites, surface_audit, types, id}.rs`,
-`crates/rut-compiler/tests/{capsule_gate, stage_tree_gate, public_face, pkg_pipeline_gate, parsed_once}.rs`,
+`crates/rut-compiler/tests/{capsule_gate, stage_tree_gate, public_face, pkg_pipeline_gate, parsed_once, word_gate}.rs`,
 and the docs listed below.
 
 1. **`PkgCompiledData` per §Contracts**: `modules`, `surfaces` (re-export/
