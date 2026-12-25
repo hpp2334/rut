@@ -267,7 +267,7 @@ or a template's key — the transitive owners a consumer needs even when it
 does not declare them (for example `app` depending only on `mid`, while
 `mid` re-exports a declaration from `base`). `owner_of`, `template_of`,
 `decl_facts` and `registration` search `deps ∪ closure`; declared-name
-binding and capability checks read the consumer manifest and declared-name binding uses `deps` only. No package's data is
+binding and capability checks read the consumer manifest over `deps ∪ closure`; declared-name binding uses `deps` only. No package's data is
 reachable through any other door.
 
 ### Keys — a package's program-wide identity
@@ -1799,7 +1799,7 @@ a `BodyLocal`/`Derived` row, whose key cannot derive the whole label and which s
 | 22 | declaration records carry what the binder/member door read: `gated`, `linkage` on type decls, `impls` and visibility-filtered `crossable_impls`, methods as `DeclSpec::Method` rows with `vis`/`marker`/generics/params/ret/requires, aliases as `DeclSpec::Alias { target }` (transparent, no type row of their own), consts as `DeclSpec::Const { ty, value: ConstValue }` (all value shapes; the current f64-literal-only crossing rule is kept and recorded in `crossable`) |
 | 23 | `CompileInputs { deps, closure, imports }`: `deps` = declared direct deps, `closure` = the reference closure (re-export/namespace/template/placed-key owners), `imports` = resolved index; `BoundDep { graph_node, pkg, kind, data }`; `owner_of`/`template_of`/`decl_facts`/`registration` search `deps ∪ closure`; declared-name binding and capability gates read the consumer manifest and declared-name binding uses `deps` only; the compile's only view is still `CompileInputs` |
 | 24 | every compile diagnostic is `OwnedDiag { pkg, module_name, diag }`; `compile_pkgs` labels it with `DiagLabels` (from `PackageTable::label`); a template-lowering diagnostic is owned by the template's package and rendered with its label/module name; `Linker::link` takes `DiagLabels`; `Program.name` is the root label; `ProgramGraph::of_manifests` takes a roots slice and `check_program` gates every loaded root |
-| 25 | the Linker assigns program ids for types, interfaces, consts and bodies in that order before laying any row or descriptor; interface descriptors are built from keys; slots are package-local ordinals mapped by a per-package `Numbering.slots` to final slots assigned by final topological iface order; `DispatchRows` merge/dedup by key, first writer wins, conflict is a diagnostic, every final type gets a `None` default row; `Program::finish` owns D19 |
+| 25 | the Linker assigns program ids for types, interfaces, consts and bodies in that order before laying any row or descriptor; interface descriptors are built from keys; slots are package-local ordinals mapped by a per-package `Numbering.slots` to final slots assigned by final topological iface order; `DispatchRows` merge/dedup by key, first writer wins, conflicting filler rejected by key equality (no diagnostic), every final type gets a `None` default row; `Program::finish` owns D19 |
 | 26 | `Template { decl: NodeKey, name: Name, params: Vec<GenericParamKey>, ir: TypedIr }`; `TypedIr::substitute` matches exact `(owner, param)` pairs; a specialization cycle is caught by an in-progress stack keyed by active declaration `NodeKey`, memoized in `specializations`; template `templates` is the transitive closure of exported templates ∪ own-reachable generic roots |
 | 27 | `Types::place` is an exhaustive match over `TypeKey` taking a `PlaceCtx { inputs, scope, types, names, labels, pkg, at, body_key, build }`: `Fixed` → same id; shapes via `TypeComposing`; `Decl` uses owner's concrete row or substitutes the type template (with intrinsic/linkage rules); `IfaceObj` lays row + descriptor via `place_iface` (reserve slot before signatures); `Engine(EngineKey)` lays role rows/host frames; `BodyLocal`/`Derived` resolve by their key; `GenericParam` only inside substitution; memoized by canonical key; owner lookup searches own scope then `deps ∪ closure` |
 | 28 | `TypeKey::canonical` normalizes `Opt(Fixed(e))` to the boot optional row recursively; no non-canonical `Opt` key is stored; `Types::new()` seeds `Keys` with `Fixed(0..BOOT_LEN)`; `row_mut` writes no `Keys`; `Keys` is written at `intern_row`/`push_row` only; boot rows never enter through them |
@@ -2200,7 +2200,8 @@ pub(crate) struct Node { pub kind: Kind, pub ty: TypeExpr }
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub(crate) struct BuiltinOp { pub symbol: IdentId }
 // graph/program.rs: pub(crate) struct CollectedPkg<'a> { pub pkg: &'a Pkg, pub deps: Vec<usize>, pub imports: Option<ImportIndex> }
-pub(crate) fn shape_of(tpl: &Template, type_args: &[TypeKey]) -> FuncShape; // uses tpl.name; no reverse interner read
+pub(crate) fn shape_of(tpl: &Template, type_args: &[TypeKey]) -> FuncShape;
+pub(crate) fn typecheck_own(ctx: &mut PlaceCtx<'_>) -> TcResult<()>; // uses tpl.name; no reverse interner read
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) enum CallTarget {
     Free { decl: NodeKey, type_args: Vec<TypeKey> }, Method(MemberKey),
@@ -2358,7 +2359,11 @@ pub(crate) struct HostRowRecord {
 // second BodyKey::Node body.
 pub(crate) struct NativeEntry { pub id: NativeId, pub host: Box<str>, pub params: Vec<TypeKey>, pub ret: TypeKey, pub shape: NativeShape }
 pub(crate) struct NativeTable { pub entries: Vec<NativeEntry> } // compiler-global; NativeTable::get() -> &'static NativeTable, indexed by NativeId
-pub(crate) enum NativeShape { SlotHost, Mint, MintFromArg, SlotDowncast }
+pub(crate) enum NativeShape { SlotHost, Mint, MintFromArg, SlotDowncast, Free }
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum IntrinsicClass { HostBacked, InlineCodec }
+// `intrinsic::classify(NodeKey) -> IntrinsicClass` in host.rs: builtin_reflect rows (28 reflect_*) are HostBacked;
+// panic/encode_utf8/decode_utf8/decode_utf8_lossy are InlineCodec; host::lay uses this table
 // host-backed intrinsic classification table: `builtin_reflect` rows (28 `reflect_*`) are host-backed;
 // `builtin_codec` rows (`panic`, encode/decode_utf8) are inline-lowered; `host::lay` consults this table.
 // Linker assigns fids in pass 1: for every referenced EngineNative(id) it creates
@@ -2486,7 +2491,7 @@ fn run(names: &mut Interner, inputs: &CompileInputs<'_>, scope: &mut PkgScope<'_
 // mono::drain -> mono::build_vtables(1) -> mono::disposal_impls -> build.record_offers ->
 // exports::mint_rows -> bodies::run(private) -> mono::build_vtables(2) -> closed_unions (enqueues,
 // then mono::drain/lower); run answers RunOut; compile calls data::snapshot(pkg, SnapshotInputs { .. })
-// pkg/host.rs: fn lay(pkg: &Pkg, names: &mut Interner, types: &mut Types, build: &mut Build) -> TcResult<HostRows>;
+// crates/rut-compiler/src/host.rs: fn lay(pkg: &Pkg, names: &mut Interner, types: &mut Types, build: &mut Build) -> TcResult<HostRows>;
 // pkg/bind.rs: fn deps(inputs: &CompileInputs<'_>, names: &mut Interner, scope: &mut PkgScope<'_>,
                         types: &mut Types, build: &mut Build) -> TcResult<Bound>;
 // pkg/bind.rs: fn must_bind(scope: &PkgScope<'_>, bound: &Bound, build: &mut Build) -> TcResult<()>;
@@ -2900,7 +2905,7 @@ that compiles that body and names the site. Run `rut-driver`,
 unchanged. The phase is one deliverable; the shadow cannot pass before the
 lowering exists.
 
-**Gates moved with this phase:** `stage_tree_gate` (`PKG_FILES`/`PKG_DIRS` gain `lower`), `public_face` (new internal files), `body_home_gate`/`capsule_gate` for the new lower files, and `word_gate.rs` (`CLOSURE_HOMES` gains the new `pkg/lower/**` paths; `RETIRED`/retired lists are deleted here, not extended).
+**Gates moved with this phase:** `stage_tree_gate` (`PKG_FILES`/`PKG_DIRS` gain `lower`), `public_face` (new internal files), `body_home_gate`/`capsule_gate` for the new lower files, and `word_gate.rs` (its `CLOSURE_HOMES`/closure restriction and `RETIRED`/retired lists are deleted here, not extended).
 
 ### Phase 4 — Flip: the walk stops emitting (the bytes do not move)
 
@@ -3275,7 +3280,7 @@ impl ModuleTreeBuilder {
 impl ModuleTree {
     pub fn module_path(&self, id: ModuleId) -> &str;
     pub fn name(&self, id: ModuleId) -> String;                // ModuleEdges::name_of(module_path)
-    pub fn name_segments(&self, id: ModuleId) -> Vec<&str>;
+    pub fn name_segments(&self, id: ModuleId) -> Vec<String>;
     pub fn row_of_module_path(&self, module_path: &str) -> Option<ModuleId>;
     pub fn row_of_stem(&self, stem: &str) -> Option<ModuleId>; // "" returns Some(ModuleId::ROOT) before probing; non-empty calls ModuleEdges::probes
     pub fn doubled(&self) -> &[DoubledSpelling];
@@ -3305,7 +3310,7 @@ load sorts rows by `name_of(ModuleSource.module_path)` — same order, so no
 | a re-export walk (`module_tree.rs:244`, `:258`, `:277`) | `by_key.get(path.join("/"))` | `self.row_of_stem(&path.join("/"))` |
 | a diagnostic, a host row, a capability key | `modules().key(m)`, `.segments(m)`, `files.key(m)` | `.name(m)`, `.name_segments(m)` |
 | a module's file | `ModuleTree::record(m)` — 19 lines in 11 files under `crates/rut-compiler/src`, and `feature/hover/render.rs:294`, `:467` | `ModuleTree::module_path(m)` |
-| the stem under a "path" word | `fn module_path(scope, m)` (`pkg/exports.rs:999`), `ns_module_path` (`pkg/bind.rs:1181`), `DepMod.file` (`pkg/scope/foreigns.rs:513`), `Stamp.mod_path` (`world/mod.rs:104`) | `fn name_segments(scope, m)`, `ns_name_segments` already dead, `DepMod.module_path`, `Stamp.module_name` |
+| the stem under a "path" word | `fn module_path(scope, m)` (`pkg/exports.rs:999`), `ns_module_path` (`pkg/bind.rs:1181`), `DepMod.file` (`pkg/scope/foreigns.rs:513`), `Stamp.mod_path` (`world/mod.rs:104`) | `fn name_segments(scope, m) -> Vec<String>`, `ns_name_segments` already dead, `DepMod.module_path`, `Stamp.module_name` |
 | the editor | `tree.row_of_key(stem)`, `tree.key(id)`, a stamp's `mod_path` as the row → file door, `Stamp.module` as package, `Stamp::key_of`, `own_records`, prelude `mod_path` | `tree.row_of_stem(stem)`, `tree.name(id)`, the stamp's `module_path`, `Stamp.package`, `Stamp::name_of` (`ModuleEdges::name_of`), `own_module_names`, prelude `module_name` |
 
 **Task A — the tree, the datum's spelling, and the compiler's readers.**
