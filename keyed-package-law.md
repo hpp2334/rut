@@ -268,7 +268,7 @@ or a template's key — the transitive owners a consumer needs even when it
 does not declare them (for example `app` depending only on `mid`, while
 `mid` re-exports a declaration from `base`). `owner_of`, `template_of`,
 `decl_facts` and `registration` search `deps ∪ closure`; declared-name
-binding and capability checks read the consumer manifest over `deps ∪ closure`. No package's data is
+binding and capability checks read the consumer manifest and declared-name binding uses `deps` only. No package's data is
 reachable through any other door.
 
 ### Keys — a package's program-wide identity
@@ -450,7 +450,7 @@ and their ids are:
 
 
 The compiled data's table wrappers use these newtypes; `TyKind`, `FuncCode` and
-`IfaceDesc` inside the compiled data carry the same local table indices by
+`FuncCode` inside the compiled data carries local table indices; `IfaceEntry.desc` is `IfaceDescKeys` (keys) until the Linker builds `IfaceDesc`; `TyKind` carries local ids by
 contract (`snapshot` maps the compile's `TypeId`/`fid` to its table index
 1:1; no program id appears in `PkgCompiledData` except the shared boot
 prefix). Inside a package every comparison of local ids is a `u32` compare;
@@ -1745,7 +1745,7 @@ dropped in the keyed-compiler phase.
 | emission in the walk | every `Op::` construction and every `emit(` under `pkg/body/**` (295 sites in 42 files; 289/41 before `asyncfn/host.rs` joined the count); they move to `pkg/lower/` |
 | placeholder stubs | `reserve_scratch`, `mint_member_stub`, `defer_value`'s `ConstRaw { 0 }`, `scratch_program`, `copy_host_sigs_from`, `Build::scratch`, `Types::rollback` and the check's use of `TypesMark` |
 | sink | `ProgramBuild` (`pkg/sink.rs`); `Build::{lend_program}`; `Build::place` → `Build::define_body`; `Build` owns the package's code outright |
-| keys | `InPkg<T>`, `FnKey`, `InstKey`, `Inst`, `SigKey`, `TemplateDecl`, the `InPkg<AnyHandle>`-keyed maps on `Types`; `Host(Box<str>)`, `FnKey::HostThunk(Name)`, `DeclSpec::Function.host`, `start: Option<LocalFn>` (replaced by `NodeKey`/keyed `BodyKey`; `HostFamily { of, type_args, family }`, `EngineNative(NativeId)`, `AsyncStartWrapper(NodeKey)`) |
+| keys | `InPkg<T>`, `FnKey`, `InstKey`, `Inst`, `SigKey`, `TemplateDecl`, the `InPkg<AnyHandle>`-keyed maps on `Types`; `Host(Box<str>)`, `FnKey::HostThunk(Name)`, `DeclSpec::Function.host`, `start: Option<LocalFn>` (replaced by `NodeKey`/keyed `BodyKey`; `BodyKey::HostFamily { of, type_args, family }`, `EngineNative(NativeId)`, `AsyncStartWrapper(NodeKey)`) |
 | exports | `ModuleExports`, `ExportedFn`, `ExportedConst`, `ExportedType`, `ExportedIface`, `ExportedInherent`, `ExportedMethod`, `ExportedNamespace`, `ExportedGenericFn`; `pkg/exports.rs`'s snapshot position; `ProgramOutput.exports`; the module-name forward door — `module_ids`, `ns_module_path` (`pkg/bind.rs`), `fn module_path` (`pkg/exports.rs:999`) — and `BoundDep.records` (these die in Phase 6; the module-tree phase must not rename them) |
 | type asks | `Emitter::instantiate` and the three `ask_ty` sites; the carried-row placement in `pkg/bind.rs`; the separate `scratch_foreign_inst` lay path beside `place` |
 | graph | the import-site/site-less collection split in `ProgramGraph::collect`; `ModuleTree::doubled`'s load-time `assert!` becomes the I4 diagnostic |
@@ -1791,7 +1791,7 @@ a `BodyLocal`/`Derived` row, whose key cannot derive the whole label and which s
 | 20 | host keying: a declared host row's thunk is `BodyKey::Node` (its node) — except the four declared `__*_yield` rows, whose thunk keys are `HostFamily { of: raw_row, type_args, family: EngineYield(Thunk) }`; a host-async family is `HostFamily { of: the called row, type_args, family: HostAsync(part) }`; an engine yield pair is `HostFamily { of: the called row, type_args, family: EngineYield(part) }` (never a string-derived sibling `Decl`); a declared bodyless `intrinsic function` is `Node`; only a compiler-intrinsic table entry is `EngineNative(NativeId)`. The registration string is rendered onto `FuncCode.host` by `registration`; the embedder's spelling `pkg::net::connect` does not move |
 | 21 | the compiled data's export surface is `surfaces: Vec<ModuleSurface>` (`ExportRow { name, vis, target: ExportTarget::{Decl(NodeKey), Namespace(ModuleRef)}, gated }`); re-export aliases, namespace rows, edge visibility and `gated` live there; `decls` holds own declarations only |
 | 22 | declaration records carry what the binder/member door read: `gated`, `linkage` on type decls, `impls` and visibility-filtered `crossable_impls`, methods as `DeclSpec::Method` rows with `vis`/`marker`/generics/params/ret/requires, aliases as `DeclSpec::Alias { target }` (transparent, no type row of their own), consts as `DeclSpec::Const { ty, value: ConstValue, crossable }` (all value shapes; the current f64-literal-only crossing rule is kept and recorded in `crossable`) |
-| 23 | `CompileInputs { deps, closure, imports }`: `deps` = declared direct deps, `closure` = the reference closure (re-export/namespace/template/placed-key owners), `imports` = resolved index; `BoundDep { graph_node, pkg, kind, data }`; `owner_of`/`template_of`/`decl_facts`/`registration` search `deps ∪ closure`; declared-name binding and capability gates read the consumer manifest over `deps ∪ closure`; the compile's only view is still `CompileInputs` |
+| 23 | `CompileInputs { deps, closure, imports }`: `deps` = declared direct deps, `closure` = the reference closure (re-export/namespace/template/placed-key owners), `imports` = resolved index; `BoundDep { graph_node, pkg, kind, data }`; `owner_of`/`template_of`/`decl_facts`/`registration` search `deps ∪ closure`; declared-name binding and capability gates read the consumer manifest and declared-name binding uses `deps` only; the compile's only view is still `CompileInputs` |
 | 24 | every compile diagnostic is `OwnedDiag { pkg: Spec, diag: Diag }`; `compile_pkgs` labels it with `DiagLabels` (from `PackageTable::label`); a template-lowering diagnostic is owned by the template's package and rendered with its label/module name; `Linker::link` takes `DiagLabels`; `Program.name` is the root label; `ProgramGraph::of_manifests` takes a roots slice and `check_program` gates every loaded root |
 | 25 | the Linker assigns program ids for types, interfaces, consts and bodies in that order before laying any row or descriptor; interface descriptors are built from keys; slots are package-local ordinals mapped by a per-package `Numbering.slots` to final slots assigned by final topological iface order; `DispatchRows` merge/dedup by key, first writer wins, conflict is a diagnostic, every final type gets a `None` default row; `Program::finish` owns D19 |
 | 26 | `Template { decl: NodeKey, params: Vec<GenericParamKey>, ir: TypedIr }`; `TypedIr::substitute` matches exact `(owner, param)` pairs; a specialization cycle is caught by an in-progress stack keyed by active declaration `NodeKey`, memoized in `specializations`; template `templates` is the transitive closure of exported templates |
@@ -2449,14 +2449,14 @@ impl Build<'_> {
     pub(crate) fn record_offers(&mut self, offers: Vec<(Name, u32)>);
     pub(crate) fn offers_table(&self) -> Vec<(Name, u32)>;
     pub(crate) fn ensure_template(&mut self, key: NodeKey) -> TcResult<&Template>;
-    pub(crate) fn specializations(&self) -> Vec<Specialization>;
-    pub(crate) fn templates(&self) -> Vec<Template>; // Build owns the template table; RunOut/SnapshotInputs carry its drained copy
-    pub(crate) fn field_defaults(&self) -> Vec<FieldDefaultIr>;
+    pub(crate) fn take_specializations(&mut self) -> Vec<Specialization>;
+    pub(crate) fn take_templates(&mut self) -> Vec<Template>; // Build owns the template table; RunOut/SnapshotInputs carry its drained copy
+    pub(crate) fn take_field_defaults(&mut self) -> Vec<FieldDefaultIr>;
 }
 
 // crates/rut-compiler/src/graph/inputs.rs — what the graph hands a package compile
 pub(crate) struct CompileInputs<'g> {
-    pub deps: Vec<BoundDep<'g>>,      // direct graph edges (manifest deps; the virtual prelude edge is included)
+    pub deps: Vec<BoundDep<'g>>,      // direct graph edges: manifest deps plus the virtual prelude edge (declared(name) searches this set)
     pub closure: Vec<BoundDep<'g>>,   // reference closure: every owner a leaf/namespace/template/key can name
     pub imports: ImportIndex,
 }
@@ -2552,7 +2552,7 @@ table, and no section restates it differently:
 | stage | inputs | output | read by |
 |---|---|---|---|
 | `host::lay` | pkg, names, scope, types, build | `HostRows` | `snapshot` (`host_rows`) |
-| `bind::deps` | `CompileInputs` (deps ∪ closure), names, scope, types, build | `Bound` | `must_bind`, `snapshot` (decls/surfaces? binding ledger) |
+| `bind::deps` | `CompileInputs` (deps ∪ closure), names, scope, types, build | `Bound` | `must_bind`, `snapshot` |
 | `bind::must_bind` | scope, `Bound` | diagnostics | compile |
 | `declare::all` | pkg, names, scope, types, build | declarations in scope/decls | every later stage |
 | `bodies::run(published)` | scope, names, inputs, types, build, roots::published | code/body entries | `drain`, `mint_rows` |
@@ -2653,7 +2653,7 @@ and the top-level `keyed`/gate lists.
    `ModuleRef`, `NativeId`, `TypeKey` (all variants including `IfaceObj`,
    `Engine(EngineKey)`, `BodyLocal`, `Derived`, `GenericParam`, `Fixed`), `WeaveFamily`, `WeaveRole`,
    `EngineIface`, `IfaceKey`, `BodyKey` (`Node`, `AsyncStartWrapper`,
-   `HostFamily { of, type_args, family }`, `EngineNative`), `HostFamily`/parts,
+   `BodyKey::HostFamily { of, type_args, family }`, `EngineNative`), `HostFamily`/parts,
    `TypeKey::canonical` (normalize `Opt(Fixed(e))` to `opt_row(e)`'s boot
    row recursively). All key enums derive `Clone, PartialEq, Eq, Hash,
    Debug`; `NodeId` is `{ kind: NodeKindId, idx: u32 }`.
@@ -2973,9 +2973,7 @@ and the docs listed below.
    `place_iface`; `Engine(EngineKey)` by family/role/args; `BodyLocal`/`Derived`
    by their key; `a `GenericParam` key returns `Err(PlaceError::OpenKey(key))` outside substitution; memoized by
    canonical key; own data from `PlaceCtx.scope`, foreign from `deps ∪ closure`. Delete the separate type-ask
-   path (`resolve/inst.rs`'s carried placement / `Emitter::instantiate`
-   body-ask remains until Phase 6 Part B? The `ask_ty`/`Emitter::instantiate` type
-   asks move to `place` here; the body-ask template path moves in Phase 6 Part B).
+   path (`resolve/inst.rs`'s carried placement / The `ask_ty`/`Emitter::instantiate` type asks move to `place` here; the body-ask template path moves in Phase 6 Part B.
    `LabelNames`/`label` live in `keyed/label.rs`; `CompileLabels` in `pkg/label.rs`; `GraphLabels` in `link/label.rs`; the seven old label renders and the pushed-row
    renders call it; `TypeEntry.label` is `Some` only on `BodyLocal`/`Derived`.
 4. **`CompileInputs`** `{ deps, closure, imports }` and `BoundDep { node,
@@ -3039,8 +3037,7 @@ and the docs listed below.
    `capsule_gate` +`link/mod.rs Linker`, −`pkg/sink.rs ProgramBuild`,
    `public_face` + `link/**`/`data.rs`; deleted identifiers are removed from
    source in this phase (no retired list, alias or re-export), and the
-   retired-spelling registry (`RETIRED_SPELLINGS`/`RETIRED_PHRASES`/`word_gate`
-   retired lists) is deleted here, before it can be extended; `pkg_pipeline_gate`
+   retired-spelling registry (retired lists were removed in Phase 6 Part B; `pkg_pipeline_gate`
    stage exceptions; `parsed_once`/per-package span tests updated for
    owner-qualified template spans). Docs: `docs/src/reference/compiler.md`,
    `compilation-model.md` (stage table), and AGENTS.md's type/key and
