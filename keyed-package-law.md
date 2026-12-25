@@ -1941,9 +1941,7 @@ the owner had raised it.
 ### Acceptance criteria
 
 1. `rg -n '\b(Emitter|TyEmitter|ask_ty|lend_program|InPkg|InstKey|ModuleExports|ExportedFn|ExportedType|ExportedIface|ExportedInherent|ExportedGenericFn|CompiledPkg|reserve_scratch|mint_member_stub|defer_value|module_ids|HostThunk)\b' crates/*/src`
-   is empty; `stage_tree_gate.rs`'s `RETIRED_SPELLINGS` lists every deleted
-   identifier in its owning gate's list (the retired set and the
-   `word_gate` split are both spelled in Phase 6/7).
+   is empty, and no deleted identifier survives as an alias, deprecated re-export or shim. There is no retired-spelling registry: `RETIRED_SPELLINGS`, `RETIRED_PHRASES` and the retired-word lists are deleted with their last reader; gates check only active forbidden tokens.
 2. `rg -n '\bDoc\b|\bAst\b|PkgFiles|PkgScope' crates/rut-compiler/src/pkg/lower crates/rut-compiler/src/typed crates/rut-compiler/src/keyed crates/rut-compiler/src/link`
    is empty: the typed IR, lowering, the keyed data and the Linker name no
    source and no tree. `crates/rut-compiler/tests/keyed_law.rs` pins it.
@@ -2177,7 +2175,12 @@ and the inlined calls bind directly. That is the only static dispatch for
 interface-typed parameters, and it never produces a second body under a
 split key.
 
-**K17 — What dies, in the change that replaces it.**
+**K17 — What dies, in the change that replaces it.** There are no
+backward-compatibility paths: a deleted type, function, field or spelling is
+removed outright in the phase that lands its replacement, with no alias, no
+re-export, no `#[deprecated]` shim, no dual pipeline and no retired-spelling
+registry; the plan's own `RETIRED_SPELLINGS`/`RETIRED_PHRASES` gate lists are
+dropped in the keyed-compiler phase.
 
 | area | what dies |
 |---|---|
@@ -2315,9 +2318,9 @@ read-only survey pass; every one was re-read on the landed tree.
     (`CAPSULES[17]`), `:303-316` (`FN_COMPILER_FIELDS[12]`, including
     `emit`); `pkg_pipeline_gate.rs:288,302,400` (the `graph/emit.rs`
     exceptions); `stage_tree_gate.rs:40-53` (`PKG_FILES[11]`,
-    `PKG_DIRS[5]`), `:332-409` (`RETIRED_SPELLINGS[73]`);
+    `PKG_DIRS[5]`); the base's retired-spelling registry is deleted by this plan
     `public_face.rs:16-50` (33 names), `:84-113` (internal files);
-    `word_gate.rs:27-49` (`RETIRED[21]`, including `linker` and `link::`);
+    `word_gate.rs:27-49` and its retired-word list, deleted by this plan;
     `body_home_gate.rs:31-260` (`INVENTORY[57]`) (*survey*).
 21. **Pins that move.** `compile_bytes.rs:347-412` (nine digests);
     `emit_instantiation.rs:183,212,262,380,428`;
@@ -2523,9 +2526,7 @@ read-only survey pass; every one was re-read on the landed tree.
     exists; `word_gate.rs:55-69` `CLOSURE_HOMES` names
     `pkg/body/asyncfn/block.rs` and `pkg/body/opt/def_use.rs`;
     `stage_tree_gate.rs:63-69` lists `STATE_FILES` exactly,
-    `:332-334` `RETIRED_SPELLINGS` contains `DeclSpec`, `:535` `exact_dir`
-    checks `PKG_DIRS`, `:589-601` rejects identifier tokens in
-    `RETIRED_SPELLINGS`, `:643` fails a state file naming `crate::graph`
+    `:535` `exact_dir` checks `PKG_DIRS`, `:643` fails a state file naming `crate::graph`
     (`:95-105` `STATE_FORBIDDEN`). `stage_tree_gate.rs:40-53`/`:490-536`
     enumerate `PKG_FILES`/`PKG_DIRS` exactly.
 
@@ -3163,7 +3164,7 @@ into `pkg/lower/`; the old `compile_*_inner` bodies are not edited.
 `crates/rut-compiler/src/pkg/lower/**` (new),
 `crates/rut-compiler/src/pkg/mono.rs`, `crates/rut-compiler/src/pkg/body/compile.rs`
 (the shadow call only),
-`crates/rut-compiler/tests/{capsule_gate,stage_tree_gate,body_home_gate,public_face,word_gate}.rs`.
+`crates/rut-compiler/tests/{capsule_gate,stage_tree_gate,body_home_gate,public_face}.rs`.
 
 1. The tree, one file one concern:
    ```text
@@ -3223,9 +3224,7 @@ unchanged. The phase is one deliverable; the shadow cannot pass before the
 lowering exists.
 
 **Gates moved with this phase:** `stage_tree_gate` (`PKG_FILES`/`PKG_DIRS`
-gain `lower`), `public_face` (new internal files), `word_gate` (any new
-`CLOSURE_HOMES` paths), `body_home_gate`/`capsule_gate` for the new lower
-files.
+gain `lower`), `public_face` (new internal files), `body_home_gate`/`capsule_gate` for the new lower files. No retired-word list is extended.
 
 ### Phase 4 — Flip: the walk stops emitting (the bytes do not move)
 
@@ -3250,10 +3249,10 @@ files.
 4. Gates: `keyed_law.rs` gains "no `Op::` under `pkg/body`"; `body_home_gate`
    `INVENTORY` re-pinned to the new tree; `capsule_gate` `FN_COMPILER_FIELDS`
    (11 now; no `emit`, `code`, `splice`, `weave`) and `CAPSULES` moved;
-   `word_gate` `CLOSURE_HOMES`/retired words updated for any file that moved
-   or changed name (`asyncfn/block.rs` → `lower/async/block.rs` etc. — list
-   both paths in the gate's diff); `stage_tree_gate` removes/moves the old
-   body files only where files are actually deleted; `public_face` and
+   `word_gate`'s file-scoped checks updated for moved files where they still
+   name an active word (deleted words are deleted outright, never added to a
+   retired list); `stage_tree_gate` moves/removes old body files only where
+   files are actually deleted; `public_face` and
    `pkg_pipeline_gate` re-read. The old `pkg/body/asyncfn`, `pkg/body/opt`
    and `pkg/body/closure` files shrink to their typecheck remainders (or
    are removed with their gate rows) — the gate diffs belong to this phase.
@@ -3335,7 +3334,7 @@ adjustments), `graph/{inputs.rs, walk.rs, program.rs}`,
 helper, tests:
 `crates/rut-driver/tests/keyed_link.rs` (new), `crates/rut-compiler/tests/keyed_law.rs` (new),
 `crates/rut-ir/tests/{type_sites, surface_audit, types, id}.rs`,
-`crates/rut-compiler/tests/{capsule_gate, stage_tree_gate, public_face, word_gate, pkg_pipeline_gate, parsed_once}.rs`,
+`crates/rut-compiler/tests/{capsule_gate, stage_tree_gate, public_face, pkg_pipeline_gate, parsed_once}.rs`,
 and the docs listed below.
 
 1. **`PkgCompiledData` per §Contracts**: `modules`, `surfaces` (re-export/
@@ -3435,9 +3434,10 @@ and the docs listed below.
    rows, source gates for `Op::`/`Doc`/`Ast`/`PkgScope`. Gates re-pinned:
    `stage_tree_gate` (`PKG_DIRS` +`link`, `PKG_FILES` +`data.rs`,
    `capsule_gate` +`link/mod.rs Linker`, −`pkg/sink.rs ProgramBuild`,
-   `public_face` + `link/**`/`data.rs`, `word_gate` retires the Phase-6
-   words — `InPkg`, `InstKey`, `Inst`, `FnKey`, `SigKey`, `TemplateDecl`,
-   `ModuleExports`, `Exported*` — and un-retires `linker`/`link::`; `pkg_pipeline_gate`
+   `public_face` + `link/**`/`data.rs`; deleted identifiers are removed from
+   source in this phase (no retired list, alias or re-export), and the
+   retired-spelling registry (`RETIRED_SPELLINGS`/`RETIRED_PHRASES`/`word_gate`
+   retired lists) is deleted here, before it can be extended; `pkg_pipeline_gate`
    stage exceptions; `parsed_once`/per-package span tests updated for
    owner-qualified template spans). Docs: `docs/src/reference/compiler.md`,
    `compilation-model.md` (stage table), and AGENTS.md's type/key and
@@ -3466,7 +3466,7 @@ gains `templates`/`specializations` and the schedule its
 `pkg/lower/**`, `pkg/resolve/{inst,ty}.rs`, `pkg/state/**`,
 `pkg/data.rs`, `pkg/pipeline.rs`, `graph/**` (removal of graph emit's last
 callers), `crates/rut-compiler/src/graph/emit.rs` (delete),
-`crates/rut-compiler/tests/{capsule_gate,stage_tree_gate,public_face,word_gate,body_home_gate,pkg_pipeline_gate}.rs`,
+`crates/rut-compiler/tests/{capsule_gate,stage_tree_gate,public_face,body_home_gate,pkg_pipeline_gate}.rs`,
 `crates/rut-driver/tests/templates.rs` (new), `crates/rut-driver/tests/{emit_instantiation.rs, final_id_falsifiers.rs}`,
 `crates/rut-ir/tests/type_sites.rs`, `docs/**`.
 
@@ -3505,8 +3505,8 @@ callers), `crates/rut-compiler/src/graph/emit.rs` (delete),
    and adds `templates.rs` (count updated in this phase, not earlier);
    `capsule_gate` removes `graph/emit.rs Emitter` and any template-check
    capsule whose file is gone; `public_face` removes `graph/emit.rs` and
-   adds `pkg/templates.rs`; `word_gate` retires `Emitter`/`TyEmitter`/
-   `ask_ty` and the placeholder words; `pkg_pipeline_gate` exceptions for
+   adds `pkg/templates.rs`; `Emitter`/`TyEmitter`/`ask_ty` and the placeholder
+   words are deleted from source (no retired registry, no alias); `pkg_pipeline_gate` exceptions for
    `graph/emit.rs` leave; `body_home_gate` updates the template root.
 6. Tests `templates.rs`: the frozen digests
    `bytes_generic_struct_with_methods`,
@@ -3678,12 +3678,12 @@ datum.
 8. Comments that say *record* for a file say *module path*:
    `module_tree.rs`, `mods/mod.rs`, `mods/edges.rs`, `session/load.rs`,
    `session/mod.rs`, `session/files.rs`; check that no surviving comment
-   spells `.record(` where `stage_tree_gate`'s `RETIRED_PHRASES` scans text
-   (the gate matches comments too — either sweep them or narrow the gate to
-   code identifiers, and say which).
-9. `stage_tree_gate.rs`: `RETIRED_SPELLINGS` gains `row_of_key`, `mod_path`
-   and the added names; `RETIRED_PHRASES` gains `.record(` only if comment
-   sweep is done; `PKG_FILES`/`STATE_FILES` unchanged unless files move.
+   spells `.record(` as a module file: the comment sweep is part of this task
+   (`rg` the listed files); no retired-phrase gate exists.
+9. `stage_tree_gate.rs` does not grow: this phase deletes `RETIRED_SPELLINGS`,
+   `RETIRED_PHRASES` and any retired-word list (the gate keeps only active
+   invariants — exact files/dirs, capsules, public face); renamed names have
+   no alias. `PKG_FILES`/`STATE_FILES` unchanged unless files move.
    The `ModuleTreeBuilder` tests: `name_is_the_one_module_path_to_name_law`,
    `added_rows_answer_by_module_path` (includes `row_of_stem("layout")`,
    `row_of_stem("layout/grid")`, `row_of_stem("")`), the doubled test
@@ -4263,7 +4263,7 @@ A key per declaration makes every declared type one row per declaration.
    shadow) they are one task deliverable.
 10. **Every phase green?** §Gates per phase, and every gate file tripped by
     a phase is in that phase's scope and gate-edit list: `capsule_gate`/
-    `public_face`/`word_gate`/`stage_tree_gate` in Phases 1–4, 6, 7 and 9;
+    `public_face`/`stage_tree_gate`/`capsule_gate` in Phases 1–4, 6, 7 and 9;
     `body_home_gate`/`pkg_pipeline_gate` where their inventories move;
     `STATE_FILES` for `pkg/state/keys.rs` in Phase 1; `templates.rs` and
     `generic_check.rs` in Phase 7, not Phase 6. Phase 5's judge includes
@@ -4290,5 +4290,5 @@ A key per declaration makes every declared type one row per declaration.
     `BodyLocal`/`Derived`; `Engine(EngineKey)`; `HostFamily`; `Template`/typed IR;
     `LocalBody`; `place` vs `define_body`; `Build::define_body`; one
     spelling of `module_path`; `DepMod.file`/`Stamp.module`/`Stamp::key_of`/
-    prelude `mod_path`/`add_row(file)` renamed in Phase 9; retired words
-    checked by grep.
+    prelude `mod_path`/`add_row(file)` renamed in Phase 9; deleted words have
+    no aliases and no retired-word registry (both registries are deleted).
