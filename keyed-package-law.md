@@ -22,6 +22,9 @@ Nothing was committed for this plan beyond this file.
 | file import cycles | **rejected** — the landed law already refuses them (G7); this plan leaves that as it landed |
 | what "serializable" means | **self-contained data**; interned names may stay session-global `IdentId`s |
 | PkgGraph edges | **manifest-driven**: every `deps` row is an edge, every declared dependency is a node |
+| what a laid type row stores | its **key and its kind**; a row's name and its `inst` are derived from the key, never carried (K18) |
+| a row's provenance | **the key**: `RutType.inst` dies, every reader asks `Types::key_of`, the site that makes a row names its key at `intern_row(row, key)` / `push_row(row, key)`, and reuse is by key — confirmed by the author (K18) |
+| `respell_self`'s struct row | an **`Own` row** carrying its source's label — a view a compile derives, no declaration's; confirmed by the author (K18) |
 
 **This plan removes itself.** The author's order: after its last phase, the
 plan file is deleted (see "The closing act" at the end of the last phase).
@@ -377,6 +380,92 @@ Inside a package every comparison is a `u32` compare. No local id is ever
 compared with another package's; identity across packages is decided by
 key, once per table entry, in the Linker.
 
+### The type row — a key and a kind
+
+A laid type row is two things and no more: **what the type is** (its `kind`)
+and **who it is** (its key). Everything else today's row carries is one of
+those two, spelled again. Take `Pair<i64, str>`:
+
+```rust
+// pkg/resolve/inst.rs:393-401 — the row today
+RutType {
+    name: Name { id: #Pair, text: "Pair<i64, str>" },                   // the declaration and the arguments, rendered
+    inst: Some(Inst { base: <Pair's template row>, args: [i64, str] }), // the declaration and the arguments, as ids
+    kind: TyKind::Struct { fields: [fst: i64, snd: str] },              // the layout
+}
+```
+
+The data keeps the last line and the key says the first two —
+`TypeKey::Decl { decl: Pair, type_args: [Fixed(8), Fixed(12)] }` is "the
+generic named `Pair`, applied to `i64` and `str`", which is all a reader
+needs to derive both the label and `inst`:
+
+```rust
+/// a laid type row (K18); the kind's ids are this package's
+pub(crate) struct TypeEntry { pub key: TypeKey, pub kind: TyKind, pub label: Option<Name> }
+```
+
+**The label law — one function, `TypeKey::label`.** A row's name is
+derived, never carried, except on the rows a package pushes:
+
+| key | `name.id` | `name.text` |
+|---|---|---|
+| `Fixed(id)` | the boot row's | the boot row's |
+| `Decl { decl, type_args }` | the declaration's (`DeclEntry.name.id`) | the declaration's name, then `<a, b>` when `type_args` is not empty |
+| a shape (`Array`, `Opt`, `Map`, `Tuple`, `Fn`) | the family's well-known symbol | today's spelling over the children's labels — `Array<{}>`, `?{}`, `map<{}, {}>`, `({})`, `function(..) -> ..` |
+| a pushed row (`Own`, `Engine`) | the row's carried `label` | the row's carried `label` |
+
+A pushed row is the exception because its key spells no `IdentId`: a frame
+is keyed `Own { pkg, index }` and labelled `#frame@ping`, a capture cell
+`#cell@x@0` (`body/capture.rs:119-122`). Every other reader of a name calls
+the one function: the Linker, for each program row it lays, and
+`Types::place`, for each row it lays into a compile's table. Today seven
+sites render a crossable row's label — `pkg/state/composing.rs:111`,
+`:125`, `:145`, `:158`, `:185`, `:196-214` and `pkg/resolve/inst.rs:386-393`
+— and they move into `keyed/label.rs`.
+
+The program's rows keep a label on every row because the VM reads them:
+fifteen sites read a row's label through `Program::type_name` — fourteen
+spell a trap or a host-boundary message (`host/ret.rs:86`, `:450`,
+`host/convert.rs:106`, `engine/threaded/object.rs:417`, …), one is the
+reflect door (§Ground truth 27). The names that are identity for the VM
+are three and do not move (K14).
+
+**Provenance is the key — `RutType.inst` dies.** `inst` was the
+compiler's way of asking "which generic, which arguments" before a key
+existed. Every reader now asks `Types::key_of`:
+
+| reads `inst` today | asks instead |
+|---|---|
+| `pkg/state/conformance.rs:107-113` — the base's name id, to find the generic's impl rows | `key.decl`, then its `DeclEntry.name.id` |
+| `pkg/state/types.rs:147`, `:300`, `:346` — walk `inst.args` | walk `key.type_args` |
+| `pkg/state/types.rs:1679-1682` — `Future<T>`'s `T` | the key's `type_args[0]` |
+| `pkg/resolve/inst.rs:654-680` — substitute a row's arguments | substitute the key |
+| `pkg/body/call/trait_static.rs:390-398` — `respell_self` copies name and `inst` | the respelled row is a pushed row (below) |
+| `crates/rut-ir/src/program/walk.rs:104-109` — the id walk visits `inst` | the arm is deleted |
+| `crates/rut-ir/src/types/table.rs:103-110` — `intern` scans `(name.id, inst, kind)` | reuse is `Keys.by_key` |
+| the writers, `pkg/resolve/inst.rs:327-333` and `:394-401` | name the key at the door |
+
+No reader after the link exists: the VM reads no `inst`, and
+`Program::finish` reads neither a name nor an `inst`.
+
+**The site that makes a row names its key.** Without `inst` a row cannot
+say which instantiation it is, so the two doors where a row enters take it:
+`Types::intern_row(row, key)` and `Types::push_row(row, key)` (23 callers,
+§Measured M15); `row_mut` patches a kind and changes no key. Reuse is by
+key, which is also what keeps two instantiations apart when a parameter
+their fields do not mention differs — `Phantom<i64>` and `Phantom<str>` —
+where `(name.id, kind)` could not.
+
+`respell_self` (`pkg/body/call/trait_static.rs:329-398`) is the one
+row-making site that is no declaration's: for a devirtualized call (D10) it
+rewrites a struct's fields under `Self := concrete` and today hands the
+result its source's `name` and `inst` — a second row with the first one's
+name and `inst`, told apart only by its `kind`. It is what `Own` names, a
+row a package pushes for itself: keyed `Own { pkg, index }`, labelled with
+its source's name, and memoized on `(key_of(source), key_of(concrete))`,
+the class today's scan dedups on.
+
 ### The record
 
 ```rust
@@ -384,7 +473,7 @@ pub(crate) struct PkgCompiledData {
     pub spec: Spec,
     pub modules: Vec<ModuleRow>,              // ModuleId -> { module_path: the module's file }
     pub decls: Vec<DeclEntry>,                // LocalDecl -> a declaration, public or private, and its key
-    pub types: Vec<TypeEntry>,                // LocalTy  -> { key, row } — the row AS THIS PACKAGE LAID IT
+    pub types: Vec<TypeEntry>,                // LocalTy  -> { key, kind } — what the type IS; who it is, is the key
     pub ifaces: Vec<IfaceEntry>,              // LocalIface -> { key, descriptor }
     pub bodies: Vec<BodyEntry>,               // LocalFn  -> code over local ids, or a reference to code elsewhere
     pub instantiations: Vec<Instantiation>,   // what this package specialized from a template
@@ -396,7 +485,8 @@ pub(crate) struct PkgCompiledData {
     pub host_rows: Vec<HostRowRecord>,
 }
 
-pub(crate) struct TypeEntry { pub key: TypeKey, pub row: RutType }   // RutType's ids are this package's
+/// a laid type row (K18); the kind's ids are this package's, and `label` is Some on a pushed row only
+pub(crate) struct TypeEntry { pub key: TypeKey, pub kind: TyKind, pub label: Option<Name> }
 pub(crate) enum BodyEntry { Defined(FuncCode), Foreign(BodyKey) }    // FuncCode's ids are this package's
 
 /// the author's shape: a generic's key and its arguments' keys, each referenced by local id
@@ -409,11 +499,12 @@ pub(crate) struct Template {
 }
 ```
 
-- **A type's row is stored as the package laid it.** A dependency's type is
+- **A type's kind is stored as the package laid it.** A dependency's kind is
   never re-derived by the Linker: the first package that shows a key
-  supplies the program's row. A declared type's structure lives with the
-  declaration that owns it, and `place` (below) is how another package
-  obtains a row from it.
+  supplies the program's row, built from that kind and the key (K18,
+  §The type row). A declared type's structure lives with the declaration
+  that owns it, and `place` (below) is how another package obtains a row
+  from it.
 - **A `Foreign` entry is a reference, not a copy.** `app` calling `len` records one
   line: "the body with this key". `len` is compiled exactly once, in
   `greet`.
@@ -563,13 +654,18 @@ impl Types {
 
 To use a dependency's type a package places its key into its own table: a
 `Fixed` key is that very row; any other key is found in the owner's `types`
-(as `{ key, row }`), and that row is re-laid here by placing each embedded
-id through its key. The result is memoized by key, so a type has exactly
-one local row however many lanes place it. `place` is the **only** way a
-fact about another package's type enters a compile.
+(as `{ key, kind }`), and that `kind` is re-laid here by placing each
+embedded id through its key. The table in hand then receives
+`RutType { name: label(key), kind }` — the name derived, as K18 says. The
+result is memoized by key, so a type has exactly one local row however many
+lanes place it. `place` is the **only** way a fact about another package's
+type enters a compile.
 
 `Keys` is the two-way memo behind it, written at the three doors where a
-row enters or changes (§Measured M2: `intern_row`, `push_row`, `row_mut`):
+row enters or changes (§Measured M2: `intern_row`, `push_row`, `row_mut`).
+The first two take the key from the site that makes the row —
+`intern_row(row, key)`, `push_row(row, key)` — and `by_key` is the reuse
+test (§The type row):
 
 ```rust
 pub(crate) struct Keys {
@@ -585,9 +681,10 @@ impl Linker<'_> { pub(crate) fn link(graph: &ProgramGraph<'_>, root: &Spec) -> R
 ```
 
 1. **Number types.** Packages in topological order, each table in local
-   order. A key seen for the first time takes the next program row and the
-   package's stored `row` is kept as the program's; a key seen again maps
-   to the row already taken. Fixed rows map to themselves.
+   order. A key seen for the first time takes the next program row, built
+   there from the package's stored `kind` (its local ids mapped) and the
+   label law (K18); a key seen again maps to the row already taken. Fixed
+   rows map to themselves.
 2. **Number interfaces** by key; derive the slot table from the final
    descriptors.
 3. **Number bodies.** The same walk over `bodies`. A `Defined` body whose
@@ -597,7 +694,7 @@ impl Linker<'_> { pub(crate) fn link(graph: &ProgramGraph<'_>, root: &Spec) -> R
    renumbered.
 5. **Renumber** each kept body in place: `params`, `ret`, `regs`, then
    every op's type operands, call targets, slots and const indices.
-6. **Assemble** `Program` — the kept rows, descriptors, the sorted union of
+6. **Assemble** `Program` — the built rows, descriptors, the sorted union of
    `type_impls`, the dispatch rows through the numberings, consts, funcs,
    offers.
 7. **Prove, then finish.** Every reference resolves; every declared pair
@@ -831,7 +928,7 @@ greet's data
             d2 first  function  export   generic <T>   ([T], T) -> T
             d3 shout  function  private  (str) -> str
   types     t0 … t29  the fixed prefix
-            t30  { key: Decl(greet, m0, d0), row: Struct { x: f64, y: f64 } }
+            t30  { key: Decl(greet, m0, d0), kind: Struct { x: f64, y: f64 } }
   bodies    f0  len      Defined   key Body(greet, m0, d1) []
             f1  shout    Defined   key Body(greet, m0, d3) []
   templates first<T>   (the typed IR above)
@@ -856,8 +953,9 @@ call private helpers, so `decls` records everything.
                TypeKey::Fixed(id) => *id,
                _ => {
                    let owner = deps.owner_of(key);                      // the package whose table holds this key
-                   let row = owner.relay(key, |k| self.place(deps, k)); // its row, each embedded id placed
-                   self.intern_row(row)
+                   let kind = owner.relay(key, |k| self.place(deps, k)); // its kind, each embedded id placed
+                   let row = RutType { name: label(key, deps), kind };  // K18: the name is derived
+                   self.intern_row(row, key.clone())                    // the site that makes the row names its key
                }
            };
            self.keys.record(ty, key.clone());
@@ -897,8 +995,8 @@ app's data
   modules   m0 = index.rut
   decls     d0 main (own)       d1 Vec2, d2 first, d3 len   (references into greet's data)
   types     t0 … t29 the fixed prefix
-            t30 { key: Decl(greet, m0, d0), row: Struct { x: f64, y: f64 } }   — placed from greet
-            t31 { key: Array(Fixed(i32)),     row: Array { elem: i32 } }         — minted for the call
+            t30 { key: Decl(greet, m0, d0), kind: Struct { x: f64, y: f64 } }  — placed from greet
+            t31 { key: Array(Fixed(i32)),     kind: Array { elem: i32 } }       — minted for the call
   bodies    f0  main         Defined   key Body(app, m0, d0) []
             f1  len          Foreign   key Body(greet, m0, d1) []
             f2  first<i32>   Defined   key Body(greet, m0, d2) [Fixed(i32)]
@@ -963,9 +1061,9 @@ impl<'w> Linker<'w> {
 
 | package | local id | entry | key | outcome |
 |---|---|---|---|---|
-| greet | `t30` | `{ key, row }` | `Decl(greet, d0)` | claims `TypeId(41)`; its row is kept |
-| app | `t30` | `{ key, row }` | `Decl(greet, d0)` | maps to `TypeId(41)` |
-| app | `t31` | `{ key, row }` | `Array(Fixed(i32))` | claims `TypeId(42)` |
+| greet | `t30` | `{ key, kind }` | `Decl(greet, d0)` | claims `TypeId(41)`; its kind builds the program row |
+| app | `t30` | `{ key, kind }` | `Decl(greet, d0)` | maps to `TypeId(41)` |
+| app | `t31` | `{ key, kind }` | `Array(Fixed(i32))` | claims `TypeId(42)` |
 | greet | `f0` | Defined | `(greet, d1) []` | claims fid 62 |
 | greet | `f1` | Defined | `(greet, d3) []` | claims fid 63 |
 | app | `f0` | Defined | `(app, d0) []` | claims fid 64 |
@@ -1075,6 +1173,11 @@ against the owner's span — exactly where it is recorded today.
     `crates/rut-lsp/src`: a module's stem is `name_of` of its record and no
     row is found through it. Through Phase 8 the nine digests and every
     diagnostic text are unchanged.
+12. `crates/rut-compiler/tests/keyed_law.rs` pins K18: `TypeEntry` has exactly
+    the fields `key`, `kind`, `label`, and `label` is `Some` only on a pushed
+    row; `rg -n 'types::Inst\b|\.inst\b' crates/*/src` is empty; `label`
+    spells `Pair<i64, str>` for `Decl { Pair, [i64, str] }` and `Array<i32>`
+    for `Array(i32)`.
 
 ---
 
@@ -1154,7 +1257,10 @@ the declared-fill check before `Program::finish()`.
 
 **K14 — The fixed prefix never moves, and names never move.** The VM
 compares program type ids with the prefix's constants and finds rows by
-name id (§Measured M7); the Linker keeps both as they are.
+name id (§Measured M7); the Linker keeps both as they are. The names that
+are identity for the VM are three — `DisposalContext`, `Value`, `Tuple` —
+plus the member names on fields and enum members; each is a declaration's
+or a family's, so `label(key)` spells the same id (K18).
 
 **K15 — Vocabulary.** The intermediate is *the typed IR* (`typed/`); the
 pass that makes code of it is *lowering* (`pkg/lower/`); the record is
@@ -1188,6 +1294,7 @@ a module's path (Phase 8).
 | 15 | a row whose key mentions a `GenericParam` is left out of the snapshot: it is the checker's scratch, and the Linker never sees it |
 | 16 | engine mints are lowered in the package whose body calls them. Today the registry on the walk's one `Types` mints each once per program (`asyncfn/mint.rs:276-312`); under K1 each calling package mints its own, so a registry mint's rows are `Engine` and its bodies `Host` — a yield pair, an engine native's `__select*` thunk — and the Linker folds them back to one. A host-async family's rows are the importer's own (`Own`) |
 | 17 | bodies nothing references still ship, as dead private functions ship today. The Linker sees every reference, so dropping them is a reachability pass it can grow later (tree shaking); it is not in this plan |
+| 18 | the rows a package pushes carry their label — `label` is `Some` on an `Own` or `Engine` row — because a pushed row's key spells no `IdentId`; every other row's label is derived, and no label is interned at the link (K18) |
 
 **K16 — One body per declaration; the call site is the specialization
 site.** A non-generic function or method has exactly one body, compiled once
@@ -1213,7 +1320,16 @@ second body.
 | origins | `Inst.iface_origins`; the call site's origin minting (`pkg/body/call/free.rs:249-270`, `call/inline.rs:325-331`, `call/free.rs:394-418`); the per-parameter origin binding at a body's start (`pkg/body/compile.rs:338-341`); the call-site-shaped skip in `roots::private` (`pkg/roots.rs:173-186`); the inliner's refusal of interface-typed callees (`pkg/body/call/inline.rs:434-443`). Origin counting on LOCAL bindings stays (`pkg/body/fn_scope.rs:29-34`) |
 | proofs | `unsettled_id` (→ `unsettled_ref`) |
 | module tree (Phase 8) | the stored stem (`ModuleTree`'s `Node.key`), `by_key`, `row_of_key` (→ `row_of_stem`), `ModuleEdges::key_of` (→ `name_of`), `ModuleTree::key` and `segments` (→ `name`, `name_segments`, derived), `PkgFiles::key` (→ `name`), the editor's first-wins-by-stem row and its own duplicate count (`own_records`) |
-| tests | `emit_instantiation.rs`'s "beside its owner" order pins; `modules.rs:226`; the nine `compile_bytes` digests (re-pinned from Phase 5 on, each with its declared delta) |
+| type rows (K18) | `RutType.inst` and `types::Inst` (`crates/rut-ir/src/types/kind.rs:128-136`); the `inst` arm of `RutType::for_each_type_id` (`crates/rut-ir/src/program/walk.rs:104-109`); `TypeTable::intern`'s scan on `(name.id, inst, kind)` (`crates/rut-ir/src/types/table.rs:103-110`); the seven label renders where the row is made (`pkg/state/composing.rs:111`, `:125`, `:145`, `:158`, `:185`, `:196-214`, `pkg/resolve/inst.rs:386-393`); `TypeEntry.row` |
+| tests | `emit_instantiation.rs`'s "beside its owner" order pins and its `row.inst` read (`:156-166`); `type_sites.rs`'s `inst: Some` row (`:122-131`); `modules.rs:226`; the nine `compile_bytes` digests (re-pinned from Phase 5 on, each with its declared delta) |
+
+**K18 — A laid type row is a key and a kind.** `TypeEntry { key, kind,
+label }`: the `kind` is what the type is, the key is who it is, and nothing
+else about a type is stored. A row's label is derived from its key by one
+function, and so is its provenance: `RutType.inst` dies, and a reader that
+today asks a row's `inst` asks `Types::key_of`. The rows a package pushes
+are the one exception — their key spells no label, so they carry it
+(§Expected behaviour, "The type row").
 
 ## Ground truth
 
@@ -1353,6 +1469,36 @@ read-only survey pass; every one was re-read on the landed tree.
     already says "A module's identity is its record's path under `src/`"
     (`docs/src/reference/modules-and-visibility.md:76-78`); AGENTS.md's node
     law (`:205-208`) says "keyed by its record's stem".
+27. **Who reads a type row's `name` and `inst`.** After the link the VM
+    finds rows by `name.id` for three symbols only — `DisposalContext`
+    (`crates/rut-vm/src/engine/disposal.rs:52`), `Value`
+    (`host/reflect/value.rs:15`, `:52`), the two-field `Tuple`
+    (`host/reflect/value.rs:19`, `host/ret.rs:116`) — and reads member
+    names off the member (`host/reflect/type.rs:43`, `:107`). It spells a
+    row's label through `Program::type_name`
+    (`crates/rut-ir/src/program/mod.rs:67-71`) at fifteen sites — fourteen
+    spell a trap or a host-boundary message: `host/ret.rs:86`, `:398`,
+    `:421`, `:450`, `:514`; `host/convert.rs:106`, `:158`, `:165`;
+    `engine/threaded/object.rs:417-418`; `engine/records.rs:148`;
+    `engine/drive.rs:354`; `host/reflect/dispatch.rs:360-361` — and
+    `host/reflect/type.rs:15` is the reflect door. The VM reads no `inst`
+    (no `.inst` under `crates/rut-vm/src`), and neither does
+    `Program::finish`
+    (`crates/rut-ir/src/program/finish.rs`). Inside a compile `inst` is
+    written at `pkg/resolve/inst.rs:329`, `:396` and read at
+    `pkg/state/conformance.rs:110-111`, `pkg/state/types.rs:147`, `:300`,
+    `:346`, `:1682`, `pkg/resolve/inst.rs:654`, `:665`, `:674`,
+    `pkg/body/call/trait_static.rs:392`,
+    `crates/rut-ir/src/program/walk.rs:104-105` and
+    `crates/rut-ir/src/types/table.rs:105`. Two tests touch it:
+    `crates/rut-driver/tests/emit_instantiation.rs:156-166` (reads
+    `row.inst`) and `crates/rut-ir/tests/type_sites.rs:122-131` (plants an
+    `inst`). A crossable row's label is rendered at seven sites
+    (`pkg/state/composing.rs:111`, `:125`, `:145`, `:158`, `:185`,
+    `:196-214`, `pkg/resolve/inst.rs:386-393`) and a pushed row's at its
+    own (`pkg/state/types.rs:73-74`, `asyncfn/start.rs:170`,
+    `asyncfn/mint.rs:398`, `:433`, `body/capture.rs:119-122`,
+    `pkg/resolve/ty.rs:184`).
 
 ---
 
@@ -1418,7 +1564,8 @@ pub(crate) enum DeclKind {
 pub(crate) struct FieldRow { pub name: Name, pub vis: FieldVis, pub is_const: bool, pub ty: TypeExpr }
 pub(crate) struct MethodSig { pub name: Name, pub generics: Vec<IdentId>, pub params: Vec<TypeExpr>, pub ret: TypeExpr,
                               pub is_async: bool, pub body: Option<BodyKey> }
-pub(crate) struct TypeEntry { pub key: TypeKey, pub row: RutType }
+/// a laid type row (K18): `label` is Some on a pushed row only
+pub(crate) struct TypeEntry { pub key: TypeKey, pub kind: TyKind, pub label: Option<Name> }
 pub(crate) struct IfaceEntry { pub key: IfaceKey, pub desc: IfaceDesc }
 pub(crate) enum BodyEntry { Defined(FuncCode), Foreign(BodyKey) }
 pub(crate) struct Instantiation { pub generic: LocalDecl, pub arguments: Vec<LocalTy>, pub body: LocalFn }
@@ -1428,9 +1575,15 @@ pub(crate) struct Template { pub decl: LocalDecl, pub params: Vec<IdentId>, pub 
 pub(crate) struct Keys { /* TypeId <-> TypeKey, both directions — private */ }
 impl Types {
     pub(crate) fn key_of(&self, ty: TypeId) -> TypeKey;
+    /// the two doors where a row enters: the site that makes the row names its key (K18)
+    pub(crate) fn intern_row(&mut self, row: RutType, key: TypeKey) -> TypeId;
+    pub(crate) fn push_row(&mut self, row: RutType, key: TypeKey) -> TypeId;
     /// the one crossing door for types
     pub(crate) fn place(&mut self, deps: &[BoundDep<'_>], key: &TypeKey) -> TypeId;
 }
+
+// keyed/label.rs — the label law (K18): the one spelling of a row's name from its key
+impl TypeKey { pub(crate) fn label(&self, deps: &[BoundDep<'_>]) -> Name; }
 
 // pkg/lower/mod.rs — the lowering pass (K8)
 pub(crate) struct Lowerer<'g> { /* deps, Code, the frame, Captures, Splice, Weave, the loop stack — private */ }
@@ -1478,7 +1631,7 @@ impl ProgramGraph { pub(crate) fn of_manifests(table: &PackageTable, root: &Spec
 // crates/rut-ir
 pub(crate) enum Ref<'a> { Fn(&'a mut u32), Slot { iface: &'a mut u32, method: u16 }, Const(&'a mut u32) }
 impl Op { pub fn map_refs(&mut self, f: &dyn Fn(Ref)); }             // beside map_type_ids
-impl RutType { pub fn map_type_ids(&mut self, f: &dyn Fn(TypeId) -> TypeId); }
+impl TyKind { pub fn map_ids(&mut self, ty: &dyn Fn(TypeId) -> TypeId, iface: &dyn Fn(u32) -> u32); }   // beside for_each_type_id
 impl IfaceDesc { pub fn map_type_ids(&mut self, f: &dyn Fn(TypeId) -> TypeId); }
 impl Program { pub fn unsettled_ref(&self) -> Option<(String, u32)>; }   // replaces unsettled_id
 ```
@@ -1805,7 +1958,7 @@ another interface now refuses, as an exported one already does
 
 ### Phase 6 — Local tables, keys, the Linker
 
-**Law in this phase:** K1–K5, K9, K10, K13–K15. Ids become local; the
+**Law in this phase:** K1–K5, K9, K10, K13–K15, K18. Ids become local; the
 Linker mints.
 
 **Task A — a package owns its tables, and every row has a key.** Scope:
@@ -1813,8 +1966,10 @@ Linker mints.
 
 1. **`Keys`** (`pkg/state/keys.rs`), written at the three doors where a row
    enters or changes — `Types::intern_row`, `Types::push_row`,
-   `Types::row_mut` (`pkg/state/mod.rs:508-532`). A row's key is computed
-   once, when it is minted or first asked: a row of the fixed prefix → `Fixed`; a declared
+   `Types::row_mut` (`pkg/state/mod.rs:508-532`). The site that makes a
+   row names its key at the first two — `intern_row(row, key)`,
+   `push_row(row, key)` — and `row_mut` patches a kind and changes no key.
+   The key is spelled: a row of the fixed prefix → `Fixed`; a declared
    row → `Decl(DeclKey)`; an instantiation → `Decl(decl, its type arguments'
    keys)`; a shape → its kind over its children's keys; a generic
    parameter's row → `GenericParam(decl, name)`. A pushed row is keyed by
@@ -1835,13 +1990,25 @@ Linker mints.
    the export rows.
 4. `pkg/data.rs` replaces `pkg/exports.rs`'s read half: `snapshot` answers
    `PkgCompiledData`, at the end of the schedule (decision 4); a row whose
-   key mentions a `GenericParam` is left out of it (decision 15).
+   key mentions a `GenericParam` is left out of it (decision 15). Each row
+   it answers is `TypeEntry { key, kind, label }` — the row's `kind`, its
+   `name` on a pushed row and `None` on every other (K18).
    `modules` is one `ModuleRow` per row of `pkg.modules`, its
    `module_path` the row's record (`ModuleTree::record`, `module_tree.rs:190`).
    `ModuleExports` and the `Exported*` rows leave rut-ir.
 5. `BoundDep` answers by key — `owner_of`, `template_of` — and
    `Lowerer::member` gains its placed-type arm (the owner's `decls`,
    through the row's key).
+6. **The type row (K18)** — §Expected behaviour "The type row" is the
+   recipe. `RutType.inst` and `types::Inst` leave
+   `crates/rut-ir/src/types/kind.rs:128-136`; the `inst` arm leaves
+   `RutType::for_each_type_id` (`crates/rut-ir/src/program/walk.rs:104-109`);
+   `TypeTable::intern`'s scan dies
+   (`crates/rut-ir/src/types/table.rs:103-110`). Each reader and writer in
+   K18's table asks `key_of` or names the key instead. `keyed/label.rs`
+   takes the seven label renders; `respell_self`'s struct row
+   (`pkg/body/call/trait_static.rs:390-398`) becomes an `Own` row that
+   carries its source's label.
 
 **Task B — the Linker.** Scope: `link/**` (new), `graph/walk.rs`,
 `graph/program.rs`, `graph/inputs.rs`,
@@ -1849,22 +2016,26 @@ Linker mints.
 `crates/rut-ir/tests/{type_sites,surface_audit,types,id}.rs`.
 
 1. `link/{mod,number,renumber,assemble}.rs` per §Expected behaviour. A
-   program row is the stored `row` of the first package that shows its key,
-   renumbered through that package's numbering (`RutType::map_type_ids`,
-   new); a descriptor likewise.
+   program row is built at the first package that shows its key (K18): its
+   `kind` is the package's stored `kind` with every local id mapped through
+   that package's numbering — type ids and the `iface_id` of an interface
+   object alike (`TyKind::map_ids`, new) — and its `name` is
+   `key.label(deps)`; a descriptor likewise.
 2. `Op::map_refs` (new, beside `map_type_ids`): `Call.func`,
    `MakeClosure.func`, `CallI.slot`, `Const.k`; a `ConstVal::TypeId` is
    renumbered before the union.
 3. `graph/walk.rs`: collect → gate → compile in order → `Linker::link`; a
    node is `Collected` or `Compiled(PkgCompiledData)`.
 4. `unsettled_id` → `unsettled_ref`: the walk's four new sites
-   (§Measured M7); `type_sites.rs` re-pinned with a sentinel per kind.
+   (§Measured M7); `type_sites.rs` re-pinned with a sentinel per kind —
+   its `inst: Some` row (`:122-131`) goes with the field.
 5. Tests: `compile_bytes.rs` re-pinned with declared deltas (a package's
    block is contiguous; duplicates are gone; ids follow key order); the
    order pins in `emit_instantiation.rs` flip to "the instantiation sits
-   in each consumer's block"; `crates/rut-driver/tests/keyed_link.rs`
+   in each consumer's block", and its `row.inst` read (`:156-166`) asks the
+   key; `crates/rut-driver/tests/keyed_link.rs`
    (acceptance 5) and `crates/rut-compiler/tests/keyed_law.rs`
-   (acceptances 2–4).
+   (acceptances 2–4 and 12).
 6. Gates re-pinned: `capsule_gate.rs` (`CAPSULES`: −`graph/emit.rs Emitter`,
    −`pkg/sink.rs ProgramBuild`; +`link/mod.rs Linker`,
    +`pkg/state/keys.rs Keys`); `stage_tree_gate.rs` (`PKG_FILES`: −`sink.rs`,
@@ -2460,24 +2631,45 @@ A key per declaration makes every declared type one row per declaration.
 `source_pack.rs:186`; `intent_api.rs:60,113`; `crates/rut-ir/tests/type_sites.rs`;
 `crates/rut-compiler/tests/parsed_once.rs:369-408` (per-package `spans.1`).
 
+### M15 — a type row's name and `inst`: who writes them, who reads them
+
+- **After the link**, three rows are found by `name.id` and fifteen sites
+  read a label through `Program::type_name` (fourteen messages, the reflect
+  door); nothing reads an `inst` (§Ground truth 27).
+- **Inside a compile**, `inst` has two writers and eleven readers, and a
+  crossable row's label is rendered at seven sites. The table's doors have
+  23 callers — `intern_row` at `pkg/state/composing.rs:112`, `:129`,
+  `:149`, `:159`, `:186`, `:215`, `pkg/body/call/trait_static.rs:394`,
+  `pkg/resolve/inst.rs:327`, `:394`, `pkg/declare/collect.rs:480`, `:526`;
+  `push_row` at `pkg/state/types.rs:76`, `asyncfn/engine.rs:34`, `:58`,
+  `:466`, `:481`, `asyncfn/mint.rs:399`, `:434`, `asyncfn/host.rs:127`,
+  `asyncfn/start.rs:149`, `:171`, `body/capture.rs:125`,
+  `pkg/resolve/ty.rs:185`.
+- **The one row-making site that is no declaration's**: `respell_self`
+  (`pkg/body/call/trait_static.rs:329-398`) rewrites a struct's fields
+  under `Self := concrete` for a devirtualized call and gives the result
+  its source's `name` and `inst` (`:390-398`) — a second row with the
+  first one's name and `inst`, told apart only by its `kind`.
+
 ---
 
 ## Pre-flight audit
 
-1. **A stated law?** K1–K17; every edit below is derived from one.
+1. **A stated law?** K1–K18; every edit below is derived from one.
 2. **Symptom-only edits?** None. The typed IR exists because K6 and K7
    demand it; lowering because K8; `place` and `member` because K9; the
-   module tree's re-keying because K11.
+   module tree's re-keying because K11; the key-and-kind row because K18.
 3. **What dies?** K17, beside what replaces it.
 4. **Fresh restart?** Written from scratch for "packages compile alone",
    this is the shape: typecheck once to typed IR, lower where the types are
    concrete, keys for identity, one minter.
 5. **Kept for compatibility?** Nothing; `ModuleExports` dies with its last
-   reader, and no mirrored op enum is built (decision 14).
+   reader, no mirrored op enum is built (decision 14), and no row carries
+   a name or an `inst` its key already spells (K18).
 6. **Facts cited?** §Ground truth and §Measured facts, read this session;
    re-read on the landed tree (`2e2a7317`).
 7. **Current situation with folded code?** §Current situation 1–3 and 6;
-   §Measured facts M1–M14 with their sites; Phase 8's old law and shape.
+   §Measured facts M1–M15 with their sites; Phase 8's old law and shape.
 8. **Expected behaviour and the walkthrough?** §Expected behaviour, from
    the example's source to the finished program, in the landed grammar.
 9. **Disjoint parallel tasks?** Phase 8's three tasks are parallel with
