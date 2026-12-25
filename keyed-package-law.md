@@ -2171,9 +2171,12 @@ pub(crate) trait LabelNames {
     fn param_name(&self, owner: &NodeKey, param: IdentId) -> Name;
     fn boot_label(&self, id: TypeId) -> Name;
     fn iface_label(&self, key: &IfaceKey) -> Name;
+    fn stored_label(&self, key: &TypeKey) -> Option<Name>; // BodyLocal/Derived carried label from Types/Graph TypeEntries
 }
 pub(crate) fn label(key: &TypeKey, stored: Option<&Name>, names: &dyn LabelNames) -> Name;
-// pkg/label.rs: pub(crate) struct CompileLabels<'a> { pub scope: &'a PkgScope<'a>, pub inputs: &'a CompileInputs<'a> }
+// recursive label(): a nested BodyLocal/Derived child in a shape/iface uses names.stored_label(child);
+// CompileLabels reads the compile Types table + owner data; GraphLabels reads graph TypeEntry labels.
+// pkg/label.rs: pub(crate) struct CompileLabels<'a> { pub scope: &'a PkgScope<'a>, pub inputs: &'a CompileInputs<'a>, pub types: &'a Types }
 impl LabelNames for CompileLabels<'_> { /* own scope + deps ∪ closure */ }
 pub(crate) struct GraphLabels<'a> { pub graph: &'a ProgramGraph<'a> }
 impl LabelNames for GraphLabels<'_> { /* compiled data graph; boot rows from the IR */ }
