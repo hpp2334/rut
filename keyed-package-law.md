@@ -17,6 +17,7 @@ Nothing was committed for this plan beyond this file.
 | how the consumer gets the body | the owner's data carries the generic as **typed IR**; the link phase reads **no source and no AST** |
 | where code shape is decided | **S — in the compile.** Concrete bodies are lowered inside their package's compile and stored as code over the package's own tables; a consumer lowers its specialization the same way; the Linker only renumbers |
 | ids inside `PkgCompiledData` | **local ids**, each referencing a **key stored once** in a table |
+| the module in a `DeclKey` | **`ModuleId`**, the owner's row index — kept for performance: a key carries a `u32` there, not a path; the path is stored once, in the owner's `modules` row |
 | file import cycles | **rejected** — the landed law already refuses them (G7); this plan leaves that as it landed |
 | what "serializable" means | **self-contained data**; interned names may stay session-global `IdentId`s |
 | PkgGraph edges | **manifest-driven**: every `deps` row is an edge, every declared dependency is a node |
@@ -428,7 +429,9 @@ pub(crate) struct Template {
   (`session/load.rs:211`), the tree's rows (`module_tree.rs:123`), an import
   site's key → row lookup (`graph/program.rs:264`), a host row's
   registration string (`host.rs:279`). The Linker compares `DeclKey.module`
-  as an index and asks no name; a reader of the data that does calls `key_of`.
+  as an index and asks no name, and so does a consumer: the import index hands
+  a dependency module as the owner's `ModuleId`, resolved once in the graph
+  (Phase 6, Task A.3), so no reader of the data turns a path into a row.
 
 ### The typed IR
 
@@ -1035,7 +1038,7 @@ owner's span — exactly where it is recorded today.
 
 ### Acceptance criteria
 
-1. `rg -n '\b(Emitter|TyEmitter|ask_ty|lend_program|InPkg|InstKey|ModuleExports|ExportedFn|ExportedType|ExportedIface|ExportedInherent|ExportedGenericFn|CompiledPkg|reserve_scratch|mint_member_stub|defer_value)\b' crates/*/src`
+1. `rg -n '\b(Emitter|TyEmitter|ask_ty|lend_program|InPkg|InstKey|ModuleExports|ExportedFn|ExportedType|ExportedIface|ExportedInherent|ExportedGenericFn|CompiledPkg|reserve_scratch|mint_member_stub|defer_value|module_ids)\b' crates/*/src`
    is empty; `stage_tree_gate.rs`'s `RETIRED_SPELLINGS` lists every one.
 2. `rg -n '\bDoc\b|\bAst\b|PkgFiles|PkgScope' crates/rut-compiler/src/pkg/lower crates/rut-compiler/src/typed crates/rut-compiler/src/keyed crates/rut-compiler/src/link`
    is empty: the typed IR, lowering, the keyed data and the Linker name no
@@ -1084,7 +1087,12 @@ ids are ever compared.
 
 **K3 — A key names a declaration.** `DeclKey { pkg, module, decl }` is the
 one program-wide identity of a declaration — the triple `InPkg<T>` carries
-today. `InPkg<T>` dies; `InFile<T>` stays.
+today. `InPkg<T>` dies; `InFile<T>` stays. The module is a `ModuleId`, the
+owner's row index, not its path — for performance: a key carries a `u32`
+there and compares as an integer, and the path is stored once, in the
+owner's `modules` row. A dependency's `ModuleId` means nothing outside that
+dependency's rows: every reference takes it from the dependency's own tree
+or data and never computes it (the author's decision).
 
 **K4 — The Linker alone mints ids.** It numbers keys once and renumbers
 every reference through its package's numbering. Nothing after it
@@ -1179,7 +1187,7 @@ second body.
 | placeholder stubs | `reserve_scratch`, `mint_member_stub`, `defer_value`'s `ConstRaw { 0 }`, `scratch_program`, `copy_host_sigs_from`, `Build::scratch`, `Types::rollback` and the check's use of `TypesMark` |
 | sink | `ProgramBuild` (`pkg/sink.rs`); `Build::{lend_program}`; `Build` owns the package's code outright |
 | keys | `InPkg<T>`, `InstKey` (→ `BodyKey`), the `InPkg<AnyHandle>`-keyed maps on `Types` |
-| exports | `ModuleExports`, `ExportedFn`, `ExportedConst`, `ExportedType`, `ExportedIface`, `ExportedInherent`, `ExportedMethod`, `ExportedNamespace`, `ExportedGenericFn`; `pkg/exports.rs`'s `snapshot` position; `ProgramOutput.exports` |
+| exports | `ModuleExports`, `ExportedFn`, `ExportedConst`, `ExportedType`, `ExportedIface`, `ExportedInherent`, `ExportedMethod`, `ExportedNamespace`, `ExportedGenericFn`; `pkg/exports.rs`'s `snapshot` position; `ProgramOutput.exports`; the module-path forward door — `module_ids`, `ns_module_path` (`pkg/bind.rs`) — and `BoundDep.records` |
 | type asks | `Emitter::instantiate` and the three `ask_ty` sites; the carried-row placement in `pkg/bind.rs` |
 | graph | the import-site/site-less collection split in `ProgramGraph::collect` |
 | origins | `Inst.iface_origins`; the call site's origin minting (`pkg/body/call/free.rs:249-270`, `call/inline.rs:325-331`, `call/free.rs:394-418`); the per-parameter origin binding at a body's start (`pkg/body/compile.rs:338-341`); the call-site-shaped skip in `roots::private` (`pkg/roots.rs:173-186`); the inliner's refusal of interface-typed callees (`pkg/body/call/inline.rs:434-443`). Origin counting on LOCAL bindings stays (`pkg/body/fn_scope.rs:29-34`) |
@@ -1774,7 +1782,13 @@ Linker mints.
    the one site; `Build` absorbs `ProgramBuild` and `pkg/sink.rs` dies.
 3. **`Types::place`** (§Expected behaviour). `pkg/bind.rs` binds from the
    dependencies' data by key: every lane of §Measured M5 reads `decls` and
-   `types` instead of export rows.
+   `types` instead of export rows. The import index hands a dependency
+   module as its owner's `ModuleId`: `ImportTarget::Dep.module` is resolved
+   once, in the graph, against the owner's tree (today it interns the
+   segments, `graph/walk.rs:477-482`), so every lane compares
+   `decl.key.module` as a `u32`. `module_ids`'s seventeen call sites,
+   `ns_module_path` and `BoundDep.records` (`graph/inputs.rs:31`) die with
+   the export rows.
 4. `pkg/data.rs` replaces `pkg/exports.rs`'s read half: `lay` answers
    `PkgCompiledData`; the snapshot runs at the end of the schedule
    (decision 4); a row whose key mentions a `GenericParam` is not laid (decision
