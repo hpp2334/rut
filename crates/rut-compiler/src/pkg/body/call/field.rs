@@ -12,7 +12,7 @@ impl<'a, 'b, 'r> FnCompiler<'a, 'b, 'r> {
     ) -> TcResult<TypeId> {
         let nid = name.ident;
         // `<namespace>.CONST` died with the namespace mechanism — a
-        // dep module's consts read `math::PI` (the qualified VALUE
+        // dep namespace's consts read `math::PI` (the qualified VALUE
         // path, `compile_qualified_value`)
         let rt = self.compile_expr(recv, None)?;
         let rreg = self.code.last_reg();

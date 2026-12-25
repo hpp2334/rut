@@ -63,10 +63,10 @@ const HEAD: &str = "\
 enum Light { Green, Yellow, Red }
 
 struct Foo {
-    pub x: i64;
+    public x: i64;
 }
 
-fn bit(x: bool) -> i64 {
+function bit(x: bool) -> i64 {
     if (x) {
         return 1;
     }
@@ -77,7 +77,7 @@ fn bit(x: bool) -> i64 {
 #[test]
 fn the_guard_holds_for_every_payload_kind() {
     let body = r#"
-offer fn main() -> i64 {
+offer function main() -> i64 {
     let a: ?i64 = 5;
     let s: ?str = "x";
     let by: ?bytes = bytes::from([1, 2]);
@@ -114,7 +114,7 @@ offer fn main() -> i64 {
 #[test]
 fn an_aliased_binding_compares_true_for_every_kind() {
     let body = r#"
-offer fn main() -> i64 {
+offer function main() -> i64 {
     let a: ?i64 = 5;
     let a2 = a;
     let s: ?str = "x";
@@ -153,7 +153,7 @@ offer fn main() -> i64 {
 #[test]
 fn nil_equals_only_nil() {
     let body = r#"
-offer fn main() -> i64 {
+offer function main() -> i64 {
     let a: ?i64 = 5;
     let n: ?i64 = nil;
     let m: ?i64 = nil;
@@ -170,13 +170,13 @@ offer fn main() -> i64 {
 }
 
 const BODIES: &str = r#"
-fn prim_value(x: i64, y: i64) -> i64 {
+function prim_value(x: i64, y: i64) -> i64 {
     let a: ?i64 = x;
     let b: ?i64 = y;
     return bit(a == b);
 }
 
-fn widths() -> i64 {
+function widths() -> i64 {
     let u: ?u8 = 200;
     let u2: ?u8 = 200;
     let u3: ?u8 = 201;
@@ -198,7 +198,7 @@ fn widths() -> i64 {
     return r;
 }
 
-fn content() -> i64 {
+function content() -> i64 {
     let s: ?str = "x";
     let s2: ?str = "x";
     let t: ?str = "y";
@@ -215,7 +215,7 @@ fn content() -> i64 {
     return r;
 }
 
-fn identity_kinds() -> i64 {
+function identity_kinds() -> i64 {
     let arr: [i64] = [1];
     let p: ?[i64] = arr;
     let q: ?[i64] = arr;
@@ -240,7 +240,7 @@ fn identity_kinds() -> i64 {
     return r;
 }
 
-fn chained() -> i64 {
+function chained() -> i64 {
     let i1: ?i64 = 5;
     let i2: ?i64 = 5;
     let a: ??i64 = i1;
@@ -262,7 +262,7 @@ fn chained() -> i64 {
     return r;
 }
 
-fn array_reads() -> i64 {
+function array_reads() -> i64 {
     let a: [?i64] = [nil; 4];
     a[0] = 5;
     a[1] = 5;
@@ -278,7 +278,7 @@ fn array_reads() -> i64 {
     return r;
 }
 
-fn alias() -> i64 {
+function alias() -> i64 {
     let a = opaque::downcast<i64>(opaque(5i64));
     let b = opaque::downcast<i64>(opaque(5i64));
     let c = opaque::downcast<i64>(opaque(6i64));
@@ -291,7 +291,7 @@ fn alias() -> i64 {
     return r;
 }
 
-fn orec() -> i64 {
+function orec() -> i64 {
     let f: Foo = Foo { x: 1 };
     let p: ?Foo = f;
     let q: ?Foo = f;
@@ -309,7 +309,7 @@ fn orec() -> i64 {
 #[test]
 fn two_present_primitives_compare_by_value() {
     let body = r#"
-offer fn main() -> i64 {
+offer function main() -> i64 {
     return prim_value(5, 5).wrapping_add(prim_value(5, 6).wrapping_mul(2));
 }
 "#;
@@ -318,50 +318,50 @@ offer fn main() -> i64 {
 
 #[test]
 fn narrow_float_and_bool_payloads_keep_their_law() {
-    let body = "\noffer fn main() -> i64 { return widths(); }\n";
+    let body = "\noffer function main() -> i64 { return widths(); }\n";
     assert_eq!(run_main(&format!("{HEAD}\n{BODIES}\n{body}")), 61);
 }
 
 #[test]
 fn optional_str_and_bytes_compare_by_content() {
-    let body = "\noffer fn main() -> i64 { return content(); }\n";
+    let body = "\noffer function main() -> i64 { return content(); }\n";
     assert_eq!(run_main(&format!("{HEAD}\n{BODIES}\n{body}")), 5);
 }
 
 #[test]
 fn optional_identity_kinds_compare_the_payload_cell() {
-    let body = "\noffer fn main() -> i64 { return identity_kinds(); }\n";
+    let body = "\noffer function main() -> i64 { return identity_kinds(); }\n";
     assert_eq!(run_main(&format!("{HEAD}\n{BODIES}\n{body}")), 21);
 }
 
 #[test]
 fn a_chained_optional_compares_layer_by_layer() {
-    let body = "\noffer fn main() -> i64 { return chained(); }\n";
+    let body = "\noffer function main() -> i64 { return chained(); }\n";
     assert_eq!(run_main(&format!("{HEAD}\n{BODIES}\n{body}")), 13);
 }
 
 #[test]
 fn array_reads_compare_by_value() {
-    let body = "\noffer fn main() -> i64 { return array_reads(); }\n";
+    let body = "\noffer function main() -> i64 { return array_reads(); }\n";
     assert_eq!(run_main(&format!("{HEAD}\n{BODIES}\n{body}")), 27);
 }
 
 #[test]
 fn a_downcast_alias_compares_by_its_payload() {
-    let body = "\noffer fn main() -> i64 { return alias(); }\n";
+    let body = "\noffer function main() -> i64 { return alias(); }\n";
     assert_eq!(run_main(&format!("{HEAD}\n{BODIES}\n{body}")), 9);
 }
 
 #[test]
 fn optional_records_compare_by_reference() {
-    let body = "\noffer fn main() -> i64 { return orec(); }\n";
+    let body = "\noffer function main() -> i64 { return orec(); }\n";
     assert_eq!(run_main(&format!("{HEAD}\n{BODIES}\n{body}")), 9);
 }
 
 #[test]
 fn the_dump_spells_the_optional_compare() {
     let src = "\
-offer fn main() -> i64 {
+offer function main() -> i64 {
     let a: ?i64 = 5;
     let b: ?i64 = 6;
     if (a == b) { return 1; }
@@ -382,11 +382,11 @@ offer fn main() -> i64 {
     let lines: Vec<&str> = dump.lines().collect();
     let start = lines
         .iter()
-        .position(|l| l.starts_with("fn #") && l.contains(" main("))
+        .position(|l| l.starts_with("function #") && l.contains(" main("))
         .expect("main in the dump");
     let end = lines[start + 1..]
         .iter()
-        .position(|l| l.starts_with("fn #"))
+        .position(|l| l.starts_with("function #"))
         .map(|i| start + 1 + i)
         .unwrap_or(lines.len());
     let main_body = lines[start..end].join("\n");

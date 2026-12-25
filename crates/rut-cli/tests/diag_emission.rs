@@ -48,7 +48,7 @@ fn count(needle: &str, hay: &str) -> usize {
 fn pkg(tag: &str, src: &str) -> rut_testkit::Scratch {
     let dir = scratch(tag);
     write(&dir, "rut.jsonc", r#"{"name": "hello"}"#);
-    write(&dir, "src/mod.rut", src);
+    write(&dir, "src/index.rut", src);
     dir
 }
 
@@ -56,7 +56,7 @@ fn pkg(tag: &str, src: &str) -> rut_testkit::Scratch {
 fn identical_sibling_sites_all_report_exactly_once() {
     let dir = pkg(
         "siblings",
-        "offer fn main() -> nil {\n    let a = nope1();\n    let b = nope1();\n    let c = nope1();\n    return;\n}\n",
+        "offer function main() -> nil {\n    let a = nope1();\n    let b = nope1();\n    let c = nope1();\n    return;\n}\n",
     );
     let (code, stderr) = run(&dir);
     assert_eq!(code, 1, "stderr: {stderr}");
@@ -83,10 +83,10 @@ fn a_failed_inline_splice_prints_the_callee_error_once() {
     // diagnostics behind AND the real body compile printed them again.
     let dir = pkg(
         "splice",
-        "fn f1() -> nil { let a = nope1(); return; }\n\
-         fn f2() -> nil { let b = nope2(); return; }\n\
+        "function f1() -> nil { let a = nope1(); return; }\n\
+         function f2() -> nil { let b = nope2(); return; }\n\
          \n\
-         offer fn main() -> nil {\n    f1();\n    f2();\n    return;\n}\n",
+         offer function main() -> nil {\n    f1();\n    f2();\n    return;\n}\n",
     );
     let (code, stderr) = run(&dir);
     assert_eq!(code, 1, "stderr: {stderr}");
@@ -108,11 +108,11 @@ fn a_failure_in_one_body_never_stars_the_next() {
     // (and every body queued behind it) never printed
     let dir = pkg(
         "starve",
-        "fn f1() -> nil { let a = nope1(); return; }\n\
-         fn f2() -> nil { let b = nope2(); return; }\n\
-         fn f3() -> nil { let c = nope3(); return; }\n\
+        "function f1() -> nil { let a = nope1(); return; }\n\
+         function f2() -> nil { let b = nope2(); return; }\n\
+         function f3() -> nil { let c = nope3(); return; }\n\
          \n\
-         offer fn main() -> nil {\n    f1();\n    f2();\n    f3();\n    return;\n}\n",
+         offer function main() -> nil {\n    f1();\n    f2();\n    f3();\n    return;\n}\n",
     );
     let (code, stderr) = run(&dir);
     assert_eq!(code, 1, "stderr: {stderr}");
@@ -132,7 +132,7 @@ fn a_use_of_a_failed_binding_diagnoses_only_the_let() {
     // error for a name the programmer plainly declared
     let dir = pkg(
         "poison",
-        "struct P { pub a: i32; }\n         offer fn main() -> i32 {\n    let p = P { a: 1, a: 2 };\n    return p.a;\n}\n",
+        "struct P { public a: i32; }\n         offer function main() -> i32 {\n    let p = P { a: 1, a: 2 };\n    return p.a;\n}\n",
     );
     let (code, stderr) = run(&dir);
     assert_eq!(code, 1, "stderr: {stderr}");

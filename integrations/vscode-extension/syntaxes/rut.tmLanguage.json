@@ -3,28 +3,69 @@
   "name": "rut",
   "scopeName": "source.rut",
   "patterns": [
-    { "include": "#comments" },
-    { "include": "#f-string-hash" },
-    { "include": "#f-string" },
-    { "include": "#raw-string-hash" },
-    { "include": "#raw-string" },
-    { "include": "#string" },
-    { "include": "#number" },
-    { "include": "#boolean" },
-    { "include": "#null" },
-    { "include": "#self-type" },
-    { "include": "#primitive-type" },
-    { "include": "#builtin-type" },
-    { "include": "#type-alias" },
-    { "include": "#mod-decl" },
-    { "include": "#control-keyword" },
-    { "include": "#use-line" },
-    { "include": "#impl-head" },
-    { "include": "#keyword" },
-    { "include": "#primitive-keyword" },
-    { "include": "#nullable-type" },
-    { "include": "#operator" },
-    { "include": "#punctuation" }
+    {
+      "include": "#comments"
+    },
+    {
+      "include": "#f-string-hash"
+    },
+    {
+      "include": "#f-string"
+    },
+    {
+      "include": "#raw-string-hash"
+    },
+    {
+      "include": "#raw-string"
+    },
+    {
+      "include": "#string"
+    },
+    {
+      "include": "#number"
+    },
+    {
+      "include": "#boolean"
+    },
+    {
+      "include": "#null"
+    },
+    {
+      "include": "#self-type"
+    },
+    {
+      "include": "#primitive-type"
+    },
+    {
+      "include": "#builtin-type"
+    },
+    {
+      "include": "#type-alias"
+    },
+    {
+      "include": "#control-keyword"
+    },
+    {
+      "include": "#import-export-line"
+    },
+    {
+      "include": "#impl-head"
+    },
+    {
+      "include": "#keyword"
+    },
+    {
+      "include": "#primitive-keyword"
+    },
+    {
+      "include": "#nullable-type"
+    },
+    {
+      "include": "#operator"
+    },
+    {
+      "include": "#punctuation"
+    }
   ],
   "repository": {
     "comments": {
@@ -55,7 +96,9 @@
           "begin": "\\{",
           "end": "\\}",
           "patterns": [
-            { "include": "source.rut" }
+            {
+              "include": "source.rut"
+            }
           ]
         }
       ]
@@ -74,7 +117,9 @@
           "begin": "\\{",
           "end": "\\}",
           "patterns": [
-            { "include": "source.rut" }
+            {
+              "include": "source.rut"
+            }
           ]
         }
       ]
@@ -155,13 +200,9 @@
     "type-alias": {
       "match": "^\\s*(type)(?=\\s+[A-Za-z_<])",
       "captures": {
-        "1": { "name": "keyword.other.rut" }
-      }
-    },
-    "mod-decl": {
-      "match": "^\\s*(pub\\s+)?(mod)(?=\\s+[A-Za-z_])",
-      "captures": {
-        "2": { "name": "keyword.other.rut" }
+        "1": {
+          "name": "keyword.other.rut"
+        }
       }
     },
     "control-keyword": {
@@ -170,7 +211,7 @@
     },
     "keyword": {
       "name": "keyword.other.rut",
-      "match": "\\b(let|const|enum|struct|interface|requires|use|pub|static|__builtin_typeof|host|intrinsic|fn|as|super|self|offer)\\b"
+      "match": "\\b(let|const|enum|struct|interface|requires|import|export|function|public|static|__builtin_typeof|host|intrinsic|self|as|offer)\\b"
     },
     "primitive-keyword": {
       "name": "keyword.other.rut",
@@ -178,40 +219,65 @@
     },
     "impl-head": {
       "name": "keyword.other.rut",
-      "match": "\\bimpl\\b(?=\\s+[A-Za-z_])"
+      "match": "\\bimplement\\b(?=\\s+[A-Za-z_])"
     },
-    "use-line": {
-      "name": "meta.use.rut",
-      "begin": "\\b(use)\\b",
+    "import-export-line": {
+      "name": "meta.import.rut",
+      "begin": "(\\bimport\\b(?=[\\s{(])|\\bexport\\b(?=\\s*[{*]))",
       "beginCaptures": {
-        "1": { "name": "keyword.other.rut" }
+        "1": {
+          "name": "keyword.other.rut"
+        }
       },
-      "end": "(;)",
+      "end": "(;)|(?=\\n)|(?=$)",
       "endCaptures": {
-        "1": { "name": "punctuation.separator.rut" }
+        "1": {
+          "name": "punctuation.separator.rut"
+        }
       },
       "patterns": [
-        { "include": "#use-names" },
-        { "include": "#use-path" }
+        {
+          "include": "#import-names"
+        },
+        {
+          "include": "#from-clause"
+        },
+        {
+          "include": "#import-path"
+        }
       ]
     },
-    "use-names": {
+    "import-names": {
       "begin": "\\{",
       "end": "\\}|(?=;)",
       "patterns": [
-        { "include": "#builtin-type" },
-        { "include": "#keyword" },
-        { "name": "entity.name.type.rut", "match": "\\b[A-Z][A-Za-z0-9_]*\\b" },
-        { "name": "entity.name.function.rut", "match": "\\b[a-z_][A-Za-z0-9_]*\\b" }
+        {
+          "include": "#builtin-type"
+        },
+        {
+          "include": "#keyword"
+        },
+        {
+          "name": "entity.name.type.rut",
+          "match": "\\b[A-Z][A-Za-z0-9_]*\\b"
+        },
+        {
+          "name": "entity.name.function.rut",
+          "match": "\\b[a-z_][A-Za-z0-9_]*\\b"
+        }
       ]
     },
-    "use-path": {
-      "patterns": [
-        { "include": "#builtin-type" },
-        { "include": "#keyword" },
-        { "name": "entity.name.type.rut", "match": "\\b[A-Z][A-Za-z0-9_]*\\b" },
-        { "name": "entity.name.namespace.rut", "match": "\\b[a-z_][A-Za-z0-9_]*\\b" }
-      ]
+    "from-clause": {
+      "match": "\\b(from)\\b",
+      "captures": {
+        "1": {
+          "name": "keyword.other.rut"
+        }
+      }
+    },
+    "import-path": {
+      "match": "\"[^\"]*\"",
+      "name": "string.quoted.double.rut"
     },
     "nullable-type": {
       "name": "storage.type.nullable.rut",

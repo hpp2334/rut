@@ -54,7 +54,7 @@ impl<'a, 'b, 'r> FnCompiler<'a, 'b, 'r> {
         }
         // core's builtin-impl numeric methods:
         // `x.wrapping_add(y)` on an integer receiver — ambient on the
-        // primitive (no `use`), lowered inline off the receiver's width.
+        // primitive (no `import`), lowered inline off the receiver's width.
         // The receiver compiled once above; its register is reused, so a
         // side-effecting receiver still evaluates exactly once.
         if let Some(i) = self.pkg_scope.builtin_impl(name, rt) {
@@ -74,7 +74,7 @@ impl<'a, 'b, 'r> FnCompiler<'a, 'b, 'r> {
         }
         // primitives have no method syntax beyond their declared
         // member contracts: the `str`/`bytes` conversions are the
-        // GATED free fns (`encode_utf8`/`decode_utf8`/
+        // GATED free functions (`encode_utf8`/`decode_utf8`/
         // `decode_utf8_lossy` — the ambient-vocabulary law), the
         // numeric widths' methods ride the primitive-impl table above.
         if let Some(ty) =
@@ -187,7 +187,7 @@ impl<'a, 'b, 'r> FnCompiler<'a, 'b, 'r> {
         };
         // an exact nullable trait impl binds the NULLABLE ITSELF, before
         // the auto-deref (the rut-json batch phase 1, sanctioned checker
-        // gap 1's dispatch side): `impl I for ?T` means a `?T` receiver
+        // gap 1's dispatch side): an `implement I` naming a `?T` head means a `?T` receiver
         // calls that impl — nil IS a value it inspects — so the deref
         // fallback below must never steal the call. No local match → the
         // ordinary `p.m(..)` deref law continues unchanged.
@@ -296,7 +296,7 @@ impl<'a, 'b, 'r> FnCompiler<'a, 'b, 'r> {
                     )
                     .map(Some);
             }
-            // a used struct: the exports'
+            // an imported struct: the exports'
             // inherent rows answer — a plain struct binds the exporter's
             // fn, a generic struct mints the mirror instantiation the
             // owner's unit compiles
@@ -417,7 +417,7 @@ impl<'a, 'b, 'r> FnCompiler<'a, 'b, 'r> {
     }
 
     /// The diagnostic for a missing method on a user type. With
-    /// conformance declared (the head's impl list), satisfaction
+    /// conformance declared (the head's implement list), satisfaction
     /// failures speak at their boundary (the instantiation's
     /// `admit_bounds`, the widening site's check) — this is the residue.
     pub(crate) fn no_method_error(&mut self, rt: TypeId, name: &str, sp: ModuleFileSpan) {
@@ -433,7 +433,7 @@ impl<'a, 'b, 'r> FnCompiler<'a, 'b, 'r> {
         );
     }
 
-    /// The used struct whose inherent surface answers `name` on `rt`:
+    /// The imported struct whose inherent surface answers `name` on `rt`:
     /// `(row, method index, struct substitution, decl name when
     /// generic)`. The mirror machinery needs the decl name + argument
     /// types for the owner ask; a plain struct returns `None` for

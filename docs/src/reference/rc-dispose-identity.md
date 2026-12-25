@@ -36,18 +36,18 @@ Destructors are implemented, not attached. A type opts in with one
 designates):
 
 ```rut
-use builtin::{ DisposalContext };
-use ink::{ Logger };
+import { DisposalContext } from "builtin";
+import { Logger } from "ink";
 
-struct Conn { pub log: Logger; pub url: str;
+struct Conn { public log: Logger; public url: str;
 
-    [disposal] fn close(self, cx: DisposalContext) {
+    [disposal] function close(self, cx: DisposalContext) {
         self.log.info(f"closed {self.url}");
     }
 }
 
 
-offer fn main() {
+offer function main() {
     let log = Logger::new("t");
     let c = Conn { log: log, url: "tcp://edge" };
     log.info("main is done");
@@ -68,10 +68,10 @@ closed tcp://edge
   empty today — the parameter exists so the context can grow
   additively without ever touching the marker's signature.
 - `DisposalContext` is the **import-gated** builtin `intrinsic struct`:
-  `use builtin::{ DisposalContext };` brings it in
+  `import { DisposalContext } from "builtin";` brings it in
   ([builtin and the swappable packages](stdlib.md)). Using it without the
   use line diagnoses
-  `` `DisposalContext` is not in scope — `use builtin::{ DisposalContext }` ``.
+  `` `DisposalContext` is not in scope — `import { DisposalContext } from "builtin"` ``.
   The marker stands alone — there is no `Disposal` interface behind it
   and no import for the bracket word itself.
 - One marked member per struct, by the marker's own law — there is no
@@ -93,12 +93,12 @@ wrapper struct and no mint-site bookkeeping, just the body member.
 demotes any handle to a non-keeping reference:
 
 ```rut
-use builtin::{ Weak };
-use ink::{ Logger };
+import { Weak } from "builtin";
+import { Logger } from "ink";
 
-struct Tile { pub v: i32; }
+struct Tile { public v: i32; }
 
-offer fn main() {
+offer function main() {
     let log = Logger::new("t");
     let tile = Tile { v: 7 };
     let w = Weak::new(tile);        // does NOT keep the cell alive

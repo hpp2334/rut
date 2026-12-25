@@ -29,31 +29,31 @@ referent's slot word, **unretained**: a weak never
 keeps anything alive, and a path through a `Weak` does not close a
 strong cycle.
 
-`Weak` is builtin's `pub` surface: spell
-`use builtin::{ Weak };` to bring the struct in
+`Weak` is builtin's exported surface: spell
+`import { Weak } from "builtin";` to bring the struct in
 ([builtin and the swappable packages](stdlib.md)). A bare `Weak` does not
 compile — the diagnostic is
-`` `Weak` is not in scope — `use builtin::{ Weak }` ``.
+`` `Weak` is not in scope — `import { Weak } from "builtin"` ``.
 
 ```rut
-use builtin::{ Weak };
-use ink::{ Logger };
+import { Weak } from "builtin";
+import { Logger } from "ink";
 
 struct Node {
     value: u32;
     next: ?Node;          // strong — keeps the tail alive
 
 
-    pub fn new(value: u32) -> Self { return Self { value: value, next: nil }; }
+    public function new(value: u32) -> Self { return Self { value: value, next: nil }; }
 }
 
 
-fn use_node(n: Node) {
+function use_node(n: Node) {
     let log = Logger::new("t");
     log.info(f"node {n.value}");
 }
 
-offer fn main() {
+offer function main() {
     let n = Node::new(1);
     let w = Weak::new(n);        // Weak<Node>; T infers from n
     let b = w.upgrade();        // ?Node — a live handle
@@ -71,7 +71,7 @@ node 1
 
 - Construction is a **struct method**; there is no type bound. `T` may
   be any type — `Weak<i32>` compiles, and `Weak::new(3)` traps at
-  runtime: *"weak needs a reference type"*. A `fn` value and a
+  runtime: *"weak needs a reference type"*. A `function` value and a
   non-reference cell are the same runtime trap.
 - Works over **any cell**: a struct, `[T]`, enum, `str`,
   `bytes`, a user `opaque` box, or a host box.
@@ -83,14 +83,14 @@ node 1
   `upgrade()` answers `nil`. Bind the value first:
 
   ```rut
-  use builtin::{ Weak };
-  use ink::{ Logger };
+  import { Weak } from "builtin";
+  import { Logger } from "ink";
 
-  struct Payload { pub n: i32; }
+  struct Payload { public n: i32; }
 
-  fn make() -> Payload { return Payload { n: 1 }; }
+  function make() -> Payload { return Payload { n: 1 }; }
 
-  offer fn main() {
+  offer function main() {
       let log = Logger::new("t");
       let v = make();
       let w = Weak::new(v);  // watches the binding v — lives as long as v does
@@ -123,12 +123,12 @@ user code** — before the dispose pin, before payload teardown. A
 dispose body that calls `upgrade()` sees `nil`, with no window:
 
 ```rut
-use builtin::{ DisposalContext, Weak };
+import { DisposalContext, Weak } from "builtin";
 
 struct Node  { child: ?Node; }
 struct Child { back: ?Weak<Node>; 
 
-    [disposal] fn release(self, cx: DisposalContext) {
+    [disposal] function release(self, cx: DisposalContext) {
         // the parent's death released self through the field walk,
         // and the parent's weak list was nulled before any of that
         // user code ran — the back-pointer reads nil from in here:

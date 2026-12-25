@@ -71,7 +71,7 @@ fn boundary_after(mut i: usize, s: &str) -> usize {
 /// fragments that stress the lexer's hard corners: literal delimiters,
 /// hole braces, comments, newlines (inside and outside literals)
 const FRAGMENTS: &[&str] = &[
-    "", " ", "\n", "  \n", "let", "fn", "{", "}", "\"", "\"s\"", "\\n", "r#\"", "\"#", "f\"",
+    "", " ", "\n", "  \n", "let", "function", "{", "}", "\"", "\"s\"", "\\n", "r#\"", "\"#", "f\"",
     "{x}", "//", "/*", "*/", "*/\n", "123", "0xFF", "1.5e3", "u32", "->", "::", "é", "$", "r\"",
     "f#\"", "#", "\"\n", "{\n", "\u{feff}",
 ];

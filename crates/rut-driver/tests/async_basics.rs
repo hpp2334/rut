@@ -12,7 +12,7 @@ use std::rc::Rc;
 use rut_driver::Pkg;
 use rut_vm::interp::{HostRegistry, Limits, Vm};
 
-const INK_SRC: &str = include_str!("../../../rut/ink/src/mod.rut");
+const INK_SRC: &str = include_str!("../../../rut/ink/src/index.rut");
 
 /// The pkgs as one program — the demand-side reads and the compile all
 /// compose over the same program value.
@@ -130,16 +130,16 @@ fn run_loop(vm: &mut Vm, cap: usize) {
 #[test]
 fn launch_runs_to_completion() {
     let src = r#"
-use ink::{ create_logger, logger_log };
-use futures::launch_future;
+import { create_logger, logger_log } from "ink";
+import { launch_future } from "futures";
 
-async fn work(log: opaque, n: u32) -> nil {
+async function work(log: opaque, n: u32) -> nil {
     logger_log(log, 2, "begin");
     logger_log(log, 2, f"n={n}");
     logger_log(log, 2, "end");
 }
 
-offer fn main() -> nil {
+offer function main() -> nil {
     let log = create_logger("t");
     launch_future(work(log, 7));
 }
@@ -155,10 +155,10 @@ offer fn main() -> nil {
 #[test]
 fn park_and_resume_through_sleep() {
     let src = r#"
-use ink::{ create_logger, logger_log };
-use futures::{ launch_future, sleep };
+import { create_logger, logger_log } from "ink";
+import { launch_future, sleep } from "futures";
 
-async fn tick(log: opaque) -> nil {
+async function tick(log: opaque) -> nil {
     for (let i = 0; i < 3; i += 1) {
         logger_log(log, 2, f"tick{i}");
         await sleep(10);
@@ -166,7 +166,7 @@ async fn tick(log: opaque) -> nil {
     logger_log(log, 2, "done");
 }
 
-offer fn main() -> nil {
+offer function main() -> nil {
     let log = create_logger("t");
     launch_future(tick(log));
 }
@@ -184,22 +184,22 @@ offer fn main() -> nil {
 #[test]
 fn nested_awaits() {
     let src = r#"
-use ink::{ create_logger, logger_log };
-use futures::{ launch_future, sleep };
+import { create_logger, logger_log } from "ink";
+import { launch_future, sleep } from "futures";
 
-async fn inner(log: opaque, tag: str) -> nil {
+async function inner(log: opaque, tag: str) -> nil {
     logger_log(log, 2, f"{tag}:enter");
     await sleep(5);
     logger_log(log, 2, f"{tag}:exit");
 }
 
-async fn outer(log: opaque) -> nil {
+async function outer(log: opaque) -> nil {
     await inner(log, "a");
     await inner(log, "b");
     logger_log(log, 2, "outer:done");
 }
 
-offer fn main() -> nil {
+offer function main() -> nil {
     let log = create_logger("t");
     launch_future(outer(log));
 }
@@ -223,17 +223,17 @@ offer fn main() -> nil {
 #[test]
 fn abort_after_park_runs_the_drop_path_then_reports_false() {
     let src = r#"
-use ink::{ create_logger, logger_log };
-use futures::{ launch_future, sleep, LaunchedFutureHandle };
+import { create_logger, logger_log } from "ink";
+import { launch_future, sleep, LaunchedFutureHandle } from "futures";
 
-async fn victim(log: opaque) -> nil {
+async function victim(log: opaque) -> nil {
     let buf: ?str = "held";
     logger_log(log, 2, "victim:park");
     await sleep(60);
     logger_log(log, 2, "victim:unreachable");
 }
 
-async fn killer(log: opaque, h: LaunchedFutureHandle<nil>) -> nil {
+async function killer(log: opaque, h: LaunchedFutureHandle<nil>) -> nil {
     await sleep(10);
     let ok = h.abort();
     if (ok) { logger_log(log, 2, "killer:aborted"); }
@@ -243,7 +243,7 @@ async fn killer(log: opaque, h: LaunchedFutureHandle<nil>) -> nil {
     if (ok2) { logger_log(log, 2, "killer:twice"); } else { logger_log(log, 2, "killer:second-false"); }
 }
 
-offer fn main() -> nil {
+offer function main() -> nil {
     let log = create_logger("t");
     let v = launch_future(victim(log));
     launch_future(killer(log, v));
@@ -272,17 +272,17 @@ offer fn main() -> nil {
 /// observation closures.
 const DROPLOG: &str = r#"
 struct DropLog { log: opaque; 
-    fn new(log: opaque) -> Self { return Self { log: log }; }
+    function new(log: opaque) -> Self { return Self { log: log }; }
 
-    [disposal] fn dispose_log(self, cx: DisposalContext) {
+    [disposal] function dispose_log(self, cx: DisposalContext) {
         logger_log(self.log, 2, "dropped:buf");
     }
 }
 
 struct DropTag { log: opaque; tag: str; 
-    fn new(log: opaque, tag: str) -> Self { return Self { log: log, tag: tag }; }
+    function new(log: opaque, tag: str) -> Self { return Self { log: log, tag: tag }; }
 
-    [disposal] fn dispose_tag(self, cx: DisposalContext) {
+    [disposal] function dispose_tag(self, cx: DisposalContext) {
         logger_log(self.log, 2, self.tag);
     }
 }
@@ -292,18 +292,18 @@ struct DropTag { log: opaque; tag: str;
 fn abort_after_park_disposes_locals_at_the_checkpoint() {
     let src = format!(
         r#"{DROPLOG}
-use builtin::{{ DisposalContext }};
-use ink::{{ create_logger, logger_log }};
-use futures::{{ launch_future, sleep, LaunchedFutureHandle }};
+import {{ DisposalContext }} from "builtin";
+import {{ create_logger, logger_log }} from "ink";
+import {{ launch_future, sleep, LaunchedFutureHandle }} from "futures";
 
-async fn victim(log: opaque) -> nil {{
+async function victim(log: opaque) -> nil {{
     let buf = DropLog::new(log);
     logger_log(log, 2, "victim:park");
     await sleep(60);
     logger_log(log, 2, "victim:unreachable");
 }}
 
-async fn killer(log: opaque, h: LaunchedFutureHandle<nil>) -> nil {{
+async function killer(log: opaque, h: LaunchedFutureHandle<nil>) -> nil {{
     await sleep(10);
     let ok = h.abort();
     if (ok) {{ logger_log(log, 2, "killer:aborted"); }}
@@ -314,7 +314,7 @@ async fn killer(log: opaque, h: LaunchedFutureHandle<nil>) -> nil {{
     if (ok2) {{ logger_log(log, 2, "killer:twice"); }} else {{ logger_log(log, 2, "killer:second-false"); }}
 }}
 
-offer fn main() -> nil {{
+offer function main() -> nil {{
     let log = create_logger("t");
     let v = launch_future(victim(log));
     launch_future(killer(log, v));
@@ -339,24 +339,24 @@ offer fn main() -> nil {{
 fn dispose_locals_fire_in_reverse_order_at_the_checkpoint() {
     let src = format!(
         r#"{DROPLOG}
-use builtin::{{ DisposalContext }};
-use ink::{{ create_logger, logger_log }};
-use futures::{{ launch_future, sleep, LaunchedFutureHandle }};
+import {{ DisposalContext }} from "builtin";
+import {{ create_logger, logger_log }} from "ink";
+import {{ launch_future, sleep, LaunchedFutureHandle }} from "futures";
 
-async fn victim(log: opaque) -> nil {{
+async function victim(log: opaque) -> nil {{
     let a = DropTag::new(log, "drop:a");
     let b = DropTag::new(log, "drop:b");
     await sleep(60);
     logger_log(log, 2, "unreachable");
 }}
 
-async fn killer(log: opaque, h: LaunchedFutureHandle<nil>) -> nil {{
+async function killer(log: opaque, h: LaunchedFutureHandle<nil>) -> nil {{
     await sleep(30);
     let ok = h.abort();
     if (ok) {{ logger_log(log, 2, "killer:aborted"); }} else {{ logger_log(log, 2, "killer:late"); }}
 }}
 
-offer fn main() -> nil {{
+offer function main() -> nil {{
     let log = create_logger("t");
     let v = launch_future(victim(log));
     launch_future(killer(log, v));
@@ -391,14 +391,14 @@ offer fn main() -> nil {{
 #[test]
 fn abort_before_first_drive_never_runs_the_body() {
     let src = r#"
-use ink::{ create_logger, logger_log };
-use futures::{ launch_future, LaunchedFutureHandle };
+import { create_logger, logger_log } from "ink";
+import { launch_future, LaunchedFutureHandle } from "futures";
 
-async fn job(log: opaque) -> nil {
+async function job(log: opaque) -> nil {
     logger_log(log, 2, "body-ran");
 }
 
-offer fn main() -> nil {
+offer function main() -> nil {
     let log = create_logger("t");
     let h: LaunchedFutureHandle<nil> = launch_future(job(log));
     let ok = h.abort();
@@ -430,9 +430,9 @@ fn the_yield_abi_carries_the_frame_alone() {
     // slot carries no explicit params, and no `RunContext` row
     // survives anywhere in the tables
     let src = r#"
-use futures::{ completer, Completer, Either2, launch_future, select2, select_all, sleep };
+import { completer, Completer, Either2, launch_future, select2, select_all, sleep } from "futures";
 
-async fn job() -> nil {
+async function job() -> nil {
     await select2(sleep(5), sleep(6));
     await select_all([sleep(1), sleep(2)]);
     let (f, done) = completer<i32>();
@@ -441,7 +441,7 @@ async fn job() -> nil {
     await sleep(3);
 }
 
-offer fn main() -> nil {
+offer function main() -> nil {
     launch_future(job());
 }
 "#;
@@ -504,11 +504,11 @@ offer fn main() -> nil {
 #[test]
 fn a_bound_sleep_future_drives_and_aborts_through_the_box() {
     let src = r#"
-use builtin::{ Future };
-use ink::{ create_logger, logger_log };
-use futures::{ launch_future, sleep, LaunchedFutureHandle };
+import { Future } from "builtin";
+import { create_logger, logger_log } from "ink";
+import { launch_future, sleep, LaunchedFutureHandle } from "futures";
 
-async fn parker(log: opaque) -> nil {
+async function parker(log: opaque) -> nil {
     // the annotated binding: the downcast's `?Future<nil>` answer
     // derefs into a `Future<nil>` binding — the one-consume surface
     let s: Future<nil> = sleep(40);
@@ -517,13 +517,13 @@ async fn parker(log: opaque) -> nil {
     logger_log(log, 2, "unreachable");
 }
 
-async fn killer(log: opaque, h: LaunchedFutureHandle<nil>) -> nil {
+async function killer(log: opaque, h: LaunchedFutureHandle<nil>) -> nil {
     await sleep(10);
     let ok = h.abort();
     if (ok) { logger_log(log, 2, "aborted-the-parked"); }
 }
 
-offer fn main() -> nil {
+offer function main() -> nil {
     let log = create_logger("t");
     let h = launch_future(parker(log));
     launch_future(killer(log, h));
@@ -549,14 +549,14 @@ offer fn main() -> nil {
 #[test]
 fn fuel_is_charged_per_drive_step() {
     let src = r#"
-use ink::{ create_logger, logger_log };
-use futures::launch_future;
+import { create_logger, logger_log } from "ink";
+import { launch_future } from "futures";
 
-async fn work(log: opaque) -> nil {
+async function work(log: opaque) -> nil {
     logger_log(log, 2, "ran");
 }
 
-offer fn main() -> nil {
+offer function main() -> nil {
     let log = create_logger("t");
     launch_future(work(log));
 }
@@ -580,20 +580,20 @@ fn async_local_captured_by_closure_shares_its_slot() {
     // rebind inside the closure is visible in the async body after the
     // call (and across the park, since the cell rides the frame)
     let src = r#"
-use ink::{ create_logger, logger_log };
-use futures::{ launch_future, sleep };
+import { create_logger, logger_log } from "ink";
+import { launch_future, sleep } from "futures";
 
-struct Box2 { pub v: i32 }
+struct Box2 { public v: i32 }
 
-async fn work(log: opaque, seed: i32) -> nil {
+async function work(log: opaque, seed: i32) -> nil {
     let r = Box2 { v: seed };
-    let touch = fn() -> bool { r = Box2 { v: 5 }; return true; };
+    let touch = function() -> bool { r = Box2 { v: 5 }; return true; };
     await sleep(2);
     touch();
     logger_log(log, 2, f"r={r.v}");
 }
 
-offer fn main() -> nil {
+offer function main() -> nil {
     let log = create_logger("cap");
     launch_future(work(log, 1));
 }
@@ -620,24 +620,24 @@ fn crossed_async_runs_through_the_kit_wrapper() {
     // declared arity into the frame-only ABI and fail), and the
     // white-box asserts the KIT's frame + wrapper crossed the link
     const KIT: &str = r#"
-use futures::{ sleep };
+import { sleep } from "futures";
 
-pub async fn fetch(x: i32) -> i32 {
+export async function fetch(x: i32) -> i32 {
     await sleep(3);
     return x + 1;
 }
 "#;
     let src = r#"
-use ink::{ create_logger, logger_log };
-use futures::{ launch_future };
-use kit::{ fetch };
+import { create_logger, logger_log } from "ink";
+import { launch_future } from "futures";
+import { fetch } from "kit";
 
-async fn go(log: opaque) -> nil {
+async function go(log: opaque) -> nil {
     let v = await fetch(41);
     logger_log(log, 2, f"fetched {v}");
 }
 
-offer fn main() -> nil {
+offer function main() -> nil {
     let log = create_logger("kit");
     launch_future(go(log));
 }
@@ -739,15 +739,15 @@ offer fn main() -> nil {
 #[test]
 fn staging_temp_survives_the_park() {
     let src = r#"
-use ink::{ create_logger, logger_log };
-use futures::{ launch_future, sleep };
+import { create_logger, logger_log } from "ink";
+import { launch_future, sleep } from "futures";
 
-async fn one() -> i32 {
+async function one() -> i32 {
     await sleep(10);
     return 1;
 }
 
-async fn walk(log: opaque) -> nil {
+async function walk(log: opaque) -> nil {
     let a = 10;
     let b = 20;
     let p = a * b;
@@ -757,7 +757,7 @@ async fn walk(log: opaque) -> nil {
     logger_log(log, 2, f"q={q}");
 }
 
-offer fn main() -> nil {
+offer function main() -> nil {
     let log = create_logger("t");
     launch_future(walk(log));
 }
@@ -771,25 +771,25 @@ offer fn main() -> nil {
 #[test]
 fn staged_arguments_survive_the_park() {
     let src = r#"
-use ink::{ create_logger, logger_log };
-use futures::{ launch_future, sleep };
+import { create_logger, logger_log } from "ink";
+import { launch_future, sleep } from "futures";
 
-async fn one() -> i32 {
+async function one() -> i32 {
     await sleep(10);
     return 1;
 }
 
-fn pair(log: opaque, x: i32, y: i32) -> nil {
+function pair(log: opaque, x: i32, y: i32) -> nil {
     logger_log(log, 2, f"x={x} y={y}");
 }
 
-async fn walk(log: opaque) -> nil {
+async function walk(log: opaque) -> nil {
     let a = 10;
     let b = 20;
     pair(log, a * b, await one());
 }
 
-offer fn main() -> nil {
+offer function main() -> nil {
     let log = create_logger("t");
     launch_future(walk(log));
 }
@@ -803,10 +803,10 @@ offer fn main() -> nil {
 #[test]
 fn for_of_runs_every_iteration_across_the_park() {
     let src = r#"
-use ink::{ create_logger, logger_log };
-use futures::{ launch_future, sleep };
+import { create_logger, logger_log } from "ink";
+import { launch_future, sleep } from "futures";
 
-async fn walk(log: opaque) -> nil {
+async function walk(log: opaque) -> nil {
     for (let x of [10, 20, 30]) {
         logger_log(log, 2, f"before x={x}");
         await sleep(10);
@@ -815,7 +815,7 @@ async fn walk(log: opaque) -> nil {
     logger_log(log, 2, "done");
 }
 
-offer fn main() -> nil {
+offer function main() -> nil {
     let log = create_logger("t");
     launch_future(walk(log));
 }
@@ -841,10 +841,10 @@ offer fn main() -> nil {
 #[test]
 fn for_of_variable_keeps_its_value_after_the_park() {
     let src = r#"
-use ink::{ create_logger, logger_log };
-use futures::{ launch_future, sleep };
+import { create_logger, logger_log } from "ink";
+import { launch_future, sleep } from "futures";
 
-async fn walk(log: opaque) -> nil {
+async function walk(log: opaque) -> nil {
     let sum = 0;
     for (let x of [10, 20, 30]) {
         await sleep(10);
@@ -853,7 +853,7 @@ async fn walk(log: opaque) -> nil {
     logger_log(log, 2, f"sum={sum}");
 }
 
-offer fn main() -> nil {
+offer function main() -> nil {
     let log = create_logger("t");
     launch_future(walk(log));
 }
@@ -867,27 +867,27 @@ offer fn main() -> nil {
 #[test]
 fn nested_awaits_stage_the_outer_registers() {
     let src = r#"
-use ink::{ create_logger, logger_log };
-use futures::{ launch_future, sleep };
+import { create_logger, logger_log } from "ink";
+import { launch_future, sleep } from "futures";
 
-async fn one() -> i32 {
+async function one() -> i32 {
     await sleep(10);
     return 1;
 }
 
-async fn add(x: i32, y: i32) -> i32 {
+async function add(x: i32, y: i32) -> i32 {
     await sleep(10);
     return x + y;
 }
 
-async fn walk(log: opaque) -> nil {
+async function walk(log: opaque) -> nil {
     let a = 10;
     let b = 20;
     let r = a * b + await add(await one(), await one());
     logger_log(log, 2, f"r={r}");
 }
 
-offer fn main() -> nil {
+offer function main() -> nil {
     let log = create_logger("t");
     launch_future(walk(log));
 }
@@ -902,21 +902,21 @@ offer fn main() -> nil {
 fn cancelled_run_releases_the_park_spill_at_the_drop() {
     let src = format!(
         r#"{DROPLOG}
-use builtin::{{ DisposalContext }};
-use ink::{{ create_logger, logger_log }};
-use futures::{{ launch_future, sleep, LaunchedFutureHandle }};
+import {{ DisposalContext }} from "builtin";
+import {{ create_logger, logger_log }} from "ink";
+import {{ launch_future, sleep, LaunchedFutureHandle }} from "futures";
 
-fn take(log: opaque, d: DropTag, v: nil) -> nil {{
+function take(log: opaque, d: DropTag, v: nil) -> nil {{
     logger_log(log, 2, "take");
 }}
 
-async fn victim(log: opaque) -> nil {{
+async function victim(log: opaque) -> nil {{
     logger_log(log, 2, "victim:park");
     take(log, DropTag::new(log, "dropped:tmp"), await sleep(60));
     logger_log(log, 2, "victim:unreachable");
 }}
 
-async fn killer(log: opaque, h: LaunchedFutureHandle<nil>) -> nil {{
+async function killer(log: opaque, h: LaunchedFutureHandle<nil>) -> nil {{
     await sleep(10);
     let ok = h.abort();
     if (ok) {{ logger_log(log, 2, "killer:aborted"); }}
@@ -925,7 +925,7 @@ async fn killer(log: opaque, h: LaunchedFutureHandle<nil>) -> nil {{
     if (ok2) {{ logger_log(log, 2, "killer:twice"); }} else {{ logger_log(log, 2, "killer:second-false"); }}
 }}
 
-offer fn main() -> nil {{
+offer function main() -> nil {{
     let log = create_logger("t");
     let v = launch_future(victim(log));
     launch_future(killer(log, v));

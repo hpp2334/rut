@@ -7,7 +7,7 @@
 
 use std::collections::HashSet;
 
-use rut_ast::{AnyHandle, Binding, ExprRef, IdentId, Lit, RecordLitNode, UseNode, Vis};
+use rut_ast::{AnyHandle, Binding, ExprRef, IdentId, ImportNode, Lit, RecordLitNode, Vis};
 
 use crate::doc::Span;
 use crate::resolve::cursor::Recv;
@@ -110,7 +110,7 @@ fn resolve_on_ty<'a>(
     // satisfaction is structural (a type qualifies by having the
     // members), so no impl lookup rides this path. The use-both gate:
     // a foreign interface's members resolve only when this document
-    // names the interface in a `use`; an interface declared here is
+    // names the interface in an `import`; an interface declared here is
     // in scope natively
     if let Some(iface) = ty_id.and_then(|id| iface_decl(w, file, id)) {
         if !std::ptr::eq(iface.file, w.file(file))
@@ -233,19 +233,21 @@ fn target_visible(w: &World, file: FileId, target: &MemberTarget<'_>) -> bool {
 
 /// the member dial — may the queried file see a member declared
 /// in `decl` with visibility `vis`? The site context is the
-/// queried file's own stamp: cross-package — the decl file names a
-/// package the site is not in, and a `None` site pkg is foreign to
-/// every named pkg — only `pub` passes, the compiler's carried-row
-/// strictness; same package (the unnamed files included) the
-/// `vis_crosses` predicate verbatim, already the position-path
-/// tier's gate.
+/// queried file's own stamp: cross-package (a different package, or
+/// a different unnamed file — an unnamed file is its own single-file
+/// world) only `public` passes, the compiler's carried-row strictness;
+/// the same file or the same named package rides the `vis_crosses`
+/// predicate verbatim, already the position-path tier's gate.
 pub(crate) fn member_dial_allows(w: &World, site: FileId, decl_file: &File, vis: Vis) -> bool {
-    if let Some(p) = decl_file.stamp.module.as_deref() {
-        if w.file(site).stamp.module.as_deref() != Some(p) {
-            return vis == Vis::Pub;
-        }
+    let site_pkg = w.file(site).stamp.module.as_deref();
+    let decl_pkg = decl_file.stamp.module.as_deref();
+    // cross-package (including two different unnamed files — each
+    // unnamed file is its own single-file world): only `public`
+    // passes, the compiler's carried-row strictness
+    if site != w.id_of(decl_file) && (decl_pkg.is_none() || site_pkg != decl_pkg) {
+        return vis == Vis::Pub;
     }
-    let tree = crate::resolve::mods::PkgTree::of(w, decl_file.stamp.module.as_deref(), site);
+    let tree = crate::resolve::mods::PkgTree::of(w, decl_pkg, site);
     let from = tree.module_of(site);
     let def = tree.module_of(w.id_of(decl_file));
     match (from, def) {
@@ -656,20 +658,23 @@ pub(crate) enum MemberTarget<'a> {
     IfaceMember(MemberView<'a>),
 }
 
-/// interface names the open document `use`s — the use-both gate's
+/// interface names the open document imports — the import-both gate's
 /// document side: a foreign interface's members resolve only when its
 /// name appears here; an interface declared in this document is in
-/// scope natively. Derived from the head doc's own use edges — the
-/// leaves' interner ids (the ids compare).
+/// scope natively. Derived from the head doc's own import edges —
+/// the locally-bound names' interner ids (the ids compare).
 pub(crate) fn used_ifaces(doc_head: &File) -> HashSet<IdentId> {
     let ast = doc_head.doc.ast();
     let mut out = HashSet::new();
-    for &h in doc_head.use_handles() {
-        let Some(u) = h.downcast::<UseNode>() else {
+    for &h in doc_head.import_handles() {
+        let Some(u) = h.downcast::<ImportNode>() else {
             continue;
         };
         let d = u.get(ast);
-        out.extend(d.names.iter().map(|n| n.ident));
+        let rut_ast::ImportClause::Named(names) = &d.clause else {
+            continue;
+        };
+        out.extend(names.iter().map(|n| n.alias.unwrap_or(n.name).ident));
     }
     out
 }

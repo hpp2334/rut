@@ -9,7 +9,7 @@ is VM data, not a script value.
 
 | Surface | Mechanism |
 |---|---|
-| `is_same_type<T, U>()` — the static type question | the compile-time type-identity fold (see [builtin::ty](#corety-the-ungated-question)) |
+| `is_same_type<T, U>()` — the static type question | the compile-time type-identity fold (see [builtin::ty](#builtinty-the-ungated-question)) |
 | `opaque::downcast<T>` recovery | the box's recorded runtime type (see [opaque — erasure and downcast](opaque.md)) |
 | host boundary checks | every crossing is checked against the declared parameter type |
 | diagnostics | stack traces and host tooling read the same descriptors |
@@ -17,12 +17,12 @@ is VM data, not a script value.
 ## `builtin::ty`: the ungated question
 
 ```rut
-use builtin::{ is_same_type };
-use ink::{ Logger };
+import { is_same_type } from "builtin";
+import { Logger } from "ink";
 
-struct Point { pub x: i32; pub y: i32; }
+struct Point { public x: i32; public y: i32; }
 
-offer fn main() {
+offer function main() {
     let log = Logger::new("t");
     log.info(f"same={is_same_type<Point, Point>()} other={is_same_type<Point, str>()}");
 }
@@ -123,7 +123,7 @@ with one spelling:
 - **Static** — `is_same_type<T, U>()`: the call folds to a constant
   per instantiation, and the if's dead-arm pruning takes over
   dispatch (a closed-union generic's per-member body is the shape —
-  see [builtin::ty](#corety-the-ungated-question) above).
+  see [builtin::ty](#builtinty-the-ungated-question) above).
 - **Erased** — `opaque::downcast<T>(o) != nil`: the box's runtime type
   is checked, and the match hands the payload back (see
   [opaque — erasure and downcast](opaque.md)).

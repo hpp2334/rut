@@ -6,13 +6,13 @@ with admission-only bounds.
 ## Functions
 
 ```rut
-use ink::{ Logger };
+import { Logger } from "ink";
 
-fn add(a: i32, b: i32) -> i32 {
+function add(a: i32, b: i32) -> i32 {
     return a + b;
 }
 
-offer fn main() {
+offer function main() {
     let log = Logger::new("t");
     log.info(f"{add(2, 3)}");
 }
@@ -23,7 +23,7 @@ offer fn main() {
 ```
 
 - Parameters are `name: Type`; they are mutable like any `let` —
-  `fn step(p: Point)` may write the caller's object (see
+  `function step(p: Point)` may write the caller's object (see
   [Modules and visibility](modules-and-visibility.md)).
 - A function without a result arrow returns `nil`; `return;` (or
   falling off the end) is its return.
@@ -42,10 +42,10 @@ offer fn main() {
 - Methods are functions in a type's body: the first parameter spelled
   `self` makes it an instance method; absence of `self` makes it a
   struct method (see [Classes and constructors](structs.md)).
-- `offer fn` publishes a function to the embedder (see
-  [Modules and visibility](modules-and-visibility.md)); `async fn`
+- `offer function` publishes a function to the embedder (see
+  [Modules and visibility](modules-and-visibility.md)); `async function`
   declares a suspending function (see [Async and await](async.md)).
-- Function types are first-class: `fn apply(f: fn(i32) -> i32, v: i32) -> i32`.
+- Function types are first-class: `function apply(f: function(i32) -> i32, v: i32) -> i32`.
 
 ## Member values
 
@@ -58,21 +58,21 @@ body runs. The call spelling is sugar: it compiles to a direct call, never
 through a materialized value.
 
 ```rut
-use ink::{ Logger };
+import { Logger } from "ink";
 
 struct Tally { n: i32; 
 
-    pub fn of(n: i32) -> Self { return Self { n: n }; }
-    pub fn plus(self, k: i32) -> i32 { return self.n + k; }
+    public function of(n: i32) -> Self { return Self { n: n }; }
+    public function plus(self, k: i32) -> i32 { return self.n + k; }
 }
 
 
-fn apply(f: fn(Tally, i32) -> i32, t: Tally, k: i32) -> i32 { return f(t, k); }
+function apply(f: function(Tally, i32) -> i32, t: Tally, k: i32) -> i32 { return f(t, k); }
 
-offer fn main() {
+offer function main() {
     let log = Logger::new("t");
     let t = Tally::of(1);
-    let f = Tally::plus;                       // fn(Tally, i32) -> i32
+    let f = Tally::plus;                       // function(Tally, i32) -> i32
     log.info(f"{f(t, 2)} {apply(Tally::plus, t, 3)} {t.plus(4)}");
 }
 ```
@@ -85,8 +85,8 @@ offer fn main() {
   receiver. There is no `bar.g` value spelling — `bar.g` is a field
   access; write `Bar::g` or call it.
 - Concrete at the site: a generic struct spells its arguments on the head
-  (`Box<i32>::get`), or takes them from the expected `fn` type's receiver
-  slot (`let f: fn(Box<i32>) -> i32 = Box::get;`). An unspelled generic
+  (`Box<i32>::get`), or takes them from the expected `function` type's receiver
+  slot (`let f: function(Box<i32>) -> i32 = Box::get;`). An unspelled generic
   diagnoses with the fix.
 - A generic member has no value — call it with its type arguments
   (`Tally::put<i32>(t, v)`).
@@ -96,22 +96,22 @@ offer fn main() {
 
 ## Closures
 
-The closure spellings are the **anonymous fn** — a block body — and the
+The closure spellings are the **anonymous function** — a block body — and the
 **arrow form**, `(params) => expr`, whose right-hand side is the body
 expression. Both mint the same closure value and obey the capture law
 below:
 
 ```rut
-use ink::{ Logger };
+import { Logger } from "ink";
 
-offer fn main() {
+offer function main() {
     let log = Logger::new("t");
-    let add = fn (a: i32, b: i32) -> i32 { return a + b; };
-    let area_of = fn (r: f32) -> f32 {
+    let add = function (a: i32, b: i32) -> i32 { return a + b; };
+    let area_of = function (r: f32) -> f32 {
         let sq = r * r;
         return sq * 3.14159265f32;
     };
-    let inc: fn(i32) -> i32 = (x: i32) => x + 1;   // the arrow form
+    let inc: function(i32) -> i32 = (x: i32) => x + 1;   // the arrow form
     log.info(f"add={add(1, 2)} area={area_of(1)} inc={inc(1)}");
 }
 ```
@@ -120,9 +120,9 @@ offer fn main() {
 add=3 area=3.1415927 inc=2
 ```
 
-- An anonymous fn inhabits `fn(P..) -> R` directly — it is a value of
+- An anonymous function inhabits `function(P..) -> R` directly — it is a value of
   the function type, copyable like a primitive.
-- **The capture law**: primitives, `nil`, and `fn` values copy — a
+- **The capture law**: primitives, `nil`, and `function` values copy — a
   captured scalar is the closure's own slot, and reassigning it inside
   the closure never moves the original. Ref-headed values (records,
   arrays, `str`/`bytes`, `?T`, enums) cross as handles: writes
@@ -138,14 +138,14 @@ add=3 area=3.1415927 inc=2
 ## Generics
 
 ```rut
-use ink::{ Logger };
+import { Logger } from "ink";
 
-fn first<T>(xs: [T], fallback: T) -> T {
+function first<T>(xs: [T], fallback: T) -> T {
     if (xs.len() == 0) { return fallback; }
     return xs[0];
 }
 
-offer fn main() {
+offer function main() {
     let log = Logger::new("t");
     let head = first([10, 20], -1);      // first<i32>   — monomorphized
     let name = first(["a", "b"], "?");   // first<str>   — separate instance
@@ -178,12 +178,12 @@ gparam := Ident ('requires' bound)?
 bound := Type ('|' Type)*
 ```
 
-`fn f<T requires A | B>(x: T)` — an **admission-only** bound on fn,
+`function f<T requires A | B>(x: T)` — an **admission-only** bound on function,
 method, and struct generic parameters (struct and interface generic
 parameters reject `requires`):
 
 - The bound gates which instantiations compile: enforcement is at every
-  substitution-completing site (free-fn calls, method instantiation,
+  substitution-completing site (free-function calls, method instantiation,
   method enqueue). A failing instantiation diagnoses with the
   bound spelled out — "`bool` does not satisfy `T` requires `i32 |
   str`".
@@ -206,8 +206,8 @@ parameters reject `requires`):
   untouched: each instantiation still binds the concrete member's own
   method.
 - Bounds may reference the item's other generics:
-  `fn hold<T, U requires [T]>(x: U)`.
+  `function hold<T, U requires [T]>(x: U)`.
 - Generic **structs** take bounds on their parameters — the bound
   records on the struct descriptor and admits every instantiation:
-  `pub struct Slot<T requires i32 | i64> { .. }` — the same admission
-  law as a fn's `requires`.
+  `export struct Slot<T requires i32 | i64> { .. }` — the same admission
+  law as a function's `requires`.

@@ -5,7 +5,7 @@ tables: the type table (shape, fields, visibility dials, labels), the
 heap's cells, the declaration-filled interface rows. There is no second
 metadata table and nothing registers at runtime — every door reads what
 the compiler already produced. It is the machinery json's walker is built from: encode
-walks a value's `pub` fields, decode builds one back (see
+walks a value's `public` fields, decode builds one back (see
 [core and the swappable packages](stdlib.md)).
 
 ## The manifest gate
@@ -57,15 +57,15 @@ Most programs meet reflection through json's entries, where the
 standard shape is entirely automatic:
 
 ```rut
-use json::{ decode_json, encode_json };
-use ink::{ Logger };
+import { decode_json, encode_json } from "json";
+import { Logger } from "ink";
 
 struct Point {
-    pub x: i32;
-    pub y: i32;
+    public x: i32;
+    public y: i32;
 }
 
-offer fn main() {
+offer function main() {
     let log = Logger::new("json");
     let (s, e) = encode_json(Point { x: 1, y: 2 });
     if (e != nil) { return; }
@@ -81,7 +81,7 @@ offer fn main() {
 
 The walker's shape knowledge is the reflection's kind walk:
 
-- A record encodes as an object — its `pub` fields, in declaration
+- A record encodes as an object — its `public` fields, in declaration
   order — and decodes the same way. Unknown keys refuse
   (`WrongType`), and every non-optional field must appear
   (a missing field refuses; a missing `?T` field decodes as `nil`).
@@ -99,18 +99,18 @@ Containers are engine primitives, and the walker rides them directly —
 no wrapper, no interface, no bound:
 
 ```rut
-use json::{ decode_json, encode_json };
-use ink::{ Logger };
+import { decode_json, encode_json } from "json";
+import { Logger } from "ink";
 
 enum Shade { Lite, Dark }
 
 struct Row {
-    pub name: str;
-    pub shade: Shade;
-    pub note: ?str;
+    public name: str;
+    public shade: Shade;
+    public note: ?str;
 }
 
-offer fn main() {
+offer function main() {
     let log = Logger::new("json");
     let ages: map<str, i32> = map<str, i32>{ "ada": 36, "bob": 25 };
     let tags: map<str, nil> = map<str, nil>{ "red": nil, "blue": nil };
@@ -147,14 +147,14 @@ over a rut value — minted from a static value, read by kind, field,
 and recovery; it never adopts an erased `opaque` box:
 
 ```rut
-use builtin::reflect::{ Kind, Value };
+import { reflect } from "builtin";
 
-struct Point { pub x: i32; pub y: i32; }
+struct Point { public x: i32; public y: i32; }
 
-fn inspect(p: Point) -> ?i32 {
-    let v = Value::of<Point>(p);        // the view box (the static type is spelled)
+function inspect(p: Point) -> ?i32 {
+    let v = reflect::Value::of<Point>(p);  // the view box (the static type is spelled)
     let t = v.ty();                     // the type-identity handle ("Point")
-    if (v.kind() != Kind::Struct) { return nil; }
+    if (v.kind() != reflect::Kind::Struct) { return nil; }
     let fx = v.field(0);                // field 0 (x) — the key is a position
     if (fx == nil) { return nil; }
     return fx!.get<i32>();              // exact recovery: the field is declared i32
@@ -169,13 +169,13 @@ The full surface:
 | `Value::of<T>(v)` / `Value::of_nil()` | a view of a static value / of `nil` |
 | `reflect::type_of<T>() -> Type` | the type-identity handle (the gate's entry) |
 | `v.ty()` / `v.kind()` | the value's `Type` / its `Kind` (`Struct`, `Array`, `Map`, `Enum`, …) |
-| `v.field(i) -> ?Value` | field `i`'s sub-view (declaration order; non-`pub` → `nil`) |
+| `v.field(i) -> ?Value` | field `i`'s sub-view (declaration order; non-`public` → `nil`) |
 | `v.set_field(i, x) -> bool` | the one write door — parent-addressed; a const field refuses |
 | `v.len()` / `v.at(i)` / `v.entries()` | `[T]` and `map` reads: count, element, the birth-order pairs |
 | `v.is_nil()` / `v.unwrap()` | `?T` and `opaque` views |
 | `v.get_enum_member() -> ?str` | the enum member's name (non-Enum → `nil`) |
 | `v.get<T>() -> ?T` | the typed recovery door (below) |
-| `Value::of_struct(t, fields)` | total construction: every field, declaration order, all `pub` |
+| `Value::of_struct(t, fields)` | total construction: every field, declaration order, all `public` |
 | `Value::of_array(t, elems)` / `of_map(t, pairs)` | build the containers back |
 | `Value::of_enum_member(t, i)` / `of_opt(t, v)` | build an enum member / box a `?T` |
 
@@ -196,9 +196,9 @@ leaves): turning a name into a position is the consumer's own loop
 over `field_name`/`member_name`, which is exactly what json's key
 matching does.
 
-## The pub face
+## The public face
 
-Reflection's read face is the `pub` face. A field that is not `pub`
+Reflection's read face is the `public` face. A field that is not `public`
 never reads: `v.field(i)` answers `nil`, `v.set_field(..)` answers
 `false`, and `Value::of_struct` refuses to build the record. The dial
 itself stays answerable — `field_count`/`field_name`/`field_type`
@@ -216,18 +216,18 @@ lane: the compiled shape carries the field's **const bit, never the
 initializer's value**, so the view and the constructor are total.
 
 ```rut
-use builtin::reflect::{ type_of, Value };
+import { reflect } from "builtin";
 
 struct Step {
-    pub const def: i32 = 4;
-    pub hits: i32;
+    public const def: i32 = 4;
+    public hits: i32;
 }
 
-fn build() -> ?Value {
-    let t = type_of<Step>();
-    let v = Value::of_struct(t, [Value::of<i32>(4), Value::of<i32>(0)]);
+function build() -> ?Value {
+    let t = reflect::type_of<Step>();
+    let v = reflect::Value::of_struct(t, [reflect::Value::of<i32>(4), reflect::Value::of<i32>(0)]);
     //            ^^^^^^ total: both fields, declaration order — `def` included
-    let short = Value::of_struct(t, [Value::of<i32>(0)]);
+    let short = reflect::Value::of_struct(t, [reflect::Value::of<i32>(0)]);
     let _ = short;                       // nil — a literal may omit, reflection may not
     return v;
 }
@@ -244,19 +244,19 @@ non-optional field must appear in the document, const fields included.
 both shapes:
 
 ```rut
-use builtin::reflect::{ Value };
+import { reflect } from "builtin";
 
-pub interface Shape {
-    fn area(self) -> f64;
+export interface Shape {
+    function area(self) -> f64;
 }
 
-pub struct Circle impl Shape {
-    pub r: f64;
-    pub fn area(self) -> f64 { return 3.14159 * self.r * self.r; }
+export struct Circle implement Shape {
+    public r: f64;
+    public function area(self) -> f64 { return 3.14159 * self.r * self.r; }
 }
 
-fn dispatch_area(v: Value) -> ?f64 {
-    let s = v.get<Shape>();             // the declaration half: impl on the head
+function dispatch_area(v: reflect::Value) -> ?f64 {
+    let s = v.get<Shape>();             // the declaration half: implement on the head
     if (s == nil) { return nil; }
     return s!.area();                   // the ordinary interface call
 }

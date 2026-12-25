@@ -90,7 +90,7 @@ pub(crate) struct Types {
     /// module answers outside questions through its three doors
     /// (`drain`, `vtable_fills`, `frame_of_fut`).
     mint: AsyncMint,
-    /// intrinsic types bound from used modules' exports (the v36
+    /// intrinsic types bound from imported modules' exports (the v36
     /// linkage flag): the literal ban and the hidden-slot law read this
     /// set (a local intrinsic decl is answered by [`DataDecl::linkage`]).
     intrinsic_types: std::collections::HashSet<TypeId>,
@@ -463,7 +463,7 @@ impl Types {
     /// Record one declared `(type × interface)` pair the declared-fill
     /// table carries. Idempotent per pair: every
     /// collection point (the head's own clause, an instantiation's
-    /// substituted rows, a used type's surface rows, a boundary read)
+    /// substituted rows, an imported type's surface rows, a boundary read)
     /// may run twice for one pair, and the table keeps exactly one row.
     /// Two rows never record: a placeholder-arg instantiation is the
     /// TEMPLATE row (the generic-body check's scratch compilation mints
@@ -614,7 +614,7 @@ impl Types {
 }
 
 // ---- the pre-scope mints ----
-// The load's use rows, the graph walk's dep tables, the program check
+// The load's import rows, the graph walk's dep tables, the program check
 // and the demand-side host rows run BEFORE a scope exists: they hold
 // `&PkgFiles` and answer positions off the map. A position is minted
 // FILED at the map's own doors; a file is entered only by a walk,
@@ -641,7 +641,6 @@ pub(crate) fn field_vis_of(fvis: Option<rut_ast::Vis>) -> rut_ir::types::FieldVi
     match fvis {
         Some(rut_ast::Vis::Pub) => rut_ir::types::FieldVis::Pub,
         Some(rut_ast::Vis::Pkg) => rut_ir::types::FieldVis::Pkg,
-        Some(rut_ast::Vis::Super) => rut_ir::types::FieldVis::Super,
         Some(rut_ast::Vis::Self_) | None => rut_ir::types::FieldVis::Private,
     }
 }

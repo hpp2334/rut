@@ -4,7 +4,6 @@
 //! package is reported in one pass, and every bad `use` head is
 //! reported beside the panels — dependencies first.
 
-use rut_ast::Vis;
 use rut_compiler::{Compiler, GraphOutput, Manifest, ModuleSource, Spec, StagedPkg};
 
 fn spec(name: &str, hash: u64) -> Spec {
@@ -20,8 +19,6 @@ fn staged(
 ) -> StagedPkg {
     let mut files = vec![ModuleSource::root(root.to_string())];
     files.extend(children.iter().map(|(path, text)| ModuleSource {
-        path: path.to_string(),
-        vis: Vis::Pub,
         text: text.to_string(),
         file: format!("{path}.rut"),
     }));
@@ -54,7 +51,7 @@ fn a_dependency_with_a_syntax_error_reports_its_own_parse_errors() {
     let app = staged(
         "app",
         2,
-        "use widget::{ pi };\npub fn main() -> i64 { return 0; }\n",
+        "import { pi } from \"widget\";\nexport function main() -> i64 { return 0; }\n",
         &[],
         &["widget"],
     );
@@ -90,7 +87,7 @@ fn every_broken_package_is_reported_at_once() {
     let app = staged(
         "app",
         2,
-        "use widget::{ pi };\nmod broken;\npub fn main() -> nil { return; }\n",
+        "import { pi } from \"widget\";\nexport function main() -> nil { return; }\n",
         &[("broken", "}\n")],
         &["widget"],
     );
@@ -126,7 +123,7 @@ fn a_bad_use_head_is_reported_with_the_broken_packages() {
     let app = staged(
         "app",
         2,
-        "use widget::{ pi };\nuse missing::{ ghost };\npub fn main() -> nil { return; }\n",
+        "import { pi } from \"widget\";\nimport { ghost } from \"missing\";\nexport function main() -> nil { return; }\n",
         &[],
         &["widget"],
     );
@@ -154,14 +151,14 @@ fn every_bad_use_head_is_reported_at_once() {
     let widget = staged(
         "widget",
         1,
-        "use missing::{ ghost };\npub fn pi() -> i64 { return 1; }\n",
+        "import { ghost } from \"missing\";\nexport function pi() -> i64 { return 1; }\n",
         &[],
         &[],
     );
     let app = staged(
         "app",
         2,
-        "use widget::{ pi };\nuse nope::{ ghost };\npub fn main() -> i64 { return 0; }\n",
+        "import { pi } from \"widget\";\nimport { ghost } from \"nope\";\nexport function main() -> i64 { return 0; }\n",
         &[],
         &["widget"],
     );

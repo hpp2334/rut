@@ -1,5 +1,5 @@
 //! The fake-DOM host-lane twin (survey §5.4): the SAME `web` surface
-//! (`web/src/mod.rut`)
+//! (`web/src/index.rut`)
 //! bound to a `HashMap`-backed element tree implementing the
 //! §4.1 semantics — parent/child, attributes, input value, a scripted
 //! timer queue the tests fire synchronously, and the same trap shapes

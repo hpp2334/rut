@@ -10,24 +10,24 @@
 
 import type { RutCase } from "../cases";
 
-import sieveSrc from "./sieve/src/mod.rut";
-import quicksortSrc from "./quicksort/src/mod.rut";
-import matrixMulSrc from "./matrix-mul/src/mod.rut";
-import structsSrc from "./structs/src/mod.rut";
-import closuresGenericsSrc from "./closures-generics/src/mod.rut";
-import recordsSrc from "./records/src/mod.rut";
-import literalsSrc from "./literals/src/mod.rut";
-import checkedArithSrc from "./checked-arith/src/mod.rut";
-import strViewsSrc from "./str-views/src/mod.rut";
-import bytesSrc from "./bytes/src/mod.rut";
-import opaqueSrc from "./opaque/src/mod.rut";
-import whenSrc from "./when/src/mod.rut";
-import ifExprSrc from "./if-expr/src/mod.rut";
-import mapsSrc from "./maps/src/mod.rut";
-import nodeCycleSrc from "./node-cycle/src/mod.rut";
-import treeSrc from "./tree/src/mod.rut";
-import weakCacheSrc from "./weak-cache/src/mod.rut";
-import typeAliasesSrc from "./type-aliases/src/mod.rut";
+import sieveSrc from "./sieve/src/index.rut";
+import quicksortSrc from "./quicksort/src/index.rut";
+import matrixMulSrc from "./matrix-mul/src/index.rut";
+import structsSrc from "./structs/src/index.rut";
+import closuresGenericsSrc from "./closures-generics/src/index.rut";
+import recordsSrc from "./records/src/index.rut";
+import literalsSrc from "./literals/src/index.rut";
+import checkedArithSrc from "./checked-arith/src/index.rut";
+import strViewsSrc from "./str-views/src/index.rut";
+import bytesSrc from "./bytes/src/index.rut";
+import opaqueSrc from "./opaque/src/index.rut";
+import whenSrc from "./when/src/index.rut";
+import ifExprSrc from "./if-expr/src/index.rut";
+import mapsSrc from "./maps/src/index.rut";
+import nodeCycleSrc from "./node-cycle/src/index.rut";
+import treeSrc from "./tree/src/index.rut";
+import weakCacheSrc from "./weak-cache/src/index.rut";
+import typeAliasesSrc from "./type-aliases/src/index.rut";
 
 export const EXAMPLES: RutCase[] = [
   {
@@ -51,13 +51,13 @@ export const EXAMPLES: RutCase[] = [
   {
     id: "ex-structs",
     name: "structs",
-    blurb: "struct-method construction (new/from), Self {}, member pub + sealing",
+    blurb: "struct-method construction (new/from), Self {}, member public + sealing",
     source: structsSrc,
   },
   {
     id: "ex-closures-generics",
     name: "closures & generics",
-    blurb: "anonymous fns (block bodies — no arrow form), monomorphized generics, fn types, capture",
+    blurb: "anonymous functions (block bodies — no arrow form), monomorphized generics, function types, capture",
     source: closuresGenericsSrc,
   },
   {

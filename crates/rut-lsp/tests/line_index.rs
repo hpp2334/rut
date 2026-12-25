@@ -23,7 +23,7 @@ fn crlf_normalization_keeps_positions() {
     // the diag range decodes onto the same text slice in the CRLF
     // source the client holds
     let mut s = S::boot();
-    let original = "offer fn main() -> nil {\n    let x = ;\n}\r\nconst b = 2;\r\n";
+    let original = "offer function main() -> nil {\n    let x = ;\n}\r\nconst b = 2;\r\n";
     let uri = "file:///t/crlf.rut";
     let a = s.analyze(uri, original);
     let diags = a["diags"].as_array().unwrap();
@@ -85,7 +85,7 @@ fn clamps_degrade_honestly() {
     // out-of-range positions clamp on the server's own walk — the
     // answers are the honest null/empty shapes, never a panic
     let mut s = S::boot();
-    let src = "offer fn main() -> nil {\n}\n";
+    let src = "offer function main() -> nil {\n}\n";
     let uri = "file:///t/clamp.rut";
     s.analyze(uri, src);
     let h = s.hover_pos(uri, 999, 0);

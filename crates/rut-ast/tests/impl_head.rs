@@ -1,6 +1,6 @@
-//! The declared-conformance head clause: `class/struct Name .. impl I1, I2`
+//! The declared-conformance head clause: `struct Name implement I1, I2`
 //! parses as a signature-only list on the head (the members stay in the
-//! body), and the word `impl` stays a plain identifier everywhere off the
+//! body), and the word `implement` stays a plain identifier everywhere off the
 //! head.
 
 mod common;
@@ -27,9 +27,9 @@ fn ty_name(doc: &rut_ast::Doc, t: TyRef) -> String {
 #[test]
 fn class_and_struct_heads_carry_impl_lists() {
     let src = "\
-struct S impl Shape, Encodable { x: i32; }
-struct C impl Shape, io::Writable { y: i32; }
-struct Flow<E> impl IntoFlow<E> { e: E; }
+struct S implement Shape, Encodable { x: i32; }
+struct C implement Shape, io::Writable { y: i32; }
+struct Flow<E> implement IntoFlow<E> { e: E; }
 ";
     let (doc, diags) = parse(src);
     let ast = doc.ast();
@@ -70,10 +70,10 @@ struct Flow<E> impl IntoFlow<E> { e: E; }
 }
 
 #[test]
-fn impl_clause_follows_the_head() {
+fn implement_clause_follows_the_head() {
     let src = "\
-struct JsonI64 impl JsonI64Encode, JsonDecode { inner: i64; }
-struct Wrapped impl Enc { inner: str; pub fn encode(self) -> nil { } }
+struct JsonI64 implement JsonI64Encode, JsonDecode { inner: i64; }
+struct Wrapped implement Enc { inner: str; public function encode(self) -> nil { } }
 ";
     let (doc, diags) = parse(src);
     let ast = doc.ast();
@@ -97,13 +97,13 @@ struct Wrapped impl Enc { inner: str; pub fn encode(self) -> nil { } }
 }
 
 #[test]
-fn impl_is_a_contextual_word_off_the_head() {
+fn implement_is_a_contextual_word_off_the_head() {
     let src = "\
 struct C {
     impl: i32;
 }
-fn impl() -> i32 { return 1; }
-fn f(impl: i32) -> i32 {
+function impl() -> i32 { return 1; }
+function f(impl: i32) -> i32 {
     let impl = 2;
     return impl + 1;
 }
@@ -131,13 +131,13 @@ fn f(impl: i32) -> i32 {
 }
 
 #[test]
-fn a_broken_impl_target_keeps_the_body() {
+fn a_broken_implement_target_keeps_the_body() {
     // a missing target names the fix and still parses the body
-    let (doc, diags) = parse("struct C impl { x: i32; }\n");
+    let (doc, diags) = parse("struct C implement { x: i32; }\n");
     assert!(
-        diags
-            .iter()
-            .any(|d| d.msg.contains("expected an interface name after `impl`")),
+        diags.iter().any(|d| d
+            .msg
+            .contains("expected an interface name after `implement`")),
         "the clause diagnostic is specific: {diags:?}"
     );
     let ast = doc.ast();
@@ -150,7 +150,7 @@ fn a_broken_impl_target_keeps_the_body() {
 
     // a trailing comma is an ordinary parse error: the parsed list and
     // the body survive
-    let (doc, diags) = parse("struct D impl Shape, { y: i32; }\n");
+    let (doc, diags) = parse("struct D implement Shape, { y: i32; }\n");
     assert!(!diags.is_empty(), "the dangling comma diagnoses: {diags:?}");
     let ast = doc.ast();
     let ItemRef::Struct(ch) = ast.root().items(ast)[0] else {
@@ -167,7 +167,7 @@ fn a_broken_impl_target_keeps_the_body() {
 
     // a non-empty garbage target is dropped up to the terminator: the
     // body and the following item both survive
-    let (doc, diags) = parse("struct C impl A, 1 { x: i32; }\nstruct D { y: i32; }\n");
+    let (doc, diags) = parse("struct C implement A, 1 { x: i32; }\nstruct D { y: i32; }\n");
     assert!(!diags.is_empty(), "the garbage target diagnoses: {diags:?}");
     let ast = doc.ast();
     let items = ast.root().items(ast);
@@ -185,7 +185,7 @@ fn a_broken_impl_target_keeps_the_body() {
 
     // an immediate non-identifier target is dropped up to the body, so
     // the head still takes its body and the following item survives
-    let (doc, diags) = parse("struct C impl 1 { x: i32; }\nstruct D { y: i32; }\n");
+    let (doc, diags) = parse("struct C implement 1 { x: i32; }\nstruct D { y: i32; }\n");
     assert!(!diags.is_empty(), "the garbage target diagnoses: {diags:?}");
     let ast = doc.ast();
     let items = ast.root().items(ast);
@@ -206,7 +206,7 @@ fn a_broken_impl_target_keeps_the_body() {
 
 #[test]
 fn the_clause_does_not_move_the_decl_spans() {
-    let src = "pub struct P impl A, B {\n    x: i32;\n}\n";
+    let src = "export struct P implement A, B {\n    x: i32;\n}\n";
     let (doc, diags) = parse(src);
     assert!(diags.is_empty(), "expected a clean parse: {diags:?}");
     let ast = doc.ast();
@@ -214,7 +214,7 @@ fn the_clause_does_not_move_the_decl_spans() {
         panic!("expected a class");
     };
     let c = ch.get(ast);
-    let lo = src.find("pub").unwrap() as u32;
+    let lo = src.find("export").unwrap() as u32;
     let brace = src.find('{').unwrap() as u32;
     let close = src.rfind('}').unwrap() as u32 + 1;
     assert_eq!(c.span.lo, lo, "the span starts at the first modifier");

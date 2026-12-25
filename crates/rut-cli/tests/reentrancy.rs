@@ -14,47 +14,47 @@ use rut_vm::interp::Vm;
 use rut_vm::{Opaque, OpaqueRef, Trap, TrapKind};
 
 const SRC: &str = r#"
-use re::{ boost, borrow_conflict, borrow_read, borrow_try, catch_boom, count_spin, grind, hop_host, host_boom, resume_probe, trace_hop, widget_new };
-use builtin::{ DisposalContext, StackTrace, panic };
-use builtin::reflect::{ Value, type_of };
+import { boost, borrow_conflict, borrow_read, borrow_try, catch_boom, count_spin, grind, hop_host, host_boom, resume_probe, trace_hop, widget_new } from "re";
+import { DisposalContext, StackTrace, panic } from "builtin";
+import { reflect } from "builtin";
 
 // plain rut math the host calls back into
-offer fn inner(x: i64) -> i64 {
+offer function inner(x: i64) -> i64 {
     return x + 1;
 }
 
-// host fn nested-calls `inner`; the outer frame's local `x` must survive
+// host function nested-calls `inner`; the outer frame's local `x` must survive
 // the round trip untouched
-offer fn outer(x: i64) -> i64 {
+offer function outer(x: i64) -> i64 {
     let y = boost(x);
     return y * 2 + x;
 }
 
 // called from INSIDE a host `with_mut` — its `borrow_try` must see the
 // guard and fail
-offer fn poke(b: opaque) -> i64 {
+offer function poke(b: opaque) -> i64 {
     return borrow_try(b);
 }
 
-offer fn outer_borrow(b: opaque) -> i64 {
+offer function outer_borrow(b: opaque) -> i64 {
     let r = borrow_conflict(b);
     return r + borrow_read(b);
 }
 
-offer fn new_widget() -> opaque {
+offer function new_widget() -> opaque {
     return widget_new();
 }
 
-offer fn boom(i: i64) -> i64 {
+offer function boom(i: i64) -> i64 {
     let xs: [i32] = [];
     return xs[i as i32] as i64;
 }
 
-offer fn trigger_boom(i: i64) -> i64 {
+offer function trigger_boom(i: i64) -> i64 {
     return host_boom(i);
 }
 
-offer fn spin(n: i64) -> i64 {
+offer function spin(n: i64) -> i64 {
     let s = 0i64;
     for (let i = 0i64; i < n; i += 1) {
         s += i;
@@ -62,11 +62,11 @@ offer fn spin(n: i64) -> i64 {
     return s;
 }
 
-offer fn grind_caller(n: i64) -> i64 {
+offer function grind_caller(n: i64) -> i64 {
     return grind(n);
 }
 
-offer fn watchdog(n: i64) -> i64 {
+offer function watchdog(n: i64) -> i64 {
     return count_spin(n);
 }
 
@@ -74,13 +74,13 @@ offer fn watchdog(n: i64) -> i64 {
 
 struct Bomb {
     tag: str;
-    [disposal] fn blow(self, cx: DisposalContext) {
+    [disposal] function blow(self, cx: DisposalContext) {
         panic(f"dispose blew tag={self.tag}");
     }
 }
 
 struct Grind {
-    [disposal] fn spin_out(self, cx: DisposalContext) {
+    [disposal] function spin_out(self, cx: DisposalContext) {
         let acc = 0i64;
         for (let i = 0i64; i < 60000; i += 1) {
             acc += i;
@@ -88,12 +88,12 @@ struct Grind {
     }
 }
 
-offer fn dispose_trap() -> i64 {
+offer function dispose_trap() -> i64 {
     let b = Bomb { tag: "boom" };
     return 0;
 }
 
-offer fn dispose_fuel_trap() -> i64 {
+offer function dispose_fuel_trap() -> i64 {
     let g = Grind { };
     return 0;
 }
@@ -101,16 +101,16 @@ offer fn dispose_fuel_trap() -> i64 {
 // ---- the reflect-dispatch hop: a dispatched static whose body
 // host-calls back into rut (a root run nested inside the dispatch) ----
 
-pub interface Kick { fn go(n: i64) -> i64; }
+export interface Kick { function go(n: i64) -> i64; }
 
-pub struct Kicker impl Kick {
-    pub fn new() -> Kicker { return Kicker { }; }
-    pub fn go(n: i64) -> i64 { return hop_host(n); }
+export struct Kicker implement Kick {
+    public function new() -> Kicker { return Kicker { }; }
+    public function go(n: i64) -> i64 { return hop_host(n); }
 }
 
-offer fn dispatch_caller() -> i64 {
-    let v = Value::of<Kicker>(Kicker::new());
-    let d = v.ty().dispatch(type_of<Kick>(), 0, [Value::of<i64>(20)])!;
+offer function dispatch_caller() -> i64 {
+    let v = reflect::Value::of<Kicker>(Kicker::new());
+    let d = v.ty().dispatch(reflect::type_of<Kick>(), 0, [reflect::Value::of<i64>(20)])!;
     return d.get<i64>()!;
 }
 "#;
@@ -130,19 +130,19 @@ fn pad(n: usize) -> String {
 fn src() -> String {
     let mut s = String::from(SRC);
     // the one-stack trace pin: trace_outer -> trace_hop (HOST) -> trace_inner
-    s.push_str("offer fn trace_inner() -> str {\n");
+    s.push_str("offer function trace_inner() -> str {\n");
     s.push_str(&pad(25));
     s.push_str("    let t = StackTrace::capture();\n");
     s.push_str(
         "    return f\"{t.len()}|{t.name(0)}|{t.name(1)}|{t.name(2)}|{t.line(1)}|{t.col(1)}#{t.render()}\";\n",
     );
     s.push_str("}\n");
-    s.push_str("offer fn trace_outer() -> str {\n");
+    s.push_str("offer function trace_outer() -> str {\n");
     s.push_str(&pad(25));
     s.push_str("    return trace_hop();\n");
     s.push_str("}\n");
     // the leak pin: a nested call that allocates ref locals, then traps
-    s.push_str("offer fn leaky_boom() -> i64 {\n");
+    s.push_str("offer function leaky_boom() -> i64 {\n");
     s.push_str(&pad(25));
     s.push_str("    let s = f\"leaky n={p24}\";\n");
     s.push_str("    let xs: [i64] = [];\n");
@@ -150,9 +150,9 @@ fn src() -> String {
     s.push_str("    panic(\"boom\");\n");
     s.push_str("    return 0;\n");
     s.push_str("}\n");
-    s.push_str("offer fn catch_caller() -> i64 {\n    return catch_boom();\n}\n");
+    s.push_str("offer function catch_caller() -> i64 {\n    return catch_boom();\n}\n");
     // the abandoned-park pin: ref locals live, then the budget dies
-    s.push_str("offer fn park_leaky(n: i64) -> i64 {\n");
+    s.push_str("offer function park_leaky(n: i64) -> i64 {\n");
     s.push_str(&pad(25));
     s.push_str("    let s = f\"parked n={n}\";\n");
     s.push_str("    let xs: [i64] = [];\n");
@@ -162,7 +162,7 @@ fn src() -> String {
     s.push_str("    return acc;\n");
     s.push_str("}\n");
     // the mid-crossing resume refusal: the outer rut frame survives it
-    s.push_str("offer fn resume_caller() -> i64 {\n");
+    s.push_str("offer function resume_caller() -> i64 {\n");
     s.push_str(&pad(25));
     s.push_str("    return resume_probe();\n");
     s.push_str("}\n");
@@ -199,7 +199,7 @@ fn session(fuel: Option<u64>, invocations: &Rc<Cell<u32>>) -> rut_vm::interp::Vm
     program = program.pkg(
         rut_driver::Pkg::builder("app_re", &src())
             // reflect rides this fixture too: the dispatch pin dispatches
-            // through `builtin::reflect`'s `Value`
+            // through `builtin::reflect`'s `reflect::Value`
             .manifest(rut_driver::Manifest {
                 builtin: rut_driver::Builtin { reflect: true },
                 ..rut_driver::Manifest::lib("app_re", &["re"])
@@ -232,7 +232,7 @@ fn session(fuel: Option<u64>, invocations: &Rc<Cell<u32>>) -> rut_vm::interp::Vm
     // bindings BEFORE the Vm: install + contract + boot
     let mut hosts = rut_vm::interp::HostRegistry::new();
     install(&mut hosts, invocations);
-    hosts.verify_against(&expected); // tests/data/re/src/mod.rut ↔ the bodies
+    hosts.verify_against(&expected); // tests/data/re/src/index.rut ↔ the bodies
 
     rut_vm::interp::Vm::builder()
         .program(Rc::new(prog))

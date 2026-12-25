@@ -14,7 +14,6 @@
 
 use std::collections::BTreeMap;
 
-use rut_ast::Vis;
 use rut_compiler::ModuleSource;
 use rut_driver::Pkg;
 
@@ -51,18 +50,16 @@ fn compiled_with(deps: &[Pkg], consumer_src: &str) -> rut_compiler::GraphOutput 
     }
 }
 
-/// The mod map, directory-form records (`NAME/mod.rut`) — the one
-/// child spelling the mount core resolves.
-fn mod_map(children: &[(&str, Vis, &str)]) -> BTreeMap<String, ModuleSource> {
+/// The mod map, keyed by record — the one child spelling the mount
+/// core resolves.
+fn mod_map(children: &[(&str, &str)]) -> BTreeMap<String, ModuleSource> {
     let mut mods = BTreeMap::new();
-    for (path, vis, text) in children {
+    for (file, text) in children {
         mods.insert(
-            path.to_string(),
+            file.to_string(),
             ModuleSource {
-                path: path.to_string(),
-                vis: *vis,
                 text: text.to_string(),
-                file: format!("{path}/mod.rut"),
+                file: file.to_string(),
             },
         );
     }
@@ -74,18 +71,16 @@ fn mod_map(children: &[(&str, Vis, &str)]) -> BTreeMap<String, ModuleSource> {
 fn myhost() -> Pkg {
     rut_driver::Pkg::builder(
         "myhost",
-        "pub mod net;\npub host fn legacy_ping() -> bool;\n",
+        "export * as net from \"./net\";\nexport { connect, handshake } from \"./net\";\nexport host function legacy_ping() -> bool;\n",
     )
     .children(mod_map(&[
         (
-            "net",
-            Vis::Pub,
-            "pub mod tls;\npub host fn connect(url: str) -> i64;\n",
+            "net.rut",
+            "export * as tls from \"./net/tls\";\nexport { handshake } from \"./net/tls\";\nexport host function connect(url: str) -> i64;\n",
         ),
         (
-            "net/tls",
-            Vis::Pub,
-            "host fn private_probe();\npub host fn handshake(c: i64) -> i64;\n",
+            "net/tls.rut",
+            "host function private_probe();\nexport host function handshake(c: i64) -> i64;\n",
         ),
     ]))
     .build()
@@ -101,20 +96,20 @@ fn a_host_tree_collects_its_decl_rows() {
     // diagnose differently)
     let out = compiled_with(
         &[myhost()],
-        "use myhost::{ legacy_ping };\nuse myhost::net::{ connect };\n\
-         use myhost::net::tls::handshake;\n\noffer fn main() {}\n",
+        "import { legacy_ping } from \"myhost\";\nimport { connect } from \"myhost\";\n\
+         import { handshake } from \"myhost\";\n\noffer function main() {}\n",
     );
     assert!(out.diags.is_empty(), "the pub rows bind: {:?}", out.diags);
     // an ABSENT name: not collected — the refusal names the walked
-    // module (and its `mod.rut` record)
+    // module (and its `index.rut` record)
     let out = compiled_with(
         &[myhost()],
-        "use myhost::net::tls::nope;\noffer fn main() {}\n",
+        "import { nope } from \"myhost\";\noffer function main() {}\n",
     );
     assert!(
-        out.diags.iter().any(|d| d
-            .msg
-            .contains("`nope` is not declared in `myhost`'s module `net/tls` (net/tls/mod.rut)")),
+        out.diags
+            .iter()
+            .any(|d| d.msg.contains("`myhost` has no `nope` — unknown import")),
         "{:?}",
         out.diags
     );
@@ -122,37 +117,37 @@ fn a_host_tree_collects_its_decl_rows() {
     // it — a bare `host fn` keeps its privacy
     let out = compiled_with(
         &[myhost()],
-        "use myhost::net::tls::private_probe;\noffer fn main() {}\n",
+        "import { private_probe } from \"myhost\";\noffer function main() {}\n",
     );
     assert!(
-        out.diags.iter().any(|d| d.msg.contains(
-            "`private_probe` in `myhost::net::tls` is not `pub` — only `pub` names cross packages"
-        )),
+        out.diags.iter().any(|d| d
+            .msg
+            .contains("`private_probe` is not exported by `myhost` — it is declared in `myhost`'s `net/tls.rut` but `myhost`'s `index.rut` does not re-export it")),
         "{:?}",
         out.diags
     );
 }
 
 #[test]
-fn the_host_tree_checks_speak_the_mod_rut_spelling() {
+fn the_host_tree_checks_speak_the_record_spelling() {
     // the loud half names the files that exist. The consumer walking
     // INTO a missing segment diagnoses at the use line, naming the
-    // walked module's `mod.rut` record; a mounted child no
+    // walked module's `index.rut` record; a mounted child no
     // declaration names is the graph consult's diag (pinned in
     // `host_dep_problems.rs`)
     let out = compiled_with(
         &[myhost()],
-        "use myhost::net::gone::thing;\noffer fn main() {}\n",
+        "import { thing } from \"myhost\";\noffer function main() {}\n",
     );
     assert!(
-        out.diags.iter().any(|d| d
-            .msg
-            .contains("`gone` is not a module of `myhost` — no `mod gone;` under net/mod.rut")),
+        out.diags
+            .iter()
+            .any(|d| d.msg.contains("`myhost` has no `thing` — unknown import")),
         "{:?}",
         out.diags
     );
-    // the walked module's own record names `mod.rut` too: an absent
-    // leaf under a MOUNTED child points at `net/tls/mod.rut`
+    // the walked module's own record names `index.rut` too: an absent
+    // leaf under a MOUNTED child points at `net/tls/index.rut`
     // (pin above, `a_host_tree_collects_its_decl_rows`) — the files
     // the errors name are the ones the mount laid down
 }
@@ -160,16 +155,13 @@ fn the_host_tree_checks_speak_the_mod_rut_spelling() {
 #[test]
 fn a_source_tree_collects_exactly_as_before() {
     // the lib shape is untouched by the host arm: Impl children,
-    // `mod.rut` spellings, no host rows — the tree compiles clean and
+    // `index.rut` spellings, no host rows — the tree compiles clean and
     // the child's pub row binds
     let app = Pkg::builder(
         "app",
-        "mod layout;\noffer fn main() -> i32 { return layout::span(); }\n",
+        "\nimport * as layout from \"@/layout\";\noffer function main() -> i32 { return layout::span(); }\n",
     )
-    .children(mod_map(&[(
-        "layout",
-        Vis::Pub,
-        "pub fn span() -> i32 { return 1; }\n",
+    .children(mod_map(&[("layout.rut", "export function span() -> i32 { return 1; }\n",
     )]))
     .build();
     let compiled = rut_driver::Session::builder()
@@ -193,24 +185,24 @@ fn a_pub_use_joins_the_module_exports_a_private_use_does_not() {
     // imports only — no row, so a consumer naming it finds nothing
     let util = Pkg::builder(
         "util",
-        "pub fn helper() -> i32 { return 1; }\n\
-         pub fn Widget() -> i32 { return 2; }\n\
-         pub fn scoped() -> i32 { return 3; }\n",
+        "export function helper() -> i32 { return 1; }\n\
+         export function Widget() -> i32 { return 2; }\n\
+         export function scoped() -> i32 { return 3; }\n",
     )
     .manifest(rut_driver::Manifest::lib("util", &[]))
     .build();
     let mid = Pkg::builder(
         "mid",
-        "pub use util::{ Widget };\n\
-         use util::{ helper };\n\
-         pub(pkg) use util::{ scoped };\n",
+        "export { Widget } from \"util\";\n\
+         import { helper } from \"util\";\n\
+         export(pkg) { scoped } from \"util\";\n",
     )
     .manifest(rut_driver::Manifest::lib("mid", &["util"]))
     .build();
     // the pub re-export crosses
     let out = compiled_with(
         &[util.clone(), mid.clone()],
-        "use mid::{ Widget };\noffer fn main() {}\n",
+        "import { Widget } from \"mid\";\noffer function main() {}\n",
     );
     assert!(
         out.diags.is_empty(),
@@ -221,18 +213,21 @@ fn a_pub_use_joins_the_module_exports_a_private_use_does_not() {
     // `pub(pkg)` row does not cross a package boundary)
     let out = compiled_with(
         &[util.clone(), mid.clone()],
-        "use mid::{ scoped };\noffer fn main() {}\n",
+        "import { scoped } from \"mid\";\noffer function main() {}\n",
     );
     assert!(
         out.diags.iter().any(|d| d
             .msg
-            .contains("`scoped` is not exported by `mid` — mark it `pub` there")),
+            .contains("`scoped` is not exported by `mid` — mark it `export` there")),
         "{:?}",
         out.diags
     );
     // the private use imports only: no row — the consumer's use names
     // nothing
-    let out = compiled_with(&[util, mid], "use mid::{ helper };\noffer fn main() {}\n");
+    let out = compiled_with(
+        &[util, mid],
+        "import { helper } from \"mid\";\noffer function main() {}\n",
+    );
     assert!(
         out.diags
             .iter()

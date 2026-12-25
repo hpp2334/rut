@@ -16,7 +16,10 @@ export interface Diag {
 // ---- the AST tree (one TS shape per the printer's kind word, 1:1) ----
 
 export type Span2 = [number, number];
-export type VisTag = "pub" | "super" | "pkg" | "self";
+export type VisTag =
+  | "export" | "export(pkg)"
+  | "public" | "public(pkg)"
+  | "private";
 /** the `linkage` field — the wire emits the word only when the decl
  * spells a non-plain linkage (plain prints nothing) */
 export type LinkageTag = "host" | "intrinsic";
@@ -47,8 +50,7 @@ interface Base { id: number; span: Span2 }
 
 // ---- items ----
 export interface AstModule extends Base { kind: "Module"; items: AstNode[] }
-export interface AstModDecl extends Base { kind: "ModDecl"; vis: VisTag; name: string }
-export interface AstUse extends Base { kind: "Use"; vis: VisTag; path: string[]; names: string[] }
+export interface AstImport extends Base { kind: "Import"; vis: VisTag; names: string[]; spec: string }
 export interface AstAlias extends Base { kind: "Alias"; vis: VisTag; name: string; target: AstNode }
 export interface AstModuleConst extends Base { kind: "ModuleConst"; vis: VisTag; name: string; ty?: AstNode; init: AstNode }
 export interface AstEnum extends Base { kind: "Enum"; vis: VisTag; name: string; body: Span2; members: AstMember[] }
@@ -113,7 +115,7 @@ export interface AstIs extends Base { kind: "Is"; expr: AstNode; ty: AstNode }
 export interface AstCast extends Base { kind: "Cast"; expr: AstNode; ty: AstNode }
 
 export type AstNode =
-  | AstModule | AstModDecl | AstUse | AstAlias | AstModuleConst | AstEnum
+  | AstModule | AstImport | AstAlias | AstModuleConst | AstEnum
   | AstStruct | AstInterface | AstFn | AstPrimitive
   | AstError
   | AstFieldDecl | AstMethodDecl | AstParam | AstSelfParam | AstBlock

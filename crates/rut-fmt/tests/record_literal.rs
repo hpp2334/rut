@@ -15,40 +15,40 @@ fn fmt(src: &str) -> String {
 #[test]
 fn empty_map_literal_keeps_its_head() {
     assert_eq!(
-        fmt("fn f() { let t = map<K,V>{}; }"),
-        "fn f() {\n    let t = map<K, V> { };\n}\n"
+        fmt("function f() { let t = map<K,V>{}; }"),
+        "function f() {\n    let t = map<K, V> { };\n}\n"
     );
 }
 
 #[test]
 fn map_entries_print_key_colon_value() {
     assert_eq!(
-        fmt(r#"fn f() { let t = map<str,i32>{ "a": 1, "b": 2, }; }"#),
-        "fn f() {\n    let t = map<str, i32> { \"a\": 1, \"b\": 2 };\n}\n"
+        fmt(r#"function f() { let t = map<str,i32>{ "a": 1, "b": 2, }; }"#),
+        "function f() {\n    let t = map<str, i32> { \"a\": 1, \"b\": 2 };\n}\n"
     );
 }
 
 #[test]
 fn alias_head_prints_as_written() {
     assert_eq!(
-        fmt(r#"fn f() { let t = Ages{ "a": 1 }; }"#),
-        "fn f() {\n    let t = Ages { \"a\": 1 };\n}\n"
+        fmt(r#"function f() { let t = Ages{ "a": 1 }; }"#),
+        "function f() {\n    let t = Ages { \"a\": 1 };\n}\n"
     );
 }
 
 #[test]
 fn nested_literal_round_trips() {
     assert_eq!(
-        fmt(r#"fn f() { let t = Outer{ "a": Inner{ "b": 1 } }; }"#),
-        "fn f() {\n    let t = Outer { \"a\": Inner { \"b\": 1 } };\n}\n"
+        fmt(r#"function f() { let t = Outer{ "a": Inner{ "b": 1 } }; }"#),
+        "function f() {\n    let t = Outer { \"a\": Inner { \"b\": 1 } };\n}\n"
     );
 }
 
 #[test]
 fn data_shorthand_stays_a_shorthand() {
     assert_eq!(
-        fmt("struct P { x: i32; }\nfn f(x: i32) -> P { let p = P{x}; p }"),
-        "struct P {\n    x: i32;\n}\nfn f(x: i32) -> P {\n    let p = P { x };\n    p\n}\n"
+        fmt("struct P { x: i32; }\nfunction f(x: i32) -> P { let p = P{x}; p }"),
+        "struct P {\n    x: i32;\n}\nfunction f(x: i32) -> P {\n    let p = P { x };\n    p\n}\n"
     );
 }
 
@@ -57,24 +57,24 @@ fn a_colonless_expression_key_is_not_turned_into_an_entry() {
     // `Task { id.x }` records `colon = false, value = key` — fmt must
     // print the written key alone, never invent `:` and duplicate it
     assert_eq!(
-        fmt("struct Task { id: i32 }\nfn f(id: i32) -> Task { let t = Task { id.x }; t }"),
-        "struct Task {\n    id: i32;\n}\nfn f(id: i32) -> Task {\n    let t = Task { id.x };\n    t\n}\n"
+        fmt("struct Task { id: i32 }\nfunction f(id: i32) -> Task { let t = Task { id.x }; t }"),
+        "struct Task {\n    id: i32;\n}\nfunction f(id: i32) -> Task {\n    let t = Task { id.x };\n    t\n}\n"
     );
     // a map literal's colon-less entry is the same grammar
     assert_eq!(
-        fmt("fn f() { let t = map<i32,i32> { 1 }; }"),
-        "fn f() {\n    let t = map<i32, i32> { 1 };\n}\n"
+        fmt("function f() { let t = map<i32,i32> { 1 }; }"),
+        "function f() {\n    let t = map<i32, i32> { 1 };\n}\n"
     );
 }
 
 #[test]
 fn for_of_patterns_reprint() {
     assert_eq!(
-        fmt("fn f(m: i32) { for (const (k,v) of m) { let x = k; } }"),
-        "fn f(m: i32) {\n    for (const (k, v) of m) {\n        let x = k;\n    }\n}\n"
+        fmt("function f(m: i32) { for (const (k,v) of m) { let x = k; } }"),
+        "function f(m: i32) {\n    for (const (k, v) of m) {\n        let x = k;\n    }\n}\n"
     );
     assert_eq!(
-        fmt("fn f(m: i32) { for (const p of m) { let x = p; } }"),
-        "fn f(m: i32) {\n    for (const p of m) {\n        let x = p;\n    }\n}\n"
+        fmt("function f(m: i32) { for (const p of m) { let x = p; } }"),
+        "function f(m: i32) {\n    for (const p of m) {\n        let x = p;\n    }\n}\n"
     );
 }

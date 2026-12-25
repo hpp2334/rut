@@ -82,12 +82,12 @@ fn run_main(modules: &[(&str, &str)]) -> i32 {
 /// body — the u64 instantiation unboxed i32 (BadUnbox at runtime) and
 /// the i32 read garbage.
 const TAG_RUT: &str = "\
-pub fn tagged<A>(v: A) -> u64 {
+export function tagged<A>(v: A) -> u64 {
     let b = opaque(v);
-    let wrapper = fn (x: opaque) -> A { return unopaque<A>(x); };
+    let wrapper = function (x: opaque) -> A { return unopaque<A>(x); };
     return wrapper(b) as u64;
 }
-offer fn main() -> i32 {
+offer function main() -> i32 {
     let a = tagged<i32>(7);
     let b = tagged<u64>(3000000000u64);
     if (a != 7) { return 1; }
@@ -114,15 +114,15 @@ fn anonymous_families_share_one_id_across_packages() {
     let v = run_main(&[
         (
             "a",
-            "pub fn mk() -> opaque {\n  let t: (i64, i64) = (1, 2);\n  return opaque(t);\n}\n",
+            "export function mk() -> opaque {\n  let t: (i64, i64) = (1, 2);\n  return opaque(t);\n}\n",
         ),
         (
             "z",
-            "pub fn first(p: (i64, i64)) -> i64 {\n  return p.0;\n}\n",
+            "export function first(p: (i64, i64)) -> i64 {\n  return p.0;\n}\n",
         ),
         (
             "app",
-            "use z::{ first };\nuse a::{ mk };\noffer fn main() -> i32 {\n  \
+            "import { first } from \"z\";\nimport { mk } from \"a\";\noffer function main() -> i32 {\n  \
              let q: (i64, i64) = (7, 8);\n  let n = first(q);\n  \
              let p = opaque::downcast<(i64, i64)>(mk());\n  \
              if (p == nil) { return 1; }\n  return (n - 7) as i32;\n}\n",
@@ -142,12 +142,12 @@ fn anonymous_families_share_one_id_across_packages() {
     let v = run_main(&[
         (
             "a",
-            "pub fn mk() -> opaque {\n  let v: [i64] = [1, 2];\n  return opaque(v);\n}\n",
+            "export function mk() -> opaque {\n  let v: [i64] = [1, 2];\n  return opaque(v);\n}\n",
         ),
-        ("z", "pub fn head(p: [i64]) -> i64 {\n  return p[0];\n}\n"),
+        ("z", "export function head(p: [i64]) -> i64 {\n  return p[0];\n}\n"),
         (
             "app",
-            "use z::{ head };\nuse a::{ mk };\noffer fn main() -> i32 {\n  \
+            "import { head } from \"z\";\nimport { mk } from \"a\";\noffer function main() -> i32 {\n  \
              let q: [i64] = [9, 8];\n  let n = head(q);\n  \
              let p = opaque::downcast<[i64]>(mk());\n  \
              if (p == nil) { return 1; }\n  return (n - 9) as i32;\n}\n",

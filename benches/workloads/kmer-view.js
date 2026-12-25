@@ -1,4 +1,4 @@
-// kmer-view.js — the JS twin of kmer-view/src/mod.rut (the strings-round1
+// kmer-view.js — the JS twin of kmer-view/src/index.rut (the strings-round1
 // phase-2 row): the identical k-mer counting on `new Map()` with
 // string keys. The rut row changes only the KEY SPELLING (the sv
 // range path — keys cross as borrowed `(seq, i, k)` byte windows, no
@@ -22,7 +22,7 @@ function lcgSeq(n) {
 }
 
 // get-or-insert one 12-mer count, then 100 generated fragment probes —
-// the same two-shapes-of-churn as count12 in mod.rut.
+// the same two-shapes-of-churn as count12 in index.rut.
 function count12(m, seq, n) {
   for (let i = 0; i < n - 11; i++) {
     const kmer = seq.slice(i, i + 12);

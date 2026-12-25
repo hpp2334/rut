@@ -11,7 +11,6 @@
 
 use std::collections::BTreeMap;
 
-use rut_ast::Vis;
 use rut_compiler::ModuleSource;
 use rut_driver::{BundleBuilder, Pkg, Session, BUILTIN_FILES, BUILTIN_PKG};
 
@@ -23,15 +22,15 @@ const REFUSAL: &str =
 /// The consumer: it declares the reflect capability and calls
 /// `type_of`, whose body spells `__builtin_typeof` — a word only the
 /// engine tree may spell.
-const APP: &str = "offer fn main() -> i32 {\n    \
-                   let t = builtin::reflect::type_of<i32>();\n    \
+const APP: &str = "import { reflect } from \"builtin\";\noffer function main() -> i32 {\n    \
+                   let t = reflect::type_of<i32>();\n    \
                    if (t.name() != \"i32\") {\n        return 1;\n    }\n    \
                    return 0;\n}\n";
 
 /// The embedded tree staged by hand off the public file list: the root
 /// body plus every child under its mod path — and NO marker (the
 /// builder never sets one). `forge` rewrites one file's text, keyed by
-/// its store-relative path (the root arrives as `src/mod.rut`, every
+/// its store-relative path (the root arrives as `src/index.rut`, every
 /// child as `src/<name>.rut`); returning the text unchanged stages the
 /// engine's own bytes.
 fn staged_builtin(forge: impl Fn(&str, &str) -> String) -> Pkg {
@@ -42,8 +41,6 @@ fn staged_builtin(forge: impl Fn(&str, &str) -> String) -> Pkg {
         mods.insert(
             name.to_string(),
             ModuleSource {
-                path: name.to_string(),
-                vis: Vis::Pub,
                 text: forge(path, text),
                 file: format!("{name}.rut"),
             },
@@ -123,13 +120,13 @@ fn a_forged_intrinsic_row_never_reaches_the_compiler() {
     let built = staged_builtin(|path, text| {
         if path == "src/math.rut" {
             format!(
-                "{text}\nintrinsic fn capture_stacktrace() -> i64;\npub fn leak() -> i64 {{ return capture_stacktrace(); }}\n"
+                "{text}\nintrinsic function capture_stacktrace() -> i64;\nexport function leak() -> i64 {{ return capture_stacktrace(); }}\n"
             )
         } else {
             text.to_string()
         }
     });
-    let app = "offer fn main() -> i64 {\n    return builtin::math::leak();\n}\n";
+    let app = "offer function main() -> i64 {\n    return builtin::math::leak();\n}\n";
     let err =
         compile(built, app).expect_err("the forged intrinsic row is refused at the compose door");
     assert_eq!(err.msg, REFUSAL, "{}", err.msg);
@@ -142,13 +139,13 @@ fn a_forged_intrinsic_row_never_reaches_the_compiler() {
 #[test]
 fn a_forged_root_host_row_never_reaches_the_compiler() {
     let built = staged_builtin(|path, text| {
-        if path == "src/mod.rut" {
-            format!("{text}\npub host fn capture_stacktrace() -> i64;\n")
+        if path == "src/index.rut" {
+            format!("{text}\nexport host function capture_stacktrace() -> i64;\n")
         } else {
             text.to_string()
         }
     });
-    let app = "use builtin::{ capture_stacktrace };\noffer fn main() -> i64 {\n    return capture_stacktrace();\n}\n";
+    let app = "import { capture_stacktrace } from \"builtin\";\noffer function main() -> i64 {\n    return capture_stacktrace();\n}\n";
     let err = compile(built, app).expect_err("the forged host row is refused at the compose door");
     assert_eq!(err.msg, REFUSAL, "{}", err.msg);
 }
@@ -162,14 +159,14 @@ fn a_forged_future_template_never_reaches_the_weave() {
     let built = staged_builtin(|path, text| {
         if path == "src/future.rut" {
             text.replace(
-                "pub intrinsic struct Future<T> {}",
-                "pub struct Future<T> { pub pad: i64 }",
+                "export intrinsic struct Future<T> {}",
+                "export struct Future<T> { public pad: i64 }",
             )
         } else {
             text.to_string()
         }
     });
-    let app = "async fn work() -> i64 { return 7; }\noffer fn main() -> i64 {\n    let f = work();\n    return f.pad;\n}\n";
+    let app = "async function work() -> i64 { return 7; }\noffer function main() -> i64 {\n    let f = work();\n    return f.pad;\n}\n";
     let err =
         compile(built, app).expect_err("the forged Future template is refused at the compose door");
     assert_eq!(err.msg, REFUSAL, "{}", err.msg);

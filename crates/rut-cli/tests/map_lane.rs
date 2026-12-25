@@ -31,15 +31,15 @@ fn a_real_program_runs_the_map_lane() {
     write(&dir, "rut.jsonc", r#"{"name": "app"}"#);
     write(
         &dir,
-        "src/mod.rut",
+        "src/index.rut",
         "// a false check traps at a missing map key (no host import)\n\
-         fn check(ok: bool) -> nil {\n\
+         function check(ok: bool) -> nil {\n\
          \x20   if (ok) { return; }\n\
          \x20   let e: map<str, i32> = map<str, i32>{};\n\
          \x20   let _ = e[\"missing\"]!;\n\
          \x20   return;\n\
          }\n\
-         offer fn main() -> nil {\n\
+         offer function main() -> nil {\n\
          \x20   let m: map<str, i32> = map<str, i32>{ \"a\": 1, \"b\": 2 };\n\
          \x20   m[\"a\"] += 4;\n\
          \x20   check(m[\"a\"]! == 5);\n\

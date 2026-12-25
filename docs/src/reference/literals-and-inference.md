@@ -11,9 +11,9 @@ default is also a ceiling**: an unsuffixed literal adapts to the
 expected type only while it fits that default.
 
 ```rut
-use ink::{ Logger };
+import { Logger } from "ink";
 
-offer fn main() {
+offer function main() {
     let log = Logger::new("t");
     let a = 10;                // i32 (default)
     let b = 10u8;              // u8 via suffix
@@ -42,9 +42,9 @@ ordinary unary negation, and a word in name position stays an ordinary
 identifier:
 
 ```rut
-use ink::{ Logger };
+import { Logger } from "ink";
 
-offer fn main() {
+offer function main() {
     let log = Logger::new("t");
     let big = inf;
     let small = -inf;
@@ -67,9 +67,9 @@ Conversions are casts, truncating like C/Rust:
 - a conversion never traps (arithmetic still does).
 
 ```rut
-use ink::{ Logger };
+import { Logger } from "ink";
 
-offer fn main() {
+offer function main() {
     let log = Logger::new("t");
     let cast = 300 as u8;      // 44
     let x = 3;
@@ -102,13 +102,13 @@ Tuples are first-struct values: type `(T0, T1, ..)`, value `(a, b, ..)`,
 numeric fields `.0` / `.1` / .., and destructuring:
 
 ```rut
-use ink::{ Logger };
+import { Logger } from "ink";
 
-fn divmod(a: i32, b: i32) -> (i32, i32) {
+function divmod(a: i32, b: i32) -> (i32, i32) {
     return (a / b, a % b);
 }
 
-offer fn main() {
+offer function main() {
     let log = Logger::new("t");
     let pair = (1, "two");         // (i32, str)
     let (n, s) = pair;
@@ -153,9 +153,9 @@ value that itself contains `"#` just bumps the level
 (`r##"a "# b"##` holds `a "# b`).
 
 ```rut
-use ink::{ Logger };
+import { Logger } from "ink";
 
-offer fn main() {
+offer function main() {
     let log = Logger::new("sql");
     let sql = r#"
         select id, name

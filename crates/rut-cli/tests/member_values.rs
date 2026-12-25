@@ -27,10 +27,8 @@ fn bundle_with(src: &str, children: &[(&str, &str)]) -> rut_driver::Bundle {
         map.insert(
             name.to_string(),
             rut_compiler::ModuleSource {
-                path: name.to_string(),
-                vis: rut_ast::Vis::Self_,
                 text: text.to_string(),
-                file: format!("{name}/mod.rut"),
+                file: format!("{name}/index.rut"),
             },
         );
     }
@@ -54,24 +52,24 @@ fn bundle_dep(app_src: &str) -> rut_driver::Bundle {
     program = program.pkg(
         rut_driver::Pkg::builder(
             "libx",
-            "pub struct Bar { n: i32;\n\
-             \x20   pub fn of(n: i32) -> Self { return Self { n: n }; }\n\
-             \x20   pub fn g(self, x: i32) -> i32 { return self.n + x; }\n\
+            "export struct Bar { n: i32;\n\
+             \x20   public function of(n: i32) -> Self { return Self { n: n }; }\n\
+             \x20   public function g(self, x: i32) -> i32 { return self.n + x; }\n\
              }\n\
-             pub enum E { A, B }\n\
-             pub struct Cell<T> { v: T;\n\
-             \x20   pub fn of(v: T) -> Self { return Self { v: v }; }\n\
-             \x20   pub fn get(self) -> T { return self.v; }\n\
-             \x20   pub fn put(self, x: T) -> T { self.v = x; return self.v; }\n\
+             export enum E { A, B }\n\
+             export struct Cell<T> { v: T;\n\
+             \x20   public function of(v: T) -> Self { return Self { v: v }; }\n\
+             \x20   public function get(self) -> T { return self.v; }\n\
+             \x20   public function put(self, x: T) -> T { self.v = x; return self.v; }\n\
              }\n\
-             pub interface Shape { fn area(self) -> i32; }\n\
-             pub struct Circle impl Shape { r: i32;\n\
-             \x20   pub fn of(r: i32) -> Self { return Self { r: r }; }\n\
-             \x20   pub fn area(self) -> i32 { return self.r * self.r; }\n\
+             export interface Shape { function area(self) -> i32; }\n\
+             export struct Circle implement Shape { r: i32;\n\
+             \x20   public function of(r: i32) -> Self { return Self { r: r }; }\n\
+             \x20   public function area(self) -> i32 { return self.r * self.r; }\n\
              }\n\
-             pub struct Holder<T> { v: T;\n\
-             \x20   pub fn of(v: T) -> Self { return Self { v: v }; }\n\
-             \x20   pub fn show(self, s: Shape) -> i32 { return s.area(); }\n\
+             export struct Holder<T> { v: T;\n\
+             \x20   public function of(v: T) -> Self { return Self { v: v }; }\n\
+             \x20   public function show(self, s: Shape) -> i32 { return s.area(); }\n\
              }\n",
         )
         .manifest(rut_driver::Manifest::lib("libx", &[]))
@@ -193,17 +191,17 @@ fn diags_with(src: &str, children: &[(&str, &str)]) -> Vec<String> {
 #[test]
 fn a_member_value_is_the_unbound_member() {
     let lines = run(r#"
-use ink::{ Logger };
+import { Logger } from "ink";
 
 struct Tally { n: i32;
-    pub fn of(n: i32) -> Self { return Self { n: n }; }
-    pub fn plus(self, k: i32) -> i32 { return self.n + k; }
+    public function of(n: i32) -> Self { return Self { n: n }; }
+    public function plus(self, k: i32) -> i32 { return self.n + k; }
 }
 
-offer fn main() {
+offer function main() {
     let log = Logger::new("t");
     let b = Tally::of(1);
-    let f: fn(Tally, i32) -> i32 = Tally::plus;   // the member value
+    let f: function(Tally, i32) -> i32 = Tally::plus;   // the member value
     log.info(f"{f(b, 2)}");
 }
 "#);
@@ -215,14 +213,14 @@ offer fn main() {
 #[test]
 fn a_member_value_takes_the_receiver_as_its_first_parameter() {
     let lines = run(r#"
-use ink::{ Logger };
+import { Logger } from "ink";
 
 struct Bar { n: i32;
-    pub fn mk(n: i32) -> Self { return Self { n: n }; }
-    pub fn g(self, x: str) -> i32 { return self.n + x.len(); }
+    public function mk(n: i32) -> Self { return Self { n: n }; }
+    public function g(self, x: str) -> i32 { return self.n + x.len(); }
 }
 
-offer fn main() {
+offer function main() {
     let log = Logger::new("t");
     let b = Bar::mk(1);
     let y = Bar::g;
@@ -237,18 +235,18 @@ offer fn main() {
 #[test]
 fn a_struct_method_value_has_no_receiver_slot() {
     let lines = run(r#"
-use ink::{ Logger };
+import { Logger } from "ink";
 
 struct Tally { n: i32;
-    pub fn of(n: i32) -> Self { return Self { n: n }; }
-    pub fn plus(self, k: i32) -> i32 { return self.n + k; }
+    public function of(n: i32) -> Self { return Self { n: n }; }
+    public function plus(self, k: i32) -> i32 { return self.n + k; }
 }
 
-offer fn main() {
+offer function main() {
     let log = Logger::new("t");
     let mk = Tally::of;
     let b = mk(4);
-    let f: fn(Tally, i32) -> i32 = Tally::plus;
+    let f: function(Tally, i32) -> i32 = Tally::plus;
     log.info(f"{f(b, 2)}");
 }
 "#);
@@ -258,19 +256,19 @@ offer fn main() {
 #[test]
 fn the_three_spellings_are_one_application() {
     let lines = run(r#"
-use ink::{ Logger };
+import { Logger } from "ink";
 
 struct Tally { n: i32;
-    pub fn of(n: i32) -> Self { return Self { n: n }; }
-    pub fn bump(self) -> i32 { self.n = self.n + 1; return self.n; }
+    public function of(n: i32) -> Self { return Self { n: n }; }
+    public function bump(self) -> i32 { self.n = self.n + 1; return self.n; }
 }
 
-fn via_value(t: Tally) -> i32 {
+function via_value(t: Tally) -> i32 {
     let f = Tally::bump;          // the value form
     return f(t);
 }
 
-offer fn main() {
+offer function main() {
     let log = Logger::new("t");
     let a = Tally::of(0);
     let b = Tally::of(0);
@@ -288,14 +286,14 @@ offer fn main() {
 #[test]
 fn a_struct_member_is_a_value_too() {
     let lines = run(r#"
-use ink::{ Logger };
+import { Logger } from "ink";
 
-struct Pair { pub a: i32; pub b: i32;
-    pub fn sum(self) -> i32 { return self.a + self.b; }
-    pub fn zero() -> i32 { return 0; }
+struct Pair { public a: i32; public b: i32;
+    public function sum(self) -> i32 { return self.a + self.b; }
+    public function zero() -> i32 { return 0; }
 }
 
-offer fn main() {
+offer function main() {
     let log = Logger::new("t");
     let f = Pair::sum;
     let g = Pair::zero;
@@ -311,14 +309,14 @@ offer fn main() {
 #[test]
 fn the_value_form_shares_the_receiver_cell() {
     let lines = run(r#"
-use ink::{ Logger };
+import { Logger } from "ink";
 
 struct Counter { n: i32;
-    pub fn of(n: i32) -> Self { return Self { n: n }; }
-    pub fn bump(self) -> i32 { self.n += 1; return self.n; }
+    public function of(n: i32) -> Self { return Self { n: n }; }
+    public function bump(self) -> i32 { self.n += 1; return self.n; }
 }
 
-offer fn main() {
+offer function main() {
     let log = Logger::new("t");
     let b = Counter::of(0);
     let y = Counter::bump;
@@ -334,16 +332,16 @@ offer fn main() {
 #[test]
 fn the_expected_fn_type_names_the_struct_arguments() {
     let lines = run(r#"
-use ink::{ Logger };
+import { Logger } from "ink";
 
 struct Box<T> { v: T;
-    pub fn make(v: T) -> Self { return Self { v: v }; }
-    pub fn get(self) -> T { return self.v; }
+    public function make(v: T) -> Self { return Self { v: v }; }
+    public function get(self) -> T { return self.v; }
 }
 
-offer fn main() {
+offer function main() {
     let log = Logger::new("t");
-    let f: fn(Box<i32>) -> i32 = Box::get;
+    let f: function(Box<i32>) -> i32 = Box::get;
     let b = Box<i32>::make(9);
     log.info(f"{f(b)}");
 }
@@ -358,11 +356,11 @@ fn a_generic_member_value_names_the_call_form() {
     let ds = diags(
         r#"
 struct Bar { n: i32;
-    pub fn of(n: i32) -> Self { return Self { n: n }; }
-    pub fn put<T>(self, v: T) -> i32 { return 1; }
+    public function of(n: i32) -> Self { return Self { n: n }; }
+    public function put<T>(self, v: T) -> i32 { return 1; }
 }
 
-offer fn main() {
+offer function main() {
     let f = Bar::put;
     let _ = f;
 }
@@ -380,11 +378,11 @@ fn a_bare_generic_struct_diagnoses_with_the_spelling() {
     let ds = diags(
         r#"
 struct Box<T> { v: T;
-    pub fn make(v: T) -> Self { return Self { v: v }; }
+    public function make(v: T) -> Self { return Self { v: v }; }
 }
 
-offer fn main() {
-    let f: fn(i32) -> i32 = Box::make;
+offer function main() {
+    let f: function(i32) -> i32 = Box::make;
 }
 "#,
     );
@@ -401,11 +399,11 @@ fn an_async_member_has_no_value() {
     let ds = diags(
         r#"
 struct A { n: i32;
-    pub fn of() -> Self { return Self { n: 1 }; }
-    pub async fn go(self) -> i32 { return self.n; }
+    public function of() -> Self { return Self { n: 1 }; }
+    public async function go(self) -> i32 { return self.n; }
 }
 
-offer fn main() {
+offer function main() {
     let f = A::go;
 }
 "#,
@@ -423,24 +421,23 @@ offer fn main() {
 #[test]
 fn a_cross_module_head_names_its_module() {
     let root_src = r#"
-mod a;
 
-offer fn main() {
+offer function main() {
     let f = C::g;
     let _ = f;
 }
 "#;
     let child = r#"
 struct C { n: i32;
-    pub fn of(n: i32) -> Self { return Self { n: n }; }
-    pub fn g(self) -> i32 { return self.n; }
+    public function of(n: i32) -> Self { return Self { n: n }; }
+    public function g(self) -> i32 { return self.n; }
 }
 "#;
     let ds = diags_with(root_src, &[("a", child)]);
     assert!(
         ds.iter()
-            .any(|d| d.contains("`C` is declared in module `a`")
-                && d.contains("bind it with `use a::{ C }`")),
+            .any(|d| d.contains("`C` is declared in `a/index.rut`")
+                && d.contains("import it: `import { C } from \"@/a\"")),
         "{ds:?}"
     );
 }
@@ -450,14 +447,14 @@ struct C { n: i32;
 #[test]
 fn a_same_module_private_member_is_a_value() {
     let lines = run(r#"
-use ink::{ Logger };
+import { Logger } from "ink";
 
 struct C { n: i32;
-    pub fn of(n: i32) -> Self { return Self { n: n }; }
-    fn secret(self) -> i32 { return self.n; }
+    public function of(n: i32) -> Self { return Self { n: n }; }
+    function secret(self) -> i32 { return self.n; }
 }
 
-offer fn main() {
+offer function main() {
     let log = Logger::new("t");
     let b = C::of(2);
     let f = C::secret;
@@ -474,14 +471,14 @@ fn a_head_with_too_many_struct_args_is_refused() {
     let ds = diags(
         r#"
 struct Box<T> { v: T;
-    pub fn make(v: T) -> Self { return Self { v: v }; }
+    public function make(v: T) -> Self { return Self { v: v }; }
 }
 
-struct Pair { pub a: i32;
-    pub fn make() -> Self { return Self { a: 0 }; }
+struct Pair { public a: i32;
+    public function make() -> Self { return Self { a: 0 }; }
 }
 
-offer fn main() {
+offer function main() {
     let f = Box<i32, str>::make;
     let _ = f;
     let g = Pair<i32>::make;
@@ -509,7 +506,7 @@ fn an_enum_head_with_generics_is_refused() {
         r#"
 enum Color { Red, Blue }
 
-offer fn main() {
+offer function main() {
     let f = Color<i32>::red;
     let _ = f;
 }
@@ -530,10 +527,10 @@ offer fn main() {
 fn a_used_struct_member_is_a_value_and_a_direct_call() {
     let lines = run_dep(
         r#"
-use ink::{ Logger };
-use libx::{ Bar };
+import { Logger } from "ink";
+import { Bar } from "libx";
 
-offer fn main() {
+offer function main() {
     let log = Logger::new("t");
     let b = Bar::of(1);
     let f = Bar::g;
@@ -553,13 +550,13 @@ offer fn main() {
 fn a_used_generic_struct_member_is_a_value_and_a_direct_call() {
     let lines = run_dep(
         r#"
-use ink::{ Logger };
-use libx::{ Cell };
+import { Logger } from "ink";
+import { Cell } from "libx";
 
-offer fn main() {
+offer function main() {
     let log = Logger::new("t");
     let c = Cell<i32>::of(4);
-    let f: fn(Cell<i32>) -> i32 = Cell::get;
+    let f: function(Cell<i32>) -> i32 = Cell::get;
     let x = f(c);
     let d = Cell<i32>::of(1);
     let y = Cell<i32>::put(d, 7);
@@ -577,10 +574,10 @@ offer fn main() {
 fn the_three_spellings_agree_on_a_used_structs_interface_param() {
     let lines = run_dep(
         r#"
-use ink::{ Logger };
-use libx::{ Circle, Holder };
+import { Logger } from "ink";
+import { Circle, Holder } from "libx";
 
-offer fn main() {
+offer function main() {
     let log = Logger::new("t");
 
     let h1 = Holder<i32>::of(0);
@@ -609,9 +606,9 @@ offer fn main() {
 fn a_used_struct_method_read_names_the_value_spelling() {
     let ds = diags_dep(
         r#"
-use libx::{ Holder };
+import { Holder } from "libx";
 
-offer fn main() {
+offer function main() {
     let h = Holder<i32>::of(0);
     let y = h.show;
     let _ = y;
@@ -630,9 +627,9 @@ offer fn main() {
 fn a_used_enum_miss_is_diagnosed() {
     let ds = diags_dep(
         r#"
-use libx::{ E };
+import { E } from "libx";
 
-offer fn main() {
+offer function main() {
     let v = E::Nope;
     let _ = v;
 }
@@ -649,11 +646,11 @@ offer fn main() {
 #[test]
 fn a_qualified_module_member_is_a_value_and_a_call() {
     let root = r#"
-use ink::{ Logger };
+import { Logger } from "ink";
+import * as m from "@/m";
 
-mod m;
 
-offer fn main() {
+offer function main() {
     let log = Logger::new("t");
     let b = m::Bar::of(1);
     let f = m::Bar::g;
@@ -664,9 +661,9 @@ offer fn main() {
 }
 "#;
     let child = r#"
-pub struct Bar { n: i32;
-    pub fn of(n: i32) -> Self { return Self { n: n }; }
-    pub fn g(self, x: i32) -> i32 { return self.n + x; }
+export struct Bar { n: i32;
+    public function of(n: i32) -> Self { return Self { n: n }; }
+    public function g(self, x: i32) -> i32 { return self.n + x; }
 }
 "#;
     let out = run_with(root, &[("m", child)]);
@@ -680,11 +677,11 @@ fn a_direct_call_checks_arity_and_argument_types() {
     let ds = diags(
         r#"
 struct Bar { n: i32;
-    pub fn of(n: i32) -> Self { return Self { n: n }; }
-    pub fn g(self, x: i32) -> i32 { return self.n + x; }
+    public function of(n: i32) -> Self { return Self { n: n }; }
+    public function g(self, x: i32) -> i32 { return self.n + x; }
 }
 
-offer fn main() {
+offer function main() {
     let b = Bar::of(1);
     let x = Bar::g(b);
     let y = Bar::g(b, "s");
@@ -711,11 +708,11 @@ fn a_generic_member_call_names_the_spelling() {
     let ds = diags(
         r#"
 struct Bar { n: i32;
-    pub fn of(n: i32) -> Self { return Self { n: n }; }
-    pub fn put<T>(self, v: T) -> i32 { self.n = self.n + 1; return self.n; }
+    public function of(n: i32) -> Self { return Self { n: n }; }
+    public function put<T>(self, v: T) -> i32 { self.n = self.n + 1; return self.n; }
 }
 
-offer fn main() {
+offer function main() {
     let b = Bar::of(0);
     let x = Bar::put(b, 1);
     let _ = x;
@@ -729,14 +726,14 @@ offer fn main() {
     );
 
     let lines = run(r#"
-use ink::{ Logger };
+import { Logger } from "ink";
 
 struct Bar { n: i32;
-    pub fn of(n: i32) -> Self { return Self { n: n }; }
-    pub fn put<T>(self, v: T) -> i32 { self.n = self.n + 1; return self.n; }
+    public function of(n: i32) -> Self { return Self { n: n }; }
+    public function put<T>(self, v: T) -> i32 { self.n = self.n + 1; return self.n; }
 }
 
-offer fn main() {
+offer function main() {
     let log = Logger::new("t");
     let b = Bar::of(0);
     let x = Bar::put<i32>(b, 7);
@@ -753,10 +750,10 @@ fn a_self_less_member_through_a_receiver_still_refuses() {
     let ds = diags(
         r#"
 struct Bar { n: i32;
-    pub fn mk(n: i32) -> Self { return Self { n: n }; }
+    public function mk(n: i32) -> Self { return Self { n: n }; }
 }
 
-offer fn main() {
+offer function main() {
     let b = Bar::mk(1);
     let y = b.mk(2);
     let _ = y;
@@ -778,11 +775,11 @@ fn a_method_read_names_the_value_spelling() {
     let ds = diags(
         r#"
 struct Bar { n: i32;
-    pub fn of(n: i32) -> Self { return Self { n: n }; }
-    pub fn g(self, x: i32) -> i32 { return self.n + x; }
+    public function of(n: i32) -> Self { return Self { n: n }; }
+    public function g(self, x: i32) -> i32 { return self.n + x; }
 }
 
-offer fn main() {
+offer function main() {
     let b = Bar::of(1);
     let y = b.g;
     let _ = y;
@@ -800,7 +797,7 @@ offer fn main() {
 fn a_builtin_head_names_the_builtin_type() {
     let ds = diags(
         r#"
-offer fn main() {
+offer function main() {
     let f = str::len;
 }
 "#,
@@ -817,10 +814,10 @@ fn an_interface_head_has_signatures_not_values() {
     let ds = diags(
         r#"
 interface Shape {
-    fn area(self) -> i32;
+    function area(self) -> i32;
 }
 
-offer fn main() {
+offer function main() {
     let f = Shape::area;
 }
 "#,
@@ -837,7 +834,7 @@ offer fn main() {
 fn an_unresolved_qualified_path_joins_with_colons() {
     let ds = diags(
         r#"
-offer fn main() {
+offer function main() {
     let f = Nope::thing;
 }
 "#,
@@ -853,16 +850,16 @@ offer fn main() {
 #[test]
 fn the_outer_grouping_parens_and_elided_params_bind() {
     let lines = run(r#"
-use ink::{ Logger };
+import { Logger } from "ink";
 
 struct Tally { n: i32;
-    pub fn of(n: i32) -> Self { return Self { n: n }; }
-    pub fn plus(self, k: i32) -> i32 { return self.n + k; }
+    public function of(n: i32) -> Self { return Self { n: n }; }
+    public function plus(self, k: i32) -> i32 { return self.n + k; }
 }
 
-offer fn main() {
+offer function main() {
     let log = Logger::new("t");
-    let f: (fn (Tally, i32) -> u64) = fn (t, n) -> u64 { return t.plus(n) as u64; };
+    let f: (function (Tally, i32) -> u64) = function (t, n) -> u64 { return t.plus(n) as u64; };
     let b = Tally::of(1);
     log.info(f"{f(b, 2)}");
 }

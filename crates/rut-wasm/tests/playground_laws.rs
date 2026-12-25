@@ -11,9 +11,9 @@
 use rut_wasm::RutEngine;
 
 const FUEL_DEMO: &str = r#"
-use ink::{Logger};
+import { Logger } from "ink";
 
-offer fn main() {
+offer function main() {
     let log = Logger::new("case");
     let i = 0;
     while (true) {
@@ -26,9 +26,9 @@ offer fn main() {
 "#;
 
 const HELLO: &str = r#"
-use ink::{Logger};
+import { Logger } from "ink";
 
-offer fn main() {
+offer function main() {
     let log = Logger::new("case");
     log.info("hello");
 }
@@ -186,11 +186,11 @@ fn fresh_run_supersedes_a_parked_frame_and_resets_output() {
 // the docs run buttons must answer the same `rut run` does ----
 
 const BOOK_JSON: &str = r#"
-use json::{ decode_json };
-use strbuild::{ StringBuilder };
-use ink::{ Logger };
+import { decode_json } from "json";
+import { StringBuilder } from "strbuild";
+import { Logger } from "ink";
 
-offer fn main() {
+offer function main() {
     let log = Logger::new("book");
     let (n, e) = decode_json<i64>("42");
     if (e == nil) {
@@ -221,10 +221,10 @@ fn the_book_lane_json_and_strbuild_mounts_resolve() {
 // so the countdown completes (a clock that never moves parks after
 // the first sleep and the lines after it never fire)
 const BOOK_ASYNC: &str = r#"
-use futures::{ launch_future, sleep };
-use ink::{ Logger };
+import { launch_future, sleep } from "futures";
+import { Logger } from "ink";
 
-async fn countdown(log: Logger, n: u32) {
+async function countdown(log: Logger, n: u32) {
     let i = n;
     while (i > 0) {
         log.info(f"t-{i}");
@@ -234,7 +234,7 @@ async fn countdown(log: Logger, n: u32) {
     log.info("lift-off");
 }
 
-offer fn main() {
+offer function main() {
     let log = Logger::new("countdown");
     launch_future(countdown(log, 3));
 }
@@ -270,11 +270,11 @@ fn the_book_lane_async_lane_drains_to_completion() {
 // same legs carry the session to idle. ----
 
 const NET_PARK: &str = r#"
-use http::{ HttpClient };
-use futures::{ launch_future };
-use ink::{ Logger };
+import { HttpClient } from "http";
+import { launch_future } from "futures";
+import { Logger } from "ink";
 
-async fn waiter(log: Logger, client: HttpClient) {
+async function waiter(log: Logger, client: HttpClient) {
     let (resp, err) = await client.get("park:the-completer-stays-pending").build().send();
     if (err != nil) {
         let why: str = err!.reason;
@@ -284,7 +284,7 @@ async fn waiter(log: Logger, client: HttpClient) {
     log.info(f"status={resp!.status()}");
 }
 
-offer fn main() {
+offer function main() {
     let log = Logger::new("net");
     launch_future(waiter(log, HttpClient::new()));
     log.info("launched");
@@ -296,11 +296,11 @@ offer fn main() {
 // waiter keeps waiting — the session lands in the NET park with
 // the fuel legs' lines accumulated
 const FUEL_THEN_NET: &str = r#"
-use http::{ HttpClient };
-use futures::{ launch_future };
-use ink::{ Logger };
+import { HttpClient } from "http";
+import { launch_future } from "futures";
+import { Logger } from "ink";
 
-async fn waiter(log: Logger, client: HttpClient) {
+async function waiter(log: Logger, client: HttpClient) {
     let (resp, err) = await client.get("park:the-completer-stays-pending").build().send();
     if (err != nil) {
         let why: str = err!.reason;
@@ -310,7 +310,7 @@ async fn waiter(log: Logger, client: HttpClient) {
     log.info(f"status={resp!.status()}");
 }
 
-offer fn main() {
+offer function main() {
     let log = Logger::new("net");
     launch_future(waiter(log, HttpClient::new()));
     let i = 0;
@@ -384,11 +384,11 @@ fn the_fuel_leg_can_land_in_net_waits_and_stays_parked() {
 // boot law names. ----
 
 const NET_PROBE: &str = r#"
-use http::{ HttpClient };
-use futures::{ launch_future };
-use ink::{ Logger };
+import { HttpClient } from "http";
+import { launch_future } from "futures";
+import { Logger } from "ink";
 
-async fn drain(log: Logger, client: HttpClient, url: str) {
+async function drain(log: Logger, client: HttpClient, url: str) {
     let (resp, err) = await client.get(url).build().send();
     if (err != nil) {
         log.info("drain: transport failed");
@@ -400,7 +400,7 @@ async fn drain(log: Logger, client: HttpClient, url: str) {
     log.info(f"drain: status={resp!.status()} bytes={body.len()}");
 }
 
-offer fn main() {
+offer function main() {
     let log = Logger::new("net");
     let client = HttpClient::new();
     launch_future(
@@ -484,20 +484,20 @@ fn the_manifest_lane_parses_at_the_door_and_stamps_the_main_pkg() {
 // phase-3 `crosses_boundary` arm, so each is the gap-closed pin). ----
 
 const SOFT_FAIL: &str = r#"
-offer fn main() -> (?str, str) {
+offer function main() -> (?str, str) {
     return (nil, "boom");
 }
 "#;
 
 const SOFT_OK: &str = r#"
-offer fn main() -> (?str, str) {
+offer function main() -> (?str, str) {
     return ("the value", "");
 }
 "#;
 
 const SOFT_PANIC: &str = r#"
-use builtin::{ panic };
-offer fn main() -> (?str, str) {
+import { panic } from "builtin";
+offer function main() -> (?str, str) {
     panic("wiring drift");
     return (nil, ""); // unreachable: the panic above is the loud answer
 }

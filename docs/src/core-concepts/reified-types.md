@@ -34,7 +34,7 @@ language-facing *surfaces* of reification:
 The reason rut can check everything cheaply is that the runtime type is
 always reachable:
 
-1. **The host boundary needs no coercion code.** A native fn declares
+1. **The host boundary needs no coercion code.** A native function declares
    `(Opaque, str, str) -> nil` once; the VM checks each argument's
    runtime type at the crossing. There is no bridge-side
    "re-parse-and-pray" layer, because a wrong-shaped call fails loudly

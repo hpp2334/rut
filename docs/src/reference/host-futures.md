@@ -1,22 +1,22 @@
 # The host futures bridge
 
-Native Rust code can back a rut async fn. The contract is one closure
+Native Rust code can back a rut async function. The contract is one closure
 per operation: spawn the work, hand out a **`Completer<T>`**, and settle
 it from anywhere. The engine weaves the future; the embedder never
 touches a frame.
 
-## Declaring a host async fn
+## Declaring a host async function
 
-In any package's source ([host fns](host-fns.md)):
+In any package's source ([host functions](host-fns.md)):
 
 ```rut
 /// fetch `url`; the answer is the response body
-pub host async fn fetch(url: str) -> bytes;
+export host async function fetch(url: str) -> bytes;
 ```
 
 Rules:
 
-- Concrete crossing signatures only — no generic host async fns;
+- Concrete crossing signatures only — no generic host async functions;
   parameter and answer types come from the crossing set
   ([the host boundary](../core-concepts/host-boundary.md)).
 - Arity 0–8.
@@ -30,7 +30,7 @@ Rules:
 
 ## `Completer<T>`
 
-The completion cell — the one helper a host async fn's body needs:
+The completion cell — the one helper a host async function's body needs:
 
 | Member | Thread | Meaning |
 |---|---|---|
@@ -98,25 +98,25 @@ anywhere); without it, cancellation is the documented best-effort law —
 the thread finishes, the late result is discarded.
 
 Rut side, the closure's own surface is invisible — callers see a
-normal async fn:
+normal async function:
 
 ```rut
-use builtin::{ encode_utf8 };
-use futures::{ launch_future, sleep };
+import { encode_utf8 } from "builtin";
+import { launch_future, sleep } from "futures";
 
-// `fetch` is the host's async fn (the mypkg::fetch row family above);
+// `fetch` is the host's async function (the mypkg::fetch row family above);
 // a stand-in body keeps the block runnable end to end:
-async fn fetch(path: str) -> bytes {
+async function fetch(path: str) -> bytes {
     await sleep(5);
     return encode_utf8("hostname");
 }
 
-async fn grab(path: str) -> bytes {
+async function grab(path: str) -> bytes {
     let body = await fetch(path);
     return body;
 }
 
-offer fn main() {
+offer function main() {
     launch_future(grab("/etc/hostname"));
 }
 ```
@@ -153,13 +153,13 @@ The virtual clock works here too: drive with finite fuel and
 
 The standard HTTP lane is a `register_async!` client: `http_send`
 (living in the package's `net/` mod), `http_body`, and
-`http_stream_next` (in `stream/`) are `pub host async fn` rows whose
+`http_stream_next` (in `stream/`) are `export host async function` rows whose
 bodies park `Completer`s answered from reqwest worker threads (or the
 fixture lane's virtual clock); the registrations spell the paths
 (`"net::http_send__start"` et al). Mount it with `rut/http`; the full
 walk-through is
 [the GitHub viewer example](../examples/06-github-viewer-cli.md).
 
-Plain `host fn` rows (synchronous, run to completion inside the
+Plain `host function` rows (synchronous, run to completion inside the
 crossing) are the other half of the boundary — see
 [embedding and native modules](embedding.md).

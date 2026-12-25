@@ -1,0 +1,39 @@
+// gen — the hermetic stand-in: a generic struct
+// with a few methods over the builtin `[T]`. In the source walk its text
+// splices into consumers as a dep unit — the world a std generic package
+// lives in.
+import { base_tag } from "base";
+
+export struct Box<T> {
+    items: [T];
+
+    public function new() -> Self {
+        let items: [T] = [];
+        return Self { items: items };
+    }
+
+    public function filled(v: T, n: i32) -> Self {
+        let items: [T] = [v; n];
+        return Self { items: items };
+    }
+
+    public function push(self, v: T) -> nil {
+        self.items.push(v);
+    }
+
+    public function first(self) -> T {
+        return self.items[0];
+    }
+
+    public function at(self, i: i32) -> T {
+        return self.items[i];
+    }
+
+    public function len(self) -> i32 {
+        return self.items.len();
+    }
+
+    public function gen_tag() -> str {
+        return base_tag();
+    }
+}

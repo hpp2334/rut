@@ -15,7 +15,7 @@ use rut_ir::Interner;
 
 #[test]
 fn the_leaf_layer_is_one_call_away_and_deterministic() {
-    let src = "fn main() -> nil {\n    let x = 1;\n}\n";
+    let src = "function main() -> nil {\n    let x = 1;\n}\n";
     let doc = parse_with_recover(src.to_string(), &mut Interner::new());
     let text = doc.text(doc.span());
     let (toks_a, diags, comments, _) = lex_normalized(text, true);
@@ -33,7 +33,7 @@ fn the_leaf_layer_is_one_call_away_and_deterministic() {
         .filter(|t| matches!(t.tok, Tok::Ident(_)))
         .map(|t| &text[t.span.lo as usize..t.span.hi as usize])
         .collect();
-    for want in ["fn", "main", "nil", "let", "x"] {
+    for want in ["function", "main", "nil", "let", "x"] {
         assert!(ident_spans.contains(&want), "{want}: {ident_spans:?}");
     }
 }
@@ -49,7 +49,7 @@ fn comments_collect_with_the_rustc_doc_convention() {
         "/**/                        // plain empty + trailing\n", // the
         "/*! inner block */\n",                                    // doc (inner)
         "/* plain block */\n",                                     // plain
-        "fn main() -> nil {\n}\n",
+        "function main() -> nil {\n}\n",
     );
     let doc = parse_with_recover(src.to_string(), &mut Interner::new());
     let text = doc.text(doc.span());
@@ -81,7 +81,7 @@ fn comments_collect_with_the_rustc_doc_convention() {
 #[test]
 fn trailing_spaces_trim_off_line_comment_spans_only() {
     let doc = parse_with_recover(
-        "// trailing spaces   \nfn main() -> nil {\n}\n/* keep  */\n".to_string(),
+        "// trailing spaces   \nfunction main() -> nil {\n}\n/* keep  */\n".to_string(),
         &mut Interner::new(),
     );
     let text = doc.text(doc.span());
@@ -103,7 +103,7 @@ fn trailing_spaces_trim_off_line_comment_spans_only() {
 fn fstring_hole_interiors_are_not_document_trivia() {
     // a comment inside an f-string hole is FStr TOKEN interior — the
     // bytes belong to the token, not to the document trivia table
-    let src = "fn main() -> nil {\n    let s = f\"{ x /* hole */ }\";\n}\n";
+    let src = "function main() -> nil {\n    let s = f\"{ x /* hole */ }\";\n}\n";
     let doc = parse_with_recover(src.to_string(), &mut Interner::new());
     let text = doc.text(doc.span());
     let (_, _, comments, _) = lex_normalized(text, true);
@@ -115,7 +115,7 @@ fn fstring_hole_interiors_are_not_document_trivia() {
 
 #[test]
 fn an_unterminated_block_comment_collects_and_diagnoses() {
-    let src = "fn main() -> nil {\n}\n/* never closed";
+    let src = "function main() -> nil {\n}\n/* never closed";
     let doc = parse_with_recover(src.to_string(), &mut Interner::new());
     let text = doc.text(doc.span());
     let (_, diags, comments, _) = lex_normalized(text, true);

@@ -9,7 +9,7 @@ use crate::pkg::state::Types;
 use rut_ir::Interner;
 
 impl PkgScope<'_> {
-    /// The crossing rule: what an `offer fn` signature may
+    /// The crossing rule: what an `offer function` signature may
     /// carry. Primitives, `str`, `nil`, `bytes` (the binary buffer),
     /// `?T` over crossable, anonymous tuples of crossable types — and
     /// `Opaque`, the host-held box: the ONE cell shape an embedder may
@@ -19,7 +19,7 @@ impl PkgScope<'_> {
         types.table().crosses_boundary(ty)
     }
 
-    /// Compile-time enforcement of the crossing rule on every `offer fn`
+    /// Compile-time enforcement of the crossing rule on every `offer function`
     ///: a bad surface is a source diagnostic with span and
     /// parameter name — never a runtime "cannot call" surprise.
     pub(crate) fn check_offers(
@@ -30,18 +30,19 @@ impl PkgScope<'_> {
         build: &mut Build,
     ) {
         // THE OFFER GATE (conservative on NAME, not count): the host
-        // calls offer fns BY NAME, so one program may spell many
+        // calls offer functions BY NAME, so one program may spell many
         // differently-named offers (the digest examples' dispatcher
-        // surface) — but a NAME spelled by two sibling modules'
+        // surface) — but a NAME spelled by two sibling files'
         // offers is ambiguous. Every second spelling of an offer
-        // NAME errors at its own span, citing the first's module.
+        // NAME errors at its own span, citing the first's file.
         // While the compile-key boundary holds, this gate is
-        // REDUNDANT with the conservative cross-module fn gate
-        // (collect's pass-2 fn arm): two sibling `offer fn main`s
-        // already produce that gate's "duplicate fn `main`" beside
-        // this one's "duplicate `offer fn` `main`". It becomes the
-        // sole refusal for the shape exactly when that boundary
-        // opens (the fn keys carry their module).
+        // REDUNDANT with the conservative cross-file function gate
+        // (collect's pass-2 function arm): two sibling `offer
+        // function main`s already produce that gate's "duplicate
+        // function `main`" beside this one's "duplicate `offer
+        // function` `main`". It becomes the sole refusal for the
+        // shape exactly when that boundary opens (the function keys
+        // carry their file).
         let mut seen: std::collections::HashMap<IdentId, (ModuleId, ModuleFileSpan)> =
             std::collections::HashMap::new();
         let offers: Vec<(rut_ir::Name, InFile<Handle<FnNode>>)> = self.offer_nodes_of().to_vec();
@@ -52,10 +53,10 @@ impl PkgScope<'_> {
                 Some((first_mod, _)) => build.err(
                     sp,
                     format!(
-                        "duplicate `offer fn` `{}` — the offer fn in module `{}` ({}) already spells it; the host calls offer fns by name",
+                        "duplicate `offer function` `{}` — the offer function in module `{}` ({}) already spells it; the host calls offer functions by name",
                         name.text,
                         self.modules().key(first_mod),
-                        self.modules().display(first_mod),
+                        self.modules().record(first_mod),
                     ),
                 ),
                 None => {
@@ -77,7 +78,7 @@ impl PkgScope<'_> {
                 build.err(
                     node.span(self.files()),
                     format!(
-                        "`offer fn {fname}` cannot be generic — the offered signature is one concrete shape"
+                        "`offer function {fname}` cannot be generic — the offered signature is one concrete shape"
                     ),
                 );
                 // the refusal poisons what it refuses: the body's
@@ -109,7 +110,7 @@ impl PkgScope<'_> {
                     build.err(
                         self.at_any(m, p.any()),
                         format!(
-                            "`offer fn {fname}`: parameter `{}` is `{}` — only primitives, `str`, `nil`, `bytes`, `?T` over those, anonymous tuples of crossable types, and `opaque` cross the host boundary",
+                            "`offer function {fname}`: parameter `{}` is `{}` — only primitives, `str`, `nil`, `bytes`, `?T` over those, anonymous tuples of crossable types, and `opaque` cross the host boundary",
                             self.spelling(m, pd.get(self.ast(m)).name),
                             types.name(ty)
                         ),
@@ -127,7 +128,7 @@ impl PkgScope<'_> {
                     build.err(
                         self.at_any(m, r.any()),
                         format!(
-                            "`offer fn {fname}` returns `{}` — only primitives, `str`, `nil`, `bytes`, `?T` over those, anonymous tuples of crossable types, and `opaque` cross the host boundary",
+                            "`offer function {fname}` returns `{}` — only primitives, `str`, `nil`, `bytes`, `?T` over those, anonymous tuples of crossable types, and `opaque` cross the host boundary",
                             types.name(ty)
                         ),
                     );

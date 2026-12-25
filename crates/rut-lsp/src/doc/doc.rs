@@ -14,7 +14,7 @@
 //! tree survives broken code — the queries answer on best effort),
 //! docs always (rut-ast grafts them at allocation — always on there
 //! too). ONE grammar for every document — the language has one parse,
-//! and `host fn` rows are ordinary declarations beside ordinary
+//! and `host function` rows are ordinary declarations beside ordinary
 //! source. `src` is the Doc's own normalized text (the artifact law:
 //! the tree carries no text) — every span indexes it.
 use std::cell::OnceCell;

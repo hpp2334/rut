@@ -259,7 +259,7 @@ fn main() {
             hosts.install_host_pkg(&ctx, rut_std::bench_cross::pkg());
         }
         // the string builder's bodies — same
-        // gate (a `use strbuild::` / `use json::` pulls it)
+        // gate (an `import { .. } from "strbuild"` pulls it)
         if ctx.is_mounted("strbuild") {
             hosts.install_host_pkg(&ctx, rut_std::strbuild::pkg());
         }

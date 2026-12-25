@@ -5,7 +5,7 @@
   // rut.lock, which the test renders beside this file). The comments
   // ride the JSONC front stage — the walk parses comments from the
   // same bytes the editor's validation schema describes. The app's
-  // root module is the default `src/mod.rut` (the entry key is
+  // root module is the default `src/index.rut` (the entry key is
   // repealed; no entry row needs spelling).
   "name": "app",
   "deps": {

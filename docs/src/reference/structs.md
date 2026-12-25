@@ -7,21 +7,21 @@ the only record declaration.
 ## Declaration
 
 A struct body declares its **fields first, then its methods**; a field
-after a method diagnoses. There is no `impl` block: `impl` is an ordinary
+after a method diagnoses. There is no `implement` block: `implement` is an ordinary
 identifier, not a grammar word (see
 [Interfaces and dispatch](interfaces.md)).
 
 ```rut
-use ink::{ Logger };
+import { Logger } from "ink";
 
 struct Rect {
-    pub w: f32;
-    pub h: f32;
+    public w: f32;
+    public h: f32;
 
-    pub fn area(self) -> f32 { return self.w * self.h; }
+    public function area(self) -> f32 { return self.w * self.h; }
 }
 
-offer fn main() {
+offer function main() {
     let log = Logger::new("t");
     let r = Rect { w: 3, h: 4 };
     log.info(f"area={r.area()}");
@@ -42,21 +42,20 @@ Fields carry the ordinary visibility dial (see
 
 | Form | Meaning |
 |---|---|
-| *(unannotated)* | module-private — visible in this module and its descendants; **the default** |
-| `pub` | public — visible anywhere the struct is |
-| `pub(pkg)` | visible everywhere inside this package |
-| `pub(super)` | visible to the parent module's subtree |
-| `const` | the **write gate** — not reassignable after construction; orthogonal to visibility, so `pub const` spells both (see [Const fields](#const-fields--the-write-gate)) |
+| *(unannotated)* | file-private — visible in the declaring file only; **the default** |
+| `public` | crosses with the type — visible anywhere the struct is |
+| `public(pkg)` | visible in every file of this package |
+| `const` | the **write gate** — not reassignable after construction; orthogonal to visibility, so `public const` spells both (see [Const fields](#const-fields--the-write-gate)) |
 
 A record is **open** when all its fields are visible at the site that
 builds a literal, and **sealed** there otherwise. The seal is field
 visibility — there is no second record kind and no type-kind flag:
 
-- Inside the declaring module every private field is visible, so
+- Inside the declaring file every private field is visible, so
   `Self { .. }` and module-internal construction keep working.
-- Another module of the same package sees `pub(pkg)` fields, not private
+- Another file of the same package sees `public(pkg)` fields, not private
   ones.
-- Across packages only `pub` fields are visible.
+- Across packages only `public` fields are visible.
 
 A sealed struct constructs through its struct methods; an open struct
 offers both the literal and any construction methods it declares.
@@ -80,13 +79,13 @@ offers both the literal and any construction methods it declares.
   `Name { x: x, y: y }`.
 
 ```rut
-use ink::{ Logger };
+import { Logger } from "ink";
 
-struct Point { pub x: i32; pub y: i32; }
-struct Style { pub color: u32 = 0xff00ff; pub width: f32 = 1; }
-struct Rect { pub min: Point; pub max: Point; }
+struct Point { public x: i32; public y: i32; }
+struct Style { public color: u32 = 0xff00ff; public width: f32 = 1; }
+struct Rect { public min: Point; public max: Point; }
 
-offer fn main() {
+offer function main() {
     let log = Logger::new("t");
     let q = Point { x: 9, y: 9 };
     let s = Style {};                     // the declared initializers fill the fields
@@ -132,11 +131,11 @@ which methods it declares. A struct whose fields are all visible at the
 site is open and needs no constructor at all.
 
 ```rut
-use ink::{ Logger };
+import { Logger } from "ink";
 
-struct Task { pub id: i32; pub title: str; pub done: bool }
+struct Task { public id: i32; public title: str; public done: bool }
 
-offer fn main() {
+offer function main() {
     let log = Logger::new("sh");
     let id = 7;
     let t = Task { id, title: "Eat an apple", done: false };  // `id` is `id: id`
@@ -161,19 +160,19 @@ write lane refuses, writes through stay legal (the binding law lives
 in [By-reference and nullable](by-reference-and-nullable.md)):
 
 ```rut
-use ink::{ Logger };
+import { Logger } from "ink";
 
 struct Counter {
-    pub const step: i32 = 1;   // the initializer is the one writer
-    pub hits: i32 = 0;         // ordinary mutable field
+    public const step: i32 = 1;   // the initializer is the one writer
+    public hits: i32 = 0;         // ordinary mutable field
 
-    pub fn bump(self) -> nil {
+    public function bump(self) -> nil {
         self.hits += self.step;   // legal: hits is written, step is READ
         // self.step += 1;        // REFUSED: cannot reassign `Counter.step` — a `const` field is not reassignable
     }
 }
 
-offer fn main() {
+offer function main() {
     let log = Logger::new("t");
     let c = Counter { };       // legal: the declared initializers fill both fields
     c.hits = 10;               // legal: hits is not const
@@ -209,9 +208,9 @@ writes THROUGH it stay legal, and only rebinding the field refuses:
 
 ```rut
 struct Log {
-    pub const lines: [str];    // the FIELD is const; the array is the payload
+    public const lines: [str];    // the FIELD is const; the array is the payload
 
-    pub fn add(self, s: str) -> nil {
+    public function add(self, s: str) -> nil {
         self.lines.push(s);    // legal: a write THROUGH the field, not a reassign of it
         // self.lines = [ ];   // REFUSED: the direct write lane
     }
@@ -223,14 +222,14 @@ visibility, so a foreign package's direct write refuses with the same
 message:
 
 ```rut
-// package A: pub struct Config { pub const retries: i32 = 3; }
+// package A: public struct Config { public const retries: i32 = 3; }
 // package B: cfg.retries = 5;   // REFUSED — the carried row answers, same message
 ```
 
 ## Methods
 
 - **The receiver is explicit.** An instance method spells its receiver
-  as the first parameter — `fn add(self, x: i32)` — and the body reads
+  as the first parameter — `function add(self, x: i32)` — and the body reads
   fields through `self`. A method that mutates just writes through
   `self`: mutation is the default, gated only by the caller's `const`
   opt-out (a `const` binding refuses its own reassignment, never the
@@ -247,21 +246,21 @@ message:
 - A member is also a value at `Type::member`; see
   [Functions, closures, and generics](functions-closures-generics.md#member-values).
 
-Methods take real visibility — `pub fn` exports cross-module, plain `fn`
+Methods take real visibility — `public function` exports with the type, plain `function`
 is module-private:
 
 ```rut
-use ink::{ Logger };
+import { Logger } from "ink";
 
 struct Counter {
-    pub n: i32;
+    public n: i32;
 
-    pub fn new() -> Self { return Self { n: 0 }; }
-    fn bump(self) -> Self { self.n += 1; return self; }
-    pub fn value(self) -> i32 { return self.n; }
+    public function new() -> Self { return Self { n: 0 }; }
+    function bump(self) -> Self { self.n += 1; return self; }
+    public function value(self) -> i32 { return self.n; }
 }
 
-offer fn main() {
+offer function main() {
     let log = Logger::new("t");
     let c = Counter::new().bump().bump();
     log.info(f"{c.value()}");
@@ -284,28 +283,28 @@ A struct method returning `Self` is the conventional constructor —
 syntax. A struct method can validate and refuse:
 
 ```rut
-use builtin::{ panic };
-use ink::{ Logger };
+import { panic } from "builtin";
+import { Logger } from "ink";
 
 struct Rect {
     w: f32;
     h: f32;
 
-    pub fn new(w: f32, h: f32) -> Self {   // construction VALIDATES — it is
+    public function new(w: f32, h: f32) -> Self {   // construction VALIDATES — it is
         if (w <= 0 || h <= 0) {            // just a function
             panic("Rect: negative extents");
         }
         return Self { w: w, h: h };
     }
 
-    pub fn from_square(s: f32) -> Self {   // named constructors are siblings
+    public function from_square(s: f32) -> Self {   // named constructors are siblings
         return Rect::new(s, s);
     }
 
-    pub fn area(self) -> f32 { return self.w * self.h; }
+    public function area(self) -> f32 { return self.w * self.h; }
 }
 
-offer fn main() {
+offer function main() {
     let log = Logger::new("t");
     let r = Rect::from_square(3);
     log.info(f"area={r.area()}");
@@ -325,25 +324,25 @@ area=9
 - **Sealed structs need a construction method; open records do not.**
   A struct with a field invisible at the site needs an explicit
   construction method that spells its fields — e.g.
-  `fn new(..) -> Self { return Self { field: value }; }` for outsiders
+  `function new(..) -> Self { return Self { field: value }; }` for outsiders
   to build it. An open record needs
   nothing: its literal is the construction surface, so `Style {}`
   already builds it.
 - **Try-construction returns the nullable**: a struct method
-  `fn parse(s: str) -> ?Version` answers `nil` on failure.
+  `function parse(s: str) -> ?Version` answers `nil` on failure.
 - **No parameter properties**: parameters are parameters — the
   `Self { field: name }` literal makes the param→field mapping explicit.
 - **`async` struct methods are not woven in this build** — they parse,
   and the checker refuses one wherever it reaches it, dead or called
   (a generic async method, or one in a generic struct nothing has
   instantiated, is simply never reached). Async points live in free
-  fns or `async { }` blocks inside sync methods
+  functions or `async { }` blocks inside sync methods
   ([async](async.md)); on that lane the checker's coverage is
-  narrower: a non-generic async fn whose parameters are not
+  narrower: a non-generic async function whose parameters are not
   interface-typed is type-checked even when nothing calls it; a
-  generic async fn is refused at its declaration instead, dead or
+  generic async function is refused at its declaration instead, dead or
   called — the weave refuses generics (v1 weaves only non-generic
-  async fns), so its body compiles nowhere; and one with an
+  async functions), so its body compiles nowhere; and one with an
   interface-typed parameter is the lane's only never-checked shape —
   its body compiles only at its call sites, where the parameter's
   concrete origin is known (a non-generic async method itself is
@@ -367,23 +366,23 @@ A struct constructs through its struct methods (`Point::new(..)`,
 name stays an error too: the construction surface is the method, never
 the name.
 
-- **The one-name law.** A free fn named `Point` and a struct `Point`
+- **The one-name law.** A free function named `Point` and a struct `Point`
   cannot both spell in one file: the one-name law refuses the second
   (`duplicate name ` + "`Point`" + ` — the struct already declares it in this file`).
-  No call form competes with a fn because there is no call form.
+  No call form competes with a function because there is no call form.
 - **Named constructors are the surface.** `new`, `from_square`, `parse`,
   `open`, `default` — every struct method keeps its place; the member
   call IS the construction (`Point::new(..)`), and its arity/visibility
   laws are the ordinary member call's.
 - **Try-construction returns the nullable**: a struct method
-  `fn parse(s: str) -> ?Version` answers `nil` on failure.
+  `function parse(s: str) -> ?Version` answers `nil` on failure.
 - **No parameter properties**: parameters are parameters — the
   `Self { field: name }` literal makes the param→field mapping explicit.
 
 ## The one-field wrapper
 
 A wrapper is an ordinary one-field struct: field `inner`, of the
-wrapped type, plus a struct-method constructor (`pub fn new(v: T) ->
+wrapped type, plus a struct-method constructor (`public function new(v: T) ->
 Self`) when construction is the published API — one shape grammar, one
 construction path:
 
@@ -391,8 +390,8 @@ construction path:
 struct JsonI64 {
     inner: i64;
 
-    pub fn new(v: i64) -> Self { return Self { inner: v }; }
-    pub fn encode(self, w: JsonWriter) -> nil { w.number(f"{self.inner}"); }
+    public function new(v: i64) -> Self { return Self { inner: v }; }
+    public function encode(self, w: JsonWriter) -> nil { w.number(f"{self.inner}"); }
 }
 struct JsonI32 { inner: i32; }    // where only the module builds it,
                                   // no constructor method is needed
@@ -401,8 +400,8 @@ dump(JsonI64::new(64));           // construct at the boundary
 ```
 
 - **The wrapped type is unrestricted** — primitives, composites,
-  tuples, fn types, another module's struct: `?i64`, `(i32, str)`,
-  `fn(i32) -> str` are all legal field types. The field is the **sole
+  tuples, function types, another module's struct: `?i64`, `(i32, str)`,
+  `function(i32) -> str` are all legal field types. The field is the **sole
   member home** for the wrapped value — that is the point. A wrapper is
   how a primitive or a third-party type gains a capability satisfaction
   can't reach: declare the wrapper, spell the methods in its body,
@@ -421,11 +420,11 @@ dump(JsonI64::new(64));           // construct at the boundary
   the argument's shape (`JsonArr<JsonI64>::new(a)` — spell ALL binders
   or none; `let w: DebugWrap<i32> = DebugWrap::new(9)` takes them from
   the annotation). An undetermined binder refuses with the
-  annotate-the-binding diagnostic, exactly like a generic fn call.
+  annotate-the-binding diagnostic, exactly like a generic function call.
 - **The third-party adapter** (the orphan case, dissolved):
   `struct TheirJson { inner: TheirType; }` plus a body `encode` hands
   THEIR type the capability — consumers manufacture `TheirJson::new(x)`
-  from their own modules; the `pub` method crosses on the struct's
+  from other files; the `public` method crosses on the struct's
   export row like the struct itself does.
 
 At runtime the construction builds a real cell: the wrapper is a value
@@ -439,11 +438,11 @@ assignment, argument passing, and returning share the cell, and a
 mutation through any alias is visible through all of them.
 
 ```rut
-use ink::{ Logger };
+import { Logger } from "ink";
 
-struct Point { pub x: i32; pub y: i32; }
+struct Point { public x: i32; public y: i32; }
 
-offer fn main() {
+offer function main() {
     let log = Logger::new("t");
     let p = Point { x: 1, y: 2 };
     let q = p;                       // SHARE: q and p name one cell (O(1))
@@ -463,8 +462,8 @@ refusing only the binding's own reassignment, never the write-through,
 and a `const` field refuses its own reassignment the same way (see
 [Const fields](#const-fields--the-write-gate)).
 Parameters are
-mutable like any `let`: `fn nudge(pt: Point)` may write the caller's
-point; `fn length(pt: Point) -> f64` promises not to, and returns a
+mutable like any `let`: `function nudge(pt: Point)` may write the caller's
+point; `function length(pt: Point) -> f64` promises not to, and returns a
 fresh record instead.
 
 `==` on two record values is a **compile error** — a record has no
@@ -493,13 +492,13 @@ fields and elements are pointer-sized handle slots.
   `Name { x: x, y: y }`.
 
 ```rut
-use ink::{ Logger };
+import { Logger } from "ink";
 
 struct Point { x: i32; y: i32; }
 struct Style { color: u32 = 0xff00ff; width: f32 = 1; }
 struct Rect { min: Point; max: Point; }
 
-offer fn main() {
+offer function main() {
     let log = Logger::new("t");
     let q = Point { x: 9, y: 9 };
     let s = Style {};                     // the declared initializers fill the fields
@@ -513,11 +512,11 @@ offer fn main() {
 ```
 
 ```rut
-use ink::{ Logger };
+import { Logger } from "ink";
 
 struct Task { id: i32; title: str; done: bool }
 
-offer fn main() {
+offer function main() {
     let log = Logger::new("sh");
     let id = 7;
     let t = Task { id, title: "Eat an apple", done: false };  // `id` is `id: id`
@@ -533,50 +532,51 @@ offer fn main() {
 
 A struct is an open data record: field visibility in a struct body is
 a compile error (privacy needs construction control, which is the
-struct's job — see [Classes and constructors](classes.md)). Structs
+struct's job — [construction through struct
+methods](#construction-through-struct-methods)). Structs
 also have no `static` members.
 
 ## Methods live in the type body
 
 A struct body declares its **fields first, then its methods**; a field
 after a method diagnoses. A method is an ordinary body member —
-`[disposal]? [pub]? [async]? fn ..` — and the body is its one home. A
-struct names its contracts on its own head (`struct Point impl
-Shape`), never in an `impl I for T` block (see
+`[disposal]? [public]? [async]? function ..` — and the body is its one home. A
+struct names its contracts on its own head (`struct Point implement
+Shape`), never in a separate `implement I for T` form (see
 [Interfaces and dispatch](interfaces.md)):
 
 ```rut
-pub interface Hashable {
-    fn hash(self) -> u64;
-    fn eq(self, other: Self) -> bool;
+export interface Hashable {
+    function hash(self) -> u64;
+    function eq(self, other: Self) -> bool;
 }
 
-struct Point impl Hashable {
+struct Point implement Hashable {
     x: f32;
     y: f32;
 
-    pub fn hash(self) -> u64 { .. }              // body members
-    pub fn eq(self, other: Point) -> bool { .. } // the proof reads these
+    public function hash(self) -> u64 { .. }              // body members
+    public function eq(self, other: Point) -> bool { .. } // the proof reads these
 }
 ```
 
-Methods carry real visibility — the struct rule: `pub fn` exports
-cross-module, plain `fn` is module-private. `Self` spells the struct,
+Methods carry real visibility — the struct rule: `public function` exports
+with the type, plain `function` stays private to the file. `Self` spells the struct,
 in signatures (`-> Self`) and the literal (`Self { x: 1, y: 2 }`)
 alike:
 
 ```rut
-use ink::{ Logger };
+import { Logger } from "ink";
 
 struct Counter {
     n: i32;
 
-    pub fn new() -> Self { return Self { n: 0 }; }
-    fn bump(self) -> Self { self.n += 1; return self; }
-    fn value(self) -> i32 { return self.n; }
+    public function new() -> Self { return Self { n: 0 }; }
+    function bump(self) -> Self { self.n += 1; return self; }
+    function value(self) -> i32 { return self.n; }
 }
 
-offer fn main() {
+offer function main() {
     let log = Logger::new("t");
     let c = Counter::new().bump().bump();
     log.info(f"{c.value()}");
@@ -594,7 +594,7 @@ Limits, exhaustively:
 
 - **fields are always public** — no field-visibility dial (privacy
   needs construction control, which is the struct's job — see
-  [Classes and constructors](classes.md));
+  [construction through struct methods](#construction-through-struct-methods));
 - **construction is the literal** — `Point { x: 1, y: 2 }` everywhere
   (open literal vs struct-method-gated *is* the struct/struct
   distinction).

@@ -9,7 +9,7 @@
 //! { "name": "calc" }
 //! ```
 //!
-//! The root module is `src/mod.rut` under the package — there is no
+//! The root module is `src/index.rut` under the package — there is no
 //! `type` key, no `entry` key, no `.d.rut` surface: ONE package kind,
 //! and any module of any package may declare `host fn` rows beside
 //! ordinary source. The retired `type` and `entry` keys refuse loudly

@@ -11,15 +11,18 @@ use rut_driver::bundle::Spec;
 use rut_driver::{BundleBuilder, Session};
 use std::collections::BTreeMap;
 
-const APP: &str = "use util::{twice};\n\noffer fn go() -> i64 {\n    return twice(21);\n}\n";
-const UTIL: &str = "pub fn twice(v: i64) -> i64 {\n    return v * 2;\n}\n";
+const APP: &str =
+    "import { twice } from \"util\";\n\noffer function go() -> i64 {\n    return twice(21);\n}\n";
+const UTIL: &str = "export function twice(v: i64) -> i64 {\n    return v * 2;\n}\n";
 
 #[test]
 fn a_bare_module_composes_and_compiles() {
     // the bare single-module world: `BundleBuilder::module` is the
     // whole program, its name the root — the core prelude auto-rides
     let compiled = Session::builder()
-        .bundle(BundleBuilder::module("app", "offer fn go() -> i64 { return 6 * 7; }\n").build())
+        .bundle(
+            BundleBuilder::module("app", "offer function go() -> i64 { return 6 * 7; }\n").build(),
+        )
         .build()
         .compile()
         .expect("the bare world composes");
@@ -121,34 +124,33 @@ fn hand_built_path_descriptor_spellings_share_one_key() {
 
 #[test]
 fn hand_built_child_records_name_the_same_child_file() {
-    // canonical riding set (A1): a bare directory-form `mod.rut` child
-    // record rides at `src/<mod path>/mod.rut`, the record the archive
+    // canonical riding set (A1): a bare directory-form `index.rut` child
+    // record rides at `src/<mod path>/index.rut`, the record the archive
     // and directory lanes carry
-    let child = |file: &str| {
+    let child = |key: &str, file: &str| {
         BTreeMap::from([(
-            "store".to_string(),
+            key.to_string(),
             rut_compiler::ModuleSource {
-                path: "store".to_string(),
-                vis: rut_ast::Vis::Pub,
-                text: "pub fn x() -> i64 { return 1; }\n".to_string(),
+                text: "export function x() -> i64 { return 1; }\n".to_string(),
                 file: file.to_string(),
             },
         )])
     };
     let qualified = rut_driver::Pkg::builder("app", APP)
-        .children(child("store/mod.rut"))
+        .children(child("store/index.rut", "store/index.rut"))
         .build();
-    let bare = rut_driver::Pkg::builder("app", APP)
-        .children(child("mod.rut"))
+    let keyed_alias = rut_driver::Pkg::builder("app", APP)
+        .children(child("alias", "store/index.rut"))
         .build();
-    assert_eq!(qualified.spec(), bare.spec());
+    assert_eq!(qualified.spec(), keyed_alias.spec());
 }
 
 #[test]
 fn a_host_row_pkg_composes_and_answers_the_demand_side() {
     // a host row rides any pkg's source: the compose door takes the
     // text, the demand side derives the row from it
-    let program = BundleBuilder::module("host", "pub host fn ping(x: i32) -> i32;\n").build();
+    let program =
+        BundleBuilder::module("host", "export host function ping(x: i32) -> i32;\n").build();
     let expected = program.expected_host_fns();
     assert_eq!(
         expected.len(),
@@ -168,8 +170,8 @@ fn a_parsed_bundle_answers_the_program_reads_and_the_demand_side() {
     std::fs::create_dir_all(dir.join("src")).unwrap();
     std::fs::write(dir.join("rut.jsonc"), r#"{"name": "host"}"#).unwrap();
     std::fs::write(
-        dir.join("src/mod.rut"),
-        "pub host fn ping(x: i32) -> i32;\n",
+        dir.join("src/index.rut"),
+        "export host function ping(x: i32) -> i32;\n",
     )
     .unwrap();
     let bytes = pack_zip(&dir, &empty()).expect("pack the pkg");
@@ -179,7 +181,7 @@ fn a_parsed_bundle_answers_the_program_reads_and_the_demand_side() {
     assert_eq!(program.pkgs()[0].name(), "host");
     assert_eq!(
         program.pkgs()[0].src(),
-        "pub host fn ping(x: i32) -> i32;\n"
+        "export host function ping(x: i32) -> i32;\n"
     );
     let expected = program.expected_host_fns();
     assert_eq!(
@@ -202,8 +204,8 @@ fn the_run_chain_compiles_a_parsed_program() {
     std::fs::create_dir_all(dir.join("src")).unwrap();
     std::fs::write(dir.join("rut.jsonc"), r#"{"name": "app"}"#).unwrap();
     std::fs::write(
-        dir.join("src/mod.rut"),
-        "offer fn go() -> i64 { return 42; }\n",
+        dir.join("src/index.rut"),
+        "offer function go() -> i64 { return 42; }\n",
     )
     .unwrap();
     let bytes = pack_zip(&dir, &empty()).expect("pack the app");

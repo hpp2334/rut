@@ -1,4 +1,4 @@
-// fasta.js — the JS twin of fasta/src/mod.rut.
+// fasta.js — the JS twin of fasta/src/index.rut.
 function fasta(n) {
   const parts = [];
   const letters = "ACGT";

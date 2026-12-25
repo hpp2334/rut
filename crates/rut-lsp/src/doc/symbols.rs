@@ -3,7 +3,6 @@
 
 use rut_ast::lexer::span::Span;
 use rut_ast::{Doc, EnumMemberNode, FieldDeclNode, FieldRef, ItemRef, MethodDeclNode, MethodRef};
-
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum SymKind {
     Function,
@@ -86,7 +85,7 @@ fn item_symbol(doc: &Doc, item: ItemRef) -> Option<Symbol> {
     match item {
         ItemRef::Fn(h) => {
             let d = h.get(ast);
-            // the crossing `host fn` row rides this arm too — one node
+            // the crossing `host function` row rides this arm too — one node
             // per kind
             Some(sym(
                 doc.text(d.name.span),
@@ -95,30 +94,18 @@ fn item_symbol(doc: &Doc, item: ItemRef) -> Option<Symbol> {
                 vec![],
             ))
         }
-        // `use pkg::A::B::{C, D};` — an import is a document symbol: a
-        // module-shaped outline entry named for the package (path[0]).
-        // Matters for multi-lib bases: a base file can be the
-        // law header + the use set alone, and an outline that ignored
-        // imports would show it empty. The FULL path rides the item
-        // for classification.
-        ItemRef::Use(h) => {
+        // `import { A, B } from "…";` — an import edge is ONE document
+        // symbol: a module-shaped outline entry named for its
+        // SPECIFIER. Matters for multi-lib bases: a base file can be
+        // the law header + the import set alone, and an outline that
+        // ignored imports would show it empty. The specifier literal
+        // rides the item for classification.
+        ItemRef::Import(h) => {
             let d = h.get(ast);
             Some(sym(
-                doc.text(d.path[0].span),
+                &d.spec.text,
                 SymKind::Module,
-                Some(d.name_span),
-                vec![],
-            ))
-        }
-        // `pub? mod NAME;` — a file-module declaration: a namespace
-        // outline entry (the closest existing kind; the body lives in
-        // the mounted file)
-        ItemRef::ModDecl(h) => {
-            let d = h.get(ast);
-            Some(sym(
-                doc.text(d.name.span),
-                SymKind::Module,
-                Some(d.name.span),
+                Some(d.spec.span),
                 vec![],
             ))
         }

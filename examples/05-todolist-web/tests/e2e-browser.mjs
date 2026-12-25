@@ -58,10 +58,10 @@ const WASM = path.join(ROOT, "target", "wasm32-unknown-unknown", "release", "tod
 // two-package law retired the single app.rut this file used to read,
 // the multi-lib splice the phase before that
 const BIZ_TREE = {
-  "": "rut/biz/src/mod.rut",
-  domain: "rut/biz/src/domain/mod.rut",
-  world: "rut/biz/src/world/mod.rut",
-  app: "rut/biz/src/app/mod.rut",
+  "": "rut/biz/src/index.rut",
+  domain: "rut/biz/src/domain/index.rut",
+  world: "rut/biz/src/world/index.rut",
+  app: "rut/biz/src/app/index.rut",
 };
 const APP_ROWS = JSON.stringify(
   Object.fromEntries(

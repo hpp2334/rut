@@ -50,7 +50,7 @@ fn put_entry_roundtrips_and_vouches() {
     let artifact = b"the-pinned-zip-bytes";
     let entries = tree(&[
         ("rut.jsonc", br#"{"name": "ink"}"#),
-        ("src/mod.rut", b"pub fn dot()\n"),
+        ("src/index.rut", b"export function dot()\n"),
     ]);
 
     let meta = depot.put("ink", ZIP_URL, artifact, &entries).expect("put");
@@ -100,7 +100,7 @@ fn the_entry_answers_its_origin_key() {
             "ink",
             ZIP_URL,
             b"ink-bytes",
-            &tree(&[("src/mod.rut", b"pub fn dot()\n")]),
+            &tree(&[("src/index.rut", b"export function dot()\n")]),
         )
         .expect("put");
     let entry = depot
@@ -136,7 +136,7 @@ fn a_wrong_sha_misses() {
             "ink",
             ZIP_URL,
             b"bytes",
-            &tree(&[("src/mod.rut", b"pub fn dot()\n")]),
+            &tree(&[("src/index.rut", b"export function dot()\n")]),
         )
         .expect("put");
 
@@ -164,7 +164,7 @@ fn remove_evicts_exactly_one_entry() {
                 "ink",
                 ZIP_URL,
                 b"ink-bytes",
-                &tree(&[("src/mod.rut", b"pub fn dot()\n")]),
+                &tree(&[("src/index.rut", b"export function dot()\n")]),
             )
             .expect("put");
         let second = depot
@@ -172,7 +172,7 @@ fn remove_evicts_exactly_one_entry() {
                 "gen",
                 ZIP_URL,
                 b"gen-bytes",
-                &tree(&[("src/mod.rut", b"pub fn dot()\n")]),
+                &tree(&[("src/index.rut", b"export function dot()\n")]),
             )
             .expect("put");
         let first_sha = first.sha256().to_string();
@@ -204,10 +204,10 @@ fn remove_evicts_exactly_one_entry() {
     );
     assert_eq!(
         fs.file(&format!(
-            "/store-home/deps/{}/unpack/src/mod.rut",
+            "/store-home/deps/{}/unpack/src/index.rut",
             store_dir("gen", &second_sha)
         )),
-        Some(b"pub fn dot()\n".as_slice()),
+        Some(b"export function dot()\n".as_slice()),
         "the neighbor's tree rides"
     );
 }
@@ -225,7 +225,7 @@ fn the_layout_lands_where_the_law_spells() {
                 "ink",
                 ZIP_URL,
                 b"ink-bytes",
-                &tree(&[("src/mod.rut", b"pub fn dot()\n")]),
+                &tree(&[("src/index.rut", b"export function dot()\n")]),
             )
             .expect("put");
         ink_dir = format!("{home}/deps/{}", store_dir("ink", meta.sha256()));
@@ -238,7 +238,7 @@ fn the_layout_lands_where_the_law_spells() {
                 "gen",
                 ZIP_URL,
                 b"p",
-                &tree(&[("src/mod.rut", b"pub fn dot()\n")]),
+                &tree(&[("src/index.rut", b"export function dot()\n")]),
             )
             .expect("put");
         gen_addr = format!("{home}/deps/{}@{}", "gen", &upper.sha256()[..16]);
@@ -251,10 +251,10 @@ fn the_layout_lands_where_the_law_spells() {
     let mut want = vec![
         format!("{ink_dir}/artifact.zip"),
         format!("{ink_dir}/meta.json"),
-        format!("{ink_dir}/unpack/src/mod.rut"),
+        format!("{ink_dir}/unpack/src/index.rut"),
         format!("{gen_addr}/artifact.zip"),
         format!("{gen_addr}/meta.json"),
-        format!("{gen_addr}/unpack/src/mod.rut"),
+        format!("{gen_addr}/unpack/src/index.rut"),
     ];
     want.sort();
     assert_eq!(laid, want, "the layout");
@@ -283,7 +283,7 @@ fn the_meta_renders_today_bytes_exactly() {
             "ink",
             ZIP_URL,
             b"the-bytes",
-            &tree(&[("src/mod.rut", b"pub fn dot()\n")]),
+            &tree(&[("src/index.rut", b"export function dot()\n")]),
         )
         .expect("put");
     let laid = fs
@@ -355,7 +355,7 @@ fn a_garbage_tree_refuses_before_anything_lands() {
             "ink",
             ZIP_URL,
             b"bytes",
-            &tree(&[("../escape/mod.rut", b"pub fn dot()\n")]),
+            &tree(&[("../escape/index.rut", b"export function dot()\n")]),
         );
         assert!(bad.is_err(), "{bad:?}");
     }
@@ -374,7 +374,7 @@ fn a_garbage_tree_refuses_before_anything_lands() {
                 "ink",
                 ZIP_URL,
                 b"bytes",
-                &tree(&[("src/mod.rut", b"pub fn dot()\n")]),
+                &tree(&[("src/index.rut", b"export function dot()\n")]),
             )
             .expect("the clean put");
     }
@@ -412,7 +412,7 @@ fn a_corrupted_dir_self_heals_at_the_same_address() {
     let artifact = b"the-pinned-zip-bytes";
     let entries = tree(&[
         ("rut.jsonc", br#"{"name": "ink"}"#),
-        ("src/mod.rut", b"pub fn dot()\n"),
+        ("src/index.rut", b"export function dot()\n"),
     ]);
     let meta;
     let dir;

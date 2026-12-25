@@ -31,7 +31,7 @@ const RETIRED: [&str; 3] = ["check", "lir", "compile"];
 /// The stage tree directly under `src/pkg/`: the pipeline's files
 /// and its five sub-directories. Adding a stage file is a law
 /// change: it adds a row here. (`uses.rs` moved to its producer —
-/// the graph's `graph/uses.rs` — with the records it carries; the
+/// the graph's `graph/imports.rs` — with the records it carries; the
 /// bind half of the old `imports.rs` is `bind.rs`, the roots'
 /// admission predicates are `roots.rs`, and `scope.rs` is the
 /// package's name world. `sink.rs` is the program's code — the
@@ -329,7 +329,7 @@ const ROOT_ITEMS_FILES: [&str; 2] = ["session/files.rs", "mods/edges.rs"];
 /// (`export_text`, `leaf_text`), the dep tables that rode the
 /// dependency's rows (`DepDecls`), and the walk's own collection memo
 /// (`DepRows`).
-const RETIRED_SPELLINGS: [&str; 38] = [
+const RETIRED_SPELLINGS: [&str; 73] = [
     "DeclRow",
     "DeclKind",
     "decl_rows",
@@ -368,6 +368,44 @@ const RETIRED_SPELLINGS: [&str; 38] = [
     concat!("template", "_end_fid"),
     concat!("template", "_stubs"),
     "same_template_row",
+    // the file-is-the-module flip (L14): the grammar's retired nodes
+    // and frames, the tree's edge doors, the ambient dep-name root,
+    // and the use-spelled scope doors
+    "UseNode",
+    "ModDecl",
+    "ModDecls",
+    "resolve_use",
+    "own_use_head",
+    "resolve_uses",
+    "UseIndex",
+    "UseLeaf",
+    "UseTarget",
+    "UseSite",
+    "walk_pub",
+    "check_modules",
+    "set_children",
+    "add_child",
+    "own_use_target",
+    "own_uses",
+    "used_pkg_head",
+    "resolve_mod_head",
+    "walk_mod_path",
+    "head_ids",
+    "reexport_site",
+    "pub_uses_from",
+    "own_pub_uses",
+    "dep_head",
+    "is_qualified",
+    "binds_under",
+    "set_use_rows",
+    "mod_edges_of",
+    "child_probes",
+    "child_dir",
+    "display_path",
+    "index_mod_at",
+    "pub_scope",
+    "classify_pub",
+    "PubFrame",
 ];
 
 /// Retired prose phrases (not identifiers): no `.rs` under `src` may
@@ -402,8 +440,6 @@ fn the_retired_directories_name_nothing() {
             "crate::check",
             "crate::lir",
             "crate::compile",
-            "mod check;",
-            "mod lir;",
             "UnitCompiler",
             "compile_units",
             "struct Unit {",

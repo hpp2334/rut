@@ -16,15 +16,12 @@
 //!   in the file whose `use` bound it — and a dep export no `use`
 //!   names spells the not-bound hint, not a plain unknown-name.
 
-use rut_ast::Vis;
 use rut_vm::interp::Vm;
 
-fn mod_source(path: &str, vis: Vis, text: &str) -> rut_compiler::ModuleSource {
+fn mod_source(file: &str, text: &str) -> rut_compiler::ModuleSource {
     rut_compiler::ModuleSource {
-        path: path.to_string(),
-        vis,
         text: text.to_string(),
-        file: format!("{path}/mod.rut"),
+        file: file.to_string(),
     }
 }
 
@@ -42,15 +39,15 @@ fn graph_of(c: Result<rut_driver::Compiled, rut_driver::RunError>) -> rut_compil
 }
 
 /// One dependency package in the hand world: `(name, root source, its
-/// `(path, vis, text)` module children)`.
-type DepPkg<'a> = (&'a str, &'a str, Vec<(&'a str, Vis, &'a str)>);
+/// `(record, text)` module children)`.
+type DepPkg<'a> = (&'a str, &'a str, Vec<(&'a str, &'a str)>);
 
 /// A two-package world compiled at the consumer: `app_children` are
 /// the consumer's own module rows, `deps` spell its manifest rows,
 /// `extra` the dependency packages.
 fn compile_app(
     app_src: &str,
-    app_children: Vec<(&str, Vis, &str)>,
+    app_children: Vec<(&str, &str)>,
     deps: &[&str],
     extra: &[DepPkg<'_>],
 ) -> rut_compiler::GraphOutput {
@@ -61,8 +58,8 @@ fn compile_app(
     let mut program = rut_driver::Bundle::builder();
     for (name, root, children) in extra {
         let mut rows = std::collections::BTreeMap::new();
-        for (path, vis, text) in children {
-            rows.insert(path.to_string(), mod_source(path, *vis, text));
+        for (file, text) in children {
+            rows.insert(file.to_string(), mod_source(file, text));
         }
         let own_heads: Vec<&str> = heads.iter().copied().filter(|h| *h != *name).collect();
         program = program.pkg(
@@ -73,8 +70,8 @@ fn compile_app(
         );
     }
     let mut app_rows = std::collections::BTreeMap::new();
-    for (path, vis, text) in app_children {
-        app_rows.insert(path.to_string(), mod_source(path, vis, text));
+    for (file, text) in app_children {
+        app_rows.insert(file.to_string(), mod_source(file, text));
     }
     program = program.pkg(
         rut_driver::Pkg::builder("app", app_src)
@@ -109,16 +106,13 @@ fn run_offer<R: rut_vm::interp::Ret>(prog: rut_ir::program::Program, offer: &str
 #[test]
 fn a_qualified_generic_call_binds_at_bind() {
     let out = compile_app(
-        "use calc::{ math };\n\noffer fn main() -> i32 {\n    let x = math::id<i32>(41);\n    return x + 1;\n}\n",
+        "import { math } from \"calc\";\n\noffer function main() -> i32 {\n    let x = math::id<i32>(41);\n    return x + 1;\n}\n",
         vec![],
         &["calc"],
         &[(
             "calc",
-            "pub mod math;\n",
-            vec![(
-                "math",
-                rut_ast::Vis::Pub,
-                "pub fn id<T>(x: T) -> T {\n    return x;\n}\n",
+            "export * as math from \"./math\";\n",
+            vec![("math.rut", "export function id<T>(x: T) -> T {\n    return x;\n}\n",
             )],
         )],
     );
@@ -153,18 +147,15 @@ fn a_qualified_generic_call_binds_at_bind() {
 #[test]
 fn a_local_shadows_a_module_const_and_the_order_is_the_levels() {
     let out = compile_app(
-        "const V: f64 = 20.0;\n\noffer fn main() -> f64 {\n    return probe::api::read() * 100.0f64 + read_const() * 10.0f64 + local();\n}\n\nfn read_const() -> f64 {\n    return V;\n}\n\nfn local() -> f64 {\n    let V = 3.0f64;\n    return V;\n}\n",
+        "import * as probe from \"probe\";\nconst V: f64 = 20.0;\n\noffer function main() -> f64 {\n    return probe::api::read() * 100.0f64 + read_const() * 10.0f64 + local();\n}\n\nfunction read_const() -> f64 {\n    return V;\n}\n\nfunction local() -> f64 {\n    let V = 3.0f64;\n    return V;\n}\n",
         vec![],
         &["units", "probe"],
         &[
-            ("units", "pub const V: f64 = 7.0;\npub const W: f64 = 9.0;\n", vec![]),
+            ("units", "export const V: f64 = 7.0;\nexport const W: f64 = 9.0;\n", vec![]),
             (
                 "probe",
-                "pub mod api;\n",
-                vec![(
-                    "api",
-                    Vis::Pub,
-                    "use units::{ V };\n\npub fn read() -> f64 {\n    return V;\n}\n",
+                "export * as api from \"./api\";\n",
+                vec![("api.rut", "import { V } from \"units\";\n\nexport function read() -> f64 {\n    return V;\n}\n",
                 )],
             ),
         ],
@@ -184,19 +175,19 @@ fn a_local_shadows_a_module_const_and_the_order_is_the_levels() {
 #[test]
 fn a_dep_export_without_a_use_names_the_fix() {
     let out = compile_app(
-        "use units::{ V };\n\noffer fn main() -> f64 {\n    return V + W;\n}\n",
+        "import { V } from \"units\";\n\noffer function main() -> f64 {\n    return V + W;\n}\n",
         vec![],
         &["units"],
         &[(
             "units",
-            "pub const V: f64 = 7.0;\npub const W: f64 = 9.0;\n",
+            "export const V: f64 = 7.0;\nexport const W: f64 = 9.0;\n",
             vec![],
         )],
     );
     let msgs = out.diags.iter().map(|d| d.msg.clone()).collect::<Vec<_>>();
     assert!(
         msgs.iter()
-            .any(|m| m.contains("`W` is not bound — no `use` statement names it")),
+            .any(|m| m.contains("`W` is not bound — no `import` names it")),
         "the not-bound hint names the fix: {msgs:?}"
     );
     // the use-bound const itself answers

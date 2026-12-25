@@ -44,9 +44,9 @@ fn compiles_clean(src: &str, man: Option<&str>) -> bool {
 }
 
 const INK_JSON_SRC: &str = r#"
-use ink::{ Logger };
-use strbuild::{ StringBuilder };
-offer fn main() -> nil {
+import { Logger } from "ink";
+import { StringBuilder } from "strbuild";
+offer function main() -> nil {
     let log = Logger::new("envelope");
     let b = StringBuilder::new();
     b.append("envelope");

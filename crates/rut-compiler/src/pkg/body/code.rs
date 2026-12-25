@@ -219,7 +219,7 @@ impl<'a, 'b, 'r> FnCompiler<'a, 'b, 'r> {
 
     /// Move a value into `dst` under the sharing law: every
     /// cell type binds a reference (MovRef — retain new, release old);
-    /// primitives and `fn` values copy their immediate slot (Mov).
+    /// primitives and `function` values copy their immediate slot (Mov).
     /// Binding is O(1) for records, arrays, `str`, `?T` — a share, never
     /// a copy.
     pub(super) fn mov_slot(&mut self, dst: u16, src: u16, ty: TypeId, sp_lo: ModuleFileSpan) {

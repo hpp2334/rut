@@ -14,12 +14,13 @@
  * highlight.js language definition for rut — pure data, zero dependencies.
  *
  * Derived from the compiler's own tables (the code is the truth):
- *   - keywords:  `crates/rut-ast/src/parser/mod.rs` `RESERVED_KW`, plus the
- *     contextual words the parser matches by token text: `offer`,
- *     `host` (a host-package row), `primitive` (core's boot item),
- *     `mod` (the module introducer, item.rs — symmetric with `type`),
- *     `break`/`continue` (stmt.rs), `self`/`Self` (expr.rs, item.rs),
- *     `super` (frame.rs), `as` (casts), `type` (the alias introducer).
+ *   - keywords:  `crates/rut-ast/src/parser/mod.rs` `RESERVED_KW` — the
+ *     one canonical reserved set (`let const if else while for of
+ *     return when enum struct interface requires import export
+ *     function public static async await __builtin_typeof host true
+ *     false nil`); `offer`, `primitive`, `self`, `as`, `type` and
+ *     `break`/`continue` are contextual words the parser matches by
+ *     token text and are NOT reserved.
  *   - primitive types: `is_primitive_ty` in the same file; `opaque` is
  *     added on top — a real contextual primitive type (the erasure box,
  *     declared `primitive opaque`) that the table doesn't list.
@@ -51,12 +52,9 @@ const KEYWORDS = {
 
   keyword:
     // RESERVED_KW — the grammar's one canonical reserved set
-    'fn let const if else while for of return when ' +
-    'enum class struct interface impl requires use pub ' +
-    'static async await is host ' +
-    // contextual words — ordinary identifiers elsewhere, keywords in
-    // their slots
-    'offer primitive mod break continue self Self super as type',
+    'let const if else while for of return when ' +
+    'enum struct interface requires import export function public ' +
+    'static async await __builtin_typeof host true false nil',
 
   literal: 'true false nil',
 
@@ -80,48 +78,44 @@ const ESCAPE = mode('', { begin: /\\(?:[tnrbf\\"'0]|u\{[0-9a-fA-F]{1,6}\})/ });
 const MEMBER_CALL = mode('title', { begin: /\.[A-Za-z_$][A-Za-z0-9_$]*(?=\s*\()/ });
 const MEMBER_FIELD = mode('property', { begin: /\.[A-Za-z_$][A-Za-z0-9_$]*/ });
 
-// Use lines — `use ink::{ Logger };` — mirror the classifier's law
-// (`crates/rut-lsp/src/doc/names.rs`, ItemKind::Use): the path
-// segments read as their heads (lowercase = a module, capitalized = a
-// type), the imported names as the leaf members (capitalized = a type,
-// lowercase = a function). Scope mapping, on the grammar's
-// single-segment convention (title/property above): capitalized →
-// `type`, imported lowercase → `title` (the callable slot, like
-// MEMBER_CALL), lowercase segments → `meta` — the palette's qualifier
-// slot. The natural hljs scope for a module would be `namespace`, but
-// the book's two stylesheets (mdbook's bundled highlight.css and
-// theme/rut-book.css) only carry single-segment scopes and neither
-// knows `.hljs-namespace`; `meta` is styled by both.
+// Import lines — `import { Logger } from "ink";` — mirror the
+// classifier's law (`crates/rut-lsp/src/doc/names.rs`, ItemKind::Import):
+// the imported names read as the leaf members (capitalized = a type,
+// lowercase = a function), the spec string as its own literal. Scope
+// mapping, on the grammar's single-segment convention (title/property
+// above): capitalized → `type`, imported lowercase → `title` (the
+// callable slot, like MEMBER_CALL), lowercase segments → `meta` — the
+// palette's qualifier slot. The natural hljs scope for a module would
+// be `namespace`, but the book's two stylesheets (mdbook's bundled
+// highlight.css and theme/rut-book.css) only carry single-segment
+// scopes and neither knows `.hljs-namespace`; `meta` is styled by both.
 //
-// No container mode: one beginning at `use` would swallow the keyword
-// into its begin match (plain in the baked book — the book baker emits
-// begin text verbatim). Instead each ident carries a lookbehind keying
-// it to its use-line slot, so `use` itself stays with the keyword
-// machinery and every ident is one whole span. `self`/`super`/`Self`
-// are excluded — keyword words keep their keyword color, matching the
-// classifier's `owned_by_tokens` carve-out. Text outside use lines is
-// untouched: the lookbehind needs a `\buse\s` with no `;` before the
-// ident (`;` closes every use item), braces split segments from
-// imports, and comments/strings consume their own text first.
+// No container mode: one beginning at `import`/`export` would swallow
+// the keyword into its begin match (plain in the baked book — the book
+// baker emits begin text verbatim). Instead each ident carries a
+// lookbehind keying it to its import-line slot, so the keyword itself
+// stays with the keyword machinery and every ident is one whole span.
+// `self` is excluded — a keyword word keeps its keyword color,
+// matching the classifier's `owned_by_tokens` carve-out. Text outside
+// import lines is untouched: the lookbehind needs a `\bimport\s` (or
+// `export\s`, the re-export's spelling) with no `;` before the ident
+// (`;` closes every import item), braces split names from the
+// specifier, and comments/strings consume their own text first.
 
-// path segments — between `use` and the `{` of an import list. The
-// `(?<![A-Za-z0-9_$])` keeps a match from starting mid-word (without
-// it the lazy lookbehind gap can end inside `super`, leaving `s` plain
-// and `uper` classed); the lookahead hands keyword words to the
-// keyword machinery instead.
+// imported names — between the `{` of a named list and its `}`
 const USE_SEGMENT = mode('meta', {
-  begin: /(?<=\buse\s[^;{}]*?)(?<![A-Za-z0-9_$])(?!(?:self|super)\b)[a-z_$][A-Za-z0-9_$]*/,
+  begin: /(?<=\b(?:import|export)\s[^;{}]*?)(?<![A-Za-z0-9_$])(?!self\b)[a-z_$][A-Za-z0-9_$]*/,
 });
 const USE_SEGMENT_TYPE = mode('type', {
-  begin: /(?<=\buse\s[^;{}]*?)(?<![A-Za-z0-9_$])(?!Self\b)[A-Z][A-Za-z0-9_$]*/,
+  begin: /(?<=\b(?:import|export)\s[^;{}]*?)(?<![A-Za-z0-9_$])(?!Self\b)[A-Z][A-Za-z0-9_$]*/,
 });
 
 // imported names — between the `{` of an import list and its `}`
 const USE_IMPORT_TYPE = mode('type', {
-  begin: /(?<=\buse\s[^;]*\{[^}]*?)(?<![A-Za-z0-9_$])(?!Self\b)[A-Z][A-Za-z0-9_$]*/,
+  begin: /(?<=\b(?:import|export)\s[^;]*\{[^}]*?)(?<![A-Za-z0-9_$])(?!Self\b)[A-Z][A-Za-z0-9_$]*/,
 });
 const USE_IMPORT_FUNCTION = mode('title', {
-  begin: /(?<=\buse\s[^;]*\{[^}]*?)(?<![A-Za-z0-9_$])(?!(?:self|super)\b)[a-z_$][A-Za-z0-9_$]*/,
+  begin: /(?<=\b(?:import|export)\s[^;]*\{[^}]*?)(?<![A-Za-z0-9_$])(?!self\b)[a-z_$][A-Za-z0-9_$]*/,
 });
 
 // Suffix included in the match, so `10u8`, `1.5f32`, `0xFFu64` color as

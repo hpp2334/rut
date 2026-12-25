@@ -17,8 +17,8 @@ fn pack_world() -> Vec<u8> {
     std::fs::create_dir_all(lib.join("src")).unwrap();
     std::fs::write(lib.join("rut.jsonc"), r#"{"name": "lib"}"#).unwrap();
     std::fs::write(
-        lib.join("src/mod.rut"),
-        "pub fn four() -> i64 { return 4; }\n",
+        lib.join("src/index.rut"),
+        "export function four() -> i64 { return 4; }\n",
     )
     .unwrap();
     let app = base.join("app");
@@ -29,8 +29,8 @@ fn pack_world() -> Vec<u8> {
     )
     .unwrap();
     std::fs::write(
-        app.join("src/mod.rut"),
-        "use lib::{ four };\noffer fn main() -> i64 { return four(); }\n",
+        app.join("src/index.rut"),
+        "import { four } from \"lib\";\noffer function main() -> i64 { return four(); }\n",
     )
     .unwrap();
     let fs = rut_native::Disk::new();
@@ -59,7 +59,7 @@ fn source_zip_mounts_from_bytes_and_runs() {
         .find(|p| p.name() == "app")
         .expect("the root mounted");
     assert!(
-        app.src().contains("offer fn main"),
+        app.src().contains("offer function main"),
         "source bodies, not binaries"
     );
     let lib = bundle
@@ -67,7 +67,10 @@ fn source_zip_mounts_from_bytes_and_runs() {
         .iter()
         .find(|p| p.name() == "lib")
         .expect("the lib group mounted");
-    assert!(lib.src().contains("fn four"), "source bodies, not binaries");
+    assert!(
+        lib.src().contains("function four"),
+        "source bodies, not binaries"
+    );
     // the ordinary pipeline takes over: compose the program and compile
     let mut program = rut_driver::Bundle::builder()
         .root(bundle.root_spec().expect("a parsed archive names its root"));

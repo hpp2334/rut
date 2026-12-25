@@ -17,11 +17,11 @@ use rut_ast::{
 const SRC: &str = "\
 const g = 1;
 
-fn area(w: i32, h: i32) -> i32 {
+function area(w: i32, h: i32) -> i32 {
     w * h
 }
 
-fn main() {
+function main() {
     let x = 2;
     when (x) {
         1 -> { let y = g; y }
@@ -32,7 +32,7 @@ fn main() {
 struct Boxed {
     v: i32;
 
-    fn hit(self, v: i32) -> i32 {
+    function hit(self, v: i32) -> i32 {
         v + 1
     }
 }
@@ -307,7 +307,7 @@ fn same_tree_same_bytes() {
 
 #[test]
 fn impl_clause_types_hang_off_the_type_head() {
-    let src = "struct C impl Foo<Bar> { x: i32; }\nstruct S impl A, B { y: i32; }\n";
+    let src = "struct C implement Foo<Bar> { x: i32; }\nstruct S implement A, B { y: i32; }\n";
     let (doc, diags) = parse(src);
     let ast = doc.ast();
     assert!(diags.is_empty(), "expected a clean parse: {diags:?}");
@@ -348,7 +348,8 @@ fn impl_clause_types_hang_off_the_type_head() {
 
 #[test]
 fn impl_clause_names_are_in_the_inventory() {
-    let src = "struct C impl Shape<Inner> { x: i32; }\nstruct S impl Marker { y: i32; }\n";
+    let src =
+        "struct C implement Shape<Inner> { x: i32; }\nstruct S implement Marker { y: i32; }\n";
     let (doc, diags) = parse(src);
     let ast = doc.ast();
     assert!(diags.is_empty(), "expected a clean parse: {diags:?}");

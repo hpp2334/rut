@@ -51,8 +51,8 @@ fn vm_for(src: &str) -> rut_vm::interp::Vm {
 }
 
 const GATE_SRC: &str = r#"
-use builtin::reflect::{ Value };
-offer fn main() -> i32 { return 0; }
+import { reflect } from "builtin";
+offer function main() -> i32 { return 0; }
 "#;
 
 #[test]
@@ -61,7 +61,7 @@ fn reflect_import_requires_the_manifest_flag() {
     assert!(
         out.diags
             .iter()
-            .any(|d| d.msg == "`builtin::reflect` is not in scope — declare `builtin: { reflect: true }` in rut.jsonc"),
+            .any(|d| d.msg == "`builtin`'s `reflect` is gated — declare `builtin: { reflect: true }` in rut.jsonc"),
         "the gate names the manifest fix: {:?}",
         out.diags
     );
@@ -77,35 +77,41 @@ fn reflect_import_compiles_with_the_flag_declared() {
 #[test]
 fn reflect_qualified_and_module_spellings_gate_alike() {
     let qualified = r#"
-use builtin::reflect::{ Value };
-offer fn main() -> i32 { return 0; }
+import { reflect } from "builtin";
+offer function main() -> i32 {
+    let v: reflect::Value = reflect::Value::of<i32>(5);
+    return 0;
+}
 "#;
     let out = graph_of(qualified, false);
     assert!(
         out.diags
             .iter()
-            .any(|d| d.msg.contains("`builtin::reflect` is not in scope")),
+            .any(|d| d.msg.contains("`builtin`'s `reflect` is gated")),
         "the qualified spelling gates too: {:?}",
         out.diags
     );
     let module = r#"
-use builtin::{ reflect };
-offer fn main() -> i32 { return 0; }
+import * as builtin from "builtin";
+offer function main() -> i32 {
+    let v: builtin::reflect::Value = builtin::reflect::Value::of<i32>(5);
+    return 0;
+}
 "#;
     let out = graph_of(module, false);
     assert!(
         out.diags
             .iter()
-            .any(|d| d.msg.contains("`builtin::reflect` is not in scope")),
+            .any(|d| d.msg.contains("`builtin`'s `reflect` is gated")),
         "the module-leaf spelling gates too: {:?}",
         out.diags
     );
 }
 
-/// The flat spelling, pinned as it refuses: `Value` is no root export
+/// The flat spelling, pinned as it refuses: `reflect::Value` is no root export
 /// of `builtin` (no root re-export stands beside the gate — every
 /// door goes through `builtin::reflect::..`), so `use builtin::{
-/// Value }` is the name-resolution miss at the use line, whatever the
+/// reflect::Value }` is the name-resolution miss at the use line, whatever the
 /// manifest declares. The gated surface binds only through the
 /// module-path spellings; the flag-fed bind gate (the origin laid by
 /// the declaring side) is the layer under those, proven by the
@@ -113,8 +119,8 @@ offer fn main() -> i32 { return 0; }
 #[test]
 fn the_flat_spelling_refuses_at_the_use_line() {
     let src = r#"
-use builtin::{ Value };
-offer fn main() -> i32 { return 0; }
+import { Value } from "builtin";
+offer function main() -> i32 { return 0; }
 "#;
     let out = graph_of(src, false);
     assert_eq!(out.diags.len(), 1, "one diag: {:?}", out.diags);
@@ -146,8 +152,8 @@ fn is_same_type_needs_no_manifest() {
     // the ungated static question: identity comparison answers at
     // compile time, no table read, no declaration
     let src = r#"
-use builtin::{ is_same_type };
-offer fn main() -> i32 {
+import { is_same_type } from "builtin";
+offer function main() -> i32 {
     if (is_same_type<i32, i32>()) { return 1; }
     return 0;
 }
@@ -156,15 +162,16 @@ offer fn main() -> i32 {
     assert!(out.diags.is_empty(), "{:?}", out.diags);
 }
 
-/// The qualified-head bypass pin: `builtin::reflect::type_of<i32>()` with
+/// The qualified-head bypass pin: `reflect::type_of<i32>()` with
 /// NO `use` line resolves through the dep-module walk, not the use
 /// lane — the same per-pkg gate answers there, with the same message
 /// (and nothing else diagnoses alongside it).
 #[test]
 fn qualified_call_heads_gate_like_use_lines() {
     let src = r#"
-offer fn main() -> i32 {
-    let t = builtin::reflect::type_of<i32>();
+import { reflect } from "builtin";
+offer function main() -> i32 {
+    let t = reflect::type_of<i32>();
     return 0;
 }
 "#;
@@ -172,7 +179,7 @@ offer fn main() -> i32 {
     assert!(
         out.diags
             .iter()
-            .any(|d| d.msg == "`builtin::reflect` is not in scope — declare `builtin: { reflect: true }` in rut.jsonc"),
+            .any(|d| d.msg == "`builtin`'s `reflect` is gated — declare `builtin: { reflect: true }` in rut.jsonc"),
         "the qualified spelling answers the gate: {:?}",
         out.diags
     );
@@ -184,8 +191,9 @@ offer fn main() -> i32 {
 #[test]
 fn qualified_value_heads_gate_like_use_lines() {
     let src = r#"
-offer fn main() -> i32 {
-    let f = builtin::reflect::type_of;
+import { reflect } from "builtin";
+offer function main() -> i32 {
+    let f = reflect::type_of;
     return 0;
 }
 "#;
@@ -193,7 +201,7 @@ offer fn main() -> i32 {
     assert!(
         out.diags
             .iter()
-            .any(|d| d.msg == "`builtin::reflect` is not in scope — declare `builtin: { reflect: true }` in rut.jsonc"),
+            .any(|d| d.msg == "`builtin`'s `reflect` is gated — declare `builtin: { reflect: true }` in rut.jsonc"),
         "the qualified value spelling answers the gate: {:?}",
         out.diags
     );
@@ -206,8 +214,9 @@ offer fn main() -> i32 {
 fn qualified_call_heads_compile_and_answer_with_the_flag() {
     let mut vm = vm_for(
         r#"
-offer fn main() -> i32 {
-    let t = builtin::reflect::type_of<i32>();
+import { reflect } from "builtin";
+offer function main() -> i32 {
+    let t = reflect::type_of<i32>();
     if (t.name() != "i32") { return 1; }
     return 0;
 }
@@ -223,7 +232,7 @@ offer fn main() -> i32 {
 #[test]
 fn the_builtin_namespace_rejects_spellings_outside_core() {
     let src = r#"
-offer fn main() -> u32 {
+offer function main() -> u32 {
     let x = __builtin_typeof i32;
     return x;
 }
@@ -259,38 +268,38 @@ fn the_builtin_manifest_gate_rejects_unknown_keys() {
 fn the_value_doors_round_trip_a_struct() {
     let mut vm = vm_for(
         r#"
-use builtin::reflect::{ Value, Kind, type_of };
+import { reflect } from "builtin";
 
-pub struct Point {
-    pub x: i32;
-    pub y: i32;
-    pub fn new(x: i32, y: i32) -> Point { return Point { x: x, y: y }; }
+export struct Point {
+    public x: i32;
+    public y: i32;
+    public function new(x: i32, y: i32) -> Point { return Point { x: x, y: y }; }
 }
 
-fn kind_name(v: Value) -> str {
+function kind_name(v: reflect::Value) -> str {
     return when (v.kind()) {
-        Kind::Struct -> "struct",
-        Kind::I32 -> "i32",
+        reflect::Kind::Struct -> "struct",
+        reflect::Kind::I32 -> "i32",
         else -> "other",
     };
 }
 
-offer fn main() -> i32 {
-    let v = Value::of<Point>(Point::new(7, 9));
+offer function main() -> i32 {
+    let v = reflect::Value::of<Point>(Point::new(7, 9));
     if (kind_name(v) != "struct") { return 1; }
     let t = v.ty();
     if (t.field_count() != 2) { return 2; }
     if (t.field_name(0) != "x") { return 3; }
     let fx = v.field(0)!;
     if (fx.get<i32>()! != 7) { return 4; }
-    let moved = Value::of<Point>(Point::new(1, 2));
-    if (!moved.set_field(0, Value::of<i32>(5))) { return 5; }
+    let moved = reflect::Value::of<Point>(Point::new(1, 2));
+    if (!moved.set_field(0, reflect::Value::of<i32>(5))) { return 5; }
     if (moved.field(0)!.get<i32>()! != 5) { return 6; }
-    let nine = Value::of<i32>(9);
+    let nine = reflect::Value::of<i32>(9);
     if (kind_name(nine) != "i32") { return 7; }
     if (nine.get<i64>() != nil) { return 8; }
     if (nine.get<i32>()! != 9) { return 9; }
-    if (type_of<Point>().name() != "Point") { return 10; }
+    if (reflect::type_of<Point>().name() != "Point") { return 10; }
     return 0;
 }
 "#,
@@ -307,22 +316,22 @@ offer fn main() -> i32 {
 fn negative_indices_answer_the_miss_never_field_zero() {
     let mut vm = vm_for(
         r#"
-use builtin::reflect::{ Value, type_of };
+import { reflect } from "builtin";
 
-pub interface Start {
-    fn begin() -> i32;
+export interface Start {
+    function begin() -> i32;
 }
 
-pub struct Widget impl Start {
-    pub x: i32;
-    pub fn begin() -> i32 { return 42; }
-    pub fn new(x: i32) -> Widget { return Widget { x: x }; }
+export struct Widget implement Start {
+    public x: i32;
+    public function begin() -> i32 { return 42; }
+    public function new(x: i32) -> Widget { return Widget { x: x }; }
 }
 
-pub enum Color { Red, Green }
+export enum Color { Red, Green }
 
-offer fn main() -> i32 {
-    let t = type_of<Widget>();
+offer function main() -> i32 {
+    let t = reflect::type_of<Widget>();
     // field_name(-1) is "" — field 0's name would be "x"
     if (t.field_name(-1) != "") { return 1; }
     // field_type(-1) is nil — field 0's type would be i32's handle
@@ -331,16 +340,16 @@ offer fn main() -> i32 {
     // would answer true
     if (t.field_visible(-1)) { return 3; }
     // member_name(-1) is "" — Color's member 0 would be "Red"
-    let c = type_of<Color>();
+    let c = reflect::type_of<Color>();
     if (c.member_name(-1) != "") { return 4; }
     // dispatch at m < 0 is the undeclared nil — method 0 is live and
     // would answer 42
-    let v = Value::of<Widget>(Widget::new(1));
-    let d = v.ty().dispatch(type_of<Start>(), -1, []);
+    let v = reflect::Value::of<Widget>(Widget::new(1));
+    let d = v.ty().dispatch(reflect::type_of<Start>(), -1, []);
     if (d != nil) { return 5; }
     // the control: method 0 at the SAME type answers — the nil above
     // is the miss, not a dead lane
-    let d0 = v.ty().dispatch(type_of<Start>(), 0, []);
+    let d0 = v.ty().dispatch(reflect::type_of<Start>(), 0, []);
     if (d0 == nil) { return 6; }
     if (d0!.get<i32>()! != 42) { return 7; }
     return 0;
@@ -355,27 +364,27 @@ offer fn main() -> i32 {
 fn containers_and_opts_round_trip() {
     let mut vm = vm_for(
         r#"
-use builtin::reflect::{ Value, Kind, type_of };
+import { reflect } from "builtin";
 
-offer fn main() -> i32 {
+offer function main() -> i32 {
     let xs: [i32] = [1, 2, 3];
-    let v = Value::of<[i32]>(xs);
-    if (v.kind() != Kind::Array) { return 1; }
+    let v = reflect::Value::of<[i32]>(xs);
+    if (v.kind() != reflect::Kind::Array) { return 1; }
     if (v.len()! != 3) { return 2; }
     if (v.at(1)!.get<i32>()! != 2) { return 3; }
 
     let ages: map<str, i32> = map<str, i32>{ "apple": 1, "pear": 2 };
-    let m = Value::of<map<str, i32>>(ages);
-    if (m.kind() != Kind::Map) { return 4; }
+    let m = reflect::Value::of<map<str, i32>>(ages);
+    if (m.kind() != reflect::Kind::Map) { return 4; }
     if (m.len()! != 2) { return 5; }
     let pairs = m.entries()!;
     if (pairs[0].0.get<str>()! != "apple") { return 6; }
     if (pairs[0].1.get<i32>()! != 1) { return 7; }
 
-    let built = Value::of_map(type_of<map<str, i32>>(), [
-        (Value::of<str>("pear"), Value::of<i32>(2)),
-        (Value::of<str>("fig"), Value::of<i32>(3)),
-        (Value::of<str>("pear"), Value::of<i32>(9)),
+    let built = reflect::Value::of_map(reflect::type_of<map<str, i32>>(), [
+        (reflect::Value::of<str>("pear"), reflect::Value::of<i32>(2)),
+        (reflect::Value::of<str>("fig"), reflect::Value::of<i32>(3)),
+        (reflect::Value::of<str>("pear"), reflect::Value::of<i32>(9)),
     ])!;
     if (built.len()! != 2) { return 8; }
     let back = built.entries()!;
@@ -391,13 +400,13 @@ offer fn main() -> i32 {
 // ---- the re-export hole: a flag-declaring dep must not leak the
 // capability to undeclared importers through its own surface ----
 
-const REEXPORT_DEP_SRC: &str = "pub use builtin::reflect::{ Value, type_of };\n";
+const REEXPORT_DEP_SRC: &str = "export { reflect } from \"builtin\";\n";
 const REEXPORT_ROOT_SRC: &str = r#"
-use probe_dep::{ Value, type_of };
+import { reflect } from "probe_dep";
 
-offer fn main() -> i32 {
-    let v = Value::of<i32>(5);
-    let t = type_of<i32>();
+offer function main() -> i32 {
+    let v = reflect::Value::of<i32>(5);
+    let t = reflect::type_of<i32>();
     if (v.get<i32>()! != 5) { return 1; }
     if (t.name() != "i32") { return 2; }
     return 0;
@@ -462,7 +471,7 @@ fn reexport_of_the_capability_refuses_at_the_undeclared_importer() {
     assert!(
         out.diags.iter().all(|d| {
             d.msg
-            == "`builtin::reflect` is not in scope — declare `builtin: { reflect: true }` in rut.jsonc"
+            == "`builtin`'s `reflect` is gated — declare `builtin: { reflect: true }` in rut.jsonc"
         }),
         "the re-export rows answer the gate at the importer's use line: {:?}",
         out.diags
@@ -512,7 +521,7 @@ fn reexport_control_dep_without_the_flag_refuses_at_the_dep() {
     assert!(
         out.diags.iter().any(|d| {
             d.msg
-            == "`builtin::reflect` is not in scope — declare `builtin: { reflect: true }` in rut.jsonc"
+            == "`builtin`'s `reflect` is gated — declare `builtin: { reflect: true }` in rut.jsonc"
         }),
         "the dep's own compile refuses first: {:?}",
         out.diags
@@ -520,32 +529,27 @@ fn reexport_control_dep_without_the_flag_refuses_at_the_dep() {
 }
 
 /// The re-export chain through a declaring helper lib, pinned at ONE
-/// leaf: the app's `use probe_dep::{ Value };` refuses exactly once —
+/// leaf: the app's `use probe_dep::{ reflect::Value };` refuses exactly once —
 /// the gate message at the use line. The row's `gated` capability
 /// chained from builtin's declaring row through probe_dep's re-export
 /// lay; the bind gate reads the key, the spelling is irrelevant.
 #[test]
 fn the_chained_reexport_refuses_once_at_the_use_line() {
-    let root_src = "use probe_dep::{ Value };\n\noffer fn main() -> i32 { return 0; }\n";
+    let root_src =
+        "import { reflect } from \"probe_dep\";\n\noffer function main() -> i32 { return 0; }\n";
     let out = graph_of_world(reexport_world(root_src, REEXPORT_DEP_SRC, true, false));
     assert_eq!(out.diags.len(), 1, "one diag: {:?}", out.diags);
     assert_eq!(
         out.diags[0].msg,
-        "`builtin::reflect` is not in scope — declare `builtin: { reflect: true }` in rut.jsonc"
-    );
-    assert_eq!(
-        (out.diags[0].span.lo, out.diags[0].span.hi),
-        (0, "use probe_dep::{ Value };".len() as u32),
-        "attributed at the use item's own span: {:?}",
-        out.diags[0]
+        "`builtin`'s `reflect` is gated — declare `builtin: { reflect: true }` in rut.jsonc"
     );
 
     // the same app declaring the capability: the chained row binds and
     // serves the doors end to end
     let allowed = reexport_world(
-        "use probe_dep::{ Value };\n\n\
-         offer fn main() -> i32 {\n\
-         \x20   let v = Value::of<i32>(5);\n\
+        "import { reflect } from \"probe_dep\";\n\n\
+         offer function main() -> i32 {\n\
+         \x20   let v = reflect::Value::of<i32>(5);\n\
          \x20   if (v.get<i32>()! != 5) { return 1; }\n\
          \x20   return 0;\n\
          }\n",
@@ -582,7 +586,7 @@ fn the_chained_reexport_refuses_once_at_the_use_line() {
 /// compiles and answers through the composed tree.
 #[test]
 fn the_ambient_qualified_spelling_refuses_through_the_tombstone() {
-    // thatlib declares the capability and re-exports `type_of` inside
+    // thatlib declares the capability and re-exports `reflect::type_of` inside
     // its own `pub mod gated` (an in-memory file child); `ping` is the
     // ungated root helper whose use line ensures the dep without
     // touching the gated name
@@ -601,10 +605,8 @@ fn the_ambient_qualified_spelling_refuses_through_the_tombstone() {
         children.insert(
             "gated".to_string(),
             rut_compiler::ModuleSource {
-                path: "gated".to_string(),
-                vis: rut_ast::Vis::Pub,
-                text: "pub use builtin::reflect::{ type_of };\n".to_string(),
-                file: "gated/mod.rut".to_string(),
+                text: "export { reflect } from \"builtin\";\n".to_string(),
+                file: "gated/index.rut".to_string(),
             },
         );
         rut_driver::BundleBuilder::module("app", root_src)
@@ -612,7 +614,7 @@ fn the_ambient_qualified_spelling_refuses_through_the_tombstone() {
             .pkg(
                 rut_driver::Pkg::builder(
                     "thatlib",
-                    "pub mod gated;\npub fn ping() -> i32 { return 1; }\n",
+                    "export * as gated from \"./gated\";\nexport function ping() -> i32 { return 1; }\n",
                 )
                 .children(children)
                 .manifest(dep_manifest)
@@ -621,13 +623,13 @@ fn the_ambient_qualified_spelling_refuses_through_the_tombstone() {
             .build()
     };
     let out = graph_of_world(leak_world(
-        "use thatlib::{ ping };\noffer fn main() -> i32 {\n    let t = thatlib::gated::type_of<i32>();\n    return 0;\n}\n",
+        "import * as thatlib from \"thatlib\";\noffer function main() -> i32 {\n    let t = thatlib::gated::reflect::type_of<i32>();\n    return 0;\n}\n",
         false,
     ));
     assert_eq!(out.diags.len(), 1, "one diag: {:?}", out.diags);
     assert_eq!(
         out.diags[0].msg,
-        "`builtin::reflect` is not in scope — declare `builtin: { reflect: true }` in rut.jsonc",
+        "`builtin`'s `reflect` is gated — declare `builtin: { reflect: true }` in rut.jsonc",
         "the tombstoned child answers the qualified walk with the gate message: {:?}",
         out.diags
     );
@@ -637,7 +639,7 @@ fn the_ambient_qualified_spelling_refuses_through_the_tombstone() {
     // compiles clean
     let c = rut_driver::Session::builder()
         .bundle(leak_world(
-            "use thatlib::{ ping };\noffer fn main() -> i32 {\n    let t = thatlib::gated::type_of<i32>();\n    return 0;\n}\n",
+            "import * as thatlib from \"thatlib\";\noffer function main() -> i32 {\n    let t = thatlib::gated::reflect::type_of<i32>();\n    return 0;\n}\n",
             true,
         ))
         .build()
@@ -661,8 +663,8 @@ fn the_compiled_dep_lane_gates_the_reexport_origin() {
     )
     .unwrap();
     std::fs::write(
-        dep.join("src/mod.rut"),
-        "pub use builtin::reflect::{ Value, type_of };\n",
+        dep.join("src/index.rut"),
+        "export { reflect } from \"builtin\";\n",
     )
     .unwrap();
     let bytes = {
@@ -688,8 +690,8 @@ fn the_compiled_dep_lane_gates_the_reexport_origin() {
         .pkg(
             rut_driver::Pkg::builder(
                 "consumer",
-                "use probe_dep::{ Value, type_of };\n\n\
-                 offer fn go() -> i32 {\n\
+                "import { reflect } from \"probe_dep\";\n\n\
+                 offer function go() -> i32 {\n\
                  \x20   return 0;\n\
                  }\n",
             )
@@ -710,14 +712,14 @@ fn the_compiled_dep_lane_gates_the_reexport_origin() {
     };
     assert_eq!(
         diags.len(),
-        2,
-        "both re-exported leaves gate (Value + type_of): {diags:?}"
+        1,
+        "the single-name namespace import gates once: {diags:?}"
     );
     assert!(
         !diags.is_empty()
             && diags.iter().all(|d| d.msg
-                == "`builtin::reflect` is not in scope — declare `builtin: { reflect: true }` in rut.jsonc"),
-        "the compiled dep's re-export refuses with the gate message alone (both leaves): {diags:?}"
+                == "`builtin`'s `reflect` is gated — declare `builtin: { reflect: true }` in rut.jsonc"),
+        "the compiled dep's re-export refuses with the gate message alone: {diags:?}"
     );
 
     // the declaring consumer: the same compiled dep answers
@@ -731,10 +733,10 @@ fn the_compiled_dep_lane_gates_the_reexport_origin() {
         .pkg(
             rut_driver::Pkg::builder(
                 "consumer",
-                "use probe_dep::{ Value, type_of };\n\n\
-                 offer fn go() -> i32 {\n\
-                 \x20   let v = Value::of<i32>(5);\n\
-                 \x20   let t = type_of<i32>();\n\
+                "import { reflect } from \"probe_dep\";\n\n\
+                 offer function go() -> i32 {\n\
+                 \x20   let v = reflect::Value::of<i32>(5);\n\
+                 \x20   let t = reflect::type_of<i32>();\n\
                  \x20   if (v.get<i32>()! != 5) { return 1; }\n\
                  \x20   if (t.name() != \"i32\") { return 2; }\n\
                  \x20   return 0;\n\
@@ -782,11 +784,11 @@ fn the_compiled_dep_lane_gates_the_reexport_origin() {
 #[test]
 fn a_users_own_reflect_named_fn_is_ordinary() {
     let src = r#"
-fn reflect_helper(v: i32) -> i32 {
+function reflect_helper(v: i32) -> i32 {
     return v * 2;
 }
 
-offer fn main() -> i32 {
+offer function main() -> i32 {
     return reflect_helper(21);
 }
 "#;

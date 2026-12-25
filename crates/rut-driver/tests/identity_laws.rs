@@ -18,7 +18,7 @@ fn empty_set_is_the_empty_hash() {
 #[test]
 fn fixed_order_and_every_file_enters() {
     let entries = vec![
-        ("mod.rut".to_string(), b"body".to_vec()),
+        ("index.rut".to_string(), b"body".to_vec()),
         ("rut.jsonc".to_string(), b"manifest".to_vec()),
     ];
     let a = fp16_of_tree(&entries);
@@ -26,12 +26,12 @@ fn fixed_order_and_every_file_enters() {
     // the sorted path order, never the archive's
     let entries2 = vec![
         ("rut.jsonc".to_string(), b"manifest".to_vec()),
-        ("mod.rut".to_string(), b"body".to_vec()),
+        ("index.rut".to_string(), b"body".to_vec()),
     ];
     assert_eq!(a, fp16_of_tree(&entries2));
     // a changed byte changes the hash
     let changed = vec![
-        ("mod.rut".to_string(), b"body2".to_vec()),
+        ("index.rut".to_string(), b"body2".to_vec()),
         ("rut.jsonc".to_string(), b"manifest".to_vec()),
     ];
     assert_ne!(a, fp16_of_tree(&changed));
@@ -39,7 +39,7 @@ fn fixed_order_and_every_file_enters() {
     // is part of the tree and moves the hash
     let noisy = vec![
         ("rut.jsonc".to_string(), b"manifest".to_vec()),
-        ("mod.rut".to_string(), b"body".to_vec()),
+        ("index.rut".to_string(), b"body".to_vec()),
         ("extra.rut".to_string(), b"noise".to_vec()),
     ];
     assert_ne!(a, fp16_of_tree(&noisy));

@@ -1,0 +1,11 @@
+// T10's consumer: two sibling uses, both splices containing gen.
+// Pre-dedup this unit defined Box twice — a compile error; with
+// dedup-by-origin it compiles green and both siblings' methods run.
+import { Slot } from "sib_a";
+import { Crate } from "sib_b";
+
+offer function main() -> i64 {
+    let a = Slot::make(7);
+    let b = Crate::make(9);
+    return a.first() + b.rest();
+}

@@ -3,14 +3,14 @@
 The host is a Rust program. It walks the program's packages off disk (or
 composes them by hand), builds **one frozen program**, binds native
 function **bodies** to declared **host rows**, and drives rut offer
-fns. One value flows end to end: **`Bundle` → `Session` →
+functions. One value flows end to end: **`Bundle` → `Session` →
 `Compiled` → `Vm`**. Compiling and type-checking rut code never requires any Rust:
-host rows are declared in rut source ([host fns](host-fns.md)), and the boot join proves every referenced native
+host rows are declared in rut source ([host functions](host-fns.md)), and the boot join proves every referenced native
 member has a bound, signature-equal implementation before the first
 instruction runs.
 
 There is no load-time execution: composing and compiling check and
-build the whole program; the host runs offer fns explicitly.
+build the whole program; the host runs offer functions explicitly.
 
 ## Getting the crates
 
@@ -28,7 +28,7 @@ rut-vm     = { git = "https://github.com/hpp2334/rut.git", rev = "<commit-hash>"
 ```
 
 `rut-native` is the walk and the world — everything with a filesystem
-or a wire ([the walk vs the offer](#the-walk-vs-the-offer)). A host
+or a wire ([the program value vs the offer](#the-program-value-vs-the-offer)). A host
 that mounts the walk's yield by hand (a wasm page, an in-memory test)
 depends on the driver alone and skips it. The build needs the nightly this repo pins
 (`rut-vm-threaded` uses incomplete features) — your project's
@@ -101,8 +101,8 @@ let compiled = rut_driver::Session::builder()
 ```
 
 **Rows under a package's `mod` tree register scope-relatively.** A
-package may organize its host rows as a module tree (`pub mod net;` in
-`src/mod.rut`, the rows in `net/mod.rut` — [project
+package may organize its host rows as a namespace (`export * as net from "./net";`
+in `src/index.rut`, the rows in `net/index.rut` — [project
 structure](project-structure.md)); a row under `net/` declares as
 `pkg::net::name` and its body registers under the path spelling
 **without** the pkg scope — the scope prefixes once, at the install:
@@ -137,7 +137,7 @@ the graph, the registration strings must spell the same tree.
    not the engine's own bytes; offer it under another name ``;
 3. **the host registry** — every `.host(..)` pkg installs against the
    mounted rows snapshot. A mounted scope whose declared rows the
-   installer does not bind is the loud panic (the rut-decl ↔ host-impl
+   installer does not bind is the loud panic (the rut-decl ↔ host-implement
    contract); an unmounted scope's rows merge inert — an embedder
    wiring bug is never a rut diagnostic;
 4. **the closure check** — every `use` name in every offered source
@@ -156,7 +156,7 @@ check `compiled.graph.diags` before trusting `compiled.graph.program`.
 
 The registry is consumed by `.build()`: every host thunk the program
 declares is resolved against it once, at boot. A declared-but-unbound
-fn is a **construction error**, never a mid-run trap.
+function is a **construction error**, never a mid-run trap.
 
 ## The program value vs the offer
 
@@ -366,7 +366,7 @@ lives in `rut-native`.
 
 ### The embedder's driving contract
 
-Build, call the offer fn, drive to idle, handle the trap — the engine
+Build, call the offer function, drive to idle, handle the trap — the engine
 owns the loop; the host names only its parking policy:
 
 ```rust
@@ -411,17 +411,17 @@ and there is no separate interrupt lane. A trap inside re-entrant work
 propagates to the embedder parked at the host op; `vm.resume::<R>()`
 re-runs the turn.
 
-## Native fn rules
+## Native function rules
 
 - A body is `FnMut(&mut Vm, P…) -> R` or `-> Result<R, Trap>`; the Rust
   parameter types **are** the declared row (compile error at the register
   site for a type that does not cross — [value boundary](value-boundary.md)).
-- Native fns run **outside** the op budget. The host is trusted to be fast —
-  or to hand the work to a future ([async host fns](host-fns.md)).
-- Re-entrancy: a body may call `vm.call` on rut offer fns. Nested calls draw
+- Native functions run **outside** the op budget. The host is trusted to be fast —
+  or to hand the work to a future ([async host functions](host-fns.md)).
+- Re-entrancy: a body may call `vm.call` on rut offer functions. Nested calls draw
   the same fuel pool; borrows held by the outer body are guarded
   ([value boundary](value-boundary.md)).
-- Failures are values: return `Err(Trap)` — `Trap { kind, msg }`. The fn
+- Failures are values: return `Err(Trap)` — `Trap { kind, msg }`. The function
   traps cleanly and the error propagates as an `Err` to the embedder with
   the rut backtrace intact. Traps never unwind Rust.
 
@@ -456,7 +456,7 @@ bytes — see [the `.compile()` law](#the-compile-law)).
 
 One `pkg()` builder per module; each rides the chain —
 `.host(rut_std::ink::pkg(|s| println!("{s}")))` — and installs at `.compile()`
-against the rows snapshot (see [host fns](host-fns.md) for the
+against the rows snapshot (see [host functions](host-fns.md) for the
 asymmetric contract — an unmounted scope merges inert, so hosts
 blanket-install their subset):
 
@@ -609,5 +609,5 @@ stream lanes degrading exactly as `HttpResponse::failed` discloses.
   moderator plugin, loaded from a module directory and from a packed
   source zip; re-entrant `emit` crossings.
 - [06 — GitHub viewer CLI](../examples/06-github-viewer-cli.md): walks the
-  std packages, binds example-local I/O rows, launches an async offer fn,
+  std packages, binds example-local I/O rows, launches an async offer function,
   and pumps the driving loop to idle.

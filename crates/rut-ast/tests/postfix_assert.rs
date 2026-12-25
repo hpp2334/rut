@@ -28,7 +28,7 @@ fn init_of(src: &str) -> (rut_ast::Doc, ExprRef) {
 /// through the `!`)
 #[test]
 fn assert_form_parses_and_spans() {
-    let src = "fn f() -> nil { let v = t!; }";
+    let src = "function f() -> nil { let v = t!; }";
     let (doc, e) = init_of(src);
     let ast = doc.ast();
     let ExprRef::Assert(h) = e else {
@@ -44,7 +44,7 @@ fn assert_form_parses_and_spans() {
 #[test]
 fn assert_chains_one_layer_per_bang() {
     // `f!!` — assert(assert(f)): ONE `?` layer per `!`
-    let (doc, e) = init_of("fn f() -> nil { let v = t!!; }");
+    let (doc, e) = init_of("function f() -> nil { let v = t!!; }");
     let ast = doc.ast();
     let ExprRef::Assert(outer) = e else {
         panic!("outer Assert, got {e:?}");
@@ -59,7 +59,7 @@ fn assert_chains_one_layer_per_bang() {
 fn assert_chains_into_the_postfix_loop() {
     // `f!.x()` — the assert rides BESIDE `.`: the method's receiver is
     // the assert, the loop continues
-    let (doc, e) = init_of("fn f() -> nil { let v = t!.m(); }");
+    let (doc, e) = init_of("function f() -> nil { let v = t!.m(); }");
     let ast = doc.ast();
     let ExprRef::Method(mh) = e else {
         panic!("Method at top, got {e:?}");
@@ -74,7 +74,7 @@ fn assert_chains_into_the_postfix_loop() {
     assert_eq!(doc.text(name.span), "m");
 
     // `t![0]` — assert, then index
-    let (doc, e) = init_of("fn f() -> nil { let v = t![0]; }");
+    let (doc, e) = init_of("function f() -> nil { let v = t![0]; }");
     let ast = doc.ast();
     let ExprRef::Index(ih) = e else {
         panic!("Index at top, got {e:?}");
@@ -82,7 +82,7 @@ fn assert_chains_into_the_postfix_loop() {
     assert!(matches!(ih.get(ast).recv, ExprRef::Assert(_)));
 
     // `t![0] = v;` — the assert rides the assign CHAIN HEAD
-    let (doc, diags) = parse("fn f() -> nil { let v = 0; t![0] = v; }");
+    let (doc, diags) = parse("function f() -> nil { let v = 0; t![0] = v; }");
     let ast = doc.ast();
     assert!(diags.is_empty(), "expected a clean parse: {diags:?}");
     let s = first_fn_body(ast).get(ast).stmts[1];
@@ -102,7 +102,7 @@ fn assert_chains_into_the_postfix_loop() {
 #[test]
 fn assert_wraps_arguments_and_prefixes_compose() {
     // `f(x!)` — the argument asserts
-    let (doc, e) = init_of("fn f() -> nil { let v = f(x!); }");
+    let (doc, e) = init_of("function f() -> nil { let v = f(x!); }");
     let ast = doc.ast();
     let ExprRef::Call(ch) = e else {
         panic!("Call at top, got {e:?}");
@@ -113,7 +113,7 @@ fn assert_wraps_arguments_and_prefixes_compose() {
 
     // `!x!` — Not(assert(x)): the prefix `!` stays UnOp::Not, the
     // postfix `!` wraps INSIDE it (the postfix loop binds tighter)
-    let (doc, e) = init_of("fn f() -> nil { let v = !x!; }");
+    let (doc, e) = init_of("function f() -> nil { let v = !x!; }");
     let ast = doc.ast();
     let ExprRef::Unary(uh) = e else {
         panic!("Unary at top, got {e:?}");
@@ -126,7 +126,7 @@ fn assert_wraps_arguments_and_prefixes_compose() {
 #[test]
 fn assert_operand_binds_the_whole_binary_only_through_a_group() {
     // `a + b!` — `!` binds tighter: the assert wraps `b`, the Add tops
-    let (doc, e) = init_of("fn f() -> nil { let v = a + b!; }");
+    let (doc, e) = init_of("function f() -> nil { let v = a + b!; }");
     let ast = doc.ast();
     let ExprRef::Binary(bh) = e else {
         panic!("Add at top, got {e:?}");
@@ -141,7 +141,7 @@ fn assert_operand_binds_the_whole_binary_only_through_a_group() {
 
     // `(a + b)!` — the group feeds the postfix loop: the assert wraps
     // the WHOLE binary
-    let (doc, e) = init_of("fn f() -> nil { let v = (a + b)!; }");
+    let (doc, e) = init_of("function f() -> nil { let v = (a + b)!; }");
     let ast = doc.ast();
     let ExprRef::Assert(h) = e else {
         panic!("Assert at top, got {e:?}");
@@ -171,7 +171,7 @@ fn assert_absorbs_into_postfix_children_bare() {
         ("assert", "f!"),
     ];
     for (kind, child) in cells {
-        let src = format!("fn f() -> nil {{ let v = {child}!; }}");
+        let src = format!("function f() -> nil {{ let v = {child}!; }}");
         let (doc, diags) = parse(&src);
         let ast = doc.ast();
         assert!(
@@ -203,7 +203,7 @@ fn assert_absorbs_into_postfix_children_bare() {
 /// assert — no lexer change, the comparison stays whole
 #[test]
 fn not_eq_munches_separately() {
-    let (doc, e) = init_of("fn f() -> nil { let v = a != b; }");
+    let (doc, e) = init_of("function f() -> nil { let v = a != b; }");
     let ast = doc.ast();
     let ExprRef::Binary(bh) = e else {
         panic!("Ne at top, got {e:?}");

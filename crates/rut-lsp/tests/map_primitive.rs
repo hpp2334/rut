@@ -22,17 +22,18 @@ fn mirrored() -> S {
 #[test]
 fn map_hovers_as_the_core_primitive() {
     let mut s = S::boot();
-    let src = "offer fn main() -> nil {\n    let t: map<str, i32> = map<str, i32>::new();\n}\n";
+    let src =
+        "offer function main() -> nil {\n    let t: map<str, i32> = map<str, i32>::new();\n}\n";
     let md = markdown(s.hover_at(URI, src, "map<str, i32>", 1));
     assert!(md.contains("primitive map<K, V> {"), "{md}");
     for member in [
-        "fn new() -> Self",
-        "fn with_capacity(n: i32) -> Self",
-        "fn put(self, k: K, v: V) -> bool",
-        "fn get(self, k: K) -> ?V",
-        "fn has(self, k: K) -> bool",
-        "fn remove(self, k: K) -> bool",
-        "fn len(self) -> i32",
+        "function new() -> Self",
+        "function with_capacity(n: i32) -> Self",
+        "function put(self, k: K, v: V) -> bool",
+        "function get(self, k: K) -> ?V",
+        "function has(self, k: K) -> bool",
+        "function remove(self, k: K) -> bool",
+        "function len(self) -> i32",
     ] {
         assert!(md.contains(member), "the contract row `{member}`: {md}");
     }
@@ -42,7 +43,7 @@ fn map_hovers_as_the_core_primitive() {
 #[test]
 fn a_map_receiver_completes_the_seven_members() {
     let mut s = S::boot();
-    let src = "offer fn main() -> nil {\n    let t = map<str, i32>::new();\n    t.\n}\n";
+    let src = "offer function main() -> nil {\n    let t = map<str, i32>::new();\n    t.\n}\n";
     let items = s.complete_at(URI, src, "t.", 1);
     let ls = labels(&items);
     for want in ["new", "with_capacity", "put", "get", "has", "remove", "len"] {
@@ -55,7 +56,7 @@ fn a_map_member_signature_renders_the_primitive_row() {
     let mut s = S::boot();
     let src = "\
 type Ages = map<str, i32>;
-offer fn main() -> nil {
+offer function main() -> nil {
     let t = Ages{ \"a\": 1 };
     t.put(\"b\", 2);
 }
@@ -63,7 +64,7 @@ offer fn main() -> nil {
     let sig = s.sig_in(URI, src, "t.put(", 1, 0);
     let signature = &sig["signatures"][0];
     assert_eq!(
-        signature["label"], "fn put(self, k: K, v: V) -> bool",
+        signature["label"], "function put(self, k: K, v: V) -> bool",
         "{sig}"
     );
     assert_eq!(signature["parameters"][0]["label"], "k: K", "{sig}");
@@ -76,7 +77,7 @@ fn map_and_its_members_jump_to_the_core_primitive() {
     let mut s = mirrored();
     let src = "\
 type Ages = map<str, i32>;
-offer fn main() -> nil {
+offer function main() -> nil {
     let t = Ages{ \"a\": 1 };
     t.put(\"b\", 2);
 }
@@ -101,7 +102,7 @@ offer fn main() -> nil {
 fn a_map_literal_key_is_a_value_use_and_the_head_types_the_binding() {
     let mut s = S::boot();
     let src = "\
-offer fn main() -> nil {
+offer function main() -> nil {
     let k = \"a\";
     let t = map<str, i32>{ k: 1 };
     let x = t[k];
@@ -124,7 +125,7 @@ fn an_alias_map_literal_and_its_reads_type_as_the_table() {
     let mut s = S::boot();
     let src = "\
 type Ages = map<str, i32>;
-offer fn main() -> nil {
+offer function main() -> nil {
     let t = Ages{ \"a\": 1 };
     let x = t[\"a\"];
     let y = t.get(\"b\");
@@ -150,7 +151,7 @@ fn a_map_compound_assignment_checks_clean() {
     let mut s = S::boot();
     let src = "\
 type Ages = map<str, i32>;
-offer fn main() -> nil {
+offer function main() -> nil {
     let t = Ages{ \"a\": 1 };
     t[\"a\"] += 1;
     t[\"b\"] = 2;
@@ -165,7 +166,7 @@ fn the_loop_binders_type_the_entry_pair_and_its_names() {
     let mut s = S::boot();
     let src = "\
 type Ages = map<str, i32>;
-offer fn main() -> nil {
+offer function main() -> nil {
     let t = Ages{ \"a\": 1 };
     for (const p of t) {
         let q = p;

@@ -64,13 +64,15 @@ pub use manifest::{
     url_origin, valid_pkg_name, valid_registry_origin, valid_version, valid_version_request,
     version_satisfies, Builtin, Manifest, ManifestError,
 };
-/// The mod-tree law's staged child record (the driver, the lsp, and
-/// the wasm spell it here — one home) and the pure resolver.
-pub use mods::{Child, ChildLookup, Edge, MidMiss, ModuleEdges, ModuleSource, Refusal};
+/// The specifier law's staged record (the driver, the lsp, and the
+/// wasm spell it here — one home) and the pure resolver.
+pub use mods::{
+    refusal_msg, MidMiss, ModuleEdges, ModuleSource, SpecEdge, SpecLookup, SpecRefused,
+};
 /// The module-tree class — the frozen [`ModuleTree`] value (its pure
-/// mod-path/visibility laws), the only constructor [`ModuleTreeBuilder`],
+/// record/visibility laws), the only constructor [`ModuleTreeBuilder`],
 /// and the re-export edge walk's result.
-pub use module_tree::{ModuleId, ModuleTree, ModuleTreeBuilder, PubMiss, ReexportEdge};
+pub use module_tree::{ModuleId, ModuleTree, ModuleTreeBuilder, ReexportEdge, ReexportTarget};
 /// The wasm envelope's compile record — `ir_dump` rides
 /// [`CompileOutput::ir_dump`]-shaped reads on the driver's `Compiled`.
 pub use pkg::CompileOutput;

@@ -54,14 +54,29 @@ pub(crate) fn compile<'a>(
     types: &mut Types,
     program: &mut ProgramBuild,
 ) -> ProgramOutput<'a> {
-    let crate::graph::CompileInputs { deps, uses } = inputs;
-    let mut pkg_scope = PkgScope::new(pkg, uses);
+    let crate::graph::CompileInputs {
+        deps,
+        origins,
+        imports,
+    } = inputs;
+    let mut pkg_scope = PkgScope::new(pkg, imports);
     let mut build = Build::over(pkg, program);
     // the mark the schedule takes when the package began: the pairs
     // `type_impls` gained since are THIS package's, and its dispatch
     // fill writes only them (the walk's finish lays the rows)
     let mark = types.mark();
-    let built = run(names, emit, &mut pkg_scope, types, &mut build, deps, &mark);
+    let built = run(
+        names,
+        emit,
+        &mut pkg_scope,
+        types,
+        &mut build,
+        BoundDeps {
+            declared: deps,
+            origins,
+        },
+        &mark,
+    );
     let diags = build.take_diags();
     let exports = match built {
         Ok(exports) if diags.is_empty() => exports,
@@ -80,20 +95,35 @@ pub(crate) fn compile<'a>(
 /// `exports::finish`. The package rides the scope (the name world's
 /// own door); the mark rides beside it — the pairs `type_impls`
 /// gained since are the dispatch fill's.
+/// The binding inputs of one package: its declared direct deps beside
+/// the transitive origin deps its resolved leaves reach (the
+/// BoundDep-set rule — `PkgScope`'s declared-dep set stays `declared`).
+struct BoundDeps {
+    declared: Vec<crate::graph::BoundDep>,
+    origins: Vec<crate::graph::BoundDep>,
+}
+
 fn run<'a>(
     names: &mut Interner,
     emit: &mut Emitter<'a>,
     pkg_scope: &mut PkgScope<'a>,
     types: &mut Types,
     build: &mut Build<'a, '_>,
-    deps: Vec<crate::graph::BoundDep>,
+    deps: BoundDeps,
     mark: &TypesMark,
 ) -> TcResult<ModuleExports> {
     let pkg = pkg_scope.pkg();
     // ── resolve: no own row exists yet ────────────────────────────────
     let hosts = host::lay(pkg, names, types, build)?;
-    let bound = bind::deps(&deps, names, pkg_scope, types, build)?;
-    pkg_scope.set_deps(deps);
+    // binding reads the direct deps beside the transitive origin deps
+    // (the BoundDep-set rule); the scope's declared-dep set stays direct
+    let BoundDeps { declared, origins } = deps;
+    let bound = {
+        let mut bind_deps = declared.clone();
+        bind_deps.extend(origins);
+        bind::deps(&bind_deps, names, pkg_scope, types, build)?
+    };
+    pkg_scope.set_deps(declared);
     bind::must_bind(pkg_scope, &bound, build)?;
 
     // ── declare ──────────────────────────────────────────────────────

@@ -18,7 +18,7 @@ use std::process::{Command, Output};
 /// embeds; the scaffolded bytes must equal these (the manifest with
 /// `__NAME__` substituted), so a template edit and its law move
 /// together.
-const MOD_RUT: &str = include_str!("../template/src/mod.rut");
+const INDEX_RUT: &str = include_str!("../template/src/index.rut");
 const MANIFEST_TEMPLATE: &str = include_str!("../template/rut.jsonc");
 const LOCK_TEMPLATE: &str = include_str!("../template/rut.lock");
 
@@ -92,8 +92,8 @@ fn scaffold_creates_the_manifest_and_root_module() {
     }
 
     assert_eq!(
-        std::fs::read_to_string(dir.join("src/mod.rut")).unwrap(),
-        MOD_RUT,
+        std::fs::read_to_string(dir.join("src/index.rut")).unwrap(),
+        INDEX_RUT,
         "the root module is the book's hello, byte-for-byte"
     );
 }
@@ -115,8 +115,8 @@ fn the_template_files_are_the_carrier() {
         "the scaffolded lock is the template, byte-for-byte"
     );
     assert_eq!(
-        std::fs::read_to_string(dir.join("src/mod.rut")).unwrap(),
-        MOD_RUT,
+        std::fs::read_to_string(dir.join("src/index.rut")).unwrap(),
+        INDEX_RUT,
         "the scaffolded root module is the template, byte-for-byte"
     );
     // the lock template is CANONICAL: parse ∘ render is the identity —
@@ -147,7 +147,7 @@ fn the_template_files_are_the_carrier() {
 
 #[test]
 fn scaffold_refuses_to_clobber() {
-    for seeded in ["rut.jsonc", "src/mod.rut", "rut.lock"] {
+    for seeded in ["rut.jsonc", "src/index.rut", "rut.lock"] {
         let root = scratch(&format!("clobber-{seeded}"));
         let dir = root.join("hello");
         let seeded_path = dir.join(seeded);
@@ -212,7 +212,7 @@ fn install_writes_the_builtin_mirror() {
     let dir = root.join("hello");
     std::fs::create_dir_all(dir.join("src")).unwrap();
     std::fs::write(dir.join("rut.jsonc"), r#"{"name": "hello", "deps": {}}"#).unwrap();
-    std::fs::write(dir.join("src/mod.rut"), "offer fn main() {\n}\n").unwrap();
+    std::fs::write(dir.join("src/index.rut"), "offer function main() {\n}\n").unwrap();
 
     let builtin = home.join(rut_driver::BUILTIN_MIRROR);
     assert!(
@@ -402,10 +402,10 @@ fn scaffolded_project_runs_against_a_local_server() {
     // needed), and `PI` is builtin's own math module const (import-gated
     // `use builtin::math::{ PI }`); the probe prints both
     let probe =
-        "use builtin::math::{ PI };\nuse ink::{ Logger };\n\noffer fn main() {\n    let log = \
+        "import { math } from \"builtin\";\nimport { Logger } from \"ink\";\n\noffer function main() {\n    let log = \
                  Logger::new(\"probe\");\n    log.info(f\"sqrt={4.0.sqrt()} \
-                 pi={PI}\");\n}\n";
-    std::fs::write(dir.join("src/mod.rut"), probe).unwrap();
+                 pi={math::PI}\");\n}\n";
+    std::fs::write(dir.join("src/index.rut"), probe).unwrap();
     let out = rut_cmd(&root.join("home"), &["run", dir.to_str().unwrap()]);
     assert!(
         out.status.success(),

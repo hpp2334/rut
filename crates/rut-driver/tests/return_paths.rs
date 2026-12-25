@@ -76,11 +76,11 @@ fn reject_bare_fall_through_min_repro() {
     // to read the never-written answer register
     let msg = one_diag(
         r#"
-fn f() -> str {
+function f() -> str {
     let x = 1;
 }
 
-offer fn main() -> nil {
+offer function main() -> nil {
     let s = f();
 }
 "#,
@@ -99,11 +99,11 @@ fn reject_if_returning_on_one_branch_only() {
     // 2 — the condition-false path falls off the end
     let msg = one_diag(
         r#"
-fn pick(c: bool) -> str {
+function pick(c: bool) -> str {
     if (c) { return "a"; }
 }
 
-offer fn main() -> nil {
+offer function main() -> nil {
     let s = pick(true);
 }
 "#,
@@ -117,8 +117,8 @@ fn reject_lambda_block_fall_through() {
     // 3 — the lambda BLOCK form has the same hole the fn body had
     let msg = one_diag(
         r#"
-offer fn main() -> nil {
-    let g: fn() -> str = fn () -> str { let x = 1; };
+offer function main() -> nil {
+    let g: function() -> str = function () -> str { let x = 1; };
     let s = g();
 }
 "#,
@@ -133,12 +133,12 @@ fn reject_format_list_fall_through_names_it() {
     // named by the diagnostic
     let msg = one_diag(
         r#"
-fn format_list(items: i32) -> str {
+function format_list(items: i32) -> str {
     let head = "items:";
     let n = items;
 }
 
-offer fn main() -> nil {
+offer function main() -> nil {
     let s = format_list(3);
 }
 "#,
@@ -154,13 +154,13 @@ fn reject_while_true_that_break_exits() {
     // applies and the fn must still return after it
     let msg = one_diag(
         r#"
-fn read(c: bool) -> str {
+function read(c: bool) -> str {
     while (true) {
         if (c) { break; }
     }
 }
 
-offer fn main() -> nil {
+offer function main() -> nil {
     let s = read(false);
 }
 "#,
@@ -176,11 +176,11 @@ fn accept_if_else_both_arms_return() {
     // 8 — the merge point is unreachable: every path returns
     run_ok(
         r#"
-fn pick(c: bool) -> str {
+function pick(c: bool) -> str {
     if (c) { return "a"; } else { return "b"; }
 }
 
-offer fn main() -> nil {
+offer function main() -> nil {
     let s = pick(true);
 }
 "#,
@@ -192,11 +192,11 @@ fn accept_nil_fn_falls_off_the_end() {
     // 9 — the implicit return stays: `-> nil` fns are unchanged
     run_ok(
         r#"
-fn bump(n: i32) -> nil {
+function bump(n: i32) -> nil {
     let m = n + 1;
 }
 
-offer fn main() -> nil {
+offer function main() -> nil {
     bump(1);
 }
 "#,
@@ -209,9 +209,9 @@ fn accept_lambda_forms_that_return() {
     // anonymous block form with an explicit `return` — both clean
     run_ok(
         r#"
-offer fn main() -> nil {
-    let g: fn() -> str = fn () -> str { return "x"; };
-    let h: fn() -> str = () -> str => "y";
+offer function main() -> nil {
+    let g: function() -> str = function () -> str { return "x"; };
+    let h: function() -> str = () -> str => "y";
     let s = g();
     let t = h();
 }
@@ -227,14 +227,14 @@ fn accept_while_true_scan_loop_all_exits_body() {
     // call takes the TRUE path: the loop exits only through `return`.
     run_ok(
         r#"
-fn read(c: bool) -> str {
+function read(c: bool) -> str {
     while (true) {
         if (c) { return "y"; }
         continue;
     }
 }
 
-offer fn main() -> nil {
+offer function main() -> nil {
     let s = read(true);
 }
 "#,
@@ -247,12 +247,12 @@ fn accept_dead_code_after_return() {
     // the terminating `return` is what the analysis sees
     run_ok(
         r#"
-fn dead() -> str {
+function dead() -> str {
     return "x";
     let y = 1;
 }
 
-offer fn main() -> nil {
+offer function main() -> nil {
     let s = dead();
 }
 "#,

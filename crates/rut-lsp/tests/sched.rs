@@ -6,7 +6,7 @@
 //! timers, zero cfg — the whole discipline observable from the posts.
 //!
 //! The world is an in-memory file map (the walk's whole input): a
-//! root is its `rut.jsonc` + `src/mod.rut`, so which manifest got
+//! root is its `rut.jsonc` + `src/index.rut`, so which manifest got
 //! read names which walk ran. This file drives the LANE through the
 //! public `Lsp` + `Io` doors: the debounce window, burst coalescing,
 //! cancellation, and the wake source's installation and isolation.
@@ -114,15 +114,15 @@ impl Io for MemIo {
 
 // ---- the harness ----
 
-/// one root's world: `rut.jsonc` + `src/mod.rut`
+/// one root's world: `rut.jsonc` + `src/index.rut`
 fn root(io: &mut MemIo, path: &str, name: &str) {
     io.put(
         &format!("{path}/rut.jsonc"),
         &format!("{{\n  \"name\": \"{name}\"\n}}\n"),
     );
     io.put(
-        &format!("{path}/src/mod.rut"),
-        "pub fn tag() -> i32 { return 1; }\n",
+        &format!("{path}/src/index.rut"),
+        "export function tag() -> i32 { return 1; }\n",
     );
 }
 

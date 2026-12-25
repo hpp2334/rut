@@ -12,7 +12,7 @@
  * behind that door). This file keeps the other half: the virtual
  * WORKSPACE the walk re-reads — `/playground/rut.jsonc` (the
  * manifest, demo state), `/playground/rut.lock` (the pin ledger, demo
- * state), and `/playground/src/mod.rut` (the CURRENT editor buffer) —
+ * state), and `/playground/src/index.rut` (the CURRENT editor buffer) —
  * plus the host acts the crate cannot do: hashing (WebCrypto) and
  * unzipping (fflate).
  */
@@ -31,11 +31,11 @@ export const LOCK_PATH = `${WORKSPACE_ROOT}/rut.lock`;
 /**
  * the playground document — the project's entry file. The uri is
  * spelled EXACTLY the walk's origin spelling (no `file://` scheme):
- * the doc's (pkg, mod-path) context is read off the defs row the walk
+ * the doc's (pkg, record) context is read off the defs row the walk
  * stamps at this path, and that context is what lights the check lane
  * and the position-path completion tiers for the buffer.
  */
-export const PLAYGROUND_DOC = `${WORKSPACE_ROOT}/src/mod.rut`;
+export const PLAYGROUND_DOC = `${WORKSPACE_ROOT}/src/index.rut`;
 
 /** the module name the playground's manifest declares */
 export const PLAYGROUND_NAME = "playground";

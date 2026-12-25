@@ -1,17 +1,18 @@
-//! The fn-value lanes: a qualified head, a dep module, a bare fn name — each answers the empty-closure mint over the shared instantiation.
+//! The function-value lanes: a qualified head, a dep namespace, a bare function name — each answers the empty-closure mint over the shared instantiation.
 
 use super::*;
 use crate::pkg::state::TypeComposing;
 
 impl<'a, 'b, 'r> FnCompiler<'a, 'b, 'r> {
-    /// The qualified VALUE path (`layout::LIMIT`, `mod::Color::Red`):
-    /// the head names a child `mod` of the current module or of an
-    /// ancestor; further segments walk child mods until one names an
-    /// ENUM of the walked module (the trailing `Enum.Member` pair), or
-    /// the leaf resolves among that module's decls (a fn value, a
-    /// module const, a type — which is no value). Gated by the crossing
-    /// predicate. `None` = the head is not a module — the caller's
-    /// ladder carries on (the dep-module consts, plain unknown-name).
+    /// The qualified VALUE path (`layout::LIMIT`, `ns::Color::Red`):
+    /// the head names a namespace this file imported; further segments
+    /// walk namespace re-export children until one names an ENUM of the
+    /// walked module (the trailing `Enum.Member` pair), or the leaf
+    /// resolves among that module's decls (a function value, a module
+    /// const, a type — which is no value). Gated by the crossing
+    /// predicate. `None` = the head is not a namespace — the caller's
+    /// ladder carries on (the dep-namespace consts, plain
+    /// unknown-name).
     pub(crate) fn compile_qualified_value(
         &mut self,
         segs: &[PathSeg],
@@ -22,14 +23,32 @@ impl<'a, 'b, 'r> FnCompiler<'a, 'b, 'r> {
             return None;
         }
         let from = self.module();
-        let Some(mut m) = self.pkg_scope.resolve_mod_head(from, segs[0].name) else {
-            // the dep-module lane (`math::PI` after `use calc::{ math }`,
-            // or `calc::math::PI` off the pkg-name root)
+        let Some(mut m) = self.pkg_scope.resolve_ns_head(from, segs[0].name) else {
+            // the dep-namespace lane (`math::PI` after
+            // `import * as math from "calc"`)
             return self.compile_dep_mod_value(segs, sp);
         };
         for (i, seg) in segs.iter().enumerate().skip(1) {
-            // a child mod extends the walk
-            if let Some((child, _)) = self.pkg_scope.modules().child(m, self.spelling(seg.name)) {
+            // a namespace child extends the walk — the crossing
+            // predicate gates each step
+            if let Some((child, vis)) = self
+                .pkg_scope
+                .modules()
+                .namespace_child(m, self.spelling(seg.name))
+            {
+                if !self.pkg_scope.vis_crosses(from, m, vis) {
+                    self.build.err(
+                        sp,
+                        format!(
+                            "`{}::{}(..)` — {}",
+                            self.pkg_scope.modules().key(m),
+                            self.spelling(seg.name),
+                            self.pkg_scope
+                                .vis_hint(self.spelling(seg.name), from, m, vis)
+                        ),
+                    );
+                    return Some(Err(()));
+                }
                 m = child;
                 continue;
             }
@@ -121,14 +140,14 @@ impl<'a, 'b, 'r> FnCompiler<'a, 'b, 'r> {
                 self.build.err(
                     sp,
                     format!(
-                        "`{}` is not a module under `{}` — only `mod` children extend a qualified path",
+                        "`{}` is not a namespace under `{}` — only namespace re-exports extend a qualified path",
                         self.spelling(seg.name),
                         self.pkg_scope.modules().key(m)
                     ),
                 );
                 return Some(Err(()));
             }
-            // the leaf: a fn value, a module const, or a type (not a value)
+            // the leaf: a function value, a module const, or a type (not a value)
             let name = seg.name.ident;
             if !seg.generics.is_empty() {
                 self.build
@@ -215,31 +234,30 @@ impl<'a, 'b, 'r> FnCompiler<'a, 'b, 'r> {
             self.build.err(
                 sp,
                 format!(
-                    "`{}` is not declared in module `{}` ({})",
+                    "`{}` is not declared in `{}` ({})",
                     self.spelling(seg.name),
                     self.pkg_scope.modules().key(m),
-                    self.pkg_scope.modules().display(m),
+                    self.pkg_scope.modules().record(m),
                 ),
             );
             return Some(Err(()));
         }
-        // the receiver was ALL mods — a module is not a value
+        // the receiver was ALL namespaces — a namespace is not a value
         self.build.err(
             sp,
             format!(
-                "`{}` is a module — modules are not values",
+                "`{}` is a namespace — namespaces are not values",
                 self.spelling(segs[segs.len() - 1].name)
             ),
         );
         Some(Err(()))
     }
 
-    /// The dep-module VALUE lane (`math::PI`, `calc::math::PI`): the
-    /// head names a module of a dep (a use binding of this file, or a
-    /// declared dep's ambient pkg-name root); interior segments walk
-    /// `pub mod` children; the leaf materializes the module's exported
-    /// constant. `None` = the head names no dep module (the caller's
-    /// ladder carries on).
+    /// The dep-namespace VALUE lane (`math::PI`): the head names a
+    /// namespace of a dep (a namespace this file's `import` bound);
+    /// interior segments walk the namespace rows' children; the leaf
+    /// materializes the namespace's exported constant. `None` = the
+    /// head names no dep namespace (the caller's ladder carries on).
     fn compile_dep_mod_value(
         &mut self,
         segs: &[PathSeg],
@@ -248,6 +266,11 @@ impl<'a, 'b, 'r> FnCompiler<'a, 'b, 'r> {
         let mut m = self
             .pkg_scope
             .find_foreign_mod(self.module(), segs[0].name.ident)?;
+        // the gated tombstone on the head surface itself
+        if let Some(key) = m.gated {
+            self.build.err(sp, crate::pkg::scope::gate_msg(key));
+            return Some(Err(()));
+        }
         let walked = |up_to: usize| -> String {
             segs[..up_to]
                 .iter()
@@ -255,9 +278,17 @@ impl<'a, 'b, 'r> FnCompiler<'a, 'b, 'r> {
                 .collect::<Vec<_>>()
                 .join("::")
         };
-        // the INTERIOR segments walk children; the LAST segment is the
-        // member (a const) — the path is `mod..mod::CONST`
-        for (i, seg) in segs.iter().enumerate().skip(1).take(segs.len() - 2) {
+        // the segments between the head and the leaf walk children;
+        // the PENULTIMATE segment may be an enum type (an enum member
+        // path `reflect::Kind::Array`) — a missing child there is
+        // allowed through to the enum-member check below, a miss
+        // earlier is a namespace-path error
+        for (i, seg) in segs
+            .iter()
+            .enumerate()
+            .skip(1)
+            .take(segs.len().saturating_sub(2))
+        {
             match m.children.get(&seg.name.ident).cloned() {
                 Some(child) => {
                     // the gated tombstone (the call lane's twin): the
@@ -269,16 +300,43 @@ impl<'a, 'b, 'r> FnCompiler<'a, 'b, 'r> {
                     }
                     m = child;
                 }
+                None if i == segs.len() - 2 => break,
                 None => {
                     self.build.err(
                         sp,
                         format!(
-                            "`{}` is not a module of `{}` — only `pub mod` children extend a dep module path",
+                            "`{}` is not a namespace of `{}` — only namespace re-exports extend a namespace path",
                             self.spelling(seg.name),
                             walked(i)
                         ),
                     );
                     return Some(Err(()));
+                }
+            }
+        }
+        // an enum member path (`reflect::Kind::Array`): the enum sits
+        // at the penultimate segment, the member is the leaf
+        if segs.len() >= 2 {
+            let en = &segs[segs.len() - 2];
+            let member = segs[segs.len() - 1].name.ident;
+            if let Some(&t) = m.types.get(&en.name.ident) {
+                if let TyKind::Enum { members } = self.types.table().kind(t).clone() {
+                    if let Some((mi, _)) = members
+                        .iter()
+                        .enumerate()
+                        .find(|(_, (n, _))| n.id == member)
+                    {
+                        let reg = self.new_reg(t);
+                        self.emit(
+                            Op::EnumNew {
+                                dst: reg,
+                                ty: t,
+                                member: mi as u32,
+                            },
+                            sp,
+                        );
+                        return Some(Ok(t));
+                    }
                 }
             }
         }
@@ -293,26 +351,31 @@ impl<'a, 'b, 'r> FnCompiler<'a, 'b, 'r> {
             self.build.err(
                 sp,
                 format!(
-                    "`{path}::{}` is a fn — call it (`{path}::{}(..)`), never name it bare",
+                    "`{path}::{}` is a function — call it (`{path}::{}(..)`), never name it bare",
                     self.spelling(segs[segs.len() - 1].name),
                     self.spelling(segs[segs.len() - 1].name)
                 ),
             );
             return Some(Err(()));
         }
+        // S9: the leaf is not exported by the walked namespace's file
+        let ns = path.replace("::", ".");
+        let leaf = self.spelling(segs[segs.len() - 1].name);
+        let file = m
+            .file
+            .clone()
+            .map(|f| f.to_string())
+            .unwrap_or_else(|| ns.clone());
         self.build.err(
             sp,
-            format!(
-                "`{}` is not exported by the dep module `{path}` — a module's exports are its `pub` names only",
-                self.spelling(segs[segs.len() - 1].name)
-            ),
+            format!("`{ns}.{leaf}` — `{leaf}` is not exported by `{file}`"),
         );
         Some(Err(()))
     }
 
-    /// The fn value of a resolved free-fn node (the local lane's body,
+    /// The function value of a resolved free-function node (the local lane's body,
     /// shared with the own-package import lane): the async/generic
-    /// refusals, the fn's own signature, the SAME instantiation key the
+    /// refusals, the function's own signature, the SAME instantiation key the
     /// direct-call lane mints — the value and every direct call share
     /// one compiled body.
     pub(crate) fn fn_value_of_node(
@@ -333,7 +396,7 @@ impl<'a, 'b, 'r> FnCompiler<'a, 'b, 'r> {
             // generic refusal answers exactly like the plain lane's
             if !fd.generics.is_empty() {
                 self.build.err(sp, format!(
-                    "`{}` is generic — call it (spelling the type arguments there); a bare fn path has none to give",
+                    "`{}` is generic — call it (spelling the type arguments there); a bare function path has none to give",
                     self.pkg_scope.fn_text(name)
                 ));
                 return Err(());
@@ -342,7 +405,7 @@ impl<'a, 'b, 'r> FnCompiler<'a, 'b, 'r> {
                 self.build.err(
                     sp,
                     format!(
-                        "`{}` is async — call it; async fns have no value in this build",
+                        "`{}` is async — call it; async functions have no value in this build",
                         self.pkg_scope.fn_text(name)
                     ),
                 );
@@ -355,7 +418,7 @@ impl<'a, 'b, 'r> FnCompiler<'a, 'b, 'r> {
             self.build.err(
                 sp,
                 format!(
-                    "`{}` is async — call it; async fns have no value in this build",
+                    "`{}` is async — call it; async functions have no value in this build",
                     self.pkg_scope.fn_text(name)
                 ),
             );
@@ -363,12 +426,12 @@ impl<'a, 'b, 'r> FnCompiler<'a, 'b, 'r> {
         }
         if !fd.generics.is_empty() {
             self.build.err(sp, format!(
-                "`{}` is generic — call it (spelling the type arguments there); a bare fn path has none to give",
+                "`{}` is generic — call it (spelling the type arguments there); a bare function path has none to give",
                 self.pkg_scope.fn_text(name)
             ));
             return Err(());
         }
-        // the fn's own signature — a non-generic fn spells no free
+        // the fn's own signature — a non-generic function spells no free
         // generics, so this env resolves it exactly — under the FN's own
         // file (the declaration's scope; the qualified path may reach a
         // fn of another module)
@@ -391,7 +454,7 @@ impl<'a, 'b, 'r> FnCompiler<'a, 'b, 'r> {
         self.make_fn_value(fid, ptys, ret_ty, sp)
     }
 
-    /// The fn value itself: an empty-capture closure over `fid`, typed
+    /// The function value itself: an empty-capture closure over `fid`, typed
     /// `fn(params) -> ret` — minted once per USE (never per call), the
     /// exact register shape a fn-typed param, local or field carries.
     pub(super) fn make_fn_value(
@@ -418,7 +481,7 @@ impl<'a, 'b, 'r> FnCompiler<'a, 'b, 'r> {
         Ok(fty)
     }
 
-    /// An imported fn's VALUE (the row rides in — the chain's answer,
+    /// An imported function's VALUE (the row rides in — the chain's answer,
     /// not a re-ask): async and generic rows have no value; the plain
     /// row binds the exporter's scope-qualified fn.
     pub(crate) fn foreign_fn_value(
@@ -430,7 +493,7 @@ impl<'a, 'b, 'r> FnCompiler<'a, 'b, 'r> {
             self.build.err(
                 sp,
                 format!(
-                    "`{}` is async — call it; async fns have no value in this build",
+                    "`{}` is async — call it; async functions have no value in this build",
                     self.pkg_scope.fn_text(ef.name.id)
                 ),
             );
@@ -444,7 +507,7 @@ impl<'a, 'b, 'r> FnCompiler<'a, 'b, 'r> {
         // local lane's (`fn_value_of_node`'s host arm)
         if ef.type_params != 0 {
             self.build.err(sp, format!(
-                "`{}` is generic — call it (spelling the type arguments there); a bare fn path has none to give",
+                "`{}` is generic — call it (spelling the type arguments there); a bare function path has none to give",
                 self.pkg_scope.fn_text(ef.name.id)
             ));
             return Err(());

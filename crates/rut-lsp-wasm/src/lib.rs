@@ -61,7 +61,7 @@
 //! queries (`analyze`, `hover`, `code-action`, `complete`/
 //! `signature-help` with src, definition/inlay/references,
 //! prepare-rename/rename with src, `legend`, `forget`);
-//! the workspace-scan push (`index_file`/`index_mod_at`/`parse_manifest`
+//! the workspace-scan push (`index_file`/`parse_manifest`
 //! — the host's `findFiles` respects editor ignore semantics the env
 //! cannot); and the dep pull (`set_env` + `resolve_deps`/
 //! `reload_deps`, the deferred door the hosts ride; `resolve_deps`
@@ -139,7 +139,7 @@ impl RutLsp {
         self.core.hover(uri, line, ch).await
     }
 
-    /// quick fixes at an LSP position — the use lines that bind the
+    /// quick fixes at an LSP position — the import lines that bind the
     /// unresolved name under the caret, `[]` when none
     pub async fn code_actions(&self, uri: String, line: u32, ch: u32) -> String {
         self.core.code_actions(uri, line, ch).await
@@ -213,10 +213,19 @@ impl RutLsp {
     }
 
     /// index one workspace file (the host's stand-in for an fs walk)
-    /// carrying the package name the host knows (the owning manifest's);
-    /// `pkg` omitted = a file no manifest owns (the uri-shape fallback)
-    pub async fn index_file(&self, uri: String, src: String, pkg: Option<String>) {
-        self.core.index_file(uri, src, pkg).await;
+    /// carrying the package name the host knows (the owning manifest's)
+    /// and the RECORD the scan pushes (the file's path relative to the
+    /// owning project's `src/` shell — the module key derives from it
+    /// at the stamp); `pkg` omitted = a file no manifest owns (the
+    /// uri-shape fallback)
+    pub async fn index_file(
+        &self,
+        uri: String,
+        src: String,
+        pkg: Option<String>,
+        file: Option<String>,
+    ) {
+        self.core.index_file(uri, src, pkg, file).await;
     }
 
     /// parse one `rut.jsonc` — the dep-table JSON out (or the error
@@ -310,18 +319,6 @@ impl RutLsp {
     /// loop's own debounce window and coalesces
     pub async fn reload_deps(&self, roots_json: String) -> String {
         self.core.reload_deps(roots_json).await
-    }
-
-    /// index one dep source file under its module NAME at a MOD PATH —
-    /// the envelope names the file's own `mod` declarations
-    pub async fn index_mod_at(
-        &self,
-        uri: String,
-        pkg: String,
-        mod_path: String,
-        src: String,
-    ) -> String {
-        self.core.index_mod_at(uri, pkg, mod_path, src).await
     }
 }
 

@@ -97,7 +97,7 @@ pub fn store_hit(spec: &str, url: &str, pin: &str) -> Option<Vec<(String, Vec<u8
 pub fn leaf_zip(tag: &str, name: &str, body: &str) -> Vec<u8> {
     let dir = scratch(tag);
     write(&dir, "rut.jsonc", &format!(r#"{{"name": "{name}"}}"#));
-    write(&dir, "src/mod.rut", body);
+    write(&dir, "src/index.rut", body);
     let fs = rut_native::Disk::new();
     let depot = rut_native::MemDepot::new();
     rut_driver::Packer::builder(&fs, &depot)
@@ -112,7 +112,11 @@ pub fn leaf_zip(tag: &str, name: &str, body: &str) -> Vec<u8> {
 pub fn hello_world(tag: &str) -> rut_testkit::Scratch {
     let dir = scratch(tag);
     write(&dir, "rut.jsonc", r#"{"name": "hello"}"#);
-    write(&dir, "src/mod.rut", "offer fn main() -> nil { return; }\n");
+    write(
+        &dir,
+        "src/index.rut",
+        "offer function main() -> nil { return; }\n",
+    );
     dir
 }
 
@@ -121,7 +125,11 @@ pub fn hello_world(tag: &str) -> rut_testkit::Scratch {
 pub fn locked_project(tag: &str, rows: &[(&str, &str, &str)]) -> rut_testkit::Scratch {
     let dir = scratch(tag);
     write(&dir, "rut.jsonc", r#"{"name": "app"}"#);
-    write(&dir, "src/mod.rut", "offer fn main() -> nil { return; }\n");
+    write(
+        &dir,
+        "src/index.rut",
+        "offer function main() -> nil { return; }\n",
+    );
     let lock = rut_driver::LockFile::from_rows(
         rows.iter()
             .map(|(pkg, url, sha)| rut_driver::LockRow {

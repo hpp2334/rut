@@ -10,9 +10,9 @@ rules live in [the reference on control flow](../reference/control-flow.md).
 Braces are always required, whatever the body length:
 
 ```rut
-use ink::{ Logger };
+import { Logger } from "ink";
 
-offer fn main() {
+offer function main() {
     let log = Logger::new("flow");
     for (let hits of [0, 5, 12]) {
         let first = false;
@@ -47,14 +47,14 @@ arm's `}`, with no `;` — is what the arm yields. The arms must agree on
 one type, and that type is the `if`'s:
 
 ```rut
-use ink::{ Logger };
+import { Logger } from "ink";
 
-fn grade(n: i32) -> str {
+function grade(n: i32) -> str {
     let band = if (n > 90) { "hi" } else if (n > 50) { "mid" } else { "lo" };
     band
 }
 
-offer fn main() {
+offer function main() {
     let log = Logger::new("if-expr");
     for (let n of [95, 72, 10]) {
         let verdict = if (n > 50) { "pass" } else { "fail" };
@@ -81,9 +81,9 @@ where it shines.
 **`while`** repeats until its condition is false:
 
 ```rut
-use ink::{ Logger };
+import { Logger } from "ink";
 
-offer fn main() {
+offer function main() {
     let log = Logger::new("sieve");
     let i = 2;
     let limit = 12;
@@ -108,9 +108,9 @@ its own walk through its members (see
 [interfaces](../reference/interfaces.md)):
 
 ```rut
-use ink::{ Logger };
+import { Logger } from "ink";
 
-offer fn main() {
+offer function main() {
     let log = Logger::new("loops");
     let n = 0;
     for (let w of ["rut", "runs", "rut"]) {
@@ -137,9 +137,9 @@ spells plain `let` — `const` there refuses at parse (the induction
 variable is reassigned by the loop).
 
 ```rut
-use ink::{ Logger };
+import { Logger } from "ink";
 
-offer fn main() {
+offer function main() {
     let log = Logger::new("loops");
     let xs = [3, 1, 4];
     let n = xs.len();
@@ -164,16 +164,16 @@ and no `do..while`.
 arrow is omitted and `return;` (or simply falling off the end) returns:
 
 ```rut
-use ink::{ Logger };
+import { Logger } from "ink";
 
-fn swap(xs: [i32], a: i32, b: i32) {
+function swap(xs: [i32], a: i32, b: i32) {
     let t = xs[a];
     xs[a] = xs[b];
     xs[b] = t;
     // no return — the function's type is nil
 }
 
-offer fn main() {
+offer function main() {
     let log = Logger::new("swap");
     let xs = [1, 2, 3];
     swap(xs, 0, 2);
@@ -187,18 +187,18 @@ first=3 last=1
 
 A function WITH an arrow must produce its value on every path: spell
 `return`, or end the body with a **tail** — the last expression,
-written without `;`. The tail is the block's value, and a fn body's
+written without `;`. The tail is the block's value, and a function body's
 tail is the implicit return; a body that can still fall off the end
 without one diagnoses `missing return`. The two spellings mix freely:
 
 ```rut
-use ink::{ Logger };
+import { Logger } from "ink";
 
-fn plus_one(n: i32) -> i32 {
+function plus_one(n: i32) -> i32 {
     n + 1
 }
 
-fn fact(n: i32) -> i32 {
+function fact(n: i32) -> i32 {
     if (n <= 1) {
         1
     } else {
@@ -206,7 +206,7 @@ fn fact(n: i32) -> i32 {
     }
 }
 
-offer fn main() {
+offer function main() {
     let log = Logger::new("tail");
     log.info(f"{plus_one(41)} {fact(5)}");
 }
@@ -217,7 +217,7 @@ offer fn main() {
 ```
 
 The trailing `if` in `fact` is the statement form in tail position —
-its arms produce the body's answer. Tails are not special to fn bodies:
+its arms produce the body's answer. Tails are not special to function bodies:
 any block's last expression without `;` is that block's value, which is
 exactly how the `if`-as-expression arms above yield theirs.
 
@@ -227,9 +227,9 @@ exactly how the `if`-as-expression arms above yield theirs.
 matching arm produces the value. No fallthrough — exactly one arm runs.
 
 ```rut
-use ink::{ Logger };
+import { Logger } from "ink";
 
-fn classify(n: i32) -> str {
+function classify(n: i32) -> str {
     return when (n) {
         0       -> "zero",
         1, 2, 3 -> "small",     // comma-separated alternatives
@@ -237,7 +237,7 @@ fn classify(n: i32) -> str {
     };
 }
 
-offer fn main() {
+offer function main() {
     let log = Logger::new("when");
     for (let n of [0, 2, 9]) {
         log.info(f"{n}: {classify(n)}");
@@ -254,15 +254,15 @@ offer fn main() {
 The arm body before the `,` is an expression; arms can also be blocks:
 
 ```rut
-use ink::{ Logger };
+import { Logger } from "ink";
 
 enum Light { Green, Yellow, Red }
 
-fn go()    { Logger::new("light").info("go"); }
-fn brake() { Logger::new("light").info("brake"); }
-fn stop()  { Logger::new("light").info("stop"); }
+function go()    { Logger::new("light").info("go"); }
+function brake() { Logger::new("light").info("brake"); }
+function stop()  { Logger::new("light").info("stop"); }
 
-offer fn main() {
+offer function main() {
     let l = Light::Yellow;
     when (l) {
         Light::Green  -> { go(); },
@@ -306,15 +306,15 @@ the arm body does that job.
   cannot be enumerated).
 
 ```rut
-use ink::{ Logger };
+import { Logger } from "ink";
 
 enum Light { Green, Yellow, Red }
 
-fn go()    { Logger::new("light").info("go"); }
-fn brake() { Logger::new("light").info("brake"); }
-fn stop()  { Logger::new("light").info("stop"); }
+function go()    { Logger::new("light").info("go"); }
+function brake() { Logger::new("light").info("brake"); }
+function stop()  { Logger::new("light").info("stop"); }
 
-fn drive(l: Light) {
+function drive(l: Light) {
     when (l) {
         Light::Green  -> { go(); },
         Light::Yellow -> { brake(); },
@@ -322,14 +322,14 @@ fn drive(l: Light) {
     }
 }
 
-fn describe(n: i32) -> str {
+function describe(n: i32) -> str {
     return when (n) {
         0    -> "zero",
         else -> "not zero",            // non-enum scrutinee: else REQUIRED
     };
 }
 
-offer fn main() {
+offer function main() {
     drive(Light::Red);
     let log = Logger::new("light");
     log.info(describe(0));
@@ -346,11 +346,11 @@ not zero
 `when` over a `bool` reads nicely as a two-arm check:
 
 ```rut
-use ink::{ Logger };
+import { Logger } from "ink";
 
-struct Point { pub x: i32; pub y: i32 }
+struct Point { public x: i32; public y: i32 }
 
-offer fn main() {
+offer function main() {
     let log = Logger::new("nullable");
     let p: ?Point = Point { x: 1, y: 2 };
     when (p != nil) {
@@ -374,11 +374,11 @@ A `when` that builds a value usually reads best wrapped in a function —
 the function's return type then pins every arm:
 
 ```rut
-use ink::{ Logger };
+import { Logger } from "ink";
 
 enum Light { Green, Yellow, Red }
 
-fn light_for(i: i32) -> Light {
+function light_for(i: i32) -> Light {
     return when (i) {
         0    -> Light::Green,
         1    -> Light::Yellow,
@@ -386,7 +386,7 @@ fn light_for(i: i32) -> Light {
     };
 }
 
-offer fn main() {
+offer function main() {
     let log = Logger::new("light");
     log.info(f"{light_for(0)} {light_for(1)} {light_for(5)}");
 }
@@ -399,11 +399,11 @@ Green Yellow Red
 ## Put it together
 
 ```rut
-use ink::{ Logger };
+import { Logger } from "ink";
 
 enum Light { Green, Yellow, Red }
 
-fn action(l: Light) -> str {
+function action(l: Light) -> str {
     return when (l) {
         Light::Green  -> "go",
         Light::Yellow -> "brake",
@@ -411,7 +411,7 @@ fn action(l: Light) -> str {
     };
 }
 
-fn light_for(i: i32) -> Light {
+function light_for(i: i32) -> Light {
     return when (i) {
         0    -> Light::Green,
         1    -> Light::Yellow,
@@ -419,7 +419,7 @@ fn light_for(i: i32) -> Light {
     };
 }
 
-fn classify(n: i32) -> str {
+function classify(n: i32) -> str {
     return when (n) {
         0       -> "zero",
         1, 2, 3 -> "small",
@@ -427,7 +427,7 @@ fn classify(n: i32) -> str {
     };
 }
 
-offer fn main() {
+offer function main() {
     let log = Logger::new("lights");
 
     for (let n of [0, 2, 9]) {

@@ -1,10 +1,10 @@
 # Native containers API surface
 
 A "native container" is host state rut can hold: a Rust value boxed as an
-`opaque` handle, with a set of **host fns** as its API and a **wrapper
+`opaque` handle, with a set of **host functions** as its API and a **wrapper
 struct** on the rut side. No second struct system, no per-instantiation
-machinery: the declaration is host fns with concrete signatures over
-`opaque` ([host fns](host-fns.md)), and the wrapper
+machinery: the declaration is host functions with concrete signatures over
+`opaque` ([host functions](host-fns.md)), and the wrapper
 is ordinary rut source the compiler can optimize around.
 
 ## The pattern
@@ -12,11 +12,11 @@ is ordinary rut source the compiler can optimize around.
 Declaration — rut source, ships with the plugin:
 
 ```rut
-// my_map/src/mod.rut
-pub host fn my_map_new(cap: i32) -> opaque;
-pub host fn my_map_set(m: opaque, k: str, v: opaque) -> nil;
-pub host fn my_map_get(m: opaque, k: str) -> ?opaque;
-pub host fn my_map_size(m: opaque) -> i32;
+// my_map/src/index.rut
+export host function my_map_new(cap: i32) -> opaque;
+export host function my_map_set(m: opaque, k: str, v: opaque) -> nil;
+export host function my_map_get(m: opaque, k: str) -> ?opaque;
+export host function my_map_size(m: opaque) -> i32;
 ```
 
 Implementation — Rust bodies only; values stay sealed boxes:
@@ -63,16 +63,16 @@ Consumer side — an ordinary rut struct; every method is exactly one host
 call:
 
 ```rut
-use my_map::{ my_map_new, my_map_set, my_map_get, my_map_size };
+import { my_map_new, my_map_set, my_map_get, my_map_size } from "my_map";
 
-pub struct MyMap {
+export struct MyMap {
     h: opaque;
 
 
-    pub fn new(cap: i32) -> Self { return Self { h: my_map_new(cap) }; }
-    pub fn set(self, k: str, v: opaque) -> nil { my_map_set(self.h, k, v); }
-    pub fn get(self, k: str) -> ?opaque { return my_map_get(self.h, k); }
-    pub fn size(self) -> i32 { return my_map_size(self.h); }
+    public function new(cap: i32) -> Self { return Self { h: my_map_new(cap) }; }
+    public function set(self, k: str, v: opaque) -> nil { my_map_set(self.h, k, v); }
+    public function get(self, k: str) -> ?opaque { return my_map_get(self.h, k); }
+    public function size(self) -> i32 { return my_map_size(self.h); }
 }
 
 ```
@@ -85,7 +85,7 @@ mismatch, checked, never a trap ([opaque](opaque.md)).
 | checkpoint | when | checks | errors to |
 |---|---|---|---|
 | **compile/verify** | compile / verify | every call vs the declared host rows: concrete types over the crossing set. Checking needs **no Rust**. | rut author |
-| **boot join** | boot | every host fn referenced by rut code has a bound, signature-equal implementation — a pure data compare ([host fns](host-fns.md)). | loader / embedder |
+| **boot join** | boot | every host function referenced by rut code has a bound, signature-equal implementation — a pure data compare ([host functions](host-fns.md)). | loader / embedder |
 
 A name bound that no decl declares is an embedder startup error (typo
 guard). Drift between the halves never reaches a rut runtime.
@@ -118,8 +118,8 @@ Guards live on the store entry and clear on return; to keep data, copy
   admission and hashing are the engine's own — no user hashing contract
   crosses the boundary.
 - **Containers do not cross**: `[T]` stays inside the VM. Iterate via
-  per-element fns, keep the index rut-side, or pack into `bytes`.
-- **Builtin answers flow back natively**: a fn may return an optional
+  per-element functions, keep the index rut-side, or pack into `bytes`.
+- **Builtin answers flow back natively**: a function may return an optional
   built host-side (any `?T` over a crossing element — `?str`,
   `?bytes`, `?opaque`, `?i32`, `?(i32, str)`, …); rut cannot tell it
   was not written in rut.

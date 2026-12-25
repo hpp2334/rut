@@ -1,0 +1,19 @@
+// sib_a — T10's first sibling: shares the
+// transitive `gen` dep (a generic export), imported separately
+// by the consumer beside its sibling. Plain path deps, no flags —
+// the pkg graph's dedup-by-origin is what makes the pair
+// compile (the pre-dedup graph defined Box twice here).
+import { Box } from "gen";
+
+export struct Slot {
+    v: Box<i64>;
+
+    public function make(v: i64) -> Self {
+        let items = Box<i64>::filled(v, 2);
+        return Self { v: items };
+    }
+
+    public function first(self) -> i64 {
+        return self.v.first();
+    }
+}

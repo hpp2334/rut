@@ -29,7 +29,7 @@ fn relational_is_non_associative() {
     // rest for the caller's expect — the same shape must hold (a diag at
     // the second `<`), never a silently chained tree. v1 then resyncs and
     // reports the stray `<` again as a failed expression statement.
-    let (_, diags) = parse("fn f() -> nil { let x = 1 < 2 < 3; }");
+    let (_, diags) = parse("function f() -> nil { let x = 1 < 2 < 3; }");
     assert!(
         diags
             .iter()
@@ -41,7 +41,7 @@ fn relational_is_non_associative() {
 #[test]
 fn relational_allowed_across_looser_ops() {
     // `a < b && c < d` — one relational per context, fresh on each side
-    let (doc, e) = init_of("fn f() -> nil { let x = 1 < 2 && 3 < 4; }");
+    let (doc, e) = init_of("function f() -> nil { let x = 1 < 2 && 3 < 4; }");
     let ast = doc.ast();
     let ExprRef::Binary(b) = e else {
         panic!("expected And(..) at the top, got {e:?}");
@@ -53,7 +53,7 @@ fn relational_allowed_across_looser_ops() {
 fn relational_blocked_after_tighter_op() {
     // v1: `a < b + c < d` parses (a < (b+c)) and leaves `< d` — a second
     // relational in the same context is refused even across a level-10 op
-    let (_, diags) = parse("fn f() -> nil { let x = 1 < 2 + 3 < 4; }");
+    let (_, diags) = parse("function f() -> nil { let x = 1 < 2 + 3 < 4; }");
     assert!(
         diags.iter().any(|d| d.msg.contains('<')),
         "the second `<` must be left unconsumed: {diags:?}"
@@ -62,7 +62,7 @@ fn relational_blocked_after_tighter_op() {
 
 #[test]
 fn assignment_is_right_associative() {
-    let src = "fn f() -> nil { let x = 0; let y = 0; let z = 0; x = y = z; }";
+    let src = "function f() -> nil { let x = 0; let y = 0; let z = 0; x = y = z; }";
     let (doc, diags) = parse(src);
     let ast = doc.ast();
     assert!(diags.is_empty(), "expected a clean parse: {diags:?}");
@@ -90,7 +90,7 @@ fn assignment_is_right_associative() {
 
 #[test]
 fn invalid_assignment_target_diagnoses() {
-    let (_, diags) = parse("fn f() -> nil { 1 + 2 = 3; }");
+    let (_, diags) = parse("function f() -> nil { 1 + 2 = 3; }");
     assert!(
         diags
             .iter()
@@ -102,7 +102,7 @@ fn invalid_assignment_target_diagnoses() {
 #[test]
 fn precedence_shapes() {
     // `1 + 2 * 3` → Add(1, Mul(2, 3))
-    let (doc, e) = init_of("fn f() -> nil { let x = 1 + 2 * 3; }");
+    let (doc, e) = init_of("function f() -> nil { let x = 1 + 2 * 3; }");
     let ast = doc.ast();
     let ExprRef::Binary(bh) = e else {
         panic!("Add at top, got {e:?}");
@@ -115,7 +115,7 @@ fn precedence_shapes() {
     assert_eq!(rh.get(ast).op, BinOp::Mul);
 
     // `1 * 2 + 3` → Add(Mul(1, 2), 3)
-    let (doc, e) = init_of("fn f() -> nil { let x = 1 * 2 + 3; }");
+    let (doc, e) = init_of("function f() -> nil { let x = 1 * 2 + 3; }");
     let ast = doc.ast();
     let ExprRef::Binary(bh) = e else {
         panic!("Add at top, got {e:?}");
@@ -128,7 +128,7 @@ fn precedence_shapes() {
     assert_eq!(lh.get(ast).op, BinOp::Mul);
 
     // `a || b && c` → Or(a, And(b, c)); `a && b || c` → Or(And(a, b), c)
-    let (doc, e) = init_of("fn f() -> nil { let x = a || b && c; }");
+    let (doc, e) = init_of("function f() -> nil { let x = a || b && c; }");
     let ast = doc.ast();
     let ExprRef::Binary(bh) = e else {
         panic!("Or at top, got {e:?}");
@@ -147,7 +147,7 @@ fn prefix_and_postfix_compose() {
     // value access now: the path closes at `a`, the field chains as
     // the postfix loop's Field node; the unary wraps whatever the
     // operand grammar built
-    let (doc, e) = init_of("fn f() -> nil { let x = -a.b; }");
+    let (doc, e) = init_of("function f() -> nil { let x = -a.b; }");
     let ast = doc.ast();
     let ExprRef::Unary(uh) = e else {
         panic!("Unary at top, got {e:?}");
@@ -157,7 +157,7 @@ fn prefix_and_postfix_compose() {
     assert!(matches!(u.expr, ExprRef::Field(_)));
 
     // postfix `.` on a non-path atom IS a Field node: `-(x).b`
-    let (doc, e) = init_of("fn f() -> nil { let x = -(x).b; }");
+    let (doc, e) = init_of("function f() -> nil { let x = -(x).b; }");
     let ast = doc.ast();
     let ExprRef::Unary(uh) = e else {
         panic!("Unary at top, got {e:?}");
@@ -165,6 +165,6 @@ fn prefix_and_postfix_compose() {
     assert!(matches!(uh.get(ast).expr, ExprRef::Field(_)));
 
     // `- - x` chains prefix ops
-    let (_, diags) = parse("fn f() -> nil { let x = - -1; }");
+    let (_, diags) = parse("function f() -> nil { let x = - -1; }");
     assert!(diags.is_empty(), "expected a clean parse: {diags:?}");
 }

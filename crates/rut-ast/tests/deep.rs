@@ -7,7 +7,7 @@ mod common;
 use common::parse;
 
 fn in_fn(body: &str) -> String {
-    format!("fn f() -> nil {{ {body} }}")
+    format!("function f() -> nil {{ {body} }}")
 }
 
 /// N nested `if (true)` blocks — rut has no bare block statements, so
@@ -20,7 +20,7 @@ fn nested_ifs(n: usize, inner: &str) -> String {
 fn depth_budget_is_a_diag_not_a_crash() {
     // 100k-deep parens: one clean "nesting too deep", never a host crash (C3)
     let src = format!(
-        "fn f() -> nil {{ let x = {}1{}; }}",
+        "function f() -> nil {{ let x = {}1{}; }}",
         "(".repeat(100_000),
         ")".repeat(100_000)
     );
@@ -117,28 +117,28 @@ fn parses_on_a_tiny_stack() {
 #[test]
 fn malformed_input_terminates() {
     let cases = [
-        "fn f() -> nil {",
-        "fn f() -> nil ",
+        "function f() -> nil {",
+        "function f() -> nil ",
         "struct C {",
-        "struct C { fn m(",
-        "interface T { fn m",
+        "struct C { function m(",
+        "interface T { function m",
         "when (x) {",
-        "fn f() { when (x) { 1 -> } }",
-        "impl T for C {",
-        "use builtin::",
-        "use builtin::{",
-        "use builtin::{A,",
-        "use builtin::A",
+        "function f() { when (x) { 1 -> } }",
+        "implement T for C {",
+        "import {",
+        "import { A",
+        "import { A,",
+        "import * as",
         "struct D { x",
         "enum E {",
-        "fn f() -> nil { let ",
-        "fn f() -> nil { let x = (1, }",
-        "fn f() -> nil { for (let x }",
-        "fn f() -> nil { let x = f\"{;",
+        "function f() -> nil { let ",
+        "function f() -> nil { let x = (1, }",
+        "function f() -> nil { for (let x }",
+        "function f() -> nil { let x = f\"{;",
         "$",
-        "fn f() -> nil { ] }",
-        "pub(super) fn",
-        "fn f<K where K",
+        "function f() -> nil { ] }",
+        "export(pkg) function",
+        "function f<K where K",
     ];
     for src in cases {
         let (doc, diags) = parse(src);
@@ -150,9 +150,9 @@ fn malformed_input_terminates() {
     // a few known shapes must produce diags
     for src in [
         "enum E {",
-        "use builtin::{",
+        "import {",
         "when (x) {",
-        "fn f() -> nil { let ",
+        "function f() -> nil { let ",
     ] {
         let (_, diags) = parse(src);
         assert!(!diags.is_empty(), "`{src}` should produce diags");

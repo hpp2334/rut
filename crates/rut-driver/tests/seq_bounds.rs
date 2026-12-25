@@ -87,7 +87,7 @@ fn run_main_trap(src: &str) -> rut_vm::Trap {
 #[test]
 fn in_bounds_get_set_all_elem_kinds_match_reference() {
     let src = "\
-offer fn main() -> i32 {
+offer function main() -> i32 {
     let n = 400;
     let a: [i32] = [0; n];
     let b: [u8] = [0; n];
@@ -130,7 +130,7 @@ offer fn main() -> i32 {
 #[test]
 fn pointer_array_get_set_matches_reference() {
     let src = "\
-offer fn main() -> i32 {
+offer function main() -> i32 {
     let n = 64;
     let p: [?i32] = [nil; n];
     for (let i = 0; i < n; i += 1) {
@@ -161,7 +161,7 @@ offer fn main() -> i32 {
 #[test]
 fn negative_get_traps_with_negative_i() {
     let src = "\
-offer fn main() -> i32 {
+offer function main() -> i32 {
     let a: [i32] = [7, 8, 9];
     let i = 0 - 3;
     return a[i];
@@ -176,7 +176,7 @@ offer fn main() -> i32 {
 #[test]
 fn negative_set_traps_with_negative_i() {
     let src = "\
-offer fn main() -> i32 {
+offer function main() -> i32 {
     let a: [i32] = [7, 8, 9];
     let i = 0 - 3;
     a[i] = 1;
@@ -193,7 +193,7 @@ offer fn main() -> i32 {
 #[test]
 fn overflow_get_set_trap() {
     let get = "\
-offer fn main() -> i32 {
+offer function main() -> i32 {
     let a: [i32] = [7, 8, 9];
     return a[3];
 }
@@ -203,7 +203,7 @@ offer fn main() -> i32 {
     assert_eq!(t.msg, "array index 3 out of bounds (len 3)", "{}", t.msg);
 
     let set = "\
-offer fn main() -> i32 {
+offer function main() -> i32 {
     let a: [i32] = [7, 8, 9];
     a[3] = 1;
     return 0;
@@ -214,7 +214,7 @@ offer fn main() -> i32 {
     assert_eq!(t.msg, "array index 3 out of bounds (len 3)", "{}", t.msg);
 
     let huge = "\
-offer fn main() -> i32 {
+offer function main() -> i32 {
     let a: [i32] = [7, 8, 9];
     let i = 2147483647;
     return a[i];
@@ -236,7 +236,7 @@ offer fn main() -> i32 {
 #[test]
 fn slice_get_set_are_independent() {
     let src = "\
-offer fn main() -> i32 {
+offer function main() -> i32 {
     let v: [i32] = [];
     v.push(1); v.push(2); v.push(3);
     let w = v.slice(1, 3);
@@ -252,7 +252,7 @@ offer fn main() -> i32 {
 #[test]
 fn slice_bounds_trap_with_the_array_text() {
     let src = "\
-offer fn main() -> i32 {
+offer function main() -> i32 {
     let v: [i32] = [];
     v.push(1); v.push(2);
     let w = v.slice(0, 2);
@@ -279,7 +279,7 @@ offer fn main() -> i32 {
 fn sieve_shape_over_field_arrays_checksums() {
     let src = "\
 struct Marks { m: [u8]; }
-offer fn main() -> i32 {
+offer function main() -> i32 {
     let limit: i32 = 10_000;
     let marks = Marks { m: [0u8; limit + 1] };
     let count = 0;
@@ -310,7 +310,7 @@ offer fn main() -> i32 {
 #[test]
 fn nullable_array_index_read_write_and_for() {
     let src = "\
-offer fn main() -> i32 {
+offer function main() -> i32 {
     let xs: ?[i32] = [1, 2, 3];
     let first = xs![0];
     xs![1] = 20;
@@ -328,7 +328,7 @@ offer fn main() -> i32 {
 #[test]
 fn nullable_element_nullable_array_index() {
     let src = "\
-offer fn main() -> i32 {
+offer function main() -> i32 {
     let inner: [?i32] = [nil; 3];
     let xs: ?[?i32] = inner;
     xs![1] = 7;
@@ -351,7 +351,7 @@ offer fn main() -> i32 {
 #[test]
 fn hot_index_loop_uncapped_matches_fuel_chunked() {
     let src = "\
-offer fn main() -> i32 {
+offer function main() -> i32 {
     let n = 3000;
     let a: [i32] = [0; n];
     for (let i = 0; i < n; i += 1) { a[i] = i; }

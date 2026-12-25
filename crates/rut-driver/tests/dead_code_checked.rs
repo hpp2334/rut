@@ -40,7 +40,7 @@ fn dead_private_free_fn_calling_a_missing_method_diagnoses() {
     // now it is a root, so the bogus call diagnoses (a local struct, not
     // std, keeps the test dep-free)
     let ds = diags_of(
-        "struct Wob { n: i32 ;\n pub fn get(self) -> i32 { return self.n; } }\n                  fn dead(w: Wob) -> i32 { return w.add2(1); }\n         offer fn main() -> i32 { return 0; }\n",
+        "struct Wob { n: i32 ;\n public function get(self) -> i32 { return self.n; } }\n                  function dead(w: Wob) -> i32 { return w.add2(1); }\n         offer function main() -> i32 { return 0; }\n",
     );
     assert!(
         ds.iter().any(|d| d.contains("`Wob` has no method `add2`")),
@@ -53,7 +53,7 @@ fn dead_private_struct_method_body_is_checked() {
     // a private method nothing calls: its body now compiles too, so a
     // return-type mismatch inside it diagnoses
     let ds = diags_of(
-        "struct Counter { n: i32 ;\n\n         \x20   pub fn new() -> Self { return Counter { n: 0 }; }\n         \x20   fn tally(self) -> i32 { return \"nope\"; }\n         }\n                  offer fn main() -> i32 { return 0; }\n",
+        "struct Counter { n: i32 ;\n\n         \x20   public function new() -> Self { return Counter { n: 0 }; }\n         \x20   function tally(self) -> i32 { return \"nope\"; }\n         }\n                  offer function main() -> i32 { return 0; }\n",
     );
     assert!(
         ds.iter().any(|d| d.contains("return type mismatch")),
@@ -66,7 +66,7 @@ fn valid_dead_private_code_compiles_clean() {
     // the control: real dead private code must not start diagnosing —
     // only the bogus bodies do
     let out = compile(
-        "struct Counter { n: i32 ;\n\n         \x20   pub fn new() -> Self { return Counter { n: 0 }; }\n         \x20   fn bump(self) -> Self { self.n += 1; return self; }\n         }\n                  enum Dial { Low, High }\n         fn flipped(d: Dial) -> Dial {\n         \x20   return when (d) { Dial::Low -> Dial::High, Dial::High -> Dial::Low };\n         }\n         fn helper(c: Counter) -> i32 { return c.bump().n; }\n         fn unused_dial() -> Dial { return Dial::Low; }\n         offer fn main() -> i32 { return 0; }\n",
+        "struct Counter { n: i32 ;\n\n         \x20   public function new() -> Self { return Counter { n: 0 }; }\n         \x20   function bump(self) -> Self { self.n += 1; return self; }\n         }\n                  enum Dial { Low, High }\n         function flipped(d: Dial) -> Dial {\n         \x20   return when (d) { Dial::Low -> Dial::High, Dial::High -> Dial::Low };\n         }\n         function helper(c: Counter) -> i32 { return c.bump().n; }\n         function unused_dial() -> Dial { return Dial::Low; }\n         offer function main() -> i32 { return 0; }\n",
     );
     assert!(
         out.diags.is_empty(),
@@ -86,7 +86,7 @@ fn a_dead_async_fn_body_is_checked() {
     // origin per box param at its call — an origin-less eager root
     // would be a second instantiation whose boxed lanes refuse), so a
     // dead one of those carries no root and diagnoses nothing
-    let src = "interface Num { fn m(self) -> i32; }\n         struct WI { inner: i32; pub fn m(self) -> i32 { return self.inner; } }\n         struct Wob { n: i32 ;\n pub fn get(self) -> i32 { return self.n; } }\n                  fn dead_gen<T>(x: T) -> T { let w = Wob { n: 0 }; return w.add2(1); }\n         async fn dead_async() -> nil { let w = Wob { n: 0 }; let _ = w.add2(1); }\n         fn dead_boxed(r: Num) -> i32 { let w = Wob { n: 0 }; return w.add2(1); }\n         offer fn main() -> i32 { return 0; }\n";
+    let src = "interface Num { function m(self) -> i32; }\n         struct WI { inner: i32; public function m(self) -> i32 { return self.inner; } }\n         struct Wob { n: i32 ;\n public function get(self) -> i32 { return self.n; } }\n                  function dead_gen<T>(x: T) -> T { let w = Wob { n: 0 }; return w.add2(1); }\n         async function dead_async() -> nil { let w = Wob { n: 0 }; let _ = w.add2(1); }\n         function dead_boxed(r: Num) -> i32 { let w = Wob { n: 0 }; return w.add2(1); }\n         offer function main() -> i32 { return 0; }\n";
     let ds = compile(src).diags;
     assert_eq!(
         ds.len(),
@@ -113,8 +113,8 @@ fn a_valid_dead_async_fn_compiles() {
     // the control: a well-formed private async fn nothing calls roots
     // and weaves, and stays clean
     let out = compile(
-        "async fn idle(n: i32) -> i32 { return n; }\n\
-         offer fn main() -> i32 { return 0; }\n",
+        "async function idle(n: i32) -> i32 { return n; }\n\
+         offer function main() -> i32 { return 0; }\n",
     );
     assert!(
         out.diags.is_empty(),
@@ -134,10 +134,10 @@ fn an_exported_uncalled_generic_body_is_checked() {
     // swallow — the diagnostic is the package's, exactly like the same
     // error in a non-generic body. The PRIVATE generic beside it stays
     // a call-site shape (no substitution roots it) and stays silent.
-    let src = "struct Wob { n: i32 ;\n pub fn get(self) -> i32 { return self.n; } }\n\
-               pub fn broken<T>(x: T) -> T { let w = Wob { n: 0 }; return w.add2(1); }\n\
-               fn dead_gen<T>(x: T) -> T { let w = Wob { n: 0 }; return w.add2(1); }\n\
-               offer fn main() -> i32 { return 0; }\n";
+    let src = "struct Wob { n: i32 ;\n public function get(self) -> i32 { return self.n; } }\n\
+               export function broken<T>(x: T) -> T { let w = Wob { n: 0 }; return w.add2(1); }\n\
+               function dead_gen<T>(x: T) -> T { let w = Wob { n: 0 }; return w.add2(1); }\n\
+               offer function main() -> i32 { return 0; }\n";
     let ds = compile(src).diags;
     assert_eq!(
         ds.len(),

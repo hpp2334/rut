@@ -1,13 +1,13 @@
-//! The start wrappers and the crossed-export lane: an exported async fn crosses through its own wrapper fn.
+//! The start wrappers and the crossed-export lane: an exported async function crosses through its own wrapper fn.
 
 use super::mint::Layout;
 use super::*;
 
-// ---- the crossed-export lane (plan10 phase 3): `pub async fn` ----
+// ---- the crossed-export lane (plan10 phase 3): `export async function` ----
 //
-// An exported async fn crosses through its START WRAPPER — the
+// An exported async function crosses through its START WRAPPER — the
 // owner-side materialization of the sugar law's call shape
-// (`async fn f(p) -> T` ≡ `fn f(p) -> Future<T> { mint the frame;
+// (`async function f(p) -> T` ≡ `fn f(p) -> Future<T> { mint the frame;
 // return it }`): declared params into a fresh frame's LOCALS_BASE
 // fields, the s0 checkpoint armed, the frame cell the answer. The
 // export row spells the REAL `is_async` and the ANSWER type (the
@@ -21,7 +21,7 @@ use super::*;
 // field ops; the wrapper keeps every mint in the unit that knows the
 // layout.
 
-/// Materialize the start wrapper of one exported async fn: the
+/// Materialize the start wrapper of one exported async function: the
 /// plain fn the export row's `local` names. `params`/`ret` are the
 /// DECLARED signature the caller resolved for the row (one
 /// resolution, one spelling). Idempotent per woven fid — the

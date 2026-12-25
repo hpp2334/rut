@@ -1,6 +1,6 @@
 # Async: futures and await
 
-rut's concurrency is **pull-based**. An `async fn` compiles into a
+rut's concurrency is **pull-based**. An `async function` compiles into a
 *future* — a cold value that runs nothing until something drives it.
 There are no promises that start on creation, no microtask queue, no
 implicit scheduling: the host owns time, and code progresses only when
@@ -9,15 +9,15 @@ a driving loop pumps it. The model is described in
 surface in [async and await](../reference/async.md) and
 [launched futures](../reference/launched-futures.md).
 
-## `async fn`, `async { }`, and `await`
+## `async function`, `async { }`, and `await`
 
-Calling an `async fn` runs nothing: it returns a cold future — a
-`Future<T>`, the ONE async type every producer answers (an `async fn`
+Calling an `async function` runs nothing: it returns a cold future — a
+`Future<T>`, the ONE async type every producer answers (an `async function`
 call, an `async { }` block, `sleep`, the race/completer mints). `await`
 is the in-body suspension point, and it consumes the future:
 
 ```rut
-async fn countdown(log: Logger, n: u32) {
+async function countdown(log: Logger, n: u32) {
     let i = n;
     while (i > 0) {
         log.info(f"t-{i}");
@@ -28,7 +28,7 @@ async fn countdown(log: Logger, n: u32) {
 }
 ```
 
-`async fn` is sugar over
+`async function` is sugar over
 the `async { }` block — the block is the primitive, an expression that
 mints the frame where it stands and answers `Future<T>`:
 
@@ -42,7 +42,7 @@ launch_future(f);
 Two consume paths, and exactly one per future:
 
 - **`await fut`** — drive it from this async body. Legal only inside
-  an async fn or async block, and only for `Future<..>` values (which
+  an async function or async block, and only for `Future<..>` values (which
   is every producer).
 - **`launch_future(fut)`** — hand it to the driving loop and keep a
   receipt. Returns a `LaunchedFutureHandle<T>`, which is *not* a future:
@@ -55,7 +55,7 @@ frame until the VM's clock reaches the deadline.
 Both `launch_future` and `sleep` come from the `futures` package:
 
 ```rut
-use futures::{ launch_future, sleep };
+import { launch_future, sleep } from "futures";
 ```
 
 ## Who drives?
@@ -82,7 +82,7 @@ lift-off
 
 Launched work outlives `main`: `rut run` drives every launched future
 to completion before exiting — **host-backed included**. A launched
-host async fn ([the host futures
+host async function ([the host futures
 bridge](../reference/host-futures.md)) parks its frame on a completer
 that a worker thread settles; the CLI parks on the engine's wake cell
 until those answers land, so the run ends only at idle or trap. The
@@ -102,7 +102,7 @@ Everything else — the client, the verbs, the builder — is sync
 construction sugar:
 
 ```rut
-use http::{ HttpClient };
+import { HttpClient } from "http";
 
 let client = HttpClient::new();
 let (resp, err) = await client.get(url).build().send();
@@ -140,7 +140,7 @@ A complete request handler from the repository's GitHub-viewer example —
 send, then drain:
 
 ```rut
-async fn do_list(client: HttpClient, owner: str, repo: str, rf: str) -> i32 {
+async function do_list(client: HttpClient, owner: str, repo: str, rf: str) -> i32 {
     let url = f"https://data.jsdelivr.com/v1/packages/gh/{owner}/{repo}@{rf}";
     let (resp, err) = await client.get(url).build().send();
     if (err != nil) {
@@ -204,10 +204,10 @@ rut defines no surface for sharing between them.
 ## Put it together
 
 ```rut
-use futures::{ launch_future, sleep };
-use ink::{ Logger };
+import { launch_future, sleep } from "futures";
+import { Logger } from "ink";
 
-async fn countdown(log: Logger, n: u32) {
+async function countdown(log: Logger, n: u32) {
     let i = n;
     while (i > 0) {
         log.info(f"t-{i}");
@@ -217,7 +217,7 @@ async fn countdown(log: Logger, n: u32) {
     log.info("lift-off");
 }
 
-offer fn main() {
+offer function main() {
     let log = Logger::new("countdown");
     launch_future(countdown(log, 3));
 }

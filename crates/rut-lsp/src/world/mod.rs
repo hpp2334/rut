@@ -8,7 +8,7 @@
 //!
 //! Two read layers live beside the store (the lsp-features survey §3.2
 //! design): the **decl layer** (the files' decl maps — types, fns,
-//! fields, enum members, module consts, use names, all keyed on the
+//! fields, enum members, module consts, import names, all keyed on the
 //! nodes' own recorded name spans; docs ride the decl nodes' `DocData`
 //! chains — see [`decls`]) and the **binding pass** (`rut_ast`'s
 //! `Doc::bindings()` — every fn-local binding as
@@ -59,8 +59,8 @@ pub(crate) fn lexical(path: &str) -> String {
 
 /// one physical file's identity — the path its origin names, however
 /// the mounting lane spelled it: the workspace indexer's uri
-/// (`file:///ws/app/src/mod.rut`) and the dep walk's rooted string
-/// (`/ws/app/src/mod.rut`) are ONE file, lexically normalized. An
+/// (`file:///ws/app/src/index.rut`) and the dep walk's rooted string
+/// (`/ws/app/src/index.rut`) are ONE file, lexically normalized. An
 /// origin naming no rooted path (the prelude's store copies, a store
 /// key, a virtual-fs uri) is its own key. THE STORE's key law — the
 /// `by_origin` map is keyed through it (the resolver's pkg facts live
@@ -77,7 +77,7 @@ pub(crate) fn file_key(origin: &str) -> String {
 pub(crate) type FileId = u32;
 
 /// how a file entered the session: the boot prelude, the dep walk, the host's
-/// workspace push (`index_file` / `index_mod_at`), or an open document no loader
+/// workspace push (`index_file`), or an open document no loader
 /// ever mounted. Scratch files are visible only as themselves.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Lane {
@@ -95,11 +95,22 @@ pub(crate) struct Stamp {
     pub lane: Lane,
     pub origin: String, // the replace key: a uri, a rooted path, or a store copy
     pub src_path: Option<String>, // an embedded source's true store path (the prelude)
-    pub module: Option<String>, // the manifest name a `use` path spells
-    pub mod_path: Option<String>, // `""` is the package root; `None` is not a package file
+    pub module: Option<String>, // the manifest name an import's bare specifier spells
+    /// the record — the file's path relative to its package's `src/` shell
+    /// (`index.rut`, `a/b.rut`, `a/b/index.rut`); `None` is not a package file
+    pub record: Option<String>,
+    /// the module key — [`rut_compiler::ModuleEdges::key_of`] of the record,
+    /// computed at the stamp; `""` is the package root
+    pub mod_path: Option<String>,
 }
 
 impl Stamp {
+    /// the key for a record: the one record → key law, applied at the
+    /// stamp so no reader re-derives it
+    fn key_of(record: Option<&str>) -> Option<String> {
+        record.map(rut_compiler::ModuleEdges::key_of)
+    }
+
     /// an open document no loader ever mounted — origin only
     pub(crate) fn scratch(uri: &str) -> Stamp {
         Stamp {
@@ -107,31 +118,36 @@ impl Stamp {
             origin: uri.to_string(),
             src_path: None,
             module: None,
+            record: None,
             mod_path: None,
         }
     }
 
-    /// the host's workspace push (`index_file` unstamped, `index_mod_at`
-    /// at a package's mod path)
-    pub(crate) fn workspace(uri: &str, pkg: Option<&str>, mod_path: Option<&str>) -> Stamp {
+    /// the host's workspace push (`index_file`): the package name the
+    /// host knows beside the RECORD the scan pushes (the file's path
+    /// relative to its project's `src/` shell)
+    pub(crate) fn workspace(uri: &str, pkg: Option<&str>, record: Option<&str>) -> Stamp {
         Stamp {
             lane: Lane::Workspace,
             origin: uri.to_string(),
             src_path: None,
             module: pkg.map(str::to_string),
-            mod_path: mod_path.map(str::to_string),
+            record: record.map(str::to_string),
+            mod_path: Stamp::key_of(record),
         }
     }
 
-    /// a mounted dep file — the flat shape (`mod_path` `None`) or one
-    /// file module of a mod-carrying pkg
-    pub(crate) fn dep(name: &str, uri: &str, mod_path: Option<&str>) -> Stamp {
+    /// a mounted dep file — the flat shape (record `None`) or one
+    /// module file of the dep's tree (its own-package import edges
+    /// reach it from `src/index.rut`)
+    pub(crate) fn dep(name: &str, uri: &str, record: Option<&str>) -> Stamp {
         Stamp {
             lane: Lane::Dep,
             origin: uri.to_string(),
             src_path: None,
             module: Some(name.to_string()),
-            mod_path: mod_path.map(str::to_string),
+            record: record.map(str::to_string),
+            mod_path: Stamp::key_of(record),
         }
     }
 }
@@ -210,24 +226,6 @@ impl World {
             by_origin,
             names,
         }
-    }
-
-    /// the stamped root file of package `module` (`mod_path == Some("")`),
-    /// else the flat file that speaks for its root. The package lookup
-    /// replaces the old `get("core")` origin key: a tree package's root is
-    /// named by its `module` stamp and root mod path, never by one origin.
-    pub(crate) fn pkg_root(&self, module: &str) -> Option<FileId> {
-        self.files()
-            .find(|id| {
-                let f = self.file(*id);
-                f.stamp.module.as_deref() == Some(module) && f.stamp.mod_path.as_deref() == Some("")
-            })
-            .or_else(|| {
-                self.files().find(|id| {
-                    let f = self.file(*id);
-                    f.stamp.module.as_deref() == Some(module) && f.stamp.mod_path.is_none()
-                })
-            })
     }
 
     /// the file mounted at `origin` (by identity — either spelling of

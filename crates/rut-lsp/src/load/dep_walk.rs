@@ -3,12 +3,10 @@
 //! reading only through the injected host environment
 //! ([`crate::env::Io`]): pure reads, one fast handler turn, no walk
 //! task, no awaits (the actor seam's law — the walk is a sync body
-//! over `&mut Session` exactly like every other handler). The mod
-//! tree mounts through rut-compiler's ONE mount core (`ModuleEdges::resolve`) —
-//! the compile's own law, no second walker. The mod-name completion
-//! slot's disk probe (the module files beside the current file, the
-//! env capability's second pure read) lives in
-//! `crate::feature::completion::mod_name`.
+//! over `&mut Session` exactly like every other handler). The module
+//! files mount through rut-compiler's ONE reachability core
+//! ([`ModuleEdges::resolve_graph`]) — the compile's own law, no second
+//! walker.
 //!
 //! What the port keeps, law for law:
 //!
@@ -18,16 +16,18 @@
 //!   ledger stands — the honest unpinned refusal); a MISSING lock
 //!   clears the previous root's ledger silently (multi-root
 //!   precedence: root order decides).
-//! - **root modules + mod trees index through the ABI's own lanes** —
-//!   the [`Session::index_dep_at`] body the dep walk runs (the
-//!   mod-file mount is the `index_mod_at` handler's body under the
-//!   DEP lane), so a walked dep
+//! - **root module + module files index through the ABI's own lanes** —
+//!   the [`Session::index_dep_at`] body the dep walk runs (the DEP
+//!   lane's mount door), so a walked dep
 //!   resolves in hover/completion/definition exactly like a
 //!   host-indexed one (one store, replace-by-origin, no drift) while
 //!   its declarations stay READ-ONLY (the rename lane's gate). The
-//!   mod-tree recursion follows the wasm-parsed decls (the
-//!   `index_dep_at` reply), `NAME/mod.rut` then `NAME.rut` spellings,
-//!   beside the declaring file.
+//!   module-file recursion follows rut-compiler's ONE reachability
+//!   walk ([`ModuleEdges::resolve_graph`]), the read closure probing
+//!   `{stem}/index.rut` then `{stem}.rut` spellings through the env.
+//!   A file import cycle is ONE hint (G7) and the walk keeps
+//!   discovering the package's other branches — the loader refuses;
+//!   the editor never drops the rest of the package.
 //! - **url rows mount from the GLOBAL DEP STORE** — the address is
 //!   DERIVED through the host-anchored spelling (`<name>@<sha256[:16]>`
 //!   under `.rut/deps` — the same address `rut install`
@@ -35,7 +35,7 @@
 //!   so its store paths arrive RELATIVE and the host's env anchors
 //!   them onto the real home). Dir present AND its
 //!   `meta.json` sha256 == the lock pin ⇒ the `unpack/` tree mounts
-//!   through the SAME dir lanes (its root module, mod tree,
+//!   through the SAME dir lanes (its root module, its module files,
 //!   embedded dep groups — go-to-definition lands in real files under
 //!   the store, cargo-registry-style). Absent or meta-mismatch ⇒ ONE
 //!   hint per dep naming `rut install`; NEVER fetched, NEVER written
@@ -55,11 +55,9 @@
 //! (`std::path` never enters; a path row may spell `..`, and the env
 //! it reads through resolves it).
 
-use std::cell::RefCell;
-use std::collections::{BTreeMap, HashSet};
+use std::collections::HashSet;
 
-use rut_ast::Vis;
-use rut_compiler::{Child, ChildLookup, Edge, ModuleEdges, Refusal};
+use rut_compiler::{ModuleEdges, SpecEdge, SpecLookup, SpecRefused};
 use rut_ir::Interner;
 
 use crate::doc::Document;
@@ -68,13 +66,13 @@ use crate::load::manifest::{DepRow, DepSource};
 use crate::session::Session;
 
 /// the package's root module — the convention every lane reads (the
-/// one package kind: any module of any package may declare `host fn`
-/// rows beside ordinary source).
-const ROOT_MODULE: &str = "src/mod.rut";
+/// one package kind: any module of any package may declare `host
+/// function` rows beside ordinary source).
+const ROOT_MODULE: &str = "src/index.rut";
 
-/// the child file a mod tree's directory form spells (`NAME/mod.rut`,
-/// the twin of the single-file `NAME.rut`).
-const CHILD_FILE: &str = "mod.rut";
+/// the root record — the root module's path relative to the package's
+/// `src/` shell (the module key derives from it at the stamp)
+const ROOT_RECORD: &str = "index.rut";
 
 /// the manifest recursion cap — the extension's `MAX_DEP_DEPTH`
 /// mirrored (a guest, not an indexer daemon)
@@ -199,7 +197,7 @@ fn walk_manifest(ctx: &mut WalkCtx, state: &mut Session, dir: &str, depth: usize
     };
     let module = table.name.clone().unwrap_or_else(|| basename(dir));
     // the ROOT manifest's own rows are the doc's DIRECT deps — the
-    // compiler's program check refuses `use` of a loaded-but-
+    // compiler's program check refuses an import of a loaded-but-
     // undeclared package, so the auto-import tier gates on this set
     // (reads it LIVE at query time — no ordering against the mounts,
     // the gate is structural). Names accumulate across roots and
@@ -220,11 +218,17 @@ fn walk_manifest(ctx: &mut WalkCtx, state: &mut Session, dir: &str, depth: usize
         return;
     }
     ctx.mounted.insert(module.clone());
-    // the mod tree (the pkg's own modules): the root module stamps at
-    // mod path `""`, then each `mod NAME;` edge mounts beside the root
-    // file, recursively, depth- and file-budget-capped. The root is
-    // `src/mod.rut` — the convention every lane reads — and children
-    // probe `NAME/mod.rut` then `NAME.rut`, the compiler's own probe.
+    // the package's module files: the root module (`src/index.rut`)
+    // stamps under its record, then every file its own-package import
+    // edges reach resolves through rut-compiler's ONE reachability walk
+    // (`ModuleEdges::resolve_graph`) — the read closure probes
+    // `{stem}.rut` then `{stem}/index.rut` on the env (both present is
+    // the loader's loud ambiguity, hinted once), and the visit charges
+    // the file budget, indexes the read file at the canon origin, and
+    // answers the file's own specifiers — a file that fails to parse
+    // mounts CHILDLESS (the driver's law). Depth- and file-budget-
+    // capped: a spent cap stops the package's walk (the set stays
+    // incomplete, never a failure).
     mount_mod_tree(ctx, state, dir, &module, depth);
     for row in &table.deps {
         add_row(ctx, state, dir, row, depth);
@@ -264,18 +268,18 @@ fn add_row(ctx: &mut WalkCtx, state: &mut Session, dir: &str, row: &DepRow, dept
     }
 }
 
-/// one package's mod tree through rut-compiler's ONE resolver
-/// ([`ModuleEdges::resolve`]): the root module (`src/mod.rut`) stamps at mod
-/// path `""`, then every `mod NAME;` edge resolves through `read` —
-/// the directory form `NAME/mod.rut` beside the declaring file first,
-/// then the single-file spelling `NAME.rut`; BOTH present is the
-/// loader's loud ambiguity (hinted once, neither mounts). `visit`
-/// charges the file budget, indexes the read file at the canon origin,
-/// and answers with the file's own `mod` edges — a file that fails to
-/// parse mounts CHILDLESS (the driver's law), and a file-form child's
-/// children mount beside it, not under `NAME/`. Depth- and
-/// file-budget-capped: a spent cap stops the package's walk (the set
-/// stays incomplete, never a failure).
+/// one package's module files through rut-compiler's ONE resolver
+/// ([`ModuleEdges::resolve_graph`]): the root module (`src/index.rut`)
+/// stamps under its record, then every file its own-package import
+/// edges reach resolves through `read` — the directory form
+/// `NAME/index.rut` beside the declaring file first, then the
+/// single-file spelling `NAME.rut`; BOTH present is the loader's loud
+/// ambiguity (hinted once, neither mounts). `visit` charges the file
+/// budget, indexes the read file at the canon origin, and answers the
+/// file's own specifiers — a file that fails to parse mounts CHILDLESS
+/// (the driver's law). Depth- and file-budget-capped: a spent cap
+/// stops the package's walk (the set stays incomplete, never a
+/// failure).
 fn mount_mod_tree(
     ctx: &mut WalkCtx,
     state: &mut Session,
@@ -292,163 +296,124 @@ fn mount_mod_tree(
     };
     ctx.files -= 1;
     let text = String::from_utf8_lossy(&bytes).into_owned();
-    // the root stamps at mod path "" — the fresh read moves into the
-    // parse; the reply's `mod` edges open the mount
-    let root_edges = mod_edges(state.index_dep_at(&root_path, module, "", text));
-    // the children mount BESIDE THE ROOT FILE — inside the package's
-    // `src/` shell. The map both closures share: mod path → the
-    // directory its edges declare in (the found file's own directory
-    // for a directory-form child, the declaring directory for a
-    // single-file one — the `child_dir` rule).
-    let root_dir = dirname(&root_path);
-    let child_file = CHILD_FILE;
-    let dirs = RefCell::new(BTreeMap::from([(String::new(), root_dir.clone())]));
-    // the child's display record: its found file's path relative to
-    // the PACKAGE ROOT FILE's directory (`imp.rut`, `m/a/b.rut`,
-    // `imp/mod.rut`) — the display law's fact, never the flavor guess
-    // (`mod.rut`) or the bare name at a deeper path
-    let root_prefix = format!("{root_dir}/");
-    let record = |canon: &str| -> String {
-        canon
-            .strip_prefix(&root_prefix)
-            .unwrap_or(canon)
-            .to_string()
-    };
+    // the root stamps under its record — the fresh read moves into the
+    // parse; its own specifiers open the walk
+    let root_specs =
+        ModuleEdges::own_edges(Document::parse(text.clone(), &mut Interner::new()).ast());
+    state.index_dep_at(&root_path, module, ROOT_RECORD, text);
+    let src_dir = format!("{pkg_dir}/src");
     let io = ctx.io; // the env — a shared handle, copied out of the ctx
-    let mut read = |parent: &str, name: &str| -> Result<ChildLookup, String> {
-        let dir = dirs
-            .borrow()
-            .get(parent)
-            .expect("the declaring directory is mapped")
-            .clone();
-        let dir_form = format!("{dir}/{name}/{child_file}");
-        let file_form = format!("{dir}/{name}.rut");
-        let dir_bytes = io.read(&dir_form);
-        // BOTH child spellings — the compiler's own probe
-        // (`rut_native::walk::dir_child_lookup`): the single-file
-        // `NAME.rut` beside the declaring file is the child the book
-        // spells, exactly as the directory form is. Both present is
-        // the loud ambiguity below (the compiler's answer too).
-        let file_bytes = io.read(&file_form);
-        Ok(match (dir_bytes, file_bytes) {
-            (Some(_), Some(_)) => ChildLookup::Ambiguous,
-            (Some(b), None) => ChildLookup::Found {
-                text: String::from_utf8_lossy(&b).into_owned(),
-                file: record(&dir_form),
-                canon: dir_form,
-            },
-            (None, Some(b)) => {
-                let file = record(&file_form);
-                ChildLookup::Found {
-                    text: String::from_utf8_lossy(&b).into_owned(),
-                    canon: file_form,
-                    file,
+    let mut read = |record: &str, spec: &str| -> Result<SpecLookup, String> {
+        // the records the specifier probes, in node order — an
+        // escaping or bare specifier never reaches here (the seeds are
+        // pre-filtered), so the refusal maps onto the honest miss
+        let probes = match ModuleEdges::probe_rows(record, spec) {
+            Ok(p) => p,
+            Err(_) => return Ok(SpecLookup::Missing),
+        };
+        let mut found: Option<SpecLookup> = None;
+        let mut reads = 0usize;
+        for rec in &probes {
+            let path = format!("{src_dir}/{rec}");
+            if let Some(bytes) = io.read(&path) {
+                reads += 1;
+                if found.is_none() {
+                    found = Some(SpecLookup::Found {
+                        text: String::from_utf8_lossy(&bytes).into_owned(),
+                        canon: path,
+                        file: rec.clone(),
+                    });
                 }
             }
-            (None, None) => ChildLookup::Missing,
-        })
+        }
+        match (reads, found) {
+            (0, _) => {
+                // nothing readable: a directory without its barrel is
+                // its own refusal, plain absence the other
+                let barrel_dir = probes
+                    .iter()
+                    .find(|p| p.ends_with("/index.rut"))
+                    .map(|p| format!("{src_dir}/{}", &p[..p.len() - "/index.rut".len()]));
+                match barrel_dir {
+                    Some(d) if io.is_dir(&d) => Ok(SpecLookup::NoIndexRut),
+                    _ => Ok(SpecLookup::Missing),
+                }
+            }
+            (1, Some(lookup)) => Ok(lookup),
+            _ => Ok(SpecLookup::Ambiguous),
+        }
     };
-    let mut visit = |e: Edge<'_>| -> (Child, bool) {
+    let mut visit = |e: SpecEdge| -> (Vec<SpecEdge>, bool) {
         match e {
-            Edge::Found {
-                path,
-                vis: _,
+            SpecEdge::Found {
+                file: record,
                 text,
                 canon,
-                file,
                 depth: edge_depth,
             } => {
                 // the caps truncate: a spent depth or a dead budget
                 // stops this package's walk — the child never mounts
                 if edge_depth + depth >= MAX_DEP_DEPTH || ctx.files == 0 {
-                    return (Child::Childless, false);
+                    return (Vec::new(), false);
                 }
                 ctx.files -= 1;
                 // the driver's law: a child that fails to parse mounts
-                // CHILDLESS — its `mod` edges never walk (the same
+                // CHILDLESS — its import edges never walk (the same
                 // parse the mount below runs)
-                let mod_path = path.to_string();
-                // the cleanliness probe's own table — the ids never
-                // leave this question
-                let clean = Document::parse(text.clone(), &mut Interner::new())
-                    .ast()
-                    .is_clean();
-                let decls = state.index_dep_at(&canon, module, &mod_path, text);
+                let parsed = Document::parse(text.clone(), &mut Interner::new());
+                let clean = parsed.ast().is_clean();
+                let specs = ModuleEdges::own_edges(parsed.ast());
+                state.index_dep_at(&canon, module, &record, text);
                 if !clean {
-                    return (Child::Childless, true);
+                    return (Vec::new(), true);
                 }
-                // the child's declaring directory is the record's own
-                // parent — a directory-form child mounts under `NAME/`,
-                // a single-file child beside its declaring file (the
-                // `child_dir` rule, read off the record the lookup
-                // carried)
-                let (parent, _) = match path.rsplit_once('/') {
-                    Some((p, n)) => (p, n),
-                    None => ("", path),
-                };
-                let parent_dir = dirs
-                    .borrow()
-                    .get(parent)
-                    .expect("the declaring directory is mapped")
-                    .clone();
-                let child_dir = match file.rsplit_once('/') {
-                    Some((dir, _)) => format!("{root_dir}/{dir}"),
-                    None => parent_dir,
-                };
-                dirs.borrow_mut().insert(mod_path, child_dir);
-                (Child::Declares(mod_edges(decls)), true)
+                (specs, true)
             }
-            Edge::Refused {
-                path,
-                name,
+            SpecEdge::Refused {
+                spec,
+                file: declaring,
                 why,
                 depth: _,
             } => {
                 // BOTH spellings present — the loader's loud ambiguity,
                 // hinted once, neither mounts; any other refusal mounts
                 // nothing and the walk continues silently
-                if let Refusal::Ambiguous = why {
-                    let (parent, _) = match path.rsplit_once('/') {
-                        Some((p, n)) => (p, n),
-                        None => ("", path),
-                    };
-                    let parent_dir = dirs
-                        .borrow()
-                        .get(parent)
-                        .expect("the declaring directory is mapped")
-                        .clone();
-                    let file_form = format!("{parent_dir}/{name}.rut");
+                if let SpecRefused::Ambiguous = why {
+                    let stem = ModuleEdges::resolve(&declaring, &spec).unwrap_or_default();
+                    let name = stem.rsplit('/').next().unwrap_or(&stem);
                     state.hint_once(
                         io,
-                        &format!("mods:{file_form}"),
+                        &format!("mods:{declaring}:{spec}"),
                         &format!(
-                            "rut: {module} — both {name}/{child_file} and {name}.rut exist; keep one"
+                            "rut: {module} — both {name}.rut and {name}/index.rut exist; keep one"
                         ),
                     );
                 }
-                (Child::Childless, true)
+                (Vec::new(), true)
             }
+            SpecEdge::Cycle { file, depth: _ } => {
+                // G7: ONE hint per package naming the closing edge's
+                // target — the cycle is one bad edge, not a reason to
+                // drop the package's other branches
+                state.hint_once(
+                    io,
+                    &format!("mods:{root_path}:{file}"),
+                    &format!("rut: {module} — cyclic import: `{file}` is already being resolved"),
+                );
+                (Vec::new(), true)
+            }
+            SpecEdge::Seed { .. } => (Vec::new(), true),
         }
     };
-    // the builtin's Err — a cyclic mount (the chain repeats a canonical
-    // identity) or a failing read — ends this package's walk with ONE
-    // hint naming the reason
-    if let Err(e) = ModuleEdges::resolve(root_edges, &mut read, &mut visit) {
+    // a failing read (the env refused) ends this package's walk with
+    // ONE hint naming the reason
+    if let Err(e) = ModuleEdges::resolve_graph(root_specs, &mut read, &mut visit) {
         state.hint_once(
             io,
             &format!("mods:{root_path}"),
             &format!("rut: {module} — {e}"),
         );
     }
-}
-
-/// the index door's reply — the pushed file's own `mod` declarations,
-/// as the mount builtin's edge rows (the name, the declared vis)
-fn mod_edges(decls: Vec<crate::actor::wire::ModDecl>) -> Vec<(String, Vis)> {
-    decls
-        .into_iter()
-        .map(|d| (d.name, if d.vis == "pub" { Vis::Pub } else { Vis::Self_ }))
-        .collect()
 }
 
 /// the host-anchored home — the crate never reads env (rut-driver's
@@ -479,7 +444,7 @@ fn store_dir(name: &str, pin: &str) -> String {
 /// `meta.json` vouches the FULL sha256 == the lock pin (a reader never
 /// re-hashes the artifact — install-time verification is the only
 /// hash pass) ⇒ the `unpack/` tree mounts through the SAME dir lanes
-/// [`walk_manifest`] runs — its root module, its mod tree, its
+/// [`walk_manifest`] runs — its root module, its module files, its
 /// embedded `deps/<identity>/` groups (path rows beside the manifest
 /// resolve into them). Anything else is ONE hint per dep naming
 /// `rut install`; never fetched, never written, never evicted — the
@@ -586,12 +551,4 @@ fn join(dir: &str, rel: &str) -> String {
 /// the last `/` segment — the module name a manifest-less dir answers
 fn basename(path: &str) -> String {
     path.rsplit('/').next().unwrap_or(path).to_string()
-}
-
-/// everything before the last `/` segment
-fn dirname(path: &str) -> String {
-    match path.rfind('/') {
-        Some(i) => path[..i].to_string(),
-        None => String::new(),
-    }
 }

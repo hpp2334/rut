@@ -23,9 +23,9 @@ call argument, an operand, an f-string hole, a `when` scrutinee — the
 construct branches and produces the taken arm's value:
 
 ```rut
-use ink::{ Logger };
+import { Logger } from "ink";
 
-offer fn main() {
+offer function main() {
     let log = Logger::new("if");
     let n = 7;
     let label = if (n > 5) { "big" } else { "small" };
@@ -66,20 +66,20 @@ by `;` is a statement (its value is discarded); an expression followed
 immediately by the block's `}` is the block's **tail** — the value the
 block produces. (`let` always demands its `;`.) The tail reads the
 block's own bindings, and its value moves out before the scope pops.
-A fn body's tail is an **implicit return**: the
+A function body's tail is an **implicit return**: the
 [definite-return law](functions-closures-generics.md#functions) counts
 it, so a function with a result arrow can answer without spelling
 `return` — the same law covers lambda block bodies:
 
 ```rut
-use ink::{ Logger };
+import { Logger } from "ink";
 
-fn classify(n: i32) -> str {
+function classify(n: i32) -> str {
     let band = if (n > 90) { "hi" } else if (n > 50) { "mid" } else { "lo" };
     band
 }
 
-fn fact(n: i32) -> i32 {
+function fact(n: i32) -> i32 {
     if (n <= 1) {
         1
     } else {
@@ -87,7 +87,7 @@ fn fact(n: i32) -> i32 {
     }
 }
 
-offer fn main() {
+offer function main() {
     let log = Logger::new("tails");
     log.info(f"{classify(72)} {fact(5)}");
 }
@@ -139,9 +139,9 @@ or in the indexed form's update clause — is refused on a `const`
 header:
 
 ```rut
-use ink::{ Logger };
+import { Logger } from "ink";
 
-offer fn main() {
+offer function main() {
     let log = Logger::new("for");
     let total = 0;
     for (let i = 0; i < 5; i += 1) {   // the update clause assigns i
@@ -168,9 +168,9 @@ matching arm's body produces its value. No fallthrough; exactly one arm
 runs.
 
 ```rut
-use ink::{ Logger };
+import { Logger } from "ink";
 
-fn describe(n: i32) -> str {
+function describe(n: i32) -> str {
     return when (n) {
         0         -> "zero",
         1, 2, 3   -> "small",   // comma-separated alternatives
@@ -178,7 +178,7 @@ fn describe(n: i32) -> str {
     };
 }
 
-offer fn main() {
+offer function main() {
     let log = Logger::new("t");
     log.info(f"{describe(0)} {describe(2)} {describe(10)}");
 }
@@ -221,15 +221,15 @@ wildcards only.
 - `when` literal patterns match compile-time values, never runtime `==`.
 
 ```rut
-use ink::{ Logger };
+import { Logger } from "ink";
 
 enum Light { Green, Yellow, Red }
 
-fn go() { let log = Logger::new("t"); log.info("go"); }
-fn brake() { let log = Logger::new("t"); log.info("brake"); }
-fn stop() { let log = Logger::new("t"); log.info("stop"); }
+function go() { let log = Logger::new("t"); log.info("go"); }
+function brake() { let log = Logger::new("t"); log.info("brake"); }
+function stop() { let log = Logger::new("t"); log.info("stop"); }
 
-offer fn main() {
+offer function main() {
     let l = Light::Yellow;
     when (l) {
         Light::Green  -> { go(); },
@@ -246,11 +246,11 @@ brake
 A `when` is also the idiomatic nullable guard, together with `!= nil`:
 
 ```rut
-use ink::{ Logger };
+import { Logger } from "ink";
 
-struct Point { pub x: i32; pub y: i32; }
+struct Point { public x: i32; public y: i32; }
 
-offer fn main() {
+offer function main() {
     let log = Logger::new("t");
     let p: ?Point = Point { x: 7, y: 0 };
     when (p != nil) {

@@ -1,5 +1,5 @@
 //! 06-github-viewer-cli — the Rust half of `rgh`: mount, bind, launch,
-//! drive, exit. The BRAIN is `mod.rut` (an async free fn over the
+//! drive, exit. The BRAIN is `index.rut` (an async free fn over the
 //! redesigned rut/http lane); this file owns only I/O:
 //!
 //! - argv crosses in as ONE `\n`-joined `str` (the crossing
@@ -99,7 +99,7 @@ fn main() {
     };
     if !compiled.graph.diags.is_empty() {
         let src = std::fs::read_to_string(
-            std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src/mod.rut"),
+            std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src/index.rut"),
         )
         .unwrap_or_default();
         eprint!(
@@ -192,7 +192,7 @@ fn main() {
     // parked wake is the protocol's whole point), `exit` fires
     // mid-drive and never returns
     if let Err(t) = vm.call::<_, ()>("boot", (args,)) {
-        eprintln!("rgh: boot fn: {} — {}", t.name(), t.msg);
+        eprintln!("rgh: boot function: {} — {}", t.name(), t.msg);
         std::process::exit(1);
     }
     match vm.run_until_idle(rut_vm::interp::Wait::Block) {

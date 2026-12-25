@@ -8,8 +8,8 @@ use rut_cli::logic::fmt::readback;
 #[test]
 fn the_write_door_refuses_what_does_not_read_back() {
     assert_eq!(
-        readback("fn f() {\n    let x = P { a: 1 }.a;\n}\n"),
+        readback("function f() {\n    let x = P { a: 1 }.a;\n}\n"),
         Err("the formatted text does not parse clean")
     );
-    assert_eq!(readback("fn f() {}\n"), Ok(()));
+    assert_eq!(readback("function f() {}\n"), Ok(()));
 }

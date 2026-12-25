@@ -20,7 +20,7 @@ fn toks_of(s: &mut S, uri: &str, src: &str) -> Vec<Tok> {
 fn output_is_sorted_and_disjoint() {
     let mut s = S::boot();
     let p = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../../demo/src/examples/literals/src/mod.rut");
+        .join("../../demo/src/examples/literals/src/index.rut");
     let src = std::fs::read_to_string(&p).unwrap();
     // normalize like the server does (the uri convention: Impl)
     let src = src.replace("\r\n", "\n");
@@ -38,7 +38,7 @@ fn output_is_sorted_and_disjoint() {
 #[test]
 fn decls_and_keywords() {
     let mut s = S::boot();
-    let src = "enum Color { Red, Green }\nfn area(r: f32) -> f32 { return r * 2.0f32; }\n";
+    let src = "enum Color { Red, Green }\nfunction area(r: f32) -> f32 { return r * 2.0f32; }\n";
     let toks = toks_of(&mut s, "file:///t/decls.rut", src);
     assert_eq!(types_of(&toks, "enum"), vec![t::KEYWORD]);
     assert_eq!(types_of(&toks, "Color"), vec![t::ENUM]);
@@ -55,7 +55,7 @@ fn decls_and_keywords() {
 #[test]
 fn members_fields_and_locals() {
     let mut s = S::boot();
-    let src = "struct Circle {\n    pub r: f32;\n    fn scale(self, k: f32) -> Self { self.r = self.r * k; }\n}\n";
+    let src = "struct Circle {\n    public r: f32;\n    function scale(self, k: f32) -> Self { self.r = self.r * k; }\n}\n";
     let toks = toks_of(&mut s, "file:///t/members.rut", src);
     assert_eq!(types_of(&toks, "Circle"), vec![t::CLASS]);
     // the declared field + both `self.r` path tails
@@ -76,7 +76,7 @@ fn members_fields_and_locals() {
 #[test]
 fn f_string_tiles_and_lexes_holes() {
     let mut s = S::boot();
-    let src = "fn f() -> nil { log.info(f\"{color_name(Color::Red)} area={c.area()}\"); }";
+    let src = "function f() -> nil { log.info(f\"{color_name(Color::Red)} area={c.area()}\"); }";
     let toks = toks_of(&mut s, "file:///t/fstring.rut", src);
     // the whole literal tiles with strings + hole tokens, no overlap
     let lit = src.find("f\"").unwrap();
@@ -101,7 +101,7 @@ fn f_string_tiles_and_lexes_holes() {
 #[test]
 fn types_record_literals_and_patterns() {
     let mut s = S::boot();
-    let src = "enum Color { Red, Green }\n               struct Point { pub x: f64; pub y: f64; }\n               fn make(c: Color) -> Point {\n                   let p = Point { x: 1, y: 2 };\n                   return when (c) { Color::Red -> p, _ -> p, };\n               }\n";
+    let src = "enum Color { Red, Green }\n               struct Point { public x: f64; public y: f64; }\n               function make(c: Color) -> Point {\n                   let p = Point { x: 1, y: 2 };\n                   return when (c) { Color::Red -> p, _ -> p, };\n               }\n";
     let toks = toks_of(&mut s, "file:///t/patterns.rut", src);
     // decl name, param type, literal type
     assert_eq!(types_of(&toks, "Point"), vec![t::CLASS, t::TYPE, t::TYPE]);
@@ -123,7 +123,7 @@ fn ast_wins_over_token_layer_at_equal_start() {
     // pass must replace it with `property`. (`nil` cannot be used — it
     // is a reserved word, unlike the contextual primitive names.)
     let mut s = S::boot();
-    let src = "struct T { pub str: i32; }\n";
+    let src = "struct T { public str: i32; }\n";
     let toks = toks_of(&mut s, "file:///t/strfield.rut", src);
     assert_eq!(types_of(&toks, "str"), vec![t::PROPERTY]);
 }
@@ -133,7 +133,7 @@ fn cast_types_keep_their_type_color() {
     // `x as f64` is the conversion family — the primitive after `as`
     // stays a type, not a variable
     let mut s = S::boot();
-    let src = "fn f(p: Point) -> f64 { return p.x as f64; }\n";
+    let src = "function f(p: Point) -> f64 { return p.x as f64; }\n";
     let toks = toks_of(&mut s, "file:///t/cast.rut", src);
     assert_eq!(types_of(&toks, "f64"), vec![t::TYPE, t::TYPE]);
     assert_eq!(types_of(&toks, "p"), vec![t::PARAMETER, t::VARIABLE]);
@@ -144,7 +144,7 @@ fn bare_calls_color_their_callee_as_function() {
     // `length(pt)` / `newCanvas()` — the callee gets the function
     // color, overriding the single-seg path's variable struct
     let mut s = S::boot();
-    let src = "fn go() -> nil { let p = newCanvas(); blit_all(length(p), p); }\n";
+    let src = "function go() -> nil { let p = newCanvas(); blit_all(length(p), p); }\n";
     let toks = toks_of(&mut s, "file:///t/barecalls.rut", src);
     assert_eq!(types_of(&toks, "newCanvas"), vec![t::FUNCTION]);
     assert_eq!(types_of(&toks, "blit_all"), vec![t::FUNCTION]);
@@ -158,7 +158,7 @@ fn bare_calls_color_their_callee_as_function() {
 #[test]
 fn symbols_outline() {
     let mut s = S::boot();
-    let src = "interface Drawable { fn draw(self, g: Canvas) -> nil; }\nstruct Circle { fn draw(self, g: Canvas) -> nil {} }\nenum Color { Red }\noffer fn main() -> nil {}\n";
+    let src = "interface Drawable { function draw(self, g: Canvas) -> nil; }\nstruct Circle { function draw(self, g: Canvas) -> nil {} }\nenum Color { Red }\noffer function main() -> nil {}\n";
     let a = s.analyze("file:///t/outline.rut", src);
     let syms = a["symbols"].as_array().unwrap();
     let names: Vec<&str> = syms.iter().map(|x| x["name"].as_str().unwrap()).collect();
@@ -187,13 +187,13 @@ fn symbols_selection_stays_inside_range_on_damaged_sources() {
     // diet. Every case below MUST produce diags (else it isn't damaged).
     let mut s = S::boot();
     let damaged = [
-        "// c\noffer fn main( {\n  let x = ;\n",
-        "enum Color { Red,\noffer fn main() -> nil {}\n",
-        "enum Color { Red = , }\noffer fn main() -> nil {}\n",
-        "fn () -> nil {}\noffer fn main() -> nil {}\n",
-        "struct C { pub : i32, }\noffer fn main() -> nil {}\n",
-        "use pkg::{,,};\noffer fn main() -> nil {}\n",
-        "struct { fn m(self) -> nil {} }\noffer fn main() -> nil {}\n",
+        "// c\noffer function main( {\n  let x = ;\n",
+        "enum Color { Red,\noffer function main() -> nil {}\n",
+        "enum Color { Red = , }\noffer function main() -> nil {}\n",
+        "function () -> nil {}\noffer function main() -> nil {}\n",
+        "struct C { public : i32, }\noffer function main() -> nil {}\n",
+        "offer function main() -> nil { let = ; }\n",
+        "struct { function m(self) -> nil {} }\noffer function main() -> nil {}\n",
     ];
     let mut walked = 0usize;
     for (i, src) in damaged.iter().enumerate() {
@@ -237,45 +237,30 @@ fn the_legend_is_fifteen_standard_types() {
 }
 
 #[test]
-fn mod_decl_names_classify_as_namespace() {
-    // `mod NAME;` declares a name-resolution head — the name reads
-    // namespace, the same struct the `::` path law gives the head at
-    // its uses. `pub` rides (its ident never matches the name), and
-    // the introducer word itself is token-owned by text.
+fn export_as_names_classify_as_namespace() {
+    // `export * as NAME from "./x"` declares a namespace row — the
+    // name reads namespace; the specifier is a string token
     let mut s = S::boot();
-    let src = "mod state;\npub mod theme;\noffer fn main() -> nil {}\n";
+    let src = "\nexport * as theme from \"./theme\";\noffer function main() -> nil {}\n";
     let toks = toks_of(&mut s, "file:///t/moddecls.rut", src);
-    assert_eq!(types_of(&toks, "state"), vec![t::NAMESPACE]);
     assert_eq!(types_of(&toks, "theme"), vec![t::NAMESPACE]);
-    assert_eq!(types_of(&toks, "mod"), vec![t::KEYWORD, t::KEYWORD]);
+    assert_eq!(types_of(&toks, "\"./theme\""), vec![t::STRING]);
+    assert_eq!(types_of(&toks, "export"), vec![t::KEYWORD]);
 
-    // the mod edges classify the same at any uri — ONE mod grammar,
+    // the namespace rows classify the same at any uri — ONE grammar,
     // every file
-    let src = "mod net;\npub mod stream;\n";
+    let src = "\nexport * as stream from \"./stream\";\n";
     let a = s.analyze("file:///t/mods.rut", src);
     assert!(a["diags"].as_array().unwrap().is_empty(), "{a}");
     let toks = decode_tokens(src, &a);
-    assert_eq!(types_of(&toks, "net"), vec![t::NAMESPACE]);
     assert_eq!(types_of(&toks, "stream"), vec![t::NAMESPACE]);
 
-    // the inline block form is GONE from the grammar: a stray block is
-    // the ordinary ``expected `;` `` error — at any uri
-    let src = "mod net {\n    mod stream;\n}\n";
+    // the retired `mod` declaration is an ordinary parse error
+    let src = "mod net {\n}\n";
     let a = s.analyze("file:///t/modblock.rut", src);
     assert!(
-        a["diags"].as_array().unwrap().iter().any(|d| d["message"]
-            .as_str()
-            .unwrap_or("")
-            .contains("expected `;`, found `{`")),
-        "decl files refuse the block form with the ordinary error: {a}"
-    );
-    let b = s.analyze("file:///t/modblock.rut", src);
-    assert!(
-        b["diags"].as_array().unwrap().iter().any(|d| d["message"]
-            .as_str()
-            .unwrap_or("")
-            .contains("expected `;`, found `{`")),
-        "impl files keep the refusal: {b}"
+        !a["diags"].as_array().unwrap().is_empty(),
+        "the retired `mod` declaration refuses: {a}"
     );
 }
 
@@ -287,7 +272,7 @@ fn colon2_value_paths_classify_by_the_resolution_law() {
     // enum member/static); a lone lowercase seg stays a local read and
     // a property never appears — `.` spells value access
     let mut s = S::boot();
-    let src = "mod layout;\nenum Color { Red }\noffer fn main() -> nil {\n    let a = layout::mk();\n    let b = Color::Red;\n    let c = i32::abs(-1);\n    let d = b;\n}\n";
+    let src = "\nimport * as layout from \"@/layout\";\nenum Color { Red }\noffer function main() -> nil {\n    let a = layout::mk();\n    let b = Color::Red;\n    let c = i32::abs(-1);\n    let d = b;\n}\n";
     let toks = toks_of(&mut s, "file:///t/colon2.rut", src);
     // the module head — namespace, not a local variable. The DECL's own
     // name classifies the same way: the declared head and the path
@@ -314,7 +299,7 @@ fn a_name_spelled_default_is_an_ordinary_variable() {
     // so the AST pass owns the name: decl and use both classify as
     // plain variables
     let mut s = S::boot();
-    let src = "offer fn main() -> nil {\n    let default = 1;\n    let x = default;\n}\n";
+    let src = "offer function main() -> nil {\n    let default = 1;\n    let x = default;\n}\n";
     let toks = toks_of(&mut s, "file:///t/default.rut", src);
     assert_eq!(types_of(&toks, "default"), vec![t::VARIABLE, t::VARIABLE]);
 }
@@ -326,31 +311,29 @@ fn use_lines_classify_by_the_capitalization_law() {
     // type), an imported name as the leaf member (capitalized → type,
     // lowercase → function); `offer` before `fn` is token-owned by text
     let mut s = S::boot();
-    let src = "use ink::{ Logger };\noffer fn main() -> nil {}\n";
+    let src = "import { Logger } from \"ink\";\noffer function main() -> nil {}\n";
     let toks = toks_of(&mut s, "file:///t/useline.rut", src);
-    assert_eq!(types_of(&toks, "ink"), vec![t::NAMESPACE]);
+    assert_eq!(types_of(&toks, "\"ink\""), vec![t::STRING]);
     assert_eq!(types_of(&toks, "Logger"), vec![t::TYPE]);
     assert_eq!(types_of(&toks, "offer"), vec![t::KEYWORD]);
 
-    // a lowercase import colors a function; a keyword-named head stays
-    // token-owned (`mod` joins the classifier's keyword set — the text
-    // struct wins in the token stream even in a legal path slot)
-    let src = "use mod::{ helper };\n";
-    let toks = toks_of(&mut s, "file:///t/usemod.rut", src);
-    assert_eq!(types_of(&toks, "mod"), vec![t::KEYWORD]);
+    // a lowercase import colors a function; the specifier stays a
+    // string token even when its spelling is a keyword
+    let src = "import { helper } from \"mod\";\n";
+    let toks = toks_of(&mut s, "file:///t/useindex.rut", src);
+    assert_eq!(types_of(&toks, "\"mod\""), vec![t::STRING]);
     assert_eq!(types_of(&toks, "helper"), vec![t::FUNCTION]);
 }
 
 #[test]
 fn multi_seg_use_paths_classify_each_lane() {
-    // `use pkg::mod::{ name };` — the interior segments are the module
+    // `import { name } from \"pkg\";` — the interior segments are the module
     // heads (namespace), the brace leaf the import (function when
-    // lowercase) — mirroring the corpus's `use http::net::{ .. };`
+    // lowercase) — mirroring the corpus's `import { .. } from \"http\";`
     let mut s = S::boot();
-    let src = "use http::net::{ http_send };\noffer fn main() -> nil {}\n";
+    let src = "import { http_send } from \"http\";\noffer function main() -> nil {}\n";
     let toks = toks_of(&mut s, "file:///t/multiseg.rut", src);
-    assert_eq!(types_of(&toks, "http"), vec![t::NAMESPACE]);
-    assert_eq!(types_of(&toks, "net"), vec![t::NAMESPACE]);
+    assert_eq!(types_of(&toks, "\"http\""), vec![t::STRING]);
     assert_eq!(types_of(&toks, "http_send"), vec![t::FUNCTION]);
 }
 
@@ -395,7 +378,7 @@ fn broken_source_still_classifies_and_recovers_symbols() {
     // words it never drops its struct; the diags name the break and the
     // symbol tree still answers (the recovering entry — the editor law)
     let mut s = S::boot();
-    let src = "// still colored\noffer fn main( {\n  let x = ;\n";
+    let src = "// still colored\noffer function main( {\n  let x = ;\n";
     let a = s.analyze("file:///t/broken.rut", src);
     assert!(
         !a["diags"].as_array().unwrap().is_empty(),
@@ -404,12 +387,12 @@ fn broken_source_still_classifies_and_recovers_symbols() {
     let toks = decode_tokens(src, &a);
     assert_eq!(types_of(&toks, "offer"), vec![t::KEYWORD]);
     assert_eq!(types_of(&toks, "let"), vec![t::KEYWORD]);
-    assert_eq!(types_of(&toks, "fn"), vec![t::KEYWORD]);
+    assert_eq!(types_of(&toks, "function"), vec![t::KEYWORD]);
     // the intact call shape beside the damage still colors (`main` a
     // function), the reserved words never drop theirs
     assert_eq!(types_of(&toks, "main"), vec![t::FUNCTION], "{toks:?}");
     // a damaged file still answers a tree (symbols present)
-    let a = s.analyze("file:///t/broken.rut", "struct B {\n    fn m();\n");
+    let a = s.analyze("file:///t/broken.rut", src);
     let _syms = a["symbols"].as_array().unwrap();
 }
 
@@ -433,13 +416,13 @@ fn impl_head_types_classify_as_type() {
     let mut s = S::boot();
     let src = "\
 interface Shape {
-    fn area(self) -> f64;
+    function area(self) -> f64;
 }
-struct P impl Shape {
+struct P implement Shape {
     x: f64;
-    pub fn area(self) -> f64 { return self.x; }
+    public function area(self) -> f64 { return self.x; }
 }
-struct S impl Marker {
+struct S implement Marker {
     n: i32;
 }
 ";

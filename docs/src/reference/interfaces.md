@@ -2,22 +2,22 @@
 
 An `interface` is a member set: signatures only, no bodies. A type
 **implements** an interface by naming it on its own head —
-`struct Point impl Shape { .. }` — and the compiler proves the whole
+`struct Point implement Shape { .. }` — and the compiler proves the whole
 contract once, at the declaration. Every use site reads that
 declaration; no boundary re-discovers a member set. Members live in
-the type's body (fields first, then methods), and the `impl` clause is
+the type's body (fields first, then methods), and the `implement` clause is
 a declaration of contract, never a second member home. Dispatch
 follows two positive rules, fixed at compile time per call site.
 
 ## Interfaces
 
 ```rut
-pub interface Shape {
-    fn area(self) -> f64;         // bodiless signatures; async legal
+export interface Shape {
+    function area(self) -> f64;         // bodiless signatures; async legal
 }
 
-pub interface Decoder<E> {
-    fn decode(r: JsonReader) -> (Self, ?E);   // Self + generics legal
+export interface Decoder<E> {
+    function decode(r: JsonReader) -> (Self, ?E);   // Self + generics legal
 }
 ```
 
@@ -30,7 +30,7 @@ pub interface Decoder<E> {
   member set (`Decoder<E>` ≠ `Decoder<F>`). Interface generic
   parameters take **no bounds** — an interface is a flat requirement,
   not a constraint stack.
-- Members carry **no `pub`** — they are as visible as the interface.
+- Members carry **no dial** — no `public`, no `export` — they are as visible as the interface.
 - **No `requires` list on the interface.** Bound-taking code spells
   `T requires Shape` at the use site; the interface itself stays a
   bare member set.
@@ -51,28 +51,28 @@ pub interface Decoder<E> {
   (the engine's contracts are the `[disposal]` marker and the closed
   intrinsic structs below).
 
-## The `impl` clause — the declaration
+## The `implement` clause — the declaration
 
 A `struct` or `struct` head names the interfaces it implements, in one
 comma-separated clause after the generic/`requires` head:
 
 ```rut
-struct Point impl Shape, Serializable {
+struct Point implement Shape, Serializable {
     x: f64;
     y: f64;
 
-    pub fn area(self) -> f64 { return self.x * self.y; }
-    pub fn encode(self, w: JsonWriter) -> nil { .. }
+    public function area(self) -> f64 { return self.x * self.y; }
+    public function encode(self, w: JsonWriter) -> nil { .. }
 }
 ```
 
 The clause is a naming position, nothing more:
 
 - **Placement.** After the head's generics and every `requires` bound:
-  `struct JsonI64 impl
+  `struct JsonI64 implement
   JsonSerialize { .. }`.
 - **Each entry is a type path** — module-qualified and generic
-  instantiations are legal (`impl flow::IntoFlow<E>`).
+  instantiations are legal (`implement flow::IntoFlow<E>`).
 - **It resolves in the type's own module** under the ordinary
   use/visibility gate. A foreign interface must be `use`d there.
 - **Interfaces only.** A listed name that is not an interface
@@ -81,9 +81,9 @@ The clause is a naming position, nothing more:
   an error.
 - **The list is non-empty**, entries are comma-separated, and there is
   no trailing body, no `for`, and no per-interface block. There is no
-  `impl I for T` form, no third-party implementation, no conditional
+  `implement I for T` form, no third-party implementation, no conditional
   or blanket impls.
-- **An empty interface is a marker.** A type opts in with `impl Mark`;
+- **An empty interface is a marker.** A type opts in with `implement Mark`;
   the empty member set is not vacuously true.
 
 ## Proof once, at the head
@@ -93,7 +93,7 @@ it sees the declaration:
 
 - **Every member is present.** A missing member diagnoses at the
   clause: `` `Point` implements `Shape` but has no member `area` ``.
-- **Every member is public.** Any `pub(..)` form counts. A private
+- **Every member is public.** Any `public(..)` form counts. A private
   member diagnoses: `` `Point` implements `Shape` but member `area` is
   not public ``.
 - **The receiver matches.** `self` presence must match the interface's
@@ -122,7 +122,7 @@ fixed for every instantiation. Each instantiation substitutes the
 interface arguments:
 
 ```rut
-pub struct Flow<E> impl IntoFlow<E> {
+export struct Flow<E> implement IntoFlow<E> {
     .. // the declaration names IntoFlow<E> once; Flow<i32> implements
        // IntoFlow<i32>, Flow<str> implements IntoFlow<str>
 }
@@ -136,13 +136,13 @@ an interface.
 
 Visibility is the member's:
 
-- A `pub(..)` member set backs a **package-local** conformance. The
+- A `public(pkg)` member set backs a **package-local** conformance. The
   owner's own program admits it, but another package cannot see the
   members' signatures, so the conformance does not cross the package
   boundary.
-- A fully `pub` interface with fully `pub` members crosses the package
-  boundary. A consumer sees a used type's declared conformance only
-  where the exporter could export its members.
+- A fully `public` member set behind an `export` interface crosses the
+  package boundary. A consumer sees a used type's declared conformance
+  only where the exporter could export its members.
 
 This is the visibility law, not a bug: a package-local conformance is
 not observable at a cross-package boundary, even though the owner's
@@ -151,21 +151,21 @@ own program admits it.
 ## Using an interface — the four forms
 
 ```rut
-use ink::{ Logger };
+import { Logger } from "ink";
 
-pub interface Shape { fn area(self) -> f64; }
+export interface Shape { function area(self) -> f64; }
 
-struct Circle impl Shape { r: f64; 
- pub fn area(self) -> f64 { return 3.14159 * self.r * self.r; } }
-struct Square impl Shape { side: f64; 
- pub fn area(self) -> f64 { return self.side * self.side; } }
+struct Circle implement Shape { r: f64; 
+ public function area(self) -> f64 { return 3.14159 * self.r * self.r; } }
+struct Square implement Shape { side: f64; 
+ public function area(self) -> f64 { return self.side * self.side; } }
 
 
-fn dump(x: Shape) -> f64 {            // 1. interface-typed parameter
+function dump(x: Shape) -> f64 {            // 1. interface-typed parameter
     return x.area();
 }
 
-offer fn main() {
+offer function main() {
     let log = Logger::new("shapes");
 
     dump(Circle { r: 1.0 });          // 2. the boundary reads the declaration
@@ -195,18 +195,18 @@ A missing declaration is the diagnostic — never a missing-member search
 at the use site:
 
 ```rut
-pub interface Shape {
-    fn area(self) -> f64;
+export interface Shape {
+    function area(self) -> f64;
 }
 
 struct Point { x: i32; y: i32; }
 
-fn admit(p: Shape) -> nil { }
-fn call_it() { admit(Point { x: 1, y: 2 }); }
+function admit(p: Shape) -> nil { }
+function call_it() { admit(Point { x: 1, y: 2 }); }
 ```
 
 ```text
-`Point` does not implement `Shape` — add `impl Shape` to `Point`'s head
+`Point` does not implement `Shape` — add `implement Shape` to `Point`'s head
 ```
 
 - **Interface-typed parameters** admit only declared conformers.
@@ -222,25 +222,25 @@ interface, or erase explicitly through `opaque`.
 ## The wrapper route — manufacturing a conformance
 
 Primitives and composites cannot carry members, so they cannot carry an
-`impl` clause. A **one-field wrapper struct** carries the members,
+`implement` clause. A **one-field wrapper struct** carries the members,
 names the interface on its own head, and is manufactured **explicitly
 at every call site**:
 
 ```rut
-pub interface Encodable {
-    fn encode(self) -> str;
+export interface Encodable {
+    function encode(self) -> str;
 }
 
-struct JsonI64 impl Encodable {
+struct JsonI64 implement Encodable {
     inner: i64;
 
-    pub fn new(v: i64) -> Self { return Self { inner: v }; }
-    pub fn encode(self) -> str { return str(self.inner); }
+    public function new(v: i64) -> Self { return Self { inner: v }; }
+    public function encode(self) -> str { return str(self.inner); }
 }
 
-fn dump(x: Encodable) -> str { return x.encode(); }
+function dump(x: Encodable) -> str { return x.encode(); }
 
-offer fn main() {
+offer function main() {
     let s: str = dump(JsonI64::new(64));   // spelled manufacture
 }
 ```
@@ -276,7 +276,7 @@ a property of the call site, fixed at compile time.
     concrete argument type (one clone per argument type — finite,
     terminating), so an interface parameter *is* an implicit generic
     bound;
-  - a monomorphized generic — inside `fn first<T>(..)`, `T`'s members
+  - a monomorphized generic — inside `function first<T>(..)`, `T`'s members
     are static per instantiation.
 - **Itable** — the receiver is interface-typed with multiple possible
   concrete origins; the call consults the value's itable — the
@@ -342,23 +342,23 @@ A user type drives its own iteration through its members — a
 push-shaped member the type exposes, or the std pipeline over one:
 
 ```rut
-use ink::{ Logger };
+import { Logger } from "ink";
 
 struct CountUp {
     n: i32;
 
-    pub fn new(n: i32) -> Self { return Self { n: n }; }
+    public function new(n: i32) -> Self { return Self { n: n }; }
 
-    pub fn iterate(self, emit: fn(i32) -> bool) {
+    public function iterate(self, emit: function(i32) -> bool) {
         for (let i = 1; i <= self.n; i += 1) {
             if (!emit(i)) { return; }
         }
     }
 }
 
-offer fn main() {
+offer function main() {
     let log = Logger::new("t");
-    CountUp::new(3).iterate(fn(v: i32) -> bool {
+    CountUp::new(3).iterate(function(v: i32) -> bool {
         log.info(f"tick {v}");
         return true;
     });
@@ -376,8 +376,8 @@ walk, the element type is the `emit` parameter's own, and the closure
 is an ordinary closure — the capture law covers it like every other
 ([functions, closures, and generics](functions-closures-generics.md)).
 The std's `Flow<E>` is this shape industrialized:
-`pipe.filter(..).take(3).for_each(fn (x: i32) -> nil { .. })`,
-`pipe.fold(0, fn (acc, x) -> i32 { .. })`, or
+`pipe.filter(..).take(3).for_each(function (x: i32) -> nil { .. })`,
+`pipe.fold(0, function (acc, x) -> i32 { .. })`, or
 `ArrFlow::from_flow(pipe).collected()` to materialize the `[T]` and
 loop it fused ([builtin and the swappable packages](stdlib.md)). The four
 sequences' loops are fused index walks — never a per-element call.
@@ -404,13 +404,13 @@ directly, never an itable lookup:
 
 ```rut
 struct Db {
-    [disposal] fn dispose_db(self, cx: DisposalContext) {  // name FREE —
+    [disposal] function dispose_db(self, cx: DisposalContext) {  // name FREE —
         self.file.close();                                      // the bracket
     }                                                           // designates
 }
 ```
 
-`[disposal]`'s contract: `fn <free>(self, cx: DisposalContext)` —
+`[disposal]`'s contract: `function <free>(self, cx: DisposalContext)` —
 the engine calls it when a value of the type reaches refcount zero
 ([the Rc heap](rc-heap.md)); the target must be a CONCRETE struct (the row keys the cell's type id).
 
@@ -426,22 +426,22 @@ builtin's implementer: the weave mints the
 frame-bearing `Future<T>` per async call. The ENGINE weaves
 without it — async frames and the fused `for..of` loops never consult
 user scope; source that SPELLS the name resolves it only through
-`use builtin::{ .. }` (a launcher's `f: Future<T>`,
+`import { Future } from "builtin"` (a launcher's `f: Future<T>`,
 `downcast<Future<..>>` — see
 [Async and await](async.md), [host
-fns](host-fns.md), and [the Rc heap](rc-heap.md)).
+functions](host-fns.md), and [the Rc heap](rc-heap.md)).
 
 ## Accepted debts
 
 The model trades three guarantees for its one mechanism, on purpose:
 
 - **Package-local conformances do not cross.** A type whose required
-  members are `pub(pkg)` is admitted inside its own package, but a
+  members are `public(pkg)` is admitted inside its own package, but a
   consumer's boundary refuses it — the consumer cannot see the member
   signatures. The declared row is the owner's truth wherever it is
   reachable from (an admission is not the declaration).
 - **Wrappers at every primitive boundary.** Because primitives cannot
-  carry an `impl` clause, every polymorphic hand-off of a primitive
+  carry an `implement` clause, every polymorphic hand-off of a primitive
   spells a wrapper construction — `dump(JsonI64::new(64))`, per call site.
   The spelling is the price of having no auto-insertion; the payback
   is that a wrapper's presence is greppable and its cost is visible.

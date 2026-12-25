@@ -1,5 +1,5 @@
 {
-  // structs/ — struct-method construction (new/from), Self {}, member pub + sealing.
+  // structs/ — struct-method construction (new/from), Self {}, member public + sealing.
   "name": "structs",
     "deps": {
     "ink": {

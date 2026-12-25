@@ -175,11 +175,11 @@ fn assign_str(op: Option<BinOp>) -> &'static str {
     }
 }
 
+/// an ITEM's visibility, spelled — `export` / `export(pkg)`
 fn vis_str(v: Vis) -> &'static str {
     match v {
-        Vis::Pub => "pub",
-        Vis::Super => "pub(super)",
-        Vis::Pkg => "pub(pkg)",
+        Vis::Pub => "export",
+        Vis::Pkg => "export(pkg)",
         Vis::Self_ => "",
     }
 }
@@ -188,6 +188,22 @@ fn vis_opt(v: Vis) -> Option<&'static str> {
     match v {
         Vis::Self_ => None,
         other => Some(vis_str(other)),
+    }
+}
+
+/// a MEMBER's visibility dial, spelled — `public` / `public(pkg)`
+fn member_vis_str(v: Vis) -> &'static str {
+    match v {
+        Vis::Pub => "public",
+        Vis::Pkg => "public(pkg)",
+        Vis::Self_ => "",
+    }
+}
+
+fn member_vis_opt(v: Vis) -> Option<&'static str> {
+    match v {
+        Vis::Self_ => None,
+        other => Some(member_vis_str(other)),
     }
 }
 
@@ -697,47 +713,53 @@ impl<'a> P<'a> {
                     self.item(it);
                 }
             }
-            ItemRef::ModDecl(h) => {
+            ItemRef::Import(h) => {
                 let d = h.get(self.a);
-                if let Some(v) = vis_opt(d.vis()) {
-                    self.text(v);
-                    self.sp();
-                }
-                self.text("mod ");
-                self.text(self.doc.text(d.name.span));
-                self.text(";");
-            }
-            ItemRef::Use(h) => {
-                let d = h.get(self.a);
-                // the full path — package, modules, in order — then the
-                // leaf names in braces; `pub use` re-exports print their
-                // prefix
-                if let Some(v) = vis_opt(d.vis()) {
-                    self.text(v);
-                    self.sp();
-                }
-                self.text("use ");
-                for (i, seg) in d.path.iter().enumerate() {
-                    if i > 0 {
-                        self.text("::");
+                // the keyword IS the visibility: `import` binds, the
+                // `export`/`export(pkg)` spellings re-export
+                match d.vis() {
+                    Vis::Self_ => {
+                        self.text("import ");
                     }
-                    self.text(self.doc.text(seg.span));
+                    _ => {
+                        if let Some(v) = vis_opt(d.vis()) {
+                            self.text(v);
+                            self.sp();
+                        }
+                    }
                 }
-                if d.names.is_empty() && d.group.is_none() {
-                    self.text(";");
-                } else {
-                    self.text("::{");
-                    self.sp();
-                    let nm: Vec<String> = d
-                        .names
-                        .iter()
-                        .map(|n| self.doc.text(n.span).to_string())
-                        .collect();
-                    let spans: Vec<Span> = d.names.iter().map(|n| n.span).collect();
-                    self.ident_list(&nm, &spans, span);
-                    self.sp();
-                    self.text("};");
+                match &d.clause {
+                    rut_ast::ImportClause::Namespace(n) => {
+                        self.text("* as ");
+                        self.text(self.doc.text(n.span));
+                    }
+                    rut_ast::ImportClause::Named(names) => {
+                        self.text("{");
+                        if names.is_empty() {
+                            self.text("}");
+                        } else {
+                            self.sp();
+                            let nm: Vec<String> = names
+                                .iter()
+                                .map(|n| match &n.alias {
+                                    Some(a) => format!(
+                                        "{} as {}",
+                                        self.doc.text(n.name.span),
+                                        self.doc.text(a.span)
+                                    ),
+                                    None => self.doc.text(n.name.span).to_string(),
+                                })
+                                .collect();
+                            let spans: Vec<Span> = names.iter().map(|n| n.name.span).collect();
+                            self.ident_list(&nm, &spans, span);
+                            self.sp();
+                            self.text("}");
+                        }
+                    }
                 }
+                self.text(" from ");
+                self.text(self.doc.text(d.spec.span));
+                self.text(";");
             }
             ItemRef::Alias(h) => {
                 let d = h.get(self.a);
@@ -875,7 +897,7 @@ impl<'a> P<'a> {
             return;
         }
         self.sp();
-        self.text("impl ");
+        self.text("implement ");
         let saved_drain = self.drain_hi;
         let mut line_commented = false;
         for (i, &t) in impls.iter().enumerate() {
@@ -1004,7 +1026,7 @@ impl<'a> P<'a> {
         self.begin_el(span, Begin::Stmt);
         if let FieldRef::Field(h) = m {
             let d = h.get(self.a);
-            if let Some(v) = d.vis().and_then(vis_opt) {
+            if let Some(v) = d.vis().and_then(member_vis_opt) {
                 self.text(v);
                 self.sp();
             }
@@ -1075,7 +1097,7 @@ impl<'a> P<'a> {
             }
             TyRef::Fn(h) => {
                 let d = h.get(self.a);
-                self.text("fn(");
+                self.text("function(");
                 for (i, p) in d.params.iter().enumerate() {
                     if i > 0 {
                         self.text(", ");
@@ -1184,7 +1206,7 @@ impl<'a> P<'a> {
         if f.is_offer() {
             self.text("offer ");
         }
-        self.text("fn ");
+        self.text("function ");
         self.text(self.doc.text(f.name.span));
         self.gen_bounds(&f.generics, &f.bounds);
         self.text("(");
@@ -1206,14 +1228,14 @@ impl<'a> P<'a> {
             self.text("]");
             self.sp();
         }
-        if let Some(v) = d.vis().and_then(vis_opt) {
+        if let Some(v) = d.vis().and_then(member_vis_opt) {
             self.text(v);
             self.sp();
         }
         if d.is_async() {
             self.text("async ");
         }
-        self.text("fn ");
+        self.text("function ");
         self.text(self.doc.text(d.name.span));
         self.gen_bounds(&d.generics, &d.bounds);
         self.text("(");
@@ -2298,7 +2320,7 @@ impl<'a> P<'a> {
         }
         let block_body = matches!(body, ExprRef::Block(_));
         if block_body {
-            self.text("fn ");
+            self.text("function ");
         }
         self.text("(");
         let spans: Vec<Span> = params.iter().map(|&p| p.span(self.a)).collect();

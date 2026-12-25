@@ -39,7 +39,7 @@ fn write_world(dir: &Path, body: &str) {
         json = tree_pkg("json"),
     );
     std::fs::write(dir.join("rut.jsonc"), manifest).unwrap();
-    std::fs::write(dir.join("src/mod.rut"), body).unwrap();
+    std::fs::write(dir.join("src/index.rut"), body).unwrap();
 }
 
 /// The reflect-gated world: the same shape with the manifest's
@@ -52,7 +52,7 @@ fn write_world_reflect(dir: &Path, body: &str) {
         json = tree_pkg("json"),
     );
     std::fs::write(dir.join("rut.jsonc"), manifest).unwrap();
-    std::fs::write(dir.join("src/mod.rut"), body).unwrap();
+    std::fs::write(dir.join("src/index.rut"), body).unwrap();
 }
 
 /// Pack the directory (source zip), remount the zip, link a fresh
@@ -105,21 +105,21 @@ fn packed_custom_codec_survives_remount() {
     let dir = rut_testkit::Scratch::new("packed-codec").join("app");
     write_world(
         &dir,
-        r#"use json::{ encode_json, decode_json, OverriddenJsonCodec, EncodeJsonError, DecodeJsonError, JsonReader, JsonWriter };
-use ink::{ Logger };
+        r#"import { encode_json, decode_json, OverriddenJsonCodec, EncodeJsonError, DecodeJsonError, JsonReader, JsonWriter } from "json";
+import { Logger } from "ink";
 
-struct Point2 impl OverriddenJsonCodec {
-    pub x: i32;
-    pub y: i32;
-    pub fn new(x: i32, y: i32) -> Point2 { return Point2 { x: x, y: y }; }
-    pub fn to_json(self, w: JsonWriter) -> ?EncodeJsonError {
+struct Point2 implement OverriddenJsonCodec {
+    public x: i32;
+    public y: i32;
+    public function new(x: i32, y: i32) -> Point2 { return Point2 { x: x, y: y }; }
+    public function to_json(self, w: JsonWriter) -> ?EncodeJsonError {
         w.begin_array();
         w.number(f"{self.x}");
         w.number(f"{self.y}");
         w.end_array();
         return w.error();
     }
-    pub fn of_json(r: JsonReader) -> (?Point2, ?DecodeJsonError) {
+    public function of_json(r: JsonReader) -> (?Point2, ?DecodeJsonError) {
         r.begin_array();
         let more_x = r.more();
         let x = if (more_x) { r.int() } else { 0i64 };
@@ -131,7 +131,7 @@ struct Point2 impl OverriddenJsonCodec {
     }
 }
 
-offer fn main() {
+offer function main() {
     let log = Logger::new("f32");
     let (p, e) = encode_json(Point2::new(3, 4));
     if (e != nil) { log.info("enc-failed"); return; }
@@ -155,17 +155,17 @@ fn packed_reflect_import_survives_remount() {
     let dir = rut_testkit::Scratch::new("packed-reflect").join("app");
     write_world_reflect(
         &dir,
-        r#"use builtin::{ panic };
-use builtin::reflect::{ type_of, Value };
-use ink::{ Logger };
-use json::{ encode_json, decode_json };
+        r#"import { panic } from "builtin";
+import { reflect } from "builtin";
+import { Logger } from "ink";
+import { encode_json, decode_json } from "json";
 
-struct P { pub x: i32; }
+struct P { public x: i32; }
 
-offer fn main() {
+offer function main() {
     let log = Logger::new("f33");
-    let t = type_of<P>();
-    let v = Value::of_struct(t, [Value::of<i32>(7)]);
+    let t = reflect::type_of<P>();
+    let v = reflect::Value::of_struct(t, [reflect::Value::of<i32>(7)]);
     let n = v!.field(0)!.get<i32>()!;
     let m: map<str, i32> = map<str, i32>{ "a": n };
     let (s, e) = encode_json(m);
@@ -187,12 +187,12 @@ fn packed_enum_members_survive_remount() {
     let dir = rut_testkit::Scratch::new("packed-enum").join("app");
     write_world(
         &dir,
-        r#"use json::{ encode_json };
-use ink::{ Logger };
+        r#"import { encode_json } from "json";
+import { Logger } from "ink";
 
 enum Shade { Light, Dark }
 
-offer fn main() {
+offer function main() {
     let log = Logger::new("f32");
     let (s, e) = encode_json(Shade::Dark);
     if (e != nil) { log.info("enc-failed"); return; }
@@ -211,12 +211,12 @@ fn packed_plain_record_control() {
     let dir = rut_testkit::Scratch::new("packed-plain").join("app");
     write_world(
         &dir,
-        r#"use json::{ encode_json, decode_json };
-use ink::{ Logger };
+        r#"import { encode_json, decode_json } from "json";
+import { Logger } from "ink";
 
-struct P { pub x: i32; }
+struct P { public x: i32; }
 
-offer fn main() {
+offer function main() {
     let log = Logger::new("f32");
     let (s, e) = encode_json(P { x: 1 });
     if (e != nil) { log.info("enc-failed"); return; }

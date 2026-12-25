@@ -63,7 +63,10 @@ fn the_lock_pins_the_url_rows_and_a_missing_row_stays_none() {
     // reads the ledger the walk fed); a url the lock does not name
     // stays `null` — the walk's install-recipe refusal
     let mut io = MemIo::default();
-    io.put("/ws/proj/src/mod.rut", "fn main() -> nil {\n}\n");
+    io.put(
+        "/ws/proj/src/index.rut",
+        "offer function main() -> nil {\n}\n",
+    );
     io.put("/ws/proj/rut.jsonc", PLUGIN_SHAPE);
     io.put(
         "/ws/proj/rut.lock",
@@ -119,7 +122,17 @@ fn a_malformed_lock_hints_the_error_not_silent_pins() {
     // ledger CLEARS (the honest unpinned refusal, never half-parsed)
     let url_manifest = r#"{"name": "p", "deps": {"mylib": {"url": "https://x/p.zip"}}}"#;
     let mut io = MemIo::default();
-    io.put("/ws/proj/src/mod.rut", "fn main() -> nil {\n}\n");
+    io.put(
+        "/ws/proj/rut.lock",
+        &rut_driver::render_lock(&rut_driver::LockFile::from_rows(vec![
+            rut_driver::LockRow {
+                pkg: "mylib".into(),
+                version: None,
+                url: MYLIB_URL.into(),
+                sha256: MYLIB_PIN.into(),
+            },
+        ])),
+    );
     io.put("/ws/proj/rut.jsonc", url_manifest);
     io.put(
         "/ws/proj/rut.lock",
@@ -174,11 +187,11 @@ fn the_retired_keys_refuse_loudly() {
         err.contains("type: retired"),
         "no kind grandfathered: {err}"
     );
-    // `entry` — the root module is `src/mod.rut`, declared by the law
+    // `entry` — the root module is `src/index.rut`, declared by the law
     let bad = s.parse_manifest(r#"{ "name": "sample", "entry": { "type": "./surface.d.rut" } }"#);
     let err = bad["error"].as_str().unwrap();
     assert!(
-        err.contains("entry: retired") && err.contains("src/mod.rut"),
+        err.contains("entry: retired") && err.contains("src/index.rut"),
         "the refusal names the law: {err}"
     );
     // the consts RETIRED from the manifest: the ONE grammar refuses
@@ -248,21 +261,24 @@ fn a_bad_manifest_is_the_error() {
 
 #[test]
 fn a_host_rows_pkg_mount_indexes_the_fns() {
-    // the walk mounts a pkg whose `src/mod.rut` declares `pub host fn`
+    // the walk mounts a pkg whose `src/index.rut` declares `pub host fn`
     // rows beside ordinary source (the strbuild shape, merged): the
     // flat fns ride the ordinary paths (the `use strbuild::{
     // sb_new }` form indexes exactly as authored source)
     let mut io = MemIo::default();
     io.put("/ws/strbuild/rut.jsonc", "{\n  \"name\": \"strbuild\"\n}\n");
     io.put(
-        "/ws/strbuild/src/mod.rut",
-        "pub host fn sb_new(cap: i32) -> opaque;\npub host fn sb_len(b: opaque) -> i32;\n",
+        "/ws/strbuild/src/index.rut",
+        "export host function sb_new(cap: i32) -> opaque;\nexport host function sb_len(b: opaque) -> i32;\n",
     );
     io.put(
         "/ws/proj/rut.jsonc",
         "{\n  \"name\": \"proj\",\n  \"deps\": {\"strbuild\": {\"path\": \"/ws/strbuild\"}}\n}\n",
     );
-    io.put("/ws/proj/src/mod.rut", "offer fn main() {\n}\n");
+    io.put(
+        "/ws/strbuild/src/index.rut",
+        "export host function sb_new(cap: i32) -> opaque;\nexport host function sb_len(b: opaque) -> i32;\n",
+    );
     let io = Rc::new(io);
     let mut s = S::with_io(&io);
     let out = s.resolve(&["/ws/proj"]);
@@ -271,7 +287,7 @@ fn a_host_rows_pkg_mount_indexes_the_fns() {
 
     // the brace tier offers the fns
     let uri = "file:///t/main.rut";
-    let items = s.complete_pos(uri, "use strbuild::{", 0, 15);
+    let items = s.complete_at(uri, "import {  } from \"strbuild\";", "import { ", 1);
     let ls = labels(&items);
     assert!(ls.contains(&"sb_new"), "the host rows complete: {ls:?}");
     assert!(ls.contains(&"sb_len"), "every flat row completes: {ls:?}");
@@ -284,13 +300,13 @@ fn a_host_rows_pkg_mount_indexes_the_fns() {
     // the dep's real file)
     let hits = s.def_in(
         uri,
-        "use strbuild::{ sb_new };\noffer fn main() {\n}\n",
+        "import { sb_new } from \"strbuild\";\noffer function main() {\n}\n",
         "{ sb_new }",
         1,
         2,
     );
     assert_eq!(hits.len(), 1, "{hits:?}");
-    assert_eq!(hits[0]["uri"], "file:///ws/strbuild/src/mod.rut");
+    assert_eq!(hits[0]["uri"], "file:///ws/strbuild/src/index.rut");
 }
 
 #[test]
@@ -302,14 +318,20 @@ fn a_trees_single_file_child_mounts() {
     // lane type-checks the consumer.
     let mut io = MemIo::default();
     io.put("/ws/hh/rut.jsonc", "{\n  \"name\": \"hh\"\n}\n");
-    io.put("/ws/hh/src/mod.rut", "pub mod tool;\n");
-    io.put("/ws/hh/src/tool.rut", "pub host fn helper() -> i32;\n");
+    io.put(
+        "/ws/hh/src/index.rut",
+        "export * as tool from \"./tool\";\n",
+    );
+    io.put(
+        "/ws/hh/src/tool.rut",
+        "export host function helper() -> i32;\n",
+    );
     io.put(
         "/ws/app/rut.jsonc",
         "{\n  \"name\": \"app\",\n  \"deps\": {\"hh\": {\"path\": \"../hh\"}}\n}\n",
     );
-    let app = "use hh::tool::{ helper };\noffer fn main() {\n    let n = helper();\n}\n";
-    io.put("/ws/app/src/mod.rut", app);
+    let app = "import { helper } from \"hh\";\noffer function main() {\n    let n = helper();\n}\n";
+    io.put("/ws/app/src/index.rut", app);
     let io = Rc::new(io);
     let mut s = S::with_io(&io);
     let out = s.resolve(&["/ws/app"]);
@@ -319,15 +341,22 @@ fn a_trees_single_file_child_mounts() {
         "a clean mount: {out}"
     );
 
-    // the mod-edge ident (char 8 in `pub mod tool;`) on the root doc
-    // lands on the child file's top — the single-file twin
-    let root_uri = "file:///ws/hh/src/mod.rut";
-    let root = "pub mod tool;\n";
-    s.analyze(root_uri, root);
-    let hits = s.def_pos(root_uri, 0, 8);
+    // the namespace name in the root's edge lands on the child file's
+    // top — the single-file twin
+    let root_uri = "file:///ws/hh/src/index.rut";
+    let root = "export * as tool from \"./tool\";\n";
+    s.index_file_at(root_uri, root, Some("hh"), "index.rut");
+    let hits = s.def_in(root_uri, root, "tool", 1, 0);
     // the leaf's hover at its use site in the app
-    let app_uri = "file:///ws/app/src/mod.rut";
-    let hover = s.hover_in(app_uri, app, "{ helper }", 1, 2);
+    let app_uri = "file:///ws/app/src/index.rut";
+    s.index_file_at(
+        app_uri,
+        "import * as hh from \"hh\";\noffer function main() {\n    let n = hh::tool::helper();\n}\n",
+        Some("app"),
+        "index.rut",
+    );
+    let app = "import * as hh from \"hh\";\noffer function main() {\n    let n = hh::tool::helper();\n}\n";
+    let hover = s.hover_in(app_uri, app, "helper", 1, 2);
     // the pin's ONE red names both answers — before the fix the edge was
     // `[]` and the hover `null`
     assert!(
@@ -349,7 +378,7 @@ fn a_trees_single_file_child_mounts() {
     // the leaf's hover answers the child's row
     let md = markdown(hover);
     assert!(
-        md.contains("pub host fn helper() -> i32"),
+        md.contains("export host function helper() -> i32"),
         "the leaf's hover answers the child's row: {md}"
     );
 
@@ -370,31 +399,41 @@ fn a_trees_child_keeps_its_own_edges() {
     // nested leaf resolves.
     let mut io = MemIo::default();
     io.put("/ws/hh/rut.jsonc", "{\n  \"name\": \"hh\"\n}\n");
-    io.put("/ws/hh/src/mod.rut", "pub mod tool;\n");
+    io.put(
+        "/ws/hh/src/index.rut",
+        "export * as tool from \"./tool\";\n",
+    );
     io.put(
         "/ws/hh/src/tool.rut",
-        "pub host fn tag() -> i32;\npub mod inner;\n",
+        "export host function tag() -> i32;\nexport * as inner from \"./inner\";\n",
     );
-    io.put("/ws/hh/src/inner/mod.rut", "pub host fn deep() -> i32;\n");
+    io.put(
+        "/ws/hh/src/inner/index.rut",
+        "export host function deep() -> i32;\n",
+    );
     io.put(
         "/ws/app/rut.jsonc",
         "{\n  \"name\": \"app\",\n  \"deps\": {\"hh\": {\"path\": \"../hh\"}}\n}\n",
     );
-    let app = "use hh::tool::inner::{ deep };\noffer fn main() {\n    let n = deep();\n}\n";
-    io.put("/ws/app/src/mod.rut", app);
+    let app = "import * as hh from \"hh\";\noffer function main() {\n    let n = hh::tool::inner::deep();\n}\n";
+    io.put("/ws/app/src/index.rut", app);
     let io = Rc::new(io);
     let mut s = S::with_io(&io);
     let out = s.resolve(&["/ws/app"]);
     assert_eq!(out["missing"].as_array().unwrap().len(), 0, "{out}");
 
-    let app_uri = "file:///ws/app/src/mod.rut";
-    let hits = s.def_in(app_uri, app, "{ deep }", 1, 2);
-    assert_eq!(hits.len(), 1, "the child's own edge walks: {hits:?}");
+    let app_uri = "file:///ws/app/src/index.rut";
+    let hits = s.def_in(app_uri, app, "deep()", 1, 0);
+    assert_eq!(
+        hits.len(),
+        1,
+        "the child's own edge walks to the leaf: {hits:?}"
+    );
     assert!(
         hits[0]["uri"]
             .as_str()
             .unwrap()
-            .ends_with("/hh/src/inner/mod.rut"),
+            .ends_with("/hh/src/inner/index.rut"),
         "the inner module: {hits:?}"
     );
 }
@@ -402,13 +441,20 @@ fn a_trees_child_keeps_its_own_edges() {
 #[test]
 fn the_ambiguity_hint_names_the_trees_true_child_file() {
     // F50: a tree's both-spellings refusal names the file the
-    // loader actually probed — `NAME/mod.rut` beside `NAME.rut` —
+    // loader actually probed — `NAME/index.rut` beside `NAME.rut` —
     // never some other spelling.
     let mut io = MemIo::default();
     io.put("/ws/hh/rut.jsonc", "{\n  \"name\": \"hh\"\n}\n");
-    io.put("/ws/hh/src/mod.rut", "pub mod tool;\n");
-    io.put("/ws/hh/src/tool/mod.rut", "pub host fn a() -> i32;\n");
-    io.put("/ws/hh/src/tool.rut", "pub host fn b() -> i32;\n");
+    io.put(
+        "/ws/hh/src/index.rut",
+        "export * as tool from \"./tool\";\n",
+    );
+    io.put("/ws/hh/src/tool.rut", "export host function a() -> i32;\n");
+    io.put(
+        "/ws/hh/src/tool/index.rut",
+        "export host function a() -> i32;\n",
+    );
+    io.put("/ws/hh/rut.jsonc", "{\n  \"name\": \"hh\"\n}\n");
     let io = Rc::new(io);
     let mut s = S::with_io(&io);
     let _ = s.resolve(&["/ws/hh"]);
@@ -416,7 +462,7 @@ fn the_ambiguity_hint_names_the_trees_true_child_file() {
     assert!(
         notes
             .iter()
-            .any(|n| n.contains("tool/mod.rut") && n.contains("tool.rut")),
+            .any(|n| n.contains("tool/index.rut") && n.contains("tool.rut")),
         "the hint names the tree's true child file: {notes:?}"
     );
 }
@@ -431,22 +477,27 @@ fn dep_body_methods_ride_the_dep_index() {
     // struct's bare call form is gone)
     let mut s = S::boot();
     const INK: &str = concat!(
-        "pub host fn create_logger(msg: str) -> opaque;\n",
-        "pub host fn logger_log(logger: opaque, level: i32, msg: str);\n",
-        "pub struct Logger {\n",
+        "export host function create_logger(msg: str) -> opaque;\n",
+        "export host function logger_log(logger: opaque, level: i32, msg: str);\n",
+        "export struct Logger {\n",
         "    internal: opaque;\n",
         "\n",
-        "    pub fn new(msg: str) -> Self { return Self { internal: create_logger(msg) }; }\n",
-        "    pub fn info(self, msg: str) -> nil { logger_log(self.internal, 1, msg); }\n",
+        "    public function new(msg: str) -> Self { return Self { internal: create_logger(msg) }; }\n",
+        "    public function info(self, msg: str) -> nil { logger_log(self.internal, 1, msg); }\n",
         "}\n",
     );
-    s.index_mod_at("file:///deps/ink/src/mod.rut", "ink", "", INK);
+    s.index_file_at(
+        "file:///deps/ink/src/index.rut",
+        INK,
+        Some("ink"),
+        "index.rut",
+    );
     let consumer =
-        "use ink::{ Logger };\noffer fn main() {\n    let log = Logger::new(\"hello\");\n    log.info(\"hi\");\n}\n";
+        "import { Logger } from \"ink\";\noffer function main() {\n    let log = Logger::new(\"hello\");\n    log.info(\"hi\");\n}\n";
     let uri = "file:///t/main.rut";
     let hits = s.def_in(uri, consumer, "log.info", 1, 4);
     assert_eq!(hits.len(), 1, "the .info click resolves: {hits:?}");
-    assert_eq!(hits[0]["uri"], "file:///deps/ink/src/mod.rut");
+    assert_eq!(hits[0]["uri"], "file:///deps/ink/src/index.rut");
     assert_target(INK, &hits[0], "info(self", 1, 4, "the dep's impl fn");
 }
 
@@ -458,7 +509,7 @@ fn dep_body_methods_ride_the_dep_index() {
 
 /// the self-contained ink surface (the nested e2e fixture's shape — no
 /// dangling heads of its own, so the full world assembles)
-const CLEAN_INK: &str = "pub struct Logger {\n    internal: opaque;\n\n    pub fn info(self, msg: str) -> nil {\n        return;\n    }\n}\n";
+const CLEAN_INK: &str = "export struct Logger {\n    internal: opaque;\n\n    public function info(self, msg: str) -> nil {\n        return;\n    }\n}\n";
 
 #[test]
 fn an_unresolvable_closure_keeps_the_docs_own_errors() {
@@ -469,9 +520,9 @@ fn an_unresolvable_closure_keeps_the_docs_own_errors() {
     // span-preserving in the degraded copy), and nothing lands outside
     // the doc's true misses.
     let mut s = S::boot();
-    let doc = "use ink::{ Logger };\noffer fn main() {\n    let log = Logger(\"x\");\n    let x = y;\n}\n";
-    let uri = "file:///ws/app/src/mod.rut";
-    s.index_mod_at(uri, "app", "", doc);
+    let doc = "import { Logger } from \"ink\";\noffer function main() {\n    let log = Logger(\"x\");\n    let x = y;\n}\n";
+    let uri = "file:///ws/app/src/index.rut";
+    s.index_file_at(uri, doc, Some("app"), "index.rut");
     let a = s.analyze(uri, doc);
     let diags = a["diags"].as_array().unwrap();
     assert_eq!(diags.len(), 2, "the two true misses, no more: {a}");
@@ -531,10 +582,15 @@ fn a_resolved_closure_rides_the_ok_branch() {
     // newtype's mint only) beside the doc's own unknown name, the
     // dep's surface binding clean around them
     let mut s = S::boot();
-    s.index_mod_at("file:///deps/ink/src/mod.rut", "ink", "", CLEAN_INK);
-    let doc = "use ink::{ Logger };\noffer fn main() {\n    let log = Logger(\"x\");\n    log.info(\"hi\");\n    let x = y;\n}\n";
-    let uri = "file:///ws/app/src/mod.rut";
-    s.index_mod_at(uri, "app", "", doc);
+    s.index_file_at(
+        "file:///deps/ink/src/index.rut",
+        CLEAN_INK,
+        Some("ink"),
+        "index.rut",
+    );
+    let doc = "import { Logger } from \"ink\";\noffer function main() {\n    let log = Logger(\"x\");\n    log.info(\"hi\");\n    let x = y;\n}\n";
+    let uri = "file:///ws/app/src/index.rut";
+    s.index_file_at(uri, doc, Some("app"), "index.rut");
     let a = s.analyze(uri, doc);
     let diags = a["diags"].as_array().unwrap();
     assert_eq!(diags.len(), 2, "the Ok branch's answer, unchanged: {a}");
@@ -564,9 +620,9 @@ fn a_dirty_doc_degrades_without_duplication() {
     // merge dedupes the TRUE duplicates (same range AND message) — the
     // degraded set only ever ADDS distinct sites
     let mut s = S::boot();
-    let doc = "use ink::{ Logger };\noffer fn main() {\n    let x = ;\n    let z = q;\n}\n";
-    let uri = "file:///ws/app/src/mod.rut";
-    s.index_mod_at(uri, "app", "", doc);
+    let doc = "import { Logger } from \"ink\";\noffer function main() {\n    let x = ;\n    let z = q;\n}\n";
+    let uri = "file:///ws/app/src/index.rut";
+    s.index_file_at(uri, doc, Some("app"), "index.rut");
     let a = s.analyze(uri, doc);
     let diags = a["diags"].as_array().unwrap();
     assert_eq!(diags.len(), 2, "the syntax set, exactly once: {a}");
@@ -585,39 +641,34 @@ fn mod_path_stamps_spell_the_tree() {
     // rows complete under their path, and the completion detail spells
     // the mounted display
     let mut s = S::boot();
-    let root = s.index_mod_at(
-        "file:///deps/gadgets/mod.rut",
-        "gadgets",
-        "",
-        "pub mod layout;\npub fn tag() -> i32 { return 1; }\n",
-    );
-    assert_eq!(
-        root["decls"],
-        serde_json::json!([{ "name": "layout", "vis": "pub" }]),
-        "{}",
-        root
-    );
-    let child = s.index_mod_at(
-        "file:///deps/gadgets/layout/mod.rut",
-        "gadgets",
-        "layout",
-        "pub struct Column {\n    pub w: i32;\n}\n",
-    );
-    assert!(child["decls"].as_array().unwrap().is_empty(), "{}", child);
     // `use gadgets::` — the walkable child's row spells the mounted
     // display; the child's exports complete under their path
-    let items = s.complete_pos("file:///t/main.rut", "use gadgets::", 0, 13);
+    s.index_file_at(
+        "file:///deps/gadgets/index.rut",
+        "export * as layout from \"./layout\";\nexport function tag() -> i32 { return 1; }\n",
+        Some("gadgets"),
+        "index.rut",
+    );
+    s.index_file_at(
+        "file:///deps/gadgets/layout/index.rut",
+        "export struct Column {\n    w: i32;\n}\n",
+        Some("gadgets"),
+        "layout/index.rut",
+    );
+    let uri = "file:///t/main.rut";
+    let items = s.complete_at(uri, "import {  } from \"gadgets\";", "import { ", 1);
     let layout = item(&items, "layout");
     assert_eq!(layout["kind"], k::MODULE, "{}", layout);
     assert!(
         layout["detail"]
             .as_str()
             .unwrap()
-            .contains("layout/mod.rut"),
+            .contains("namespace layout"),
         "{}",
         layout
     );
-    let items = s.complete_pos("file:///t/main.rut", "use gadgets::layout::", 0, 21);
+    let src = "import * as gadgets from \"gadgets\";\nfunction f() -> nil { gadgets::layout:: }\n";
+    let items = s.complete_at(uri, src, "gadgets::layout::", 1);
     assert!(
         offers(&items, "Column"),
         "the child's exports complete: {:?}",
@@ -630,13 +681,18 @@ fn a_dep_without_consts_indexes_none() {
     // a lib dep carries no surface consts — the brace tier offers its
     // structs and fns, never invented const rows
     let mut s = S::boot();
-    s.index_mod_at(
+    s.index_file_at(
         "file:///deps/mylib.rut",
-        "mylib",
-        "",
-        "pub struct Widget {\n}\n",
+        "export struct Widget {\n}\n",
+        Some("mylib"),
+        "index.rut",
     );
-    let items = s.complete_pos("file:///t/main.rut", "use mylib::{", 0, 13);
+    let items = s.complete_at(
+        "file:///t/main.rut",
+        "import {  } from \"mylib\";",
+        "import { ",
+        1,
+    );
     let ls = labels(&items);
     assert!(ls.contains(&"Widget"), "{ls:?}");
     assert!(!ls.contains(&"PI"), "no invented consts: {ls:?}");
@@ -648,7 +704,7 @@ fn a_dep_without_consts_indexes_none() {
 fn a_manifest_carries_no_entry_rows() {
     // the one package kind: the dep table is `{ name, deps,
     // dev_deps }` — no `entries` rows, no `host` flag, no per-entry
-    // mode. The root module is `src/mod.rut`, the convention every
+    // mode. The root module is `src/index.rut`, the convention every
     // lane reads.
     let mut s = S::boot();
     let t = s.parse_manifest(r#"{ "name": "h" }"#);

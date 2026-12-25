@@ -20,7 +20,7 @@ const FORBIDDEN: [&str; 4] = [
     "#[test]",
     "#[cfg(test)]",
     "test-internal",
-    "pub mod testing",
+    "public mod testing",
 ];
 
 /// Every `.rs` file under every `crates/rut-*/src/`, every

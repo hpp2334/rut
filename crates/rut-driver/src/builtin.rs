@@ -5,13 +5,12 @@
 //! jump target and the compiled truth can never disagree.
 //!
 //! Paths are store-relative to the package's own directory
-//! (`rut.jsonc`, `src/mod.rut`, …): a consumer writes them under
+//! (`rut.jsonc`, `src/index.rut`, …): a consumer writes them under
 //! `$RUT_HOME/<pkg>/` (the LSP under `.rut/<pkg>/`).
 
 use std::collections::BTreeMap;
 
 use crate::bundle::{parse_manifest_engine, pkg_fp, Builtin};
-use rut_ast::Vis;
 use rut_compiler::ModuleSource;
 use rut_compiler::Spec;
 use rut_compiler::StagedPkg;
@@ -23,7 +22,7 @@ pub use rut_ir::sym::ENGINE_PKG as BUILTIN_PKG;
 pub const BUILTIN_MIRROR: &str = "builtin";
 
 const BUILTIN_MANIFEST: &str = include_str!("../../../rut/builtin/rut.jsonc");
-const BUILTIN_MOD: &str = include_str!("../../../rut/builtin/src/mod.rut");
+const BUILTIN_MOD: &str = include_str!("../../../rut/builtin/src/index.rut");
 const BUILTIN_PRIMITIVES: &str = include_str!("../../../rut/builtin/src/primitives.rut");
 const BUILTIN_STACKTRACE: &str = include_str!("../../../rut/builtin/src/stacktrace.rut");
 const BUILTIN_WEAK: &str = include_str!("../../../rut/builtin/src/weak.rut");
@@ -38,7 +37,7 @@ const BUILTIN_REFLECT: &str = include_str!("../../../rut/builtin/src/reflect.rut
 /// source)`, manifest first.
 pub const BUILTIN_FILES: &[(&str, &str)] = &[
     ("rut.jsonc", BUILTIN_MANIFEST),
-    ("src/mod.rut", BUILTIN_MOD),
+    ("src/index.rut", BUILTIN_MOD),
     ("src/primitives.rut", BUILTIN_PRIMITIVES),
     ("src/stacktrace.rut", BUILTIN_STACKTRACE),
     ("src/weak.rut", BUILTIN_WEAK),
@@ -61,7 +60,7 @@ pub(crate) fn source_fp(files: &[(&str, &str)]) -> u64 {
 }
 
 /// A staged pkg's source-tree fingerprint — the load law's identity
-/// key: the root body (`src/mod.rut`) plus every declared child's
+/// key: the root body (`src/index.rut`) plus every declared child's
 /// file. Files are length-framed and sorted by the identity hasher's
 /// arithmetic, over the SAME store-relative paths the embedded list
 /// carries. The manifest is not part of the identity (its parsed form
@@ -71,12 +70,13 @@ pub(crate) fn source_fp(files: &[(&str, &str)]) -> u64 {
 /// lives beside the embedded tree — the pure compiler cannot spell
 /// sha256.)
 fn source_fingerprint(pkg: &StagedPkg, root: &str) -> u64 {
-    // the store-relative spelling: the root is `src/mod.rut`, every
-    // child `src/<file>` — exactly the embedded list's paths. The one
-    // list's root row carries `path: ""`, every child its own record.
+    // the store-relative spelling: the root is `src/index.rut`, every
+    // child `src/<record>` — exactly the embedded list's paths. The
+    // one list's root row carries the record `index.rut`, every child
+    // its own.
     let mut files: Vec<(String, &[u8])> = Vec::new();
     for m in &pkg.files {
-        let path = if m.path.is_empty() {
+        let path = if m.file == "index.rut" {
             root.to_string()
         } else {
             format!("src/{}", m.file)
@@ -94,7 +94,7 @@ fn is_engine_tree(pkg: &StagedPkg) -> bool {
     if pkg.spec.pkg() != BUILTIN_PKG {
         return false;
     }
-    source_fingerprint(pkg, "src/mod.rut") == source_fp(&BUILTIN_FILES[1..])
+    source_fingerprint(pkg, "src/index.rut") == source_fp(&BUILTIN_FILES[1..])
 }
 
 /// The reserved name's door at the compose lane. A pkg named `builtin`
@@ -127,25 +127,26 @@ pub(crate) fn builtin_pkg() -> StagedPkg {
     // user-manifest reservation: the record IS the reserved name.
     let manifest =
         parse_manifest_engine(BUILTIN_MANIFEST).expect("the embedded builtin manifest parses");
+    // the map keys by the module's KEY (the manifest's capability
+    // keys are stems — the triangle's first arm compares keys); each
+    // row carries its record
     let mut mods = BTreeMap::new();
-    for (path, text, vis) in [
-        ("primitives", BUILTIN_PRIMITIVES, Vis::Pub),
-        ("stacktrace", BUILTIN_STACKTRACE, Vis::Pub),
-        ("weak", BUILTIN_WEAK, Vis::Pub),
-        ("future", BUILTIN_FUTURE, Vis::Pub),
-        ("disposal", BUILTIN_DISPOSAL, Vis::Pub),
-        ("codec", BUILTIN_CODEC, Vis::Pub),
-        ("math", BUILTIN_MATH, Vis::Pub),
-        ("ty", BUILTIN_TY, Vis::Pub),
-        ("reflect", BUILTIN_REFLECT, Vis::Pub),
+    for (stem, text) in [
+        ("primitives", BUILTIN_PRIMITIVES),
+        ("stacktrace", BUILTIN_STACKTRACE),
+        ("weak", BUILTIN_WEAK),
+        ("future", BUILTIN_FUTURE),
+        ("disposal", BUILTIN_DISPOSAL),
+        ("codec", BUILTIN_CODEC),
+        ("math", BUILTIN_MATH),
+        ("ty", BUILTIN_TY),
+        ("reflect", BUILTIN_REFLECT),
     ] {
         mods.insert(
-            path.to_string(),
+            stem.to_string(),
             ModuleSource {
-                path: path.to_string(),
-                vis,
                 text: text.to_string(),
-                file: format!("{path}.rut"),
+                file: format!("{stem}.rut"),
             },
         );
     }

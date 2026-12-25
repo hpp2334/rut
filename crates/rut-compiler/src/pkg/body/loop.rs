@@ -7,7 +7,7 @@ use crate::pkg::state::TypeComposing;
 impl<'a, 'b, 'r> FnCompiler<'a, 'b, 'r> {
     /// `while (true)` with no `break` bound to THIS loop never falls
     /// through: every exit from the body region is a `return` (leaves
-    /// the fn) or a `continue` (re-enters the head), so the loop's end
+    /// the function) or a `continue` (re-enters the head), so the loop's end
     /// label is unreachable — the scan-loop shape the json reader and
     /// much of the corpus is written in. Any other loop keeps the
     /// conservative verdict: a spelled condition can be false on the
@@ -341,7 +341,7 @@ impl<'a, 'b, 'r> FnCompiler<'a, 'b, 'r> {
         }
         // read a source's length once, before the back-edge — the
         // snapshot-iteration law: a growable `[T]`'s body pushes do not
-        // extend the walk (`str`/`bytes` are immutable). An `impl Iter`
+        // extend the walk (`str`/`bytes` are immutable). An `implement Iter`
         // accessor stays inside the loop
         let hoisted_len = if info.snapshot_len() {
             Some(self.emit_slice_len(iter_reg, &info, sp)?)

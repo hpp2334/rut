@@ -9,7 +9,7 @@ locks.
 
 ## The cell model
 
-Everything except primitives and `fn` values is a heap cell:
+Everything except primitives and `function` values is a heap cell:
 
 | Inline (moved by plain copy) | Heap cells (refcounted handles) |
 |---|---|
@@ -29,7 +29,7 @@ referent alive, so nothing dangles.
 The compiler knows the static type of every register, so ref-aware ops
 are emitted only where a reference can flow:
 
-- Primitives and `fn` values move with a plain move — no counting.
+- Primitives and `function` values move with a plain move — no counting.
 - References move with a ref move — retain the new, release the old;
   both steps are exact.
 - Function boundaries pass references in registers; call/return
@@ -48,24 +48,24 @@ A type opts into destructor code by marking an inherent member
 for the marker's surface — the name is free, the bracket designates):
 
 ```rut
-use builtin::{ DisposalContext };
-use ink::{ Logger };
+import { DisposalContext } from "builtin";
+import { Logger } from "ink";
 
-struct Audit { pub log: Logger; pub n: i32;
+struct Audit { public log: Logger; public n: i32;
 
-    [disposal] fn release(self, cx: DisposalContext) {
+    [disposal] function release(self, cx: DisposalContext) {
         self.log.info(f"released {self.n} octets");
     }
 }
 
 
-fn work() {
+function work() {
     let log = Logger::new("work");
     let buf = Audit { log: log, n: 4 };
     log.info("working — 4 octets in flight");
 }   // buf's count reaches zero here
 
-offer fn main() {
+offer function main() {
     work();   // the boundary drains: dispose runs after main's body
 }
 ```

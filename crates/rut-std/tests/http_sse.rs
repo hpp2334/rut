@@ -24,12 +24,12 @@ const PKG_DIR: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../rut");
 /// is the plan's consumer verbatim — one loop, `close()`-free; the
 /// close and mid-stream-facts probes ride their own offers.
 const SRC: &str = r#"
-use http::{ HttpClient };
-use sse::{ EventSource, SseEvent };
-use futures::launch_future;
-use ink::{ create_logger, logger_log };
+import { HttpClient } from "http";
+import { EventSource, SseEvent } from "sse";
+import { launch_future } from "futures";
+import { create_logger, logger_log } from "ink";
 
-async fn events(log: opaque, url: str) -> nil {
+async function events(log: opaque, url: str) -> nil {
     let src = EventSource::follow(HttpClient::new(), url)
         .header("Accept", "text/event-stream");
     while (true) {
@@ -50,7 +50,7 @@ async fn events(log: opaque, url: str) -> nil {
 
 // close is the one knob: the next next() answers nil though the
 // fixture would keep answering events.
-async fn events_then_close(log: opaque, url: str) -> nil {
+async function events_then_close(log: opaque, url: str) -> nil {
     let src = EventSource::follow(HttpClient::new(), url)
         .header("Accept", "text/event-stream");
     let ev = await src.next();
@@ -72,7 +72,7 @@ async fn events_then_close(log: opaque, url: str) -> nil {
 
 // the facts are observable mid-stream: after the first event, the
 // carried buffer and the sticky reconnection time read back.
-async fn facts_probe(log: opaque, url: str) -> nil {
+async function facts_probe(log: opaque, url: str) -> nil {
     let src = EventSource::follow(HttpClient::new(), url)
         .header("Accept", "text/event-stream");
     let ev = await src.next();
@@ -95,17 +95,17 @@ async fn facts_probe(log: opaque, url: str) -> nil {
     logger_log(log, 2, "sse-ended");
 }
 
-offer fn boot(url: str) -> nil {
+offer function boot(url: str) -> nil {
     let log = create_logger("t");
     launch_future(events(log, url));
 }
 
-offer fn boot_close(url: str) -> nil {
+offer function boot_close(url: str) -> nil {
     let log = create_logger("t");
     launch_future(events_then_close(log, url));
 }
 
-offer fn boot_facts(url: str) -> nil {
+offer function boot_facts(url: str) -> nil {
     let log = create_logger("t");
     launch_future(facts_probe(log, url));
 }

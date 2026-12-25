@@ -1,4 +1,4 @@
-//! The bare-path call ladder: the local rung, the ambient constructors, the own-use and used-fn landings, and the static-question fold.
+//! The bare-path call ladder: the local rung, the ambient constructors, the own-import and imported-function landings, and the static-question fold.
 
 use crate::pkg::body::*;
 use crate::pkg::state::TcResult;
@@ -61,7 +61,7 @@ impl<'a, 'b, 'r> FnCompiler<'a, 'b, 'r> {
             return Ok(r);
         }
         if segs.len() >= 3 {
-            // `pkg::a::Type::member(..)` — the unified mod walk, then the
+            // `pkg::a::Type::member(..)` — the unified namespace walk, then the
             // leaf or the static form on the walked module's type
             if let Some(r) = self.compile_qualified_call(
                 &segs[..segs.len() - 1],
@@ -75,14 +75,16 @@ impl<'a, 'b, 'r> FnCompiler<'a, 'b, 'r> {
             ) {
                 return r;
             }
-            if self.pkg_scope.used_pkg_head(segs[0].name.ident) {
-                self.package_head_error(&segs[..segs.len() - 1], segs[segs.len() - 1].name, sp);
+            // a package's name as the head: packages are imported,
+            // never spelled as heads — the S7 refusal names the fix
+            if let Some(msg) = self.pkg_scope.pkg_head_refusal(self.module(), segs[0].name) {
+                self.build.err(sp, msg);
                 return Err(());
             }
             self.build.err(
                 sp,
                 format!(
-                    "unknown call path `{}` — calls go through a module (`mod::fn(..)`) or a type (`Type::member(..)`)",
+                    "unknown call path `{}` — calls go through a namespace (`ns::function(..)`) or a type (`Type::member(..)`)",
                     segs.iter().map(|s| self.spelling(s.name).to_string()).collect::<Vec<_>>().join("::")
                 ),
             );
@@ -96,7 +98,7 @@ impl<'a, 'b, 'r> FnCompiler<'a, 'b, 'r> {
         // spellings below are the AMBIENT layer — the fallback a file
         // scope shadows (`fn panic` binds its own, and the call is
         // the user's). A name the file declares can never be
-        // use-bound here (the one-name law refuses that pairing), so
+        // import-bound here (the one-name law refuses that pairing), so
         // this rung reorders nothing else. Retired prelude spellings
         // (`assert`, `print`, `i32(x)`, …) are ordinary identifiers:
         // they fall to the resolution miss at the bottom and
@@ -129,11 +131,11 @@ impl<'a, 'b, 'r> FnCompiler<'a, 'b, 'r> {
         if let Some(r) = self.compile_ambient_call(name, &generics, &args, sp)? {
             return Ok(r);
         }
-        // an own-package use binding (the intra-package import): the
-        // name resolves through the TARGET module's fn — names are
-        // package-unique, so the ordinary free-fn call lowers it, the
-        // crossing predicate gating at the use site
-        if let Some(target) = self.pkg_scope.own_use_target(self.module(), name) {
+        // an own-package import binding (the intra-package import):
+        // the name resolves through the TARGET module's function —
+        // names are package-unique, so the ordinary free-function call
+        // lowers it, the crossing predicate gating at the import site
+        if let Some(target) = self.pkg_scope.own_import_target(self.module(), name) {
             if let Some(fnode) = self.pkg_scope.fn_in(target, name) {
                 let from = self.module();
                 let vis = fnode.get(self.pkg_scope.files()).vis();
@@ -153,7 +155,7 @@ impl<'a, 'b, 'r> FnCompiler<'a, 'b, 'r> {
                 return self.compile_free_fn_call(src_name, generics, args, expected, sp);
             }
         }
-        // used function: the ONE call lane (the compile law) — the
+        // imported function: the ONE call lane (the compile law) — the
         // row's `(params, ret)` from the exports, the bodyless thunk
         // inst ensured, the args type-checked against the value
         // signature, one linked type id per declared type parameter
@@ -163,7 +165,7 @@ impl<'a, 'b, 'r> FnCompiler<'a, 'b, 'r> {
         if let Some(ef) = self.pkg_scope.find_foreign_fn(self.module(), name).cloned() {
             return self.compile_foreign_call(name, &ef, generics, args, expected, sp);
         }
-        // a used GENERIC fn: the body
+        // an imported GENERIC function: the body
         // lives per argument list in the owner — infer the type
         // arguments against the placeholder signature, mint the mirror
         // instantiation, and ask the emitter for the body. Per-file key = the gate.
@@ -201,7 +203,7 @@ impl<'a, 'b, 'r> FnCompiler<'a, 'b, 'r> {
             ));
             return Err(());
         }
-        // a used type's miss — a known name, a known fix: a braced
+        // an imported type's miss — a known name, a known fix: a braced
         // struct constructs through a struct method or a visible
         // record literal (no call form). An unknown name keeps the
         // ordinary miss below.
@@ -230,7 +232,7 @@ impl<'a, 'b, 'r> FnCompiler<'a, 'b, 'r> {
     }
 
     /// The two-segment lane of the bare-path call ladder: the qualified
-    /// call (`layout::mk(..)`) rides first — the head names a child mod
+    /// call (`layout::mk(..)`) rides first — the head names a namespace child
     /// of the current module or of an ancestor, and `None` from that
     /// walk falls to the static-call form (`Type::member(..)`) — the
     /// type/enum/namespace lane that always answers. `Ok(None)` — the
@@ -244,7 +246,7 @@ impl<'a, 'b, 'r> FnCompiler<'a, 'b, 'r> {
     ) -> TcResult<Option<TypeId>> {
         if segs.len() == 2 {
             // the qualified call (`layout::mk(..)`) rides FIRST: the
-            // head names a child mod of the current module or of an
+            // head names a namespace child of the current module or of an
             // ancestor. `None` falls to the static-call form
             // (`Type::member(..)`) — the type/enum/namespace lane.
             if let Some(r) = self.compile_qualified_call(
@@ -261,34 +263,31 @@ impl<'a, 'b, 'r> FnCompiler<'a, 'b, 'r> {
             }
             let base = segs[0].name.ident;
             let member = segs[1].name.ident;
-            // a used package's name as the head: uses are the only
-            // cross-package door — the diagnostic names the use fix
-            if self.pkg_scope.used_pkg_head(segs[0].name.ident) {
-                self.package_head_error(&segs[..1], segs[1].name, sp);
+            // a package's name as the head: packages are imported,
+            // never spelled as heads — the S7 refusal names the fix
+            if let Some(msg) = self.pkg_scope.pkg_head_refusal(self.module(), segs[0].name) {
+                self.build.err(sp, msg);
                 return Err(());
             }
             // the static head is a bare type name: it resolves in the
-            // current module (phase 3). A type of another module names
-            // its qualified spelling.
+            // current file (phase 3). A type of another file names its
+            // import fix.
             if let Some(home) = self.pkg_scope.type_home(base) {
                 if home != self.module() {
                     let home_key = self.pkg_scope.modules().key(home);
-                    let q = home_key.replace('/', "::");
-                    let prefix = if q.is_empty() {
-                        String::new()
+                    let spec = if home_key.is_empty() {
+                        "@".to_string()
                     } else {
-                        format!("{q}::")
+                        format!("@/{home_key}")
                     };
                     self.build.err(
                         sp,
                         format!(
-                            "`{}` is declared in module `{home_key}` ({}) — bind it with `use {q}::{{ {} }}` (or qualify: `{}{}::{}`(..))",
+                            "`{}` is declared in `{}` ({}) — import it: `import {{ {} }} from \"{spec}\"`",
                             self.spelling(segs[0].name),
-                            self.pkg_scope.modules().display(home),
+                            self.pkg_scope.modules().record(home),
+                            home_key,
                             self.spelling(segs[0].name),
-                            prefix,
-                            self.spelling(segs[0].name),
-                            self.spelling(segs[1].name),
                         ),
                     );
                     return Err(());
@@ -466,7 +465,7 @@ impl<'a, 'b, 'r> FnCompiler<'a, 'b, 'r> {
     /// ensures (the SAME key the lay used — one fid), and the
     /// `ForeignFn` carries the local fid so the call emits `Op::Call`
     /// at the unit-local thunk. A call from another module of the
-    /// owning package rides this lane through the own-use free-fn
+    /// owning package rides this lane through the own-import free-function
     /// route.
     pub(crate) fn local_host_as_foreign(
         &mut self,
@@ -544,38 +543,5 @@ impl<'a, 'b, 'r> FnCompiler<'a, 'b, 'r> {
             type_params: row.type_params as u32,
             is_intrinsic: false,
         })
-    }
-
-    /// The qualified CALL (`layout::column(..)`, two segments): the
-    /// head names a child `mod` of the current module or of an
-    /// ancestor; the leaf is that module's fn (the ordinary free-fn
-    /// call),
-    /// gated by the crossing predicate. `None` = the head is not a
-    /// module — the caller's static-call form carries on.
-    /// The cross-package head's refusal (positions, phase 3): a used
-    /// package's name may head neither a value nor a type position —
-    /// uses are the only cross-package door, and the diagnostic spells
-    /// the exact `use` that opens it. `segs` is the receiver chain,
-    /// `leaf` the trailing name (the method's, or the path's last).
-    pub(crate) fn package_head_error(
-        &mut self,
-        segs: &[PathSeg],
-        leaf: rut_ast::Name,
-        sp: ModuleFileSpan,
-    ) {
-        let mut fix = String::new();
-        for s in segs {
-            fix.push_str(self.spelling(s.name));
-            fix.push_str("::");
-        }
-        self.build.err(
-            sp,
-            format!(
-                "`{}` is a package, not a module — uses are the only cross-package door: `use {}{{ {} }}` first",
-                self.spelling(segs[0].name),
-                fix,
-                self.spelling(leaf)
-            ),
-        );
     }
 }

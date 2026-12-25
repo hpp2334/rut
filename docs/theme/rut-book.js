@@ -1,8 +1,8 @@
 /**
  * rut-book.js — the book's ▶ Run buttons.
  *
- * Every ```rut fenced block whose text contains `offer fn main` gets a
- * "▶ Run" button; clicking it compiles + runs the block in-browser on
+ * Every ```rut fenced block whose text contains `offer function main`
+ * gets a "▶ Run" button; clicking it compiles + runs the block in-browser on
  * the rut wasm engine (crates/rut-wasm's `RutEngine`, the same module
  * the demo playground ships) and renders the program's output lines,
  * compile diagnostics, or — when the artifact is missing/invalid — a
@@ -316,7 +316,7 @@
     var pre = code.parentElement;
     if (!pre || pre.tagName !== "PRE") return;
     var src = code.textContent;
-    if (src.indexOf("offer fn main") === -1) return; // not a whole program
+    if (src.indexOf("offer function main") === -1) return; // not a whole program
 
     pre.classList.add("rut-run");
 

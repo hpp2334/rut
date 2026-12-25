@@ -1,21 +1,17 @@
 // the workspace index — the wasm face's fs scan (the CLI's install
-// lane walks the same shape): every `**/*.rut` under the workspace
-// folders indexes into the SAME `defs` store the dep walk fills, each
-// file stamped by its OWNING project — the nearest enclosing
-// `rut.jsonc` dir — so one folder can carry several nested projects
-// (the folder root need not be a project at all).
+// lane walks the same shape): every `**/src/**/*.rut` under the
+// workspace folders indexes into the SAME `defs` store the dep walk
+// fills, each file stamped by its OWNING project — the nearest
+// enclosing `rut.jsonc` dir — with its RECORD (the path relative to
+// the owner's `src/` shell), so one folder can carry several nested
+// projects (the folder root need not be a project at all).
 
-import * as fs from 'node:fs';
 import * as path from 'node:path';
 import * as vscode from 'vscode';
 import { IGNORED, MANIFEST_NAME, MAX_WORKSPACE_FILES } from './constants';
 import { mergeProjectDirs, ownerDir, stripSrcShell } from './ownership';
-import { hintOnce, readFileNullable } from './util';
+import { readFileNullable } from './util';
 import { isEnvelope, type RutLsp } from './wasm';
-
-// the mod-tree child budget — this scan's own cap (the walk's caps
-// live Rust-side, in the crate that owns the walk)
-const MAX_MOD_FILES = 200;
 
 // one discovered rut project: its manifest dir + the pkg name the
 // manifest parses to (an unnamed manifest rides the dir's basename —
@@ -81,123 +77,28 @@ export async function discoverProjects(rut: RutLsp): Promise<ProjectDir[]> {
 }
 
 export async function indexWorkspace(rut: RutLsp): Promise<void> {
-    const files = await vscode.workspace.findFiles('**/*.rut', IGNORED, MAX_WORKSPACE_FILES);
+    const files = await vscode.workspace.findFiles('**/src/**/*.rut', IGNORED, MAX_WORKSPACE_FILES);
     const dec = new TextDecoder();
     const owners = new Map((await discoverProjects(rut)).map((p) => [p.dir.fsPath, p.pkg]));
     const projectDirs = new Set(owners.keys());
-    // the BFS frontier: stamped files whose `mod NAME;` edges may carry
-    // single-file children (`NAME.rut` beside the declaring file)
-    const frontier: Array<{
-        owner: vscode.Uri;
-        dir: vscode.Uri;
-        pkg: string;
-        modPath: string;
-        decls: Array<{ name: string; vis: 'pub' | 'mod' }>;
-    }> = [];
     for (const file of files) {
         const bytes = await vscode.workspace.fs.readFile(file);
         const folder = vscode.workspace.getWorkspaceFolder(file)?.uri;
-        // the file's OWNING project stamps it: a `mod.rut` under the
-        // owner's `src/` shell stamps its mod path (the dir relative to
-        // the OWNER, minus the `src/` shell — `src/mod.rut` is the root
-        // `''`) — the position-path tier's data. A file with no owner
+        // the file's OWNING project stamps it: the record is the path
+        // relative to the OWNER's `src/` shell (`src/index.rut` is the
+        // root record `index.rut`, `src/a/b.rut` the child `a/b.rut`)
+        // — the position-path tier's data. A file with no owner, or
+        // one whose owner-relative path never enters a `src/` shell,
         // stays the plain unstamped shape (the dep walk re-stamps the
-        // deps it mounts anyway); an owned file outside the shell keeps
-        // its package name but no mod path.
+        // deps it mounts anyway).
         const ownerFs = folder ? ownerDir(folder.fsPath, file.fsPath, projectDirs) : null;
         const pkg = ownerFs ? (owners.get(ownerFs) ?? null) : null;
-        if (pkg && ownerFs && path.basename(file.fsPath) === 'mod.rut') {
-            const rel = path.relative(ownerFs, path.dirname(file.fsPath));
-            const modPath = stripSrcShell(rel);
-            if (modPath === null) {
-                await rut.indexFile(file.toString(), dec.decode(bytes), pkg);
-                continue;
-            }
-            const stamped = await rut.indexModAt(file.toString(), pkg, modPath, dec.decode(bytes));
-            if (!isEnvelope(stamped) && stamped.decls.length > 0) {
-                frontier.push({
-                    owner: vscode.Uri.file(ownerFs),
-                    dir: vscode.Uri.file(path.dirname(file.fsPath)),
-                    pkg,
-                    modPath,
-                    decls: stamped.decls,
-                });
-            }
-            continue;
-        }
-        // the file's own package name rides the push whenever a manifest
-        // names the folder; a file no manifest owns stays unnamed (the
-        // core's uri-shape fallback)
-        await rut.indexFile(file.toString(), dec.decode(bytes), pkg ?? undefined);
-    }
-    // the declared children, breadth-first: each stamped edge probes
-    // `NAME.rut` beside the declaring file (BOTH spellings is the
-    // loader's loud ambiguity — hinted once). A child stamps at (pkg,
-    // child path) under the SAME owner and its own decls enqueue —
-    // declarations are the graph, bounded by this scan's own file
-    // budget.
-    let budget = MAX_MOD_FILES;
-    while (frontier.length > 0 && budget > 0) {
-        // the loop guard guarantees a node — shift() only answers
-        // undefined on an empty frontier
-        const next = frontier.shift();
-        if (next === undefined) {
-            break;
-        }
-        const { owner, dir, pkg, modPath, decls } = next;
-        for (const decl of decls) {
-            if (budget <= 0) {
-                break;
-            }
-            const dirChild = vscode.Uri.joinPath(dir, decl.name, 'mod.rut');
-            const fileChild = vscode.Uri.joinPath(dir, `${decl.name}.rut`);
-            const hasFile = fs.existsSync(fileChild.fsPath);
-            const hasDir = fs.existsSync(dirChild.fsPath);
-            if (hasFile && hasDir) {
-                hintOnce(
-                    `mods:${fileChild.fsPath}`,
-                    `rut: ${pkg} — both ${decl.name}/mod.rut and ${decl.name}.rut exist; keep one`,
-                    true,
-                );
-                continue;
-            }
-            if (!hasFile && !hasDir) {
-                continue; // nothing under either spelling — nothing to stamp here
-            }
-            const childUri = hasFile ? fileChild : dirChild;
-            if (ownerDir(owner.fsPath, childUri.fsPath, projectDirs) !== owner.fsPath) {
-                continue; // a nested package's own manifest owns it
-            }
-            const childPath = modPath === '' ? decl.name : `${modPath}/${decl.name}`;
-            if (!hasFile) {
-                // the directory form is the path-shape stamp's business —
-                // EXCEPT under a file-form parent, whose child's bare
-                // relative dir (minus the `src/` shell) is not its mod path;
-                // only that correction spends the budget here
-                const bareRel = path.relative(owner.fsPath, path.dirname(childUri.fsPath));
-                if (stripSrcShell(bareRel) === childPath) {
-                    continue;
-                }
-            }
-            const bytes = await vscode.workspace.fs.readFile(childUri);
-            // indexModAt replaces per origin — a dir-form correction overrides
-            // the path-shape stamp's bare-relative answer
-            const stamped = await rut.indexModAt(
-                childUri.toString(),
-                pkg,
-                childPath,
-                dec.decode(bytes),
-            );
-            budget--;
-            if (!isEnvelope(stamped) && stamped.decls.length > 0) {
-                frontier.push({
-                    owner,
-                    dir: hasFile ? dir : vscode.Uri.joinPath(dir, decl.name),
-                    pkg,
-                    modPath: childPath,
-                    decls: stamped.decls,
-                });
-            }
-        }
+        const rel =
+            ownerFs === null
+                ? null
+                : `/${path.relative(ownerFs, file.fsPath).split(path.sep).join('/')}`;
+        const record = rel === null ? undefined : stripSrcShell(rel);
+        // indexFile replaces per origin — re-indexing is replace-by-origin
+        await rut.indexFile(file.toString(), dec.decode(bytes), pkg ?? undefined, record);
     }
 }

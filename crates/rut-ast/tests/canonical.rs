@@ -16,7 +16,7 @@ use std::borrow::Cow;
 fn clean_input_moves_through_pointer_unchanged() {
     // the zero-copy pin: the returned text IS the input buffer —
     // same allocation (a copy would land at a different address)
-    let src = "let x = 1;\nfn f() -> nil {\n    return x;\n}\n".to_string();
+    let src = "let x = 1;\nfunction f() -> nil {\n    return x;\n}\n".to_string();
     let ptr = src.as_ptr();
     let (text, toks, diags, _, _) = lex_canonical(src, true);
     assert_eq!(text.as_ptr(), ptr, "a clean input must move, not copy");
@@ -85,7 +85,7 @@ fn canonical_borrows_when_clean_and_owns_when_dirty() {
 fn canonical_text_lexes_identically_through_the_borrow_door() {
     // the shared-law pin: lex over canonical()'s output equals
     // lex_canonical's own token stream — one normalization, either door
-    let src = "fn f(x: i32) -> i32 {\r\n    return x;\r\n}\r\n";
+    let src = "function f(x: i32) -> i32 {\r\n    return x;\r\n}\r\n";
     let (text, toks, diags, _, _) = lex_canonical(src.to_string(), true);
     let (toks2, diags2, _, _) = lex_normalized(&canonical(src), true);
     assert_eq!(text, canonical(src).into_owned());

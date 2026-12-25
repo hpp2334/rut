@@ -1,119 +1,122 @@
 //! The builder's public-API pin: `ModuleTreeBuilder` is the only
-//! constructor of the frozen `ModuleTree`; its row adds, first-row-wins
-//! completion, re-export rows, and node walks answer the node law.
+//! constructor of the frozen `ModuleTree`; `add_row` keys a module by
+//! its record (`key_of`), the re-export rows and namespace rows ride
+//! `set_reexports`, and the three-tier `vis_crosses` answers the
+//! visibility law.
 
 use rut_ast::Vis;
-use rut_compiler::{ModuleId, ModuleTreeBuilder, PubMiss, ReexportEdge};
+use rut_compiler::{ModuleEdges, ModuleId, ModuleTreeBuilder, ReexportEdge, ReexportTarget};
 
 #[test]
-fn added_rows_answer_the_walks() {
+fn key_of_is_the_one_record_to_key_law() {
+    // THE record → key law: strip `.rut`, then a trailing `/index`;
+    // `index.rut` → ""
+    assert_eq!(ModuleEdges::key_of("index.rut"), "");
+    assert_eq!(ModuleEdges::key_of("a/b.rut"), "a/b");
+    assert_eq!(ModuleEdges::key_of("a/b/index.rut"), "a/b");
+}
+
+#[test]
+fn added_rows_answer_by_key() {
     let mut b = ModuleTreeBuilder::new();
-    let layout = b.add_row("layout", Vis::Pub, None);
-    let grid = b.add_row("layout/grid", Vis::Pkg, None);
+    let root = b.add_row("index.rut");
+    let layout = b.add_row("layout.rut");
+    let grid = b.add_row("layout/grid.rut");
     let tree = b.build();
+    assert_eq!(root, ModuleId::ROOT, "the root record is the root row");
+    assert_eq!(tree.key(root), "");
+    assert_eq!(tree.key(layout), "layout");
     assert_eq!(tree.key(grid), "layout/grid");
-    assert_eq!(tree.parent(grid), Some(layout));
-    assert_eq!(tree.name(grid), "grid");
-    assert_eq!(tree.head(layout, "grid"), Some(grid));
-    assert_eq!(tree.head(grid, "layout"), Some(layout)); // two ancestors up
-    assert_eq!(tree.walk(ModuleId::ROOT, &["layout", "grid"]), Ok(grid));
-    assert_eq!(
-        tree.walk(ModuleId::ROOT, &["grid"]),
-        Err((0, ModuleId::ROOT))
-    );
-    assert_eq!(
-        tree.walk_pub(ModuleId::ROOT, &["layout", "grid"]),
-        Err((1, PubMiss::NotPub))
-    );
-    assert_eq!(tree.walk_pub(ModuleId::ROOT, &["layout"]), Ok(layout));
-    assert_eq!(
-        tree.walk_pub(ModuleId::ROOT, &["grid"]),
-        Err((0, PubMiss::NotModule))
-    );
+    assert_eq!(tree.record(layout), "layout.rut");
+    assert_eq!(tree.record(grid), "layout/grid.rut");
+    assert_eq!(tree.segments(grid), vec!["layout", "grid"]);
+    assert_eq!(tree.segments(root), Vec::<&str>::new());
+
+    // the barrel record keys like its directory: `layout/index.rut`
+    // and `layout.rut` are the SAME module — one key, one row, and
+    // the first record stood
+    let mut b = ModuleTreeBuilder::new();
+    let a1 = b.add_row("layout.rut");
+    let a2 = b.add_row("layout/index.rut");
+    assert_eq!(a1, a2, "one key, one row");
+    let tree = b.build();
+    assert_eq!(tree.record(a1), "layout.rut", "first row wins");
 }
 
 #[test]
-fn within_is_segment_aware() {
+fn vis_crosses_is_the_three_tier_table() {
     let mut b = ModuleTreeBuilder::new();
-    let layout = b.add_row("layout", Vis::Pub, None);
-    let layoutx = b.add_row("layoutx", Vis::Pub, None);
+    let helper = b.add_row("helper.rut");
+    let grid = b.add_row("layout/grid.rut");
+    let other = b.add_row("layout/other.rut");
     let tree = b.build();
-    assert!(tree.within(layout, layout));
-    assert!(!tree.within(layoutx, layout));
-    assert!(tree.within(ModuleId::ROOT, ModuleId::ROOT));
-}
-
-#[test]
-fn vis_crosses_is_the_visibility_table() {
-    let mut b = ModuleTreeBuilder::new();
-    let helper = b.add_row("helper", Vis::Pub, None);
-    let layout = b.add_row("layout", Vis::Pub, None);
-    let grid = b.add_row("layout/grid", Vis::Pub, None);
-    let other = b.add_row("layout/other", Vis::Pub, None);
-    let tree = b.build();
+    // Self_ = the declaring file only
     assert!(tree.vis_crosses(grid, grid, Vis::Self_));
     assert!(!tree.vis_crosses(other, grid, Vis::Self_));
-    assert!(tree.vis_crosses(layout, grid, Vis::Super));
-    assert!(!tree.vis_crosses(ModuleId::ROOT, grid, Vis::Super));
-    assert!(tree.vis_crosses(helper, layout, Vis::Pkg));
-    assert!(tree.vis_crosses(ModuleId::ROOT, grid, Vis::Pub));
-}
-
-#[test]
-fn a_fileless_prefix_is_a_real_node_and_completes_in_place() {
-    let mut b = ModuleTreeBuilder::new();
-    let deep = b.add_row("a/b/c", Vis::Pub, Some("a/b/c.rut"));
-    let a_b = b.add_row("a/b", Vis::Pkg, Some("a/b.rut")); // completes the placeholder
-    let tree = b.build();
-    let a = tree.parent(a_b).expect("the implied ancestor");
-    assert_eq!(tree.parent(deep), Some(a_b));
-    assert_eq!(tree.key(a), "a");
-    assert_eq!(tree.display(a), "a/mod.rut"); // still fileless → the bare law
-    assert_eq!(tree.display(a_b), "a/b.rut");
-    assert_eq!(tree.edge(a_b), Vis::Pkg);
-    assert_eq!(tree.display(deep), "a/b/c.rut");
-}
-
-#[test]
-fn first_row_wins_and_set_children_overwrites() {
-    let mut b = ModuleTreeBuilder::new();
-    let m = b.add_row("m", Vis::Self_, Some("m.rut"));
-    assert_eq!(b.add_row("m", Vis::Pub, Some("other.rut")), m); // unchanged
-    b.add_child(m, "a", Vis::Pub);
-    b.set_children(m, [("b", Vis::Pub)].into_iter());
-    let tree = b.build();
-    assert_eq!(tree.child(m, "a"), None);
-    let (b_id, vis) = tree.child(m, "b").expect("the declared edge");
-    assert_eq!(vis, Vis::Pub);
-    assert_eq!(tree.edge(b_id), Vis::Pub);
-    assert_eq!(tree.display(b_id), "m/b/mod.rut"); // a declared, unstaged child: the bare law
-    assert_eq!(tree.display(m), "m.rut"); // the first row's record stood
-}
-
-#[test]
-fn a_flat_tree_refuses_its_own_name() {
-    let tree = ModuleTreeBuilder::new().build();
-    assert_eq!(tree.head(ModuleId::ROOT, "pkg"), None);
-    assert!(tree.walk(ModuleId::ROOT, &["a"]).is_err());
+    assert!(!tree.vis_crosses(ModuleId::ROOT, grid, Vis::Self_));
+    // Pkg = every file of the package — FLAT, no ancestor walk
+    assert!(tree.vis_crosses(helper, grid, Vis::Pkg));
+    assert!(tree.vis_crosses(ModuleId::ROOT, grid, Vis::Pkg));
+    // Pub crosses packages
+    assert!(tree.vis_crosses(helper, grid, Vis::Pub));
 }
 
 #[test]
 fn reexport_rows_are_the_tree_s_own() {
-    let mut b = ModuleTreeBuilder::new().own_name("pkg");
-    let imp = b.add_row("imp", Vis::Self_, None);
-    let grid = b.add_row("imp/grid", Vis::Pub, None);
-    let helper = b.add_row("helper", Vis::Self_, None);
-    let root = ModuleId::ROOT;
+    let mut b = ModuleTreeBuilder::new();
+    let root = b.add_row("index.rut");
+    let imp = b.add_row("imp.rut");
+    let grid = b.add_row("imp/grid.rut");
+    let helper = b.add_row("helper.rut");
+    let net = b.add_row("net.rut");
     b.set_reexports(
         root,
-        [("span", vec!["imp", "span"]), ("G", vec!["imp", "G"])].into_iter(),
+        [
+            (
+                "span",
+                Vis::Pub,
+                ReexportTarget::Own(vec!["imp".into(), "grid".into()], "span".into()),
+            ),
+            (
+                "G",
+                Vis::Pub,
+                ReexportTarget::Own(vec!["imp".into(), "grid".into()], "G".into()),
+            ),
+            (
+                "net",
+                Vis::Pub,
+                ReexportTarget::Namespace(vec!["net".into()]),
+            ),
+        ]
+        .into_iter(),
     );
     b.set_reexports(
         imp,
-        [("span", vec!["grid", "span"]), ("G", vec!["grid", "G"])].into_iter(),
+        [(
+            "span",
+            Vis::Pub,
+            ReexportTarget::Own(vec!["imp".into(), "grid".into()], "span".into()),
+        )]
+        .into_iter(),
     );
-    b.set_reexports(grid, [("G", vec!["imp", "G"])].into_iter()); // a loop
-    b.set_reexports(helper, [("log", vec!["ink", "Logger"])].into_iter());
+    b.set_reexports(
+        grid,
+        [(
+            "G",
+            Vis::Pub,
+            ReexportTarget::Own(vec!["imp".into(), "grid".into()], "G".into()),
+        )]
+        .into_iter(),
+    ); // a loop
+    b.set_reexports(
+        helper,
+        [(
+            "log",
+            Vis::Pub,
+            ReexportTarget::Foreign("ink".into(), "Logger".into()),
+        )]
+        .into_iter(),
+    );
     let tree = b.build();
     // two hops: root → imp → grid, where `span` is declared
     assert_eq!(
@@ -133,25 +136,15 @@ fn reexport_rows_are_the_tree_s_own() {
     // the chain walked, start through the revisited module
     assert_eq!(
         tree.reexport_edge(root, "G"),
-        ReexportEdge::Cycle(vec![root, imp, grid, imp])
+        ReexportEdge::Cycle(vec![root, grid, grid])
     );
-}
-
-/// The own-package name is laid through the builder door and answers
-/// the root module — only for a non-flat tree with a name.
-#[test]
-fn own_name_door_answers_the_root_module() {
-    let mut b = ModuleTreeBuilder::new().own_name("gadgets");
-    b.add_row("layout", Vis::Pub, None);
-    let grid = b.add_row("layout/grid", Vis::Pub, None);
-    let tree = b.build();
-    assert_eq!(tree.head(grid, "gadgets"), Some(ModuleId::ROOT));
-
-    let mut b = ModuleTreeBuilder::new();
-    let layout = b.add_row("layout", Vis::Pub, None);
-    let tree = b.build();
-    assert_eq!(tree.head(layout, "gadgets"), None);
-
-    let flat_named = ModuleTreeBuilder::new().own_name("pkg").build();
-    assert_eq!(flat_named.head(ModuleId::ROOT, "pkg"), None);
+    // the namespace row answers the namespace_child door
+    let (ns, vis) = tree
+        .namespace_child(root, "net")
+        .expect("the namespace row");
+    assert_eq!(vis, Vis::Pub);
+    assert_eq!(ns, net, "the namespace row lands on its module");
+    assert_eq!(tree.key(ns), "net");
+    // and an unknown name is no namespace
+    assert!(tree.namespace_child(root, "nope").is_none());
 }

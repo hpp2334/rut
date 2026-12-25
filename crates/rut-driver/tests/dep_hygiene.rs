@@ -51,7 +51,7 @@ fn manifest(name: &str, deps: &[(&str, &str)]) -> String {
 
 /// A three-pkg walked world: `app` (the root: `[deps]` = `app_deps`,
 /// `[dev-deps]` = `dev`), `a` (deps = `a_deps`), `b` (a leaf exporting
-/// `pub fn x()`). Tests overwrite `app/src/mod.rut` (and sometimes
+/// `pub fn x()`). Tests overwrite `app/src/index.rut` (and sometimes
 /// `a`'s) before compiling.
 fn world(
     tag: &str,
@@ -75,15 +75,23 @@ fn world(
     write(&app, "rut.jsonc", &m);
     write(
         &app,
-        "src/mod.rut",
-        "offer fn main() -> i32 { return 1; }\n",
+        "src/index.rut",
+        "offer function main() -> i32 { return 1; }\n",
     );
     let a = root.join("a");
     write(&a, "rut.jsonc", &manifest("a", a_deps));
-    write(&a, "src/mod.rut", "pub fn mid() -> i32 { return 2; }\n");
+    write(
+        &a,
+        "src/index.rut",
+        "export function mid() -> i32 { return 2; }\n",
+    );
     let b = root.join("b");
     write(&b, "rut.jsonc", &manifest("b", &[]));
-    write(&b, "src/mod.rut", "pub fn x() -> i32 { return 3; }\n");
+    write(
+        &b,
+        "src/index.rut",
+        "export function x() -> i32 { return 3; }\n",
+    );
     root
 }
 
@@ -92,9 +100,9 @@ fn load(dir: &Path) -> rut_driver::Bundle {
 }
 
 /// Compile the world's `app` root AS WRITTEN (tests overwrite
-/// `app/src/mod.rut` before this) — the run chain's verdict.
+/// `app/src/index.rut` before this) — the run chain's verdict.
 fn compile_root(dir: &Path, src: &str) -> Result<rut_compiler::GraphOutput, String> {
-    write(&dir.join("app"), "src/mod.rut", src);
+    write(&dir.join("app"), "src/index.rut", src);
     let loaded = load(&dir.join("app"));
     let program = loaded
         .pkgs()
@@ -138,7 +146,7 @@ fn transitive_head_is_mounted_but_undeclared_is_d5() {
     let root = world("d5-text", &[("a", "../a")], &[("b", "../b")], &[]);
     let err = refuse_root(
         &root,
-        "use b::{x};\noffer fn main() -> i32 { return x(); }\n",
+        "import { x } from \"b\";\noffer function main() -> i32 { return x(); }\n",
     );
     assert_eq!(
         err,
@@ -158,7 +166,7 @@ fn declaring_the_transitive_head_compiles() {
     );
     let g = compile_root(
         &root,
-        "use b::{x};\noffer fn main() -> i32 { return x(); }\n",
+        "import { x } from \"b\";\noffer function main() -> i32 { return x(); }\n",
     )
     .expect("the declared use compiles");
     assert!(
@@ -181,12 +189,12 @@ fn the_use_law_is_the_consumers_own_word_at_every_depth() {
     let root = world("d5-mid", &[("a", "../a"), ("b", "../b")], &[], &[]);
     write(
         &root.join("a"),
-        "src/mod.rut",
-        "use b::{x};\npub fn mid() -> i32 { return x(); }\n",
+        "src/index.rut",
+        "import { x } from \"b\";\nexport function mid() -> i32 { return x(); }\n",
     );
     let err = refuse_root(
         &root,
-        "use a::{mid};\noffer fn main() -> i32 { return mid(); }\n",
+        "import { mid } from \"a\";\noffer function main() -> i32 { return mid(); }\n",
     );
     assert_eq!(
         err,
@@ -205,7 +213,7 @@ fn unmounted_head_stays_the_bare_nomodule() {
     let root = world("nomodule", &[("a", "../a")], &[], &[]);
     let err = refuse_root(
         &root,
-        "use nosuch::{thing};\noffer fn main() -> i32 { return 1; }\n",
+        "import { thing } from \"nosuch\";\noffer function main() -> i32 { return 1; }\n",
     );
     assert_eq!(
         err,
@@ -224,7 +232,7 @@ fn root_dev_deps_are_usable_at_the_root() {
     let root = world("dev-root", &[("a", "../a")], &[], &[("b", "../b")]);
     let g = compile_root(
         &root,
-        "use b::{x};\noffer fn main() -> i32 { return x(); }\n",
+        "import { x } from \"b\";\noffer function main() -> i32 { return x(); }\n",
     )
     .expect("the root's dev use compiles");
     assert!(
@@ -246,12 +254,12 @@ fn the_same_dev_name_used_by_a_non_root_is_d5() {
     let root = world("dev-nonroot", &[("a", "../a")], &[], &[("b", "../b")]);
     write(
         &root.join("a"),
-        "src/mod.rut",
-        "use b::{x};\npub fn mid() -> i32 { return x(); }\n",
+        "src/index.rut",
+        "import { x } from \"b\";\nexport function mid() -> i32 { return x(); }\n",
     );
     let err = refuse_root(
         &root,
-        "use a::{mid};\noffer fn main() -> i32 { return mid(); }\n",
+        "import { mid } from \"a\";\noffer function main() -> i32 { return mid(); }\n",
     );
     assert_eq!(
         err,
@@ -276,12 +284,16 @@ fn bundle_world(tag: &str) -> (rut_testkit::Scratch, Vec<u8>) {
     );
     write(
         &app,
-        "src/mod.rut",
-        "use u::{leaf};\noffer fn go() -> i32 { return leaf(); }\n",
+        "src/index.rut",
+        "import { leaf } from \"u\";\noffer function go() -> i32 { return leaf(); }\n",
     );
     let u = root.join("u");
     write(&u, "rut.jsonc", r#"{"name": "u"}"#);
-    write(&u, "src/mod.rut", "pub fn leaf() -> i32 { return 5; }\n");
+    write(
+        &u,
+        "src/index.rut",
+        "export function leaf() -> i32 { return 5; }\n",
+    );
     let g = root.join("g");
     write(
         &g,
@@ -290,8 +302,8 @@ fn bundle_world(tag: &str) -> (rut_testkit::Scratch, Vec<u8>) {
     );
     write(
         &g,
-        "src/mod.rut",
-        "use u::{leaf};\npub fn twice() -> i32 { return leaf() * 2; }\n",
+        "src/index.rut",
+        "import { leaf } from \"u\";\nexport function twice() -> i32 { return leaf() * 2; }\n",
     );
     let bytes = pack_zip(&app, &empty()).expect("pack");
     (root, bytes)
@@ -384,8 +396,8 @@ fn the_compile_door_refuses_through_the_same_resolver() {
     let root = world("pack-d5", &[("a", "../a")], &[("b", "../b")], &[]);
     write(
         &root.join("app"),
-        "src/mod.rut",
-        "use b::{x};\noffer fn main() -> i32 { return x(); }\n",
+        "src/index.rut",
+        "import { x } from \"b\";\noffer function main() -> i32 { return x(); }\n",
     );
     // bundle keys: the pack lane needs them
     write(
@@ -418,8 +430,8 @@ fn the_compile_door_refuses_through_the_same_resolver() {
 // the hand-mounted world — the structural manifest is the one mechanism
 // ---------------------------------------------------------------------
 
-const B_SRC: &str = "pub fn x() -> i32 { return 3; }\n";
-const C_USES_B: &str = "use b::{x};\noffer fn main() -> i32 { return x(); }\n";
+const B_SRC: &str = "export function x() -> i32 { return 3; }\n";
+const C_USES_B: &str = "import { x } from \"b\";\noffer function main() -> i32 { return x(); }\n";
 
 #[test]
 fn hand_world_without_a_row_is_d5_host_clause() {
@@ -509,7 +521,7 @@ fn over_declaration_stays_legal() {
             rut_driver::Bundle::builder()
                 .pkg(rut_driver::Pkg::builder("b", B_SRC).build())
                 .pkg(
-                    rut_driver::Pkg::builder("c", "offer fn main() -> i32 { return 1; }\n")
+                    rut_driver::Pkg::builder("c", "offer function main() -> i32 { return 1; }\n")
                         .manifest(rut_driver::Manifest::lib("c", &["b"]))
                         .build(),
                 )
@@ -539,7 +551,7 @@ fn core_names_no_row() {
         .bundle(
             rut_driver::BundleBuilder::module(
                 "solo",
-                "use builtin::{panic};\noffer fn main() -> i32 { return 1; }\n",
+                "import { panic } from \"builtin\";\noffer function main() -> i32 { return 1; }\n",
             )
             .build(),
         )

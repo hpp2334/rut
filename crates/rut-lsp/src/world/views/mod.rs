@@ -8,17 +8,15 @@
 
 mod const_view;
 mod fn_view;
+mod import_view;
 mod member_view;
-mod mod_view;
 mod ty_view;
-mod use_view;
 
 pub(crate) use const_view::ConstView;
 pub(crate) use fn_view::FnView;
+pub(crate) use import_view::ImportView;
 pub(crate) use member_view::MemberView;
-pub(crate) use mod_view::ModView;
 pub(crate) use ty_view::TyView;
-pub(crate) use use_view::UseView;
 
 use rut_ast::{Ast, DocData, Handle, ParamRef};
 
@@ -51,7 +49,7 @@ fn sig_src(
 }
 
 /// the verbatim decl slice through the item's own `;`, trimmed — the
-/// shared cut of the `mod` edges and the alias head
+/// shared cut of the import edges and the alias head
 fn decl_src(src: &str, span: rut_ast::lexer::span::Span) -> String {
     src[span.lo as usize..span.hi as usize]
         .trim_end()

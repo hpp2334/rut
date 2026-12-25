@@ -1,217 +1,278 @@
-//! The resolver (pure) — and the compile's recording door over it
-//! ([`ModuleEdges::children`](super::ModuleEdges::children)). Every edge
-//! resolves through a caller-supplied child lookup; no fs, no net, no
-//! `Path` here.
+//! The specifier resolver (pure) — and the compile's recording door
+//! over it ([`ModuleEdges::stage_children`](super::ModuleEdges::stage_children)).
+//! Every edge resolves through a caller-supplied lookup; no fs, no
+//! net, no `Path` here.
 
 use std::collections::BTreeMap;
+use std::collections::VecDeque;
 
-use rut_ast::parser::parse_with_recover;
-use rut_ast::{Doc, ItemRef, Vis};
+use rut_ast::parser::{spec_kind, SpecKind};
+use rut_ast::{Ast, ItemRef, Vis};
 use rut_ir::Interner;
 
-use super::ModuleSource;
+use super::{MidMiss, ModuleSource, SpecLookup, SpecRefused};
 
-/// What the FS/archive lane answers for one `mod` declaration's child
-/// lookup. The four cases ARE the diagnostics: found (with the file's
-/// canonical identity for the cycle guard and its root-relative
-/// display record for the diagnostics — `imp/mod.rut` for a
-/// directory-form child, `imp.rut`/`m/a/b.rut` for a single-file one),
-/// both spellings present
-/// (the loud ambiguity), a directory without its module file, and
-/// nothing there at all. The directory form's spelling is the
-/// caller's `child_file` (`mod.rut` — the one convention); the
-/// single-file form is always `NAME.rut`.
-pub enum ChildLookup {
-    /// a child file read; `canon` is its canonical identity (the
-    /// cycle guard's key — a symlinked alias repeats it) and `file`
-    /// the file's root-relative display record
-    Found {
-        text: String,
-        canon: String,
-        file: String,
-    },
-    /// both spellings exist — `NAME/<child file>` AND `NAME.rut`;
-    /// which one is taken is ambiguous, named loudly
-    Ambiguous,
-    /// the directory exists but carries no module file (and no
-    /// `NAME.rut` beside it)
-    NoModRut,
-    /// nothing there under either spelling
-    Missing,
+/// The directory a relative specifier in `from_file` starts from —
+/// the importing FILE's directory (its record up to its last `/`).
+/// `index.rut` (the root) starts at the package's `src/` itself.
+pub(crate) fn spec_dir(from_file: &str) -> &str {
+    from_file.rsplit_once('/').map(|(dir, _)| dir).unwrap_or("")
 }
 
-/// The directory a `mod NAME;` declaration stages its child in — the
-/// parent FILE's directory, never a directory named after the parent's
-/// mod path. `mod b;` in `m/a.rut` probes beside `a.rut` (`m/`), so the
-/// child is `m/b.rut` / `m/b/mod.rut`; the root file (`mod.rut`) stages
-/// at the package root (`""`).
-///
-/// THE ONE HOME of the rule: every lane that holds a parent's
-/// root-relative record derives its probe base here — the source-zip
-/// read and the FS walk alike — and the pack gate reads the record the
-/// loader laid down. A lane that joins the parent's MOD PATH as a
-/// directory is the mirror this law deleted.
-pub(crate) fn child_dir(parent_file: &str) -> &str {
-    parent_file
-        .rsplit_once('/')
-        .map(|(dir, _)| dir)
-        .unwrap_or("")
-}
-
-/// The two root-relative spellings a `mod NAME;` in `parent_file`
-/// probes: the directory form beside the declaring file
-/// (`<dir>/NAME/<child_file>`) and the single-file form
-/// (`<dir>/NAME.rut`). `child_file` is the caller's convention
-/// (`mod.rut` — the one spelling).
-pub(crate) fn child_probes(parent_file: &str, name: &str, child_file: &str) -> (String, String) {
-    let dir = child_dir(parent_file);
-    let stem = if dir.is_empty() {
-        name.to_string()
-    } else {
-        format!("{dir}/{name}")
+/// The normalized stem an own-package specifier names from
+/// `from_file`. The `@` family starts at the package root; the `./`/
+/// `../` family at the importing file's directory, a `..` popping one
+/// segment — a pop past the root refuses (Escapes). A bare name is a
+/// dependency's barrel, never a file of this package (Bare).
+pub(crate) fn resolve(from_file: &str, spec: &str) -> Result<String, SpecRefused> {
+    let Ok(kind) = spec_kind(spec) else {
+        // the grammar refuses a malformed spelling at the literal
+        // (P8); the resolver's only caller with an odd text is the
+        // completion lane offering a prefix — the escape sentence is
+        // the honest fork
+        return Err(SpecRefused::Escapes);
     };
-    (format!("{stem}/{child_file}"), format!("{stem}.rut"))
+    match kind {
+        SpecKind::Bare => Err(SpecRefused::Bare),
+        SpecKind::Root | SpecKind::FromRoot => {
+            let rest = spec.strip_prefix('@').unwrap_or("");
+            let rest = rest.strip_prefix('/').unwrap_or(rest);
+            join_from("", rest)
+        }
+        SpecKind::Relative => {
+            // the whole specifier from the importing file's directory:
+            // `./` stays here, a leading `../` run pops segments (a pop
+            // past the root refuses)
+            let dir = spec_dir(from_file);
+            join_from(dir, spec)
+        }
+    }
+}
+
+/// the segment walk: `base`'s segments, then `rest`'s — each `..`
+/// pops one, a pop past `base`'s own root refuses. Empty segments
+/// (`@/`, a trailing `/`) name the directory's own barrel and join
+/// nothing.
+fn join_from(base: &str, rest: &str) -> Result<String, SpecRefused> {
+    let mut parts: Vec<&str> = if base.is_empty() {
+        Vec::new()
+    } else {
+        base.split('/').collect()
+    };
+    for seg in rest.split('/') {
+        if seg.is_empty() || seg == "." {
+            continue;
+        }
+        if seg == ".." {
+            if parts.pop().is_none() {
+                return Err(SpecRefused::Escapes);
+            }
+            continue;
+        }
+        parts.push(seg);
+    }
+    Ok(parts.join("/"))
+}
+
+/// The two records a stem probes, in node order: the FILE first, the
+/// directory's barrel second.
+pub(crate) fn probes(stem: &str) -> (String, String) {
+    (format!("{stem}.rut"), format!("{stem}/index.rut"))
+}
+
+/// The records an own-package specifier probes from `from_file`, in
+/// node order — the empty stem (the `@` root) is the root row,
+/// `index.rut`, probed alone.
+pub(crate) fn probe_rows(from_file: &str, spec: &str) -> Result<Vec<String>, SpecRefused> {
+    let stem = resolve(from_file, spec)?;
+    Ok(rows_of_stem(&stem))
+}
+
+/// the records a stem probes — the root row alone, else file-then-barrel
+fn rows_of_stem(stem: &str) -> Vec<String> {
+    if stem.is_empty() {
+        vec!["index.rut".to_string()]
+    } else {
+        let (a, b) = probes(stem);
+        vec![a, b]
+    }
 }
 
 // ---------------------------------------------------------------------
-// the resolver (pure) — and the compile's strict door over it
+// the reachability walk — and the compile's recording door over it
 // ---------------------------------------------------------------------
 
-/// one declared `mod NAME;` edge the resolver resolved through the caller's lookup
-pub enum Edge<'a> {
+/// one edge the reachability walk sees. `Seed` is the INPUT: one
+/// own-package edge of a parsed file (the specifier text beside its
+/// kind — `reexport` is the `export … from` keyword, `Vis::Self_` is
+/// the private `import`). `Found`/`Refused`/`Cycle` are the walk's
+/// REPORT: a resolved file, the caller lookup's refusal, and a file
+/// import cycle's closing edge (G7 — a re-export back edge never
+/// reports one).
+pub enum SpecEdge {
+    Seed {
+        spec: String,
+        reexport: bool,
+    },
     Found {
-        path: &'a str,
-        vis: Vis,
+        file: String,
         text: String,
         canon: String,
-        file: String,
         depth: usize,
     },
     Refused {
-        path: &'a str,
-        name: &'a str,
-        why: Refusal,
+        spec: String,
+        file: String,
+        why: SpecRefused,
+        depth: usize,
+    },
+    Cycle {
+        file: String,
         depth: usize,
     },
 }
 
-pub enum Refusal {
-    Ambiguous,
-    NoModRut,
-    Missing,
-}
-
-/// what the visitor did with a found child
-pub enum Child {
-    Declares(Vec<(String, Vis)>),
-    Childless,
-}
-
-/// One recorded child miss — the row the ledger door receives
-/// (the driver's `MissWhy::MidEdit` payload, spelled here so the
-/// resolver stays program-free). The walk's ledger stores it; the doors
-/// render it.
-pub struct MidMiss {
-    /// the child the declaration names (`util`)
-    pub name: String,
-    /// the declaring file's display record (`src/mod.rut`)
-    pub declaring: String,
-    /// the expectation, in the refusal's own spelling (`no
-    /// `util/mod.rut` beside it`)
-    pub expected: String,
-}
-
-/// The resolver: depth-first in declaration order from the root file's own
-/// `mod` declarations, every edge resolved through `read`, cycle-guarded by
-/// canonical identity, first row wins on a repeated path. `visit` sees each
-/// outcome and answers whether to keep walking. The only `Err` is a cycle or a
-/// failing `read`.
-pub(crate) fn resolve_edges(
-    root_edges: Vec<(String, Vis)>,
-    read: &mut dyn FnMut(&str, &str) -> Result<ChildLookup, String>,
-    visit: &mut dyn FnMut(Edge<'_>) -> (Child, bool),
+/// The pure reachability walk: depth-first from the root file's own
+/// edges, every edge resolved through `read`, each file visited once
+/// (the visited set answers a diamond). An `import` edge whose target
+/// is on the CURRENT PATH is the G7 back edge — `visit` reports it and
+/// the walk carries on (the doors apply the policy: the loader refuses,
+/// the editor hints and keeps discovering); a re-export back edge is
+/// just a file already on the walk. The only `Err` is a failing `read`.
+pub(crate) fn resolve_graph(
+    root_specs: Vec<SpecEdge>,
+    read: &mut dyn FnMut(&str, &str) -> Result<SpecLookup, String>,
+    visit: &mut dyn FnMut(SpecEdge) -> (Vec<SpecEdge>, bool),
 ) -> Result<(), String> {
-    let mut chain: Vec<String> = Vec::new();
-    let mut done: Vec<String> = Vec::new();
-    // edge depth: the root's own edges walk at 0, a child edge its
-    // parent's + 1 — the budget lanes read it off the edge
-    walk_edges("", 0, root_edges, read, visit, &mut chain, &mut done)
+    // the root is on the path for the whole walk: a file importing `@`
+    // (or `./index`) back onto it is a back edge
+    let mut done: VecDeque<String> = VecDeque::from(["index.rut".to_string()]);
+    let mut path: VecDeque<String> = VecDeque::from(["index.rut".to_string()]);
+    walk(
+        "index.rut",
+        root_specs,
+        0,
+        read,
+        visit,
+        &mut done,
+        &mut path,
+    )
 }
 
-/// one descent level of the core: resolve `edges` — the `parent`
-/// file's own declarations, `depth` levels below it — and recurse into
-/// what `visit` declares. The visiting `chain` is the cycle guard
-/// (pushed before a found child's descent, popped after); `done`
-/// carries the paths already staged (first row wins on a repeated
-/// declaration).
-fn walk_edges(
-    parent: &str,
+/// one descent level: resolve `specs` — the `from` file's own edges —
+/// and recurse into what `visit` answers. `done` carries the records
+/// already visited (each file once); `path` is the DFS chain in
+/// progress (the back-edge check).
+fn walk(
+    from: &str,
+    specs: Vec<SpecEdge>,
     depth: usize,
-    edges: Vec<(String, Vis)>,
-    read: &mut dyn FnMut(&str, &str) -> Result<ChildLookup, String>,
-    visit: &mut dyn FnMut(Edge<'_>) -> (Child, bool),
-    chain: &mut Vec<String>,
-    done: &mut Vec<String>,
+    read: &mut dyn FnMut(&str, &str) -> Result<SpecLookup, String>,
+    visit: &mut dyn FnMut(SpecEdge) -> (Vec<SpecEdge>, bool),
+    done: &mut VecDeque<String>,
+    path: &mut VecDeque<String>,
 ) -> Result<(), String> {
-    // the lookup's answer, narrowed to what the core does with it: the
-    // found triple rides the edge, a refusal carries its why
-    enum Resolved {
-        Found {
-            text: String,
-            canon: String,
-            file: String,
-        },
-        Refused(Refusal),
-    }
-    for (name, vis) in edges {
-        let path = if parent.is_empty() {
-            name.clone()
-        } else {
-            format!("{parent}/{name}")
+    for seed in specs {
+        let SpecEdge::Seed { spec, reexport } = seed else {
+            continue; // the visitor answers seeds only
         };
-        if done.iter().any(|p| p == &path) {
-            continue; // first row wins (a repeated declaration)
-        }
-        let resolved = match read(parent, &name)? {
-            ChildLookup::Found { text, canon, file } => Resolved::Found { text, canon, file },
-            ChildLookup::Ambiguous => Resolved::Refused(Refusal::Ambiguous),
-            ChildLookup::NoModRut => Resolved::Refused(Refusal::NoModRut),
-            ChildLookup::Missing => Resolved::Refused(Refusal::Missing),
-        };
-        match resolved {
-            Resolved::Found { text, canon, file } => {
-                if chain.contains(&canon) {
-                    return Err(format!(
-                        "cyclic mod: `{name}` ({file}) is already being resolved"
-                    ));
-                }
-                chain.push(canon.clone());
-                let (child, keep) = visit(Edge::Found {
-                    path: &path,
-                    vis,
-                    text,
-                    canon,
-                    file,
-                    depth,
-                });
-                if !keep {
-                    return Ok(()); // the visitor stopped the walk
-                }
-                if let Child::Declares(declared) = child {
-                    walk_edges(&path, depth + 1, declared, read, visit, chain, done)?;
-                }
-                chain.pop();
-                done.push(path);
-            }
-            Resolved::Refused(why) => {
-                let (_, keep) = visit(Edge::Refused {
-                    path: &path,
-                    name: &name,
+        // the stem resolves first — a bare name (a dependency) or an
+        // escaping `..` refuses without a read
+        let stem = match resolve(from, &spec) {
+            Ok(stem) => stem,
+            Err(why) => {
+                let (_, keep) = visit(SpecEdge::Refused {
+                    spec: spec.clone(),
+                    file: from.to_string(),
                     why,
                     depth,
                 });
                 if !keep {
                     return Ok(()); // the visitor stopped the walk
+                }
+                continue;
+            }
+        };
+        if stem.is_empty() {
+            // the root row: an import back onto the open path is G7;
+            // a re-export back edge is just the root already visited
+            if path.iter().any(|f| f == "index.rut") {
+                if !reexport {
+                    let (_, keep) = visit(SpecEdge::Cycle {
+                        file: "index.rut".to_string(),
+                        depth,
+                    });
+                    if !keep {
+                        return Ok(());
+                    }
+                }
+                continue;
+            }
+        }
+        match read(from, &spec)? {
+            SpecLookup::Found { text, canon, file } => {
+                if path.iter().any(|f| f == &file) {
+                    // a back edge: only a private `import` is G7 — a
+                    // re-export edge closing a file cycle stays G5's
+                    if !reexport {
+                        let (_, keep) = visit(SpecEdge::Cycle {
+                            file: file.clone(),
+                            depth,
+                        });
+                        if !keep {
+                            return Ok(());
+                        }
+                    }
+                    continue;
+                }
+                if done.iter().any(|f| f == &file) {
+                    continue; // a diamond: each file visited once
+                }
+                done.push_back(file.clone());
+                path.push_back(file.clone());
+                let (next, keep) = visit(SpecEdge::Found {
+                    file: file.clone(),
+                    text,
+                    canon,
+                    depth,
+                });
+                if !keep {
+                    return Ok(()); // the visitor stopped the walk
+                }
+                walk(&file, next, depth + 1, read, visit, done, path)?;
+                path.pop_back();
+            }
+            SpecLookup::Ambiguous => {
+                let (_, keep) = visit(SpecEdge::Refused {
+                    spec: spec.clone(),
+                    file: from.to_string(),
+                    why: SpecRefused::Ambiguous,
+                    depth,
+                });
+                if !keep {
+                    return Ok(());
+                }
+            }
+            SpecLookup::NoIndexRut => {
+                let (_, keep) = visit(SpecEdge::Refused {
+                    spec: spec.clone(),
+                    file: from.to_string(),
+                    why: SpecRefused::NoIndexRut,
+                    depth,
+                });
+                if !keep {
+                    return Ok(());
+                }
+            }
+            SpecLookup::Missing => {
+                let (_, keep) = visit(SpecEdge::Refused {
+                    spec: spec.clone(),
+                    file: from.to_string(),
+                    why: SpecRefused::Missing,
+                    depth,
+                });
+                if !keep {
+                    return Ok(());
                 }
             }
         }
@@ -219,148 +280,133 @@ fn walk_edges(
     Ok(())
 }
 
-/// the `mod` declarations of a parsed file, in source order
-pub(crate) fn mod_edges_of(doc: &Doc) -> Vec<(String, Vis)> {
-    let ast = doc.ast();
+/// one parsed file's own-package edges, source order — the walk's
+/// seeds (`import` and `export … from` alike; the dep lane's bare
+/// specifiers stay out: they resolve against the package table, never
+/// the rows). The ONE door every lane reads — no per-crate copy.
+pub(crate) fn own_edges_of(ast: &Ast) -> Vec<SpecEdge> {
     let mut out = Vec::new();
     for it in ast.root().items(ast) {
-        let ItemRef::ModDecl(h) = it else {
+        let ItemRef::Import(h) = it else {
             continue;
         };
         let d = h.get(ast);
-        out.push((doc.text(d.name.span).to_string(), d.vis()));
+        if matches!(spec_kind(&d.spec.text), Ok(SpecKind::Bare) | Err(_)) {
+            continue;
+        }
+        out.push(SpecEdge::Seed {
+            spec: d.spec.text.clone(),
+            reexport: d.vis() != Vis::Self_,
+        });
     }
     out
 }
 
-/// Resolve a file's mod tree: parse `root_text`, resolve every
-/// `ModDecl` against `read(parent_mod_path, name)`, recursively —
-/// the compile's RECORDING DOOR over the pure core
-/// [`ModuleEdges::resolve`](super::ModuleEdges::resolve):
-/// a lookup miss is recorded through `miss`, naming the declaring
-/// file and the spellings it probed. Cycle-guarded by canonical file
-/// identity: a file already in the current resolving chain is the loud
-/// `cyclic mod` error (the dep walk's `cyclic use` mirrored); a
-/// repeated NAME stages once (first row wins). The root's own
-/// identity (`root_canon`) opens the chain — a child aliasing back
-/// onto the root file is a cycle too.
-///
-/// The flavor is one: every package is source — the parse speaks the
-/// one grammar and `child_file` names the directory form's module
-/// file the lookup resolves against (`"mod.rut"`; the diagnostics
-/// name that spelling). The single-file form (`NAME.rut` beside the
-/// declaring file) spells itself.
+/// Resolve a package's file set: parse `root_text`, walk every
+/// own-package specifier against `read(from_record, spec)` — the
+/// compile's RECORDING DOOR over the pure core
+/// [`ModuleEdges::resolve_graph`](super::ModuleEdges::resolve_graph):
+/// a lookup miss is recorded through `miss`, naming the importing file
+/// and the expectation in the refusal's own words. Each file is visited
+/// once (the visited set answers a diamond); a private-import back edge
+/// is the G7 refusal — the walk reports the first one and this door
+/// answers its sentence as the loader's `Err`. A repeated edge stages
+/// once. The root's own identity (`root_canon`) opens the visited set.
 ///
 /// A file that fails to PARSE stages with no children: the syntax
-/// error is the compile's loud half, and decl-walking a broken file
-/// would guess. A child the lookup cannot resolve RECORDS a
+/// error is the compile's loud half, and spec-walking a broken file
+/// would guess. A specifier the lookup cannot resolve RECORDS a
 /// [`MidMiss`] through `miss` and stages childless the same way —
 /// the walk continues, and the doors apply the policy (the run lane
-/// compiles and the unbound `use` is the loud half; the editor reads
-/// it as a hint). The only remaining `Err` is a cycle.
-pub(crate) fn collect_children(
+/// compiles and the unresolved head is the loud half; the editor reads
+/// it as a hint). The only remaining `Err` is a failing read.
+pub(crate) fn stage_children(
     root_text: &str,
     root_canon: &str,
-    child_file: &str,
     names: &mut Interner,
-    read: &mut dyn FnMut(&str, &str) -> Result<ChildLookup, String>,
+    read: &mut dyn FnMut(&str, &str) -> Result<SpecLookup, String>,
     miss: &mut dyn FnMut(MidMiss),
 ) -> Result<BTreeMap<String, ModuleSource>, String> {
-    let p = parse_with_recover(root_text.to_string(), names);
+    let p = parse_doc(root_text, names);
     if !p.ast().is_clean() {
         return Ok(BTreeMap::new()); // the compile reports the syntax, loudly
     }
-    let root_edges = mod_edges_of(&p);
-    let mut out = BTreeMap::new();
-    // the declaring file's RECORD, by mod path — the refusal messages
-    // name it ([`crate::ModuleTree::display_path`]): the root speaks the
-    // directory form, each cleanly parsed child its own root-relative
-    // path
-    let mut files: BTreeMap<String, String> =
-        BTreeMap::from([(String::new(), child_file.to_string())]);
-    // a cycle keeps the loud Err — the one refusal the recording law
-    // keeps (the resolver cannot continue honestly into a loop)
+    let mut out: BTreeMap<String, ModuleSource> = BTreeMap::new();
+    // the FIRST import cycle's closing edge — the loader's Err after
+    // the walk (the walk keeps discovering so the report names the
+    // first back edge in walk order)
     let mut cycle: Option<String> = None;
-    let mut visit = |e: Edge<'_>| -> (Child, bool) {
+    // the importing file's RECORD, by record — the miss rows name it
+    let mut visit = |e: SpecEdge| -> (Vec<SpecEdge>, bool) {
         match e {
-            Edge::Found {
-                path,
-                vis,
+            SpecEdge::Found {
+                file,
                 text,
                 canon,
-                file,
                 depth: _,
             } => {
-                // the root's own identity opens the chain — a child
-                // aliasing back onto the root file is a cycle too (the
-                // core's chain sees only the children's canons)
-                if canon == root_canon {
-                    let name = path.rsplit('/').next().unwrap_or(path);
-                    cycle = Some(format!(
-                        "cyclic mod: `{name}` ({file}) is already being resolved"
-                    ));
-                    return (Child::Childless, false);
+                // a canonical alias of a visited file is the same file —
+                // stage once (first row wins); the walk moves on
+                if canon == root_canon || out.contains_key(&file) {
+                    return (Vec::new(), true);
                 }
-                // the child parses to its OWN module root — its
-                // declarations are the next edges; a broken parse
-                // stages childless (the compile reports the syntax,
-                // loudly). The parse interns into the caller's table
-                // (the session's — the ids stay comparable).
-                let cp = parse_with_recover(text.clone(), names);
-                let child = if cp.ast().is_clean() {
-                    files.insert(path.to_string(), file.clone());
-                    Child::Declares(mod_edges_of(&cp))
+                // the child parses to its OWN module root — its edges
+                // are the next seeds; a broken parse stages
+                // childless (the compile reports the syntax, loudly).
+                // The parse interns into the caller's table (the
+                // session's — the ids stay comparable).
+                let cp = parse_doc(&text, names);
+                let next = if cp.ast().is_clean() {
+                    own_edges_of(cp.ast())
                 } else {
-                    Child::Childless
+                    Vec::new()
                 };
-                out.insert(
-                    path.to_string(),
-                    ModuleSource {
-                        path: path.to_string(),
-                        vis,
-                        text,
-                        file,
-                    },
-                );
-                (child, true)
+                let record = file.clone();
+                out.insert(record, ModuleSource { text, file });
+                (next, true)
             }
-            Edge::Refused {
-                path,
-                name,
+            SpecEdge::Refused {
+                spec,
+                file,
                 why,
                 depth: _,
             } => {
-                // THE RECORD LAW: a lookup miss is a ledger row (the
-                // mid-edit arm), not an Err — the walk continues past
-                // it exactly as it continues past a broken parse (the
-                // doors apply the policy; the compile's use-site miss
-                // is the loud half). `path` is the refused edge's own
-                // (would-be) mod path — the declaring file is the
-                // parent's; `expected` keeps the old refusal's
-                // spelling so the doors' text carries the same
-                // content the strict Err named.
-                let parent = path.rsplit_once('/').map(|(p, _)| p).unwrap_or("");
-                let parent_file = files.get(parent).map(String::as_str);
-                let expected = match why {
-                    Refusal::Ambiguous => format!(
-                        "both `{name}/{child_file}` and `{name}.rut` exist; \
-                         the spelling is ambiguous — keep one"
-                    ),
-                    Refusal::NoModRut => format!("`{name}/` has no `{child_file}`"),
-                    Refusal::Missing => format!("no `{name}/{child_file}` beside it"),
-                };
+                // THE RECORD LAW: a lookup miss is a ledger row, not an
+                // Err — the walk continues past it exactly as it
+                // continues past a broken parse (the doors apply the
+                // policy; the compile's unresolved head is the loud
+                // half). `expected` keeps the refusal's own spelling.
+                let stem = resolve(&file, &spec).unwrap_or_default();
                 miss(MidMiss {
-                    name: name.to_string(),
-                    declaring: crate::ModuleTree::display_path(parent, parent_file),
-                    expected,
+                    spec: spec.clone(),
+                    declaring: file.clone(),
+                    expected: super::refusal_msg(&spec, &stem, why),
                 });
-                (Child::Childless, true)
+                (Vec::new(), true)
             }
+            SpecEdge::Cycle { file, depth: _ } => {
+                // G7's loader half: one sentence, at the first closing
+                // edge; the walk finishes so a later hard failure does
+                // not hide it
+                if cycle.is_none() {
+                    cycle = Some(format!("cyclic import: `{file}` is already being resolved"));
+                }
+                (Vec::new(), true)
+            }
+            SpecEdge::Seed { .. } => (Vec::new(), true),
         }
     };
-    resolve_edges(root_edges, read, &mut visit)?;
-    match cycle {
-        Some(msg) => Err(msg),
-        None => Ok(out),
+    let root_specs = own_edges_of(p.ast());
+    resolve_graph(root_specs, read, &mut visit)?;
+    if let Some(msg) = cycle {
+        return Err(msg);
     }
+    Ok(out)
+}
+
+/// one parse entry of the staging lane — the edge discovery's
+/// sanctioned parse (the parsed-once law's second door; the load's
+/// own parse is `Doc::parse` in session/files.rs)
+fn parse_doc(src: &str, names: &mut Interner) -> rut_ast::Doc {
+    rut_ast::parser::parse_with_recover(src.to_string(), names)
 }

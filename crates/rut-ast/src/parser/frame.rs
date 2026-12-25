@@ -19,9 +19,9 @@ use crate::{
 
 use crate::parser::expr::{AtomFrame, ExprFrame, ExprMode, FStrFrame, LambdaFrame};
 use crate::parser::item::{
-    classify_item, classify_pub, EnumFrame, FnFrame, InterfaceFrame, MethodFrame, ModDeclFrame,
+    classify_export, classify_item, EnumFrame, FnFrame, ImportFrame, InterfaceFrame, MethodFrame,
     ModuleConstFrame, ParamsFrame, PrimitiveFrame, SurfaceFrame, TyDeclFrame, TypeAliasFrame,
-    TypeBodyFrame, UseFrame,
+    TypeBodyFrame,
 };
 use crate::parser::stmt::{BlockFrame, IfFrame, PatternFrame, StmtFrame, WhenFrame};
 use crate::parser::ty::TypeFrame;
@@ -65,9 +65,8 @@ pub(crate) enum Step {
 
 pub(crate) enum Frame {
     Module(ModuleFrame),
-    Pub(PubFrame),
-    Use(UseFrame),
-    ModDecl(ModDeclFrame),
+    Export(ExportFrame),
+    Import(ImportFrame),
     Alias(TypeAliasFrame),
     ModuleConst(ModuleConstFrame),
     Enum(EnumFrame),
@@ -96,9 +95,8 @@ impl Frame {
         match done {
             None => match self {
                 Frame::Module(f) => f.step(p),
-                Frame::Pub(f) => f.step(p),
-                Frame::Use(f) => f.step(p),
-                Frame::ModDecl(f) => f.step(p),
+                Frame::Export(f) => f.step(p),
+                Frame::Import(f) => f.step(p),
                 Frame::Alias(f) => f.step(p),
                 Frame::ModuleConst(f) => f.step(p),
                 Frame::Enum(f) => f.step(p),
@@ -123,9 +121,8 @@ impl Frame {
             },
             Some(d) => match self {
                 Frame::Module(f) => f.absorb(p, d),
-                Frame::Pub(f) => f.absorb(p, d),
-                Frame::Use(f) => f.absorb(p, d),
-                Frame::ModDecl(f) => f.absorb(p, d),
+                Frame::Export(f) => f.absorb(p, d),
+                Frame::Import(f) => f.absorb(p, d),
                 Frame::Alias(f) => f.absorb(p, d),
                 Frame::ModuleConst(f) => f.absorb(p, d),
                 Frame::Enum(f) => f.absorb(p, d),
@@ -231,27 +228,31 @@ impl ModuleFrame {
     }
 }
 
-// ---- pub ----
+// ---- export ----
 
-pub(crate) struct PubFrame;
+/// `export` at a module-item head: the keyword records its modifier
+/// (`export` / `export(pkg)`) and hands the chain to the item it
+/// marks — or to the re-export edge (`export { .. } from "…"`,
+/// `export * as x from "…"`).
+pub(crate) struct ExportFrame;
 
-impl PubFrame {
+impl ExportFrame {
     pub(crate) fn new() -> Self {
-        PubFrame
+        ExportFrame
     }
 
     pub(crate) fn step(&mut self, p: &mut Parser) -> Step {
         let lo = p.span().lo;
-        p.bump(); // pub
-        let vis = pub_scope(p);
+        p.bump(); // export
+        let vis = export_scope(p);
         // the modifier's span covers the whole spelling (the `(..)`
         // scope included) — recorded here and handed to the item frame
         // (the item nodes store their modifiers; no flag fields)
         let mods = vec![ModifierNode {
             span: Span::new(lo, p.prev_end.max(lo)),
-            kind: ModKind::Pub(vis),
+            kind: ModKind::Export(vis),
         }];
-        match classify_pub(p, mods) {
+        match classify_export(p, mods) {
             Some(fr) => Step::Push(fr),
             None => Step::Pop(Done::Failed),
         }
@@ -265,15 +266,37 @@ impl PubFrame {
     }
 }
 
-/// The optional scope after `pub`: nothing = public, `(super|pkg)` =
-/// the parent-module / package scopes.
-pub(crate) fn pub_scope(p: &mut Parser) -> Vis {
+/// The optional scope after `export`: nothing = crosses packages,
+/// `(pkg)` = package-wide. (P4: any other scope word is refused —
+/// `export(super)` does not exist.)
+pub(crate) fn export_scope(p: &mut Parser) -> Vis {
     if p.eat_punct(Tok::LParen) {
         let v = match p.tok().clone() {
-            Tok::Ident(m) if m == "super" => Vis::Super,
             Tok::Ident(m) if m == "pkg" => Vis::Pkg,
             _ => {
-                p.err_here("expected `super` or `pkg` in pub(..)");
+                p.err_here("expected `pkg` in export(..)");
+                p.bump();
+                p.expect(Tok::RParen);
+                return Vis::Self_;
+            }
+        };
+        p.bump();
+        p.expect(Tok::RParen);
+        v
+    } else {
+        Vis::Pub
+    }
+}
+
+/// The optional scope after `public` (the member dial): nothing =
+/// crosses with the type, `(pkg)` = package-wide. (P4: `super` is no
+/// scope word — there are no ancestors.)
+pub(crate) fn public_scope(p: &mut Parser) -> Vis {
+    if p.eat_punct(Tok::LParen) {
+        let v = match p.tok().clone() {
+            Tok::Ident(m) if m == "pkg" => Vis::Pkg,
+            _ => {
+                p.err_here("expected `pkg` in public(..)");
                 p.bump();
                 p.expect(Tok::RParen);
                 return Vis::Self_;

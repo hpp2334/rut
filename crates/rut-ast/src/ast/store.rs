@@ -219,9 +219,8 @@ macro_rules! incomplete_impl {
 arenas! {
     // items
     modules: crate::ast::item::ModuleNode => Module, "Module",
-    mod_decls: crate::ast::item::ModDeclNode => ModDecl, "ModDecl",
-    uses: crate::ast::item::UseNode => Use, "Use" (
-        |n: &Self| !n.closed || (n.names.is_empty() && n.group.is_none())
+    imports: crate::ast::item::ImportNode => Import, "Import" (
+        |n: &Self| !n.closed
     ),
     aliases: crate::ast::item::AliasNode => Alias, "Alias",
     module_consts: crate::ast::item::ModuleConstNode => ModuleConst, "ModuleConst",

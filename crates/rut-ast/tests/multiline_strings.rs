@@ -25,7 +25,7 @@ fn init_of(src: &str) -> (Doc, ExprRef) {
 
 #[test]
 fn multiline_raw_lands_in_the_ast_verbatim() {
-    let src = "fn f() {\n    let s = r#\"a\nb\"c\"#;\n}";
+    let src = "function f() {\n    let s = r#\"a\nb\"c\"#;\n}";
     let (doc, e) = init_of(src);
     let ast = doc.ast();
     let ExprRef::Lit(lh) = e else {
@@ -39,7 +39,7 @@ fn multiline_raw_lands_in_the_ast_verbatim() {
 
 #[test]
 fn multiline_fstr_parts_keep_the_newlines() {
-    let src = "fn f() {\n    let t = f#\"row {n}\nend\"#;\n}";
+    let src = "function f() {\n    let t = f#\"row {n}\nend\"#;\n}";
     let (doc, e) = init_of(src);
     let ast = doc.ast();
     let ExprRef::FStr(fh) = e else {
@@ -63,7 +63,7 @@ fn multiline_fstr_parts_keep_the_newlines() {
 #[test]
 fn raw_string_pattern_matches_in_when() {
     let src = concat!(
-        "fn pick(k: str) -> str {\n",
+        "function pick(k: str) -> str {\n",
         "    return when (k) {\n",
         "        r##\"the \"# key\"## -> \"hash\",\n",
         "        else -> \"plain\",\n",
@@ -78,8 +78,8 @@ fn raw_string_pattern_matches_in_when() {
 fn level0_still_diagnoses_newlines() {
     // the frozen law: a newline inside any level-0 body is a lexer diag
     for src in [
-        "fn f() {\n    let a = r\"x\ny\";\n}",
-        "fn f() {\n    let a = \"x\ny\";\n}",
+        "function f() {\n    let a = r\"x\ny\";\n}",
+        "function f() {\n    let a = \"x\ny\";\n}",
     ] {
         let (_, diags) = parse(src);
         assert!(

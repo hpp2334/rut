@@ -83,12 +83,12 @@ fn main_ir(src: &str) -> String {
             *off += line.len() + 1;
             Some((at, line))
         })
-        .find(|(_, line)| line.starts_with("fn #") && line.contains(" main("))
+        .find(|(_, line)| line.starts_with("function #") && line.contains(" main("))
         .map(|(at, _)| at)
-        .unwrap_or_else(|| dump.find("fn #").expect("a function in the dump"));
+        .unwrap_or_else(|| dump.find("function #").expect("a function in the dump"));
     let rest = &dump[start..];
     let end = rest[1..]
-        .find("\nfn #")
+        .find("\nfunction #")
         .map(|i| i + 1)
         .unwrap_or(rest.len());
     rest[..end].to_string()
@@ -106,10 +106,10 @@ fn main_ir(src: &str) -> String {
 #[test]
 fn destructured_checked_pair_elides() {
     let src = r#"
-        fn pair(a: i64, b: i64) -> (i64, bool) {
+        function pair(a: i64, b: i64) -> (i64, bool) {
             return a.checked_add(b);
         }
-        offer fn main() -> i64 {
+        offer function main() -> i64 {
             let b: i64 = 9223372036854774807i64;
             let s: i64 = 0;
             let bad: i64 = 0;
@@ -147,10 +147,10 @@ fn destructured_checked_pair_elides() {
 #[test]
 fn bound_pair_destructured_elides() {
     let src = r#"
-        fn pair(a: i64, b: i64) -> (i64, bool) {
+        function pair(a: i64, b: i64) -> (i64, bool) {
             return a.checked_add(b);
         }
-        offer fn main() -> i64 {
+        offer function main() -> i64 {
             let t = pair(5, 3);
             let (v, ok) = t;
             if (ok == false) {
@@ -175,14 +175,14 @@ fn bound_pair_destructured_elides() {
 #[test]
 fn ref_component_pair_elides_to_one_retain_per_read() {
     let src = r#"
-        fn tag(n: i64) -> (i64, str) {
+        function tag(n: i64) -> (i64, str) {
             let name: str = "neg";
             if (n > 0) {
                 name = "pos";
             }
             return (n, name);
         }
-        offer fn main() -> i64 {
+        offer function main() -> i64 {
             let (v, name) = tag(7);
             let (w, other) = tag(0i64 - 4);
             return v + w + name.len() as i64 + other.len() as i64;
@@ -204,10 +204,10 @@ fn ref_component_pair_elides_to_one_retain_per_read() {
 #[test]
 fn three_field_return_family_elides() {
     let src = r#"
-        fn stats(a: i64, b: i64) -> (i64, i64, i64) {
+        function stats(a: i64, b: i64) -> (i64, i64, i64) {
             return (a.wrapping_add(b), a.wrapping_sub(b), a.wrapping_mul(b));
         }
-        offer fn main() -> i64 {
+        offer function main() -> i64 {
             let (s, d, p) = stats(7, 3);
             return s + d + p;
         }
@@ -228,7 +228,7 @@ fn three_field_return_family_elides() {
 #[test]
 fn returned_pair_from_a_non_inlined_callee_still_mints() {
     let src = r#"
-        fn big(a: i64, b: i64) -> (i64, bool) {
+        function big(a: i64, b: i64) -> (i64, bool) {
             let t01 = a.wrapping_add(b);
             let t02 = t01.wrapping_add(b);
             let t03 = t02.wrapping_add(b);
@@ -256,7 +256,7 @@ fn returned_pair_from_a_non_inlined_callee_still_mints() {
             let t25 = t24.wrapping_add(b);
             return a.checked_add(b);
         }
-        offer fn main() -> i64 {
+        offer function main() -> i64 {
             let (v, ok) = big(2, 3);
             if (ok == false) {
                 return 0 - 1;
@@ -278,7 +278,7 @@ fn returned_pair_from_a_non_inlined_callee_still_mints() {
 #[test]
 fn pair_into_a_call_argument_still_mints() {
     let src = r#"
-        fn eat(t: (i64, bool), n: i32) -> i64 {
+        function eat(t: (i64, bool), n: i32) -> i64 {
             if (n <= 0) {
                 let (v, ok) = t;
                 if (ok == false) {
@@ -288,7 +288,7 @@ fn pair_into_a_call_argument_still_mints() {
             }
             return eat(t, n - 1);
         }
-        offer fn main() -> i64 {
+        offer function main() -> i64 {
             return eat((41i64, true), 2);
         }
     "#;
@@ -306,13 +306,13 @@ fn pair_into_a_call_argument_still_mints() {
 #[test]
 fn two_return_join_declines_and_still_mints() {
     let src = r#"
-        fn pick(n: i64) -> (i64, bool) {
+        function pick(n: i64) -> (i64, bool) {
             if (n > 0) {
                 return (1i64, true);
             }
             return (0i64 - 1i64, false);
         }
-        offer fn main() -> i64 {
+        offer function main() -> i64 {
             let (v, ok) = pick(3);
             if (ok == false) {
                 return 0 - 100;
@@ -333,7 +333,7 @@ fn two_return_join_declines_and_still_mints() {
 #[test]
 fn boxed_opt_mint_unchanged() {
     let src = r#"
-        offer fn main() -> i64 {
+        offer function main() -> i64 {
             let x: ?i64 = 5;
             let s: i64 = 0;
             if (x != nil) {
@@ -352,7 +352,7 @@ fn boxed_opt_mint_unchanged() {
     // The linked core rides the dump too (its reflect doors
     // legitimately mint their `?Type` answers), so the count scopes to
     // main's own body.
-    let main_body = match dump.split("fn #").find(|f| f.contains(" main(")) {
+    let main_body = match dump.split("function #").find(|f| f.contains(" main(")) {
         Some(f) => f.to_string(),
         None => panic!("main is in the dump:\n{dump}"),
     };
@@ -376,10 +376,10 @@ fn boxed_opt_mint_unchanged() {
 #[test]
 fn disposal_record_keeps_its_mint_plain_struct_still_elides() {
     let disposal_src = r#"
-        use builtin::{ DisposalContext };
-        struct A { pub n: i32 = 0; 
- [disposal] fn dispose_a(self, cx: DisposalContext) { } }
-        offer fn main() -> i32 {
+        import { DisposalContext } from "builtin";
+        struct A { public n: i32 = 0; 
+ [disposal] function dispose_a(self, cx: DisposalContext) { } }
+        offer function main() -> i32 {
             let a = A { n: 1 };
             let x = a.n;
             return x;
@@ -392,8 +392,8 @@ fn disposal_record_keeps_its_mint_plain_struct_still_elides() {
     );
 
     let plain_src = r#"
-        struct P { pub n: i32 = 0; }
-        offer fn main() -> i32 {
+        struct P { public n: i32 = 0; }
+        offer function main() -> i32 {
             let p = P { n: 1 };
             let x = p.n;
             return x;

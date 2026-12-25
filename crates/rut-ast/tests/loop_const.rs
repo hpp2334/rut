@@ -26,7 +26,7 @@ fn first_for(src: &str) -> (Doc, StmtRef) {
 
 #[test]
 fn for_of_takes_const() {
-    let src = "fn f(xs: Vec<i32>) -> nil { for (const t of xs) { } }";
+    let src = "function f(xs: Vec<i32>) -> nil { for (const t of xs) { } }";
     let (doc, s) = first_for(src);
     let ast = doc.ast();
     let StmtRef::ForOf(fh) = s else {
@@ -46,7 +46,7 @@ fn for_of_takes_const() {
 #[test]
 fn for_of_without_const_is_the_default() {
     // mutability is the DEFAULT — a plain `let` header binds mutable
-    let src = "fn f(xs: Vec<i32>) -> nil { for (let t of xs) { } }";
+    let src = "function f(xs: Vec<i32>) -> nil { for (let t of xs) { } }";
     let (doc, s) = first_for(src);
     let ast = doc.ast();
     let StmtRef::ForOf(fh) = s else {
@@ -61,7 +61,7 @@ fn for_of_without_const_is_the_default() {
 fn for_c_refuses_const() {
     // the induction variable is reassigned by the loop — the one
     // dedicated parse diag
-    let src = "fn f(n: i32) -> nil { for (const i = 0; i < n; i += 1) { } }";
+    let src = "function f(n: i32) -> nil { for (const i = 0; i < n; i += 1) { } }";
     let (_, diags) = parse(src);
     assert!(
         diags
@@ -73,7 +73,7 @@ fn for_c_refuses_const() {
 
 #[test]
 fn for_c_plain_header_is_unchanged() {
-    let src = "fn f(n: i32) -> nil { for (let i = 0; i < n; i += 1) { } }";
+    let src = "function f(n: i32) -> nil { for (let i = 0; i < n; i += 1) { } }";
     let (doc, s) = first_for(src);
     let ast = doc.ast();
     let StmtRef::ForC(fh) = s else {
@@ -91,7 +91,7 @@ fn for_c_plain_header_is_unchanged() {
 
 #[test]
 fn dump_shows_the_const_flag_only_when_spelled() {
-    let with = "fn f(xs: Vec<i32>) -> nil { for (const t of xs) { } }";
+    let with = "function f(xs: Vec<i32>) -> nil { for (const t of xs) { } }";
     let (doc, _) = first_for(with);
     let json = AstPrinter::json_of(&doc);
     assert!(json.contains("\"ForOf\""), "{json}");
@@ -100,7 +100,7 @@ fn dump_shows_the_const_flag_only_when_spelled() {
         "the dump must carry the flag: {json}"
     );
 
-    let without = "fn f(xs: Vec<i32>) -> nil { for (let t of xs) { } }";
+    let without = "function f(xs: Vec<i32>) -> nil { for (let t of xs) { } }";
     let (doc, _) = first_for(without);
     let json = AstPrinter::json_of(&doc);
     assert!(json.contains("\"ForOf\""), "{json}");
@@ -114,9 +114,9 @@ fn dump_shows_the_const_flag_only_when_spelled() {
 fn malformed_headers_still_diagnose() {
     // `of` / `=` where the loop variable belongs
     for src in [
-        "fn f(xs: Vec<i32>) -> nil { for (let of xs) { } }",
-        "fn f(xs: Vec<i32>) -> nil { for (let) { } }",
-        "fn f(n: i32) -> nil { for (const = 0; n < 3; n += 1) { } }",
+        "function f(xs: Vec<i32>) -> nil { for (let of xs) { } }",
+        "function f(xs: Vec<i32>) -> nil { for (let) { } }",
+        "function f(n: i32) -> nil { for (const = 0; n < 3; n += 1) { } }",
     ] {
         let (_, diags) = parse(src);
         assert!(!diags.is_empty(), "`{src}` must diagnose");

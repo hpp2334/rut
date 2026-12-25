@@ -60,58 +60,58 @@ assert.deepStrictEqual(mergeProjectDirs([], []), [], 'nothing found, nothing dis
 const projects = new Set(['/ws', '/ws/connector', '/ws/connector/src/deep', '/ws/sibling']);
 
 // the file's own dir counts (inclusive of the file's dir)
-assert.strictEqual(ownerDir('/ws', '/ws/connector/src/mod.rut', projects), '/ws/connector');
+assert.strictEqual(ownerDir('/ws', '/ws/connector/src/index.rut', projects), '/ws/connector');
 // the nearest ancestor, not the farther one
 assert.strictEqual(
-    ownerDir('/ws', '/ws/connector/src/deep/mod.rut', projects),
+    ownerDir('/ws', '/ws/connector/src/deep/index.rut', projects),
     '/ws/connector/src/deep',
 );
 // no manifest anywhere on the walk — no owner (the root has no
 // manifest in this set, and neither does the file's tree)
 assert.strictEqual(
-    ownerDir('/ws', '/ws/plain/src/mod.rut', new Set(['/ws/connector', '/ws/sibling'])),
+    ownerDir('/ws', '/ws/plain/src/index.rut', new Set(['/ws/connector', '/ws/sibling'])),
     null,
 );
 
 // the folder root counts as an owner only when IT has a manifest
-assert.strictEqual(ownerDir('/ws', '/ws/src/mod.rut', projects), '/ws');
-assert.strictEqual(ownerDir('/ws', '/ws/src/mod.rut', new Set(['/ws/connector'])), null);
+assert.strictEqual(ownerDir('/ws', '/ws/src/index.rut', projects), '/ws');
+assert.strictEqual(ownerDir('/ws', '/ws/src/index.rut', new Set(['/ws/connector'])), null);
 // a manifest ABOVE the folder never owns — the folder bounds the walk
-assert.strictEqual(ownerDir('/ws/nested', '/ws/nested/src/mod.rut', new Set(['/ws'])), null);
+assert.strictEqual(ownerDir('/ws/nested', '/ws/nested/src/index.rut', new Set(['/ws'])), null);
 
 // ---- the multi-project cases ----
 // two sibling manifests: each file's owner is its own project
-assert.strictEqual(ownerDir('/ws', '/ws/connector/src/a/mod.rut', projects), '/ws/connector');
-assert.strictEqual(ownerDir('/ws', '/ws/sibling/src/a/mod.rut', projects), '/ws/sibling');
+assert.strictEqual(ownerDir('/ws', '/ws/connector/src/a/index.rut', projects), '/ws/connector');
+assert.strictEqual(ownerDir('/ws', '/ws/sibling/src/a/index.rut', projects), '/ws/sibling');
 // a manifest at the folder root BESIDE nested ones: the root wins for
 // its own files, the nested ones own theirs
-assert.strictEqual(ownerDir('/ws', '/ws/src/mod.rut', projects), '/ws');
-assert.strictEqual(ownerDir('/ws', '/ws/connector/src/mod.rut', projects), '/ws/connector');
+assert.strictEqual(ownerDir('/ws', '/ws/src/index.rut', projects), '/ws');
+assert.strictEqual(ownerDir('/ws', '/ws/connector/src/index.rut', projects), '/ws/connector');
 
-// ---- the src/ shell: the mod path spelling
-assert.strictEqual(stripSrcShell('src'), '');
-assert.strictEqual(stripSrcShell('src/layout'), 'layout');
-assert.strictEqual(stripSrcShell('src/layout/grid'), 'layout/grid');
-assert.strictEqual(stripSrcShell(''), null); // the root beside the manifest
-assert.strictEqual(stripSrcShell('pages'), null); // outside the shell
+// ---- the src/ shell: the RECORD after the last `/src/` segment
+assert.strictEqual(stripSrcShell('/ws/proj/src/index.rut'), 'index.rut');
+assert.strictEqual(stripSrcShell('/ws/proj/src/a/b.rut'), 'a/b.rut');
+assert.strictEqual(stripSrcShell('/ws/proj/src/a/b/index.rut'), 'a/b/index.rut');
+assert.strictEqual(stripSrcShell('/ws/proj/rut.jsonc'), undefined); // outside the shell
+assert.strictEqual(stripSrcShell('/ws/proj/pages/x.rut'), undefined); // outside the shell
 
 // ---- the env path law: the `file://` arm (the mod-name completion
 // probe hands the open document's directory verbatim), the plain-path
 // normalize, and the `.rut/` store anchor
 {
-    const decoded = resolveHostPath('file:///ws/a%20b/src/mod.rut');
+    const decoded = resolveHostPath('file:///ws/a%20b/src/index.rut');
     assert.ok(path.isAbsolute(decoded), `file:// resolves absolute: ${decoded}`);
     assert.ok(!decoded.includes('%20'), `file:// decodes percent escapes: ${decoded}`);
-    assert.strictEqual(decoded, '/ws/a b/src/mod.rut');
+    assert.strictEqual(decoded, '/ws/a b/src/index.rut');
     assert.strictEqual(
-        resolveHostPath('/ws/./src/../src/mod.rut'),
-        '/ws/src/mod.rut',
+        resolveHostPath('/ws/./src/../src/index.rut'),
+        '/ws/src/index.rut',
         'a plain rooted path still normalizes',
     );
     process.env.RUT_HOME = path.join(os.tmpdir(), 'rut-units-home');
     assert.strictEqual(
-        resolveHostPath('.rut/deps/kit@abc0123456789abcd/unpack/src/mod.rut'),
-        path.join(process.env.RUT_HOME, 'deps/kit@abc0123456789abcd/unpack/src/mod.rut'),
+        resolveHostPath('.rut/deps/kit@abc0123456789abcd/unpack/src/index.rut'),
+        path.join(process.env.RUT_HOME, 'deps/kit@abc0123456789abcd/unpack/src/index.rut'),
         '.rut/ still anchors at the real $RUT_HOME',
     );
 }

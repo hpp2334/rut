@@ -37,14 +37,14 @@ const PKG_DIR: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../rut");
 /// free fn over the launcher — send at headers, the readbacks, the
 /// body as the drain
 const SRC: &str = r#"
-use builtin::{ encode_utf8 };
-use http::HttpClient;
-use http::net::{ http_send, http_read_err, http_resp_stream };
-use http::stream::{ http_body, http_stream_next };
-use futures::{ launch_future, sleep, select2, LaunchedFutureHandle, Either2 };
-use ink::{ create_logger, logger_log };
+import { encode_utf8 } from "builtin";
+import { HttpClient } from "http";
+import { http_send, http_read_err, http_resp_stream } from "http";
+import { http_body, http_stream_next } from "http";
+import { launch_future, sleep, select2, LaunchedFutureHandle, Either2 } from "futures";
+import { create_logger, logger_log } from "ink";
 
-async fn probe(log: opaque, url: str) -> nil {
+async function probe(log: opaque, url: str) -> nil {
     let client = HttpClient::new();
     let (resp, err) = await client.post(url).body(encode_utf8("hi")).build().send();
     if (err != nil) {
@@ -66,7 +66,7 @@ async fn probe(log: opaque, url: str) -> nil {
     }
 }
 
-async fn streamed(log: opaque, url: str) -> nil {
+async function streamed(log: opaque, url: str) -> nil {
     let client = HttpClient::new();
     let (resp, err) = await client.get(url).build().send();
     if (err != nil) {
@@ -91,12 +91,12 @@ async fn streamed(log: opaque, url: str) -> nil {
     }
 }
 
-offer fn boot(url: str) -> nil {
+offer function boot(url: str) -> nil {
     let log = create_logger("t");
     launch_future(probe(log, url));
 }
 
-offer fn boot_stream(url: str) -> nil {
+offer function boot_stream(url: str) -> nil {
     let log = create_logger("t");
     launch_future(streamed(log, url));
 }
@@ -104,7 +104,7 @@ offer fn boot_stream(url: str) -> nil {
 // the flood probes: sleep FIRST so the test — not the flood race —
 // decides when the reads begin (the VM clock is virtual; the test
 // fires the sleep after observing the producer's plateau)
-async fn flooded(log: opaque, url: str) -> nil {
+async function flooded(log: opaque, url: str) -> nil {
     let client = HttpClient::new();
     let (resp, err) = await client.get(url).build().send();
     if (err != nil) {
@@ -126,7 +126,7 @@ async fn flooded(log: opaque, url: str) -> nil {
     }
 }
 
-async fn drained(log: opaque, url: str) -> nil {
+async function drained(log: opaque, url: str) -> nil {
     let client = HttpClient::new();
     let (resp, err) = await client.get(url).build().send();
     if (err != nil) {
@@ -139,12 +139,12 @@ async fn drained(log: opaque, url: str) -> nil {
     }
 }
 
-offer fn boot_flood(url: str) -> nil {
+offer function boot_flood(url: str) -> nil {
     let log = create_logger("t");
     launch_future(flooded(log, url));
 }
 
-offer fn boot_drain(url: str) -> nil {
+offer function boot_drain(url: str) -> nil {
     let log = create_logger("t");
     launch_future(drained(log, url));
 }
@@ -163,7 +163,7 @@ offer fn boot_drain(url: str) -> nil {
 // the abort marks the source; the budget-parked pump releases, sees
 // the mark at its between-chunk check and stops; the taken drain lane
 // degrades every later reader (nil + the named error).
-async fn flood_abort(log: opaque, url: str) -> nil {
+async function flood_abort(log: opaque, url: str) -> nil {
     let r: opaque = await http_send(opaque(nil), "GET", url, "", encode_utf8(""));
     await sleep(300);
     let h = launch_future(http_body(r));
@@ -193,7 +193,7 @@ async fn flood_abort(log: opaque, url: str) -> nil {
 // the sleep wins the race, and the engine's loser law cancels the HOST
 // frame: the row's `__cancel` arm fires, the worker stops between
 // chunks, the next read degrades — never a trap.
-async fn read_loser(log: opaque, url: str) -> nil {
+async function read_loser(log: opaque, url: str) -> nil {
     let r: opaque = await http_send(opaque(nil), "GET", url, "", encode_utf8(""));
     let s: opaque = http_resp_stream(r);
     let first = await http_stream_next(s);
@@ -224,7 +224,7 @@ async fn read_loser(log: opaque, url: str) -> nil {
 // the trickle; `LaunchedFutureHandle::abort` retires it (true) and the
 // cancel arm marks the source; the taken lane degrades the late taker
 // to empty and the error names the cancel.
-async fn drain_abort(log: opaque, url: str) -> nil {
+async function drain_abort(log: opaque, url: str) -> nil {
     let r: opaque = await http_send(opaque(nil), "GET", url, "", encode_utf8(""));
     let h = launch_future(http_body(r));
     await sleep(1);
@@ -248,29 +248,29 @@ async fn drain_abort(log: opaque, url: str) -> nil {
 // best-effort law. The arm fires, finds no slot, and the walk
 // continues; the late completion lands in the retired frame and is
 // never taken. No trap.
-async fn send_loser(log: opaque, url: str) -> nil {
+async function send_loser(log: opaque, url: str) -> nil {
     let w = await select2(http_send(opaque(nil), "GET", url, "", encode_utf8("")), sleep(1));
     logger_log(log, 2, f"send-lost={w.is_b()}");
     await sleep(2);
     logger_log(log, 2, "done");
 }
 
-offer fn boot_flood_abort(url: str) -> nil {
+offer function boot_flood_abort(url: str) -> nil {
     let log = create_logger("t");
     launch_future(flood_abort(log, url));
 }
 
-offer fn boot_read_loser(url: str) -> nil {
+offer function boot_read_loser(url: str) -> nil {
     let log = create_logger("t");
     launch_future(read_loser(log, url));
 }
 
-offer fn boot_drain_abort(url: str) -> nil {
+offer function boot_drain_abort(url: str) -> nil {
     let log = create_logger("t");
     launch_future(drain_abort(log, url));
 }
 
-offer fn boot_send_loser(url: str) -> nil {
+offer function boot_send_loser(url: str) -> nil {
     let log = create_logger("t");
     launch_future(send_loser(log, url));
 }
@@ -282,12 +282,12 @@ offer fn boot_send_loser(url: str) -> nil {
 /// loudness); the marked `resp!` on the nil side is the `NilDeref`
 /// trap at the `!`'s own site.
 const TRAP_SRC: &str = r#"
-use builtin::{ encode_utf8 };
-use http::HttpClient;
-use futures::launch_future;
-use ink::{ create_logger, logger_log };
+import { encode_utf8 } from "builtin";
+import { HttpClient } from "http";
+import { launch_future } from "futures";
+import { create_logger, logger_log } from "ink";
 
-async fn nil_use(log: opaque, url: str) -> nil {
+async function nil_use(log: opaque, url: str) -> nil {
     let client = HttpClient::new();
     let (resp, err) = await client.post(url).body(encode_utf8("hi")).build().send();
     if (err != nil) {
@@ -298,7 +298,7 @@ async fn nil_use(log: opaque, url: str) -> nil {
     logger_log(log, 2, f"body={b.len()}");
 }
 
-offer fn boot_nil_use(url: str) -> nil {
+offer function boot_nil_use(url: str) -> nil {
     let log = create_logger("t");
     launch_future(nil_use(log, url));
 }

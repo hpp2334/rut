@@ -9,7 +9,7 @@ cargo run -p rgh -- --repo=jquery/jquery --ref=3.7.1 download test/data/1x1.jpg
 cargo run -p rgh -- --repo=jquery/jquery --ref=3.7.1 download test/data/text.txt ./keep.txt
 ```
 
-`src/mod.rut` is the program: argv carving, the URL building, the tree
+`src/index.rut` is the program: argv carving, the URL building, the tree
 JSON decode, the human-size formatting, every error message and exit
 code. The Rust half (`src/main.rs`) is an embedder that mounts
 packages, binds host bodies, launches the brain, rides the engine's
@@ -18,12 +18,12 @@ error, `2` usage.
 
 ## The brain is async
 
-`rgh_main` is an ASYNC free fn (`async fn rgh_main(args: str) -> i32`
+`rgh_main` is an ASYNC free function (`async function rgh_main(args: str) -> i32`
 — the [async](../../docs/src/reference/async.md) shape; the cx is
-injected, never spelled). The embedder's one offer fn is `boot`:
+injected, never spelled). The embedder's one offer function is `boot`:
 
 ```rut
-offer fn boot(args: str) -> nil {
+offer function boot(args: str) -> nil {
     launch_future(rgh_main(args));
 }
 ```
@@ -67,10 +67,10 @@ checked; 403 → the CDN's rate-limit note; any other non-2xx →
 
 | piece | where | does |
 |---|---|---|
-| the brain | `src/mod.rut` | argv carve (hand-rolled — there is no `str.split`; the `scan`/`slice` tokenizer primitives), flag/subcommand parse, URL building, the root decode over the tree JSON (`Entry` + `Root` spell their own reader members over `rut/json`'s cursor — the tolerant walk: jsDelivr's shape is open-ended, and json's reflection walker is v1-strict), depth-first flatten, `human_size`, every message and exit code; the awaits live at the fetch sites |
+| the brain | `src/index.rut` | argv carve (hand-rolled — there is no `str.split`; the `scan`/`slice` tokenizer primitives), flag/subcommand parse, URL building, the root decode over the tree JSON (`Entry` + `Root` spell their own reader members over `rut/json`'s cursor — the tolerant walk: jsDelivr's shape is open-ended, and json's reflection walker is v1-strict), depth-first flatten, `human_size`, every message and exit code; the awaits live at the fetch sites |
 | the std HTTP lane | `rut/http` (the pkg's own `net/` + `stream/` rows), bodies in `rut-std` behind its default-off `http` feature | the async-only face: `HttpClient::new()`, the verbs as build sugars (`get`/`post`/`put`/`patch`/`del`), the builder chain, `build()`, and the async points — `send()` (headers, the answer channel `(resp, err)` with `SendError` on the err side), `body()` (the drain), `byte_stream()` + `next()` (chunk per await); `status()`, `ok()`, `read_error()` |
 | the example's host rows | `rgh_host/` + `src/main.rs` | CLI I/O only: `out` (stdout line), `eprint` (stderr line), `write_file` (truncate-or-create), `append_file` (append-or-create — one streamed chunk per call), `exit` (the one-way door) |
-| the embedder | `src/main.rs` | mount std (the manifest walk) + `rgh_host`, compile `mod.rut`, verify, install the ONE world's body set (`world::host_pkgs` in `src/world.rs` — strbuild + futures + the real `http::pkg()`), `verify_against` over the same home's expected table, `vm.call("boot", (args,))`, drive `run_until_idle(Wait::Block)` to idle, exit with the carried code |
+| the embedder | `src/main.rs` | mount std (the manifest walk) + `rgh_host`, compile `src/index.rut`, verify, install the ONE world's body set (`world::host_pkgs` in `src/world.rs` — strbuild + futures + the real `http::pkg()`), `verify_against` over the same home's expected table, `vm.call("boot", (args,))`, drive `run_until_idle(Wait::Block)` to idle, exit with the carried code |
 
 The disk-write split is the streaming shape: `download` TRUNCATES the
 dest through `write_file` once (a stale file never leaks its tail
@@ -162,7 +162,7 @@ and the fuel budget (the real tree lists in ~1.9M fuel against the
 embedder's 250M).
 
 The example's world is spelled ONCE — `src/world.rs` (the body
-installs + the declared host-fn table); the binary, the suite, and
+installs + the declared host-function table); the binary, the suite, and
 the live smoke all read it, the suite varying only the http lane
 (the fixture `pkg_with` vs the real `pkg()`). That one home is what
 the boot gate (`tests/boot.rs`) guards: it runs the BUILT binary

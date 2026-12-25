@@ -10,11 +10,11 @@ place**. It is the one sequence type. The type is grammar, resolved
 directly — no `use` names it.
 
 ```rut
-use ink::{ Logger };
+import { Logger } from "ink";
 
 struct Point { x: i32; y: i32; }
 
-offer fn main() {
+offer function main() {
     let log = Logger::new("t");
     let xs: [i32] = [1, 2, 3];   // the literal allocates the cell
     let ys: [?Point] = [nil; 4]; // the repeat: a VALUE and a count
@@ -104,16 +104,16 @@ type term that follows:
 (field 0, synthesized by the compiler) holds an
 *unretained* word to a
 referent — a weak never keeps anything alive. The name is
-**import-gated**: spell `use builtin::{ Weak };` or the bare `Weak`
-diagnoses `` `Weak` is not in scope — `use builtin::{ Weak }` ``.
+**import-gated**: spell `import { Weak } from "builtin";` or the bare `Weak`
+diagnoses `` `Weak` is not in scope — `import { Weak } from "builtin"` ``.
 
 ```rut
-use builtin::{ Weak };
-use ink::{ Logger };
+import { Weak } from "builtin";
+import { Logger } from "ink";
 
 struct Tile { v: i32; }
 
-offer fn main() {
+offer function main() {
     let log = Logger::new("t");
     let tile = Tile { v: 7 };
     let w = Weak::new(tile);        // the struct-method construction
@@ -144,11 +144,11 @@ key set, the `?V` aliasing law, and the unit map ("a set is
 [Primitive types](primitive-types.md#keyed-tables--mapk-v).
 
 ```rut
-use ink::{ Logger };
+import { Logger } from "ink";
 
 struct Sum { total: i32 = 0; }
 
-offer fn main() {
+offer function main() {
     let log = Logger::new("ages");
     let ages = map<str, i32>{ "ada": 36, "grace": 45 };
     let ada = "ada";

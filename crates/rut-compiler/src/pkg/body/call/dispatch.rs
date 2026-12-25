@@ -1,4 +1,4 @@
-//! The call dispatch: the fn-value call and its sealed-argument finish.
+//! The call dispatch: the function-value call and its sealed-argument finish.
 
 use crate::pkg::body::*;
 use crate::pkg::state::TcResult;
@@ -94,7 +94,7 @@ impl<'a, 'b, 'r> FnCompiler<'a, 'b, 'r> {
         let (ptys, ret) = match self.types.table().kind(self.code.ty_of(freg)).clone() {
             TyKind::Fn { params, ret } => (params, ret),
             TyKind::Err => {
-                // the quiet-audit law: a poison-typed fn value is silent
+                // the quiet-audit law: a poison-typed function value is silent
                 return Err(());
             }
             _ => {

@@ -86,7 +86,7 @@
 
 - [Embedding and native modules](reference/embedding.md)
 - [Value boundary and borrows](reference/value-boundary.md)
-- [Host fns](reference/host-fns.md)
+- [Host functions](reference/host-fns.md)
 - [Native containers API surface](reference/native-containers.md)
 - [Templates — f"..." across the boundary](reference/templates.md)
 

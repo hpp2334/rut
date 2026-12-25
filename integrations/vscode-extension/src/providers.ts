@@ -92,9 +92,9 @@ export function registerCompletion(rut: RutLsp): vscode.Disposable {
         },
         '.', // trigger: member completion after a receiver dot
         ':', // trigger: the `::` tiers (module members, enum members,
-        // namespace statics, associated fns) and the type tier at an
+        // namespace statics, associated functions) and the type tier at an
         // annotation boundary (`let x: ⏐`), both on the colon key
-        '{', // trigger: the brace form of a use (`use flow::{ ⏐`)
+        '{', // trigger: the brace form of an import (`import { ⏐ }`)
     );
 }
 
@@ -250,7 +250,7 @@ export function registerRename(rut: RutLsp): vscode.Disposable {
 }
 
 // the lightbulb — the quick fixes at the caret: the auto-import offer
-// answering as a `quickfix` action (the use line that binds the
+// answering as a `quickfix` action (the import line that binds the
 // unresolved name under the caret). The lightbulb is an idle query —
 // the stored doc is the truth, no src rides (hover's shape).
 export function registerCodeActions(rut: RutLsp): vscode.Disposable {

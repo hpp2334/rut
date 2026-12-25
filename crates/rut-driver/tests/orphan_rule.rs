@@ -23,14 +23,14 @@ use rut_compiler::GraphOutput;
 
 /// An interface pkg — LINKED into its users (its names bind as used
 /// decls carrying the exporter's spec).
-const IFACE: &str = "pub interface Mark { fn mark(self) -> i32; }\n";
+const IFACE: &str = "export interface Mark { function mark(self) -> i32; }\n";
 
 /// A generic-exporting pkg — SPLICED into its users: its text becomes
 /// leaves of the consumer's unit. The concrete box exports the wrapped
 /// manufacture (a one-field wrapper over the generic, minted where the
 /// generic is local — a consumer wrapping a USED generic instantiation
 /// is the one shape the fork does not spell).
-const BOX: &str = "pub struct Box<T> {\n    v: T;\n\n    pub fn new(v: T) -> Self {\n        return Self { v: v };\n    }\n    pub fn get(self) -> T { return self.v; }\n}\npub struct IntBox {\n    inner: Box<i32>;\n\n    pub fn new(v: i32) -> Self { return IntBox { inner: Box<i32>::new(v) }; }\n    pub fn get(self) -> i32 { return self.inner.get(); }\n}\n";
+const BOX: &str = "export struct Box<T> {\n    v: T;\n\n    public function new(v: T) -> Self {\n        return Self { v: v };\n    }\n    public function get(self) -> T { return self.v; }\n}\nexport struct IntBox {\n    inner: Box<i32>;\n\n    public function new(v: i32) -> Self { return IntBox { inner: Box<i32>::new(v) }; }\n    public function get(self) -> i32 { return self.inner.get(); }\n}\n";
 
 /// One source pkg over the auto core — the chain's graph. Closure and
 /// shape refusals come back as one span-0 diagnostic.
@@ -126,7 +126,7 @@ fn consumer_proves_a_foreign_interface_on_its_own_type() {
         ("fmt", IFACE),
         (
             "app",
-            "use fmt::{Mark};\npub fn prove(x: Mark) -> i32 { return x.mark(); }\nstruct Thing impl Mark { n: i32; \n\n    pub fn mark(self) -> i32 { return self.n; }\n}\noffer fn main() -> i32 {\n    let t = Thing { n: 7 };\n    return prove(t);\n}\n",
+            "import { Mark } from \"fmt\";\nexport function prove(x: Mark) -> i32 { return x.mark(); }\nstruct Thing implement Mark { n: i32; \n\n    public function mark(self) -> i32 { return self.n; }\n}\noffer function main() -> i32 {\n    let t = Thing { n: 7 };\n    return prove(t);\n}\n",
         ),
     ]);
     assert!(g.diags.is_empty(), "{}", diags_of(&g));
@@ -139,7 +139,7 @@ fn the_owning_pkg_proves_its_interface_on_its_own_type() {
     // type in one module, the members on the type's inherent impl
     let g = graph(&[(
         "app",
-        "interface Mark { fn mark(self) -> i32; }\nstruct Thing impl Mark { n: i32; \n\n    pub fn mark(self) -> i32 { return self.n; }\n}\noffer fn main() -> i32 { let t = Thing { n: 7 }; return t.mark(); }\n",
+        "interface Mark { function mark(self) -> i32; }\nstruct Thing implement Mark { n: i32; \n\n    public function mark(self) -> i32 { return self.n; }\n}\noffer function main() -> i32 { let t = Thing { n: 7 }; return t.mark(); }\n",
     )]);
     assert!(g.diags.is_empty(), "{}", diags_of(&g));
 }
@@ -155,7 +155,7 @@ fn a_consumer_wraps_a_foreign_type_to_prove_the_interface() {
         ("box", BOX),
         (
             "app",
-            "use mark::{Mark};\nuse box::{IntBox};\nstruct MarkedBox impl Mark {\n    inner: IntBox;\n\n    pub fn new(v: IntBox) -> Self { return Self { inner: v }; }\n    pub fn mark(self) -> i32 { return self.inner.get(); }\n}\noffer fn main() -> i32 {\n    let m: MarkedBox = MarkedBox::new(IntBox::new(7));\n    return m.mark();\n}\n",
+            "import { Mark } from \"mark\";\nimport { IntBox } from \"box\";\nstruct MarkedBox implement Mark {\n    inner: IntBox;\n\n    public function new(v: IntBox) -> Self { return Self { inner: v }; }\n    public function mark(self) -> i32 { return self.inner.get(); }\n}\noffer function main() -> i32 {\n    let m: MarkedBox = MarkedBox::new(IntBox::new(7));\n    return m.mark();\n}\n",
         ),
     ]);
     assert!(g.diags.is_empty(), "{}", diags_of(&g));
@@ -170,7 +170,7 @@ fn impl_is_not_an_item() {
     // spelled `impl ..` dies at the item dispatcher
     let g = graph(&[(
         "app",
-        "use mark::{Mark};\nstruct Thing { pub n: i32 }\nimpl Mark for Thing {\n    fn mark(self) -> i32 { return self.n; }\n}\noffer fn main() -> i32 { return 0; }\n",
+        "import { Mark } from \"mark\";\nstruct Thing { public n: i32 }\nimpl Mark for Thing {\n    function mark(self) -> i32 { return self.n; }\n}\noffer function main() -> i32 { return 0; }\n",
     )]);
     assert!(g.program.is_none(), "`impl` is no item any more");
     let ds = diags_of(&g);
@@ -201,7 +201,7 @@ fn consumer_type_rides_the_owner_anchored_walker() {
         .pkg(
             rut_driver::Pkg::builder(
                 "main",
-                "use json::{ encode_json };\n\nstruct Todo { pub name: str; pub n: i64; }\n\noffer fn main() -> ?str {\n    let (doc, e) = encode_json(Todo { name: \"a\", n: 1 });\n    if (e != nil) { return nil; }\n    return doc;\n}\n",
+                "import { encode_json } from \"json\";\n\nstruct Todo { public name: str; public n: i64; }\n\noffer function main() -> ?str {\n    let (doc, e) = encode_json(Todo { name: \"a\", n: 1 });\n    if (e != nil) { return nil; }\n    return doc;\n}\n",
             )
             // the root declares the tree pkgs it names (the
             // nameability law — mounted-but-undeclared is D5)
@@ -230,7 +230,7 @@ fn no_map_unit_is_inert() {
     // untouched through the bare single-module run chain
     let out = compiled(
         "app",
-        "interface Mark { fn mark(self) -> i32; }\nstruct Thing impl Mark { n: i32; \n\n    pub fn mark(self) -> i32 { return self.n; }\n}\noffer fn main() -> i32 { let t = Thing { n: 7 }; return t.mark(); }\n",
+        "interface Mark { function mark(self) -> i32; }\nstruct Thing implement Mark { n: i32; \n\n    public function mark(self) -> i32 { return self.n; }\n}\noffer function main() -> i32 { let t = Thing { n: 7 }; return t.mark(); }\n",
     );
     assert!(out.diags.is_empty(), "{:?}", out.diags);
     assert!(out.program.is_some());

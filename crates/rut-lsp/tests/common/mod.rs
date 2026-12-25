@@ -768,29 +768,26 @@ impl S {
     /// index one workspace file under its open-doc stamp — the ownerless
     /// shape (the ABI's `pkg = None`: the uri shape derives the name)
     pub fn index_file(&mut self, uri: &str, src: &str) {
-        self.index_file_as(uri, src, None);
+        self.index_file_at(uri, src, None, "index.rut");
     }
 
     /// index one workspace file carrying the package name the host knows
     /// — the ABI's optional `pkg` (law 1: the stamp names the package
     /// whenever the host knows it)
     pub fn index_file_as(&mut self, uri: &str, src: &str, pkg: Option<&str>) {
+        self.index_file_at(uri, src, pkg, "index.rut");
+    }
+
+    /// index one workspace file at its RECORD — the ABI's
+    /// `indexFile(uri, src, pkg?, file?)`; the record is the path
+    /// relative to the owner's `src/` shell
+    pub fn index_file_at(&mut self, uri: &str, src: &str, pkg: Option<&str>, file: &str) {
         self.pool.run_until(self.lsp.index_file(
             spelled(uri),
             src.to_string(),
             pkg.map(str::to_string),
+            Some(file.to_string()),
         ));
-    }
-
-    /// index one dep source file at a MOD PATH — the envelope answers
-    /// the file's own `mod` declarations (the mount walk's next hop)
-    pub fn index_mod_at(&mut self, uri: &str, pkg: &str, mod_path: &str, src: &str) -> Value {
-        take(self.pool.run_until(self.lsp.index_mod_at(
-            spelled(uri),
-            pkg.to_string(),
-            mod_path.to_string(),
-            src.to_string(),
-        )))
     }
 
     /// parse one manifest — the dep-table JSON (or the error envelope)
@@ -824,7 +821,7 @@ impl S {
 /// `rut new`'s layout, as the extension mounts it. ONE fixture every
 /// round-4 pin rides: the `app` package on disk as `rut new`
 /// scaffolds it (a project dir named after the package; the root
-/// `src/mod.rut` declaring `mod child;` and `mod m;`; `child`'s own
+/// `src/index.rut` declaring `mod child;` and `mod m;`; `child`'s own
 /// `mod sub;`; `m`'s nested `grid`), the path dep `calc` beside it
 /// (its own `math` module with a nested `grid`), and BOTH lanes that
 /// mount a workspace file in production — the workspace indexer's
@@ -836,7 +833,7 @@ pub mod rut_new {
     use super::*;
 
     /// the app package's file uris in the PIN's spelling —
-    /// `at("src/mod.rut")` is its root. The harness doors spell a uri
+    /// `at("src/index.rut")` is its root. The harness doors spell a uri
     /// the running shape's way on the way in and bring answer uris
     /// back to this spelling, so a pin reads the same under both
     /// shapes.
@@ -871,58 +868,59 @@ pub mod rut_new {
         format!("file://{}", calc(rel))
     }
 
-    pub const ROOT: &str = "mod child;\nmod m;\n\npub const LIMIT: i32 = 7;\nconst HIDDEN: i32 = 3;\n\npub fn rootfn() -> i32 { return 1; }\nfn rootpriv() -> i32 { return 2; }\n\npub struct RootTy {\n    pub a: i32,\n}\n\noffer fn main() -> nil {\n    let x = m::mk(41).bump();\n}\n";
+    pub const ROOT: &str = "import * as child from \"@/child\";\nimport * as sub from \"@/child/sub\";\nimport * as m from \"@/m\";\nexport const LIMIT: i32 = 7;\nconst HIDDEN: i32 = 3;\n\nexport function rootfn() -> i32 { return 1; }\nfunction rootpriv() -> i32 { return 2; }\n\nexport struct RootTy {\n    public a: i32,\n}\n\noffer function main() -> nil {\n    let x = m::mk(41).bump();\n}\n";
 
     /// `child`'s on-disk head (a pin's open document replaces it —
     /// this indexed text is what the index lane laid down on the uri,
     /// which opening adopts; the buffer is the truth)
-    pub const CHILD_HEAD: &str = "mod sub;\n\npub fn kid() -> i32 { return 3; }\n";
+    pub const CHILD_HEAD: &str = "\n\nexport function kid() -> i32 { return 3; }\n";
 
     /// the leaf module `m`: the leaf kinds the lanes gate — a fn, a
     /// type (+ its impl), a module const, a `pub(pkg)` fn, a private
     /// fn, a nested `grid`, and the use rows (a private import, a
     /// `pub use` re-export, a private import of the nested module's
     /// const)
-    pub const M: &str = "pub mod grid;\n\nuse grid::{ cell };\npub use grid::{ G };\nuse grid::{ GK };\n\npub struct Counter {\n    pub n: i32,\n\n\n    pub fn bump(self) -> i32 { return self.n + 1; }\n}\npub fn mk(n: i32) -> Counter { return Counter { n: n }; }\nfn secret() -> i32 { return 5; }\npub(pkg) fn pkgfn() -> i32 { return 6; }\npub const STEP: i32 = 2;\npub struct Box2<T> {\n    pub v: T,\n\n\n    pub fn get(self) -> T { return self.v; }\n}\npub fn mk_box<T>(v: T) -> Box2<T> { return Box2 { v: v }; }\n";
+    pub const M: &str = "export * as grid from \"./grid\";\nimport { cell } from \"./grid\";\nexport { G } from \"./grid\";\nimport { GK } from \"./grid\";\n\n\nexport struct Counter {\n    public n: i32,\n\n\n    public function bump(self) -> i32 { return self.n + 1; }\n}\nexport function mk(n: i32) -> Counter { return Counter { n: n }; }\nfunction secret() -> i32 { return 5; }\nexport(pkg) function pkgfn() -> i32 { return 6; }\nexport const STEP: i32 = 2;\nexport struct Box2<T> {\n    public v: T,\n\n\n    public function get(self) -> T { return self.v; }\n}\nexport function mk_box<T>(v: T) -> Box2<T> { return Box2 { v: v }; }\n";
 
     /// `m`'s nested module (`GK`, the let the private import names)
     pub const GRID: &str =
-        "pub fn cell() -> i32 { return 9; }\npub const G: i32 = 1;\npub const GK: i32 = 1;\n";
+        "export function cell() -> i32 { return 9; }\nexport const G: i32 = 1;\nexport const GK: i32 = 1;\n";
 
     /// `child`'s own child
-    pub const SUB: &str = "pub fn deep() -> i32 { return 4; }\n";
+    pub const SUB: &str = "export function deep() -> i32 { return 4; }\n";
 
     /// the dep's root: a module tree (`pub mod math;`) and a root fn
     /// of its own
-    pub const CALC_ROOT: &str = "pub mod math;\npub fn ctop() -> i32 { return 10; }\n";
+    pub const CALC_ROOT: &str =
+        "export * as math from \"./math\";\nexport function ctop() -> i32 { return 10; }\n";
 
     /// the dep's `math` module — `m`'s shape under its own names
-    pub const CALC_MATH: &str = "pub mod grid;\n\nuse grid::{ cell };\npub use grid::{ G };\nuse grid::{ GK };\n\npub struct Calc {\n    pub d: i32,\n\n\n    pub fn deg(self) -> i32 { return self.d; }\n}\npub fn cmk(d: i32) -> Calc { return Calc { d: d }; }\nfn hidden() -> i32 { return 0; }\npub(pkg) fn cpkg() -> i32 { return 6; }\npub const CPI: f64 = 3.14;\n";
+    pub const CALC_MATH: &str = "export * as grid from \"./grid\";\nimport { cell } from \"./grid\";\nexport { G } from \"./grid\";\nimport { GK } from \"./grid\";\n\n\nexport struct Calc {\n    public d: i32,\n\n\n    public function deg(self) -> i32 { return self.d; }\n}\nexport function cmk(d: i32) -> Calc { return Calc { d: d }; }\nfunction hidden() -> i32 { return 0; }\nexport(pkg) function cpkg() -> i32 { return 6; }\nexport const CPI: f64 = 3.14;\n";
 
     pub const CALC_GRID: &str =
-        "pub fn cell() -> i32 { return 9; }\npub const G: i32 = 1;\npub const GK: i32 = 1;\n";
+        "export function cell() -> i32 { return 9; }\nexport const G: i32 = 1;\nexport const GK: i32 = 1;\n";
 
     /// the app package's files: (the uri-relative path, its mod path,
     /// its text) — what both lanes mount
     pub const APP_FILES: [(&str, &str, &str); 5] = [
-        ("src/mod.rut", "", ROOT),
-        ("src/child/mod.rut", "child", CHILD_HEAD),
-        ("src/child/sub/mod.rut", "child/sub", SUB),
-        ("src/m/mod.rut", "m", M),
-        ("src/m/grid/mod.rut", "m/grid", GRID),
+        ("src/index.rut", "", ROOT),
+        ("src/child/index.rut", "child", CHILD_HEAD),
+        ("src/child/sub/index.rut", "child/sub", SUB),
+        ("src/m/index.rut", "m", M),
+        ("src/m/grid/index.rut", "m/grid", GRID),
     ];
 
     /// the dep's files on disk (the walk mounts them — plain-path
     /// origins, the `..` row collapsed)
     pub const CALC_FILES: [(&str, &str); 3] = [
-        ("src/mod.rut", CALC_ROOT),
-        ("src/math/mod.rut", CALC_MATH),
-        ("src/math/grid/mod.rut", CALC_GRID),
+        ("src/index.rut", CALC_ROOT),
+        ("src/math/index.rut", CALC_MATH),
+        ("src/math/grid/index.rut", CALC_GRID),
     ];
 
     /// boot the extension's world: the in-memory disk holds the
     /// package and its dep; the workspace indexer's `file://` stamps
-    /// land first (every `mod.rut` under the owner's `src/`, by its
+    /// land first (every `index.rut` under the owner's `src/`, by its
     /// declared mod path), then the crate's dep walk runs over the
     /// same disk from the project dir (the roots the extension hands
     /// it). Both lanes, one entry per file.
@@ -948,7 +946,12 @@ pub mod rut_new {
         let mut s = S::with_io(&io);
         // the workspace indexer's stamps
         for (rel, mod_path, text) in APP_FILES {
-            s.index_mod_at(&at(rel), "app", mod_path, text);
+            let file: &'static str = if mod_path.is_empty() {
+                "index.rut"
+            } else {
+                Box::leak(format!("{mod_path}/index.rut").into_boxed_str())
+            };
+            s.index_file_at(&at(rel), text, Some("app"), file);
         }
         // then the dep walk
         let root = dir();
@@ -1019,15 +1022,15 @@ impl MemIo {
             .collect()
     }
 
-    /// one root's world: `rut.jsonc` + `src/mod.rut`
+    /// one root's world: `rut.jsonc` + `src/index.rut`
     pub fn root(&mut self, path: &str, name: &str) {
         self.put(
             &format!("{path}/rut.jsonc"),
             &format!("{{\n  \"name\": \"{name}\"\n}}\n"),
         );
         self.put(
-            &format!("{path}/src/mod.rut"),
-            "pub fn tag() -> i32 { return 1; }\n",
+            &format!("{path}/src/index.rut"),
+            "export function tag() -> i32 { return 1; }\n",
         );
     }
 }

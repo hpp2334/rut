@@ -41,8 +41,8 @@ fn msgs(ds: &[Diag]) -> Vec<String> {
 /// however many lanes consult the signature.
 #[test]
 fn a_dead_fns_unknown_parameter_type_diagnoses_once() {
-    let src = "fn task2(x: Nope) {}\n\
-               offer fn main() {}\n";
+    let src = "function task2(x: Nope) {}\n\
+               offer function main() {}\n";
     let ds = compile(src).diags;
     let ms = msgs(&ds);
     assert_eq!(
@@ -66,8 +66,8 @@ fn a_dead_fns_unknown_parameter_type_diagnoses_once() {
 /// read) all answer from one resolution.
 #[test]
 fn a_called_fns_unknown_parameter_type_diagnoses_once() {
-    let src = "fn task2(x: Nope) {}\n\
-               offer fn main() { task2(1); }\n";
+    let src = "function task2(x: Nope) {}\n\
+               offer function main() { task2(1); }\n";
     let ds = compile(src).diags;
     let ms = msgs(&ds);
     assert_eq!(
@@ -90,8 +90,8 @@ fn a_called_fns_unknown_parameter_type_diagnoses_once() {
 /// its declaration, never once per env.
 #[test]
 fn a_generic_fns_env_free_leaf_diagnoses_once() {
-    let src = "fn g<T>(x: Nope, y: T) { }\n\
-               offer fn main() { g(1, 2); }\n";
+    let src = "function g<T>(x: Nope, y: T) { }\n\
+               offer function main() { g(1, 2); }\n";
     let ds = compile(src).diags;
     let ms = msgs(&ds);
     assert_eq!(ds.len(), 1, "an env-free leaf is asked once: {ms:?}");
@@ -111,16 +111,16 @@ fn a_generic_fns_env_free_leaf_diagnoses_once() {
 /// hidden behind a first-instantiation cache hit.
 #[test]
 fn env_mentioning_annotations_still_resolve_per_instantiation() {
-    let src = "fn id<T>(x: T) -> T { return x; }\n\
-               offer fn main() {\n\
+    let src = "function id<T>(x: T) -> T { return x; }\n\
+               offer function main() {\n\
                \x20   let a: i32 = id(1);\n\
                \x20   let b: str = id(\"s\");\n\
                }\n";
     let ds = compile(src).diags;
     assert!(ds.is_empty(), "both instantiations type: {:?}", msgs(&ds));
 
-    let bad = "fn id<T>(x: T) -> T { return x; }\n\
-               offer fn main() {\n\
+    let bad = "function id<T>(x: T) -> T { return x; }\n\
+               offer function main() {\n\
                \x20   let a: i32 = id(1);\n\
                \x20   let b: bool = id(\"s\");\n\
                }\n";
@@ -143,7 +143,7 @@ fn env_mentioning_annotations_still_resolve_per_instantiation() {
 /// compile. (At the mask: only the unknown type is reported.)
 #[test]
 fn a_bad_offer_signature_does_not_mask_the_bodys_diagnostics() {
-    let src = "offer fn main(x: Nope) -> nil { let y: i32 = \"s\"; }\n";
+    let src = "offer function main(x: Nope) -> nil { let y: i32 = \"s\"; }\n";
     let ds = compile(src).diags;
     let ms = msgs(&ds);
     assert_eq!(
@@ -166,7 +166,7 @@ fn a_bad_offer_signature_does_not_mask_the_bodys_diagnostics() {
 /// the mismatch — unchanged by the mask's death.
 #[test]
 fn a_sound_offer_signature_still_reports_the_bodys_mismatch() {
-    let src = "offer fn main(x: i32) -> nil { let y: i32 = \"s\"; }\n";
+    let src = "offer function main(x: i32) -> nil { let y: i32 = \"s\"; }\n";
     let ds = compile(src).diags;
     let ms = msgs(&ds);
     assert_eq!(ds.len(), 1, "the mismatch, and nothing else: {ms:?}");
@@ -193,8 +193,8 @@ fn a_sound_offer_signature_still_reports_the_bodys_mismatch() {
 #[test]
 fn a_free_generic_param_compare_defers_to_the_completed_substitution() {
     let src = "struct Other<T> { n: T }\n\
-               fn g<T>(x: Other<T>, y: T) -> nil { return nil; }\n\
-               offer fn main() -> nil {\n\
+               function g<T>(x: Other<T>, y: T) -> nil { return nil; }\n\
+               offer function main() -> nil {\n\
                \x20   let o = Other<i32> { n: 1 };\n\
                \x20   g(o, 2);\n\
                \x20   return nil;\n\
@@ -214,8 +214,8 @@ fn a_free_generic_param_compare_defers_to_the_completed_substitution() {
 #[test]
 fn the_reversed_param_order_answers_like_the_forward_one() {
     let src = "struct Other<T> { n: T }\n\
-               fn g<T>(y: T, x: Other<T>) -> nil { return nil; }\n\
-               offer fn main() -> nil {\n\
+               function g<T>(y: T, x: Other<T>) -> nil { return nil; }\n\
+               offer function main() -> nil {\n\
                \x20   let o = Other<i32> { n: 1 };\n\
                \x20   g(2, o);\n\
                \x20   return nil;\n\
@@ -234,8 +234,8 @@ fn the_reversed_param_order_answers_like_the_forward_one() {
 #[test]
 fn a_genuine_mismatch_still_diagnoses_from_the_ptys_pass() {
     let src = "struct Other<T> { n: T }\n\
-               fn g<T>(x: Other<T>, y: T) -> nil { return nil; }\n\
-               offer fn main() -> nil {\n\
+               function g<T>(x: Other<T>, y: T) -> nil { return nil; }\n\
+               offer function main() -> nil {\n\
                \x20   g(\"s\", 2);\n\
                \x20   return nil;\n\
                }\n";
@@ -262,8 +262,8 @@ fn a_genuine_mismatch_still_diagnoses_from_the_ptys_pass() {
 #[test]
 fn an_unbindable_free_generic_still_names_the_inference_failure() {
     let src = "struct Other<T> { n: T }\n\
-               fn h<T>(x: Other<T>) -> nil { return nil; }\n\
-               offer fn main() -> nil {\n\
+               function h<T>(x: Other<T>) -> nil { return nil; }\n\
+               offer function main() -> nil {\n\
                \x20   let o = Other<i32> { n: 1 };\n\
                \x20   h(o);\n\
                \x20   return nil;\n\
@@ -297,7 +297,7 @@ fn an_unbindable_free_generic_still_names_the_inference_failure() {
 /// own `let` mismatch.
 #[test]
 fn a_refused_generic_offer_poisons_its_root_hood() {
-    let src = "offer fn main<T>(x: T) { let y: i32 = \"s\"; }\n";
+    let src = "offer function main<T>(x: T) { let y: i32 = \"s\"; }\n";
     let ds = compile(src).diags;
     let ms = msgs(&ds);
     assert_eq!(
@@ -306,7 +306,8 @@ fn a_refused_generic_offer_poisons_its_root_hood() {
         "the refusal, and nothing else — the body rides nothing: {ms:?}"
     );
     assert_eq!(
-        ms[0], "`offer fn main` cannot be generic — the offered signature is one concrete shape",
+        ms[0],
+        "`offer function main` cannot be generic — the offered signature is one concrete shape",
         "{ms:?}"
     );
 }

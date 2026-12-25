@@ -7,6 +7,6 @@
 // the ordinary generic call into this body, whose `==` walks the
 // operator lane's template law (a runtime compare, remapped per
 // materialization).
-pub fn is_same_type<T, U>() -> bool {
+export function is_same_type<T, U>() -> bool {
     return __builtin_typeof T == __builtin_typeof U;
 }

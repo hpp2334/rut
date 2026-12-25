@@ -21,7 +21,7 @@ benches/
 ├── probe/                  # rut-bench-probe: in-process phase/heap probe
 ├── workloads/
 │   ├── NAME/               # the rut program: a module dir (`rut.jsonc` +
-│   │                       # `src/mod.rut`; mounts its own deps when it
+│   │                       # `src/index.rut`; mounts its own deps when it
 │   │                       # has any), runs as `rut run <dir>`
 │   ├── NAME.js             # the identical program for node + qjs
 │   └── expected.json       # canonical reference checksums (verified)
@@ -109,7 +109,7 @@ workloads (`nmapset-int`, `nmapset-str`, `nmap-hashset`,
 pure-rut `mapset` pkg (see the removal note below), then over the
 now-removed `rut/nmapset`, and since the Dec 2026 consumer pass over the
 ambient **primitive** `map<K, V>`. The rut sides still ship as module dirs
-(`NAME/{rut.jsonc, src/mod.rut}`) and run as `rut run <dir>`; the only
+(`NAME/{rut.jsonc, src/index.rut}`) and run as `rut run <dir>`; the only
 mounted package now is `ink` (the logger). Honest framing: V8's
 `Map`/`Set` are inline-cache-optimized and QuickJS has its own fast
 paths — these rows are not expected to be a win. The point is rut's
@@ -3566,7 +3566,7 @@ this section is the only committed artifact.
 ## Known limitations / deliberate choices
 
 - Workloads are still single files for node + qjs, but the rut side may
-  be a module dir (`NAME/{rut.jsonc, src/mod.rut}`): the runner spawns
+  be a module dir (`NAME/{rut.jsonc, src/index.rut}`): the runner spawns
   `rut run <dir>` and the dir's `[deps]` resolve through the module
    loader (`docs/src/reference/loading.md`) — currently the `nmapset`
   workloads (`nmapset-int`, `nmapset-str`, `nmap-hashset`,
@@ -3614,7 +3614,7 @@ this section is the only committed artifact.
 ## Adding a workload
 
 1. Add the rut side as a workload dir — `benches/workloads/NAME/`
-   (`rut.jsonc` + `src/mod.rut`; `offer fn main`, log `CHECKSUM
+   (`rut.jsonc` + `src/index.rut`; `offer function main`, log `CHECKSUM
    <value>` via the logger) — and `NAME.js` (`console.log("CHECKSUM " + v)`),
    computing identical results with the same integer widths / float
    order. The runner discovers dir workloads only (`NAME/rut.jsonc` is

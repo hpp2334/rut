@@ -169,7 +169,7 @@ fn leaf_zip(tag: &str, name: &str, body: &str) -> Vec<u8> {
     let root = scratch(tag);
     let dir = root.join(name);
     write(&dir, "rut.jsonc", &manifest(name, ""));
-    write(&dir, "src/mod.rut", body);
+    write(&dir, "src/index.rut", body);
     let fs = rut_native::Disk::new();
     let depot = rut_native::MemDepot::new();
     rut_driver::Packer::builder(&fs, &depot)
@@ -189,8 +189,8 @@ fn consumer_world(tag: &str, deps: &str) -> rut_testkit::Scratch {
     write(&app, "rut.jsonc", &manifest("app", deps));
     write(
         &app,
-        "src/mod.rut",
-        "use util::{twice};\n\noffer fn main() {\n    let x = twice(21);\n}\n",
+        "src/index.rut",
+        "import { twice } from \"util\";\n\noffer function main() {\n    let x = twice(21);\n}\n",
     );
     root
 }
@@ -215,7 +215,7 @@ fn install_writes_a_deterministic_lock() {
     let bytes = leaf_zip(
         "det leaf",
         "util",
-        "pub fn twice(v: i64) -> i64 {\n    return v * 2;\n}\n",
+        "export function twice(v: i64) -> i64 {\n    return v * 2;\n}\n",
     );
     let mut payloads = BTreeMap::new();
     payloads.insert("util.zip".to_string(), bytes.clone());
@@ -266,7 +266,7 @@ fn install_defaults_to_the_working_directory() {
     let bytes = leaf_zip(
         "cwd leaf",
         "util",
-        "pub fn twice(v: i64) -> i64 {\n    return v * 2;\n}\n",
+        "export function twice(v: i64) -> i64 {\n    return v * 2;\n}\n",
     );
     let mut payloads = BTreeMap::new();
     payloads.insert("util.zip".to_string(), bytes);
@@ -295,7 +295,7 @@ fn locked_passes_when_fresh() {
     let bytes = leaf_zip(
         "fresh leaf",
         "util",
-        "pub fn twice(v: i64) -> i64 {\n    return v * 2;\n}\n",
+        "export function twice(v: i64) -> i64 {\n    return v * 2;\n}\n",
     );
     let mut payloads = BTreeMap::new();
     payloads.insert("util.zip".to_string(), bytes);
@@ -324,7 +324,7 @@ fn locked_without_a_lock_names_the_fix() {
     let bytes = leaf_zip(
         "nolock leaf",
         "util",
-        "pub fn twice(v: i64) -> i64 {\n    return v * 2;\n}\n",
+        "export function twice(v: i64) -> i64 {\n    return v * 2;\n}\n",
     );
     let mut payloads = BTreeMap::new();
     payloads.insert("util.zip".to_string(), bytes);
@@ -355,17 +355,17 @@ fn locked_refuses_manifest_set_drift() {
     let util_bytes = leaf_zip(
         "set leaf util",
         "util",
-        "pub fn twice(v: i64) -> i64 {\n    return v * 2;\n}\n",
+        "export function twice(v: i64) -> i64 {\n    return v * 2;\n}\n",
     );
     let extra_bytes = leaf_zip(
         "set leaf extra",
         "extra",
-        "pub fn thrice(v: i64) -> i64 {\n    return v * 3;\n}\n",
+        "export function thrice(v: i64) -> i64 {\n    return v * 3;\n}\n",
     );
     let more_bytes = leaf_zip(
         "set leaf more",
         "more",
-        "pub fn quad(v: i64) -> i64 {\n    return v * 4;\n}\n",
+        "export function quad(v: i64) -> i64 {\n    return v * 4;\n}\n",
     );
     let mut payloads = BTreeMap::new();
     payloads.insert("util.zip".to_string(), util_bytes);
@@ -389,8 +389,8 @@ fn locked_refuses_manifest_set_drift() {
     // validates its source zips (codegen is the first run's job)
     write(
         &app,
-        "src/mod.rut",
-        "use util::{twice};\nuse extra::{thrice};\n\noffer fn main() {\n    let x = twice(21) + thrice(3);\n}\n",
+        "src/index.rut",
+        "import { twice } from \"util\";\nimport { thrice } from \"extra\";\n\noffer function main() {\n    let x = twice(21) + thrice(3);\n}\n",
     );
 
     let (code, _, err) = rut(&home, &["install", app.to_str().unwrap()]);
@@ -446,7 +446,7 @@ fn locked_refuses_content_drift_and_never_touches_the_lock() {
     let bytes = leaf_zip(
         "drift leaf a",
         "util",
-        "pub fn twice(v: i64) -> i64 {\n    return v * 2;\n}\n",
+        "export function twice(v: i64) -> i64 {\n    return v * 2;\n}\n",
     );
     let mut payloads = BTreeMap::new();
     payloads.insert("util.zip".to_string(), bytes.clone());
@@ -474,7 +474,7 @@ fn locked_refuses_content_drift_and_never_touches_the_lock() {
     let fresh = leaf_zip(
         "drift leaf b",
         "util",
-        "pub fn twice(v: i64) -> i64 {\n    return v * 3;\n}\n",
+        "export function twice(v: i64) -> i64 {\n    return v * 3;\n}\n",
     );
     let fresh_pin = rut_driver::EntryMeta::of("util", &url, &fresh)
         .sha256()
@@ -547,7 +547,7 @@ fn progress_on_stderr_summaries_on_stdout() {
     let bytes = leaf_zip(
         "chatter leaf",
         "util",
-        "pub fn twice(v: i64) -> i64 {\n    return v * 2;\n}\n",
+        "export function twice(v: i64) -> i64 {\n    return v * 2;\n}\n",
     );
     let total = bytes.len();
     let mut payloads = BTreeMap::new();
@@ -610,7 +610,7 @@ fn locked_warms_a_cold_store_for_the_offline_run() {
     let bytes = leaf_zip(
         "warm leaf",
         "util",
-        "pub fn twice(v: i64) -> i64 {\n    return v * 2;\n}\n",
+        "export function twice(v: i64) -> i64 {\n    return v * 2;\n}\n",
     );
     let mut payloads = BTreeMap::new();
     payloads.insert("util.zip".to_string(), bytes);
@@ -668,7 +668,7 @@ fn a_store_entry_that_no_longer_vouches_refuses_and_locked_install_heals() {
     let bytes = leaf_zip(
         "poison leaf",
         "util",
-        "pub fn twice(v: i64) -> i64 {\n    return v * 2;\n}\n",
+        "export function twice(v: i64) -> i64 {\n    return v * 2;\n}\n",
     );
     let mut payloads = BTreeMap::new();
     payloads.insert("util.zip".to_string(), bytes);
@@ -732,7 +732,7 @@ fn install_removes_a_legacy_unpack_area() {
     let bytes = leaf_zip(
         "legacy leaf",
         "util",
-        "pub fn twice(v: i64) -> i64 {\n    return v * 2;\n}\n",
+        "export function twice(v: i64) -> i64 {\n    return v * 2;\n}\n",
     );
     let mut payloads = BTreeMap::new();
     payloads.insert("util.zip".to_string(), bytes);
@@ -774,7 +774,7 @@ fn install_leaves_a_foreign_rut_dir_alone() {
     let bytes = leaf_zip(
         "foreign leaf",
         "util",
-        "pub fn twice(v: i64) -> i64 {\n    return v * 2;\n}\n",
+        "export function twice(v: i64) -> i64 {\n    return v * 2;\n}\n",
     );
     let mut payloads = BTreeMap::new();
     payloads.insert("util.zip".to_string(), bytes);
@@ -788,7 +788,7 @@ fn install_leaves_a_foreign_rut_dir_alone() {
         rut_dir
             .join("unpacked")
             .join("359a93a2e32f2ef0")
-            .join("mod.rut"),
+            .join("index.rut"),
         b"legacy-bytes",
     )
     .unwrap();
@@ -826,8 +826,8 @@ fn install_accepts_a_package_that_fails_codegen_and_the_run_reports_it() {
     write(&app, "rut.jsonc", r#"{"name": "app"}"#);
     write(
         &app,
-        "src/mod.rut",
-        "offer fn main() {\n    let n: Bogus = 10;\n}\n",
+        "src/index.rut",
+        "offer function main() {\n    let n: Bogus = 10;\n}\n",
     );
     let home = root.join("home");
 

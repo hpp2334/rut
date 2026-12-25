@@ -45,11 +45,12 @@
 /// app's ABI is `main` plus the event doors, nothing else.
 static BIZ: std::sync::LazyLock<String> = std::sync::LazyLock::new(|| {
     tree(
-        include_str!("../rut/biz/src/mod.rut"),
+        include_str!("../rut/biz/src/index.rut"),
         &[
-            include_str!("../rut/biz/src/app/mod.rut"),
-            include_str!("../rut/biz/src/domain/mod.rut"),
-            include_str!("../rut/biz/src/world/mod.rut"),
+            include_str!("../rut/biz/src/app/index.rut"),
+            include_str!("../rut/biz/src/domain/index.rut"),
+            include_str!("../rut/biz/src/row/index.rut"),
+            include_str!("../rut/biz/src/world/index.rut"),
         ],
     )
 });
@@ -106,42 +107,60 @@ const APP_IMPORTS: &[(&str, &[&str])] = &[
     ("web", &["tim_after"]),
 ];
 
-/// One `use` statement: the package (the FIRST path segment — the
-/// file-modules grammar spells `use pkg::A::B::{ .. }`, and the pkg
-/// head is what the crossing law pins) and the names it contributes.
-fn parse_use(src: &str, use_kw_at: usize) -> Option<(String, Vec<String>)> {
-    let rest = &src[use_kw_at + 3..];
+/// One import edge: the package (the bare specifier — the dep door)
+/// and the names it contributes. An own-package edge (`@/…`, `./…`)
+/// is the module walk, not vocabulary — the law skips it.
+fn parse_import(src: &str, import_kw_at: usize) -> Option<(String, Vec<String>)> {
+    let rest = &src[import_kw_at + 6..];
     let rest = rest.trim_start();
-    let pkg_end = rest.find("::")?;
-    let pkg = rest[..pkg_end].trim().to_string();
-    let after = &rest[pkg_end + 2..];
-    let brace = after.find('{')?;
-    let close = after[brace + 1..].find('}')? + brace + 1;
-    let names: Vec<String> = after[brace + 1..close]
+    // a namespace edge has no brace: parse its `from` directly (an
+    // own-package namespace is skipped before a later function body's
+    // braces can masquerade as the clause)
+    if let Some(ns_rest) = rest.strip_prefix("* as") {
+        let from = ns_rest.find("from")?;
+        let after = ns_rest[from + 4..].trim_start();
+        let spec = after.strip_prefix('"')?;
+        let spec_end = spec.find('"')?;
+        let spec = &spec[..spec_end];
+        if spec.starts_with('@') || spec.starts_with('.') {
+            return None;
+        }
+        return Some((spec.to_string(), Vec::new()));
+    }
+    let brace = rest.find('{')?;
+    let close = rest[brace + 1..].find('}')? + brace + 1;
+    let after = &rest[close + 1..];
+    let from = after.find("from")?;
+    let after = after[from + 4..].trim_start();
+    let spec = after.strip_prefix('"')?;
+    let spec_end = spec.find('"')?;
+    let spec = &spec[..spec_end];
+    if spec.starts_with('@') || spec.starts_with('.') {
+        return None; // an own-package edge — not the dep vocabulary
+    }
+    let names: Vec<String> = rest[brace + 1..close]
         .split(',')
         .map(|n| n.trim())
-        .filter(|n| !n.is_empty())
-        // a nested segment (a typo'd `a::{ b::{ c } }`) is not a name
-        .filter(|n| !n.contains("::{") && *n != "{")
+        .filter(|n| !n.is_empty() && *n != "*")
         .map(|n| n.to_string())
         .collect();
-    Some((pkg, names))
+    Some((spec.to_string(), names))
 }
 
-/// A source's `use` statements, in source order — the whole-file scan:
+/// A source's import edges, in source order — the whole-file scan:
 /// no whitelist, no exceptions.
 fn imports(src: &str) -> Vec<(String, Vec<String>)> {
     let mut out = Vec::new();
     let mut rest = src;
     let mut base = 0usize;
-    while let Some(at) = rest.find("use ") {
+    while let Some(at) = rest.find("import ") {
         let before = &rest[..at];
-        // whole-line `use` starts only — a word ending in "use" is not one
+        // whole-line edges start only — a word ending in "import" is not one
         let line_start = before.rfind('\n').map(|p| p + 1).unwrap_or(0);
         let indent_ok = before[line_start..].trim().is_empty();
-        let candidate = parse_use(src, base + at);
-        rest = &rest[at + 4..];
-        base += at + 4;
+        let candidate = parse_import(src, base + at);
+        rest = &rest[at + 7..];
+        base += at + 7;
         if indent_ok {
             if let Some(parsed) = candidate {
                 out.push(parsed);
@@ -153,10 +172,10 @@ fn imports(src: &str) -> Vec<(String, Vec<String>)> {
 
 #[test]
 fn the_app_imports_exactly_the_project_vocabulary() {
-    // the file-modules grammar spells one `use` per SEGMENT
-    // (`use ui::store::{ .. }`, `use ui::diff::{ .. }`) — the law pins
-    // the per-package vocabulary, so the statements aggregate into
-    // package unions before the equality
+    // the edge grammar spells one import per dep door
+    // (`import { .. } from "ui";`) — the law pins the per-package
+    // vocabulary, so the edges aggregate into package unions before
+    // the equality
     let got = imports(&BIZ);
     let mut by_pkg: std::collections::BTreeMap<String, std::collections::BTreeSet<String>> =
         Default::default();
@@ -235,7 +254,7 @@ fn the_biz_layer_never_sinks_to_the_dom_vocabulary() {
 
 #[test]
 fn the_widgets_are_the_whole_ui_story_and_the_pull_is_the_freshness() {
-    // the offer fn: the render is the framework's — ONE t1_render per
+    // the offer function: the render is the framework's — ONE t1_render per
     // turn, in paint — and events enter through the framework's
     // mutation resolution (tur's onClick/onInput, framework-run)
     assert_eq!(
@@ -252,7 +271,7 @@ fn the_widgets_are_the_whole_ui_story_and_the_pull_is_the_freshness() {
         "widgets CARRY their event mutations"
     );
     assert!(
-        BIZ.contains("fn paint("),
+        BIZ.contains("function paint("),
         "the turn's ONE render has its fn"
     );
     // THE FLUSH IS RETIRED (the two-package store's freshness law):
@@ -291,28 +310,28 @@ fn the_widgets_are_the_whole_ui_story_and_the_pull_is_the_freshness() {
     );
     // THE ABI IS THE PAGE: exactly `main` + the doors. Every other
     // host-callable surface is a test spec under tests/, never an
-    // `offer fn` of the app module.
+    // `offer function` of the app module.
     assert_eq!(
-        BIZ.match_indices("offer fn ").count(),
+        BIZ.match_indices("offer function ").count(),
         4,
         "the app module exports main + the three event doors — \
          nothing else (probes live in tests/*.rut fixtures)"
     );
     assert!(
-        !BIZ.contains("offer fn store_")
-            && !BIZ.contains("offer fn atom_")
-            && !BIZ.contains("offer fn probe_"),
+        !BIZ.contains("offer function store_")
+            && !BIZ.contains("offer function atom_")
+            && !BIZ.contains("offer function probe_"),
         "the store/atom probes are a test spec, not app ABI"
     );
-    // THE DOORS: one offer fn per event struct, NAMED FOR THE DOM EVENT
+    // THE DOORS: one offer function per event struct, NAMED FOR THE DOM EVENT
     // that produced it — the glue owns the listener rows and derives
-    // the `offer fn` (on_click, on_input, ...; on_timer for the clock), so
-    // the kind-coded mega offer fn is a tombstone: the host knows the
+    // the `offer function` (on_click, on_input, ...; on_timer for the clock), so
+    // the kind-coded mega offer function is a tombstone: the host knows the
     // struct when it enqueues; rut never re-derives it from an integer.
     for door in [
-        "offer fn on_click(",
-        "offer fn on_input(",
-        "offer fn on_timer(",
+        "offer function on_click(",
+        "offer function on_input(",
+        "offer function on_timer(",
     ] {
         assert!(
             BIZ.contains(door),
@@ -320,20 +339,21 @@ fn the_widgets_are_the_whole_ui_story_and_the_pull_is_the_freshness() {
         );
     }
     assert!(
-        !BIZ.contains("offer fn on_event(") && !BIZ.contains("kind: i32"),
+        !BIZ.contains("offer function on_event(") && !BIZ.contains("kind: i32"),
         "the kind-coded on_event is gone — doors, not codes"
     );
     assert!(
-        !BIZ.contains(".subject(") && !BIZ.contains("fn dispatch("),
+        !BIZ.contains(".subject(") && !BIZ.contains("function dispatch("),
         "the subject tables and their dispatcher are gone — events \
          ride the widgets' own mutation props"
     );
-    // the view half never writes: between `fn view(` and the view
-    // builders there is no set — view NEVER writes (survey §4.2)
-    let view_at = BIZ.find("fn view(").expect("the view fn is in biz");
+    // the view half never writes: between `function view(` and the next
+    // biz module there is no set — view NEVER writes (survey §4.2; the
+    // row builder moved beside the world's list that wires it)
+    let view_at = BIZ.find("function view(").expect("the view fn is in biz");
     let views_end = BIZ[view_at..]
-        .find("fn todo_row(")
-        .expect("the views follow")
+        .find("\n// domain/ —")
+        .expect("the next module follows the view")
         + view_at;
     let views = &BIZ[view_at..views_end];
     assert!(
@@ -392,7 +412,7 @@ fn the_retired_store_api_survives_nowhere_in_biz() {
         ".atom_id(",
         ".materialize(",
         ".subject(",
-        "fn dispatch(",
+        "function dispatch(",
     ];
     for name in TOMBSTONES {
         assert!(

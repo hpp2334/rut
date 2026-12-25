@@ -21,11 +21,11 @@ Because assignments and passes copy *handles*, not payloads, the
 refcount traffic is exactly the aliasing the program performs:
 
 ```rut
-use ink::{ Logger };
+import { Logger } from "ink";
 
-struct Node { pub next: ?Node }
+struct Node { public next: ?Node }
 
-offer fn main() {
+offer function main() {
     let log = Logger::new("cells");
     let a: ?Node = Node { next: nil };
     let b = a;              // one retain
@@ -51,7 +51,7 @@ When a count reaches zero, destruction runs in a fixed order:
    `(self, cx: DisposalContext)`, the engine minting the cx — the
    engine pins the dying cell, queues the call, and the interpreter
    drains the queue at call boundaries. One marked member per struct;
-   `use builtin::{ DisposalContext }` brings the cx type in. Fields
+   `import { DisposalContext } from "builtin"` brings the cx type in. Fields
    release after the body returns.
 2. **Fields release in declaration order**, recursively — a dying
    record's strings, arrays, and boxes release their own references, so
@@ -62,23 +62,23 @@ When a count reaches zero, destruction runs in a fixed order:
    GC" (see [the host boundary](host-boundary.md)).
 
 ```rut
-use builtin::{ DisposalContext };
-use ink::{ Logger };
+import { DisposalContext } from "builtin";
+import { Logger } from "ink";
 
 struct Connection {
     url: str;
     log: Logger;
 
-    fn open(url: str, log: Logger) -> Connection {
+    function open(url: str, log: Logger) -> Connection {
         return Connection { url: url, log: log };
     }
 
-    [disposal] fn close(self, cx: DisposalContext) {
+    [disposal] function close(self, cx: DisposalContext) {
         self.log.info(f"closed {self.url}");
     }
 }
 
-offer fn main() {
+offer function main() {
     let log = Logger::new("rc");
     let conn = Connection::open("tcp://edge", log);
     log.info("main is done — the count hits zero at the boundary");
@@ -111,12 +111,12 @@ anything alive**; `w.upgrade()` answers `?T` — the retained referent, or
 bound — `Weak<i32>` compiles and `Weak::new(3)` traps at runtime
 (*"weak needs a reference type"*) — and
 `Weak::new(nil)` traps. The name is **import-gated** — spell
-`use builtin::{ Weak };`, or the bare `Weak` diagnoses
-`` `Weak` is not in scope — `use builtin::{ Weak }` ``.
+`import { Weak } from "builtin";`, or the bare `Weak` diagnoses
+`` `Weak` is not in scope — `import { Weak } from "builtin"` ``.
 
 ```rut
-use builtin::{ Weak };
-use ink::{ Logger };
+import { Weak } from "builtin";
+import { Logger } from "ink";
 
 struct Model {
     name: str;
@@ -127,7 +127,7 @@ struct View {
     observer: ?Weak<Model>;      // a back-pointer that closes no cycle
 }
 
-offer fn main() {
+offer function main() {
     let log = Logger::new("rc");
     let m = Model { name: "doc" };
     let v = View { model: nil, observer: Weak::new(m) };   // observe without owning

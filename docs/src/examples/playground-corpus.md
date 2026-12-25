@@ -46,13 +46,13 @@ in front of a reader.
 | `sieve` | Sieve of Eratosthenes — flat `[u8]`/`[i32]` primitive buffers | `25 primes up to 100, last=97` |
 | `quicksort` | in-place `[i32]` mutation (handles, shared with the caller), recursion | `sorted: 1 2 2 3 5 7 8 9` |
 | `matrix-mul` | flat `[f32]` hot loops — unboxed buffers, no per-element refcounts | `out[0]=21 out[last]=107` |
-| `structs` | struct-method construction (`new`/`from`), `Self {}`, member `pub` + sealing | `count=2 area=12` |
-| `closures-generics` | anonymous fns (block bodies), monomorphized generics, fn types, capture | `add=3 area=3.1415927 sum=6` |
+| `structs` | struct-method construction (`new`/`from`), `Self {}`, member `public` + sealing | `count=2 area=12` |
+| `closures-generics` | anonymous functions (block bodies), monomorphized generics, function types, capture | `add=3 area=3.1415927 sum=6` |
 | `records` | reference semantics (sharing by default), `==` on records is cell identity — the field-wise compare is spelled by hand | `len=6.324555320336759 color=16711935 area=6` |
 | `literals` | numeric suffixes, plain/raw/format strings, growable `[T]`, bytes buffers | `a=10 e=1.5 d64=1.5 ch=h p.x=1 zero[0]=9 len=3 bin=64` |
 | `checked-arith` | `wrapping_*` wraps two's-complement, `checked_*` answers the `(T, bool)` tuple | `wrap=4 under=255` |
 | `str-views` | O(1) slice views (a slice IS a str), codepoints — `s.code_at` / `str::from_code` | `word=world len=5 eq=true` |
-| `bytes` | the binary primitive — the gated codec fns (`encode_utf8`/`decode_utf8`), no copy member | `round=true octets=8 chars=8` |
+| `bytes` | the binary primitive — the gated codec functions (`encode_utf8`/`decode_utf8`), no copy member | `round=true octets=8 chars=8` |
 | `opaque` | `opaque` / `opaque::downcast<T> -> ?T` — erasure and checked recovery | `point 1 2` |
 | `when` | `when` pattern expressions over enums, exhaustiveness | `small` |
 | `if-expr` | the if ATOM — `if (cond) { x } else { y }` as an expression — and block tails (implicit return) | `95: hi grade=20` |
@@ -70,7 +70,7 @@ the same logging surface the std packages use
 
 ### A classic, whole
 
-`demo/src/examples/quicksort/src/mod.rut` is the archetype — imports, one
+`demo/src/examples/quicksort/src/index.rut` is the archetype — imports, one
 algorithm, one log line — and the shared-handle mutation law in
 action (the sort writes through the caller's vec). Verbatim, so what
 runs here is exactly what the playground edits:
@@ -79,15 +79,15 @@ runs here is exactly what the playground edits:
 // Quicksort — in-place [i32] mutation (arrays are handles: the
 // mutation is shared with the caller), recursion, explicit conversions.
 
-use ink::{ Logger };
+import { Logger } from "ink";
 
-fn swap(xs: [i32], a: i32, b: i32) {
+function swap(xs: [i32], a: i32, b: i32) {
     let t = xs[a];
     xs[a] = xs[b];
     xs[b] = t;
 }
 
-fn partition(xs: [i32], lo: i32, hi: i32) -> i32 {
+function partition(xs: [i32], lo: i32, hi: i32) -> i32 {
     let pivot = xs[hi];
     let i = lo - 1;
     for (let j = lo; j < hi; j += 1) {
@@ -100,14 +100,14 @@ fn partition(xs: [i32], lo: i32, hi: i32) -> i32 {
     return i + 1;
 }
 
-fn quicksort(xs: [i32], lo: i32, hi: i32) {
+function quicksort(xs: [i32], lo: i32, hi: i32) {
     if (lo >= hi) { return; }
     let p = partition(xs, lo, hi);
     quicksort(xs, lo, p - 1);
     quicksort(xs, p + 1, hi);
 }
 
-offer fn main() {
+offer function main() {
     let log = Logger::new("sort");
     let xs = [5, 2, 9, 1, 7, 3, 8, 2];   // the array literal — growable
     quicksort(xs, 0, xs.len() - 1);
@@ -140,12 +140,12 @@ nullable, and the recovery's check is the box's payload question
 so it runs in place:
 
 ```rut
-use ink::{ Logger };
+import { Logger } from "ink";
 
-struct Point { pub x: f32; pub y: f32 }
+struct Point { public x: f32; public y: f32 }
 enum Flavor { Sweet, Sour }
 
-fn erase_and_recover() {
+function erase_and_recover() {
     let log = Logger::new("opaque");
     let box1 = opaque(Point { x: 1, y: 2 });    // erasure = type-call;
     let box2 = opaque(Flavor::Sour);             // zero-copy (shares the cell)
@@ -161,7 +161,7 @@ fn erase_and_recover() {
     log.info(f"str recovers: {opaque::downcast<str>(box3) != nil}");   // the box's payload question is downcast's — check and recovery in one spelling
 }
 
-offer fn main() {
+offer function main() {
     erase_and_recover();
 }
 ```

@@ -75,7 +75,7 @@ export interface LspCompletionItem {
   documentation?: { kind: string; value: string };
   /** the auto-import tier sorts after every local item (`~` prefix) */
   sortText?: string;
-  /** the auto-import insert (`use mod::Name;`) — a fresh line */
+  /** the auto-import insert (`import { Name } from "…";`) — a fresh line */
   additionalTextEdits?: Array<{ range: LspRange; newText: string }>;
 }
 
@@ -106,7 +106,7 @@ export interface LspSignatureHelp {
   activeParameter?: number;
 }
 
-/** an LSP CodeAction — the quick fix: the use line the action writes */
+/** an LSP CodeAction — the quick fix: the import line the action writes */
 export interface LspCodeAction {
   title: string;
   kind: string;
@@ -156,16 +156,12 @@ export function isEnvelope(v: unknown): v is Envelope;
 
 /**
  * the injected, READ-ONLY host environment — the capability the core's
- * dep walk reads (phase: dep-walk-into-crate), and the mod-name
- * completion slot's disk probe (its second, pure read: one `readDir`
- * over the open document's own directory). Paths are rooted strings;
+ * dep walk reads (phase: dep-walk-into-crate). Paths are rooted strings;
  * the crate joins them with `/` and the host normalizes. A path may
- * also arrive as a `file://` DOCUMENT URI (the mod-name probe hands
- * the open document's directory verbatim — the uri minus its last
- * segment, scheme kept): resolve it (`fileURLToPath`) or answer
- * `null` — an unresolved path is that slot's empty answer, never an
- * error. The grant is read-only by construction: no write, no delete,
- * no fetch exists on this interface.
+ * also arrive as a `file://` DOCUMENT URI: resolve it
+ * (`fileURLToPath`) or answer `null` — an unresolved path is an empty
+ * answer, never an error. The grant is read-only by construction: no
+ * write, no delete, no fetch exists on this interface.
  *
  * The one machinery addition is the OPTIONAL clock: `wakeAfter` arms
  * the core's debounce window (plain `setTimeout` covers it) and hands
@@ -177,11 +173,7 @@ export function isEnvelope(v: unknown): v is Envelope;
 export interface HostEnv {
     /** one file's bytes — `null` on a miss, never a throw */
     read(path: string): Uint8Array | null;
-    /**
-     * one directory's entry names — `null` when there is no dir. A
-     * `path` may be a `file://` doc uri (see above): resolve it or
-     * answer `null`.
-     */
+    /** one directory's entry names — `null` when there is no dir */
     readDir(path: string): string[] | null;
     /** does the path name a directory? */
     isDir(path: string): boolean;
@@ -215,11 +207,6 @@ export interface DepTable {
   name: string | null;
   deps: DepRow[];
   dev_deps: DepRow[];
-}
-
-/** a stamped file's own `mod` declarations — the mount walk's next hop */
-export interface ModDecls {
-  decls: Array<{ name: string; vis: 'pub' | 'mod' }>;
 }
 
 /**
@@ -366,15 +353,14 @@ export class RutLsp {
   /**
    * index one workspace file (the host's stand-in for the fs walk);
    * `pkg` is the package name the host knows (the owning manifest's) —
-   * omitted for a file no manifest owns
+   * omitted for a file no manifest owns; `file` is the RECORD the scan
+   * pushes (the path relative to the owning project's `src/` shell —
+   * the module key derives from it)
    */
-  indexFile(uri: string, src: string, pkg?: string): Promise<void>;
+  indexFile(uri: string, src: string, pkg?: string, file?: string): Promise<void>;
 
   /** parse one `rut.jsonc` — the dep table, or the error envelope */
   parseManifest(text: string): Promise<DepTable | Envelope>;
-
-  /** index one source file under its module NAME at a MOD PATH (the scan lane) */
-  indexModAt(uri: string, pkg: string, modPath: string, src: string): Promise<ModDecls | Envelope>;
 
   /**
    * re-inject the read-only host environment (replace-on-reinject —
@@ -386,10 +372,11 @@ export class RutLsp {
   /**
    * the READ-ONLY dep walk: one call, the whole walked world — each
    * root's `rut.lock` feeds the pin ledger, its `rut.jsonc` walks
-   * (root modules, mod trees, path rows recursing, url rows mounting from
-   * the global dep store when its meta vouches the pin). The answer
-   * carries the refused url rows (`missing`); the mounted world lands
-   * in the core's defs store, exactly like `indexFile`-indexed files.
+   * (root module, module files, path rows recursing, url rows mounting
+   * from the global dep store when its meta vouches the pin). The
+   * answer carries the refused url rows (`missing`); the mounted world
+   * lands in the core's defs store, exactly like `indexFile`-indexed
+   * files.
    */
   resolveDeps(roots: string[]): Promise<WalkOut>;
 

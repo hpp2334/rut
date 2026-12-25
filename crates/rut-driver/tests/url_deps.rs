@@ -63,7 +63,7 @@ impl Home {
 
 fn manifest(name: &str, _entry: &str, extra: &str) -> String {
     // `extra` is the fragment after the name row (`, "deps": { … }`) —
-    // the entry keys are repealed: the body is `src/mod.rut` in the
+    // the entry keys are repealed: the body is `src/index.rut` in the
     // package's `src/` shell (the `_entry` arg names the file the
     // caller writes)
     format!(r#"{{"name": "{name}"{extra}}}"#)
@@ -73,12 +73,12 @@ fn manifest(name: &str, _entry: &str, extra: &str) -> String {
 fn leaf_world(tag: &str, name: &str, body: &str) -> rut_testkit::Scratch {
     let root = scratch(tag);
     let dir = root.join(name);
-    write(&dir, "rut.jsonc", &manifest(name, "mod.rut", ""));
-    write(&dir, "src/mod.rut", body);
+    write(&dir, "rut.jsonc", &manifest(name, "index.rut", ""));
+    write(&dir, "src/index.rut", body);
     root
 }
 
-const UTIL_BODY: &str = "pub fn twice(v: i64) -> i64 {\n    return v * 2;\n}\n";
+const UTIL_BODY: &str = "export function twice(v: i64) -> i64 {\n    return v * 2;\n}\n";
 
 /// The store's ONE entry dir under `<home>/deps` — DISCOVERED from
 /// the store itself (every fixture store here holds exactly one),
@@ -97,10 +97,11 @@ fn the_entry(home: &Home) -> std::path::PathBuf {
 /// A deep util tree: the root declares `pub mod layout;`, layout
 /// declares `pub mod grid;` — two levels of declared children — and
 /// the consumer walks `use util::layout::grid::{deep}` to the leaf.
-const DEEP_ROOT: &str = "pub mod layout;\npub fn twice(v: i64) -> i64 {\n    return v * 2;\n}\n";
-const DEEP_LAYOUT: &str = "pub mod grid;\npub fn span() -> i64 { return 5; }\n";
-const DEEP_GRID: &str = "pub fn deep() -> i64 { return 6; }\n";
-const DEEP_APP: &str = "use util::layout::grid::{deep};\nuse util::{twice};\noffer fn go() -> i64 {\n    return twice(21) + deep();\n}\n";
+const DEEP_ROOT: &str = "export * as layout from \"./layout\";\nexport function twice(v: i64) -> i64 {\n    return v * 2;\n}\n";
+const DEEP_LAYOUT: &str =
+    "export * as grid from \"./grid\";\nexport function span() -> i64 { return 5; }\n";
+const DEEP_GRID: &str = "export function deep() -> i64 { return 6; }\n";
+const DEEP_APP: &str = "import { layout } from \"util\";\nimport { twice } from \"util\";\noffer function go() -> i64 {\n    return twice(21) + layout::grid::deep();\n}\n";
 
 /// Rewrite one source-zip entry (the manifest, say) and re-seal — the
 /// doctored-closure fixtures.
@@ -191,14 +192,14 @@ fn url_dep_mounts_compiles_and_equals_the_dir_twin() {
         "rut.jsonc",
         &manifest(
             "app",
-            "mod.rut",
+            "index.rut",
             &format!(r#", "deps": {{"util": {{"url": "{url}"}}}}"#),
         ),
     );
     write(
         &app,
-        "src/mod.rut",
-        "use util::{twice};\n\noffer fn go() -> i64 {\n    return twice(21);\n}\n",
+        "src/index.rut",
+        "import { twice } from \"util\";\n\noffer function go() -> i64 {\n    return twice(21);\n}\n",
     );
 
     let mut table = BTreeMap::new();
@@ -221,14 +222,14 @@ fn url_dep_mounts_compiles_and_equals_the_dir_twin() {
         "rut.jsonc",
         &manifest(
             "app",
-            "mod.rut",
+            "index.rut",
             r#", "deps": {"util": {"path": "../util"}}"#,
         ),
     );
     write(
         &twin,
-        "src/mod.rut",
-        "use util::{twice};\n\noffer fn go() -> i64 {\n    return twice(21);\n}\n",
+        "src/index.rut",
+        "import { twice } from \"util\";\n\noffer function go() -> i64 {\n    return twice(21);\n}\n",
     );
     let dir_loaded = load(&twin, &empty()).expect("dir load");
     assert_eq!(
@@ -264,14 +265,14 @@ fn the_manifest_pin_retires_loudly_even_with_a_fetcher() {
         "rut.jsonc",
         &manifest(
             "app",
-            "mod.rut",
+            "index.rut",
             &format!(r#", "deps": {{"util": {{"url": "{url}", "sha256": "{pin}"}}}}"#),
         ),
     );
     write(
         &app,
-        "src/mod.rut",
-        "offer fn go() -> i64 {\n    return 1;\n}\n",
+        "src/index.rut",
+        "offer function go() -> i64 {\n    return 1;\n}\n",
     );
 
     let mut table = BTreeMap::new();
@@ -324,14 +325,14 @@ fn a_source_zip_stays_closed_no_fetch_at_load() {
         "rut.jsonc",
         &manifest(
             "app",
-            "mod.rut",
+            "index.rut",
             &format!(r#", "deps": {{"util": {{"url": "{url}"}}}}"#),
         ),
     );
     write(
         &app,
-        "src/mod.rut",
-        "offer fn go() -> i64 {\n    return 1;\n}\n",
+        "src/index.rut",
+        "offer function go() -> i64 {\n    return 1;\n}\n",
     );
     let mut table = BTreeMap::new();
     table.insert(url.to_string(), doctored);
@@ -357,14 +358,14 @@ fn embedder_mount_outranks_the_url_dep() {
         "rut.jsonc",
         &manifest(
             "app",
-            "mod.rut",
+            "index.rut",
             &format!(r#", "deps": {{"util": {{"url": "{url}"}}}}"#),
         ),
     );
     write(
         &app,
-        "src/mod.rut",
-        "offer fn go() -> i64 {\n    return 1;\n}\n",
+        "src/index.rut",
+        "offer function go() -> i64 {\n    return 1;\n}\n",
     );
 
     let mut program = rut_driver::Bundle::builder()
@@ -406,14 +407,14 @@ fn embedder_offer_mounts_the_store_unpack_tree() {
         "rut.jsonc",
         &manifest(
             "app",
-            "mod.rut",
+            "index.rut",
             &format!(r#", "deps": {{"util": {{"url": "{url}"}}}}"#),
         ),
     );
     write(
         &app,
-        "src/mod.rut",
-        "use util::{twice};\noffer fn go() -> i64 {\n    return twice(21);\n}\n",
+        "src/index.rut",
+        "import { twice } from \"util\";\noffer function go() -> i64 {\n    return twice(21);\n}\n",
     );
 
     // the store entry: primed where install publishes — through the
@@ -432,10 +433,10 @@ fn embedder_offer_mounts_the_store_unpack_tree() {
                 &[
                     (
                         "rut.jsonc".to_string(),
-                        manifest("util", "mod.rut", "").into_bytes(),
+                        manifest("util", "index.rut", "").into_bytes(),
                     ),
                     (
-                        "src/mod.rut".to_string(),
+                        "src/index.rut".to_string(),
                         format!("// mounted from the store\n{UTIL_BODY}").into_bytes(),
                     ),
                 ],
@@ -490,14 +491,14 @@ fn a_cold_depot_records_the_url_dep_and_the_use_fails_at_compile() {
         "rut.jsonc",
         &manifest(
             "app",
-            "mod.rut",
+            "index.rut",
             &format!(r#", "deps": {{"util": {{"url": "{url}"}}}}"#),
         ),
     );
     write(
         &app,
-        "src/mod.rut",
-        "use util::{twice};\noffer fn go() -> i64 {\n    return twice(21);\n}\n",
+        "src/index.rut",
+        "import { twice } from \"util\";\noffer function go() -> i64 {\n    return twice(21);\n}\n",
     );
 
     let home = Home::new("ziptmp"); // a COLD depot — no entry for util
@@ -555,14 +556,14 @@ fn a_gutted_depot_tree_refuses_loudly() {
         "rut.jsonc",
         &manifest(
             "app",
-            "mod.rut",
+            "index.rut",
             &format!(r#", "deps": {{"util": {{"url": "{url}"}}}}"#),
         ),
     );
     write(
         &app,
-        "src/mod.rut",
-        "use util::{twice};\noffer fn go() -> i64 {\n    return twice(21);\n}\n",
+        "src/index.rut",
+        "import { twice } from \"util\";\noffer function go() -> i64 {\n    return twice(21);\n}\n",
     );
 
     // the store entry: the manifest rides, `src/` does not — primed
@@ -579,7 +580,7 @@ fn a_gutted_depot_tree_refuses_loudly() {
                 &zip,
                 &[(
                     "rut.jsonc".to_string(),
-                    manifest("util", "mod.rut", "").into_bytes(),
+                    manifest("util", "index.rut", "").into_bytes(),
                 )],
             )
             .expect("prime the store");
@@ -610,7 +611,7 @@ fn a_gutted_depot_tree_refuses_loudly() {
 fn a_gutted_mod_child_is_a_ledger_row_and_the_compile_names_it() {
     // one level deeper: the store entry's root and level-1 files ride,
     // but a declared mod grandchild's module file is GUTTED (the
-    // `grid/` dir present, `grid/mod.rut` deleted). The depot vouches
+    // `grid/` dir present, `grid/index.rut` deleted). The depot vouches
     // (the meta is whole), the staged tree mounts, and the child
     // lookup RECORDS the mid-edit row — the walk is a pure depot
     // reader and leaves the entry as found. The source lane carries
@@ -618,10 +619,10 @@ fn a_gutted_mod_child_is_a_ledger_row_and_the_compile_names_it() {
     // the compile's use-site miss is the loud half.
     let root = scratch("zipdeepgut");
     let util = root.join("util");
-    write(&util, "rut.jsonc", &manifest("util", "mod.rut", ""));
-    write(&util, "src/mod.rut", DEEP_ROOT);
-    write(&util, "src/layout/mod.rut", DEEP_LAYOUT);
-    write(&util, "src/layout/grid/mod.rut", DEEP_GRID);
+    write(&util, "rut.jsonc", &manifest("util", "index.rut", ""));
+    write(&util, "src/index.rut", DEEP_ROOT);
+    write(&util, "src/layout/index.rut", DEEP_LAYOUT);
+    write(&util, "src/layout/grid/index.rut", DEEP_GRID);
     let zip = pack_zip(&util, &empty()).expect("pack util as a source zip");
     let url = "https://fixtures.test/util.zip";
     let app = root.join("app");
@@ -630,11 +631,11 @@ fn a_gutted_mod_child_is_a_ledger_row_and_the_compile_names_it() {
         "rut.jsonc",
         &manifest(
             "app",
-            "mod.rut",
+            "index.rut",
             &format!(r#", "deps": {{"util": {{"url": "{url}"}}}}"#),
         ),
     );
-    write(&app, "src/mod.rut", DEEP_APP);
+    write(&app, "src/index.rut", DEEP_APP);
 
     // the store entry: primed WHOLE through the depot's own `put`
     // (artifact + vouching meta + tree), then the gut — the grid dir
@@ -651,15 +652,15 @@ fn a_gutted_mod_child_is_a_ledger_row_and_the_compile_names_it() {
                 &[
                     (
                         "rut.jsonc".to_string(),
-                        manifest("util", "mod.rut", "").into_bytes(),
+                        manifest("util", "index.rut", "").into_bytes(),
                     ),
-                    ("src/mod.rut".to_string(), DEEP_ROOT.as_bytes().to_vec()),
+                    ("src/index.rut".to_string(), DEEP_ROOT.as_bytes().to_vec()),
                     (
-                        "src/layout/mod.rut".to_string(),
+                        "src/layout/index.rut".to_string(),
                         DEEP_LAYOUT.as_bytes().to_vec(),
                     ),
                     (
-                        "src/layout/grid/mod.rut".to_string(),
+                        "src/layout/grid/index.rut".to_string(),
                         DEEP_GRID.as_bytes().to_vec(),
                     ),
                 ],
@@ -669,7 +670,7 @@ fn a_gutted_mod_child_is_a_ledger_row_and_the_compile_names_it() {
     };
     // the gut: an EMPTY real dir — the child lookup must die there,
     // and the walk must never repair it
-    std::fs::remove_file(unpack.join("src/layout/grid/mod.rut")).unwrap();
+    std::fs::remove_file(unpack.join("src/layout/grid/index.rut")).unwrap();
 
     let mut table = BTreeMap::new();
     table.insert(url.to_string(), zip);
@@ -687,9 +688,12 @@ fn a_gutted_mod_child_is_a_ledger_row_and_the_compile_names_it() {
     else {
         panic!("the mid-edit arm: {:?}", missing[0].why());
     };
-    assert_eq!(name, "grid");
-    assert_eq!(declaring, "layout/mod.rut");
-    assert_eq!(expected, "no `grid/mod.rut` beside it");
+    assert_eq!(name, "./grid");
+    assert_eq!(declaring, "layout/index.rut");
+    assert_eq!(
+        expected,
+        "no `layout/grid.rut` or `layout/grid/index.rut` resolves `./grid`"
+    );
     let util_pkg = program
         .pkgs()
         .iter()
@@ -697,21 +701,17 @@ fn a_gutted_mod_child_is_a_ledger_row_and_the_compile_names_it() {
         .expect("the dep mounts");
     assert_eq!(
         util_pkg.children().keys().collect::<Vec<_>>(),
-        vec!["layout"],
+        vec!["layout/index.rut"],
         "the gutted grandchild mounts childless"
     );
     // the compile's program check names the missing module (the
     // ordinary unbound signal)
-    let out = rut_driver::Session::builder()
+    let err = rut_driver::Session::builder()
         .bundle(program)
         .build()
         .compile()
-        .expect("the chain answers the diagnostic");
-    assert!(
-        out.graph.diags.iter().any(|d| d.msg.contains("grid")),
-        "{:?}",
-        out.graph.diags.iter().map(|d| &d.msg).collect::<Vec<_>>()
-    );
+        .expect_err("the chain answers the diagnostic");
+    assert!(err.to_string().contains("grid"), "{err}");
     assert!(
         !app.join(".rut").exists(),
         "the refusal never writes the project"
@@ -719,11 +719,11 @@ fn a_gutted_mod_child_is_a_ledger_row_and_the_compile_names_it() {
     // the store entry stays as found — the walk is a pure depot
     // reader (install's own lanes own any repair)
     assert!(unpack.join("rut.jsonc").is_file());
-    assert!(unpack.join("src/mod.rut").is_file());
-    assert!(unpack.join("src/layout/mod.rut").is_file());
+    assert!(unpack.join("src/index.rut").is_file());
+    assert!(unpack.join("src/layout/index.rut").is_file());
     assert!(unpack.join("src/layout/grid").is_dir());
     assert!(
-        !unpack.join("src/layout/grid/mod.rut").exists(),
+        !unpack.join("src/layout/grid/index.rut").exists(),
         "the walk never repairs the store tree"
     );
 }
@@ -737,10 +737,10 @@ fn a_whole_deep_store_tree_mounts_from_the_store() {
     // comment the zip's bytes never had, root and grandchild both.
     let root = scratch("zipdeepstore");
     let util = root.join("util");
-    write(&util, "rut.jsonc", &manifest("util", "mod.rut", ""));
-    write(&util, "src/mod.rut", DEEP_ROOT);
-    write(&util, "src/layout/mod.rut", DEEP_LAYOUT);
-    write(&util, "src/layout/grid/mod.rut", DEEP_GRID);
+    write(&util, "rut.jsonc", &manifest("util", "index.rut", ""));
+    write(&util, "src/index.rut", DEEP_ROOT);
+    write(&util, "src/layout/index.rut", DEEP_LAYOUT);
+    write(&util, "src/layout/grid/index.rut", DEEP_GRID);
     let zip = pack_zip(&util, &empty()).expect("pack util as a source zip");
     let url = "https://fixtures.test/util.zip";
     let app = root.join("app");
@@ -749,11 +749,11 @@ fn a_whole_deep_store_tree_mounts_from_the_store() {
         "rut.jsonc",
         &manifest(
             "app",
-            "mod.rut",
+            "index.rut",
             &format!(r#", "deps": {{"util": {{"url": "{url}"}}}}"#),
         ),
     );
-    write(&app, "src/mod.rut", DEEP_APP);
+    write(&app, "src/index.rut", DEEP_APP);
 
     // the store entry: the whole tree primed through the depot's own
     // `put`, the store's own copies marked where it matters (root +
@@ -770,18 +770,18 @@ fn a_whole_deep_store_tree_mounts_from_the_store() {
                 &[
                     (
                         "rut.jsonc".to_string(),
-                        manifest("util", "mod.rut", "").into_bytes(),
+                        manifest("util", "index.rut", "").into_bytes(),
                     ),
                     (
-                        "src/mod.rut".to_string(),
+                        "src/index.rut".to_string(),
                         format!("// mounted from the store\n{DEEP_ROOT}").into_bytes(),
                     ),
                     (
-                        "src/layout/mod.rut".to_string(),
+                        "src/layout/index.rut".to_string(),
                         DEEP_LAYOUT.as_bytes().to_vec(),
                     ),
                     (
-                        "src/layout/grid/mod.rut".to_string(),
+                        "src/layout/grid/index.rut".to_string(),
                         format!("// mounted from the store\n{DEEP_GRID}").into_bytes(),
                     ),
                 ],
@@ -809,7 +809,7 @@ fn a_whole_deep_store_tree_mounts_from_the_store() {
     );
     let grid = util
         .children()
-        .remove("layout/grid")
+        .remove("layout/grid/index.rut")
         .expect("the grandchild mounted");
     assert!(
         grid.text.starts_with("// mounted from the store"),
@@ -841,14 +841,14 @@ fn sync_wrapper_records_url_dep_miss() {
         "rut.jsonc",
         &manifest(
             "app",
-            "mod.rut",
+            "index.rut",
             &format!(r#", "deps": {{"util": {{"url": "{url}"}}}}"#),
         ),
     );
     write(
         &app,
-        "src/mod.rut",
-        "offer fn go() -> i64 {\n    return 1;\n}\n",
+        "src/index.rut",
+        "offer function go() -> i64 {\n    return 1;\n}\n",
     );
 
     // the lock pins the url (install's ledger); the depot is empty
@@ -887,14 +887,14 @@ fn pack_url_dep_rode_along_and_deterministic() {
         "rut.jsonc",
         &manifest(
             "app",
-            "mod.rut",
+            "index.rut",
             &format!(r#", "deps": {{"util": {{"url": "{url}"}}}}"#),
         ),
     );
     write(
         &app,
-        "src/mod.rut",
-        "use util::{twice};\n\noffer fn go() -> i64 {\n    return twice(21);\n}\n",
+        "src/index.rut",
+        "import { twice } from \"util\";\n\noffer function go() -> i64 {\n    return twice(21);\n}\n",
     );
 
     let mut map = BTreeMap::new();
@@ -918,10 +918,10 @@ fn pack_url_dep_rode_along_and_deterministic() {
         .map(|(n, _)| n)
         .collect();
     assert!(
-        names.contains(&format!("{}/src/mod.rut", dep_dir(&names, "util"))),
+        names.contains(&format!("{}/src/index.rut", dep_dir(&names, "util"))),
         "{names:?}"
     );
-    assert!(names.contains(&"src/mod.rut".to_string()), "{names:?}");
+    assert!(names.contains(&"src/index.rut".to_string()), "{names:?}");
     let out_manifest = rut_driver::bundle::read_srczip(&packed)
         .unwrap()
         .into_iter()
@@ -966,14 +966,14 @@ fn the_origin_rides_from_the_seam_through_the_yield() {
         "rut.jsonc",
         &manifest(
             "app",
-            "mod.rut",
+            "index.rut",
             &format!(r#", "deps": {{"util": {{"url": "{url}"}}}}"#),
         ),
     );
     write(
         &app,
-        "src/mod.rut",
-        "use util::{twice};\noffer fn go() -> i64 {\n    return twice(21);\n}\n",
+        "src/index.rut",
+        "import { twice } from \"util\";\noffer function go() -> i64 {\n    return twice(21);\n}\n",
     );
 
     // the store: primed through the depot's own `put` — exactly the
@@ -990,9 +990,9 @@ fn the_origin_rides_from_the_seam_through_the_yield() {
                 &[
                     (
                         "rut.jsonc".to_string(),
-                        manifest("util", "mod.rut", "").into_bytes(),
+                        manifest("util", "index.rut", "").into_bytes(),
                     ),
-                    ("src/mod.rut".to_string(), UTIL_BODY.as_bytes().to_vec()),
+                    ("src/index.rut".to_string(), UTIL_BODY.as_bytes().to_vec()),
                 ],
             )
             .expect("prime the store");
@@ -1059,14 +1059,14 @@ fn an_unpinned_url_row_records_no_pin_and_never_reads_the_depot() {
         "rut.jsonc",
         &manifest(
             "app",
-            "mod.rut",
+            "index.rut",
             &format!(r#", "deps": {{"util": {{"url": "{url}"}}}}"#),
         ),
     );
     write(
         &app,
-        "src/mod.rut",
-        "offer fn go() -> i64 {\n    return 1;\n}\n",
+        "src/index.rut",
+        "offer function go() -> i64 {\n    return 1;\n}\n",
     );
 
     let (_, missing) = load_packed(&app, &Table::new().depot())
@@ -1110,14 +1110,14 @@ fn a_lock_pin_mismatch_names_both_hashes() {
         "rut.jsonc",
         &manifest(
             "app",
-            "mod.rut",
+            "index.rut",
             &format!(r#", "deps": {{"util": {{"url": "{url}"}}}}"#),
         ),
     );
     write(
         &app,
-        "src/mod.rut",
-        "offer fn go() -> i64 {\n    return 1;\n}\n",
+        "src/index.rut",
+        "offer function go() -> i64 {\n    return 1;\n}\n",
     );
 
     let mut table = BTreeMap::new();
@@ -1153,11 +1153,11 @@ fn a_malformed_lock_refuses_loudly_naming_the_file() {
     // plus the path-targeted value law (the manifest's shapes)
     let root = leaf_world("badlock", "util", UTIL_BODY);
     let app = root.join("app");
-    write(&app, "rut.jsonc", &manifest("app", "mod.rut", ""));
+    write(&app, "rut.jsonc", &manifest("app", "index.rut", ""));
     write(
         &app,
-        "src/mod.rut",
-        "offer fn go() -> i64 {\n    return 1;\n}\n",
+        "src/index.rut",
+        "offer function go() -> i64 {\n    return 1;\n}\n",
     );
     write(
         &app,
@@ -1188,14 +1188,14 @@ fn the_computed_pins_validate_through_the_served_lock() {
         "rut.jsonc",
         &manifest(
             "app",
-            "mod.rut",
+            "index.rut",
             &format!(r#", "deps": {{"util": {{"url": "{url}"}}}}"#),
         ),
     );
     write(
         &app,
-        "src/mod.rut",
-        "use util::{twice};\n\noffer fn go() -> i64 {\n    return twice(21);\n}\n",
+        "src/index.rut",
+        "import { twice } from \"util\";\n\noffer function go() -> i64 {\n    return twice(21);\n}\n",
     );
 
     let mut map = BTreeMap::new();

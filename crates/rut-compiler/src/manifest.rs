@@ -23,7 +23,7 @@
 //!
 //! Strict keys are exactly `name`, `version`, `registry`, `deps`,
 //! `dev-deps`, `style`, `builtin` — there is one package kind and one
-//! root: the body is `src/mod.rut` beside the manifest (the package's
+//! root: the body is `src/index.rut` beside the manifest (the package's
 //! root module), its `mod` declarations stage the child tree, and a
 //! `host fn` row rides any package's module tree. The retired
 //! `type`/`entry` keys refuse loudly at the grammar (rut-driver's

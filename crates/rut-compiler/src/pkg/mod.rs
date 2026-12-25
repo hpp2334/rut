@@ -35,8 +35,8 @@ pub(crate) const ENGINE_SCOPE_MSG: &str =
     "`builtin` is the engine's registration scope — only the engine's own tree registers host rows under it";
 
 // the records a package compile reads — born with their producer, in
-// the graph: the use index the walk's `resolve_uses` answered and the
-// bound dependencies beside it
+// the graph: the import index the walk's `resolve_imports` answered
+// and the bound dependencies beside it
 pub(crate) use crate::graph::BoundDep;
 
 pub(crate) use pipeline::compile;

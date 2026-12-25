@@ -41,13 +41,13 @@ fn pkg_manifest(name: &str) -> String {
     format!(r#"{{"name": "{name}"}}"#)
 }
 
-/// A host-row pkg world: one `src/mod.rut`, one manifest. Returns the
+/// A host-row pkg world: one `src/index.rut`, one manifest. Returns the
 /// pkg dir.
 fn pkg_world(tag: &str, name: &str, decls: &str) -> (rut_testkit::Scratch, PathBuf) {
     let root = scratch(tag);
     let dir = root.join(name);
     write(&dir, "rut.jsonc", &pkg_manifest(name));
-    write(&dir, "src/mod.rut", decls);
+    write(&dir, "src/index.rut", decls);
     (root, dir)
 }
 
@@ -63,7 +63,7 @@ fn host_row_pkg_packs_and_loads_back() {
     let (_base, dir) = pkg_world(
         "roundtrip",
         "logger",
-        "pub host fn make_logger(tag: str) -> opaque;\npub host fn log(line: str);\n",
+        "export host function make_logger(tag: str) -> opaque;\nexport host function log(line: str);\n",
     );
 
     // pack: the manifest + the root module under `src/` — the one
@@ -73,7 +73,7 @@ fn host_row_pkg_packs_and_loads_back() {
     let names: Vec<String> = entries.iter().map(|(n, _)| n.clone()).collect();
     assert_eq!(
         names,
-        vec!["rut.jsonc".to_string(), "src/mod.rut".to_string()],
+        vec!["rut.jsonc".to_string(), "src/index.rut".to_string()],
         "a source zip is its manifest + its root module: {names:?}"
     );
     // the riding manifest is the directory's own (no wire rows exist)
@@ -109,7 +109,11 @@ fn consumer_compiles_against_a_host_row_source_zip_url_dep() {
     // the url lane: pin law at the door, the dep's rows deriving from
     // its own source, and a consumer program compiling `use` against
     // them — the CDN-consumer shape end to end
-    let (_base, dir) = pkg_world("urllane", "logger", "pub host fn log(line: str);\n");
+    let (_base, dir) = pkg_world(
+        "urllane",
+        "logger",
+        "export host function log(line: str);\n",
+    );
     let bytes = pack_zip(&dir, &empty()).expect("pack");
     let url = "https://cdn.test/std-v2/dist/std/logger.zip";
 
@@ -122,8 +126,8 @@ fn consumer_compiles_against_a_host_row_source_zip_url_dep() {
     );
     write(
         &app,
-        "src/mod.rut",
-        "use logger::{log};\n\noffer fn main() -> nil {\n    log(\"hello from the CDN surface\");\n}\n",
+        "src/index.rut",
+        "import { log } from \"logger\";\n\noffer function main() -> nil {\n    log(\"hello from the CDN surface\");\n}\n",
     );
 
     let mut table = BTreeMap::new();
@@ -166,8 +170,8 @@ fn shim_tree_pkg(tag: &str, name: &str) -> (rut_testkit::Scratch, PathBuf) {
     write(&dir, "rut.jsonc", &toml);
     write(
         &dir,
-        "src/mod.rut",
-        &std::fs::read_to_string(tree.join("src").join("mod.rut")).unwrap(),
+        "src/index.rut",
+        &std::fs::read_to_string(tree.join("src").join("index.rut")).unwrap(),
     );
     (root, dir)
 }
@@ -181,7 +185,7 @@ fn the_real_tree_pkgs_pack_and_load() {
         let names: Vec<String> = entries.iter().map(|(n, _)| n.clone()).collect();
         assert_eq!(
             names,
-            vec!["rut.jsonc".to_string(), "src/mod.rut".to_string()],
+            vec!["rut.jsonc".to_string(), "src/index.rut".to_string()],
             "rut/{name}: the root module rides under src/: {names:?}"
         );
         let session =
@@ -196,7 +200,11 @@ fn the_real_tree_pkgs_pack_and_load() {
 
 #[test]
 fn host_pack_is_deterministic() {
-    let (_base, dir) = pkg_world("determinism", "h", "pub host fn f(x: i32) -> i32;\n");
+    let (_base, dir) = pkg_world(
+        "determinism",
+        "h",
+        "export host function f(x: i32) -> i32;\n",
+    );
     let a = pack_zip(&dir, &empty()).expect("pack a");
     let b = pack_zip(&dir, &empty()).expect("pack b");
     assert_eq!(a, b, "same pkg dir ⇒ byte-identical source zip");
@@ -204,7 +212,7 @@ fn host_pack_is_deterministic() {
 
 #[test]
 fn the_retired_manifest_pin_refuses() {
-    let (_base, dir) = pkg_world("pins", "logger", "pub host fn log(line: str);\n");
+    let (_base, dir) = pkg_world("pins", "logger", "export host function log(line: str);\n");
     let bytes = pack_zip(&dir, &empty()).expect("pack");
     let url = "https://cdn.test/std-v2/dist/std/logger.zip";
 
@@ -220,7 +228,7 @@ fn the_retired_manifest_pin_refuses() {
             r#"{{"name": "app", "deps": {{"logger": {{"url": "{url}", "sha256": "{wrong}"}}}}}}"#
         ),
     );
-    write(&app, "src/mod.rut", "offer fn main() -> nil {}\n");
+    write(&app, "src/index.rut", "offer function main() -> nil {}\n");
     let mut table = BTreeMap::new();
     table.insert(url.to_string(), bytes.clone());
     let err = load(&app, &common::Table::from(table).depot())
@@ -235,7 +243,7 @@ fn a_url_source_zip_is_a_leaf_no_fetch_walk() {
     // the leaf law: mounting a source zip fetches THAT ZIP and nothing
     // else — url deps are leaves, there is no closure beyond them to
     // walk (a path dep beside it mounts from the tree)
-    let (_base, dir) = pkg_world("leaf", "logger", "pub host fn log(line: str);\n");
+    let (_base, dir) = pkg_world("leaf", "logger", "export host function log(line: str);\n");
     let bytes = pack_zip(&dir, &empty()).expect("pack");
     let url = "https://cdn.test/std-v2/dist/std/logger.zip";
 
@@ -248,7 +256,7 @@ fn a_url_source_zip_is_a_leaf_no_fetch_walk() {
             r#"{{"name": "app", "deps": {{"gen": {{"path": "../gen"}}, "logger": {{"url": "{url}"}}}}}}"#
         ),
     );
-    write(&app, "src/mod.rut", "offer fn main() -> nil {}\n");
+    write(&app, "src/index.rut", "offer function main() -> nil {}\n");
     // the path dep needs its dir to exist (never fetched — only the
     // url row goes through the fetcher)
     let gen = root_dir.join("gen");
@@ -256,8 +264,8 @@ fn a_url_source_zip_is_a_leaf_no_fetch_walk() {
     write(&gen, "rut.jsonc", r#"{"name": "gen"}"#);
     write(
         &gen,
-        "src/mod.rut",
-        "pub struct Box<T> {\n    items: [T];\n}\n",
+        "src/index.rut",
+        "export struct Box<T> {\n    items: [T];\n}\n",
     );
 
     let mut table = BTreeMap::new();
@@ -282,7 +290,7 @@ fn std_then_a_host_row_source_zip_consumer_runs_the_pattern() {
     // the embedder story end to end: the std mount (core auto-rides, a
     // std pkg offered), then a consumer that names BOTH the ambient
     // core rows and a CDN-fetched host surface compiles + links
-    let (_base, dir) = pkg_world("embed", "logger", "pub host fn log(line: str);\n");
+    let (_base, dir) = pkg_world("embed", "logger", "export host function log(line: str);\n");
     let bytes = pack_zip(&dir, &empty()).expect("pack");
     let url = "https://cdn.test/std-v2/dist/std/logger.zip";
     let embed_base = scratch("embed");
@@ -294,8 +302,8 @@ fn std_then_a_host_row_source_zip_consumer_runs_the_pattern() {
     );
     write(
         &app,
-        "src/mod.rut",
-        "use logger::{log};\n\noffer fn main() -> i32 {\n    log(\"hi\");\n    return 7;\n}\n",
+        "src/index.rut",
+        "import { log } from \"logger\";\n\noffer function main() -> i32 {\n    log(\"hi\");\n    return 7;\n}\n",
     );
     let mut table = BTreeMap::new();
     table.insert(url.to_string(), bytes);

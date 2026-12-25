@@ -14,7 +14,7 @@ pub const MANIFEST_NAME: &str = "rut.jsonc";
 /// Every package's root module file — under the package's `src/`
 /// shell. Children mount beside the root file, so the whole module
 /// tree lives under `src/`.
-pub const ROOT_MODULE: &str = "src/mod.rut";
+pub const ROOT_MODULE: &str = "src/index.rut";
 
 /// Entry-key normalization: `./x.rut` → `x.rut`; anything reaching
 /// outside the source-zip root is refused (entries are zip-relative).

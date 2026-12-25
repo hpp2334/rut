@@ -25,7 +25,7 @@ pub enum Linkage {
     /// under the package-name scope
     Host,
     /// `intrinsic` — the engine implements the declaration (legal only
-    /// in the engine package; it keeps the spelled `pub`/private dial)
+    /// in the engine package; it keeps the spelled `export`/private dial)
     Intrinsic,
 }
 
@@ -79,7 +79,7 @@ impl StructNode {
     }
 }
 
-/// `interface Name<..> { fn sig(..) -> T; .. }` — signatures only;
+/// `interface Name<..> { function sig(..) -> T; .. }` — signatures only;
 /// a type conforms by naming the interface on its own head.
 #[derive(Clone, Debug)]
 pub struct InterfaceNode {
@@ -115,16 +115,17 @@ pub struct ModifierNode {
 }
 
 impl ModifierNode {
-    /// the `pub(..)` visibility this modifier spells, if any
+    /// the spelled visibility this modifier carries, if any — both
+    /// the item dial (`export(..)`) and the member dial (`public(..)`)
     pub fn vis(&self) -> Option<Vis> {
         match self.kind {
-            ModKind::Pub(v) => Some(v),
+            ModKind::Export(v) | ModKind::Public(v) => Some(v),
             _ => None,
         }
     }
 }
 
-/// the spelled item visibility — `Vis::Self_` (module-private) when
+/// the spelled item visibility — `Vis::Self_` (file-private) when
 /// unannotated; the item accessors' shared derivation
 pub fn item_vis(modifiers: &[ModifierNode]) -> Vis {
     modifiers
@@ -138,14 +139,21 @@ pub fn item_is_async(modifiers: &[ModifierNode]) -> bool {
     modifiers.iter().any(|m| matches!(m.kind, ModKind::Async))
 }
 
-/// the item modifier set. Member kinds (`static`/`const`/`marker`)
-/// land on the decls inside type bodies; the item kinds
-/// (`offer`/`host`/`intrinsic`) belong to the module-level item decls
-/// and land with them.
+/// the item modifier set. The visibility dials are two: `Export`
+/// rides ROOT items only (`export`, `export(pkg)`); `Public` rides
+/// struct members only (`public`, `public(pkg)`) — the member dial.
+/// The other member kinds (`static`/`const`/`marker`) land on the
+/// decls inside type bodies; the item kinds (`offer`/`host`/
+/// `intrinsic`) belong to the module-level item decls and land with
+/// them.
 #[derive(Clone, Debug)]
 pub enum ModKind {
-    /// `pub`, `pub(super)`, `pub(pkg)` — the span covers the parens
-    Pub(Vis),
+    /// `export`, `export(pkg)` — the ROOT item's visibility spelling
+    /// (the span covers the parens)
+    Export(Vis),
+    /// `public`, `public(pkg)` — the struct MEMBER's visibility
+    /// spelling (the span covers the parens)
+    Public(Vis),
     /// `async`
     Async,
     /// `static`
@@ -156,7 +164,7 @@ pub enum ModKind {
     /// `Name` carries the WORD's own token span (the source door:
     /// `Doc::text(word.span)` reads the marker's spelling)
     Marker(Name),
-    /// `offer fn` — the host-callable declaration surface
+    /// `offer function` — the host-callable declaration surface
     Offer,
     /// `host` — the native linkage (the embedding host package)
     Host,
@@ -164,7 +172,7 @@ pub enum ModKind {
     Intrinsic,
 }
 
-/// struct field: `pub(..)`? `static`? name: ty (= init)?
+/// struct field: `public(..)`? `static`? name: ty (= init)?
 #[derive(Clone, Debug)]
 pub struct FieldDeclNode {
     pub span: Span,
@@ -178,10 +186,11 @@ pub struct FieldDeclNode {
 }
 
 impl FieldDeclNode {
-    /// the spelled member visibility, if any
+    /// the spelled member visibility, if any — the member dial
+    /// (`public`/`public(pkg)`) only
     pub fn vis(&self) -> Option<Vis> {
         self.modifiers.iter().find_map(|m| match m.kind {
-            ModKind::Pub(v) => Some(v),
+            ModKind::Public(v) => Some(v),
             _ => None,
         })
     }
@@ -199,11 +208,11 @@ impl FieldDeclNode {
     }
 }
 
-/// `pub(..)`? `[marker]`? `async`? fn name<..>(self, ..) -> T { .. }`
+/// `public(..)`? `[marker]`? `async`? function name<..>(self, ..) -> T { .. }`
 #[derive(Clone, Debug)]
 pub struct MethodDeclNode {
     /// starts at the member's FIRST token — the leading modifier when
-    /// one is spelled, `fn` otherwise
+    /// one is spelled, `function` otherwise
     pub span: Span,
     /// the modifier chain in source order — `vis()`/`is_async()`/
     /// `marker()` derive from it
@@ -220,10 +229,11 @@ pub struct MethodDeclNode {
 }
 
 impl MethodDeclNode {
-    /// the spelled member visibility, if any
+    /// the spelled member visibility, if any — the member dial
+    /// (`public`/`public(pkg)`) only
     pub fn vis(&self) -> Option<Vis> {
         self.modifiers.iter().find_map(|m| match m.kind {
-            ModKind::Pub(v) => Some(v),
+            ModKind::Public(v) => Some(v),
             _ => None,
         })
     }

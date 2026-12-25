@@ -323,7 +323,7 @@ impl<'a, 'b, 'r> FnCompiler<'a, 'b, 'r> {
 
     /// `Self` leaves (this interface's object type) become the carried
     /// concrete; everything else passes through. The leaf may spell a
-    /// FOREIGN table's row (a used interface's descriptor rides its
+    /// FOREIGN table's row (an imported interface's descriptor rides its
     /// exporter's ids), so the match bridges by the row's base name —
     /// the same bridge the dispatch law uses for carried descriptors.
     fn respell_self(&mut self, t: TypeId, iface_id: u32, concrete: TypeId) -> TypeId {

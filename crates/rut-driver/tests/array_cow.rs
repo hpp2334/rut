@@ -54,7 +54,7 @@ fn run_main_peak(src: &str) -> (i32, u64) {
 #[test]
 fn str_join_over_a_slice() {
     let src = r#"
-offer fn main() -> i32 {
+offer function main() -> i32 {
     let v: [str] = ["a", "b", "c"];
     let w = v.slice(0, 2);
     if (str::join(w) != "ab") { return -1; }
@@ -70,7 +70,7 @@ offer fn main() -> i32 {
 #[test]
 fn opt_slice_set_is_independent() {
     let src = r#"
-offer fn main() -> i32 {
+offer function main() -> i32 {
     let a: [?i32] = [1, nil, 3];
     let w = a.slice(0, 3);
     w[1] = 7;
@@ -88,7 +88,7 @@ offer fn main() -> i32 {
 #[test]
 fn bytes_from_is_a_share_the_array_pays_for() {
     let src = r#"
-offer fn main() -> i32 {
+offer function main() -> i32 {
     let a: [u8] = [1, 2, 3];
     let b = bytes::from(a);
     a.push(4);
@@ -120,7 +120,10 @@ fn vm_with_catch_write(src: &str, heap_limit_bytes: u64) -> rut_vm::interp::Vm {
         }
     );
     let program = rut_driver::Bundle::builder()
-        .pkg(rut_driver::Pkg::builder("probe", "pub host fn catch_write() -> i64;\n").build())
+        .pkg(
+            rut_driver::Pkg::builder("probe", "export host function catch_write() -> i64;\n")
+                .build(),
+        )
         .pkg(
             rut_driver::Pkg::builder("app", src)
                 .manifest(rut_driver::Manifest::lib("app", &["probe"]))
@@ -154,9 +157,9 @@ fn vm_with_catch_write(src: &str, heap_limit_bytes: u64) -> rut_vm::interp::Vm {
 #[test]
 fn a_failed_array_growth_leaves_the_visible_arrays_intact_and_the_heap_at_baseline() {
     let src = r#"
-use probe::{ catch_write };
+import { catch_write } from "probe";
 
-offer fn attempt_write() -> i64 {
+offer function attempt_write() -> i64 {
     let v: [u8] = [];
     let i = 0;
     while (i < 200000) {
@@ -166,7 +169,7 @@ offer fn attempt_write() -> i64 {
     return v.len() as i64;
 }
 
-offer fn main() -> i64 {
+offer function main() -> i64 {
     let a: [i32] = [1, 2, 3, 4];
     let w = a.slice(1, 3);
     let got = catch_write();
@@ -197,7 +200,7 @@ offer fn main() -> i64 {
 #[test]
 fn slices_are_o1_until_a_write() {
     let control = r#"
-offer fn main() -> i32 {
+offer function main() -> i32 {
     let v: [u8] = [0u8; 1048576];
     if (v.len() != 1048576) { return -1; }
     return 0;
@@ -207,7 +210,7 @@ offer fn main() -> i32 {
     assert_eq!(control_answer, 0);
 
     let slicing = r#"
-offer fn main() -> i32 {
+offer function main() -> i32 {
     let v: [u8] = [0u8; 1048576];
     let parts: [[u8]] = [];
     for (let i = 0; i < 64; i += 1) {
@@ -226,7 +229,7 @@ offer fn main() -> i32 {
     );
 
     let writing = r#"
-offer fn main() -> i32 {
+offer function main() -> i32 {
     let v: [u8] = [0u8; 1048576];
     let parts: [[u8]] = [];
     for (let i = 0; i < 64; i += 1) {

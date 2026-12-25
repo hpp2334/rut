@@ -13,8 +13,8 @@ mod type_alias;
 pub use const_decl::ModuleConstNode;
 pub use enum_decl::{EnumMemberNode, EnumNode, MemberRef};
 pub use func::{FnNode, ParamNode, ParamRef, SelfParamNode};
-pub use import::UseNode;
-pub use module_decl::{ModDeclNode, ModuleNode};
+pub use import::{ImportClause, ImportName, ImportNode, Specifier};
+pub use module_decl::ModuleNode;
 pub use record::{
     item_is_async, item_linkage, item_vis, FieldDeclNode, FieldRef, InterfaceNode, Linkage,
     MethodDeclNode, MethodRef, ModKind, ModifierNode, PrimitiveNode, StructNode,
@@ -30,8 +30,7 @@ use crate::lexer::span::Span;
 #[derive(Clone, Copy, Debug)]
 pub enum ItemRef {
     Module(Handle<ModuleNode>),
-    ModDecl(Handle<ModDeclNode>),
-    Use(Handle<UseNode>),
+    Import(Handle<ImportNode>),
     Alias(Handle<AliasNode>),
     ModuleConst(Handle<ModuleConstNode>),
     Enum(Handle<EnumNode>),
@@ -48,8 +47,7 @@ impl ItemRef {
             self,
             ctx,
             ItemRef::Module,
-            ItemRef::ModDecl,
-            ItemRef::Use,
+            ItemRef::Import,
             ItemRef::Alias,
             ItemRef::ModuleConst,
             ItemRef::Enum,
@@ -70,15 +68,9 @@ impl ItemRef {
             _ => None,
         }
     }
-    pub fn as_mod_decl(self) -> Option<Handle<ModDeclNode>> {
+    pub fn as_import(self) -> Option<Handle<ImportNode>> {
         match self {
-            ItemRef::ModDecl(h) => Some(h),
-            _ => None,
-        }
-    }
-    pub fn as_use(self) -> Option<Handle<UseNode>> {
-        match self {
-            ItemRef::Use(h) => Some(h),
+            ItemRef::Import(h) => Some(h),
             _ => None,
         }
     }
@@ -129,8 +121,7 @@ impl ItemRef {
         crate::slot_any!(
             self,
             ItemRef::Module,
-            ItemRef::ModDecl,
-            ItemRef::Use,
+            ItemRef::Import,
             ItemRef::Alias,
             ItemRef::ModuleConst,
             ItemRef::Enum,
@@ -143,17 +134,16 @@ impl ItemRef {
     }
 }
 
-/// module-item visibility — `pub` scopes
+/// module-item visibility — the three flat tiers
+/// (`export`/`public` spellings; members keep the member dial)
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Vis {
-    /// `pub` — usable from anywhere
+    /// `export` (an item) / `public` (a member) — crosses packages
     Pub,
-    /// `pub(super)` — the parent module's subtree
-    Super,
-    /// `pub(pkg)` — package-wide, no further
+    /// `export(pkg)` / `public(pkg)` — package-wide, no further
     Pkg,
-    /// unannotated module items **and members** — module-private
-    /// (the default; the `pub(self)` spelling is gone)
+    /// unannotated module items **and members** — file-private
+    /// (the default)
     Self_,
 }
 

@@ -1,10 +1,10 @@
 //! Package identity and file identity — the world facts the
-//! use-graph gates read. [`matches_pkg`] decides which world files
+//! import-graph gates read. [`matches_pkg`] decides which world files
 //! speak for a package name (the FLAT sweeps' question — never a
 //! mod-tree lookup's, which keys on the stamp); the file-identity key
 //! the store maps origins through lives with the store itself
 //! (`world::file_key`); [`import_map`] is the document's imported
-//! (name, pkg) set (the
+//! (name, specifier) set (the
 //! auto-import tier's dedup and typeDefinition's computed-head gate —
 //! the file-scope lanes answer through the file scope instead).
 
@@ -40,8 +40,8 @@ pub fn matches_pkg(f: &File, pkg: &str) -> bool {
 /// gate: only a file of the ASKING file's own package answers a let.
 /// The `Option<String>` stamp comparison: an unowned asking file keeps
 /// only unowned rows. THE SURVIVING CROSSING the compiler itself
-/// spells: the CORE package's declared `pub const` is its import-gated
-/// surface (`use builtin::math::{ PI }` — law 3). Probed live under
+/// spells: the CORE package's declared `public const` is its import-gated
+/// surface (`import { PI } from "builtin"` — law 3). Probed live under
 /// the store guard: an ordinary pkg's module const import errors
 /// naming the law above.
 pub fn same_pkg(asking: Option<&str>, f: &File) -> bool {
@@ -49,17 +49,17 @@ pub fn same_pkg(asking: Option<&str>, f: &File) -> bool {
         || f.stamp.module.as_deref() == asking
 }
 
-/// the document's import map: imported name id -> its `use` pkg — the
-/// (name, pkg) set shape the auto-import tier dedups against (and
-/// typeDefinition's computed-head gate restricts by; the bare/type
-/// tiers offer through the file scope's own resolve,
-/// `use_bound_scope`). A `use` names its leaves: every entry is an
-/// explicit leaf beside the head it rode, and an already-imported
-/// name is imported. The keys are the leaves' interner ids (the ids
-/// compare — the same spelling in any file is one id).
+/// the document's import map: imported name id -> its edge's
+/// SPECIFIER — the (name, specifier) set shape the auto-import tier
+/// dedups against (and typeDefinition's computed-head gate restricts
+/// by; the bare/type tiers offer through the file scope's own resolve,
+/// `import_bound_scope`). An import names its locally-bound rows:
+/// every entry is an explicit row beside the edge it rode, and an
+/// already-imported name is imported. The keys are the rows' interner
+/// ids (the ids compare — the same spelling in any file is one id).
 pub(crate) fn import_map(doc: &File) -> HashMap<rut_ast::IdentId, String> {
-    doc.uses()
+    doc.imports()
         .into_iter()
-        .map(|u| (u.ident(), u.pkg().to_string()))
+        .map(|u| (u.ident(), u.spec().to_string()))
         .collect()
 }

@@ -46,11 +46,11 @@ and `str::join(parts: [str]) -> str`.
 `intrinsic primitive` items — the declared member sets on `intrinsic
 primitive str` / `intrinsic primitive bytes`, ambient by kind (no
 `use`). The text↔octet
-conversions are the **gated codec fns** — `encode_utf8(s) -> bytes`,
+conversions are the **gated codec functions** — `encode_utf8(s) -> bytes`,
 `decode_utf8(b) -> (?str, ?str)` (strict: success `(str, nil)`,
 failure `(nil, "invalid UTF-8 at octet {i}")`), `decode_utf8_lossy(b)
 -> str` (U+FFFD substitution) — resolving only through
-`use builtin::{ .. }`.
+`import { .. } from "builtin"`.
 
 `bytes` indexes and iterates like a sequence: `b[i]` is the octet
 (`u8`) and `for (x of b)` walks the octets. `b.slice(from, to)` mints
@@ -117,7 +117,7 @@ for (const (k, v) of ages) {  // the element is the pair (K, V)
 
 ## One regime: primitives by value, everything else shared
 
-Primitives (`u8..u64`, `i8..i64`, `f32`/`f64`, `bool`) and `fn` values
+Primitives (`u8..u64`, `i8..i64`, `f32`/`f64`, `bool`) and `function` values
 copy on assignment, passing, and return — plain slot moves. **Every
 other type is a refcounted heap cell handle**: assignment shares, and
 mutation through any alias is visible through all of them — struct
@@ -149,7 +149,7 @@ field access `.0`, `.1`, .., destructuring:
 
 ```rut
 let (lo, hi) = bounds;
-fn checked_add(self, y: u8) -> (u8, bool);
+function checked_add(self, y: u8) -> (u8, bool);
 ```
 
 **`(?T, err)` — concretely `(value, ok)` / `(T, str)` — is the answer

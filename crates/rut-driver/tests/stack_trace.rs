@@ -114,21 +114,21 @@ fn pad(n: usize) -> String {
 /// The three-deep chain, each body padded past the inline budget.
 /// Line numbers are load-bearing (pinned below).
 fn chain_src() -> String {
-    let mut s = String::from("use builtin::{ StackTrace };\n"); // line 1
-    s.push_str("fn c_big() -> str {\n"); // line 2
+    let mut s = String::from("import { StackTrace } from \"builtin\";\n"); // line 1
+    s.push_str("function c_big() -> str {\n"); // line 2
     s.push_str(&pad(25)); // lines 3..27
     s.push_str("    let t = StackTrace::capture();\n"); // line 28, col 13
     s.push_str("    return t.render();\n");
     s.push_str("}\n"); // line 30
-    s.push_str("fn b_big() -> str {\n"); // line 31
+    s.push_str("function b_big() -> str {\n"); // line 31
     s.push_str(&pad(25));
     s.push_str("    return c_big();\n"); // line 57, col 12
     s.push_str("}\n");
-    s.push_str("fn a_big() -> str {\n");
+    s.push_str("function a_big() -> str {\n");
     s.push_str(&pad(25));
     s.push_str("    return b_big();\n"); // line 85, col 12
     s.push_str("}\n");
-    s.push_str("offer fn main() -> str {\n    return a_big();\n}\n"); // call at line 88, col 12
+    s.push_str("offer function main() -> str {\n    return a_big();\n}\n"); // call at line 88, col 12
     s
 }
 
@@ -138,7 +138,7 @@ fn capture_lowers_to_the_engine_row() {
         .bundle(
             rut_driver::BundleBuilder::module(
                 "test",
-                "use builtin::{ StackTrace };\nfn go() -> i32 {\n    let t = StackTrace::capture();\n    return t.len();\n}\noffer fn main() -> i32 {\n    return go();\n}\n",
+                "import { StackTrace } from \"builtin\";\nfunction go() -> i32 {\n    let t = StackTrace::capture();\n    return t.len();\n}\noffer function main() -> i32 {\n    return go();\n}\n",
             )
             .build(),
         )
@@ -186,7 +186,8 @@ fn frame_names_order_and_depth_are_exact() {
     // a_big -> b_big -> c_big captures: [c_big, b_big, a_big, main],
     // names EXACT, depth exact — innermost first
     let full = {
-        let mut s2 = String::from("use builtin::{ StackTrace };\nfn c_big() -> i32 {\n");
+        let mut s2 =
+            String::from("import { StackTrace } from \"builtin\";\nfunction c_big() -> i32 {\n");
         s2.push_str(&pad(25));
         s2.push_str("    let t = StackTrace::capture();\n");
         s2.push_str("    if (t.len() != 4) { return 10; }\n"); // c,b,a,main
@@ -196,15 +197,15 @@ fn frame_names_order_and_depth_are_exact() {
         s2.push_str("    if (t.name(3) != \"main\") { return 14; }\n");
         s2.push_str("    return 7;\n");
         s2.push_str("}\n");
-        s2.push_str("fn b_big() -> i32 {\n");
+        s2.push_str("function b_big() -> i32 {\n");
         s2.push_str(&pad(25));
         s2.push_str("    return c_big();\n");
         s2.push_str("}\n");
-        s2.push_str("fn a_big() -> i32 {\n");
+        s2.push_str("function a_big() -> i32 {\n");
         s2.push_str(&pad(25));
         s2.push_str("    return b_big();\n");
         s2.push_str("}\n");
-        s2.push_str("offer fn main() -> i32 {\n");
+        s2.push_str("offer function main() -> i32 {\n");
         s2.push_str("    return a_big();\n");
         s2.push_str("}\n");
         s2
@@ -241,8 +242,8 @@ fn members_report_positions_individually() {
     // line(i)/col(i) — the lazy per-index path — agree with render()'s
     // positions: frame 0 = the capture site, frame 1 = the call in main
     let main_call_line = 36; // counted: 1 use + 2 sig + 26 pad + 28 capture + 4 ifs + 33 ret + 34 brace + 35 sig + 36 call
-    let mut sum = String::from("use builtin::{ StackTrace };\n"); // line 1
-    sum.push_str("fn c_big() -> i32 {\n"); // line 2
+    let mut sum = String::from("import { StackTrace } from \"builtin\";\n"); // line 1
+    sum.push_str("function c_big() -> i32 {\n"); // line 2
     sum.push_str(&pad(25)); // lines 3..27
     sum.push_str("    let t = StackTrace::capture();\n"); // line 28, col 13
     sum.push_str("    if (t.line(0) != 28) { return 1; }\n");
@@ -253,7 +254,7 @@ fn members_report_positions_individually() {
     sum.push_str("    if (t.col(1) != 12) { return 4; }\n");
     sum.push_str("    return 9;\n");
     sum.push_str("}\n"); // line 30
-    sum.push_str("offer fn main() -> i32 {\n    return c_big();\n}\n"); // call at line 31, col 12
+    sum.push_str("offer function main() -> i32 {\n    return c_big();\n}\n"); // call at line 31, col 12
     assert_eq!(run_main(&sum), 9);
 }
 
@@ -261,7 +262,7 @@ fn members_report_positions_individually() {
 fn out_of_range_index_traps_loud() {
     // `grab` is tiny, so it checker-inlines into main — the trace has one
     // frame (see the inline-law test); the LOUD part is what's pinned:
-    let src = "use builtin::{ StackTrace };\nfn grab() -> i32 {\n    let t = StackTrace::capture();\n    return t.name(5).len();\n}\noffer fn main() -> i32 {\n    return grab();\n}\n";
+    let src = "import { StackTrace } from \"builtin\";\nfunction grab() -> i32 {\n    let t = StackTrace::capture();\n    return t.name(5).len();\n}\noffer function main() -> i32 {\n    return grab();\n}\n";
     let (_flat, mut vm) = compile_vm(src);
     let err = vm.call::<_, i32>("main", ()).unwrap_err();
     assert_eq!(err.kind, rut_vm::TrapKind::IndexOutOfBounds);
@@ -277,7 +278,7 @@ fn out_of_range_index_traps_loud() {
     );
 
     // a negative index is out of range too — the index is a bug, not data
-    let src = "use builtin::{ StackTrace };\nfn grab() -> i32 {\n    let t = StackTrace::capture();\n    return t.line(-1);\n}\noffer fn main() -> i32 {\n    return grab();\n}\n";
+    let src = "import { StackTrace } from \"builtin\";\nfunction grab() -> i32 {\n    let t = StackTrace::capture();\n    return t.line(-1);\n}\noffer function main() -> i32 {\n    return grab();\n}\n";
     let (_flat, mut vm) = compile_vm(src);
     let err = vm.call::<_, i32>("main", ()).unwrap_err();
     assert_eq!(err.kind, rut_vm::TrapKind::IndexOutOfBounds);
@@ -289,8 +290,8 @@ fn prim_and_ref_member_paths_flow() {
     // len/line/col are prims (arithmetic works), name is a str (content
     // compares), the trace itself is a shared cell (passes through a
     // call argument by reference and stays readable on both sides)
-    let src = r#"use builtin::{ StackTrace };
-fn read(t: StackTrace, side: i32) -> i32 {
+    let src = r#"import { StackTrace } from "builtin";
+function read(t: StackTrace, side: i32) -> i32 {
     let p0 = 0;
     let p1 = 1;
     let p2 = 2;
@@ -320,7 +321,7 @@ fn read(t: StackTrace, side: i32) -> i32 {
     if (t.name(0) != "grab") { return 50; }
     return t.col(0) + 100;
 }
-fn grab() -> i32 {
+function grab() -> i32 {
     let p0 = 0;
     let p1 = 1;
     let p2 = 2;
@@ -351,7 +352,7 @@ fn grab() -> i32 {
     let b = read(t, 1);
     return a * 1000 + b;
 }
-offer fn main() -> i32 {
+offer function main() -> i32 {
     return grab();
 }
 "#;
@@ -365,7 +366,7 @@ fn capture_reflects_the_pipelines_frames_the_inline_law() {
     // statements): the capture inside it reports the frame it LANDED in
     // — `main` — with the ORIGINAL capture-site position. The trace is
     // the pipeline's truth, not the source's shape.
-    let src = "use builtin::{ StackTrace };\nfn tiny() -> i32 {\n    let t = StackTrace::capture();\n    if (t.len() != 1) { return 1; }\n    if (t.name(0) != \"main\") { return 2; }\n    if (t.line(0) != 3) { return 3; }\n    if (t.col(0) != 13) { return 4; }\n    return 5;\n}\noffer fn main() -> i32 {\n    return tiny();\n}\n";
+    let src = "import { StackTrace } from \"builtin\";\nfunction tiny() -> i32 {\n    let t = StackTrace::capture();\n    if (t.len() != 1) { return 1; }\n    if (t.name(0) != \"main\") { return 2; }\n    if (t.line(0) != 3) { return 3; }\n    if (t.col(0) != 13) { return 4; }\n    return 5;\n}\noffer function main() -> i32 {\n    return tiny();\n}\n";
     assert_eq!(run_main(src), 5);
 }
 
@@ -373,12 +374,13 @@ fn capture_reflects_the_pipelines_frames_the_inline_law() {
 fn recursion_pads_every_frame() {
     // each recursive activation is a real frame; the padded body keeps
     // the checker inliner out so the count is the source's shape
-    let mut src = String::from("use builtin::{ StackTrace };\nfn down(n: i32) -> i32 {\n");
+    let mut src =
+        String::from("import { StackTrace } from \"builtin\";\nfunction down(n: i32) -> i32 {\n");
     src.push_str(&pad(25));
     src.push_str("    if (n == 0) {\n        let t = StackTrace::capture();\n        return t.len() * 100 + t.name(0).len();\n    }\n");
     src.push_str("    return down(n - 1);\n");
     src.push_str("}\n");
-    src.push_str("offer fn main() -> i32 {\n    return down(2);\n}\n");
+    src.push_str("offer function main() -> i32 {\n    return down(2);\n}\n");
     // frames: down, down, down, main → len 4; name(0) is "down" (4 chars)
     assert_eq!(run_main(&src), 404);
 }
@@ -430,11 +432,12 @@ fn render_degrades_when_stripped() {
 fn discarded_capture_releases_cleanly() {
     // `StackTrace::capture();` as a statement: the minted cell releases
     // (no leak), the run stays green under a tight heap budget
-    let mut src = String::from("use builtin::{ StackTrace };\nfn noiser() -> i32 {\n");
+    let mut src =
+        String::from("import { StackTrace } from \"builtin\";\nfunction noiser() -> i32 {\n");
     src.push_str(&pad(25));
     src.push_str("    StackTrace::capture();\n");
     src.push_str("    return 3;\n");
     src.push_str("}\n");
-    src.push_str("offer fn main() -> i32 {\n    let a = noiser();\n    StackTrace::capture();\n    return a;\n}\n");
+    src.push_str("offer function main() -> i32 {\n    let a = noiser();\n    StackTrace::capture();\n    return a;\n}\n");
     assert_eq!(run_main(&src), 3);
 }

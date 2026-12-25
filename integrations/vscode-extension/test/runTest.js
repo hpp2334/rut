@@ -3,7 +3,6 @@
 // Exports run(); VS Code calls it after activation, exit code reflects the result.
 
 const assert = require('node:assert');
-const crypto = require('node:crypto');
 const fs = require('node:fs');
 const os = require('node:os');
 const { join } = require('node:path');
@@ -12,7 +11,7 @@ const EXT_ID = 'rut.rut-vscode';
 // the symbol fixture the test asserts on (relative to the extension, so
 // the test runs on every machine) — the fixture's own module dir, its
 // entry source is what the symbol assertions read
-const FIXTURE = join(__dirname, 'fixtures', 'symbols', 'src', 'mod.rut');
+const FIXTURE = join(__dirname, 'fixtures', 'symbols', 'src', 'index.rut');
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 async function poll(what, fn, tries = 100, gap = 100) {
@@ -78,7 +77,7 @@ async function run() {
     // 5. diagnostics: a broken document must produce a rut-sourced error
     const broken = await vscode.workspace.openTextDocument({
         language: 'rut',
-        content: 'fn broken(: nil {\n',
+        content: 'function broken(: nil {\n',
     });
     await vscode.window.showTextDocument(broken, { preview: true });
     const diags = await poll('diagnostics', async () => {
@@ -183,7 +182,7 @@ async function renameChecks(log, doc) {
         vscode.commands.executeCommand(
             'vscode.executeDocumentRenameProvider',
             doc.uri,
-            posOf('fn draw', 3),
+            posOf('function draw', 3),
             'paint',
         ),
         /is an interface signature/,
@@ -223,7 +222,6 @@ async function renameChecks(log, doc) {
 //       `use gadgets::Widget;` insert after the last leading `use`.
 async function depWalkChecks(log) {
     const vscode = require('vscode');
-    const REPO = join(__dirname, '..', '..', '..');
     const FIXTURES = join(__dirname, 'fixtures', 'dep-walk');
 
     // the url identity + a fixture pin (the store's meta vouches the
@@ -240,10 +238,10 @@ async function depWalkChecks(log) {
     const ws = join(tmp, 'ws');
     fs.mkdirSync(ws);
     fs.cpSync(join(FIXTURES, 'outside'), join(tmp, 'outside'), { recursive: true });
-    // the app package: root module at the default `src/mod.rut` (the
+    // the app package: root module at the default `src/index.rut` (the
     // entry key is repealed — a bare name carries the default entry)
     fs.mkdirSync(join(ws, 'src'), { recursive: true });
-    fs.copyFileSync(join(FIXTURES, 'workspace', 'src', 'mod.rut'), join(ws, 'src', 'mod.rut'));
+    fs.copyFileSync(join(FIXTURES, 'workspace', 'src', 'index.rut'), join(ws, 'src', 'index.rut'));
     // the manifest carries NO pin (the inline sha256 key is retired);
     // the lock is the pin's only source. The salt comment renders
     // distinct bytes (a LEADING comment — every JSONC parser's first
@@ -296,13 +294,13 @@ async function depWalkChecks(log) {
         // (a) the OUT-OF-FOLDER path dep completes in the `use <name>::` tier
         const gadgetsProbe = await vscode.workspace.openTextDocument({
             language: 'rut',
-            content: 'use gadgets::\nfn main() -> nil {\n}\n',
+            content: 'import {  } from "gadgets";\nfunction main() -> nil {\n}\n',
         });
         await poll('out-of-folder dep completion', async () => {
             const items = await vscode.commands.executeCommand(
                 'vscode.executeCompletionItemProvider',
                 gadgetsProbe.uri,
-                new vscode.Position(0, 13),
+                new vscode.Position(0, 9),
             );
             const labels = items.map((i) => i.label);
             return labels.includes('Widget') && labels.includes('tag') ? labels : null;
@@ -312,7 +310,7 @@ async function depWalkChecks(log) {
         // (b) the cold store: the walk refused the url row — ONE error
         // hint naming `rut install` — and no store-path target exists
         // (the probe name only the fixture store could answer)
-        const depLine = 'use flow::{ Box };';
+        const depLine = 'import { Box } from "flow";';
         const depProbe = await vscode.workspace.openTextDocument({
             language: 'rut',
             content: `${depLine}\nfn main() -> nil {\n}\n`,
@@ -365,8 +363,8 @@ async function depWalkChecks(log) {
         fs.writeFileSync(join(depDir, 'artifact.zip'), Buffer.from('fixture source zip'));
         fs.writeFileSync(join(depDir, 'unpack', 'rut.jsonc'), JSON.stringify({ name: 'flow' }));
         fs.writeFileSync(
-            join(depDir, 'unpack', 'src', 'mod.rut'),
-            'pub struct Box<T> {\n    n: T;\n}\n',
+            join(depDir, 'unpack', 'src', 'index.rut'),
+            'export struct Box<T> {\n    n: T;\n}\n',
         );
         await vscode.commands.executeCommand('rut.reindexDeps');
         const mounted = await poll('store dep mounted (store go-to-def)', async () => {
@@ -379,7 +377,8 @@ async function depWalkChecks(log) {
         // insert after the last leading `use`, sorted after the locals
         const autoProbe = await vscode.workspace.openTextDocument({
             language: 'rut',
-            content: 'use gadgets::{ tag };\nfn main() -> nil {\n    let w = Wi;\n}\n',
+            content:
+                'import { tag } from "gadgets";\nfunction main() -> nil {\n    let w = Wi;\n}\n',
         });
         const imp = await poll('auto-import item', async () => {
             const items = await vscode.commands.executeCommand(
@@ -400,7 +399,7 @@ async function depWalkChecks(log) {
         const edit = imp.additionalTextEdits[0];
         assert.strictEqual(
             edit.newText,
-            '\nuse gadgets::Widget;',
+            '\nimport { Widget } from "gadgets";',
             `the insert is a fresh line naming the module: ${JSON.stringify(edit.newText)}`,
         );
         assert.strictEqual(
@@ -414,7 +413,9 @@ async function depWalkChecks(log) {
             'the insert is one fresh line',
         );
         assert.ok(imp.sortText?.startsWith('~'), `the tier sorts after locals: ${imp.sortText}`);
-        log('dep walk: auto-import inserts `use gadgets::Widget;` after the leading use');
+        log(
+            'dep walk: auto-import inserts `import { Widget } from "gadgets";` after the leading import run',
+        );
     } finally {
         if (prevHome === undefined) {
             delete process.env.RUT_HOME;
@@ -495,8 +496,8 @@ async function nestedChecks(log) {
     );
 
     // open BOTH project docs (real files under the new folder)
-    const aPath = join(root, 'connector', 'src', 'mod.rut');
-    const bPath = join(root, 'sibling', 'src', 'mod.rut');
+    const aPath = join(root, 'connector', 'src', 'index.rut');
+    const bPath = join(root, 'sibling', 'src', 'index.rut');
     const aUri = vscode.Uri.file(aPath);
     const bUri = vscode.Uri.file(bPath);
     const aText = fs.readFileSync(aPath, 'utf8');
@@ -556,7 +557,7 @@ async function nestedChecks(log) {
         const h = await poll(`${name} ink hover`, () => hoverInfo(uri, text));
         const value = h.contents.map((c) => c.value).join('\n');
         assert.ok(
-            value.includes('fn info'),
+            value.includes('function info'),
             `${name}'s log.info hover is not ink's body method: ${value.slice(0, 80)}`,
         );
     }
@@ -584,7 +585,7 @@ async function nestedChecks(log) {
     // (d) a manifest under `target/` is never a project — the trap doc
     // stays unstamped, parse-only: no unknown-name squiggle ever (the
     // analysis lanes are proved live by the squiggles above)
-    const trapUri = vscode.Uri.file(join(root, 'target', 'src', 'mod.rut'));
+    const trapUri = vscode.Uri.file(join(root, 'target', 'src', 'index.rut'));
     await vscode.window.showTextDocument(await vscode.workspace.openTextDocument(trapUri), {
         preview: true,
     });
@@ -598,7 +599,7 @@ async function nestedChecks(log) {
 
     // (e) the same-name twin: first-mount-wins is non-fatal — the
     // twin's own doc still answers its probe
-    const twinPath = join(root, 'twin', 'src', 'mod.rut');
+    const twinPath = join(root, 'twin', 'src', 'index.rut');
     const twinUri = vscode.Uri.file(twinPath);
     const twinText = fs.readFileSync(twinPath, 'utf8');
     await vscode.window.showTextDocument(await vscode.workspace.openTextDocument(twinUri), {
@@ -626,12 +627,12 @@ async function nestedChecks(log) {
         '{\n    // late — created mid-session\n    "name": "late"\n}\n',
     );
     fs.writeFileSync(
-        join(root, 'late', 'src', 'mod.rut'),
-        'pub fn late_fn() -> i32 {\n    return 7;\n}\n',
+        join(root, 'late', 'src', 'index.rut'),
+        'export function late_fn() -> i32 {\n    return 7;\n}\n',
     );
     const lateProbe = await vscode.workspace.openTextDocument({
         language: 'rut',
-        content: 'use late::\nfn main() -> nil {\n}\n',
+        content: 'import {  } from "late";\nfunction main() -> nil {\n}\n',
     });
     let mounted = false;
     for (let i = 0; i < 60 && !mounted; i++) {
@@ -642,7 +643,7 @@ async function nestedChecks(log) {
         const items = await vscode.commands.executeCommand(
             'vscode.executeCompletionItemProvider',
             lateProbe.uri,
-            new vscode.Position(0, 10), // right after `use late::`
+            new vscode.Position(0, 9), // right after the clause's `{ `
         );
         mounted = items.map((x) => x.label).includes('late_fn');
     }

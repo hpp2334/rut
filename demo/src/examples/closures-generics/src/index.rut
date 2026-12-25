@@ -1,0 +1,33 @@
+// functions, anonymous closures, generics (monomorphized at
+// compile time; each instantiation emits its own typed opcodes).
+
+import { Logger } from "ink";
+
+function first<T>(xs: [T], fallback: T) -> T {   // builtin container: `T` infers
+    if (xs.len() == 0) {                  // from the argument's element
+        return fallback;                  // type
+    }
+    return xs[0];
+}
+
+function sum(xs: [i32]) -> i32 {                // a concrete array in a
+    let total = 0;                    // signature — [i32] is the type
+    for (let x of xs) {                   // the loop answers i32
+        total += x;
+    }
+    return total;
+}
+
+offer function main() {
+    let log = Logger::new("closures");
+    let add = function (a: i32, b: i32) -> i32 { return a + b; };   // anonymous function
+    let area_of = function (r: f32) -> f32 {                        // block body
+        let sq = r * r;
+        return sq * 3.14159265f32;
+    };
+    log.info(f"add={add(1, 2)} area={area_of(1)} sum={sum([1, 2, 3])}");
+
+    let head = first([10, 20], -1);       // first<i32>   — monomorphized
+    let name = first(["a", "b"], "?");    // first<str>   — separate instance
+    log.info(f"head={head} name={name}");
+}

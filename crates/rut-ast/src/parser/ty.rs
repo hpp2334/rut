@@ -92,8 +92,8 @@ impl TypeFrame {
                     self.stage = TyStage::Tuple { elems: Vec::new() };
                     return self.tuple_top(p);
                 }
-                // fn type: `fn(Store, P) -> R`
-                if p.at_kw("fn") && matches!(p.peek(1).tok, Tok::LParen) {
+                // function type: `function(Store, P) -> R`
+                if p.at_kw("function") && matches!(p.peek(1).tok, Tok::LParen) {
                     p.bump();
                     p.expect(Tok::LParen);
                     self.stage = TyStage::FnParams { params: Vec::new() };

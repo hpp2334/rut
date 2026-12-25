@@ -7,11 +7,10 @@ use rut_ast::*;
 use rut_ir::types::TypeId;
 use rut_ir::{sym, IdentId};
 
-use super::names::NameKind;
+use super::names::OneNameRow;
 use super::PkgScope;
 use crate::filed::InFile;
 use crate::module_tree::{ModuleId, ReexportEdge};
-use crate::session::files::ModuleFileSpan;
 
 impl<'a> PkgScope<'a> {
     /// record a declared struct
@@ -25,7 +24,7 @@ impl<'a> PkgScope<'a> {
         self.datas[idx].1.fields = fields;
     }
 
-    /// Publish a declared struct's resolved `impl` list (the head's
+    /// Publish a declared struct's resolved `implement` list (the head's
     /// contracts, proven by the member walk) — the plain rows and the
     /// exportable ones.
     pub(crate) fn set_data_impls(
@@ -60,18 +59,18 @@ impl<'a> PkgScope<'a> {
         self.module_consts.push(row);
     }
 
-    /// record a declared free fn
+    /// record a declared free function
     pub(crate) fn record_fn(&mut self, name: rut_ir::Name, node: InFile<Handle<FnNode>>) {
         self.fn_nodes.push((name, node));
     }
 
-    /// record an `offer fn`
+    /// record an `offer function`
     pub(crate) fn record_offer(&mut self, name: rut_ir::Name, node: InFile<Handle<FnNode>>) {
         self.offers.push(name.clone());
         self.offer_nodes.push((name, node));
     }
 
-    /// the `offer fn` decl nodes, read (the uniqueness gate cites the
+    /// the `offer function` decl nodes, read (the uniqueness gate cites the
     /// first offer's module from these)
     pub(crate) fn offer_nodes_of(&self) -> &[(rut_ir::Name, InFile<Handle<FnNode>>)] {
         &self.offer_nodes
@@ -84,11 +83,9 @@ impl<'a> PkgScope<'a> {
     }
 
     /// The one-name registry's read: the FIRST binding of `(module,
-    /// name)`, with its kind, span and use head.
-    pub(crate) fn one_name_at(
-        &self,
-        key: (ModuleId, IdentId),
-    ) -> Option<(NameKind, ModuleFileSpan, Option<rut_ast::Name>)> {
+    /// name)`, with its kind, span and citation text (the import
+    /// leaf's specifier, when the binder is an import).
+    pub(crate) fn one_name_at(&self, key: (ModuleId, IdentId)) -> Option<OneNameRow> {
         self.one_name.get(&key).cloned()
     }
 
@@ -100,17 +97,13 @@ impl<'a> PkgScope<'a> {
     /// The one-name registry's write: the FIRST spelling claims the
     /// name; the second registration errors (the caller cites this
     /// row).
-    pub(crate) fn record_one_name(
-        &mut self,
-        key: (ModuleId, IdentId),
-        val: (NameKind, ModuleFileSpan, Option<rut_ast::Name>),
-    ) {
+    pub(crate) fn record_one_name(&mut self, key: (ModuleId, IdentId), val: OneNameRow) {
         self.one_name.insert(key, val);
     }
 
-    /// a file's `use`-bound name — the binding gate's per-file ledger
-    pub(crate) fn record_use_site(&mut self, id: IdentId, m: ModuleId) {
-        self.use_sites.entry(id).or_default().push(m);
+    /// a file's import-bound name — the binding gate's per-file ledger
+    pub(crate) fn record_import_site(&mut self, id: IdentId, m: ModuleId) {
+        self.import_sites.entry(id).or_default().push(m);
     }
 
     /// An alias's row by name (cloned — the row's verdict memo lives
@@ -129,7 +122,7 @@ impl<'a> PkgScope<'a> {
         &self.module_consts
     }
 
-    /// A free fn's FILED decl node, by name id — the id-keyed table the
+    /// A free function's FILED decl node, by name id — the id-keyed table the
     /// reads the pub-ness question through (`exports` and `fn_index`
     /// died: pub-ness is the decl node's own `vis()`).
     pub(crate) fn fn_decl(&self, id: IdentId) -> Option<InFile<Handle<FnNode>>> {
@@ -139,7 +132,7 @@ impl<'a> PkgScope<'a> {
             .map(|(_, node)| *node)
     }
 
-    /// every free fn decl, in declaration order
+    /// every free function decl, in declaration order
     pub(crate) fn fn_nodes_iter(
         &self,
     ) -> impl Iterator<Item = (rut_ir::Name, InFile<Handle<FnNode>>)> + '_ {
@@ -171,14 +164,14 @@ impl<'a> PkgScope<'a> {
         self.enums.iter().map(|(n, d)| (*n, d.clone()))
     }
 
-    /// the `offer fn` names, in declaration order
+    /// the `offer function` names, in declaration order
     pub(crate) fn offers(&self) -> &[rut_ir::Name] {
         &self.offers
     }
 
-    /// An export row's fn decl, resolved back to the unit-local spelling:
+    /// An export row's function decl, resolved back to the unit-local spelling:
     /// the export spells a module-resident fn MOD-QUALIFIED while the
-    /// unit's fn table spells the BARE leaf — matched on the leaf id and
+    /// unit's function table spells the BARE leaf — matched on the leaf id and
     /// the row's module path.
     pub(crate) fn fn_decl_at_path(
         &self,
@@ -201,8 +194,8 @@ impl<'a> PkgScope<'a> {
             .map(|(n, node)| (n.clone(), *node))
     }
 
-    /// A free fn declared in module `m` (single-seg call /
-    /// fn-value resolution) — `false` = the fn lives in another
+    /// A free function declared in module `m` (single-seg call /
+    /// function-value resolution) — `false` = the fn lives in another
     /// module. The flat path is unchanged: no layout, every fn answers.
     pub(crate) fn fn_is_here(&self, m: ModuleId, name: IdentId) -> bool {
         match self.fn_nodes.iter().find(|(n, _)| n.id == name) {
@@ -211,7 +204,7 @@ impl<'a> PkgScope<'a> {
         }
     }
 
-    /// An enum declared in module `m` (the mod-gated lookup family the
+    /// An enum declared in module `m` (the file-gated lookup family the
     /// resolution ladders read — `m` is the module a qualified path
     /// resolved to, or the current module for single-seg names).
     pub(crate) fn enum_in(&self, m: ModuleId, name: IdentId) -> Option<EnumDecl> {
@@ -297,7 +290,7 @@ impl<'a> PkgScope<'a> {
         find(m).or_else(|| find(self.reexport_declaring(m, name)?))
     }
 
-    /// A free fn declared in module `m` — the node FILED.
+    /// A free function declared in module `m` — the node FILED.
     pub(crate) fn fn_in(&self, m: ModuleId, name: IdentId) -> Option<InFile<Handle<FnNode>>> {
         let find = |m: ModuleId| {
             self.fn_nodes
@@ -446,7 +439,7 @@ pub(crate) struct DataDecl {
     /// the head's declared interface-object rows, resolved (template rows
     /// carry `#<param>` leaves for a generic type)
     pub(crate) impls: Vec<TypeId>,
-    /// the subset whose interface and required members are fully `pub`
+    /// the subset whose interface and required members are fully `export`
     /// (the export-crossable rows)
     pub(crate) impls_cross: Vec<TypeId>,
     /// the head's impl list as written, FILED — resolved in pass 2, when

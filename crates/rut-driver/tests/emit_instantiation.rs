@@ -94,32 +94,32 @@ fn fn_index(p: &Program, name: &str) -> usize {
 }
 
 const PAIR: &str = r#"
-pub struct Pair<A, B> {
-    pub fst: A;
-    pub snd: B;
-    pub fn first(self) -> A {
+export struct Pair<A, B> {
+    public fst: A;
+    public snd: B;
+    public function first(self) -> A {
         return self.fst;
     }
 }
 "#;
 
 const PAIR_MARKER: &str = r#"
-pub struct Pair<A, B> {
-    pub fst: A;
-    pub snd: B;
-    pub fn first(self) -> A {
+export struct Pair<A, B> {
+    public fst: A;
+    public snd: B;
+    public function first(self) -> A {
         return self.fst;
     }
 }
-pub fn marker() -> i64 {
+export function marker() -> i64 {
     return 1;
 }
 "#;
 
 const APP_PAIR: &str = r#"
-use pairz::{ Pair };
-pub struct AppMark { pub n: i64 }
-offer fn main() -> i64 {
+import { Pair } from "pairz";
+export struct AppMark { public n: i64 }
+offer function main() -> i64 {
     let p = Pair<i64, str> { fst: 40, snd: "x" };
     return p.first() + 2;
 }
@@ -132,9 +132,9 @@ fn the_owner_compiles_once() {
     // the same world shape (owner as a dependency of a root `app`), the
     // cold root never instantiating: owner's program is byte-identical
     const PASSIVE: &str = r#"
-use pairz::{ Pair };
-pub struct AppMark { pub n: i64 }
-offer fn main() -> i64 {
+import { Pair } from "pairz";
+export struct AppMark { public n: i64 }
+offer function main() -> i64 {
     return 3;
 }
 "#;
@@ -211,28 +211,28 @@ fn an_instantiated_body_is_emitted_beside_its_owner() {
 #[test]
 fn a_body_emitted_for_a_consumer_may_ask_for_another() {
     const ECHO: &str = r#"
-pub fn echo<T>(x: T) -> T {
+export function echo<T>(x: T) -> T {
     return x;
 }
-pub fn echo_marker() -> i64 {
+export function echo_marker() -> i64 {
     return 2;
 }
 "#;
     const WRAP: &str = r#"
-use echo::{ echo };
-pub struct Wrap<T> {
-    pub v: T;
-    pub fn unwrapped(self) -> T {
+import { echo } from "echo";
+export struct Wrap<T> {
+    public v: T;
+    public function unwrapped(self) -> T {
         return echo<T>(self.v);
     }
 }
-pub fn wrap_marker() -> i64 {
+export function wrap_marker() -> i64 {
     return 1;
 }
 "#;
     const APP: &str = r#"
-use wrap::{ Wrap };
-offer fn main() -> i64 {
+import { Wrap } from "wrap";
+offer function main() -> i64 {
     let w = Wrap<i64> { v: 40 };
     return w.unwrapped() + 2;
 }
@@ -261,22 +261,22 @@ offer fn main() -> i64 {
 #[test]
 fn nothing_is_filed() {
     const LEFT: &str = r#"
-pub struct Left<T> {
-    pub v: T;
-    pub fn left(self) -> T { return self.v; }
+export struct Left<T> {
+    public v: T;
+    public function left(self) -> T { return self.v; }
 }
 "#;
     const RIGHT: &str = r#"
-pub struct Right<T> {
-    pub v: T;
-    pub fn right(self) -> T { return self.v; }
+export struct Right<T> {
+    public v: T;
+    public function right(self) -> T { return self.v; }
 }
 "#;
     const APP: &str = r#"
-use left::{ Left };
-use right::{ Right };
-pub struct AppMark { pub n: i64 }
-offer fn main() -> i64 {
+import { Left } from "left";
+import { Right } from "right";
+export struct AppMark { public n: i64 }
+offer function main() -> i64 {
     let a = Left<i64> { v: 20 };
     let b = Right<i64> { v: 22 };
     return a.left() + b.right();
@@ -313,17 +313,17 @@ offer fn main() -> i64 {
 #[test]
 fn a_generic_cycle_is_refused_by_name() {
     const REC: &str = r#"
-pub struct Rec<T> {
-    pub v: T;
-    pub fn go(self) -> i64 {
+export struct Rec<T> {
+    public v: T;
+    public function go(self) -> i64 {
         let r = Rec<Rec<T>> { v: self };
         return r.go();
     }
 }
 "#;
     const APP: &str = r#"
-use recz::{ Rec };
-offer fn main() -> i64 {
+import { Rec } from "recz";
+offer function main() -> i64 {
     let r = Rec<i64> { v: 1 };
     return r.go();
 }
@@ -346,9 +346,9 @@ offer fn main() -> i64 {
 #[test]
 fn a_type_met_in_declare_is_asked_for() {
     const APP: &str = r#"
-use pairz::{ Pair };
-pub struct Holder { pub p: Pair<i64, str> }
-offer fn main() -> i64 {
+import { Pair } from "pairz";
+export struct Holder { public p: Pair<i64, str> }
+offer function main() -> i64 {
     let h = Holder { p: Pair<i64, str> { fst: 40, snd: "x" } };
     return h.p.first() + 2;
 }
@@ -379,18 +379,18 @@ offer fn main() -> i64 {
 #[test]
 fn consumer_and_owner_name_one_row() {
     const APP1: &str = r#"
-use pairz::{ Pair };
-pub struct App1Mark { pub n: i64 }
-pub fn from_app1() -> i64 {
+import { Pair } from "pairz";
+export struct App1Mark { public n: i64 }
+export function from_app1() -> i64 {
     let p = Pair<i64, str> { fst: 40, snd: "x" };
     return p.first();
 }
 "#;
     const APP2: &str = r#"
-use pairz::{ Pair };
-use app1::{ from_app1 };
-pub struct App2Mark { pub n: i64 }
-offer fn main() -> i64 {
+import { Pair } from "pairz";
+import { from_app1 } from "app1";
+export struct App2Mark { public n: i64 }
+offer function main() -> i64 {
     let p = Pair<i64, str> { fst: 0, snd: "y" };
     return p.first() + from_app1() + 2;
 }
@@ -427,19 +427,19 @@ offer fn main() -> i64 {
 #[test]
 fn the_owner_s_own_row_is_the_instantiation_s() {
     const OWNER: &str = r#"
-pub struct Pair<A, B> {
-    pub fst: A;
-    pub snd: B;
+export struct Pair<A, B> {
+    public fst: A;
+    public snd: B;
 }
-pub fn make() -> Pair<i64, str> {
+export function make() -> Pair<i64, str> {
     return Pair<i64, str> { fst: 40, snd: "x" };
 }
-pub fn marker() -> i64 { return 1; }
+export function marker() -> i64 { return 1; }
 "#;
     const APP: &str = r#"
-use pairz::{ make };
-pub struct AppMark { pub n: i64 }
-offer fn main() -> i64 {
+import { make } from "pairz";
+export struct AppMark { public n: i64 }
+offer function main() -> i64 {
     let p = make();
     return p.fst + 2;
 }

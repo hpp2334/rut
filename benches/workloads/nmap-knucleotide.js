@@ -1,4 +1,4 @@
-// nmap-knucleotide.js — the JS twin of nmap-knucleotide/src/mod.rut (and
+// nmap-knucleotide.js — the JS twin of nmap-knucleotide/src/index.rut (and
 // the same algorithm as the removed knucleotide.js mapset twin): the
 // identical k-mer counting
 // on `new Map()` with string keys. The rut side swaps the removed
@@ -21,7 +21,7 @@ function lcgSeq(n) {
 }
 
 // get-or-insert one 12-mer count, then 100 generated fragment probes —
-// the same two-shapes-of-churn as count12 in mod.rut.
+// the same two-shapes-of-churn as count12 in index.rut.
 function count12(m, seq, n) {
   for (let i = 0; i < n - 11; i++) {
     const kmer = seq.slice(i, i + 12);

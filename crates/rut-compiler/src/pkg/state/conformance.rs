@@ -205,7 +205,7 @@ impl Types {
         let head_id = self.types.type_at(concrete).name.id;
         if scope.find_data(head_id).is_some() {
             return format!(
-                "`{tname}` does not implement `{iname}` — add `impl {iname}` to `{tname}`'s head"
+                "`{tname}` does not implement `{iname}` — add `implement {iname}` to `{tname}`'s head"
             );
         }
         if scope.foreign_generics_of().contains_key(&head_id)
@@ -247,7 +247,9 @@ impl Types {
                 "`{tname}` does not implement `{iname}` — its declaring package (`{owner}`) does not name `{iname}` on the type's head"
             );
         }
-        format!("`{tname}` cannot carry an `impl` list — implement `{iname}` on a wrapper struct")
+        format!(
+            "`{tname}` cannot carry an `implement` list — implement `{iname}` on a wrapper struct"
+        )
     }
 
     /// Is `concrete` a carried row (no member surface here)?

@@ -20,9 +20,9 @@ pub(crate) struct MemberProj {
     /// [self_ty?, ...declared] — the callee body's own `params` rows
     pub(crate) ptys: Vec<TypeId>,
     pub(crate) ret: TypeId,
-    /// the exporter's fn for a plain used struct; `None` = mint locally
+    /// the exporter's fn for a plain imported struct; `None` = mint locally
     pub(crate) fixed: Option<u32>,
-    /// a used struct's generic row: the body is emitted in the owner's
+    /// an imported struct's generic row: the body is emitted in the owner's
     /// unit, so the mint asks the emitter instead of compiling here
     pub(crate) mirror: bool,
 }
@@ -128,7 +128,7 @@ impl<'a, 'b, 'r> FnCompiler<'a, 'b, 'r> {
             self.build.err(sp, msg);
             return Err(());
         }
-        // an async member has no value (the free-fn rule)
+        // an async member has no value (the free-function rule)
         if md.is_async() {
             self.build.err(
                 sp,
@@ -243,7 +243,7 @@ impl<'a, 'b, 'r> FnCompiler<'a, 'b, 'r> {
     /// through the one head door, scoped to `head_mod` (the current
     /// module for a bare head, the walked module for `m::T::m`); the
     /// struct arguments are the head's spelled generics, else the
-    /// expected `fn` type's receiver slot.
+    /// expected `function` type's receiver slot.
     pub(crate) fn project_path(
         &mut self,
         head: &PathSeg,
@@ -461,7 +461,7 @@ impl<'a, 'b, 'r> FnCompiler<'a, 'b, 'r> {
     }
 
     /// `Box<i32>::g` spelled the arguments; `Box::get` in a value
-    /// position takes them from the expected `fn` type's first
+    /// position takes them from the expected `function` type's first
     /// parameter (the receiver slot — the only place the struct appears).
     #[allow(clippy::too_many_arguments)] // the law's face — head, member, expected, span
     fn struct_args(

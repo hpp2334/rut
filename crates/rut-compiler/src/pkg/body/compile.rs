@@ -63,7 +63,7 @@ impl<'a, 'b, 'r> FnCompiler<'a, 'b, 'r> {
                 scope, names, emit, types, build, fid, node.at,
             );
         }
-        // (fn decl handle | method decl handle, self_ty, struct_name) —
+        // (function decl handle | method decl handle, self_ty, struct_name) —
         // the FnNode/MethodDeclNode halves dispatch below. The key
         // carries the declaration — nothing looks it up by name here.
         let (found, self_ty, struct_name, fn_sp) = match &inst.key {
@@ -116,7 +116,7 @@ impl<'a, 'b, 'r> FnCompiler<'a, 'b, 'r> {
             FoundDecl::Method(mh) => mh.get(scope.files()).is_async(),
         };
         if is_async {
-            // the landing: free async fns weave into the
+            // the landing: free async functions weave into the
             // engine-backed Future impls; async METHODS diagnose (the
             // loop's tasks are free fns in v1 — join lands later)
             if !matches!(inst.key, FnKey::Free(_)) {
@@ -417,7 +417,7 @@ impl<'a, 'b, 'r> FnCompiler<'a, 'b, 'r> {
         // Ret STILL emits — the IR stays well-formed ("must
         // end in Ret") — and the diagnostic aborts the run before
         // anything executes. `-> nil` fns keep the implicit return;
-        // offer fns ride this same path and are covered.
+        // offer functions ride this same path and are covered.
         // fn bodies are always blocks (the body handle IS one)
         let body_is_block = true;
         if body_is_block && !c.flow.terminated() && ret_ty != TY_NIL && !c.types.is_err(ret_ty) {
@@ -425,7 +425,7 @@ impl<'a, 'b, 'r> FnCompiler<'a, 'b, 'r> {
             // diagnosed at its resolution — the missing-return verdict
             // against `<err>` would read as a false second error
             // the AST carries no ident span — anchor at the `-> T` the
-            // message quotes (the fn node otherwise)
+            // message quotes (the function node otherwise)
             let sp = match ret {
                 Some(r) => c.at_any(r.any()),
                 None => fn_sp,
@@ -482,7 +482,7 @@ impl<'a, 'b, 'r> FnCompiler<'a, 'b, 'r> {
         // creation site also stores the resolved param/ret types:
         let saved = build.lambda_sig(fid);
         // the creation site's substitution re-arms this compiler's type
-        // env: a lambda inside a generic fn/method resolves annotations
+        // env: a lambda inside a generic function/method resolves annotations
         // against the enclosing generics
         let lambda_subst = saved.as_ref().map(|s| s.2.clone()).unwrap_or_default();
         let env = TyEnv::new(
@@ -510,7 +510,7 @@ impl<'a, 'b, 'r> FnCompiler<'a, 'b, 'r> {
             lambda_node.file,
         );
         // the creation site resolved every annotation under ITS
-        // substitution — inside a generic fn/method a lambda body
+        // substitution — inside a generic function/method a lambda body
         // re-resolves under an empty env (the lambda's Inst is
         // unit-local), so the stored types are the only ones that name
         // the enclosing generics. Prefer them; re-resolution is the

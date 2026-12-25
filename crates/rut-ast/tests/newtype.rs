@@ -49,7 +49,7 @@ fn bounded_generic_positional_head_refused() {
 
 #[test]
 fn pub_positional_decl_refused() {
-    let src = "pub struct TheirJson(TheirType);\n";
+    let src = "export struct TheirJson(TheirType);\n";
     let (_, diags) = parse(src);
     assert!(
         diags.iter().any(|d| d.msg.contains(REFUSAL)),
@@ -63,7 +63,7 @@ fn wrapped_type_form_does_not_matter() {
     // GRAMMAR's, not the wrapped term's
     for src in [
         "struct Pair((i32, str));\n",
-        "struct Cb(fn(i32) -> str);\n",
+        "struct Cb(function(i32) -> str);\n",
         "struct Opt(?i64);\n",
         "struct Arr([[i32]]);\n",
     ] {
@@ -88,7 +88,7 @@ fn empty_parens_refused() {
 fn body_after_positional_form_refused() {
     // the method-only body spelling dies with the mode — the `(` is
     // the refusal either way
-    let (_, diags) = parse("struct Foo(i32) { fn get(self) -> i32 { return 0; } }\n");
+    let (_, diags) = parse("struct Foo(i32) { function get(self) -> i32 { return 0; } }\n");
     assert!(
         diags.iter().any(|d| d.msg.contains(REFUSAL)),
         "the positional spelling is refused: {diags:?}"
@@ -99,7 +99,7 @@ fn body_after_positional_form_refused() {
 fn next_item_survives_the_fence() {
     // identity damage → an ErrorNode in the item list; the next
     // item's own parse is untouched
-    let src = "struct W(i64);\nfn after() -> i32 { return 7; }\n";
+    let src = "struct W(i64);\nfunction after() -> i32 { return 7; }\n";
     let (doc, diags) = parse(src);
     assert!(
         diags.iter().any(|d| d.msg.contains(REFUSAL)),

@@ -41,16 +41,16 @@ fn run(p: rut_ir::program::Program, offer: &str) -> i32 {
     vm.call::<_, i32>(offer, ()).expect("run")
 }
 
-const I: &str = "pub interface I { fn m(self) -> i32; }\n";
+const I: &str = "export interface I { function m(self) -> i32; }\n";
 
 #[test]
 fn used_type_impl_rides_the_exports() {
     let dep = format!(
-        "{I}pub struct C impl I {{\n  pub fn new() -> Self {{ return Self {{}}; }}\n  pub fn m(self) -> i32 {{ return 7; }}\n}}\n"
+        "{I}export struct C implement I {{\n  public function new() -> Self {{ return Self {{}}; }}\n  public function m(self) -> i32 {{ return 7; }}\n}}\n"
     );
     let out = world(
         "app",
-        "use dep::{I, C};\noffer fn main() -> i32 { let c = C::new(); let i: I = c; return i.m(); }\n",
+        "import { I, C } from \"dep\";\noffer function main() -> i32 { let c = C::new(); let i: I = c; return i.m(); }\n",
         &[("dep", &dep)],
     );
     assert!(out.diags.is_empty(), "{:?}", out.diags);
@@ -60,11 +60,11 @@ fn used_type_impl_rides_the_exports() {
 #[test]
 fn package_local_impl_does_not_cross() {
     let dep = format!(
-        "{I}pub struct D impl I {{\n  pub fn new() -> Self {{ return Self {{}}; }}\n  pub(pkg) fn m(self) -> i32 {{ return 7; }}\n}}\n"
+        "{I}export struct D implement I {{\n  public function new() -> Self {{ return Self {{}}; }}\n  public(pkg) function m(self) -> i32 {{ return 7; }}\n}}\n"
     );
     let out = world(
         "app",
-        "use dep::{I, D};\noffer fn main() -> i32 { let d = D::new(); let i: I = d; return i.m(); }\n",
+        "import { I, D } from \"dep\";\noffer function main() -> i32 { let d = D::new(); let i: I = d; return i.m(); }\n",
         &[("dep", &dep)],
     );
     assert!(
@@ -82,11 +82,11 @@ fn unnamed_used_generic_impl_crosses_by_its_factory() {
     // the factory. The type's declaration (and its impl) must still ride
     // the exports; a carried admission with no fill is not a proof.
     let dep = format!(
-        "{I}pub struct Holder<T> impl I {{\n  v: T;\n  pub fn new(v: T) -> Self {{ return Self {{ v: v }}; }}\n  pub fn m(self) -> i32 {{ return 7; }}\n}}\npub fn make() -> Holder<i32> {{ return Holder<i32>::new(1); }}\n"
+        "{I}export struct Holder<T> implement I {{\n  v: T;\n  public function new(v: T) -> Self {{ return Self {{ v: v }}; }}\n  public function m(self) -> i32 {{ return 7; }}\n}}\nexport function make() -> Holder<i32> {{ return Holder<i32>::new(1); }}\n"
     );
     let out = world(
         "app",
-        "use dep::{I, make};\noffer fn main() -> i32 { let h = make(); let i: I = h; return i.m(); }\n",
+        "import { I, make } from \"dep\";\noffer function main() -> i32 { let h = make(); let i: I = h; return i.m(); }\n",
         &[("dep", &dep)],
     );
     assert!(out.diags.is_empty(), "{:?}", out.diags);

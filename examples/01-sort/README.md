@@ -2,13 +2,13 @@
 
 The second **runnable** host example (after
 [`00-todolist`](../00-todolist/)): five sorting algorithms in rut,
-driven from Rust through one `offer fn` dispatcher.
+driven from Rust through one `offer function` dispatcher.
 
 The split:
 
 | file | role |
 |---|---|
-| `src/mod.rut` | **the rut part** — insertion / bubble / selection (loop-shaped) + quicksort / merge sort (recursion, in-place vs. out-of-place), a deterministic `fill`, and the `offer fn` surface the host calls. No `main` — it's a library |
+| `src/index.rut` | **the rut part** — insertion / bubble / selection (loop-shaped) + quicksort / merge sort (recursion, in-place vs. out-of-place), a deterministic `fill`, and the `offer function` surface the host calls. No `main` — it's a library |
 | `src/main.rs` | **the Rust part** — the embedder: compile → verify → drive the run through `vm.call` |
 | `tests/session.rs` | asserts every algorithm, edge cases, cross-algorithm agreement, the JSON round trip, and trap cleanliness; runs under `cargo test --workspace` |
 
@@ -37,7 +37,7 @@ fuel used: 21367 of Some(5000000)
 
 **One opaque bank; the data never leaves rut.** `[i32]` cannot cross
 the host boundary (the [value boundary](../../docs/src/reference/value-boundary.md) —
-enforced on `offer fn` signatures at
+enforced on `offer function` signatures at
 compile time), so `create()` boxes a `Bank` in an
 `opaque` ([opaque](../../docs/src/reference/opaque.md))
 and the host holds the handle. Results come back three ways:

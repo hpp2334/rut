@@ -64,13 +64,13 @@ path and no separate match interpreter.
 
 ## The host boundary
 
-The embedder's host-fn binding table (`HostRegistry`) is built **before**
+The embedder's host-function binding table (`HostRegistry`) is built **before**
 the `Vm` exists and is consumed at construction: every host thunk the
 program declares is resolved against the registry immediately, so a
-declared-but-unbound host fn is a *construction error*, never a mid-run
+declared-but-unbound host function is a *construction error*, never a mid-run
 trap. The join produces one dense dispatch row per function — an adapter
 code pointer, the body's state word, the declared return type, and its
-is-reference verdict — so calling a host fn costs one table copy, no name
+is-reference verdict — so calling a host function costs one table copy, no name
 work, no allocation.
 
 - Host bodies are plain Rust functions over `&mut Vm` and slots; arity is
@@ -78,18 +78,18 @@ work, no allocation.
   the body's Rust shape, not written by hand.
 - A host body records a trap in a VM-side channel rather than returning
   `Result`; the trap fires before any destination register is written.
-- **Re-entrant calls** (a host fn calling back into rut) enter on the
+- **Re-entrant calls** (a host function calling back into rut) enter on the
   same frame stack, directly above the crossing's `Frame::Host`, under
   the same budget. Returns stop at the host frame and hand the value
   back to the body; a propagated nested trap unwinds only the frames
   above it, leaving the outer frame parked *at the host op*, and
-  `resume()` re-runs the host fn. A host fn that prefers to handle the
+  `resume()` re-runs the host function. A host function that prefers to handle the
   situation itself can catch the trap, add fuel, and retry its nested
   call. `Vm::is_parked()` answers whether the stack holds a fuel-parked
   rut frame — the resume door's shape.
-- The async host-fn lane (`register_async!`) binds a Rust async body to
+- The async host-function lane (`register_async!`) binds a Rust async body to
   the minted `{scope}::{name}__start/__yield/__take/__cancel` rows the
-  compiler weaves for `host async fn` declarations
+  compiler weaves for `host async function` declarations
   ([The host futures bridge](host-futures.md)).
 
 ## Traps

@@ -1,18 +1,21 @@
 //! The collected program graph: the packages of a program in
-//! topological order, with the `use` sites of each package and each
-//! head's verdict. `ProgramGraph::collect` is the one reader of `use`
-//! heads — the gate and the compile pass read this record (Law 7).
+//! topological order, with the import sites of each package and each
+//! specifier's verdict. `ProgramGraph::collect` is the only reader of
+//! import specifiers and the only asker of the dep door — the gate and
+//! the compile pass read this record (Law 7).
 
 use std::collections::{HashMap, HashSet};
 
 use rut_ast::lexer::diag::Diag;
 use rut_ast::lexer::span::Span;
-use rut_ast::{Handle, ItemRef, UseNode};
+use rut_ast::parser::{spec_kind, SpecKind};
+use rut_ast::{Handle, ImportNode, ItemRef};
 
 use rut_ir::program::ModuleExports;
 
 use crate::filed::InFile;
 use crate::identity::Spec;
+use crate::mods::{refusal_msg, ModuleEdges, SpecRefused};
 use crate::module_tree::ModuleId;
 use crate::pkg::scope::PkgScope;
 use crate::session::{PackageTable, Pkg};
@@ -51,34 +54,33 @@ impl<'a> Node<'a> {
     }
 }
 
-/// One package of the collected program: its loaded tree, its `use`
+/// One package of the collected program: its loaded tree, its import
 /// sites and the nodes it binds.
 pub(crate) struct CollectedPkg<'a> {
     pub(crate) pkg: &'a Pkg,
-    pub(crate) uses: Vec<UseSite>,
+    pub(crate) imports: Vec<ImportSite>,
     pub(crate) deps: Vec<usize>,
 }
 
-/// One `use` item of one module file, beside its head's verdict.
-pub(crate) struct UseSite {
-    pub(crate) node: InFile<Handle<UseNode>>,
+/// One import item of one module file, beside its specifier's verdict.
+pub(crate) struct ImportSite {
+    pub(crate) node: InFile<Handle<ImportNode>>,
     pub(crate) head: Head,
 }
 
-/// What one `use` head names — the graph's one classification of it.
+/// What one import specifier names — the graph's one classification of
+/// it. A head can never be ambiguous: the three shapes are disjoint by
+/// construction (`@`/`@/…` and `./`/`../` own, a bare name a dep).
 #[derive(Clone)]
 pub(crate) enum Head {
     /// a dependency: `nodes[i]`, and `i` is always earlier in `nodes`
     /// than the site's own node
     Dep(usize),
-    /// one of this package's own modules: no package edge
+    /// one of this package's own rows: no package edge
     Own(ModuleId),
     /// nothing, an undeclared package, or a cycle — the diagnostic made
     /// at the site
     Unresolved(Diag),
-    /// names both a dependency and an own module — the diagnostic made
-    /// at the site
-    Ambiguous(Diag),
 }
 
 impl<'a> ProgramGraph<'a> {
@@ -144,6 +146,15 @@ impl<'a> ProgramGraph<'a> {
         self.nodes.get(idx)?.as_ref().map(|n| n.pkg())
     }
 
+    /// The node index whose package key is `spec`, any state — the
+    /// Foreign-row lane's answer (a leaf binding through a re-export
+    /// row names the dep by its node).
+    pub(crate) fn node_of_spec(&self, spec: &Spec) -> Option<usize> {
+        self.nodes
+            .iter()
+            .position(|n| n.as_ref().is_some_and(|n| n.pkg().spec == *spec))
+    }
+
     /// Find the compiled package whose key is `spec`, with its node index.
     pub(crate) fn take_compiled(&mut self, spec: &Spec) -> Option<(usize, CompiledPkg<'a>)> {
         let idx = self
@@ -195,90 +206,87 @@ impl<'a> Collector<'a> {
 
         let files = &pkg.files;
         let modules = &pkg.modules;
-        let mut uses: Vec<UseSite> = Vec::new();
+        let mut imports: Vec<ImportSite> = Vec::new();
         let mut deps: Vec<usize> = Vec::new();
         for m in files.modules() {
             if files.is_broken(m) {
                 continue;
             }
             let ast = files.ast(m);
+            let record = modules.record(m).to_string();
             for &it in files.items(m) {
-                let ItemRef::Use(uh) = it else {
+                let ItemRef::Import(ih) = it else {
                     continue;
                 };
-                let un = uh.get(ast);
-                let head_name = un.path[0];
-                let head_text = files.text(InFile::new(m, head_name.span));
+                let d = ih.get(ast);
+                let spec_text = d.spec.text.clone();
                 let span = InFile::new(m, it.span(ast));
-                let dep = table.resolve_use(&spec, head_text, &self.root).ok();
-                let own = table.own_use_head(&spec, head_text, m);
-                let head = match (dep, own) {
-                    (None, None) => {
-                        let Err(e) = table.resolve_use(&spec, head_text, &self.root) else {
-                            unreachable!("the head missed both doors");
-                        };
-                        let diag = files.diag(span, e.to_string());
-                        Head::Unresolved(one_labelled(diag, &label))
-                    }
-                    (Some(_), Some(target)) => {
-                        let what = if target == ModuleId::ROOT {
-                            "this package's own name (the root module)".to_string()
-                        } else {
-                            format!(
-                                "this package's own module `{head_text}` ({})",
-                                modules.display(target),
-                            )
-                        };
-                        let diag = files.diag(
-                            span,
-                            format!(
-                                "`{head_text}` names both the declared dependency `{head_text}` and {what} — \
-                                 the use path is ambiguous; rename one of the two",
-                            ),
-                        );
-                        Head::Ambiguous(one_labelled(diag, &label))
-                    }
-                    (None, Some(target)) => Head::Own(target),
-                    (Some(r), None) => {
-                        let dep_spec = r.pkg.spec.clone();
-                        if self.visiting.contains(&dep_spec) {
-                            let dep_label = table.label(&dep_spec).into_owned();
-                            let diag = files.diag(
-                                span,
-                                format!("cyclic use: `{dep_label}` is already being compiled"),
-                            );
-                            Head::Unresolved(one_labelled(diag, &label))
-                        } else {
-                            let idx = self.collect_pkg(&dep_spec)?;
-                            push_dep(&mut deps, idx);
-                            Head::Dep(idx)
+                let head = match spec_kind(&spec_text) {
+                    // a bare name: the dep door — the reserved name,
+                    // a declared row, or the refusal (the cycle check
+                    // keeps the compilation a DAG)
+                    Ok(SpecKind::Bare) => match table.resolve_dep(&spec, &spec_text, &self.root) {
+                        Err(e) => {
+                            Head::Unresolved(one_labelled(files.diag(span, e.to_string()), &label))
                         }
-                    }
+                        Ok(r) => {
+                            let dep_spec = r.pkg.spec.clone();
+                            if self.visiting.contains(&dep_spec) {
+                                let dep_label = table.label(&dep_spec).into_owned();
+                                let diag = files.diag(
+                                    span,
+                                    format!(
+                                        "cyclic import: `{dep_label}` is already being compiled"
+                                    ),
+                                );
+                                Head::Unresolved(one_labelled(diag, &label))
+                            } else {
+                                let idx = self.collect_pkg(&dep_spec)?;
+                                push_dep(&mut deps, idx);
+                                Head::Dep(idx)
+                            }
+                        }
+                    },
+                    // an own-package specifier: the package's rows —
+                    // the stem the walk staged, or the refusal's four
+                    // sentences at the specifier's span
+                    Ok(_) => match ModuleEdges::resolve(&record, &spec_text) {
+                        Err(why) => {
+                            let stem =
+                                ModuleEdges::resolve(&record, &spec_text).unwrap_or_default();
+                            let msg = format!(
+                                "`{}` — {}",
+                                spec_text,
+                                refusal_msg(&spec_text, &stem, why)
+                            );
+                            Head::Unresolved(one_labelled(files.diag(span, msg), &label))
+                        }
+                        Ok(stem) => match modules.row_of_key(&stem) {
+                            Some(id) => Head::Own(id),
+                            None => {
+                                let msg = format!(
+                                    "`{}` — {}",
+                                    spec_text,
+                                    refusal_msg(&spec_text, &stem, SpecRefused::Missing)
+                                );
+                                Head::Unresolved(one_labelled(files.diag(span, msg), &label))
+                            }
+                        },
+                    },
+                    // a malformed spelling: the grammar refused it at
+                    // the literal (P8) and the panel carries the diag —
+                    // the site still resolves nowhere
+                    Err(_) => Head::Unresolved(Diag::new(Span::new(0, 0), String::new())),
                 };
-                uses.push(UseSite {
-                    node: InFile::new(m, uh),
+                imports.push(ImportSite {
+                    node: InFile::new(m, ih),
                     head,
                 });
             }
         }
 
-        // the dependencies no site names, in today's order: the
-        // declared module trees (an already declared dep is bound by its
-        // site; a back-edge stays out), then the prelude
-        for key in pkg.manifest.deps.keys() {
-            let (dep_spec, flat) = match table.resolve_use(&spec, key, &self.root) {
-                Ok(r) => (r.pkg.spec.clone(), r.pkg.modules.is_flat()),
-                Err(_) => continue,
-            };
-            if self.visiting.contains(&dep_spec) || flat {
-                continue;
-            }
-            if deps.iter().any(|&i| self.nodes[i].pkg.spec == dep_spec) {
-                continue;
-            }
-            let idx = self.collect_pkg(&dep_spec)?;
-            push_dep(&mut deps, idx);
-        }
+        // the prelude — the ONE dep collected without a site: the
+        // reserved name is a virtual dep every unit references
         if let Some(prelude) = table.prelude() {
             let prelude_spec = prelude.spec.clone();
             if prelude_spec != spec && !deps.iter().any(|&i| self.nodes[i].pkg.spec == prelude_spec)
@@ -287,7 +295,7 @@ impl<'a> Collector<'a> {
                     return Err(vec![Diag::new(
                         Span::new(0, 0),
                         format!(
-                            "cyclic use: `{}` is already being compiled",
+                            "cyclic import: `{}` is already being compiled",
                             table.label(&prelude_spec)
                         ),
                     )]);
@@ -297,8 +305,31 @@ impl<'a> Collector<'a> {
             }
         }
 
+        // the re-export rows that leave the package: a consumer
+        // importing through this package's surface binds from the dep
+        // the row names — the dep is in the graph before any compile
+        // reads a row of it
+        for m in files.modules() {
+            for (_, _, target) in modules.reexports(m) {
+                let crate::module_tree::ReexportTarget::Foreign(dep_name, _) = target else {
+                    continue;
+                };
+                let Ok(r) = table.resolve_dep(&spec, dep_name, &self.root) else {
+                    continue;
+                };
+                let dep_spec = r.pkg.spec.clone();
+                if self.visiting.contains(&dep_spec)
+                    || deps.iter().any(|&i| self.nodes[i].pkg.spec == dep_spec)
+                {
+                    continue;
+                }
+                let idx = self.collect_pkg(&dep_spec)?;
+                push_dep(&mut deps, idx);
+            }
+        }
+
         let idx = self.nodes.len();
-        self.nodes.push(CollectedPkg { pkg, uses, deps });
+        self.nodes.push(CollectedPkg { pkg, imports, deps });
         self.indices.insert(spec.clone(), idx);
         self.visiting.remove(&spec);
         Ok(idx)

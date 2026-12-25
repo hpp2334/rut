@@ -15,18 +15,18 @@ equivalence, and no artifact wire to stay compatible with.
 
 ```text
 compile:     sources + manifests → one package graph (lex/parse, collect)
-check:       resolve + typecheck; every use resolves against the offered world
+check:       resolve + typecheck; every import resolves against the offered world
 LIR:         bodies compile (monomorphize), optimize, emit typed bytecode
 generics:    a generic body is checked once in its owner; each instantiation
              is emitted beside its owner where it is met
 finish:      the walk's finish lays the one Program and finishes it
-run:         boot the VM and drive the offer fn
+run:         boot the VM and drive the offer function
 ```
 
 | stage | what happens | more |
 |---|---|---|
 | compile | the closure's sources become one package graph; every package is collected and gated once | [The frontend](frontend.md) |
-| check | resolve + typecheck every package; a `use` head, member, or type that does not bind is a compile diagnostic | [The compiler pipeline](compiler.md) |
+| check | resolve + typecheck every package; an import leaf, member, or type that does not bind is a compile diagnostic | [The compiler pipeline](compiler.md) |
 | LIR | bodies compile one at a time; a generic body is checked once against placeholders; the fixed optimizer runs; typed bytecode comes out | [The compiler pipeline](compiler.md) |
 | generics | an instantiation a consumer meets is emitted beside its owner in the owner's name world — one row program-wide, no consumer-side materialization | [The compiler pipeline](compiler.md) |
 | finish | the walk's `Emitter::finish` lays the one `Program` — ids final at their mint, the machine's tables computed once — and answers it | [The compiler pipeline](compiler.md) |
@@ -38,9 +38,9 @@ a source zip is read as bytes, and both end at `Bundle::parse`; then
 `Session::builder().bundle(..).compile()` runs the compile
 chain ([Embedding and native modules](embedding.md)).
 
-**Compilation is use-driven.** The graph compiles the root and its
-transitive `use`s — a package mounted into the world but never named by a
-`use` compiles nothing. The same law runs the other way: a dependency
+**Compilation is import-driven.** The graph compiles the root and its
+transitive deps — a package mounted into the world but never named by an
+import edge compiles nothing. The same law runs the other way: a dependency
 whose names nobody spells is embedded in the source zip but contributes no
 body to the program.
 
@@ -77,7 +77,7 @@ program.
 
 A dependency's exports — exported names, signatures, types, interface
 and inherent-method rows — are derived from that dependency's source as
-part of the same compile. A consumer's `use` heads, member sets, and
+part of the same compile. A consumer's import leaves, member sets, and
 types validate at compile time; a missing member is a compile
 diagnostic, never a load surprise. There are no separately
 published exports to drift from what compiles: the source is the truth,

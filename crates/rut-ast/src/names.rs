@@ -85,14 +85,18 @@ fn item_names(ast: &crate::Ast, item: ItemRef, out: &mut Vec<(Span, IdentId)>) {
             decl!(crate::PrimitiveNode, h);
             method_names(ast, &h.get(ast).members, out);
         }
-        ItemRef::ModDecl(h) => decl!(crate::ModDeclNode, h),
-        ItemRef::Use(h) => {
+        ItemRef::Import(h) => {
             let d = h.get(ast);
-            for n in &d.path {
-                put(n.span, n.ident, out);
-            }
-            for n in &d.names {
-                put(n.span, n.ident, out);
+            match &d.clause {
+                crate::ImportClause::Named(names) => {
+                    for n in names {
+                        put(n.name.span, n.name.ident, out);
+                        if let Some(a) = &n.alias {
+                            put(a.span, a.ident, out);
+                        }
+                    }
+                }
+                crate::ImportClause::Namespace(n) => put(n.span, n.ident, out),
             }
         }
         // the root module is walked from [`name_positions`]; an Error

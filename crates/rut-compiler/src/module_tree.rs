@@ -1,82 +1,78 @@
-//! The module-tree law: one package's module nodes, their pointer links,
-//! and the visibility and re-export walks over them. One home for every
-//! lane that asks "what module does this position name, and may this file
-//! see that declaration?" — the compiler, the driver, and the editor
-//! carry their trees into the same methods.
+//! The module-tree law: one package's module rows, and the visibility
+//! and re-export walks over them. One home for every lane that asks
+//! "which file is this module, and may this file see that
+//! declaration?" — the compiler, the driver, and the editor carry
+//! their trees into the same methods.
 //!
-//! THE NODE LAW: inside the resolver a module is a [`ModuleId`] — a node of
-//! its package's [`ModuleTree`]. A module's path text lives in its node
-//! names alone and renders through [`ModuleTree::key`]; slash-joined
-//! paths exist only at the named boundaries (the loader's rows parsed by
-//! [`ModuleTreeBuilder::add_row`], the host ABI and the LSP stamp
-//! parsed by [`ModuleTree::key`]'s reader lanes, and the display record
-//! rendered by [`ModuleTree::display_path`]). Ancestry is
-//! pointer-following, never string arithmetic.
+//! THE ROW LAW: inside the resolver a module is a [`ModuleId`] — a row
+//! of its package's [`ModuleTree`]. ONE number: row `i` of the tree is
+//! row `i` of the package's `PkgFiles` map (the one-module law), so
+//! `ModuleId(i)` addresses both. A module's key is its record's stem —
+//! [`ModuleEdges::key_of`] of the file the row was laid from — and the
+//! key is the row's identity: no parent links, no name segments, no
+//! edges (a module is a file; nothing declares one — the tree-is-a-set
+//! law). The rows carry the file's re-export rows: the `export … from`
+//! edges its imports re-spell, and the namespace re-exports.
 
 use std::collections::BTreeMap;
 
 use rut_ast::Vis;
 
-/// A module of one package — a node of its [`ModuleTree`]. ONE number:
-/// node `i` of the tree is row `i` of the package's `PkgFiles` map
-/// (the one-module law), so `ModuleId(i)` addresses both.
+/// A module of one package — a row of its [`ModuleTree`].
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct ModuleId(pub(crate) u32);
 
 impl ModuleId {
-    /// the package root — node 0, present whether the package is flat or not
+    /// the package root — row 0, present whether the package is flat or not
     pub const ROOT: ModuleId = ModuleId(0);
 }
 
-/// One module node: its parent link, its own `mod NAME;` segment, the
-/// edge it was declared with, its child edges, its file's non-private
-/// `use` rows, and its display record. The root's `name` is `""` and its
-/// edge is `Vis::Self_`.
+/// One module row: the module's key (its record's stem), its record,
+/// and the re-export rows its file's `export … from` edges spell.
 #[derive(Clone, Debug)]
 struct Node {
-    /// the parent node; `None` on the root only
-    parent: Option<ModuleId>,
-    /// the `mod NAME;` segment; `""` on the root
-    name: Box<str>,
-    /// how this module was declared; `Vis::Self_` on the root
-    edge: Vis,
-    /// `mod NAME;` child edges
-    children: BTreeMap<Box<str>, ModuleId>,
-    /// this file's non-private `use` rows (`pub use imp::{ G };` → `G` →
-    /// `[imp, G]`): the name the module re-exports → the path the row
-    /// spells. A private `use` imports only and has no row. rut has no
-    /// alias form (`UseNode { path, names }`), so the key is the row's
-    /// spelled leaf.
-    reexports: BTreeMap<Box<str>, Vec<Box<str>>>,
-    /// the display record; `None` = no record (the bare display law)
-    file: Option<Box<str>>,
+    /// the module's key — `""` on the root
+    key: Box<str>,
+    /// the record the row was laid from (`index.rut`, `a/b.rut`)
+    record: Box<str>,
+    /// this file's re-export rows: the name the module re-exports →
+    /// the edge's vis and the target. A `public(pkg)` re-export
+    /// crosses inside the package only.
+    reexports: BTreeMap<Box<str>, (Vis, ReexportTarget)>,
+}
+
+/// What one re-export row's edge names — the loader spells it off the
+/// importing file's `export … from` edge.
+#[derive(Clone, Debug)]
+pub enum ReexportTarget {
+    /// an own-package edge: the target module's key segments, then the
+    /// leaf name as the target spells it (`export { a as b } from
+    /// "./imp"` binds `b` → the module `imp`, leaf `a`)
+    Own(Vec<Box<str>>, Box<str>),
+    /// a dependency's name crossing this file's surface
+    /// (`export { panic } from "builtin"`): the dep's name, then the
+    /// leaf name the dep's barrel exports
+    Foreign(Box<str>, Box<str>),
+    /// a namespace re-export: the target module's key segments
+    /// (`export * as x from "./y"` binds `x` → the module `y`)
+    Namespace(Vec<Box<str>>),
 }
 
 /// The module tree one compilation resolves against — a FROZEN value:
-/// the package's nodes and the package's bare name. Construction and
-/// mutation live on [`ModuleTreeBuilder`]; this type only reads. It
-/// holds no byte geometry: which file a declaration belongs to is the
-/// package's module-file map's question (`PkgFiles::key` over the
-/// row's `ModuleId` — node `i` IS row `i`), and the tree is laid ONCE
-/// when a package is loaded (`Pkg::load`). The package's scope reads it
-/// for every mod-aware lookup.
+/// the package's rows. Construction and mutation live on
+/// [`ModuleTreeBuilder`]; this type only reads. It holds no byte
+/// geometry: which file a declaration belongs to is the package's
+/// module-file map's question (`PkgFiles::key` over the row's
+/// `ModuleId` — row `i` IS row `i`), and the tree is laid ONCE when a
+/// package is loaded (`Pkg::load`). The package's scope reads it for
+/// every namespace-aware lookup.
 #[derive(Clone, Debug)]
 pub struct ModuleTree {
-    /// nodes[0] is the root
+    /// rows[0] is the root
     nodes: Vec<Node>,
-    /// the package's BARE name — the spelling a `use` head can write,
-    /// laid once where the tree is built (the own-package arm of
-    /// [`ModuleTree::head`]).
-    own_name: Box<str>,
-}
-
-/// Why a cross-package walk refused an edge — the diagnostic's fork.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum PubMiss {
-    /// the walked module has no such child
-    NotModule,
-    /// the child is there but not `pub`
-    NotPub,
+    /// key → row — the key walk's index (a key names at most one row;
+    /// first row wins)
+    by_key: BTreeMap<Box<str>, ModuleId>,
 }
 
 /// Where a re-export walk landed.
@@ -93,348 +89,192 @@ pub enum ReexportEdge {
 }
 
 /// The ONLY constructor of [`ModuleTree`]: assembly, first-wins rows,
-/// overwrites, and freeze. The state is the tree under construction; the
-/// row map lives in the builder alone and is dropped by `build()`.
+/// and freeze. The state is the tree under construction; the row map
+/// lives in the builder alone and is dropped by `build()`.
 pub struct ModuleTreeBuilder {
     tree: ModuleTree,
-    /// row path → node, CONSTRUCTION ONLY — dropped by `build()`
-    rows: BTreeMap<Box<str>, ModuleId>,
 }
 
 impl ModuleTreeBuilder {
-    /// An empty builder — the root alone: a flat tree (no children, no
-    /// files). Every module-aware lookup answers the root module.
+    /// An empty builder — the root alone: a flat tree (one row, one
+    /// file). Every namespace-aware lookup answers the root module.
     #[allow(clippy::new_without_default)] // the builder is the one constructor; a Default would be a second door
     pub fn new() -> ModuleTreeBuilder {
         let root = Node {
-            parent: None,
-            name: "".into(),
-            edge: Vis::Self_,
-            children: BTreeMap::new(),
+            key: "".into(),
+            record: "index.rut".into(),
             reexports: BTreeMap::new(),
-            file: None,
         };
+        let mut by_key = BTreeMap::new();
+        by_key.insert("".into(), ModuleId::ROOT);
         ModuleTreeBuilder {
             tree: ModuleTree {
                 nodes: vec![root],
-                own_name: "".into(),
+                by_key,
             },
-            rows: BTreeMap::new(),
         }
     }
 
-    /// The package's BARE name — the spelling a `use` head can write.
-    /// Laid once, where the tree is built.
-    pub fn own_name(mut self, name: &str) -> ModuleTreeBuilder {
-        self.tree.own_name = name.into();
-        self
-    }
-
-    /// THE row-path parser — the only code that splits a slash path.
-    /// Walks/creates the node chain `a/b/c` (a missing ancestor becomes a
-    /// fileless node) and answers the chain's end. A path not added
-    /// before takes `edge` and `file` — a fileless placeholder created
-    /// earlier as an ancestor or a declared child is completed in place;
-    /// a path added before answers its node unchanged (first row
-    /// wins). `""` is the root, and its row carries its record like
-    /// every row's.
-    pub fn add_row(&mut self, path: &str, edge: Vis, file: Option<&str>) -> ModuleId {
-        if path.is_empty() {
-            if let Some(f) = file {
-                self.tree.nodes[0].file = Some(f.into());
-            }
+    /// THE row door: lay one module row for the file `file` — its key
+    /// is [`crate::mods::ModuleEdges::key_of`] of the record, its
+    /// record the file's own. The root record (`index.rut`) IS row 0; a key already laid
+    /// answers its row unchanged (first row wins).
+    pub fn add_row(&mut self, file: &str) -> ModuleId {
+        let key = crate::mods::ModuleEdges::key_of(file);
+        if key.is_empty() {
+            self.tree.nodes[0].record = file.into();
             return ModuleId::ROOT;
         }
-        if let Some(&id) = self.rows.get(path) {
+        if let Some(&id) = self.tree.by_key.get(key.as_str()) {
             return id;
         }
-        let mut cur = ModuleId::ROOT;
-        for seg in path.split(['/']) {
-            let next = match self.tree.nodes[cur.0 as usize].children.get(seg).copied() {
-                Some(id) => id,
-                None => self.new_child(cur, seg, Vis::Self_, None),
-            };
-            cur = next;
-        }
-        let node = &mut self.tree.nodes[cur.0 as usize];
-        node.edge = edge;
-        node.file = file.map(Box::from);
-        self.rows.insert(path.into(), cur);
-        cur
+        let id = ModuleId(self.tree.nodes.len() as u32);
+        let key: Box<str> = key.into();
+        self.tree.nodes.push(Node {
+            key: key.clone(),
+            record: file.into(),
+            reexports: BTreeMap::new(),
+        });
+        self.tree.by_key.insert(key, id);
+        id
     }
 
-    /// declare (or re-declare) one `mod NAME;` edge of the file `of`; the
-    /// child node is created fileless when missing; its `edge` is
-    /// overwritten.
-    pub fn add_child(&mut self, of: ModuleId, name: &str, edge: Vis) {
-        if let Some(&child) = self.tree.nodes[of.0 as usize].children.get(name) {
-            self.tree.nodes[child.0 as usize].edge = edge;
-            return;
-        }
-        self.new_child(of, name, edge, None);
-    }
-
-    /// replace all of `of`'s edges — the open buffer is the truth.
-    pub fn set_children<'a>(&mut self, of: ModuleId, edges: impl Iterator<Item = (&'a str, Vis)>) {
-        let edges: Vec<(Box<str>, Vis)> = edges.map(|(n, v)| (n.into(), v)).collect();
-        let old: Vec<(Box<str>, ModuleId)> =
-            std::mem::take(&mut self.tree.nodes[of.0 as usize].children)
-                .into_iter()
-                .collect();
-        let mut new = BTreeMap::new();
-        for (name, edge) in edges {
-            let id = match old.iter().find(|(n, _)| *n == name).map(|(_, id)| *id) {
-                Some(id) => {
-                    self.tree.nodes[id.0 as usize].edge = edge;
-                    id
-                }
-                None => self.new_child(of, &name, edge, None),
-            };
-            new.insert(name, id);
-        }
-        self.tree.nodes[of.0 as usize].children = new;
-    }
-
-    /// replace all of `of`'s re-export rows: `(the name the row binds, the
-    /// path it spells)`; an empty iterator clears them.
+    /// Replace all of `of`'s re-export rows: `(the name the row binds,
+    /// the edge's vis, what the edge names)`; an empty iterator clears
+    /// them.
     pub fn set_reexports<'a>(
         &mut self,
         of: ModuleId,
-        rows: impl Iterator<Item = (&'a str, Vec<&'a str>)>,
+        rows: impl Iterator<Item = (&'a str, Vis, ReexportTarget)>,
     ) {
         let map = rows
-            .map(|(name, path)| {
-                (
-                    Box::from(name),
-                    path.into_iter().map(Box::from).collect::<Vec<_>>(),
-                )
-            })
+            .map(|(name, vis, target)| (Box::from(name), (vis, target)))
             .collect();
         self.tree.nodes[of.0 as usize].reexports = map;
     }
 
-    pub fn set_file(&mut self, id: ModuleId, file: Option<&str>) {
-        self.tree.nodes[id.0 as usize].file = file.map(Box::from);
-    }
-
-    /// Freeze — move the laid tree out; the builder is consumed and its
-    /// row map dropped.
+    /// Freeze — move the laid tree out; the builder is consumed.
     pub fn build(self) -> ModuleTree {
         self.tree
-    }
-
-    /// Create a child node under `parent`, link it, and answer its id.
-    fn new_child(
-        &mut self,
-        parent: ModuleId,
-        name: &str,
-        edge: Vis,
-        file: Option<&str>,
-    ) -> ModuleId {
-        let id = ModuleId(self.tree.nodes.len() as u32);
-        self.tree.nodes.push(Node {
-            parent: Some(parent),
-            name: name.into(),
-            edge,
-            children: BTreeMap::new(),
-            reexports: BTreeMap::new(),
-            file: file.map(Box::from),
-        });
-        self.tree.nodes[parent.0 as usize]
-            .children
-            .insert(name.into(), id);
-        id
     }
 }
 
 impl ModuleTree {
-    /// The package root node.
+    /// The package root row.
     pub fn root(&self) -> ModuleId {
         ModuleId::ROOT
-    }
-
-    /// The unit-boundary render door: the module's segments, root first;
-    /// the root itself contributes nothing.
-    pub fn segments(&self, id: ModuleId) -> Vec<&str> {
-        let mut segs: Vec<&str> = Vec::new();
-        let mut cur = Some(id);
-        while let Some(node_id) = cur {
-            let node = &self.nodes[node_id.0 as usize];
-            if !node.name.is_empty() {
-                segs.push(&node.name);
-            }
-            cur = node.parent;
-        }
-        segs.reverse();
-        segs
-    }
-
-    /// THE render door: the segments joined with `/` (`""` on the root).
-    pub fn key(&self, id: ModuleId) -> String {
-        self.segments(id).join("/")
     }
 
     fn node(&self, id: ModuleId) -> &Node {
         &self.nodes[id.0 as usize]
     }
 
-    pub fn parent(&self, id: ModuleId) -> Option<ModuleId> {
-        self.node(id).parent
+    /// The module's key — its record's stem (`""` on the root).
+    pub fn key(&self, id: ModuleId) -> String {
+        self.node(id).key.to_string()
     }
 
-    pub fn name(&self, id: ModuleId) -> &str {
-        &self.node(id).name
-    }
-
-    pub fn edge(&self, id: ModuleId) -> Vis {
-        self.node(id).edge
-    }
-
-    /// The declared child node for `name` in module `of`, with its edge
-    /// visibility.
-    pub fn child(&self, of: ModuleId, name: &str) -> Option<(ModuleId, Vis)> {
-        self.node(of).children.get(name).map(|&id| {
-            let edge = self.node(id).edge;
-            (id, edge)
-        })
-    }
-
-    /// This file's `mod NAME;` edges, ascending by name.
-    pub fn children(&self, of: ModuleId) -> impl Iterator<Item = (&str, ModuleId, Vis)> + '_ {
-        self.node(of).children.iter().map(move |(name, &id)| {
-            let edge = self.nodes[id.0 as usize].edge;
-            (name.as_ref(), id, edge)
-        })
-    }
-
-    /// True when the compilation has no module structure — the root has
-    /// no children and every decl lives in the root module.
-    pub(crate) fn is_flat(&self) -> bool {
-        self.nodes[0].children.is_empty()
-    }
-
-    /// `name` must be a `mod` child of the module `from` or of one of its
-    /// ancestors, nearest scope first; else the package's own name names
-    /// the root — never in a flat tree, never for an empty own name.
-    pub fn head(&self, from: ModuleId, name: &str) -> Option<ModuleId> {
-        let mut cur = Some(from);
-        while let Some(id) = cur {
-            if let Some((child, _)) = self.child(id, name) {
-                return Some(child);
-            }
-            cur = self.parent(id);
+    /// The module's key, split — the export rows' and host rows'
+    /// module path (the root contributes nothing).
+    pub fn segments(&self, id: ModuleId) -> Vec<&str> {
+        let key = &self.node(id).key;
+        if key.is_empty() {
+            Vec::new()
+        } else {
+            key.split('/').collect()
         }
-        (!self.is_flat() && !self.own_name.is_empty() && name == &*self.own_name)
-            .then_some(ModuleId::ROOT)
     }
 
-    /// Each of `segs` must be a declared `mod` child of the module the
-    /// previous segment resolved to. `Err` carries the first failing
-    /// index and the node walked.
-    pub fn walk(&self, start: ModuleId, segs: &[&str]) -> Result<ModuleId, (usize, ModuleId)> {
-        let mut cur = start;
-        for (i, seg) in segs.iter().enumerate() {
-            match self.child(cur, seg) {
-                Some((child, _)) => cur = child,
-                None => return Err((i, cur)),
-            }
-        }
-        Ok(cur)
+    /// The record the row was laid from — the file name a diagnostic
+    /// prints.
+    pub fn record(&self, id: ModuleId) -> &str {
+        &self.node(id).record
     }
 
-    /// The cross-package walk: as [`ModuleTree::walk`], and every edge
-    /// must be `pub`. `Err` carries the first failing index and why.
-    pub fn walk_pub(&self, start: ModuleId, segs: &[&str]) -> Result<ModuleId, (usize, PubMiss)> {
-        let mut cur = start;
-        for (i, seg) in segs.iter().enumerate() {
-            match self.child(cur, seg) {
-                Some((child, Vis::Pub)) => cur = child,
-                Some(_) => return Err((i, PubMiss::NotPub)),
-                None => return Err((i, PubMiss::NotModule)),
-            }
-        }
-        Ok(cur)
+    /// The row a key names — the namespace walk's answer.
+    pub fn row_of_key(&self, key: &str) -> Option<ModuleId> {
+        self.by_key.get(key).copied()
     }
 
-    /// is `from` `of` itself or one of its descendants?
-    pub fn within(&self, from: ModuleId, of: ModuleId) -> bool {
-        let mut cur = Some(from);
-        while let Some(id) = cur {
-            if id == of {
-                return true;
-            }
-            cur = self.parent(id);
-        }
-        false
+    /// The re-export rows of `of` — `(the name the row binds, the
+    /// edge's vis, what the edge names)`, name order. The collector's
+    /// Foreign-row lane reads them (a re-export row that leaves the
+    /// package names the dep it pulls in).
+    pub fn reexports(&self, of: ModuleId) -> impl Iterator<Item = (&str, Vis, &ReexportTarget)> {
+        self.node(of)
+            .reexports
+            .iter()
+            .map(|(name, (vis, target))| (name.as_ref(), *vis, target))
     }
 
     /// The visibility predicate: may `from` see a decl declared in
-    /// `def_mod` with visibility `vis`? `Pub` and `Pkg` pass within the
-    /// package by construction; `Super` reaches the parent module's
-    /// subtree; `Self_` reaches the declaring module and its descendants.
+    /// `def_mod` with visibility `vis`? `Pub` and `Pkg` pass within
+    /// the package by construction; `Self_` is the declaring FILE
+    /// only — there are no ancestors (the three-tier law).
     pub fn vis_crosses(&self, from: ModuleId, def: ModuleId, vis: Vis) -> bool {
         match vis {
             Vis::Pub | Vis::Pkg => true,
-            Vis::Super => self.parent(def).is_none_or(|p| self.within(from, p)),
-            Vis::Self_ => self.within(from, def),
+            Vis::Self_ => from == def,
         }
     }
 
-    /// follow `name`'s re-export rows to the DECLARING module — the rows
-    /// are the nodes' own; no caller data rides in.
+    /// Follow `name`'s re-export rows from `from` to the DECLARING
+    /// module — the rows are the nodes' own; no caller data rides in.
+    /// An `Own` edge walks to the target row and follows ITS row for
+    /// the leaf (a chain of re-exports collapses); a `Foreign` edge
+    /// names the dependency it leaves by; a `Namespace` edge lands on
+    /// the namespace's module (its surface owns the name — the leaf
+    /// inside is `namespace_child`'s question).
     pub fn reexport_edge(&self, from: ModuleId, name: &str) -> ReexportEdge {
         let (mut cur, mut name) = (from, name);
-        let mut seen: Vec<(ModuleId, &str)> = Vec::new();
+        let mut seen: Vec<(ModuleId, String)> = Vec::new();
         let mut chain: Vec<ModuleId> = Vec::new();
         loop {
-            if seen.contains(&(cur, name)) {
+            if seen.iter().any(|(m, n)| *m == cur && n == name) {
                 chain.push(cur);
                 return ReexportEdge::Cycle(chain);
             }
-            seen.push((cur, name));
-            let Some(path) = self.node(cur).reexports.get(name) else {
+            seen.push((cur, name.to_string()));
+            let Some((_, target)) = self.node(cur).reexports.get(name) else {
                 return ReexportEdge::Declaring(cur);
             };
-            let Some((head, rest)) = path.split_first() else {
-                return ReexportEdge::Declaring(cur);
-            };
-            let Some(mut at) = self.head(cur, head) else {
-                return ReexportEdge::Foreign(head.to_string());
-            };
-            let Some((leaf, interior)) = rest.split_last() else {
-                return ReexportEdge::Declaring(at);
-            };
-            let segs: Vec<&str> = interior.iter().map(|s| s.as_ref()).collect();
-            let Ok(target) = self.walk(at, &segs) else {
-                return ReexportEdge::Declaring(cur);
-            };
-            at = target;
-            chain.push(cur);
-            cur = at;
-            name = leaf;
+            match target {
+                ReexportTarget::Own(path, leaf) => {
+                    let key = path.join("/");
+                    let Some(&at) = self.by_key.get(key.as_str()) else {
+                        // a path that names no row: the declaring row stands
+                        return ReexportEdge::Declaring(cur);
+                    };
+                    chain.push(cur);
+                    cur = at;
+                    name = leaf;
+                }
+                ReexportTarget::Foreign(dep, _) => {
+                    let _ = dep;
+                    return ReexportEdge::Foreign(dep.to_string());
+                }
+                ReexportTarget::Namespace(path) => {
+                    let key = path.join("/");
+                    let Some(&at) = self.by_key.get(key.as_str()) else {
+                        return ReexportEdge::Declaring(cur);
+                    };
+                    chain.push(cur);
+                    return ReexportEdge::Declaring(at);
+                }
+            }
         }
     }
 
-    /// the file name a diagnostic prints: the node's record, else the
-    /// bare law.
-    pub fn display(&self, id: ModuleId) -> String {
-        match &self.node(id).file {
-            Some(f) => f.to_string(),
-            None => Self::display_path(&self.key(id), None),
-        }
-    }
-
-    /// THE DISPLAY-PATH LAW — one home for every diagnostic that names a
-    /// module's file: the path RELATIVE TO THE PACKAGE'S ROOT-FILE
-    /// DIRECTORY (`imp.rut`, `m/a/b.rut`, `imp/mod.rut`). A lane that
-    /// staged the file hands its record in (`file`); the bare law is the
-    /// directory-form guess (`""` → `mod.rut`, `p` → `p/mod.rut`) for the
-    /// lanes that keep none.
-    pub fn display_path(path: &str, file: Option<&str>) -> String {
-        match file {
-            Some(f) => f.to_string(),
-            None if path.is_empty() => "mod.rut".to_string(),
-            None => format!("{path}/mod.rut"),
-        }
+    /// The namespace child: `of`'s row `name` when it re-exports a
+    /// NAMESPACE — the target module, beside the edge's vis (the
+    /// interior walk's crossing predicate reads it).
+    pub fn namespace_child(&self, of: ModuleId, name: &str) -> Option<(ModuleId, Vis)> {
+        let (vis, target) = self.node(of).reexports.get(name)?;
+        let ReexportTarget::Namespace(path) = target else {
+            return None;
+        };
+        let key = path.join("/");
+        let at = self.by_key.get(key.as_str()).copied()?;
+        Some((at, *vis))
     }
 }

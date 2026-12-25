@@ -1,7 +1,7 @@
 //! The engine's embedded builtin tree — `builtin`, the ambient package. The
 //! engine auto-offers the compiled builtin package to every compilation
 //! unit; the editor keeps the same tree in the world so every name
-//! resolves to its real source file (`builtin`'s `mod.rut` + children).
+//! resolves to its real source file (`builtin`'s `index.rut` + children).
 //!
 //! The tree mirrors to the store exactly as `rut install` writes it
 //! (`$RUT_HOME/builtin/`, spelled `.rut/…` here so every host anchors them
@@ -52,30 +52,28 @@ pub(crate) fn mirror_ok(io: Option<&dyn env::Io>) -> bool {
     BUILTIN_FILES.iter().all(|(rel, src)| copied(rel, src))
 }
 
-/// the file-module path a source file sits at: `src/mod.rut` is the
-/// package root (`""`), `src/NAME.rut` is the child module `NAME`. A
-/// non-source row (the manifest) is not a package file.
-fn prelude_mod_path(rel: &str) -> Option<String> {
-    let name = rel.strip_prefix("src/")?.strip_suffix(".rut")?;
-    Some(if name == "mod" {
-        String::new()
-    } else {
-        name.to_string()
-    })
+/// the record a source file sits at — its path relative to the
+/// package's `src/` shell (`index.rut`, `layout.rut`,
+/// `layout/grid.rut`). A non-source row (the manifest) is not a
+/// package file. The module key derives from it at the stamp
+/// ([`rut_compiler::ModuleEdges::key_of`]).
+fn prelude_record(rel: &str) -> Option<String> {
+    rel.strip_prefix("src/").map(str::to_string)
 }
 
 /// one mounted tree file: its own store-path origin, the package name on
 /// the `module` stamp, the real `src_path` (the definition URI), and
-/// the file's module path.
+/// the file's record (its module key computed at the stamp).
 fn tree_file(
     names: &mut Interner,
     lane: Lane,
     pkg: &str,
     rel: &str,
     src: &str,
-    mod_path: Option<String>,
+    record: Option<String>,
 ) -> File {
     let path = store_path(BUILTIN_MIRROR, rel);
+    let mod_path = record.as_deref().map(rut_compiler::ModuleEdges::key_of);
     File::from_src(
         names,
         Stamp {
@@ -83,6 +81,7 @@ fn tree_file(
             origin: path.clone(),
             src_path: Some(path.clone()),
             module: Some(pkg.to_string()),
+            record,
             mod_path,
         },
         src.to_string(),
@@ -103,7 +102,7 @@ pub fn index(names: &mut Interner) -> Vec<File> {
                 BUILTIN_PKG,
                 rel,
                 src,
-                prelude_mod_path(rel),
+                prelude_record(rel),
             )
         })
         .collect();

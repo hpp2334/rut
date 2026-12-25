@@ -20,9 +20,9 @@ literals, chosen by expected type.
 | `Template` | the literal compiles to a **template construction**: literal chunks and boxed values, not pre-rendered text |
 
 ```rut
-pub host fn label(t: Template) -> nil;      // a host fn taking structure
+export host function label(t: Template) -> nil;      // a host function taking structure
 
-fn work(name: str, n: i32) -> nil {
+function work(name: str, n: i32) -> nil {
     let s = f"hi {name}, n={n}";            // str position: rendered text
     let t: Template = f"hi {name}, n={n}";  // Template position: structure
     label(t);
@@ -65,10 +65,10 @@ rut_vm::register!(hosts, "app::label", (rut_vm::Template,) -> (),
 ## Example: locale-aware rendering
 
 ```rut
-// app/src/mod.rut
-pub host fn label(t: Template) -> nil;
+// app/src/index.rut
+export host function label(t: Template) -> nil;
 
-pub fn checkout(item: str, price: f64, n: i32) -> nil {
+export function checkout(item: str, price: f64, n: i32) -> nil {
     label(f"{item}: {n} x {price}");
 }
 ```
@@ -97,6 +97,6 @@ rut_vm::register!(hosts, "app::label", (rut_vm::Template,) -> (),
   construction.
 - Arguments are retained by the template's boxes; a template keeps its
   args alive as any cell does ([the Rc heap](rc-heap.md)).
-- A `Template` is an engine value like any other — a host fn
+- A `Template` is an engine value like any other — a host function
   may return one where the VM expects `Template`.
 

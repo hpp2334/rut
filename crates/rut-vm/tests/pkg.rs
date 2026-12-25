@@ -63,7 +63,7 @@ fn a_second_install_of_a_scope_panics() {
 
 #[test]
 #[should_panic(
-    expected = "host fn `mathy::neg` is declared by the mounted pkg but never bound — installer `mathy` must register it"
+    expected = "host function `mathy::neg` is declared by the mounted pkg but never bound — installer `mathy` must register it"
 )]
 fn declared_but_unbound_panics_scoped() {
     let ctx = two_pkg_ctx();
@@ -75,7 +75,7 @@ fn declared_but_unbound_panics_scoped() {
 }
 
 #[test]
-#[should_panic(expected = "host fn `mathy::abs` signature drift")]
+#[should_panic(expected = "host function `mathy::abs` signature drift")]
 fn drift_panics_scoped() {
     use rut_ir::types::{TY_I64, TY_STR};
     let mut ctx = HostPkgContext::default();

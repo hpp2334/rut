@@ -9,8 +9,8 @@
 //! rut-native.
 //!
 //! The files are ONE shape: a [`ModuleSource`] row per module file —
-//! the root (`src/mod.rut`, every package's root) first, then the
-//! `mod` children. A `host fn` row is an ordinary decl of that
+//! the root (`src/index.rut`, every package's root) first, then the
+//! files its import edges reach. A `host function` row is an ordinary decl of that
 //! source: the pkg's own compile collects the rows and lays the
 //! bodyless thunks; the demand side re-reads them through
 //! [`crate::Compiler::host_rows`]. No kind, no second body shape.
@@ -33,8 +33,8 @@ use rut_ir::{IdentId, Interner};
 
 use crate::identity::Spec;
 use crate::manifest::Manifest;
-use crate::mods::ModuleSource;
-use crate::module_tree::{ModuleId, ModuleTree, ModuleTreeBuilder};
+use crate::mods::{ModuleEdges, ModuleSource};
+use crate::module_tree::{ModuleId, ModuleTree, ModuleTreeBuilder, ReexportTarget};
 
 /// One declared host row: the mod path it lives under (`""` = the
 /// pkg root's own surface, `"net"`, `"net/tls"`), its own name, the
@@ -104,7 +104,7 @@ impl HostRow {
         self.ret
     }
 
-    /// Whether the row is a `host async fn`.
+    /// Whether the row is a `host async function`.
     pub fn is_async(&self) -> bool {
         self.is_async
     }
@@ -130,9 +130,9 @@ impl HostRow {
 pub struct StagedPkg {
     /// the package key — the package's name and the fingerprint of its files
     pub spec: Spec,
-    /// every module file — the root first, then the children in
-    /// mod-path order. A `host fn` row rides beside the ordinary
-    /// source as an ordinary decl of its file.
+    /// every module file — the root first, then the files its import
+    /// edges reach, in key order. A `host function` row rides beside
+    /// the ordinary source as an ordinary decl of its file.
     pub files: Vec<ModuleSource>,
     /// The pkg's own parsed manifest — the STRUCTURAL form every
     /// producer stamps: the walk's `rut.jsonc` read, a bundle group's
@@ -194,9 +194,9 @@ impl Pkg {
     /// module-file map (nothing is cloned — a file's buffer is its own
     /// `Source`), parsed into the session's ONE name table, and the
     /// module tree is laid once from the same rows. The list is
-    /// ordered here — a stable sort by path, so the root row (`""`) is
-    /// first and every parent precedes its children — and the first
-    /// row must be the root.
+    /// ordered here — a stable sort by the rows' keys
+    /// ([`ModuleEdges::key_of`], the record's stem), so the root row
+    /// (`index.rut`) is first — and the first row must be the root.
     pub(crate) fn load(pkg: StagedPkg, names: &mut Interner) -> Pkg {
         let StagedPkg {
             spec,
@@ -205,49 +205,44 @@ impl Pkg {
             declared_by: _,
             engine_builtin,
         } = pkg;
-        // the load orders the list: a stable sort by path, so `""` is
-        // first and every parent precedes its children
+        // the load orders the list: a stable sort by the rows' keys,
+        // so `index.rut` (key `""`) is first
         let mut files = files;
-        files.sort_by(|a, b| a.path.cmp(&b.path));
+        files.sort_by(|a, b| ModuleEdges::key_of(&a.file).cmp(&ModuleEdges::key_of(&b.file)));
         assert!(
-            files.first().is_some_and(|f| f.path.is_empty()),
+            files.first().is_some_and(|f| f.file == "index.rut"),
             "a staged package carries its root module file"
         );
-        // each row's mod path, edge visibility and display record,
-        // read off the row before the text moves (the list's own order)
-        let rows: Vec<(String, Vis, String)> = files
-            .iter()
-            .map(|m| (m.path.clone(), m.vis, m.file.clone()))
-            .collect();
+        // each row's record, read off the row before the text moves
+        let rows: Vec<String> = files.iter().map(|m| m.file.clone()).collect();
         let files = PkgFiles::parse(files, names);
         // the module tree, laid ONCE from the same rows: each row's
-        // node is parsed from its mod path, its display record is the
-        // row's own (the root row carries its record like every row),
-        // and the re-export rows are read off the same file's
-        // non-private `use` items. Node `i` IS row `i` — the
-        // construction is asserted after every `add_row` (the loader
-        // stages by declaration, so this holds for every loader-built
-        // package; a hand-built `StagedPkg` that breaks it is a caller
-        // bug, and `Compiler::load` stays infallible).
-        let mut builder = ModuleTreeBuilder::new().own_name(spec.pkg());
+        // node is keyed by its record's stem, its record is the row's
+        // own, and the re-export rows are read off the same file's
+        // `export … from` edges. Row `i` IS row `i` — the construction
+        // is asserted after every `add_row` (the loader stages by
+        // reachability, so this holds for every loader-built package;
+        // a hand-built `StagedPkg` that breaks it is a caller bug, and
+        // `Compiler::load` stays infallible).
+        let mut builder = ModuleTreeBuilder::new();
         let (root, children) = rows
             .split_first()
             .expect("a staged package carries its root module file");
-        let root_id = builder.add_row(&root.0, root.1, Some(&root.2));
+        let root_id = builder.add_row(root);
         assert_eq!(
             root_id,
             ModuleId::ROOT,
             "a staged package's root row is the tree's root"
         );
-        set_use_rows(&mut builder, &files, root_id);
-        for (i, (path, vis, file)) in children.iter().enumerate() {
-            let id = builder.add_row(path, *vis, Some(file));
+        set_reexport_rows(&mut builder, &files, root_id, root);
+        for (i, file) in children.iter().enumerate() {
+            let id = builder.add_row(file);
             assert_eq!(
                 id,
                 ModuleId(i as u32 + 1),
-                "a staged package's child rows are declaration-closed: `{path}` has no parent row"
+                "a staged package's rows are key-ordered: `{file}` lands past its own key"
             );
-            set_use_rows(&mut builder, &files, id);
+            set_reexport_rows(&mut builder, &files, id, file);
         }
         let modules = builder.build();
         Pkg {
@@ -259,21 +254,21 @@ impl Pkg {
         }
     }
 
-    /// the first root item of `module` whose name's ident is `id` — the
-    /// dep lookup the graph's use resolution asks once per leaf (the
-    /// leaf's classification, the dep lanes' gates, the own lane's
-    /// reads), beside the hand-off head's spelling. A non-private `use`
-    /// names each imported name at the file's root (the re-export rows
-    /// the tree carries); a private `use` imports only. Each answer is
-    /// a loop over the file's item list comparing ids — the tree is the
-    /// index (Law 1), nothing is built from it.
+    /// the first root item of `module` whose name's ident is `id` —
+    /// the dep lookup the graph's import resolution asks once per leaf
+    /// (the leaf's classification, the dep lanes' gates, the own
+    /// lane's reads). An exported decl names itself; a non-private
+    /// edge names each LOCAL name it binds at the file's root (the
+    /// re-export rows the tree carries); a private edge binds only.
+    /// Each answer is a loop over the file's item list comparing ids —
+    /// the tree is the index (Law 1), nothing is built from it.
     pub(crate) fn decl_named(&self, module: ModuleId, id: IdentId) -> Option<InFile<ItemRef>> {
         let ast = self.files.ast(module);
         for &it in self.files.items(module) {
             let named = match it {
-                ItemRef::Use(h) => {
+                ItemRef::Import(h) => {
                     let d = h.get(ast);
-                    d.vis() != Vis::Self_ && d.names.iter().any(|n| n.ident == id)
+                    d.vis() != Vis::Self_ && d.local_names().any(|n| n.ident == id)
                 }
                 ItemRef::Fn(h) => h.get(ast).name.ident == id,
                 ItemRef::Alias(h) => h.get(ast).name.ident == id,
@@ -281,7 +276,6 @@ impl Pkg {
                 ItemRef::Enum(h) => h.get(ast).name.ident == id,
                 ItemRef::Struct(h) => h.get(ast).name.ident == id,
                 ItemRef::Interface(h) => h.get(ast).name.ident == id,
-                ItemRef::ModDecl(h) => h.get(ast).name.ident == id,
                 _ => false,
             };
             if named {
@@ -300,40 +294,90 @@ impl Pkg {
     }
 }
 
-/// Feed one module file's non-private `use` rows into its tree node —
-/// each row sliced off the file's own `use` items (the shared,
+/// Feed one module file's `export … from` edges into its tree node —
+/// each row sliced off the file's own import items (the shared,
 /// editor-built [`ModuleTree`] keeps them as text — Law 1's stated
 /// boundary: every `Name`'s own span, joined with its file's text).
-fn set_use_rows(builder: &mut ModuleTreeBuilder, files: &PkgFiles, id: ModuleId) {
+/// A private `import` is no row (it binds, never re-exports); an
+/// `export`/`export(pkg)` edge is — its vis rides the row.
+fn set_reexport_rows(
+    builder: &mut ModuleTreeBuilder,
+    files: &PkgFiles,
+    id: ModuleId,
+    record: &str,
+) {
     let ast = files.ast(id);
-    let rows: Vec<(String, Vec<String>)> = files
-        .items(id)
-        .iter()
-        .filter_map(|it| match it {
-            ItemRef::Use(h) if h.get(ast).vis() != Vis::Self_ => {
-                let d = h.get(ast);
-                let path: Vec<String> = d
-                    .path
-                    .iter()
-                    .map(|n| files.text(InFile::new(id, n.span)).to_string())
-                    .collect();
-                Some(d.names.iter().map(move |n| {
-                    let mut row_path = path.clone();
-                    row_path.push(files.text(InFile::new(id, n.span)).to_string());
-                    (files.text(InFile::new(id, n.span)).to_string(), row_path)
-                }))
+    let from = record.to_string();
+    let mut rows: Vec<(String, Vis, ReexportTarget)> = Vec::new();
+    for it in files.items(id) {
+        let ItemRef::Import(h) = it else {
+            continue;
+        };
+        let d = h.get(ast);
+        let vis = d.vis();
+        if vis == Vis::Self_ {
+            continue;
+        }
+        let spec = d.spec.text.clone();
+        match &d.clause {
+            rut_ast::ImportClause::Named(names) => {
+                for n in names {
+                    let local = files.text(InFile::new(id, n.alias.unwrap_or(n.name).span));
+                    let leaf = files.text(InFile::new(id, n.name.span)).to_string();
+                    let target = reexport_target(&from, &spec, leaf);
+                    rows.push((local.to_string(), vis, target));
+                }
             }
-            _ => None,
-        })
-        .flatten()
-        .collect();
+            rut_ast::ImportClause::Namespace(n) => {
+                let local = files.text(InFile::new(id, n.span)).to_string();
+                // a namespace re-export names the target module's
+                // SURFACE (the namespace law) — a bare specifier
+                // crosses to the dependency, an own specifier lays a
+                // Namespace row (`namespace_child`'s answer)
+                let target = match rut_ast::parser::spec_kind(&spec) {
+                    Ok(rut_ast::parser::SpecKind::Bare) => {
+                        ReexportTarget::Foreign(spec.into(), local.clone().into())
+                    }
+                    Ok(_) => {
+                        let stem = ModuleEdges::resolve(&from, &spec).unwrap_or_default();
+                        let segs: Vec<Box<str>> = if stem.is_empty() {
+                            Vec::new()
+                        } else {
+                            stem.split('/').map(Box::from).collect()
+                        };
+                        ReexportTarget::Namespace(segs)
+                    }
+                    Err(_) => ReexportTarget::Foreign(spec.into(), local.clone().into()),
+                };
+                rows.push((local, vis, target));
+            }
+        }
+    }
     builder.set_reexports(
         id,
-        rows.iter().map(|(name, path)| {
-            (
-                name.as_str(),
-                path.iter().map(String::as_str).collect::<Vec<_>>(),
-            )
-        }),
+        rows.iter()
+            .map(|(name, vis, target)| (name.as_str(), *vis, target.clone())),
     );
+}
+
+/// what one re-export edge names, resolved against the package's own
+/// rows: a bare specifier crosses to the dependency (the dep's name,
+/// the leaf as its barrel spells it); an own specifier names the
+/// target row — its key segments, and the leaf
+fn reexport_target(from: &str, spec: &str, leaf: String) -> ReexportTarget {
+    match rut_ast::parser::spec_kind(spec) {
+        Ok(rut_ast::parser::SpecKind::Bare) => ReexportTarget::Foreign(spec.into(), leaf.into()),
+        Ok(_) => {
+            let stem = ModuleEdges::resolve(from, spec).unwrap_or_default();
+            let segs: Vec<Box<str>> = if stem.is_empty() {
+                Vec::new()
+            } else {
+                stem.split('/').map(Box::from).collect()
+            };
+            ReexportTarget::Own(segs, leaf.into())
+        }
+        // the grammar already refused a malformed spelling (P8) — the
+        // row stands on the escape sentence's fork
+        Err(_) => ReexportTarget::Foreign(spec.into(), leaf.into()),
+    }
 }

@@ -47,7 +47,7 @@ fn every_cell_kind_is_by_reference() {
     ));
     let f = t.intern(row(
         &mut names,
-        "fn(i64) -> nil",
+        "function(i64) -> nil",
         TyKind::Fn {
             params: vec![TY_I64],
             ret: TY_NIL,

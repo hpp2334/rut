@@ -95,8 +95,8 @@ fn precedence_matrix_survives_formatting() {
     probe(
         "precedence",
         r#"
-use ink::{ Logger };
-offer fn main() {
+import { Logger } from "ink";
+offer function main() {
     let log = Logger::new("p");
     let a = 1 + 2 * 3 - 4 / 2;          // 5
     let b = (1 + 2) * (3 - 4) / 2;      // -1.5 → int -1
@@ -117,8 +117,8 @@ fn unary_chains_and_as_survive_formatting() {
     probe(
         "unary-as",
         r#"
-use ink::{ Logger };
-offer fn main() {
+import { Logger } from "ink";
+offer function main() {
     let log = Logger::new("u");
     let x = 7;
     let a = -x + -(-x);                 // -7 + 7 = 0
@@ -137,12 +137,12 @@ fn bool_ladder_and_type_question_survive_formatting() {
     probe(
         "bool-type-question",
         r#"
-use builtin::{ is_same_type };
-use ink::{ Logger };
+import { is_same_type } from "builtin";
+import { Logger } from "ink";
 struct Box {
     v: i32;
 }
-offer fn main() {
+offer function main() {
     let log = Logger::new("b");
     let bx = Box { v: 9 };
     let t = is_same_type<Box, Box>();    // the identity compare
@@ -159,10 +159,10 @@ fn when_arms_trailing_commas_and_else_survive_formatting() {
     probe(
         "when",
         r#"
-use ink::{ Logger };
-offer fn main() {
+import { Logger } from "ink";
+offer function main() {
     let log = Logger::new("w");
-    let describe = fn (n: i32) -> str {
+    let describe = function (n: i32) -> str {
         return when (n) {
             0 -> "zero",
             1, 2, 3 -> "small",
@@ -182,8 +182,8 @@ fn fstring_holes_and_escapes_survive_formatting() {
     probe(
         "fstring",
         r#"
-use ink::{ Logger };
-offer fn main() {
+import { Logger } from "ink";
+offer function main() {
     let log = Logger::new("f");
     let name = "fmt";
     let n = 42;
@@ -198,12 +198,12 @@ fn empty_containers_and_struct_literals_survive_formatting() {
     probe(
         "containers",
         r#"
-use ink::{ Logger };
+import { Logger } from "ink";
 struct P {
     x: i32;
     y: i32;
 }
-offer fn main() {
+offer function main() {
     let log = Logger::new("c");
     let empty: [i32] = [];
     let xs = [1, 2, 3];
@@ -222,13 +222,13 @@ fn struct_field_init_shorthand_survives_formatting() {
     // the written shorthand: round-trip, idempotence, and identical VM
     // output.
     let src = r#"
-use ink::{ Logger };
+import { Logger } from "ink";
 struct Task {
     id: i32;
     title: str;
     completed: bool;
 }
-offer fn main() {
+offer function main() {
     let log = Logger::new("sh");
     let id = 7;
     let t = Task { id, title: "Eat an apple", completed: false };
@@ -259,10 +259,10 @@ fn comments_around_everything_survive_formatting() {
         "comments",
         r#"
 // leading file comment
-use ink::{ Logger };
+import { Logger } from "ink";
 
-// a fn with comments EVERYWHERE
-offer fn main() {
+// a function with comments EVERYWHERE
+offer function main() {
     // before a statement
     let log = Logger::new("cm"); // trailing on a statement
     /* a block comment
@@ -282,14 +282,14 @@ fn index_field_calls_survive_formatting() {
     probe(
         "postfix",
         r#"
-use ink::{ Logger };
-pub fn pick(xs: [i32], i: i32) -> (i32, bool) {
+import { Logger } from "ink";
+export function pick(xs: [i32], i: i32) -> (i32, bool) {
     if (i >= 0 && i < xs.len()) {
         return (xs[i], true);
     }
     return (0, false);
 }
-offer fn main() {
+offer function main() {
     let log = Logger::new("px");
     let xs: [i32] = [10, 20, 30];
     let a = xs[1] + xs.len();            // index + method
@@ -312,12 +312,12 @@ fn an_async_block_tail_survives_formatting() {
     probe(
         "async-tail",
         r#"
-use ink::{ Logger };
-use futures::{ launch_future };
+import { Logger } from "ink";
+import { launch_future } from "futures";
 struct Box {
     v: i32;
 }
-offer fn main() {
+offer function main() {
     let log = Logger::new("a");
     let b = Box { v: 0 };
     let f = async {
@@ -342,11 +342,11 @@ fn struct_literal_in_postfix_position_survives_formatting() {
     probe(
         "struct-postfix",
         r#"
-use ink::{ Logger };
+import { Logger } from "ink";
 struct P {
     a: i32;
 }
-offer fn main() {
+offer function main() {
     let log = Logger::new("sp");
     let x = (P { a: 1 }).a;
     log.info(f"{x}");
@@ -370,11 +370,11 @@ fn loop_header_const_survives_formatting() {
     probe(
         "loop-const",
         r#"
-use ink::{ Logger };
+import { Logger } from "ink";
 struct Task {
     done: bool;
 }
-offer fn main() {
+offer function main() {
     let log = Logger::new("lm");
     const tasks = [Task { done: false }, Task { done: true }];
     for (const t of tasks) {
@@ -401,8 +401,8 @@ fn when_in_an_fstring_hole_survives_formatting() {
     probe(
         "when-hole",
         r#"
-use ink::{ Logger };
-offer fn main() {
+import { Logger } from "ink";
+offer function main() {
     let log = Logger::new("wh");
     let n = 2;
     let msg = f"n={when (n) { 1 -> 10, else -> 20 }}";
@@ -420,16 +420,16 @@ fn impl_head_survives_formatting() {
     probe(
         "impl-head",
         r#"
-use ink::{ Logger };
+import { Logger } from "ink";
 interface Shape {
-    fn area(self) -> f64;
+    function area(self) -> f64;
 }
-struct Point impl Shape {
+struct Point implement Shape {
     x: f64;
     y: f64;
-    pub fn area(self) -> f64 { return self.x * self.y; }
+    public function area(self) -> f64 { return self.x * self.y; }
 }
-offer fn main() {
+offer function main() {
     let log = Logger::new("ih");
     let p = Point { x: 2.0, y: 3.0 };
     log.info(f"{p.area()}");

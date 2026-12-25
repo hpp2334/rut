@@ -58,4 +58,4 @@ npm run dev:channel  # dev server + a throwaway public https URL for demos
 
 The corpus itself is documented in
 [the playground corpus](../examples/playground-corpus.md), with the
-bigger end-to-end projects under [Examples](index.md).
+bigger end-to-end projects under [Examples](../examples/index.md).

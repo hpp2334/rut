@@ -79,7 +79,7 @@ impl TypeComposing {
         }
     }
 
-    /// `fn(A, B) -> R` — a fn type.
+    /// `function(A, B) -> R` — a function type.
     pub(crate) fn fn_(
         params: impl IntoIterator<Item = impl Into<TypeComposing>>,
         ret: impl Into<TypeComposing>,
@@ -144,7 +144,7 @@ impl TypeComposing {
                 let ps: Vec<String> = params.iter().map(|&p| types.name(p).to_string()).collect();
                 let name = Name::new(
                     sym::FN,
-                    format!("fn({}) -> {}", ps.join(", "), types.name(ret)),
+                    format!("function({}) -> {}", ps.join(", "), types.name(ret)),
                 );
                 types.intern_row(RutType {
                     name,

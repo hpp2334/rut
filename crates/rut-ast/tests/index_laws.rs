@@ -84,10 +84,12 @@ fn edited_index_equals_the_cold_rebuild_through_fences_and_docs() {
     // a broken item (the fence is a real node in the index) beside
     // good ones, a doc comment that must RE-ATTACH after the edit,
     // and deep nesting after the boundary
-    let src0 = "let ok = 1;\noops here\n\n/// adds\nfn inc(x: i64) -> i64 { x + 1 }\n";
-    let step1 = "let ok = 1;\nlet more = true;\n\n/// adds\nfn inc(x: i64) -> i64 { x + 1 }\n";
+    let src0 = "let ok = 1;\noops here\n\n/// adds\nfunction inc(x: i64) -> i64 { x + 1 }\n";
+    let step1 =
+        "let ok = 1;\nlet more = true;\n\n/// adds\nfunction inc(x: i64) -> i64 { x + 1 }\n";
     // the doc chain re-grafted onto a CHANGED head
-    let step2 = "let ok = 1;\nlet more = true;\n\n/// doubles\nfn inc(x: i64) -> i64 { x * 2 }\n";
+    let step2 =
+        "let ok = 1;\nlet more = true;\n\n/// doubles\nfunction inc(x: i64) -> i64 { x * 2 }\n";
     assert_index_edit_cold(src0, &[step1, step2]);
 }
 

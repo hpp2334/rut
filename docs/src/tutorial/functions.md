@@ -1,6 +1,6 @@
 # Functions, closures, and generics
 
-Functions are declared with `fn`, values can be functions, and generic
+Functions are declared with `function`, values can be functions, and generic
 functions monomorphize at compile time — each instantiation gets its
 own specialized code. The details live in
 [the reference on functions, closures, and generics](../reference/functions-closures-generics.md).
@@ -11,21 +11,21 @@ Parameter and return types are always written. A function whose return
 type is omitted returns nothing:
 
 ```rut
-use ink::{ Logger };
+import { Logger } from "ink";
 
 struct Point { x: f32; y: f32 }
 
-fn swap(xs: [i32], a: i32, b: i32) {
+function swap(xs: [i32], a: i32, b: i32) {
     let t = xs[a];
     xs[a] = xs[b];
     xs[b] = t;
 }
 
-fn length(pt: Point) -> f64 {
+function length(pt: Point) -> f64 {
     return ((pt.x * pt.x + pt.y * pt.y) as f64).sqrt();
 }
 
-offer fn main() {
+offer function main() {
     let log = Logger::new("fns");
     let xs = [1, 2, 3];
     swap(xs, 0, 2);
@@ -37,7 +37,7 @@ offer fn main() {
 first=3 length=5
 ```
 
-Parameters are mutable by default: `fn step(p: Point)` may write
+Parameters are mutable by default: `function step(p: Point)` may write
 through `p` — and because non-primitive values share, that means the
 caller's value. There is no const parameter in v1; to refuse a write,
 pass a copy (a primitive already is one).
@@ -48,18 +48,18 @@ declaration.
 
 ## Anonymous functions
 
-The closure spelling is an anonymous `fn` with a block body. There is
+The closure spelling is an anonymous `function` with a block body. There is
 no arrow shorthand — every closure states its parameter and return
-types, which is what lets it inhabit a first-class `fn` type:
+types, which is what lets it inhabit a first-class `function` type:
 
 ```rut
-use ink::{ Logger };
+import { Logger } from "ink";
 
-offer fn main() {
+offer function main() {
     let log = Logger::new("closures");
-    let add = fn (a: i32, b: i32) -> i32 { return a + b; };
+    let add = function (a: i32, b: i32) -> i32 { return a + b; };
 
-    let area_of = fn (r: f32) -> f32 {
+    let area_of = function (r: f32) -> f32 {
         let sq = r * r;
         return sq * 3.14159265f32;
     };
@@ -73,19 +73,19 @@ offer fn main() {
 add=3 area=3.1415927
 ```
 
-Function types are written `fn(P..) -> R` and appear anywhere a type
+Function types are written `function(P..) -> R` and appear anywhere a type
 does:
 
 ```rut
-use ink::{ Logger };
+import { Logger } from "ink";
 
-fn apply(f: fn(i32) -> i32, v: i32) -> i32 {
+function apply(f: function(i32) -> i32, v: i32) -> i32 {
     return f(v);
 }
 
-offer fn main() {
+offer function main() {
     let log = Logger::new("fns");
-    let double = fn (x: i32) -> i32 { return x * 2; };
+    let double = function (x: i32) -> i32 { return x * 2; };
     log.info(f"apply={apply(double, 21)}");
 }
 ```
@@ -98,7 +98,7 @@ Closures capture the enclosing bindings — a closure body sees and can
 use the locals around it, including after the enclosing function would
 have returned, because captured cells stay alive as long as the
 closure does. The capture law has two halves: primitives (and `nil`
-and `fn` values) copy — the closure gets its own slot, and a reassign
+and `function` values) copy — the closure gets its own slot, and a reassign
 inside the closure never moves the original — while everything
 ref-headed (an array, a struct, `str`, `?T`, …) crosses as a handle to
 the same cell. That second half includes whole-value reassignment: a
@@ -106,13 +106,13 @@ captured binding that is reassigned — either frame — shares its slot
 with the closure, so both sides always see the current value:
 
 ```rut
-use ink::{ Logger };
+import { Logger } from "ink";
 
-offer fn main() -> nil {
+offer function main() -> nil {
     let log = Logger::new("cap");
     let xs: [i32] = [];
     xs.push(1);
-    let len = fn() -> i32 { return xs.len(); };
+    let len = function() -> i32 { return xs.len(); };
     let ys: [i32] = [];
     ys.push(9); ys.push(9);
     xs = ys;                       // a rebind the closure sees
@@ -127,16 +127,16 @@ concrete instantiation is compiled separately (monomorphized), so
 generics cost nothing at runtime:
 
 ```rut
-use ink::{ Logger };
+import { Logger } from "ink";
 
-fn first<T>(xs: [T], fallback: T) -> T {
+function first<T>(xs: [T], fallback: T) -> T {
     if (xs.len() == 0) {
         return fallback;
     }
     return xs[0];
 }
 
-offer fn main() {
+offer function main() {
     let log = Logger::new("generics");
     let head = first([10, 20], -1);      // first<i32> — inferred
     let name = first(["a", "b"], "?");   // first<str> — a separate instance
@@ -166,24 +166,24 @@ explicitly. Two rules to know:
 An inline `requires` bound gates which instantiations compile:
 
 ```rut
-use ink::{ Logger };
+import { Logger } from "ink";
 
 interface Labeled {
-    fn label(self) -> str;
+    function label(self) -> str;
 }
 
-struct Tag impl Labeled { id: i32;
+struct Tag implement Labeled { id: i32;
 
-    pub fn label(self) -> str { return f"tag-{self.id}"; }
+    public function label(self) -> str { return f"tag-{self.id}"; }
 }
 
 
-fn name<T requires Labeled>(x: T) -> str {
+function name<T requires Labeled>(x: T) -> str {
     let w: Labeled = x;     // the bound proves this widening
     return w.label();
 }
 
-offer fn main() {
+offer function main() {
     let log = Logger::new("bounds");
     log.info(name(Tag { id: 7 }));
 }
@@ -200,10 +200,10 @@ proves a `T`-typed value may be used as that interface type — it does not
 put methods on `T` itself. Union bounds admit any member:
 
 ```rut
-fn kind<T requires Ridge | Trench>(x: T) -> str { .. }
+function kind<T requires Ridge | Trench>(x: T) -> str { .. }
 ```
 
-This is exactly how typed JSON offer fns are spelled —
+This is exactly how typed JSON offer functions are spelled —
 `decode_json<T requires JsonDeserialize>(s: str)` — see
 [errors and optionality](errors.md). Bounds and unions are covered fully in
 [the reference on type aliases and union bounds](../reference/type-aliases.md).
@@ -215,15 +215,15 @@ rut's structs and structs can carry methods in their own bodies (see
 still small data plus free functions over it:
 
 ```rut
-use ink::{ Logger };
+import { Logger } from "ink";
 
 struct Point { x: f32; y: f32 }
 
-fn nudged(pt: Point) -> Point {
+function nudged(pt: Point) -> Point {
     return Point { x: pt.x + 1, y: pt.y };
 }
 
-offer fn main() {
+offer function main() {
     let log = Logger::new("free-fns");
     let p = nudged(Point { x: 2, y: 5 });
     log.info(f"p.x={p.x} p.y={p.y}");
@@ -241,16 +241,16 @@ everything else is a plain function.
 ## Put it together
 
 ```rut
-use ink::{ Logger };
+import { Logger } from "ink";
 
-fn first<T>(xs: [T], fallback: T) -> T {
+function first<T>(xs: [T], fallback: T) -> T {
     if (xs.len() == 0) {
         return fallback;
     }
     return xs[0];
 }
 
-fn sum(xs: [i32]) -> i32 {
+function sum(xs: [i32]) -> i32 {
     let total = 0;
     for (let x of xs) {
         total += x;         // the loop binds i32 — no assert
@@ -258,10 +258,10 @@ fn sum(xs: [i32]) -> i32 {
     return total;
 }
 
-offer fn main() {
+offer function main() {
     let log = Logger::new("closures");
-    let add = fn (a: i32, b: i32) -> i32 { return a + b; };
-    let area_of = fn (r: f32) -> f32 {
+    let add = function (a: i32, b: i32) -> i32 { return a + b; };
+    let area_of = function (r: f32) -> f32 {
         let sq = r * r;
         return sq * 3.14159265f32;
     };

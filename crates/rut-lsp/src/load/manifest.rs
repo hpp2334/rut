@@ -10,7 +10,7 @@
 //!   descriptors resolve to the locked exact-version URL through
 //!   [`lock_pins`]'s ledger (the walk root's `rut.lock`) and
 //!   [`dep_table_pinned`] stamps its rows onto the url rows. There is no `entries` row and no `host` flag: the
-//!   package's root module is `src/mod.rut` (the convention every
+//!   package's root module is `src/index.rut` (the convention every
 //!   lane reads), and host rows are ordinary declarations beside
 //!   ordinary source.
 //!
@@ -46,7 +46,7 @@ pub struct DepRow {
 /// its dep rows.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct DepTable {
-    /// the manifest's `name` — what a `use` path spells
+    /// the manifest's `name` — what an import's bare specifier spells
     pub name: Option<String>,
     /// `deps` — transitively mounted
     pub deps: Vec<DepRow>,
@@ -212,4 +212,4 @@ fn dep_table_of(m: Manifest, ledger: Option<&LockLedger>) -> Result<DepTable, St
 }
 
 // (the minted manifest-const rows are gone — the retired `consts`
-// table refuses at parse; the surface `pub const` is the one spelling)
+// table refuses at parse; the surface `public const` is the one spelling)

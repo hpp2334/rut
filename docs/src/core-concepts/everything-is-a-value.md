@@ -1,7 +1,7 @@
 # Everything is a value
 
 rut's type system has one spine: **every name binds a value**, and there
-are exactly two ways a value can exist. Primitives and `fn` values are
+are exactly two ways a value can exist. Primitives and `function` values are
 *immediate* — moved by copying their bits. Every other type is a
 *cell* — a heap object whose **handle** is what gets copied. That single
 split explains assignment, parameter passing, equality, and why
@@ -11,7 +11,7 @@ split explains assignment, parameter passing, equality, and why
 
 | | immediate | cells |
 |---|---|---|
-| types | `u8..u64`, `i8..i64`, `f32`, `f64`, `bool`, `fn` values | `str`, `bytes`, struct records, `[T]` arrays, enums, interface objects, `opaque` boxes, `?T` boxes, closures' captured cells |
+| types | `u8..u64`, `i8..i64`, `f32`, `f64`, `bool`, `function` values | `str`, `bytes`, struct records, `[T]` arrays, enums, interface objects, `opaque` boxes, `?T` boxes, closures' captured cells |
 | assignment | copies the bits | copies the handle (O(1)) |
 | mutation | n/a — write the variable | visible through every alias |
 | `==` | by value | `str`/`bytes`: by content; everything else: identity |
@@ -29,11 +29,11 @@ to a function retains once. A loop binding iterates the *stored*
 elements, not copies of them.
 
 ```rut
-use ink::{ Logger };
+import { Logger } from "ink";
 
-struct Point { pub x: f32; pub y: f32 }
+struct Point { public x: f32; public y: f32 }
 
-offer fn main() {
+offer function main() {
     let log = Logger::new("values");
     let p = Point { x: 1, y: 2 };
     let q = p;          // q and p name ONE cell
@@ -78,16 +78,16 @@ assert — `u!.name`, `u!.m(..)`, `u![i]` — and a `nil` operand traps
 `NilDeref` at the `!`'s own site.
 
 ```rut
-use ink::{ Logger };
+import { Logger } from "ink";
 
-struct User { pub id: i64; pub name: str }
+struct User { public id: i64; public name: str }
 
-fn lookup(id: i64) -> ?User {
+function lookup(id: i64) -> ?User {
     if (id == 7) { return User { id: 7, name: "ada" }; }
     return nil;             // a miss is nil, nothing else
 }
 
-offer fn main() {
+offer function main() {
     let log = Logger::new("values");
     let u = lookup(7);                // ?User
     log.info(f"u.name = {u!.name}");  // the assert — traps HERE if nil
@@ -139,10 +139,10 @@ convention:
 - a **non-empty err** means "failed".
 
 ```rut
-use builtin::{ decode_utf8_lossy };
-use ink::{ Logger };
+import { decode_utf8_lossy } from "builtin";
+import { Logger } from "ink";
 
-fn parse_hex(s: str) -> (bytes, str) {
+function parse_hex(s: str) -> (bytes, str) {
     if (s.len() % 2 != 0) {
         return (bytes::zeroed(0), "hex: odd-length input");
     }
@@ -159,13 +159,13 @@ fn parse_hex(s: str) -> (bytes, str) {
     return (bytes::from(buf), "");       // (data, "") on success
 }
 
-fn hex_digit(c: u32) -> i64 {
+function hex_digit(c: u32) -> i64 {
     if (c >= 48 && c <= 57) { return (c - 48) as i64; }   // '0'..'9'
     if (c >= 97 && c <= 102) { return (c - 87) as i64; }  // 'a'..'f'
     return -1;
 }
 
-offer fn main() {
+offer function main() {
     let log = Logger::new("values");
     let (raw, err) = parse_hex("4869");
     if (err != "") { log.info(f"err: {err}"); return; }   // propagate
@@ -183,7 +183,7 @@ err: hex: odd-length input
 The pair destructure in return position is free — the compiler fuses the
 mint away — so this shape costs nothing on hot paths. At the host
 boundary the same pair crosses field by field, which makes
-`offer fn -> (?T, err)` the standard answer a Rust embedder reads.
+`offer function -> (?T, err)` the standard answer a Rust embedder reads.
 
 ## Consequences you feel day to day
 

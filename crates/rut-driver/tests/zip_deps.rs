@@ -33,9 +33,9 @@ fn lib_pkg(dir: &Path, name: &str) {
     write(dir, "rut.jsonc", &format!(r#"{{ "name": "{name}" }}"#));
     write(
         dir,
-        "src/mod.rut",
+        "src/index.rut",
         &format!(
-            "pub fn answer() -> i64 {{ return {name}_answer(); }}\nfn {name}_answer() -> i64 {{ return 42; }}\n"
+            "export function answer() -> i64 {{ return {name}_answer(); }}\nfunction {name}_answer() -> i64 {{ return 42; }}\n"
         ),
     );
 }
@@ -44,7 +44,11 @@ fn lib_pkg(dir: &Path, name: &str) {
 /// the zip rides it exactly like any source tree.
 fn host_row_pkg(dir: &Path, name: &str) {
     write(dir, "rut.jsonc", &format!(r#"{{ "name": "{name}" }}"#));
-    write(dir, "src/mod.rut", "pub host fn ping(x: i32) -> i32;\n");
+    write(
+        dir,
+        "src/index.rut",
+        "export host function ping(x: i32) -> i32;\n",
+    );
 }
 
 fn run_offer<R: rut_vm::interp::Ret>(loaded: rut_driver::Bundle, offer: &str) -> R {
@@ -95,7 +99,7 @@ fn a_source_zip_dep_packs_mounts_and_runs() {
     // the zip's shape: the manifest + src/ + the closure under deps/
     let entries = rut_driver::bundle::read_srczip(&zip).expect("read back");
     assert!(
-        entries.iter().any(|(n, _)| n == "src/mod.rut"),
+        entries.iter().any(|(n, _)| n == "src/index.rut"),
         "{:?}",
         entries.iter().map(|(n, _)| n).collect::<Vec<_>>()
     );
@@ -114,8 +118,8 @@ fn a_source_zip_dep_packs_mounts_and_runs() {
     );
     write(
         &app,
-        "src/mod.rut",
-        "use util::{answer};\noffer fn go() -> i64 { return answer(); }\n",
+        "src/index.rut",
+        "import { answer } from \"util\";\noffer function go() -> i64 { return answer(); }\n",
     );
     let zip_sha = rut_driver::EntryMeta::of("util", url, &zip)
         .sha256()
@@ -155,8 +159,8 @@ fn a_packed_zip_embeds_its_path_deps_and_the_consumer_sees_them() {
     );
     write(
         &ink,
-        "src/mod.rut",
-        "pub fn tag() -> str { return \"ink\"; }\n",
+        "src/index.rut",
+        "export function tag() -> str { return \"ink\"; }\n",
     );
     let zip = pack_zip(&ink, &empty()).expect("pack");
     let entries = rut_driver::bundle::read_srczip(&zip).expect("read back");
@@ -165,7 +169,7 @@ fn a_packed_zip_embeds_its_path_deps_and_the_consumer_sees_them() {
     assert!(
         entries
             .iter()
-            .any(|(n, _)| n.starts_with("deps/rows@") && n.ends_with("/src/mod.rut")),
+            .any(|(n, _)| n.starts_with("deps/rows@") && n.ends_with("/src/index.rut")),
         "{:?}",
         entries.iter().map(|(n, _)| n).collect::<Vec<_>>()
     );
@@ -193,8 +197,8 @@ fn a_packed_zip_embeds_its_path_deps_and_the_consumer_sees_them() {
     );
     write(
         &app,
-        "src/mod.rut",
-        "use ink::{tag};\noffer fn go() -> str { return tag(); }\n",
+        "src/index.rut",
+        "import { tag } from \"ink\";\noffer function go() -> str { return tag(); }\n",
     );
     let zip_sha = rut_driver::EntryMeta::of("ink", url, &zip)
         .sha256()
@@ -244,8 +248,8 @@ fn a_stale_pin_misses_at_the_depot_door() {
     );
     write(
         &app,
-        "src/mod.rut",
-        "offer fn main() -> i64 { return 1; }\n",
+        "src/index.rut",
+        "offer function main() -> i64 { return 1; }\n",
     );
     write(
         &app,
@@ -273,7 +277,7 @@ fn the_pack_tree_gates_refuse_stray_and_undeclared_rut_code() {
     let util = root.join("util");
     lib_pkg(&util, "util");
     // a stray `.rut` beside the manifest — outside the src shell
-    write(&util, "stray.rut", "fn stray() {}\n");
+    write(&util, "stray.rut", "function stray() {}\n");
     let err = pack_zip(&util, &empty()).expect_err("gate A");
     assert!(
         err.to_string()
@@ -282,10 +286,10 @@ fn the_pack_tree_gates_refuse_stray_and_undeclared_rut_code() {
     );
     std::fs::remove_file(util.join("stray.rut")).unwrap();
     // an undeclared module under src/ — nothing mounts it
-    write(&util, "src/orphan.rut", "fn orphan() {}\n");
+    write(&util, "src/orphan.rut", "function orphan() {}\n");
     let err = pack_zip(&util, &empty()).expect_err("gate B");
     assert!(
-        err.to_string().contains("nothing declares this module"),
+        err.to_string().contains("nothing imports this module"),
         "{err}"
     );
     std::fs::remove_file(util.join("src/orphan.rut")).unwrap();
@@ -301,29 +305,29 @@ fn an_undeclared_nested_stray_refuses() {
     let root = scratch("nested-stray");
     let lib = root.join("libsurf");
     write(&lib, "rut.jsonc", r#"{ "name": "libsurf" }"#);
-    write(&lib, "src/mod.rut", "pub mod tool;\n");
+    write(&lib, "src/index.rut", "export * as tool from \"./tool\";\n");
     write(
         &lib,
-        "src/tool/mod.rut",
-        "pub fn tool() -> i64 { return 1; }\n",
+        "src/tool/index.rut",
+        "export function tool() -> i64 { return 1; }\n",
     );
     // the clean tree packs
     pack_zip(&lib, &empty()).expect("clean tree packs");
     // an undeclared stray — nested or flat — refuses, naming the file
-    write(&lib, "src/app/tool/mod.rut", "fn stray() {}\n");
+    write(&lib, "src/app/tool/index.rut", "function stray() {}\n");
     let err = pack_zip(&lib, &empty()).expect_err("a stray refuses");
     assert!(
-        err.to_string().contains("nothing declares this module"),
+        err.to_string().contains("nothing imports this module"),
         "{err}"
     );
     // the control: a non-nested stray refuses too
-    std::fs::remove_file(lib.join("src/app/tool/mod.rut")).unwrap();
+    std::fs::remove_file(lib.join("src/app/tool/index.rut")).unwrap();
     std::fs::remove_dir(lib.join("src/app/tool")).unwrap();
     std::fs::remove_dir(lib.join("src/app")).unwrap();
-    write(&lib, "src/modx.rut", "fn stray() {}\n");
+    write(&lib, "src/modx.rut", "function stray() {}\n");
     let err = pack_zip(&lib, &empty()).expect_err("a non-nested stray refuses");
     assert!(
-        err.to_string().contains("nothing declares this module"),
+        err.to_string().contains("nothing imports this module"),
         "{err}"
     );
 }

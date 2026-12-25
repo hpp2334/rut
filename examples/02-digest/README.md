@@ -1,7 +1,7 @@
 # 02-digest — the byte-level one
 
 A Rust app embedding rut, in the shape of [00-todolist](../00-todolist) and
-[01-sort](../01-sort): `src/mod.rut` is the application, `src/main.rs` is the
+[01-sort](../01-sort): `src/index.rut` is the application, `src/main.rs` is the
 embedder — and this time the embedder is also the **oracle**.
 
 The rut side is a byte-level library, everything flowing over `bytes`
@@ -17,9 +17,9 @@ the shapes the [value boundary](../../docs/src/reference/value-boundary.md) lets
 - **JSON** — decode to an `opaque` tree, encode back, round-trip;
   numbers are stored as verbatim lexemes so round-trips are exact.
   Since the rut-json batch the **encode half rides the std `json` pkg**
-  (`rut/json`): `Json`'s own `pub fn encode` drives the pkg's
+  (`rut/json`): `Json`'s own `public function encode` drives the pkg's
   `JsonWriter` (the member is this file's law — json's reflection
-  walker is strict over pub fields, and this tagged-union tree has
+  walker is strict over `public` fields, and this tagged-union tree has
   none to reflect; the writer's RFC 8259 escape policy and depth cap
   are the pkg's).
   The decode half stays the private cursor parser until json's
@@ -35,7 +35,7 @@ The host verifies everything two independent ways:
    pseudo-random inputs across every padding-edge length (54-57, 63-65,
    111-113, 119-121, 127-129 …), plus a 64 KiB stress blob
 
-`src/mod.rut` knows nothing about the crates; only the host compares.
+`src/index.rut` knows nothing about the crates; only the host compares.
 
 ## Run
 

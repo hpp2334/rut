@@ -48,7 +48,7 @@ impl Types {
             .collect()
     }
     /// A template-level placeholder type for a generic target's parameter
-    /// (the `impl Readable<T> for Source<T>` form): a synthetic interned
+    /// (the head's `implement` row, parameterized): a synthetic interned
     /// type named `#<param>`. `#` is no identifier character, so the name
     /// cannot collide with a user-spelled type, and structural interning
     /// (`TypeTable::intern` dedups on `(name, kind)`) gives one stable id
@@ -376,16 +376,16 @@ impl Types {
         }
     }
 
-    /// The id of a used module's exported trait, if the module used the
-    /// name (the use-both gate). A generic trait has no uninstantiated
+    /// The id of an imported module's exported trait, if the module used the
+    /// name (the import-both gate). A generic trait has no uninstantiated
     /// id (`u32::MAX` sentinel).
     pub(crate) fn find_iface(&self, scope: &PkgScope, name: IdentId) -> Option<u32> {
         // a generic trait has no uninstantiated id (`u32::MAX` sentinel)
         if let Some(t) = scope.find_iface(name) {
             return (t.id != u32::MAX).then_some(t.id);
         }
-        // a used module's exported trait — the name is
-        // bound only when the module used it (the gate)
+        // an imported module's exported trait — the name is
+        // bound only when the module imported it (the gate)
         scope.find_foreign_trait(name).map(|t| t.id)
     }
 
@@ -733,15 +733,15 @@ impl Types {
                 // the pre-weak M5 stub ("not supported in this build") that
                 // pre-reserved the name is gone; the gated prelude structs
                 // (`Weak`, `StackTrace`, `DisposalContext`, …) bind under
-                // the ordinary used-exports path: only once the unit's
-                // `use` bound the name (the primitives — `opaque`, `[T]`'s
+                // the ordinary imported-exports path: only once the unit's
+                // `import` bound the name (the primitives — `opaque`, `[T]`'s
                 // `TyArray` — bind in every unit without it).
-                // A used prelude struct is action, never ambient: it binds in
-                // the module whose file used it (the per-file binding law),
+                // An imported prelude struct is action, never ambient: it binds in
+                // the file whose import wrote it (the per-file binding law),
                 // while the name prelude (the primitive items) binds
                 // everywhere.
                 // `opaque` is the erasure primitive — ambient by kind,
-                // a boot row (a declared/used type of the same name
+                // a boot row (a declared/imported type of the same name
                 // shadows it, RFC 0005)
                 if name == sym::OPAQUE
                     && scope.find_data(name).is_none()
@@ -755,7 +755,7 @@ impl Types {
                 }
                 // `Future<T>` is the prelude's intrinsic struct for the
                 // engine's
-                // async handle: bound through `use builtin::{ Future }`, the
+                // async handle: bound through `import { Future } from "builtin"`, the
                 // resolver instantiates the struct at the element (the
                 // weave's ABI). Exactly one parameter.
                 if name == sym::FUTURE
@@ -828,11 +828,11 @@ impl Types {
                             .collect();
                         return self.instantiate(scope, build, names, ask, name, args, sp);
                     }
-                    // an own-package use binding (the intra-package import):
-                    // the name resolves through the TARGET module's decls —
-                    // the same rungs the qualified leaf rides (generics and
-                    // the crossing predicate included)
-                    if let Some(target) = scope.own_use_target(m, name) {
+                    // an own-package import binding (the intra-package
+                    // import): the name resolves through the TARGET
+                    // module's decls — the same rungs the qualified leaf
+                    // rides (generics and the crossing predicate included)
+                    if let Some(target) = scope.own_import_target(m, name) {
                         let leaf = PathSeg {
                             name: seg.name,
                             generics: seg.generics.clone(),
@@ -891,7 +891,7 @@ impl Types {
                         let id = self.mk_iface_inst(build, scope, names, ask, name, args);
                         return TypeComposing::iface_obj(id).intern(self, names);
                     }
-                    // a used module's exported interface:
+                    // an imported module's exported interface:
                     // the object type here, exactly like a declared
                     // one. A GENERIC head instantiates the carried
                     // placeholder descriptor — the interface's shape
@@ -900,9 +900,9 @@ impl Types {
                     // static, merged origins ⇒ vtable). The NAME
                     // gate is per file (the per-file binding law):
                     // the trait table itself stays unit-global (an
-                    // impl may live in another module), so the
-                    // strict per-file use check arms the rung.
-                    if scope.use_bound_in_file(m, name) {
+                    // implement may live in another file), so the
+                    // strict per-file import check arms the rung.
+                    if scope.import_bound_in_file(m, name) {
                         if let Some(ext) = scope.find_foreign_trait(name).cloned() {
                             if seg.generics.is_empty() && ext.generics == 0 {
                                 return TypeComposing::iface_obj(ext.id).intern(self, names);
@@ -944,14 +944,14 @@ impl Types {
                             return TypeComposing::iface_obj(id).intern(self, names);
                         }
                     }
-                    // used type: the exporter's
+                    // imported type: the exporter's
                     // scope-qualified id; link rebases it
-                    // used generic template: unit-global by law
+                    // imported generic template: unit-global by law
                     // (the impl/inst machinery reads it across
-                    // modules), so the strict per-file use check
+                    // files), so the strict per-file import check
                     // arms the rung — the template binds for the
-                    // files whose `use` named it.
-                    if scope.use_bound_in_file(m, name) {
+                    // files whose `import` named it.
+                    if scope.import_bound_in_file(m, name) {
                         if let Some(g) = scope.foreign_generics_of().get(&name).cloned() {
                             // a linked generic: the consumer spells the
                             // instantiation, the declaring package owns
@@ -981,16 +981,16 @@ impl Types {
                             return self.instantiate(scope, build, names, ask, name, args, sp);
                         }
                     }
-                    // used type: the exporter's scope-qualified id;
+                    // imported type: the exporter's scope-qualified id;
                     // link rebases it. The per-file key IS the gate —
-                    // a file that wrote no `use` of the name misses
+                    // a file that wrote no `import` of the name misses
                     // here and falls through.
                     if let Some(t) = scope.find_foreign_type(m, name) {
                         if !seg.generics.is_empty() {
                             build.err(
                                 sp,
                                 format!(
-                                    "used type `{}` takes no type arguments",
+                                    "imported type `{}` takes no type arguments",
                                     scope.spelling(m, seg.name)
                                 ),
                             );
@@ -1045,16 +1045,14 @@ impl Types {
 
     // ---- qualified type paths (file modules, phase 3) ----
 
-    /// A multi-seg type path (`layout::Column`, `pkg::grid::Cell`):
-    /// the mod walk first — the head names a child `mod` of the
-    /// current module or of an ancestor (nearest scope wins; the
-    /// unit's OWN pkg name names the root module), the interior
-    /// segments walk child mods, and the leaf must be a decl of the
-    /// resolved module, visible under the crossing predicate. The
-    /// fallbacks keep today's order AFTER the walk: a head naming a
-    /// used package is the cross-package spelling positions refuse
-    /// (the diagnostic names the use fix); anything else is the plain
-    /// unknown type.
+    /// A multi-seg type path (`layout::Column`): the namespace walk
+    /// first — the head names a namespace this file imported, the
+    /// interior segments walk namespace re-export children (each step
+    /// gated by the crossing predicate), and the leaf must be a decl
+    /// of the resolved module, visible under the crossing predicate.
+    /// The fallbacks keep today's order AFTER the walk: a head naming
+    /// a package is the spelling positions refuse (S7 — the diagnostic
+    /// names the import fix); anything else is the plain unknown type.
     #[allow(clippy::too_many_arguments)] // the interner and emitter doors are plumbing, not an API to nest
     fn resolve_qualified_ty(
         &mut self,
@@ -1072,13 +1070,13 @@ impl Types {
             .iter()
             .any(|s| !s.generics.is_empty())
         {
-            build.err(sp, "type arguments are not valid on a module segment");
+            build.err(sp, "type arguments are not valid on a namespace segment");
             return TY_ERR;
         }
-        if let Some(head_mod) = scope.resolve_mod_head(m, head_sp) {
+        if let Some(head_mod) = scope.resolve_ns_head(m, head_sp) {
             let leaf = segs.last().expect("path has segments");
             let interior = &segs[1..segs.len() - 1];
-            match scope.walk_mod_path(m, head_mod, interior) {
+            match scope.walk_ns_path(m, head_mod, interior) {
                 Ok(walked) => {
                     return self.resolve_qualified_leaf_ty(
                         build, scope, names, ask, m, walked, leaf, sp, env,
@@ -1094,31 +1092,123 @@ impl Types {
                     build.err(
                         sp,
                         format!(
-                            "`{bad_label}` is not a module under `{at}` — only `mod` children extend a qualified path"
+                            "`{bad_label}` is not a namespace under `{at}` — only namespace re-exports extend a qualified path"
                         ),
                     );
                     return TY_ERR;
                 }
             }
         }
-        // a used package's name as the head: the cross-package spelling
-        // positions refuse — uses are the only cross-package door
-        if scope.used_pkg_head(head_sp.ident) {
-            let mut fix = String::new();
-            for s in &segs[..segs.len() - 1] {
-                fix.push_str(scope.spelling(m, s.name));
-                fix.push_str("::");
+        // the dep-namespace lane: a namespace a dep `import` bound
+        // (`import { reflect } from "builtin"; let v: reflect::Value`)
+        // — the binding's DepMod tree carries the surface's type rows;
+        // the walk descends namespace children exactly like the call
+        // lane's
+        if let Some(mut dm) = scope.find_foreign_mod(m, head_sp.ident) {
+            // the gated tombstone on the HEAD surface: the namespace is
+            // a capability this unit never declared
+            if let Some(key) = dm.gated {
+                build.err(sp, crate::pkg::scope::gate_msg(key));
+                return TY_ERR;
             }
-            let leaf = scope
-                .spelling(m, segs.last().expect("path has segments").name)
-                .to_string();
-            let head_label = scope.spelling(m, head_sp).to_string();
-            build.err(
-                sp,
-                format!(
-                    "`{head_label}` is a package, not a module — uses are the only cross-package door: `use {fix}{{ {leaf} }}` first"
-                ),
-            );
+            let walked = |up_to: usize| -> String {
+                segs[..up_to]
+                    .iter()
+                    .map(|sg| scope.spelling(m, sg.name).to_string())
+                    .collect::<Vec<_>>()
+                    .join("::")
+            };
+            let mut bad: Option<(&rut_ast::PathSeg, String)> = None;
+            // the INTERIOR segments walk namespace children; the leaf
+            // is the member (`ns::inner::Type`) — the last segment
+            // never walks (fn_value.rs's `take(segs.len() - 2)` twin)
+            for (i, seg) in segs
+                .iter()
+                .enumerate()
+                .skip(1)
+                .take(segs.len().saturating_sub(2))
+            {
+                match dm.children.get(&seg.name.ident).cloned() {
+                    Some(child) => {
+                        // the gated tombstone: the child is a capability
+                        // surface this unit never declared — the gate
+                        // message renders from the row's key
+                        if let Some(key) = child.gated {
+                            build.err(sp, crate::pkg::scope::gate_msg(key));
+                            return TY_ERR;
+                        }
+                        dm = child;
+                    }
+                    None => {
+                        bad = Some((seg, walked(i)));
+                        break;
+                    }
+                }
+            }
+            if let Some((seg, at)) = bad {
+                build.err(
+                    sp,
+                    format!(
+                        "`{}` is not a namespace of `{at}` — only namespace re-exports extend a namespace path",
+                        scope.spelling(m, seg.name)
+                    ),
+                );
+                return TY_ERR;
+            }
+            let leaf = segs.last().expect("path has segments");
+            let path = walked(segs.len());
+            if let Some(&t) = dm.types.get(&leaf.name.ident) {
+                if !leaf.generics.is_empty() {
+                    build.err(sp, format!("`{}` takes no type arguments", path));
+                    return TY_ERR;
+                }
+                return t;
+            }
+            if let Some(g) = dm.generic_types.get(&leaf.name.ident).cloned() {
+                if leaf.generics.is_empty() {
+                    build.err(
+                        sp,
+                        format!(
+                            "`{path}` is a generic type — spell the type arguments (`{}<…>`)",
+                            path
+                        ),
+                    );
+                    return TY_ERR;
+                }
+                if leaf.generics.len() != g.params.len() {
+                    build.err(
+                        sp,
+                        format!(
+                            "`{path}` takes {} type argument(s), {} given",
+                            g.params.len(),
+                            leaf.generics.len()
+                        ),
+                    );
+                    return TY_ERR;
+                }
+                let args: Vec<TypeId> = leaf
+                    .generics
+                    .iter()
+                    .map(|gt| self.resolve_sig_ty_deep(build, scope, names, ask, m, *gt, env, None))
+                    .collect();
+                return self.instantiate_foreign_template(
+                    scope,
+                    build,
+                    names,
+                    ask,
+                    &g,
+                    leaf.name.ident,
+                    args,
+                    sp,
+                );
+            }
+            build.err(sp, format!("unknown type `{path}`"));
+            return TY_ERR;
+        }
+        // a package's name as the head: packages are imported, never
+        // spelled as heads — the S7 refusal names the fix
+        if let Some(msg) = scope.pkg_head_refusal(m, head_sp) {
+            build.err(sp, msg);
             return TY_ERR;
         }
         build.err(sp, format!("unknown type `{}`", seg_str(scope, m, segs)));
@@ -1147,7 +1237,8 @@ impl Types {
         let generics = &leaf.generics;
         let m_key = scope.modules().key(m);
         // the decl must live in `m` — else the leaf-not-found error
-        // naming the module (and where the name does live, if anywhere)
+        // naming the namespace (and where the name does live, with the
+        // import that binds it, if anywhere)
         let found = scope.enum_in(m, name).is_some()
             || scope.data_in(m, name).is_some()
             || scope.iface_in(m, name).is_some()
@@ -1156,21 +1247,21 @@ impl Types {
             let msg = match scope.type_home(name) {
                 Some(home) => {
                     let home_key = scope.modules().key(home);
-                    let q = home_key.replace('/', "::");
+                    let spec = if home_key.is_empty() {
+                        "@".to_string()
+                    } else {
+                        format!("@/{home_key}")
+                    };
                     format!(
-                        "`{}` is not declared in module `{}` ({}) — it lives in module `{}` — bind it with `use {q}::{{ {} }}`",
+                        "`{}` is not declared in `{m_key}` — it lives in `{}` — import it: `import {{ {} }} from \"{spec}\"`",
                         scope.spelling(from, name_sp),
-                        m_key,
-                        scope.modules().display(m),
-                        home_key,
+                        scope.modules().record(home),
                         scope.spelling(from, name_sp)
                     )
                 }
                 None => format!(
-                    "`{}` is not declared in module `{}` ({})",
-                    scope.spelling(from, name_sp),
-                    m_key,
-                    scope.modules().display(m)
+                    "`{}` is not declared in `{m_key}`",
+                    scope.spelling(from, name_sp)
                 ),
             };
             build.err(sp, msg);
@@ -1490,7 +1581,7 @@ impl Types {
     /// receiver `rt`, with the receiver's struct substitution: the
     /// row's target matches either the receiver's own id (a plain
     /// struct's foreign row) or the receiver's instantiation's TEMPLATE
-    /// (a mirror instantiation of a used generic — `inst_data` names
+    /// (a mirror instantiation of an imported generic — `inst_data` names
     /// the struct, `foreign_generics` its template). The substitution
     /// pairs the template's parameter names with the receiver's
     /// concrete arguments, in the row's own order.
@@ -1538,7 +1629,7 @@ impl Types {
         None
     }
 
-    /// Does the used struct surface provide `name` at all (the
+    /// Does the imported struct surface provide `name` at all (the
     /// capability probe for union bounds and diagnostics)?
     pub(crate) fn has_foreign_method(&self, scope: &PkgScope, rt: TypeId, name: IdentId) -> bool {
         self.find_foreign_method(scope, rt, name).is_some()
@@ -1552,7 +1643,7 @@ impl Types {
     }
 
     /// Is `ty` an intrinsic (engine-minted) type? A local decl answers
-    /// through its `DataDecl::linkage`; a used type answers through the
+    /// through its `DataDecl::linkage`; an imported type answers through the
     /// bound export row's flag (generic instantiations inherit the
     /// template's mark).
     pub(crate) fn type_is_intrinsic(&self, scope: &PkgScope, ty: TypeId) -> bool {

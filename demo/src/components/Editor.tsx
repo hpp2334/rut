@@ -18,8 +18,8 @@ export interface Highlight {
 /**
  * the completion source — the editor popup's one query, answered by
  * the binding's `complete` (the deps-panel world included: std mounts
- * through the dep walk, so `use flow::{ ⏐` offers `Flow` once the
- * CDN-fetched zips land in the virtual store)
+ * through the dep walk, so `import { ⏐ } from "flow";` offers `Flow`
+ * once the CDN-fetched zips land in the virtual store)
  */
 export type CompletionSource = (
   line: number,
@@ -177,7 +177,7 @@ const OverlayLine = memo(function OverlayLine(props: {
  * The completion popup (the deps lane's face): the trigger chars and
  * Ctrl+Space open it, the walk-mounted world answers through the
  * `completions` source, and Enter/Tab/click inserts — the auto-import
- * tier's `additionalTextEdits` (the fresh `use` line) apply with it.
+ * tier's `additionalTextEdits` (the fresh `import` line) apply with it.
  *
  * The signature bubble (D5/D6): the editor drives the lifecycle itself
  * — opens on `(`/`,`/`)` keystrokes, re-requests on every edit
@@ -336,8 +336,8 @@ export function Editor(props: {
 
   /** insert one item at the caret: the half-typed word before the
    * caret becomes the label, and the auto-import tier's
-   * `additionalTextEdits` (a fresh `use pkg::{ Name };` line) apply
-   * beside it — every edit against the ORIGINAL text, descending */
+   * `additionalTextEdits` (a fresh `import { Name } from "pkg";` line)
+   * apply beside it — every edit against the ORIGINAL text, descending */
   const insertCompletion = (item: LspCompletionItem) => {
     const ta = inputRef.current;
     if (!ta) return;

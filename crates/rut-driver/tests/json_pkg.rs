@@ -615,7 +615,7 @@ fn unspellable_targets_refuse() {
     let out = dec("dec_fn", "1");
     assert!(
         out.starts_with("ERR:WrongType@0::no reflective shape: "),
-        "fn target: {out}"
+        "function target: {out}"
     );
     let mut vm = vm_at(PKG);
     let enc: String = vm.call("enc_fn", ()).unwrap();

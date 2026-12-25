@@ -1,5 +1,5 @@
 //! The package's bodies compile in bands, in fid order, never sorted:
-//! the compilation roots — every `offer fn` and every exported
+//! the compilation roots — every `offer function` and every exported
 //! non-generic body (the published band), then every private
 //! non-generic body (the dead-code band). The closed-union
 //! enumeration and the generic-body check live with their pass, in

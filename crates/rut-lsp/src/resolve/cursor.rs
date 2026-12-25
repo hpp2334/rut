@@ -8,7 +8,8 @@
 //! 2. the `Self` spellings;
 //! 3. a declaring name under the caret — a node decl ([`Def::Node`])
 //!    or a binding row ([`Def::Binding`]);
-//! 4. a `use` edge's own path segment or leaf;
+//! 4. an import edge's clause name or specifier — a specifier
+//!    resolves to `Def::Module`;
 //! 5. a member node at its member position (a method call, a field
 //!    access — the typing edge carries no member yet);
 //! 6. a multi-segment `::` path, value or type position; a pattern path
@@ -21,8 +22,8 @@
 //! here.
 
 use rut_ast::{
-    AnyHandle, ExprRef, ForCNode, ForOfNode, IdentId, LetStmtNode, Name, ParamNode, PatPathNode,
-    PathNode, PathSeg, RecordLitNode, SelfNode, SelfTyNode, TyPathNode, UseNode,
+    AnyHandle, ExprRef, ForCNode, ForOfNode, IdentId, ImportClause, ImportNode, LetStmtNode, Name,
+    ParamNode, PatPathNode, PathNode, PathSeg, RecordLitNode, SelfNode, SelfTyNode, TyPathNode,
 };
 
 use rut_ast::lexer::span::Span;
@@ -41,30 +42,25 @@ pub(crate) enum Recv {
     Seg(Name),
 }
 
-/// where in a `use` edge the caret sits
+/// where in an import edge the caret sits
 #[derive(Clone, Copy)]
-pub(crate) enum UseAt {
-    /// the path's first segment — the package head
-    Head,
-    /// a deeper path segment — a module being walked through
-    Segment(usize),
-    /// a `{ .. }` leaf name — the imported binding
-    Leaf(usize),
+pub(crate) enum ImportAt {
+    /// a named clause's imported name — the target's exported name
+    Name(usize),
+    /// a named clause's alias — the LOCAL name (`a as b`'s `b`)
+    Alias(usize),
+    /// the specifier literal
+    Specifier,
 }
 
 /// what sits under the caret — the only classification, every feature
 #[derive(Clone)]
 pub(crate) enum Cursor {
     /// the caret rides a declaring name: param, let, loop var, field,
-    /// enum member, module const, fn, method, type, alias, `mod` edge
+    /// enum member, module const, fn, method, type, alias
     Decl(Def),
-    Use {
-        node: AnyHandle,
-        /// the path's segments as the tree's ids (the ids compare;
-        /// the world's one table makes them global)
-        segs: Vec<IdentId>,
-        at: UseAt,
-    },
+    /// an import edge's own spans — the clause names, or the specifier
+    Import { node: AnyHandle, at: ImportAt },
     /// a `::` path, value or type position; the last segment is the tail
     Path {
         node: AnyHandle,
@@ -158,33 +154,44 @@ fn classify(w: &World, file: FileId, ast: &rut_ast::Ast, h: Option<AnyHandle>, p
     if let Some(c) = decl_at(w, file, ast, h, pos) {
         return c;
     }
-    // 4. a use edge's own spans — the path segments, then the leaves
-    if let Some(uh) = h.downcast::<UseNode>() {
+    // 4. an import edge's own spans — the clause names, then the
+    //    specifier
+    if let Some(uh) = h.downcast::<ImportNode>() {
         let ud = uh.get(ast);
-        let segs: Vec<IdentId> = ud.path.iter().map(|n| n.ident).collect();
-        for (k, seg) in ud.path.iter().enumerate() {
-            if on_name(seg.span, pos) {
-                return Cursor::Use {
-                    node: h,
-                    segs,
-                    at: if k == 0 {
-                        UseAt::Head
-                    } else {
-                        UseAt::Segment(k)
-                    },
-                };
+        if let ImportClause::Named(names) = &ud.clause {
+            for (i, n) in names.iter().enumerate() {
+                if on_name(n.name.span, pos) {
+                    return Cursor::Import {
+                        node: h,
+                        at: ImportAt::Name(i),
+                    };
+                }
+                if let Some(a) = n.alias {
+                    if on_name(a.span, pos) {
+                        return Cursor::Import {
+                            node: h,
+                            at: ImportAt::Alias(i),
+                        };
+                    }
+                }
             }
-        }
-        for (i, n) in ud.names.iter().enumerate() {
+        } else if let ImportClause::Namespace(n) = &ud.clause {
             if on_name(n.span, pos) {
-                return Cursor::Use {
+                // the namespace name rides the Name arm — the clause
+                // decides downstream whether it names a namespace
+                return Cursor::Import {
                     node: h,
-                    segs,
-                    at: UseAt::Leaf(i),
+                    at: ImportAt::Name(0),
                 };
             }
         }
-        // the cursor rides the keyword or a brace — no name position
+        if on_name(ud.spec.span, pos) {
+            return Cursor::Import {
+                node: h,
+                at: ImportAt::Specifier,
+            };
+        }
+        // the cursor rides a keyword or a brace — no name position
         return Cursor::Nothing;
     }
     // 5. a member node at its member position — a METHOD CALL or a
@@ -400,19 +407,30 @@ fn segs_member_pos(segs: &[PathSeg], pos: u32) -> Option<(Option<Name>, Recv)> {
 }
 
 /// the span the cursor's lane decorates: the declaring name, the
-/// ridden use segment or leaf, the path segment, the member token,
-/// the name position, the Self spelling
+/// ridden import name/alias/specifier, the path segment, the member
+/// token, the name position, the Self spelling
 pub(crate) fn cursor_span(w: &World, file: FileId, c: &Cursor) -> Span {
     let ast = w.file(file).doc.ast();
     match c {
         Cursor::Decl(def) => def.name_span(w),
-        Cursor::Use { node, at, .. } => {
-            let u = node.downcast::<UseNode>().expect("a use cursor");
+        Cursor::Import { node, at } => {
+            let u = node
+                .downcast::<ImportNode>()
+                .expect("an import cursor rides an import node");
             let ud = u.get(ast);
             match at {
-                UseAt::Head => ud.path[0].span,
-                UseAt::Segment(k) => ud.path[*k].span,
-                UseAt::Leaf(i) => ud.names[*i].span,
+                ImportAt::Name(i) => match &ud.clause {
+                    ImportClause::Named(names) => names[*i].name.span,
+                    ImportClause::Namespace(n) => n.span,
+                },
+                ImportAt::Alias(i) => match &ud.clause {
+                    ImportClause::Named(names) => names[*i]
+                        .alias
+                        .map(|a| a.span)
+                        .unwrap_or_else(|| names[*i].name.span),
+                    ImportClause::Namespace(n) => n.span,
+                },
+                ImportAt::Specifier => ud.spec.span,
             }
         }
         Cursor::Path { node, at, .. } => path_seg(ast, *node, *at).span,

@@ -13,7 +13,7 @@ use crate::host::convert::value_in;
 use crate::host::ret::Ret;
 
 impl Vm {
-    /// The typed host boundary: call an offered fn with Rust values,
+    /// The typed host boundary: call an offered function with Rust values,
     /// get a Rust value back — `Value`/`Slot` are internal marshaling formats,
     /// never seen by the embedder. Re-entrancy, budgets, and trap
     /// semantics are exactly the raw `Vm::call_slot` lane's.
@@ -25,13 +25,13 @@ impl Vm {
     /// own handle/copy.
     pub fn call<A: CallArgs, R: Ret>(&mut self, offer: &str, args: A) -> Result<R, Trap> {
         let values = args.into_values();
-        // the engine door owns the "no offered fn" text; this read
+        // the engine door owns the "no offered function" text; this read
         // supplies the declared return/param types for the crossing
         let ty = self.offer_ret_ty(offer)?;
         let func = self
             .program()
             .offer(offer)
-            .expect("offer_ret_ty resolved the offered fn");
+            .expect("offer_ret_ty resolved the offered function");
         let nparams = self.program().funcs[func as usize].params.len();
         if values.len() != nparams {
             return Err(Trap::new(

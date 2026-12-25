@@ -225,8 +225,9 @@ pub(crate) fn merged_diags_for(
     let f = w.file(file);
     // the engine's own tree is compiled and auto-offered per session;
     // the editor's world holds it for NAVIGATION only. Checking one
-    // builtin file in isolation would assemble a fragment (its `mod` children
-    // live in sibling world files), so those docs keep the parse lane
+    // builtin file in isolation would assemble a fragment (its module
+    // children live in sibling world files), so those docs keep the
+    // parse lane
     // alone — never a false checker squiggle.
     if f.stamp.module.as_deref() == Some(rut_driver::BUILTIN_PKG) {
         return parse_diags;

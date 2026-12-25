@@ -2,7 +2,8 @@ use rut_compiler::{Compiler, Manifest, ModuleSource, Spec, StagedPkg};
 
 /// The acceptance pkg: a `pub host fn` row beside an ordinary fn
 /// that calls it — the one-package law's whole story in one unit.
-const SRC: &str = "pub host fn f(x: i64) -> i64;\n\npub fn g() -> i64 {\n    return f(1);\n}\n";
+const SRC: &str =
+    "export host function f(x: i64) -> i64;\n\nexport function g() -> i64 {\n    return f(1);\n}\n";
 
 fn key(name: &str) -> Spec {
     Spec::of(name, 0).expect("a package name")
@@ -62,7 +63,7 @@ fn host_rows_lower_the_loaded_rows() {
 /// carrying the row's position.
 #[test]
 fn a_non_crossing_signature_is_a_spanned_diag() {
-    let src = "pub host fn bad(x: widget) -> i64;\n";
+    let src = "export host function bad(x: widget) -> i64;\n";
     let mut compiler = Compiler::new();
     compiler.load(staged("pkg", src));
     let out = compiler.compile(&key("pkg"));
@@ -160,7 +161,7 @@ fn a_consumers_use_call_lowers_to_the_thunk() {
     compiler.load(staged("pkg", SRC));
     let mut app = staged(
         "app",
-        "use pkg::{ f };\n\noffer fn main() -> i64 {\n    return f(1);\n}\n",
+        "import { f } from \"pkg\";\n\noffer function main() -> i64 {\n    return f(1);\n}\n",
     );
     app.manifest = Manifest::lib("app", &["pkg"]);
     compiler.load(app);
@@ -202,7 +203,7 @@ fn a_consumers_use_call_lowers_to_the_thunk() {
 /// registration name.
 #[test]
 fn an_async_host_call_mints_the_rows_own_yield_pair() {
-    let src = "pub host fn __sleep(ms: u32) -> opaque;\n\npub fn s(ms: u32) -> opaque {\n    \
+    let src = "export host function __sleep(ms: u32) -> opaque;\n\nexport function s(ms: u32) -> opaque {\n    \
                    return __sleep(ms);\n}\n";
     let mut compiler = Compiler::new();
     compiler.load(staged("p", src));
@@ -242,10 +243,10 @@ fn an_async_host_call_mints_the_rows_own_yield_pair() {
 #[test]
 fn a_generic_host_row_used_as_a_value_refuses() {
     let mut compiler = Compiler::new();
-    compiler.load(staged("p", "pub host fn c<T>(x: i64) -> i64;\n"));
+    compiler.load(staged("p", "export host function c<T>(x: i64) -> i64;\n"));
     let mut app = staged(
         "app",
-        "use p::{ c };\n\npub fn g() -> i64 {\n    let f = c;\n    return f(1);\n}\n",
+        "import { c } from \"p\";\n\nexport function g() -> i64 {\n    let f = c;\n    return f(1);\n}\n",
     );
     app.manifest = Manifest::lib("app", &["p"]);
     compiler.load(app);
@@ -261,7 +262,8 @@ fn a_generic_host_row_used_as_a_value_refuses() {
 /// (the embedder binds it), the export row does not.
 #[test]
 fn a_private_host_row_declares_without_exporting() {
-    let src = "host fn f(x: i64) -> i64;\n\npub fn g() -> i64 {\n    return f(1);\n}\n";
+    let src =
+        "host function f(x: i64) -> i64;\n\nexport function g() -> i64 {\n    return f(1);\n}\n";
     let mut compiler = Compiler::new();
     compiler.load(staged("pkg", src));
     let out = compiler.compile(&key("pkg"));

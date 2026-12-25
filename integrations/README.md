@@ -34,12 +34,12 @@ What the editor face provides (the LSP slice landed early; the
   fields, enum members), including inside `f"…"` holes
 - **diagnostics** — lexer + parser errors as you type (`.d.rut` files
   parse in declaration mode); when the document's package graph
-  assembles (a `mod.rut` under a folder-level package, or an opened
+  assembles (the barrel `src/index.rut` under a folder-level package, or an opened
   dep file), the compiler's checker joins the lane and type errors —
   assignment mismatches, missing record fields — publish at their
   sites, mapped per file through the graph's stamps (parse-only for
   stray files: never worse)
-- **document symbols** — the outline: fns, enums, structs,
+- **document symbols** — the outline: functions, enums, structs,
   interfaces, and their body methods
 - **hover** — types on identifiers (written annotation or inferred),
   fields, methods, enum members, and primitives, at decl and use sites
@@ -48,40 +48,42 @@ What the editor face provides (the LSP slice landed early; the
   - after `recv.` — the receiver type's fields and methods (through
     receiver inference: field reads, chained calls, constructor
     bindings, loop variables)
-  - at a bare position — the fn-local bindings (shadow- and
+  - at a bare position — the function-local bindings (shadow- and
     scope-correct, LSP variable/parameter kinds) ahead of the keyword
     table, then the document's own decls, the ambient `prelude
-    builtin` rows, and the names the document already `use`s; every
+    builtin` rows, and the names the document already imports; every
     other foreign name rides the auto-import tier below, never the
     plain list
   - at an annotation boundary (`let x: ⏐`, `id: u⏐`, `-> T⏐`) — the
     type tier: the primitive table plus the document's types and the
-    imported foreign types; no keywords, fns, or locals
-  - in a `use` — the chain's module names (`use ⏐`), a walked
-    package's public exports (`use pkg::mod::⏐`, the `{ A, B }` brace
-    form included, trigger key `{`)
+    imported foreign types; no keywords, functions, or locals
+  - inside `from "…"` — the specifier tier: the package's own files
+    and directories (`@/`, `./`, `../`), the manifest's direct deps
+    and `builtin` behind a bare prefix
+  - after `import { ⏐` — the target's exported names (re-exports and
+    namespaces included, trigger key `{`)
   - after `modname::` in a package's own file — the module's members
     by visibility tier; after `Type::` — enum members, a type's
-    statics, a type's associated fns
-  - auto-import — foreign public names from the document's DIRECT
+    statics, a type's associated functions
+  - auto-import — foreign exported names from the document's DIRECT
     deps (the core prelude included) matching the bare prefix, each
-    carrying the `use mod::Name;` insert (`additionalTextEdits`) and
+    carrying the `import { Name } from "spec";` insert (`additionalTextEdits`) and
     sorted after the locals (`sortText`); a transitive-only dep never
-    offers (the compiler refuses `use` of a mounted-but-undeclared
+    offers (the compiler refuses an import of a mounted-but-undeclared
     package), already-imported names are never re-offered, and one
     name reachable two ways offers exactly one item
 - **go-to-definition / go-to-type-definition** — locals, params, fields,
-  fns, types, and use-imported names through the use graph, into dep
-  sources included: every segment of a use path is clickable — the pkg
-  segment opens the dep's root module, a middle segment its `pub mod`
-  edge, the leaf its declaration (a dep with both a `.d.rut` surface
-  and a `mod.rut` body answers from the body; url deps answer in the
+  functions, types, and imported names through the import graph, into dep
+  sources included: an imported name resolves through re-export chains
+  to its declaring file, and a specifier string is clickable — it opens
+  the target file (a dep with both a `.d.rut` surface and a source
+  body answers from the body; url deps answer in the
   global dep store's real files — the crate's read-only walk mounts
   them from `$RUT_HOME`, the address `rut install` publishes to).
   Ambiguity = a candidate list, never a wrong silent jump
 - **references** — a declaration's uses, shadow-aware within the file,
-  cross-file through the use graph; member and local targets stay
-  in-file (locals can't escape, imports carry type/fn names)
+  cross-file through the import graph; member and local targets stay
+  in-file (locals can't escape, imports carry type/function names)
 - **inlay hints** — inferred types on unannotated bindings and param
   names at exact-arity call sites (a mismatch shows nothing, never a
   wrong hint)

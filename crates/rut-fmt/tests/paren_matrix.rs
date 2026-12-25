@@ -201,13 +201,13 @@ fn paren_minimality_statement_value() {
     let cells: [(&str, &str, &str); 2] = [
         (
             "lambda",
-            "fn f() { t = (x => x); }\n",
-            "fn f() {\n    t = x => x;\n}\n",
+            "function f() { t = (x => x); }\n",
+            "function f() {\n    t = x => x;\n}\n",
         ),
         (
             "assign",
-            "fn f() { t = (a = 1); }\n",
-            "fn f() {\n    t = a = 1;\n}\n",
+            "function f() { t = (a = 1); }\n",
+            "function f() {\n    t = a = 1;\n}\n",
         ),
     ];
     let mut failures: Vec<String> = Vec::new();

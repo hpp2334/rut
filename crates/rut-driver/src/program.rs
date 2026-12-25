@@ -107,10 +107,10 @@ pub enum MissWhy {
     MidEdit {
         /// the child the declaration names (`util`)
         name: String,
-        /// the declaring file's display record (`src/mod.rut`)
+        /// the declaring file's display record (`src/index.rut`)
         declaring: String,
         /// the expectation, in the refusal's own spelling (`no
-        /// `util/mod.rut` beside it`)
+        /// `util/index.rut` beside it`)
         expected: String,
     },
 }
@@ -369,21 +369,18 @@ impl Pkg {
         self.inner.spec.pkg()
     }
 
-    /// the root module's source text (its declared `host fn` rows ride
-    /// beside ordinary source) — the one list's first row
+    /// the root module's source text (its declared `host function`
+    /// rows ride beside ordinary source) — the one list's first row
     pub fn src(&self) -> &str {
         &self.inner.files[0].text
     }
 
-    /// the staged mod tree's children, keyed by mod path — the one
-    /// list's rows after the root, each carrying its own path
+    /// the staged tree's files after the root, keyed by record — the
+    /// one list's rows after the root, each carrying its own record
     pub fn children(&self) -> BTreeMap<String, rut_compiler::ModuleSource> {
-        self.inner
-            .files
-            .iter()
-            .filter(|m| !m.path.is_empty())
-            .map(|m| (m.path.clone(), m.clone()))
-            .collect()
+        let mut it = self.inner.files.iter();
+        it.next(); // the root row
+        it.map(|m| (m.file.clone(), m.clone())).collect()
     }
 
     /// the pkg's own parsed manifest
@@ -402,8 +399,8 @@ impl Pkg {
 }
 
 /// A hand-built package's fingerprint: its rendered manifest plus its
-/// root body (`src/mod.rut`) and every child module (`src/<file>`).
-/// The files arrive root first, then the children in path order — the
+/// root body (`src/index.rut`) and every reached file (`src/<record>`).
+/// The files arrive root first, then the children in key order — the
 /// same sequence the staged list always carried.
 fn hand_fp(manifest: &Manifest, files: &[rut_compiler::ModuleSource]) -> u64 {
     // The canonical riding set (amendment A1): a path descriptor's
@@ -427,20 +424,11 @@ fn hand_fp(manifest: &Manifest, files: &[rut_compiler::ModuleSource]) -> u64 {
     let rendered = render_manifest(&normalized);
     let mut rows: Vec<(String, Vec<u8>)> = Vec::new();
     for m in files {
-        if m.path.is_empty() {
-            rows.push(("src/mod.rut".to_string(), m.text.as_bytes().to_vec()));
-        } else {
-            // a directory-form child's display record may be the bare
-            // `mod.rut`; its file path in the package's `src/` tree is the
-            // mod path qualified — the same record the archive and
-            // directory lanes carry
-            let file = if m.file == "mod.rut" {
-                format!("{}/mod.rut", m.path)
-            } else {
-                m.file.clone()
-            };
-            rows.push((format!("src/{file}"), m.text.as_bytes().to_vec()));
-        }
+        // the row's record IS its `src/`-relative file — the root
+        // record `index.rut` hashes as `src/index.rut`, every child
+        // as `src/<record>` (the same records the archive and
+        // directory lanes carry)
+        rows.push((format!("src/{}", m.file), m.text.as_bytes().to_vec()));
     }
     pkg_fp(rendered.as_bytes(), &rows)
 }
@@ -468,7 +456,7 @@ impl PkgBuilder {
         }
     }
 
-    /// The `mod` children (the staged tree).
+    /// The staged tree's child files, keyed by record.
     pub fn children(
         mut self,
         children: BTreeMap<String, rut_compiler::ModuleSource>,
@@ -485,7 +473,7 @@ impl PkgBuilder {
 
     /// Freeze — the fixed pkg, ready for [`BundleBuilder::pkg`]. The
     /// staged list is laid here: the root row first
-    /// ([`rut_compiler::ModuleSource::root`]), then the children in path order.
+    /// ([`rut_compiler::ModuleSource::root`]), then the children in key order.
     pub fn build(self) -> Pkg {
         let PkgBuilder {
             name,

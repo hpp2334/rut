@@ -1,7 +1,7 @@
-//! Collection: four passes over the root items — use rows (read off
+//! Collection: four passes over the root items — import rows (read off
 //! the index), type declarations, field and signature resolution,
-//! members/fns/consts. A `[disposal]` member queues eagerly; generic
-//! instantiation is `pkg::resolve::inst`.
+//! members/functions/consts. A `[disposal]` member queues eagerly;
+//! generic instantiation is `pkg::resolve::inst`.
 
 use super::*;
 use crate::graph::Emitter;
@@ -21,64 +21,51 @@ impl PkgScope<'_> {
         types: &mut Types,
         build: &mut Build,
     ) {
-        // pass 0: the use rows — `use_sites`, and the ONE-NAME
-        // REGISTRY's use claims — recorded BEFORE anything resolves (a
-        // pass-1b field type may name a used generic, and the per-file
-        // gate reads these rows). Each row is keyed by the file whose
-        // `use` wrote it — the SAME rows, in the same order, the use
-        // index bound from (`used` rides the index's own fill). The
-        // leaves were resolved once, in the graph; collect reads the
-        // records.
-        let use_leaves: Vec<_> = self.use_index().source_leaves().cloned().collect();
-        for row in &use_leaves {
+        // pass 0: the import rows — `import_sites`, and the ONE-NAME
+        // REGISTRY's import claims — recorded BEFORE anything resolves
+        // (a pass-1b field type may name an imported generic, and the
+        // per-file gate reads these rows). Each row is keyed by the
+        // file whose `import` wrote it — the SAME rows, in the same
+        // order, the import index bound from (`imported` rides the
+        // index's own fill). The leaves were resolved once, in the
+        // graph; collect reads the records.
+        let import_leaves: Vec<_> = self.import_index().source_leaves().cloned().collect();
+        for row in &import_leaves {
             let m = row.file;
             let files = self.files();
-            // THE ONE-NAME LAW: the use leaf claims its file-scope
+            // THE ONE-NAME LAW: the import leaf claims its file-scope
             // name in the one registry — a SECOND spelling of the
             // same name in the SAME file (a decl of any kind, or
-            // another use leaf, regardless of head or package,
-            // including twice within one list) errors at the second
-            // registration, citing the first. `use a::{x}; use
-            // a::{y}` is fine: the NAME is the rule, not the package.
+            // another import leaf, regardless of specifier or
+            // package, including twice within one list) errors at the
+            // second registration, citing the first. Two imports of
+            // DIFFERENT names are fine: the NAME is the rule, not the
+            // specifier.
+            let spec = row.node.get(files).spec.text.clone();
             self.claim_one_name(
                 m,
                 build,
                 row.name(files),
-                NameKind::Use,
+                NameKind::Import,
                 row.span,
-                Some(row.node.get(files).path[0]),
+                Some(spec),
             );
             // record what the module wrote — the binding gate for
-            // used modules' exports (used, never ambient). The binding is per
-            // FILE — each name records the module whose file bound it
-            // (a flat package records one module, `""`, and gates
-            // exactly as before).
-            self.record_use_site(row.name(files).ident, row.file);
+            // imported modules' exports (imported, never ambient).
+            // The binding is per FILE — each name records the module
+            // whose file bound it (a flat package records one module,
+            // `""`, and gates exactly as before).
+            self.record_import_site(row.name(files).ident, row.file);
         }
         // pass 1a: declare types (enums, structs, ifaces,
-        // aliases) and the `mod NAME;` file edges, so every name is in
-        // scope before any field/signature is resolved. Each arm
-        // claims its file-scope name in the one-name registry first —
-        // and each file's decls resolve in THEIR module (the loop's
-        // own `m`).
+        // aliases), so every name is in scope before any field/signature
+        // is resolved. Each arm claims its file-scope name in the
+        // one-name registry first — and each file's decls resolve in
+        // THEIR module (the loop's own `m`).
         for m in self.files().modules() {
             let ast = self.ast(m);
             for &it in self.files().items(m) {
                 match it {
-                    ItemRef::ModDecl(h) => {
-                        // the `mod NAME;` file edge binds a file-scope name
-                        // like any decl (the loader stages the body; the
-                        // name is the edge's)
-                        let d = h.get(ast);
-                        self.claim_one_name(
-                            m,
-                            build,
-                            d.name,
-                            NameKind::Mod,
-                            self.at_any(m, it.any()),
-                            None,
-                        );
-                    }
                     ItemRef::Enum(h) => {
                         let d = h.get(ast);
                         let members: Vec<rut_ast::Name> = d
@@ -258,20 +245,21 @@ impl PkgScope<'_> {
                             Linkage::Plain if f.body.is_none() => {
                                 build.err(
                                 self.at(m, fh),
-                                "a bodyless fn is the engine's — declare it `intrinsic`, or spell a body",
+                                "a bodyless function is the engine's — declare it `intrinsic`, or spell a body",
                             );
                             }
                             Linkage::Plain => {}
                         }
                         // THE DECLARATION-LEVEL REFUSALS (the weave carried
-                        // them; a dead fn never reached it): an async fn's
-                        // generic-legality law fires at the declaration,
-                        // call or no call — the marker refusal's shape. The
-                        // weave's one-refusal-per-fn order is kept.
+                        // them; a dead function never reached it): an async
+                        // function's generic-legality law fires at the
+                        // declaration, call or no call — the marker
+                        // refusal's shape. The weave's
+                        // one-refusal-per-function order is kept.
                         if f.is_async() && !f.generics.is_empty() {
                             build.err(
                             self.at(m, fh),
-                            "generic async fns are not woven in this build (v1: monomorphic async fns)",
+                            "generic async functions are not woven in this build (v1: monomorphic async functions)",
                         );
                         }
                         // THE ONE-NAME LAW, same file: the fn claims its
@@ -304,14 +292,14 @@ impl PkgScope<'_> {
                                     {
                                         let home = self.mod_of(node.span(self.files()));
                                         format!(
-                                        "duplicate fn `{}` — already declared in module `{}` ({})",
+                                        "duplicate function `{}` — already declared in module `{}` ({})",
                                         self.spelling(m, f.name),
                                         self.modules().key(home),
-                                        self.modules().display(home)
+                                        self.modules().record(home)
                                     )
                                     }
                                     _ => {
-                                        format!("duplicate fn `{}`", self.spelling(m, f.name))
+                                        format!("duplicate function `{}`", self.spelling(m, f.name))
                                     }
                                 };
                                 build.err(self.at_any(m, it.any()), msg);
@@ -320,7 +308,7 @@ impl PkgScope<'_> {
                         let fname = self.ir_name(m, f.name);
 
                         self.record_fn(fname.clone(), InFile::new(m, fh));
-                        // `offer fn` — the host-callable surface;
+                        // `offer function` — the host-callable surface;
                         // signature checked against the crossing rule below
                         if f.is_offer() {
                             self.record_offer(fname, InFile::new(m, fh));
@@ -381,14 +369,16 @@ impl PkgScope<'_> {
 
     /// THE ONE-NAME LAW (per file): claim `(m, name)` for `kind`.
     /// The FIRST spelling claims; the SECOND registration
-    /// errors at its own span, citing the first — the use-citation
-    /// shape when the first binder is a `use` leaf (`` `use
-    /// head::{ x }` already binds it in this file ``), the decl shape
-    /// otherwise (`the <kind> already declares it in this file`).
-    /// Uses register in pass 0, types/`mod` edges in 1a, fns/consts in
-    /// 2 — so a fn↔type collision always errors AT the fn citing the
-    /// type, and any use-involved pair cites the use. `false` = the
-    /// name was taken; the caller skips its decl.
+    /// errors at its own span, citing the first — the import-citation
+    /// shape when the first binder is an `import` leaf (S11: `` `import
+    /// { x } from "spec"` already binds it in this file ``), the decl
+    /// shape otherwise (`the <kind> already declares it in this
+    /// file`). Imports register in pass 0, types in 1a,
+    /// functions/consts in 2 — so a function↔type collision always
+    /// errors AT the function citing the type, and any
+    /// import-involved pair cites the import. `cite` carries the
+    /// import leaf's specifier text (the citation renders it).
+    /// `false` = the name was taken; the caller skips its decl.
     fn claim_one_name(
         &mut self,
         m: ModuleId,
@@ -396,7 +386,7 @@ impl PkgScope<'_> {
         src: rut_ast::Name,
         kind: NameKind,
         sp: ModuleFileSpan,
-        head: Option<rut_ast::Name>,
+        cite: Option<String>,
     ) -> bool {
         let name = src.ident;
         // the `__builtin_*` namespace law first: a compiler-internal
@@ -406,21 +396,15 @@ impl PkgScope<'_> {
             return false;
         }
         let key = (m, name);
-        if let Some((prev_kind, _, prev_head)) = self.one_name_at(key) {
+        if let Some((prev_kind, _, prev_cite)) = self.one_name_at(key) {
             let msg = match prev_kind {
-                NameKind::Use => {
-                    // the head's own span: a name of THIS file's tree
-                    // (the registry is per file — the key's module), so
-                    // the citation slices its file's own text
-                    let head = prev_head
-                        .map(|h| self.text(InFile::new(m, h.span)).to_string())
-                        .unwrap_or_default();
+                NameKind::Import => {
                     format!(
-                        "duplicate name `{}` — `use {}::{{ {} }}` ({}) already binds it in this file",
+                        "duplicate name `{}` — `import {{ {} }} from \"{}\"` ({}) already binds it in this file",
                         self.spelling(m, src),
-                        head,
                         self.spelling(m, src),
-                        self.modules().display(m),
+                        prev_cite.unwrap_or_default(),
+                        self.modules().record(m),
                     )
                 }
                 prev => format!(
@@ -432,13 +416,13 @@ impl PkgScope<'_> {
             build.err(sp, msg);
             return false;
         }
-        self.record_one_name(key, (kind, sp, head));
+        self.record_one_name(key, (kind, sp, cite.map(Box::from)));
         true
     }
 
     /// The type declare sites' one-name sequence: the same-file law
     /// FIRST (a second same-file spelling errors at its own span,
-    /// citing the first — a `use`-bound name cites the use), then the
+    /// citing the first — an `import`-bound name cites the import), then the
     /// conservative cross-module gate ([`PkgScope::type_declared_elsewhere`]
     /// — the name-keyed type tables keep the retired program-wide
     /// refusal), and only then the registry claim, so a conservatively

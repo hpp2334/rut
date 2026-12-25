@@ -1,0 +1,5 @@
+// myhost/net/tls/index.rut — the tree's second level (the mount
+// recurses; cycle-guarded by canonical file identity): the row
+// registers as `myhost::net::tls::handshake`.
+
+export host function handshake(c: opaque) -> opaque;

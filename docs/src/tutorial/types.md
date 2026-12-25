@@ -22,13 +22,13 @@ and no computed members — where another language would use a
 union of literal strings, rut uses an enum:
 
 ```rut
-use ink::{ Logger };
+import { Logger } from "ink";
 
 enum Light { Green, Yellow, Red }
 
 enum Direction { Up, Down, Left, Right }
 
-offer fn main() {
+offer function main() {
     let log = Logger::new("enums");
     log.info(f"{Light::Green} {Direction::Left} {Direction::Right}");
 }
@@ -55,7 +55,7 @@ function body, nested inside other literals. Construction is the
 literal; there is no constructor gate:
 
 ```rut
-use ink::{ Logger };
+import { Logger } from "ink";
 
 struct Point {
     x: f32;
@@ -72,7 +72,7 @@ struct Style {
     width: f32 = 1;
 }
 
-offer fn main() {
+offer function main() {
     let log = Logger::new("structs");
     let p = Point { x: 1, y: 2 };                    // every field, by name
     let s = Style {};                                // declared initializers fill the rest
@@ -92,7 +92,7 @@ initializer is a compile error, and so is spelling a field twice (see
 
 All fields are public, always — field visibility in a struct is a
 compile error. Privacy is what structs are for. Body methods take real
-visibility — `pub fn` exports cross-module, plain `fn` stays
+visibility — `public function` exports with the type, plain `function` stays
 module-private (see [structs](../reference/structs.md)).
 
 **Structs share.** A struct value is a handle to a heap cell:
@@ -103,11 +103,11 @@ own reassignment (and a `const` field its own, the same shallow way —
 see [structs](../reference/structs.md#const-fields--the-write-gate)):
 
 ```rut
-use ink::{ Logger };
+import { Logger } from "ink";
 
 struct Point { x: f32; y: f32 }
 
-offer fn main() {
+offer function main() {
     let log = Logger::new("sharing");
     let p = Point { x: 1, y: 2 };
     let q = p;              // q and p name ONE cell
@@ -122,13 +122,13 @@ q.x=4
 
 `==` on struct values is a **compile error** — a record has no
 equality contract. To compare field by field, write a function
-(`fn same(a: Point, b: Point) -> bool { return a.x == b.x && a.y == b.y; }`).
+(`function same(a: Point, b: Point) -> bool { return a.x == b.x && a.y == b.y; }`).
 
 Recursive shapes are legal — a record may name itself through a
 nullable field, because `?Node` is one word:
 
 ```rut
-use ink::{ Logger };
+import { Logger } from "ink";
 
 struct Node {
     value: i32;
@@ -136,14 +136,14 @@ struct Node {
     right: ?Node;
 }
 
-fn count(n: ?Node) -> i32 {
+function count(n: ?Node) -> i32 {
     let c = 1;
     if (n!.left != nil) { c += count(n!.left); }
     if (n!.right != nil) { c += count(n!.right); }
     return c;
 }
 
-offer fn main() {
+offer function main() {
     let log = Logger::new("nodes");
     let n = Node {
         value: 1,
@@ -172,23 +172,23 @@ when the value's cell refcount reaches zero — see
 [Rc, dispose, and identity](../reference/rc-dispose-identity.md).)
 
 ```rut
-use ink::{ Logger };
+import { Logger } from "ink";
 
 struct Counter {
     n: i32 = 0;             // module-private — the struct's business
 
-    pub fn new() -> Self {                 // the construction surface
+    public function new() -> Self {                 // the construction surface
         return Self { };                   // the struct-private literal
     }
 
-    pub fn press(self) {
+    public function press(self) {
         self.n = self.n.wrapping_add(1);
     }
 
-    pub fn count(self) -> i32 { return self.n; }
+    public function count(self) -> i32 { return self.n; }
 }
 
-offer fn main() {
+offer function main() {
     let log = Logger::new("counter");
     let c = Counter::new();
     c.press();
@@ -215,30 +215,30 @@ The pieces:
   function — it can check arguments and refuse:
 
 ```rut
-use builtin::{ panic };
-use ink::{ Logger };
+import { panic } from "builtin";
+import { Logger } from "ink";
 
 struct Rect {
     w: f32;
     h: f32;
 
 
-    pub fn new(w: f32, h: f32) -> Self {
+    public function new(w: f32, h: f32) -> Self {
         if (w <= 0 || h <= 0) {
             panic("Rect: negative extents");
         }
         return Self { w: w, h: h };
     }
 
-    pub fn from_square(s: f32) -> Self {
+    public function from_square(s: f32) -> Self {
         return Rect::new(s, s);
     }
 
-    pub fn area(self) -> f32 { return self.w * self.h; }
+    public function area(self) -> f32 { return self.w * self.h; }
 }
 
 
-offer fn main() {
+offer function main() {
     let log = Logger::new("rect");
     let r = Rect::new(3, 4);
     let sq = Rect::from_square(2);
@@ -254,19 +254,19 @@ area=12 square=4
 
 A struct body spells its methods directly: the body is the type's one
 member home, so there is no other surface to declare them on. The same
-`pub` forms apply:
+`public` forms apply:
 
 ```rut
-use ink::{ Logger };
+import { Logger } from "ink";
 
 struct Counter {
     n: i32;
-    pub fn new() -> Counter { return Counter { n: 0 }; }
-    fn bump(self) -> i32 { self.n += 1; return self.n; }
-    pub fn label(self) -> str { return f"n={self.n}"; }
+    public function new() -> Counter { return Counter { n: 0 }; }
+    function bump(self) -> i32 { self.n += 1; return self.n; }
+    public function label(self) -> str { return f"n={self.n}"; }
 }
 
-offer fn main() {
+offer function main() {
     let log = Logger::new("inline");
     let c = Counter::new();
     c.bump();
@@ -284,7 +284,7 @@ validation, not a crash:
 
 ```rut
 struct Version {
-    pub fn parse(s: str) -> ?Version {
+    public function parse(s: str) -> ?Version {
         // ... split "1.2" — on failure:
         return nil;
     }
@@ -299,10 +299,10 @@ interface on its head, the next chapter.
 ## Visibility recap
 
 - Struct fields: public, always.
-- Class members: unannotated is module-private; `pub` exposes to
-  importers (also `pub(super)`, `pub(pkg)`).
-- The types themselves follow the same rule: `pub struct Box<T>` is
-  importable, a bare `struct Helper` stays in its module. See
+- Class members: unannotated is file-private; `public` crosses with the
+  type (also `public(pkg)` for package-wide).
+- The types themselves follow the item dial: `export struct Box<T>` is
+  importable, a bare `struct Helper` stays in its file. See
   [modules and packages](modules.md).
 
 ## Struct or struct?
@@ -315,22 +315,22 @@ resource that needs explicit cleanup.
 ## Put it together
 
 ```rut
-use builtin::{ panic };
-use ink::{ Logger };
+import { panic } from "builtin";
+import { Logger } from "ink";
 
 struct Counter {
     n: i32 = 0;
 
 
-    pub fn new() -> Self {
+    public function new() -> Self {
         return Self { };
     }
 
-    pub fn press(self) {
+    public function press(self) {
         self.n = self.n.wrapping_add(1);
     }
 
-    pub fn count(self) -> i32 { return self.n; }
+    public function count(self) -> i32 { return self.n; }
 }
 
 
@@ -339,22 +339,22 @@ struct Rect {
     h: f32;
 
 
-    pub fn new(w: f32, h: f32) -> Self {
+    public function new(w: f32, h: f32) -> Self {
         if (w <= 0 || h <= 0) {
             panic("Rect: negative extents");
         }
         return Self { w: w, h: h };
     }
 
-    pub fn from_square(s: f32) -> Self {
+    public function from_square(s: f32) -> Self {
         return Rect::new(s, s);
     }
 
-    pub fn area(self) -> f32 { return self.w * self.h; }
+    public function area(self) -> f32 { return self.w * self.h; }
 }
 
 
-offer fn main() {
+offer function main() {
     let log = Logger::new("structs");
     let c = Counter::new();
     c.press();

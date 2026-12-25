@@ -115,8 +115,8 @@ fn a_consumer_compiles_against_a_loaded_host_pkg() {
     };
     let out = compile_app(
         "\n\
-         use server::{ subscribe, emit };\n\
-         offer fn main() -> nil {\n\
+         import { subscribe, emit } from \"server\";\n\
+         offer function main() -> nil {\n\
          \x20   let bus: opaque = opaque(0);\n\
          \x20   subscribe(bus, \"join\", \"on_join\");\n\
          \x20   emit(bus, \"join\", \"ada\");\n\
@@ -128,8 +128,8 @@ fn a_consumer_compiles_against_a_loaded_host_pkg() {
     // a mistyped call is a compile diagnostic, not a call-time surprise
     let out = compile_app(
         "\n\
-         use server::{ subscribe };\n\
-         offer fn main() -> nil {\n\
+         import { subscribe } from \"server\";\n\
+         offer function main() -> nil {\n\
          \x20   subscribe(\"not a bus\", \"join\", \"on_join\");\n\
          }\n",
     );
@@ -163,7 +163,8 @@ fn compile_diags(pkg: rut_driver::Pkg) -> Vec<String> {
 fn non_crossing_signatures_refuse_at_compile() {
     // the crossing-set rule holds: a host signature over anything but
     // the crossing set is a compile diagnostic, naming the offender
-    let pkg = rut_driver::Pkg::builder("test", "pub host fn bad(v: [str]) -> str;\n").build();
+    let pkg =
+        rut_driver::Pkg::builder("test", "export host function bad(v: [str]) -> str;\n").build();
     let diags = compile_diags(pkg);
     assert!(
         diags.iter().any(|d| d.contains("bad")),
@@ -172,12 +173,14 @@ fn non_crossing_signatures_refuse_at_compile() {
 
     // the `?` lane is one level deep over a crossing elem: `?i32`
     // crosses, a nested `?` still refuses
-    let pkg = rut_driver::Pkg::builder("test", "pub host fn takes_ptr(p: ?i32);\n").build();
+    let pkg =
+        rut_driver::Pkg::builder("test", "export host function takes_ptr(p: ?i32);\n").build();
     assert!(
         compile_diags(pkg).is_empty(),
         "a ?i32 param crosses: the one-lane table answers its boot row"
     );
-    let pkg = rut_driver::Pkg::builder("test", "pub host fn takes_ptr(p: ??i32);\n").build();
+    let pkg =
+        rut_driver::Pkg::builder("test", "export host function takes_ptr(p: ??i32);\n").build();
     let diags = compile_diags(pkg);
     assert!(
         diags.iter().any(|d| d.contains("takes_ptr")),
@@ -185,7 +188,8 @@ fn non_crossing_signatures_refuse_at_compile() {
     );
 
     // a `self` receiver cannot cross
-    let pkg = rut_driver::Pkg::builder("test", "pub host fn probe(self) -> nil;\n").build();
+    let pkg =
+        rut_driver::Pkg::builder("test", "export host function probe(self) -> nil;\n").build();
     let diags = compile_diags(pkg);
     assert!(
         diags.iter().any(|d| d.contains("probe")),
@@ -193,7 +197,7 @@ fn non_crossing_signatures_refuse_at_compile() {
     );
 
     // and a pkg that does not parse answers its syntax errors
-    let pkg = rut_driver::Pkg::builder("test", "pub host fn broken(;\n").build();
+    let pkg = rut_driver::Pkg::builder("test", "export host function broken(;\n").build();
     let diags = compile_diags(pkg);
     assert!(!diags.is_empty(), "parse failures refuse: {diags:?}");
 }
@@ -205,7 +209,7 @@ fn ordinary_rows_ride_beside_host_rows() {
     // and the const folds like any module const
     let pkg = rut_driver::Pkg::builder(
         "test",
-        "pub const PI: f64 = 3.141592653589793;\npub host fn ping() -> bool;\npub fn ts() -> f64 { return PI; }\n",
+        "export const PI: f64 = 3.141592653589793;\nexport host function ping() -> bool;\nexport function ts() -> f64 { return PI; }\n",
     )
     .build();
     let program = rut_driver::Bundle::builder().pkg(pkg).build();
@@ -223,7 +227,7 @@ fn a_staged_builtin_rows_are_expected_never_skipped() {
     // compose door refuses the non-engine trees; this door distills
     // exactly what was staged)
     let program = rut_driver::Bundle::builder()
-        .pkg(rut_driver::Pkg::builder("builtin", "pub host fn probe() -> i64;\n").build())
+        .pkg(rut_driver::Pkg::builder("builtin", "export host function probe() -> i64;\n").build())
         .build();
     let expected = program.expected_host_fns();
     assert!(
@@ -392,9 +396,13 @@ fn host_pkg_context_partitions_per_pkg_and_expands_async() {
     // rows into their family
     // ink, derived through the compose door; engine's single row
     // spelled inline
-    let ink = rut_driver::Pkg::builder("ink", include_str!("../../../rut/ink/src/mod.rut")).build();
-    let engine =
-        rut_driver::Pkg::builder("engine", "pub host async fn probe(k: str) -> bool;\n").build();
+    let ink =
+        rut_driver::Pkg::builder("ink", include_str!("../../../rut/ink/src/index.rut")).build();
+    let engine = rut_driver::Pkg::builder(
+        "engine",
+        "export host async function probe(k: str) -> bool;\n",
+    )
+    .build();
     let program = rut_driver::Bundle::builder().pkg(ink).pkg(engine).build();
     let ctx = program.host_pkg_ctx();
     // the partition: per-scope rows, scoped from the spec
@@ -450,10 +458,11 @@ fn a_missing_installer_panics_naming_the_pkg_and_blanket_installs_boot_clean() {
     // session that mounts a subset boots clean (the inert-merge law)
     use rut_vm::interp::{HostRegistry, Limits, Vm};
 
-    let ink = rut_driver::Pkg::builder("ink", include_str!("../../../rut/ink/src/mod.rut")).build();
+    let ink =
+        rut_driver::Pkg::builder("ink", include_str!("../../../rut/ink/src/index.rut")).build();
     let server = rut_driver::Pkg::builder(
         "server",
-        "pub host fn subscribe(bus: opaque, topic: str, handler: str) -> nil;\n",
+        "export host function subscribe(bus: opaque, topic: str, handler: str) -> nil;\n",
     )
     .build();
     let program = rut_driver::Bundle::builder()
@@ -463,7 +472,7 @@ fn a_missing_installer_panics_naming_the_pkg_and_blanket_installs_boot_clean() {
             // the app DECLARES its uses (both host rows)
             rut_driver::Pkg::builder(
                 "app",
-                "use ink::{ create_logger };\nuse server::{ subscribe };\noffer fn main() -> opaque {\n    let log = create_logger(\"t\");\n    let bus: opaque = opaque(0);\n    subscribe(bus, \"join\", \"on_join\");\n    return log;\n}\n",
+                "import { create_logger } from \"ink\";\nimport { subscribe } from \"server\";\noffer function main() -> opaque {\n    let log = create_logger(\"t\");\n    let bus: opaque = opaque(0);\n    subscribe(bus, \"join\", \"on_join\");\n    return log;\n}\n",
             )
             .manifest(rut_driver::Manifest::lib("app", &["ink", "server"]))
             .build(),

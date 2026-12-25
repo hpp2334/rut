@@ -16,7 +16,7 @@ mod common;
 
 use common::{first_fn_body, parse};
 
-use rut_ast::{FieldRef, ItemRef, MethodRef, ParamRef, StmtRef, TyRef, Vis};
+use rut_ast::{spec_kind, FieldRef, ItemRef, MethodRef, ParamRef, SpecKind, StmtRef, TyRef, Vis};
 
 fn corpus() -> Vec<std::path::PathBuf> {
     let mut out = Vec::new();
@@ -105,17 +105,17 @@ fn the_reserved_trio_are_ordinary_identifiers() {
     for (label, src) in [
         (
             "binding",
-            "fn f() -> nil { let private = 1; let void = private; let x = void; }",
+            "function f() -> nil { let private = 1; let void = private; let x = void; }",
         ),
-        ("fn name", "fn in() -> nil { }"),
-        ("struct name", "struct void { pub n: i32 }"),
+        ("function name", "function in() -> nil { }"),
+        ("struct name", "struct void { public n: i32 }"),
         (
             "method call",
-            "fn f() -> nil { let m = 1; let k = m.private(m); }",
+            "function f() -> nil { let m = 1; let k = m.private(m); }",
         ),
         (
             "decl param",
-            "pub host fn del(private: opaque, in: bytes) -> any;",
+            "export host function del(private: opaque, in: bytes) -> any;",
         ),
     ] {
         let (_, diags) = parse(src);
@@ -133,7 +133,7 @@ fn interface_is_reserved_and_trait_is_not() {
     // word); `trait` is an ordinary identifier again — it lexes and
     // parses clean everywhere
     assert!(rut_ast::parser::is_reserved_kw("interface"));
-    let src = "fn f() -> nil { let trait = 1; let y = trait; }";
+    let src = "function f() -> nil { let trait = 1; let y = trait; }";
     let (_, diags) = parse(src);
     assert!(
         diags.is_empty(),
@@ -141,7 +141,7 @@ fn interface_is_reserved_and_trait_is_not() {
     );
     // ...and `interface` no longer hard-errors at lex — the word flows
     // through the parser like any identifier token
-    let src = "fn f() -> nil { let x = interface; }";
+    let src = "function f() -> nil { let x = interface; }";
     let (_, diags) = parse(src);
     assert!(
         !diags.iter().any(|d| d.msg.contains("reserved word")),
@@ -156,13 +156,13 @@ fn where_is_an_ordinary_identifier() {
     // `where` in a signature position hits the ordinary error ladder
     // (no tailored skip arm anymore)
     assert!(!rut_ast::parser::is_reserved_kw("where"));
-    let src = "fn f() -> nil { let where = 1; let y = where; }";
+    let src = "function f() -> nil { let where = 1; let y = where; }";
     let (_, diags) = parse(src);
     assert!(
         diags.is_empty(),
         "`where` must parse as an ident: {diags:?}"
     );
-    let src = "fn where(where: i32) -> i32 { return where; }";
+    let src = "function where(where: i32) -> i32 { return where; }";
     let (_, diags) = parse(src);
     assert!(diags.is_empty(), "`where` names a fn + param: {diags:?}");
 }
@@ -172,7 +172,7 @@ fn extern_is_an_ordinary_identifier() {
     // `extern` left the reserved table with its refusal arm: the word
     // is a plain identifier now
     assert!(!rut_ast::parser::is_reserved_kw("extern"));
-    let src = "fn f() -> nil { let extern = 1; let y = extern; }";
+    let src = "function f() -> nil { let extern = 1; let y = extern; }";
     let (_, diags) = parse(src);
     assert!(
         diags.is_empty(),
@@ -188,20 +188,23 @@ fn retired_reservations_are_ordinary_identifiers() {
     // `any`, …) are gone. `let x = null;` degrades to an
     // unresolved-name error at RESOLUTION, not a lex/parse diag.
     for (label, src) in [
-        ("binding", "fn f() -> nil { let null = 5; let var = null; }"),
-        ("fn name", "fn match() -> nil { }"),
-        ("struct name", "struct var { pub n: i32 }"),
+        (
+            "binding",
+            "function f() -> nil { let null = 5; let var = null; }",
+        ),
+        ("function name", "function match() -> nil { }"),
+        ("struct name", "struct var { public n: i32 }"),
         (
             "method call",
-            "fn f() -> nil { let m = 1; let k = m.delete(m); }",
+            "function f() -> nil { let m = 1; let k = m.delete(m); }",
         ),
         (
             "with ident",
-            "fn f() -> nil { let with = 1; let with2 = with; }",
+            "function f() -> nil { let with = 1; let with2 = with; }",
         ),
         (
             "decl param + answer",
-            "pub host fn del(m: opaque, k: bytes) -> any;",
+            "export host function del(m: opaque, k: bytes) -> any;",
         ),
     ] {
         let (_, diags) = parse(src);
@@ -221,14 +224,17 @@ fn const_is_a_reserved_head_not_an_identifier() {
     // EXPRESSION position `const` degrades to an unresolved-name error
     // at resolution, like `null` — not a parse diag.
     for (label, src) in [
-        ("let const binding", "fn f() -> nil { let const = 1; }"),
+        (
+            "let const binding",
+            "function f() -> nil { let const = 1; }",
+        ),
         (
             "const destructure member",
-            "fn f() -> nil { let (const, b) = (1, 2); }",
+            "function f() -> nil { let (const, b) = (1, 2); }",
         ),
         (
             "const loop var",
-            "fn f(xs: Vec<i32>) -> nil { for (let const of xs) { } }",
+            "function f(xs: Vec<i32>) -> nil { for (let const of xs) { } }",
         ),
     ] {
         let (_, diags) = parse(src);
@@ -236,10 +242,10 @@ fn const_is_a_reserved_head_not_an_identifier() {
     }
     // the keyword itself parses as the head, in every shape
     for src in [
-        "fn f() -> nil { const x = 1; }",
-        "fn f() -> nil { const (a, b) = (1, 2); }",
-        "fn f() -> nil { const x: i32 = 1; }",
-        "fn f(xs: Vec<i32>) -> nil { for (const t of xs) { } }",
+        "function f() -> nil { const x = 1; }",
+        "function f() -> nil { const (a, b) = (1, 2); }",
+        "function f() -> nil { const x: i32 = 1; }",
+        "function f(xs: Vec<i32>) -> nil { for (const t of xs) { } }",
     ] {
         let (_, diags) = parse(src);
         assert!(diags.is_empty(), "`{src}` must parse clean: {diags:?}");
@@ -252,7 +258,7 @@ fn fstring_holes_allow_string_arguments() {
     // brace-based, so string literals lex fine inside holes — the
     // "bind it first" stays a style note, not a lex error
     let src =
-        "fn f() -> nil { let name = Option.some(\"x\"); print(f\"n={name.unwrap_or(\"?\")}\"); }";
+        "function f() -> nil { let name = Option.some(\"x\"); print(f\"n={name.unwrap_or(\"?\")}\"); }";
     let (_, diags) = parse(src);
     assert!(diags.is_empty(), "{diags:?}");
 }
@@ -260,11 +266,11 @@ fn fstring_holes_allow_string_arguments() {
 #[test]
 fn tuples_parse_and_destructure() {
     // tuples are records with numeric fields
-    let src = "fn f() -> nil { let x = (1, 2); let (a, b) = x; let n = x.0; }";
+    let src = "function f() -> nil { let x = (1, 2); let (a, b) = x; let n = x.0; }";
     let (_, diags) = parse(src);
     assert!(diags.is_empty(), "{diags:?}");
     // a one-element paren is still a grouping, not a tuple
-    let src = "fn f() -> nil { let x = (1); }";
+    let src = "function f() -> nil { let x = (1); }";
     let (_, diags) = parse(src);
     assert!(diags.is_empty(), "{diags:?}");
 }
@@ -272,11 +278,11 @@ fn tuples_parse_and_destructure() {
 #[test]
 fn pointers_and_nil_parse() {
     // `?T` types, the `nil` literal
-    let src = "fn f() -> nil { let p: ?i32 = 7; if (p != nil) { } }";
+    let src = "function f() -> nil { let p: ?i32 = 7; if (p != nil) { } }";
     let (_, diags) = parse(src);
     assert!(diags.is_empty(), "{diags:?}");
     // anonymous closures: `fn (params) { .. }` — no arrow
-    let src = "fn f() -> nil { let g = fn (a: i32) -> bool { return a > 0; }; }";
+    let src = "function f() -> nil { let g = function (a: i32) -> bool { return a > 0; }; }";
     let (_, diags) = parse(src);
     assert!(diags.is_empty(), "{diags:?}");
 }
@@ -284,7 +290,7 @@ fn pointers_and_nil_parse() {
 #[test]
 fn nil_is_the_empty_type_and_value() {
     // v1.2: `unit` is gone; `nil` names the empty type and its value
-    let src = "fn f() -> nil { let u: nil = nil; }";
+    let src = "function f() -> nil { let u: nil = nil; }";
     let (_, diags) = parse(src);
     assert!(diags.is_empty(), "{diags:?}");
 }
@@ -294,19 +300,19 @@ fn empty_parens_are_the_ordinary_error() {
     // v1.2 repealed `()` both ways — now through the ORDINARY ladder:
     // the value arm says "expected an expression", the type arm
     // "expected a type name" (the empty type/value is `nil`)
-    let (_, diags) = parse("fn f() -> nil { let x = (); }");
+    let (_, diags) = parse("function f() -> nil { let x = (); }");
     assert!(
         diags
             .iter()
             .any(|d| d.msg.contains("expected an expression")),
         "`()` value diag is the ordinary error: {diags:?}"
     );
-    let (_, diags) = parse("fn f() -> () { }");
+    let (_, diags) = parse("function f() -> () { }");
     assert!(
         diags.iter().any(|d| d.msg.contains("expected a type name")),
         "`()` type diag is the ordinary error: {diags:?}"
     );
-    let (_, diags) = parse("fn f() -> nil { let x: () = nil; }");
+    let (_, diags) = parse("function f() -> nil { let x: () = nil; }");
     assert!(
         diags.iter().any(|d| d.msg.contains("expected a type name")),
         "`()` annotation diag is the ordinary error: {diags:?}"
@@ -316,15 +322,15 @@ fn empty_parens_are_the_ordinary_error() {
 #[test]
 fn bracket_array_and_async_parse() {
     // `[T]` is the array type spelling
-    let src = "fn f(xs: [i32]) -> i32 { return xs.len(); }";
+    let src = "function f(xs: [i32]) -> i32 { return xs.len(); }";
     let (_, diags) = parse(src);
     assert!(diags.is_empty(), "{diags:?}");
     // `async fn` — the async spelling
-    let src = "async fn tick() -> nil { }";
+    let src = "async function tick() -> nil { }";
     let (_, diags) = parse(src);
     assert!(diags.is_empty(), "{diags:?}");
     // the fn type with an omitted return is `nil`
-    let src = "fn run(f: fn(i32)) -> nil { f(1); }";
+    let src = "function run(f: function(i32)) -> nil { f(1); }";
     let (_, diags) = parse(src);
     assert!(diags.is_empty(), "{diags:?}");
 }
@@ -332,22 +338,23 @@ fn bracket_array_and_async_parse() {
 #[test]
 fn repeat_and_address_of_parse() {
     // `[v; n]` — a VALUE and a count; no type-in-expression form
-    let src = "fn f() -> nil { let a: [i32] = [0; 8]; let b: [?i32] = [nil; 8]; }";
+    let src = "function f() -> nil { let a: [i32] = [0; 8]; let b: [?i32] = [nil; 8]; }";
     let (_, diags) = parse(src);
     assert!(diags.is_empty(), "{diags:?}");
     // the count is a full expression
-    let src = "fn f(n: i32) -> nil { let a: [f64] = [1.5; n * 2 + 1]; }";
+    let src = "function f(n: i32) -> nil { let a: [f64] = [1.5; n * 2 + 1]; }";
     let (_, diags) = parse(src);
     assert!(diags.is_empty(), "{diags:?}");
     // bindings share — a `T` widens into `?T`, no `&` needed
-    let src = "fn f() -> nil { let p: ?i32 = 7; let q: ?Point = Point { x: 1 }; let y: i32 = p; }";
+    let src =
+        "function f() -> nil { let p: ?i32 = 7; let q: ?Point = Point { x: 1 }; let y: i32 = p; }";
     let (_, diags) = parse(src);
     assert!(diags.is_empty(), "{diags:?}");
     // binary `&` and `*` still parse
-    let src = "fn f(a: i32, b: i32) -> i32 { return a & b; }";
+    let src = "function f(a: i32, b: i32) -> i32 { return a & b; }";
     let (_, diags) = parse(src);
     assert!(diags.is_empty(), "{diags:?}");
-    let src = "fn f(a: i32, b: i32) -> i32 { return a * b; }";
+    let src = "function f(a: i32, b: i32) -> i32 { return a * b; }";
     let (_, diags) = parse(src);
     assert!(diags.is_empty(), "{diags:?}");
 }
@@ -358,7 +365,7 @@ fn nullable_types_parse() {
     // binding the following type TERM. `[?T]` is `[T | nil]` (nullable
     // ELEMENT — TyArray(TyOpt)), while `?[T]` is `[T] | nil` (nullable
     // ARRAY — TyOpt(TyArray)); `??T` chains, `?[?T]` nests the other way.
-    let src = "fn f(a: [?i32], b: ?[i32], c: ??i32, d: ?[?i32]) -> ?i32 { return a[0]; }";
+    let src = "function f(a: [?i32], b: ?[i32], c: ??i32, d: ?[?i32]) -> ?i32 { return a[0]; }";
     let (doc, diags) = parse(src);
     let ast = doc.ast();
     assert!(diags.is_empty(), "{diags:?}");
@@ -366,7 +373,7 @@ fn nullable_types_parse() {
     let ItemRef::Fn(fh) = *items
         .iter()
         .find(|i| matches!(i, ItemRef::Fn(_)))
-        .expect("fn")
+        .expect("function")
     else {
         unreachable!()
     };
@@ -422,7 +429,7 @@ fn nullable_types_parse() {
         "`-> ?i32` must be TyOpt, got {r:?}"
     );
     // `?` composes with generics and fn types
-    let src = "fn f(v: Vec<?Point>) -> fn(?i32) -> ?str { panic(\"\"); }";
+    let src = "function f(v: Vec<?Point>) -> function(?i32) -> ?str { panic(\"\"); }";
     let (_, diags) = parse(src);
     assert!(diags.is_empty(), "{diags:?}");
     // each union member carries its own `?` — prefix, before the member
@@ -438,9 +445,9 @@ fn the_postfix_nullable_spelling_is_an_ordinary_error() {
     // tailored arm, no recovery): every spelling draws a diag and the
     // compile fails
     for src in [
-        "fn f(p: i32?) -> nil { }",
-        "fn f(p: [i32]?) -> nil { }",
-        "fn f() -> [i32]? { return nil; }",
+        "function f(p: i32?) -> nil { }",
+        "function f(p: [i32]?) -> nil { }",
+        "function f() -> [i32]? { return nil; }",
         "type U = i32? | str?;",
     ] {
         let (_, diags) = parse(src);
@@ -457,9 +464,9 @@ fn the_postfix_question_expression_is_an_ordinary_error() {
     // the trailing `?` hits the enclosing frame — the ordinary ladder
     // (no tailored arm, no removal sermon)
     for src in [
-        "fn f() -> nil { let x = 1?; }",
-        "fn f() -> nil { let x = f()?; }",
-        "fn f() -> nil { return x?; }",
+        "function f() -> nil { let x = 1?; }",
+        "function f() -> nil { let x = f()?; }",
+        "function f() -> nil { return x?; }",
     ] {
         let (_, diags) = parse(src);
         assert!(
@@ -473,19 +480,19 @@ fn the_postfix_question_expression_is_an_ordinary_error() {
 fn removed_pointer_spellings_are_ordinary_errors() {
     // `*T` in type position and `&x` / `*x` in expression position
     // fall to the ordinary prefix errors — no tailored removal diags
-    let (_, diags) = parse("fn f(p: *i32) -> nil { }");
+    let (_, diags) = parse("function f(p: *i32) -> nil { }");
     assert!(
         diags.iter().any(|d| d.msg.contains("expected a type name")),
         "`*T` should hit the ordinary type error: {diags:?}"
     );
-    let (_, diags) = parse("fn f() -> nil { let p: ?i32 = &7; }");
+    let (_, diags) = parse("function f() -> nil { let p: ?i32 = &7; }");
     assert!(
         diags
             .iter()
             .any(|d| d.msg.contains("expected an expression")),
         "`&x` should hit the ordinary expression error: {diags:?}"
     );
-    let (_, diags) = parse("fn f() -> nil { let p: ?i32 = 7; let y: i32 = *p; }");
+    let (_, diags) = parse("function f() -> nil { let p: ?i32 = 7; let y: i32 = *p; }");
     assert!(
         diags
             .iter()
@@ -498,142 +505,396 @@ fn removed_pointer_spellings_are_ordinary_errors() {
 fn the_array_name_is_gone_from_the_grammar() {
     // the `Array` name is removed — the type is `[T]`, construction is
     // `[v; n]`; `[]` stays the empty list literal
-    let src = "fn f() -> nil { let a: [i32] = []; }";
+    let src = "function f() -> nil { let a: [i32] = []; }";
     let (_, diags) = parse(src);
     assert!(diags.is_empty(), "{diags:?}");
 }
 
-// ---- file modules: mod decls, use paths, vis forms ----
+// ---- import edges: clauses, specifiers, vis forms, the scope law ----
+
+/// P5 — the namespace clause's law, byte-for-byte: a `*` without its
+/// `as` name is no clause at all.
+const STAR_MSG: &str = "a `*` names a namespace — `import * as name from \"…\"`";
+
+/// P1/P2 — the top-level law's two sentences, byte for byte: an
+/// `import` edge (and its `export … from` re-export) declares at
+/// module scope.
+const IMPORT_SCOPE_MSG: &str =
+    "`import` is a top-level declaration — imports and re-exports live at the top of a file, not inside a body";
+const EXPORT_SCOPE_MSG: &str =
+    "`export` marks a top-level declaration — exports and re-exports live at the top of a file, not inside a body";
+
+/// P3/P3b — `public` is a MEMBER modifier only.
+const PUBLIC_ITEM_MSG: &str =
+    "`public` marks a struct member — a top-level declaration is exported with `export`";
+const PUBLIC_STMT_MSG: &str = "`public` marks a struct member — not a statement";
 
 #[test]
-fn mod_decls_parse_with_vis_variants() {
-    // `pub? mod NAME;` — a declaration only; the body lives in the
-    // sibling `NAME/mod.rut`
-    let src = "\
-mod layout;
-pub mod widget;
-pub(pkg) mod ui;
-pub(super) mod internal;
-";
+fn import_edges_parse_their_clauses() {
+    // the edge grammar: a named clause (with optional `as` aliases —
+    // the LOCAL name is what the file binds), the namespace clause,
+    // and the empty list (binds nothing, reaches the file). `as` and
+    // `from` are contextual — they name imports clean.
+    let (doc, diags) = parse("import { C, D } from \"ink\";\n");
+    let ast = doc.ast();
+    assert!(diags.is_empty(), "{diags:?}");
+    let items = ast.root().items(ast);
+    let ItemRef::Import(h) = items[0] else {
+        panic!("expected an import edge, got {:?}", items[0]);
+    };
+    let d = h.get(ast);
+    let rut_ast::ImportClause::Named(names) = &d.clause else {
+        panic!("a named clause, got {:?}", d.clause);
+    };
+    let nms: Vec<&str> = names.iter().map(|n| doc.text(n.name.span)).collect();
+    assert_eq!(nms, vec!["C", "D"], "the imported names");
+    let locals: Vec<&str> = d.local_names().map(|n| doc.text(n.span)).collect();
+    assert_eq!(locals, vec!["C", "D"], "no alias: the local IS the name");
+    assert_eq!(d.spec.text, "ink", "the decoded specifier");
+    assert_eq!(
+        doc.text(d.spec.span),
+        "\"ink\"",
+        "the raw span keeps the quotes"
+    );
+    assert!(d.closed, "the list closed");
+    assert!(d.modifiers.is_empty(), "a plain import rides no modifier");
+    assert!(d.vis() == Vis::Self_, "import is the private edge");
+
+    // the alias: `a as b` binds `b`
+    let (doc, diags) = parse("import { encode_utf8 as enc } from \"builtin\";\n");
+    let ast = doc.ast();
+    assert!(diags.is_empty(), "{diags:?}");
+    let ItemRef::Import(h) = ast.root().items(ast)[0] else {
+        panic!("expected an import edge");
+    };
+    let d = h.get(ast);
+    let rut_ast::ImportClause::Named(names) = &d.clause else {
+        panic!("a named clause, got {:?}", d.clause);
+    };
+    assert_eq!(doc.text(names[0].name.span), "encode_utf8");
+    let alias = names[0].alias.as_ref().expect("the alias");
+    assert_eq!(doc.text(alias.span), "enc");
+    let locals: Vec<&str> = d.local_names().map(|n| doc.text(n.span)).collect();
+    assert_eq!(locals, vec!["enc"], "the LOCAL name is what the file binds");
+
+    // the namespace clause: `* as name`
+    let (doc, diags) = parse("import * as grid from \"@/layout/grid\";\n");
+    let ast = doc.ast();
+    assert!(diags.is_empty(), "{diags:?}");
+    let ItemRef::Import(h) = ast.root().items(ast)[0] else {
+        panic!("expected an import edge");
+    };
+    let d = h.get(ast);
+    let rut_ast::ImportClause::Namespace(name) = &d.clause else {
+        panic!("a namespace clause, got {:?}", d.clause);
+    };
+    assert_eq!(doc.text(name.span), "grid", "the namespace name");
+    let locals: Vec<&str> = d.local_names().map(|n| doc.text(n.span)).collect();
+    assert_eq!(
+        locals,
+        vec!["grid"],
+        "the namespace name is the local binding"
+    );
+    assert_eq!(d.spec.text, "@/layout/grid");
+
+    // the empty list: binds nothing, reaches the file — clean parse
+    let (doc, diags) = parse("import { } from \"ink\";\n");
+    let ast = doc.ast();
+    assert!(diags.is_empty(), "{diags:?}");
+    let ItemRef::Import(h) = ast.root().items(ast)[0] else {
+        panic!("expected an import edge");
+    };
+    let d = h.get(ast);
+    let rut_ast::ImportClause::Named(names) = &d.clause else {
+        panic!("a named clause, got {:?}", d.clause);
+    };
+    assert!(names.is_empty(), "nothing was imported");
+    assert!(d.closed, "the empty list closed");
+
+    // `as` and `from` are contextual: they name imports clean
+    let (doc, diags) = parse("import { as, from } from \"ink\";\n");
+    let ast = doc.ast();
+    assert!(diags.is_empty(), "{diags:?}");
+    let ItemRef::Import(h) = ast.root().items(ast)[0] else {
+        panic!("expected an import edge");
+    };
+    let rut_ast::ImportClause::Named(names) = &h.get(ast).clause else {
+        panic!("a named clause");
+    };
+    let nms: Vec<&str> = names.iter().map(|n| doc.text(n.name.span)).collect();
+    assert_eq!(
+        nms,
+        vec!["as", "from"],
+        "the contextual words are ordinary names"
+    );
+}
+
+#[test]
+fn import_edges_split_clause_and_specifier() {
+    // the clause and the specifier are the edge's two halves; the
+    // specifier's decoded text satisfies spec_kind, its raw span keeps
+    // the quotes (the verbatim door), and the span law ends the edge
+    // at its own `;`
+    let src = "import { C, D } from \"@/a/b\";\n";
     let (doc, diags) = parse(src);
     let ast = doc.ast();
-    assert!(diags.is_empty(), "expected a clean parse: {diags:?}");
+    assert!(diags.is_empty(), "{diags:?}");
     let items = ast.root().items(ast);
-    assert_eq!(items.len(), 4, "one decl per line: {items:?}");
-    let decl = |i: usize| match items[i] {
-        ItemRef::ModDecl(h) => {
-            let d = h.get(ast);
-            (d.vis(), doc.text(d.name.span).to_string())
-        }
-        k => panic!("expected a mod decl at {i}, got {k:?}"),
+    let ItemRef::Import(h) = items[0] else {
+        panic!("expected an import edge, got {:?}", items[0]);
     };
-    assert_eq!(decl(0), (Vis::Self_, "layout".to_string()));
-    assert_eq!(decl(1), (Vis::Pub, "widget".to_string()));
-    assert_eq!(decl(2), (Vis::Pkg, "ui".to_string()));
-    assert_eq!(decl(3), (Vis::Super, "internal".to_string()));
+    let d = h.get(ast);
+    assert_eq!(d.spec.text, "@/a/b", "the decoded specifier");
+    assert_eq!(
+        doc.text(d.spec.span),
+        "\"@/a/b\"",
+        "the raw slice keeps the quotes"
+    );
+    assert_eq!(
+        d.spec.span.lo,
+        src.find('"').unwrap() as u32,
+        "the raw span starts at the quote"
+    );
+    let rut_ast::ImportClause::Named(names) = &d.clause else {
+        panic!("a named clause");
+    };
+    assert_eq!(names.len(), 2);
+    assert_eq!(doc.text(names[0].name.span), "C");
+    assert_eq!(doc.text(names[1].name.span), "D");
+    // the span law: the edge ends at its own `;`
+    let semi = src.rfind(';').unwrap() as u32;
+    assert_eq!(d.span.hi, semi + 1, "the edge ends at its `;`");
 }
 
 #[test]
-fn use_paths_split_path_and_names() {
-    // the leaf brace list / single name split off the mod path;
-    // path[0] is always the package
-    let (doc, diags) = parse("use pkg::A::B::{C, D};\n");
-    let ast = doc.ast();
-    assert!(diags.is_empty(), "{diags:?}");
-    let items = ast.root().items(ast);
-    match items[0] {
-        ItemRef::Use(h) => {
-            let u = h.get(ast);
-            let segs: Vec<&str> = u.path.iter().map(|s| doc.text(s.span)).collect();
-            let nms: Vec<&str> = u.names.iter().map(|n| doc.text(n.span)).collect();
-            assert_eq!(segs, vec!["pkg", "A", "B"], "the mod path");
-            assert_eq!(nms, vec!["C", "D"], "the leaf names");
-        }
-        k => panic!("expected a use item, got {k:?}"),
-    }
-    // the single-name leaf: the LAST segment pops into names
-    let (doc, diags) = parse("use pkg::A::B::C;\n");
-    let ast = doc.ast();
-    assert!(diags.is_empty(), "{diags:?}");
-    let items = ast.root().items(ast);
-    match items[0] {
-        ItemRef::Use(h) => {
-            let u = h.get(ast);
-            let segs: Vec<&str> = u.path.iter().map(|s| doc.text(s.span)).collect();
-            assert_eq!(segs, vec!["pkg", "A", "B"]);
-            assert_eq!(u.names.len(), 1);
-            assert_eq!(doc.text(u.names[0].span), "C");
-        }
-        k => panic!("expected a use item, got {k:?}"),
-    }
-}
-
-#[test]
-fn flat_uses_degenerate_to_the_package_path() {
-    // `use pkg::{A, B};` / `use pkg::A;` — behavior identical to the
-    // flat grammar: path = [pkg]
-    for (src, want_names) in [
-        ("use pkg::{A, B};\n", vec!["A", "B"]),
-        ("use pkg::A;\n", vec!["A"]),
+fn export_edges_parse_with_the_reexport_vis() {
+    // one node, both keywords: `import` is the private edge, the
+    // `export … from` spellings re-export. The keyword is the
+    // spelling of the visibility; the span starts at the item's FIRST
+    // token — `export(pkg)` when spelled, `import` otherwise.
+    for (src, want_vis) in [
+        ("export { A } from \"ink\";\n", Vis::Pub),
+        ("export(pkg) { A } from \"ink\";\n", Vis::Pkg),
+        ("export * as x from \"ink\";\n", Vis::Pub),
+        ("import { A } from \"ink\";\n", Vis::Self_),
     ] {
         let (doc, diags) = parse(src);
         let ast = doc.ast();
         assert!(diags.is_empty(), "{src}: {diags:?}");
         let items = ast.root().items(ast);
-        match items[0] {
-            ItemRef::Use(h) => {
-                let u = h.get(ast);
-                assert_eq!(u.path.len(), 1, "{src}: the degenerate path");
-                assert_eq!(doc.text(u.path[0].span), "pkg");
-                let nms: Vec<&str> = u.names.iter().map(|n| doc.text(n.span)).collect();
-                assert_eq!(nms, want_names, "{src}");
-            }
-            k => panic!("{src}: expected a use item, got {k:?}"),
-        }
+        let ItemRef::Import(h) = items[0] else {
+            panic!("{src}: expected an import edge, got {:?}", items[0]);
+        };
+        let d = h.get(ast);
+        assert_eq!(d.vis(), want_vis, "{src}: the edge's vis");
+        // span law v3.1: the span starts at the item's first token
+        let want_head = match want_vis {
+            Vis::Pub => "export",
+            Vis::Pkg => "export(pkg)",
+            Vis::Self_ => "import",
+        };
+        let text = &src[d.span.lo as usize..];
+        assert!(
+            text.starts_with(want_head),
+            "{src}: the span starts at its first token: {text}"
+        );
     }
-}
-
-#[test]
-fn use_with_an_empty_leaf_diagnoses() {
-    // `use pkg::A::B;` imports nothing — mods are not values. One diag
-    // naming the fix; the item still parses (recovery).
-    let (doc, diags) = parse("use pkg::A::B;\n");
+    // the scoped re-export rides the Export modifier as a spanned
+    // child; `export(pkg)` spells Pkg
+    let src = "export(pkg) * as x from \"ink\";\n";
+    let (doc, diags) = parse(src);
     let ast = doc.ast();
-    assert_eq!(diags.len(), 1, "one diag, no cascade: {diags:?}");
-    assert!(
-        diags[0].msg.contains("imports nothing")
-            && diags[0].msg.contains("spell a name at the leaf"),
-        "the empty-leaf diag names the fix: {diags:?}"
+    assert!(diags.is_empty(), "{diags:?}");
+    let ItemRef::Import(h) = ast.root().items(ast)[0] else {
+        panic!("expected an import edge");
+    };
+    let d = h.get(ast);
+    assert_eq!(d.vis(), Vis::Pkg);
+    assert_eq!(d.modifiers.len(), 1, "the export modifier rides the node");
+    let rut_ast::ModKind::Export(v) = d.modifiers[0].kind else {
+        panic!("an export modifier, got {:?}", d.modifiers[0].kind);
+    };
+    assert_eq!(v, Vis::Pkg, "the scoped vis rides the modifier payload");
+    assert_eq!(doc.text(d.modifiers[0].span), "export(pkg)");
+    assert_eq!(
+        d.modifiers[0].span.lo, d.span.lo,
+        "the span starts at `export(pkg)`"
     );
-    let items = ast.root().items(ast);
-    match items[0] {
-        ItemRef::Use(h) => {
-            let u = h.get(ast);
-            let segs: Vec<&str> = u.path.iter().map(|s| doc.text(s.span)).collect();
-            assert_eq!(segs, vec!["pkg", "A", "B"], "the spelled path survives");
-            assert!(u.names.is_empty(), "nothing was imported");
-        }
-        k => panic!("expected a use item, got {k:?}"),
-    }
 }
 
-/// The refusal sentence — the law, byte-for-byte (the parser's
-/// `STAR_MSG`): a use names its leaves; the star is no leaf.
-const STAR_MSG: &str =
-    "there is no `*` in a `use` — a `use` names its leaves (`use pkg::{ A, B }`)";
+#[test]
+fn export_marks_top_level_items() {
+    // `export` is the FIRST modifier of a root item — exactly where
+    // `pub` sat: the decl set is function/async/host/intrinsic
+    // function, const, struct, enum, interface, type (never `offer`)
+    for src in [
+        "export async function tick() -> bool { return true; }\n",
+        "export function f() -> nil { }\n",
+        "export host function read() -> str;\n",
+        "export host async function poll() -> bool;\n",
+        "export intrinsic function open() -> nil;\n",
+        "export intrinsic struct S { }\n",
+        "export const CAP: i32 = 4;\n",
+        "export type Meters = i64;\n",
+        "export struct P { x: i32 }\n",
+        "export enum E { A, B }\n",
+        "export interface Show { function show(self) -> str; }\n",
+    ] {
+        let (doc, diags) = parse(src);
+        let ast = doc.ast();
+        assert!(diags.is_empty(), "{src}: {diags:?}");
+        let items = ast.root().items(ast);
+        assert_eq!(items.len(), 1, "{src}: one item");
+        assert!(
+            !matches!(items[0], ItemRef::Error(_)),
+            "{src}: the item survives: {:?}",
+            items[0]
+        );
+    }
+    // `export` never precedes `offer` — the offer function is the
+    // program's own entry, not an export
+    let (_, diags) = parse("export offer function main() { }\n");
+    assert!(
+        diags
+            .iter()
+            .any(|d| d.msg.contains("`export` must precede a declaration")),
+        "export before a non-declaration diagnoses: {diags:?}"
+    );
+}
 
 #[test]
-fn a_star_at_the_use_leaf_is_refused_at_the_star() {
-    // the flat star — at the leaf, under either visibility: ONE diag at
-    // the star, the walked path kept whole, no leaf, the group absent,
-    // the node the frame's partial rung (incomplete)
-    for (src, want_path, want_pub) in [
-        ("use pkg::*;\n", vec!["pkg"], false),
-        ("use pkg::a::*;\n", vec!["pkg", "a"], false),
-        ("use pkg::a::b::*;\n", vec!["pkg", "a", "b"], false),
-        ("pub use pkg::*;\n", vec!["pkg"], true),
-        ("pub use builtin::*;\n", vec!["builtin"], true),
-    ] {
+fn function_is_spelled_as_declaration_type_and_closure() {
+    // `function` wherever `fn` was: the declaration, the function
+    // TYPE, and the anonymous closure
+    let (doc, diags) = parse(
+        "function twice(f: function(i32) -> i32, x: i32) -> i32 { return f(f(x)); }\n\
+         offer function main() -> nil { let t = twice(function (n: i32) -> i32 { return n * 2; }, 1); }\n",
+    );
+    let ast = doc.ast();
+    assert!(diags.is_empty(), "{diags:?}");
+    let items = ast.root().items(ast);
+    assert!(matches!(items[0], ItemRef::Fn(_)), "{items:?}");
+    assert!(matches!(items[1], ItemRef::Fn(_)), "{items:?}");
+    // the anonymous closure is an expression: a block-bodied function
+    let (_, diags) =
+        parse("function f() -> nil { let g = function (a: i32, b: i32) { return a + b; }; }\n");
+    assert!(diags.is_empty(), "{diags:?}");
+}
+
+#[test]
+fn public_marks_members_and_pub_is_an_ordinary_identifier() {
+    // the member dial spells `public`/`public(pkg)`; `pub` is an
+    // ordinary identifier — a field named `pub` parses
+    let src = "\
+struct Widget {
+    public w: f32;
+    public(pkg) g: f32;
+    plain: i32;                       // unannotated = the file-private default
+    pub: i32;                         // `pub` is a NAME now
+}
+";
+    let (doc, diags) = parse(src);
+    assert!(diags.is_empty(), "expected a clean parse: {diags:?}");
+    let ast = doc.ast();
+    let items = ast.root().items(ast);
+    let ItemRef::Struct(ch) = items[0] else {
+        panic!("expected a struct, got {:?}", items[0]);
+    };
+    let fields = ch.get(ast).fields.clone();
+    let field_vis = |r: FieldRef, want: Option<Vis>| {
+        let FieldRef::Field(fh) = r else {
+            panic!("a field, got {r:?}");
+        };
+        assert_eq!(fh.get(ast).vis(), want);
+    };
+    field_vis(fields[0], Some(Vis::Pub));
+    field_vis(fields[1], Some(Vis::Pkg));
+    field_vis(fields[2], None);
+    field_vis(fields[3], None);
+    // and `pub` names bindings and fns clean
+    let (_, diags) =
+        parse("function f() -> nil { let pub = 1; let y = pub; }\nfunction pub() -> nil { }\n");
+    assert!(
+        diags.is_empty(),
+        "`pub` must parse as an identifier: {diags:?}"
+    );
+}
+
+#[test]
+fn implement_is_the_head_clause_and_impl_is_an_ordinary_identifier() {
+    // the struct head names its interfaces with `implement`;
+    // `implement` (like `impl` before it) is head-contextual — it
+    // names bindings clean away from a struct head
+    let (doc, diags) =
+        parse("struct P implement Shape { x: i32 }\nstruct Q implement A, B { y: i32 }\n");
+    let ast = doc.ast();
+    assert!(diags.is_empty(), "{diags:?}");
+    let items = ast.root().items(ast);
+    assert!(matches!(items[0], ItemRef::Struct(_)), "{items:?}");
+    assert!(matches!(items[1], ItemRef::Struct(_)), "{items:?}");
+    let (_, diags) = parse(
+        "function f() -> nil { let implement = 1; let impl = 2; let y = implement + impl; }\n",
+    );
+    assert!(
+        diags.is_empty(),
+        "`implement`/`impl` are plain names: {diags:?}"
+    );
+}
+
+#[test]
+fn fn_is_an_ordinary_identifier() {
+    // `fn` left the keyword table for `function`'s seat — the word
+    // names bindings, params, and fns clean
+    let (_, diags) = parse(
+        "function f(fn: i32) -> i32 { let fn2 = fn; return fn2; }\n\
+         function g() -> nil { let fn = 1; }\n",
+    );
+    assert!(
+        diags.is_empty(),
+        "`fn` must parse as an identifier: {diags:?}"
+    );
+    let (doc, diags) = parse("function fn() -> i32 { return 1; }\n");
+    let ast = doc.ast();
+    assert!(diags.is_empty(), "`fn` names a function: {diags:?}");
+    let ItemRef::Fn(h) = ast.root().items(ast)[0] else {
+        panic!("expected a function");
+    };
+    assert_eq!(doc.text(h.get(ast).name.span), "fn");
+}
+
+#[test]
+fn public_at_an_item_head_and_export_at_a_member_are_refused() {
+    // `public` is a MEMBER modifier only: at a module-item head it is
+    // refused naming `export` (P3); at a statement head it is refused
+    // as no statement (P3b). `export` at a member position is refused
+    // by the same top-level law as at a statement head (P2).
+    let (_, diags) = parse("public function f() -> nil { }\n");
+    assert!(
+        diags.iter().any(|d| d.msg == PUBLIC_ITEM_MSG),
+        "public at an item head draws P3: {diags:?}"
+    );
+    let (_, diags) = parse("function f() { public const y: i32 = 1; }\n");
+    assert!(
+        diags.iter().any(|d| d.msg == PUBLIC_STMT_MSG),
+        "public at a statement head draws P3b: {diags:?}"
+    );
+    let (_, diags) = parse("struct S { export function m(self) { } }\n");
+    assert!(
+        diags.iter().any(|d| d.msg == EXPORT_SCOPE_MSG),
+        "export at a member position draws P2: {diags:?}"
+    );
+    let (_, diags) = parse("public type T = i64;\n");
+    assert!(
+        diags.iter().any(|d| d.msg == PUBLIC_ITEM_MSG),
+        "public before any decl draws P3: {diags:?}"
+    );
+}
+
+#[test]
+fn a_bare_star_is_refused() {
+    // P5 — a `*` without its `as`: ONE diag at the star, the edge
+    // kept, no binding invented, the item beside it survives
+    for src in ["import * from \"ink\";\n", "export * from \"ink\";\n"] {
         let (doc, diags) = parse(src);
         let ast = doc.ast();
         assert_eq!(diags.len(), 1, "{src}: one diag, no cascade: {diags:?}");
@@ -644,28 +905,21 @@ fn a_star_at_the_use_leaf_is_refused_at_the_star() {
             "{src}: the diag sits at the star"
         );
         let items = ast.root().items(ast);
-        match items[0] {
-            ItemRef::Use(h) => {
-                let u = h.get(ast);
-                let segs: Vec<&str> = u.path.iter().map(|s| doc.text(s.span)).collect();
-                assert_eq!(segs, want_path, "{src}: the walked path survives");
-                assert!(u.names.is_empty(), "{src}: the star is no leaf");
-                assert!(u.group.is_none(), "{src}: no brace group was spelled");
-                assert_eq!(u.vis() == Vis::Pub, want_pub, "{src}: the vis");
-            }
-            k => panic!("{src}: expected a use item, got {k:?}"),
-        }
+        assert!(
+            matches!(items[0], ItemRef::Import(_)),
+            "{src}: the edge survives: {items:?}"
+        );
     }
-    // the item survives beside its neighbours — never a fence
-    let src = "use pkg::*;\nfn f() -> nil { }\n";
+    // the edge survives beside its neighbours — never a fence
+    let src = "import * from \"ink\";\nfunction f() -> nil { }\n";
     let (doc, diags) = parse(src);
     let ast = doc.ast();
     assert_eq!(diags.len(), 1, "one diag: {diags:?}");
     assert_eq!(diags[0].msg, STAR_MSG);
     let items = ast.root().items(ast);
     assert!(
-        items.len() >= 2 && matches!(items[0], ItemRef::Use(_)),
-        "the use survives: {items:?}"
+        items.len() >= 2 && matches!(items[0], ItemRef::Import(_)),
+        "the edge survives: {items:?}"
     );
     assert!(
         matches!(items[1], ItemRef::Fn(_)),
@@ -677,54 +931,90 @@ fn a_star_at_the_use_leaf_is_refused_at_the_star() {
     );
 }
 
-/// The top-level use law's two sentences — the parser's `USE_SCOPE_MSG`
-/// and `PUB_SCOPE_MSG`, byte for byte: a `use` (the import, and its
-/// `pub use` re-export) declares at module scope.
-const USE_SCOPE_MSG: &str =
-    "`use` is a top-level declaration — imports and re-exports live at the top of a file, not inside a body";
-const PUB_SCOPE_MSG: &str =
-    "`pub` marks a top-level declaration — exports and re-exports live at the top of a file, not inside a body";
-
 #[test]
-fn a_use_at_a_statement_head_is_refused_once_and_the_body_survives() {
-    // the statement grammar refuses the head: ONE diag at the keyword's
-    // own span, the line fenced IN the block, and the body's other
-    // statements parse whole — the module scope never sees the line
+fn an_import_at_a_statement_head_is_refused_once_and_the_body_survives() {
+    // the statement grammar refuses the heads: ONE diag at the
+    // keyword's own span, the line fenced IN the block, and the
+    // body's other statements parse whole — module scope never sees
+    // the line
     for (src, head, msg, want) in [
         (
-            "fn f() {\n    use pkg::{ A };\n    let x = 1;\n    return;\n}\n",
-            "use",
-            USE_SCOPE_MSG,
+            "function f() {\n    import { A } from \"ink\";\n    let x = 1;\n    return;\n}\n",
+            "import",
+            IMPORT_SCOPE_MSG,
             vec!["Error", "Let", "Return"],
         ),
         (
-            "fn f() {\n    pub use pkg::A;\n    let x = 1;\n    return;\n}\n",
-            "pub",
-            PUB_SCOPE_MSG,
+            "function f() {\n    export { A } from \"ink\";\n    let x = 1;\n    return;\n}\n",
+            "export",
+            EXPORT_SCOPE_MSG,
             vec!["Error", "Let", "Return"],
         ),
-        // the flat leaf, no brace group — the resync lands past the `;`
         (
-            "fn f() {\n    use pkg::A;\n    let x = 1;\n}\n",
-            "use",
-            USE_SCOPE_MSG,
+            "function f() {\n    export * as x from \"ink\";\n    let x = 1;\n}\n",
+            "export",
+            EXPORT_SCOPE_MSG,
             vec!["Error", "Let"],
         ),
-        // a `pub`-led declaration that is no use at all: the export
-        // head is refused the same way
+        // the namespace clause at a statement head
         (
-            "fn f() {\n    pub const y: i32 = 1;\n    let x = 1;\n}\n",
-            "pub",
-            PUB_SCOPE_MSG,
+            "function f() {\n    import * as x from \"ink\";\n    let x = 1;\n}\n",
+            "import",
+            IMPORT_SCOPE_MSG,
+            vec!["Error", "Let"],
+        ),
+        // a `public`-led declaration: the member dial is no statement
+        // head (P3b)
+        (
+            "function f() {\n    public const y: i32 = 1;\n    let x = 1;\n}\n",
+            "public",
+            PUBLIC_STMT_MSG,
             vec!["Error", "Let"],
         ),
         // the bare heads — nothing follows the keyword yet
-        ("fn f() { use; }\n", "use", USE_SCOPE_MSG, vec!["Error"]),
-        ("fn f() { use }\n", "use", USE_SCOPE_MSG, vec!["Error"]),
-        ("fn f() { pub; }\n", "pub", PUB_SCOPE_MSG, vec!["Error"]),
-        ("fn f() { pub }\n", "pub", PUB_SCOPE_MSG, vec!["Error"]),
-        // the unterminated line — the brace group never closes
-        ("fn f() { use pkg::{\n", "use", USE_SCOPE_MSG, vec!["Error"]),
+        (
+            "function f() { import; }\n",
+            "import",
+            IMPORT_SCOPE_MSG,
+            vec!["Error"],
+        ),
+        (
+            "function f() { import }\n",
+            "import",
+            IMPORT_SCOPE_MSG,
+            vec!["Error"],
+        ),
+        (
+            "function f() { export; }\n",
+            "export",
+            EXPORT_SCOPE_MSG,
+            vec!["Error"],
+        ),
+        (
+            "function f() { export }\n",
+            "export",
+            EXPORT_SCOPE_MSG,
+            vec!["Error"],
+        ),
+        (
+            "function f() { public; }\n",
+            "public",
+            PUBLIC_STMT_MSG,
+            vec!["Error"],
+        ),
+        (
+            "function f() { public }\n",
+            "public",
+            PUBLIC_STMT_MSG,
+            vec!["Error"],
+        ),
+        // the unterminated line — the list never closes
+        (
+            "function f() { import {\n",
+            "import",
+            IMPORT_SCOPE_MSG,
+            vec!["Error"],
+        ),
     ] {
         let (doc, diags) = parse(src);
         let ast = doc.ast();
@@ -732,7 +1022,11 @@ fn a_use_at_a_statement_head_is_refused_once_and_the_body_survives() {
         assert_eq!(diags[0].msg, msg, "{src:?}: the law's sentence");
         let at = src.rfind(head).unwrap() as u32;
         assert_eq!(diags[0].span.lo, at, "{src:?}: the diag sits at the head");
-        assert_eq!(diags[0].span.hi, at + 3, "{src:?}: the keyword's own span");
+        assert_eq!(
+            diags[0].span.hi,
+            at + head.len() as u32,
+            "{src:?}: the keyword's own span"
+        );
         let items = ast.root().items(ast);
         assert!(
             items.len() == 1 && matches!(items[0], ItemRef::Fn(_)),
@@ -742,6 +1036,113 @@ fn a_use_at_a_statement_head_is_refused_once_and_the_body_survives() {
         let kinds: Vec<&str> = stmts.iter().map(|s| kind(s)).collect();
         assert_eq!(kinds, want, "{src:?}: the body's statements");
     }
+}
+
+#[test]
+fn specifier_shapes() {
+    // the specifier law's table — the one validation, on the decoded
+    // text, asked once by the grammar at the literal
+    let ok = [
+        ("@", SpecKind::Root),
+        ("@/a/b/c", SpecKind::FromRoot),
+        ("./a", SpecKind::Relative),
+        ("../a/c", SpecKind::Relative),
+        ("./", SpecKind::Relative),
+        ("ink", SpecKind::Bare),
+        ("builtin", SpecKind::Bare),
+    ];
+    for (text, want) in ok {
+        assert_eq!(spec_kind(text), Ok(want), "{text}");
+    }
+    for bad in ["", "nope rut", "a:b", "/abs", "pkg/"] {
+        let err = spec_kind(bad).unwrap_err();
+        assert!(
+            err.contains("an import specifier is"),
+            "{bad}: the Err names the four shapes: {err}"
+        );
+    }
+    // and the parser pins the same table at the specifier's span: a
+    // malformed literal draws P8 — spec_kind's Err, once
+    let src = "import { A } from \"nope rut\";\n";
+    let (_, diags) = parse(src);
+    assert_eq!(diags.len(), 1, "{diags:?}");
+    assert_eq!(
+        diags[0].msg,
+        spec_kind("nope rut").unwrap_err(),
+        "P8 is the Err"
+    );
+    assert_eq!(
+        diags[0].span.lo,
+        src.find('"').unwrap() as u32,
+        "the diag sits at the literal"
+    );
+}
+
+#[test]
+fn an_edge_missing_its_pieces_diagnoses() {
+    // P9 — the edge's pieces, each refused once at the piece that is
+    // missing; the fixed-text rows are byte pins, the {found} rows
+    // pin the sentence's head
+    for (src, want) in [
+        (
+            "import { A } \"ink\";\n",
+            "expected `from` before the specifier",
+        ),
+        (
+            "import { A } from ink;\n",
+            "expected an import specifier (a string literal)",
+        ),
+        ("import { , } from \"ink\";\n", "expected an imported name"),
+        (
+            "import * as from \"ink\";\n",
+            "expected a namespace name after `as`",
+        ),
+        (
+            "import { A as } from \"ink\";\n",
+            "expected an alias after `as`",
+        ),
+    ] {
+        let (_, diags) = parse(src);
+        assert!(!diags.is_empty(), "{src:?}: the missing piece is diagnosed");
+        assert!(
+            diags[0].msg.starts_with(want),
+            "{src:?}: {}: {:?}",
+            want,
+            diags[0].msg
+        );
+    }
+    // the trailing comma is legal clause shape
+    let (_, diags) = parse("import { A, } from \"ink\";\n");
+    assert!(diags.is_empty(), "{diags:?}");
+}
+
+#[test]
+fn an_unclosed_import_list_is_a_partial_edge() {
+    // the edge's partial rung: the list being typed is a real node at
+    // the cursor, `closed` false — never a fence
+    let src = "import { A, B, \n";
+    let (doc, diags) = parse(src);
+    assert!(!diags.is_empty(), "the missing closer is diagnosed");
+    let ast = doc.ast();
+    let items = ast.root().items(ast);
+    let ItemRef::Import(h) = items[0] else {
+        panic!("the partial edge expected, items: {items:?}");
+    };
+    let d = h.get(ast);
+    assert!(!d.closed, "the list is open");
+    let rut_ast::ImportClause::Named(names) = &d.clause else {
+        panic!("a named clause, got {:?}", d.clause);
+    };
+    let nms: Vec<&str> = names.iter().map(|n| doc.text(n.name.span)).collect();
+    assert_eq!(nms, vec!["A", "B"], "the names typed so far ride the node");
+    assert!(
+        ast.is_incomplete(h.any()),
+        "the node is the frame's partial rung"
+    );
+    assert!(
+        !items.iter().any(|i| matches!(i, ItemRef::Error(_))),
+        "never a fence: {items:?}"
+    );
 }
 
 /// a statement's kind word — the test's own Debug-free spelling
@@ -759,11 +1160,11 @@ fn kind(s: &StmtRef) -> &'static str {
 #[test]
 fn two_refused_heads_in_one_body_are_two_diags() {
     // one refusal PER head — the law is keyed by site, never latched
-    let src = "fn f() {\n    use pkg::A;\n    pub use pkg::B;\n    let x = 1;\n}\n";
+    let src = "function f() {\n    import { A } from \"ink\";\n    export { B } from \"ink\";\n    let x = 1;\n}\n";
     let (doc, diags) = parse(src);
     let ast = doc.ast();
     let msgs: Vec<&str> = diags.iter().map(|d| d.msg.as_str()).collect();
-    assert_eq!(msgs, vec![USE_SCOPE_MSG, PUB_SCOPE_MSG]);
+    assert_eq!(msgs, vec![IMPORT_SCOPE_MSG, EXPORT_SCOPE_MSG]);
     let stmts = &first_fn_body(ast).get(ast).stmts;
     assert_eq!(stmts.len(), 3, "{stmts:?}");
     assert!(matches!(stmts[0], StmtRef::Error(_)), "{stmts:?}");
@@ -772,19 +1173,24 @@ fn two_refused_heads_in_one_body_are_two_diags() {
 }
 
 #[test]
-fn a_use_in_a_nested_block_is_fenced_in_that_block() {
+fn an_import_in_a_nested_block_is_fenced_in_that_block() {
     // every block is a statement list of its own: the fence lands in
     // the block that spelled the head, and the outer body keeps its
     // statements whole
     let src =
-        "fn f() {\n    if (true) { use pkg::A; }\n    let g = fn () { pub use pkg::B; };\n    \
-               while (false) { use pkg::C; }\n    async { pub use pkg::D; };\n}\n";
+        "function f() {\n    if (true) { import { A } from \"ink\"; }\n    let g = function () { export { B } from \"ink\"; };\n    \
+               while (false) { import { C } from \"ink\"; }\n    async { export { D } from \"ink\"; };\n}\n";
     let (doc, diags) = parse(src);
     let ast = doc.ast();
     let msgs: Vec<&str> = diags.iter().map(|d| d.msg.as_str()).collect();
     assert_eq!(
         msgs,
-        vec![USE_SCOPE_MSG, PUB_SCOPE_MSG, USE_SCOPE_MSG, PUB_SCOPE_MSG],
+        vec![
+            IMPORT_SCOPE_MSG,
+            EXPORT_SCOPE_MSG,
+            IMPORT_SCOPE_MSG,
+            EXPORT_SCOPE_MSG
+        ],
         "one per head, in source order"
     );
     let stmts = &first_fn_body(ast).get(ast).stmts;
@@ -800,15 +1206,16 @@ fn a_use_in_a_nested_block_is_fenced_in_that_block() {
 }
 
 #[test]
-fn a_use_in_a_method_body_is_refused_once_and_the_method_survives() {
+fn an_import_in_a_method_body_is_refused_once_and_the_method_survives() {
     // a body method's block is a statement list like any other
-    let src = "struct S {\n    a: i32,\n    fn m(self) {\n        use pkg::A;\n \
+    let src =
+        "struct S {\n    a: i32,\n    function m(self) {\n        import { A } from \"ink\";\n \
                    let x = 1;\n    }\n}\n";
     let (doc, diags) = parse(src);
     let ast = doc.ast();
     assert_eq!(diags.len(), 1, "one diag, no cascade: {diags:?}");
-    assert_eq!(diags[0].msg, USE_SCOPE_MSG);
-    assert_eq!(diags[0].span.lo, src.rfind("use").unwrap() as u32);
+    assert_eq!(diags[0].msg, IMPORT_SCOPE_MSG);
+    assert_eq!(diags[0].span.lo, src.rfind("import").unwrap() as u32);
     let ItemRef::Struct(s) = ast.root().items(ast)[0] else {
         panic!("the struct survives");
     };
@@ -824,51 +1231,64 @@ fn a_use_in_a_method_body_is_refused_once_and_the_method_survives() {
 }
 
 #[test]
-fn the_items_around_a_refused_use_survive() {
+fn the_items_around_a_refused_import_survive() {
     // the old cascade killed the fn's block and swallowed the file's
     // tail at module scope (the next fn parsed as a fence, silently);
     // now the line is the fn's own fence and nothing else moves
-    let src = "use pkg::A;\nfn f() { use pkg::A; }\nfn g() { return 1; }\nuse pkg::B;\n";
+    let src = "import { A } from \"ink\";\nfunction f() { import { A } from \"ink\"; }\nfunction g() { return 1; }\nimport { B } from \"ink\";\n";
     let (doc, diags) = parse(src);
     let ast = doc.ast();
     assert_eq!(diags.len(), 1, "{diags:?}");
-    assert_eq!(diags[0].msg, USE_SCOPE_MSG);
+    assert_eq!(diags[0].msg, IMPORT_SCOPE_MSG);
     let items = ast.root().items(ast);
     assert_eq!(items.len(), 4, "{items:?}");
-    assert!(matches!(items[0], ItemRef::Use(_)), "{items:?}");
+    assert!(matches!(items[0], ItemRef::Import(_)), "{items:?}");
     assert!(matches!(items[1], ItemRef::Fn(_)), "{items:?}");
     assert!(matches!(items[2], ItemRef::Fn(_)), "{items:?}");
-    assert!(matches!(items[3], ItemRef::Use(_)), "{items:?}");
+    assert!(matches!(items[3], ItemRef::Import(_)), "{items:?}");
 }
 
 #[test]
-fn a_use_clause_in_a_struct_body_is_refused_once_and_the_members_survive() {
+fn an_import_clause_in_a_struct_body_is_refused_once_and_the_members_survive() {
     // the struct body's field grammar would misread the clause as a
-    // field named `use` (four diags, none naming the law); the clause
-    // — `use` and its package name — is refused ONCE at the keyword and
+    // field (four diags, none naming the law); the clause — the
+    // keyword and its specifier — is refused ONCE at the keyword and
     // fenced in the field list; the members around it parse whole
-    for src in [
-        "struct S {\n    use pkg::{ A };\n    a: i32,\n    fn m(self) { }\n}\n",
-        // the `pub` is consumed as the member modifier; the clause's
-        // head is the `use`
-        "struct S {\n    pub use pkg::A;\n    a: i32,\n}\n",
-        "struct S {\n    a: i32,\n    use pkg::A;\n    fn m(self) { }\n}\n",
-        "struct S {\n    use pkg::{\n",
-        "struct S { use pkg; }\n",
+    for (src, msg, head) in [
+        (
+            "struct S {\n    import { A } from \"ink\";\n    a: i32,\n    function m(self) { }\n}\n",
+            IMPORT_SCOPE_MSG,
+            "import",
+        ),
+        // the member keyword is refused by the top-level law
+        (
+            "struct S {\n    export { A } from \"ink\";\n    a: i32,\n}\n",
+            EXPORT_SCOPE_MSG,
+            "export",
+        ),
+        (
+            "struct S {\n    a: i32,\n    import { A } from \"ink\";\n    function m(self) { }\n}\n",
+            IMPORT_SCOPE_MSG,
+            "import",
+        ),
+        // the unterminated line — the list never closes
+        ("struct S {\n    import {\n", IMPORT_SCOPE_MSG, "import"),
+        ("struct S { import; }\n", IMPORT_SCOPE_MSG, "import"),
     ] {
         let (_, diags) = parse(src);
         assert_eq!(diags.len(), 1, "{src:?}: one diag, no cascade: {diags:?}");
-        assert_eq!(diags[0].msg, USE_SCOPE_MSG, "{src:?}: the law's sentence");
+        assert_eq!(diags[0].msg, msg, "{src:?}: the law's sentence");
         assert_eq!(
             diags[0].span.lo,
-            src.rfind("use").unwrap() as u32,
+            src.rfind(head).unwrap() as u32,
             "{src:?}: the diag sits at the head"
         );
     }
     // two clauses, two refusals
-    let (doc, diags) = parse("struct S {\n    use pkg::A;\n    use pkg::B;\n    a: i32,\n}\n");
+    let (doc, diags) =
+        parse("struct S {\n    import { A } from \"ink\";\n    import { B } from \"ink\";\n    a: i32,\n}\n");
     assert_eq!(diags.len(), 2, "{diags:?}");
-    // the field list: the fence, then the surviving field
+    // the field list: the fences, then the surviving field
     let ast = doc.ast();
     let ItemRef::Struct(s) = ast.root().items(ast)[0] else {
         panic!("the struct survives");
@@ -882,86 +1302,56 @@ fn a_use_clause_in_a_struct_body_is_refused_once_and_the_members_survive() {
 
 #[test]
 fn a_field_named_use_is_no_clause() {
-    // the refusal reads a use CLAUSE (`use` and the package name after
-    // it) — a field merely NAMED `use` stays a field, and a bare `use`
-    // missing its type is the ordinary field error
-    for src in ["struct S { use: i32 }\n", "struct S { pub use: i32 }\n"] {
+    // the refusal reads an import CLAUSE (`import` plus its clause) —
+    // a field merely NAMED `use` (or `from`) stays a field: the words
+    // are ordinary identifiers now, and a bare `use` missing its type
+    // is the ordinary field error
+    for src in [
+        "struct S { use: i32 }\n",
+        "struct S { public use: i32 }\n",
+        "struct S { from: i32 }\n",
+    ] {
         let (_, diags) = parse(src);
         assert!(diags.is_empty(), "{src:?}: {diags:?}");
     }
     let (_, diags) = parse("struct S { use; }\n");
     assert!(
-        diags.iter().all(|d| d.msg != USE_SCOPE_MSG),
+        diags.iter().all(|d| d.msg != IMPORT_SCOPE_MSG),
         "no law diag without a clause: {diags:?}"
     );
 }
 
 #[test]
-fn a_use_in_expression_position_is_still_a_name() {
+fn use_in_expression_position_is_still_a_name() {
     // the law refuses the STATEMENT HEAD only — `use` in expression
     // position stays the ordinary path the checker resolves (and
-    // refuses); the binding-name and member laws are untouched
-    for src in ["fn f() { let x = use; }\n", "fn f() { return use; }\n"] {
+    // refuses); the binding-name law is gone with the keyword: `use`
+    // names a binding clean
+    for src in [
+        "function f() { let x = use; }\n",
+        "function f() { return use; }\n",
+        "function f() { let use = 1; }\n",
+    ] {
         let (_, diags) = parse(src);
         assert!(diags.is_empty(), "{src:?}: {diags:?}");
     }
-    let (_, diags) = parse("fn f() { let use = 1; }\n");
-    assert_eq!(diags.len(), 1, "{diags:?}");
-    assert!(
-        diags[0].msg.contains("expected a binding name"),
-        "{diags:?}"
-    );
 }
 
 #[test]
 fn a_star_in_a_brace_list_is_refused_and_skipped() {
-    // the brace star — refused at the star and skipped as a list
-    // member: the idents on both sides survive, the group closes, the
-    // node is COMPLETE, and the item behind the list survives
-    for (src, want_path, want_names, want_group, want_pub) in [
+    // P5 inside a named list — refused at the star and skipped as a
+    // list member: the idents on both sides survive, the list closes,
+    // the node is COMPLETE, and the item behind the list survives
+    for (src, want_names, want_vis) in [
+        ("import { A, * } from \"ink\";\n", vec!["A"], Vis::Self_),
+        ("import { *, B } from \"ink\";\n", vec!["B"], Vis::Self_),
         (
-            "use pkg::{ A, * };\n",
-            vec!["pkg"],
-            vec!["A"],
-            "{ A, * }",
-            false,
-        ),
-        (
-            "use pkg::{ *, B };\n",
-            vec!["pkg"],
-            vec!["B"],
-            "{ *, B }",
-            false,
-        ),
-        (
-            "use pkg::{ A, *, B };\n",
-            vec!["pkg"],
+            "import { A, *, B } from \"ink\";\n",
             vec!["A", "B"],
-            "{ A, *, B }",
-            false,
+            Vis::Self_,
         ),
-        ("use pkg::{ * };\n", vec!["pkg"], Vec::new(), "{ * }", false),
-        (
-            "use pkg::a::{ A, * };\n",
-            vec!["pkg", "a"],
-            vec!["A"],
-            "{ A, * }",
-            false,
-        ),
-        (
-            "use pkg::a::{ * };\n",
-            vec!["pkg", "a"],
-            Vec::new(),
-            "{ * }",
-            false,
-        ),
-        (
-            "pub use pkg::{ * };\n",
-            vec!["pkg"],
-            Vec::new(),
-            "{ * }",
-            true,
-        ),
+        ("import { * } from \"ink\";\n", Vec::new(), Vis::Self_),
+        ("export { * } from \"ink\";\n", Vec::new(), Vis::Pub),
     ] {
         let (doc, diags) = parse(src);
         let ast = doc.ast();
@@ -973,20 +1363,18 @@ fn a_star_in_a_brace_list_is_refused_and_skipped() {
             "{src}: the diag sits at the star"
         );
         let items = ast.root().items(ast);
-        match items[0] {
-            ItemRef::Use(h) => {
-                let u = h.get(ast);
-                let segs: Vec<&str> = u.path.iter().map(|s| doc.text(s.span)).collect();
-                assert_eq!(segs, want_path, "{src}: the walked path survives");
-                let nms: Vec<&str> = u.names.iter().map(|n| doc.text(n.span)).collect();
-                assert_eq!(nms, want_names, "{src}: the idents around the star");
-                let g = u.group.expect("the brace group is stamped");
-                assert_eq!(doc.text(g), want_group, "{src}: the list as spelled");
-                assert!(!ast.is_incomplete(h.any()), "{src}: the group closes");
-                assert_eq!(u.vis() == Vis::Pub, want_pub, "{src}: the vis");
-            }
-            k => panic!("{src}: expected a use item, got {k:?}"),
-        }
+        let ItemRef::Import(h) = items[0] else {
+            panic!("{src}: expected an import edge, got {:?}", items[0]);
+        };
+        let d = h.get(ast);
+        let rut_ast::ImportClause::Named(names) = &d.clause else {
+            panic!("{src}: a named clause, got {:?}", d.clause);
+        };
+        let nms: Vec<&str> = names.iter().map(|n| doc.text(n.name.span)).collect();
+        assert_eq!(nms, want_names, "{src}: the idents around the star");
+        assert!(d.closed, "{src}: the list closes");
+        assert!(!ast.is_incomplete(h.any()), "{src}: the node is complete");
+        assert_eq!(d.vis(), want_vis, "{src}: the vis");
         assert!(
             !items.iter().any(|i| matches!(i, ItemRef::Error(_))),
             "{src}: the item behind the list survives: {items:?}"
@@ -995,141 +1383,98 @@ fn a_star_in_a_brace_list_is_refused_and_skipped() {
 }
 
 #[test]
-fn an_empty_brace_list_on_a_walked_path_is_a_leaf_less_use() {
-    // a spelled brace group IS the leaf, empty or not: the pop guard
-    // runs for the brace-less spellings only — an empty list at any
-    // depth parses clean, binds nothing, and invents nothing
-    for (src, want_path, want_group) in [
-        ("use pkg::a::{ };\n", vec!["pkg", "a"], "{ }"),
-        ("use pkg::a::b::{ };\n", vec!["pkg", "a", "b"], "{ }"),
+fn an_empty_list_binds_nothing_and_reaches_the_file() {
+    // the empty clause IS the leaf-less edge: it parses clean under
+    // both keywords, binds nothing, and invents nothing
+    for (src, want_vis) in [
+        ("import { } from \"ink\";\n", Vis::Self_),
+        ("export { } from \"ink\";\n", Vis::Pub),
     ] {
         let (doc, diags) = parse(src);
         let ast = doc.ast();
         assert!(
             diags.is_empty(),
-            "{src}: a leaf-less use is clean: {diags:?}"
+            "{src}: a leaf-less edge is clean: {diags:?}"
         );
         let items = ast.root().items(ast);
-        match items[0] {
-            ItemRef::Use(h) => {
-                let u = h.get(ast);
-                let segs: Vec<&str> = u.path.iter().map(|s| doc.text(s.span)).collect();
-                assert_eq!(segs, want_path, "{src}: the walked path survives whole");
-                assert!(u.names.is_empty(), "{src}: no leaf was invented");
-                let g = u.group.expect("the group is stamped");
-                assert_eq!(doc.text(g), want_group, "{src}");
-                assert!(!ast.is_incomplete(h.any()), "{src}: a group is a leaf");
-            }
-            k => panic!("{src}: expected a use item, got {k:?}"),
-        }
+        let ItemRef::Import(h) = items[0] else {
+            panic!("{src}: expected an import edge, got {:?}", items[0]);
+        };
+        let d = h.get(ast);
+        let rut_ast::ImportClause::Named(names) = &d.clause else {
+            panic!("{src}: a named clause, got {:?}", d.clause);
+        };
+        assert!(names.is_empty(), "{src}: no binding was invented");
+        assert!(d.closed, "{src}: the empty list closed");
+        assert!(!ast.is_incomplete(h.any()), "{src}: the edge is complete");
+        assert_eq!(d.vis(), want_vis, "{src}");
     }
 }
 
 #[test]
-fn pub_use_parses_with_the_reexport_vis() {
-    // `pub use` — the re-export tool: the use grammar is unchanged
-    // beneath the modifier (brace lists, paths, the single-name leaf),
-    // the vis rides the node. Plain `use` stays `Vis::Self_`.
-    for (src, want_vis) in [
-        ("pub use pkg::{A, B};\n", Vis::Pub),
-        ("pub use pkg::A::B::C;\n", Vis::Pub),
-        ("pub(super) use pkg::{A};\n", Vis::Super),
-        ("pub(pkg) use pkg::A;\n", Vis::Pkg),
-        ("use pkg::{A};\n", Vis::Self_),
-    ] {
-        let (doc, diags) = parse(src);
-        let ast = doc.ast();
-        assert!(diags.is_empty(), "{src}: {diags:?}");
-        let items = ast.root().items(ast);
-        match items[0] {
-            ItemRef::Use(h) => {
-                let u = h.get(ast);
-                assert_eq!(u.vis(), want_vis, "{src}: the re-export vis");
-                // span law v3.1: the span starts at the item's FIRST
-                // token — the `pub`/`pub(..)` modifier when one is
-                // spelled, `use` otherwise
-                let want_head = match want_vis {
-                    Vis::Pub => "pub use",
-                    Vis::Super => "pub(super) use",
-                    Vis::Pkg => "pub(pkg) use",
-                    Vis::Self_ => "use",
-                };
-                let text = u.span.text(src);
-                assert!(
-                    text.starts_with(want_head),
-                    "{src}: the span starts at its first token: {text}"
-                );
-            }
-            k => panic!("{src}: expected a use item, got {k:?}"),
-        }
-    }
-    // a `pub use` rides any file (a module may re-export)
-    let (doc, diags) = parse("pub use builtin::{ opaque };\n");
-    let ast = doc.ast();
-    assert!(diags.is_empty(), "{diags:?}");
-    match ast.root().items(ast)[0] {
-        ItemRef::Use(h) => assert_eq!(h.get(ast).vis(), Vis::Pub),
-        k => panic!("expected a use item, got {k:?}"),
-    }
-}
-
-#[test]
-fn inline_mod_blocks_are_an_ordinary_error() {
-    // no inline `mod { }` blocks in implementation files — the body
-    // lives in `NAME/mod.rut`. A stray block is the ordinary
-    // `expected `;`` error at the decl; the decl survives and the
-    // block fences (the tail behind it is the resync's cost — the
-    // ordinary ladder's, no tailored skip arm anymore). In DECL files
-    // the inline form is legal current syntax.
-    let src = "mod W { fn f() -> nil { } }\nfn g() -> nil { }\n";
-    let (doc, diags) = parse(src);
-    let ast = doc.ast();
-    assert!(
-        !diags.is_empty() && !diags.iter().any(|d| d.msg.contains("gone")),
-        "the stray block fails through the ordinary ladder: {diags:?}"
+fn use_and_mod_are_ordinary_identifiers() {
+    // `use` left the reserved table for `import`'s seat; `mod` was
+    // never reserved again — both name bindings, params, and fns
+    // clean, and a head that spells them draws the ordinary
+    // expected-decl error that names the word
+    let (_, diags) = parse(
+        "function f(use: i32, mod: i32) -> i32 { let a = use; let b = mod; return a + b; }\n\
+         function g() -> nil { let use = 1; let mod = 2; }\n",
     );
+    assert!(
+        diags.is_empty(),
+        "`use`/`mod` must parse as identifiers: {diags:?}"
+    );
+    let (doc, diags) =
+        parse("function use() -> i32 { return 1; }\nfunction mod() -> i32 { return 2; }\n");
+    let ast = doc.ast();
+    assert!(diags.is_empty(), "`use`/`mod` name fns clean: {diags:?}");
     let items = ast.root().items(ast);
-    assert!(matches!(items[0], ItemRef::ModDecl(_)), "the decl survives");
-    assert!(
-        items.iter().any(|i| matches!(i, ItemRef::Error(_))),
-        "the block fences: {:?}",
-        items
-    );
-}
-
-#[test]
-fn pub_mod_and_pub_self_are_the_ordinary_scope_error() {
-    // the paren spellings hit the ordinary pub(..) scope error (the
-    // same one `pub(crate)` draws); the bare default and the widened
-    // forms keep parsing
-    let (doc, diags) = parse("pub(mod) type T = i64;\n");
-    let ast = doc.ast();
-    assert!(
-        diags
-            .iter()
-            .any(|d| d.msg.contains("expected `super` or `pkg` in pub(..)")),
-        "{diags:?}"
-    );
-    assert!(matches!(ast.root().items(ast)[0], ItemRef::Alias(_)));
-    let (_, diags) = parse("pub(self) mod m;");
-    assert!(
-        diags
-            .iter()
-            .any(|d| d.msg.contains("expected `super` or `pkg` in pub(..)")),
-        "{diags:?}"
-    );
-    // the surviving set: `pub(super)`, `pub(pkg)`, `pub`
-    let (doc, diags) = parse("pub(super) mod a;\npub(pkg) mod b;\npub mod c;\n");
-    assert!(diags.is_empty(), "{diags:?}");
-    let ast = doc.ast();
-    let items = ast.root().items(ast);
-    let vis = |i: usize| match items[i] {
-        ItemRef::ModDecl(h) => h.get(ast).vis(),
-        _ => panic!("expected a mod decl"),
+    let ItemRef::Fn(h) = items[0] else {
+        panic!("expected a function");
     };
-    assert_eq!(vis(0), Vis::Super);
-    assert_eq!(vis(1), Vis::Pkg);
-    assert_eq!(vis(2), Vis::Pub);
+    assert_eq!(doc.text(h.get(ast).name.span), "use");
+    // at an item head the words are no declarations
+    for word in ["use", "mod"] {
+        let src = format!("{word} W {{ }}\n");
+        let (_, diags) = parse(&src);
+        assert!(
+            diags.iter().any(|d| d
+                .msg
+                .contains(&format!("expected a declaration, found `{word}`"))),
+            "`{word}` is no item any more: {diags:?}"
+        );
+    }
+}
+
+#[test]
+fn public_super_is_the_ordinary_scope_error() {
+    // P4 — the scope word's one value is `pkg`: `public(super)` does
+    // not exist (ancestors are gone), and neither does `export(super)`
+    let (_, diags) = parse("public(super) type T = i64;\n");
+    assert!(
+        diags
+            .iter()
+            .any(|d| d.msg == "expected `pkg` in public(..)"),
+        "{diags:?}"
+    );
+    let (_, diags) = parse("public(mod) type T = i64;\n");
+    assert!(
+        diags
+            .iter()
+            .any(|d| d.msg == "expected `pkg` in public(..)"),
+        "{diags:?}"
+    );
+    let (_, diags) = parse("export(super) { A } from \"ink\";\n");
+    assert!(
+        diags
+            .iter()
+            .any(|d| d.msg == "expected `pkg` in export(..)"),
+        "{diags:?}"
+    );
+    // the surviving dial: `public(pkg)` on a member
+    let (_, diags) = parse("struct C { public(pkg) n: i32; }\n");
+    assert!(diags.is_empty(), "{diags:?}");
 }
 
 #[test]
@@ -1143,13 +1488,16 @@ fn mut_is_retired_an_ordinary_identifier_and_a_generic_error() {
     // live in `loop_const.rs` and `const_is_a_reserved_head_not_an_
     // identifier` above.
     for (label, src) in [
-        ("param named mut", "fn f(mut: i32) -> i32 { return mut; }"),
-        ("binding named mut", "fn f() -> nil { let mut = 5; }"),
+        (
+            "param named mut",
+            "function f(mut: i32) -> i32 { return mut; }",
+        ),
+        ("binding named mut", "function f() -> nil { let mut = 5; }"),
     ] {
         let (_, diags) = parse(src);
         assert!(diags.is_empty(), "{label}: `mut` drew a diag: {diags:?}");
     }
-    let (_, diags) = parse("fn f() -> nil { let mut x = 1; }");
+    let (_, diags) = parse("function f() -> nil { let mut x = 1; }");
     assert!(
         !diags.is_empty(),
         "`let mut x` must refuse — `x` is a stray token after the name"
@@ -1173,7 +1521,7 @@ fn inf_is_the_infinity_float_literal() {
     use rut_ast::lexer::token::FloatSuffix;
     use rut_ast::{ExprRef, Lit, StmtRef, UnOp};
 
-    let (doc, diags) = parse("fn f() -> nil { let a = inf; let b = -inf; }");
+    let (doc, diags) = parse("function f() -> nil { let a = inf; let b = -inf; }");
     let ast = doc.ast();
     assert!(diags.is_empty(), "{diags:?}");
     let body = common::first_fn_body(ast);
@@ -1205,7 +1553,7 @@ fn inf_is_the_infinity_float_literal() {
 
     // `inf` as a NAME — a plain ident, zero diags (expression USE of
     // the name reads the literal; the binding itself is ordinary)
-    let (doc, diags) = parse("fn f() -> nil { let inf = 1.0; }");
+    let (doc, diags) = parse("function f() -> nil { let inf = 1.0; }");
     let ast = doc.ast();
     assert!(diags.is_empty(), "{diags:?}");
     let body = common::first_fn_body(ast);
@@ -1223,7 +1571,7 @@ fn nan_is_the_nan_float_literal() {
     use rut_ast::lexer::token::FloatSuffix;
     use rut_ast::{ExprRef, Lit, StmtRef, UnOp};
 
-    let (doc, diags) = parse("fn f() -> nil { let a = nan; let b = -nan; }");
+    let (doc, diags) = parse("function f() -> nil { let a = nan; let b = -nan; }");
     let ast = doc.ast();
     assert!(diags.is_empty(), "{diags:?}");
     let body = common::first_fn_body(ast);
@@ -1254,7 +1602,7 @@ fn nan_is_the_nan_float_literal() {
     }
 
     // `nan` as a NAME — a plain ident, zero diags
-    let (doc, diags) = parse("fn f() -> nil { let nan = 1.0; }");
+    let (doc, diags) = parse("function f() -> nil { let nan = 1.0; }");
     let ast = doc.ast();
     assert!(diags.is_empty(), "{diags:?}");
     let body = common::first_fn_body(ast);

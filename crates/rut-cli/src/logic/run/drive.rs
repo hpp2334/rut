@@ -3,7 +3,7 @@
 
 use super::RunError;
 
-/// Boot the VM, call the designated offer fn, then run the engine's
+/// Boot the VM, call the designated offer function, then run the engine's
 /// driving protocol ([`rut_vm::interp::Vm::run_until_idle`]) to idle.
 pub fn run_offer(
     compiled: rut_driver::Compiled,

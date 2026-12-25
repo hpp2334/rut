@@ -39,11 +39,11 @@ fn err_rows_outside_boot(program: &rut_ir::program::Program) -> Vec<String> {
         .collect()
 }
 
-const TILE: &str = "struct Tile { pub n: i32 = 0; }\n";
+const TILE: &str = "struct Tile { public n: i32 = 0; }\n";
 
 #[test]
 fn a_generic_intrinsic_members_stub_resolves_under_its_substitution() {
-    let out = compile("offer fn main() -> i32 {\n    return 0;\n}\n");
+    let out = compile("offer function main() -> i32 {\n    return 0;\n}\n");
     assert!(out.diags.is_empty(), "{:?}", out.diags);
     let program = out.program.expect("a linked program");
     assert_eq!(
@@ -56,11 +56,11 @@ fn a_generic_intrinsic_members_stub_resolves_under_its_substitution() {
 #[test]
 fn the_generic_path_instantiates_the_stub_per_concrete_type() {
     let src = format!(
-        "{TILE}use builtin::{{ Weak }};\n\
-         fn watch<T>(v: T) -> Weak<T> {{\n\
+        "{TILE}import {{ Weak }} from \"builtin\";\n\
+         function watch<T>(v: T) -> Weak<T> {{\n\
          \x20   return Weak::new(v);\n\
          }}\n\
-         offer fn main() -> i32 {{\n\
+         offer function main() -> i32 {{\n\
          \x20   let t = Tile {{ n: 3 }};\n\
          \x20   let w = watch(t);\n\
          \x20   let b = w.upgrade();\n\
@@ -81,8 +81,8 @@ fn the_generic_path_instantiates_the_stub_per_concrete_type() {
 #[test]
 fn a_plain_intrinsic_members_stub_keeps_its_declared_signature() {
     let out = compile(
-        "use builtin::{ StackTrace };\n\
-         offer fn main() -> i32 {\n\
+        "import { StackTrace } from \"builtin\";\n\
+         offer function main() -> i32 {\n\
          \x20   let t = StackTrace::capture();\n\
          \x20   return t.len();\n\
          }\n",

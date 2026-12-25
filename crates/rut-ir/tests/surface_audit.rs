@@ -281,7 +281,7 @@ fn pub_item(line: &str) -> Option<&str> {
 /// The name after the kind keyword in the remainder of a `pub` item line.
 fn item_name(rest: &str) -> Option<&str> {
     const KINDS: [&str; 9] = [
-        "fn", "struct", "enum", "const", "static", "type", "mod", "trait", "union",
+        "function", "struct", "enum", "const", "static", "type", "mod", "trait", "union",
     ];
     let (kind, tail) = rest.split_once(char::is_whitespace)?;
     if !KINDS.contains(&kind) {
@@ -314,7 +314,7 @@ fn export_name(path: &str) -> &str {
 /// entries of a `{ .. }` group, or the single path's exported name.
 fn root_reexports(line: &str) -> Vec<&str> {
     let mut names = Vec::new();
-    let rest = match line.trim_start().strip_prefix("pub use") {
+    let rest = match line.trim_start().strip_prefix("public use") {
         Some(r) if r.starts_with(char::is_whitespace) => r.trim_start(),
         _ => return names,
     };

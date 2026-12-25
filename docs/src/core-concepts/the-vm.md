@@ -25,7 +25,7 @@ pub struct Vm {
 `Vm`'s state fields are private. The program is read through `vm.program()`, and the heap and budget are observed or refueled through the telemetry/budget doors — `vm.heap_usage()`, `vm.heap_peak()`, `vm.fuel_used()`, and `vm.add_fuel()`. Engine domain modules borrow the capsules only through capsule methods; `Domains` is engine-internal.
 
 A VM is single-threaded by construction (`!Send`). The host holds one
-and drives it with methods: `call` an offer fn, then
+and drives it with methods: `call` an offer function, then
 `run_until_idle(wait)` — the engine's driving loop to idle or trap —
 or, for a frame-per-tick event loop or a test, the raw doors
 (`run_ready` to drain woken frames, `next_deadline` for the timer
@@ -97,7 +97,7 @@ offers' names. Its properties matter more than its layout:
 - **Type identity.** A type id is the row's index in the program's one
   type table — the same id everywhere, final from the moment it is
   minted. An anonymous structural type — a tuple, `?T`, `[T]`,
-  `map<K, V>`, `fn(..)` — is one row wherever it is
+  `map<K, V>`, `function(..)` — is one row wherever it is
   spelled; a declared type stays its declaration's own row.
   Cross-module interface-typed calls specialize per
   concrete argument here too — the static-dispatch rule of

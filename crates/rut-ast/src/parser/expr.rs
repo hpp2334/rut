@@ -139,9 +139,9 @@ impl ExprFrame {
                     self.stage = ExprStage::Operand;
                     return Step::Push(Frame::Lambda(LambdaFrame::single(self.lo, vec![param])));
                 }
-                // anonymous closure: `fn (params) -> T { .. }`
-                if name == "fn" && matches!(p.peek(1).tok, Tok::LParen) {
-                    p.bump(); // fn
+                // anonymous closure: `function (params) -> T { .. }`
+                if name == "function" && matches!(p.peek(1).tok, Tok::LParen) {
+                    p.bump(); // function
                     self.stage = ExprStage::Operand;
                     return Step::Push(Frame::Lambda(LambdaFrame::anon(self.lo)));
                 }
@@ -600,8 +600,10 @@ impl AtomFrame {
                     return self.finish(p, e);
                 }
                 // anonymous closure: handled at the expression start
-                if name == "fn" && matches!(p.peek(1).tok, Tok::LParen) {
-                    p.err_here("closures are expressions — `fn (..) { .. }` cannot appear here");
+                if name == "function" && matches!(p.peek(1).tok, Tok::LParen) {
+                    p.err_here(
+                        "closures are expressions — `function (..) { .. }` cannot appear here",
+                    );
                 }
                 if name == "self" {
                     p.bump();
@@ -1485,7 +1487,7 @@ pub(crate) struct LambdaFrame {
     sp: Span,
     params: Option<Vec<ParamRef>>,
     ret: Option<crate::TyRef>,
-    /// anonymous-fn form `fn (params) -> T { .. }` — no `=>`, block required
+    /// anonymous-function form `function (params) -> T { .. }` — no `=>`, block required
     anon: bool,
 }
 
@@ -1508,7 +1510,7 @@ impl LambdaFrame {
             anon: false,
         }
     }
-    /// `fn (params) -> T { .. }` — the `(` was not consumed
+    /// `function (params) -> T { .. }` — the `(` was not consumed
     pub(crate) fn anon(sp: Span) -> Self {
         LambdaFrame {
             sp,
@@ -1537,9 +1539,9 @@ impl LambdaFrame {
 
     fn body(&mut self, p: &mut Parser) -> Step {
         if self.anon {
-            // anonymous closures are block-bodied: `fn (..) { .. }`
+            // anonymous closures are block-bodied: `function (..) { .. }`
             if !matches!(p.tok(), Tok::LBrace) {
-                p.err_here("anonymous closures take a block — `fn (..) { .. }`");
+                p.err_here("anonymous closures take a block — `function (..) { .. }`");
             }
         }
         if matches!(p.tok(), Tok::LBrace) {

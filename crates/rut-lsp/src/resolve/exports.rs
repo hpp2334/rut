@@ -1,27 +1,26 @@
-//! The surface enumeration — completion's USE, BARE, and MEMBER
-//! tiers keyed on the walk's NODE, and the one walked-surface walk
-//! that answers them all. Enumeration + GATES live here; prefix
+//! The surface enumeration — completion's IMPORT-CLAUSE, BARE, and
+//! MEMBER tiers keyed on the walk's NODE, and the one walked-surface
+//! walk that answers them all. Enumeration + GATES live here; prefix
 //! filtering and the wire mapping stay at the call site
 //! (presentation). The doors read `Doc::bindings()` internally where
 //! a receiver needs it; no caller runs a pass. The file-scope
 //! resolver the bare tier prices against is [`crate::resolve::scope`].
 //!
 //! Assignment law: a SURFACE or enumeration question lives here
-//! (`use_exports`, `walked_exports`, `bare`,
+//! (`import_exports`, `bare`,
 //! `members`/`members_for` and their row types); a scope or binding
 //! question lives beside it in [`crate::resolve::scope`].
 
-use std::collections::HashSet;
-
-use rut_ast::{AnyHandle, UseNode, Vis};
-use rut_compiler::ModuleId;
+use rut_ast::parser::SpecKind;
+use rut_ast::{AnyHandle, ImportClause, ImportNode, Vis};
+use rut_compiler::{ModuleEdges, ModuleId};
 
 use super::member::used_ifaces;
 use super::mods::PkgTree;
-use super::scope::{bound_has, type_decl, type_via_imports, use_bound_scope};
+use super::scope::{bound_has, import_bound_scope, type_decl, type_via_imports};
 use crate::resolve::cursor::Recv;
 use crate::world::ty::TyForm;
-use crate::world::views::{ConstView, FnView, MemberView, ModView, TyView, UseView};
+use crate::world::views::{ConstView, FnView, ImportView, MemberView, TyView};
 use crate::world::{FileId, World};
 
 /// one member-tier row — the view the door found it from
@@ -31,27 +30,17 @@ pub(crate) enum MemberRow<'a> {
     Method(MemberView<'a>),
 }
 
-/// one use-tier export row — `Mod` carries the child's module node (the
-/// detail renders its display from the package tree)
+/// one import-clause export row — the target surface's names
 #[derive(Clone)]
 pub(crate) enum ExportRow<'a> {
-    Mod(ModView<'a>, ModuleId),
     Ty(TyView<'a>),
     Fn(FnView<'a>),
     Const(ConstView<'a>),
-    ReExport(UseView<'a>),
-}
-
-/// the use tier's answer: the package's module names (no walk yet),
-/// or the walked module's exports (the pkg + resolved path ride along
-/// for the rendering)
-pub(crate) enum UseExports<'a> {
-    Modules(Vec<(String, String)>),
-    Exports {
-        tree: PkgTree<'a>,
-        walked: ModuleId,
-        rows: Vec<ExportRow<'a>>,
-    },
+    /// the target re-exports the name (`export { a as b } from …`) —
+    /// the edge rides for the "re-export of …" detail
+    ReExport(ImportView<'a>),
+    /// the target re-exports a NAMESPACE (`export * as y from …`)
+    Namespace(ImportView<'a>),
 }
 
 /// the bare tier's answer — the visible decls under the bare-name law
@@ -65,7 +54,7 @@ pub(crate) struct Bare<'a> {
 /// member/receiver derive inside (a method call, a field access, or a
 /// `::` path's tail), the receiver resolves inside (the resolver
 /// family — the bindings read internally, never a caller-run pass),
-/// and the gates live here (the interface lane with the use-both rule;
+/// and the gates live here (the interface lane with the import-both rule;
 /// the enum-member lane; the owner-matched methods by owner; the
 /// member-vis dial against the queried file — the site context).
 /// `None` = not a member position; an unresolved receiver is an EMPTY
@@ -103,10 +92,10 @@ pub(crate) fn members_for<'a>(
     let ty = super::member::canonical_ty(w, file, &ty);
     let ty_id = super::qualified_ty_ident(w, file, &ty).or_else(|| ty.head_ident());
     // an interface receiver: the declared signatures are the whole
-    // member list — satisfaction is structural, so no impl lookup
-    // rides along. The use-both gate: a foreign interface's
+    // member list — satisfaction is structural, so no implement lookup
+    // rides along. The import-both gate: a foreign interface's
     // members complete only when this document names the interface
-    // in a `use`; an interface declared here is in scope natively
+    // in an `import`; an interface declared here is in scope natively
     if let Some(iface) = ty_id.and_then(|id| super::iface_decl(w, file, id)) {
         let mut rows: Vec<MemberRow<'a>> = Vec::new();
         if std::ptr::eq(iface.file, w.file(file))
@@ -128,7 +117,7 @@ pub(crate) fn members_for<'a>(
     // the member-vis gate (the compiler's law mirrored): a CLASS's
     // fields + methods declared in the type's own body gate; enum
     // variants are the enum lane's rows, and the builtin/primitive
-    // surfaces are compiler-lowered (builtin's plain-`fn` rows keep
+    // surfaces are compiler-lowered (builtin's plain-`function` rows keep
     // completing)
     let record = ty.form() == TyForm::Struct;
     let mut rows: Vec<MemberRow<'a>> = Vec::new();
@@ -155,211 +144,130 @@ pub(crate) fn members_for<'a>(
     Some(rows)
 }
 
-/// completion's USE tier — keyed on the walk's NODE (the use edge
-/// the cursor sits in): the walk derives from the node's own
-/// recorded spans (the segments BEFORE the cursor; a sync that ran
-/// past the incomplete leaf can leave later tokens in the path —
-/// the statement's recovery — and they are not the walk). The pub
-/// gates and the walk live inside. `None` = the cursor is not in a
-/// use statement.
-///
-/// `direct_deps` is the open document's own dep set — the module
-/// NAMES arm's gate (`use <cursor>`): mounting is TRANSITIVE by
-/// design (a walked dep's own deps mount too — goto-def/hover into
-/// its files need them), but nameability is DECLARATION-scoped —
-/// the compiler's program check refuses `use` of a
-/// mounted-but-undeclared package (the D5 diagnostic) — so a
-/// transitive-only module never rides the plain offer (a plain
-/// offer the compile would reject is a trap). The ambient prelude
-/// rides unconditionally on its origin (`builtin` — D5's ambient
-/// arm). The set threads LIVE — the state-derived
-/// [`Stamp`](crate::world::Stamp) facts, never the state itself.
-pub(crate) fn use_exports<'a>(
+/// completion's IMPORT-CLAUSE tier — keyed on the walk's NODE (the
+/// import edge the cursor sits in): `import { ⏐ } from "x"` lists the
+/// TARGET's exported names — its visible decls, its re-exports (with
+/// their "re-export of …" detail), and its namespaces. The specifier
+/// decides the target: an own-package specifier resolves through
+/// [`ModuleEdges::resolve`] from the importing file's record; a bare
+/// specifier is the dep's barrel row. A namespace clause or a
+/// refused specifier answers empty. `None` = the cursor is not on an
+/// import edge.
+pub(crate) fn import_exports<'a>(
     w: &'a World,
     file: FileId,
     node: AnyHandle,
-    pos: u32,
-    direct_deps: &HashSet<String>,
-) -> Option<UseExports<'a>> {
-    let uh = node.downcast::<UseNode>()?;
+) -> Option<Vec<ExportRow<'a>>> {
+    let uh = node.downcast::<ImportNode>()?;
     let ast = w.file(file).doc.ast();
     let d = uh.get(ast);
-    // the walk: the path BEFORE the segment the cursor rides (the
-    // riding segment is the typed prefix, never a walk segment —
-    // `use po⏐` is the module-NAME tier); nothing ridden → every
-    // segment that closed at-or-before the cursor (`use
-    // gadgets::layout::⏐` walks both)
-    let before: Vec<String> = match d
-        .path
-        .iter()
-        .position(|n| n.span.lo <= pos && pos <= n.span.hi)
-    {
-        Some(k) => d.path[..k]
-            .iter()
-            .map(|n| w.file(file).doc.text(n.span).to_string())
-            .collect(),
-        None => d
-            .path
-            .iter()
-            .filter(|n| n.span.hi <= pos)
-            .map(|n| w.file(file).doc.text(n.span).to_string())
-            .collect(),
-    };
-    let Some(pkg) = before.first() else {
-        // `use <cursor>`: the world's module names — every NAMED
-        // package the document may NAME (the auto-import tier's
-        // `direct` gate, mirrored byte-for-byte in spirit: the builtin
-        // package passes, every other name must be a row of the
-        // document's own manifest; the unnamed/stem-derived workspace
-        // files stay out). A tree package speaks once, at its root.
-        let mut seen: Vec<&str> = Vec::new();
-        let mut rows: Vec<(String, String)> = Vec::new();
-        for id in w.chain(file) {
-            let f = w.file(id);
-            let Some(module) = f.stamp.module.as_deref() else {
-                continue;
-            };
-            let direct = module == rut_driver::BUILTIN_PKG || direct_deps.contains(module);
-            if !direct || seen.contains(&module) {
-                continue;
-            }
-            seen.push(module);
-            let origin = w
-                .pkg_root(module)
-                .map(|root| w.file(root).stamp.origin.clone())
-                .unwrap_or_else(|| f.stamp.origin.clone());
-            rows.push((module.to_string(), origin));
-        }
-        return Some(UseExports::Modules(rows));
-    };
-    // the walk's refusal decides: a head naming the asking file's
-    // own package in a flat package is refused by the compiler, so
-    // the tier offers nothing — never the package's surface
-    if crate::resolve::walk::head_refused(w, file, pkg) {
-        let tree = PkgTree::of(w, Some(pkg), file);
-        let walked = tree.root();
-        return Some(UseExports::Exports {
-            tree,
-            walked,
-            rows: Vec::new(),
-        });
+    // the namespace clause binds one name — no member list rides it
+    if matches!(d.clause, ImportClause::Namespace(_)) {
+        return Some(Vec::new());
     }
-    let (tree, walked, rows) = walked_exports(w, file, pkg, &before[1..]);
-    Some(UseExports::Exports { tree, walked, rows })
+    let record = w.file(file).stamp.record.as_deref().unwrap_or("index.rut");
+    match rut_ast::parser::spec_kind(&d.spec.text) {
+        Ok(SpecKind::Bare) => {
+            let tree = PkgTree::of(w, Some(d.spec.text.as_str()), file);
+            let m = tree.root();
+            let Some(f) = tree.file_of(m) else {
+                return Some(Vec::new());
+            };
+            Some(surface_rows(w, file, &tree, m, f, true))
+        }
+        Ok(_) => {
+            let Ok(stem) = ModuleEdges::resolve(record, &d.spec.text) else {
+                return Some(Vec::new());
+            };
+            let tree = PkgTree::of(w, w.file(file).stamp.module.as_deref(), file);
+            let Some(m) = tree.row_of_key(&stem) else {
+                return Some(Vec::new());
+            };
+            let Some(f) = tree.file_of(m) else {
+                return Some(Vec::new());
+            };
+            Some(surface_rows(w, file, &tree, m, f, false))
+        }
+        Err(_) => Some(Vec::new()),
+    }
 }
 
-/// the walked (pkg, interior mod path)'s export rows beside the
-/// resolved path — the ONE exports enumeration: the use tier
-/// offers it. The pub gates and the walk live inside; the path is
-/// `""` when the walk answers nothing (the callers render an empty
-/// tier, never a wrong one).
-pub(crate) fn walked_exports<'a>(
+/// the target module's export surface — its visible decls, its
+/// re-export rows, and its namespace rows, gated by the reading
+/// file's position (`cross` = another package: `public`-only).
+fn surface_rows<'a>(
     w: &'a World,
     file: FileId,
-    pkg: &str,
-    interior: &[String],
-) -> (PkgTree<'a>, ModuleId, Vec<ExportRow<'a>>) {
-    let tree = PkgTree::of(w, Some(pkg), file);
-    // the import is the gate-opener, so the builtin `pub` gate does not
-    // bind here (this IS the use that names them)
-    let scoped: Vec<FileId> = w
-        .chain(file)
-        .filter(|id| crate::resolve::pkg::matches_pkg(w.file(*id), pkg))
-        .collect();
-    if scoped.is_empty() {
-        let walked = tree.root();
-        return (tree, walked, Vec::new());
-    }
-    // resolve the walked module: the flat spelling answers the
-    // root — for a mod-carrying package that is the ROOT file only,
-    // for a flat package the whole world; deeper segments walk the pub
-    // edges (the trailing PARTIAL ident is not a walk segment)
-    let carrying = scoped.iter().any(|id| w.file(*id).stamp.mod_path.is_some());
-    let walked = if interior.is_empty() {
-        Some(tree.root())
-    } else {
-        let segs: Vec<&str> = interior.iter().map(String::as_str).collect();
-        tree.walk_pub(&segs)
+    tree: &PkgTree<'a>,
+    m: ModuleId,
+    f: FileId,
+    cross: bool,
+) -> Vec<ExportRow<'a>> {
+    let from = tree.module_of(file).unwrap_or_else(|| tree.root());
+    let gate = |vis: Vis| {
+        if cross {
+            vis == Vis::Pub
+        } else {
+            tree.vis_crosses(from, m, vis)
+        }
     };
-    let Some(walked_mod) = walked else {
-        let walked = tree.root();
-        return (tree, walked, Vec::new());
-    };
-    // the queried file speaks only through its STAMP (it IS the walked
-    // module when its stamp says so) — never because a path segment
-    // names the package; an UNSTAMPED document joins an unnamed flat
-    // package only
-    let head = w.file(file);
-    let named = scoped.iter().any(|id| w.file(*id).stamp.module.is_some());
-    let member = |id: FileId| {
-        id != file
-            || match head.stamp.module.as_deref() {
-                Some(_) => tree.module_of(file) == Some(walked_mod),
-                None => !named,
-            }
-    };
-    let scope: Vec<FileId> = if carrying {
-        scoped
-            .into_iter()
-            .filter(|id| member(*id) && tree.module_of(*id) == Some(walked_mod))
-            .collect()
-    } else {
-        scoped.into_iter().filter(|id| member(*id)).collect()
-    };
-    let mut rows: Vec<ExportRow<'a>> = Vec::new();
+    let target = w.file(f);
     let asking = w.file(file).stamp.module.as_deref();
-    for id in &scope {
-        let f = w.file(*id);
-        // the walkable children — pub edges only (cross-package law)
-        for m in f.mods() {
-            if m.vis() != Vis::Pub {
-                continue;
-            }
-            if let Some((child, _)) = tree.tree().child(walked_mod, m.name()) {
-                rows.push(ExportRow::Mod(m, child));
-            }
-        }
-        for t in f.types() {
-            if t.is_pub() {
-                rows.push(ExportRow::Ty(t));
-            }
-        }
-        for fv in f.fns() {
-            if fv.owner().is_none() && fv.vis() == Vis::Pub {
-                rows.push(ExportRow::Fn(fv));
-            }
-        }
-        for l in f.consts() {
-            if l.vis() == Vis::Pub && crate::resolve::pkg::same_pkg(asking, f) {
-                rows.push(ExportRow::Const(l));
-            }
-        }
-        for u in f.uses() {
-            if u.vis() == Vis::Pub {
-                rows.push(ExportRow::ReExport(u));
-            }
+    let mut rows: Vec<ExportRow<'a>> = Vec::new();
+    // the import is the gate-opener, so the visibility dial reads the
+    // tree's crossing law (this IS the import that names them)
+    for t in target.types() {
+        if gate(t.vis()) {
+            rows.push(ExportRow::Ty(t));
         }
     }
-    (tree, walked_mod, rows)
+    for fv in target.fns() {
+        if fv.owner().is_none() && gate(fv.vis()) {
+            rows.push(ExportRow::Fn(fv));
+        }
+    }
+    for l in target.consts() {
+        if l.vis() == Vis::Pub && crate::resolve::pkg::same_pkg(asking, target) {
+            rows.push(ExportRow::Const(l));
+        }
+    }
+    for u in target.imports() {
+        if u.vis() == Vis::Self_ {
+            continue;
+        }
+        if !gate(u.vis()) {
+            continue;
+        }
+        if u.is_namespace() {
+            // the namespace itself: the tree row must answer (a
+            // bare-spec namespace re-export rides the dep's surface)
+            if tree.namespace_child(m, u.name()).is_some() {
+                rows.push(ExportRow::Namespace(u));
+            }
+        } else {
+            rows.push(ExportRow::ReExport(u));
+        }
+    }
+    rows
 }
 
 /// completion's BARE tier — the visible decls under the compiler's
 /// own bare-name law: the queried file's decls, the world's AMBIENT
-/// primitive rows (bound in every unit, no `use` needed), and the
-/// rows the document's use
-/// edges BIND (the file scope's own resolve, [`use_bound_scope`]
+/// primitive rows (bound in every unit, no import needed), and the
+/// rows the document's import
+/// edges BIND (the file scope's own resolve, [`import_bound_scope`]
 /// — an own-package edge and a dep's leaf answer the same
 /// way hover does; never a package-name match). Every other
 /// foreign name rides ONLY the auto-import tier: a plain offer the
 /// compile would reject is a trap. Free fns and types only;
 /// methods are reached through a receiver, not named bare.
 pub(crate) fn bare<'a>(w: &'a World, file: FileId) -> Bare<'a> {
-    // the names the document's use edges bind — through the ONE
-    // home ([`use_bound_scope`]): a foreign row is offered
+    // the names the document's import edges bind — through the ONE
+    // home ([`import_bound_scope`]): a foreign row is offered
     // exactly when the file scope answers its name with it (an
     // own-package edge, a dep's leaf — the resolve, never
     // a package-name match)
-    let bound = use_bound_scope(w, file);
+    let bound = import_bound_scope(w, file);
     let mut out = Bare {
         types: Vec::new(),
         fns: Vec::new(),
@@ -376,7 +284,7 @@ pub(crate) fn bare<'a>(w: &'a World, file: FileId) -> Bare<'a> {
             }
         }
         for f in i.fns() {
-            // no ambient fn exists: a foreign fn rides only its use edge
+            // no ambient fn exists: a foreign fn rides only its import edge
             if f.owner().is_none() && offered(f.ident(), false) {
                 out.fns.push(f);
             }

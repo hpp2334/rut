@@ -28,9 +28,9 @@ iterates as one-codepoint `str`s, and codepoints read as `u32`
 ## Variables: `let` and `const`
 
 ```rut
-use ink::{ Logger };
+import { Logger } from "ink";
 
-offer fn main() {
+offer function main() {
     let log = Logger::new("vars");
     let a = 10;          // a mutable binding — the default
     a = 30;              // OK — `let` may reassign
@@ -71,9 +71,9 @@ defaults to `f32`. The default is also a *ceiling*: a literal adapts to
 the expected type only while it fits the default.
 
 ```rut
-use ink::{ Logger };
+import { Logger } from "ink";
 
-offer fn main() {
+offer function main() {
     let log = Logger::new("numbers");
     let a = 10;                        // i32
     let b = 10u8;                      // u8 via suffix
@@ -94,9 +94,9 @@ Conversions are explicit casts: `expr as T`. Casts truncate like C —
 they never trap.
 
 ```rut
-use ink::{ Logger };
+import { Logger } from "ink";
 
-offer fn main() {
+offer function main() {
     let log = Logger::new("casts");
     let cast = 300 as u8;   // 44 — keeps the low 8 bits
     log.info(f"cast={cast}");
@@ -123,9 +123,9 @@ Four literal forms. A plain string is always inert — no interpolation
 ever happens implicitly.
 
 ```rut
-use ink::{ Logger };
+import { Logger } from "ink";
 
-offer fn main() {
+offer function main() {
     let log = Logger::new("text");
     let name = "rut";
     let s = "hi\tname";              // plain: escapes processed
@@ -145,9 +145,9 @@ identifiers, calls, arithmetic — except nested string literals
 (bind one to a variable first). `{{` and `}}` are literal braces:
 
 ```rut
-use ink::{ Logger };
+import { Logger } from "ink";
 
-offer fn main() {
+offer function main() {
     let log = Logger::new("text");
     log.info(f"open{{close}} braces");   // prints: open{close} braces
 }
@@ -174,9 +174,9 @@ value (no indentation stripping: the newline right after `r#"` is
 part of the value):
 
 ```rut
-use ink::{ Logger };
+import { Logger } from "ink";
 
-offer fn main() {
+offer function main() {
     let log = Logger::new("text");
     let sql = r#"
         select id, name
@@ -206,9 +206,9 @@ The sequence is the heap array `[T]` — growable in place. Build it from
 a literal, a repeat, or the empty literal plus `push`:
 
 ```rut
-use ink::{ Logger };
+import { Logger } from "ink";
 
-offer fn main() {
+offer function main() {
     let log = Logger::new("arrays");
     let arr = [1, 2, 3];         // [i32] — the literal allocates the cell
     let zero: [u8] = [0u8; 34];  // 34 slots of 0
@@ -232,14 +232,14 @@ surface.
 
 `bytes` is the binary primitive. `encode_utf8(s)` turns text into
 octets, `decode_utf8_lossy(b)` reads it back (invalid bytes yield
-U+FFFD) — gated builtin fns, imported with `use builtin::{ .. }` — while
+U+FFFD) — gated builtin functions, imported with `import { .. } from "builtin"` — while
 `bytes::zeroed(n)` and `bytes::from(a)` build buffers directly:
 
 ```rut
-use builtin::{ decode_utf8_lossy, encode_utf8 };
-use ink::{ Logger };
+import { decode_utf8_lossy, encode_utf8 } from "builtin";
+import { Logger } from "ink";
 
-offer fn main() {
+offer function main() {
     let log = Logger::new("bytes");
     let b = encode_utf8("rut runs");
     let ok = decode_utf8_lossy(b) == "rut runs";   // true — content comparison
@@ -253,17 +253,17 @@ len=8 roundtrip=true
 
 ## Sharing: the one rule
 
-Primitives and `fn` values **copy** on assignment, argument passing,
+Primitives and `function` values **copy** on assignment, argument passing,
 and return. **Every other value is a shared cell**: `let q = p` is an
 O(1) handle move, and a write through any alias is visible through all
 of them.
 
 ```rut
-use ink::{ Logger };
+import { Logger } from "ink";
 
-struct Point { pub x: i32; pub y: i32 }
+struct Point { public x: i32; public y: i32 }
 
-offer fn main() {
+offer function main() {
     let log = Logger::new("sharing");
     let p = Point { x: 1, y: 2 };
     let q = p;          // q and p name ONE cell
@@ -300,13 +300,13 @@ the postfix assert `e!` — see
 Records `(A, B)` are first-struct values with numeric fields:
 
 ```rut
-use ink::{ Logger };
+import { Logger } from "ink";
 
-fn divmod(a: i32, b: i32) -> (i32, i32) {
+function divmod(a: i32, b: i32) -> (i32, i32) {
     return (a / b, a % b);
 }
 
-offer fn main() {
+offer function main() {
     let log = Logger::new("tuples");
     let (q, r) = divmod(17, 5);   // destructuring
     let t = (1, true);
@@ -325,7 +325,7 @@ it constantly.
 
 Put this in a module directory and run it: `literals/rut.jsonc` names
 the package the program uses, and the program is
-`literals/src/mod.rut`:
+`literals/src/index.rut`:
 
 ```jsonc
 // literals/rut.jsonc
@@ -339,16 +339,16 @@ the package the program uses, and the program is
 }
 ```
 
-Save the program as `literals/src/mod.rut`, then `rut install literals`
+Save the program as `literals/src/index.rut`, then `rut install literals`
 (fetches the url dep and writes `rut.lock`) and
 `rut run literals`:
 
 ```rut
-use ink::{ Logger };
+import { Logger } from "ink";
 
-struct Point { pub x: f32; pub y: f32 }
+struct Point { public x: f32; public y: f32 }
 
-fn literals(name: str) {
+function literals(name: str) {
     let log = Logger::new("literals");
     let a = 10;                      // i32 (default)
     let b = 10u8;                    // u8 via suffix
@@ -373,7 +373,7 @@ fn literals(name: str) {
     log.info(f"a={a} e={e} d64={d64} ch={ch} p.x={p.x} zero[0]={zero[0]} len={grow.len()} bin={bin.len()}");
 }
 
-offer fn main() {
+offer function main() {
     literals("rut");
 }
 ```

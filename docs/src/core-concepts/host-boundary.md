@@ -17,7 +17,7 @@ both sides.
 let gfx = rut_driver::Pkg::builder("gfx", GFX_SRC).build();
 
 // the raw lane: bind the bodies on a bare registry, full `scope::name`
-// strings (the HostPkg/pkg_fn! builder lane is [host fns](../reference/host-fns.md))
+// strings (the HostPkg/pkg_fn! builder lane is [host functions](../reference/host-fns.md))
 let mut hosts = HostRegistry::new();
 hosts.register::<_, (i32, i32), Opaque<Canvas>, _>(
     "gfx::newCanvas",
@@ -41,7 +41,7 @@ let compiled = rut_driver::Session::builder()
     .compile()?;
 
 let mut vm = Vm::new_from_compiled(compiled)?.limits(limits).hosts(hosts).build()?;
-vm.call::<_, ()>("main", ())?;      // an offer fn
+vm.call::<_, ()>("main", ())?;      // an offer function
 vm.run_until_idle(rut_vm::interp::Wait::Block)?;   // idle or trap
 ```
 
@@ -54,9 +54,9 @@ The package's source spells the rows in rut — the same tree any
 package has:
 
 ```rut
-// gfx/src/mod.rut
-pub host fn newCanvas(w: i32, h: i32) -> opaque;
-pub host fn circle(h: opaque, x: f32, y: f32, r: f32) -> nil;
+// gfx/src/index.rut
+export host function newCanvas(w: i32, h: i32) -> opaque;
+export host function circle(h: opaque, x: f32, y: f32, r: f32) -> nil;
 ```
 
 and the load-time join rejects three wiring bugs as panics — an
@@ -117,10 +117,10 @@ compiler can see and optimize around:
 ```rut
 struct Canvas {
     h: opaque;
-    fn circle(self, x: f32, y: f32, r: f32) -> nil {
+    function circle(self, x: f32, y: f32, r: f32) -> nil {
         canvas_circle(self.h, x, y, r);
     }
-    fn hits(self) -> i32 { return canvas_hits(self.h); }
+    function hits(self) -> i32 { return canvas_hits(self.h); }
 }
 ```
 
@@ -141,9 +141,9 @@ labels only — renaming a Rust-side binding target fails the join
 instead of silently rebinding. The surface grammar is small:
 
 ```rut
-host fn name(params) -> T;        // concrete signature; no generics —
+host function name(params) -> T;        // concrete signature; no generics —
                                   // a generic has no shape to check
-host async fn name(params) -> T;  // the async twin — one closure binds
+host async function name(params) -> T;  // the async twin — one closure binds
                                   // the whole five-row family
 ```
 
@@ -160,19 +160,19 @@ type name + slot 0. The crossing set is the host row's law, and a
 struct never crosses. Builtin's contracts are spellings on those
 source types — the
 `[disposal]` marker and the intrinsic members — with no interface
-machinery behind them. Async rows (`pub host async fn`) are declared
+machinery behind them. Async rows (`export host async function`) are declared
 like any row and expand into a small row family the driving loop uses —
 the embedder binds them with one closure per future; see
 [the async model](async-model.md).
 
 ## Re-entrancy, traps, budgets
 
-- A native fn receives a context that may call **back into rut**
+- A native function receives a context that may call **back into rut**
   (`vm.call`) — nested calls run under the same budget on the same
   call stack, stacked directly above the host frame.
 - Native code runs **outside the op budget**: the host is trusted to be
   fast, or to hand back a future instead of blocking. A trap raised
-  inside a native fn propagates to the host as an `Err(Trap)` with the
+  inside a native function propagates to the host as an `Err(Trap)` with the
   native frame visible in the backtrace.
 - Traps are catchable **only at the boundary** — script never catches
   one. That is what keeps panics loud and state uncorrupted.
@@ -188,4 +188,4 @@ diagnostic instead of a runtime mystery.
 
 The full details live in the reference: [embedding and native
 modules](../reference/embedding.md), [the value boundary and
-borrows](../reference/value-boundary.md), and [host fns](../reference/host-fns.md).
+borrows](../reference/value-boundary.md), and [host functions](../reference/host-fns.md).

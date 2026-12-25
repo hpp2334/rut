@@ -98,7 +98,7 @@ impl Plugin {
         // the embedder offers what the plugin uses: the walk's closure —
         // `server` resolved from the plugin manifest's
         // `[deps]` (the server pkg's rows are its own
-        // `src/mod.rut`, no
+        // `src/index.rut`, no
         // hand-written Rust surface). The core prelude auto-rides.
         // Offering a std head would DECLARE its host fns, and the
         // install-time contract (below) would rightly demand their
@@ -235,7 +235,7 @@ impl Plugin {
 /// the scope spelled once, rows under bare names (`pkg_fn!` sugar),
 /// the scope prefixes at the install. Stateless: both fns unwrap the
 /// bus from their receiver argument — the bus IS the state. Typed per
-/// server/src/mod.rut; `Plugin::load` verifies the contract.
+/// server/src/index.rut; `Plugin::load` verifies the contract.
 fn install() -> rut_vm::HostPkg {
     let mut pkg = rut_vm::HostPkg::new("server");
     rut_vm::pkg_fn!(

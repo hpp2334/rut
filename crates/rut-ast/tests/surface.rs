@@ -15,8 +15,8 @@ use rut_ast::{AstPrinter, ItemRef, Linkage, Vis};
 
 const FN_SURFACE: &str = "\
 // the string natives, declared where the host binds them
-pub host fn string_len(s: str) -> i32;
-pub host fn string_slice(s: str, from: i32, to: i32) -> str;
+export host function string_len(s: str) -> i32;
+export host function string_slice(s: str, from: i32, to: i32) -> str;
 ";
 
 #[test]
@@ -50,7 +50,7 @@ fn surface_modifiers_are_spanned_nodes_and_the_span_starts_at_the_first() {
     // span law v3.1 for items: the span starts at the item's FIRST
     // token and every modifier rides the node as a spanned child in
     // source order.
-    let src = "pub host async fn fetch(u: str) -> bytes;\n";
+    let src = "export host async function fetch(u: str) -> bytes;\n";
     let (doc, diags) = parse(src);
     assert!(diags.is_empty(), "expected a clean parse: {diags:?}");
     let ast = doc.ast();
@@ -60,34 +60,39 @@ fn surface_modifiers_are_spanned_nodes_and_the_span_starts_at_the_first() {
         panic!("expected a Fn item, got {:?}", items[0]);
     };
     let c = ch.get(ast);
-    assert_eq!(c.span.lo, src.find("pub host").unwrap() as u32);
-    assert_eq!(c.modifiers.len(), 3, "pub + host + async, in source order");
+    assert_eq!(c.span.lo, src.find("export host").unwrap() as u32);
+    assert_eq!(
+        c.modifiers.len(),
+        3,
+        "export + host + async, in source order"
+    );
     assert!(matches!(
         c.modifiers[0].kind,
-        rut_ast::ModKind::Pub(Vis::Pub)
+        rut_ast::ModKind::Export(Vis::Pub)
     ));
-    assert_eq!(c.modifiers[0].span.text(src), "pub");
+    assert_eq!(c.modifiers[0].span.text(src), "export");
     assert!(matches!(c.modifiers[1].kind, rut_ast::ModKind::Host));
     assert_eq!(c.modifiers[1].span.text(src), "host");
     assert!(matches!(c.modifiers[2].kind, rut_ast::ModKind::Async));
     assert_eq!(c.linkage(), Linkage::Host);
     assert!(c.is_async());
     assert!(
-        c.span.text(src).starts_with("pub host async fn"),
+        c.span.text(src).starts_with("export host async function"),
         "the span covers the whole prefix: {}",
         c.span.text(src)
     );
 }
 
 #[test]
-fn mod_decls_parse_beside_host_rows() {
-    // the module tree's edges: `pub? mod NAME;` parses beside the
-    // host rows in any file — the vis rides the declaring edge
-    // (`pub mod net;` is the cross-package shape the tree law reads)
+fn namespace_rows_parse_beside_host_rows() {
+    // the module tree's rows: `export * as NAME from "…";` parses
+    // beside the host rows in any file — the vis rides the edge
+    // (`export * as net from "./net";` is the cross-package shape the
+    // tree law reads)
     let src = "\
-pub mod net;
-mod helper;
-pub host fn legacy_ping() -> bool;
+export * as net from \"./net\";
+export * as helper from \"./helper\";
+export host function legacy_ping() -> bool;
 ";
     let (doc, diags) = parse(src);
     assert!(diags.is_empty(), "expected a clean parse: {diags:?}");
@@ -95,14 +100,17 @@ pub host fn legacy_ping() -> bool;
     let items = ast.root().items(ast);
     assert_eq!(items.len(), 3, "one item per line: {items:?}");
     let edge = |i: usize| match items[i] {
-        ItemRef::ModDecl(h) => {
+        ItemRef::Import(h) => {
             let d = h.get(ast);
-            (d.vis(), doc.text(d.name.span).to_string())
+            let rut_ast::ImportClause::Namespace(name) = &d.clause else {
+                panic!("a namespace clause at {i}, got {:?}", d.clause);
+            };
+            (d.vis(), doc.text(name.span).to_string())
         }
-        k => panic!("expected a mod decl at {i}, got {k:?}"),
+        k => panic!("expected an import edge at {i}, got {k:?}"),
     };
     assert_eq!(edge(0), (Vis::Pub, "net".to_string()));
-    assert_eq!(edge(1), (Vis::Self_, "helper".to_string()));
+    assert_eq!(edge(1), (Vis::Pub, "helper".to_string()));
     let ItemRef::Fn(h) = items[2] else {
         panic!("expected a Fn after the edges, got {:?}", items[2]);
     };
@@ -110,7 +118,7 @@ pub host fn legacy_ping() -> bool;
     assert_eq!(
         d.vis(),
         Vis::Pub,
-        "`pub host fn` keeps its pub beside mod edges"
+        "`export host function` keeps its export beside the rows"
     );
     assert_eq!(d.linkage(), Linkage::Host);
     assert_eq!(doc.text(d.name.span), "legacy_ping");
@@ -121,7 +129,7 @@ fn the_modifier_chain_carries_the_linkage() {
     // the node accessors derive OFF the chain: `linkage()` answers the
     // spelled crossing row; `vis()` stays the SPELLED view — the row
     // keeps exactly the vis it spells
-    let (doc, diags) = parse("host fn c() -> i32;\npub fn d() -> i32 { 0 }\n");
+    let (doc, diags) = parse("host function c() -> i32;\nexport function d() -> i32 { 0 }\n");
     assert!(diags.is_empty(), "expected a clean parse: {diags:?}");
     let ast = doc.ast();
     let items = ast.root().items(ast);
@@ -144,7 +152,7 @@ fn the_modifier_chain_carries_the_linkage() {
     );
 
     // a source struct has no linkage word — Plain
-    let (doc, diags) = parse("struct E { }\npub struct F { }\n");
+    let (doc, diags) = parse("struct E { }\nexport struct F { }\n");
     assert!(diags.is_empty(), "expected a clean parse: {diags:?}");
     let ast = doc.ast();
     let items = ast.root().items(ast);
@@ -160,20 +168,20 @@ fn the_modifier_chain_carries_the_linkage() {
 
 const PRIMITIVES: &str = "\
 intrinsic primitive str {
-    fn len(self) -> i32;
-    fn from_code(n: u32) -> str;
-    fn join(parts: [str]) -> str;
+    function len(self) -> i32;
+    function from_code(n: u32) -> str;
+    function join(parts: [str]) -> str;
 }
 
 intrinsic primitive bytes {
-    fn len(self) -> i32;
-    fn zeroed(n: i32) -> bytes;
+    function len(self) -> i32;
+    function zeroed(n: i32) -> bytes;
 }
 
 intrinsic primitive f64 {
-    fn sqrt(self) -> f64;
-    fn pow(self, y: f64) -> f64;
-    fn signum(self) -> f64;
+    function sqrt(self) -> f64;
+    function pow(self, y: f64) -> f64;
+    function signum(self) -> f64;
 }
 ";
 
@@ -240,7 +248,7 @@ fn a_zero_member_primitive_parses() {
 
 #[test]
 fn primitive_records_its_generics() {
-    let (doc, diags) = parse("intrinsic primitive map<K, V> { fn len(self) -> i32; }");
+    let (doc, diags) = parse("intrinsic primitive map<K, V> { function len(self) -> i32; }");
     assert!(diags.is_empty(), "expected a clean parse: {diags:?}");
     let ast = doc.ast();
     let items = ast.root().items(ast);
@@ -258,7 +266,8 @@ fn primitive_records_its_generics() {
 
 #[test]
 fn primitive_generics_take_no_bounds() {
-    let (_, diags) = parse("intrinsic primitive map<K requires i32, V> { fn len(self) -> i32; }");
+    let (_, diags) =
+        parse("intrinsic primitive map<K requires i32, V> { function len(self) -> i32; }");
     assert!(
         diags
             .iter()
@@ -269,16 +278,16 @@ fn primitive_generics_take_no_bounds() {
 
 #[test]
 fn primitive_takes_no_visibility_and_no_modifiers() {
-    // `pub primitive` is the ordinary pub error, not a surface row
-    let (_, diags) = parse("pub primitive str { fn len(self) -> i32; }");
+    // `export primitive` is the ordinary export error, not a surface row
+    let (_, diags) = parse("export primitive str { function len(self) -> i32; }");
     assert!(
         diags.iter().any(|d| d
             .msg
-            .contains("`pub` must precede a declaration, found `primitive`")),
-        "`pub primitive` draws the ordinary pub error: {diags:?}"
+            .contains("`export` must precede a declaration, found `primitive`")),
+        "`export primitive` draws the ordinary export error: {diags:?}"
     );
-    // `async primitive` — `async` only combines with `fn`
-    let (_, diags) = parse("async primitive str { fn len(self) -> i32; }");
+    // `async primitive` — `async` only combines with `function`
+    let (_, diags) = parse("async primitive str { function len(self) -> i32; }");
     assert!(
         diags
             .iter()
@@ -293,20 +302,20 @@ fn prelude_and_builtin_are_the_ordinary_unknown_declaration_errors() {
     // identifier at module scope
     for (src, want) in [
         (
-            "prelude builtin primitive str { fn len(self) -> i32; }",
+            "prelude builtin primitive str { function len(self) -> i32; }",
             "expected a declaration, found `prelude`",
         ),
         (
-            "prelude builtin struct Option<T> { fn some(v: T) -> Self; }",
+            "prelude builtin struct Option<T> { function some(v: T) -> Self; }",
             "expected a declaration, found `prelude`",
         ),
         (
-            "builtin primitive str { fn len(self) -> i32; }",
+            "builtin primitive str { function len(self) -> i32; }",
             "expected a declaration, found `builtin`",
         ),
         (
-            "pub builtin fn own<T>(x: T) -> T;",
-            "`pub` must precede a declaration, found `builtin`",
+            "export builtin function own<T>(x: T) -> T;",
+            "`export` must precede a declaration, found `builtin`",
         ),
     ] {
         let (_, diags) = parse(src);
@@ -320,7 +329,7 @@ fn prelude_and_builtin_are_the_ordinary_unknown_declaration_errors() {
 #[test]
 fn prelude_is_contextual() {
     // `prelude` is a legal identifier in expression position
-    let (_, diags) = parse("fn f() -> i32 { let prelude = 3; return prelude; }");
+    let (_, diags) = parse("function f() -> i32 { let prelude = 3; return prelude; }");
     assert!(
         diags.is_empty(),
         "`prelude` must stay a legal identifier: {diags:?}"
@@ -338,12 +347,12 @@ fn prelude_is_contextual() {
 // ---- the intrinsic linkage (the engine package's rows) ----
 
 const INTRINSIC_SURFACE: &str = "\
-pub intrinsic fn panic(msg: str) -> nil;
+export intrinsic function panic(msg: str) -> nil;
 intrinsic primitive str {
-    fn len(self) -> i32;
+    function len(self) -> i32;
 }
-pub intrinsic struct StackTrace {
-    pub fn len(self) -> i32;
+export intrinsic struct StackTrace {
+    public function len(self) -> i32;
 }
 ";
 
@@ -403,7 +412,7 @@ fn intrinsic_surface_parses_and_derives_linkage() {
 fn intrinsic_keeps_the_private_dial() {
     // the intrinsic linkage is not a visibility: the unannotated row
     // stays module-private
-    let (doc, diags) = parse("intrinsic fn helper() -> nil;\n");
+    let (doc, diags) = parse("intrinsic function helper() -> nil;\n");
     assert!(diags.is_empty(), "expected a clean parse: {diags:?}");
     let ast = doc.ast();
     let ItemRef::Fn(h) = ast.root().items(ast)[0] else {
@@ -445,7 +454,7 @@ fn intrinsic_struct_refuses_fields_and_member_bodies() {
     assert!(s.fields[0].is_error(), "the refused field is a fence");
     assert!(s.fields[0].as_field().is_none());
 
-    let (doc, diags) = parse("intrinsic struct S { pub fn f(self) -> i32 { return 0; } }");
+    let (doc, diags) = parse("intrinsic struct S { public function f(self) -> i32 { return 0; } }");
     assert!(
         diags
             .iter()
@@ -469,7 +478,7 @@ fn intrinsic_struct_refuses_fields_and_member_bodies() {
 fn intrinsic_member_body_with_statements_does_not_strand_the_struct() {
     // the refused body is swallowed whole — a statement `;` must not
     // strand the member's `}` and hoist the next member to module scope
-    let src = "intrinsic struct S {\n    fn a(self) -> i32 { let x = 1; return x; }\n    fn b(self) -> bool;\n}\n";
+    let src = "intrinsic struct S {\n    function a(self) -> i32 { let x = 1; return x; }\n    function b(self) -> bool;\n}\n";
     let (doc, diags) = parse(src);
     let ast = doc.ast();
     assert!(
@@ -524,11 +533,11 @@ fn intrinsic_struct_field_skip_is_one_diag_and_one_fence() {
 
 #[test]
 fn intrinsic_primitive_takes_no_visibility_or_modifiers() {
-    // the boot vocabulary is ambient by kind — `pub` (or any modifier)
+    // the boot vocabulary is ambient by kind — `export` (or any modifier)
     // must not be silently dropped
     for src in [
-        "pub intrinsic primitive str { fn len(self) -> i32; }",
-        "pub(super) intrinsic primitive str { }",
+        "export intrinsic primitive str { function len(self) -> i32; }",
+        "export(pkg) intrinsic primitive str { }",
     ] {
         let (_, diags) = parse(src);
         assert!(
@@ -539,7 +548,7 @@ fn intrinsic_primitive_takes_no_visibility_or_modifiers() {
         );
     }
     // the one legal spelling stays clean
-    let (_, diags) = parse("intrinsic primitive str { fn len(self) -> i32; }");
+    let (_, diags) = parse("intrinsic primitive str { function len(self) -> i32; }");
     assert!(
         diags.is_empty(),
         "the intrinsic spelling is clean: {diags:?}"
@@ -548,7 +557,7 @@ fn intrinsic_primitive_takes_no_visibility_or_modifiers() {
 
 #[test]
 fn intrinsic_fn_refuses_generics() {
-    let (_, diags) = parse("intrinsic fn own<T>(x: T) -> T;");
+    let (_, diags) = parse("intrinsic function own<T>(x: T) -> T;");
     assert!(
         diags.iter().any(|d| d
             .msg
@@ -581,7 +590,7 @@ fn intrinsic_dump_carries_the_linkage() {
 fn bodiless_signatures_parse_clean() {
     // the plain `;` signature: the legal spelling in every file (the
     // checker gates the bodyless *plain* fn).
-    let (doc, diags) = parse("pub fn freeze(v: bytes) -> bytes;\n");
+    let (doc, diags) = parse("export function freeze(v: bytes) -> bytes;\n");
     assert!(diags.is_empty(), "expected a clean parse: {diags:?}");
     let ast = doc.ast();
     let items = ast.root().items(ast);
@@ -599,7 +608,7 @@ fn bodiless_signatures_parse_clean() {
     assert!(f.closed, "the `;` closed the signature");
 
     // and the builtin intrinsic shape — the same grammar
-    let (doc, diags) = parse("pub fn panic(msg: str) -> nil;\n");
+    let (doc, diags) = parse("export function panic(msg: str) -> nil;\n");
     let ast = doc.ast();
     assert!(
         diags.is_empty(),
@@ -623,7 +632,7 @@ fn host_fn_type_params_parse_and_value_signatures_stay_concrete() {
     // the parse is clean. A type parameter spelled in the VALUE
     // signature is the crossing refusal, and that gate is the row
     // lowering's, not the parser's.
-    let (doc, diags) = parse("pub host fn downcast<T>(o: opaque) -> Option<T>;");
+    let (doc, diags) = parse("export host function downcast<T>(o: opaque) -> Option<T>;");
     assert!(
         diags.is_empty(),
         "a declared type parameter parses clean: {diags:?}"
@@ -639,8 +648,8 @@ fn host_fn_type_params_parse_and_value_signatures_stay_concrete() {
 // ---- the host future lane: `pub host async fn` ----
 
 const ASYNC_HOST_FN: &str = "\
-pub host async fn fetch(u: str) -> bytes;
-pub host fn tick() -> i32;
+export host async function fetch(u: str) -> bytes;
+export host function tick() -> i32;
 ";
 
 #[test]
@@ -673,7 +682,7 @@ fn host_async_fn_type_params_parse_like_its_sync_twin() {
     // compiler's own lane); a type parameter in the VALUE signature is
     // the crossing refusal — the row lowering's gate, not the
     // parser's
-    let (_, diags) = parse("pub host async fn fetch<T>(u: str) -> ?opaque;");
+    let (_, diags) = parse("export host async function fetch<T>(u: str) -> ?opaque;");
     assert!(
         diags.is_empty(),
         "a declared type parameter parses clean: {diags:?}"
@@ -684,12 +693,12 @@ fn host_async_fn_type_params_parse_like_its_sync_twin() {
 fn host_rows_parse_in_an_ordinary_body_file() {
     // `host` is a legal modifier in every `.rut` file: the sync and
     // async rows parse clean beside ordinary source
-    let (_, diags) = parse("pub host async fn fetch(u: str) -> bytes;");
+    let (_, diags) = parse("export host async function fetch(u: str) -> bytes;");
     assert!(
         diags.is_empty(),
         "`host async fn` parses in an ordinary body file: {diags:?}"
     );
-    let (doc, diags) = parse("host fn string_len(s: str) -> i32;");
+    let (doc, diags) = parse("host function string_len(s: str) -> i32;");
     let ast = doc.ast();
     assert!(
         diags.is_empty(),
@@ -704,10 +713,10 @@ fn host_rows_parse_in_an_ordinary_body_file() {
 #[test]
 fn host_async_fn_terminates_on_malformed() {
     for src in [
-        "pub host async",
-        "pub host async fetch(u: str) -> bytes;",
-        "pub host async fn",
-        "pub host async fn f(",
+        "public host async",
+        "public host async fetch(u: str) -> bytes;",
+        "export host async function",
+        "export host async function f(",
     ] {
         let (_, diags) = parse(src);
         let _ = diags.len(); // termination is the contract
@@ -717,39 +726,39 @@ fn host_async_fn_terminates_on_malformed() {
 #[test]
 fn removed_forms_are_rejected() {
     // `host primitive` — the removed member-surface grammar
-    let (_, diags) = parse("pub host primitive string { fn len(self) -> i32; }");
+    let (_, diags) = parse("public host primitive string { function len(self) -> i32; }");
     assert!(
         diags
             .iter()
-            .any(|d| d.msg.contains("expected `fn` after `host`")),
+            .any(|d| d.msg.contains("expected `function` after `host`")),
         "`host primitive` must be diagnosed: {diags:?}"
     );
     // `host struct` is not grammar — the host surface frame accepts
     // `fn` and `async fn` only, so the ordinary miss answers
-    let (_, diags) = parse("pub host struct Canvas { fn flush(self) -> nil; }");
-    assert!(
-        diags
-            .iter()
-            .any(|d| d.msg.contains("expected `fn` after `host`, found `struct`")),
-        "`host struct` must be diagnosed: {diags:?}"
-    );
-    // `extern` left the reserved table with its refusal arm: the word
-    // is an ordinary identifier, so `pub extern fn` draws the ordinary
-    // `pub` error
-    let (_, diags) = parse("pub extern fn string_encode(s: str) -> bytes;");
+    let (_, diags) = parse("export host struct Canvas { function flush(self) -> nil; }");
     assert!(
         diags.iter().any(|d| d
             .msg
-            .contains("`pub` must precede a declaration, found `extern`")),
-        "`pub extern` draws the ordinary pub error: {diags:?}"
+            .contains("expected `function` after `host`, found `struct`")),
+        "`host struct` must be diagnosed: {diags:?}"
+    );
+    // `extern` left the reserved table with its refusal arm: the word
+    // is an ordinary identifier, so `export extern function` draws the
+    // ordinary export error
+    let (_, diags) = parse("export extern function string_encode(s: str) -> bytes;");
+    assert!(
+        diags.iter().any(|d| d
+            .msg
+            .contains("`export` must precede a declaration, found `extern`")),
+        "`export extern` draws the ordinary export error: {diags:?}"
     );
 }
 
 #[test]
 fn host_fn_terminates_on_malformed() {
     for src in [
-        "host fn x(",
-        "host fn",
+        "host function x(",
+        "host function",
         "host struct {",
         "host struct L {",
         "host struct L { x",
@@ -757,10 +766,10 @@ fn host_fn_terminates_on_malformed() {
         "primitive str {",
         "primitive str { fn len(",
         "intrinsic",
-        "intrinsic fn",
+        "intrinsic function",
         "intrinsic struct {",
         "intrinsic primitive str {",
-        "intrinsic primitive str { fn len(",
+        "intrinsic primitive str { function len(",
     ] {
         let (_, diags) = parse(src);
         let _ = diags.len(); // termination is the contract
@@ -775,7 +784,7 @@ fn host_fn_terminates_on_malformed() {
 fn std_surface_parses_clean() {
     let root = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../rut");
     assert!(
-        root.join("builtin/src/mod.rut").exists(),
+        root.join("builtin/src/index.rut").exists(),
         "the builtin source tree landed"
     );
     // the capture entry is the type method, spelled in the engine
@@ -823,42 +832,45 @@ fn std_surface_parses_clean() {
 }
 
 #[test]
-fn inline_mod_blocks_refuse() {
-    // ONE mod grammar: the inline `pub? mod NAME { .. }` block form is
-    // GONE from the grammar. A stray block is the ordinary
-    // ``expected `;` `` error.
+fn mod_is_an_identifier_at_item_head() {
+    // ONE mod grammar is gone entirely: `mod` is an ordinary
+    // identifier again — a head that spells it (block form or not)
+    // draws the ordinary expected-decl error naming the word, and a
+    // `public`-led one draws the member-dial error (P3)
     let src = "\
-pub mod net {
-    pub host fn connect(url: str) -> opaque;
+mod net {
+    public host function connect(url: str) -> opaque;
 }
-mod solo {
-    pub host fn ping() -> bool;
-}
-pub host fn legacy() -> bool;
+function bare() -> bool { return true; }
 ";
     let (_, diags) = parse(src);
     assert!(
         diags
             .iter()
-            .any(|d| d.msg.contains("expected `;`, found `{`")),
-        "files refuse the block form with the ordinary error: {diags:?}"
+            .any(|d| d.msg.contains("expected a declaration, found `mod`")),
+        "`mod` is no item any more: {diags:?}"
+    );
+    let (_, diags) = parse("public mod net;\n");
+    assert!(
+        diags
+            .iter()
+            .any(|d| d.msg == "`public` marks a struct member — a top-level declaration is exported with `export`"),
+        "`public mod` draws P3: {diags:?}"
     );
 
     // the file-form edge is the one spelling
-    let (doc, diags) = parse("mod gone;\npub mod net;\n");
+    let (doc, diags) = parse("\nexport * as net from \"./net\";\n");
     assert!(diags.is_empty(), "expected a clean parse: {diags:?}");
     let ast = doc.ast();
     let items = ast.root().items(ast);
-    assert_eq!(items.len(), 2);
-    let ItemRef::ModDecl(nh) = items[0] else {
-        panic!("expected a ModDecl, got {:?}", items[0]);
+    assert_eq!(items.len(), 1);
+    let ItemRef::Import(nh) = items[0] else {
+        panic!("expected an import edge, got {:?}", items[0]);
     };
-    let gone = nh.get(ast);
-    assert_eq!(doc.text(gone.name.span), "gone");
-    assert_eq!(gone.vis(), Vis::Self_);
-    let ItemRef::ModDecl(ph) = items[1] else {
-        panic!("expected a ModDecl, got {:?}", items[1]);
+    let row = nh.get(ast);
+    assert_eq!(row.vis(), Vis::Pub);
+    let rut_ast::ImportClause::Namespace(name) = &row.clause else {
+        panic!("a namespace clause, got {:?}", row.clause);
     };
-    assert_eq!(doc.text(ph.get(ast).name.span), "net");
-    assert_eq!(ph.get(ast).vis(), Vis::Pub);
+    assert_eq!(doc.text(name.span), "net");
 }

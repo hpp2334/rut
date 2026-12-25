@@ -1,10 +1,10 @@
 {
   // ui/ — the UI-FRAMEWORK package (the two-package law): the atom store
   // machinery + the t1 widget framework + the component vocabulary. ONE
-  // directory, ONE module, a FILE-MODULE TREE: the root module is
-  // `mod.rut` (the surface law), and `mod` declarations mount the
-  // children — `store/`, `widget/`, `lowering/`, `diff/`,
-  // `components/` (each its own `mod.rut`).
+  // directory, ONE package, a FILE TREE reached from the barrel: the
+  // root file is `index.rut` (the surface law), and import edges name
+  // the children — `store/`, `widget/`, `lowering/`, `diff/`,
+  // `components/` (each its own `index.rut`).
   //
   // `web` is the crossing pkg: the embedder
   // registers it in both lanes (src/mount.rs), so it rides no manifest

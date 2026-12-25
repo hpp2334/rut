@@ -1,11 +1,11 @@
 # rut-highlightjs
 
 [highlight.js](https://highlight.js.org) language definition for the
-[rut](https://rut.hpp2334.com) language: keywords (reserved + contextual),
+[rut](https://rut.hpp2334.com) language: keywords (the reserved set),
 primitive types, suffixed number literals (`10u8`, `1.5f32`, `0xFFu64`),
 plain strings with escapes, raw strings `r"…"`, format strings
 `f"…{expr}…"` with the `{hole}` expression highlighted, `//` and
-`/* … */` comments, and use-path / member access. Zero dependencies, no
+`/* … */` comments, and import-line / member access. Zero dependencies, no
 build step, no devDependencies.
 
 ## Use it
@@ -77,10 +77,14 @@ Idempotent: already-baked blocks are skipped.
 The grammar is transcribed from the compiler's own tables, and where
 prose and code disagree the code wins:
 
-- **keywords** — `RESERVED_KW` in `crates/rut-ast/src/parser/mod.rs` (26
-  words) plus the contextual words the parser matches by token text
-  (`offer`, `host`, `primitive`, `mod`, `break`, `continue`, `self`,
-  `Self`, `super`, `as`, `type`). The keyword table
+- **keywords** — `RESERVED_KW` in `crates/rut-ast/src/parser/mod.rs` (25
+  words: `let const if else while for of return when enum struct
+  interface requires import export function public static async await
+  __builtin_typeof host true false nil`) — this grammar's keyword list
+  is that exact set, nothing else. The contextual words the parser
+  matches by token text (`offer`, `host`, `primitive`, `break`,
+  `continue`, `self`, `Self`, `as`, `type`) are ordinary identifiers
+  and are NOT listed. The keyword table
   in `docs/src/reference/lexical-structure.md` matches `RESERVED_KW`
   exactly — no conflict there.
 - **primitive types** — `is_primitive_ty` in the same file (`bool`,

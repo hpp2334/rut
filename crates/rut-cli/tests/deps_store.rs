@@ -13,7 +13,7 @@ use rut_driver::{Depot, EntryMeta};
 fn store_publish_lays_out_the_dir_and_hit_answers() {
     let _home = Home::new("publish");
     let url = "https://x/util.zip";
-    let body = "pub fn twice(v: i64) -> i64 {\n    return v * 2;\n}\n";
+    let body = "export function twice(v: i64) -> i64 {\n    return v * 2;\n}\n";
     let bytes = leaf_zip("publish leaf", "util", body);
     // the pin IS the bytes' hash — the door derives it (the entry
     // stays internally truthful by construction)
@@ -40,7 +40,7 @@ fn store_publish_lays_out_the_dir_and_hit_answers() {
     assert!(dir.join("unpack").is_dir());
     // the zip's entries ride the unpack tree verbatim
     assert_eq!(
-        std::fs::read_to_string(dir.join("unpack").join("src/mod.rut")).unwrap(),
+        std::fs::read_to_string(dir.join("unpack").join("src/index.rut")).unwrap(),
         body
     );
 
@@ -49,7 +49,7 @@ fn store_publish_lays_out_the_dir_and_hit_answers() {
     let tree = store_hit("util", url, &pin).expect("the depot vouches");
     assert!(
         tree.iter()
-            .any(|(path, src)| path == "src/mod.rut" && src == body.as_bytes()),
+            .any(|(path, src)| path == "src/index.rut" && src == body.as_bytes()),
         "the staged tree answers the source"
     );
     // a different pin's address is simply a miss
@@ -85,7 +85,7 @@ fn store_publish_is_idempotent_and_repairs_corruption() {
     let bytes = leaf_zip(
         "idempotent leaf",
         "util",
-        "pub fn twice(v: i64) -> i64 {\n    return v * 2;\n}\n",
+        "export function twice(v: i64) -> i64 {\n    return v * 2;\n}\n",
     );
     let pin = EntryMeta::of("util", url, &bytes).sha256().to_string();
     let project = locked_project("idempotent-lock", &[("util", url, &pin)]);
@@ -156,7 +156,10 @@ fn zip_publish_unpacks_the_tree_verbatim() {
     let url = "https://x/ink.zip";
     let entries = vec![
         ("rut.jsonc".to_string(), br#"{"name": "ink"}"#.to_vec()),
-        ("src/mod.rut".to_string(), b"pub fn dot()\n".to_vec()),
+        (
+            "src/index.rut".to_string(),
+            b"export function dot()\n".to_vec(),
+        ),
         (
             "deps/gen@2f6e6a20c3d4e5f6/rut.jsonc".to_string(),
             br#"{"name": "gen"}"#.to_vec(),
@@ -187,8 +190,8 @@ fn zip_publish_unpacks_the_tree_verbatim() {
         r#"{"name": "ink"}"#
     );
     assert_eq!(
-        std::fs::read_to_string(unpack.join("src/mod.rut")).unwrap(),
-        "pub fn dot()\n"
+        std::fs::read_to_string(unpack.join("src/index.rut")).unwrap(),
+        "export function dot()\n"
     );
     assert!(
         unpack.join("deps/gen@2f6e6a20c3d4e5f6/rut.jsonc").is_file(),
@@ -199,7 +202,7 @@ fn zip_publish_unpacks_the_tree_verbatim() {
     let depot = depot(&mut fs);
     let entry = depot.entry("ink", &pin, url).expect("the depot vouches");
     assert!(
-        entry.tree().iter().any(|(path, _)| path == "src/mod.rut"),
+        entry.tree().iter().any(|(path, _)| path == "src/index.rut"),
         "the entry answers the staged tree"
     );
 }
@@ -212,12 +215,12 @@ fn eviction_removes_only_the_poisoned_url() {
     let util = leaf_zip(
         "evict leaf util",
         "util",
-        "pub fn twice(v: i64) -> i64 {\n    return v * 2;\n}\n",
+        "export function twice(v: i64) -> i64 {\n    return v * 2;\n}\n",
     );
     let gen = leaf_zip(
         "evict leaf gen",
         "gen",
-        "pub fn seven() -> i64 { return 7; }\n",
+        "export function seven() -> i64 { return 7; }\n",
     );
     // the pins are the bytes' real hashes — the lock rows name the
     // entries the depot laid

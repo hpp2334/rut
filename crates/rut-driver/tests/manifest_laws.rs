@@ -14,7 +14,7 @@ const GEN: &str = r#"
 #[test]
 fn parses_the_name() {
     // the one-package shape: the manifest names the pkg; the root
-    // module is `src/mod.rut` — no `type`, no `entry`
+    // module is `src/index.rut` — no `type`, no `entry`
     let m = parse_manifest(GEN).unwrap();
     assert_eq!(m.name.as_deref(), Some("gen"));
 }
@@ -102,12 +102,12 @@ fn version_is_optional_and_strict_canonical_x_y_z() {
 fn the_kind_and_entry_keys_refuse_with_the_retirement_message() {
     // THE ONE-PACKAGE LAW: `type` and `entry` are retired — one
     // package kind (a `host fn` row rides any package's module tree),
-    // one root (`src/mod.rut`). Each refusal names the law; both fire
+    // one root (`src/index.rut`). Each refusal names the law; both fire
     // shape-blind (the value never reaches a type law).
     let err = parse_manifest(r#"{"name": "x", "type": "lib"}"#).unwrap_err();
     assert_eq!(
         err.to_string(),
-        "type: retired — there is one package kind; a `host fn` row rides any package's module tree"
+        "type: retired — there is one package kind; a `host function` row rides any package's file set"
     );
     let err = parse_manifest(r#"{"name": "x", "type": "host"}"#).unwrap_err();
     assert!(err.to_string().starts_with("type: retired"), "{err}");
@@ -116,7 +116,7 @@ fn the_kind_and_entry_keys_refuse_with_the_retirement_message() {
     let err = parse_manifest(r#"{"name": "x", "entry": {"type": "./x.rut"}}"#).unwrap_err();
     assert_eq!(
         err.to_string(),
-        "entry: retired — the root module is `src/mod.rut` under the package, declared by `mod NAME;`"
+        "entry: retired — the root module is `src/index.rut` under the package; a file joins the package when an import names it"
     );
     let err = parse_manifest(r#"{"entry": 3}"#).unwrap_err();
     assert!(err.to_string().starts_with("entry: retired"), "{err}");
@@ -300,7 +300,7 @@ fn host_scope_retires_loudly_and_inline_refuses() {
     let err = parse_manifest(r#"{"name": "x", "namespace": "Math"}"#).unwrap_err();
     assert!(
         err.to_string().contains(
-            "module paths (`use calc::{ math }`) and `pub use` re-exports are the spellings now"
+            "namespaces (`import { math } from \"calc\"`) and `export … from` re-exports are the spellings now"
         ),
         "{err}"
     );

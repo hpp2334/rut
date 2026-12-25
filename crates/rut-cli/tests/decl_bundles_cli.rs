@@ -32,7 +32,11 @@ fn host_row_world(tag: &str) -> rut_testkit::Scratch {
     let root = scratch(tag);
     let dir = root.join("logger");
     write(&dir, "rut.jsonc", r#"{"name": "logger"}"#);
-    write(&dir, "src/mod.rut", "pub host fn log(line: str);\n");
+    write(
+        &dir,
+        "src/index.rut",
+        "export host function log(line: str);\n",
+    );
     root
 }
 
@@ -66,7 +70,7 @@ fn pack_a_host_row_pkg_run_answers_no_offer_and_install_accepts_the_dir() {
         .expect("run rut run");
     assert!(!out.status.success(), "no `offer fn` — nothing to run");
     let stderr = String::from_utf8_lossy(&out.stderr);
-    assert!(stderr.contains("no `offer fn`"), "{stderr}");
+    assert!(stderr.contains("no `offer function`"), "{stderr}");
     assert!(stderr.contains("nothing to run"), "{stderr}");
 
     // install accepts the directory — its closure is empty, and the

@@ -1,4 +1,4 @@
-//! The wasm32 half: the SAME `web` surface (`web/src/mod.rut`) bound
+//! The wasm32 half: the SAME `web` surface (`web/src/index.rut`) bound
 //! over web_sys —
 //! the real page. The backend is thin (one web call per crossing, the
 //! survey §4.2 bodies verbatim); the page's brain is the shared state:
@@ -233,41 +233,65 @@ fn page_state() -> Result<StateRc, String> {
 fn boot_page(rows: &str) -> Result<(), String> {
     // THE MIRROR (rut/rut.jsonc by hand — wasm has no filesystem):
     // every package the manifest names; the loader hands over the biz
-    // module's tree as a JSON path→source map (`""` = the root, one
-    // entry per mounted child). The driver's mount core parses the root
-    // declarations and attaches the children — a carried path no `mod`
-    // declares is the compile's own loud diag.
-    let rows: std::collections::BTreeMap<String, String> = serde_json::from_str(rows)
-        .map_err(|e| format!("the app's module tree did not parse: {e}"))?;
+    // file set as a JSON record→source map (`""` = the root, one entry
+    // per file an import edge reaches). The driver's staging core
+    // parses the root and stages the reached files — a record no
+    // import names is the pack gate's own loud diag.
+    let rows: std::collections::BTreeMap<String, String> =
+        serde_json::from_str(rows).map_err(|e| format!("the app's file set did not parse: {e}"))?;
     let root = rows
         .get("")
         .cloned()
-        .ok_or_else(|| "the app's module tree has no root (`\"\"`) entry".to_string())?;
-    let mut read = |parent: &str, name: &str| -> Result<rut_compiler::mods::ChildLookup, String> {
-        let child = if parent.is_empty() {
-            name.to_string()
-        } else {
-            format!("{parent}/{name}")
+        .ok_or_else(|| "the app's file set has no root (`\"\"`) entry".to_string())?;
+    let mut read = |from_record: &str, spec: &str| -> Result<rut_compiler::SpecLookup, String> {
+        let stem = match rut_compiler::ModuleEdges::resolve(from_record, spec) {
+            Ok(stem) => stem,
+            Err(why) => return Err(rut_compiler::refusal_msg(spec, "", why)),
         };
-        match rows.get(&child) {
-            Some(text) => Ok(rut_compiler::mods::ChildLookup::Found {
-                text: text.clone(),
-                canon: child.clone(),
-                file: format!("{child}/mod.rut"),
+        let probe = |record: &str| -> Option<String> { rows.get(record).cloned() };
+        if stem.is_empty() {
+            // the root row — the barrel the walk opened with
+            return match probe("index.rut").or_else(|| rows.get("").cloned()) {
+                Some(text) => Ok(rut_compiler::SpecLookup::Found {
+                    text,
+                    canon: "index.rut".to_string(),
+                    file: "index.rut".to_string(),
+                }),
+                None => Ok(rut_compiler::SpecLookup::Missing),
+            };
+        }
+        let file_rec = format!("{stem}.rut");
+        let barrel_rec = format!("{stem}/index.rut");
+        match (probe(&file_rec), probe(&barrel_rec)) {
+            (Some(_), Some(_)) => Ok(rut_compiler::SpecLookup::Ambiguous),
+            (Some(text), None) => Ok(rut_compiler::SpecLookup::Found {
+                text,
+                canon: file_rec.clone(),
+                file: file_rec,
             }),
-            None => Ok(rut_compiler::mods::ChildLookup::Missing),
+            (None, Some(text)) => Ok(rut_compiler::SpecLookup::Found {
+                text,
+                canon: barrel_rec.clone(),
+                file: barrel_rec,
+            }),
+            (None, None) => Ok(rut_compiler::SpecLookup::Missing),
         }
     };
-    let children =
-        rut_compiler::mods::mount_mod_children(&root, "biz", "mod.rut", &mut read, &mut |_| {})
-            .map_err(|e| format!("the app's module tree did not mount: {e}"))?;
+    let staged = rut_compiler::ModuleEdges::stage_children(
+        &root,
+        "index.rut",
+        &mut rut_ir::Interner::new(),
+        &mut read,
+        &mut |_| {},
+    )
+    .map_err(|e| format!("the app's file set did not stage: {e}"))?;
     // the SAME declaration the native mirror's `biz_pkg` states
     // (mount.rs): the manifest row set (ui + the std closure + the
     // structural `web` row) is what makes the app's crossings nameable
-    // — a pkg composed without its manifest refuses its own `use`s at
+    // — a pkg composed without its manifest refuses its own imports at
     // the link (nameability is declaration-scoped)
     let app = rut_driver::Pkg::builder("app", &root)
-        .children(children)
+        .children(staged)
         .manifest(crate::mount::biz_manifest())
         .build();
     let run = crate::mount::mirror_run()?;

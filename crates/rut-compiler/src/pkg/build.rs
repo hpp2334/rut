@@ -141,9 +141,9 @@ impl<'a, 'r> Build<'a, 'r> {
         std::mem::take(&mut self.diags)
     }
 
-    /// The offer table: `offer fn`s — the whole host-callable surface
-    /// (`main` is an ordinary name: a `pub fn main` crosses no offer
-    /// row, only the crossing-checked `offer fn`s do) — name → fid,
+    /// The offer table: `offer function`s — the whole host-callable surface
+    /// (`main` is an ordinary name: an `export function main` crosses no offer
+    /// row, only the crossing-checked `offer function`s do) — name → fid,
     /// after its bodies exist. `offers` is the checker's offer-name
     /// list, in declaration order; each offer's node comes from
     /// [`PkgScope::fn_decl`] — the key names the declaration.

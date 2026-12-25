@@ -1,0 +1,39 @@
+// bytes — the binary primitive: a flat u8 buffer.
+// `encode_utf8(s)` mints one from text, `decode_utf8(b)` reads it back
+// STRICTLY (success `(str, nil)`, failure `(nil, error)` — exactly one
+// leg non-nil; `decode_utf8_lossy` is the U+FFFD variant), and the
+// type-methods build one directly (`bytes::from`
+// over a [u8], `bytes::zeroed(n)`). Bindings SHARE the buffer like every
+// cell — assignment never copies — and bytes is immutable in the
+// language: no copy member exists (concatenation is the one
+// materializer). `==` on bytes is CONTENT equality.
+
+import { decode_utf8, encode_utf8 } from "builtin";
+import { Logger } from "ink";
+
+offer function main() {
+    let log = Logger::new("bytes");
+
+    // text <-> octets
+    let s = "rut runs";
+    let b = encode_utf8(s);
+    let (back, derr) = decode_utf8(b);
+    log.info(f"round={back! == s && derr == nil} octets={b.len()} chars={s.len()}");
+
+    // building buffers directly: from a [u8], or zeroed to a length
+    let header = bytes::from([82, 85, 84]);
+    let scratch = bytes::zeroed(16);
+    let (hdr, herr) = decode_utf8(header);
+    log.info(f"header={hdr!} scratch.len={scratch.len()}");
+
+    // the sharing law: assignment aliases — one buffer, two names
+    let alias = header;
+    log.info(f"alias same content: {alias == header}");
+
+    // bytes is a first-struct value: it shares into records and lanes
+    // like any cell (a map key lane takes it DIRECTLY — the host hashes
+    // the octets), and `len` counts octets, not codepoints
+    let multi = encode_utf8("héllo");
+    let (mtxt, merr) = decode_utf8(multi);
+    log.info(f"octets={multi.len()} chars={mtxt!.len()}");
+}

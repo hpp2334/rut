@@ -1,5 +1,5 @@
 //! Book code-block gate — every ```rut fenced block under docs/src whose
-//! content contains `offer fn main` compiles AND runs to completion, driven
+//! content contains `offer function main` compiles AND runs to completion, driven
 //! the way the playground's wasm host drives them (the std closure plus
 //! the tree packages the block's `use` lines name,
 //! math/logger/async host fns bound — the same set the wasm host
@@ -105,7 +105,7 @@ fn book_blocks_compile_and_run() {
         let src = std::fs::read_to_string(path).unwrap();
         for (n, body) in fenced_rut_blocks(&src).into_iter().enumerate() {
             let n = (n + 1) as u32;
-            if !body.contains("offer fn main") {
+            if !body.contains("offer function main") {
                 continue; // fragments and surfaces are not the gate's business
             }
             seen_runnable += 1;
@@ -129,7 +129,9 @@ fn book_blocks_compile_and_run() {
                 ("futures", "rut/futures"),
                 ("http", "rut/http"),
             ] {
-                if body.contains(&format!("use {name}::")) {
+                if body.contains(&format!("from \"{name}\"")) {
+                    // the std package is offered iff the block imports
+                    // it: a bare-specifier edge `from "{name}"`
                     let walked = rut_native::dir_pkgs(&tree.join(dir))
                         .unwrap_or_else(|e| panic!("{rel}#{n}: mount {name}: {e}"));
                     for p in walked.pkgs() {

@@ -209,7 +209,7 @@ fn leaf_zip(name: &str, body: &str) -> Vec<u8> {
     let root = scratch(&format!("leaf-{name}"));
     let dir = root.join(name);
     write(&dir, "rut.jsonc", &format!(r#"{{"name": "{name}"}}"#));
-    write(&dir, "src/mod.rut", body);
+    write(&dir, "src/index.rut", body);
     let fs = rut_native::Disk::new();
     let depot = rut_native::MemDepot::new();
     rut_driver::Packer::builder(&fs, &depot)
@@ -220,7 +220,7 @@ fn leaf_zip(name: &str, body: &str) -> Vec<u8> {
         .to_vec()
 }
 
-const UTIL_BODY: &str = "pub fn twice(v: i64) -> i64 {\n    return v * 2;\n}\n";
+const UTIL_BODY: &str = "export function twice(v: i64) -> i64 {\n    return v * 2;\n}\n";
 
 fn app_world(tag: &str, registry: &str, dep_request: &str) -> (rut_testkit::Scratch, PathBuf) {
     let root = scratch(tag);
@@ -234,8 +234,8 @@ fn app_world(tag: &str, registry: &str, dep_request: &str) -> (rut_testkit::Scra
     );
     write(
         &app,
-        "src/mod.rut",
-        "use util::{twice};\n\noffer fn main() {\n    let x = twice(21);\n}\n",
+        "src/index.rut",
+        "import { twice } from \"util\";\n\noffer function main() {\n    let x = twice(21);\n}\n",
     );
     (root, app)
 }
@@ -325,8 +325,8 @@ fn duplicate_registry_aliases_pin_one_url_row() {
     );
     write(
         &sub,
-        "src/mod.rut",
-        "pub fn sub_tag() -> i64 {\n    return 7;\n}\n",
+        "src/index.rut",
+        "export function sub_tag() -> i64 {\n    return 7;\n}\n",
     );
     let app = root.join("app");
     write(
@@ -338,8 +338,8 @@ fn duplicate_registry_aliases_pin_one_url_row() {
     );
     write(
         &app,
-        "src/mod.rut",
-        "use sub::{sub_tag};\nuse util::{twice};\n\noffer fn main() {\n    let x = twice(2) + sub_tag();\n}\n",
+        "src/index.rut",
+        "import { sub_tag } from \"sub\";\nimport { twice } from \"util\";\n\noffer function main() {\n    let x = twice(2) + sub_tag();\n}\n",
     );
     let home = root.join("home");
     let (code, _out, err) = text(&rut(&home, &["install", app.to_str().unwrap()]));
@@ -399,8 +399,8 @@ fn lock_diff_tracks_direct_url_and_registry_row_kind_transitions() {
     );
     write(
         &app,
-        "src/mod.rut",
-        "use util::{twice};\n\noffer fn main() {\n    let x = twice(21);\n}\n",
+        "src/index.rut",
+        "import { twice } from \"util\";\n\noffer function main() {\n    let x = twice(21);\n}\n",
     );
     let home = root.join("home");
 
@@ -473,7 +473,7 @@ fn rerun_after_a_newer_patch_resolves_and_changes_the_pin() {
     let old_zip = leaf_zip("util", UTIL_BODY);
     let new_zip = leaf_zip(
         "util",
-        "pub fn twice(v: i64) -> i64 {\n    return v + v;\n}\n",
+        "export function twice(v: i64) -> i64 {\n    return v + v;\n}\n",
     );
     let old_sha = rut_driver::EntryMeta::sha256_of(&old_zip);
     let new_sha = rut_driver::EntryMeta::sha256_of(&new_zip);
@@ -552,7 +552,7 @@ fn locked_succeeds_with_pinned_satisfying_version_and_never_requests_metadata() 
                 "1.2.4".to_string(),
                 VersionFixture::new(leaf_zip(
                     "util",
-                    "pub fn twice(v: i64) -> i64 {\n    return v + v;\n}\n",
+                    "export function twice(v: i64) -> i64 {\n    return v + v;\n}\n",
                 )),
             ),
         ]),
@@ -711,7 +711,7 @@ fn direct_url_dep_keeps_its_row_and_mixed_closure_pins_both_kinds() {
     let util_zip = leaf_zip("util", UTIL_BODY);
     let extra_zip = leaf_zip(
         "extra",
-        "pub fn quad(v: i64) -> i64 {\n    return v * 4;\n}\n",
+        "export function quad(v: i64) -> i64 {\n    return v * 4;\n}\n",
     );
     registry.state.lock().unwrap().packages.insert(
         "util".into(),
@@ -749,8 +749,8 @@ fn direct_url_dep_keeps_its_row_and_mixed_closure_pins_both_kinds() {
     );
     write(
         &app,
-        "src/mod.rut",
-        "use util::{twice};\nuse extra::{quad};\n\noffer fn main() {\n    let x = twice(2) + quad(2);\n}\n",
+        "src/index.rut",
+        "import { twice } from \"util\";\nimport { quad } from \"extra\";\n\noffer function main() {\n    let x = twice(2) + quad(2);\n}\n",
     );
     let home = root.join("home");
     let (code, _, err) = text(&rut(&home, &["install", app.to_str().unwrap()]));
@@ -845,7 +845,7 @@ fn run_and_pack_make_no_registry_requests_and_packed_zip_strips_registry_rows() 
     assert!(
         entries
             .iter()
-            .any(|(n, _)| n.starts_with("deps/util@") && n.ends_with("/src/mod.rut")),
+            .any(|(n, _)| n.starts_with("deps/util@") && n.ends_with("/src/index.rut")),
         "dep embedded under deps/: {:?}",
         entries.iter().map(|(n, _)| n).collect::<Vec<_>>()
     );

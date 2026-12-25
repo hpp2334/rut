@@ -21,11 +21,8 @@
 //!                                              notify, plus the
 //!                                              OPTIONAL clock
 //!                                              `wakeAfter` — see
-//!                                              `env`) — TWO pure
-//!                                              readers: the dep
-//!                                              walk and the
-//!                                              mod-name slot's
-//!                                              disk probe
+//!                                              `env`) — the dep
+//!                                              walk's capability
 //!   resolve_deps(roots_json) -> String         the READ-ONLY dep walk over
 //!                                              the injected env: one JSON
 //!                                              array of workspace roots in,
@@ -87,23 +84,17 @@
 //!                                              fires on the `(` keystroke,
 //!                                              the analyze lane
 //!                                              debounces)
-//!   index_file(uri, src, pkg?)                  index a workspace file
+//!   index_file(uri, src, pkg?, file?)         index a workspace file
 //!                                              (pkg: the name the host
-//!                                              knows; None = the
-//!                                              uri-shape fallback)
+//!                                              knows, file: the record
+//!                                              the scan pushes; None =
+//!                                              the uri-shape fallback)
 //!   parse_manifest(text) -> String             rut.jsonc bytes -> the
 //!                                              dep-table JSON (or the
 //!                                              error envelope)
-//!   index_mod_at(uri, pkg, path, src)          index a source file at a
-//!                                              MOD PATH (the workspace
-//!                                              scan lane); the envelope
-//!                                              names the file's own mod
-//!                                              decls (the scan's mount
-//!                                              walk reads its next hop
-//!                                              from them)
 //!
 //! THE SURFACE LAW — the ABI is exactly three lanes: the provider
-//! queries above; the workspace-scan push (`index_file`/`index_mod_at`/
+//! queries above; the workspace-scan push (`index_file`/
 //! `parse_manifest` — the host's `findFiles` sees editor ignore
 //! semantics the env cannot); and the dep pull (`set_env` +
 //! `resolve_deps`/`reload_deps`). NO entry mutates dep state except through
@@ -287,7 +278,7 @@ impl Lsp {
         .await
     }
 
-    /// quick fixes at an LSP position — the use lines that bind the
+    /// quick fixes at an LSP position — the import lines that bind the
     /// unresolved name under the caret (an LSP CodeAction array; `[]`
     /// when there's nothing to fix, `null` on a closed doc). The
     /// lightbulb is an idle query: the stored doc is the truth — no
@@ -326,7 +317,7 @@ impl Lsp {
     /// relative — the host anchors it at the real rut home, and every
     /// copy must byte-match the embedded tree or the row drops). The
     /// doc's file-module context is its own world entry's
-    /// stamp — the mod-edge clicks and the own-package use lanes key on it.
+    /// stamp — the namespace clicks and the own-package import lanes key on it.
     pub async fn definition(&self, uri: String, line: u32, ch: u32) -> String {
         self.text(|tx| {
             actor::event_loop::Msg::Cmd(actor::event_loop::Cmd::Definition { uri, line, ch, tx })
@@ -471,12 +462,26 @@ impl Lsp {
     /// index one workspace file (the host's stand-in for an fs walk —
     /// server's fs walk — the 500-file cap is the caller's). `pkg` is
     /// the package name the host knows (`None` for a file no manifest
-    /// owns — the uri-shape fallback). Re-indexing a URI replaces its
-    /// entry. The await is ordering only.
-    pub async fn index_file(&self, uri: String, src: String, pkg: Option<String>) {
+    /// owns — the uri-shape fallback) and `file` the RECORD the scan
+    /// pushes (the path relative to the owning project's `src/` shell
+    /// — the module key derives from it at the stamp). Re-indexing a
+    /// URI replaces its entry. The await is ordering only.
+    pub async fn index_file(
+        &self,
+        uri: String,
+        src: String,
+        pkg: Option<String>,
+        file: Option<String>,
+    ) {
         let _ = self
             .rpc(|tx| {
-                actor::event_loop::Msg::Cmd(actor::event_loop::Cmd::IndexFile { uri, src, pkg, tx })
+                actor::event_loop::Msg::Cmd(actor::event_loop::Cmd::IndexFile {
+                    uri,
+                    src,
+                    pkg,
+                    file,
+                    tx,
+                })
             })
             .await;
     }
@@ -497,12 +502,9 @@ impl Lsp {
     /// hand the core the READ-ONLY host environment — one [`env::Io`]
     /// implementation carrying `read` / `readDir` / `isDir` / `notify`
     /// (the wasm face's `HostEnv`, `js/index.d.ts`). The capability
-    /// stores as-is (the loop installs the wake source); TWO pure
-    /// readers read through it — the dep walk
-    /// ([`resolve_deps`](Self::resolve_deps)) and the completion
-    /// mod-name slot's disk probe (a `readDir` over the open
-    /// document's own `file://` directory — a host that cannot resolve
-    /// that spelling answers `null`, and the slot stays empty). A host
+    /// stores as-is (the loop installs the wake source); ONE pure
+    /// reader reads through it — the dep walk
+    /// ([`resolve_deps`](Self::resolve_deps)). A host
     /// that never calls it keeps the
     /// env-less core, and its `resolve_deps` answers the no-env error
     /// envelope — loud, never a silent empty walk. Replace-on-reinject:
@@ -516,7 +518,7 @@ impl Lsp {
     /// the READ-ONLY dep walk (`walk` — the extension's manifest walk
     /// moved into the crate): one JSON array of workspace-root paths
     /// in, the walk's answer out. Per root: its `rut.lock` feeds the
-    /// pin ledger, its `rut.jsonc` walks — root modules and mod trees
+    /// pin ledger, its `rut.jsonc` walks — root module and module files
     /// index through the SAME index lanes the workspace scan uses, path
     /// rows recurse cycle-safe under the depth/file budgets, and url
     /// rows mount from the global dep store (the host-anchored
@@ -558,33 +560,6 @@ impl Lsp {
         };
         self.text(move |tx| {
             actor::event_loop::Msg::Cmd(actor::event_loop::Cmd::ReloadDeps { roots, tx })
-        })
-        .await
-    }
-
-    /// index one dep source file under its module NAME at a MOD PATH —
-    /// the mod-file mount the dep walk rides per file (the root at
-    /// `""`, each child at
-    /// its path). Returns the parsed file's own `mod` declarations —
-    /// `{ "decls": [{ "name", "vis" }] }` — so the host's mount walk
-    /// reads its next hop from the builtin's parse (JS moves bytes, the
-    /// module parses; no JS-side rut parsing). The wire stays four
-    /// strings.
-    pub async fn index_mod_at(
-        &self,
-        uri: String,
-        pkg: String,
-        mod_path: String,
-        src: String,
-    ) -> String {
-        self.text(|tx| {
-            actor::event_loop::Msg::Cmd(actor::event_loop::Cmd::IndexModAt {
-                uri,
-                pkg,
-                mod_path,
-                src,
-                tx,
-            })
         })
         .await
     }

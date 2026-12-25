@@ -8,7 +8,6 @@
 
 use std::collections::BTreeMap;
 
-use rut_ast::Vis;
 use rut_compiler::ModuleSource;
 use rut_driver::Pkg;
 
@@ -50,10 +49,8 @@ fn assert_clean(src: &str) {
 /// fixture (`use kinds::{ Ages }`).
 fn compile_child(src: &str, kinds: &str) -> rut_compiler::GraphOutput {
     let child = ModuleSource {
-        path: "kinds".to_string(),
-        vis: Vis::Pub,
         text: kinds.to_string(),
-        file: "kinds/mod.rut".to_string(),
+        file: "kinds/index.rut".to_string(),
     };
     let pkg = Pkg::builder("test", src)
         .children(BTreeMap::from([("kinds".to_string(), child)]))
@@ -116,8 +113,8 @@ fn fields_signatures_and_aliases_spell_map() {
          \x20   seen: map<bool, nil>;\n\
          }\n\
          type Ages = map<str, i32>;\n\
-         fn keep(a: Ages, b: map<i64, bytes>, c: map<u32, ?str>) {}\n\
-         fn give(a: Ages) -> map<str, i32> {\n\
+         function keep(a: Ages, b: map<i64, bytes>, c: map<u32, ?str>) {}\n\
+         function give(a: Ages) -> map<str, i32> {\n\
          \x20   return a;\n\
          }\n",
     );
@@ -127,7 +124,7 @@ fn fields_signatures_and_aliases_spell_map() {
 fn every_admitted_key_kind_compiles() {
     // the key set is the integer primitives, bool, str, and bytes
     assert_clean(
-        "fn keys(\n\
+        "function keys(\n\
          \x20   a: map<i8, i32>, b: map<i16, i32>, c: map<i32, i32>, d: map<i64, i32>,\n\
          \x20   e: map<u8, i32>, f: map<u16, i32>, g: map<u32, i32>, h: map<u64, i32>,\n\
          \x20   i: map<bool, i32>, j: map<str, i32>, k: map<bytes, i32>,\n\
@@ -137,7 +134,7 @@ fn every_admitted_key_kind_compiles() {
 
 #[test]
 fn key_admission_refuses_floats_and_records() {
-    let ds = diags_of("fn keep(m: map<f64, i32>) {}");
+    let ds = diags_of("function keep(m: map<f64, i32>) {}");
     assert!(
         ds.iter()
             .any(|d| d.contains("map keys are the integer primitives")
@@ -148,7 +145,7 @@ fn key_admission_refuses_floats_and_records() {
 
     let ds = diags_of(
         "struct Rec { x: i32; }\n\
-         fn keep(m: map<Rec, i32>) {}",
+         function keep(m: map<Rec, i32>) {}",
     );
     assert!(
         ds.iter()
@@ -166,14 +163,14 @@ fn key_admission_refuses_floats_and_records() {
 
 #[test]
 fn map_arity_is_two_type_arguments() {
-    let ds = diags_of("fn keep(m: map<str>) {}");
+    let ds = diags_of("function keep(m: map<str>) {}");
     assert!(
         ds.iter()
             .any(|d| d.contains("`map` takes two type arguments") && d.contains("map<K, V>")),
         "wrong type arity names the shape: {ds:?}"
     );
 
-    let ds = diags_of("fn keep(m: map<str, i32, bool>) {}");
+    let ds = diags_of("function keep(m: map<str, i32, bool>) {}");
     assert!(
         ds.iter()
             .any(|d| d.contains("`map` takes two type arguments")),
@@ -186,7 +183,7 @@ fn a_data_literal_still_takes_field_names() {
     // the one record literal: a data head keeps field-name keys
     assert_clean(
         "struct Point { x: i32; }\n\
-         fn f() -> i32 {\n\
+         function f() -> i32 {\n\
          \x20   let p = Point { x: 1 };\n\
          \x20   return p.x;\n\
          }\n",
@@ -194,7 +191,7 @@ fn a_data_literal_still_takes_field_names() {
 
     let ds = diags_of(
         "struct Point { x: i32; }\n\
-         fn f() -> i32 {\n\
+         function f() -> i32 {\n\
          \x20   let p = Point { \"x\": 1 };\n\
          \x20   return p.x;\n\
          }\n",
@@ -216,11 +213,11 @@ fn a_generic_template_admits_its_key_at_the_instantiation() {
     assert_clean(shape);
 
     // a concrete integer key instantiates
-    assert_clean(&format!("{shape}\nfn use(b: Bag<i32>) {{}}"));
+    assert_clean(&format!("{shape}\nfunction use(b: Bag<i32>) {{}}"));
 
     // a concrete float key is refused when the instantiation is spelled —
     // the report lands on `Bag<f64>`, never on the field declaration
-    let src = format!("{shape}\nfn use(b: Bag<f64>) {{}}");
+    let src = format!("{shape}\nfunction use(b: Bag<f64>) {{}}");
     let at = src.find("Bag<f64>").expect("the instantiation spelling") as u32;
     let out = compile(&src);
     let d = out
@@ -245,7 +242,7 @@ fn a_generic_template_admits_its_key_at_the_instantiation() {
 
 #[test]
 fn a_record_literal_head_must_be_a_record_or_map() {
-    let ds = diags_of("fn f() {\n    let x = i32{ 1: 2 };\n}\n");
+    let ds = diags_of("function f() {\n    let x = i32{ 1: 2 };\n}\n");
     assert!(
         ds.iter()
             .any(|d| d.contains("a record literal's head must be a struct or a map")),
@@ -256,7 +253,7 @@ fn a_record_literal_head_must_be_a_record_or_map() {
 #[test]
 fn a_map_literal_rejects_the_shorthand_entry() {
     let ds = diags_of(
-        "fn f(k: str) {\n\
+        "function f(k: str) {\n\
          \x20   let m = map<str, i32>{ k };\n\
          }\n",
     );
@@ -272,7 +269,7 @@ fn a_map_literal_rejects_the_shorthand_entry() {
 #[test]
 fn the_literal_lowers_to_one_map_new_and_one_put_per_entry() {
     let out = compile_program(
-        "offer fn main() -> i32 {\n\
+        "offer function main() -> i32 {\n\
          \x20   let m = map<str, i32>{ \"a\": 1, \"b\": 2 };\n\
          \x20   return m[\"a\"]!;\n\
          }\n",
@@ -298,7 +295,7 @@ fn the_literal_lowers_to_one_map_new_and_one_put_per_entry() {
 #[test]
 fn a_duplicate_key_keeps_its_first_birth_position() {
     let n = run_i32(
-        "offer fn main() -> i32 {\n\
+        "offer function main() -> i32 {\n\
          \x20   let m = map<str, i32>{ \"a\": 1, \"b\": 2, \"a\": 3 };\n\
          \x20   let order = \"\";\n\
          \x20   let av = 0;\n\
@@ -317,7 +314,7 @@ fn a_duplicate_key_keeps_its_first_birth_position() {
 #[test]
 fn empty_multi_entry_and_duplicate_literals() {
     let n = run_i32(
-        "offer fn main() -> i32 {\n\
+        "offer function main() -> i32 {\n\
          \x20   let e = map<str, i32>{};\n\
          \x20   let m = map<str, i32>{ \"a\": 1, \"b\": 2, \"a\": 3 };\n\
          \x20   if (e.len() != 0) { return -1; }\n\
@@ -332,9 +329,9 @@ fn empty_multi_entry_and_duplicate_literals() {
 fn a_nested_literal_and_a_literal_in_every_position() {
     let n = run_i32(
         "struct Holder { m: map<str, i32>; }\n\
-         fn take(m: map<str, i32>) -> i32 { return m[\"a\"]!; }\n\
-         fn give() -> map<str, i32> { return map<str, i32>{ \"a\": 9 }; }\n\
-         offer fn main() -> i32 {\n\
+         function take(m: map<str, i32>) -> i32 { return m[\"a\"]!; }\n\
+         function give() -> map<str, i32> { return map<str, i32>{ \"a\": 9 }; }\n\
+         offer function main() -> i32 {\n\
          \x20   let nested = map<str, map<str, i32>>{ \"x\": map<str, i32>{ \"y\": 3 } };\n\
          \x20   let h = Holder { m: map<str, i32>{ \"a\": 4 } };\n\
          \x20   return nested[\"x\"]![\"y\"]! + h.m[\"a\"]! + take(map<str, i32>{ \"a\": 5 }) + give()[\"a\"]!;\n\
@@ -349,7 +346,7 @@ fn an_alias_head_literal_and_an_alias_data_literal() {
         "type Ages = map<str, i32>;\n\
          struct Point { x: i32; }\n\
          type Pt = Point;\n\
-         offer fn main() -> i32 {\n\
+         offer function main() -> i32 {\n\
          \x20   const ages: Ages = Ages{ \"a\": 4 };\n\
          \x20   let p = Pt{ x: 6 };\n\
          \x20   return ages[\"a\"]! + p.x;\n\
@@ -361,17 +358,17 @@ fn an_alias_head_literal_and_an_alias_data_literal() {
 #[test]
 fn an_imported_alias_key_is_a_value_use_inside_a_closure() {
     let out = compile_child(
-        "mod kinds;\n\
-         use kinds::{ Ages };\n\
+        "\nimport * as kinds from \"@/kinds\";\n\
+         import { Ages } from \"@/kinds\";\n\
          type Local = map<str, i32>;\n\
-         offer fn main() -> i32 {\n\
+         offer function main() -> i32 {\n\
          \x20   let k = \"a\";\n\
-         \x20   let imported = fn () -> Ages { return Ages{ k: 1 }; };\n\
-         \x20   let local = fn () -> Local { return Local{ k: 2 }; };\n\
-         \x20   let prim = fn () -> map<str, i32> { return map<str, i32>{ k: 3 }; };\n\
+         \x20   let imported = function () -> Ages { return Ages{ k: 1 }; };\n\
+         \x20   let local = function () -> Local { return Local{ k: 2 }; };\n\
+         \x20   let prim = function () -> map<str, i32> { return map<str, i32>{ k: 3 }; };\n\
          \x20   return imported()[k]! + local()[k]! + prim()[k]!;\n\
          }\n",
-        "pub type Ages = map<str, i32>;\n",
+        "export type Ages = map<str, i32>;\n",
     );
     assert_eq!(run_i32_of(out), 6);
 }
@@ -380,9 +377,9 @@ fn an_imported_alias_key_is_a_value_use_inside_a_closure() {
 fn an_alias_key_is_a_value_use_inside_a_closure() {
     let n = run_i32(
         "type Ages = map<str, i32>;\n\
-         offer fn main() -> i32 {\n\
+         offer function main() -> i32 {\n\
          \x20   let k = \"a\";\n\
-         \x20   let mk = fn () -> Ages { return Ages{ k: 1 }; };\n\
+         \x20   let mk = function () -> Ages { return Ages{ k: 1 }; };\n\
          \x20   return mk()[k]!;\n\
          }\n",
     );
@@ -392,7 +389,7 @@ fn an_alias_key_is_a_value_use_inside_a_closure() {
 #[test]
 fn a_bare_name_map_key_is_a_value_use() {
     let n = run_i32(
-        "offer fn main() -> i32 {\n\
+        "offer function main() -> i32 {\n\
          \x20   let k = \"a\";\n\
          \x20   let m = map<str, i32>{ k: 1 };\n\
          \x20   return m[k]!;\n\
@@ -406,7 +403,7 @@ fn a_bare_name_map_key_is_a_value_use() {
 #[test]
 fn put_get_has_remove_len_replace_and_miss() {
     let n = run_i32(
-        "offer fn main() -> i32 {\n\
+        "offer function main() -> i32 {\n\
          \x20   let m = map<str, i32>::with_capacity(4);\n\
          \x20   if (!m.put(\"a\", 1)) { return -1; }\n\
          \x20   if (m.put(\"a\", 2)) { return -2; }\n\
@@ -427,7 +424,7 @@ fn put_get_has_remove_len_replace_and_miss() {
 #[test]
 fn map_new_is_the_empty_table() {
     let n = run_i32(
-        "offer fn main() -> i32 {\n\
+        "offer function main() -> i32 {\n\
          \x20   let m: map<i32, i32> = map<i32, i32>::new();\n\
          \x20   return m.len();\n\
          }\n",
@@ -437,28 +434,28 @@ fn map_new_is_the_empty_table() {
 
 #[test]
 fn the_static_head_names_the_seven_members_on_a_miss() {
-    let ds = diags_of("fn f() { let m = map::new(); }\n");
+    let ds = diags_of("function f() { let m = map::new(); }\n");
     assert!(
         ds.iter()
             .any(|d| d.contains("`map` takes two type arguments")),
         "a type-less map head names the shape: {ds:?}"
     );
 
-    let ds = diags_of("fn f() { let m = map<str, i32>::nope(); }\n");
+    let ds = diags_of("function f() { let m = map<str, i32>::nope(); }\n");
     assert!(
         ds.iter().any(|d| d.contains("`map` has no member `nope`")
             && d.contains("`new`/`with_capacity`/`put`/`get`/`has`/`remove`/`len`")),
         "a map static miss names the seven members: {ds:?}"
     );
 
-    let ds = diags_of("fn f() { let m = map<str, i32>::new(1); }\n");
+    let ds = diags_of("function f() { let m = map<str, i32>::new(1); }\n");
     assert!(
         ds.iter()
             .any(|d| d.contains("`map<K, V>::new()` takes no arguments")),
         "new takes no arguments: {ds:?}"
     );
 
-    let ds = diags_of("fn f() { let m = map<str, i32>::with_capacity(true); }\n");
+    let ds = diags_of("function f() { let m = map<str, i32>::with_capacity(true); }\n");
     assert!(
         ds.iter()
             .any(|d| d.contains("`with_capacity(n)` takes an `i32`")),
@@ -469,7 +466,7 @@ fn the_static_head_names_the_seven_members_on_a_miss() {
 #[test]
 fn index_insert_replace_and_read() {
     let n = run_i32(
-        "offer fn main() -> i32 {\n\
+        "offer function main() -> i32 {\n\
          \x20   let m = map<str, i32>{};\n\
          \x20   m[\"a\"] = 1;\n\
          \x20   m[\"a\"] = 7;\n\
@@ -482,14 +479,14 @@ fn index_insert_replace_and_read() {
 
 #[test]
 fn an_index_write_checks_the_key_and_the_value() {
-    let ds = diags_of("fn f(m: map<str, i32>) { m[1] = 2; }\n");
+    let ds = diags_of("function f(m: map<str, i32>) { m[1] = 2; }\n");
     assert!(
         ds.iter()
             .any(|d| d.contains("map key is `str`, found `i32`")),
         "the write's key is checked as K: {ds:?}"
     );
 
-    let ds = diags_of("fn f(m: map<str, i32>) { m[\"a\"] = true; }\n");
+    let ds = diags_of("function f(m: map<str, i32>) { m[\"a\"] = true; }\n");
     assert!(
         ds.iter()
             .any(|d| d.contains("map value is `i32`, found `bool`")),
@@ -500,7 +497,7 @@ fn an_index_write_checks_the_key_and_the_value() {
 #[test]
 fn a_missing_index_read_is_nil() {
     let n = run_i32(
-        "offer fn main() -> i32 {\n\
+        "offer function main() -> i32 {\n\
          \x20   let m = map<str, i32>{};\n\
          \x20   let x: ?i32 = m[\"a\"];\n\
          \x20   if (x == nil) { return 1; }\n\
@@ -513,7 +510,7 @@ fn a_missing_index_read_is_nil() {
 #[test]
 fn compound_assignment_reads_asserts_and_restores_the_box() {
     let n = run_i32(
-        "offer fn main() -> i32 {\n\
+        "offer function main() -> i32 {\n\
          \x20   let m = map<str, i32>{ \"a\": 4 };\n\
          \x20   m[\"a\"] += 3;\n\
          \x20   m[\"a\"] *= 2;\n\
@@ -526,7 +523,7 @@ fn compound_assignment_reads_asserts_and_restores_the_box() {
 #[test]
 fn compound_on_a_missing_key_traps_nil_deref() {
     let t = run_trap(
-        "offer fn main() -> i32 {\n\
+        "offer function main() -> i32 {\n\
          \x20   let m = map<str, i32>{};\n\
          \x20   m[\"a\"] += 1;\n\
          \x20   return 0;\n\
@@ -537,7 +534,7 @@ fn compound_on_a_missing_key_traps_nil_deref() {
 
 #[test]
 fn a_unit_map_has_no_value_to_compound() {
-    let ds = diags_of("fn f(m: map<str, nil>) { m[\"a\"] += nil; }\n");
+    let ds = diags_of("function f(m: map<str, nil>) { m[\"a\"] += nil; }\n");
     assert!(
         ds.iter()
             .any(|d| d.contains("a unit map has no value to compound")),
@@ -547,7 +544,7 @@ fn a_unit_map_has_no_value_to_compound() {
 
 #[test]
 fn a_map_compound_checks_the_operator_on_the_value() {
-    let ds = diags_of("fn f(m: map<str, bool>) { m[\"a\"] += true; }\n");
+    let ds = diags_of("function f(m: map<str, bool>) { m[\"a\"] += true; }\n");
     assert!(
         ds.iter()
             .any(|d| d.contains("arithmetic needs numbers — found `bool`")),
@@ -557,7 +554,7 @@ fn a_map_compound_checks_the_operator_on_the_value() {
 
 #[test]
 fn a_poison_map_leaf_is_quiet() {
-    let ds = diags_of("fn f(m: map<str, Bogus>) { m[\"a\"] += 1; }\n");
+    let ds = diags_of("function f(m: map<str, Bogus>) { m[\"a\"] += 1; }\n");
     assert!(
         !ds.iter().any(|d| d.contains("<err>")),
         "a poison key/value never leaks into a verdict: {ds:?}"
@@ -567,7 +564,7 @@ fn a_poison_map_leaf_is_quiet() {
 #[test]
 fn the_unit_map_stores_keys_only() {
     let n = run_i32(
-        "offer fn main() -> i32 {\n\
+        "offer function main() -> i32 {\n\
          \x20   let seen = map<str, nil>{ \"a\": nil, \"b\": nil };\n\
          \x20   seen[\"c\"] = nil;\n\
          \x20   if (!seen.has(\"a\")) { return -1; }\n\
@@ -585,7 +582,7 @@ fn the_unit_map_stores_keys_only() {
 #[test]
 fn every_admitted_key_lane_round_trips() {
     let n = run_i32(
-        "offer fn main() -> i32 {\n\
+        "offer function main() -> i32 {\n\
          \x20   let i = map<i64, i32>{ 7: 3 };\n\
          \x20   let u = map<u64, i32>{ 7: 4 };\n\
          \x20   let b = map<bool, i32>{ true: 5 };\n\
@@ -599,8 +596,8 @@ fn every_admitted_key_lane_round_trips() {
 #[test]
 fn a_bytes_key_matches_a_view_key_by_content() {
     let n = run_i32(
-        "use builtin::{ encode_utf8 };\n\
-         offer fn main() -> i32 {\n\
+        "import { encode_utf8 } from \"builtin\";\n\
+         offer function main() -> i32 {\n\
          \x20   let b = encode_utf8(\"alpha\");\n\
          \x20   let m = map<bytes, i32>{ b: 7 };\n\
          \x20   let w = b.slice(0, 5);\n\
@@ -613,7 +610,7 @@ fn a_bytes_key_matches_a_view_key_by_content() {
 #[test]
 fn a_str_key_matches_a_view_key_by_content() {
     let n = run_i32(
-        "offer fn main() -> i32 {\n\
+        "offer function main() -> i32 {\n\
          \x20   let m = map<str, i32>{ \"lph\": 8 };\n\
          \x20   let w = \"alpha\".slice(1, 4);\n\
          \x20   return m[w]!;\n\
@@ -626,7 +623,7 @@ fn a_str_key_matches_a_view_key_by_content() {
 fn prim_and_ref_values_alias_by_the_optional_box() {
     let n = run_i32(
         "struct Box { n: i32; }\n\
-         offer fn main() -> i32 {\n\
+         offer function main() -> i32 {\n\
          \x20   let m = map<str, Box>{};\n\
          \x20   m[\"a\"] = Box { n: 1 };\n\
          \x20   let first = m[\"a\"]!;\n\
@@ -652,7 +649,7 @@ fn primitive_values_round_trip_through_the_raw_store() {
     // elements are raw payloads. The checksum derives from the values,
     // so a wrong tag or payload width cannot pass.
     let n = run_i32(
-        "offer fn main() -> i32 {\n\
+        "offer function main() -> i32 {\n\
          \x20   let m: map<i32, i64> = map<i32, i64>::new();\n\
          \x20   for (let i = 0; i < 1000; i += 1) {\n\
          \x20       let _ = m.put(i, (i as i64).wrapping_mul(1000003i64));\n\
@@ -697,7 +694,7 @@ fn primitive_values_round_trip_through_the_raw_store() {
 #[test]
 fn iteration_yields_the_pair_in_birth_order() {
     let n = run_i32(
-        "offer fn main() -> i32 {\n\
+        "offer function main() -> i32 {\n\
          \x20   let m = map<str, i32>{ \"b\": 1, \"a\": 2, \"c\": 3 };\n\
          \x20   let order = \"\";\n\
          \x20   let total = 0;\n\
@@ -715,7 +712,7 @@ fn iteration_yields_the_pair_in_birth_order() {
 #[test]
 fn a_plain_binder_binds_the_tuple() {
     let n = run_i32(
-        "offer fn main() -> i32 {\n\
+        "offer function main() -> i32 {\n\
          \x20   let m = map<str, i32>{ \"a\": 4, \"bb\": 5 };\n\
          \x20   let t = 0;\n\
          \x20   for (const p of m) { t += p.0.len() + p.1; }\n\
@@ -728,7 +725,7 @@ fn a_plain_binder_binds_the_tuple() {
 #[test]
 fn the_loop_snapshot_ignores_body_mutation() {
     let n = run_i32(
-        "offer fn main() -> i32 {\n\
+        "offer function main() -> i32 {\n\
          \x20   let m = map<str, i32>{ \"a\": 1, \"b\": 2 };\n\
          \x20   let total = 0;\n\
          \x20   for (const (k, v) of m) {\n\
@@ -746,7 +743,7 @@ fn the_loop_snapshot_ignores_body_mutation() {
 #[test]
 fn a_for_of_destructure_checks_arity() {
     let ds = diags_of(
-        "fn f(m: map<str, i32>) {\n\
+        "function f(m: map<str, i32>) {\n\
          \x20   for (const (a, b, c) of m) { }\n\
          }\n",
     );
@@ -760,7 +757,7 @@ fn a_for_of_destructure_checks_arity() {
 #[test]
 fn a_non_map_destructured_loop_binds_every_name() {
     let n = run_i32(
-        "offer fn main() -> i32 {\n\
+        "offer function main() -> i32 {\n\
          \x20   let xs: [(i32, i32)] = [(1, 2), (3, 4)];\n\
          \x20   let t = 0;\n\
          \x20   for (const (a, b) of xs) { t += a * 10 + b; }\n\
@@ -777,12 +774,12 @@ fn map_in_a_generic_fn_class_and_alias() {
     let n = run_i32(
         "type Ages = map<str, i32>;\n\
          struct Bag<T> { m: map<T, i32>; }\n\
-         fn one<T>(k: T) -> map<T, i32> {\n\
+         function one<T>(k: T) -> map<T, i32> {\n\
          \x20   let m: map<T, i32> = map<T, i32>{};\n\
          \x20   m[k] = 1;\n\
          \x20   return m;\n\
          }\n\
-         offer fn main() -> i32 {\n\
+         offer function main() -> i32 {\n\
          \x20   let b = Bag<i32> { m: map<i32, i32>{ 4: 2 } };\n\
          \x20   let g = one<i32>(7);\n\
          \x20   let a: Ages = Ages{ \"x\": 3 };\n\
@@ -795,8 +792,8 @@ fn map_in_a_generic_fn_class_and_alias() {
 #[test]
 fn the_type_question_and_the_erasure_lanes_see_the_map() {
     let n = run_i32(
-        "use builtin::{ is_same_type };\n\
-         offer fn main() -> i32 {\n\
+        "import { is_same_type } from \"builtin\";\n\
+         offer function main() -> i32 {\n\
          \x20   let m = map<str, i32>{ \"a\": 7 };\n\
          \x20   if (!is_same_type<map<str, i32>, map<str, i32>>()) { return -1; }\n\
          \x20   if (is_same_type<map<str, i32>, map<i32, i32>>()) { return -2; }\n\
@@ -810,7 +807,7 @@ fn the_type_question_and_the_erasure_lanes_see_the_map() {
 
 #[test]
 fn maps_release_every_cell() {
-    let src = "offer fn main() -> i32 {\n\
+    let src = "offer function main() -> i32 {\n\
                \x20   let m = map<str, str>{ \"a\": \"one\", \"b\": \"two\" };\n\
                \x20   m[\"a\"] = \"three\";\n\
                \x20   let held = m[\"a\"]!;\n\

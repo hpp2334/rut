@@ -136,7 +136,7 @@ impl Walker {
             .map_err(|e| format!("{}: {e}", dir.display()))?;
         if self.stack.contains(&canonical) {
             return Err(format!(
-                "cyclic use: `{}` is already being scanned for url deps",
+                "cyclic import: `{}` is already being scanned for url deps",
                 dir.display()
             ));
         }

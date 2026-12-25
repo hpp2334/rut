@@ -1,8 +1,8 @@
 //! THE PRELUDE IS THE MARKED TREE, through the public `Compiler` door.
-//! The reserved `use` head answers the package bearing the engine
+//! The reserved bare specifier answers the package bearing the engine
 //! marker — never "whatever is loaded under the name": an unmarked
-//! tree named `builtin` is not the prelude (the head refuses it, and a
-//! use-free program never rides it), and with no engine tree loaded
+//! tree named `builtin` is not the prelude (the bare specifier refuses it, and an
+//! import-free program never rides it), and with no engine tree loaded
 //! the head names the miss honestly — the prelude rides the toolchain,
 //! never a manifest row. (The pure compiler cannot see bytes; the
 //! marker is the host's assertion here, the compose door verifies the
@@ -36,16 +36,16 @@ fn the_reserved_head_names_the_marked_tree_whatever_else_is_loaded_under_the_nam
     compiler.load(staged(
         "builtin",
         1,
-        "pub fn p() -> i64 { return 1; }\n",
+        "export function p() -> i64 { return 1; }\n",
         true,
     ));
     // an unparsable tree of the same name — never compiled: the head
     // answers the marked tree, not the name
-    compiler.load(staged("builtin", 2, "pub fn p( {\n", false));
+    compiler.load(staged("builtin", 2, "export function p( {\n", false));
     compiler.load(staged(
         "app",
         0,
-        "use builtin::{ p };\n\noffer fn main() -> i64 { return p(); }\n",
+        "import { p } from \"builtin\";\n\noffer function main() -> i64 { return p(); }\n",
         false,
     ));
     let out = compiler.compile(&app);
@@ -62,11 +62,11 @@ fn an_unmarked_tree_named_builtin_is_not_the_prelude() {
     // (a) the head refuses: the name IS loaded, but it is not the
     // engine's own tree
     let mut compiler = Compiler::new();
-    compiler.load(staged("builtin", 2, "pub fn p( {\n", false));
+    compiler.load(staged("builtin", 2, "export function p( {\n", false));
     compiler.load(staged(
         "app",
         0,
-        "use builtin::{ p };\n\noffer fn main() -> i64 { return p(); }\n",
+        "import { p } from \"builtin\";\n\noffer function main() -> i64 { return p(); }\n",
         false,
     ));
     let out = compiler.compile(&app);
@@ -80,11 +80,11 @@ fn an_unmarked_tree_named_builtin_is_not_the_prelude() {
     // (b) a use-free app never rides it: no virtual dep is pushed, the
     // unparsable tree never compiles
     let mut compiler = Compiler::new();
-    compiler.load(staged("builtin", 2, "pub fn p( {\n", false));
+    compiler.load(staged("builtin", 2, "export function p( {\n", false));
     compiler.load(staged(
         "app",
         0,
-        "offer fn main() -> i64 { return 1; }\n",
+        "offer function main() -> i64 { return 1; }\n",
         false,
     ));
     let out = compiler.compile(&app);
@@ -99,7 +99,7 @@ fn no_engine_tree_loaded_names_the_prelude_not_a_deps_row() {
     compiler.load(staged(
         "app",
         0,
-        "use builtin::{ p };\n\noffer fn main() -> i64 { return p(); }\n",
+        "import { p } from \"builtin\";\n\noffer function main() -> i64 { return p(); }\n",
         false,
     ));
     let out = compiler.compile(&app);

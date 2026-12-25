@@ -80,7 +80,7 @@ One rut module — compiled, verified, booted, called from Rust — the
 use rut_driver::{BundleBuilder, Session};
 use rut_vm::interp::{HostRegistry, Limits, Vm};
 
-const SRC: &str = "offer fn answer() -> i32 { return 6 * 7; }";
+const SRC: &str = "offer function answer() -> i32 { return 6 * 7; }";
 
 fn main() -> Result<(), String> {
     // 1. compile the module — the builtin surface is offered
@@ -109,7 +109,7 @@ fn main() -> Result<(), String> {
 }
 ```
 
-`offer fn` is the host-callable surface — what `vm.call` can name.
+`offer function` is the host-callable surface — what `vm.call` can name.
 `cargo run` prints `42`: a rut value crossed into Rust unchanged, no
 std bindings involved.
 
@@ -189,7 +189,7 @@ bytecode, and the VM. The engine surface is `builtin` (mounted into
 every program); the swappable standard packages (`ink`, `json`,
 `strbuild`, …) ship as source zips on jsDelivr —
 source compiles with YOUR toolchain, so a pinned zip never goes stale
-the way compiled IR can. A program says `use ink::{ Logger };` and its
+the way compiled IR can. A program says `import { Logger } from "ink";` and its
 manifest's `deps` row
 mounts the package from the CDN, pinned by the project's `rut.lock`
 ([dependency kinds](../reference/dependency-kinds.md)), since every rut
@@ -211,10 +211,10 @@ cat > hello/rut.jsonc <<'EOF'
   }
 }
 EOF
-cat > hello/src/mod.rut <<'EOF'
-use ink::{ Logger };
+cat > hello/src/index.rut <<'EOF'
+import { Logger } from "ink";
 
-offer fn main() {
+offer function main() {
     let log = Logger::new("hello");
     log.info(f"hello, rut!");
 }
@@ -244,7 +244,7 @@ without writing, re-warming the store on a miss (the CI lane).
 The hand-typed walkthrough is the lesson — the manifest is what you
 are learning. When it is routine, `rut new hello` is the one-step
 equivalent: it scaffolds the directory in three files (`rut.jsonc`
-plus the matching `rut.lock` plus the hello `src/mod.rut`), with the
+plus the matching `rut.lock` plus the hello `src/index.rut`), with the
 whole swappable std set as url deps and the std pins already in the lock
 ([the rut CLI](../reference/cli.md)).
 

@@ -51,6 +51,9 @@ pub use ast::*;
 pub use bindings::{expr_children, resolve as resolve_binding, BindKind, Binding};
 pub use document::Doc;
 pub use names::name_positions;
+// the specifier law's one spelling check — the grammar's own
+// vocabulary, root-reachable beside the tree it validates
+pub use parser::{spec_kind, SpecKind};
 
 // the parse lane's construction macros, crate-root reachable for the
 // `use crate::slot_alloc;` house style — never public

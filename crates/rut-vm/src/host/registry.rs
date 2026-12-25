@@ -165,12 +165,12 @@ impl HostRegistry {
         for (name, (params, ret)) in expected {
             match self.fns.get(name) {
                 None => panic!(
-                    "host fn `{name}` is declared by a mounted package but never bound — register the body before Vm::new"
+                    "host function `{name}` is declared by a mounted package but never bound — register the body before Vm::new"
                 ),
                 Some(b) => {
                     if b.sigs.slice() != params.as_slice() || b.sigs.ret != *ret {
                         panic!(
-                            "host fn `{name}` signature drift: the pkg declares {}, the binding is {}",
+                            "host function `{name}` signature drift: the pkg declares {}, the binding is {}",
                             host_sig_str(params, ret),
                             host_sig_str(b.sigs.slice(), &b.sigs.ret)
                         );
@@ -187,7 +187,7 @@ impl HostRegistry {
             }
             if !expected.contains_key(name) {
                 panic!(
-                    "host fn `{name}` is bound but declared by no mounted package — the surface is missing"
+                    "host function `{name}` is bound but declared by no mounted package — the surface is missing"
                 );
             }
         }
@@ -219,7 +219,7 @@ impl HostRegistry {
             for name in declared.keys() {
                 if !pkg.rows.contains_key(name) {
                     panic!(
-                        "host fn `{}::{name}` is declared by the mounted pkg but never bound — installer `{}` must register it",
+                        "host function `{}::{name}` is declared by the mounted pkg but never bound — installer `{}` must register it",
                         pkg.scope, pkg.scope
                     );
                 }
@@ -228,7 +228,7 @@ impl HostRegistry {
                 if let Some((params, ret)) = declared.get(name) {
                     if b.sigs.slice() != params.as_slice() || b.sigs.ret != *ret {
                         panic!(
-                            "host fn `{}::{name}` signature drift: the pkg declares {}, the binding is {}",
+                            "host function `{}::{name}` signature drift: the pkg declares {}, the binding is {}",
                             pkg.scope,
                             host_sig_str(params, ret),
                             host_sig_str(b.sigs.slice(), &b.sigs.ret)

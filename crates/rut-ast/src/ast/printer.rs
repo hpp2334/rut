@@ -21,7 +21,7 @@
 use crate::ast::error::ErrorNode;
 use crate::ast::expr::ExprRef;
 use crate::ast::handle::{AnyHandle, Handle, NodeKind};
-use crate::ast::item::{AliasNode, EnumMemberNode, Linkage, ModDeclNode, PrimitiveNode, UseNode};
+use crate::ast::item::{AliasNode, EnumMemberNode, ImportNode, Linkage, PrimitiveNode};
 use crate::ast::item::{
     EnumNode, FieldDeclNode, FieldRef, FnNode, InterfaceNode, ItemRef, MemberRef, MethodDeclNode,
     MethodRef, ModuleConstNode, ModuleNode, ParamNode, ParamRef, SelfParamNode, StructNode, Vis,
@@ -184,37 +184,19 @@ fn item_dump(doc: &Doc, r: ItemRef, next: &mut u32) -> PrintNode {
             module_fields(doc, h.get(a), &mut fields, next);
             <ModuleNode as NodeKind>::NAME
         }
-        ItemRef::ModDecl(h) => {
+        ItemRef::Import(h) => {
             let d = h.get(a);
             fields.push(field("vis", PrintVal::Vis(d.vis())));
-            fields.push(field(
-                "name",
-                PrintVal::Str(doc.text(d.name.span).to_string()),
-            ));
-            <ModDeclNode as NodeKind>::NAME
-        }
-        ItemRef::Use(h) => {
-            let d = h.get(a);
-            fields.push(field("vis", PrintVal::Vis(d.vis())));
-            fields.push(field(
-                "path",
-                PrintVal::Idents(
-                    d.path
-                        .iter()
-                        .map(|n| doc.text(n.span).to_string())
-                        .collect(),
-                ),
-            ));
             fields.push(field(
                 "names",
                 PrintVal::Idents(
-                    d.names
-                        .iter()
+                    d.local_names()
                         .map(|n| doc.text(n.span).to_string())
                         .collect(),
                 ),
             ));
-            <UseNode as NodeKind>::NAME
+            fields.push(field("spec", PrintVal::Str(d.spec.text.clone())));
+            <ImportNode as NodeKind>::NAME
         }
         ItemRef::Alias(h) => {
             let d: &AliasNode = h.get(a);
@@ -1252,12 +1234,25 @@ fn json_escape(s: &str, out: &mut String) {
     out.push('"');
 }
 
+/// the JSON tag of an ITEM's visibility tier — the spelled keyword
+/// (`export`, `export(pkg)`, `private`). The demo's `VisTag` union is
+/// this exact vocabulary.
 fn vis_tag(v: Vis) -> &'static str {
     match v {
-        Vis::Pub => "pub",
-        Vis::Super => "super",
-        Vis::Pkg => "pkg",
-        Vis::Self_ => "self",
+        Vis::Pub => "export",
+        Vis::Pkg => "export(pkg)",
+        Vis::Self_ => "private",
+    }
+}
+
+/// the JSON tag of a MEMBER's visibility dial — the member spelling
+/// (`public`, `public(pkg)`); `None` is the unannotated default and
+/// emits nothing
+fn member_tag(v: Vis) -> &'static str {
+    match v {
+        Vis::Pub => "public",
+        Vis::Pkg => "public(pkg)",
+        Vis::Self_ => "private",
     }
 }
 
@@ -1401,7 +1396,7 @@ fn val_json(v: &PrintVal, out: &mut String) {
         PrintVal::Flag(b) => out.push_str(if *b { "true" } else { "false" }),
         PrintVal::Vis(v) => out.push_str(&format!("\"{}\"", vis_tag(*v))),
         PrintVal::OptVis(v) => match v {
-            Some(v) => out.push_str(&format!("\"{}\"", vis_tag(*v))),
+            Some(v) => out.push_str(&format!("\"{}\"", member_tag(*v))),
             None => out.push_str("null"),
         },
         PrintVal::Op(op) => out.push_str(&format!("\"{:?}\"", op)),
@@ -1418,12 +1413,21 @@ fn render_json(root: &PrintNode) -> String {
 
 // ---- renderer 2: text (CLI `rut dump`) ----
 
+/// an ITEM's visibility tier, spelled — the text renderer's word
 fn vis_str(v: Vis) -> &'static str {
     match v {
-        Vis::Pub => "pub",
-        Vis::Super => "pub(super)",
-        Vis::Pkg => "pub(pkg)",
-        // the unannotated default — the `pub(self)` spelling is gone
+        Vis::Pub => "export",
+        Vis::Pkg => "export(pkg)",
+        // the unannotated default
+        Vis::Self_ => "private",
+    }
+}
+
+/// a MEMBER's visibility dial, spelled — the text renderer's word
+fn member_str(v: Vis) -> &'static str {
+    match v {
+        Vis::Pub => "public",
+        Vis::Pkg => "public(pkg)",
         Vis::Self_ => "private",
     }
 }
@@ -1572,7 +1576,7 @@ fn val_text(label: &str, v: &PrintVal, d: usize, src: &str, out: &mut String) {
         PrintVal::Vis(v) => out.push_str(&format!("{i}{label}: {}\n", vis_str(*v))),
         PrintVal::OptVis(v) => {
             if let Some(v) = v {
-                out.push_str(&format!("{i}{label}: {}\n", vis_str(*v)))
+                out.push_str(&format!("{i}{label}: {}\n", member_str(*v)))
             }
         }
         PrintVal::Op(op) => out.push_str(&format!("{i}{label}: {}\n", binop_str(*op))),
@@ -1676,11 +1680,8 @@ fn print_node_of(doc: &Doc, h: AnyHandle, next: &mut u32) -> PrintNode {
     if let Some(x) = h.downcast::<ModuleNode>() {
         return item_dump(doc, ItemRef::Module(x), next);
     }
-    if let Some(x) = h.downcast::<ModDeclNode>() {
-        return item_dump(doc, ItemRef::ModDecl(x), next);
-    }
-    if let Some(x) = h.downcast::<UseNode>() {
-        return item_dump(doc, ItemRef::Use(x), next);
+    if let Some(x) = h.downcast::<ImportNode>() {
+        return item_dump(doc, ItemRef::Import(x), next);
     }
     if let Some(x) = h.downcast::<AliasNode>() {
         return item_dump(doc, ItemRef::Alias(x), next);

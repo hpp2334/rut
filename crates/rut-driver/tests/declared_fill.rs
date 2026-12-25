@@ -9,11 +9,11 @@
 /// A declared conformer with NO interface-typed boundary anywhere: the
 /// only call is the inherent static bind.
 const PLAIN: &str = "\
-interface Mark { fn tag(self) -> u32; }
-struct S impl Mark { n: u32;
-    pub fn tag(self) -> u32 { return self.n; }
+interface Mark { function tag(self) -> u32; }
+struct S implement Mark { n: u32;
+    public function tag(self) -> u32 { return self.n; }
 }
-offer fn main() -> u32 {
+offer function main() -> u32 {
     let s = S { n: 7 };
     return s.tag();
 }
@@ -23,12 +23,12 @@ offer fn main() -> u32 {
 /// `Flow<u32> impl IntoFlow<u32>` is a declared pair of its own — the
 /// type never crosses `IntoFlow`'s boundary in this program.
 const GENERIC: &str = "\
-interface IntoFlow<E> { fn into(self) -> E; }
-struct Flow<T> impl IntoFlow<T> { inner: T;
-    pub fn new(v: T) -> Self { return Self { inner: v }; }
-    pub fn into(self) -> T { return self.inner; }
+interface IntoFlow<E> { function into(self) -> E; }
+struct Flow<T> implement IntoFlow<T> { inner: T;
+    public function new(v: T) -> Self { return Self { inner: v }; }
+    public function into(self) -> T { return self.inner; }
 }
-offer fn main() -> u32 {
+offer function main() -> u32 {
     let f = Flow<u32>::new(9);
     return f.into();
 }
@@ -37,12 +37,12 @@ offer fn main() -> u32 {
 /// The exporter: a generic type AND its declared interface, exported
 /// with a factory whose return type carries the instantiation.
 const EXPORTER: &str = "\
-pub interface Read2<T> { fn peek(self) -> u32; }
-pub struct Src<T> impl Read2<T> { id: u32;
-    pub fn new(v: u32) -> Self { return Self { id: v }; }
-    pub fn peek(self) -> u32 { return self.id; }
+export interface Read2<T> { function peek(self) -> u32; }
+export struct Src<T> implement Read2<T> { id: u32;
+    public function new(v: u32) -> Self { return Self { id: v }; }
+    public function peek(self) -> u32 { return self.id; }
 }
-pub fn make(v: u32) -> Src<i32> { return Src<i32>::new(v); }
+export function make(v: u32) -> Src<i32> { return Src<i32>::new(v); }
 ";
 
 /// The consumer: `Src<i32>` arrives from the exporter and is used
@@ -50,8 +50,8 @@ pub fn make(v: u32) -> Src<i32> { return Src<i32>::new(v); }
 /// declaration pair (the exporter's own, read from the one table)
 /// must still fill the row.
 const CONSUMER: &str = "\
-use exporter::{ Src, make };
-offer fn main() -> i32 {
+import { Src, make } from \"exporter\";
+offer function main() -> i32 {
     let s: Src<i32> = make(4);
     return s.peek() as i32;
 }
@@ -177,12 +177,12 @@ fn a_field_spelled_instantiation_fills_before_the_decl_validates() {
     let compiled = linked(&[(
         "app",
         "\
-interface Read3<T> { fn peek(self) -> u32; }
-struct Src<T> impl Read3<T> { id: u32;
-    pub fn peek(self) -> u32 { return self.id; }
+interface Read3<T> { function peek(self) -> u32; }
+struct Src<T> implement Read3<T> { id: u32;
+    public function peek(self) -> u32 { return self.id; }
 }
 struct Store { s: Src<i32>; }
-offer fn main() -> u32 {
+offer function main() -> u32 {
     let st = Store { s: Src<i32> { id: 3 } };
     return st.s.peek();
 }

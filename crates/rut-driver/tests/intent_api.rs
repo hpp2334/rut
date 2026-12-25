@@ -36,15 +36,15 @@ fn util_world(tag: &str) -> rut_testkit::Scratch {
     );
     write(
         &app,
-        "src/mod.rut",
-        "use util::{ twice };\n\noffer fn go() -> i64 {\n    return twice(21);\n}\n",
+        "src/index.rut",
+        "import { twice } from \"util\";\n\noffer function go() -> i64 {\n    return twice(21);\n}\n",
     );
     let util = root.join("util");
     write(&util, "rut.jsonc", r#"{"name": "util"}"#);
     write(
         &util,
-        "src/mod.rut",
-        "pub fn twice(v: i64) -> i64 {\n    return v * 2;\n}\n",
+        "src/index.rut",
+        "export function twice(v: i64) -> i64 {\n    return v * 2;\n}\n",
     );
     root
 }
@@ -114,15 +114,18 @@ fn pkg_host_offers_the_host_bodies() {
     let mut sample = rut_vm::HostPkg::new("sample_host");
     sample.register::<_, (i64,), i64, _>("twice", |_vm: &mut rut_vm::interp::Vm, v: i64| v * 2);
     // the demand side: the row derives from the pkg's own source
-    let surface =
-        rut_driver::Pkg::builder("sample_host", "pub host fn twice(v: i64) -> i64;\n").build();
+    let surface = rut_driver::Pkg::builder(
+        "sample_host",
+        "export host function twice(v: i64) -> i64;\n",
+    )
+    .build();
     let compiled = rut_driver::Session::builder()
         .bundle(
             rut_driver::Bundle::builder()
                 .pkg(
                     rut_driver::Pkg::builder(
                         "app",
-                        "use sample_host::{ twice };\n\noffer fn go() -> i64 {\n    return twice(20);\n}\n",
+                        "import { twice } from \"sample_host\";\n\noffer function go() -> i64 {\n    return twice(20);\n}\n",
                     )
                     .manifest(rut_driver::Manifest::lib("app", &["sample_host"]))
                     .build(),
@@ -163,7 +166,7 @@ fn pkg_host_offers_the_host_bodies() {
 /// mounted data (the data door).
 #[test]
 fn a_built_bundle_assembles_and_the_run_compiles() {
-    let src = "offer fn go() -> i64 {\n    return 6 * 7;\n}\n";
+    let src = "offer function go() -> i64 {\n    return 6 * 7;\n}\n";
     let inline = rut_driver::BundleBuilder::module("app", src).build();
     // assembly, never compilation: the handle carries text, not bytes
     let via_handle = rut_driver::Session::builder()

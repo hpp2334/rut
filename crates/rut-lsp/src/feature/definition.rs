@@ -28,12 +28,12 @@
 //! kinds for its query AND every scanned site (a refused name counts
 //! nothing, on either side of the query).
 
-use crate::resolve::cursor::{Cursor, UseAt};
+use crate::resolve::cursor::{Cursor, ImportAt};
 use crate::resolve::ty_infer::QualHit;
 use crate::resolve::{one_name_refused, MemberHit, MemberTarget};
 use crate::world::{File, FileId, World};
 
-use rut_ast::UseNode;
+use rut_ast::ImportNode;
 
 use crate::resolve::DefLocation;
 
@@ -71,17 +71,22 @@ pub(crate) fn definition_silent(w: &World, file: FileId, pos: u32, c: &Cursor) -
     let d = w.file(file);
     let ast = d.doc.ast();
     match c {
-        Cursor::Use {
+        Cursor::Import {
             node,
-            at: UseAt::Leaf(i),
-            ..
+            at: ImportAt::Name(i),
         } => {
             let uh = node
-                .downcast::<UseNode>()
-                .expect("a use cursor rides a use node");
+                .downcast::<ImportNode>()
+                .expect("an import cursor rides an import node");
             let ud = uh.get(ast);
-            let leaf = ud.names[*i];
-            one_name_refused(w, file, leaf.ident)
+            let rut_ast::ImportClause::Named(names) = &ud.clause else {
+                return false;
+            };
+            let Some(row) = names.get(*i) else {
+                return false;
+            };
+            let local = row.alias.unwrap_or(row.name);
+            one_name_refused(w, file, local.ident)
         }
         // a record-literal label names a field, never a binding; the
         // one-name gate must not silence it
@@ -236,7 +241,9 @@ fn cursor_name(w: &World, file: FileId, c: &Cursor) -> Option<rut_ast::Name> {
             span: *span,
         }),
         Cursor::Path { node, at, .. } => Some(crate::resolve::cursor::path_seg(ast, *node, *at)),
-        Cursor::Member { .. } | Cursor::Use { .. } | Cursor::Selfy { .. } | Cursor::Nothing => None,
+        Cursor::Member { .. } | Cursor::Import { .. } | Cursor::Selfy { .. } | Cursor::Nothing => {
+            None
+        }
     }
 }
 

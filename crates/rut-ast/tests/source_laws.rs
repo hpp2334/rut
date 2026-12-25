@@ -105,8 +105,8 @@ fn source_edit_matches_a_cold_recount_over_random_shapes() {
         ("line one\nline two\nline three\n", "line one\nline three\n"),
         ("x = \"a\\nb\"\ny = 2\n", "x = \"a\\nb\"\nz = 3\ny = 2\n"),
         (
-            "fn f() {\n    r#\"\nbody\n\"#\n}\n",
-            "fn f() {\n    r#\"\nbody2\n\"#\n}\n",
+            "function f() {\n    r#\"\nbody\n\"#\n}\n",
+            "function f() {\n    r#\"\nbody2\n\"#\n}\n",
         ),
     ];
     for (old, new) in shapes {

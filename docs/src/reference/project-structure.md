@@ -1,13 +1,12 @@
 # Project structure and rut.jsonc
 
-One directory is one module; its `rut.jsonc` names the exact package it
-answers to. The body is a **file module
-tree** under the package's `src/` shell: the root module is
-`src/mod.rut`, and `mod NAME;` declarations in it mount child modules
-(`src/NAME/mod.rut` beside the declaring file, or the single-file
-`NAME.rut` next to it) — recursively, so the whole module tree lives
-under `src/`, and only the module tree does: the manifest and
-`rut.lock` stay at the package root. The shell is law, not
+One directory is one package; its `rut.jsonc` names the exact package it
+answers to. The body is a set of files under the package's `src/`
+shell: the root file is `src/index.rut` — the **barrel**, the surface
+other packages import — and a file joins the package when an import
+edge names it (`import { .. } from "./name"` or `from "@/a/b"`), so the
+whole module set lives under `src/`, and only the package body does:
+the manifest and `rut.lock` stay at the package root. The shell is law, not
 convention — a `.rut` outside `src/` refuses at the pack door and in
 the source-zip grammar alike ([source packages and the source zip](source-zip.md)). The manifest is
 what makes the directory **the runnable unit**: `rut run <dir>` (or its
@@ -19,7 +18,7 @@ the resolution laws, and where everything lives in the toolchain tree.
 ## The manifest
 
 ```jsonc
-// rut/greet/rut.jsonc — a package: the body is src/mod.rut
+// rut/greet/rut.jsonc — a package: the body is src/index.rut
 {
   "name": "greet"
 }
@@ -44,13 +43,13 @@ The keys, all of them:
 
 | key | meaning |
 |---|---|
-| `name` | the package's use-path name: bare `[a-zA-Z0-9_]+` only. A scoped or quoted spelling is a manifest error. It is also the host rows' registration scope — the embedding Rust opens its bindings under this one name ([Host fns](host-fns.md)) |
+| `name` | the package's import-name: bare `[a-zA-Z0-9_]+` only. A scoped or quoted spelling is a manifest error. It is also the host rows' registration scope — the embedding Rust opens its bindings under this one name ([Host functions](host-fns.md)) |
 | `version` | the package release version: strict canonical `x.y.z` (three non-negative decimal integers in `0..=4294967295`, no leading zeros). Optional on local-only packages; required by `rut publish` ([The rut CLI](cli.md)) |
 | `registry` | one canonical `http(s)` registry origin (`scheme://host[:port]`, no path/query/fragment/trailing slash) that this manifest's registry dependency rows resolve against. Optional on its own; required when any `deps` row carries a `version` descriptor ([Package registry and consumption](registry.md)). |
-| `deps` | the transitively mounted dependencies — and the declaration table: a pkg may `use` exactly the heads its manifest names (`deps` ∪ `builtin`, plus `dev-deps` at the program root), so a head riding someone else's `deps` is mounted but not nameable ([Nameability](dependency-kinds.md#nameability)). One source per descriptor: `pkg = { path = "..." }` (relative to this manifest), `pkg = { url = "https://…" }` (a direct remote source zip), or `pkg = { version = "1.2" }` (`x.y.z`, `x.y`, `x`, or `latest` — a registry request requiring top-level `registry`) — never more than one, never none. Descriptors carry **no pin**: the `sha256` key is retired from the grammar, and the pins live in the walk root's `rut.lock` beside this manifest (v2: registry rows carry their exact resolved `version`, direct url rows do not) — plain `rut install` resolves aliases and writes it; `--locked` verifies it without alias resolution; every load verifies against it ([Dependency kinds](dependency-kinds.md), [Package registry and consumption](registry.md), [The rut CLI](cli.md)). `optional` is rejected here. |
+| `deps` | the transitively mounted dependencies — and the declaration table: a pkg may import exactly the names its manifest declares (`deps` ∪ `builtin`, plus `dev-deps` at the program root), so a name riding someone else's `deps` is mounted but not nameable ([Nameability](dependency-kinds.md#nameability)). One source per descriptor: `pkg = { path = "..." }` (relative to this manifest), `pkg = { url = "https://…" }` (a direct remote source zip), or `pkg = { version = "1.2" }` (`x.y.z`, `x.y`, `x`, or `latest` — a registry request requiring top-level `registry`) — never more than one, never none. Descriptors carry **no pin**: the `sha256` key is retired from the grammar, and the pins live in the walk root's `rut.lock` beside this manifest (v2: registry rows carry their exact resolved `version`, direct url rows do not) — plain `rut install` resolves aliases and writes it; `--locked` verifies it without alias resolution; every load verifies against it ([Dependency kinds](dependency-kinds.md), [Package registry and consumption](registry.md), [The rut CLI](cli.md)). `optional` is rejected here. |
 | `dev-deps` | mounted only while building/testing this pkg itself — never in a consumer's world. Descriptors are **`path`-only**: a dev row is directory-time metadata for the declarer's own build, nothing to fetch ([Dependency kinds](dependency-kinds.md)) |
 | `style` | formatter knobs: `indent_width` (1–8, default 4), `max_width` (≥ 20, default 100). Schema-free at the manifest layer — unknown keys ride; malformed values are formatter errors, never compile errors. Resolution: the nearest ancestor manifest of the formatted file; no manifest → defaults. |
-| `builtin` | the engine capabilities' participation contract: `builtin: { reflect: true }` is the one spelling today — it lets THIS pkg `use builtin::reflect::..` (default false; the declaration does not travel — a consumer spells its own) |
+| `builtin` | the engine capabilities' participation contract: `builtin: { reflect: true }` is the one spelling today — it lets THIS pkg import the gated `reflect` namespace (`import { reflect } from "builtin"`) and spell its doors (default false; the declaration does not travel — a consumer spells its own) |
 
 The bundle wire pair `format`/`format_version` is **legal-optional**
 on the ONE grammar — every lane: `rut pack` stamps the
@@ -58,12 +57,13 @@ pair into the packed manifest at the pack door, the source-zip reader
 gates on it, and a directory manifest carrying it is unusual but
 harmless and legal. Five keys are **retired** and refuse loudly —
 everywhere, nothing grandfathered — each error naming the fix:
-`type` (*"there is one package kind; a `host fn` row rides any
-package's module tree"*), `entry` (*"the root module is `src/mod.rut`
-under the package, declared by `mod NAME;`"*),
+`type` (*"there is one package kind; a `host function` row rides any
+package's files"*), `entry` (*"entry: retired — the root module is
+`src/index.rut` under the package; a file joins the package when an
+import names it"*),
 `consts` (constants live beside the rows as ordinary module consts; see
-[Host fns](host-fns.md)), `namespace` (module paths and `pub use`
-re-exports are the spellings), and `host_scope`
+[Host functions](host-fns.md)), `namespace` (namespace rows — `export * as
+x from "…"` — and named re-exports are the spellings), and `host_scope`
 (the registration scope is the package name).
 
 The **grammar is strict at the top level**: the keys above are all of
@@ -74,8 +74,8 @@ same way (`peer-deps` and `inline` are unknown keys now).
 
 The **body keys are repealed**: `entry.lib` and `entry.libs` refuse
 loudly — on every lane, the packed manifest included — each error
-naming the fix: the root module is `src/mod.rut`, structure lives in
-`mod` directories under `src/`.
+naming the fix: the root module is `src/index.rut`, structure lives in
+the files an import edge names under `src/`.
 
 The manifest text is **JSONC** — `//` line comments, `/* */` block
 comments, and trailing commas are all legal — parsed by `serde_json`
@@ -90,13 +90,14 @@ the fix — comments are the prose now.
 
 ## Resolution laws
 
-- **Exact, single-step.** A use path resolves only if a module with
-  that `name` is mounted **and the consuming manifest declares it** —
-  nameability is declaration-scoped, so a mounted-but-undeclared head
-  is the D5 diagnostic naming the mount edge and the fix row
+- **Exact, single-step.** An import from a bare name resolves only if
+  a package with that `name` is mounted **and the consuming manifest
+  declares it** — nameability is declaration-scoped, so a
+  mounted-but-undeclared name is the D5 diagnostic naming the mount
+  edge and the fix row
   ([Dependency kinds](dependency-kinds.md)). Nothing is derived from
-  directories or file layouts beyond the `mod` declarations the source
-  itself spells.
+  directory listings: the module set is what the source's own import
+  edges reach.
 - **The walk is recursive, with a cycle guard; first mount wins.** An
   already-mounted name (the embedder's, the root's, or an earlier
   dep's) is never overwritten — the consumer's own path for a package
@@ -109,75 +110,81 @@ the fix — comments are the prose now.
 - **`builtin` needs no `deps` row** — every package compile is offered
   the engine's compiled exports unconditionally, and the package name
   is reserved against user manifests
-  ([builtin and the swappable packages](stdlib.md)). Every name still
-  requires `use builtin::{ .. };` per
+  ([builtin and the swappable packages](stdlib.md)). Every gated name
+  still rides an edge — `import { panic } from "builtin"` — per
   [builtin and the swappable packages](stdlib.md).
 
 ## Module trees
 
-A package's body is authored as a **file module tree** — the
-`tur_kit`-style layout:
+A package's body is authored as a **file tree** reached from the
+barrel — the `tur_kit`-style layout:
 
 ```
 tur_kit/
-├── rut.jsonc        # no entry keys — src/mod.rut IS the lib
+├── rut.jsonc        # no entry keys — src/index.rut IS the lib
 └── src/
-    ├── mod.rut      # the root module
+    ├── index.rut      # the barrel
     ├── layout/
-    │   └── mod.rut  # tur_kit::layout
+    │   └── index.rut  # @/layout  (or ./layout from the barrel)
     └── widget/
-        └── mod.rut  # tur_kit::widget
+        └── index.rut  # @/widget
 ```
 
-The root module declares its children:
+The barrel re-exports what other packages may import and shapes its own
+internals with private edges:
 
 ```rut
-// tur_kit/src/mod.rut
-pub mod layout;
-pub mod widget;
+// tur_kit/src/index.rut
+export * as layout from "./layout";
+export * as widget from "./widget";
 ```
 
-Mounting is **declared, not discovered**: `mod NAME;` (or `pub mod
-NAME;`) in a file resolves against the sibling `NAME/mod.rut`
-directory — or, when there is no such directory, the single-file
-spelling `NAME.rut` beside it (both spellings under `src/`; both
-present is a loud ambiguity naming both spellings; a single-file child
-mounts at the logical mod path `NAME` exactly as the directory would).
-The loader never reads a directory listing — an undeclared directory is
-invisible, a declared child that is missing under both spellings (or
-whose directory carries no `mod.rut`) is a loud error naming the
-spellings. Mounting is recursive and cycle-guarded by file identity; a
-repeated declaration mounts once.
+**A file joins the package when an import names it.** There is no
+module declaration to write and no directory to register: the loader
+walks the import edges outward from `src/index.rut`, and each edge's
+specifier is probed as `{stem}.rut` first, then `{stem}/index.rut`
+(either spelling names the module; both present is a loud ambiguity
+naming both; a directory without its `index.rut` refuses loudly). The
+loader never reads a directory listing — a file no edge reaches is not
+in the package, and the pack door refuses it
+(`pack: …: nothing imports this module — import it (`import { .. } from "…"`) or delete it`).
+The walk is reachability, not declaration order: two files may both
+import `./util` (a diamond is not a cycle), while a cycle between
+files is refused — the edge that closes it diagnoses ``cyclic import:
+`{file}` is already being resolved`` at its own specifier
+([Modules and visibility](modules-and-visibility.md)).
 
-Visibility is per module file ([Modules and
-visibility](modules-and-visibility.md)): plain declarations are visible
-in their own module and its descendants, `pub(pkg)` shares inside the
-package, `pub` crosses packages. Cross-file references inside one
-package are qualified positions (`layout::Column`, `widget::mk(3)` —
-the `::` spelling); `use` statements stay the only cross-package door
-(`use tur_kit::layout::{ Column }`).
+Visibility is per file ([Modules and
+visibility](modules-and-visibility.md)): unannotated declarations are
+private to their file, `export(pkg)` shares inside the package,
+`export` crosses packages. Cross-file references ride the importing
+file's own edges — `import * as layout from "./layout"` then
+`layout::Column`, or a named `import { Column } from "@/layout"` — and
+package names stay the only cross-package door
+(`import { Column } from "tur_kit"`, through the barrel's re-exports).
 
 ### Host rows in the tree
 
-A `host fn` row is a declaration like any other, so it rides the same
-tree: a root row sits in `src/mod.rut`, and the rows of a sub-module
-sit in that module's file. The registration naming follows the module
-path — a row under `net/` registers as `pkg::net::name` (async
+A `host function` row is a declaration like any other, so it rides the
+same tree: a root row sits in `src/index.rut`, and the rows of a
+sub-module sit in that file. The registration naming follows the
+module key — a row under `net/` registers as `pkg::net::name` (async
 families ride the qualified name too — `pkg::net::send__start` et
 al), while the root's own rows keep the flat `pkg::name` shape.
-Consumers spell the tree in their uses (`use http::net::{ send }`),
-and the embedding Rust registers the bodies scope-relatively
+Consumers reach the tree through the barrel's namespace row
+(`import { net } from "http"`, then `net::send(..)`), and the
+embedding Rust registers the bodies scope-relatively
 (`"net::send"` under `HostPkg::new("http")` — [embedding and native
-modules](embedding.md)). The `pub` on both the `mod` edge and the
-host row is what a consumer's `use` crosses:
+modules](embedding.md)). The `export` on the namespace row and on the
+host row itself is what a consumer's import crosses:
 
 ```
 myhost/
 ├── rut.jsonc           # { "name": "myhost" }
 └── src/
-    ├── mod.rut         # the root: pub mod net;  + a flat row
+    ├── index.rut         # the root: export * as net from "./net";  + a flat row
     └── net/
-        └── mod.rut     # myhost::net — the tree's rows
+        └── index.rut     # myhost::net — the tree's rows
 ```
 
 ## The toolchain tree
@@ -233,8 +240,8 @@ the language core, and its layers point downward only — the actor's
 event loop, then the session's one method per request, then the load
 lanes and the queries (`analysis`, `completion`, `definition`,
 `check`, and the rest), then the resolver and the world — all the way
-to the classifier: the SEALED `doc` module (a private `mod` hides
-even its own `pub` items), which sits on the frontend crates for the
+to the classifier: the SEALED `doc` module (a private Rust `mod` hides
+even its own public items), which sits on the frontend crates for the
 same reason — so a feature cannot land on one and miss the other, and
 embedders take the core without an editor at all. `rut-lsp-wasm` is
 the thin wasm-bindgen face over that core: every exported method
@@ -248,8 +255,8 @@ demand:
 
 | package | shape |
 |---|---|
-| `builtin` | the language's engine surface — the intrinsic primitives (the float math members on `f32`/`f64` included), the four intrinsic structs, the intrinsic fns, and the constants, written in rut as `intrinsic` declarations the compiler lowers; auto-mounted into every package compile, and reserved against user packages |
-| `ink` | the logger — its two `pub host fn` rows and the `Logger` wrapper struct in one package; bodies in `rut-std` (`ink::pkg`) |
+| `builtin` | the language's engine surface — the intrinsic primitives (the float math members on `f32`/`f64` included), the four intrinsic structs, the intrinsic functions, and the constants, written in rut as `intrinsic` declarations the compiler lowers; auto-mounted into every package compile, and reserved against user packages |
+| `ink` | the logger — its two `export host function` rows and the `Logger` wrapper struct in one package; bodies in `rut-std` (`ink::pkg`) |
 | `strbuild` | the string builder — the five rows beside the `StringBuilder` struct; bodies in `rut-std` |
 | `futures` | the launcher rows (`__launch`/`__abort`/`__sleep`/…) beside the typed surface (`launch_future`, `sleep`); bodies in `rut-std` |
 | `http` | the std HTTP lanes — the rows in the pkg's own `net/` + `stream/` mods, the `HttpClient` face over them; bodies in `rut-std` |

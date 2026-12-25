@@ -1,7 +1,7 @@
 {
   // bench-cross/ — the crossing-tax benchmark's pkg (the
-  // crossing-fastpath plan, phase 0): `pub host fn` rows only (no
-  // `offer fn`) — the bodies live in rut-std's `bench_cross::pkg()` (the
+  // crossing-fastpath plan, phase 0): `export host function` rows only
+  // (no `offer function`) — the bodies live in rut-std's `bench_cross::pkg()` (the
   // mounting shape). Deliberately EMPTY bodies: whatever a call costs
   // beyond the callee's own work IS the crossing, so the bench row that
   // mounts this pkg (benches/workloads/crossing-nop) measures exactly

@@ -17,7 +17,7 @@ impl<'a, 'b, 'r> FnCompiler<'a, 'b, 'r> {
             Some(TyKind::Fn { params, ret }) => (params, ret),
             _ => (Vec::new(), TY_NIL),
         };
-        // param types: annotations first, then the expected fn type
+        // param types: annotations first, then the expected function type
         let mut param_tys = Vec::new();
         for (i, p) in params.iter().enumerate() {
             let ty = match *p {
@@ -29,7 +29,7 @@ impl<'a, 'b, 'r> FnCompiler<'a, 'b, 'r> {
                         } else {
                             self.build.err(
                                 self.at_any(p.any()),
-                                "lambda parameter needs a type annotation (or an expected fn type)",
+                                "lambda parameter needs a type annotation (or an expected function type)",
                             );
                             TY_I32
                         }
@@ -110,7 +110,7 @@ impl<'a, 'b, 'r> FnCompiler<'a, 'b, 'r> {
         // record the resolved signature for the body compilation —
         // param/ret types AND the creation site's substitution (the
         // body compiler re-arms its type env from it, so a lambda
-        // inside a generic fn/method — and any lambda IT creates —
+        // inside a generic function/method — and any lambda IT creates —
         // resolves annotations against the enclosing generics).
         // Keyed by the INSTANTIATION's fid: one lambda node compiles
         // once per enclosing generic substitution (one body per

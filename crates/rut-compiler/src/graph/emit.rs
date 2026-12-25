@@ -6,7 +6,7 @@
 //! on its node ([`CompiledPkg`]); the ask takes the node out, compiles
 //! over the owner's scope, and puts the node back.
 
-use std::collections::HashMap;
+use std::collections::{BTreeMap, BTreeSet, HashMap, VecDeque};
 
 use rut_ast::lexer::diag::Diag;
 use rut_ast::lexer::span::Span;
@@ -93,6 +93,12 @@ impl<'a> Emitter<'a> {
             if let Some(t) = types.find_inst(&slot, &args) {
                 return Ok(t);
             }
+            // THE ROW'S FIRST BIRTH fills its declared pairs here, in
+            // the owner's scope (the member surface lives here). A
+            // consumer's type ask can lay the row long before the body
+            // that names it is emitted; waiting for that emission would
+            // leave the pair declared but unfilled.
+            let mark = types.mark();
             let mut eb = Build::over(node.pkg, build.lend_program());
             let struct_arity = d.generics.len();
             let row_args: Vec<TypeId> = args
@@ -110,6 +116,12 @@ impl<'a> Emitter<'a> {
                 ModuleFileSpan::NONE,
                 false,
             );
+            if !eb.diags().is_empty() {
+                let label = self.table.label(owner).into_owned();
+                self.diags.extend(label_diags(eb.take_diags(), &label));
+                return Err(());
+            }
+            crate::pkg::mono::build_vtables(&node.scope, names, self, types, &mut eb, &mark)?;
             if !eb.diags().is_empty() {
                 let label = self.table.label(owner).into_owned();
                 self.diags.extend(label_diags(eb.take_diags(), &label));
@@ -192,7 +204,7 @@ impl<'a> Emitter<'a> {
                     self.diags.push(Diag::new(
                         Span::new(0, 0),
                         format!(
-                            "`{owner_label}` declares no fn `{decl_label}` for the instantiation a consumer asked"
+                            "`{owner_label}` declares no function `{decl_label}` for the instantiation a consumer asked"
                         ),
                     ));
                     return Err(());
@@ -404,7 +416,75 @@ impl<'a> TyEmitter for Emitter<'a> {
     }
 }
 
+/// The transitive graph nodes a package's compile must also bind: every
+/// resolved import leaf's target node, plus the origin packages of the
+/// namespace rows on those nodes and the direct deps (followed to a
+/// fixed point — a cross-package namespace re-export's surface lives
+/// in its declaring origin). `deps` (the graph's direct edges) keeps
+/// its meaning; this is the extra origin set.
+fn bound_dep_origins(
+    graph: &ProgramGraph<'_>,
+    deps: &[usize],
+    imports: &super::ImportIndex,
+) -> Vec<usize> {
+    let direct: BTreeSet<usize> = deps.iter().copied().collect();
+    let mut reached: BTreeSet<usize> = direct.clone();
+    for leaf in imports.bindings() {
+        if let super::ImportTarget::Dep { node, .. } = &leaf.target {
+            reached.insert(*node);
+        }
+    }
+    let mut queue: VecDeque<usize> = reached.iter().copied().collect();
+    while let Some(j) = queue.pop_front() {
+        let Some(cp) = graph.compiled_at(j) else {
+            continue;
+        };
+        for ns in &cp.exports.namespaces {
+            let Ok(origin) = Spec::parse(ns.origin.as_ref()) else {
+                continue;
+            };
+            let Some(k) = graph.node_of_spec(&origin) else {
+                continue;
+            };
+            if reached.insert(k) {
+                queue.push_back(k);
+            }
+        }
+    }
+    reached
+        .into_iter()
+        .filter(|j| !direct.contains(j))
+        .collect()
+}
+
 impl<'a> Emitter<'a> {
+    /// One bound dependency record for graph node `j` — the exports,
+    /// scope, records and dep kind the binder reads.
+    fn bound_dep(&self, j: usize) -> Option<super::BoundDep> {
+        let dep_cp = self.graph.compiled_at(j)?;
+        let dep_spec = dep_cp.pkg.spec.clone();
+        let exports = dep_cp.exports.clone();
+        let kind = if self.table.prelude().is_some_and(|p| p.spec == dep_spec) {
+            crate::session::DepKind::Prelude
+        } else {
+            crate::session::DepKind::Declared
+        };
+        let mut records = BTreeMap::new();
+        for m in dep_cp.pkg.files.modules() {
+            records.insert(
+                dep_cp.pkg.files.key(m).into(),
+                dep_cp.pkg.modules.record(m).into(),
+            );
+        }
+        Some(super::BoundDep {
+            exports,
+            origin: dep_spec,
+            node: j,
+            records,
+            kind,
+        })
+    }
+
     /// The compile pass: compile every collected node in topological
     /// order, parking its `CompiledPkg` on the node. Stops at the first
     /// failure; the diags say why.
@@ -422,15 +502,12 @@ impl<'a> Emitter<'a> {
             let pkg = node.pkg;
             let spec = pkg.spec.clone();
             let label = self.table.label(&spec).into_owned();
-            if !pkg.modules.is_flat() {
-                for p in crate::mods::check_modules(&label, pkg) {
-                    self.diags.push(Diag::new(Span::new(0, 0), p));
-                }
-            }
-            let uses = match super::walk::resolve_uses(
+            let imports = match super::walk::resolve_imports(
                 self.table,
                 &self.graph,
                 self.graph.collected_at(i).expect("node is collected"),
+                root,
+                names,
                 &mut self.diags,
             ) {
                 Ok(u) => u,
@@ -442,27 +519,31 @@ impl<'a> Emitter<'a> {
                 .expect("node is collected")
                 .deps
                 .clone();
+            // THE BOUND-DEP SET RULE (one place): the unit receives one
+            // BoundDep per direct graph dep, plus the transitive nodes
+            // its resolved leaves target and the namespace origins
+            // reached from those/direct deps' namespace rows — binding
+            // reads the origins beside the declared deps.
+            let origin_idx = bound_dep_origins(&self.graph, &deps_idx, &imports);
             let mut bound: Vec<super::BoundDep> = Vec::new();
             for j in deps_idx {
-                let Some(dep_cp) = self.graph.compiled_at(j) else {
+                let Some(d) = self.bound_dep(j) else {
                     return;
                 };
-                let dep_spec = dep_cp.pkg.spec.clone();
-                let exports = dep_cp.exports.clone();
-                let head = self.dep_head_id(i, j, &spec, &dep_spec, root, names);
-                let kind = if self.table.prelude().is_some_and(|p| p.spec == dep_spec) {
-                    crate::session::DepKind::Prelude
-                } else {
-                    crate::session::DepKind::Declared
-                };
-                bound.push(super::BoundDep {
-                    exports,
-                    origin: dep_spec,
-                    head,
-                    kind,
-                });
+                bound.push(d);
             }
-            let inputs = super::CompileInputs { deps: bound, uses };
+            let mut origins: Vec<super::BoundDep> = Vec::new();
+            for j in origin_idx {
+                let Some(d) = self.bound_dep(j) else {
+                    return;
+                };
+                origins.push(d);
+            }
+            let inputs = super::CompileInputs {
+                deps: bound,
+                origins,
+                imports,
+            };
             let out = crate::pkg::compile(pkg, names, inputs, self, types, program);
             if !self.diags.is_empty() {
                 return;
@@ -477,51 +558,6 @@ impl<'a> Emitter<'a> {
                 exports: out.exports,
             };
             self.graph.put_node(i, Node::Compiled(Box::new(cp)));
-        }
-    }
-
-    fn dep_head_id(
-        &mut self,
-        node_idx: usize,
-        dep_idx: usize,
-        spec: &Spec,
-        dep_spec: &Spec,
-        root: &Spec,
-        names: &mut Interner,
-    ) -> IdentId {
-        let node = self.graph.collected_at(node_idx).expect("collected");
-        let files = &node.pkg.files;
-        for site in &node.uses {
-            if let super::Head::Dep(i) = &site.head {
-                if *i == dep_idx {
-                    let ast = files.ast(site.node.file);
-                    let un = site.node.value.get(ast);
-                    return un.path[0].ident;
-                }
-            }
-        }
-        if let Some(prelude) = self.table.prelude() {
-            if prelude.spec == *dep_spec {
-                let name = prelude.spec.pkg().to_string();
-                return match names.lookup(&name) {
-                    Some(id) => id,
-                    None => names.intern(&name),
-                };
-            }
-        }
-        let mut spelling = None;
-        for key in node.pkg.manifest.deps.keys() {
-            if let Ok(r) = self.table.resolve_use(spec, key, root) {
-                if r.pkg.spec == *dep_spec {
-                    spelling = Some(key.clone());
-                    break;
-                }
-            }
-        }
-        let text = spelling.expect("a site-less dependency is a declared tree or the prelude");
-        match names.lookup(&text) {
-            Some(id) => id,
-            None => names.intern(&text),
         }
     }
 

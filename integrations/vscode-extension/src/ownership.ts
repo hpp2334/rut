@@ -1,5 +1,5 @@
 // The workspace scan's pure path math — project discovery's merge, a
-// file's owning project, the mod-path `src/` shell, and the env's one
+// file's owning project, the record's `src/` shell, and the env's one
 // path law (`resolveHostPath`: the crate's `/`-joined rooted strings —
 // the `.rut/` store anchor, the `file://` doc-uri resolution). No
 // `vscode` here on purpose: test/workspace-units.js requires the
@@ -28,7 +28,7 @@ function rutHome(): string {
 // is the relative `.rut` by law, so every global-store path it spells
 // arrives RELATIVE (`.rut/deps/<name>@<pin>/…`) — the host maps that
 // spelling back onto the real home. A `file://` input (the
-// mod-name completion probe hands the open document's directory
+// module-name completion probe hands the open document's directory
 // verbatim — the uri minus its last segment) resolves through
 // `fileURLToPath`: percent-decoding and Windows drive letters for
 // free; on a throw (a host-shaped pseudo-uri) it falls through to the
@@ -87,18 +87,16 @@ export function ownerDir(folderFs: string, fileFs: string, projects: Set<string>
     }
 }
 
-// a package file's dir relative to the manifest, minus the leading
-// `src` component, is its mod path (`src` → `''` the root,
-// `src/layout` → `layout`) — the package's module tree lives under its
-// `src/` shell. Anything outside the shell (the old
-// root-beside-manifest spelling included) is not a module file: `null`.
-export function stripSrcShell(rel: string): string | null {
+// a package file's RECORD — the part after the LAST `/src/` segment
+// is the file's record under its owning project's `src/` shell
+// (`/src/index.rut` → `index.rut`, `/src/a/b.rut` → `a/b.rut`,
+// `/src/a/b/index.rut` → `a/b/index.rut`). Anything outside a `src/`
+// shell is not a module file: `undefined`.
+export function stripSrcShell(rel: string): string | undefined {
     const norm = rel.split(path.sep).join('/');
-    if (norm === 'src') {
-        return '';
+    const at = norm.lastIndexOf('/src/');
+    if (at < 0) {
+        return undefined;
     }
-    if (norm.startsWith('src/')) {
-        return norm.slice('src/'.length);
-    }
-    return null;
+    return norm.slice(at + '/src/'.length);
 }

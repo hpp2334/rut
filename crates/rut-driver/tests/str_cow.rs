@@ -51,7 +51,7 @@ fn run_main_peak(src: &str) -> (i32, u64) {
 #[test]
 fn append_after_a_slice_leaves_the_slice_alone() {
     let src = r#"
-offer fn main() -> i32 {
+offer function main() -> i32 {
     let a = "ab";
     let s = f"{a}{a}";
     let w = s.slice(0, 2);
@@ -73,7 +73,7 @@ offer fn main() -> i32 {
 #[test]
 fn a_slice_outlives_its_parent() {
     let src = r#"
-offer fn main() -> i32 {
+offer function main() -> i32 {
     let a = "xy";
     let s = f"{a}{a}";
     let w = s.slice(2, 4);
@@ -87,7 +87,7 @@ offer fn main() -> i32 {
 }
 
 fn doubling_program(extra: &str) -> String {
-    let mut src = String::from("offer fn main() -> i32 {\n    let s = \"x\";\n");
+    let mut src = String::from("offer function main() -> i32 {\n    let s = \"x\";\n");
     for _ in 0..20 {
         src.push_str("    s = f\"{s}{s}\";\n");
     }
@@ -113,7 +113,10 @@ fn vm_with_catch_write(src: &str, heap_limit_bytes: u64) -> rut_vm::interp::Vm {
         }
     );
     let program = rut_driver::Bundle::builder()
-        .pkg(rut_driver::Pkg::builder("probe", "pub host fn catch_write() -> i64;\n").build())
+        .pkg(
+            rut_driver::Pkg::builder("probe", "export host function catch_write() -> i64;\n")
+                .build(),
+        )
         .pkg(
             rut_driver::Pkg::builder("app", src)
                 .manifest(rut_driver::Manifest::lib("app", &["probe"]))
@@ -147,9 +150,9 @@ fn vm_with_catch_write(src: &str, heap_limit_bytes: u64) -> rut_vm::interp::Vm {
 #[test]
 fn a_failed_growth_leaves_the_visible_strs_intact_and_the_heap_at_baseline() {
     let src = r#"
-use probe::{ catch_write };
+import { catch_write } from "probe";
 
-offer fn attempt_write() -> i64 {
+offer function attempt_write() -> i64 {
     let s = "x";
     let i = 0;
     while (i < 24) {
@@ -159,7 +162,7 @@ offer fn attempt_write() -> i64 {
     return s.len() as i64;
 }
 
-offer fn main() -> i64 {
+offer function main() -> i64 {
     let a = "ab";
     let s = f"{a}{a}";
     let w = s.slice(0, 2);

@@ -18,30 +18,30 @@ use rut_vm::interp::Vm;
 use rut_vm::{Opaque, OpaqueRef, Trap};
 
 const SRC: &str = r#"
-use boxes::{ store_new, store_set, store_get, store_size };
+import { store_new, store_set, store_get, store_size } from "boxes";
 
 // the wrapper struct (the Logger pattern): one opaque field,
-// one host fn call per method — the Rust payload never leaks into rut
+// one host function call per method — the Rust payload never leaks into rut
 struct Store {
-    pub h: opaque;
+    public h: opaque;
 
-    fn adopt(h: opaque) -> Self { return Self { h: h }; }
-    fn set(self, k: str, v: i64) -> nil { store_set(self.h, k, v); }
-    fn get(self, k: str) -> i64 { return store_get(self.h, k); }
+    function adopt(h: opaque) -> Self { return Self { h: h }; }
+    function set(self, k: str, v: i64) -> nil { store_set(self.h, k, v); }
+    function get(self, k: str) -> i64 { return store_get(self.h, k); }
 }
 
-offer fn make() -> opaque { return store_new(); }
-offer fn put(c: opaque, k: str, v: i64) -> nil { store_set(c, k, v); }
-offer fn get(c: opaque, k: str) -> i64 { return store_get(c, k); }
-offer fn size(c: opaque) -> i64 { return store_size(c); }
-offer fn wrap_put(c: opaque, k: str, v: i64) -> nil {
+offer function make() -> opaque { return store_new(); }
+offer function put(c: opaque, k: str, v: i64) -> nil { store_set(c, k, v); }
+offer function get(c: opaque, k: str) -> i64 { return store_get(c, k); }
+offer function size(c: opaque) -> i64 { return store_size(c); }
+offer function wrap_put(c: opaque, k: str, v: i64) -> nil {
     let s = Store::adopt(c);
     s.set(k, v);
 }
-offer fn wrap_get(c: opaque, k: str) -> i64 {
+offer function wrap_get(c: opaque, k: str) -> i64 {
     return Store::adopt(c).get(k);
 }
-offer fn erase_laws(c: opaque) -> bool {
+offer function erase_laws(c: opaque) -> bool {
     // on a host payload box: nothing recovers from it — the recovery
     // answers `nil` for every T (opaque included: rut cannot know a
     // host payload's type), never a trap
@@ -50,7 +50,7 @@ offer fn erase_laws(c: opaque) -> bool {
     let opaque_hit = opaque::downcast<opaque>(c) != nil;
     return !i64_hit && !str_hit && !opaque_hit;
 }
-offer fn share(c: opaque) -> opaque {
+offer function share(c: opaque) -> opaque {
     // a host box IS a handle — returning it shares identity (v1.1)
     return c;
 }
@@ -112,7 +112,7 @@ fn session(dropped: &Rc<Cell<bool>>) -> rut_vm::interp::Vm {
     // bindings BEFORE the Vm: install + contract + boot
     let mut hosts = rut_vm::interp::HostRegistry::new();
     install(&mut hosts, dropped);
-    hosts.verify_against(&expected); // tests/data/boxes/src/mod.rut ↔ the bodies
+    hosts.verify_against(&expected); // tests/data/boxes/src/index.rut ↔ the bodies
     rut_vm::interp::Vm::builder()
         .program(Rc::new(prog))
         .limits(limits)
@@ -122,7 +122,7 @@ fn session(dropped: &Rc<Cell<bool>>) -> rut_vm::interp::Vm {
 }
 
 /// Bind the `boxes` bodies over a real `HashMap` payload. Typed per
-/// tests/data/boxes/src/mod.rut; the contract verifies in `session`.
+/// tests/data/boxes/src/index.rut; the contract verifies in `session`.
 fn install(hosts: &mut rut_vm::interp::HostRegistry, dropped: &Rc<Cell<bool>>) {
     let dropped = dropped.clone();
     rut_vm::register!(hosts, "boxes::store_new", () -> OpaqueRef, move |vm: &mut Vm| {
@@ -269,10 +269,10 @@ struct Node {
     tag: opaque;
     tags: [str];
 
-    fn new(name: str) -> Self { return Self { name: name, tag: opaque(0), tags: [] }; }
+    function new(name: str) -> Self { return Self { name: name, tag: opaque(0), tags: [] }; }
 }
 
-offer fn churn(n: i64) -> nil {
+offer function churn(n: i64) -> nil {
     for (let i = 0i64; i < n; i += 1) {
         let node = Node::new(f"n{i}");
         node.tags.push(f"t{i}");

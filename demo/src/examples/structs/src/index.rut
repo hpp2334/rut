@@ -1,0 +1,107 @@
+// structs: sealed records and struct-method construction.
+//
+// A struct's fields are its seal: unannotated fields are module-private,
+// so `Rect { .. }` is legal as a record literal only inside this module
+// — the literal needs EVERY field visible. Outside, construction goes
+// through the struct's own methods — Rect::new(3, 4), Counter::new(),
+// Version::parse("1.2"), any no-self method returning Self. An open
+// struct (all fields `public`) builds by literal wherever it is visible.
+//
+// The call form `Type(..)` belongs to the NEWTYPE alone
+// (`struct Meters(f64);` — `Meters(2.0)` mints the wrapper); a braced
+// struct constructs only through its methods or a visible literal.
+//
+// A struct method is just a function without a `self` receiver; it
+// builds the instance with the struct-private `Self { .. }` literal.
+// Instance methods spell `self` explicitly; a method without `self` is a
+// struct method — no separate "static" form. Type bodies declare fields
+// first, then methods. Members follow the visibility rules:
+// unannotated = module-private, `public` (optionally scoped: `public(pkg)`,
+// `public(pkg)`) exposes them. A `const` field fixes its value at the
+// declared initializer — that initializer is the field's one writer;
+// methods only read it.
+
+import { panic } from "builtin";
+import { Logger } from "ink";
+
+struct Counter {
+    public const step: i32 = 1; // const field — the initializer is its one writer
+    n: i32 = 0; // field initializer — module-private
+
+    public function new() -> Self {
+        return
+            // the construction surface — a
+            Self { }; // struct method (no self); free to
+    } // run logic. `new` is a convention,
+    // not syntax
+
+    public function press(
+        self, // instance method: explicit receiver,
+    ) {
+        self.n = self.n.wrapping_add(self.step); // wrapping add (§8) — or `+=` to trap
+    }
+
+    public function count(
+        self, // plain method; no get/set syntax
+    ) -> i32 {
+        return self.n;
+    }
+}
+
+struct Rect {
+    w: f32;
+    h: f32;
+
+    public function new(
+        w: f32, // construction VALIDATES — it's
+        h: f32,
+    ) -> Self {
+        if (w <= 0 || h <= 0) {
+            // just a function
+            panic("Rect: negative extents");
+        }
+        return Self { w: w, h: h }; // must initialize fieldless-initialized
+    }
+
+    public function from_square(
+        s: f32, // named constructors are siblings:
+    ) -> Self {
+        return Rect::new(s, s); // any no-self method returning Self
+    }
+
+    public function area(self) -> f32 {
+        return self.w * self.h;
+    }
+}
+
+// Try-construction: a struct method returning a pointer — nil on failure.
+struct Version {
+    major: i32;
+    minor: i32;
+
+    public function parse(s: str) -> ?Version {
+        // ... split "1.2" — on failure:
+        return nil; // nil = the validation failed
+    }
+
+    public function label(self) -> str {
+        return f"{self.major}.{self.minor}";
+    }
+}
+
+function structs() {
+    let log = Logger::new("structs");
+    let c = Counter::new(); // struct method -> construction
+    c.press();
+    c.press();
+    let r = Rect::new(3, 4);
+    let v = Version::parse("1.2"); // ?Version — nil on failure
+    log.info(f"count={c.count()} area={r.area()}");
+    // let bad = Rect::new(3);       // ERROR: arity — the struct's construction
+    // contract is whatever its methods say
+    // Rect { w: 1, h: 1 };         // ERROR: sealed — w/h are private; use Rect::new(1, 1)
+}
+
+offer function main() {
+    structs();
+}

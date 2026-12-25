@@ -1,0 +1,159 @@
+import { StringBuilder } from "strbuild";
+
+// the strbuild pkg's unit pins (this fixture is the member contract;
+// the share/copy law lives here too). Every offer answers a
+// canonical string — `OK...` or `BAD:<claim>` — so the Rust-side suite
+// asserts exact values.
+//
+// The pins:
+//   - append/len/build round trips (ASCII + astral + empty)
+//   - the codepoint rule: append_code counts astral as ONE codepoint;
+//     an invalid scalar (surrogate) mints U+FFFD at the host function — the
+//     str::from_code rule, decided BELOW the pkg (in rut-std)
+//   - the growth law: geometric growth is invisible to content —
+//     2^17 appends over a tiny hint cross ~16 struct-rounded grows and
+//     answer byte-exact text
+//   - share/copy: an alias appends through the ONE instance cell
+//     (visible through the original, through a param too); build
+//     twice answers the same text; the built str is immune to later
+//     appends
+//   - with_cap: honored as the mint allocation, ADVISORY as behavior —
+//     every cap (0, small, huge) answers identical content and len;
+//     the negative cap is the host function's `Invalid` trap (pinned
+//     Rust-side)
+
+function check(got: str, want: str) -> str {
+    if (got == want) { return "OK"; }
+    return f"BAD:{got}";
+}
+
+// ---- append/len/build round trips ----
+
+offer function roundtrip() -> str {
+    let b = StringBuilder::new();
+    b.append("he");
+    b.append("llo");
+    b.append(" ");
+    b.append("world");
+    if (b.len() != 11) { return "BAD:len"; }
+    return check(b.build(), "hello world");
+}
+
+offer function roundtrip_empty() -> str {
+    let b = StringBuilder::new();
+    if (b.len() != 0) { return "BAD:len"; }
+    return check(b.build(), "");
+}
+
+offer function roundtrip_astral() -> str {
+    let b = StringBuilder::with_cap(16);
+    b.append("a\u{1F600}b");            // ascii, astral, ascii
+    if (b.len() != 3) { return "BAD:len"; }
+    return check(b.build(), "a\u{1F600}b");
+}
+
+// ---- the codepoint rule ----
+
+offer function append_code_law() -> str {
+    let b = StringBuilder::with_cap(16);
+    b.append("a");
+    b.append_code(0x1F600);             // astral: 1 codepoint, 4 octets
+    b.append_code(0x2026);              // BMP: 1 codepoint, 3 octets
+    b.append("z");
+    if (b.len() != 4) { return "BAD:len"; }
+    return check(b.build(), "a\u{1F600}\u{2026}z");
+}
+
+offer function append_code_surrogate_mints_fffd() -> str {
+    // invalid scalars mint U+FFFD — the host function's rule, not the pkg's
+    let c = StringBuilder::with_cap(4);
+    c.append_code(0xD800);
+    if (c.len() != 1) { return "BAD:len"; }
+    return check(c.build(), "\u{FFFD}");
+}
+
+// ---- the growth law ----
+
+offer function growth_is_invisible_to_content() -> str {
+    let b = StringBuilder::with_cap(8);
+    let i: i32 = 0;
+    while (i < 131072) {
+        b.append("abcd");
+        i += 1;
+    }
+    if (b.len() != 524288) { return "BAD:len"; }
+    let s = b.build();
+    if (s.len() != 524288) { return "BAD:str-len"; }
+    if (s.slice(0, 4) != "abcd") { return "BAD:head"; }
+    if (s.slice(262144, 262148) != "abcd") { return "BAD:middle"; }
+    if (s.slice(524284, 524288) != "abcd") { return "BAD:tail"; }
+    return "OK";
+}
+
+// ---- the share/copy law ----
+
+offer function share_copy_law() -> str {
+    let b = StringBuilder::new();
+    b.append("one");
+    let alias = b;                      // shares the ONE instance cell
+    alias.append("+two");               // visible through the original
+    let s1 = b.build();
+    if (s1 != "one+two") { return "BAD:alias"; }
+    let s2 = b.build();                 // build twice: same text
+    if (s2 != "one+two") { return "BAD:build-twice"; }
+    alias.append("+three");             // the built str is IMMUNE
+    if (s1 != "one+two") { return "BAD:immune"; }
+    return check(b.build(), "one+two+three");
+}
+
+function sink(b: StringBuilder) {
+    b.append("(sunk)");
+}
+
+offer function param_shares_the_cell() -> str {
+    // the param-shares-the-cell law: the parameter is the caller's
+    // instance cell — appends through it land in the caller's document
+    let b = StringBuilder::new();
+    b.append("a");
+    sink(b);
+    return check(b.build(), "a(sunk)");
+}
+
+offer function finish_under_alias() -> str {
+    // finishing THROUGH an alias answers the shared buffer; the built
+    // str is immune to later appends through either name
+    let b = StringBuilder::new();
+    b.append("x");
+    let alias = b;                      // shares the ONE instance cell
+    let s = alias.build();              // the materialization, via the alias
+    if (s != "x") { return "BAD:alias-build"; }
+    b.append("y");
+    if (s != "x") { return "BAD:immune"; }
+    return check(alias.build(), "xy");  // the builder keeps its buffer
+}
+
+// ---- with_cap: honored as the mint, advisory as behavior ----
+
+offer function cap_hint_is_advisory() -> str {
+    let a = StringBuilder::new();            // grows from small
+    let z = StringBuilder::with_cap(0);      // explicit 0: the same path
+    let h = StringBuilder::with_cap(4096);   // pre-sized past the need
+    let i: i32 = 0;
+    while (i < 100) {
+        a.append("xy"); z.append("xy"); h.append("xy");
+        i += 1;
+    }
+    let sa = a.build();
+    let sz = z.build();
+    let sh = h.build();
+    if (sa != sz || sz != sh) { return "BAD:content"; }
+    if (a.len() != 200 || z.len() != 200 || h.len() != 200) { return "BAD:len"; }
+    if (sh.slice(0, 2) != "xy" || sh.slice(198, 200) != "xy") { return "BAD:ends"; }
+    return "OK";
+}
+
+// the negative hint: the host function's `Invalid` trap, unchanged by the
+// face (asserted Rust-side — a trap cannot ride a str answer)
+offer function neg_cap() -> nil {
+    let _ = StringBuilder::with_cap(-1);
+}

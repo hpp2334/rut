@@ -3,10 +3,10 @@
 //! doors are questions on a [`File`]: the views carry the owning file
 //! and the node address, deriving every other fact on read.
 
-use rut_ast::{AnyHandle, ItemRef, MethodRef, UseNode};
+use rut_ast::{AnyHandle, ImportNode, ItemRef, MethodRef};
 
 use crate::doc::Document;
-use crate::world::views::{ConstView, FnView, ModView, TyView, UseView};
+use crate::world::views::{ConstView, FnView, ImportView, TyView};
 use crate::world::File;
 
 /// one file's decl inventory: the node ADDRESSES in source order, the
@@ -18,16 +18,15 @@ pub(crate) struct DeclMap {
     /// type decls — struct/interface/enum/primitive/alias, in
     /// source order
     types: Vec<AnyHandle>,
-    /// fns — free fns (the crossing `host fn` rows included) and body
+    /// fns — free fns (the crossing `host function` rows included) and body
     /// methods (a method's owner derives from its parent type decl),
     /// in source order
     fns: Vec<AnyHandle>,
     /// module-scope consts
     consts: Vec<AnyHandle>,
-    /// use edges (one row per imported name rides the view, not here)
-    uses: Vec<AnyHandle>,
-    /// `mod NAME;` namespace edges
-    mods: Vec<AnyHandle>,
+    /// import edges (one row per locally-bound name rides the view,
+    /// not here)
+    imports: Vec<AnyHandle>,
 }
 
 /// The decl map builder — the small pass that replaced the row
@@ -53,8 +52,7 @@ pub(crate) fn decls_of(doc: &Document) -> DeclMap {
             ItemRef::Alias(h) => m.types.push(h.any()),
             ItemRef::Fn(h) => m.fns.push(h.any()),
             ItemRef::ModuleConst(h) => m.consts.push(h.any()),
-            ItemRef::Use(h) => m.uses.push(h.any()),
-            ItemRef::ModDecl(h) => m.mods.push(h.any()),
+            ItemRef::Import(h) => m.imports.push(h.any()),
             ItemRef::Module(_) | ItemRef::Error(_) => {}
         }
     }
@@ -64,11 +62,11 @@ pub(crate) fn decls_of(doc: &Document) -> DeclMap {
 impl File {
     // ---- per-file decl views, in source order ----
 
-    /// the use-edge node handles, in source order — the one lane that
-    /// reads the raw handles (the use-both gate's document side); every
-    /// other reader rides [`File::uses`]' fan-out
-    pub(crate) fn use_handles(&self) -> &[AnyHandle] {
-        &self.decls.uses
+    /// the import-edge node handles, in source order — the one lane
+    /// that reads the raw handles (the use-both gate's document
+    /// side); every other reader rides [`File::imports`]' fan-out
+    pub(crate) fn import_handles(&self) -> &[AnyHandle] {
+        &self.decls.imports
     }
 
     pub(crate) fn types(&self) -> Vec<TyView<'_>> {
@@ -95,27 +93,30 @@ impl File {
             .collect()
     }
 
-    /// use views — one per imported name (a brace list fans out, the
-    /// names in order)
-    pub(crate) fn uses(&self) -> Vec<UseView<'_>> {
+    /// import views — one per locally-bound name (a named clause fans
+    /// out, the names in order; a namespace clause one row)
+    pub(crate) fn imports(&self) -> Vec<ImportView<'_>> {
         let mut out = Vec::new();
-        for &h in &self.decls.uses {
-            let Some(u) = h.downcast::<UseNode>() else {
+        for &h in &self.decls.imports {
+            let Some(u) = h.downcast::<ImportNode>() else {
                 continue;
             };
-            for i in 0..u.get(self.doc.ast()).names.len() {
-                out.push(UseView { file: self, h, i });
+            match &u.get(self.doc.ast()).clause {
+                rut_ast::ImportClause::Named(names) => {
+                    for i in 0..names.len() {
+                        out.push(ImportView { file: self, h, i });
+                    }
+                }
+                rut_ast::ImportClause::Namespace(_) => {
+                    out.push(ImportView {
+                        file: self,
+                        h,
+                        i: 0,
+                    });
+                }
             }
         }
         out
-    }
-
-    pub(crate) fn mods(&self) -> Vec<ModView<'_>> {
-        self.decls
-            .mods
-            .iter()
-            .map(|&h| ModView { file: self, h })
-            .collect()
     }
 
     /// the type decl named `id` — first match in source order (the
@@ -125,10 +126,10 @@ impl File {
         self.types().into_iter().find(|t| t.ident() == id)
     }
 
-    /// the builtin package's import-gated `pub` surface ids — its `pub`
-    /// types (primitives excepted: they are ambient by kind), free fns,
+    /// the builtin package's import-gated `public` surface ids — its
+    /// `public` types (primitives excepted: they are ambient by kind), free fns,
     /// and module consts. Completion offers them only when the
-    /// document's `use` names them, the same gate the compiler binds by.
+    /// document's `import` names them, the same gate the compiler binds by.
     /// A non-builtin file contributes nothing. DERIVED at read — never
     /// stored; the ids join the auto-import tier's gate set.
     pub(crate) fn pub_gated(&self) -> Vec<rut_ast::IdentId> {
@@ -137,7 +138,7 @@ impl File {
         }
         let mut out = Vec::new();
         for t in self.types() {
-            if t.is_pub() && !t.ambient() {
+            if t.vis() == rut_ast::Vis::Pub && !t.ambient() {
                 out.push(t.ident());
             }
         }

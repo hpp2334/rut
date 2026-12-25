@@ -12,7 +12,7 @@ fn a_gate_refusal_is_the_boot_class() {
     // and no `.host(..)` binds it
     let prog = rut_driver::BundleBuilder::module(
         "m",
-        "pub host fn f() -> i64;\noffer fn main() -> i64 {\n    return f();\n}\n",
+        "export host function f() -> i64;\noffer function main() -> i64 {\n    return f();\n}\n",
     )
     .build();
     let compiled = rut_driver::Session::builder()

@@ -1,5 +1,5 @@
 {
-  // closures-generics/ — anonymous fns (block bodies), monomorphized generics, fn types, capture.
+  // closures-generics/ — anonymous fns (block bodies), monomorphized generics, function types, capture.
   "name": "closures_generics",
     "deps": {
     "ink": {

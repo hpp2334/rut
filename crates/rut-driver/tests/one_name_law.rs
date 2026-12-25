@@ -27,7 +27,6 @@
 //!   is legal AND wins the call — ambient names sit below the file
 //!   scope (local → file scope → ambient, inner wins).
 
-use rut_ast::Vis;
 use rut_compiler::ModuleSource;
 use rut_driver::Pkg;
 
@@ -58,7 +57,7 @@ fn diags_of(src: &str) -> Vec<String> {
     compile(src).diags.iter().map(|d| d.msg.clone()).collect()
 }
 
-/// compile + run: the offer fn hands an i32 back through the typed
+/// compile + run: the offer function hands an i32 back through the typed
 /// host boundary.
 fn run_returns(src: &str) -> Result<i64, String> {
     let out = compile(src);
@@ -87,18 +86,21 @@ fn run_returns(src: &str) -> Result<i64, String> {
 
 // ---- multi-pkg harness (the sibling law) -------------------------------
 
-fn modpkg(spec: &str, root: &str, mods: Vec<(&str, Vis, &str)>) -> Pkg {
+fn modpkg(spec: &str, root: &str, mods: Vec<(&str, &str)>) -> Pkg {
     Pkg::builder(spec, root)
         .children(
             mods.into_iter()
-                .map(|(p, v, t)| {
+                .map(|(p, t)| {
+                    let file = if p.ends_with(".rut") {
+                        p.to_string()
+                    } else {
+                        format!("{p}.rut")
+                    };
                     (
-                        p.to_string(),
+                        file.clone(),
                         ModuleSource {
-                            path: p.to_string(),
-                            vis: v,
                             text: t.to_string(),
-                            file: format!("{p}/mod.rut"),
+                            file,
                         },
                     )
                 })
@@ -173,18 +175,22 @@ fn same_file_kind_pairs_refuse_citing_the_first() {
     for (decl, kind) in [
         ("struct X { }", "struct"),
         ("enum X { M }", "enum"),
-        ("interface X { fn m(self); }", "interface"),
+        ("interface X { function m(self); }", "interface"),
         ("type X = i64;", "alias"),
     ] {
         // fn spelled FIRST still errors AT the fn (pass order)
-        let ds = diags_of(&format!("fn X() {{ }}\n{decl}\noffer fn main() {{ }}\n"));
+        let ds = diags_of(&format!(
+            "function X() {{ }}\n{decl}\noffer function main() {{ }}\n"
+        ));
         assert!(
             ds.iter().any(|d| d.contains("duplicate name `X`")
                 && d.contains(&format!("the {kind} already declares it in this file"))),
-            "fn x {kind}: {ds:?}"
+            "function x {kind}: {ds:?}"
         );
         // and with the type spelled first, the fn is simply second
-        let ds = diags_of(&format!("{decl}\nfn X() {{ }}\noffer fn main() {{ }}\n"));
+        let ds = diags_of(&format!(
+            "{decl}\nfunction X() {{ }}\noffer function main() {{ }}\n"
+        ));
         assert!(
             ds.iter().any(|d| d.contains("duplicate name `X`")
                 && d.contains(&format!("the {kind} already declares it in this file"))),
@@ -193,60 +199,29 @@ fn same_file_kind_pairs_refuse_citing_the_first() {
     }
     // const↔const and const↔fn/const↔type (module consts ride pass 2 in source
     // order, so the citation follows the source order)
-    let ds = diags_of("const V = 1;\nconst V = 2;\noffer fn main() { }\n");
+    let ds = diags_of("const V = 1;\nconst V = 2;\noffer function main() { }\n");
     assert!(
         ds.iter().any(|d| d.contains("duplicate name `V`")
             && d.contains("the module const already declares it in this file")),
         "const x const: {ds:?}"
     );
-    let ds = diags_of("fn V() { }\nconst V = 1;\noffer fn main() { }\n");
+    let ds = diags_of("function V() { }\nconst V = 1;\noffer function main() { }\n");
     assert!(
         ds.iter().any(|d| d.contains("duplicate name `V`")
-            && d.contains("the fn already declares it in this file")),
-        "fn x let: {ds:?}"
+            && d.contains("the function already declares it in this file")),
+        "function x let: {ds:?}"
     );
-    let ds = diags_of("const V = 1;\nfn V() { }\noffer fn main() { }\n");
+    let ds = diags_of("const V = 1;\nfunction V() { }\noffer function main() { }\n");
     assert!(
         ds.iter().any(|d| d.contains("duplicate name `V`")
             && d.contains("the module const already declares it in this file")),
-        "const x fn: {ds:?}"
+        "const x function: {ds:?}"
     );
-    let ds = diags_of("struct V { pub v: i32 }\nconst V = 1;\noffer fn main() { }\n");
+    let ds = diags_of("struct V { public v: i32 }\nconst V = 1;\noffer function main() { }\n");
     assert!(
         ds.iter().any(|d| d.contains("duplicate name `V`")
             && d.contains("the struct already declares it in this file")),
         "type x let (the let always cites the type): {ds:?}"
-    );
-    // mod edge ↔ every kind: `mod m;` binds a file-scope name
-    // like any decl (the edge registers in pass 1a, so fns/consts cite
-    // it)
-    for decl in [
-        "fn m() { }",
-        "struct m { }",
-        "struct m { pub v: i32 }",
-        "enum m { M }",
-        "const m = 1;",
-    ] {
-        let ds = diags_of(&format!("mod m;\n{decl}\noffer fn main() {{ }}\n"));
-        assert!(
-            ds.iter().any(|d| d.contains("duplicate name `m`")
-                && d.contains("the `mod` edge already declares it in this file")),
-            "mod x `{decl}`: {ds:?}"
-        );
-    }
-    // and the edge second-spelled against a type (both pass 1a — the
-    // SOURCE order decides the citation)
-    let ds = diags_of("struct m { }\nmod m;\noffer fn main() { }\n");
-    assert!(
-        ds.iter().any(|d| d.contains("duplicate name `m`")
-            && d.contains("the struct already declares it in this file")),
-        "struct x mod edge: {ds:?}"
-    );
-    let ds = diags_of("mod m;\nstruct m { }\noffer fn main() { }\n");
-    assert!(
-        ds.iter().any(|d| d.contains("duplicate name `m`")
-            && d.contains("the `mod` edge already declares it in this file")),
-        "mod edge x struct: {ds:?}"
     );
 }
 
@@ -258,42 +233,50 @@ fn decl_vs_use_refuses_with_the_use_citation() {
     // (a pub fn Foo); the colliding decl kind varies.
     for decl in [
         "struct Foo { }",
-        "struct Foo { pub v: i32 }",
+        "struct Foo { public v: i32 }",
         "enum Foo { M }",
         "interface Foo { }",
         "type Foo = i64;",
-        "fn Foo() { }",
+        "function Foo() { }",
         "const Foo = 1;",
     ] {
         let pkgs = vec![
-            modpkg("pkga", "pub fn Foo() -> i32 { return 1; }\n", vec![]),
+            modpkg(
+                "pkga",
+                "export function Foo() -> i32 { return 1; }\n",
+                vec![],
+            ),
             modpkg(
                 "app",
-                &format!("use pkga::{{ Foo }};\n{decl}\noffer fn main() {{ }}\n"),
+                &format!("import {{ Foo }} from \"pkga\";\n{decl}\noffer function main() {{ }}\n"),
                 vec![],
             ),
         ];
         let ds = compile_with_diags(&pkgs, "app");
         assert!(
             ds.iter().any(|d| d.contains("duplicate name `Foo`")
-                && d.contains("`use pkga::{ Foo }`")
+                && d.contains("`import { Foo } from \"pkga\"`")
                 && d.contains("already binds it in this file")),
-            "use x `{decl}`: {ds:?}"
+            "import x `{decl}`: {ds:?}"
         );
         // and the decl spelled first — the use still registered first
         // (pass order), so the citation is identical
         let pkgs = vec![
-            modpkg("pkga", "pub fn Foo() -> i32 { return 1; }\n", vec![]),
+            modpkg(
+                "pkga",
+                "export function Foo() -> i32 { return 1; }\n",
+                vec![],
+            ),
             modpkg(
                 "app",
-                &format!("{decl}\nuse pkga::{{ Foo }};\noffer fn main() {{ }}\n"),
+                &format!("{decl}\nimport {{ Foo }} from \"pkga\";\noffer function main() {{ }}\n"),
                 vec![],
             ),
         ];
         let ds = compile_with_diags(&pkgs, "app");
         assert!(
             ds.iter().any(|d| d.contains("duplicate name `Foo`")
-                && d.contains("`use pkga::{ Foo }`")
+                && d.contains("`import { Foo } from \"pkga\"`")
                 && d.contains("already binds it in this file")),
             "`{decl}` x use: {ds:?}"
         );
@@ -308,18 +291,18 @@ fn the_abc_illustration_siblings_bind_freely_the_third_file_collides() {
     // meet); c's two use leaves collide AT THE SECOND LEAF, citing
     // the first (`use pkga::{ Foo }` already binds it in this file)
     let pkgs = vec![
-        modpkg("pkga", "pub fn Foo() -> i32 { return 1; }\n", vec![]),
-        modpkg("pkgb", "pub fn Foo() -> i32 { return 2; }\n", vec![]),
+        modpkg("pkga", "export function Foo() -> i32 { return 1; }\n", vec![]),
+        modpkg("pkgb", "export function Foo() -> i32 { return 2; }\n", vec![]),
         modpkg(
             "app",
-            "use pkga::{ Foo };\nuse pkgb::{ Foo };\noffer fn main() -> i32 { return Foo(); }\n",
+            "import { Foo } from \"pkga\";\nimport { Foo } from \"pkgb\";\noffer function main() -> i32 { return Foo(); }\n",
             vec![],
         ),
     ];
     let diags = compile_with_diags(&pkgs, "app");
     assert!(
         diags.iter().any(|d| d.contains("duplicate name `Foo`")
-            && d.contains("`use pkga::{ Foo }`")
+            && d.contains("`import { Foo } from \"pkga\"`")
             && d.contains("already binds it in this file")),
         "{diags:?}"
     );
@@ -327,10 +310,14 @@ fn the_abc_illustration_siblings_bind_freely_the_third_file_collides() {
     // app's `use pkga::{ Foo }` binds one Foo; app's own decl of a
     // DIFFERENT name is untouched
     let ok = vec![
-        modpkg("pkga", "pub fn Foo() -> i32 { return 1; }\n", vec![]),
+        modpkg(
+            "pkga",
+            "export function Foo() -> i32 { return 1; }\n",
+            vec![],
+        ),
         modpkg(
             "app",
-            "use pkga::{ Foo };\noffer fn main() -> i32 { return Foo(); }\n",
+            "import { Foo } from \"pkga\";\noffer function main() -> i32 { return Foo(); }\n",
             vec![],
         ),
     ];
@@ -342,11 +329,11 @@ fn use_in_a_third_file_binds_one_of_the_siblings() {
     // a and b both spell `mk`; the third file's `use a::{ mk }` binds
     // A's — the bare call resolves through the file's own binding
     let pkgs = vec![
-        modpkg("a", "pub fn mk() -> i32 { return 3; }\n", vec![]),
-        modpkg("b", "pub fn mk() -> i32 { return 4; }\n", vec![]),
+        modpkg("a", "export function mk() -> i32 { return 3; }\n", vec![]),
+        modpkg("b", "export function mk() -> i32 { return 4; }\n", vec![]),
         modpkg(
             "app",
-            "use a::{ mk };\noffer fn main() -> i32 { return mk(); }\n",
+            "import { mk } from \"a\";\noffer function main() -> i32 { return mk(); }\n",
             vec![],
         ),
     ];
@@ -360,20 +347,14 @@ fn fn_vs_type_in_sibling_modules_is_legal_each_file_resolves_its_own() {
     // a's `Config` is the struct, b's `Config` is the fn — the
     // file scopes never meet, and every file resolves its own
     let pkgs = vec![
-        modpkg("dep", "offer fn main() -> i32 { return 0; }\n", vec![]),
+        modpkg("dep", "offer function main() -> i32 { return 0; }\n", vec![]),
         modpkg(
             "pkg",
-            "mod a;\nmod b;\noffer fn main() -> i32 {\n    let c: a::Config = a::mk(20);\n    return c.n + b::Config(1);\n}\n",
+            "\nimport * as a from \"@/a\";\nimport * as b from \"@/b\";\noffer function main() -> i32 {\n    let c: a::Config = a::mk(20);\n    return c.n + b::Config(1);\n}\n",
             vec![
-                (
-                    "a",
-                    Vis::Self_,
-                    "pub struct Config { pub n: i32 }\npub fn mk(n: i32) -> Config { return Config { n: n }; }\n",
+                ("a.rut", "export struct Config { public n: i32 }\nexport function mk(n: i32) -> Config { return Config { n: n }; }\n",
                 ),
-                (
-                    "b",
-                    Vis::Self_,
-                    "pub fn Config(tag: i32) -> i32 { return tag; }\n",
+                ("b.rut", "export function Config(tag: i32) -> i32 { return tag; }\n",
                 ),
             ],
         ),
@@ -386,13 +367,13 @@ fn consts_share_names_across_siblings() {
     // a's `LIMIT` is 3, b's is 5 — the value lane resolves per file
     // (const_in), the qualified spellings never blur
     let pkgs = vec![
-        modpkg("dep", "offer fn main() -> i32 { return 0; }\n", vec![]),
+        modpkg("dep", "offer function main() -> i32 { return 0; }\n", vec![]),
         modpkg(
             "pkg",
-            "mod a;\nmod b;\noffer fn main() -> i32 { return a::LIMIT + b::LIMIT; }\n",
+            "\nimport * as a from \"@/a\";\nimport * as b from \"@/b\";\noffer function main() -> i32 { return a::LIMIT + b::LIMIT; }\n",
             vec![
-                ("a", Vis::Self_, "pub const LIMIT = 3;\n"),
-                ("b", Vis::Self_, "pub const LIMIT = 5;\n"),
+                ("a.rut", "export const LIMIT = 3;\n"),
+                ("b.rut", "export const LIMIT = 5;\n"),
             ],
         ),
     ];
@@ -407,10 +388,10 @@ fn fn_fn_same_file_refuses_in_the_registry() {
     // refusal citing the first — and never the program-wide
     // "already declared in module" text (that shape belongs to the
     // conservative CROSS-module gate only)
-    let ds = diags_of("fn dup() { }\nfn dup() { }\noffer fn main() { }\n");
+    let ds = diags_of("function dup() { }\nfunction dup() { }\noffer function main() { }\n");
     assert!(
         ds.iter().any(|d| d.contains("duplicate name `dup`")
-            && d.contains("the fn already declares it in this file")),
+            && d.contains("the function already declares it in this file")),
         "{ds:?}"
     );
     assert!(
@@ -430,22 +411,24 @@ fn fn_fn_across_siblings_still_refuses_conservatively() {
     // (the matrix above), and the type↔type twin is pinned in
     // `mods.rs` (`duplicate_names_across_modules_are_loud`).
     let pkgs = vec![
-        modpkg("dep", "offer fn main() -> i32 { return 0; }\n", vec![]),
+        modpkg(
+            "dep",
+            "offer function main() -> i32 { return 0; }\n",
+            vec![],
+        ),
         modpkg(
             "pkg",
-            "mod a;\nmod b;\noffer fn main() -> i32 { return 0; }\n",
+            "\noffer function main() -> i32 { return 0; }\n",
             vec![
-                ("a", Vis::Self_, "pub fn dup() -> i32 { return 1; }\n"),
-                ("b", Vis::Self_, "pub fn dup() -> i32 { return 2; }\n"),
+                ("a.rut", "export function dup() -> i32 { return 1; }\n"),
+                ("b.rut", "export function dup() -> i32 { return 2; }\n"),
             ],
         ),
     ];
     let diags = compile_with_diags(&pkgs, "pkg");
     assert!(
-        diags
-            .iter()
-            .any(|d| d.contains("duplicate fn `dup`")
-                && d.contains("already declared in module `a`")),
+        diags.iter().any(|d| d.contains("duplicate function `dup`")
+            && d.contains("already declared in module `a`")),
         "{diags:?}"
     );
 }
@@ -460,13 +443,17 @@ fn offer_fn_twice_in_sibling_modules_refuses() {
     // Differently-named offers stay legal (the examples' dispatcher
     // surface spells many).
     let pkgs = vec![
-        modpkg("dep", "offer fn main() -> i32 { return 0; }\n", vec![]),
+        modpkg(
+            "dep",
+            "offer function main() -> i32 { return 0; }\n",
+            vec![],
+        ),
         modpkg(
             "pkg",
-            "mod a;\nmod b;\noffer fn main() -> i32 { return 0; }\n",
+            "\noffer function main() -> i32 { return 0; }\n",
             vec![
-                ("a", Vis::Self_, "offer fn main() -> i32 { return 1; }\n"),
-                ("b", Vis::Self_, "offer fn main() -> i32 { return 2; }\n"),
+                ("a.rut", "offer function main() -> i32 { return 1; }\n"),
+                ("b.rut", "offer function main() -> i32 { return 2; }\n"),
             ],
         ),
     ];
@@ -474,21 +461,25 @@ fn offer_fn_twice_in_sibling_modules_refuses() {
     assert!(
         diags
             .iter()
-            .any(|d| d.contains("duplicate `offer fn` `main`")
+            .any(|d| d.contains("duplicate `offer function` `main`")
                 && d.contains("already spells it")
-                && d.contains("the host calls offer fns by name")),
+                && d.contains("the host calls offer functions by name")),
         "{diags:?}"
     );
     // the control: differently-named offers in sibling modules are
     // the host-callable surface, one fn per name
     let ok = vec![
-        modpkg("dep", "offer fn main() -> i32 { return 0; }\n", vec![]),
+        modpkg(
+            "dep",
+            "offer function main() -> i32 { return 0; }\n",
+            vec![],
+        ),
         modpkg(
             "pkg",
-            "mod a;\nmod b;\noffer fn main() -> i32 { return 0; }\n",
+            "\noffer function main() -> i32 { return 0; }\n",
             vec![
-                ("a", Vis::Self_, "offer fn aux() -> i32 { return 1; }\n"),
-                ("b", Vis::Self_, "offer fn zip() -> i32 { return 2; }\n"),
+                ("a.rut", "offer function aux() -> i32 { return 1; }\n"),
+                ("b.rut", "offer function zip() -> i32 { return 2; }\n"),
             ],
         ),
     ];
@@ -505,8 +496,8 @@ fn a_user_fn_named_like_an_engine_name_is_legal_and_wins() {
     // layer is ever consulted (the local rung comes first).
     assert_eq!(
         run_returns(
-            "fn panic(code: i32) -> i32 { return code + 1; }\n\
-             offer fn main() -> i32 { return panic(41); }\n",
+            "function panic(code: i32) -> i32 { return code + 1; }\n\
+             offer function main() -> i32 { return panic(41); }\n",
         )
         .expect("the file's own panic answers"),
         42

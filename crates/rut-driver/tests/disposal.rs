@@ -39,7 +39,7 @@ fn graph_of(c: Result<rut_driver::Compiled, rut_driver::RunError>) -> rut_compil
 }
 
 fn run_logged(src: &str) -> (rut_vm::interp::Vm, Vec<String>) {
-    let combined = format!("{src}\nuse ink::{{Logger}};\n");
+    let combined = format!("{src}\nimport {{Logger}} from \"ink\";\n");
     let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
     let ink = rut_native::dir_pkgs(&root.join("rut/ink")).expect("mount ink (+rt)");
     let world: Vec<rut_driver::Pkg> = ink
@@ -113,15 +113,15 @@ use std::cell::RefCell;
 use std::rc::Rc;
 
 const DISP: &str = r#"
-use builtin::{ DisposalContext };
-struct A { pub n: i32 = 0;  [disposal] fn release(self, cx: DisposalContext) { Logger::new("t").info(f"gone {self.n}"); } }
+import { DisposalContext } from "builtin";
+struct A { public n: i32 = 0;  [disposal] function release(self, cx: DisposalContext) { Logger::new("t").info(f"gone {self.n}"); } }
 "#;
 
 #[test]
 fn the_heap_returns_to_baseline_through_the_disposal_drain() {
     let src = format!(
         r#"{DISP}
-offer fn main() -> i32 {{
+offer function main() -> i32 {{
     let acc = 0;
     for (let i = 0; i < 50; i += 1) {{
         let a = A {{ n: i }};
@@ -166,7 +166,7 @@ offer fn main() -> i32 {{
 fn a_field_read_after_the_mint_does_not_elide_dispose() {
     let src = format!(
         r#"{DISP}
-offer fn main() -> i32 {{
+offer function main() -> i32 {{
     let a = A {{ n: 1 }};
     let x = a.n;
     return x;
@@ -184,9 +184,9 @@ offer fn main() -> i32 {{
 #[test]
 fn the_disposal_row_rides_the_program() {
     let src = r#"
-use builtin::{ DisposalContext };
-struct A { pub n: i32 = 0;  [disposal] fn release(self, cx: DisposalContext) { } }
-offer fn main() -> i32 { let a = A { n: 9 }; return 0; }
+import { DisposalContext } from "builtin";
+struct A { public n: i32 = 0;  [disposal] function release(self, cx: DisposalContext) { } }
+offer function main() -> i32 { let a = A { n: 9 }; return 0; }
 "#;
     let out = compiled("app_main", src);
     assert!(out.diags.is_empty(), "diags: {:?}", out.diags);
@@ -225,16 +225,14 @@ offer fn main() -> i32 { let a = A { n: 9 }; return 0; }
 #[test]
 fn disposal_requires_the_import() {
     let body = r#"
-struct A { pub n: i32 = 0;  [disposal] fn release(self, cx: DisposalContext) { } }
-offer fn main() -> i32 { let a = A { n: 9 }; return a.n; }
+struct A { public n: i32 = 0;  [disposal] function release(self, cx: DisposalContext) { } }
+offer function main() -> i32 { let a = A { n: 9 }; return a.n; }
 "#;
     // no use at all: the cx-type miss names the fix
     let out = compiled("app_main", body);
     assert!(
-        out.diags
-            .iter()
-            .any(|d| d.msg
-                == "`DisposalContext` is not in scope — `use builtin::{ DisposalContext }`"),
+        out.diags.iter().any(|d| d.msg
+            == "`DisposalContext` is not in scope — `import { DisposalContext } from \"builtin\"`"),
         "the cx-type miss names the fix: {:?}",
         out.diags
     );
@@ -243,7 +241,7 @@ offer fn main() -> i32 { let a = A { n: 9 }; return a.n; }
     // the removed `impl Disposal for Q` spelling dies at the parser
     // (`impl` is no item — disposal is the `[disposal]` marker on the
     // type's own body)
-    let gone = "use builtin::{ DisposalContext };\nstruct Q { }\nimpl Disposal for Q { fn dispose(self, cx: DisposalContext) { } }\noffer fn main() -> i32 { return 0; }\n".to_string();
+    let gone = "import { DisposalContext } from \"builtin\";\nstruct Q { }\nimpl Disposal for Q { function dispose(self, cx: DisposalContext) { } }\noffer function main() -> i32 { return 0; }\n".to_string();
     let out = compiled("app_main", &gone);
     assert!(
         out.diags
@@ -253,7 +251,7 @@ offer fn main() -> i32 { let a = A { n: 9 }; return a.n; }
         out.diags
     );
 
-    let with = format!("use builtin::{{ DisposalContext }};\n{body}");
+    let with = format!("import {{ DisposalContext }} from \"builtin\";\n{body}");
     let out = compiled("app_main", &with);
     assert!(out.diags.is_empty(), "diags: {:?}", out.diags);
     let prog = out.program.as_ref().expect("linked program").clone();

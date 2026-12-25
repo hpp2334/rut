@@ -96,10 +96,10 @@ const isCode = (tok) => !inComment(tok) && !inString(tok);
 function checkDeadWords(tok, bad) {
     // M1/M2: `dataclass` and `class` (ordinary identifiers — never
     // keywords) and `where` (removed, RFC 0043) must NEVER carry a
-    // keyword scope. `impl` is a HEAD-CONTEXTUAL keyword (the
+    // keyword scope. `implement` is a HEAD-CONTEXTUAL keyword (the
     // declared-conformance clause) — it colors only there, never as a
     // binding name; the corpus never spells it as a name, so any
-    // keyword-scoped `impl` in the corpus is a head clause (legal).
+    // keyword-scoped `implement` in the corpus is a head clause (legal).
     if (
         (tok.text === 'dataclass' || tok.text === 'class' || tok.text === 'where') &&
         hasScope(tok, 'keyword')
@@ -146,9 +146,9 @@ const SNIPPETS = [
     // The member-home law left `impl` unclaimed off the type head; there
     // it is an ordinary identifier.
     {
-        name: 'M1 impl not keyword',
-        src: 'let impl = 1;',
-        text: 'impl',
+        name: 'M1 implement not keyword',
+        src: 'let implement = 1;',
+        text: 'implement',
         notScope: 'keyword',
     },
     // M1: `class` is an ordinary identifier now (the one-record form is
@@ -156,9 +156,9 @@ const SNIPPETS = [
     // The declared-conformance head clause: `impl` colors where a type
     // name follows it.
     {
-        name: 'impl head keyword',
-        src: 'struct P impl Shape { x: i32 }',
-        text: 'impl',
+        name: 'implement head keyword',
+        src: 'struct P implement Shape { x: i32 }',
+        text: 'implement',
         scope: 'keyword.other.rut',
     },
     // M1: struct decls color.
@@ -171,13 +171,13 @@ const SNIPPETS = [
     // M3: real primitives color; the dead `string` does not.
     {
         name: 'M3 str primitive',
-        src: 'fn f(s: str, b: bytes) -> str;',
+        src: 'function f(s: str, b: bytes) -> str;',
         text: 'str',
         scope: 'storage.type.primitive.rut',
     },
     {
         name: 'M3 bytes primitive',
-        src: 'fn f(s: str, b: bytes) -> str;',
+        src: 'function f(s: str, b: bytes) -> str;',
         text: 'bytes',
         scope: 'storage.type.primitive.rut',
     },
@@ -191,14 +191,14 @@ const SNIPPETS = [
     // call-shaped uses keep one readable scope too (survey §2 M3).
     {
         name: 'M3 opaque builtin',
-        src: 'fn g(o: opaque) -> opaque;',
+        src: 'function g(o: opaque) -> opaque;',
         text: 'opaque',
         scope: 'storage.type.builtin.rut',
     },
     // M4: nullable `?` gets a type affordance (prefix; `[?T]` and `?[T]`).
     {
         name: 'M4 ?T nullable',
-        src: 'fn h(p: ?T) -> ?T;',
+        src: 'function h(p: ?T) -> ?T;',
         text: '?',
         scope: 'storage.type.nullable.rut',
     },
@@ -222,13 +222,18 @@ const SNIPPETS = [
         text: 'type',
         notScope: 'keyword',
     },
-    // M5: contextual `mod` introducer (anchored like `type`) — a decl
-    // head colors, an identifier spelled `mod` stays plain.
-    { name: 'M5 mod introducer', src: 'mod state;', text: 'mod', scope: 'keyword.other.rut' },
+    // the edge keywords: `import`/`export` color at a decl head; an
+    // identifier spelled `mod` stays plain (`mod` is no keyword).
     {
-        name: 'M5 pub mod introducer',
-        src: 'pub mod theme;',
-        text: 'mod',
+        name: 'M5 import introducer',
+        src: 'import { Logger } from "ink";',
+        text: 'import',
+        scope: 'keyword.other.rut',
+    },
+    {
+        name: 'M5 export introducer',
+        src: 'export * as theme from "./theme";',
+        text: 'export',
         scope: 'keyword.other.rut',
     },
     {
@@ -260,7 +265,7 @@ const SNIPPETS = [
     },
     {
         name: 'M6 return arrow operator',
-        src: 'offer fn main() -> nil {}',
+        src: 'offer function main() -> nil {}',
         text: '->',
         scope: 'keyword.operator.rut',
     },
@@ -347,60 +352,59 @@ const SNIPPETS = [
     // text-based `offer` keyword fold.
     {
         name: 'offer keyword',
-        src: 'offer fn main() { }',
+        src: 'offer function main() { }',
         text: 'offer',
         scope: 'keyword.other.rut',
     },
     {
-        name: 'use path namespace',
-        src: 'use http_host::net::{ http_send };',
-        text: 'http_host',
-        scope: 'entity.name.namespace.rut',
+        name: 'import specifier is a string',
+        src: 'import { http_send } from "http_host";',
+        text: '"http_host"',
+        scope: 'string',
     },
     {
-        name: 'use capitalized path segment',
-        src: 'use pkg::Net::{ http_send };',
+        name: 'import capitalized name',
+        src: 'import { Net } from "pkg";',
         text: 'Net',
         scope: 'entity.name.type.rut',
     },
     {
-        name: 'use imported type',
-        src: 'use flow::{ Flow };',
+        name: 'import imported type',
+        src: 'import { Flow } from "flow";',
         text: 'Flow',
         scope: 'entity.name.type.rut',
     },
     {
-        name: 'use imported function',
-        src: 'use futures::{ sleep };',
+        name: 'import imported function',
+        src: 'import { sleep } from "futures";',
         text: 'sleep',
         scope: 'entity.name.function.rut',
     },
     {
-        name: 'use multi-line brace list',
-        src: 'use json::{\n  EncodeJsonError,\n  JsonWriter,\n};',
+        name: 'import multi-line brace list',
+        src: 'import { EncodeJsonError, JsonWriter } from "json";',
         text: 'JsonWriter',
         scope: 'entity.name.type.rut',
     },
-    // use-line rescues: token-owned words keep their class on use lines
+    // import-line rescues: token-owned words keep their class on the edges
     // (`owned_by_tokens` — `opaque` stays the boot primitive's builtin type).
     {
-        name: 'use opaque stays builtin',
-        src: 'use builtin::{ opaque };',
+        name: 'import opaque stays builtin',
+        src: 'import { opaque } from "builtin";',
         text: 'opaque',
         scope: 'storage.type.builtin.rut',
     },
-    // `pub use` — the re-export: the generic keyword pattern owns the
-    // `pub` prefix, and the use-line rules classify the path/imports
-    // unchanged beneath it.
+    // `export … from` — the re-export: the keyword colors, and the
+    // clause/specifier rules classify unchanged beneath it.
     {
-        name: 'pub use prefix stays keyword',
-        src: 'pub use builtin::math::{ PI };',
-        text: 'pub',
+        name: 're-export keyword colors',
+        src: 'export { PI } from "builtin";',
+        text: 'export',
         scope: 'keyword.other.rut',
     },
     {
-        name: 'pub use imported const shape',
-        src: 'pub use builtin::math::{ PI };',
+        name: 're-export imported const shape',
+        src: 'export { PI } from "builtin";',
         text: 'PI',
         scope: 'entity.name.type.rut',
     },

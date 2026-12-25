@@ -45,9 +45,9 @@ pub(crate) fn compile_host_thunk<'a>(
     Ok(())
 }
 
-// ---- the host future lane (phase 4): `pub host async fn` ----
+// ---- the host future lane (phase 4): `pub host async function` ----
 //
-// Calling a host async fn mints a COLD engine-woven Future frame whose
+// Calling a host async function mints a COLD engine-woven Future frame whose
 // state field holds a HOST cell — the opaque box the `__start` row
 // answers (the embedder's `Completer`; the law: `await`
 // targets engine-woven futures via the engine-reserved state field).
@@ -99,7 +99,7 @@ pub(crate) fn ensure_host_async(
         build.err(
             sp,
             format!(
-                "`{}` is an async host fn, but its export row carries no registration name — only declared host rows can cross async",
+                "`{}` is an async host function, but its export row carries no registration name — only declared host rows can cross async",
                 ef.name.text
             ),
         );

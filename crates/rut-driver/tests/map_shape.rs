@@ -9,7 +9,7 @@ struct Holder {
     ages: map<str, i32>;
 }
 
-fn keep(m: map<str, i32>) -> map<str, i32> {
+function keep(m: map<str, i32>) -> map<str, i32> {
     return m;
 }
 "#;
@@ -27,7 +27,7 @@ fn keep(m: map<str, i32>) -> map<str, i32> {
 
 #[test]
 fn map_needs_two_type_arguments() {
-    let src = "fn keep(m: map<str>) {}";
+    let src = "function keep(m: map<str>) {}";
     let compiled = rut_driver::Session::builder()
         .bundle(rut_driver::BundleBuilder::module("app", src).build())
         .build()

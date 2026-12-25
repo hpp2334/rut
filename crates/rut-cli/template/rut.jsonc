@@ -1,6 +1,6 @@
 {
   // __NAME__ — scaffolded by `rut new`: a runnable hello-world module
-  // dir — the manifest carries the deps, and `src/mod.rut` is the root
+  // dir — the manifest carries the deps, and `src/index.rut` is the root
   // module the loader mounts.
   //
   // THE STD SET: all seven swappable std libs as source-zip url rows

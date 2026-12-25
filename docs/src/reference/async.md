@@ -1,6 +1,6 @@
 # Async and await
 
-rut's concurrency is **pull-based**. An `async fn` compiles into the
+rut's concurrency is **pull-based**. An `async function` compiles into the
 driven half of a hidden frame type — a **cold future** that only
 progresses when driven. There are no promises, no microtask queue, and
 no implicit scheduling: **the host owns time**. One noun (`Future<T>`,
@@ -17,7 +17,7 @@ exactly one), one pender (`sleep`; an embedder may mount its own).
 
 ## `Future<T>` — the one async type
 
-Every async producer answers the **same** type: an `async fn` call, an
+Every async producer answers the **same** type: an `async function` call, an
 `async { }` block, `sleep`, `select2`, `completer` — all `Future<..>`,
 so `await`/`select2`/`launch_future` never ask "which kind".
 `Future<T>` is a **closed** builtin `intrinsic struct`: the source
@@ -29,13 +29,13 @@ type cannot BE a future (the struct carries no user-visible contract to
 implement, and its only construction is the compiler's). The hidden
 frame is representation; the handle is the surface.
 
-## `async fn`, `async { }`, and `await`
+## `async function`, `async { }`, and `await`
 
 ```rut
-use ink::{ Logger };
-use futures::{ launch_future, sleep };
+import { Logger } from "ink";
+import { launch_future, sleep } from "futures";
 
-async fn countdown(n: u32) -> u32 {
+async function countdown(n: u32) -> u32 {
     let log = Logger::new("count");
     let i = n;
     while (i > 0) {
@@ -46,7 +46,7 @@ async fn countdown(n: u32) -> u32 {
     return i;
 }
 
-offer fn main() {
+offer function main() {
     launch_future(countdown(3));      // trigger; receipt ignored
 }
 ```
@@ -57,13 +57,13 @@ tick 1
 tick 0
 ```
 
-`async fn` is genuine **sugar** — both sides of the law are writable
+`async function` is genuine **sugar** — both sides of the law are writable
 programs:
 
 ```rut
-async fn work() -> nil { BODY }
+async function work() -> nil { BODY }
 // ≡
-fn work() -> Future<nil> {
+function work() -> Future<nil> {
     return async { BODY };
 }
 ```
@@ -73,18 +73,18 @@ The `async { }` **block** is the primitive: one expression form
 is pure, so an async block is legal in sync code (`launch_future(async
 { .. })`, a `select2` arm); the frame runs when driven. Its type is
 `Future<T>` with `T` inferred from the block's `return` statements
-(fn-body rules); an annotated position pins it
+(function-body rules); an annotated position pins it
 (`let f: Future<str> = async { .. }`). The block's reads capture the
 enclosing locals **by value** at the mint (the capture law: scalars
 copy, ref-headed handles share their cell), and a `return` inside the
-block answers **the future** — not any enclosing fn.
+block answers **the future** — not any enclosing function.
 
 Rules:
 
-- `async fn f(..) -> T` describes a value of type `Future<T>`.
+- `async function f(..) -> T` describes a value of type `Future<T>`.
   **Calling it runs nothing** (cold). It runs when the future is
   `await`ed or launched.
-- `await` is legal only inside an async body (an `async fn` or an
+- `await` is legal only inside an async body (an `async function` or an
   `async { }` block), and its operand must be a `Future<..>` — plain
   type identity, since every producer mints the closed struct.
 - A future is awaited or launched by **exactly one driver**; each path
@@ -93,7 +93,7 @@ Rules:
 - `launch_future(launch_future(f))` is a **type error**: the receipt is
   not a `Future` ([launched futures](launched-futures.md)).
 - Async **methods** are not woven in this build — async points are
-  free fns or `async { }` blocks inside sync methods (the standard
+  free functions or `async { }` blocks inside sync methods (the standard
   HTTP face mints inside its methods).
 - Cancellation-by-drop: the probe at the resumed checkpoint branches to
   a drop path that releases the frame's cell-backed locals (their
@@ -109,8 +109,8 @@ Launchers are **host rows** — ordinary rut code over the closed
 write their own the same way):
 
 ```rut
-pub fn launch_future<T>(f: Future<T>) -> LaunchedFutureHandle<T>;
-pub fn sleep(ms: u32) -> Future<nil>;
+export function launch_future<T>(f: Future<T>) -> LaunchedFutureHandle<T>;
+export function sleep(ms: u32) -> Future<nil>;
 // LaunchedFutureHandle<T>: the receipt — one member, abort() -> bool
 ```
 
@@ -125,8 +125,8 @@ way out, `opaque::downcast<Future<nil>>(b) -> ?Future<nil>` recovers it
 on the way in ([opaque — erasure and downcast](opaque.md)). `sleep(ms)` is
 literally that downcast over the engine's minted sleep frame.
 
-Host async fns declared in any package's source —
-`pub host async fn fetch(url: str) -> bytes;` — mint the same cold
+Host async functions declared in any package's source —
+`export host async function fetch(url: str) -> bytes;` — mint the same cold
 frames; the embedder backs them with a `Completer`
 ([the host futures bridge](host-futures.md)).
 
@@ -164,7 +164,7 @@ cycle forms.
 
 ## The driving loop
 
-The engine owns the loop. Build, call the offer fn, drive to idle, handle
+The engine owns the loop. Build, call the offer function, drive to idle, handle
 the trap — one door does the whole drive
 ([the embedder's driving contract](embedding.md#the-embedders-driving-contract)):
 
@@ -218,4 +218,4 @@ frame's checkpoint.
 See [launched futures](launched-futures.md) for receipts, cancellation, and the
 race/completer tier (`select2` / `select_all` / `completer`);
 [the host futures bridge](host-futures.md) for backing a host
-async fn with Rust.
+async function with Rust.

@@ -69,7 +69,7 @@ fn dep_lane_run(tag: &str, deps: &[&str], src: &str) -> (i32, String, String) {
         "rut.jsonc",
         &format!(r#"{{"name": "app", "deps": {{{}}}}}"#, rows.join(", ")),
     );
-    write(&dir, "src/mod.rut", src);
+    write(&dir, "src/index.rut", src);
     let home = root.join("home");
     let (code, _out, err) = rut_run(&home, &["install", dir.to_str().unwrap()]);
     assert_eq!(code, 0, "install: {err}");
@@ -95,9 +95,9 @@ fn expect_lines(tag: &str, deps: &[&str], src: &str, want: &[&str]) {
 // ---------------------------------------------------------------------
 
 const FLOAT_CONSUMER: &str = r#"
-use ink::{ Logger };
+import { Logger } from "ink";
 
-offer fn main() {
+offer function main() {
     let log = Logger::new("t");
     let x = 3.0f64;
     let y = 4.0f64;
@@ -131,16 +131,16 @@ fn a_float_member_consumer_runs_through_the_dependency_lane() {
 // ---------------------------------------------------------------------
 
 const FLOW_CONSUMER: &str = r#"
-use flow::{ Flow, FromFlow, ArrFlow };
-use ink::{ Logger };
+import { Flow, FromFlow, ArrFlow } from "flow";
+import { Logger } from "ink";
 
-fn src<T>(xs: [T]) -> Flow<T> {
-    return Flow::new(fn (emit: fn(T) -> bool) -> nil {
+function src<T>(xs: [T]) -> Flow<T> {
+    return Flow::new(function (emit: function(T) -> bool) -> nil {
         for (let x of xs) { if (!emit(x)) { return; } }
     });
 }
 
-offer fn main() {
+offer function main() {
     let log = Logger::new("flow");
     let nums: [i32] = [];
     nums.push(1);
@@ -148,25 +148,25 @@ offer fn main() {
     nums.push(3);
     nums.push(4);
     let picked: Flow<i32> = src(nums)
-        .map(fn(x: i32) -> i32 { return x * 10; })
-        .filter(fn(x: i32) -> bool { return x > 15; });
+        .map(function(x: i32) -> i32 { return x * 10; })
+        .filter(function(x: i32) -> bool { return x > 15; });
     log.info(f"picked={picked.count()}");
     let words: [str] = ["ab", "cde"];
     let lens: Flow<i32> = src(words)
-        .map(fn(s: str) -> i32 { return s.len(); });
-    let total = lens.fold(0, fn(acc: i32, n: i32) -> i32 { return acc + n; });
+        .map(function(s: str) -> i32 { return s.len(); });
+    let total = lens.fold(0, function(acc: i32, n: i32) -> i32 { return acc + n; });
     log.info(f"total={total}");
     let out = ArrFlow<i32>::from_flow(
         src<i32>([5, 6, 7])
-            .map(fn(x: i32) -> i32 { return x + 1; })
+            .map(function(x: i32) -> i32 { return x + 1; })
             .take(2),
     );
     let got: [i32] = out.collected();
     log.info(f"got={got[0]} {got[1]} {got.len()}");
-    let joined = Flow::new(fn (emit: fn(str) -> bool) -> nil { for (let c of "hey") { if (!emit(c)) { return; } } }).fold("", fn(acc: str, c: str) -> str { return f"{acc}{c}"; });
+    let joined = Flow::new(function (emit: function(str) -> bool) -> nil { for (let c of "hey") { if (!emit(c)) { return; } } }).fold("", function(acc: str, c: str) -> str { return f"{acc}{c}"; });
     log.info(f"joined={joined}");
-    let names: Flow<str> = src(words).map(fn(s: str) -> str { return f"<{s}>"; });
-    names.for_each(fn (w: str) -> nil {
+    let names: Flow<str> = src(words).map(function(s: str) -> str { return f"<{s}>"; });
+    names.for_each(function (w: str) -> nil {
         log.info(f"w={w}");
     });
     let bag = ArrFlow<i32>::from_flow(picked);
@@ -213,36 +213,36 @@ fn a_flow_consumer_runs_through_the_dependency_lane() {
 // ---------------------------------------------------------------------
 
 const FUTURES_CONSUMER: &str = r#"
-use builtin::{ Future };
-use ink::{ Logger };
-use futures::{ launch_future, sleep, select2, completer, Completer };
+import { Future } from "builtin";
+import { Logger } from "ink";
+import { launch_future, sleep, select2, completer, Completer } from "futures";
 
 struct P { a: i32 }
 
-async fn fut() -> P {
+async function fut() -> P {
     return P { a: 7 };
 }
 
-// the completer tier: a PLAIN fn returning a Future — the mint plus
+// the completer tier: a PLAIN function returning a Future — the mint plus
 // the resolution right, settled from a second frame
-fn fetch_like(tag: str) -> Future<str> {
+function fetch_like(tag: str) -> Future<str> {
     let (f, done) = completer<str>();
     launch_future(settle_later(done, tag));
     return f;
 }
 
-async fn settle_later(done: Completer<str>, tag: str) -> nil {
+async function settle_later(done: Completer<str>, tag: str) -> nil {
     await sleep(10);
     done.resolve(tag);
 }
 
 // the race's other side — a Future<str>, so select2 mints at
 // T = nil, U = str (two distinct type arguments)
-async fn word() -> str {
+async function word() -> str {
     return "data";
 }
 
-offer fn main() {
+offer function main() {
     let log = Logger::new("t");
     launch_future(async {
         let p = await fut();
@@ -277,12 +277,12 @@ fn a_futures_consumer_runs_through_the_dependency_lane() {
 // ---------------------------------------------------------------------
 
 const HTTP_CONSUMER_TEMPLATE: &str = r#"
-use builtin::{ decode_utf8_lossy };
-use http::{ HttpClient };
-use futures::launch_future;
-use ink::{ Logger };
+import { decode_utf8_lossy } from "builtin";
+import { HttpClient } from "http";
+import { launch_future } from "futures";
+import { Logger } from "ink";
 
-async fn probe(log: Logger, url: str) -> nil {
+async function probe(log: Logger, url: str) -> nil {
     let client = HttpClient::new();
     let (resp, err) = await client.get(url).build().send();
     if (err != nil) {
@@ -296,7 +296,7 @@ async fn probe(log: Logger, url: str) -> nil {
     log.info(f"text={decode_utf8_lossy(b)}");
 }
 
-offer fn main() {
+offer function main() {
     let log = Logger::new("t");
     launch_future(probe(log, "http://127.0.0.1:@PORT@/hello"));
 }
@@ -340,9 +340,9 @@ fn a_http_consumer_runs_through_the_dependency_lane() {
 // ---------------------------------------------------------------------
 
 const INK_CONSUMER: &str = r#"
-use ink::{ Logger };
+import { Logger } from "ink";
 
-offer fn main() {
+offer function main() {
     let log = Logger::new("app");
     log.info("started");
     log.debug("detail");
@@ -376,10 +376,10 @@ fn a_ink_consumer_runs_through_the_dependency_lane() {
 // ---------------------------------------------------------------------
 
 const JSON_CONSUMER: &str = r#"
-use json::{ encode_json, decode_json };
-use ink::{ Logger };
+import { encode_json, decode_json } from "json";
+import { Logger } from "ink";
 
-offer fn main() {
+offer function main() {
     let log = Logger::new("t");
     let (num, en) = decode_json<i64>("64");
     if (en == nil) {
@@ -437,10 +437,10 @@ fn a_json_consumer_runs_through_the_dependency_lane() {
 // ---------------------------------------------------------------------
 
 const SEQUENCE_CONSUMER: &str = r#"
-use builtin::{ decode_utf8_lossy };
-use ink::{ Logger };
+import { decode_utf8_lossy } from "builtin";
+import { Logger } from "ink";
 
-offer fn main() {
+offer function main() {
     let log = Logger::new("t");
     let v: [i32] = [];
     v.push(1);
@@ -485,10 +485,10 @@ fn a_sequence_consumer_runs_through_the_dependency_lane() {
 // ---------------------------------------------------------------------
 
 const STRBUILD_CONSUMER: &str = r#"
-use ink::{ Logger };
-use strbuild::{ StringBuilder };
+import { Logger } from "ink";
+import { StringBuilder } from "strbuild";
 
-offer fn main() {
+offer function main() {
     let log = Logger::new("t");
     let k = "name";
     let b = StringBuilder::with_cap(1024);

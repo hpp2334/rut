@@ -155,18 +155,18 @@ fn corpus_dump_trees_match_through_format() {
 #[test]
 fn interface_and_body_methods_round_trip() {
     let src = "\
-pub interface Shape {
-    fn area(self) -> f64;
+export interface Shape {
+    function area(self) -> f64;
 }
 
 interface Wrap<T> {
-    fn unwrap_or(self, d: T) -> T;
+    function unwrap_or(self, d: T) -> T;
 }
 
 struct Circle {
     r: f64;
 
-    pub fn area(self) -> f64 { return self.r * 3.0; }
+    public function area(self) -> f64 { return self.r * 3.0; }
 }
 ";
     let p = parse_with_recover(src.to_string(), &mut Interner::new());
@@ -177,12 +177,12 @@ struct Circle {
     );
     let out = rut_fmt::format(src, &rut_fmt::Style::default()).expect("fmt accepts it");
     assert!(
-        out.contains("pub interface Shape {"),
+        out.contains("export interface Shape {"),
         "vis prefix as spelled: {out}"
     );
     assert!(out.contains("interface Wrap<T> {"), "generics print: {out}");
     assert!(
-        out.contains("struct Circle {") && out.contains("pub fn area(self) -> f64"),
+        out.contains("struct Circle {") && out.contains("public function area(self) -> f64"),
         "the body method prints in the type body: {out}"
     );
     assert!(!out.contains("impl "), "no impl spelling anywhere: {out}");
@@ -202,11 +202,11 @@ struct Circle {
 #[test]
 fn one_field_body_prints_fields_then_methods() {
     let with_body =
-        "struct Meters {\n    inner: f64;\n    pub fn get(self) -> f64 { return self.inner; }\n}\n";
+        "struct Meters {\n    inner: f64;\n    public function get(self) -> f64 { return self.inner; }\n}\n";
     let out = rut_fmt::format(with_body, &rut_fmt::Style::default()).expect("fmt accepts it");
     assert!(out.contains("struct Meters {"), "{out}");
     assert!(out.contains("inner: f64;"), "{out}");
-    assert!(out.contains("pub fn get(self) -> f64"), "{out}");
+    assert!(out.contains("public function get(self) -> f64"), "{out}");
     let bare = "struct JsonI64 { inner: i64; }\n";
     let out = rut_fmt::format(bare, &rut_fmt::Style::default()).expect("fmt accepts it");
     assert!(out.contains("struct JsonI64 {"), "{out}");
@@ -216,7 +216,7 @@ fn one_field_body_prints_fields_then_methods() {
 /// a struct head prints its `requires` bounds.
 #[test]
 fn struct_requires_prints() {
-    let src = "struct Box<K requires Hash> {\n    pub k: K;\n}\n";
+    let src = "struct Box<K requires Hash> {\n    public k: K;\n}\n";
     let out = rut_fmt::format(src, &rut_fmt::Style::default()).expect("fmt accepts it");
     assert!(out.contains("struct Box<K requires Hash> {"), "{out}");
 }
@@ -226,18 +226,18 @@ fn struct_requires_prints() {
 /// skipped).
 #[test]
 fn one_field_body_trailing_comment_stays_on_the_decl() {
-    let src = "struct M { inner: i64; fn f(self) -> i64 { return self.inner; }\n} // trailing note\nfn g() { }\n";
+    let src = "struct M { inner: i64; function f(self) -> i64 { return self.inner; }\n} // trailing note\nfunction g() { }\n";
     let out = rut_fmt::format(src, &rut_fmt::Style::default()).expect("fmt accepts it");
     assert!(out.contains("} // trailing note"), "{out}");
     assert!(
-        out.contains("// trailing note\nfn g()"),
+        out.contains("// trailing note\nfunction g()"),
         "the next item keeps its line: {out}"
     );
 }
 
 #[test]
 fn fields_only_body_trailing_comment_stays_on_the_decl() {
-    let src = "struct A { pub x: i32; } // trailing note\nfn g() { }\n";
+    let src = "struct A { public x: i32; } // trailing note\nfunction g() { }\n";
     let out = rut_fmt::format(src, &rut_fmt::Style::default()).expect("fmt accepts it");
     assert!(out.contains("} // trailing note"), "{out}");
     assert!(
@@ -245,33 +245,36 @@ fn fields_only_body_trailing_comment_stays_on_the_decl() {
         "the comment belongs to the decl, not the last field: {out}"
     );
     assert!(
-        out.contains("// trailing note\nfn g()"),
+        out.contains("// trailing note\nfunction g()"),
         "the next item keeps its line: {out}"
     );
 }
 
-/// The leaf law — a `*` on a use line is refused (the parser's
-/// `STAR_MSG`); the ordinary leaves keep their spellings, and a clean
-/// leaf-less group round-trips to a tree that is still leaf-less.
+/// The leaf law — a `*` without `as` is refused (P5); the ordinary
+/// clauses keep their spellings, and a clean leaf-less edge
+/// round-trips to a tree that is still leaf-less.
 #[test]
-fn use_leaves_round_trip_and_a_star_is_refused() {
+fn import_edges_round_trip_and_a_bare_star_is_refused() {
     // the refusal: the same sentence, one diag, from the parse the
     // formatter refuses to guess at
-    let err = rut_fmt::format("use pkg::*;\n", &rut_fmt::Style::default())
-        .expect_err("a star is refused");
+    let err = rut_fmt::format("import * from \"pkg\";\n", &rut_fmt::Style::default())
+        .expect_err("a bare star is refused");
     assert_eq!(err.len(), 1, "exactly one diag: {err:?}");
     assert_eq!(
         err[0].msg,
-        "there is no `*` in a `use` — a `use` names its leaves (`use pkg::{ A, B }`)"
+        "a `*` names a namespace — `import * as name from \"…\"`"
     );
-    // the top-level use law reaches the formatter the same way: a use
+    // the top-level law reaches the formatter the same way: an import
     // inside a body is one refusal, never a guess
-    let err = rut_fmt::format("fn f() { use pkg::A; }\n", &rut_fmt::Style::default())
-        .expect_err("a use inside a body is refused");
+    let err = rut_fmt::format(
+        "function f() { import { A } from \"pkg\"; }\n",
+        &rut_fmt::Style::default(),
+    )
+    .expect_err("an import inside a body is refused");
     assert_eq!(err.len(), 1, "exactly one diag: {err:?}");
     assert_eq!(
         err[0].msg,
-        "`use` is a top-level declaration — imports and re-exports live at the top of a file, not inside a body"
+        "`import` is a top-level declaration — imports and re-exports live at the top of a file, not inside a body"
     );
     let p = |src: &str| {
         let parsed = parse_with_recover(src.to_string(), &mut Interner::new());
@@ -291,42 +294,39 @@ fn use_leaves_round_trip_and_a_star_is_refused() {
         assert_eq!(out2, out, "formatting must be idempotent: {src:?}");
         out
     };
-    // the ordinary leaves keep their spellings
+    // the ordinary clauses keep their spellings
     assert_eq!(
-        p("use pkg::{ helper, Widget };\n"),
-        "use pkg::{ helper, Widget };\n",
+        p("import { helper, Widget } from \"pkg\";\n"),
+        "import { helper, Widget } from \"pkg\";\n",
         "the plain brace list is unchanged"
     );
-    assert_eq!(
-        p("use pkg::A;\n"),
-        "use pkg::{ A };\n",
-        "the flat single-name leaf still normalizes to braces"
-    );
-    // the empty group: a leaf-less use at a walked depth prints a group
-    // that reparses to the same leaf-less tree (the round-trip is the
-    // assertion — not the spacing)
-    let out = p("use pkg::a::{ };\n");
+    // the empty list: a leaf-less edge prints a list that reparses to
+    // the same leaf-less tree (the round-trip is the assertion — not
+    // the spacing)
+    let out = p("import { } from \"ink\";\n");
     let q = parse_with_recover(out.clone(), &mut Interner::new());
     let ast = q.ast();
     let items = ast.root().items(ast);
-    let Some(ItemRef::Use(h)) = items.iter().find(|i| matches!(i, ItemRef::Use(_))) else {
-        panic!("the printed text reparses to a use: {out:?} / {items:?}")
+    let Some(ItemRef::Import(h)) = items.iter().find(|i| matches!(i, ItemRef::Import(_))) else {
+        panic!("the printed text reparses to an import edge: {out:?} / {items:?}")
     };
-    let u = h.get(ast);
-    let segs: Vec<&str> = u.path.iter().map(|s| q.text(s.span)).collect();
-    assert_eq!(segs, vec!["pkg", "a"], "the path survives the round trip");
-    assert!(u.names.is_empty(), "no leaf reappears: {out:?}");
+    let d = h.get(ast);
+    let rut_ast::ImportClause::Named(names) = &d.clause else {
+        panic!("a named clause: {out:?}");
+    };
+    assert!(names.is_empty(), "no leaf reappears: {out:?}");
+    assert!(d.closed, "the printed list closed");
 }
 
-/// `pub use` — the re-export: the printer spells the vis prefix, the
+/// the re-export edges: the printer spells the keyword's vis, the
 /// printed text reparses clean (with the vis back on the node), and
-/// formatting is idempotent. A private `use` prints bare, unchanged.
+/// formatting is idempotent. A private `import` prints bare, unchanged.
 #[test]
-fn pub_use_round_trips_with_its_prefix() {
+fn export_edges_round_trip_with_their_vis() {
     let src = "\
-pub use util::{ helper, Widget };
-pub(pkg) use util::{ scoped };
-use util::{ hidden };
+export { helper, Widget } from \"util\";
+export(pkg) { scoped } from \"util\";
+import { hidden } from \"util\";
 ";
     let p = parse_with_recover(src.to_string(), &mut Interner::new());
     assert!(
@@ -336,18 +336,18 @@ use util::{ hidden };
     );
     let out = rut_fmt::format(src, &rut_fmt::Style::default()).expect("fmt accepts it");
     assert!(
-        out.contains("pub use util::{ helper, Widget };"),
-        "the pub prefix prints: {out}"
+        out.contains("export { helper, Widget } from \"util\";"),
+        "the re-export keyword prints: {out}"
     );
     assert!(
-        out.contains("pub(pkg) use util::{ scoped };"),
-        "the scoped prefix prints: {out}"
+        out.contains("export(pkg) { scoped } from \"util\";"),
+        "the scoped keyword prints: {out}"
     );
     let bare = out
         .lines()
-        .find(|l| l.starts_with("use "))
-        .unwrap_or_else(|| panic!("the private use prints bare: {out}"));
-    assert_eq!(bare, "use util::{ hidden };", "{out}");
+        .find(|l| l.starts_with("import "))
+        .unwrap_or_else(|| panic!("the private import prints bare: {out}"));
+    assert_eq!(bare, "import { hidden } from \"util\";", "{out}");
     let q = parse_with_recover(out.clone(), &mut Interner::new());
     assert!(
         q.ast().is_clean(),

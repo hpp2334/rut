@@ -27,7 +27,7 @@ pub struct RootRet {
 }
 
 impl Vm {
-    /// Call an offered fn with prepared argument slots — the raw
+    /// Call an offered function with prepared argument slots — the raw
     /// host lane ([`Vm::call`] is the typed twin; the caller owns the
     /// argument refs). The answer is the root slot plus its declared
     /// type; the pending reference (when the type is ref-repr) transfers
@@ -43,7 +43,7 @@ impl Vm {
         let Some(func) = self.code().program().offer(offer) else {
             return Err(Trap::new(
                 TrapKind::Invalid,
-                format!("no offered fn `{offer}`"),
+                format!("no offered function `{offer}`"),
             ));
         };
         let nparams = self.code().program().funcs[func as usize].params.len();
@@ -102,10 +102,9 @@ impl Vm {
     }
 
     pub(crate) fn offer_ret_ty(&self, offer: &str) -> Result<TypeId, Trap> {
-        let f = self
-            .program()
-            .offer(offer)
-            .ok_or_else(|| Trap::new(TrapKind::Invalid, format!("no offered fn `{offer}`")))?;
+        let f = self.program().offer(offer).ok_or_else(|| {
+            Trap::new(TrapKind::Invalid, format!("no offered function `{offer}`"))
+        })?;
         Ok(self.code().ret_ty(f))
     }
 }

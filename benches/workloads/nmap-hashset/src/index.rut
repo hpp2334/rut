@@ -1,0 +1,80 @@
+import { Logger } from "ink";
+
+// nmap-hashset — the unit-map set: `map<i32, nil>` stores keys only.
+// The primitive map's nil-valued form IS the set (there is no set
+// type); `put(k, nil)` answers whether the key was newly added and
+// `has`/`remove`/`len` are the membership lane. Descends from the
+// removed `hashset` mapset row, whose op stream and checksum are
+// unchanged. The JS twin (../nmap-hashset.js) runs the identical
+// algorithm on `new Set()`; the checksum must equal the pinned 21500055
+// (same mix64 hash values, same phase counts).
+// Scale: n = 100000 keys.
+
+function churn(n: i32) -> i32 {
+    let s: map<i32, nil> = map<i32, nil>::new();
+    // add — every key is new
+    let added = 0;
+    for (let i = 0; i < n; i += 1) {
+        if (s.put(i.wrapping_mul(-1640531535), nil)) {
+            added += 1;
+        }
+    }
+    // duplicate adds — the lower half again
+    let dups = 0;
+    for (let i = 0; i < n / 2; i += 1) {
+        if (s.put(i.wrapping_mul(-1640531535), nil) == false) {
+            dups += 1;
+        }
+    }
+    // membership: the whole key space is present
+    let present = 0;
+    for (let i = 0; i < n; i += 1) {
+        if (s.has(i.wrapping_mul(-1640531535))) {
+            present += 1;
+        }
+    }
+    // membership: the second half of the space is absent
+    let absent = 0;
+    for (let i = 0; i < n; i += 1) {
+        if (s.has((i + n).wrapping_mul(-1640531535)) == false) {
+            absent += 1;
+        }
+    }
+    // remove the even keys
+    let removed = 0;
+    for (let i = 0; i < n; i += 2) {
+        if (s.remove(i.wrapping_mul(-1640531535))) {
+            removed += 1;
+        }
+    }
+    // a second set over the multiples of three, counted against the
+    // survivors (the odd keys) of the first — intersection-style
+    let s2: map<i32, nil> = map<i32, nil>::new();
+    let s2added = 0;
+    for (let i = 0; i < n; i += 3) {
+        if (s2.put(i.wrapping_mul(-1640531535), nil)) {
+            s2added += 1;
+        }
+    }
+    let inter = 0;
+    for (let i = 0; i < n; i += 1) {
+        let k = i.wrapping_mul(-1640531535);
+        if (s.has(k) && s2.has(k)) {
+            inter += 1;
+        }
+    }
+    let c = 0;
+    c = c.wrapping_add(added.wrapping_mul(31));
+    c = c.wrapping_add(dups.wrapping_mul(37));
+    c = c.wrapping_add(present.wrapping_mul(41));
+    c = c.wrapping_add(absent.wrapping_mul(43));
+    c = c.wrapping_add(removed.wrapping_mul(47));
+    c = c.wrapping_add(s2added.wrapping_mul(53));
+    c = c.wrapping_add(inter.wrapping_mul(59));
+    c = c.wrapping_add(s.len().wrapping_mul(61));
+    return c;
+}
+
+offer function main() -> nil {
+    Logger::new("app").info(f"CHECKSUM {churn(100000)}");
+}

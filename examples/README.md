@@ -6,13 +6,13 @@ example:
 
 | Project | Run | Demonstrates |
 |---|---|---|
-| [`00-todolist/`](00-todolist/) | `cargo run -p todolist` | an `offer fn` surface over a rut `struct` — the host drives CRUD through `opaque` handles, and the list is a builtin `[Todo]` |
-| [`01-sort/`](01-sort/) | `cargo run -p sort` | a sorting library behind one dispatcher offer fn; `Result` at the boundary, known-input gates |
+| [`00-todolist/`](00-todolist/) | `cargo run -p todolist` | an `offer function` surface over a rut `struct` — the host drives CRUD through `opaque` handles, and the list is a builtin `[Todo]` |
+| [`01-sort/`](01-sort/) | `cargo run -p sort` | a sorting library behind one dispatcher offer function; `Result` at the boundary, known-input gates |
 | [`02-digest/`](02-digest/) | `cargo run -p digests` | byte-level codecs and hashes (MD5/SHA/base64/CRC/FNV), the host as test oracle |
 | [`03-plugin/`](03-plugin/) | `cargo run -p plugin` | a module directory + [source `.zip`](../docs/src/reference/source-zip.md) chat-moderator plugin; re-entrant `vm.call`, both `opaque` directions; the moderator's muted list is a builtin `[str]`, and the packed source zip carries its own closure |
-| [`04-custom-async/`](04-custom-async/) | parse-only — no runnable harness yet (the disclosed follow-up); the dir carries its `rut.jsonc` for the shape law | a user-written launcher (`launch_custom`) over the CLOSED builtin `Future` struct — launch and cancellation audits. The engine mints every future (`async fn`/`async {}`/`sleep`); a user type cannot BE a future. `await` targets engine-woven futures — `select2`/`select_all` are the competition surface (`join` on a launched receipt is compile-gated in this build) |
+| [`04-custom-async/`](04-custom-async/) | parse-only — no runnable harness yet (the disclosed follow-up); the dir carries its `rut.jsonc` for the shape law | a user-written launcher (`launch_custom`) over the CLOSED builtin `Future` struct — launch and cancellation audits. The engine mints every future (`async function`/`async {}`/`sleep`); a user type cannot BE a future. `await` targets engine-woven futures — `select2`/`select_all` are the competition surface (`join` on a launched receipt is compile-gated in this build) |
 | [`05-todolist-web/`](05-todolist-web/) | `cargo test -p todolist-web` + `node tests/e2e-browser.mjs` | the full page app: a todolist with a simulated server (request table + per-kind `tim_after` latency) whose brain is pure rut — ten DOM/timer crossings over web_sys on wasm32, the fake-DOM twin as the cargo gate, a through-the-artifact e2e in node and Firefox headless; the wasm mirror takes the std source zips (`read_srczip` over `include_bytes!` — the keyed table is the VM's primitive `map`, so no host group rides) |
-| [`06-github-viewer-cli/`](06-github-viewer-cli/) | `cargo run -p rgh -- --repo=… --ref=… list` | `rgh` — a GitHub viewer over the jsDelivr CDN whose brain is rut (`mod.rut`, an ASYNC free fn over the redesigned std `rut/http` lane): argv carving, the tree JSON decode, and the human-size formatter run in the VM; `send` resolves at headers, the list drains in one body await, the download walks the byte stream chunk by chunk through the sync `append_file` row; the embedder launches the brain (`boot` + `launch_future`), rides the engine's driving loop to idle, exits with the brain's i32; the offline suite rides the fixture lane keyed on method+URL with virtual-clock chunk arrival; the std closure mounts through the project manifest (`rut.jsonc` — the url carrier), with `http` riding the committed source zip (sha256-pinned) and the generic owners on path rows (the tree checkout is this example's hermetic test input; their zips would serve the shapes the same way — the source compiles the consumer-spelled shapes) |
+| [`06-github-viewer-cli/`](06-github-viewer-cli/) | `cargo run -p rgh -- --repo=… --ref=… list` | `rgh` — a GitHub viewer over the jsDelivr CDN whose brain is rut (`src/index.rut`, an ASYNC free function over the redesigned std `rut/http` lane): argv carving, the tree JSON decode, and the human-size formatter run in the VM; `send` resolves at headers, the list drains in one body await, the download walks the byte stream chunk by chunk through the sync `append_file` row; the embedder launches the brain (`boot` + `launch_future`), rides the engine's driving loop to idle, exits with the brain's i32; the offline suite rides the fixture lane keyed on method+URL with virtual-clock chunk arrival; the std closure mounts through the project manifest (`rut.jsonc` — the url carrier), with `http` riding the committed source zip (sha256-pinned) and the generic owners on path rows (the tree checkout is this example's hermetic test input; their zips would serve the shapes the same way — the source compiles the consumer-spelled shapes) |
 
 Every rut program here is a module dir with a `rut.jsonc` — the
 manifest is the deps carrier, and since the nameability law it is the
@@ -121,18 +121,18 @@ Not here, on purpose: registry/index deps and version-range selection
 ## Capability is declared — the interface law
 
 Capability is declared as an `interface` and adopted by naming it on a
-type's head: a type implements an interface by spelling **`impl I` on
+type's head: a type implements an interface by spelling **`implement I` on
 its own head** and keeping the required members in its own body — there
-is no `impl Trait for Type` block, no pair placement rule, no orphan
+is no `implement Trait for Type` block, no pair placement rule, no orphan
 rule (the
 [interfaces reference](../docs/src/reference/interfaces.md), the
 compiler's law). The custom-shape lane in json is the cross-pkg case:
 json owns the `OverriddenJsonCodec` interface, the shape's type is the
-consumer's file, and the type's head names `impl OverriddenJsonCodec`
+consumer's file, and the type's head names `implement OverriddenJsonCodec`
 while its body spells `to_json`/`of_json` — the walker's get/dispatch
 dispatches ride the declaration.
 
-- **The bounds are load-bearing** — `fn f<T requires Shape>` /
+- **The bounds are load-bearing** — `function f<T requires Shape>` /
   `struct W<T requires Shape>` admit only declared conformers at every
   instantiation, and an interface-typed value (`a: Shape`) boxes
   through a per-type itable the compiler fills at the boundary the
@@ -150,25 +150,25 @@ dispatch](../docs/src/reference/interfaces.md).
 ## The std `json` package — the surface, the rulings, the run recipe
 
 `rut/json/` is a std pkg — pure rut, zero host
-fns, the [stdlib rules](../docs/src/reference/stdlib.md) are its law.
+functions, the [stdlib rules](../docs/src/reference/stdlib.md) are its law.
 Boundless entries, one opt-in interface, and the stream-level combos
 the codec bodies compose:
 
 ```rut
-fn encode_json<T>(v: T) -> (?str, ?EncodeJsonError);
-fn decode_json<T>(s: str) -> (?T, ?DecodeJsonError);
-fn decode_json_bytes<T>(b: bytes) -> (?T, ?DecodeJsonError);
-fn write_json<T>(v: T, w: JsonWriter);
-fn read_json<T>(r: JsonReader) -> ?T;
+function encode_json<T>(v: T) -> (?str, ?EncodeJsonError);
+function decode_json<T>(s: str) -> (?T, ?DecodeJsonError);
+function decode_json_bytes<T>(b: bytes) -> (?T, ?DecodeJsonError);
+function write_json<T>(v: T, w: JsonWriter);
+function read_json<T>(r: JsonReader) -> ?T;
 
 interface OverriddenJsonCodec {   // the one custom lane
-    fn to_json(self, w: JsonWriter) -> ?EncodeJsonError;
-    fn of_json(r: JsonReader) -> (?Self, ?DecodeJsonError);
+    function to_json(self, w: JsonWriter) -> ?EncodeJsonError;
+    function of_json(r: JsonReader) -> (?Self, ?DecodeJsonError);
 }
 ```
 
 The standard shape is the reflection's kind walk (`core::reflect`'s
-pub-field, array, map/set, enum lanes — json declares
+public-field, array, map/set, enum lanes — json declares
 `builtin: { reflect: true }` in its own manifest; a consumer inherits
 nothing); the custom shape is the codec declaration — a type opts in
 by naming `OverriddenJsonCodec` on its head, and both walkers dispatch
@@ -245,32 +245,32 @@ The run recipe:
 
 `rut/strbuild/` is a std pkg — a rut struct over
 the HOST builder (the `ink`/`Logger` pattern): the pkg's own
-`pub host fn` rows declare the five crossings (`sb_new`/`sb_push`/
+`export host function` rows declare the five crossings (`sb_new`/`sb_push`/
 `sb_push_code`/`sb_len`/`sb_finish`, registered under the pkg-name
 scope), the
 bodies live in `rut-std` (`strbuild::pkg()`), and core ships zero
 string-building machinery. The whole rut contract is one struct:
 
 ```rut
-pub struct StringBuilder {
+export struct StringBuilder {
     out: opaque;   // the host box — the whole pkg is this field
 }
 
-impl StringBuilder {
-    fn new() -> Self;                   // grow from small
-    fn with_cap(cap: i32) -> Self;      // pre-size to an octet HINT
-    fn append(self, value: str);    // the one appender (in place,
+implement StringBuilder {
+    function new() -> Self;                   // grow from small
+    function with_cap(cap: i32) -> Self;      // pre-size to an octet HINT
+    function append(self, value: str);    // the one appender (in place,
                                         //   amortized O(|s|))
-    fn append_code(self, cp: u32);  // one codepoint (invalid
+    function append_code(self, cp: u32);  // one codepoint (invalid
                                         //   scalars mint U+FFFD)
-    fn len(self) -> i32;                // codepoints so far, O(1)
-    fn build(self) -> str;              // the ONE materialization —
+    function len(self) -> i32;                // codepoints so far, O(1)
+    function build(self) -> str;              // the ONE materialization —
 }                                       //   the builder KEEPS its buffer
 ```
 
 That is the whole surface, closed on the record:
 `clear`/`reserve`/`capacity`/`append_char`/`append_i64` are ABSENT ON
-RECORD — no host fn, no call site (adding one is a surface conversation
+RECORD — no host function, no call site (adding one is a surface conversation
 for zero need). The rulings, user-visible as spells:
 
 - **The mut law is [by-reference sharing](../docs/src/reference/by-reference-and-nullable.md),
@@ -286,9 +286,9 @@ for zero need). The rulings, user-visible as spells:
   allocation (the host rounds it to the block store's struct sizes,
   engine-style), advisory as
   behavior: every cap answers identical content and `len`; a negative
-  hint is the host fn's `Invalid` trap.
+  hint is the host function's `Invalid` trap.
 - **`append_code` inherits the engine's rule**: a surrogate mints
-  U+FFFD at the host fn — the `str::from_code` rule, decided below the
+  U+FFFD at the host function — the `str::from_code` rule, decided below the
   pkg.
 - **Growth is budgeted**: every geometric grow consults the embedder's
   heap budget BEFORE it grows (`charge_public`), so the wasm cap
@@ -346,34 +346,35 @@ Run recipe:
 ## The std `http` lane — one pkg, one feature, an async-only face
 
 `rut/http/` is one std pkg, redesigned around the host
-future lane (`pub host async fn` + `register_async!`). Its rows and
+future lane (`export host async function` + `register_async!`). Its rows and
 its rut face ship together:
 
-- **The rows** — declared in the pkg's own MOD TREE: `pub mod net;` +
-  `pub mod stream;` in `src/mod.rut`, the rows in `net/mod.rut` and
-  `stream/mod.rut` beside it. THREE async rows (the request, the
+- **The rows** — declared in the pkg's own namespace files: the
+  namespace row `export * as net from "./net";` (+ the `stream` one) in
+  `src/index.rut`, the rows in `net/index.rut` and
+  `stream/index.rut` beside it. THREE async rows (the request, the
   drain, the stream read — each expands into its
   `__start`/`__yield`/`__take`/`__cancel` family the weave drives)
   and FIVE sync readbacks, all concrete over the crossing set:
 
   ```rut
-  // net/mod.rut — the request lane + the readbacks
-  pub host async fn http_send(c: opaque, method: str, url: str,
+  // net/index.rut — the request lane + the readbacks
+  export host async function http_send(c: opaque, method: str, url: str,
                               headers: str, body: bytes) -> opaque;
-  pub host fn http_status(r: opaque) -> i32;      // 0 = transport error
-  pub host fn http_err(r: opaque) -> ?str;        // nil unless status 0
-  pub host fn http_read_err(r: opaque) -> ?str;   // sticky mid-read failure
-  pub host fn http_resp_stream(r: opaque) -> opaque; // mints the reader
+  export host function http_status(r: opaque) -> i32;      // 0 = transport error
+  export host function http_err(r: opaque) -> ?str;        // nil unless status 0
+  export host function http_read_err(r: opaque) -> ?str;   // sticky mid-read failure
+  export host function http_resp_stream(r: opaque) -> opaque; // mints the reader
 
-  // stream/mod.rut — the body lanes
-  pub host async fn http_body(r: opaque) -> bytes;
-  pub host async fn http_stream_next(s: opaque) -> ?bytes;
+  // stream/index.rut — the body lanes
+  export host async function http_body(r: opaque) -> bytes;
+  export host async function http_stream_next(s: opaque) -> ?bytes;
   ```
 
   The tree drives the naming: the rows register path-qualified
   (`http::net::http_send__start` et al), consumers spell the
-  paths in their uses (`use http::net::{ .. }` /
-  `use http::stream::{ .. }` — as the pkg's own root does), and the
+  paths in their imports (`import { net } from "http"`, then
+  `net::{ .. }` — as the pkg's own barrel does), and the
   embedder registers the bodies scope-relatively (`"net::http_send"`,
   `"stream::http_body"`).
 
@@ -423,8 +424,8 @@ its rut face ship together:
 
   One engine adaptation, disclosed: async METHODS are not woven in
   this build (the v1 diagnostic — the loop's tasks are async free
-  fns), so each async point is a sync method whose body calls the
-  private async free fn below it — the call mints the engine frame
+  functions), so each async point is a sync method whose body calls the
+  private async free function below it — the call mints the engine frame
   inside the method and the method returns it typed `Future<T>`; the
   caller's `await` consumes it (the `sleep` surface's exact
   crossing). The face the caller sees is the async-only one. And the
@@ -463,22 +464,22 @@ The run recipes:
 - **A module dir**: `[deps] http = { path = ".../rut/http" }` —
   `rut run <dir>`; http's own `[deps]` pulls strbuild
   (the builder's header accumulator). The fetch sites `await`, so
-  the program's offer fn runs under the launcher (`use futures::
+  the program's offer function runs under the launcher (`import { launch_future } from "futures";
   launch_future`).
 - **The worked example**: [`06-github-viewer-cli/`](06-github-viewer-cli/)
   — `rgh` consumes the pkg from an embedder (`http::pkg()`, the
   reqwest lane) plus example-local CLI-I/O rows, its brain an async
-  free fn launched through `boot` + `launch_future`, with the fixture
+  free function launched through `boot` + `launch_future`, with the fixture
   lane (`http::pkg_with`, keyed on method+URL) as its offline
   test gate. See that example's README for the division of labor and
   the laws.
 
 ```rut
-use http::HttpClient;
-use futures::launch_future;
-use ink::Logger;
+import { HttpClient } from "http";
+import { launch_future } from "futures";
+import { Logger } from "ink";
 
-async fn fetch(log: Logger, url: str) -> nil {
+async function fetch(log: Logger, url: str) -> nil {
     let client = HttpClient();
     let (r, err) = await client.get(url).build().send();
     if (err != nil) {
@@ -490,7 +491,7 @@ async fn fetch(log: Logger, url: str) -> nil {
     log.info(f"status={r!.status()} ok={r!.ok()} len={b.len()}");
 }
 
-offer fn main() {
+offer function main() {
     let log = Logger::new("demo");
     launch_future(fetch(log, "https://example.com"));
 }

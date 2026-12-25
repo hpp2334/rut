@@ -46,7 +46,7 @@ use crate::fs::{join, normalize, Fs, FsError};
 use crate::program::{MissWhy, MissingDep};
 use crate::run::RunError;
 use rut_compiler::Spec;
-use rut_compiler::{ChildLookup, MidMiss, ModuleEdges, ModuleSource, StagedPkg};
+use rut_compiler::{MidMiss, ModuleEdges, ModuleSource, SpecLookup, StagedPkg};
 
 use super::LoadError;
 
@@ -136,14 +136,14 @@ impl<'a> World<'a> {
         let dup = self.missing.iter().any(|m| match m.why() {
             MissWhy::MidEdit {
                 name, declaring, ..
-            } => name == &miss.name && declaring == &miss.declaring,
+            } => name == &miss.spec && declaring == &miss.declaring,
             _ => false,
         });
         if dup {
             return;
         }
         self.missing.push(MissingDep::mid_edit(
-            &miss.name,
+            &miss.spec,
             &miss.declaring,
             &miss.expected,
         ));
@@ -405,7 +405,7 @@ struct Fetched<'a> {
 // entry modules (dir flavor)
 // ---------------------------------------------------------------------
 
-/// The lib body's root file — `src/mod.rut`, inside the package's
+/// The lib body's root file — `src/index.rut`, inside the package's
 /// `src/` shell beside the manifest. Children mount beside the root
 /// file, so the whole module tree lives under `src/`.
 use crate::bundle::ROOT_MODULE as ROOT_FILE;
@@ -450,133 +450,99 @@ fn read_root_file(
     }
 }
 
-/// The `src/mod.rut` probe: the package's root module.
+/// The `src/index.rut` probe: the package's root module.
 fn read_root_module(fs: &dyn Fs, dir: &str) -> Result<Option<(String, String)>, LoadError> {
     read_root_file(fs, dir, ROOT_FILE)
 }
 
-/// The dir lane's child lookup for the mod mount — the same case law
-/// the archive rows lane answers, over the seam: the directory form
-/// `NAME/mod.rut` first, else the single-file form `NAME.rut`
-/// beside the declaring file; BOTH present is the loud ambiguity
-/// (which mounts is undecidable). A `NAME/` directory without its
-/// module file, or nothing there at all, are the loud misses. The
-/// found answer carries the file's normalized-key identity (the cycle
-/// guard's key) and its root-relative display record (the diagnostics
-/// spell the real path).
+/// The dir lane's SPECIFIER lookup for the import walk — the same case
+/// law the archive rows lane answers, over the seam: the stem resolves
+/// from the importing file's record (`ModuleEdges::resolve`), the
+/// records probe FILE first (`{stem}.rut`), the directory's barrel
+/// second (`{stem}/index.rut`); BOTH present is the loud ambiguity
+/// (which mounts is undecidable). A `stem/` directory without its
+/// barrel, or nothing there at all, are the loud misses. The found
+/// answer carries the file's normalized-key identity (the visited
+/// set's key) and its record — the file the user opens, relative to
+/// the package's `src/` shell.
 ///
-/// `files` remembers the PHYSICAL key of every found child, keyed by
-/// mod path: a file-form parent (`a.rut`) lives in its own directory —
-/// its children mount beside it, never under a dir named after the mod
-/// path (the parent's file dir IS the probe base, both forms). Seeded
-/// with the root's physical key at mod path `""`, so the root's
-/// children probe beside the root file — inside the package's `src/`
+/// `src_prefix` is the ROOT FILE's physical directory (the package's
+/// `src/` shell): a probe record joins onto it. `files` remembers the
+/// PHYSICAL key of the root (record `""` → `src/index.rut`) so a
+/// package staged from a non-`src/` root still probes inside its own
 /// shell.
-///
-/// The found child's RECORD — what [`ModuleEdges`] answers for its mod
-/// path — is the found key relative to the root file's directory:
-/// `imp.rut`, `m/a/b.rut`, `imp/mod.rut`, the exact file the user
-/// opens. `root_canon` answers the record when the probe key's shape
-/// left the root's directory.
-#[allow(clippy::too_many_arguments)] // the walk threads exactly this state
-pub(crate) fn dir_child_lookup(
+pub(crate) fn dir_spec_lookup(
     fs: &dyn Fs,
-    dir: &str,
-    files: &mut BTreeMap<String, String>,
-    root_canon: &str,
-    parent: &str,
-    name: &str,
-) -> Result<ChildLookup, String> {
-    // the probe base IS the parent FILE's directory — the one home of
-    // the rule (`ModuleEdges::child_dir`) read over the parent's
-    // root-relative record; a parent outside that directory falls back
-    // to its own physical parent
-    let root_dir = files.get("").and_then(|f| dir_of(f));
-    let base = match files.get(parent) {
-        Some(f) => {
-            let rel = root_dir.as_ref().and_then(|d| {
-                let prefix = if d.is_empty() {
-                    String::new()
-                } else {
-                    format!("{d}/")
-                };
-                f.strip_prefix(&prefix).map(str::to_string)
-            });
-            match (&root_dir, rel) {
-                (Some(root), Some(rel)) => {
-                    let child = ModuleEdges::child_dir(&rel);
-                    if child.is_empty() {
-                        root.clone()
-                    } else {
-                        join(root, child)
-                    }
-                }
-                _ => dir_of(f).unwrap_or_else(|| dir.to_string()),
+    src_prefix: &str,
+    from_record: &str,
+    spec: &str,
+) -> Result<SpecLookup, String> {
+    let rows = ModuleEdges::probe_rows(from_record, spec).map_err(|why| {
+        let stem = ModuleEdges::resolve(from_record, spec).unwrap_or_default();
+        rut_compiler::refusal_msg(spec, &stem, why)
+    })?;
+    // the physical key: `src_prefix` is the ROOT FILE's physical
+    // directory (the package dir joins the `src/` shell — the root
+    // record the walk lane handed in is dir-joined), the shell joins
+    // the probe record
+    let physical = |record: &str| -> String {
+        if src_prefix.is_empty() {
+            record.to_string()
+        } else {
+            join(src_prefix, record)
+        }
+    };
+    match rows.as_slice() {
+        // the root row — the barrel the walk opened with, always present
+        [only] if only == "index.rut" => {
+            let key = physical(only);
+            match read_source_text(fs, &key) {
+                Ok(text) => Ok(SpecLookup::Found {
+                    text,
+                    canon: normalize(&key),
+                    file: only.clone(),
+                }),
+                Err(e) => Err(e.to_string()),
             }
         }
-        None if parent.is_empty() => dir.to_string(),
-        None => join(dir, parent),
-    };
-    let mod_key = join(&join(&base, name), "mod.rut");
-    let file_key = join(&base, &format!("{name}.rut"));
-    // the UNFOLLOWED gate: the child is a DIRECTORY only when the
-    // listing says so — a symlink to a dir is a file entry, and the
-    // walk never descends links (the reads may follow a file, but a
-    // linked dir is not this tree's child)
-    let name_is_dir = dir_present(fs, &join(&base, name));
-    let has_dir = name_is_dir && file_present(fs, &mod_key);
-    let has_file = file_present(fs, &file_key);
-    if has_dir && has_file {
-        return Ok(ChildLookup::Ambiguous);
-    }
-    let probe = if has_dir {
-        (mod_key, "mod.rut".to_string())
-    } else if has_file {
-        (file_key, format!("{name}.rut"))
-    } else if name_is_dir {
-        return Ok(ChildLookup::NoModRut);
-    } else {
-        return Ok(ChildLookup::Missing);
-    };
-    match read_source_text(fs, &probe.0) {
-        Ok(text) => {
-            let canon = normalize(&probe.0);
-            let child_path = if parent.is_empty() {
-                name.to_string()
-            } else {
-                format!("{parent}/{name}")
+        [file_rec, barrel_rec] => {
+            let has_file = file_present(fs, &physical(file_rec));
+            let barrel_key = physical(barrel_rec);
+            let barrel_dir = match barrel_key.rsplit_once('/') {
+                Some((d, _)) => d.to_string(),
+                None => String::new(),
             };
-            // the display record: the found key relative to the root
-            // file's directory (the normalized form answers when the
-            // probe key's shape left the root's directory)
-            let file = root_dir
-                .as_ref()
-                .and_then(|d| {
-                    let prefix = if d.is_empty() {
-                        String::new()
-                    } else {
-                        format!("{d}/")
-                    };
-                    probe.0.strip_prefix(&prefix).map(str::to_string)
-                })
-                .or_else(|| {
-                    let root_dir = dir_of(root_canon).unwrap_or_else(|| root_canon.to_string());
-                    let prefix = if root_dir.is_empty() {
-                        String::new()
-                    } else {
-                        format!("{root_dir}/")
-                    };
-                    normalize(&probe.0)
-                        .strip_prefix(&prefix)
-                        .map(str::to_string)
-                })
-                .unwrap_or_else(|| probe.1.clone());
-            files.insert(child_path, probe.0.clone());
-            Ok(ChildLookup::Found { text, canon, file })
+            let has_barrel = file_present(fs, &barrel_key);
+            if has_file && has_barrel {
+                return Ok(SpecLookup::Ambiguous);
+            }
+            if has_file {
+                match read_source_text(fs, &physical(file_rec)) {
+                    Ok(text) => Ok(SpecLookup::Found {
+                        text,
+                        canon: normalize(&physical(file_rec)),
+                        file: file_rec.clone(),
+                    }),
+                    Err(e) => Err(e.to_string()),
+                }
+            } else if has_barrel {
+                match read_source_text(fs, &barrel_key) {
+                    Ok(text) => Ok(SpecLookup::Found {
+                        text,
+                        canon: normalize(&barrel_key),
+                        file: barrel_rec.clone(),
+                    }),
+                    Err(e) => Err(e.to_string()),
+                }
+            } else if dir_present(fs, &barrel_dir) {
+                // the directory is there, its barrel is not — the
+                // directory form's own loud miss
+                Ok(SpecLookup::NoIndexRut)
+            } else {
+                Ok(SpecLookup::Missing)
+            }
         }
-        // a file that exists but cannot be read is the loud read
-        // error, never a silent fallback
-        Err(e) => Err(e.to_string()),
+        _ => Ok(SpecLookup::Missing),
     }
 }
 
@@ -612,12 +578,12 @@ fn dir_present(fs: &dyn Fs, key: &str) -> bool {
         .unwrap_or(false)
 }
 
-/// Assemble a pkg from its assembled root text: the root's `mod`
-/// declarations mount the child tree from the directory —
-/// `NAME/mod.rut` beside the declaring file, else the single-file
-/// `NAME.rut`, recursively, cycle-guarded by normalized-key identity.
-/// The root's own key (`root_file` — `src/mod.rut`) opens the guard's
-/// chain and seeds the child base, so the tree mounts inside `src/`.
+/// Assemble a pkg from its assembled root text: the root's own-package
+/// import edges stage the file set from the directory — `{stem}.rut`
+/// beside the importing file (else its `index.rut` barrel), each file
+/// visited once (a diamond); a file import cycle is the loader's G7
+/// error. The root's own key (`root_file` — `src/index.rut`) seeds the
+/// probe base, so the tree stages inside `src/`.
 fn lib_pkg(
     fs: &dyn Fs,
     dir: &str,
@@ -628,23 +594,16 @@ fn lib_pkg(
     miss: &mut dyn FnMut(MidMiss),
 ) -> Result<StagedPkg, LoadError> {
     let root_canon = normalize(root_file);
-    let mut probed = BTreeMap::new();
-    probed.insert(String::new(), root_file.to_string());
-    let mut lookup = |parent: &str, name: &str| {
-        dir_child_lookup(fs, dir, &mut probed, &root_canon, parent, name)
-    };
-    let mods: BTreeMap<String, ModuleSource> = ModuleEdges::children(
-        &root_text,
-        &root_canon,
-        "mod.rut",
-        &mut rut_ir::Interner::new(),
-        &mut lookup,
-        miss,
-    )
-    .map_err(|e| LoadError::law(format!("{dir}: {e}")))?;
-    let mut files = Vec::with_capacity(1 + mods.len());
+    let src_prefix = dir_of(root_file).expect("a key always has a dir");
+    let mut lookup =
+        |from_record: &str, spec: &str| dir_spec_lookup(fs, &src_prefix, from_record, spec);
+    let mut names = rut_ir::Interner::new();
+    let staged: BTreeMap<String, ModuleSource> =
+        ModuleEdges::stage_children(&root_text, &root_canon, &mut names, &mut lookup, miss)
+            .map_err(|e| LoadError::law(format!("{dir}: {e}")))?;
+    let mut files = Vec::with_capacity(1 + staged.len());
     files.push(ModuleSource::root(root_text));
-    files.extend(mods.into_values());
+    files.extend(staged.into_values());
     Ok(StagedPkg {
         spec,
         files,
@@ -654,11 +613,11 @@ fn lib_pkg(
     })
 }
 
-/// Build a directory's entry [`StagedPkg`] from its manifest: `src/mod.rut`
+/// Build a directory's entry [`StagedPkg`] from its manifest: `src/index.rut`
 /// IS the body (the root module); the root's `mod` declarations mount
-/// the child tree — `NAME/mod.rut` beside the declaring file (else the
+/// the child tree — `NAME/index.rut` beside the declaring file (else the
 /// single-file `NAME.rut`), recursively, cycle-guarded — the tree
-/// living under the package's `src/` shell. No `src/mod.rut` is the
+/// living under the package's `src/` shell. No `src/index.rut` is the
 /// loud no-root error naming that file.
 fn load_entry_module(
     fs: &dyn Fs,
@@ -670,7 +629,7 @@ fn load_entry_module(
     match read_root_module(fs, dir)? {
         Some((root, root_file)) => lib_pkg(fs, dir, root, &root_file, manifest, spec, miss),
         None => Err(LoadError::law(format!(
-            "module in {dir} has no entry — the root module is `src/mod.rut`"
+            "module in {dir} has no entry — the root module is `src/index.rut`"
         ))),
     }
 }
@@ -836,7 +795,7 @@ fn resolve_table(
         let dep_key = normalize(&dep_dir);
         if visiting.contains(&dep_key) {
             return Err(LoadError::law(format!(
-                "cyclic use: `{spec}` ({dep_dir}) is already being loaded"
+                "cyclic import: `{spec}` ({dep_dir}) is already being loaded"
             )));
         }
         let dm = read_manifest_inner(fs, &dep_dir)?;
@@ -991,7 +950,7 @@ fn mount_url_dep(
     // the invariant's tripwire for a future walk.
     if !fetched.visiting_urls.insert(url.to_string()) {
         return Err(LoadError::law(format!(
-            "cyclic use: `{spec}` ({url}) is already being loaded"
+            "cyclic import: `{spec}` ({url}) is already being loaded"
         )));
     }
     // gate 1 — the depot's vouching read. THE NO-BYTES LAW: the row is

@@ -3,7 +3,7 @@
 // the call site. `Weak<T>` has no bound: a non-reference `T` compiles
 // and traps at run time in `Weak::new` (and a nil referent traps the
 // same way).
-pub intrinsic struct Weak<T> {
-    pub fn new(v: T) -> Weak<T>;
-    pub fn upgrade(self) -> ?T;
+export intrinsic struct Weak<T> {
+    public function new(v: T) -> Weak<T>;
+    public function upgrade(self) -> ?T;
 }

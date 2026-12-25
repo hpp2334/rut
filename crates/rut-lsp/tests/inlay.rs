@@ -38,7 +38,7 @@ fn pos(h: &Value) -> Value {
 #[test]
 fn unannotated_let_gets_a_type_hint() {
     let mut s = S::boot();
-    let src = "struct Circle {\n    r: f64;\n}\nfn go() -> f64 {\n    let c = Circle::new(1.0);\n    return c.r;\n}\n";
+    let src = "struct Circle {\n    r: f64;\n}\nfunction go() -> f64 {\n    let c = Circle::new(1.0);\n    return c.r;\n}\n";
     let uri = "file:///t/main.rut";
     let hs = s.inlay_all(uri, src);
     assert_eq!(hs.len(), 1, "{hs:?}");
@@ -62,21 +62,21 @@ fn unannotated_let_gets_a_type_hint() {
 #[test]
 fn annotated_lets_are_never_restated() {
     let mut s = S::boot();
-    let src = "struct Circle {\n    r: f64;\n}\nfn go() -> nil {\n    let c: Circle = Circle::new(1.0);\n}\n";
+    let src = "struct Circle {\n    r: f64;\n}\nfunction go() -> nil {\n    let c: Circle = Circle::new(1.0);\n}\n";
     assert!(s.inlay_all("file:///t/main.rut", src).is_empty());
 }
 
 #[test]
 fn inference_miss_stays_silent() {
     let mut s = S::boot();
-    let src = "offer fn main() -> nil {\n    let x = mystery();\n}\n";
+    let src = "offer function main() -> nil {\n    let x = mystery();\n}\n";
     assert!(s.inlay_all("file:///t/main.rut", src).is_empty());
 }
 
 #[test]
 fn for_of_and_for_c_vars_get_hints() {
     let mut s = S::boot();
-    let src = "struct Point {\n    pub x: f64;\n}\nfn sum(points: [Point]) -> f64 {\n    let total = 0.0;\n    for (let p of points) {\n        total += p.x;\n    }\n    for (let i = 0; i < 3; i += 1) {\n        total += total;\n    }\n    return total;\n}\n";
+    let src = "struct Point {\n    public x: f64;\n}\nfunction sum(points: [Point]) -> f64 {\n    let total = 0.0;\n    for (let p of points) {\n        total += p.x;\n    }\n    for (let i = 0; i < 3; i += 1) {\n        total += total;\n    }\n    return total;\n}\n";
     let hs = s.inlay_all("file:///t/main.rut", src);
     // the float default types `total`, the [Point] element types `p`,
     // the literal default types `i`
@@ -101,7 +101,7 @@ fn for_of_var_reads_price_the_element_downstream() {
     // pricer is one home) — `p.x`'s receiver prices Point, the field
     // read prices f64, so `v` gets its hint
     let mut s = S::boot();
-    let src = "struct Point {\n    pub x: f64;\n}\nfn sum(points: [Point]) -> f64 {\n    for (let p of points) {\n        let v = p.x;\n        return v;\n    }\n    return 0.0;\n}\n";
+    let src = "struct Point {\n    public x: f64;\n}\nfunction sum(points: [Point]) -> f64 {\n    for (let p of points) {\n        let v = p.x;\n        return v;\n    }\n    return 0.0;\n}\n";
     let hs = s.inlay_all("file:///t/main.rut", src);
     assert_eq!(labels(&hs), [": Point", ": f64"], "{hs:?}");
 }
@@ -111,7 +111,7 @@ fn hint_and_hover_agree_on_the_type_text() {
     // the consistency law: the hint's type is the hover's type — one
     // source (the binding pass), defaults included
     let mut s = S::boot();
-    let src = "struct Circle {\n    r: f64;\n}\nfn go() -> f64 {\n    let c = Circle::new(1.0);\n    return c.r;\n}\n";
+    let src = "struct Circle {\n    r: f64;\n}\nfunction go() -> f64 {\n    let c = Circle::new(1.0);\n    return c.r;\n}\n";
     let uri = "file:///t/main.rut";
     let hs = s.inlay_all(uri, src);
     assert_eq!(hs.len(), 1);
@@ -130,7 +130,7 @@ fn hint_and_hover_agree_on_the_type_text() {
 #[test]
 fn module_const_gets_a_hint_at_its_decl() {
     let mut s = S::boot();
-    let src = "const TOTAL = 41;\nfn bump() -> i32 {\n    return TOTAL + 1;\n}\n";
+    let src = "const TOTAL = 41;\nfunction bump() -> i32 {\n    return TOTAL + 1;\n}\n";
     let uri = "file:///t/main.rut";
     let hs = s.inlay_all(uri, src);
     assert_eq!(hs.len(), 1, "{hs:?}");
@@ -142,14 +142,14 @@ fn module_const_gets_a_hint_at_its_decl() {
         tooltip(&hs[0])
     );
     // an annotated module const restates nothing
-    let src = "const TOTAL: i32 = 41;\nfn bump() -> i32 {\n    return TOTAL + 1;\n}\n";
+    let src = "const TOTAL: i32 = 41;\nfunction bump() -> i32 {\n    return TOTAL + 1;\n}\n";
     assert!(s.inlay_all(uri, src).is_empty());
 }
 
 #[test]
 fn destructured_literal_tuple_hints_each_name() {
     let mut s = S::boot();
-    let src = "fn go() -> f64 {\n    let (a, b) = (1, 2.0);\n    return b;\n}\n";
+    let src = "function go() -> f64 {\n    let (a, b) = (1, 2.0);\n    return b;\n}\n";
     let hs = s.inlay_all("file:///t/main.rut", src);
     assert_eq!(labels(&hs), [": i32", ": f32"], "{hs:?}");
     assert_eq!(pos(&hs[0]), end_of(src, "(a", 1));
@@ -168,7 +168,7 @@ fn destructured_rows_split_the_init_s_tuple_type() {
     // an arity overflow, a non-tuple init, and a literal overflow all
     // stay silent (never wrong text)
     let mut s = S::boot();
-    let src = "fn pair() -> (i32, str) {\n    return (1, \"x\");\n}\noffer fn main() -> nil {\n    let (n, w) = pair();\n    let (a, b, c) = pair();\n    let (p, q, r) = (1, 2.0);\n    let (x, y) = 5;\n}\n";
+    let src = "function pair() -> (i32, str) {\n    return (1, \"x\");\n}\noffer function main() -> nil {\n    let (n, w) = pair();\n    let (a, b, c) = pair();\n    let (p, q, r) = (1, 2.0);\n    let (x, y) = 5;\n}\n";
     let hs = s.inlay_all("file:///t/main.rut", src);
     assert_eq!(
         labels(&hs),
@@ -183,7 +183,7 @@ fn tuple_types_render_no_empty_hints() {
     // which leaked a bare `: ` hint — now the type renders as
     // written, in the hint AND the hover (one source)
     let mut s = S::boot();
-    let src = "fn parse(s: str) -> (opaque, str) {\n    return (opaque(s), \"\");\n}\noffer fn main() -> str {\n    let v = parse(\"x\");\n    return \"\";\n}\n";
+    let src = "function parse(s: str) -> (opaque, str) {\n    return (opaque(s), \"\");\n}\noffer function main() -> str {\n    let v = parse(\"x\");\n    return \"\";\n}\n";
     let uri = "file:///t/main.rut";
     let hs = s.inlay_all(uri, src);
     // the type hint renders the tuple as written, and the call site's
@@ -203,7 +203,7 @@ fn generic_constructor_hints_the_full_type() {
     // carry `Pair<i32, i32>` whole in the hint AND the hover binding
     // line
     let mut s = S::boot();
-    let src = "struct Pair<A, B> { a: A;\n    pub fn new(a: A) -> Self { return Self { a: a }; }\n}\nfn go() -> i32 {\n    let p = Pair<i32, i32>::new(1);\n    return 1;\n}\n";
+    let src = "struct Pair<A, B> { a: A;\n    public function new(a: A) -> Self { return Self { a: a }; }\n}\nfunction go() -> i32 {\n    let p = Pair<i32, i32>::new(1);\n    return 1;\n}\n";
     let uri = "file:///t/main.rut";
     let hs = s.inlay_all(uri, src);
     assert!(labels(&hs).contains(&": Pair<i32, i32>"), "{hs:?}");
@@ -218,7 +218,7 @@ fn nested_generic_args_render_verbatim() {
     // `[str]` slice, so nesting renders by construction (no
     // normalization, no stringifier)
     let mut s = S::boot();
-    let src = "struct Pair<A, B> { a: A;\n    pub fn new(a: A) -> Self { return Self { a: a }; }\n}\nfn go() -> i32 {\n    let p = Pair<[str], i32>::new([\"x\"]);\n    return 1;\n}\n";
+    let src = "struct Pair<A, B> { a: A;\n    public function new(a: A) -> Self { return Self { a: a }; }\n}\nfunction go() -> i32 {\n    let p = Pair<[str], i32>::new([\"x\"]);\n    return 1;\n}\n";
     let uri = "file:///t/main.rut";
     let hs = s.inlay_all(uri, src);
     assert!(labels(&hs).contains(&": Pair<[str], i32>"), "{hs:?}");
@@ -229,7 +229,7 @@ fn generic_new_call_renders_its_args() {
     // `Map<i32, str>::new(..)` — the parser's PathGen staging records
     // the args on the HEAD seg; the two-seg arm renders them
     let mut s = S::boot();
-    let src = "struct Map<K, V> {\n    n: K;\n}\nfn go() -> i32 {\n    let m = Map<i32, str>::new(1);\n    return m.n;\n}\n";
+    let src = "struct Map<K, V> {\n    n: K;\n}\nfunction go() -> i32 {\n    let m = Map<i32, str>::new(1);\n    return m.n;\n}\n";
     let uri = "file:///t/main.rut";
     let hs = s.inlay_all(uri, src);
     assert_eq!(labels(&hs), [": Map<i32, str>"], "{hs:?}");
@@ -244,7 +244,7 @@ fn a_struct_callee_types_nothing() {
     // capitalized callee is a miss — no binding hint, never a wrong one
     let mut s = S::boot();
     let src =
-        "struct Wrap { n: i32; }\nfn go() -> i32 {\n    let log = Wrap(7);\n    return 1;\n}\n";
+        "struct Wrap { n: i32; }\nfunction go() -> i32 {\n    let log = Wrap(7);\n    return 1;\n}\n";
     let uri = "file:///t/main.rut";
     let hs = s.inlay_all(uri, src);
     assert!(labels(&hs).is_empty(), "{hs:?}");
@@ -258,7 +258,7 @@ fn await_unwraps_a_future_method_ret() {
     // answers `Future<bytes>`, the await unwraps to `bytes` (one
     // source: the hint's label is the hover's binding line)
     let mut s = S::boot();
-    let src = "struct Client {\nn: i32;\n\npub fn send(self) -> Future<Response> { return nil; }\n}\n               struct Response {\nn: i32;\n\npub fn body(self) -> Future<bytes> { return nil; }\n}\n               async fn work(r: Client) -> bytes {\n    const resp: Response = await r.send();\n    const b = await resp.body();\n    return b;\n}\n";
+    let src = "struct Client {\nn: i32;\n\npublic function send(self) -> Future<Response> { return nil; }\n}\n               struct Response {\nn: i32;\n\npublic function body(self) -> Future<bytes> { return nil; }\n}\n               async function work(r: Client) -> bytes {\n    const resp: Response = await r.send();\n    const b = await resp.body();\n    return b;\n}\n";
     let uri = "file:///t/main.rut";
     let hs = s.inlay_all(uri, src);
     assert_eq!(labels(&hs), [": bytes"], "{hs:?}");
@@ -280,8 +280,8 @@ fn nested_future_generics_unwrap_to_the_inner_text() {
     // `Future<[str]>` → `[str]` — the depth-aware first-argument
     // cut keeps nesting whole
     let mut s = S::boot();
-    let src = "struct Buf {\nn: i32;\n\npub fn lines(self) -> Future<[str]> { return nil; }\n}\n\
-               fn go(b: Buf) -> nil {\n    const ls = await b.lines();\n}\n";
+    let src = "struct Buf {\nn: i32;\n\npublic function lines(self) -> Future<[str]> { return nil; }\n}\n\
+               function go(b: Buf) -> nil {\n    const ls = await b.lines();\n}\n";
     let hs = s.inlay_all("file:///t/main.rut", src);
     assert_eq!(labels(&hs), [": [str]"], "{hs:?}");
 }
@@ -292,7 +292,7 @@ fn non_future_await_stays_silent() {
     // a wrong type
     let mut s = S::boot();
     let src =
-        "fn n() -> i32 { return 1; }\noffer fn main() -> nil {\n    const x = await n();\n}\n";
+        "function n() -> i32 { return 1; }\noffer function main() -> nil {\n    const x = await n();\n}\n";
     let hs = s.inlay_all("file:///t/main.rut", src);
     assert!(hs.is_empty(), "{:?}", labels(&hs));
 }
@@ -302,7 +302,7 @@ fn awaiting_an_optional_future_stays_silent() {
     // strictness: the head is read WITHOUT the `?` peel — the engine
     // rejects awaiting an optional future, so `?Future<..>` misses
     let mut s = S::boot();
-    let src = "fn f() -> ?Future<i32> { return nil; }\noffer fn main() -> nil {\n    const g = f();\n    const x = await g;\n}\n";
+    let src = "function f() -> ?Future<i32> { return nil; }\noffer function main() -> nil {\n    const g = f();\n    const x = await g;\n}\n";
     let hs = s.inlay_all("file:///t/main.rut", src);
     // the operand itself still types; only the await stays silent
     assert_eq!(labels(&hs), [": ?Future<i32>"], "{hs:?}");
@@ -313,7 +313,7 @@ fn an_async_fn_call_types_future_and_awaits_to_the_ret() {
     // the engine's sugar law: a call to an `async` fn answers
     // `Future<R>` even unawaited (the engine value is the frame)
     let mut s = S::boot();
-    let src = "async fn get() -> i32 { return 1; }\noffer fn main() -> nil {\n    const v = await get();\n    const f = get();\n}\n";
+    let src = "async function get() -> i32 { return 1; }\noffer function main() -> nil {\n    const v = await get();\n    const f = get();\n}\n";
     let hs = s.inlay_all("file:///t/main.rut", src);
     assert_eq!(labels(&hs), [": i32", ": Future<i32>"], "{hs:?}");
 }
@@ -324,7 +324,7 @@ fn unwritten_async_ret_answers_future_nil() {
     // so the call answers `Future<nil>` (the bare written ret used to
     // leak `: nil`)
     let mut s = S::boot();
-    let src = "async fn job() { }\noffer fn main() -> nil {\n    const f = job();\n}\n";
+    let src = "async function job() { }\noffer function main() -> nil {\n    const f = job();\n}\n";
     let hs = s.inlay_all("file:///t/main.rut", src);
     assert_eq!(labels(&hs), [": Future<nil>"], "{hs:?}");
 }
@@ -336,7 +336,7 @@ fn an_async_block_types_its_returns_and_the_awaits_chain() {
     // await unwraps it
     let mut s = S::boot();
     let src =
-        "offer fn main() -> nil {\n    const f = async { return 5; };\n    const b = await f;\n}\n";
+        "offer function main() -> nil {\n    const f = async { return 5; };\n    const b = await f;\n}\n";
     let uri = "file:///t/main.rut";
     let hs = s.inlay_all(uri, src);
     assert_eq!(labels(&hs), [": Future<i32>", ": i32"], "{hs:?}");
@@ -352,7 +352,8 @@ fn a_tail_only_async_block_answers_future_nil() {
     // exactly like the engine — never the tail's type — and the
     // chained await answers that nil honestly
     let mut s = S::boot();
-    let src = "offer fn main() -> nil {\n    const f = async { 5 };\n    const b = await f;\n}\n";
+    let src =
+        "offer function main() -> nil {\n    const f = async { 5 };\n    const b = await f;\n}\n";
     let hs = s.inlay_all("file:///t/main.rut", src);
     assert_eq!(labels(&hs), [": Future<nil>", ": nil"], "{hs:?}");
 }
@@ -360,8 +361,8 @@ fn a_tail_only_async_block_answers_future_nil() {
 #[test]
 fn await_through_a_local_unwraps() {
     let mut s = S::boot();
-    let src = "struct Response {\nn: i32;\n\npub fn body(self) -> Future<bytes> { return nil; }\n}\n\
-               fn go(r: Response) -> nil {\n    const fut = r.body();\n    const b = await fut;\n}\n";
+    let src = "struct Response {\nn: i32;\n\npublic function body(self) -> Future<bytes> { return nil; }\n}\n\
+               function go(r: Response) -> nil {\n    const fut = r.body();\n    const b = await fut;\n}\n";
     let hs = s.inlay_all("file:///t/main.rut", src);
     assert_eq!(labels(&hs), [": Future<bytes>", ": bytes"], "{hs:?}");
 }
@@ -371,7 +372,7 @@ fn spelled_call_site_generics_substitute() {
     // `make<i32>()` names `T := i32` — the ret prices under the map,
     // the async wrap rides after (`Future<i32>` → await → `i32`)
     let mut s = S::boot();
-    let src = "async fn make<T>() -> T { return nil; }\noffer fn main() -> nil {\n    const v = await make<i32>();\n}\n";
+    let src = "async function make<T>() -> T { return nil; }\noffer function main() -> nil {\n    const v = await make<i32>();\n}\n";
     let hs = s.inlay_all("file:///t/main.rut", src);
     assert_eq!(labels(&hs), [": i32"], "{hs:?}");
 }
@@ -382,9 +383,9 @@ fn argument_driven_substitution_matches_structurally() {
     // param matches it — heads equal, generic arity equal — binding
     // `T := str`; the ret prices to the arg's element text
     let mut s = S::boot();
-    let src = "async fn sleep_like() -> str { return \"\"; }\n\
-               async fn drive<T>(f: Future<T>) -> T { return await f; }\n\
-               offer fn main() -> nil {\n    const s = await drive(sleep_like());\n}\n";
+    let src = "async function sleep_like() -> str { return \"\"; }\n\
+               async function drive<T>(f: Future<T>) -> T { return await f; }\n\
+               offer function main() -> nil {\n    const s = await drive(sleep_like());\n}\n";
     let hs = s.inlay_all("file:///t/main.rut", src);
     // the substituted ret (`: str`) plus the call's own param hint
     // (`f:`) — the arity match rides along
@@ -397,7 +398,7 @@ fn residual_type_vars_stay_silent() {
     // silence — the old leak rendered `: T`
     let mut s = S::boot();
     let src =
-        "fn lazy<T>() -> T { return nil; }\noffer fn main() -> nil {\n    const v = lazy();\n}\n";
+        "function lazy<T>() -> T { return nil; }\noffer function main() -> nil {\n    const v = lazy();\n}\n";
     let hs = s.inlay_all("file:///t/main.rut", src);
     assert!(hs.is_empty(), "{:?}", labels(&hs));
 }
@@ -409,10 +410,10 @@ fn host_async_fn_types_future_and_awaits() {
     // `bytes`
     let mut s = S::boot();
     s.index_file(
-        "file:///t/host/src/mod.rut",
-        "pub host async fn probe(r: opaque) -> bytes;\n",
+        "file:///t/host/src/index.rut",
+        "export host async function probe(r: opaque) -> bytes;\n",
     );
-    let src = "fn go() -> nil {\n    const p = probe(opaque(0));\n    const b = await probe(opaque(0));\n}\n";
+    let src = "function go() -> nil {\n    const p = probe(opaque(0));\n    const b = await probe(opaque(0));\n}\n";
     let hs = s.inlay_all("file:///t/main.rut", src);
     // the type texts, plus each call's own `r:` param hint (the
     // host row records its params; the arity match rides along)
@@ -428,7 +429,7 @@ fn host_async_fn_types_future_and_awaits() {
 #[test]
 fn param_hints_at_a_free_call() {
     let mut s = S::boot();
-    let src = "fn hex_val(c: str, k: i32) -> i32 {\n    return k;\n}\noffer fn main() -> i32 {\n    return hex_val(\"a\", 2);\n}\n";
+    let src = "function hex_val(c: str, k: i32) -> i32 {\n    return k;\n}\noffer function main() -> i32 {\n    return hex_val(\"a\", 2);\n}\n";
     let hs = s.inlay_all("file:///t/main.rut", src);
     assert_eq!(labels(&hs), ["c:", "k:"], "{hs:?}");
     assert_eq!(hs[0]["kind"], 2, "PARAMETER kind: {}", hs[0]);
@@ -446,7 +447,7 @@ fn pos_json(src: &str, needle: &str, occ: usize) -> Value {
 #[test]
 fn param_hints_at_a_method_call_skip_self() {
     let mut s = S::boot();
-    let src = "struct Circle {\n    r: f64;\n\n    fn grown(self, k: f64) -> Circle { return self; }\n}\nfn go() -> Circle {\n    let c = Circle::new(1.0);\n    return c.grown(2.0);\n}\n";
+    let src = "struct Circle {\n    r: f64;\n\n    function grown(self, k: f64) -> Circle { return self; }\n}\nfunction go() -> Circle {\n    let c = Circle::new(1.0);\n    return c.grown(2.0);\n}\n";
     let hs = s.inlay_all("file:///t/main.rut", src);
     // the let's TYPE hint + the call's PARAMETER hint (`self` never
     // surfaces — `new` has no recorded impl fn here, `grown` does)
@@ -459,19 +460,19 @@ fn a_member_value_call_labels_the_params_after_the_receiver() {
     // `Bar::g(recv, args…)` — the receiver slot takes no hint; the
     // declared names label the rest positionally
     let mut s = S::boot();
-    let src = "struct Bar {\n    n: i32;\n\n    pub fn g(self, x: str) -> i32 { return self.n; }\n}\nfn go(b: Bar) -> i32 {\n    return Bar::g(b, \"ab\");\n}\n";
+    let src = "struct Bar {\n    n: i32;\n\n    public function g(self, x: str) -> i32 { return self.n; }\n}\nfunction go(b: Bar) -> i32 {\n    return Bar::g(b, \"ab\");\n}\n";
     let hs = s.inlay_all("file:///t/main.rut", src);
     assert_eq!(labels(&hs), ["x:"], "{hs:?}");
     assert_eq!(pos(&hs[0]), pos_json(src, "\"ab\"", 1), "{}", hs[0]);
     // a struct method's value has no receiver slot: its first param
     // labels the first argument
-    let src = "struct Bar {\n    n: i32;\n\n    pub fn mk(n: i32) -> Self { return Self { n: n }; }\n    pub fn g(self, x: str) -> i32 { return self.n; }\n}\nfn go() -> nil {\n    let b = Bar::mk(1);\n}\n";
+    let src = "struct Bar {\n    n: i32;\n\n    public function mk(n: i32) -> Self { return Self { n: n }; }\n    public function g(self, x: str) -> i32 { return self.n; }\n}\nfunction go() -> nil {\n    let b = Bar::mk(1);\n}\n";
     let hs = s.inlay_all("file:///t/main.rut", src);
     assert_eq!(labels(&hs), [": Bar", "n:"], "{hs:?}");
     assert_eq!(pos(&hs[1]), pos_json(src, "1);", 1), "{}", hs[1]);
     // a partial call is short one arg for the receiver-inclusive
     // arity: no labels, never wrong ones
-    let src = "struct Bar {\n    n: i32;\n\n    pub fn g(self, x: str) -> i32 { return self.n; }\n}\nfn go(b: Bar) -> nil {\n    Bar::g(b);\n}\n";
+    let src = "struct Bar {\n    n: i32;\n\n    public function g(self, x: str) -> i32 { return self.n; }\n}\nfunction go(b: Bar) -> nil {\n    Bar::g(b);\n}\n";
     let hs = s.inlay_all("file:///t/main.rut", src);
     assert!(hs.is_empty(), "{:?}", labels(&hs));
 }
@@ -481,11 +482,14 @@ fn a_member_values_self_params_type_as_the_owner() {
     // the compiler resolves `Self` in an impl member's params to the
     // owner — the hint carries the owner, never the residual word
     let mut s = S::boot();
-    let src = "struct Bar {\n    n: i32;\n\n    pub fn add(self, o: Self) -> i32 { return self.n + o.n; }\n    pub fn maybe(self, o: ?Self) -> i32 { return self.n; }\n}\nfn go(b: Bar) -> nil {\n    let f = Bar::add;\n    let g = Bar::maybe;\n}\n";
+    let src = "struct Bar {\n    n: i32;\n\n    public function add(self, o: Self) -> i32 { return self.n + o.n; }\n    public function maybe(self, o: ?Self) -> i32 { return self.n; }\n}\nfunction go(b: Bar) -> nil {\n    let f = Bar::add;\n    let g = Bar::maybe;\n}\n";
     let hs = s.inlay_all("file:///t/main.rut", src);
     assert_eq!(
         labels(&hs),
-        [": fn(Bar, Bar) -> i32", ": fn(Bar, ?Bar) -> i32"],
+        [
+            ": function(Bar, Bar) -> i32",
+            ": function(Bar, ?Bar) -> i32"
+        ],
         "{hs:?}"
     );
     assert!(
@@ -499,7 +503,7 @@ fn async_and_generic_owner_members_stay_silent() {
     // the compiler refuses an async member's value and an unbound call
     // on an unresolved struct binder — both are misses here
     let mut s = S::boot();
-    let src = "struct Bar {\n    n: i32;\n\n    pub async fn h(self, x: str) -> i32 { return self.n; }\n}\nfn go(b: Bar) -> nil {\n    let f = Bar::h;\n    let g = Bar::h(b, \"x\");\n    let k = b.h(\"x\");\n}\n";
+    let src = "struct Bar {\n    n: i32;\n\n    public async function h(self, x: str) -> i32 { return self.n; }\n}\nfunction go(b: Bar) -> nil {\n    let f = Bar::h;\n    let g = Bar::h(b, \"x\");\n    let k = b.h(\"x\");\n}\n";
     let hs = s.inlay_all("file:///t/main.rut", src);
     let type_hints: Vec<&str> = hs.iter().filter(|h| h["kind"] == 1).map(label).collect();
     assert_eq!(
@@ -507,7 +511,7 @@ fn async_and_generic_owner_members_stay_silent() {
         [": Future<i32>"],
         "only the receiver call types"
     );
-    let src = "struct Box<T> {\n    v: T;\n\n    pub fn get(self) -> T { return self.v; }\n    pub fn put(self, v: T) -> Box<T> { return self; }\n}\nfn go(b: Box<i32>) -> nil {\n    let c = Box<i32>::get(b);\n    let e = Box<i32>::put(b, 2);\n}\n";
+    let src = "struct Box<T> {\n    v: T;\n\n    public function get(self) -> T { return self.v; }\n    public function put(self, v: T) -> Box<T> { return self; }\n}\nfunction go(b: Box<i32>) -> nil {\n    let c = Box<i32>::get(b);\n    let e = Box<i32>::put(b, 2);\n}\n";
     let hs = s.inlay_all("file:///t/main.rut", src);
     let type_hints: Vec<&str> = hs.iter().filter(|h| h["kind"] == 1).map(label).collect();
     assert!(type_hints.is_empty(), "{:?}", labels(&hs));
@@ -519,7 +523,7 @@ fn arity_mismatch_means_no_hints() {
     // inference doesn't arity-check); only the PARAMETER hints are
     // under test here: mismatch → none, never wrong names
     let mut s = S::boot();
-    let src = "fn f(a: i32, b: i32) -> i32 {\n    return a;\n}\noffer fn main() -> i32 {\n    let x: i32 = f(1);\n    let y: i32 = f(1, 2, 3);\n    let z: i32 = f();\n    return x + y + z;\n}\n";
+    let src = "function f(a: i32, b: i32) -> i32 {\n    return a;\n}\noffer function main() -> i32 {\n    let x: i32 = f(1);\n    let y: i32 = f(1, 2, 3);\n    let z: i32 = f();\n    return x + y + z;\n}\n";
     let hs = s.inlay_all("file:///t/main.rut", src);
     assert!(hs.is_empty(), "{:?}", labels(&hs));
 }
@@ -538,9 +542,9 @@ fn the_doc_own_callee_wins_over_a_same_named_foreign_fn() {
     let mut s = S::boot();
     s.index_file(
         "file:///ws/other/lib.rut",
-        "fn f(b: str) -> str {\n    return b;\n}\n",
+        "function f(b: str) -> str {\n    return b;\n}\n",
     );
-    let src = "fn f(a: i32) -> i32 {\n    return a;\n}\nfn main() -> i32 {\n    let x = f(1);\n    return x;\n}\n";
+    let src = "function f(a: i32) -> i32 {\n    return a;\n}\nfunction main() -> i32 {\n    let x = f(1);\n    return x;\n}\n";
     let hs = s.inlay_all("file:///t/main.rut", src);
     assert_eq!(
         labels(&hs),
@@ -550,7 +554,7 @@ fn the_doc_own_callee_wins_over_a_same_named_foreign_fn() {
     // a callee the file binds TWICE (two use leaves of one name — the
     // one-name refusal) stays silent: no pick between the bindings
     let src =
-        "use a::{ g };\nuse b::{ g };\nfn main() -> i32 {\n    let x = g(1);\n    return x;\n}\n";
+        "import { g } from \"a\";\nimport { g } from \"b\";\nfunction main() -> i32 {\n    let x = g(1);\n    return x;\n}\n";
     let hs = s.inlay_all("file:///t/main2.rut", src);
     assert!(hs.is_empty(), "{:?}", labels(&hs));
 }
@@ -562,7 +566,7 @@ fn own_surface_method_beats_a_same_named_body_method() {
     // sweep: the interface's own param name answers (`k:`), never
     // the same-named body method's (`q:`)
     let mut s = S::boot();
-    let src = "struct P {\n    pub x: i32;\n\n    pub fn m(self, q: i32) -> i32 { return q; }\n}\ninterface Draw {\n    fn m(self, k: i32) -> i32;\n}\nfn go(d: Draw) -> i32 {\n    return d.m(1);\n}\n";
+    let src = "struct P {\n    public x: i32;\n\n    public function m(self, q: i32) -> i32 { return q; }\n}\ninterface Draw {\n    function m(self, k: i32) -> i32;\n}\nfunction go(d: Draw) -> i32 {\n    return d.m(1);\n}\n";
     let hs = s.inlay_all("file:///t/main.rut", src);
     assert_eq!(labels(&hs), ["k:"], "{hs:?}");
 }
@@ -575,13 +579,14 @@ fn body_members_price_their_calls() {
     // `str.slice(from, to)` -> str (the members that survived the
     // ambient-vocabulary flip)
     let mut s = S::boot();
-    let src = "fn go(b: bytes) -> bytes {\n    const s = b.slice(0, b.len());\n    return s;\n}\n";
+    let src =
+        "function go(b: bytes) -> bytes {\n    const s = b.slice(0, b.len());\n    return s;\n}\n";
     let hs = s.inlay_all("file:///t/main.rut", src);
     // the type inlay AND the member's two param hints — both priced
     // through the declared signature
     assert_eq!(labels(&hs), [": bytes", "from:", "to:"], "{hs:?}");
     assert_eq!(pos(&hs[0]), end_of(src, "const s", 1));
-    let src = "offer fn main() -> nil {\n    const e = \"ab\".slice(0, 1);\n}\n";
+    let src = "offer function main() -> nil {\n    const e = \"ab\".slice(0, 1);\n}\n";
     let hs = s.inlay_all("file:///t/main.rut", src);
     assert_eq!(labels(&hs), [": str", "from:", "to:"], "{hs:?}");
 }
@@ -594,7 +599,7 @@ fn the_primitive_int_members_price_their_calls() {
     // signature — `: i32`
     let mut s = S::boot();
     let src =
-        "offer fn main() -> nil {\n    const x: i32 = 1;\n    const y = x.wrapping_add(2);\n}\n";
+        "offer function main() -> nil {\n    const x: i32 = 1;\n    const y = x.wrapping_add(2);\n}\n";
     let hs = s.inlay_all("file:///t/main.rut", src);
     // the whole callee family answers: the type inlay AND the param
     // hint — both priced through the declared signature
@@ -616,9 +621,9 @@ fn the_http_chain_prices_through_the_real_members() {
     // (`body()`'s Future face), then the last rung — the gated core
     // fn `decode_utf8_lossy(b)` -> str through the prelude's own row
     let mut s = S::boot();
-    let http = include_str!("../../../rut/http/src/mod.rut");
-    s.index_mod_at("rut/http/src/mod.rut", "http", "", http);
-    let src = "use builtin::{ decode_utf8_lossy };\nuse http::HttpClient;\nasync fn go(client: HttpClient, url: str) -> str {\n    const req = client.get(url).build();\n    let (resp, err) = await req.send();\n    if (err != nil) { return \"\"; }\n    const r = resp!;\n    const b = await resp!.body();\n    const s = decode_utf8_lossy(b);\n    return s;\n}\nasync fn drain(r: Response) -> str {\n    const b = await r.body();\n    const s = decode_utf8_lossy(b);\n    return s;\n}\n";
+    let http = include_str!("../../../rut/http/src/index.rut");
+    s.index_file_at("rut/http/src/index.rut", http, Some("http"), "index.rut");
+    let src = "import { decode_utf8_lossy } from \"builtin\";\nimport { HttpClient } from \"http\";\nasync function go(client: HttpClient, url: str) -> str {\n    const req = client.get(url).build();\n    let (resp, err) = await req.send();\n    if (err != nil) { return \"\"; }\n    const r = resp!;\n    const b = await resp!.body();\n    const s = decode_utf8_lossy(b);\n    return s;\n}\nasync function drain(r: Response) -> str {\n    const b = await r.body();\n    const s = decode_utf8_lossy(b);\n    return s;\n}\n";
     let uri = "file:///t/main.rut";
     let hs = s.inlay_all(uri, src);
     assert_eq!(
@@ -665,7 +670,7 @@ fn the_http_chain_prices_through_the_real_members() {
     // head, an empty answer)
     let ds = s.typedef_at(uri, src, "resp", 1);
     assert_eq!(ds.len(), 1, "{ds:?}");
-    assert_eq!(ds[0]["uri"], spelled("rut/http/src/mod.rut"), "{ds:?}");
+    assert_eq!(ds[0]["uri"], spelled("rut/http/src/index.rut"), "{ds:?}");
     let want = byte_of(http, "struct Response", 1) + 7;
     assert_eq!(
         span_of(http, &ds[0]),
@@ -677,7 +682,7 @@ fn the_http_chain_prices_through_the_real_members() {
 #[test]
 fn nested_calls_hint_at_their_own_args() {
     let mut s = S::boot();
-    let src = "fn inner(a: i32) -> i32 {\n    return a;\n}\nfn outer(b: i32, c: i32) -> i32 {\n    return b + c;\n}\noffer fn main() -> i32 {\n    return outer(inner(1), 2);\n}\n";
+    let src = "function inner(a: i32) -> i32 {\n    return a;\n}\nfunction outer(b: i32, c: i32) -> i32 {\n    return b + c;\n}\noffer function main() -> i32 {\n    return outer(inner(1), 2);\n}\n";
     let hs = s.inlay_all("file:///t/main.rut", src);
     // by position: outer's first arg STARTS at `inner`, inner's own
     // arg sits inside it
@@ -690,7 +695,7 @@ fn nested_calls_hint_at_their_own_args() {
 #[test]
 fn module_const_initializer_calls_get_param_hints() {
     let mut s = S::boot();
-    let src = "fn mk(n: i32) -> i32 {\n    return n;\n}\nconst N = mk(3);\n";
+    let src = "function mk(n: i32) -> i32 {\n    return n;\n}\nconst N = mk(3);\n";
     let hs = s.inlay_all("file:///t/main.rut", src);
     assert_eq!(labels(&hs), [": i32", "n:"], "{hs:?}");
 }
@@ -720,11 +725,11 @@ both_uri_shapes! {
         // stamp — `m` declared by the ROOT (and the bare use-bound
         // callee through the file scope) types the binding
         let (mut s, _io) = rut_new::boot();
-        let uri = rut_new::at("src/child/mod.rut");
+        let uri = rut_new::at("src/child/index.rut");
         for src in [
-            "fn k() -> i32 { let c = m::mk(41); return c.bump(); }\n",
-            "use m::{ mk };\nfn k() -> i32 { let c = mk(41); return c.bump(); }\n",
-            "fn k() -> i32 { return m::mk(41).bump(); let d = m::mk(1); return d.bump(); }\n",
+            "import * as m from \"@/m\";\nfunction k() -> i32 { let c = m::mk(41); return c.bump(); }\n",
+            "import { mk } from \"@/m\";\nfunction k() -> i32 { let c = mk(41); return c.bump(); }\n",
+            "import * as m from \"@/m\";\nfunction k() -> i32 { return m::mk(41).bump(); let d = m::mk(1); return d.bump(); }\n",
         ] {
             let hs = s.inlay_all(&uri, src);
             // the TYPE hints (kind 1) — one per unannotated binding
@@ -754,10 +759,10 @@ both_uri_shapes! {
         // use leaf binds
         s.index_file(
             "file:///ws/other/lib.rut",
-            "fn mk(b: str) -> str {\n    return b;\n}\n",
+            "function mk(b: str) -> str {\n    return b;\n}\n",
         );
-        let uri = rut_new::at("src/child/mod.rut");
-        let src = "use m::{ mk };\nfn k() -> i32 { let c = mk(41); return c.bump(); }\n";
+        let uri = rut_new::at("src/child/index.rut");
+        let src = "import { mk } from \"@/m\";\nfunction k() -> i32 { let c = mk(41); return c.bump(); }\n";
         let hs = s.inlay_all(&uri, src);
         // the type hint types through the use leaf (the compiler's own
         // binding order) — this half was never the defect
@@ -780,8 +785,8 @@ both_uri_shapes! {
         // the chain sweep found it too, so the hint showed at base and
         // keeps showing after the home-order fix
         let (mut s, _io) = rut_new::boot();
-        let uri = rut_new::at("src/child/mod.rut");
-        let src = "use m::{ mk };\nfn k() -> i32 { let c = mk(41); return c.bump(); }\n";
+        let uri = rut_new::at("src/child/index.rut");
+        let src = "import { mk } from \"@/m\";\nfunction k() -> i32 { let c = mk(41); return c.bump(); }\n";
         let hs = s.inlay_all(&uri, src);
         assert_eq!(labels(&hs), [": Counter", "n:"], "{hs:?}");
     }
@@ -799,19 +804,19 @@ fn a_closed_scratch_file_never_hands_its_rows_to_the_next_file() {
     // could leak, so it is GREEN-only by construction.
     let mut s = S::boot();
     let b = "file:///t/b.rut";
-    let bsrc = "fn go(n: i32) -> i32 {\n    return n;\n}\noffer fn main() -> nil {\n    let n = go(1);\n}\n";
+    let bsrc = "function go(n: i32) -> i32 {\n    return n;\n}\noffer function main() -> nil {\n    let n = go(1);\n}\n";
     let hs_b = s.inlay_all(b, bsrc);
     assert_eq!(hs_b.len(), 2, "B's own hints: {hs_b:?}");
     // a scratch file opens ABOVE B's slot, is cached, then closes
     let a = "file:///t/a.rut";
-    let asrc = "fn helper() -> str {\n    let s = \"x\";\n    return s;\n}\n";
+    let asrc = "function helper() -> str {\n    let s = \"x\";\n    return s;\n}\n";
     let hs_a = s.inlay_all(a, asrc);
     assert_eq!(hs_a.len(), 1, "A's own hint: {hs_a:?}");
     s.forget(a);
     // the next mount takes A's old slot — it must answer ITS OWN rows,
     // never the rows cached under the recycled id
     let c = "file:///t/c.rut";
-    let csrc = "struct Tag {\n    n: i32;\n}\nfn mk() -> Tag {\n    let t = Tag { n: 1 };\n    return t;\n}\n";
+    let csrc = "struct Tag {\n    n: i32;\n}\nfunction mk() -> Tag {\n    let t = Tag { n: 1 };\n    return t;\n}\n";
     let hs_c = s.inlay_all(c, csrc);
     assert_eq!(hs_c.len(), 1, "C answers C's rows: {hs_c:?}");
     assert_eq!(label(&hs_c[0]), ": Tag", "{hs_c:?}");

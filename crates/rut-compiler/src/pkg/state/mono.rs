@@ -30,14 +30,14 @@ pub(crate) enum FnKey {
 /// A monomorphization instantiation: fn key + generic substitution.
 /// `iface_origins` specializes trait-typed parameters per concrete
 /// argument (a trait parameter IS an implicit generic bound):
-/// one clone of the fn per distinct origin list, each body statically
+/// one clone of the function per distinct origin list, each body statically
 /// binding calls on those parameters.
 #[derive(Clone, PartialEq, Eq, Hash, Debug)]
 pub(crate) struct Inst {
     pub(crate) key: FnKey,
     /// generic param → concrete type
     pub(crate) subst: Vec<(rut_ir::Name, TypeId)>,
-    /// concrete origins for the fn's trait-obj parameters, in order
+    /// concrete origins for the function's trait-obj parameters, in order
     pub(crate) iface_origins: Vec<TypeId>,
 }
 

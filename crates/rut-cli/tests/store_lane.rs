@@ -136,7 +136,7 @@ fn leaf_zip(tag: &str, name: &str, body: &str) -> Vec<u8> {
     let root = scratch(tag);
     let dir = root.join(name);
     write(&dir, "rut.jsonc", &manifest(name, ""));
-    write(&dir, "src/mod.rut", body);
+    write(&dir, "src/index.rut", body);
     let fs = rut_native::Disk::new();
     let depot = rut_native::MemDepot::new();
     rut_driver::Packer::builder(&fs, &depot)
@@ -163,7 +163,7 @@ fn consumer_world(tag: &str, deps: &str, body: &str) -> (rut_testkit::Scratch, P
     let root = scratch(tag);
     let app = root.join("app");
     write(&app, "rut.jsonc", &manifest("app", deps));
-    write(&app, "src/mod.rut", body);
+    write(&app, "src/index.rut", body);
     (root, app)
 }
 
@@ -174,7 +174,7 @@ fn install_publishes_the_store_layout_and_reruns_are_store_first() {
     let bytes = leaf_zip(
         "layout leaf",
         "util",
-        "pub fn twice(v: i64) -> i64 {\n    return v * 2;\n}\n",
+        "export function twice(v: i64) -> i64 {\n    return v * 2;\n}\n",
     );
     let mut payloads = BTreeMap::new();
     payloads.insert("util.zip".to_string(), bytes.clone());
@@ -186,7 +186,7 @@ fn install_publishes_the_store_layout_and_reruns_are_store_first() {
     let (root, app) = consumer_world(
         "layout consumer",
         &format!(r#""util": {{"url": "{url}"}}"#),
-        "use util::{twice};\n\noffer fn main() {\n    let x = twice(21);\n}\n",
+        "import { twice } from \"util\";\n\noffer function main() {\n    let x = twice(21);\n}\n",
     );
     let home = root.join("home");
 
@@ -216,7 +216,7 @@ fn install_publishes_the_store_layout_and_reruns_are_store_first() {
     )
     .expect("the extracted manifest parses");
     assert_eq!(unpacked.name.as_deref(), Some("util"));
-    assert!(unpack.join("src/mod.rut").is_file(), "the source rode");
+    assert!(unpack.join("src/index.rut").is_file(), "the source rode");
     let deps = home.join("deps");
     let tmp_leftovers: Vec<String> = std::fs::read_dir(&deps)
         .unwrap()
@@ -274,8 +274,8 @@ fn a_zip_dep_publishes_the_unpacked_tree_and_runs_offline() {
     );
     write(
         &gen,
-        "src/mod.rut",
-        "pub fn twice(v: i64) -> i64 {\n    return v * 2;\n}\n",
+        "src/index.rut",
+        "export function twice(v: i64) -> i64 {\n    return v * 2;\n}\n",
     );
     let zip = pack_srczip(&gen).expect("pack the source zip");
     let mut payloads = BTreeMap::new();
@@ -301,8 +301,8 @@ fn a_zip_dep_publishes_the_unpacked_tree_and_runs_offline() {
     write(&app, "rut.lock", &rut_driver::render_lock(&lock));
     write(
         &app,
-        "src/mod.rut",
-        "use gen::{twice};\n\noffer fn main() {\n    let x = twice(21);\n}\n",
+        "src/index.rut",
+        "import { twice } from \"gen\";\n\noffer function main() {\n    let x = twice(21);\n}\n",
     );
     let home = root.join("home");
 
@@ -325,7 +325,7 @@ fn a_zip_dep_publishes_the_unpacked_tree_and_runs_offline() {
     let unpack = dir.join("unpack");
     assert!(unpack.join("rut.jsonc").is_file(), "the manifest rides");
     assert!(
-        unpack.join("src/mod.rut").is_file(),
+        unpack.join("src/index.rut").is_file(),
         "the sources ride under the src/ shell"
     );
 
@@ -359,7 +359,7 @@ fn unpinned_rows_refuse_loudly_at_the_gate() {
     let bytes = leaf_zip(
         "unpinned leaf",
         "util",
-        "pub fn twice(v: i64) -> i64 {\n    return v * 2;\n}\n",
+        "export function twice(v: i64) -> i64 {\n    return v * 2;\n}\n",
     );
     let mut payloads = BTreeMap::new();
     payloads.insert("util.zip".to_string(), bytes);
@@ -369,7 +369,7 @@ fn unpinned_rows_refuse_loudly_at_the_gate() {
     let (root, app) = consumer_world(
         "unpinned consumer",
         &format!(r#""util": {{"url": "{url}"}}"#),
-        "use util::{twice};\n\noffer fn main() {\n    let x = twice(21);\n}\n",
+        "import { twice } from \"util\";\n\noffer function main() {\n    let x = twice(21);\n}\n",
     );
     let home = root.join("home");
 
@@ -392,7 +392,7 @@ fn cold_run_names_every_missing_dep_at_once() {
     let bytes = leaf_zip(
         "agg leaf",
         "util",
-        "pub fn twice(v: i64) -> i64 {\n    return v * 2;\n}\n",
+        "export function twice(v: i64) -> i64 {\n    return v * 2;\n}\n",
     );
     let mut payloads = BTreeMap::new();
     payloads.insert("a.zip".to_string(), bytes.clone());
@@ -406,7 +406,7 @@ fn cold_run_names_every_missing_dep_at_once() {
     let (root, app) = consumer_world(
         "agg consumer",
         &format!(r#""a": {{"url": "{url_a}"}}, "b": {{"url": "{url_b}"}}"#),
-        "offer fn main() -> nil { return; }\n",
+        "offer function main() -> nil { return; }\n",
     );
     let lock = rut_driver::LockFile::from_rows(vec![
         rut_driver::LockRow {
@@ -448,16 +448,16 @@ fn generic_dep_world(tag: &str) -> (rut_testkit::Scratch, PathBuf, PathBuf) {
     write(&gen, "rut.jsonc", r#"{"name": "gen"}"#);
     write(
         &gen,
-        "src/mod.rut",
-        r#"pub struct Box<T> {
+        "src/index.rut",
+        r#"export struct Box<T> {
     v: T,
 
 
-    pub fn new(v: T) -> Self {
+    public function new(v: T) -> Self {
         return Self { v };
     }
 
-    pub fn get(self) -> T {
+    public function get(self) -> T {
         return self.v;
     }
 }
@@ -467,10 +467,10 @@ fn generic_dep_world(tag: &str) -> (rut_testkit::Scratch, PathBuf, PathBuf) {
     let app = root.join("app");
     write(
         &app,
-        "src/mod.rut",
-        r#"use gen::Box;
+        "src/index.rut",
+        r#"import { Box } from "gen";
 
-offer fn main() -> nil {
+offer function main() -> nil {
     let b: Box<i64> = Box::new(42);
     let n = b.get();
     return;

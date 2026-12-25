@@ -40,13 +40,13 @@ The keyword set is exactly:
 
 | | | | |
 |---|---|---|---|
-| `fn` | `let` | `const` | `if` |
-| `else` | `while` | `for` | `of` |
-| `return` | `when` | `enum` | `struct` |
-| `interface` | `requires` | `use` | `pub` |
-| `static` | `async` | `await` | `host` |
-| `__builtin_typeof` | `true` | `false` | `nil` |
-| | | | |
+| `let` | `const` | `if` | `else` |
+| `while` | `for` | `of` | `return` |
+| `when` | `enum` | `struct` | `interface` |
+| `requires` | `import` | `export` | `function` |
+| `public` | `static` | `async` | `await` |
+| `host` | `__builtin_typeof` | `true` | `false` |
+| `nil` | | | |
 
 `const` is the binding head in both scopes: inside a body it is the
 shallow reassignment opt-out, and at module scope it declares the
@@ -62,42 +62,53 @@ Contextual words — ordinary identifiers elsewhere:
 | Word | Special meaning |
 |---|---|
 | `type` | the alias introducer (`type Km = Meters;` — see [Type aliases and union bounds](type-aliases.md)) |
-| `mod` | the module introducer (`mod state;` — a `.rut` sibling in the package, see [Modules and visibility](modules-and-visibility.md)) |
-| `offer` | `offer fn` at module scope publishes the function to the embedder — the old `entry` word is an ordinary identifier again |
+| `offer` | `offer function` at module scope publishes the function to the embedder — the old `entry` word is an ordinary identifier again |
 | `self` | the explicit receiver, first parameter of an instance method |
 | `Self` | names the enclosing type inside its body; the literal `Self { .. }` constructs it |
 | `new` | not special — the conventional construction-method name (`Rect::new(..)`) |
-| `as` | the numeric cast (`x as u32`) |
-| `super` | only inside `pub(super)` |
+| `as` | the numeric cast (`x as u32`) — and the import alias (`import { a as b } from "…"`); in every other position an ordinary identifier |
+| `from` | the edge's specifier word (`import { A } from "x"`) — an ordinary identifier everywhere else (spell `let from = …` freely) |
 | `break` / `continue` | loop control — exit the loop / next iteration (see [Control flow and when](control-flow.md)) |
-| `host` | the embedder's linkage — `host fn` / `host async fn`, a bodiless signature row legal in any module of any package (see [Host fns](host-fns.md)) |
-| `intrinsic` | the engine's linkage — `intrinsic fn` / `intrinsic struct` / `intrinsic primitive`, legal only in `builtin` (see [Host fns](host-fns.md)) |
-| `impl` | the head's interface clause — `struct C impl I, J { .. }` / `struct S impl I { .. }`, after the generics/`requires`; outside a type head the word is unclaimed (see [Interfaces and dispatch](interfaces.md)) |
-| `primitive` | the boot vocabulary — `intrinsic primitive <boot> { .. }`, a top-level item legal only in `builtin` ([host fns](host-fns.md)) |
-| `disposal` | the one bracket marker — `[disposal] fn` designates a body method as the cell-death hook (before visibility: `[disposal] pub fn ..`); the set is closed and engine-owned, every other bracket word refused ([interfaces](interfaces.md)) |
+| `host` | the embedder's linkage — `host function` / `host async function`, a bodiless signature row legal in any file of any package (see [Host functions](host-fns.md)) |
+| `intrinsic` | the engine's linkage — `intrinsic function` / `intrinsic struct` / `intrinsic primitive`, legal only in `builtin` (see [Host functions](host-fns.md)) |
+| `implement` | the head's interface clause — `struct C implement I, J { .. }` / `struct S implement I { .. }`, after the generics/`requires`; outside a type head the word is unclaimed (see [Interfaces and dispatch](interfaces.md)) |
+| `primitive` | the boot vocabulary — `intrinsic primitive <boot> { .. }`, a top-level item legal only in `builtin` ([host functions](host-fns.md)) |
+| `disposal` | the one bracket marker — `[disposal] function` designates a body method as the cell-death hook (before visibility: `[disposal] public function ..`); the set is closed and engine-owned, every other bracket word refused ([interfaces](interfaces.md)) |
 
-`panic(msg)` is an import-gated builtin fn — `use builtin::{ panic };`
-resolves it — not a keyword.
+`panic(msg)` is an import-gated builtin function —
+`import { panic } from "builtin";` resolves it — not a keyword.
 
 There is NO reserved-word hard-ban left: every word the lexer scans is
 an identifier token, and the parser's own keyword table decides what a
 word means. Words that are keywords in JavaScript or Rust — `switch`,
 `match`, `null`, `var`, `delete`, `new`, `void`, `in`,
 `private`, `extern`, `where`, … — are ordinary identifiers here:
-`let null = 5;`, `fn match()` are legal rut. `impl` is
+`let null = 5;` is legal rut. So are the language's own retired
+words: `use`, `mod`, `fn` and `pub` left the table for `import`,
+`export`, `function` and `public` (the `private`/`void`/`in`
+precedent) — `let fn = 1;`, `let pub = 2;` and
+`function fn() { .. }` are all legal spellings, while a module-scope
+line that still spells a retired introducer — `mod` or `use` at an
+item head — eats the ordinary "expected a declaration" error naming
+the word, and `let function = 1;` eats "expected a binding name" —
+`function`, like `import`, `export` and `public`, is reserved.
+`implement` is
 head-contextual: the parser claims it only in a struct head's
-clause position (`struct C impl I`); off the head it stays an ordinary
-identifier — `let impl = 1;`, `fn impl()`, `impl: i32` are all legal,
-and a module-scope `impl` is not an item. `trait` is an ordinary
+clause position (`struct C implement I`); off the head it stays an
+ordinary identifier — `let implement = 1;`, `let impl = 2;`,
+`function implement()`,
+`implement: i32` are all legal,
+and a module-scope `implement` is not an item. `trait` is an ordinary
 identifier too (name your pet snake `trait` if you like). The
 parser-table words above (`const` included —
 it heads a binding) keep their meaning only in the positions that
 expect one; `const` in expression position degrades to an
 unresolved-name error at resolution, not a parse diag. The heads the
-statement grammar refuses by name are misplaced declarations: `use` or
-`pub` at a statement head is a top-level declaration spelled inside a
-body — one parse diag, the
-[top-level use law](modules-and-visibility.md#uses).
+statement grammar refuses by name are misplaced declarations:
+`import` or `export` at a statement head is a top-level edge spelled
+inside a body, and `public` there marks a struct member — one parse
+diag each, the
+[top-level edge law](modules-and-visibility.md#the-edge).
 
 ## Punctuation: `::` and `.`
 
@@ -105,11 +116,11 @@ Two separators, one law:
 
 | token | role | spells |
 |---|---|---|
-| `::` | the path separator — segments of any **name-resolution** path | use paths, module positions, enum members, associated fns, dep module paths: `use pkg::a::b::{ C }`, `Light::Green`, `Rect::new(..)`, `builtin::math::PI` |
+| `::` | the path separator — segments of any **name-resolution** path | namespace heads, enum members, associated functions: `layout::Column`, `Light::Green`, `Rect::new(..)`, `math::PI` |
 | `.` | **value access** on an expression | fields, instance methods, tuple indices: `p.x`, `v.push(..)`, `t.0` |
 
-A path never spells `.`; a value access never spells `::`. Qualified
-positions resolve names inside one package, `use` paths cross packages
+A path never spells `.`; a value access never spells `::`. Namespace
+heads resolve the surfaces a file's import edges bound
 (see [Modules and visibility](modules-and-visibility.md)); `Self`
 spells the enclosing type inside its own body (the literal, its
 members through the ordinary value-access postfix).
@@ -128,7 +139,7 @@ member: `p.const` is refused the same way a binding named `const` is.
 `async { .. }` — keyword before a block — is the async primitive: one
 expression form whose evaluation mints the frame (pure; legal in sync
 code) and whose type is `Future<T>`
-([async and await](async.md)). `async` before `fn` is the declaration
+([async and await](async.md)). `async` before `function` is the declaration
 sugar over it.
 
 ## Naming conventions (enforced)

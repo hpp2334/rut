@@ -1,8 +1,9 @@
 /**
  * The AST tree renderer. The wasm `ast` payload is source of
  * truth — no display strings on the wire. Every label shown here is
- * derived: names/linkages verbatim, `vis`/`op` through small tables,
- * literal values sliced out of `source` by span.
+ * derived: names/linkages verbatim, `vis` verbatim (the wire's tag IS
+ * the label), `op` through a small table, literal values sliced out
+ * of `source` by span.
  *
  * `rowsOf` is an exhaustive switch over the concrete node union — every
  * kind word `dump.rs` can emit has a case. A kind word this file hasn't
@@ -13,17 +14,10 @@
 import { memo, useEffect, useState } from "react";
 import type {
   AstBound, AstFPart, AstMember, AstNode, AstRecordField, AstSeg,
-  BinOpTag, Span2, UnOpTag, VisTag,
+  BinOpTag, Span2, UnOpTag,
 } from "../wasm/rut-api";
 
 // ---- derivation tables (the only display strings in this file) ----
-
-const VIS_LABEL: Record<VisTag, string> = {
-  pub: "pub",
-  super: "pub(super)",
-  pkg: "pub(pkg)",
-  self: "private",
-};
 
 const OP_SYMBOL: Record<BinOpTag | UnOpTag, string> = {
   Add: "+", Sub: "-", Mul: "*", Div: "/", Mod: "%",
@@ -71,39 +65,34 @@ function rowsOf(n: AstNode, src: string): Row[] {
   switch (n.kind) {
     case "Module":
       return [{ label: "items", list: n.items }];
-    case "ModDecl":
+    case "Import":
       return [
-        { label: "vis", text: VIS_LABEL[n.vis] },
-        { label: "name", text: n.name },
-      ];
-    case "Use":
-      return [
-        { label: "vis", text: VIS_LABEL[n.vis] },
-        { label: "path", items: n.path },
+        { label: "vis", text: n.vis },
         { label: "names", items: n.names },
+        { label: "spec", text: n.spec },
       ];
     case "Alias":
       return [
-        { label: "vis", text: VIS_LABEL[n.vis] },
+        { label: "vis", text: n.vis },
         { label: "name", text: n.name },
         { label: "target", node: n.target },
       ];
     case "ModuleConst":
       return [
-        { label: "vis", text: VIS_LABEL[n.vis] },
+        { label: "vis", text: n.vis },
         { label: "name", text: n.name },
         ...(n.ty ? [{ label: "ty", node: n.ty }] : []),
         { label: "init", node: n.init },
       ];
     case "Enum":
       return [
-        { label: "vis", text: VIS_LABEL[n.vis] },
+        { label: "vis", text: n.vis },
         { label: "name", text: n.name },
         { label: "members", items: n.members.map(textOfMember) },
       ];
     case "Struct":
       return [
-        { label: "vis", text: VIS_LABEL[n.vis] },
+        { label: "vis", text: n.vis },
         ...(n.linkage ? [{ label: "linkage", text: n.linkage }] : []),
         { label: "name", text: n.name },
         ...(n.generics ? [{ label: "generics", items: n.generics }] : []),
@@ -114,14 +103,14 @@ function rowsOf(n: AstNode, src: string): Row[] {
       ];
     case "Interface":
       return [
-        { label: "vis", text: VIS_LABEL[n.vis] },
+        { label: "vis", text: n.vis },
         { label: "name", text: n.name },
         ...(n.generics ? [{ label: "generics", items: n.generics }] : []),
         { label: "methods", list: n.methods },
       ];
     case "Fn":
       return [
-        { label: "vis", text: VIS_LABEL[n.vis] },
+        { label: "vis", text: n.vis },
         ...(n.linkage ? [{ label: "linkage", text: n.linkage }] : []),
         ...(n.async ? [{ label: "async", text: "true" }] : []),
         { label: "name", text: n.name },
@@ -140,7 +129,7 @@ function rowsOf(n: AstNode, src: string): Row[] {
       return n.diag ? [{ label: "diag", text: n.diag }] : [];
     case "FieldDecl":
       return [
-        ...(n.vis ? [{ label: "vis", text: VIS_LABEL[n.vis] }] : []),
+        ...(n.vis ? [{ label: "vis", text: n.vis }] : []),
         ...(n.static ? [{ label: "static", text: "true" }] : []),
         { label: "name", text: n.name },
         { label: "ty", node: n.ty },
@@ -148,7 +137,7 @@ function rowsOf(n: AstNode, src: string): Row[] {
       ];
     case "MethodDecl":
       return [
-        ...(n.vis ? [{ label: "vis", text: VIS_LABEL[n.vis] }] : []),
+        ...(n.vis ? [{ label: "vis", text: n.vis }] : []),
         ...(n.async ? [{ label: "async", text: "true" }] : []),
         ...(n.marker ? [{ label: "marker", text: n.marker }] : []),
         { label: "name", text: n.name },

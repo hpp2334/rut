@@ -13,7 +13,7 @@ pub(crate) struct RunArgs {
     /// to run — omitted, the working directory (`.`)
     #[arg(default_value = ".")]
     path: String,
-    /// name the `offer fn` to run — with several, the CLI refuses to guess
+    /// name the `offer function` to run — with several, the CLI refuses to guess
     #[arg(long, value_name = "FN")]
     offer: Option<String>,
     /// cap the op budget per turn (absent = uncapped)
@@ -43,7 +43,7 @@ fn admit(path: &str) {
         if !p.join(rut_driver::bundle::MANIFEST_NAME).is_file() {
             eprintln!(
                 "run: {} is not a runnable unit — no `rut.jsonc` manifest (a package directory \
-                 needs one with a `name`, and the `src/mod.rut` body beside it; or run a packed \
+                 needs one with a `name`, and the `src/index.rut` body beside it; or run a packed \
                  source zip)",
                 p.join(rut_driver::bundle::MANIFEST_NAME).display()
             );
@@ -58,7 +58,7 @@ fn admit(path: &str) {
     // loose file has no shape to fall back to
     eprintln!(
         "run: {path} is not a runnable unit — give a package directory (it needs a `rut.jsonc` \
-         manifest with a `name`, and the `src/mod.rut` body beside it) or a packed source zip \
+         manifest with a `name`, and the `src/index.rut` body beside it) or a packed source zip \
          (`.zip`)"
     );
     std::process::exit(2);

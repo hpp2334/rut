@@ -1,4 +1,4 @@
-// array.js — the JS twin of array/src/mod.rut: a plain JS Array is the natural twin
+// array.js — the JS twin of array/src/index.rut: a plain JS Array is the natural twin
 // of rut's growable [i32] (push through the grow path, indexed read+write,
 // full iteration, same scale and op order).
 const N = 1000000;

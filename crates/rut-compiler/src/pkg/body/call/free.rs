@@ -19,8 +19,8 @@ impl<'a, 'b, 'r> FnCompiler<'a, 'b, 'r> {
             return Err(());
         };
         let fd = fnode.get(self.pkg_scope.files()).clone();
-        // THE ONE CALL LANE (the compile law): a local `host fn` row
-        // lowers exactly like a used one — the row's wire signature,
+        // THE ONE CALL LANE (the compile law): a local `host function` row
+        // lowers exactly like an imported one — the row's wire signature,
         // the bodyless thunk inst, one call shape. A local host row
         // is ordinary source here: `local_host_as_foreign` lowers it
         // through the one row-lowering, `compile_foreign_call` emits.
@@ -30,13 +30,13 @@ impl<'a, 'b, 'r> FnCompiler<'a, 'b, 'r> {
             let ef = self.local_host_as_foreign(nid, fnode, sp)?;
             return self.compile_foreign_call(nid, &ef, generics, args, expected, sp);
         }
-        // the async landing: an async fn's call site mints
+        // the async landing: an async function's call site mints
         // the frame — the call's value IS the frame cell (widening to
         // `Future<T>` through the registered impl)
         if fd.is_async() {
             if !generics.is_empty() {
                 self.build
-                    .err(sp, "generic async fns are not woven in this build");
+                    .err(sp, "generic async functions are not woven in this build");
                 return Err(());
             }
             return crate::pkg::body::asyncfn::block::compile_async_call(

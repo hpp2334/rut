@@ -1,0 +1,15 @@
+import { Logger } from "ink";
+
+// call — recursion / call-frame overhead. Scale: fib(28).
+// Canonical reference: fib(28) = 317811.
+
+function fib(n: i32) -> i32 {
+    if (n < 2) {
+        return n;
+    }
+    return fib(n - 1) + fib(n - 2);
+}
+
+offer function main() -> nil {
+    Logger::new("app").info(f"CHECKSUM {fib(28)}");
+}

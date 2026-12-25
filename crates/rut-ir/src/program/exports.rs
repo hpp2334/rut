@@ -237,4 +237,27 @@ pub struct ModuleExports {
     /// per struct with methods — populated since the phase that retired
     /// source-inlining
     pub inherents: Vec<ExportedInherent>,
+    /// the surface's namespace re-exports (`export * as x from "…"`) —
+    /// name, the declaring package, the target module's key path
+    /// there, the re-exporting module's key path here, and the
+    /// capability key when the target module is one
+    pub namespaces: Vec<ExportedNamespace>,
+}
+
+/// One namespace re-export row of a module's exports: `name` binds the
+/// target module's surface; `origin` names the DECLARING package, `at`
+/// is the re-exporting module's key path in THIS package (`[]` = the
+/// root).
+#[derive(Clone, Debug, PartialEq)]
+pub struct ExportedNamespace {
+    pub name: IdentId,
+    /// the DECLARING package's key text
+    pub origin: Box<str>,
+    /// the target module's key path in `origin`
+    pub module: Box<[Box<str>]>,
+    /// the re-exporting module's key path in THIS package (`[]` = the
+    /// root)
+    pub at: Box<[Box<str>]>,
+    /// the capability key when the target module is one
+    pub gated: Option<&'static str>,
 }

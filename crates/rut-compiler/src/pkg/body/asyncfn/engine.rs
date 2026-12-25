@@ -134,7 +134,7 @@ pub(crate) fn ensure_sleep_future(
         },
     );
     // the SEALING WRAPPER (the opaque-crossings phase): the yield slot's
-    // ABI is engine-wide — recv = the raw frame (every weaved async fn
+    // ABI is engine-wide — recv = the raw frame (every weaved async function
     // shares it) — while the host row crosses `opaque`. The vtable fill
     // points at this tiny compiler-minted fn, which seals the frame
     // into an erasure box and calls the host thunk; the row's wire is

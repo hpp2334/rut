@@ -3,7 +3,7 @@
 //! (a Rust `String`, UTF-8); the codepoint rides a plain u32 register
 //! end-to-end (the char exorcism: no char intermediates, no Conv pairs).
 //!
-//! The walker is the codec family's encode side: the gated free fn
+//! The walker is the codec family's encode side: the gated free function
 //! `encode_utf8` (`pkg/body/call/mod.rs`) rides `emit_string_encode` — the
 //! ambient-vocabulary flip retired the `str.encode` member, and this
 //! module is the ONE lowering that survives it. The decode side never

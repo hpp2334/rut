@@ -2,8 +2,8 @@
 
 The first runnable host example, and the template for the rest of the
 chapter: a Rust program embeds rut, compiles a rut **library** (there
-is no `main` in it), and drives the library through its `offer fn`
-surface. The split is two sides — `src/mod.rut` (the rut module) owns the data and the
+is no `main` in it), and drives the library through its `offer function`
+surface. The split is two sides — `src/index.rut` (the rut module) owns the data and the
 logic as a `TodoList` struct with full CRUD; `src/main.rs` owns the
 run: compile, verify, then a scripted conversation of `vm.call`s.
 The one-sentence design rule: **the host owns the run, rut owns
@@ -36,16 +36,16 @@ fuel used: 978 of Some(1000000)
 
 ### The data: a struct with fields and methods in one body
 
-`examples/00-todolist/src/mod.rut` — the type body declares fields
+`examples/00-todolist/src/index.rut` — the type body declares fields
 first, then its methods
 ([Structs and records](../reference/structs.md)). Unannotated
 members are module-private. The block below is the struct verbatim —
 `new`, `add`, and `remove` — closed with a `main` so it runs on its
 own; the example file itself has no `main` — it is a library the host
-drives through its `offer fn` surface:
+drives through its `offer function` surface:
 
 ```rut
-use ink::{ Logger };
+import { Logger } from "ink";
 
 struct Todo {
     id: i32;
@@ -53,17 +53,17 @@ struct Todo {
     done: bool = false;      // field initializer — `done` may be omitted
 }
 
-pub struct TodoList {
+export struct TodoList {
     items: [Todo];            // unannotated members = module-private
     next_id: i32;
 
-    pub fn new() -> Self {
+    public function new() -> Self {
         return Self { items: [], next_id: 1 };
     }
 
     // ---- CREATE ----
 
-    pub fn add(self, title: str) -> i32 {
+    public function add(self, title: str) -> i32 {
         let id = self.next_id;
         self.items.push(Todo { id: id, title: title });
         self.next_id += 1;
@@ -72,7 +72,7 @@ pub struct TodoList {
 
     // ---- DELETE ----
 
-    pub fn remove(self, id: i32) -> bool {
+    public function remove(self, id: i32) -> bool {
         let kept: [Todo] = [];
         let removed = false;
         for (let t of self.items) {
@@ -88,7 +88,7 @@ pub struct TodoList {
     }
 }
 
-offer fn main() {
+offer function main() {
     let log = Logger::new("todos");
     let list = TodoList::new();
     list.add("implement the VM");
@@ -116,7 +116,7 @@ is no `?.` sugar), and a `render` built from f-strings.
 ### The handle: one opaque box around the world
 
 Instances of `TodoList` can never cross into Rust — the crossing set
-admits primitives, `str`, `bytes`, and `opaque` only, and `offer fn`
+admits primitives, `str`, `bytes`, and `opaque` only, and `offer function`
 signatures are checked against that rule **at compile time** (see
 [the host boundary](../core-concepts/host-boundary.md)). So the
 library boxes its whole container once and the host holds the handle:
@@ -126,31 +126,31 @@ struct Lists {
     lists: [TodoList];       // handle = index; handles stay stable while held
 }
 
-fn at(c: opaque, h: u32) -> TodoList {
+function at(c: opaque, h: u32) -> TodoList {
     let lists = opaque::downcast<?Lists>(c);
     return lists!!.lists[h as i32];
 }
 
-offer fn create_container() -> opaque {
+offer function create_container() -> opaque {
     let ls: ?Lists = Lists { lists: [] };
     return opaque(ls);
 }
 
-offer fn create(c: opaque) -> u32 {
+offer function create(c: opaque) -> u32 {
     let k = opaque::downcast<?Lists>(c);
     k!!.lists.push(TodoList::new());
     return (k!!.lists.len() - 1) as u32;
 }
 ```
 
-Two things to take away. First, `offer fn` marks the host-callable
-surface — distinct from `pub`, which is use-visibility for other rut
+Two things to take away. First, `offer function` marks the host-callable
+surface — distinct from `export`, which is use-visibility for other rut
 modules and carries no crossing limits
 ([Modules and visibility](../reference/modules-and-visibility.md)).
 Second, erasure is the `opaque(v)` type-call and recovery is
 `opaque::downcast<T>(o) -> ?T` — a wrong box answers `nil`, never a
 trap ([opaque — erasure and downcast](../reference/opaque.md)). The
-internal helper `at` is an ordinary `fn` and may speak in full types.
+internal helper `at` is an ordinary `function` and may speak in full types.
 
 ### The embedder: typed calls, budgets, and honest errors
 
@@ -182,7 +182,7 @@ let limits = rut_vm::interp::Limits {
 
 ## Takeaways
 
-- `offer fn` is the host-callable surface; its signatures are checked
+- `offer function` is the host-callable surface; its signatures are checked
   against the crossing rule at compile time, so a bad plan is a
   diagnostic, never a call-time surprise.
 - State lives rut-side in one `opaque` container the host holds and
@@ -190,8 +190,8 @@ let limits = rut_vm::interp::Limits {
 - Erasure is `opaque(v)`; recovery is `opaque::downcast<T> -> ?T`.
 - Budgets (fuel + heap) are the embedder's call, and every embedder
   mistake comes back as a named trap.
-- The same file works as a library: offer fns are compilation roots, so
-  a module with no `main` still emits every offer fn.
+- The same file works as a library: offer functions are compilation roots, so
+  a module with no `main` still emits every offer function.
 
 Next: [01 — Sort](01-sort.md) scales the pattern to five algorithms
 and shows what recursion costs in fuel. The crossing rules behind this

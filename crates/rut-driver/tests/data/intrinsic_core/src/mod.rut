@@ -1,8 +1,0 @@
-// intrinsic_core/src/mod.rut — the phase-3 fixture's engine surface.
-// `StackTrace` is an `intrinsic` struct: NO fields in source (the
-// compiler synthesizes the hidden private `opaque` slot), every member
-// bodiless, and the compiler's table lowers `len` to slot 0 +
-// the engine's `trace_len` row.
-pub intrinsic struct StackTrace {
-    pub fn len(self) -> i32;
-}

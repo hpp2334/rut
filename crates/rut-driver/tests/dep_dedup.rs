@@ -77,8 +77,8 @@ fn write_util(root: &Path, dirname: &str, version: i64, tag: &str) {
 
     std::fs::create_dir_all(dir.join("src")).unwrap();
     std::fs::write(
-        dir.join("src/mod.rut"),
-        format!("pub fn tag() -> i64 {{ return {version}; }}\n"),
+        dir.join("src/index.rut"),
+        format!("export function tag() -> i64 {{ return {version}; }}\n"),
     )
     .unwrap();
 }
@@ -97,8 +97,8 @@ fn write_consumer(root: &Path, name: &str, url: &str, bytes: &[u8], fndecl: &str
 
     std::fs::create_dir_all(dir.join("src")).unwrap();
     std::fs::write(
-        dir.join("src/mod.rut"),
-        format!("use util::{{tag}};\n{fndecl}\n"),
+        dir.join("src/index.rut"),
+        format!("import {{tag}} from \"util\";\n{fndecl}\n"),
     )
     .unwrap();
     let mut lock = std::collections::BTreeMap::new();
@@ -145,14 +145,14 @@ fn same_name_two_identities_one_program() {
         "a",
         url1,
         &u1,
-        "pub fn from_a() -> i64 { return tag(); }",
+        "export function from_a() -> i64 { return tag(); }",
     );
     write_consumer(
         &root,
         "b",
         url2,
         &u2,
-        "pub fn from_b() -> i64 { return tag(); }",
+        "export function from_b() -> i64 { return tag(); }",
     );
     let mut fetch_map = std::collections::BTreeMap::new();
     fetch_map.insert(url1.to_string(), u1.clone());
@@ -172,8 +172,8 @@ fn same_name_two_identities_one_program() {
 
     std::fs::create_dir_all(app.join("src")).unwrap();
     std::fs::write(
-        app.join("src/mod.rut"),
-        "use a::{from_a};\nuse b::{from_b};\noffer fn main() -> i64 { return from_a() * 10 + from_b(); }\n",
+        app.join("src/index.rut"),
+        "import { from_a } from \"a\";\nimport { from_b } from \"b\";\noffer function main() -> i64 { return from_a() * 10 + from_b(); }\n",
     )
     .unwrap();
     let mut map = std::collections::BTreeMap::new();
@@ -254,14 +254,14 @@ fn same_identity_via_two_routes_mounts_once() {
         "a",
         url1,
         &u1,
-        "pub fn from_a() -> i64 { return tag(); }",
+        "export function from_a() -> i64 { return tag(); }",
     );
     write_consumer(
         &root,
         "c",
         url2,
         &u1b,
-        "pub fn from_c() -> i64 { return tag(); }",
+        "export function from_c() -> i64 { return tag(); }",
     );
     let mut fetch_map = std::collections::BTreeMap::new();
     fetch_map.insert(url1.to_string(), u1.clone());
@@ -281,8 +281,8 @@ fn same_identity_via_two_routes_mounts_once() {
 
     std::fs::create_dir_all(app.join("src")).unwrap();
     std::fs::write(
-        app.join("src/mod.rut"),
-        "use a::{from_a};\nuse c::{from_c};\noffer fn main() -> i64 { return from_a() + from_c(); }\n",
+        app.join("src/index.rut"),
+        "import { from_a } from \"a\";\nimport { from_c } from \"c\";\noffer function main() -> i64 { return from_a() + from_c(); }\n",
     )
     .unwrap();
     let mut map = std::collections::BTreeMap::new();
@@ -445,9 +445,9 @@ fn t10_the_collision_was_real() {
     // declared dep: the doubled `use base::{base_tag}` heads resolve,
     // so the program check passes and the duplicate error surfaces in
     // the graph's diags.
-    let gen_src = std::fs::read_to_string(Path::new(&format!("{SIBS}/gen/src/mod.rut")))
+    let gen_src = std::fs::read_to_string(Path::new(&format!("{SIBS}/gen/src/index.rut")))
         .expect("gen fixture source");
-    let base_src = std::fs::read_to_string(Path::new(&format!("{SIBS}/base/src/mod.rut")))
+    let base_src = std::fs::read_to_string(Path::new(&format!("{SIBS}/base/src/index.rut")))
         .expect("base fixture source");
     let twice = format!("{gen_src}\n\n{gen_src}");
     let out = world("twice", &twice, &[("base", &base_src)]);
@@ -471,38 +471,38 @@ fn t13_no_collision_chain_compiles_clean_one_body_per_instantiation() {
     // world died with it; the chain's behavior IS the preservation
     // law's answer).
     let cell_src = "\
-pub struct Cell<T> {
+export struct Cell<T> {
     v: T;
 
-    pub fn make(v: T) -> Self {
+    public function make(v: T) -> Self {
         return Self { v: v };
     }
 
-    pub fn get(self) -> T {
+    public function get(self) -> T {
         return self.v;
     }
 }
 ";
     let wrap_src = "\
-use cell::{Cell};
+import { Cell } from \"cell\";
 
-pub struct Wrap {
+export struct Wrap {
     c: Cell<i64>;
 
-    pub fn make(v: i64) -> Self {
+    public function make(v: i64) -> Self {
         let inner = Cell<i64>::make(v);
         return Self { c: inner };
     }
 
-    pub fn get(self) -> i64 {
+    public function get(self) -> i64 {
         return self.c.get();
     }
 }
 ";
     let app_src = "\
-use wrap::{Wrap};
+import { Wrap } from \"wrap\";
 
-offer fn main() -> i64 {
+offer function main() -> i64 {
     let w = Wrap::make(5);
     return w.get();
 }
@@ -580,68 +580,68 @@ fn t13_no_collision_multi_dep_composition_compiles_clean() {
     // one body materializes per instantiation (the ledger's cell rows
     // are unique)
     let cell_src = "\
-pub struct Cell<T> {
+export struct Cell<T> {
     v: T;
 
-    pub fn make(v: T) -> Self {
+    public function make(v: T) -> Self {
         return Self { v: v };
     }
 
-    pub fn get(self) -> T {
+    public function get(self) -> T {
         return self.v;
     }
 }
 ";
     let wrap_src = "\
-use cell::{Cell};
+import { Cell } from \"cell\";
 
-pub struct Wrap {
+export struct Wrap {
     c: Cell<i64>;
 
-    pub fn make(v: i64) -> Self {
+    public function make(v: i64) -> Self {
         let inner = Cell<i64>::make(v);
         return Self { c: inner };
     }
 
-    pub fn get(self) -> i64 {
+    public function get(self) -> i64 {
         return self.c.get();
     }
 }
 ";
     let box_src = "\
-pub struct Boxx<T> {
+export struct Boxx<T> {
     v: T;
 
-    pub fn make(v: T) -> Self {
+    public function make(v: T) -> Self {
         return Self { v: v };
     }
 
-    pub fn get(self) -> T {
+    public function get(self) -> T {
         return self.v;
     }
 }
 ";
     let held_src = "\
-use boxx::{Boxx};
+import { Boxx } from \"boxx\";
 
-pub struct Held {
+export struct Held {
     b: Boxx<i64>;
 
-    pub fn make(v: i64) -> Self {
+    public function make(v: i64) -> Self {
         let inner = Boxx<i64>::make(v);
         return Self { b: inner };
     }
 
-    pub fn get(self) -> i64 {
+    public function get(self) -> i64 {
         return self.b.get();
     }
 }
 ";
     let app_src = "\
-use wrap::{Wrap};
-use held::{Held};
+import { Wrap } from \"wrap\";
+import { Held } from \"held\";
 
-offer fn main() -> i64 {
+offer function main() -> i64 {
     let w = Wrap::make(5);
     let h = Held::make(7);
     return w.get() + h.get();

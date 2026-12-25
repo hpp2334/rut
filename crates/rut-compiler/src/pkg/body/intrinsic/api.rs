@@ -5,7 +5,7 @@
 //!
 //! Entries are keyed by the type's well-known id (`StackTrace`,
 //! `Weak`, `Future`, `DisposalContext`) plus the member id, or by the
-//! free fn's id — ids compare, labels only speak. `Future` and `DisposalContext` have
+//! free function's id — ids compare, labels only speak. `Future` and `DisposalContext` have
 //! no members (the weave and the VM mint them), so they carry no rows.
 //!
 //! The host-row names here are the VM's internal row names, spelled
@@ -29,7 +29,7 @@ enum Shape {
     /// an instance `Weak::upgrade`: read slot 0, call the host row for a
     /// `?opaque`, then `downcast<T>` (nil stays nil).
     SlotDowncast,
-    /// a free fn: the op sequence lives in `lower_intrinsic_free`.
+    /// a free function: the op sequence lives in `lower_intrinsic_free`.
     Free,
 }
 
@@ -39,7 +39,7 @@ struct Entry {
     owner: Option<IdentId>,
     name: IdentId,
     /// the host registration row's bare suffix (`trace_len`); empty
-    /// for a free fn.
+    /// for a free function.
     host: &'static str,
     shape: Shape,
 }
@@ -123,7 +123,7 @@ const ENTRIES: &[Entry] = &[
 ];
 
 /// The table's row for `(owner, name)` — `owner` is the well-known type
-/// name (`None` for a free fn).
+/// name (`None` for a free function).
 fn entry(owner: Option<IdentId>, name: IdentId) -> Option<&'static Entry> {
     ENTRIES.iter().find(|e| e.owner == owner && e.name == name)
 }
@@ -350,8 +350,8 @@ impl<'a, 'b, 'r> FnCompiler<'a, 'b, 'r> {
         }
     }
 
-    /// Lower an intrinsic free fn (`panic`, the codec family).
-    /// `None` = the name is not an intrinsic free fn.
+    /// Lower an intrinsic free function (`panic`, the codec family).
+    /// `None` = the name is not an intrinsic free function.
     pub(crate) fn lower_intrinsic_free(
         &mut self,
         name: IdentId,
@@ -411,7 +411,7 @@ impl<'a, 'b, 'r> FnCompiler<'a, 'b, 'r> {
         })
     }
 
-    /// A host-backed intrinsic free fn: the engine's pre-bound row under
+    /// A host-backed intrinsic free function: the engine's pre-bound row under
     /// the engine scope. Arguments compile under their declared params.
     fn lower_intrinsic_host_free(
         &mut self,

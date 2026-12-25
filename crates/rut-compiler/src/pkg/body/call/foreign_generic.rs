@@ -1,4 +1,4 @@
-//! The used-generic-fn lane: placeholder inference against the template row, the mirror instantiation, and the used-struct member projection.
+//! The used-generic-function lane: placeholder inference against the template row, the mirror instantiation, and the used-struct member projection.
 
 use crate::pkg::body::member::MemberProj;
 use crate::pkg::body::*;
@@ -6,7 +6,7 @@ use crate::pkg::state::TcResult;
 use std::collections::HashMap;
 
 impl<'a, 'b, 'r> FnCompiler<'a, 'b, 'r> {
-    /// A used GENERIC fn (`decode_json<i64>(s)`): the type arguments
+    /// An imported GENERIC function (`decode_json<i64>(s)`): the type arguments
     /// resolve from the site's explicit list, else unify structurally
     /// against the placeholder signature (`#T` leaves bind; wrappers
     /// recurse); the mirror instantiation's ledger row names the owner,
@@ -32,7 +32,7 @@ impl<'a, 'b, 'r> FnCompiler<'a, 'b, 'r> {
             );
             return Err(());
         }
-        // the env keys are the fn row's OWN carried Param rows (Law 5's
+        // the env keys are the function row's OWN carried Param rows (Law 5's
         // carried half); a parameter no spelling references binds its
         // EXPLICIT site argument by name only (nothing substitutes it)
         let rows = self.types.carried_param_rows_named(
@@ -241,7 +241,7 @@ impl<'a, 'b, 'r> FnCompiler<'a, 'b, 'r> {
 
     /// Does this type mention one of the target's placeholder rows — at
     /// its top or nested inside any wrapper (`?T`, `[T]`, `Weak<T>`,
-    /// `Future<T>`, a fn shape, a record's fields)? The hint lane's
+    /// `Future<T>`, a function shape, a record's fields)? The hint lane's
     /// gate: a param type that still carries an unbound placeholder
     /// anywhere must not reach the argument's compile as a hint.
     pub(crate) fn mentions_template_row(&mut self, t: TypeId, params: &[rut_ir::Name]) -> bool {
@@ -365,7 +365,7 @@ impl<'a, 'b, 'r> FnCompiler<'a, 'b, 'r> {
         // the row's own signature resolution (`foreign_sig`) — the full
         // signature, receiver included
         let (ptys, ret) = self.foreign_sig(ih, midx, &full, Some(self_ty));
-        // a plain used struct calls the exporter's fn; a generic struct or
+        // a plain imported struct calls the exporter's fn; a generic struct or
         // a generic method mints the mirror instantiation (the local mint
         // is `fixed: None`, `mirror: false`)
         let plain = dname.is_none_or(|d| !self.pkg_scope.foreign_generics_of().contains_key(&d))

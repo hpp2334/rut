@@ -1,7 +1,8 @@
 {
-  // myhost/ — the host-surface MOD TREE shape: an ordinary pkg whose
-  // rows organize as a module tree — `pub mod net;` in the root, the
-  // children in `NAME/mod.rut` beside the declaring file, recursively.
+  // myhost/ — the host-surface namespace shape: an ordinary pkg whose
+  // rows organize under a namespace — `export * as net from "./net";`
+  // in the root barrel, the rows in `net/index.rut`, reached from
+  // an import edge.
   // The rows register path-qualified (`myhost::net::connect`), the
   // root's own rows stay flat (`myhost::legacy_ping`); the embedding
   // Rust binds them through the pkg scope (`HostPkg::new("myhost")` +

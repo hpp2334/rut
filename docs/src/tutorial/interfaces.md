@@ -1,7 +1,7 @@
 # Interfaces and dispatch
 
 An interface declares a set of method signatures; a type **implements**
-it by naming the interface on its own head — `struct Circle impl Shape {
+it by naming the interface on its own head — `struct Circle implement Shape {
 .. }`. The compiler proves the contract once, at the declaration; every
 boundary then reads that declaration. Members live in the type's own
 body, so the clause names contracts and the body supplies the members.
@@ -16,41 +16,41 @@ Interfaces declare method signatures — no bodies, no default
 implementations, no fields:
 
 ```rut
-pub interface Shape {
-    fn area(self) -> f64;
-    fn name(self) -> str;
+export interface Shape {
+    function area(self) -> f64;
+    function name(self) -> str;
 }
 ```
 
 Methods spell their receiver `self` explicitly, like every rut method.
-Anything that looks like a property is a method: declare `fn
+Anything that looks like a property is a method: declare `function
 count(self) -> i32;`, not a field. `Self` and generics are legal in
-signatures; interface members carry no `pub` — they are as visible as
+signatures; interface members carry no dial — no `public`, no `export` — they are as visible as
 the interface — and the interface itself takes no bounds and embeds
 nothing: a flat member set, compose by declaring the members.
 
 ## Implementing an interface
 
-Name the interface on the type's head, and give the type a `pub` member
+Name the interface on the type's head, and give the type a `public` member
 for every interface member in the type's own body. The compiler proves
 the whole contract once, where the type is declared:
 
 ```rut
-use ink::{ Logger };
+import { Logger } from "ink";
 
-pub interface Shape {
-    fn area(self) -> f64;
-    fn name(self) -> str;
+export interface Shape {
+    function area(self) -> f64;
+    function name(self) -> str;
 }
 
-struct Circle impl Shape { r: f64; 
+struct Circle implement Shape { r: f64; 
 
-    pub fn area(self) -> f64 { return 3.14159 * self.r * self.r; }
-    pub fn name(self) -> str { return "circle"; }
+    public function area(self) -> f64 { return 3.14159 * self.r * self.r; }
+    public function name(self) -> str { return "circle"; }
 }
 
 
-offer fn main() {
+offer function main() {
     let log = Logger::new("interfaces");
     let c = Circle { r: 1.0 };
     log.info(f"{c.name()}={c.area()}");
@@ -64,27 +64,27 @@ circle=3.14159
 Rules worth knowing:
 
 - **The clause is the declaration** — after the head's generics and
-  `requires` bounds: `struct Circle impl Shape`, `struct Row impl
-  JsonSerialize`, `struct JsonI64 impl JsonSerialize`, `struct Flow<E>
-  impl IntoFlow<E>`. Each entry is a type path; a foreign interface
+  `requires` bounds: `struct Circle implement Shape`, `struct Row implement
+  JsonSerialize`, `struct JsonI64 implement JsonSerialize`, `struct Flow<E>
+  implement IntoFlow<E>`. Each entry is a type path; a foreign interface
   must be `use`d in the type's own module.
 - **Signatures must match** — receiver presence (spelled or not),
   parameter types, return type, and `async` spelling, exactly.
   A member that is almost right is not right: the diagnostic names the
   first mismatching member.
-- **Members must be public.** Any `pub(..)` form counts, but the proof
+- **Members must be public.** Any `public(..)` form counts, but the proof
   requires the member to be public; a private member fails it. A
-  package-local (`pub(pkg)`) member set backs a conformance
+  package-local (`public(pkg)`) member set backs a conformance
   that lives inside its own package.
 - **Members live in the type's own body**, where the type is declared.
-  `pub fn area(self) -> f64 { .. }` inside `struct Circle { .. }` is
+  `public function area(self) -> f64 { .. }` inside `struct Circle { .. }` is
   where the members come from; the clause is not a second member home.
 - **Only the type's own members count.** A used package's type
   implements through the members its own module spells; you cannot add
   members to a foreign type, and nothing you write can register a
   conformance for a type that lacks them or that omits the clause.
 - **The empty interface is a marker** — a type opts in by naming it
-  (`struct Token impl Mark { .. }`). It is never vacuous truth.
+  (`struct Token implement Mark { .. }`). It is never vacuous truth.
 - **Extra members are legal** — the body may carry more than the
   interface requires.
 
@@ -96,19 +96,19 @@ binders sit on the type head, so `struct Box<T> { .. }` gives every
 body method its `T`; `requires` bounds ride the head too.
 
 ```rut
-use ink::{ Logger };
+import { Logger } from "ink";
 
 struct Circle {
     r: f64;
 
 
-    pub fn new(r: f64) -> Self {
+    public function new(r: f64) -> Self {
         return Self { r: r };
     }
 }
 
 
-offer fn main() {
+offer function main() {
     let log = Logger::new("interfaces");
     let c = Circle::new(1.0);
     log.info(f"r={c.r}");
@@ -131,31 +131,31 @@ law each — reading the declaration at the boundary, never a search:
 the function once, call it with each concrete type:
 
 ```rut
-use ink::{ Logger };
+import { Logger } from "ink";
 
-pub interface Shape {
-    fn area(self) -> f64;
-    fn name(self) -> str;
+export interface Shape {
+    function area(self) -> f64;
+    function name(self) -> str;
 }
 
-struct Circle impl Shape { r: f64; 
+struct Circle implement Shape { r: f64; 
 
-    pub fn area(self) -> f64 { return 3.14159 * self.r * self.r; }
-    pub fn name(self) -> str { return "circle"; }
+    public function area(self) -> f64 { return 3.14159 * self.r * self.r; }
+    public function name(self) -> str { return "circle"; }
 }
-struct Square impl Shape { side: f64; 
+struct Square implement Shape { side: f64; 
 
-    pub fn area(self) -> f64 { return self.side * self.side; }
-    pub fn name(self) -> str { return "square"; }
+    public function area(self) -> f64 { return self.side * self.side; }
+    public function name(self) -> str { return "square"; }
 }
 
 
 
-fn describe(s: Shape) -> str {
+function describe(s: Shape) -> str {
     return f"{s.name()}={s.area()}";
 }
 
-offer fn main() {
+offer function main() {
     let log = Logger::new("interfaces");
     log.info(describe(Circle { r: 1.0 }));    // Circle declares Shape
     log.info(describe(Square { side: 3.0 })); // and so does Square
@@ -173,37 +173,37 @@ not name it is refused at the same spot, and the diagnostic says how to
 fix the declaration:
 
 ```rut
-pub interface Shape {
-    fn area(self) -> f64;
+export interface Shape {
+    function area(self) -> f64;
 }
 
 struct Point { x: i32; y: i32; }
 
-fn admit(p: Shape) -> nil { }
-fn call_it() { admit(Point { x: 1, y: 2 }); }
+function admit(p: Shape) -> nil { }
+function call_it() { admit(Point { x: 1, y: 2 }); }
 ```
 
 ```text
-`Point` does not implement `Shape` — add `impl Shape` to `Point`'s head
+`Point` does not implement `Shape` — add `implement Shape` to `Point`'s head
 ```
 
 **Typed lets are declared-conformance assertions** — the annotation asks
 whether the declaration names the interface:
 
 ```rut
-use ink::{ Logger };
+import { Logger } from "ink";
 
-pub interface Shape {
-    fn area(self) -> f64;
+export interface Shape {
+    function area(self) -> f64;
 }
 
-struct Square impl Shape { side: f64; 
+struct Square implement Shape { side: f64; 
 
-    pub fn area(self) -> f64 { return self.side * self.side; }
+    public function area(self) -> f64 { return self.side * self.side; }
 }
 
 
-offer fn main() {
+offer function main() {
     let log = Logger::new("interfaces");
     let s: Shape = Square { side: 2.0 };   // admitted by the declaration
     log.info(f"area={s.area()}");
@@ -220,24 +220,24 @@ iterating a collection of `Shape` consults each value's itable — the
 compiler picks, and mis-guessing costs one hop, never wrong behavior:
 
 ```rut
-use ink::{ Logger };
+import { Logger } from "ink";
 
-pub interface Shape {
-    fn area(self) -> f64;
+export interface Shape {
+    function area(self) -> f64;
 }
 
-struct Circle impl Shape { r: f64; 
+struct Circle implement Shape { r: f64; 
 
-    pub fn area(self) -> f64 { return 3.14159 * self.r * self.r; }
+    public function area(self) -> f64 { return 3.14159 * self.r * self.r; }
 }
-struct Square impl Shape { side: f64; 
+struct Square implement Shape { side: f64; 
 
-    pub fn area(self) -> f64 { return self.side * self.side; }
+    public function area(self) -> f64 { return self.side * self.side; }
 }
 
 
 
-offer fn main() {
+offer function main() {
     let log = Logger::new("interfaces");
     let shapes: [Shape] = [];   // each push reads the declaration
     shapes.push(Circle { r: 1.0 });
@@ -257,29 +257,29 @@ total=12.14159 n=2
 ## Primitives ride in wrappers
 
 Primitives, arrays, tuples, and `?T` have no inherent members — and no
-way to carry an `impl` clause. The route in is a **one-field wrapper
+way to carry an `implement` clause. The route in is a **one-field wrapper
 struct**: field `inner`, a body declaring the members, and a head that
 names the interface — constructed at every call site through its
 constructor method:
 
 ```rut
-use ink::{ Logger };
+import { Logger } from "ink";
 
-pub interface Show {
-    fn show(self) -> str;
+export interface Show {
+    function show(self) -> str;
 }
 
-struct NumI64 impl Show {
+struct NumI64 implement Show {
     inner: i64;
 
-    pub fn new(v: i64) -> Self { return Self { inner: v }; }
-    pub fn show(self) -> str { return str(self.inner); }
+    public function new(v: i64) -> Self { return Self { inner: v }; }
+    public function show(self) -> str { return str(self.inner); }
 }
 
 
-fn print_it(x: Show) -> str { return x.show(); }
+function print_it(x: Show) -> str { return x.show(); }
 
-offer fn main() {
+offer function main() {
     let log = Logger::new("interfaces");
     log.info(print_it(NumI64::new(64)));    // spelled manufacture
 }
@@ -319,7 +319,7 @@ type is *forgotten* until recovered — that is
 
 ## Bounds connect interfaces to generics
 
-`fn name<T requires Labeled>(x: T)` admits exactly the instantiations
+`function name<T requires Labeled>(x: T)` admits exactly the instantiations
 whose concrete type's head names `Labeled` — the declaration is read
 where `T` is chosen. A non-conformer diagnoses
 "`X` does not implement `Labeled`". See
@@ -334,11 +334,11 @@ closure — `emit` returning `false` stops, and the element type is the
 `emit` parameter's own:
 
 ```rut
-use ink::{ Logger };
+import { Logger } from "ink";
 
 struct CountUp { n: i32; 
 
-    pub fn iterate(self, emit: fn(i32) -> bool) {
+    public function iterate(self, emit: function(i32) -> bool) {
         for (let i = 1; i <= self.n; i += 1) {
             if (!emit(i)) { return; }   // false = stop
         }
@@ -346,11 +346,11 @@ struct CountUp { n: i32;
 }
 
 
-offer fn main() {
+offer function main() {
     let log = Logger::new("iter");
     let ups = CountUp { n: 4 };
     let got: [i32] = [];   // shared: survives the closure's captures
-    ups.iterate(fn(v: i32) -> bool {
+    ups.iterate(function(v: i32) -> bool {
         got.push(v);
         return true;
     });
@@ -379,31 +379,31 @@ any of this — their loops are fused, never a per-element call.
 ## Put it together
 
 ```rut
-use ink::{ Logger };
+import { Logger } from "ink";
 
-pub interface Shape {
-    fn area(self) -> f64;
-    fn name(self) -> str;
+export interface Shape {
+    function area(self) -> f64;
+    function name(self) -> str;
 }
 
-struct Circle impl Shape { r: f64; 
+struct Circle implement Shape { r: f64; 
 
-    pub fn area(self) -> f64 { return 3.14159 * self.r * self.r; }
-    pub fn name(self) -> str { return "circle"; }
+    public function area(self) -> f64 { return 3.14159 * self.r * self.r; }
+    public function name(self) -> str { return "circle"; }
 }
-struct Square impl Shape { side: f64; 
+struct Square implement Shape { side: f64; 
 
-    pub fn area(self) -> f64 { return self.side * self.side; }
-    pub fn name(self) -> str { return "square"; }
+    public function area(self) -> f64 { return self.side * self.side; }
+    public function name(self) -> str { return "square"; }
 }
 
 
 
-fn describe(s: Shape) -> str {
+function describe(s: Shape) -> str {
     return f"{s.name()}={s.area()}";
 }
 
-offer fn main() {
+offer function main() {
     let log = Logger::new("interfaces");
 
     let c: Shape = Circle { r: 1.0 };        // declared-conformance assertion

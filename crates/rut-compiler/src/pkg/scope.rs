@@ -17,11 +17,11 @@
 
 use rut_ast::*;
 use rut_ir::types::TypeId;
-use rut_ir::IdentId;
+use rut_ir::{sym, IdentId};
 use std::collections::HashMap;
 
 use crate::filed::{InFile, InPkg};
-use crate::graph::{BoundDep, UseIndex};
+use crate::graph::{BoundDep, ImportIndex};
 use crate::identity::Spec;
 use crate::module_tree::{ModuleId, ModuleTree};
 use crate::session::files::{ModuleFileSpan, PkgFiles};
@@ -41,19 +41,19 @@ pub(crate) use foreigns::{
     DepMod, ForeignEnumRow, ForeignFn, ForeignGeneric, ForeignGenericFn, ForeignIface,
     ForeignInherent, InherentRow, Site,
 };
-pub(crate) use names::{gate_msg, NameKind};
+pub(crate) use names::{gate_msg, NameKind, OneNameRow};
 
 /// What a name denotes — the declaration's node or row; its type is
 /// asked of `Types`.
 pub(crate) enum Binding {
-    /// a `const`: the module that declares it (an own-use binding's
+    /// a `const`: the module that declares it (an own-import binding's
     /// target, or the const's home) and the declared row
     Const(ModuleId, ModuleConstRow),
-    /// a used constant's value row: the dep lane's `(type, bits)`
+    /// an imported constant's value row: the dep lane's `(type, bits)`
     ConstVal(TypeId, u64),
-    /// a free fn: the FILED decl node
+    /// a free function: the FILED decl node
     Fn(InFile<Handle<FnNode>>),
-    /// a used fn: the foreign row (the exporter's scope-qualified id
+    /// an imported function: the foreign row (the exporter's scope-qualified id
     /// and its signature)
     ForeignFn(crate::pkg::scope::ForeignFn),
 }
@@ -62,53 +62,50 @@ pub(crate) struct PkgScope<'a> {
     /// the package this scope names — its files (the declaration
     /// nodes' reads), its module tree, its spec and manifest facts
     pkg: &'a Pkg,
-    /// level 1's source: what each file's `use` bound — the ONE
+    /// level 1's source: what each file's imports bound — the ONE
     /// classification, moved in from the compile's inputs
-    uses: UseIndex,
+    imported: ImportIndex,
     /// the bound dependencies — `dep_exports`' source (the
     /// terminal-miss hint's input)
     deps: Vec<BoundDep>,
-    // ---- level 1 — the file's use bindings ----
-    /// used functions, bound before body compilation:
+    // ---- level 1 — the file's import bindings ----
+    /// imported functions, bound before body compilation:
     /// `(binding site, name)` -> signature + the exporter's
     /// scope-qualified function id. Per-file (the per-file binding
-    /// law): a `use` binds ITS OWN file — file A's `use pkga::{dup}`
-    /// and file B's `use pkgb::{dup}` are two live bindings. Ambient
-    /// primitive rows bind under [`Site::Ambient`], the wildcard site
-    /// every module resolves through; the prelude's `pub` fns are
-    /// use-gated.
+    /// law): an `import` binds ITS OWN file — file A's `import { dup }
+    /// from "pkga"` and file B's `import { dup } from "pkgb"` are two
+    /// live bindings.
     foreign_fns: std::collections::HashMap<(Site, IdentId), ForeignFn>,
-    /// used constants (native modules: `calc::PI`):
+    /// imported constants (native modules: `calc::PI`):
     /// `(binding site, name)` -> (type, bits) — per-file
     foreign_consts: std::collections::HashMap<(Site, IdentId), (TypeId, u64)>,
-    /// used types: `(binding site, name)` -> the exporter's
+    /// imported types: `(binding site, name)` -> the exporter's
     /// scope-qualified type id — per-file (the binding law)
     foreign_types: std::collections::HashMap<(Site, IdentId), TypeId>,
-    /// used enums: `(binding site, name)`
-    /// → (the enum's type id, its members as bound) — a used enum's
+    /// imported enums: `(binding site, name)`
+    /// → (the enum's type id, its members as bound) — an imported enum's
     /// member paths (`EncodeErrorKind.Depth`) resolve through this
     /// registry; the descriptor row itself rides the carried type
     /// block. Per-file (the binding law).
     foreign_enums: std::collections::HashMap<(Site, IdentId), ForeignEnumRow>,
-    /// generic fns bound from used modules' exports:
+    /// generic functions bound from imported modules' exports:
     /// `(binding site, name)` → the placeholder signature + parameter
     /// names. The call asks the emitter for the body beside the owner.
     /// Per-file (the binding law).
     foreign_generic_fns: std::collections::HashMap<(Site, IdentId), ForeignGenericFn>,
-    /// generic templates bound from used modules' surfaces (see
+    /// generic templates bound from imported modules' surfaces (see
     /// [`ForeignGeneric`])
     foreign_generics: std::collections::HashMap<IdentId, ForeignGeneric>,
-    /// used prelude builtin ifaces: name -> contract
-    /// ifaces a used module's exports carry:
+    /// imported builtin ifaces: name -> contract
+    /// ifaces an imported module's exports carry:
     /// name -> the descriptor registered in this module's table. The
-    /// name binds only when the module used it — the use-both gate.
+    /// name binds only when the module imported it — the import-both
+    /// gate.
     foreign_iface_decls: std::collections::HashMap<IdentId, ForeignIface>,
-    /// Dep modules bound by a use (`use calc::{ math }`) — the
-    /// module-qualified access forms (`math::sqrt(x)`, `math::PI`, and
-    /// the pkg-rooted `calc::math::sqrt(x)`) resolve through these
-    /// rows. Keyed `(binding site, module name)`; the pkg-name root
-    /// binds ambient (a declared dep's tree is the whole package's naming,
-    /// like the trait lane). Per-file for the module spellings.
+    /// Dep namespaces bound by an import (`import * as math from
+    /// "calc"`) — the module-qualified access forms (`math::sqrt(x)`,
+    /// `math::PI`) resolve through these rows. Keyed `(binding site,
+    /// namespace name)`. Per-file for the namespace spellings.
     foreign_mods: std::collections::HashMap<(Site, IdentId), DepMod>,
     /// the origin pkg of every bound (used) name: a used
     /// type's or trait's DECLARING pkg, recorded beside the binding —
@@ -121,12 +118,12 @@ pub(crate) struct PkgScope<'a> {
     /// (`(owner, decl, args)` keys are global across the graph)
     decl_owner: std::collections::HashMap<IdentId, Spec>,
     // ---- levels 2–3 — the package's own declarations ----
-    /// free fn decl nodes: (name, Fn node), the node FILED — read
+    /// free function decl nodes: (name, Fn node), the node FILED — read
     /// through its own file's tree (the compile dispatch enters its file)
     fn_nodes: Vec<(rut_ir::Name, InFile<Handle<FnNode>>)>,
-    /// `offer fn` names: the host-callable surface
+    /// `offer function` names: the host-callable surface
     offers: Vec<rut_ir::Name>,
-    /// the `offer fn` decl nodes (name, Fn node), the node FILED —
+    /// the `offer function` decl nodes (name, Fn node), the node FILED —
     /// index-aligned with [`PkgScope::offers`] — the uniqueness gate cites
     /// the first offer's module from these (the name alone cannot:
     /// sibling same-name offers share one IdentId)
@@ -143,7 +140,7 @@ pub(crate) struct PkgScope<'a> {
     iface_decls: Vec<(IdentId, IfaceDeclInfo)>,
     /// declared module consts, in declaration order
     module_consts: Vec<ModuleConstRow>,
-    /// used generic templates' declared impl rows (iface-object TypeIds)
+    /// imported generic templates' declared impl rows (iface-object TypeIds)
     foreign_generic_impls: std::collections::HashMap<IdentId, Vec<TypeId>>,
     /// the pairs that cross INTO this consumer, keyed by the type's
     /// row: the export row's crossable list (`ExportedType.impls` — the
@@ -178,28 +175,25 @@ pub(crate) struct PkgScope<'a> {
     alias_targets: std::cell::RefCell<HashMap<IdentId, AliasTarget>>,
     /// The FIRST spelling of every file-scope name — the one-name
     /// registry (the per-file one-name law): `(module, name)` →
-    /// (the binding kind, the item's span, the use head when the
-    /// binder is a `use` leaf). Keyed per FILE (module ↔ file is 1:1),
-    /// so sibling modules never meet. Every collect pass writes it in
-    /// order (uses → types/`mod` edges → fns/consts); the SECOND
-    /// registration errors, citing the first. The use head rides the
-    /// tree's own `Name` — its span renders the citation.
-    one_name: std::collections::HashMap<
-        (ModuleId, IdentId),
-        (NameKind, ModuleFileSpan, Option<rut_ast::Name>),
-    >,
-    /// Every `use`-bound name → the modules whose files bound it
-    /// (uses are per file: the binding gate for exports used from
-    /// other packages). Empty = flat (the package's own uses gate
+    /// (the binding kind, the item's span, the citation text when the
+    /// binder is an `import` leaf — its specifier). Keyed per FILE
+    /// (module ↔ file is 1:1), so sibling modules never meet. Every
+    /// collect pass writes it in order (imports → types →
+    /// functions/consts); the SECOND registration errors, citing the
+    /// first.
+    one_name: std::collections::HashMap<(ModuleId, IdentId), OneNameRow>,
+    /// Every import-bound name → the modules whose files bound it
+    /// (imports are per file: the binding gate for exports used from
+    /// other packages). Empty = flat (the package's own imports gate
     /// everything, exactly as before).
-    use_sites: std::collections::HashMap<IdentId, Vec<ModuleId>>,
+    import_sites: std::collections::HashMap<IdentId, Vec<ModuleId>>,
     // ---- level 4 — ambient and the hints ----
     /// the prelude's primitive numeric methods: method
     /// name → `(receiver prim, lowering id)` — ambient on primitives
     builtin_impls: std::collections::HashMap<IdentId, Vec<(TypeId, rut_ir::ops::Intrinsic)>>,
-    /// the prelude's import-gated `pub` names, keyed by IdentId — a
-    /// resolution miss that hits it names the fix: `use builtin::{ Name }`.
-    /// Filled from the compiled prelude exports' rows.
+    /// the prelude's import-gated names, keyed by IdentId — a
+    /// resolution miss that hits it names the fix: `import { Name }
+    /// from "builtin"`. Filled from the compiled prelude exports' rows.
     prelude_pubs: std::collections::HashSet<IdentId>,
     /// the prelude's `Future<T>` generic template, recorded from the
     /// compiled prelude exports whether or not this file spelled the
@@ -211,12 +205,12 @@ pub(crate) struct PkgScope<'a> {
 
 impl<'a> PkgScope<'a> {
     /// The scope, built whole over the package the load parsed: the
-    /// graph's classification (`uses`, `deps`) rides as borrows — a
+    /// graph's classification (`imports`, `deps`) rides as borrows — a
     /// record the compile reads is a borrow, never a copy.
-    pub(crate) fn new(pkg: &'a Pkg, uses: UseIndex) -> PkgScope<'a> {
+    pub(crate) fn new(pkg: &'a Pkg, imported: ImportIndex) -> PkgScope<'a> {
         PkgScope {
             pkg,
-            uses,
+            imported,
             deps: Vec::new(),
             foreign_fns: std::collections::HashMap::new(),
             foreign_consts: std::collections::HashMap::new(),
@@ -243,7 +237,7 @@ impl<'a> PkgScope<'a> {
             foreign_inherents: Vec::new(),
             alias_targets: std::cell::RefCell::new(std::collections::HashMap::new()),
             one_name: std::collections::HashMap::new(),
-            use_sites: std::collections::HashMap::new(),
+            import_sites: std::collections::HashMap::new(),
             builtin_impls: std::collections::HashMap::new(),
             prelude_pubs: std::collections::HashSet::new(),
             future_generic: None,
@@ -256,14 +250,14 @@ impl<'a> PkgScope<'a> {
         self.deps = deps;
     }
 
-    /// Take the use index out for the binding passes (per-file bindings
-    /// read it while mutating the scope).
-    pub(crate) fn take_uses(&mut self) -> UseIndex {
-        std::mem::replace(&mut self.uses, UseIndex::new(Vec::new(), Vec::new()))
+    /// Take the import index out for the binding passes (per-file
+    /// bindings read it while mutating the scope).
+    pub(crate) fn take_imports(&mut self) -> ImportIndex {
+        std::mem::replace(&mut self.imported, ImportIndex::empty())
     }
 
-    pub(crate) fn put_uses(&mut self, uses: UseIndex) {
-        self.uses = uses;
+    pub(crate) fn put_imports(&mut self, imports: ImportIndex) {
+        self.imported = imports;
     }
 
     /// the package's module-file map — every position joins its module
@@ -317,25 +311,34 @@ impl<'a> PkgScope<'a> {
         self.pkg.engine_builtin
     }
 
-    /// Is the name bound by any `use` leaf of this compilation? The
-    /// binding gate for used exports (the prelude is used, never
-    /// ambient).
-    pub(crate) fn used(&self, id: IdentId) -> bool {
-        self.uses
+    /// Is the name bound by any import leaf of this compilation? The
+    /// binding gate for imported exports (the prelude is imported,
+    /// never ambient).
+    pub(crate) fn imported(&self, id: IdentId) -> bool {
+        self.imported
             .source_leaves()
             .any(|b| b.name(self.files()).ident == id)
     }
 
-    /// Does a `use` ITEM name this head? A qualified head spelling one
-    /// of these is the cross-package spelling the position grammar
-    /// refuses, and the diagnostic names the use fix.
-    pub(crate) fn used_pkg_head(&self, id: IdentId) -> bool {
-        self.uses.head_ids().any(|h| h == id)
+    /// The S7 refusal: the name at a path head spells a PACKAGE (a
+    /// manifest dep, or the reserved `builtin`) — packages are
+    /// imported, never spelled as heads. `Some(msg)` names the fix;
+    /// `None` = an ordinary name (the caller's ladder carries on).
+    pub(crate) fn pkg_head_refusal(&self, in_: ModuleId, head: rut_ast::Name) -> Option<String> {
+        let spelling = self.spelling(in_, head);
+        let is_pkg = spelling == sym::ENGINE_PKG
+            || self.pkg.manifest.deps.contains_key(spelling)
+            || self.pkg.manifest.dev_deps.contains_key(spelling);
+        is_pkg.then(|| {
+            format!(
+                "`{spelling}` is a package — import it first: `import * as {spelling} from \"{spelling}\"`"
+            )
+        })
     }
 
     /// The loaded deps' value-lane export names — the terminal-miss
-    /// hint's input: a name in here that no `use` bound in this file
-    /// spells the exact fix ("no `use` statement names it") instead of
+    /// hint's input: a name in here that no import of this compilation
+    /// bound spells the exact fix ("no `import` names it") instead of
     /// a plain unknown-name.
     pub(crate) fn dep_exports(&self) -> impl Iterator<Item = IdentId> + '_ {
         self.deps.iter().flat_map(|dep| {
@@ -423,30 +426,26 @@ impl<'a> PkgScope<'a> {
 
     /// What does `id` denote in module `in_`? Levels 1–4 in order —
     /// the precedence IS the order of the levels, never the order of
-    /// arms in a resolver. Level 1: the file's `use` bindings (an
-    /// own-package binding, a used const or fn; the ambient layer is
-    /// the fallback, the per-file binding law). Level 2: the package's
-    /// own declarations (its module consts, its fns, its types). The
-    /// `Binding` carries the declaration's node or row, never its
-    /// type — the types map structure to identity, [`Types`]' job.
+    /// arms in a resolver. Level 1: the file's import bindings (an
+    /// own-package binding, an imported const or function). Level 2:
+    /// the package's own declarations (its module consts, its
+    /// functions, its types). The `Binding` carries the declaration's
+    /// node or row, never its type — the types map structure to
+    /// identity, [`Types`]' job.
     pub(crate) fn lookup(&self, in_: ModuleId, id: IdentId) -> Option<Binding> {
-        // level 1 — the use bindings, per file
-        if let Some(target) = self.own_use_target(in_, id) {
+        // level 1 — the import bindings, per file
+        if let Some(target) = self.own_import_target(in_, id) {
             if let Some(row) = self.const_in(target, id) {
                 return Some(Binding::Const(target, row));
             }
         }
-        for site in [Site::Module(in_), Site::Ambient] {
-            if let Some((ty, bits)) = self.foreign_consts.get(&(site, id)) {
-                return Some(Binding::ConstVal(*ty, *bits));
-            }
+        if let Some((ty, bits)) = self.foreign_consts.get(&(Site::Module(in_), id)) {
+            return Some(Binding::ConstVal(*ty, *bits));
         }
-        for site in [Site::Module(in_), Site::Ambient] {
-            if let Some(f) = self.foreign_fns.get(&(site, id)) {
-                return Some(Binding::ForeignFn(f.clone()));
-            }
+        if let Some(f) = self.foreign_fns.get(&(Site::Module(in_), id)) {
+            return Some(Binding::ForeignFn(f.clone()));
         }
-        if let Some(target) = self.own_use_target(in_, id) {
+        if let Some(target) = self.own_import_target(in_, id) {
             if let Some(node) = self.fn_in(target, id) {
                 return Some(Binding::Fn(node));
             }
@@ -468,7 +467,7 @@ impl<'a> PkgScope<'a> {
     /// The terminal miss's hints, spelled once — the ladder's four
     /// rungs in one door: the `__builtin_*` namespace law, the
     /// import-gated prelude name, another file's `use`, and the
-    /// loaded-dep export no `use` of this compilation bound. `None` =
+    /// loaded-dep export no `import` of this compilation bound. `None` =
     /// genuinely unknown (the caller keeps its plain unknown-name).
     /// `in_` is the module the miss is reported in — the name was
     /// read there, and the hints name ITS fixes.
@@ -505,33 +504,39 @@ impl<'a> PkgScope<'a> {
         self.modules().vis_crosses(from, def_mod, vis)
     }
 
-    /// The qualified-head walk: `name` must be a `mod` child of the
-    /// module `from` or of one of its ancestors, nearest scope wins.
-    /// Answers the child node. One extra law: the package's OWN pkg name
-    /// names the root module (the only spelling that reaches the root's
-    /// decls from a child — `pkg::helper` from `pkg/grid`). The shared
-    /// law [`ModuleTree::head`] is the one home; this reads the
-    /// package's tree and spec into it. `name`'s span indexes `from`'s file.
-    pub(crate) fn resolve_mod_head(&self, from: ModuleId, name: rut_ast::Name) -> Option<ModuleId> {
-        self.modules().head(from, self.spelling(from, name))
+    /// The namespace-head walk: `name` must be an own-package
+    /// NAMESPACE this file imported (`import * as ns from "./y"` — a
+    /// namespace leaf of the import index). Answers the namespace's
+    /// module. `None` = the head names no own namespace (the caller's
+    /// ladder carries on — the dep-namespace lane, then the misses).
+    pub(crate) fn resolve_ns_head(&self, from: ModuleId, name: rut_ast::Name) -> Option<ModuleId> {
+        self.import_index()
+            .own_namespace_target(self.files(), from, name.ident)
     }
 
-    /// Walk a qualified path's INTERIOR segments as child mods: each
-    /// must be a `mod` child of the module the previous segment
-    /// resolved to. Answers the final module; `Err` names the first
-    /// segment that is not a module there, with the node walked so far.
-    /// The shared law [`ModuleTree::walk`] is the one home; this reads
-    /// the package's tree into it and maps the failing index back to its
-    /// identifier. `in_` is the file the segment names were written in.
-    pub(crate) fn walk_mod_path(
+    /// Walk a qualified path's INTERIOR segments as namespace re-export
+    /// children: each must be a namespace the previous module
+    /// re-exports ([`ModuleTree::namespace_child`]), visible from the
+    /// importing file under the crossing predicate. Answers the final
+    /// module; `Err` names the first segment that is not a namespace
+    /// there, with the node walked so far. `in_` is the file the
+    /// segment names were written in.
+    pub(crate) fn walk_ns_path(
         &self,
         in_: ModuleId,
         start: ModuleId,
         segs: &[PathSeg],
     ) -> Result<ModuleId, (rut_ast::Name, ModuleId)> {
-        let segs_txt: Vec<&str> = segs.iter().map(|s| self.spelling(in_, s.name)).collect();
-        self.modules()
-            .walk(start, &segs_txt)
-            .map_err(|(i, cur)| (segs[i].name, cur))
+        let mut cur = start;
+        for seg in segs {
+            match self
+                .modules()
+                .namespace_child(cur, self.spelling(in_, seg.name))
+            {
+                Some((child, vis)) if self.vis_crosses(in_, cur, vis) => cur = child,
+                _ => return Err((seg.name, cur)),
+            }
+        }
+        Ok(cur)
     }
 }

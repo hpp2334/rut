@@ -1,5 +1,5 @@
-//! The `impl` head clause's formatter round trip: `struct Name ..
-//! impl A, B` prints between the head and the body/terminator,
+//! The `implement` head clause's formatter round trip: `struct Name ..
+//! implement A, B` prints between the head and the body/terminator,
 //! comments survive, and re-formatting is idempotent.
 
 use rut_ast::Interner;
@@ -13,16 +13,16 @@ fn fmt(src: &str) -> String {
 fn class_struct_impl_list_round_trips() {
     for (src, head) in [
         (
-            "struct P impl Shape, Serializable {\n    x: f64;\n}\n",
-            "struct P impl Shape, Serializable {",
+            "struct P implement Shape, Serializable {\n    x: f64;\n}\n",
+            "struct P implement Shape, Serializable {",
         ),
         (
-            "struct S impl Marker {\n    x: i32;\n}\n",
-            "struct S impl Marker {",
+            "struct S implement Marker {\n    x: i32;\n}\n",
+            "struct S implement Marker {",
         ),
         (
-            "struct VeryLongClassNameForBreakTesting impl ReallyLongInterfaceNameOne, ReallyLongInterfaceNameTwo, ReallyLongInterfaceNameThree {\n    x: i32;\n}\n",
-            "struct VeryLongClassNameForBreakTesting impl ReallyLongInterfaceNameOne, ReallyLongInterfaceNameTwo, ReallyLongInterfaceNameThree {",
+            "struct VeryLongClassNameForBreakTesting implement ReallyLongInterfaceNameOne, ReallyLongInterfaceNameTwo, ReallyLongInterfaceNameThree {\n    x: i32;\n}\n",
+            "struct VeryLongClassNameForBreakTesting implement ReallyLongInterfaceNameOne, ReallyLongInterfaceNameTwo, ReallyLongInterfaceNameThree {",
         ),
     ] {
         let out = fmt(src);
@@ -34,15 +34,15 @@ fn class_struct_impl_list_round_trips() {
 
 #[test]
 fn one_field_impl_list_round_trips() {
-    let out = fmt("struct J impl Encode, Decode { inner: i64; }\n");
+    let out = fmt("struct J implement Encode, Decode { inner: i64; }\n");
     assert!(
-        out.contains("struct J impl Encode, Decode {"),
+        out.contains("struct J implement Encode, Decode {"),
         "the clause follows the head: {out:?}"
     );
 
-    let out = fmt("struct W impl Enc { inner: str; pub fn e(self) -> nil { } }\n");
+    let out = fmt("struct W implement Enc { inner: str; public function e(self) -> nil { } }\n");
     assert!(
-        out.contains("struct W impl Enc {"),
+        out.contains("struct W implement Enc {"),
         "the body follows the clause: {out:?}"
     );
     let again = fmt(&out);
@@ -51,7 +51,7 @@ fn one_field_impl_list_round_trips() {
 
 #[test]
 fn impl_list_comments_survive() {
-    let src = "struct P impl // the contract\n    Shape /* marker */, Enc {\n    x: i32;\n}\n";
+    let src = "struct P implement // the contract\n    Shape /* marker */, Enc {\n    x: i32;\n}\n";
     let out = fmt(src);
     assert!(
         out.contains("the contract"),
@@ -64,7 +64,7 @@ fn impl_list_comments_survive() {
     assert!(out.contains("Shape") && out.contains("Enc"), "{out:?}");
     assert!(
         !out.contains("impl\n\n"),
-        "no blank line between `impl` and its first comment: {out:?}"
+        "no blank line between `implement` and its first comment: {out:?}"
     );
     // the second pass is a no-op — comments never settle into new layout
     let again = fmt(&out);
@@ -77,9 +77,9 @@ fn impl_clause_trailing_line_comments_reparse() {
     // the body — must print text that parses clean
     // and is a fixed point
     for src in [
-        "struct P impl A, // c\n    B { x: i32; }\n",
-        "struct P impl A // c\n    , B { x: i32; }\n",
-        "struct P impl X // c\n{ x: i32; }\n",
+        "struct P implement A, // c\n    B { x: i32; }\n",
+        "struct P implement A // c\n    , B { x: i32; }\n",
+        "struct P implement X // c\n{ x: i32; }\n",
     ] {
         let out = fmt(src);
         rut_ast::parser::parse(out.clone(), &mut Interner::new()).unwrap_or_else(|d| {
@@ -101,17 +101,17 @@ fn impl_clause_comments_keep_their_source_position() {
     // where it was written instead of jumping before an earlier token
     for (src, after, before) in [
         (
-            "struct P impl X, Y { x: i32; } // after\n",
+            "struct P implement X, Y { x: i32; } // after\n",
             "} // after",
             "X, // after",
         ),
         (
-            "struct P impl X, Y // c\n{ x: i32; }\n",
+            "struct P implement X, Y // c\n{ x: i32; }\n",
             "Y // c",
             "X, // c",
         ),
         (
-            "struct P impl X { x: i32; } /* after */\n",
+            "struct P implement X { x: i32; } /* after */\n",
             "} /* after */",
             "{ /* after */",
         ),
@@ -139,18 +139,18 @@ fn impl_clause_comments_keep_their_source_position() {
 #[test]
 fn impl_list_is_idempotent() {
     for src in [
-        "struct A impl X, Y, Z { }\nstruct B impl Q { n: i32; }\n",
-        "struct C impl pulse::Flow<E> { e: E; }\n",
-        "struct VeryLongClassNameForBreakTesting impl ReallyLongInterfaceNameOne, ReallyLongInterfaceNameTwo, ReallyLongInterfaceNameThree {\n    x: i32;\n}\n",
-        "struct P impl // the contract\n    Shape /* marker */, Enc {\n    x: i32;\n}\n",
-        "struct J impl ReallyLongInterfaceNameOne, ReallyLongInterfaceNameTwo, ReallyLongInterfaceNameThree { inner: i64; }\n",
+        "struct A implement X, Y, Z { }\nstruct B implement Q { n: i32; }\n",
+        "struct C implement pulse::Flow<E> { e: E; }\n",
+        "struct VeryLongClassNameForBreakTesting implement ReallyLongInterfaceNameOne, ReallyLongInterfaceNameTwo, ReallyLongInterfaceNameThree {\n    x: i32;\n}\n",
+        "struct P implement // the contract\n    Shape /* marker */, Enc {\n    x: i32;\n}\n",
+        "struct J implement ReallyLongInterfaceNameOne, ReallyLongInterfaceNameTwo, ReallyLongInterfaceNameThree { inner: i64; }\n",
     ] {
         let once = fmt(src);
         let twice = fmt(&once);
         assert_eq!(once, twice, "{src}: idempotent\nfirst:\n{once}\nsecond:\n{twice}");
         if src.contains("VeryLongClassNameForBreakTesting") || src.contains("struct J") {
             assert!(
-                once.lines().next().unwrap_or("").contains("impl ReallyLongInterfaceNameOne"),
+                once.lines().next().unwrap_or("").contains("implement ReallyLongInterfaceNameOne"),
                 "a long clause stays flat: {once:?}"
             );
         }

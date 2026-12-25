@@ -44,7 +44,7 @@ use rut_vm::Trap;
 #[path = "../src/world.rs"]
 mod world;
 
-const SRC: &str = include_str!("../src/mod.rut");
+const SRC: &str = include_str!("../src/index.rut");
 const TREE_JSON: &str = include_str!("fixtures/tree.json");
 const BOUNDARY_JSON: &str = include_str!("fixtures/tree-boundaries.json");
 const TEXT_BODY: &[u8] = include_bytes!("fixtures/text.txt");
@@ -154,7 +154,7 @@ fn compile_brain(src: &str, extra_hosts: Vec<rut_vm::HostPkg>) -> rut_driver::Co
 
 /// Boot the brain over the fixture lane. Mounts what the embedder
 /// mounts (the ONE world's declared rows + the brain's libs + the
-/// example's own host rows), runs the peer gate, compiles `mod.rut`
+/// example's own host rows), runs the peer gate, compiles `index.rut`
 /// (the brain), verifies, binds the one world's body set
 /// (`world::host_pkgs` — the fixture lane passed in as the http
 /// member) + the rgh_host rows over the sinks (exit RECORDS — the
@@ -812,11 +812,11 @@ fn rate_limit_and_other_statuses_map() {
 /// then stream (the mint degrades to a dead reader), stream then body
 /// (the drain degrades to empty) — through the SAME fixture lane.
 const ONESHOT_SRC: &str = r#"
-use http::HttpClient;
-use futures::launch_future;
-use rgh_host::{ out };
+import { HttpClient } from "http";
+import { launch_future } from "futures";
+import { out } from "rgh_host";
 
-async fn body_first(url: str) -> nil {
+async function body_first(url: str) -> nil {
     let client = HttpClient::new();
     let (resp, err) = await client.get(url).build().send();
     if (err != nil) {
@@ -835,7 +835,7 @@ async fn body_first(url: str) -> nil {
     }
 }
 
-async fn stream_first(url: str) -> nil {
+async function stream_first(url: str) -> nil {
     let client = HttpClient::new();
     let (resp, err) = await client.get(url).build().send();
     if (err != nil) {
@@ -855,7 +855,7 @@ async fn stream_first(url: str) -> nil {
     out(f"late-body={b.len()}");
 }
 
-offer fn boot_oneshot(url: str) -> nil {
+offer function boot_oneshot(url: str) -> nil {
     launch_future(body_first(url));
     launch_future(stream_first(url));
 }

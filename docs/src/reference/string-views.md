@@ -9,9 +9,9 @@ observes mutation.
 ## Surface
 
 ```rut
-use ink::{ Logger };
+import { Logger } from "ink";
 
-offer fn main() {
+offer function main() {
     let log = Logger::new("t");
     let s = "hello world";
     let w = s.slice(6, 11);        // "world" — no copy
@@ -38,10 +38,10 @@ world
   one (the append fast path, the host crossing).
 
 ```rut
-use builtin::{ encode_utf8 };
-use ink::{ Logger };
+import { encode_utf8 } from "builtin";
+import { Logger } from "ink";
 
-offer fn main() {
+offer function main() {
     let log = Logger::new("t");
     let accented = "héllo!";
     log.info(f"{accented.len()} {encode_utf8(accented).len()} {accented.slice(1, 2)}");
@@ -123,9 +123,9 @@ a plain `[T]`.
 shares its block and never copies.
 
 ```rut
-use ink::{ Logger };
+import { Logger } from "ink";
 
-offer fn main() {
+offer function main() {
     let log = Logger::new("t");
     let v: [i32] = [1, 2, 3, 4];
     let w = v.slice(1, 3);         // [2, 3] — shares v's block

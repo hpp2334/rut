@@ -15,8 +15,8 @@ fn sync_equals_a_cold_parse() {
     // document (the edit ≡ cold law, observable at the envelope)
     let mut edited = S::boot();
     let mut cold = S::boot();
-    let v1 = "fn area(w: i32, h: i32) -> i32 {\n    w * h\n}\n\nfn main() -> nil {\n    let x = area(2, 3);\n    print(x);\n}\n";
-    let v2 = "fn area(w: i32, h: i32) -> i32 {\n    w * h\n}\n\nfn main() -> nil {\n    let x = area(20, 30);\n    print(x);\n}\n";
+    let v1 = "function area(w: i32, h: i32) -> i32 {\n    w * h\n}\n\nfunction main() -> nil {\n    let x = area(2, 3);\n    print(x);\n}\n";
+    let v2 = "function area(w: i32, h: i32) -> i32 {\n    w * h\n}\n\nfunction main() -> nil {\n    let x = area(20, 30);\n    print(x);\n}\n";
     let uri = "file:///t/sync.rut";
     edited.analyze(uri, v1);
     let after = edited.analyze(uri, v2);
@@ -88,8 +88,11 @@ fn an_open_walked_child_resolves_its_dep_names() {
     use std::rc::Rc;
     let mut io = MemIo::default();
     io.put("/ws/hh/rut.jsonc", "{\n  \"name\": \"hh\"\n}\n");
-    io.put("/ws/hh/src/mod.rut", "pub mod tool;\n");
-    let child = "pub host fn helper() -> i32;\n";
+    io.put(
+        "/ws/hh/src/index.rut",
+        "export * as tool from \"./tool\";\n",
+    );
+    let child = "export host function helper() -> i32;\n";
     io.put("/ws/hh/src/tool.rut", child);
     let io = Rc::new(io);
     let mut s = S::with_io(&io);
@@ -111,8 +114,8 @@ fn an_edit_repair_keeps_the_tree_whole() {
     // cold parse's shape)
     let mut s = S::boot();
     let uri = "file:///t/repair.rut";
-    let v1 = "fn go() -> i32 {\n    let c = 1;\n    return c;\n}\n";
-    let broken = "fn go() -> i32 {\n    let c = ;\n    return c;\n}\n";
+    let v1 = "function go() -> i32 {\n    let c = 1;\n    return c;\n}\n";
+    let broken = "function go() -> i32 {\n    let c = ;\n    return c;\n}\n";
     s.analyze(uri, v1);
     let a = s.analyze(uri, broken);
     assert!(

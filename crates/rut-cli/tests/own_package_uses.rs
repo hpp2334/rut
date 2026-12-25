@@ -1,7 +1,7 @@
 //! The todolist shape through the binary: `use imp::{ .. };` beside
 //! `mod imp;` in the root — the own-package import lane — runs end to
 //! end and packs (the source-zip build lane). Both child spellings ride:
-//! the directory form (`imp/mod.rut`) and the single-file form
+//! the directory form (`imp/index.rut`) and the single-file form
 //! (`imp.rut`); `pub` members only (import is no visibility bypass).
 
 use std::path::Path;
@@ -36,19 +36,19 @@ fn todolist(tag: &str) -> rut_testkit::Scratch {
     write(&dir, "rut.jsonc", r#"{"name": "todolist"}"#);
     write(
         &dir,
-        "src/mod.rut",
-        r#"use imp::{ TodoList, Task };
+        "src/index.rut",
+        r#"import { TodoList, Task } from "@/imp";
+import * as imp from "@/imp";
 
-mod imp;
 
-fn boot() -> TodoList {
+function boot() -> TodoList {
     let list = TodoList { count: 0, last: Task { id: 0, title: "none", done: false } };
     list.add("first");
     list.add("second");
     return list;
 }
 
-offer fn main() {
+offer function main() {
     let list = boot();
     let t: Task = list.last;
     let _ = t.id;
@@ -57,18 +57,18 @@ offer fn main() {
     );
     write(
         &dir,
-        "src/imp/mod.rut",
-        r#"pub struct Task {
-    pub id: i64;
-    pub title: str;
-    pub done: bool;
+        "src/imp/index.rut",
+        r#"export struct Task {
+    public id: i64;
+    public title: str;
+    public done: bool;
 }
 
-pub struct TodoList {
-    pub count: i64;
-    pub last: Task;
+export struct TodoList {
+    public count: i64;
+    public last: Task;
 
-    pub fn add(self, title: str) {
+    public function add(self, title: str) {
         self.count += 1;
         self.last = Task { id: self.count, title: title, done: false };
     }
@@ -127,12 +127,15 @@ fn a_private_own_member_refuses_at_the_use_line() {
     let dir = root.join("todolist");
     write(
         &dir,
-        "src/mod.rut",
-        "use imp::{ Task };\n\
-         mod imp;\n\
-         offer fn main() {}\n",
+        "src/index.rut",
+        "import { Task } from \"@/imp\";\nimport * as imp from \"@/imp\";\n\n\
+         offer function main() {}\n",
     );
-    write(&dir, "src/imp/mod.rut", "struct Task { pub id: i64; }\n");
+    write(
+        &dir,
+        "src/imp/index.rut",
+        "struct Task { public id: i64; }\n",
+    );
     let out = rut_cmd(&home)
         .args(["run", dir.to_str().unwrap()])
         .output()
@@ -140,9 +143,7 @@ fn a_private_own_member_refuses_at_the_use_line() {
     assert_eq!(out.status.code(), Some(1));
     let stderr = String::from_utf8_lossy(&out.stderr);
     assert!(
-        stderr.contains(
-            "`Task` is not visible from `mod.rut` — mark it `pub` (or `pub(pkg)`) in `imp/mod.rut`"
-        ),
+        stderr.contains("`Task` is not exported by `imp/index.rut` — mark it `export(pkg)` there"),
         "{stderr}"
     );
     // the refusal message carries the whole law (the declaring file
@@ -162,12 +163,11 @@ fn the_single_file_private_refusal_spells_the_file() {
     write(&dir, "rut.jsonc", r#"{"name": "todolist"}"#);
     write(
         &dir,
-        "src/mod.rut",
-        "use imp::{ Task };\n\
-         mod imp;\n\
-         offer fn main() {}\n",
+        "src/index.rut",
+        "import { Task } from \"@/imp\";\nimport * as imp from \"@/imp\";\n\n\
+         offer function main() {}\n",
     );
-    write(&dir, "src/imp.rut", "struct Task { pub id: i64; }\n");
+    write(&dir, "src/imp.rut", "struct Task { public id: i64; }\n");
     let out = rut_cmd(&home)
         .args(["run", dir.to_str().unwrap()])
         .output()
@@ -175,9 +175,7 @@ fn the_single_file_private_refusal_spells_the_file() {
     assert_eq!(out.status.code(), Some(1));
     let stderr = String::from_utf8_lossy(&out.stderr);
     assert!(
-        stderr.contains(
-            "`Task` is not visible from `mod.rut` — mark it `pub` (or `pub(pkg)`) in `imp.rut`"
-        ),
+        stderr.contains("`Task` is not exported by `imp.rut` — mark it `export(pkg)` there"),
         "{stderr}"
     );
 }
@@ -193,12 +191,12 @@ fn the_single_file_module_shape_runs() {
     write(&dir, "rut.jsonc", r#"{"name": "todolist"}"#);
     write(
         &dir,
-        "src/mod.rut",
-        r#"use imp::{ Task };
+        "src/index.rut",
+        r#"import { Task } from "@/imp";
+import * as imp from "@/imp";
 
-mod imp;
 
-offer fn main() {
+offer function main() {
     let t = Task { id: 1, title: "first", done: false };
     let _ = t.id;
 }
@@ -207,10 +205,10 @@ offer fn main() {
     write(
         &dir,
         "src/imp.rut",
-        r#"pub struct Task {
-    pub id: i64;
-    pub title: str;
-    pub done: bool;
+        r#"export struct Task {
+    public id: i64;
+    public title: str;
+    public done: bool;
 }
 "#,
     );
@@ -227,26 +225,30 @@ offer fn main() {
 
 #[test]
 fn both_child_spellings_are_the_loud_stray_file() {
-    // `imp/mod.rut` AND `imp.rut` — the mount records the doubled
+    // `imp/index.rut` AND `imp.rut` — the mount records the doubled
     // spelling (the mid-edit ambiguity row) and the pack's stray-file
     // gate refuses the undeclared `imp.rut`, naming it
     let home = rut_testkit::Scratch::new("cli-own-uses-home");
     let root = scratch("ambiguous");
     let dir = root.join("todolist");
     write(&dir, "rut.jsonc", r#"{"name": "todolist"}"#);
-    write(&dir, "src/mod.rut", "mod imp;\noffer fn main() {}\n");
+    write(&dir, "src/index.rut", "\noffer function main() {}\n");
     write(
         &dir,
-        "src/imp/mod.rut",
-        "pub fn one() -> i64 { return 1; }\n",
+        "src/imp/index.rut",
+        "export function one() -> i64 { return 1; }\n",
     );
-    write(&dir, "src/imp.rut", "pub fn two() -> i64 { return 2; }\n");
+    write(
+        &dir,
+        "src/imp.rut",
+        "export function two() -> i64 { return 2; }\n",
+    );
     let out = rut_cmd(&home)
         .args(["run", dir.to_str().unwrap()])
         .output()
         .expect("run rut run <dir>");
     assert!(!out.status.success(), "the doubled mount refuses");
     let stderr = String::from_utf8_lossy(&out.stderr);
-    assert!(stderr.contains("nothing declares this module"), "{stderr}");
+    assert!(stderr.contains("nothing imports this module"), "{stderr}");
     assert!(stderr.contains("src/imp.rut"), "{stderr}");
 }

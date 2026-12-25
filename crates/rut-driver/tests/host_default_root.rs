@@ -1,6 +1,6 @@
-//! The ONE root: every package's root is `src/mod.rut` — there is no
+//! The ONE root: every package's root is `src/index.rut` — there is no
 //! `entry` key and no second root file, so a package whose `src/`
-//! shell carries no `src/mod.rut` is the loud no-root error naming
+//! shell carries no `src/index.rut` is the loud no-root error naming
 //! that file. The gates:
 //!
 //! - the no-root refusal through the load lane (the directory walk);
@@ -33,12 +33,12 @@ fn scratch(tag: &str) -> rut_testkit::Scratch {
 #[test]
 fn a_package_with_no_root_module_is_the_loud_no_root_error() {
     // the manifest alone is not a package: the walk probes
-    // `src/mod.rut` and refuses naming that file
+    // `src/index.rut` and refuses naming that file
     let neither_base = scratch("neither");
     let dir = make_pkg(&neither_base, &[("rut.jsonc", r#"{"name": "h"}"#)]);
     let err = load_path(&dir, &empty()).unwrap_err().to_string();
     assert!(err.contains("no entry"), "{err}");
-    assert!(err.contains("src/mod.rut"), "{err}");
+    assert!(err.contains("src/index.rut"), "{err}");
 
     // the pack lane mirrors the discovery and refuses the same dir —
     // the source pack walks the closure before staging
@@ -46,13 +46,13 @@ fn a_package_with_no_root_module_is_the_loud_no_root_error() {
     let dir = make_pkg(&neither_pack_base, &[("rut.jsonc", r#"{"name": "h"}"#)]);
     let err = pack_zip(&dir, &empty()).unwrap_err().to_string();
     assert!(err.contains("no entry"), "{err}");
-    assert!(err.contains("src/mod.rut"), "{err}");
+    assert!(err.contains("src/index.rut"), "{err}");
 }
 
 #[test]
 fn a_stale_decl_root_is_an_undeclared_file_the_pack_names() {
     // a stale `mod.d.rut` is an ordinary file the loader never reads:
-    // the walk refuses on the missing `src/mod.rut`, and a stale
+    // the walk refuses on the missing `src/index.rut`, and a stale
     // `src/x.d.rut` beside a real tree refuses at the pack's
     // undeclared-file gate (nothing declares it)
     let stale_base = scratch("stale");
@@ -60,11 +60,14 @@ fn a_stale_decl_root_is_an_undeclared_file_the_pack_names() {
         &stale_base,
         &[
             ("rut.jsonc", r#"{"name": "s"}"#),
-            ("src/mod.rut", "pub fn f() -> i64 { return 1; }\n"),
-            ("src/x.d.rut", "pub host fn g();\n"),
+            (
+                "src/index.rut",
+                "export function f() -> i64 { return 1; }\n",
+            ),
+            ("src/x.d.rut", "export host function g();\n"),
         ],
     );
     let err = pack_zip(&dir, &empty()).unwrap_err().to_string();
-    assert!(err.contains("nothing declares this module"), "{err}");
+    assert!(err.contains("nothing imports this module"), "{err}");
     assert!(err.contains("src/x.d.rut"), "{err}");
 }

@@ -1,0 +1,30 @@
+// builtin/index.rut — the prelude package's module tree and root
+// re-exports. The primitives are the ambient vocabulary (declared in
+// `primitives`); every other name crosses through `import { .. } from "builtin"`.
+
+export * as primitives from "./primitives";
+export * as stacktrace from "./stacktrace";
+export * as weak from "./weak";
+export * as future from "./future";
+export * as disposal from "./disposal";
+export * as codec from "./codec";
+// The math constants are import-gated (`import { math } from "builtin"`)
+// or qualified (`math::PI`) — the namespace row is the spelling; no
+// root re-export.
+export * as math from "./math";
+// The static type question's home is ungated (identity comparison
+// answers at compile time, no table read): the root re-export is the
+// shortest spelling.
+export * as ty from "./ty";
+// The reflection surface is the manifest-declared gate (`builtin:
+// { reflect: true }`): the namespace row IS the gated spelling — every
+// door goes through `reflect::..` after `import { reflect } from
+// "builtin"`, no root re-export stands beside the gate.
+export * as reflect from "./reflect";
+
+export { StackTrace } from "@/stacktrace";
+export { Weak } from "@/weak";
+export { Future } from "@/future";
+export { DisposalContext } from "@/disposal";
+export { panic, encode_utf8, decode_utf8, decode_utf8_lossy, NAN } from "@/codec";
+export { is_same_type } from "@/ty";

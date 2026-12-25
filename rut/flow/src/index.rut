@@ -1,0 +1,260 @@
+// flow/src/index.rut — the push pipeline: `Flow<E>` is a chainable wrapper
+// over THE push contract. Rut's iteration is push-style, one schema:
+// the builtin sequences (`[T]`, `map`, `str`, `bytes`) are the
+// `for..of` targets, and a user type drives its own iteration through
+// its members — a Flow IS the drive wrapped in adapters — every stage
+// wraps `drive` in one new closure
+// (a closure per STAGE, never per element). Pipelines are the clarity
+// tier: the fused builtin loops stay the perf tier.
+//
+// The base follows BOTH laws: the one-sequence law makes `[T]` the only
+// sequence (`ArrFlow` is both the array entry and the array sink), and
+// the map law makes the keyed table the `map<K, V>` primitive — a set
+// is `map<T, nil>`, so there is NO set wrapper (`SetFlow` retired with
+// the nmapset experiment) and no container dependency: the entry
+// adapters for `[T]`, `str`, `bytes` compile over nothing but the push
+// contract.
+
+// The entry interface: a source becomes a pipeline. A type satisfies
+// it STRUCTURALLY — by having `into_flow` in its own body —
+// so `Flow` itself carries the identity member, and the builtin
+// targets (which can carry no members) enter through the declared
+// wrappers — conformance is DECLARED: each adapter names `IntoFlow`
+// on its own head. Generic
+// `X requires IntoFlow<E>` code accepts chains and adapters alike.
+export interface IntoFlow<E> {
+    function into_flow(self) -> Flow<E>;
+}
+
+// The sink interface: a pipeline materializes into the implementing
+// type — the member is a no-self static (`function from_flow(it: Flow<E>)
+// -> Self`), and the adapters are the only shapes that can carry it
+// (the sink targets are foreign structs). The call site spells it:
+// `ArrFlow<T>::from_flow(pipe)`, `collected()` unwraps — wrappers are
+// explicit manufacture; nothing is auto-inserted.
+export interface FromFlow<E> {
+    function from_flow(it: Flow<E>) -> Self;
+}
+
+// The pipeline struct: one field, the drive. A `Flow` is as reusable as
+// its source allows — stateful stages (`take`, `skip`) hold their
+// counter in a record the drive closure mutates, so a drained stage
+// stays drained (one drive per chain end).
+export struct Flow<E> implement IntoFlow<E> {
+    drive: function(function(E) -> bool) -> nil;
+
+    // Wrap a raw push function: the escape hatch for hand-written sources.
+    public function new(d: function(function(E) -> bool) -> nil) -> Self {
+        return Flow { drive: d };
+    }
+
+    // Keep the elements the predicate admits.
+    public function filter(self, p: function(E) -> bool) -> Self {
+        return
+            Flow::new(
+                function (emit: function(E) -> bool) -> nil {
+                    (self.drive)(
+                        function (x: E) -> bool {
+                            if (p(x)) {
+                                return emit(x);
+                            }
+                            return true;
+                        },
+                    );
+                },
+            );
+    }
+
+    // The first `n` elements — then stop the source (`emit` answering
+    // `false` is the push contract's stop). The counter is a one-field
+    // record mutated through the captured handle: a primitive counter
+    // would copy per emit call and never move.
+    public function take(self, n: i32) -> Self {
+        let st: TakeState = TakeState { n: n };
+        return
+            Flow::new(
+                function (emit: function(E) -> bool) -> nil {
+                    (self.drive)(
+                        function (x: E) -> bool {
+                            if (st.n <= 0) {
+                                return false;
+                            }
+                            st.n -= 1;
+                            return emit(x);
+                        },
+                    );
+                },
+            );
+    }
+
+    // Drop the first `n` elements; pass the rest through.
+    public function skip(self, n: i32) -> Self {
+        let st: TakeState = TakeState { n: n };
+        return
+            Flow::new(
+                function (emit: function(E) -> bool) -> nil {
+                    (self.drive)(
+                        function (x: E) -> bool {
+                            if (st.n > 0) {
+                                st.n -= 1;
+                                return true;
+                            }
+                            return emit(x);
+                        },
+                    );
+                },
+            );
+    }
+
+    // Run the source for its side effects.
+    public function for_each(self, f: function(E) -> nil) -> nil {
+        (self.drive)(function (x: E) -> bool { f(x); return true; });
+    }
+
+    // Count the elements: one drive, no per-element cost beyond the call.
+    public function count(self) -> i32 {
+        let total: CountState = CountState { n: 0 };
+        (self.drive)(function (x: E) -> bool { total.n += 1; return true; });
+        return total.n;
+    }
+
+    // Left fold: `f(acc, x)` across one drive, the accumulator seeded.
+    public function fold<R>(self, init: R, f: function(R, E) -> R) -> R {
+        let st: FoldState<R> = FoldState { acc: init };
+        (self.drive)(function (x: E) -> bool { st.acc = f(st.acc, x); return true; });
+        return st.acc;
+    }
+
+    // Pair each element with its zero-based index.
+    public function enumerate(self) -> Flow<(i32, E)> {
+        let st: CountState = CountState { n: 0 };
+        return
+            Flow::new(
+                function (emit: function((i32, E)) -> bool) -> nil {
+                    (self.drive)(
+                        function (x: E) -> bool {
+                            let pair: (i32, E) = (st.n, x);
+                            st.n += 1;
+                            return emit(pair);
+                        },
+                    );
+                },
+            );
+    }
+
+    // Transform each element — introduces a NEW type variable, so the
+    // call either annotates its lambda or spells the type argument
+    // (`.map<i32>(..)`); a function path infers too.
+    public function map<R>(self, f: function(E) -> R) -> Flow<R> {
+        return
+            Flow::new(
+                function (emit: function(R) -> bool) -> nil {
+                    (self.drive)(function (x: E) -> bool { return emit(f(x)); });
+                },
+            );
+    }
+
+    public function iterate(self, emit: function(E) -> bool) {
+        (self.drive)(emit);
+    }
+
+    public function into_flow(self) -> Flow<E> {
+        return self;
+    }
+}
+
+// take/skip's one-field counters — records, so the drive closure's
+// mutations land in shared storage (the capture law: primitives copy,
+// records share their cell).
+struct TakeState {
+    n: i32;
+}
+struct CountState {
+    n: i32;
+}
+struct FoldState<A> {
+    acc: A;
+}
+
+// A Flow drives through its own `iterate` member (or any sink —
+// `for_each`, `fold`, `ArrFlow::from_flow`): the member is `public` so
+// every consumer's loops (and the flow sinks) drive it. The element
+// type E is the emit parameter's own.
+
+// ---- the satisfaction rows ----
+
+// The identity member: a chain re-enters as a source, so generic
+// `X requires IntoFlow<E>` code accepts pipelines unchanged. `Flow`'s
+// own body carries it — the one registration-free row.
+
+// The builtin structural targets carry no members (primitives and
+// composites never satisfy anything), so they enter through the
+// spelled adapters — one-field structs whose bodies carry
+// `into_flow`.
+
+// The builtin array: the ENTRY AND the SINK. A fused loop over the
+// shared handle, the emit's `false` stopping the walk; `from_flow`
+// materializes the pipeline into a fresh `[T]` and wraps it,
+// `collected` unwraps.
+export struct ArrFlow<T> implement IntoFlow<T>, FromFlow<T> {
+    inner: [T];
+
+    public function into_flow(self) -> Flow<T> {
+        return
+            Flow::new(
+                function (emit: function(T) -> bool) -> nil {
+                    for (let x of self.inner) {
+                        if (!emit(x)) {
+                            return;
+                        }
+                    }
+                },
+            );
+    }
+
+    // the sink (the FromFlow member): the EXPLICIT pipeline — the call
+    // site manufactures the wrapper (`ArrFlow<T>::from_flow(it)`).
+    public function from_flow(it: Flow<T>) -> Self {
+        let out: [T] = [];
+        it.iterate(function (x: T) -> bool { out.push(x); return true; });
+        return Self { inner: out };
+    }
+
+    public function collected(self) -> [T] {
+        return self.inner;
+    }
+}
+
+export struct StrFlow implement IntoFlow<str> {
+    inner: str;
+
+    public function into_flow(self) -> Flow<str> {
+        return
+            Flow::new(
+                function (emit: function(str) -> bool) -> nil {
+                    for (let c of self.inner) {
+                        if (!emit(c)) {
+                            return;
+                        }
+                    }
+                },
+            );
+    }
+}
+
+export struct BytesFlow implement IntoFlow<u8> {
+    inner: bytes;
+
+    public function into_flow(self) -> Flow<u8> {
+        return
+            Flow::new(
+                function (emit: function(u8) -> bool) -> nil {
+                    for (let b of self.inner) {
+                        if (!emit(b)) {
+                            return;
+                        }
+                    }
+                },
+            );
+    }
+}

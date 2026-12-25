@@ -1,5 +1,5 @@
 {
-  // 06-github-viewer-cli — the project root: the brain (`mod.rut`) is the
+  // 06-github-viewer-cli — the project root: the brain (`index.rut`) is the
   // entry module, and the dependency closure mixes path rows and one
   // pinned source-zip url row.
   //

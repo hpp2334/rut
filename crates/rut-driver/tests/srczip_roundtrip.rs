@@ -21,10 +21,16 @@ fn stage(entries: &[(&str, &str)]) -> Vec<(String, Vec<u8>)> {
 fn round_trip_and_determinism() {
     let entries = stage(&[
         ("rut.jsonc", "{\"name\": \"app\"}"),
-        ("src/mod.rut", "offer fn main() {}\n"),
-        ("src/util/mod.rut", "pub fn one() -> i64 { return 1; }\n"),
+        ("src/index.rut", "offer function main() {}\n"),
+        (
+            "src/util/index.rut",
+            "export function one() -> i64 { return 1; }\n",
+        ),
         ("deps/gen@e3b0c44298fc1c14/rut.jsonc", "{\"name\": \"gen\"}"),
-        ("deps/gen@e3b0c44298fc1c14/src/mod.rut", "pub fn bag() {}\n"),
+        (
+            "deps/gen@e3b0c44298fc1c14/src/index.rut",
+            "export function bag() {}\n",
+        ),
         ("README.md", "hello\n"),
     ]);
     let a = write_srczip(&entries).unwrap();
@@ -52,25 +58,25 @@ fn deflate_reads_back() {
             .last_modified_time(DateTime::from_date_and_time(1980, 1, 1, 0, 0, 0).unwrap());
         w.start_file("rut.jsonc", opts).unwrap();
         w.write_all(b"{\"name\": \"app\"}").unwrap();
-        w.start_file("src/mod.rut", opts).unwrap();
-        w.write_all(b"offer fn main() {}\n").unwrap();
+        w.start_file("src/index.rut", opts).unwrap();
+        w.write_all(b"offer function main() {}\n").unwrap();
         w.finish().unwrap();
     }
     let parsed = read_srczip(&buf.into_inner()).unwrap();
     assert_eq!(parsed.len(), 2);
-    assert_eq!(parsed[1].0, "src/mod.rut");
+    assert_eq!(parsed[1].0, "src/index.rut");
 }
 
 #[test]
 fn grammar_refusals() {
     let ok = stage(&[
         ("rut.jsonc", "{}"),
-        ("src/mod.rut", "x"),
+        ("src/index.rut", "x"),
         ("deps/u@0123456789abcdef/rut.jsonc", "{}"),
     ]);
     assert!(validate_grammar(&ok).is_ok());
     // rut code beside the manifest — THE refusal
-    let stray = stage(&[("rut.jsonc", "{}"), ("mod.rut", "x")]);
+    let stray = stage(&[("rut.jsonc", "{}"), ("index.rut", "x")]);
     assert!(validate_grammar(&stray).is_err());
     // two manifests: the source-zip root's PLUS a dep's own — legal
     // (each package root carries one; the count law is about the

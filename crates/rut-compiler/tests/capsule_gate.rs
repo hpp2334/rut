@@ -7,7 +7,7 @@
 //! - any source file spells `allow(dead_code)` (nothing is dead, and
 //!   no lint silence hides it — the stage-capsule law);
 //! - a named capsule (`GraphWalk`, `Emitter`, `AsyncMint`,
-//!   `Build`, `UseIndex`, `Code`, `Scope`, `Captures`, `TyEnv`,
+//!   `Build`, `ImportIndex`, `Code`, `Scope`, `Captures`, `TyEnv`,
 //!   `Splice`, `Weave`, `Flow`) gives a field a visibility qualifier —
 //!   a capsule's state is private to its own file; a question gets a
 //!   door, never a field.
@@ -20,7 +20,7 @@ const CAPSULES: [(&str, &str); 17] = [
     ("graph/walk.rs", "GraphWalk"),
     ("graph/program.rs", "ProgramGraph"),
     ("graph/emit.rs", "Emitter"),
-    ("graph/uses.rs", "UseIndex"),
+    ("graph/imports.rs", "ImportIndex"),
     ("pkg/build.rs", "Build"),
     ("pkg/sink.rs", "ProgramBuild"),
     ("pkg/scope.rs", "PkgScope"),

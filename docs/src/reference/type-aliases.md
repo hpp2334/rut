@@ -1,18 +1,18 @@
 # Type aliases and union bounds
 
 `type X = A;` — the transparent alias. `type X = A | B;` — the
-bound-only union. `fn f<T requires A | B>(..)` — the inline
+bound-only union. `function f<T requires A | B>(..)` — the inline
 admission-only bound. All three are compile-time gates: no IR, no
 runtime representation.
 
 ## Type aliases
 
 ```text
-typealias := 'pub'? ('(' vis ')')? 'type' Ident '=' Type ';'
+typealias := 'export'? '(' 'pkg' ')'? 'type' Ident '=' Type ';'
 ```
 
 ```rut
-use ink::{ Logger };
+import { Logger } from "ink";
 
 type Meters = i64;
 type Km = Meters;             // chains expand: Km is Meters is i64
@@ -20,7 +20,7 @@ type Row = [i32];
 
 const trip: Km = 1500;          // Km is Meters is i64 — all one type
 
-offer fn main() {
+offer function main() {
     let log = Logger::new("t");
     let plain: Meters = trip;     // no conversion: the alias IS the target
     log.info(f"{trip} {plain}");
@@ -44,10 +44,10 @@ offer fn main() {
   a transparent name.
 - **One name = one type**: an alias may not share its name with any
   other module-scope binding of the same file — alias, enum, struct,
-  struct, interface, fn, module `const`, `mod` edge, or use leaf (the
+  struct, interface, function, module `const`, or import leaf (the
   one-name law). The check is symmetric: the second spelling errors,
   whichever order they spell, citing the first's kind.
-- Visibility: `pub`, `pub(super)`, `pub(pkg)` parse on
+- Visibility: `export` / `export(pkg)` parse on
   `type` (see [Modules and visibility](modules-and-visibility.md)).
   Like every name, the alias is usable in a consumer only when the
   consumer's `use` names it.
@@ -84,23 +84,23 @@ gparam := Ident ('requires' bound)?
 ```
 
 ```rut
-use ink::{ Logger };
+import { Logger } from "ink";
 
-interface Labeled { fn label(self) -> str; }
-struct Ridge impl Labeled { depth: i32; 
- pub fn label(self) -> str { return "ridge"; } }
+interface Labeled { function label(self) -> str; }
+struct Ridge implement Labeled { depth: i32; 
+ public function label(self) -> str { return "ridge"; } }
 struct Trench { depth: i32; 
- pub fn label(self) -> str { return "trench"; } }
+ public function label(self) -> str { return "trench"; } }
 
 
-fn name<T requires Labeled>(x: T) -> str {
+function name<T requires Labeled>(x: T) -> str {
     let w: Labeled = x;      // the widening compiles BECAUSE the bound holds
     return w.label();
 }
 
-fn kind<T requires Ridge | Trench>(x: T) -> str { return "geo"; }
+function kind<T requires Ridge | Trench>(x: T) -> str { return "geo"; }
 
-offer fn main() {
+offer function main() {
     let log = Logger::new("t");
     log.info(f"{name(Ridge { depth: 3 })} {kind(Trench { depth: 1 })}");
 }
@@ -115,7 +115,7 @@ ridge geo
   union** of those. **Type names only in a union**: an interface member
   inside a union spelling parses but diagnoses at admission — an
   interface bound must stand alone.
-- **Enforcement at every substitution-completing site**: free-fn calls,
+- **Enforcement at every substitution-completing site**: free-function calls,
   direct and instance method instantiation, and method enqueue. A
   failing union instantiation diagnoses with the bound spelled out:
   "`bool` does not satisfy `T` requires `i32 | str` — no matching type
@@ -125,7 +125,7 @@ ridge geo
   interface type fails any bound — only a concrete type whose head
   names the interface admits.
 - **Bounds may reference the item's other generics**:
-  `fn hold<T, U requires [T]>(x: U)` — members resolve under the
+  `function hold<T, U requires [T]>(x: U)` — members resolve under the
   call-site substitution.
 - **Admission-only — except the union's whole-bound contract.** A
   non-union bound grants NO method calls on bare `T`; what it proves is
@@ -145,7 +145,7 @@ ridge geo
 - **Struct generics take bounds; struct/interface/surface generics do not**:
 
   ```rut
-  pub struct Slot<K requires i8 | i16 | i32 | i64 | u8 | u16 | u32 | u64> { .. }
+  export struct Slot<K requires i8 | i16 | i32 | i64 | u8 | u16 | u32 | u64> { .. }
   ```
 
   The bound records on the struct descriptor and admits every

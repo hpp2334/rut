@@ -2,9 +2,9 @@
 
 An interface in rut is a **declared capability**: a list of method
 signatures that a type adopts by *naming the interface on its own
-head* — `struct Point impl Shape { .. }`. The declaration is proved
+head* — `struct Point implement Shape { .. }`. The declaration is proved
 once, at the type, and every boundary reads it: there is no
-re-discovery of a member set at a use site. The body still carries the
+re-discovery of a member set at a call site. The body still carries the
 members; the clause names the contracts.
 
 ## The philosophy
@@ -39,7 +39,7 @@ And the corollaries that keep the model honest:
 - **One job per mechanism.** The declared pair admits; the itable
   dispatches; the marker designates. No mechanism does two jobs.
 - **No mechanism may make a type's capability depend on imports.** A
-  type's members and its `impl` list are where the type is declared;
+  type's members and its `implement` list are where the type is declared;
   no `use` anywhere can add or remove them.
 - **Wrappers are explicit manufacture at the call site.** A primitive
   crosses into polymorphism inside a spelled wrapper construction —
@@ -52,20 +52,20 @@ And the corollaries that keep the model honest:
 ## The shape of an interface
 
 ```rut
-use ink::{ Logger };
+import { Logger } from "ink";
 
-pub interface Area {
-    fn area(self) -> f64;
+export interface Area {
+    function area(self) -> f64;
 }
 
-struct Point impl Area {
+struct Point implement Area {
     x: f64;
     y: f64;
 
-    pub fn area(self) -> f64 { return self.x * self.y; }
+    public function area(self) -> f64 { return self.x * self.y; }
 }
 
-offer fn main() {
+offer function main() {
     let log = Logger::new("areas");
     let p = Point { x: 3, y: 4 };
     log.info(f"area = {p.area()}");     // a concrete receiver: static
@@ -83,11 +83,11 @@ area = 12
 - **`Self` and generics are legal** in signatures; interface generic
   parameters take no bounds. Each type-argument list gives the
   interface its own member set.
-- **No `pub` on members, no `requires` on the interface, no
+- **No member dial on interface members — no `public`, no `export` — and no `requires` on the interface, no
   embedding.** A flat member set; compose by declaring the members.
 - **One member home.** A `struct` or `struct` declares its members in
   its own body — fields first, then methods — and names the contracts
-  it implements on its head (`struct Point impl Area { .. }`). The
+  it implements on its head (`struct Point implement Area { .. }`). The
   clause declares conformance; the body supplies the members.
 
 An enum is variants only; its helpers are free functions.
@@ -98,33 +98,33 @@ An interface name in type position is the bare name — there is no
 object-type keyword:
 
 ```rut
-use ink::{ Logger };
+import { Logger } from "ink";
 
-pub interface Area {
-    fn area(self) -> f64;
+export interface Area {
+    function area(self) -> f64;
 }
 
-struct Circle impl Area {
+struct Circle implement Area {
     r: f64;
 
-    pub fn area(self) -> f64 { return 3.14159265358979 * self.r * self.r; }
+    public function area(self) -> f64 { return 3.14159265358979 * self.r * self.r; }
 }
 
-struct UnitSquare impl Area {
+struct UnitSquare implement Area {
     side: f64;
 
-    pub fn area(self) -> f64 { return self.side * self.side; }
+    public function area(self) -> f64 { return self.side * self.side; }
 }
 
 struct Canvas {
     log: Logger;
 
-    pub fn render(self, a: f64) { self.log.info(f"blitted a shape of area {a}"); }
+    public function render(self, a: f64) { self.log.info(f"blitted a shape of area {a}"); }
 }
 
-fn blit(g: Canvas, s: Area) { g.render(s.area()); }   // a parameter over any Area
+function blit(g: Canvas, s: Area) { g.render(s.area()); }   // a parameter over any Area
 
-offer fn main() {
+offer function main() {
     let log = Logger::new("shapes");
     let g = Canvas { log: log };
     let mixed: [Area] = [];   // heterogeneous storage
@@ -192,11 +192,11 @@ member on the interface. The one recovery path for erased values is
 the explicit `opaque` box (see the reference on
 [`opaque`](../reference/opaque.md)).
 
-## Visibility: the use-both gate
+## Visibility: the import-both gate
 
-Spelling an interface's name requires the `use`: a type annotation, a
-generic bound — every naming position resolves only
-what the module imported (the diagnostic names the missing head).
+Spelling an interface's name requires the import: a type annotation, a
+generic bound — every naming position resolves only what the
+file imported (the diagnostic names the missing name).
 Calls need less: a concrete receiver binds the type's own inherent
 member, and an interface-typed value dispatches through the
 descriptor its signature carried — the value's proof travels with
@@ -212,22 +212,22 @@ pair), `str`, `bytes` — and those four loops are fused. Anything else
 refuses; a user type drives its own walk through a member it exposes:
 
 ```rut
-use ink::{ Logger };
+import { Logger } from "ink";
 
 struct CountUp {
     n: i32;
 
-    pub fn iterate(self, emit: fn(i32) -> bool) {
+    public function iterate(self, emit: function(i32) -> bool) {
         for (let i = 1; i <= self.n; i += 1) {
             if (!emit(i)) { return; }
         }
     }
 }
 
-offer fn main() {
+offer function main() {
     let log = Logger::new("iter");
     let ups = CountUp { n: 3 };
-    ups.iterate(fn(v: i32) -> bool {
+    ups.iterate(function(v: i32) -> bool {
         log.info(f"tick {v}");
         return true;
     });
@@ -278,7 +278,7 @@ you spell, or the map packages' own key rules. See
 ## What this buys you
 
 - **Declared conformance keeps the surface small**: one mechanism (the
-  head's `impl` list), one proving moment (the declaration), no registry
+  head's `implement` list), one proving moment (the declaration), no registry
   to reason about — a type's capability is readable off its own head.
 - **The two-rule law** makes dispatch predictable: you can tell, per
   call site, whether you are paying a hop.

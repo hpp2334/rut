@@ -240,7 +240,7 @@ impl<'a, 'b, 'r> FnCompiler<'a, 'b, 'r> {
                 match param_node {
                     TyRef::Path(_) => {
                         // builtin containers (`opaque`): resolve and compare — the
-                        // core names, gated on the use statement like everywhere
+                        // core names, gated on the import like everywhere
                         // else (an unused name falls through to the leaf resolver,
                         // which reports it as not in scope)
                         let want_module = self.module();
@@ -287,7 +287,7 @@ impl<'a, 'b, 'r> FnCompiler<'a, 'b, 'r> {
                         } = arg_kind
                         {
                             if params.len() != aps.len() {
-                                self.build.err(sp, "fn type arity mismatch");
+                                self.build.err(sp, "function type arity mismatch");
                                 return Err(());
                             }
                             for (p, a) in params.iter().zip(aps.iter()) {
@@ -313,7 +313,10 @@ impl<'a, 'b, 'r> FnCompiler<'a, 'b, 'r> {
                         } else {
                             self.build.err(
                                 sp,
-                                format!("expected an fn type, found `{}`", self.types.name(arg_ty)),
+                                format!(
+                                    "expected a function type, found `{}`",
+                                    self.types.name(arg_ty)
+                                ),
                             );
                             Err(())
                         }

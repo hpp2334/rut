@@ -1,13 +1,13 @@
 //! A child mounts BESIDE its declaring file on every lane. A
 //! single-file parent `src/m/a.rut` declaring `mod b;` mounts its
 //! child at the parent FILE's directory — `src/m/b.rut` (or
-//! `src/m/b/mod.rut`) — never under a directory named after the
+//! `src/m/b/index.rut`) — never under a directory named after the
 //! parent's mod path (`src/m/a/b/…`). The rule has one home,
 //! `rut_compiler::ModuleEdges::child_dir`; each lane's lookup reads it.
 //!
 //! One pin per lane: the FS walk (green — the reference), the pack
 //! gate, the hand-written source-zip read, and the directory packed to
-//! a source zip and parsed back. The root is always `src/mod.rut`, so
+//! a source zip and parsed back. The root is always `src/index.rut`, so
 //! every record is `src/`-relative — the display law has no second
 //! prefix arm.
 
@@ -28,23 +28,24 @@ fn write(dir: &Path, rel: &str, text: &str) {
     std::fs::write(p, text).unwrap();
 }
 
-const ROOT: &str = "pub mod m;\nuse m::a::b::{ bf };\noffer fn main() -> i32 { return bf(); }\n";
-const CHILD: &str = "pub fn bf() -> i32 { return 1; }\n";
+const ROOT: &str =
+    "import * as m from \"@/m\";\noffer function main() -> i32 { return m::a::b::bf(); }\n";
+const CHILD: &str = "export function bf() -> i32 { return 1; }\n";
 
 /// The plan's shape: the single-file parent `src/m/a.rut` declaring
 /// `mod b;`. `dir_form` selects the directory-form child
-/// `src/m/b/mod.rut` over the single-file `src/m/b.rut`.
+/// `src/m/b/index.rut` over the single-file `src/m/b.rut`.
 fn proj(tag: &str, dir_form: bool) -> rut_testkit::Scratch {
     let root = scratch(tag);
     let pkg = root.join("proj");
     write(&pkg, "rut.jsonc", "{ \"name\": \"proj\" }\n");
-    write(&pkg, "src/mod.rut", ROOT);
-    write(&pkg, "src/m/mod.rut", "pub mod a;\n");
-    write(&pkg, "src/m/a.rut", "pub mod b;\n");
+    write(&pkg, "src/index.rut", ROOT);
+    write(&pkg, "src/m/index.rut", "export * as a from \"./a\";\n");
+    write(&pkg, "src/m/a.rut", "export * as b from \"./b\";\n");
     write(
         &pkg,
         if dir_form {
-            "src/m/b/mod.rut"
+            "src/m/b/index.rut"
         } else {
             "src/m/b.rut"
         },
@@ -56,7 +57,7 @@ fn proj(tag: &str, dir_form: bool) -> rut_testkit::Scratch {
 /// The child's root-relative record — the file beside `src/m/a.rut`.
 fn record(dir_form: bool) -> &'static str {
     if dir_form {
-        "m/b/mod.rut"
+        "m/b/index.rut"
     } else {
         "m/b.rut"
     }
@@ -70,9 +71,15 @@ fn zip_entries(dir_form: bool) -> Vec<(String, Vec<u8>)> {
             "rut.jsonc".to_string(),
             b"{ \"name\": \"proj\" }\n".to_vec(),
         ),
-        ("src/mod.rut".to_string(), ROOT.as_bytes().to_vec()),
-        ("src/m/mod.rut".to_string(), b"pub mod a;\n".to_vec()),
-        ("src/m/a.rut".to_string(), b"pub mod b;\n".to_vec()),
+        ("src/index.rut".to_string(), ROOT.as_bytes().to_vec()),
+        (
+            "src/m/index.rut".to_string(),
+            b"export * as a from \"./a\";\n".to_vec(),
+        ),
+        (
+            "src/m/a.rut".to_string(),
+            b"export * as b from \"./b\";\n".to_vec(),
+        ),
     ];
     entries.push((
         format!("src/{}", record(dir_form)),
@@ -129,7 +136,7 @@ fn the_file_lane_mounts_a_child_beside_a_single_file_parent() {
         let program = common::load(&root.join("proj"), &empty()).expect("load the walk");
         let recs = records(&program);
         assert!(
-            recs.contains(&("m/a/b".to_string(), record(dir_form).to_string())),
+            recs.contains(&(record(dir_form).to_string(), record(dir_form).to_string())),
             "{recs:?}"
         );
         assert_eq!(run(program), 1, "dir_form={dir_form}");
@@ -160,7 +167,7 @@ fn the_source_zip_lane_mounts_a_child_beside_a_single_file_parent() {
             .expect("the zip lane mounts the child beside its declaring file");
         let recs = records(&program);
         assert!(
-            recs.contains(&("m/a/b".to_string(), record(dir_form).to_string())),
+            recs.contains(&(record(dir_form).to_string(), record(dir_form).to_string())),
             "{recs:?}"
         );
         assert_eq!(run(program), 1, "dir_form={dir_form}");
@@ -177,7 +184,13 @@ fn the_packed_zip_lane_mounts_a_child_beside_a_single_file_parent() {
             .children()
             .into_keys()
             .collect();
-        assert_eq!(keys, vec!["m", "m/a", "m/a/b"], "dir_form={dir_form}");
+        let mut want = vec![
+            "m/a.rut".to_string(),
+            "m/index.rut".to_string(),
+            record(dir_form).to_string(),
+        ];
+        want.sort();
+        assert_eq!(keys, want, "dir_form={dir_form}");
         assert_eq!(run(program), 1, "dir_form={dir_form}");
     }
 }

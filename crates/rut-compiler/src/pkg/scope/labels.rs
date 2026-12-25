@@ -8,7 +8,7 @@ use super::PkgScope;
 use crate::pkg::state::Types;
 
 impl<'a> PkgScope<'a> {
-    /// A free fn's label: the declared row, or the imported row that
+    /// A free function's label: the declared row, or the imported row that
     /// bound the name (the compiler's own labels, never a reverse read).
     pub(crate) fn fn_label(&self, id: IdentId) -> Option<rut_ir::Name> {
         self.fn_nodes
@@ -90,7 +90,7 @@ impl<'a> PkgScope<'a> {
             })
     }
 
-    /// A free fn's display text (its row label).
+    /// A free function's display text (its row label).
     pub(crate) fn fn_text(&self, id: IdentId) -> String {
         self.fn_label(id)
             .map(|n| n.text.to_string())

@@ -32,7 +32,7 @@ fn diags_of(src: &str) -> Vec<String> {
 fn the_identity_kinds_stay_legal() {
     let ds = diags_of(
         "enum Light { Green, Yellow, Red }\n\
-         offer fn main() -> bool {\n\
+         offer function main() -> bool {\n\
              let g = Light::Green == Light::Green;\n\
              let m: ?i32 = nil;\n\
              let n = m == nil;\n\
@@ -107,7 +107,7 @@ fn the_unchanged_rows_compare_as_today() {
     let src = "\
 enum Light { Green, Yellow, Red }
 
-fn bare() -> i64 {
+function bare() -> i64 {
     let r: i64 = 0;
     if (5 == 5) { r = r.wrapping_add(1); }
     if (!(5 == 6)) { r = r.wrapping_add(2); }
@@ -129,7 +129,7 @@ fn bare() -> i64 {
     return r;
 }
 
-offer fn main() -> i64 { return bare(); }
+offer function main() -> i64 { return bare(); }
 ";
     assert_eq!(run_main(src), 8191);
 }
@@ -138,10 +138,10 @@ offer fn main() -> i64 { return bare(); }
 fn records_compare_by_reference() {
     let src = "\
 struct P {
-    pub x: i32;
+    public x: i32;
 }
 
-offer fn main() -> i64 {
+offer function main() -> i64 {
     let a = P { x: 1 };
     let b = P { x: 1 };
     let c = a;
@@ -159,7 +159,7 @@ offer fn main() -> i64 {
 #[test]
 fn tuples_compare_by_reference() {
     let src = "\
-offer fn main() -> i64 {
+offer function main() -> i64 {
     let t = (1, 2);
     let u = t;
     let r: i64 = 0;
@@ -175,14 +175,14 @@ offer fn main() -> i64 {
 fn a_generic_compare_asks_each_t() {
     let src = "\
 struct P {
-    pub x: i32;
+    public x: i32;
 }
 
-fn same<T>(a: T, b: T) -> bool {
+function same<T>(a: T, b: T) -> bool {
     return a == b;
 }
 
-offer fn main() -> i64 {
+offer function main() -> i64 {
     let a = P { x: 1 };
     let b = P { x: 1 };
     let r: i64 = 0;

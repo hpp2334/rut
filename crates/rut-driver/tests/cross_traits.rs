@@ -10,20 +10,20 @@ use rut_compiler::GraphOutput;
 
 /// The shapes library: the interface AND both satisfying types live
 /// here (each type's inherent impl carries `area`).
-const SHAPES: &str = "pub interface Shape { fn area(self) -> f64; }\nstruct Point impl Shape { x: f64; \n pub fn area(self) -> f64 { return self.x; } }\nstruct Circle impl Shape { r: f64; \n pub fn area(self) -> f64 { return self.r; } }\npub fn make_point() -> Point { return Point { x: 3.0 }; }\npub fn pick(k: bool) -> Shape {\n    if (k) { return Point { x: 1.0 }; }\n    return Circle { r: 2.0 };\n}\n";
+const SHAPES: &str = "export interface Shape { function area(self) -> f64; }\nstruct Point implement Shape { x: f64; \n public function area(self) -> f64 { return self.x; } }\nstruct Circle implement Shape { r: f64; \n public function area(self) -> f64 { return self.r; } }\nexport function make_point() -> Point { return Point { x: 3.0 }; }\nexport function pick(k: bool) -> Shape {\n    if (k) { return Point { x: 1.0 }; }\n    return Circle { r: 2.0 };\n}\n";
 
 /// A type library with NO interface and NO members — the interface and
 /// the satisfaction live elsewhere (the consumer's own types satisfy).
 const SHAPES_LIB: &str =
-    "struct Point { pub x: f64 }\npub fn make_point() -> Point { return Point { x: 3.0 }; }\n";
+    "struct Point { public x: f64 }\nexport function make_point() -> Point { return Point { x: 3.0 }; }\n";
 
 /// The interface + describing module: the interface is extras' own, the
 /// satisfying type is the consumer's own — the consumer proves the
 /// foreign interface structurally, at the boundary where it passes its
 /// value to extras' interface-typed fn.
 const EXTRAS: &str = "\
-pub interface Shape { fn area(self) -> f64; }
-pub fn describe(s: Shape) -> f64 {
+export interface Shape { function area(self) -> f64; }
+export function describe(s: Shape) -> f64 {
     return s.area();
 }
 ";
@@ -150,8 +150,8 @@ fn cross_module_member_call_binds_statically() {
         (
             "app",
             "\
-use shapes::{Point, make_point};
-offer fn main() -> i32 {
+import { Point, make_point } from \"shapes\";
+offer function main() -> i32 {
     let p = make_point();
     let a = p.area();
     return 0;
@@ -180,8 +180,8 @@ fn cross_module_iface_call_uses_the_vtable_when_origins_merge() {
         (
             "app",
             "\
-use shapes::{Shape, pick};
-offer fn main() -> i32 {
+import { Shape, pick } from \"shapes\";
+offer function main() -> i32 {
     let s: Shape = pick(true);
     let v = s.area();
     return 0;
@@ -230,7 +230,7 @@ fn consumer_satisfies_a_foreign_interface_on_its_own_type() {
         ("extras", EXTRAS),
         (
             "app",
-            "use extras::{Shape, describe};\nstruct Square impl Shape { s: f64; \n    pub fn area(self) -> f64 { return self.s * self.s; }\n}\noffer fn main() -> i32 {\n    let d = describe(Square { s: 3.0 });\n    return 0;\n}\n",
+            "import { Shape, describe } from \"extras\";\nstruct Square implement Shape { s: f64; \n    public function area(self) -> f64 { return self.s * self.s; }\n}\noffer function main() -> i32 {\n    let d = describe(Square { s: 3.0 });\n    return 0;\n}\n",
         ),
     ]);
     assert!(g.diags.is_empty(), "{:?}", g.diags);
@@ -275,8 +275,8 @@ fn member_missing_on_the_receiver_is_the_unknown_member_diag() {
         (
             "app",
             "\
-use shapes::{Point, make_point};
-offer fn main() -> i32 {
+import { Point, make_point } from \"shapes\";
+offer function main() -> i32 {
     let p = make_point();
     let a = p.area();
     return 0;
@@ -306,13 +306,15 @@ fn iface_typed_parameter_links_and_dispatches_through_the_vtable() {
     let compiled = linked(&[
         (
             "shapes",
-            &format!("{SHAPES}\npub fn describe(s: Shape) -> f64 {{ return s.area(); }}\n"),
+            &format!(
+                "{SHAPES}\nexport function describe(s: Shape) -> f64 {{ return s.area(); }}\n"
+            ),
         ),
         (
             "app",
             "\
-use shapes::{Shape, Point, make_point, describe};
-offer fn main() -> i32 {
+import { Shape, Point, make_point, describe } from \"shapes\";
+offer function main() -> i32 {
     let p = make_point();
     let d = describe(p);
     return 0;
@@ -357,7 +359,7 @@ fn declaration_names_the_missing_interface() {
         ("extras", EXTRAS),
         (
             "app",
-            "use extras::{Shape, describe};\nstruct TheirType { pub n: i32 }\noffer fn main() -> i32 {\n    let d = describe(TheirType { n: 1 });\n    return 0;\n}\n",
+            "import { Shape, describe } from \"extras\";\nstruct TheirType { public n: i32 }\noffer function main() -> i32 {\n    let d = describe(TheirType { n: 1 });\n    return 0;\n}\n",
         ),
     ]);
     assert!(g.program.is_none(), "a type without the clause must refuse");
@@ -369,7 +371,7 @@ fn declaration_names_the_missing_interface() {
         .join("\n");
     assert!(
         ds.contains("`TheirType` does not implement `Shape`")
-            && ds.contains("add `impl Shape` to `TheirType`'s head"),
+            && ds.contains("add `implement Shape` to `TheirType`'s head"),
         "{ds}"
     );
 }
@@ -382,7 +384,7 @@ fn declaration_names_the_signature_mismatch() {
         ("extras", EXTRAS),
         (
             "app",
-            "use extras::{Shape, describe};\nstruct Odd impl Shape { n: i32; \n    pub fn area(self) -> i32 { return self.n; }\n}\noffer fn main() -> i32 {\n    let d = describe(Odd { n: 1 });\n    return 0;\n}\n",
+            "import { Shape, describe } from \"extras\";\nstruct Odd implement Shape { n: i32; \n    public function area(self) -> i32 { return self.n; }\n}\noffer function main() -> i32 {\n    let d = describe(Odd { n: 1 });\n    return 0;\n}\n",
         ),
     ]);
     assert!(g.program.is_none(), "a mismatched declaration must refuse");
@@ -409,8 +411,8 @@ fn two_phase_exports_carry_interfaces() {
         ("shapes", SHAPES),
         (
             "app",
-            "use shapes::{Shape, Point, make_point};\n\
-             offer fn main() -> i32 {\n\
+            "import { Shape, Point, make_point } from \"shapes\";\n\
+             offer function main() -> i32 {\n\
                  let p = make_point();\n\
                  let a = p.area();\n\
                  return 0;\n\
@@ -438,24 +440,24 @@ fn two_packages_may_each_declare_an_interface_of_the_same_name() {
     // the file also declares). The program compiles and runs; each
     // type's dispatch answers through its OWN declaration's slots.
     const LIB: &str = "\
-pub interface Reader { fn read(self) -> i64; }
-pub struct Log impl Reader { pub n: i64;
-    pub fn read(self) -> i64 { return self.n; }
+export interface Reader { function read(self) -> i64; }
+export struct Log implement Reader { public n: i64;
+    public function read(self) -> i64 { return self.n; }
 }
-pub fn mk() -> Reader {
+export function mk() -> Reader {
     return Log { n: 1 };
 }
-pub fn take(r: Reader) -> i64 {
+export function take(r: Reader) -> i64 {
     return r.read();
 }
 ";
     const APP: &str = "\
-use lib::{ mk, take };
-interface Reader { fn peek(self) -> u64; }
-struct Src impl Reader { pub n: u64;
-    pub fn peek(self) -> u64 { return self.n; }
+import { mk, take } from \"lib\";
+interface Reader { function peek(self) -> u64; }
+struct Src implement Reader { public n: u64;
+    public function peek(self) -> u64 { return self.n; }
 }
-offer fn main() -> i32 {
+offer function main() -> i32 {
     let s = Src { n: 41 };
     let r = mk();
     let _ = take(r);

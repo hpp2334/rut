@@ -19,7 +19,7 @@ use rut_ir::IdentId;
 use rut_ir::Interner;
 use std::collections::HashSet;
 
-/// One template declaration: the exported generic fn, or the exported
+/// One template declaration: the exported generic function, or the exported
 /// generic method (a generic struct's member, or a generic method on a
 /// plain struct). The generic-body check mints the `#<param>`
 /// placeholder substitution per decl and compiles the body once.
@@ -49,7 +49,7 @@ pub(crate) enum TemplateDecl {
     },
 }
 
-/// Is `fn node`'s decl an exported, compilable fn — `pub`, and not a
+/// Is `function node`'s decl an exported, compilable function — `export`, and not a
 /// host row (a host row's thunk is the package lay's `HostThunk` inst —
 /// the row never roots as a body, and its export row carries none).
 fn exported_fn(scope: &PkgScope, node: InFile<Handle<rut_ast::FnNode>>) -> bool {
@@ -57,12 +57,12 @@ fn exported_fn(scope: &PkgScope, node: InFile<Handle<rut_ast::FnNode>>) -> bool 
     fd.vis() == Vis::Pub && !matches!(fd.linkage(), rut_ast::Linkage::Host)
 }
 
-/// The compilation roots: every `offer fn` — the host-callable
+/// The compilation roots: every `offer function` — the host-callable
 /// surface. A module may have none (pure library shape);
 /// `main` is an ordinary name, never a root by convention. Beside
-/// them, every non-generic `pub fn` (its body compiles even when
+/// them, every non-generic `export function` (its body compiles even when
 /// nothing local calls it — usable from a consumer), then every
-/// non-generic data's `pub` methods.
+/// non-generic data's `public` methods.
 pub(crate) fn published(scope: &PkgScope) -> Vec<Inst> {
     let mut roots: Vec<Inst> = Vec::new();
     for name in scope.offers() {
@@ -70,7 +70,7 @@ pub(crate) fn published(scope: &PkgScope) -> Vec<Inst> {
             roots.push(Inst::plain(FnKey::Free(scope.in_pkg(node))));
         }
     }
-    // library surface: every non-generic `pub fn` is usable, so its body
+    // library surface: every non-generic `export function` is usable, so its body
     // must be compiled even when nothing local calls it. PRIVATE free
     // fns join the roots at the TAIL (see the dead-code-checking block
     // before the final drain) — the pre-snapshot root set stays exactly
@@ -83,18 +83,18 @@ pub(crate) fn published(scope: &PkgScope) -> Vec<Inst> {
         if !node.get(scope.files()).generics.is_empty() {
             continue;
         }
-        // a `pub async fn` roots too (plan10 phase 3): the export
+        // a `export async function` roots too (plan10 phase 3): the export
         // materializes its woven body eagerly — the export row needs
         // the woven layout (the start wrapper mints frames of it), and
         // an uncalled export must cross exactly like a called one.
-        // GENERIC async fns skipped above stay uncrossed (the weave
-        // refuses generics; the use line speaks the gap).
+        // GENERIC async functions skipped above stay uncrossed (the weave
+        // refuses generics; the import line speaks the gap).
         roots.push(Inst::plain(FnKey::Free(scope.in_pkg(node))));
     }
     // library surface, struct half: every
     // non-generic data's pub methods are callable from a
     // consumer, so their bodies compile even when nothing local calls
-    // them — the inherent export rows carry the fn ids. Generic
+    // them — the inherent export rows carry the function ids. Generic
     // structs monomorphize per instantiation (the emitter emits their
     // bodies beside their owner). An async METHOD roots for the
     // refusal only — an async method is refused in this build, dead or
@@ -118,7 +118,7 @@ pub(crate) fn published(scope: &PkgScope) -> Vec<Inst> {
 }
 
 /// The dead-code-checking roots: every PRIVATE non-generic
-/// free fn and every private concrete struct method compiles too
+/// free function and every private concrete struct method compiles too
 /// — the fused typecheck+codegen walk must see real source whether or
 /// not anything calls it (a bogus body in dead code is a real
 /// diagnostic, and rut-lsp rides this lane). They run after the
@@ -139,7 +139,7 @@ pub(crate) fn published(scope: &PkgScope) -> Vec<Inst> {
 /// sites, where the origins are known. Methods need no such gate —
 /// their Inst keys never carry origins — and a generic body stays
 /// call-site-shaped everywhere (no substitution roots it). `async`
-/// is neither a substitution nor an origin: a non-generic free fn is
+/// is neither a substitution nor an origin: a non-generic free function is
 /// a compile root whatever its modifiers, so a dead async body
 /// checks right here, exactly like a sync one. An async METHOD
 /// roots the same way — for the refusal only: its compile refuses
@@ -202,13 +202,13 @@ pub(crate) fn private(
     late_roots
 }
 
-/// The generic-body check's roots: every exported generic fn the
+/// The generic-body check's roots: every exported generic function the
 /// closed-union enumeration did not take (its export row resolved back
-/// to the package-local fn decl — the export spells MOD-QUALIFIED, the
-/// package's fn table the bare leaf), then every exported generic method.
+/// to the package-local function decl — the export spells MOD-QUALIFIED, the
+/// package's function table the bare leaf), then every exported generic method.
 /// `enumerated` carries the closed-union ids the enumeration minted —
 /// those ride the ledger, no placeholder compile. An export row that
-/// resolves to no local fn decl roots nothing: its check compile is
+/// resolves to no local function decl roots nothing: its check compile is
 /// the empty body (an unknown fn — already diagnosed at the row's
 /// own lane).
 pub(crate) fn templates(

@@ -40,7 +40,7 @@
 //! crossings (the embedder
 //! half registers the surface), and the contract is all-or-nothing —
 //! so the fake-DOM bodies bind below, and NO test fires one: the store
-//! world is bare (no t1_mount), every offer fn is a plain rut call.
+//! world is bare (no t1_mount), every offer function is a plain rut call.
 
 use std::cell::RefCell;
 use std::rc::Rc;

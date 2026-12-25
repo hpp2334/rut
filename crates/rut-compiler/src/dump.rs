@@ -13,7 +13,7 @@ pub(crate) fn ir_dump_of(funcs: &[rut_ir::program::FuncCode]) -> String {
             continue; // reserved placeholder, never compiled
         }
         out.push_str(&format!(
-            "fn #{} {}({}) -> {}\n",
+            "function #{} {}({}) -> {}\n",
             i,
             f.name,
             f.params

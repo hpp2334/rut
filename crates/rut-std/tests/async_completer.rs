@@ -70,16 +70,16 @@ fn run_main(src: &str) -> Result<(), String> {
 #[test]
 fn a_partial_completer_mints_and_resolves() {
     let src = r#"
-use builtin::{ Future };
-use futures::{ launch_future, completer, Completer };
+import { Future } from "builtin";
+import { launch_future, completer, Completer } from "futures";
 
-async fn waiter(f: Future<?str>) -> i32 {
+async function waiter(f: Future<?str>) -> i32 {
     let v = await f;
     if (v == nil) { return 0; }
     return 1;
 }
 
-offer fn main() -> nil {
+offer function main() -> nil {
     let (f, done) = completer<?str>();
     launch_future(waiter(f));
     let ok = done.resolve(nil);
@@ -92,16 +92,16 @@ offer fn main() -> nil {
 #[test]
 fn a_str_completer_still_mints_and_resolves() {
     let src = r#"
-use builtin::{ Future };
-use futures::{ launch_future, completer, Completer };
+import { Future } from "builtin";
+import { launch_future, completer, Completer } from "futures";
 
-async fn waiter(f: Future<str>) -> i32 {
+async function waiter(f: Future<str>) -> i32 {
     let v = await f;
     if (v == "settled") { return 0; }
     return 1;
 }
 
-offer fn main() -> nil {
+offer function main() -> nil {
     let (f, done) = completer<str>();
     launch_future(waiter(f));
     let ok = done.resolve("settled");

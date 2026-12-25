@@ -1,4 +1,4 @@
-// sieve.js — the JS twin of sieve/src/mod.rut.
+// sieve.js — the JS twin of sieve/src/index.rut.
 const LIMIT = 500000;
 
 function sieve(limit) {

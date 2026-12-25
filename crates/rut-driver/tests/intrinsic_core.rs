@@ -1,7 +1,7 @@
 //! The intrinsic type law, the exports linkage flag, and the lowering
 //! table, proven on a small engine surface.
 //!
-//! `tests/data/intrinsic_core/src/mod.rut` is a hand-built `builtin`
+//! `tests/data/intrinsic_core/src/index.rut` is a hand-built `builtin`
 //! package mounted straight into the pure compiler
 //! (`rut_compiler::Compiler`) with the engine marker asserted by the
 //! host (`StagedPkg::engine_builtin` — the pure compiler cannot see
@@ -25,11 +25,11 @@ use rut_ir::ops::Op;
 use rut_ir::types::{FieldVis, TyKind, TY_OPAQUE};
 
 const CONSUMER: &str = "\
-use builtin::{ StackTrace };\n\
-fn probe(t: StackTrace) -> i32 {\n\
+import { StackTrace } from \"builtin\";\n\
+function probe(t: StackTrace) -> i32 {\n\
     return t.len();\n\
 }\n\
-offer fn main() -> i32 { return 0; }\n";
+offer function main() -> i32 { return 0; }\n";
 
 /// The fixture engine tree (the small engine surface) — the prelude by
 /// the host's assertion, never a user manifest: `builtin` is the
@@ -40,7 +40,7 @@ fn engine() -> StagedPkg {
     StagedPkg {
         spec: Spec::of("builtin", 7).expect("a package name"),
         files: vec![ModuleSource::root(
-            include_str!("data/intrinsic_core/src/mod.rut").to_string(),
+            include_str!("data/intrinsic_core/src/index.rut").to_string(),
         )],
         manifest: Manifest::lib("builtin", &[]),
         declared_by: None,
@@ -142,11 +142,11 @@ fn a_consumer_call_lowers_to_slot_zero_plus_the_host_row() {
 #[test]
 fn a_source_literal_of_an_intrinsic_type_is_refused() {
     let out = compiled(
-        "use builtin::{ StackTrace };\n\
-         fn bad() -> StackTrace {\n\
+        "import { StackTrace } from \"builtin\";\n\
+         function bad() -> StackTrace {\n\
              return StackTrace { };\n\
          }\n\
-         offer fn main() -> i32 { return 0; }\n",
+         offer function main() -> i32 { return 0; }\n",
     );
     let joined = out
         .diags

@@ -1,9 +1,0 @@
-// gadgets — one public struct + one free fn: the completion and
-// auto-import surface the dep-walk host test asserts on
-pub struct Widget {
-    id: i32;
-}
-
-pub fn tag() -> i32 {
-    return 1;
-}

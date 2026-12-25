@@ -9,7 +9,7 @@ use rut_ir::Interner;
 
 /// Where a concrete type's inherent member was found: a local decl
 /// (its AST node, FILED, resolves under the struct substitution) or a
-/// used struct's export row (its types arrive carried, substituted per
+/// imported struct's export row (its types arrive carried, substituted per
 /// instantiation).
 pub(crate) enum MemberSrc {
     Local {
@@ -63,7 +63,7 @@ impl Types {
                 }
                 return None;
             }
-            // a used generic struct: the surface rows carry the
+            // an imported generic struct: the surface rows carry the
             // placeholder-spelled signatures
             if let Some(g) = scope.foreign_generics_of().get(dname) {
                 let data = self.table().type_at(g.template).name.clone();
@@ -123,7 +123,7 @@ impl Types {
             }
             return None;
         }
-        // a used plain struct: its carried rows are the surface. The
+        // an imported plain struct: its carried rows are the surface. The
         // mirror's ledger key spells the TYPE's name (the owner's own
         // row claims under it) — never a placeholder
         if let Some(ih) = scope
@@ -232,7 +232,7 @@ impl Types {
     /// for `f32 | f64` (deduped, declaration order), `None` when any
     /// member is an interface (infinitely many satisfiers). The
     /// closed-union export enumeration's question (the driver's pack
-    /// pass): which instantiations of this generic fn exist?
+    /// pass): which instantiations of this generic function exist?
     pub(crate) fn bound_concrete_members(
         &mut self,
         scope: &PkgScope,
@@ -372,7 +372,7 @@ impl Types {
     /// The capability probe behind union bounds (native-fastpath
     /// phase 1): does `ty` provide `name` as a method?
     /// Surfaces scanned: the str/bytes members, primitive impls,
-    /// the declaring decls' inherent methods, and used structs' carried
+    /// the declaring decls' inherent methods, and imported structs' carried
     /// rows. Arity/signature stay the
     /// call's business: this answers "a member can be called this way".
     pub(crate) fn member_has_method(&self, scope: &PkgScope, ty: TypeId, name: IdentId) -> bool {
@@ -387,7 +387,7 @@ impl Types {
             TyKind::Prim(_) => scope.builtin_impl(name, ty).is_some(),
             TyKind::Struct { .. } => {
                 // inherent: the declaring struct's methods — or a
-                // used struct's export rows
+                // imported struct's export rows
                 let inherent = match self.inst_data().get(&ty).cloned() {
                     Some((dname, _)) => scope
                         .find_data(dname)

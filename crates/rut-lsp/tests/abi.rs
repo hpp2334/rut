@@ -36,7 +36,7 @@ fn manifest_envelope_spells_the_dep_table() {
     let out = take(pool.run_until(lsp.parse_manifest(PLUGIN_SHAPE.to_string())));
     assert_eq!(out["name"], "plugin");
     // the envelope is exactly `{ name, deps, dev_deps }` — the
-    // entry keys are retired (the root module is `src/mod.rut`, the
+    // entry keys are retired (the root module is `src/index.rut`, the
     // convention every lane reads)
     assert!(
         out.get("entries").is_none() && out.get("host").is_none(),
@@ -94,7 +94,7 @@ fn complete_answers_locals_and_members_at_the_end_of_buffer() {
     // tier dropped the receiver (an empty list). The fn body's scope
     // extends through the source end, so the member tier answers
     // through the doc-sync entry — never the bare keyword dump.
-    let doc = "struct List {\n    items: i32;\n\n    fn count(self) -> i32 { return 0; }\n}\nfn go() -> nil {\n    let list = List.new();\n    list.";
+    let doc = "struct List {\n    items: i32;\n\n    function count(self) -> i32 { return 0; }\n}\nfunction go() -> nil {\n    let list = List::new();\n    list.";
     let uri = "file:///ws/eof-member.rut";
     let last = doc.rfind('\n').map(|i| i + 1).unwrap_or(0);
     let line = doc[..last].matches('\n').count() as u32;
@@ -113,13 +113,13 @@ fn complete_answers_locals_and_members_at_the_end_of_buffer() {
         );
     }
     assert!(
-        !labels.contains(&"fn"),
+        !labels.contains(&"function"),
         "no keyword dump after a dot at EOF: {labels:?}"
     );
 
     // the locals tier (A1) at the same moment: `che⏐` after
     // `let mut checked …` — the binding rides the variable kind
-    let doc = "fn go() -> nil {\n    let checked: str = \" \";\n    che";
+    let doc = "function go() -> nil {\n    let checked: str = \" \";\n    che";
     let uri = "file:///ws/eof-locals.rut";
     let last = doc.rfind('\n').map(|i| i + 1).unwrap_or(0);
     let line = doc[..last].matches('\n').count() as u32;
@@ -144,7 +144,7 @@ fn complete_answers_the_type_tier_at_an_annotation() {
     let (lsp, mut pool) = Lsp::spawn_native();
     // A3 through the bindgen face: `let v: u⏐` — the primitive table
     // rides the prefix, the keyword table / fns / locals stay off
-    let doc = "fn go() -> nil {\n    let v: u\n}\n";
+    let doc = "function go() -> nil {\n    let v: u\n}\n";
     let uri = "file:///ws/type-tier.rut";
     let items = take(pool.run_until(lsp.complete(uri.to_string(), doc.to_string(), 1, 12)));
     let labels: Vec<&str> = items
@@ -159,14 +159,14 @@ fn complete_answers_the_type_tier_at_an_annotation() {
             "primitive `{want}` completes at the annotation: {labels:?}"
         );
     }
-    for absent in ["fn", "let", "go"] {
+    for absent in ["function", "let", "go"] {
         assert!(
             !labels.contains(&absent),
             "`{absent}` must stay off a type position: {labels:?}"
         );
     }
     // the bare colon boundary — the full tier, no keywords
-    let doc = "fn go() -> nil {\n    let v: \n}\n";
+    let doc = "function go() -> nil {\n    let v: \n}\n";
     let items = take(pool.run_until(lsp.complete(uri.to_string(), doc.to_string(), 1, 11)));
     let labels: Vec<&str> = items
         .as_array()
@@ -179,7 +179,7 @@ fn complete_answers_the_type_tier_at_an_annotation() {
         "the bare colon tier: {labels:?}"
     );
     assert!(
-        !labels.contains(&"fn"),
+        !labels.contains(&"function"),
         "no keyword table at the boundary: {labels:?}"
     );
 }
@@ -196,11 +196,14 @@ fn code_actions_answers_the_quickfix_envelope() {
         "/ws/proj/rut.jsonc",
         "{\n  \"name\": \"proj\",\n  \"deps\": {\"widgets\": {\"path\": \"/ws/widgets\"}}\n}\n",
     );
-    io.put("/ws/proj/src/mod.rut", "fn main() -> nil {\n}\n");
+    io.put(
+        "/ws/proj/src/index.rut",
+        "offer function main() -> nil {\n}\n",
+    );
     io.put("/ws/widgets/rut.jsonc", "{\n  \"name\": \"widgets\"\n}\n");
     io.put(
-        "/ws/widgets/src/mod.rut",
-        "pub struct Widget {\n    n: i32;\n}\n",
+        "/ws/widgets/src/index.rut",
+        "export struct Widget {\n    n: i32;\n}\n",
     );
     let (lsp, mut pool) = Lsp::spawn_native();
     pool.run_until(lsp.set_env_io(std::rc::Rc::new(io)));
@@ -209,10 +212,10 @@ fn code_actions_answers_the_quickfix_envelope() {
         walk["missing"].as_array().is_none_or(|m| m.is_empty()),
         "the world mounts clean: {walk}"
     );
-    let uri = "file:///ws/proj/src/mod.rut";
-    let doc = "fn f(r: Widget) -> nil {\n}\n";
+    let uri = "file:///ws/proj/src/index.rut";
+    let doc = "function f(r: Widget) -> nil {\n}\n";
     pool.run_until(lsp.analyze(uri.to_string(), doc.to_string()));
-    let out = take(pool.run_until(lsp.code_actions(uri.to_string(), 0, 11)));
+    let out = take(pool.run_until(lsp.code_actions(uri.to_string(), 0, 16)));
     let actions = out.as_array().expect("the codeActions answer is an array");
     assert_eq!(actions.len(), 1, "one quick fix: {actions:?}");
     let a = &actions[0];
@@ -224,7 +227,7 @@ fn code_actions_answers_the_quickfix_envelope() {
         .collect();
     keys.sort_unstable();
     assert_eq!(keys, ["edit", "kind", "title"], "the exact key set: {a}");
-    assert_eq!(a["title"], "use widgets::Widget;", "{}", a);
+    assert_eq!(a["title"], "import { Widget } from \"widgets\";", "{}", a);
     assert_eq!(a["kind"], "quickfix", "{}", a);
     let changes = a["edit"]["changes"]
         .as_object()
@@ -237,43 +240,46 @@ fn code_actions_answers_the_quickfix_envelope() {
     assert_eq!(edits.len(), 1, "one text edit: {a}");
     assert_eq!(edits[0]["range"]["start"]["line"], 0, "{}", a);
     assert_eq!(edits[0]["range"]["start"]["character"], 0, "{}", a);
-    assert_eq!(edits[0]["newText"], "use widgets::Widget;\n", "{}", a);
+    assert_eq!(
+        edits[0]["newText"], "import { Widget } from \"widgets\";\n",
+        "{}",
+        a
+    );
 }
 
 #[test]
 fn definition_on_the_mod_edge_names_the_child_file_top() {
     let (lsp, mut pool) = Lsp::spawn_native();
-    // the plan-C lane through the bindgen face: the root file is
-    // BOTH a stamped index (its uri carries the (module, mod_path)
-    // stamp the index lane laid down, which opening adopts) and the
-    // analyzed doc; the `helpers`
-    // ident in `pub mod helpers;` jumps to the mounted child at 0:0
-    let root = "pub mod helpers;\noffer fn main() -> nil {\n}\n";
-    let child = "pub struct Slot {\n    pub n: i32;\n}\n";
-    let ru = "file:///ws/edgemod/mod.rut";
-    let cu = "file:///ws/edgemod/helpers/mod.rut";
-    take(pool.run_until(lsp.index_mod_at(
+    // the lane through the bindgen face: the root file is BOTH a
+    // stamped index (its uri carries the record the index lane laid
+    // down, which opening adopts) and the analyzed doc; the namespace
+    // row's `helpers` jumps to the mounted child at 0:0
+    let root = "export * as helpers from \"./helpers\";\noffer function main() -> nil {\n}\n";
+    let child = "export struct Slot {\n    public n: i32;\n}\n";
+    let ru = "file:///ws/edgemod/index.rut";
+    let cu = "file:///ws/edgemod/helpers/index.rut";
+    pool.run_until(lsp.index_file(
         ru.to_string(),
-        "edgemod".to_string(),
-        "".to_string(),
         root.to_string(),
-    )));
-    take(pool.run_until(lsp.index_mod_at(
+        Some("edgemod".to_string()),
+        Some("index.rut".to_string()),
+    ));
+    pool.run_until(lsp.index_file(
         cu.to_string(),
-        "edgemod".to_string(),
-        "helpers".to_string(),
         child.to_string(),
-    )));
+        Some("edgemod".to_string()),
+        Some("helpers/index.rut".to_string()),
+    ));
     take(pool.run_until(lsp.analyze(ru.to_string(), root.to_string())));
-    // the edge ident starts at char 8 (`pub mod `)
-    let locs = take(pool.run_until(lsp.definition(ru.to_string(), 0, 8)));
+    // the namespace name in the root's namespace row (`* as helpers`)
+    let locs = take(pool.run_until(lsp.definition(ru.to_string(), 0, "export * as ".len() as u32)));
     let arr = locs.as_array().unwrap();
     assert_eq!(arr.len(), 1, "exactly one target: {locs}");
     assert!(
         arr[0]["uri"]
             .as_str()
             .unwrap()
-            .ends_with("/edgemod/helpers/mod.rut"),
+            .ends_with("/edgemod/helpers/index.rut"),
         "the child uri: {locs}"
     );
     assert_eq!(
@@ -286,7 +292,8 @@ fn definition_on_the_mod_edge_names_the_child_file_top() {
     // keys the lane — the scratch uri carries no stamp)
     let scratch = "file:///ws/edgemod-scratch.rut";
     take(pool.run_until(lsp.analyze(scratch.to_string(), root.to_string())));
-    let none = take(pool.run_until(lsp.definition(scratch.to_string(), 0, 8)));
+    let none =
+        take(pool.run_until(lsp.definition(scratch.to_string(), 0, "export * as ".len() as u32)));
     assert!(
         none.as_array().unwrap().is_empty(),
         "unstamped miss: {none}"
@@ -304,14 +311,14 @@ fn complete_syncs_the_doc_and_the_dot_guard_holds() {
     // is STALE on purpose (the tail still short the dot — the analyze
     // debounce's window): the `_in` entry stores the CURRENT text
     // first, so the member tier still answers.
-    take(pool.run_until(lsp.index_mod_at(
-        "file:///ws/ink/src/mod.rut".to_string(),
-        "ink".to_string(),
-        String::new(),
-        include_str!("../../../rut/ink/src/mod.rut").to_string(),
-    )));
-    let stale = "fn go() -> nil {\n    let log = Logger::new(\"h\");\n    log\n}\n";
-    let fresh = "fn go() -> nil {\n    let log = Logger::new(\"h\");\n    log.\n}\n";
+    pool.run_until(lsp.index_file(
+        "file:///ws/ink/src/index.rut".to_string(),
+        include_str!("../../../rut/ink/src/index.rut").to_string(),
+        Some("ink".to_string()),
+        Some("index.rut".to_string()),
+    ));
+    let stale = "function go() -> nil {\n    let log = Logger::new(\"h\");\n    log\n}\n";
+    let fresh = "function go() -> nil {\n    let log = Logger::new(\"h\");\n    log.\n}\n";
     let uri = "file:///ws/sync.rut";
     take(pool.run_until(lsp.analyze(uri.to_string(), stale.to_string())));
     let items = take(pool.run_until(lsp.complete(uri.to_string(), fresh.to_string(), 2, 8)));
@@ -336,7 +343,7 @@ fn complete_syncs_the_doc_and_the_dot_guard_holds() {
     // the dot guard: a receiver that is not a name (`probe().` — the
     // token before the dot is a `)`) answers EMPTY, never the bare
     // keyword/host-fn dump
-    let guarded = "fn go() -> nil {\n    let x = probe().\n}\n";
+    let guarded = "function go() -> nil {\n    let x = probe().\n}\n";
     let none = take(pool.run_until(lsp.complete(uri.to_string(), guarded.to_string(), 1, 20)));
     assert!(none.as_array().unwrap().is_empty(), "{none}");
 }
@@ -353,34 +360,24 @@ fn analyze_runs_the_checker_over_a_stamped_chain() {
     let (lsp, mut pool) = Lsp::spawn_native();
     // the dep: one mod-tree file mounted under its module NAME
     let dep_src =
-        "pub struct Task {\n    pub id: u32;\n    pub title: str;\n    pub completed: bool;\n}\n";
-    let dep_uri = "file:///ws/chk/dep/mod.rut";
-    let stamped = take(pool.run_until(lsp.index_mod_at(
+        "export struct Task {\n    public id: u32;\n    public title: str;\n    public completed: bool;\n}\n";
+    let dep_uri = "file:///ws/chk/dep/index.rut";
+    pool.run_until(lsp.index_file(
         dep_uri.to_string(),
-        "chkdep".to_string(),
-        "".to_string(),
         dep_src.to_string(),
-    )));
-    assert!(
-        stamped["decls"].as_array().unwrap().is_empty(),
-        "{}",
-        stamped
-    );
+        Some("chkdep".to_string()),
+        Some("index.rut".to_string()),
+    ));
     // the doc's own pkg root, stamped the same way the extension's
     // workspace indexer stamps it
-    let doc = "use chkdep::{ Task };\nfn main() -> nil {\n    let checked: str = \" \";\n    checked = true;\n    let t = Task { title: \"x\", completed: false };\n}\n";
-    let app_uri = "file:///ws/chk/app/mod.rut";
-    let stamped = take(pool.run_until(lsp.index_mod_at(
+    let doc = "import { Task } from \"chkdep\";\nfunction main() -> nil {\n    let checked: str = \" \";\n    checked = true;\n    let t = Task { title: \"x\", completed: false };\n}\n";
+    let app_uri = "file:///ws/chk/app/index.rut";
+    pool.run_until(lsp.index_file(
         app_uri.to_string(),
-        "chkapp".to_string(),
-        "".to_string(),
         doc.to_string(),
-    )));
-    assert!(
-        stamped["decls"].as_array().unwrap().is_empty(),
-        "{}",
-        stamped
-    );
+        Some("chkapp".to_string()),
+        Some("index.rut".to_string()),
+    ));
 
     // the analyze lane returns the MERGED diags: both checker sites,
     // `source: "rut"`, each on its own line
@@ -421,46 +418,37 @@ fn analyze_runs_the_checker_over_a_stamped_chain() {
 }
 
 #[test]
-fn index_mod_at_stamps_the_tree_and_feeds_the_use_walk() {
+fn index_file_stamps_the_tree_and_feeds_the_import_walk() {
     let (lsp, mut pool) = Lsp::spawn_native();
-    // the root: `pub mod layout;` rides back as the mount walk's
-    // next hop (the host reads its children from the envelope)
-    let root_src = "pub mod layout;\nmod secret;\npub fn tag() -> i32 { return 1; }\n";
-    let uri_root = "file:///ws/gadgets/mod.rut";
-    let out = take(pool.run_until(lsp.index_mod_at(
+    // the root: `export * as layout from "./layout";` rides back as
+    // the barrel's namespace row
+    let root_src =
+        "export * as layout from \"./layout\";\nexport function tag() -> i32 { return 1; }\n";
+    let uri_root = "file:///ws/gadgets/index.rut";
+    pool.run_until(lsp.index_file(
         uri_root.to_string(),
-        "gadgets".to_string(),
-        "".to_string(),
         root_src.to_string(),
-    )));
-    assert_eq!(
-        out["decls"],
-        serde_json::json!([{ "name": "layout", "vis": "pub" }, { "name": "secret", "vis": "mod" }]),
-        "{}",
-        out["decls"]
-    );
-    // the child, stamped at its mod path
+        Some("gadgets".to_string()),
+        Some("index.rut".to_string()),
+    ));
+    // the child, stamped at its record
     let layout_src =
-        "pub struct Column {\n    pub w: i32;\n}\npub fn mk() -> Column { return Column { w: 1 }; }\n";
-    let uri_layout = "file:///ws/gadgets/layout/mod.rut";
-    let out = take(pool.run_until(lsp.index_mod_at(
+        "export struct Column {\n    public w: i32;\n}\nexport function mk() -> Column { return Column { w: 1 }; }\n";
+    let uri_layout = "file:///ws/gadgets/layout/index.rut";
+    pool.run_until(lsp.index_file(
         uri_layout.to_string(),
-        "gadgets".to_string(),
-        "layout".to_string(),
         layout_src.to_string(),
-    )));
-    assert!(
-        out["decls"].as_array().unwrap().is_empty(),
-        "{}",
-        out["decls"]
-    );
+        Some("gadgets".to_string()),
+        Some("layout/index.rut".to_string()),
+    ));
 
-    // `use gadgets::layout::⏐` — the walked module's exports (the
-    // private `secret` edge walked would be empty)
-    let doc = "use gadgets::layout::;\nfn main() -> nil {\n}\n";
+    // `import * as gadgets from \"gadgets\"; gadgets::layout::⏐` — the
+    // walked module's exports (the namespace member tier)
+    let doc = "import * as gadgets from \"gadgets\";\nfunction main() -> nil {\n    gadgets::layout::\n}\n";
     let uri = "file:///ws/main.rut";
     take(pool.run_until(lsp.analyze(uri.to_string(), doc.to_string())));
-    let items = take(pool.run_until(lsp.complete(uri.to_string(), doc.to_string(), 0, 21)));
+    let end = doc.lines().nth(2).unwrap().len() as u32;
+    let items = take(pool.run_until(lsp.complete(uri.to_string(), doc.to_string(), 2, end)));
     let labels: Vec<&str> = items
         .as_array()
         .unwrap()
@@ -469,8 +457,9 @@ fn index_mod_at_stamps_the_tree_and_feeds_the_use_walk() {
         .collect();
     assert!(labels.contains(&"Column"), "{labels:?}");
     assert!(labels.contains(&"mk"), "{labels:?}");
-    // the root tier offers the pub mod child, never the private one
-    let items = take(pool.run_until(lsp.complete(uri.to_string(), doc.to_string(), 0, 13)));
+    // the root tier offers the pub namespace child, never the private one
+    let clause = "import {  } from \"gadgets\";";
+    let items = take(pool.run_until(lsp.complete(uri.to_string(), clause.to_string(), 0, 9)));
     let labels: Vec<&str> = items
         .as_array()
         .unwrap()
@@ -480,7 +469,7 @@ fn index_mod_at_stamps_the_tree_and_feeds_the_use_walk() {
     assert!(labels.contains(&"layout"), "{labels:?}");
     assert!(
         !labels.contains(&"secret"),
-        "a bare `mod` edge never crosses: {labels:?}"
+        "a private namespace edge never crosses: {labels:?}"
     );
     assert!(
         !labels.contains(&"Column"),
@@ -495,8 +484,9 @@ fn index_mod_at_stamps_the_tree_and_feeds_the_use_walk() {
 fn a_dropped_loop_answers_the_error_envelope() {
     let (lsp, pool) = Lsp::spawn_native();
     drop(pool);
-    let out = take(futures::executor::block_on(
-        lsp.analyze("file:///ws/gone.rut".into(), "fn main() -> nil {}\n".into()),
-    ));
+    let out = take(futures::executor::block_on(lsp.analyze(
+        "file:///ws/gone.rut".into(),
+        "function main() -> nil {}\n".into(),
+    )));
     assert!(out["error"].as_str().unwrap().contains("loop"), "{out}");
 }

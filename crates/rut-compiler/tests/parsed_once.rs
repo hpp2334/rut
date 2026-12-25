@@ -10,7 +10,6 @@
 //! panels in file order, and the program check's miss still names the
 //! file the `use` was written in.
 
-use rut_ast::Vis;
 use rut_compiler::{Compiler, Manifest, ModuleSource, Spec, StagedPkg};
 
 /// A staged package: the root file, then `(mod path, edge vis, text)`
@@ -19,14 +18,12 @@ fn key(name: &str) -> Spec {
     Spec::of(name, 0).expect("a package name")
 }
 
-fn pkg(name: &str, root: &str, children: &[(&str, Vis, &str)]) -> StagedPkg {
+fn pkg(name: &str, root: &str, children: &[(&str, &str)]) -> StagedPkg {
     let mut files = Vec::with_capacity(1 + children.len());
     files.push(ModuleSource::root(root.to_string()));
-    files.extend(children.iter().map(|(path, vis, text)| ModuleSource {
-        path: path.to_string(),
-        vis: *vis,
+    files.extend(children.iter().map(|(file, text)| ModuleSource {
         text: text.to_string(),
-        file: format!("{path}.rut"),
+        file: file.to_string(),
     }));
     StagedPkg {
         spec: key(name),
@@ -37,8 +34,9 @@ fn pkg(name: &str, root: &str, children: &[(&str, Vis, &str)]) -> StagedPkg {
     }
 }
 
-const ROOT: &str = "mod a;\nmod b;\n\npub fn root_fn() {\n    b::ok();\n}\n";
-const B: &str = "pub fn ok() {}\n";
+const ROOT: &str =
+    "\n\nimport * as b from \"@/b\";\nexport function root_fn() {\n    b::ok();\n}\n";
+const B: &str = "export function ok() {}\n";
 
 /// 1-based line of a file-local span inside its own file's text.
 fn line_of(text: &str, lo: u32) -> usize {
@@ -57,8 +55,8 @@ fn an_open_body_at_a_childs_end_does_not_swallow_the_next_file() {
         "app",
         ROOT,
         &[
-            ("a", Vis::Pkg, "pub fn broken() {\n    let x = 1;\n"),
-            ("b", Vis::Pkg, B),
+            ("a.rut", "export function broken() {\n    let x = 1;\n"),
+            ("b.rut", B),
         ],
     ));
     let out = compiler.compile(&key("app"));
@@ -80,8 +78,8 @@ fn a_real_error_in_a_child_names_only_that_child() {
         "app",
         ROOT,
         &[
-            ("a", Vis::Pkg, "pub fn broken() { let = ;"),
-            ("b", Vis::Pkg, B),
+            ("a.rut", "export function broken() { let = ;"),
+            ("b.rut", B),
         ],
     ));
     let out = compiler.compile(&key("app"));
@@ -105,8 +103,8 @@ fn a_bom_child_file_compiles() {
     let mut compiler = Compiler::new();
     compiler.load(pkg(
         "app",
-        "mod a;\n\npub fn root_fn() {\n    a::ok();\n}\n",
-        &[("a", Vis::Pub, "\u{FEFF}pub fn ok() {}\n")],
+        "\n\nimport * as a from \"@/a\";\nexport function root_fn() {\n    a::ok();\n}\n",
+        &[("a.rut", "\u{FEFF}export function ok() {}\n")],
     ));
     let out = compiler.compile(&key("app"));
     assert!(out.diags.is_empty(), "{:?}", out.diags);
@@ -119,18 +117,17 @@ fn a_bom_child_file_compiles() {
 /// error is reported in `b`, on `b`'s own line.
 #[test]
 fn a_crlf_child_file_does_not_move_the_next_file() {
-    let b = "pub fn ok() {\n    let q = undefined_name;\n}\n";
+    let b = "export function ok() {\n    let q = undefined_name;\n}\n";
     let mut compiler = Compiler::new();
     compiler.load(pkg(
         "app",
         ROOT,
         &[
             (
-                "a",
-                Vis::Pkg,
-                "pub fn helper() {\r\n    let x = 1;\r\n    let y = 2;\r\n}\r\n",
+                "a.rut",
+                "export function helper() {\r\n    let x = 1;\r\n    let y = 2;\r\n}\r\n",
             ),
-            ("b", Vis::Pkg, b),
+            ("b.rut", b),
         ],
     ));
     let out = compiler.compile(&key("app"));
@@ -154,10 +151,13 @@ fn host_rows_skip_only_the_broken_file() {
     let mut compiler = Compiler::new();
     compiler.load(pkg(
         "app",
-        "pub host fn top(x: i64) -> i64;\n",
+        "export host function top(x: i64) -> i64;\n",
         &[
-            ("a", Vis::Pub, "pub host fn inner(x: i64) -> i64;\n"),
-            ("b", Vis::Pub, "pub host fn gone(x: i64) -> i64;\nlet = ;\n"),
+            ("a.rut", "export host function inner(x: i64) -> i64;\n"),
+            (
+                "b.rut",
+                "export host function gone(x: i64) -> i64;\nlet = ;\n",
+            ),
         ],
     ));
     let mut names: Vec<String> = compiler
@@ -181,7 +181,7 @@ fn a_second_compile_rides_the_same_table() {
     compiler.load(pkg(
         "app",
         ROOT,
-        &[("a", Vis::Pkg, "pub fn a_fn() {}\n"), ("b", Vis::Pkg, B)],
+        &[("a.rut", "export function a_fn() {}\n"), ("b.rut", B)],
     ));
     for _ in 0..2 {
         let out = compiler.compile(&key("app"));
@@ -197,8 +197,8 @@ fn program_check_names_the_importing_file() {
     let mut compiler = Compiler::new();
     compiler.load(pkg(
         "app",
-        "mod imp;\npub fn root_fn() {}\n",
-        &[("imp", Vis::Pub, "use missing::{Thing};\n")],
+        "\nexport function root_fn() {}\n",
+        &[("imp.rut", "import { Thing } from \"missing\";\n")],
     ));
     let err = compiler
         .check_program(&key("app"))
@@ -207,7 +207,7 @@ fn program_check_names_the_importing_file() {
     assert!(err.starts_with("`app` (imp): "), "{err}");
     // and a root-level use keeps the bare shape
     let mut flat = Compiler::new();
-    flat.load(pkg("app", "use missing::{Thing};\n", &[]));
+    flat.load(pkg("app", "import { Thing } from \"missing\";\n", &[]));
     let err = flat
         .check_program(&key("app"))
         .expect_err("not offered")
@@ -230,10 +230,10 @@ fn a_packages_panel_is_its_files_panels_in_file_order() {
     let mut compiler = Compiler::new();
     compiler.load(pkg(
         "app",
-        "mod x;\nmod y;\n\npub fn root_fn() {\n    x::ok();\n    y::ok();\n}\n",
+        "\n\nimport * as x from \"@/x\";\nimport * as y from \"@/y\";\nexport function root_fn() {\n    x::ok();\n    y::ok();\n}\n",
         &[
-            ("x", Vis::Pub, "pub fn ok() { let = ;\n"),
-            ("y", Vis::Pub, "pub fn ok() {}\nlet s = \"unterminated;\n"),
+            ("x.rut", "export function ok() { let = ;\n"),
+            ("y.rut", "export function ok() {}\nlet s = \"unterminated;\n"),
         ],
     ));
     let out = compiler.compile(&key("app"));
@@ -268,8 +268,8 @@ fn a_call_site_argument_diag_names_the_callers_file() {
     let mut compiler = Compiler::new();
     compiler.load(pkg(
         "app",
-        "mod b;\noffer fn main() {\n    b::take(1);\n}\n",
-        &[("b", Vis::Pub, "pub fn take(s: str) {}\n")],
+        "\nimport * as b from \"@/b\";\noffer function main() {\n    b::take(1);\n}\n",
+        &[("b.rut", "export function take(s: str) {}\n")],
     ));
     let out = compiler.compile(&key("app"));
     assert!(
@@ -305,13 +305,10 @@ fn a_union_alias_bound_resolves_in_the_alias_own_file() {
     let mut compiler = Compiler::new();
     compiler.load(pkg(
         "app",
-        "mod num;\nmod b;\noffer fn main() {\n    let r = b::f(1);\n}\n",
+        "\nimport * as b from \"@/b\";\noffer function main() {\n    let r = b::f(1);\n}\n",
         &[
-            ("num", Vis::Pub, "pub type Numeric = i32 | f64;\n"),
-            (
-                "b",
-                Vis::Pub,
-                "use num::{ Numeric };\n\npub fn f<K requires Numeric>(k: K) -> K {\n    return k;\n}\n",
+            ("num.rut", "export type Numeric = i32 | f64;\n"),
+            ("b.rut", "import { Numeric } from \"@/num\";\n\nexport function f<K requires Numeric>(k: K) -> K {\n    return k;\n}\n",
             ),
         ],
     ));
@@ -326,7 +323,7 @@ fn a_union_alias_bound_resolves_in_the_alias_own_file() {
     let mut same = Compiler::new();
     same.load(pkg(
         "app",
-        "type Numeric = i32 | f64;\n\nfn f<K requires Numeric>(k: K) -> K {\n    return k;\n}\n\noffer fn main() -> i32 {\n    return f(1);\n}\n",
+        "type Numeric = i32 | f64;\n\nfunction f<K requires Numeric>(k: K) -> K {\n    return k;\n}\n\noffer function main() -> i32 {\n    return f(1);\n}\n",
         &[],
     ));
     let out = same.compile(&key("app"));
@@ -350,12 +347,15 @@ fn pad(n: usize) -> String {
 /// fns carry row 0.
 #[test]
 fn an_ops_row_carries_its_fn_module_file() {
-    let ok = format!("pub fn ok() -> i64 {{\n{}    return p24;\n}}\n", pad(25));
+    let ok = format!(
+        "export function ok() -> i64 {{\n{}    return p24;\n}}\n",
+        pad(25)
+    );
     let mut compiler = Compiler::new();
     compiler.load(pkg(
         "app",
-        "mod b;\noffer fn main() -> i64 {\n    return b::ok();\n}\n",
-        &[("b", Vis::Pub, &ok)],
+        "\nimport * as b from \"@/b\";\noffer function main() -> i64 {\n    return b::ok();\n}\n",
+        &[("b.rut", &ok)],
     ));
     let out = compiler.compile(&key("app"));
     assert!(out.diags.is_empty(), "{:?}", out.diags);
@@ -380,17 +380,17 @@ fn an_ops_row_carries_its_fn_module_file() {
 #[test]
 fn a_child_fn_positions_are_its_own_files_lines() {
     let root = format!(
-        "{}mod b;\noffer fn main() -> i64 {{\n    return b::zz_child_probe();\n}}\n",
+        "{}import * as b from \"@/b\";\noffer function main() -> i64 {{\n    return b::zz_child_probe();\n}}\n",
         (0..40)
             .map(|i| format!("// filler {i}\n"))
             .collect::<String>()
     );
     let b = format!(
-        "pub fn zz_child_probe() -> i64 {{\n{}    return p24;\n}}\n",
+        "export function zz_child_probe() -> i64 {{\n{}    return p24;\n}}\n",
         pad(25)
     );
     let mut compiler = Compiler::new();
-    compiler.load(pkg("app", &root, &[("b", Vis::Pub, &b)]));
+    compiler.load(pkg("app", &root, &[("b.rut", &b)]));
     let out = compiler.compile(&key("app"));
     assert!(out.diags.is_empty(), "{:?}", out.diags);
     let program = out.program.expect("the package links");

@@ -59,9 +59,9 @@ fn run_main(src: &str) -> i32 {
 #[test]
 fn prim_is_same_type_folds_both_ways() {
     let v = run_main(
-        r#"use builtin::{ is_same_type };
+        r#"import { is_same_type } from "builtin";
 
-offer fn main() -> i32 {
+offer function main() -> i32 {
     ((is_same_type<f32, f32>()) as i32) * 1000
         + ((is_same_type<f32, f64>()) as i32) * 100
         + ((is_same_type<f64, f64>()) as i32) * 10
@@ -75,13 +75,13 @@ offer fn main() -> i32 {
 #[test]
 fn prim_is_same_type_folds_in_a_generic_body() {
     let v = run_main(
-        r#"use builtin::{ is_same_type };
+        r#"import { is_same_type } from "builtin";
 
-fn width<T requires f32 | f64>() -> i32 {
+function width<T requires f32 | f64>() -> i32 {
     ((is_same_type<T, f32>()) as i32) * 10 + ((is_same_type<T, f64>()) as i32)
 }
 
-offer fn main() -> i32 {
+offer function main() -> i32 {
     width<f32>() * 100 + width<f64>()
 }
 "#,
@@ -96,15 +96,15 @@ fn folded_dispatch_prunes_the_dead_arm() {
     // `only64` takes f64 ONLY: the f32 member's else arm cannot
     // typecheck — pruning is what lets the member compile at all
     let v = run_main(
-        r#"use builtin::{ is_same_type };
+        r#"import { is_same_type } from "builtin";
 
-fn only64(v: f64) -> f64 { v + 0.0 }
+function only64(v: f64) -> f64 { v + 0.0 }
 
-fn pick<T requires f32 | f64>(x: T) -> T {
+function pick<T requires f32 | f64>(x: T) -> T {
     if (is_same_type<T, f32>()) { x } else { only64(x) }
 }
 
-offer fn main() -> i32 {
+offer function main() -> i32 {
     let a = pick(2.5f32);
     let b = pick(4.5f64);
     if (a == 2.5f32 && b == 4.5) { 1 } else { 0 }
@@ -117,13 +117,13 @@ offer fn main() -> i32 {
 #[test]
 fn folded_dispatch_selects_through_an_else_if_chain() {
     let v = run_main(
-        r#"use builtin::{ is_same_type };
+        r#"import { is_same_type } from "builtin";
 
-fn width<T requires f32 | f64>(x: T) -> i32 {
+function width<T requires f32 | f64>(x: T) -> i32 {
     if (is_same_type<T, f32>()) { 32 } else if (is_same_type<T, f64>()) { 64 } else { 0 }
 }
 
-offer fn main() -> i32 {
+offer function main() -> i32 {
     width(1.0f32) * 100 + width(2.0f64) * 10
 }
 "#,
@@ -135,15 +135,15 @@ offer fn main() -> i32 {
 fn folded_dispatch_in_the_value_form() {
     // the if ATOM (expression position) prunes through the same law
     let v = run_main(
-        r#"use builtin::{ is_same_type };
+        r#"import { is_same_type } from "builtin";
 
-fn only64(v: f64) -> f64 { v * 2.0 }
+function only64(v: f64) -> f64 { v * 2.0 }
 
-fn pick<T requires f32 | f64>(x: T) -> f64 {
+function pick<T requires f32 | f64>(x: T) -> f64 {
     if (is_same_type<T, f32>()) { 1.0 } else { only64(x) }
 }
 
-offer fn main() -> i32 {
+offer function main() -> i32 {
     pick(9.0f64) as i32
 }
 "#,
@@ -154,11 +154,11 @@ offer fn main() -> i32 {
 #[test]
 fn folded_dispatch_in_the_tail_statement_form() {
     let v = run_main(
-        r#"use builtin::{ is_same_type };
+        r#"import { is_same_type } from "builtin";
 
-fn only64(v: f64) -> f64 { v * 3.0 }
+function only64(v: f64) -> f64 { v * 3.0 }
 
-fn pick<T requires f32 | f64>(x: T) -> f64 {
+function pick<T requires f32 | f64>(x: T) -> f64 {
     if (is_same_type<T, f32>()) {
         2.0
     } else {
@@ -166,7 +166,7 @@ fn pick<T requires f32 | f64>(x: T) -> f64 {
     }
 }
 
-offer fn main() -> i32 {
+offer function main() -> i32 {
     pick(5.0f64) as i32
 }
 "#,
@@ -177,9 +177,9 @@ offer fn main() -> i32 {
 #[test]
 fn no_else_form_runs_only_the_live_arm() {
     let v = run_main(
-        r#"use builtin::{ is_same_type };
+        r#"import { is_same_type } from "builtin";
 
-offer fn main() -> i32 {
+offer function main() -> i32 {
     let n = 0;
     if (is_same_type<f64, f32>()) { n = 10; }
     if (is_same_type<f64, f64>()) { n = n + 1; }
@@ -193,13 +193,13 @@ offer fn main() -> i32 {
 #[test]
 fn explicit_type_argument_picks_the_member() {
     let v = run_main(
-        r#"use builtin::{ is_same_type };
+        r#"import { is_same_type } from "builtin";
 
-fn width<T requires f32 | f64>(x: T) -> i32 {
+function width<T requires f32 | f64>(x: T) -> i32 {
     if (is_same_type<T, f32>()) { 32 } else { 64 }
 }
 
-offer fn main() -> i32 {
+offer function main() -> i32 {
     width<f64>(1.0) * 10 + width<f32>(2.0)
 }
 "#,
@@ -212,13 +212,13 @@ offer fn main() -> i32 {
 #[test]
 fn a_union_bound_rejects_out_of_union_members() {
     let msg = one_diag(
-        r#"use builtin::{ is_same_type };
+        r#"import { is_same_type } from "builtin";
 
-fn width<T requires f32 | f64>(x: T) -> i32 {
+function width<T requires f32 | f64>(x: T) -> i32 {
     if (is_same_type<T, f32>()) { 32 } else { 64 }
 }
 
-offer fn main() -> i32 {
+offer function main() -> i32 {
     width(3)
 }
 "#,
@@ -232,9 +232,9 @@ fn literal_true_still_compiles_both_arms() {
     // general constant-folding law: the agreement diagnostic keeps
     // firing on a literal condition (if_expr.rs's pinned shape)
     let msg = one_diag(
-        r#"use builtin::{ is_same_type };
+        r#"import { is_same_type } from "builtin";
 
-offer fn main() -> i32 {
+offer function main() -> i32 {
     let x = if (true) { 1 } else { "s" };
     x
 }

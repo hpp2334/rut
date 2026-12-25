@@ -81,7 +81,7 @@ fn one_round(
         return (code, spans, false);
     }
 
-    // per-register def/use sites (ascending)
+    // per-register def/import sites (ascending)
     let mut defs: HashMap<u16, Vec<usize>> = HashMap::new();
     let mut uses: HashMap<u16, Vec<usize>> = HashMap::new();
     for (pc, op) in code.iter().enumerate() {
@@ -302,7 +302,7 @@ fn ret_round(
         return (code, spans, false);
     }
 
-    // per-register def/use sites (ascending)
+    // per-register def/import sites (ascending)
     let mut defs: HashMap<u16, Vec<usize>> = HashMap::new();
     let mut uses: HashMap<u16, Vec<usize>> = HashMap::new();
     for (pc, op) in code.iter().enumerate() {

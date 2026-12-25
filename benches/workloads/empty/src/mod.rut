@@ -1,3 +1,0 @@
-// empty — startup baseline for rut: measures the process/compile floor.
-offer fn main() -> nil {
-}

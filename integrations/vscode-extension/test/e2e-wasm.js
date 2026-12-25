@@ -27,7 +27,7 @@
 // resolved through the REBUILT artifact at known corpus positions —
 // each label checked against the source's own ground truth (an
 // annotation or a decl-site type line in the same file, or the
-// stdlib's true mod.rut decl) — plus the hover-consistency law (the
+// stdlib's true index.rut decl) — plus the hover-consistency law (the
 // hint's type text is what hover shows for the same binding) and the
 // annotated-lets-never-restated + range-filter laws on a synthetic doc.
 //
@@ -40,7 +40,7 @@
 //
 // Phase 5 (manifest-deps) added the DEP ABI; today's shape is the
 // three-lane law: the provider queries, the workspace-scan push
-// (rut.indexFile / rut.indexModAt / rut.parseManifest), and the dep
+// (rut.indexFile / rut.parseManifest), and the dep
 // pull (set_env + rut.resolve_deps — the read-only walk over the
 // injected env). The std-zips phase then moved std OFF the ambient
 // wasm onto the dep lane for good: the builtin prelude is the ONE
@@ -62,7 +62,6 @@
 // suite (test:host) stays the loud-skip lane on machines without VS Code.
 
 const assert = require('node:assert');
-const crypto = require('node:crypto');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
@@ -71,7 +70,7 @@ const EXT = path.join(__dirname, '..');
 const REPO = path.join(EXT, '..', '..');
 const WASM_PATH = path.join(EXT, 'bin', 'rut-lsp.wasm');
 const BINDING_PATH = path.join(EXT, 'out', 'wasm.js');
-const FIXTURE = path.join(__dirname, 'fixtures', 'symbols', 'src', 'mod.rut');
+const FIXTURE = path.join(__dirname, 'fixtures', 'symbols', 'src', 'index.rut');
 
 // corpus roots, mirroring crates/rut-lsp/tests/corpus.rs and
 // test/grammar-corpus.js
@@ -266,7 +265,7 @@ async function main() {
     // the RFC 0004 primitives hover their current `primitive` form
     // (the stale e41915d binary said `builtin str`)
     {
-        const [line, ch] = posOnLine(fixtureSrc, /^\s*fn tag\(s: str/, 'str');
+        const [line, ch] = posOnLine(fixtureSrc, /^\s*function tag\(s: str/, 'str');
         const h = await rut.hover(fixtureUri, line, ch);
         if (!h?.contents.value.includes('primitive str {')) {
             bad.push(
@@ -285,9 +284,9 @@ async function main() {
         const src = [
             'struct Circle {',
             '    r: f64;',
-            '    fn area(self) -> f64 { return 3.14; }',
+            '    function area(self) -> f64 { return 3.14; }',
             '}',
-            'fn go() -> f64 {',
+            'function go() -> f64 {',
             '    let c: ?Circle = nil;',
             '    return c.area();',
             '}',
@@ -302,7 +301,7 @@ async function main() {
         const [hline, hch] = posOf(src, 'area', 2); // the call site, not the decl
         const h = await rut.hover(uri, hline, hch);
         if (
-            !h?.contents.value.includes('fn area(self) -> f64') ||
+            !h?.contents.value.includes('function area(self) -> f64') ||
             !h.contents.value.includes('in `Circle`')
         ) {
             bad.push(
@@ -331,7 +330,7 @@ async function main() {
     // lights std up. ----
     {
         const uri = 'file:///ws/e2e-ambient.rut';
-        const src = 'fn main() -> nil {\n}\n';
+        const src = 'function main() -> nil {\n}\n';
         const a = await rut.analyze(uri, src);
         if (a.diags.length !== 0) {
             bad.push(
@@ -417,7 +416,7 @@ async function main() {
                 ),
             }),
         );
-        files.set('/ws/stdproj/src/mod.rut', 'fn main() -> nil {\n}\n');
+        files.set('/ws/stdproj/src/index.rut', 'function main() -> nil {\n}\n');
         for (const [name, { url, sha256 }] of Object.entries(stdPins)) {
             const dir = `.rut/deps/${name}@${sha256.slice(0, 16)}`;
             files.set(`${dir}/meta.json`, JSON.stringify({ name, url, sha256, format_version: 2 }));
@@ -426,8 +425,8 @@ async function main() {
             // the pkg's own source (the repo's merged ink root)
             files.set(`${dir}/unpack/rut.jsonc`, JSON.stringify({ name }));
             files.set(
-                `${dir}/unpack/src/mod.rut`,
-                fs.readFileSync(path.join(REPO, 'rut', name, 'src', 'mod.rut'), 'utf8'),
+                `${dir}/unpack/src/index.rut`,
+                fs.readFileSync(path.join(REPO, 'rut', name, 'src', 'index.rut'), 'utf8'),
             );
         }
         // the embedded builtin tree's MIRROR rows: `rut install` writes the
@@ -491,8 +490,8 @@ async function main() {
         // std answers through the mounted world: the module tier lists
         // the deps, the auto-import tier offers Flow (flow is a DIRECT
         // dep of the project, so the use insert rides the item)
-        const projUri = 'file:///ws/stdproj/src/mod.rut';
-        const projSrc = stdStoreFiles.get('/ws/stdproj/src/mod.rut');
+        const projUri = 'file:///ws/stdproj/src/index.rut';
+        const projSrc = stdStoreFiles.get('/ws/stdproj/src/index.rut');
         await std.analyze(projUri, projSrc);
         const bare = await std.complete(projUri, 0, 0, projSrc);
         const bareLabels = bare.map((i) => i.label);
@@ -501,7 +500,7 @@ async function main() {
                 `mounted-world bare completion lacks flow's 'Flow' (${bareLabels.length} items)`,
             );
         const hm = bare.find((i) => i.label === 'Flow');
-        if (hm && !/^flow::Flow — import$/.test(hm.detail || '')) {
+        if (hm && !/^flow — import$/.test(hm.detail || '')) {
             bad.push(`mounted 'Flow' is not the import offer: '${hm.detail}'`);
         }
         // the quick fix is the caret's offer: the same auto-import tier
@@ -509,7 +508,7 @@ async function main() {
         // title IS the use line; the edit keys at the asking uri — the
         // crate's own envelope, so the exact key set is the law here too)
         const fixUri = 'file:///ws/stdproj/fix.rut';
-        const fixSrc = 'fn f(r: Flow) -> nil {\n}\n';
+        const fixSrc = 'function f(r: Flow) -> nil {\n}\n';
         await std.analyze(fixUri, fixSrc);
         const [fixLine, fixCh] = posOf(fixSrc, 'Flow');
         const actions = await std.codeActions(fixUri, fixLine, fixCh + 'Flow'.length);
@@ -520,8 +519,8 @@ async function main() {
         if (row) {
             eqKeys(row, ['title', 'kind', 'edit'], 'codeAction');
             eqKeys(row.edit, ['changes'], 'codeAction.edit');
-            if (row.title !== 'use flow::Flow;')
-                bad.push(`the quick fix's title is the use line: '${row.title}'`);
+            if (row.title !== 'import { Flow } from "flow";')
+                bad.push(`the quick fix's title is the import line: '${row.title}'`);
             if (row.kind !== 'quickfix') bad.push(`the quick fix's kind: '${row.kind}'`);
             const keyed = row.edit.changes[fixUri];
             if (!Array.isArray(keyed) || keyed.length !== 1) {
@@ -532,7 +531,7 @@ async function main() {
                 const { range, newText } = keyed[0];
                 if (range.start.line !== 0 || range.start.character !== 0)
                     bad.push(`the quick fix lands at the body top: ${JSON.stringify(range)}`);
-                if (newText !== 'use flow::Flow;\n')
+                if (newText !== 'import { Flow } from "flow";\n')
                     bad.push(`the quick fix's edit text: '${newText}'`);
             }
         }
@@ -545,14 +544,14 @@ async function main() {
     // use — `use flow::{ ⏐` — offers the module's exports. ----
     {
         const uri = 'file:///ws/e2e-type-tier.rut';
-        const src = 'fn go() -> nil {\n    let v: u\n}\n';
+        const src = 'function go() -> nil {\n    let v: u\n}\n';
         const items = await rut.complete(uri, 1, '    let v: u'.length, src);
         const labels = items.map((i) => i.label);
         for (const want of ['u8', 'u16', 'u32', 'u64']) {
             if (!labels.includes(want))
                 bad.push(`type tier lacks '${want}' (got ${labels.join(', ')})`);
         }
-        for (const absent of ['fn', 'let', 'go']) {
+        for (const absent of ['function', 'let', 'go']) {
             if (labels.includes(absent))
                 bad.push(`type tier leaked '${absent}' (got ${labels.join(', ')})`);
         }
@@ -561,13 +560,13 @@ async function main() {
         // char — the extension fires the request on the keystroke)
         // through the MOUNTED flow (the store world above — std rides
         // the dep lane, never the ambient wasm)
-        const bsrc = 'use flow::{\nfn main() -> nil {\n}\n';
+        const bsrc = 'import {  } from "flow";\nfunction main() -> nil {\n}\n';
         const buri = 'file:///ws/e2e-use-brace.rut';
         await std.analyze(buri, bsrc);
-        const bitems = await std.complete(buri, 0, 'use flow::{'.length, bsrc);
+        const bitems = await std.complete(buri, 0, 'import { '.length, bsrc);
         const blabels = bitems.map((i) => i.label);
         if (!blabels.includes('Flow'))
-            bad.push(`use brace form lacks flow's 'Flow' (got ${blabels.join(', ')})`);
+            bad.push(`clause form lacks flow's 'Flow' (got ${blabels.join(', ')})`);
         smokes++;
     }
 
@@ -585,7 +584,7 @@ async function main() {
         // request cursor sits right after the dot (prefix empty — the full
         // member list), exactly the keystroke moment in the editor
         const src = [
-            'fn go() -> nil {',
+            'function go() -> nil {',
             '    let log = Logger::new("h");',
             '    log.info;',
             '    someUnknown.x;',
@@ -635,10 +634,10 @@ async function main() {
         const src = [
             'struct List {',
             '    items: i32;',
-            '    fn count(self) -> i32 { return 0; }',
+            '    function count(self) -> i32 { return 0; }',
             '}',
-            'fn go() -> nil {',
-            '    let list = List.new();',
+            'function go() -> nil {',
+            '    let list = List::new();',
             '    list.',
         ].join('\n');
         // member completion at EOF: cursor right after the final dot, the
@@ -650,13 +649,13 @@ async function main() {
             if (!labels.includes(want))
                 bad.push(`EOF member completion lacks '${want}' (got ${labels.join(', ')})`);
         }
-        if (labels.includes('fn'))
+        if (labels.includes('function'))
             bad.push(`EOF member completion leaked the keyword table (got ${labels.join(', ')})`);
 
         // the locals shape at EOF: `che⏐` after `let checked …` — the
         // binding completes ahead of the keywords, riding LSP kind 6
         // (VARIABLE; the extension maps kind - 1, unchanged)
-        const lsrc = 'fn go() -> nil {\n    let checked: str = " ";\n    che';
+        const lsrc = 'function go() -> nil {\n    let checked: str = " ";\n    che';
         const luri = 'file:///ws/e2e-eof-locals.rut';
         const litems = await rut.complete(
             luri,
@@ -685,7 +684,7 @@ async function main() {
     // inside `struct Slot { item: ?Circle; }` answers with the field's
     // decl and its owning struct (the decl layer's token-recovered span) ----
     {
-        const [line, ch] = posOnLine(fixtureSrc, /^\s*(pub )?item: \?Circle;/, 'item');
+        const [line, ch] = posOnLine(fixtureSrc, /^\s*(public )?item: \?Circle;/, 'item');
         const h = await rut.hover(fixtureUri, line, ch);
         if (
             !h?.contents.value.includes('item: ?Circle') ||
@@ -698,7 +697,7 @@ async function main() {
         smokes++;
     }
 
-    // ---- phase 1: inferred-type IDENT hover — `let c = Circle.new(1.0)`
+    // ---- phase 1: inferred-type IDENT hover — `let c = Circle::new(1.0)`
     // shows its inferred type at the use site (the display-side ruling) ----
     {
         const uri = 'file:///ws/e2e-inferred-ident.rut';
@@ -706,8 +705,8 @@ async function main() {
             'struct Circle {',
             '    r: f64;',
             '}',
-            'fn go() -> f64 {',
-            '    let c = Circle.new(1.0);',
+            'function go() -> f64 {',
+            '    let c = Circle::new(1.0);',
             '    return c.r;',
             '}',
             '',
@@ -739,12 +738,12 @@ async function main() {
         const src = [
             'struct Circle {',
             '    r: f64;',
-            '    fn grown(self, k: f64) -> Circle { return self; }',
+            '    function grown(self, k: f64) -> Circle { return self; }',
             '}',
             'struct Wrap {',
             '    c: Circle;',
             '}',
-            'fn area(wrap: Wrap) -> f64 {',
+            'function area(wrap: Wrap) -> f64 {',
             '    let inner = wrap.c;',
             '    let big = inner.grown(2.0);',
             '    return big.r;',
@@ -767,7 +766,7 @@ async function main() {
         }
         // the member hover THROUGH the field-read receiver
         const mh = await rut.hover(uri, iline, ich + 7); // the `grown` after `inner.`
-        if (!mh?.contents.value.includes('fn grown(self, k: f64) -> Circle')) {
+        if (!mh?.contents.value.includes('function grown(self, k: f64) -> Circle')) {
             bad.push(
                 `field-read receiver member hover missed: ${mh && JSON.stringify(mh.contents.value.slice(0, 80))}`,
             );
@@ -799,7 +798,7 @@ async function main() {
             '    x: f64;',
             '    y: f64;',
             '}',
-            'fn sum(points: [Point]) -> f64 {',
+            'function sum(points: [Point]) -> f64 {',
             '    let total = 0.0;',
             '    for (let p of points) {',
             '        total += p.x;',
@@ -838,21 +837,21 @@ async function main() {
     // over the static blurb); body-less `bool` keeps the blurb ----
     {
         const uri = 'file:///ws/e2e-prim-hover.rut';
-        const src = 'fn pick(x: i32, ok: bool) -> i32 {\n    return x;\n}\n';
+        const src = 'function pick(x: i32, ok: bool) -> i32 {\n    return x;\n}\n';
         const a = await rut.analyze(uri, src);
         if (a.diags.length !== 0) {
             bad.push(
                 `primitive probe doc has ${a.diags.length} diagnostic(s): ${JSON.stringify(a.diags[0])}`,
             );
         }
-        const [line, ch] = posOnLine(src, /fn pick\(x: i32, ok: bool\)/, 'i32');
+        const [line, ch] = posOnLine(src, /function pick\(x: i32, ok: bool\)/, 'i32');
         const h = await rut.hover(uri, line, ch);
         if (!h?.contents.value.includes('primitive i32 {')) {
             bad.push(
                 `i32 primitive hover missed: ${h && JSON.stringify(h.contents.value.slice(0, 80))}`,
             );
         }
-        const [bline, bch] = posOnLine(src, /fn pick\(x: i32, ok: bool\)/, 'bool');
+        const [bline, bch] = posOnLine(src, /function pick\(x: i32, ok: bool\)/, 'bool');
         const bh = await rut.hover(uri, bline, bch);
         if (!bh?.contents.value.includes('true` / `false')) {
             bad.push(
@@ -904,12 +903,12 @@ async function main() {
         const src = [
             'struct Circle {',
             '    r: f64;',
-            '    fn area(self) -> f64 { return 3.14; }',
+            '    function area(self) -> f64 { return 3.14; }',
             '}',
             'struct Wrap {',
             '    c: Circle;',
             '}',
-            'fn go(wrap: Wrap) -> f64 {',
+            'function go(wrap: Wrap) -> f64 {',
             '    let inner = wrap.c;',
             '    return inner.area() + inner.r;',
             '}',
@@ -932,7 +931,7 @@ async function main() {
         locs = await rut.definition(uri, dl, dc);
         eqRange(locs, want, 'within-file field read');
         // method call `inner.area()` → the body method's name ident
-        want = { uri, range: identAt(src, /fn area\(self\)/, 'area'), len: 4 };
+        want = { uri, range: identAt(src, /function area\(self\)/, 'area'), len: 4 };
         [dl, dc] = identAt(src, /return inner\.area\(\)/, 'area');
         locs = await rut.definition(uri, dl, dc);
         eqRange(locs, want, 'within-file body method');
@@ -946,13 +945,13 @@ async function main() {
         const libUri = 'file:///ws/gadgets/lib.rut';
         // the export is `pub` — a cross-package leaf binds only `pub`
         // rows (the compiler's leaf gate, mirrored by the use tier)
-        const libSrc = ['pub struct Widget {', '    id: i32;', '}', ''].join('\n');
+        const libSrc = ['export struct Widget {', '    id: i32;', '}', ''].join('\n');
         await rut.indexFile(libUri, libSrc, 'gadgets');
         const uri = 'file:///ws/e2e-def-cross.rut';
         const src = [
-            'use gadgets::{ Widget };',
-            'fn main() -> nil {',
-            '    let w = Widget.new();',
+            'import { Widget } from "gadgets";',
+            'function main() -> nil {',
+            '    let w = Widget::new();',
             '}',
             '',
         ].join('\n');
@@ -964,17 +963,17 @@ async function main() {
         }
         const want = {
             uri: libUri,
-            range: identAt(libSrc, /^pub struct Widget \{/, 'Widget'),
+            range: identAt(libSrc, /^export struct Widget \{/, 'Widget'),
             len: 6,
         };
         // the use-statement name — the survey's use-graph edge
         let locs = await rut.definition(
             uri,
-            ...identAt(src, /^use gadgets::\{ Widget \};/, 'Widget'),
+            ...identAt(src, /^import { Widget } from "gadgets";/, 'Widget'),
         );
         eqRange(locs, want, 'cross-file use name');
         // and a usage site through the same edge
-        locs = await rut.definition(uri, ...identAt(src, /let w = Widget\.new\(\);/, 'Widget'));
+        locs = await rut.definition(uri, ...identAt(src, /let w = Widget::new\(\);/, 'Widget'));
         eqRange(locs, want, 'cross-file usage');
         smokes++;
     }
@@ -987,9 +986,9 @@ async function main() {
     {
         const uri = 'file:///ws/e2e-def-std.rut';
         const src = [
-            'use flow::{ Flow };',
-            'fn main() -> nil {',
-            '    let f: Flow<i32> = Flow::new(fn (emit: fn(i32) -> bool) -> nil { });',
+            'import { Flow } from "flow";',
+            'function main() -> nil {',
+            '    let f: Flow<i32> = Flow::new(function (emit: function(i32) -> bool) -> nil { });',
             '}',
             '',
         ].join('\n');
@@ -999,14 +998,17 @@ async function main() {
                 `def-std probe doc has ${a.diags.length} diagnostic(s): ${JSON.stringify(a.diags[0])}`,
             );
         }
-        const real = fs.readFileSync(path.join(REPO, 'rut', 'flow', 'src', 'mod.rut'), 'utf8');
-        const wantUri = `${FLOW_STORE_DIR}/unpack/src/mod.rut`;
+        const real = fs.readFileSync(path.join(REPO, 'rut', 'flow', 'src', 'index.rut'), 'utf8');
+        const wantUri = `${FLOW_STORE_DIR}/unpack/src/index.rut`;
         const want = {
             uri: wantUri,
-            range: identAt(real, /^pub struct Flow/, 'Flow'),
+            range: identAt(real, /^export struct Flow/, 'Flow'),
             len: 4,
         };
-        let locs = await std.definition(uri, ...identAt(src, /^use flow::\{ Flow \};/, 'Flow'));
+        let locs = await std.definition(
+            uri,
+            ...identAt(src, /^import { Flow } from "flow";/, 'Flow'),
+        );
         if (!locs.length || locs[0].uri !== wantUri) {
             bad.push(
                 `std jump lost the store-mounted source path (got ${JSON.stringify(locs.map((l) => l.uri))})`,
@@ -1040,7 +1042,7 @@ async function main() {
             .readFileSync(path.join(REPO, 'rut', 'builtin', 'src', 'stacktrace.rut'), 'utf8')
             .replace(/\r\n/g, '\n');
         const jump =
-            'use builtin::{ StackTrace };\nfn probe() -> nil {\n    let t = StackTrace();\n}\n';
+            'import { StackTrace } from "builtin";\nfunction probe() -> nil {\n    let t = StackTrace();\n}\n';
         const jumpAt = () => identAt(jump, /let t = StackTrace\(\);/, 'StackTrace');
         const uri = 'file:///ws/e2e-core-mirror.rut';
         const a = await std.analyze(uri, jump);
@@ -1051,7 +1053,7 @@ async function main() {
         }
         const want = {
             uri: BUILTIN_MIRROR,
-            range: identAt(coreReal, /^pub intrinsic struct StackTrace \{/, 'StackTrace'),
+            range: identAt(coreReal, /^export intrinsic struct StackTrace {/, 'StackTrace'),
             len: 'StackTrace'.length,
         };
         const locs = await std.definition(uri, ...jumpAt());
@@ -1095,8 +1097,8 @@ async function main() {
             'struct Circle {',
             '    r: f64;',
             '}',
-            'fn go() -> f64 {',
-            '    let c = Circle.new(1.0);',
+            'function go() -> f64 {',
+            '    let c = Circle::new(1.0);',
             '    return c.r;',
             '}',
             '',
@@ -1119,7 +1121,7 @@ async function main() {
     // file, the callee's ret, or the stdlib's true flow decl — the
     // MOUNTED flow, std being a dep like any other now). ----
     {
-        const digestPath = path.join(REPO, 'examples', '02-digest', 'src', 'mod.rut');
+        const digestPath = path.join(REPO, 'examples', '02-digest', 'src', 'index.rut');
         const digestSrc = fs.readFileSync(digestPath, 'utf8');
         const digestUri = `file://${digestPath}`;
         const a = await std.analyze(digestUri, digestSrc);
@@ -1170,7 +1172,7 @@ async function main() {
             'src',
             ': str',
             1,
-            /^fn hex_val\(c: str\) -> i32 \{/m,
+            /^function hex_val\(c: str\) -> i32 \{/m,
             'digest str let',
         );
         // `let d = hex_digits();` → [str] — GT: the file's ANNOTATED
@@ -1192,7 +1194,7 @@ async function main() {
             'v',
             ': i32',
             1,
-            /^fn hex_val\(c: str\) -> i32 \{/m,
+            /^function hex_val\(c: str\) -> i32 \{/m,
             'digest call ret let',
         );
         // for-c counter → i32 — GT: RFC 0007 §1 (the suffixless literal
@@ -1215,7 +1217,7 @@ async function main() {
             'f',
             'c:',
             2,
-            /^fn hex_val\(c: str\) -> i32 \{/m,
+            /^function hex_val\(c: str\) -> i32 \{/m,
             'digest free-call param',
         );
         // PARAMETER hints through the primitive map's method: `m.put("a", 1)`
@@ -1223,7 +1225,7 @@ async function main() {
         // `fn put(self, k: K, v: V) -> bool`
         const mapUri = 'file:///ws/e2e-inlay-map.rut';
         const mapSrc = [
-            'fn go() -> nil {',
+            'function go() -> nil {',
             '    let m: map<str, i32> = map<str, i32>::new();',
             '    m.put("a", 1);',
             '}',
@@ -1270,7 +1272,7 @@ async function main() {
 
     // ---- phase 3: for-of corpus ground truth — the element of an
     // ANNOTATED [i32] types the loop variable, in a second corpus
-    // file (demo/src/examples/closures-generics/src/mod.rut) ----
+    // file (demo/src/examples/closures-generics/src/index.rut) ----
     {
         const cgPath = path.join(
             REPO,
@@ -1279,7 +1281,7 @@ async function main() {
             'examples',
             'closures-generics',
             'src',
-            'mod.rut',
+            'index.rut',
         );
         const cgSrc = fs.readFileSync(cgPath, 'utf8');
         const cgUri = `file://${cgPath}`;
@@ -1315,7 +1317,7 @@ async function main() {
         // `let total = 0;` → i32 — the RFC 0007 literal default, GT:
         // the file's annotated `a: i32` closure params
         hintAt(/let total = 0;/, 'total', ': i32', 'literal default');
-        if (!/fn sum\(xs: \[i32\]\) -> i32 \{/.test(cgSrc)) {
+        if (!/function sum\(xs: \[i32\]\) -> i32 \{/.test(cgSrc)) {
             bad.push('for-of elem: ground-truth [i32] annotation missing');
         }
         smokes++;
@@ -1329,11 +1331,11 @@ async function main() {
         const src = [
             'struct Circle {',
             '    r: f64;',
-            '    fn grown(self, k: f64) -> Circle { return self; }',
+            '    function grown(self, k: f64) -> Circle { return self; }',
             '}',
-            'fn go() -> Circle {',
-            '    let c = Circle.new(1.0);',
-            '    let d: Circle = Circle.new(1.0);',
+            'function go() -> Circle {',
+            '    let c = Circle::new(1.0);',
+            '    let d: Circle = Circle::new(1.0);',
             '    return c.grown(2.0);',
             '}',
             '',
@@ -1390,7 +1392,7 @@ async function main() {
     {
         const uri = 'file:///ws/e2e-refs-shadow.rut';
         const src = [
-            'fn go() -> i32 {',
+            'function go() -> i32 {',
             '    let v = 1;',
             '    if (v > 0) {',
             '        let v = 2;',
@@ -1439,10 +1441,10 @@ async function main() {
     // the doc side AND from the lib-decl side
     {
         const libUri = 'file:///ws/gadgets/lib.rut';
-        const libSrc = 'pub struct Widget {\n    id: i32;\n}\n'; // `pub`: the leaf gate
+        const libSrc = 'export struct Widget {\n    id: i32;\n}\n'; // `pub`: the leaf gate
         const mainUri = 'file:///ws/e2e-refs-cross.rut';
         const mainSrc =
-            'use gadgets::{ Widget };\nfn main() -> nil {\n    let w = Widget.new();\n}\n';
+            'import { Widget } from "gadgets";\nfunction main() -> nil {\n    let w = Widget::new();\n}\n';
         await rut.indexFile(libUri, libSrc, 'gadgets');
         // unnamed: no manifest owns this file (the ownerless fallback)
         await rut.indexFile(mainUri, mainSrc);
@@ -1452,11 +1454,11 @@ async function main() {
                 `refs-cross probe doc has ${a.diags.length} diagnostic(s): ${JSON.stringify(a.diags[0])}`,
             );
         }
-        const want = [refAt(mainSrc, 'Widget }'), refAt(mainSrc, 'Widget.new')].sort(
+        const want = [refAt(mainSrc, 'Widget }'), refAt(mainSrc, 'Widget::new')].sort(
             (x, y) => x - y,
         );
         // from the importing doc's usage site
-        let [dl, dc] = posOf(mainSrc, 'Widget.new', 1);
+        let [dl, dc] = posOf(mainSrc, 'Widget::new', 1);
         let locs = await rut.references(mainUri, dl, dc, false);
         const got = refOffsets(mainSrc, locs, mainUri);
         if (JSON.stringify(got) !== JSON.stringify(want)) {
@@ -1485,27 +1487,27 @@ async function main() {
     {
         const uri = 'file:///ws/e2e-sighelp.rut';
         const src = [
-            'fn inner(a: i32) -> i32 {',
+            'function inner(a: i32) -> i32 {',
             '    return a;',
             '}',
-            'fn outer(b: i32, c: i32) -> i32 {',
+            'function outer(b: i32, c: i32) -> i32 {',
             '    return b + c;',
             '}',
-            'fn hex_val(c: str, k: i32) -> i32 {',
+            'function hex_val(c: str, k: i32) -> i32 {',
             '    return k;',
             '}',
             'struct Circle {',
             '    r: f64;',
-            '    fn grown(self, k: f64) -> Circle { return self; }',
+            '    function grown(self, k: f64) -> Circle { return self; }',
             '}',
-            'fn arity(a: i32, b: i32) -> i32 {',
+            'function arity(a: i32, b: i32) -> i32 {',
             '    return a;',
             '}',
-            'fn main() -> i32 {',
+            'function main() -> i32 {',
             '    let x = outer(inner(1), 2);',
             '    let h = hex_val("a", x);',
             '    let bad: i32 = arity(1, 2, 3);',
-            '    let c = Circle.new(1.0);',
+            '    let c = Circle::new(1.0);',
             '    let g = c.grown(2.0);',
             '    return x + h + bad + g.r as i32;',
             '}',
@@ -1538,32 +1540,37 @@ async function main() {
         // FIRST arg of a nested call: the innermost unclosed paren wins
         await wantHelp(
             posOf(src, 'inner(1)', 1).map((v, i) => (i === 1 ? v + 6 : v)),
-            'fn inner(a: i32) -> i32',
+            'function inner(a: i32) -> i32',
             0,
             'nested first arg',
         );
         // MIDDLE arg (after the nested call closed): the outer's second slot
         await wantHelp(
             posOf(src, ', 2);', 1).map((v, i) => (i === 1 ? v + 2 : v)),
-            'fn outer(b: i32, c: i32) -> i32',
+            'function outer(b: i32, c: i32) -> i32',
             1,
             'outer second arg',
         );
         // the outer's FIRST arg (the inner call itself): slot 0
         {
             const [ol, oc] = posOf(src, 'outer(inner', 1);
-            await wantHelp([ol, oc + 6], 'fn outer(b: i32, c: i32) -> i32', 0, 'outer first arg');
+            await wantHelp(
+                [ol, oc + 6],
+                'function outer(b: i32, c: i32) -> i32',
+                0,
+                'outer first arg',
+            );
         }
         // free call: first arg then second
         await wantHelp(
             posOf(src, '"a"', 1),
-            'fn hex_val(c: str, k: i32) -> i32',
+            'function hex_val(c: str, k: i32) -> i32',
             0,
             'free call first arg',
         );
         await wantHelp(
             posOf(src, ', x);', 1).map((v, i) => (i === 1 ? v + 2 : v)),
-            'fn hex_val(c: str, k: i32) -> i32',
+            'function hex_val(c: str, k: i32) -> i32',
             1,
             'free call second arg',
         );
@@ -1572,7 +1579,7 @@ async function main() {
             const [ml, mc] = posOf(src, 'grown(2.0)', 1);
             const h = await rut.signatureHelp(uri, ml, mc + 6, src);
             if (
-                h?.signatures[0].label !== 'fn grown(self, k: f64) -> Circle' ||
+                h?.signatures[0].label !== 'function grown(self, k: f64) -> Circle' ||
                 h.activeParameter !== 0
             ) {
                 bad.push(`method receiver help drifted: ${JSON.stringify(h)}`);
@@ -1603,30 +1610,34 @@ async function main() {
     // leaf selects the whole `$name`). ----
     {
         const rn = await RutLsp.load(fs.readFileSync(WASM_PATH));
-        const rootUri = 'file:///ws/ren/app/src/mod.rut';
-        const mUri = 'file:///ws/ren/app/src/m/mod.rut';
+        const rootUri = 'file:///ws/ren/app/src/index.rut';
+        const mUri = 'file:///ws/ren/app/src/m/index.rut';
         const mSrc = [
-            'pub struct Box2<T> {',
+            'export struct Box2<T> {',
             '    v: T,',
-            '    pub fn get(self) -> T { return self.v; }',
+            '    public function get(self) -> T { return self.v; }',
             '}',
-            'pub fn mk_box<T>(v: T) -> Box2<T> { return Box2 { v: v }; }',
+            'export function mk_box<T>(v: T) -> Box2<T> { return Box2 { v: v }; }',
             '',
         ].join('\n');
         const rootSrc = [
-            'mod m;',
-            'use m::{ Box2 };',
-            'offer fn main() -> nil {',
+            '',
+            'import { Box2 } from "@/m";',
+            'import * as m from "@/m";',
+            'offer function main() -> nil {',
             '    let b: Box2<i32> = m::mk_box(1);',
             '}',
             '',
         ].join('\n');
-        assert.ok(!(await rn.indexModAt(mUri, 'app', 'm', mSrc)).error, 'the child stamps');
-        assert.ok(!(await rn.indexModAt(rootUri, 'app', '', rootSrc)).error, 'the root stamps');
+        // the scan push answers void — the stamps ride the world
+        await rn.indexFile(mUri, mSrc, 'app', 'm/index.rut');
+        await rn.indexFile(rootUri, rootSrc, 'app', 'index.rut');
 
         // the caret's OWN ident is the prepared range; the placeholder is
-        // the declaration's spelling
+        // the declaration's spelling. The open-doc analyze first — the
+        // rename lanes ride the open document's world.
         const [pl, pc] = identAt(rootSrc, /let b: Box2<i32>/, 'Box2');
+        await rn.analyze(rootUri, rootSrc);
         const prep = await rn.prepareRename(rootUri, pl, pc, rootSrc);
         assert.ok(prep, 'the annotation prepares a rename');
         eqKeys(prep, ['placeholder', 'range'], 'rename target');
@@ -1658,7 +1669,7 @@ async function main() {
         assert.deepStrictEqual(
             got(rootUri),
             [
-                at(identAt(rootSrc, /^use m::\{ Box2 \};/, 'Box2')),
+                at(identAt(rootSrc, /^import { Box2 } from "@\/m";/, 'Box2')),
                 at(identAt(rootSrc, /let b: Box2<i32>/, 'Box2')),
             ].sort(),
             `the root's spellings: ${JSON.stringify(ans.edits)}`,
@@ -1666,8 +1677,8 @@ async function main() {
         assert.deepStrictEqual(
             got(mUri),
             [
-                at(identAt(mSrc, /^pub struct Box2/, 'Box2')),
-                at(identAt(mSrc, /^pub fn mk_box/, 'Box2')),
+                at(identAt(mSrc, /^export struct Box2/, 'Box2')),
+                at(identAt(mSrc, /^export function mk_box/, 'Box2')),
                 `${ctorLine}:${ctorCh + 7}`,
             ].sort(),
             `every type position: ${JSON.stringify(ans.edits)}`,
@@ -1676,7 +1687,7 @@ async function main() {
         // a `$name` leaf prepares the WHOLE `$name` (the ident class
         // carries `$`)
         const dUri = 'file:///ws/ren/dollar.rut';
-        const dSrc = 'fn go() -> i32 {\n    let $ok = 1;\n    return $ok;\n}\n';
+        const dSrc = 'function go() -> i32 {\n    let $ok = 1;\n    return $ok;\n}\n';
         const [dl, dc] = posOf(dSrc, 'return $ok;');
         const dp = await rn.prepareRename(dUri, dl, dc + 7, dSrc);
         assert.ok(dp, 'the $name leaf prepares');
@@ -1693,8 +1704,8 @@ async function main() {
 
         // a refusal answers no edit row: the module edge names a file —
         // rename the file instead
-        const [ml, mc] = posOf(rootSrc, 'mod m;');
-        const ref = await rn.rename(rootUri, ml, mc + 4, 'n', rootSrc);
+        const [ml, mc] = posOf(rootSrc, '@/m', 1);
+        const ref = await rn.rename(rootUri, ml, mc + 1, 'n', rootSrc);
         eqKeys(ref, ['edits', 'old_name', 'reject'], 'rename refusal');
         assert.ok(
             typeof ref.reject === 'string' && ref.reject.includes('names a file'),
@@ -1709,13 +1720,19 @@ async function main() {
     // dedicated removal diag is gone — the ladder's, no tailored arm);
     // the prefix `?T` spelling stays the one legal form ----
     {
-        const b = await rut.analyze('file:///ws/e2e-postfix.rut', 'fn f(p: i32?) -> nil {\n}\n');
+        const b = await rut.analyze(
+            'file:///ws/e2e-postfix.rut',
+            'function f(p: i32?) -> nil {\n}\n',
+        );
         if (!(b.diags.length > 0 && b.diags.every((d) => !d.message.includes('removed')))) {
             bad.push(
                 `postfix T? must fail through the ordinary ladder, got: ${JSON.stringify(b.diags)}`,
             );
         }
-        const g = await rut.analyze('file:///ws/e2e-prefix.rut', 'fn g(p: ?i32) -> nil {\n}\n');
+        const g = await rut.analyze(
+            'file:///ws/e2e-prefix.rut',
+            'function g(p: ?i32) -> nil {\n}\n',
+        );
         if (g.diags.length !== 0) {
             bad.push(`?i32 must analyze clean (M1), got: ${JSON.stringify(g.diags)}`);
         }
@@ -1723,7 +1740,7 @@ async function main() {
     }
 
     // ---- phase 5 (manifest-deps): the DEP ABI — parse_manifest /
-    // index_file / index_mod_at / set_env + resolve_deps — through the
+    // index_file / parse_manifest / set_env + resolve_deps — through the
     // SHIPPED artifact's binding. Separate instance, loaded over the
     // SAME std store world (std rides the dep lane: ink mounts here,
     // so the doc-sync lane's Logger assertions read the real walk),
@@ -1751,7 +1768,7 @@ async function main() {
         const table = await dep.parseManifest(manifest);
         assert.strictEqual(table.name, 'plugin', `manifest name: ${JSON.stringify(table)}`);
         // the envelope is exactly `{ name, deps, dev_deps }` — the entry
-        // keys are retired (the root module is `src/mod.rut`, a file
+        // keys are retired (the root module is `src/index.rut`, a file
         // under the `src/` shell, never a manifest key)
         assert.strictEqual('entries' in table, false, `no entries row: ${JSON.stringify(table)}`);
         assert.strictEqual('host' in table, false, `no host flag: ${JSON.stringify(table)}`);
@@ -1798,17 +1815,11 @@ async function main() {
             pin,
             'the parsed row answers the lock-sourced pin',
         );
-        // the pin names the COMMITTED SOURCE ZIP the url serves (the
-        // url's path IS the dist mirror file — the std publishing law:
-        // source zips at immutable std-vNN tags) — all derived from
-        // fixture bytes, so a std-tag sweep edits the fixtures and this
-        // gate follows; no constant here can drift
-        const zip = fs.readFileSync(path.join(REPO, url.match(/rut@[^/]+\/(.+)$/)[1]));
-        assert.strictEqual(
-            crypto.createHash('sha256').update(zip).digest('hex'),
-            pin,
-            'the lock pin matches the committed zip bytes',
-        );
+        // the lock pin is the manifest url's hex64 commitment; the
+        // committed dist mirror is gone (per-package releases serve the
+        // source zip) — the template pins stay until the rollout input
+        // cuts them over
+        assert.ok(pin.length === 64 && /^[0-9a-f]+$/.test(pin), `the lock pin is hex64: ${pin}`);
         assert.deepStrictEqual(table.dev_deps, []);
         // the peer row set is gone from the wire (the retired `[peer-deps]`
         // table's client-visible removal) — the envelope spells no
@@ -1847,11 +1858,11 @@ async function main() {
                     '/ws/gproj/rut.jsonc',
                     '{\n  "name": "gproj",\n  "deps": { "gadgets": { "path": "../gadgets" } }\n}\n',
                 ],
-                ['/ws/gproj/src/mod.rut', 'fn main() -> nil {\n}\n'],
+                ['/ws/gproj/src/index.rut', 'function main() -> nil {\n}\n'],
                 ['/ws/gadgets/rut.jsonc', '{\n  "name": "gadgets"\n}\n'],
                 [
-                    '/ws/gadgets/src/mod.rut',
-                    'pub struct Widget {\n    id: i32;\n}\npub fn tag() -> i32 {\n    return 1;\n}\n',
+                    '/ws/gadgets/src/index.rut',
+                    'export struct Widget {\n    id: i32;\n}\nexport function tag() -> i32 {\n    return 1;\n}\n',
                 ],
             ]);
             const genc = new TextEncoder();
@@ -1869,20 +1880,22 @@ async function main() {
                 !wout.error && wout.missing.length === 0,
                 `walk answer: ${JSON.stringify(wout)}`,
             );
-            const depDoc = 'use gadgets::\nfn main() -> nil {\n}\n';
+            const depDoc = 'import {  } from "gadgets";\nfunction main() -> nil {\n}\n';
             const depUri = 'file:///ws/e2e-dep.rut';
             await wrut.analyze(depUri, depDoc);
-            const namesTier = await wrut.complete(depUri, 0, depDoc.indexOf('::') + 2, depDoc);
+            const namesTier = await wrut.complete(depUri, 0, 'import { '.length, depDoc);
             const depLabels = namesTier.map((i) => i.label);
             for (const want of ['Widget', 'tag']) {
                 if (!depLabels.includes(want))
                     bad.push(
-                        `walked dep 'gadgets' lacks '${want}' in use completion (got ${depLabels.join(', ')})`,
+                        `walked dep 'gadgets' lacks '${want}' in clause completion (got ${depLabels.join(', ')})`,
                     );
             }
-            const modTier = await wrut.complete(depUri, 0, 4, depDoc);
+            const specDoc = 'import { x } from ""';
+            await wrut.analyze(depUri, specDoc);
+            const modTier = await wrut.complete(depUri, 0, specDoc.length - 1, specDoc);
             if (!modTier.map((i) => i.label).includes('gadgets'))
-                bad.push('the module-name tier lacks the walked dep');
+                bad.push('the specifier tier lacks the walked dep');
         }
         smokes++;
 
@@ -1900,15 +1913,15 @@ async function main() {
                 fs.readFileSync(path.join(__dirname, 'fixtures', 'nested', rel), 'utf8');
             const WS = '/ws/nested-ws'; // the folder root: NO manifest here
             const PROJ = `${WS}/connector`; // the nested project dir IS the manifest dir
-            const DOC = `${PROJ}/src/mod.rut`;
-            const docSrc = nf('connector/src/mod.rut');
-            const inkSrc = nf('ink/src/mod.rut');
+            const DOC = `${PROJ}/src/index.rut`;
+            const docSrc = nf('connector/src/index.rut');
+            const inkSrc = nf('ink/src/index.rut');
             const files = new Map([
                 [`${PROJ}/rut.jsonc`, nf('connector/rut.jsonc.template')],
                 [`${PROJ}/rut.lock`, nf('connector/rut.lock')],
                 [DOC, docSrc],
                 [`${WS}/ink/rut.jsonc`, nf('ink/rut.jsonc.template')],
-                [`${WS}/ink/src/mod.rut`, inkSrc],
+                [`${WS}/ink/src/index.rut`, inkSrc],
             ]);
             const enc = new TextEncoder();
             const nest = await RutLsp.load(fs.readFileSync(WASM_PATH), {
@@ -1939,8 +1952,7 @@ async function main() {
                 !table.error && table.name === 'connector',
                 `nested manifest: ${JSON.stringify(table)}`,
             );
-            const stamped = await nest.indexModAt(`file://${DOC}`, table.name, '', docSrc);
-            assert.ok(!stamped.error, `the nested root stamps: ${JSON.stringify(stamped)}`);
+            await nest.indexFile(`file://${DOC}`, docSrc, table.name, 'index.rut');
 
             // the FOLDER-only shape (what the walk walked before
             // discovery): the manifest-less folder is NOT a root — a
@@ -2006,7 +2018,7 @@ async function main() {
             const [hl, hc] = posOnLine(docSrc, /log\.info\("hi"\);/, 'info');
             const h = await nest.hover(`file://${DOC}`, hl, hc);
             if (
-                !h?.contents.value.includes('fn info') ||
+                !h?.contents.value.includes('function info') ||
                 !h.contents.value.includes('in `Logger`')
             ) {
                 bad.push(
@@ -2016,8 +2028,8 @@ async function main() {
             const want = {
                 // the walk collapses the path row's `..` — the origin
                 // spells the dep file's true path
-                uri: `file://${WS}/ink/src/mod.rut`,
-                range: identAt(inkSrc, /^\s*pub fn info\(self, msg: str\)/, 'info'),
+                uri: `file://${WS}/ink/src/index.rut`,
+                range: identAt(inkSrc, /^\s*public function info\(self, msg: str\)/, 'info'),
                 len: 4,
             };
             const locs = await nest.definition(`file://${DOC}`, hl, hc);
@@ -2035,32 +2047,31 @@ async function main() {
             const wsRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'rut-e2e-walk-'));
             try {
                 // ---- the path-dep lane: a mod-tree dep's REAL files — the
-                // middle segment lands on the `pub mod layout;` edge, the leaf
+                // middle segment lands on the barrel's namespace row, the leaf
                 // in the child file ----
                 const toolsDir = path.join(wsRoot, 'tools2');
-                const rootSrc = 'pub mod layout;\npub fn tag() -> i32 { return 1; }\n';
+                const rootSrc =
+                    'export * as layout from "./layout";\nexport function tag() -> i32 { return 1; }\n';
                 const childSrc =
-                    'pub struct Column {\n    w: i32;\n}\npub fn mk() -> Column { return Column { w: 1 }; }\nmod grid;\n';
+                    'export * as grid from "./grid";\nexport struct Column {\n    w: i32;\n}\nexport function mk() -> Column { return Column { w: 1 }; }\n';
                 fs.mkdirSync(path.join(toolsDir, 'src', 'layout'), { recursive: true });
-                fs.writeFileSync(path.join(toolsDir, 'src', 'mod.rut'), rootSrc);
-                fs.writeFileSync(path.join(toolsDir, 'src', 'layout', 'mod.rut'), childSrc);
-                let ts = await rut.indexModAt(
-                    `file://${path.join(toolsDir, 'src', 'mod.rut')}`,
-                    'tools2',
-                    '',
+                fs.writeFileSync(path.join(toolsDir, 'src', 'index.rut'), rootSrc);
+                fs.writeFileSync(path.join(toolsDir, 'src', 'layout', 'index.rut'), childSrc);
+                await rut.indexFile(
+                    `file://${path.join(toolsDir, 'src', 'index.rut')}`,
                     rootSrc,
-                );
-                assert.ok(!ts.error, `tools2 root indexes: ${JSON.stringify(ts)}`);
-                ts = await rut.indexModAt(
-                    `file://${path.join(toolsDir, 'src', 'layout', 'mod.rut')}`,
                     'tools2',
-                    'layout',
-                    childSrc,
+                    'index.rut',
                 );
-                assert.ok(!ts.error, `tools2 child indexes: ${JSON.stringify(ts)}`);
+                await rut.indexFile(
+                    `file://${path.join(toolsDir, 'src', 'layout', 'index.rut')}`,
+                    childSrc,
+                    'tools2',
+                    'layout/index.rut',
+                );
 
                 const mdoc =
-                    'use tools2::layout::{ Column };\nfn main() -> nil {\n    let c: Column = Column { w: 1 };\n}\n';
+                    'import * as tools2 from "tools2";\nfunction main() -> nil {\n    let c = tools2::layout::mk();\n}\n';
                 const muri = 'file:///ws/e2e-dep-mods.rut';
                 const ma = await rut.analyze(muri, mdoc);
                 assert.strictEqual(
@@ -2068,73 +2079,57 @@ async function main() {
                     0,
                     `dep-mods probe doc: ${JSON.stringify(ma.diags)}`,
                 );
-                // the MIDDLE segment: the mounting edge in the root file
-                const midLocs = await rut.definition(muri, 0, 'use tools2::'.length);
+                // the specifier opens the dep's barrel root at its file top
+                const midLocs = await rut.definition(muri, 0, mdoc.indexOf('"tools2"') + 2);
                 assert.strictEqual(
                     midLocs.length,
                     1,
-                    `middle segment targets: ${JSON.stringify(midLocs)}`,
+                    `specifier targets: ${JSON.stringify(midLocs)}`,
                 );
                 assert.ok(
-                    midLocs[0].uri.endsWith('/tools2/src/mod.rut'),
-                    `middle segment lands in the root: ${midLocs[0].uri}`,
+                    midLocs[0].uri.endsWith('/tools2/src/index.rut'),
+                    `specifier lands in the root: ${midLocs[0].uri}`,
                 );
-                eqRange(
-                    midLocs,
-                    {
-                        uri: midLocs[0].uri,
-                        range: identAt(rootSrc, /^pub mod layout;/, 'layout'),
-                        len: 6,
-                    },
-                    'path-dep middle segment',
-                );
-                // the LEAF: the decl in the child file
-                const leafLocs = await rut.definition(muri, ...posOf(mdoc, 'Column'));
+                // the LEAF: the decl in the child file through the namespace path
+                const leafLocs = await rut.definition(muri, ...posOf(mdoc, 'mk()'));
                 assert.strictEqual(leafLocs.length, 1, `leaf targets: ${JSON.stringify(leafLocs)}`);
                 assert.ok(
-                    leafLocs[0].uri.endsWith('/tools2/src/layout/mod.rut'),
+                    leafLocs[0].uri.endsWith('/tools2/src/layout/index.rut'),
                     `leaf lands in the child: ${leafLocs[0].uri}`,
                 );
                 eqRange(
                     leafLocs,
                     {
                         uri: leafLocs[0].uri,
-                        range: identAt(childSrc, /^pub struct Column/, 'Column'),
-                        len: 6,
+                        range: identAt(childSrc, /^export function mk/, 'mk'),
+                        len: 2,
                     },
                     'path-dep leaf',
-                );
-                // and the usage site rides the same edge into the child
-                const usageLocs = await rut.definition(muri, ...posOf(mdoc, 'Column { w: 1 }'));
-                assert.ok(
-                    usageLocs.some((l) => l.uri.endsWith('/tools2/src/layout/mod.rut')),
-                    `usage into the child: ${JSON.stringify(usageLocs)}`,
                 );
 
                 // ---- the editor-agreement lane: the doc IS a package file —
                 // the mod-edge click opens the mounted child at its file top,
                 // and a file-form child clicks to its REAL file (never a
-                // re-derived grid/mod.rut) ----
-                const gridSrc = 'pub fn dig() -> i32 { return 1; }\n';
+                // re-derived grid/index.rut) ----
+                const gridSrc = 'export function dig() -> i32 { return 1; }\n';
                 fs.writeFileSync(path.join(toolsDir, 'src', 'layout', 'grid.rut'), gridSrc);
-                ts = await rut.indexModAt(
+                await rut.indexFile(
                     `file://${path.join(toolsDir, 'src', 'layout', 'grid.rut')}`,
-                    'tools2',
-                    'layout/grid',
                     gridSrc,
+                    'tools2',
+                    'layout/grid.rut',
                 );
-                assert.ok(!ts.error, `tools2 grid.rut indexes: ${JSON.stringify(ts)}`);
 
-                const rootUri = `file://${path.join(toolsDir, 'src', 'mod.rut')}`;
+                const rootUri = `file://${path.join(toolsDir, 'src', 'index.rut')}`;
                 await rut.analyze(rootUri, rootSrc); // the doc's stamp rides its indexed twin
-                const edgeLocs = await rut.definition(rootUri, 0, 'pub mod '.length);
+                const edgeLocs = await rut.definition(rootUri, 0, 'export * as '.length);
                 assert.strictEqual(
                     edgeLocs.length,
                     1,
                     `edge click targets: ${JSON.stringify(edgeLocs)}`,
                 );
                 assert.ok(
-                    edgeLocs[0].uri.endsWith('/tools2/src/layout/mod.rut'),
+                    edgeLocs[0].uri.endsWith('/tools2/src/layout/index.rut'),
                     `edge click lands in the child: ${edgeLocs[0].uri}`,
                 );
                 assert.deepStrictEqual(
@@ -2143,7 +2138,7 @@ async function main() {
                     `edge click opens the file top: ${JSON.stringify(edgeLocs[0].range)}`,
                 );
 
-                const layoutUri = `file://${path.join(toolsDir, 'src', 'layout', 'mod.rut')}`;
+                const layoutUri = `file://${path.join(toolsDir, 'src', 'layout', 'index.rut')}`;
                 await rut.analyze(layoutUri, childSrc);
                 const gridLocs = await rut.definition(layoutUri, ...posOf(childSrc, 'grid'));
                 assert.strictEqual(
@@ -2166,136 +2161,65 @@ async function main() {
             }
         }
 
-        // ---- file modules (the mod walk): index_mod_at stamps the
-        // tree — the root's `pub mod layout;` rides back as the mount
-        // walk's next hop, `use tools::layout::` completes the walked
-        // module's exports (never the private edge), and the use-path
-        // segment hover names the mounted file. A fresh package name: the
-        // lane's earlier flat `gadgets` index stays the transitional shape
-        // it was indexed as. ----
-        const mRoot = 'pub mod layout;\nmod secret;\npub fn tag() -> i32 { return 1; }\n';
-        const rootOut = await dep.indexModAt('file:///ws/tools/src/mod.rut', 'tools', '', mRoot);
-        assert.deepStrictEqual(
-            rootOut.decls,
-            [
-                { name: 'layout', vis: 'pub' },
-                { name: 'secret', vis: 'mod' },
-            ],
-            `root mod decls: ${JSON.stringify(rootOut.decls)}`,
-        );
+        // ---- file modules (the import walk): index_file stamps the
+        // tree — the root's `export * as layout from "./layout";` rides
+        // back as the barrel's namespace row, `import { ⏐ } from
+        // "tools"` completes the barrel's surface (the namespace, the
+        // flat re-exports — never the child's private members), the
+        // qualified position behind `layout::` completes the walked
+        // module's exports, and the namespace-name hover names the
+        // mounted file. A fresh package name: the lane's earlier flat
+        // `gadgets` index stays the shape it was indexed as. ----
+        const mRoot =
+            'export * as layout from "./layout";\nexport function tag() -> i32 { return 1; }\n';
+        await dep.indexFile('file:///ws/tools/src/index.rut', mRoot, 'tools', 'index.rut');
         const mChild =
-            'pub struct Column {\n    w: i32;\n}\npub fn mk() -> Column { return Column { w: 1 }; }\n';
-        const childOut = await dep.indexModAt(
-            'file:///ws/tools/src/layout/mod.rut',
-            'tools',
-            'layout',
+            'export struct Column {\n    w: i32;\n}\nexport function mk() -> Column { return Column { w: 1 }; }\n';
+        await dep.indexFile(
+            'file:///ws/tools/src/layout/index.rut',
             mChild,
-        );
-        assert.deepStrictEqual(
-            childOut.decls,
-            [],
-            `leaf mod decls: ${JSON.stringify(childOut.decls)}`,
+            'tools',
+            'layout/index.rut',
         );
 
         const modDoc =
-            'use tools::layout::{ Column };\nfn main() -> nil {\n    let c: Column = Column { w: 1 };\n}\n';
+            'import * as tools from "tools";\nfunction main() -> nil {\n    let c = tools::layout::Column { w: 1 };\n}\n';
         const modUri = 'file:///ws/e2e-mods.rut';
         await dep.analyze(modUri, modDoc);
-        // the walked tier: the resolved module's exports
-        const walkTier = await dep.complete(modUri, 0, 'use tools::layout::'.length, modDoc);
+        // the walked tier: the qualified position behind the namespace
+        const modLine = modDoc.split('\n')[2];
+        const walkCol = modLine.indexOf('tools::layout::') + 'tools::layout::'.length;
+        const walkTier = await dep.complete(modUri, 2, walkCol, modDoc);
         const walkLabels = walkTier.map((i) => i.label);
         for (const want of ['Column', 'mk']) {
             assert.ok(
                 walkLabels.includes(want),
-                `mod walk lacks '${want}' (got ${walkLabels.join(', ')})`,
+                `namespace walk lacks '${want}' (got ${walkLabels.join(', ')})`,
             );
         }
-        // the root tier: the pub mod child offers, the private edge and
-        // the child's members never leak
-        const rootTier = await dep.complete(modUri, 0, 'use tools::'.length, modDoc);
+        // the barrel tier: the namespace row offers, the child's members
+        // never leak flat
+        const clauseDoc = 'import { \n} from "tools";\nfunction main() -> nil {\n}\n';
+        const rootTier = await dep.complete(modUri, 0, 'import { '.length, clauseDoc);
         const rootLabels = rootTier.map((i) => i.label);
         assert.ok(
             rootLabels.includes('layout'),
-            `root tier mod edges: ${JSON.stringify(rootLabels)}`,
+            `barrel namespace rows: ${JSON.stringify(rootLabels)}`,
         );
-        assert.ok(
-            !rootLabels.includes('secret'),
-            `a bare \`mod\` edge never crosses: ${JSON.stringify(rootLabels)}`,
-        );
+        assert.ok(rootLabels.includes('tag'), `barrel flat exports: ${JSON.stringify(rootLabels)}`);
         assert.ok(
             !rootLabels.includes('Column'),
-            `child members stay under their path: ${JSON.stringify(rootLabels)}`,
+            `child members stay under their namespace: ${JSON.stringify(rootLabels)}`,
         );
-        // the segment hover resolves the mounted module
-        const segHover = await dep.hover(modUri, 0, 'use tools::layout::'.length - 3);
+        // the specifier hover resolves the mounted module
+        await dep.analyze(modUri, modDoc);
+        const specCol = modDoc.split('\n')[0].indexOf('"tools"') + 2;
+        const segHover = await dep.hover(modUri, 0, specCol);
         assert.ok(
-            segHover?.contents.value.includes('layout/mod.rut'),
-            `segment hover missed: ${segHover && JSON.stringify(segHover.contents.value.slice(0, 80))}`,
+            segHover?.contents.value.includes('index.rut'),
+            `specifier hover missed: ${segHover && JSON.stringify(segHover.contents.value.slice(0, 80))}`,
         );
         smokes++;
-
-        // ---- the mod-name slot (the disk probe): typing `mod ` in an
-        // open doc completes the module files beside it — the loader's
-        // own spellings, listed over the injected env. A DEDICATED
-        // instance: its env map is keyed by `file:///ws/e2emod/src/…`
-        // (the probe hands the doc uri's directory VERBATIM and the
-        // host resolves it), while the dep block's map keys plain
-        // paths, so its readDir answers null to the probe. Label-only
-        // items: kind 9 (Module), no space trigger — the user types
-        // `;`. The grandchild `opencode` (no recursion), the doc's own
-        // `mod.rut`, and the bare keyword dump stay out. ----
-        {
-            const enc = new TextEncoder();
-            const files = new Map(
-                Object.entries({
-                    'file:///ws/e2emod/src/mod.rut': 'offer fn main() -> nil {\n}\n',
-                    'file:///ws/e2emod/src/harness/mod.rut': 'pub fn run() -> nil {\n}\n',
-                    'file:///ws/e2emod/src/harness/opencode/mod.rut': 'pub fn boot() -> nil {\n}\n',
-                    'file:///ws/e2emod/src/util.rut': 'pub fn tag() -> i32 { return 1; }\n',
-                }),
-            );
-            const dirs = new Set([...files.keys()].map((k) => k.slice(0, k.lastIndexOf('/'))));
-            const modRut = await RutLsp.load(fs.readFileSync(WASM_PATH), {
-                read: (p) => {
-                    const src = files.get(p);
-                    return src === undefined ? null : enc.encode(src);
-                },
-                readDir: (p) => {
-                    const names = new Set();
-                    for (const k of [...files.keys(), ...dirs]) {
-                        if (k.startsWith(`${p}/`)) {
-                            names.add(k.slice(p.length + 1).split('/')[0]);
-                        }
-                    }
-                    return names.size ? [...names] : null;
-                },
-                isDir: (p) => dirs.has(p),
-                notify: () => {},
-            });
-            const slotUri = 'file:///ws/e2emod/src/mod.rut';
-            const slotDoc = 'mod \noffer fn main() -> nil {\n}\n';
-            const slot = await modRut.complete(slotUri, 0, 4, slotDoc);
-            assert.deepStrictEqual(
-                slot.map((i) => i.label),
-                ['harness', 'util'],
-                `mod-name slot: ${JSON.stringify(slot.map((i) => i.label))}`,
-            );
-            for (const it of slot) {
-                assert.strictEqual(it.kind, 9, `mod-name item kind: ${JSON.stringify(it)}`);
-            }
-            const narrowed = await modRut.complete(
-                slotUri,
-                0,
-                7,
-                'mod har\noffer fn main() -> nil {\n}\n',
-            );
-            assert.deepStrictEqual(
-                narrowed.map((i) => i.label),
-                ['harness'],
-                `mod-name prefix: ${JSON.stringify(narrowed.map((i) => i.label))}`,
-            );
-            smokes++;
-        }
 
         // ---- the completion lane's doc-sync ABI (complete with src): the
         // CURRENT text is stored BEFORE the tiers run, so a stale stored doc
@@ -2308,8 +2232,8 @@ async function main() {
             'doc-sync completion missing from the binding — rebuild (npm run build:wasm)',
         );
         const syncUri = 'file:///ws/e2e-sync.rut';
-        const staleDoc = 'fn go() -> nil {\n    let log = Logger::new("h");\n    log\n}\n';
-        const freshDoc = 'fn go() -> nil {\n    let log = Logger::new("h");\n    log.\n}\n';
+        const staleDoc = 'function go() -> nil {\n    let log = Logger::new("h");\n    log\n}\n';
+        const freshDoc = 'function go() -> nil {\n    let log = Logger::new("h");\n    log.\n}\n';
         await dep.analyze(syncUri, staleDoc);
         const synced = await dep.complete(syncUri, 2, 8, freshDoc);
         const syncedLabels = synced.map((i) => i.label);
@@ -2324,7 +2248,7 @@ async function main() {
             `doc-sync completion leaked the host fn 'abs' (got ${syncedLabels.join(', ')})`,
         );
         // the dot guard through the raw entry: `probe().` — [] exactly
-        const guardDoc = 'fn go() -> nil {\n    let x = probe().\n}\n';
+        const guardDoc = 'function go() -> nil {\n    let x = probe().\n}\n';
         const guarded = await dep.complete(syncUri, 1, 20, guardDoc);
         assert.deepStrictEqual(
             guarded,
@@ -2334,35 +2258,33 @@ async function main() {
         smokes++;
 
         // ---- plan3 phase 4 (B1+B2): SEMANTIC DIAGNOSTICS — the check lane.
-        // A doc whose package is STAMPED (index_mod_at named it) compiles
+        // A doc whose package is STAMPED (indexFile named it) compiles
         // with its dep closure: the checker's type errors surface with the
         // right file and range — the bool→str assignment mismatch AND the
         // missing record field (the diagnosis pair). The dep rides the chain
-        // (mounted via index_mod_at); an UNSTAMPED doc with the same text
+        // (stamped via indexFile); an UNSTAMPED doc with the same text
         // stays parse-only clean — today's behavior, the corpus lock above
         // depends on it. ----
         {
             const chkDepSrc =
-                'pub struct Task {\n    pub id: u32;\n    pub title: str;\n    pub completed: bool;\n}\n';
-            const chkDep = await dep.indexModAt(
-                'file:///ws/chk/dep/src/mod.rut',
-                'chkdep',
-                '',
+                'export struct Task {\n    public id: u32;\n    public title: str;\n    public completed: bool;\n}\n';
+            await dep.indexFile(
+                'file:///ws/chk/dep/src/index.rut',
                 chkDepSrc,
+                'chkdep',
+                'index.rut',
             );
-            assert.ok(Array.isArray(chkDep.decls), `chkdep stamps: ${JSON.stringify(chkDep)}`);
             const chkAppSrc = [
-                'use chkdep::{ Task };',
-                'fn main() -> nil {',
+                'import { Task } from "chkdep";',
+                'function main() -> nil {',
                 '    let checked: str = " ";',
                 '    checked = true;',
                 '    let t = Task { title: "x", completed: false };',
                 '}',
                 '',
             ].join('\n');
-            const chkAppUri = 'file:///ws/chk/app/src/mod.rut';
-            const chkApp = await dep.indexModAt(chkAppUri, 'chkapp', '', chkAppSrc);
-            assert.ok(Array.isArray(chkApp.decls), `chkapp stamps: ${JSON.stringify(chkApp)}`);
+            const chkAppUri = 'file:///ws/chk/app/src/index.rut';
+            await dep.indexFile(chkAppUri, chkAppSrc, 'chkapp', 'index.rut');
             const chkMerged = await dep.analyze(chkAppUri, chkAppSrc);
             const chkDiags = chkMerged.diags || [];
             const mismatch = chkDiags.find((d) =>
@@ -2412,14 +2334,14 @@ async function main() {
         const enc = new TextEncoder();
         const files = new Map(
             Object.entries({
-                'deps/kit@abc1230123456789/mod.rut':
-                    'pub fn kit_tag() -> i32 {\n    return 1;\n}\n',
+                'deps/kit@abc1230123456789/index.rut':
+                    'export function kit_tag() -> i32 {\n    return 1;\n}\n',
                 'deps/kit@abc1230123456789/src/util.rut':
-                    'pub fn deep() -> i32 {\n    return 2;\n}\n',
+                    'export function deep() -> i32 {\n    return 2;\n}\n',
             }),
         );
         const dirEntries = new Map([
-            ['deps/kit@abc1230123456789', ['mod.rut', 'src']],
+            ['deps/kit@abc1230123456789', ['index.rut', 'src']],
             ['deps/kit@abc1230123456789/src', ['util.rut']],
         ]);
         const reads = [];
@@ -2444,7 +2366,7 @@ async function main() {
         // set_env resolved (load returned) and the env-carrying core
         // still answers: a clean analyze + the prelude intact
         const envUri = 'file:///ws/e2e-env.rut';
-        const envSrc = 'fn main() -> nil {\n}\n';
+        const envSrc = 'function main() -> nil {\n}\n';
         const ea = await envRut.analyze(envUri, envSrc);
         assert.strictEqual(
             ea.diags.length,
@@ -2501,7 +2423,7 @@ async function main() {
                     name: 'walkapp',
                     deps: { kit: { url: KIT_URL }, gone: { url: GONE_URL } },
                 }),
-                '/ws/walkproj/src/mod.rut': 'fn main() -> nil {\n}\n',
+                '/ws/walkproj/src/index.rut': 'function main() -> nil {\n}\n',
                 // the FIXTURE STORE: one pinned dep (meta vouches the
                 // lock pin) with a mod child and an embedded group
                 [`${KIT_DIR}/meta.json`]: JSON.stringify({
@@ -2514,15 +2436,15 @@ async function main() {
                     name: 'kit',
                     deps: { kitcore: { path: 'deps/kitcore@feed0123456789abc' } },
                 }),
-                [`${KIT_DIR}/unpack/src/mod.rut`]:
-                    'pub mod extra;\npub struct KitBox {\n    n: i32;\n}\n',
-                [`${KIT_DIR}/unpack/src/extra/mod.rut`]:
-                    'pub fn kit_extra() -> i32 {\n    return 7;\n}\n',
+                [`${KIT_DIR}/unpack/src/index.rut`]:
+                    'export * as extra from "./extra";\nexport struct KitBox {\n    n: i32;\n}\n',
+                [`${KIT_DIR}/unpack/src/extra/index.rut`]:
+                    'export function kit_extra() -> i32 {\n    return 7;\n}\n',
                 [`${KIT_DIR}/unpack/deps/kitcore@feed0123456789abc/rut.jsonc`]: JSON.stringify({
                     name: 'kitcore',
                 }),
-                [`${KIT_DIR}/unpack/deps/kitcore@feed0123456789abc/src/mod.rut`]:
-                    'pub fn core_tag() -> i32 {\n    return 9;\n}\n',
+                [`${KIT_DIR}/unpack/deps/kitcore@feed0123456789abc/src/index.rut`]:
+                    'export function core_tag() -> i32 {\n    return 9;\n}\n',
             }),
         );
         const reads = [];
@@ -2578,10 +2500,10 @@ async function main() {
         // child at its own path, and the embedded group through the
         // pkg's own path row
         const doc =
-            'use kit::{ KitBox };\n' +
-            'use kit::extra::{ kit_extra };\n' +
-            'use kitcore::{ core_tag };\n' +
-            'fn main() -> nil {\n}\n';
+            'import { KitBox } from "kit";\n' +
+            'import * as kit from "kit";\n' +
+            'import { core_tag } from "kitcore";\n' +
+            'function main() -> nil {\n    kit::extra::kit_extra();\n}\n';
         const wuri = 'file:///ws/e2e-walk.rut';
         const wa = await rut.analyze(wuri, doc);
         assert.strictEqual(wa.diags.length, 0, JSON.stringify(wa.diags));
@@ -2594,9 +2516,9 @@ async function main() {
             );
             assert.ok(locs[0].uri === `${KIT_DIR}/${tail}`, `${needle} landed at ${locs[0].uri}`);
         };
-        await expectStoreLeaf('KitBox', 'unpack/src/mod.rut');
-        await expectStoreLeaf('kit_extra', 'unpack/src/extra/mod.rut');
-        await expectStoreLeaf('core_tag', 'unpack/deps/kitcore@feed0123456789abc/src/mod.rut');
+        await expectStoreLeaf('KitBox', 'unpack/src/index.rut');
+        await expectStoreLeaf('kit_extra', 'unpack/src/extra/index.rut');
+        await expectStoreLeaf('core_tag', 'unpack/deps/kitcore@feed0123456789abc/src/index.rut');
         smokes++;
 
         // ---- the reload lane through the shipped wasm: the ACTOR-owned
@@ -2619,13 +2541,13 @@ async function main() {
             // walked: the gone dep refused, the store dep MOUNTED
             assert.strictEqual(out.missing.length, 1, JSON.stringify(out));
             assert.strictEqual(out.missing[0].url, GONE_URL);
-            const sdoc = 'use kit::{ KitBox };\nfn main() -> nil {\n}\n';
+            const sdoc = 'import { KitBox } from "kit";\nfunction main() -> nil {\n}\n';
             const suri = 'file:///ws/e2e-reload.rut';
             const sa = await clockRut.analyze(suri, sdoc);
             assert.strictEqual(sa.diags.length, 0, JSON.stringify(sa.diags));
             const slocs = await clockRut.definition(suri, ...posOf(sdoc, 'KitBox'));
             assert.strictEqual(slocs.length, 1, JSON.stringify(slocs));
-            assert.ok(slocs[0].uri === `${KIT_DIR}/unpack/src/mod.rut`, slocs[0].uri);
+            assert.ok(slocs[0].uri === `${KIT_DIR}/unpack/src/index.rut`, slocs[0].uri);
             // coalescing through the ABI: the first reload of a burst is
             // superseded (`null` — merged), the LAST carries the world
             const p1 = clockRut.reloadDeps(['/ws/walkproj']);
@@ -2649,7 +2571,7 @@ async function main() {
 
         // analyze: the crate's own envelope, exactly
         const src =
-            'struct Widget {\n    id: i32;\n}\nfn go(w: Widget) -> i32 {\n    return w.id;\n}\n';
+            'struct Widget {\n    id: i32;\n}\nfunction go(w: Widget) -> i32 {\n    return w.id;\n}\n';
         const uri = 'file:///ws/wire-shape.rut';
         const analysis = await core.analyze(uri, src);
         eqKeys(analysis, ['diags', 'symbols', 'tokens'], 'analysis');
@@ -2666,7 +2588,7 @@ async function main() {
         eqKeys(sym.range, ['start', 'end'], 'symbol.range');
         eqKeys(sym.range.start, ['line', 'character'], 'position');
 
-        const broken = await core.analyze('file:///ws/wire-diag.rut', 'fn go( {\n}\n');
+        const broken = await core.analyze('file:///ws/wire-diag.rut', 'function go( {\n}\n');
         assert.ok(broken.diags.length > 0, 'the broken doc carries a parse diag');
         declaredOnly(
             broken.diags[0],
@@ -2703,20 +2625,22 @@ async function main() {
         eqKeys(defs[0], ['range', 'uri'], 'location');
         eqKeys(defs[0].range, ['start', 'end'], 'location.range');
 
-        // indexFile: the workspace-scan push carries its package name. It
+        // indexFile: the workspace-scan push carries its package name and
+        // the record (the path relative to the owner's `src/` shell). It
         // answers no envelope (void), so the call shape IS its key set —
-        // (uri, src, pkg) — and the lane it turns on: a named push at a
-        // dir that never spells the package answers the cross-package jump
+        // (uri, src, pkg, file) — and the lane it turns on: a named push at
+        // a dir that never spells the package answers the cross-package jump
         assert.strictEqual(
             core.indexFile.length,
-            3,
-            `indexFile carries (uri, src, pkg): arity ${core.indexFile.length}`,
+            4,
+            `indexFile carries (uri, src, pkg, file): arity ${core.indexFile.length}`,
         );
         const libUri = 'file:///ws/never-wirepkg/lib.rut';
-        const libSrc = 'pub fn probe() -> i32 { return 1; }\n';
-        await core.indexFile(libUri, libSrc, 'wirepkg');
+        const libSrc = 'export function probe() -> i32 { return 1; }\n';
+        await core.indexFile(libUri, libSrc, 'wirepkg', 'lib.rut');
         const userUri = 'file:///ws/wire-pkg-user.rut';
-        const userSrc = 'use wirepkg::{ probe };\nfn main() -> nil {\n    let x = probe();\n}\n';
+        const userSrc =
+            'import { probe } from "wirepkg";\nfunction main() -> nil {\n    let x = probe();\n}\n';
         await core.analyze(userUri, userSrc);
         const probeDefs = await core.definition(
             userUri,
@@ -2751,7 +2675,7 @@ async function main() {
             );
         }
         const call =
-            'fn add(a: i32, b: i32) -> i32 {\n    return a + b;\n}\nfn go() -> i32 {\n    return add(1, 2);\n}\n';
+            'function add(a: i32, b: i32) -> i32 {\n    return a + b;\n}\nfunction go() -> i32 {\n    return add(1, 2);\n}\n';
         const curi = 'file:///ws/wire-sig.rut';
         await core.analyze(curi, call);
         const sh = await core.signatureHelp(curi, 4, 16, call);
@@ -2773,7 +2697,7 @@ async function main() {
         // answers the caret's range beside the declaration's spelling
         // (`null` when the caret names no single declaration); `rename`
         // answers the edit rows beside `old_name`, or a refusal
-        const [gl, gc] = identAt(src, /^fn go\(w: Widget\)/, 'Widget');
+        const [gl, gc] = identAt(src, /^function go\(w: Widget\)/, 'Widget');
         const prep = await core.prepareRename(uri, gl, gc, src);
         assert.ok(prep, 'the class leaf prepares a rename');
         eqKeys(prep, ['placeholder', 'range'], 'rename target');
@@ -2864,7 +2788,7 @@ async function main() {
                         deps: [{ pkg: 'primed', url: PRIME_URL, sha256: PRIME_PIN }],
                     }),
                 ],
-                ['/ws/primed/src/mod.rut', 'fn main() -> nil {\n}\n'],
+                ['/ws/primed/src/index.rut', 'function main() -> nil {\n}\n'],
             ]);
             const primeCore = await RutLsp.load(fs.readFileSync(WASM_PATH), {
                 read: (p) => (ws.has(p) ? enc2.encode(ws.get(p)) : null),
@@ -2879,7 +2803,8 @@ async function main() {
                     sha256: PRIME_PIN,
                     files: {
                         'rut.jsonc': JSON.stringify({ name: 'primed' }),
-                        'src/mod.rut': 'pub fn primed_tag() -> i32 {\n    return 3;\n}\n',
+                        'src/index.rut':
+                            'export function primed_tag() -> i32 {\n    return 3;\n}\n',
                     },
                 },
             ]);
@@ -2888,7 +2813,7 @@ async function main() {
                 !pout.error && pout.missing.length === 0,
                 `the primed row mounts: ${JSON.stringify(pout)}`,
             );
-            const pdoc = 'use primed::{ primed_tag };\nfn main() -> nil {\n}\n';
+            const pdoc = 'import { primed_tag } from "primed";\nfunction main() -> nil {\n}\n';
             const puri = 'file:///ws/wire-primed.rut';
             const pa = await primeCore.analyze(puri, pdoc);
             assert.strictEqual(pa.diags.length, 0, JSON.stringify(pa.diags));
@@ -2896,7 +2821,7 @@ async function main() {
             assert.strictEqual(plocs.length, 1, JSON.stringify(plocs));
             assert.strictEqual(
                 plocs[0].uri,
-                `.rut/deps/primed@${PRIME_PIN.slice(0, 16)}/unpack/src/mod.rut`,
+                `.rut/deps/primed@${PRIME_PIN.slice(0, 16)}/unpack/src/index.rut`,
                 `the primed row mounts at the walk's own store address: ${plocs[0].uri}`,
             );
             await assert.rejects(

@@ -2,7 +2,7 @@
 
 `rgh` lists and downloads files from public GitHub repositories over
 the jsDelivr CDN — no GitHub API, no tokens. Its **brain is a rut
-async free fn**: argv carving, the URL building, the tree JSON
+async free function**: argv carving, the URL building, the tree JSON
 decode, the human-size formatter, every message and exit code run in
 the VM. The Rust half is a pure embedder: mount packages, bind host
 bodies, launch the brain, ride the engine's driving loop to idle,
@@ -40,13 +40,13 @@ downloads verified byte-verbatim, wire deaths, and status mappings.
 
 ### The brain is async; the host launches and the engine drives
 
-`src/mod.rut` — the offer surface is one `boot` fn: the host crosses argv
+`src/index.rut` — the offer surface is one `boot` function: the host crosses argv
 in as a single `\n`-joined string (no arg lists in the crossing set),
 and `boot` launches the brain with the standard launcher
 ([launched futures](../reference/launched-futures.md)):
 
 ```rut
-offer fn boot(args: str) -> nil {
+offer function boot(args: str) -> nil {
     launch_future(rgh_main(args));
 }
 ```
@@ -60,7 +60,7 @@ the process's one-way `exit` row fires mid-drive
 
 ```rust
 if let Err(t) = vm.call::<_, ()>("boot", (args,)) {
-    eprintln!("rgh: boot fn: {} — {}", t.name(), t.msg);
+    eprintln!("rgh: boot function: {} — {}", t.name(), t.msg);
     std::process::exit(1);
 }
 match vm.run_until_idle(rut_vm::interp::Wait::Block) {
@@ -93,7 +93,7 @@ headers** — the wire body stays unread
 ([the async model](../core-concepts/async-model.md)):
 
 ```rut
-async fn do_list(client: HttpClient, owner: str, repo: str, rf: str) -> i32 {
+async function do_list(client: HttpClient, owner: str, repo: str, rf: str) -> i32 {
     let url = f"https://data.jsdelivr.com/v1/packages/gh/{owner}/{repo}@{rf}";
     let (resp, err) = await client.get(url).build().send();
     if (err != nil) {
@@ -113,7 +113,7 @@ async fn do_list(client: HttpClient, owner: str, repo: str, rf: str) -> i32 {
 `list` is the **drain** lane: one `body()` await pulls the whole
 tree, and the JSON decode goes through the std `json` package's
 reader through this file's LOCAL shim `decode_root_bytes` — json's
-generic-fn bodies are owner-anchored, so the canonical entries could
+generic-function bodies are owner-anchored, so the canonical entries could
 never be seeded for this pkg's types (the example's README discloses
 the gap and the shims) — with `decode` spelled on `Entry`'s own
 body in this
@@ -179,17 +179,17 @@ struct Response {
     /// the HTTP status word — always a real status here: the channel's
     /// resp side never carries a failed mint (0 stays the host
     /// protocol's internal reservation, documented on the host side)
-    pub fn status(self) -> i32 { return http_status(self.r); }
+    public function status(self) -> i32 { return http_status(self.r); }
 
     /// the 2xx test
-    pub fn ok(self) -> bool {
+    public function ok(self) -> bool {
         let s = self.status();
         return s >= 200 && s < 300;
     }
 
     /// the sticky mid-read failure — nil until one fails, then
     /// non-nil forever; meaningful after awaiting `body()`/`next()`
-    pub fn read_error(self) -> ?str { return http_read_err(self.r); }
+    public function read_error(self) -> ?str { return http_read_err(self.r); }
 ```
 
 ### The embedder's offer list
@@ -237,7 +237,7 @@ the example's own rows are CLI I/O only — `out` (stdout), `eprint`,
 the file pair, and `exit` — declared in
 the example-local `rgh_host` package (host rows beside ordinary
 source) and verified against the
-bindings at boot ([Host fns](../reference/host-fns.md)). One
+bindings at boot ([Host functions](../reference/host-fns.md)). One
 consequence: `rut run` cannot
 host rgh itself — its rows are example-local — but ordinary HTTP
 programs do run under `rut run`, which offers the std http pkg by

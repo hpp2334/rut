@@ -28,18 +28,18 @@ struct TodoList {
     items: [Todo];
     next_id: i32;
 
-    fn new() -> Self {
+    function new() -> Self {
         let items: [Todo] = [];
         return Self { items: items, next_id: 1 };
     }
 
-    fn add(self, title: str) -> i32 {
+    function add(self, title: str) -> i32 {
         self.items.push(Todo { title: title, done: false });
         return self.items.len();
     }
 }
 
-offer fn main() -> i32 {
+offer function main() -> i32 {
     let list = TodoList::new();
     list.add("a");
     let d = list.add("b");
@@ -57,7 +57,7 @@ fn write(dir: &Path, name: &str, text: &str) {
 fn app_dir(tag: &str) -> rut_testkit::Scratch {
     let dir = rut_testkit::Scratch::new(&format!("packed-record-{tag}"));
     write(&dir, "rut.jsonc", r#"{"name": "app"}"#);
-    write(&dir, "src/mod.rut", TODO_APP);
+    write(&dir, "src/index.rut", TODO_APP);
     dir
 }
 

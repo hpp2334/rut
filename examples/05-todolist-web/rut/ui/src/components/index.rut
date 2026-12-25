@@ -1,0 +1,81 @@
+// =====================================================================
+// §5 THE COMPONENT VOCABULARY (the old components/* — one section now;
+// the free constructors are the layer biz composes: plain fns over the
+// widget type. The variant IS the styling contract — the lowering maps
+// each to its t1-*-- token.)
+// =====================================================================
+//
+// A CHILD FILE of the ui package (the barrel spells `export * as
+// components from "./components";` — the root's re-export is what
+// reaches it): the constructors cross to biz (`public`), and the
+// widget/store types they compose are the sibling files' — spelled
+// through the `widget.` and `store.` qualified positions.
+
+import * as store from "@/store";
+import * as widget from "@/widget";
+export function col() -> widget::Widget {
+    return widget::of_kind(widget::WKind::Column);
+}
+
+export function row() -> widget::Widget {
+    return widget::of_kind(widget::WKind::Row);
+}
+
+export function card() -> widget::Widget {
+    return widget::of_kind(widget::WKind::Card);
+}
+
+export function spacer(size: i32) -> widget::Widget {
+    return widget::of_kind(widget::WKind::Spacer).size(size);
+}
+
+/// The Field constructor. The value is EVENT-CARRIED: the lowering
+/// wires the "input" event, and the fired row's detail carries the
+/// text — there is no read-back crossing to name here.
+export function field() -> widget::Widget {
+    return widget::of_kind(widget::WKind::Field);
+}
+
+export function check(on: bool) -> widget::Widget {
+    return widget::of_check(on);
+}
+
+// the TEXT constructors: the five TVariants
+export function text(t: str) -> widget::Widget {
+    return widget::of_text(widget::TVariant::Body, t);
+}
+
+export function done(t: str) -> widget::Widget {
+    return widget::of_text(widget::TVariant::Done, t);
+}
+
+export function title(t: str) -> widget::Widget {
+    return widget::of_text(widget::TVariant::Title, t);
+}
+
+export function pending(t: str) -> widget::Widget {
+    return widget::of_text(widget::TVariant::Pending, t);
+}
+
+export function muted(t: str) -> widget::Widget {
+    return widget::of_text(widget::TVariant::Muted, t);
+}
+
+/// tur's `Each`/`Condition` shape, package-sized: a REACTIVE SUBTREE —
+/// the derived computes the whole branch (a list card, a conditional
+/// shell) from the atoms it reads; `t1_render` resolves it at the
+/// render door and the keyed diff patches the materialized tree. The
+/// node itself is a transparent splice point: it never reaches the
+/// lowering.
+export function live(d: store::Derived<widget::Widget>) -> widget::Widget {
+    return widget::of_kind(widget::WKind::Text).live(d);
+}
+
+// the BUTTON constructors: primary and quiet
+export function btn(label: str) -> widget::Widget {
+    return widget::of_button(widget::BVariant::Primary, label);
+}
+
+export function quiet(label: str) -> widget::Widget {
+    return widget::of_button(widget::BVariant::Quiet, label);
+}

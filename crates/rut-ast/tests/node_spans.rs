@@ -15,14 +15,15 @@ use rut_ast::{BlockNode, FnNode, ItemRef, Span, StmtRef};
 fn block_spans_end_at_their_own_brace() {
     //        0         1         2
     //        01234567890123 4567890123456789 0123456789
-    let src = "fn f() {\n    let x = 1;\n}\nfn g() {}\n";
+    let src = "function f() {\n    let x = 1;\n}\nfunction g() {}\n";
     let (doc, diags) = parse(src);
     let ast = doc.ast();
     assert!(diags.is_empty(), "expected a clean parse: {diags:?}");
-    // `f`'s body `}` sits at 24..25 — the block's hi is the byte after
-    // its own brace, never the next token's hi (`fn` of `g` at 26..28)
+    // `f`'s body `}` sits at 30..31 — the block's hi is the byte after
+    // its own brace, never the next token's hi (`function` of `g` at
+    // 32..40)
     let body = first_fn_body(ast);
-    assert_eq!(body.get(ast).span.hi, 25, "the block ends at its own brace");
+    assert_eq!(body.get(ast).span.hi, 31, "the block ends at its own brace");
     assert_eq!(doc.text(body.get(ast).span), "{\n    let x = 1;\n}");
 }
 
@@ -31,11 +32,11 @@ fn a_when_arm_ends_at_its_own_last_token() {
     // `when` is a statement — module scope fences it — so the pin's
     // when rides a fn body. Layout:
     //
-    //    38..39   `1`     — arm 0's own first token
-    //    67..68   `}`     — arm 0's body closer (no comma written)
-    //    77..81   `else`  — arm 1's own first token
-    //   109..110  `}`     — arm 1's body closer
-    let src = "fn f(n: i32) {\n    when (n) {\n        1 -> {\n            a\n        }\n        else -> {\n            b\n        }\n    }\n}\n";
+    //    44..45   `1`       — arm 0's own first token
+    //    73..74   `}`       — arm 0's body closer (no comma written)
+    //    83..87   `else`    — arm 1's own first token
+    //   115..116  `}`       — arm 1's body closer
+    let src = "function f(n: i32) {\n    when (n) {\n        1 -> {\n            a\n        }\n        else -> {\n            b\n        }\n    }\n}\n";
     let (doc, diags) = parse(src);
     let ast = doc.ast();
     assert!(diags.is_empty(), "expected a clean parse: {diags:?}");
@@ -60,12 +61,12 @@ fn a_when_arm_ends_at_its_own_last_token() {
     );
     assert_eq!(
         arms[0].get(ast).span,
-        Span::new(38, 68),
+        Span::new(44, 74),
         "arm 0 ends at its own closer"
     );
     assert_eq!(
         arms[1].get(ast).span,
-        Span::new(77, 110),
+        Span::new(83, 116),
         "arm 1 ends at its own closer"
     );
 }
@@ -75,9 +76,9 @@ fn a_block_that_never_saw_its_brace_spans_nothing() {
     // the parse is NOT clean — the fn never receives its body brace;
     // the pin reads the tree anyway. Layout:
     //
-    //   29..31  `fn`    — the fn item's first token
-    //   36..38  `->`    — the fn's last consumed token (hi = 38)
-    let src = "struct Thing {\npub x: i32;\n}\nfn f() -> \n";
+    //   32..40  `function` — the fn item's first token
+    //   45..47  `->`       — the fn's last consumed token (hi = 47)
+    let src = "struct Thing {\npublic x: i32;\n}\nfunction f() -> \n";
     let (doc, _) = parse(src);
     let ast = doc.ast();
     assert!(!ast.is_clean(), "the unfinished fn must diagnose");
@@ -90,7 +91,7 @@ fn a_block_that_never_saw_its_brace_spans_nothing() {
     let fh = f.expect("the fn survives its unfinished body");
     assert_eq!(
         fh.get(ast).span,
-        Span::new(29, 38),
+        Span::new(32, 47),
         "the fn ends at its `->`"
     );
     let n = fh.get(ast).span.hi;

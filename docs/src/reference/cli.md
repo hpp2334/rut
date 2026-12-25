@@ -16,7 +16,7 @@ checkout, or a plain `cargo build --release`
 ([installation](../quick-start/installation.md)).
 
 ```sh
-rut run [<dir | mod.zip>] [--offer <fn>] [--fuel N]
+rut run [<dir | package.zip>] [--offer <function>] [--fuel N]
 rut new <dir>
 rut install [<dir>] [--locked]
 rut publish <dir> --registry <origin> [--tag <name>@v<version>]
@@ -57,7 +57,7 @@ hermetic.
 
 Anything else is refused at the door (exit 2): a loose `.rut` file is
 not a runnable unit — give the directory a `rut.jsonc` naming the
-package (`{"name": "…"}` — the root module is `src/mod.rut` under it;
+package (`{"name": "…"}` — the root module is `src/index.rut` under it;
 JSONC: `//` comments and trailing commas are legal), or run its packed
 source zip.
 
@@ -65,7 +65,7 @@ Flags and defaults:
 
 | item | behavior |
 |---|---|
-| `--offer <fn>` | name the `offer fn` to run. Without the flag: exactly one `offer fn` runs the program; several refuse to guess (exit 1, naming the set); none reports `no `offer fn` — nothing to run` — a library shape compiles clean, the designation is where the run stops. A named fn that is not an offer fn is a loud error |
+| `--offer <function>` | name the `offer function` to run. Without the flag: exactly one `offer function` runs the program; several refuse to guess (exit 1, naming the set); none reports `no `offer function` — nothing to run (declare one: `offer function main() { .. }`)` — a library shape compiles clean, the designation is where the run stops. A named function that is not an offer function is a loud error |
 | `--fuel N` | cap the op budget per turn. Fuel is opt-in: without the flag the run is uncapped; a missing or unparsable value is a loud error (exit 2) — no silent default |
 | heap limit | fixed at 64 MiB, charged at every heap allocation |
 | interrupts | no interrupt lane and no interrupt knob: a runaway program is bounded by the opt-in fuel budget (the per-op tick), never preempted |
@@ -79,21 +79,22 @@ Bodies bound by `run` (each rides the chain as a `.host(..)` binding):
 | `rut_std::strbuild::pkg()` | the string-builder rows |
 | `rut_std::http::pkg()` | the std HTTP lanes |
 
-Execution: the **designated offer fn** is called once with no
-arguments and a `()` expectation — an offer fn that declares parameters
+Execution: the **designated offer function** is called once with no
+arguments and a `()` expectation — an offer function that declares parameters
 or a result arrow traps at the boundary instead of running. There is no
-`main` convention: the offer fn's name is whatever it declares, and
-without `--offer` exactly one `offer fn` must exist. Then the async
+`main` convention: the offer function's name is whatever it declares, and
+without `--offer` exactly one `offer function` must exist. Then the async
 driving loop runs — drain the ready queue, advance the virtual clock to
 the next timer deadline, repeat until no frames and no pending work
 remain. The loop is capped, so a program that never idles fails loudly
 instead of hanging.
 
 The run compiles the whole offered world before it looks for the
-designated offer fn — a package whose sources declare only host rows
-compiles clean and stops at the ordinary `no `offer fn` — nothing to
-run` refusal; its rows are for the embedder to bind
-([host fns](host-fns.md)).
+designated offer function — a package whose sources declare only host rows
+compiles clean and stops at the ordinary `no `offer function` — nothing to
+run (declare one: `offer function main() { .. }`)` refusal; its rows are
+for the embedder to bind
+([host functions](host-fns.md)).
 
 ## `new`
 
@@ -104,7 +105,7 @@ rut new hello            # scaffold a hello-world module directory
 Scaffolds a hello-world module directory in **three files**: the
 manifest with the full swappable std set as **unpinned** url deps, the
 matching `rut.lock` (the std set's pins), and the root module
-`src/mod.rut` — the same bytes as
+`src/index.rut` — the same bytes as
 [your first rut program](../quick-start/first-program.md).
 `rut install hello` fills the global dep store once (seven source zips),
 then `rut run hello` prints `hello, rut!`.
@@ -114,9 +115,9 @@ Behavior:
 | item | behavior |
 |---|---|
 | package name | derived from the target's basename — bare `[a-zA-Z0-9_]+`, non-empty (the manifest's law). An illegal name is refused, never sanitized (exit 2) |
-| clobber refusal | a target already holding a `rut.jsonc`, a `src/mod.rut`, or a `rut.lock` is refused (exit 2, naming the file) — other pre-existing files are fine |
+| clobber refusal | a target already holding a `rut.jsonc`, a `src/index.rut`, or a `rut.lock` is refused (exit 2, naming the file) — other pre-existing files are fine |
 | parents | created as needed — `rut new a/b/hello` works |
-| files written | `rut.jsonc` — the derived name plus the whole swappable std set (seven packages) as unpinned url deps (source zips; the committed pins are rollout inputs — the live registry cutover regenerates them); `rut.lock` — the set's pins in lock format version 2, rendered through the lock grammar ([`install`](#install) is its re-writer); `src/mod.rut` — the ink hello |
+| files written | `rut.jsonc` — the derived name plus the whole swappable std set (seven packages) as unpinned url deps (source zips; the committed pins are rollout inputs — the live registry cutover regenerates them); `rut.lock` — the set's pins in lock format version 2, rendered through the lock grammar ([`install`](#install) is its re-writer); `src/index.rut` — the ink hello |
 | first run | **refuses**: `rut run`/`rut pack` never download — `rut install <dir>` fetches the std set (7 source zips) into the global dep store (with progress; `--locked` re-warms the same set without writing the lock); then every run reads the store only |
 
 The three created files, for `rut new hello` — all verbatim:
@@ -124,7 +125,7 @@ The three created files, for `rut new hello` — all verbatim:
 ```text
 {
   // hello — scaffolded by `rut new`: a runnable hello-world module
-  // dir — the manifest carries the deps, and `src/mod.rut` is the root
+  // dir — the manifest carries the deps, and `src/index.rut` is the root
   // module the loader mounts.
   //
   // THE STD SET: all seven swappable std libs as source-zip url rows
@@ -165,10 +166,10 @@ The three created files, for `rut new hello` — all verbatim:
   ]
 }
 
-// hello/src/mod.rut
-use ink::{ Logger };
+// hello/src/index.rut
+import { Logger } from "ink";
 
-offer fn main() {
+offer function main() {
     let log = Logger::new("hello");
     let name = "rut";
     log.info(f"hello, {name}!");
@@ -406,8 +407,8 @@ One parse mode — every tool takes the same grammar:
 
 | input | `run` | `fmt` | `dump` |
 |---|---|---|---|
-| a package directory | the package's designated `offer fn` | formats every `.rut` under it | — |
-| its packed source zip (`.zip`) | the package's designated `offer fn` | — | — |
+| a package directory | the package's designated `offer function` | formats every `.rut` under it | — |
+| its packed source zip (`.zip`) | the package's designated `offer function` | — | — |
 | a loose `.rut` file | refused | formats the file | AST + IR of the module |
 
 ## Exit codes
@@ -416,7 +417,7 @@ One parse mode — every tool takes the same grammar:
 |---|---|
 | `0` | success |
 | `1` | compile diagnostics; no program emitted; a VM verify failure; VM boot failure; a trap at run; `fmt` refuses a file that does not parse; `fmt --check` found drift; a `pack` output-write failure; a `publish` server/network error |
-| `2` | usage errors (missing arguments); unreadable input file; `run` on an input that is neither a module directory nor a source zip (`.zip`); a url dep missing from the global dep store (the install-first refusal — `run`/`pack` never download); `fmt` finds no `.rut` files under a directory; a url dep the root's `rut.lock` does not pin, or whose fetched bytes break the lock's pin (the poisoned store entry is evicted); `install` on a path that is not a module directory (a zip included); `install --locked` drift, including the missing-lock refusal; `install` on a directory whose graph fails to mount against the computed pins; `new` onto an existing `rut.jsonc`/`src/mod.rut`/`rut.lock`, or an illegal package name; a `pack` refusal — a `.rut` outside the `src/` shell, an undeclared `.rut` under `src/`, a dep row the closure cannot embed, a url dep the lock does not pin; a `publish` input refusal — missing manifest `version`, mismatched `--tag`, invalid registry origin, missing `RUT_OIDC_TOKEN`, or a pack refusal; registry install refusals — metadata digest/URL/alias disagreement, a registry request with no satisfying locked pin, or a v1 `rut.lock` |
+| `2` | usage errors (missing arguments); unreadable input file; `run` on an input that is neither a module directory nor a source zip (`.zip`); a url dep missing from the global dep store (the install-first refusal — `run`/`pack` never download); `fmt` finds no `.rut` files under a directory; a url dep the root's `rut.lock` does not pin, or whose fetched bytes break the lock's pin (the poisoned store entry is evicted); `install` on a path that is not a module directory (a zip included); `install --locked` drift, including the missing-lock refusal; `install` on a directory whose graph fails to mount against the computed pins; `new` onto an existing `rut.jsonc`/`src/index.rut`/`rut.lock`, or an illegal package name; a `pack` refusal — a `.rut` outside the `src/` shell, an undeclared `.rut` under `src/`, a dep row the closure cannot embed, a url dep the lock does not pin; a `publish` input refusal — missing manifest `version`, mismatched `--tag`, invalid registry origin, missing `RUT_OIDC_TOKEN`, or a pack refusal; registry install refusals — metadata digest/URL/alias disagreement, a registry request with no satisfying locked pin, or a v1 `rut.lock` |
 
 Diagnostics go to stderr; the success summaries (`pack`'s packed line,
 `install`'s resolved/verified lines and lock reports) go to
@@ -426,7 +427,7 @@ stdout.
 
 - The CLI offers and binds on behalf of the program, but it never
   injects names the program did not declare: a program that never spells
-  `use ink::` gets no logger; one that never offers the async packages
+  `import { Logger } from "ink"` gets no logger; one that never offers the async packages
   has no launcher and `await` stays cold-poll inline
   ([builtin and the swappable packages](stdlib.md)).
 - The HTTP lane is native-only: the CLI build carries it, wasm builds do

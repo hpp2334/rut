@@ -1,5 +1,5 @@
 // The read-only HostEnv adapter — the capability the crate's dep walk
-// and the mod-name completion slot's disk probe read through (the
+// and the module-name completion slot's disk probe read through (the
 // `HostEnv` contract in the crate's `js/index.d.ts`, the one
 // declaration file). node:fs SYNC calls only (the walk is one fast
 // handler turn inside the wasm — it cannot await); a miss is

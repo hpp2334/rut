@@ -13,7 +13,7 @@
 //!   to what `rut install` writes for that manifest (canonical — rows
 //!   sorted by url, columns aligned; `render_lock` is the normalizer),
 //!   lock format version 2.
-//! - `template/src/mod.rut` — the root module, the book's first program
+//! - `template/src/index.rut` — the root module, the book's first program
 //!   byte-for-byte (docs/src/quick-start/first-program.md).
 //!
 //! LOCKSTEP: the template manifest and lock are the carriers (`tests/
@@ -56,7 +56,7 @@ const MANIFEST_TEMPLATE: &str = include_str!("../../../template/rut.jsonc");
 pub const LOCK_TEMPLATE: &str = include_str!("../../../template/rut.lock");
 
 /// The scaffolded root module — the book's hello.
-const MOD_RUT: &str = include_str!("../../../template/src/mod.rut");
+const INDEX_RUT: &str = include_str!("../../../template/src/index.rut");
 
 /// One scaffold request: the target directory (the package name is its
 /// basename).
@@ -111,9 +111,9 @@ fn std_pin() -> String {
 /// `rut.jsonc` (the derived name + the whole swappable std set as
 /// UNPINNED url deps — the pins live in rut.lock), a `rut.lock` (the
 /// std set's pins, exactly what `rut install` would write), and a
-/// `src/mod.rut` (the ink hello). The name comes from the target's
+/// `src/index.rut` (the ink hello). The name comes from the target's
 /// basename and obeys the manifest law — refused, never sanitized; an
-/// existing `rut.jsonc`, `src/mod.rut`, or `rut.lock` is never
+/// existing `rut.jsonc`, `src/index.rut`, or `rut.lock` is never
 /// clobbered; other pre-existing files are left alone.
 pub fn execute(req: &Request<'_>) -> Result<Report, NewError> {
     let dir = req.dir;
@@ -129,7 +129,7 @@ pub fn execute(req: &Request<'_>) -> Result<Report, NewError> {
     }
     // refuse to clobber: a dir that already carries any file of the
     // trio keeps it — other pre-existing files are fine
-    for file in ["rut.jsonc", "src/mod.rut", "rut.lock"] {
+    for file in ["rut.jsonc", "src/index.rut", "rut.lock"] {
         if p.join(file).exists() {
             return Err(NewError::Exists {
                 dir: dir.to_string(),
@@ -146,7 +146,7 @@ pub fn execute(req: &Request<'_>) -> Result<Report, NewError> {
     for (file, text) in [
         ("rut.jsonc", manifest_text(&name)),
         ("rut.lock", LOCK_TEMPLATE.to_string()),
-        ("src/mod.rut", MOD_RUT.to_string()),
+        ("src/index.rut", INDEX_RUT.to_string()),
     ] {
         let path = p.join(file);
         if let Some(parent) = path.parent() {

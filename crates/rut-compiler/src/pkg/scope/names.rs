@@ -13,9 +13,9 @@ use crate::pkg::state::Types;
 use crate::session::files::ModuleFileSpan;
 
 impl<'a> PkgScope<'a> {
-    /// The prelude's not-in-scope diagnostic: an import-gated prelude
-    /// `pub` name names the fix exactly —
-    /// `` `DisposalContext` is not in scope — `use builtin::{ DisposalContext }` ``.
+    /// The prelude's not-in-scope diagnostic (S1): an import-gated
+    /// prelude name names the fix exactly —
+    /// `` `DisposalContext` is not in scope — `import { DisposalContext } from "builtin"` ``.
     /// `None` when `n` is not one — the caller keeps its ordinary
     /// message (retired names are ordinary identifiers: they fall to
     /// the caller's plain unknown-name diagnostic). Every prelude name
@@ -25,7 +25,7 @@ impl<'a> PkgScope<'a> {
     pub(crate) fn not_in_prelude_scope(&self, in_: ModuleId, n: rut_ast::Name) -> Option<String> {
         self.prelude_pubs.contains(&n.ident).then(|| {
             let name = self.spelling(in_, n);
-            format!("`{name}` is not in scope — `use builtin::{{ {name} }}`")
+            format!("`{name}` is not in scope — `import {{ {name} }} from \"builtin\"`")
         })
     }
 
@@ -60,72 +60,67 @@ impl<'a> PkgScope<'a> {
         })
     }
 
-    /// The "declared elsewhere" hint for a bare name that missed the
-    /// current module: name the module, and point at the `use` fix
-    /// first (the law's spelling for a legal sibling name) with the
-    /// qualified spelling as the alternative.
+    /// The "declared elsewhere" hint (S2) for a bare name that missed
+    /// the current file: name the file that declares it, and spell the
+    /// `import` fix (the spec is the `@/` form; `@` for the root).
     pub(crate) fn elsewhere_hint(&self, in_: ModuleId, name: rut_ast::Name) -> Option<String> {
         let home = self.decl_home(name.ident)?;
         if home == in_ {
             return None;
         }
         let n = self.spelling(in_, name);
-        if home == ModuleId::ROOT {
-            // the ROOT module: the use head is the package's own name
-            // (the only spelling that reaches the root — a scoped
-            // package is the only place this hint can fire)
-            let head = format!("`use {}::{{ {n} }}`", self.own_spec().pkg());
-            return Some(format!(
-                "`{n}` is declared in the root module ({}) — bind it with {head}",
-                self.modules().display(home),
-            ));
-        }
-        let home_key = self.modules().key(home);
-        let q = home_key.replace('/', "::");
+        let spec = match self.modules().key(home).is_empty() {
+            true => "@".to_string(),
+            false => format!("@/{}", self.modules().key(home)),
+        };
         Some(format!(
-            "`{n}` is declared in module `{home_key}` ({}) — bind it with `use {q}::{{ {n} }}` (or qualify: `{q}::{n}`)",
-            self.modules().display(home),
+            "`{n}` is declared in `{}` — import it: `import {{ {n} }} from \"{spec}\"`",
+            self.modules().record(home),
         ))
     }
 
-    /// The "bound elsewhere" hint: the name rides another file's
-    /// `use` — write the `use` in this file. An own-package binding
-    /// says where the name comes from (imported there from module X).
+    /// The "bound elsewhere" hint (S3): the name rides another file's
+    /// `import` — write the `import` in this file. An own-package
+    /// binding says where the name comes from (the edge's specifier).
     pub(crate) fn use_elsewhere_hint(&self, in_: ModuleId, name: rut_ast::Name) -> Option<String> {
-        let sites = self.use_sites.get(&name.ident)?;
+        let sites = self.import_sites.get(&name.ident)?;
         let other = *sites.iter().find(|m| **m != in_)?;
         let where_ = if other == ModuleId::ROOT {
-            "the root module".to_string()
+            "the root file".to_string()
         } else {
-            format!("module `{}`", self.modules().key(other))
+            format!("`{}`", self.modules().record(other))
         };
-        let note = match self
-            .own_uses()
-            .find(|(m, n, _)| *m == other && *n == name.ident)
-            .map(|(_, _, t)| t)
-        {
-            Some(target) => format!(
-                " (imported there from module `{}`)",
-                self.modules().key(target)
-            ),
-            None => String::new(),
-        };
+        let note = self
+            .import_index()
+            .source_leaves()
+            .find(|b| {
+                b.file == other
+                    && b.name(self.files()).ident == name.ident
+                    && matches!(b.target, crate::graph::ImportTarget::Own { .. })
+            })
+            .map(|b| {
+                format!(
+                    " (imported there from `{}`)",
+                    b.node.get(self.files()).spec.text
+                )
+            })
+            .unwrap_or_default();
         Some(format!(
-            "`{}` is bound by a `use` in {}{} — write the `use` in this file",
+            "`{}` is bound by an `import` in {}{} — write the `import` in this file",
             self.spelling(in_, name),
             where_,
             note
         ))
     }
 
-    /// The "not bound" hint: the name IS a loaded dep's export, but
-    /// no `use` statement of this compilation names it — the exact
-    /// fix is writing one. `None` when the name is nobody's export
-    /// (the caller keeps its plain unknown-name diagnostic).
+    /// The "not bound" hint (S4): the name IS a loaded dep's export,
+    /// but no `import` of this compilation names it — the exact fix is
+    /// writing one. `None` when the name is nobody's export (the
+    /// caller keeps its plain unknown-name diagnostic).
     pub(crate) fn unbound_hint(&self, in_: ModuleId, name: rut_ast::Name) -> Option<String> {
         self.dep_exports().any(|k| k == name.ident).then(|| {
             format!(
-                "`{}` is not bound — no `use` statement names it",
+                "`{}` is not bound — no `import` names it",
                 self.spelling(in_, name)
             )
         })
@@ -235,42 +230,39 @@ impl<'a> PkgScope<'a> {
             .unwrap_or_default();
         match self.type_home(name) {
             Some(home) => format!(
-                "duplicate type name `{label}` — already declared in module `{}` ({})",
+                "duplicate type name `{label}` — already declared in `{}` ({})",
                 self.modules().key(home),
-                self.modules().display(home)
+                self.modules().record(home)
             ),
             None => format!("duplicate type name `{label}`"),
         }
     }
 
-    /// The visibility-fix hint for a decl in `def_mod` with `vis`,
-    /// seen from `from`. The loud half of the crossing gate: each tier
-    /// names what would widen it.
-    pub(crate) fn vis_hint(&self, n: &str, from: ModuleId, def_mod: ModuleId, vis: Vis) -> String {
+    /// The visibility-fix hint (S6) for a decl in `def_mod` with
+    /// `vis`, seen from `from`. The loud half of the crossing gate:
+    /// each tier names what would widen it. (The gate only ever asks
+    /// for a refused tier — `public` and `public(pkg)` cross within
+    /// the package by construction, so the `Self_` sentence is the
+    /// reachable one.)
+    pub(crate) fn vis_hint(&self, n: &str, _from: ModuleId, def_mod: ModuleId, vis: Vis) -> String {
         match vis {
-            Vis::Super => format!(
-                "`{n}` is `pub(super)` — visible only in `{}`'s subtree, and `{}` is outside it",
-                self.modules()
-                    .parent(def_mod)
-                    .map(|p| self.modules().key(p))
-                    .unwrap_or_default(),
-                self.modules().key(from)
+            Vis::Pub | Vis::Pkg => format!(
+                "`{n}` is `public(pkg)` — visible only inside its package; declare it `public` to widen"
             ),
-            _ => format!(
-                "`{n}` is private to module `{}` — visible only inside it and its submodules; \
-                 declare it `pub` (or `pub(pkg)`) to widen",
-                self.modules().key(def_mod)
+            Vis::Self_ => format!(
+                "`{n}` is private to `{}` — visible only inside it; declare it `public` (or `public(pkg)`) to widen",
+                self.modules().record(def_mod)
             ),
         }
     }
 
     /// The member-visibility law (struct members and body methods take
-    /// the `pub` dial — `pub fn` exports cross-module, a plain
-    /// `fn`/unannotated member is module-private): may the CURRENT
-    /// module see `owner`'s member, whose declaration stands at
-    /// `decl_node` with `mvis` (`None` = the module-private default)?
+    /// the `public` dial — `public` members cross files, a plain
+    /// unannotated member is file-private): may the CURRENT
+    /// file see `owner`'s member, whose declaration stands at
+    /// `decl_node` with `mvis` (`None` = the file-private default)?
     /// `None` = visible; `Some` spells the crossing fix — the
-    /// free-fn wording family, the owner prefixed. Struct FIELDS use the
+    /// free-function wording family, the owner prefixed. Struct FIELDS use the
     /// field lane below; body METHODS take the dial, so this helper is
     /// called for method nodes.
     pub(crate) fn member_vis_err(
@@ -426,24 +418,26 @@ impl<'a> PkgScope<'a> {
 
     /// The crossing-fix hint for a CARRIED field's dial: each tier
     /// names the dial, the package that holds it, and the one widening
-    /// that crosses — `pub` (the [`PkgScope::vis_hint'] conventions, the
-    /// package speaking where a module would).
+    /// that crosses — `public` (the [`PkgScope::vis_hint'] conventions,
+    /// the package speaking where a file would).
     pub(crate) fn carried_vis_hint(&self, n: &str, origin: &str, vis: FieldVis) -> String {
         match vis {
             FieldVis::Private => format!(
-                "`{n}` is private to package `{origin}` — declare it `pub` to cross"
+                "`{n}` is private to package `{origin}` — declare it `public` to cross"
             ),
             FieldVis::Pkg => format!(
-                "`{n}` is `pub(pkg)` — visible only inside package `{origin}`; declare it `pub` to cross"
-            ),
-            FieldVis::Super => format!(
-                "`{n}` is `pub(super)` — visible only in its parent module's subtree inside package `{origin}`; declare it `pub` to cross"
+                "`{n}` is `public(pkg)` — visible only inside package `{origin}`; declare it `public` to cross"
             ),
             // the gate refuses only non-Pub dials; Pub never reaches here
             FieldVis::Pub => String::new(),
         }
     }
 }
+
+/// One one-name registry row: the binding kind, the item's span, and
+/// the citation text when the binder is an `import` leaf (its
+/// specifier — the duplicate diagnostic renders it).
+pub(crate) type OneNameRow = (NameKind, ModuleFileSpan, Option<Box<str>>);
 
 /// The binder kinds the one-name registry distinguishes — the
 /// duplicate diagnostic's citation word (`the <word> already declares
@@ -456,8 +450,7 @@ pub(crate) enum NameKind {
     Alias,
     Fn,
     ModuleConst,
-    Mod,
-    Use,
+    Import,
 }
 
 impl NameKind {
@@ -468,17 +461,17 @@ impl NameKind {
             NameKind::Enum => "enum",
             NameKind::Interface => "interface",
             NameKind::Alias => "alias",
-            NameKind::Fn => "fn",
+            NameKind::Fn => "function",
             NameKind::ModuleConst => "module const",
-            NameKind::Mod => "`mod` edge",
-            NameKind::Use => "use",
+            NameKind::Import => "import",
         }
     }
 }
 
-/// The manifest gate's one message, rendered from the row's capability
-/// key — the use-line gate, the checker's qualified-head gate, and the
-/// re-export gates (the leaf gates and the binding gates) all spell it.
+/// The manifest gate's one message (plan S5), rendered from the row's
+/// capability key — the import-line gate, the checker's qualified-head
+/// gate, and the re-export gates (the leaf gates and the binding gates)
+/// all spell it.
 pub(crate) fn gate_msg(key: &str) -> String {
-    format!("`builtin::{key}` is not in scope — declare `builtin: {{ {key}: true }}` in rut.jsonc")
+    format!("`builtin`'s `{key}` is gated — declare `builtin: {{ {key}: true }}` in rut.jsonc")
 }

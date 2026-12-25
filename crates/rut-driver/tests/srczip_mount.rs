@@ -6,8 +6,6 @@
 
 use std::path::PathBuf;
 
-use rut_ast::Vis;
-
 use rut_driver::bundle::{write_srczip, Spec};
 
 mod common;
@@ -64,7 +62,7 @@ fn source_zip_mounts_the_real_std_json() {
 fn source_zip_mounts_a_flat_lib() {
     let entries = entries_of(&[
         ("rut.jsonc", r#"{"name": "flat"}"#),
-        ("src/mod.rut", "fn f() -> i64 {\n    7\n}\n"),
+        ("src/index.rut", "function f() -> i64 {\n    7\n}\n"),
     ]);
     let zip = write_srczip(&entries).expect("zip writes");
     let program = rut_driver::Bundle::parse(&zip).expect("the flat lib mounts");
@@ -74,29 +72,26 @@ fn source_zip_mounts_a_flat_lib() {
 }
 
 #[test]
-fn source_zip_mounts_children_by_declaration_with_vis() {
+fn source_zip_mounts_children_by_record() {
     let entries = entries_of(&[
         ("rut.jsonc", r#"{"name": "tree"}"#),
         (
-            "src/mod.rut",
-            "pub mod math;\nmod imp;\npub mod layout;\nfn f() -> i64 {\n    1\n}\n",
+            "src/index.rut",
+            "export * as math from \"./math\";\nexport * as layout from \"./layout\";\nfunction f() -> i64 {\n    1\n}\n",
         ),
-        ("src/math.rut", "fn g() -> i64 {\n    2\n}\n"),
-        ("src/imp.rut", "fn h() -> i64 {\n    3\n}\n"),
-        ("src/layout/mod.rut", "fn k() -> i64 {\n    4\n}\n"),
+        ("src/math.rut", "function g() -> i64 {\n    2\n}\n"),
+        ("src/imp.rut", "function h() -> i64 {\n    3\n}\n"),
+        ("src/layout/index.rut", "function k() -> i64 {\n    4\n}\n"),
     ]);
     let zip = write_srczip(&entries).expect("zip writes");
     let program = rut_driver::Bundle::parse(&zip).expect("the tree mounts");
     let tree = &program.pkgs()[0];
-    assert_eq!(tree.children().len(), 3);
+    assert_eq!(tree.children().len(), 2);
     let children = tree.children();
-    let math = children.get("math").expect("the single-file child");
-    assert_eq!(math.vis, Vis::Pub);
+    let math = children.get("math.rut").expect("the single-file child");
     assert_eq!(math.file, "math.rut");
-    let imp = children.get("imp").expect("the private child");
-    assert_eq!(imp.vis, Vis::Self_);
-    let layout = children.get("layout").expect("the directory-form child");
-    assert_eq!(layout.file, "layout/mod.rut");
+    let layout = children.get("layout/index.rut").expect("the barrel child");
+    assert_eq!(layout.file, "layout/index.rut");
 }
 
 #[test]
@@ -109,16 +104,16 @@ fn source_zip_refuses_a_tampered_identity() {
             br#"{"name": "root", "deps": {"x": {"path": "deps/x@0000000000000000"}}}"#.to_vec(),
         ),
         (
-            "src/mod.rut".to_string(),
-            b"fn f() -> i64 {\n    1\n}\n".to_vec(),
+            "src/index.rut".to_string(),
+            b"function f() -> i64 {\n    1\n}\n".to_vec(),
         ),
         (
             "deps/x@0000000000000000/rut.jsonc".to_string(),
             br#"{"name": "x"}"#.to_vec(),
         ),
         (
-            "deps/x@0000000000000000/src/mod.rut".to_string(),
-            b"fn g() -> i64 {\n    2\n}\n".to_vec(),
+            "deps/x@0000000000000000/src/index.rut".to_string(),
+            b"function g() -> i64 {\n    2\n}\n".to_vec(),
         ),
     ];
     let zip = write_srczip(&entries).expect("zip writes");
@@ -163,8 +158,8 @@ fn packed_with_dep(tag: &str, dep_extra: Option<(&str, &str)>) -> Vec<u8> {
     std::fs::create_dir_all(dep.join("src")).unwrap();
     std::fs::write(dep.join("rut.jsonc"), r#"{"name": "util"}"#).unwrap();
     std::fs::write(
-        dep.join("src/mod.rut"),
-        "pub fn answer() -> i64 { return 42; }\n",
+        dep.join("src/index.rut"),
+        "export function answer() -> i64 { return 42; }\n",
     )
     .unwrap();
     if let Some((rel, text)) = dep_extra {
@@ -182,8 +177,8 @@ fn packed_with_dep(tag: &str, dep_extra: Option<(&str, &str)>) -> Vec<u8> {
     )
     .unwrap();
     std::fs::write(
-        app.join("src/mod.rut"),
-        "use util::{answer};\noffer fn go() -> i64 { return answer(); }\n",
+        app.join("src/index.rut"),
+        "import { answer } from \"util\";\noffer function go() -> i64 { return answer(); }\n",
     )
     .unwrap();
     pack_zip(&app, &empty()).expect("pack")
@@ -246,9 +241,9 @@ fn source_zip_mounts_past_the_child_spelling_ambiguity() {
     // compile's use-site miss is the loud half
     let entries = entries_of(&[
         ("rut.jsonc", r#"{"name": "amb"}"#),
-        ("src/mod.rut", "mod m;\nfn f() -> i64 {\n    1\n}\n"),
-        ("src/m/mod.rut", "fn g() -> i64 {\n    2\n}\n"),
-        ("src/m.rut", "fn h() -> i64 {\n    3\n}\n"),
+        ("src/index.rut", "\nfunction f() -> i64 {\n    1\n}\n"),
+        ("src/m/index.rut", "function g() -> i64 {\n    2\n}\n"),
+        ("src/m.rut", "function h() -> i64 {\n    3\n}\n"),
     ]);
     let zip = write_srczip(&entries).expect("zip writes");
     let program = rut_driver::Bundle::parse(&zip).expect("the zip mounts");

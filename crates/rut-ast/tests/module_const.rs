@@ -10,7 +10,7 @@ use rut_ast::{ItemRef, Vis};
 
 #[test]
 fn module_const_parses_to_its_own_item() {
-    let (doc, diags) = parse("const ANSWER: i32 = 42;\npub const NAME = \"rut\";\n");
+    let (doc, diags) = parse("const ANSWER: i32 = 42;\nexport const NAME = \"rut\";\n");
     assert!(diags.is_empty(), "clean parse: {diags:?}");
     let ast = doc.ast();
     let items = ast.root().items(ast);
@@ -29,7 +29,7 @@ fn module_const_parses_to_its_own_item() {
     };
     let d = h.get(ast);
     assert_eq!(d.vis(), Vis::Pub);
-    assert_eq!(doc.text(d.span), "pub const NAME = \"rut\";");
+    assert_eq!(doc.text(d.span), "export const NAME = \"rut\";");
 }
 
 #[test]
@@ -53,11 +53,12 @@ fn module_scope_let_is_one_diagnostic_with_the_const_fix() {
 }
 
 #[test]
-fn pub_module_scope_let_names_the_pub_const_spelling() {
-    let (doc, diags) = parse("pub let token = 1;\n");
+fn export_let_names_the_export_const_spelling() {
+    let (doc, diags) = parse("export let token = 1;\n");
     assert_eq!(diags.len(), 1, "exactly one diagnostic: {diags:?}");
     assert!(
-        diags[0].msg.contains("`pub const`"),
+        diags[0].msg.contains("`export let`")
+            && diags[0].msg.contains("`export const NAME: T = value;`"),
         "the surface spelling is named: {}",
         diags[0].msg
     );
@@ -67,12 +68,12 @@ fn pub_module_scope_let_names_the_pub_const_spelling() {
     let ItemRef::Error(h) = items[0] else {
         panic!("the rejected head fences");
     };
-    assert_eq!(doc.text(h.get(ast).span), "pub let token = 1;");
+    assert_eq!(doc.text(h.get(ast).span), "export let token = 1;");
 }
 
 #[test]
 fn local_const_and_for_const_are_untouched() {
-    let src = "fn f(xs: Vec<i32>) -> nil {\n\
+    let src = "function f(xs: Vec<i32>) -> nil {\n\
                \x20   const x = 1;\n\
                \x20   const (a, b) = (1, 2);\n\
                \x20   for (const t of xs) {\n\

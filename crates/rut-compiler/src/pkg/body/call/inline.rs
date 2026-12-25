@@ -46,7 +46,7 @@ impl<'a, 'b, 'r> FnCompiler<'a, 'b, 'r> {
     /// GENERIC in its own right (`store.get<T>(a)`, the two-pkg store's
     /// whole surface): its type arguments — spelled at the site or
     /// inferred from the arguments through the same unification the
-    /// free-fn path runs (`self.get(items$)` binds `T` through the
+    /// free-function path runs (`self.get(items$)` binds `T` through the
     /// `Readable<T>` template) — join the CLASS instantiation to form the
     /// completed substitution. That full substitution resolves the
     /// callee's signature AND keys the Inst, so a method's parameter
@@ -183,7 +183,7 @@ impl<'a, 'b, 'r> FnCompiler<'a, 'b, 'r> {
                         .collect::<Vec<_>>()
                         .join(", ");
                     self.build.err(sp, format!(
-                        "cannot infer `{}` of `{}::{}` from an unannotated lambda — annotate its parameters (`fn(x: T) ..`) or spell the type argument (`::{}<{}>(..)`)",
+                        "cannot infer `{}` of `{}::{}` from an unannotated lambda — annotate its parameters (`function(x: T) ..`) or spell the type argument (`::{}<{}>(..)`)",
                         free_names,
                         dtext,
                         mtext,
@@ -407,7 +407,7 @@ impl<'a, 'b, 'r> FnCompiler<'a, 'b, 'r> {
         false
     }
 
-    /// Inline a small, non-recursive free-fn body at the call site.
+    /// Inline a small, non-recursive free-function body at the call site.
     /// Returns `true` when it compiled the body; `false` to emit `Call`.
     /// Params bind to the argument registers directly — `Op::Call` copies
     /// slots without deep-copying value args, so the inline keeps the
@@ -458,7 +458,7 @@ impl<'a, 'b, 'r> FnCompiler<'a, 'b, 'r> {
         let saved_inline_ret = self.splice.ret;
         let saved_inline_self = self.splice.self_reg;
         // the callee's union-spelled bounds gate the spliced body (RFC
-        // 0043 §3) — a free fn has no struct
+        // 0043 §3) — a free function has no struct
         let fbounds: Vec<(rut_ir::Name, InFile<TyRef>)> = fd
             .bounds
             .iter()

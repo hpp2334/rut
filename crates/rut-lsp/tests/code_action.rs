@@ -34,22 +34,25 @@ fn std_io_world() -> (Rc<MemIo>, String) {
         "/ws/proj/rut.jsonc",
         &format!("{{\n  \"name\": \"proj\",\n  \"deps\": {deps}\n}}\n"),
     );
-    io.put("/ws/proj/src/mod.rut", "fn main() -> nil {\n}\n");
+    io.put(
+        "/ws/proj/src/index.rut",
+        "offer function main() -> nil {\n}\n",
+    );
     let srcs: &[(&str, &str)] = &[
-        ("flow", include_str!("../../../rut/flow/src/mod.rut")),
+        ("flow", include_str!("../../../rut/flow/src/index.rut")),
         (
             "strbuild",
-            include_str!("../../../rut/strbuild/src/mod.rut"),
+            include_str!("../../../rut/strbuild/src/index.rut"),
         ),
-        ("json", include_str!("../../../rut/json/src/mod.rut")),
-        ("ink", include_str!("../../../rut/ink/src/mod.rut")),
+        ("json", include_str!("../../../rut/json/src/index.rut")),
+        ("ink", include_str!("../../../rut/ink/src/index.rut")),
     ];
     for (n, src) in srcs {
         io.put(
             &format!("/ws/{n}/rut.jsonc"),
             &format!("{{\n  \"name\": \"{n}\"\n}}\n"),
         );
-        io.put(&format!("/ws/{n}/src/mod.rut"), src);
+        io.put(&format!("/ws/{n}/src/index.rut"), src);
     }
     (Rc::new(io), "/ws/proj".to_string())
 }
@@ -75,12 +78,12 @@ fn the_quick_fix_offers_the_use_line() {
     let mut s = S::with_io(&io);
     s.resolve(&[&root]);
     let uri = "file:///t/main.rut";
-    let src = "fn f(r: JsonReader) -> nil {\n}\n";
+    let src = "function f(r: JsonReader) -> nil {\n}\n";
     let actions = s.actions_at(uri, src, "JsonReader", 1);
     assert_eq!(actions.len(), 1, "one action: {actions:?}");
     let a = &actions[0];
     // the title IS the use line the action writes, verbatim
-    assert_eq!(a["title"], "use json::JsonReader;", "{}", a);
+    assert_eq!(a["title"], "import { JsonReader } from \"json\";", "{}", a);
     assert_eq!(a["kind"], "quickfix", "{}", a);
     // the changes map keys at the asking uri — the request's own spelling
     let changes = a["edit"]["changes"]
@@ -90,7 +93,11 @@ fn the_quick_fix_offers_the_use_line() {
     let edit = the_edit(a);
     // no leading uses, no leading comments → top of the body, a fresh line
     assert_eq!(pos_pair(&edit["range"]["start"]), (0, 0), "{}", a);
-    assert_eq!(edit["newText"], "use json::JsonReader;\n", "{}", a);
+    assert_eq!(
+        edit["newText"], "import { JsonReader } from \"json\";\n",
+        "{}",
+        a
+    );
 }
 
 #[test]
@@ -99,18 +106,22 @@ fn the_quick_fix_lands_after_the_leading_uses() {
     let mut s = S::with_io(&io);
     s.resolve(&[&root]);
     let uri = "file:///t/main.rut";
-    let src = "use builtin::{ NAN };\nfn f(r: JsonReader) -> nil {\n}\n";
+    let src = "import { NAN } from \"builtin\";\nfunction f(r: JsonReader) -> nil {\n}\n";
     let actions = s.actions_at(uri, src, "JsonReader", 1);
     assert_eq!(actions.len(), 1, "one action: {actions:?}");
     let edit = the_edit(&actions[0]);
     // right after the leading use's `;` — column 21 of line 0 — with
     // the fresh use on the next line (`auto_import_lands_after_the_
     // last_leading_use`'s precedent)
-    assert_eq!(pos_pair(&edit["range"]["start"]), (0, 21), "{}", actions[0]);
-    assert_eq!(edit["newText"], "\nuse json::JsonReader;", "{}", actions[0]);
+    assert_eq!(pos_pair(&edit["range"]["start"]), (0, 30), "{}", actions[0]);
+    assert_eq!(
+        edit["newText"], "\nimport { JsonReader } from \"json\";",
+        "{}",
+        actions[0]
+    );
     // the title trims that fresh-line newline — still the use line
     assert_eq!(
-        actions[0]["title"], "use json::JsonReader;",
+        actions[0]["title"], "import { JsonReader } from \"json\";",
         "{}",
         actions[0]
     );
@@ -122,7 +133,7 @@ fn a_bound_name_answers_no_action() {
     let mut s = S::with_io(&io);
     s.resolve(&[&root]);
     let uri = "file:///t/main.rut";
-    let src = "use json::{ decode_json };\noffer fn main() -> nil {\n    decode_json(\"x\");\n}\n";
+    let src = "import { decode_json } from \"json\";\noffer function main() -> nil {\n    decode_json(\"x\");\n}\n";
     let actions = s.actions_at(uri, src, "decode_json", 2);
     assert!(
         actions.is_empty(),
@@ -137,20 +148,24 @@ fn a_value_position_offers_the_fn_and_ctor_imports() {
     s.resolve(&[&root]);
     let uri = "file:///t/main.rut";
     // the fn row: an unbound call
-    let call = "offer fn main() -> nil {\n    decode_json(\"x\");\n}\n";
+    let call = "offer function main() -> nil {\n    decode_json(\"x\");\n}\n";
     let actions = s.actions_at(uri, call, "decode_json", 1);
     assert_eq!(actions.len(), 1, "the fn row's action: {actions:?}");
     assert_eq!(
-        actions[0]["title"], "use json::decode_json;",
+        actions[0]["title"], "import { decode_json } from \"json\";",
         "{}",
         actions[0]
     );
     assert_eq!(actions[0]["kind"], "quickfix", "{}", actions[0]);
     // the struct row: an unbound ctor call
-    let ctor = "offer fn main() -> nil {\n    Flow();\n}\n";
+    let ctor = "offer function main() -> nil {\n    Flow();\n}\n";
     let actions = s.actions_at(uri, ctor, "Flow", 1);
     assert_eq!(actions.len(), 1, "the struct row's action: {actions:?}");
-    assert_eq!(actions[0]["title"], "use flow::Flow;", "{}", actions[0]);
+    assert_eq!(
+        actions[0]["title"], "import { Flow } from \"flow\";",
+        "{}",
+        actions[0]
+    );
 }
 
 #[test]
@@ -159,7 +174,7 @@ fn a_type_position_never_offers_a_value() {
     let mut s = S::with_io(&io);
     s.resolve(&[&root]);
     let uri = "file:///t/main.rut";
-    let src = "offer fn main() -> nil {\n    let e: decode_json\n}\n";
+    let src = "offer function main() -> nil {\n    let e: decode_json\n}\n";
     let actions = s.actions_at(uri, src, "decode_json", 1);
     assert!(
         actions.is_empty(),
@@ -173,18 +188,18 @@ fn a_transitive_only_dep_answers_no_action() {
     // mounted-but-undeclared package — the quick fix mirrors it
     let mut io = MemIo::default();
     io.put("/ws/proj/rut.jsonc", "{\n  \"name\": \"proj\"\n}\n");
-    io.put("/ws/proj/src/mod.rut", "fn main() -> nil {\n}\n");
+    io.put("/ws/proj/rut.jsonc", "{\n  \"name\": \"proj\"\n}\n");
     let (io, root) = (Rc::new(io), "/ws/proj".to_string());
     let mut s = S::with_io(&io);
     s.resolve(&[&root]);
-    s.index_mod_at(
+    s.index_file_at(
         "file:///deps/gadgets/lib.rut",
-        "gadgets",
-        "",
-        "pub struct Widget {\nid: i32;\n}\npub fn tag() -> i32 { return 1; }\n",
+        "export struct Widget {\nid: i32;\n}\nexport function tag() -> i32 { return 1; }\n",
+        Some("gadgets"),
+        "index.rut",
     );
     let uri = "file:///t/main.rut";
-    let src = "offer fn main() -> nil {\n    let w: Widget\n}\n";
+    let src = "offer function main() -> nil {\n    let w: Widget\n}\n";
     let actions = s.actions_at(uri, src, "Widget", 1);
     assert!(
         actions.is_empty(),
@@ -199,25 +214,25 @@ fn no_action_off_the_name_shapes() {
     s.resolve(&[&root]);
     let uri = "file:///t/main.rut";
     // the declaring name — its own site binds nothing new
-    let decl = "offer fn main() -> nil {\n}\n";
+    let decl = "offer function main() -> nil {\n}\n";
     assert!(
         s.actions_at(uri, decl, "main", 1).is_empty(),
         "a declaration offers no fix"
     );
     // a member position — the receiver's surface, not an unbound name
-    let member = "struct S {\n    n: i32;\n}\nfn go(s: S) -> i32 {\n    return s.n;\n}\n";
+    let member = "struct S {\n    n: i32;\n}\nfunction go(s: S) -> i32 {\n    return s.n;\n}\n";
     assert!(
         s.actions_at(uri, member, "s.n", 1).is_empty(),
         "a member position offers no fix"
     );
     // a multi-seg path — the head names the module
-    let path = "fn f(r: json::JsonReader) -> nil {\n}\n";
+    let path = "function f(r: json::JsonReader) -> nil {\n}\n";
     assert!(
         s.actions_at(uri, path, "JsonReader", 1).is_empty(),
         "a multi-seg path offers no fix"
     );
     // whitespace — nothing under the caret at all
-    let blank = "fn f() -> nil {\n\n}\n";
+    let blank = "function f() -> nil {\n\n}\n";
     s.analyze(uri, blank);
     assert!(
         s.actions_pos(uri, 1, 0).is_empty(),
@@ -231,7 +246,7 @@ fn an_unresolvable_name_answers_no_action() {
     let mut s = S::with_io(&io);
     s.resolve(&[&root]);
     let uri = "file:///t/main.rut";
-    let src = "fn f(r: Zilch) -> nil {\n}\n";
+    let src = "function f(r: Zilch) -> nil {\n}\n";
     let actions = s.actions_at(uri, src, "Zilch", 1);
     assert!(
         actions.is_empty(),
@@ -250,16 +265,20 @@ fn the_call_head_offers_the_use_line() {
     let mut s = S::with_io(&io);
     s.resolve(&[&root]);
     let uri = "file:///t/main.rut";
-    let src = "fn f() -> nil {\n    let r = JsonReader::of(\"x\");\n}\n";
+    let src = "function f() -> nil {\n    let r = JsonReader::of(\"x\");\n}\n";
     let actions = s.actions_at(uri, src, "JsonReader", 1);
     assert_eq!(actions.len(), 1, "one action: {actions:?}");
     let a = &actions[0];
-    assert_eq!(a["title"], "use json::JsonReader;", "{}", a);
+    assert_eq!(a["title"], "import { JsonReader } from \"json\";", "{}", a);
     assert_eq!(a["kind"], "quickfix", "{}", a);
     // no leading uses → top of the document, a fresh line
     let edit = the_edit(a);
     assert_eq!(pos_pair(&edit["range"]["start"]), (0, 0), "{}", a);
-    assert_eq!(edit["newText"], "use json::JsonReader;\n", "{}", a);
+    assert_eq!(
+        edit["newText"], "import { JsonReader } from \"json\";\n",
+        "{}",
+        a
+    );
 }
 
 /// the is_ty symmetry: a TYPE-position path head asks too — the head's
@@ -270,11 +289,11 @@ fn the_type_position_path_head_asks_too() {
     let mut s = S::with_io(&io);
     s.resolve(&[&root]);
     let uri = "file:///t/main.rut";
-    let src = "fn f(c: JsonReader::Pair) -> nil {\n}\n";
+    let src = "function f(c: JsonReader::Pair) -> nil {\n}\n";
     let actions = s.actions_at(uri, src, "JsonReader", 1);
     assert_eq!(actions.len(), 1, "one action: {actions:?}");
     assert_eq!(
-        actions[0]["title"], "use json::JsonReader;",
+        actions[0]["title"], "import { JsonReader } from \"json\";",
         "{}",
         actions[0]
     );
@@ -287,7 +306,7 @@ fn the_path_tail_answers_no_action() {
     let mut s = S::with_io(&io);
     s.resolve(&[&root]);
     let uri = "file:///t/main.rut";
-    let src = "fn f() -> nil {\n    let r = JsonReader::of(\"x\");\n}\n";
+    let src = "function f() -> nil {\n    let r = JsonReader::of(\"x\");\n}\n";
     let actions = s.actions_at(uri, src, "of", 1);
     assert!(
         actions.is_empty(),
@@ -303,7 +322,7 @@ fn an_imported_head_answers_no_action() {
     let mut s = S::with_io(&io);
     s.resolve(&[&root]);
     let uri = "file:///t/main.rut";
-    let src = "use json::{ JsonReader };\nfn f() -> nil {\n    let r = JsonReader::of(\"x\");\n}\n";
+    let src = "import { JsonReader } from \"json\";\nfunction f() -> nil {\n    let r = JsonReader::of(\"x\");\n}\n";
     // occ 2 — the BODY's head occurrence, past the use's own leaf
     let actions = s.actions_at(uri, src, "JsonReader", 2);
     assert!(
@@ -320,7 +339,7 @@ fn a_fn_head_never_offers_a_value() {
     let mut s = S::with_io(&io);
     s.resolve(&[&root]);
     let uri = "file:///t/main.rut";
-    let src = "fn f() -> nil {\n    encode_json::of(\"x\");\n}\n";
+    let src = "function f() -> nil {\n    encode_json::of(\"x\");\n}\n";
     let actions = s.actions_at(uri, src, "encode_json", 1);
     assert!(
         actions.is_empty(),
@@ -336,7 +355,7 @@ fn an_unbound_module_head_answers_no_action() {
     let mut s = S::with_io(&io);
     s.resolve(&[&root]);
     let uri = "file:///t/main.rut";
-    let src = "fn f() -> nil {\n    nope::thing(\"x\");\n}\n";
+    let src = "function f() -> nil {\n    nope::thing(\"x\");\n}\n";
     let actions = s.actions_at(uri, src, "nope", 1);
     assert!(
         actions.is_empty(),

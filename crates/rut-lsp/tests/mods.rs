@@ -1,216 +1,172 @@
-//! The file-module namespace's gate — the laws the mod-tree walk
-//! carries, driven through the envelopes: the cross-package pub gate,
-//! the intra-package ancestor walk (any declared edge, visibility
-//! gating the leaves), the (pkg, path) pair keys, the compiler-tier
-//! visibility predicate (pub/pkg/super/private), the mounted-file
-//! display spellings, and the mod-name slot (the disk probe beside the
-//! open document — its exact list, the typed prefix, the declared
-//! gate, the item-level shape, the doc's flavor, the env/uri gates).
+//! The file-module namespace's gate — the laws the file-is-the-module
+//! tree carries, driven through the envelopes: the cross-package public
+//! gate on namespace surfaces, the intra-package position-path tier
+//! under explicit imports, the three-tier visibility predicate, the
+//! mounted-file display spellings, the import hovers/renders (namespace
+//! name, specifier), and the specifier slot (the world's stamped records
+//! beside the open document — its exact list, the typed prefix, the
+//! ambiguity detail, no env).
 
 mod common;
 
 use common::*;
-use std::rc::Rc;
 
-/// the open `src/mod.rut` beside: an undeclared dir-form child (with
-/// a grandchild), a file-form child, the loud ambiguity, a reserved
-/// name, an empty folder
-fn mod_world() -> MemIo {
-    let mut io = MemIo::default();
-    io.put(
-        "file:///ws/app/src/mod.rut",
-        "offer fn main() -> nil {\n}\n",
-    );
-    io.put(
-        "file:///ws/app/src/harness/mod.rut",
-        "pub fn run() -> nil {\n}\n",
-    );
-    io.put(
-        "file:///ws/app/src/harness/opencode/mod.rut",
-        "pub fn boot() -> nil {\n}\n",
-    );
-    io.put(
-        "file:///ws/app/src/util.rut",
-        "pub fn tag() -> i32 { return 1; }\n",
-    );
-    io.put("file:///ws/app/src/both/mod.rut", "");
-    io.put("file:///ws/app/src/both.rut", "");
-    io.put("file:///ws/app/src/use/mod.rut", "");
-    io.dirs.insert("file:///ws/app/src/empty".to_string());
-    io
-}
-
-/// the app tree: a root declaring `pub mod layout;` + `mod secret;`,
-/// layout a pub struct + a `pub(pkg)` struct + a private fn, grid a
-/// leaf child
+/// the app tree: root exports the `layout` namespace (layout exports
+/// `grid`, a public struct, a package struct, and a private fn), and
+/// `secret` is a single-file child only reached by an explicit edge.
 fn mount_app(s: &mut S) {
-    s.index_mod_at(
-        "file:///ws/app/mod.rut",
-        "app",
-        "",
-        "pub mod layout;\nmod secret;\npub fn root_fn() -> i32 { return 1; }\n",
+    s.index_file_at(
+        "file:///ws/app/src/index.rut",
+        "export * as layout from \"./layout\";\nexport function root_fn() -> i32 { return 1; }\n",
+        Some("app"),
+        "index.rut",
     );
-    s.index_mod_at(
-        "file:///ws/app/layout/mod.rut",
-        "app",
-        "layout",
-        "pub mod grid;\npub struct Shown {\n    w: i32;\n}\npub(pkg) struct Hidden {\n    h: i32;\n}\nfn internal() -> i32 { return 2; }\n",
+    s.index_file_at(
+        "file:///ws/app/src/layout/index.rut",
+        "export * as grid from \"./grid\";\nexport struct Shown {\n    w: i32;\n}\nexport(pkg) struct Hidden {\n    h: i32;\n}\nfunction internal() -> i32 { return 2; }\n",
+        Some("app"),
+        "layout/index.rut",
     );
-    s.index_mod_at(
-        "file:///ws/app/layout/grid/mod.rut",
-        "app",
-        "layout/grid",
-        "pub struct Cell {\n    x: i32;\n}\n",
+    s.index_file_at(
+        "file:///ws/app/src/layout/grid/index.rut",
+        "export struct Cell {\n    x: i32;\n}\n",
+        Some("app"),
+        "layout/grid/index.rut",
     );
-    s.index_mod_at(
-        "file:///ws/app/secret.rut",
-        "app",
-        "secret",
-        "pub fn open() -> i32 { return 4; }\n",
+    s.index_file_at(
+        "file:///ws/app/src/secret.rut",
+        "export function open() -> i32 { return 4; }\n",
+        Some("app"),
+        "secret.rut",
     );
 }
 
 #[test]
 fn the_cross_package_walk_gates_pub_edges() {
-    // through the completion envelope: `use app::⏐` offers the pub
-    // edge and the root's fns, never the bare `mod secret`; the walk
-    // through secret is a dead end; an unknown segment or package is
-    // an honest empty
+    // a dependency's namespace surface rides an explicit namespace
+    // import: its public namespace row crosses, a package-private or
+    // private row never does, and an unknown segment is a miss
     let mut s = S::boot();
-    mount_app(&mut s);
+    s.index_file_at(
+        "file:///deps/gadgets/index.rut",
+        "export * as layout from \"./layout\";\nexport(pkg) * as inner from \"./inner\";\nimport * as hidden from \"./hidden\";\nexport function tag() -> i32 { return 1; }\n",
+        Some("gadgets"),
+        "index.rut",
+    );
+    s.index_file_at(
+        "file:///deps/gadgets/layout/index.rut",
+        "export struct Column {\n    w: i32;\n}\n",
+        Some("gadgets"),
+        "layout/index.rut",
+    );
     let uri = "file:///t/main.rut";
-    let items = s.complete_pos(uri, "use app::", 0, 9);
+    let src = "import * as gadgets from \"gadgets\";\nfunction f() -> nil { gadgets::\n}\n";
+    let items = s.complete_at(uri, src, "gadgets::", 1);
     let ls = labels(&items);
     assert!(
         ls.contains(&"layout"),
-        "the pub mod child completes: {ls:?}"
+        "the public namespace crosses: {ls:?}"
     );
-    assert!(ls.contains(&"root_fn"), "the root's fn completes: {ls:?}");
+    assert!(ls.contains(&"tag"), "the root's public fn rides: {ls:?}");
     assert!(
-        !ls.contains(&"secret"),
-        "a bare `mod` edge never crosses: {ls:?}"
+        !ls.contains(&"inner"),
+        "a package-private namespace never crosses: {ls:?}"
     );
-    let items = s.complete_pos(uri, "use app::secret::", 0, 17);
     assert!(
-        items.is_empty(),
-        "the private edge is a dead end: {:?}",
-        labels(&items)
+        !ls.contains(&"hidden"),
+        "a private namespace never crosses: {ls:?}"
     );
-    let items = s.complete_pos(uri, "use app::ghost::", 0, 16);
+    // the walked namespace's public surface
+    let src = "import * as gadgets from \"gadgets\";\nfunction f() -> nil { gadgets::layout::\n}\n";
+    let items = s.complete_at(uri, src, "gadgets::layout::", 1);
+    assert!(offers(&items, "Column"), "{:?}", labels(&items));
+    // unknown segments are honest misses
+    let src = "import * as gadgets from \"gadgets\";\nfunction f() -> nil { gadgets::ghost::\n}\n";
+    let items = s.complete_at(uri, src, "gadgets::ghost::", 1);
     assert!(
-        items.is_empty(),
-        "an unknown segment is a miss: {:?}",
-        labels(&items)
-    );
-    let items = s.complete_pos(uri, "use alien::", 0, 11);
-    assert!(
-        items.is_empty(),
-        "an unknown package is a miss: {:?}",
+        !offers(&items, "Column") && !offers(&items, "tag"),
+        "an unknown namespace segment offers no dep surface: {:?}",
         labels(&items)
     );
 }
 
 both_uri_shapes! {
 #[test]
-fn the_position_head_walks_ancestors_and_the_pkg_name() {
-    // from layout/grid: a sibling resolves through the parent scope;
-    // the own-pkg head names the root; an unknown pkg name misses.
-    // One probe per stamp — the doc carries the one statement it types.
+fn the_position_head_walks_own_imports_and_the_pkg_name_refuses() {
+    // from layout/grid: an explicit own namespace import names the
+    // sibling module; the package's own name is no path head (S7) and
+    // completes no surface
     let mut s = S::boot();
     mount_app(&mut s);
     let grid_uri = "file:///t/grid.rut";
 
-    // the sibling-of-parent resolves
-    let doc =
-        "pub struct Cell {\n    x: i32;\n}\noffer fn main() -> nil {\n    let s: layout.Shown\n}\n";
-    s.index_mod_at(grid_uri, "app", "layout/grid", doc);
+    let doc = "import * as layout from \"@/layout\";\nexport struct Cell {\n    x: i32;\n}\noffer function main() -> nil {\n    let s: layout.Shown\n}\n";
+    s.index_file_at(grid_uri, doc, Some("app"), "layout/grid/index.rut");
     let items = s.complete_at(grid_uri, doc, "let s: layout.", 1);
     assert!(
         offers(&items, "Shown"),
-        "the sibling resolves: {:?}",
+        "the own namespace import resolves: {:?}",
         labels(&items)
     );
 
-    // the own-pkg head names the root: app's own surface + children
-    let doc = "pub struct Cell {\n    x: i32;\n}\noffer fn main() -> nil {\n    let t: app.\n}\n";
-    s.index_mod_at(grid_uri, "app", "layout/grid", doc);
+    let doc = "import * as layout from \"@/layout\";\nexport struct Cell {\n    x: i32;\n}\noffer function main() -> nil {\n    let t: app.\n}\n";
+    s.index_file_at(grid_uri, doc, Some("app"), "layout/grid/index.rut");
     let items = s.complete_at(grid_uri, doc, "let t: app.", 1);
-    let ls = labels(&items);
     assert!(
-        ls.contains(&"root_fn"),
-        "the pkg head reaches the root: {ls:?}"
-    );
-    assert!(ls.contains(&"layout"), "{ls:?}");
-
-    // an unknown pkg name: a miss (no mod tier answers)
-    let doc = "pub struct Cell {\n    x: i32;\n}\noffer fn main() -> nil {\n    let u: alien.\n}\n";
-    s.index_mod_at(grid_uri, "app", "layout/grid", doc);
-    let items = s.complete_at(grid_uri, doc, "let u: alien.", 1);
-    assert!(
-        !offers(&items, "Cell"),
-        "an unknown pkg resolves nothing: {:?}",
+        !offers(&items, "root_fn"),
+        "the package's own name is no head: {:?}",
         labels(&items)
     );
 }
 }
 
-both_uri_shapes! {
 #[test]
 fn the_vis_predicate_mirrors_the_compiler_tiers() {
-    // pub reaches everywhere, pub(pkg) the whole package, private the
-    // declaring module + descendants — read through the position tier
+    // public reaches every file, public(pkg) the whole package, private
+    // is file-private — read through the position tier
     let mut s = S::boot();
     mount_app(&mut s);
-    // from the root: layout's pub + pub(pkg) rows visible, the
-    // private fn not
-    let root_uri = "file:///ws/app/mod.rut";
+    let root_uri = "file:///ws/app/index.rut";
     let root_doc =
-        "pub mod layout;\nmod secret;\noffer fn main() -> nil {\n    let a: layout.\n}\n";
-    s.index_mod_at(root_uri, "app", "", root_doc);
+        "export * as layout from \"./layout\";\noffer function main() -> nil {\n    let a: layout.\n}\n";
+    s.index_file_at(root_uri, root_doc, Some("app"), "index.rut");
     let items = s.complete_at(root_uri, root_doc, "let a: layout.", 1);
     let ls = labels(&items);
-    assert!(ls.contains(&"Shown"), "pub reaches the package: {ls:?}");
+    assert!(ls.contains(&"Shown"), "public reaches the package: {ls:?}");
     assert!(
         ls.contains(&"Hidden"),
-        "pub(pkg) reaches the whole package: {ls:?}"
+        "public(pkg) reaches the whole package: {ls:?}"
     );
     assert!(
         ls.contains(&"grid"),
-        "any declared edge walks intra-package: {ls:?}"
+        "a exported namespace walks intra-package: {ls:?}"
     );
     assert!(
         !ls.contains(&"internal"),
-        "a private fn of a child stays hidden: {ls:?}"
+        "a private fn stays in its file: {ls:?}"
     );
-}
 }
 
 both_uri_shapes! {
 #[test]
 fn the_pair_keys_and_the_single_file_display() {
-    // the (pkg, path) pair keys the walk — another pkg's file at the
-    // same path never answers (the edge-click law lives in
-    // tests/definition.rs); the display spells the mounted file's
-    // REAL name (a single-file child rides its origin basename)
+    // the display spells the mounted target's RECORD: the single-file
+    // child rides `secret.rut`, the dir-form child `layout/index.rut`,
+    // and a namespace whose target is not indexed renders nothing
     let mut s = S::boot();
     mount_app(&mut s);
-    let doc = "pub mod layout;\npub mod secret;\noffer fn main() -> nil { }\n";
+    let doc = "export * as layout from \"./layout\";\nexport * as secret from \"./secret\";\noffer function main() -> nil { }\n";
     let uri = "file:///ws/app/other.rut";
-    s.index_mod_at(uri, "app", "", doc);
-    // the secret edge's hover spells the single-file child's real name
-    let h = s.hover_at(uri, doc, "secret", 1);
-    let md = markdown(h);
-    assert!(md.contains("file module — `secret.rut`"), "{md}");
-    // the dir-form child keeps the loader's spelling
-    let h = s.hover_at(uri, doc, "layout", 1);
-    let md = markdown(h);
-    assert!(md.contains("file module — `layout/mod.rut`"), "{md}");
-    // an unindexed child falls back to the dir-form guess
-    let doc2 = "pub mod layout;\npub mod ghost;\noffer fn main() -> nil { }\n";
-    s.index_mod_at(uri, "app", "", doc2);
-    let h = s.hover_at(uri, doc2, "ghost", 1);
-    let md = markdown(h);
-    assert!(md.contains("file module — `ghost/mod.rut`"), "{md}");
+    s.index_file_at(uri, doc, Some("app"), "index.rut");
+    let md = markdown(s.hover_in(uri, doc, "as secret", 1, 3));
+    assert!(md.contains("namespace secret — secret.rut"), "{md}");
+    let md = markdown(s.hover_in(uri, doc, "as layout", 1, 3));
+    assert!(md.contains("namespace layout — layout/index.rut"), "{md}");
+    // an unindexed target answers no hover
+    let doc2 = "export * as layout from \"./layout\";\nexport * as ghost from \"./ghost\";\noffer function main() -> nil { }\n";
+    s.index_file_at(uri, doc2, Some("app"), "index.rut");
+    let h = s.hover_in(uri, doc2, "as ghost", 1, 3);
+    assert!(no_hover(&h), "an unindexed namespace target is silent: {h}");
 }
 }
 
@@ -218,17 +174,22 @@ fn the_pair_keys_and_the_single_file_display() {
 
 #[test]
 fn the_editors_squiggle_names_the_file_the_compiler_names() {
-    // the project of ground truth 1 through `analyze`: `src/mod.rut`
-    // imports the private `Task` of its single-file child
-    // `src/imp.rut` — the squiggle names the file the user opens,
-    // exactly as the compiler's own message does (`in imp.rut`),
-    // never the directory-form stamp or a bare `mod.rut`
+    // the project of ground truth 1 through `analyze`: `src/index.rut`
+    // imports the private `Task` of its single-file child `src/imp.rut` —
+    // the squiggle names the file the user opens, exactly as the
+    // compiler's own G2 message does (`imp.rut`), never the
+    // directory-form stamp or a bare `index.rut`
     let mut s = S::boot();
-    let root = "file:///ws/imp_app/src/mod.rut";
+    let root = "file:///ws/imp_app/src/index.rut";
     let child = "file:///ws/imp_app/src/imp.rut";
-    s.index_mod_at(child, "app", "imp", "struct Task {\n    id: u32;\n}\n");
-    let doc = "use imp::{ Task };\nmod imp;\noffer fn main() -> nil {\n}\n";
-    s.index_mod_at(root, "app", "", doc);
+    s.index_file_at(
+        child,
+        "struct Task {\n    id: u32;\n}\n",
+        Some("app"),
+        "imp.rut",
+    );
+    let doc = "import { Task } from \"@/imp\";\nimport * as imp from \"@/imp\";\noffer function main() -> nil {\n}\n";
+    s.index_file_at(root, doc, Some("app"), "index.rut");
     let a = s.analyze(root, doc);
     let msgs: Vec<&str> = a["diags"]
         .as_array()
@@ -237,8 +198,9 @@ fn the_editors_squiggle_names_the_file_the_compiler_names() {
         .filter_map(|d| d["message"].as_str())
         .collect();
     assert!(
-        msgs.iter()
-            .any(|m| m.contains("mark it `pub` (or `pub(pkg)`) in `imp.rut`")),
+        msgs.iter().any(
+            |m| m.contains("`Task` is not exported by `imp.rut` — mark it `export(pkg)` there")
+        ),
         "the squiggle names the file the compiler names: {msgs:?}"
     );
 }
@@ -246,86 +208,86 @@ fn the_editors_squiggle_names_the_file_the_compiler_names() {
 #[test]
 fn hover_names_a_nested_single_file_child_by_its_path() {
     // the nested single-file chain `src/m.rut` -> `src/m/a.rut` ->
-    // `src/m/a/b.rut`: the module hover's line, the use segment's code
-    // block and the path completion's detail all spell the
-    // root-relative path (`m/a/b.rut`), never the bare basename
+    // `src/m/a/b.rut`: the namespace render, the specifier's hover and
+    // the specifier completion detail all spell the root-relative
+    // record (`m/a/b.rut`), never the bare basename
     let mut s = S::boot();
-    s.index_mod_at(
-        "file:///ws/app/src/mod.rut",
-        "app",
-        "",
-        "mod m;\noffer fn main() -> nil {\n}\n",
+    let root = "file:///ws/app/src/index.rut";
+    let root_doc = "export * as m from \"./m\";\noffer function main() -> nil {\n}\n";
+    s.index_file_at(root, root_doc, Some("app"), "index.rut");
+    s.index_file_at(
+        "file:///ws/app/src/m.rut",
+        "export * as a from \"./m/a\";\n",
+        Some("app"),
+        "m.rut",
     );
-    s.index_mod_at("file:///ws/app/src/m.rut", "app", "m", "mod a;\n");
-    let doc = "mod b;\noffer fn main() -> nil {\n}\n";
-    s.index_mod_at("file:///ws/app/src/m/a.rut", "app", "m/a", doc);
-    s.index_mod_at(
+    s.index_file_at(
+        "file:///ws/app/src/m/a.rut",
+        "export * as b from \"./m/a/b\";\n",
+        Some("app"),
+        "m/a.rut",
+    );
+    s.index_file_at(
         "file:///ws/app/src/m/a/b.rut",
-        "app",
-        "m/a/b",
-        "pub struct Task {\n    id: u32;\n}\n",
+        "export struct Task {\n    id: u32;\n}\n",
+        Some("app"),
+        "m/a/b.rut",
     );
-    // the `mod b;` hover's mounted-file line
-    let md = markdown(s.hover_at("file:///ws/app/src/m/a.rut", doc, "b;", 1));
-    assert!(md.contains("file module — `m/a/b.rut`"), "{md}");
-    // a use segment that names the module renders its file in the
-    // hover's code block
-    let use_doc = "mod m;\nuse app::m::a::b::{ Task };\noffer fn main() -> nil {\n}\n";
-    let md = markdown(s.hover_in("file:///ws/app/src/mod.rut", use_doc, "b::{ Task }", 1, 0));
+    let md = markdown(s.hover_in(root, root_doc, "as m", 1, 3));
+    assert!(md.contains("namespace m — m.rut"), "{md}");
+    let use_doc = "import { Task } from \"@/m/a/b\";\noffer function main() -> nil {\n}\n";
+    let md = markdown(s.hover_in(root, use_doc, "@/m/a/b", 1, 0));
     assert!(
-        md.lines().any(|l| l.trim() == "m/a/b.rut"),
-        "the segment's code block: {md}"
+        md.lines().any(|l| l.contains("m/a/b.rut")),
+        "the specifier's code block: {md}"
     );
-    // the path completion's detail spells the same path
-    let items = s.complete_pos(
-        "file:///ws/app/src/mod.rut",
-        "mod m;\nuse app::m::a::",
-        1,
-        15,
+    let doc = "import { Task } from \"@/m/a/\nimport * as m from \"@/m\";";
+    let col = "import { Task } from \"@/m/a/".len() as u32;
+    let items = s.complete_pos(root, doc, 0, col);
+    assert!(
+        offers(&items, "@/m/a/b"),
+        "the record completes by its specifier: {:?}",
+        labels(&items)
     );
     assert_eq!(
-        item(&items, "b")["detail"],
-        "file module — m/a/b.rut",
-        "the completion detail: {:?}",
-        labels(&items)
+        item(&items, "@/m/a/b")["detail"],
+        "@/m/a/b — own package",
+        "{}",
+        item(&items, "@/m/a/b")
     );
 }
 
 #[test]
 fn the_display_prefers_the_asking_files_root_among_same_named_packages() {
     // two mounted packages of ONE name at different directories: the
-    // display's base — the package root file's directory — must be the
-    // root that OWNS the asking file, so the second package's
-    // single-file child spells `util.rut`, never the bare law's
-    // `util/mod.rut` (the first store-order root's guess)
+    // display's target record is the asking file's own package row —
+    // the single-file child spells `util.rut`, never another package's
+    // `util/index.rut`
     let mut s = S::boot();
-    // the first `app` — store order first, a root with a child of its own
-    s.index_mod_at(
-        "file:///ws/one/app/src/mod.rut",
-        "app",
-        "",
-        "pub mod imp;\noffer fn main() -> nil {\n}\n",
+    s.index_file_at(
+        "file:///ws/one/app/src/index.rut",
+        "export * as imp from \"./imp\";\noffer function main() -> nil {\n}\n",
+        Some("app"),
+        "index.rut",
     );
-    s.index_mod_at(
+    s.index_file_at(
         "file:///ws/one/app/src/imp.rut",
-        "app",
-        "imp",
-        "pub fn one() -> i32 { return 1; }\n",
+        "export function one() -> i32 { return 1; }\n",
+        Some("app"),
+        "imp.rut",
     );
-    // the second `app` — the asking file's package, a single-file child
-    // only this package has
-    let root = "file:///ws/two/app/src/mod.rut";
-    let doc = "pub mod util;\noffer fn main() -> nil {\n}\n";
-    s.index_mod_at(root, "app", "", doc);
-    s.index_mod_at(
+    let root = "file:///ws/two/app/src/index.rut";
+    let doc = "export * as util from \"./util\";\noffer function main() -> nil {\n}\n";
+    s.index_file_at(root, doc, Some("app"), "index.rut");
+    s.index_file_at(
         "file:///ws/two/app/src/util.rut",
-        "app",
-        "util",
-        "pub fn tag() -> i32 { return 2; }\n",
+        "export function tag() -> i32 { return 2; }\n",
+        Some("app"),
+        "util.rut",
     );
-    let md = markdown(s.hover_at(root, doc, "util;", 1));
+    let md = markdown(s.hover_in(root, doc, "as util", 1, 3));
     assert!(
-        md.contains("file module — `util.rut`"),
+        md.contains("namespace util — util.rut"),
         "the asking file's root is the display base: {md}"
     );
 }
@@ -333,75 +295,115 @@ fn the_display_prefers_the_asking_files_root_among_same_named_packages() {
 #[test]
 fn the_one_package_world_display_stays_the_root_relative_path() {
     // the green guard beside the preference pin: with ONE package the
-    // display answers exactly as it always did
+    // display answers the root-relative record
     let mut s = S::boot();
-    let root = "file:///ws/app/src/mod.rut";
-    let doc = "pub mod util;\noffer fn main() -> nil {\n}\n";
-    s.index_mod_at(root, "app", "", doc);
-    s.index_mod_at(
+    let root = "file:///ws/app/src/index.rut";
+    let doc = "export * as util from \"./util\";\noffer function main() -> nil {\n}\n";
+    s.index_file_at(root, doc, Some("app"), "index.rut");
+    s.index_file_at(
         "file:///ws/app/src/util.rut",
-        "app",
-        "util",
-        "pub fn tag() -> i32 { return 2; }\n",
+        "export function tag() -> i32 { return 2; }\n",
+        Some("app"),
+        "util.rut",
     );
-    let md = markdown(s.hover_at(root, doc, "util;", 1));
+    let md = markdown(s.hover_in(root, doc, "as util", 1, 3));
     assert!(
-        md.contains("file module — `util.rut`"),
+        md.contains("namespace util — util.rut"),
         "the one-package display is unchanged: {md}"
     );
 }
 
-// ---- the mod-name slot: the disk probe beside the open document ----
-// Nothing is indexed in these tests — the slot never consults the
-// chain; the disk beside the document is the whole answer.
+// ---- the specifier slot: the world's stamped records beside the doc ----
+// Nothing extra is written to disk: the slot reads the world's indexed
+// records (the old disk probe died with the file-is-the-module law).
 
+both_uri_shapes! {
 #[test]
-fn the_mod_name_slot_lists_exactly_the_module_files_beside_the_doc() {
-    // the user's shape (`mod ` on the line above the offer — the old parser
-    // SWALLOWED `entry` as the decl's name), the fence shape (`mod ` at
-    // EOF — the dangling `mod` is an ErrorNode), and `pub mod `: the
-    // list is exactly the disk's — no keyword, no grandchild, no
-    // `both` (the loud ambiguity), no `use` (a reserved word), no
-    // `empty`, not the doc's own `mod`
-    let mut s = S::with_io(&Rc::new(mod_world()));
-    let uri = "file:///ws/app/src/mod.rut";
-    for (doc, line, ch) in [
-        ("mod \noffer fn main() -> nil {\n}\n", 0, 4),
-        ("mod ", 0, 4),
-        ("pub mod \noffer fn main() -> nil {\n}\n", 0, 8),
-    ] {
-        let items = s.complete_pos(uri, doc, line, ch);
-        assert_eq!(
-            labels(&items),
-            ["harness", "util"],
-            "the slot's exact list ({line},{ch}): {:?}",
-            labels(&items)
-        );
-        for i in &items {
-            assert_eq!(i["kind"], k::MODULE, "module items only: {i}");
-        }
-        assert_eq!(
-            item(&items, "harness")["detail"],
-            "file module — `harness/mod.rut`",
-            "the dir form spells the loader's child file"
-        );
-        assert_eq!(
-            item(&items, "util")["detail"],
-            "file module — `util.rut`",
-            "the file form spells the single-file twin"
-        );
+fn the_specifier_slot_lists_exactly_the_indexed_records() {
+    let mut s = S::boot();
+    let uri = "file:///ws/app/src/index.rut";
+    s.index_file_at(uri, "offer function main() -> nil {\n}\n", Some("app"), "index.rut");
+    s.index_file_at(
+        "file:///ws/app/src/harness/index.rut",
+        "export function run() -> nil {\n}\n",
+        Some("app"),
+        "harness/index.rut",
+    );
+    s.index_file_at(
+        "file:///ws/app/src/harness/opencode/index.rut",
+        "export function boot() -> nil {\n}\n",
+        Some("app"),
+        "harness/opencode/index.rut",
+    );
+    s.index_file_at(
+        "file:///ws/app/src/util.rut",
+        "export function tag() -> i32 { return 1; }\n",
+        Some("app"),
+        "util.rut",
+    );
+    s.index_file_at("file:///ws/app/src/both/index.rut", "", Some("app"), "both/index.rut");
+    s.index_file_at("file:///ws/app/src/both.rut", "", Some("app"), "both.rut");
+    let doc = "import { x } from \"@/";
+    let items = s.complete_at(uri, doc, "from \"", 1);
+    let ls = labels(&items);
+    for want in ["@/harness", "@/harness/opencode", "@/util", "@/both"] {
+        assert!(ls.contains(&want), "the record stem {want} completes: {ls:?}");
     }
+    assert_eq!(
+        ls.iter().filter(|l| **l == "@/both").count(),
+        1,
+        "both spellings offer ONCE: {ls:?}"
+    );
+    assert_eq!(
+        item(&items, "@/harness")["kind"],
+        k::MODULE,
+        "{}",
+        item(&items, "@/harness")
+    );
+    assert_eq!(
+        item(&items, "@/util")["detail"],
+        "@/util — own package",
+        "{}",
+        item(&items, "@/util")
+    );
+    assert!(
+        item(&items, "@/both")["detail"]
+            .as_str()
+            .unwrap()
+            .contains("both both.rut and both/index.rut exist; keep one"),
+        "{}",
+        item(&items, "@/both")
+    );
+}
 }
 
 #[test]
-fn the_mod_name_slot_filters_on_the_typed_prefix() {
-    let mut s = S::with_io(&Rc::new(mod_world()));
-    let uri = "file:///ws/app/src/mod.rut";
-    let items = s.complete_pos(uri, "mod har\noffer fn main() -> nil {\n}\n", 0, 7);
-    assert_eq!(labels(&items), ["harness"], "{:?}", labels(&items));
-    let items = s.complete_pos(uri, "mod ut\noffer fn main() -> nil {\n}\n", 0, 6);
-    assert_eq!(labels(&items), ["util"], "{:?}", labels(&items));
-    let items = s.complete_pos(uri, "mod zz\noffer fn main() -> nil {\n}\n", 0, 6);
+fn the_specifier_slot_filters_on_the_typed_prefix() {
+    let mut s = S::boot();
+    let uri = "file:///ws/app/src/index.rut";
+    s.index_file_at(
+        uri,
+        "offer function main() -> nil {\n}\n",
+        Some("app"),
+        "index.rut",
+    );
+    s.index_file_at(
+        "file:///ws/app/src/harness/index.rut",
+        "export function run() -> nil {\n}\n",
+        Some("app"),
+        "harness/index.rut",
+    );
+    s.index_file_at(
+        "file:///ws/app/src/util.rut",
+        "export function tag() -> i32 { return 1; }\n",
+        Some("app"),
+        "util.rut",
+    );
+    let items = s.complete_at(uri, "import { x } from \"@/har", "from \"@/har", 1);
+    assert_eq!(labels(&items), ["@/harness"], "{:?}", labels(&items));
+    let items = s.complete_at(uri, "import { x } from \"@/ut", "from \"@/ut", 1);
+    assert_eq!(labels(&items), ["@/util"], "{:?}", labels(&items));
+    let items = s.complete_at(uri, "import { x } from \"@/zz", "from \"@/zz", 1);
     assert!(
         items.is_empty(),
         "a dead prefix is an empty list: {:?}",
@@ -410,128 +412,71 @@ fn the_mod_name_slot_filters_on_the_typed_prefix() {
 }
 
 #[test]
-fn the_mod_name_slot_never_re_offers_a_declared_child() {
-    // a duplicate `mod` is an error, so a name the doc already
-    // declares never re-offers — while the decl under the cursor
-    // keeps its own typed name alive (the list narrows, never empties,
-    // while typing)
-    let mut s = S::with_io(&Rc::new(mod_world()));
-    let uri = "file:///ws/app/src/mod.rut";
-    let items = s.complete_pos(
-        uri,
-        "mod harness;\nmod \noffer fn main() -> nil {\n}\n",
-        1,
-        4,
-    );
-    assert_eq!(
-        labels(&items),
-        ["util"],
-        "harness is declared: {:?}",
-        labels(&items)
-    );
-    let items = s.complete_pos(
-        uri,
-        "mod harness;\nmod util;\nmod \noffer fn main() -> nil {\n}\n",
-        2,
-        4,
-    );
-    assert!(items.is_empty(), "both declared: {:?}", labels(&items));
-    let items = s.complete_pos(uri, "mod har\noffer fn main() -> nil {\n}\n", 0, 7);
-    assert_eq!(
-        labels(&items),
-        ["harness"],
-        "the typed decl under the cursor never gates itself: {:?}",
-        labels(&items)
-    );
-}
-
-#[test]
-fn the_mod_name_slot_is_item_level_and_unterminated_only() {
-    // inside a block `mod` is an expression — the bare tier keeps
-    // answering; past a complete `mod harness;` the cursor is a new
-    // item's bare position; `mod` with no space never left the bare
-    // typing edge
-    let mut s = S::with_io(&Rc::new(mod_world()));
-    let uri = "file:///ws/app/src/mod.rut";
-    let items = s.complete_pos(uri, "offer fn main() -> nil {\n    mod \n}\n", 1, 8);
-    assert!(
-        offers(&items, "fn"),
-        "the keyword table answers in a block: {:?}",
-        labels(&items)
-    );
-    assert!(
-        !offers(&items, "harness"),
-        "the block never probes the disk: {:?}",
-        labels(&items)
-    );
-    let items = s.complete_pos(uri, "mod harness;\n\noffer fn main() -> nil {\n}\n", 1, 0);
-    assert!(
-        offers(&items, "fn"),
-        "past a complete `mod x;` the bare tier answers: {:?}",
-        labels(&items)
-    );
-    assert!(
-        !offers(&items, "util"),
-        "the slot is out past the `;`: {:?}",
-        labels(&items)
-    );
-    let items = s.complete_pos(uri, "mod", 0, 3);
-    assert!(
-        offers(&items, "fn"),
-        "`mod` with no space stays bare: {:?}",
-        labels(&items)
-    );
-    assert!(
-        !offers(&items, "util"),
-        "no space, no slot: {:?}",
-        labels(&items)
-    );
-}
-
-#[test]
-fn the_mod_name_slot_spells_the_child_file() {
-    // the loader's child spelling is the only dir form — `NAME/mod.rut`.
-    // A stray `net/mod.d.rut` (a file the loader never reads) does NOT
-    // make `net` a candidate: the list is exactly the loader's
-    // spellings beside the open document.
-    let mut io = mod_world();
-    io.put(
-        "file:///ws/app/src/net/mod.d.rut",
-        "interface Peer {\n    send(msg: str);\n}\n",
-    );
-    let mut s = S::with_io(&Rc::new(io));
-    let items = s.complete_pos("file:///ws/app/src/mod.rut", "mod ", 0, 4);
-    assert_eq!(
-        labels(&items),
-        ["harness", "util"],
-        "the loader's spellings only — no `.d.rut` lookalikes: {:?}",
-        labels(&items)
-    );
-}
-
-#[test]
-fn the_mod_name_slot_needs_a_file_uri_and_an_env() {
-    // no env — no probe (an empty list, never the bare dump); a
-    // non-`file://` uri — no disk to ask
+fn the_specifier_slot_needs_no_env_and_only_the_world() {
+    // no env at all — the slot still answers the world's indexed
+    // records (the disk probe died); an unstamped doc carries no own
+    // package, so the own-record spellings stay off
     let mut s = S::boot();
-    let items = s.complete_pos(
-        "file:///ws/app/src/mod.rut",
-        "mod \noffer fn main() -> nil {\n}\n",
-        0,
-        4,
+    let stamped = "file:///ws/app/src/index.rut";
+    s.index_file_at(
+        stamped,
+        "offer function main() -> nil {\n}\n",
+        Some("app"),
+        "index.rut",
     );
-    assert!(items.is_empty(), "no env, no list: {:?}", labels(&items));
+    s.index_file_at(
+        "file:///ws/app/src/harness/index.rut",
+        "export function run() -> nil {\n}\n",
+        Some("app"),
+        "harness/index.rut",
+    );
+    let items = s.complete_at(stamped, "import { x } from \"@/har", "from \"@/har", 1);
+    assert!(
+        offers(&items, "@/harness"),
+        "the indexed record completes without an env: {:?}",
+        labels(&items)
+    );
+    let unstamped = "file:///t/main.rut";
+    let items = s.complete_at(unstamped, "import { x } from \"@/har", "from \"@/har", 1);
+    assert!(
+        !offers(&items, "@/harness"),
+        "an unstamped doc names no own package: {:?}",
+        labels(&items)
+    );
+}
 
-    let mut s = S::with_io(&Rc::new(mod_world()));
-    let items = s.complete_pos(
-        "untitled:app/src/mod.rut",
-        "mod \noffer fn main() -> nil {\n}\n",
-        0,
-        4,
+#[test]
+fn the_specifier_slot_spells_the_indexed_record_only() {
+    // a stray `.d.rut` file not stamped into the package never offers:
+    // the candidates are the world's own records, not a disk guess
+    let mut s = S::boot();
+    let uri = "file:///ws/app/src/index.rut";
+    s.index_file_at(
+        uri,
+        "offer function main() -> nil {\n}\n",
+        Some("app"),
+        "index.rut",
+    );
+    s.index_file_at(
+        "file:///ws/app/src/harness/index.rut",
+        "export function run() -> nil {\n}\n",
+        Some("app"),
+        "harness/index.rut",
+    );
+    s.index_file_at(
+        "file:///ws/app/src/util.rut",
+        "export function tag() -> i32 { return 1; }\n",
+        Some("app"),
+        "util.rut",
+    );
+    let items = s.complete_at(uri, "import { x } from \"@/", "from \"", 1);
+    let ls = labels(&items);
+    assert!(
+        ls.contains(&"@/harness") && ls.contains(&"@/util"),
+        "{ls:?}"
     );
     assert!(
-        items.is_empty(),
-        "no file uri, no list: {:?}",
-        labels(&items)
+        !ls.contains(&"@/net") && !ls.contains(&"@/net/mod"),
+        "no disk-only lookalike offers: {ls:?}"
     );
 }

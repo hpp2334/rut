@@ -4,10 +4,10 @@ One page app — a todolist with a simulated server — where **every DOM
 move and every timer goes through ten declared host crossings**, and
 the page's brain is a **rut project of TWO packages** (`rut/`): `ui`
 (the framework — the atom store machinery, the t1 widget framework,
-the component vocabulary, one module) and `biz` (the domain-as-
-mutations and the app shell, one module), with the `web` crossing in
-its own pkg dir (`web/`, `rut.jsonc` + `src/mod.rut` — the rows are
-`pub host fn` decls; it rides no
+the component vocabulary) and `biz` (the domain-as-
+mutations and the app shell), with the `web` crossing in
+its own pkg dir (`web/`, `rut.jsonc` + `src/index.rut` — the rows are
+`export host function` decls; it rides no
 deps row; the embedder registers it). Three `rut.jsonc` total, two of
 them consumer packages.
 Pure rut: no `main` loop on the rut side, no event loop, no async
@@ -18,7 +18,7 @@ The page's UI is not hand-built DOM: the app composes **widgets**, and
 the framework's keyed diff lowers them to those same ten crossings.
 Biz speaks widgets, handles and mutations; tags, struct tokens,
 listener ids and the patch loop are the framework's private business —
-literally: the store's machinery is module-private to `ui`, and biz
+literally: the store's machinery is file-private inside `ui`, and biz
 cannot name it even to import it.
 
 The `web` crossing is **example-local** by the phase-0 survey's
@@ -43,19 +43,19 @@ host-enqueued turns through doors named for their events. The pattern:
   as an opaque; the pump hands it back on every turn:
 
   ```rut
-  offer fn main() -> opaque;
-  offer fn on_click(c: opaque, id: str, detail: str) -> (?opaque, str);
-  offer fn on_input(c: opaque, id: str, value: str) -> (?opaque, str);
-  offer fn on_timer(c: opaque, tag: str) -> (?opaque, str);
+  offer function main() -> opaque;
+  offer function on_click(c: opaque, id: str, detail: str) -> (?opaque, str);
+  offer function on_input(c: opaque, id: str, value: str) -> (?opaque, str);
+  offer function on_timer(c: opaque, tag: str) -> (?opaque, str);
   ```
 
 * **THE ABI IS THE PAGE: `main` + the doors — nothing else.** The
   DOM-free store probes are their own module dir
-  (`tests/store_probe/`, `use app::{World, world_boot, Todo}`);
+  (`tests/store_probe/`, `import { World, world_boot, Todo } from "app"`);
   the law gate counts the module's exports and fails on a fourth.
 * **every asynchronous fact enters through a DOOR NAMED FOR ITS
   EVENT.** One door per struct — `on_click`/`on_input` for DOM events
-  (the glue owns the listener rows and derives the `offer fn` from the
+  (the glue owns the listener rows and derives the `offer function` from the
   row's event name), `on_timer` for the clock; the host is the only
   writer of the queue (a FIFO with a re-entrancy guard — `events are
   queue, never stack`).
@@ -146,8 +146,8 @@ surface is two verbs and four minting calls:
 // the ui package's kernel — everything else about it is private
 store.source<T>(v)                     -> Source<T>      the general cell
 store.source_str(v)                    -> Source<str>    the str lane
-store.derive<T>(fn (ctx) -> T)         -> Derived<T>     deps DISCOVERED
-store.mutation<A, R>(fn (ctx, a) -> R) -> Mutation<A, R> the write program
+store.derive<T>(function (ctx) -> T)         -> Derived<T>     deps DISCOVERED
+store.mutation<A, R>(function (ctx, a) -> R) -> Mutation<A, R> the write program
 a.get()                                -> T              THE read (handle)
 a.set(v)                               -> nil            the plain write (Source)
 m.run(arg)                             -> R              the invocation (Mutation)
@@ -163,7 +163,7 @@ store.recompute_count() / store.deps_of<V>(a.as_readable())       observability
   `Source<T>`/`Derived<T>` carry `atom_id` + `materialize`,
   `Mutation<A, R>` carries `atom_id`, and the store verbs take the
   public `Readable`/`Writable` interface objects. The handle declares
-  its conformance on its own head; the members are `pub(pkg)` (a
+  its conformance on its own head; the members are `public(pkg)` (a
   package-local conformance), and ui mints the box at the public
   `as_readable`/`as_writable` conversion. They are key plumbing, not
   verbs, and the law gate greps them out of biz's vocabulary
@@ -183,7 +183,7 @@ store.recompute_count() / store.deps_of<V>(a.as_readable())       observability
   retired; `paint` has no flush line, and the view's first get
   computes what this turn's writes staled.
 * **deps are DISCOVERED, never declared.** A derive is a first-struct
-  fn — `store.derive(fn (ctx) -> str { ... })` — and the `ctx.get`
+  function — `store.derive(function (ctx) -> str { ... })` — and the `ctx.get`
   calls inside it ARE the dependency declaration, recorded as a side
   effect of answering each read, re-discovered fresh on every
   recompute. A stale declaration is impossible by construction;
@@ -194,7 +194,7 @@ store.recompute_count() / store.deps_of<V>(a.as_readable())       observability
   in-flight set) is back: a self-reading derive panics loud.
 * **the ctx asymmetry is the purity law.** A derive's ctx exposes
   `get` ONLY — a derive is pure by construction. A mutation's ctx
-  exposes `get` + `set` — every multi-step write is a mutation fn,
+  exposes `get` + `set` — every multi-step write is a mutation function,
   and all writes land in the ONE write lane inside the store.
 * **the str lane equality-skips; the general lane never does.** An
   equal-content write on a `source_str` cell marks nothing (`==`
@@ -204,7 +204,7 @@ store.recompute_count() / store.deps_of<V>(a.as_readable())       observability
   ([by-reference and nullable](../../docs/src/reference/by-reference-and-nullable.md)),
   pinned by twins on both sides.
 * **the machine as mutations.** The todolist's verbs — `add_m`,
-  `toggle_m`, `remove_m`, `answer_m` — are mutation fns: the multi-
+  `toggle_m`, `remove_m`, `answer_m` — are mutation functions: the multi-
   step writes (book a req, consume it, commit per kind) are VALUES biz
   composes with `store.set`. The answers stay DATA (the `(line, err)`
   pair); the timers stay OUT (mutations never touch the clock — the
@@ -226,7 +226,7 @@ generation rail (a cached derived is servable iff its recorded
 generations still match); DISCOVERED deps (tur's tracker-stack shape —
 the read records the edge); the in-flight cycle guard (returned:
 discovered edges admit cycles); mutation atoms with the `{get,set}`
-ctx (returned as the MutCtx — its rejection predates first-struct fns);
+ctx (returned as the MutCtx — its rejection predates first-struct functions);
 equality-skip on the `str` lane (type-directed `==`; the general lane
 never skips); cells a store MATERIALIZES, never globals.
 
@@ -246,7 +246,7 @@ job here — the per-row state IS the items list).
 | `atom(initial)` at module scope | `store.source(v)` — a handle biz holds in `World` (rut has no module state) |
 | a derived atom's read graph, auto-tracked | the derive closure's `ctx.get` calls — discovered fresh every recompute |
 | write → subscribers invalidate → recompute on next read | write bumps the gen; `store.get` recomputes at most once per write-set |
-| an action / write fn | `store.mutation(fn (ctx, a) -> R)` — the machine's verbs |
+| an action / write function | `store.mutation(function (ctx, a) -> R)` — the machine's verbs |
 | `atomWithStorage`-style effects / `watch` | nothing — the render is the only consumer, once per turn |
 | `family(param)` keyed cells | rejected — the items list already keys rows by id |
 
@@ -260,13 +260,13 @@ its own handles (grep-enforced by the law gate's import set).
 
 **4. The structure: the two-package law.** A real rut project is not
 a flat handful of files — but sixteen per-concept manifests turned out
-to be the wrong extreme too: rut's landed visibility is `pub` or
-module-private, so separate packages could not keep framework tables
+to be the wrong extreme too: rut's landed visibility is `export` or
+file-private, so separate packages could not keep framework tables
 private from each other, and the layering lived only in the law gate.
 The redesign merges the tree into TWO packages, one directory, one
-module, one root file each ([loading](../../docs/src/reference/loading.md)) —
+root file each ([loading](../../docs/src/reference/loading.md)) —
 the framework's private
-tables are private FOR REAL inside `ui`'s one module, and the law
+tables are private FOR REAL inside `ui`'s files, and the law
 that remains is enforced by type visibility, not just by grep:
 
 ```
@@ -274,51 +274,55 @@ examples/05-todolist-web/
 ├── index.html  loader.js  gen/     the page shell (gitignored gen/)
 ├── web/                            the `web` host-row pkg
 │   ├── rut.jsonc                    (rides no deps row): the embedder
-│   └── src/mod.rut                  registers it in both lanes
+│   └── src/index.rut                registers it in both lanes
 ├── src/                            the Rust host: state/pump, hosts,
 │                                   backends (web + fake twin), mount
 ├── tests/                          the gates (95 tests, see Gates)
 │   ├── store_probe/                the DOM-free probe spec (its own
-│   │                               module dir: `use app::` — the app's
-│   │                               ABI stays main + the doors)
+│   │                               module dir: `import { .. } from "app"`
+│   │                               — the app's ABI stays main + the doors)
 └── rut/                            TWO packages, TWO manifests
     ├── ui/                         THE FRAMEWORK package
-    │   ├── rut.jsonc               name = "ui" — src/mod.rut IS the
-    │   │                           lib (the root needs no key)
-    │   └── src/                    the module TREE
-    │       ├── mod.rut             the root module: the law header +
-    │       │                       the five `mod` declarations
-    │       ├── store/mod.rut       §1 the atom store kernel (Store,
+    │   ├── rut.jsonc               name = "ui" — src/index.rut IS the
+    │   │                           barrel (the root needs no key)
+    │   └── src/                    the FILE TREE (import edges only)
+    │       ├── index.rut           the barrel: the law header + the
+    │       │                       five re-export rows
+    │       ├── store/index.rut     §1 the atom store kernel (Store,
     │       │                       Source/Derived/Mutation; the plumbing
     │       │                       private to the file)
-    │       ├── widget/mod.rut      §2 the Widget type + builders
-    │       ├── lowering/mod.rut    §3 the lowering table (pure)
-    │       ├── diff/mod.rut        §4 T1Root + the keyed diff
-    │       └── components/mod.rut  §5 the component vocabulary
+    │       ├── widget/index.rut    §2 the Widget type + builders
+    │       ├── lowering/index.rut  §3 the lowering table (pure)
+    │       ├── diff/index.rut      §4 T1Root + the keyed diff
+    │       └── components/index.rut §5 the component vocabulary
     └── biz/                        THE DOMAIN package AND the project
         │                           root (the ABI spec stays `app`)
         ├── rut.jsonc               name = "app"; `deps` ui
-        └── src/                    the module TREE
-            ├── mod.rut             the root module: the law header +
-            │                       the three `mod` declarations
-            ├── domain/mod.rut       Todo/Req + the machine's pure scans
-            ├── world/mod.rut        World (the handles bundle) + boot
-            └── app/mod.rut          the app shell + the two view
+        └── src/                    the FILE TREE (import edges only)
+            ├── index.rut           the barrel: the law header + the
+            │                       re-export rows (`app` is the ABI)
+            ├── domain/index.rut     Todo/Req + the machine's pure scans
+            ├── row/index.rut        the shared view row (`world`
+            │                        imports `@/row`)
+            ├── world/index.rut      World (the handles bundle) + boot
+            │                        (`app` imports `@/world`)
+            └── app/index.rut        the app shell + the two view
                                      builders
 ```
 
-* **one module, a file tree** (file
-  modules, [project structure](../../docs/src/reference/project-structure.md)):
-  each package's body is a module TREE — the root module is
-  `src/mod.rut` under the manifest, and `mod NAME;` declarations mount
-  the children
-  (`NAME/mod.rut` beside it, inside `src/`). Cross-file references are qualified positions
-  (`domain.Todo`, `store.Source` — intra-package only, spelled with the
-  dot), `use` statements are the cross-package door, and the visibility
-  tiers keep the framework's privates private for real: `pub` crosses
-  packages, `pub(pkg)` shares inside the package, plain private stays
-  in the declaring file — a name private to `store/mod.rut` is visible
-  to nothing outside it, not even ui's own `components`. The mirror
+* **one package, a file tree** (a file joins when an import names it,
+  [project structure](../../docs/src/reference/project-structure.md)):
+  each package's body is a FILE TREE — the root file is the barrel
+  `src/index.rut` under the manifest, and an import edge names each
+  child (`NAME.rut` probes first, then `NAME/index.rut`, inside
+  `src/`). Cross-file references ride namespaces and imports
+  (`import * as store from "@/store"` then `store.Source` — the
+  barrel's re-exports shape what crosses), and the visibility
+  tiers keep the framework's privates private for real: `export`
+  crosses packages, `export(pkg)`/`public(pkg)` share inside the
+  package, plain private stays
+  in the declaring file — a name private to `store/index.rut` is
+  visible to nothing outside it, not even ui's own `components`. The mirror
   (`src/mount.rs`) and the wasm lane (`loader.js`'s JSON path→source
   map) spell the same tree by hand, and `tests/mount_lane.rs` pins
   manifest-lane and mirror-lane binaries byte-identical through the tree.
@@ -327,7 +331,7 @@ examples/05-todolist-web/
   the Loader over `rut/biz` reads `rut/biz/rut.jsonc` and runs the
   [dependency-kinds](../../docs/src/reference/dependency-kinds.md) three
   passes (the deps walk — `ui` by its local path row, and through it
-  compile) FOR REAL — the manifest, not a Rust fn, is the module list.
+  compile) FOR REAL — the manifest, not a Rust function, is the package list.
   The tests use path-only dependency manifests over an empty offline
   depot (no committed dist mirror), so the gates never network.
 * **both lanes, one closure.** The wasm lane keeps the run
@@ -372,23 +376,23 @@ name, `tim_after`). The host never grew an `ui_create_todo` or an
 `ui_unlisten`.
 
 **6. Idiomatic current rut.** Generic verbs over declared interfaces
-(`Source<T>`'s head names `impl Readable, Writable` and
-`Derived<T>`'s names `impl Readable`; `fn get<T>(a: Readable) -> T`
+(`Source<T>`'s head names `implement Readable, Writable` and
+`Derived<T>`'s names `implement Readable`; `function get<T>(a: Readable) -> T`
 dispatches through the interface — the store's whole trick),
 shape-annotated call sites
 (`ctx.get<[domain::Todo]>(items$.as_readable())` — the fork's
 annotation law,
 [functions, closures, generics](../../docs/src/reference/functions-closures-generics.md)),
-first-struct fns as values
+first-struct functions as values
 (`store.derive` / `store.mutation`
-take fn literals; `opaque::downcast` unwraps the erased program at the
+take function literals; `opaque::downcast` unwraps the erased program at the
 trust boundary, [opaque](../../docs/src/reference/opaque.md)), literal structs (`World`,
 `AppRoot`, `Todo`, `Req`, `Widget`), shared-cell containers (the
 container crossing is NON-NULLABLE end to end: `opaque(AppRoot)` —
 `opaque::downcast<AppRoot>` — nil-checked unwrap `let r: AppRoot = root`),
 `?T` nilables, `when` match, f-strings, and
 the two-package manifest tree — the medium-scale shape above. The
-store's own verbs are ui-module-private: biz speaks `a.get()` /
+store's own verbs are ui-file-private: biz speaks `a.get()` /
 `a.set(v)` / `m.run(arg)` on the handles, exactly as tur's atoms are
 free-floating values.
 
@@ -431,11 +435,11 @@ retired; freshness is the read's job now.
 
 | path | what |
 |---|---|
-| `rut/biz/rut.jsonc` | the root manifest — name `app`, deps `ui`; the module tree the native lane walks (`mod.rut` is the lib) |
+| `rut/biz/rut.jsonc` | the root manifest — name `app`, deps `ui`; the file tree the native lane walks (`src/index.rut` is the barrel) |
 | `rut/ui/rut.jsonc` | the framework manifest — name `ui`, no deps (the keyed table is the `map` primitive) |
-| `web/src/mod.rut` | the `web` crossing's `pub host fn` rows ([host fns](../../docs/src/reference/host-fns.md), scope = the pkg name) — the pkg dir sits flat at the example root, registered by hand in both lanes, verified both ways at boot |
-| `rut/ui/src/mod.rut` + `ui/src/*/mod.rut` | the framework, one module TREE ([project structure](../../docs/src/reference/project-structure.md)): the root (law header + the five `mod` decls); `store/` §1 the store kernel (the `Readable`/`Writable` interfaces, the handles, `Store` — the plumbing private to the file); `widget/` §2 the `Widget` type + fluent builders + the raw constructors; `lowering/` §3 the lowering table; `diff/` §4 `T1Root` + the keyed diff; `components/` §5 the component vocabulary |
-| `rut/biz/src/mod.rut` + `biz/src/*/mod.rut` | the domain + app, one module TREE: the root (law header + the three `mod` decls); `domain/` `Todo`/`Req` + the pure scans; `world/` `World` + boot; `app/` `AppRoot`/`main`/the event doors (`on_click`/`on_input`/`on_timer`)/`paint`/`view`, the list + row builders |
+| `web/src/index.rut` | the `web` crossing's `export host function` rows ([host functions](../../docs/src/reference/host-fns.md), scope = the pkg name) — the pkg dir sits flat at the example root, registered by hand in both lanes, verified both ways at boot |
+| `rut/ui/src/index.rut` + `ui/src/*/index.rut` | the framework, one FILE TREE ([project structure](../../docs/src/reference/project-structure.md)): the barrel (law header + the five re-export rows); `store/` §1 the store kernel (the `Readable`/`Writable` interfaces, the handles, `Store` — the plumbing private to the file); `widget/` §2 the `Widget` type + fluent builders + the raw constructors; `lowering/` §3 the lowering table; `diff/` §4 `T1Root` + the keyed diff; `components/` §5 the component vocabulary |
+| `rut/biz/src/index.rut` + `biz/src/*/index.rut` | the domain + app, one FILE TREE: the barrel (law header + the re-export rows, `app` the ABI); `domain/` `Todo`/`Req` + the pure scans; `row/` the shared view row; `world/` `World` + boot (it imports `@/row`); `app/` `AppRoot`/`main`/the event doors (`on_click`/`on_input`/`on_timer`)/`paint`/`view`, the list + row builders (it imports `@/world`) |
 | `src/state.rs` | the turn law: the FIFO queue, the one pump, the re-entrancy guard (`events are queue, never stack`) |
 | `src/hosts.rs` | the 10 registry bindings, written ONCE generic over the backend |
 | `src/backend.rs` | the `DomBackend` seam both lanes implement |
@@ -443,17 +447,17 @@ retired; freshness is the read's job now.
 | `src/fake_dom.rs` | the host twin: a HashMap element tree with the same semantics (appendChild moves) + a virtual timer clock |
 | `src/host.rs` | the native page owner (boot/fire/advance/pump) |
 | `src/mount.rs` | the run's mount — TWO LANES over one closure: `rut_native::load_dir_with` on `rut/biz` (native) and the per-package `mirror_pkgs` mirror (wasm); both offer the `web` pkg by hand (`web_pkg`) |
-| `index.html` / `loader.js` | the page shell: a static `#app` root + ~50 lines of JS that fetch the biz module's tree and hand it over as a JSON path→source map (the manifest's `mod` declarations, mirrored); the stylesheet keys ONLY lowered tokens |
+| `index.html` / `loader.js` | the page shell: a static `#app` root + ~50 lines of JS that fetch the biz module's tree and hand it over as a JSON path→source map (the package's file set, mirrored); the stylesheet keys ONLY lowered tokens |
 | `gen/` | wasm-bindgen's generated browser glue (gitignored) — produced by the build recipe below, never committed |
 | `tests/store.rs` | the store's laws, DOM-free over `tests/store_probe/` (18: the 9 machine laws + the 8 atom twins + the foreign-container guard) |
 | `tests/todolist_app.rs` | the twin gate: 18 scripted runs asserting the tree AND the turn order on the lowered DOM |
 | `tests/t1_lowering.rs` / `tests/t1_diff.rs` | the framework's bed: 14 lowering snapshots + 18 diff/lifecycle/trap tests (32) |
-| `tests/app_law.rs` | **the grep gate**: reads the biz module TREE (every mounted file) and fails loud if biz ever sinks to the DOM's vocabulary or names a retired store API (4 tests) |
+| `tests/app_law.rs` | **the grep gate**: reads the biz FILE TREE (every mounted file) and fails loud if biz ever sinks to the DOM's vocabulary or names a retired store API (4 tests) |
 | `tests/host_surface.rs` | the crossing + trap matrix (22 tests) |
 | `tests/mount_lane.rs` | the P3 proof: manifest lane == mirror lane, byte-identical (1 test) |
 | `tests/e2e-browser.mjs` | the through-the-artifact gate (see Gates) — plain node tier + real-browser tier |
 
-## The surface (`web/src/mod.rut`)
+## The surface (`web/src/index.rut`)
 
 `ui_get` · `ui_create` · `ui_set_text` · `ui_attr` · `ui_append` ·
 `ui_remove` · `ui_clear` · `ui_set_input_value` · `ui_listen` ·
@@ -463,14 +467,14 @@ Trap shapes (all tested in `tests/host_surface.rs`): loud unknown id
 (`web::ui_get: no element '#x'` — a wiring bug is loud, never a rut
 optional); kind mismatch naming both sides (`boundary: got \`ul\`
 where \`HtmlInputElement\` binds`); DOM exceptions carried verbatim;
-the re-entrancy guard; the [host-fn](../../docs/src/reference/host-fns.md) boot panics both ways; stale
+the re-entrancy guard; the [host-function](../../docs/src/reference/host-fns.md) boot panics both ways; stale
 listener ids as host drift.
 
 **Recorded deviations from the original survey's 11 rows** (not
 re-litigated):
 
 * `ui_input_value(el) -> str` is absent — the engine's verified-return
-  table cannot bind a `-> str` host fn today. Input values are
+  table cannot bind a `-> str` host function today. Input values are
   **event-carried** instead: every event row on an input carries its
   current value as `detail` (thinner anyway — the thinness law's own
   spirit). The fix is an engine change (the MENU).

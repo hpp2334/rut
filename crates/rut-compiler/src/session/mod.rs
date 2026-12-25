@@ -23,18 +23,16 @@
 //! consumer manifest (`[deps]`).
 //!
 //! Two doors share that resolution: the raw package lookup (`resolve`)
-//! and the USE door (`resolve_use`), which adds the nameability law on
-//! top and answers each head ONCE with a typed [`DepRef`] — the package
-//! beside [`DepKind`]. A loaded head passes only when the consumer
-//! DECLARES it (its manifest's `deps`, plus the program root's
-//! `dev-deps`); the reserved head names the prelude — the MARKED
-//! engine tree, a VIRTUAL dep every unit references and no row
-//! declares. The loaded-but-undeclared miss
-//! is D5, the
-//! dedicated diagnostic. The sibling `own_use_head` answers the
-//! own-package lane: a use head that is no declared dep may name the
-//! consumer's OWN package — its spec (the root module) or a `mod` edge
-//! visible-walked from the importing file.
+//! and the DEP door (`resolve_dep`), which adds the nameability law on
+//! top and answers a bare specifier ONCE with a typed [`DepRef`] — the
+//! package beside [`DepKind`]. A loaded name passes only when the
+//! consumer DECLARES it (its manifest's `deps`, plus the program
+//! root's `dev-deps`); the reserved BARE NAME names the prelude — the
+//! MARKED engine tree, a VIRTUAL dep every unit references and no row
+//! declares. The loaded-but-undeclared miss is D5, the dedicated
+//! diagnostic. An own-package specifier never reaches this door — the
+//! graph resolves it against the consumer's own rows
+//! ([`crate::ModuleEdges::resolve`]).
 //!
 //! The dep kinds: `[deps]` is today's transitively loaded table;
 //! `[dev-deps]` loads only while building the pkg itself (the walk's
@@ -63,7 +61,6 @@ use rut_ir::sym;
 use rut_ir::Interner;
 
 use crate::identity::Spec;
-use crate::module_tree::ModuleId;
 use crate::GraphOutput;
 
 /// A program-check failure — the resolver's error text with the
@@ -123,8 +120,8 @@ pub(crate) struct LoadedPkg {
     declared_by: Option<Spec>,
 }
 
-/// How a unit references the package a `use` head names — the use-door's
-/// answer, spelled once.
+/// How a unit references the package a bare specifier names — the
+/// dep-door's answer, spelled once.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum DepKind {
     /// a manifest row of the consumer names it (`deps`, or the program
@@ -239,19 +236,20 @@ impl PackageTable {
         self.rows.get(spec).and_then(|row| row.declared_by.as_ref())
     }
 
-    /// The single use-door: resolve `head` FOR `consumer` and answer
-    /// HOW the unit may reference it — a [`DepRef`] carrying the package
-    /// beside the [`DepKind`]. The reserved head names the prelude — the
-    /// MARKED engine tree, a VIRTUAL dep: every unit references it, no
-    /// manifest row declares it, so it passes the nameability law
-    /// without one; no marked tree loaded is [`ResolveError::NoPrelude`]
-    /// — the head refuses, it never falls through to a `deps` row (the
-    /// grammar refuses one for this name). Every other head passes only
-    /// when `consumer` DECLARES it — `declares`'s allowlist — otherwise
-    /// D5, the dedicated loaded-but-undeclared diagnostic. `root` is
-    /// the program root's package key — the one consumer whose `dev-deps`
-    /// are nameable (dev tables load only for a self-build).
-    pub(crate) fn resolve_use(
+    /// The single dep-door: resolve the BARE SPECIFIER `name` FOR
+    /// `consumer` and answer HOW the unit may reference it — a
+    /// [`DepRef`] carrying the package beside the [`DepKind`]. The
+    /// reserved name (`builtin`) names the prelude — the MARKED engine
+    /// tree, a VIRTUAL dep: every unit references it, no manifest row
+    /// declares it, so it passes the nameability law without one; no
+    /// marked tree loaded is [`ResolveError::NoPrelude`] — the
+    /// specifier refuses, it never falls through to a `deps` row. Every
+    /// other name passes only when `consumer` DECLARES it —
+    /// `declares`'s allowlist — otherwise D5, the dedicated
+    /// loaded-but-undeclared diagnostic. `root` is the program root's
+    /// package key — the one consumer whose `dev-deps` are nameable
+    /// (dev tables load only for a self-build).
+    pub(crate) fn resolve_dep(
         &self,
         consumer: &Spec,
         head: &str,
@@ -279,28 +277,6 @@ impl PackageTable {
             ));
         }
         Ok(DepRef { pkg })
-    }
-
-    /// The own-package answer for a use head — the sibling the use
-    /// validation consults beside `resolve_use`. `Some` when the
-    /// CONSUMER's own package claims the head: a `mod` edge
-    /// visible-walked from `from` (the importing file's mod path; the
-    /// current module first, then the ancestors, nearest wins — the
-    /// qualified positions' walk exactly), or the consumer's OWN name
-    /// naming the root module. The walk ignores edge visibility: mod
-    /// edges are intra-package namespaces, the LEAF gate decides what
-    /// crosses. A flat package (no mod children) claims nothing — its
-    /// own name was never a legal use head there. The shared law
-    /// [`crate::ModuleTree::head`] is the one home: the pkg's module
-    /// tree rides in, the package's own name lives IN the tree.
-    pub(crate) fn own_use_head(
-        &self,
-        consumer: &Spec,
-        head: &str,
-        from: ModuleId,
-    ) -> Option<ModuleId> {
-        let pkg = self.resolve(consumer).ok()?;
-        pkg.modules.head(from, head)
     }
 
     /// The nameability allowlist: the heads `consumer` may `use` — its
@@ -385,8 +361,8 @@ impl Compiler {
         rut_ast::lexer::diag::render_diags_grouped(diags, &sources, None)
     }
 
-    /// Checks that `root` is loaded and every loaded package's `use`
-    /// heads resolve — the program is whole. Answers the first failure
+    /// Checks that `root` is loaded and every loaded package's import
+    /// specifiers resolve — the program is whole. Answers the first failure
     /// as the error's Display text: the same collected graph and gate's
     /// head half the compile rides.
     pub fn check_program(&self, root: &Spec) -> Result<(), ProgramError> {
@@ -396,10 +372,11 @@ impl Compiler {
                 self.table.label(root)
             )));
         }
-        // every loaded pkg's `use` heads, read off the collected graph —
-        // the program root first so its `dev-deps` stay nameable; a file
-        // that did not parse contributes no sites (the compile reports
-        // the syntax), and a head's miss names the file it was written in
+        // every loaded pkg's import specifiers, read off the collected
+        // graph — the program root first so its `dev-deps` stay
+        // nameable; a file that did not parse contributes no sites (the
+        // compile reports the syntax), and a miss names the file it was
+        // written in
         let mut specs = vec![root.clone()];
         for (spec, _) in self.table.packages() {
             if spec != root {
@@ -420,15 +397,10 @@ impl Compiler {
         for node in graph.nodes() {
             let label = self.table.label(&node.pkg.spec);
             let files = &node.pkg.files;
-            for site in &node.uses {
+            for site in &node.imports {
                 let diag = match &site.head {
                     crate::graph::Head::Unresolved(d) => d,
-                    // the program check is the use-door's resolution only:
-                    // an ambiguous head resolves through both doors, and
-                    // the gate reports its one diagnostic
-                    crate::graph::Head::Ambiguous(_)
-                    | crate::graph::Head::Dep(_)
-                    | crate::graph::Head::Own(_) => continue,
+                    crate::graph::Head::Dep(_) | crate::graph::Head::Own(_) => continue,
                 };
                 let key = files.key(site.node.file);
                 return Err(ProgramError::new(if key.is_empty() {

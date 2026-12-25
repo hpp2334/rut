@@ -2,17 +2,17 @@
 //! diagnostics": the compiler's checker (rut-compiler, through the driver's
 //! graph walk) runs over the document's package and its dep closure;
 //! every diagnostic carries the file stamp the graph lane lays down
-//! (`spec` for a pkg's root module, `spec/mod-path` for a child), so
+//! (`spec` for a pkg's root file, `spec/<key>` for a child), so
 //! the mapping back to owning documents is data, not guessing:
 //!
 //! - **parse-only fallback**: no package context (`pkg: None`) → the
 //!   parse lane's diags alone;
 //! - **the degraded retry**: a world that cannot assemble (the run's
 //!   shape/closure refusal, `Err` carrying no spans) retries ONCE with
-//!   the doc's own package alone, its dangling `use` heads blanked
+//!   the doc's own package alone, its dangling import edges blanked
 //!   span-preserving — silence is the bug: the doc's own name errors
-//!   survive an unresolved dep closure, the unmounted heads surface as
-//!   true unknown-name squiggles at their use sites, and a degraded
+//!   survive an unresolved dep closure, the unmountable edges surface
+//!   as true unknown-name squiggles at their sites, and a degraded
 //!   refusal stands (the parse set alone; never a loop);
 //! - **unattributable spans** (the graph-level refusals' `file: None`)
 //!   and spans naming files that are not the open document → skipped,
@@ -23,8 +23,8 @@
 //!   checker reports (the B3 emission law: multiple sites per body).
 //!
 //! The world assembly is conservative by law: a package composes from
-//! its (module, mod_path)-stamped file indexes as `Pkg::builder` + its
-//! mod tree — host rows ride the package's own source like any other
+//! its (module, key)-stamped file indexes as `Pkg::builder` + its
+//! module files — host rows ride the package's own source like any other
 //! declaration (the one package kind); `builtin` never composes (the
 //! engine compiles and auto-offers the embedded tree, and
 //! first-pkg-wins would let a def-store group replace it); a group
@@ -38,14 +38,16 @@ use rut_ir::Interner;
 use crate::doc::Diag;
 use crate::world::World;
 use ls_types::Diagnostic;
-use rut_ast::{ItemRef, Vis};
-use rut_compiler::{valid_pkg_name, ModuleSource, ModuleTree, ModuleTreeBuilder};
+use rut_ast::parser::SpecKind;
+use rut_ast::{ImportNode, ItemRef};
+use rut_compiler::{valid_pkg_name, ModuleEdges, ModuleSource};
 use rut_driver::{Manifest, Pkg};
 
-/// One assembled package's file modules, keyed by mod path (`""` = the
-/// pkg root's module file).
+/// One assembled package's module files, keyed by module key (`""` =
+/// the pkg root's `index.rut`).
 pub struct PkgFiles {
-    /// the bare pkg name — the `use` head and the diag stamp's prefix
+    /// the bare pkg name — an import's bare specifier and the diag
+    /// stamp's prefix
     pub module: String,
     pub files: BTreeMap<String, FileSrc>,
 }
@@ -57,19 +59,30 @@ pub struct FileSrc {
     /// the NORMALIZED text — the byte space every span of the lane
     /// speaks (the parse lane's ranges ride the same normalization)
     pub text: String,
-    /// the `mod` edge the file was mounted under (its parent's spelling)
-    pub vis: Vis,
+    /// the record the file mounts under — its `src/`-relative path
+    /// (the row the assembled tree lays)
+    pub record: String,
 }
 
-/// The dep world off the world store: every (module,
-/// mod_path)-stamped file joins its module's group (first-wins per mod
-/// path — a re-walk or a bundle twin never doubles a file). Unstamped
+/// the record a module key answers when the stamp carries none — the
+/// root key spells the root's barrel, every other key the single-file
+/// form
+fn key_record(key: &str) -> String {
+    if key.is_empty() {
+        "index.rut".to_string()
+    } else {
+        format!("{key}.rut")
+    }
+}
+
+/// The dep world off the world store: every (module, key)-stamped
+/// file joins its module's group (first-wins per module key — a
+/// re-walk or a bundle twin never doubles a file). Unstamped
 /// files (plain workspace entries, the server's scan) are nobody's
 /// package and stay out; `builtin` stays out (the engine compiles and
 /// auto-offers the embedded tree). Group order follows
 /// first appearance — deterministic
-/// runs; pkgs mount namespace-free, always (the mechanism died — module
-/// paths and bare consts are the spellings).
+/// runs; pkgs mount namespace-free, always.
 pub fn groups_from_files(w: &World) -> Vec<PkgFiles> {
     let mut order: Vec<String> = Vec::new();
     let mut groups: BTreeMap<String, PkgFiles> = BTreeMap::new();
@@ -81,7 +94,7 @@ pub fn groups_from_files(w: &World) -> Vec<PkgFiles> {
         if module == rut_driver::BUILTIN_PKG {
             continue;
         }
-        let path = f.stamp.mod_path.clone().unwrap_or_default();
+        let key = f.stamp.mod_path.clone().unwrap_or_default();
         let name = module.clone();
         if !groups.contains_key(&name) {
             order.push(name.clone());
@@ -94,16 +107,16 @@ pub fn groups_from_files(w: &World) -> Vec<PkgFiles> {
             );
         }
         let g = groups.get_mut(&name).expect("just inserted");
-        if g.files.contains_key(&path) {
+        if g.files.contains_key(&key) {
             continue;
         }
-        let vis = edge_vis(w, &g.module, &path);
+        let record = f.stamp.record.clone().unwrap_or_else(|| key_record(&key));
         g.files.insert(
-            path,
+            key,
             FileSrc {
                 uri: f.stamp.origin.clone(),
                 text: f.doc.src().to_string(),
-                vis,
+                record,
             },
         );
     }
@@ -111,28 +124,6 @@ pub fn groups_from_files(w: &World) -> Vec<PkgFiles> {
         .into_iter()
         .filter_map(|m| groups.remove(&m))
         .collect()
-}
-
-/// The `mod` edge a child file was mounted under, read off its parent
-/// world file (`pub mod layout;`). An unreadable parent is optimistic
-/// (`Pub`): a wrong-priv edge costs a lint, a false "`x` is not a pub
-/// module of `y`" squiggle costs trust.
-fn edge_vis(w: &World, module: &str, path: &str) -> Vis {
-    let (parent, name) = match path.rsplit_once('/') {
-        Some((p, n)) => (p, n),
-        None => ("", path),
-    };
-    for id in w.files() {
-        let f = w.file(id);
-        if f.stamp.module.as_deref() == Some(module)
-            && f.stamp.mod_path.as_deref().unwrap_or("") == parent
-        {
-            if let Some(e) = f.mods().into_iter().find(|m| m.name() == name) {
-                return e.vis();
-            }
-        }
-    }
-    Vis::Pub
 }
 
 /// One face's whole diagnostics answer for one document: the parse
@@ -172,7 +163,7 @@ pub fn check_doc(
     let doc_text = crate::doc::canonical(doc_src).into_owned();
     // the doc's package rides its LIVE text: find (or synthesize) the
     // group and upsert the doc's file — an unsaved buffer is the truth
-    // for its own mod path, the stamps only name the place
+    // for its own module key, the stamps only name the place
     let slot = match groups.iter_mut().find(|g| g.module == doc_pkg) {
         Some(g) => g,
         None => {
@@ -186,17 +177,20 @@ pub fn check_doc(
             groups.last_mut().expect("just pushed")
         }
     };
-    let existing = slot.files.get(&path);
-    let vis = existing.map(|f| f.vis).unwrap_or(Vis::Pub);
+    let record = slot
+        .files
+        .get(&path)
+        .map(|f| f.record.clone())
+        .unwrap_or_else(|| key_record(&path));
     slot.files.insert(
         path,
         FileSrc {
             uri: doc_uri.to_string(),
             text: doc_text,
-            vis,
+            record,
         },
     );
-    // (spec, mod_path) -> (uri, text) — the mapping table the file
+    // (spec, module key) -> (uri, text) — the mapping table the file
     // stamps name; the doc's upsert already owns its own row
     let mut where_: BTreeMap<(String, String), (String, String)> = BTreeMap::new();
     for g in &groups {
@@ -280,12 +274,12 @@ fn compile_world(world: Vec<Pkg>, doc_pkg: &str) -> Option<Vec<Diag>> {
 /// the degraded run refuses too (the parse set stands alone; one
 /// retry, never a loop).
 ///
-/// The group's dangling `use` heads are blanked span-preserving first
-/// ([`blank_dangling_heads`]): the closure gate refuses a run whose
-/// source names a head nothing offered, so the doc-only world would
-/// refuse again and the silence — the bug — would stand. The blanked
-/// heads' names surface as true unknown-name squiggles at their use
-/// sites; the span-0/URI/bounds skips below keep it honest.
+/// The group's dangling import edges are blanked span-preserving first
+/// ([`blank_dangling_edges`]): the closure gate refuses a run whose
+/// source names a specifier nothing offered, so the doc-only world
+/// would refuse again and the silence — the bug — would stand. The
+/// blanked edges' names surface as true unknown-name squiggles at
+/// their sites; the span-0/URI/bounds skips below keep it honest.
 fn degraded_diags(group: &PkgFiles, doc_pkg: &str) -> Option<Vec<Diag>> {
     let files = group
         .files
@@ -295,8 +289,8 @@ fn degraded_diags(group: &PkgFiles, doc_pkg: &str) -> Option<Vec<Diag>> {
                 p.clone(),
                 FileSrc {
                     uri: f.uri.clone(),
-                    text: blank_dangling_heads(&f.text, group, p),
-                    vis: f.vis,
+                    text: blank_dangling_edges(&f.text, group, &f.record),
+                    record: f.record.clone(),
                 },
             )
         })
@@ -308,41 +302,40 @@ fn degraded_diags(group: &PkgFiles, doc_pkg: &str) -> Option<Vec<Diag>> {
     compile_world(build_world(&[degraded]), doc_pkg)
 }
 
-/// One file's degraded parse copy: every `use` naming a head the
-/// degraded world cannot offer — not `builtin` (the engine auto-offers
-/// the compiled tree), not a head the doc's own package claims (the
-/// shared law `ModuleTree::head` over the group's mod-path
-/// table) — is blanked: its bytes become spaces, newlines kept. Byte-preserving
-/// by construction, so every span the degraded run reports indexes the
-/// same offsets the mapping table's ORIGINAL texts hold — never a
-/// misplaced squiggle.
-fn blank_dangling_heads(text: &str, group: &PkgFiles, path: &str) -> String {
+/// One file's degraded parse copy: every import edge naming a
+/// specifier the degraded world cannot offer — not `builtin` (the
+/// engine auto-offers the compiled tree), not an own-package target
+/// the group carries — is blanked: its bytes become spaces, newlines
+/// kept. Byte-preserving by construction, so every span the degraded
+/// run reports indexes the same offsets the mapping table's ORIGINAL
+/// texts hold — never a misplaced squiggle.
+fn blank_dangling_edges(text: &str, group: &PkgFiles, record: &str) -> String {
     // the degraded copy parses on its own table — the walk only
     // slices spans, no id leaves this function
     let doc = crate::doc::Document::parse(text.to_string(), &mut Interner::new());
     let ast = doc.ast();
     let mut bytes = text.as_bytes().to_vec();
+    // the records the degraded group carries — an own-package target
+    // one of them answers stands
+    let records: Vec<String> = group.files.values().map(|f| f.record.clone()).collect();
     for it in ast.root().items(ast) {
-        let ItemRef::Use(uh) = it else {
+        let ItemRef::Import(uh) = it else {
             continue;
         };
-        let u = uh.get(ast);
-        let Some(head) = u.path.first() else {
-            continue; // the incomplete shape — no head to dangle
+        let u: &ImportNode = uh.get(ast);
+        let offered = match rut_ast::parser::spec_kind(&u.spec.text) {
+            // the engine auto-offers it — the statement stands
+            Ok(SpecKind::Bare) if u.spec.text == rut_driver::BUILTIN_PKG => true,
+            // a bare name is a dep the doc-only world lacks
+            Ok(SpecKind::Bare) => false,
+            Ok(_) => match ModuleEdges::probe_rows(record, &u.spec.text) {
+                Ok(probes) => probes.iter().any(|p| records.contains(p)),
+                Err(_) => false,
+            },
+            // the specifier is malformed — the parse panel owns it
+            Err(_) => true,
         };
-        let head = doc.text(head.span);
-        let tree = {
-            let mut b = ModuleTreeBuilder::new().own_name(&group.module);
-            for p in group.files.keys() {
-                if !p.is_empty() {
-                    b.add_row(p, Vis::Pub, None);
-                }
-            }
-            b.build()
-        };
-        let segs: Vec<&str> = path.split('/').filter(|s| !s.is_empty()).collect();
-        let from = tree.walk(tree.root(), &segs).unwrap_or(tree.root());
-        if head == rut_ir::sym::ENGINE_PKG || tree.head(from, head).is_some() {
+        if offered {
             continue; // the degraded world offers it — the statement stands
         }
         let (lo, hi) = (u.span.lo as usize, u.span.hi as usize);
@@ -358,18 +351,8 @@ fn blank_dangling_heads(text: &str, group: &PkgFiles, path: &str) -> String {
     String::from_utf8(bytes).expect("blanking writes ASCII spaces only — the copy stays UTF-8")
 }
 
-/// The mounted child's display record: its [`FileSrc::uri`] — the
-/// world's own origin for the file — minus the package root file's
-/// directory (the display law's fact, one derivation with
-/// [`crate::resolve::mods::root_relative`]). An origin that carries no
-/// relative path answers the law's bare form, never a stale literal.
-fn child_file(root_uri: &str, path: &str, uri: &str) -> String {
-    crate::resolve::mods::root_relative(root_uri, uri)
-        .unwrap_or_else(|| ModuleTree::display_path(path, None))
-}
-
-/// The world's pkgs: every group mounts as `Pkg::builder` + its mod
-/// tree — host rows ride the package's own source like any other
+/// The world's pkgs: every group mounts as `Pkg::builder` + its module
+/// files — host rows ride the package's own source like any other
 /// declaration (the one package kind, the compile law: rows collect
 /// from the owning unit's own parse). Every pkg's manifest declares
 /// every other mounted head: the editor knows no per-pkg dep tables,
@@ -395,17 +378,15 @@ fn build_world(groups: &[PkgFiles]) -> Vec<Pkg> {
             .map(|n| n.as_str())
             .collect();
         let mut children: BTreeMap<String, ModuleSource> = BTreeMap::new();
-        for (path, f) in &g.files {
-            if path.is_empty() {
+        for (key, f) in &g.files {
+            if key.is_empty() {
                 continue;
             }
             children.insert(
-                path.clone(),
+                f.record.clone(),
                 ModuleSource {
-                    path: path.clone(),
-                    vis: f.vis,
                     text: f.text.clone(),
-                    file: child_file(&root.uri, path, &f.uri),
+                    file: f.record.clone(),
                 },
             );
         }

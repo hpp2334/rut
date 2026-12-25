@@ -1,0 +1,17 @@
+// sib_b — T10's second sibling: the twin of sib_a
+// over the same shared gen. Under dedup-by-origin gen splices once
+// into the consumer's unit even though both siblings carry it.
+import { Box } from "gen";
+
+export struct Crate {
+    v: Box<i64>;
+
+    public function make(v: i64) -> Self {
+        let items = Box<i64>::filled(v, 3);
+        return Self { v: items };
+    }
+
+    public function rest(self) -> i64 {
+        return self.v.first();
+    }
+}

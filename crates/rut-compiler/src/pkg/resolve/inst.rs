@@ -181,7 +181,7 @@ impl Types {
 
     /// Instantiate a generic record for concrete type arguments
     /// (monomorphization). A local generic lays its concrete row in this
-    /// table; a generic bound from a used module asks the graph's emitter
+    /// table; a generic bound from an imported module asks the graph's emitter
     /// for the owner's row and takes its rows in through the crossing
     /// door (Law 5). `at` is the position key admission reports at.
     #[allow(clippy::too_many_arguments)] // the interner and emitter doors are plumbing, not an API to nest
@@ -237,6 +237,45 @@ impl Types {
             return t;
         }
         TY_ERR
+    }
+
+    /// The foreign-template instantiation with the template IN HAND —
+    /// the namespace-member lane (`ns::Box<i32>`; the tree carries the
+    /// row, no unit-global name record exists). The ledger keys by the
+    /// leaf's own id — one session interned the spellings, so it IS
+    /// the declaring row's name id, exactly the flat lane's key.
+    #[allow(clippy::too_many_arguments)] // the arity IS the flat lane's shape plus the template in hand
+    pub(crate) fn instantiate_foreign_template(
+        &mut self,
+        scope: &PkgScope,
+        build: &mut Build,
+        names: &mut Interner,
+        ask: &mut dyn TyEmitter,
+        g: &crate::pkg::scope::ForeignGeneric,
+        data: IdentId,
+        args: Vec<TypeId>,
+        at: ModuleFileSpan,
+    ) -> TypeId {
+        if args.iter().any(|&a| self.mentions_placeholder(a)) {
+            // a placeholder argument is the generic-body check's
+            // scratch row — nothing is asked of the graph
+            return self.scratch_foreign_inst(build, scope, names, ask, data, g, args, at);
+        }
+        let t = match ask.ask_ty(names, self, build, &g.owner, data, args) {
+            Ok(t) => t,
+            Err(()) => return TY_ERR,
+        };
+        if !self.routed(t) {
+            if self.is_intrinsic_row(g.template) {
+                self.record_intrinsic(t);
+            }
+            let fields = match self.table().kind(t) {
+                TyKind::Struct { fields } => fields.clone(),
+                _ => Vec::new(),
+            };
+            self.check_map_field_keys(build, &fields, at);
+        }
+        t
     }
 
     /// The generic-body check's scratch instantiation: substitute the

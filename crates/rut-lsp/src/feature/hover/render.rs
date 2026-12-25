@@ -6,18 +6,18 @@
 //! law) — nothing rendered is stored text.
 
 use crate::doc::is_cap;
-use crate::resolve::cursor::{self, Cursor, UseAt};
+use crate::resolve::cursor::{self, Cursor, ImportAt};
 use crate::resolve::def::{Def, View};
 use crate::resolve::mods::PkgTree;
 use crate::resolve::{ambiguous_scope, binding_ty, CandRow, Candidate};
 use crate::world::ty::{Ty, TyForm};
-use crate::world::views::{ConstView, FnView, MemberView, ModView, TyView};
+use crate::world::views::{ConstView, FnView, MemberView, TyView};
 use crate::world::{File, FileId, World};
+use rut_compiler::ModuleId;
+
 use rut_ast::{
-    AnyHandle, BindKind, Binding, EnumMemberNode, FieldDeclNode, ModDeclNode, ModuleConstNode,
-    UseNode,
+    BindKind, Binding, EnumMemberNode, FieldDeclNode, ImportClause, ImportNode, ModuleConstNode,
 };
-use rut_compiler::{ModuleId, ModuleTree};
 
 use super::lookup::HoverOut;
 
@@ -138,8 +138,8 @@ pub(crate) fn render_candidates(many: &[Candidate]) -> String {
 }
 
 impl Candidate<'_> {
-    /// one bullet: `` `pub fn mk(n: i32) -> i32` — fn — via `use m::{
-    /// mk }` — file:///ws/app/src/m/mod.rut:13 ``
+    /// one bullet: `` `export function mk(n: i32) -> i32` — function —
+    /// via `import { mk } from "…"` — file:///ws/app/src/m/index.rut:13 ``
     fn line(&self) -> String {
         let (src, kind, provenance) = match &self.row {
             CandRow::Ty(t) => (
@@ -168,24 +168,19 @@ impl Candidate<'_> {
             CandRow::Fn(f) => (
                 f.src(),
                 match f.owner() {
-                    Some(o) => format!("fn (method of `{o}`)"),
+                    Some(o) => format!("function (method of `{o}`)"),
                     None => match f.linkage() {
-                        rut_ast::Linkage::Intrinsic => "intrinsic fn".to_string(),
-                        _ => "fn".to_string(),
+                        rut_ast::Linkage::Intrinsic => "intrinsic function".to_string(),
+                        _ => "function".to_string(),
                     },
                 },
                 Some((f.file.stamp.origin.clone(), f.line())),
             ),
-            CandRow::Mod(m) => (
-                m.src(),
-                "module".to_string(),
-                Some((m.file.stamp.origin.clone(), m.line())),
-            ),
-            // a use leaf that binds nothing: no row of its own — the
+            // an import row that binds nothing: no row of its own — the
             // spelling is the candidate
             CandRow::Leaf(u) => (
                 u.src(),
-                "use leaf (nothing binds)".to_string(),
+                "import (nothing binds)".to_string(),
                 Some((u.file.stamp.origin.clone(), u.line())),
             ),
         };
@@ -292,19 +287,13 @@ pub(crate) fn render_const(w: &World, l: &ConstView) -> String {
     out
 }
 
-/// the resolved file-module render — a use-path segment's target (or
-/// any resolved module): the mounted file as the subject (its
-/// root-relative path — the display law's fact), the child count,
-/// provenance
+/// the resolved file-module render — an import edge's target (or any
+/// resolved module): the mounted file as the subject (its record —
+/// the row the tree was laid from), provenance
 pub(crate) fn render_module_target(tree: &PkgTree<'_>, id: ModuleId, f: &File) -> String {
-    let file = tree.display(id);
+    let file = tree.tree().record(id).to_string();
     let mut out = code_block(&file);
     out.push_str("\nfile module");
-    match f.mods().len() {
-        0 => out.push_str("\nno child modules"),
-        1 => out.push_str("\n1 child module"),
-        n => out.push_str(&format!("\n{n} child modules")),
-    }
     if !f.stamp.origin.is_empty() {
         out.push_str(&format!("\n{}", provenance(&f.stamp.origin, 1)));
     }
@@ -312,7 +301,7 @@ pub(crate) fn render_module_target(tree: &PkgTree<'_>, id: ModuleId, f: &File) -
 }
 
 /// the module a resolved module file stands for, rendered through its
-/// package tree — the file's own node (or the root for a flat file)
+/// package tree — the file's own row (or the root for a flat file)
 fn render_file_module(w: &World, file: FileId) -> String {
     let f = w.file(file);
     let tree = PkgTree::of(w, f.stamp.module.as_deref(), file);
@@ -320,39 +309,14 @@ fn render_file_module(w: &World, file: FileId) -> String {
     render_module_target(&tree, id, f)
 }
 
-/// the `pub? mod NAME;` decl render — the edge as spelled (the
-/// verbatim slice — never re-synthesized), the kind, the mounted file
-/// the namespace resolves to, and the child's own `mod` count (the
-/// walkable path segments beneath it). `children` is `None` when the
-/// mounted file is not in the chain (an honest dash, never a wrong
-/// count).
-pub(crate) fn render_mod(f: &File, m: &ModView, mounted: &str, children: Option<usize>) -> String {
-    let mut out = code_block(&format!("{};", m.src()));
-    out.push_str(&format!("\nfile module — `{}`", mounted));
-    if let Some(n) = children {
-        out.push_str(&match n {
-            0 => "\nno child modules".to_string(),
-            1 => "\n1 child module".to_string(),
-            n => format!("\n{n} child modules"),
-        });
-    }
-    if !f.stamp.origin.is_empty() {
-        out.push_str(&format!("\n{}", provenance(&f.stamp.origin, m.line())));
-    }
-    for d in m.doc_lines() {
-        out.push_str(&format!("\n\n{d}"));
-    }
-    out
-}
-
 // ---- the feature's render half: classify, resolve, render ----
 //
 // One markdown per cursor kind, from the walk's answer; the span each
 // lane decorates is the cursor's own record. Where a pinned rendering
-// needs what a bare `Def` cannot carry — the candidates' `use`
-// provenance (rule A), a dead walk's bare-name fall-through, a use
-// leaf that binds nothing — the rendering reads the shared resolver
-// doors again, exactly where the old lanes read them.
+// needs what a bare `Def` cannot carry — the candidates' import
+// provenance (rule A), a dead walk's bare-name fall-through, an
+// import row that binds nothing — the rendering reads the shared
+// resolver doors again, exactly where the old lanes read them.
 
 /// the hover's render half — the answer is the walk's `Def`s; the
 /// cursor names the lane and carries the span
@@ -366,7 +330,7 @@ pub(crate) fn hover(
     let span = cursor::cursor_span(w, file, c);
     let markdown = match c {
         Cursor::Decl(d) => render_decl(w, file, d),
-        Cursor::Use { .. } => render_use(w, file, pos, c, defs),
+        Cursor::Import { .. } => render_import(w, file, pos, c, defs),
         Cursor::Path { .. } => render_path(w, file, pos, c, defs),
         Cursor::Member { name, .. } => {
             let Some(n) = name else {
@@ -392,8 +356,8 @@ pub(crate) fn hover(
 
 /// the decl-site rendering — keyed on the cursor's `Decl` (the
 /// position tests live in the classification): the owning type read
-/// off `ast.parent` (tree-local, no world sweep), the mod edge's
-/// mounted child, a binding row's markdown
+/// off `ast.parent` (tree-local, no world sweep), a binding row's
+/// markdown
 fn render_decl(w: &World, file: FileId, d: &Def) -> Option<String> {
     let Def::Node { node, .. } = d else {
         // a binding row's own name — the declared-or-inferred type.
@@ -442,25 +406,6 @@ fn render_decl(w: &World, file: FileId, d: &Def) -> Option<String> {
         let l = crate::world::views::ConstView { file: di, h: *node };
         return Some(render_const(w, &l));
     }
-    if let Some(mh) = node.downcast::<ModDeclNode>() {
-        let md_node = mh.get(ast);
-        let m = ModView { file: di, h: *node };
-        let name = di.doc.text(md_node.name.span);
-        let tree = PkgTree::of(w, di.stamp.module.as_deref(), file);
-        let from = tree.module_of(file).unwrap_or_else(|| tree.root());
-        let child = tree.tree().child(from, name).map(|(id, _)| id);
-        let display = match child {
-            Some(c) => tree.display(c),
-            None => ModuleTree::display_path(name, None),
-        };
-        let mounted = child.and_then(|c| tree.file_of(c));
-        return Some(render_mod(
-            di,
-            &m,
-            &display,
-            mounted.map(|c| w.file(c).mods().len()),
-        ));
-    }
     // every other decl's own name — a fn, a body method, a type —
     // IS the declaration (the decl-site law the walk rides: exact,
     // the doc's own row, never the file scope's layers — a file the
@@ -474,66 +419,89 @@ fn render_decl(w: &World, file: FileId, d: &Def) -> Option<String> {
     None
 }
 
-/// the use-edge rendering — a path segment renders the module it
-/// walks to (kind, mounted file, child count); the pkg head the root.
-/// A leaf renders like the name lanes (a use leaf resolves through
-/// the world like any use site), except a leaf that names a MODULE —
-/// that renders the module like a path segment does.
-fn render_use(w: &World, file: FileId, pos: u32, c: &Cursor, defs: &[Def]) -> Option<String> {
-    let Cursor::Use { node, at, .. } = c else {
+/// the import-edge rendering — the three renders:
+/// - a clause name renders like the name lanes (a clause name resolves
+///   through the world like any use site) with the edge's kind line —
+///   `imported from "…"` (a private import) or `re-exported from "…"`
+///   (the re-export tiers);
+/// - a namespace name renders `namespace x — file` (the module it
+///   binds);
+/// - the specifier renders the module it names.
+fn render_import(w: &World, file: FileId, pos: u32, c: &Cursor, defs: &[Def]) -> Option<String> {
+    let Cursor::Import { node, at } = c else {
         return None;
     };
     let ast = w.file(file).doc.ast();
+    let uh = node
+        .downcast::<ImportNode>()
+        .expect("an import cursor rides an import node");
+    let ud = uh.get(ast);
     match at {
-        // the head and an interior segment render the module they walk
-        // to — the head's answer is the walk's, never a private gate
-        UseAt::Head | UseAt::Segment(_) => match defs {
+        // the specifier renders the module it names
+        ImportAt::Specifier => match defs {
             [Def::Module { file: m, .. }] => Some(render_file_module(w, *m)),
-            [Def::Node { file: pf, node }] => module_of_edge(w, file, *pf, *node)
-                .map(|(tree, child, target)| render_module_target(&tree, child, w.file(target))),
-            // a use the chain cannot walk: no hover, never wrong text
             _ => None,
         },
-        UseAt::Leaf(i) => {
-            let uh = node
-                .downcast::<UseNode>()
-                .expect("a use cursor rides a use node");
-            let ud = uh.get(ast);
-            let n = ud.names[*i];
-            if let [Def::Module { file: m, .. }] = defs {
-                return Some(render_file_module(w, *m));
+        ImportAt::Name(i) | ImportAt::Alias(i) => {
+            let (local, is_ns) = match &ud.clause {
+                ImportClause::Named(names) => {
+                    let row = names.get(*i)?;
+                    (row.alias.unwrap_or(row.name), false)
+                }
+                ImportClause::Namespace(n) => (*n, true),
+            };
+            // the namespace render — `namespace x — file`
+            if is_ns {
+                if let [Def::Module { file: m, .. }] = defs {
+                    let target = w.file(*m);
+                    let f = w.file(file);
+                    let record = f.stamp.record.as_deref().unwrap_or("index.rut");
+                    let file_spelling = match rut_ast::parser::spec_kind(&ud.spec.text) {
+                        Ok(rut_ast::parser::SpecKind::Bare) => ud.spec.text.clone(),
+                        _ => {
+                            let tree = PkgTree::of(w, f.stamp.module.as_deref(), file);
+                            match rut_compiler::ModuleEdges::resolve(record, &ud.spec.text)
+                                .ok()
+                                .and_then(|stem| tree.row_of_key(&stem))
+                            {
+                                Some(row) => tree.tree().record(row).to_string(),
+                                None => ud.spec.text.clone(),
+                            }
+                        }
+                    };
+                    let mut out = code_block(&local_text(w, file, local));
+                    out.push_str(&format!(
+                        "\nnamespace {} — {file_spelling}",
+                        local_text(w, file, local)
+                    ));
+                    if !target.stamp.origin.is_empty() {
+                        out.push_str(&format!("\n{}", provenance(&target.stamp.origin, 1)));
+                    }
+                    return Some(out);
+                }
+                return None;
             }
-            // the bare lanes' answer for the leaf's name (today's
-            // fall-through: a use leaf resolves through the name
-            // lanes; the walk's own use answer locates definition)
-            let bare = crate::resolve::walk::name_lane(w, file, n);
-            render_name(w, file, pos, n, &bare)
+            // the clause name — the name lanes' answer, then the
+            // edge's kind line
+            let bare = crate::resolve::walk::name_lane(w, file, local);
+            let markdown = match defs {
+                [Def::Module { file: m, .. }] => render_file_module(w, *m),
+                _ => render_name(w, file, pos, local, &bare)?,
+            };
+            let kind_line = if ud.vis() == rut_ast::Vis::Self_ {
+                format!("imported from \"{}\"", ud.spec.text)
+            } else {
+                format!("re-exported from \"{}\"", ud.spec.text)
+            };
+            Some(format!("{markdown}\n{kind_line}"))
         }
     }
 }
 
-/// the module a `use` path's mounting edge resolves to — the child
-/// node in the edge owner's package tree, its file preferring the
-/// asking file's own entry when the asker IS that module
-fn module_of_edge<'a>(
-    w: &'a World,
-    asker: FileId,
-    parent: FileId,
-    edge: AnyHandle,
-) -> Option<(PkgTree<'a>, ModuleId, FileId)> {
-    let f = w.file(parent);
-    let ast = f.doc.ast();
-    let mh = edge.downcast::<ModDeclNode>()?;
-    let name = f.doc.text(mh.get(ast).name.span).to_string();
-    let tree = PkgTree::of(w, f.stamp.module.as_deref(), asker);
-    let parent_mod = tree.module_of(parent).unwrap_or_else(|| tree.root());
-    let (child, _) = tree.tree().child(parent_mod, &name)?;
-    let target = if tree.module_of(asker) == Some(child) {
-        asker
-    } else {
-        tree.file_of(child)?
-    };
-    Some((tree, child, target))
+/// a name's spelling — the span read on the queried file's document
+/// (the one-way interner law)
+fn local_text(w: &World, file: FileId, n: rut_ast::Name) -> String {
+    w.file(file).doc.text(n.span).to_string()
 }
 
 /// the qualified-path rendering — a mid-segment cursor renders the
@@ -545,32 +513,15 @@ fn module_of_edge<'a>(
 /// designation are both retired). An
 /// unbound head answers nothing (authoritative — the bare lanes never
 /// run on a qualified spelling's tail).
-fn render_path(w: &World, file: FileId, pos: u32, c: &Cursor, defs: &[Def]) -> Option<String> {
-    let Cursor::Path {
-        node,
-        segs,
-        at,
-        is_ty: _,
-    } = c
-    else {
+fn render_path(w: &World, _file: FileId, _pos: u32, c: &Cursor, defs: &[Def]) -> Option<String> {
+    let Cursor::Path { segs, at, .. } = c else {
         return None;
     };
-    let ast = w.file(file).doc.ast();
     if at + 1 != segs.len() {
-        // a mid-segment cursor — the module the walk lands at
-        if let [Def::Module { file: m, .. }] = defs {
-            return Some(render_file_module(w, *m));
-        }
-        if let [Def::Node { file: pf, node }] = defs {
-            // the mounting edge renders through the module it mounts
-            // (the pinned "file module" block)
-            return module_of_edge(w, file, *pf, *node)
-                .map(|(tree, child, target)| render_module_target(&tree, child, w.file(target)));
-        }
-        // the walk failed: the bare lanes' answer renders like a name
-        // position (today's fall-through)
-        let n = cursor::path_seg(ast, *node, *at);
-        return render_name(w, file, pos, n, defs);
+        // a path head/middle segment names a module, never a decl —
+        // the hover is silent (definition jumps to the module file;
+        // hover belongs to the leaf)
+        return None;
     }
     // types-first (the lane's precedence), the ctor section riding a
     // value-position callee (`m::Logger(..)`)
@@ -669,10 +620,7 @@ fn render_member_or_name(
             }
             return Some(render_fn_hits(&FnView { file: di, h: *node }));
         }
-        if matches!(
-            d.view(w),
-            Some(View::Member(_)) | Some(View::Mod(_)) | Some(View::Const(_))
-        ) {
+        if matches!(d.view(w), Some(View::Member(_)) | Some(View::Const(_))) {
             return render_def(w, d);
         }
     }
@@ -726,10 +674,10 @@ fn render_name(
         return Some(binding_markdown(b, name_text, ty));
     }
     // THE mid-edit candidates: the file binds the name TWICE by
-    // distinct bindings — two decls of its own, two use leaves, a
-    // decl beside a leaf — a one-name violation the checker refuses;
+    // distinct bindings — two decls of its own, two import rows, a
+    // decl beside a row — a one-name violation the checker refuses;
     // the hover LISTS every binding
-    // (kind + provenance: which decl, which `use` leaf and its
+    // (kind + provenance: which decl, which import row and its
     // source), never a pick. A bare `Def` carries none of
     // that provenance, so the peek reads the rows (rule A). (A local
     // binding answered above — inner layer wins, legal shadowing.)
@@ -774,13 +722,12 @@ fn render_def(w: &World, d: &Def) -> Option<String> {
                 _ => render_member(&m, None),
             }
         }
-        View::Mod(_) => return None,
     })
 }
 
 /// the bare candidate rows over the walk's multi-answer — one bullet
 /// per def: the verbatim decl, its kind, the owning file's provenance
-/// (the provenance reading — which `use` bound each — is
+/// (the provenance reading — which import bound each — is
 /// [`ambiguous_scope`]'s, rule A)
 pub(crate) fn candidates(w: &World, defs: &[Def]) -> String {
     let rows: Vec<Candidate> = defs
@@ -789,7 +736,6 @@ pub(crate) fn candidates(w: &World, defs: &[Def]) -> String {
             Some(View::Ty(t)) => Some(Candidate::own(CandRow::Ty(t))),
             Some(View::Const(l)) => Some(Candidate::own(CandRow::Const(l))),
             Some(View::Fn(f)) => Some(Candidate::own(CandRow::Fn(f))),
-            Some(View::Mod(m)) => Some(Candidate::own(CandRow::Mod(m))),
             _ => None,
         })
         .collect();

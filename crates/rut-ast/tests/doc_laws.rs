@@ -35,11 +35,11 @@ fn assert_edit_cold(doc: &mut Doc, old: &str, new: &str) {
 }
 
 const TWO_FNS: &str = "\
-fn area(w: i32, h: i32) -> i32 {
+function area(w: i32, h: i32) -> i32 {
     w * h
 }
 
-fn main() -> nil {
+function main() -> nil {
     let x = area(2, 3);
     print(x);
 }
@@ -164,13 +164,13 @@ fn the_eof_whitespace_corner_moves_only_the_module_span() {
 
 #[test]
 fn doc_chains_regraft_after_an_edit_above() {
-    let mut d = doc("/// adds one\nfn inc(x: i64) -> i64 { x + 1 }\n");
+    let mut d = doc("/// adds one\nfunction inc(x: i64) -> i64 { x + 1 }\n");
     let old = d.text(d.span()).to_string();
     // the head changed: the fresh fn must carry the chain, verbatim
     assert_edit_cold(
         &mut d,
         &old,
-        "/// adds one\nfn inc(x: i64) -> i64 { x * 2 }\n",
+        "/// adds one\nfunction inc(x: i64) -> i64 { x * 2 }\n",
     );
     let ast = d.ast();
     let items = ast.root().items(ast);
@@ -269,12 +269,12 @@ fn host_row_edits_reparse_cold_equal() {
     // a host-row document: the rows ride ordinary files — the edit
     // lane reparses them ≡ cold like any other item
     let mut d = Doc::parse(
-        "pub host fn f(x: i64) -> i64;\n".to_string(),
+        "export host function f(x: i64) -> i64;\n".to_string(),
         &mut Interner::new(),
     );
     assert!(d.ast().is_clean(), "{:?}", d.ast().errors());
     let old = d.text(d.span()).to_string();
-    let new = "pub host fn g(y: i64) -> i64;\n".to_string();
+    let new = "export host function g(y: i64) -> i64;\n".to_string();
     d.edit(Edit::between(&old, &new), &mut Interner::new());
     let cold = Doc::parse(new.clone(), &mut Interner::new());
     assert_eq!(
@@ -301,7 +301,7 @@ fn a_surviving_fn_body_ends_at_its_own_brace() {
     // surviving `count` body's span must be the cold parse's, not
     // the old `offer`'s end
     let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../../benches/workloads/binary-trees/src/mod.rut");
+        .join("../../benches/workloads/binary-trees/src/index.rut");
     let src = std::fs::read_to_string(&path).expect("the binary-trees corpus file");
     let mut d = Doc::parse(src.clone(), &mut Interner::new());
     let new = format!("{}{{{}", &src[..870], &src[876..]);
@@ -312,9 +312,9 @@ fn a_surviving_fn_body_ends_at_its_own_brace() {
 fn an_append_at_eof_after_a_fn_is_cold_equal() {
     // ground truth 9: the fn is still open at EOF — not a survivor;
     // the append must reparse it, not bolt a row onto the tail
-    let mut d = doc("fn a() -> i32 {\n    let x = 1;\n");
+    let mut d = doc("function a() -> i32 {\n    let x = 1;\n");
     let old = d.text(d.span()).to_string();
-    assert_edit_cold(&mut d, &old, "fn a() -> i32 {\n    let x = 1;\n}\n");
+    assert_edit_cold(&mut d, &old, "function a() -> i32 {\n    let x = 1;\n}\n");
 }
 
 #[test]
@@ -322,7 +322,7 @@ fn typing_a_closing_brace_at_eof_closes_the_open_fn() {
     // ground truth 9, typed one keystroke at a time: `}` first
     // (a true append at EOF — the M4 shape), then the newline —
     // every step ≡ cold
-    let mut d = doc("fn a() -> i32 {\n    let x = 1;\n");
+    let mut d = doc("function a() -> i32 {\n    let x = 1;\n");
     let old = d.text(d.span()).to_string();
     assert_edit_cold(&mut d, &old, &format!("{old}}}"));
     let old = d.text(d.span()).to_string();
@@ -334,10 +334,16 @@ fn a_damaged_items_rows_survive_an_edit_in_the_next_item() {
     // ground truth 8: the damaged use's recovery row lands ON the
     // next item's first token — the boundary must move back so the
     // reparse re-derives it, exactly as a cold parse holds it
-    let mut d = doc("use ink::{ Logger }\nfn b() {}\n");
+    // the damaged edge: the `;` missing — the recovery row lands ON
+    // the next item's first token
+    let mut d = doc("import { Logger } from \"ink\"\nfunction b() {}\n");
     assert!(!d.ast().is_clean());
     let old = d.text(d.span()).to_string();
-    assert_edit_cold(&mut d, &old, "use ink::{ Logger }\nfn bb() {}\n");
+    assert_edit_cold(
+        &mut d,
+        &old,
+        "import { Logger } from \"ink\"\nfunction bb() {}\n",
+    );
 }
 
 #[test]
@@ -346,12 +352,12 @@ fn an_open_item_at_eof_is_not_a_survivor() {
     // closing text at EOF reparses the open item whole — no
     // bolted-on tail items, no stale rows, ≡ cold
     let cases = [
-        ("struct S {\n    pub x: i32,\n", "}\n"),
+        ("struct S {\n    public x: i32,\n", "}\n"),
         ("struct C {\n    x: i32,\n", "}\n"),
         ("enum E {\n    A,\n", "}\n"),
-        ("interface I {\n    fn m(self);\n", "}\n"),
-        ("struct S {\n    fn m(self) -> i32 {\n", "}\n}\n"),
-        ("use pkg::{ a,\n", "};\n"),
+        ("interface I {\n    function m(self);\n", "}\n"),
+        ("struct S {\n    function m(self) -> i32 {\n", "}\n}\n"),
+        ("import { a,\n", "};\n"),
     ];
     for (src, tail) in cases {
         let mut d = doc(src);
@@ -370,8 +376,8 @@ fn a_damaged_last_semi_item_is_not_a_survivor() {
     let cases = [
         ("type A = i32\n", ";\n"),
         ("let a = 1\n", ";\n"),
-        ("mod m\n", ";\n"),
-        ("host fn f()\n", ";\n"),
+        ("import { A } from \"p\"\n", ";\n"),
+        ("host function f()\n", ";\n"),
     ];
     for (src, tail) in cases {
         let mut d = doc(src);

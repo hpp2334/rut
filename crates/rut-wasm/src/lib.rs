@@ -464,15 +464,15 @@ impl rut_std::http::HttpBackend for NoFetchBackend {
 /// the manifest ride `include_str!`, so `rut/<name>/rut.jsonc` stays
 /// the single source of truth (no hand-maintained dep table here; the
 /// parsed structural form carries the `deps` rows). `children` mounts
-/// the pkg's file modules beside the root (`json`'s writer module —
-/// `pub mod writer;` in the root, `writer.rut` the module file; `http`'s
-/// `net`/`stream` module dirs — `pub mod net;` in the root,
-/// `net/mod.rut` the module file).
+/// the pkg's child FILES beside the root (the record each one is
+/// reached by — `json`'s `writer.rut`; `http`'s `net/index.rut` and
+/// `stream/index.rut` barrels); the children rows are
+/// `ModuleSource { text, file }`.
 macro_rules! std_pkg {
     ($name:literal) => {
         rut_driver::Pkg::builder(
             $name,
-            include_str!(concat!("../../../rut/", $name, "/src/mod.rut")),
+            include_str!(concat!("../../../rut/", $name, "/src/index.rut")),
         )
         .manifest(
             rut_driver::parse_manifest(include_str!(concat!("../../../rut/", $name, "/rut.jsonc")))
@@ -480,12 +480,10 @@ macro_rules! std_pkg {
         )
         .build()
     };
-    ($name:literal, $($child:literal => $file:literal),+ $(,)?) => {{
+    ($name:literal, $($record:literal => $file:literal),+ $(,)?) => {{
         let children = BTreeMap::from([$((
-            $child.to_string(),
+            concat!($file, ".rut").to_string(),
             rut_compiler::ModuleSource {
-                path: $child.to_string(),
-                vis: rut_ast::Vis::Pub,
                 text: include_str!(concat!(
                     "../../../rut/", $name, "/src/", $file, ".rut"
                 ))
@@ -495,7 +493,7 @@ macro_rules! std_pkg {
         ),)+]);
         rut_driver::Pkg::builder(
             $name,
-            include_str!(concat!("../../../rut/", $name, "/src/mod.rut")),
+            include_str!(concat!("../../../rut/", $name, "/src/index.rut")),
         )
         .manifest(
             rut_driver::parse_manifest(include_str!(concat!("../../../rut/", $name, "/rut.jsonc")))
@@ -569,8 +567,8 @@ fn compile_playground(
         std_pkg!("json"),
         std_pkg!(
             "http",
-            "net" => "net/mod",
-            "stream" => "stream/mod",
+            "net" => "net/index",
+            "stream" => "stream/index",
         ),
     ];
     // the library world as its own program: the rows snapshot `run`'s

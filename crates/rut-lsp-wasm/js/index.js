@@ -155,7 +155,7 @@ export class RutLsp {
   }
 
   /**
-   * quick fixes at an LSP position — the use lines that bind the
+   * quick fixes at an LSP position — the import lines that bind the
    * unresolved name under the caret, [] when nothing to offer. The
    * lightbulb is an idle query: the stored doc is the truth (no src —
    * hover's shape).
@@ -167,20 +167,17 @@ export class RutLsp {
   /**
    * index one workspace file (the host's stand-in for the server's fs
    * walk); `pkg` is the package name the host knows (the owning
-   * manifest's) — omitted for a file no manifest owns
+   * manifest's) — omitted for a file no manifest owns; `file` is the
+   * RECORD the scan pushes (the path relative to the owning project's
+   * `src/` shell — the module key derives from it)
    */
-  async indexFile(uri, src, pkg) {
-    await this.lsp.index_file(uri, src, pkg);
+  async indexFile(uri, src, pkg, file) {
+    await this.lsp.index_file(uri, src, pkg, file);
   }
 
   /** parse one `rut.jsonc` — the dep table, or the error envelope */
   async parseManifest(text) {
     return JSON.parse(await this.lsp.parse_manifest(text));
-  }
-
-  /** index one dep source file under its module NAME at a MOD PATH */
-  async indexModAt(uri, pkg, modPath, src) {
-    return JSON.parse(await this.lsp.index_mod_at(uri, pkg, modPath, src));
   }
 
   /**
@@ -217,7 +214,7 @@ export class RutLsp {
   /**
    * the READ-ONLY dep walk: one call, the whole walked world — each
    * root's `rut.lock` feeds the pin ledger, its `rut.jsonc` walks
-   * (root modules, mod trees, path rows recursing, url rows mounting from
+   * (root module, module files, path rows recursing, url rows mounting from
    * the global dep store when its meta vouches the pin). The answer
    * carries the refused url rows (`missing`); the mounted world lands
    * in the core's defs store, exactly like `indexFile`-indexed files.

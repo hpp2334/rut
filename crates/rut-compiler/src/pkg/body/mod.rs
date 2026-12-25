@@ -64,7 +64,7 @@ pub(crate) struct FnCompiler<'a, 'b, 'r> {
     /// scope chain, sealed in `body/fn_scope.rs`
     fn_scope: FnScope,
     /// the package's name world, levels 1–4 — a body READS it, by
-    /// shared borrow (a `use` is a root item, so level 1 is finished
+    /// shared borrow (an `import` is a root item, so level 1 is finished
     /// before the first body — a body never binds; the borrow checker
     /// is the proof). Every question takes the module it asks in —
     /// the walk's own (Flow's), never a cursor on the scope.

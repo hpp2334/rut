@@ -2,7 +2,7 @@
 
 The byte-level example, in the shape of
 [00 — Todolist](00-todolist.md) and [01 — Sort](01-sort.md) — with a
-twist: this time the embedder is also the **oracle**. `src/mod.rut` is
+twist: this time the embedder is also the **oracle**. `src/index.rut` is
 a byte-level library written in pure rut:
 
 - **encodings** — hex (encode/decode, case-insensitive) and base64
@@ -17,7 +17,7 @@ Nothing in the rut file trusts itself: the Rust host cross-checks
 every algorithm against independent crates (the RustCrypto hash
 family, `base64`, `crc32fast`, `serde_json`) on canonical test
 vectors *and* on deterministic pseudo-random inputs at every
-padding-edge length, plus a 64 KiB stress blob. `mod.rut` knows
+padding-edge length, plus a 64 KiB stress blob. `index.rut` knows
 nothing about the crates; only the host compares.
 
 ## Run it
@@ -52,17 +52,17 @@ fuel used: 1014105 of Some(50000000)
 
 ### The integer surface is enough for real algorithms
 
-`mod.rut` runs on hex literals, `u32`/`u64`, the wrapping family,
+`index.rut` runs on hex literals, `u32`/`u64`, the wrapping family,
 and signedness-correct shifts. CRC-32 is the compact showcase —
 table-free, bitwise, and exactly the textbook loop. The offer surface is pure
 rut — no host, no manifest — so it runs on its own, here checked
 against the algorithm's canonical test value:
 
 ```rut
-use builtin::{ encode_utf8 };
-use ink::{ Logger };
+import { encode_utf8 } from "builtin";
+import { Logger } from "ink";
 
-offer fn crc32(data: bytes) -> u32 {
+offer function crc32(data: bytes) -> u32 {
     let crc: u32 = 0xFFFFFFFFu32;
     for (let b of data) {
         crc = crc ^ b as u32;
@@ -77,7 +77,7 @@ offer fn crc32(data: bytes) -> u32 {
     return crc ^ 0xFFFFFFFFu32;
 }
 
-offer fn main() {
+offer function main() {
     let log = Logger::new("crc");
     let vector = encode_utf8("123456789");   // the canonical CRC-32 test vector
     log.info(f"crc32(vector) = {crc32(vector)} — check value 0xCBF43926: {crc32(vector) == 0xCBF43926u32}");
@@ -97,7 +97,7 @@ showing how far the primitive surface alone goes.
 ### `bytes` crosses directly; `opaque` appears exactly once
 
 Byte payloads need no wrapper — `bytes` is in the crossing set, so
-`offer fn hex_enc(data: bytes) -> str` takes a host byte slice
+`offer function hex_enc(data: bytes) -> str` takes a host byte slice
 head-on ([primitive types](../reference/primitive-types.md)). The one
 erasure in the file is the JSON tree's child slots: enums carry no data,
 so the tree is a tagged union by hand, and this example **chooses** to
@@ -110,7 +110,7 @@ is the example's choice, not a recursion requirement
 ```rut
 enum JTag { Null, False, True, Num, Str, Arr, Obj }
 
-struct Json impl JsonSerialize {
+struct Json implement JsonSerialize {
     tag:  JTag;
     num: str;          // verbatim lexeme — exact round-trips, no
     str: str;          // float formatting anywhere in this file
@@ -133,9 +133,9 @@ writer does the byte work
 ([Interfaces and dispatch](../core-concepts/interfaces-and-dispatch.md)):
 
 ```rut
-struct Json impl JsonSerialize {
+struct Json implement JsonSerialize {
     // fields …
-    pub fn encode(self, w: JsonWriter) -> nil {
+    public function encode(self, w: JsonWriter) -> nil {
         when (self.tag) {
             JTag::Null -> { w.null(); },
             JTag::False -> { w.boolean(false); },

@@ -17,10 +17,10 @@ fn case_world() -> Vec<rut_driver::Pkg> {
 /// `src` stay put. Appended only when `src` does not already spell it —
 /// the NAME law errors a leaf spelled twice in one file.
 fn with_logger_use(src: &str) -> String {
-    if src.contains("use ink::") {
+    if src.contains("import { Logger } from \"ink\"") {
         src.to_string()
     } else {
-        format!("{src}\nuse ink::{{Logger}};\n")
+        format!("{src}\nimport {{Logger}} from \"ink\";\n")
     }
 }
 
@@ -72,18 +72,18 @@ const SRC: &str = r#"
 struct Row { id: i32; }
 struct Box { rows: [Row]; }
 
-offer fn num() -> i64 { return 42; }
-offer fn half() -> f64 { return 1.5; }
-offer fn flag() -> bool { return true; }
-offer fn greet() -> str { return "hey"; }
-offer fn echo_bytes(v: bytes) -> bytes { return v; }
-offer fn pair(v: i32) -> (i32, bool) {
+offer function num() -> i64 { return 42; }
+offer function half() -> f64 { return 1.5; }
+offer function flag() -> bool { return true; }
+offer function greet() -> str { return "hey"; }
+offer function echo_bytes(v: bytes) -> bytes { return v; }
+offer function pair(v: i32) -> (i32, bool) {
     return when (v > 0) { true -> (v, true), else -> (0, false) };
 }
-offer fn triple() -> (i64, f64, str) { let a: i64 = 1; let b: f64 = 2.5; return (a, b, "three"); }
-offer fn nothing() -> nil { return; }
-offer fn make() -> opaque { let b: ?Box = Box { rows: [] }; return opaque(b); }
-offer fn put(c: opaque) -> u32 {
+offer function triple() -> (i64, f64, str) { let a: i64 = 1; let b: f64 = 2.5; return (a, b, "three"); }
+offer function nothing() -> nil { return; }
+offer function make() -> opaque { let b: ?Box = Box { rows: [] }; return opaque(b); }
+offer function put(c: opaque) -> u32 {
     let b = opaque::downcast<?Box>(c);
     b!!.rows.push(Row { id: 1 });
     return b!!.rows.len() as u32;
@@ -158,11 +158,11 @@ fn typed_wrong_shape_is_a_named_trap() {
 // channel convention is the CALLER's, documented, not the boundary's. ----
 
 const OPT_ERR: &str = r#"
-offer fn find(b: bool) -> (?i64, str) {
+offer function find(b: bool) -> (?i64, str) {
     if (b) { return (7, ""); }
     return (nil, "not found");
 }
-offer fn give_str(b: bool) -> (?str, str) {
+offer function give_str(b: bool) -> (?str, str) {
     if (b) { return ("payload", ""); }
     return (nil, "boom");
 }
@@ -206,7 +206,7 @@ fn a_non_crossable_nullable_still_rejects() {
     // no carve-out: `?Bag` fails exactly as `Bag` does — the nullable's
     // ELEMENT answers the crossing rule (Bag is a struct: a cell type,
     // never a crossing currency)
-    let src = "struct Bag { f: fn(i64) -> i64; }\noffer fn bad() -> (?Bag, str) { return (nil, \"x\"); }\n";
+    let src = "struct Bag { f: function(i64) -> i64; }\noffer function bad() -> (?Bag, str) { return (nil, \"x\"); }\n";
     let out = compile(src, "m");
     assert!(
         out.graph
@@ -225,7 +225,7 @@ fn typed_host_box_roundtrip() {
     // the host boxes a Rust payload, hands it in as `opaque`, reads the
     // SAME box back — the payload never crosses as data
     let src = r#"
-offer fn ident(o: opaque) -> opaque { return o; }
+offer function ident(o: opaque) -> opaque { return o; }
 "#;
     let mut vm = offer_vm(src);
     let boxed = rut_vm::Opaque::alloc(&mut vm, vec!["a".to_string(), "b".to_string()])

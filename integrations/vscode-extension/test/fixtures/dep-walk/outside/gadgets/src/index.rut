@@ -1,0 +1,9 @@
+// gadgets — one public struct + one free function: the completion and
+// auto-import surface the dep-walk host test asserts on
+export struct Widget {
+    id: i32;
+}
+
+export function tag() -> i32 {
+    return 1;
+}

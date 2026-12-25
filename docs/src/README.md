@@ -16,9 +16,9 @@ bytecode VM with **no JIT** — deterministic, fuel-metered, and small
 enough to embed everywhere a wasm binary fits.
 
 ```rut
-use ink::{ Logger };
+import { Logger } from "ink";
 
-fn sieve(limit: i32) -> [i32] {
+function sieve(limit: i32) -> [i32] {
     let marks: [u8] = [0; limit + 1];
     let primes: [i32] = [];
     for (let i = 2; i <= limit; i += 1) {
@@ -34,7 +34,7 @@ fn sieve(limit: i32) -> [i32] {
     return primes;
 }
 
-offer fn main() {
+offer function main() {
     let log = Logger::new("sieve");
     let primes = sieve(100);
     log.info(f"{primes.len()} primes up to 100, last={primes[primes.len() - 1]}");

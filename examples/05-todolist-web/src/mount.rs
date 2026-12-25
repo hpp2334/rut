@@ -23,7 +23,7 @@
 //! program. The `limits()`/compile halves below are shared by both
 //! lanes.
 //!
-//! THE HOST CROSSING: the `web` pkg's rows live in `web/src/mod.rut`
+//! THE HOST CROSSING: the `web` pkg's rows live in `web/src/index.rut`
 //! as an ordinary package (it still rides NO deps row — the
 //! consumer count is unchanged, and the host crossing is not
 //! a mounted dep). BOTH lanes offer it by hand: the embedder
@@ -53,37 +53,37 @@ use rut_driver::{Compiled, Pkg, SessionBuilder};
 // both lanes, the ink precedent.
 
 /// The `web` pkg's source, verbatim — the contract the bodies bind.
-pub const WEB_SRC: &str = include_str!("../web/src/mod.rut");
+pub const WEB_SRC: &str = include_str!("../web/src/index.rut");
 
 // The path-only manifests this example walks declare no url rows, so
 // the offline closed-world depot stays empty; no committed dist mirror
 // rides the tree. The ui package owns no std dependency: `map` and
 // `[T]` are primitives, so no url zip rides the mirror.
 
-// the module trees, verbatim: root + every mounted child — the
-// mirror's whole job is an independent embedder spelling what the
-// manifest's `mod` declarations say (mount_lane pins the two together)
-const UI_ROOT: &str = include_str!("../rut/ui/src/mod.rut");
-const UI_STORE: &str = include_str!("../rut/ui/src/store/mod.rut");
-const UI_WIDGET: &str = include_str!("../rut/ui/src/widget/mod.rut");
-const UI_LOWERING: &str = include_str!("../rut/ui/src/lowering/mod.rut");
-const UI_DIFF: &str = include_str!("../rut/ui/src/diff/mod.rut");
-const UI_COMPONENTS: &str = include_str!("../rut/ui/src/components/mod.rut");
-const BIZ_ROOT: &str = include_str!("../rut/biz/src/mod.rut");
-const BIZ_DOMAIN: &str = include_str!("../rut/biz/src/domain/mod.rut");
-const BIZ_WORLD: &str = include_str!("../rut/biz/src/world/mod.rut");
-const BIZ_APP: &str = include_str!("../rut/biz/src/app/mod.rut");
+// the file sets, verbatim: root + every child file an import edge
+// reaches — the mirror's whole job is an independent embedder spelling
+// what the roots' import edges stage (mount_lane pins the two together)
+const UI_ROOT: &str = include_str!("../rut/ui/src/index.rut");
+const UI_STORE: &str = include_str!("../rut/ui/src/store/index.rut");
+const UI_WIDGET: &str = include_str!("../rut/ui/src/widget/index.rut");
+const UI_LOWERING: &str = include_str!("../rut/ui/src/lowering/index.rut");
+const UI_DIFF: &str = include_str!("../rut/ui/src/diff/index.rut");
+const UI_COMPONENTS: &str = include_str!("../rut/ui/src/components/index.rut");
+const BIZ_ROOT: &str = include_str!("../rut/biz/src/index.rut");
+const BIZ_DOMAIN: &str = include_str!("../rut/biz/src/domain/index.rut");
+const BIZ_WORLD: &str = include_str!("../rut/biz/src/world/index.rut");
+const BIZ_APP: &str = include_str!("../rut/biz/src/app/index.rut");
+const BIZ_ROW: &str = include_str!("../rut/biz/src/row/index.rut");
 
-/// One mounted child module — the mirror's `mod NAME;` edge, spelled
-/// as the loader would mount it (the vis carried faithfully).
-fn child_mod(path: &str, vis: rut_ast::Vis, text: &str) -> (String, rut_compiler::ModuleSource) {
+/// One staged child FILE — the mirror's row for a file an import edge
+/// reaches, spelled as the loader would stage it: the record is the
+/// file's path under the package's `src/` shell.
+fn child_mod(record: &str, text: &str) -> (String, rut_compiler::ModuleSource) {
     (
-        path.to_string(),
+        record.to_string(),
         rut_compiler::ModuleSource {
-            path: path.to_string(),
-            vis,
             text: text.to_string(),
-            file: "mod.rut".to_string(),
+            file: record.to_string(),
         },
     )
 }
@@ -125,8 +125,8 @@ fn ui_manifest() -> rut_driver::Manifest {
 /// app shell crosses `tim_after`. `pub(crate)`: the WASM lane's
 /// `boot_page` (`web_dom.rs`) states the SAME declaration for the
 /// handed-over rows — nameability is declaration-scoped, so an app
-/// pkg composed without its manifest refuses its own `use ui::` /
-/// `use web::` crossings at the link.
+/// pkg composed without its manifest refuses its own `ui` / `web`
+/// crossings at the link.
 pub(crate) fn biz_manifest() -> rut_driver::Manifest {
     declare_web(
         rut_driver::parse_manifest(include_str!("../rut/biz/rut.jsonc"))
@@ -134,17 +134,17 @@ pub(crate) fn biz_manifest() -> rut_driver::Manifest {
     )
 }
 
-/// ui's module tree, offered whole: the root module plus its five
-/// mounted children (all `pub mod` — biz crosses into each). The pkg
+/// ui's file set, offered whole: the root barrel plus its five child
+/// barrels (their surfaces cross — biz imports through each). The pkg
 /// rides its real manifest (`ui_manifest`) — the mirror states the
 /// same declaration the walk reads.
 pub fn ui_pkg() -> Pkg {
     let mods: std::collections::BTreeMap<String, rut_compiler::ModuleSource> = [
-        child_mod("store", rut_ast::Vis::Pub, UI_STORE),
-        child_mod("widget", rut_ast::Vis::Pub, UI_WIDGET),
-        child_mod("lowering", rut_ast::Vis::Pub, UI_LOWERING),
-        child_mod("diff", rut_ast::Vis::Pub, UI_DIFF),
-        child_mod("components", rut_ast::Vis::Pub, UI_COMPONENTS),
+        child_mod("store/index.rut", UI_STORE),
+        child_mod("widget/index.rut", UI_WIDGET),
+        child_mod("lowering/index.rut", UI_LOWERING),
+        child_mod("diff/index.rut", UI_DIFF),
+        child_mod("components/index.rut", UI_COMPONENTS),
     ]
     .into();
     Pkg::builder("ui", UI_ROOT)
@@ -153,18 +153,19 @@ pub fn ui_pkg() -> Pkg {
         .build()
 }
 
-/// biz's module tree, offered whole: the root module (the law header +
-/// the `mod` declarations) plus its three children (`domain`/`world`
-/// pub — the probe's use paths cross — `app` private). This is the
-/// handed-over ABI TREE both the native mirror (mount_lane) and the
-/// wasm lane (loader.js's JSON path→source map) compose. The pkg rides
-/// its real manifest (`biz_manifest`) — the root declares exactly what
-/// its modules `use`.
+/// biz's file set, offered whole: the root barrel plus its four
+/// child files (`domain`/`world` re-exported through the barrel — the
+/// probe's imports cross; `row` is the shared view row; `app` reached
+/// through the barrel's `export * as app from "./app";`). This is the handed-over ABI TREE both the native mirror
+/// (mount_lane) and the wasm lane (loader.js's JSON path→source map)
+/// compose. The pkg rides its real manifest (`biz_manifest`) — the
+/// root imports exactly what its files need.
 pub fn biz_pkg() -> Pkg {
     let mods: std::collections::BTreeMap<String, rut_compiler::ModuleSource> = [
-        child_mod("domain", rut_ast::Vis::Pub, BIZ_DOMAIN),
-        child_mod("world", rut_ast::Vis::Pub, BIZ_WORLD),
-        child_mod("app", rut_ast::Vis::Self_, BIZ_APP),
+        child_mod("domain/index.rut", BIZ_DOMAIN),
+        child_mod("row/index.rut", BIZ_ROW),
+        child_mod("world/index.rut", BIZ_WORLD),
+        child_mod("app/index.rut", BIZ_APP),
     ]
     .into();
     Pkg::builder("app", BIZ_ROOT)

@@ -74,8 +74,8 @@ pub enum Msg {
     /// spurious no-op). Posted by the clock capability's stored wake
     /// onto the loop's own inbox; no bridge ever sends it.
     Wake,
-    /// the injected READ-ONLY host environment (the dep walk's and
-    /// the mod-name slot's disk probe's capability — `crate::env`).
+    /// the injected READ-ONLY host environment (the dep walk's
+    /// capability — `crate::env`).
     /// Carried as the [`env::Io`] trait
     /// object: the wasm face wraps its `JsEnv` in the `Rc` at
     /// `set_env`, native callers hand over their own `Io` — one
@@ -175,6 +175,10 @@ pub enum Cmd {
         /// the package name the host knows (the owning manifest's);
         /// `None` for a file no manifest owns (the uri-shape fallback)
         pkg: Option<String>,
+        /// the RECORD the scan pushes — the file's path relative to
+        /// the owning project's `src/` shell (`index.rut`, `a/b.rut`);
+        /// `None` for a file the host cannot place
+        file: Option<String>,
         tx: Tx,
     },
     ParseManifest {
@@ -204,13 +208,6 @@ pub enum Cmd {
     /// reply channel, no push lane (D2).
     WalkDeps {
         roots: Vec<String>,
-        tx: Tx,
-    },
-    IndexModAt {
-        uri: String,
-        pkg: String,
-        mod_path: String,
-        src: String,
         tx: Tx,
     },
 }
@@ -406,8 +403,7 @@ fn dispatch(l: &mut Loop, cmd: Cmd) {
         } => {
             // the doc-sync entry: the CURRENT text syncs FIRST (see the
             // bridge's doc — the analyze lane debounces, completion
-            // fires on the keystroke); the mod-name slot's disk probe
-            // reads the session's stored env
+            // fires on the keystroke)
             reply(tx, l.session.complete(&uri, &src, line, ch))
         }
         Cmd::Definition { uri, line, ch, tx } => reply(tx, l.session.definition(&uri, line, ch)),
@@ -455,12 +451,19 @@ fn dispatch(l: &mut Loop, cmd: Cmd) {
             new_name,
             tx,
         } => reply(tx, l.session.rename(&uri, &src, line, ch, &new_name)),
-        Cmd::IndexFile { uri, src, pkg, tx } => {
+        Cmd::IndexFile {
+            uri,
+            src,
+            pkg,
+            file,
+            tx,
+        } => {
             // the wire's String moves into the parse — a fresh read,
             // zero copies end to end. The file rides the workspace
-            // stamp (the scan's shape) carrying the package name when
-            // the host knows it; an open file keeps its buffer
-            l.session.index_file(&uri, src, pkg);
+            // stamp (the scan's shape) carrying the package name and
+            // the pushed record when the host knows them; an open
+            // file keeps its buffer
+            l.session.index_file(&uri, src, pkg, file);
             done(tx);
         }
         Cmd::ParseManifest { text, tx } => match l.session.parse_manifest(&text) {
@@ -503,22 +506,6 @@ fn dispatch(l: &mut Loop, cmd: Cmd) {
                 Ok(w) => reply(tx, w),
                 Err(e) => reply(tx, e),
             }
-        }
-        Cmd::IndexModAt {
-            uri,
-            pkg,
-            mod_path,
-            src,
-            tx,
-        } => {
-            // the host's scan-index lane — the wire's String moves into
-            // the parse (the returned decls are the walk's next hop)
-            reply(
-                tx,
-                wire::ModDecls {
-                    decls: l.session.index_mod_at(&uri, &pkg, &mod_path, src),
-                },
-            )
         }
     }
 }

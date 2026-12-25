@@ -11,7 +11,7 @@ use rut_ast::{ExprRef, ItemRef, Linkage, StmtRef};
 
 #[test]
 fn struct_parses() {
-    let src = "struct Point {\n    pub x: i32;\n    pub y: i32;\n}\n";
+    let src = "struct Point {\n    public x: i32;\n    public y: i32;\n}\n";
     let (doc, diags) = parse(src);
     assert!(diags.is_empty(), "{diags:?}");
     let ast = doc.ast();
@@ -27,7 +27,7 @@ fn struct_parses() {
 #[test]
 fn class_is_an_ordinary_identifier() {
     // a fn and a binding may spell `class`
-    let (_, diags) = parse("fn class() -> nil { let class = 1; let x = class; }");
+    let (_, diags) = parse("function class() -> nil { let class = 1; let x = class; }");
     assert!(diags.is_empty(), "`class` names a fn/binding: {diags:?}");
 
     // at module scope the dispatcher draws the ordinary error
@@ -42,8 +42,8 @@ fn class_is_an_ordinary_identifier() {
 
 #[test]
 fn record_literal_is_expr_ref_record() {
-    let src = "struct Point {\n    pub x: i32;\n    pub y: i32;\n}\n\
-               fn f() -> Point { let p = Point { x: 1, y: 2 }; p }";
+    let src = "struct Point {\n    public x: i32;\n    public y: i32;\n}\n\
+               function f() -> Point { let p = Point { x: 1, y: 2 }; p }";
     let (doc, diags) = parse(src);
     assert!(diags.is_empty(), "{diags:?}");
     let ast = doc.ast();
@@ -56,7 +56,7 @@ fn record_literal_is_expr_ref_record() {
 
 #[test]
 fn self_literal_is_a_record() {
-    let src = "struct P {\n    pub x: i32;\n    fn mk(x: i32) -> Self { let p = Self { x: x }; return p; }\n}\n";
+    let src = "struct P {\n    public x: i32;\n    function mk(x: i32) -> Self { let p = Self { x: x }; return p; }\n}\n";
     let (doc, diags) = parse(src);
     assert!(diags.is_empty(), "{diags:?}");
     let ast = doc.ast();
@@ -79,7 +79,7 @@ fn intrinsic_struct_is_a_linked_struct_node() {
     // the intrinsic linkage rides the modifier chain the same way — one
     // node per kind; it carries no fields and keeps the spelled vis
     let (doc, diags) =
-        parse("pub intrinsic struct Future<T> {\n    pub fn poll(self) -> bool;\n}\n");
+        parse("export intrinsic struct Future<T> {\n    public function poll(self) -> bool;\n}\n");
     assert!(diags.is_empty(), "{diags:?}");
     let ast = doc.ast();
     let ItemRef::Struct(h) = ast.root().items(ast)[0] else {

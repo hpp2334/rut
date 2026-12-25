@@ -125,8 +125,9 @@ export function toCompletionItem(c: LspCompletionItem): vscode.CompletionItem {
         item.documentation = new vscode.MarkdownString(c.documentation.value);
     }
     // the auto-import tier: sorts after the locals, and accepting the
-    // item inserts `use mod::Name;` as a fresh line (the engine computed
-    // both over the normalized source — the extension only maps them)
+    // item inserts `import { Name } from "@/list";` as a fresh line (the
+    // engine computed both over the normalized source — the extension
+    // only maps them)
     if (c.sortText) {
         item.sortText = c.sortText;
     }
@@ -139,7 +140,7 @@ export function toCompletionItem(c: LspCompletionItem): vscode.CompletionItem {
 }
 
 // the quick fix: the wasm core spells the whole action (the title IS
-// the use line the action writes; the edit arrives keyed at the
+// the import line the action writes; the edit arrives keyed at the
 // asking uri — the request's own spelling). The mapping retargets the
 // edits onto the asking document — nothing derived, everything moved.
 export function toCodeAction(a: LspCodeAction, docUri: vscode.Uri): vscode.CodeAction {

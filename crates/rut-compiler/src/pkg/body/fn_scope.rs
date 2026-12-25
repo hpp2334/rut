@@ -246,7 +246,7 @@ impl<'a, 'b, 'r> FnCompiler<'a, 'b, 'r> {
     /// shared-slot storage — the register re-binds to a hidden
     /// one-field cell holding the handle (`MakeRecord` with the init),
     /// and every later read/write routes through `read_local`/`write_local`.
-    /// Primitives, `nil`, and `fn` values never promote: their capture
+    /// Primitives, `nil`, and `function` values never promote: their capture
     /// is an immediate-slot copy, now as policy.
     #[allow(clippy::too_many_arguments)] // the arity IS the pass's shape — plumbing, not an API to nest
     pub(crate) fn bind_local(

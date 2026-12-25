@@ -1,0 +1,24 @@
+// re/src/index.rut — the re-entrancy + borrow-guard rows: a widget box, its boost op, the borrow probes, and the
+// spin/grind drivers.
+
+export host function widget_new() -> opaque;
+
+export host function boost(x: i64) -> i64;
+
+/// borrow probes over the widget box (guards)
+export host function borrow_try(w: opaque) -> i64;
+export host function borrow_read(w: opaque) -> i64;
+export host function borrow_conflict(w: opaque) -> i64;
+
+export host function host_boom(x: i64) -> i64;
+export host function grind(x: i64) -> i64;
+export host function count_spin(x: i64) -> i64;
+
+// the frame pins: the trace hop (the crossing a capture walks over), the
+// reflect-dispatch hop (a dispatched body recalls the host), the leak
+// probe (the host catches a nested trap), and the mid-crossing resume
+// refusal.
+export host function trace_hop() -> str;
+export host function hop_host(n: i64) -> i64;
+export host function catch_boom() -> i64;
+export host function resume_probe() -> i64;

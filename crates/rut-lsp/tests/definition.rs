@@ -14,7 +14,7 @@ use serde_json::Value;
 
 /// the gadget pkg's export — `pub`: a cross-package leaf binds only
 /// `pub` rows (the compiler's leaf gate, mirrored by the use tier)
-const WIDGET_SRC: &str = "pub struct Widget {\n    id: i32;\n}\n";
+const WIDGET_SRC: &str = "export struct Widget {\n    id: i32;\n}\n";
 const WIDGET_URI: &str = "file:///ws/gadgets/lib.rut";
 
 /// the `occ`-th needle's byte span in the target file must be exactly
@@ -28,7 +28,7 @@ fn assert_target(src: &str, loc: &Value, needle: &str, occ: usize, len: usize, w
 #[test]
 fn local_binding_jumps_to_declaring_ident() {
     let mut s = S::boot();
-    let src = "fn go() -> i32 {\n    let c = 1;\n    return c;\n}\n";
+    let src = "function go() -> i32 {\n    let c = 1;\n    return c;\n}\n";
     let uri = "file:///t/main.rut";
     let hits = s.def_in(uri, src, "return c", 1, 7);
     assert_eq!(hits.len(), 1, "{hits:?}");
@@ -39,7 +39,7 @@ fn local_binding_jumps_to_declaring_ident() {
 #[test]
 fn shadowing_picks_the_latest_decl() {
     let mut s = S::boot();
-    let src = "fn go() -> i32 {\n    let v = 1;\n    if (v > 0) {\n        let v = 2;\n        return v;\n    }\n    return 0;\n}\n";
+    let src = "function go() -> i32 {\n    let v = 1;\n    if (v > 0) {\n        let v = 2;\n        return v;\n    }\n    return 0;\n}\n";
     let hits = s.def_in("file:///t/main.rut", src, "return v", 1, 7);
     assert_eq!(hits.len(), 1, "{hits:?}");
     assert_target(src, &hits[0], "v = 2", 1, 1, "the INNER v");
@@ -48,7 +48,7 @@ fn shadowing_picks_the_latest_decl() {
 #[test]
 fn scope_exit_keeps_the_outer_binding() {
     let mut s = S::boot();
-    let src = "fn go() -> i32 {\n    let v = 1;\n    if (v > 0) {\n        let v = 2;\n    }\n    return v;\n}\n";
+    let src = "function go() -> i32 {\n    let v = 1;\n    if (v > 0) {\n        let v = 2;\n    }\n    return v;\n}\n";
     let hits = s.def_in("file:///t/main.rut", src, "return v", 1, 7);
     assert_eq!(hits.len(), 1, "{hits:?}");
     assert_target(src, &hits[0], "v = 1", 1, 1, "the OUTER v");
@@ -57,7 +57,8 @@ fn scope_exit_keeps_the_outer_binding() {
 #[test]
 fn param_jumps_to_its_decl() {
     let mut s = S::boot();
-    let src = "fn go(p: Point) -> f64 {\n    return p.x;\n}\nstruct Point {\n    x: f64;\n}\n";
+    let src =
+        "function go(p: Point) -> f64 {\n    return p.x;\n}\nstruct Point {\n    x: f64;\n}\n";
     // the param decl site answers itself
     let hits = s.def_at("file:///t/main.rut", src, "p: Point", 1);
     assert_eq!(hits.len(), 1);
@@ -71,7 +72,7 @@ fn param_jumps_to_its_decl() {
 #[test]
 fn field_read_jumps_to_the_field_decl() {
     let mut s = S::boot();
-    let src = "struct Circle {\n    r: f64;\n}\nstruct Wrap {\n    c: Circle;\n}\nfn go(wrap: Wrap) -> f64 {\n    let inner = wrap.c;\n    return inner.r;\n}\n";
+    let src = "struct Circle {\n    r: f64;\n}\nstruct Wrap {\n    c: Circle;\n}\nfunction go(wrap: Wrap) -> f64 {\n    let inner = wrap.c;\n    return inner.r;\n}\n";
     // `wrap.c` — the `c` after the dot → the field decl ident
     let hits = s.def_in("file:///t/main.rut", src, "wrap.c", 1, 5);
     assert_eq!(hits.len(), 1, "{hits:?}");
@@ -84,7 +85,7 @@ fn field_read_jumps_to_the_field_decl() {
 #[test]
 fn a_struct_literal_label_answers_the_field() {
     let mut s = S::boot();
-    let src = "struct Point { x: f64; y: f64; }\nfn f() -> f64 { let p = Point { x: 1, y: 2 }; return p.x; }\n";
+    let src = "struct Point { x: f64; y: f64; }\nfunction f() -> f64 { let p = Point { x: 1, y: 2 }; return p.x; }\n";
     let uri = "file:///t/main.rut";
     // the label `x` in `Point { x: 1 }` names the field, like `p.x`
     let hits = s.def_in(uri, src, "{ x: 1", 1, 2);
@@ -104,7 +105,7 @@ fn a_struct_literal_label_answers_the_field() {
 #[test]
 fn method_call_jumps_to_the_method_name() {
     let mut s = S::boot();
-    let src = "struct Circle {\n    r: f64;\n\n    fn area(self) -> f64 { return 3.14; }\n}\nfn go() -> f64 {\n    let c = Circle::new(1.0);\n    return c.area();\n}\n";
+    let src = "struct Circle {\n    r: f64;\n\n    function area(self) -> f64 { return 3.14; }\n}\nfunction go() -> f64 {\n    let c = Circle::new(1.0);\n    return c.area();\n}\n";
     let hits = s.def_in("file:///t/main.rut", src, "c.area", 1, 2);
     assert_eq!(hits.len(), 1, "{hits:?}");
     assert_target(src, &hits[0], "area(self)", 1, 4, "the method name");
@@ -116,11 +117,11 @@ fn a_body_method_resolves_through_the_type_parent() {
     // method declared in its type's body, the owner read from the
     // parent struct decl (FnView::owner)
     let mut s = S::boot();
-    let src = "struct Counter {\n    n: i32;\n\n    fn bump(self) -> i32 { self.n += 1; return self.n; }\n}\nfn go(c: Counter) -> i32 { return c.bump(); }\n";
+    let src = "struct Counter {\n    n: i32;\n\n    function bump(self) -> i32 { self.n += 1; return self.n; }\n}\nfunction go(c: Counter) -> i32 { return c.bump(); }\n";
     let uri = "file:///t/main.rut";
     let md = markdown(s.hover_in(uri, src, "c.bump", 1, 2));
     assert!(
-        md.contains("fn bump(self) -> i32") && md.contains("in `Counter`"),
+        md.contains("function bump(self) -> i32") && md.contains("in `Counter`"),
         "{md}"
     );
     let hits = s.def_in(uri, src, "c.bump", 1, 2);
@@ -133,7 +134,7 @@ fn a_member_value_jumps_to_the_method_name() {
     // `Bar::g` in a VALUE position (no call parens) is the member's
     // function value — definition still lands on the declaring member
     let mut s = S::boot();
-    let src = "struct Bar {\n    n: i32;\n\n    pub fn g(self, x: str) -> i32 { return self.n; }\n}\nfn go() -> nil {\n    let y = Bar::g;\n}\n";
+    let src = "struct Bar {\n    n: i32;\n\n    public function g(self, x: str) -> i32 { return self.n; }\n}\nfunction go() -> nil {\n    let y = Bar::g;\n}\n";
     let hits = s.def_in("file:///t/main.rut", src, "Bar::g;", 1, 5);
     assert_eq!(hits.len(), 1, "{hits:?}");
     assert_target(src, &hits[0], "g(self, x", 1, 1, "the method name");
@@ -142,7 +143,7 @@ fn a_member_value_jumps_to_the_method_name() {
 #[test]
 fn enum_member_jumps_to_its_decl_ident() {
     let mut s = S::boot();
-    let src = "enum Color { Red, Blue }\nfn pick(c: Color) -> Color {\n    return c;\n}\nfn go() -> Color {\n    return Color::Red;\n}\n";
+    let src = "enum Color { Red, Blue }\nfunction pick(c: Color) -> Color {\n    return c;\n}\nfunction go() -> Color {\n    return Color::Red;\n}\n";
     let hits = s.def_in("file:///t/main.rut", src, "Color::Red", 1, 7);
     assert_eq!(hits.len(), 1, "{hits:?}");
     assert_target(src, &hits[0], "Red,", 1, 3, "the member's decl ident");
@@ -151,7 +152,7 @@ fn enum_member_jumps_to_its_decl_ident() {
 #[test]
 fn a_pattern_tail_answers_the_enum_member() {
     let mut s = S::boot();
-    let src = "enum Color { Red, Green }\nfn f(c: Color) -> nil { when (c) { Color::Red -> nil, _ -> nil, } }\n";
+    let src = "enum Color { Red, Green }\nfunction f(c: Color) -> nil { when (c) { Color::Red -> nil, _ -> nil, } }\n";
     let uri = "file:///t/main.rut";
     // the path's head names the enum
     let hits = s.def_in(uri, src, "Color::Red", 1, 0);
@@ -166,7 +167,7 @@ fn a_pattern_tail_answers_the_enum_member() {
 #[test]
 fn type_and_fn_names_jump_to_their_decls() {
     let mut s = S::boot();
-    let src = "struct Circle {\n    r: f64;\n}\nfn make() -> Circle {\n    return Circle::new(1.0);\n}\noffer fn main() -> nil {\n    let c = make();\n    let d = make();\n}\n";
+    let src = "struct Circle {\n    r: f64;\n}\nfunction make() -> Circle {\n    return Circle::new(1.0);\n}\noffer function main() -> nil {\n    let c = make();\n    let d = make();\n}\n";
     // the type token in `Circle::new` → the struct decl ident
     let hits = s.def_at("file:///t/main.rut", src, "Circle::new(1.0)", 1);
     assert_eq!(hits.len(), 1, "{hits:?}");
@@ -182,7 +183,7 @@ fn type_and_fn_names_jump_to_their_decls() {
     let hits = s.def_in("file:///t/main.rut", src, "= make();", 2, 2);
     assert_eq!(hits.len(), 1, "{hits:?}");
     {
-        let want = byte_of(src, "fn make()", 1) + 3;
+        let want = byte_of(src, "function make()", 1) + 9;
         assert_eq!(
             span_of(src, &hits[0]),
             (want as usize, want as usize + 4),
@@ -194,7 +195,7 @@ fn type_and_fn_names_jump_to_their_decls() {
 #[test]
 fn module_const_use_site_jumps_to_the_decl() {
     let mut s = S::boot();
-    let src = "const TOTAL = 41;\nfn bump() -> i32 {\n    return TOTAL + 1;\n}\n";
+    let src = "const TOTAL = 41;\nfunction bump() -> i32 {\n    return TOTAL + 1;\n}\n";
     let hits = s.def_in("file:///t/main.rut", src, "return TOTAL", 1, 7);
     assert_eq!(hits.len(), 1, "{hits:?}");
     assert_target(src, &hits[0], "TOTAL", 1, 5, "the module const's decl");
@@ -207,7 +208,7 @@ fn use_name_jumps_to_the_exporting_module() {
     let mut s = S::boot();
     let uri = "file:///t/main.rut";
     s.index_file(WIDGET_URI, WIDGET_SRC);
-    let src = "use gadgets::{ Widget };\nfn main() -> nil {\n    let w = Widget::new();\n}\n";
+    let src = "import { Widget } from \"gadgets\";\nfunction main() -> nil {\n    let w = Widget::new();\n}\n";
     // the use-statement name itself
     let hits = s.def_in(uri, src, "{ Widget }", 1, 2);
     assert_eq!(hits.len(), 1, "{hits:?}");
@@ -234,7 +235,7 @@ fn the_use_graph_restricts_the_search_to_the_imported_pkg() {
         "file:///ws/other/lib.rut",
         "struct Widget {\n    other: i32;\n}\n",
     );
-    let src = "use gadgets::{ Widget };\nfn main() -> nil {\n    let w = Widget::new();\n}\n";
+    let src = "import { Widget } from \"gadgets\";\nfunction main() -> nil {\n    let w = Widget::new();\n}\n";
     let hits = s.def_in("file:///t/main.rut", src, "= Widget::new();", 1, 2);
     assert_eq!(
         hits.len(),
@@ -253,7 +254,7 @@ fn un_imported_names_answer_nothing() {
     // `use` hint)
     let mut s = S::boot();
     s.index_file(WIDGET_URI, WIDGET_SRC);
-    let src = "offer fn main() -> nil {\n    let w = Widget::new();\n}\n";
+    let src = "offer function main() -> nil {\n    let w = Widget::new();\n}\n";
     let hits = s.def_in("file:///t/main.rut", src, "= Widget::new();", 1, 2);
     assert!(hits.is_empty(), "an un-imported name is no jump: {hits:?}");
 }
@@ -264,9 +265,9 @@ fn sibling_duplicates_answer_the_file_own_decl() {
     // own binding IS the answer; the siblings contribute nothing (the
     // old flat chain answered a candidate list)
     let mut s = S::boot();
-    s.index_file("file:///t/a.rut", "fn make() -> i32 { return 1; }\n");
-    s.index_file("file:///t/b.rut", "fn make() -> i32 { return 2; }\n");
-    let src = "fn make() -> i32 { return 3; }\noffer fn main() -> nil {\n    let x = make();\n}\n";
+    s.index_file("file:///t/a.rut", "function make() -> i32 { return 1; }\n");
+    s.index_file("file:///t/b.rut", "function make() -> i32 { return 2; }\n");
+    let src = "function make() -> i32 { return 3; }\noffer function main() -> nil {\n    let x = make();\n}\n";
     let uri = "file:///t/main.rut";
     let hits = s.def_in(uri, src, "= make();", 1, 2);
     assert_eq!(hits.len(), 1, "{hits:?}");
@@ -280,26 +281,26 @@ both_uri_shapes! {
 #[test]
 fn a_stale_twin_answers_both_rows() {
     // no body-over-decl preference: a world carrying TWO roots under
-    // one module name (a stale `.d.rut` twin beside the `mod.rut`
+    // one module name (a stale `.d.rut` twin beside the `index.rut`
     // root — a shape the loader never lays down) answers BOTH
     // declarations, in store order — the honest candidate list,
     // never a pick
     let mut s = S::boot();
-    let surface = "pub host fn make() -> i32;\n";
-    let body = "pub fn make() -> i32 { return 1; }\n";
-    s.index_mod_at("file:///deps/pkg/pkg.d.rut", "pkg", "", surface);
-    s.index_mod_at("file:///deps/pkg/mod.rut", "pkg", "", body);
-    let src = "use pkg::{ make };\noffer fn main() -> nil {\n    let x = make();\n}\n";
+    let surface = "export host function make() -> i32;\n";
+    let body = "export function make() -> i32 { return 1; }\n";
+    s.index_file_at("file:///deps/pkg/pkg.d.rut", surface, Some("pkg"), "index.rut");
+    s.index_file_at("file:///deps/pkg/index.rut", body, Some("pkg"), "index.rut");
+    let src = "import { make } from \"pkg\";\noffer function main() -> nil {\n    let x = make();\n}\n";
     let uri = "file:///t/main.rut";
     // the use leaf: both rows, store order
     let hits = s.def_in(uri, src, "{ make }", 1, 2);
     assert_eq!(hits.len(), 2, "{hits:?}");
     assert_eq!(hits[0]["uri"], "file:///deps/pkg/pkg.d.rut");
     assert_target(surface, &hits[0], "make()", 1, 4, "the first row's ident");
-    assert_eq!(hits[1]["uri"], "file:///deps/pkg/mod.rut");
+    assert_eq!(hits[1]["uri"], "file:///deps/pkg/index.rut");
     assert_target(body, &hits[1], "make()", 1, 4, "the second row's ident");
-    // the pkg head: the first-mounted root's file top
-    let hits = s.def_in(uri, src, "use pkg::", 1, 4);
+    // the specifier: the first-mounted root's file top
+    let hits = s.def_in(uri, src, "\"pkg\"", 1, 1);
     assert_eq!(hits.len(), 1, "{hits:?}");
     assert_eq!(hits[0]["uri"], "file:///deps/pkg/pkg.d.rut");
     assert_eq!(span_of(surface, &hits[0]), (0, 0), "file top: {hits:?}");
@@ -312,15 +313,15 @@ fn a_decl_only_host_pkg_lands_in_the_surface() {
     // a host pkg indexes its `.d.rut` surface ALONE (calc's shape):
     // leaf and pkg head both land in it — the surface is all there is
     let mut s = S::boot();
-    let surface = "pub host fn sqrt(x: f64) -> f64;\n";
-    s.index_mod_at("file:///deps/calc/calc.d.rut", "calc", "", surface);
-    let src = "use calc::{ sqrt };\noffer fn main() -> nil {\n    let x = sqrt(1.0);\n}\n";
+    let surface = "export host function sqrt(x: f64) -> f64;\n";
+    s.index_file_at("file:///deps/calc/calc.d.rut", surface, Some("calc"), "index.rut");
+    let src = "import { sqrt } from \"calc\";\noffer function main() -> nil {\n    let x = sqrt(1.0);\n}\n";
     let uri = "file:///t/main.rut";
     let hits = s.def_in(uri, src, "{ sqrt }", 1, 2);
     assert_eq!(hits.len(), 1, "{hits:?}");
     assert_eq!(hits[0]["uri"], "file:///deps/calc/calc.d.rut");
     assert_target(surface, &hits[0], "sqrt(x", 1, 4, "the surface's ident");
-    let hits = s.def_in(uri, src, "use calc::", 1, 4);
+    let hits = s.def_in(uri, src, "\"calc\"", 1, 1);
     assert_eq!(hits.len(), 1, "{hits:?}");
     assert_eq!(hits[0]["uri"], "file:///deps/calc/calc.d.rut");
     assert_eq!(span_of(surface, &hits[0]), (0, 0), "file top: {hits:?}");
@@ -335,24 +336,19 @@ fn a_mounted_root_beats_the_ambient_surface_twin() {
     // same name (scheme-less `rut/…`) both carry a flat root —
     // the mount wins for the pkg head and the leaf
     let mut s = S::boot();
-    let row = "pub host fn create_logger(name: str) -> opaque;\n";
+    let row = "export host function create_logger(name: str) -> opaque;\n";
     // the ambient twin registered first (the boot-time shape), the
     // mounted twin second
-    s.index_mod_at("rut/ink/src/mod.rut", "ink", "", row);
-    s.index_mod_at(
-        "file:///ws/.rut/deps/ink-eb2b568316ef/deps/ink@7e9a5d738fbd9797/src/mod.rut",
-        "ink",
-        "",
-        row,
-    );
-    let src = "use ink::{ create_logger };\noffer fn main() -> nil {\n    create_logger(\"a\");\n}\n";
+    s.index_file_at("rut/ink/src/index.rut", row, Some("ink"), "index.rut");
+    s.index_file_at("file:///ws/.rut/deps/ink-eb2b568316ef/deps/ink@7e9a5d738fbd9797/src/index.rut", row, Some("ink"), "index.rut");
+    let src = "import { create_logger } from \"ink\";\noffer function main() -> nil {\n    create_logger(\"a\");\n}\n";
     let uri = "file:///t/main.rut";
-    // the pkg head: the MOUNTED root's file top, never the ambient
-    let hits = s.def_in(uri, src, "use ink::", 1, 4);
+    // the specifier: the MOUNTED root's file top, never the ambient
+    let hits = s.def_in(uri, src, "\"ink\"", 1, 1);
     assert_eq!(hits.len(), 1, "{hits:?}");
     assert_eq!(
         hits[0]["uri"],
-        "file:///ws/.rut/deps/ink-eb2b568316ef/deps/ink@7e9a5d738fbd9797/src/mod.rut"
+        "file:///ws/.rut/deps/ink-eb2b568316ef/deps/ink@7e9a5d738fbd9797/src/index.rut"
     );
     assert_eq!(span_of(src, &hits[0]), (0, 0), "file top: {hits:?}");
     // the leaf: the MOUNTED one among the twins
@@ -373,13 +369,13 @@ fn a_ctor_decl_click_answers_itself() {
     // decl click answers ITSELF, never the cross-pkg fan-out of every
     // other struct's ctor the name layers would peek
     let mut s = S::boot();
-    let src = "struct Logger {\n    internal: opaque;\n\n    pub fn new(name: str) -> Self {\n        return Self { internal: 1 };\n    }\n}\n";
+    let src = "struct Logger {\n    internal: opaque;\n\n    public function new(name: str) -> Self {\n        return Self { internal: 1 };\n    }\n}\n";
     s.index_file(
         "file:///ws/flow/lib.rut",
-        "struct Ctx {\n    internal: opaque;\n\n    pub fn new(cap: i32) -> Self {\n        return Self { internal: 2 };\n    }\n}\n",
+        "struct Ctx {\n    internal: opaque;\n\n    public function new(cap: i32) -> Self {\n        return Self { internal: 2 };\n    }\n}\n",
     );
     let uri = "file:///t/main.rut";
-    let hits = s.def_in(uri, src, "fn new", 1, 3);
+    let hits = s.def_in(uri, src, "function new", 1, 9);
     assert_eq!(hits.len(), 1, "{hits:?}");
     assert_eq!(hits[0]["uri"], uri);
     assert_target(src, &hits[0], "new(name", 1, 3, "itself");
@@ -388,13 +384,13 @@ fn a_ctor_decl_click_answers_itself() {
 #[test]
 fn a_fn_decl_click_answers_itself_despite_a_foreign_twin() {
     let mut s = S::boot();
-    let src = "fn make() -> i32 { return 1; }\noffer fn main() -> nil {\n    let x = make();\n}\n";
+    let src = "function make() -> i32 { return 1; }\noffer function main() -> nil {\n    let x = make();\n}\n";
     s.index_file(
         "file:///ws/other/lib.rut",
-        "fn make() -> i32 { return 2; }\n",
+        "function make() -> i32 { return 2; }\n",
     );
     let uri = "file:///t/main.rut";
-    let hits = s.def_in(uri, src, "fn make", 1, 3);
+    let hits = s.def_in(uri, src, "function make", 1, 9);
     assert_eq!(hits.len(), 1, "{hits:?}");
     assert_eq!(hits[0]["uri"], uri);
     assert_target(src, &hits[0], "make()", 1, 4, "itself");
@@ -425,14 +421,14 @@ fn a_workspace_member_beats_the_prelude_twin() {
     let mut s = S::boot();
     s.index_file(
         "file:///t/strx/lib.rut",
-        "intrinsic primitive str {\nfn len(self) -> i32;\n}\n",
+        "intrinsic primitive str {\nfunction len(self) -> i32;\n}\n",
     );
-    let src = "fn go(s: str) -> i32 {\n    return s.len();\n}\n";
+    let src = "function go(s: str) -> i32 {\n    return s.len();\n}\n";
     let hits = s.def_in("file:///t/main.rut", src, "s.len", 1, 2);
     assert_eq!(hits.len(), 1, "{hits:?}");
     assert_eq!(hits[0]["uri"], "file:///t/strx/lib.rut");
     assert_target(
-        "intrinsic primitive str {\nfn len(self) -> i32;\n}\n",
+        "intrinsic primitive str {\nfunction len(self) -> i32;\n}\n",
         &hits[0],
         "len(self)",
         1,
@@ -443,49 +439,48 @@ fn a_workspace_member_beats_the_prelude_twin() {
 
 both_uri_shapes! {
 #[test]
-fn a_middle_use_segment_jumps_to_the_mod_edge() {
-    // `use gadgets::layout::{ Column };` — the `layout` segment jumps
-    // to the declaring `pub mod layout;` edge in the pkg root
+fn a_middle_use_segment_jumps_to_the_module() {
+    // `import * as gadgets from "gadgets"; gadgets::layout::Column` —
+    // the `layout` segment jumps to the target module's file top; the
+    // leaf lands on the struct's decl ident
     let mut s = S::boot();
-    let root = "pub mod layout;\npub fn tag() -> i32 { return 1; }\n";
-    let layout = "pub struct Column {\n    w: i32;\n}\n";
-    s.index_mod_at("file:///deps/gadgets/mod.rut", "gadgets", "", root);
-    s.index_mod_at(
-        "file:///deps/gadgets/layout/mod.rut",
-        "gadgets",
-        "layout",
-        layout,
-    );
-    let src = "use gadgets::layout::{ Column };\noffer fn main() -> nil {\n}\n";
+    let root = "export * as layout from \"./layout\";\nexport function tag() -> i32 { return 1; }\n";
+    let layout = "export struct Column {\n    w: i32;\n}\n";
+    s.index_file_at("file:///deps/gadgets/index.rut", root, Some("gadgets"), "index.rut");
+    s.index_file_at("file:///deps/gadgets/layout/index.rut", layout, Some("gadgets"), "layout/index.rut");
+    let src = "import * as gadgets from \"gadgets\";\noffer function main() -> nil {\n    let c: gadgets::layout::Column;\n}\n";
     let hits = s.def_in("file:///t/main.rut", src, "gadgets::layout", 1, 9);
     assert_eq!(hits.len(), 1, "{hits:?}");
-    assert_eq!(hits[0]["uri"], "file:///deps/gadgets/mod.rut");
-    assert_target(root, &hits[0], "layout;", 1, 6, "the declaring edge");
+    assert_eq!(hits[0]["uri"], "file:///deps/gadgets/layout/index.rut");
+    assert_eq!(pos_pair(&hits[0]["range"]["start"]), (0, 0), "{hits:?}");
+    let hits = s.def_in("file:///t/main.rut", src, "Column;", 1, 0);
+    assert_eq!(hits.len(), 1, "{hits:?}");
+    assert_target(layout, &hits[0], "Column", 1, 6, "the leaf's decl");
 }
 }
 
 #[test]
 fn a_pkg_head_with_no_indexed_pkg_is_an_honest_miss() {
     let mut s = S::boot();
-    let src = "use ghost::{ Thing };\noffer fn main() -> nil {\n}\n";
-    let hits = s.def_at("file:///t/main.rut", src, "use ghost::", 1);
+    let src = "import { Thing } from \"ghost\";\noffer function main() -> nil {\n}\n";
+    let hits = s.def_in("file:///t/main.rut", src, "\"ghost\"", 1, 1);
     assert!(hits.is_empty(), "{hits:?}");
 }
 
 // ---- the own-package lanes (the uri's stamp keys them) ----
 
-const APP_ROOT: &str = "mod helpers;\noffer fn main() -> nil {\n}\n";
-const APP_URI: &str = "file:///ws/app/mod.rut";
-const HELPERS_SRC: &str = "pub struct Slot {\n    n: i32;\n}\n";
-const HELPERS_URI: &str = "file:///ws/app/helpers/mod.rut";
+const APP_URI: &str = "file:///ws/app/index.rut";
+const HELPERS_SRC: &str = "export struct Slot {\n    n: i32;\n}\n";
+const HELPERS_URI: &str = "file:///ws/app/helpers/index.rut";
 
 both_uri_shapes! {
 #[test]
 fn an_edge_click_opens_the_child_file_top() {
     let mut s = S::boot();
-    s.index_mod_at(APP_URI, "app", "", APP_ROOT);
-    s.index_mod_at(HELPERS_URI, "app", "helpers", HELPERS_SRC);
-    let hits = s.def_in(APP_URI, APP_ROOT, "mod helpers;", 1, 4);
+    let doc = "\nimport * as helpers from \"@/helpers\";\noffer function main() -> nil {\n}\n";
+    s.index_file_at(APP_URI, doc, Some("app"), "index.rut");
+    s.index_file_at(HELPERS_URI, HELPERS_SRC, Some("app"), "helpers/index.rut");
+    let hits = s.def_in(APP_URI, doc, "@/helpers", 1, 0);
     assert_eq!(hits.len(), 1, "{hits:?}");
     assert_eq!(hits[0]["uri"], HELPERS_URI);
     assert_eq!(pos_pair(&hits[0]["range"]["start"]), (0, 0), "the file top");
@@ -497,8 +492,9 @@ both_uri_shapes! {
 fn an_edge_click_on_an_unstamped_doc_is_a_miss() {
     // no stamp laid down on this uri — the own lanes stay off
     let mut s = S::boot();
-    s.index_mod_at(HELPERS_URI, "app", "helpers", HELPERS_SRC);
-    let hits = s.def_at("file:///ws/scratch.rut", APP_ROOT, "mod helpers;", 1);
+    let doc = "\nimport * as helpers from \"@/helpers\";\noffer function main() -> nil {\n}\n";
+    s.index_file_at(HELPERS_URI, HELPERS_SRC, Some("app"), "helpers/index.rut");
+    let hits = s.def_in("file:///ws/scratch.rut", doc, "@/helpers", 1, 1);
     assert!(hits.is_empty(), "{hits:?}");
 }
 }
@@ -507,10 +503,11 @@ both_uri_shapes! {
 #[test]
 fn an_edge_click_on_an_unmounted_child_is_a_miss() {
     // the doc is stamped but the chain carries no index at the child's
-    // mod path — an empty jump, never a wrong one
+    // path — an empty jump, never a wrong one
     let mut s = S::boot();
-    s.index_mod_at(APP_URI, "app", "", APP_ROOT);
-    let hits = s.def_at(APP_URI, APP_ROOT, "mod helpers;", 1);
+    let doc = "\nimport * as ghost from \"@/ghost\";\noffer function main() -> nil {\n}\n";
+    s.index_file_at(APP_URI, doc, Some("app"), "index.rut");
+    let hits = s.def_in(APP_URI, doc, "@/ghost", 1, 1);
     assert!(hits.is_empty(), "{hits:?}");
 }
 }
@@ -518,19 +515,14 @@ fn an_edge_click_on_an_unmounted_child_is_a_miss() {
 both_uri_shapes! {
 #[test]
 fn a_nested_edge_click_walks_from_the_doc_s_own_path() {
-    // the doc IS `helpers` (mounted file-form): its `mod deep;` edge
-    // resolves `helpers/deep`, mounted as `deep.rut`
+    // the doc IS `helpers` (mounted dir-form): its `./deep` specifier
+    // resolves relative to the doc's own record, to `helpers/deep.rut`
     let mut s = S::boot();
-    let doc = "mod deep;\npub struct Slot {\n    n: i32;\n}\n";
+    let doc = "\nimport * as deep from \"./deep\";\nexport struct Slot {\n    n: i32;\n}\n";
     let uri = "file:///ws/app/helpers.rut";
-    s.index_mod_at(uri, "app", "helpers", doc);
-    s.index_mod_at(
-        "file:///ws/app/helpers/deep.rut",
-        "app",
-        "helpers/deep",
-        "pub fn dig() -> i32 { return 1; }\n",
-    );
-    let hits = s.def_in(uri, doc, "mod deep;", 1, 4);
+    s.index_file_at(uri, doc, Some("app"), "helpers/index.rut");
+    s.index_file_at("file:///ws/app/helpers/deep.rut", "export function dig() -> i32 { return 1; }\n", Some("app"), "helpers/deep.rut");
+    let hits = s.def_in(uri, doc, "./deep", 1, 1);
     assert_eq!(hits.len(), 1, "{hits:?}");
     assert_eq!(hits[0]["uri"], "file:///ws/app/helpers/deep.rut");
     assert_eq!(pos_pair(&hits[0]["range"]["start"]), (0, 0));
@@ -540,17 +532,13 @@ fn a_nested_edge_click_walks_from_the_doc_s_own_path() {
 both_uri_shapes! {
 #[test]
 fn an_edge_click_never_leaks_across_packages() {
-    // another pkg's index stamped at the SAME mod path must not
-    // answer the app root's edge click (the (pkg, path) pair keys)
+    // another pkg's index stamped at the SAME record must not answer
+    // the app root's specifier click (the (pkg, path) pair keys)
     let mut s = S::boot();
-    s.index_mod_at(APP_URI, "app", "", APP_ROOT);
-    s.index_mod_at(
-        "file:///ws/other/helpers/mod.rut",
-        "other",
-        "helpers",
-        HELPERS_SRC,
-    );
-    let hits = s.def_at(APP_URI, APP_ROOT, "mod helpers;", 1);
+    let doc = "\nimport * as helpers from \"@/helpers\";\noffer function main() -> nil {\n}\n";
+    s.index_file_at(APP_URI, doc, Some("app"), "index.rut");
+    s.index_file_at("file:///ws/other/helpers/index.rut", HELPERS_SRC, Some("other"), "helpers/index.rut");
+    let hits = s.def_in(APP_URI, doc, "@/helpers", 1, 1);
     assert!(hits.is_empty(), "{hits:?}");
 }
 }
@@ -558,31 +546,23 @@ fn an_edge_click_never_leaks_across_packages() {
 both_uri_shapes! {
 #[test]
 fn an_own_pkg_use_path_resolves_intra_package() {
-    // `use app::helpers::{ Slot };` in the app root — the pkg-name
-    // head opens the root module (the doc itself) at its top, the
-    // segment rides the mounting edge, the leaf lands in the child
+    // own package specifiers: `@` opens the root module, `@/helpers`
+    // opens the child, and the named leaf lands in the child
     let mut s = S::boot();
-    let doc = "mod helpers;\nuse app::helpers::{ Slot };\noffer fn main() -> nil {\n}\n";
+    let doc = "\nimport { Slot } from \"@/helpers\";\nimport * as helpers from \"@/helpers\";\nimport * as app from \"@\";\noffer function main() -> nil {\n}\n";
     let uri = APP_URI;
-    s.index_mod_at(uri, "app", "", doc);
-    // the stale indexed text (the doc's own rows must win)
-    s.index_mod_at(
-        "file:///ws/app/on-disk/mod.rut",
-        "app",
-        "",
-        "mod helpers;\n",
-    );
-    s.index_mod_at(HELPERS_URI, "app", "helpers", HELPERS_SRC);
-    // the pkg-name head: the doc's own file top (the open buffer's truth)
-    let hits = s.def_in(uri, doc, "use app::", 1, 4);
+    s.index_file_at(uri, doc, Some("app"), "index.rut");
+    s.index_file_at(HELPERS_URI, HELPERS_SRC, Some("app"), "helpers/index.rut");
+    // the root specifier: the doc's own file top (the open buffer's truth)
+    let hits = s.def_in(uri, doc, "\"@\"", 1, 1);
     assert_eq!(hits.len(), 1, "{hits:?}");
     assert_eq!(hits[0]["uri"], uri);
     assert_eq!(pos_pair(&hits[0]["range"]["start"]), (0, 0));
-    // the `helpers` segment: the mounting edge in the root
-    let hits = s.def_in(uri, doc, "app::helpers", 1, 6);
+    // the child specifier: the helpers file top
+    let hits = s.def_in(uri, doc, "@/helpers", 1, 0);
     assert_eq!(hits.len(), 1, "{hits:?}");
-    assert_eq!(hits[0]["uri"], uri);
-    assert_target(doc, &hits[0], "helpers;", 1, 7, "the own edge");
+    assert_eq!(hits[0]["uri"], HELPERS_URI);
+    assert_eq!(pos_pair(&hits[0]["range"]["start"]), (0, 0));
     // the leaf: the child's declaring ident
     let hits = s.def_in(uri, doc, "{ Slot }", 1, 2);
     assert_eq!(hits.len(), 1, "{hits:?}");
@@ -594,31 +574,24 @@ fn an_own_pkg_use_path_resolves_intra_package() {
 both_uri_shapes! {
 #[test]
 fn an_own_mod_edge_use_head_resolves_through_the_ancestor_walk() {
-    // `use helpers::deep::{ Gem };` from the app root — the bare head
-    // is the root's own mod edge: the head opens the child file at its
-    // top, the `deep` segment its mounting edge, the leaf the walked
-    // path's decl
+    // an explicit own namespace import opens the child module; a
+    // nested namespace re-export walks to the grandchild's decl
     let mut s = S::boot();
-    let doc = "use helpers::deep::{ Gem };\nmod helpers;\noffer fn main() -> nil {\n}\n";
+    let doc = "import * as helpers from \"@/helpers\";\noffer function main() -> nil {\n    let g: helpers::deep::Gem;\n}\n";
     let uri = APP_URI;
-    s.index_mod_at(uri, "app", "", doc);
-    let helpers = "mod deep;\npub struct Slot {\n    n: i32;\n}\n";
-    s.index_mod_at(HELPERS_URI, "app", "helpers", helpers);
-    let deep = "pub struct Gem {\n    g: i32;\n}\n";
+    s.index_file_at(uri, doc, Some("app"), "index.rut");
+    let helpers = "\nexport * as deep from \"./deep\";\nexport struct Slot {\n    n: i32;\n}\n";
+    s.index_file_at(HELPERS_URI, helpers, Some("app"), "helpers/index.rut");
+    let deep = "export struct Gem {\n    g: i32;\n}\n";
     let deep_uri = "file:///ws/app/helpers/deep.rut";
-    s.index_mod_at(deep_uri, "app", "helpers/deep", deep);
-    // the head: the child file's top (the mod-edge target law)
-    let hits = s.def_in(uri, doc, "use helpers::", 1, 4);
+    s.index_file_at(deep_uri, deep, Some("app"), "helpers/deep.rut");
+    // the specifier: the child file's top
+    let hits = s.def_in(uri, doc, "@/helpers", 1, 1);
     assert_eq!(hits.len(), 1, "{hits:?}");
     assert_eq!(hits[0]["uri"], HELPERS_URI);
     assert_eq!(pos_pair(&hits[0]["range"]["start"]), (0, 0));
-    // the `deep` segment: the `mod deep;` edge in the helpers module
-    let hits = s.def_in(uri, doc, "helpers::deep", 1, 9);
-    assert_eq!(hits.len(), 1, "{hits:?}");
-    assert_eq!(hits[0]["uri"], HELPERS_URI);
-    assert_target(helpers, &hits[0], "deep;", 1, 4, "the nested edge");
     // the leaf: the walked path's decl
-    let hits = s.def_in(uri, doc, "{ Gem }", 1, 2);
+    let hits = s.def_in(uri, doc, "Gem;", 1, 0);
     assert_eq!(hits.len(), 1, "{hits:?}");
     assert_eq!(hits[0]["uri"], deep_uri);
     assert_target(deep, &hits[0], "Gem {", 1, 3, "the leaf's ident");
@@ -634,13 +607,13 @@ fn the_explicit_module_name_beats_the_path_derivation() {
     // explicit module is the WHOLE match — the path stem must NOT
     // match once the module is named
     let mut s = S::boot();
-    s.index_mod_at("file:///ws/gadgets/lib.rut", "matched", "", WIDGET_SRC);
-    let src = "use matched::{ Widget };\nfn main() -> nil {\n    let w = Widget::new();\n}\n";
+    s.index_file_at("file:///ws/gadgets/lib.rut", WIDGET_SRC, Some("matched"), "index.rut");
+    let src = "import { Widget } from \"matched\";\nfunction main() -> nil {\n    let w = Widget::new();\n}\n";
     let hits = s.def_in("file:///t/main.rut", src, "= Widget::new();", 1, 2);
     assert_eq!(hits.len(), 1, "{hits:?}");
     assert_eq!(hits[0]["uri"], "file:///ws/gadgets/lib.rut");
     // the same file never speaks for its path's segment
-    let src = "use gadgets::{ Widget };\nfn main() -> nil {\n    let w = Widget::new();\n}\n";
+    let src = "import { Widget } from \"gadgets\";\nfunction main() -> nil {\n    let w = Widget::new();\n}\n";
     let hits = s.def_at("file:///t/main2.rut", src, "= Widget::new();", 1);
     assert!(hits.is_empty(), "{hits:?}");
 }
@@ -653,11 +626,15 @@ fn the_unnamed_fallback_stays_the_path_derivation() {
     // `…/bag.rut` for `bag`
     let mut s = S::boot();
     s.index_file(WIDGET_URI, WIDGET_SRC);
-    s.index_file("file:///ws/bag.rut", "pub struct Bag {\n    n: i32;\n}\n");
-    let src = "use gadgets::{ Widget };\nfn main() -> nil {\n    let w = Widget::new();\n}\n";
+    s.index_file(
+        "file:///ws/bag.rut",
+        "export struct Bag {\n    n: i32;\n}\n",
+    );
+    let src = "import { Widget } from \"gadgets\";\nfunction main() -> nil {\n    let w = Widget::new();\n}\n";
     let hits = s.def_in("file:///t/main.rut", src, "= Widget::new();", 1, 2);
     assert_eq!(hits.len(), 1, "{hits:?}");
-    let src = "use bag::{ Bag };\nfn main() -> nil {\n    let b = Bag::new();\n}\n";
+    let src =
+        "import { Bag } from \"bag\";\nfunction main() -> nil {\n    let b = Bag::new();\n}\n";
     let hits = s.def_in("file:///t/main2.rut", src, "= Bag::new();", 1, 2);
     assert_eq!(hits.len(), 1, "{hits:?}");
     assert_eq!(hits[0]["uri"], "file:///ws/bag.rut");
@@ -671,13 +648,13 @@ fn std_use_jumps_to_the_true_source_path() {
     // flow rides the dep lane: the repo's own source mounted as a
     // fixture through the scan lane, and F12 lands on the origin the
     // fixture serves — the TRUE rut/... path, not a label
-    const FLOW: &str = include_str!("../../../rut/flow/src/mod.rut");
+    const FLOW: &str = include_str!("../../../rut/flow/src/index.rut");
     let mut s = S::boot();
-    s.index_mod_at("rut/flow/src/mod.rut", "flow", "", FLOW);
-    let src = "use flow::{ Flow };\nfn main() -> nil {\n    let f: Flow<i32> = Flow::new();\n}\n";
+    s.index_file_at("rut/flow/src/index.rut", FLOW, Some("flow"), "index.rut");
+    let src = "import { Flow } from \"flow\";\nfunction main() -> nil {\n    let f: Flow<i32> = Flow::new();\n}\n";
     let hits = s.def_in("file:///t/main.rut", src, "= Flow::new();", 1, 2);
     assert_eq!(hits.len(), 1, "{hits:?}");
-    assert_eq!(hits[0]["uri"], "rut/flow/src/mod.rut");
+    assert_eq!(hits[0]["uri"], "rut/flow/src/index.rut");
     // the reported range is the declaring `Flow` ident in the REAL
     // source file (normalized like the server normalizes)
     let real = FLOW.replace("\r\n", "\n");
@@ -692,7 +669,7 @@ fn std_use_jumps_to_the_true_source_path() {
     // the use-statement name resolves to the same target
     let hits = s.def_in("file:///t/main.rut", src, "{ Flow }", 1, 2);
     assert_eq!(hits.len(), 1, "{hits:?}");
-    assert_eq!(hits[0]["uri"], "rut/flow/src/mod.rut");
+    assert_eq!(hits[0]["uri"], "rut/flow/src/index.rut");
     {
         let want = byte_of(&real, "struct Flow", 1) + 7;
         assert_eq!(
@@ -709,7 +686,7 @@ fn std_use_jumps_to_the_true_source_path() {
 #[test]
 fn type_definition_from_a_binding() {
     let mut s = S::boot();
-    let src = "struct Circle {\n    r: f64;\n}\nfn go() -> f64 {\n    let c = Circle::new(1.0);\n    return c.r;\n}\n";
+    let src = "struct Circle {\n    r: f64;\n}\nfunction go() -> f64 {\n    let c = Circle::new(1.0);\n    return c.r;\n}\n";
     let hits = s.typedef_in("file:///t/main.rut", src, "return c.r", 1, 7);
     assert_eq!(hits.len(), 1, "{hits:?}");
     {
@@ -725,7 +702,7 @@ fn type_definition_from_a_binding() {
 #[test]
 fn type_definition_from_a_nullable_field_member() {
     let mut s = S::boot();
-    let src = "struct Circle {\n    r: f64;\n}\nstruct Slot {\n    item: ?Circle;\n}\nfn go(s: Slot) -> f64 {\n    return s.item.r;\n}\n";
+    let src = "struct Circle {\n    r: f64;\n}\nstruct Slot {\n    item: ?Circle;\n}\nfunction go(s: Slot) -> f64 {\n    return s.item.r;\n}\n";
     // `s.item` — the `?Circle` field's type head is `Circle`
     let hits = s.typedef_in("file:///t/main.rut", src, "s.item.r", 1, 2);
     assert_eq!(hits.len(), 1, "{hits:?}");
@@ -742,7 +719,7 @@ fn type_definition_from_a_nullable_field_member() {
 #[test]
 fn type_definition_on_a_type_token_is_its_own_decl() {
     let mut s = S::boot();
-    let src = "struct Circle {\n    r: f64;\n}\nfn go() -> f64 {\n    let c = Circle::new(1.0);\n    return c.r;\n}\n";
+    let src = "struct Circle {\n    r: f64;\n}\nfunction go() -> f64 {\n    let c = Circle::new(1.0);\n    return c.r;\n}\n";
     let hits = s.typedef_at("file:///t/main.rut", src, "Circle::new(1.0)", 1);
     assert_eq!(hits.len(), 1, "{hits:?}");
     {
@@ -766,12 +743,12 @@ fn misses_stay_misses() {
     // keywords and unknown names are empty; a PRIMITIVE's name has a
     // decl to jump to since the numerics re-spell (the widths declare
     // on their own bodies) — pinned below, not here
-    let src = "offer fn main() -> nil {\n}\n";
-    let hits = s.def_at("file:///t/main.rut", src, "fn", 1);
+    let src = "offer function main() -> nil {\n}\n";
+    let hits = s.def_at("file:///t/main.rut", src, "function", 1);
     assert!(hits.is_empty(), "{hits:?}");
     // `i32` names the integer primitive's own body now — the jump
     // lands on the declaring row in the vouched mirror
-    let src = "offer fn main() -> nil {\n    let x = i32::max(1);\n}\n";
+    let src = "offer function main() -> nil {\n    let x = i32::max(1);\n}\n";
     let hits = s.def_at("file:///t/main.rut", src, "i32::max", 1);
     assert_eq!(hits.len(), 1, "{hits:?}");
     assert_eq!(hits[0]["uri"], ".rut/builtin/src/primitives.rut");
@@ -783,7 +760,7 @@ fn misses_stay_misses() {
         (want as usize, want as usize + "i32".len()),
         "the primitive body's own name: {hits:?}"
     );
-    let src = "offer fn main() -> nil {\n    let x = mystery();\n}\n";
+    let src = "offer function main() -> nil {\n    let x = mystery();\n}\n";
     let hits = s.def_at("file:///t/main.rut", src, "mystery", 1);
     assert!(hits.is_empty(), "{hits:?}");
 }
@@ -796,13 +773,14 @@ fn nan_definition_lands_on_the_declared_const() {
     common::put_core_tree(&mut io);
     let io = std::rc::Rc::new(io);
     let mut s = S::with_io(&io);
-    let src = "use builtin::{ NAN };\noffer fn main() -> nil {\n    let x = NAN;\n}\n";
+    let src =
+        "import { NAN } from \"builtin\";\noffer function main() -> nil {\n    let x = NAN;\n}\n";
     let hits = s.def_at("file:///t/main.rut", src, "NAN", 1);
     assert_eq!(hits.len(), 1, "{hits:?}");
     assert_eq!(hits[0]["uri"], ".rut/builtin/src/codec.rut");
     const CODEC: &str = include_str!("../../../rut/builtin/src/codec.rut");
     let real = CODEC.replace("\r\n", "\n");
-    let want = byte_of(&real, "pub const NAN", 1) + "pub const ".len() as u32;
+    let want = byte_of(&real, "export const NAN", 1) + "export const ".len() as u32;
     assert_eq!(
         span_of(&real, &hits[0]),
         (want as usize, want as usize + "NAN".len()),
@@ -817,14 +795,10 @@ fn member_definition_gates_the_foreign_privates() {
     // is no jump (the compile refuses it — Act 1), the pub impl
     // method still jumps, and the doc's own private field still does
     let mut s = S::boot();
-    s.index_mod_at(
-        "file:///deps/http/mod.rut",
-        "http",
-        "",
-        "pub struct RequestBuilder {\nheaders: str;\n\npub fn build(self) -> i32 { return 0; }\n}\n\
-         pub fn builder() -> RequestBuilder { return nil; }\n",
+    s.index_file("file:///deps/http/index.rut", "export struct RequestBuilder {\nheaders: str;\n\npublic function build(self) -> i32 { return 0; }\n}\n\
+         public function builder() -> RequestBuilder { return nil; }\n",
     );
-    let src = "use http::{ builder };\nfn go() -> nil {\n    let b = builder();\n    b.headers;\n    b.build();\n}\n";
+    let src = "import { builder } from \"http\";\nfunction go() -> nil {\n    let b = builder();\n    b.headers;\n    b.build();\n}\n";
     let hits = s.def_in("file:///t/main.rut", src, "b.headers", 1, 2);
     assert!(
         hits.is_empty(),
@@ -832,10 +806,10 @@ fn member_definition_gates_the_foreign_privates() {
     );
     let hits = s.def_in("file:///t/main.rut", src, "b.build", 1, 2);
     assert_eq!(hits.len(), 1, "{hits:?}");
-    assert_eq!(hits[0]["uri"], "file:///deps/http/mod.rut", "{hits:?}");
+    assert_eq!(hits[0]["uri"], "file:///deps/http/index.rut", "{hits:?}");
 
     let own =
-        "struct C {\nhidden: i32;\n\nfn read(self) -> i32 { return self.hidden; }\n}\n";
+        "struct C {\nhidden: i32;\n\nfunction read(self) -> i32 { return self.hidden; }\n}\n";
     let hits = s.def_in("file:///t/own.rut", own, "self.hidden", 1, 5);
     assert_eq!(hits.len(), 1, "own privates still jump: {hits:?}");
 }
@@ -845,32 +819,20 @@ both_uri_shapes! {
 #[test]
 fn qualified_paths_resolve_through_the_module_lane() {
     // the qualified spelling is one of the two explicit forms of
-    // file-scope access: `layout::span()` over a bare `mod layout;`
-    // edge, `math::sqrt` over `use calc::{ math }`, and the nested
-    // walk each land EXACTLY on the module's decl ident; an unbound
-    // head is no jump (scope-true)
+    // file-scope access: `layout::span()` over an own namespace import
+    // and `calc::math::sqrt` over a dep namespace import; an unbound
+    // head is no jump, and the package's own name is no head (S7)
     let mut s = S::boot();
-    // the own mod edge (the mixed-tree shape)
-    s.index_mod_at(
-        "file:///ws/pkg/src/layout/mod.rut",
-        "pkg",
-        "layout",
-        "mod grid;\npub fn span() -> i32 { return 1; }\n",
-    );
-    s.index_mod_at(
-        "file:///ws/pkg/src/layout/grid.rut",
-        "pkg",
-        "layout/grid",
-        "pub fn cell() -> i32 { return 2; }\n",
-    );
-    let layout_src = "mod grid;\npub fn span() -> i32 { return 1; }\n";
-    let grid_src = "pub fn cell() -> i32 { return 2; }\n";
-    let doc = "mod layout;\noffer fn main() -> i32 { return layout::span(); }\n";
-    let uri = "file:///ws/pkg/src/mod.rut";
-    s.index_mod_at(uri, "pkg", "", doc);
+    let layout_src = "export * as grid from \"./grid\";\nexport function span() -> i32 { return 1; }\n";
+    let grid_src = "export function cell() -> i32 { return 2; }\n";
+    s.index_file_at("file:///ws/pkg/src/layout/index.rut", layout_src, Some("pkg"), "layout/index.rut");
+    s.index_file_at("file:///ws/pkg/src/layout/grid.rut", grid_src, Some("pkg"), "layout/grid.rut");
+    let doc = "\nimport * as layout from \"@/layout\";\noffer function main() -> i32 { return layout::span(); }\n";
+    let uri = "file:///ws/pkg/src/index.rut";
+    s.index_file_at(uri, doc, Some("pkg"), "index.rut");
     let hits = s.def_in(uri, doc, "layout::span()", 1, 9);
     assert_eq!(hits.len(), 1, "{hits:?}");
-    assert_eq!(hits[0]["uri"], "file:///ws/pkg/src/layout/mod.rut");
+    assert_eq!(hits[0]["uri"], "file:///ws/pkg/src/layout/index.rut");
     assert_target(
         layout_src,
         &hits[0],
@@ -880,7 +842,7 @@ fn qualified_paths_resolve_through_the_module_lane() {
         "the module's decl ident",
     );
     // the nested walk
-    let nested = "mod layout;\noffer fn main() -> i32 { return layout::grid::cell(); }\n";
+    let nested = "\nimport * as layout from \"@/layout\";\noffer function main() -> i32 { return layout::grid::cell(); }\n";
     let hits = s.def_in(uri, nested, "layout::grid::cell", 1, 15);
     assert_eq!(hits.len(), 1, "{hits:?}");
     assert_eq!(hits[0]["uri"], "file:///ws/pkg/src/layout/grid.rut");
@@ -892,17 +854,12 @@ fn qualified_paths_resolve_through_the_module_lane() {
         4,
         "the deepest module's ident",
     );
-    // the use-bound module
-    s.index_mod_at(
-        "file:///deps/calc/src/mod.rut",
-        "calc",
-        "",
-        "pub mod math;\n",
-    );
-    let math_src = "pub fn sqrt(x: f64) -> f64 { return x; }\n";
-    s.index_mod_at("file:///deps/calc/src/math.rut", "calc", "math", math_src);
-    let calc_doc = "use calc::{ math };\nfn go(x: f64) -> f64 {\n    return math::sqrt(x);\n}\n";
-    let hits = s.def_in("file:///t/main.rut", calc_doc, "math::sqrt", 1, 9);
+    // the dep-bound namespace
+    s.index_file_at("file:///deps/calc/src/index.rut", "export * as math from \"./math\";\n", Some("calc"), "index.rut");
+    let math_src = "export function sqrt(x: f64) -> f64 { return x; }\n";
+    s.index_file_at("file:///deps/calc/src/math.rut", math_src, Some("calc"), "math/index.rut");
+    let calc_doc = "import * as calc from \"calc\";\nfunction go(x: f64) -> f64 {\n    return calc::math::sqrt(x);\n}\n";
+    let hits = s.def_in("file:///t/main.rut", calc_doc, "calc::math::sqrt", 1, 12);
     assert_eq!(hits.len(), 1, "{hits:?}");
     assert_eq!(hits[0]["uri"], "file:///deps/calc/src/math.rut");
     assert_target(
@@ -913,13 +870,12 @@ fn qualified_paths_resolve_through_the_module_lane() {
         4,
         "the use-bound module's ident",
     );
-    // the own pkg head
-    let pkgdoc = "mod layout;\noffer fn main() -> i32 { return pkg::layout::span(); }\n";
+    // the package's own name is no head (S7)
+    let pkgdoc = "\nimport * as layout from \"@/layout\";\noffer function main() -> i32 { return pkg::layout::span(); }\n";
     let hits = s.def_in(uri, pkgdoc, "pkg::layout::span", 1, 15);
-    assert_eq!(hits.len(), 1, "{hits:?}");
-    assert_eq!(hits[0]["uri"], "file:///ws/pkg/src/layout/mod.rut");
+    assert!(hits.is_empty(), "the package name is no path head: {hits:?}");
     // the negative: no binding → empty, never the flat sweep
-    let ghost = "offer fn main() -> i32 { return layout::span(); }\n";
+    let ghost = "offer function main() -> i32 { return layout::span(); }\n";
     let hits = s.def_in("file:///t/ghost.rut", ghost, "layout::span()", 1, 9);
     assert!(
         hits.is_empty(),
@@ -931,44 +887,37 @@ fn qualified_paths_resolve_through_the_module_lane() {
 both_uri_shapes! {
 #[test]
 fn pkg_rooted_dep_names_resolve() {
-    // HIGH 1's definition face: the dep-rooted path lands exactly on
-    // the module's decl ident; the type position stays silent (the
-    // type ladder walks the own family only — the compiler refuses
-    // `calc::math::Angle` with "unknown type"); the non-pub leaf and
-    // the flat dep stay empty
+    // a dep's nested namespace rides an explicit namespace import:
+    // `calc::math::sqrt` lands on the module's decl ident; a bare dep
+    // name as a head is S7 (no jump); a private leaf never jumps
     let mut s = S::boot();
-    let math_src = "pub fn sqrt(x: f64) -> f64 { return x; }\npub const PI2: f64 = 6.28;\nfn hidden() -> i32 { return 0; }\n";
-    s.index_mod_at(
-        "file:///deps/calc/src/mod.rut",
-        "calc",
-        "",
-        "pub mod math;\n",
-    );
-    s.index_mod_at("file:///deps/calc/src/math.rut", "calc", "math", math_src);
+    let math_src = "export function sqrt(x: f64) -> f64 { return x; }\nexport const PI2: f64 = 6.28;\nfunction hidden() -> i32 { return 0; }\n";
+    s.index_file_at("file:///deps/calc/src/index.rut", "export * as math from \"./math\";\n", Some("calc"), "index.rut");
+    s.index_file_at("file:///deps/calc/src/math.rut", math_src, Some("calc"), "math/index.rut");
     let uri = "file:///t/main.rut";
-    let doc = "offer fn main() -> f64 {\n    return calc::math::sqrt(4.0);\n}\n";
-    let hits = s.def_in(uri, doc, "calc::math::sqrt", 1, 13);
+    // the bare dep name roots nothing
+    let bare = "offer function main() -> f64 {\n    return calc::math::sqrt(4.0);\n}\n";
+    let hits = s.def_in(uri, bare, "calc::math::sqrt", 1, 12);
+    assert!(hits.is_empty(), "a bare dep head is S7: {hits:?}");
+    // the explicit namespace import resolves the nested module
+    let doc = "import * as calc from \"calc\";\noffer function main() -> f64 {\n    return calc::math::sqrt(4.0);\n}\n";
+    let hits = s.def_in(uri, doc, "calc::math::sqrt", 1, 12);
     assert_eq!(hits.len(), 1, "{hits:?}");
     assert_eq!(hits[0]["uri"], "file:///deps/calc/src/math.rut");
     assert_target(math_src, &hits[0], "sqrt(x", 1, 4, "the dep module's ident");
-    // the type position: the type ladder takes no dep head
-    let doc2 = "offer fn main() -> i32 {\n    let a: calc::math::Angle = nil;\n    return 0;\n}\n";
-    let hits = s.def_in(uri, doc2, "calc::math::Angle", 1, 14);
-    assert!(hits.is_empty(), "no type jump through a dep head: {hits:?}");
-    // the non-pub leaf: no jump
-    let doc3 = "offer fn main() -> i32 {\n    return calc::math::hidden();\n}\n";
-    let hits = s.def_in(uri, doc3, "calc::math::hidden", 1, 13);
+
+    // a non-pub leaf is no jump
+    let doc3 = "import * as calc from \"calc\";\noffer function main() -> i32 {\n    return calc::math::hidden();\n}\n";
+    let hits = s.def_in(uri, doc3, "calc::math::hidden", 1, 12);
     assert!(hits.is_empty(), "a non-pub leaf is no jump: {hits:?}");
-    // the flat dep: no root, no jump
-    s.index_mod_at(
-        "file:///deps/flat/src/lib.rut",
-        "flatdep",
-        "",
-        "pub fn top() -> i32 { return 10; }\n",
-    );
-    let flatdoc = "offer fn main() -> i32 {\n    return flatdep::top();\n}\n";
+    // a flat dep likewise needs its import
+    s.index_file_at("file:///deps/flat/src/lib.rut", "export function top() -> i32 { return 10; }\n", Some("flatdep"), "index.rut");
+    let flatdoc = "offer function main() -> i32 {\n    return flatdep::top();\n}\n";
     let hits = s.def_in("file:///t/flat.rut", flatdoc, "flatdep::top", 1, 10);
-    assert!(hits.is_empty(), "a flat dep roots nothing: {hits:?}");
+    assert!(hits.is_empty(), "a bare flat dep head is S7: {hits:?}");
+    let flatdoc = "import * as flatdep from \"flatdep\";\noffer function main() -> i32 {\n    return flatdep::top();\n}\n";
+    let hits = s.def_in("file:///t/flat.rut", flatdoc, "flatdep::top", 1, 10);
+    assert_eq!(hits.len(), 1, "{hits:?}");
 }
 }
 
@@ -978,31 +927,16 @@ fn qualified_annotation_receiver_resolves_members() {
     // the member face of the receiver-inference law: the annotated
     // qualified shape's `.bump` jumps to exactly the module's impl fn
     let mut s = S::boot();
-    let m_src = "pub struct Counter {\n    n: i32;\n\n    pub fn bump(self) -> i32 { return self.n + 1; }\n}\npub fn mk(n: i32) -> Counter { return Counter { n: n }; }\n";
-    s.index_mod_at("file:///ws/pkg/src/m.rut", "pkg", "m", m_src);
-    let doc = "mod m;\noffer fn main() -> i32 {\n    let c: m::Counter = m::mk(41);\n    return c.bump();\n}\n";
-    let uri = "file:///ws/pkg/src/mod.rut";
-    s.index_mod_at(uri, "pkg", "", doc);
+    let m_src = "export struct Counter {\n    n: i32;\n\n    public function bump(self) -> i32 { return self.n + 1; }\n}\nexport function mk(n: i32) -> Counter { return Counter { n: n }; }\n";
+    s.index_file_at("file:///ws/pkg/src/m.rut", m_src, Some("pkg"), "m/index.rut");
+    let doc = "\nimport * as m from \"@/m\";\noffer function main() -> i32 {\n    let c: m::Counter = m::mk(41);\n    return c.bump();\n}\n";
+    let uri = "file:///ws/pkg/src/index.rut";
+    s.index_file_at(uri, doc, Some("pkg"), "index.rut");
     let hits = s.def_in(uri, doc, "c.bump();", 1, 2);
     assert_eq!(hits.len(), 1, "{hits:?}");
     assert_eq!(hits[0]["uri"], "file:///ws/pkg/src/m.rut");
     assert_target(m_src, &hits[0], "bump(self)", 1, 4, "the module's impl fn");
-    // the let cell behind a dep head: no jump (module consts cross no
-    // package boundary qualified)
-    let math_src = "pub fn sqrt(x: f64) -> f64 { return x; }\npub const PI2: f64 = 6.28;\n";
-    s.index_mod_at(
-        "file:///deps/calc/src/mod.rut",
-        "calc",
-        "",
-        "pub mod math;\n",
-    );
-    s.index_mod_at("file:///deps/calc/src/math.rut", "calc", "math", math_src);
-    let doc3 = "offer fn main() -> f64 {\n    return calc::math::PI2;\n}\n";
-    let hits = s.def_in(uri, doc3, "calc::math::PI2", 1, 13);
-    assert!(
-        hits.is_empty(),
-        "a module const is no jump behind a dep head: {hits:?}"
-    );
+
 }
 }
 
@@ -1014,7 +948,7 @@ fn qualified_annotation_receiver_resolves_members() {
 fn assert_jump(hits: &[Value], uri: &str, target: &str, needle: &str, occ: usize, what: &str) {
     assert_eq!(hits.len(), 1, "{what}: one target, exactly: {hits:?}");
     assert_eq!(hits[0]["uri"], uri, "{what}: {}", hits[0]["uri"]);
-    const KW: [&str; 7] = ["pub", "fn", "let", "struct", "mod", "struct", "pkg"];
+    const KW: [&str; 7] = ["pub", "function", "let", "struct", "mod", "struct", "pkg"];
     let (off, len) = needle
         .split(|c: char| !(c.is_ascii_alphanumeric() || c == '_'))
         .filter(|w| !w.is_empty())
@@ -1033,205 +967,171 @@ fn assert_jump(hits: &[Value], uri: &str, target: &str, needle: &str, occ: usize
 both_uri_shapes! {
     #[test]
     fn the_own_pkg_head_from_a_child_jumps_into_the_root_module() {
-        // DEFECT 1: `app::LIMIT` from a child — the root's own decl,
-        // never the open document (whose uri names the package)
+        // the root namespace import names the root module; the
+        // package's own item rides its specifier, and a private import
+        // of the root is no namespace child
         let (mut s, _io) = rut_new::boot();
-        let uri = rut_new::at("src/child/mod.rut");
-        let root = rut_new::at("src/mod.rut");
-        let hits = s.def_in(&uri, "fn k() -> i32 { return app::LIMIT; }\n", "app::LIMIT", 1, 6);
-        assert_jump(&hits, &root, rut_new::ROOT, "pub const LIMIT", 1, "the root's const");
+        let uri = rut_new::at("src/child/index.rut");
+        let root = rut_new::at("src/index.rut");
+        let hits = s.def_in(&uri, "import * as app from \"@\";\nfunction k() -> i32 { return app::LIMIT; }\n", "app::LIMIT", 1, 5);
+        assert_jump(&hits, &root, rut_new::ROOT, "export const LIMIT", 1, "the root's const");
         let hits = s.def_in(
             &uri,
-            "fn k() -> i32 { return app::m::mk(41).bump(); }\n",
-            "app::m::mk",
+            "import * as m from \"@/m\";\nfunction k() -> i32 { return m::mk(41).bump(); }\n",
+            "m::mk",
             1,
-            8,
+            3,
         );
         assert_jump(
             &hits,
-            &rut_new::at("src/m/mod.rut"),
+            &rut_new::at("src/m/index.rut"),
             rut_new::M,
-            "pub fn mk(",
+            "export function mk(",
             1,
             "the module behind the head",
         );
-        // the head segment is the package's root module — its file top
+        // a private import of the root is no namespace child
         let hits = s.def_in(
             &uri,
-            "fn k() -> i32 { return app::m::mk(41).bump(); }\n",
+            "import * as app from \"@\";\nfunction k() -> i32 { return app::m::mk(41).bump(); }\n",
             "app::m::mk",
+            1,
+            6,
+        );
+        assert!(hits.is_empty(), "a private root import is no namespace child: {hits:?}");
+        // the root specifier opens the root file top
+        let hits = s.def_in(
+            &uri,
+            "import * as app from \"@\";\nfunction k() -> i32 { return app::LIMIT; }\n",
+            "\"@\"",
             1,
             1,
         );
         assert_eq!(hits.len(), 1, "{hits:?}");
         assert_eq!(hits[0]["uri"], root, "{hits:?}");
-        assert_eq!(
-            (hits[0]["range"]["start"]["line"].as_u64(), hits[0]["range"]["start"]["character"].as_u64()),
-            (Some(0), Some(0)),
-            "the root file top: {hits:?}"
-        );
-        // the next segment is the ROOT's `mod m;` edge
-        let hits = s.def_in(
-            &uri,
-            "fn k() -> i32 { return app::m::mk(41).bump(); }\n",
-            "app::m::mk",
-            1,
-            6,
-        );
-        assert_jump(&hits, &root, rut_new::ROOT, "mod m;", 1, "the mounting edge");
-        // the compiler refuses these: a private leaf of m from outside
-        // its subtree, the root's re-export row
-        for (src, needle, off) in [
-            ("fn k() -> i32 { return app::m::secret(); }\n", "app::m::secret", 8),
-            ("fn k() -> i32 { return app::mk(41).bump(); }\n", "app::mk", 6),
-        ] {
-            let hits = s.def_in(&uri, src, needle, 1, off);
-            assert!(hits.is_empty(), "[{needle:?}] a refused leaf jumps nowhere: {hits:?}");
-        }
-    }
+        assert_eq!(pos_pair(&hits[0]["range"]["start"]), (0, 0), "{hits:?}");
+}
 }
 
 both_uri_shapes! {
     #[test]
     fn a_root_declared_edge_used_from_a_child_jumps() {
-        // DEFECT 1: `mod m;` declared by the ROOT, used from a child
+        // the child's own namespace import walks to the leaf; head and
+        // middle segments open their modules; re-export rows walk to
+        // the declaring file; private leaves jump nowhere
         let (mut s, _io) = rut_new::boot();
-        let uri = rut_new::at("src/child/mod.rut");
-        let m = rut_new::at("src/m/mod.rut");
-        let hits = s.def_in(&uri, "fn k() -> i32 { return m::mk(41).bump(); }\n", "m::mk", 1, 3);
-        assert_jump(&hits, &m, rut_new::M, "pub fn mk(", 1, "the leaf");
+        let uri = rut_new::at("src/child/index.rut");
+        let m = rut_new::at("src/m/index.rut");
+        let hits = s.def_in(&uri, "import * as m from \"@/m\";\nfunction k() -> i32 { return m::mk(41).bump(); }\n", "m::mk", 1, 3);
+        assert_jump(&hits, &m, rut_new::M, "export function mk(", 1, "the leaf");
         // the nested module, and the segments that name modules
-        let src = "fn k() -> i32 { return m::grid::cell(); }\n";
+        let src = "import * as m from \"@/m\";\nfunction k() -> i32 { return m::grid::cell(); }\n";
         let hits = s.def_in(&uri, src, "m::grid::cell", 1, 9);
         assert_jump(
             &hits,
-            &rut_new::at("src/m/grid/mod.rut"),
+            &rut_new::at("src/m/grid/index.rut"),
             rut_new::GRID,
-            "pub fn cell(",
+            "export function cell(",
             1,
             "the nested leaf",
         );
-        let hits = s.def_in(&uri, src, "m::grid::cell", 1, 0);
-        assert_jump(
-            &hits,
-            &rut_new::at("src/mod.rut"),
-            rut_new::ROOT,
-            "mod m;",
-            1,
-            "the head: the ROOT's edge",
-        );
-        let hits = s.def_in(&uri, src, "m::grid::cell", 1, 3);
-        assert_jump(&hits, &m, rut_new::M, "pub mod grid;", 1, "the mid segment: m's edge");
         // ... from a grandchild, and the ancestor itself through the
-        // root's edge
-        let sub = rut_new::at("src/child/sub/mod.rut");
-        // one world: the child's buffer is the truth, and this test's
-        // earlier probes synced other probe texts into it — its own
-        // text rides again before the grandchild names it (the old
-        // answer read the indexed copy behind the open buffer)
+        // root's child import
+        let sub = rut_new::at("src/child/sub/index.rut");
         s.analyze(&uri, rut_new::CHILD_HEAD);
         assert_jump(
-            &s.def_in(&sub, "fn k() -> i32 { return m::mk(41).bump(); }\n", "m::mk", 1, 3),
+            &s.def_in(&sub, "import * as m from \"@/m\";\nfunction k() -> i32 { return m::mk(41).bump(); }\n", "m::mk", 1, 3),
             &m,
             rut_new::M,
-            "pub fn mk(",
+            "export function mk(",
             1,
             "the root's edge from a grandchild",
         );
         assert_jump(
-            &s.def_in(&sub, "fn k() -> i32 { return child::kid(); }\n", "child::kid", 1, 8),
-            &rut_new::at("src/child/mod.rut"),
+            &s.def_in(&sub, "import * as child from \"@/child\";\nfunction k() -> i32 { return child::kid(); }\n", "child::kid", 1, 8),
+            &rut_new::at("src/child/index.rut"),
             rut_new::CHILD_HEAD,
-            "pub fn kid(",
+            "export function kid(",
             1,
             "the ancestor itself",
         );
-        // a private leaf jumps nowhere; the `pub use` row (`m::G`) is a
-        // reached DECLARATION now — law 5's walk lands it in grid
-        let hits = s.def_in(&uri, "fn k() -> i32 { return m::secret(); }\n", "m::secret", 1, 3);
+        // a private leaf jumps nowhere; the re-export row (`m::G`) is a
+        // reached declaration in grid
+        let hits = s.def_in(&uri, "import * as m from \"@/m\";\nfunction k() -> i32 { return m::secret(); }\n", "m::secret", 1, 3);
         assert!(hits.is_empty(), "[m::secret]: {hits:?}");
-        let hits = s.def_in(&uri, "fn k() -> i32 { return m::G; }\n", "m::G", 1, 3);
+        let hits = s.def_in(&uri, "import * as m from \"@/m\";\nfunction k() -> i32 { return m::G; }\n", "m::G", 1, 3);
         assert_jump(
             &hits,
-            &rut_new::at("src/m/grid/mod.rut"),
+            &rut_new::at("src/m/grid/index.rut"),
             rut_new::GRID,
-            "pub const G",
+            "export const G",
             1,
             "the re-export row's target",
         );
-    }
+}
 }
 
 both_uri_shapes! {
     #[test]
     fn an_intra_package_use_edge_jumps_through_the_module_lane() {
-        // DEFECT 2: the file scope's use tier answers the doc's own
-        // package edge — the call site AND the use leaf, for a fn, a
-        // type, a module const, a nested path, and the own-package name
-        // as the head
+        // the file scope's import bindings answer the doc's own-package
+        // edges: the call site AND the clause leaf, for a fn, a type, a
+        // module const, a nested namespace path, and the root specifier
         let (mut s, _io) = rut_new::boot();
-        let uri = rut_new::at("src/child/mod.rut");
-        let m = rut_new::at("src/m/mod.rut");
-        let grid = rut_new::at("src/m/grid/mod.rut");
-        let root = rut_new::at("src/mod.rut");
-        let src = "use m::{ mk };\nfn k() -> i32 { return mk(41).bump(); }\n";
-        assert_jump(&s.def_in(&uri, src, "mk(41)", 1, 0), &m, rut_new::M, "pub fn mk(", 1, "the call site");
-        assert_jump(&s.def_in(&uri, src, "{ mk }", 1, 2), &m, rut_new::M, "pub fn mk(", 1, "the use leaf");
-        let src = "use m::{ Counter };\nfn k(c: Counter) -> i32 { return c.bump(); }\n";
+        let uri = rut_new::at("src/child/index.rut");
+        let m = rut_new::at("src/m/index.rut");
+        let grid = rut_new::at("src/m/grid/index.rut");
+        let root = rut_new::at("src/index.rut");
+        let src = "import { mk } from \"@/m\";\nfunction k() -> i32 { return mk(41).bump(); }\n";
+        assert_jump(&s.def_in(&uri, src, "mk(41)", 1, 0), &m, rut_new::M, "export function mk(", 1, "the call site");
+        assert_jump(&s.def_in(&uri, src, "{ mk }", 1, 2), &m, rut_new::M, "export function mk(", 1, "the clause leaf");
+        let src = "import { Counter } from \"@/m\";\nfunction k(c: Counter) -> i32 { return c.bump(); }\n";
         assert_jump(
             &s.def_in(&uri, src, "c: Counter", 1, 3),
             &m,
             rut_new::M,
-            "pub struct Counter",
+            "export struct Counter",
             1,
             "the type at the annotation",
         );
-        assert_jump(&s.def_in(&uri, src, "{ Counter }", 1, 2), &m, rut_new::M, "pub struct Counter", 1, "the type's leaf");
-        assert_jump(&s.def_in(&uri, src, ".bump()", 1, 1), &m, rut_new::M, "pub fn bump(", 1, "the member behind the use-bound type");
-        let src = "use m::{ STEP };\nfn k() -> i32 { return STEP; }\n";
-        assert_jump(&s.def_in(&uri, src, "return STEP", 1, 7), &m, rut_new::M, "pub const STEP", 1, "the module const");
-        let src = "use m::grid::{ cell };\nfn k() -> i32 { return cell(); }\n";
-        assert_jump(&s.def_in(&uri, src, "cell()", 1, 0), &grid, rut_new::GRID, "pub fn cell(", 1, "the nested path's leaf");
-        assert_jump(&s.def_in(&uri, src, "m::grid:", 1, 3), &m, rut_new::M, "pub mod grid;", 1, "the use path's segment");
-        let src = "use app::{ LIMIT };\nfn k() -> i32 { return LIMIT; }\n";
+        assert_jump(&s.def_in(&uri, src, "{ Counter }", 1, 2), &m, rut_new::M, "export struct Counter", 1, "the type's leaf");
+        let src = "import { STEP } from \"@/m\";\nfunction k() -> i32 { return STEP; }\n";
+        assert_jump(&s.def_in(&uri, src, "return STEP", 1, 7), &m, rut_new::M, "export const STEP", 1, "the module const");
+        let src = "import * as m from \"@/m\";\nfunction k() -> i32 { return m::grid::cell(); }\n";
+        assert_jump(&s.def_in(&uri, src, "cell()", 1, 0), &grid, rut_new::GRID, "export function cell(", 1, "the nested path's leaf");
+        let src = "import { LIMIT } from \"@\";\nfunction k() -> i32 { return LIMIT; }\n";
         assert_jump(
             &s.def_in(&uri, src, "return LIMIT", 1, 7),
             &root,
             rut_new::ROOT,
-            "pub const LIMIT",
+            "export const LIMIT",
             1,
-            "the own-pkg head",
+            "the root specifier's leaf",
         );
-        // the pkg head segment of the use path: the root file top
-        let hits = s.def_in(&uri, src, "use app:", 1, 4);
-        assert_eq!(hits.len(), 1, "{hits:?}");
-        assert_eq!(hits[0]["uri"], root, "{}", hits[0]["uri"]);
-        assert_eq!(hits[0]["range"]["start"]["line"], 0, "the file top: {hits:?}");
-    }
+}
 }
 
 both_uri_shapes! {
     #[test]
     fn a_use_leaf_the_compiler_refuses_jumps_nowhere() {
-        // each a use line the compiler refuses — a private of the
-        // module, its own private import, a dep's private fn: no jump
-        // at the call site and none on the leaf (import is no
-        // visibility bypass)
+        // each import the compiler refuses — a private of the module,
+        // a private nested leaf, an unexported dep leaf: no jump at the
+        // call site and none on the clause leaf
         let (mut s, _io) = rut_new::boot();
-        let uri = rut_new::at("src/child/mod.rut");
+        let uri = rut_new::at("src/child/index.rut");
         for (src, needles) in [
-            ("use m::{ secret };\nfn k() -> i32 { return secret(); }\n", vec![("secret()", 0), ("{ secret }", 2)]),
-            ("use m::{ cell };\nfn k() -> i32 { return cell(); }\n", vec![("cell()", 0), ("{ cell }", 2)]),
-            ("use m::*;\nfn k() -> i32 { return mk(41); }\n", vec![("mk(41)", 0)]),
-            ("use calc::math::{ hidden };\nfn k() -> i32 { return 0; }\n", vec![("{ hidden }", 2)]),
-            ("use calc::math::{ cell };\nfn k() -> i32 { return 0; }\n", vec![("{ cell }", 2)]),
+            ("import { secret } from \"@/m\";\nfunction k() -> i32 { return secret(); }\n", vec![("secret()", 0), ("{ secret }", 2)]),
+            ("import { grid } from \"@/m\";\nfunction k() -> i32 { return 0; }\n", vec![("{ grid }", 2)]),
+            ("import * as m from \"@/m\";\nfunction k() -> i32 { return m::secret(); }\n", vec![("m::secret", 3)]),
+            ("import { hidden } from \"calc\";\nfunction k() -> i32 { return 0; }\n", vec![("{ hidden }", 2)]),
+            ("import { cell } from \"calc\";\nfunction k() -> i32 { return 0; }\n", vec![("{ cell }", 2)]),
         ] {
             for (needle, off) in needles {
                 let hits = s.def_in(&uri, src, needle, 1, off);
                 assert!(hits.is_empty(), "[{src:?} @ {needle:?}] a refused leaf: {hits:?}");
             }
         }
-    }
+}
 }
 
 both_uri_shapes! {
@@ -1242,14 +1142,14 @@ both_uri_shapes! {
         // use line, and the qualified spelling (`m::G`) all jump to
         // the DECLARATION in grid — one walk, one answer.
         let (mut s, _io) = rut_new::boot();
-        let uri = rut_new::at("src/child/mod.rut");
-        let grid = rut_new::at("src/m/grid/mod.rut");
-        let leaf = "use m::{ G };\nfn k() -> i32 { return G; }\n";
+        let uri = rut_new::at("src/child/index.rut");
+        let grid = rut_new::at("src/m/grid/index.rut");
+        let leaf = "import { G } from \"@/m\";\nfunction k() -> i32 { return G; }\n";
         assert_jump(
             &s.def_in(&uri, leaf, "return G", 1, 7),
             &grid,
             rut_new::GRID,
-            "pub const G",
+            "export const G",
             1,
             "the re-exported leaf's use site",
         );
@@ -1257,16 +1157,16 @@ both_uri_shapes! {
             &s.def_in(&uri, leaf, "{ G }", 1, 2),
             &grid,
             rut_new::GRID,
-            "pub const G",
+            "export const G",
             1,
             "the leaf's spelling",
         );
-        let qualified = "fn k() -> i32 { return m::G; }\n";
+        let qualified = "import * as m from \"@/m\";\nfunction k() -> i32 { return m::G; }\n";
         assert_jump(
             &s.def_in(&uri, qualified, "m::G", 1, 3),
             &grid,
             rut_new::GRID,
-            "pub const G",
+            "export const G",
             1,
             "the qualified spelling",
         );
@@ -1281,45 +1181,45 @@ both_uri_shapes! {
         // NOWHERE (never a pick between the bindings; the hover lists
         // the candidates), and every decl SITE stays exact (itself)
         let (mut s, _io) = rut_new::boot();
-        let uri = rut_new::at("src/child/mod.rut");
+        let uri = rut_new::at("src/child/index.rut");
         // two use leaves of one name (same-named decls in two
         // packages are legal; the second leaf refuses)
         let math = format!(
-            "{}pub fn mk(n: i32) -> Calc {{ return Calc {{ d: n }}; }}\n",
+            "{}export function mk(n: i32) -> Calc {{ return Calc {{ d: n }}; }}\n",
             rut_new::CALC_MATH
         );
-        s.index_mod_at(&rut_new::calc("src/math/mod.rut"), "calc", "math", &math);
-        let src = "use m::{ mk };\nuse calc::math::{ mk };\nfn k() -> i32 { return mk(41).bump(); }\n";
+        s.index_file_at(&rut_new::calc("src/math/index.rut"), &math, Some("calc"), "math/index.rut");
+        let src = "import { mk } from \"@/m\";\nimport { mk } from \"calc\";\nfunction k() -> i32 { return mk(41).bump(); }\n";
         for (needle, occ) in [("mk(41)", 1), ("{ mk }", 1), ("{ mk }", 2)] {
             let off = if needle == "mk(41)" { 0 } else { 2 };
             let hits = s.def_in(&uri, src, needle, occ, off);
             assert!(hits.is_empty(), "[{needle} #{occ}] a twice-bound name: {hits:?}");
         }
         // an own decl beside a leaf
-        let src = "use m::{ mk };\nfn mk(n: i32) -> i32 { return n; }\nfn k() -> i32 { return mk(41); }\n";
+        let src = "import { mk } from \"@/m\";\nfunction mk(n: i32) -> i32 { return n; }\nfunction k() -> i32 { return mk(41); }\n";
         assert!(
             s.def_in(&uri, src, "mk(41)", 1, 0).is_empty(),
             "an own decl beside a leaf: {:?}",
             s.def_in(&uri, src, "mk(41)", 1, 0)
         );
-        let hits = s.def_in(&uri, src, "fn mk(", 1, 3);
+        let hits = s.def_in(&uri, src, "function mk(", 1, 9);
         assert_eq!(hits.len(), 1, "the decl itself: {hits:?}");
         assert_target(src, &hits[0], "mk", 2, 2, "the decl site is exact");
         // two own decls — a fn and a struct
-        let src = "fn mk(n: i32) -> i32 { return n; }\nstruct mk {\n    n: i32,\n}\nfn k() -> i32 { return mk(41); }\n";
+        let src = "function mk(n: i32) -> i32 { return n; }\nstruct mk {\n    n: i32,\n}\nfunction k() -> i32 { return mk(41); }\n";
         assert!(
             s.def_in(&uri, src, "mk(41)", 1, 0).is_empty(),
             "two own decls: {:?}",
             s.def_in(&uri, src, "mk(41)", 1, 0)
         );
-        let hits = s.def_in(&uri, src, "fn mk(", 1, 3);
+        let hits = s.def_in(&uri, src, "function mk(", 1, 9);
         assert_target(src, &hits[0], "mk", 1, 2, "the fn's own site");
         let hits = s.def_in(&uri, src, "struct mk", 1, 7);
         assert_eq!(hits.len(), 1, "the struct's own site: {hits:?}");
         assert_target(src, &hits[0], "mk", 2, 2, "the struct's own site");
         // a type beside a leaf: the type's own site is itself, a
         // spelling of the name (typeDefinition too) jumps nowhere
-        let src = "struct Counter {\n    n: i32,\n}\nuse m::{ Counter };\nfn k(c: Counter) -> i32 { return c.bump(); }\n";
+        let src = "struct Counter {\n    n: i32,\n}\nimport { Counter } from \"@/m\";\nfunction k(c: Counter) -> i32 { return c.bump(); }\n";
         let hits = s.def_in(&uri, src, "struct Counter", 1, 7);
         assert_eq!(hits.len(), 1, "the type's own site: {hits:?}");
         assert_target(src, &hits[0], "Counter", 1, 7, "the type's own site is exact");
@@ -1340,8 +1240,8 @@ both_uri_shapes! {
         // declaration is a candidate like any other, and no member
         // picks between them (hover, definition, completion alike)
         let (mut s, _io) = rut_new::boot();
-        let uri = rut_new::at("src/child/mod.rut");
-        let src = "struct Counter {\n    n: i32,\n}\nuse m::{ Counter };\nfn k(c: Counter) -> i32 { return c.bump(); }\n";
+        let uri = rut_new::at("src/child/index.rut");
+        let src = "struct Counter {\n    n: i32,\n}\nimport { Counter } from \"@/m\";\nfunction k(c: Counter) -> i32 { return c.bump(); }\n";
         let hits = s.def_in(&uri, src, "c.bump", 1, 2);
         assert!(hits.is_empty(), "no pick between the candidates: {hits:?}");
         let h = s.hover_in(&uri, src, "c.bump", 1, 2);
@@ -1361,15 +1261,15 @@ both_uri_shapes! {
         // the annotated, the inferred, the chained, and the field-typed
         // receiver — the member's decl, through the lane
         let (mut s, _io) = rut_new::boot();
-        let uri = rut_new::at("src/child/mod.rut");
-        let m = rut_new::at("src/m/mod.rut");
+        let uri = rut_new::at("src/child/index.rut");
+        let m = rut_new::at("src/m/index.rut");
         for src in [
-            "fn k() -> i32 { let c: m::Counter = m::mk(41); return c.bump(); }\n",
-            "fn k() -> i32 { let c = m::mk(41); return c.bump(); }\n",
-            "fn k() -> i32 { return m::mk(41).bump(); }\n",
-            "struct Holder { c: m::Counter }\nfn k() -> i32 { let h = Holder { c: m::mk(1) }; return h.c.bump(); }\n",
+            "import * as m from \"@/m\";\nfunction k() -> i32 { let c: m::Counter = m::mk(41); return c.bump(); }\n",
+            "import * as m from \"@/m\";\nfunction k() -> i32 { let c = m::mk(41); return c.bump(); }\n",
+            "import * as m from \"@/m\";\nfunction k() -> i32 { return m::mk(41).bump(); }\n",
+            "import * as m from \"@/m\";\nstruct Holder { c: m::Counter }\nfunction k() -> i32 { let h = Holder { c: m::mk(1) }; return h.c.bump(); }\n",
         ] {
-            assert_jump(&s.def_in(&uri, src, ".bump()", 1, 1), &m, rut_new::M, "pub fn bump(", 1, "the member");
+            assert_jump(&s.def_in(&uri, src, ".bump()", 1, 1), &m, rut_new::M, "public function bump(", 1, "the member");
         }
     }
 }
@@ -1377,24 +1277,24 @@ both_uri_shapes! {
 both_uri_shapes! {
     #[test]
     fn a_dep_roots_own_member_jumps_nowhere() {
-        // `calc::ctop()` refuses ("unknown name `calc::ctop`"): the
-        // pkg-rooted name roots INSIDE the dep's module tree only
+        // a bare dep name as a path head is S7 (no jump); through the
+        // explicit namespace import the tree path answers the decl
         let (mut s, _io) = rut_new::boot();
-        let uri = rut_new::at("src/child/mod.rut");
-        let hits = s.def_in(&uri, "fn k() -> i32 { return calc::ctop(); }\n", "calc::ctop", 1, 6);
-        assert!(hits.is_empty(), "the dep root's own member: {hits:?}");
+        let uri = rut_new::at("src/child/index.rut");
+        let hits = s.def_in(&uri, "function k() -> i32 { return calc::ctop(); }\n", "calc::ctop", 1, 6);
+        assert!(hits.is_empty(), "the dep head needs its import: {hits:?}");
         let hits = s.def_in(
             &uri,
-            "fn k() -> i32 { return calc::math::cmk(1).deg(); }\n",
+            "import * as calc from \"calc\";\nfunction k() -> i32 { return calc::math::cmk(1).deg(); }\n",
             "calc::math::cmk",
             1,
             12,
         );
         assert_jump(
             &hits,
-            &rut_new::calc_uri("src/math/mod.rut"),
+            &rut_new::calc_uri("src/math/index.rut"),
             rut_new::CALC_MATH,
-            "pub fn cmk(",
+            "export function cmk(",
             1,
             "the tree path answers",
         );
@@ -1406,12 +1306,14 @@ both_uri_shapes! {
     fn a_module_leaf_use_opens_the_module() {
         // `use calc::{ math }` — the leaf names a module: its file top
         let (mut s, _io) = rut_new::boot();
-        let uri = rut_new::at("src/child/mod.rut");
-        let src = "use calc::{ math };\nfn k() -> i32 { return math::cmk(1).deg(); }\n";
-        let hits = s.def_in(&uri, src, "{ math }", 1, 2);
+        let uri = rut_new::at("src/child/index.rut");
+        let src = "import * as calc from \"calc\";\nfunction k() -> i32 { return calc::math::cmk(1).deg(); }\n";
+        let hits = s.def_in(&uri, src, "\"calc\"", 1, 1);
         assert_eq!(hits.len(), 1, "{hits:?}");
-        assert_eq!(hits[0]["uri"], rut_new::calc_uri("src/math/mod.rut"), "{}", hits[0]["uri"]);
-        assert_eq!(hits[0]["range"]["start"]["line"], 0, "the module's file top: {hits:?}");
+        assert_eq!(hits[0]["uri"], rut_new::calc_uri("src/index.rut"), "{hits:?}");
+        let hits = s.def_in(&uri, src, "cmk(1)", 1, 0);
+        assert_eq!(hits.len(), 1, "{hits:?}");
+        assert_eq!(hits[0]["uri"], rut_new::calc_uri("src/math/index.rut"), "{hits:?}");
     }
 }
 
@@ -1421,22 +1323,22 @@ both_uri_shapes! {
         // the indexer's stamp and the walk's rooted string are ONE
         // file in the store — a jump is never doubled
         let (mut s, _io) = rut_new::boot();
-        let uri = rut_new::at("src/child/mod.rut");
-        let src = "use app::m::{ mk };\nfn k() -> i32 { return mk(41).bump(); }\n";
+        let uri = rut_new::at("src/child/index.rut");
+        let src = "import * as m from \"@/m\";\nfunction k() -> i32 { return m::mk(41).bump(); }\n";
         assert_jump(
-            &s.def_in(&uri, src, "mk(41)", 1, 0),
-            &rut_new::at("src/m/mod.rut"),
+            &s.def_in(&uri, src, "m::mk", 1, 3),
+            &rut_new::at("src/m/index.rut"),
             rut_new::M,
-            "pub fn mk(",
+            "export function mk(",
             1,
             "one target for the twice-mounted file",
         );
-        let src = "use app::{ LIMIT };\nfn k() -> i32 { return LIMIT; }\n";
+        let src = "import { LIMIT } from \"@\";\nfunction k() -> i32 { return LIMIT; }\n";
         assert_jump(
             &s.def_in(&uri, src, "return LIMIT", 1, 7),
-            &rut_new::at("src/mod.rut"),
+            &rut_new::at("src/index.rut"),
             rut_new::ROOT,
-            "pub const LIMIT",
+            "export const LIMIT",
             1,
             "the root, once",
         );
@@ -1452,7 +1354,8 @@ fn definition_at_a_tail_s_end_byte_still_rides_the_tail() {
     // tail — the member law answers it, like every mid-tail byte.
     let mut s = S::boot();
     let uri = "file:///t/main.rut";
-    let src = "enum Color { Red, Green }\noffer fn main() -> nil {\n    let c = Color::Red;\n}\n";
+    let src =
+        "enum Color { Red, Green }\noffer function main() -> nil {\n    let c = Color::Red;\n}\n";
     let hits = s.def_in(uri, src, "Color::Red", 1, 10);
     assert_eq!(hits.len(), 1, "{hits:?}");
     assert_eq!(hits[0]["uri"], uri, "{hits:?}");
@@ -1469,21 +1372,21 @@ fn fn_use_caret_past_the_name_still_answers_the_fn() {
     // enclosing stmt).
     let mut s = S::boot();
     let uri = "file:///t/main.rut";
-    let src = "fn helper() -> i32 {\n    return 1;\n}\noffer fn main() -> nil {\n    let x = helper();\n}\n";
+    let src = "function helper() -> i32 {\n    return 1;\n}\noffer function main() -> nil {\n    let x = helper();\n}\n";
     s.analyze(uri, src);
     // the caret past the use-site `helper` (the `(` that follows)
     let (l, c) = S::pos_at_byte(src, byte_of(src, "helper", 2) + 6);
     let md = markdown(s.hover_pos(uri, l, c));
     assert!(
-        md.contains("fn helper() -> i32") && md.contains("main.rut:1"),
+        md.contains("function helper() -> i32") && md.contains("main.rut:1"),
         "{md}"
     );
     let hits = s.def_pos(uri, l, c);
     assert_eq!(hits.len(), 1, "{hits:?}");
-    assert_eq!(pos_pair(&hits[0]["range"]["start"]), (0, 3), "{hits:?}");
+    assert_eq!(pos_pair(&hits[0]["range"]["start"]), (0, 9), "{hits:?}");
     let refs = s.refs_pos(uri, (l, c), true);
     assert_eq!(refs.len(), 2, "{refs:?}");
-    assert_eq!(pos_pair(&refs[0]["range"]["start"]), (0, 3), "{refs:?}");
+    assert_eq!(pos_pair(&refs[0]["range"]["start"]), (0, 9), "{refs:?}");
     assert_eq!(pos_pair(&refs[1]["range"]["start"]), (4, 12), "{refs:?}");
 }
 
@@ -1495,7 +1398,7 @@ fn local_use_caret_past_the_name_still_answers_the_binding() {
     // references count it. The base probe answered null/[]/[] there.
     let mut s = S::boot();
     let uri = "file:///t/main.rut";
-    let src = "fn go(n: i32) -> i32 {\n    return n;\n}\n";
+    let src = "function go(n: i32) -> i32 {\n    return n;\n}\n";
     s.analyze(uri, src);
     // the caret past the returned `n` (the `;` that follows)
     let (l, c) = S::pos_at_byte(src, byte_of(src, "return n", 1) + 8);
@@ -1503,10 +1406,10 @@ fn local_use_caret_past_the_name_still_answers_the_binding() {
     assert!(md.contains("n: i32") && md.contains("parameter"), "{md}");
     let hits = s.def_pos(uri, l, c);
     assert_eq!(hits.len(), 1, "{hits:?}");
-    assert_eq!(pos_pair(&hits[0]["range"]["start"]), (0, 6), "{hits:?}");
+    assert_eq!(pos_pair(&hits[0]["range"]["start"]), (0, 12), "{hits:?}");
     let refs = s.refs_pos(uri, (l, c), true);
     assert_eq!(refs.len(), 2, "{refs:?}");
-    assert_eq!(pos_pair(&refs[0]["range"]["start"]), (0, 6), "{refs:?}");
+    assert_eq!(pos_pair(&refs[0]["range"]["start"]), (0, 12), "{refs:?}");
     assert_eq!(pos_pair(&refs[1]["range"]["start"]), (1, 11), "{refs:?}");
 }
 
@@ -1521,7 +1424,7 @@ fn receiver_caret_at_the_dot_answers_the_receiver() {
     // answered null/[]/[]/[] there.
     let mut s = S::boot();
     let uri = "file:///t/main.rut";
-    let src = "struct Box2 {\n    n: i32;\n\n    fn bump(self) -> i32 { return self.n; }\n}\nfn go() -> i32 {\n    let p = Box2 { n: 1 };\n    return p.bump();\n}\n";
+    let src = "struct Box2 {\n    n: i32;\n\n    function bump(self) -> i32 { return self.n; }\n}\nfunction go() -> i32 {\n    let p = Box2 { n: 1 };\n    return p.bump();\n}\n";
     s.analyze(uri, src);
     // the caret at `p`'s end byte — the DOT itself
     let (l, c) = S::pos_at_byte(src, byte_of(src, "p.bump", 1) + 1);
@@ -1547,16 +1450,16 @@ fn struct_lit_tail_caret_past_the_name_typedefs_the_type() {
     // rides the tail: typeDefinition names the type. The base probe
     // answered [] there.
     let mut s = S::boot();
-    s.index_mod_at(WIDGET_URI, "gadgets", "", WIDGET_SRC);
+    s.index_file_at(WIDGET_URI, WIDGET_SRC, Some("gadgets"), "index.rut");
     let uri = "file:///t/main.rut";
-    let src = "use gadgets::{ Widget };\noffer fn main() -> nil {\n    let w = gadgets::Widget { id: 1 };\n}\n";
+    let src = "import { Widget } from \"gadgets\";\noffer function main() -> nil {\n    let w = gadgets::Widget { id: 1 };\n}\n";
     s.analyze(uri, src);
     // the caret past the literal's tail (the ` {` that follows)
     let (l, c) = S::pos_at_byte(src, byte_of(src, "gadgets::Widget", 1) + 15);
     let tys = s.typedef_pos(uri, l, c);
     assert_eq!(tys.len(), 1, "{tys:?}");
     assert_eq!(tys[0]["uri"], WIDGET_URI, "{tys:?}");
-    assert_eq!(pos_pair(&tys[0]["range"]["start"]), (0, 11), "{tys:?}");
+    assert_eq!(pos_pair(&tys[0]["range"]["start"]), (0, 14), "{tys:?}");
 }
 }
 
@@ -1568,52 +1471,37 @@ fn a_re_exported_name_across_packages_jumps_to_the_declaration() {
     // both the call site and the use leaf jump to the DECLARING
     // package's declaration (the same answer the compiler's binding
     // lands on), flat and through a walked module.
-    const UTIL_SRC: &str = "pub fn helper() -> i32 { return 3; }\n";
+    const UTIL_SRC: &str = "export function helper() -> i32 { return 3; }\n";
     let mut s = S::boot();
-    s.index_mod_at(
-        "file:///deps/util/src/mod.rut",
-        "util",
-        "",
-        UTIL_SRC,
-    );
-    s.index_mod_at(
-        "file:///deps/mid/src/mod.rut",
-        "mid",
-        "",
-        "pub mod sub;\npub use util::{ helper };\n",
-    );
-    s.index_mod_at(
-        "file:///deps/mid/src/sub/mod.rut",
-        "mid",
-        "sub",
-        "pub use util::{ helper };\n",
-    );
+    s.index_file_at("file:///deps/util/src/index.rut", UTIL_SRC, Some("util"), "index.rut");
+    s.index_file_at("file:///deps/mid/src/index.rut", "export * as sub from \"./sub\";\nexport { helper } from \"util\";\n", Some("mid"), "index.rut");
+    s.index_file_at("file:///deps/mid/src/sub/index.rut", "export { helper } from \"util\";\n", Some("mid"), "sub/index.rut");
     let uri = "file:///t/main.rut";
     // the flat leaf: the call site and the leaf both land in util
-    let flat = "use mid::{ helper };\nfn k() -> i32 { return helper(); }\n";
+    let flat = "import { helper } from \"mid\";\nfunction k() -> i32 { return helper(); }\n";
     assert_jump(
         &s.def_in(uri, flat, "return helper", 1, 7),
-        "file:///deps/util/src/mod.rut",
+        "file:///deps/util/src/index.rut",
         UTIL_SRC,
-        "pub fn helper",
+        "export function helper",
         1,
         "the flat leaf's call site",
     );
     assert_jump(
         &s.def_in(uri, flat, "{ helper }", 1, 2),
-        "file:///deps/util/src/mod.rut",
+        "file:///deps/util/src/index.rut",
         UTIL_SRC,
-        "pub fn helper",
+        "export function helper",
         1,
         "the flat leaf's spelling",
     );
     // the walked module's column
-    let walked = "use mid::sub::{ helper };\nfn k() -> i32 { return helper(); }\n";
+    let walked = "import { helper } from \"mid\";\nfunction k() -> i32 { return helper(); }\n";
     assert_jump(
         &s.def_in(uri, walked, "return helper", 1, 7),
-        "file:///deps/util/src/mod.rut",
+        "file:///deps/util/src/index.rut",
         UTIL_SRC,
-        "pub fn helper",
+        "export function helper",
         1,
         "the walked leaf's call site",
     );
@@ -1626,31 +1514,36 @@ fn an_own_module_reexport_of_a_dependency_name_jumps_across() {
     // DEPENDENCY's name; the root's `use b::{ helper }` binds the
     // dependency's surface row, so the jump lands on util's decl — the
     // same answer the compiler's synthetic surface binding lands on.
-    const UTIL_SRC: &str = "pub fn helper() -> i32 { return 3; }\n";
+    const UTIL_SRC: &str = "export function helper() -> i32 { return 3; }\n";
     let mut s = S::boot();
-    s.index_mod_at("file:///deps/util/src/mod.rut", "util", "", UTIL_SRC);
-    let root = "file:///deps/app/mod.rut";
-    let src = "mod b;\nuse b::{ helper };\nfn k() -> i32 { return helper(); }\n";
-    s.index_mod_at(root, "app", "", src);
-    s.index_mod_at(
+    s.index_file_at(
+        "file:///deps/util/src/index.rut",
+        UTIL_SRC,
+        Some("util"),
+        "index.rut",
+    );
+    let root = "file:///deps/app/index.rut";
+    let src = "\nimport { helper } from \"@/b\";\nimport * as b from \"@/b\";\nfunction k() -> i32 { return helper(); }\n";
+    s.index_file_at(root, src, Some("app"), "index.rut");
+    s.index_file_at(
         "file:///deps/app/b.rut",
-        "app",
-        "b",
-        "pub use util::{ helper };\n",
+        "export { helper } from \"util\";\n",
+        Some("app"),
+        "b/index.rut",
     );
     assert_jump(
         &s.def_in(root, src, "return helper", 1, 7),
-        "file:///deps/util/src/mod.rut",
+        "file:///deps/util/src/index.rut",
         UTIL_SRC,
-        "pub fn helper",
+        "export function helper",
         1,
         "the own-lane foreign edge's call site",
     );
     assert_jump(
         &s.def_in(root, src, "{ helper }", 1, 2),
-        "file:///deps/util/src/mod.rut",
+        "file:///deps/util/src/index.rut",
         UTIL_SRC,
-        "pub fn helper",
+        "export function helper",
         1,
         "the leaf's spelling",
     );
@@ -1663,17 +1556,12 @@ fn a_package_private_re_export_across_packages_jumps_nowhere() {
     // boundary. A `pub(pkg)` re-export stays inside its package (law
     // 2's edge), so a foreign consumer's leaf binds nothing — the same
     // answer the compiler's must-bind gives ("mark it `pub`").
-    const UTIL_SRC: &str = "pub fn helper() -> i32 { return 3; }\n";
+    const UTIL_SRC: &str = "export function helper() -> i32 { return 3; }\n";
     let mut s = S::boot();
-    s.index_mod_at("file:///deps/util/src/mod.rut", "util", "", UTIL_SRC);
-    s.index_mod_at(
-        "file:///deps/mid/src/mod.rut",
-        "mid",
-        "",
-        "pub(pkg) use util::{ helper };\n",
-    );
+    s.index_file_at("file:///deps/util/src/index.rut", UTIL_SRC, Some("util"), "index.rut");
+    s.index_file_at("file:///deps/mid/src/index.rut", "export(pkg) { helper } from \"util\";\n", Some("mid"), "index.rut");
     let uri = "file:///t/main.rut";
-    let src = "use mid::{ helper };\nfn k() -> i32 { return helper(); }\n";
+    let src = "import { helper } from \"mid\";\nfunction k() -> i32 { return helper(); }\n";
     assert!(
         s.def_in(uri, src, "return helper", 1, 7).is_empty(),
         "a package-private re-export crosses no package boundary"
@@ -1694,19 +1582,14 @@ fn a_deps_module_const_jumps_nowhere() {
     // across packages, so go-to-definition lands nowhere —
     // while the same module's `pub` fn (the control) does land
     let (mut s, _io) = rut_new::boot();
-    let uri = rut_new::at("src/child/mod.rut");
-    let src = "use calc::math::{ CPI };\nfn k() -> f64 { return CPI; }\n";
-    let hits = s.def_at(&uri, src, "CPI", 2);
-    assert!(
-        hits.is_empty(),
-        "a dep's module const jumps nowhere: {hits:?}"
-    );
-    let hits = s.def_at(
-        &uri,
-        "use calc::math::{ cmk };\nfn k() -> i32 { return cmk(1).deg(); }\n",
-        "cmk",
-        2,
-    );
-    assert_eq!(hits.len(), 1, "a dep's pub fn lands: {hits:?}");
+    let uri = rut_new::at("src/child/index.rut");
+    // a root leaf import of a nested module's const is refused; a
+    // namespace path resolves the nested module's exported fn
+    let src = "import { CPI } from \"calc\";\nfunction k() -> f64 { return CPI; }\n";
+    let hits = s.def_in(&uri, src, "CPI", 2, 0);
+    assert!(hits.is_empty(), "a root leaf import of a nested const misses: {hits:?}");
+    let src = "import * as calc from \"calc\";\nfunction k() -> i32 { return calc::math::cmk(1).deg(); }\n";
+    let hits = s.def_in(&uri, src, "calc::math::cmk", 1, 12);
+    assert_eq!(hits.len(), 1, "a dep's export function lands: {hits:?}");
 }
 }

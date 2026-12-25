@@ -119,20 +119,20 @@ fn run_loop(vm: &mut Vm, cap: usize) {
 #[test]
 fn select2_answers_the_first_ready() {
     let src = r#"
-use ink::{ create_logger, logger_log };
-use futures::{ launch_future, sleep, select2, Either2 };
+import { create_logger, logger_log } from "ink";
+import { launch_future, sleep, select2, Either2 } from "futures";
 
-async fn slow(log: opaque) -> str {
+async function slow(log: opaque) -> str {
     await sleep(500);
     return "slow";
 }
 
-async fn quick(log: opaque) -> str {
+async function quick(log: opaque) -> str {
     await sleep(5);
     return "quick";
 }
 
-async fn raced(log: opaque) -> nil {
+async function raced(log: opaque) -> nil {
     let winner = await select2(slow(log), quick(log));
     if (winner.is_a()) {
         logger_log(log, 2, f"slow: {winner.a_value()}");
@@ -141,7 +141,7 @@ async fn raced(log: opaque) -> nil {
     }
 }
 
-offer fn main() -> nil {
+offer function main() -> nil {
     let log = create_logger("t");
     launch_future(raced(log));
 }
@@ -160,15 +160,15 @@ fn select2_types_the_two_sides_distinctly() {
     // `select2<str, nil>`: the timeout side answers nil — the winner's
     // type is the fn signature's Either2<T, U>, no casts anywhere.
     let src = r#"
-use ink::{ create_logger, logger_log };
-use futures::{ launch_future, sleep, select2, Either2 };
+import { create_logger, logger_log } from "ink";
+import { launch_future, sleep, select2, Either2 } from "futures";
 
-async fn fetch(log: opaque) -> str {
+async function fetch(log: opaque) -> str {
     await sleep(500);
     return "payload";
 }
 
-async fn fetch_or_timeout(log: opaque) -> nil {
+async function fetch_or_timeout(log: opaque) -> nil {
     let winner = await select2(fetch(log), sleep(50));
     if (winner.is_a()) {
         logger_log(log, 2, f"got {winner.a_value()}");
@@ -177,7 +177,7 @@ async fn fetch_or_timeout(log: opaque) -> nil {
     }
 }
 
-offer fn main() -> nil {
+offer function main() -> nil {
     let log = create_logger("t");
     launch_future(fetch_or_timeout(log));
 }
@@ -194,36 +194,36 @@ fn select2_cancels_the_loser_through_its_drop_path() {
     // release in reverse binding order, the Disposal hook fires, and
     // the loser's continuation NEVER runs.
     let src = r#"
-use builtin::{ DisposalContext };
-use ink::{ Logger };
-use ink::{ create_logger, logger_log };
-use futures::{ launch_future, sleep, select2, Either2 };
+import { DisposalContext } from "builtin";
+import { Logger } from "ink";
+import { create_logger, logger_log } from "ink";
+import { launch_future, sleep, select2, Either2 } from "futures";
 
 struct Tracked {
     n: i32 = 0;
 
-    [disposal] fn dispose_tracked(self, cx: DisposalContext) {
+    [disposal] function dispose_tracked(self, cx: DisposalContext) {
         Logger::new("t").info(f"gone {self.n}");
     }
 }
 
-async fn loser(log: opaque, n: i32) -> nil {
+async function loser(log: opaque, n: i32) -> nil {
     let t = Tracked { n: n };
     await sleep(60_000);
     logger_log(log, 2, "loser finished");   // must never run
 }
 
-async fn winner(log: opaque) -> nil {
+async function winner(log: opaque) -> nil {
     await sleep(5);
     logger_log(log, 2, "won");
 }
 
-async fn raced(log: opaque) -> nil {
+async function raced(log: opaque) -> nil {
     let w = await select2(loser(log, 7), winner(log));
     logger_log(log, 2, "raced done");
 }
 
-offer fn main() -> nil {
+offer function main() -> nil {
     let log = create_logger("t");
     launch_future(raced(log));
 }
@@ -260,24 +260,24 @@ fn select2_over_select2_composes_the_composite() {
     // runtime. Distinct answer types on every lane pin the whole
     // spelling: `Either2<Either2<str, u32>, nil>`.
     let src = r#"
-use ink::{ create_logger, logger_log };
-use futures::{ launch_future, sleep, select2, Either2 };
+import { create_logger, logger_log } from "ink";
+import { launch_future, sleep, select2, Either2 } from "futures";
 
-async fn slow(log: opaque) -> str {
+async function slow(log: opaque) -> str {
     await sleep(50);
     return "a";
 }
 
-async fn quick(log: opaque) -> u32 {
+async function quick(log: opaque) -> u32 {
     await sleep(10);
     return 7;
 }
 
-async fn far(log: opaque) -> nil {
+async function far(log: opaque) -> nil {
     await sleep(500);
 }
 
-async fn raced(log: opaque) -> nil {
+async function raced(log: opaque) -> nil {
     let w = await select2(select2(slow(log), quick(log)), far(log));
     if (w.is_a()) {
         let inner = w.a_value();
@@ -293,7 +293,7 @@ async fn raced(log: opaque) -> nil {
     }
 }
 
-offer fn main() -> nil {
+offer function main() -> nil {
     let log = create_logger("t");
     launch_future(raced(log));
 }
@@ -317,19 +317,19 @@ fn select2_races_a_dep_unit_future() {
     // at mint time) must agree ACROSS units for the composite frame
     // the compiler minted to be the one `find_ty` finds.
     const DEP: &str = r#"
-use futures::{ sleep };
+import { sleep } from "futures";
 
-pub async fn dep_fetch() -> str {
+export async function dep_fetch() -> str {
     await sleep(5);
     return "payload";
 }
 "#;
     let src = r#"
-use ink::{ create_logger, logger_log };
-use futures::{ launch_future, sleep, select2, Either2 };
-use lib::{ dep_fetch };
+import { create_logger, logger_log } from "ink";
+import { launch_future, sleep, select2, Either2 } from "futures";
+import { dep_fetch } from "lib";
 
-async fn raced(log: opaque) -> nil {
+async function raced(log: opaque) -> nil {
     let w = await select2(dep_fetch(), sleep(50));
     if (w.is_a()) {
         let v = w.a_value();
@@ -339,7 +339,7 @@ async fn raced(log: opaque) -> nil {
     }
 }
 
-offer fn main() -> nil {
+offer function main() -> nil {
     let log = create_logger("t");
     launch_future(raced(log));
 }
@@ -361,32 +361,32 @@ offer fn main() -> nil {
 #[test]
 fn select_all_answers_the_winner_index_and_value() {
     let src = r#"
-use builtin::{ Future, DisposalContext };
-use ink::{ Logger };
-use ink::{ create_logger, logger_log };
-use futures::{ launch_future, sleep, select_all };
+import { Future, DisposalContext } from "builtin";
+import { Logger } from "ink";
+import { create_logger, logger_log } from "ink";
+import { launch_future, sleep, select_all } from "futures";
 
 struct Tracked {
     tag: str;
 
-    [disposal] fn dispose_tracked(self, cx: DisposalContext) {
+    [disposal] function dispose_tracked(self, cx: DisposalContext) {
         Logger::new("t").info(f"cancelled {self.tag}");
     }
 }
 
-async fn worker(log: opaque, ms: u32, tag: str) -> str {
+async function worker(log: opaque, ms: u32, tag: str) -> str {
     let t = Tracked { tag: tag };
     await sleep(ms);
     return tag;
 }
 
-async fn raced(log: opaque) -> nil {
+async function raced(log: opaque) -> nil {
     let workers: [Future<str>] = [worker(log, 300, "a"), worker(log, 10, "b"), worker(log, 200, "c")];
     let (i, v) = await select_all(workers);
     logger_log(log, 2, f"winner {i}:{v}");
 }
 
-offer fn main() -> nil {
+offer function main() -> nil {
     let log = create_logger("t");
     launch_future(raced(log));
 }
@@ -420,23 +420,23 @@ fn completer_resolves_a_parked_awaiter() {
     // resolution right settles it from "callback" side; stability on a
     // second resolve (false — already retired).
     let src = r#"
-use builtin::{ Future };
-use ink::{ create_logger, logger_log };
-use futures::{ launch_future, sleep, completer, Completer };
+import { Future } from "builtin";
+import { create_logger, logger_log } from "ink";
+import { launch_future, sleep, completer, Completer } from "futures";
 
-async fn waiter(log: opaque, f: Future<str>) -> nil {
+async function waiter(log: opaque, f: Future<str>) -> nil {
     let v = await f;
     logger_log(log, 2, f"got {v}");
 }
 
-async fn settle_later(log: opaque, done: Completer<str>) -> nil {
+async function settle_later(log: opaque, done: Completer<str>) -> nil {
     await sleep(10);
     let first = done.resolve("settled");
     let second = done.resolve("again");
     logger_log(log, 2, f"resolve {first} then {second}");
 }
 
-offer fn main() -> nil {
+offer function main() -> nil {
     let log = create_logger("t");
     let (f, done) = completer<str>();
     launch_future(waiter(log, f));
@@ -456,17 +456,17 @@ offer fn main() -> nil {
 fn completer_answers_before_the_await() {
     // already-done at the probe: the await falls straight through
     let src = r#"
-use builtin::{ Future };
-use ink::{ create_logger, logger_log };
-use futures::{ launch_future, completer, Completer };
+import { Future } from "builtin";
+import { create_logger, logger_log } from "ink";
+import { launch_future, completer, Completer } from "futures";
 
-async fn waiter(log: opaque, f: Future<u32>, done: Completer<u32>) -> nil {
+async function waiter(log: opaque, f: Future<u32>, done: Completer<u32>) -> nil {
     done.resolve(41);
     let v = await f;
     logger_log(log, 2, f"answer {v}");
 }
 
-offer fn main() -> nil {
+offer function main() -> nil {
     let log = create_logger("t");
     let (f, done) = completer<u32>();
     launch_future(waiter(log, f, done));
@@ -483,23 +483,23 @@ fn completer_feeds_a_select_race() {
     // the callback→async composition: a PLAIN fn returning a Future
     // (no async block), raced against a sleep through select2.
     let src = r#"
-use builtin::{ Future };
-use ink::{ create_logger, logger_log };
-use futures::{ launch_future, sleep, select2, completer, Completer, Either2 };
+import { Future } from "builtin";
+import { create_logger, logger_log } from "ink";
+import { launch_future, sleep, select2, completer, Completer, Either2 } from "futures";
 
 // the callback side: settle the future when the "response" arrives
-fn fake_fetch(tag: str) -> Future<str> {
+function fake_fetch(tag: str) -> Future<str> {
     let (f, done) = completer<str>();
     launch_future(settle_later(done, tag));
     return f;
 }
 
-async fn settle_later(done: Completer<str>, tag: str) -> nil {
+async function settle_later(done: Completer<str>, tag: str) -> nil {
     await sleep(10);
     done.resolve(tag);
 }
 
-async fn fetch_or_timeout(log: opaque) -> nil {
+async function fetch_or_timeout(log: opaque) -> nil {
     let winner = await select2(fake_fetch("payload"), sleep(5_000));
     if (winner.is_a()) {
         logger_log(log, 2, f"got {winner.a_value()}");
@@ -508,7 +508,7 @@ async fn fetch_or_timeout(log: opaque) -> nil {
     }
 }
 
-offer fn main() -> nil {
+offer function main() -> nil {
     let log = create_logger("t");
     launch_future(fetch_or_timeout(log));
 }
@@ -529,21 +529,21 @@ fn the_drain_records_the_minted_rows() {
     // types), the ids the engine side looks the family up by instead of
     // re-deriving a name.
     let src = r#"
-use builtin::{ Future };
-use futures::{ launch_future, sleep, select2, Either2, completer, Completer };
+import { Future } from "builtin";
+import { launch_future, sleep, select2, Either2, completer, Completer } from "futures";
 
-async fn raced() -> nil {
+async function raced() -> nil {
     let w = await select2(sleep(5), sleep(50));
     let _ = w.is_a();
 }
 
-async fn waiter(f: Future<str>, done: Completer<str>) -> nil {
+async function waiter(f: Future<str>, done: Completer<str>) -> nil {
     done.resolve("x");
     let v = await f;
     let _ = v;
 }
 
-offer fn main() -> nil {
+offer function main() -> nil {
     launch_future(raced());
     let (f, done) = completer<str>();
     launch_future(waiter(f, done));

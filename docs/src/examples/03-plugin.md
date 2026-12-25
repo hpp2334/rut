@@ -2,7 +2,7 @@
 
 A Rust chat-room **server** with a rut **moderator plugin** — the
 first example built on two things at once: **re-entrant `vm.call`**
-(the host calls rut, and a host fn called *by* rut calls back into
+(the host calls rut, and a host function called *by* rut calls back into
 rut while the first call is still parked) and **both `opaque`
 directions** (rut hands the host a handle to its own state; the host
 hands rut a handle to the server's event bus). It is also the
@@ -49,8 +49,8 @@ protocol:
 ```text
 RUST biz (main / tests)      ->  typed Plugin methods, no vm.call
 RUST adapter (src/lib.rs)    ->  the ONLY vm.call sites
-RUT adapter (plugin/src/mod.rut) ->  the ONLY offer fns; one-line forwards
-RUT biz (Moderator)          ->  pure logic + emit, no offer fn
+RUT adapter (plugin/src/index.rut) ->  the ONLY offer functions; one-line forwards
+RUT biz (Moderator)          ->  pure logic + emit, no offer function
 ```
 
 The moderator rules themselves are plain rut — flood control (three
@@ -58,7 +58,7 @@ consecutive messages from one sender mutes them), muted users
 rejected on rejoin, a `!stats` command, tick heartbeats:
 
 ```rut
-pub fn on_msg(self, user: str, text: str) {
+export function on_msg(self, user: str, text: str) {
     if (self.is_muted(user)) {
         self.say("muted", user);
     } else if (text == "!stats") {
@@ -88,12 +88,12 @@ the business logic never spells a crossing.
 ### The handshake: both opaque directions meet
 
 Closures cannot cross the boundary in either direction, so callbacks
-register **by name**: the plugin hands the host the `offer fn` names it
+register **by name**: the plugin hands the host the `offer function` names it
 wants wired to each topic, and returns the handle to its own state
 (`init` is the entire handshake — bus box in, state handle out):
 
 ```rut
-offer fn init(bus: opaque) -> opaque {
+offer function init(bus: opaque) -> opaque {
     subscribe(bus, "join", "on_join");
     subscribe(bus, "msg", "on_msg");
     subscribe(bus, "leave", "on_leave");
@@ -140,18 +140,18 @@ rut_vm::pkg_fn!(pkg, "emit", (Opaque<EventBus>, &str, &str) -> (),
 bus stays mutably borrowed *across* the nested call — the value
 boundary's borrow guard is what makes that sound: a second `emit`
 fired from inside `render_line` would trap on the guard instead of
-racing. On the rut side, `render_line` is the one-line offer fn the host
+racing. On the rut side, `render_line` is the one-line offer function the host
 re-enters — pure string work, so it runs on its own (the line it
 prints below is the transcript's broadcast row):
 
 ```rut
-use ink::{ Logger };
+import { Logger } from "ink";
 
-offer fn render_line(topic: str, payload: str) -> str {
+offer function render_line(topic: str, payload: str) -> str {
     return f"[{topic}] {payload}";
 }
 
-offer fn main() {
+offer function main() {
     let log = Logger::new("bus");
     log.info(render_line("broadcast", "<ada> hello world"));
 }
@@ -187,15 +187,15 @@ source exactly like the directory
 ([the source zip](../reference/source-zip.md)).
 
 `server/` is the interesting dependency: an **ordinary package**
-whose `src/mod.rut` declares the two crossing rows — bodiless
-`pub host fn` signatures beside ordinary source — with the Rust
+whose `src/index.rut` declares the two crossing rows — bodiless
+`export host function` signatures beside ordinary source — with the Rust
 embedder binding the bodies under the package's own name scope
-([Host fns](../reference/host-fns.md)):
+([Host functions](../reference/host-fns.md)):
 
 ```rut
-pub host fn subscribe(bus: opaque, topic: str, handler: str);
+export host function subscribe(bus: opaque, topic: str, handler: str);
 
-pub host fn emit(bus: opaque, topic: str, payload: str);
+export host function emit(bus: opaque, topic: str, payload: str);
 ```
 
 `main.rs` packs the same directory with
@@ -213,7 +213,7 @@ rut run path/to/mod.zip        # the packed source form
 
 The Rust side mirrors the rut layering: business code calls typed
 methods (`p.join("ada")`, `p.msg(...)`), and `vm.call` happens in
-exactly one dispatcher that looks up the subscribed `offer fn` name per
+exactly one dispatcher that looks up the subscribed `offer function` name per
 topic — unknown topics are dropped, not trapped, so a server keeps
 running when a plugin didn't subscribe.
 
@@ -224,7 +224,7 @@ running when a plugin didn't subscribe.
   unchanged, its dependency closure embedded as source.
 - **Registration by name, not by closure** — callbacks never cross
   the boundary as values, in either direction.
-- **Re-entrancy is sound by construction**: a host fn can call back
+- **Re-entrancy is sound by construction**: a host function can call back
   into rut mid-op, and the borrow guard turns a would-be data race
   into a loud trap.
 - **Both `opaque` directions** compose: rut-state-out,

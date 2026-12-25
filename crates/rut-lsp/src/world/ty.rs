@@ -641,7 +641,7 @@ fn shape_of(file: &File, t: TyRef) -> Shape {
 /// a fn type's rendering — `fn(A, B) -> R`
 fn render_fn(params: &[Ty], ret: &Ty) -> String {
     format!(
-        "fn({}) -> {}",
+        "function({}) -> {}",
         params
             .iter()
             .map(|p| p.text.as_str())

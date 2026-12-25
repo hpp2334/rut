@@ -27,9 +27,9 @@ use crate::pkg::state::*;
 
 /// The declaration stage's one door: the scope fills (the four
 /// collection passes over the root items) and the two gates beside it
-/// run — the `offer fn` crossings and the module consts' load-time
+/// run — the `offer function` crossings and the module consts' load-time
 /// law. The scope is complete when this returns (level 1's bindings
-/// were laid at bind; a `use` is a root item — the first body starts
+/// were laid at bind; an `import` is a root item — the first body starts
 /// after this).
 pub(crate) fn all(
     _pkg: &Pkg,

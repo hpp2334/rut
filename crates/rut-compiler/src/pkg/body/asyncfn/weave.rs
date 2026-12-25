@@ -1,10 +1,10 @@
-//! The async weave: an `async fn(..)` (or an `async { }` block)
+//! The async weave: an `async function(..)` (or an `async { }` block)
 //! compiles into the hidden frame's driven half — the
 //! frame IS the coroutine, the body becomes its `yield`, and the
 //! exports answer the closed `Future<T>` struct (v20: no trait, no
 //! impl row — the struct's designated slot row is the layout binding).
 //!
-//! The woven FuncCode (one per async fn, existing ops only):
+//! The woven FuncCode (one per async function, existing ops only):
 //!
 //! ```text
 //! entry:  jmp l_dispatch
@@ -354,11 +354,11 @@ impl<'a, 'b, 'r> FnCompiler<'a, 'b, 'r> {
     }
 }
 
-/// Compile one async fn instantiation into the emit sink: the weave
+/// Compile one async function instantiation into the emit sink: the weave
 /// sketched in the module docs. Dispatched from `FnCompiler::compile`
-/// when the fn node is `is_async`.
+/// when the function node is `is_async`.
 ///
-/// v20 — the sugar law: `async fn work(params) -> T { BODY }` is sugar
+/// v20 — the sugar law: `async function work(params) -> T { BODY }` is sugar
 /// over `fn work(params) -> Future<T> { return async { BODY }; }`. No
 /// context is injected — the frame record IS the context; an async
 /// fn's parameters are ordinary values.
@@ -456,7 +456,7 @@ pub(crate) fn compile_async_fn<'a>(
 }
 
 /// The shared weave: dispatch + arms + the body, one FuncCode per
-/// async producer (an `async fn`'s body or an `async { }` block's).
+/// async producer (an `async function`'s body or an `async { }` block's).
 /// `name` is the weaved fn's spelling (the fn's name, or the block's
 /// reserved `#async@<node>`); the frame alone is the yield ABI.
 #[allow(clippy::too_many_arguments)] // the arity IS the pass's shape — plumbing, not an API to nest
@@ -522,7 +522,7 @@ pub(super) fn weave_async_body_infer<'a>(
     let state_reg = c.new_reg(layout.ckpt_ty);
     c.fn_scope
         .bind(frame_local, frame_reg, layout.frame_ty, false, Vec::new());
-    // the producer's values (an async fn's params; an async block's
+    // the producer's values (an async function's params; an async block's
     // captures): fields LOCALS_BASE.. — restore at every arm
     for (i, (pname, pty)) in param_fields.iter().enumerate() {
         let reg = c.new_reg(*pty);

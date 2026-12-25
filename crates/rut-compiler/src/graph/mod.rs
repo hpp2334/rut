@@ -8,15 +8,15 @@
 
 // crate-internal (never public — the graph stages are sealed)
 mod emit;
+mod imports;
 mod inputs;
 mod program;
-mod uses;
 mod walk;
 
 pub(crate) use emit::{Emitter, Instantiation};
+pub(crate) use imports::{DepDecl, ImportIndex, ImportTarget};
 pub(crate) use inputs::{BoundDep, CompileInputs};
 pub(crate) use program::{Head, ProgramGraph};
-pub(crate) use uses::{DepDecl, UseIndex, UseTarget};
 pub(crate) use walk::diag_file;
 
 use rut_ast::lexer::diag::Diag;

@@ -109,7 +109,7 @@ Call ops:
 |---|---|
 | `Call { func, argv, dst }` | the one direct call — free functions, struct methods (`a.m(..)` and the static spelling `A::m(a, ..)` alike: the receiver is `argv[0]` and arrives as the callee's `params[0]`), struct construction, closure entries, and host thunks |
 | `CallI { slot, argv, dst }` | interface itable call — the only path for interface-typed receivers: always dynamic, even when the receiver's exact struct is statically known |
-| `CallFn { fval, argv, dst }` | call through an `fn`-typed value (closures: two consecutive registers, `{ fn_ptr, env }`) |
+| `CallFn { fval, argv, dst }` | call through an `function`-typed value (closures: two consecutive registers, `{ fn_ptr, env }`) |
 | `CallNat { nat, recv, argv, dst }` | internal native, `recv == NOREG` for free functions |
 
 ## Internal natives (`CallNat`)
@@ -144,12 +144,12 @@ An op exists for exactly one of three reasons:
    constant. Hence no type-id op.
 2. **Nothing polymorphic, nothing named.** An interface-typed receiver gets
    exactly one op (`CallI`) through its itable. Slice-view indexing and
-   `len` are ordinary calls through the view's engine impl. The
+   `len` are ordinary calls through the view's engine implement. The
    erasure primitive's names lower to primitives — the type-call
    `opaque(v)` to the
    `Box` op, `opaque::downcast<T>(o)` to the primitive's member code
    (below) — and both
-   are ambient: no `use` gates them ([opaque — erasure and
+   are ambient: no import gates them ([opaque — erasure and
    downcast](opaque.md)).
 3. **Concrete memory + control + the type machine's box question.** Ops
    touch memory only through compile-time-known layouts (inline blocks,
@@ -192,7 +192,7 @@ them ([The compiler pipeline](compiler.md)).
 
 ## Async lowering
 
-`async fn` compiles to a state machine with **zero extra opcodes**:
+`async function` compiles to a state machine with **zero extra opcodes**:
 
 - Each `await` is a checkpoint state — one enum-member-style singleton per
   suspension point, stored in the hidden frame's state field.

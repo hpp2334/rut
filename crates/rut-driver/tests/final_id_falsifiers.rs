@@ -56,18 +56,18 @@ fn run_main(p: rut_ir::program::Program) -> i64 {
 
 /// `lib` declares the spellings `tag`, `pick` and `Cart`.
 const LIB: &str = "\
-pub fn tag() -> i64 {
+export function tag() -> i64 {
     return 1;
 }
 
-pub fn pick<T>(a: T, b: T) -> T {
+export function pick<T>(a: T, b: T) -> T {
     return a;
 }
 
-pub struct Cart {
-    pub n: i64;
+export struct Cart {
+    public n: i64;
 
-    pub fn get(self) -> i64 {
+    public function get(self) -> i64 {
         return self.n + 10;
     }
 }
@@ -75,18 +75,18 @@ pub struct Cart {
 
 /// `mid` reaches `lib`'s names and re-exports them under its own.
 const MID: &str = "\
-use lib::{ tag, pick, Cart };
+import { tag, pick, Cart } from \"lib\";
 
-pub fn lib_tag() -> i64 {
+export function lib_tag() -> i64 {
     return tag();
 }
 
-pub fn lib_pick(a: i64, b: i64) -> i64 {
+export function lib_pick(a: i64, b: i64) -> i64 {
     let r: i64 = pick<i64>(a, b);
     return r;
 }
 
-pub fn lib_cart(n: i64) -> i64 {
+export function lib_cart(n: i64) -> i64 {
     let c = Cart { n: n };
     return c.get();
 }
@@ -96,25 +96,25 @@ pub fn lib_cart(n: i64) -> i64 {
 /// name it also declares (the one-name law) — and reaches `lib`'s
 /// twins only through `mid`.
 const APP: &str = "\
-use mid::{ lib_tag, lib_pick, lib_cart };
+import { lib_tag, lib_pick, lib_cart } from \"mid\";
 
-fn tag() -> i64 {
+function tag() -> i64 {
     return 2;
 }
 
-fn pick<T>(a: T, b: T) -> T {
+function pick<T>(a: T, b: T) -> T {
     return b;
 }
 
 struct Cart {
-    pub n: i64;
+    public n: i64;
 
-    fn get(self) -> i64 {
+    function get(self) -> i64 {
         return self.n + 20;
     }
 }
 
-offer fn main() -> i64 {
+offer function main() -> i64 {
     let own = Cart { n: 5 };
     let mine: i64 = pick<i64>(1, 2);
     return tag() + lib_tag() + own.get() + lib_cart(3) + mine + lib_pick(1, 2);
@@ -142,31 +142,31 @@ fn same_named_declarations_in_two_packages_keep_their_own_bodies() {
 
 /// `util` owns the generic struct the checked bodies instantiate.
 const UTIL: &str = "\
-pub struct Holder<T> {
-    pub item: T;
+export struct Holder<T> {
+    public item: T;
 }
 ";
 
 /// `lib` exports two generics whose bodies meet the FOREIGN
 /// `Holder<T>` under a placeholder argument.
 const WRAP_LIB: &str = "\
-use util::{ Holder };
+import { Holder } from \"util\";
 
-pub fn wrap_a<T>(v: T) -> Holder<T> {
+export function wrap_a<T>(v: T) -> Holder<T> {
     return Holder { item: v };
 }
 
-pub fn wrap_b<T>(v: T) -> Holder<T> {
+export function wrap_b<T>(v: T) -> Holder<T> {
     return Holder { item: v };
 }
 ";
 
 /// `app` instantiates both for real.
 const WRAP_APP: &str = "\
-use lib::{ wrap_a, wrap_b };
-use util::{ Holder };
+import { wrap_a, wrap_b } from \"lib\";
+import { Holder } from \"util\";
 
-offer fn main() -> i64 {
+offer function main() -> i64 {
     let a = wrap_a<i64>(5);
     let b = wrap_b<i64>(6);
     return a.item + b.item;
@@ -193,16 +193,16 @@ fn a_checked_generic_body_leaves_nothing_in_the_program() {
 
 /// the owner: `Pair` and its own `Pair<i64, str>::first` call.
 const PAIRZ: &str = "\
-pub struct Pair<A, B> {
-    pub fst: A;
-    pub snd: B;
+export struct Pair<A, B> {
+    public fst: A;
+    public snd: B;
 
-    pub fn first(self) -> A {
+    public function first(self) -> A {
         return self.fst;
     }
 }
 
-pub fn own_first() -> i64 {
+export function own_first() -> i64 {
     let p = Pair<i64, str> { fst: 40, snd: \"x\" };
     return p.first();
 }
@@ -210,9 +210,9 @@ pub fn own_first() -> i64 {
 
 /// the consumer: the same instantiation spelled in another package.
 const PAIR_APP: &str = "\
-use pairz::{ Pair };
+import { Pair } from \"pairz\";
 
-offer fn main() -> i64 {
+offer function main() -> i64 {
     let p = Pair<i64, str> { fst: 40, snd: \"x\" };
     return p.first() + 2;
 }

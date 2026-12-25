@@ -146,7 +146,7 @@ pub(crate) fn resolve_hosts(
                     Trap::new(
                         TrapKind::Invalid,
                         format!(
-                            "host fn `{key}` is declared by the program but never bound — \
+                            "host function `{key}` is declared by the program but never bound — \
                              register the body in the HostRegistry before Vm::new"
                         ),
                     )

@@ -6,9 +6,9 @@ compiler implements, auto-mounted into every package compile and
 reserved against user packages. Its *ambient* half is the name prelude
 — exactly the primitive items: the primitives and their members, in
 scope in every package compile, no `use` needed. Everything a program
-*calls* — `panic`, the `str`↔`bytes` codec fns, `StackTrace::capture`
-— plus every opt-in struct is builtin's `pub` surface,
-**import-gated**: it resolves only through `use builtin::{ .. }`.
+*calls* — `panic`, the `str`↔`bytes` codec functions, `StackTrace::capture`
+— plus every opt-in struct is builtin's exported surface,
+**import-gated**: it resolves only through `import { .. } from "builtin"`.
 Everything else is a set of **swappable packages** shipped in the
 toolchain tree — a program that wants one says so: a `use` line in the
 source and the package's `deps` row in its `rut.jsonc` ([project
@@ -22,7 +22,7 @@ The reference page is [builtin and the swappable packages](../reference/stdlib.m
 ### Reporting and bugs
 
 ```rut
-use builtin::{ panic };
+import { panic } from "builtin";
 
 panic("Rect: negative extents");       // abort with a message
 ```
@@ -31,9 +31,9 @@ panic("Rect: negative extents");       // abort with a message
 over `panic` ([bugs, not flow](errors.md#panic-for-bugs-not-for-flow)):
 
 ```rut
-use builtin::{ panic };
+import { panic } from "builtin";
 
-fn assert(c: bool, m: str) { if (!c) { panic(m); } }
+function assert(c: bool, m: str) { if (!c) { panic(m); } }
 assert(total == expected, "checksum"); // abort when false
 ```
 
@@ -43,9 +43,9 @@ Every integer width carries compiler-lowered methods. Plain `+`/`-`/`*`
 trap on overflow; these never do:
 
 ```rut
-use ink::{ Logger };
+import { Logger } from "ink";
 
-offer fn main() {
+offer function main() {
     let log = Logger::new("ladder");
     let v: u8 = 250;
     v = v.wrapping_add(10);            // 4 — two's-complement wrap
@@ -65,10 +65,10 @@ way. Pick per call site: a checksum wraps, a length checks.
 ### `str` members
 
 ```rut
-use builtin::{ encode_utf8 };
-use ink::{ Logger };
+import { encode_utf8 } from "builtin";
+import { Logger } from "ink";
 
-offer fn main() {
+offer function main() {
     let log = Logger::new("str");
     let s = "héllo rut";
     log.info(f"len={s.len()} first={s.code_at(0)}");
@@ -102,14 +102,14 @@ shape the `json` package's reader runs). See
 
 ### `bytes` members
 
-The text↔octet conversions are the gated codec fns — `encode_utf8`,
+The text↔octet conversions are the gated codec functions — `encode_utf8`,
 `decode_utf8`, `decode_utf8_lossy` — imported like any `builtin` name:
 
 ```rut
-use builtin::{ decode_utf8, decode_utf8_lossy, encode_utf8 };
-use ink::{ Logger };
+import { decode_utf8, decode_utf8_lossy, encode_utf8 } from "builtin";
+import { Logger } from "ink";
 
-offer fn main() {
+offer function main() {
     let log = Logger::new("bytes");
     let b = encode_utf8("rut runs");
     let (text, err) = decode_utf8(b);   // STRICT: success is (str, nil)
@@ -118,8 +118,8 @@ offer fn main() {
     log.info(f"bad={bad == nil} err={bad_err!}");
     log.info(f"lossy={decode_utf8_lossy(bytes::from([104, 255]))}");
     let z = bytes::zeroed(4);
-    let from = bytes::from([1, 2, 3]);
-    log.info(f"zeroed={z.len()} from={from.len()}");
+    let nums = bytes::from([1, 2, 3]);
+    log.info(f"zeroed={z.len()} nums={nums.len()}");
 }
 ```
 
@@ -152,23 +152,23 @@ once the referent died) — the memory stories live in
 builtin has no string-building struct: the growable builder lives in the
 `strbuild` package ([the stdlib
 reference](../reference/stdlib.md#strbuild--the-builder)) —
-`use strbuild::{ StringBuilder }`. For the common accumulator shape you
+`import { StringBuilder } from "strbuild"`. For the common accumulator shape you
 need no builder at all: `out = f"{out}{t}"` appends in place, linear in
 the total output.
 
 ### One gated name
 
 `NAN` is builtin's one root constant, deliberately name-explicit:
-`use builtin::{ NAN };`. The rest of the float family lives one module
-down, in builtin's `math` — `use builtin::math::{ PI }` or qualified
+`import { NAN } from "builtin";`. The rest of the float family lives one namespace
+down, in builtin's `math` — `import { math } from "builtin"` and qualified
 `builtin::math::PI`.
 
 ## `[T]` — the builtin sequence
 
 ```rut
-use ink::{ Logger };
+import { Logger } from "ink";
 
-offer fn main() {
+offer function main() {
     let log = Logger::new("array");
     let xs: [i32] = [];                       // the empty literal
     xs.push(10);                              // amortized O(1)
@@ -201,9 +201,9 @@ copy paid on first write.
 ## Keyed collections — `map<K, V>`
 
 ```rut
-use ink::{ Logger };
+import { Logger } from "ink";
 
-offer fn main() {
+offer function main() {
     let log = Logger::new("map");
     let counts: map<str, i32> = map<str, i32>{};
     let fresh = counts.put("rut", 1);          // answers true when the key was NEWLY added
@@ -240,41 +240,41 @@ is no set type and no set-literal shorthand. Construction spells
 ## `flow` — the push pipeline
 
 `Flow<E>` chains the push contract: a drive is an `iterate`-shaped
-member (`pub fn iterate(self, emit: fn(E) -> bool)` — `emit`
+member (`public function iterate(self, emit: function(E) -> bool)` — `emit`
 returning `false` stops), and a Flow wraps one drive in adapter
 stages: a closure per stage, never per element. Entry is
 `into_flow()` — a
 member your value carries directly (`Flow` itself) or gets through a
 declared adapter row (`ArrFlow`/`StrFlow`/`BytesFlow` — flow mints them
 itself; external code enters through `into_flow()` or the `Flow::new`
-push fn)
+push function)
 — and everything after is chaining:
 
 ```rut
-use flow::{ Flow, IntoFlow, FromFlow, ArrFlow };
-use ink::{ Logger };
+import { Flow, IntoFlow, FromFlow, ArrFlow } from "flow";
+import { Logger } from "ink";
 
-fn src<T>(xs: [T]) -> Flow<T> {
-    return Flow::new(fn (emit: fn(T) -> bool) -> nil {
+function src<T>(xs: [T]) -> Flow<T> {
+    return Flow::new(function (emit: function(T) -> bool) -> nil {
         for (let x of xs) { if (!emit(x)) { return; } }
     });
 }
 
-offer fn main() -> nil {
+offer function main() -> nil {
     let log = Logger::new("flow");
     let nums: [i32] = [];
     nums.push(1); nums.push(2); nums.push(3); nums.push(4); nums.push(5);
 
     // entry → adapters → consumer
     let picked: Flow<i32> = src(nums)
-        .map(fn(x: i32) -> i32 { return x * 2; })
-        .filter(fn(x: i32) -> bool { return x > 4; })
+        .map(function(x: i32) -> i32 { return x * 2; })
+        .filter(function(x: i32) -> bool { return x > 4; })
         .take(3);
-    let total: i32 = picked.fold(0, fn(acc: i32, x: i32) -> i32 { return acc + x; });
+    let total: i32 = picked.fold(0, function(acc: i32, x: i32) -> i32 { return acc + x; });
 
     // a fresh chain re-drives the same source
     let joined: [str] = [];
-    src(nums).skip(1).for_each(fn(x: i32) -> nil {
+    src(nums).skip(1).for_each(function(x: i32) -> nil {
         joined.push(f"{x}");                    // a shared cell survives the closure
     });
     log.info(f"total={total} n={joined.len()} first={joined[0]} last={joined[joined.len()-1]}");
@@ -288,17 +288,17 @@ total=24 n=4 first=2 last=5
 Three laws to know:
 
 - **The entries and sinks are interfaces, implemented by declaration** —
-  `IntoFlow<E>` is `fn into_flow(self) -> Flow<E>`: `Flow` itself
+  `IntoFlow<E>` is `function into_flow(self) -> Flow<E>`: `Flow` itself
   carries the identity member (a chain re-enters as a source), and the
-  built-in sequences — which can never carry an `impl` clause — enter
+  built-in sequences — which can never carry an `implement` clause — enter
   through the spelled wrappers (`ArrFlow<T>`, `StrFlow`, `BytesFlow`),
   each naming `IntoFlow` on its head. The sink (`FromFlow<E>`, the
-  no-self member `fn from_flow(it: Flow<E>) -> Self`) is carried by
+  no-self member `function from_flow(it: Flow<E>) -> Self`) is carried by
   `ArrFlow<T>` (`collected()` unwraps the `[T]`; a set is
   `map<T, nil>`, so there is no set wrapper). Wrappers are explicit
   manufacture at the call site, never auto-inserted.
 - **`map` introduces a new type variable.** Annotate the lambda, spell
-  the type argument (`.map<i32>(..)`), or pass a fn path — a lambda
+  the type argument (`.map<i32>(..)`), or pass a function path — a lambda
   that spells nothing diagnoses with the fix.
 - **Stateful stages are single-shot.** `take`/`skip` hold their
   counter in a record the drive mutates; a drained stage stays
@@ -309,15 +309,15 @@ Three laws to know:
 Pipelines are the clarity tier: each stage costs one indirect call per
 element, and the fused built-in loops stay the perf tier. The full
 member table lives in [the standard library
-reference](../reference/stdlib.md#flow-the-push-pipeline).
+reference](../reference/stdlib.md#flow--the-push-pipeline).
 
 ## `strbuild` — the string builder
 
 ```rut
-use strbuild::{ StringBuilder };
-use ink::{ Logger };
+import { StringBuilder } from "strbuild";
+import { Logger } from "ink";
 
-offer fn main() {
+offer function main() {
     let log = Logger::new("strbuild");
     let n = 3;
     let b = StringBuilder::new();     // or StringBuilder::with_cap(1024)
@@ -343,10 +343,10 @@ the builder appends into one growable cell and copies once, at
 ## Float math — the primitives' own members
 
 ```rut
-use ink::{ Logger };
-use builtin::math::{ PI };
+import { Logger } from "ink";
+import { math } from "builtin";
 
-offer fn main() {
+offer function main() {
     let log = Logger::new("math");
     let x: f64 = -2.0;
     let a: f64 = 3.0;
@@ -355,7 +355,7 @@ offer fn main() {
     let f = 2.0.sqrt();         // f32 — unsuffixed literals default f32
     let mx = a.max(b);
     let sg = x.signum();
-    log.info(f"sqrt={d} sqrt_f={f} pi={PI}");
+    log.info(f"sqrt={d} sqrt_f={f} pi={math::PI}");
     log.info(f"abs={x.abs()} min={a.min(b)} max={mx} signum={sg}");
 }
 ```
@@ -378,10 +378,10 @@ on the primitive's own body, always available.
 ## `json` — encode and decode
 
 ```rut
-use json::{ decode_json, encode_json };
-use ink::{ Logger };
+import { decode_json, encode_json } from "json";
+import { Logger } from "ink";
 
-offer fn main() {
+offer function main() {
     let log = Logger::new("json");
     let (n, e) = decode_json<i64>("42");               // (?i64, ?E) — see errors
     let (s, ee) = encode_json([1, 2, 3]);              // bare types ride the walker
@@ -397,7 +397,7 @@ n=42 s=[1,2,3]
 
 Bare types ride the walker directly — `encode_json([1, 2, 3])` and
 `decode_json<[i64]>(doc)` need no wrapper and no bound: the standard
-shape comes from the reflection (`core::reflect`'s kind walk over pub
+shape comes from the reflection (reflect's kind walk over `public`
 fields, arrays, maps and sets), and json's own manifest declares the
 capability (`builtin: { reflect: true }`) so your package inherits
 nothing.
@@ -421,9 +421,9 @@ a kind enum plus a struct with `.at`/`.got`/`.expected` (decode) or
 All output goes through a logger:
 
 ```rut
-use ink::{ Logger };
+import { Logger } from "ink";
 
-offer fn main() {
+offer function main() {
     let n = 3;
     let log = Logger::new("app");
     log.info(f"started with {n} items");
@@ -454,15 +454,15 @@ byte streams — in [async: futures and await](async.md).
 ## Put it together
 
 ```rut
-use builtin::{ panic };
-use strbuild::{ StringBuilder };
-use builtin::math::{ PI };
-use ink::{ Logger };
+import { panic } from "builtin";
+import { StringBuilder } from "strbuild";
+import { math } from "builtin";
+import { Logger } from "ink";
 
 // assert is plain rut code now: the helper a package writes over panic
-fn assert(c: bool, m: str) { if (!c) { panic(m); } }
+function assert(c: bool, m: str) { if (!c) { panic(m); } }
 
-offer fn main() {
+offer function main() {
     let log = Logger::new("std");
 
     // [T]: build, pop, read
@@ -489,7 +489,7 @@ offer fn main() {
     // constants are builtin's module consts
     let d = 2.0f64.sqrt();
     let f = 2.0.sqrt();
-    log.info(f"sqrt2 f64~{d} f32~{f} pi={PI}");
+    log.info(f"sqrt2 f64~{d} f32~{f} pi={math::PI}");
 
     // assert: the bug-catcher this file wrote itself
     assert(v.len() == 2, "the array should hold two");

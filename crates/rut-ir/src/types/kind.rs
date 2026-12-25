@@ -15,14 +15,12 @@ use crate::sym::{IdentId, Name};
 /// `Pub`: machinery has no dial, never gated.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum FieldVis {
-    /// `pub` — usable from anywhere (a host struct stamps it at the
+    /// `public` — usable from anywhere (a host struct stamps it at the
     /// crossing law; a plain struct keeps the field dial)
     Pub,
-    /// `pub(pkg)` — package-wide, no further
+    /// `public(pkg)` — package-wide, no further
     Pkg,
-    /// `pub(super)` — the parent module's subtree
-    Super,
-    /// unannotated member — module-private (the default)
+    /// unannotated member — file-private (the default)
     Private,
 }
 

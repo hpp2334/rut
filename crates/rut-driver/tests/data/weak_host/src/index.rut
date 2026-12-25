@@ -1,0 +1,5 @@
+// weak_host/src/index.rut — the weak batch's host rows: one host function
+// minting a Rust-payload box (the D1 leg — a `Host` store entry
+// weak-referenced from script). The body binds in weak.rs.
+
+export host function make_box(n: i64) -> opaque;

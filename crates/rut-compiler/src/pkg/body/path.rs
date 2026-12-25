@@ -17,7 +17,7 @@ impl<'a, 'b, 'r> FnCompiler<'a, 'b, 'r> {
             return Ok(r);
         }
         // `<namespace>::CONST` died with the namespace mechanism —
-        // `math::PI` rides the qualified VALUE path's dep-module lane
+        // `math::PI` rides the qualified VALUE path's dep-namespace lane
         // below (`compile_qualified_value`)
         // two segments: local field chain `p.x`, `req.value.reply` — locals
         // shadow type names (a local is a value position)
@@ -34,14 +34,15 @@ impl<'a, 'b, 'r> FnCompiler<'a, 'b, 'r> {
             return Ok(r);
         }
         // qualified value path (`mod.CONST`, `mod.Enum.Member`) —
-        // the mod walk (phase 3); `None` falls through when the head
+        // the namespace walk (phase 3); `None` falls through when the head
         // is not a module of the current scope or its ancestors
         if let Some(r) = self.compile_qualified_value(&segs, expected, sp) {
             return r;
         }
-        // a used package's head: uses are the only cross-package door
-        if self.pkg_scope.used_pkg_head(segs[0].name.ident) {
-            self.package_head_error(&segs, segs[segs.len() - 1].name, sp);
+        // a package's name as the head: packages are imported, never
+        // spelled as heads — the S7 refusal names the fix
+        if let Some(msg) = self.pkg_scope.pkg_head_refusal(self.module(), segs[0].name) {
+            self.build.err(sp, msg);
             return Err(());
         }
         if self.fn_scope.is_poisoned(segs[0].name.ident) {
@@ -111,7 +112,7 @@ impl<'a, 'b, 'r> FnCompiler<'a, 'b, 'r> {
             // levels 1–4 — one question, the precedence in the levels
             let binding = self.pkg_scope.lookup(self.module(), name);
             match binding {
-                // a `const` — an own-use binding (level 1), the module's
+                // a `const` — an own-import binding (level 1), the module's
                 // own (level 2): the crossing predicate gates, the
                 // load-time lane loads. The const's annotation and
                 // initializer are the DECLARING file's nodes — resolve
@@ -143,15 +144,15 @@ impl<'a, 'b, 'r> FnCompiler<'a, 'b, 'r> {
                     })?;
                     return Ok(Some(ty));
                 }
-                // a used constant (native modules: `calc::PI`)
+                // an imported constant (native modules: `calc::PI`)
                 Some(Binding::ConstVal(ty, bits)) => {
                     let reg = self.new_reg(ty);
                     self.emit(Op::ConstRaw { dst: reg, bits }, sp);
                     return Ok(Some(ty));
                 }
-                // a fn name in VALUE position: the fn's own value — the
-                // own node mints here (a fn of ANOTHER module — the use
-                // target's — crosses through the dial), a used row
+                // a function name in VALUE position: the function's own value — the
+                // own node mints here (a function of ANOTHER file — the import
+                // target's — crosses through the dial), an imported row
                 // through its lane
                 Some(Binding::Fn(node)) => {
                     let from = self.module();
@@ -185,8 +186,8 @@ impl<'a, 'b, 'r> FnCompiler<'a, 'b, 'r> {
             if self.fn_scope.is_poisoned(name) {
                 return Err(()); // the failed `let` is already diagnosed
             }
-            // a used GENERIC fn has no monomorphic value — diagnose at
-            // the use site instead of the fallthrough's unknown-name
+            // an imported GENERIC function has no monomorphic value — diagnose at
+            // the import site instead of the fallthrough's unknown-name
             if self
                 .pkg_scope
                 .find_foreign_generic_fn(self.module(), name)
@@ -195,7 +196,7 @@ impl<'a, 'b, 'r> FnCompiler<'a, 'b, 'r> {
                 self.build.err(
                     sp,
                     format!(
-                        "`{}` is generic — call it; generic fns have no value without type arguments",
+                        "`{}` is generic — call it; generic functions have no value without type arguments",
                         self.pkg_scope.fn_text(name)
                     ),
                 );
@@ -305,8 +306,8 @@ impl<'a, 'b, 'r> FnCompiler<'a, 'b, 'r> {
     }
 
     /// The enum-member rung: `Color::Red` as a value — a LOCAL enum's
-    /// member list, an own-use enum behind the crossing predicate, or a
-    /// used enum's carried descriptor row. `Ok(None)` — the name is not
+    /// member list, an own-import enum behind the crossing predicate, or a
+    /// imported enum's carried descriptor row. `Ok(None)` — the name is not
     /// a variant (a member lane answers below); the caller's rungs carry
     /// on.
     fn read_enum_member_value(
@@ -324,7 +325,7 @@ impl<'a, 'b, 'r> FnCompiler<'a, 'b, 'r> {
             let enum_hit: Option<(TypeId, Vec<(IdentId, i64)>)> =
                 if let Some(e) = self.pkg_scope.enum_in(self.module(), base) {
                     Some((e.ty, e.members.iter().map(|m| (m.id, 0)).collect()))
-                } else if let Some(target) = self.pkg_scope.own_use_target(self.module(), base) {
+                } else if let Some(target) = self.pkg_scope.own_import_target(self.module(), base) {
                     match self.pkg_scope.enum_in(target, base) {
                         Some(e) => {
                             let from = self.module();
@@ -396,22 +397,19 @@ impl<'a, 'b, 'r> FnCompiler<'a, 'b, 'r> {
             if let Some(home) = self.pkg_scope.type_home(head.name.ident) {
                 if home != self.module() {
                     let home_key = self.pkg_scope.modules().key(home);
-                    let q = home_key.replace('/', "::");
-                    let prefix = if q.is_empty() {
-                        String::new()
+                    let spec = if home_key.is_empty() {
+                        "@".to_string()
                     } else {
-                        format!("{q}::")
+                        format!("@/{home_key}")
                     };
                     self.build.err(
                         sp,
                         format!(
-                            "`{}` is declared in module `{home_key}` ({}) — bind it with `use {q}::{{ {} }}` (or qualify: `{}{}::{}`)",
+                            "`{}` is declared in `{}` ({}) — import it: `import {{ {} }} from \"{spec}\"`",
                             self.spelling(head.name),
-                            self.pkg_scope.modules().display(home),
+                            self.pkg_scope.modules().record(home),
+                            home_key,
                             self.spelling(head.name),
-                            prefix,
-                            self.spelling(head.name),
-                            self.spelling(member.name),
                         ),
                     );
                     return Err(());
@@ -429,7 +427,7 @@ impl<'a, 'b, 'r> FnCompiler<'a, 'b, 'r> {
                 return Err(());
             }
             // the lane answers the heads the one door resolves: local
-            // data, local enum, builtin, and the used structs (a plain
+            // data, local enum, builtin, and the imported structs (a plain
             // struct binds the exporter's fn, a generic one mirrors).
             if matches!(
                 self.resolve_static_head(head.name.ident),

@@ -107,7 +107,7 @@ console.log('\n[1] the runner law: missing/invalid artifact => mode "error"');
   check(!missing.isLive, 'the error runner is not live');
   let threw = false;
   try {
-    missing.compile('offer fn main() {}');
+    missing.compile('offer function main() {}');
   } catch {
     threw = true;
   }
@@ -216,9 +216,9 @@ console.log('\n[2b] fuel off by default: >10M ops of bounded work, no cap');
   // line, and fuelUsed still counted (the engine counts fuel_used
   // unconditionally — observability survives the missing cap).
   const src = [
-    'use ink::{Logger};',
+    'import { Logger } from \"ink\";',
     '',
-    'offer fn main() {',
+    'offer function main() {',
     '    let log = Logger::new("case");',
     '    let i = 0;',
     '    while (i < 2000000) {',
@@ -360,6 +360,22 @@ console.log('\n[5] the grep gate: no dead-surface shapes anywhere under demo/src
       /\bmod\s+[A-Za-z]\w*\s*\{/,
       /\.rut$/,
     ],
+    // the file-is-the-module retirements (phase 2): the `use` head, the
+    // `mod` decl, and the retired record are dead spellings — the edge
+    // is `import { .. } from "<spec>"`, a file joins when an import
+    // names it, and the root record is `index.rut`. (The record's row
+    // spells its pattern in pieces so this file itself never carries
+    // the dead spelling — the retirement gate greps the whole tree.)
+    ['`use H::` (the retired import head — the edge is `import { .. } from "H"`)', /\buse\s+[a-z_]\w*::/],
+    [
+      '`mod NAME;` declaration (retired — a file joins the package when an import names it)',
+      /^\s*(pub(\(pkg\))? )?mod [a-z_]+;/,
+      /\.rut$/,
+    ],
+    [
+      ['`mod', '.rut` (the retired record — the root is `index.rut`)'].join(''),
+      new RegExp('mod[.]rut'),
+    ],
   ];
 
   function walk(dir) {
@@ -452,47 +468,45 @@ if (!existsSync(LSP_ARTIFACT)) {
   // artifact's observed classification of that exact position)
   const CENSUS = [
     // keywords
-    ['hello-format', /^fn describe\(/, 'fn', 'keyword'],
+    ['hello-format', /^function describe\(/, 'function', 'keyword'],
     ['hello-format', /^enum Flavor \{/, 'enum', 'keyword'],
     ['hello-format', /return when \(f\) \{/, 'when', 'keyword'],
     ['values-and-pointers', /^struct Point \{/, 'struct', 'keyword'],
     ['values-and-pointers', /const p = Point \{/, 'const', 'keyword'],
-    ['sieve', /^use ink::\{Logger\};/, 'use', 'keyword'],
-    ['sieve', /^offer fn main\(\) \{/, 'offer', 'keyword'],
-    // the rest of the use line: the path segment classifies namespace
-    // (lowercase), the imported name type (capitalized)
-    ['sieve', /^use ink::\{Logger\};/, 'ink', 'namespace'],
-    ['sieve', /^use ink::\{Logger\};/, 'Logger', 'type'],
+    ['sieve', /^import \{ Logger \} from "ink";/, 'import', 'keyword'],
+    ['sieve', /^offer function main\(\) \{/, 'offer', 'keyword'],
+    // the import edge: the specifier is a string literal now, the
+    // imported name rides the capitalization law (capitalized = type)
+    ['sieve', /^import \{ Logger \} from "ink";/, '"ink"', 'string'],
+    ['sieve', /^import \{ Logger \} from "ink";/, 'Logger', 'type'],
     ['fuel-demo', /while \(true\) \{/, 'while', 'keyword'],
     ['fuel-demo', /while \(true\) \{/, 'true', 'keyword'],
     ['ex-type-aliases', /^interface Labeled \{/, 'interface', 'keyword'],
-    ['ex-type-aliases', /fn label\(self\) -> str;/, 'self', 'keyword'],
+    ['ex-type-aliases', /function label\(self\) -> str;/, 'self', 'keyword'],
     ['ex-structs', /^struct Rect \{/, 'struct', 'keyword'],
     // primitives (contextual type names — the `type` class in type position)
-    ['hello-format', /^fn describe\(/, 'str', 'type'],
+    ['hello-format', /^function describe\(/, 'str', 'type'],
     ['values-and-pointers', /^struct Point \{/, 'f32', 'type'],
-    ['sieve', /^fn sieve\(limit: i32\) -> \[i32\] \{/, 'i32', 'type'],
-    ['tuple-errors', /^fn parse_u8\(s: str\) -> \(i32, str\) \{/, 'str', 'type'],
+    ['sieve', /^function sieve\(limit: i32\) -> \[i32\] \{/, 'i32', 'type'],
+    ['tuple-errors', /^function parse_u8\(s: str\) -> \(i32, str\) \{/, 'str', 'type'],
     ['ex-type-aliases', /^type Meters = i64;/, 'i64', 'type'],
     // types
     ['opaque', /opaque::downcast<Point>\(box1\);/, 'Point', 'type'],
-    ['sieve', /^fn sieve\(limit: i32\) -> \[i32\] \{/, 'i32', 'type'],
+    ['sieve', /^function sieve\(limit: i32\) -> \[i32\] \{/, 'i32', 'type'],
     ['ex-type-aliases', /^type Meters = i64;/, 'Meters', 'type'],
-    ['ex-closures-generics', /fn sum\(xs: \[i32\]\) -> i32 \{/, 'i32', 'type'],
-    // fn names
-    ['hello-format', /^fn describe\(/, 'describe', 'function'],
-    ['sieve', /^fn sieve\(limit: i32\) -> \[i32\] \{/, 'sieve', 'function'],
-    ['tuple-errors', /^fn parse_u8\(s: str\) -> \(i32, str\) \{/, 'parse_u8', 'function'],
-    ['closures-generics', /^fn map<T, U>\(v: \[T\], f: fn\(T\) -> U\) -> \[U\] \{/, 'map', 'function'],
-    ['ex-closures-generics', /fn sum\(xs: \[i32\]\) -> i32 \{/, 'sum', 'function'],
-    // the dotted use path: `math` is a lowercase path SEGMENT here (the
-    // module head chain `builtin::math`), so the path-segment law colors it
-    // namespace (the sieve census's `ink` row); the braced import `PI`
-    // rides the capitalization law (type). The old calc row pinned the
-    // lowercase-braced-import tier (`function`) — that tier lives on in
-    // the ex-structs `panic` row
-    ['ex-records', /^use builtin::math::\{ PI \};/, 'math', 'namespace'],
-    ['ex-structs', /^use builtin::\{ panic \};/, 'panic', 'function'],
+    ['ex-closures-generics', /function sum\(xs: \[i32\]\) -> i32 \{/, 'i32', 'type'],
+    // function names
+    ['hello-format', /^function describe\(/, 'describe', 'function'],
+    ['sieve', /^function sieve\(limit: i32\) -> \[i32\] \{/, 'sieve', 'function'],
+    ['tuple-errors', /^function parse_u8\(s: str\) -> \(i32, str\) \{/, 'parse_u8', 'function'],
+    ['closures-generics', /^function map<T, U>\(v: \[T\], f: function\(T\) -> U\) -> \[U\] \{/, 'map', 'function'],
+    ['ex-closures-generics', /function sum\(xs: \[i32\]\) -> i32 \{/, 'sum', 'function'],
+    // the import edges: a braced import name rides the capitalization
+    // law — `math` (lowercase) classifies `function`, exactly the tier
+    // the old dotted-path row pinned for the path segment; `panic` is
+    // the same lowercase-braced tier as before
+    ['ex-records', /^import \{ math \} from "builtin";/, 'math', 'function'],
+    ['ex-structs', /^import \{ panic \} from "builtin";/, 'panic', 'function'],
     // strings
     ['hello-format', /let name = "rut";/, '"rut"', 'string'],
     ['when-exhaustive', /"red\+red"/, '"red+red"', 'string'],
@@ -502,7 +516,7 @@ if (!existsSync(LSP_ARTIFACT)) {
     ['when-exhaustive', /Color::Red\s+-> "red\+red",/, 'Red', 'enumMember'],
     ['hello-format', /let name = "rut";/, 'name', 'variable'],
     ['ex-type-aliases', /^interface Labeled \{/, 'Labeled', 'interface'],
-    ['ex-type-aliases', /fn label\(self\) -> str;/, 'label', 'method'],
+    ['ex-type-aliases', /function label\(self\) -> str;/, 'label', 'method'],
   ];
 
   // [line, character] (0-based) of the needle on the first line
@@ -622,7 +636,7 @@ if (!existsSync(LSP_ARTIFACT)) {
     const atParen = slotOf(await sigAt(mixSrc, callLine, call.indexOf('mix(') + 'mix('.length));
     check(
       atParen !== null &&
-        atParen.label === 'fn mix(a: Color, b: Color) -> str' &&
+        atParen.label === 'function mix(a: Color, b: Color) -> str' &&
         atParen.active === 0,
       'the call head answers the VERBATIM label with slot 0',
       JSON.stringify(atParen),
@@ -630,7 +644,7 @@ if (!existsSync(LSP_ARTIFACT)) {
     const atComma = slotOf(await sigAt(mixSrc, callLine, call.indexOf(',') + 1));
     check(
       atComma !== null &&
-        atComma.label === 'fn mix(a: Color, b: Color) -> str' &&
+        atComma.label === 'function mix(a: Color, b: Color) -> str' &&
         atComma.active === 1,
       'the comma advances the slot to 1',
       JSON.stringify(atComma),
@@ -648,7 +662,7 @@ if (!existsSync(LSP_ARTIFACT)) {
     // a buffer: `mix(Red,` -> slot 1, `mix(Red,)` -> slot 1 KEPT
     // through the trailing comma + closer (the src rides every call —
     // the stored doc never saw these parens)
-    const head = 'enum Color { Red, Green, Blue }\n\nfn mix(a: Color, b: Color) -> str {\n    return "x";\n}\n\noffer fn main() {\n    mix(';
+    const head = 'enum Color { Red, Green, Blue }\n\nfunction mix(a: Color, b: Color) -> str {\n    return \"x\";\n}\n\noffer function main() {\n    mix(';
     const typed = (tail) => head + tail;
     const lastLine = (src) => src.split('\n').length - 1;
     const inFlight = slotOf(await sigAt(typed('Color::Red,'), lastLine(typed('Color::Red,')), typed('Color::Red,').length));
@@ -660,7 +674,7 @@ if (!existsSync(LSP_ARTIFACT)) {
     const kept = slotOf(await sigAt(typed('Color::Red,)'), lastLine(typed('Color::Red,)')), typed('Color::Red,)').length));
     check(
       kept !== null &&
-        kept.label === 'fn mix(a: Color, b: Color) -> str' &&
+        kept.label === 'function mix(a: Color, b: Color) -> str' &&
         kept.active === 1,
       'the `)` KEEPS the slot through the closer (the after-closer window)',
       JSON.stringify(kept),
@@ -668,11 +682,11 @@ if (!existsSync(LSP_ARTIFACT)) {
 
     // the zero-param call: the bare label, NO slot (the bubble renders
     // no bold piece)
-    const zeroSrc = 'fn mk() -> i32 {\n    return 1;\n}\noffer fn main() {\n    let v = mk()';
+    const zeroSrc = 'function mk() -> i32 {\n    return 1;\n}\noffer function main() {\n    let v = mk()';
     const zero = slotOf(await lsp.signatureHelp('file:///smoke/zero.rut', 4, zeroSrc.length, zeroSrc));
     check(
       zero !== null &&
-        zero.label === 'fn mk() -> i32' &&
+        zero.label === 'function mk() -> i32' &&
         zero.active === null,
       'the zero-param call answers the bare label with NO active slot',
       JSON.stringify(zero),
@@ -773,7 +787,7 @@ console.log('\n[7] the dep lane: live-packed boot over the primed store (offline
 
   env.setFile(api.MANIFEST_PATH, api.renderManifestText(manifestRows));
   env.setFile(api.LOCK_PATH, api.renderLockText(lockRows));
-  env.setFile(api.PLAYGROUND_DOC, 'offer fn main() {\n}\n');
+  env.setFile(api.PLAYGROUND_DOC, 'offer function main() {\n}\n');
 
   const table = await dep.parseManifest(api.renderManifestText(manifestRows));
   check(!table.error, 'the rendered manifest parses', JSON.stringify(table));
@@ -789,20 +803,21 @@ console.log('\n[7] the dep lane: live-packed boot over the primed store (offline
     JSON.stringify(notes),
   );
 
-  // the mounted world answers through the project doc — the uri spelled
-  // the walk's origin way, so the doc rides its (pkg, mod-path) stamp
-  const brace = 'use flow::{\noffer fn main() {\n}\n';
-  const items = await dep.complete(api.PLAYGROUND_DOC, 0, 'use flow::{'.length, brace);
+  // the mounted world answers through the project doc — the clause
+  // completion inside an import edge's braces offers the target's
+  // exported surface, and the specifier lane offers the mounted deps
+  const clause = 'import {\n} from "flow";\noffer function main() {\n}\n';
+  const items = await dep.complete(api.PLAYGROUND_DOC, 0, 'import {'.length, clause);
   check(
     items.some((i) => i.label === 'Flow'),
-    "the mounted flow answers `use flow::{ ⏐` with Flow",
+    'the mounted flow answers `import { ⏐ } from "flow"` with Flow',
     JSON.stringify(items.map((i) => i.label)),
   );
   const hostItems = await dep.complete(
     api.PLAYGROUND_DOC,
     0,
-    'use myhost::{'.length,
-    'use myhost::{\noffer fn main() {\n}\n',
+    'import {'.length,
+    'import {\n} from "myhost";\noffer function main() {\n}\n',
   );
   check(
     hostItems.some((i) => i.label === 'legacy_ping'),
@@ -811,15 +826,26 @@ console.log('\n[7] the dep lane: live-packed boot over the primed store (offline
   );
   check(
     hostItems.some((i) => i.label === 'net'),
-    'the custom dep completes its MOD TREE child (the Decl-flavor walk)',
+    'the custom dep completes its namespace row (the barrel surface)',
     JSON.stringify(hostItems.map((i) => i.label)),
+  );
+  const specItems = await dep.complete(
+    api.PLAYGROUND_DOC,
+    0,
+    'import { Flow } from "fl'.length,
+    'import { Flow } from "fl\noffer function main() {\n}\n',
+  );
+  check(
+    specItems.some((i) => i.label === 'flow'),
+    'the specifier lane offers the mounted dep for a bare prefix',
+    JSON.stringify(specItems.map((i) => i.label)),
   );
 
   // the custom dep CHECKS too (the host mod tree lowers — not inert):
   // a use of its flat row compiles clean over the mounted world
   const hostUse = await dep.analyze(
     api.PLAYGROUND_DOC,
-    'use myhost::{ legacy_ping };\noffer fn main() {\n    let ok = legacy_ping();\n}\n',
+    'import { legacy_ping } from \"myhost\";\noffer function main() {\n    let ok = legacy_ping();\n}\n',
   );
   check(
     hostUse.diags.length === 0,
@@ -829,7 +855,7 @@ console.log('\n[7] the dep lane: live-packed boot over the primed store (offline
 
   // the check lane lights for the project doc: a type error squiggles
   // (parse-only would stay silent — the walk's stamp is the difference)
-  const bad = 'use flow::{ Flow };\noffer fn main() {\n    let x = 1 + "nope";\n}\n';
+  const bad = 'import { Flow } from \"flow\";\noffer function main() {\n    let x = 1 + \"nope\";\n}\n';
   const a = await dep.analyze(api.PLAYGROUND_DOC, bad);
   check(
     a.diags.some((d) => d.message.includes('operands must have equal width')),
@@ -839,7 +865,7 @@ console.log('\n[7] the dep lane: live-packed boot over the primed store (offline
   // and the happy path: the same doc over a clean use carries NO check diag
   const clean = await dep.analyze(
     api.PLAYGROUND_DOC,
-    'use flow::{ Flow };\noffer fn main() {\n    let f: Flow<i32> = Flow::new(fn (emit: fn(i32) -> bool) -> nil { });\n}\n',
+    'import { Flow } from \"flow\";\noffer function main() {\n    let f: Flow<i32> = Flow::new(function (emit: function(i32) -> bool) -> nil { });\n}\n',
   );
   check(
     clean.diags.length === 0,

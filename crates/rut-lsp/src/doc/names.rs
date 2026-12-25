@@ -6,8 +6,8 @@
 
 use rut_ast::lexer::span::Span;
 use rut_ast::{
-    Doc, ElseBranch, EnumNode, ExprRef, FieldDeclNode, FieldRef, FnNode, Handle, ItemRef,
-    MethodDeclNode, MethodRef, ModDeclNode, ParamRef, PatRef, StmtRef, TyRef, UseNode,
+    Doc, ElseBranch, EnumNode, ExprRef, FieldDeclNode, FieldRef, FnNode, Handle, ImportClause,
+    ImportNode, ItemRef, MethodDeclNode, MethodRef, ParamRef, PatRef, StmtRef, TyRef,
 };
 
 use super::legend::{is_cap, is_primitive_ty, owned_by_tokens, TokenType};
@@ -82,21 +82,11 @@ fn classify_item(doc: &Doc, item: ItemRef, out: &mut Vec<(Span, TokenType)>) {
             emit(doc.text(d.name.span), d.name.span, TokenType::Struct, out);
             classify_methods(doc, &d.members, out);
         }
-        // mod decls ARE namespaces — their names classify here (the
-        // declared head reads like the `layout` in `layout::mk`, which
-        // the path law colors too)
-        ItemRef::ModDecl(h) => {
-            let d: &ModDeclNode = h.get(ast);
-            emit(
-                doc.text(d.name.span),
-                d.name.span,
-                TokenType::Namespace,
-                out,
-            );
-        }
-        ItemRef::Use(h) => {
-            let d: &UseNode = h.get(ast);
-            classify_use(doc, d, out);
+        // mod decls are gone — modules are files; an Error slot
+        // carries no names
+        ItemRef::Import(h) => {
+            let d: &ImportNode = h.get(ast);
+            classify_import(doc, d, out);
         }
         // the root module is walked from `classify_ast`; an Error slot
         // carries no names
@@ -137,28 +127,34 @@ fn classify_enum(doc: &Doc, d: &EnumNode, out: &mut Vec<(Span, TokenType)>) {
     }
 }
 
-/// use names classify best-effort by the capitalization law until real
-/// resolution (M2): the path segments read as their heads (lowercase =
-/// a module → namespace, capitalized = a type), the imported names as
-/// the leaf members (capitalized = a type, lowercase = a function)
-fn classify_use(doc: &Doc, d: &UseNode, out: &mut Vec<(Span, TokenType)>) {
-    for n in &d.path {
-        let s = doc.text(n.span);
-        let ty = if is_cap(s) {
-            TokenType::Type
-        } else {
-            TokenType::Namespace
-        };
-        emit(s, n.span, ty, out);
-    }
-    for n in &d.names {
-        let s = doc.text(n.span);
-        let ty = if is_cap(s) {
+/// import names classify best-effort by the capitalization law until
+/// real resolution (M2): the imported names and the aliases read as
+/// their members (capitalized = a type, lowercase = a function), the
+/// namespace name as a `namespace` (the module surface it binds).
+/// The specifier is a string literal — the token layer owns it.
+fn classify_import(doc: &Doc, d: &ImportNode, out: &mut Vec<(Span, TokenType)>) {
+    let member_ty = |s: &str| {
+        if is_cap(s) {
             TokenType::Type
         } else {
             TokenType::Function
-        };
-        emit(s, n.span, ty, out);
+        }
+    };
+    match &d.clause {
+        ImportClause::Named(names) => {
+            for n in names {
+                let s = doc.text(n.name.span);
+                emit(s, n.name.span, member_ty(s), out);
+                if let Some(a) = &n.alias {
+                    let s = doc.text(a.span);
+                    emit(s, a.span, member_ty(s), out);
+                }
+            }
+        }
+        ImportClause::Namespace(n) => {
+            let s = doc.text(n.span);
+            emit(s, n.span, TokenType::Namespace, out);
+        }
     }
 }
 

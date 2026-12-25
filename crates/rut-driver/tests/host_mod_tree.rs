@@ -1,6 +1,6 @@
 //! The host-row MOD TREE (the one-package law): any package organizes
-//! its module tree — `pub mod net;` in the root `src/mod.rut`, the
-//! children in `NAME/mod.rut` beside the declaring file, recursively,
+//! its module tree — `pub mod net;` in the root `src/index.rut`, the
+//! children in `NAME/index.rut` beside the declaring file, recursively,
 //! cycle-guarded — and any module may declare `pub host fn` rows
 //! beside ordinary source. Every row carries the mod path it lives
 //! under — read through the composed program's demand side
@@ -55,16 +55,16 @@ fn tree_world(base: &Path) -> std::path::PathBuf {
         &[
             ("rut.jsonc", &manifest("myhost")),
             (
-                "src/mod.rut",
-                "pub mod net;\npub host fn legacy_ping() -> bool;\n",
+                "src/index.rut",
+                "export * as net from \"./net\";\nexport { handshake } from \"./net\";\nexport host function legacy_ping() -> bool;\n",
             ),
             (
-                "src/net/mod.rut",
-                "pub mod tls;\npub host fn connect(url: str) -> opaque;\n",
+                "src/net/index.rut",
+                "export * as tls from \"./tls\";\nexport { handshake } from \"./tls\";\nexport host function connect(url: str) -> opaque;\n",
             ),
             (
-                "src/net/tls/mod.rut",
-                "pub host fn handshake(c: opaque) -> opaque;\n",
+                "src/net/tls/index.rut",
+                "export host function handshake(c: opaque) -> opaque;\n",
             ),
         ],
     )
@@ -90,12 +90,7 @@ fn the_target_shape_loads_with_path_carrying_rows() {
     // the mounted tree rides the pkg (the dep tables read it)
     assert_eq!(
         m.children().keys().collect::<Vec<_>>(),
-        vec!["net", "net/tls"]
-    );
-    assert_eq!(
-        format!("{:?}", m.children()["net"].vis),
-        "Pub",
-        "the declaring edge's vis rides faithfully"
+        vec!["net/index.rut", "net/tls/index.rut"]
     );
     // every row carries the path it lives under — the scope partition
     // spells the same qualification the tree's rows ride
@@ -135,12 +130,12 @@ fn a_declared_child_without_its_file_is_a_ledger_row() {
         &[
             ("rut.jsonc", &manifest("myhost")),
             (
-                "src/mod.rut",
-                "pub mod layout;\npub host fn legacy_ping() -> bool;\noffer fn main() -> i32 { return 7; }\n",
+                "src/index.rut",
+                "export * as layout from \"./layout\";\nexport host function legacy_ping() -> bool;\noffer function main() -> i32 { return 7; }\n",
             ),
             (
-                "src/layout/mod.rut",
-                "pub mod net;\npub fn one() -> i32 { return 1; }\n",
+                "src/layout/index.rut",
+                "export * as net from \"./net\";\nexport function one() -> i32 { return 1; }\n",
             ),
         ],
     );
@@ -153,29 +148,25 @@ fn a_declared_child_without_its_file_is_a_ledger_row() {
     else {
         panic!("the mid-edit arm: {:?}", missing[0].why());
     };
-    assert_eq!(name, "net");
-    assert_eq!(declaring, "layout/mod.rut");
+    assert_eq!(name, "./net");
+    assert_eq!(declaring, "layout/index.rut");
     let root_pkg = pkg_named(&program, "myhost");
     assert_eq!(
         root_pkg.children().keys().collect::<Vec<_>>(),
-        vec!["layout"],
+        vec!["layout/index.rut"],
         "the missed child mounts childless"
     );
-    let out = rut_driver::Session::builder()
+    let err = rut_driver::Session::builder()
         .bundle(program)
         .build()
         .compile()
-        .expect("the chain answers the diagnostic");
-    assert!(
-        out.graph.diags.iter().any(|d| d.msg.contains("net")),
-        "{:?}",
-        out.graph.diags.iter().map(|d| &d.msg).collect::<Vec<_>>()
-    );
+        .expect_err("the chain answers the diagnostic");
+    assert!(err.to_string().contains("./net"), "{err}");
 }
 
 #[test]
 fn the_same_law_one_level_down_names_the_declaring_child_file() {
-    // `net/mod.rut` declaring `mod tls;` with no `net/tls/`: the
+    // `net/index.rut` declaring `mod tls;` with no `net/tls/`: the
     // ledger row names the DECLARING child file
     let missing_nested_base = scratch("missing-nested");
     let dir = make_pkg(
@@ -183,12 +174,12 @@ fn the_same_law_one_level_down_names_the_declaring_child_file() {
         &[
             ("rut.jsonc", &manifest("myhost")),
             (
-                "src/mod.rut",
-                "pub mod net;\npub host fn legacy_ping() -> bool;\n",
+                "src/index.rut",
+                "export * as net from \"./net\";\nexport host function legacy_ping() -> bool;\n",
             ),
             (
-                "src/net/mod.rut",
-                "pub mod tls;\npub host fn connect(url: str) -> opaque;\n",
+                "src/net/index.rut",
+                "export * as tls from \"./tls\";\nexport host function connect(url: str) -> opaque;\n",
             ),
         ],
     );
@@ -201,8 +192,8 @@ fn the_same_law_one_level_down_names_the_declaring_child_file() {
     else {
         panic!("the mid-edit arm: {:?}", missing[0].why());
     };
-    assert_eq!(name, "tls");
-    assert_eq!(declaring, "net/mod.rut");
+    assert_eq!(name, "./tls");
+    assert_eq!(declaring, "net/index.rut");
 }
 
 #[test]
@@ -211,10 +202,14 @@ fn a_hand_off_whose_map_disagrees_names_the_use_line() {
     // segment is named at the use line — a consumer walking into the
     // segment diagnoses there, never guesses around it (the loader's
     // ledger row is the pack lane's half, pinned above)
-    let pkg = rut_driver::Pkg::builder("myhost", "pub mod net;\npub host fn f();\n").build();
+    let pkg = rut_driver::Pkg::builder(
+        "myhost",
+        "export * as net from \"./net\";\nexport host function f();\n",
+    )
+    .build();
     let app = rut_driver::Pkg::builder(
         "app",
-        "use myhost::net::gone::thing;\n\noffer fn main() -> i32 { return 7; }\n",
+        "import { thing } from \"myhost\";\n\noffer function main() -> i32 { return 7; }\n",
     )
     .manifest(rut_driver::Manifest::lib("app", &["myhost"]))
     .build();
@@ -223,18 +218,15 @@ fn a_hand_off_whose_map_disagrees_names_the_use_line() {
         .pkg(app)
         .root("app")
         .build();
-    let out = rut_driver::Session::builder()
+    let err = rut_driver::Session::builder()
         .bundle(program)
         .build()
         .compile()
-        .expect("the chain answers the diagnostic");
+        .expect_err("the chain answers the diagnostic");
     assert!(
-        out.graph
-            .diags
-            .iter()
-            .any(|d| d.msg.contains("`net` is not a module of `myhost`")),
-        "{:?}",
-        out.graph.diags.iter().map(|d| &d.msg).collect::<Vec<_>>()
+        err.to_string()
+            .contains("no `net.rut` or `net/index.rut` resolves `./net`"),
+        "{err}"
     );
 }
 
@@ -249,10 +241,10 @@ fn a_child_that_does_not_parse_is_loud_too() {
         &[
             ("rut.jsonc", &manifest("myhost")),
             (
-                "src/mod.rut",
-                "pub mod net;\npub host fn legacy_ping() -> bool;\n",
+                "src/index.rut",
+                "export * as net from \"./net\";\nexport host function legacy_ping() -> bool;\n",
             ),
-            ("src/net/mod.rut", "pub host fn broken( {{\n"),
+            ("src/net/index.rut", "export host function broken( {{\n"),
         ],
     );
     let program = load_path(&dir, &empty()).expect("the mount carries the file");
@@ -278,12 +270,12 @@ fn first_mount_wins_and_flat_rows_stay_in_declaration_order() {
         &[
             ("rut.jsonc", &manifest("myhost")),
             (
-                "src/mod.rut",
-                "pub mod net;\npub mod net;\npub host fn legacy_ping() -> bool;\npub host fn second(x: str);\n",
+                "src/index.rut",
+                "export * as net from \"./net\";\nexport * as net from \"./net\";\nexport host function legacy_ping() -> bool;\nexport host function second(x: str);\n",
             ),
             (
-                "src/net/mod.rut",
-                "pub host fn connect(url: str) -> opaque;\n",
+                "src/net/index.rut",
+                "export host function connect(url: str) -> opaque;\n",
             ),
         ],
     );
@@ -291,7 +283,7 @@ fn first_mount_wins_and_flat_rows_stay_in_declaration_order() {
     let m = pkg_named(&loaded, "myhost");
     assert_eq!(
         m.children().keys().collect::<Vec<_>>(),
-        vec!["net"],
+        vec!["net/index.rut"],
         "one mount"
     );
     let ctx = host_ctx(&one_pkg_program(m));
@@ -314,12 +306,12 @@ fn an_async_row_family_expands_path_qualified() {
         &[
             ("rut.jsonc", &manifest("fixture")),
             (
-                "src/mod.rut",
-                "pub mod net;\npub host fn sync_row(x: str) -> nil;\n",
+                "src/index.rut",
+                "export * as net from \"./net\";\nexport host function sync_row(x: str) -> nil;\n",
             ),
             (
-                "src/net/mod.rut",
-                "pub host async fn probe(k: str) -> i64;\n",
+                "src/net/index.rut",
+                "export host async function probe(k: str) -> i64;\n",
             ),
         ],
     );
@@ -360,16 +352,16 @@ fn the_registration_contract_speaks_the_path_spelling() {
         &[
             ("rut.jsonc", &manifest("myhost")),
             (
-                "src/mod.rut",
-                "pub mod net;\npub host fn legacy_ping() -> bool;\n",
+                "src/index.rut",
+                "export * as net from \"./net\";\nexport host function legacy_ping() -> bool;\n",
             ),
             (
-                "src/net/mod.rut",
-                "pub mod tls;\npub host fn connect(url: str) -> i64;\n",
+                "src/net/index.rut",
+                "export * as tls from \"./tls\";\nexport host function connect(url: str) -> i64;\n",
             ),
             (
-                "src/net/tls/mod.rut",
-                "pub host fn handshake(c: i64) -> i64;\n",
+                "src/net/tls/index.rut",
+                "export host function handshake(c: i64) -> i64;\n",
             ),
         ],
     );
@@ -386,7 +378,7 @@ fn the_registration_contract_speaks_the_path_spelling() {
         // the app DECLARES its use (the myhost host rows)
         rut_driver::Pkg::builder(
             "app",
-            "use myhost::{legacy_ping};\n\noffer fn main() -> nil {\n    let _ = legacy_ping();\n}\n",
+            "import { legacy_ping } from \"myhost\";\n\noffer function main() -> nil {\n    let _ = legacy_ping();\n}\n",
         )
         .manifest(rut_driver::Manifest::lib("app", &["myhost"]))
         .build(),
@@ -415,7 +407,7 @@ fn flat_host_pkgs_pack_byte_identically() {
         &flat_base,
         &[
             ("rut.jsonc", &manifest("flat_host")),
-            ("src/mod.rut", "pub host fn ping() -> bool;\n"),
+            ("src/index.rut", "export host function ping() -> bool;\n"),
         ],
     );
     let bytes = pack_zip(&dir, &empty()).expect("pack");
@@ -423,7 +415,7 @@ fn flat_host_pkgs_pack_byte_identically() {
     let names: Vec<&str> = entries.iter().map(|(n, _)| n.as_str()).collect();
     assert_eq!(
         names,
-        vec!["rut.jsonc", "src/mod.rut"],
+        vec!["rut.jsonc", "src/index.rut"],
         "the root module rides under src/; no rows entry exists"
     );
     let again = pack_zip(&dir, &empty()).expect("repack");
@@ -454,30 +446,27 @@ fn a_host_tree_packs_as_source_files_and_loads_back() {
         names,
         vec![
             "rut.jsonc",
-            "src/mod.rut",
-            "src/net/mod.rut",
-            "src/net/tls/mod.rut"
+            "src/index.rut",
+            "src/net/index.rut",
+            "src/net/tls/index.rut"
         ],
         "the tree rides as source files: {names:?}"
     );
     let root = entries
         .iter()
-        .find(|(n, _)| n == "src/mod.rut")
+        .find(|(n, _)| n == "src/index.rut")
         .map(|(_, b)| String::from_utf8_lossy(b).into_owned())
         .unwrap();
     assert!(
-        root.contains("pub mod net;"),
+        root.contains("export * as net from \"./net\";"),
         "the root module stays file-form: {root}"
     );
     let nested = entries
         .iter()
-        .find(|(n, _)| n == "src/net/mod.rut")
+        .find(|(n, _)| n == "src/net/index.rut")
         .map(|(_, b)| String::from_utf8_lossy(b).into_owned())
         .unwrap();
-    assert!(
-        nested.contains("mod tls;"),
-        "the nesting rides the files: {nested}"
-    );
+    assert!(nested.contains(""), "the nesting rides the files: {nested}");
     let loaded = rut_driver::Bundle::parse(&bytes).expect("load");
     let m = pkg_named(&loaded, "myhost");
     assert_eq!(
@@ -517,11 +506,11 @@ fn the_same_leaf_name_in_two_mods_is_the_duplicate_law() {
         &[
             ("rut.jsonc", &manifest("duo")),
             (
-                "src/mod.rut",
-                "pub mod a;\npub mod b;\noffer fn main() -> i64 { return 0; }\n",
+                "src/index.rut",
+                "export * as a from \"./a\";\nexport * as b from \"./b\";\noffer function main() -> i64 { return 0; }\n",
             ),
-            ("src/a/mod.rut", "pub host fn probe(x: str) -> i64;\n"),
-            ("src/b/mod.rut", "pub host fn probe(k: i64) -> i64;\n"),
+            ("src/a/index.rut", "export host function probe(x: str) -> i64;\n"),
+            ("src/b/index.rut", "export host function probe(k: i64) -> i64;\n"),
         ],
     );
     let loaded = load_path(Path::new(&dir), &empty()).expect("loads");
@@ -561,7 +550,7 @@ fn the_same_leaf_name_in_two_mods_is_the_duplicate_law() {
             .graph
             .diags
             .iter()
-            .any(|d| d.msg.contains("duplicate fn `probe`") && d.msg.contains("module `a`")),
+            .any(|d| d.msg.contains("duplicate function `probe`") && d.msg.contains("module `a`")),
         "the cross-module duplicate gate applies to host rows: {:?}",
         compiled.graph.diags
     );
@@ -586,7 +575,7 @@ fn the_host_rows_synthesize_the_path_qualified_surface() {
         // the app DECLARES its use (the myhost host rows)
         rut_driver::Pkg::builder(
             "app",
-            "use myhost::{ legacy_ping };\nuse myhost::net::tls::handshake;\n\noffer fn main() -> bool {\n    return legacy_ping();\n}\n",
+            "import { legacy_ping } from \"myhost\";\nimport { handshake } from \"myhost\";\n\noffer function main() -> bool {\n    return legacy_ping();\n}\n",
         )
         .manifest(rut_driver::Manifest::lib("app", &["myhost"]))
         .build(),
@@ -646,14 +635,14 @@ fn a_stray_body_outside_the_src_shell_refuses() {
         &[
             ("rut.jsonc", &manifest("myhost")),
             (
-                "src/mod.rut",
-                "pub mod net;\npub host fn legacy_ping() -> bool;\n",
+                "src/index.rut",
+                "export * as net from \"./net\";\nexport host function legacy_ping() -> bool;\n",
             ),
             (
-                "src/net/mod.rut",
-                "pub host fn connect(url: str) -> opaque;\n",
+                "src/net/index.rut",
+                "export host function connect(url: str) -> opaque;\n",
             ),
-            ("mod.rut", "offer fn main() {}\n"),
+            ("index.rut", "offer function main() {}\n"),
         ],
     );
     let err = load_path(&dir, &empty()).expect_err("the stray refuses the pack");

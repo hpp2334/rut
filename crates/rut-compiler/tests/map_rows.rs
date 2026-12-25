@@ -26,7 +26,7 @@ fn param_of(prog: &rut_ir::program::Program, name: &str) -> TypeId {
     prog.funcs
         .iter()
         .find(|f| f.name.as_ref() == name)
-        .unwrap_or_else(|| panic!("fn {name} compiled"))
+        .unwrap_or_else(|| panic!("function {name} compiled"))
         .params[0]
 }
 
@@ -35,9 +35,9 @@ fn param_of(prog: &rut_ir::program::Program, name: &str) -> TypeId {
 #[test]
 fn map_shapes_intern_to_one_structural_row() {
     let out = compile(
-        "fn a(m: map<str, i32>) {}\n\
-         fn b(m: map<str, i32>) {}\n\
-         fn c(m: map<bytes, ?i32>) {}\n",
+        "function a(m: map<str, i32>) {}\n\
+         function b(m: map<str, i32>) {}\n\
+         function c(m: map<bytes, ?i32>) {}\n",
     );
     assert!(
         out.diags.is_empty(),
@@ -86,7 +86,7 @@ fn map_shapes_intern_to_one_structural_row() {
 /// and the offending type; admitted keys compile clean.
 #[test]
 fn map_key_admission_is_a_spanned_diag() {
-    let out = compile("fn keep(m: map<f64, i32>) {}\n");
+    let out = compile("function keep(m: map<f64, i32>) {}\n");
     let diag = out
         .diags
         .iter()
@@ -103,7 +103,7 @@ fn map_key_admission_is_a_spanned_diag() {
         diag.span
     );
 
-    let out = compile("fn keep(m: map<nil, i32>) {}\n");
+    let out = compile("function keep(m: map<nil, i32>) {}\n");
     let diag = out
         .diags
         .iter()
@@ -121,8 +121,8 @@ fn map_key_admission_is_a_spanned_diag() {
     );
 
     for body in [
-        "fn keep(m: map<str, i32>) {}\n",
-        "fn keep(m: map<u64, i32>) {}\n",
+        "function keep(m: map<str, i32>) {}\n",
+        "function keep(m: map<u64, i32>) {}\n",
     ] {
         let out = compile(body);
         assert!(

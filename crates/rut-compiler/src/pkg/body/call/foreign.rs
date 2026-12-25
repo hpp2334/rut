@@ -1,11 +1,11 @@
-//! The used-fn call lane: host rows and used fns — the arity and type-parameter checks, and one `Op::Call` at the thunk.
+//! The imported-function call lane: host rows and imported functions — the arity and type-parameter checks, and one `Op::Call` at the thunk.
 
 use crate::pkg::body::*;
 use crate::pkg::state::TcResult;
 use rut_ir::sym;
 
 impl<'a, 'b, 'r> FnCompiler<'a, 'b, 'r> {
-    /// The ONE call lane for a host row or any other used fn (the
+    /// The ONE call lane for a host row or any other imported function (the
     /// compile law): resolve the row's `(params, ret)`, the v36
     /// intrinsic gate, the host future's async split, the engine-backed
     /// mints keyed on the row's own registration name, the arity and
@@ -23,7 +23,7 @@ impl<'a, 'b, 'r> FnCompiler<'a, 'b, 'r> {
         expected: Option<TypeId>,
         sp: ModuleFileSpan,
     ) -> TcResult<TypeId> {
-        // the v36 linkage flag: a used intrinsic free fn lowers from
+        // the v36 linkage flag: a used intrinsic free function lowers from
         // the compiler's one-home table
         if ef.is_intrinsic {
             if let Some(r) = self.lower_intrinsic_free(name, &args, sp) {
@@ -33,7 +33,7 @@ impl<'a, 'b, 'r> FnCompiler<'a, 'b, 'r> {
                 .err(sp, format!("`{}` has no intrinsic lowering", ef.name.text));
             return Err(());
         }
-        // the host future lane (phase 4): an async host fn's call
+        // the host future lane (phase 4): an async host function's call
         // mints the cold engine-woven frame over `__start`'s state
         // cell — the weave owns the call site
         if ef.is_async {
@@ -184,7 +184,7 @@ impl<'a, 'b, 'r> FnCompiler<'a, 'b, 'r> {
             self.build.err(
                 sp,
                 format!(
-                    "`{}` is a used fn and takes no type arguments",
+                    "`{}` is an imported function and takes no type arguments",
                     ef.name.text
                 ),
             );

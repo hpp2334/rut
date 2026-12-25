@@ -39,21 +39,6 @@ pub struct Analysis {
     pub symbols: Vec<DocumentSymbol>,
 }
 
-/// one `mod NAME;` declaration a stamped file carries — the host's
-/// mount walk reads its next hop from these.
-#[derive(Serialize)]
-pub struct ModDecl {
-    pub name: String,
-    /// `"pub"` or `"mod"` — the visibility spell, not a Debug value
-    pub vis: &'static str,
-}
-
-/// `index_mod_at`'s answer.
-#[derive(Serialize)]
-pub struct ModDecls {
-    pub decls: Vec<ModDecl>,
-}
-
 /// one definition target — the LSP `Location` JSON (`{ uri, range }`).
 #[derive(Serialize)]
 pub struct Location {

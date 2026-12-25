@@ -50,13 +50,13 @@ ever.
 
 ### The ABI is the page: `main` plus the doors
 
-`rut/biz/src/app/mod.rut` — the boot turn builds the app container and
+`rut/biz/src/app/index.rut` — the boot turn builds the app container and
 returns it as an `opaque` (rut has no mutable module state, so the
 host holds the state and re-passes it every turn — the
 [00 — Todolist](00-todolist.md) pattern at page scale):
 
 ```rut
-offer fn main() -> opaque {
+offer function main() -> opaque {
     let boot: World = world_boot("booted — type a title, press Add");
     let root = AppRoot {
         world: boot,
@@ -74,7 +74,7 @@ door re-passes the container and answers the offer-err pair:
 pump reports *while keeping the page alive*.
 
 ```rut
-fn dom_event(r: AppRoot, id: str, detail: str) -> (?opaque, str) {
+function dom_event(r: AppRoot, id: str, detail: str) -> (?opaque, str) {
     let booked = t1_event(r.t1, id, detail);
     let req = opaque::downcast<Req>(booked);
     if (req != nil) {
@@ -93,23 +93,23 @@ commits are visible across kinds).
 
 ### The ten crossings
 
-The example-local `web` package — `web/src/mod.rut`, registered by
+The example-local `web` package — `web/src/index.rut`, registered by
 hand in both lanes — declares the whole host surface. Elements cross
 as `opaque` handles; everything else is strings, ints, and bools — no
 app names, no data shipping, no callbacks ([the host
 boundary](../core-concepts/host-boundary.md)):
 
 ```rut
-pub host fn ui_get(id: str) -> opaque;
-pub host fn ui_create(tag: str) -> opaque;
-pub host fn ui_set_text(el: opaque, text: str);
-pub host fn ui_attr(el: opaque, name: str, value: str);
-pub host fn ui_append(parent: opaque, child: opaque);
-pub host fn ui_remove(parent: opaque, child: opaque) -> bool;
-pub host fn ui_clear(el: opaque);
-pub host fn ui_set_input_value(el: opaque, v: str);
-pub host fn ui_listen(el: opaque, event: str) -> i64;
-pub host fn tim_after(ms: i64, tag: str);
+export host function ui_get(id: str) -> opaque;
+export host function ui_create(tag: str) -> opaque;
+export host function ui_set_text(el: opaque, text: str);
+export host function ui_attr(el: opaque, name: str, value: str);
+export host function ui_append(parent: opaque, child: opaque);
+export host function ui_remove(parent: opaque, child: opaque) -> bool;
+export host function ui_clear(el: opaque);
+export host function ui_set_input_value(el: opaque, v: str);
+export host function ui_listen(el: opaque, event: str) -> i64;
+export host function tim_after(ms: i64, tag: str);
 ```
 
 A wiring bug is loud: a missing id traps (`web::ui_get: no element
@@ -119,23 +119,23 @@ rows, unchanged.
 
 ### The store: jotai's shape over private interfaces
 
-`rut/ui/src/store/mod.rut` is the kernel. Handles are keys, not objects —
+`rut/ui/src/store/index.rut` is the kernel. Handles are keys, not objects —
 `Source<T>`, `Derived<T>`, `Mutation<A, R>` carry ids and have no
 logic of their own beyond routing through their store. The machinery
 interfaces are **public names backed by a package-local conformance**:
-each handle declares `impl Readable`/`impl Writable` on its own head,
+each handle declares `implement Readable`/`implement Writable` on its own head,
 and ui mints the interface object at its `as_readable`/`as_writable`
 conversion before the value crosses to the domain package
 ([Interfaces and dispatch](../core-concepts/interfaces-and-dispatch.md)):
 
 ```rut
 interface Readable {
-    fn atom_id(self) -> u32;
-    fn materialize(self, st: Store) -> nil; // first touch: the seed lands
+    function atom_id(self) -> u32;
+    function materialize(self, st: Store) -> nil; // first touch: the seed lands
 }
 
 interface Writable {
-    fn atom_id(self) -> u32;
+    function atom_id(self) -> u32;
 }
 ```
 
@@ -151,10 +151,10 @@ Freshness is **pull-on-read**: a write bumps a generation, and a
 no flush step anywhere. Dependencies are **discovered, never
 declared** — the `ctx.get` calls inside a derive closure ARE the
 dependency list, re-recorded on every recompute. The domain's counts
-line is the worked example (`rut/biz/src/world/mod.rut`):
+line is the worked example (`rut/biz/src/world/index.rut`):
 
 ```rut
-let counts$ = store::derive(fn (ctx) -> str {
+let counts$ = store::derive(function (ctx) -> str {
     let items = ctx.get(items$.as_readable());
     let reqs = ctx.get(reqs$.as_readable());
     let open = 0;
@@ -168,7 +168,7 @@ let counts$ = store::derive(fn (ctx) -> str {
 });
 ```
 
-Writes go through mutation fns — `add_m`, `toggle_m`, `remove_m`,
+Writes go through mutation functions — `add_m`, `toggle_m`, `remove_m`,
 `answer_m` — multi-step write programs that run in the one write
 lane; the machine's counters are sources too, because with no domain
 container there is nowhere else for state to live.
@@ -185,7 +185,7 @@ keys' listeners. Nothing changed = nothing fires
 carries the path-keyed tables):
 
 ```rut
-pub struct T1Root {
+export struct T1Root {
     parent: opaque; // the mounted root element
     prev: ?Widget = nil; // the previous tree — the diff's left side
     els: map<str, opaque>; // path -> live handle (ops application)
@@ -221,16 +221,16 @@ privacy boundary, which is why there are exactly two
 }
 ```
 
-Each package's body is a **file module tree**: the root module is
-`src/mod.rut` under the manifest, `mod NAME;` declarations mount the
-children under `src/` (`biz/src/` is `mod.rut` + `domain/` + `world/` +
-`app/`; `ui/src/`
-is `mod.rut` + five framework modules). The privacy tiers are honest
-now: the store's plumbing stays private to `store/mod.rut` (not even
-ui's own components can spell it), `pub(pkg)` shares inside the
-package, `pub` crosses to biz — and the grep gate pins that biz's
-import set stays exactly the two-package vocabulary. The native lane
-mounts the *directory* — the manifest, not a Rust fn, is the module
+Each package's body is a **file tree reached from the barrel**: the
+root file is `src/index.rut` under the manifest, and a file joins the
+package when an import edge names it — nothing declares a module
+(`biz/src/` is `index.rut` + `domain/` + `world/` + `app/`;
+`ui/src/` is `index.rut` + five framework files). The privacy tiers are
+honest now: the store's plumbing stays private to `store/index.rut`
+(not even ui's own components can spell it), `export(pkg)`/`public(pkg)`
+share inside the package, `export` crosses to biz — and the grep gate
+pins that biz's import set stays exactly the two-package vocabulary. The native lane
+mounts the *directory* — the manifest, not a Rust function, is the package
 list. The `path` row is for the project's own sibling package; the
 toolchain's packages ride in as url deps from the std tree's jsDelivr
 CDN, pinned by each walk root's committed `rut.lock`

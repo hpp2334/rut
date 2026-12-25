@@ -73,11 +73,12 @@ impl TokenType {
 
 /// The highlighting keyword set: the grammar's reserved words
 /// (`rut_ast::parser::is_reserved_kw`) plus the contextual/statement
-/// words the parser matches by text — the item introducers `mod`/`type`
+/// words the parser matches by text — the item introducer `type`
 /// (item.rs:45/47), the boot item `primitive` and its `intrinsic`
 /// linkage, the statement words `break`/`continue` (stmt.rs), the
-/// numeric cast `as` (expr.rs), the path head `super` (frame.rs) — and
-/// the receiver `self`. Every word in the `matches!` list joins by TEXT
+/// numeric cast `as` (expr.rs), the import edge's `from` (import.rs),
+/// the interface introducer `implement` (item.rs) — and the receiver
+/// `self`. Every word in the `matches!` list joins by TEXT
 /// for highlighting only: contextual in the grammar, never reserved —
 /// so a name or path may still legally carry one, and `owned_by_tokens`
 /// semantics then keep the token layer's keyword struct there (the AST
@@ -92,9 +93,9 @@ pub fn is_keyword(s: &str) -> bool {
             | "break"
             | "continue"
             | "as"
-            | "super"
+            | "from"
+            | "implement"
             | "offer"
-            | "mod"
             | "type"
             | "primitive"
             | "intrinsic"

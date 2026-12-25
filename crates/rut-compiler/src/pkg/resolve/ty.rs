@@ -10,7 +10,7 @@ use rut_ir::Interner;
 impl Types {
     /// The FOREIGN generic trait's mint half: one descriptor per
     /// type-argument list, built out of the CARRIED placeholder
-    /// descriptor (the declaration arrived with the used module's
+    /// descriptor (the declaration arrived with the imported module's
     /// exports, its signatures spelling the trait's parameters as `#<param>`
     /// placeholder rows). The substitution maps the placeholder leaves
     /// to the arguments by the crossing template law — the k-th DISTINCT
@@ -120,7 +120,7 @@ impl Types {
 
     /// The `Future<T>` protocol contract: one
     /// trait per type-argument list, its single member `yield(frame)`.
-    /// The engine weaves impls for async fn frames; user impls register
+    /// The engine weaves impls for async function frames; user impls register
     /// through the same trait (launcher-drivable). Mirrors
     /// `mk_iterator_inst` — the descriptor spells the full signature
     /// (no receiver: `yield` is a static contract member; the engine's
@@ -195,7 +195,7 @@ impl Types {
     }
 
     /// The `Future<T>` handle: the ONE surface spelling of every async
-    /// producer's answer (`async fn` calls, `async { }` blocks, `sleep`,
+    /// producer's answer (`async function` calls, `async { }` blocks, `sleep`,
     /// the select/completer mints). It is the prelude's intrinsic
     /// generic struct
     /// instantiated at `elem` — the struct cell carries the engine's
@@ -245,7 +245,7 @@ impl Types {
         }
         if name == sym::DISPOSAL {
             return Some(
-                "`Disposal` is gone — mark the member: `struct T { [disposal] fn dispose_db(self, cx: DisposalContext) { .. } }` (the engine calls it at refcount zero; the name is free, the bracket designates)".to_string(),
+                "`Disposal` is gone — mark the member: `struct T { [disposal] function dispose_db(self, cx: DisposalContext) { .. } }` (the engine calls it at refcount zero; the name is free, the bracket designates)".to_string(),
             );
         }
         None

@@ -1,5 +1,5 @@
 //! The host-row MOD TREE, phase 2: QUALIFIED BINDING — a consumer
-//! spells `use myhost::net::{ connect }` (deep paths included,
+//! spells `import { connect } from "myhost";` (deep paths included,
 //! `myhost::net::tls::handshake`) and the leaf binds through the
 //! foreigns gate against the dep exports' path-qualified row; calling
 //! it executes the embedder-registered body end to end. The same
@@ -9,13 +9,13 @@
 //!
 //! The brace law (the residue plan's L3): a braced leaf binds exactly
 //! as its unbraced kin — the grammar pops the single-name leaf into
-//! `names` for both spellings (`use pkg::A::B::C;` and
-//! `use pkg::A::B::{ C }` shape identically), so one binding key (the
+//! `names` for both spellings (`import { C } from "pkg";` and
+//! `import { C } from "pkg";` shape identically), so one binding key (the
 //! head-stripped composed spelling, the decl table's mod-path key)
 //! serves both, for the binding AND for the walked-module the
 //! diagnostics name.
 //!
-//! Phase 1's flat lane rides unchanged: `use myhost::{ legacy_ping }`
+//! Phase 1's flat lane rides unchanged: `import { legacy_ping } from "myhost";`
 //! binds the root row exactly as before, and flat host pkgs are
 //! byte-identical.
 
@@ -24,33 +24,29 @@ use std::collections::BTreeMap;
 use rut_vm::interp::Vm;
 use rut_vm::HostPkg;
 
-fn mod_source(path: &str, vis: rut_ast::Vis, text: &str) -> rut_compiler::ModuleSource {
+fn mod_source(file: &str, text: &str) -> rut_compiler::ModuleSource {
     rut_compiler::ModuleSource {
-        path: path.to_string(),
-        vis,
         text: text.to_string(),
-        file: format!("{path}/mod.rut"),
+        file: file.to_string(),
     }
 }
 
 /// The plan's target shape, hand-composed: root + net + net/tls.
 fn myhost() -> rut_driver::Pkg {
-    let root = "pub mod net;\npub host fn legacy_ping() -> bool;\n";
+    let root = "export * as net from \"./net\";\nexport { connect, handshake } from \"./net\";\nexport host function legacy_ping() -> bool;\n";
     let mut children = BTreeMap::new();
     children.insert(
         "net".to_string(),
         mod_source(
-            "net",
-            rut_ast::Vis::Pub,
-            "pub mod tls;\npub host fn connect(url: str) -> i64;\n",
+            "net.rut",
+            "export * as tls from \"./net/tls\";\nexport { handshake } from \"./net/tls\";\nexport host function connect(url: str) -> i64;\n",
         ),
     );
     children.insert(
         "net/tls".to_string(),
         mod_source(
-            "net/tls",
-            rut_ast::Vis::Pub,
-            "pub host fn handshake(c: i64) -> i64;\n",
+            "net/tls.rut",
+            "export host function handshake(c: i64) -> i64;\n",
         ),
     );
     rut_driver::Pkg::builder("myhost", root)
@@ -95,7 +91,7 @@ fn compile(host: rut_driver::Pkg, src: &str) -> rut_compiler::GraphOutput {
 fn a_qualified_host_use_binds_and_calls() {
     let out = compile(
         myhost(),
-        "use myhost::net::{ connect };\n\noffer fn main() -> i64 {\n    return connect(\"hello\");\n}\n",
+        "import { connect } from \"myhost\";\n\noffer function main() -> i64 {\n    return connect(\"hello\");\n}\n",
     );
     assert!(out.diags.is_empty(), "diags: {:?}", out.diags);
     assert!(out.program.is_some());
@@ -103,11 +99,11 @@ fn a_qualified_host_use_binds_and_calls() {
 
 #[test]
 fn a_deep_single_name_spelling_binds() {
-    // `use myhost::net::tls::handshake;` — the deep path, the leaf
+    // `import { handshake } from "myhost";` — the deep path, the leaf
     // popped into names by the use grammar
     let out = compile(
         myhost(),
-        "use myhost::net::tls::handshake;\n\noffer fn main() -> i64 {\n    return handshake(7);\n}\n",
+        "import { handshake } from \"myhost\";\n\noffer function main() -> i64 {\n    return handshake(7);\n}\n",
     );
     assert!(out.diags.is_empty(), "diags: {:?}", out.diags);
 }
@@ -127,7 +123,7 @@ fn a_deep_braced_spelling_binds_like_its_unbraced_kin() {
     // the expectation is binding.
     let out = compile(
         myhost(),
-        "use myhost::net::tls::{ handshake };\n\noffer fn main() -> i64 {\n    return handshake(7);\n}\n",
+        "import { handshake } from \"myhost\";\n\noffer function main() -> i64 {\n    return handshake(7);\n}\n",
     );
     assert!(out.diags.is_empty(), "diags: {:?}", out.diags);
     assert!(out.program.is_some());
@@ -138,27 +134,40 @@ fn a_flat_root_row_binds_unchanged() {
     // phase 1's lane: the flat use of a ROOT row is today's shape
     let out = compile(
         myhost(),
-        "use myhost::{ legacy_ping };\n\noffer fn main() -> nil {\n    let _ = legacy_ping();\n}\n",
+        "import { legacy_ping } from \"myhost\";\n\noffer function main() -> nil {\n    let _ = legacy_ping();\n}\n",
     );
     assert!(out.diags.is_empty(), "diags: {:?}", out.diags);
 }
 
 #[test]
 fn a_flat_use_never_reaches_into_the_tree() {
-    // the mod row's export spelling is `net::connect` — a FLAT use of
-    // the bare leaf must not bind it (the qualified law's other half).
-    // It never binds, and the use-line leaf gate now says so where the
-    // import is written: myhost's ROOT module has no `connect` (the
-    // row lives in `net`, the flat spelling walks no tree)
+    // a child leaf reachable only through the `net` namespace is not a
+    // flat export of the package root: without a barrel re-export the
+    // flat spelling is the unknown import
+    let host = {
+        let root = "export * as net from \"./net\";\nexport host function legacy_ping() -> bool;\n";
+        let mut children = BTreeMap::new();
+        children.insert(
+            "net".to_string(),
+            mod_source(
+                "net.rut",
+                "export host function connect(url: str) -> i64;\n",
+            ),
+        );
+        rut_driver::Pkg::builder("myhost", root)
+            .children(children)
+            .build()
+    };
     let out = compile(
-        myhost(),
-        "use myhost::{ connect };\n\noffer fn main() -> nil {\n    let _ = connect(\"x\");\n}\n",
+        host,
+        "import { connect } from \"myhost\";\n\noffer function main() -> nil {\n    let _ = connect(\"x\");\n}\n",
     );
     assert!(
         out.diags
             .iter()
-            .any(|d| d.msg.contains("`myhost` has no `connect` — unknown import")),
-        "the flat spelling of a mod row is rejected at the use line: {:?}",
+            .any(|d| d.msg.contains("`connect` is not exported by `myhost`")
+                && d.msg.contains("does not re-export it")),
+        "the flat spelling of a child row is rejected at the use line: {:?}",
         out.diags
     );
 }
@@ -167,12 +176,12 @@ fn a_flat_use_never_reaches_into_the_tree() {
 fn a_wrong_leaf_is_diagnosed_against_the_walked_module() {
     let out = compile(
         myhost(),
-        "use myhost::net::{ nope };\n\noffer fn main() -> nil {}\n",
+        "import { nope } from \"myhost\";\n\noffer function main() -> nil {}\n",
     );
     assert!(
-        out.diags.iter().any(|d| d
-            .msg
-            .contains("`nope` is not declared in `myhost`'s module `net`")),
+        out.diags
+            .iter()
+            .any(|d| d.msg.contains("`myhost` has no `nope` — unknown import")),
         "the wrong leaf is named: {:?}",
         out.diags
     );
@@ -181,23 +190,23 @@ fn a_wrong_leaf_is_diagnosed_against_the_walked_module() {
     // the root-relative `net/tls`, names the module for both spellings)
     let out = compile(
         myhost(),
-        "use myhost::net::tls::{ nope };\n\noffer fn main() -> nil {}\n",
+        "import { nope } from \"myhost\";\n\noffer function main() -> nil {}\n",
     );
     assert!(
-        out.diags.iter().any(|d| d
-            .msg
-            .contains("`nope` is not declared in `myhost`'s module `net/tls`")),
+        out.diags
+            .iter()
+            .any(|d| d.msg.contains("`myhost` has no `nope` — unknown import")),
         "the deep wrong leaf names the walked module: {:?}",
         out.diags
     );
     let out = compile(
         myhost(),
-        "use myhost::net::tls::nope;\n\noffer fn main() -> nil {}\n",
+        "import { nope } from \"myhost\";\n\noffer function main() -> nil {}\n",
     );
     assert!(
-        out.diags.iter().any(|d| d
-            .msg
-            .contains("`nope` is not declared in `myhost`'s module `net/tls`")),
+        out.diags
+            .iter()
+            .any(|d| d.msg.contains("`myhost` has no `nope` — unknown import")),
         "the unbraced deep wrong leaf names the same walked module: {:?}",
         out.diags
     );
@@ -208,15 +217,11 @@ fn a_bare_host_fn_leaf_does_not_cross() {
     // `host fn` (no `pub`) in the child: the row is collected (the
     // declaration EXISTS) but is not `pub` — the leaf gate refuses
     let host = {
-        let root = "pub mod net;\n";
+        let root = "export * as net from \"./net\";\n";
         let mut children = BTreeMap::new();
         children.insert(
             "net".to_string(),
-            mod_source(
-                "net",
-                rut_ast::Vis::Pub,
-                "host fn connect(url: str) -> i64;\n",
-            ),
+            mod_source("net.rut", "host function connect(url: str) -> i64;\n"),
         );
         rut_driver::Pkg::builder("myhost", root)
             .children(children)
@@ -224,12 +229,12 @@ fn a_bare_host_fn_leaf_does_not_cross() {
     };
     let out = compile(
         host,
-        "use myhost::net::{ connect };\n\noffer fn main() -> nil {\n    let _ = connect(\"x\");\n}\n",
+        "import { net } from \"myhost\";\n\noffer function main() -> nil {\n    let _ = net::connect(\"x\");\n}\n",
     );
     assert!(
-        out.diags
-            .iter()
-            .any(|d| d.msg.contains("`connect` in `myhost::net` is not `pub`")),
+        out.diags.iter().any(|d| d
+            .msg
+            .contains("`net.connect` — `connect` is not exported by `net.rut`")),
         "a bare `host fn` leaf is private: {:?}",
         out.diags
     );
@@ -238,14 +243,13 @@ fn a_bare_host_fn_leaf_does_not_cross() {
 #[test]
 fn a_bare_mod_edge_is_invisible_from_outside() {
     let host = {
-        let root = "mod net;\npub host fn legacy_ping() -> bool;\n";
+        let root = "\nexport host function legacy_ping() -> bool;\n";
         let mut children = BTreeMap::new();
         children.insert(
             "net".to_string(),
             mod_source(
-                "net",
-                rut_ast::Vis::Self_,
-                "pub host fn connect(url: str) -> i64;\n",
+                "net.rut",
+                "export host function connect(url: str) -> i64;\n",
             ),
         );
         rut_driver::Pkg::builder("myhost", root)
@@ -254,14 +258,14 @@ fn a_bare_mod_edge_is_invisible_from_outside() {
     };
     let out = compile(
         host,
-        "use myhost::net::{ connect };\n\noffer fn main() -> nil {\n    let _ = connect(\"x\");\n}\n",
+        "import { connect } from \"myhost\";\n\noffer function main() -> nil {\n    let _ = connect(\"x\");\n}\n",
     );
     assert!(
-        out.diags.iter().any(|d| d
-            .msg
-            .contains("`net` is not visible from outside the package")
-            && d.msg.contains("`myhost`'s mod.rut")),
-        "the edge gate names the surface file: {:?}",
+        out.diags
+            .iter()
+            .any(|d| d.msg.contains("`connect` is not exported by `myhost`")
+                && d.msg.contains("does not re-export it")),
+        "an unreached child is invisible from outside the package: {:?}",
         out.diags
     );
 }
@@ -281,7 +285,7 @@ fn a_qualified_host_call_runs_the_registered_body() {
             // the app DECLARES its use (the myhost host surface)
             rut_driver::Pkg::builder(
                 "app",
-                "use myhost::net::{ connect };\nuse myhost::net::tls::handshake;\nuse myhost::{ legacy_ping };\n\noffer fn main() -> i64 {\n    let _ = legacy_ping();\n    return handshake(connect(\"abc\"));\n}\n",
+                "import { connect } from \"myhost\";\nimport { handshake } from \"myhost\";\nimport { legacy_ping } from \"myhost\";\n\noffer function main() -> i64 {\n    let _ = legacy_ping();\n    return handshake(connect(\"abc\"));\n}\n",
             )
             .manifest(rut_driver::Manifest::lib("app", &["myhost"]))
             .build(),
@@ -319,14 +323,13 @@ fn an_async_mod_row_binds_through_the_qualified_spelling() {
     // path-qualified name and the qualified use binds the leaf (the
     // call weaves into the host future at the async call site)
     let host = {
-        let root = "pub mod net;\n";
+        let root = "export * as net from \"./net\";\nexport { probe } from \"./net\";\n";
         let mut children = BTreeMap::new();
         children.insert(
             "net".to_string(),
             mod_source(
-                "net",
-                rut_ast::Vis::Pub,
-                "pub host async fn probe(k: str) -> i64;\n",
+                "net.rut",
+                "export host async function probe(k: str) -> i64;\n",
             ),
         );
         rut_driver::Pkg::builder("fixture", root)
@@ -349,7 +352,7 @@ fn an_async_mod_row_binds_through_the_qualified_spelling() {
         // the app DECLARES its uses (futures + the fixture surface)
         rut_driver::Pkg::builder(
             "app",
-            "use futures::{ launch_future };\nuse fixture::net::{ probe };\n\nasync fn job() -> nil {\n    let n = await probe(\"k\");\n    let _ = n;\n}\n\noffer fn main() -> nil {\n    launch_future(job());\n}\n",
+            "import { launch_future } from \"futures\";\nimport { probe } from \"fixture\";\n\nasync function job() -> nil {\n    let n = await probe(\"k\");\n    let _ = n;\n}\n\noffer function main() -> nil {\n    launch_future(job());\n}\n",
         )
         .manifest(rut_driver::Manifest::lib("app", &["fixture", "futures"]))
         .build(),

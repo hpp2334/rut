@@ -14,9 +14,9 @@ A real project embeds the engine instead and calls it from Rust
 language, the types, and the workflow below are the same either way.
 
 ```rut
-use ink::{ Logger };
+import { Logger } from "ink";
 
-offer fn main() {
+offer function main() {
     let log = Logger::new("hello");
     let name = "rut";
     log.info(f"hello, {name}!");
@@ -25,7 +25,7 @@ offer fn main() {
 
 Every rut program is a **module directory**: a `rut.jsonc` naming the
 package and its dependencies, plus the module tree under `src/` — the
-root module `src/mod.rut`, the file the loader mounts. Create it,
+root module `src/index.rut` — the barrel — the file the loader mounts. Create it,
 install the deps, run the directory:
 
 ```sh
@@ -41,10 +41,10 @@ cat > hello/rut.jsonc <<'EOF'
   }
 }
 EOF
-cat > hello/src/mod.rut <<'EOF'
-use ink::{ Logger };
+cat > hello/src/index.rut <<'EOF'
+import { Logger } from "ink";
 
-offer fn main() {
+offer function main() {
     let log = Logger::new("hello");
     log.info(f"hello, rut!");
 }
@@ -80,11 +80,11 @@ Three things to notice:
 
 - **One directory with a `rut.jsonc` is one program.** The manifest is
   the runnable unit — `rut run <dir>` (or a packed artifact) is the
-  only run lane. Inside the package, one file is one module; cross-module
-  code is reached through `use` paths (see the
+  only run lane. Inside the package, one file is one module; cross-file
+  code is reached through import edges (see the
   [modules tutorial](../tutorial/modules.md)).
-- **`use ink::{ Logger };`** pulls `Logger` out of the `ink` package —
-  and the manifest's `deps` row is what mounts it: a `use` line says
+- **`import { Logger } from "ink";`** pulls `Logger` out of the `ink` package —
+  and the manifest's `deps` row is what mounts it: an import edge says
   *which* names the program wants, the manifest says *where* the package
   lives ([project structure](../reference/project-structure.md)).
 - **`Logger::new("hello")`** constructs the logger through the struct's
@@ -92,19 +92,19 @@ Three things to notice:
 - **`f"hello, {name}!"`** is a format literal: `{expr}` interpolates any
   expression, rendered through the value's display contract.
 
-`offer fn main()` is the offer fn the CLI calls.
+`offer function main()` is the offer function the CLI calls.
 
 Typing the directory by hand is the lesson — the manifest IS the
 program's door, and now you have written one. For the next directory,
 the CLI scaffolds it in one step: `rut new <dir>` writes exactly those
 three files — the manifest with the derived name (and, unlike the
 walkthrough above, the whole swappable std set as url deps), the
-matching `rut.lock` (the std set's pins), and the same `src/mod.rut`.
+matching `rut.lock` (the std set's pins), and the same `src/index.rut`.
 `rut install <dir>` fills the store once (run never downloads —
 [the rut CLI](../reference/cli.md)), then `rut run <dir>` runs it:
 
 ```sh
-rut new hello      # hello/rut.jsonc (the std set) + hello/rut.lock + hello/src/mod.rut
+rut new hello      # hello/rut.jsonc (the std set) + hello/rut.lock + hello/src/index.rut
 rut install hello  # fetch the std set into the global dep store (with progress)
 rut run hello
 ```
@@ -114,9 +114,9 @@ rut run hello
 Extend the file — rut infers, and every type is known at compile time:
 
 ```rut
-use ink::{ Logger };
+import { Logger } from "ink";
 
-offer fn main() {
+offer function main() {
     let log = Logger::new("hello");
     let n = 10;            // i32 — the integer default
     let scale = 1.5;       // f32 — the float default
@@ -150,8 +150,8 @@ and the exact rules live in
 The formatter is the style — there is no configuration:
 
 ```sh
-rut fmt hello/src/mod.rut         # rewrite in place
-rut fmt hello/src/mod.rut --check # verify only (note: --check goes AFTER the path)
+rut fmt hello/src/index.rut         # rewrite in place
+rut fmt hello/src/index.rut --check # verify only (note: --check goes AFTER the path)
 rut fmt .                     # walk a directory tree, every *.rut file
 ```
 
@@ -165,7 +165,7 @@ refused loudly rather than half-formatted.
 a snippet behaves differently than you expect:
 
 ```sh
-rut dump hello/src/mod.rut
+rut dump hello/src/index.rut
 ```
 
 `dump` runs the lone module through the frontend *without* mounting the

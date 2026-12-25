@@ -2,7 +2,7 @@
 //! the seam's minting half (the four resolvers, in today's order) and
 //! `snapshot` its read half — every stage above the type-block read is
 //! positionally stable and mints the ids other packages bind —
-//! beside the package's own `pub use` re-exports laid over the finished
+//! beside the package's own re-export rows laid over the finished
 //! rows by `finish`.
 use rut_ir::program::ModuleExports;
 use rut_ir::types::{TypeId, TY_F64, TY_I32, TY_NIL};
@@ -10,7 +10,7 @@ use rut_ir::Interner;
 use rut_ir::{sym, IdentId};
 
 use crate::filed::InFile;
-use crate::graph::Emitter;
+use crate::graph::{Emitter, ImportTarget};
 use crate::host::{HostRowEntry, HostRows};
 use crate::module_tree::ModuleId;
 use crate::pkg::build::Build;
@@ -45,7 +45,7 @@ fn ir_linkage(l: rut_ast::Linkage) -> rut_ir::program::Linkage {
 
 /// What `mint_rows` resolved — the async exports' `(params, ret, start
 /// fid)`, each struct's inherent row (its method signatures), each
-/// generic fn's placeholder row, each generic trait's placeholder
+/// generic function's placeholder row, each generic trait's placeholder
 /// descriptor: one answer per export row `snapshot` lays.
 pub(crate) struct MintedExports {
     /// the async exports' resolved signature + the start wrapper's fid,
@@ -53,7 +53,7 @@ pub(crate) struct MintedExports {
     async_sigs: std::collections::HashMap<IdentId, (Vec<TypeId>, TypeId, u32)>,
     /// each struct's inherent row, in the minting order
     inherents: Vec<rut_ir::program::ExportedInherent>,
-    /// each generic fn's placeholder row, in the minting order
+    /// each generic function's placeholder row, in the minting order
     generic_fns: Vec<rut_ir::program::ExportedGenericFn>,
     /// each generic trait's placeholder descriptor
     generic_traits: Vec<(IdentId, u32, usize)>,
@@ -61,7 +61,7 @@ pub(crate) struct MintedExports {
 
 /// The seam's minting half: the four resolvers run in today's order —
 /// the async exports' signatures (each start wrapper minted HERE), the
-/// inherents' method signatures, the generic fns' placeholder rows,
+/// inherents' method signatures, the generic functions' placeholder rows,
 /// the generic traits' placeholder descriptors — and answer what they
 /// resolved. The rows `snapshot` lays read this; nothing mints past
 /// the seam.
@@ -86,7 +86,7 @@ pub(crate) fn mint_rows(
 }
 
 /// The seam's read half: the package's export rows, laid in one fixed
-/// order off `minted` and what exists — the fn rows, the host rows
+/// order off `minted` and what exists — the function rows, the host rows
 /// (reading the entry's `leaf`), the binding's re-export rows, the
 /// type blocks, the carried ifaces, the type and interface rows.
 /// Touches neither `Types`' tables nor the name table.
@@ -102,7 +102,7 @@ pub(crate) fn snapshot(
     let mut exports = ModuleExports::default();
     lay_fn_rows(scope, build, minted, &mut exports);
     lay_host_export_rows(scope, types, hosts, &mut exports);
-    // the binding's `pub use` re-export rows, laid by kind — the
+    // the binding's re-export rows, laid by kind — the
     // record's vectors, sorted and deduped below
     lay_reexport_consts(scope, bound.reexports.consts.clone(), &mut exports);
     lay_reexport_rows(
@@ -190,10 +190,11 @@ pub(crate) fn snapshot(
     }
     lay_type_exports(scope, types, &mut exports);
     lay_iface_rows(scope, types, &mut exports, minted.generic_traits.clone());
+    lay_namespace_rows(scope, bound.reexports.namespaces.clone(), &mut exports);
     exports
 }
 
-/// The minting half of the fn rows: the async exports' signatures
+/// The minting half of the function rows: the async exports' signatures
 /// resolve in the fn's own module and each start wrapper mints HERE —
 /// the seam's mint. A sync row keeps reading the compiled `FuncCode`
 /// verbatim (`snapshot`'s lay). The async rows carry the REAL
@@ -226,7 +227,7 @@ fn lay_exported_fns(
         // a module's fn rides the exports MOD-QUALIFIED
         // (`math::sqrt`, the host rows' `net::connect`
         // convention): the consumer's qualified uses and
-        // dep-module paths match the spelled path; a
+        // dep-namespace paths match the spelled path; a
         // root fn stays bare (flat pkgs byte-identical)
         let mod_id = scope.mod_of(node.span(scope.files()));
         let n = node;
@@ -267,7 +268,7 @@ fn lay_exported_fns(
     async_sigs
 }
 
-/// Is `fn node`'s decl an exported fn — `pub`, not a host row (a host
+/// Is a function node's decl an exported function — `export`, not a host row (a host
 /// row crosses through its own export row — the host lay above — never
 /// this lane).
 fn exported_pub_fn(scope: &PkgScope, node: crate::filed::InFile<Handle<rut_ast::FnNode>>) -> bool {
@@ -275,7 +276,7 @@ fn exported_pub_fn(scope: &PkgScope, node: crate::filed::InFile<Handle<rut_ast::
     fd.vis() == rut_ast::Vis::Pub && !matches!(fd.linkage(), rut_ast::Linkage::Host)
 }
 
-/// The fn rows' lay: every `pub` fn + its signature, for using modules,
+/// The function rows' lay: every exported function + its signature, for importing modules,
 /// in declaration order — the async rows off `minted`, the sync rows
 /// off the compiled `FuncCode`.
 fn lay_fn_rows(
@@ -298,7 +299,7 @@ fn lay_fn_rows(
         // a module's fn rides the exports MOD-QUALIFIED
         // (`math::sqrt`, the host rows' `net::connect`
         // convention): the consumer's qualified uses and
-        // dep-module paths match the spelled path; a
+        // dep-namespace paths match the spelled path; a
         // root fn stays bare (flat pkgs byte-identical)
         let mod_id = scope.mod_of(node.span(scope.files()));
         let (params, ret, fid) = if is_async {
@@ -381,10 +382,10 @@ fn lay_host_export_rows(
     }
 }
 
-/// The `pub use` const re-exports, laid as export rows spelled by
+/// The const re-exports, laid as export rows spelled by
 /// the importing file's mod path — the re-exported const's own
 /// spelling on this pkg's exports (the consumer's `math::PI` and
-/// the dep-module tree both read it).
+/// the dep-namespace tree both read it).
 fn lay_reexport_consts(
     scope: &PkgScope,
     consts: Vec<(ModuleId, rut_ir::Name, TypeId, u64)>,
@@ -400,7 +401,7 @@ fn lay_reexport_consts(
     }
 }
 
-/// One `pub use` re-export list (v27): the same lay as the consts,
+/// One re-export list (v27): the same lay as the consts,
 /// one row per (importing file's mod path, bound leaf), sorted so
 /// the pack's bytes never depend on the dep iteration order.
 /// `scope` / `owner` ride the row verbatim: the DECLARING package's
@@ -423,11 +424,11 @@ fn lay_reexport_rows<T, K: Ord>(
 
 /// Inherent-method rows: one row
 /// per struct with exported methods — a plain struct's row binds
-/// the compiled fn ids; a generic struct's row spells the
-/// TEMPLATE (placeholder `#<param>` signatures, fn local zero),
+/// the compiled function ids; a generic struct's row spells the
+/// TEMPLATE (placeholder `#<param>` signatures, function local zero),
 /// and the consumer substitutes per instantiation and the emitter
-/// emits the bodies beside the owner. Method visibility is the pub law — `pub fn` crosses,
-/// plain `fn` is module-private; async and generic METHODS cross in
+/// emits the bodies beside the owner. Method visibility is the member dial — `public` crosses,
+/// an unannotated member is file-private; async and generic METHODS cross in
 /// no export row (call-site shapes).
 fn lay_inherent_rows(
     scope: &PkgScope,
@@ -690,9 +691,10 @@ fn lay_generic_traits(
 /// boot row's id — its id needs no rebase.
 fn lay_type_exports(scope: &PkgScope, types: &Types, exports: &mut ModuleExports) {
     for (name, d) in scope.datas_iter() {
+        let mod_id = scope.mod_of(d.node.span(scope.files()));
         exports.type_exports.push(rut_ir::program::ExportedType {
             name: scope.any_label(types, name),
-            module: Box::default(),
+            module: module_path(scope, mod_id),
             ty: d.ty,
             is_generic: !d.generics.is_empty(),
             params: if d.generics.is_empty() {
@@ -709,9 +711,10 @@ fn lay_type_exports(scope: &PkgScope, types: &Types, exports: &mut ModuleExports
         });
     }
     for (name, e) in scope.enums_iter() {
+        let mod_id = scope.mod_of(e.node.span(scope.files()));
         exports.type_exports.push(rut_ir::program::ExportedType {
             name: scope.any_label(types, name),
-            module: Box::default(),
+            module: module_path(scope, mod_id),
             ty: e.ty,
             is_generic: false,
             params: Vec::new(),
@@ -729,7 +732,7 @@ fn lay_type_exports(scope: &PkgScope, types: &Types, exports: &mut ModuleExports
             .unwrap_or(ModuleId::ROOT);
         exports.type_exports.push(rut_ir::program::ExportedType {
             name: scope.any_label(types, name),
-            module: Box::default(),
+            module: module_path(scope, mod_id),
             ty,
             is_generic: false,
             params: Vec::new(),
@@ -802,15 +805,61 @@ fn lay_iface_rows(
     }
 }
 
-/// ---- the package's own `pub use` re-exports ----------------------
-/// A module's `pub` decl crosses on the exports MOD-QUALIFIED
-/// (`codec::panic`, `stacktrace::StackTrace`). A root `pub use
-/// stacktrace::{ StackTrace }` lays the ROOT spelling on the same
-/// exports — the name a consumer's `use builtin::{ StackTrace }`
-/// binds. The rows are clones of the declaring module's rows, never
-/// re-compiled. The rows walk the use index's own-package `pub use`
-/// bindings — the ONE walk of the use items, the `run` local handed
-/// in; no stage re-walks the `use` items.
+/// ---- the package's own namespace re-export rows -------------------
+/// Every `export * as x from <own spec>` edge lays its namespace row
+/// (`ModuleExports.namespaces`): the local name, this package's key as
+/// the origin, the target module's key path there, the re-exporting
+/// module's key path here, and the target's capability. Only the `Pub`
+/// edges cross (`export(pkg)` is the package-private tier). The dep
+/// surfaces carried through cross-package re-exports ride beside them
+/// with their own origin (the binder's rows). Sorted by (file, name)
+/// so the bytes never depend on walk order.
+fn lay_namespace_rows(
+    scope: &PkgScope,
+    carried: Vec<(ModuleId, IdentId, rut_ir::program::ExportedNamespace)>,
+    exports: &mut ModuleExports,
+) {
+    let mut rows = carried;
+    let imports = scope.import_index();
+    let files = scope.files();
+    for leaf in imports.namespaces() {
+        if !leaf.is_reexport(files) {
+            continue; // only the Pub tier crosses
+        }
+        let ImportTarget::Own { target } = &leaf.target else {
+            continue; // the dep rows came through the binder
+        };
+        let name = leaf.name(files).ident;
+        if rows.iter().any(|(f, n, _)| *f == leaf.file && *n == name) {
+            continue;
+        }
+        rows.push((
+            leaf.file,
+            name,
+            rut_ir::program::ExportedNamespace {
+                name,
+                origin: scope.own_spec().to_string().into(),
+                module: module_path(scope, *target),
+                at: module_path(scope, leaf.file),
+                gated: scope.capability(*target),
+            },
+        ));
+    }
+    rows.sort_by_key(|(f, n, _)| (*f, *n));
+    for (_, _, row) in rows {
+        exports.namespaces.push(row);
+    }
+}
+
+/// ---- the package's own `export … from` re-exports -----------------
+/// A module's `export` decl crosses on the exports MOD-QUALIFIED
+/// (`codec::panic`, `stacktrace::StackTrace`). A root `export { X }
+/// from "./stacktrace"` lays the ROOT spelling on the same exports —
+/// the name a consumer's `import { X } from "builtin"` binds. The rows
+/// are clones of the declaring module's rows, never re-compiled. The
+/// rows walk the import index's own-package re-export bindings — the
+/// ONE walk of the import items, read off the scope; no stage re-walks
+/// the import items.
 pub(crate) fn finish(
     mut exports: ModuleExports,
     names: &mut Interner,
@@ -819,13 +868,14 @@ pub(crate) fn finish(
     types: &mut Types,
     build: &mut Build,
 ) -> ModuleExports {
-    let uses = scope.use_index();
-    // First, a `pub const` whose initializer folds to an f64 literal
+    let imports = scope.import_index();
+    // First, an `export const` whose initializer folds to an f64 literal
     // is an export const (the export-const law: literals only).
     lay_const_literals(scope, names, emit, types, build, &mut exports);
-    // the own-use re-export rows: one per (importing file, leaf) a
-    // `pub use` wrote, keyed by the own-use ledger the graph validated
-    for (file, leaf, target) in uses.own_pub_uses(scope.files()) {
+    // the own-re-export rows: one per (importing file, leaf) an
+    // `export … from` edge wrote, keyed by the own-re-export ledger
+    // the graph validated
+    for (file, leaf, target) in imports.own_reexports(scope.files()) {
         let leaf_name = scope.any_label(types, leaf);
         let file_module = module_path(scope, file);
         let target_module = module_path(scope, target);
@@ -843,7 +893,7 @@ pub(crate) fn finish(
             row.module = file_module.clone();
             exports.funcs.push(row);
         }
-        // generic fns
+        // generic functions
         if let Some(mut row) = lay_own_reexport_rows(
             &exports.fn_generics,
             leaf,
@@ -899,7 +949,7 @@ pub(crate) fn finish(
     exports
 }
 
-/// A `pub const` whose initializer folds to an f64 literal is an
+/// An `export const` whose initializer folds to an f64 literal is an
 /// export const (the export-const law: literals only) — the root
 /// spelling on the same exports.
 fn lay_const_literals(
@@ -955,7 +1005,7 @@ fn module_path(scope: &PkgScope, m: ModuleId) -> Box<[Box<str>]> {
         .collect()
 }
 
-/// One own `pub use` re-export lay: the declaring row found by today's
+/// One own re-export lay: the declaring row found by today's
 /// `find` pair, answered cloned when today's `any` pair finds no row
 /// already carrying the re-export's own spelling — both predicates
 /// today's, verbatim; the row's own rewrite is the caller's.

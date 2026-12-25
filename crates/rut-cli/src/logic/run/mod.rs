@@ -46,17 +46,19 @@ pub enum RunError {
     /// the compile emitted no binary
     #[error("no program emitted")]
     NoProgram,
-    /// `--offer` named a fn the program does not declare (no offer fns)
-    #[error("run: no `offer fn {name}` — this program declares no offer fns at all")]
+    /// `--offer` named a function the program does not declare (no offer functions)
+    #[error("run: no `offer function {name}` — this program declares no offer functions at all")]
     NoSuchOfferEmpty { name: String },
-    /// `--offer` named a fn the program does not declare
-    #[error("run: no `offer fn {name}` — this program's offer fns: {offers}")]
+    /// `--offer` named a function the program does not declare
+    #[error("run: no `offer function {name}` — this program's offer functions: {offers}")]
     NoSuchOffer { name: String, offers: String },
-    /// the program declares no offer fn
-    #[error("no `offer fn` — nothing to run (declare one: `offer fn main() {{ .. }}`)")]
+    /// the program declares no offer function
+    #[error(
+        "no `offer function` — nothing to run (declare one: `offer function main() {{ .. }}`)"
+    )]
     NoOffer,
-    /// several offer fns and no designation
-    #[error("{count} offer fns ({names}) — name one with `--offer <fn>`")]
+    /// several offer functions and no designation
+    #[error("{count} offer functions ({names}) — name one with `--offer <function>`")]
     ManyOffers { count: usize, names: String },
     /// the VM refused to boot
     #[error("boot: {0}")]
@@ -138,7 +140,7 @@ pub fn execute(
 
 /// The one program lane: a decoded source program compiles through the
 /// host chain — a compile with diagnostics dies here (the rustc-style
-/// render over the session's own mounted files) — then the offer fn
+/// render over the session's own mounted files) — then the offer function
 /// runs.
 fn run_program(
     archive: rut_driver::Bundle,

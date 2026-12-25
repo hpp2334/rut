@@ -279,6 +279,104 @@ impl<'a, 'b, 'r> FnCompiler<'a, 'b, 'r> {
         Ok(())
     }
 
+    /// A dep-namespace enum member pattern (`reflect::Kind::Struct`):
+    /// the head is a foreign namespace binding, interior segments walk
+    /// namespace children, the penultimate segment names an enum in that
+    /// surface and the leaf its member. `None` = the head binds no dep
+    /// namespace (the caller's fall-through stays).
+    fn dep_enum_pattern(
+        &mut self,
+        segs: &[rut_ast::PathSeg],
+        scrut_ty: TypeId,
+        scrut_reg: u16,
+        sp: ModuleFileSpan,
+    ) -> Option<TcResult<u16>> {
+        if segs.len() < 3 {
+            return None;
+        }
+        let mut dm = self
+            .pkg_scope
+            .find_foreign_mod(self.module(), segs[0].name.ident)?;
+        if let Some(key) = dm.gated {
+            self.build.err(sp, crate::pkg::scope::gate_msg(key));
+            return Some(Err(()));
+        }
+        for seg in &segs[1..segs.len() - 2] {
+            match dm.children.get(&seg.name.ident).cloned() {
+                Some(child) => {
+                    if let Some(key) = child.gated {
+                        self.build.err(sp, crate::pkg::scope::gate_msg(key));
+                        return Some(Err(()));
+                    }
+                    dm = child;
+                }
+                None => {
+                    self.build.err(
+                        sp,
+                        format!(
+                            "`{}` is not a namespace of `{}` — only namespace re-exports extend a namespace path",
+                            self.spelling(seg.name),
+                            self.spelling(segs[0].name)
+                        ),
+                    );
+                    return Some(Err(()));
+                }
+            }
+        }
+        let ename_sp = segs[segs.len() - 2].name;
+        let mname_sp = segs[segs.len() - 1].name;
+        let &ety = dm.types.get(&ename_sp.ident)?;
+        let TyKind::Enum { members } = self.types.table().kind(ety).clone() else {
+            return None;
+        };
+        if ety != scrut_ty {
+            self.build.err(
+                sp,
+                format!(
+                    "`when` pattern `{}` does not match the scrutinee type `{}`",
+                    self.spelling(ename_sp),
+                    self.types.name(scrut_ty)
+                ),
+            );
+            return Some(Err(()));
+        }
+        let Some((i, _)) = members
+            .iter()
+            .enumerate()
+            .find(|(_, (m, _))| m.id == mname_sp.ident)
+        else {
+            self.build.err(
+                sp,
+                format!(
+                    "`{}` is not a member of {}",
+                    self.spelling(mname_sp),
+                    self.spelling(ename_sp)
+                ),
+            );
+            return Some(Err(()));
+        };
+        let mreg = self.new_reg(scrut_ty);
+        self.emit(
+            Op::EnumNew {
+                dst: mreg,
+                ty: scrut_ty,
+                member: i as u32,
+            },
+            sp,
+        );
+        let r = self.new_reg(TY_BOOL);
+        self.emit(
+            Op::RefEq {
+                eq: true,
+                dst: r,
+                a: scrut_reg,
+                b: mreg,
+            },
+            sp,
+        );
+        Some(Ok(r))
+    }
+
     /// Emit the match test for one pattern; returns the bool reg.
     pub(crate) fn compile_pattern_test(
         &mut self,
@@ -353,53 +451,53 @@ impl<'a, 'b, 'r> FnCompiler<'a, 'b, 'r> {
                     // local half resolves in the CURRENT module (phase 3),
                     // the own-package import lane between (the target
                     // module's enum, the crossing predicate gating)
-                    let enum_hit: Option<(TypeId, Vec<(IdentId, i64)>)> = if let Some(e) =
-                        self.pkg_scope.enum_in(self.module(), ename)
-                    {
-                        let members: Vec<(IdentId, i64)> = match self.types.table().kind(e.ty) {
-                            TyKind::Enum { members } => {
-                                members.iter().map(|(m, v)| (m.id, *v)).collect()
-                            }
-                            _ => vec![],
-                        };
-                        Some((e.ty, members))
-                    } else if let Some(target) = self.pkg_scope.own_use_target(self.module(), ename)
-                    {
-                        match self.pkg_scope.enum_in(target, ename) {
-                            Some(e) => {
-                                let from = self.module();
-                                if !self.pkg_scope.vis_crosses(from, target, e.vis) {
-                                    self.build.err(
-                                        sp,
-                                        format!(
-                                            "`{}::{}` — {}",
-                                            self.pkg_scope.modules().key(target),
-                                            self.spelling(ename_sp),
-                                            self.pkg_scope.vis_hint(
-                                                self.spelling(ename_sp),
-                                                from,
-                                                target,
-                                                e.vis
-                                            )
-                                        ),
-                                    );
-                                    return Err(());
+                    let enum_hit: Option<(TypeId, Vec<(IdentId, i64)>)> =
+                        if let Some(e) = self.pkg_scope.enum_in(self.module(), ename) {
+                            let members: Vec<(IdentId, i64)> = match self.types.table().kind(e.ty) {
+                                TyKind::Enum { members } => {
+                                    members.iter().map(|(m, v)| (m.id, *v)).collect()
                                 }
-                                let members: Vec<(IdentId, i64)> =
-                                    match self.types.table().kind(e.ty) {
-                                        TyKind::Enum { members } => {
-                                            members.iter().map(|(m, v)| (m.id, *v)).collect()
-                                        }
-                                        _ => vec![],
-                                    };
-                                Some((e.ty, members))
+                                _ => vec![],
+                            };
+                            Some((e.ty, members))
+                        } else if let Some(target) =
+                            self.pkg_scope.own_import_target(self.module(), ename)
+                        {
+                            match self.pkg_scope.enum_in(target, ename) {
+                                Some(e) => {
+                                    let from = self.module();
+                                    if !self.pkg_scope.vis_crosses(from, target, e.vis) {
+                                        self.build.err(
+                                            sp,
+                                            format!(
+                                                "`{}::{}` — {}",
+                                                self.pkg_scope.modules().key(target),
+                                                self.spelling(ename_sp),
+                                                self.pkg_scope.vis_hint(
+                                                    self.spelling(ename_sp),
+                                                    from,
+                                                    target,
+                                                    e.vis
+                                                )
+                                            ),
+                                        );
+                                        return Err(());
+                                    }
+                                    let members: Vec<(IdentId, i64)> =
+                                        match self.types.table().kind(e.ty) {
+                                            TyKind::Enum { members } => {
+                                                members.iter().map(|(m, v)| (m.id, *v)).collect()
+                                            }
+                                            _ => vec![],
+                                        };
+                                    Some((e.ty, members))
+                                }
+                                None => None,
                             }
-                            None => None,
-                        }
-                    } else {
-                        // the per-file key IS the gate
-                        self.pkg_scope.find_foreign_enum(self.module(), ename)
-                    };
+                        } else {
+                            // the per-file key IS the gate
+                            self.pkg_scope.find_foreign_enum(self.module(), ename)
+                        };
                     if let Some((ety, members)) = enum_hit {
                         if ety == scrut_ty {
                             let midx = members.iter().position(|&(m, _)| m == mname);
@@ -477,6 +575,10 @@ impl<'a, 'b, 'r> FnCompiler<'a, 'b, 'r> {
                         }
                     }
                     self.build.err(sp, "unknown pattern");
+                }
+                // a dep-namespace enum member path (`reflect::Kind::Struct`)
+                if let Some(r) = self.dep_enum_pattern(segs, scrut_ty, scrut_reg, sp) {
+                    return r;
                 }
                 self.build.err(
                     sp,

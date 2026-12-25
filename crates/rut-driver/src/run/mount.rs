@@ -7,7 +7,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use rut_compiler::StagedPkg;
-use rut_compiler::{ChildLookup, ModuleEdges, ModuleSource, Spec};
+use rut_compiler::{ModuleEdges, ModuleSource, Spec, SpecLookup};
 
 /// one zip entry's text, decoded — `None` when the name is absent
 /// (a missing module is the caller's loud error to name)
@@ -18,95 +18,79 @@ fn zip_text(entries: &[(String, Vec<u8>)], rel: &str) -> Option<String> {
         .map(|(_, b)| String::from_utf8_lossy(b).into_owned())
 }
 
-/// The declaration-driven mod tree over the archive: every
-/// `mod NAME;` in `root_text` resolves against the zip's two child
-/// spellings BESIDE THE DECLARING FILE — `<parent dir>/NAME/<child_file>`
-/// and `<parent dir>/NAME.rut` — both present is the loader's loud
-/// ambiguity, either alone mounts, neither the loud miss. The parent
-/// file's directory has one home, [`rut_compiler::ModuleEdges::child_dir`] (the
-/// parent's root-relative record), so a single-file parent
-/// `src/m/a.rut` probes `src/m/b/…`, never `src/m/a/b/…`. The read
-/// closure remembers each mounted child's record by mod path (the root
-/// seeded with its own `src/`-relative name) — the record is also what
-/// it lays down for the display law. [`rut_compiler::ModuleEdges::children`]
-/// with the archive lookup; `root_rel` (prefix-joined) is the root's
-/// file identity for the cycle guard.
+/// The specifier-driven file set over the archive: every own-package
+/// specifier in `root_text` resolves against the zip's two records —
+/// `{stem}.rut` and `{stem}/index.rut`, FILE FIRST — both present is
+/// the loader's loud ambiguity, either alone mounts, neither the loud
+/// miss. The stem resolves from the importing file's record
+/// ([`rut_compiler::ModuleEdges::resolve`], the record's own
+/// directory), so a file at `src/m/a.rut` probes `src/m/b.rut`, never
+/// `src/b.rut`. The walk rides
+/// [`rut_compiler::ModuleEdges::stage_children`]; each file is visited
+/// once (a diamond); a file import cycle is the loader's G7 error. The
+/// rows key by record, root first.
 fn srczip_mods(
     entries: &[(String, Vec<u8>)],
     prefix: &str,
     root_rel: &str,
     root_text: &str,
-    child_file: &str,
 ) -> Result<BTreeMap<String, ModuleSource>, String> {
     let base = format!("{prefix}src/");
-    // the parents' records by mod path — the root's `src/`-relative
-    // name, each child's entry key stripped of `{prefix}src/`. This
-    // map is the PROBE chain (a parent's file, as `child_probes` reads
-    // it), so it stays `src/`-relative; the DISPLAY record handed back
-    // to the mount is this key minus the root's own directory.
-    let root_record = root_rel
-        .strip_prefix("src/")
-        .unwrap_or(root_rel)
-        .to_string();
-    // THE ROOT'S OWN DIRECTORY — the display law's prefix (the FS
-    // lane's record is the found file relative to the ROOT FILE's
-    // directory: `tool/mod.rut` under a root at `src/app/mod.rut`,
-    // `mod.rut`'s own directory empty for the default root)
-    let root_dir = ModuleEdges::child_dir(&root_record).to_string();
-    let display = |rel: &str| -> String {
-        // the subtraction is a no-op for the default root (the prefix
-        // is empty), so the flat-root records stay byte-identical
-        match rel.strip_prefix(&format!("{root_dir}/")) {
-            Some(rest) => rest.to_string(),
-            None => rel.to_string(),
-        }
-    };
-    let mut records: BTreeMap<String, String> =
-        BTreeMap::from([(String::new(), root_record.clone())]);
-    let mut read = |parent: &str, child: &str| -> Result<ChildLookup, String> {
-        let parent_file = records
-            .get(parent)
-            .map_or(root_record.as_str(), String::as_str);
-        let (dir_rel, file_rel) = ModuleEdges::child_probes(parent_file, child, child_file);
-        let dir_form = format!("{base}{dir_rel}");
-        let file_form = format!("{base}{file_rel}");
-        let child_path = if parent.is_empty() {
-            child.to_string()
-        } else {
-            format!("{parent}/{child}")
-        };
-        match (zip_text(entries, &dir_form), zip_text(entries, &file_form)) {
-            (Some(_), Some(_)) => Ok(ChildLookup::Ambiguous),
-            (Some(text), None) => {
-                records.insert(child_path, dir_rel.clone());
-                Ok(ChildLookup::Found {
+    let mut read = |from_record: &str, spec: &str| -> Result<SpecLookup, String> {
+        let rows = ModuleEdges::probe_rows(from_record, spec).map_err(|why| {
+            let stem = ModuleEdges::resolve(from_record, spec).unwrap_or_default();
+            rut_compiler::refusal_msg(spec, &stem, why)
+        })?;
+        let physical = |record: &str| -> String { format!("{base}{record}") };
+        match rows.as_slice() {
+            // the root row — the barrel the walk opened with
+            [only] if only == "index.rut" => match zip_text(entries, &physical(only)) {
+                Some(text) => Ok(SpecLookup::Found {
                     text,
-                    canon: dir_form,
-                    file: display(&dir_rel),
-                })
+                    canon: physical(only),
+                    file: only.clone(),
+                }),
+                None => Ok(SpecLookup::Missing),
+            },
+            [file_rec, barrel_rec] => {
+                let file_text = zip_text(entries, &physical(file_rec));
+                let barrel_text = zip_text(entries, &physical(barrel_rec));
+                match (file_text, barrel_text) {
+                    (Some(_), Some(_)) => Ok(SpecLookup::Ambiguous),
+                    (Some(text), None) => Ok(SpecLookup::Found {
+                        text,
+                        canon: physical(file_rec),
+                        file: file_rec.clone(),
+                    }),
+                    (None, Some(text)) => Ok(SpecLookup::Found {
+                        text,
+                        canon: physical(barrel_rec),
+                        file: barrel_rec.clone(),
+                    }),
+                    (None, None) => Ok(SpecLookup::Missing),
+                }
             }
-            (None, Some(text)) => {
-                records.insert(child_path, file_rel.clone());
-                Ok(ChildLookup::Found {
-                    text,
-                    canon: file_form,
-                    file: display(&file_rel),
-                })
-            }
-            (None, None) => Ok(ChildLookup::Missing),
+            _ => Ok(SpecLookup::Missing),
         }
     };
     // the source-zip wire lane: no ledger rides it (a parsed srczip
-    // cannot carry the pack-time ledger) — a declared-but-missing child
-    // mounts childless, the compile's use-site miss is the loud half
-    ModuleEdges::children(
+    // cannot carry the pack-time ledger) — an unresolved specifier
+    // stages childless, the compile's unresolved head is the loud half.
+    // The AMBIGUITY is the exception: both spellings present is
+    // undecidable at the bytes, so the parse refuses loudly (R2)
+    let mut names = rut_ir::Interner::new();
+    let mut misses: Vec<rut_compiler::MidMiss> = Vec::new();
+    let staged = ModuleEdges::stage_children(
         root_text,
         &format!("{prefix}{root_rel}"),
-        child_file,
-        &mut rut_ir::Interner::new(),
+        &mut names,
         &mut read,
-        &mut |_| {},
-    )
+        &mut |m| misses.push(m),
+    )?;
+    if let Some(m) = misses.iter().find(|m| m.expected.starts_with("both ")) {
+        return Err(m.expected.clone());
+    }
+    Ok(staged)
 }
 
 /// The expectation a queued group verifies against its directory
@@ -227,15 +211,15 @@ fn stage_package(
         .name
         .clone()
         .ok_or_else(|| format!("{prefix}rut.jsonc: no `name`"))?;
-    // the entry mount — ONE shape: `src/mod.rut` is the root module
-    // (its declared `host fn` rows ride beside ordinary source, the
-    // compile lowers them); its `mod` declarations mount the child
-    // tree (`NAME/mod.rut` beside the declaring file, or the
-    // single-file `NAME.rut`)
-    let root_rel = "src/mod.rut";
+    // the entry mount — ONE shape: `src/index.rut` is the root module
+    // (its declared `host function` rows ride beside ordinary source,
+    // the compile lowers them); its own-package import edges stage the
+    // child files (`{stem}.rut` beside the importing file, or the
+    // stem's `index.rut` barrel)
+    let root_rel = "src/index.rut";
     let root_text = zip_text(entries, &format!("{prefix}{root_rel}"))
         .ok_or_else(|| format!("{prefix}: no {root_rel} — the root module the manifest names"))?;
-    let mods = srczip_mods(entries, prefix, root_rel, &root_text, "mod.rut")?;
+    let mods = srczip_mods(entries, prefix, root_rel, &root_text)?;
     // the riding set: this package's manifest bytes + its `src/` entries
     // (relative to the package's prefix) — the one fingerprint every
     // lane hashes

@@ -176,7 +176,7 @@ fn one_round(
         return (code, spans, false);
     }
 
-    // compact + rewrite the single read at each use site
+    // compact + rewrite the single read at each import site
     let mut kept = vec![false; n];
     let mut new_code = Vec::with_capacity(n);
     for (pc, op) in code.iter().enumerate() {

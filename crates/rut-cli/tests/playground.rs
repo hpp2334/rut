@@ -1,4 +1,4 @@
-//! Playground classics gate — every `demo/src/examples/*/src/mod.rut`
+//! Playground classics gate — every `demo/src/examples/*/src/index.rut`
 //! compiles AND runs clean through the full pipeline: the demo reads the
 //! same sources raw, so what the page offers to run is exactly what the
 //! native engine accepts and executes — never a hand-written guess.
@@ -12,14 +12,14 @@ fn examples_dir() -> std::path::PathBuf {
 #[test]
 fn classics_run_clean() {
     let dir = examples_dir();
-    // the dir-shaped classics: one module dir (rut.jsonc + src/mod.rut) per
+    // the dir-shaped classics: one module dir (rut.jsonc + src/index.rut) per
     // name — the snippet identity is the DIRECTORY name
     let mut files: Vec<_> = std::fs::read_dir(&dir)
         .unwrap_or_else(|e| panic!("cannot read {}: {e}", dir.display()))
         .flatten()
         .map(|e| e.path())
         .filter(|p| p.is_dir())
-        .map(|d| d.join("src/mod.rut"))
+        .map(|d| d.join("src/index.rut"))
         .collect();
     files.sort();
     assert!(
@@ -31,7 +31,7 @@ fn classics_run_clean() {
 
     let mut failures: Vec<String> = Vec::new();
     for path in &files {
-        // the snippet identity is the EXAMPLE dir — `src/mod.rut`'s
+        // the snippet identity is the EXAMPLE dir — `src/index.rut`'s
         // grandparent, not the `src/` shell
         let pkg = path.parent().unwrap().parent().unwrap();
         let name = pkg.file_name().unwrap().to_string_lossy().into_owned();

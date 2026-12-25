@@ -42,7 +42,7 @@ fn a_cyclic_path_graph_refuses_loudly() {
     );
 
     let err = specs(&app).expect_err("a cycle refuses");
-    assert!(err.starts_with("cyclic use: `"), "{err}");
+    assert!(err.starts_with("cyclic import: `"), "{err}");
     assert!(
         err.contains("is already being scanned for url deps"),
         "{err}"

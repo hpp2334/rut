@@ -178,8 +178,8 @@ async function registerAll(context: vscode.ExtensionContext, rut: RutLsp): Promi
     void indexWorkspace(rut).then(() => reloadDeps());
 }
 
-// `**/rut.jsonc` + `**/mod.rut` re-run the walk (a manifest landing or
-// a mod tree moving re-mounts it); a workspace-folder change restarts
+// `**/rut.jsonc` + `**/index.rut` re-run the walk (a manifest landing
+// or a module file moving re-mounts it); a workspace-folder change restarts
 // the whole index (watchers re-arm over the new folder set, the scan +
 // the reload re-run — re-indexing is replace-by-origin, so this is
 // idempotent). The extension is a pure READER: no write feedback loops
@@ -192,13 +192,13 @@ function watchDeps(context: vscode.ExtensionContext, rut: RutLsp, reloadDeps: ()
         // reload — a rut.jsonc created, changed, or deleted mid-session
         // changes the project set the roots derive from (a created one
         // joins the walk on the next tick, a deleted one leaves it,
-        // the scan's findFiles re-runs either way); a mod.rut event
-        // only re-walks the roots discovery already named
+        // the scan's findFiles re-runs either way); an `index.rut`
+        // event only re-walks the roots discovery already named
         const onManifest = (): void => {
             invalidateProjects();
             reloadDeps();
         };
-        for (const pattern of [`**/${MANIFEST_NAME}`, '**/mod.rut']) {
+        for (const pattern of [`**/${MANIFEST_NAME}`, '**/index.rut']) {
             const fire = pattern === `**/${MANIFEST_NAME}` ? onManifest : reloadDeps;
             const watcher = vscode.workspace.createFileSystemWatcher(
                 new vscode.RelativePattern(folder, pattern),

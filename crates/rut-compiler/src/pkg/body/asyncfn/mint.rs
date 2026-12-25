@@ -2,7 +2,7 @@
 
 use super::*;
 
-/// The engine-minted async machinery of one compiled async fn.
+/// The engine-minted async machinery of one compiled async function.
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct AsyncLayout {
     /// the hidden frame type (locals are its cell-backed fields)
@@ -79,11 +79,11 @@ pub(crate) struct AsyncMint {
     /// order-dependent and drops rows. Recorded at every mint
     /// completion; the registry drain reads it directly.
     frame_fut_ty: std::collections::HashMap<TypeId, TypeId>,
-    /// per compiled async fn: the minted frame type, checkpoint enum,
+    /// per compiled async function: the minted frame type, checkpoint enum,
     /// Future instantiation and its yield's vtable slot — minted by the
     /// weave before the body compiles, read by every call site
     async_layout: std::collections::HashMap<u32, AsyncLayout>,
-    /// the exported async fns' start wrappers (plan10 phase 3): woven
+    /// the exported async functions' start wrappers (plan10 phase 3): woven
     /// fid → the `#start@` wrapper's fid. The wrapper IS the crossing
     /// ABI — declared params in, the armed frame cell out — and the
     /// surface row's `local` names it. Idempotent per woven fid.
@@ -247,7 +247,7 @@ impl AsyncMint {
     // through doors (the stage-capsule law: a question gets a door,
     // never a field).
 
-    /// The woven layout of one async fn instantiation, if minted.
+    /// The woven layout of one async function instantiation, if minted.
     pub(super) fn async_layout_of(&self, fid: u32) -> Option<AsyncLayout> {
         self.async_layout.get(&fid).copied()
     }
@@ -345,12 +345,12 @@ impl AsyncMint {
         self.host_async.insert(key, l);
     }
 
-    /// The start wrapper of one exported async fn, if materialized.
+    /// The start wrapper of one exported async function, if materialized.
     pub(super) fn start_of(&self, fid: u32) -> Option<u32> {
         self.async_starts.get(&fid).copied()
     }
 
-    /// Record the start wrapper of one exported async fn.
+    /// Record the start wrapper of one exported async function.
     pub(super) fn record_start(&mut self, fid: u32, sfid: u32) {
         self.async_starts.insert(fid, sfid);
     }

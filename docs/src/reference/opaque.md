@@ -18,12 +18,12 @@ it. Its entire API:
 | `unopaque<T>(o) -> T` | the erasure inverse: the typed value on a match, the bad-cast trap on a mismatch |
 
 ```rut
-use ink::{ Logger };
+import { Logger } from "ink";
 
-struct Point { pub x: i32; pub y: i32; }
+struct Point { public x: i32; public y: i32; }
 enum Flavor { Sour, Sweet }
 
-offer fn main() {
+offer function main() {
     let log = Logger::new("t");
     let box1 = opaque(Point { x: 1, y: 2 });   // erasure = call of the type name
     let p = opaque::downcast<Point>(box1);      // ?Point — the nullable
@@ -52,9 +52,9 @@ wrong == nil: true
   unobservable:
 
   ```rut
-  use ink::{ Logger };
+  import { Logger } from "ink";
 
-  offer fn main() {
+  offer function main() {
       let log = Logger::new("t");
       let n = 5;
       let b = opaque(n);    // a prim payload COPIES the bits
@@ -80,9 +80,9 @@ wrong == nil: true
   mismatch is the `BadUnbox` trap naming both types:
 
   ```rut
-  use ink::{ Logger };
+  import { Logger } from "ink";
 
-  offer fn main() {
+  offer function main() {
       let log = Logger::new("t");
       let b = opaque(7);
       let n: i32 = unopaque<i32>(b);
@@ -112,9 +112,9 @@ wrong == nil: true
   spelled on types, never on boxes.
 
   ```rut
-  use ink::{ Logger };
+  import { Logger } from "ink";
 
-  offer fn main() {
+  offer function main() {
       let log = Logger::new("t");
       let b = opaque("hello");
       log.info(f"{opaque::downcast<str>(b) != nil} {opaque::downcast<i64>(b) == nil}");
@@ -137,11 +137,11 @@ every type position trivially — `[opaque]`, fields,
 returns, parameters.
 
 ```rut
-use ink::{ Logger };
+import { Logger } from "ink";
 
-struct Point { pub x: i32; pub y: i32; }
+struct Point { public x: i32; public y: i32; }
 
-offer fn main() {
+offer function main() {
     let log = Logger::new("t");
     let boxes: [opaque] = [opaque(Point { x: 3, y: 4 }), opaque("two")];
     let vec: [opaque] = [opaque(5)];

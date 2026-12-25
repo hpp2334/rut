@@ -50,10 +50,10 @@ fn arr_lit_element_outlives_creating_frame() {
     let v = run_main(
         r#"
         struct Box { v: i64; }
-        fn make() -> [Box] {
+        function make() -> [Box] {
           return [Box { v: 11i64 }, Box { v: 22i64 }];
         }
-        offer fn main() -> i32 {
+        offer function main() -> i32 {
           let a = make();
           // churn: force arena recycling so a stale slot would be reused
           let j1 = Box { v: 100i64 };
@@ -75,12 +75,12 @@ fn arr_lit_element_in_late_closure() {
     let v = run_main(
         r#"
         struct Box { v: i64; }
-        fn make() -> [Box] {
+        function make() -> [Box] {
           return [Box { v: 5 }, Box { v: 6 }];
         }
-        offer fn main() -> i32 {
+        offer function main() -> i32 {
           let a = make();
-          let f = fn (x: i64) -> i64 {
+          let f = function (x: i64) -> i64 {
             return a[x as i32].v;
           };
           let churn = Box { v: 0 };
@@ -98,15 +98,15 @@ fn arr_lit_element_in_late_closure() {
 fn arr_lit_element_interface_dispatch_after_exit() {
     let v = run_main(
         r#"
-        interface Get { fn get(self) -> i64; }
-        struct Box impl Get { v: i64; 
- pub fn get(self) -> i64 { return self.v; } }
-        fn make() -> [Box] {
+        interface Get { function get(self) -> i64; }
+        struct Box implement Get { v: i64; 
+ public function get(self) -> i64 { return self.v; } }
+        function make() -> [Box] {
           return [Box { v: 40 }, Box { v: 2 }];
         }
-        offer fn main() -> i32 {
+        offer function main() -> i32 {
           let a = make();
-          let f = fn () -> i64 {
+          let f = function () -> i64 {
             let g: Get = a[0];
             return g.get();
           };
@@ -122,12 +122,12 @@ fn arr_lit_element_interface_dispatch_after_exit() {
 fn arr_lit_str_element_after_exit() {
     let v = run_main(
         r#"
-        fn make() -> [str] {
+        function make() -> [str] {
           return ["alpha", "beta"];
         }
-        offer fn main() -> i32 {
+        offer function main() -> i32 {
           let a = make();
-          let f = fn () -> i64 {
+          let f = function () -> i64 {
             return (a[0].len() + a[1].len()) as i64;
           };
           return f() as i32;
@@ -144,10 +144,10 @@ fn arr_lit_str_element_after_exit() {
 fn generic_box_seal_follows_type_argument() {
     let v = run_main(
         r#"
-        fn wrap<T>(v: T) -> opaque {
+        function wrap<T>(v: T) -> opaque {
           return opaque(v);
         }
-        offer fn main() -> i32 {
+        offer function main() -> i32 {
           let b = wrap<u64>(7u64);
           let x = unopaque<u64>(b);
           let c = wrap<i64>(9i64);

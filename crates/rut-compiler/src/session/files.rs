@@ -7,7 +7,7 @@
 //!
 //! Row `i` is addressed as [`ModuleId`] — the ONE-module law: node `i`
 //! of the package's module tree is row `i` of this map. Row 0 is the
-//! root module file, `mod.rut` (key `""`), the children follow in load
+//! root module file, `index.rut` (key `""`), the children follow in load
 //! order, keyed by their mod paths. Cold — read doors only: no edit
 //! lane.
 
@@ -16,20 +16,21 @@ use rut_ast::lexer::span::Span;
 use rut_ast::{Ast, Doc, ItemRef};
 use rut_ir::Interner;
 
-use crate::mods::ModuleSource;
+use crate::mods::{ModuleEdges, ModuleSource};
 use crate::module_tree::ModuleId;
 
 /// One row: the module file's key (the mod path; `""` the root
-/// `mod.rut`) and the file's OWN document — text, tokens, tree.
+/// `index.rut`) and the file's OWN document — text, tokens, tree.
 struct ModuleFile {
     key: String,
     doc: Doc,
 }
 
 /// THE PACKAGE: `<module file key → the module file's own Doc>`, row
-/// 0 the root, children in mod-path order. The only constructor is
-/// [`PkgFiles::parse`] — ONE `Doc::parse` per row, at the load. Each
-/// row keeps its mod path as the key and its text moves into the doc.
+/// row 0 the root (`index.rut`), the children in key order. The only
+/// constructor is [`PkgFiles::parse`] — ONE `Doc::parse` per row, at
+/// the load. Each row keeps its record's stem as the key and its text
+/// moves into the doc.
 /// A file's panel is its doc's own `[lex rows…, parse rows…]`; the
 /// package's panel is its files' panels in file order.
 pub(crate) struct PkgFiles {
@@ -44,7 +45,10 @@ impl PkgFiles {
         let mut rows: Vec<ModuleFile> = Vec::with_capacity(files.len());
         for f in files {
             let doc = Doc::parse(f.text, names);
-            rows.push(ModuleFile { key: f.path, doc });
+            rows.push(ModuleFile {
+                key: ModuleEdges::key_of(&f.file),
+                doc,
+            });
         }
         PkgFiles { rows }
     }

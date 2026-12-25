@@ -1,6 +1,6 @@
 //! The std HTTP lane's bodies (the rut/http redesign): the host rows of
-//! `rut/http` itself — they ride `http`'s own module tree, faced by the
-//! struct wrappers (the ink pattern). The rows live in a MOD TREE:
+//! `rut/http` itself — they ride `http`'s own file set, faced by the
+//! struct wrappers (the ink pattern). The rows live in TWO FILES:
 //! `net/` carries the send + the response readbacks,
 //! `stream/` the body lanes. Three ASYNC rows ride the host future
 //! lane — `register_async!` at the embedder, `Completer` answers, the
@@ -8,18 +8,18 @@
 //! readbacks ride the plain `register!` boundary:
 //!
 //! ```rut
-//! pub mod net;      // net/mod.rut
-//! pub mod stream;   // stream/mod.rut
+//! export * as net from "./net";       // net/index.rut
+//! export * as stream from "./stream"; // stream/index.rut
 //!
 //! // net:
-//! pub host async fn http_send(c, method, url, headers, body) -> opaque;
-//! pub host fn http_status(r: opaque) -> i32;
-//! pub host fn http_err(r: opaque) -> ?str;
-//! pub host fn http_read_err(r: opaque) -> ?str;
-//! pub host fn http_resp_stream(r: opaque) -> opaque;
+//! export host async function http_send(c, method, url, headers, body) -> opaque;
+//! export host function http_status(r: opaque) -> i32;
+//! export host function http_err(r: opaque) -> ?str;
+//! export host function http_read_err(r: opaque) -> ?str;
+//! export host function http_resp_stream(r: opaque) -> opaque;
 //! // stream:
-//! pub host async fn http_body(r: opaque) -> bytes;
-//! pub host async fn http_stream_next(s: opaque) -> ?bytes;
+//! export host async function http_body(r: opaque) -> bytes;
+//! export host async function http_stream_next(s: opaque) -> ?bytes;
 //! ```
 //!
 //! The rows register path-qualified — the scope-relative spellings

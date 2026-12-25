@@ -16,16 +16,16 @@ use rut_driver::Pkg;
 use rut_vm::interp::{HostRegistry, Limits, Vm};
 use rut_vm::Completer;
 
-const INK_SRC: &str = include_str!("../../../rut/ink/src/mod.rut");
+const INK_SRC: &str = include_str!("../../../rut/ink/src/index.rut");
 
 // The fixture surface: three async rows whose virtual behavior is
 // spelled in the argument — `key:ms` completes at +ms (`probe`),
 // fails at +ms with `kaboom:key` (`boom`), or never settles on its
 // own (`hang`, the abort lane's victim).
 const FIXTURE_DECL: &str = "\
-pub host async fn probe(u: str) -> str;
-pub host async fn boom(u: str) -> str;
-pub host async fn hang(u: str) -> str;
+export host async function probe(u: str) -> str;
+export host async function boom(u: str) -> str;
+export host async function hang(u: str) -> str;
 ";
 
 #[derive(Default)]
@@ -254,17 +254,17 @@ fn run_loop(vm: &mut Vm, fx: &Fixture, cap: usize) {
 #[test]
 fn await_orders_after_completion() {
     let src = r#"
-use ink::{ create_logger, logger_log };
-use futures::launch_future;
-use fixture::probe;
+import { create_logger, logger_log } from "ink";
+import { launch_future } from "futures";
+import { probe } from "fixture";
 
-async fn job(log: opaque, u: str) -> nil {
+async function job(log: opaque, u: str) -> nil {
     logger_log(log, 2, f"before:{u}");
     await probe(u);
     logger_log(log, 2, f"after:{u}");
 }
 
-offer fn main() -> nil {
+offer function main() -> nil {
     let log = create_logger("t");
     launch_future(job(log, "a:10"));
 }
@@ -285,17 +285,17 @@ offer fn main() -> nil {
 #[test]
 fn two_awaits_run_concurrently_and_settle_by_deadline() {
     let src = r#"
-use ink::{ create_logger, logger_log };
-use futures::launch_future;
-use fixture::probe;
+import { create_logger, logger_log } from "ink";
+import { launch_future } from "futures";
+import { probe } from "fixture";
 
-async fn job(log: opaque, u: str) -> nil {
+async function job(log: opaque, u: str) -> nil {
     logger_log(log, 2, f"before:{u}");
     await probe(u);
     logger_log(log, 2, f"done:{u}");
 }
 
-offer fn main() -> nil {
+offer function main() -> nil {
     let log = create_logger("t");
     launch_future(job(log, "b:5"));
     launch_future(job(log, "a:20"));
@@ -317,11 +317,11 @@ offer fn main() -> nil {
 #[test]
 fn a_launched_host_future_settles_without_an_awaiter() {
     let src = r#"
-use ink::create_logger;
-use futures::launch_future;
-use fixture::probe;
+import { create_logger } from "ink";
+import { launch_future } from "futures";
+import { probe } from "fixture";
 
-offer fn main() -> nil {
+offer function main() -> nil {
     let _log = create_logger("t");
     launch_future(probe("ff:15"));
 }
@@ -342,16 +342,16 @@ offer fn main() -> nil {
 #[test]
 fn a_failed_completer_traps_with_its_message() {
     let src = r#"
-use ink::{ create_logger, logger_log };
-use futures::launch_future;
-use fixture::boom;
+import { create_logger, logger_log } from "ink";
+import { launch_future } from "futures";
+import { boom } from "fixture";
 
-async fn victim(log: opaque, u: str) -> nil {
+async function victim(log: opaque, u: str) -> nil {
     await boom(u);
     logger_log(log, 2, "unreachable");
 }
 
-offer fn main() -> nil {
+offer function main() -> nil {
     let log = create_logger("t");
     launch_future(victim(log, "x:7"));
 }
@@ -387,23 +387,23 @@ offer fn main() -> nil {
 #[test]
 fn aborting_the_victim_retires_it_and_discards_the_late_host_result() {
     let src = r#"
-use ink::{ create_logger, logger_log };
-use futures::{ launch_future, sleep, LaunchedFutureHandle };
-use fixture::hang;
+import { create_logger, logger_log } from "ink";
+import { launch_future, sleep, LaunchedFutureHandle } from "futures";
+import { hang } from "fixture";
 
-async fn victim(log: opaque) -> nil {
+async function victim(log: opaque) -> nil {
     let buf: ?str = "held";
     await hang("x");
     logger_log(log, 2, "unreachable");
 }
 
-async fn killer(log: opaque, h: LaunchedFutureHandle<nil>) -> nil {
+async function killer(log: opaque, h: LaunchedFutureHandle<nil>) -> nil {
     await sleep(10);
     let ok = h.abort();
     if (ok) { logger_log(log, 2, "killer:aborted"); }
 }
 
-offer fn main() -> nil {
+offer function main() -> nil {
     let log = create_logger("t");
     let v = launch_future(victim(log));
     launch_future(killer(log, v));
@@ -456,16 +456,16 @@ offer fn main() -> nil {
 #[test]
 fn await_delivers_the_host_answer() {
     let src = r#"
-use ink::{ create_logger, logger_log };
-use futures::launch_future;
-use fixture::probe;
+import { create_logger, logger_log } from "ink";
+import { launch_future } from "futures";
+import { probe } from "fixture";
 
-async fn job(log: opaque, u: str) -> nil {
+async function job(log: opaque, u: str) -> nil {
     let v = await probe(u);
     logger_log(log, 2, f"got:{v}");
 }
 
-offer fn main() -> nil {
+offer function main() -> nil {
     let log = create_logger("t");
     launch_future(job(log, "k:10"));
 }
@@ -485,31 +485,31 @@ fn await_delivers_through_user_frames_and_type_checks() {
     // the rgh shape: a user async fn awaits another user async fn whose
     // body awaits the HOST row — the value crosses two answer lanes
     let src = r#"
-use ink::{ create_logger, logger_log };
-use futures::launch_future;
-use fixture::probe;
+import { create_logger, logger_log } from "ink";
+import { launch_future } from "futures";
+import { probe } from "fixture";
 
-async fn inner(log: opaque, u: str) -> str {
+async function inner(log: opaque, u: str) -> str {
     logger_log(log, 2, "inner:start");
     let v = await probe(u);
     logger_log(log, 2, "inner:got");
     return v;
 }
 
-async fn outer(log: opaque, u: str) -> str {
+async function outer(log: opaque, u: str) -> str {
     logger_log(log, 2, "outer:start");
     let v = await inner(log, u);
     logger_log(log, 2, f"outer:{v}");
     return v;
 }
 
-async fn job(log: opaque, u: str) -> nil {
+async function job(log: opaque, u: str) -> nil {
     logger_log(log, 2, "job:start");
     let v = await outer(log, u);
     logger_log(log, 2, f"job:{v}");
 }
 
-offer fn main() -> nil {
+offer function main() -> nil {
     let log = create_logger("t");
     launch_future(job(log, "n:5"));
 }
@@ -538,14 +538,14 @@ fn the_host_yield_rows_take_the_state_cell_alone() {
     // law 3: the four engine-future rows cross one opaque argument —
     // the state cell — and the sealing wrapper takes the frame alone
     let src = r#"
-use futures::launch_future;
-use fixture::probe;
+import { launch_future } from "futures";
+import { probe } from "fixture";
 
-async fn job(u: str) -> nil {
+async function job(u: str) -> nil {
     await probe(u);
 }
 
-offer fn main() -> nil {
+offer function main() -> nil {
     launch_future(job("abi:5"));
 }
 "#;
@@ -594,21 +594,21 @@ fn a_worker_thread_completes_and_the_poll_lane_drives_it() {
     let ink = Pkg::builder("ink", INK_SRC).build();
     let fixture = Pkg::builder(
         "fixture",
-        &format!("{FIXTURE_DECL}pub host async fn wall(u: str) -> str;\n"),
+        &format!("{FIXTURE_DECL}export host async function wall(u: str) -> str;\n"),
     )
     .build();
     let app = r#"
-use ink::{ create_logger, logger_log };
-use futures::launch_future;
-use fixture::wall;
+import { create_logger, logger_log } from "ink";
+import { launch_future } from "futures";
+import { wall } from "fixture";
 
-async fn job(log: opaque, u: str) -> nil {
+async function job(log: opaque, u: str) -> nil {
     logger_log(log, 2, f"wall:before:{u}");
     await wall(u);
     logger_log(log, 2, f"wall:after:{u}");
 }
 
-offer fn main() -> nil {
+offer function main() -> nil {
     let log = create_logger("t");
     launch_future(job(log, "t"));
 }
@@ -701,7 +701,7 @@ offer fn main() -> nil {
 
 // ---- the run-waits lane: the driving protocol over REAL workers ----
 //
-// `offer fn main() { launch_future(work()); }` with a delayed
+// `offer function main() { launch_future(work()); }` with a delayed
 // `register_async!` row — the user's bug shape. The pre-lane consumer
 // loop (a capped non-parking spin) burned out and exited 0 with the
 // output missing; `run_until_idle(Block)` parks on the machine's wake
@@ -719,7 +719,11 @@ offer fn main() -> nil {
 /// consumer's exact path).
 fn threaded_session(app: &str) -> (Vm, Rc<RefCell<Vec<String>>>) {
     let ink = Pkg::builder("ink", INK_SRC).build();
-    let fixture = Pkg::builder("fixture", "pub host async fn slow(u: str) -> str;\n").build();
+    let fixture = Pkg::builder(
+        "fixture",
+        "export host async function slow(u: str) -> str;\n",
+    )
+    .build();
     let mut pkgs: Vec<Pkg> = rut_native::dir_pkgs(
         &std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../rut/futures"),
     )
@@ -786,7 +790,7 @@ fn threaded_session(app: &str) -> (Vm, Rc<RefCell<Vec<String>>>) {
 }
 
 /// The regression of record: the program shaped exactly like the
-/// user's `mod.rut` — `offer fn main() { launch_future(work()); }`
+/// user's `index.rut` — `offer function main() { launch_future(work()); }`
 /// with `work` awaiting the delayed row and writing observable
 /// output. The output must LAND and the run must report idle. This
 /// test FAILS on the pre-lane code: the old consumer loop never
@@ -795,17 +799,17 @@ fn threaded_session(app: &str) -> (Vm, Rc<RefCell<Vec<String>>>) {
 #[test]
 fn the_run_waits_for_a_delayed_worker_and_reports_idle() {
     let app = r#"
-use ink::{ create_logger, logger_log };
-use futures::launch_future;
-use fixture::slow;
+import { create_logger, logger_log } from "ink";
+import { launch_future } from "futures";
+import { slow } from "fixture";
 
-async fn work(log: opaque, u: str) -> nil {
+async function work(log: opaque, u: str) -> nil {
     logger_log(log, 2, f"slow:before:{u}");
     await slow(u);
     logger_log(log, 2, f"slow:after:{u}");
 }
 
-offer fn main() -> nil {
+offer function main() -> nil {
     let log = create_logger("t");
     launch_future(work(log, "t"));
 }
@@ -831,23 +835,23 @@ offer fn main() -> nil {
 #[test]
 fn a_derived_launch_settles_before_idle() {
     let app = r#"
-use ink::{ create_logger, logger_log };
-use futures::launch_future;
-use fixture::slow;
+import { create_logger, logger_log } from "ink";
+import { launch_future } from "futures";
+import { slow } from "fixture";
 
-async fn second(log: opaque) -> nil {
+async function second(log: opaque) -> nil {
     logger_log(log, 2, "chain:second");
     await slow("2nd");
     logger_log(log, 2, "chain:second:after");
 }
 
-async fn work(log: opaque) -> nil {
+async function work(log: opaque) -> nil {
     await slow("1st");
     logger_log(log, 2, "chain:first");
     launch_future(second(log));
 }
 
-offer fn main() -> nil {
+offer function main() -> nil {
     let log = create_logger("t");
     launch_future(work(log));
 }

@@ -20,8 +20,8 @@ vocabulary ([async and await](async.md)).
 ## The receipt — `LaunchedFutureHandle<T>`
 
 ```rut
-pub struct LaunchedFutureHandle<T> {
-    pub fn abort(self) -> bool;
+export struct LaunchedFutureHandle<T> {
+    public function abort(self) -> bool;
 }
 ```
 
@@ -61,17 +61,17 @@ level (flag + re-enqueue); a frame parked on a host future only meets
 that checkpoint when the loop drives it again.
 
 ```rut
-use builtin::{ DisposalContext };
+import { DisposalContext } from "builtin";
 
 struct Drops {
     n: u32;
 
 
-    [disposal] fn release(self, cx: DisposalContext) { self.n += 1; }
+    [disposal] function release(self, cx: DisposalContext) { self.n += 1; }
 }
 
 
-async fn job() -> nil {
+async function job() -> nil {
     let buf = Drops { n: 0 };
     await sleep(5000);
     // if `job` is aborted while parked here, the probe at the sleep
@@ -96,15 +96,15 @@ through a callback.
 ## Racing — `select2` / `select_all` (stdlib)
 
 ```rut
-use ink::{ Logger };
-use futures::{ launch_future, sleep, select2, Either2 };
+import { Logger } from "ink";
+import { launch_future, sleep, select2, Either2 } from "futures";
 
-async fn slow_fetch() -> str {            // the stand-in for any slow producer
+async function slow_fetch() -> str {            // the stand-in for any slow producer
     await sleep(200);
     return "data";
 }
 
-async fn fetch_or_timeout() -> str {
+async function fetch_or_timeout() -> str {
     let winner = await select2(slow_fetch(), sleep(50));
     if (winner.is_a()) {
         return winner.a_value();
@@ -112,11 +112,11 @@ async fn fetch_or_timeout() -> str {
     return "timeout";
 }
 
-async fn run_race(log: Logger) -> nil {
+async function run_race(log: Logger) -> nil {
     log.info(await fetch_or_timeout());   // "timeout" — sleep(50) wins the race
 }
 
-offer fn main() {
+offer function main() {
     let log = Logger::new("race");
     launch_future(run_race(log));
 }
@@ -126,7 +126,7 @@ offer fn main() {
   nothing runs until `await` (or `launch_future`) drives it. The
   answer is `Either2<T, U>`: `is_a()`/`a_value()` read the first
   future's side, `is_b()`/`b_value()` the second's. The winner's type
-  is the fn signature's `Either2<T, U>` — computed at the call site,
+  is the function signature's `Either2<T, U>` — computed at the call site,
   never a cast.
 - The **losers are cancelled** the moment a winner is settled: their
   drop paths run (pending sleeps die with them, `[disposal]` members
@@ -148,28 +148,28 @@ beside it — the primitive that turns a plain callback into a future the
 whole `await`/`select2` vocabulary drives:
 
 ```rut
-use builtin::{ Future };
-use ink::{ Logger };
-use futures::{ completer, Completer, launch_future, sleep };
+import { Future } from "builtin";
+import { Logger } from "ink";
+import { completer, Completer, launch_future, sleep } from "futures";
 
-// a PLAIN fn returning a Future; no async block needed:
-fn fetch_like(tag: str) -> Future<str> {
+// a PLAIN function returning a Future; no async block needed:
+function fetch_like(tag: str) -> Future<str> {
     let (f, done) = completer<str>();
     launch_future(settle_later(done, tag));   // the "callback" side
     return f;
 }
 
-async fn settle_later(done: Completer<str>, tag: str) -> nil {
+async function settle_later(done: Completer<str>, tag: str) -> nil {
     await sleep(10);
     done.resolve(tag);
 }
 
-async fn consume(log: Logger) -> nil {
+async function consume(log: Logger) -> nil {
     let v = await fetch_like("tag!");         // parks until the resolve
     log.info(v);
 }
 
-offer fn main() {
+offer function main() {
     let log = Logger::new("completer");
     launch_future(consume(log));
 }

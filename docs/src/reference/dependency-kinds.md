@@ -6,7 +6,7 @@ whether the declarer may name it. Two tables, one grammar, strict
 keys:
 
 - **`deps`** — the transitively mounted dependencies — and the
-  declaration table: a pkg may `use` exactly the heads its manifest
+  declaration table: a pkg may import exactly the names its manifest
   names.
 - **`dev-deps`** — mounted only when building/testing the package
   itself (the program root), never in a consumer's world.
@@ -199,14 +199,14 @@ The passes above decide what **mounts**; a separate, declaration-scoped
 law decides what a source may **name**. Mounting stays transitive —
 A's `deps` still pull B into the closure, and A still compiles against
 B's mounted rows — but nameability belongs to the consumer's own
-manifest: a package may `use` exactly the heads it declares itself,
+manifest: a package may import exactly the names it declares itself,
 
 ```text
 deps ∪ (dev-deps, only when the package is the program root) ∪ builtin
 ```
 
 — and there is no ambient tier. `builtin` is a **virtual dep** — a
-reserved `use` head: every package references it and no row declares
+reserved bare name: every package references it and no row declares
 it. The head names the engine's own tree (the toolchain's embedded
 `builtin`, or a byte-identical copy); a package staged under that name
 whose bytes differ is refused when the world composes, and — mounted
@@ -244,22 +244,22 @@ its dev-deps; a dep naming the root's dev-dep is D5.
 
 Heads are one axis of nameability; the **file** is the other. A head
 must be declared by the package's manifest, and a leaf must be bound
-by the *file* that spells it: a `use` binds its own file — every file
+by the *file* that spells it: an import binds its own file — every file
 of a multi-file package writes its own imports, and no ambient tier
 backfills a leaf a file never spelled (the engine's ambient names are
-the only ambient set). Validation is total and lands at the use line:
+the only ambient set). Validation is total and lands at the edge's line:
 a leaf that binds nothing there is a hard error — a private row of the
-target says `` `helper` is not exported by `pkga` — mark it `pub`
+target says `` `helper` is not exported by `pkga` — mark it `export`
 there ``, a leaf the target's source never declares states the bare
 law — and a leaf name spelled twice in one file errors at the second
-spelling (the name is the rule, never the package). `pub async fn`
-crosses like any `pub fn` — the consumer's call answers the closed
-`Future<answer>` — except the generic shape, which refuses at the use
+spelling (the name is the rule, never the package). `export async function`
+crosses like any `export function` — the consumer's call answers the closed
+`Future<answer>` — except the generic shape, which refuses at the edge's
 line. The full leaf law, with every diagnostic, is
 [Uses](modules-and-visibility.md).
 
 **This is a breaking law change.** Mounting was always transitive, and
-nameability used to ride along with it: a program could `use` any head
+nameability used to ride along with it: a program could import any name
 the closure happened to contain. Previously-compiling programs that
 rode a transitive head now refuse with D5 and the fix row — add the
 head to the consumer's own manifest.
@@ -290,7 +290,7 @@ colliding. `@` sits outside the `[a-zA-Z0-9_]+` name alphabet, so an
 identity can never collide with a bare package name
 ([source packages and the source zip](source-zip.md)).
 
-A bare `use` head stays exact while one identity spells the name;
+A bare import stays exact while one identity spells the name;
 under several, it refuses naming them all (the emitted message):
 
 ```text
@@ -311,10 +311,10 @@ declare the dep row your consumer reaches it through
   ([source packages and the source zip](source-zip.md)).
 - **Declared conformance travels on the exports.** A consumer's own
   types implement json's interfaces by naming them on their own heads;
-  a used type's exported `impl` rows cross with the exports, so the
+  a used type's exported `implement` rows cross with the exports, so the
   consumer's boundary can read a declared conformance whether the
   interface came from a path row or a packed source zip. A package-local
-  (`pub(pkg)` member) conformance does not cross.
+  (`public(pkg)` member) conformance does not cross.
 - **The LSP is advisory.** The language server embeds the toolchain
   packages' sources, never parses manifests, indexes every dep it can
   reach (any depth, the root's dev-deps too), and completes heads the

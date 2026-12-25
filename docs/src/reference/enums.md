@@ -8,17 +8,17 @@
 ## Syntax
 
 ```text
-enum := 'pub'? 'enum' Ident '{' member (',' member)* ','? '}'
+enum := 'export'? 'enum' Ident '{' member (',' member)* ','? '}'
 member := Ident
 ```
 
 ```rut
-use ink::{ Logger };
+import { Logger } from "ink";
 
 enum Color { Red, Green, Blue }
 enum Direction { Up, Down, Left, Right }
 
-offer fn main() {
+offer function main() {
     let log = Logger::new("t");
     log.info(f"{Color::Blue} {Direction::Right}");
 }
@@ -39,11 +39,11 @@ Blue Right
 Members are named through the enum and compare as equal singletons:
 
 ```rut
-use ink::{ Logger };
+import { Logger } from "ink";
 
 enum Light { Red, Yellow, Green }
 
-offer fn main() {
+offer function main() {
     let log = Logger::new("t");
     let l = Light::Yellow;
     log.info(f"{l == Light::Yellow}");   // true — members are immortal singleton cells
@@ -65,15 +65,15 @@ true
 a compile error. See [Control flow and when](control-flow.md).
 
 ```rut
-use ink::{ Logger };
+import { Logger } from "ink";
 
 enum Light { Green, Yellow, Red }
 
-fn go() { let log = Logger::new("t"); log.info("go"); }
-fn brake() { let log = Logger::new("t"); log.info("brake"); }
-fn stop() { let log = Logger::new("t"); log.info("stop"); }
+function go() { let log = Logger::new("t"); log.info("go"); }
+function brake() { let log = Logger::new("t"); log.info("brake"); }
+function stop() { let log = Logger::new("t"); log.info("stop"); }
 
-offer fn main() {
+offer function main() {
     let l = Light::Yellow;
     when (l) {
         Light::Green  -> { go(); },
@@ -94,20 +94,20 @@ helper that would be a method elsewhere is an ordinary free function
 over the enum — `dial_default()` here, `dial_flipped(d)` there.
 
 ```rut
-use ink::{ Logger };
+import { Logger } from "ink";
 
 enum Dial { Low, High }
 
-fn dial_default() -> Dial { return Dial::Low; }
+function dial_default() -> Dial { return Dial::Low; }
 
-fn dial_flipped(d: Dial) -> Dial {
+function dial_flipped(d: Dial) -> Dial {
     return when (d) {
         Dial::Low  -> Dial::High,
         Dial::High -> Dial::Low,
     };
 }
 
-offer fn main() {
+offer function main() {
     let log = Logger::new("t");
     let d = dial_flipped(dial_default());
     log.info(when (d) {
@@ -124,8 +124,8 @@ high
 - A helper is a plain function: `dial_default()`, `dial_flipped(d)`.
   A free function cannot spell `Self`, so the type is spelled `Dial`
   in helper signatures.
-- Visibility is the function's own: `pub fn` exports cross-module,
-  plain `fn` is module-private (see
+- Visibility is the member dial: `public function` exports with the type,
+  plain `function` is module-private (see
   [Modules and visibility](modules-and-visibility.md)).
 - A variant is also a value at `Type::member`; see
   [Functions, closures, and generics](functions-closures-generics.md#member-values).
@@ -136,14 +136,14 @@ member the type exposes, emitting the enum values (see
 [the sequence law](interfaces.md)):
 
 ```rut
-use ink::{ Logger };
+import { Logger } from "ink";
 
 enum Light { Green, Yellow, Red }
 
 struct LightCycle {
     cur: Light;
 
-    pub fn iterate(self, emit: fn(Light) -> bool) {
+    public function iterate(self, emit: function(Light) -> bool) {
         let cur = self.cur;
         for (let i = 0; i < 3; i += 1) {
             if (!emit(cur)) { return; }
@@ -156,10 +156,10 @@ struct LightCycle {
     }
 }
 
-offer fn main() {
+offer function main() {
     let log = Logger::new("t");
     let cyc = LightCycle { cur: Light::Red };
-    cyc.iterate(fn(l: Light) -> bool {
+    cyc.iterate(function(l: Light) -> bool {
         log.info(f"{l}");
         return true;
     });

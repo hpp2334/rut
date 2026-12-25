@@ -1,7 +1,7 @@
 //! The display-path law through the CLI's own door: a diagnostic names a
 //! module's file by its PATH RELATIVE TO THE PACKAGE'S ROOT-FILE
 //! DIRECTORY — `imp.rut`, `m/a/b.rut`, `m/b.rut` — never the
-//! directory-form guess (`imp/mod.rut`, `imp/imp.rut`, `m/a/b/b.rut`).
+//! directory-form guess (`imp/index.rut`, `imp/imp.rut`, `m/a/b/b.rut`).
 //!
 //! One real file must be spelled one way by every message: the
 //! own-package visibility refusal, the checker's not-declared hint, the
@@ -90,43 +90,50 @@ fn a_single_file_child_is_named_by_its_file_in_every_message() {
     write(&dir, "rut.jsonc", r#"{"name": "app"}"#);
     write(
         &dir,
-        "src/mod.rut",
-        "use imp::{ Task };\nmod imp;\noffer fn main() {}\n",
+        "src/index.rut",
+        "import { Task } from \"@/imp\";\nimport * as imp from \"@/imp\";\noffer function main() {}\n",
     );
-    write(&dir, "src/imp.rut", "struct Task { pub id: i64; }\n");
-    names(&run("single-vis", &dir), "in `imp.rut`", "in `imp/imp.rut`");
+    write(&dir, "src/imp.rut", "struct Task { public id: i64; }\n");
+    names(&run("single-vis", &dir), "imp.rut", "imp/index.rut");
 
-    // the checker's not-declared hint (a qualified value path)
+    // the checker's not-declared hint (a qualified value path): the
+    // leaf lives in the single-file child, so the S8 row names its
+    // record in `it lives in`
     let root = scratch("single-check");
     let dir = root.join("app");
     write(&dir, "rut.jsonc", r#"{"name": "app"}"#);
     write(
         &dir,
-        "src/mod.rut",
-        "mod imp;\noffer fn main() -> i64 { return imp::nope(); }\n",
+        "src/index.rut",
+        "\nimport * as imp from \"@/imp\";\nimport * as other from \"@/other\";\noffer function main() -> i64 { return other::yes(); }\n",
     );
-    write(&dir, "src/imp.rut", "pub fn yes() -> i64 { return 1; }\n");
-    names(
-        &run("single-check", &dir),
-        "in module `imp` (imp.rut)",
-        "(imp/mod.rut)",
-    );
-
-    // the mount refusal inside the single-file child
-    let root = scratch("single-mount");
-    let dir = root.join("app");
-    write(&dir, "rut.jsonc", r#"{"name": "app"}"#);
-    write(&dir, "src/mod.rut", "mod imp;\noffer fn main() {}\n");
     write(
         &dir,
         "src/imp.rut",
-        "mod gone;\npub fn f() -> i64 { return 1; }\n",
+        "export function yes() -> i64 { return 1; }\n",
+    );
+    write(
+        &dir,
+        "src/other.rut",
+        "export function other_fn() -> i64 { return 2; }\n",
     );
     names(
-        &run("single-mount", &dir),
-        "`mod gone;` in `app`'s imp.rut",
-        "in imp/imp.rut",
+        &run("single-check", &dir),
+        "`yes` is not declared in `other` — it lives in `imp.rut` — import it: `import { yes } from \"@/imp\"`",
+        "imp/index.rut",
     );
+
+    // the pack gate names the unreferenced single-file child by its record
+    let root = scratch("single-mount");
+    let dir = root.join("app");
+    write(&dir, "rut.jsonc", r#"{"name": "app"}"#);
+    write(&dir, "src/index.rut", "\noffer function main() {}\n");
+    write(
+        &dir,
+        "src/imp.rut",
+        "\nexport function f() -> i64 { return 1; }\n",
+    );
+    names(&pack("single-mount", &dir), "src/imp.rut", "imp/index.rut");
 }
 
 #[test]
@@ -139,46 +146,58 @@ fn a_nested_single_file_child_is_named_by_its_path() {
     write(&dir, "rut.jsonc", r#"{"name": "app"}"#);
     write(
         &dir,
-        "src/mod.rut",
-        "use m::a::b::{ Task };\nmod m;\noffer fn main() {}\n",
+        "src/index.rut",
+        "import * as m from \"@/m\";\nimport { Task } from \"@/m/a/b\";\noffer function main() {}\n",
     );
-    write(&dir, "src/m/mod.rut", "pub mod a;\n");
-    write(&dir, "src/m/a/mod.rut", "pub mod b;\n");
-    write(&dir, "src/m/a/b.rut", "struct Task { pub id: i64; }\n");
-    names(&run("nested-vis", &dir), "in `m/a/b.rut`", "in `b.rut`");
+    write(&dir, "src/m/index.rut", "export * as a from \"./a\";\n");
+    write(&dir, "src/m/a/index.rut", "export * as b from \"./b\";\n");
+    write(&dir, "src/m/a/b.rut", "struct Task { public id: i64; }\n");
+    names(&run("nested-vis", &dir), "m/a/b.rut", "m/a/b/index.rut");
 
     let root = scratch("nested-check");
     let dir = root.join("app");
     write(&dir, "rut.jsonc", r#"{"name": "app"}"#);
     write(
         &dir,
-        "src/mod.rut",
-        "mod m;\noffer fn main() -> i64 { return m::a::b::nope(); }\n",
+        "src/index.rut",
+        "\nimport * as m from \"@/m\";\noffer function main() -> i64 { return m::a::yes(); }\n",
     );
-    write(&dir, "src/m/mod.rut", "pub mod a;\n");
-    write(&dir, "src/m/a/mod.rut", "pub mod b;\n");
-    write(&dir, "src/m/a/b.rut", "pub fn yes() -> i64 { return 1; }\n");
+    write(&dir, "src/m/index.rut", "export * as a from \"./a\";\n");
+    write(&dir, "src/m/a/index.rut", "export * as b from \"./b\";\n");
+    write(
+        &dir,
+        "src/m/a/b.rut",
+        "export function yes() -> i64 { return 1; }\n",
+    );
     names(
         &run("nested-check", &dir),
-        "in module `m/a/b` (m/a/b.rut)",
-        "(m/a/b/mod.rut)",
+        "`yes` is not declared in `m/a` — it lives in `m/a/b.rut` — import it: `import { yes } from \"@/m/a/b\"`",
+        "m/a/b/index.rut",
     );
 
     let root = scratch("nested-mount");
     let dir = root.join("app");
     write(&dir, "rut.jsonc", r#"{"name": "app"}"#);
-    write(&dir, "src/mod.rut", "mod m;\noffer fn main() {}\n");
-    write(&dir, "src/m/mod.rut", "pub mod a;\n");
-    write(&dir, "src/m/a/mod.rut", "pub mod b;\n");
+    write(
+        &dir,
+        "src/index.rut",
+        "import * as m from \"@/m\";\noffer function main() {}\n",
+    );
+    write(&dir, "src/m/index.rut", "export * as a from \"./a\";\n");
+    write(
+        &dir,
+        "src/m/a/index.rut",
+        "export function f() -> i64 { return 1; }\n",
+    );
     write(
         &dir,
         "src/m/a/b.rut",
-        "mod gone;\npub fn f() -> i64 { return 1; }\n",
+        "\nexport function g() -> i64 { return 1; }\n",
     );
     names(
-        &run("nested-mount", &dir),
-        "`mod gone;` in `app`'s m/a/b.rut",
-        "in m/a/b/b.rut",
+        &pack("nested-mount", &dir),
+        "src/m/a/b.rut",
+        "m/a/b/index.rut",
     );
 }
 
@@ -193,47 +212,55 @@ fn a_child_of_a_single_file_parent_is_named_by_its_path() {
     write(&dir, "rut.jsonc", r#"{"name": "app"}"#);
     write(
         &dir,
-        "src/mod.rut",
-        "use m::a::b::{ Task };\nmod m;\noffer fn main() {}\n",
+        "src/index.rut",
+        "import * as m from \"@/m\";\nimport { Task } from \"@/m/b\";\noffer function main() {}\n",
     );
-    write(&dir, "src/m/mod.rut", "pub mod a;\n");
-    write(&dir, "src/m/a.rut", "pub mod b;\n");
-    write(&dir, "src/m/b.rut", "struct Task { pub id: i64; }\n");
-    names(&run("child-vis", &dir), "in `m/b.rut`", "in `b.rut`");
+    write(&dir, "src/m/index.rut", "export * as a from \"./a\";\n");
+    write(&dir, "src/m/a.rut", "export * as b from \"./b\";\n");
+    write(&dir, "src/m/b.rut", "struct Task { public id: i64; }\n");
+    names(&run("child-vis", &dir), "m/b.rut", "m/a/b.rut");
 
     let root = scratch("child-check");
     let dir = root.join("app");
     write(&dir, "rut.jsonc", r#"{"name": "app"}"#);
     write(
         &dir,
-        "src/mod.rut",
-        "mod m;\noffer fn main() -> i64 { return m::a::b::nope(); }\n",
+        "src/index.rut",
+        "\nimport * as m from \"@/m\";\noffer function main() -> i64 { return m::a::yes(); }\n",
     );
-    write(&dir, "src/m/mod.rut", "pub mod a;\n");
-    write(&dir, "src/m/a.rut", "pub mod b;\n");
-    write(&dir, "src/m/b.rut", "pub fn yes() -> i64 { return 1; }\n");
+    write(&dir, "src/m/index.rut", "export * as a from \"./a\";\n");
+    write(&dir, "src/m/a.rut", "export * as b from \"./b\";\n");
+    write(
+        &dir,
+        "src/m/b.rut",
+        "export function yes() -> i64 { return 1; }\n",
+    );
     names(
         &run("child-check", &dir),
-        "in module `m/a/b` (m/b.rut)",
-        "(m/a/b/mod.rut)",
+        "`yes` is not declared in `m/a` — it lives in `m/b.rut` — import it: `import { yes } from \"@/m/b\"`",
+        "m/a/b/index.rut",
     );
 
     let root = scratch("child-mount");
     let dir = root.join("app");
     write(&dir, "rut.jsonc", r#"{"name": "app"}"#);
-    write(&dir, "src/mod.rut", "mod m;\noffer fn main() {}\n");
-    write(&dir, "src/m/mod.rut", "pub mod a;\n");
-    write(&dir, "src/m/a.rut", "pub mod b;\n");
+    write(
+        &dir,
+        "src/index.rut",
+        "import * as m from \"@/m\";\noffer function main() {}\n",
+    );
+    write(&dir, "src/m/index.rut", "export * as a from \"./a\";\n");
+    write(
+        &dir,
+        "src/m/a.rut",
+        "export function f() -> i64 { return 1; }\n",
+    );
     write(
         &dir,
         "src/m/b.rut",
-        "mod gone;\npub fn f() -> i64 { return 1; }\n",
+        "\nexport function g() -> i64 { return 1; }\n",
     );
-    names(
-        &run("child-mount", &dir),
-        "`mod gone;` in `app`'s m/b.rut",
-        "in m/a/b/b.rut",
-    );
+    names(&pack("child-mount", &dir), "src/m/b.rut", "m/a/b/index.rut");
 }
 
 #[test]
@@ -244,8 +271,16 @@ fn the_dep_lane_names_a_single_file_child_by_its_file() {
     let dir = root.join("app");
     let dep = root.join("widget");
     write(&dep, "rut.jsonc", r#"{"name": "widget"}"#);
-    write(&dep, "src/mod.rut", "pub mod math;\noffer fn main() {}\n");
-    write(&dep, "src/math.rut", "pub fn deg() -> i64 { return 1; }\n");
+    write(
+        &dep,
+        "src/index.rut",
+        "export * as math from \"./math\";\noffer function main() {}\n",
+    );
+    write(
+        &dep,
+        "src/math.rut",
+        "export function deg() -> i64 { return 1; }\n",
+    );
     write(
         &dir,
         "rut.jsonc",
@@ -256,13 +291,13 @@ fn the_dep_lane_names_a_single_file_child_by_its_file() {
     );
     write(
         &dir,
-        "src/mod.rut",
-        "use widget::math::{ nope };\noffer fn main() {}\n",
+        "src/index.rut",
+        "import { math } from \"widget\";\noffer function main() -> i64 { return math::nope(); }\n",
     );
     names(
         &run("dep-lane", &dir),
-        "`widget`'s module `math` (math.rut)",
-        "(math/mod.rut)",
+        "`math.nope` — `nope` is not exported by `math.rut`",
+        "math/index.rut",
     );
 }
 
@@ -277,8 +312,8 @@ fn a_compile_failure_is_the_run_lanes_diagnostic() {
     write(&dir, "rut.jsonc", r#"{"name": "poison"}"#);
     write(
         &dir,
-        "src/mod.rut",
-        "offer fn main() {\n    let n: Bogus = 10;\n}\n",
+        "src/index.rut",
+        "offer function main() {\n    let n: Bogus = 10;\n}\n",
     );
     let stderr = run("pack-prefix", &dir);
     assert!(

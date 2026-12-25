@@ -1,5 +1,5 @@
 //! Host-row lowering — the ONE row-lowering every lane shares. A
-//! `host fn` / `host async fn` row is an ordinary decl of any
+//! `host function` / `host async function` row is an ordinary decl of any
 //! package's module tree: a bodiless signature whose body the
 //! embedding Rust binds under the package-name scope, path-qualified
 //! (`pkg::path::name`). The rows are NOT lowered at load time — the
@@ -78,7 +78,7 @@ fn annotation_shape(fname: &str, tyname: &str, ast: &Ast, t: TyRef) -> Result<Sh
     // reachable from source.
     if shape_nodes(ast, t) > rut_ir::types::SHAPE_CAP {
         return Err(format!(
-            "host fn `{fname}`: `{tyname}` — a host signature's shape is at most 16 nodes"
+            "host function `{fname}`: `{tyname}` — a host signature's shape is at most 16 nodes"
         ));
     }
     match t {
@@ -100,7 +100,7 @@ fn annotation_shape(fname: &str, tyname: &str, ast: &Ast, t: TyRef) -> Result<Sh
             // mid-compile
             if matches!(inner, TyRef::Opt(_)) {
                 return Err(format!(
-                    "host fn `{fname}`: `{tyname}` — the `?` in a host signature is one level deep"
+                    "host function `{fname}`: `{tyname}` — the `?` in a host signature is one level deep"
                 ));
             }
             if let TyRef::Path(ph) = inner {
@@ -110,7 +110,7 @@ fn annotation_shape(fname: &str, tyname: &str, ast: &Ast, t: TyRef) -> Result<Sh
                     && segs[0].name.ident == rut_ir::sym::NIL
                 {
                     return Err(format!(
-                        "host fn `{fname}`: `{tyname}` — `?nil` has no lane; a host \
+                        "host function `{fname}`: `{tyname}` — `?nil` has no lane; a host \
                          signature never options nil"
                     ));
                 }
@@ -122,7 +122,7 @@ fn annotation_shape(fname: &str, tyname: &str, ast: &Ast, t: TyRef) -> Result<Sh
             let elems = h.get(ast).elems.clone();
             if elems.len() > 8 {
                 return Err(format!(
-                    "host fn `{fname}`: `{tyname}` — a tuple in a host signature has at most 8 elements"
+                    "host function `{fname}`: `{tyname}` — a tuple in a host signature has at most 8 elements"
                 ));
             }
             let mut parts = Vec::with_capacity(elems.len());
@@ -144,7 +144,7 @@ fn annotation_shape(fname: &str, tyname: &str, ast: &Ast, t: TyRef) -> Result<Sh
 /// message names the offending type's text.
 fn crossing_refusal(fname: &str, tyname: &str) -> String {
     format!(
-        "host fn `{fname}`: `{tyname}` is not a crossing type — host signatures are concrete \
+        "host function `{fname}`: `{tyname}` is not a crossing type — host signatures are concrete \
          over primitives, `str`, `bytes`, `opaque`, `?T` over those, and tuples of them"
     )
 }
@@ -182,10 +182,10 @@ fn ty_text(files: &PkgFiles, file: ModuleId, ast: &Ast, t: TyRef) -> String {
     }
 }
 
-/// One module's `host fn` rows, off the module's OWN items — the
+/// One module's `host function` rows, off the module's OWN items — the
 /// row-lowering every lane shares. `module` is the mod segment chain the
 /// row lives under (empty = the root surface — `ModuleTree::segments`'s
-/// answer for the item's node). The fn node is a node of `ast` — the
+/// answer for the item's node). The function node is a node of `ast` — the
 /// file `file` names; its name and positions spell filed under that
 /// file. A non-crossing signature is the spanned
 /// `(span, message)` refusal; the row is the compile's diagnostic,
@@ -208,14 +208,16 @@ pub(crate) fn row_of(
         let ParamRef::Param(pd) = p else {
             return Err((
                 sp,
-                format!("host fn `{fname}`: a `self` receiver cannot cross the host boundary"),
+                format!(
+                    "host function `{fname}`: a `self` receiver cannot cross the host boundary"
+                ),
             ));
         };
         let Some(th) = pd.get(ast).ty else {
             return Err((
                 sp,
                 format!(
-                    "host fn `{fname}`: a host signature is concrete — every parameter is typed"
+                    "host function `{fname}`: a host signature is concrete — every parameter is typed"
                 ),
             ));
         };
@@ -269,7 +271,7 @@ pub(crate) fn collect(
             let ItemRef::Fn(fh) = it else {
                 continue;
             };
-            // the crossing `host fn` row IS an FnNode — the linkage
+            // the crossing `host function` row IS an FnNode — the linkage
             // (modifier chain) keys the arm, never a node split
             if !matches!(fh.get(ast).linkage(), Linkage::Host) {
                 continue;
@@ -376,7 +378,7 @@ pub(crate) fn lay(
         let id = crate::pkg::state::intern(names, &reg_name); // the host fn's own name: a source identifier, interned by the
                                                               // parse — a lookup, never a second intern
         let leaf = crate::pkg::state::lookup_name(names, &row.name)
-            .expect("a host row's fn name is a source identifier — the parse interned it");
+            .expect("a host row's function name is a source identifier — the parse interned it");
         let inst = Inst::plain(FnKey::HostThunk(rut_ir::Name::new(id, reg_name.clone())));
         // the machine label: the thunk key's registration string (the
         // host lay runs before a scope exists — the label needs no

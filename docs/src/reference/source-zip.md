@@ -52,7 +52,7 @@ stays. A published source zip carries no registry reachability. The surgery is t
 re-parsed and compared against the original, and any drift refuses at
 pack (`normalize the manifest's dep rows and re-pack`). A url row the
 walk *records as a miss* keeps its `url` spelling: the **driver's**
-packer stages a partial but coherent zip, and the unbound `use` fails at
+packer stages a partial but coherent zip, and the unbound import fails at
 compile. The **CLI's** install-first gate is the other layer — it
 refuses before packing when a declared url dep is absent from the store
 ([`rut pack`](#rut-pack)) — so the recorded-miss lane belongs to callers
@@ -137,9 +137,9 @@ rut run app.zip         # parses the packed source zip as-is
 
 Both lanes end at `Bundle::parse` and compile in-process. There is no run
 cache: every run compiles the sources it was given. A package whose
-sources declare only host rows (no `offer fn`) compiles clean and stops
-at the ordinary refusal — `no `offer fn` — nothing to run`; its rows
-are for the embedder to bind ([host fns](host-fns.md)) — and a run
+sources declare only host rows (no `offer function`) compiles clean and stops
+at the ordinary refusal — `no `offer function` — nothing to run (declare one: `offer function main() { .. }`)`; its rows
+are for the embedder to bind ([host functions](host-fns.md)) — and a run
 never downloads:
 every url dep must already sit in the global dep store ([the rut CLI](cli.md)).
 
@@ -212,7 +212,7 @@ The laws:
   same input ⇒ byte-identical), and a published `(package, version)`
   never changes its bytes.
 - **Everything rides closed.** A package zip embeds its own deps — `json`'s
-  zip carries its `strbuild` tree inside, so its wrappers' `use` heads
+  zip carries its `strbuild` tree inside, so its wrappers' import edges
   resolve wherever it travels. `rut install` never walks into a fetched
   zip: the lock keeps direct rows only.
 - **Generics compile at the consumer.** A source zip delivers by
@@ -223,5 +223,5 @@ The laws:
 - **Duplicate mounts are safe.** Two source zips may carry the same dep
   (`json`'s and `http`'s closures both carry `strbuild`): the same
   identity mounts once (exact dedup), and two identities of one name
-  coexist side by side. A bare `use` head under several identities of
+  coexist side by side. A bare import under several identities of
   one name is the loud ambiguity ([dependency kinds](dependency-kinds.md)).

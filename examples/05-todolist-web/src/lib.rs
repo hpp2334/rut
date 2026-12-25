@@ -1,6 +1,6 @@
 //! todolist-web — phase 1 of the `todolist-web` batch: the HOST WEB-API
 //! SURFACE only, no app logic (the todolist app is phase 2). The `web`
-//! pkg is example-local (survey §4): `web/src/mod.rut` declares the ten
+//! pkg is example-local (survey §4): `web/src/index.rut` declares the ten
 //! crossings; this crate binds the bodies twice —
 //!
 //! - **wasm32** (`web_dom`): the real page, web_sys behind

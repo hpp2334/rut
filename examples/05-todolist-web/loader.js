@@ -52,10 +52,10 @@ const enc = new TextEncoder();
 // and attaches the children, the same duty src/mount.rs's mirror lane
 // carries natively.
 const BIZ_TREE = {
-  "": "./rut/biz/src/mod.rut",
-  domain: "./rut/biz/src/domain/mod.rut",
-  world: "./rut/biz/src/world/mod.rut",
-  app: "./rut/biz/src/app/mod.rut",
+  "": "./rut/biz/src/index.rut",
+  domain: "./rut/biz/src/domain/index.rut",
+  world: "./rut/biz/src/world/index.rut",
+  app: "./rut/biz/src/app/index.rut",
 };
 const rows = {};
 for (const [path, rel] of Object.entries(BIZ_TREE)) {

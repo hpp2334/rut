@@ -45,18 +45,18 @@ function countNodes(n) {
   // the demo's hello-format case (demo/src/cases.ts) — kept in sync by
   // hand here; the demo smoke is the corpus gate, this one the ABI's
   const compiled = JSON.parse(
-    engine.compile(`use ink::{Logger};
+    engine.compile(`import { Logger } from "ink";
 
 enum Flavor { Sweet, Sour }
 
-fn describe(f: Flavor) -> str {
+function describe(f: Flavor) -> str {
     return when (f) {
         Flavor::Sweet -> "sweet",
         Flavor::Sour  -> "sour",
     };
 }
 
-offer fn main() {
+offer function main() {
     let log = Logger::new("case");
     let name = "rut";
     let n = 41 + 1;
@@ -83,20 +83,20 @@ offer fn main() {
   // 0036 text is pinned here, byte for byte, on the wasm32 build.
   let pad = "";
   for (let i = 0; i < 25; i++) pad += `    let p${i} = ${i};\n`;
-  const src = `use builtin::{ StackTrace };
-use ink::{ Logger };
-fn c_big() -> str {
+  const src = `import { StackTrace } from "builtin";
+import { Logger } from "ink";
+function c_big() -> str {
 ${pad}    let t = StackTrace::capture();
     let r = t.render();
     return r;
 }
-fn b_big() -> str {
+function b_big() -> str {
 ${pad}    return c_big();
 }
-fn a_big() -> str {
+function a_big() -> str {
 ${pad}    return b_big();
 }
-offer fn main() -> nil {
+offer function main() -> nil {
     let r = a_big();
     let log = Logger::new("trace");
     log.info(r);
@@ -122,12 +122,12 @@ offer fn main() -> nil {
   }
 
   // the loud boundary, same on wasm32: out-of-range index traps
-  const loud = `use builtin::{ StackTrace };
-fn grab() -> i32 {
+  const loud = `import { StackTrace } from "builtin";
+function grab() -> i32 {
     let t = StackTrace::capture();
     return t.name(9).len();
 }
-offer fn main() -> i32 {
+offer function main() -> i32 {
     return grab();
 }
 `;

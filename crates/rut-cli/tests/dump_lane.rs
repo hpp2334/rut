@@ -36,9 +36,9 @@ fn text(out: &Output) -> String {
 
 #[test]
 fn a_host_row_root_dumps_its_ast_and_ir() {
-    // a shipped pkg root: `ink`'s `mod.rut` carries ordinary source
+    // a shipped pkg root: `ink`'s `index.rut` carries ordinary source
     // beside its two `pub host fn` rows
-    let host = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../rut/ink/src/mod.rut");
+    let host = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../rut/ink/src/index.rut");
     let out = dump(&host);
     let rendered = text(&out);
     assert!(
@@ -56,7 +56,7 @@ fn an_impl_module_still_dumps_ast_and_ir() {
     let file = write(
         &dir,
         "good.rut",
-        "offer fn main() -> i32 {\n    return 0;\n}\n",
+        "offer function main() -> i32 {\n    return 0;\n}\n",
     );
     let out = dump(&file);
     let rendered = text(&out);
@@ -69,7 +69,7 @@ fn an_impl_module_still_dumps_ast_and_ir() {
     assert!(
         rendered
             .lines()
-            .any(|l| l.starts_with("fn #") && l.contains(" main() -> 7")),
+            .any(|l| l.starts_with("function #") && l.contains(" main() -> 7")),
         "{rendered}"
     );
 }
@@ -80,7 +80,7 @@ fn a_compile_diag_renders_its_line_and_column() {
     let file = write(
         &dir,
         "bad.rut",
-        "offer fn main() {\n    let x = \"s\" + 1;\n}\n",
+        "offer function main() {\n    let x = \"s\" + 1;\n}\n",
     );
     let out = dump(&file);
     let rendered = text(&out);

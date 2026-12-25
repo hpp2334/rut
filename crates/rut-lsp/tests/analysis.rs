@@ -31,7 +31,7 @@ fn diag_rows(a: &Value) -> Vec<(String, i64)> {
 fn analyze_end_to_end() {
     let mut s = S::boot();
     let uri = "file:///t/x.rut";
-    let a = s.analyze(uri, "offer fn main() -> nil {\n    let x = ;\n}\n");
+    let a = s.analyze(uri, "offer function main() -> nil {\n    let x = ;\n}\n");
     let diags = a["diags"].as_array().unwrap();
     assert!(!diags.is_empty(), "parse error must surface: {a}");
     assert_eq!(diags[0]["severity"], 1, "ERROR severity: {}", diags[0]);
@@ -50,7 +50,7 @@ fn the_delta_stream_decodes_onto_real_text() {
     // every token's absolute (line, char, len) must land on the exact
     // text it classified — the decode half of the wire contract
     let mut s = S::boot();
-    let src = "enum Color { Red }\nfn f(x: i32) -> nil {}\n";
+    let src = "enum Color { Red }\nfunction f(x: i32) -> nil {}\n";
     let uri = "file:///t/delta.rut";
     let a = s.analyze(uri, src);
     let toks = decode_tokens(src, &a);
@@ -69,18 +69,17 @@ fn the_delta_stream_decodes_onto_real_text() {
 }
 
 #[test]
-fn pub_on_a_use_classifies_as_the_keyword() {
-    // `pub use` — the re-export prefix: `pub` is a reserved word, so
-    // the token layer owns it (Keyword — the same struct it carries on
-    // every item), and the use's own names keep the cap-law structs
+fn export_re_export_classifies_as_the_keyword() {
+    // `export { helper } from "util"` — the re-export prefix: `export`
+    // is a reserved keyword, the specifier is a string token, and the
+    // re-exported leaf keeps the cap-law struct
     let mut s = S::boot();
-    let src = "pub use util::{ helper };\n";
+    let src = "export { helper } from \"util\";\n";
     let a = s.analyze("file:///t/pubuse.rut", src);
     let toks = decode_tokens(src, &a);
-    assert_eq!(types_of(&toks, "pub"), vec![t::KEYWORD], "{toks:?}");
-    assert_eq!(types_of(&toks, "use"), vec![t::KEYWORD], "{toks:?}");
-    // the cap law rides unchanged beneath the modifier
-    assert_eq!(types_of(&toks, "util"), vec![t::NAMESPACE], "{toks:?}");
+    assert_eq!(types_of(&toks, "export"), vec![t::KEYWORD], "{toks:?}");
+    assert_eq!(types_of(&toks, "from"), vec![t::KEYWORD], "{toks:?}");
+    assert_eq!(types_of(&toks, "\"util\""), vec![t::STRING], "{toks:?}");
     assert_eq!(types_of(&toks, "helper"), vec![t::FUNCTION], "{toks:?}");
 }
 
@@ -90,20 +89,20 @@ fn one_grammar_every_uri() {
     // declarations beside ordinary source — the same file parses the
     // same at any uri, there is no declaration mode.
     let mut s = S::boot();
-    let rows = "pub host fn ping() -> nil;\n";
+    let rows = "export host function ping() -> nil;\n";
     let a = s.analyze("file:///t/plugin.rut", rows);
     assert!(
         a["diags"].as_array().unwrap().is_empty(),
         "host rows parse clean in any file: {a}"
     );
-    let b = s.analyze("file:///t/net/mod.rut", rows);
+    let b = s.analyze("file:///t/net/index.rut", rows);
     assert!(
         b["diags"].as_array().unwrap().is_empty(),
         "the uri spelling decides nothing: {b}"
     );
     // a struct with bodies is ordinary source everywhere
-    let impl_class = "struct Box {\n    fn make() -> i32 { return 0; }\n}\n";
-    let c = s.analyze("file:///t/mod.rut", impl_class);
+    let impl_class = "struct Box {\n    function make() -> i32 { return 0; }\n}\n";
+    let c = s.analyze("file:///t/index.rut", impl_class);
     assert!(
         c["diags"].as_array().unwrap().is_empty(),
         "the struct is ordinary source: {c}"
@@ -117,7 +116,7 @@ fn no_package_context_is_parse_only_and_a_parse_error_is_never_doubled() {
     // lane adds nothing when it IS stamped (the re-parse's duplicates
     // collapse — true duplicates only)
     let mut s = S::boot();
-    let bad = "fn main() -> nil {\n    let x = ;\n}\n";
+    let bad = "function main() -> nil {\n    let x = ;\n}\n";
     let plain = s.analyze("file:///ws/plain.rut", bad);
     let n = plain["diags"].as_array().unwrap().len();
     assert!(n > 0, "the parse error surfaces: {plain}");
@@ -125,8 +124,8 @@ fn no_package_context_is_parse_only_and_a_parse_error_is_never_doubled() {
     // stamped (the uri's stamp names its package — opening adopts
     // what the index lane laid down): the checker runs,
     // the merge collapses the re-parsed duplicates onto the parse set
-    let app_uri = "file:///ws/dbl/app/mod.rut";
-    s.index_mod_at(app_uri, "dbl", "", bad);
+    let app_uri = "file:///ws/dbl/app/index.rut";
+    s.index_file_at(app_uri, bad, Some("dbl"), "index.rut");
     let merged = s.analyze(app_uri, bad);
     assert_eq!(
         merged["diags"].as_array().unwrap().len(),
@@ -142,12 +141,17 @@ fn check_enabled_doc_maps_lir_diags_to_ranges() {
     // the statement's terminator), and the missing-field flag sits at
     // the literal's line
     let mut s = S::boot();
-    let dep = "pub struct Task {\n    pub id: u32;\n}\n";
-    s.index_mod_at("file:///ws/rng/kit/mod.rut", "kit", "", dep);
-    let uri = "file:///ws/rng/app/mod.rut";
+    let dep = "export struct Task {\n    public id: u32;\n}\n";
+    s.index_file_at(
+        "file:///ws/rng/kit/index.rut",
+        dep,
+        Some("kit"),
+        "index.rut",
+    );
+    let uri = "file:///ws/rng/app/index.rut";
     let doc =
-        "use kit::{ Task };\nfn main() -> nil {\n    let checked: str = \" \";\n    checked = true;\n}\n";
-    s.index_mod_at(uri, "app", "", doc);
+        "import { Task } from \"kit\";\nfunction main() -> nil {\n    let checked: str = \" \";\n    checked = true;\n}\n";
+    s.index_file_at(uri, doc, Some("app"), "index.rut");
     let a = s.analyze(uri, doc);
     let diags = a["diags"].as_array().unwrap();
     let mismatch = diags
@@ -171,11 +175,16 @@ fn check_enabled_doc_maps_lir_diags_to_ranges() {
     );
 
     // half two: the missing record field flags at the literal
-    let dep = "pub struct Task {\n    pub id: u32;\n    pub title: str;\n}\n";
-    s.index_mod_at("file:///ws/rng/taskkit/mod.rut", "taskkit", "", dep);
-    let doc = "use taskkit::{ Task };\nfn main() -> nil {\n    let t = Task { title: \"x\" };\n}\n";
-    let uri = "file:///ws/rng/app2/mod.rut";
-    s.index_mod_at(uri, "app2", "", doc);
+    let dep = "export struct Task {\n    public id: u32;\n    public title: str;\n}\n";
+    s.index_file_at(
+        "file:///ws/rng/taskkit/index.rut",
+        dep,
+        Some("taskkit"),
+        "index.rut",
+    );
+    let doc = "import { Task } from \"taskkit\";\nfunction main() -> nil {\n    let t = Task { title: \"x\" };\n}\n";
+    let uri = "file:///ws/rng/app2/index.rut";
+    s.index_file_at(uri, doc, Some("app2"), "index.rut");
     let a = s.analyze(uri, doc);
     let missing = a["diags"]
         .as_array()
@@ -200,21 +209,21 @@ fn unattributable_spans_skip() {
     // refusal — it must not light up anywhere: the merge degrades to
     // the parse set (clean here), never a misplaced squiggle
     let mut s = S::boot();
-    s.index_mod_at(
-        "file:///ws/cyc/aa/mod.rut",
-        "aa",
-        "",
-        "use bb::{ B };\npub struct A {\n    pub x: i32;\n}\n",
+    s.index_file_at(
+        "file:///ws/cyc/app/src/a.rut",
+        "import { B } from \"@/b\";\nexport struct A {\n    public x: i32;\n    public b: ?B;\n}\n",
+        Some("app"),
+        "a.rut",
     );
-    s.index_mod_at(
-        "file:///ws/cyc/bb/mod.rut",
-        "bb",
-        "",
-        "use aa::{ A };\npub struct B {\n    pub y: i32;\n}\n",
+    s.index_file_at(
+        "file:///ws/cyc/app/src/b.rut",
+        "import { A } from \"@/a\";\nexport struct B {\n    public y: i32;\n    public a: ?A;\n}\n",
+        Some("app"),
+        "b.rut",
     );
-    let uri = "file:///ws/cyc/app/mod.rut";
-    let doc = "use aa::{ A };\nfn main() -> nil {\n    let a = A { x: 1 };\n    let _x = a.x;\n}\n";
-    s.index_mod_at(uri, "app", "", doc);
+    let uri = "file:///ws/cyc/app/src/index.rut";
+    let doc = "import { A } from \"@/a\";\nimport { B } from \"@/b\";\nfunction main() -> nil {\n    let a = A { x: 1, b: nil };\n    let _x = a.x;\n}\n";
+    s.index_file_at(uri, doc, Some("app"), "index.rut");
     let a = s.analyze(uri, doc);
     assert!(
         a["diags"].as_array().unwrap().is_empty(),
@@ -228,9 +237,9 @@ fn a_package_name_that_is_not_a_package_name_composes_nothing() {
     // a malformed package stamp never reaches the builder door: its own
     // doc stays parse-only (the check lane's guard answers empty)
     let mut s = S::boot();
-    let bad_uri = "file:///ws/bad/mod.rut";
-    let bad = "fn main() -> nil {\n    let checked: str = \" \";\n    checked = true;\n}\n";
-    s.index_mod_at(bad_uri, "not-a-pkg", "", bad);
+    let bad_uri = "file:///ws/bad/index.rut";
+    let bad = "function main() -> nil {\n    let checked: str = \" \";\n    checked = true;\n}\n";
+    s.index_file_at(bad_uri, bad, Some("not-a-pkg"), "index.rut");
     let a = s.analyze(bad_uri, bad);
     assert!(
         a["diags"].as_array().unwrap().is_empty(),
@@ -239,9 +248,9 @@ fn a_package_name_that_is_not_a_package_name_composes_nothing() {
 
     // and a malformed group beside a legal package is skipped by the
     // world assembly: the legal package still checks
-    let app_uri = "file:///ws/guarded/app/mod.rut";
-    let doc = "fn main() -> nil {\n    let checked: str = \" \";\n    checked = true;\n}\n";
-    s.index_mod_at(app_uri, "app", "", doc);
+    let app_uri = "file:///ws/guarded/app/index.rut";
+    let doc = "function main() -> nil {\n    let checked: str = \" \";\n    checked = true;\n}\n";
+    s.index_file_at(app_uri, doc, Some("app"), "index.rut");
     let a = s.analyze(app_uri, doc);
     assert!(
         diag_rows(&a)
@@ -257,13 +266,15 @@ fn a_star_on_a_use_line_is_one_parse_diag() {
     // the star is the leaf or a brace-list member
     let mut s = S::boot();
     let uri = "file:///t/star.rut";
-    for src in ["use json::*;\n", "use json::{ parse, * };\n"] {
+    for src in [
+        "import * from \"json\";\n",
+        "import { parse, * } from \"json\";\n",
+    ] {
         let a = s.analyze(uri, src);
         assert_eq!(
             diag_rows(&a),
             vec![(
-                "there is no `*` in a `use` — a `use` names its leaves (`use pkg::{ A, B }`)"
-                    .to_string(),
+                "a `*` names a namespace — `import * as name from \"…\"`".to_string(),
                 0
             )],
             "{src:?}: {a}"
@@ -281,23 +292,26 @@ fn a_use_inside_a_body_is_one_parse_diag() {
     let uri = "file:///t/nested-use.rut";
     let a = s.analyze(
         uri,
-        "use json::{ parse };\n\nfn f() {\n    use json::{ parse };\n    let x = 1;\n}\n",
+        "import { parse } from \"json\";\n\nfunction f() {\n    import { parse } from \"json\";\n    let x = 1;\n}\n",
     );
     assert_eq!(
         diag_rows(&a),
         vec![(
-            "`use` is a top-level declaration — imports and re-exports live at the top of a file, not inside a body"
+            "`import` is a top-level declaration — imports and re-exports live at the top of a file, not inside a body"
                 .to_string(),
             3
         )],
         "{a}"
     );
     // the `pub` form — the re-export head
-    let b = s.analyze(uri, "fn f() {\n    pub use json::{ parse };\n}\n");
+    let b = s.analyze(
+        uri,
+        "function f() {\n    export { parse } from \"json\";\n}\n",
+    );
     assert_eq!(
         diag_rows(&b),
         vec![(
-            "`pub` marks a top-level declaration — exports and re-exports live at the top of a file, not inside a body"
+            "`export` marks a top-level declaration — exports and re-exports live at the top of a file, not inside a body"
                 .to_string(),
             1
         )],

@@ -1,0 +1,7 @@
+// myhost/src/index.rut — the tree's root: one flat row (the
+// registration string stays `myhost::legacy_ping`) and the `mod net;`
+// edge whose children mount from `net/index.rut` beside this file.
+
+export * as net from "./net";
+
+export host function legacy_ping() -> bool;

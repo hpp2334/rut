@@ -38,7 +38,7 @@ fn world() -> Vec<Pkg> {
 /// The case chain — the fixed program: the walked ink pkg, `test`
 /// (the logger use appended so the original spans stay put) its root.
 fn program(src: &str) -> rut_driver::Bundle {
-    let combined = format!("{src}\nuse ink::{{Logger}};\n");
+    let combined = format!("{src}\nimport {{Logger}} from \"ink\";\n");
     world()
         .into_iter()
         .fold(rut_driver::Bundle::builder(), |b, p| b.pkg(p))
@@ -121,7 +121,7 @@ fn run_lines(src: &str) -> Vec<String> {
 fn const_reassign_is_refused() {
     let diags = diags_of(
         r#"
-offer fn main() -> nil {
+offer function main() -> nil {
     const x = 1;
     x = 2;
 }
@@ -140,7 +140,7 @@ fn const_compound_reassign_is_refused() {
     // `+=` reassigns the binding exactly as `=` does
     let diags = diags_of(
         r#"
-offer fn main() -> nil {
+offer function main() -> nil {
     const total = 0;
     total += 1;
 }
@@ -161,8 +161,8 @@ fn const_field_write_runs() {
     // `t.done = true` is not the binding's own reassignment — allowed
     let lines = run_lines(
         r#"
-struct Task { pub done: bool }
-offer fn main() -> nil {
+struct Task { public done: bool }
+offer function main() -> nil {
     const t = Task { done: false };
     t.done = true;
     Logger::new("law").info(f"done={t.done}");
@@ -177,7 +177,7 @@ fn const_index_write_runs() {
     // a Vec's element store rides the binding's handle — not a reassign
     let lines = run_lines(
         r#"
-offer fn main() -> nil {
+offer function main() -> nil {
     const xs = [1, 2, 3];
     xs[1] = 20;
     Logger::new("law").info(f"{xs[1]}");
@@ -192,7 +192,7 @@ fn plain_let_reassign_stays_legal() {
     // mutability is the DEFAULT — the retired `let mut` spell is gone
     let lines = run_lines(
         r#"
-offer fn main() -> nil {
+offer function main() -> nil {
     let x = 1;
     x = 2;
     x += 40;
@@ -211,8 +211,8 @@ fn for_of_const_field_write_runs() {
     // const element view is author-legal (shallow)
     let lines = run_lines(
         r#"
-struct Task { pub done: bool }
-offer fn main() -> nil {
+struct Task { public done: bool }
+offer function main() -> nil {
     const tasks = [Task { done: false }, Task { done: true }];
     for (const t of tasks) {
         t.done = !t.done;
@@ -234,8 +234,8 @@ fn for_of_const_whole_var_reassign_is_refused() {
     // element view refuses it through the shared direct lane
     let diags = diags_of(
         r#"
-struct Task { pub done: bool }
-offer fn main() -> nil {
+struct Task { public done: bool }
+offer function main() -> nil {
     let tasks = [Task { done: false }];
     for (const t of tasks) {
         t = Task { done: true };
@@ -257,8 +257,8 @@ fn for_of_plain_let_writes_stay_legal() {
     // var reassignment, both legal under the default
     let lines = run_lines(
         r#"
-struct Task { pub done: bool }
-offer fn main() -> nil {
+struct Task { public done: bool }
+offer function main() -> nil {
     let tasks = [Task { done: false }];
     for (let t of tasks) {
         t.done = true;
@@ -282,7 +282,7 @@ fn for_c_const_header_is_refused() {
     // the dedicated diag
     let diags = diags_of(
         r#"
-offer fn main() -> nil {
+offer function main() -> nil {
     for (const i = 0; i < 3; i += 1) {
         Logger::new("law").info(f"{i}");
     }
@@ -301,7 +301,7 @@ fn for_c_plain_header_runs_end_to_end() {
     // is not user reassignment and never gates
     let lines = run_lines(
         r#"
-offer fn main() -> nil {
+offer function main() -> nil {
     let total = 0;
     for (let i = 0; i < 4; i += 1) {
         total += i;
@@ -318,7 +318,7 @@ fn for_c_body_assignment_stays_legal() {
     // the BODY assigning the induction var is legal too (mutable default)
     let lines = run_lines(
         r#"
-offer fn main() -> nil {
+offer function main() -> nil {
     let n = 3;
     let total = 0;
     for (let i = 0; n > 0; i) {
@@ -341,9 +341,9 @@ fn closure_capture_of_const_reassign_is_refused() {
     // reassigns the binding — the shared compiler lane refuses it
     let diags = diags_of(
         r#"
-offer fn main() -> nil {
+offer function main() -> nil {
     const base = 10;
-    let bump = fn () -> i32 {
+    let bump = function () -> i32 {
         base = base + 1;
         return base;
     };
@@ -366,10 +366,10 @@ fn closure_capture_of_const_write_through_stays_legal() {
     // cell (the capture law is untouched)
     let lines = run_lines(
         r#"
-struct Task { pub done: bool }
-offer fn main() -> nil {
+struct Task { public done: bool }
+offer function main() -> nil {
     const t = Task { done: false };
-    let flip = fn () -> bool {
+    let flip = function () -> bool {
         t.done = true;
         return t.done;
     };
@@ -387,10 +387,10 @@ offer fn main() -> nil {
 fn async_for_of_const_var_runs() {
     let (mut vm, sink) = async_setup(
         r#"
-use ink::{ create_logger, logger_log };
-use futures::launch_future;
+import { create_logger, logger_log } from "ink";
+import { launch_future } from "futures";
 
-async fn flip_all(log: opaque, flags: [bool]) -> nil {
+async function flip_all(log: opaque, flags: [bool]) -> nil {
     let flipped = 0;
     for (const v of flags) {
         if (v) { flipped += 1; }
@@ -398,7 +398,7 @@ async fn flip_all(log: opaque, flags: [bool]) -> nil {
     logger_log(log, 2, f"flipped={flipped}");
 }
 
-offer fn main() -> nil {
+offer function main() -> nil {
     let log = create_logger("t");
     launch_future(flip_all(log, [false, true]));
 }
@@ -413,16 +413,16 @@ offer fn main() -> nil {
 fn async_for_of_const_reassign_diagnoses() {
     let diags = async_diags_of(
         r#"
-use ink::{ create_logger, logger_log };
-use futures::launch_future;
+import { create_logger, logger_log } from "ink";
+import { launch_future } from "futures";
 
-async fn break_all(log: opaque, flags: [bool]) -> nil {
+async function break_all(log: opaque, flags: [bool]) -> nil {
     for (const v of flags) {
         v = true;
     }
 }
 
-offer fn main() -> nil {
+offer function main() -> nil {
     let log = create_logger("t");
     launch_future(break_all(log, [false, true]));
 }
@@ -440,17 +440,17 @@ offer fn main() -> nil {
 fn async_for_of_plain_let_write_stays_legal() {
     let (mut vm, sink) = async_setup(
         r#"
-use ink::{ create_logger, logger_log };
-use futures::launch_future;
+import { create_logger, logger_log } from "ink";
+import { launch_future } from "futures";
 
-async fn flip_all(log: opaque, flags: [bool]) -> nil {
+async function flip_all(log: opaque, flags: [bool]) -> nil {
     for (let v of flags) {
         v = !v;
     }
     logger_log(log, 2, "flipped");
 }
 
-offer fn main() -> nil {
+offer function main() -> nil {
     let log = create_logger("t");
     launch_future(flip_all(log, [false, true]));
 }
@@ -469,8 +469,8 @@ fn read_only_loops_stay_legal() {
     // (the `while`-style shape: the condition carries the progress)
     let lines = run_lines(
         r#"
-struct Task { pub done: bool }
-offer fn main() -> nil {
+struct Task { public done: bool }
+offer function main() -> nil {
     let tasks = [Task { done: false }, Task { done: true }];
     let trues = 0;
     for (let t of tasks) {
@@ -492,7 +492,7 @@ offer fn main() -> nil {
     assert_eq!(lines, vec!["trues=1"]);
 }
 
-const INK_SRC: &str = include_str!("../../../rut/ink/src/mod.rut");
+const INK_SRC: &str = include_str!("../../../rut/ink/src/index.rut");
 
 fn async_pkgs(src: &str) -> Vec<Pkg> {
     let ink = Pkg::builder("ink", INK_SRC).build();

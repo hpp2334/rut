@@ -6,7 +6,7 @@ every other page assumes them.
 
 ## The sharing regime
 
-- **Primitives and `fn` values copy** (immediate slots): `u8..u64`,
+- **Primitives and `function` values copy** (immediate slots): `u8..u64`,
   `i8..i64`, `f32`/`f64`, `bool`, and closures' function values.
 - **Every cell type shares its cell**: `str`, `bytes`, struct
   records, `[T]` arrays, enums, interface objects, `opaque` boxes, closures'
@@ -16,11 +16,11 @@ every other page assumes them.
   them.
 
 ```rut
-use ink::{ Logger };
+import { Logger } from "ink";
 
-struct Point { pub x: i32; pub y: i32; }
+struct Point { public x: i32; public y: i32; }
 
-offer fn main() {
+offer function main() {
     let log = Logger::new("t");
     let p = Point { x: 1, y: 2 };
     let q = p;              // SHARE: one cell, two names — no copy
@@ -42,7 +42,7 @@ offer fn main() {
   reassignment the same shallow way, never the writes through it (see
   [Const fields — the write gate](structs.md#const-fields--the-write-gate)).
   Parameters are
-  mutable like any `let`: `fn step(p: Point)` writes the caller's
+  mutable like any `let`: `function step(p: Point)` writes the caller's
   point; a callee that promises not to write simply doesn't.
 - A `T` stored into a `?T` slot boxes once — the box **aliases** the
   payload's cell (a share); primitives and `nil` copy the bits. There
@@ -90,21 +90,21 @@ on `p`'s payload — every use of a nullable demands the assert first,
 spelled `p!.x`, `p!.m(..)`, `p![i]`, `for (x of p!)`.
 
 ```rut
-use builtin::{ panic };
+import { panic } from "builtin";
 
 struct Foo {
 
-    pub fn mk() -> Self { return Foo {}; }
-    pub fn x(self) -> i32 { return 42; }
+    public function mk() -> Self { return Foo {}; }
+    public function x(self) -> i32 { return 42; }
 }
 
 
-fn maybe(v: i32) -> ?Foo {
+function maybe(v: i32) -> ?Foo {
     if (v > 0) { return Foo::mk(); }
     return nil;
 }
 
-offer fn main() -> nil {
+offer function main() -> nil {
     let _t: ?Foo = maybe(1);    // T -> ?T boxes — implicit, cannot fail
     let t = _t!;                // ?Foo -> Foo — the assert; traps HERE if nil
     let v = t.x();              // plain receiver — no deref anywhere in sight
@@ -131,7 +131,7 @@ offer fn main() -> nil {
   `[disposal]` member — the cell-death hook
   (see [Rc, dispose, and identity](rc-dispose-identity.md)).
 - Across the host boundary `?T` crosses nil-flattened when its element
-  crosses — an `offer fn -> (?T, err)` is a first-struct host answer.
+  crosses — an `offer function -> (?T, err)` is a first-struct host answer.
 
 ## `==` — identity for cells, content for text
 
@@ -162,9 +162,9 @@ divergent value of any other type is unreachable — build a new one
 instead.
 
 ```rut
-use ink::{ Logger };
+import { Logger } from "ink";
 
-offer fn main() {
+offer function main() {
     let log = Logger::new("t");
     let header = bytes::from([1, 2, 3]);
     let alias = header;                                     // shares: one buffer, two names

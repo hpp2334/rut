@@ -18,15 +18,15 @@ The design background lives in
 value or `nil`:
 
 ```rut
-use ink::{ Logger };
+import { Logger } from "ink";
 
 struct Node {
-    pub value: i32;
-    pub left: ?Node;      // one word — recursive shapes are legal
-    pub right: ?Node;
+    public value: i32;
+    public left: ?Node;      // one word — recursive shapes are legal
+    public right: ?Node;
 }
 
-offer fn main() {
+offer function main() {
     let log = Logger::new("nodes");
     let n = Node { value: 1, left: nil, right: nil };
     log.info(f"left is nil: {n.left == nil}");
@@ -45,9 +45,9 @@ Reads through a nullable spell it: `p!.x`, `p![i]`, `p!.m()`; guard
 first where absence is expected:
 
 ```rut
-use ink::{ Logger };
+import { Logger } from "ink";
 
-offer fn main() {
+offer function main() {
     let log = Logger::new("optional");
     let scores: map<str, i32> = map<str, i32>{ "rut": 41 };
     let n = 0;
@@ -91,7 +91,7 @@ Functions that can fail return a pair. The convention is uniform:
 The simplest err is a `str` message (empty string means success):
 
 ```rut
-fn hex_dec(s: str) -> (bytes, str) {
+function hex_dec(s: str) -> (bytes, str) {
     if (s.len() % 2 != 0) {
         return (bytes::zeroed(0), "hex: odd-length input");
     }
@@ -104,18 +104,18 @@ Nullable halves make both slots explicit — this is the standard
 library's own shape, `(?T, ?E)`:
 
 ```rut
-// json's offer fns — bare types, no bound
-fn decode_json<T>(s: str) -> (?T, ?DecodeJsonError);
-fn encode_json<T>(v: T) -> (?str, ?EncodeJsonError);
+// json's offer functions — bare types, no bound
+function decode_json<T>(s: str) -> (?T, ?DecodeJsonError);
+function encode_json<T>(v: T) -> (?str, ?EncodeJsonError);
 ```
 
 The caller destructures and checks the err half first:
 
 ```rut
-use json::{ decode_json };
-use ink::{ Logger };
+import { decode_json } from "json";
+import { Logger } from "ink";
 
-offer fn main() {
+offer function main() {
     let log = Logger::new("json");
     let (n, e) = decode_json<i64>("42");
     if (e == nil) {
@@ -143,23 +143,23 @@ For errors a caller might want to *branch on*, pair a payloadless enum
 `json` uses:
 
 ```rut
-pub enum DecodeErrorKind { Unexpected, Truncated, InvalidUtf8, WrongType, Depth, Trailing }
+export enum DecodeErrorKind { Unexpected, Truncated, InvalidUtf8, WrongType, Depth, Trailing }
 
-pub struct DecodeJsonError {
-    pub kind: DecodeErrorKind;
-    pub at: i64;        // codepoint offset in the input
-    pub got: str;       // the offending text
-    pub expected: str;  // what the schema asked for here
+export struct DecodeJsonError {
+    public kind: DecodeErrorKind;
+    public at: i64;        // codepoint offset in the input
+    public got: str;       // the offending text
+    public expected: str;  // what the schema asked for here
 }
 ```
 
 The caller picks: branch on `kind`, or just render the fields:
 
 ```rut
-use json::{ decode_json };
-use ink::{ Logger };
+import { decode_json } from "json";
+import { Logger } from "ink";
 
-offer fn main() {
+offer function main() {
     let log = Logger::new("json");
     let (bad, be) = decode_json<i64>("[1,2,3]");
     if (be != nil) {
@@ -181,7 +181,7 @@ next to it, test it.
 ## `panic`: for bugs, not for flow
 
 ```rut
-use builtin::{ panic };
+import { panic } from "builtin";
 
 panic("Rect: negative extents");        // abort with a message
 ```
@@ -195,15 +195,15 @@ There is no built-in `assert`: if a package wants one, it writes the
 two-line helper over `panic` and owns it:
 
 ```rut
-use builtin::{ panic };
+import { panic } from "builtin";
 
-fn assert(c: bool, m: str) { if (!c) { panic(m); } }
+function assert(c: bool, m: str) { if (!c) { panic(m); } }
 
 assert(total == expected, "checksum");  // abort when the condition is false
 ```
 
 A trap's message and a stack trace (opt-in via the gated
-`StackTrace::capture()` — `use builtin::{ StackTrace }`)
+`StackTrace::capture()` — `import { StackTrace } from "builtin"`)
 land in the host's diagnostics — see
 [diagnostics, traces, and symbolication](../reference/diagnostics.md).
 
@@ -215,11 +215,11 @@ handles, heterogeneous boxes — `opaque(v)` seals it and
 never a trap):
 
 ```rut
-use ink::{ Logger };
+import { Logger } from "ink";
 
-struct Point { pub x: i32; pub y: i32 }
+struct Point { public x: i32; public y: i32 }
 
-offer fn main() {
+offer function main() {
     let log = Logger::new("opaque");
     let box1 = opaque(Point { x: 1, y: 2 });
     let p = opaque::downcast<Point>(box1);   // ?Point
@@ -241,10 +241,10 @@ point 1 2
 ## Put it together
 
 ```rut
-use json::{ decode_json, encode_json };
-use ink::{ Logger };
+import { decode_json, encode_json } from "json";
+import { Logger } from "ink";
 
-offer fn main() {
+offer function main() {
     let log = Logger::new("json");
 
     // a successful decode: (value, nil)

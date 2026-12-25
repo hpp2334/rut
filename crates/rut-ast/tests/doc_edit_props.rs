@@ -81,7 +81,7 @@ const FRAGMENTS: &[&str] = &[
     "\n",
     "  \n",
     "let",
-    "fn",
+    "function",
     "{",
     "}",
     "\"",
@@ -109,10 +109,10 @@ const FRAGMENTS: &[&str] = &[
     "\"\n",
     "{\n",
     "\u{feff}",
-    "pub ",
+    "export ",
     "struct ",
-    "impl ",
-    "use builtin::{ };",
+    "implement ",
+    "import {  } from \"builtin\";",
 ];
 
 fn piece<'a>(rng: &mut Rng, text: &'a str) -> &'a str {

@@ -64,7 +64,7 @@ fn well_known_consts_match_the_table() {
         ("#frame", FRAME),
         ("#ckpt", CKPT),
         ("#cell", CELL),
-        ("fn", FN),
+        ("function", FN),
     ];
     for (text, id) in cases {
         let mut i = Interner::new();

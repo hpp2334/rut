@@ -15,31 +15,28 @@
 
 use std::collections::BTreeMap;
 
-use rut_ast::Vis;
 use rut_compiler::ModuleSource;
 use rut_driver::{Bundle, Manifest, Pkg, Session};
 
 #[test]
-fn a_host_dep_collection_problem_surfaces_in_the_graph_diags() {
-    // the host pkg: a clean root row, one stitched-in child no
-    // `mod net;` declares
-    let host = Pkg::builder("myhost", "pub host fn ping() -> bool;\n")
+fn an_unreached_hand_built_child_is_inert() {
+    // a hand-built pkg whose child map carries a file no import names:
+    // under the file-is-the-module law there is no `mod` declaration to
+    // disagree with — the root's own row compiles and the unreached
+    // child simply never joins the graph
+    let host = Pkg::builder("myhost", "export host function ping() -> bool;\n")
         .children(BTreeMap::from([(
-            "net".to_string(),
+            "net/index.rut".to_string(),
             ModuleSource {
-                path: "net".to_string(),
-                vis: Vis::Pub,
-                text: "pub host fn connect(url: str) -> opaque;\n".to_string(),
-                file: "net/mod.rut".to_string(),
+                text: "export host function connect(url: str) -> opaque;\n".to_string(),
+                file: "net/index.rut".to_string(),
             },
         )]))
         .manifest(Manifest::lib("myhost", &[]))
         .build();
-    // the consumer uses a ROOT row: the use-line walk stays green —
-    // only the collection knows the tree disagrees
     let app = Pkg::builder(
         "app",
-        "use myhost::{ ping };\n\noffer fn main() -> bool {\n    return ping();\n}\n",
+        "import { ping } from \"myhost\";\n\noffer function main() -> bool {\n    return ping();\n}\n",
     )
     .manifest(Manifest::lib("app", &["myhost"]))
     .build();
@@ -48,56 +45,9 @@ fn a_host_dep_collection_problem_surfaces_in_the_graph_diags() {
         .build()
         .compile()
         .expect("the compile carries the diags, it does not fail them away");
-    let texts: Vec<&str> = compiled
-        .graph
-        .diags
-        .iter()
-        .map(|d| d.msg.as_str())
-        .collect();
-    assert!(
-        texts.iter().any(|t| {
-            t.contains("`myhost`'s `net/mod.rut` is staged but no `mod net;` declares it")
-        }),
-        "the collection problem must name the stitched child: {texts:?}"
-    );
-    assert!(
-        texts
-            .iter()
-            .any(|t| t.contains("declarations are the graph: spell `mod net;` in mod.rut")),
-        "the problem names the declaring file and the fix: {texts:?}"
-    );
-}
-
-#[test]
-fn a_coherent_host_dep_stays_quiet() {
-    // the same shape with the declaration present: no problem is
-    // invented — the consult names disagreements, never mounts
-    let host = Pkg::builder("myhost", "pub mod net;\npub host fn ping() -> bool;\n")
-        .children(BTreeMap::from([(
-            "net".to_string(),
-            ModuleSource {
-                path: "net".to_string(),
-                vis: Vis::Pub,
-                text: "pub host fn connect(url: str) -> opaque;\n".to_string(),
-                file: "net/mod.rut".to_string(),
-            },
-        )]))
-        .manifest(Manifest::lib("myhost", &[]))
-        .build();
-    let app = Pkg::builder(
-        "app",
-        "use myhost::{ ping };\n\noffer fn main() -> bool {\n    return ping();\n}\n",
-    )
-    .manifest(Manifest::lib("app", &["myhost"]))
-    .build();
-    let compiled = Session::builder()
-        .bundle(Bundle::builder().pkg(host).pkg(app).root("app").build())
-        .build()
-        .compile()
-        .expect("compiles");
     assert!(
         compiled.graph.diags.is_empty(),
-        "a coherent tree collects no problems: {:?}",
+        "{:?}",
         compiled.graph.diags
     );
 }

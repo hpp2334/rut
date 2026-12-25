@@ -59,7 +59,7 @@ fn run_main_trap(src: &str) -> rut_vm::Trap {
 #[test]
 fn push_pop_len_grows() {
     let src = "\
-offer fn main() -> i32 {
+offer function main() -> i32 {
     let a: [i32] = [1, 2];
     a.push(3);
     let before = a.len();
@@ -75,7 +75,7 @@ offer fn main() -> i32 {
 #[test]
 fn push_grows_past_capacity() {
     let src = "\
-offer fn main() -> i32 {
+offer function main() -> i32 {
     let a: [i32] = [];
     for (let i = 0; i < 1000; i += 1) {
         a.push(i);
@@ -93,7 +93,7 @@ offer fn main() -> i32 {
 #[test]
 fn pop_empty_traps() {
     let src = "\
-offer fn main() -> i32 {
+offer function main() -> i32 {
     let a: [i32] = [];
     return a.pop();
 }
@@ -106,7 +106,7 @@ offer fn main() -> i32 {
 #[test]
 fn slice_push_pop_grow_the_slice_only() {
     let src = "\
-offer fn main() -> i32 {
+offer function main() -> i32 {
     let a: [i32] = [1, 2, 3];
     let w = a.slice(0, 2);
     w.push(9);
@@ -125,7 +125,7 @@ offer fn main() -> i32 {
 #[test]
 fn parent_growth_leaves_the_slice_alone() {
     let src = "\
-offer fn main() -> i32 {
+offer function main() -> i32 {
     let a: [i32] = [1, 2];
     let w = a.slice(0, 2);
     a.push(9);
@@ -143,7 +143,7 @@ offer fn main() -> i32 {
 #[test]
 fn for_snapshots_length() {
     let src = "\
-offer fn main() -> i32 {
+offer function main() -> i32 {
     let a: [i32] = [1, 2];
     let n = 0;
     let sum = 0;
@@ -164,11 +164,11 @@ offer fn main() -> i32 {
 #[test]
 fn generic_push_pop() {
     let src = "\
-fn grow<T>(xs: [T], v: T) -> i32 {
+function grow<T>(xs: [T], v: T) -> i32 {
     xs.push(v);
     return xs.len();
 }
-offer fn main() -> i32 {
+offer function main() -> i32 {
     let a: [i32] = [1, 2];
     let n = grow<i32>(a, 3);
     let b: [str] = [\"x\"];
@@ -188,7 +188,7 @@ offer fn main() -> i32 {
 /// keeps the pushed value alive after the local rebinds, `pop` transfers
 /// it out, and each value disposes exactly once at the frame end.
 fn run_logged(src: &str) -> (rut_vm::interp::Vm, Vec<String>) {
-    let combined = format!("{src}\nuse ink::{{Logger}};\n");
+    let combined = format!("{src}\nimport {{Logger}} from \"ink\";\n");
     let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
     let ink = rut_native::dir_pkgs(&root.join("rut/ink")).expect("mount ink (+rt)");
     let world: Vec<rut_driver::Pkg> = ink
@@ -259,14 +259,14 @@ fn run_logged(src: &str) -> (rut_vm::interp::Vm, Vec<String>) {
 #[test]
 fn ref_retain_and_transfer() {
     let src = r#"
-use builtin::{ DisposalContext };
+import { DisposalContext } from "builtin";
 struct A {
     n: i32 = 0;
-    [disposal] fn release(self, cx: DisposalContext) {
+    [disposal] function release(self, cx: DisposalContext) {
         Logger::new("t").info(f"gone {self.n}");
     }
 }
-offer fn main() -> i32 {
+offer function main() -> i32 {
     let a: [A] = [];
     let x = A { n: 1 };
     a.push(x);
@@ -294,7 +294,7 @@ offer fn main() -> i32 {
 #[test]
 fn opt_prim_round_trip() {
     let src = "\
-offer fn main() -> i32 {
+offer function main() -> i32 {
     let a: [?i64] = [];
     a.push(5);
     a.push(nil);
@@ -320,7 +320,7 @@ fn bytes_from_array_copies_live_length() {
     // bytes::from is a share of the live window (the array's first write
     // copies, leaving the bytes unchanged).
     let src = "\
-offer fn main() -> i32 {
+offer function main() -> i32 {
     let a: [u8] = [];
     for (let i = 0; i < 10; i += 1) {
         a.push(i as u8);
@@ -338,7 +338,7 @@ offer fn main() -> i32 {
 #[test]
 fn push_wrong_arity_and_type_diagnose() {
     let arity = "\
-offer fn main() -> i32 {
+offer function main() -> i32 {
     let a: [i32] = [];
     a.push();
     return 0;
@@ -354,7 +354,7 @@ offer fn main() -> i32 {
     );
 
     let ty = "\
-offer fn main() -> i32 {
+offer function main() -> i32 {
     let a: [i32] = [];
     a.push(\"x\");
     return 0;
@@ -373,7 +373,7 @@ offer fn main() -> i32 {
 #[test]
 fn str_bytes_reject_push() {
     let str_src = "\
-offer fn main() -> i32 {
+offer function main() -> i32 {
     \"x\".push(1);
     return 0;
 }
@@ -388,7 +388,7 @@ offer fn main() -> i32 {
     );
 
     let bytes_src = "\
-offer fn main() -> i32 {
+offer function main() -> i32 {
     let b = bytes::from([1u8]);
     b.push(1);
     return 0;

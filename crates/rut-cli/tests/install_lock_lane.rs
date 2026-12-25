@@ -131,7 +131,7 @@ fn leaf_zip(tag: &str, name: &str, body: &str) -> Vec<u8> {
     let root = scratch(tag);
     let dir = root.join(name);
     write(&dir, "rut.jsonc", &manifest(name, ""));
-    write(&dir, "src/mod.rut", body);
+    write(&dir, "src/index.rut", body);
     let fs = rut_native::Disk::new();
     let depot = rut_native::MemDepot::new();
     rut_driver::Packer::builder(&fs, &depot)
@@ -158,7 +158,7 @@ fn a_second_install_waits_for_the_holder_then_proceeds() {
     let bytes = leaf_zip(
         "holder leaf",
         "util",
-        "pub fn twice(v: i64) -> i64 {\n    return v * 2;\n}\n",
+        "export function twice(v: i64) -> i64 {\n    return v * 2;\n}\n",
     );
     let mut payloads = BTreeMap::new();
     payloads.insert("util.zip".to_string(), bytes.clone());
@@ -174,8 +174,8 @@ fn a_second_install_waits_for_the_holder_then_proceeds() {
     );
     write(
         &app,
-        "src/mod.rut",
-        "use util::{twice};\n\noffer fn main() {\n    let x = twice(21);\n}\n",
+        "src/index.rut",
+        "import { twice } from \"util\";\n\noffer function main() {\n    let x = twice(21);\n}\n",
     );
     let home = root.join("home");
 

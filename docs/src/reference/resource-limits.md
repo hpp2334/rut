@@ -39,7 +39,7 @@ refunded (the accounting overcounts rather than undercounts).
 - Fuel is the **deterministic** budget: the same program with the same
   fuel dies at the same op, every run — reproducible reports and hang
   proofs in tests.
-- **Native fns run outside fuel.** A hanging native is a host bug: keep
+- **Native functions run outside fuel.** A hanging native is a host bug: keep
   native bodies non-blocking, or push blocking work to a thread through
   the host-futures lane ([the host futures bridge](host-futures.md)).
 

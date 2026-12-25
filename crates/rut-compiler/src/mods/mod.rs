@@ -1,129 +1,223 @@
-//! File modules — the `mod` resolution. Declarations are the graph: a
-//! package's module set is the file tree its `mod` declarations name
-//! (`NAME/mod.rut` — or the single-file `NAME.rut` — beside the
-//! declaring file), never a directory listing. This module is the
-//! PURE half of that law; its public face is [`ModuleEdges`]:
+//! Specifier modules — the file-is-the-module resolution. A package's
+//! module set is the files its import edges REACH from `src/index.rut`
+//! (nothing declares a module), and every cross-file name rides one
+//! `from "<specifier>"`. This module is the PURE half of that law; its
+//! public face is [`ModuleEdges`]:
 //!
-//! - [`ModuleEdges::resolve`] — the resolver: depth-first in
-//!   declaration order from a file's own `mod` declarations, every edge
-//!   resolved through a caller-supplied child lookup, cycle-guarded by
-//!   the canonical identity of each staged file (the dep walk's law
-//!   mirrored: the visiting chain is the cycle guard, first row wins
-//!   on a repeated path). `visit` sees each outcome and answers whether
-//!   to keep walking — the editor's dep walk rides the same core with
-//!   its budget lanes.
-//! - [`ModuleEdges::children`] — the compile's recording door over the
-//!   core: parses the root and collects the [`ModuleSource`] rows, and
-//!   turns a lookup miss into a recorded [`MidMiss`] row (the walk's
-//!   ledger carries it; the doors — the CLI's run/pack, the editor —
-//!   apply the policy; only a cycle stays the loud error).
-//!   The walk's FS lane and the source-zip staging (one crate
-//!   up, the driver's) stage through it. One flavor: every package is
-//!   source. Each child has TWO spellings: the directory form
-//!   (`NAME/mod.rut`) first, else the single-file form (`NAME.rut`
-//!   beside the declaring file); both present is the recorded
-//!   ambiguity row.
-//! - `check_modules` — the compile lane's module check: every loaded
-//!   file parses to its own `ItemKind::Module` root (children are
-//!   NEVER spliced into the parent's AST), and the declared/staged
-//!   `mod` edges are checked against each other — the plumbing the
-//!   graph's compile gates on.
+//! - [`ModuleEdges::key_of`] — THE record → key law: the only function
+//!   that maps a record to a module key (`index.rut` → `""`,
+//!   `a/b.rut` → `"a/b"`, `a/b/index.rut` → `"a/b"`).
+//! - [`ModuleEdges::resolve`] / [`ModuleEdges::probes`] — the stem an
+//!   own-package specifier names from a file, and the two records it
+//!   probes (`{stem}.rut` first, `{stem}/index.rut` second; both
+//!   present is the loud ambiguity).
+//! - [`ModuleEdges::resolve_graph`] — the pure reachability walk the
+//!   editor's dep walk rides: depth-first from the root file's own
+//!   edges, every edge resolved through a caller-supplied
+//!   lookup, each file visited once (the visited set answers a
+//!   diamond). A private-import back edge reports G7 to the visitor —
+//!   the loader refuses, the editor hints; a RE-export cycle is still
+//!   the error it is today, refused by the compile.
+//! - [`ModuleEdges::stage_children`] — the compile's recording door
+//!   over the walk: parses the root and stages every reached file's
+//!   [`ModuleSource`] row, turning a lookup miss into a recorded
+//!   [`MidMiss`] row (the doors apply the policy; only a file import
+//!   cycle and a failing read are an Err).
 //!
 //! No fs, no net, no `Path` — the crate purity law. The FS probes
 //! live in the pack flow's walk; the source-zip reads in the driver's
 //! staging lane, one crate up.
 
-mod collect;
 mod edges;
 
 use std::collections::BTreeMap;
 
-use rut_ast::Vis;
 use rut_ir::Interner;
 
-/// One module file of a package: the root (`path: ""`) or a `mod`
-/// child (its mod path).
+/// One module file of a package: its text and its record — the file's
+/// path relative to the package's `src/` shell (`index.rut`,
+/// `a/b.rut`, `a/b/index.rut`). The record IS the module's identity:
+/// its key is [`ModuleEdges::key_of`] of it.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ModuleSource {
-    /// mod path relative to the pkg root — bare `[a-zA-Z0-9_]+`
-    /// segments joined with `/`; the root row spells `""`
-    pub path: String,
-    /// the declaring edge's visibility (`mod` vs `pub mod`) — carried
-    /// faithfully; the crossing gate itself is phase 3
-    pub vis: Vis,
     /// the file's text
     pub text: String,
-    /// the file's ROOT-RELATIVE path — the record the lane lays down
-    /// where it stages the file: the file lane from the found file's
-    /// path relative to the root file's directory (`imp.rut`,
-    /// `m/a/b.rut`, `imp/mod.rut`), the zip
-    /// lane by stripping the source prefix; the source-zip/in-memory
-    /// lanes keep the directory form (`<path>/mod.rut`). The display
-    /// law ([`crate::ModuleTree::display_path`]) answers it verbatim.
+    /// the record — root-relative under `src/`
     pub file: String,
 }
 
 impl ModuleSource {
     /// The root row — the one constructor spelling the root's
-    /// conventions: `path: ""`, the declaring edge `Vis::Self_`, the
-    /// record `mod.rut`.
+    /// conventions: the record `index.rut`.
     pub fn root(text: String) -> ModuleSource {
         ModuleSource {
-            path: String::new(),
-            vis: Vis::Self_,
             text,
-            file: "mod.rut".to_string(),
+            file: "index.rut".to_string(),
         }
     }
 }
 
-/// The pure resolver: child-path probes, the depth-first resolving
-/// walk, and the compile's recording door over it.
-pub struct ModuleEdges;
+/// What the FS/archive lane answers for one import specifier's lookup
+/// over the package's rows. The four cases ARE the diagnostics: found
+/// (with the file's canonical identity for the visited set and its
+/// record — `{stem}.rut` or `{stem}/index.rut`), both records present
+/// (the loud ambiguity), a directory without its barrel, and nothing
+/// there at all.
+pub enum SpecLookup {
+    /// a file read; `canon` is its canonical identity (the visited
+    /// set's alias-proof key — a symlinked alias repeats it) and
+    /// `file` the found record
+    Found {
+        text: String,
+        canon: String,
+        file: String,
+    },
+    /// both `{stem}.rut` and `{stem}/index.rut` exist — the spelling
+    /// is ambiguous, named loudly
+    Ambiguous,
+    /// the directory exists but carries no `index.rut`
+    NoIndexRut,
+    /// nothing there under either record
+    Missing,
+}
 
-impl ModuleEdges {
-    /// The directory a `mod NAME;` declaration stages its child in — the
-    /// parent FILE's directory, never a directory named after the parent's
-    /// mod path.
-    pub fn child_dir(parent_file: &str) -> &str {
-        edges::child_dir(parent_file)
-    }
+/// Why an own-package specifier refused to resolve to a row — the
+/// four sentences of the specifier table's fork ([`refusal_msg`] is
+/// the one home of the words).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SpecRefused {
+    /// a bare specifier names a dependency — never a file of this
+    /// package
+    Bare,
+    /// the specifier climbs out of `src/` (a `..` past the root)
+    Escapes,
+    /// both records exist
+    Ambiguous,
+    /// the directory exists without its barrel
+    NoIndexRut,
+    /// nothing there under either record
+    Missing,
+}
 
-    /// The two root-relative spellings a `mod NAME;` in `parent_file`
-    /// probes: the directory form (`<dir>/NAME/<child_file>`) and the
-    /// single-file form (`<dir>/NAME.rut`).
-    pub fn child_probes(parent_file: &str, name: &str, child_file: &str) -> (String, String) {
-        edges::child_probes(parent_file, name, child_file)
-    }
-
-    /// The resolver: depth-first in declaration order from the root
-    /// file's own `mod` declarations, every edge resolved through `read`,
-    /// cycle-guarded by canonical identity, first row wins on a
-    /// repeated path.
-    pub fn resolve(
-        root_edges: Vec<(String, Vis)>,
-        read: &mut dyn FnMut(&str, &str) -> Result<ChildLookup, String>,
-        visit: &mut dyn FnMut(Edge<'_>) -> (Child, bool),
-    ) -> Result<(), String> {
-        edges::resolve_edges(root_edges, read, visit)
-    }
-
-    /// The compile's recording door: parse `root_text`, stage every
-    /// `mod` declaration through `read` — a lookup miss is recorded
-    /// through `miss` and stages childless; only a cycle stays the loud
-    /// error. Answers the staged children keyed by mod path.
-    pub fn children(
-        root_text: &str,
-        root_canon: &str,
-        child_file: &str,
-        names: &mut Interner,
-        read: &mut dyn FnMut(&str, &str) -> Result<ChildLookup, String>,
-        miss: &mut dyn FnMut(MidMiss),
-    ) -> Result<BTreeMap<String, ModuleSource>, String> {
-        edges::collect_children(root_text, root_canon, child_file, names, read, miss)
+/// THE four sentences of the specifier table — the one home the
+/// graph's `Head::Unresolved` and the loader's [`MidMiss`] both ask.
+pub fn refusal_msg(spec: &str, stem: &str, why: SpecRefused) -> String {
+    match why {
+        SpecRefused::Bare => format!(
+            "`{spec}` names a dependency — a bare specifier is a dependency's barrel, never a file"
+        ),
+        SpecRefused::Escapes => {
+            format!("`{spec}` leaves the package's `src/` — a dependency is imported by its name")
+        }
+        SpecRefused::Ambiguous => format!(
+            "both `{stem}.rut` and `{stem}/index.rut` exist; the spelling is ambiguous — keep one"
+        ),
+        SpecRefused::NoIndexRut => format!("`{stem}/` has no `index.rut`"),
+        SpecRefused::Missing => {
+            format!("no `{stem}.rut` or `{stem}/index.rut` resolves `{spec}`")
+        }
     }
 }
 
-pub use edges::{Child, ChildLookup, Edge, MidMiss, Refusal};
+/// One recorded import miss — the row the ledger door receives (the
+/// driver's mid-edit payload, spelled here so the resolver stays
+/// program-free). The walk's ledger stores it; the doors render it.
+pub struct MidMiss {
+    /// the specifier that missed
+    pub spec: String,
+    /// the importing file's record (`src/index.rut` shape)
+    pub declaring: String,
+    /// the expectation, in the refusal's own spelling
+    pub expected: String,
+}
 
-pub(crate) use collect::check_modules;
+/// The pure resolver: specifier probes, the reachability walk, and
+/// the compile's recording door over it.
+pub struct ModuleEdges;
+
+impl ModuleEdges {
+    /// THE record → key law — the only function that maps a record to
+    /// a module key: strip `.rut`, then a trailing `/index`;
+    /// `index.rut` → `""`.
+    pub fn key_of(file: &str) -> String {
+        let stem = file.strip_suffix(".rut").unwrap_or(file);
+        if stem == "index" {
+            return String::new();
+        }
+        stem.strip_suffix("/index").unwrap_or(stem).to_string()
+    }
+
+    /// The directory a relative specifier in `from_file` starts from —
+    /// the importing FILE's directory (its record up to the last `/`).
+    pub fn spec_dir(from_file: &str) -> &str {
+        edges::spec_dir(from_file)
+    }
+
+    /// The normalized stem an own-package specifier names from
+    /// `from_file` — the segment walk the probes spell. `Err` carries
+    /// the refusal: a bare name is a dependency, a `..` past the root
+    /// escapes `src/`.
+    pub fn resolve(from_file: &str, spec: &str) -> Result<String, SpecRefused> {
+        edges::resolve(from_file, spec)
+    }
+
+    /// The two records a stem probes, in node order: the FILE first
+    /// (`{stem}.rut`), the directory's barrel second
+    /// (`{stem}/index.rut`). The empty stem IS the root row — never
+    /// probed; [`ModuleEdges::probe_rows`] answers it as
+    /// `index.rut` alone.
+    pub fn probes(stem: &str) -> (String, String) {
+        edges::probes(stem)
+    }
+
+    /// The records an own-package specifier probes from `from_file`,
+    /// in node order — one entry for the root stem (`@` names
+    /// `index.rut` directly), file-then-barrel otherwise. `Err` is the
+    /// specifier's own refusal (bare, escaping).
+    pub fn probe_rows(from_file: &str, spec: &str) -> Result<Vec<String>, SpecRefused> {
+        edges::probe_rows(from_file, spec)
+    }
+
+    /// One parsed file's own-package edges, source order — the reachability
+    /// walk's seeds (the specifier text beside its kind). THE shared door:
+    /// the loader's staging lane and the editor's dep walk both read it,
+    /// never a per-crate copy.
+    pub fn own_edges(ast: &rut_ast::Ast) -> Vec<SpecEdge> {
+        edges::own_edges_of(ast)
+    }
+
+    /// The pure reachability walk the editor's dep walk rides:
+    /// depth-first from the root file's own edges (`root_specs` — the
+    /// seeds [`ModuleEdges::own_edges`] spells), every edge resolved
+    /// through `read` (the caller probes
+    /// [`ModuleEdges::probe_rows`] and answers [`SpecLookup`]), each
+    /// file visited once — the visited set answers a diamond. `visit`
+    /// sees each outcome and answers the found file's OWN seeds and
+    /// whether to keep walking; a private-import back edge arrives as
+    /// [`SpecEdge::Cycle`] (G7) and the walk carries on — the doors
+    /// apply the policy. The only `Err` is a failing `read`.
+    pub fn resolve_graph(
+        root_specs: Vec<SpecEdge>,
+        read: &mut dyn FnMut(&str, &str) -> Result<SpecLookup, String>,
+        visit: &mut dyn FnMut(SpecEdge) -> (Vec<SpecEdge>, bool),
+    ) -> Result<(), String> {
+        edges::resolve_graph(root_specs, read, visit)
+    }
+
+    /// The compile's recording door over the walk: parse `root_text`,
+    /// stage every file its own-package import edges reach through
+    /// `read` — a lookup miss is recorded through `miss` and stages
+    /// childless; nothing is an `Err` but a failing read. Answers the
+    /// staged rows keyed by record.
+    pub fn stage_children(
+        root_text: &str,
+        root_canon: &str,
+        names: &mut Interner,
+        read: &mut dyn FnMut(&str, &str) -> Result<SpecLookup, String>,
+        miss: &mut dyn FnMut(MidMiss),
+    ) -> Result<BTreeMap<String, ModuleSource>, String> {
+        edges::stage_children(root_text, root_canon, names, read, miss)
+    }
+}
+
+pub use edges::SpecEdge;

@@ -28,7 +28,7 @@ fn let_init(ast: &Ast, body: Handle<BlockNode>) -> ExprRef {
 
 #[test]
 fn let_init_if_is_an_if_expression() {
-    let (doc, body) = fn_body("fn f(c: bool) -> i32 { let x = if (c) { 1 } else { 2 }; x }");
+    let (doc, body) = fn_body("function f(c: bool) -> i32 { let x = if (c) { 1 } else { 2 }; x }");
     let ast = doc.ast();
     let ExprRef::If(ih) = let_init(ast, body) else {
         panic!("expected an if expression");
@@ -55,7 +55,7 @@ fn statement_leading_if_stays_a_statement() {
     // StmtFrame dispatches `if` before the atoms — the atom guard never
     // sees it (the `;`-less tail-if shape is phase 1's law; the `0`
     // after the if is the block's TAIL, not a second statement)
-    let (doc, body) = fn_body("fn f(c: bool) -> i32 { if (c) { 1 } else { 2 } 0 }");
+    let (doc, body) = fn_body("function f(c: bool) -> i32 { if (c) { 1 } else { 2 } 0 }");
     let ast = doc.ast();
     let b = body.get(ast);
     assert_eq!(b.stmts.len(), 1, "the if statement; the 0 is the tail");
@@ -67,7 +67,7 @@ fn statement_leading_if_stays_a_statement() {
 fn statement_if_trailing_semicolon_is_eaten() {
     // the `;` decides: after the statement form it only ever discards
     // (the statement form keeps no value) — it must not strand
-    let (doc, body) = fn_body("fn f(c: bool) -> i32 { if (c) { 1 } else { 2 }; 0 }");
+    let (doc, body) = fn_body("function f(c: bool) -> i32 { if (c) { 1 } else { 2 }; 0 }");
     let ast = doc.ast();
     let b = body.get(ast);
     assert_eq!(b.stmts.len(), 1, "the if statement; no stray `;` statement");
@@ -78,7 +78,7 @@ fn statement_if_trailing_semicolon_is_eaten() {
 #[test]
 fn else_if_chain_in_expr_position() {
     let (doc, body) = fn_body(
-        "fn f(a: bool, b: bool) -> i32 { let x = if (a) { 1 } else if (b) { 2 } else { 3 }; x }",
+        "function f(a: bool, b: bool) -> i32 { let x = if (a) { 1 } else if (b) { 2 } else { 3 }; x }",
     );
     let ast = doc.ast();
     let ExprRef::If(ih) = let_init(ast, body) else {
@@ -98,7 +98,7 @@ fn else_if_chain_in_expr_position() {
 
 #[test]
 fn no_else_if_expression() {
-    let (doc, body) = fn_body("fn f(c: bool) -> i32 { let x = if (c) { 1 }; x }");
+    let (doc, body) = fn_body("function f(c: bool) -> i32 { let x = if (c) { 1 }; x }");
     let ast = doc.ast();
     let ExprRef::If(ih) = let_init(ast, body) else {
         panic!("expected an if expression");
@@ -108,7 +108,7 @@ fn no_else_if_expression() {
 
 #[test]
 fn return_if_expression() {
-    let (doc, body) = fn_body("fn f(c: bool) -> i32 { return if (c) { 1 } else { 2 }; }");
+    let (doc, body) = fn_body("function f(c: bool) -> i32 { return if (c) { 1 } else { 2 }; }");
     let ast = doc.ast();
     let StmtRef::Return(rh) = body.get(ast).stmts[0] else {
         panic!("expected a return, got {:?}", body.get(ast).stmts[0]);
@@ -122,8 +122,9 @@ fn return_if_expression() {
 #[test]
 fn if_expression_in_call_args() {
     // the call is the body's tail; its argument is the atom
-    let (doc, body) =
-        fn_body("fn g(v: i32) -> i32 { v } fn f(c: bool) -> i32 { g(if (c) { 1 } else { 2 }) }");
+    let (doc, body) = fn_body(
+        "function g(v: i32) -> i32 { v } function f(c: bool) -> i32 { g(if (c) { 1 } else { 2 }) }",
+    );
     let ast = doc.ast();
     let tail = body.get(ast).tail.expect("the call is the tail");
     let ExprRef::Call(ch) = tail else {
@@ -136,7 +137,8 @@ fn if_expression_in_call_args() {
 
 #[test]
 fn if_expression_as_binary_operand() {
-    let (doc, body) = fn_body("fn f(c: bool) -> i32 { let x = 1 + if (c) { 2 } else { 3 }; x }");
+    let (doc, body) =
+        fn_body("function f(c: bool) -> i32 { let x = 1 + if (c) { 2 } else { 3 }; x }");
     let ast = doc.ast();
     let ExprRef::Binary(bh) = let_init(ast, body) else {
         panic!("expected a binary expression");
@@ -150,7 +152,7 @@ fn nested_if_expressions() {
     // statement-leading INSIDE the then block — the phase-1 statement
     // shape (its value is the block's tail at compile time)
     let (doc, body) = fn_body(
-        "fn f(a: bool, b: bool) -> i32 { let x = if (a) { if (b) { 1 } else { 2 } } else { 3 }; x }",
+        "function f(a: bool, b: bool) -> i32 { let x = if (a) { if (b) { 1 } else { 2 } } else { 3 }; x }",
     );
     let ast = doc.ast();
     let ExprRef::If(ih) = let_init(ast, body) else {
@@ -166,7 +168,7 @@ fn nested_if_expressions() {
 fn nested_if_atoms_in_expr_positions() {
     // both levels are atoms: the inner if rides the then block's TAIL
     let (doc, body) = fn_body(
-        "fn f(a: bool, b: bool) -> i32 { let x = if (a) { let y = if (b) { 1 } else { 2 }; y } else { 3 }; x }",
+        "function f(a: bool, b: bool) -> i32 { let x = if (a) { let y = if (b) { 1 } else { 2 }; y } else { 3 }; x }",
     );
     let ast = doc.ast();
     let ExprRef::If(ih) = let_init(ast, body) else {
@@ -184,7 +186,7 @@ fn nested_if_atoms_in_expr_positions() {
 fn parens_stay_required() {
     // the guard: `if` without `(` never enters the frame — the spelling
     // diagnoses (the record-literal path is closed to it too: reserved)
-    let (_, diags) = parse("fn f(c: bool) -> i32 { let x = if c { 1 } else { 2 }; x }");
+    let (_, diags) = parse("function f(c: bool) -> i32 { let x = if c { 1 } else { 2 }; x }");
     assert!(!diags.is_empty(), "paren-less `if` must diagnose");
 }
 
@@ -192,7 +194,7 @@ fn parens_stay_required() {
 fn when_guard_shape_untouched() {
     // the when atom beside the new one still parses to a WhenExpr
     let (doc, body) =
-        fn_body("fn f(x: i32) -> i32 { let w = when (x) { 0 -> { 1 }, else -> { 2 } }; w }");
+        fn_body("function f(x: i32) -> i32 { let w = when (x) { 0 -> { 1 }, else -> { 2 } }; w }");
     let ast = doc.ast();
     assert!(matches!(let_init(ast, body), ExprRef::WhenExpr(_)));
 }
@@ -200,7 +202,7 @@ fn when_guard_shape_untouched() {
 #[test]
 fn if_expression_dump_arm() {
     // the print mapping covers the new kind end to end (no panic)
-    let (doc, _) = fn_body("fn f(c: bool) -> i32 { let x = if (c) { 1 } else { 2 }; x }");
+    let (doc, _) = fn_body("function f(c: bool) -> i32 { let x = if (c) { 1 } else { 2 }; x }");
     let text = AstPrinter::text_of(&doc);
     assert!(text.contains("If"), "the if node is in the dump: {text}");
 }

@@ -16,8 +16,8 @@
 //!
 //! Ownership is the legality test ([`legal_target`]): bindings, free
 //! fns, type declarations, module consts, fields, enum members, and impl
-//! methods no interface contract names are renameable. Modules and
-//! `mod` edges (a file rename), interface signatures, impl-method
+//! methods no interface contract names are renameable. Specifiers,
+//! interface signatures, impl-method
 //! names any interface declares, and anything declared in the prelude
 //! or a dependency are refused.
 //!
@@ -26,12 +26,12 @@
 
 use std::collections::HashSet;
 
-use rut_ast::{MethodDeclNode, ModDeclNode, StructNode};
+use rut_ast::{MethodDeclNode, StructNode};
 
 use crate::doc::Span;
 use crate::feature::definition::definition_silent;
 use crate::feature::references::{loc_key, scan, sort_locations, Scan};
-use crate::resolve::cursor::{self, cursor_span};
+use crate::resolve::cursor::{self, cursor_span, Cursor, ImportAt};
 use crate::resolve::def::{Def, DefLocation};
 use crate::resolve::walk;
 use crate::world::ty::TyForm;
@@ -41,11 +41,21 @@ use crate::world::{FileId, Lane, World};
 /// occupies and the declaration's existing spelling as the
 /// placeholder. `None` when the caret names no single declaration
 /// (the name gate lives in [`edits`], because VS Code's
-/// `prepareRename` has no reject channel).
+/// `prepareRename` has no reject channel). A specifier cursor names a
+/// file — never an ident range.
 pub(crate) fn prepare(w: &World, file: FileId, pos: u32) -> Option<(Span, String)> {
     let c = cursor::cursor(w, file, pos);
     if definition_silent(w, file, pos, &c) {
         return None;
+    }
+    if matches!(
+        &c,
+        Cursor::Import {
+            at: ImportAt::Specifier,
+            ..
+        }
+    ) {
+        return None; // the specifier names a file — rename the file instead
     }
     let targets = distinct(walk::resolve(w, file, &c));
     let [target] = targets.as_slice() else {
@@ -151,11 +161,6 @@ fn legal_target(w: &World, query: FileId, target: &Def, name: &str) -> Result<()
         }
         Def::Node { file, node } => (*file, *node),
     };
-    if node.is::<ModDeclNode>() {
-        return Err(format!(
-            "rut: '{name}' names a file — rename the file instead"
-        ));
-    }
     if node.is::<MethodDeclNode>() {
         let ast = w.file(decl_file).doc.ast();
         let in_type_body = ast.parent(node).is_some_and(|p| p.is::<StructNode>());

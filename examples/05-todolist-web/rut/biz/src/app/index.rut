@@ -1,0 +1,148 @@
+// app/ — THE APP (the shell; the views live below). A PRIVATE child of
+// the biz package (the barrel spells `export * as app from "./app";`,
+// the ABI's namespace — nothing outside the package imports its
+// names): the ABI is the offer doors (`main`, `on_click`, `on_input`,
+// `on_timer`), and the shell reads the world and the domain through
+// the `world.`/`domain.` qualified positions.
+
+import { Mutation } from "ui";
+import { Widget } from "ui";
+import { T1Root, t1_mount, t1_render, t1_event } from "ui";
+import { col, row, field, check, text, done, pending, muted, btn, quiet, live } from "ui";
+import { tim_after } from "web";
+import { panic } from "builtin";
+import * as domain from "@/domain";
+import * as world from "@/world";
+
+/// The app container: everything a turn needs, built once at boot and
+/// returned to the host, which re-passes it on every event turn.
+/// The framework's T1Root rides as a FIELD (§7.1) beside THE WORLD (the
+/// handles bundle — no domain container). The draft and the note live
+/// IN the store; no duplicates on the container. THE SUBJECT TABLES
+/// ARE GONE (tur's lesson): a row's event semantics ride the mutation
+/// the view wires onto the widget — nothing to look up, nothing to
+/// stale.
+export struct AppRoot {
+    world: world::World; // the handles + the machine
+    t1: T1Root; // the framework's diff/registry state
+}
+
+// The boot turn: mount the framework on the seeded root (index.html's
+// static contract), paint the first tree, and RETURN the container the
+// host holds for the page's life. The store boots its atoms; the note$
+// atom takes the boot line BEFORE the first paint, so the status line
+// is pixel-identical from turn one (survey §4.5).
+offer function main() -> opaque {
+    let boot: world::World = world::world_boot("booted — type a title, press Add");
+    let root = AppRoot {
+        world: boot,
+        t1: t1_mount("app"),
+    };
+    paint(root);
+    return opaque(root);
+}
+
+// The RE-ENTRY DOORS: one per event struct, NAMED FOR THE DOM EVENT
+// that produced it — the glue owns the listener rows (id -> element +
+// event name), so it knows the struct when it enqueues and derives the
+// `offer function` (`on_click`, `on_input`, `on_keydown`, ...) instead of
+// shipping rut a kind code to re-derive. Every door re-passes the
+// container and answers the ENTRY-ERR shape: (opaque(c), "") on a
+// clean turn, (nil, why) on a soft failure — the container does NOT
+// re-cross on a failed turn; the pump keeps the one it holds. Drift
+// stays on the panic channel, loud.
+
+/// The container guard every door opens with: the host's re-passed
+/// opaque must be THE app container — drift is loud, named as such.
+function take_app(c: opaque) -> AppRoot {
+    let root = opaque::downcast<AppRoot>(c);
+    if (root == nil) {
+        panic("app: the event container is not an AppRoot — host drift");
+    }
+    let r: AppRoot = root!;
+    return r;
+}
+
+/// The DOM-event body shared by every `on_<event>` `offer function`: the
+/// framework resolves the firing listener id to the widget's OWN event
+/// mutation and runs it through the ONE write lane (tur's
+/// onClick/onInput, framework-side). `detail` is the listened input's
+/// current value when the element IS an input, "" otherwise (clicks
+/// carry nothing). The answer is the booking box: opaque(Req) — book
+/// the timer — or opaque(nil), nothing to book.
+function dom_event(r: AppRoot, id: str, detail: str) -> (?opaque, str) {
+    let booked = t1_event(r.t1, id, detail);
+    let req = opaque::downcast<domain::Req>(booked);
+    if (req != nil) {
+        tim_after(req!.latency, req!.tag);
+    }
+    paint(r);
+    return (opaque(r), "");
+}
+
+/// The user clicked a widget (button, check, quiet del).
+offer function on_click(c: opaque, id: str, detail: str) -> (?opaque, str) {
+    let r: AppRoot = take_app(c);
+    return dom_event(r, id, detail);
+}
+
+/// The user typed into the field — the value travels as `value`.
+offer function on_input(c: opaque, id: str, value: str) -> (?opaque, str) {
+    let r: AppRoot = take_app(c);
+    return dom_event(r, id, value);
+}
+
+/// The timer door: the "server" answers the booked request, THROUGH
+/// the machine's answer wrapper (the answer mutation + the status
+/// line's tail, one write lane). The answer's own err leg (a rejected
+/// title, a lost id) is DATA: the status line tells the user, and the
+/// err channel tells the host.
+offer function on_timer(c: opaque, tag: str) -> (?opaque, str) {
+    let r: AppRoot = take_app(c);
+    let ans = r.world.answer_ev.run(tag);
+    if (ans.1 != "") {
+        paint(r);
+        return (nil, ans.1);
+    }
+    paint(r);
+    return (opaque(r), "");
+}
+
+// THE PAINT (§7.2): NO flush line — pull-on-read. The view's first get
+// computes what this turn's writes staled, at most once per write-set;
+// then the tree goes to t1_render, whose keyed diff patches the live
+// page in place — nothing changed = nothing fires. The turn-turn
+// flush the old paint ran is RETIRED (the survey addendum records the
+// reversal); the render itself stays unconditional, once per turn.
+function paint(r: AppRoot) -> nil {
+    let tree = view(r);
+    let root: T1Root = r.t1;
+    t1_render(root, tree);
+}
+
+// THE VIEW — App (§7.2). PURE WIRING: the tree is STATIC COMPOSITION
+// plus REACTIVE PROPS (tur's reads-as-props) — the draft rides the
+// field as a derived, the status line is a derived, the whole list is
+// a derived subtree. The view READS NOTHING and writes nothing
+// (survey §4.2 kept, completed: the pulls moved to the render door);
+// the events ride the widgets' own mutations (on_click/on_input).
+function view(r: AppRoot) -> Widget {
+    let world: world::World = r.world;
+
+    let tree = col().gap(12).pad(16).hook("root");
+
+    let head = row().gap(8).hook("head");
+    head.w(field().placeholder("What needs doing?").value_of(world.draft_view$).on_input(world.draft_ev).hook("new-todo"));
+    head.w(btn("Add").on_click(world.add_ev).hook("add-btn"));
+    tree.w(head);
+
+    // the status line — a derived prop, resolved at the render door:
+    // "N open | M done | K in flight — <note>", byte-identical to
+    // every phase before
+    tree.w(muted("").text_of(world.status_line$).hook("status"));
+
+    // the list — tur's Each, package-sized: the whole card is one
+    // derived subtree
+    tree.w(live(world.list_tree$));
+    return tree;
+}

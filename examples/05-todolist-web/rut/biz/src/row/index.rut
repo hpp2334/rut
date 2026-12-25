@@ -1,0 +1,20 @@
+import { Mutation } from "ui";
+import { Widget } from "ui";
+import { check, row, text, pending, done, quiet } from "ui";
+import * as domain from "@/domain";
+
+export function todo_row(t: domain::Todo, flying: bool, toggle_row: Mutation<i64, opaque>, remove_row: Mutation<i64, opaque>) -> Widget {
+    let row_w = row().gap(8).key(f"row-{t.id}").hook(f"row-{t.id}");
+    row_w.w(check(t.done).on_row(toggle_row, t.id).hook(f"mark-{t.id}"));
+    let lbl = text(t.title);
+    if (flying) {
+        lbl = pending(f"... {t.title}");
+    } else {
+        if (t.done) {
+            lbl = done(t.title);
+        }
+    }
+    row_w.w(lbl.hook(f"lbl-{t.id}"));
+    row_w.w(quiet("del").on_row(remove_row, t.id).hook(f"del-{t.id}"));
+    return row_w;
+}

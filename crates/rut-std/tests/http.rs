@@ -21,13 +21,13 @@ const PKG_DIR: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../rut");
 /// The awaits deliver (the answer lane): send at headers, body as
 /// the drain, stream reads per chunk.
 const SRC: &str = r#"
-use builtin::{ encode_utf8 };
-use http::{ HttpClient, ClientQueryMethod };
-use http::net::{ http_status, http_err, http_read_err };
-use futures::launch_future;
-use ink::{ create_logger, logger_log };
+import { encode_utf8 } from "builtin";
+import { HttpClient, ClientQueryMethod } from "http";
+import { http_status, http_err, http_read_err } from "http";
+import { launch_future } from "futures";
+import { create_logger, logger_log } from "ink";
 
-async fn probe(log: opaque, url: str) -> nil {
+async function probe(log: opaque, url: str) -> nil {
     let client = HttpClient::new();
     let (resp, err) = await client.post(url).body(encode_utf8("hi")).build().send();
     if (err != nil) {
@@ -48,7 +48,7 @@ async fn probe(log: opaque, url: str) -> nil {
     logger_log(log, 2, f"body={b.len()}");
 }
 
-async fn streamed(log: opaque, url: str) -> nil {
+async function streamed(log: opaque, url: str) -> nil {
     let client = HttpClient::new();
     let (resp, err) = await client.get(url).build().send();
     if (err != nil) {
@@ -73,12 +73,12 @@ async fn streamed(log: opaque, url: str) -> nil {
     }
 }
 
-offer fn boot(url: str) -> nil {
+offer function boot(url: str) -> nil {
     let log = create_logger("t");
     launch_future(probe(log, url));
 }
 
-offer fn boot_stream(url: str) -> nil {
+offer function boot_stream(url: str) -> nil {
     let log = create_logger("t");
     launch_future(streamed(log, url));
 }
@@ -294,12 +294,12 @@ fn a_mid_read_death_is_data_never_a_trap() {
 #[test]
 fn the_body_lane_answers_the_short_drain_after_a_mid_read_death() {
     let src = r#"
-use builtin::{ encode_utf8 };
-use http::HttpClient;
-use futures::launch_future;
-use ink::{ create_logger, logger_log };
+import { encode_utf8 } from "builtin";
+import { HttpClient } from "http";
+import { launch_future } from "futures";
+import { create_logger, logger_log } from "ink";
 
-async fn probe(log: opaque, url: str) -> nil {
+async function probe(log: opaque, url: str) -> nil {
     let client = HttpClient::new();
     let (resp, err) = await client.get(url).build().send();
     if (err != nil) {
@@ -312,7 +312,7 @@ async fn probe(log: opaque, url: str) -> nil {
     logger_log(log, 2, f"read-err={resp!.read_error()!}");
 }
 
-offer fn boot(url: str) -> nil {
+offer function boot(url: str) -> nil {
     let log = create_logger("t");
     launch_future(probe(log, url));
 }
@@ -374,12 +374,12 @@ offer fn boot(url: str) -> nil {
 #[test]
 fn the_one_shot_law_degrades_second_takers() {
     let src = r#"
-use builtin::{ encode_utf8 };
-use http::HttpClient;
-use futures::launch_future;
-use ink::{ create_logger, logger_log };
+import { encode_utf8 } from "builtin";
+import { HttpClient } from "http";
+import { launch_future } from "futures";
+import { create_logger, logger_log } from "ink";
 
-async fn probe(log: opaque, url: str) -> nil {
+async function probe(log: opaque, url: str) -> nil {
     let client = HttpClient::new();
     let (resp, err) = await client.get(url).build().send();
     if (err != nil) {
@@ -409,7 +409,7 @@ async fn probe(log: opaque, url: str) -> nil {
 
 // the other order: stream first, then body — the drain degrades to
 // empty
-async fn probe2(log: opaque, url: str) -> nil {
+async function probe2(log: opaque, url: str) -> nil {
     let client = HttpClient::new();
     let (resp, err) = await client.get(url).build().send();
     if (err != nil) {
@@ -429,7 +429,7 @@ async fn probe2(log: opaque, url: str) -> nil {
     logger_log(log, 2, f"late-body={b.len()}");
 }
 
-offer fn boot(url: str) -> nil {
+offer function boot(url: str) -> nil {
     let log = create_logger("t");
     launch_future(probe(log, url));
     launch_future(probe2(log, url));
@@ -499,12 +499,12 @@ offer fn boot(url: str) -> nil {
 #[test]
 fn the_builder_walks_every_verb_and_header() {
     let src = r#"
-use builtin::{ encode_utf8 };
-use http::{ HttpClient, ClientQueryMethod };
-use futures::launch_future;
-use ink::{ create_logger, logger_log };
+import { encode_utf8 } from "builtin";
+import { HttpClient, ClientQueryMethod } from "http";
+import { launch_future } from "futures";
+import { create_logger, logger_log } from "ink";
 
-async fn probe(log: opaque) -> nil {
+async function probe(log: opaque) -> nil {
     let client = HttpClient::new();
     let _ = await client.get("fixture://get").build().send();
     let _ = await client.post("fixture://post").body(encode_utf8("p")).build().send();
@@ -522,7 +522,7 @@ async fn probe(log: opaque) -> nil {
     logger_log(log, 2, "all-sent");
 }
 
-offer fn boot() -> nil {
+offer function boot() -> nil {
     let log = create_logger("t");
     launch_future(probe(log));
 }
@@ -674,11 +674,11 @@ fn a_worker_thread_streams_through_the_reqwest_lane() {
     let url = format!("http://{addr}/stream");
     // reuse the standard boot with the REAL lane bolted on
     let stream_src = r#"
-use http::HttpClient;
-use futures::launch_future;
-use ink::{ create_logger, logger_log };
+import { HttpClient } from "http";
+import { launch_future } from "futures";
+import { create_logger, logger_log } from "ink";
 
-async fn streamed(log: opaque, url: str) -> nil {
+async function streamed(log: opaque, url: str) -> nil {
     let client = HttpClient::new();
     let (resp, err) = await client.get(url).build().send();
     if (err != nil) {
@@ -704,7 +704,7 @@ async fn streamed(log: opaque, url: str) -> nil {
     logger_log(log, 2, f"failed={failed}");
 }
 
-offer fn boot_stream(url: str) -> nil {
+offer function boot_stream(url: str) -> nil {
     let log = create_logger("t");
     launch_future(streamed(log, url));
 }
@@ -810,13 +810,13 @@ fn a_cancelled_stream_read_aborts_the_wire() {
     });
     let url = format!("http://{addr}/abort");
     let src = r#"
-use builtin::{ encode_utf8 };
-use http::net::{ http_send, http_read_err, http_resp_stream };
-use http::stream::{ http_stream_next };
-use futures::{ launch_future, sleep, LaunchedFutureHandle };
-use ink::{ create_logger, logger_log };
+import { encode_utf8 } from "builtin";
+import { http_send, http_read_err, http_resp_stream } from "http";
+import { http_stream_next } from "http";
+import { launch_future, sleep, LaunchedFutureHandle } from "futures";
+import { create_logger, logger_log } from "ink";
 
-async fn probe(log: opaque, url: str) -> nil {
+async function probe(log: opaque, url: str) -> nil {
     let r: opaque = await http_send(opaque(nil), "GET", url, "", encode_utf8(""));
     let s: opaque = http_resp_stream(r);
     let first = await http_stream_next(s);
@@ -847,7 +847,7 @@ async fn probe(log: opaque, url: str) -> nil {
     }
 }
 
-offer fn boot_abort(url: str) -> nil {
+offer function boot_abort(url: str) -> nil {
     let log = create_logger("t");
     launch_future(probe(log, url));
 }

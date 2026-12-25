@@ -1,33 +1,48 @@
 //! The deps' export rows bound into the name world per `(file, leaf)`,
-//! off the use index the graph resolved (`graph/uses.rs` — the ONE
-//! classification of a `use`); the must-bind gate reads the same rows.
-//! The type rows the deps carry place through `Types`.
+//! off the import index the graph resolved (`graph/imports.rs` — the
+//! ONE classification of an import); the must-bind gate reads the same
+//! rows. The type rows the deps carry place through `Types`.
 use crate::session::files::ModuleFileSpan;
 use rut_ir::types::{TyKind, TypeId};
 use rut_ir::{sym, IdentId, Interner};
 
-use crate::filed::InFile;
-use crate::graph::{DepDecl, UseIndex, UseTarget};
+use crate::graph::{DepDecl, ImportIndex, ImportTarget};
 use crate::identity::Spec;
 use crate::module_tree::ModuleId;
 use crate::pkg::build::Build;
 use crate::pkg::scope::PkgScope;
-use crate::pkg::scope::{DepMod, ForeignFn, ForeignGenericFn, Site};
+use crate::pkg::scope::{DepMod, ForeignFn, ForeignGeneric, ForeignGenericFn, Site};
 use crate::pkg::state::{TcResult, Types};
 use crate::session::DepKind;
 
 use super::BoundDep;
 use crate::pkg::scope::gate_msg;
 
-/// The dep-module tree's path walker: segments keyed by the CONSUMER's
+/// The dep-namespace tree's path walker: segments keyed by the CONSUMER's
 /// ids — the row's module path derived once (the forward door below) —
 /// then the member row is laid.
-fn insert(tree: &mut DepMod, path: &[IdentId], lay: impl FnOnce(&mut DepMod)) {
+fn insert(
+    tree: &mut DepMod,
+    path: &[IdentId],
+    rec: Option<Box<str>>,
+    lay: impl FnOnce(&mut DepMod),
+) {
     let mut m = tree;
     for seg in path {
         m = m.children.entry(*seg).or_default();
     }
+    if m.file.is_none() {
+        m.file = rec;
+    }
     lay(m);
+}
+
+/// a dep row's module path → its record (the dep's own ModuleTree,
+/// read off the `BoundDep`'s records map by the row's own path text) —
+/// the S9 refusal's `{file}`
+fn row_record(dep: &LinkedDep, module: &[Box<str>]) -> Option<Box<str>> {
+    let key: Box<str> = module.join("/").into();
+    dep.input.records.get(key.as_ref()).cloned()
 }
 
 /// the forward door for a dep export row's module path: one session
@@ -39,41 +54,37 @@ fn module_ids(names: &Interner, module: &[Box<str>]) -> Option<Vec<IdentId>> {
 }
 
 /// The async-gap message (plan10 phase 3): the exports carry the
-/// real `is_async` now, so a plain `pub async fn` crosses — its start
-/// wrapper rides the row and the importer calls it like any used fn.
-/// What still binds nothing is the GENERIC async fn (the weave refuses
-/// generics, so no row materializes) — the one spelling of the gap.
+/// real `is_async` now, so a plain `export async function` crosses —
+/// its start wrapper rides the row and the importer calls it like any
+/// imported function. What still binds nothing is the GENERIC async
+/// function (the weave refuses generics, so no row materializes) —
+/// the one spelling of the gap.
 fn pub_async_gap(name: &str) -> String {
-    format!("`{name}` is a generic `pub async fn` — generic async fns do not cross packages yet")
+    format!("`{name}` is a generic `export async function` — generic async functions do not cross packages yet")
 }
 
-/// The use-line must-bind message for one unbound leaf — the leaf's
+/// The import-line must-bind message for one unbound leaf — the leaf's
 /// own classification speaks (the graph asked the dependency's tree
-/// once, in `resolve_uses`). `module` is the use's own spelled path
-/// (`path[1..]`, joined at render; empty for a flat leaf).
-fn unbound_use_msg(leaf: &str, head: &str, module: &str, decl: DepDecl) -> String {
+/// once, in `resolve_imports`). `dep` is the edge's specifier text.
+fn unbound_import_msg(leaf: &str, dep: &str, decl: DepDecl) -> String {
     match decl {
-        // the row exists and does not cross: the `pub` fix names itself
+        // the row exists and does not cross: the `export` fix names itself
         DepDecl::Private => {
-            let at = if module.is_empty() {
-                head.to_string()
-            } else {
-                format!("{head}::{module}")
-            };
-            format!("`{leaf}` is not exported by `{at}` — mark it `pub` there")
+            format!("`{leaf}` is not exported by `{dep}` — mark it `export` there")
         }
-        // a `pub async fn` that crossed nowhere is the generic refusal
-        // (the weave refuses generics, so the exports carried no row)
+        // an `export async function` that crossed nowhere is the generic
+        // refusal (the weave refuses generics, so the exports carried no
+        // row)
         DepDecl::AsyncFn => pub_async_gap(leaf),
         // a module `const` is not an export const: it has no export row,
-        // so a `pub use` naming one refuses at the re-exporting use
-        // line — the honest name for the ONE kind that stays refused
+        // so an `export` re-export naming one refuses at the re-exporting
+        // edge — the honest name for the ONE kind that stays refused
         DepDecl::ModuleConst => format!(
             "`{leaf}` is a module const — a module const does not cross packages; \
              it binds only inside its own package"
         ),
         // everything else: the bare law
-        _ => format!("`{leaf}` is not exported by `{head}` — nothing binds in this file"),
+        _ => format!("`{leaf}` is not exported by `{dep}` — nothing binds in this file"),
     }
 }
 
@@ -91,11 +102,11 @@ fn carried_owner(row: Option<&str>, origin: &Spec) -> Spec {
 pub(crate) struct Bound {
     /// every `(file, leaf)` a binding loop inserted — the must-bind ledger
     pub(crate) sites: std::collections::HashSet<(ModuleId, IdentId)>,
-    /// the `pub use` re-export rows by kind (sorted and deduped at the lay)
+    /// the re-export rows by kind (sorted and deduped at the lay)
     pub(crate) reexports: Reexports,
 }
 
-/// The `pub use` re-export rows of every kind — one per (importing
+/// The re-export rows of every kind — one per (importing
 /// file's mod path, bound leaf). A row carries the DECLARING package's
 /// identity (the fn's id, the type's row, the interface's descriptor
 /// id, the generic's owner), never the re-exporter's, so a chain of
@@ -117,9 +128,13 @@ pub(crate) struct Reexports {
     /// a re-exported struct carries its DECLARING package's inherent rows
     /// too — the methods are part of the type's usable surface (a
     /// consumer's declared conformance and method calls read them),
-    /// and their `local`s name the declaring package's fns exactly like
+    /// and their `local`s name the declaring package's functions exactly like
     /// the type row
     pub(crate) inherents: Vec<(ModuleId, IdentId, rut_ir::program::ExportedInherent)>,
+    /// a dep namespace carried through a cross-package re-export
+    /// (`export { math } from "builtin"`): (importing file, the bound
+    /// name, the row with the DEP's origin and module path)
+    pub(crate) namespaces: Vec<(ModuleId, IdentId, rut_ir::program::ExportedNamespace)>,
 }
 
 /// One dep beside what the binder derived from it once.
@@ -177,16 +192,16 @@ pub(crate) fn deps(
         reexports: Reexports::default(),
     };
     let deps = bind_ifaces(scope, types, deps_input, &mut bound);
-    let uses = scope.take_uses();
+    let imports = scope.take_imports();
     let mut refused = false;
-    refused |= bind_values(names, scope, types, build, &deps, &uses, &mut bound);
-    refused |= bind_dep_modules(names, scope, types, build, &deps, &uses, &mut bound);
+    refused |= bind_values(names, scope, types, build, &deps, &imports, &mut bound);
+    refused |= bind_dep_modules(names, scope, types, build, &deps, &imports, &mut bound);
     // the gated refusals own the fail: the binding gates and the
     // tombstones spoke, the package stops here — a gated row never
-    // bound, so every later stage would only pile use-site misses
+    // bound, so every later stage would only pile import-site misses
     // on top of the gate's fix message — the gate diags (one per
-    // refused leaf, at the use lines) ARE the package's diagnostics
-    scope.put_uses(uses);
+    // refused leaf, at the import lines) ARE the package's diagnostics
+    scope.put_imports(imports);
     if refused {
         return Err(());
     }
@@ -194,7 +209,7 @@ pub(crate) fn deps(
 }
 
 /// The manifest gate's refusal, ONE door: the gate message rendered
-/// from the row's capability key, at the use line; the recording pass
+/// from the row's capability key, at the import line; the recording pass
 /// answers its refusal and the package stops after the binding passes.
 fn refuse_gated(build: &mut Build, at: ModuleFileSpan, key: &'static str) {
     build.err(at, gate_msg(key));
@@ -221,10 +236,11 @@ fn bind_ifaces<'d>(
             // here — one pair, the owner's descriptor id. The index is
             // read per row (a held borrow would fence the binding
             // writes below).
-            let used_name = scope.used(t.name.id).then_some(t.name.id);
-            let reexport_file = scope
-                .use_index()
-                .reexport_site(scope.files(), dep.head, t.name.id);
+            let used_name = scope.imported(t.name.id).then_some(t.name.id);
+            let reexport_file =
+                scope
+                    .import_index()
+                    .reexport_file(scope.files(), dep.node, t.name.id);
             let reg_name = match used_name {
                 Some(n) if scope.find_foreign_trait(n).is_some() => None,
                 r => r,
@@ -285,12 +301,12 @@ fn bind_values(
     types: &mut Types,
     build: &mut Build,
     deps: &[LinkedDep],
-    uses: &UseIndex,
+    imports: &ImportIndex,
     bound: &mut Bound,
 ) -> bool {
     // the integer primitives' numeric methods: the lowering table is
     // compiler-owned (`rut_ir::primitives::prim_methods`), ambient on the
-    // primitive — `x.wrapping_add(y)` needs no `use`. The builtin source's
+    // primitive — `x.wrapping_add(y)` needs no import. The builtin source's
     // `primitive` bodies declare the same member set; the checker
     // validates the two against each other. The names are well-known
     // ids — the same id in every table, nothing re-interns.
@@ -299,30 +315,30 @@ fn bind_values(
     }
     let mut refused = false;
     for dep in deps {
-        refused |= bind_fns(names, scope, types, build, dep, uses, bound);
-        refused |= bind_generic_fns(names, scope, types, build, dep, uses, bound);
-        refused |= bind_consts(names, scope, types, dep, uses, bound);
-        refused |= bind_exported_types(names, scope, types, build, dep, uses, bound);
+        refused |= bind_fns(names, scope, types, build, dep, imports, bound);
+        refused |= bind_generic_fns(names, scope, types, build, dep, imports, bound);
+        refused |= bind_consts(names, scope, types, dep, imports, bound);
+        refused |= bind_exported_types(names, scope, types, build, dep, imports, bound);
         bind_inherents(scope, types, dep);
     }
     refused
 }
 
-/// The fns lane: one export fn per bound `(file, leaf)` site, and
-/// the `pub use` re-export rows beside the bindings.
+/// The functions lane: one export function per bound `(file, leaf)` site, and
+/// the re-export rows beside the bindings.
 fn bind_fns(
     names: &Interner,
     scope: &mut PkgScope,
     types: &mut Types,
     build: &mut Build,
     dep: &LinkedDep,
-    uses: &UseIndex,
+    imports: &ImportIndex,
     bound: &mut Bound,
 ) -> bool {
-    let (exports, head) = (&dep.input.exports, dep.input.head);
+    let (exports, node) = (&dep.input.exports, dep.input.node);
     let mut refused = false;
-    // the prelude's `pub` names feed the not-in-scope hint: the
-    // `use builtin::{ X }` miss derives from the prelude exports'
+    // the prelude's exported names feed the not-in-scope hint: the
+    // `import { X } from "builtin"` miss derives from the prelude exports'
     // names (the virtual dep rides every package, the name prelude
     // binds by kind)
     if dep.input.kind == DepKind::Prelude {
@@ -355,7 +371,7 @@ fn bind_fns(
             continue;
         };
         let files = scope.files();
-        let sites = uses.binding_sites(files, head, f.name.id, &module);
+        let sites = imports.binding_sites(files, node, f.name.id, &module);
         if sites.is_empty() {
             continue;
         }
@@ -375,7 +391,7 @@ fn bind_fns(
             // brought the row in)
             if let Some(key) = f.gated {
                 if !scope.pkg_declares(key) {
-                    refuse_gated(build, uses.bind_span(files, site, id), key);
+                    refuse_gated(build, imports.bind_span(files, site, id), key);
                     refused = true;
                     continue;
                 }
@@ -391,7 +407,7 @@ fn bind_fns(
                 f.type_params,
                 f.linkage == rut_ir::program::Linkage::Intrinsic,
             );
-            if let Some(file) = uses.reexport_site(files, head, id) {
+            if let Some(file) = imports.reexport_file(files, node, id) {
                 // the capability row law: the key CHAINS — a
                 // re-export row copies its origin row's key, so a
                 // chain of re-exports carries the declaring
@@ -425,7 +441,7 @@ fn bind_fns(
     refused
 }
 
-/// The generic-fns lane: the placeholder signature + the declaring
+/// The generic-functions lane: the placeholder signature + the declaring
 /// pkg — the call site infers against it and asks the emitter for the
 /// body.
 /// Per (file, leaf).
@@ -435,23 +451,23 @@ fn bind_generic_fns(
     types: &mut Types,
     build: &mut Build,
     dep: &LinkedDep,
-    uses: &UseIndex,
+    imports: &ImportIndex,
     bound: &mut Bound,
 ) -> bool {
-    let (exports, origin, head) = (&dep.input.exports, &dep.input.origin, dep.input.head);
+    let (exports, origin, node) = (&dep.input.exports, &dep.input.origin, dep.input.node);
     let mut refused = false;
     for g in &exports.fn_generics {
         let Some(module) = module_ids(names, &g.module) else {
             continue;
         };
         let files = scope.files();
-        for (site, id) in uses.binding_sites(files, head, g.name.id, &module) {
+        for (site, id) in imports.binding_sites(files, node, g.name.id, &module) {
             bound.sites.insert((site, id));
             // the manifest gate's law (the fns loop's twin): a
             // capability row binds only for a declaring package
             if let Some(key) = g.gated {
                 if !scope.pkg_declares(key) {
-                    refuse_gated(build, uses.bind_span(files, site, id), key);
+                    refuse_gated(build, imports.bind_span(files, site, id), key);
                     refused = true;
                     continue;
                 }
@@ -468,7 +484,7 @@ fn bind_generic_fns(
                 g.args.clone(),
                 g.ret,
             );
-            if let Some(file) = uses.reexport_site(files, head, id) {
+            if let Some(file) = imports.reexport_file(files, node, id) {
                 // the owner anchor rides its id (a re-export row's
                 // carried owner wins; a bare row anchors at this
                 // package's package key — a synthesized name, interned)
@@ -495,15 +511,15 @@ fn bind_generic_fns(
     refused
 }
 
-/// The consts lane: builtin's const stays USE-GATED — the primitive
+/// The consts lane: builtin's const stays IMPORT-GATED — the primitive
 /// names ride the name prelude ambient by kind, its const does not —
-/// `NAN` is `use builtin::{NAN}` explicit. Other pkgs' consts bind
-/// where their use was written (a lib module const rides its own
+/// `NAN` is `import { NAN } from "builtin"` explicit. Other pkgs' consts
+/// bind where their import was written (a lib module const rides its own
 /// pkg's export row; a host surface carries none — the host-const
-/// lane died with calc_host). A `pub use` const binding is a
+/// lane died with calc_host). An `export` const re-export is a
 /// RE-EXPORT EDGE: the row also rides this package's own exports,
-/// spelled by the importing file's mod path (`math::PI` for a
-/// `pub use builtin::math::{ PI }` in `math.rut`) — self-contained
+/// spelled by the importing file's mod path (`math::PI` for an
+/// `export { PI } from "builtin"` at the root) — self-contained
 /// rows (consts are f64-manifest rows, so the type is the universal
 /// `f64`, never a scope-packed id).
 fn bind_consts(
@@ -511,21 +527,21 @@ fn bind_consts(
     scope: &mut PkgScope,
     _types: &mut Types,
     dep: &LinkedDep,
-    uses: &UseIndex,
+    imports: &ImportIndex,
     bound: &mut Bound,
 ) -> bool {
-    let (exports, head) = (&dep.input.exports, dep.input.head);
+    let (exports, node) = (&dep.input.exports, dep.input.node);
     let files = scope.files();
     for c in &exports.consts {
         let id = c.name.id;
         let Some(module) = module_ids(names, &c.module) else {
             continue;
         };
-        for (site, id) in uses.binding_sites(files, head, id, &module) {
+        for (site, id) in imports.binding_sites(files, node, id, &module) {
             bound.sites.insert((site, id));
             scope.record_foreign_const(Site::Module(site), id, c.ty, c.bits);
         }
-        for file in uses.pub_uses_from(files, head, id) {
+        for file in imports.pub_files(files, node, id) {
             bound
                 .reexports
                 .consts
@@ -535,18 +551,18 @@ fn bind_consts(
     false
 }
 
-/// The types lane: foreign impls, enums, generics and the `pub use`
-/// re-export rows (with the declaring package's inherent rows).
+/// The types lane: foreign impls, enums, generics and the re-export
+/// rows (with the declaring package's inherent rows).
 fn bind_exported_types(
     names: &Interner,
     scope: &mut PkgScope,
     types: &mut Types,
     build: &mut Build,
     dep: &LinkedDep,
-    uses: &UseIndex,
+    imports: &ImportIndex,
     bound: &mut Bound,
 ) -> bool {
-    let (exports, origin, head) = (&dep.input.exports, &dep.input.origin, dep.input.head);
+    let (exports, origin, node) = (&dep.input.exports, &dep.input.origin, dep.input.node);
     let files = scope.files();
     let mut refused = false;
     for t in &exports.type_exports {
@@ -585,7 +601,7 @@ fn bind_exported_types(
             scope.record_foreign_impls(ty_id, ids);
         }
         // the prelude's `Future<T>` template: the weave mints struct
-        // instances without a source `use`, so the template is
+        // instances without a source import, so the template is
         // recorded whether or not this file spelled the name
         if dep.input.kind == DepKind::Prelude && id == sym::FUTURE && t.is_generic {
             let params = t.params.clone();
@@ -596,13 +612,13 @@ fn bind_exported_types(
                 template: ty_id,
             });
         }
-        for (site, id) in uses.binding_sites(files, head, id, &module) {
+        for (site, id) in imports.binding_sites(files, node, id, &module) {
             bound.sites.insert((site, id));
-            // the manifest gate's origin law (the fns loop's twin):
+            // the manifest gate's origin law (the functions loop's twin):
             // a reflect-origin row binds only for a declaring package
             if let Some(key) = t.gated {
                 if !scope.pkg_declares(key) {
-                    refuse_gated(build, uses.bind_span(files, site, id), key);
+                    refuse_gated(build, imports.bind_span(files, site, id), key);
                     refused = true;
                     continue;
                 }
@@ -637,7 +653,7 @@ fn bind_exported_types(
                 let template_row = ty_id;
                 scope.record_foreign_generic(id, owner.clone(), t.params.clone(), template_row);
             }
-            if let Some(file) = uses.reexport_site(files, head, id) {
+            if let Some(file) = imports.reexport_file(files, node, id) {
                 // the capability row law for TYPE rows (the fns
                 // lay's twin): the key chains from the declaring
                 // row — the prelude's type rows lay the capability
@@ -743,172 +759,463 @@ fn bind_inherents(scope: &mut PkgScope, types: &mut Types, dep: &LinkedDep) {
     }
 }
 
-/// The dep-module bindings: a flat use leaf naming the dep's
-/// `pub mod` row binds the MODULE (`use calc::{ math }` — the
-/// qualified forms `math::sqrt(x)`/`math::PI` resolve through it),
-/// and a dep whose exports carry module-qualified rows (a mod
-/// tree) binds its own NAME at the ambient site — the pkg-rooted
-/// fully-qualified path (`calc::math::sqrt(x)`, no use) is the
-/// manifest's own naming, package-global like the trait lane. The
-/// module tree's GENERIC fn rows lay into the per-file generic
-/// table beside the binding — the qualified call asks the same
-/// row there, and never binds (a body never binds).
+/// The dep-namespace bindings: a namespace leaf of the import index
+/// (`import * as math from "calc"`, or a dep's namespace surface
+/// re-exported under a name) binds the DEP'S EXPORT SURFACE at the
+/// leaf's walked module path as a [`DepMod`] tree in the importing
+/// file — the qualified forms (`math::sqrt(x)`, `math::PI`) resolve
+/// through it. An own-package namespace leaf binds nothing here: the
+/// scope answers it through the import index
+/// ([`PkgScope::resolve_ns_head`]). The tree's GENERIC function rows
+/// lay into the per-file generic table beside the binding — the
+/// qualified call asks the same row there, and never binds (a body
+/// never binds).
 fn bind_dep_modules(
     names: &Interner,
     scope: &mut PkgScope,
     _types: &mut Types,
     build: &mut Build,
     deps: &[LinkedDep],
-    uses: &UseIndex,
+    imports: &ImportIndex,
     bound: &mut Bound,
 ) -> bool {
     let mut refused = false;
     let files = scope.files();
-    for dep in deps {
-        let exports = &dep.input.exports;
-        let origin = &dep.input.origin;
-        let head = dep.input.head;
-        // one tree per head: the module rows keyed off the dep
-        // exports' own module paths as ids (`math::sqrt` → the child
-        // `math`, the member `sqrt`) — each path derived once (the
-        // forward door; a segment the session never spelled leaves
-        // the row unreachable).
-        let mut tree = DepMod::default();
-        let mut has_rows = false;
-        for f in &exports.funcs {
-            if f.module.is_empty() {
-                continue; // a root row — the flat lane's own
-            }
-            let Some(path) = module_ids(names, &f.module) else {
-                continue;
-            };
-            // the capability row law (the ambient half): a row's
-            // capability never composes for an undeclared package —
-            // its module path child tombstones instead (carrying
-            // the key), and the module-leaf binding and the
-            // qualified-head walks answer the gate message rendered
-            // from it. The tombstone needs only the path the package
-            // spells, never the member name.
-            if let Some(key) = f.gated {
-                if !scope.pkg_declares(key) {
-                    has_rows = true;
-                    insert(&mut tree, &path, |m| m.gated = Some(key));
-                    continue;
-                }
-            }
-            let id = f.name.id;
-            has_rows = true;
-            let ret2 = f.ret;
-            let row = ForeignFn {
-                name: f.name.clone(),
-                func: f.fid,
-                params: f.params.clone(),
-                ret: ret2,
-                is_async: f.is_async,
-                host: f.host.as_deref().map(str::to_string),
-                type_params: f.type_params,
-                is_intrinsic: f.linkage == rut_ir::program::Linkage::Intrinsic,
-            };
-            insert(&mut tree, &path, |m| {
-                m.fns.insert(id, row);
-            });
+    for leaf in imports.namespaces() {
+        // the walked module path in the dep (ids); an own-package
+        // namespace is the scope's answer — no dep rows bind here
+        let (node, module) = match &leaf.target {
+            ImportTarget::Dep { node, module, .. } => (*node, module.clone()),
+            ImportTarget::Own { .. } => continue,
+        };
+        let Some(dep) = deps.iter().find(|d| d.input.node == node) else {
+            continue;
+        };
+        let name = leaf.name(files).ident;
+        bound.sites.insert((leaf.file, name));
+        // the tree at the leaf's walked path — the dep's own rows there,
+        // the deeper rows as children, the dep's namespace rows'
+        // surfaces as namespace children
+        let mut seen = std::collections::HashSet::new();
+        seen.insert((dep.input.origin.to_string(), module.clone()));
+        let tree = ns_tree(names, scope, deps, dep, &module, &mut seen);
+        if let Some(key) = tree.gated {
+            // S5: the surface is a capability this package never
+            // declared — the import edge itself is refused (the module
+            // exports gate says the same for a child surface)
+            refuse_gated(build, leaf.span, key);
+            refused = true;
+            continue;
         }
-        for g in &exports.fn_generics {
-            if g.module.is_empty() {
-                continue;
-            }
-            let Some(path) = module_ids(names, &g.module) else {
-                continue;
-            };
-            // the capability row law (the fns loop's twin)
-            if let Some(key) = g.gated {
-                if !scope.pkg_declares(key) {
-                    has_rows = true;
-                    insert(&mut tree, &path, |m| m.gated = Some(key));
-                    continue;
-                }
-            }
-            let id = g.name.id;
-            has_rows = true;
-            let row = ForeignGenericFn {
-                name: g.name.clone(),
-                // the owner anchor is the DECLARING package: a used
-                // module's re-export row carries its owner, an ordinary
-                // row is the exporter's (the flat lane's rule)
-                owner: carried_owner(g.owner.as_deref(), origin),
-                params: g.params.clone(),
-                args: g.args.clone(),
-                ret: g.ret,
-            };
-            insert(&mut tree, &path, |m| {
-                m.generic_fns.insert(id, row);
-            });
-        }
-        for c in &exports.consts {
-            if c.module.is_empty() {
-                continue;
-            }
-            let Some(path) = module_ids(names, &c.module) else {
-                continue;
-            };
-            let id = c.name.id;
-            has_rows = true;
-            let (ty, bits) = (c.ty, c.bits);
-            insert(&mut tree, &path, |m| {
-                m.consts.insert(id, (ty, bits));
-            });
-        }
-        if !has_rows {
-            continue; // a flat dep — no module path can root inside
-        }
-        // the pkg-name root binds AMBIENT: the fully-qualified
-        // path (`calc::math::sqrt(x)`) is the manifest's own
-        // naming, never a use's. The tree's generic rows lay under
-        // the same site (the ambient fallback answers the
-        // pkg-rooted qualified call's mirror mint).
-        scope.record_foreign_mod(Site::Ambient, head, tree.clone());
-        lay_tree_generic_fns(scope, Site::Ambient, &tree);
-        // a flat use leaf naming a `pub mod` row of the dep's root
-        // binds the MODULE in the use's file (the per-file law). The
-        // module lane's fact is the leaf's own classification — the
-        // dep's own tree says `mod` — and a hand-off binds the dep
-        // child its row path names (law 3: the path is the
-        // exporting spelling). A leaf whose ambient-tree child is
-        // the gated tombstone refuses at the use line instead — the
-        // recognition keys on the tombstoned child (the fact the
-        // tree carries), never the classification.
-        for b in uses.bindings() {
-            if b.dep_head(files) != head || b.is_qualified(files) {
-                continue;
-            }
-            let leaf = b.name(files).ident;
-            if let Some(child) = tree.children.get(&leaf) {
-                if let Some(key) = child.gated {
-                    bound.sites.insert((b.file, leaf));
-                    refuse_gated(build, b.span, key);
-                    refused = true;
-                    continue;
-                }
-                let binds_module = matches!(
-                    b.target,
-                    UseTarget::Dep {
-                        decl: DepDecl::Module,
-                        ..
-                    } | UseTarget::HandOff { .. }
-                );
-                if binds_module {
-                    bound.sites.insert((b.file, leaf));
-                    let child = child.clone();
-                    scope.record_foreign_mod(Site::Module(b.file), leaf, child.clone());
-                    lay_tree_generic_fns(scope, Site::Module(b.file), &child);
-                }
-            }
+        scope.record_foreign_mod(Site::Module(leaf.file), name, tree.clone());
+        lay_tree_generic_fns(scope, Site::Module(leaf.file), &tree);
+        // the cross-package namespace re-export: an `export` edge lays
+        // the row this package's own exports carry, origin and all
+        if leaf.is_reexport(files) {
+            let origin = &dep.input.origin;
+            let exports = &dep.input.exports;
+            let gated = exports
+                .namespaces
+                .iter()
+                .find(|ns| {
+                    ns.name == name && module_ids(names, &ns.module).is_some_and(|at| at == module)
+                })
+                .and_then(|ns| ns.gated);
+            bound.reexports.namespaces.push((
+                leaf.file,
+                name,
+                rut_ir::program::ExportedNamespace {
+                    name,
+                    origin: origin.to_string().into(),
+                    module: ns_module_path(names, exports, &module),
+                    at: scope
+                        .modules()
+                        .segments(leaf.file)
+                        .into_iter()
+                        .map(Box::from)
+                        .collect(),
+                    gated,
+                },
+            ));
         }
     }
     refused
 }
 
-/// Lay a dep module tree's generic fn rows into the per-file generic
+/// the record of the dep module at `path` — the surface's `{file}`
+/// for S9, found through the rows' own module-path text (the forward
+/// door; never a reverse interner read)
+fn surface_record(
+    dep: &LinkedDep,
+    names: &Interner,
+    path: &[IdentId],
+    exports: &rut_ir::program::ModuleExports,
+) -> Option<Box<str>> {
+    let hit = |module: &[Box<str>]| -> Option<Box<str>> {
+        if module_ids(names, module).as_deref() == Some(path) {
+            let key: Box<str> = module.join("/").into();
+            dep.input.records.get(key.as_ref()).cloned()
+        } else {
+            None
+        }
+    };
+    for f in &exports.funcs {
+        if let Some(r) = hit(&f.module) {
+            return Some(r);
+        }
+    }
+    for g in &exports.fn_generics {
+        if let Some(r) = hit(&g.module) {
+            return Some(r);
+        }
+    }
+    for c in &exports.consts {
+        if let Some(r) = hit(&c.module) {
+            return Some(r);
+        }
+    }
+    for t in &exports.type_exports {
+        if let Some(r) = hit(&t.module) {
+            return Some(r);
+        }
+    }
+    for ns in &exports.namespaces {
+        if let Some(r) = hit(&ns.module) {
+            return Some(r);
+        }
+    }
+    if path.is_empty() {
+        return dep
+            .input
+            .records
+            .get("index.rut")
+            .cloned()
+            .or_else(|| Some("index.rut".into()));
+    }
+    None
+}
+
+/// The [`DepMod`] tree of one dep surface at the module path `path`
+/// (ids — the forward door resolved them): the surface's OWN rows are
+/// the dep's rows whose module path spells exactly `path`; rows under
+/// deeper paths lay as children; the dep's namespace rows re-exported
+/// AT `path` lay their target surfaces as namespace children. A row
+/// whose capability key this package never declares tombstones its
+/// child (the gate message answers the walk); a gated row ON the
+/// surface itself tombstones the whole tree — the surface is a
+/// capability and binds nothing. `seen` carries the paths already
+/// walked (a re-export cycle stops the recursion).
+fn ns_tree(
+    names: &Interner,
+    scope: &PkgScope,
+    deps: &[LinkedDep],
+    dep: &LinkedDep,
+    path: &[IdentId],
+    seen: &mut std::collections::HashSet<(String, Vec<IdentId>)>,
+) -> DepMod {
+    let exports = &dep.input.exports;
+    let origin = &dep.input.origin;
+    let mut tree = DepMod {
+        file: surface_record(dep, names, path, exports),
+        ..DepMod::default()
+    };
+    let mut surface_gate: Option<&'static str> = None;
+    // the surface's own concrete rows
+    for f in &exports.funcs {
+        let Some(p) = module_ids(names, &f.module) else {
+            continue;
+        };
+        if p != path {
+            continue;
+        }
+        if let Some(key) = f.gated {
+            if !scope.pkg_declares(key) {
+                surface_gate = Some(key);
+                continue;
+            }
+        }
+        let ret2 = f.ret;
+        let row = ForeignFn {
+            name: f.name.clone(),
+            func: f.fid,
+            params: f.params.clone(),
+            ret: ret2,
+            is_async: f.is_async,
+            host: f.host.as_deref().map(str::to_string),
+            type_params: f.type_params,
+            is_intrinsic: f.linkage == rut_ir::program::Linkage::Intrinsic,
+        };
+        tree.fns.insert(f.name.id, row);
+    }
+    for g in &exports.fn_generics {
+        let Some(p) = module_ids(names, &g.module) else {
+            continue;
+        };
+        if p != path {
+            continue;
+        }
+        if let Some(key) = g.gated {
+            if !scope.pkg_declares(key) {
+                surface_gate = Some(key);
+                continue;
+            }
+        }
+        let row = ForeignGenericFn {
+            name: g.name.clone(),
+            // the owner anchor is the DECLARING package: a re-export
+            // row carries its owner, an ordinary row is the exporter's
+            owner: carried_owner(g.owner.as_deref(), origin),
+            params: g.params.clone(),
+            args: g.args.clone(),
+            ret: g.ret,
+        };
+        tree.generic_fns.insert(g.name.id, row);
+    }
+    for c in &exports.consts {
+        let Some(p) = module_ids(names, &c.module) else {
+            continue;
+        };
+        if p != path {
+            continue;
+        }
+        tree.consts.insert(c.name.id, (c.ty, c.bits));
+    }
+    // the namespace's exported types — concrete rows and generic
+    // templates (the type-path lane's members: `reflect::Value`)
+    for t in &exports.type_exports {
+        let Some(p) = module_ids(names, &t.module) else {
+            continue;
+        };
+        if p != path {
+            continue;
+        }
+        if let Some(key) = t.gated {
+            if !scope.pkg_declares(key) {
+                surface_gate = Some(key);
+                continue;
+            }
+        }
+        let owner = carried_owner(t.owner.as_deref(), origin);
+        if t.is_generic {
+            tree.generic_types.insert(
+                t.name.id,
+                ForeignGeneric {
+                    owner,
+                    params: t.params.clone(),
+                    template: dep.ty_of(t),
+                },
+            );
+        } else {
+            tree.types.insert(t.name.id, dep.ty_of(t));
+        }
+    }
+    // the children: rows under deeper paths, laid at their relative
+    // path (a gated undeclared row tombstones its child — the
+    // capability law)
+    for f in &exports.funcs {
+        let Some(p) = module_ids(names, &f.module) else {
+            continue;
+        };
+        let Some(rel) = rel_path(&p, path) else {
+            continue;
+        };
+        if let Some(key) = f.gated {
+            if !scope.pkg_declares(key) {
+                insert(&mut tree, &rel, row_record(dep, &f.module), |m| {
+                    m.gated = Some(key)
+                });
+                continue;
+            }
+        }
+        let ret2 = f.ret;
+        let row = ForeignFn {
+            name: f.name.clone(),
+            func: f.fid,
+            params: f.params.clone(),
+            ret: ret2,
+            is_async: f.is_async,
+            host: f.host.as_deref().map(str::to_string),
+            type_params: f.type_params,
+            is_intrinsic: f.linkage == rut_ir::program::Linkage::Intrinsic,
+        };
+        insert(&mut tree, &rel, row_record(dep, &f.module), |m| {
+            m.fns.insert(f.name.id, row);
+        });
+    }
+    for g in &exports.fn_generics {
+        let Some(p) = module_ids(names, &g.module) else {
+            continue;
+        };
+        let Some(rel) = rel_path(&p, path) else {
+            continue;
+        };
+        if let Some(key) = g.gated {
+            if !scope.pkg_declares(key) {
+                insert(&mut tree, &rel, row_record(dep, &g.module), |m| {
+                    m.gated = Some(key)
+                });
+                continue;
+            }
+        }
+        let row = ForeignGenericFn {
+            name: g.name.clone(),
+            owner: carried_owner(g.owner.as_deref(), origin),
+            params: g.params.clone(),
+            args: g.args.clone(),
+            ret: g.ret,
+        };
+        insert(&mut tree, &rel, row_record(dep, &g.module), |m| {
+            m.generic_fns.insert(g.name.id, row);
+        });
+    }
+    for c in &exports.consts {
+        let Some(p) = module_ids(names, &c.module) else {
+            continue;
+        };
+        let Some(rel) = rel_path(&p, path) else {
+            continue;
+        };
+        insert(&mut tree, &rel, row_record(dep, &c.module), |m| {
+            m.consts.insert(c.name.id, (c.ty, c.bits));
+        });
+    }
+    for t in &exports.type_exports {
+        let Some(p) = module_ids(names, &t.module) else {
+            continue;
+        };
+        let Some(rel) = rel_path(&p, path) else {
+            continue;
+        };
+        if let Some(key) = t.gated {
+            if !scope.pkg_declares(key) {
+                insert(&mut tree, &rel, row_record(dep, &t.module), |m| {
+                    m.gated = Some(key)
+                });
+                continue;
+            }
+        }
+        let owner = carried_owner(t.owner.as_deref(), origin);
+        let rec = row_record(dep, &t.module);
+        if t.is_generic {
+            let row = ForeignGeneric {
+                owner,
+                params: t.params.clone(),
+                template: dep.ty_of(t),
+            };
+            insert(&mut tree, &rel, rec, |m| {
+                m.generic_types.insert(t.name.id, row);
+            });
+        } else {
+            insert(&mut tree, &rel, rec, |m| {
+                m.types.insert(t.name.id, dep.ty_of(t));
+            });
+        }
+    }
+    // the namespace children: the dep's namespace rows re-exported at
+    // `path` — each child is the surface at the row's own module path
+    // in the row's ORIGIN package (a cross-package namespace row reads
+    // the declaring dep's exports, never the re-exporter's)
+    for ns in &exports.namespaces {
+        let Some(at) = module_ids(names, &ns.at) else {
+            continue;
+        };
+        if at != path {
+            continue;
+        }
+        let Some(child_path) = module_ids(names, &ns.module) else {
+            continue;
+        };
+        // the capability tombstone: an undeclared key tombstones the
+        // namespace child (every qualified walk through it answers the
+        // gate message)
+        if let Some(key) = ns.gated {
+            if !scope.pkg_declares(key) {
+                tree.children.insert(
+                    ns.name,
+                    DepMod {
+                        gated: Some(key),
+                        ..DepMod::default()
+                    },
+                );
+                continue;
+            }
+        }
+        let row_origin = Spec::parse(ns.origin.as_ref()).ok();
+        let child_dep = deps
+            .iter()
+            .find(|d| Some(&d.input.origin) == row_origin.as_ref())
+            .unwrap_or(dep);
+        let key = (ns.origin.to_string(), child_path.clone());
+        if !seen.insert(key) {
+            continue; // a re-export cycle: the walk stops here
+        }
+        let child = ns_tree(names, scope, deps, child_dep, &child_path, seen);
+        tree.children.insert(ns.name, child);
+    }
+    if let Some(key) = surface_gate {
+        // the surface itself is a capability this package never
+        // declared: the tombstone binds in its place — every walk
+        // through the leaf answers the gate message
+        return DepMod {
+            gated: Some(key),
+            ..DepMod::default()
+        };
+    }
+    tree
+}
+
+/// A row path's tail under the surface path `path` — `None` when the
+/// row does not live under `path` (it is another surface's business).
+fn rel_path(row: &[IdentId], path: &[IdentId]) -> Option<Vec<IdentId>> {
+    if row.len() > path.len() && row.starts_with(path) {
+        Some(row[path.len()..].to_vec())
+    } else {
+        None
+    }
+}
+
+/// The dep's own spelling of a module path (ids → the `Box<str>`
+/// segments one of its rows or namespace rows spells): the forward
+/// door only — a candidate path's ids are looked up and compared, an
+/// id's spelling is never read back.
+fn ns_module_path(
+    names: &Interner,
+    exports: &rut_ir::program::ModuleExports,
+    path: &[IdentId],
+) -> Box<[Box<str>]> {
+    let matches = |p: &[Box<str>]| module_ids(names, p).is_some_and(|ids| ids == path);
+    for f in &exports.funcs {
+        if matches(&f.module) {
+            return f.module.clone();
+        }
+    }
+    for g in &exports.fn_generics {
+        if matches(&g.module) {
+            return g.module.clone();
+        }
+    }
+    for c in &exports.consts {
+        if matches(&c.module) {
+            return c.module.clone();
+        }
+    }
+    for t in &exports.type_exports {
+        if matches(&t.module) {
+            return t.module.clone();
+        }
+    }
+    for ns in &exports.namespaces {
+        if matches(&ns.module) {
+            return ns.module.clone();
+        }
+        if matches(&ns.at) {
+            return ns.at.clone();
+        }
+    }
+    Box::default()
+}
+
+/// Lay a dep namespace tree's generic function rows into the per-file generic
 /// table, under the binding's own site — the eager half of the
 /// qualified-call lane (a body never binds): the qualified call asks
 /// the same row here, and the mirror mint's owner anchor reads it.
@@ -928,22 +1235,23 @@ fn lay_tree_generic_fns(scope: &mut PkgScope, site: Site, tree: &DepMod) {
     }
 }
 
-/// Every `use` leaf that binds nothing in its own file errors AT
-/// THE USE LINE — a hard error where the `use` was written, not at
-/// some later call site. The leaf's own classification (the graph
+/// Every import leaf that binds nothing in its own file errors AT
+/// THE IMPORT LINE — a hard error where the `import` was written, not
+/// at some later call site. The leaf's own classification (the graph
 /// asked the dependency's tree once) names the gap: a private row
-/// the `pub` fix, a `pub async fn` the async gap (the one helper
-/// above), a `pub` module const the module-const refusal, anything
-/// else the bare law. Ambient prelude rows stay redundant-but-legal,
-/// and the trait lane binds package-globally (trait names resolve
-/// across ALL uses — the use-both gate). The bind half's own gate —
-/// the schedule's next line.
+/// the `export` fix, a generic `export async function` the async gap
+/// (the one helper above), an exported module const the module-const
+/// refusal, anything else the bare law. Prelude rows that bind by
+/// kind stay redundant-but-legal, and the trait lane binds
+/// package-globally (trait names resolve across ALL imports — the
+/// import-both gate). The bind half's own gate — the schedule's next
+/// line.
 pub(crate) fn must_bind(scope: &PkgScope, bound: &Bound, build: &mut Build) -> TcResult<()> {
     // the names that bind AMBIENT (the flagged prelude rows, the
-    // primitive impls — a use leaf naming one stays
+    // primitive impls — an import leaf naming one stays
     // redundant-but-legal) plus the trait lane's
-    // `foreign_iface_decls` (trait names resolve across ALL uses —
-    // the use-both gate)
+    // `foreign_iface_decls` (trait names resolve across ALL imports —
+    // the import-both gate)
     let mut ambient: std::collections::HashSet<IdentId> = rut_ir::primitives::prim_methods()
         .into_iter()
         .map(|(_, n, _)| n)
@@ -955,8 +1263,8 @@ pub(crate) fn must_bind(scope: &PkgScope, bound: &Bound, build: &mut Build) -> T
         std::collections::HashSet::new();
     let mut unbound = false;
     let files = scope.files();
-    let uses = scope.use_index();
-    for b in uses.bindings() {
+    let imports = scope.import_index();
+    for b in imports.bindings() {
         let leaf = b.name(files).ident;
         if bound.sites.contains(&(b.file, leaf)) || ambient.contains(&leaf) {
             continue;
@@ -967,28 +1275,16 @@ pub(crate) fn must_bind(scope: &PkgScope, bound: &Bound, build: &mut Build) -> T
         if !reported.insert((b.file, leaf)) {
             continue;
         }
-        // the message's names render off the leaf's own use item:
-        // the leaf and head sliced from their spans, the module
-        // path the use's spelled segments joined at render (empty
-        // for a flat leaf)
+        // the message's names render off the leaf's own import item:
+        // the leaf sliced from its span, the dep named by the edge's
+        // specifier text
         let leaf_name = b.text(files).to_string();
-        let un = b.node.get(files);
-        let head_text = files.text(InFile::new(b.file, un.path[0].span)).to_string();
-        let module = un.path[1..]
-            .iter()
-            .map(|seg| files.text(InFile::new(b.file, seg.span)))
-            .collect::<Vec<_>>()
-            .join("::");
+        let dep = b.node.get(files).spec.text.clone();
         let decl = match &b.target {
-            UseTarget::Dep { decl, .. } => *decl,
-            // a hand-off binds through the re-export's row path —
-            // its own use spells no dep path, so the bare law speaks
+            ImportTarget::Dep { decl, .. } => *decl,
             _ => DepDecl::Item,
         };
-        build.err(
-            b.span,
-            unbound_use_msg(&leaf_name, &head_text, &module, decl),
-        );
+        build.err(b.span, unbound_import_msg(&leaf_name, &dep, decl));
         unbound = true;
     }
     if unbound {

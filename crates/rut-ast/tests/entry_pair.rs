@@ -11,12 +11,16 @@ use rut_ir::Interner;
 #[test]
 fn fail_fast_is_err_first_diag_no_tree() {
     // clean source: Ok, and Ok implies clean
-    let doc = parse("fn main() -> nil {\n}\n".to_string(), &mut Interner::new()).unwrap();
+    let doc = parse(
+        "function main() -> nil {\n}\n".to_string(),
+        &mut Interner::new(),
+    )
+    .unwrap();
     assert!(doc.ast().is_clean());
 
     // broken source: Err IS the first diag
     let err = match parse(
-        "fn main( -> nil {\n    let = ;\n}\n".to_string(),
+        "function main( -> nil {\n    let = ;\n}\n".to_string(),
         &mut Interner::new(),
     ) {
         Err(d) => d,
@@ -30,15 +34,15 @@ fn fail_fast_is_err_first_diag_no_tree() {
 #[test]
 fn fenced_fixture_three_homes() {
     let src = concat!(
-        "use calc::{ sqrt };\n",
+        "import { sqrt } from \"calc\";\n",
         "\n",
-        "offer fn main() -> nil {\n",
+        "offer function main() -> nil {\n",
         "    let y = sqrt(2.0);\n",
         "    let = ;\n", // E1: broken STMT inside a good fn
         "    let z = 1;\n",
         "}\n",
         "\n",
-        "fn ( -> i64 {\n", // E2: nameless fn — identity damage
+        "function ( -> i64 {\n", // E2: nameless fn — identity damage
         "    return 0;\n",
         "}\n",
         "\n",
@@ -65,8 +69,8 @@ fn fenced_fixture_three_homes() {
     let kinds: Vec<&str> = items
         .iter()
         .map(|i| match i {
-            ItemRef::Use(_) => "use",
-            ItemRef::Fn(_) => "fn",
+            ItemRef::Import(_) => "import",
+            ItemRef::Fn(_) => "function",
             ItemRef::Error(_) => "error",
             _ => "other",
         })
@@ -75,7 +79,7 @@ fn fenced_fixture_three_homes() {
     // the nameless fn AND the stray `}` it stranded are two fences
     assert_eq!(
         kinds,
-        vec!["error", "use", "fn", "error", "error"],
+        vec!["error", "import", "function", "error", "error"],
         "{kinds:?}"
     );
 
@@ -103,7 +107,7 @@ fn fenced_fixture_three_homes() {
     let e = eh.get(ast);
     assert!(!e.diags.is_empty());
     assert!(
-        e.span.text(doc.text(doc.span())).starts_with("fn ("),
+        e.span.text(doc.text(doc.span())).starts_with("function ("),
         "the fence covers the whole construct: {:?}",
         e.span.text(doc.text(doc.span()))
     );
@@ -124,7 +128,7 @@ fn fenced_fixture_three_homes() {
 #[test]
 fn recovered_fixture_member_slots() {
     let src = concat!(
-        "fn f(x: , y: i64) -> i64 {\n", // broken PARAM beside a good one
+        "function f(x: , y: i64) -> i64 {\n", // broken PARAM beside a good one
         "    return y;\n",
         "}\n",
         "\n",
@@ -201,7 +205,7 @@ fn enum_members_fence_in_the_list() {
 
 #[test]
 fn docs_ride_the_tree_and_views_borrow() {
-    let src = "// adds one\nfn inc(x: i64) -> i64 { x + 1 }\n";
+    let src = "// adds one\nfunction inc(x: i64) -> i64 { x + 1 }\n";
     let doc = parse_with_recover(src.to_string(), &mut Interner::new());
     let ast = doc.ast();
     let text = doc.text(doc.span());
@@ -239,15 +243,15 @@ fn docs_ride_the_tree_and_views_borrow() {
 fn the_doc_owns_the_normalized_text() {
     // CRLF input: spans index the NORMALIZED text the Doc carries
     let doc = parse_with_recover(
-        "fn main() -> nil {\r}\r\n".to_string(),
+        "function main() -> nil {\r}\r\n".to_string(),
         &mut Interner::new(),
     );
-    assert_eq!(doc.text(doc.span()), "fn main() -> nil {\n}\n");
+    assert_eq!(doc.text(doc.span()), "function main() -> nil {\n}\n");
     let items = doc.ast().root().items(doc.ast());
     let ItemRef::Fn(h) = items[0] else { panic!() };
     assert_eq!(
         h.get(doc.ast()).span.text(doc.text(doc.span())),
-        "fn main() -> nil {\n}"
+        "function main() -> nil {\n}"
     );
 }
 
@@ -255,7 +259,7 @@ fn the_doc_owns_the_normalized_text() {
 fn broken_init_is_a_slot_not_a_lost_let() {
     // `let a = 2 + ;` — the LET survives; only the missing RHS is the hole
     let doc = parse_with_recover(
-        "fn f() -> nil {\n    let a = 2 + ;\n    let b = 1;\n}\n".to_string(),
+        "function f() -> nil {\n    let a = 2 + ;\n    let b = 1;\n}\n".to_string(),
         &mut Interner::new(),
     );
     let ast = doc.ast();
@@ -294,7 +298,7 @@ const EQUIV_SRC: &str = concat!(
     "// the answer\n",
     "const ANSWER = 42;\n",
     "\n",
-    "offer fn main() -> nil {\n",
+    "offer function main() -> nil {\n",
     "    let s = \"hi\";\n",
     "    print(s);\n",
     "}\n",
@@ -335,9 +339,12 @@ fn a_lone_cr_normalizes_like_crlf() {
     // the mapping pinned: a lone `\r` (no following `\n`) becomes `\n`
     // exactly like the paired form — no `\r` survives anywhere, so no
     // span can ever index one
-    let lone = "fn f() -> nil {\r    return 1;\r}\r";
+    let lone = "function f() -> nil {\r    return 1;\r}\r";
     let doc = parse_with_recover(lone.to_string(), &mut Interner::new());
-    assert_eq!(doc.text(doc.span()), "fn f() -> nil {\n    return 1;\n}\n");
+    assert_eq!(
+        doc.text(doc.span()),
+        "function f() -> nil {\n    return 1;\n}\n"
+    );
     assert!(
         !doc.text(doc.span()).contains('\r'),
         "no \\r survives: {:?}",
@@ -345,7 +352,7 @@ fn a_lone_cr_normalizes_like_crlf() {
     );
     // the lone-\r twin spans exactly like its LF spelling
     let lf = parse_with_recover(
-        "fn f() -> nil {\n    return 1;\n}\n".to_string(),
+        "function f() -> nil {\n    return 1;\n}\n".to_string(),
         &mut Interner::new(),
     );
     assert_eq!(tree_spans(&doc), tree_spans(&lf));

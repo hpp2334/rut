@@ -43,8 +43,8 @@ fn make_dir(base: &Path) -> PathBuf {
 
     std::fs::create_dir_all(dir.join("src")).unwrap();
     std::fs::write(
-        dir.join("src/mod.rut"),
-        "pub fn seven() -> i32 { return 7; }\nfn main() -> i32 { return seven(); }\n",
+        dir.join("src/index.rut"),
+        "export function seven() -> i32 { return 7; }\nfunction main() -> i32 { return seven(); }\n",
     )
     .unwrap();
     dir
@@ -77,8 +77,8 @@ fn source_file_set_rides_manifest_first() {
     write(&json, "rut.jsonc", r#"{"name": "json"}"#);
     write(
         &json,
-        "src/mod.rut",
-        "pub fn f() -> str { return \"j\"; }\n",
+        "src/index.rut",
+        "export function f() -> str { return \"j\"; }\n",
     );
     write(
         &app,
@@ -87,8 +87,8 @@ fn source_file_set_rides_manifest_first() {
     );
     write(
         &app,
-        "src/mod.rut",
-        "offer fn main() -> i64 { return 0; }\n", // no `use json::` — the dep stays source
+        "src/index.rut",
+        "offer function main() -> i64 { return 0; }\n", // no `use json::` — the dep stays source
     );
     let bytes = pack_zip(&app, &empty()).expect("pack");
     let names = names_of(&bytes);
@@ -98,12 +98,12 @@ fn source_file_set_rides_manifest_first() {
         "the root manifest rides first: {names:?}"
     );
     assert!(
-        names.contains(&"src/mod.rut".to_string()),
+        names.contains(&"src/index.rut".to_string()),
         "the root source tree rides: {names:?}"
     );
     let group = dep_dir(&names, "json");
     let manifest_at = format!("{group}/rut.jsonc");
-    let module_at = format!("{group}/src/mod.rut");
+    let module_at = format!("{group}/src/index.rut");
     let idx = names
         .iter()
         .position(|n| *n == manifest_at)
@@ -132,7 +132,7 @@ fn source_file_set_rides_manifest_first() {
         "rut.jsonc",
         r#"{"name": "bad", "entry": {"lib": "./bad.rut", "libs": ["./store.rut"]}}"#,
     );
-    write(&bad, "src/mod.rut", "pub fn b()\n");
+    write(&bad, "src/index.rut", "export function b()\n");
     write(
         &app,
         "rut.jsonc",
@@ -140,7 +140,7 @@ fn source_file_set_rides_manifest_first() {
     );
     let err = pack_zip(&app, &empty()).unwrap_err().to_string();
     assert!(err.contains("entry: retired"), "{err}");
-    assert!(err.contains("src/mod.rut"), "{err}");
+    assert!(err.contains("src/index.rut"), "{err}");
 }
 
 #[test]
@@ -159,12 +159,12 @@ fn a_manifest_named_file_the_tree_lacks_is_a_read_error() {
     );
     write(
         &app,
-        "src/mod.rut",
-        "offer fn main() -> i64 { return 0; }\n",
+        "src/index.rut",
+        "offer function main() -> i64 { return 0; }\n",
     );
     let err = pack_zip(&app, &empty()).unwrap_err().to_string();
     assert!(err.contains("has no entry"), "{err}");
-    assert!(err.contains("the root module is `src/mod.rut`"), "{err}");
+    assert!(err.contains("the root module is `src/index.rut`"), "{err}");
 }
 
 #[test]
@@ -219,13 +219,13 @@ fn a_single_file_child_mounts_beside_the_declaring_file_in_the_zip_lane() {
     std::fs::write(dep.join("rut.jsonc"), r#"{"name": "dep"}"#).unwrap();
     std::fs::create_dir_all(dep.join("src")).unwrap();
     std::fs::write(
-        dep.join("src/mod.rut"),
-        "mod tool;\nuse tool::{ three };\npub fn go() -> i32 { return three(); }\n",
+        dep.join("src/index.rut"),
+        "\nimport { three } from \"@/tool\";\nimport * as tool from \"@/tool\";\nexport function go() -> i32 { return three(); }\n",
     )
     .unwrap();
     std::fs::write(
         dep.join("src/tool.rut"),
-        "pub fn three() -> i32 { return 3; }\n",
+        "export function three() -> i32 { return 3; }\n",
     )
     .unwrap();
     let zip = pack_zip(&dep, &empty()).expect("pack the dep as a source zip");
@@ -240,8 +240,8 @@ fn a_single_file_child_mounts_beside_the_declaring_file_in_the_zip_lane() {
     .unwrap();
     std::fs::create_dir_all(app.join("src")).unwrap();
     std::fs::write(
-        app.join("src/mod.rut"),
-        "use dep::{go};\noffer fn main() -> i32 { return go(); }\n",
+        app.join("src/index.rut"),
+        "import { go } from \"dep\";\noffer function main() -> i32 { return go(); }\n",
     )
     .unwrap();
     let mut table = std::collections::BTreeMap::new();
@@ -251,9 +251,12 @@ fn a_single_file_child_mounts_beside_the_declaring_file_in_the_zip_lane() {
     let loaded =
         common::load(&app, &common::Table::from(table).depot()).expect("the zip dep mounts");
     let dep_pkg = pkg_named(&loaded, "dep");
-    assert_eq!(dep_pkg.children().keys().collect::<Vec<_>>(), vec!["tool"]);
     assert_eq!(
-        dep_pkg.children()["tool"].file,
+        dep_pkg.children().keys().collect::<Vec<_>>(),
+        vec!["tool.rut"]
+    );
+    assert_eq!(
+        dep_pkg.children()["tool.rut"].file,
         "tool.rut",
         "the single-file twin's record is its own name beside the declaring file"
     );
@@ -272,8 +275,8 @@ fn packs_the_dep_graph_and_loads_it_by_name() {
     std::fs::write(m.join("rut.jsonc"), r#"{"name": "m"}"#).unwrap();
     std::fs::create_dir_all(m.join("src")).unwrap();
     std::fs::write(
-        m.join("src/mod.rut"),
-        "pub fn four() -> i32 { return 4; }\n",
+        m.join("src/index.rut"),
+        "export function four() -> i32 { return 4; }\n",
     )
     .unwrap();
     // the dep's dep: a pkg whose own module declares host rows
@@ -281,7 +284,11 @@ fn packs_the_dep_graph_and_loads_it_by_name() {
     std::fs::create_dir_all(&s).unwrap();
     std::fs::write(s.join("rut.jsonc"), r#"{"name": "s"}"#).unwrap();
     std::fs::create_dir_all(s.join("src")).unwrap();
-    std::fs::write(s.join("src/mod.rut"), "pub host fn ping(x: i32) -> i32;\n").unwrap();
+    std::fs::write(
+        s.join("src/index.rut"),
+        "export host function ping(x: i32) -> i32;\n",
+    )
+    .unwrap();
     // m uses s
     std::fs::write(
         m.join("rut.jsonc"),
@@ -300,8 +307,8 @@ fn packs_the_dep_graph_and_loads_it_by_name() {
 
     std::fs::create_dir_all(main.join("src")).unwrap();
     std::fs::write(
-        main.join("src/mod.rut"),
-        "use m::{ four };\noffer fn main() -> i32 { return four(); }\n",
+        main.join("src/index.rut"),
+        "import { four } from \"m\";\noffer function main() -> i32 { return four(); }\n",
     )
     .unwrap();
 
@@ -311,11 +318,11 @@ fn packs_the_dep_graph_and_loads_it_by_name() {
     let s_dir = dep_dir(&names, "s");
     let mut want = vec![
         "rut.jsonc".to_string(),
-        "src/mod.rut".to_string(),
+        "src/index.rut".to_string(),
         format!("{m_dir}/rut.jsonc"),
-        format!("{m_dir}/src/mod.rut"),
+        format!("{m_dir}/src/index.rut"),
         format!("{s_dir}/rut.jsonc"),
-        format!("{s_dir}/src/mod.rut"),
+        format!("{s_dir}/src/index.rut"),
     ];
     want.sort();
     let mut got = names.clone();
@@ -339,7 +346,7 @@ fn packs_the_dep_graph_and_loads_it_by_name() {
     assert_eq!(session.root_spec().map(Spec::pkg), Some("main"));
     assert_eq!(
         pkg_named(&session, "main").src(),
-        "use m::{ four };\noffer fn main() -> i32 { return four(); }\n",
+        "import { four } from \"m\";\noffer function main() -> i32 { return four(); }\n",
         "the root mounts as source"
     );
     let sf = pkg_named(&session, "s");
@@ -402,8 +409,8 @@ fn the_directory_manifest_speaks_jsonc() {
 
     std::fs::create_dir_all(dir.join("src")).unwrap();
     std::fs::write(
-        dir.join("src/mod.rut"),
-        "pub fn seven() -> i32 { return 7; }\nfn main() -> i32 { return seven(); }\n",
+        dir.join("src/index.rut"),
+        "export function seven() -> i32 { return 7; }\nfunction main() -> i32 { return seven(); }\n",
     )
     .unwrap();
     let loaded = load_path(&dir, &empty()).unwrap();
@@ -423,8 +430,8 @@ fn a_directory_still_holding_rut_json_gets_the_pointed_refusal() {
 
     std::fs::create_dir_all(dir.join("src")).unwrap();
     std::fs::write(
-        dir.join("src/mod.rut"),
-        "pub fn seven() -> i32 { return 7; }\nfn main() -> i32 { return seven(); }\n",
+        dir.join("src/index.rut"),
+        "export function seven() -> i32 { return 7; }\nfunction main() -> i32 { return seven(); }\n",
     )
     .unwrap();
     let err = load_path(&dir, &empty()).unwrap_err().to_string();
@@ -446,23 +453,23 @@ fn a_packed_re_export_loads_when_the_re_exporter_owns_no_fn() {
         let dir = base.join(name);
         std::fs::create_dir_all(dir.join("src")).unwrap();
         std::fs::write(dir.join("rut.jsonc"), manifest).unwrap();
-        std::fs::write(dir.join("src/mod.rut"), src).unwrap();
+        std::fs::write(dir.join("src/index.rut"), src).unwrap();
         dir
     };
     write(
         "utilx",
         r#"{"name": "utilx"}"#,
-        "pub fn f() -> i32 { return 7; }\n",
+        "export function f() -> i32 { return 7; }\n",
     );
     write(
         "midx",
         r#"{"name": "midx", "deps": {"utilx": {"path": "../utilx"}}}"#,
-        "pub use utilx::{ f };\n",
+        "export { f } from \"utilx\";\n",
     );
     let app = write(
         "app",
         r#"{"name": "app", "deps": {"midx": {"path": "../midx"}}}"#,
-        "use midx::{ f };\noffer fn main() -> i32 { return f(); }\n",
+        "import { f } from \"midx\";\noffer function main() -> i32 { return f(); }\n",
     );
 
     let bytes = pack_zip(&app, &empty()).unwrap();
@@ -509,8 +516,8 @@ fn the_source_zip_carries_the_src_tree_and_the_child_miss_ledger() {
     std::fs::write(pkg.join("rut.jsonc"), r#"{"name": "pkg"}"#).unwrap();
     std::fs::create_dir_all(pkg.join("src")).unwrap();
     std::fs::write(
-        pkg.join("src/mod.rut"),
-        "mod gone;\nuse gone::{ f };\noffer fn main() -> i64 { return f(); }\n",
+        pkg.join("src/index.rut"),
+        "\nimport { f } from \"@/gone\";\nimport * as gone from \"@/gone\";\noffer function main() -> i64 { return f(); }\n",
     )
     .unwrap();
 
@@ -522,7 +529,7 @@ fn the_source_zip_carries_the_src_tree_and_the_child_miss_ledger() {
     let names = names_of(packed.bytes());
     assert_eq!(
         names,
-        vec!["rut.jsonc".to_string(), "src/mod.rut".to_string()],
+        vec!["rut.jsonc".to_string(), "src/index.rut".to_string()],
         "the source tree rides: {names:?}"
     );
     assert_eq!(packed.missing().len(), 1, "the child-miss ledger rides");

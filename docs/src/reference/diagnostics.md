@@ -68,7 +68,7 @@ naming the mount edge and the fix
 
 `StackTrace::capture() -> StackTrace` (a builtin `intrinsic struct`
 member — import-gated like every builtin struct:
-`use builtin::{ StackTrace }`) walks the VM's one call stack and stores
+`import { StackTrace } from "builtin"`) walks the VM's one call stack and stores
 raw frames:
 
 - the active frame innermost, then every frame outward — rut frames and
@@ -92,13 +92,13 @@ the host boundary** ([The host boundary](../core-concepts/host-boundary.md)).
 
 ```rut
 // builtin/src/stacktrace.rut — the surface (the engine hides the slot)
-pub intrinsic struct StackTrace {
-    pub fn capture() -> StackTrace;   // the capture entry
-    pub fn len(self) -> i32;          // frame count (innermost first)
-    pub fn name(self, i: i32) -> str; // frame i's function name
-    pub fn line(self, i: i32) -> i32; // call-site line (0 when stripped)
-    pub fn col(self, i: i32) -> i32;  // call-site column (0 when stripped)
-    pub fn render(self) -> str;       // the symbolication string
+export intrinsic struct StackTrace {
+    public function capture() -> StackTrace;   // the capture entry
+    public function len(self) -> i32;          // frame count (innermost first)
+    public function name(self, i: i32) -> str; // frame i's function name
+    public function line(self, i: i32) -> i32; // call-site line (0 when stripped)
+    public function col(self, i: i32) -> i32;  // call-site column (0 when stripped)
+    public function render(self) -> str;       // the symbolication string
 }
 ```
 
@@ -170,11 +170,11 @@ the message, and (via `vm.fuel_used()`, `heap_usage()`) the budget context
 ## Where the surfaces live
 
 - `panic(msg)` — the builtin intrinsic that raises (import-gated:
-  `use builtin::{ panic }`);
+  `import { panic } from "builtin"`);
   the `[disposal]` marker is the cleanup surface
   ([The Rc heap and destructors](rc-heap.md)).
 - `StackTrace::capture()` and the `StackTrace` struct — import-gated
-  builtin names: `use builtin::{ StackTrace }`
+  builtin names: `import { StackTrace } from "builtin"`
   ([builtin and the swappable
   packages](stdlib.md)).
 - The web runner surfaces the same data in its envelope: `"trap"` beside

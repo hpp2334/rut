@@ -15,11 +15,11 @@
 //! * cross-file: for a module-level name (a fn, a type, a module const)
 //!   EVERY world file is a candidate — each of its name positions runs
 //!   through the same walk IN THAT FILE'S OWN CONTEXT (its own stamp —
-//!   the own-package lanes key on it, so a sibling's `use m::{ x }` and
-//!   its `app::x` both resolve), and counts iff the answer contains a
-//!   target. No import-map pre-filter: a qualified spelling and a
-//!   pkg-rooted dep path both name no leaf the pre-filter
-//!   could see;
+//!   the own-package lanes key on it, so a sibling's
+//!   `import { x } from "…"` and its `x::y` both resolve), and counts
+//!   iff the answer contains a target. No import-map pre-filter: a
+//!   qualified spelling and a dep-namespace path both name no leaf the
+//!   pre-filter could see;
 //! * the one-name silence rides at the same cursor kinds it has for
 //!   definition ([`crate::feature::definition::definition_silent`]) — on
 //!   the query AND on every scanned site: a name the file binds twice
@@ -107,8 +107,8 @@ pub(crate) fn scan(w: &World, file: FileId, pos: u32, include_decl: bool) -> Sca
     // 2. the files worth scanning — the asking document first, each
     //    target's own file; a name the one walk can resolve from ANY
     //    world file reaches every world file: a module-level name (a
-    //    fn, a type, a module const — a sibling's bare use binding, its
-    //    qualified spelling, a pkg-rooted dep path all count) AND a
+    //    fn, a type, a module const — a sibling's bare import binding,
+    //    its qualified spelling, a dep-namespace path all count) AND a
     //    member (a field / enum member — a receiver types cross-file,
     //    so `p.x`, `Point { x: 1 }` and `Color::Red` in another file
     //    resolve to the same declaration). Locals stay in the doc.
@@ -158,8 +158,8 @@ pub(crate) fn scan(w: &World, file: FileId, pos: u32, include_decl: bool) -> Sca
             let site = cursor::cursor(w, id, sp.lo);
             let answer = match site {
                 // a declaring ident joins only through include_decl —
-                // its answer IS the def it declares (a use-statement
-                // leaf is no Decl — importing IS a reference)
+                // its answer IS the def it declares (an import row is
+                // no Decl — importing IS a reference)
                 Cursor::Decl(d) => {
                     if !include_decl {
                         continue;

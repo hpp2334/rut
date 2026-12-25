@@ -1,15 +1,14 @@
-//! The tier outs — the bare/locals/member/use tiers. Enumeration and
-//! the gates live in the collection doors (`members`,
-//! `bare`, `use_exports`, keyed on the walk's node);
-//! each tier here maps the rows it found to the wire items and
-//! applies the typed prefix (presentation, at the call site).
+//! The tier outs — the bare/locals/member/import tiers. Enumeration
+//! and the gates live in the collection doors (`members`,
+//! `bare`, `import_exports`, keyed on the walk's node); each tier here
+//! maps the rows it found to the wire items and applies the typed
+//! prefix (presentation, at the call site).
 
 use super::rows::{filtered, push_item, BindRow, CompletionOut, Row};
+use super::specifier::specifier_candidates;
 use super::CompletionKind;
-use crate::env::Io;
 use crate::resolve;
 use crate::world::{FileId, World};
-use rut_ast::AnyHandle;
 
 /// The member tier — the enumeration and the gates live in the
 /// collection door (`members`, keyed on the walk's node); this
@@ -75,7 +74,7 @@ pub(super) fn local_completions(w: &World, file: FileId, pos: u32) -> Vec<Comple
 
 /// The bare tier — the keyword table (the grammar's reserved set, one
 /// canonical list) ahead of the collection door's visible decls
-/// (`bare`: the bare-name gates — own, ambient, used-from —
+/// (`bare`: the bare-name gates — own, ambient, imported —
 /// live inside). The label filter is the call site's.
 pub(super) fn bare_tier_out(w: &World, file: FileId) -> Vec<CompletionOut> {
     let mut out: Vec<CompletionOut> = Vec::new();
@@ -93,46 +92,25 @@ pub(super) fn bare_tier_out(w: &World, file: FileId) -> Vec<CompletionOut> {
     out
 }
 
-// ---- the use-path tiers ----
+// ---- the import tiers ----
 
-/// The mod-name tier — the `mod NAME;` name slot's answer: the module
-/// files beside the open document, listed by the disk probe in
-/// `super::mod_name` (the loader's child spellings — the mount law's
-/// home is `ModuleEdges::resolve`). The slot's FILE facts derive
-/// from the file's own entry: the directory from its origin
-/// (`file://` uris only — [`super::mod_name::file_dir`]).
-/// No filesystem to ask (no env, or a non-`file://` uri) is an empty
-/// list — a miss is an empty list, never the bare dump. The gate: a
-/// name the open document ALREADY declares never re-offers (a
-/// duplicate `mod` is an error) — EXCEPT the decl under the cursor,
-/// whose own typed name stays a candidate.
-pub(super) fn mod_name_tier_out(
+/// The specifier tier — the specifier slot's answer: the candidates
+/// off the world's stamped records (the own package's `@/` spellings)
+/// plus, for a bare prefix, the direct deps and the prelude. The
+/// enumeration lives in [`super::specifier`]; this maps the rows to
+/// the wire items and applies the typed prefix (presentation, at the
+/// call site).
+pub(super) fn specifier_tier_out(
     w: &World,
     file: FileId,
-    io: Option<&dyn Io>,
-    node: AnyHandle,
     prefix: &str,
+    direct_deps: &std::collections::HashSet<String>,
 ) -> Vec<CompletionOut> {
-    let dir = super::mod_name::file_dir(&w.file(file).stamp.origin);
-    let (Some(dir), Some(io)) = (dir.as_deref(), io) else {
-        return Vec::new();
-    };
     let mut out: Vec<CompletionOut> = Vec::new();
-    for c in super::mod_name::list_child_mods(io, dir) {
-        // the declared gate — another `mod` decl of the open doc
-        // owning the name kills the candidate
-        if w.file(file)
-            .mods()
-            .iter()
-            .any(|m| m.h != node && m.name() == c.name)
-        {
-            continue;
-        }
-        // hover's own spelling for a mod edge (`file module —
-        // \`harness/mod.rut\``)
+    for c in specifier_candidates(w, file, prefix, direct_deps) {
         out.push(CompletionOut::plain(
-            c.name,
-            format!("file module — `{}`", c.file),
+            c.spec,
+            c.detail,
             Vec::new(),
             CompletionKind::Module,
         ));
@@ -140,72 +118,59 @@ pub(super) fn mod_name_tier_out(
     filtered(out, prefix)
 }
 
-/// The use tier — the enumeration, the walk and the pub gates live in
-/// the collection door (`use_exports`, keyed on the walk's use
-/// node); this maps its view rows to the wire items and applies the
-/// typed prefix (presentation, at the call site).
-pub(super) fn use_tier_out(
-    _w: &World,
-    ux: Option<crate::resolve::UseExports>,
+/// The import-clause tier — the enumeration, the walk and the
+/// visibility gates live in the collection door (`import_exports`,
+/// keyed on the walk's import node); this maps its view rows to the
+/// wire items and applies the typed prefix (presentation, at the call
+/// site).
+pub(super) fn import_tier_out(
+    rows: Option<Vec<crate::resolve::ExportRow>>,
     prefix: &str,
 ) -> Vec<CompletionOut> {
-    let Some(ux) = ux else {
+    let Some(rows) = rows else {
         return Vec::new();
     };
     let mut out: Vec<CompletionOut> = Vec::new();
-    match ux {
-        crate::resolve::UseExports::Modules(list) => {
-            for (m, origin) in list {
+    for r in rows {
+        match r {
+            crate::resolve::ExportRow::Ty(t) => {
+                push_item(&mut out, CompletionOut::of(&Row::Ty(t)));
+            }
+            crate::resolve::ExportRow::Fn(fv) => {
+                push_item(&mut out, CompletionOut::of(&Row::Fn(fv)));
+            }
+            crate::resolve::ExportRow::Const(l) => {
+                push_item(&mut out, CompletionOut::of(&Row::Const(l)));
+            }
+            // a re-export row: the imported name joined the target's
+            // surface. The cap law picks the icon
+            // until real resolution (same as the import classifier)
+            crate::resolve::ExportRow::ReExport(u) => {
                 push_item(
                     &mut out,
-                    CompletionOut::plain(m, origin, Vec::new(), CompletionKind::Module),
+                    CompletionOut::plain(
+                        u.name().to_string(),
+                        format!("re-export of {}::{}", u.spec(), u.imported()),
+                        Vec::new(),
+                        if crate::doc::is_cap(u.name()) {
+                            CompletionKind::Type
+                        } else {
+                            CompletionKind::Fn
+                        },
+                    ),
                 );
             }
-        }
-        crate::resolve::UseExports::Exports { tree, walked, rows } => {
-            let _ = walked;
-            for r in rows {
-                match r {
-                    // the walkable children — the detail renders the
-                    // module node's display path
-                    crate::resolve::ExportRow::Mod(m, child) => push_item(
-                        &mut out,
-                        CompletionOut::plain(
-                            m.name().to_string(),
-                            format!("file module — {}", tree.display(child)),
-                            m.doc_lines(),
-                            CompletionKind::Module,
-                        ),
+            // a namespace re-export — the surface nests through it
+            crate::resolve::ExportRow::Namespace(u) => {
+                push_item(
+                    &mut out,
+                    CompletionOut::plain(
+                        u.name().to_string(),
+                        format!("namespace {} — {}", u.name(), u.spec()),
+                        Vec::new(),
+                        CompletionKind::Module,
                     ),
-                    crate::resolve::ExportRow::Ty(t) => {
-                        push_item(&mut out, CompletionOut::of(&Row::Ty(t)));
-                    }
-                    crate::resolve::ExportRow::Fn(fv) => {
-                        push_item(&mut out, CompletionOut::of(&Row::Fn(fv)));
-                    }
-                    crate::resolve::ExportRow::Const(l) => {
-                        push_item(&mut out, CompletionOut::of(&Row::Const(l)));
-                    }
-                    // a `pub use` re-export: the imported name joined
-                    // the module's surface. The cap law picks the icon
-                    // until real resolution (same as the use classifier)
-                    crate::resolve::ExportRow::ReExport(u) => {
-                        let src = u.path().join("::");
-                        push_item(
-                            &mut out,
-                            CompletionOut::plain(
-                                u.name().to_string(),
-                                format!("re-export of {src}::{}", u.name()),
-                                Vec::new(),
-                                if crate::doc::is_cap(u.name()) {
-                                    CompletionKind::Type
-                                } else {
-                                    CompletionKind::Fn
-                                },
-                            ),
-                        );
-                    }
-                }
+                );
             }
         }
     }

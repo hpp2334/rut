@@ -13,14 +13,14 @@ use rut_ast::{ExprRef, StmtRef, TyRef};
 
 #[test]
 fn builtin_typeof_takes_one_type_operand() {
-    let (doc, diags) = parse("fn f() { let x = __builtin_typeof i32; }");
+    let (doc, diags) = parse("function f() { let x = __builtin_typeof i32; }");
     assert!(diags.is_empty(), "clean parse expected: {diags:?}");
     let ast = doc.ast();
     let ExprRef::Typeid(t) = let_init(ast, first_fn_body(ast)) else {
         panic!("expected Typeid(..) at the top");
     };
     let d = t.get(ast);
-    assert_eq!(d.span.lo, 17, "the node spans the keyword");
+    assert_eq!(d.span.lo, 23, "the node spans the keyword");
     let TyRef::Path(tp) = d.ty else {
         panic!("expected the type operand");
     };
@@ -31,8 +31,9 @@ fn builtin_typeof_takes_one_type_operand() {
 fn builtin_typeof_operand_spells_generic_shapes() {
     // a map shape with its arguments and an alias-expanded spelling are
     // the same node shape — one type operand
-    let (doc, diags) =
-        parse("fn f() { let a = __builtin_typeof map<str, f64>; let b = __builtin_typeof u32; }");
+    let (doc, diags) = parse(
+        "function f() { let a = __builtin_typeof map<str, f64>; let b = __builtin_typeof u32; }",
+    );
     assert!(diags.is_empty(), "clean parse expected: {diags:?}");
     let ast = doc.ast();
     match first_fn_body(ast).get(ast).stmts[0] {
@@ -51,7 +52,7 @@ fn builtin_typeof_operand_spells_generic_shapes() {
 
 #[test]
 fn builtin_typeof_in_type_position_is_the_misplacement() {
-    let (_, diags) = parse("fn f() { let x: __builtin_typeof i32 = 1; }");
+    let (_, diags) = parse("function f() { let x: __builtin_typeof i32 = 1; }");
     assert!(
         diags
             .iter()
@@ -62,10 +63,10 @@ fn builtin_typeof_in_type_position_is_the_misplacement() {
 
 #[test]
 fn a_malformed_builtin_typeof_operand_anchors_at_the_keyword() {
-    let (_, diags) = parse("fn f() { let x = __builtin_typeof; }");
+    let (_, diags) = parse("function f() { let x = __builtin_typeof; }");
     assert!(
-        diags.iter().any(|d| d.span.lo == 17
-            && d.span.hi == 33
+        diags.iter().any(|d| d.span.lo == 23
+            && d.span.hi == 39
             && d.msg.starts_with("`__builtin_typeof` needs a type operand")),
         "the parse error anchors at the keyword: {diags:?}"
     );
@@ -74,7 +75,7 @@ fn a_malformed_builtin_typeof_operand_anchors_at_the_keyword() {
 #[test]
 fn the_word_is_reserved() {
     // a binding may not carry it — it is the vocabulary, not a name
-    let (_, diags) = parse("fn f() { let __builtin_typeof = 1; }");
+    let (_, diags) = parse("function f() { let __builtin_typeof = 1; }");
     assert!(
         diags.iter().any(|d| d.msg.contains("expected")),
         "`__builtin_typeof` must not bind as a name: {diags:?}"
@@ -86,7 +87,7 @@ fn builtin_typeof_is_an_atom_under_operators() {
     // the folded value composes: postfix, binary, cast — the atom
     // frame's postfix loop owns what follows
     let (_, diags) = parse(
-        "fn f() { let a = __builtin_typeof u32 == __builtin_typeof u64; let b = __builtin_typeof i64 + 1; }",
+        "function f() { let a = __builtin_typeof u32 == __builtin_typeof u64; let b = __builtin_typeof i64 + 1; }",
     );
     assert!(diags.is_empty(), "clean parse expected: {diags:?}");
 }

@@ -28,7 +28,7 @@ impl PkgScope<'_> {
         let mths: Vec<(rut_ir::Name, InFile<Handle<MethodDeclNode>>)> = d.methods.clone();
         // THE MEMBER LAW — an intrinsic struct's layout and implementation
         // belong to the engine: its head carries no user contract (no
-        // `impl` list, no bracket markers); the members are bodiless
+        // `implement` list, no bracket markers); the members are bodiless
         // signatures only (the parser refuses bodies and fields).
         if d.linkage == Linkage::Intrinsic {
             if !d.impl_nodes.is_empty() {
@@ -73,7 +73,7 @@ impl PkgScope<'_> {
         }
         // the head's declared contracts: resolve each named interface and
         // prove the whole body against it ONCE, here (the declared-
-        // conformance law — use sites never re-run the member-set search)
+        // conformance law — import sites never re-run the member-set search)
         self.validate_impls(m, names, emit, build, name, d, &param_env, types);
         // the engine calls a `[disposal]` member with NO call site: its
         // body queues eagerly, so the per-type disposal row finds a
@@ -98,9 +98,10 @@ impl PkgScope<'_> {
         }
     }
 
-    /// Resolve the head's `impl` list and prove each contract against the
-    /// type's own body. The list is a naming position: each entry resolves
-    /// at the type's module under the ordinary use/visibility gate.
+    /// Resolve the head's `implement` list and prove each contract
+    /// against the type's own body. The list is a naming position: each
+    /// entry resolves at the type's file under the ordinary
+    /// import/visibility gate.
     #[allow(clippy::too_many_arguments)]
     fn validate_impls(
         &mut self,
@@ -151,7 +152,7 @@ impl PkgScope<'_> {
                 build.err(
                     nsp,
                     format!(
-                        "`{}`'s `impl` list names `{}`, which is not an interface",
+                        "`{}`'s `implement` list names `{}`, which is not an interface",
                         d.name.text,
                         types.name(t),
                     ),
@@ -162,7 +163,7 @@ impl PkgScope<'_> {
                 build.err(
                     nsp,
                     format!(
-                        "`{}` names `{}` twice in its `impl` list",
+                        "`{}` names `{}` twice in its `implement` list",
                         d.name.text,
                         types.iface_display(self, iface_id),
                     ),
@@ -229,8 +230,8 @@ impl PkgScope<'_> {
         }
     }
 
-    /// Is this resolved impl row exportable — the interface fully `pub`
-    /// and every member it requires fully `pub`?
+    /// Is this resolved impl row exportable — the interface fully
+    /// `export` and every member it requires fully `public`?
     fn impl_row_crosses(&self, types: &Types, row: TypeId, d: &DataDecl) -> bool {
         let TyKind::IfaceObj { iface_id, .. } = *types.table().kind(row) else {
             return false;
@@ -281,13 +282,13 @@ impl PkgScope<'_> {
             let mtext = tm.name.text.to_string();
             let Some((_, mh)) = d.methods.iter().find(|(n, _)| n.id == tm.name.id) else {
                 return Err(format!(
-                    "`{type_text}` implements `{iface_text}` but has no member `{mtext}`"
+                    "`{type_text}` implements `{iface_text}` but has no member `{mtext}` — declare it in the body, or remove the head's `implement {iface_text}`"
                 ));
             };
             let md = mh.get(self.files());
             if md.vis().is_none() {
                 return Err(format!(
-                    "`{type_text}` implements `{iface_text}` but member `{mtext}` is not public"
+                    "`{type_text}` implements `{iface_text}` but member `{mtext}` is not `public` — mark it `public`"
                 ));
             }
             if md.is_async() != tm.is_async {

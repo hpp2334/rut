@@ -9,16 +9,16 @@ use crate::lexer::span::Span;
 use crate::lexer::token::Tok;
 use crate::{
     AliasNode, BlockNode, DocData, EnumNode, FieldDeclNode, FieldRef, FnNode, Handle, IdentId,
-    InterfaceNode, Linkage, MemberRef, MethodDeclNode, MethodRef, ModDeclNode, ModKind,
-    ModifierNode, ModuleConstNode, ParamNode, ParamRef, PrimitiveNode, SelfParamNode, StructNode,
-    TyRef, UseNode,
+    ImportClause, ImportName, ImportNode, InterfaceNode, Linkage, MemberRef, MethodDeclNode,
+    MethodRef, ModKind, ModifierNode, ModuleConstNode, ParamNode, ParamRef, PrimitiveNode,
+    SelfParamNode, Specifier, StructNode, TyRef,
 };
 
 use crate::parser::expr::{ExprFrame, ExprMode};
-use crate::parser::frame::{pub_scope, Done, Frame, PubFrame, Step};
+use crate::parser::frame::{public_scope, Done, ExportFrame, Frame, Step};
 use crate::parser::stmt::BlockFrame;
 use crate::parser::ty::TypeFrame;
-use crate::parser::{with_doc, Name, Parser};
+use crate::parser::{spec_kind, with_doc, Name, Parser};
 
 // ---- item dispatch ----
 
@@ -40,9 +40,32 @@ pub(crate) fn classify_item(p: &mut Parser) -> Option<Frame> {
     let sp = p.span();
     match p.tok().clone() {
         Tok::Ident(kw) => match kw.as_str() {
-            "use" => Some(Frame::Use(UseFrame::new(Vec::new()))),
-            "mod" => Some(Frame::ModDecl(ModDeclFrame::new(Vec::new()))),
-            "pub" => Some(Frame::Pub(PubFrame::new())),
+            // the import edge — a private import (the re-export spells
+            // `export … from`); the keyword rides as the item's head
+            "import" => Some(Frame::Import(ImportFrame::new(Vec::new(), true))),
+            // `export` — the visibility spelling: the frame records the
+            // modifier and dispatches the declaration (or the re-export
+            // edge) it marks
+            "export" => Some(Frame::Export(ExportFrame::new())),
+            // a SCOPED `public(..)` at an item head is the repealed
+            // spelling's ordinary scope error (P4: the scope word's
+            // one value is `pkg`) — one diag, and the declaration
+            // itself still parses at the default
+            "public" if matches!(p.peek(1).tok, Tok::LParen) => {
+                p.bump(); // public
+                let _vis = public_scope(p);
+                classify_item(p)
+            }
+            // `public` is a MEMBER modifier — at an item head it is
+            // refused once, naming `export` (P3)
+            "public" => {
+                p.err(
+                    sp,
+                    "`public` marks a struct member — a top-level declaration is exported with `export`",
+                );
+                p.bump();
+                None
+            }
             "type" => Some(Frame::Alias(TypeAliasFrame::new(Vec::new()))),
             // the module-constant head: `const` declares, `let` binds
             // locally (the rejected head is CONSUMED so the module
@@ -61,17 +84,17 @@ pub(crate) fn classify_item(p: &mut Parser) -> Option<Frame> {
             "struct" => Some(Frame::Struct(TyDeclFrame::new(Vec::new()))),
             "interface" => Some(Frame::Interface(InterfaceFrame::new(Vec::new()))),
             // `intrinsic` — the engine linkage: the engine package's
-            // own `fn`/`struct`/`primitive` rows. The keyword is still
-            // ahead — the frame records it as the item's own leading
-            // modifier. A bare `primitive` is no spelling (the miss
-            // below names the one form).
+            // own `function`/`struct`/`primitive` rows. The keyword is
+            // still ahead — the frame records it as the item's own
+            // leading modifier. A bare `primitive` is no spelling (the
+            // miss below names the one form).
             "intrinsic" => Some(Frame::Surface(SurfaceFrame::new(
                 Linkage::Intrinsic,
                 Vec::new(),
             ))),
-            // `async fn` — the async declaration; the keyword rides as
-            // the item's first modifier
-            "async" if p.at_kw2("fn") => {
+            // `async function` — the async declaration; the keyword
+            // rides as the item's first modifier
+            "async" if p.at_kw2("function") => {
                 p.bump();
                 Some(Frame::Fn(FnFrame::new(with_mod(
                     Vec::new(),
@@ -79,10 +102,10 @@ pub(crate) fn classify_item(p: &mut Parser) -> Option<Frame> {
                     ModKind::Async,
                 ))))
             }
-            "fn" => Some(Frame::Fn(FnFrame::new(Vec::new()))),
-            // `offer fn` — the host-callable surface:
-            // contextual; only special directly before `fn`
-            "offer" if p.at_kw2("fn") => {
+            "function" => Some(Frame::Fn(FnFrame::new(Vec::new()))),
+            // `offer function` — the host-callable surface:
+            // contextual; only special directly before `function`
+            "offer" if p.at_kw2("function") => {
                 p.bump();
                 Some(Frame::Fn(FnFrame::new(with_mod(
                     Vec::new(),
@@ -91,9 +114,9 @@ pub(crate) fn classify_item(p: &mut Parser) -> Option<Frame> {
                 ))))
             }
             // `host` — the one native linkage left: the embedding host
-            // package. `extern` is removed — the loader + `offer fn`
-            // cover it. The keyword is still ahead — the frame records
-            // it as the item's own leading modifier
+            // package. `extern` is removed — the loader + `offer
+            // function` cover it. The keyword is still ahead — the
+            // frame records it as the item's own leading modifier
             "host" => Some(Frame::Surface(SurfaceFrame::new(Linkage::Host, Vec::new()))),
             // statement keywords at module scope
             "if" | "while" | "for" | "return" | "when" | "break" | "continue" | "await" => {
@@ -124,265 +147,244 @@ pub(crate) fn classify_item(p: &mut Parser) -> Option<Frame> {
     }
 }
 
-/// v1's parse_export_item inner dispatch — the `pub` frame records its
-/// modifier (span covering the `(..)` scope) and hands the chain down;
-/// every arm moves it into its item frame
-pub(crate) fn classify_pub(p: &mut Parser, mods: Vec<ModifierNode>) -> Option<Frame> {
+/// v1's parse_export_item inner dispatch — the `export` frame records
+/// its modifier (span covering the `(..)` scope) and hands the chain
+/// down; every arm moves it into its item frame. `{` and `*` are the
+/// re-export edge's clause heads — the same `ImportFrame` a bare
+/// `import` rides (the keyword is the visibility).
+pub(crate) fn classify_export(p: &mut Parser, mods: Vec<ModifierNode>) -> Option<Frame> {
     match p.tok().clone() {
         Tok::Ident(kw) => match kw.as_str() {
             "const" => Some(Frame::ModuleConst(ModuleConstFrame::new(mods))),
+            // `export let` is no declaration (P7)
             "let" => {
                 p.err_here(
-                    "`pub let` is no declaration — a surface constant is declared \
-                     with `pub const` (`pub const NAME: T = value;`)",
+                    "`export let` is no declaration — a package constant is declared \
+                     with `export const NAME: T = value;`",
                 );
                 p.bump();
                 None
             }
-            "mod" => Some(Frame::ModDecl(ModDeclFrame::new(mods))),
-            // `pub use` — the re-export: the imported names join the
-            // module's public surface (a private `use` imports only)
-            "use" => Some(Frame::Use(UseFrame::new(mods))),
             "type" => Some(Frame::Alias(TypeAliasFrame::new(mods))),
             "enum" => Some(Frame::Enum(EnumFrame::new(mods))),
             "struct" => Some(Frame::Struct(TyDeclFrame::new(mods))),
             "interface" => Some(Frame::Interface(InterfaceFrame::new(mods))),
-            // `pub async fn` — the async keyword rides as the chain's
-            // second modifier (`offer` does not combine with `pub` —
-            // the documented law; classify_item owns the bare forms)
-            "async" if p.at_kw2("fn") => {
+            // `export async function` — the async keyword rides as the
+            // chain's second modifier (`offer` does not combine with
+            // `export` — the documented law; classify_item owns the
+            // bare forms)
+            "async" if p.at_kw2("function") => {
                 let sp = p.span();
                 p.bump();
                 Some(Frame::Fn(FnFrame::new(with_mod(mods, sp, ModKind::Async))))
             }
-            "fn" => Some(Frame::Fn(FnFrame::new(mods))),
+            "function" => Some(Frame::Fn(FnFrame::new(mods))),
             "host" => Some(Frame::Surface(SurfaceFrame::new(Linkage::Host, mods))),
-            // `pub intrinsic` — the engine linkage keeps the spelled
-            // `pub` dial
+            // `export intrinsic` — the engine linkage keeps the
+            // spelled `export` dial
             "intrinsic" => Some(Frame::Surface(SurfaceFrame::new(Linkage::Intrinsic, mods))),
             _ => {
-                p.err_here(format!("`pub` must precede a declaration, found `{kw}`"));
+                p.err_here(format!("`export` must precede a declaration, found `{kw}`"));
                 None
             }
         },
+        // the re-export edge: `export { A } from "x"` /
+        // `export * as x from "x"` — the keyword is consumed, the
+        // clause is ahead
+        Tok::LBrace | Tok::Star => Some(Frame::Import(ImportFrame::new(mods, false))),
         _ => {
             let found = p.peek(0).describe();
-            p.err_here(format!("`pub` must precede a declaration, found {found}"));
+            p.err_here(format!(
+                "`export` must precede a declaration, found {found}"
+            ));
             None
         }
     }
 }
 
-// ---- use ----
+// ---- the import edge ----
 
-/// The refusal of a `*` on a use line — a use names its leaves; the
-/// star is no leaf, bare or inside a brace list.
-const STAR_MSG: &str =
-    "there is no `*` in a `use` — a `use` names its leaves (`use pkg::{ A, B }`)";
+/// The refusal of a `*` on an edge — a `*` names a namespace (`* as
+/// x`); bare, or inside a named list, it is refused (P5).
+const STAR_MSG: &str = "a `*` names a namespace — `import * as name from \"…\"`";
 
-/// The top-level use law's two sentences. A `use` — the import, and
-/// its `pub use` re-export — declares at module scope: the statement
-/// grammar refuses the head inside any body (stmt.rs), and a struct
-/// body refuses the clause at member position (`TypeBodyFrame`). One
-/// voice per head, wherever a non-module list would otherwise misread
-/// it — a body reads a path, a struct body a field.
-pub(crate) const USE_SCOPE_MSG: &str =
-    "`use` is a top-level declaration — imports and re-exports live at the top of a file, not inside a body";
-pub(crate) const PUB_SCOPE_MSG: &str =
-    "`pub` marks a top-level declaration — exports and re-exports live at the top of a file, not inside a body";
+/// The top-level law's three sentences. `import` (and its `export …
+/// from` re-export) declares at module scope: the statement grammar
+/// refuses the head inside any body (stmt.rs), and a struct body
+/// refuses the clause at member position (`TypeBodyFrame`). One voice
+/// per head, wherever a non-module list would otherwise misread it —
+/// a body reads a path, a struct body a field.
+pub(crate) const IMPORT_SCOPE_MSG: &str =
+    "`import` is a top-level declaration — imports and re-exports live at the top of a file, not inside a body";
+pub(crate) const EXPORT_SCOPE_MSG: &str =
+    "`export` marks a top-level declaration — exports and re-exports live at the top of a file, not inside a body";
+pub(crate) const PUBLIC_STMT_MSG: &str = "`public` marks a struct member — not a statement";
 
 /// the law's voice — ONE diag at the head keyword's own span
-pub(crate) fn refuse_use_head(p: &mut Parser, head: &str) {
-    let msg = if head == "use" {
-        USE_SCOPE_MSG
-    } else {
-        PUB_SCOPE_MSG
+pub(crate) fn refuse_scope_head(p: &mut Parser, head: &str) {
+    let msg = match head {
+        "import" => IMPORT_SCOPE_MSG,
+        "export" => EXPORT_SCOPE_MSG,
+        _ => PUBLIC_STMT_MSG,
     };
     p.err(p.span(), msg);
 }
 
-/// `pub? use pkg::A::B::{C, D};` / `use pkg::A::B::C;` — the path walks
-/// `ident (:: ident)*` (`path[0]` is the package, the middle segments
-/// name modules), then the leaf is a brace list or a single name (the
-/// LAST path segment pops into names). The flat forms —
-/// `use pkg::{A, B};` / `use pkg::A;` — degenerate to `path = [pkg]`.
-/// The span starts at the item's FIRST token (the leading modifier
-/// when one is spelled, `use` otherwise).
-pub(crate) struct UseFrame {
+/// `import { A, b as c } from "x";` / `import * as x from "x";` — and
+/// the same shapes behind `export`/`export(pkg)`, the re-export (the
+/// keyword is the visibility; `classify_export` hands the edge here
+/// with its modifier already recorded). The specifier is a string
+/// literal validated once by `spec_kind` (P8); the named clause binds
+/// its LOCAL names (each alias, else each name) under the one-name
+/// law. The span starts at the item's FIRST token (`export(pkg)` when
+/// spelled, `import` otherwise).
+pub(crate) struct ImportFrame {
     modifiers: Vec<ModifierNode>,
+    /// the `import` keyword is still ahead (`false` behind
+    /// `export`/`export(pkg)`, which the export frame consumed)
+    kw_ahead: bool,
     lo: u32,
-    path: Vec<crate::Name>,
-    names: Vec<crate::Name>,
-    /// the `{..}` group's span (braces included) — stamped only when
-    /// the group's closing brace landed
-    group: Option<Span>,
-    /// a brace leaf was opened and its `}` never landed — the use is
+    names: Vec<ImportName>,
+    namespace: Option<Name>,
+    /// the specifier, once its string literal landed
+    spec: Option<Specifier>,
+    /// a brace was opened and its `}` never landed — the edge is
     /// still open at EOF (the edit lane's survivor rule asks this)
     brace_open: bool,
 }
 
-impl UseFrame {
-    pub(crate) fn new(modifiers: Vec<ModifierNode>) -> Self {
-        UseFrame {
+impl ImportFrame {
+    pub(crate) fn new(modifiers: Vec<ModifierNode>, kw_ahead: bool) -> Self {
+        ImportFrame {
             modifiers,
+            kw_ahead,
             lo: 0,
-            path: Vec::new(),
             names: Vec::new(),
-            group: None,
+            namespace: None,
+            spec: None,
             brace_open: false,
         }
     }
 
-    fn push_seg(&mut self, n: Name) {
-        self.path.push(n);
-    }
-    fn push_name(&mut self, n: Name) {
-        self.names.push(n);
-    }
-
     pub(crate) fn step(&mut self, p: &mut Parser) -> Step {
         self.lo = item_lo(&self.modifiers, p.span().lo);
-        p.bump(); // use — the lo already covers a leading modifier
-        let Some(pkg) = p.expect_ident("a package name") else {
-            p.sync_stmt();
-            // the incomplete rung: `use` alone at the typing edge — the
-            // empty-path use keeps a real item at the cursor
-            return self.partial(p);
-        };
-        self.push_seg(pkg);
-        if !p.eat_punct(Tok::Colon2) {
-            p.err_here(
-                "expected `::` after the package name — use paths spell `use <pkg>::{A, B};`",
-            );
-            p.sync_stmt();
-            // the incomplete rung: the path parsed, the leaf never
-            // materialized — the partial use keeps a real node at the
-            // cursor instead of a fence
-            return self.partial(p);
+        if self.kw_ahead {
+            p.bump(); // import — the lo already covers a leading modifier
         }
-        if matches!(p.tok(), Tok::LBrace) {
-            let brace_lo = p.span().lo;
-            p.bump(); // {
-            self.brace_open = true;
-            if !self.brace_names(p) {
+        if matches!(p.tok(), Tok::Star) {
+            // the namespace clause: `* as name`
+            let star_span = p.span();
+            p.bump();
+            if !p.at_kw("as") {
+                // the clause never completed — the edge stays open at
+                // the star (the partial rung's real node, incomplete)
+                p.err(star_span, STAR_MSG);
+                self.brace_open = true;
                 p.sync_stmt();
+                p.eat_punct(Tok::Semi);
                 return self.partial(p);
             }
-            self.group = Some(Span::new(brace_lo, p.prev_end));
+            p.bump(); // as
+                      // `from` after `as` is the edge's own keyword — the name
+                      // is missing, not spelled (`as`/`from` stay contextual)
+            if p.at_kw("from") {
+                p.err(
+                    p.span(),
+                    "expected a namespace name after `as`, found `from`",
+                );
+                self.brace_open = true;
+                p.sync_stmt();
+                p.eat_punct(Tok::Semi);
+                return self.partial(p);
+            }
+            let Some(n) = p.expect_ident("a namespace name after `as`") else {
+                p.sync_stmt();
+                p.eat_punct(Tok::Semi);
+                return self.partial(p);
+            };
+            self.namespace = Some(n);
+        } else if matches!(p.tok(), Tok::LBrace) {
+            // the named clause: `{}`, `{ A }`, `{ a as b, C, }`
+            if !self.named_list(p) {
+                p.sync_stmt();
+                p.eat_punct(Tok::Semi);
+                return self.partial(p);
+            }
         } else {
-            // the module path: `ident (:: ident)*`, then either the
-            // brace leaf or the `::ident` single-name leaf
-            loop {
-                if matches!(p.tok(), Tok::Star) {
-                    // a `*` is no leaf: one diag at the star, then the
-                    // partial use (the leaf never materialized) — never
-                    // a fence
-                    p.err(p.span(), STAR_MSG);
-                    p.sync_stmt();
-                    return self.partial(p);
-                }
-                let Some(seg) = p.expect_ident("a path segment") else {
-                    p.sync_stmt();
-                    // the incomplete rung: the path continues (`use
-                    // pkg::` at the typing edge) — the partial use
-                    return self.partial(p);
-                };
-                self.push_seg(seg);
-                if !p.eat_punct(Tok::Colon2) {
-                    break;
-                }
-                if matches!(p.tok(), Tok::LBrace) {
-                    let brace_lo = p.span().lo;
-                    p.bump(); // {
-                    if !self.brace_names(p) {
-                        p.sync_stmt();
-                        return self.partial(p);
-                    }
-                    self.group = Some(Span::new(brace_lo, p.prev_end));
-                    break;
-                }
-            }
+            // no default import: the clause is the edge's first piece
+            let found = p.peek(0).describe();
+            p.err_here(format!("expected an imported name, found {found}"));
+            p.sync_stmt();
+            p.eat_punct(Tok::Semi);
+            return self.partial(p);
         }
-        if self.names.is_empty() && self.group.is_none() {
-            // no brace leaf: the single-name leaf is the LAST path
-            // segment — `use pkg::A;` (the flat form) and
-            // `use pkg::A::B::C;` pop it; `use pkg::A::B;` spells a mod
-            // path with nothing at the leaf
-            match self.path.len() {
-                0 | 1 => {} // `use pkg::{};` — names stay empty, as today
-                3 => p.err_here(
-                    "`use pkg::A::B;` imports nothing — spell a name at the leaf (`::{ C }` or `::C`)",
-                ),
-                _ => {
-                    let seg = self.path.pop().expect("path depth checked above");
-                    self.names.push(seg);
-                }
-            }
+        if !p.at_kw("from") {
+            p.err_here("expected `from` before the specifier");
+            p.sync_stmt();
+            p.eat_punct(Tok::Semi);
+            return self.partial(p);
+        }
+        p.bump(); // from
+        let spec_span = p.span();
+        let Tok::Str(text) = p.tok().clone() else {
+            let found = p.peek(0).describe();
+            p.err_here(format!(
+                "expected an import specifier (a string literal), found {found}"
+            ));
+            p.sync_stmt();
+            p.eat_punct(Tok::Semi);
+            return self.partial(p);
+        };
+        p.bump();
+        // the one spelling check (P8) — the edge still forms; the diag
+        // rides the panel and the graph refuses the unresolved head
+        if let Err(why) = spec_kind(&text) {
+            p.err(spec_span, why);
         }
         p.expect(Tok::Semi);
-        // the head's span BEFORE the take — name_span keys on it
-        let name_span = self.path.first().map(|n| n.span).unwrap_or(Span::new(0, 0));
-        let node = with_doc!(
-            p,
-            UseNode {
-                span: p.span_from(self.lo),
-                modifiers: std::mem::take(&mut self.modifiers),
-                path: std::mem::take(&mut self.path),
-                name_span,
-                names: std::mem::take(&mut self.names),
-                group: self.group.take(),
-                closed: !self.brace_open,
-                doc: DocData::default(),
-            }
-        );
-        Step::Pop(Done::Item(node.allocate(&mut p.ast)))
+        self.spec = Some(Specifier {
+            span: spec_span,
+            text,
+        });
+        self.pop(p)
     }
 
-    /// the incomplete rung: the path parsed but the leaf never
-    /// materialized — emit the partial use (absent group, no names)
-    /// instead of fencing; the span runs to the cursor's token (the
-    /// sync point — the region the typing continues in) so the
-    /// cursor's walk lands on a real node, and the diag rows stay
-    fn partial(&mut self, p: &mut Parser) -> Step {
-        let name_span = self.path.first().map(|n| n.span).unwrap_or(Span::new(0, 0));
-        let end = p.span().lo.max(self.lo);
-        let node = with_doc!(
-            p,
-            UseNode {
-                span: Span::new(self.lo, end),
-                modifiers: std::mem::take(&mut self.modifiers),
-                path: std::mem::take(&mut self.path),
-                name_span,
-                names: std::mem::take(&mut self.names),
-                group: None,
-                closed: !self.brace_open,
-                doc: DocData::default(),
-            }
-        );
-        Step::Pop(Done::Item(node.allocate(&mut p.ast)))
-    }
-
-    /// the brace leaf — `::{A, B}` — one or more idents — a `*` is
-    /// refused at the star and skipped (`STAR_MSG`). `false` when the
-    /// list failed to parse (the caller resyncs). The frame's
-    /// `brace_open` clears exactly when the leaf's own `}` lands.
-    fn brace_names(&mut self, p: &mut Parser) -> bool {
+    /// the named clause — `{ A, b as c, }` — with the `*` refused
+    /// inside (P5, skipped so the names around it survive). `false`
+    /// when the list failed to parse (the caller resyncs). The frame's
+    /// `brace_open` clears exactly when the list's own `}` lands.
+    fn named_list(&mut self, p: &mut Parser) -> bool {
+        p.bump(); // {
+        self.brace_open = true;
         loop {
             if p.eat_punct(Tok::RBrace) {
                 self.brace_open = false;
                 return true;
             }
             if matches!(p.tok(), Tok::Star) {
-                // a `*` is no list member: one diag at the star, the
-                // star is skipped — the names around it survive, the
-                // group closes
+                // a bare `*` is no list member: one diag at the star,
+                // the star is skipped — the names around it survive
                 p.err(p.span(), STAR_MSG);
                 p.bump();
             } else {
-                let Some(n) = p.expect_ident("a used name") else {
+                let Some(name) = p.expect_ident("an imported name") else {
                     return false;
                 };
-                self.push_name(n);
+                // the optional alias — `as`/`from` stay contextual;
+                // `as from` reads the edge's own keyword where the
+                // alias belongs, the missing-alias refusal
+                let alias = if p.at_kw("as") {
+                    p.bump();
+                    if p.at_kw("from") {
+                        p.err(p.span(), "expected an alias after `as`, found `from`");
+                        None
+                    } else {
+                        p.expect_ident("an alias after `as`")
+                    }
+                } else {
+                    None
+                };
+                self.names.push(ImportName { name, alias });
             }
             if !p.eat_punct(Tok::Comma) {
                 if p.expect(Tok::RBrace).is_some() {
@@ -393,53 +395,48 @@ impl UseFrame {
         }
     }
 
-    pub(crate) fn absorb(&mut self, _p: &mut Parser, _d: Done) -> Step {
-        unreachable!("use frame pushes no children")
-    }
-}
-
-// ---- mod decl ----
-
-/// `pub? mod NAME;` — a file-module DECLARATION: the body lives in the
-/// sibling `NAME/mod.rut` (or the single-file `NAME.rut`); the loader
-/// mounts it. ONE mod grammar — the inline `mod NAME { .. }` block
-/// form is gone from the grammar, so a stray block is the ordinary
-/// ``expected `;` `` error.
-pub(crate) struct ModDeclFrame {
-    modifiers: Vec<ModifierNode>,
-    lo: u32,
-    name: Name,
-}
-
-impl ModDeclFrame {
-    pub(crate) fn new(modifiers: Vec<ModifierNode>) -> Self {
-        ModDeclFrame {
-            modifiers,
-            lo: 0,
-            name: Name {
-                ident: IdentId(0),
-                span: Span::new(0, 0),
-            },
-        }
-    }
-
-    pub(crate) fn step(&mut self, p: &mut Parser) -> Step {
-        self.lo = item_lo(&self.modifiers, p.span().lo);
-        p.bump(); // mod
-        let Some(name) = p.expect_ident("a module name") else {
-            return Step::Pop(Done::Failed);
+    /// the complete edge — the clause settled, the specifier in hand
+    fn pop(&mut self, p: &mut Parser) -> Step {
+        let clause = match self.namespace.take() {
+            Some(n) => ImportClause::Namespace(n),
+            None => ImportClause::Named(std::mem::take(&mut self.names)),
         };
-        self.name = name;
-        p.expect(Tok::Semi);
         let node = with_doc!(
             p,
-            ModDeclNode {
+            ImportNode {
                 span: p.span_from(self.lo),
                 modifiers: std::mem::take(&mut self.modifiers),
-                name: crate::Name {
-                    ident: self.name.ident,
-                    span: self.name.span
+                clause,
+                spec: self.spec.take().expect("the specifier was parsed"),
+                closed: !self.brace_open,
+                doc: DocData::default(),
+            }
+        );
+        Step::Pop(Done::Item(node.allocate(&mut p.ast)))
+    }
+
+    /// the incomplete rung: the edge is being typed (the clause, the
+    /// `from`, or the specifier never materialized) — emit the partial
+    /// edge instead of fencing; the span runs to the cursor's token
+    /// (the sync point — the region the typing continues in) so the
+    /// cursor's walk lands on a real node, and the diag rows stay
+    fn partial(&mut self, p: &mut Parser) -> Step {
+        let clause = match self.namespace.take() {
+            Some(n) => ImportClause::Namespace(n),
+            None => ImportClause::Named(std::mem::take(&mut self.names)),
+        };
+        let end = p.span().lo.max(self.lo);
+        let node = with_doc!(
+            p,
+            ImportNode {
+                span: Span::new(self.lo, end),
+                modifiers: std::mem::take(&mut self.modifiers),
+                clause,
+                spec: Specifier {
+                    span: Span::new(0, 0),
+                    text: String::new(),
                 },
+                closed: !self.brace_open,
                 doc: DocData::default(),
             }
         );
@@ -447,7 +444,7 @@ impl ModDeclFrame {
     }
 
     pub(crate) fn absorb(&mut self, _p: &mut Parser, _d: Done) -> Step {
-        unreachable!("mod decl frame pushes no children")
+        unreachable!("import frame pushes no children")
     }
 }
 
@@ -745,7 +742,7 @@ fn generic_params_more(
                 return Some(n);
             }
             p.err_here(format!(
-                "`{owner}` generic parameters take no `requires` bounds — inline bounds bind fn/method/struct generics only"
+                "`{owner}` generic parameters take no `requires` bounds — inline bounds bind function/method/struct generics only"
             ));
             // skip the rejected bound so the list continues cleanly
             while !matches!(
@@ -774,14 +771,14 @@ pub(crate) struct TyDeclFrame {
     requires: Vec<(Name, TyRef)>,
     /// the generic whose `requires` bound is being parsed (GenBound stage)
     pending: Option<Name>,
-    /// the head's declared interfaces, in `impl` clause order
+    /// the head's declared interfaces, in `implement` clause order
     impls: Vec<TyRef>,
 }
 
 #[derive(Clone, Copy)]
 enum TdStage {
     GenBound,
-    /// the `impl` clause's type paths — one per comma
+    /// the `implement` clause's type paths — one per comma
     ImplTy,
     Body,
 }
@@ -822,7 +819,7 @@ impl TyDeclFrame {
         self.after_head(p)
     }
 
-    /// After the generic/`requires` head: the optional `impl` clause
+    /// After the generic/`requires` head: the optional `implement` clause
     /// and the body — a `(` is refused (one shape grammar).
     fn after_head(&mut self, p: &mut Parser) -> Step {
         if matches!(p.tok(), Tok::LParen) {
@@ -835,13 +832,13 @@ impl TyDeclFrame {
         self.after_impl(p)
     }
 
-    /// The head's optional `impl I1, I2` clause — first type, then one
+    /// The head's optional `implement I1, I2` clause — first type, then one
     /// per comma; the terminator (`{` / `;`) follows the last type.
     fn after_impl(&mut self, p: &mut Parser) -> Step {
-        if p.at_kw("impl") {
-            p.bump(); // impl
+        if p.at_kw("implement") {
+            p.bump(); // implement
             if !matches!(p.tok(), Tok::Ident(_)) || p.at_item_start() {
-                p.err_here("expected an interface name after `impl`");
+                p.err_here("expected an interface name after `implement`");
                 // drop the offending run without crossing a following
                 // item's head, so a bodiless malformed head leaves the
                 // next item to the top-level frame
@@ -1198,13 +1195,13 @@ impl TypeBodyFrame {
                     }
                     while let Tok::Ident(m) = p.tok().clone() {
                         match m.as_str() {
-                            "pub" => {
+                            "public" => {
                                 let m_lo = p.span().lo;
                                 p.bump();
-                                let v = pub_scope(p);
+                                let v = public_scope(p);
                                 mods.push(ModifierNode {
                                     span: Span::new(m_lo, p.prev_end.max(m_lo)),
-                                    kind: ModKind::Pub(v),
+                                    kind: ModKind::Public(v),
                                 });
                             }
                             "static" => {
@@ -1234,17 +1231,17 @@ impl TypeBodyFrame {
                             _ => break,
                         }
                     }
-                    if p.at_kw("fn") {
+                    if p.at_kw("function") {
                         if mods.iter().any(|m| matches!(m.kind, ModKind::Static)) {
                             p.err(
                                 lo,
-                                "there is no `static fn` — a method without `self` IS a struct method",
+                                "there is no `static function` — a method without `self` IS a struct method",
                             );
                         }
                         if mods.iter().any(|m| matches!(m.kind, ModKind::Const)) {
                             p.err(
                                 lo,
-                                "there is no `const fn` — const rides fields, not methods",
+                                "there is no `const function` — const rides fields, not methods",
                             );
                         }
                         self.seen_method = true;
@@ -1275,13 +1272,13 @@ impl TypeBodyFrame {
                     }
                     while let Tok::Ident(m) = p.tok().clone() {
                         match m.as_str() {
-                            "pub" => {
+                            "public" => {
                                 let m_lo = p.span().lo;
                                 p.bump();
-                                let v = pub_scope(p);
+                                let v = public_scope(p);
                                 mods.push(ModifierNode {
                                     span: Span::new(m_lo, p.prev_end.max(m_lo)),
-                                    kind: ModKind::Pub(v),
+                                    kind: ModKind::Public(v),
                                 });
                             }
                             "static" => {
@@ -1312,19 +1309,19 @@ impl TypeBodyFrame {
                         }
                     }
                     if matches!(p.tok(), Tok::LBracket) {
-                        p.err(lo, "the bracket marker comes first — e.g. `[disposal] pub fn ..` (marker-before-visibility)");
+                        p.err(lo, "the bracket marker comes first — e.g. `[disposal] public function ..` (marker-before-visibility)");
                     }
-                    if p.at_kw("fn") {
+                    if p.at_kw("function") {
                         if mods.iter().any(|m| matches!(m.kind, ModKind::Static)) {
                             p.err(
                                 lo,
-                                "there is no `static fn` — a method without `self` IS a struct method",
+                                "there is no `static function` — a method without `self` IS a struct method",
                             );
                         }
                         if mods.iter().any(|m| matches!(m.kind, ModKind::Const)) {
                             p.err(
                                 lo,
-                                "there is no `const fn` — const rides fields, not methods",
+                                "there is no `const function` — const rides fields, not methods",
                             );
                         }
                         self.seen_method = true;
@@ -1339,7 +1336,7 @@ impl TypeBodyFrame {
                     if mods.iter().any(|m| matches!(m.kind, ModKind::Marker(_))) {
                         p.err(
                             lo,
-                            "a bracket marker belongs to a method — `[disposal] fn ..`",
+                            "a bracket marker belongs to a method — `[disposal] function ..`",
                         );
                     }
                     if self.seen_method {
@@ -1348,15 +1345,46 @@ impl TypeBodyFrame {
                             "fields come first — a type body declares its fields before its methods",
                         );
                     }
-                    // the top-level use law at member position: a use
-                    // CLAUSE — `use` and the package name after it — is
-                    // refused once and fenced in the field list; a field
-                    // merely NAMED `use` (`use: i32`) is no clause and
-                    // stays a field
-                    if p.at_kw("use") && matches!(p.peek(1).tok, Tok::Ident(_)) {
-                        refuse_use_head(p, "use");
-                        p.sync_stmt();
-                        p.eat_punct(Tok::Semi);
+                    // the top-level law at member position: an import
+                    // CLAUSE is refused once and fenced in the field
+                    // list (the keywords are reserved — a field can
+                    // never be named `import`/`export`)
+                    if p.at_kw("import") || p.at_kw("export") {
+                        let head = match p.tok() {
+                            Tok::Ident(w) => w.clone(),
+                            _ => unreachable!("at_kw matched an ident"),
+                        };
+                        refuse_scope_head(p, &head);
+                        // the edge's own `;` ends the line — one diag,
+                        // the whole edge fenced in the field list (a
+                        // balanced-brace sync would strand the edge's
+                        // `from "…" ;` tail as a second, lying diag);
+                        // a `}` at the line's own depth is the type
+                        // body's own and stays for the list
+                        let mut depth = 0i32;
+                        loop {
+                            match p.tok() {
+                                Tok::Eof => break,
+                                Tok::Semi if depth == 0 => {
+                                    p.bump();
+                                    break;
+                                }
+                                Tok::LBrace => {
+                                    depth += 1;
+                                    p.bump();
+                                }
+                                Tok::RBrace => {
+                                    if depth == 0 {
+                                        break;
+                                    }
+                                    depth -= 1;
+                                    p.bump();
+                                }
+                                _ => {
+                                    p.bump();
+                                }
+                            }
+                        }
                         let (before, mark) = (self.before, self.dmark);
                         self.fields.push(FieldRef::Error(p.fence(before, mark)));
                         continue;
@@ -1389,10 +1417,10 @@ impl TypeBodyFrame {
                     let marker = Self::parse_member_marker(p);
                     while let Tok::Ident(m) = p.tok().clone() {
                         match m.as_str() {
-                            "pub" => {
+                            "public" | "export" => {
                                 p.bump();
-                                let _ = pub_scope(p);
-                                p.err(lo, "interface members carry no `pub` — the interface's visibility rules");
+                                let _ = public_scope(p);
+                                p.err(lo, "interface members carry no `public` or `export` — the interface's visibility rules");
                             }
                             "async" => {
                                 let sp = p.span();
@@ -1410,17 +1438,19 @@ impl TypeBodyFrame {
                             "`[{text}]` marks an inherent member — engine contracts are declared on the type's own body, never an interface"
                         ));
                     }
-                    if p.at_kw("fn") {
+                    if p.at_kw("function") {
                         self.stage = TbStage::Method;
                         return Step::Push(Frame::Method(MethodFrame::new(
                             mods, lo.lo, false, true,
                         )));
                     }
+                    let found = p.peek(0).describe();
                     if mods.iter().any(|m| matches!(m.kind, ModKind::Async)) {
-                        p.err(lo, "expected `fn` after `async`");
+                        p.err_here(format!("expected `function` after `async`, found {found}"));
+                    } else {
+                        let what = self.mode_noun();
+                        p.err_here(format!("{what} — expected `function`, found {found}"));
                     }
-                    let (what, found) = (self.mode_noun(), p.peek(0).describe());
-                    p.err_here(format!("{what} — expected `fn`, found {found}"));
                     p.sync_stmt();
                 }
             }
@@ -1505,7 +1535,7 @@ impl TypeBodyFrame {
 
 pub(crate) struct MethodFrame {
     /// the member's first-token lo — the span law starts the decl there
-    /// (the leading modifier when one is spelled, `fn` otherwise)
+    /// (the leading modifier when one is spelled, `function` otherwise)
     lo: u32,
     /// the spelled modifiers, in source order
     modifiers: Vec<ModifierNode>,
@@ -1696,7 +1726,7 @@ impl MethodFrame {
 
 pub(crate) struct FnFrame {
     /// the item's first-token lo — the span law starts the decl there
-    /// (the leading modifier when one is spelled, `fn` otherwise)
+    /// (the leading modifier when one is spelled, `function` otherwise)
     lo: u32,
     /// the spelled modifiers, in source order — the node's `vis()`/
     /// `is_async()`/`entry()` derive from them
@@ -1744,7 +1774,7 @@ impl FnFrame {
         };
         self.name = name;
         if matches!(p.tok(), Tok::Lt) {
-            let (gens, pending) = generic_params(p, true, "fn");
+            let (gens, pending) = generic_params(p, true, "function");
             self.generics = gens;
             if let Some(n) = pending {
                 self.pending = Some(n);
@@ -1789,7 +1819,7 @@ impl FnFrame {
                     span: self.name.span
                 },
                 generics: std::mem::take(&mut self.generics),
-                params: self.params.take().expect("fn without params"),
+                params: self.params.take().expect("function without params"),
                 ret: self.ret.take(),
                 bounds: std::mem::take(&mut self.bounds),
                 body: None,
@@ -1805,7 +1835,7 @@ impl FnFrame {
             (FnSStage::GenBound, Done::Ty(t)) => {
                 let g = self.pending.take().expect("bound without a parameter");
                 self.bounds.push((g, t));
-                let pending = generic_params_more(p, true, "fn", &mut self.generics);
+                let pending = generic_params_more(p, true, "function", &mut self.generics);
                 if let Some(n) = pending {
                     self.pending = Some(n);
                     return Step::Push(Frame::Type(TypeFrame::new_bound(p)));
@@ -1839,7 +1869,7 @@ impl FnFrame {
                             span: self.name.span
                         },
                         generics: std::mem::take(&mut self.generics),
-                        params: self.params.take().expect("fn without params"),
+                        params: self.params.take().expect("function without params"),
                         ret: self.ret.take(),
                         bounds: std::mem::take(&mut self.bounds),
                         body: Some(body),
@@ -1856,7 +1886,7 @@ impl FnFrame {
                 self.pop(p)
             }
             (FnSStage::Body, Done::Failed) => Step::Pop(Done::Failed),
-            _ => unreachable!("fn frame receives params, types, or a body"),
+            _ => unreachable!("function frame receives params, types, or a body"),
         }
     }
 }
@@ -1936,12 +1966,12 @@ impl SurfaceFrame {
         }
     }
 
-    /// The `intrinsic` spellings: a bodiless `fn`, a fieldless
+    /// The `intrinsic` spellings: a bodiless `function`, a fieldless
     /// `struct` (bodiless members only), and a `primitive` (the one
     /// spelling of a boot primitive).
     fn intrinsic_step(&mut self, p: &mut Parser) -> Step {
         match p.tok().clone() {
-            Tok::Ident(k) if k == "fn" => {
+            Tok::Ident(k) if k == "function" => {
                 p.bump();
                 let Some(name) = p.expect_ident("a function name") else {
                     return Step::Pop(Done::Failed);
@@ -1950,9 +1980,9 @@ impl SurfaceFrame {
                 if matches!(p.tok(), Tok::Lt) {
                     p.err(
                         p.span(),
-                        "intrinsic fn signatures are concrete — generic parameters cannot cross the engine boundary",
+                        "intrinsic function signatures are concrete — generic parameters cannot cross the engine boundary",
                     );
-                    let (gens, pending) = generic_params(p, false, "intrinsic fn");
+                    let (gens, pending) = generic_params(p, false, "intrinsic function");
                     self.generics = gens;
                     debug_assert!(pending.is_none(), "rejected bounds never suspend");
                 }
@@ -1994,7 +2024,7 @@ impl SurfaceFrame {
             _ => {
                 let found = p.peek(0).describe();
                 p.err_here(format!(
-                    "expected `fn`, `struct`, or `primitive` after `intrinsic`, found {found}"
+                    "expected `function`, `struct`, or `primitive` after `intrinsic`, found {found}"
                 ));
                 Step::Pop(Done::Failed)
             }
@@ -2011,24 +2041,26 @@ impl SurfaceFrame {
                     kind: ModKind::Async,
                 });
                 match p.tok().clone() {
-                    Tok::Ident(k) if k == "fn" => self.host_fn_tail(p),
+                    Tok::Ident(k) if k == "function" => self.host_fn_tail(p),
                     _ => {
                         let found = p.peek(0).describe();
-                        p.err_here(format!("expected `fn` after `host async`, found {found}"));
+                        p.err_here(format!(
+                            "expected `function` after `host async`, found {found}"
+                        ));
                         Step::Pop(Done::Failed)
                     }
                 }
             }
-            Tok::Ident(k) if k == "fn" => self.host_fn_tail(p),
+            Tok::Ident(k) if k == "function" => self.host_fn_tail(p),
             _ => {
                 let found = p.peek(0).describe();
-                p.err_here(format!("expected `fn` after `host`, found {found}"));
+                p.err_here(format!("expected `function` after `host`, found {found}"));
                 Step::Pop(Done::Failed)
             }
         }
     }
 
-    /// The `fn` spelling after `host` (with or without the `async`
+    /// The `function` spelling after `host` (with or without the `async`
     /// marker): the name, then the params. A host row MAY declare type
     /// parameters (the `__builtin_*`-adjacent host-row type-param law:
     /// the values stay concrete, the type parameters are the
@@ -2041,7 +2073,7 @@ impl SurfaceFrame {
         };
         self.name = name;
         if matches!(p.tok(), Tok::Lt) {
-            let (gens, pending) = generic_params(p, false, "host fn");
+            let (gens, pending) = generic_params(p, false, "host function");
             self.generics = gens;
             debug_assert!(pending.is_none(), "rejected bounds never suspend");
         }
@@ -2210,7 +2242,7 @@ impl PrimitiveFrame {
                     kind: ModKind::Async,
                 });
             }
-            if p.at_kw("fn") {
+            if p.at_kw("function") {
                 return Step::Push(Frame::Method(MethodFrame::new(
                     mods, member_lo, false, false,
                 )));

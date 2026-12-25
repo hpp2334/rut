@@ -23,16 +23,14 @@ pub(crate) use def::{Def, DefLocation, View};
 
 // the doors' flat spellings — every consumer reads
 // `crate::resolve::<door>`; the module files own the laws
-pub(crate) use exports::{
-    bare, members, members_for, use_exports, ExportRow, MemberRow, UseExports,
-};
+pub(crate) use exports::{bare, import_exports, members, members_for, ExportRow, MemberRow};
 pub(crate) use member::{
     binding_ty, callee_fn_view, enclosing_type, expr_ty, iface_decl, member, member_callee,
     member_callee_in, member_dial_allows, member_gated, named_recv, qualified_ty_ident, recv_ty,
     unique_free_fn, unique_free_fn_in, MemberHit, MemberTarget,
 };
 pub(crate) use scope::{
-    ambiguous_scope, bound_has, file_scope, functions, module_const_ty, one_name_refused,
-    prefer_mounted, qualified_module, qualified_scope, type_decl, type_via_imports,
-    use_bound_scope, CandRow, Candidate, FileScope,
+    ambiguous_scope, bound_has, file_scope, functions, import_bound_scope, import_leaf_scope,
+    module_const_ty, one_name_refused, prefer_mounted, qualified_module, qualified_scope,
+    type_decl, type_via_imports, CandRow, Candidate, FileScope,
 };

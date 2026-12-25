@@ -3,7 +3,7 @@
 A Rust chat-room **server** with a rut **moderator plugin**, in the shape
 of [00-todolist](../00-todolist), [01-sort](../01-sort), and
 [02-digest](../02-digest) — but loaded as a **module directory**:
-`plugin/rut.jsonc` names the module (`plugin`), `plugin/src/mod.rut` is
+`plugin/rut.jsonc` names the module (`plugin`), `plugin/src/index.rut` is
 the whole plugin (adapter + business logic), `src/lib.rs` is the
 embedder SDK, and `src/main.rs` drives a scripted run through **both
 load forms** — the directory and a source `.zip` packed
@@ -29,9 +29,9 @@ where **both opaque directions** meet:
 ```
 RUST biz (main / tests)      →  typed Plugin methods, no vm.call
 RUST adapter (src/lib.rs)    →  the ONLY vm.call sites
-        ↓ bus box in · `offer fn` names out
-RUT adapter (plugin/src/mod.rut) →  the ONLY offer fns; one-line forwards
-RUT biz (the Moderator impl, same file)  →  pure logic + emit, no offer fn
+        ↓ bus box in · `offer function` names out
+RUT adapter (plugin/src/index.rut) →  the ONLY offer functions; one-line forwards
+RUT biz (the Moderator implement block, same file)  →  pure logic + emit, no offer function
 ```
 
 Neither business layer touches the crossing protocol. `Moderator` holds
@@ -52,7 +52,7 @@ own shape compiles from the same source it ships.
    [value boundary](../../docs/src/reference/value-boundary.md)), so
    name-registration is the honest callback contract — and returns its
    state handle.
-2. Each event dispatches the subscribed `offer fn` with the state handle.
+2. Each event dispatches the subscribed `offer function` with the state handle.
 3. The plugin's decisions flow back through `emit(bus, topic, payload)`,
    whose host body **re-enters rut**: a nested `vm.call("render_line")`
    formats the wire line while the emitting handler is still parked
@@ -81,7 +81,7 @@ gates the source-zip form: transcript equality, byte-determinism, and
 the refusal gates (a truncated zip, a non-zip file, a non-`.zip` path).
 
 The same loader drives the CLI for any self-contained module (this
-example's host fns live in the embedder, so it needs `cargo run`):
+example's host functions live in the embedder, so it needs `cargo run`):
 
 ```
 rut run path/to/mod            # a module directory (rut.jsonc)

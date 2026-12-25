@@ -1,0 +1,93 @@
+// domain/ — the domain types + the machine's pure scans. A CHILD FILE
+// of the biz package (the barrel spells `export * as domain from
+// "./domain";` — the root's re-export is what reaches it): the types
+// are `public` (the app's data shape crosses to the store-probe spec),
+// the machine's consts and scans are `public(pkg)` (shared across biz's
+// files, never past the package).
+
+
+// the request kinds (the Req rows' `kind`)
+export(pkg) const KIND_ADD: i64 = 1;
+export(pkg) const KIND_TOGGLE: i64 = 2;
+export(pkg) const KIND_REMOVE: i64 = 3;
+
+// the per-kind simulated latency, in ms
+export(pkg) const LATENCY_ADD: i64 = 400;
+export(pkg) const LATENCY_TOGGLE: i64 = 250;
+export(pkg) const LATENCY_REMOVE: i64 = 120;
+
+export struct Todo {
+    public id: i64;
+    public title: str;
+    public done: bool = false;
+}
+
+/// One booked request — a row of the continuation table. The UI reads
+/// `tag`/`latency` to book the timer; the machine reads the rest at
+/// answer time.
+export struct Req {
+    public id: i64;
+    public tag: str;
+    public kind: i64;
+    public todo: i64; // TOGGLE/REMOVE target; ADD books 0
+    public title: str;
+    public latency: i64;
+}
+
+// ---- the constructors ----
+// Every field is public, so the record literal is open wherever the type
+// is visible; these helpers are the pkg-internal convenience. `public(pkg)`:
+// biz-internal construction, never past the package (consumers READ the
+// fields, the shape is the app's data).
+
+export(pkg) function mk_todo(id: i64, title: str) -> Todo {
+    return Todo { id: id, title: title };
+}
+
+export(pkg) function mk_req(id: i64, tag: str, kind: i64, todo: i64, title: str, latency: i64) -> Req {
+    return Req { id: id, tag: tag, kind: kind, todo: todo, title: title, latency: latency };
+}
+
+// ---- the machine's pure scans (no writes — the mutations write) ------
+
+export(pkg) function find_todo(items: [Todo], todo: i64) -> i32 {
+    for (let i = 0; i < items.len(); i += 1) {
+        if (items[i].id == todo) {
+            return i;
+        }
+    }
+    return -1;
+}
+
+export(pkg) function find_req(rs: [Req], tag: str) -> i32 {
+    for (let i = 0; i < rs.len(); i += 1) {
+        if (rs[i].tag == tag) {
+            return i;
+        }
+    }
+    return -1;
+}
+
+export(pkg) function find_by_title(items: [Todo], title: str) -> i32 {
+    for (let i = 0; i < items.len(); i += 1) {
+        if (items[i].title == title) {
+            return i;
+        }
+    }
+    return -1;
+}
+
+export(pkg) function has_pending_for(rs: [Req], todo: i64) -> bool {
+    for (let r of rs) {
+        if (r.todo == todo) {
+            if (r.kind == KIND_TOGGLE) {
+                return true;
+            }
+            if (r.kind == KIND_REMOVE) {
+                return true;
+            }
+        }
+    }
+    return false;
+}
+

@@ -1,8 +1,8 @@
-//! the invocation designation: which `offer fn` the run calls.
+//! the invocation designation: which `offer function` the run calls.
 
 use super::RunError;
 
-/// The offer-fn set of the root module. Exactly one `offer fn` runs
+/// The offer-function set of the root module. Exactly one `offer function` runs
 /// the program; several require `--offer <name>`; none is nothing to
 /// run. `main` is an ordinary NAME — the compiler has no main
 /// convention to fall back to.

@@ -1,4 +1,4 @@
-//! [`FnView`] — a fn view: a free fn (a crossing `host fn` row
+//! [`FnView`] — a fn view: a free fn (a crossing `host function` row
 /// included — one node per kind, the linkage rides the modifier
 /// chain), or a type-body method (the owner derives from the parent
 /// struct decl).
@@ -8,7 +8,7 @@ use super::{doc_lines, param_names, sig_src};
 use crate::world::ty::Ty;
 use crate::world::File;
 
-/// a fn view — a free fn (a crossing `host fn` row included) or a
+/// a fn view — a free fn (a crossing `host function` row included) or a
 /// body method (the owner derives from the parent type decl)
 #[derive(Clone, Copy)]
 pub(crate) struct FnView<'a> {

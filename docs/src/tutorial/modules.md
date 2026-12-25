@@ -9,12 +9,12 @@ and [dependency kinds](../reference/dependency-kinds.md).
 
 ## What lives at module scope
 
-Module scope contains **declarations only**: `use`, `const`, `fn`,
-`struct`, `enum`, `interface`. Every statement lives
+Module scope contains **declarations only**: `import` edges, `const`,
+`function`, `struct`, `enum`, `interface`. Every statement lives
 inside a function — and **loading a module executes nothing**. There is
 no load-time side-effect ordering to reason about; the host loads your
-module and calls one of its `offer fn`s (`offer fn main` for a plain
-program).
+module and calls one of its offer functions (`offer function main` for
+a plain program).
 
 Module-level `const` initializers must be load-time literals — `42`,
 `"app"`, `true`. Arithmetic, record literals, and calls to user
@@ -22,16 +22,16 @@ functions are not accepted in this build (there is no mutable module
 state; programs build their state in `main`).
 
 ```rut
-use ink::{ Logger };
+import { Logger } from "ink";
 
 struct Point { x: f32; y: f32 }
 
 const version = 1;                       // fine: a literal
 const app_name = "app";                  // any literal works
 
-fn main_body() { /* statements live here */ }
+function main_body() { /* statements live here */ }
 
-offer fn main() {
+offer function main() {
     let log = Logger::new("app");
     let origin = Point { x: 0, y: 0 }; // record literals live in function bodies
     log.info(f"{app_name} v{version} origin.x={origin.x}");
@@ -45,74 +45,79 @@ app v1 origin.x=0
 ## Visibility
 
 Every declaration has a visibility, and unannotated means
-**module-private** — the safe default. Nothing leaks unless it says
-`pub`:
+**file-private** — the safe default. Nothing leaves the file unless it
+says `export`:
 
 | Form | Meaning |
 |---|---|
-| `pub fn ..` | public — importable by any module, other packages included |
-| `pub(pkg) fn ..` | visible everywhere in this package's module tree |
-| `pub(super) fn ..` | visible to the parent module only |
-| `fn ..` | module-private — the default |
+| `export function ..` | exported — importable by other files and other packages |
+| `export(pkg) function ..` | visible everywhere in this package's files |
+| `function ..` | file-private — the default |
 
-The same forms apply to types, module `const`s, and struct members.
-Struct fields take the ordinary dial too: unannotated is module-private,
-`pub` is public, and `pub(pkg)` / `pub(super)` scope it. Field
-visibility is what seals the record literal: a literal is legal exactly
-where every field is visible. Body methods take the same `pub` dial —
-`pub fn` exports, plain `fn` stays module-private.
+The same forms apply to types, module `const`s, and the import edge
+itself (`export { A } from "…"` is the re-export spelling). Struct
+members take their own dial, spelled `public`: unannotated is
+file-private, `public` is exported with the type, and `public(pkg)`
+shares inside the package. Field visibility is what seals the record
+literal: a literal is legal exactly where every field is visible. Body
+methods take the same `public` dial — `public function` exports, plain
+`function` stays file-private.
 
-## `use` — naming other modules
+## `import` — naming other files and packages
 
-`use` imports names with Rust-like paths:
+`import` brings names across files. The specifier says where the names
+come from:
 
 ```rut
-use ink::{ Logger };
-use json::{ decode_json_bytes };
+import { Logger } from "ink";              // a dependency's barrel
+import { decode_json_bytes } from "json";  // another dependency
+import { Greeting } from "@/greet";        // a file of this package
+import { helper } from "../util";          // relative to this file
 ```
 
-A `use` is written at the **top level of the file** — never inside a
-function. There is no local import: a name a function needs is bound at
-the file's top level, where every other name of the file binds. A
-`use` inside a body is an error that says so:
+An `import` is written at the **top level of the file** — never inside
+a function. There is no local import: a name a function needs is bound
+at the file's top level, where every other name of the file binds. An
+`import` inside a body is an error that says so:
 
 ```text
-`use` is a top-level declaration — imports and re-exports live at the top of a file, not inside a body
+`import` is a top-level declaration — imports and re-exports live at the top of a file, not inside a body
 ```
 
 The name prelude — the primitives and their members (the
 `str`/`bytes` member contracts), the array grammar `[T]`, `opaque` —
-is **ambient**: no `use` needed. Everything a program *calls* —
-`panic`, the codec fns
+is **ambient**: no import needed. Everything a program *calls* —
+`panic`, the codec functions
 (`encode_utf8`/`decode_utf8`/`decode_utf8_lossy`),
 `StackTrace` with its `StackTrace::capture()` entry, the constant
 `NAN` — plus every opt-in struct (the disposal context
 `DisposalContext`, the future `Future<T>`, the weak reference `Weak`) —
-resolves only through `use builtin::{ .. }`, like any package name.
+resolves only through an edge from `"builtin"`, like any package name.
 Package names from your manifest are imported the same way; an unused
-name in a `use` is a lint, not an error, while a name the target
-doesn't export is rejected at the use line itself —
+import name is a lint, not an error, while a name the target doesn't
+export is rejected at the edge's line itself —
 `` `ink` has no `Nope` — unknown import ``.
 
-Within one module, everything is visible — including declarations
+Within one file, everything is visible — including declarations
 later in the file. Order never matters.
 
 ## Packages: `rut.jsonc`
 
-A package is a directory with a manifest; the package's module tree
-lives under its `src/` shell. The small but complete case —
-one library package and one app:
+A package is a directory with a manifest; the package's files live
+under its `src/` shell, and the root file `src/index.rut` is the
+**barrel** — the surface other packages import. The small but complete
+case — one library package and one app:
 
 ```text
 greet/
 ├── pkg/
 │   ├── rut.jsonc
 │   └── src/
-│       └── mod.rut        # the package's root module
+│       └── index.rut        # the library's barrel
 └── app/
     ├── rut.jsonc
     └── src/
-        └── mod.rut        # the app's root module
+        └── index.rut        # the app's barrel
 ```
 
 ```jsonc
@@ -124,22 +129,22 @@ greet/
 ```
 
 ```rut
-// greet/pkg/src/mod.rut
+// greet/pkg/src/index.rut
 
-pub struct Greeting {
+export struct Greeting {
     to: str;
     lines: [str];
 
 
-    pub fn new(to: str) -> Self {
+    public function new(to: str) -> Self {
         return Self { to: to, lines: [] };
     }
 
-    pub fn add(self, line: str) {
+    public function add(self, line: str) {
         self.lines.push(line);
     }
 
-    pub fn render(self) -> str {
+    public function render(self) -> str {
         let out = f"dear {self.to},";
         for (let line of self.lines) {
             out = f"{out} {line}";
@@ -149,7 +154,7 @@ pub struct Greeting {
 }
 
 
-fn shout(msg: str) -> str {   // module-private: no `pub`, never importable
+function shout(msg: str) -> str {   // file-private: no `export`, never importable
     return f"{msg}!";
 }
 ```
@@ -157,11 +162,11 @@ fn shout(msg: str) -> str {   // module-private: no `pub`, never importable
 The app names its dependencies in `deps`, by url or path. One table
 carries two laws: **mounting** is transitive — each package pulls its
 own dependencies along — while **nameability** is declaration-scoped:
-the app may `use` exactly the heads its own manifest names. `json`'s
-manifest names `strbuild`, so an app that mounts `json` has `strbuild`
-mounted too — but only `json` declared it, so only `json`'s sources may
-name it; an app-level `use strbuild::` is refused, naming the fix (add
-the row to *your* `rut.jsonc` `deps`):
+the app may import exactly the names its own manifest declares.
+`json`'s manifest names `strbuild`, so an app that mounts `json` has
+`strbuild` mounted too — but only `json` declared it, so only `json`'s
+sources may import it; an app-level `import { .. } from "strbuild"` is
+refused, naming the fix (add the row to *your* `rut.jsonc` `deps`):
 
 ```jsonc
 // greet/app/rut.jsonc
@@ -179,11 +184,11 @@ the row to *your* `rut.jsonc` `deps`):
 ```
 
 ```rut
-// greet/app/src/mod.rut
-use greet::{ Greeting };
-use ink::{ Logger };
+// greet/app/src/index.rut
+import { Greeting } from "greet";
+import { Logger } from "ink";
 
-offer fn main() {
+offer function main() {
     let log = Logger::new("app");
     let g = Greeting::new("rut");
     g.add("hello");
@@ -212,47 +217,48 @@ Resolution walks `deps` recursively (a dep's own `deps` mount with
 it), with a cycle guard and first-mount-wins. The walk decides what is
 **mounted**; what a source may **name** is its own manifest's
 business: `deps` ∪ `builtin` (plus `dev-deps` at the
-program root). A head that is mounted but undeclared — riding along on
+program root). A name that is mounted but undeclared — riding along on
 someone else's row — refuses with a dedicated diagnostic naming the
 mount edge and the row to add
 ([dependency kinds](../reference/dependency-kinds.md)).
 
 ## One package, several files
 
-A package's body can be split across files — **file modules**. The
-root module is `src/mod.rut` under the manifest, and a `mod NAME;`
-declaration in it mounts `NAME/mod.rut` beside it (under `src/`) as a
-child module:
+A package's body can be split across files. **A file joins the package
+when an import edge names it** — there is no module declaration to
+write, no file to register. The root file is `src/index.rut` under the
+manifest, and each edge from it (or from any file it reaches) pulls one
+more file in:
 
 ```text
 app/
 ├── rut.jsonc            # { "name": "app" } — no entry keys
 └── src/
-    ├── mod.rut          # the root module: `mod domain; pub mod world;`
-    ├── domain/mod.rut   # app's `domain` module
-    ├── world/mod.rut    # app's `world` module
-    └── app/mod.rut      # the `app` module
+    ├── index.rut          # the barrel: re-exports the pieces
+    ├── domain/index.rut   # the pure scans
+    ├── world/index.rut    # the handles bundle + boot
+    └── app/index.rut      # the shell + the view
 ```
 
-Each file is its own module. Cross-file references are **qualified**
-(`domain::Todo`, `world::boot(..)`) — or imported: `use` is also the
-intra-package import, so a file may bind another module's `pub` names
-as bare names, per file:
+The barrel shapes what other packages see — re-export the pieces worth
+crossing with, keep the wiring private:
 
 ```rut
-// app/src/mod.rut — beside `mod domain;` and `mod world;`
-use domain::{ Todo };
-use world::{ World };
+// app/src/index.rut — the barrel
+export * as domain from "./domain";
+export * as app from "./app";         // the ABI surface
+import { boot } from "./world";       // private: reachable here, exported nowhere
 ```
 
-The leaves gate exactly as every crossing does: a name the target
-doesn't declare is refused at the use line, and a private one stays
-private — `pub` or `pub(pkg)` to widen (import is no visibility
-bypass). A module needs its own `use` line: bindings are per file.
-Visibility is per module — private to the declaring module, `pub(pkg)`
-to share inside the package, `pub` to cross packages.
-Cross-package references still go through `use` paths
-(`use greet::{ Greeting };`).
+A specifier is probed as `NAME.rut` first, then `NAME/index.rut` —
+either spelling names the module, both at once is a loud ambiguity.
+Every file imports what it needs; bindings are per file. The leaves
+gate exactly as every crossing does: a name the target doesn't declare
+is refused at the edge's line, and a private one stays private —
+`export` or `export(pkg)` on the declaration to widen (import is no
+visibility bypass). Cross-package references go through dependency
+names (`import { Greeting } from "greet"`); a file of your own package
+goes through `@/`-absolute or `./`-relative specifiers.
 
 ## Dependency tables
 
@@ -278,25 +284,25 @@ along transitively:
 }
 ```
 
-## `offer fn` — the host-facing surface
+## `offer function` — the host-facing surface
 
-`pub` publishes a name to other *rut* modules. `offer` publishes a
+`export` publishes a name to other *rut* packages. `offer` publishes a
 function to the *embedding host*, with its signature checked against
 the boundary's crossing rules at compile time:
 
 ```rut
-offer fn hex_enc(data: bytes) -> str { .. }
+offer function hex_enc(data: bytes) -> str { .. }
 ```
 
-An embedded application drives these offer fns; `rut run` executes the
-program's run designation — exactly one `offer fn` runs it, several
+An embedded application drives these offer functions; `rut run` executes the
+program's run designation — exactly one `offer function` runs it, several
 take `--offer <name>`. See
 [the host boundary](../core-concepts/host-boundary.md).
 
 ## Tooling
 
 ```sh
-rut run <dir | mod.zip> [--offer <fn>] [--fuel N]     # compile and run in-process
+rut run <dir | package.zip> [--offer <function>] [--fuel N]     # compile and run in-process
 rut fmt <file.rut | dir> [--check]                    # format in place
 rut pack <dir> [-o out.zip]                           # one self-contained source zip
 rut dump <file.rut>                                   # dump module info

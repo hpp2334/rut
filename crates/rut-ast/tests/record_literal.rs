@@ -45,7 +45,7 @@ fn head_generics(doc: &rut_ast::Doc, e: ExprRef) -> Vec<String> {
 
 #[test]
 fn empty_map_literal_parses_as_the_record_literal() {
-    let (doc, e) = init("fn f() { let t = map<K, V>{}; }");
+    let (doc, e) = init("function f() { let t = map<K, V>{}; }");
     let ast = doc.ast();
     assert_eq!(head_generics(&doc, e), ["K", "V"]);
     assert!(struct_fields(ast, e).is_empty());
@@ -53,7 +53,7 @@ fn empty_map_literal_parses_as_the_record_literal() {
 
 #[test]
 fn map_entries_carry_expression_keys_and_colons() {
-    let (doc, e) = init(r#"fn f() { let t = map<str, i32>{ "a": 1, "b": 2, }; }"#);
+    let (doc, e) = init(r#"function f() { let t = map<str, i32>{ "a": 1, "b": 2, }; }"#);
     let ast = doc.ast();
     let fs = struct_fields(ast, e);
     assert_eq!(fs.len(), 2, "the trailing comma adds no entry");
@@ -73,7 +73,7 @@ fn map_entries_carry_expression_keys_and_colons() {
 
 #[test]
 fn alias_head_enters_the_same_literal() {
-    let (doc, e) = init(r#"fn f() { let t = Ages{ "a": 1 }; }"#);
+    let (doc, e) = init(r#"function f() { let t = Ages{ "a": 1 }; }"#);
     let ast = doc.ast();
     let ExprRef::Record(h) = e else {
         panic!("expected a record literal");
@@ -87,7 +87,7 @@ fn alias_head_enters_the_same_literal() {
 
 #[test]
 fn nested_literal_is_a_record_value() {
-    let (doc, e) = init(r#"fn f() { let t = Outer{ "a": Inner{ "b": 1 } }; }"#);
+    let (doc, e) = init(r#"function f() { let t = Outer{ "a": Inner{ "b": 1 } }; }"#);
     let ast = doc.ast();
     let fs = struct_fields(ast, e);
     assert!(matches!(fs[0].value, ExprRef::Record(_)));
@@ -97,7 +97,7 @@ fn nested_literal_is_a_record_value() {
 fn data_shorthand_spells_no_colon_and_keeps_the_field() {
     let (doc, e) = init(
         "struct P { x: i32; }\n\
-         fn f(x: i32) -> P { let p = P { x }; p }",
+         function f(x: i32) -> P { let p = P { x }; p }",
     );
     let ast = doc.ast();
     let fs = struct_fields(ast, e);
@@ -112,7 +112,7 @@ fn data_shorthand_spells_no_colon_and_keeps_the_field() {
 fn printer_exposes_key_field_colon_and_value() {
     let (doc, _) = init(
         "struct P { x: i32; }\n\
-         fn f(x: i32) -> P { let p = P { x, y: 1 }; p }",
+         function f(x: i32) -> P { let p = P { x, y: 1 }; p }",
     );
     let json = AstPrinter::json_of(&doc);
     let _: serde_json::Value =
@@ -128,7 +128,7 @@ fn printer_exposes_key_field_colon_and_value() {
 
 #[test]
 fn for_of_destructures_like_a_let() {
-    let (doc, diags) = parse("fn f(m: i32) { for (const (k, v) of m) { let _x = k; } }");
+    let (doc, diags) = parse("function f(m: i32) { for (const (k, v) of m) { let _x = k; } }");
     let ast = doc.ast();
     assert!(diags.is_empty(), "expected a clean parse: {diags:?}");
     let body = last_fn_body(ast);
@@ -150,7 +150,7 @@ fn for_of_destructures_like_a_let() {
 
 #[test]
 fn plain_for_of_keeps_an_absent_pattern() {
-    let (doc, diags) = parse("fn f(m: i32) { for (const p of m) { let _x = p; } }");
+    let (doc, diags) = parse("function f(m: i32) { for (const p of m) { let _x = p; } }");
     let ast = doc.ast();
     assert!(diags.is_empty(), "expected a clean parse: {diags:?}");
     let body = last_fn_body(ast);
@@ -164,7 +164,7 @@ fn plain_for_of_keeps_an_absent_pattern() {
 
 #[test]
 fn binding_pass_registers_every_destructured_loop_name() {
-    let (doc, diags) = parse("fn f(m: i32) { for (const (k, v) of m) { let _x = k; } }");
+    let (doc, diags) = parse("function f(m: i32) { for (const (k, v) of m) { let _x = k; } }");
     assert!(diags.is_empty(), "expected a clean parse: {diags:?}");
     let names: Vec<&str> = doc
         .bindings()
@@ -180,17 +180,17 @@ fn an_unterminated_record_literal_still_returns() {
     // the recovery loop must make progress at EOF: an f-string hole
     // whose expression opens a record literal and never closes used to
     // spin the struct frame forever
-    let (doc, diags) = parse("fn f() { let x = f\"CHECKSUM {sint {\n");
+    let (doc, diags) = parse("function f() { let x = f\"CHECKSUM {sint {\n");
     assert!(!diags.is_empty(), "the incomplete text reports its gap");
     assert!(!doc.is_empty());
-    let (doc2, diags2) = parse("fn f() { let x = Point {\n");
+    let (doc2, diags2) = parse("function f() { let x = Point {\n");
     assert!(!diags2.is_empty(), "the open literal reports its brace");
     assert!(!doc2.is_empty());
 }
 
 #[test]
 fn primitive_map_declaration_is_an_item() {
-    let (doc, diags) = parse("intrinsic primitive map<K, V> { fn len(self) -> i32; }");
+    let (doc, diags) = parse("intrinsic primitive map<K, V> { function len(self) -> i32; }");
     assert!(diags.is_empty(), "expected a clean parse: {diags:?}");
     let ast = doc.ast();
     let ItemRef::Primitive(h) = ast.root().items(ast)[0] else {

@@ -19,26 +19,26 @@ const FIXTURE_DIR: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/data/bench
 const COMMITTED_DIR: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../rut/bench-cross");
 
 const SRC: &str = r#"
-use bench_cross::{ nop, nop4 };
+import { nop, nop4 } from "bench_cross";
 
 // loop B's twins in the bench row: the SAME body shape as the host
 // nops, so A-B isolates the crossing, not the work
-fn nop_rut(x: i64) -> i64 {
+function nop_rut(x: i64) -> i64 {
     return x;
 }
 
-fn nop4_rut(a: i64, b: i64, c: i64, d: i64) -> i64 {
+function nop4_rut(a: i64, b: i64, c: i64, d: i64) -> i64 {
     return a + b + c + d;
 }
 
-offer fn host_nop(x: i64) -> i64 { return nop(x); }
+offer function host_nop(x: i64) -> i64 { return nop(x); }
 
-offer fn host_nop4(a: i64, b: i64, c: i64, d: i64) -> i64 { return nop4(a, b, c, d); }
+offer function host_nop4(a: i64, b: i64, c: i64, d: i64) -> i64 { return nop4(a, b, c, d); }
 
 // a sweep the test asserts at zero: the host crossing and the inline
 // twin must agree bit-for-bit on every value (the bench row's checksum
 // law — host loop and rut loop accumulate the same sums)
-offer fn twins_agree(n: i64) -> i64 {
+offer function twins_agree(n: i64) -> i64 {
     let fails: i64 = 0;
     let i: i64 = 0;
     while (i < n) {

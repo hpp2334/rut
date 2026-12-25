@@ -28,10 +28,10 @@ use super::roots::TemplateDecl;
 
 /// ---- the closed-union export enumeration ----
 ///
-/// An exported generic fn whose EVERY parameter carries a closed
+/// An exported generic function whose EVERY parameter carries a closed
 /// union bound has finitely many instantiations: the pack compiles
 /// each member HERE (concrete substitution — the bodies are
-/// ordinary fns) and the delivery law's
+/// ordinary functions) and the delivery law's
 /// FIRST lane answers every consumer ask from the pack-time ledger.
 /// No placeholder compile — which is the
 /// point: a closed-union body may branch on the member
@@ -61,7 +61,7 @@ pub(crate) fn enumerate_closed_unions<'a>(
             let Some((_local_name, node)) = scope.fn_decl_at_path(g.name.id, &g.module) else {
                 continue;
             };
-            // the fn's bounds resolve in the FN's file — the filed
+            // the function's bounds resolve in the FUNCTION's file — the filed
             // bound node carries it (`resolve_bound_members`' entry
             // contract is the node itself, no walk change)
             let bounds: Vec<(rut_ir::IdentId, crate::filed::InFile<rut_ast::TyRef>)> = node

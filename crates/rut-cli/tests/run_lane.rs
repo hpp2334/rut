@@ -36,7 +36,11 @@ fn hello_world(tag: &str) -> rut_testkit::Scratch {
     let root = scratch(tag);
     let dir = root.join("hello");
     write(&dir, "rut.jsonc", r#"{"name": "hello"}"#);
-    write(&dir, "src/mod.rut", "offer fn main() -> nil { return; }\n");
+    write(
+        &dir,
+        "src/index.rut",
+        "offer function main() -> nil { return; }\n",
+    );
     root
 }
 
@@ -125,8 +129,8 @@ fn a_run_creates_no_cache_and_a_second_run_compiles_again() {
     // compile's diagnostic refuses the run
     write(
         &dir,
-        "src/mod.rut",
-        "offer fn main() {\n    let n: Bogus = 10;\n}\n",
+        "src/index.rut",
+        "offer function main() {\n    let n: Bogus = 10;\n}\n",
     );
     let out = rut_cmd(&home)
         .args(["run", dir.to_str().unwrap()])
@@ -167,7 +171,11 @@ fn run_in_a_dir_without_a_manifest_refuses_naming_the_cwd_lock() {
 fn a_loose_file_is_not_a_runnable_unit() {
     let home = rut_testkit::Scratch::new("cli-runlane-home");
     let root = scratch("loose");
-    write(&root, "main.rut", "offer fn main() -> nil { return; }\n");
+    write(
+        &root,
+        "main.rut",
+        "offer function main() -> nil { return; }\n",
+    );
     let out = rut_cmd(&home)
         .args(["run", root.join("main.rut").to_str().unwrap()])
         .output()
@@ -185,7 +193,11 @@ fn a_stale_surface_file_is_just_a_loose_file() {
     // never reads it, and the run door refuses it like any loose input
     let home = rut_testkit::Scratch::new("cli-runlane-home");
     let root = scratch("decl");
-    write(&root, "src/surf.d.rut", "pub host fn log(line: str);\n");
+    write(
+        &root,
+        "src/surf.d.rut",
+        "export host function log(line: str);\n",
+    );
     let out = rut_cmd(&home)
         .args(["run", root.join("src/surf.d.rut").to_str().unwrap()])
         .output()
@@ -221,8 +233,8 @@ fn two_entries(tag: &str) -> rut_testkit::Scratch {
     write(&dir, "rut.jsonc", r#"{"name": "hello"}"#);
     write(
         &dir,
-        "src/mod.rut",
-        "offer fn main() -> nil { return; }\noffer fn other() -> nil { return; }\n",
+        "src/index.rut",
+        "offer function main() -> nil { return; }\noffer function other() -> nil { return; }\n",
     );
     root
 }
@@ -240,7 +252,7 @@ fn several_offer_fns_refuse_to_guess_and_offer_designates() {
         .expect("run rut run <dir>");
     assert_eq!(out.status.code(), Some(1));
     let stderr = String::from_utf8_lossy(&out.stderr);
-    assert!(stderr.contains("offer fns"), "{stderr}");
+    assert!(stderr.contains("offer functions"), "{stderr}");
     assert!(
         stderr.contains("main") && stderr.contains("other"),
         "{stderr}"
@@ -266,8 +278,8 @@ fn offer_naming_a_non_offer_fn_is_loud() {
     let dir = root.join("hello");
     write(
         &dir,
-        "src/mod.rut",
-        "fn plain() -> nil { return; }\noffer fn main() -> nil { return; }\n",
+        "src/index.rut",
+        "function plain() -> nil { return; }\noffer function main() -> nil { return; }\n",
     );
     let out = rut_cmd(&home)
         .args(["run", dir.to_str().unwrap(), "--offer", "plain"])
@@ -275,7 +287,7 @@ fn offer_naming_a_non_offer_fn_is_loud() {
         .expect("run rut run --offer plain");
     assert_eq!(out.status.code(), Some(1));
     let stderr = String::from_utf8_lossy(&out.stderr);
-    assert!(stderr.contains("no `offer fn plain`"), "{stderr}");
+    assert!(stderr.contains("no `offer function plain`"), "{stderr}");
     assert!(stderr.contains("main"), "{stderr}");
 }
 
@@ -289,8 +301,8 @@ fn no_offer_fn_is_nothing_to_run_not_a_source_error() {
     // the run stops, never a source diagnostic
     write(
         &dir,
-        "src/mod.rut",
-        "pub fn helper() -> i32 { return 7; }\n",
+        "src/index.rut",
+        "export function helper() -> i32 { return 7; }\n",
     );
     let out = rut_cmd(&home)
         .args(["run", dir.to_str().unwrap()])
@@ -298,7 +310,7 @@ fn no_offer_fn_is_nothing_to_run_not_a_source_error() {
         .expect("run rut run <dir>");
     assert_eq!(out.status.code(), Some(1));
     let stderr = String::from_utf8_lossy(&out.stderr);
-    assert!(stderr.contains("no `offer fn`"), "{stderr}");
+    assert!(stderr.contains("no `offer function`"), "{stderr}");
     assert!(stderr.contains("nothing to run"), "{stderr}");
 }
 
@@ -328,8 +340,8 @@ fn a_root_parse_error_refuses_the_run_with_the_diagnostics() {
     write(&dir, "rut.jsonc", r#"{"name": "hello"}"#);
     write(
         &dir,
-        "src/mod.rut",
-        "offer fn main() -> nil {\n    let x = @@;\n    return;\n}\n",
+        "src/index.rut",
+        "offer function main() -> nil {\n    let x = @@;\n    return;\n}\n",
     );
     let out = rut_cmd(&home)
         .args(["run", dir.to_str().unwrap()])
@@ -352,13 +364,13 @@ fn an_error_in_a_mod_child_refuses_the_run() {
     write(&dir, "rut.jsonc", r#"{"name": "hello"}"#);
     write(
         &dir,
-        "src/mod.rut",
-        "mod layout;\noffer fn main() -> nil { return; }\n",
+        "src/index.rut",
+        "import { cell } from \"@/layout\";\noffer function main() -> nil { return; }\n",
     );
     write(
         &dir,
-        "src/layout/mod.rut",
-        "pub fn cell() -> i32 {\n    let = 7;\n}\n",
+        "src/layout/index.rut",
+        "export function cell() -> i32 {\n    let = 7;\n}\n",
     );
     let out = rut_cmd(&home)
         .args(["run", dir.to_str().unwrap()])
@@ -385,15 +397,15 @@ fn an_error_in_a_dep_refuses_the_run() {
     );
     write(
         &hello,
-        "src/mod.rut",
-        "use widget::{pi};\noffer fn main() -> nil { return; }\n",
+        "src/index.rut",
+        "import { pi } from \"widget\";\noffer function main() -> nil { return; }\n",
     );
     let widget = root.join("widget");
     write(&widget, "rut.jsonc", r#"{"name": "widget"}"#);
     write(
         &widget,
-        "src/mod.rut",
-        "pub fn pi() -> f64 {\n    let = 7;\n}\n",
+        "src/index.rut",
+        "export function pi() -> f64 {\n    let = 7;\n}\n",
     );
     let out = rut_cmd(&home)
         .args(["run", hello.to_str().unwrap()])
@@ -419,8 +431,8 @@ fn a_missing_return_diagnoses_and_aborts_before_the_offer_runs() {
     write(&dir, "rut.jsonc", r#"{"name": "hello"}"#);
     write(
         &dir,
-        "src/mod.rut",
-        "fn f() -> str {\n    let x = 1;\n}\noffer fn main() -> str {\n    return f();\n}\n",
+        "src/index.rut",
+        "function f() -> str {\n    let x = 1;\n}\noffer function main() -> str {\n    return f();\n}\n",
     );
     let out = rut_cmd(&home)
         .args(["run", dir.to_str().unwrap()])
@@ -448,8 +460,8 @@ fn a_missing_child_mod_is_the_normal_unbound_use_diagnostic() {
     write(&dir, "rut.jsonc", r#"{"name": "app"}"#);
     write(
         &dir,
-        "src/mod.rut",
-        "use util::{seven};\nmod util;\noffer fn main() -> nil { return; }\n",
+        "src/index.rut",
+        "import { seven } from \"@/util\";\nimport * as util from \"@/util\";\noffer function main() -> nil { return; }\n",
     );
     let out = rut_cmd(&home)
         .args(["run", dir.to_str().unwrap()])
@@ -458,8 +470,8 @@ fn a_missing_child_mod_is_the_normal_unbound_use_diagnostic() {
     assert_eq!(out.status.code(), Some(1), "the unbound use refuses");
     let stderr = String::from_utf8_lossy(&out.stderr);
     assert!(
-        stderr.contains("cannot resolve `util`"),
-        "the resolver's NoModule diagnostic, never a ledger refusal: {stderr}"
+        stderr.contains("no `util.rut` or `util/index.rut` resolves `@/util`"),
+        "the resolver's R1 specifier diagnostic, never a ledger refusal: {stderr}"
     );
 }
 
@@ -472,16 +484,16 @@ fn a_generic_path_dep_closure_runs() {
     write(&gen, "rut.jsonc", r#"{"name": "gen"}"#);
     write(
         &gen,
-        "src/mod.rut",
-        r#"pub struct Box<T> {
+        "src/index.rut",
+        r#"export struct Box<T> {
     v: T,
 
 
-    pub fn new(v: T) -> Self {
+    public function new(v: T) -> Self {
         return Self { v };
     }
 
-    pub fn get(self) -> T {
+    public function get(self) -> T {
         return self.v;
     }
 }
@@ -496,10 +508,10 @@ fn a_generic_path_dep_closure_runs() {
     );
     write(
         &app,
-        "src/mod.rut",
-        r#"use gen::Box;
+        "src/index.rut",
+        r#"import { Box } from "gen";
 
-offer fn main() -> nil {
+offer function main() -> nil {
     let b: Box<i64> = Box::new(42);
     let n = b.get();
     return;

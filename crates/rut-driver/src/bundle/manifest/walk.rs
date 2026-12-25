@@ -108,22 +108,23 @@ pub(super) fn walk_top_lane(
             m.registry = Some(origin);
         }
         // the declared package kind RETIRED: there is ONE package kind
-        // — a `host fn` row rides any package's module tree — so the
+        // — a `host function` row rides any package's file set — so the
         // key refuses loudly naming the law (shape-blind, the retired
         // keys' treatment: the value never reaches a type law)
         "type" => {
             return Err(ManifestError::new(
-                "type: retired — there is one package kind; a `host fn` row rides any \
-                 package's module tree",
+                "type: retired — there is one package kind; a `host function` row rides \
+                 any package's file set",
             ));
         }
-        // the entry override RETIRED: the root module is `src/mod.rut`
-        // under the package, declared by `mod NAME;` — the key refuses
-        // loudly naming the fix (shape-blind, like `type`)
+        // the entry override RETIRED: the root module is `src/index.rut`
+        // under the package; a file joins the package when an import
+        // names it — the key refuses loudly naming the fix (shape-blind,
+        // like `type`)
         "entry" => {
             return Err(ManifestError::new(
-                "entry: retired — the root module is `src/mod.rut` under the package, \
-                 declared by `mod NAME;`",
+                "entry: retired — the root module is `src/index.rut` under the package; \
+                 a file joins the package when an import names it",
             ));
         }
         // `host_scope` (the retired registration-prefix override)
@@ -137,24 +138,24 @@ pub(super) fn walk_top_lane(
             ));
         }
         // `namespace` (the qualified-access head) refuses LOUDLY: the
-        // mechanism died — module paths (`use calc::{ math }` +
-        // `math::sqrt(x)`) and `pub use` re-exports are the grammar's
-        // own spellings now. A silent ignore would strand an old
-        // manifest's meaning at some call site far from the manifest.
+        // mechanism died — namespaces (`import { math } from "calc"`)
+        // and `export … from` re-exports are the grammar's own spellings
+        // now. A silent ignore would strand an old manifest's meaning
+        // at some call site far from the manifest.
         "namespace" => {
             return Err(ManifestError::new(
-                "namespace: retired — module paths (`use calc::{ math }`) and `pub use` \
-                 re-exports are the spellings now; delete the key",
+                "namespace: retired — namespaces (`import { math } from \"calc\"`) and \
+                 `export … from` re-exports are the spellings now; delete the key",
             ));
         }
         // the host body's constants table RETIRED, and the
         // host-surface const lane it fed died with `calc_host`: a host
-        // surface declares `pub host fn` rows only (constants live in
-        // a lib module as ordinary module consts). The key refuses
-        // loudly, everywhere (no discard-by-decree lane)
+        // surface declares `export host function` rows only (constants
+        // live in a lib module as ordinary module consts). The key
+        // refuses loudly, everywhere (no discard-by-decree lane)
         "consts" => {
             return Err(ManifestError::new(
-                "consts: retired — a host surface declares `pub host fn` rows only; \
+                "consts: retired — a host surface declares `export host function` rows only; \
                  delete the key",
             ));
         }

@@ -1,7 +1,7 @@
 # The async model
 
 rut's concurrency is **pull-based**, built on one noun: `Future<T>` —
-a closed `intrinsic struct` in `builtin`, engine-minted only. Calling an `async fn` (or
+a closed `intrinsic struct` in `builtin`, engine-minted only. Calling an `async function` (or
 evaluating an `async { }` block) runs nothing — it produces a cold
 future. The future runs when something *drives* it: an `await` inside
 another async body, or a launch into the VM's queue. There are no promises, no
@@ -21,17 +21,17 @@ nothing runs unless the driving loop runs it.
 ## The surface
 
 ```rut
-use futures::{ launch_future, sleep };
-use ink::{ Logger };
+import { launch_future, sleep } from "futures";
+import { Logger } from "ink";
 
-async fn countdown(log: Logger, n: u32) -> nil {
+async function countdown(log: Logger, n: u32) -> nil {
     for (let i = n; i > 0; i -= 1) {
         log.info(f"{i}");
         await sleep(1000);             // the only suspension spelling
     }
 }
 
-offer fn main() -> nil {
+offer function main() -> nil {
     let log = Logger::new("countdown");
     launch_future(countdown(log, 3));  // the other consume: launch
 }
@@ -45,13 +45,13 @@ offer fn main() -> nil {
 
 The rules:
 
-- **No context is injected.** An async fn's parameters are ordinary
+- **No context is injected.** An async function's parameters are ordinary
   values; the frame record is the context — the resume state and the
   cancel flag are fields the weave reads directly, and nothing in the
   body names or probes them.
-- **Calling does not run.** `async fn f(..) -> T` answers a
-  `Future<T>`; it runs when awaited or launched. `async fn` is sugar —
-  `fn f(..) -> Future<T> { return async { .. }; }` is the same program,
+- **Calling does not run.** `async function f(..) -> T` answers a
+  `Future<T>`; it runs when awaited or launched. `async function` is sugar —
+  `function f(..) -> Future<T> { return async { .. }; }` is the same program,
   because the `async { }` block is the primitive: one expression form
   that mints the frame where it stands (legal in sync code — the mint
   is pure), its `return` answering the future, its reads capturing the
@@ -59,7 +59,7 @@ The rules:
 - **One consume law.** A future is consumed by `await` *or* by
   `launch_future` — exactly one. The launch returns its own receipt
   type, which is not a future and cannot be launched or awaited again.
-- **Every producer has one type.** An async fn call, an async block,
+- **Every producer has one type.** An async function call, an async block,
   `sleep`, the race/completer mints — all `Future<..>`, so `await`
   never asks "which kind". The walls hold by nominal closure: no
   constructor, no user-writable members — a user type cannot BE a future (which is
@@ -110,7 +110,7 @@ object (see [memory](memory.md)); coroutine frames get no special case.
 
 ## The driving loop
 
-The engine owns the loop: build, call the offer fn, ride
+The engine owns the loop: build, call the offer function, ride
 `vm.run_until_idle(wait)` to idle or trap — the embedder never writes
 a pump ([the embedder's driving
 contract](../reference/embedding.md#the-embedders-driving-contract)):
@@ -131,14 +131,14 @@ vm.run_until_idle(rut_vm::interp::Wait::Block)?; // idle or trap — the only ex
 - Fuel accounting rides the ordinary per-op budget: a drive that runs
   out parks the frame at its checkpoint and resumes there later.
 
-## Host futures: `pub host async fn`
+## Host futures: `export host async function`
 
 Native code joins the same model. Any package's source spells the row:
 
 ```rut
-pub host async fn http_send(c: opaque, method: str, url: str,
+export host async function http_send(c: opaque, method: str, url: str,
                             headers: str, body: bytes) -> opaque;
-pub host async fn http_stream_next(s: opaque) -> ?bytes;
+export host async function http_stream_next(s: opaque) -> ?bytes;
 ```
 
 and the embedder binds it with **one closure** that starts the work —

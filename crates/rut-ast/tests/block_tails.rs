@@ -20,7 +20,7 @@ fn fn_body(src: &str) -> (Doc, Handle<BlockNode>) {
 #[test]
 fn bare_last_statement_is_the_tail() {
     // `x` closed by the block's `}` — the tail, not an ExprStmt
-    let (doc, body) = fn_body("fn f() -> i32 { x }");
+    let (doc, body) = fn_body("function f() -> i32 { x }");
     let ast = doc.ast();
     assert_eq!(
         body.get(ast).stmts.len(),
@@ -36,7 +36,7 @@ fn bare_last_statement_is_the_tail() {
 #[test]
 fn semicolon_keeps_it_a_statement() {
     // `x;` is an ExprStmt — the `;` decides
-    let (doc, body) = fn_body("fn f() -> i32 { x; }");
+    let (doc, body) = fn_body("function f() -> i32 { x; }");
     let ast = doc.ast();
     let b = body.get(ast);
     assert_eq!(b.stmts.len(), 1);
@@ -46,7 +46,7 @@ fn semicolon_keeps_it_a_statement() {
 
 #[test]
 fn tail_after_statements() {
-    let (doc, body) = fn_body("fn f() -> i32 { let a = 1; a + a }");
+    let (doc, body) = fn_body("function f() -> i32 { let a = 1; a + a }");
     let ast = doc.ast();
     let b = body.get(ast);
     assert_eq!(b.stmts.len(), 1, "the let; the tail rides beside it");
@@ -57,7 +57,7 @@ fn tail_after_statements() {
 fn let_still_demands_its_semicolon_before_another_statement() {
     // the tail law is `}`-only: a `;`-less let followed by another
     // statement still diagnoses
-    let (_, diags) = parse("fn f() -> i32 { let x = 1 let y = 2; y }");
+    let (_, diags) = parse("function f() -> i32 { let x = 1 let y = 2; y }");
     assert!(
         diags
             .iter()
@@ -68,7 +68,7 @@ fn let_still_demands_its_semicolon_before_another_statement() {
 
 #[test]
 fn let_still_demands_its_semicolon_before_the_brace() {
-    let (_, diags) = parse("fn f() -> i32 { let x = 1 }");
+    let (_, diags) = parse("function f() -> i32 { let x = 1 }");
     assert!(
         diags.iter().any(|d| d.msg.contains("expected `;`")),
         "`let` never becomes a tail: {diags:?}"
@@ -78,7 +78,7 @@ fn let_still_demands_its_semicolon_before_the_brace() {
 #[test]
 fn statement_let_with_value_tail_afterwards() {
     // `let x = 1;` then the bare tail — the mixed shape compiles clean
-    let (doc, body) = fn_body("fn f() -> i32 { let x = 1; x }");
+    let (doc, body) = fn_body("function f() -> i32 { let x = 1; x }");
     let ast = doc.ast();
     let b = body.get(ast);
     assert_eq!(b.stmts.len(), 1);
@@ -90,7 +90,7 @@ fn if_branches_carry_tails_as_blocks() {
     // statement-if with tail arms: the arms are BLOCKS with tails —
     // the statement-leading if is the statement grammar's (the if ATOM
     // claims only expression positions)
-    let (doc, body) = fn_body("fn f(c: bool) -> i32 { if (c) { 1 } else { 2 } }");
+    let (doc, body) = fn_body("function f(c: bool) -> i32 { if (c) { 1 } else { 2 } }");
     let ast = doc.ast();
     let b = body.get(ast);
     assert_eq!(b.stmts.len(), 1, "the if is the body's one statement");
@@ -116,7 +116,7 @@ fn if_branches_carry_tails_as_blocks() {
 #[test]
 fn when_block_arms_carry_tails() {
     let (doc, body) =
-        fn_body("fn f(x: i32) -> i32 { let w = when (x) { 0 -> { 1 }, else -> { 2 } }; w }");
+        fn_body("function f(x: i32) -> i32 { let w = when (x) { 0 -> { 1 }, else -> { 2 } }; w }");
     let ast = doc.ast();
     let StmtRef::Let(lh) = body.get(ast).stmts[0] else {
         panic!("expected the let");
@@ -143,7 +143,8 @@ fn when_block_arms_carry_tails() {
 
 #[test]
 fn lambda_block_body_takes_a_tail() {
-    let (doc, body) = fn_body("fn f() -> i32 { let g: fn() -> i32 = fn () -> i32 { 4 }; g }");
+    let (doc, body) =
+        fn_body("function f() -> i32 { let g: function() -> i32 = function () -> i32 { 4 }; g }");
     let ast = doc.ast();
     let StmtRef::Let(lh) = body.get(ast).stmts[0] else {
         panic!("expected the let");
@@ -166,7 +167,7 @@ fn lambda_block_body_takes_a_tail() {
 fn expression_statement_then_closing_brace_of_outer_block_is_still_a_tail() {
     // nested: the inner block's tail is the inner `x`; the outer's is
     // the if statement — each `}` closes its own block
-    let (doc, body) = fn_body("fn f() -> i32 { if (true) { x } y }");
+    let (doc, body) = fn_body("function f() -> i32 { if (true) { x } y }");
     let ast = doc.ast();
     let StmtRef::If(ih) = body.get(ast).stmts[0] else {
         panic!("expected the if statement");
@@ -182,6 +183,6 @@ fn expression_statement_then_closing_brace_of_outer_block_is_still_a_tail() {
 fn recovery_without_semicolon_still_resyncs() {
     // a broken expr mid-block keeps the recovery law: the incomplete
     // expression diagnoses, the parse ends (no hang, no panic)
-    let (_, diags) = parse("fn f() -> i32 { let a = 1 + }");
+    let (_, diags) = parse("function f() -> i32 { let a = 1 + }");
     assert!(!diags.is_empty(), "the broken expr must diagnose");
 }

@@ -9,7 +9,7 @@ mod common;
 use common::parse;
 use rut_ast::lexer::span::Span;
 
-use rut_ast::{AnyHandle, ExprRef, ItemRef, MethodNode, StmtRef, TyRef, UseNode};
+use rut_ast::{AnyHandle, ExprRef, ItemRef, MethodNode, StmtRef, TyRef};
 
 fn let_init_of(src: &str) -> (rut_ast::Doc, ExprRef) {
     let (doc, diags) = parse(src);
@@ -65,7 +65,7 @@ fn first_method_let(ast: &rut_ast::Ast, methods: &[rut_ast::MethodRef]) -> Optio
 #[test]
 fn self_is_its_own_expr_kind_not_a_path() {
     let (doc, init) =
-        let_init_of("struct C { r: i32; fn m(self) -> i32 { let x = self.r; return x; } }\n");
+        let_init_of("struct C { r: i32; function m(self) -> i32 { let x = self.r; return x; } }\n");
     let ast = doc.ast();
     let ExprRef::Field(f) = init else {
         panic!("field access expected")
@@ -82,8 +82,9 @@ fn self_is_its_own_expr_kind_not_a_path() {
 
 #[test]
 fn self_ty_is_its_own_type_kind() {
-    let (doc, _) =
-        let_init_of("struct C { r: i32; fn m(self) -> Self { let x = self.r; return x; } }\n");
+    let (doc, _) = let_init_of(
+        "struct C { r: i32; function m(self) -> Self { let x = self.r; return x; } }\n",
+    );
     let ast = doc.ast();
     for i in ast.root().items(ast) {
         if let ItemRef::Struct(h) = *i {
@@ -107,7 +108,7 @@ fn self_ty_is_its_own_type_kind() {
 #[test]
 fn self_literal_head_is_the_self_ty_kind() {
     let (doc, init) = let_init_of(
-        "struct C { r: i32; fn m(self) -> Self { let x = Self { r: 1 }; return x.r; } }\n",
+        "struct C { r: i32; function m(self) -> Self { let x = Self { r: 1 }; return x.r; } }\n",
     );
     let ast = doc.ast();
     let ExprRef::Record(s) = init else {
@@ -123,7 +124,7 @@ fn a_missing_member_is_a_partial_method_node_at_the_cursor() {
     // `let x = obj.` — the member is being typed: the tree keeps the
     // METHOD shape with an absent member, the span covers the partial
     // region, and one diag still reports the gap
-    let src = "fn f(obj: C) -> i32 { let x = obj.; return 0; }\n";
+    let src = "function f(obj: C) -> i32 { let x = obj.; return 0; }\n";
     let (doc, diags) = parse(src);
     assert_eq!(diags.len(), 1, "the member gap is still one diag");
     assert!(diags[0].msg.contains("member name"), "{:?}", diags);
@@ -164,7 +165,7 @@ fn trailing_dot_rung(
     let (doc, diags) = parse(src);
     let ast = doc.ast();
     let Some(ItemRef::Fn(h)) = ast.root().items(ast).first() else {
-        panic!("fn expected")
+        panic!("function expected")
     };
     let fb = h.get(ast).body.expect("the body parsed");
     let StmtRef::Let(l) = &fb.get(ast).stmts[0] else {
@@ -194,7 +195,7 @@ fn a_reserved_head_after_a_trailing_dot_is_the_rung_and_the_follower_parses_whol
     // a reserved word never names a member) and the follower keeps its
     // head. The old grammar swallowed `const` as the member name and
     // re-shaped the statement below into an Assign
-    let src = "fn f(obj: C) -> i32 {\n    let x = obj.\n    const y = 1;\n    return x;\n}\n";
+    let src = "function f(obj: C) -> i32 {\n    let x = obj.\n    const y = 1;\n    return x;\n}\n";
     let (doc, diags, _) = trailing_dot_rung(src, "obj.");
     assert_eq!(diags.len(), 2, "{diags:?}");
     assert_eq!(
@@ -237,7 +238,8 @@ fn an_ident_led_follower_after_a_trailing_dot_is_the_rung_named_at_the_dot() {
     // the ident-led follower (`log.info(..)` below): the line refusal
     // names the law, SPANNED AT THE DOT — the old grammar swallowed
     // `log` cleanly (zero diags, still no completion)
-    let src = "fn f(obj: C) -> i32 {\n    let x = obj.\n    log.info(\"hi\");\n    return x;\n}\n";
+    let src =
+        "function f(obj: C) -> i32 {\n    let x = obj.\n    log.info(\"hi\");\n    return x;\n}\n";
     let (doc, diags, dot) = trailing_dot_rung(src, "obj.");
     assert_eq!(diags.len(), 2, "{diags:?}");
     assert_eq!(
@@ -276,7 +278,7 @@ fn a_same_line_member_parses_exactly_as_before_the_law() {
     // receiver on an earlier line is NOT the mid-typing edge — the
     // predicate compares the member to its DOT, never to the receiver
     let (doc, diags) = parse(
-        "fn f(obj: C) -> i32 {\n    let a = obj.field;\n    let b = obj\n        .method();\n    return a;\n}\n",
+        "function f(obj: C) -> i32 {\n    let a = obj.field;\n    let b = obj\n        .method();\n    return a;\n}\n",
     );
     assert!(diags.is_empty(), "same-line members parse clean: {diags:?}");
     let ast = doc.ast();
@@ -313,7 +315,8 @@ fn a_same_line_member_parses_exactly_as_before_the_law() {
 #[test]
 fn the_tuple_index_rides_the_same_line_predicate() {
     // `.0` on its dot's line parses exactly as before the law …
-    let (doc, diags) = parse("fn f(t: (i32, i32)) -> i32 {\n    let a = t.0;\n    return a;\n}\n");
+    let (doc, diags) =
+        parse("function f(t: (i32, i32)) -> i32 {\n    let a = t.0;\n    return a;\n}\n");
     assert!(diags.is_empty(), "{diags:?}");
     let ast = doc.ast();
     let stmts = &ast
@@ -340,7 +343,7 @@ fn the_tuple_index_rides_the_same_line_predicate() {
     // the written digits — `007` stays `007` where the interner used
     // to re-render the decoded integer as `7`
     let (doc, diags) =
-        parse("fn f(t: (i32, i32)) -> i32 {\n    let a = t.007;\n    return a;\n}\n");
+        parse("function f(t: (i32, i32)) -> i32 {\n    let a = t.007;\n    return a;\n}\n");
     assert!(diags.is_empty(), "{diags:?}");
     let ast = doc.ast();
     let ExprRef::Field(field) = (match &ast
@@ -368,7 +371,7 @@ fn the_tuple_index_rides_the_same_line_predicate() {
 
     // … and a later-line index is the same mid-typing shape: the rung,
     // the index never swallowed, the diag at the dot
-    let src = "fn f(t: (i32, i32)) -> i32 {\n    let a = t.\n    0;\n    return a;\n}\n";
+    let src = "function f(t: (i32, i32)) -> i32 {\n    let a = t.\n    0;\n    return a;\n}\n";
     let (doc, diags, dot) = trailing_dot_rung(src, "t.");
     assert_eq!(diags.len(), 2, "{diags:?}");
     assert_eq!(diags[0].span, Span::new(dot, dot + 1));
@@ -395,7 +398,7 @@ fn the_tuple_index_rides_the_same_line_predicate() {
 
 #[test]
 fn an_unclosed_call_records_the_absent_rparen() {
-    let src = "fn f(g: fn(i32) -> i32) -> i32 { let x = g(1; return 0; }\n";
+    let src = "function f(g: function(i32) -> i32) -> i32 { let x = g(1; return 0; }\n";
     let (doc, diags) = parse(src);
     assert_eq!(diags.len(), 1, "the missing `)` is still one diag");
     let ast = doc.ast();
@@ -419,7 +422,8 @@ fn an_unclosed_call_records_the_absent_rparen() {
 
 #[test]
 fn a_closed_call_is_complete_with_the_rparen_span() {
-    let (doc, init) = let_init_of("fn f(g: fn(i32) -> i32) -> i32 { let x = g(1); return x; }\n");
+    let (doc, init) =
+        let_init_of("function f(g: function(i32) -> i32) -> i32 { let x = g(1); return x; }\n");
     let ast = doc.ast();
     let ExprRef::Call(c) = init else {
         panic!("call expected")
@@ -434,7 +438,7 @@ fn a_closed_call_is_complete_with_the_rparen_span() {
 fn a_member_call_keeps_its_member_when_only_the_args_fail() {
     // `obj.m(` — the member parsed, the args never will: the partial
     // METHOD shape carries the member for the resolver doors
-    let src = "fn f(obj: C) -> i32 { let x = obj.m(; return 0; }\n";
+    let src = "function f(obj: C) -> i32 { let x = obj.m(; return 0; }\n";
     let (doc, diags) = parse(src);
     assert!(!diags.is_empty(), "the arg gap is diagnosed");
     let ast = doc.ast();
@@ -459,103 +463,109 @@ fn a_member_call_keeps_its_member_when_only_the_args_fail() {
 }
 
 #[test]
-fn an_unclosed_use_group_is_a_partial_use_node() {
-    // `use p::` at the typing edge — the partial use keeps the path
-    let src = "use p::;\nlet ok = 1;\n";
+fn an_unclosed_import_list_is_a_partial_edge() {
+    // the edge at the typing edge — the partial rung keeps the names
+    // typed so far, `closed` false, never a fence
+    let src = "import { A, \nlet ok = 1;\n";
     let (doc, diags) = parse(src);
-    assert!(!diags.is_empty(), "the leaf gap is diagnosed");
+    assert!(!diags.is_empty(), "the missing closer is diagnosed");
     let ast = doc.ast();
     let items = ast.root().items(ast);
-    let Some(ItemRef::Use(u)) = items.iter().find(|i| matches!(i, ItemRef::Use(_))) else {
-        panic!("partial use expected, items: {items:?}")
+    let Some(ItemRef::Import(u)) = items.iter().find(|i| matches!(i, ItemRef::Import(_))) else {
+        panic!("partial edge expected, items: {items:?}")
     };
     let d = u.get(ast);
-    assert_eq!(doc.text(d.path[0].span), "p");
-    assert!(d.names.is_empty());
-    assert!(d.group.is_none());
+    let rut_ast::ImportClause::Named(names) = &d.clause else {
+        panic!("a named clause, got {:?}", d.clause);
+    };
+    assert_eq!(doc.text(names[0].name.span), "A");
+    assert!(!d.closed);
     assert!(ast.is_incomplete(u.any()));
     // the cursor probe (the byte before the typing edge) lands on the
     // node — the consumer convention `node_at(pos - 1)`
-    let pos = src.find("::").map(|i| i as u32 + 2).unwrap();
+    let pos = src.find('\n').unwrap() as u32;
     let at = ast.node_at(pos - 1).expect("a real node at the cursor");
     assert!(
-        ast.ancestors(at).any(|h| h.is::<UseNode>()),
-        "the use is an ancestor of the cursor: {}",
+        ast.ancestors(at).any(|h| h.is::<rut_ast::ImportNode>()),
+        "the edge is an ancestor of the cursor: {}",
         at.kind_name()
     );
 }
 
 #[test]
-fn the_flat_and_braced_use_leaves_are_complete() {
+fn closed_edges_are_complete() {
     let parse_clean = |src: &str| {
         let (doc, diags) = parse(src);
         assert!(diags.is_empty(), "{src:?} -> {diags:?}");
         doc
     };
-    let d = parse_clean("use p::A;\n");
+    let d = parse_clean("import { A, B } from \"p\";\n");
     let ast = d.ast();
     for i in ast.root().items(ast) {
-        if let ItemRef::Use(u) = *i {
+        if let ItemRef::Import(u) = *i {
             assert!(!ast.is_incomplete(u.any()));
-            assert!(u.get(ast).group.is_none(), "the flat leaf has no group");
+            assert!(u.get(ast).closed, "the list closed");
         }
     }
-    let d = parse_clean("use p::{A, B};\n");
+    let d = parse_clean("import * as grid from \"@/layout/grid\";\n");
     let ast = d.ast();
     for i in ast.root().items(ast) {
-        if let ItemRef::Use(u) = *i {
-            let ud = u.get(ast);
+        if let ItemRef::Import(u) = *i {
             assert!(!ast.is_incomplete(u.any()));
-            let g = ud.group.expect("the brace group's span");
-            assert_eq!(d.text(g), "{A, B}");
+            assert!(u.get(ast).closed);
         }
     }
 }
 
 #[test]
-fn a_refused_star_leaf_is_a_partial_use() {
-    // the flat `*` takes the frame's partial rung: the path kept, no
-    // leaf, the node INCOMPLETE — and a real node sits at the star for
-    // the cursor's walk (the consumer convention `node_at(pos - 1)`)
-    let src = "use p::*;\n";
+fn a_refused_star_is_the_partial_rung() {
+    // the bare `*` takes the frame's partial rung: the edge kept, no
+    // binding, the node INCOMPLETE — and a real node sits at the star
+    // for the cursor's walk (the consumer convention `node_at(pos - 1)`)
+    let src = "import * from \"p\";\n";
     let (doc, diags) = parse(src);
     assert_eq!(diags.len(), 1, "one diag: {diags:?}");
     let ast = doc.ast();
     let items = ast.root().items(ast);
-    let Some(ItemRef::Use(u)) = items.iter().find(|i| matches!(i, ItemRef::Use(_))) else {
-        panic!("a partial use expected, items: {items:?}")
+    let Some(ItemRef::Import(u)) = items.iter().find(|i| matches!(i, ItemRef::Import(_))) else {
+        panic!("a partial edge expected, items: {items:?}")
     };
     assert!(
         ast.is_incomplete(u.any()),
-        "the star is no leaf: incomplete"
+        "the star is no clause: incomplete"
     );
     let star = src.find('*').unwrap() as u32;
     let at = ast.node_at(star).expect("a real node at the star");
     assert!(
-        ast.ancestors(at).any(|h| h.is::<UseNode>()),
-        "the use is an ancestor of the star: {}",
+        ast.ancestors(at).any(|h| h.is::<rut_ast::ImportNode>()),
+        "the edge is an ancestor of the star: {}",
         at.kind_name()
     );
-    // inside a brace list the star is skipped and the group closes —
+    // inside a brace list the star is skipped and the list closes —
     // the node is COMPLETE
-    for src in ["use p::{ * };\n", "use p::{ A, * };\n"] {
+    for src in [
+        "import { * } from \"p\";\n",
+        "import { A, * } from \"p\";\n",
+    ] {
         let (doc, diags) = parse(src);
         assert_eq!(diags.len(), 1, "{src}: one diag: {diags:?}");
         let ast = doc.ast();
         let items = ast.root().items(ast);
-        let Some(ItemRef::Use(u)) = items.iter().find(|i| matches!(i, ItemRef::Use(_))) else {
-            panic!("{src}: a use expected, items: {items:?}")
+        let Some(ItemRef::Import(u)) = items.iter().find(|i| matches!(i, ItemRef::Import(_)))
+        else {
+            panic!("{src}: an edge expected, items: {items:?}")
         };
         assert!(
             !ast.is_incomplete(u.any()),
-            "{src}: the group closed, so the use is complete"
+            "{src}: the list closed, so the edge is complete"
         );
     }
 }
 
 #[test]
 fn complete_kinds_answer_not_incomplete() {
-    let (doc, _) = let_init_of("fn f(g: fn(i32) -> i32) -> i32 { let x = g(1); return x; }\n");
+    let (doc, _) =
+        let_init_of("function f(g: function(i32) -> i32) -> i32 { let x = g(1); return x; }\n");
     let ast = doc.ast();
     // the module spine: nothing incomplete in a clean tree
     let h: AnyHandle = ast.root().any();

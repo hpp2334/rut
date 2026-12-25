@@ -126,22 +126,22 @@ fn array_pipeline_map_filter_take_into_array_sink() {
     // (adapted at landing: `count`/`for_each` are Flow's one-drive
     // consumers, not the array's — the drain reads the wrapper's field)
     let lines = run(r#"
-use flow::{ ArrFlow, Flow, IntoFlow, FromFlow };
-use ink::{ Logger };
+import { ArrFlow, Flow, IntoFlow, FromFlow } from "flow";
+import { Logger } from "ink";
 
-fn src<T>(xs: [T]) -> Flow<T> {
-    return Flow::new(fn (emit: fn(T) -> bool) -> nil {
+function src<T>(xs: [T]) -> Flow<T> {
+    return Flow::new(function (emit: function(T) -> bool) -> nil {
         for (let x of xs) { if (!emit(x)) { return; } }
     });
 }
 
-offer fn main() -> nil {
+offer function main() -> nil {
     let log = Logger::new("flow");
     let nums: [i32] = [];
     nums.push(1); nums.push(2); nums.push(3); nums.push(4); nums.push(5); nums.push(6);
     let picked: [i32] = ArrFlow<i32>::from_flow(src(nums)
-        .map(fn(x: i32) -> i32 { return x * 2; })
-        .filter(fn(x: i32) -> bool { return x > 3; })
+        .map(function(x: i32) -> i32 { return x * 2; })
+        .filter(function(x: i32) -> bool { return x > 3; })
         .take(4)).collected();
     log.info(f"picked={picked.len()} first={picked[0]} last={picked[picked.len()-1]}");
 }
@@ -158,26 +158,26 @@ fn adapters_take_skip_count_and_chain_member_drive() {
     // drive (v31: `for..of` takes a sequence only — a Flow is driven
     // through its `iterate` member, `return false` playing `break`)
     let lines = run(r#"
-use flow::{ ArrFlow, Flow, IntoFlow, FromFlow };
-use ink::{ Logger };
+import { ArrFlow, Flow, IntoFlow, FromFlow } from "flow";
+import { Logger } from "ink";
 
-fn src<T>(xs: [T]) -> Flow<T> {
-    return Flow::new(fn (emit: fn(T) -> bool) -> nil {
+function src<T>(xs: [T]) -> Flow<T> {
+    return Flow::new(function (emit: function(T) -> bool) -> nil {
         for (let x of xs) { if (!emit(x)) { return; } }
     });
 }
 
-offer fn main() -> nil {
+offer function main() -> nil {
     let log = Logger::new("flow");
     let nums: [i32] = [];
     let i = 0;
     while (i < 10) { nums.push(i); i += 1; }
     let page: [i32] = ArrFlow<i32>::from_flow(src(nums).skip(2).take(3)).collected();
     log.info(f"page n={page.len()} first={page[0]} last={page[page.len()-1]}");
-    let total: i32 = src(nums).filter(fn(x: i32) -> bool { return x % 2 == 0; }).count();
+    let total: i32 = src(nums).filter(function(x: i32) -> bool { return x % 2 == 0; }).count();
     log.info(f"evens={total}");
     let grabbed: [i32] = [];
-    src(nums).take(4).iterate(fn (x: i32) -> bool {
+    src(nums).take(4).iterate(function (x: i32) -> bool {
         grabbed.push(x);
         return true;
     });
@@ -199,17 +199,17 @@ fn builtin_sources_array_str_bytes() {
     // never satisfy anything) — a Flow wraps each of them through its
     // push fn: `[T]`, `str`, and `bytes` all feed `for..of`
     let lines = run(r#"
-use flow::{ Flow };
-use ink::{ Logger };
+import { Flow } from "flow";
+import { Logger } from "ink";
 
-offer fn main() -> nil {
+offer function main() -> nil {
     let log = Logger::new("flow");
     let a: [i32] = [7, 8, 9];
-    let n1: i32 = Flow::new(fn (emit: fn(i32) -> bool) -> nil { for (let x of a) { if (!emit(x)) { return; } } }).count();
+    let n1: i32 = Flow::new(function (emit: function(i32) -> bool) -> nil { for (let x of a) { if (!emit(x)) { return; } } }).count();
     let s: str = "abc";
-    let n2: i32 = Flow::new(fn (emit: fn(str) -> bool) -> nil { for (let c of s) { if (!emit(c)) { return; } } }).count();
+    let n2: i32 = Flow::new(function (emit: function(str) -> bool) -> nil { for (let c of s) { if (!emit(c)) { return; } } }).count();
     let b: bytes = bytes(3);
-    let n3: i32 = Flow::new(fn (emit: fn(u8) -> bool) -> nil { for (let x of b) { if (!emit(x)) { return; } } }).count();
+    let n3: i32 = Flow::new(function (emit: function(u8) -> bool) -> nil { for (let x of b) { if (!emit(x)) { return; } } }).count();
     log.info(f"array={n1} str={n2} bytes={n3}");
 }
 "#);
@@ -220,22 +220,22 @@ offer fn main() -> nil {
 fn fold_and_enumerate() {
     // fold seeds the accumulator; enumerate pairs the index
     let lines = run(r#"
-use flow::{ Flow };
-use ink::{ Logger };
+import { Flow } from "flow";
+import { Logger } from "ink";
 
-fn src<T>(xs: [T]) -> Flow<T> {
-    return Flow::new(fn (emit: fn(T) -> bool) -> nil {
+function src<T>(xs: [T]) -> Flow<T> {
+    return Flow::new(function (emit: function(T) -> bool) -> nil {
         for (let x of xs) { if (!emit(x)) { return; } }
     });
 }
 
-offer fn main() -> nil {
+offer function main() -> nil {
     let log = Logger::new("flow");
     let nums: [i32] = [];
     nums.push(10); nums.push(20); nums.push(30);
-    let total: i32 = src(nums).fold(0, fn(acc: i32, x: i32) -> i32 { return acc + x; });
+    let total: i32 = src(nums).fold(0, function(acc: i32, x: i32) -> i32 { return acc + x; });
     let idx: [str] = [];
-    src(nums).enumerate().for_each(fn(p: (i32, i32)) -> nil {
+    src(nums).enumerate().for_each(function(p: (i32, i32)) -> nil {
         idx.push(f"{p.0}:{p.1}");
     });
     log.info(f"total={total} idx0={idx[0]} idx2={idx[2]}");
@@ -253,14 +253,14 @@ fn identity_row_and_user_member_drive() {
     // spelled at the call site — and drives its own iteration through
     // its ordinary `iterate` member (v31: no marker, no for-of)
     let lines = run(r#"
-use flow::{ ArrFlow, Flow, IntoFlow, FromFlow };
-use ink::{ Logger };
+import { ArrFlow, Flow, IntoFlow, FromFlow } from "flow";
+import { Logger } from "ink";
 
 struct CountUp {
     n: i32;
 
-    fn new(n: i32) -> Self { return Self { n: n }; }
-    fn iterate(self, emit: fn(i32) -> bool) {
+    function new(n: i32) -> Self { return Self { n: n }; }
+    function iterate(self, emit: function(i32) -> bool) {
         let i = 1;
         while (i <= self.n) {
             if (!emit(i)) { return; }
@@ -269,9 +269,9 @@ struct CountUp {
     }
     // the IntoFlow member: a local type carries it in its own body —
     // the same law the generic crossing probe pins below
-    pub fn into_flow(self) -> Flow<i32> {
+    public function into_flow(self) -> Flow<i32> {
         let n: i32 = self.n;
-        return Flow::new(fn (emit: fn(i32) -> bool) -> nil {
+        return Flow::new(function (emit: function(i32) -> bool) -> nil {
             let i = 1;
             while (i <= n) {
                 if (!emit(i)) { return; }
@@ -281,19 +281,19 @@ struct CountUp {
     }
 }
 
-offer fn main() -> nil {
+offer function main() -> nil {
     let log = Logger::new("flow");
     let nums: [i32] = [];
     nums.push(1); nums.push(2);
     // identity: the chain re-enters as a source
-    let reentered: [i32] = ArrFlow<i32>::from_flow(CountUp::new(4).into_flow().map(fn(x: i32) -> i32 { return x + 1; }).into_flow()).collected();
+    let reentered: [i32] = ArrFlow<i32>::from_flow(CountUp::new(4).into_flow().map(function(x: i32) -> i32 { return x + 1; }).into_flow()).collected();
     log.info(f"reentered n={reentered.len()} last={reentered[reentered.len()-1]}");
     // the user source feeds the array sink through its member, spelled at the sink
     let out: [i32] = ArrFlow<i32>::from_flow(CountUp::new(4).into_flow()).collected();
     log.info(f"countup n={out.len()} last={out[out.len()-1]}");
     // and drives its own iteration through its member
     let driven: [i32] = [];
-    CountUp::new(4).iterate(fn (x: i32) -> bool {
+    CountUp::new(4).iterate(function (x: i32) -> bool {
         driven.push(x);
         return true;
     });
@@ -316,16 +316,16 @@ fn consumer_satisfies_flow_generic_interface_for_local_type() {
     // through the concrete member — `map`/`count` run on the returned
     // chain (flow's own rows answer downstream).
     let lines = run(r#"
-use flow::{ ArrFlow, Flow, IntoFlow };
-use ink::{ Logger };
+import { ArrFlow, Flow, IntoFlow } from "flow";
+import { Logger } from "ink";
 
 struct Tube<T> {
     items: [T];
 
-    fn of(items: [T]) -> Self { return Tube { items: items }; }
-    pub fn into_flow(self) -> Flow<T> {
+    function of(items: [T]) -> Self { return Tube { items: items }; }
+    public function into_flow(self) -> Flow<T> {
         let src: [T] = self.items;
-        return Flow::new(fn (emit: fn(T) -> bool) -> nil {
+        return Flow::new(function (emit: function(T) -> bool) -> nil {
             for (let x of src) {
                 if (!emit(x)) { return; }
             }
@@ -333,11 +333,11 @@ struct Tube<T> {
     }
 }
 
-offer fn main() -> nil {
+offer function main() -> nil {
     let log = Logger::new("foreign");
     let nums: [i32] = [];
     nums.push(5); nums.push(6); nums.push(7);
-    let n: i32 = Tube<i32>::of(nums).into_flow().map(fn(x: i32) -> i32 { return x * 10; }).count();
+    let n: i32 = Tube<i32>::of(nums).into_flow().map(function(x: i32) -> i32 { return x * 10; }).count();
     log.info(f"tube n={n}");
 }
 "#);
@@ -354,21 +354,21 @@ fn array_entry_empty_and_nonempty() {
     // the `[T]` ENTRY through the push fn: a drained empty
     // array and a full one, one drive each.
     let lines = run(r#"
-use flow::{ Flow };
-use ink::{ Logger };
+import { Flow } from "flow";
+import { Logger } from "ink";
 
-fn src<T>(xs: [T]) -> Flow<T> {
-    return Flow::new(fn (emit: fn(T) -> bool) -> nil {
+function src<T>(xs: [T]) -> Flow<T> {
+    return Flow::new(function (emit: function(T) -> bool) -> nil {
         for (let x of xs) { if (!emit(x)) { return; } }
     });
 }
 
-offer fn main() -> nil {
+offer function main() -> nil {
     let log = Logger::new("flow");
     let empty: [i32] = [];
     log.info(f"empty n={empty.len()} walked={src(empty).count()}");
     let arr: [i32] = [5, 6, 7];
-    let folded: i32 = src(arr).fold(0, fn(a: i32, x: i32) -> i32 { return a * 10 + x; });
+    let folded: i32 = src(arr).fold(0, function(a: i32, x: i32) -> i32 { return a * 10 + x; });
     log.info(f"arr n={arr.len()} mid={arr[1]} folded={folded}");
 }
 "#);
@@ -387,11 +387,11 @@ fn take_stops_the_source() {
     // false` (the member drive's `break`) answers the emit exactly like
     // the take stage, and the counting source stops at the third drive.
     let lines = run(r#"
-use flow::{ ArrFlow, Flow, IntoFlow, FromFlow };
-use ink::{ Logger };
+import { ArrFlow, Flow, IntoFlow, FromFlow } from "flow";
+import { Logger } from "ink";
 
-fn src<T>(xs: [T]) -> Flow<T> {
-    return Flow::new(fn (emit: fn(T) -> bool) -> nil {
+function src<T>(xs: [T]) -> Flow<T> {
+    return Flow::new(function (emit: function(T) -> bool) -> nil {
         for (let x of xs) { if (!emit(x)) { return; } }
     });
 }
@@ -399,8 +399,8 @@ fn src<T>(xs: [T]) -> Flow<T> {
 struct Counting {
     n: i32;
 
-    fn new() -> Self { return Self { n: 0 }; }
-    fn iterate(self, emit: fn(i32) -> bool) {
+    function new() -> Self { return Self { n: 0 }; }
+    function iterate(self, emit: function(i32) -> bool) {
         let i = 1;
         while (i <= 100) {
             self.n += 1;
@@ -410,11 +410,11 @@ struct Counting {
     }
 }
 
-offer fn main() -> nil {
+offer function main() -> nil {
     let log = Logger::new("flow");
     let c: Counting = Counting::new();
     let stopped: [i32] = [];
-    c.iterate(fn (x: i32) -> bool {
+    c.iterate(function (x: i32) -> bool {
         if (stopped.len() == 2) { return false; }
         stopped.push(x);
         return true;
@@ -443,25 +443,25 @@ fn map_inference_fn_path_and_explicit_type_arg() {
     // from the helper's return); the explicit `<i32>` spelling is the
     // checked half
     let lines = run(r#"
-use flow::{ ArrFlow, Flow, IntoFlow, FromFlow };
-use ink::{ Logger };
+import { ArrFlow, Flow, IntoFlow, FromFlow } from "flow";
+import { Logger } from "ink";
 
-fn double(x: i32) -> i32 { return x * 2; }
+function double(x: i32) -> i32 { return x * 2; }
 
-fn src<T>(xs: [T]) -> Flow<T> {
-    return Flow::new(fn (emit: fn(T) -> bool) -> nil {
+function src<T>(xs: [T]) -> Flow<T> {
+    return Flow::new(function (emit: function(T) -> bool) -> nil {
         for (let x of xs) { if (!emit(x)) { return; } }
     });
 }
 
-offer fn main() -> nil {
+offer function main() -> nil {
     let log = Logger::new("flow");
     let nums: [i32] = [];
     nums.push(1); nums.push(2);
-    // the bare fn path: `map(double)` infers R from double's return
+    // the bare function path: `map(double)` infers R from double's return
     let a: [i32] = ArrFlow<i32>::from_flow(src(nums).map(double)).collected();
     // the explicit spelling
-    let b: [i32] = ArrFlow<i32>::from_flow(src(nums).map<i32>(fn(x: i32) -> i32 { return x * 2; })).collected();
+    let b: [i32] = ArrFlow<i32>::from_flow(src(nums).map<i32>(function(x: i32) -> i32 { return x * 2; })).collected();
     log.info(f"a={a.len()} b={b.len()}");
 }
 "#);
@@ -484,17 +484,17 @@ fn unannotated_lambda_diagnoses_with_the_fix() {
         rut_driver::Pkg::builder(
             "app",
             r#"
-use flow::{ ArrFlow, Flow, FromFlow };
+import { ArrFlow, Flow, FromFlow } from "flow";
 
-fn src<T>(xs: [T]) -> Flow<T> {
-    return Flow::new(fn (emit: fn(T) -> bool) -> nil {
+function src<T>(xs: [T]) -> Flow<T> {
+    return Flow::new(function (emit: function(T) -> bool) -> nil {
         for (let x of xs) { if (!emit(x)) { return; } }
     });
 }
 
-offer fn main() -> nil {
+offer function main() -> nil {
     let nums: [i32] = [];
-    let out: [i32] = ArrFlow<i32>::from_flow(src(nums).map(fn(x) { return x * 2; })).collected();
+    let out: [i32] = ArrFlow<i32>::from_flow(src(nums).map(function(x) { return x * 2; })).collected();
 }
 "#,
         )
@@ -542,12 +542,12 @@ fn for_of_over_a_flow_is_refused() {
         rut_driver::Pkg::builder(
             "app",
             r#"
-use flow::{ ArrFlow, Flow, IntoFlow };
+import { ArrFlow, Flow, IntoFlow } from "flow";
 
-offer fn main() -> nil {
+offer function main() -> nil {
     let nums: [i32] = [];
     nums.push(1); nums.push(2);
-    let pipe: Flow<i32> = Flow::new(fn (emit: fn(i32) -> bool) -> nil {
+    let pipe: Flow<i32> = Flow::new(function (emit: function(i32) -> bool) -> nil {
         for (let x of nums) { if (!emit(x)) { return; } }
     }).take(2);
     for (let x of pipe) {

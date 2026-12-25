@@ -12,7 +12,7 @@ pub use async_rows::{AsyncKind, AsyncRow};
 pub use code::{ConstVal, FuncCode, IfaceDesc, IfaceMethod};
 pub use exports::{
     ExportedConst, ExportedFn, ExportedGenericFn, ExportedIface, ExportedInherent, ExportedMethod,
-    ExportedType, Linkage, ModuleExports, MARKER_DISPOSAL, MARKER_NONE,
+    ExportedNamespace, ExportedType, Linkage, ModuleExports, MARKER_DISPOSAL, MARKER_NONE,
 };
 pub use walk::TypeSite;
 

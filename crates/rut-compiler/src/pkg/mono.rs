@@ -102,7 +102,7 @@ pub(crate) fn compile_queue<'a>(
 }
 
 /// Drain the instantiation queue without a root — the library
-/// shape's compile entry (a package carries no `main`/`offer fn`/
+/// shape's compile entry (a package carries no `main`/`offer function`/
 /// struct-method roots of its own). Every queued body compiles under ITS OWN substitution —
 /// the `#<param>` placeholder rows exactly when the substitution
 /// spells them (the generic-body check's roots), concrete rows at a

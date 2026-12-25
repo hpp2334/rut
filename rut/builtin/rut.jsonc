@@ -2,8 +2,8 @@
   // builtin/ — the language's own package. The engine surface is ONE
   // package: the primitive set is ambient by kind, the engine's rows
   // are `intrinsic` declarations lowered by the compiler, and every
-  // other name is builtin's `pub` surface, resolved through
-  // `use builtin::{ .. }`.
+  // other name is builtin's exported surface, resolved through
+  // `import { .. } from "builtin"`.
   //
   // The `builtin` table is the engine's capability surface — one line
   // per gated module, the module named by the key. The engine parses

@@ -1,4 +1,4 @@
-//! The async call sites: the `async fn` call, the `async { }` block and its weaved body, and the shared frame mint.
+//! The async call sites: the `async function` call, the `async { }` block and its weaved body, and the shared frame mint.
 
 use super::host::wrap_frame;
 use super::mint::{ensure_layout, AsyncBlockSig, Layout};
@@ -33,7 +33,7 @@ pub(crate) fn compile_async_call(
     let sp_lo = sp;
     if !fd.generics.is_empty() {
         c.build
-            .err(sp, "generic async fns are not woven in this build");
+            .err(sp, "generic async functions are not woven in this build");
         return Err(());
     }
     if args.len() != fd.params.len() {
@@ -119,7 +119,7 @@ pub(crate) fn compile_async_call(
 
 /// The `async { }` block call site (the async primitive, v20):
 /// captures by value per the capture law, weaves the block body into
-/// its own frame fn (the same machinery an `async fn` body uses), and
+/// its own frame fn (the same machinery an `async function` body uses), and
 /// mints the frame — the expression's value, typed `Future<T>`.
 ///
 /// The answer type: the expected type's element in an annotated

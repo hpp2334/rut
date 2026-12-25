@@ -497,19 +497,15 @@ fn validate_tree(fs: &dyn Fs, dir: &str, mounted: &StagedPkg) -> Result<(), Pack
     for (rel, _) in &own {
         if rel.ends_with(".rut") && !rel.starts_with("src/") {
             return Err(PackError::law(format!(
-                "pack: {}: rut code rides only under a `src/` shell — declare it (`mod …;`) and move \
-                 it under `src/`, or delete it",
+                "pack: {}: rut code rides only under a `src/` shell — move it under `src/` or delete it",
                 join(dir, rel)
             )));
         }
     }
     // gate B — every `src/**.rut` is mounted: the root file, or a
-    // declared child's file. The child's answer is the RECORD the
-    // mount laid down beside its declaring file
-    // (`rut_compiler::ModuleEdges::child_dir`) — never a mod path re-derived
-    // from the file's shape, which reads `m/b.rut` as `m/b` and refuses
-    // a single-file parent's child mounted at `m/a/b`. The records are
-    // ROOT-FILE-DIR-relative (`src/`, the one root at `src/mod.rut`).
+    // file an import edge staged. The mount's rows carry the RECORD
+    // (root-relative under `src/`) — the gate compares records, never
+    // a mod path re-derived from the file's shape.
     for (rel, _) in &own {
         if !rel.starts_with("src/") || !rel.ends_with(".rut") {
             continue;
@@ -518,7 +514,7 @@ fn validate_tree(fs: &dyn Fs, dir: &str, mounted: &StagedPkg) -> Result<(), Pack
         let declared = mounted.files.iter().any(|m| m.file.as_str() == src_rel);
         if !declared {
             return Err(PackError::law(format!(
-                "pack: {}: nothing declares this module — `mod …;` it from its parent or delete it",
+                "pack: {}: nothing imports this module — import it (`import {{ .. }} from \"...\"`) or delete it",
                 join(dir, rel)
             )));
         }

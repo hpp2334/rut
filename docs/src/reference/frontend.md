@@ -138,10 +138,10 @@ stage — no lookahead).
 
 | decision | mechanism |
 |---|---|
-| item dispatch | peek 1 (`use` `const` `enum` `struct` `interface` `fn`) |
+| item dispatch | peek 1 (`use` `const` `enum` `struct` `interface` `function`) |
 | statement vs expression-statement | peek 1 (leading keyword) |
 | `for`-of vs C-style `for` | peek 4: `for ( let Ident <of or =>` |
-| instance vs struct method | peek 4: `fn Ident ( <self? …>` |
+| instance vs struct method | peek 4: `function Ident ( <self? …>` |
 | record literal vs path expression | peek 2: `Ident {` ⇒ literal |
 | `when`-arm body form | peek 1 after `->` (`{` ⇒ block arm, else expression arm) |
 | `if` atom vs statement | peek 2: `if (` in expression position ⇒ the if ATOM (statement-leading `if` is claimed by the statement grammar first) |
@@ -175,19 +175,19 @@ Resync only ever skips forward.
 ## One grammar
 
 There is one parse mode — every file parses the same grammar, and
-`host` is a legal modifier in all of them. A `host fn` /
-`host async fn` row is a bodiless fn declaration the AST keeps as an
-ordinary fn node whose linkage is `Host` (`SurfaceFn` in the node
-kind list below — the linkage-spelled fn); the compiler lays each row
-a bodyless thunk and a `pub` row joins the exports. `intrinsic
+`host` is a legal modifier in all of them. A `host function` /
+`host async function` row is a bodiless function declaration the AST keeps as an
+ordinary function node whose linkage is `Host` (`SurfaceFn` in the node
+kind list below — the linkage-spelled function); the compiler lays each row
+a bodyless thunk and an `export` row joins the exports. `intrinsic
 primitive` rows are builtin's boot vocabulary, legal only in
 `builtin`'s source. The full surface and how bodies bind at boot live
-in [Host fns](host-fns.md).
+in [Host functions](host-fns.md).
 
 Declarations-only module scope is enforced by the parser itself: a
 statement at module top level is a syntax error, not a semantic one. The
-mirror holds with the same force — a `use` is a top-level declaration:
-the statement grammar refuses the `use` (or `pub`) head inside any body
+mirror holds with the same force — an edge is a top-level declaration:
+the statement grammar refuses an `import`, `export` or `public` head inside any body
 with one diagnostic and fences the line in its block, so the body's
 other statements still parse whole. The
 grammar itself is specified in [Lexical structure](lexical-structure.md)
@@ -265,8 +265,8 @@ from `rut fmt`), and the caret line under the span, all over byte
 offsets (`rut_ast::lexer::diag::render_diags`).
 Rendering sorts by (file, span start) and groups by file, so multi-file
 output is stable; a diag with no file of its own spells the fallback
-`--> line L, column C`. Messages name their fixes: *expected `super` or
-`pkg` in pub(..)* for an unknown visibility scope; *struct `Circle` is
+`--> line L, column C`. Messages name their fixes: *expected `pkg` in
+export(..)* (or *expected `pkg` in public(..)* on a member) for an unknown visibility scope; *struct `Circle` is
 sealed here — field `_sealed` is not visible; a record literal needs every
 field visible (construct through `Circle`'s struct methods)* for a record
 literal whose site cannot see every field.

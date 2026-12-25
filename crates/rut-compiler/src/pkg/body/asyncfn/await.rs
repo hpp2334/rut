@@ -14,7 +14,10 @@ pub(crate) fn compile_await(
     sp: ModuleFileSpan,
 ) -> TcResult<TypeId> {
     if !c.weave.is_woven() {
-        c.build.err(sp, "`await` outside an async fn — async/await is the Future-only vocabulary; drive futures from an async body or through a launcher");
+        c.build.err(
+            sp,
+            "`await` outside an async function — async/await is the Future-only vocabulary",
+        );
         return Err(());
     }
     let entry_top = c.code.highest_reg();
@@ -23,7 +26,7 @@ pub(crate) fn compile_await(
     };
     let t = c.compile_expr(expr, None)?;
     // v20 await-legality: the operand's type is `Future<T>` — the ONE
-    // surface spelling (an async fn call, an `async { }` block, `sleep`,
+    // surface spelling (an async function call, an `async { }` block, `sleep`,
     // a select/completer mint). Plain type identity: every producer
     // mints the closed struct, so `await` never asks "which kind" — and
     // nothing else is awaitable (the walls: a user type cannot BE a

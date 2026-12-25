@@ -27,9 +27,9 @@ walk's answer is the `Program`. A dependency's exports bind into each
 using package; the program is finished when the walk's `finish` runs.
 
 Every module's ordinary bodies and host rows compile in its package:
-a `host fn` row lays a bodyless thunk (its signature the boundary
+a `host function` row lays a bodyless thunk (its signature the boundary
 contract, its `host` the path-qualified registration key) whose body
-the embedding Rust binds at boot, and a `pub` row joins the package's
+the embedding Rust binds at boot, and an `export` row joins the package's
 exports like any other decl.
 
 ## Stages
@@ -59,11 +59,11 @@ substitution-completing call site is checked against its inline
 
 Name resolution walks the AST and binds every path to a symbol:
 
-- `use` imports resolve against the run's offered pkgs — exact,
-  single-step: a use path resolves only if a pkg with that name was
-  offered. Missing pkgs diagnose against the consumer manifest (see
+- `import` edges resolve against the run's offered pkgs — exact,
+  single-step: a bare specifier resolves only if a pkg with that name
+  was offered. Missing pkgs diagnose against the consumer manifest (see
   [Loading](loading.md) and [Dependency kinds](dependency-kinds.md)).
-- `Self` binds inside a type's body; `pub` visibility is checked per
+- `Self` binds inside a type's body; the visibility dials are checked per
   [Modules and visibility](modules-and-visibility.md).
 - Record construction is decided here: a literal `C { .. }` is legal
   exactly where every field of `C` is visible, and a struct constructs
@@ -111,14 +111,14 @@ Laws enforced here:
   value's crossing). A type without the clause is refused there —
   "`X` does not implement `I`"
   ([Interfaces and dispatch](interfaces.md)).
-- **The crossing rule** — an `offer fn`'s published signature may only use
+- **The crossing rule** — an `offer function`'s published signature may only use
   types that cross the host boundary: primitives, `str`, `bytes`,
   `opaque`, `?T` over a crossing type (nil-flattened), and tuples of
   crossing types. A violation is a compile error, so a bad surface never
   reaches the embedder at load time ([The host boundary](../core-concepts/host-boundary.md)).
 
 There is no orphan rule to enforce — nothing registers. Conformance is
-proved once at the type's `impl` clause; every boundary and generic
+proved once at the type's `implement` clause; every boundary and generic
 bound reads that declaration, never a program-wide search.
 
 ## Monomorphization
@@ -216,7 +216,7 @@ against the example programs and the benchmark corpus.
 
 ## Async lowering
 
-`async fn` compiles to a state machine: each `await` is a checkpoint
+`async function` compiles to a state machine: each `await` is a checkpoint
 state in the hidden frame, resume dispatch is the existing jump-table op,
 locals become frame fields, and suspension is a plain return. The op set
 grows zero rows for this — the driven half is an ordinary call through

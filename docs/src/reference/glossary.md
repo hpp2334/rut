@@ -49,7 +49,7 @@ A consumer compiles against a dependency mounted as SOURCE: the
 consumer's **compile** stage reads the dependency's **exports** —
 exported
 names, signatures, types — the way rustc reads a dependency's metadata.
-`use` heads, member sets, and types validate at consumer compile time;
+import leaves, member sets, and types validate at consumer compile time;
 a missing member is a compile diagnostic, never a load surprise
 ([The compiler pipeline](compiler.md)).
 

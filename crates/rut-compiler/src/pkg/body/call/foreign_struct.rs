@@ -50,7 +50,7 @@ impl<'a, 'b, 'r> FnCompiler<'a, 'b, 'r> {
         (ptys, ret)
     }
 
-    /// Instance-method call into a used struct: the receiver register is
+    /// Instance-method call into an imported struct: the receiver register is
     /// compiled and bare; `subst` pairs the struct's generic parameters
     /// with the receiver's concrete arguments. A plain struct calls the
     /// exporter's fn; a generic struct mints the mirror.
@@ -180,7 +180,7 @@ impl<'a, 'b, 'r> FnCompiler<'a, 'b, 'r> {
                             .map(|d| self.pkg_scope.type_text(d, self.types))
                             .unwrap_or_else(|| self.types.name(rt).to_string());
                         self.build.err(sp, format!(
-                            "cannot infer `{}` of `{}::{}` from an unannotated lambda — annotate its parameters (`fn(x: T) ..`) or spell the type argument (`::{}<{}>(..)`)",
+                            "cannot infer `{}` of `{}::{}` from an unannotated lambda — annotate its parameters (`function(x: T) ..`) or spell the type argument (`::{}<{}>(..)`)",
                             free_names, recv, name.text, name.text, free_names,
                         ));
                         return Err(());
@@ -325,7 +325,7 @@ impl<'a, 'b, 'r> FnCompiler<'a, 'b, 'r> {
         Ok(ret_ty)
     }
 
-    /// The call target of a used struct's method: a plain struct's
+    /// The call target of an imported struct's method: a plain struct's
     /// exporter fn, a template row's placeholder mint, or an emitted body
     /// beside its owner.
     #[allow(clippy::too_many_arguments)]
@@ -374,7 +374,7 @@ impl<'a, 'b, 'r> FnCompiler<'a, 'b, 'r> {
         Ok(target)
     }
 
-    /// The struct's substitution: a used generic struct pairs its template
+    /// The struct's substitution: an imported generic struct pairs its template
     /// parameters with the site's arguments, in the row's own order.
     pub(super) fn foreign_struct_subst(
         &self,
@@ -392,7 +392,7 @@ impl<'a, 'b, 'r> FnCompiler<'a, 'b, 'r> {
         }
     }
 
-    /// Struct-method call through a used struct's name
+    /// Struct-method call through an imported struct's name
     /// (`Logger.new(..)`, `Box<T>.new()`): project the member once, then
     /// emit the direct call — the pool span is the callee's whole
     /// parameter list (a receiver-bearing member's first argument IS

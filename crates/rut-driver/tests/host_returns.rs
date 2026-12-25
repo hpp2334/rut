@@ -11,15 +11,15 @@ use std::collections::BTreeMap;
 /// `bytes`, the `?i32` lanes (param + return), and the tuple lanes
 /// (param + return, plain and optioned).
 const DECL: &str = "\
-pub host fn qstr_pick() -> ?str;
-pub host fn qbytes_pick() -> ?bytes;
-pub host fn qopaque_pick() -> ?opaque;
-pub host fn bytes_give() -> bytes;
-pub host fn qi32_pick() -> ?i32;
-pub host fn qi32_give(v: ?i32) -> i64;
-pub host fn pair_give() -> (i32, i64);
-pub host fn qpair_pick() -> ?(i32, i64);
-pub host fn pair_take(p: (i32, i64)) -> i64;
+export host function qstr_pick() -> ?str;
+export host function qbytes_pick() -> ?bytes;
+export host function qopaque_pick() -> ?opaque;
+export host function bytes_give() -> bytes;
+export host function qi32_pick() -> ?i32;
+export host function qi32_give(v: ?i32) -> i64;
+export host function pair_give() -> (i32, i64);
+export host function qpair_pick() -> ?(i32, i64);
+export host function pair_take(p: (i32, i64)) -> i64;
 ";
 
 /// The `rets` pkg — the compose door over [`DECL`].
@@ -102,7 +102,7 @@ fn a_q_param_crosses() {
     // `?T` crosses wherever `T` crosses — a `?str` param lowers to the
     // opt shape, the row's answer is nil
     let program = rut_driver::Bundle::builder()
-        .pkg(rets_pkg("pub host fn f(x: ?str);"))
+        .pkg(rets_pkg("export host function f(x: ?str);"))
         .build();
     let rows = program.expected_host_fns();
     let mut want = BTreeMap::new();
@@ -117,14 +117,14 @@ fn a_q_param_crosses() {
 fn nesting_beyond_the_answer_optionals_still_refuses() {
     // the `?` shape is the ONE legal nesting, one level deep — a nested
     // optional refuses naming its text
-    let diags = compile_diags(rets_pkg("pub host fn f() -> ??str;"));
+    let diags = compile_diags(rets_pkg("export host function f() -> ??str;"));
     assert!(
         diags.iter().any(|d| d.contains("f")),
         "a nested optional refuses: {diags:?}"
     );
     // ty_text never renders generic args (the pre-existing house shape) —
     // the refusal names the `?` head it saw
-    let diags = compile_diags(rets_pkg("pub host fn f() -> ?Box<?str>;"));
+    let diags = compile_diags(rets_pkg("export host function f() -> ?Box<?str>;"));
     assert!(
         diags.iter().any(|d| d.contains("f")),
         "a qualified answer refuses: {diags:?}"
@@ -137,7 +137,7 @@ fn a_q_primitive_return_crosses() {
     // answers its shape, in the answer position like everywhere
     let program = rut_driver::Bundle::builder()
         .pkg(rets_pkg(
-            "pub host fn f() -> ?i32;\npub host fn g() -> ?bool;\n",
+            "export host function f() -> ?i32;\nexport host function g() -> ?bool;\n",
         ))
         .build();
     let rows = program.expected_host_fns();
@@ -158,7 +158,7 @@ fn verify_against_names_the_q_rows_on_drift() {
     // the boot join compares SHAPES: a `-> ?str` row against
     // a `-> f64` binding panics naming BOTH shapes, the `?` spelled
     let program = rut_driver::Bundle::builder()
-        .pkg(rets_pkg("pub host fn pick() -> ?str;"))
+        .pkg(rets_pkg("export host function pick() -> ?str;"))
         .build();
     let expected = program.expected_host_fns();
     assert_eq!(
@@ -295,8 +295,8 @@ fn the_some_shapes_cross_back_through_compiled_rut() {
     // every lane answers Some: the nil tests fall through and the plain
     // bytes answer's length rides home (3 octets)
     let (answer, delta) = run_app(
-        "use rets::{ qstr_pick, qbytes_pick, qopaque_pick, bytes_give };\n\
-         offer fn main() -> i64 {\n\
+        "import { qstr_pick, qbytes_pick, qopaque_pick, bytes_give } from \"rets\";\n\
+         offer function main() -> i64 {\n\
          \x20   let s = qstr_pick();\n\
          \x20   if (s == nil) { return 1; }\n\
          \x20   let b = qbytes_pick();\n\
@@ -320,8 +320,8 @@ fn the_nil_shapes_answer_the_flat_nil_through_compiled_rut() {
     // every lane answers None: the first `== nil` test takes the early
     // return — the flat nil is what the caller's test reads
     let (answer, delta) = run_app(
-        "use rets::{ qstr_pick, qbytes_pick, qopaque_pick, bytes_give };\n\
-         offer fn main() -> i64 {\n\
+        "import { qstr_pick, qbytes_pick, qopaque_pick, bytes_give } from \"rets\";\n\
+         offer function main() -> i64 {\n\
          \x20   let s = qstr_pick();\n\
          \x20   if (s == nil) { return 1; }\n\
          \x20   return 0;\n\
@@ -337,8 +337,8 @@ fn the_qi32_shapes_cross_back_through_compiled_rut() {
     // the `?i32` lane: the Some answer rides home (7), the nil answer
     // takes the early return
     let (answer, delta) = run_app(
-        "use rets::{ qi32_pick };\n\
-         offer fn main() -> i64 {\n\
+        "import { qi32_pick } from \"rets\";\n\
+         offer function main() -> i64 {\n\
          \x20   let v = qi32_pick();\n\
          \x20   if (v == nil) { return -1; }\n\
          \x20   return v! as i64;\n\
@@ -349,8 +349,8 @@ fn the_qi32_shapes_cross_back_through_compiled_rut() {
     assert_eq!(delta, 0, "the opt box released exactly with the frame");
 
     let (answer, delta) = run_app(
-        "use rets::{ qi32_pick };\n\
-         offer fn main() -> i64 {\n\
+        "import { qi32_pick } from \"rets\";\n\
+         offer function main() -> i64 {\n\
          \x20   let v = qi32_pick();\n\
          \x20   if (v == nil) { return -1; }\n\
          \x20   return v! as i64;\n\
@@ -367,8 +367,8 @@ fn the_qi32_param_crosses_both_ways_through_compiled_rut() {
     // flat nil; the binding's `v.unwrap_or(-1)` reads them
     // nil-flattened: 7 + (-1) = 6
     let (answer, delta) = run_app(
-        "use rets::{ qi32_give };\n\
-         offer fn main() -> i64 {\n\
+        "import { qi32_give } from \"rets\";\n\
+         offer function main() -> i64 {\n\
          \x20   let a = qi32_give(7);\n\
          \x20   let b = qi32_give(nil);\n\
          \x20   return a + b;\n\
@@ -383,8 +383,8 @@ fn the_qi32_param_crosses_both_ways_through_compiled_rut() {
 fn a_pair_answer_reads_both_fields_home() {
     // `-> (i32, i64)` — the pair answered field by field, `.0` + `.1`
     let (answer, delta) = run_app(
-        "use rets::{ pair_give };\n\
-         offer fn main() -> i64 {\n\
+        "import { pair_give } from \"rets\";\n\
+         offer function main() -> i64 {\n\
          \x20   let p = pair_give();\n\
          \x20   return p.0 as i64 + p.1;\n\
          }\n",
@@ -399,8 +399,8 @@ fn the_nil_qpair_answers_the_flat_nil() {
     // `-> ?(i32, i64)` — a None answer is the flat nil; the caller's
     // `== nil` test reads it without a box ever existing
     let (answer, delta) = run_app(
-        "use rets::{ qpair_pick };\n\
-         offer fn main() -> i64 {\n\
+        "import { qpair_pick } from \"rets\";\n\
+         offer function main() -> i64 {\n\
          \x20   let p = qpair_pick();\n\
          \x20   if (p == nil) { return 42; }\n\
          \x20   return 0;\n\
@@ -416,8 +416,8 @@ fn the_some_qpair_answer_boxes_the_pair() {
     // `-> ?(i32, i64)` — the Some answer mints the opt box over the
     // pair; the deref reads both fields home
     let (answer, delta) = run_app(
-        "use rets::{ qpair_pick };\n\
-         offer fn main() -> i64 {\n\
+        "import { qpair_pick } from \"rets\";\n\
+         offer function main() -> i64 {\n\
          \x20   let p = qpair_pick();\n\
          \x20   if (p == nil) { return -1; }\n\
          \x20   return p!.0 as i64 + p!.1;\n\
@@ -433,8 +433,8 @@ fn a_pair_param_crosses_into_the_binding() {
     // `p: (i32, i64)` — the rut caller's tuple literal crosses field
     // by field; the binding answers field 1 (4)
     let (answer, delta) = run_app(
-        "use rets::{ pair_take };\n\
-         offer fn main() -> i64 {\n\
+        "import { pair_take } from \"rets\";\n\
+         offer function main() -> i64 {\n\
          \x20   return pair_take((3, 4));\n\
          }\n",
         true,
@@ -448,7 +448,7 @@ fn verify_against_names_the_shape_on_drift() {
     // a `-> (i32, i64)` row against a `() -> f64` binding panics
     // naming BOTH shapes — the structural spelling is the drift text
     let program = rut_driver::Bundle::builder()
-        .pkg(rets_pkg("pub host fn f() -> (i32, i64);"))
+        .pkg(rets_pkg("export host function f() -> (i32, i64);"))
         .build();
     let expected = program.expected_host_fns();
     let mut hosts = rut_vm::interp::HostRegistry::new();
@@ -472,21 +472,21 @@ fn verify_against_names_the_shape_on_drift() {
 fn the_shape_refusals_name_the_row() {
     // a struct leaf, an array, a nested `?`, and a 9-tuple refuse —
     // each naming the row's fn
-    let diags = compile_diags(rets_pkg("pub host fn f() -> (i32, Point);"));
+    let diags = compile_diags(rets_pkg("export host function f() -> (i32, Point);"));
     assert!(
         diags
             .iter()
             .any(|d| d.contains("`f`") && d.contains("not a crossing type")),
         "a struct leaf refuses: {diags:?}"
     );
-    let diags = compile_diags(rets_pkg("pub host fn f() -> [i32];"));
+    let diags = compile_diags(rets_pkg("export host function f() -> [i32];"));
     assert!(
         diags
             .iter()
             .any(|d| d.contains("`f`") && d.contains("not a crossing type")),
         "an array refuses: {diags:?}"
     );
-    let diags = compile_diags(rets_pkg("pub host fn f() -> ??(i32, i64);"));
+    let diags = compile_diags(rets_pkg("export host function f() -> ??(i32, i64);"));
     assert!(
         diags
             .iter()
@@ -494,7 +494,7 @@ fn the_shape_refusals_name_the_row() {
         "a nested ? over a tuple refuses: {diags:?}"
     );
     let diags = compile_diags(rets_pkg(
-        "pub host fn f() -> (i32, i32, i32, i32, i32, i32, i32, i32, i32);",
+        "export host function f() -> (i32, i32, i32, i32, i32, i32, i32, i32, i32);",
     ));
     assert!(
         diags
@@ -511,7 +511,7 @@ fn the_shape_cap_refuses_without_panicking() {
     // Eight nesting levels — 8 tuple nodes over 9 leaves + the `?`-free
     // innermost pair — spell 17 nodes, reachable from source.
     let diags = compile_diags(rets_pkg(
-        "pub host fn f() -> (i32, (i32, (i32, (i32, (i32, (i32, (i32, (i32, i32))))))));",
+        "export host function f() -> (i32, (i32, (i32, (i32, (i32, (i32, (i32, (i32, i32))))))));",
     ));
     assert!(
         diags
@@ -521,7 +521,7 @@ fn the_shape_cap_refuses_without_panicking() {
     );
     // the cap through the `?` arm: `?` over a 16-node shape is 17
     let diags = compile_diags(rets_pkg(
-        "pub host fn f() -> ?(i32, i32, i32, i32, i32, i32, (i32, i32, i32, i32, i32, i32, i32, \
+        "export host function f() -> ?(i32, i32, i32, i32, i32, i32, (i32, i32, i32, i32, i32, i32, i32, \
          i32));",
     ));
     assert!(
@@ -534,21 +534,21 @@ fn the_shape_cap_refuses_without_panicking() {
     // 16 nodes — `?` is one node too (L5b: at most 16) — so the
     // compile carries no refusal
     let diags = compile_diags(rets_pkg(
-        "pub host fn f() -> ?(i32, i32, i32, i32, i32, (i32, i32, i32, i32, i32, i32, i32, i32));",
+        "export host function f() -> ?(i32, i32, i32, i32, i32, (i32, i32, i32, i32, i32, i32, i32, i32));",
     ));
     assert!(diags.is_empty(), "16 nodes is the legal edge: {diags:?}");
 }
 
 #[test]
 fn a_call_tuple_argument_crosses_the_offer_lane() {
-    // `vm.call` with `((3.0, 4.0),)` into an offer fn taking
+    // `vm.call` with `((3.0, 4.0),)` into an offer function taking
     // `(f64, f64)` — the tuple argument encodes field by field under
     // the offer's own record row
     let program = rut_driver::Bundle::builder()
         .pkg(
             rut_driver::Pkg::builder(
                 "app",
-                "offer fn add(p: (f64, f64)) -> f64 {\n\
+                "offer function add(p: (f64, f64)) -> f64 {\n\
                  \x20   return p.0 + p.1;\n\
                  }\n",
             )
@@ -577,14 +577,14 @@ fn a_call_tuple_argument_crosses_the_offer_lane() {
 
 #[test]
 fn a_call_option_argument_boxes_under_the_q_row() {
-    // `vm.call` with `(Some(21i32),)` into an offer fn taking `?i32` —
+    // `vm.call` with `(Some(21i32),)` into an offer function taking `?i32` —
     // the argument boxes under the declared `?i32` row; `None` reads
     // the flat nil
     let program = rut_driver::Bundle::builder()
         .pkg(
             rut_driver::Pkg::builder(
                 "app",
-                "offer fn double(v: ?i32) -> i64 {\n\
+                "offer function double(v: ?i32) -> i64 {\n\
                  \x20   if (v == nil) { return -1; }\n\
                  \x20   return (v! * 2) as i64;\n\
                  }\n",
@@ -624,7 +624,7 @@ fn a_downcast_alias_read_through_call_decodes_its_payload() {
         .pkg(
             rut_driver::Pkg::builder(
                 "app",
-                "offer fn main() -> ?str {\n\
+                "offer function main() -> ?str {\n\
                  \x20   let s: str = \"ada\";\n\
                  \x20   let b = opaque(s);\n\
                  \x20   return opaque::downcast<str>(b);\n\

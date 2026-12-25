@@ -159,8 +159,8 @@ fn package(root: &Path, name: &str, version: &str) -> PathBuf {
     );
     write(
         &dir,
-        "src/mod.rut",
-        "pub fn twice(v: i64) -> i64 {\n    return v * 2;\n}\n",
+        "src/index.rut",
+        "export function twice(v: i64) -> i64 {\n    return v * 2;\n}\n",
     );
     dir
 }
@@ -273,7 +273,11 @@ fn existing_version_short_circuits_before_packing_or_uploading() {
         "rut.jsonc",
         r#"{"name": "flow", "version": "1.2.3", "deps": {"missing": {"url": "https://example.invalid/missing.zip"}}}"#,
     );
-    write(&dir, "src/mod.rut", "pub fn unused() -> nil { return; }\n");
+    write(
+        &dir,
+        "src/index.rut",
+        "export function unused() -> nil { return; }\n",
+    );
     let server = Server::start(
         Reply {
             status: 200,

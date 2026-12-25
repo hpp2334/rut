@@ -134,22 +134,22 @@ fn run_offer<R: rut_vm::interp::Ret>(world: &rut_driver::Bundle, root: &str, off
 /// no inline flag) and `maker` (a linked lib whose pub fn returns an
 /// instantiation of the foreign generic). The consumer uses both plus
 /// its own spelling of the same instantiation.
-const CELLS_SRC: &str = "pub struct Cell<T> {\n    pub v: T;\n}\n";
+const CELLS_SRC: &str = "export struct Cell<T> {\n    public v: T;\n}\n";
 
 const MAKER_SRC: &str = "\
-use cells::{Cell};
+import { Cell } from \"cells\";
 
-pub fn make() -> Cell<i64> {
+export function make() -> Cell<i64> {
     return Cell { v: 7 };
 }
 ";
 
 const CONSUMER_SRC: &str = "\
-use cells::{Cell};
-use maker::{make};
-use builtin::{ is_same_type };
+import { Cell } from \"cells\";
+import { make } from \"maker\";
+import { is_same_type } from \"builtin\";
 
-offer fn go() -> i64 {
+offer function go() -> i64 {
     let made = make();
     let mine: Cell<i64> = Cell { v: 1 };
     // the identity law: the lib's `Cell<i64>` and the consumer's ARE one
@@ -181,10 +181,10 @@ fn cross_module_type_identity_is_one_row() {
 /// folds true across the link — the used type's instantiated row) and
 /// per-instantiation inside a generic body.
 const TYPEID_APP_SRC: &str = "\
-use cells::{Cell};
-use builtin::{ is_same_type };
+import { Cell } from \"cells\";
+import { is_same_type } from \"builtin\";
 
-offer fn go() -> u32 {
+offer function go() -> u32 {
     let mine: Cell<i64> = Cell { v: 1 };
     // the identity law through the vocabulary: the used type's
     // instantiation and the consumer's spelling ARE one type, so the
@@ -196,7 +196,7 @@ offer fn go() -> u32 {
 }
 
 // every instantiation is its own identity: map<K,V> spellings differ
-offer fn shapes() -> u32 {
+offer function shapes() -> u32 {
     if (is_same_type<map<str, i32>, map<str, bool>>()) {
         return 0;
     }
@@ -204,7 +204,7 @@ offer fn shapes() -> u32 {
 }
 
 // the fold substitutes per instantiation inside a generic body
-pub fn which<T>() -> u32 {
+export function which<T>() -> u32 {
     if (is_same_type<T, i32>()) {
         return 32;
     }
@@ -214,17 +214,17 @@ pub fn which<T>() -> u32 {
     return 0;
 }
 
-offer fn generic() -> u32 {
+offer function generic() -> u32 {
     return which<i32>() + which<i64>();
 }
 
-// a fn VALUE carries its own signature type — the value and the fn
+// a function VALUE carries its own signature type — the value and the function
 // are one type
-fn probe(x: i64) -> i64 {
+function probe(x: i64) -> i64 {
     return x;
 }
 
-offer fn fn_value_is_the_fns_type() -> i64 {
+offer function fn_value_is_the_fns_type() -> i64 {
     let f = probe;
     return f(7);
 }
@@ -249,14 +249,14 @@ fn one_instantiation_row_and_one_body_set_program_wide() {
     // instantiation and each calling its method: the ledger unifies the
     // mirrors and the link drops every body but the first claim's
     let consumer2 = "\
-use cells::{Cell};
+import { Cell } from \"cells\";
 
-pub fn touch(c: Cell<i64>) -> i64 {
+export function touch(c: Cell<i64>) -> i64 {
     let c2: Cell<i64> = c;
     return c2.v;
 }
 
-offer fn go2() -> i64 {
+offer function go2() -> i64 {
     return touch(Cell { v: 9 });
 }
 ";
@@ -381,12 +381,12 @@ where
 /// at link.
 #[test]
 fn consumer_requests_route_to_the_source_owner() {
-    let pairz = "pub struct Pair<A, B> {\n    pub fst: A;\n    pub snd: B;\n}\n";
+    let pairz = "export struct Pair<A, B> {\n    public fst: A;\n    public snd: B;\n}\n";
     let app = "\
-use pairz::{Pair};
-use builtin::{ is_same_type };
+import { Pair } from \"pairz\";
+import { is_same_type } from \"builtin\";
 
-offer fn go() -> i64 {
+offer function go() -> i64 {
     let p = Pair<i64, str> { fst: 40, snd: \"x\" };
     let q: Pair<i64, str> = p;
     if (is_same_type<Pair<i64, str>, Pair<i64, str>>()) {
@@ -411,12 +411,12 @@ fn packaged_generic_owner_serves_consumer_requests() {
     write(
         &pairz,
         "rut.jsonc",
-        &bundle_manifest("pairz", "mod.rut", ""),
+        &bundle_manifest("pairz", "index.rut", ""),
     );
     write(
         &pairz,
-        "src/mod.rut",
-        "pub struct Pair<A, B> {\n             pub fst: A;\n             pub snd: B;\n         }\n",
+        "src/index.rut",
+        "export struct Pair<A, B> {\n             public fst: A;\n             public snd: B;\n         }\n",
     );
     let app = root.join("app");
     write(
@@ -424,18 +424,18 @@ fn packaged_generic_owner_serves_consumer_requests() {
         "rut.jsonc",
         &bundle_manifest(
             "app",
-            "src/mod.rut",
+            "src/index.rut",
             r#", "deps": {"pairz": {"path": "../pairz"}}"#,
         ),
     );
     write(
         &app,
-        "src/mod.rut",
-        "use pairz::{ Pair };\n\n\
-         pub fn make() -> Pair<i64, str> {\n\
+        "src/index.rut",
+        "import { Pair } from \"pairz\";\n\n\
+         export function make() -> Pair<i64, str> {\n\
          \x20   return Pair { fst: 5, snd: \"x\" };\n\
          }\n\n\
-         offer fn go() -> i64 {\n\
+         offer function go() -> i64 {\n\
          \x20   return make().fst;\n\
          }\n",
     );
@@ -451,7 +451,7 @@ fn packaged_generic_owner_serves_consumer_requests() {
         .collect();
     let pairz_dir = dep_dir(&names, "pairz");
     assert!(
-        names.contains(&format!("{pairz_dir}/src/mod.rut")),
+        names.contains(&format!("{pairz_dir}/src/index.rut")),
         "the generic lib's source tree rides: {names:?}"
     );
 
@@ -462,8 +462,8 @@ fn packaged_generic_owner_serves_consumer_requests() {
         &rut_driver::Bundle::parse(&bytes).expect("load"),
         source_pkg(
             "consumer",
-            "use pairz::{ Pair };\nuse app::{ make };\nuse builtin::{ is_same_type };\n\n\
-             offer fn go2() -> i64 {\n\
+            "import { Pair } from \"pairz\";\nimport { make } from \"app\";\nimport { is_same_type } from \"builtin\";\n\n\
+             offer function go2() -> i64 {\n\
              \x20   let mine: Pair<i64, str> = make();\n\
              \x20   if (is_same_type<Pair<i64, str>, Pair<i64, str>>()) {\n\
              \x20       return mine.fst + 1;\n\
@@ -489,8 +489,8 @@ fn packaged_generic_owner_serves_consumer_requests() {
         // the consumer declares the head it names (the nameability law)
         rut_driver::Pkg::builder(
             "late",
-            "use pairz::{ Pair };\n\n\
-             offer fn go3() -> i64 {\n\
+            "import { Pair } from \"pairz\";\n\n\
+             offer function go3() -> i64 {\n\
              \x20   let p = Pair<i64, str> { fst: 1, snd: \"x\" };\n\
              \x20   return p.fst;\n\
              }\n",
@@ -515,12 +515,12 @@ fn source_zip_matches_the_directory_with_a_generic_lib() {
     write(
         &pairz,
         "rut.jsonc",
-        &bundle_manifest("pairz", "mod.rut", ""),
+        &bundle_manifest("pairz", "index.rut", ""),
     );
     write(
         &pairz,
-        "src/mod.rut",
-        "pub struct Pair<A, B> {\n             pub fst: A;\n             pub snd: B;\n         }\n",
+        "src/index.rut",
+        "export struct Pair<A, B> {\n             public fst: A;\n             public snd: B;\n         }\n",
     );
     let app = root.join("app");
     write(
@@ -528,15 +528,15 @@ fn source_zip_matches_the_directory_with_a_generic_lib() {
         "rut.jsonc",
         &bundle_manifest(
             "app",
-            "src/mod.rut",
+            "src/index.rut",
             r#", "deps": {"pairz": {"path": "../pairz"}}"#,
         ),
     );
     write(
         &app,
-        "src/mod.rut",
-        "use pairz::{ Pair };\n\n\
-         offer fn go() -> i64 {\n\
+        "src/index.rut",
+        "import { Pair } from \"pairz\";\n\n\
+         offer function go() -> i64 {\n\
          \x20   let p = Pair<i64, str> { fst: 21, snd: \"x\" };\n\
          \x20   return p.fst * 2;\n\
          }\n",

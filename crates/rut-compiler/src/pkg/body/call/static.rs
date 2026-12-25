@@ -17,10 +17,10 @@ pub(crate) enum ResolvedHead {
     /// the current unit's own struct decl (the decl cloned —
     /// stage 2 owns it)
     Data(IdentId, DataDecl),
-    /// a used generic struct — the template row (a generic struct rides
+    /// an imported generic struct — the template row (a generic struct rides
     /// `foreign_types` too; this arm answers first)
     ForeignGeneric(ForeignGeneric),
-    /// a used plain type — the exporter's scope-qualified id
+    /// an imported plain type — the exporter's scope-qualified id
     ForeignData(TypeId),
     /// the current unit's own enum
     Enum(EnumDecl),
@@ -49,7 +49,7 @@ impl<'a, 'b, 'r> FnCompiler<'a, 'b, 'r> {
         // Explicit type args on a static head are meaningful only where the
         // member can use them (`Vec<u32>.from(..)` — the element type);
         // everywhere else they stay unsupported rather than silently ignored.
-        // A used struct (own or linked) takes
+        // An imported struct (own or linked) takes
         // them the same way.
         let is_data = self.pkg_scope.find_data(base).is_some()
             || self
@@ -70,8 +70,8 @@ impl<'a, 'b, 'r> FnCompiler<'a, 'b, 'r> {
             );
             return Err(());
         }
-        // a used namespace's members (`Math.sqrt`) died with the
-        // namespace mechanism — the dep-module lane owns qualified
+        // an imported namespace's members (`Math.sqrt`) died with the
+        // namespace mechanism — the dep-namespace lane owns qualified
         // member calls now (`math::sqrt(x)`)
         // STAGE 1 — the head: the ONE resolution, today's arm order.
         let head = self.resolve_static_head(base);
@@ -267,7 +267,7 @@ impl<'a, 'b, 'r> FnCompiler<'a, 'b, 'r> {
     ) -> TcResult<Option<TypeId>> {
         // boot primitive statics: the erasure primitive's
         // `downcast` static and the `bytes`/`str` constructors —
-        // AMBIENT by kind, no `use` required
+        // AMBIENT by kind, no `import` required
         match (base, member) {
             (sym::BYTES, sym::FROM) => {
                 // bytes.from(a) — copy an Array<u8> into an immutable
@@ -384,7 +384,7 @@ impl<'a, 'b, 'r> FnCompiler<'a, 'b, 'r> {
                 // type-method join: every element of an
                 // `Array<str>` in one pass (the native sizes
                 // once and allocates once). AMBIENT with the
-                // primitive itself — no `use` needed.
+                // primitive itself — no `import` needed.
                 if args.len() != 1 {
                     self.build
                         .err(sp, "str::join(parts) takes one `Array<str>`");
@@ -541,9 +541,9 @@ impl<'a, 'b, 'r> FnCompiler<'a, 'b, 'r> {
         // (two `new`s in one module made the second uncallable)
         // (stage 1 resolved the decl; the clone rides the arm)
         if let Some((_, fmnode)) = d.methods.iter().find(|(m, _)| m.id == member).cloned() {
-            // the member-visibility law: a static takes the `pub`
+            // the member-visibility law: a static takes the `public`
             // dial like any member — the construction seal rides
-            // the member's `pub` too
+            // the member's `public` too
             let mvis = fmnode.get(self.pkg_scope.files()).vis();
             if let Some(msg) = self.pkg_scope.member_vis_err(
                 self.module(),
@@ -692,9 +692,9 @@ impl<'a, 'b, 'r> FnCompiler<'a, 'b, 'r> {
         Err(())
     }
 
-    /// A used generic struct's static members: the template row's inherent methods, explicit or inferred.
+    /// An imported generic struct's static members: the template row's inherent methods, explicit or inferred.
     #[allow(clippy::too_many_arguments)] // the lane's baseline locals — plumbing, not an API to nest
-    fn static_foreign_generic_member(
+    pub(crate) fn static_foreign_generic_member(
         &mut self,
         g: ForeignGeneric,
         base: IdentId,
@@ -708,7 +708,7 @@ impl<'a, 'b, 'r> FnCompiler<'a, 'b, 'r> {
         btext: &str,
         mtext: &str,
     ) -> TcResult<TypeId> {
-        // used structs: the exports'
+        // imported structs: the exports'
         // inherent rows answer static (struct-method) calls — a plain
         // struct binds the exporter's fn, a generic struct resolves its
         // arguments here (explicit ones, else the expected type's own
@@ -831,7 +831,7 @@ impl<'a, 'b, 'r> FnCompiler<'a, 'b, 'r> {
                 );
             }
         }
-        // the arm's miss: a used generic struct is a struct
+        // the arm's miss: an imported generic struct is a struct
         self.build.err(
             member_span,
             format!("no member `{}` on struct `{}`", mtext, btext),
@@ -839,9 +839,9 @@ impl<'a, 'b, 'r> FnCompiler<'a, 'b, 'r> {
         Err(())
     }
 
-    /// A used plain type's static members: the exporter's inherent rows, else the member miss.
+    /// An imported plain type's static members: the exporter's inherent rows, else the member miss.
     #[allow(clippy::too_many_arguments)] // the lane's baseline locals — plumbing, not an API to nest
-    fn static_foreign_data_member(
+    pub(crate) fn static_foreign_data_member(
         &mut self,
         t: TypeId,
         base: IdentId,
@@ -929,7 +929,7 @@ impl<'a, 'b, 'r> FnCompiler<'a, 'b, 'r> {
             return ResolvedHead::Native;
         }
         // the boot primitives' heads: the ambient constructor and
-        // member spellings (`bytes`/`str`/`opaque`). A used struct that
+        // member spellings (`bytes`/`str`/`opaque`). An imported struct that
         // shadows the name resolves through the foreign lanes below.
         if (base == sym::BYTES || base == sym::STR || base == sym::OPAQUE)
             && self

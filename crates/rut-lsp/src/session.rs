@@ -34,7 +34,7 @@ pub(crate) struct Session {
     /// `dev-deps` at the walk root). The host hands the
     /// set to `set_direct_deps` when it parses a root manifest;
     /// the auto-import tier reads it live (a transitive-only dep's
-    /// `use` is the compiler's D5 error). Union-accumulating:
+    /// `import` is the compiler's D5 error). Union-accumulating:
     /// multi-folder walks and re-walks re-add the same names, never
     /// shrink the world.
     pub(crate) direct_deps: HashSet<String>,
@@ -60,10 +60,10 @@ pub(crate) struct Session {
     /// ([`Session::drop_shifted_inlays`]).
     pub(crate) inlays: HashMap<FileId, (u32, Arc<[InlayRow]>)>,
     /// the injected READ-ONLY host environment — `set_env`'s store
-    /// (replace-on-reinject). TWO pure readers: the dep walk
-    /// ([`Session::resolve_deps`]) and the completion mod-name slot's
-    /// disk probe; the loop's window arming reads the same capability
-    /// (`arm_wake`). `None` until the host hands one over.
+    /// (replace-on-reinject). ONE pure reader: the dep walk
+    /// ([`Session::resolve_deps`]); the loop's window arming reads the
+    /// same capability (`arm_wake`). `None` until the host hands one
+    /// over.
     pub(crate) env: Option<Rc<dyn env::Io>>,
 }
 
@@ -180,77 +180,41 @@ impl Session {
         }
     }
 
-    /// [`event_loop::Cmd::IndexModAt`]'s body: mount one dep source
-    /// file at a MOD PATH (the pkg root `""`, a mounted child its
-    /// `<path>`), answering the parsed file's own `mod` declarations —
-    /// the walk's next hop (structure lives in the parse, never in
-    /// path munging). The reply describes the PUSHED text even when
-    /// the file is open (the host walks what is on disk): the decls
-    /// read off the built file BEFORE the mount — an open file keeps
-    /// its buffer and drops the incoming text.
-    pub(crate) fn index_mod_at(
-        &mut self,
-        uri: &str,
-        pkg: &str,
-        mod_path: &str,
-        src: String,
-    ) -> Vec<wire::ModDecl> {
-        let stamp = crate::world::Stamp::workspace(uri, Some(pkg), Some(mod_path));
-        self.mount_mod_file(stamp, src)
-    }
-
-    /// [`Session::index_mod_at`]'s DEP twin — the dep walk's mount
+    /// [`Session::index_dep_at`]'s body — the dep walk's mount
     /// door. The lane is the walk's own word ([`Stamp::dep`]): a walked
     /// dependency is READ-ONLY, and the rename lane refuses its
-    /// declarations. The body is the same mount; only the stamp's lane
-    /// differs.
-    pub(crate) fn index_dep_at(
-        &mut self,
-        uri: &str,
-        pkg: &str,
-        mod_path: &str,
-        src: String,
-    ) -> Vec<wire::ModDecl> {
-        let stamp = crate::world::Stamp::dep(pkg, uri, Some(mod_path));
-        self.mount_mod_file(stamp, src)
-    }
-
-    /// the one mod-file mount body behind the workspace scan door and
-    /// the dep walk's door (a stamp in, the parsed file's `mod` edges
-    /// out — the walk's next hop).
-    fn mount_mod_file(&mut self, stamp: crate::world::Stamp, src: String) -> Vec<wire::ModDecl> {
+    /// declarations. `record` is the file's path relative to the dep's
+    /// `src/` shell; the stamp computes the module key from it.
+    pub(crate) fn index_dep_at(&mut self, uri: &str, pkg: &str, record: &str, src: String) {
+        let stamp = crate::world::Stamp::dep(pkg, uri, Some(record));
         self.drop_shifted_inlays(&stamp.origin.clone());
         let file = File::from_src(&mut self.world.names, stamp, src);
-        let decls: Vec<wire::ModDecl> = file
-            .mods()
-            .iter()
-            .map(|m| wire::ModDecl {
-                name: m.name().to_string(),
-                vis: if matches!(m.vis(), rut_ast::Vis::Pub) {
-                    "pub"
-                } else {
-                    "mod"
-                },
-            })
-            .collect();
         self.world.mount(file);
-        decls
     }
 
     /// the host's workspace scan push: mount one file under its
     /// open-doc-capable workspace stamp. LAW 1: a workspace file's stamp
     /// names its package whenever the host knows it (`pkg` rides the
     /// push); the uri-shape derivation remains only for a file no
-    /// manifest owns (`pkg` `None`). Re-indexing a uri replaces its
-    /// entry; an OPEN file keeps its buffer (the incoming text drops).
-    pub(crate) fn index_file(&mut self, uri: &str, src: String, pkg: Option<String>) {
+    /// manifest owns (`pkg` `None`), and `file` is the RECORD the scan
+    /// pushes (the path relative to the owning project's `src/` shell
+    /// — the module key derives from it at the stamp). Re-indexing a
+    /// uri replaces its entry; an OPEN file keeps its buffer (the
+    /// incoming text drops).
+    pub(crate) fn index_file(
+        &mut self,
+        uri: &str,
+        src: String,
+        pkg: Option<String>,
+        file: Option<String>,
+    ) {
         self.drop_shifted_inlays(uri);
-        let file = File::from_src(
+        let file2 = File::from_src(
             &mut self.world.names,
-            crate::world::Stamp::workspace(uri, pkg.as_deref(), None),
+            crate::world::Stamp::workspace(uri, pkg.as_deref(), file.as_deref()),
             src,
         );
-        self.world.mount(file);
+        self.world.mount(file2);
     }
 
     /// the once-per-reason hint gate: the first `key` notifies, every
@@ -323,7 +287,7 @@ impl Session {
         serde_json::to_value(out).unwrap_or_default()
     }
 
-    /// the quick fixes at an LSP position — the use lines that bind
+    /// the quick fixes at an LSP position — the import lines that bind
     /// the unresolved name under the caret (`[]` when none, the wire's
     /// `null` on a closed doc). The lightbulb is an idle query: the
     /// stored doc is the truth, no src rides — hover's shape. The
@@ -341,9 +305,8 @@ impl Session {
     /// completions over the document's CURRENT text — the doc-sync
     /// entry: the CURRENT text syncs FIRST (the analyze lane
     /// debounces, completion fires on the keystroke), then the tiers
-    /// lex the text the cursor sits in, dot included. The stored env
-    /// feeds the mod-name slot's disk probe (`None` and that slot
-    /// simply answers empty). Value-shaped, like every lsp-types lane.
+    /// lex the text the cursor sits in, dot included. Value-shaped,
+    /// like every lsp-types lane.
     pub(crate) fn complete(
         &mut self,
         uri: &str,
@@ -356,16 +319,10 @@ impl Session {
             None => Vec::new(),
             Some(f) => {
                 let byte = self.world.file(f).doc.byte(line, ch);
-                crate::feature::completion::complete(
-                    &self.world,
-                    f,
-                    byte,
-                    &self.direct_deps,
-                    self.env.as_deref(),
-                )
-                .into_iter()
-                .map(crate::feature::completion::lsp_item)
-                .collect()
+                crate::feature::completion::complete(&self.world, f, byte, &self.direct_deps)
+                    .into_iter()
+                    .map(crate::feature::completion::lsp_item)
+                    .collect()
             }
         };
         serde_json::to_value(items).unwrap_or_default()

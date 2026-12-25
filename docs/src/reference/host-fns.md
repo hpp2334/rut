@@ -1,17 +1,17 @@
-# Host fns
+# Host functions
 
 Each surface declaration has one implementer:
 
 | keyword | implementation lives in | bound at boot against |
 |---|---|---|
-| `host fn` / `host async fn` | the **embedding Rust** — a typed registration | the load-time contract (below) |
-| `offer fn` | a **lib's own rut source** — a body | nothing; the embedder looks the name up |
+| `host function` / `host async function` | the **embedding Rust** — a typed registration | the load-time contract (below) |
+| `offer function` | a **lib's own rut source** — a body | nothing; the embedder looks the name up |
 | `intrinsic primitive <boot> { .. }` | the **compiler** — the ambient boot vocabulary | nothing; the decl is the primitive's member contract |
-| `intrinsic fn` / `intrinsic struct` | the **compiler** — a lowered intrinsic, legal only in `builtin` | nothing; the gate is the `use` line |
+| `intrinsic function` / `intrinsic struct` | the **compiler** — a lowered intrinsic, legal only in `builtin` | nothing; the gate is the import line |
 
-rut→rut names resolve through use paths
+rut→rut names resolve through import edges
 ([modules and visibility](modules-and-visibility.md)); host→rut offer
-fns are `offer fn` ([loading and the embed loop](loading.md)).
+functions are `offer function` ([loading and the embed loop](loading.md)).
 
 ## Host rows live in ordinary packages
 
@@ -26,12 +26,12 @@ it lives beside ordinary source, in the module tree of any package:
 ```
 
 ```rut
-// server/src/mod.rut — the rows ride the module tree like any decl
-pub host fn subscribe(bus: opaque, topic: str, handler: str) -> nil;
-pub host fn emit(bus: opaque, topic: str, payload: str) -> nil;
+// server/src/index.rut — the rows ride the module tree like any decl
+export host function subscribe(bus: opaque, topic: str, handler: str) -> nil;
+export host function emit(bus: opaque, topic: str, payload: str) -> nil;
 ```
 
-Any module of any package may declare `host fn` / `host async fn`
+Any file of any package may declare `host function` / `host async function`
 rows — a root row registers as `pkg::name`, a row under a `mod` tree
 registers path-qualified (`pkg::net::name`). The **scope is the
 package's own name** — one name, spelled in the manifest, and the same
@@ -52,7 +52,7 @@ Consumers reach such a package the ordinary ways:
 
 The rows compile in the owning package's own compile, like every other
 decl it owns: each row lays one bodyless thunk whose registration name
-is the path-qualified `pkg::path::name`, and a `pub` row joins the
+is the path-qualified `pkg::path::name`, and an `export` row joins the
 package's exports (the spelled visibility gates the export exactly as
 it gates any decl — a narrower row stays intra-package, still declared,
 its thunk still present for the package's own calls). A consumer's
@@ -62,7 +62,7 @@ zip like any dep — its rows are source rows under `src/`
 ([source packages and the source zip](source-zip.md)).
 
 The engine's own surface does not spell `host`: `builtin` is one
-package of `intrinsic` declarations — `intrinsic fn`, `intrinsic
+package of `intrinsic` declarations — `intrinsic function`, `intrinsic
 struct`, and `intrinsic primitive` — that the compiler implements.
 `host` stays the embedder's linkage; it is never used for the
 language's own rows ([builtin and the swappable packages](stdlib.md)).
@@ -70,17 +70,17 @@ language's own rows ([builtin and the swappable packages](stdlib.md)).
 ## The surface grammar
 
 ```rut
-host fn name(params) -> T;            // concrete signature; generics are a
+host function name(params) -> T;            // concrete signature; generics are a
                                       // compile error — a generic parameter
                                       // has no shape the boundary checks
-host async fn name(params) -> T;      // the async twin — a five-row family
+host async function name(params) -> T;      // the async twin — a five-row family
                                       // the driving loop joins (below)
 
 // builtin's source only — the engine surface
-intrinsic fn panic(msg: str) -> nil;  // compiler-lowered; no body
+intrinsic function panic(msg: str) -> nil;  // compiler-lowered; no body
 intrinsic primitive str {             // a top-level item; no visibility, and
-    fn len(self) -> i32;              // the name binds in every package
-    fn join(parts: [str]) -> str;     // a type-method (no `self`)
+    function len(self) -> i32;              // the name binds in every package
+    function join(parts: [str]) -> str;     // a type-method (no `self`)
 }
 ```
 
@@ -101,10 +101,10 @@ Rules:
   own shape derives the same structure; the boot join compares
   shapes. No host signature ever names an anonymous type by its
   runtime id — a tuple's id is one row per program, not a constant.
-- **No consts on a host row** — a host row is a fn row; constants
+- **No consts on a host row** — a host row is a function row; constants
   live beside it as ordinary module consts. builtin's `NAN` and the
-  `math` family are the shape — declared `pub const` in a module, bound
-  through `use` ([builtin and the swappable packages](stdlib.md)). The
+  `math` family are the shape — declared `export const` in a file, bound
+  through `import { NAN } from "builtin"` ([builtin and the swappable packages](stdlib.md)). The
   manifest's old `consts` table is retired too: the key refuses loudly
   on the ONE grammar, every lane (directory door, source-zip reader,
   zip boundary — nothing old mounts; stale bytes re-pack).
@@ -118,12 +118,12 @@ Rules:
   visibility and no modifier, and its names are ambient by kind. A bare
   `primitive` or an `intrinsic primitive` outside `builtin` is a
   compile error.
-- **An `intrinsic fn` in builtin is a compiler-lowered intrinsic** —
+- **An `intrinsic function` in builtin is a compiler-lowered intrinsic** —
   `panic` and the codec family (`encode_utf8`, `decode_utf8`,
   `decode_utf8_lossy`) are builtin source with no body; the compiler
-  lowers them and the gate is the `use` line. Outside `builtin` an
+  lowers them and the gate is the import line. Outside `builtin` an
   `intrinsic` declaration is a compile error, and an ordinary bodyless
-  fn is a compile error too: *a bodyless fn is the engine's — declare it
+  function is a compile error too: *a bodyless function is the engine's — declare it
   `intrinsic`, or spell a body*. The engine's
   stateful members are the intrinsic structs' bodiless methods
   (`StackTrace::capture`, `Weak::upgrade`) —
@@ -139,20 +139,20 @@ Rules:
   payload's finalize hook runs, then Rust `Drop`
   ([the Rc heap](rc-heap.md)).
 
-builtin's `pub` names — the intrinsics and the structs — are
-**import-gated**: they resolve only through `use builtin::{ .. }`, the
+builtin's exported names — the intrinsics and the structs — are
+**import-gated**: they resolve only through `import { .. } from "builtin"`, the
 way a package's names do. Using one without the use line is a
 resolution miss that names the fix, never a bare "unknown name":
 
 ```text
-`Future` is not in scope — `use builtin::{ Future }`
+`Future` is not in scope — `import { Future } from "builtin"`
 ```
 
 The engine's weave never consults the gate — it keys on builtin's
 well-known symbols — so a module with no imports still iterates,
 awaits, and launches; only spelling a name in source gates. The
 ambient names (the primitive items) are the other set: vocabulary by
-kind, no `use` ever, and an unused name in a `use builtin` line stays a
+kind, no import ever, and an unused name in an import from "builtin" stays a
 lint, not an error ([builtin and the swappable packages](stdlib.md)).
 
 ## Signatures are derived, not hand-written
@@ -254,12 +254,12 @@ binding is a startup error, never a runtime one. IR cannot inline into
 native bodies; if a body should be optimizable, it is rut source — the
 wrapper struct is exactly that place.
 
-## Async host fns
+## Async host functions
 
 ```rut
-// http/src/net/mod.rut — an async row expands into a five-row
+// http/src/net/index.rut — an async row expands into a five-row
 // family on the path-qualified name
-pub host async fn http_send(c: opaque, method: str, url: str,
+export host async function http_send(c: opaque, method: str, url: str,
                             headers: str, body: bytes) -> opaque;
 ```
 
@@ -330,7 +330,7 @@ headers) finds no slot: the disclosed best-effort law above. The
 contract and the embedder-side doors are in
 [embedding and native modules](embedding.md#the-std-http-lane--your-own-transport-pkg_over);
 the rut-side disclosures are in
-[builtin and the swappable packages](stdlib.md#async-http-and-sse).
+[builtin and the swappable packages](stdlib.md#futures-http-and-sse).
 
 ## Packages as artifacts
 
@@ -341,24 +341,24 @@ A published package ships source — one artifact kind:
 | `src/**.rut` | the source — bodies and host rows alike, compiled by the consumer's own toolchain ([source packages and the source zip](source-zip.md)) |
 
 - A package's exports are derived from its source at consumer
-  compile: the declarations are the source's own `pub` rows — host
+  compile: the declarations are the source's own `export` rows — host
   rows included — and a consumer's use, member set, and types validate
   there. There are no separately compiled exports to drift from what
   compiles.
 - A package whose rows are all host rows compiles clean and complete:
   checking passes against the declared signatures; only running
   requires the bodies to be bound. `rut run` answers the ordinary
-  `no `offer fn` — nothing to run` refusal — the rows are for the
+  `no `offer function` — nothing to run (declare one: `offer function main() { .. }`)` refusal — the rows are for the
   embedder to bind ([the rut CLI](cli.md)).
 - Publishing is not encryption: a package is shared as source, and
   local names are visible by construction. What publishing guarantees is API
-  discipline — the exports are the `pub` set.
+  discipline — the exports are the `export` set.
 
 ## End-to-end shape
 
 The chat-bus plugin is the canonical walkthrough: a Rust server binds
 `server::subscribe`/`server::emit` over its own `EventBus` box, the plugin
-subscribes rut `offer fn` names per topic, and every `emit` re-enters rut to
+subscribes rut `offer function` names per topic, and every `emit` re-enters rut to
 format the wire line — see [03 — Plugin](../examples/03-plugin.md). For a
-full application host with mounted std packages and an async offer fn, see
+full application host with mounted std packages and an async offer function, see
 [06 — GitHub viewer CLI](../examples/06-github-viewer-cli.md).

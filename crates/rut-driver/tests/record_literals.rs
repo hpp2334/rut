@@ -13,22 +13,24 @@
 //! `Linkage::Host`, its fields carry no dial, and `Linkage::forces_pub`
 //! is the public-field answer.
 
-use rut_ast::Vis;
 use rut_compiler::ModuleSource;
 use rut_driver::Pkg;
 
-fn modpkg(spec: &str, root: &str, mods: Vec<(&str, Vis, &str)>) -> Pkg {
+fn modpkg(spec: &str, root: &str, mods: Vec<(&str, &str)>) -> Pkg {
     Pkg::builder(spec, root)
         .children(
             mods.into_iter()
-                .map(|(p, v, t)| {
+                .map(|(p, t)| {
+                    let file = if p.ends_with(".rut") {
+                        p.to_string()
+                    } else {
+                        format!("{p}.rut")
+                    };
                     (
-                        p.to_string(),
+                        file.clone(),
                         ModuleSource {
-                            path: p.to_string(),
-                            vis: v,
                             text: t.to_string(),
-                            file: format!("{p}/mod.rut"),
+                            file,
                         },
                     )
                 })
@@ -70,11 +72,11 @@ fn compile(src: &str) -> Vec<String> {
 /// clean (the type is visible, the whole shape is visible).
 #[test]
 fn open_struct_literal_crosses_the_module_door() {
-    let point = "pub struct Point {\n    pub x: i32;\n    pub y: i32;\n}\n";
+    let point = "export struct Point {\n    public x: i32;\n    public y: i32;\n}\n";
     let pkg = modpkg(
         "pkg",
-        "mod a;\nuse a::{ Point };\noffer fn main() -> i32 {\n    let p = Point { x: 1, y: 2 };\n    return p.x + p.y;\n}\n",
-        vec![("a", Vis::Self_, point)],
+        "\nimport { Point } from \"@/a\";\nimport * as a from \"@/a\";\noffer function main() -> i32 {\n    let p = Point { x: 1, y: 2 };\n    return p.x + p.y;\n}\n",
+        vec![("a.rut", point)],
     );
     let ds = diags(&[pkg], "pkg");
     assert!(ds.is_empty(), "an all-public literal crosses: {ds:?}");
@@ -85,11 +87,12 @@ fn open_struct_literal_crosses_the_module_door() {
 /// order. Inside the declaring module the literal is clean.
 #[test]
 fn sealed_struct_literal_names_the_invisible_field() {
-    let point = "pub struct Point {\n    pub x: i32;\n    pub y: i32;\n    _sealed: nil;\n}\n";
+    let point =
+        "export struct Point {\n    public x: i32;\n    public y: i32;\n    _sealed: nil;\n}\n";
     let pkg = modpkg(
         "pkg",
-        "mod a;\nuse a::{ Point };\noffer fn main() -> i32 {\n    let p = Point { x: 1, y: 2 };\n    return p.x + p.y;\n}\n",
-        vec![("a", Vis::Self_, point)],
+        "\nimport { Point } from \"@/a\";\nimport * as a from \"@/a\";\noffer function main() -> i32 {\n    let p = Point { x: 1, y: 2 };\n    return p.x + p.y;\n}\n",
+        vec![("a.rut", point)],
     );
     let ds = diags(&[pkg], "pkg");
     assert!(
@@ -100,7 +103,7 @@ fn sealed_struct_literal_names_the_invisible_field() {
     );
 
     // the declaring module sees its own private field
-    let inside = "pub struct Point {\n    pub x: i32;\n    pub y: i32;\n    _sealed: nil;\n}\nfn mk() -> Point { return Point { x: 1, y: 2, _sealed: nil }; }\n";
+    let inside = "export struct Point {\n    public x: i32;\n    public y: i32;\n    _sealed: nil;\n}\nfunction mk() -> Point { return Point { x: 1, y: 2, _sealed: nil }; }\n";
     let ds = compile(inside);
     assert!(ds.is_empty(), "the own module sees the whole shape: {ds:?}");
 }
@@ -110,11 +113,11 @@ fn sealed_struct_literal_names_the_invisible_field() {
 /// hole in the shape.
 #[test]
 fn private_defaulted_field_still_seals() {
-    let point = "pub struct Point {\n    pub x: i32;\n    _sealed: nil = nil;\n}\n";
+    let point = "export struct Point {\n    public x: i32;\n    _sealed: nil = nil;\n}\n";
     let pkg = modpkg(
         "pkg",
-        "mod a;\nuse a::{ Point };\noffer fn main() -> i32 {\n    let p = Point { x: 1 };\n    return p.x;\n}\n",
-        vec![("a", Vis::Self_, point)],
+        "\nimport { Point } from \"@/a\";\nimport * as a from \"@/a\";\noffer function main() -> i32 {\n    let p = Point { x: 1 };\n    return p.x;\n}\n",
+        vec![("a.rut", point)],
     );
     let ds = diags(&[pkg], "pkg");
     assert!(
@@ -127,29 +130,29 @@ fn private_defaulted_field_still_seals() {
 /// `pub(pkg)` opens inside the package and refuses across its door.
 #[test]
 fn pkg_visibility_opens_in_package_and_seals_across_it() {
-    let point = "pub struct Point {\n    pub x: i32;\n    pub(pkg) y: i32;\n}\n";
+    let point = "export struct Point {\n    public x: i32;\n    public(pkg) y: i32;\n}\n";
     let same = modpkg(
         "pkg",
-        "mod a;\nuse a::{ Point };\noffer fn main() -> i32 {\n    let p = Point { x: 1, y: 2 };\n    return p.x + p.y;\n}\n",
-        vec![("a", Vis::Self_, point)],
+        "\nimport { Point } from \"@/a\";\nimport * as a from \"@/a\";\noffer function main() -> i32 {\n    let p = Point { x: 1, y: 2 };\n    return p.x + p.y;\n}\n",
+        vec![("a.rut", point)],
     );
     let ds = diags(&[same], "pkg");
-    assert!(ds.is_empty(), "pub(pkg) opens in the package: {ds:?}");
+    assert!(ds.is_empty(), "public(pkg) opens in the package: {ds:?}");
 
     let dep = modpkg(
         "dep",
-        "pub mod a;\noffer fn main() -> i32 { return 0; }\n",
-        vec![("a", Vis::Pub, point)],
+        "export * as a from \"./a\";\nexport { Point } from \"./a\";\noffer function main() -> i32 { return 0; }\n",
+        vec![("a.rut", point)],
     );
     let app = modpkg(
         "app",
-        "use dep::a::{ Point };\noffer fn main() -> i32 {\n    let p = Point { x: 1, y: 2 };\n    return p.x + p.y;\n}\n",
+        "import { Point } from \"dep\";\noffer function main() -> i32 {\n    let p = Point { x: 1, y: 2 };\n    return p.x + p.y;\n}\n",
         vec![],
     );
     let ds = diags(&[dep, app], "app");
     assert!(
         ds.iter().any(|d| d.contains("field `y` is not visible")),
-        "pub(pkg) seals across the package: {ds:?}"
+        "public(pkg) seals across the package: {ds:?}"
     );
 }
 
@@ -159,8 +162,8 @@ fn pkg_visibility_opens_in_package_and_seals_across_it() {
 fn empty_struct_literal_is_open() {
     let pkg = modpkg(
         "pkg",
-        "mod a;\nuse a::{ Marker };\noffer fn main() -> i32 {\n    let _m = Marker { };\n    return 0;\n}\n",
-        vec![("a", Vis::Self_, "pub struct Marker { }\n")],
+        "\nimport { Marker } from \"@/a\";\nimport * as a from \"@/a\";\noffer function main() -> i32 {\n    let _m = Marker { };\n    return 0;\n}\n",
+        vec![("a.rut", "export struct Marker { }\n")],
     );
     let ds = diags(&[pkg], "pkg");
     assert!(ds.is_empty(), "the empty shape is open: {ds:?}");
@@ -172,8 +175,8 @@ fn empty_struct_literal_is_open() {
 fn used_generic_literal_follows_the_field_rows() {
     let open = modpkg(
         "pkg",
-        "mod a;\nuse a::{ Box };\noffer fn main() -> i32 {\n    let b: Box<i32> = Box { v: 7 };\n    return b.v;\n}\n",
-        vec![("a", Vis::Self_, "pub struct Box<T> { pub v: T; }\n")],
+        "\nimport { Box } from \"@/a\";\nimport * as a from \"@/a\";\noffer function main() -> i32 {\n    let b: Box<i32> = Box { v: 7 };\n    return b.v;\n}\n",
+        vec![("a.rut", "export struct Box<T> { public v: T; }\n")],
     );
     let ds = diags(&[open], "pkg");
     assert!(
@@ -183,8 +186,8 @@ fn used_generic_literal_follows_the_field_rows() {
 
     let sealed = modpkg(
         "pkg",
-        "mod a;\nuse a::{ Box };\noffer fn main() -> i32 {\n    let b: Box<i32> = Box { v: 7 };\n    return 0;\n}\n",
-        vec![("a", Vis::Self_, "pub struct Box<T> { v: T; }\n")],
+        "\nimport { Box } from \"@/a\";\nimport * as a from \"@/a\";\noffer function main() -> i32 {\n    let b: Box<i32> = Box { v: 7 };\n    return 0;\n}\n",
+        vec![("a.rut", "export struct Box<T> { v: T; }\n")],
     );
     let ds = diags(&[sealed], "pkg");
     assert!(
@@ -198,7 +201,7 @@ fn used_generic_literal_follows_the_field_rows() {
 #[test]
 fn covered_after_visible() {
     let ds = compile(
-        "struct P { pub a: i32; pub b: str; }\noffer fn main() -> i32 {\n    let p = P { a: 1 };\n    return p.a;\n}\n",
+        "struct P { public a: i32; public b: str; }\noffer function main() -> i32 {\n    let p = P { a: 1 };\n    return p.a;\n}\n",
     );
     assert!(
         ds.iter()
@@ -214,7 +217,7 @@ fn covered_after_visible() {
 fn host_struct_is_not_grammar() {
     use rut_ast::parser::parse_with_recover;
     let doc = parse_with_recover(
-        "pub host struct Location {\n    file: str,\n    line: i32,\n}\n".to_string(),
+        "export host struct Location {\n    file: str,\n    line: i32,\n}\n".to_string(),
         &mut rut_ir::Interner::new(),
     );
     assert!(
@@ -226,7 +229,7 @@ fn host_struct_is_not_grammar() {
         doc.ast()
             .errors()
             .iter()
-            .any(|d| d.msg.contains("expected `fn` after `host`")),
+            .any(|d| d.msg.contains("expected `function` after `host`")),
         "{:?}",
         doc.ast().errors()
     );
@@ -238,8 +241,8 @@ fn host_struct_is_not_grammar() {
 #[test]
 fn self_in_a_field_type_resolves_to_the_declaring_class() {
     let ds = compile(
-        "struct Node { pub v: i32; pub next: ?Self; }\n\
-         offer fn main() -> i32 {\n\
+        "struct Node { public v: i32; public next: ?Self; }\n\
+         offer function main() -> i32 {\n\
              let n = Node { v: 1, next: nil };\n\
              let m = Node { v: 2, next: n };\n\
              return m.next!.v;\n\
@@ -253,8 +256,8 @@ fn self_in_a_field_type_resolves_to_the_declaring_class() {
 #[test]
 fn self_in_a_generic_field_resolves_to_the_instantiation() {
     let ds = compile(
-        "struct Link<T> { pub v: T; pub next: ?Self; }\n\
-         offer fn main() -> i32 {\n\
+        "struct Link<T> { public v: T; public next: ?Self; }\n\
+         offer function main() -> i32 {\n\
              let a: Link<i32> = Link { v: 1, next: nil };\n\
              let b: Link<i32> = Link { v: 2, next: a };\n\
              return b.next!.v;\n\
@@ -268,11 +271,12 @@ fn self_in_a_generic_field_resolves_to_the_instantiation() {
 /// builds in the package root.
 #[test]
 fn same_package_child_module_defaults_are_carried() {
-    let style = "pub struct Style {\n    pub color: u32 = 7;\n    pub width: f32 = 1;\n}\n";
+    let style =
+        "export struct Style {\n    public color: u32 = 7;\n    public width: f32 = 1;\n}\n";
     let pkg = modpkg(
         "pkg",
-        "mod a;\nuse a::{ Style };\noffer fn main() -> i32 {\n    let s = Style { };\n    return s.color as i32;\n}\n",
-        vec![("a", Vis::Self_, style)],
+        "\nimport { Style } from \"@/a\";\nimport * as a from \"@/a\";\noffer function main() -> i32 {\n    let s = Style { };\n    return s.color as i32;\n}\n",
+        vec![("a.rut", style)],
     );
     let ds = diags(&[pkg], "pkg");
     assert!(
@@ -286,11 +290,16 @@ fn same_package_child_module_defaults_are_carried() {
 /// boundary (not a module boundary).
 #[test]
 fn cross_package_literal_needs_every_field() {
-    let style = "pub struct Style {\n    pub color: u32 = 7;\n    pub width: f32 = 1;\n}\n";
-    let dep = modpkg("dep", "pub mod a;\n", vec![("a", Vis::Pub, style)]);
+    let style =
+        "export struct Style {\n    public color: u32 = 7;\n    public width: f32 = 1;\n}\n";
+    let dep = modpkg(
+        "dep",
+        "export * as a from \"./a\";\nexport { Style } from \"./a\";\n",
+        vec![("a.rut", style)],
+    );
     let app = modpkg(
         "app",
-        "use dep::a::{ Style };\noffer fn main() -> i32 {\n    let s = Style { };\n    return 0;\n}\n",
+        "import { Style } from \"dep\";\noffer function main() -> i32 {\n    let s = Style { };\n    return 0;\n}\n",
         vec![],
     );
     let ds = diags(&[dep, app], "app");

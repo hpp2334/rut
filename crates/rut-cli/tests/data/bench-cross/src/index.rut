@@ -1,0 +1,13 @@
+// bench-cross/src/index.rut — the crossing-tax benchmark's host rows
+// (the crossing-fastpath plan, phase 0) — the bodies live in rut-std's
+// `bench_cross::pkg()`.
+//
+// This fixture carries the committed `rut/bench-cross` surface's
+// contract (the same signatures): update BOTH when the surface changes.
+//
+// The bodies are deliberately empty (identity / four-way sum) so the
+// bench row that mounts the pkg measures the crossing, not the work.
+
+export host function nop(x: i64) -> i64;
+
+export host function nop4(a: i64, b: i64, c: i64, d: i64) -> i64;

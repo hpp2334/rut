@@ -196,13 +196,13 @@ fn manifest_dev(name: &str, deps: &str, dev_deps: &str) -> String {
     format!("{{\n  \"name\": \"{name}\",\n  \"deps\": {deps},\n  \"dev-deps\": {dev_deps}\n}}\n")
 }
 
-/// the project root fixture: lock + manifest + `src/mod.rut`
+/// the project root fixture: lock + manifest + `src/index.rut`
 fn project(root: &Path, name: &str, lock: Option<&str>, deps: &str, body: &str) {
     if let Some(lock) = lock {
         put(root, "rut.lock", lock);
     }
     put(root, "rut.jsonc", &manifest(name, deps));
-    put(root, "src/mod.rut", body);
+    put(root, "src/index.rut", body);
 }
 
 /// boot a fresh core with the recording env installed over `home`
@@ -323,7 +323,7 @@ fn a_malformed_lock_hints_once_and_the_empty_ledger_stands() {
         "walkapp",
         Some("{\"format\": \"rutlock\", \"format_version\": 2, \"deps\": []"),
         &format!("{{\"kit\": {{\"url\": \"{KIT_URL}\"}}}}"),
-        "fn main() -> nil {\n}\n",
+        "function main() -> nil {\n}\n",
     );
     let (lsp, mut pool, io) = boot(&ws.join("store"));
 
@@ -373,7 +373,7 @@ fn a_missing_lock_clears_the_prior_roots_ledger() {
         "appone",
         Some(&lock_text(vec![("kit", KIT_URL, KIT_PIN)])),
         &format!("{{\"kit\": {{\"url\": \"{KIT_URL}\"}}}}"),
-        "fn main() -> nil {\n}\n",
+        "function main() -> nil {\n}\n",
     );
     let kit_dir = store_dep(&home, "kit", KIT_PIN, KIT_URL);
     put(
@@ -383,8 +383,8 @@ fn a_missing_lock_clears_the_prior_roots_ledger() {
     );
     put(
         &kit_dir,
-        &format!("{}/src/mod.rut", UNPACK_DIR),
-        "pub fn kit_tag() -> i32 {\n    return 1;\n}\n",
+        &format!("{}/src/index.rut", UNPACK_DIR),
+        "export function kit_tag() -> i32 {\n    return 1;\n}\n",
     );
     // root 2: the SAME url dep, but NO rut.lock beside its manifest
     project(
@@ -392,7 +392,7 @@ fn a_missing_lock_clears_the_prior_roots_ledger() {
         "apptwo",
         None,
         &format!("{{\"kit\": {{\"url\": \"{KIT_URL}\"}}}}"),
-        "fn main() -> nil {\n}\n",
+        "function main() -> nil {\n}\n",
     );
 
     let (lsp, mut pool, io) = boot(&home);
@@ -433,21 +433,21 @@ fn kit_store(home: &Path) -> PathBuf {
     );
     put(
         &dir,
-        &format!("{}/src/mod.rut", UNPACK_DIR),
-        "pub mod extra;\npub struct KitBox {\n    n: i32;\n}\n",
+        &format!("{}/src/index.rut", UNPACK_DIR),
+        "export * as extra from \"./extra\";\nexport struct KitBox {\n    n: i32;\n}\n",
     );
     put(
         &dir,
-        &format!("{}/src/extra/mod.rut", UNPACK_DIR),
-        "pub fn kit_extra() -> i32 {\n    return 7;\n}\n",
+        &format!("{}/src/extra/index.rut", UNPACK_DIR),
+        "export function kit_extra() -> i32 {\n    return 7;\n}\n",
     );
     // the embedded group: a whole package under deps/<identity>/
     let core_dir = dir.join(UNPACK_DIR).join("deps/kitcore@feed0123456789abc");
     put(&core_dir, "rut.jsonc", &manifest("kitcore", ""));
     put(
         &core_dir,
-        "src/mod.rut",
-        "pub fn core_tag() -> i32 {\n    return 9;\n}\n",
+        "src/index.rut",
+        "export function core_tag() -> i32 {\n    return 9;\n}\n",
     );
     dir
 }
@@ -462,7 +462,7 @@ fn a_store_hit_mounts_through_the_dir_lanes_without_one_write() {
         "walkapp",
         Some(&lock_text(vec![("kit", KIT_URL, KIT_PIN)])),
         &format!("{{\"kit\": {{\"url\": \"{KIT_URL}\"}}}}"),
-        "fn main() -> nil {\n}\n",
+        "function main() -> nil {\n}\n",
     );
     kit_store(&home);
     let before = snapshot(&home);
@@ -476,7 +476,7 @@ fn a_store_hit_mounts_through_the_dir_lanes_without_one_write() {
     // go-to-definition lands in REAL files under the store — the pkg's
     // root (stamped at mod path ""), the mod child (its own path), and
     // the EMBEDDED group mounted through the pkg's own path row
-    let doc = "use kit::{ KitBox };\nuse kit::extra::{ kit_extra };\nuse kitcore::{ core_tag };\nfn main() -> nil {\n}\n";
+    let doc = "import { KitBox } from \"kit\";\nimport * as kit from \"kit\";\nimport { core_tag } from \"kitcore\";\nfunction main() -> nil {\n    kit::extra::kit_extra();\n}\n";
     // the walk's origins carry the ANCHORED spelling (the crate never
     // reads env) — the def answers name `.rut/deps/…`, exactly as the
     // wasm hosts see them; the env's anchor mapped the reads onto the
@@ -486,17 +486,19 @@ fn a_store_hit_mounts_through_the_dir_lanes_without_one_write() {
     let kit = format!(".rut/deps/{}/{}", store_dir("kit", KIT_PIN), UNPACK_DIR);
     assert_eq!(
         def_uris(&lsp, &mut pool, doc, "KitBox"),
-        vec![format!("{kit}/src/mod.rut")],
+        vec![format!("{kit}/src/index.rut")],
         "the pkg root lands in the store"
     );
     assert_eq!(
         def_uris(&lsp, &mut pool, doc, "kit_extra"),
-        vec![format!("{kit}/src/extra/mod.rut")],
+        vec![format!("{kit}/src/extra/index.rut")],
         "the mod child lands at its own path (the dir-form spelling)"
     );
     assert_eq!(
         def_uris(&lsp, &mut pool, doc, "core_tag"),
-        vec![format!("{kit}/deps/kitcore@feed0123456789abc/src/mod.rut")],
+        vec![format!(
+            "{kit}/deps/kitcore@feed0123456789abc/src/index.rut"
+        )],
         "the embedded group mounts through the pkg's own path row"
     );
 
@@ -514,7 +516,7 @@ fn a_missing_store_hints_once_per_dep_and_never_fetches() {
         "walkapp",
         Some(&lock_text(vec![("kit", KIT_URL, KIT_PIN)])),
         &format!("{{\"kit\": {{\"url\": \"{KIT_URL}\"}}}}"),
-        "fn main() -> nil {\n}\n",
+        "function main() -> nil {\n}\n",
     );
     let (lsp, mut pool, io) = boot(&ws.join("store")); // no store at all
 
@@ -565,7 +567,7 @@ fn an_unpinned_row_hints_and_refuses_even_with_a_warm_store() {
         "walkapp",
         None,
         &format!("{{\"kit\": {{\"url\": \"{KIT_URL}\"}}}}"),
-        "fn main() -> nil {\n}\n",
+        "function main() -> nil {\n}\n",
     );
     kit_store(&home);
     let (lsp, mut pool, io) = boot(&home);
@@ -577,7 +579,7 @@ fn an_unpinned_row_hints_and_refuses_even_with_a_warm_store() {
     assert_eq!(notes.len(), 1, "{notes:?}");
     assert!(notes[0].contains("no sha256 pin"), "{notes:?}");
     // never mounted: the kit surface answers nothing
-    let doc = "use kit::{ KitBox };\nfn main() -> nil {\n}\n";
+    let doc = "import { KitBox } from \"kit\";\nfunction main() -> nil {\n}\n";
     assert!(
         def_uris(&lsp, &mut pool, doc, "KitBox").is_empty(),
         "an unpinned row never mounts"
@@ -594,7 +596,7 @@ fn a_meta_mismatch_refuses_with_one_hint_and_never_mounts() {
         "walkapp",
         Some(&lock_text(vec![("kit", KIT_URL, KIT_PIN)])),
         &format!("{{\"kit\": {{\"url\": \"{KIT_URL}\"}}}}"),
-        "fn main() -> nil {\n}\n",
+        "function main() -> nil {\n}\n",
     );
     // the dir sits at the right ADDRESS but vouches a different pin —
     // corrupt by definition, refused at the door
@@ -603,8 +605,8 @@ fn a_meta_mismatch_refuses_with_one_hint_and_never_mounts() {
         .expect("the meta overwrites");
     put(
         &dir,
-        &format!("{}/src/mod.rut", UNPACK_DIR),
-        "pub fn kit_tag() -> i32 {\n    return 1;\n}\n",
+        &format!("{}/src/index.rut", UNPACK_DIR),
+        "export function kit_tag() -> i32 {\n    return 1;\n}\n",
     );
     let (lsp, mut pool, io) = boot(&home);
 
@@ -621,7 +623,7 @@ fn a_meta_mismatch_refuses_with_one_hint_and_never_mounts() {
         notes[0].contains("does not verify") && notes[0].contains("rut install"),
         "{notes:?}"
     );
-    let doc = "use kit::{ kit_tag };\nfn main() -> nil {\n}\n";
+    let doc = "import { kit_tag } from \"kit\";\nfunction main() -> nil {\n}\n";
     assert!(
         def_uris(&lsp, &mut pool, doc, "kit_tag").is_empty(),
         "a mismatched entry never mounts"
@@ -647,26 +649,26 @@ fn first_mount_wins_across_roots() {
         "appone",
         None,
         "{\"shared\": {\"path\": \"../shared-one\"}}",
-        "fn main() -> nil {\n}\n",
+        "function main() -> nil {\n}\n",
     );
     project(
         &r2,
         "apptwo",
         None,
         "{\"shared\": {\"path\": \"../shared-two\"}}",
-        "fn main() -> nil {\n}\n",
+        "function main() -> nil {\n}\n",
     );
     put(&ws.join("shared-one"), "rut.jsonc", &manifest("shared", ""));
     put(
         &ws.join("shared-one"),
-        "src/mod.rut",
-        "pub fn from_root_one() -> i32 {\n    return 1;\n}\n",
+        "src/index.rut",
+        "export function from_root_one() -> i32 {\n    return 1;\n}\n",
     );
     put(&ws.join("shared-two"), "rut.jsonc", &manifest("shared", ""));
     put(
         &ws.join("shared-two"),
-        "src/mod.rut",
-        "pub fn from_root_two() -> i32 {\n    return 2;\n}\n",
+        "src/index.rut",
+        "export function from_root_two() -> i32 {\n    return 2;\n}\n",
     );
     let (lsp, mut pool, _io) = boot(&ws.join("store"));
     let out = resolve(
@@ -678,13 +680,13 @@ fn first_mount_wins_across_roots() {
     // root 1 mounted `shared`; root 2's same-named pkg never re-mounts
     // (a diamond's pins cannot double-stamp) — its fn is NOT in the
     // world, and the first mount's file is the one that answers
-    let doc = "use shared::{ from_root_one };\nfn main() -> nil {\n}\n";
+    let doc = "import { from_root_one } from \"shared\";\nfunction main() -> nil {\n}\n";
     assert_eq!(
         def_uris(&lsp, &mut pool, doc, "from_root_one"),
-        vec![file_uri(walk_path(&r1, "../shared-one/src/mod.rut"))],
+        vec![file_uri(walk_path(&r1, "../shared-one/src/index.rut"))],
         "the FIRST mount's file answers"
     );
-    let doc = "use shared::{ from_root_two };\nfn main() -> nil {\n}\n";
+    let doc = "import { from_root_two } from \"shared\";\nfunction main() -> nil {\n}\n";
     assert!(
         def_uris(&lsp, &mut pool, doc, "from_root_two").is_empty(),
         "root 2's same-named pkg never re-mounts"
@@ -706,7 +708,11 @@ fn dev_deps_walk_at_the_root_only() {
             "{\"devkit\": {\"path\": \"../devkit\"}}",
         ),
     );
-    put(&root, "src/mod.rut", "fn main() -> nil {\n}\n");
+    put(
+        &root,
+        "src/index.rut",
+        "offer function main() -> nil {\n}\n",
+    );
     // a TRANSITIVE dep's dev table never enters the consumer's world:
     // mid's own dev row (neverdev) stays out at depth 2
     put(
@@ -716,29 +722,29 @@ fn dev_deps_walk_at_the_root_only() {
     );
     put(
         &ws.join("mid"),
-        "src/mod.rut",
-        "pub fn mid_tag() -> i32 {\n    return 2;\n}\n",
+        "src/index.rut",
+        "export function mid_tag() -> i32 {\n    return 2;\n}\n",
     );
     put(&ws.join("devkit"), "rut.jsonc", &manifest("devkit", ""));
     put(
         &ws.join("devkit"),
-        "src/mod.rut",
-        "pub fn dev_tag() -> i32 {\n    return 1;\n}\n",
+        "src/index.rut",
+        "export function dev_tag() -> i32 {\n    return 1;\n}\n",
     );
     put(&ws.join("neverdev"), "rut.jsonc", &manifest("neverdev", ""));
     put(
         &ws.join("neverdev"),
-        "src/mod.rut",
-        "pub fn never_tag() -> i32 {\n    return 4;\n}\n",
+        "src/index.rut",
+        "export function never_tag() -> i32 {\n    return 4;\n}\n",
     );
 
     let (lsp, mut pool, _io) = boot(&ws.join("store"));
     let out = resolve(&lsp, &mut pool, &[root.to_str().unwrap()]);
     assert_eq!(out["missing"].as_array().unwrap().len(), 0, "{out}");
-    let doc = "use devkit::{ dev_tag };\nuse mid::{ mid_tag };\nfn main() -> nil {\n}\n";
+    let doc = "import { dev_tag } from \"devkit\";\nimport { mid_tag } from \"mid\";\nfunction main() -> nil {\n}\n";
     assert_eq!(
         def_uris(&lsp, &mut pool, doc, "dev_tag"),
-        vec![file_uri(walk_path(&root, "../devkit/src/mod.rut"))],
+        vec![file_uri(walk_path(&root, "../devkit/src/index.rut"))],
         "the ROOT's dev-deps walk"
     );
     assert_eq!(
@@ -746,7 +752,7 @@ fn dev_deps_walk_at_the_root_only() {
         1,
         "ordinary deps keep walking at depth"
     );
-    let doc = "use neverdev::{ never_tag };\nfn main() -> nil {\n}\n";
+    let doc = "import { never_tag } from \"neverdev\";\nfunction main() -> nil {\n}\n";
     assert!(
         def_uris(&lsp, &mut pool, doc, "never_tag").is_empty(),
         "a transitive dep's dev table never enters the world"
@@ -763,14 +769,14 @@ fn direct_deps_accumulate_across_roots() {
         "appone",
         None,
         "{\"alpha\": {\"path\": \"../alpha\"}}",
-        "fn main() -> nil {\n}\n",
+        "function main() -> nil {\n}\n",
     );
     project(
         &r2,
         "apptwo",
         None,
         "{\"beta\": {\"path\": \"../beta\"}}",
-        "fn main() -> nil {\n}\n",
+        "function main() -> nil {\n}\n",
     );
     // alpha's OWN dep is transitive from every root's view — gamma is
     // never a row of a root manifest
@@ -781,20 +787,20 @@ fn direct_deps_accumulate_across_roots() {
     );
     put(
         &ws.join("alpha"),
-        "src/mod.rut",
-        "pub fn alpha_tag() -> i32 {\n    return 1;\n}\n",
+        "src/index.rut",
+        "export function alpha_tag() -> i32 {\n    return 1;\n}\n",
     );
     put(&ws.join("beta"), "rut.jsonc", &manifest("beta", ""));
     put(
         &ws.join("beta"),
-        "src/mod.rut",
-        "pub fn beta_tag() -> i32 {\n    return 2;\n}\n",
+        "src/index.rut",
+        "export function beta_tag() -> i32 {\n    return 2;\n}\n",
     );
     put(&ws.join("gamma"), "rut.jsonc", &manifest("gamma", ""));
     put(
         &ws.join("gamma"),
-        "src/mod.rut",
-        "pub fn gamma_tag() -> i32 {\n    return 3;\n}\n",
+        "src/index.rut",
+        "export function gamma_tag() -> i32 {\n    return 3;\n}\n",
     );
 
     let (lsp, mut pool, _io) = boot(&ws.join("store"));
@@ -806,7 +812,7 @@ fn direct_deps_accumulate_across_roots() {
     // both roots walked — the bare doc's auto-import tier offers BOTH
     // roots' dep names (direct), and never the transitive gamma
     let uri = "file:///ws/walkbare.rut".to_string();
-    let doc = "fn main() -> nil {\n}\n";
+    let doc = "function main() -> nil {\n}\n";
     take(pool.run_until(lsp.analyze(uri.clone(), doc.to_string())));
     let items = take(pool.run_until(lsp.complete(uri.clone(), doc.to_string(), 1, 0)));
     let arr = items.as_array().unwrap();
@@ -828,12 +834,12 @@ fn direct_deps_accumulate_across_roots() {
         arr.iter().map(|i| &i["label"]).collect::<Vec<_>>()
     );
 
-    // the use tier's module names gate on the same seeded set:
-    // `use ⏐` offers the walked direct heads (+ ambient builtin) —
+    // the specifier tier's module names gate on the same seeded set:
+    // `from "⏐` offers the walked direct heads (+ ambient builtin) —
     // never the transitive `gamma`
-    let udoc = "use \nfn main() -> nil {\n}\n";
+    let udoc = "import { x } from \"\"";
     take(pool.run_until(lsp.analyze(uri.clone(), udoc.to_string())));
-    let mods = take(pool.run_until(lsp.complete(uri.clone(), udoc.to_string(), 0, 4)));
+    let mods = take(pool.run_until(lsp.complete(uri.clone(), udoc.to_string(), 0, 19)));
     let names: Vec<&str> = mods
         .as_array()
         .unwrap()
@@ -851,11 +857,11 @@ fn direct_deps_accumulate_across_roots() {
         "a transitive-only dep never offers on the module tier: {names:?}"
     );
 
-    // … and once the doc `use`s a dep, its fn is a PLAIN bare item —
+    // … and once the doc imports a dep's fn, it is a PLAIN bare item —
     // exactly one offer, no import edit riding (the old push-lane
     // bare-scope law, re-homed through the walk)
-    let used = "use alpha::{ alpha_tag };
-fn main() -> nil {
+    let used = "import { alpha_tag } from \"alpha\";
+function main() -> nil {
 }
 ";
     take(pool.run_until(lsp.analyze(uri.clone(), used.to_string())));
@@ -883,40 +889,44 @@ fn the_mod_tree_spellings_mount_and_hint_on_both() {
         "walkapp",
         None,
         "{\"gadgets\": {\"path\": \"../gadgets\"}}",
-        "fn main() -> nil {\n}\n",
+        "function main() -> nil {\n}\n",
     );
     let g = ws.join("gadgets");
     put(&g, "rut.jsonc", &manifest("gadgets", ""));
     put(
         &g,
-        "src/mod.rut",
-        "pub mod dirform;\npub mod fileform;\npub mod both;\n",
+        "src/index.rut",
+        "export * as dirform from \"./dirform\";\nexport * as fileform from \"./fileform\";\nexport * as both from \"./both\";\n",
     );
-    // the DIRECTORY form: NAME/mod.rut beside the declaring file, with
+    // the DIRECTORY form: NAME/index.rut beside the declaring file, with
     // the recursion continuing beside the CHILD file
-    put(&g, "src/dirform/mod.rut", "pub mod nested;\n");
     put(
         &g,
-        "src/dirform/nested/mod.rut",
-        "pub fn nested_tag() -> i32 {\n    return 1;\n}\n",
+        "src/dirform/index.rut",
+        "export * as nested from \"./nested\";\n",
+    );
+    put(
+        &g,
+        "src/dirform/nested/index.rut",
+        "export function nested_tag() -> i32 {\n    return 1;\n}\n",
     );
     // the SINGLE-FILE form: NAME.rut beside the declaring file
     put(
         &g,
         "src/fileform.rut",
-        "pub fn file_tag() -> i32 {\n    return 2;\n}\n",
+        "export function file_tag() -> i32 {\n    return 2;\n}\n",
     );
     // BOTH under one edge — the loader's loud ambiguity, hinted once,
     // neither mounts
     put(
         &g,
-        "src/both/mod.rut",
-        "pub fn dir_spelling() -> i32 {\n    return 3;\n}\n",
+        "src/both/index.rut",
+        "export function dir_spelling() -> i32 {\n    return 3;\n}\n",
     );
     put(
         &g,
         "src/both.rut",
-        "pub fn file_spelling() -> i32 {\n    return 4;\n}\n",
+        "export function file_spelling() -> i32 {\n    return 4;\n}\n",
     );
 
     let (lsp, mut pool, io) = boot(&ws.join("store"));
@@ -926,18 +936,18 @@ fn the_mod_tree_spellings_mount_and_hint_on_both() {
     let notes = io.notes.borrow();
     assert_eq!(notes.len(), 1, "{notes:?}");
     assert!(
-        notes[0].contains("both/mod.rut and both.rut exist"),
+        notes[0].contains("both.rut and both/index.rut exist"),
         "{notes:?}"
     );
     // both legal spellings mounted — the dir form's nested child at
     // its own path, the file form at its own file (origins collapse
     // the joined `..` — one spelling per file, the walk's path law)
-    let doc = "use gadgets::dirform::nested::{ nested_tag };\nuse gadgets::fileform::{ file_tag };\nfn main() -> nil {\n}\n";
+    let doc = "import * as gadgets from \"gadgets\";\nfunction main() -> nil {\n    gadgets::dirform::nested::nested_tag();\n    gadgets::fileform::file_tag();\n}\n";
     assert_eq!(
         def_uris(&lsp, &mut pool, doc, "nested_tag"),
         vec![file_uri(walk_path(
             &root,
-            "../gadgets/src/dirform/nested/mod.rut"
+            "../gadgets/src/dirform/nested/index.rut"
         ))],
         "the dir form's nested child mounts beside the declaring file"
     );
@@ -948,19 +958,75 @@ fn the_mod_tree_spellings_mount_and_hint_on_both() {
     );
     // the mod EDGE itself jumps at the mounted child — the doc AT the
     // root file's own origin (the uri's stamp keys the lane)
-    let root_src = walk_path(&root, "../gadgets/src/mod.rut");
-    let root_doc = "pub mod dirform;\npub mod fileform;\npub mod both;\n";
+    let root_src = walk_path(&root, "../gadgets/src/index.rut");
+    let root_doc = "export * as dirform from \"./dirform\";\nexport * as fileform from \"./fileform\";\nexport * as both from \"./both\";\n";
     let uris = def_uris_at(&lsp, &mut pool, &root_src, root_doc, "dirform");
     assert_eq!(
         uris,
-        vec![file_uri(walk_path(&root, "../gadgets/src/dirform/mod.rut"))],
+        vec![file_uri(walk_path(
+            &root,
+            "../gadgets/src/dirform/index.rut"
+        ))],
         "the edge names its child file"
     );
     // and neither ambiguous spelling indexed
-    let doc = "use gadgets::both::{ dir_spelling };\nfn main() -> nil {\n}\n";
+    let doc = "import * as gadgets from \"gadgets\";\nfunction main() -> nil {\n    gadgets::both::dir_spelling();\n}\n";
     assert!(
         def_uris(&lsp, &mut pool, doc, "dir_spelling").is_empty(),
         "the ambiguous edge mounts neither"
+    );
+}
+
+#[test]
+fn a_cyclic_pair_hints_once_and_the_other_files_mount() {
+    let ws = scratch("own-cycle");
+    let root = ws.join("proj");
+    project(
+        &root,
+        "walkapp",
+        None,
+        "{\"gadgets\": {\"path\": \"../gadgets\"}}",
+        "function main() -> nil {\n}\n",
+    );
+    let g = ws.join("gadgets");
+    put(&g, "rut.jsonc", &manifest("gadgets", ""));
+    put(
+        &g,
+        "src/index.rut",
+        "import { a_tag } from \"./a\";\nexport function root_tag() -> i32 {\n    return 0;\n}\nexport { a_tag } from \"./a\";\nexport { b_tag } from \"./b\";\n",
+    );
+    put(
+        &g,
+        "src/a.rut",
+        "import { b_tag } from \"./b\";\nexport function a_tag() -> i32 {\n    return 1;\n}\n",
+    );
+    put(
+        &g,
+        "src/b.rut",
+        "import { a_tag } from \"./a\";\nexport function b_tag() -> i32 {\n    return 2;\n}\n",
+    );
+
+    let (lsp, mut pool, io) = boot(&ws.join("store"));
+    let out = resolve(&lsp, &mut pool, &[root.to_str().unwrap()]);
+    assert_eq!(out["missing"].as_array().unwrap().len(), 0, "{out}");
+    // G7 hints ONCE, naming the closing edge's target; the walk keeps
+    // discovering, so both sides of the cycle are still indexed
+    let notes = io.notes.borrow();
+    assert_eq!(notes.len(), 1, "{notes:?}");
+    assert_eq!(
+        notes[0],
+        "rut: gadgets — cyclic import: `a.rut` is already being resolved"
+    );
+    let doc = "import { a_tag } from \"gadgets\";\nimport { b_tag } from \"gadgets\";\nfunction main() -> i32 {\n    a_tag();\n    b_tag();\n}\n";
+    assert_eq!(
+        def_uris(&lsp, &mut pool, doc, "a_tag"),
+        vec![file_uri(walk_path(&root, "../gadgets/src/a.rut"))],
+        "the cycle's first file mounts"
+    );
+    assert_eq!(
+        def_uris(&lsp, &mut pool, doc, "b_tag"),
+        vec![file_uri(walk_path(&root, "../gadgets/src/b.rut"))],
+        "the closing edge's file mounts too"
     );
 }
 
@@ -974,7 +1040,7 @@ fn a_dep_child_with_parse_errors_mounts_childless() {
         "walkapp",
         Some(&lock_text(vec![("kit", KIT_URL, KIT_PIN)])),
         &format!("{{\"kit\": {{\"url\": \"{KIT_URL}\"}}}}"),
-        "fn main() -> nil {\n}\n",
+        "function main() -> nil {\n}\n",
     );
     let dir = store_dep(&home, "kit", KIT_PIN, KIT_URL);
     put(
@@ -985,21 +1051,21 @@ fn a_dep_child_with_parse_errors_mounts_childless() {
     let unpack = format!("{}/{}", UNPACK_DIR, "src");
     put(
         &dir,
-        &format!("{unpack}/mod.rut"),
-        "pub mod broken;\npub fn kit_tag() -> i32 {\n    return 1;\n}\n",
+        &format!("{unpack}/index.rut"),
+        "export * as broken from \"./broken\";\nexport function kit_tag() -> i32 {\n    return 1;\n}\n",
     );
     // the child: a syntax error BESIDE a further `mod deep;` edge —
     // recovery keeps the edge, and the driver's law says a broken file
     // mounts CHILDLESS: the child itself mounts, nothing under it
     put(
         &dir,
-        &format!("{unpack}/broken/mod.rut"),
-        "pub fn broken_tag() -> i32 {\n    return 2;\n}\npub mod deep;\nfn broken( {{\n",
+        &format!("{unpack}/broken/index.rut"),
+        "export function broken_tag() -> i32 {\n    return 2;\n}\nexport * as deep from \"./deep\";\nfunction broken( {{\n",
     );
     put(
         &dir,
-        &format!("{unpack}/broken/deep/mod.rut"),
-        "pub fn deep_tag() -> i32 {\n    return 3;\n}\n",
+        &format!("{unpack}/broken/deep/index.rut"),
+        "export function deep_tag() -> i32 {\n    return 3;\n}\n",
     );
 
     let (lsp, mut pool, io) = boot(&home);
@@ -1019,15 +1085,15 @@ fn a_dep_child_with_parse_errors_mounts_childless() {
     // `origin_uri` prefixes `file://` for ABSOLUTE origins only — a
     // relative origin rides BARE, exactly the wasm's answer shape
     let kit = format!(".rut/deps/{}/{}", store_dir("kit", KIT_PIN), UNPACK_DIR);
-    let doc = "use kit::{ kit_tag };\nuse kit::broken::{ broken_tag };\nuse kit::broken::deep::{ deep_tag };\nfn main() -> nil {\n}\n";
+    let doc = "import { kit_tag } from \"kit\";\nimport * as kit from \"kit\";\nfunction main() -> nil {\n    kit::broken::broken_tag();\n    kit::broken::deep::deep_tag();\n}\n";
     assert_eq!(
         def_uris(&lsp, &mut pool, doc, "kit_tag"),
-        vec![format!("{kit}/src/mod.rut")],
+        vec![format!("{kit}/src/index.rut")],
         "the pkg root mounts"
     );
     assert_eq!(
         def_uris(&lsp, &mut pool, doc, "broken_tag"),
-        vec![format!("{kit}/src/broken/mod.rut")],
+        vec![format!("{kit}/src/broken/index.rut")],
         "the broken child itself IS indexed"
     );
     assert!(
@@ -1048,7 +1114,7 @@ fn the_depth_budget_truncates_the_walk() {
         "walkapp",
         None,
         "{\"c2\": {\"path\": \"../c2\"}}",
-        "fn main() -> nil {\n}\n",
+        "function main() -> nil {\n}\n",
     );
     for n in 2..=10usize {
         let dir = ws.join(format!("c{n}"));
@@ -1060,20 +1126,20 @@ fn the_depth_budget_truncates_the_walk() {
         put(&dir, "rut.jsonc", &manifest(&format!("c{n}"), &deps));
         put(
             &dir,
-            "src/mod.rut",
-            &format!("pub fn chain{n}_tag() -> i32 {{\n    return {n};\n}}\n"),
+            "src/index.rut",
+            &format!("export function chain{n}_tag() -> i32 {{\n    return {n};\n}}\n"),
         );
     }
     let (lsp, mut pool, _io) = boot(&ws.join("store"));
     let out = resolve(&lsp, &mut pool, &[root.to_str().unwrap()]);
     assert_eq!(out["missing"].as_array().unwrap().len(), 0, "{out}");
-    let doc = "use c8::{ chain8_tag };\nfn main() -> nil {\n}\n";
+    let doc = "import { chain8_tag } from \"c8\";\nfunction main() -> nil {\n}\n";
     assert_eq!(
         def_uris(&lsp, &mut pool, doc, "chain8_tag").len(),
         1,
         "depth 8 still mounts (the cap is inclusive)"
     );
-    let doc = "use c9::{ chain9_tag };\nfn main() -> nil {\n}\n";
+    let doc = "import { chain9_tag } from \"c9\";\nfunction main() -> nil {\n}\n";
     assert!(
         def_uris(&lsp, &mut pool, doc, "chain9_tag").is_empty(),
         "depth 9 never mounts — the budget truncates"
@@ -1088,20 +1154,20 @@ fn the_file_budget_truncates_the_walk() {
     // children fit the 200-file budget, the rest skip
     let mut decls = String::new();
     for n in 0..205 {
-        decls.push_str(&format!("pub mod kid{n};\n"));
+        decls.push_str(&format!("export * as kid{n} from \"./kid{n}\";\n"));
     }
     project(&root, "walkapp", None, "", &decls);
     for n in 0..205 {
         put(
             &root,
             &format!("src/kid{n}.rut"),
-            &format!("pub fn kid{n}_tag() -> i32 {{\n    return {n};\n}}\n"),
+            &format!("export function kid{n}_tag() -> i32 {{\n    return {n};\n}}\n"),
         );
     }
     let (lsp, mut pool, _io) = boot(&ws.join("store"));
     let out = resolve(&lsp, &mut pool, &[root.to_str().unwrap()]);
     assert_eq!(out["missing"].as_array().unwrap().len(), 0, "{out}");
-    let doc = "use walkapp::kid3::{ kid3_tag };\nuse walkapp::kid204::{ kid204_tag };\nfn main() -> nil {\n}\n";
+    let doc = "import * as w from \"walkapp\";\nfunction main() -> nil {\n    w::kid3::kid3_tag();\n    w::kid204::kid204_tag();\n}\n";
     assert_eq!(
         def_uris(&lsp, &mut pool, doc, "kid3_tag").len(),
         1,
@@ -1123,7 +1189,11 @@ fn a_malformed_manifest_hints_once_and_mounts_nothing() {
         &lock_text(vec![("kit", KIT_URL, KIT_PIN)]),
     );
     put(&root, "rut.jsonc", "{ \"name\": \"walkapp\", ");
-    put(&root, "src/mod.rut", "fn main() -> nil {\n}\n");
+    put(
+        &root,
+        "src/index.rut",
+        "offer function main() -> nil {\n}\n",
+    );
     let (lsp, mut pool, io) = boot(&ws.join("store"));
 
     let out = resolve(&lsp, &mut pool, &[root.to_str().unwrap()]);
@@ -1148,7 +1218,7 @@ fn a_path_dep_with_no_manifest_hints_once() {
         "walkapp",
         None,
         "{\"lost\": {\"path\": \"../lost\"}}",
-        "fn main() -> nil {\n}\n",
+        "function main() -> nil {\n}\n",
     );
     std::fs::create_dir_all(ws.join("lost")).expect("the empty dir creates");
     let (lsp, mut pool, io) = boot(&ws.join("store"));
@@ -1197,12 +1267,12 @@ fn resolve_twice_answers_the_same_world() {
         "walkapp",
         Some(&lock_text(vec![("kit", KIT_URL, KIT_PIN)])),
         &format!("{{\"kit\": {{\"url\": \"{KIT_URL}\"}}}}"),
-        "fn main() -> nil {\n}\n",
+        "function main() -> nil {\n}\n",
     );
     kit_store(&home);
     let (lsp, mut pool, io) = boot(&home);
     resolve(&lsp, &mut pool, &[proj.to_str().unwrap()]);
-    let doc = "use kit::{ KitBox };\nuse kitcore::{ core_tag };\nfn main() -> nil {\n}\n";
+    let doc = "import { KitBox } from \"kit\";\nimport { core_tag } from \"kitcore\";\nfunction main() -> nil {\n}\n";
     let first = def_uris(&lsp, &mut pool, doc, "KitBox");
     assert_eq!(first.len(), 1, "{first:?}");
     // the re-resolve: same world (replace-by-origin keeps exactly one
@@ -1233,13 +1303,13 @@ fn a_path_dep_feeds_the_use_path_tier() {
         "walkapp",
         None,
         "{\"toolkit\": {\"path\": \"../toolkit\"}}",
-        "fn main() -> nil {\n}\n",
+        "function main() -> nil {\n}\n",
     );
     put(&ws.join("toolkit"), "rut.jsonc", &manifest("toolkit", ""));
     put(
         &ws.join("toolkit"),
-        "src/mod.rut",
-        "pub struct Widget {\n    id: i32;\n}\npub fn tag() -> i32 {\n    return 1;\n}\n",
+        "src/index.rut",
+        "export struct Widget {\n    id: i32;\n}\nexport function tag() -> i32 {\n    return 1;\n}\n",
     );
     let (lsp, mut pool, io) = boot(&ws.join("store"));
 
@@ -1247,11 +1317,11 @@ fn a_path_dep_feeds_the_use_path_tier() {
     assert_eq!(out["missing"].as_array().unwrap().len(), 0, "{out}");
     assert_eq!(io.notes.borrow().len(), 0, "{:?}", io.notes.borrow());
 
-    // `use toolkit::⏐` — the dep's public names
+    // the clause tier — the dep's public names
     let uri = "file:///ws/main.rut".to_string();
-    let doc = "use toolkit::;\nfn main() -> nil {\n}\n";
+    let doc = "import {  } from \"toolkit\";\nfunction main() -> nil {\n}\n";
     take(pool.run_until(lsp.analyze(uri.clone(), doc.to_string())));
-    let items = take(pool.run_until(lsp.complete(uri.clone(), doc.to_string(), 0, 13)));
+    let items = take(pool.run_until(lsp.complete(uri.clone(), doc.to_string(), 0, 9)));
     let labels: Vec<&str> = items
         .as_array()
         .unwrap()
@@ -1263,9 +1333,10 @@ fn a_path_dep_feeds_the_use_path_tier() {
         "the dep type completes: {labels:?}"
     );
     assert!(labels.contains(&"tag"), "the dep fn completes: {labels:?}");
-    // `use ⏐` — the module-name tier sees the walked dep
-    let mods = take(pool.run_until(lsp.complete(uri, doc.to_string(), 0, 4)));
-    let names: Vec<&str> = mods
+    // the specifier tier sees the walked dep
+    let spec = "import { x } from \"\"";
+    let items = take(pool.run_until(lsp.complete(uri, spec.to_string(), 0, 19)));
+    let names: Vec<&str> = items
         .as_array()
         .unwrap()
         .iter()
@@ -1351,7 +1422,7 @@ fn the_full_std_world_keeps_the_check_lane_alive() {
         "playground",
         Some(&lock),
         &deps,
-        "offer fn main() {\n}\n",
+        "offer function main() {\n}\n",
     );
     for (n, zip) in &std {
         let dir = store_dep(&home, n, &seven_pin(n), &url(n));
@@ -1369,10 +1440,10 @@ fn the_full_std_world_keeps_the_check_lane_alive() {
 
     // the doc IS the project's entry (the uri the walk's origin stamps)
     // — the check lane compiles it against the whole mounted world
-    let uri = proj.join("src/mod.rut").to_str().unwrap().to_string();
+    let uri = proj.join("src/index.rut").to_str().unwrap().to_string();
     // (a) the doc's own type error surfaces — the full std world
     // never eats it
-    let bad = "offer fn main() {\n    let x = 1 + \"nope\";\n}\n";
+    let bad = "offer function main() {\n    let x = 1 + \"nope\";\n}\n";
     let a = take(pool.run_until(lsp.analyze(uri.clone(), bad.to_string())));
     assert!(
         a["diags"].as_array().unwrap().iter().any(|d| d["message"]
@@ -1384,7 +1455,7 @@ fn the_full_std_world_keeps_the_check_lane_alive() {
     // (b) the caller forms check clean: the float members (ambient —
     // core auto-rides) and a builtin::math const (`use builtin::math::{ PI }`)
     // plus a plain std use, over the SAME store-mounted world
-    let used = "use builtin::math::{ PI };\nuse ink::{ Logger };\noffer fn main() {\n    let log = Logger::new(\"w\");\n    log.info(f\"{4.0.sqrt()} {PI}\");\n}\n";
+    let used = "import { math } from \"builtin\";\nimport { Logger } from \"ink\";\noffer function main() {\n    let log = Logger::new(\"w\");\n    log.info(f\"{4.0.sqrt()} {math::PI}\");\n}\n";
     let a = take(pool.run_until(lsp.analyze(uri, used.to_string())));
     assert_eq!(
         a["diags"].as_array().unwrap().len(),
@@ -1403,7 +1474,7 @@ fn a_std_zip_store_dep_mounts_the_flow_surface() {
         "walkapp",
         Some(&lock_text(vec![("flow", FLOW_URL, FLOW_PIN)])),
         &format!("{{\"flow\": {{\"url\": \"{FLOW_URL}\"}}}}"),
-        "fn main() -> nil {\n}\n",
+        "function main() -> nil {\n}\n",
     );
     let dir = store_dep(&home, "flow", FLOW_PIN, FLOW_URL);
     let flow_zip = flow_zip();
@@ -1420,7 +1491,7 @@ fn a_std_zip_store_dep_mounts_the_flow_surface() {
 
     // the surface resolves and type-checks through the store mount
     let uri = "file:///ws/uses-flow.rut".to_string();
-    let doc = "use flow::{ Flow };\nfn take(f: Flow<i32>) -> nil {\n}\n";
+    let doc = "import { Flow } from \"flow\";\nfunction take(f: Flow<i32>) -> nil {\n}\n";
     let a = take(pool.run_until(lsp.analyze(uri, doc.to_string())));
     assert_eq!(
         a["diags"].as_array().unwrap().len(),
@@ -1439,7 +1510,7 @@ fn a_std_zip_store_dep_mounts_the_flow_surface() {
 
 /// the HOST-ROWS flavor of the same transport: a pkg whose rows
 /// organize as a MOD TREE (the myhost shape — `pub mod net;` in the
-/// root `src/mod.rut`, children in `NAME/mod.rut`, recursively, the
+/// root `src/index.rut`, children in `NAME/index.rut`, recursively, the
 /// host rows beside ordinary source). The walk mounts the tree: the
 /// rows complete, the pkg really type-checks (a tree that never
 /// mounts its children leaves the check lane squiggling
@@ -1461,7 +1532,7 @@ fn a_std_zip_store_dep_mounts_the_host_mod_tree() {
         "walkapp",
         Some(&lock_text(vec![("myhost", MYHOST_URL, MYHOST_PIN)])),
         &format!("{{\"myhost\": {{\"url\": \"{MYHOST_URL}\"}}}}"),
-        "fn main() -> nil {\n}\n",
+        "function main() -> nil {\n}\n",
     );
     let dir = store_dep(&home, "myhost", MYHOST_PIN, MYHOST_URL);
     for (rel, bytes) in rut_driver::bundle::read_srczip(MYHOST_ZIP).expect("the myhost zip unpacks")
@@ -1479,9 +1550,9 @@ fn a_std_zip_store_dep_mounts_the_host_mod_tree() {
     // the rows complete through the mounted tree — the flat row and
     // the module child
     let uri = "file:///ws/uses-myhost.rut".to_string();
-    let doc = "use myhost::;\nfn main() -> nil {\n}\n";
+    let doc = "import {  } from \"myhost\";\nfunction main() -> nil {\n}\n";
     take(pool.run_until(lsp.analyze(uri.clone(), doc.to_string())));
-    let items = take(pool.run_until(lsp.complete(uri, doc.to_string(), 0, 12)));
+    let items = take(pool.run_until(lsp.complete(uri, doc.to_string(), 0, 9)));
     let labels: Vec<&str> = items
         .as_array()
         .unwrap()
@@ -1495,15 +1566,15 @@ fn a_std_zip_store_dep_mounts_the_host_mod_tree() {
     // context rides the walk's origin stamp): the host surface really
     // type-checks — and the lane demonstrably ran, pinned by the
     // positive squiggle on the next line
-    let entry_uri = proj.join("src/mod.rut").to_str().unwrap().to_string();
-    let used = "use myhost::{ legacy_ping };\nfn main() -> nil {\n    let ok = legacy_ping();\n}\n";
+    let entry_uri = proj.join("src/index.rut").to_str().unwrap().to_string();
+    let used = "import { legacy_ping } from \"myhost\";\nfunction main() -> nil {\n    let ok = legacy_ping();\n}\n";
     let a = take(pool.run_until(lsp.analyze(entry_uri.clone(), used.to_string())));
     assert_eq!(
         a["diags"].as_array().unwrap().len(),
         0,
         "the host surface type-checks through the mounted tree: {a}"
     );
-    let bad = "fn main() -> nil {\n    let x = 1 + \"nope\";\n}\n";
+    let bad = "function main() -> nil {\n    let x = 1 + \"nope\";\n}\n";
     let a = take(pool.run_until(lsp.analyze(entry_uri.clone(), bad.to_string())));
     assert!(
         a["diags"]
@@ -1515,10 +1586,10 @@ fn a_std_zip_store_dep_mounts_the_host_mod_tree() {
     );
 
     // F12 lands in the REAL child file of the mounted tree
-    let netdoc = "use myhost::net::{ connect };\nfn main() -> nil {\n}\n";
+    let netdoc = "import * as myhost from \"myhost\";\nfunction main() -> nil {\n    myhost::net::connect(\"u\");\n}\n";
     let targets = def_uris_at(&lsp, &mut pool, &entry_uri, netdoc, "connect");
     let want = format!(
-        ".rut/deps/{}/{}/src/net/mod.rut",
+        ".rut/deps/{}/{}/src/net/index.rut",
         store_dir("myhost", MYHOST_PIN),
         UNPACK_DIR
     );
@@ -1537,7 +1608,7 @@ fn a_store_mounted_mod_tree_feeds_completion_and_hover() {
         "walkapp",
         Some(&lock_text(vec![("kit", KIT_URL, KIT_PIN)])),
         &format!("{{\"kit\": {{\"url\": \"{KIT_URL}\"}}}}"),
-        "fn main() -> nil {\n}\n",
+        "function main() -> nil {\n}\n",
     );
     kit_store(&home);
     let (lsp, mut pool, _io) = boot(&home);
@@ -1545,11 +1616,13 @@ fn a_store_mounted_mod_tree_feeds_completion_and_hover() {
     let out = resolve(&lsp, &mut pool, &[proj.to_str().unwrap()]);
     assert_eq!(out["missing"].as_array().unwrap().len(), 0, "{out}");
 
-    // `use kit::extra::⏐` — the mounted child's exports
+    // `kit::extra::⏐` — the mounted child's exports
     let uri = "file:///ws/uses-kit.rut".to_string();
-    let doc = "use kit::extra::;\nfn main() -> nil {\n}\n";
+    let doc = "import * as kit from \"kit\";\nfunction main() -> nil {\n    kit::extra::\n}\n";
     take(pool.run_until(lsp.analyze(uri.clone(), doc.to_string())));
-    let items = take(pool.run_until(lsp.complete(uri.clone(), doc.to_string(), 0, 16)));
+    let line = 2;
+    let col = doc.lines().nth(line as usize).unwrap().len() as u32;
+    let items = take(pool.run_until(lsp.complete(uri.clone(), doc.to_string(), line, col)));
     let labels: Vec<&str> = items
         .as_array()
         .unwrap()
@@ -1560,10 +1633,11 @@ fn a_store_mounted_mod_tree_feeds_completion_and_hover() {
     // the segment hover resolves through the mounted tree (the
     // well-formed use — the typing-state doc above is completion's)
     pool.run_until(lsp.forget(uri.clone()));
-    let used = "use kit::extra::{ kit_extra };\nfn main() -> nil {\n}\n";
+    let used = "import * as kit from \"kit\";\nfunction main() -> nil {\n    kit::extra::kit_extra();\n}\n";
     take(pool.run_until(lsp.analyze(uri.clone(), used.to_string())));
-    let h = take(pool.run_until(lsp.hover(uri, 0, 11))); // inside `extra`
+    let (hl, hc) = pos_of(used, "kit_extra", 1);
+    let h = take(pool.run_until(lsp.hover(uri, hl, hc)));
     let md = h["contents"]["value"].as_str().unwrap();
-    assert!(md.contains("file module"), "{md}");
-    assert!(md.contains("extra/mod.rut"), "{md}");
+    assert!(md.contains("export function kit_extra() -> i32"), "{md}");
+    assert!(md.contains("extra/index.rut"), "{md}");
 }

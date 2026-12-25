@@ -162,7 +162,7 @@ fn call_hints(w: &World, file: FileId, out: &mut Vec<InlayRow>) {
     let ast = w.file(file).doc.ast();
     for item in ast.root().items(ast) {
         match item {
-            // a bodiless signature (a `host fn` row — the embedder's
+            // a bodiless signature (a `host function` row — the embedder's
             // surface) carries no call sites
             ItemRef::Fn(h) => {
                 if let Some(b) = h.get(ast).body {

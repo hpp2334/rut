@@ -51,7 +51,7 @@ impl<'a, 'b, 'r> FnCompiler<'a, 'b, 'r> {
             return self.compile_map_lit(sty, key, val, fields, sp);
         }
         // resolve the record: a local generic instantiation, a local record,
-        // or a used one
+        // or an imported one
         let (field_list, struct_subst, cross_package) = self.record_field_list(sty, sp)?;
         // THE LITERAL BAN — an intrinsic type's layout belongs to the
         // engine; the engine mints it (type name + hidden slot 0), never
@@ -215,7 +215,7 @@ impl<'a, 'b, 'r> FnCompiler<'a, 'b, 'r> {
     /// The literal's record resolution: a local generic instantiation
     /// (fields re-resolved under the struct's substitution in the
     /// decl's own module), a foreign generic's mirror row, a local
-    /// record, or a used one — answering the field list, the struct
+    /// record, or an imported one — answering the field list, the struct
     /// substitution, and whether the head crosses a package. An
     /// unresolvable head is diagnosed here and `Err`.
     #[allow(clippy::type_complexity)] // the tuple is the lane's answer — (field list, struct substitution, crosses-package)
@@ -316,7 +316,7 @@ impl<'a, 'b, 'r> FnCompiler<'a, 'b, 'r> {
                 .collect();
             Ok((list, Vec::new(), false))
         } else {
-            // a used (non-generic) record: the layout is the copied type
+            // an imported (non-generic) record: the layout is the copied type
             // descriptor; field names compare by string (separate ASTs
             // intern separately), and cross-package field defaults are not
             // carried. The carried `FieldVis` rows are the visibility
@@ -493,7 +493,7 @@ pub(crate) fn record_lit_key_is_value(
     // generic one takes its arguments from the literal's expected
     // type, so the ordinary lane would diagnose its missing
     // arguments here
-    let own_use_data = scope.own_use_target(m, name).is_some_and(|m| {
+    let own_import_data = scope.own_import_target(m, name).is_some_and(|m| {
         scope.data_in(m, name).is_some()
             || scope.enum_in(m, name).is_some()
             || scope.iface_in(m, name).is_some()
@@ -503,7 +503,7 @@ pub(crate) fn record_lit_key_is_value(
             || scope.enum_in(m, name).is_some()
             || scope.iface_in(m, name).is_some()
             || scope.foreign_generics_of().contains_key(&name)
-            || own_use_data)
+            || own_import_data)
     {
         return false;
     }

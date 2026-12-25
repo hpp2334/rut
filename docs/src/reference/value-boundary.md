@@ -17,7 +17,7 @@ a compile error on the declaration or binding — never a call-time failure.
   `u8`–`u64`, `f32`, `f64`, `bool`), `str`, `bytes`, and `opaque` — and
   `?T` over any of those, one level deep.
 - Tuples cross field-by-field; each field must itself cross.
-- Offer fns follow the same rule in both directions: `?T` crosses iff `T`
+- Offer functions follow the same rule in both directions: `?T` crosses iff `T`
   crosses, decoded nil-flattened.
 - Everything else — structs, `[T]`, interface-typed
   values, closures — stays inside the VM. Seal polymorphic values in the
@@ -45,7 +45,7 @@ a compile error on the declaration or binding — never a call-time failure.
 | `Value` | whatever's declared | return only | positional decode for generic tooling |
 
 `T` in every row is a crossing element (a primitive, `str`, `bytes`,
-`opaque`) — the same list in both directions, for host-fn params,
+`opaque`) — the same list in both directions, for host-function params,
 answers, and `Vm::call` arguments and results. **A shape with no rut
 row does not compile**: a shape whose leaves are not crossing elements
 (a named struct, `[T]`, a nested `?`) refuses at the declaration; a
@@ -116,10 +116,10 @@ Instances are per-map/per-logger, never per-op.
 ## Calling in
 
 ```rust
-// offer fn half(x: f64) -> f64
+// offer function half(x: f64) -> f64
 let y: f64 = vm.call("half", (2.0,))?;
 
-// offer fn find(id: i64) -> (?str, err) — the two-channel shape
+// offer function find(id: i64) -> (?str, err) — the two-channel shape
 let (name, err): (Option<String>, String) = vm.call("find", (7i64,))?;
 if !err.is_empty() { /* "failed" */ }
 
@@ -138,7 +138,7 @@ let back: rut_vm::OpaqueRef = vm.call("stash", (b,))?;
 
 ## Cross-links
 
-- Declaring and binding the rows: [host fns](host-fns.md).
+- Declaring and binding the rows: [host functions](host-fns.md).
 - Wrapping host state in rut structs: [native containers API surface](native-containers.md).
 - Async bodies and the `Completer`: [the host futures bridge](host-futures.md).
 - Budgets and traps: [resource limits](resource-limits.md).

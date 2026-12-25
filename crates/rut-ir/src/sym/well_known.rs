@@ -204,7 +204,7 @@ pub(crate) const WELL_KNOWN: &[&str] = &[
     "#frame",      // FRAME
     "#ckpt",       // CKPT
     "#cell",       // CELL
-    "fn",          // FN
+    "function",    // FN
     "capture",     // CAPTURE
     "to_int",      // TO_INT
     // the crossing optionals' row names (the one-lane-table law): the

@@ -78,44 +78,41 @@ core: wiring one delegation method into the face's `src/lib.rs` is the
 whole step. Other editors have no first-party face today (see
 [`../README.md`](../README.md)).
 
-## File modules — src/mod.rut
+## Files and packages — src/index.rut
 
-A rut package is a module tree: `src/mod.rut` (under the package's
-`src/` shell) is the root module, and each `mod NAME;` it declares
-mounts `NAME/mod.rut`
-beside it — or the single-file `NAME.rut` when there is no such
-directory (both spellings is the loader's loud ambiguity, mirrored as
-a one-time hint) (`pub mod` marks the edge visible across packages).
-The extension rides the same model:
+A rut package is a file set reached from its barrel: `src/index.rut`
+(under the package's `src/` shell) is the root, and **a file joins the
+package when an import edge names it** — `NAME.rut` probes first, then
+`NAME/index.rut` (both spellings present is the loader's loud
+ambiguity, mirrored as a one-time hint); `export { .. } from "…"` is
+the re-export spelling. The extension rides the same model:
 
-- The **workspace scan** stamps every `mod.rut` under its owning
-  project's `src/` shell with its mod path (the wasm indexes it via
-  `index_mod_at`) — a nested package's own manifest keeps it out of
-  the parent's tree — then follows each stamped file's `mod` decls to
-  stamp the single-file `NAME.rut` children at their child paths.
+- The **workspace scan** stamps every `.rut` under its owning
+  project's `src/` shell with its record relative to that shell (the
+  wasm indexes it via `indexFile(uri, src, pkg?, file?)` — `file` is
+  the record, the key derives from it) — a nested package's own
+  manifest keeps it out of the parent's tree.
 - The **dep walk** (in the crate, over the injected env) mounts each
-  path dep's tree from its root module's declarations (the wasm
-  parses; the walk only reads the files the decls name, probing
-  `NAME/mod.rut` then `NAME.rut` per edge, inside the package's
-  `src/` shell), so
-  hover/completion see mod-carrying deps.
-- **Completion** walks the tree: after `pkg::` the dep's `pub mod`
-  children ride along (never a bare `mod`), deeper `::` segments walk
-  the pub edges, and — inside a package's own file — `modname::` /
-  `modname.` offers that module's members by visibility tier
-  (`pub`/`pub(pkg)`/`pub(super)`/private, the compiler's predicate).
-- **Hover** renders `pub? mod NAME;` decls (kind, mounted file, child
-  count) and resolves use-path segments to their mounted modules.
-- **The mod-name slot completes the disk**: typing `mod ` (or
-  `pub mod `) at an item position lists the module files beside the
-  current file — folders containing the module file
-  (`mod.rut`) and single-file
-  `NAME.rut` siblings, never anything else (the loader's loud
-  ambiguity, empty folders, and names the doc already declares stay
-  out). The probe hands the injected env a `file://` path — the open
-  document's own directory, verbatim — which `src/env.ts` resolves
-  through `fileURLToPath`; without a `file://` uri or an env the list
-  is simply empty.
+  path dep's file set by walking its import edges outward from the
+  barrel (the wasm parses; the walk only reads the files the edges
+  name, probing `NAME.rut` then `NAME/index.rut` per specifier,
+  inside the package's `src/` shell), so
+  hover/completion see edge-carrying deps.
+- **Completion** reads the edges: `import { ⏐` offers the target's
+  exported names (re-exports with their "re-export of …" detail and
+  namespaces included, trigger key `{`), and — inside a package's own
+  file — `modname::` / `modname.` offers that namespace's members by
+  visibility tier (`export`/`export(pkg)`/private, the compiler's
+  predicate).
+- **Specifier completion**: typing inside `from "…"` offers the
+  package's own files and directories (`@/`, `./`, `../` — a
+  `NAME.rut` and a directory holding `index.rut` both offer `NAME`,
+  offered once when both spellings exist) plus, behind a bare prefix,
+  the manifest's direct deps and `builtin`. The candidates come off
+  the world's stamped records — no disk probing, no `existsSync`.
+- **Hover** renders import edges (`imported from "…"`, `re-exported
+  from "…"`, the namespace spelling) and resolves a specifier string
+  to its target file.
 
 ## Nested projects — one folder, several rut projects
 
@@ -147,16 +144,16 @@ Diagnostics are two lanes merged, one engine
   type errors surface in the editor — `checked = true;` (bool into a
   `str` binding), a record literal missing a field, an arity mistake —
   at the same site `rut run` reports them. The document's package is
-  known from its stamps: a `mod.rut` under its owning project's
-  `src/` shell (the
-  workspace scan) or a dep file opened for editing (the dep walk).
+  known from its stamps: a file the workspace scan stamped into its
+  owning project (the barrel or any file an import named) or a dep
+  file opened for editing (the dep walk).
   Diags map back through the graph's file stamps — each squiggle
   lands in the file that owns it, and a span that names no open
   document never lights up anywhere. The merge with the parse set
   dedupes true duplicates only; a distinct site is never collapsed.
 
-No package context — a stray file under no manifest, a non-`mod.rut`
-file outside a package's `src/` shell — keeps today's parse-only
+No package context — a stray file under no manifest, a `.rut`
+outside any package's `src/` shell — keeps today's parse-only
 diagnostics. The check lane never
 makes an editor worse than the compiler-less lane it extends.
 
@@ -165,7 +162,7 @@ makes an editor worse than the compiler-less lane it extends.
 F2 runs the walk's own edit set: the same reference scan that answers
 Find All References, with the declaration included. A target renames
 iff every spelling the language gives it is a site the walk answers —
-locals, params, free fns, type declarations, module lets, fields, enum
+locals, params, free functions, type declarations, module consts, fields, enum
 members, and body methods no interface contract names. `mod` edges,
 interface signatures, contract-named methods, and anything declared in
 the prelude or a dependency are refused with a one-line reason in the
@@ -218,43 +215,44 @@ delete, and no fetch on it, by construction.
   per dep naming `rut install` (the rust-analyzer contract: the
   editor points at the tool that owns the fix), plus a `missing` row
   in the walk's answer. No silent wrong mount, no network, ever.
-- **File modules mount like the loader runs**: a dep package's root
-  module (`src/mod.rut`) mounts its `mod NAME;` tree recursively —
-  `NAME/mod.rut` beside the declaring file, inside the package's
-  `src/` shell — so `use
-  gadgets::layout::{ Column }` completes, hovers its segments
-  (`layout` shows the mounted file and child count), and jumps; a
-  `pub? mod NAME;` decl hovers its kind, mounted file, and child
-  count; and after `modname::` / `modname.` in a package's own file
-  the module's members complete by visibility tier. The wasm parses
-  every file (`index_mod_at` answers the declared children) — the
-  env only moves bytes. `**/mod.rut` watchers re-mount a moved tree.
-- **Ctrl+click walks the whole use path into the dep** — every
-  segment of `use A::B::…::Z` lands in real files: path deps in their
+- **Packages mount like the loader runs**: a dep package's file set
+  is the reachability closure of its import edges from the barrel
+  (`src/index.rut`) — each specifier probes `NAME.rut` then
+  `NAME/index.rut`, inside the package's `src/` shell — so
+  `import { Column } from "gadgets"` completes (the barrel's
+  re-exports included), hovers its origin, and jumps; an import edge
+  hovers its target file and clause; and after `modname::` /
+  `modname.` in a package's own file the namespace's members
+  complete by visibility tier. The wasm parses every file the scan
+  pushes (`indexFile(uri, src, pkg?, file?)` carries the record) —
+  the env only moves bytes. `**/index.rut` watchers re-mount a moved
+  tree.
+- **Ctrl+click walks the whole import into the dep** — the
+  specifier opens its target file, an imported name resolves through
+  the re-export chains to its declaring file: path deps in their
   on-disk sources, url deps in the store's `unpack/` tree under
   `$RUT_HOME` — indexed through the same lane path deps use, over
-  `file://` uris — no virtual `bundle:` documents. The pkg segment
-  opens the dep's root module at the top (the unpacked root
-  `mod.rut`), a
-  middle segment lands on its `pub mod` edge, the leaf on its
-  declaration — `flow` → the unpacked root,
-  `Flow` → the `pub struct Flow` line; `layout` → `pub mod layout;`,
-  `Column` → the child file's struct.
-  Own-package paths ride the same lanes keyed on the doc's place in
-  its package: `use app::…` (the package's own name) opens the root
-  module, `use helpers::…` (an own `mod` edge) opens the module's
-  file, interior segments land on their mounting edges, and the leaf
-  jumps through the intra-package walk — with `use imp::⏐` offering
-  the module's members by visibility tier. A `pub? mod NAME;` decl is
-  clickable too: ctrl+click opens the mounted child (`NAME/mod.rut`,
-  or the file-form `NAME.rut`) at its top.
+  `file://` uris — no virtual `bundle:` documents. The bare dep name
+  opens the dep's barrel at the top (the unpacked `index.rut`), a
+  namespace segment lands on its re-export row, the leaf on its
+  declaration — `flow` → the unpacked barrel,
+  `Flow` → the `export struct Flow` line; `layout` → the
+  `export * as layout from "./layout";` row, `Column` → the child
+  file's struct.
+  Own-package names ride the same lanes keyed on the doc's place in
+  its package: a namespace import opens the target file, interior
+  segments land on their namespace re-export rows, and the leaf
+  jumps through the re-export chain — with `import { ⏐ } from`
+  offering the target's exported names by visibility tier. A
+  specifier string is clickable too: ctrl+click opens the target
+  file (`NAME/index.rut`, or the file-form `NAME.rut`) at its top.
 - **No project-local scratch**: the walk never writes beside your
   project (the old `.rut/deps/` extraction trees are gone; the
   editor-side `.rut/` writer no longer exists). What `rut run` may
   leave under `.rut/unpacked/` is the CLI's own scratch — keep `.rut/`
   in your project's `.gitignore`.
 - The manifest and its dep tables re-walk on change
-  (`**/rut.jsonc` and `**/mod.rut` watchers, debounced by the core's
+  (`**/rut.jsonc` and `**/index.rut` watchers, debounced by the core's
   own clock), a workspace-folder change restarts the whole index, and
   the `rut.reindexDeps` palette command reloads the deps on demand —
   the extension's whole dep lane is watchers + `reloadDeps()`. When
@@ -266,29 +264,29 @@ delete, and no fetch on it, by construction.
   walk (`crates/rut-lsp/src/load/dep_walk.rs`) is the core's; the
   extension injects the read-only capability and surfaces the hints,
   nothing more.
-- Auto-import completions offer foreign public names with the
-  `use mod::Name;` insert (`additionalTextEdits`) and sort after the
+- Auto-import completions offer foreign exported names with the
+  `import { Name } from "@/…";` insert (`additionalTextEdits`) and sort after the
   locals (`sortText`) — accepting an item never ungates members, the
   engine's law; the extension only maps the edits through. The tier
   is gated to the open document's DIRECT deps: the walk stamps the
   root manifest's rows into the core when it parses them, and a
   transitive-only dep never offers — the compiler's
-  closure check refuses `use` of a mounted-but-undeclared package,
+  closure check refuses an import of a mounted-but-undeclared package,
   so completing one would write a D5 error. The core prelude rides
   every chain as the ambient dep lane (std's other pkgs mount as
   ordinary manifest deps). The bare list itself stays
   honest: the document's own decls, the ambient primitive rows, and
-  the names the document already `use`s — everything else
+  the names the document already imports — everything else
   lives on this tier only. Annotation positions (`let x: ⏐`,
   `id: u⏐`, `-> T⏐`) get the type tier — primitives +
   document/imported types + the auto-import tier's TYPE rows (a
-  foreign pub type matching the prefix, with the same
-  `use mod::Name;` insert) — no keywords, fns, or locals. The same
+  foreign exported type matching the prefix, with the same
+  `import { Name } from "@/…";` insert) — no keywords, functions, or locals. The same
   offer answers a Quick Fix: the unresolved name under the caret
-  offers the use line that binds it as a `quickfix` code action
+  offers the import edge that binds it as a `quickfix` code action
   (`codeActions`) — one action per exact-label row, the edit keyed at
   the asking document, the same direct-dep gate the completions ride.
-  `{` is a trigger key for the brace form of a use (`use flow::{ ⏐`).
+  `{` is a trigger key for the clause (`import { ⏐ } from "flow"`).
 - `rut.jsonc` is schema-validated (`schemas/rut.manifest.schema.json`,
   contributed via `jsonValidation`): every field's `description` is the
   hover in the jsonc editor.
@@ -357,7 +355,7 @@ npm run test:e2e       # through-wasm e2e gate: the SHIPPED bin/rut-lsp.wasm
                        # (verbatim signature, active slot, mismatch -> no
                        # help), the dep clicks — a url dep's
                        # store-mounted leaf + pkg head, a path dep's
-                       # `pub mod` middle segment + child-file leaf — and
+                       # namespace middle segment + child-file leaf — and
                        # the check lane: a stamped doc's package compiles
                        # with its dep closure and the checker's type
                        # errors publish (assignment mismatch + missing
