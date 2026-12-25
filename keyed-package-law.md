@@ -745,10 +745,11 @@ typecheck half (the walk, emission removed) ──▶ typed IR ──▶ lowerin
 | `Typeid` | the type | D7 `ConstValue::Type` |
 | `Let`, `Return`, `Break`, `Continue`, `Expr` | the binding and its type; the value | D1, D13 |
 | `While`, `ForOf`, `ForC` | the parts; the loop binding | D15 the loop family, D13 |
-| `Self`, `Error` | — | the self binding; never lowered; never lowered |
+| `Self` | — | the receiver binding (`self`) |
+| `Error` | — | never lowered |
 | `Assert` | the operand and its type | the nil-checking field read / `NilDeref` trap (one `GetF`, not "never lowered" — see §Measured M1's Assert row; today `pkg/body/expr.rs:171-182` lowers `postfix e!` that way) |
 
-`Self` and `Error` are the two never-lowered forms. `Assert` was wrongly
+`Error` is the only never-lowered form; `Self` lowers to the receiver binding. `Assert` was wrongly
 listed with them in the old draft; `postfix e!` is legal source and lowers to
 a nil check (`pkg/body/expr.rs:171-182`: one deref read on the operand's
 optional row, trapping `NilDeref` on nil). It has its own inventory row.
@@ -2145,7 +2146,6 @@ pub(crate) enum BodyKey {
     HostFamily { of: NodeKey, type_args: Vec<TypeKey>, family: HostFamily },
     EngineNative(NativeId),
 }
-#[derive(Clone, PartialEq, Eq, Hash, Debug)]
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub(crate) enum HostFamily { HostAsync(HostAsyncPart), EngineYield(EngineYieldPart) }
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
@@ -2264,7 +2264,11 @@ pub(crate) enum DeclSpec {
     Alias { target: AliasTarget },
 }
 pub(crate) struct FieldRow { pub name: Name, pub vis: FieldVis, pub is_const: bool, pub ty: TypeKey,
-                             pub default: Option<Box<TypedIr>> } // owner-typed initializer IR; substituted
+                             pub default: Option<Box<FieldDefaultIr>> }
+pub(crate) struct FieldDefaultIr { pub owner: NodeKey, pub field: Name, pub ir: TypedIr }
+// `field_defaults::typecheck(ctx)` runs after `declare::all` and before `templates::typecheck`;
+// it records one FieldDefaultIr per omitted-field default; the template closure scans them and
+// lowering a nested default uses ir.pkg/owner for visibility and diagnostics.
 #[derive(Clone, PartialEq, Eq, Hash, Debug)]
 pub(crate) enum ConstValue { Int(i64), Float(u64), Bool(bool), Str(Box<str>), Type(TypeKey) } // Float = f64 bits; TypeKey canonical by construction
 
@@ -2422,7 +2426,7 @@ pub(crate) fn compile<'g>(pkg: &Pkg, inputs: CompileInputs<'g>, names: &mut Inte
 fn run(names: &mut Interner, inputs: &CompileInputs<'_>, scope: &mut PkgScope<'_>,
        types: &mut Types, build: &mut Build<'_>) -> TcResult<RunOut>;
 // stages in this order (phase 6): host::lay -> bind::deps -> bind::must_bind -> declare::all ->
-// templates::typecheck (records all own/exported template closure) -> bodies::run(published) ->
+// field_defaults::typecheck -> templates::typecheck (records all own/exported template closure) -> bodies::run(published) ->
 // mono::drain -> mono::build_vtables(1) -> mono::disposal_impls -> build.record_offers ->
 // exports::mint_rows -> bodies::run(private) -> mono::build_vtables(2) -> closed_unions (enqueues,
 // then mono::drain/lower) -> data::snapshot; stop_on_diags after each fallible stage.
@@ -2447,6 +2451,7 @@ impl Build<'_> {
     pub(crate) fn ensure_template(&mut self, key: NodeKey) -> TcResult<&Template>;
     pub(crate) fn specializations(&self) -> Vec<Specialization>;
     pub(crate) fn templates(&self) -> Vec<Template>; // Build owns the template table; RunOut/SnapshotInputs carry its drained copy
+    pub(crate) fn field_defaults(&self) -> Vec<FieldDefaultIr>;
 }
 
 // crates/rut-compiler/src/graph/inputs.rs — what the graph hands a package compile
@@ -2701,7 +2706,7 @@ gains a second output. `TypeExpr = TypeKey` from Phase 1.
    `params: Vec<ParamBinding>`, `ret`, `nodes`, `body`, `spans`, `pos`;
    `Node { kind, ty }`; `Kind` has exactly one variant per inventory row
    (including `Assert`, whose lowering emits the nil-checking read, and
-   `Self`/`Error` as the only never-lowered pair); `TypeExpr = TypeKey`;
+   `Self` lowers to the receiver binding; `Error` is the only never-lowered form); `TypeExpr = TypeKey`;
    `TypedIr::substitute(&self, params: &[GenericParamKey], type_args:
    &[TypeKey])` replaces exact `TypeKey::GenericParam(GenericParamKey)`
    leaves and nothing else. `Kind::Call`/`Method` carries a `CallTarget`
