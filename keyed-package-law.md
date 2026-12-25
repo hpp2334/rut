@@ -1,14 +1,13 @@
 # The keyed-package law — a package compiles alone into keyed data (local ids over keys), generics cross as typed IR, and the Linker alone mints program ids
 
-A proposal, rebased onto `main` at `2e2a7317` — the commit that landed the
-file-is-the-module law. Every line number was read at `0ab879b3`, the commit
-before the landing: directly, or through seven read-only survey passes whose
-load-bearing citations are folded into §Ground truth and §Measured facts. The
-landing renamed the import vocabulary (`use` → `import`, `graph/uses.rs` →
-`graph/imports.rs`, `PackageTable::resolve_use` → `resolve_dep`) and moved
-lines under `graph/`, `session/`, `mods/` and `pkg/`, so **Phase 0 re-reads
-every citation on `2e2a7317`** — it is unblocked and still the first act.
-Names of the import vocabulary are spelled as landed. Nothing was committed for this plan beyond this file.
+A proposal on `main` at `2e2a7317` — the commit that landed the
+file-is-the-module law. Every citation in this plan is on that tree: the
+facts were first read at `0ab879b3`, the commit before the landing, through
+seven read-only survey passes, and every `path:line` and count was re-read
+on the landed tree after the rebase. The landing renamed the import
+vocabulary (`use` → `import`, `graph/uses.rs` → `graph/imports.rs`,
+`PackageTable::resolve_use` → `resolve_dep`); the plan spells it as landed.
+Nothing was committed for this plan beyond this file.
 
 **Locked decisions** (the author's, answered this session):
 
@@ -31,18 +30,18 @@ plan file is deleted (see "The closing act" at the end of the last phase).
 is a re-entrant walk over state the package does not own:
 
 - it borrows the walk's ONE type table and ONE code sink
-  (`pkg/pipeline.rs:49-59` — `types: &mut Types, program: &mut ProgramBuild`,
+  (`pkg/pipeline.rs:49-63` — `types: &mut Types, program: &mut ProgramBuild`,
   and `Build::over(pkg, program)`), so every id it mints is a **program**
   id at the moment of its mint;
 - when one of its bodies meets a dependency's generic, it **suspends
   itself**, takes the dependency's compiled node out of the graph — the
   node that parks the dependency's whole live name world — and compiles the
   dependency's body in between its own halves
-  (`graph/emit.rs:129-142`, `:260-390`);
+  (`graph/emit.rs:141-154`, `:272-402`);
 - so two compiles are alive at once, which is why the interner is a
   parameter of every door that interns (`pkg/state/mod.rs:214-220`), why
   `Build::lend_program` re-lends the sink (`pkg/build.rs:82-83`), why a
-  `PkgScope` is parked on a graph node (`graph/program.rs:39-43`), and why
+  `PkgScope` is parked on a graph node (`graph/program.rs:42-46`), and why
   nothing a package produces can be written down: its rows, its code and
   its export rows all carry positions in tables that exist only while the
   walk runs.
@@ -84,7 +83,7 @@ local ids over keys — and the Linker alone mints program ids.*
 ### 1. The walk owns one table and one sink
 
 ```rust
-// graph/walk.rs:60-68
+// graph/walk.rs:59-67
 let GraphWalk { graph, diags } = walk;
 let mut emitter = Emitter::new(graph, diags, table);
 // the ONE table and the ONE sink — created once by the walk,
@@ -96,14 +95,15 @@ emitter.compile_all(root, names, &mut types, &mut program);
 emitter.finish(root, types, program)
 ```
 
-`Types::new()` and `ProgramBuild::new()` have exactly one production call
-site each — these two lines. `pipeline::compile` takes all three handles:
+`Types::new()` and `ProgramBuild::new()` have one production call site
+each in this snippet — and `ProgramBuild::new()` has a second, the generic
+check's private sink (`Build::scratch_program`, `pkg/build.rs:91-95`). `pipeline::compile` takes all three handles:
 
 ```rust
-// pkg/pipeline.rs:49-59
+// pkg/pipeline.rs:49-63
 pub(crate) fn compile<'a>(pkg: &'a Pkg, names: &mut Interner, inputs: CompileInputs,
     emit: &mut Emitter<'a>, types: &mut Types, program: &mut ProgramBuild) -> ProgramOutput<'a> {
-    let mut pkg_scope = PkgScope::new(pkg, uses);
+    let mut pkg_scope = PkgScope::new(pkg, imports);
     let mut build = Build::over(pkg, program);
 ```
 
@@ -115,7 +115,7 @@ pub(crate) fn compile<'a>(pkg: &'a Pkg, names: &mut Interner, inputs: CompileInp
 ### 2. The ask: a consumer re-enters its dependency
 
 ```rust
-// graph/emit.rs:136-141
+// graph/emit.rs:148-153
 let Some((idx, mut node)) = self.graph.take_compiled(&inst.owner) else { return Err(()) };
 let result = self.compile_body(names, types, build, inst, &mut node);
 self.graph.put_compiled(idx, node);
@@ -124,21 +124,21 @@ result
 
 `compile_body_inner` then builds the emission's own handle over the
 **consumer's** sink (`Build::over(node.pkg, build.lend_program())`,
-`graph/emit.rs:273`), runs the dependency's body in the dependency's parked
-scope (`bodies::run(scope, names, self, types, &mut eb, roots)`, `:371`),
-and appends the diagnostics to the **Emitter's** list (`:372-376`).
+`graph/emit.rs:285`), runs the dependency's body in the dependency's parked
+scope (`bodies::run(scope, names, self, types, &mut eb, roots)`, `:383`),
+and appends the diagnostics to the **Emitter's** list (`:384-388`).
 
 The sites that ask:
 
 | ask | sites |
 |---|---|
 | a body | `pkg/body/call/foreign_generic.rs:205`, `call/foreign_struct.rs:373`, `call/trait_static.rs:452-453` and `:504`, `pkg/body/member.rs:78-81` (which turns `Err` into `u32::MAX` and records nothing), `pkg/mono.rs:259` |
-| a type row | `pkg/resolve/inst.rs:216`, `pkg/resolve/ty.rs:217`, through `TyEmitter::ask_ty` (`pkg/state/mod.rs:151-161`) |
+| a type row | `pkg/resolve/inst.rs:216`, `:264`, `pkg/resolve/ty.rs:217`, through `TyEmitter::ask_ty` (`pkg/state/mod.rs:151-161`) |
 
 `Emitter` is threaded as `emit: &mut Emitter` through every stage — the
-survey counts 11 `use crate::graph::Emitter;` lines under `pkg/`, ~50
-`emit:` parameters outside `pkg/body/`, ~45 inside it, and 22 `dyn TyEmitter`
-parameters. `FnCompiler`'s third field is `emit` (pinned:
+survey counts 10 `use crate::graph::Emitter;` lines under `pkg/`, 26
+`emit:` parameters outside `pkg/body/`, 24 inside it, and 28 `dyn TyEmitter`
+parameters. `FnCompiler`'s sixth field is `emit` (pinned:
 `capsule_gate.rs:303-316`).
 
 ### 3. Keys already exist — as AST handles over program ids
@@ -158,8 +158,9 @@ program `TypeId`s, which is what cannot leave the walk.
 
 ### 4. What a package publishes today
 
-`ModuleExports` (`crates/rut-ir/src/program/exports.rs:222-240`, *survey*)
-has six vectors, and every row carries **program** ids: `ExportedFn { fid:
+`ModuleExports` (`crates/rut-ir/src/program/exports.rs:223-245`, *survey*)
+has seven vectors, and every row but the landed `ExportedNamespace`
+carries **program** ids: `ExportedFn { fid:
 u32, params: Vec<TypeId>, ret: TypeId, .. }`, `ExportedType { ty: TypeId,
 impls: Vec<TypeId>, .. }`, `ExportedIface { iface_id: u32, args }`,
 `ExportedMethod { fid, params, ret }`. **No code outside `rut-compiler` and
@@ -172,7 +173,7 @@ impls: Vec<TypeId>, .. }`, `ExportedIface { iface_id: u32, args }`,
 | `TypeId` | 13 `Op` carriers (`Op::map_type_ids`, `program/walk.rs:121-195`), type rows, descriptors, async rows, `ConstVal::TypeId`, `FuncCode.{params,ret,regs}` | yes |
 | fid | `Op::Call.func`, `Op::MakeClosure.func`, `vtables[*][*]`, `disposal_impls[*]`, `offers.1` | **no** |
 | const index | `Op::Const.k` | **no** |
-| iface id | `TyKind::IfaceObj.iface_id` (`types/kind.rs:92-98`), `type_impls.1`, `iface_slots.0` | **no** |
+| iface id | `TyKind::IfaceObj.iface_id` (`types/kind.rs:90-96`), `type_impls.1`, `iface_slots.0` | **no** |
 | slot | `Op::CallI.slot` (`ops/op.rs:289-298`), `yield_slot` | **no** |
 
 (*survey*; `program/walk.rs:277-347` visits `TypeId`s only — no
@@ -195,11 +196,11 @@ gets a stub rather than a lowering (`pkg/mono.rs:104-111`). That code is
 not a usable template: its op choices were made for the placeholder's
 representation.
 
-How many op choices read a type (at `0ab879b3`, under `pkg/`):
+How many op choices read a type (on `2e2a7317`, under `pkg/`):
 `repr_of(` 34, `is_ref(` 15, `arith(` 14, `cmpop(` 8, `bitop(` 5,
 `elem_of(` 5, `wrap_arith(` 2, `law_of(` 2, `eq_law_of(` 2; `TyKind::`
-appears 148 times under `pkg/body` (IfaceObj 26, Struct 19, Prim 18,
-AsyncFrame 16, Opt 14, Enum 12, Array 10, Map 8, Fn 8). Not every one is an
+appears on 150 lines under `pkg/body` (IfaceObj 26, Struct 23, Prim 20,
+AsyncFrame 16, Opt 14, Enum 14, Array 11, Map 8, Fn 8). Not every one is an
 emission site; §Measured M1 separates them into the twenty decisions a
 lowering pass makes.
 
@@ -266,7 +267,7 @@ pub(crate) enum TypeKey {
 pub(crate) struct IfaceKey { pub decl: DeclKey, pub args: Vec<TypeKey> }
 pub(crate) enum BodyKey {
     Decl { decl: DeclKey, args: Vec<TypeKey> },   // a fn, a method, a lambda; `args` is empty unless it is a generic instantiation
-    Start(DeclKey),                          // an exported async fn's start wrapper
+    Start(DeclKey),                          // an exported async function's start wrapper
     Host(Box<str>),                          // a host thunk, by registration string
 }
 ```
@@ -446,7 +447,7 @@ the words apart:
 | word | what it is | where it lives |
 |---|---|---|
 | **generic** | a declaration with type parameters — `first<T>`, `struct Pair<A, B>`, a generic method | the source; `decls`, under a `DeclKey`, with its parameters and bounds |
-| **type template** | a generic struct's fields laid over its parameters — field types as key expressions with `GenericParam` leaves (today's "template row", `pkg/declare/collect.rs:645`) | `DeclEntry::Struct { fields }` |
+| **type template** | a generic struct's fields laid over its parameters — field types as key expressions with `GenericParam` leaves (today's "template row", `pkg/declare/collect.rs:629`) | `DeclEntry::Struct { fields }` |
 | **template** | the body of an exported generic function or method, typechecked once | `Template { decl, params, ir }`, in `templates` |
 | **instantiation** | a concrete type or body made from a template | a type by `place`; a body by substitution and lowering, listed in `instantiations` |
 | **to specialize** | to make a body from a template: substitute the parameters, then lower | the consumer's compile |
@@ -953,10 +954,10 @@ The VM boots this exactly as it boots a program today.
 |---|---|---|
 | C1 | the landed law, untouched | ``cyclic import: `{file}` is already being resolved`` (G7, `mods/edges.rs:392`) |
 | C2 | `PkgGraph::of_manifests`, an unresolvable row | `` `{consumer}` declares dependency `{name}` — nothing loaded answers it ``; the existing `ResolveError` rows for an ambiguous name (`session/error.rs:49-115`) |
-| C3 | `PkgGraph::of_manifests`, a package cycle | ``cyclic import: `{dep}` is already being compiled`` (today's text, `graph/program.rs:244-250`; now unpositioned) |
+| C3 | `PkgGraph::of_manifests`, a package cycle | ``cyclic import: `{dep}` is already being compiled`` (today's text, `graph/program.rs:234-242`; now unpositioned) |
 | L1 | the Linker, a `Foreign` entry no package has compiled | ``nothing defines `{owner}`'s `{decl}` — its body compiled nowhere`` |
-| L2 | the Linker, a declared pair with an unfilled slot | today's text, unchanged (`graph/emit.rs:623-628`) |
-| L3 | the Linker, an unsettled reference | today's `{site} carries type id {id}, which names no row` (`graph/emit.rs:641-645`), generalized to every reference kind |
+| L2 | the Linker, a declared pair with an unfilled slot | today's text, unchanged (`graph/emit.rs:659-664`) |
+| L3 | the Linker, an unsettled reference | today's `{site} carries type id {id}, which names no row` (`graph/emit.rs:677-681`), generalized to every reference kind |
 
 Unchanged: every diagnostic a package's own compile records. A broken
 exported generic body is refused **by its owner** when the template is
@@ -984,7 +985,8 @@ owner's span — exactly where it is recorded today.
 6. `crates/rut-driver/tests/templates.rs` passes:
    `a_specialized_body_equals_the_directly_compiled_one` (the frozen
    digests over every generic fixture), `a_broken_exported_generic_is_refused_by_its_owner_with_no_consumer`,
-   `a_lambda_inside_a_generic_specializes_per_enclosing_substitution`.
+   `a_lambda_inside_a_generic_specializes_per_enclosing_substitution`,
+   `an_async_block_inside_a_generic_body_specializes_with_the_enclosing_substitution`.
 7. The module graph law is untouched: `crates/rut-driver/tests/specifiers.rs`
    passes as landed.
 8. Every digest in `crates/rut-driver/tests/compile_bytes.rs` is unchanged
@@ -1051,7 +1053,7 @@ between files is refused by the landed law (G7); this plan leaves it as it
 landed. The graph is verified, not ordered.
 
 **K12 — The PkgGraph is the manifests'.** Every `deps` row (and the root's
-`dev-deps`) is an edge. Compilation is no longer use-driven.
+`dev-deps`) is an edge. Compilation is no longer import-driven.
 
 **K13 — The proof covers every reference.** `unsettled_ref` visits fid,
 slot, interface id and const index beside `TypeId`; the Linker runs it and
@@ -1104,35 +1106,35 @@ second body.
 |---|---|
 | graph | `Emitter` and all of `graph/emit.rs`, `Instantiation`, `CompiledPkg.scope` (the parked name world), `take_compiled`/`put_compiled`/`put_node` |
 | capability | `TyEmitter`, `ask_ty`, every `emit: &mut Emitter` parameter, `FnCompiler.emit` |
-| emission in the walk | every `Op::` construction and every `emit(` under `pkg/body/**` (286 sites in 41 files); they move to `pkg/lower/` |
+| emission in the walk | every `Op::` construction and every `emit(` under `pkg/body/**` (289 sites in 41 files); they move to `pkg/lower/` |
 | placeholder stubs | `reserve_scratch`, `mint_member_stub`, `defer_value`'s `ConstRaw { 0 }`, `scratch_program`, `copy_host_sigs_from`, `Build::scratch`, `Types::rollback` and the check's use of `TypesMark` |
 | sink | `ProgramBuild` (`pkg/sink.rs`); `Build::{lend_program}`; `Build` owns the package's code outright |
 | keys | `InPkg<T>`, `InstKey` (→ `BodyKey`), the `InPkg<AnyHandle>`-keyed maps on `Types` |
-| exports | `ModuleExports`, `ExportedFn`, `ExportedConst`, `ExportedType`, `ExportedIface`, `ExportedInherent`, `ExportedMethod`, `ExportedGenericFn`; `pkg/exports.rs`'s `snapshot` position; `ProgramOutput.exports` |
-| type asks | `Emitter::instantiate` and the two `ask_ty` sites; the carried-row placement in `pkg/bind.rs` |
+| exports | `ModuleExports`, `ExportedFn`, `ExportedConst`, `ExportedType`, `ExportedIface`, `ExportedInherent`, `ExportedMethod`, `ExportedNamespace`, `ExportedGenericFn`; `pkg/exports.rs`'s `snapshot` position; `ProgramOutput.exports` |
+| type asks | `Emitter::instantiate` and the three `ask_ty` sites; the carried-row placement in `pkg/bind.rs` |
 | graph | the import-site/site-less collection split in `ProgramGraph::collect` |
-| origins | `Inst.iface_origins`; the call site's origin minting (`pkg/body/call/free.rs:249-270`, `call/inline.rs:325-331`, `call/path.rs:311`); the per-parameter origin binding at a body's start (`pkg/body/compile.rs:338-341`); the call-site-shaped skip in `roots::private` (`pkg/roots.rs:173-186`); the inliner's refusal of interface-typed callees (`pkg/body/call/inline.rs:434-443`). Origin counting on LOCAL bindings stays (`pkg/body/fn_scope.rs:29-34`) |
+| origins | `Inst.iface_origins`; the call site's origin minting (`pkg/body/call/free.rs:249-270`, `call/inline.rs:325-331`, `call/free.rs:394-418`); the per-parameter origin binding at a body's start (`pkg/body/compile.rs:338-341`); the call-site-shaped skip in `roots::private` (`pkg/roots.rs:173-186`); the inliner's refusal of interface-typed callees (`pkg/body/call/inline.rs:434-443`). Origin counting on LOCAL bindings stays (`pkg/body/fn_scope.rs:29-34`) |
 | proofs | `unsettled_id` (→ `unsettled_ref`) |
 | tests | `emit_instantiation.rs`'s "beside its owner" order pins; `modules.rs:226`; the nine `compile_bytes` digests (re-pinned from Phase 5 on, each with its declared delta) |
 
 ## Ground truth
 
-Read at `0ab879b3` unless marked. *(survey)* marks a read-only pass's
-citation, re-read by Phase 0.
+Cited on `2e2a7317`, the base. *(survey)* marks a citation first read by a
+read-only survey pass; every one was re-read on the landed tree.
 
-1. **The walk mints one table and one sink.** `graph/walk.rs:35-69`;
-   `Types::new()` and `ProgramBuild::new()` at `:65-66` are the only
+1. **The walk mints one table and one sink.** `graph/walk.rs:34-68`;
+   `Types::new()` and `ProgramBuild::new()` at `:64-65` are the only
    production sites (*survey*).
-2. **A compile borrows them.** `pkg/pipeline.rs:49-59`; `Build.program:
+2. **A compile borrows them.** `pkg/pipeline.rs:49-63`; `Build.program:
    &'r mut ProgramBuild` at `pkg/build.rs:51`; `lend_program` `:82-83`.
-3. **The ask.** `graph/emit.rs:72-122` (`instantiate`), `:129-142` (`emit`),
-   `:162-255` (`compile_body`), `:260-390` (`compile_body_inner`); the
+3. **The ask.** `graph/emit.rs:72-134` (`instantiate`), `:141-154` (`emit`),
+   `:174-267` (`compile_body`), `:272-402` (`compile_body_inner`); the
    body-ask sites `foreign_generic.rs:205`, `foreign_struct.rs:373`,
    `trait_static.rs:452-453` and `:504`, `member.rs:78-81`, `mono.rs:259`;
-   the type-ask sites `resolve/inst.rs:216`, `resolve/ty.rs:217`
+   the type-ask sites `resolve/inst.rs:216`, `:264`, `resolve/ty.rs:217`
    (*survey* for the site list).
 4. **The parked name world.** `CompiledPkg { pkg, scope, exports }`
-   `graph/program.rs:39-43`; `take_compiled` `:148-160`.
+   `graph/program.rs:42-46`; `take_compiled` `:159-171`.
 5. **Why the interner is a parameter.** `pkg/state/mod.rs:214-220`: "two
    compiles intern at once during a nested emission".
 6. **Keys today.** `filed.rs:52-58`; `pkg/state/mono.rs:63-67`;
@@ -1141,14 +1143,14 @@ citation, re-read by Phase 0.
    (*survey*); no reader outside `rut-compiler`/`rut-ir` (*survey*).
 8. **Id carriers.** `Op::map_type_ids` `program/walk.rs:121-195` (13
    carriers); `Call.func`, `MakeClosure.func`; `CallI.slot` `ops/op.rs:289-298`;
-   `Const.k`; `TyKind::IfaceObj.iface_id` `types/kind.rs:92-98`; the walk
+   `Const.k`; `TyKind::IfaceObj.iface_id` `types/kind.rs:90-96`; the walk
    visits `TypeId`s only, `program/walk.rs:277-347` (*survey*).
 9. **Boot rows are fixed.** `types/table.rs:7`, `types/boot.rs:51-58`,
    `pkg/state/mod.rs:223` (*survey*).
 10. **`intern` is a scan keyed on `(name.id, inst, kind)`; `push` never
     dedups.** `types/table.rs:103-119` (*survey*).
-11. **`finish`.** `graph/emit.rs:536-658` (declared-fill check `:593-636`,
-    `unsettled_id` `:641`, `p.finish()` `:653`); `Program::finish`
+11. **`finish`.** `graph/emit.rs:572-694` (declared-fill check `:629-672`,
+    `unsettled_id` `:677`, `p.finish()` `:689`); `Program::finish`
     `program/finish.rs:18-64`; `unsettled_id` `program/walk.rs:354-362`
     (*survey* for rut-ir lines).
 12. **Spans carry a package-local module index.** `program/code.rs:49-51`
@@ -1159,9 +1161,11 @@ citation, re-read by Phase 0.
 14. **The body compiler is fused.** `pkg/body/mod.rs:1-6`.
 15. **Type-driven op selection.** the counts in §Current situation 6;
     `Types::mentions` `pkg/state/types.rs:289`.
-16. **Collection today.** `graph/program.rs:180-305`: sites, then the
-    site-less declared trees, then the prelude; a package cycle is
-    `:244-250` and `:286-293`.
+16. **Collection today.** `graph/program.rs:93-117` (`ProgramGraph::collect`),
+    `:191-336` (`Collector::collect_pkg`): import sites (`:211-286`), then
+    the prelude (`:288-306`), then the dependencies named by re-export rows
+    (`:308-329`); a package cycle is `:234-242` and `:294-302`. A declared
+    dependency that nothing imports or re-exports is no longer a node.
 17. **The landed vocabulary** (cited on `2e2a7317`, the base).
     `ModuleSource { text, file }` (`mods/mod.rs:42`), `key_of` (`:142`),
     `resolve` (`:160`), `row_of_key` (`module_tree.rs:195`), rows sorted by
@@ -1171,7 +1175,7 @@ citation, re-read by Phase 0.
     at `:392`, pinned at `crates/rut-driver/tests/specifiers.rs:429-480`.
 18. **The book today.** `docs/src/reference/compiler.md:124-149`
     ("instantiation is emitted beside its owner");
-    `compilation-model.md:41-45` ("Compilation is use-driven") and `:59-74`.
+    `compilation-model.md:41-45` ("Compilation is import-driven") and `:59-74`.
 19. **Why the old link died.** `an-id-is-final-at-its-mint.md`: the units
     `:41-44`; 12 bits of scope `:278-279`; scope numbers are per-walk
     reach-order ordinals `:121-122`; rows carried and re-spelled at every
@@ -1184,21 +1188,21 @@ citation, re-read by Phase 0.
     (`CAPSULES[17]`), `:303-316` (`FN_COMPILER_FIELDS[12]`, including
     `emit`); `pkg_pipeline_gate.rs:288,302,400` (the `graph/emit.rs`
     exceptions); `stage_tree_gate.rs:40-53` (`PKG_FILES[11]`,
-    `PKG_DIRS[5]`), `:330-369` (`RETIRED_SPELLINGS[38]`);
-    `public_face.rs:16-50` (33 names), `:84-114` (internal files);
+    `PKG_DIRS[5]`), `:332-409` (`RETIRED_SPELLINGS[73]`);
+    `public_face.rs:16-50` (33 names), `:84-113` (internal files);
     `word_gate.rs:27-49` (`RETIRED[21]`, including `linker` and `link::`);
     `body_home_gate.rs:31-260` (`INVENTORY[57]`) (*survey*).
-21. **Pins that move.** `compile_bytes.rs:346-411` (nine digests);
+21. **Pins that move.** `compile_bytes.rs:347-412` (nine digests);
     `emit_instantiation.rs:183,212,262,380,428`;
     `final_id_falsifiers.rs:125,177,222`; `modules.rs:226`
     (*survey*).
-22. **`GraphOutput` is spelled by field literal in 60 test files**
-    (57 in `rut-driver`, 3 in `rut-compiler`) — its fields do not change
+22. **`GraphOutput` is spelled by field literal in 62 test files**
+    (59 in `rut-driver`, 3 in `rut-compiler`) — its fields do not change
     (*survey*).
 23. **rut-lsp reads `.graph.diags` and the module laws, never
-    `.program`** (`feature/check.rs:262-274`) (*survey*).
+    `.program`** (`feature/check.rs:256-268`) (*survey*).
 24. **A stage's `Err` with no diagnostic is silent.**
-    `pkg/pipeline.rs:66-69` turns it into empty exports; with
+    `pkg/pipeline.rs:81-84` turns it into empty exports; with
     `pkg/body/member.rs:78-81` this is the shape behind an observation made
     this session (a dependency's exported generic with a broken body let a
     program link with no diagnostics and no offer). K6 closes it: the
@@ -1361,34 +1365,21 @@ unchanged; it is the judge of Phases 1–4, and it is what makes the split
 safe to land in four steps. Phase 5's judge is
 stated there: the results do not move.
 
-### Phase 0 — Re-cite on the real base (no code moves)
+### Phase 0 — Re-check the base (no code moves)
 
-**Precondition — met.** The file-is-the-module law is on `main` as
-`2e2a7317`. Nothing in this phase touches `crates/`.
+**Done once, after the rebase onto `2e2a7317`.** Every citation in this plan
+was re-read on the landed tree, every count re-run, and the items M1 and M4
+marked unverified were settled by reading (§Measured facts). The re-read also
+corrected five citations that had been wrong before the landing.
 
-1. Re-read every `path:line` in §Ground truth and §Measured facts on the
-   real base. **Checked already, at the rebase:** the landing moved the
-   graph — `graph/emit.rs` now has `instantiate` at `:72`, `emit` at `:141`,
-   `compile_body` at `:174`, `compile_body_inner` at `:272`, `compile_all`
-   at `:491`, `finish` at `:572`; `graph/walk.rs` has `gate` at `:73`,
-   `resolve_imports` at `:166`, `label_diags` at `:717`; `mods/collect.rs`
-   (`check_modules`) is gone. Everything under `pkg/body/`, `pkg/state/`,
-   `pkg/resolve/` and `pkg/declare/` is expected to have moved little —
-   confirm, do not assume.
-2. Re-run the counts behind M1 (`is_ref(`, `repr_of(`, `elem_of(`, the
-   `arith`/`cmpop`/`bitop`/`wrap_arith` families, `TyKind::` under
-   `pkg/body`) and confirm the 128 rows; re-read the sites the landing
-   renamed (`use` → `import`).
-3. Re-run the M14 inventory: a form the landing added to `ExprRef` or
-   `StmtRef` joins the inventory table before Phase 1.
-4. Settle the three items M1 marks unverified, by reading: whether an
-   exported generic `async fn` reaches `roots::templates`
-   (`pkg/roots.rs:222-233`); what an `async { }` block inside a generic
-   body does today (`asyncfn/weave.rs:497`); whether a type argument may be
-   `?T`, `nil` or an interface object.
+Before Phase 1 starts, repeat only what time has moved:
 
-**Exit.** The citations are corrected in place; the inventory table is
-complete.
+1. If `main` has advanced past `2e2a7317`, re-cite what the new commits
+   touched under `crates/`; leave the rest.
+2. Confirm the inventory is still the 25 `ExprRef` and 11 `StmtRef` forms
+   (§Measured M14); a new form joins the inventory table before Phase 1.
+
+**Exit.** The tree is clean and the citations name the tree in hand.
 
 ### Phase 1 — Record: the typed IR shadows the walk (the bytes do not move)
 
@@ -1398,7 +1389,7 @@ gains a second output.
 **Task A — the vocabulary.** Scope: `crates/rut-compiler/src/typed/**`
 (new), `src/lib.rs` (one `mod typed;`),
 `crates/rut-compiler/tests/typed_vocab.rs` (new), and the gate lists that
-enumerate files (`stage_tree_gate.rs`, `public_face.rs:84-114`).
+enumerate files (`stage_tree_gate.rs`, `public_face.rs:84-113`).
 
 1. `typed/ir.rs` per §Contracts. `TypeExpr` is an alias in this file:
    `pub(crate) type TypeExpr = TypeId;` now — the table is still the
@@ -1506,7 +1497,8 @@ every body is compiled both ways.
    `FN_COMPILER_FIELDS` are re-pinned at each step.
 5. **`Lowerer::member`** (K9's door): an own type answers from the scope's
    member doors (`find_inherent_member`, `builtin_impl`,
-   `pkg/scope.rs:198`); Phase 6 adds the placed-type arm.
+   `pkg/resolve/bounds.rs:41`, `pkg/scope/foreigns.rs:244`); Phase 6 adds
+   the placed-type arm.
 
 **Task B — the shadow.** Scope: `pkg/body/compile.rs`, `pkg/mono.rs`.
 
@@ -1575,9 +1567,9 @@ call sites), `pkg/resolve/{inst,ty}.rs`, `pkg/state/**`, `graph/**`.
    `call/foreign_struct.rs:373`, `call/trait_static.rs:452-453` and `:504`,
    `body/member.rs:78-81` (which today swallows its `Err`),
    `pkg/mono.rs:259`.
-3. The two type asks (`resolve/inst.rs:216`, `resolve/ty.rs:217`) lay the
-   row locally from the owner's template row by substitution — the
-   `scratch_foreign_inst` path (`inst.rs:249-316`) generalized to concrete
+3. The three type asks (`resolve/inst.rs:216`, `:264`, `resolve/ty.rs:217`)
+   lay the row locally from the owner's template row by substitution — the
+   `scratch_foreign_inst` path (`inst.rs:288-355`) generalized to concrete
    arguments — so the consumer also runs the checks that path skips today
    (`inst.rs:224-236`, §Measured M4).
 4. `Emitter::{emit, instantiate, compile_body, compile_body_inner}`,
@@ -1592,7 +1584,12 @@ frozen digests `bytes_generic_struct_with_methods`,
 `bytes_generic_fn_and_method_called` and `bytes_cross_pkg_generic_method`;
 `a_broken_exported_generic_is_refused_by_its_owner_with_no_consumer`;
 `a_lambda_inside_a_generic_specializes_per_enclosing_substitution`
-(`closure.rs:115-145`).
+(`closure.rs:115-145`);
+`an_async_block_inside_a_generic_body_specializes_with_the_enclosing_substitution`
+— today its frame is woven with an empty substitution, so a type spelled
+with the parameter inside the block resolves to the error row
+(`asyncfn/weave.rs:490-502`, §Measured M1); the typed IR carries the
+parameter as a key, so the specialization lowers it.
 
 **Judge.** All nine digests unchanged; `emit_instantiation.rs`'s order pins
 pass unchanged — the specialization happens exactly where the ask happened;
@@ -1615,8 +1612,8 @@ specializes.** Scope: `pkg/roots.rs`, `pkg/body/call/{free,inline,path}.rs`,
    is checked, called or not.
 2. A call site no longer mints an origin list. The `iface_origins` loop at
    `pkg/body/call/free.rs:249-270` and its twins (`call/inline.rs:325-331`,
-   `call/path.rs:311`) are deleted; every non-generic callee is asked for as
-   `Inst::plain`. `Inst.iface_origins` dies.
+   `call/free.rs:394-418`) are deleted; every non-generic callee is asked
+   for as `Inst::plain`. `Inst.iface_origins` dies.
 3. A body's parameters bind untracked: the `param_origins` drain at
    `pkg/body/compile.rs:338-341` is deleted. Inside the one body, a call
    through an interface-typed parameter is `CallI`. **Origin counting on
@@ -1710,7 +1707,7 @@ Linker mints.
    −`pkg/sink.rs ProgramBuild`; +`link/mod.rs Linker`,
    +`pkg/state/keys.rs Keys`); `stage_tree_gate.rs` (`PKG_FILES`: −`sink.rs`,
    +`data.rs`, +`templates.rs`; `PKG_DIRS` gains `lower`; the top-level list
-   gains `typed`, `keyed`, `link`); `public_face.rs:84-114` gains the new
+   gains `typed`, `keyed`, `link`); `public_face.rs:84-113` gains the new
    internal files; `word_gate.rs` un-retires `linker` and `link::` and
    retires `Emitter`, `TyEmitter`, `ask_ty`, `lend_program`, `InPkg`,
    `reserve_scratch`, `mint_member_stub`.
@@ -1734,8 +1731,8 @@ work.
    import-site/site-less collection split dies; diagnostics C2 and C3.
 2. `keyed_link.rs` gains `a_declared_but_unimported_dependency_compiles`;
    the tests that assert an unimported dependency's absence re-pin.
-3. `compilation-model.md` reverses its use-driven paragraph: compilation is
-   manifest-driven.
+3. `compilation-model.md` reverses its import-driven paragraph: compilation
+   is manifest-driven.
 
 **The closing act — this plan is removed.** The author's order: **after the
 last phase, delete this plan.** Once Phase 7's gates are green and its
@@ -1813,19 +1810,15 @@ triggered.
   the contract; the machine boots it as-is.
 - **`FuncCode.spans` and a per-function package tag.** No reader needs
   one (§Measured M12), so neither changes.
-- **The stale wasm32 path `examples/05-todolist-web/src/web_dom.rs:246-262`**
-  (it names a private and a nonexistent compiler item); it belongs to the
-  landing.
 - **Human acts.** Nothing is published, deployed or version-bumped; the
   std's surface does not move; the demo's wasm copy is not refreshed.
 
 ---
 
-## Measured facts (read-only surveys, this session, at `0ab879b3`)
+## Measured facts (read-only surveys, re-cited on `2e2a7317`)
 
-Four surveys read the compiler whole; their load-bearing lines are below.
-Line numbers hold for `crates/` on this branch too (the two commits ahead of
-`main` touch only this file).
+Seven read-only survey passes read the compiler whole; their load-bearing
+lines and counts are below, re-read on the landed tree (`2e2a7317`).
 
 ### M14 — the surface a new IR must cover
 
@@ -1836,8 +1829,8 @@ Line numbers hold for `crates/` on this branch too (the two commits ahead of
 - Statements — the 11 arms of `compile_stmt`
   (`crates/rut-compiler/src/pkg/body/stmt.rs`): Let If While ForOf ForC
   Return When Break Continue Expr Error.
-- Size of `pkg/body/`: 23,657 lines — top level 11,514, `call/` 6,571,
-  `asyncfn/` 3,227, `opt/` 1,770, `intrinsic/` 575; 57 files.
+- Size of `pkg/body/`: 23,879 lines — top level 11,680, `call/` 6,624,
+  `asyncfn/` 3,230, `opt/` 1,770, `intrinsic/` 575; 57 files.
 
 ### M1 — the deferral table (the closed set of decisions that need the concrete `T`)
 
@@ -1875,17 +1868,17 @@ intrinsic host thunk's signature is keyed by name only
 | # | decision | in | out | sites |
 |---|---|---|---|---|
 | D1 | move kind | `repr_of(T)` | `Mov` ∣ `MovRef` | `body/code.rs:226` ← `block.rs:85,161,210,233,324,386,409,423`, `fn_scope.rs:390,421`, `when.rs:107,138`, `stmt.rs:295`, `call/inline.rs:515` |
-| D2 | field-slot repr | `repr_of(field ty)` | `GetF/SetF.repr` | `body/tyenv.rs:312`, `assign.rs:116,620,632,655`, `call/field.rs:59`, `path.rs:294`, `block.rs:519`, `loop.rs:394`, `fn_scope.rs:383,410`, `asyncfn/block.rs:323` |
+| D2 | field-slot repr | `repr_of(field ty)` | `GetF/SetF.repr` | `body/tyenv.rs:312`, `assign.rs:116,620,632,655`, `call/field.rs:59`, `path.rs:295`, `block.rs:519`, `loop.rs:394`, `fn_scope.rs:383,410`, `asyncfn/block.rs:323` |
 | D3 | element repr | `elem_of(elem)` | `ArrGet/ArrSet.repr` | `body/slice.rs:145,217`, `lit.rs:149` |
-| D4 | `==` law | `eq_law_of` | `EqI` ∣ `EqF` ∣ `StrCmp` ∣ `ArrayCmp` ∣ `RefEq` ∣ `OptCmp` ∣ chain | `body/ops.rs:25-32`, `:263-317`, `when.rs:321-323` |
+| D4 | `==` law | `eq_law_of` | `EqI` ∣ `EqF` ∣ `StrCmp` ∣ `ArrayCmp` ∣ `RefEq` ∣ `OptCmp` ∣ chain | `body/ops.rs:25-32`, `:263-317`, `when.rs:419-421` |
 | D5 | numeric family, width, signedness | `Prim(p)` | the `*I`/`*F` families, `Conv`, const bits, **the branch layout of checked/saturating expansions**, the float `Nat` | `body/ops.rs:321-422`, `assign.rs:675-754`, `expr.rs:459-471`, `:514-546`, `intrinsic.rs:83-478`, `call/builtin.rs:518-572` |
 | D6 | literal typing | the expected type | register type, `ConstRaw.bits` | `body/lit.rs:220-313` |
-| D7 | type-id operands | the substituted type, maybe a fresh row | `ty:` on the 13 carriers, `ConstVal::TypeId`, capture-cell rows | `body/expr.rs:58,254,315`, `code.rs:206`, `lit.rs:71,119`, `record.rs:203,374,426`, `assign.rs:438,499`, `call/builtin.rs:71,195`, `call/static.rs:248`, `loop.rs:272,330`, `intrinsic.rs:467`, `call/path.rs:379,424`, `call/foreign.rs:210`, `fn_scope.rs:272,355`, `capture.rs:125`, `intrinsic/api.rs:178,258`, `asyncfn/block.rs:315` |
+| D7 | type-id operands | the substituted type, maybe a fresh row | `ty:` on the 13 carriers, `ConstVal::TypeId`, capture-cell rows | `body/expr.rs:58,254,315`, `code.rs:206`, `lit.rs:71,119`, `record.rs:203,374,426`, `assign.rs:438,499`, `call/builtin.rs:71,195`, `call/static.rs:248`, `loop.rs:272,330`, `intrinsic.rs:467`, `call/path.rs:378,423`, `call/foreign.rs:210`, `fn_scope.rs:272,355`, `capture.rs:125`, `intrinsic/api.rs:178,258`, `asyncfn/block.rs:315` |
 | D8 | call target | the concrete receiver and args | the callee's key: a member instantiation, a generic per args, a lambda per enclosing substitution, an engine mint per answer type | `call/placeholder.rs:76,178,219`, `call/trait_static.rs:83,196,495`, `member.rs:64,78`, `call/method.rs:357`, `call/free.rs:303`, `call/inline.rs:347`, `call/static.rs:640,810`, `call/foreign_generic.rs:196`, `call/foreign_struct.rs:358`, `closure.rs:126`, `call/foreign.rs:112,135`, `intrinsic/api.rs:139` |
 | D9 | dispatch form by receiver kind | `kind(T)`, intrinsic, carried, instantiated | intrinsic inline ∣ builtin `CallNat` ∣ sequence ∣ inherent `Call` ∣ `CallI` ∣ `CallFn` ∣ refuse | `call/method.rs:49-142`, `call/dispatch.rs:35,69`, `call/builtin.rs:108-116`, `slice.rs:49-65`, `expr.rs:355,398`, `loop.rs:266,286`, `intrinsic.rs:115` |
 | D10 | devirtualization | a binding's single origin and the member on it | direct `Call` ∣ `CallI` | `call/trait_static.rs:596-702`; origins at `stmt.rs:121-136`, `assign.rs:243-250`, `call/free.rs:257-270` |
-| D11 | emit or not on a head | `kind(T)` | an op ∣ nothing | `call/field.rs:32`, `path.rs:247`, `assign.rs:73,124,314,537`, `expr.rs:346,440,509`, `call/dispatch.rs:27,61`, `tyenv.rs:327`, `ops.rs:330,366,399`, `assign.rs:730`, `when.rs:299`, `loop.rs:373`, `fstr.rs:143` |
-| D12 | compile-time folds on type identity | the substituted types | `ConstRaw` and a pruned arm ∣ a runtime compare | `ops.rs:246-262`, `call/path.rs:17-49`, `call/qualified.rs:222`; consumed `block.rs:125,275`, `stmt.rs:230` |
+| D11 | emit or not on a head | `kind(T)` | an op ∣ nothing | `call/field.rs:32`, `path.rs:248`, `assign.rs:73,124,314,537`, `expr.rs:346,440,509`, `call/dispatch.rs:27,61`, `tyenv.rs:327`, `ops.rs:330,366,399`, `assign.rs:730`, `when.rs:397`, `loop.rs:373`, `fstr.rs:143` |
+| D12 | compile-time folds on type identity | the substituted types | `ConstRaw` and a pruned arm ∣ a runtime compare | `ops.rs:246-262`, `call/path.rs:17-49`, `call/qualified.rs:263`; consumed `block.rs:125,275`, `stmt.rs:230` |
 | D13 | capture promotion | `is_ref(ty)` ∩ the captured ∩ the assigned sets | a cell-backed binding ∣ a plain register | `capture.rs:103-108`, `fn_scope.rs:264-307`, `:346-365`, `closure.rs:74-101` |
 | D14 | merge shape | whether the arm types agree | the merge move ∣ none | `block.rs:209`, `:385` |
 | D15 | loop family | `slice_info` ∣ `Map` | map ∣ str ∣ bytes ∣ array loop | `loop.rs:266-370` |
@@ -1895,17 +1888,33 @@ intrinsic host thunk's signature is keyed by name only
 | D19 | releases | `is_ref` of every register type | derived by `Program::finish` — `regs` must be substituted first | `crates/rut-ir/src/program/finish.rs:18-55` |
 | D20 | verdicts to re-run | the concrete types | equal-width, formattable, when-exhaustive, arm agreement, for-of destructure, map key, union capability, intrinsic literal ban, bound admission | `ops.rs:213`, `fstr.rs:178`, `when.rs:236`, `block.rs:191,366`, `loop.rs:128`, `call/static.rs:196`, `call/field.rs:209`, `record.rs:59`, `widen.rs:64,152`, `call/free.rs:196` |
 
-**Counts.** 128 sites: 97 DEFERRED (a bare head 35, a call target or origin
-15, a nested operand 12, a type-id operand 10, a structural change 10, a
-fold 8, a verdict 7), 14 template-time (field indices, `Fn`-typed calls,
-interface slots under a bound, the for-of loop var), 12 with no parameter
-reachable (async fns and methods, host rows, codec, str/bytes members).
+**Counts.** 128 rows in the survey's table — a row is one site or a group
+of sites: 97 DEFERRED (a bare head 35, a call target or origin 15, a nested
+operand 12, a type-id operand 10, a structural change 10, a fold 8, a verdict
+7), 14 template-time (field indices, `Fn`-typed calls, interface slots under
+a bound, the for-of loop var), 12 with no parameter reachable (async
+functions and methods, host rows, codec, str/bytes members), and 5 mechanics
+rows (the optimizer's passes and the placeholder facts).
 
-**Not verified by the survey:** whether an exported generic `async fn`
-reaches `roots::templates` (no `is_async` filter at `pkg/roots.rs:222-233`);
-what an `async { }` block inside a generic body does today (its weave builds
-an empty substitution, `asyncfn/weave.rs:497`); whether a type argument may
-be `?T`, `nil` or an interface object.
+**Settled by reading (`2e2a7317`):** a generic `async function` cannot reach the
+template roots: `roots::templates`' free loop has no `is_async` filter
+(`pkg/roots.rs:220-233`; its method loop does, `:237`), but the declaration
+is refused first (`pkg/declare/collect.rs:259-264`) and the first
+`stop_on_diags` (`pkg/pipeline.rs:141`) stops the package before
+`generic_check::check` — the only caller of `templates`
+(`pkg/generic_check.rs:164`, `pkg/pipeline.rs:161`). An `async { }` block in
+a generic body is not refused: captures enter as frame fields under their
+already-substituted types and the `Inst` is keyed by the enclosing
+substitution (`asyncfn/block.rs:159-162`, `:170-174`), but the frame body
+weaves under an EMPTY `TyEnv` substitution and no bounds
+(`asyncfn/weave.rs:490-502`) — a lambda re-arms its recorded one
+(`body/compile.rs:484-495`) — so a type spelled with the parameter inside
+the block falls to `unknown type` (`pkg/state/types.rs:686`, `:1037`). A
+type argument MAY be `?T`, `nil` or an interface object: no lane refuses the
+kind — the spelled lane checks arity, then resolves each argument
+(`pkg/state/types.rs:810-829`); `instantiate_local` runs only bound and
+map-key admission (`pkg/resolve/inst.rs:362-469`); `unify_generic_val` binds
+a bare parameter to whatever the argument is (`body/generic.rs:173-196`).
 
 ### M2 — where a type row enters, and how it is keyed
 
@@ -1917,12 +1926,12 @@ be `?T`, `nil` or an interface object.
   **A key is recorded at exactly these three doors.**
 - `intern_row` sites: `pkg/state/composing.rs:112,129,149,159,186,215`
   (`[T]`, map, fn type, interface object, non-crossing `?T`, tuple);
-  `pkg/resolve/inst.rs:288` (the check's scratch instantiation), `:355`
+  `pkg/resolve/inst.rs:327` (the check's scratch instantiation), `:394`
   (a generic instantiation, `{ name: "X<..>", inst: Some { base, args },
-  Struct { fields: [] } }`, fields patched at `:419`);
-  `pkg/declare/collect.rs:496` (a declared enum, whole), `:542` (a declared
-  struct, an EMPTY placeholder, fields patched at `:645` for the generic
-  template and `:691` for a plain one);
+  Struct { fields: [] } }`, fields patched at `:458`);
+  `pkg/declare/collect.rs:480` (a declared enum, whole), `:526` (a declared
+  struct, an EMPTY placeholder, fields patched at `:629` for the generic
+  template and `:675` for a plain one);
   `pkg/body/call/trait_static.rs:394` (`respell_self`, keeps name and inst).
 - `push_row` sites — all package-private rows: the `Param` row
   (`pkg/state/types.rs:76`, memo `param_rows`); the await shell
@@ -1941,70 +1950,76 @@ packages that each declare `struct Pair { a: i32 }` get two rows with equal
 package's patched row — while a field-less `struct Pair {}`, every
 same-member enum, and a field-less generic share one row. Name-keyed reads
 (`TypeTable::id_of_name`) answer the first. No test pins either outcome;
-the only same-name gate is intra-package (`pkg/scope/names.rs:179-205`).
+the only same-name gate is intra-package (`pkg/scope/names.rs:174-200`).
 A key per declaration makes every declared type one row per declaration.
 
 ### M4 — the type asks: the consumer can lay the row from data
 
-- The two asks — `pkg/resolve/inst.rs:216` (a foreign generic) and
+- The three asks — `pkg/resolve/inst.rs:216` (a foreign generic), `:264`
+  (`instantiate_foreign_template`, a foreign template in hand) and
   `pkg/resolve/ty.rs:217` (`Future<T>`) — reach `Emitter::instantiate`
-  (`graph/emit.rs:72-122`), which runs `instantiate_local`
-  (`pkg/resolve/inst.rs:323-430`) in the owner's parked scope. That reads:
+  (`graph/emit.rs:72-134`), which runs `instantiate_local`
+  (`pkg/resolve/inst.rs:362-469`) in the owner's parked scope. That reads:
   `scope.find_data`, the declaration's file, `decl.ty` as `inst.base`,
   `decl.generics`, `decl.impls` substituted then `record_impl`,
-  `decl.requires` → `admit_bounds` (`:385`), and the AST's field list — each
+  `decl.requires` → `admit_bounds` (`:424`), and the AST's field list — each
   field's type re-resolved plus its name, visibility, const and static flags
-  (`:386-413`) — and the hidden field for an intrinsic linkage (`:415`).
+  (`:425-453`) — and the hidden field for an intrinsic linkage (`:454`).
 - **The tree already lays such a row without the owner**:
-  `scratch_foreign_inst` (`pkg/resolve/inst.rs:249-316`) reads the template
+  `scratch_foreign_inst` (`pkg/resolve/inst.rs:288-355`) reads the template
   row's fields, builds the environment with `carried_subst_env`
   (`pkg/state/types.rs:188-212`), substitutes each field with
-  `subst_template_ty` (`inst.rs:599-697`) and interns.
+  `subst_template_ty` (`inst.rs:638-736`) and interns.
 - **What the data must therefore carry for a declared type:** the fields
   under placeholders (name, visibility, const, and a type whose leaves are
   parameter positions); the parameters in order; linkage and the capability
   key; the `implements` list as interface expressions plus each interface's
   own record; the `requires` bounds (not exported today); the inherent
   members' signatures (`ExportedMethod`, `crates/rut-ir/src/program/exports.rs:159-180`).
-- A latent gap, not verified: after an ask succeeds, the block that would
-  run `record_intrinsic` and `check_map_field_keys` (`pkg/resolve/inst.rs:224-236`)
-  looks unreachable, because the owner's path has already marked the row
-  routed (`routed`, `pkg/state/mod.rs:495-497`).
+- **A latent gap, confirmed:** after a successful ask the block that would
+  run `record_intrinsic` and `check_map_field_keys`
+  (`pkg/resolve/inst.rs:224-236`) is dead, because every row the emitter
+  answers is already routed (`routed`, `pkg/state/mod.rs:495-497`) — a
+  memo hit (`graph/emit.rs:93-95`) or the row `instantiate_local` just
+  laid, where the memo's only writer `record_inst` sits beside
+  `record_inst_data` (`pkg/resolve/inst.rs:402-403`) — while the owner's
+  `admit = false` run (`graph/emit.rs:117`) skips its own
+  `check_map_field_keys` (`pkg/resolve/inst.rs:461-467`) and marks nothing.
 
 ### M5 — what binding reads, and how types cross today
 
 - Nothing is carried or re-spelled: `LinkedDep::ty_of` returns the row id
-  verbatim (`pkg/bind.rs:139-141`); the "the link rebases it" comments are
-  stale (`:947-949`, `:984-985`).
-- Lanes and the fields each reads: interfaces (`:211-268`: name id,
-  descriptor id, generics), functions (`:313-426`: every `ExportedFn`
-  field), generic functions (`:432-496`: every field), constants
-  (`:509-536`), types (`:540-696`: name id, module, row, impls, is_generic,
+  verbatim (`pkg/bind.rs:154-156`); the "the link rebases it" comments are
+  stale (`pkg/state/types.rs:947-949`, `:984-985`).
+- Lanes and the fields each reads: interfaces (`:226-284`: name id,
+  descriptor id, generics), functions (`:329-442`: every `ExportedFn`
+  field), generic functions (`:448-512`: every field), constants
+  (`:525-552`), types (`:556-712`: name id, module, row, impls, is_generic,
   params, owner, gated, linkage — plus two reads of the shared table for
-  enum members and interface ids), inherents (`:707-744`), dep modules
-  (`:756-909`).
+  enum members and interface ids), inherents (`:723-760`), dep modules
+  (`:773-1216`).
 - The binding rows (`pkg/scope/foreigns.rs`): `ForeignFn { name, func: u32,
-  params, ret, is_async, host, type_params, is_intrinsic }` (`:488-503`),
-  `ForeignGenericFn { name, owner, params, args, ret }` (`:563-570`),
-  `ForeignGeneric { owner, params, template: TypeId }` (`:473-483`),
-  `ForeignIface { id: u32, generics }` (`:537-541`), `ForeignInherent {
+  params, ret, is_async, host, type_params, is_intrinsic }` (`:470-486`),
+  `ForeignGenericFn { name, owner, params, args, ret }` (`:555-562`),
+  `ForeignGeneric { owner, params, template: TypeId }` (`:455-465`),
+  `ForeignIface { id: u32, generics }` (`:529-533`), `ForeignInherent {
   target: TypeId, methods: Vec<ExportedMethod>, is_intrinsic }`
-  (`:550-559`), `DepMod` (`:511-530`).
+  (`:542-551`), `DepMod` (`:493-522`).
 
 ### M6 — interfaces, slots, and the dispatch rows
 
 - A descriptor enters through `push_iface` (id = `ifaces.len()`,
   `pkg/state/mod.rs:332-336`) from five sites: a declared non-generic
-  interface (`pkg/declare/collect.rs:770`, filled at `:882`), a local
+  interface (`pkg/declare/collect.rs:754`, filled at `:866`), a local
   generic instantiation (`pkg/resolve/inst.rs:113`), a substituted one
-  (`:551`), a foreign one (`pkg/resolve/ty.rs:78`), and the engine's
+  (`:590`), a foreign one (`pkg/resolve/ty.rs:78`), and the engine's
   `Future<elem>` (`ty.rs:146`). Keys: `iface_inst` on `(base descriptor id,
   args)` (`state/mod.rs:66`), with the reserved bases `IFACE_DECL_BASE` and
   `FUTURE_BASE` (`:52-53`).
 - **A slot is a position in the final table** — a running sum of method
-  counts (`iface_slot`, `pkg/state/types.rs:1374-1385`) — baked at body
+  counts (`iface_slot`, `pkg/state/types.rs:1465-1476`) — baked at body
   compile time into `Op::CallI { slot }` (`call/trait_static.rs:570`,
-  `asyncfn/await.rs:140`) and the fills (`pkg/mono.rs:211`,
+  `asyncfn/await.rs:143`) and the fills (`pkg/mono.rs:211`,
   `asyncfn/mint.rs:447-453`, `asyncfn/engine.rs:76-78,512-515`,
   `asyncfn/host.rs:136-138`). It is correct for an early package only
   because the one descriptor table is append-only and method counts are
@@ -2012,17 +2027,17 @@ A key per declaration makes every declared type one row per declaration.
 - Dispatch rows: `record_impl` (`state/mod.rs:471-486`), `fill_vtable`
   (`:551-561`; written at `pkg/mono.rs:280,293`), `set_disposal`
   (`:565-571`; `pkg/mono.rs:322`), `set_yield_slots` (`:597-599`; from the
-  mint's drain at `graph/emit.rs:563`), and the mint registry's records
+  mint's drain at `graph/emit.rs:599`), and the mint registry's records
   (`asyncfn/mint.rs:321-373`, `:446-456`).
 
 ### M7 — how the program is assembled, and what the VM relies on
 
-- `Emitter::finish` (`graph/emit.rs:536-658`), in order: grow every
-  vtable row to the total slot count (`:554-555`); sort and dedup the
-  declared pairs (`:558`); drain the mint registry into async rows and
-  yield rows (`:561-563`); derive the slot table (`:564`); move the tables
-  out (`:566`); build `Program` (`:567-586`); the declared-fill check
-  (`:593-636`); `unsettled_id` (`:641`); `Program::finish()` (`:653`).
+- `Emitter::finish` (`graph/emit.rs:572-694`), in order: grow every
+  vtable row to the total slot count (`:590-591`); sort and dedup the
+  declared pairs (`:594`); drain the mint registry into async rows and
+  yield rows (`:597-599`); derive the slot table (`:600`); move the tables
+  out (`:602`); build `Program` (`:603-622`); the declared-fill check
+  (`:629-672`); `unsettled_id` (`:677`); `Program::finish()` (`:689`).
 - `Program::finish` (`crates/rut-ir/src/program/finish.rs:18-64`) derives
   four tables from the rows and the bodies and requires both final.
 - **Boot ids are load-bearing**: the VM compares program type ids with the
@@ -2036,7 +2051,7 @@ A key per declaration makes every declared type one row per declaration.
   (`engine/threaded/call.rs:174`); `type_impls` is binary-searched and must
   stay sorted (`host/reflect/value.rs:382-385`).
 - `compile_bytes.rs` pins function order, count, register type ids and op
-  operands (`:346-411`); it does not print the type table, vtables,
+  operands (`:347-412`); it does not print the type table, vtables,
   interfaces, constants or offers.
 
 ### M8 — `Op` and its hand-written lists
@@ -2067,7 +2082,7 @@ A key per declaration makes every declared type one row per declaration.
   → `FuncCode` → place. The passes read laid rows and baked reprs; none
   reads a call target, a slot, a constant index or a field index. They run
   on every body, the placeholder compile included.
-- 286 `emit(` sites in 41 files.
+- 289 `emit(` sites in 41 files.
 
 ### M10 — the sink, and how a call gets its target
 
@@ -2077,8 +2092,10 @@ A key per declaration makes every declared type one row per declaration.
 - A local call: `ensure_inst(FnKey::Free | Method)` → `Op::Call { func }`
   (`call/free.rs:298-319`, `call/trait_static.rs:190-214`).
 - A foreign call: `ForeignFn.func`, read straight into `Op::Call`
-  (`call/foreign.rs:238-246`, `call/qualified.rs:320-328`) or
-  `MakeClosure` (`body/fn_value.rs:452`).
+  (`call/foreign.rs:238-246`, `call/qualified.rs:402-410`) or
+  `MakeClosure` (`body/fn_value.rs:515`; a local host row's function value at
+  `:415`). A second `ForeignFn { func: f.fid }` is built at
+  `pkg/bind.rs:938-947`.
 - A generic callee: a placeholder argument → `reserve_scratch`; otherwise
   the ask (`call/foreign_generic.rs:189-222`,
   `call/foreign_struct.rs:341-374`).
@@ -2105,7 +2122,7 @@ A key per declaration makes every declared type one row per declaration.
   **No reader needs a function's package.**
 - A declared host row's thunk is keyed by its registration string and
   referenced across packages through `ExportedFn.fid` → `ForeignFn.func`
-  (`pkg/host.rs:365-387`, `pkg/bind.rs:802-811`). Host-async families,
+  (`host.rs:367-389`, `pkg/bind.rs:1031-1040`). Host-async families,
   engine yield pairs and `__select*` are minted at the consumer's call
   (`asyncfn/host.rs:79-214`, `asyncfn/engine.rs:84-247`,
   `call/foreign.rs:59-70`). A start wrapper is appended by its exporter
@@ -2134,7 +2151,7 @@ A key per declaration makes every declared type one row per declaration.
 5. **Kept for compatibility?** Nothing; `ModuleExports` dies with its last
    reader, and no mirrored op enum is built (decision 14).
 6. **Facts cited?** §Ground truth and §Measured facts, read this session;
-   Phase 0 re-reads them on the real base.
+   re-read on the landed tree (`2e2a7317`).
 7. **Current situation with folded code?** §Current situation 1–3 and 6;
    §Measured facts M1–M14 with their sites.
 8. **Expected behaviour and the walkthrough?** §Expected behaviour, from
