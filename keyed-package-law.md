@@ -24,7 +24,7 @@ Nothing was committed for this plan beyond this file.
 | what "serializable" means | **self-contained data**; interned names may stay session-global `IdentId`s |
 | ProgramGraph edges | **manifest-driven**: every `deps` row is an edge, every declared dependency is a node |
 | what a laid type row stores | its **key and its kind**; a row's label and its `inst` are derived from the key, except a `BodyLocal`/`Derived` row stores its label (K18) |
-| a row's provenance | **the key**: `RutType.inst` dies, every reader asks `Types::key_of`, the site that makes a row names its key at `intern_row(kind, key, label)` / `push_row(kind, key, label)`, and reuse is by key — confirmed by the author (K18) |
+| a row's provenance | **the key**: `RutType.inst` dies, every reader asks `Types::key_of`, the site that makes a row names its key at `intern_row(kind, key, None)` / `push_row(kind, key, label)`, and reuse is by key — confirmed by the author (K18) |
 | `respell_self`'s struct row | a **`Derived` row** carrying its source's label — a view a compile derives, no declaration's; confirmed by the author (K18) |
 | host row keys | a declared host row's thunk is its `NodeKey`; a host-async family and an engine yield pair are keyed by the called row + family/part; an engine native by its intrinsic table entry; the registration string is rendered onto `FuncCode.host`, never a key |
 | the compiled data's export surface | `surfaces: Vec<ModuleSurface>` carries own exports, re-export aliases, namespace rows, edge visibility and `gated`; `decls` holds own declarations only |
@@ -551,7 +551,7 @@ No reader after the link exists: the VM reads no `inst`, and
 
 **The site that makes a row names its key.** Without `inst` a row cannot
 say which instantiation it is, so the two doors where a row enters take it:
-`Types::intern_row(kind, key, label)` and `Types::push_row(kind, key, label)` (23 callers,
+`Types::intern_row(kind, key, None)` and `Types::push_row(kind, key, label)` (23 callers,
 §Measured M15); `row_mut` patches a kind and changes no key. Reuse is by
 key, which is also what keeps two specializations apart when a parameter
 their fields do not mention differs — `Phantom<i64>` and `Phantom<str>` —
@@ -942,7 +942,7 @@ and a generic trait's declaration descriptor is the open `IfaceKey::Decl` row.
 `place_iface`. `place` is memoized by key through `Keys`; `Keys` is the
 two-way memo (`by_id`/`by_key`) seeded with the boot rows in
 `Types::new()`. It is written at the two row-creating doors,
-`intern_row(kind, key, label)` and `push_row(kind, key, label)`; `row_mut` patches a kind
+`intern_row(kind, key, None)` and `push_row(kind, key, label)`; `row_mut` patches a kind
 and changes no key. `push_local(kind, body, role, local, label)` assigns the next `BodyLocal`
 ordinal from the per-body counter.
 
@@ -1268,7 +1268,7 @@ checked on the surface, not by omitting the declaration.
    `place_decl` uses `greet`'s stored row for `Decl { Vec2, [] }` or, for a
    generic struct, substitutes `DeclSpec::Struct.fields` at `type_args`; the
    label comes from `label(&key, None, &CompileLabels { scope, inputs })`;
-   the row is interned with `intern_row(kind, key, label)`.
+   the row is interned with `intern_row(kind, key, None)`.
 2. **`len(v)`.** `len` is `greet`'s body. `app` records a **shared body
    entry** — `BodyEntry { key: Node(greet,m0,d1) [], code: None }` — a
    reference into `greet`'s data, not a copy; lowering emits `Op::Call
@@ -1471,8 +1471,7 @@ A `?i32` argument (or `?T` after substitution) canonicalizes to the boot
 
 ### Diagnostics
 
-Every compile diagnostic is created as `OwnedDiag { owner: Spec, diag:
-Diag }` (the `Diag` file key holds the owner's module name key); the
+Every compile diagnostic is created as `OwnedDiag { pkg: Spec, module_name: Box<str>, diag: Diag }` (the `Diag` file key holds the owner's module name key); the
 boundary labels it with `DiagLabels` from `PackageTable::label`
 (`session/mod.rs:211-218`), using `diag_file(label, module_name)` — the one
 spelling `label_diags`/`diag_file` already use (`graph/walk.rs:717-740`).
@@ -1751,7 +1750,7 @@ dropped in the keyed-compiler phase.
 
 | area | what dies |
 |---|---|
-| graph | `Emitter` and all of `graph/emit.rs`, `graph::emit::Instantiation`, `GraphWalk` (replaced by `compile_pkgs`), `CompiledPkg.scope` (the parked name world), `take_compiled`/`put_compiled`/`put_node` |
+| graph | `Emitter` and all of `graph/emit.rs`, `graph::emit::Instantiation`, `GraphWalk` (replaced by `compile_pkgs`), `CompiledPkg` (replaced by Node::Compiled(PkgCompiledData)) and its `.scope`, `take_compiled`/`put_compiled`/`put_node` |
 | capability | `TyEmitter`, `ask_ty`, every `emit: &mut Emitter` parameter, `FnCompiler.emit` |
 | emission in the walk | every `Op::` construction and every `emit(` under `pkg/body/**` (295 sites in 42 files; 289/41 before `asyncfn/host.rs` joined the count); they move to `pkg/lower/` |
 | placeholder stubs | `reserve_scratch`, `mint_member_stub`, `defer_value`'s `ConstRaw { 0 }`, `scratch_program`, `copy_host_sigs_from`, `Build::scratch`, `Types::rollback` and the check's use of `TypesMark` |
@@ -1763,7 +1762,7 @@ dropped in the keyed-compiler phase.
 | origins | `Inst.iface_origins`; the call site's origin minting (`pkg/body/call/free.rs:249-270`, `call/inline.rs:325-331`, `call/free.rs:394-418`); the per-parameter origin binding at a body's start (`pkg/body/compile.rs:338-341`); the call-site-shaped skip in `roots::private` (`pkg/roots.rs:173-186`); the inliner's refusal of interface-typed callees (`pkg/body/call/inline.rs:434-443`). Origin counting on LOCAL bindings stays (`pkg/body/fn_scope.rs:29-34`) |
 | proofs | `unsettled_id` (→ `unsettled_ref`) |
 | type rows (K18) | `RutType.inst` and `types::Inst` (`crates/rut-ir/src/types/kind.rs:128-136`); the `inst` arm of `RutType::for_each_type_id` (`crates/rut-ir/src/program/walk.rs:104-109`); `TypeTable::intern`'s scan on `(name.id, inst, kind)` (`crates/rut-ir/src/types/table.rs:103-110`); the seven label renders where the row is made (`pkg/state/composing.rs:111`, `:125`, `:145`, `:158`, `:185`, `:196-214`, `pkg/resolve/inst.rs:386-393`). `TypeEntry.row` never existed; it is deleted from the prose |
-| module tree (Phase 8) | the stored stem (`ModuleTree`'s `Node.key`), `by_key`, `row_of_key` (→ `row_of_stem`), `ModuleEdges::key_of` (→ `name_of`), `ModuleTree::key` and `segments` (→ `name`, `name_segments`, derived), `PkgFiles::key` (→ `name`), the editor's first-wins-by-stem row and its own duplicate count (`own_records` → `own_module_paths`); `DepMod.file` → `module_path`; `Stamp.module` → `package`, `Stamp::key_of` → `name_of`; the prelude's `mod_path` → module name; `add_row(file)` → `add_row(module_path)` |
+| module tree (Phase 8) | the stored stem (`ModuleTree`'s `Node.key`), `by_key`, `row_of_key` (→ `row_of_stem`), `ModuleEdges::key_of` (→ `name_of`), `ModuleTree::key` and `segments` (→ `name`, `name_segments`, derived), `PkgFiles::key` (→ `name`), the editor's first-wins-by-stem row and its own duplicate count (`own_records` → `own_module_names`); `DepMod.file` → `module_path`; `add_row(file)` → `add_row(module_path)` (all `Stamp.*`/prelude renames are Task B) |
 | the module path's spelling (Phase 8) | `ModuleTree::record` and `Node.record` (→ `module_path`), `ModuleSource.file` (→ `module_path`), the editor's `Stamp.record` and `check.rs`'s `record` (→ `module_path`), `record_of` (→ `module_path_of`); `Stamp.mod_path` (→ `module_name`), `check.rs`'s `mod_path` and `doc_mod_path` (→ `module_name`, `doc_module_name`); the word *record* for a file in the code's comments, `AGENTS.md` and the book. `BoundDep.records`/`ns_module_path`/`fn module_path` are already gone in Phase 6 and are not renamed here |
 | tests | `emit_instantiation.rs`'s "beside its owner" order pins and its `row.inst` read (`:156-166`); `type_sites.rs`'s `inst: Some` row (`:122-131`); `modules.rs:221-225`; the nine `compile_bytes` digests (re-pinned from Phase 5 on, each with its declared delta); the `CompileInputs`/`BoundDep`/`ProgramGraph` signatures in tests |
 
@@ -2188,12 +2187,14 @@ pub(crate) struct BindingId(pub u32);
 pub(crate) struct IrNode(pub u32);
 pub(crate) struct Mark(pub u32);
 pub(crate) struct ParamBinding { pub binding: BindingId, pub ty: TypeExpr }
+#[derive(Clone, Debug)]
 pub(crate) struct TypedIr {
     pub params: Vec<ParamBinding>, pub bindings: Vec<BindingInfo>, pub ret: TypeExpr,
     pub nodes: Vec<Node>, pub body: IrNode, pub spans: Vec<ModuleFileSpan>,
     pub pos: Vec<(u32, u32)>, pub pkg: Spec,
 }
 pub(crate) struct BindingInfo { pub binding: BindingId, pub name: Name, pub ty: TypeExpr } // capture/frame labels read `name` (no reverse interner)
+#[derive(Clone, Debug)]
 pub(crate) struct Node { pub kind: Kind, pub ty: TypeExpr }
 pub(crate) struct BuiltinOp { pub symbol: IdentId }
 // graph/program.rs: pub(crate) struct CollectedPkg<'a> { pub pkg: &'a Pkg, pub deps: Vec<usize>, pub imports: Option<ImportIndex> }
@@ -2208,6 +2209,7 @@ pub(crate) enum CallTarget {
 }
 /// one variant per AST form the typecheck walk dispatches on (ExprRef and StmtRef separately);
 /// the payload is the inventory table's "the node carries" columns.
+#[derive(Clone, Debug)]
 pub(crate) enum Kind { /* Block, Lit, Path, SelfExpr, Call, Method, Field, Index, Assert, Unary,
     Binary, Assign, Lambda, FStr, Record, Tuple, ArrayLit, ArrayRepeat, WhenExpr, IfExpr, Await,
     AsyncBlock, Typeid, Cast, ErrorExpr, Let, IfStmt, While, ForOf, ForC, Return, When, Break,
@@ -2278,6 +2280,7 @@ pub(crate) enum DeclSpec {
 }
 pub(crate) struct FieldRow { pub name: Name, pub vis: FieldVis, pub is_const: bool, pub ty: TypeKey,
                              pub default: Option<Box<FieldDefaultIr>> }
+#[derive(Clone, Debug)]
 pub(crate) struct FieldDefaultIr { pub owner: NodeKey, pub field: Name, pub ir: TypedIr }
 // `field_defaults::typecheck(ctx)` runs after `declare::all` and before `templates::typecheck`;
 // it records one FieldDefaultIr per omitted-field default; the template closure scans them and
@@ -2305,11 +2308,15 @@ pub(crate) struct IfaceMethodKeys {
 }
 
 /// `code: Some` = a body this package compiled; `None` = another package compiled the body with this key
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct BodyEntry { pub key: BodyKey, pub code: Option<FuncCode> }
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct Specialization { pub generic: NodeKey, pub type_args: Vec<TypeKey>, pub body: LocalBody }
 #[derive(Clone, PartialEq, Eq, Hash, Debug)]
 pub(crate) enum ConstKey { Module(NodeKey), Value(ConstValue) }
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct PoolConst { pub key: ConstKey, pub value: ConstValue } // vector index is LocalConst
+#[derive(Clone, Debug)]
 pub(crate) struct Template { pub decl: NodeKey, pub name: Name, pub params: Vec<GenericParamKey>, pub ir: TypedIr }
 // `name` is the resolved declaration Name captured at typecheck (no reverse interner read); shape_of uses it
 
@@ -2415,8 +2422,7 @@ pub(crate) struct MemberKey {
 } // body comes from the owner Method row (EngineNative for native members)
 pub(crate) struct FuncShape { pub name: Name, pub params: Vec<TypeKey>, pub ret: TypeKey, pub n_captures: usize }
 pub(crate) struct Lowerer<'g> {
-    inputs: &'g CompileInputs<'g>, scope: &'g PkgScope<'g>, types: &'g mut Types,
-    owner: Spec, // template owner; member visibility is checked relative to this package
+    ctx: &'g mut PlaceCtx<'g>, // sole owner of inputs/scope/types/names/build and owner provenance
     /* Code, the frame, Captures, Splice, Weave, the loop stack — private */
 }
 impl Lowerer<'_> {
@@ -2705,7 +2711,7 @@ and the top-level `keyed`/gate lists.
    Debug`; `NodeId` is `{ kind: NodeKindId, idx: u32 }`.
 2. `pkg/state/keys.rs`: the `Keys` capsule (`by_id`/`by_key`), boot-seeded
    in `Types::new()` with `Fixed(TypeId(i))` for `0..BOOT_LEN`, written at
-   the two row-creating doors only. `Types::intern_row(kind, key, label)` and
+   the two row-creating doors only. `Types::intern_row(kind, key, None)` and
    `Types::push_row(kind, key, label)` take the key; every `intern_row` (11 sites)
    and `push_row` (12 sites) caller names its key: fixed → `Fixed`;
    declared → `Decl(decl, [])`; instantiation → `Decl(decl, args)`;
@@ -2985,7 +2991,7 @@ adjustments), `graph/{inputs.rs, walk.rs, program.rs}`,
 `crates/rut-ir/src/program/code.rs` if the Linker maps every key in `IfaceDescKeys` through its key→program-type map needs a
 helper, tests:
 `crates/rut-driver/tests/keyed_link.rs` (new), `crates/rut-compiler/tests/keyed_law.rs` (new),
-`crates/rut-ir/tests/{type_sites, surface_audit, types, id}.rs`,
+`crates/rut-ir/tests/{type_sites, surface_audit, types, id, eq}.rs`, `crates/rut-ir/src/types/boot.rs`, `crates/rut-vm/tests/{return_lane,builtin}.rs` and the VM drive fixtures constructing RutType,
 `crates/rut-compiler/tests/{capsule_gate, stage_tree_gate, public_face, pkg_pipeline_gate, parsed_once, word_gate}.rs`,
 and the docs listed below.
 
@@ -3254,7 +3260,7 @@ impl ModuleTree {
     pub fn name(&self, id: ModuleId) -> String;                // ModuleEdges::name_of(module_path)
     pub fn name_segments(&self, id: ModuleId) -> Vec<&str>;
     pub fn row_of_module_path(&self, module_path: &str) -> Option<ModuleId>;
-    pub fn row_of_stem(&self, stem: &str) -> Option<ModuleId>; // calls ModuleEdges::probes; root for ""
+    pub fn row_of_stem(&self, stem: &str) -> Option<ModuleId>; // "" returns Some(ModuleId::ROOT) before probing; non-empty calls ModuleEdges::probes
     pub fn doubled(&self) -> &[DoubledSpelling];
 }
 // crates/rut-compiler/src/mods/mod.rs
@@ -3283,11 +3289,11 @@ load sorts rows by `name_of(ModuleSource.module_path)` — same order, so no
 | a diagnostic, a host row, a capability key | `modules().key(m)`, `.segments(m)`, `files.key(m)` | `.name(m)`, `.name_segments(m)` |
 | a module's file | `ModuleTree::record(m)` — 19 lines in 11 files under `crates/rut-compiler/src`, and `feature/hover/render.rs:294`, `:467` | `ModuleTree::module_path(m)` |
 | the stem under a "path" word | `fn module_path(scope, m)` (`pkg/exports.rs:999`), `ns_module_path` (`pkg/bind.rs:1181`), `DepMod.file` (`pkg/scope/foreigns.rs:513`), `Stamp.mod_path` (`world/mod.rs:104`) | `fn name_segments(scope, m)`, `ns_name_segments` already dead, `DepMod.module_path`, `Stamp.module_name` |
-| the editor | `tree.row_of_key(stem)`, `tree.key(id)`, a stamp's `mod_path` as the row → file door, `Stamp.module` as package, `Stamp::key_of`, `own_records`, prelude `mod_path` | `tree.row_of_stem(stem)`, `tree.name(id)`, the stamp's `module_path`, `Stamp.package`, `Stamp::name_of` (`ModuleEdges::name_of`), `own_module_paths`, prelude `module_name` |
+| the editor | `tree.row_of_key(stem)`, `tree.key(id)`, a stamp's `mod_path` as the row → file door, `Stamp.module` as package, `Stamp::key_of`, `own_records`, prelude `mod_path` | `tree.row_of_stem(stem)`, `tree.name(id)`, the stamp's `module_path`, `Stamp.package`, `Stamp::name_of` (`ModuleEdges::name_of`), `own_module_names`, prelude `module_name` |
 
 **Task A — the tree, the datum's spelling, and the compiler's readers.**
 Scope: `crates/rut-compiler/src/{module_tree.rs, mods/**, session/{load,files,mod}.rs, graph/**, host.rs, pkg/**}`,
-`crates/rut-compiler/tests/{module_tree_builder, stage_tree_gate}.rs`,
+`crates/rut-compiler/tests/{module_tree_builder, stage_tree_gate, parsed_once, identity_load}.rs`,
 `crates/rut-driver/{src/builtin.rs, src/pack/walk.rs, src/run/mount.rs,
 tests/**}`, `crates/rut-wasm/src/lib.rs`, `crates/rut-cli/tests/**` — the
 last three for the `ModuleSource` literals and the driver's spellers of the
@@ -3352,7 +3358,7 @@ datum.
    (`resolve/mods.rs:129-142`); `matches_mod` (`:45-56`, `find_mod` `:63`)
    compares `stamp.module_name` (root flat shape as today); `label`
    (`:183-189`) reads `tree.name(id)`.
-3. `own_records` (`resolve/mods.rs:378-413`) → `own_module_paths`; the
+3. `own_records` (`resolve/mods.rs:378-413`) → `own_module_names`; the
    completion offer builds the tree from the package's stamped files and
    flags the rows `doubled()` names (`feature/completion/specifier.rs:41`
    calls the stamped-file tree, not "the file it holds").
@@ -3444,7 +3450,7 @@ cargo nextest run -p rut-driver --test typed_ir        # Phase 2
 cargo nextest run -p rut-driver                        # Phases 3 and 4: every suite is the differential
 cargo nextest run -p rut-driver --test one_body        # Phase 5
 cargo nextest run -p rut-vm                            # Phase 5: results do not move
-cargo nextest run -p rut-driver --test keyed_link      # Phase 6
+cargo nextest run -p rut-driver --test keyed_link      # Phases 6 and 7
 cargo nextest run -p rut-ir --test type_sites --test surface_audit --test types   # Phase 6
 cargo nextest run -p rut-driver --test templates       # Phase 6 Part B
 cargo nextest run -p rut-driver --test modules --test dep_dedup --test specifiers  # Phase 7 (and specifiers in Phase 8)
