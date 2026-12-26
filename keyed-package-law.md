@@ -562,6 +562,165 @@ local ids over keys — and the Linker alone mints program ids.*
 
 ## Current situation
 
+### 0. Project / file tree structure
+
+The tree below is the base (`31583f0e` plus Part I's A1–A3). Annotations name
+the phase that changes a path: `(A1)`–`(A3)` are Part I, `(K1)`–`(K8)` are
+the keyed phases, `(K6B)` is keyed Phase 6 Part B, `(P8)` is keyed Phase 8;
+`✝` marks a file this plan deletes, `→` a rename/move, `(new)` a file this
+plan creates. `…` stands for unchanged sibling files.
+
+```text
+rut.b2/
+├── crates/
+│   ├── rut-ast/                         # lexer + AST + grammar (one crate, three layers)
+│   │   └── src/{lexer/**, ast/**, parser/**}
+│   ├── rut-compiler/
+│   │   ├── src/
+│   │   │   ├── lib.rs
+│   │   │   ├── dump.rs
+│   │   │   ├── filed.rs                 # InPkg<T> dies (K6)
+│   │   │   ├── host.rs
+│   │   │   ├── identity.rs
+│   │   │   ├── manifest.rs
+│   │   │   ├── module_tree.rs           # (P8) re-keys rows by module_path
+│   │   │   ├── mods/{mod.rs, edges.rs}
+│   │   │   ├── session/{mod.rs, error.rs, files.rs, load.rs}
+│   │   │   ├── graph/
+│   │   │   │   ├── mod.rs
+│   │   │   │   ├── program.rs           # ProgramGraph (K7)
+│   │   │   │   ├── imports.rs           # ImportIndex
+│   │   │   │   ├── inputs.rs            # CompileInputs/BoundDep
+│   │   │   │   ├── walk.rs              # GraphWalk dies; compile_pkgs (K6)
+│   │   │   │   └── emit.rs              # Emitter/TyEmitter die (K6)
+│   │   │   ├── keyed/                   # (new K1/K2)
+│   │   │   │   ├── mod.rs
+│   │   │   │   ├── key.rs               # NodeKey/TypeKey/IfaceKey/BodyKey/CaptureCell/BindingId/PlaceError
+│   │   │   │   ├── label.rs             # LabelNames/label
+│   │   │   │   ├── data.rs              # PkgCompiledData (K6)
+│   │   │   │   └── native.rs            # NativeTable/NativeEntry
+│   │   │   ├── typed/                   # (new K2)
+│   │   │   │   ├── mod.rs
+│   │   │   │   └── ir.rs                # TypedIr/Kind/LocalRef/ParamBinding/BindingInfo
+│   │   │   ├── link/                    # (new K6)
+│   │   │   │   ├── mod.rs               # Linker
+│   │   │   │   └── label.rs             # GraphLabels
+│   │   │   └── pkg/
+│   │   │       ├── mod.rs
+│   │   │       ├── pipeline.rs          # the one schedule
+│   │   │       ├── build.rs             # Build (absorbs ProgramBuild)
+│   │   │       ├── sink.rs              # ProgramBuild dies (K6)
+│   │   │       ├── bind.rs
+│   │   │       ├── bodies.rs
+│   │   │       ├── roots.rs
+│   │   │       ├── exports.rs           # mint_rows/MintRows; read half -> data.rs
+│   │   │       ├── data.rs              # (new K6) PkgCompiledData read half
+│   │   │       ├── label.rs             # (new K6) CompileLabels
+│   │   │       ├── typecheck.rs         # (new K6) typecheck::own
+│   │   │       ├── templates.rs         # (new K6B) replaces generic_check
+│   │   │       ├── generic_check.rs     # dies (K6B)
+│   │   │       ├── mono.rs
+│   │   │       ├── scope.rs
+│   │   │       ├── scope/{decls.rs, foreigns.rs, labels.rs, names.rs}
+│   │   │       ├── state/{mod.rs, keys.rs (new K1), types.rs, composing.rs, mono.rs, conformance.rs}
+│   │   │       ├── resolve/{mod.rs, inst.rs, ty.rs, bounds.rs}
+│   │   │       ├── declare/{mod.rs, collect.rs, gates.rs, members.rs}
+│   │   │       ├── lower/              # (new K3/K4)
+│   │   │       │   ├── mod.rs
+│   │   │       │   ├── frame.rs        # Frames/law/captures
+│   │   │       │   ├── expr.rs
+│   │   │       │   ├── stmt.rs
+│   │   │       │   ├── lambda.rs
+│   │   │       │   ├── call/{mod.rs, free.rs, inherent.rs, path.rs, …}
+│   │   │       │   ├── async/{await.rs, block.rs, host.rs}
+│   │   │       │   └── opt/…
+│   │   │       └── body/
+│   │   │           ├── mod.rs
+│   │   │           ├── compile.rs
+│   │   │           ├── fn_scope.rs
+│   │   │           ├── capture.rs       # dies at K4 flip
+│   │   │           ├── recorder.rs      # (new K2)
+│   │   │           ├── code.rs
+│   │   │           ├── flow.rs
+│   │   │           ├── tyenv.rs
+│   │   │           ├── record.rs
+│   │   │           ├── closure.rs
+│   │   │           ├── intrinsic.rs
+│   │   │           ├── intrinsic/{api.rs, launcher.rs}
+│   │   │           ├── call/{mod.rs, free.rs, inherent.rs, path.rs, method.rs, …}
+│   │   │           │   # inline.rs -> inherent.rs (A1); splice/try_inline die
+│   │   │           └── asyncfn/{await.rs, block.rs, call.rs, host.rs}
+│   │   └── tests/
+│   │       ├── capsule_gate.rs
+│   │       ├── body_home_gate.rs
+│   │       ├── stage_tree_gate.rs
+│   │       ├── public_face.rs
+│   │       ├── pkg_pipeline_gate.rs
+│   │       ├── parse_once_gate.rs
+│   │       ├── word_gate.rs
+│   │       ├── keyed_keys.rs            # (new K1)
+│   │       ├── typed_vocab.rs           # (new K2)
+│   │       ├── typed_ir.rs              # (new K2)
+│   │       ├── keyed_law.rs             # (new K6)
+│   │       └── …
+│   ├── rut-ir/
+│   │   └── src/
+│   │       ├── lib.rs
+│   │       ├── id.rs
+│   │       ├── primitives.rs
+│   │       ├── program/{mod.rs, code.rs, exports.rs, finish.rs, walk.rs}
+│   │       ├── types/{boot.rs, crossing.rs, eq.rs, kind.rs, mod.rs, prim.rs, table.rs}
+│   │       ├── ops/{mod.rs, nat.rs, op.rs, scalar.rs, table.rs}
+│   │       └── sym/{mod.rs, well_known.rs}
+│   ├── rut-vm/                         # heap ← engine ← host rings
+│   │   └── src/{interp.rs, lib.rs, heap/**, engine/**, host/**}
+│   ├── rut-driver/                     # CLI run/pack, compiler driver
+│   │   ├── src/{run/**, builtin.rs, program.rs, pack/**, …}
+│   │   └── tests/
+│   │       ├── scope_roots.rs          # (new A1/A3)
+│   │       ├── call_abi.rs             # inline_abi.rs -> call_abi.rs (A1)
+│   │       ├── typed_ir.rs             # (new K2)
+│   │       ├── keyed_link.rs           # (new K6)
+│   │       ├── templates.rs            # (new K6B)
+│   │       └── …
+│   ├── rut-lsp/                        # editor core
+│   ├── rut-lsp-wasm/                   # wasm face
+│   ├── rut-wasm/                       # playground/book engine
+│   ├── rut-native/                     # source zip packer
+│   ├── rut-fmt/                        # formatter
+│   ├── rut-cli/                        # CLI
+│   ├── rut-testkit/                    # Scratch test helper
+│   └── rut-vm-threaded/                # threaded VM variant
+├── pkgs/
+│   └── <name>/
+│       ├── host/                       # crate rut-<name>; build.rs packs ../rut
+│       │   ├── Cargo.toml
+│       │   └── build.rs
+│       └── rut/                        # ordinary rut package
+│           ├── rut.jsonc
+│           └── src/…
+│   # builtin: pkgs/builtin/rut/src/{index.rut, launcher.rut, future.rut,
+│   # reflect.rut, codec.rut, disposal.rut, math.rut, primitives.rut,
+│   # stacktrace.rut, ty.rut, weak.rut}
+│   # futures: pkgs/futures/rut/src/index.rut
+├── docs/
+│   └── src/reference/{compiler.md, compilation-model.md, structs.md,
+│       embedding.md, async.md, …}
+├── examples/
+│   └── 05-todolist-web/src/mount.rs   # one ModuleSource literal
+├── integrations/
+│   ├── vscode-extension/
+│   └── rut-highlightjs/
+├── pkg-registry/                      # worker + web
+├── demo/                              # playground
+├── scripts/
+└── benches/
+```
+
+`pkg/field_defaults.rs` is not written (K6): an initializer is a body of its
+struct, `BodyKey::Node { node: the initializer's expression node, type_args:
+the struct's }`, and `FieldRow.default` is `Option<NodeKey>`.
+
 ### 1. The walk owns one table and one sink
 
 ```rust
