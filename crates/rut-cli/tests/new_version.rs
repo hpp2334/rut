@@ -2,9 +2,9 @@ use rut_cli::logic::new::{full_version, LOCK_TEMPLATE};
 
 /// `--version` carries the semver beside the baked pin — and the
 /// pin IS the MAX `@std-v` token in the lock template (the same
-/// scan `std_pin` runs, recomputed here against the raw bytes).
+/// scan `pin_tag` runs, recomputed here against the raw bytes).
 #[test]
-fn version_carries_the_baked_std_pin() {
+fn version_carries_the_baked_pin_tag() {
     let full = full_version();
     let (ver, pin) = full
         .split_once(" (")

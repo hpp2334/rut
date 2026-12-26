@@ -584,16 +584,14 @@ fn a_pub_use_of_a_dependency_name_inside_the_own_lane_binds() {
     assert_eq!(run_main_i32(&g), 3, "the own-lane consumer runs");
 }
 
-// ---- the std lane: same gate, the toolchain tree's ink pkg ----
+// ---- the std lane: same gate, the crate's ink pkg ----
 
-/// The toolchain tree's ink walk (`rut/ink`): only the root's
+/// The ink pkg through its crate's zip: only the root's
 /// closure compiles.
 fn std_graph_of(app_src: &str) -> rut_compiler::GraphOutput {
-    let tree = rut_native::dir_pkgs(
-        &std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../rut/ink"),
-    )
-    .expect("the ink walk");
-    let program = tree
+    let mounted = rut_driver::Bundle::parse(rut_ink::ZIP)
+        .expect("a package crate's zip is the packer's own bytes");
+    let program = mounted
         .pkgs()
         .iter()
         .cloned()

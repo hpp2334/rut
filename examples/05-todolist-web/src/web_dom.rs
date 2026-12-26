@@ -286,7 +286,7 @@ fn boot_page(rows: &str) -> Result<(), String> {
     )
     .map_err(|e| format!("the app's file set did not stage: {e}"))?;
     // the SAME declaration the native mirror's `biz_pkg` states
-    // (mount.rs): the manifest row set (ui + the std closure + the
+    // (mount.rs): the manifest row set (ui + the packages' closure + the
     // structural `web` row) is what makes the app's crossings nameable
     // — a pkg composed without its manifest refuses its own imports at
     // the link (nameability is declaration-scoped)

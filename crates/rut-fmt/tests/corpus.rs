@@ -18,7 +18,7 @@ fn corpus() -> Vec<std::path::PathBuf> {
     let roots = [
         std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../examples"),
         std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../demo/src/examples"),
-        std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../rut"),
+        std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../pkgs"),
         std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../benches/workloads"),
     ];
     let mut stack = roots.to_vec();

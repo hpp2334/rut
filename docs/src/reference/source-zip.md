@@ -183,11 +183,11 @@ by content addressing, and installs serialize per project.
 
 Packages publish as **source zips** per exact version through the
 package registry. The release tag `<name>@v<version>` triggers
-`.github/workflows/publish-package.yml`, which resolves `rut/<name>`,
+`.github/workflows/publish-package.yml`, which resolves `pkgs/<name>/rut`,
 mints a GitHub OIDC token with audience `REGISTRY_ORIGIN`, and runs:
 
 ```sh
-RUT_OIDC_TOKEN=<token> rut publish rut/<name> \
+RUT_OIDC_TOKEN=<token> rut publish pkgs/<name>/rut \
   --registry <REGISTRY_ORIGIN> --tag "$GITHUB_REF_NAME"
 ```
 

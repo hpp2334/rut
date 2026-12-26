@@ -4,7 +4,7 @@
   "name": "json_decode",
     "deps": {
     "ink": {
-      "path": "../../../rut/ink"
+      "path": "../../../pkgs/ink/rut"
     }
   }
 }

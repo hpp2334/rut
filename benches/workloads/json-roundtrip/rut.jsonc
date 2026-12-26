@@ -11,10 +11,10 @@
   "name": "json_roundtrip",
     "deps": {
     "json": {
-      "path": "../../../rut/json"
+      "path": "../../../pkgs/json/rut"
     },
     "ink": {
-      "path": "../../../rut/ink"
+      "path": "../../../pkgs/ink/rut"
     }
   }
 }

@@ -13,19 +13,19 @@ what makes the directory **the runnable unit**: `rut run <dir>` (or its
 packed artifact — the source `.zip`) is
 the only run lane — a loose `.rut` file is not
 a program ([the rut CLI](cli.md)). This page is the manifest grammar,
-the resolution laws, and where everything lives in the toolchain tree.
+the resolution laws, and where everything lives in the repo.
 
 ## The manifest
 
 ```jsonc
-// rut/greet/rut.jsonc — a package: the body is src/index.rut
+// pkgs/greet/rut/rut.jsonc — a package: the body is src/index.rut
 {
   "name": "greet"
 }
 
 // a consumer (an app directory): a `path` row for a sibling package
 // of your own, registry `version` rows (or direct url rows) for the
-// toolchain's packages — the pins live in the app's rut.lock
+// repo's packages — the pins live in the app's rut.lock
 // (`rut install` writes it; lock format version 2)
 {
   "name": "app",
@@ -110,9 +110,9 @@ the fix — comments are the prose now.
 - **`builtin` needs no `deps` row** — every package compile is offered
   the engine's compiled exports unconditionally, and the package name
   is reserved against user manifests
-  ([builtin and the swappable packages](stdlib.md)). Every gated name
+  ([builtin and the packages](packages.md)). Every gated name
   still rides an edge — `import { panic } from "builtin"` — per
-  [builtin and the swappable packages](stdlib.md).
+  [builtin and the packages](packages.md).
 
 ## Module trees
 
@@ -187,10 +187,10 @@ myhost/
         └── index.rut     # myhost::net — the tree's rows
 ```
 
-## The toolchain tree
+## The repo tree
 
 ```
-rut/
+repo/
 ├── crates/
 │   ├── rut-ast/          # the frontend: src/lexer/ (spans, tokens,
 │   │                     #   the lexer, diagnostics, the splice), the
@@ -206,9 +206,8 @@ rut/
 │   ├── rut-vm/           # heap, interpreter, driving loop
 │   ├── rut-vm-threaded/  # tail-call threaded dispatch (nightly `become`)
 │   ├── rut-driver/       # the run chain: Bundle, Session, Compiled; bundles, pack, the store
-│   ├── rut-native/       # the host half: Disk, MemDepot, HttpRemote, dir_pkgs, rut_home
+│   ├── rut-native/       # the host half: Disk, MemDepot, HttpRemote, dir_pkgs, pack_dir, rut_home
 │   ├── rut-fmt/          # the formatter
-│   ├── rut-std/          # host bodies: ink, strbuild, http, futures
 │   ├── rut-wasm/         # the wasm ABI (compile/run envelope)
 │   ├── rut-lsp/          # the language core: the queries + the sealed
 │   │                     #   `doc` module (classifier, Document); the
@@ -217,7 +216,10 @@ rut/
 │   ├── rut-lsp-wasm/     # the wasm-bindgen face over rut-lsp: the
 │   │                     #   editor ABI served in-process
 │   └── rut-cli/          # the `rut` binary ([The rut CLI](cli.md))
-├── rut/                  # the in-tree packages (below)
+├── pkgs/                 # the packages — each <name>/ holds the two
+│   │                     #   halves: rut/ (the package directory) +
+│   │                     #   host/ (the crate rut-<name>; builtin has
+│   │                     #   no crate) ([below](#the-packages))
 ├── examples/             # 00-todolist … 06-github-viewer-cli
 ├── demo/                 # the wasm playground (React + rspack)
 ├── benches/              # cross-runtime benchmarks
@@ -232,7 +234,7 @@ on the vm's `HostPkgContext`/`HostRegistry` for the install law),
 `rut-native`
 beside the driver (it depends on the driver, never the reverse — the
 driver is provably pure: no fs, no net, no `std::path`), hosts
-(`rut-std`, `rut-wasm`) on top, and `rut-cli`/`demo` above those.
+(`rut-wasm`, the package crates' `rut-<name>` half) on top, and `rut-cli`/`demo` above those.
 `rut-lsp` sits on the frontend crates — tokens, diagnostics, and
 symbols need no VM — plus the driver's pure core for manifest and
 bundle parsing (the dep tables behind the editor's dep walk). It is
@@ -248,27 +250,38 @@ the thin wasm-bindgen face over that core: every exported method
 delegates onto the `Lsp` handle, so the extension and the playground
 bundle the face with no second implementation to keep in step.
 
-## The in-tree packages
+## The packages
 
-`rut/` carries the standard and swappable packages the CLI offers on
-demand:
+`pkgs/` is the repo's one package home: ONE directory per package,
+holding its two halves side by side. `rut/` is an ordinary package
+directory (`rut.jsonc` naming itself — its `"version"` is the
+workspace's — plus `src/`); `host/` is the crate `rut-<name>`, whose
+`build.rs` embeds `../rut` as its source zip through the one packer
+(`rut_native::pack_dir`) and whose whole surface is `ZIP` + `pkg()` —
+the bytes `rut pack pkgs/<name>/rut` answers, what `rut publish`
+uploads, and what `Session::builder().package(..)` folds into a run
+([embedding](embedding.md)). The one exception is `builtin`, the
+engine surface: it sits in the same home and has NO crate — the driver
+embeds its files and the VM seeds its rows; nobody offers it.
 
-| package | shape |
-|---|---|
-| `builtin` | the language's engine surface — the intrinsic primitives (the float math members on `f32`/`f64` included), the three intrinsic structs and the engine's `Future<T>`, the intrinsic functions, and the constants, written in rut as `intrinsic` declarations the compiler lowers; auto-mounted into every package compile, and reserved against user packages |
-| `ink` | the logger — its two `export host function` rows and the `Logger` wrapper struct in one package; bodies in `rut-std` (`ink::pkg`) |
-| `strbuild` | the string builder — the five rows beside the `StringBuilder` struct; bodies in `rut-std` |
-| `futures` | the typed surface over `builtin`'s capability-gated launcher intrinsics (`launch_future`, `sleep`, `select2`, `completer`) — pure rut, no host rows |
-| `http` | the std HTTP lanes — the rows in the pkg's own `net/` + `stream/` mods, the `HttpClient` face over them; bodies in `rut-std` |
-| `bench-cross` | the crossing-tax benchmark rows (host rows, bodies in `rut-std`) |
-| `myhost` | the mod-tree pilot — an ordinary pkg whose rows organize under `net/` ([above](#host-rows-in-the-tree)) |
-| `flow` | the push pipeline (`Flow<E>`; its `ArrFlow` wrapper over the builtin `[T]` — a set is `map<K, nil>`) |
-| `json` | the serde pkg — owns the wrapper families over `[T]` and the primitive `map<K, V>`, plain `deps` ([Dependency kinds](dependency-kinds.md)) |
-| `sse` | the pure-rut event-stream pkg (over `http` + `futures`) — `EventSource` reconnects + `SseParser` |
+| package | `rut/` half | `host/` half — the door |
+|---|---|---|
+| `builtin` | the language's engine surface — the intrinsic primitives (the float math members on `f32`/`f64` included), the three intrinsic structs and the engine's `Future<T>`, the intrinsic functions, and the constants, written in rut as `intrinsic` declarations the compiler lowers; auto-mounted into every package compile, and reserved against user packages | | none — the engine surface, never offered |
+| `ink` | the logger — its two `export host function` rows and the `Logger` wrapper struct in one package | `rut-ink` — `pkg(sink)` routes the rows to your sink |
+| `strbuild` | the string builder — the five rows beside the `StringBuilder` struct | `rut-strbuild` — `pkg()` binds the rows |
+| `futures` | the typed surface over `builtin`'s capability-gated launcher intrinsics (`launch_future`, `sleep`, `select2`, `completer`) — pure rut, no host rows | | `rut-futures` — pure rut: `pkg()` answers the zip, no bodies || `http` | the HTTP lanes — the rows in the pkg's own `net/` + `stream/` mods, the `HttpClient` face over them | `rut-http` — `pkg()` (reqwest, native), `pkg_over(backend)`, `pkg_with(f)`, `pkg_fetch()` (wasm) — all over the same `ZIP` |
+| `bench_cross` | the crossing-tax benchmark rows (host rows) | `rut-bench_cross` — `pkg()` binds them |
+| `myhost` | the mod-tree pilot — an ordinary pkg whose rows organize under `net/` ([above](#host-rows-in-the-tree)) | `rut-myhost` — `pkg()` binds them |
+| `flow` | the push pipeline (`Flow<E>`; its `ArrFlow` wrapper over the builtin `[T]` — a set is `map<K, nil>`) | `rut-flow` — pure rut: `pkg()` answers the zip, no bodies |
+| `json` | the serde pkg — owns the wrapper families over `[T]` and the primitive `map<K, V>`, plain `deps` ([Dependency kinds](dependency-kinds.md)) | `rut-json` — pure rut: `pkg()` answers the zip |
+| `sse` | the pure-rut event-stream pkg (over `http` + `futures`) — `EventSource` reconnects + `SseParser` | `rut-sse` — pure rut: `pkg()` answers the zip |
 
-Nothing in the engine knows the swappable packages' names — deps are
-resolved by name from manifests; a host may replace the non-`builtin`
-set wholesale ([Embedding and native modules](embedding.md)).
+Nothing in the engine knows the packages' names — deps are
+resolved by name from manifests; a host may replace any of them
+wholesale ([Embedding and native modules](embedding.md)). The gates
+hold the law: `crates/rut-testkit/tests/packages_gate.rs` checks the
+layout, the crates' embedded bytes, and that no production code
+reaches a package by path.
 
 ## The playground
 

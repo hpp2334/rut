@@ -4,7 +4,7 @@ Packages publish as **source zips** per exact version through the
 package registry (the Worker in `pkg-registry`). A release tag
 `<name>@v<version>` triggers `.github/workflows/publish-package.yml`,
 which mints a GitHub OIDC token with audience `REGISTRY_ORIGIN` and runs
-`rut publish rut/<name> --registry <REGISTRY_ORIGIN> --tag
+`rut publish pkgs/<name>/rut --registry <REGISTRY_ORIGIN> --tag
 "$GITHUB_REF_NAME"` ([the rut CLI](cli.md#publish)). Published versions
 are immutable: `201` published, `200` unchanged, `409 version_exists`
 for a different digest, `403 no_trusted_publisher`, `404

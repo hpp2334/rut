@@ -1,7 +1,7 @@
-//! flow e2e — the `rut/flow` push-pipeline package through the shipped
-//! source-zip lane: the consumer world mounts the unpacked live flow
-//! source zip (packed fresh through the one packer — its closure rides
-//! inside), and every case runs the full pipeline:
+//! flow e2e — the `flow` push-pipeline package through the shipped
+//! source-zip lane: the consumer world mounts the unpacked package zip
+//! (the crate's own bytes — its closure rides inside), and every case
+//! runs the full pipeline:
 //! compile → decode → verify → interpret. The surface: the `Flow::new`
 //! push-fn entries (the wrapper constructions are flow's own — the
 //! wrappers stay the declared `IntoFlow` rows), the adapters
@@ -16,30 +16,16 @@
 //! The spellings below are the surface under test.
 
 use rut_vm::interp::{HostRegistry, Limits, Vm};
-use std::path::PathBuf;
 
-fn root() -> PathBuf {
-    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..")
-}
-
-/// The flow closure's unpacked zip — the live tree packed fresh: the
+/// The flow closure's unpacked zip — the package crate's own bytes: the
 /// zip carries its closure closed (the rewritten rows resolve inside),
 /// so ONE unpack mounts the whole graph — no container dep rides inside
 /// it (`map` and `[T]` are primitives). This is the source transport's
 /// own lane (`rut install` unpacks the same bytes into
 /// `deps/<name>@<fp16>/` and mounts the directory package it carries).
 fn unpacked_flow() -> Vec<rut_driver::Pkg> {
-    let base = root();
-    let fs = rut_native::Disk::new();
-    let depot = rut_native::MemDepot::new();
-    let bytes = rut_driver::Packer::builder(&fs, &depot)
-        .build()
-        .pack(&base.join("rut/flow").to_string_lossy())
-        .unwrap_or_else(|e| panic!("pack rut/flow: {e}"))
-        .bytes()
-        .to_vec();
-    let entries =
-        rut_driver::bundle::read_srczip(&bytes).unwrap_or_else(|e| panic!("read flow.zip: {e}"));
+    let entries = rut_driver::bundle::read_srczip(rut_flow::ZIP)
+        .unwrap_or_else(|e| panic!("read flow.zip: {e}"));
     let dir = rut_testkit::Scratch::new("flow-e2e");
     for (path, data) in &entries {
         let p = dir.join(path);
@@ -56,10 +42,10 @@ fn unpacked_flow() -> Vec<rut_driver::Pkg> {
 /// The consumer world: core mounted, the flow closure's
 /// unpacked zip, ink for the logger.
 fn setup(src: &str) -> (Vm, std::rc::Rc<std::cell::RefCell<Vec<String>>>) {
-    let base = root();
     let mut program = rut_driver::Bundle::builder();
-    let ink = rut_native::dir_pkgs(&base.join("rut/ink")).expect("mount ink");
-    for p in ink.pkgs() {
+    let mounted = rut_driver::Bundle::parse(rut_ink::ZIP)
+        .expect("a package crate's zip is the packer's own bytes");
+    for p in mounted.pkgs() {
         program = program.pkg(p.clone());
     }
     for p in unpacked_flow() {
@@ -95,10 +81,9 @@ fn setup(src: &str) -> (Vm, std::rc::Rc<std::cell::RefCell<Vec<String>>>) {
     let lines = std::rc::Rc::new(std::cell::RefCell::new(Vec::<String>::new()));
     let sink = lines.clone();
     let mut hosts = HostRegistry::new();
-    hosts.install_host_pkg(
-        &ctx,
-        rut_std::ink::pkg(move |m| sink.borrow_mut().push(m.to_string())),
-    );
+    for h in rut_ink::pkg(move |m| sink.borrow_mut().push(m.to_string())).hosts {
+        hosts.install_host_pkg(&ctx, h);
+    }
     hosts.verify_against(&ctx.flatten());
     let limits = Limits {
         fuel: Some(8_000_000),
@@ -473,8 +458,9 @@ fn unannotated_lambda_diagnoses_with_the_fix() {
     // the inference ladder's last rung is the diagnostic: an
     // unannotated lambda cannot drive the method's inference
     let mut program = rut_driver::Bundle::builder();
-    let ink = rut_native::dir_pkgs(&root().join("rut/ink")).expect("ink");
-    for p in ink.pkgs() {
+    let mounted = rut_driver::Bundle::parse(rut_ink::ZIP)
+        .expect("a package crate's zip is the packer's own bytes");
+    for p in mounted.pkgs() {
         program = program.pkg(p.clone());
     }
     for p in unpacked_flow() {
@@ -531,8 +517,9 @@ fn for_of_over_a_flow_is_refused() {
     // type, the retired `[iterable]` desugar is now a refusal, and the
     // drive is the `iterate`/`for_each` member the cases above spell
     let mut program = rut_driver::Bundle::builder();
-    let ink = rut_native::dir_pkgs(&root().join("rut/ink")).expect("ink");
-    for p in ink.pkgs() {
+    let mounted = rut_driver::Bundle::parse(rut_ink::ZIP)
+        .expect("a package crate's zip is the packer's own bytes");
+    for p in mounted.pkgs() {
         program = program.pkg(p.clone());
     }
     for p in unpacked_flow() {

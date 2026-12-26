@@ -1,49 +1,32 @@
-//! The toolchain-tree lane — the mount-only walk over the real
-//! filesystem. The Packer ([`rut_driver::Packer::pack`]) is a
-//! directory's one DOOR to the wire (pack + parse); what stays here is
-//! the OFFER lane the hosts and tests ride — the walked pkgs for
-//! someone else's program (a mount-only yield: source pkgs, no
-//! compile, no emission — exactly the shape a hand-mounted world
-//! composes against). [`dir_pkgs`] rides that Packer — the source pack
-//! stages the closure without compiling, and
-//! [`rut_driver::Bundle::parse`] answers the program value.
-
-use std::path::PathBuf;
+//! The offer lane — the mount-only walk over the real filesystem. The
+//! Packer ([`rut_driver::Packer::pack`]) is a directory's one DOOR to
+//! the wire (pack + parse); what stays here is the OFFER lane the
+//! hosts and tests ride — the walked pkgs for someone else's program
+//! (a mount-only yield: source pkgs, no compile, no emission — exactly
+//! the shape a hand-mounted world composes against). [`pack_dir`] and
+//! [`dir_pkgs`] ride that Packer — the source pack stages the closure
+//! without compiling, and [`rut_driver::Bundle::parse`] answers the
+//! program value.
 
 use rut_driver::RunError;
 
 use crate::mem_depot::MemDepot;
 use crate::source::Disk;
 
-/// The toolchain tree's `rut/` directory — the standard packages' home
-/// (`calc`, `futures`, …), found relative to this crate (the
-/// same math the old driver-side constructors used).
-pub fn tree_dir() -> PathBuf {
-    std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../../rut")
-        .canonicalize()
-        .expect("the toolchain tree's rut/ dir")
-}
-
-/// One toolchain-tree package as a program pkg — `rut/<name>`. The
-/// hosts' offer for the engine-adjacent surfaces (`calc`, …). A
-/// package whose `[deps]` pull MORE pkgs into the walk is refused:
-/// offer the whole closure instead ([`dir_pkgs`] over the same
-/// directory), never a silently-truncated world.
-pub fn tree_pkg(name: &str) -> Result<rut_driver::Pkg, RunError> {
-    let program = dir_pkgs(&tree_dir().join(name))?;
-    let mut pkgs = program.pkgs().iter();
-    let first = pkgs
-        .next()
-        .ok_or_else(|| RunError::law(format!("rut/{name} stages an empty closure")))?;
-    if pkgs.next().is_some() {
-        return Err(RunError::law(format!(
-            "rut/{name} walks to a closure ({} pkgs) — offer the whole yield (`dir_pkgs`), \
-             not a single pkg",
-            program.pkgs().len()
-        )));
-    }
-    Ok(first.clone())
+/// A package directory's SOURCE ZIP bytes — the one packer over the
+/// real filesystem and an empty [`MemDepot`] (`path` rows resolve from
+/// disk; a `url` row is the loud install-first refusal — this lane
+/// never fetches). The bytes a package crate embeds and `rut publish`
+/// uploads.
+pub fn pack_dir(dir: &std::path::Path) -> Result<Vec<u8>, RunError> {
+    let fs = Disk::new();
+    let key = dir.to_string_lossy().into_owned();
+    let depot = MemDepot::new();
+    let packed = rut_driver::Packer::builder(&fs, &depot)
+        .build()
+        .pack(&key)
+        .map_err(|e| RunError::law(e.to_string()))?;
+    Ok(packed.bytes().to_vec())
 }
 
 /// The closed-world offer lane: a package directory — and, recursively,
@@ -56,12 +39,5 @@ pub fn tree_pkg(name: &str) -> Result<rut_driver::Pkg, RunError> {
 /// source bodies, mount-only semantics. `Bundle::root_spec` names the root
 /// package; fold `program.pkgs()` into a `Bundle::builder()` to compose.
 pub fn dir_pkgs(dir: &std::path::Path) -> Result<rut_driver::Bundle, RunError> {
-    let fs = Disk::new();
-    let key = dir.to_string_lossy().into_owned();
-    let depot = MemDepot::new();
-    let packed = rut_driver::Packer::builder(&fs, &depot)
-        .build()
-        .pack(&key)
-        .map_err(|e| RunError::law(e.to_string()))?;
-    rut_driver::Bundle::parse(packed.bytes())
+    rut_driver::Bundle::parse(&pack_dir(dir)?)
 }

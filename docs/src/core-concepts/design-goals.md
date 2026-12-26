@@ -81,7 +81,7 @@ implementation — is fourfold, and each item has a structural answer:
    contract is deliberately tiny: primitives, sequences, the keyed
    table, channels, string building. Everything else is library — JSON,
    logging, and the host's own domain are ordinary packages, several of
-   them written *in rut* and swappable.
+   them written *in rut* and replaceable.
 
 3. **Too slow without a JIT.** Interpreter-only JS runs one to two
    orders of magnitude slower, because a JS engine's speed *is* its JIT.

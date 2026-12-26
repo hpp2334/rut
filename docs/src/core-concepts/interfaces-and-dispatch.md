@@ -245,10 +245,10 @@ done
 The closure is an ordinary closure — the capture law covers it like
 every other: scalars copy, ref-headed bindings share their slot (see
 [functions, closures, and generics](../reference/functions-closures-generics.md)).
-The std's `Flow<E>` packages the shape with the adapters chained on —
+The `flow` package's `Flow<E>` packages the shape with the adapters chained on —
 `pipe.filter(..).for_each(..)`,
 `ArrFlow::from_flow(pipe).collected()` — see
-[builtin and the swappable packages](../reference/stdlib.md).
+[builtin and the packages](../reference/packages.md).
 
 ## Engine contracts are not interfaces
 

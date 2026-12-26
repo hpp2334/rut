@@ -39,16 +39,14 @@ fn vm_at(dir: &str) -> Vm {
                 .root(loaded.root_spec().expect("a parsed archive names its root")),
             |b, p| b.pkg(p),
         )
-        .pkg(rut_native::tree_pkg("strbuild").expect("the toolchain tree's rut/strbuild"))
         .build();
-    let compiled = rut_driver::Session::builder()
+    let chain = rut_driver::Session::builder()
         .bundle(program)
-        // the host BODY bindings are not program data — they ride the
-        // one non-bundle door
-        .host(rut_std::strbuild::pkg())
-        .build()
-        .compile()
-        .expect("compile the walk");
+        // strbuild's source rides json's own closure (its zip is
+        // closed); the crate offer carries the bodies too — the one
+        // `.package()` line is both halves
+        .package(rut_strbuild::pkg());
+    let compiled = chain.build().compile().expect("compile the walk");
     assert!(
         compiled.graph.diags.is_empty(),
         "diags: {}",

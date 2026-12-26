@@ -7,7 +7,7 @@ decode, the human-size formatter, every message and exit code run in
 the VM. The Rust half is a pure embedder: mount packages, bind host
 bodies, launch the brain, ride the engine's driving loop to idle,
 exit with the brain's i32 (`0` ok, `1` runtime error, `2` usage). This is the
-worked example for the std `http` lane's redesigned face —
+worked example for the `http` package's redesigned face —
 `HttpClient`, builder-style construction, and async-only send with
 true streaming.
 
@@ -84,7 +84,7 @@ JSON, formatting) is the same sync code it always was.
 
 ### The http face: build a request, await the send
 
-The std `http` package is **async-only and unsuffixed**: only the
+The `http` package is **async-only and unsuffixed**: only the
 operations that really wait are async points, everything else is sync
 construction sugar. The five verbs are build sugars (`get`/`post`/
 `put`/`patch`/`del` — the DELETE verb spells `del`; the wire still
@@ -111,7 +111,7 @@ async function do_list(client: HttpClient, owner: str, repo: str, rf: str) -> i3
 ```
 
 `list` is the **drain** lane: one `body()` await pulls the whole
-tree, and the JSON decode goes through the std `json` package's
+tree, and the JSON decode goes through the `json` package's
 reader through this file's LOCAL shim `decode_root_bytes` — json's
 generic-function bodies are owner-anchored, so the canonical entries could
 never be seeded for this pkg's types (the example's README discloses
@@ -170,8 +170,8 @@ dead reader) rather than trapping.
 
 The `Response` struct wraps the host's opaque handle with sync
 readbacks — status, the 2xx test, and the sticky mid-read failure
-([the std
-packages](../reference/stdlib.md)); the transport failure never gets
+([the
+packages](../reference/packages.md)); the transport failure never gets
 here — `send()` answers it on the channel before a response exists:
 
 ```rut
@@ -208,9 +208,6 @@ let mut program = rut_driver::Bundle::builder()
 for p in loaded.pkgs() {
     program = program.pkg(p.clone());
 }
-for p in world::walk_pkgs(base.join("../../rut/futures"))?.pkgs() {
-    program = program.pkg(p.clone());          // the futures pkg — the launcher set `boot` drives
-}
 for p in rgh_host.pkgs() {
     program = program.pkg(p.clone());          // the example's own CLI-I/O rows
 }
@@ -220,8 +217,10 @@ let mut chain = rut_driver::Session::builder().bundle(program);
 // the ONE world's body installs (src/world.rs): strbuild
 // (json's writer rides it), futures — and the http lane the
 // binary names itself (the real reqwest side)
-for hp in world::host_pkgs(rut_std::http::pkg()) {
-    chain = chain.host(hp);
+for pkg in world::packages(rut_http::pkg()) {
+    for h in pkg.hosts {
+        chain = chain.host(h);
+    }
 }
 let compiled = chain.build().compile()?;
 ```
@@ -230,9 +229,9 @@ The walk pulls json's own `deps` along — `strbuild` — so
 the whole serde surface, wrapper families included, is
 in the closure ([Dependency
 kinds](../reference/dependency-kinds.md)); the `strbuild` rows
-the writer declares are bound in the same home (`strbuild::pkg()`).
+the writer declares are bound in the same home (`rut_strbuild::pkg()`).
 The HTTP
-bodies install through `http::pkg()` (the reqwest lane);
+bodies install through `rut_http::pkg()` (the reqwest lane);
 the example's own rows are CLI I/O only — `out` (stdout), `eprint`,
 the file pair, and `exit` — declared in
 the example-local `rgh_host` package (host rows beside ordinary
@@ -240,8 +239,8 @@ source) and verified against the
 bindings at boot ([Host functions](../reference/host-fns.md)). One
 consequence: `rut run` cannot
 host rgh itself — its rows are example-local — but ordinary HTTP
-programs do run under `rut run`, which offers the std http pkg by
-presence.
+programs do run under `rut run`, which installs the bodies of the
+packages it links.
 
 ## Takeaways
 
@@ -249,7 +248,7 @@ presence.
   the fetch sites only; the embedder launches, rides the engine's
   driving loop to idle, and exits with the brain's code.
 - **Headers-first send + one-shot body/stream** is the whole mental
-  model of the std http lane — drain JSON in one await, stream files
+  model of the `http` lane — drain JSON in one await, stream files
   chunk by chunk.
 - **Failures are values end to end**: transport errors, 404s, wire
   deaths, and io errors all become messages plus exit codes.
@@ -260,5 +259,6 @@ presence.
   is json's own source, compiled where json compiles — the container
   package rides along as json's plain dep.
 
-The lane's declarations live in the std tree; for the runner behind
+The `http` package's declarations live in `pkgs/http/rut`; for the
+runner behind
 `rut run`, see [the rut CLI](../reference/cli.md).

@@ -58,8 +58,9 @@ lives at **<https://playground.rut.hpp2334.com>**.
 ## The repo
 
 ```
-crates/     the implementation: lexer, parser, compiler, VM, std, CLI, wasm
-rut/        the in-tree rut packages (builtin, flow, ink, json, http, …)
+crates/     the implementation: lexer, parser, compiler, VM, CLI, wasm
+pkgs/       the packages (builtin, flow, ink, json, http, … — each one
+            directory with its rut/ + host/ halves)
 examples/   six runnable end-to-end projects
 demo/       the wasm playground
 docs/       this book (built with mdbook)

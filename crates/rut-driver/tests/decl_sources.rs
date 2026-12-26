@@ -158,12 +158,14 @@ fn consumer_compiles_against_a_host_row_source_zip_url_dep() {
     assert!(units.graph.program.is_some(), "the consumer links");
 }
 
-/// The real tree std pkgs, shim-packed: the std manifests ride
+/// The real package roots, shim-packed: the manifests ride
 /// byte-for-byte, and the root module rides under `src/`. `ink` and
 /// `futures` are ordinary source pkgs whose own modules declare the
 /// `pub host fn` rows (the pairs merged — there is no `*_host` pkg).
-fn shim_tree_pkg(tag: &str, name: &str) -> (rut_testkit::Scratch, PathBuf) {
-    let tree = PathBuf::from(concat!(env!("CARGO_MANIFEST_DIR"), "/../../rut")).join(name);
+fn shim_pkg_root(tag: &str, name: &str) -> (rut_testkit::Scratch, PathBuf) {
+    let tree = PathBuf::from(concat!(env!("CARGO_MANIFEST_DIR"), "/../../pkgs"))
+        .join(name)
+        .join("rut");
     let root = scratch(tag);
     let dir = root.join(name);
     let toml = std::fs::read_to_string(tree.join("rut.jsonc")).unwrap();
@@ -177,29 +179,30 @@ fn shim_tree_pkg(tag: &str, name: &str) -> (rut_testkit::Scratch, PathBuf) {
 }
 
 #[test]
-fn the_real_tree_pkgs_pack_and_load() {
+fn the_real_package_roots_pack_and_load() {
     // `futures` declares NO host row (the parked-stack law: the
     // launcher is the engine's capability-gated intrinsics behind rut
     // code) — only the host-row packages mount
     for (name, has_host_rows) in [("ink", true), ("futures", false)] {
-        let (_base, dir) = shim_tree_pkg("tree", name);
-        let bytes = pack_zip(&dir, &empty()).unwrap_or_else(|e| panic!("pack rut/{name}: {e}"));
+        let (_base, dir) = shim_pkg_root("pkg", name);
+        let bytes =
+            pack_zip(&dir, &empty()).unwrap_or_else(|e| panic!("pack pkgs/{name}/rut: {e}"));
         let entries = rut_driver::bundle::read_srczip(&bytes).expect("read the zip");
         let names: Vec<String> = entries.iter().map(|(n, _)| n.clone()).collect();
         assert_eq!(
             names,
             vec!["rut.jsonc".to_string(), "src/index.rut".to_string()],
-            "rut/{name}: the root module rides under src/: {names:?}"
+            "pkgs/{name}/rut: the root module rides under src/: {names:?}"
         );
-        let session =
-            rut_driver::Bundle::parse(&bytes).unwrap_or_else(|e| panic!("load rut/{name}: {e}"));
+        let session = rut_driver::Bundle::parse(&bytes)
+            .unwrap_or_else(|e| panic!("load pkgs/{name}/rut: {e}"));
         assert_eq!(session.root_spec().map(Spec::pkg), Some(name));
         // a real std pkg with host rows mounts them under the bare-name
         // scope (the rows are its own)
         let mounted = host_ctx(pkg_named(&session, name)).is_mounted(name);
         assert_eq!(
             mounted, has_host_rows,
-            "rut/{name}: the host-row mount answers the package's own rows"
+            "pkgs/{name}/rut: the host-row mount answers the package's own rows"
         );
     }
 }
@@ -315,6 +318,9 @@ fn std_then_a_host_row_source_zip_consumer_runs_the_pattern() {
     table.insert(url.to_string(), bytes);
     write_lock(&app, &table);
     let session = load(&app, &common::Table::from(table).depot()).expect("load");
+    let strbuild = rut_strbuild::pkg()
+        .bundle()
+        .expect("a package crate's zip is the packer's own bytes");
     let mut program = session.pkgs().iter().cloned().fold(
         rut_driver::Bundle::builder().root(
             session
@@ -323,8 +329,9 @@ fn std_then_a_host_row_source_zip_consumer_runs_the_pattern() {
         ),
         |b, p| b.pkg(p),
     );
-    program =
-        program.pkg(rut_native::tree_pkg("strbuild").expect("the toolchain tree's rut/strbuild"));
+    for p in strbuild.pkgs() {
+        program = program.pkg(p.clone());
+    }
     let g = rut_driver::Session::builder()
         .bundle(program.build())
         .build()

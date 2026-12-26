@@ -153,7 +153,7 @@ compiles into the one program**. A struct's methods cross on the
 exports' inherent rows (the
 ordinary call boundary — the `ink`-pattern packages over host rows
 compile like any other), and a generic export instantiates
-owner-anchored, the way the section above describes. The swappable std
+owner-anchored, the way the section above describes. The repo's
 packages (`ink`, `flow`, `json`, `strbuild`, `futures`, `http`,
 `sse`) are ordinary packages. See
 [Project structure and rut.jsonc](project-structure.md).

@@ -6,7 +6,7 @@
   "name": "binary_trees",
     "deps": {
     "ink": {
-      "path": "../../../rut/ink"
+      "path": "../../../pkgs/ink/rut"
     }
   }
 }

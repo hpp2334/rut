@@ -14,11 +14,10 @@ fn run(src: &str) -> Result<Vec<String>, String> {
     let lines: Rc<RefCell<Vec<String>>> = Rc::new(RefCell::new(Vec::new()));
     let sink_lines = Rc::clone(&lines);
 
-    let tree = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
     let mut program = rut_driver::Bundle::builder();
-    for d in ["rut/ink", "rut/futures"] {
-        let bundle = rut_native::dir_pkgs(&tree.join(d)).map_err(|e| e.to_string())?;
-        for p in bundle.pkgs() {
+    for zip in [rut_ink::ZIP, rut_futures::ZIP] {
+        let mounted = rut_driver::Bundle::parse(zip).map_err(|e| e.to_string())?;
+        for p in mounted.pkgs() {
             program = program.pkg(p.clone());
         }
     }
@@ -45,12 +44,16 @@ fn run(src: &str) -> Result<Vec<String>, String> {
     let prog = prog.clone();
 
     let mut hosts = HostRegistry::new();
-    hosts.install_host_pkg(
-        &ctx,
-        rut_std::ink::pkg(move |msg: &str| {
-            sink_lines.borrow_mut().push(msg.to_string());
-        }),
-    );
+    for h in rut_ink::pkg(move |msg: &str| {
+        sink_lines.borrow_mut().push(msg.to_string());
+    })
+    .hosts
+    {
+        hosts.install_host_pkg(&ctx, h);
+    }
+    // the async intrinsics' bodies (`__launch`/`__abort`/`__sleep`) —
+    // declared by the mounted futures pkg, bound here like the CLI's
+    // run chain binds them; inert for probes that never launch
     hosts.verify_against(&ctx.flatten());
     let limits = Limits {
         fuel: Some(10_000_000),

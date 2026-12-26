@@ -81,7 +81,7 @@ block before its first append, leaving every slice unchanged —
 a slice itself copies its bytes out — `f"{view}!"` yields a fresh
 string. The accumulator is linear in the total output — builtin ships no
 string-builder struct; a long-lived builder is the `strbuild` package's
-`StringBuilder` ([stdlib](stdlib.md)).
+`StringBuilder` ([packages](packages.md)).
 
 ## Cost model
 

@@ -175,7 +175,7 @@ the message, and (via `vm.fuel_used()`, `heap_usage()`) the budget context
   ([The Rc heap and destructors](rc-heap.md)).
 - `StackTrace::capture()` and the `StackTrace` struct — import-gated
   builtin names: `import { StackTrace } from "builtin"`
-  ([builtin and the swappable
-  packages](stdlib.md)).
+  ([builtin and the
+  packages](packages.md)).
 - The web runner surfaces the same data in its envelope: `"trap"` beside
   `"err"` ([Loading and the embed loop](loading.md)).

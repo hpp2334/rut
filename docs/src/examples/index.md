@@ -16,7 +16,7 @@ Each project has its own page in this chapter; the classics share
 | [02 — Digest](02-digest.md) | `cargo run -p digests` | byte-level codecs and hashes (MD5/SHA/base64/CRC/FNV); the host as an independent test oracle |
 | [03 — Plugin](03-plugin.md) | `cargo run -p plugin` | a package directory + source `.zip` chat-moderator plugin; re-entrant `vm.call`, both `opaque` directions |
 | [05 — Todolist web](05-todolist-web.md) | `cargo test -p todolist-web` + `node tests/e2e-browser.mjs` | a full page app whose brain is a two-package rut project — ten DOM/timer crossings over web_sys on wasm32 |
-| [06 — GitHub viewer CLI](06-github-viewer-cli.md) | `cargo run -p rgh -- --repo=… --ref=… list` | `rgh` — an async rut brain over the std `http` lane; headers-then-stream downloads, fixture-lane tests |
+| [06 — GitHub viewer CLI](06-github-viewer-cli.md) | `cargo run -p rgh -- --repo=… --ref=… list` | `rgh` — an async rut brain over the `http` package; headers-then-stream downloads, fixture-lane tests |
 | [The playground corpus](playground-corpus.md) | `cd demo && npm run smoke` | the classics: runnable programs, compiled and run by two gates |
 
 All Cargo commands run from the repository root. The runnable crates
@@ -38,7 +38,7 @@ tables**, all visible in the examples:
   manifest declares. The common case: `03-plugin`'s `plugin/rut.jsonc`
   declares `server = { path = "../server" }`, and
   [05 — Todolist web](05-todolist-web.md)'s `biz` package declares
-  `ui` (which itself pulls the collection packages). The std `json`
+  `ui` (which itself pulls the collection packages). The `json`
   package shows the wrapper shape — its array/map serialization
   wrappers are json's OWN source, and the container package is a plain
   `dep` riding along transitively.

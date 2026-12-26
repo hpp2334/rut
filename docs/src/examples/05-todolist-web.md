@@ -215,7 +215,7 @@ privacy boundary, which is why there are exactly two
   "deps": {
     // the sibling package — the consumer's own local package
     // (the keyed table is the ambient `map<K, V>` primitive, and
-    // `[T]` is the sequence primitive, so no std row is needed)
+    // `[T]` is the sequence primitive, so no package row is needed)
     "ui":      { "path": "../ui" }
   }
 }
@@ -232,7 +232,7 @@ share inside the package, `export` crosses to biz — and the grep gate
 pins that biz's import set stays exactly the two-package vocabulary. The native lane
 mounts the *directory* — the manifest, not a Rust function, is the package
 list. The `path` row is for the project's own sibling package; the
-toolchain's packages ride in as url deps from the std tree's jsDelivr
+repo's packages ride in as url deps from the jsDelivr
 CDN, pinned by each walk root's committed `rut.lock`
 ([dependency kinds](../reference/dependency-kinds.md)). The wasm lane
 mounts the same packages by hand as a mirror (the app's own tree
@@ -256,4 +256,4 @@ to byte-identical binaries.
 The async shape this page *simulates* (the request table + timers) is
 the real thing in [06 — GitHub viewer CLI](06-github-viewer-cli.md);
 the store's building blocks are in
-[the swappable packages](../reference/stdlib.md).
+[the packages](../reference/packages.md).

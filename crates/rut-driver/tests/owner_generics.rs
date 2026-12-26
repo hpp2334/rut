@@ -75,8 +75,14 @@ fn compiled_world(
     world: &rut_driver::Bundle,
     root: Option<&Spec>,
 ) -> Result<rut_driver::Compiled, rut_driver::RunError> {
-    let builder = rut_driver::Bundle::builder()
-        .pkg(rut_native::tree_pkg("strbuild").expect("the toolchain tree's rut/strbuild"));
+    let strbuild = rut_strbuild::pkg()
+        .bundle()
+        .expect("a package crate's zip is the packer's own bytes");
+    let builder = strbuild
+        .pkgs()
+        .iter()
+        .cloned()
+        .fold(rut_driver::Bundle::builder(), |b, p| b.pkg(p));
     let builder = match root {
         Some(root) => builder.root(root),
         None => builder,

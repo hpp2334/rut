@@ -238,4 +238,4 @@ t-1
 lift-off
 ```
 
-Next: [the standard library](stdlib.md).
+Next: [the packages](packages.md).

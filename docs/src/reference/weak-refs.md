@@ -31,7 +31,7 @@ strong cycle.
 
 `Weak` is builtin's exported surface: spell
 `import { Weak } from "builtin";` to bring the struct in
-([builtin and the swappable packages](stdlib.md)). A bare `Weak` does not
+([builtin and the packages](packages.md)). A bare `Weak` does not
 compile — the diagnostic is
 `` `Weak` is not in scope — `import { Weak } from "builtin"` ``.
 

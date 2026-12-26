@@ -54,25 +54,25 @@ fn mount_mid_dep(s: &mut S) {
 fn mount_std(s: &mut S) {
     s.index_file_at(
         "file:///std/flow/index.rut",
-        include_str!("../../../rut/flow/src/index.rut"),
+        include_str!("../../../pkgs/flow/rut/src/index.rut"),
         Some("flow"),
         "index.rut",
     );
     s.index_file_at(
         "file:///std/strbuild/index.rut",
-        include_str!("../../../rut/strbuild/src/index.rut"),
+        include_str!("../../../pkgs/strbuild/rut/src/index.rut"),
         Some("strbuild"),
         "index.rut",
     );
     s.index_file_at(
         "file:///std/json/index.rut",
-        include_str!("../../../rut/json/src/index.rut"),
+        include_str!("../../../pkgs/json/rut/src/index.rut"),
         Some("json"),
         "index.rut",
     );
     s.index_file_at(
         "file:///std/ink/index.rut",
-        include_str!("../../../rut/ink/src/index.rut"),
+        include_str!("../../../pkgs/ink/rut/src/index.rut"),
         Some("ink"),
         "index.rut",
     );
@@ -101,13 +101,13 @@ fn std_io_world() -> (Rc<MemIo>, String) {
         "offer function main() -> nil {\n}\n",
     );
     let srcs: &[(&str, &str)] = &[
-        ("flow", include_str!("../../../rut/flow/src/index.rut")),
+        ("flow", include_str!("../../../pkgs/flow/rut/src/index.rut")),
         (
             "strbuild",
-            include_str!("../../../rut/strbuild/src/index.rut"),
+            include_str!("../../../pkgs/strbuild/rut/src/index.rut"),
         ),
-        ("json", include_str!("../../../rut/json/src/index.rut")),
-        ("ink", include_str!("../../../rut/ink/src/index.rut")),
+        ("json", include_str!("../../../pkgs/json/rut/src/index.rut")),
+        ("ink", include_str!("../../../pkgs/ink/rut/src/index.rut")),
     ];
     for (n, src) in srcs {
         io.put(
@@ -1991,7 +1991,7 @@ fn http_builder_chain_completes_after_self_steps() {
     let mut s = S::boot();
     s.index_file_at(
         "file:///std/http/index.rut",
-        include_str!("../../../rut/http/src/index.rut"),
+        include_str!("../../../pkgs/http/rut/src/index.rut"),
         Some("http"),
         "index.rut",
     );

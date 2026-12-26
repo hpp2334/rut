@@ -1,5 +1,5 @@
 //! 06-github-viewer-cli — the offline session gate (the async brain
-//! over the REDESIGNED rut/http lane).
+//! over the REDESIGNED pkgs/http/rut lane).
 //!
 //! ZERO network: the HTTP lane rides `http::pkg_with` (the
 //! fixture lane) keyed on method+URL — the fixture map's keys ARE the
@@ -34,7 +34,7 @@ use std::rc::Rc;
 /// The fixture file store the fake backend's cells point into.
 type Store = Rc<RefCell<Vec<(char, String, Vec<u8>)>>>;
 
-use rut_std::http::{FixtureReply, HttpFixture};
+use rut_http::{FixtureReply, HttpFixture};
 use rut_vm::interp::Vm;
 use rut_vm::Trap;
 
@@ -123,10 +123,12 @@ fn brain(src: &str) -> rut_driver::Pkg {
 /// — the walked pkgs, each carrying its manifest), the core prelude
 /// riding auto, the body installs riding
 /// the chain, one `.compile()` (the gate ran inside).
-fn compile_brain(src: &str, extra_hosts: Vec<rut_vm::HostPkg>) -> rut_driver::Compiled {
+fn compile_brain(src: &str, extra_packages: Vec<rut_driver::Package>) -> rut_driver::Compiled {
     let mut chain = rut_driver::Session::builder().bundle(world::decl_world());
-    for hp in extra_hosts {
-        chain = chain.host(hp);
+    for pkg in extra_packages {
+        for h in pkg.hosts {
+            chain = chain.host(h);
+        }
     }
     let compiled = chain
         .bundle(
@@ -156,7 +158,7 @@ fn compile_brain(src: &str, extra_hosts: Vec<rut_vm::HostPkg>) -> rut_driver::Co
 /// mounts (the ONE world's declared rows + the brain's libs + the
 /// example's own host rows), runs the peer gate, compiles `index.rut`
 /// (the brain), verifies, binds the one world's body set
-/// (`world::host_pkgs` — the fixture lane passed in as the http
+/// (`world::packages` — the fixture lane passed in as the http
 /// member) + the rgh_host rows over the sinks (exit RECORDS — the
 /// one-way door is the embedder's), and checks the decl ↔ bodies
 /// contract pre-boot
@@ -167,8 +169,8 @@ fn boot(
     // manifest; the core prelude auto-rides) with the body installs
     // riding the chain
     let sinks = Sinks::default();
-    let (http_pkg, fx) = rut_std::http::pkg_with(fix);
-    let mut compiled = compile_brain(SRC, world::host_pkgs(http_pkg));
+    let (http_pkg, fx) = rut_http::pkg_with(fix);
+    let mut compiled = compile_brain(SRC, world::packages(http_pkg));
     let expected = world::expected();
 
     let limits = rut_vm::interp::Limits {
@@ -296,7 +298,7 @@ fn fixmap(
 }
 
 fn headers_empty_case(_h: &str) -> bool {
-    true // rgh sends no headers today; the builder test in rut-std pins the format
+    true // rgh sends no headers today; the builder test in rut-http pins the format
 }
 
 // ------------------------------------------------- the Rust reference ---
@@ -864,13 +866,13 @@ offer function boot_oneshot(url: str) -> nil {
 #[test]
 fn the_one_shot_law_degrades_second_takers() {
     let sinks = Sinks::default();
-    let (http_pkg, fx) = rut_std::http::pkg_with(|_m, _u, _h, _b| {
+    let (http_pkg, fx) = rut_http::pkg_with(|_m, _u, _h, _b| {
         Ok(FixtureReply::chunked(
             200,
             vec![b"ab".to_vec(), b"cd".to_vec()],
         ))
     });
-    let mut compiled = compile_brain(ONESHOT_SRC, world::host_pkgs(http_pkg));
+    let mut compiled = compile_brain(ONESHOT_SRC, world::packages(http_pkg));
     let expected = world::expected();
     let limits = rut_vm::interp::Limits {
         fuel: Some(4_000_000),
@@ -994,7 +996,7 @@ fn live_smoke_over_the_real_cdn() {
     // lane (http::pkg()), the real DNS, the real CDN, the engine's
     // driving loop
     let sinks = Sinks::default();
-    let mut compiled = compile_brain(SRC, world::host_pkgs(rut_std::http::pkg()));
+    let mut compiled = compile_brain(SRC, world::packages(rut_http::pkg()));
     let expected = world::expected();
     let limits = rut_vm::interp::Limits {
         fuel: Some(250_000_000),

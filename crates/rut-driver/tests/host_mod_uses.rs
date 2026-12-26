@@ -336,12 +336,8 @@ fn an_async_mod_row_binds_through_the_qualified_spelling() {
             .children(children)
             .build()
     };
-    let futures = rut_native::dir_pkgs(
-        std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("../../rut/futures")
-            .as_path(),
-    )
-    .expect("the futures pkg walks");
+    let futures = rut_driver::Bundle::parse(rut_futures::ZIP)
+        .expect("a package crate's zip is the packer's own bytes");
     let mut program = futures
         .pkgs()
         .iter()

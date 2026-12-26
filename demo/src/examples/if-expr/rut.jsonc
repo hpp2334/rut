@@ -5,7 +5,7 @@
   "name": "if_expr",
     "deps": {
     "ink": {
-      "path": "../../../../rut/ink"
+      "path": "../../../../pkgs/ink/rut"
     }
   }
 }

@@ -1,0 +1,2555 @@
+// json — the serde package: reflection-driven JSON for rut.
+//
+//   public function encode_json<T>(v: T) -> (?str, ?EncodeJsonError);
+//   public function decode_json<T>(s: str) -> (?T, ?DecodeJsonError);
+//   public function decode_json_bytes<T>(b: bytes) -> (?T, ?DecodeJsonError);
+//   public function write_json<T>(v: T, w: JsonWriter);
+//   public function read_json<T>(r: JsonReader) -> ?T;
+//   public interface OverriddenJsonCodec { .. }   // the one custom lane
+//
+// THE LAW:
+//   A cursor speaks JSON grammar. The shape comes from the reflection
+//   (`builtin::reflect`'s kind walk). The entry owns the one terminal
+//   door.
+//
+// Corollaries, all binding:
+// - One name per production, the same on both sides: begin_object,
+//   begin_array, key, string, number/int/float, boolean, null,
+//   end_object, end_array, finish, error.
+// - The advance owns the separator: key()/more() consume whitespace and
+//   the comma and PEEK the closer; end_object()/end_array() consume it.
+//   No caller sees a `,`, and the cursor keeps a per-level kind stack
+//   and asserts it on key/more/end_*.
+// - The element count is per level: a member/element after the first
+//   requires a comma. `{"a":1 "b":2}` and `[1 2]` are Unexpected.
+// - One failure channel per cursor: the cursor stores `?Error` (the
+//   struct itself). `error()` is a field read; `finish()` is the
+//   terminal door — sticky failure first, then the end-of-input /
+//   balance check.
+// - Decode distrusts the document; encode trusts the program. The
+//   reader validates grammar (strict UTF-8, numbers, escapes, depth,
+//   trailing input). The writer's numeric door takes a lexeme the
+//   PROGRAM produced (`w.number(t)`) and does not re-validate it; only
+//   the program's own structural limits are failures (`Depth`,
+//   `NotFinite`, `Misuse`, `KeyUnsupported`).
+// - Misuse is data, not a clamp: an unbalanced stack, a close of the
+//   wrong kind, a key outside an object, or a dangling key answers
+//   `EncodeErrorKind::Misuse`.
+//
+// THE PAIR LAW: `(?T, ?E)` with the EXACTLY-ONE-NIL invariant —
+// success = (value, nil), failure = (nil, err). json polices the pair
+// on ITSELF through the pkg test suite; the engine never does.
+//
+// THE REFLECTION LAW: the standard shape comes from `builtin::reflect`
+// (the walker's kind walk over the linked program's own tables — public
+// fields in declaration order, arrays, maps, enums, the leaf widths);
+// the custom shape is an `OverriddenJsonCodec` declaration (encode
+// rides the walker's `get` dispatch, decode rides its `dispatch`
+// dispatch — a type opts in by naming the interface on its head); the
+// main entries have no bound. No registry, no caller state, no
+// wrapper manufacture: `encode_json(64 as i64)` and
+// `decode_json<[Row]>(doc)` are the spellings.
+//
+// DECODE MODEL: DIRECT — the walker reads its expectations straight
+// off the cursor per the type's kind; there is NO DOM. A `[Row]`
+// decode mints exactly the program's own values, once, through the
+// reflect construction doors.
+//
+// THE NUMBER POLICY: the EXPECTED type decides the grammar. i64 takes
+// integer lexemes only (a `.`/exponent lexeme or an overflow is
+// `WrongType` naming the lexeme — never a silent wrap); f64 parses in
+// two tiers: tier 1 is IEEE-exact (mantissa ≤ 18 digits, |e| ≤ 22 — a
+// split 32-bit-halves 128-bit product rounded ONCE for e ≥ 0, an
+// exact-quotient single rounding for e < 0 over exact powers of ten);
+// tier 2 (bigger mantissas or exponents) is best-effort ±1 ulp — the
+// one place json's output can differ from an engine-grade parser,
+// disclosed here. Encode renders `f"{v}"`: i64 decimal, f64 the
+// shortest string that round-trips (`-0` preserved).
+//
+// THE DEPTH LIMIT: 128 levels, BOTH directions, a json-pkg limit —
+// never an engine limit. Encode enforces it on
+// begin_object/begin_array: the rc heap leaks strong cycles by law, so
+// walking a cyclic structure answers (nil, Depth-err) — the expected
+// failure. Decode enforces it on container entry, and the walker's
+// recursion follows it.
+//
+// THE READER: a direct cursor over the doc str. Every classify rides
+// the module's own `class_scan` loop (the `[u8]` struct tables, the
+// packed `(stop << 8) | struct` result), single-codepoint reads ride
+// `code_at`, and literal prefixes ride `starts_with`. Cursor arithmetic
+// and offsets stay CODEPOINT-based; token payloads carve as O(1) views
+// of `src`. The strict UTF-8 DFA gates the bytes entry — invalid
+// octets answer `InvalidUtf8`, never a silent U+FFFD.
+//
+// THE WRITER: per-event output appends into a StringBuilder — the std
+// strbuild pkg's growable builder, amortized O(1) per append with one
+// final materialization at build(). `at` is measured straight off the
+// builder; the container stack is lazy: keys/counts ride in fixed
+// 128-slot columns (the depth cap) and assemble into the `$.a[2].b`
+// path ONLY on failure — the happy path never formats.
+//
+// ESCAPES: exactly RFC 8259 — `"` `\` and the C0 controls; DEL and
+// non-ASCII pass through. Surrogates cannot occur in a rut str; the
+// READER closes the loop: a `\uD800` escape with no valid pair is
+// `Unexpected`, never a silent replacement char.
+//
+// BOTH LAWS HOLD HERE: the one-sequence law makes `[T]` the only
+// sequence (the reader/writer grow over fixed `[?T]`/`[T]` columns
+// sized by their own limits, and the walker renders `[T]` directly);
+// the map law makes the keyed table the ambient `map<K, V>` primitive
+// (the walker reads and builds it through the reflect doors). No
+// container dependency: no pouch, no nmapset.
+
+import { decode_utf8 } from "builtin";
+import { reflect } from "builtin";
+import { StringBuilder } from "strbuild";
+
+// ---- errors (kind enum + fixed-field struct) ----
+
+export enum DecodeErrorKind { Unexpected, Truncated, InvalidUtf8, WrongType, Depth, Trailing }
+export enum EncodeErrorKind { Depth, NotFinite, KeyUnsupported, Misuse }
+
+export struct DecodeJsonError {
+    public kind: DecodeErrorKind;
+    public at: i64; // codepoint offset in the input doc
+    public got: str; // the offending text (failure path only — never built on success)
+    public expected: str; // what the schema asked for here
+}
+
+export struct EncodeJsonError {
+    public kind: EncodeErrorKind;
+    public at: i64; // codepoint offset in the output so far
+    public path: str; // the lazily-built `$.rows[3].name` spelling
+}
+
+// ---- the writer ----
+
+export struct JsonWriter {
+    out: StringBuilder; // THE accumulator — the strbuild package's struct
+    top: i32; // open levels (the 128 cap)
+    st_kind: [i32]; // per level: 1 object, 2 array — 128 slots, the cap
+    st_key: [?str]; // per object level: the pending key (nil until key())
+    st_pend: [bool]; // per object level: a key awaits its value
+    st_n: [i32]; // per level: children written (comma bookkeeping)
+    err: ?EncodeJsonError; // THE failure channel — the struct itself
+    qt: [u8]; // quote's escape-class table: `"`->1, `\`->2,
+    // C0 controls->3, everything else 0 (safe)
+
+    public function new() -> Self {
+        let qt: [u8] = [0; 257];
+        qt[0x22] = 1;
+        qt[0x5C] = 2;
+        let c: i32 = 0;
+        while (c < 0x20) {
+            qt[c] = 3;
+            c += 1;
+        }
+        return
+            Self {
+                out: StringBuilder::with_cap(1024),
+                top: 0,
+                st_kind: [0; 128],
+                st_key: [nil; 128],
+                st_pend: [false; 128],
+                st_n: [0; 128],
+                err: nil,
+                qt: qt,
+            };
+    }
+
+    // the terminal door — sticky failure first, then the balance check,
+    // then the builder's ONE materialization
+    public function finish(self) -> (?str, ?EncodeJsonError) {
+        if (self.err != nil) {
+            return (nil, self.err);
+        }
+        if (self.top != 0) {
+            self.fail(EncodeErrorKind::Misuse);
+            return (nil, self.err);
+        }
+        return (self.out.build(), nil);
+    }
+
+    // the sticky failure as the error struct, once, on demand
+    public function error(self) -> ?EncodeJsonError {
+        return self.err;
+    }
+
+    // the first failure wins: `at` is the output offset so far, the
+    // path is assembled ONLY here (failure path)
+    public function fail(self, kind: EncodeErrorKind) {
+        if (self.err != nil) {
+            return;
+        }
+        self.err =
+            EncodeJsonError { kind: kind, at: self.out.len() as i64, path: self.build_path() };
+    }
+
+    // `$.rows[3].name` — assembled ONLY here (failure path)
+    function build_path(self) -> str {
+        let p = "$";
+        let i: i32 = 0;
+        while (i < self.top) {
+            if (self.st_kind[i] == 1) {
+                let kk = self.st_key[i];
+                if (kk == nil) {
+                    p = f"{p}.?";
+                } else {
+                    let kn: str = kk!;
+                    p = f"{p}.{kn}";
+                }
+            } else {
+                p = f"{p}[{self.st_n[i]}]";
+            }
+            i += 1;
+        }
+        return p;
+    }
+
+    // the value-position advance: top level needs nothing, an array
+    // level owns its comma, an object level requires the pending key
+    function before_value(self) -> bool {
+        if (self.top == 0) {
+            return true;
+        }
+        let idx = self.top - 1;
+        if (self.st_kind[idx] == 2) {
+            if (self.st_n[idx] > 0) {
+                self.out.append(",");
+            }
+            self.st_n[idx] += 1;
+            return true;
+        }
+        if (!self.st_pend[idx]) {
+            self.fail(EncodeErrorKind::Misuse);
+            return false;
+        }
+        self.st_pend[idx] = false;
+        return true;
+    }
+
+    public function begin_object(self) {
+        if (self.err != nil) {
+            return;
+        }
+        if (self.top == 128) {
+            self.fail(EncodeErrorKind::Depth);
+            return;
+        }
+        if (!self.before_value()) {
+            return;
+        }
+        let i = self.top;
+        self.st_kind[i] = 1;
+        self.st_key[i] = nil;
+        self.st_pend[i] = false;
+        self.st_n[i] = 0;
+        self.top += 1;
+        self.out.append("{");
+    }
+
+    public function begin_array(self) {
+        if (self.err != nil) {
+            return;
+        }
+        if (self.top == 128) {
+            self.fail(EncodeErrorKind::Depth);
+            return;
+        }
+        if (!self.before_value()) {
+            return;
+        }
+        let i = self.top;
+        self.st_kind[i] = 2;
+        self.st_key[i] = nil;
+        self.st_pend[i] = false;
+        self.st_n[i] = 0;
+        self.top += 1;
+        self.out.append("[");
+    }
+
+    public function end_object(self) {
+        if (self.err != nil) {
+            return;
+        }
+        if (self.top == 0) {
+            self.fail(EncodeErrorKind::Misuse);
+            return;
+        }
+        let idx = self.top - 1;
+        if (self.st_kind[idx] != 1) {
+            self.fail(EncodeErrorKind::Misuse);
+            return;
+        }
+        if (self.st_pend[idx]) {
+            self.fail(EncodeErrorKind::Misuse);
+            return;
+        }
+        self.out.append("}");
+        self.top -= 1;
+    }
+
+    public function end_array(self) {
+        if (self.err != nil) {
+            return;
+        }
+        if (self.top == 0) {
+            self.fail(EncodeErrorKind::Misuse);
+            return;
+        }
+        let idx = self.top - 1;
+        if (self.st_kind[idx] != 2) {
+            self.fail(EncodeErrorKind::Misuse);
+            return;
+        }
+        self.out.append("]");
+        self.top -= 1;
+    }
+
+    // the `"k":` half — the object level's comma belongs to the key
+    public function key(self, k: str) {
+        if (self.err != nil) {
+            return;
+        }
+        if (self.top == 0) {
+            self.fail(EncodeErrorKind::Misuse);
+            return;
+        }
+        let idx = self.top - 1;
+        if (self.st_kind[idx] != 1) {
+            self.fail(EncodeErrorKind::Misuse);
+            return;
+        }
+        if (self.st_pend[idx]) {
+            self.fail(EncodeErrorKind::Misuse);
+            return;
+        }
+        if (self.st_n[idx] > 0) {
+            self.out.append(",");
+        }
+        self.st_n[idx] += 1;
+        self.st_key[idx] = k;
+        self.st_pend[idx] = true;
+        self.out.append(self.quote(k));
+        self.out.append(":");
+    }
+
+    // an escaped JSON string (value position)
+    public function string(self, s: str) {
+        if (self.err != nil) {
+            return;
+        }
+        if (!self.before_value()) {
+            return;
+        }
+        self.out.append(self.quote(s));
+    }
+
+    // a JSON number lexeme the PROGRAM produced — trusted, never
+    // re-validated here
+    public function number(self, t: str) {
+        if (self.err != nil) {
+            return;
+        }
+        if (!self.before_value()) {
+            return;
+        }
+        self.out.append(t);
+    }
+
+    public function boolean(self, b: bool) {
+        if (self.err != nil) {
+            return;
+        }
+        if (!self.before_value()) {
+            return;
+        }
+        if (b) {
+            self.out.append("true");
+            return;
+        }
+        self.out.append("false");
+    }
+
+    public function null(self) {
+        if (self.err != nil) {
+            return;
+        }
+        if (!self.before_value()) {
+            return;
+        }
+        self.out.append("null");
+    }
+
+    // the escape policy: exactly RFC 8259 — `"` `\` and C0 controls; the
+    // shorthands first, other controls \u00xx, everything else verbatim.
+    // The clean check is ONE classify walk (the escape-class table's
+    // first nonzero struct is the first escape; struct 0 at end = clean)
+    // — the slice-per-char walk it replaced stays dead.
+    function quote(self, s: str) -> str {
+        let r = class_scan(s, 0, self.qt);
+        if (r & 255 == 0) {
+            // the clean path: one append, zero per-char work
+            return f"\"{s}\"";
+        }
+        return self.quote_slow(s, (r >> 8) as i32);
+    }
+
+    // escape from `first` (the first escape site) on; the clean prefix
+    // [0, first) appends as one piece. Builds through a StringBuilder
+    // (strbuild's struct) — the
+    // local f-string accumulator it replaces was the one place the
+    // slice-per-char disease could still reach an escaped doc.
+    function quote_slow(self, s: str, first: i32) -> str {
+        let b = StringBuilder::with_cap(s.len() * 2 + 2);
+        b.append("\"");
+        if (first > 0) {
+            b.append(s.slice(0, first));
+        }
+        let n = s.len();
+        let i: i32 = first;
+        while (i < n) {
+            let c = s.code_at(i) as i32;
+            if (c == 0x22) {
+                b.append("\\\"");
+            } else if (c == 0x5C) {
+                b.append("\\\\");
+            } else if (c == 0x08) {
+                b.append("\\b");
+            } else if (c == 0x0C) {
+                b.append("\\f");
+            } else if (c == 0x0A) {
+                b.append("\\n");
+            } else if (c == 0x0D) {
+                b.append("\\r");
+            } else if (c == 0x09) {
+                b.append("\\t");
+            } else if (c < 0x20) {
+                // \u00xx — c < 0x20, so both hex digits come from the low byte
+                let hex = "0123456789abcdef";
+                let hi = c >> 4 & 15;
+                let lo = c & 15;
+                let hs = hex.slice(hi, hi + 1);
+                let ls = hex.slice(lo, lo + 1);
+                b.append(f"\\u00{hs}{ls}");
+            } else {
+                let ch = s.slice(i, i + 1);
+                b.append(ch);
+            }
+            i += 1;
+        }
+        b.append("\"");
+        return b.build();
+    }
+}
+
+// ---- the reader (survey §2.2: the direct cursor) ----
+
+// the tokenizer's scan, spelled in-language (the ambient-vocabulary
+// flip retired the fused host-side `str.scan` member): walk codepoints
+// from `from`, struct each through the caller's `[u8]` table — entry
+// `min(cp, set.len()-1)` structs each codepoint, `0` keeps scanning —
+// and stop at the FIRST nonzero struct. The SAME packed contract the
+// member answered: `(stop_index << 8) | stop_class`; end of input is
+// `(src.len() << 8) | 0`. The host-side fused loop is gone BY DESIGN
+// (the json-perf bench rows regress; accepted) — the per-codepoint
+// loop is ordinary rut ops now.
+function class_scan(src: str, from: i32, set: [u8]) -> i64 {
+    let n = src.len();
+    let i: i32 = from;
+    // an empty table structs everything 0 — the whole walk keeps
+    // scanning (the retired member's law); the min(cp, len-1) clamp
+    // needs a slot to name
+    if (set.len() == 0) {
+        return n as i64 << 8;
+    }
+    while (i < n) {
+        let cp = src.code_at(i) as i32;
+        let slot: i32 = set.len() - 1;
+        if (cp < slot) {
+            slot = cp;
+        }
+        let cls = set[slot];
+        if (cls != 0) {
+            return i as i64 << 8 | cls as i64;
+        }
+        i += 1;
+    }
+    return n as i64 << 8;
+}
+
+export struct JsonReader {
+    src: str; // the doc itself — token payloads carve as views
+    n: i32; // codepoint count (s.len() at open)
+    pos: i32; // codepoint cursor (at / offsets are codepoints everywhere)
+    top: i32; // open container count (the 128 cap)
+    st_kind: [i32]; // per level: 1 object, 2 array — 128 slots, the cap
+    st_n: [i32]; // per level: children read (the comma law)
+    tok: [u8]; // dispatch struct table: ws->0 (keep scanning), `{`->2,
+    // `}`->3, `[`->4, `]`->5, `"`->6, `,`->7, `-`->8,
+    // digits->9, `t`->10, `f`->11, `n`->12, `+`->13,
+    // everything else (incl. all non-ASCII)->1
+    dig: [u8]; // number-lexeme table: digits->0 (keep scanning),
+    // `.`->2, `e`/`E`->3, `+`/`-`->4, everything else->1
+    stp: [u8]; // string-body stop table: `"`->1, C0 controls->2,
+    // `\`->3, everything else 0 (content)
+    err: ?DecodeJsonError; // THE failure channel — the struct itself
+
+    public function new(s: str) -> Self {
+        let tok: [u8] = [1; 257];
+        tok[0x20] = 0;
+        tok[0x09] = 0;
+        tok[0x0A] = 0;
+        tok[0x0D] = 0;
+        tok[0x7B] = 2;
+        tok[0x7D] = 3;
+        tok[0x5B] = 4;
+        tok[0x5D] = 5;
+        tok[0x22] = 6;
+        tok[0x2C] = 7;
+        tok[0x2D] = 8;
+        tok[0x2B] = 13;
+        tok[0x74] = 10;
+        tok[0x66] = 11;
+        tok[0x6E] = 12;
+        let d: i32 = 0x30;
+        while (d <= 0x39) {
+            tok[d] = 9;
+            d += 1;
+        }
+        let dig: [u8] = [1; 257];
+        let g: i32 = 0x30;
+        while (g <= 0x39) {
+            dig[g] = 0;
+            g += 1;
+        }
+        dig[0x2E] = 2;
+        dig[0x65] = 3;
+        dig[0x45] = 3;
+        dig[0x2B] = 4;
+        dig[0x2D] = 4;
+        let stp: [u8] = [0; 257];
+        stp[0x22] = 1;
+        stp[0x5C] = 3;
+        let c: i32 = 0;
+        while (c < 0x20) {
+            stp[c] = 2;
+            c += 1;
+        }
+        return
+            Self {
+                src: s,
+                n: s.len(),
+                pos: 0,
+                top: 0,
+                st_kind: [0; 128],
+                st_n: [0; 128],
+                tok: tok,
+                dig: dig,
+                stp: stp,
+                err: nil,
+            };
+    }
+
+    // the sticky failure as the error struct, once, on demand — the
+    // entry assembles its pair here and never on the happy path
+    public function error(self) -> ?DecodeJsonError {
+        return self.err;
+    }
+
+    function fail(self, kind: DecodeErrorKind, at: i32, got: str, expected: str) {
+        if (self.err != nil) {
+            return;
+        }
+        self.err = DecodeJsonError { kind: kind, at: at as i64, got: got, expected: expected };
+    }
+
+    // whitespace skip — the tok table's struct-0 set
+    function ws(self) {
+        let r = class_scan(self.src, self.pos, self.tok);
+        self.pos = (r >> 8) as i32;
+    }
+
+    function peek(self) -> i32 {
+        if (self.pos >= self.n) {
+            return -1;
+        }
+        return self.src.code_at(self.pos) as i32;
+    }
+
+    function char_text(self, p: i32) -> str {
+        if (p < 0 || p >= self.n) {
+            return "";
+        }
+        return str::from_code(self.src.code_at(p));
+    }
+
+    // consume `null` if it is next — the ?T row's nil law
+    public function null(self) -> bool {
+        self.ws();
+        if (self.lit_consume("null")) {
+            return true;
+        }
+        if (self.peek() == 0x6E) {
+            self.fail(DecodeErrorKind::Unexpected, self.pos, self.lit_text(4), "null");
+        }
+        return false;
+    }
+
+    // does the codepoint run at pos spell `lit`? (no consume) — the
+    // window's own prefix test, one call, no per-index str cells
+    function lit(self, lit: str) -> bool {
+        return self.src.slice(self.pos, self.n).starts_with(lit);
+    }
+
+    // the first `k` codepoints at pos as text (bounded — for `got`)
+    function lit_text(self, k: i32) -> str {
+        let end = self.pos + k;
+        if (end > self.n) {
+            end = self.n;
+        }
+        if (self.pos >= end) {
+            return "";
+        }
+        return self.src.slice(self.pos, end);
+    }
+
+    function lit_consume(self, lit: str) -> bool {
+        if (self.lit(lit)) {
+            self.pos += lit.len();
+            return true;
+        }
+        return false;
+    }
+
+    public function boolean(self) -> bool {
+        self.ws();
+        if (self.lit("true")) {
+            self.pos += 4;
+            return true;
+        }
+        if (self.lit("false")) {
+            self.pos += 5;
+            return false;
+        }
+        if (self.pos >= self.n) {
+            self.fail(DecodeErrorKind::Truncated, self.n, "", "a bool");
+            return false;
+        }
+        let c = self.peek();
+        if (c == 0x74 || c == 0x66) {
+            // a broken true/false is a grammar miss, not a type mismatch
+            self.fail(DecodeErrorKind::Unexpected, self.pos, self.lit_text(5), "true or false");
+            return false;
+        }
+        self.fail(DecodeErrorKind::WrongType, self.pos, self.char_text(self.pos), "a bool");
+        return false;
+    }
+
+    // a plain digit run — the RFC 8259 leading-zero law belongs to the
+    // INTEGER part only (frac digits may lead with zeros), so it lives
+    // in check_lead_zero, not here. ONE classify walk over the dig
+    // table (digits are its struct-0 set).
+    function digit_run(self) -> i32 {
+        let r = class_scan(self.src, self.pos, self.dig);
+        let end = (r >> 8) as i32;
+        let count = end - self.pos;
+        self.pos = end;
+        return count;
+    }
+
+    // the integer part's leading-zero law: `0` may stand alone or lead
+    // a fraction, never head a multi-digit integer
+    function check_lead_zero(self, first: i32) -> bool {
+        if (self.pos - first >= 2 && self.src.code_at(first) as i32 == 0x30) {
+            self.fail(DecodeErrorKind::Unexpected, first, self.lexeme_from(first), "a JSON number");
+            return false;
+        }
+        return true;
+    }
+
+    function lexeme_from(self, start: i32) -> str {
+        if (start >= self.n) {
+            return "";
+        }
+        return self.src.slice(start, self.n);
+    }
+
+    function signed_head(self, what: str) -> bool {
+        // `-` then a digit — shared by both number readers; sticky on a miss
+        if (self.peek() == 0x2D) {
+            self.pos += 1;
+        }
+        let c = self.peek();
+        if (c < 0x30 || c > 0x39) {
+            if (c == -1) {
+                self.fail(DecodeErrorKind::Truncated, self.n, "", what);
+            } else {
+                self.fail(DecodeErrorKind::WrongType, self.pos, self.char_text(self.pos), what);
+            }
+            return false;
+        }
+        return true;
+    }
+
+    public function int(self) -> i64 {
+        self.ws();
+        let start = self.pos;
+        let neg = self.peek() == 0x2D;
+        if (!self.signed_head("an i64")) {
+            return 0;
+        }
+        let digit_start = self.pos;
+        let digits = self.digit_run();
+        if (self.err != nil) {
+            return 0;
+        }
+        if (!self.check_lead_zero(digit_start)) {
+            return 0;
+        }
+        if (digits <= 0) {
+            // unreachable — signed_head admits a digit — kept for symmetry
+            self.fail(DecodeErrorKind::Truncated, self.n, "", "an i64");
+            return 0;
+        }
+        // the schema-vs-doc law: a float LEXEME into i64 is WrongType
+        // naming the whole lexeme — never a silent wrap
+        let c = self.peek();
+        if (c == 0x2E || c == 0x65 || c == 0x45) {
+            self.scan_float_tail();
+            self.fail(DecodeErrorKind::WrongType, start, self.src.slice(start, self.pos), "an i64");
+            return 0;
+        }
+        // negative accumulation keeps i64::MIN exact: acc ≤ 0 always.
+        // The fold pre-checks its bounds (no wrapping ops): `acc * 10`
+        // runs only when acc ≥ MIN/10, and `acc - d` only when the
+        // result stays ≥ MIN. A positive literal folding to MIN (2^63
+        // exactly) overflows.
+        let acc: i64 = 0;
+        let overflow = false;
+        let i = digit_start;
+        let end = self.pos;
+        while (i < end) {
+            let d = (self.src.code_at(i) as i32 - 0x30) as i64;
+            if (acc < -922337203685477580i64) {
+                // acc * 10 would escape i64
+                overflow = true;
+                break;
+            }
+            acc = acc * 10;
+            if (acc < -9223372036854775807i64 - 1i64 + d) {
+                overflow = true;
+                break;
+            }
+            acc = acc - d;
+            i += 1;
+        }
+        if (!overflow && !neg && acc == -9223372036854775807i64 - 1i64) {
+            overflow = true;
+        }
+        if (overflow) {
+            self.fail(DecodeErrorKind::WrongType, start, self.src.slice(start, self.pos), "an i64");
+            return 0;
+        }
+        // the negative accumulation folds MIN exactly; the positive
+        // literal mirrors it (the 2^63 case already demoted above)
+        if (neg) {
+            return acc;
+        }
+        return -acc;
+    }
+
+    // the exponent/frac tail after an integer head — grammar only (the
+    // i64 reader just needs to consume the lexeme it names in `got`)
+    function scan_float_tail(self) {
+        if (self.peek() == 0x2E) {
+            self.pos += 1;
+            let fd = self.digit_run();
+            if (self.err != nil) {
+                return;
+            }
+            if (fd <= 0) {
+                if (self.pos >= self.n) {
+                    self.fail(DecodeErrorKind::Truncated, self.n, "", "a JSON number");
+                } else {
+                    self.fail(
+                        DecodeErrorKind::Unexpected,
+                        self.pos,
+                        self.char_text(self.pos),
+                        "a JSON number",
+                    );
+                }
+                return;
+            }
+        }
+        let c = self.peek();
+        if (c == 0x65 || c == 0x45) {
+            self.pos += 1;
+            if (self.peek() == 0x2B || self.peek() == 0x2D) {
+                self.pos += 1;
+            }
+            let ed = self.digit_run();
+            if (self.err != nil) {
+                return;
+            }
+            if (ed <= 0) {
+                if (self.pos >= self.n) {
+                    self.fail(DecodeErrorKind::Truncated, self.n, "", "a JSON number");
+                } else {
+                    self.fail(
+                        DecodeErrorKind::Unexpected,
+                        self.pos,
+                        self.char_text(self.pos),
+                        "a JSON number",
+                    );
+                }
+            }
+        }
+    }
+
+    // the next token's NUMBER lexeme, grammatically consumed — PRIVATE:
+    // the numeric widths beyond the base matrix (the wrappers' u64
+    // values) parse from this text with their own checked folds
+    function number(self) -> str {
+        self.ws();
+        let start = self.pos;
+        if (!self.signed_head("a number")) {
+            return "";
+        }
+        let digit_start = self.pos;
+        let _ = self.digit_run();
+        if (self.err != nil) {
+            return "";
+        }
+        if (!self.check_lead_zero(digit_start)) {
+            return "";
+        }
+        self.scan_float_tail();
+        if (self.err != nil) {
+            return "";
+        }
+        return self.src.slice(start, self.pos);
+    }
+
+    public function float(self) -> f64 {
+        self.ws();
+        let start = self.pos;
+        if (!self.signed_head("an f64")) {
+            return 0.0;
+        }
+        let digit_start = self.pos;
+        let id = self.digit_run();
+        if (self.err != nil) {
+            return 0.0;
+        }
+        if (!self.check_lead_zero(digit_start)) {
+            return 0.0;
+        }
+        let frac_len: i32 = 0;
+        let exp_val: i64 = 0;
+        if (self.peek() == 0x2E) {
+            self.pos += 1;
+            frac_len = self.digit_run();
+            if (self.err != nil) {
+                return 0.0;
+            }
+            if (frac_len <= 0) {
+                if (self.pos >= self.n) {
+                    self.fail(DecodeErrorKind::Truncated, self.n, "", "an f64");
+                } else {
+                    self.fail(
+                        DecodeErrorKind::Unexpected,
+                        self.pos,
+                        self.char_text(self.pos),
+                        "an f64",
+                    );
+                }
+                return 0.0;
+            }
+        }
+        if (self.peek() == 0x65 || self.peek() == 0x45) {
+            self.pos += 1;
+            let eneg = false;
+            if (self.peek() == 0x2B || self.peek() == 0x2D) {
+                eneg = self.peek() == 0x2D;
+                self.pos += 1;
+            }
+            let ed = self.digit_run();
+            if (self.err != nil) {
+                return 0.0;
+            }
+            if (ed <= 0) {
+                if (self.pos >= self.n) {
+                    self.fail(DecodeErrorKind::Truncated, self.n, "", "an f64");
+                } else {
+                    self.fail(
+                        DecodeErrorKind::Unexpected,
+                        self.pos,
+                        self.char_text(self.pos),
+                        "an f64",
+                    );
+                }
+                return 0.0;
+            }
+            // the exponent folds with a sanity clamp — |e| beyond a few
+            // hundred is ±inf/0 territory, scaled below; the fold
+            // pre-checks its bound, never wraps
+            let ev: i64 = 0;
+            let ei = self.pos - ed;
+            while (ei < self.pos) {
+                if (ev > 99999) {
+                    ev = 100000;
+                    break;
+                }
+                let d = (self.src.code_at(ei) as i32 - 0x30) as i64;
+                ev = ev * 10 + d;
+                ei += 1;
+            }
+            if (eneg) {
+                exp_val = -ev;
+            } else {
+                exp_val = ev;
+            }
+        }
+        // `12` with id == 0 is impossible (signed_head admitted a digit);
+        // `.` with no int head (".5") already failed the leading-zero/
+        // digit-run law above — id+frac_len ≥ 1 holds here
+        let neg = self.src.code_at(start) as i32 == 0x2D;
+        let int_start = start;
+        if (neg) {
+            int_start = start + 1;
+        }
+        let int_len = id;
+        return self.build_f64(int_start, int_len, frac_len, exp_val, neg);
+    }
+
+    // the two-tier parse. Digits live at
+    // [int_start, int_start+int_len) then [f_start, f_start+frac_len)
+    // in the doc; `exp` is the written exponent.
+    function build_f64(self, int_start: i32, int_len: i32, frac_len: i32, exp: i64, neg: bool) -> f64 {
+        let f_start = int_start + int_len + 1; // past the '.'
+        let total = int_len + frac_len;
+        // leading zeros of the mantissa strip off — they only shift the
+        // exponent. Without this, `0.000…025` folds to m=0 and every
+        // small number decodes as zero.
+        let p0: i32 = 0;
+        while (p0 < total) {
+            let zi = int_start + p0;
+            if (p0 >= int_len) {
+                zi = f_start + (p0 - int_len);
+            }
+            if (self.src.code_at(zi) as i32 != 0x30) {
+                break;
+            }
+            p0 += 1;
+        }
+        if (p0 >= total) {
+            // every digit zero — IEEE zero, sign preserved
+            if (neg) {
+                return -0.0;
+            }
+            return 0.0;
+        }
+        // fold the first 18 significant digits into i64 (exact — the
+        // fold pre-checks its bound, never wraps; anything bigger
+        // demotes to tier 2)
+        let keep = total - p0;
+        if (keep > 18) {
+            keep = 18;
+        }
+        let m: i64 = 0;
+        let overflow = false;
+        let taken = 0;
+        while (taken < keep) {
+            let src_i = int_start + p0 + taken;
+            if (p0 + taken >= int_len) {
+                src_i = f_start + (p0 + taken - int_len);
+            }
+            let d = (self.src.code_at(src_i) as i32 - 0x30) as i64;
+            if (m > 922337203685477579i64) {
+                overflow = true;
+                break;
+            }
+            m = m * 10;
+            if (m > 9223372036854775807i64 - d) {
+                overflow = true;
+                break;
+            }
+            m = m + d;
+            taken += 1;
+        }
+        // the dropped tail: positional zeros merge into the exponent;
+        // anything else is tier 2's disclosed truncation
+        let dropped_zero = true;
+        let rest = total - p0 - taken;
+        let rest_i = int_start + p0 + taken;
+        if (p0 + taken >= int_len) {
+            rest_i = f_start + (p0 + taken - int_len);
+        }
+        while (rest > 0) {
+            if (self.src.code_at(rest_i) as i32 != 0x30) {
+                dropped_zero = false;
+            }
+            rest_i += 1;
+            rest -= 1;
+        }
+        // the first kept digit's weight is 10^(int_len-1-p0+exp); the
+        // fold absorbs kept-1 more decades — complete as it stands: the
+        // dropped tail is either zeros (no value) or tier 2's disclosed
+        // truncation
+        let e = exp + (int_len - 1 - p0) as i64 - (keep - 1) as i64;
+        let v: f64 = 0.0;
+        let tier2 = overflow || !dropped_zero || e > 22 || e < -22;
+        if (!tier2) {
+            if (e >= 0) {
+                // m × 10^e, one rounding: 5^e < 2^53 for e ≤ 22, so
+                // m×5^e is an exact 128-bit product and the e-bit left
+                // shift is exact — round once
+                let p5: u64 = 1;
+                let k: i64 = 0;
+                while (k < e) {
+                    p5 = p5 * 5;
+                    k += 1;
+                }
+                let pp = mul_u64_u128(m as u64, p5);
+                v = round_exact_scaled(pp.0, pp.1, e as i32);
+            } else {
+                if (m <= 9007199254740992i64) {
+                    // m is f64-exact; 10^k is exact for k ≤ 22; the
+                    // quotient rounds ONCE (exact-real division)
+                    v = m as f64 / pow10_exact(-e);
+                } else {
+                    tier2 = true;
+                }
+            }
+        }
+        if (tier2) {
+            // best-effort ±1 ulp (disclosed): fold, then scale by the
+            // exact power table in ≤22 chunks, clamping at ±inf/0
+            v = m as f64;
+            let e2 = e;
+            while (e2 > 22) {
+                v = v * pow10_exact(22);
+                e2 -= 22;
+                if (v > 1.7976931348623157e308f64) {
+                    v = 1.7976931348623157e308f64 * 2.0;
+                    e2 = 0;
+                }
+            }
+            while (e2 < -22) {
+                v = v / pow10_exact(22);
+                e2 += 22;
+                if (v > 0.0 && v < 2.2250738585072014e-308f64) {
+                    v = 0.0;
+                    e2 = 0;
+                }
+            }
+            if (e2 > 0) {
+                v = v * pow10_exact(e2);
+            }
+            if (e2 < 0) {
+                v = v / pow10_exact(-e2);
+            }
+        }
+        if (neg) {
+            return -v;
+        }
+        return v;
+    }
+
+    // the string production — verbatim docs carve as ONE view; escaped
+    // docs build through a StringBuilder. The body classify is ONE pass
+    // per token piece: the stp table's structs are `"`->1, control->2,
+    // `\`->3, content 0 (keep scanning).
+    public function string(self) -> str {
+        self.ws();
+        if (self.peek() != 0x22) {
+            if (self.pos >= self.n) {
+                self.fail(DecodeErrorKind::Truncated, self.n, "", "a string");
+            } else {
+                self.fail(DecodeErrorKind::WrongType, self.pos, self.char_text(self.pos), "a string");
+            }
+            return "";
+        }
+        self.pos += 1;
+        let start = self.pos;
+        let esc = false;
+        while (true) {
+            let r = class_scan(self.src, self.pos, self.stp);
+            let stop = (r >> 8) as i32;
+            let cls = (r & 255) as i32;
+            if (cls == 0) {
+                // end of doc, no close quote
+                self.pos = stop;
+                self.fail(DecodeErrorKind::Truncated, self.n, "", "a string");
+                return "";
+            }
+            if (cls == 2) {
+                // a raw control character is invalid JSON — never carried
+                self.pos = stop;
+                self.fail(DecodeErrorKind::Unexpected, stop, self.char_text(stop), "a string");
+                return "";
+            }
+            if (cls == 3) {
+                // the escape: the next codepoint is consumed blindly
+                esc = true;
+                self.pos = stop + 1;
+                if (self.pos >= self.n) {
+                    self.fail(DecodeErrorKind::Truncated, self.n, "", "a string");
+                    return "";
+                }
+                self.pos = stop + 2;
+                continue;
+            }
+            // cls == 1: the close quote — carve the payload as a view
+            let raw = self.src.slice(start, stop);
+            self.pos = stop + 1;
+            if (!esc) {
+                return raw;
+            }
+            return self.unescape(raw);
+        }
+    }
+
+    function unescape(self, raw: str) -> str {
+        let rl = raw.len();
+        let b = StringBuilder::with_cap(rl);
+        let i: i32 = 0;
+        while (i < rl) {
+            let c = raw.code_at(i) as i32;
+            if (c != 0x5C) {
+                b.append(raw.slice(i, i + 1));
+                i += 1;
+                continue;
+            }
+            i += 1;
+            if (i >= rl) {
+                self.fail(DecodeErrorKind::Unexpected, self.pos, "\\", "an escape");
+                return "";
+            }
+            let e = raw.code_at(i) as i32;
+            if (e == 0x22) {
+                b.append("\"");
+                i += 1;
+                continue;
+            }
+            if (e == 0x5C) {
+                b.append("\\");
+                i += 1;
+                continue;
+            }
+            if (e == 0x2F) {
+                b.append("/");
+                i += 1;
+                continue;
+            }
+            if (e == 0x62) {
+                b.append("\b");
+                i += 1;
+                continue;
+            }
+            if (e == 0x66) {
+                b.append("\f");
+                i += 1;
+                continue;
+            }
+            if (e == 0x6E) {
+                b.append("\n");
+                i += 1;
+                continue;
+            }
+            if (e == 0x72) {
+                b.append("\r");
+                i += 1;
+                continue;
+            }
+            if (e == 0x74) {
+                b.append("\t");
+                i += 1;
+                continue;
+            }
+            if (e == 0x75) {
+                i += 1;
+                let h = self.hex4_at(raw, i);
+                if (self.err != nil) {
+                    return "";
+                }
+                let cp = h.0;
+                let nx = h.1;
+                if (cp >= 0xD800 && cp <= 0xDBFF) {
+                    // a high surrogate MUST pair: \uDC00-\uDFFF next —
+                    // an unpaired escape is invalid JSON rut cannot
+                    // represent: Unexpected, never a silent replacement
+                    let ok =
+                        nx + 6 <= rl && raw.code_at(nx) as i32 == 0x5C &&
+                            raw.code_at(nx + 1) as i32 == 0x75;
+                    if (!ok) {
+                        self.fail(
+                            DecodeErrorKind::Unexpected,
+                            self.pos,
+                            raw.slice(i - 2, nx),
+                            "a surrogate pair",
+                        );
+                        return "";
+                    }
+                    let h2 = self.hex4_at(raw, nx + 2);
+                    if (self.err != nil) {
+                        return "";
+                    }
+                    let lo = h2.0;
+                    if (lo < 0xDC00 || lo > 0xDFFF) {
+                        self.fail(
+                            DecodeErrorKind::Unexpected,
+                            self.pos,
+                            raw.slice(i - 2, nx + 6),
+                            "a surrogate pair",
+                        );
+                        return "";
+                    }
+                    let joined: u32 = 0x10000 + (cp - 0xD800 << 10) + (lo - 0xDC00);
+                    b.append_code(joined);
+                    i = nx + 6;
+                    continue;
+                }
+                if (cp >= 0xDC00 && cp <= 0xDFFF) {
+                    // a lone low surrogate cannot occur in any rut str —
+                    // never a silent replacement char
+                    self.fail(
+                        DecodeErrorKind::Unexpected,
+                        self.pos,
+                        raw.slice(i - 2, i + 4),
+                        "a codepoint",
+                    );
+                    return "";
+                }
+                b.append_code(cp);
+                i = nx;
+                continue;
+            }
+            let ec = raw.slice(i, i + 1);
+            let got = f"\\{ec}";
+            self.fail(DecodeErrorKind::Unexpected, self.pos, got, "an escape");
+            return "";
+        }
+        return b.build();
+    }
+
+    // four hex digits at raw[i..i+4] -> (value, next index); sticky
+    // Unexpected on any non-hex
+    function hex4_at(self, raw: str, i: i32) -> (u32, i32) {
+        let v: u32 = 0;
+        let j: i32 = 0;
+        while (j < 4) {
+            let c = raw.code_at(i + j) as i32;
+            let d = hex_digit(c);
+            if (d < 0) {
+                self.fail(
+                    DecodeErrorKind::Unexpected,
+                    self.pos,
+                    raw.slice(i + j, i + j + 1),
+                    "4 hex digits",
+                );
+                return (0, i);
+            }
+            v = v * 16 + d as u32;
+            j += 1;
+        }
+        return (v, i + 4);
+    }
+
+    // ---- containers ----
+
+    public function begin_object(self) {
+        self.begin_any(0x7B, 1, "an object");
+    }
+
+    public function begin_array(self) {
+        self.begin_any(0x5B, 2, "an array");
+    }
+
+    function begin_any(self, opener: i32, kind: i32, what: str) {
+        if (self.err != nil) {
+            return;
+        }
+        self.ws();
+        if (self.top == 128) {
+            // the depth cap is enforced on container entry, at the bracket
+            self.fail(DecodeErrorKind::Depth, self.pos, "", what);
+            return;
+        }
+        if (self.peek() != opener) {
+            if (self.pos >= self.n) {
+                self.fail(DecodeErrorKind::Truncated, self.n, "", what);
+            } else {
+                self.fail(DecodeErrorKind::WrongType, self.pos, self.char_text(self.pos), what);
+            }
+            return;
+        }
+        self.pos += 1;
+        self.st_kind[self.top] = kind;
+        self.st_n[self.top] = 0;
+        self.top += 1;
+    }
+
+    public function end_object(self) {
+        self.end_any(1, 0x7D);
+    }
+
+    public function end_array(self) {
+        self.end_any(2, 0x5D);
+    }
+
+    function end_any(self, kind: i32, closer: i32) {
+        if (self.err != nil) {
+            return;
+        }
+        self.ws();
+        if (self.top == 0 || self.st_kind[self.top - 1] != kind) {
+            self.fail(
+                DecodeErrorKind::Unexpected,
+                self.pos,
+                self.char_text(self.pos),
+                "the container's closer",
+            );
+            return;
+        }
+        if (self.peek() != closer) {
+            if (self.pos >= self.n) {
+                self.fail(
+                    DecodeErrorKind::Truncated,
+                    self.n,
+                    self.char_text(self.pos),
+                    "the container's closer",
+                );
+            } else {
+                self.fail(
+                    DecodeErrorKind::Unexpected,
+                    self.pos,
+                    self.char_text(self.pos),
+                    "the container's closer",
+                );
+            }
+            return;
+        }
+        self.pos += 1;
+        self.top -= 1;
+    }
+
+    // an object member's `"key":` half — the advance owns the comma.
+    // nil = no more members (the closer is left for end_object).
+    public function key(self) -> ?str {
+        if (self.err != nil) {
+            return nil;
+        }
+        self.ws();
+        if (self.top == 0 || self.st_kind[self.top - 1] != 1) {
+            self.fail(
+                DecodeErrorKind::Unexpected,
+                self.pos,
+                self.char_text(self.pos),
+                "an object member",
+            );
+            return nil;
+        }
+        let idx = self.top - 1;
+        // peek the closer first — the last member needs no comma; at end
+        // of input the container's closer is what end_object reports
+        if (self.peek() == 0x7D || self.pos >= self.n) {
+            return nil;
+        }
+        if (self.st_n[idx] > 0) {
+            if (self.peek() != 0x2C) {
+                self.fail(DecodeErrorKind::Unexpected, self.pos, self.char_text(self.pos), "','");
+                return nil;
+            }
+            self.pos += 1;
+            self.ws();
+            if (self.peek() == 0x7D) {
+                // a trailing comma is a grammar miss, never silent
+                self.fail(
+                    DecodeErrorKind::Unexpected,
+                    self.pos,
+                    self.char_text(self.pos),
+                    "an element or member",
+                );
+                return nil;
+            }
+        }
+        let k = self.string();
+        if (self.err != nil) {
+            return nil;
+        }
+        self.ws();
+        if (self.peek() != 0x3A) {
+            if (self.pos >= self.n) {
+                self.fail(DecodeErrorKind::Truncated, self.n, "", "':'");
+            } else {
+                self.fail(DecodeErrorKind::Unexpected, self.pos, self.char_text(self.pos), "':'");
+            }
+            return nil;
+        }
+        self.pos += 1;
+        self.st_n[idx] += 1;
+        return k;
+    }
+
+    // more elements? — the array twin of key(); consumes the comma and
+    // leaves the closer for end_array
+    public function more(self) -> bool {
+        if (self.err != nil) {
+            return false;
+        }
+        self.ws();
+        if (self.top == 0 || self.st_kind[self.top - 1] != 2) {
+            self.fail(
+                DecodeErrorKind::Unexpected,
+                self.pos,
+                self.char_text(self.pos),
+                "an array element",
+            );
+            return false;
+        }
+        let idx = self.top - 1;
+        // at end of input the container's closer is what end_array
+        // reports; otherwise the closer means "no more elements"
+        if (self.peek() == 0x5D || self.pos >= self.n) {
+            return false;
+        }
+        if (self.st_n[idx] > 0) {
+            if (self.peek() != 0x2C) {
+                self.fail(DecodeErrorKind::Unexpected, self.pos, self.char_text(self.pos), "','");
+                return false;
+            }
+            self.pos += 1;
+            self.ws();
+            if (self.peek() == 0x5D) {
+                self.fail(
+                    DecodeErrorKind::Unexpected,
+                    self.pos,
+                    self.char_text(self.pos),
+                    "an element or member",
+                );
+                return false;
+            }
+        }
+        self.st_n[idx] += 1;
+        return true;
+    }
+
+    // skip one value grammatically — unknown keys ride this; container
+    // recursion re-enters the depth law
+    public function skip(self) {
+        if (self.err != nil) {
+            return;
+        }
+        self.ws();
+        let c = self.peek();
+        if (c == 0x7B) {
+            self.skip_object();
+            return;
+        }
+        if (c == 0x5B) {
+            self.skip_array();
+            return;
+        }
+        if (c == 0x22) {
+            let _ = self.string();
+            return;
+        }
+        if (c == 0x74 || c == 0x66) {
+            let _ = self.boolean();
+            return;
+        }
+        if (c == 0x6E) {
+            let _ = self.null();
+            return;
+        }
+        // a number: the f64 grammar is the union's superset
+        if (c == 0x2D || c >= 0x30 && c <= 0x39) {
+            let _ = self.float();
+            return;
+        }
+        self.fail(DecodeErrorKind::Unexpected, self.pos, self.char_text(self.pos), "a JSON value");
+    }
+
+    function skip_object(self) {
+        self.begin_object();
+        if (self.err != nil) {
+            return;
+        }
+        while (true) {
+            let k = self.key();
+            if (self.err != nil) {
+                return;
+            }
+            if (k == nil) {
+                break;
+            }
+            self.skip();
+            if (self.err != nil) {
+                return;
+            }
+        }
+        self.end_object();
+    }
+
+    function skip_array(self) {
+        self.begin_array();
+        if (self.err != nil) {
+            return;
+        }
+        while (self.more()) {
+            self.skip();
+            if (self.err != nil) {
+                return;
+            }
+        }
+        self.end_array();
+    }
+
+    // the codepoint offset of the next token (whitespace skipped)
+    public function offset(self) -> i64 {
+        self.ws();
+        return self.pos as i64;
+    }
+
+    // the terminal door — sticky failure first, then balance, then the
+    // end-of-input check
+    public function finish(self) -> ?DecodeJsonError {
+        if (self.err != nil) {
+            return self.err;
+        }
+        if (self.top != 0) {
+            self.ws();
+            self.fail(DecodeErrorKind::Truncated, self.pos, "", "the container's closer");
+            return self.err;
+        }
+        self.ws();
+        if (self.pos < self.n) {
+            self.fail(
+                DecodeErrorKind::Trailing,
+                self.pos,
+                self.src.slice(self.pos, self.n),
+                "end of input",
+            );
+            return self.err;
+        }
+        return nil;
+    }
+}
+
+// one hex digit's value, or -1 when c is not 0-9/a-f/A-F
+function hex_digit(c: i32) -> i32 {
+    if (c >= 0x30 && c <= 0x39) {
+        return c - 0x30;
+    }
+    if (c >= 0x61 && c <= 0x66) {
+        return c - 0x57;
+    }
+    if (c >= 0x41 && c <= 0x46) {
+        return c - 0x37;
+    }
+    return -1;
+}
+
+// the exact 128-bit product of two u64s -> (hi, lo); 32-bit lanes, no
+// wrapping anywhere
+function mul_u64_u128(a: u64, b: u64) -> (u64, u64) {
+    let a_hi = a >> 32;
+    let a_lo = a & 0xFFFFFFFFu64;
+    let b_hi = b >> 32;
+    let b_lo = b & 0xFFFFFFFFu64;
+    let ll = a_lo * b_lo;
+    let lh = a_lo * b_hi;
+    let hl = a_hi * b_lo;
+    let hh = a_hi * b_hi;
+    let mid = lh + hl;
+    let lo = ll + ((mid & 0xFFFFFFFFu64) << 32);
+    let carry = mid >> 32;
+    if (lo < ll) {
+        carry += 1;
+    }
+    let hi = hh + carry;
+    return (hi, lo);
+}
+
+// 10^k for k in 0..=22 — EXACT as f64 (5^22 < 2^53, survey §2.4)
+function pow10_exact(k: i64) -> f64 {
+    let p: f64 = 1.0;
+    let i: i64 = 0;
+    while (i < k) {
+        p = p * 10.0;
+        i += 1;
+    }
+    return p;
+}
+
+// value = (hi:lo) × 2^shift, every bit exact — round to nearest f64 ONCE
+// (ties to even). The tier-1 e ≥ 0 path: the product m×5^e is an exact
+// 128-bit integer, the ×2^e is exact, so this is a correctly-rounded
+// f64 — the same guarantee struct as serde_json's fast path.
+function round_exact_scaled(hi: u64, lo: u64, shift: i32) -> f64 {
+    // bit length of (hi:lo)
+    let bl: i32 = 0;
+    if (hi != 0) {
+        let t = hi;
+        while (t != 0) {
+            t = t >> 1;
+            bl += 1;
+        }
+        bl += 64;
+    } else {
+        let t = lo;
+        while (t != 0) {
+            t = t >> 1;
+            bl += 1;
+        }
+    }
+    if (bl == 0) {
+        return 0.0;
+    }
+    // total binary exponent of the value
+    let total = bl + shift;
+    if (total <= 53) {
+        // the whole value fits 53 bits — exact small integer
+        let v = lo as f64 + hi as f64 * 18446744073709551616.0f64;
+        let k = shift;
+        while (k > 0) {
+            v = v * 2.0;
+            k -= 1;
+        }
+        return v;
+    }
+    if (total - 53 > 1023) {
+        return 1.7976931348623157e308f64 * 2.0; // +inf
+    }
+    if (total - 53 < -1074) {
+        return 0.0;
+    }
+    // extract the top 53 bits, guard bit, sticky
+    let mant: u64 = 0;
+    let guard = false;
+    let sticky = false;
+    let i: i32 = 0;
+    while (i < bl) {
+        let pos = bl - 1 - i;
+        let bit: u64 = 0;
+        if (pos >= 64) {
+            bit = hi >> (pos - 64) as u64 & 1u64;
+        } else {
+            bit = lo >> pos as u64 & 1u64;
+        }
+        if (i < 53) {
+            mant = mant * 2 + bit;
+        } else if (i == 53) {
+            guard = bit == 1u64;
+        } else if (bit == 1u64) {
+            sticky = true;
+        }
+        i += 1;
+    }
+    if (guard && (sticky || mant & 1u64 == 1u64)) {
+        mant += 1;
+        // a carry to exactly 2^53 needs no renormalization: 2^53 is an
+        // exact f64 and the scale below multiplies it once more
+    }
+    let v = mant as f64;
+    // mant holds min(bl, 53) bits — the scale shrinks when the value
+    // was already short
+    let k = total - 53;
+    if (bl < 53) {
+        k = shift;
+    }
+    while (k > 0) {
+        v = v * 2.0;
+        k -= 1;
+    }
+    while (k < 0) {
+        v = v * 0.5;
+        k += 1;
+    }
+    return v;
+}
+
+// ---- the custom lane (the one opt-in interface) ----------------------
+
+// The codec declaration: `struct P implement OverriddenJsonCodec`. Both
+// walkers dispatch by DECLARATION, symmetrically — encode probes
+// `v.get<OverriddenJsonCodec>()` at every node (the walker holds the
+// value, so `get`'s subject always exists; CallI runs `to_json`);
+// decode probes `t.dispatch(.., OF_JSON, ..)` (the walker holds only
+// the reflect::Type; the engine runs the static `of_json` inline). No registry,
+// no caller state, no function-value convention, no bound on the entries —
+// `decode_json<A>(s)` works directly over plain containers.
+export interface OverriddenJsonCodec {
+    // encode's dispatch, any depth: write the custom shape onto `w`.
+    // nil = success; non-nil = the typed error, which the walker
+    // re-stamps through `w.fail` (at/path are cursor facts — the
+    // author's struct never fills them correctly, the re-stamp is the
+    // correction). The stream's own sticky first error wins.
+    function to_json(self, w: JsonWriter) -> ?EncodeJsonError;
+    // decode's dispatch, any depth: the exactly-one-nil pair. The
+    // walker unpacks it (`custom_result`): the error half goes home
+    // through the private `r.fail`, the payload half unwraps into the
+    // t-cast view. There is no "must fail the reader" contract — the
+    // pair carries success and failure explicitly.
+    function of_json(r: JsonReader) -> (?Self, ?DecodeJsonError);
+}
+
+// The interface's method order is json's own declaration knowledge:
+// to_json = 0, of_json = 1. The decode dispatch spells the slot.
+const OF_JSON: i32 = 1;
+
+// ---- the encode walker ----------------------------------------------
+//
+// Custom shape first: EVERY node probes the codec declaration before
+// the kind walk — the walker holds a value at each node, so a codec
+// under a field, an element, or a map value dispatches right there, at
+// any depth.
+
+function write_value(v: reflect::Value, w: JsonWriter) {
+    let c = v.get<OverriddenJsonCodec>();
+    if (c != nil) {
+        let e = c!.to_json(w);
+        if (e != nil) {
+            let err: EncodeJsonError = e!;
+            // the re-stamp: `fail` is sticky, so a stream that already
+            // failed inside to_json keeps its own first error; a clean
+            // stream takes the codec's kind with the cursor's at/path
+            w.fail(err.kind);
+        }
+        return;
+    }
+    when (v.kind()) {
+        reflect::Kind::Nil -> { w.null(); },
+        reflect::Kind::Optional -> {
+            if (v.is_nil()) {
+                w.null();
+                return;
+            }
+            write_value(v.unwrap()!, w);
+        },
+        reflect::Kind::Bool -> { w.boolean(v.get<bool>()!); },
+        reflect::Kind::I8 -> { w.number(f"{v.get<i8>()! as i64}"); },
+        reflect::Kind::I16 -> { w.number(f"{v.get<i16>()! as i64}"); },
+        reflect::Kind::I32 -> { w.number(f"{v.get<i32>()! as i64}"); },
+        reflect::Kind::I64 -> { w.number(f"{v.get<i64>()!}"); },
+        reflect::Kind::U8 -> { w.number(f"{v.get<u8>()! as u64}"); },
+        reflect::Kind::U16 -> { w.number(f"{v.get<u16>()! as u64}"); },
+        reflect::Kind::U32 -> { w.number(f"{v.get<u32>()! as u64}"); },
+        reflect::Kind::U64 -> { w.number(f"{v.get<u64>()!}"); },
+        reflect::Kind::F32 -> { write_float(v.get<f32>()! as f64, w); },
+        reflect::Kind::F64 -> { write_float(v.get<f64>()!, w); },
+        reflect::Kind::Str -> { w.string(v.get<str>()!); },
+        reflect::Kind::Bytes -> { w.fail(EncodeErrorKind::KeyUnsupported); },
+        reflect::Kind::Array -> {
+            w.begin_array();
+            let n = v.len()!;
+            let i: i32 = 0;
+            while (i < n) {
+                write_value(v.at(i)!, w);
+                i += 1;
+            }
+            w.end_array();
+        },
+        reflect::Kind::Map -> { write_map(v, w); },
+        reflect::Kind::Enum -> { w.string(v.get_enum_member()!); },
+        reflect::Kind::Struct -> { write_struct(v, w); },
+        // the value side never reports Interface (an interface slot
+        // stores the concrete cell — the effective type answers), so
+        // the Interface arm is the exhaustive `when`'s canary; Fn and
+        // Opaque have no JSON spelling at all
+        reflect::Kind::Interface -> { w.fail(EncodeErrorKind::KeyUnsupported); },
+        reflect::Kind::Fn -> { w.fail(EncodeErrorKind::KeyUnsupported); },
+        reflect::Kind::Opaque -> { w.fail(EncodeErrorKind::KeyUnsupported); },
+    }
+}
+
+// the float render: inf/nan have no JSON spelling — NotFinite
+function write_float(v: f64, w: JsonWriter) {
+    if (v != v || v > 1.7976931348623157e308f64 || v < -1.7976931348623157e308f64) {
+        w.fail(EncodeErrorKind::NotFinite);
+        return;
+    }
+    w.number(f"{v}");
+}
+
+// the standard record shape: the public face in declaration order — the
+// reflection is the public face (a hidden field is not a secret, it is
+// simply not on the wire)
+function write_struct(v: reflect::Value, w: JsonWriter) {
+    let t = v.ty();
+    w.begin_object();
+    let n = t.field_count();
+    let i: i32 = 0;
+    while (i < n) {
+        if (t.field_visible(i)) {
+            w.key(t.field_name(i));
+            write_value(v.field(i)!, w);
+        }
+        i += 1;
+    }
+    w.end_object();
+}
+
+// the map shape: a set (`map<K, nil>` — the value type's kind is Nil)
+// renders the KEYS' JSON array; a map renders the object, each key per
+// the key-text law, each value through the walker
+function write_map(v: reflect::Value, w: JsonWriter) {
+    let vt = v.ty().val_type()!;
+    let ps = v.entries()!;
+    if (vt.kind() == reflect::Kind::Nil) {
+        w.begin_array();
+        let i: i32 = 0;
+        while (i < ps.len()) {
+            write_key(ps[i].0, w);
+            i += 1;
+        }
+        w.end_array();
+        return;
+    }
+    w.begin_object();
+    let i: i32 = 0;
+    while (i < ps.len()) {
+        let kt = key_text(ps[i].0, w);
+        if (kt == nil) {
+            // KeyUnsupported — the writer holds the sticky error and
+            // every further door is a no-op
+            return;
+        }
+        w.key(kt!);
+        write_value(ps[i].1, w);
+        i += 1;
+    }
+    w.end_object();
+}
+
+// a set key's JSON value — the same canonical text, spelled as a
+// string value in the array
+function write_key(k: reflect::Value, w: JsonWriter) {
+    let kt = key_text(k, w);
+    if (kt == nil) {
+        return;
+    }
+    w.string(kt!);
+}
+
+// the key's canonical text: str verbatim; the integer widths as
+// decimal; bool as true/false; bytes (and any other shape) have no
+// JSON spelling — KeyUnsupported
+function key_text(k: reflect::Value, w: JsonWriter) -> ?str {
+    return
+        when (k.kind()) {
+            reflect::Kind::Str -> k.get<str>(),
+            reflect::Kind::Bool -> if (k.get<bool>()!) {
+                "true"
+            } else {
+                "false"
+            },
+            reflect::Kind::I8 -> f"{k.get<i8>()! as i64}",
+            reflect::Kind::I16 -> f"{k.get<i16>()! as i64}",
+            reflect::Kind::I32 -> f"{k.get<i32>()! as i64}",
+            reflect::Kind::I64 -> f"{k.get<i64>()!}",
+            reflect::Kind::U8 -> f"{k.get<u8>()! as u64}",
+            reflect::Kind::U16 -> f"{k.get<u16>()! as u64}",
+            reflect::Kind::U32 -> f"{k.get<u32>()! as u64}",
+            reflect::Kind::U64 -> f"{k.get<u64>()!}",
+            else -> key_unsupported(w),
+        };
+}
+
+function key_unsupported(w: JsonWriter) -> ?str {
+    w.fail(EncodeErrorKind::KeyUnsupported);
+    return nil;
+}
+
+// ---- the decode walker ----------------------------------------------
+//
+// Only reflection construction: the walker's invariant is that the
+// box is cast by `t` — every branch's output's effective type is
+// exactly `t` (leaf boxing, composite construction, opt boxes, the
+// custom unwrap), so the entry's `get<T>()` is total. The entry's
+// static `T` never travels — `reflect::type_of<T>()` does, and the walker is
+// table-driven from there.
+
+// name -> position is this module's own rut loop (str only ever
+// leaves the boundary, it never enters)
+function field_index(t: reflect::Type, key: str) -> ?i32 {
+    let n = t.field_count();
+    let i: i32 = 0;
+    while (i < n) {
+        if (t.field_name(i) == key) {
+            return i;
+        }
+        i += 1;
+    }
+    return nil;
+}
+
+function member_index(t: reflect::Type, name: str) -> ?i32 {
+    let n = t.member_count();
+    let i: i32 = 0;
+    while (i < n) {
+        if (t.member_name(i) == name) {
+            return i;
+        }
+        i += 1;
+    }
+    return nil;
+}
+
+// the decode refusal: no reflective shape for this target
+function no_shape(r: JsonReader, t: reflect::Type) {
+    r.fail(DecodeErrorKind::WrongType, r.offset() as i32, "", f"no reflective shape: {t.name()}");
+}
+
+// the dispatch pair's unpack — `(payload: ?t, err: ?DecodeJsonError)`.
+// The tuple's field rows are public (`"0"`/`"1"`), so the field door
+// works on it; the error half goes home through the private `r.fail`
+// (same module, sticky); the payload half unwraps into the t-cast view
+// — which is what makes the box-is-cast-by-t invariant hold on the
+// custom lane too.
+function custom_result(pair: reflect::Value, r: JsonReader) -> ?reflect::Value {
+    let e = pair.field(1)!.unwrap();
+    if (e != nil) {
+        let err = e!.get<DecodeJsonError>()!;
+        r.fail(err.kind, err.at as i32, err.got, err.expected);
+        return nil;
+    }
+    return pair.field(0)!.unwrap();
+}
+
+function read_value(t: reflect::Type, r: JsonReader) -> ?reflect::Value {
+    // custom first: nil = undeclared (the method never ran, the reader
+    // is untouched — the kind walk answers); non-nil = the pair box
+    let res = t.dispatch(reflect::type_of<OverriddenJsonCodec>(), OF_JSON, [reflect::Value::of<JsonReader>(r)]);
+    if (res != nil) {
+        return custom_result(res!, r);
+    }
+    return
+        when (t.kind()) {
+            reflect::Kind::Struct -> read_struct(t, r),
+            reflect::Kind::Array -> read_array(t, r),
+            reflect::Kind::Map -> read_map(t, r),
+            reflect::Kind::Optional -> read_opt(t, r),
+            reflect::Kind::Enum -> read_enum(t, r),
+            reflect::Kind::Bool -> read_bool(r),
+            reflect::Kind::Str -> read_str(r),
+            reflect::Kind::I8 -> box_i8(read_narrow(r, -128, 127, "an i8 in range")),
+            reflect::Kind::I16 -> box_i16(read_narrow(r, -32768, 32767, "an i16 in range")),
+            reflect::Kind::I32 -> box_i32(read_narrow(r, -2147483647 - 1, 2147483647, "an i32 in range")),
+            reflect::Kind::I64 -> read_i64(r),
+            reflect::Kind::U8 -> box_u8(read_narrow(r, 0, 255, "a u8 in range")),
+            reflect::Kind::U16 -> box_u16(read_narrow(r, 0, 65535, "a u16 in range")),
+            reflect::Kind::U32 -> box_u32(read_narrow(r, 0, 4294967295i64, "a u32 in range")),
+            reflect::Kind::U64 -> read_u64(r),
+            reflect::Kind::F32 -> read_f32(r),
+            reflect::Kind::F64 -> read_f64(r),
+            else -> read_no_shape(t, r),
+        };
+}
+
+// the optional lane: null answers the empty opt (of_opt is the one
+// mint), anything else recurses into the elem type and boxes
+function read_opt(t: reflect::Type, r: JsonReader) -> ?reflect::Value {
+    if (r.null()) {
+        return reflect::Value::of_opt(t, nil);
+    }
+    let v = read_value(t.elem()!, r);
+    if (r.error() != nil) {
+        return nil;
+    }
+    return reflect::Value::of_opt(t, v);
+}
+
+// the enum lane: the member name matched against the declaration
+// (str only leaves the boundary, so the match is this module's loop)
+function read_enum(t: reflect::Type, r: JsonReader) -> ?reflect::Value {
+    let at = r.offset() as i32; // offset is i64, fail takes i32
+    let name = r.string();
+    if (r.error() != nil) {
+        return nil;
+    }
+    let mi = member_index(t, name);
+    if (mi == nil) {
+        r.fail(DecodeErrorKind::WrongType, at, name, f"an enum member of {t.name()}");
+        return nil;
+    }
+    return reflect::Value::of_enum_member(t, mi!);
+}
+
+// the leaf lanes: read, then box at the target width — the box is
+// cast by t (the walker's invariant), so the recovery at the entry is
+// exact
+function read_bool(r: JsonReader) -> ?reflect::Value {
+    let v = r.boolean();
+    if (r.error() != nil) {
+        return nil;
+    }
+    return reflect::Value::of<bool>(v);
+}
+
+function read_str(r: JsonReader) -> ?reflect::Value {
+    let v = r.string();
+    if (r.error() != nil) {
+        return nil;
+    }
+    return reflect::Value::of<str>(v);
+}
+
+function read_i64(r: JsonReader) -> ?reflect::Value {
+    let v = r.int();
+    if (r.error() != nil) {
+        return nil;
+    }
+    return reflect::Value::of<i64>(v);
+}
+
+function read_f64(r: JsonReader) -> ?reflect::Value {
+    let v = r.float();
+    if (r.error() != nil) {
+        return nil;
+    }
+    return reflect::Value::of<f64>(v);
+}
+
+function read_f32(r: JsonReader) -> ?reflect::Value {
+    let v = r.float();
+    if (r.error() != nil) {
+        return nil;
+    }
+    return reflect::Value::of<f32>(v as f32);
+}
+
+// the narrow lanes: read the 64-bit lane, range-check (the width is
+// honest — never a silent wrap), and let the caller box at its width
+function read_narrow(r: JsonReader, lo: i64, hi: i64, want: str) -> ?i64 {
+    let at = r.offset() as i32;
+    let v = r.int();
+    if (r.error() != nil) {
+        return nil;
+    }
+    if (v < lo || v > hi) {
+        r.fail(DecodeErrorKind::WrongType, at, "", want);
+        return nil;
+    }
+    return v;
+}
+
+// the narrow boxes: nil passes through (the error already sits in the
+// reader's channel), a value boxes at the width
+function box_i8(v: ?i64) -> ?reflect::Value {
+    if (v == nil) {
+        return nil;
+    }
+    return reflect::Value::of<i8>(v! as i8);
+}
+
+function box_i16(v: ?i64) -> ?reflect::Value {
+    if (v == nil) {
+        return nil;
+    }
+    return reflect::Value::of<i16>(v! as i16);
+}
+
+function box_i32(v: ?i64) -> ?reflect::Value {
+    if (v == nil) {
+        return nil;
+    }
+    return reflect::Value::of<i32>(v! as i32);
+}
+
+function box_u8(v: ?i64) -> ?reflect::Value {
+    if (v == nil) {
+        return nil;
+    }
+    return reflect::Value::of<u8>(v! as u8);
+}
+
+function box_u16(v: ?i64) -> ?reflect::Value {
+    if (v == nil) {
+        return nil;
+    }
+    return reflect::Value::of<u16>(v! as u16);
+}
+
+function box_u32(v: ?i64) -> ?reflect::Value {
+    if (v == nil) {
+        return nil;
+    }
+    return reflect::Value::of<u32>(v! as u32);
+}
+
+// the u64 lane: JSON integers beyond i64's reach ride the number
+// lexeme + the gnu64 fold
+function read_u64(r: JsonReader) -> ?reflect::Value {
+    // the lexeme's own start — captured BEFORE number() advances
+    let at = r.offset();
+    let lex = r.number();
+    if (r.error() != nil) {
+        return nil;
+    }
+    let v = gnu64(lex);
+    if (v == nil) {
+        r.fail(DecodeErrorKind::WrongType, at as i32, lex, "a u64");
+        return nil;
+    }
+    return reflect::Value::of<u64>(v!);
+}
+
+// the refusal lane: Nil (a bare `nil` target), Bytes, Fn, Interface,
+// Opaque — no reflective shape
+function read_no_shape(t: reflect::Type, r: JsonReader) -> ?reflect::Value {
+    no_shape(r, t);
+    return nil;
+}
+
+// v1 strict: unknown keys are WrongType, a required field missing is
+// an error (?T missing = nil; const fields are required the same way —
+// the initializer is a compile-time lane, the reflection side has no
+// value to take); a repeated key: the later one wins (put semantics)
+function read_struct(t: reflect::Type, r: JsonReader) -> ?reflect::Value {
+    let n = t.field_count();
+    let i: i32 = 0;
+    while (i < n) {
+        // the public face answers first (of_struct's law)
+        if (!t.field_visible(i)) {
+            no_shape(r, t);
+            return nil;
+        }
+        i += 1;
+    }
+    // the no-zero-value law: there is no "empty reflect::Value" to placeholder
+    // with — a map<i32, reflect::Value> is the buffer
+    let got = map<i32, reflect::Value>::new();
+    r.begin_object();
+    while (true) {
+        let kt = r.key();
+        if (r.error() != nil) {
+            return nil;
+        }
+        if (kt == nil) {
+            break;
+        }
+        let fi = field_index(t, kt!);
+        if (fi == nil) {
+            // v1 strict: an unknown key
+            r.fail(DecodeErrorKind::WrongType, r.offset() as i32, kt!, "a known field");
+            return nil;
+        }
+        let v = read_value(t.field_type(fi!)!, r);
+        if (r.error() != nil) {
+            return nil;
+        }
+        let _ = got.put(fi!, v!);
+    }
+    r.end_object();
+    if (r.error() != nil) {
+        return nil;
+    }
+    // declaration order, complete (total construction)
+    let fields: [reflect::Value] = [];
+    let j: i32 = 0;
+    while (j < n) {
+        let fv = got[j];
+        let ft = t.field_type(j)!;
+        if (fv == nil) {
+            if (ft.kind() == reflect::Kind::Optional) {
+                fields.push(reflect::Value::of_opt(ft, nil)!); // ?T missing = nil (never refuses)
+            } else {
+                r.fail(
+                    DecodeErrorKind::WrongType,
+                    r.offset() as i32,
+                    "",
+                    f"field `{t.field_name(j)}`",
+                );
+                return nil;
+            }
+        } else {
+            fields.push(fv!);
+        }
+        j += 1;
+    }
+    return reflect::Value::of_struct(t, fields);
+}
+
+function read_array(t: reflect::Type, r: JsonReader) -> ?reflect::Value {
+    let et = t.elem()!; // [E]'s E
+    let elems: [reflect::Value] = [];
+    r.begin_array();
+    while (r.more()) {
+        let v = read_value(et, r);
+        if (r.error() != nil) {
+            return nil;
+        }
+        elems.push(v!);
+    }
+    r.end_array();
+    if (r.error() != nil) {
+        return nil;
+    }
+    return reflect::Value::of_array(t, elems);
+}
+
+function read_map(t: reflect::Type, r: JsonReader) -> ?reflect::Value {
+    let kt = t.key_type()!;
+    let vt = t.val_type()!;
+    let pairs: [(reflect::Value, reflect::Value)] = [];
+    // a set (the value type's kind is Nil): the keys' JSON array,
+    // symmetric with the encode side
+    if (vt.kind() == reflect::Kind::Nil) {
+        r.begin_array();
+        while (r.more()) {
+            let kv = read_value(kt, r); // the key IS the JSON value
+            if (r.error() != nil) {
+                return nil;
+            }
+            pairs.push((kv!, reflect::Value::of_nil()));
+        }
+        r.end_array();
+        if (r.error() != nil) {
+            return nil;
+        }
+        return reflect::Value::of_map(t, pairs);
+    }
+    r.begin_object();
+    while (true) {
+        let ks = r.key();
+        if (r.error() != nil) {
+            return nil;
+        }
+        if (ks == nil) {
+            break;
+        }
+        let kv = parse_key(kt, ks!, r); // the key parses per K's kind
+        if (kv == nil) {
+            return nil;
+        }
+        let v = read_value(vt, r);
+        if (r.error() != nil) {
+            return nil;
+        }
+        pairs.push((kv!, v!));
+    }
+    r.end_object();
+    if (r.error() != nil) {
+        return nil;
+    }
+    return reflect::Value::of_map(t, pairs); // a repeated key: the later wins (map construction's put)
+}
+
+// the key parse: str verbatim; i64/u64/bool ride json's own key folds;
+// bytes (and any other shape) refuse — WrongType
+function parse_key(kt: reflect::Type, s: str, r: JsonReader) -> ?reflect::Value {
+    return
+        when (kt.kind()) {
+            reflect::Kind::Str -> reflect::Value::of<str>(s),
+            reflect::Kind::I64 -> parse_key_i64(s, r),
+            reflect::Kind::U64 -> parse_key_u64(s, r),
+            reflect::Kind::Bool -> parse_key_bool(s, r),
+            else -> parse_key_refused(s, r),
+        };
+}
+
+function parse_key_i64(s: str, r: JsonReader) -> ?reflect::Value {
+    let k = key_i64(s);
+    if (k == nil) {
+        r.fail(DecodeErrorKind::WrongType, r.offset() as i32, s, "an i64 key");
+        return nil;
+    }
+    return reflect::Value::of<i64>(k!);
+}
+
+function parse_key_u64(s: str, r: JsonReader) -> ?reflect::Value {
+    let k = key_u64(s);
+    if (k == nil) {
+        r.fail(DecodeErrorKind::WrongType, r.offset() as i32, s, "a u64 key");
+        return nil;
+    }
+    return reflect::Value::of<u64>(k!);
+}
+
+function parse_key_bool(s: str, r: JsonReader) -> ?reflect::Value {
+    let k = key_bool(s);
+    if (k == nil) {
+        r.fail(DecodeErrorKind::WrongType, r.offset() as i32, s, "a bool key");
+        return nil;
+    }
+    return reflect::Value::of<bool>(k!);
+}
+
+function parse_key_refused(s: str, r: JsonReader) -> ?reflect::Value {
+    r.fail(DecodeErrorKind::WrongType, r.offset() as i32, s, "a str/i64/u64/bool key");
+    return nil;
+}
+
+// ---- the entries (the pair is minted ONLY here) ----------------------
+
+// The exactly-one-nil invariant: success (doc, nil), failure (nil, err).
+// `let (s, e) = encode_json(v);` destructures in return position. No
+// bound: the standard shape is the kind walk, the custom shape is the
+// codec declaration, and a top-level `?T` answers its null as the
+// `(nil, nil)` success.
+export function encode_json<T>(v: T) -> (?str, ?EncodeJsonError) {
+    let w = JsonWriter::new();
+    write_value(reflect::Value::of<T>(v), w);
+    return w.finish();
+}
+
+// the stream-level combo the codec bodies compose: the same walker on
+// the CALLER's writer (a nested custom shape rides the get dispatch
+// inside, so a codec body can compose both default and custom cores);
+// errors ride the writer's own failure channel
+export function write_json<T>(v: T, w: JsonWriter) {
+    write_value(reflect::Value::of<T>(v), w);
+}
+
+// the shared decode tail — the ONE terminal door, shared by both
+// entries (the duplicated trailing block is gone by construction)
+function decode_text<T>(s: str) -> (?T, ?DecodeJsonError) {
+    let r = JsonReader::new(s);
+    let v = read_value(reflect::type_of<T>(), r);
+    if (r.error() != nil) {
+        return (nil, r.error());
+    }
+    let f = r.finish();
+    if (f != nil) {
+        return (nil, f);
+    }
+    // the box is cast by t (the walker's invariant), so the recovery
+    // is total; a top-level `?T0` answers null as the (nil, nil)
+    // success — err == nil disambiguates
+    let x = v!.get<T>();
+    if (x == nil) {
+        return (nil, nil); // theoretically unreachable (the defensive leg)
+    }
+    return (x!, nil);
+}
+
+export function decode_json<T>(s: str) -> (?T, ?DecodeJsonError) {
+    return decode_text<T>(s);
+}
+
+// STRICT UTF-8: the DFA validates every octet first —
+// `bytes::decode()` is lossy and is never trusted on unvalidated input;
+// an invalid octet answers InvalidUtf8 naming the offset and the hex
+// byte, never a silent U+FFFD. Valid bytes re-enter the SAME str cursor.
+export function decode_json_bytes<T>(b: bytes) -> (?T, ?DecodeJsonError) {
+    let n = b.len();
+    let i: i32 = 0;
+    while (i < n) {
+        let c = b[i] as i32;
+        if (c < 0x80) {
+            i += 1;
+            continue;
+        }
+        if (c < 0xC2) {
+            return (nil, utf8_err(c as u32, i));
+        }
+        if (c < 0xE0) {
+            let bad = utf8_cont(b, i + 1, n);
+            if (bad >= 0) {
+                return (nil, utf8_err(bad_byte(b, bad, n), bad));
+            }
+            i += 2;
+            continue;
+        }
+        if (c < 0xF0) {
+            let bad = utf8_cont(b, i + 1, n);
+            if (bad >= 0) {
+                return (nil, utf8_err(bad_byte(b, bad, n), bad));
+            }
+            let c1 = b[i + 1] as i32;
+            if (c == 0xE0 && c1 < 0xA0) {
+                return (nil, utf8_err(c1 as u32, i + 1));
+            }
+            if (c == 0xED && c1 > 0x9F) {
+                return (nil, utf8_err(c1 as u32, i + 1));
+            }
+            let bad2 = utf8_cont(b, i + 2, n);
+            if (bad2 >= 0) {
+                return (nil, utf8_err(bad_byte(b, bad2, n), bad2));
+            }
+            i += 3;
+            continue;
+        }
+        if (c < 0xF5) {
+            let bad = utf8_cont(b, i + 1, n);
+            if (bad >= 0) {
+                return (nil, utf8_err(bad_byte(b, bad, n), bad));
+            }
+            let c1 = b[i + 1] as i32;
+            if (c == 0xF0 && c1 < 0x90) {
+                return (nil, utf8_err(c1 as u32, i + 1));
+            }
+            if (c == 0xF4 && c1 > 0x8F) {
+                return (nil, utf8_err(c1 as u32, i + 1));
+            }
+            let bad2 = utf8_cont(b, i + 2, n);
+            if (bad2 >= 0) {
+                return (nil, utf8_err(bad_byte(b, bad2, n), bad2));
+            }
+            let bad3 = utf8_cont(b, i + 3, n);
+            if (bad3 >= 0) {
+                return (nil, utf8_err(bad_byte(b, bad3, n), bad3));
+            }
+            i += 4;
+            continue;
+        }
+        return (nil, utf8_err(c as u32, i));
+    }
+    // the strict decode through the gated core function: the DFA above
+    // already validated every octet, so the error leg is unreachable —
+    // handled anyway (the exactly-one-nil invariant demands it). The
+    // walk STAYS the owner of the rich InvalidUtf8 positions; this leg
+    // would only fire on an engine/grammar divergence.
+    let (text, derr) = decode_utf8(b);
+    if (derr != nil) {
+        return
+            (
+                nil,
+                DecodeJsonError {
+                    kind: DecodeErrorKind::InvalidUtf8,
+                    at: 0,
+                    got: derr!,
+                    expected: "UTF-8",
+                }
+            );
+    }
+    return decode_text<T>(text!);
+}
+
+// the stream-level read combo: the walker on the CALLER's reader; the
+// answer seals under T (the box-is-cast-by-t invariant makes the
+// recovery total); errors ride the reader's own failure channel
+export function read_json<T>(r: JsonReader) -> ?T {
+    let v = read_value(reflect::type_of<T>(), r);
+    if (r.error() != nil) {
+        return nil;
+    }
+    return v!.get<T>();
+}
+
+// a continuation octet: 0x80..=0xBF; answers the offending index (≥ 0)
+// or −1 when clean; a truncated sequence names the position it ends at
+function utf8_cont(b: bytes, i: i32, n: i32) -> i32 {
+    if (i >= n) {
+        return i;
+    }
+    let c = b[i] as i32;
+    if (c >= 0x80 && c < 0xC0) {
+        return -1;
+    }
+    return i;
+}
+
+// the offending octet's value — 0 when the sequence simply ends (a
+// truncated continuation has no octet to name)
+function bad_byte(b: bytes, at: i32, n: i32) -> u32 {
+    if (at >= n) {
+        return 0;
+    }
+    return b[at] as u32;
+}
+
+function utf8_err(byte: u32, at: i32) -> ?DecodeJsonError {
+    let hex = "0123456789abcdef";
+    let hi = byte >> 4 & 15;
+    let lo = byte & 15;
+    let hs = hex.slice(hi as i32, hi as i32 + 1);
+    let ls = hex.slice(lo as i32, lo as i32 + 1);
+    return
+        DecodeJsonError {
+            kind: DecodeErrorKind::InvalidUtf8,
+            at: at as i64,
+            got: f"0x{hs}{ls}",
+            expected: "UTF-8",
+        };
+}
+
+// ---- the key folds (the map key parse's own helpers) -----------------
+
+// the u64 digit fold — pre-checks its bound (no wrapping ops); the
+// U64 decode lane and the u64 key parse share it
+function gnu64(t: str) -> ?u64 {
+    let n = t.len();
+    if (n == 0) {
+        return nil;
+    }
+    let acc: u64 = 0;
+    let i: i32 = 0;
+    while (i < n) {
+        let c = t.code_at(i) as i32;
+        if (c < 0x30 || c > 0x39) {
+            return nil;
+        }
+        let (m, ok1) = acc.checked_mul(10u64);
+        let d = (c - 0x30) as u64;
+        let (a, ok2) = m.checked_add(d);
+        if (!ok1 || !ok2) {
+            return nil;
+        }
+        acc = a;
+        i += 1;
+    }
+    return acc;
+}
+
+// the i64 key fold — LENIENT where JSON values are strict: `"01"` and
+// `"1"` normalize together (last wins), so the fold skips no grammar
+// and accepts leading zeros — only the width bound is enforced
+// (pre-checked, never wraps)
+function key_i64(t: str) -> ?i64 {
+    let n = t.len();
+    if (n == 0) {
+        return nil;
+    }
+    let i: i32 = 0;
+    let neg = false;
+    let first = t.code_at(0) as i32;
+    if (first == 0x2D) {
+        neg = true;
+        i = 1;
+        if (n == 1) {
+            return nil;
+        }
+    }
+    let acc: i64 = 0;
+    while (i < n) {
+        let c = t.code_at(i) as i32;
+        if (c < 0x30 || c > 0x39) {
+            return nil;
+        }
+        if (acc < -922337203685477580i64) {
+            return nil;
+        }
+        acc = acc * 10;
+        if (acc < -9223372036854775807i64 - 1i64 + (c - 0x30) as i64) {
+            return nil;
+        }
+        acc = acc - (c - 0x30) as i64;
+        i += 1;
+    }
+    if (!neg && acc == -9223372036854775807i64 - 1i64) {
+        return nil;
+    }
+    if (neg) {
+        return acc;
+    }
+    return -acc;
+}
+
+// the u64 key fold — the base's gnu64 (the same law)
+function key_u64(t: str) -> ?u64 {
+    return gnu64(t);
+}
+
+function key_bool(t: str) -> ?bool {
+    if (t == "true") {
+        return true;
+    }
+    if (t == "false") {
+        return false;
+    }
+    return nil;
+}

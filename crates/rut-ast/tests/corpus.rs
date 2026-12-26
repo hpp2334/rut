@@ -1,6 +1,6 @@
 //! Corpus conformance — the runnable example projects
 //! (`examples/**`), the playground classics (`demo/src/examples/`),
-//! the stdlib (`rut/**`), and the bench workloads: every `*.rut` in
+//! the stdlib (`pkgs/**`), and the bench workloads: every `*.rut` in
 //! the repo parses with zero diags — one grammar, every file.
 //! Together they are the parser's conformance suite.
 //!
@@ -23,7 +23,7 @@ fn corpus() -> Vec<std::path::PathBuf> {
     let roots = [
         std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../examples"),
         std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../demo/src/examples"),
-        std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../rut"),
+        std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../pkgs"),
         std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../benches/workloads"),
     ];
     let mut stack = roots.to_vec();

@@ -16,48 +16,43 @@
 //! mounts for both.
 //!
 //! Each consumer uses a subset of the home (the bin:
-//! `host_pkgs` + `expected`; the suite: `decl_world` + `expected` +
-//! `host_pkgs`; the boot gate: `store_warm`), so a slice of the
+//! `packages` + `expected`; the suite: `decl_world` + `expected` +
+//! `packages`; the boot gate: `store_warm`), so a slice of the
 //! surface is unused per compiling crate — that is the shape of one
 //! shared home, not dead code:
 #![allow(dead_code)]
 
 use rut_driver::Depot;
-use rut_vm::HostPkg;
+use rut_driver::Package;
 
 /// The host-body installs: strbuild (json's
 /// writer rides it — the host rows are in every consumer's
 /// declared set, so the bodies install beside it) and the http
 /// lane the CALLER names (the suite's fixture `pkg_with`, the
 /// binary's real `pkg()`).
-pub fn host_pkgs(http: HostPkg) -> Vec<HostPkg> {
-    vec![rut_std::strbuild::pkg(), http]
+pub fn packages(http: Package) -> Vec<Package> {
+    vec![rut_strbuild::pkg(), http]
 }
 
-/// The declared world, as tree mounts: the std closure (json, http) +
-/// rgh_host + the futures pkg — every one a walked pkg riding
-/// its real rut.jsonc manifest, so the declared closure covers the
+/// The declared world, as the package crates' own zips (json, http,
+/// futures) + the walked `rgh_host` — every one riding its real
+/// rut.jsonc manifest, so the declared closure covers the
 /// deps' own host rows (json's strbuild pair included). The binary's
 /// CHAIN still rides the manifest walk (the brain's source is the
 /// walk's root; the pinned http zip offers the same names — the mount
 /// door's sha256 law keeps the two spellings one world); its expected
 /// table reads THIS, the same home the suite reads.
 pub fn decl_world() -> rut_driver::Bundle {
-    let tree = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../rut");
     let mut program = rut_driver::Bundle::builder();
-    for d in ["json", "http"] {
-        for p in walk_pkgs(&tree.join(d)).expect("mount tree pkg").pkgs() {
+    for zip in [rut_json::ZIP, rut_http::ZIP, rut_futures::ZIP] {
+        let mounted = rut_driver::Bundle::parse(zip)
+            .expect("a package crate's zip is the packer's own bytes");
+        for p in mounted.pkgs() {
             program = program.pkg(p.clone());
         }
     }
     for p in walk_pkgs(&std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("rgh_host"))
         .expect("mount rgh_host")
-        .pkgs()
-    {
-        program = program.pkg(p.clone());
-    }
-    for p in walk_pkgs(&std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../rut/futures"))
-        .expect("the futures pkg walks")
         .pkgs()
     {
         program = program.pkg(p.clone());
@@ -108,8 +103,9 @@ pub fn load_project() -> Result<rut_driver::Bundle, String> {
     rut_driver::Bundle::parse(packed.bytes()).map_err(|e| e.to_string())
 }
 
-/// One dep-free package directory, offered as walked pkgs (the
-/// closed-world tree lane).
+/// One dep-free package directory (the example's own app-local
+/// package), offered as walked pkgs — the manifest lane over the real
+/// filesystem.
 pub fn walk_pkgs(dir: &std::path::Path) -> Result<rut_driver::Bundle, String> {
     rut_native::dir_pkgs(dir).map_err(|e| e.to_string())
 }

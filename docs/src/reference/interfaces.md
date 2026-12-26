@@ -245,10 +245,9 @@ offer function main() {
 }
 ```
 
-- `dump(JsonI64::new(64))` — ✓ spelled, sound, per-call. The standard
-  library's json package spells exactly this shape for real
+- `dump(JsonI64::new(64))` — ✓ spelled, sound, per-call. The json package spells exactly this shape for real
   (`encode_json(JsonI64::new(64))` — see
-  [builtin and the swappable packages](stdlib.md)).
+  [builtin and the packages](packages.md)).
 - `dump(64)` — ✗ **forever**. No auto-insertion exists at any layer:
   the wrapper's constructor method IS the manufacture
   (`JsonI64::new(64)`), and its spelling is the audit trail.
@@ -257,9 +256,9 @@ offer function main() {
   instantiations whose argument implements the bound, and the
   wrapper's own clause lets `SWrap` implement in turn (recursive
   wrappers are legal).
-- The standard library's wrapper families (`JsonI64`/`JsonF64`/…,
+- The json and flow wrapper families (`JsonI64`/`JsonF64`/…,
   `ArrFlow`/`JsonArr`/…) are exactly this shape — see
-  [builtin and the swappable packages](stdlib.md).
+  [builtin and the packages](packages.md).
 
 ## Dispatch — the two-rule law
 
@@ -339,7 +338,7 @@ Anything else refuses:
 ```
 
 A user type drives its own iteration through its members — a
-push-shaped member the type exposes, or the std pipeline over one:
+push-shaped member the type exposes, or the flow pipeline over one:
 
 ```rut
 import { Logger } from "ink";
@@ -375,11 +374,11 @@ The member's shape is its own law: `emit` returning `false` stops the
 walk, the element type is the `emit` parameter's own, and the closure
 is an ordinary closure — the capture law covers it like every other
 ([functions, closures, and generics](functions-closures-generics.md)).
-The std's `Flow<E>` is this shape industrialized:
+The `flow` package's `Flow<E>` is this shape industrialized:
 `pipe.filter(..).take(3).for_each(function (x: i32) -> nil { .. })`,
 `pipe.fold(0, function (acc, x) -> i32 { .. })`, or
 `ArrFlow::from_flow(pipe).collected()` to materialize the `[T]` and
-loop it fused ([builtin and the swappable packages](stdlib.md)). The four
+loop it fused ([builtin and the packages](packages.md)). The four
 sequences' loops are fused index walks — never a per-element call.
 
 ## Engine contracts — the marker and closed structs

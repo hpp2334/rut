@@ -1,0 +1,32 @@
+[package]
+name = "rut-sse"
+version.workspace = true
+edition.workspace = true
+license-file.workspace = true
+description = "the `sse` package — its source zip (a pure-rut package: no host rows)"
+
+[lib]
+name = "rut_sse"
+path = "src/lib.rs"
+
+[dependencies]
+rut-driver = { path = "../../../crates/rut-driver" }
+
+[build-dependencies]
+# the ONE packer over the real filesystem: the build embeds ../rut as the crate's zip
+rut-native = { path = "../../../crates/rut-native", default-features = false }
+
+[dev-dependencies]
+# the moved sse suite's VM lane (the lib itself names no rut-vm —
+# a pure-rut package)
+rut-vm = { path = "../../../crates/rut-vm" }
+# the moved sse suite mounts the sibling packages' halves (sources from
+# their ZIPs, bodies from their `pkg().hosts`)
+rut-futures = { path = "../../futures/host" }
+rut-http = { path = "../../http/host" }
+rut-ink = { path = "../../ink/host" }
+rut-strbuild = { path = "../../strbuild/host" }
+
+# opt into the workspace lint gate (warnings = deny)
+[lints]
+workspace = true

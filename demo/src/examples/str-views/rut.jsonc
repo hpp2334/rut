@@ -3,7 +3,7 @@
   "name": "str_views",
     "deps": {
     "ink": {
-      "path": "../../../../rut/ink"
+      "path": "../../../../pkgs/ink/rut"
     }
   }
 }

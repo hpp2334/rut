@@ -5,6 +5,24 @@ edition.workspace = true
 license-file.workspace = true
 description = "dev-only test support: a scratch directory dies with the test"
 
+[dev-dependencies]
+# the packer — the packages gate re-packs each `pkgs/<name>/rut` and
+# byte-compares it against the crate's embedded ZIP
+rut-native = { path = "../rut-native", default-features = false }
+# the door — `Bundle::parse` answers each crate's zip
+rut-driver = { path = "../rut-driver" }
+# the package crates: every `pkgs/<name>/host`, the package's one
+# door (a dev-cycle through their build scripts is legal Cargo)
+rut-bench_cross = { path = "../../pkgs/bench_cross/host" }
+rut-flow = { path = "../../pkgs/flow/host" }
+rut-futures = { path = "../../pkgs/futures/host" }
+rut-http = { path = "../../pkgs/http/host" }
+rut-ink = { path = "../../pkgs/ink/host" }
+rut-json = { path = "../../pkgs/json/host" }
+rut-myhost = { path = "../../pkgs/myhost/host" }
+rut-sse = { path = "../../pkgs/sse/host" }
+rut-strbuild = { path = "../../pkgs/strbuild/host" }
+
 # opt into the workspace lint gate (warnings = deny)
 [lints]
 workspace = true

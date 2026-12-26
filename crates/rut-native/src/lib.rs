@@ -23,12 +23,14 @@
 //!   hard timeouts, redirects, the size cap; it caches nothing (the
 //!   store's publish is install's verify-then-rename through the
 //!   depot). The `http` feature (default on) arms it.
-//! - [`dir_pkgs`] / [`tree_pkg`] / [`tree_dir`] — the toolchain-tree
-//!   lane: a package directory — and, recursively, its `[deps]` —
-//!   walked as pkgs (the offer lane: a mount-only yield — source and
-//!   host bodies, no compile, no emission — exactly the shape a
-//!   hand-mounted world composes against; the root's `[dev-deps]`
-//!   mounts too). [`dir_pkgs`] rides the
+//! - [`pack_dir`] — a package directory's SOURCE ZIP bytes (the one
+//!   packer over the real filesystem; what a package crate embeds and
+//!   `rut publish` uploads).
+//! - [`dir_pkgs`] — a package directory — and, recursively, its
+//!   `[deps]` — walked as pkgs (the offer lane: a mount-only yield —
+//!   source and host bodies, no compile, no emission — exactly the
+//!   shape a hand-mounted world composes against; the root's
+//!   `[dev-deps]` mounts too). [`dir_pkgs`] rides the
 //!   driver's Packer — the source pack stages the closure
 //!   without compiling over an empty closed-world [`MemDepot`], and
 //!   `rut_driver::Bundle::parse` answers the program value.
@@ -53,4 +55,4 @@ pub use mem_depot::MemDepot;
 pub use pack::default_out_path;
 pub use remote::{HttpRemote, HttpReply};
 pub use source::Disk;
-pub use walk::{dir_pkgs, tree_dir, tree_pkg};
+pub use walk::{dir_pkgs, pack_dir};

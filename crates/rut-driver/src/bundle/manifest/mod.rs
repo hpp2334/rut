@@ -22,7 +22,7 @@
 //! ```
 //!
 //! or by url — a remote source zip fetched over http(s); the url's
-//! path must end `.zip` (the one transport the std set ships):
+//! path must end `.zip` (the one transport the packages ship):
 //!
 //! ```json
 //! { "deps": { "gen": { "url": "https://example.com/gen.zip" } } }
@@ -109,7 +109,7 @@ pub fn parse_manifest(text: &str) -> Result<Manifest, ManifestError> {
 }
 
 /// The engine's own door: parse the ENGINE's embedded manifest
-/// (`rut/builtin/rut.jsonc` — the provider's capability line is the
+/// (`pkgs/builtin/rut/rut.jsonc` — the provider's capability line is the
 /// FILE, and the engine eats its own dog food). Identical to
 /// [`parse_manifest`] except the reserved-NAME refusal: the
 /// reservation keeps USER manifests from naming the engine package

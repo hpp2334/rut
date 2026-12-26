@@ -313,7 +313,7 @@ fn complete_syncs_the_doc_and_the_dot_guard_holds() {
     // first, so the member tier still answers.
     pool.run_until(lsp.index_file(
         "file:///ws/ink/src/index.rut".to_string(),
-        include_str!("../../../rut/ink/src/index.rut").to_string(),
+        include_str!("../../../pkgs/ink/rut/src/index.rut").to_string(),
         Some("ink".to_string()),
         Some("index.rut".to_string()),
     ));

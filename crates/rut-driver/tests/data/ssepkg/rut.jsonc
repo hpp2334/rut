@@ -8,7 +8,7 @@
   "name": "ssepkg",
   "deps": {
     "sse": {
-      "path": "../../../../../rut/sse"
+      "path": "../../../../../pkgs/sse/rut"
     }
   }
 }

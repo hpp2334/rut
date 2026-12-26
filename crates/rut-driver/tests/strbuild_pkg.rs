@@ -38,16 +38,19 @@ fn vm() -> Vm {
 /// charge-hook test grows the builder past a SMALL budget on purpose.
 fn vm_with_heap(heap_limit_bytes: u64) -> Vm {
     let loaded = common::load(Path::new(PKG), &empty()).expect("mount");
+    let strbuild = rut_strbuild::pkg()
+        .bundle()
+        .expect("a package crate's zip is the packer's own bytes");
     let program = loaded
         .pkgs()
         .iter()
         .cloned()
+        .chain(strbuild.pkgs().iter().cloned())
         .fold(
             rut_driver::Bundle::builder()
                 .root(loaded.root_spec().expect("a parsed archive names its root")),
             |b, p| b.pkg(p),
         )
-        .pkg(rut_native::tree_pkg("strbuild").expect("the toolchain tree's rut/strbuild"))
         .build();
     let g = rut_driver::Session::builder()
         .bundle(program)
@@ -79,7 +82,9 @@ fn vm_with_heap(heap_limit_bytes: u64) -> Vm {
         .build()
         .host_pkg_ctx();
     let mut hosts = HostRegistry::new();
-    hosts.install_host_pkg(&ctx, rut_std::strbuild::pkg());
+    for h in rut_strbuild::pkg().hosts {
+        hosts.install_host_pkg(&ctx, h);
+    }
 
     Vm::builder()
         .program(Rc::new(flat))

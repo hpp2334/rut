@@ -63,8 +63,8 @@ in front of a reader.
 | `type-aliases` | transparent aliases, bound-only unions, inline `requires` at the call site | `trip=1500 plain=1500 ridge/trench kind=trench` |
 
 Output goes through `ink`'s `Logger` (the `log.info` lines above) —
-the same logging surface the std packages use
-([builtin and the swappable packages](../reference/stdlib.md)).
+the same logging surface the packages use
+([builtin and the packages](../reference/packages.md)).
 
 ## Code tour
 
@@ -180,7 +180,7 @@ quotes each case's first log line, and the tour's blocks run right
 here — quicksort exactly as shipped. Two details worth noticing when
 you browse: the corpus
 is walked by the parser conformance test too (alongside `examples/`
-and the std tree — every `.rut` file in the repo must parse clean),
+and `pkgs/` — every `.rut` file in the repo must parse clean),
 and one quicksort log line ends with a trailing space the program
 builds on purpose — run it above and look closely.
 

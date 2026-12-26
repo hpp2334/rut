@@ -40,7 +40,7 @@
 //      bubble's query — the verbatim label + the active slot through
 //      the same binding.
 //   7. THE DEP LANE (phase 5): the browser boot offline — flow packed
-//      live from `rut/flow` and myhost from the relocated test fixture,
+//      live from `pkgs/flow/rut` and myhost from the relocated test fixture,
 //      installed into the demo's own MemoryEnv (the virtual $RUT_HOME)
 //      exactly the way the page boots, the walk mounting them through
 //      the shipped binding; brace completion + the custom-dep lane +
@@ -694,12 +694,12 @@ if (!existsSync(LSP_ARTIFACT)) {
   }
 }
 
-// ---- 7. THE DEP LANE (phase 6): std rides the manifest+prime-door+
+// ---- 7. THE DEP LANE (phase 6): the packages ride the manifest+prime-door+
 // walk through the demo's OWN pieces — MemoryEnv (the virtual
-// workspace), the std pin table, the rendered manifest/lock, and the
+// workspace), the pin table, the rendered manifest/lock, and the
 // ONE prime door (`installDep` — the resolved rows land in the wasm
 // face's store; no layout is derived in TS) — over the SHIPPED
-// public/rut-lsp.wasm, offline: flow is packed live from `rut/flow`
+// public/rut-lsp.wasm, offline: flow is packed live from `pkgs/flow/rut`
 // through the one CLI packer and myhost comes from the relocated
 // `crates/rut-lsp/tests/fixtures/myhost.zip` fixture. ----
 
@@ -724,7 +724,7 @@ console.log('\n[7] the dep lane: live-packed boot over the primed store (offline
         'rut',
         '--',
         'pack',
-        join(REPO, 'rut', 'flow'),
+        join(REPO, 'pkgs', 'flow', 'rut'),
         '-o',
         flowZip,
       ],
@@ -739,7 +739,7 @@ console.log('\n[7] the dep lane: live-packed boot over the primed store (offline
     n === 'flow' ? flowBytes : exactAB(readFileSync(myhostZipPath));
 
   // the browser boot, offline: the lsp boots FIRST (the prime door is
-  // an ABI call), then flow (a std row) + myhost (the custom-dep
+  // an ABI call), then flow (a pin-table row) + myhost (the custom-dep
   // fixture outside the pin table) resolve through it
   const env = new api.MemoryEnv();
   const notes = [];

@@ -1,5 +1,5 @@
 //! `Weak<T>` — the weak reference. The
-//! surface is an ordinary `builtin` source struct (`rut/builtin/src/weak.rut`)
+//! surface is an ordinary `builtin` source struct (`pkgs/builtin/rut/src/weak.rut`)
 //! beside `StackTrace`, constructed by the struct method `Weak::new(v)`
 //! with one member `upgrade() -> ?T`. The pins here:
 //!
@@ -57,16 +57,13 @@ fn compiled_std(spec: &str, src: &str) -> rut_compiler::GraphOutput {
     graph_of(
         rut_driver::Session::builder()
             // the root DECLARES its host-surface use (the structural form; the
-            // offer stays the walked tree pkg)
+            // offer rides the package crate)
             .bundle(
                 rut_driver::BundleBuilder::module(spec, src)
                     .manifest(rut_driver::Manifest::lib(spec, &["strbuild"]))
-                    .pkg(
-                        rut_native::tree_pkg("strbuild")
-                            .expect("the toolchain tree's rut/strbuild"),
-                    )
                     .build(),
             )
+            .package(rut_strbuild::pkg())
             .build()
             .compile(),
     )
@@ -146,14 +143,14 @@ fn program_of(pkgs: &[rut_driver::Pkg]) -> rut_driver::BundleBuilder {
 /// root call's drain (or a drive's, on the async lanes).
 fn run_logged(src: &str) -> (Vec<String>, Option<String>) {
     let combined = format!("{src}\nimport {{Logger}} from \"ink\";\n");
-    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
-    let ink = rut_native::dir_pkgs(&root.join("rut/ink")).expect("mount ink (+rt)");
+    let ink = rut_driver::Bundle::parse(rut_ink::ZIP)
+        .expect("a package crate's zip is the packer's own bytes");
+    let strbuild = rut_driver::Bundle::parse(rut_strbuild::ZIP)
+        .expect("a package crate's zip is the packer's own bytes");
     let world: Vec<rut_driver::Pkg> = ink
         .pkgs()
         .iter()
-        .chain(std::iter::once(
-            &rut_native::tree_pkg("strbuild").expect("the toolchain tree's rut/strbuild"),
-        ))
+        .chain(strbuild.pkgs().iter())
         .cloned()
         .collect();
     let out = graph_of(
@@ -192,16 +189,19 @@ fn run_logged(src: &str) -> (Vec<String>, Option<String>) {
         .build()
         .host_pkg_ctx();
     let mut hosts = rut_vm::interp::HostRegistry::new();
-    hosts.install_host_pkg(
-        &ctx,
-        rut_std::ink::pkg(move |msg| {
-            sink.borrow_mut().push(msg.to_string());
-        }),
-    );
+    for h in rut_ink::pkg(move |msg| {
+        sink.borrow_mut().push(msg.to_string());
+    })
+    .hosts
+    {
+        hosts.install_host_pkg(&ctx, h);
+    }
     // the mounted host surface's rows must be bound (the mount =
     // declare = install law; the surface is inert here, the bodies
     // bind anyway)
-    hosts.install_host_pkg(&ctx, rut_std::strbuild::pkg());
+    for h in rut_strbuild::pkg().hosts {
+        hosts.install_host_pkg(&ctx, h);
+    }
     hosts.verify_against(&ctx.flatten());
     let limits = rut_vm::interp::Limits {
         fuel: Some(2_000_000),

@@ -34,10 +34,12 @@ rut-native = { path = "../rut-native" }
 rut-fmt = { path = "../rut-fmt" }
 rut-ir = { path = "../rut-ir" }
 rut-vm = { path = "../rut-vm" }
-# native-only binary: the std HTTP lane rides here (the wasm graphs
-# dep rut-std WITHOUT the feature — reqwest-blocking does not build on
-# wasm32-unknown-unknown)
-rut-std = { path = "../rut-std", features = ["http"] }
+# native-only binary: the http package's reqwest lane rides here (the
+# wasm graphs dep rut-http WITHOUT the feature — reqwest-blocking does
+# not build on wasm32-unknown-unknown)
+rut-http = { path = "../../pkgs/http/host", features = ["reqwest"] }
+rut-ink = { path = "../../pkgs/ink/host" }
+rut-strbuild = { path = "../../pkgs/strbuild/host" }
 rut-ast = { path = "../rut-ast" }
 # the url-dep lane's transport lives in rut-native (`HttpRemote`,
 # behind its default-on `http` feature — the lock keeps ONE reqwest
@@ -47,8 +49,19 @@ rut-ast = { path = "../rut-ast" }
 # waker.
 
 [dev-dependencies]
+# the futures package's zip for the tests that mount its library (the
+# package declares no host rows — the binary links no futures bodies)
+rut-futures = { path = "../../pkgs/futures/host" }
 # a test's scratch directory — it dies with the test
 rut-testkit = { workspace = true }
+# the bench-cross suite binds the benchmark's bodies (the binary
+# itself does not link the package)
+rut-bench_cross = { path = "../../pkgs/bench_cross/host" }
+# the source-zip lanes' bytes — the package crates' own zips (the
+# binary itself does not link these)
+rut-flow = { path = "../../pkgs/flow/host" }
+rut-json = { path = "../../pkgs/json/host" }
+rut-sse = { path = "../../pkgs/sse/host" }
 
 # opt into the workspace lint gate (warnings = deny)
 [lints]

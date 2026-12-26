@@ -54,11 +54,15 @@ fn vm_at(dir: &str) -> Vm {
     // the closure's declared rows: strbuild (the http face's
     // StringBuilder) and the http rows over a never-fired fixture (the
     // parser tests send nothing)
-    hosts.install_host_pkg(&ctx, rut_std::strbuild::pkg());
-    let (http_pkg, _fx) = rut_std::http::pkg_with(|_m, _u, _h, _b| {
+    for h in rut_strbuild::pkg().hosts {
+        hosts.install_host_pkg(&ctx, h);
+    }
+    let (http_pkg, _fx) = rut_http::pkg_with(|_m, _u, _h, _b| {
         Err("sse_pkg: the parser fixture never sends".to_string())
     });
-    hosts.install_host_pkg(&ctx, http_pkg);
+    for h in http_pkg.hosts {
+        hosts.install_host_pkg(&ctx, h);
+    }
     hosts.verify_against(&ctx.flatten());
     let limits = rut_vm::interp::Limits {
         fuel: Some(400_000_000),

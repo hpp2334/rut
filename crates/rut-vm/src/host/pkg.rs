@@ -121,7 +121,8 @@ macro_rules! pkg_async_fn {
 /// `scopes`/`flatten` are the API.
 ///
 /// Why a context object at all: `Session` lives in rut-driver while
-/// the installer lane is rut-vm (rut-std sits on rut-vm only) — this
+/// the installer lane is rut-vm (the package crates sit on rut-vm
+/// only) — this
 /// is the minimal vm-side value the driver distills its mount
 /// knowledge into. Not the compiled `Program` (the registry is built
 /// before/independently of any program; async family thunks are minted

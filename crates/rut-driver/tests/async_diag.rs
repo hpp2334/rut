@@ -6,24 +6,38 @@
 use rut_driver::Pkg;
 use rut_vm::interp::{HostRegistry, Limits, Vm};
 
-const INK_SRC: &str = include_str!("../../../rut/ink/src/index.rut");
+/// The ink pkg as its crate carries it — the zip's members (the mount
+/// the compile's declared rows read; the bodies install separately
+/// through `rut_ink::pkg(..)`).
+fn ink_pkgs() -> Vec<Pkg> {
+    rut_driver::Bundle::parse(rut_ink::ZIP)
+        .expect("a package crate's zip is the packer's own bytes")
+        .pkgs()
+        .to_vec()
+}
+
+/// The futures closure the same way — its crate's zip.
+fn futures_pkgs() -> Vec<Pkg> {
+    rut_driver::Bundle::parse(rut_futures::ZIP)
+        .expect("a package crate's zip is the packer's own bytes")
+        .pkgs()
+        .to_vec()
+}
 
 fn graph_diags(src: &str) -> Vec<rut_ast::lexer::diag::Diag> {
-    let program = rut_native::dir_pkgs(
-        &std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../rut/futures"),
-    )
-    .expect("the async pair walks")
-    .pkgs()
-    .iter()
-    .cloned()
-    .fold(rut_driver::Bundle::builder(), |b, p| b.pkg(p))
-    .pkg(
-        rut_driver::Pkg::builder("app", src)
-            .manifest(rut_driver::Manifest::lib("app", &["futures"]))
-            .build(),
-    )
-    .root("app")
-    .build();
+    let program = rut_driver::Bundle::parse(rut_futures::ZIP)
+        .expect("a package crate's zip is the packer's own bytes")
+        .pkgs()
+        .iter()
+        .cloned()
+        .fold(rut_driver::Bundle::builder(), |b, p| b.pkg(p))
+        .pkg(
+            rut_driver::Pkg::builder("app", src)
+                .manifest(rut_driver::Manifest::lib("app", &["futures"]))
+                .build(),
+        )
+        .root("app")
+        .build();
     let compiled = rut_driver::Session::builder()
         .bundle(program)
         .build()
@@ -43,19 +57,13 @@ fn one_diag(src: &str) -> String {
 }
 
 /// The run loop's fixtures for the legal-now pins: a booted VM over the
-/// walked `futures` package (no host rows — the launcher is rut), the
-/// ink logger's recording native, and the clock lane.
+/// `futures` package (its crate's zip; no host rows — the launcher is
+/// rut), the ink logger's recording native, and the clock lane.
 fn setup(src: &str) -> (Vm, std::rc::Rc<std::cell::RefCell<Vec<String>>>) {
     use std::cell::RefCell;
     use std::rc::Rc;
-    let ink = Pkg::builder("ink", INK_SRC).build();
-    let mut pkgs: Vec<Pkg> = rut_native::dir_pkgs(
-        &std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../rut/futures"),
-    )
-    .expect("the futures pkg walks")
-    .pkgs()
-    .to_vec();
-    pkgs.push(ink);
+    let mut pkgs: Vec<Pkg> = futures_pkgs();
+    pkgs.extend(ink_pkgs());
     pkgs.push(
         Pkg::builder("app", src)
             .manifest(rut_driver::Manifest::lib("app", &["futures", "ink"]))
@@ -82,10 +90,9 @@ fn setup(src: &str) -> (Vm, std::rc::Rc<std::cell::RefCell<Vec<String>>>) {
     let sink2 = sink.clone();
     let ctx = program.host_pkg_ctx();
     let mut hosts = HostRegistry::new();
-    hosts.install_host_pkg(
-        &ctx,
-        rut_std::ink::pkg(move |m| sink2.borrow_mut().push(m.to_string())),
-    );
+    for h in rut_ink::pkg(move |m| sink2.borrow_mut().push(m.to_string())).hosts {
+        hosts.install_host_pkg(&ctx, h);
+    }
     hosts.verify_against(&expected);
     let limits = Limits {
         fuel: Some(4_000_000),

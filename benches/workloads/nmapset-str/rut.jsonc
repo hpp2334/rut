@@ -7,7 +7,7 @@
   "name": "nmapset_str",
     "deps": {
     "ink": {
-      "path": "../../../rut/ink"
+      "path": "../../../pkgs/ink/rut"
     }
   }
 }

@@ -1,5 +1,5 @@
 // rgh.rut — 06-github-viewer-cli's brain: a GitHub viewer CLI over the
-// jsDelivr CDN, now riding the REDESIGNED rut/http lane (the
+// jsDelivr CDN, now riding the REDESIGNED pkgs/http/rut lane (the
 // async-only face). The host (src/main.rs) hands argv across as ONE
 // `\n`-joined `str` (the crossing set admits prims/str/
 // bytes/opaque only — no arg lists), this file carves it, talks HTTP,
@@ -24,7 +24,7 @@
 // Division of labor: this file is the brain; every byte that leaves the
 // process (stdout lines, stderr lines, file writes, the exit code)
 // crosses a `rgh_host` row, and every byte that enters (the HTTP
-// bodies) crosses the std `rut/http` lane.
+// bodies) crosses the `http` package (`pkgs/http/rut`).
 
 import { decode_utf8, encode_utf8, panic } from "builtin";
 import { DecodeErrorKind, DecodeJsonError, JsonReader, JsonWriter } from "json";

@@ -648,7 +648,7 @@ fn std_use_jumps_to_the_true_source_path() {
     // flow rides the dep lane: the repo's own source mounted as a
     // fixture through the scan lane, and F12 lands on the origin the
     // fixture serves — the TRUE rut/... path, not a label
-    const FLOW: &str = include_str!("../../../rut/flow/src/index.rut");
+    const FLOW: &str = include_str!("../../../pkgs/flow/rut/src/index.rut");
     let mut s = S::boot();
     s.index_file_at("rut/flow/src/index.rut", FLOW, Some("flow"), "index.rut");
     let src = "import { Flow } from \"flow\";\nfunction main() -> nil {\n    let f: Flow<i32> = Flow::new();\n}\n";
@@ -752,7 +752,7 @@ fn misses_stay_misses() {
     let hits = s.def_at("file:///t/main.rut", src, "i32::max", 1);
     assert_eq!(hits.len(), 1, "{hits:?}");
     assert_eq!(hits[0]["uri"], ".rut/builtin/src/primitives.rut");
-    const PRIMITIVES: &str = include_str!("../../../rut/builtin/src/primitives.rut");
+    const PRIMITIVES: &str = include_str!("../../../pkgs/builtin/rut/src/primitives.rut");
     let real = PRIMITIVES.replace("\r\n", "\n");
     let want = byte_of(&real, "primitive i32 {", 1) + "primitive ".len() as u32;
     assert_eq!(
@@ -778,7 +778,7 @@ fn nan_definition_lands_on_the_declared_const() {
     let hits = s.def_at("file:///t/main.rut", src, "NAN", 1);
     assert_eq!(hits.len(), 1, "{hits:?}");
     assert_eq!(hits[0]["uri"], ".rut/builtin/src/codec.rut");
-    const CODEC: &str = include_str!("../../../rut/builtin/src/codec.rut");
+    const CODEC: &str = include_str!("../../../pkgs/builtin/rut/src/codec.rut");
     let real = CODEC.replace("\r\n", "\n");
     let want = byte_of(&real, "export const NAN", 1) + "export const ".len() as u32;
     assert_eq!(

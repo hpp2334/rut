@@ -10,8 +10,9 @@
 //! in `rut-compiler` (its dependency line is exactly `rut-ast` +
 //! `rut-ir`); this crate stages the world: the source-zip format
 //! ([`bundle`]), the packer ([`Packer`]), the embedded builtin tree
-//! ([`BUILTIN_FILES`]), and the mount act that turns staged rows into
-//! a compile. PROVABLY PURE: no fs, no paths, no net, no env anywhere
+//! ([`BUILTIN_FILES`]), the package door ([`Package`]), and the mount
+//! act that turns staged rows into a compile. PROVABLY PURE: no fs, no
+//! paths, no net, no env anywhere
 //! in this crate (the grep gate) — the project tree reads through the
 //! [`Fs`] seam, the deps through the [`Depot`] seam, and a directory
 //! becomes a source zip through the packer's one door:
@@ -25,6 +26,7 @@ pub(crate) mod depot;
 pub(crate) mod fs;
 
 // the value
+mod package;
 mod program;
 
 // the flow — the packer (the directory's one door)
@@ -62,6 +64,10 @@ pub use pack::PackError;
 /// the two seams and `pack(dir)` answers [`Packed`] (the source-zip
 /// bytes — parse them back with [`Bundle::parse`]).
 pub use pack::{Packed, Packer, PackerBuilder};
+/// THE PACKAGE — a package crate's door: BOTH halves (the source zip +
+/// the bodies of its own host rows) as one open record; a run folds it
+/// with `SessionBuilder::package`.
+pub use package::Package;
 /// THE PROGRAM VALUE — the frozen program closure: [`Bundle`]
 /// (parse/builder + the reads), [`BundleBuilder`] (the compose lane),
 /// [`Pkg`] (+ [`PkgBuilder`]) and [`MissingDep`] (the recorded-miss

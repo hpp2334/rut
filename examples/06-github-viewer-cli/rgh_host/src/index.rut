@@ -1,7 +1,8 @@
 // rgh_host/src/index.rut — 06-github-viewer-cli's own host rows (the
 // CLI I/O the brain cannot reach): two writers, the file rows, and the
-// exit. The HTTP rows are NOT here — rgh rides the std lane
-// (`rut/http`, bodies in rut-std); a host surface is example-local
+// exit. The HTTP rows are NOT here — rgh rides the `http` package
+// (`pkgs/http/rut`, bodies in the package's own crate `rut-http`); a
+// host surface is example-local
 // only when the crossing is example-local.
 //
 // One naming disclosure: the stdout row is `out`, not `print` — a bare
@@ -11,7 +12,7 @@
 //
 // The `?str` answers cross the typed answer lane (the
 // legal-host-returns phase): nil is success, the text is the io error
-// (the `http_err` precedent at rut/http). `exit` answers nil and
+// (the `http_err` precedent at pkgs/http/rut). `exit` answers nil and
 // NEVER RETURNS in the embedder (the process exits with the code); the
 // test lane records the code and lets the brain retire.
 //

@@ -3,7 +3,7 @@
   "name": "quicksort",
     "deps": {
     "ink": {
-      "path": "../../../../rut/ink"
+      "path": "../../../../pkgs/ink/rut"
     }
   }
 }

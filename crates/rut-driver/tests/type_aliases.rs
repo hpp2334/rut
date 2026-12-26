@@ -23,16 +23,13 @@ fn compiled_std(spec: &str, src: &str) -> rut_compiler::GraphOutput {
     graph_of(
         rut_driver::Session::builder()
             // the root DECLARES its host-surface use (the structural form; the
-            // offer stays the walked tree pkg)
+            // offer rides the package crate)
             .bundle(
                 rut_driver::BundleBuilder::module(spec, src)
                     .manifest(rut_driver::Manifest::lib(spec, &["strbuild"]))
-                    .pkg(
-                        rut_native::tree_pkg("strbuild")
-                            .expect("the toolchain tree's rut/strbuild"),
-                    )
                     .build(),
             )
+            .package(rut_strbuild::pkg())
             .build()
             .compile(),
     )

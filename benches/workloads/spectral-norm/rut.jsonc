@@ -6,7 +6,7 @@
   "name": "spectral_norm",
     "deps": {
     "ink": {
-      "path": "../../../rut/ink"
+      "path": "../../../pkgs/ink/rut"
     }
   }
 }

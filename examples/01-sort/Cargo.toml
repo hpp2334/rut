@@ -9,7 +9,6 @@ description = "01-sort — a Rust app embedding rut: the rut side is a five-algo
 rut-driver = { path = "../../crates/rut-driver" }
 rut-native = { path = "../../crates/rut-native" }
 rut-vm = { path = "../../crates/rut-vm" }
-rut-std = { path = "../../crates/rut-std" }
 
 [[bin]]
 name = "sort"

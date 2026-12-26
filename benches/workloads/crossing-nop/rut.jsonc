@@ -6,10 +6,10 @@
   "name": "crossing_nop",
     "deps": {
     "bench_cross": {
-      "path": "../../../rut/bench-cross"
+      "path": "../../../pkgs/bench_cross/rut"
     },
     "ink": {
-      "path": "../../../rut/ink"
+      "path": "../../../pkgs/ink/rut"
     }
   }
 }

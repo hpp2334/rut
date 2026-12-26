@@ -124,10 +124,10 @@ Storing numbers as their **verbatim lexemes** is what makes
 round-trips exact: `-3e2` decodes and re-encodes as `-3e2`, with no
 float formatting anywhere in the file.
 
-### The encode half rides the std `json` package
+### The encode half rides the `json` package
 
 The encode side is not private code: it is a member in `Json`'s own
-body, and `Json`'s head names the std `json` package's serialization
+body, and `Json`'s head names the `json` package's serialization
 interface — declared conformance is the whole admission; the package's
 writer does the byte work
 ([Interfaces and dispatch](../core-concepts/interfaces-and-dispatch.md)):
@@ -206,9 +206,9 @@ call.
 - `bytes` crosses the boundary directly; `opaque` is this example's
   chosen erasure for the JSON tree's child slots — checked at the
   downcast, not a recursion requirement.
-- The std `json` package is usable from day one: spell its
+- The `json` package is usable from day one: spell its
   serialize interface's member on your own type and its writer does
-  the byte work ([builtin and the swappable packages](../reference/stdlib.md)).
+  the byte work ([builtin and the packages](../reference/packages.md)).
 - Errors are values, and the host-as-oracle pattern is the strongest
   test shape in this chapter.
 

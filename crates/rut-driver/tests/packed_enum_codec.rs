@@ -20,12 +20,13 @@ mod common;
 
 use common::empty;
 
-/// The repo tree's pkg directories (the same mounts the tool's own
-/// lanes use).
-fn tree_pkg(name: &str) -> String {
+/// The repo's package directories (the `path` rows a consumer
+/// manifest spells — the user lane).
+fn pkg_path(name: &str) -> String {
     let p = Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../../rut")
-        .join(name);
+        .join("../../pkgs")
+        .join(name)
+        .join("rut");
     p.canonicalize().unwrap().to_string_lossy().to_string()
 }
 
@@ -35,8 +36,8 @@ fn write_world(dir: &Path, body: &str) {
     std::fs::create_dir_all(dir.join("src")).unwrap();
     let manifest = format!(
         r#"{{"name": "app", "deps": {{"ink": {{"path": "{ink}"}}, "json": {{"path": "{json}"}}}}}}"#,
-        ink = tree_pkg("ink"),
-        json = tree_pkg("json"),
+        ink = pkg_path("ink"),
+        json = pkg_path("json"),
     );
     std::fs::write(dir.join("rut.jsonc"), manifest).unwrap();
     std::fs::write(dir.join("src/index.rut"), body).unwrap();
@@ -48,8 +49,8 @@ fn write_world_reflect(dir: &Path, body: &str) {
     std::fs::create_dir_all(dir.join("src")).unwrap();
     let manifest = format!(
         r#"{{"name": "app", "builtin": {{"reflect": true}}, "deps": {{"ink": {{"path": "{ink}"}}, "json": {{"path": "{json}"}}}}}}"#,
-        ink = tree_pkg("ink"),
-        json = tree_pkg("json"),
+        ink = pkg_path("ink"),
+        json = pkg_path("json"),
     );
     std::fs::write(dir.join("rut.jsonc"), manifest).unwrap();
     std::fs::write(dir.join("src/index.rut"), body).unwrap();
@@ -62,12 +63,18 @@ fn packed_run(dir: &Path) -> Vec<String> {
     let archive = rut_driver::Bundle::parse(&bytes).expect("remount");
     let lines: Rc<RefCell<Vec<String>>> = Rc::new(RefCell::new(Vec::new()));
     let sink = lines.clone();
-    let compiled = rut_driver::Session::builder()
-        .bundle(archive)
-        .host(rut_std::ink::pkg(move |m| {
-            sink.borrow_mut().push(m.to_string());
-        }))
-        .host(rut_std::strbuild::pkg())
+    let mut chain = rut_driver::Session::builder().bundle(archive);
+    for h in rut_ink::pkg(move |m| {
+        sink.borrow_mut().push(m.to_string());
+    })
+    .hosts
+    {
+        chain = chain.host(h);
+    }
+    for h in rut_strbuild::pkg().hosts {
+        chain = chain.host(h);
+    }
+    let compiled = chain
         .build()
         .compile()
         .expect("compile the remounted archive");

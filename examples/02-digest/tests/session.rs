@@ -20,7 +20,7 @@ fn warm(base: &Path) -> rut_native::MemDepot {
     let manifest = rut_driver::bundle::parse_manifest(&manifest_text).expect("parse rut.jsonc");
     let lock_text = std::fs::read_to_string(base.join("rut.lock")).expect("rut.lock");
     let lock = rut_driver::parse_lock(&lock_text).expect("parse rut.lock");
-    let tree_root = base.join("../../rut");
+    let tree_root = base.join("../../pkgs");
     let fs = rut_native::Disk::new();
     let mut depot = rut_native::MemDepot::new();
     for (spec, desc) in &manifest.deps {
@@ -34,8 +34,8 @@ fn warm(base: &Path) -> rut_native::MemDepot {
         let pack_depot = rut_native::MemDepot::new();
         let bytes = rut_driver::Packer::builder(&fs, &pack_depot)
             .build()
-            .pack(&tree_root.join(spec).to_string_lossy())
-            .unwrap_or_else(|e| panic!("pack rut/{spec}: {e}"))
+            .pack(&tree_root.join(spec).join("rut").to_string_lossy())
+            .unwrap_or_else(|e| panic!("pack pkgs/{spec}/rut: {e}"))
             .bytes()
             .to_vec();
         let tree = tree_of(&bytes);
@@ -69,14 +69,13 @@ fn session(fuel: u64, heap: u64) -> rut_vm::interp::Vm {
     // run chain (the core prelude auto-rides; the host bodies ride the binding
     // lane)
     let program = load();
-    let compiled = rut_driver::Session::builder()
-        .bundle(program)
-        // json's writer rides the strbuild pkg — its host rows
-        // are in this closure's declared set, so the bodies install here
-        .host(rut_std::strbuild::pkg())
-        .build()
-        .compile()
-        .expect("compile the module dir");
+    let mut chain = rut_driver::Session::builder().bundle(program);
+    // json's writer rides the strbuild pkg — its host rows
+    // are in this closure's declared set, so the bodies install here
+    for h in rut_strbuild::pkg().hosts {
+        chain = chain.host(h);
+    }
+    let compiled = chain.build().compile().expect("compile the module dir");
     assert!(
         compiled.graph.diags.is_empty(),
         "{}",

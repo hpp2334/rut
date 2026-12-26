@@ -112,8 +112,8 @@ fn fail(msg: impl std::fmt::Display) -> ! {
     std::process::exit(1);
 }
 
-/// One workload directory, offered as a program — the closed-world
-/// tree lane ([`rut_native::dir_pkgs`]; the empty depot answers any
+/// One workload directory, offered as a program — the consumer's own
+/// manifest lane ([`rut_native::dir_pkgs`]; the empty depot answers any
 /// url row with the loud install-first refusal — the bench workloads
 /// carry none).
 fn offer_pkgs(dir: &std::path::Path) -> Result<rut_driver::Bundle, rut_driver::RunError> {
@@ -126,8 +126,8 @@ fn main() {
     let path = std::path::Path::new(&args.workload);
 
     // ---- compile (frontend + LIR + binary emit) ----
-    // A loose `.rut` workload uses the toolchain libs (`ink`)
-    // — third-party pkgs walked from the tree. A
+    // A loose `.rut` workload uses the libraries (`ink`)
+    // — packages mounted through their crates. A
     // module-DIR workload (`rut.jsonc`, every dir under
     // `benches/workloads/`) walks its own `[deps]` graph instead —
     // exactly the declared closure mounts. The rows snapshot (the ctx)
@@ -175,14 +175,17 @@ fn main() {
     } else {
         let src = std::fs::read_to_string(path)
             .unwrap_or_else(|e| fail(format!("cannot read {}: {e}", path.display())));
-        let tree = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
         // the offer order: the workloads' std needs; strbuild follows
-        // json (though json's `[deps]` pulls it regardless, so the offer
+        // json (though json's zip carries it, so the offer
         // here is idempotent by first-wins)
         let mut program = rut_driver::Bundle::builder();
-        for d in ["ink", "json", "strbuild"] {
-            let loaded = rut_native::dir_pkgs(&tree.join("rut").join(d))
-                .unwrap_or_else(|e| fail(format!("mount {d}: {e}")));
+        for (d, zip) in [
+            ("ink", rut_ink::ZIP),
+            ("json", rut_json::ZIP),
+            ("strbuild", rut_strbuild::ZIP),
+        ] {
+            let loaded =
+                rut_driver::Bundle::parse(zip).unwrap_or_else(|e| fail(format!("mount {d}: {e}")));
             for p in loaded.pkgs() {
                 program = program.pkg(p.clone());
             }
@@ -248,20 +251,23 @@ fn main() {
         // mounts nothing)
         if ctx.is_mounted("ink") {
             let logs = Rc::clone(&logs);
-            hosts.install_host_pkg(
-                &ctx,
-                rut_std::ink::pkg(move |msg| logs.borrow_mut().push(msg.to_string())),
-            );
+            for h in rut_ink::pkg(move |msg| logs.borrow_mut().push(msg.to_string())).hosts {
+                hosts.install_host_pkg(&ctx, h);
+            }
         }
         // the crossing-tax benchmark's nops (the crossing-fastpath plan,
         // phase 0) — same work-avoidance gate
         if ctx.is_mounted("bench_cross") {
-            hosts.install_host_pkg(&ctx, rut_std::bench_cross::pkg());
+            for h in rut_bench_cross::pkg().hosts {
+                hosts.install_host_pkg(&ctx, h);
+            }
         }
         // the string builder's bodies — same
         // gate (an `import { .. } from "strbuild"` pulls it)
         if ctx.is_mounted("strbuild") {
-            hosts.install_host_pkg(&ctx, rut_std::strbuild::pkg());
+            for h in rut_strbuild::pkg().hosts {
+                hosts.install_host_pkg(&ctx, h);
+            }
         }
         hosts.verify_against(&ctx.flatten());
         let mut vm = Vm::builder()

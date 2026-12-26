@@ -25,7 +25,7 @@ The `web` crossing is **example-local** by the phase-0 survey's
 decision: the crossing is **example-local**, declared in its own
 pkg dir (`web/` — the shape law's fold; it still rides NO deps
 row, so the two-package count is unchanged). Both lanes register it
-by hand (`src/mount.rs`), the std `ink` precedent.
+by hand (`src/mount.rs`), the `ink` precedent.
 
 ## What it teaches
 

@@ -17,8 +17,8 @@ pub(crate) fn new(args: &NewArgs) {
     match logic::new::execute(&req) {
         Ok(report) => {
             let dir = report.dir;
-            println!("created {dir} — rut.jsonc + rut.lock + src/index.rut (the std set as deps, pinned by the lock, the ink hello)");
-            println!("install first: rut install {dir} — fetches the 7 std source zips into the global dep store at $RUT_HOME/deps (run and pack never download)");
+            println!("created {dir} — rut.jsonc + rut.lock + src/index.rut (the seven packages as deps, pinned by the lock, the ink hello)");
+            println!("install first: rut install {dir} — fetches the 7 package source zips into the global dep store at $RUT_HOME/deps (run and pack never download)");
             println!("then run it: rut run {dir} — after a dep edit, rut install re-pins rut.lock; rut install --locked re-warms the store without writing it");
         }
         Err(e) => super::fail(e),

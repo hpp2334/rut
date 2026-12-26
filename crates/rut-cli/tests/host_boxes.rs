@@ -279,9 +279,13 @@ offer function churn(n: i64) -> nil {
     }
 }
 "#;
+    let strbuild = rut_strbuild::pkg()
+        .bundle()
+        .expect("a package crate's zip is the packer's own bytes");
     let mut program = rut_driver::Bundle::builder();
-    program =
-        program.pkg(rut_native::tree_pkg("strbuild").expect("the toolchain tree's rut/strbuild"));
+    for p in strbuild.pkgs() {
+        program = program.pkg(p.clone());
+    }
     program = program.pkg(
         rut_driver::Pkg::builder("churn", src)
             .manifest(rut_driver::Manifest::lib("churn", &["strbuild"]))
@@ -311,7 +315,9 @@ offer function churn(n: i64) -> nil {
         heap_limit_bytes: Some(8 * 1024 * 1024),
     };
     let mut hosts0 = rut_vm::interp::HostRegistry::new();
-    hosts0.install_host_pkg(&ctx, rut_std::ink::pkg(|_msg| {}));
+    for h in rut_ink::pkg(|_msg| {}).hosts {
+        hosts0.install_host_pkg(&ctx, h);
+    }
     let mut vm = rut_vm::interp::Vm::builder()
         .program(Rc::new(prog))
         .limits(limits)

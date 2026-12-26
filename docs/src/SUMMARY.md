@@ -20,7 +20,7 @@
 - [Errors and optionality](tutorial/errors.md)
 - [Modules and packages](tutorial/modules.md)
 - [Async: futures and await](tutorial/async.md)
-- [The standard library](tutorial/stdlib.md)
+- [Packages](tutorial/packages.md)
 
 # Core Concepts
 
@@ -89,9 +89,9 @@
 - [Native containers API surface](reference/native-containers.md)
 - [Templates — f"..." across the boundary](reference/templates.md)
 
-## Standard library
+## Packages
 
-- [builtin and the swappable packages](reference/stdlib.md)
+- [builtin and the packages](reference/packages.md)
 
 ## Toolchain
 

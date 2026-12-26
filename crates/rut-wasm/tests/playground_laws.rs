@@ -456,7 +456,7 @@ fn the_manifest_lane_parses_at_the_door_and_stamps_the_main_pkg() {
 // the page's narrower declaration
 {
   "name": "main",
-  "deps": { "ink": { "path": "rut/ink" } }
+  "deps": { "ink": { "path": "pkgs/ink/rut" } }
 }
 "#;
     let json = engine.compile_manifest(HELLO, man);

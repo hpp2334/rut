@@ -1,10 +1,8 @@
 //! The source-zip mount laws — [`Bundle::parse`] over the real std
-//! envelope (the committed fixture) and over hand-built archives — the
-//! declaration driven mod tree with its vis records, the identity
+//! envelope (the package crate's own zip) and over hand-built archives
+//! — the declaration driven mod tree with its vis records, the identity
 //! verification on embedded groups, the `.rutbundle`-entry refusal, and
 //! the loud child-spelling ambiguity.
-
-use std::path::PathBuf;
 
 use rut_driver::bundle::{write_srczip, Spec};
 
@@ -19,18 +17,9 @@ fn entries_of(list: &[(&str, &str)]) -> Vec<(String, Vec<u8>)> {
 
 #[test]
 fn source_zip_mounts_the_real_std_json() {
-    // the live json tree packed fresh through the one packer — the
-    // source zip carries json + its embedded strbuild closure
-    let tree = PathBuf::from(concat!(env!("CARGO_MANIFEST_DIR"), "/../../rut/json"));
-    let fs = rut_native::Disk::new();
-    let depot = rut_native::MemDepot::new();
-    let bytes = rut_driver::Packer::builder(&fs, &depot)
-        .build()
-        .pack(&tree.to_string_lossy())
-        .expect("pack rut/json")
-        .bytes()
-        .to_vec();
-    let program = rut_driver::Bundle::parse(&bytes).expect("the real zip mounts");
+    // the json package crate's own zip — the source zip carries json +
+    // its embedded strbuild closure
+    let program = rut_driver::Bundle::parse(rut_json::ZIP).expect("the real zip mounts");
     assert_eq!(program.root_spec().map(Spec::pkg), Some("json"));
     let mut specs: Vec<&str> = program.pkgs().iter().map(|p| p.name()).collect();
     specs.sort_unstable();

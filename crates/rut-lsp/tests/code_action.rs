@@ -39,13 +39,13 @@ fn std_io_world() -> (Rc<MemIo>, String) {
         "offer function main() -> nil {\n}\n",
     );
     let srcs: &[(&str, &str)] = &[
-        ("flow", include_str!("../../../rut/flow/src/index.rut")),
+        ("flow", include_str!("../../../pkgs/flow/rut/src/index.rut")),
         (
             "strbuild",
-            include_str!("../../../rut/strbuild/src/index.rut"),
+            include_str!("../../../pkgs/strbuild/rut/src/index.rut"),
         ),
-        ("json", include_str!("../../../rut/json/src/index.rut")),
-        ("ink", include_str!("../../../rut/ink/src/index.rut")),
+        ("json", include_str!("../../../pkgs/json/rut/src/index.rut")),
+        ("ink", include_str!("../../../pkgs/ink/rut/src/index.rut")),
     ];
     for (n, src) in srcs {
         io.put(

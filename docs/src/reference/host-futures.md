@@ -158,7 +158,7 @@ The standard HTTP lane is a `register_async!` client: `http_send`
 `http_stream_next` (in `stream/`) are `export host async function` rows whose
 bodies park `Completer`s answered from reqwest worker threads (or the
 fixture lane's virtual clock); the registrations spell the paths
-(`"net::http_send__start"` et al). Mount it with `rut/http`; the full
+(`"net::http_send__start"` et al). Mount it with `pkgs/http/rut`; the full
 walk-through is
 [the GitHub viewer example](../examples/06-github-viewer-cli.md).
 

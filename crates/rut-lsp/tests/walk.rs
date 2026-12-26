@@ -1348,39 +1348,42 @@ fn a_path_dep_feeds_the_use_path_tier() {
     );
 }
 
-/// Pack one live toolchain tree as a source zip through the one
-/// packer — the test's real std transport for the store/check lanes.
-fn pack_live(name: &str) -> Vec<u8> {
-    let tree = PathBuf::from(concat!(env!("CARGO_MANIFEST_DIR"), "/../../rut")).join(name);
-    let fs = rut_native::Disk::new();
-    let depot = rut_native::MemDepot::new();
-    rut_driver::Packer::builder(&fs, &depot)
-        .build()
-        .pack(&tree.to_string_lossy())
-        .unwrap_or_else(|e| panic!("pack rut/{name}: {e}"))
-        .bytes()
-        .to_vec()
+/// One package's source zip — its crate's own bytes (the byte-identity
+/// law: `ZIP` is the packer's own bytes over `pkgs/<name>/rut`), the
+/// test's real transport for the store/check lanes.
+fn package_zip(name: &str) -> Vec<u8> {
+    let zip: &[u8] = match name {
+        "flow" => rut_flow::ZIP,
+        "futures" => rut_futures::ZIP,
+        "http" => rut_http::ZIP,
+        "ink" => rut_ink::ZIP,
+        "json" => rut_json::ZIP,
+        "sse" => rut_sse::ZIP,
+        "strbuild" => rut_strbuild::ZIP,
+        other => panic!("no package crate for {other}"),
+    };
+    zip.to_vec()
 }
 
 /// the real std transport through the store (the old `add_bundle`
-/// std test): flow's live-tree source zip whose `unpack/` is exactly
+/// std test): flow's source zip whose `unpack/` is exactly
 /// what install's read_srczip lane lays — the surface type-checks and
 /// F12 lands in the REAL tree, never a `bundle:` origin.
 fn flow_zip() -> Vec<u8> {
-    pack_live("flow")
+    package_zip("flow")
 }
 const FLOW_URL: &str = "https://fixtures.test/flow.zip";
 /// self-consistent only — readers never re-hash (meta vouches the pin)
 const FLOW_PIN: &str = "a1b2c3d4e5f60718293a4b5c6d7e8f90a1b2c3d4e5f60718293a4b5c6d7e8f90";
 
-/// The seven live std trees packed fresh: the playground's own shape
-/// declared + pinned + store-mounted at once. The check lane must keep
-/// answering through the whole store-mounted world; the float members
-/// and the `builtin::math` consts ride core.
+/// The seven packages' zips — the crates' own bytes: the playground's
+/// own shape declared + pinned + store-mounted at once. The check lane
+/// must keep answering through the whole store-mounted world; the
+/// float members and the `builtin::math` consts ride core.
 fn seven_std() -> Vec<(&'static str, Vec<u8>)> {
     ["flow", "futures", "http", "ink", "json", "sse", "strbuild"]
         .into_iter()
-        .map(|name| (name, pack_live(name)))
+        .map(|name| (name, package_zip(name)))
         .collect()
 }
 /// one made-up pin the seven ride (distinct per name — the address is

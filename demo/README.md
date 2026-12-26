@@ -49,8 +49,8 @@ command); `build:wasm` copies them with the same curated loud-fail.
 
 ## Deps (the playground is a real dep consumer)
 
-Std rides the DEP lane here, nothing ambient beyond `core`: the page
-boots std-less, then fetches the six std source zips from jsDelivr's
+The packages ride the DEP lane here, nothing ambient beyond `core`: the page
+boots without them, then fetches the six package source zips from jsDelivr's
 gh lane at a **pinned commit sha** (the urls + sha256 pins baked in
 `src/lsp/std-pins.ts`, mirroring `crates/rut-cli/template/rut.lock` —
 the sha ref serves before the tag exists and is stricter after),
@@ -66,7 +66,7 @@ panel shows the per-dep status.
   (manifest + lock rows), then re-walks. The dep completes and
   type-checks through the editor lanes.
 - **The RUN lane is a different world**: ▶ Run (and auto-run) compile
-  against the wasm engine's own mounted slice, which carries the std
+  against the wasm engine's own mounted slice, which carries the package
   heads but not your custom deps — a run of a custom-dep program
   refuses honestly in the output pane while the editor stays clean.
   Two lanes, two truths, both named.
@@ -170,7 +170,7 @@ src/
                          the wasm-bindgen RutLsp struct, ONE analyze call per change
     store-env.ts         the virtual $RUT_HOME + workspace (MemoryEnv), the zip
                          install lane (meta.json + unpack/ — rut install's shape)
-    std-pins.ts          the six std rows: sha-pinned CDN urls + the lock's sha256s
+    std-pins.ts          the six package rows: sha-pinned CDN urls + the lock's sha256s
     overlay.ts           tokens+diags -> overlay spans (pure, smoke-driven)
   wasm/rut-api.d.ts      the compile/run/resume contract
   smoke/smoke-entry.ts   the smoke bundle's exports (the app's own surface)
@@ -209,7 +209,7 @@ zoom regardless; Android forgoes it (honest trade, not a silent one).
 - **No expected-output machinery.** Every run — a prepared case or a
   free-form edit — executes for real, and the Output pane shows exactly
   what it produced; there is nothing to match against.
-- **The wasm host mounts a slice, not the whole std**: ink, flow,
+- **The wasm host mounts a slice, not every package**: ink, flow,
   futures, strbuild, json, http — the host rows live inside their own
   pkgs (the logger, the launchers, the builder, the net/stream lanes) —
   the core prelude

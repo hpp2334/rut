@@ -1,13 +1,13 @@
 {
   // the light consumer: json mounts ALONE for the plainest reason —
   // the fixture lists only json, so the closure is the base alone (the
-  // walker, the codec interface, reader/writer, entries). rut/json
+  // walker, the codec interface, reader/writer, entries). pkgs/json/rut
   // declares no presence gating and no light mount: a listed peer
   // would mount like any dep.
   "name": "jsonlight",
     "deps": {
     "json": {
-      "path": "../../../../../rut/json"
+      "path": "../../../../../pkgs/json/rut"
     }
   }
 }

@@ -3,7 +3,7 @@ name = "rut-native"
 version.workspace = true
 edition.workspace = true
 license-file.workspace = true
-description = "the native host half — the filesystem (Disk), the dep depots (MemDepot), the wire (HttpRemote), and the toolchain-tree walk (dir_pkgs/tree_pkg); everything with a filesystem or a wire lives here"
+description = "the native host half — the filesystem (Disk), the dep depots (MemDepot), the wire (HttpRemote), and the directory offer lane (pack_dir/dir_pkgs); everything with a filesystem or a wire lives here"
 
 [lib]
 name = "rut_native"
@@ -12,8 +12,8 @@ path = "src/lib.rs"
 [dependencies]
 rut-driver = { path = "../rut-driver" }
 # the url-dep lane's transport, behind the default-on `http` feature
-# (the wasm graphs opt out — same reqwest pin as rut-std's HTTP lane
-# MINUS `blocking`; the wire runs on the remote's own private worker
+# (the wasm graphs opt out — same reqwest pin as rut-http's reqwest
+# lane MINUS `blocking`; the wire runs on the remote's own private worker
 # thread, one tokio runtime per request, so ANY executor works: the
 # fetch futures come back READY)
 reqwest = { version = "0.12", default-features = false, features = [

@@ -1365,7 +1365,7 @@ function unwrap_box(r: (opaque, str)) -> opaque {
     return r.0;
 }
 
-/// Encode a tree back to compact JSON — through the std json pkg's
+/// Encode a tree back to compact JSON — through the json package's
 /// writer. This is the rut-json batch's phase-2 migration (survey
 /// §2.10): the private `jencode`/`jquote` f-string economy is gone,
 /// and this member drives `JsonWriter` on Json's own inherent body —

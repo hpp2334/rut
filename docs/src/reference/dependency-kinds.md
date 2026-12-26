@@ -20,12 +20,12 @@ unknown key it now is — `manifest: unknown key 'peer-deps'`.
 ## The grammar
 
 ```jsonc
-// rut/json/rut.jsonc — the reference shape
+// pkgs/json/rut/rut.jsonc — the reference shape
 {
   "name": "json",
 
   "deps": {
-    "strbuild": { "path": "../strbuild" }
+    "strbuild": { "path": "../../strbuild/rut" }
   }
 }
 ```
@@ -207,7 +207,7 @@ deps ∪ (dev-deps, only when the package is the program root) ∪ builtin
 
 — and there is no ambient tier. `builtin` is a **virtual dep** — a
 reserved bare name: every package references it and no row declares
-it. The head names the engine's own tree (the toolchain's embedded
+it. The head names the engine's own tree (the driver's embedded
 `builtin`, or a byte-identical copy); a package staged under that name
 whose bytes differ is refused when the world composes, and — mounted
 straight into the compiler — is not the prelude: the head refuses it;
@@ -316,14 +316,14 @@ declare the dep row your consumer reaches it through
   consumer's boundary can read a declared conformance whether the
   interface came from a path row or a packed source zip. A package-local
   (`public(pkg)` member) conformance does not cross.
-- **The LSP is advisory.** The language server embeds the toolchain
+- **The LSP is advisory.** The language server embeds the repo
   packages' sources, never parses manifests, indexes every dep it can
   reach (any depth, the root's dev-deps too), and completes heads the
   compiler's D5 would refuse for an undeclaring consumer — it runs no
   declaration-scoped filter and raises no D5. Recorded as accepted:
   the LSP is advisory; the compiler is the law.
 
-## Consuming a toolchain package
+## Consuming a repo package
 
 ```jsonc
 // an app that wants json's whole surface

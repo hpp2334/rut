@@ -8,7 +8,7 @@
   "name": "strbuildpkg",
     "deps": {
     "strbuild": {
-      "path": "../../../../../rut/strbuild"
+      "path": "../../../../../pkgs/strbuild/rut"
     }
   }
 }

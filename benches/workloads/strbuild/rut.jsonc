@@ -9,10 +9,10 @@
   "name": "strbuild_bench",
     "deps": {
     "strbuild": {
-      "path": "../../../rut/strbuild"
+      "path": "../../../pkgs/strbuild/rut"
     },
     "ink": {
-      "path": "../../../rut/ink"
+      "path": "../../../pkgs/ink/rut"
     }
   }
 }

@@ -2,15 +2,12 @@
 //! types — `Value`/`Slot` never leave the crate. Mirrors e2e's
 //! offer-driven shape but through the typed API.
 
-/// The toolchain libs a single-file case declares by use (`ink`) —
-/// walked from the tree as real packages.
+/// The libraries a single-file case declares by use (`ink`) —
+/// mounted through the package crate as real packages.
 fn case_world() -> Vec<rut_driver::Pkg> {
-    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../.."); // repo root
-    let mut world = Vec::new();
-    let walked =
-        rut_native::dir_pkgs(&root.join("rut/ink")).unwrap_or_else(|e| panic!("mount ink: {e}"));
-    world.extend(walked.pkgs().iter().cloned());
-    world
+    let mounted = rut_driver::Bundle::parse(rut_ink::ZIP)
+        .expect("a package crate's zip is the packer's own bytes");
+    mounted.pkgs().to_vec()
 }
 
 /// The logger use line the harness appends so the original spans of
@@ -39,9 +36,11 @@ fn compile(src: &str, module: &str) -> rut_driver::Compiled {
     program = program.root(module);
     // a world that does not compose is the test's own failure, and the
     // error is the panic's text (a run is composed, never assembled)
-    rut_driver::Session::builder()
-        .bundle(program.build())
-        .host(rut_std::ink::pkg(|_msg| {}))
+    let mut chain = rut_driver::Session::builder().bundle(program.build());
+    for h in rut_ink::pkg(|_msg| {}).hosts {
+        chain = chain.host(h);
+    }
+    chain
         .build()
         .compile()
         .unwrap_or_else(|e| panic!("the boundary world did not compose: {e}"))

@@ -10,11 +10,12 @@
 //! `external` is a different word and never a hit.
 //!
 //! The walk reads every `.rs`/`.md` under `crates/rut-*/{src,tests,
-//! benches}`, each crate's own top-level `.rs`/`.md` files, and
-//! `docs/src/` — the root-finding stance of `one_way_gate.rs`
-//! (`CARGO_MANIFEST_DIR/../..`); build output (`pkg/`, `target/`) sits
-//! outside those trees and is never read. This file spells the word to
-//! refuse it, so it skips itself.
+//! benches}` AND `pkgs/*/host/{src,tests}` (with each package crate's
+//! own top-level `.rs`/`.md` files), each engine crate's own
+//! top-level `.rs`/`.md` files, and `docs/src/` — the root-finding
+//! stance of `one_way_gate.rs` (`CARGO_MANIFEST_DIR/../..`); build
+//! output (`pkg/`, `target/`) sits outside those trees and is never
+//! read. This file spells the word to refuse it, so it skips itself.
 
 use std::path::{Path, PathBuf};
 
@@ -35,11 +36,12 @@ fn workspace_root() -> PathBuf {
     std::fs::canonicalize(&root).expect("workspace root")
 }
 
-/// Every `.rs`/`.md` file under `crates/rut-*/{src,tests,benches}`, the
-/// crates' own top-level `.rs`/`.md` files, and `docs/src/`, path-sorted.
-/// This gate's own file is left out.
+/// Every `.rs`/`.md` file under `crates/rut-*/{src,tests,benches}` and
+/// `pkgs/*/host/{src,tests}`, the crates' own top-level `.rs`/`.md`
+/// files, and `docs/src/`, path-sorted. This gate's own file is left
+/// out.
 fn spellable_files(root: &Path) -> Vec<PathBuf> {
-    let crates: Vec<PathBuf> = std::fs::read_dir(root.join("crates"))
+    let mut crates: Vec<PathBuf> = std::fs::read_dir(root.join("crates"))
         .expect("read crates dir")
         .map(|entry| entry.expect("crates dir entry").path())
         .filter(|path| {
@@ -47,6 +49,17 @@ fn spellable_files(root: &Path) -> Vec<PathBuf> {
                 .is_some_and(|n| n.to_string_lossy().starts_with("rut-"))
         })
         .collect();
+    // the package crates: every `pkgs/<name>/host`
+    let pkgs = root.join("pkgs");
+    if pkgs.is_dir() {
+        for entry in std::fs::read_dir(&pkgs).expect("read pkgs dir") {
+            let host = entry.expect("pkgs dir entry").path().join("host");
+            if host.join("Cargo.toml").is_file() {
+                crates.push(host);
+            }
+        }
+    }
+    crates.sort();
     let mut stack: Vec<PathBuf> = crates
         .iter()
         .flat_map(|path| ["src", "tests", "benches"].map(|dir| path.join(dir)))

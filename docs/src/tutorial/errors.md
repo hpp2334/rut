@@ -100,8 +100,8 @@ function hex_dec(s: str) -> (bytes, str) {
 }
 ```
 
-Nullable halves make both slots explicit — this is the standard
-library's own shape, `(?T, ?E)`:
+Nullable halves make both slots explicit — this is the pair
+convention's own shape, `(?T, ?E)`:
 
 ```rut
 // json's offer functions — bare types, no bound

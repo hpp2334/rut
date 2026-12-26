@@ -4,7 +4,7 @@
 //! THE MANIFEST (the native lane's truth): `rut/biz/` is the project
 //! root — the TWO-PACKAGE law's biz side — and every package it names
 //! (ui) is walked by
-//! [`walk_dir`] over the primed closed world (`std_depot` — path-only
+//! [`walk_dir`] over the primed closed world (`empty_depot` — path-only
 //! deps today, so the depot is empty and no gate networks). The four
 //! passes run FOR
 //! REAL. The manifest, not a Rust fn, is the pkg list. [`probe_dir`]
@@ -232,7 +232,7 @@ pub fn mirror_run() -> Result<SessionBuilder, String> {
 /// mirror; a miss NEVER touches the network, so the gate cannot
 /// network by construction.
 #[cfg(not(target_arch = "wasm32"))]
-fn std_depot() -> rut_native::MemDepot {
+fn empty_depot() -> rut_native::MemDepot {
     let base = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
     for rel in [
         "rut/biz/rut.jsonc",
@@ -264,7 +264,7 @@ fn std_depot() -> rut_native::MemDepot {
 /// what puts `web` in these worlds.
 #[cfg(not(target_arch = "wasm32"))]
 pub fn walk_dir(dir: &std::path::Path) -> Result<rut_driver::Bundle, String> {
-    let depot = std_depot();
+    let depot = empty_depot();
     let fs = rut_native::Disk::new();
     let key = dir.to_string_lossy().into_owned();
     // the source pack stages the closure WITHOUT compiling (the

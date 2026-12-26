@@ -1,0 +1,74 @@
+[package]
+name = "rut-http"
+version.workspace = true
+edition.workspace = true
+license-file.workspace = true
+description = "the `http` package — its source zip and the bodies of its host rows"
+
+[lib]
+name = "rut_http"
+path = "src/lib.rs"
+
+[dependencies]
+rut-driver = { path = "../../../crates/rut-driver" }
+rut-vm = { path = "../../../crates/rut-vm" }
+# the reqwest transport of the reqwest DOOR (`pkg`):
+# DEFAULT-OFF is load-bearing — reqwest-blocking does not build on
+# wasm32-unknown-unknown, so rut-driver and rut-wasm dep this crate
+# WITHOUT the feature and the wasm checks stay clean. rut-cli
+# (native-only) opts in with `features = ["reqwest"]`. The
+# swappable-backend seam (`HttpBackend`/`pkg_over`/
+# `HttpResponse::streaming`) rides no reqwest, so a wasm embedder
+# brings its own backend.
+reqwest = { version = "0.12", default-features = false, features = [
+    "blocking",
+    "rustls-tls",
+    "gzip",
+    "brotli",
+], optional = true }
+
+# the fetch transport of the wasm DOOR (`pkg_fetch`):
+# TARGET-gated to wasm32 so the native graphs never see the JS trio,
+# and DEFAULT-OFF behind `fetch` (the same law the reqwest lane
+# runs — a wasm embedder opts in; everyone else compiles none of it).
+# rut-wasm turns the feature on: its playground engine ships the
+# fetch lane.
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+wasm-bindgen = { version = "0.2", optional = true }
+web-sys = { version = "0.3", optional = true, features = [
+    "Headers",
+    "ReadableStream",
+    "ReadableStreamDefaultReader",
+    "RequestInit",
+    "Response",
+    "Window",
+] }
+js-sys = { version = "0.3", optional = true }
+wasm-bindgen-futures = { version = "0.4", optional = true }
+
+[build-dependencies]
+# the ONE packer over the real filesystem: the build embeds ../rut as the crate's zip
+rut-native = { path = "../../../crates/rut-native", default-features = false }
+
+[features]
+# the transports are named for their wire, not their package (the old
+# names lived on the retired body crate, where `http` meant
+# "the http module")
+reqwest = ["dep:reqwest"]
+fetch = [
+    "dep:wasm-bindgen",
+    "dep:web-sys",
+    "dep:js-sys",
+    "dep:wasm-bindgen-futures",
+]
+
+[dev-dependencies]
+# the moved suites mount the sibling packages' halves (sources from
+# their ZIPs, bodies from their `pkg().hosts`)
+rut-futures = { path = "../../futures/host" }
+rut-ink = { path = "../../ink/host" }
+rut-strbuild = { path = "../../strbuild/host" }
+
+# opt into the workspace lint gate (warnings = deny)
+[lints]
+workspace = true

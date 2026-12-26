@@ -9,7 +9,7 @@
   // structs are CONCRETE, and the zip is closed SOURCE: http's rut
   // plus its one dep — strbuild, an embedded source group under
   // `deps/strbuild@<fp16>/` — compiles inside this app's closure;
-  // http's own host rows bind via `rut_std::http::pkg()` (there are
+  // http's own host rows bind via `rut_http::pkg()` (there are
   // no `*_host` groups in a source zip).
   //
   // THE PATH ROWS: json and futures are GENERIC owners, and std ships
@@ -33,10 +33,10 @@
       "path": "./rgh_host"
     },
     "json": {
-      "path": "../../rut/json"
+      "path": "../../pkgs/json/rut"
     },
     "futures": {
-      "path": "../../rut/futures"
+      "path": "../../pkgs/futures/rut"
     },
     "http": { "url": "https://cdn.jsdelivr.net/gh/hpp2334/rut@std-v26/dist/std/http.zip" }
   }

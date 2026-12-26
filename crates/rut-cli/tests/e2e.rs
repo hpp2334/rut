@@ -7,38 +7,26 @@ use std::rc::Rc;
 
 use rut_ir::ops::{Nat, Op};
 
-/// The toolchain libs a single-file case declares by use (`ink`) —
-/// mounted from the tree as real packages (the driver does not know
-/// their names): mounting `ink` brings its host rows along.
+/// The libraries a single-file case declares by use (`ink`) —
+/// mounted from the package crate as real packages (the driver does
+/// not know their names): mounting `ink` brings its host rows along.
 /// The mount snapshot for a case session (core+libs) — what the
 /// installs answer to (`install_host_pkg`'s declared-side check) and
 /// what `verify_against` re-checks at boot.
-/// The case world: the toolchain libs a case declares by use (`ink`)
-/// — walked from the tree as real packages.
+/// The case world: the libraries a case declares by use (`ink`)
+/// — mounted through the package crate as real packages.
 fn case_world() -> Vec<rut_driver::Pkg> {
-    let mut world = Vec::new();
-    let walked = rut_native::dir_pkgs(
-        &std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("../..")
-            .join("rut/ink"),
-    )
-    .expect("mount case libs");
-    world.extend(walked.pkgs().iter().cloned());
-    world
+    let mounted = rut_driver::Bundle::parse(rut_ink::ZIP)
+        .expect("a package crate's zip is the packer's own bytes");
+    mounted.pkgs().to_vec()
 }
 
 fn case_ctx() -> rut_vm::interp::HostPkgContext {
-    let mut world = Vec::new();
-    let walked = rut_native::dir_pkgs(
-        &std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("../..")
-            .join("rut/ink"),
-    )
-    .expect("mount case libs");
-    world.extend(walked.pkgs().iter().cloned());
+    let mounted = rut_driver::Bundle::parse(rut_ink::ZIP)
+        .expect("a package crate's zip is the packer's own bytes");
     let mut program = rut_driver::Bundle::builder();
-    for p in world {
-        program = program.pkg(p);
+    for p in mounted.pkgs() {
+        program = program.pkg(p.clone());
     }
     program.build().host_pkg_ctx()
 }
@@ -86,16 +74,17 @@ fn run_case_keep_vm(
     // before any rut code runs
     let ctx = case_ctx();
     let mut hosts = rut_vm::interp::HostRegistry::new();
-    hosts.install_host_pkg(
-        &ctx,
-        rut_std::ink::pkg(move |msg| {
-            if std::env::var_os("RUT_E2E_DEBUG").is_some() {
-                let bs: Vec<u32> = msg.bytes().map(|b| b as u32).collect();
-                eprintln!("SINK: {bs:?}");
-            }
-            sink.borrow_mut().push(msg.to_string());
-        }),
-    );
+    for h in rut_ink::pkg(move |msg| {
+        if std::env::var_os("RUT_E2E_DEBUG").is_some() {
+            let bs: Vec<u32> = msg.bytes().map(|b| b as u32).collect();
+            eprintln!("SINK: {bs:?}");
+        }
+        sink.borrow_mut().push(msg.to_string());
+    })
+    .hosts
+    {
+        hosts.install_host_pkg(&ctx, h);
+    }
     hosts.verify_against(&ctx.flatten());
     let mut vm = rut_vm::interp::Vm::builder()
         .program(Rc::new(prog))
@@ -153,22 +142,17 @@ fn compile(src: &str, module: &str) -> rut_driver::Compiled {
             .manifest(rut_driver::Manifest::lib(module, &["ink"]))
             .build(),
     );
-    let pkgs = rut_native::dir_pkgs(
-        &std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("../..")
-            .join("rut/ink"),
-    )
-    .expect("mount case libs");
-    for p in pkgs.pkgs() {
+    let mounted = rut_driver::Bundle::parse(rut_ink::ZIP)
+        .expect("a package crate's zip is the packer's own bytes");
+    for p in mounted.pkgs() {
         program = program.pkg(p.clone());
     }
     program = program.root(module);
-    rut_driver::Session::builder()
-        .bundle(program.build())
-        .host(rut_std::ink::pkg(|_msg| {}))
-        .build()
-        .compile()
-        .expect("compile the case")
+    let mut chain = rut_driver::Session::builder().bundle(program.build());
+    for h in rut_ink::pkg(|_msg| {}).hosts {
+        chain = chain.host(h);
+    }
+    chain.build().compile().expect("compile the case")
 }
 
 /// The bare world: one source pkg over the auto core — the
@@ -906,7 +890,9 @@ fn offer_vm(src: &str) -> rut_vm::interp::Vm {
     // declare) — install them, sink discarded
     let ctx = case_ctx();
     let mut hosts = rut_vm::interp::HostRegistry::new();
-    hosts.install_host_pkg(&ctx, rut_std::ink::pkg(|_msg| {}));
+    for h in rut_ink::pkg(|_msg| {}).hosts {
+        hosts.install_host_pkg(&ctx, h);
+    }
     rut_vm::interp::Vm::builder()
         .program(std::rc::Rc::new(prog))
         .limits(limits)
@@ -1450,10 +1436,9 @@ offer function main() -> nil {
         heap_limit_bytes: Some(4 * 1024 * 1024),
     };
     let mut hosts = rut_vm::interp::HostRegistry::new();
-    hosts.install_host_pkg(
-        &ctx,
-        rut_std::ink::pkg(move |msg| sink.borrow_mut().push(msg.to_string())),
-    );
+    for h in rut_ink::pkg(move |msg| sink.borrow_mut().push(msg.to_string())).hosts {
+        hosts.install_host_pkg(&ctx, h);
+    }
     hosts.verify_against(&ctx.flatten()); // the load-time contract
     let mut vm = rut_vm::interp::Vm::builder()
         .program(Rc::new(prog))
@@ -1516,10 +1501,9 @@ offer function main() -> nil {
         heap_limit_bytes: Some(4 * 1024 * 1024),
     };
     let mut hosts = rut_vm::interp::HostRegistry::new();
-    hosts.install_host_pkg(
-        &ctx,
-        rut_std::ink::pkg(move |msg| sink.borrow_mut().push(msg.to_string())),
-    );
+    for h in rut_ink::pkg(move |msg| sink.borrow_mut().push(msg.to_string())).hosts {
+        hosts.install_host_pkg(&ctx, h);
+    }
     hosts.verify_against(&ctx.flatten()); // the load-time contract
     let mut vm = rut_vm::interp::Vm::builder()
         .program(Rc::new(prog))
@@ -2055,7 +2039,7 @@ fn the_fully_qualified_const_form_reads_core_math() {
     // math` tree, and reads the consts where they live. The fq-FN twin
     // rides `the_fully_qualified_module_path_needs_no_use` (driver
     // tests, a synthetic dep); this pin holds the const lane
-    // end-to-end on the toolchain's own tree, fn beside const, with VM
+    // end-to-end on the repo's own packages, fn beside const, with VM
     // values.
     let src = r#"
 import { math } from "builtin";
@@ -2820,17 +2804,12 @@ fn dbg_digest() {
         std::fs::read_to_string("../../examples/02-digest/src/index.rut").expect("digest.rut");
     let mut program = rut_driver::Bundle::builder();
     // json mounted light (the base only — the encode half's traits and
-    // writer)
-    for d in ["rut/json"] {
-        let walked = rut_native::dir_pkgs(
-            &std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-                .join("../..")
-                .join(d),
-        )
-        .expect("mount pkg");
-        for p in walked.pkgs() {
-            program = program.pkg(p.clone());
-        }
+    // writer); the crate's zip IS the mount (json's closure carries
+    // strbuild)
+    let walked = rut_driver::Bundle::parse(rut_json::ZIP)
+        .expect("a package crate's zip is the packer's own bytes");
+    for p in walked.pkgs() {
+        program = program.pkg(p.clone());
     }
     // the root declares the heads it names (the nameability law —
     // mounted-but-undeclared is D5)
@@ -2877,7 +2856,9 @@ offer function put(c: opaque) -> u32 {
     };
     let ctx = case_ctx();
     let mut hosts0 = rut_vm::interp::HostRegistry::new();
-    hosts0.install_host_pkg(&ctx, rut_std::ink::pkg(|_msg| {}));
+    for h in rut_ink::pkg(|_msg| {}).hosts {
+        hosts0.install_host_pkg(&ctx, h);
+    }
     let mut vm = rut_vm::interp::Vm::builder()
         .program(std::rc::Rc::new(prog.clone()))
         .limits(limits)
@@ -3175,7 +3156,7 @@ offer function main() -> nil {
 fn retired_unit_name_is_an_ordinary_unknown_type() {
     // the removed `unit` name is an ordinary identifier now: the type
     // position falls to the plain unknown-type diagnostic (the book's
-    // migration table — stdlib.md — carries the `nil` mapping)
+    // `nil` spelling — packages.md — is what a user writes instead)
     let out = compile_bare("offer function main() -> unit { }", "main");
     assert!(out
         .graph

@@ -754,6 +754,54 @@ catch-all. Tests live in `crates/rut-vm/tests/` as integration crates —
 `src/` carries no test code (the test-home law, gated by
 `rut-testkit/tests/test_home_gate.rs`).
 
+## Packages: `pkgs/<name>/{host,rut}` — the two-half package law
+
+`pkgs/` is the repo's ONE package home. A package is one directory
+holding its two halves side by side, and one crate is its only door.
+
+- **The layout**: the directory IS named by the package
+  (`bench-cross` → `pkgs/bench_cross/`). `rut/` is an ordinary package
+  directory — `rut.jsonc` naming itself (`"name"` = the directory) with
+  `"version"` equal to the root `Cargo.toml`'s
+  `[workspace.package] version` (version lockstep — one bump, every
+  half), plus `src/`. `host/` is the crate `rut-<name>` (lib
+  `rut_<name>`) for EVERY package but `builtin`, with or without host
+  rows; inter-package `path` rows point into the sibling's rut half,
+  two levels up from the manifest's own directory
+  (`"../../strbuild/rut"`). The one exception is `builtin`, the engine
+  surface: it sits at `pkgs/builtin/rut/` so the tree has one package
+  home and has NO crate — the driver embeds its files
+  (`crates/rut-driver/src/builtin.rs`) and the VM seeds its rows; nobody
+  offers it.
+- **The artifact is the zip**: the crate's `build.rs` embeds `../rut`
+  through the ONE packer (`rut_native::pack_dir`) — the bytes
+  `rut pack pkgs/<name>/rut` answers, what `rut publish` uploads. There
+  is no hand-kept embed list and no second packer.
+- **The door answers both halves**: the crate's whole surface is
+  `pub const ZIP` + `pkg()` (plus `http`'s transport variants), each
+  answering a `rut_driver::Package`. `Session::builder().package(p)`
+  is a library mount + the body install (first-mount-wins; the
+  program's own bundles outrank it). The halves stay separately
+  reachable — a host that must not mount sources (the CLI) installs
+  `pkg.hosts` through `.host(..)`; a host that compiles without a
+  chain (the playground) reads `ZIP`.
+- **No path reaches; no second home**: no production code finds a
+  package by a tree path, and no crate but the package's own hosts its
+  bodies (`rut-std`, the tree lane, `std_pkg!` are gone — the words
+  name nothing). A test may READ a package file as fixture text
+  (`include_str!`, corpus walks) or spell `pkgs/<name>/rut` as a
+  consumer manifest's `path` row — it never walks a package directory
+  into a world.
+- **Shipping**: the package crates ship as git dependencies like the
+  engine crates — a crates.io tarball cannot carry the sibling
+  `../rut` half (crates.io packaging is out of scope today); a
+  consumer who wants `flow::pkg()` aliases `rut-flow` in its own
+  `Cargo.toml`.
+- **The gates by path**: `crates/rut-testkit/tests/packages_gate.rs`
+  (the layout, the embedded bytes == the packer's bytes, the
+  no-path-reach law, the retired vocabulary) and the test-home gate
+  walking `pkgs/*/host` like every crate's `src/`.
+
 ## Source-only program law: one artifact, source compiles
 
 The source zip is the ONLY package artifact. A program — in the tree, in
@@ -804,8 +852,9 @@ acceptance):
   `GET /rut.wasm`, the todolist page mounts into `#app` after the glue
   instantiates. Over a tunnel that is a few seconds — poll/snapshot
   again instead of declaring the page broken on the first empty tree.
-  The playground's STD is async too: the page renders std-less first,
-  then fetches the six std zips from jsDelivr at a pinned commit sha
+  The playground's packages are async too: the page renders without
+  them first, then fetches the six package zips from jsDelivr at a
+  pinned commit sha
   into an in-memory store (`demo/src/lsp/std-pins.ts` names the pins)
   — completion/check light up when the deps panel says `mounted`, so
   wait for that row before judging an `import {` probe.
@@ -825,16 +874,16 @@ The law: packages ship as SOURCE ZIPS published per package version to
 the package registry at immutable `<name>@v<version>` GitHub Releases. A
 publishable manifest declares `name` and `version` (strict canonical
 `x.y.z` — three non-negative integers in `0..=4294967295`, no leading
-zeros); every `rut/*/rut.jsonc` carries its package version.
+zeros); every `pkgs/*/rut/rut.jsonc` carries its package version.
 
 The release workflow `.github/workflows/publish-package.yml` runs on
 `release: [published]` with `contents: read` and `id-token: write`:
 
-1. Resolves the package directory `rut/<name>` from `$GITHUB_REF_NAME`
+1. Resolves the package directory `pkgs/<name>/rut` from `$GITHUB_REF_NAME`
    (`<name>@v<version>`).
 2. Builds `rut` and mints a GitHub OIDC token whose audience is the
    repository variable `REGISTRY_ORIGIN`.
-3. Runs `RUT_OIDC_TOKEN=<token> rut publish rut/<name> --registry
+3. Runs `RUT_OIDC_TOKEN=<token> rut publish pkgs/<name>/rut --registry
    "$REGISTRY_ORIGIN" --tag "$GITHUB_REF_NAME"`.
 
 `rut publish` reads the manifest's `name`/`version`, requires `--tag`

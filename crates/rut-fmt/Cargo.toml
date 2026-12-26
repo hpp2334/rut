@@ -12,7 +12,8 @@ rut-ast = { path = "../rut-ast" }
 rut-native = { path = "../rut-native" }
 rut-driver = { path = "../rut-driver" }
 rut-vm = { path = "../rut-vm" }
-rut-std = { path = "../rut-std" }
+rut-futures = { path = "../../pkgs/futures/host" }
+rut-ink = { path = "../../pkgs/ink/host" }
 
 # opt into the workspace lint gate (warnings = deny)
 [lints]

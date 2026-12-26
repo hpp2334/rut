@@ -16,7 +16,23 @@ use rut_driver::Pkg;
 use rut_vm::interp::{HostRegistry, Limits, Vm};
 use rut_vm::Completer;
 
-const INK_SRC: &str = include_str!("../../../rut/ink/src/index.rut");
+/// The ink pkg as its crate carries it — the zip's members (the mount
+/// the compile's declared rows read; the bodies install separately
+/// through `rut_ink::pkg(..)`).
+fn ink_pkgs() -> Vec<Pkg> {
+    rut_driver::Bundle::parse(rut_ink::ZIP)
+        .expect("a package crate's zip is the packer's own bytes")
+        .pkgs()
+        .to_vec()
+}
+
+/// The futures closure the same way — its crate's zip.
+fn futures_pkgs() -> Vec<Pkg> {
+    rut_driver::Bundle::parse(rut_futures::ZIP)
+        .expect("a package crate's zip is the packer's own bytes")
+        .pkgs()
+        .to_vec()
+}
 
 // The fixture surface: three async rows whose virtual behavior is
 // spelled in the argument — `key:ms` completes at +ms (`probe`),
@@ -119,15 +135,9 @@ fn program_of(pkgs: &[Pkg]) -> rut_driver::Bundle {
 /// The linked program over the same pkgs `setup` walks — the ABI pins
 /// read the compiled tables directly, the VM never boots.
 fn linked(src: &str) -> rut_ir::program::Program {
-    let ink = Pkg::builder("ink", INK_SRC).build();
     let fixture = Pkg::builder("fixture", FIXTURE_DECL).build();
-    let mut pkgs: Vec<Pkg> = rut_native::dir_pkgs(
-        &std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../rut/futures"),
-    )
-    .expect("the async pair walks")
-    .pkgs()
-    .to_vec();
-    pkgs.push(ink);
+    let mut pkgs: Vec<Pkg> = futures_pkgs();
+    pkgs.extend(ink_pkgs());
     pkgs.push(fixture);
     pkgs.push(
         rut_driver::Pkg::builder("app", src)
@@ -151,15 +161,9 @@ fn linked(src: &str) -> rut_ir::program::Program {
 }
 
 fn setup(src: &str) -> (Vm, Rc<RefCell<Vec<String>>>, Rc<Fixture>) {
-    let ink = Pkg::builder("ink", INK_SRC).build();
     let fixture = Pkg::builder("fixture", FIXTURE_DECL).build();
-    let mut pkgs: Vec<Pkg> = rut_native::dir_pkgs(
-        &std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../rut/futures"),
-    )
-    .expect("the async pair walks")
-    .pkgs()
-    .to_vec();
-    pkgs.push(ink);
+    let mut pkgs: Vec<Pkg> = futures_pkgs();
+    pkgs.extend(ink_pkgs());
     pkgs.push(fixture);
     // the root DECLARES its uses structurally (the async pair, the
     // lowered ink + fixture rows)
@@ -187,10 +191,9 @@ fn setup(src: &str) -> (Vm, Rc<RefCell<Vec<String>>>, Rc<Fixture>) {
     let sink2 = sink.clone();
     let ctx = program_of(&pkgs).host_pkg_ctx();
     let mut hosts = HostRegistry::new();
-    hosts.install_host_pkg(
-        &ctx,
-        rut_std::ink::pkg(move |m| sink2.borrow_mut().push(m.to_string())),
-    );
+    for h in rut_ink::pkg(move |m| sink2.borrow_mut().push(m.to_string())).hosts {
+        hosts.install_host_pkg(&ctx, h);
+    }
     let fx = Rc::new(Fixture::default());
     let fx2 = fx.clone();
     rut_vm::register_async!(hosts, "fixture::probe", (String,) -> String,
@@ -605,7 +608,6 @@ fn a_worker_thread_completes_and_the_poll_lane_drives_it() {
     // session by hand instead of `setup`. Its start closure spawns
     // std::thread — `std::thread` lives in the EMBEDDER closure only;
     // rut-vm touches atomics + the Mutex slot.
-    let ink = Pkg::builder("ink", INK_SRC).build();
     let fixture = Pkg::builder(
         "fixture",
         &format!("{FIXTURE_DECL}export host async function wall(u: str) -> str;\n"),
@@ -627,13 +629,8 @@ offer function main() -> nil {
     launch_future(job(log, "t"));
 }
 "#;
-    let mut pkgs: Vec<Pkg> = rut_native::dir_pkgs(
-        &std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../rut/futures"),
-    )
-    .expect("the async pair walks")
-    .pkgs()
-    .to_vec();
-    pkgs.push(ink);
+    let mut pkgs: Vec<Pkg> = futures_pkgs();
+    pkgs.extend(ink_pkgs());
     pkgs.push(fixture);
     // the root declares its heads (the Q2-4a sweep's law — the uses
     // diagnostic (D5) fires for a hand root that names an undeclared
@@ -662,10 +659,9 @@ offer function main() -> nil {
     let sink2 = sink.clone();
     let ctx = program_of(&pkgs).host_pkg_ctx();
     let mut hosts = HostRegistry::new();
-    hosts.install_host_pkg(
-        &ctx,
-        rut_std::ink::pkg(move |m| sink2.borrow_mut().push(m.to_string())),
-    );
+    for h in rut_ink::pkg(move |m| sink2.borrow_mut().push(m.to_string())).hosts {
+        hosts.install_host_pkg(&ctx, h);
+    }
     let fx = Rc::new(Fixture::default());
     let fx2 = fx.clone();
     rut_vm::register_async!(hosts, "fixture::probe", (String,) -> String,
@@ -731,19 +727,13 @@ offer function main() -> nil {
 /// protocol's own door ([`rut_vm::interp::Wait::Block`] — the CLI
 /// consumer's exact path).
 fn threaded_session(app: &str) -> (Vm, Rc<RefCell<Vec<String>>>) {
-    let ink = Pkg::builder("ink", INK_SRC).build();
     let fixture = Pkg::builder(
         "fixture",
         "export host async function slow(u: str) -> str;\n",
     )
     .build();
-    let mut pkgs: Vec<Pkg> = rut_native::dir_pkgs(
-        &std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../rut/futures"),
-    )
-    .expect("the async pair walks")
-    .pkgs()
-    .to_vec();
-    pkgs.push(ink);
+    let mut pkgs: Vec<Pkg> = futures_pkgs();
+    pkgs.extend(ink_pkgs());
     pkgs.push(fixture);
     // the root declares its heads (the D5 law — a hand root that names
     // an undeclared mounted pkg refuses); futures rides with the
@@ -772,10 +762,9 @@ fn threaded_session(app: &str) -> (Vm, Rc<RefCell<Vec<String>>>) {
     let sink2 = sink.clone();
     let ctx = program_of(&pkgs).host_pkg_ctx();
     let mut hosts = HostRegistry::new();
-    hosts.install_host_pkg(
-        &ctx,
-        rut_std::ink::pkg(move |m| sink2.borrow_mut().push(m.to_string())),
-    );
+    for h in rut_ink::pkg(move |m| sink2.borrow_mut().push(m.to_string())).hosts {
+        hosts.install_host_pkg(&ctx, h);
+    }
     // the delayed row: a REAL worker thread sleeps ~100 ms of wall
     // time, then completes — long enough that the pre-lane burnout
     // loop (no park) could never catch it

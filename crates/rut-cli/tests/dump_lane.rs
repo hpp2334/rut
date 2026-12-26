@@ -38,7 +38,7 @@ fn text(out: &Output) -> String {
 fn a_host_row_root_dumps_its_ast_and_ir() {
     // a shipped pkg root: `ink`'s `index.rut` carries ordinary source
     // beside its two `pub host fn` rows
-    let host = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../rut/ink/src/index.rut");
+    let host = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../pkgs/ink/rut/src/index.rut");
     let out = dump(&host);
     let rendered = text(&out);
     assert!(

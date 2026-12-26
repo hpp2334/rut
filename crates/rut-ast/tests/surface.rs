@@ -776,20 +776,20 @@ fn host_fn_terminates_on_malformed() {
     }
 }
 
-/// The toolchain's surface files are conformance material: `rut/builtin`
+/// The packages' surface files are conformance material: `pkgs/builtin/rut`
 /// is ordinary SOURCE, the host packages' `.d.rut` files are ordinary
 /// files whose rows parse as legal host rows, and the corpus parses
 /// clean like the examples do.
 #[test]
-fn std_surface_parses_clean() {
-    let root = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../rut");
+fn packages_surface_parses_clean() {
+    let root = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../pkgs");
     assert!(
-        root.join("builtin/src/index.rut").exists(),
+        root.join("builtin/rut/src/index.rut").exists(),
         "the builtin source tree landed"
     );
     // the capture entry is the type method, spelled in the engine
     // surface (the free `capture_stacktrace` fn does not exist)
-    let stacktrace = std::fs::read_to_string(root.join("builtin/src/stacktrace.rut")).unwrap();
+    let stacktrace = std::fs::read_to_string(root.join("builtin/rut/src/stacktrace.rut")).unwrap();
     let (doc, diags) = parse(&stacktrace);
     assert!(diags.is_empty(), "stacktrace.rut parses clean: {diags:?}");
     let printed = AstPrinter::text_of(&doc);

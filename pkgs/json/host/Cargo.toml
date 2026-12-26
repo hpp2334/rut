@@ -1,0 +1,21 @@
+[package]
+name = "rut-json"
+version.workspace = true
+edition.workspace = true
+license-file.workspace = true
+description = "the `json` package — its source zip (a pure-rut package: no host rows)"
+
+[lib]
+name = "rut_json"
+path = "src/lib.rs"
+
+[dependencies]
+rut-driver = { path = "../../../crates/rut-driver" }
+
+[build-dependencies]
+# the ONE packer over the real filesystem: the build embeds ../rut as the crate's zip
+rut-native = { path = "../../../crates/rut-native", default-features = false }
+
+# opt into the workspace lint gate (warnings = deny)
+[lints]
+workspace = true

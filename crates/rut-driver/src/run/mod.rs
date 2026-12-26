@@ -1,19 +1,23 @@
 //! The run chain — the fluent composition of ONE run:
 //! **`Session::builder()` → `Compiled` → `Vm`**.
 //!
-//! The composed world is bundles + host bodies (L6 — the pipeline
-//! stages stay internal). Bundles ride the compose door,
+//! The composed world is bundles + packages + host bodies (L6 — the
+//! pipeline stages stay internal). Bundles ride the compose door,
 //! [`SessionBuilder::bundle`] — the frozen program ([`Bundle::parse`]
 //! over packed source-zip bytes, or `Bundle::builder()`) mounts whole,
-//! its root claiming the entrypoint; host bodies ride
-//! [`SessionBuilder::host`] (`rut_vm::HostPkg`), the ONE non-bundle
-//! door because functions are not program data.
+//! its root claiming the entrypoint; packages ride
+//! [`SessionBuilder::package`] (a [`Package`] — BOTH halves: the zip
+//! mounts as a LIBRARY, its bodies install beside the `.host(..)`
+//! offers); host bodies ride [`SessionBuilder::host`]
+//! (`rut_vm::HostPkg`), the ONE non-bundle door because functions are
+//! not program data.
 //!
 //! ```ignore
 //! let bundle = rut_driver::Bundle::parse(&bytes)?;   // the source zip
 //! let compiled = rut_driver::Session::builder()
 //!     .bundle(bundle)                                // the whole program mounts
-//!     .host(rut_std::math::pkg())                    // the host bodies
+//!     .package(rut_math::pkg())                      // a linked package: both halves
+//!     .host(bodies)                                  // the host bodies
 //!     .build()
 //!     .compile()?;
 //! let mut vm = Vm::new_from_compiled(compiled)?.build()?;
@@ -31,19 +35,31 @@
 //! 2. auto-offer the toolchain's builtin tree (`builtin`) UNLESS a pkg of that
 //!    name was offered (first-pkg-wins override; the §0.14 law made
 //!    literal);
-//! 3. close the world, mount rows — the reserved name is verified
+//! 3. fold every offered package ([`SessionBuilder::package`]): its
+//!    zip goes through [`Bundle::parse`] (bytes that do not parse are
+//!    the loud [`RunError`]), each member mounts name-keyed
+//!    first-wins — the SAME expression as the bundle mounts
+//!    ([`offer_pkg`]; the law is never re-spelled) — and its bodies
+//!    queue beside the `.host(..)` offers. The package's root is
+//!    DROPPED — a package is a LIBRARY and never claims the
+//!    entrypoint. Precedence follows the call order the builder
+//!    already has: bundles mount when `.bundle(..)` runs, packages
+//!    when `.compile()` runs, so the program's own closure outranks
+//!    the host's linked packages;
+//! 4. close the world, mount rows — the reserved name is verified
 //!    here: a pkg named `builtin` adopts the engine marker when its
 //!    bytes are the embedded tree's, and any other tree of that name
 //!    is refused ([`RunError`]) — then the offered pkgs mount into the
 //!    engine's compiler (`rut_compiler::Compiler`);
-//! 3. the host registry: every `.host(..)` pkg installs against the
+//! 5. the host registry: every `.host(..)` pkg (and every folded
+//!    package's bodies) installs against the
 //!    rows snapshot (the context is internal now — a wiring drift is
 //!    the loud panic, exactly as before);
-//! 4. the program check — every `use` name in every offered source
+//! 6. the program check — every `use` name in every offered source
 //!    resolves AND is declared by its consumer (the D5 nameability
 //!    law: loaded-but-undeclared refuses, missing keeps NoModule);
 //!    a miss is [`RunError`], carrying the resolver's own diagnostic;
-//! 5. parse → check → LIR → instantiate → link. The graph walk
+//! 7. parse → check → LIR → instantiate → link. The graph walk
 //!    instantiates every consumer request against its owner (template
 //!    monomorphization, ledger lookups, repr refolds), then the merge
 //!    links — scope resolution, relocation, arithmetic only — and
@@ -54,6 +70,7 @@
 
 use std::collections::BTreeMap;
 
+use crate::package::Package;
 pub use crate::program::Bundle;
 use rut_compiler::{Compiler, GraphOutput, Spec, StagedPkg};
 
@@ -167,8 +184,17 @@ impl rut_vm::IntoVmParts for Compiled {
 #[derive(Default)]
 pub(crate) struct RutRun {
     pkgs: BTreeMap<String, StagedPkg>,
+    packages: Vec<Package>,
     host_pkgs: Vec<rut_vm::HostPkg>,
     entrypoint: Option<Spec>,
+}
+
+/// The one first-mount-wins mount — the bundle mounts' and the package
+/// fold's shared expression: a pkg whose name is already in the table
+/// is ignored (first offer wins). The law is spelled HERE and nowhere
+/// else.
+fn offer_pkg(table: &mut BTreeMap<String, StagedPkg>, pkg: StagedPkg) {
+    table.entry(pkg.spec.pkg().to_string()).or_insert(pkg);
 }
 
 /// The mounted host pkgs' declared rows, partitioned by registration
@@ -280,9 +306,10 @@ impl RutRun {
     /// `Pkg::builder(..)`) enter the run here — whole program values
     /// (a parsed [`Bundle`], an assembled source member) ride
     /// [`SessionBuilder::bundle`] instead, which folds into this door.
-    /// First offer wins, exactly like the compose lane.
+    /// First offer wins, exactly like the compose lane — the shared
+    /// expression ([`offer_pkg`]).
     pub(crate) fn mount(mut self, pkg: StagedPkg) -> Self {
-        self.pkgs.entry(pkg.spec.pkg().to_string()).or_insert(pkg);
+        offer_pkg(&mut self.pkgs, pkg);
         self
     }
 
@@ -297,21 +324,34 @@ impl RutRun {
     /// `Compiled::graph.diags` for the compile's own diagnostics.
     pub(crate) fn compile(self) -> Result<Compiled, RunError> {
         let RutRun {
-            pkgs,
-            host_pkgs,
+            mut pkgs,
+            packages,
+            mut host_pkgs,
             entrypoint,
         } = self;
-        // 1. auto-offer the toolchain's builtin tree unless the embedder
+        // 2. auto-offer the toolchain's builtin tree unless the embedder
         //    offered the same name (first-pkg-wins override): `builtin` is
         //    the one engine surface compiled once per session
-        let mut pkgs = pkgs;
         if !pkgs.contains_key(crate::builtin::BUILTIN_PKG) {
             pkgs.insert(
                 crate::builtin::BUILTIN_PKG.to_string(),
                 crate::builtin::builtin_pkg(),
             );
         }
-        // 2. close the world, mount rows — the reserved name's door
+        // 3. fold every offered package — the source closure mounts as a
+        //    LIBRARY through the one load door (bytes that do not parse
+        //    are the loud error), each member name-keyed first-wins by
+        //    the shared expression (`offer_pkg`; the ROOT is dropped — a
+        //    package never claims the entrypoint), its bodies queued
+        //    beside the `.host(..)` offers
+        for pkg in packages {
+            let bundle = pkg.bundle()?;
+            for member in bundle.into_walk().pkgs {
+                offer_pkg(&mut pkgs, member);
+            }
+            host_pkgs.extend(pkg.hosts);
+        }
+        // 4. close the world, mount rows — the reserved name's door
         //    runs at this lane (the byte-identity law lives beside the
         //    embedded tree: a pkg named `builtin` adopts the engine
         //    marker or is refused), then the engine's table holds the rows
@@ -321,14 +361,14 @@ impl RutRun {
             crate::builtin::admit(&mut pkg).map_err(RunError::law)?;
             compiler.load(pkg);
         }
-        // 3. HostRegistry + install every `.host(..)` pkg against the rows
+        // 5. HostRegistry + install every `.host(..)` pkg against the rows
         //    snapshot (a wiring drift panics — the contract, unchanged)
         let ctx = host_pkg_context(&compiler);
         let mut hosts = rut_vm::interp::HostRegistry::new();
         for hp in host_pkgs {
             hosts.install_host_pkg(&ctx, hp);
         }
-        // 4. the program check — every `use` name resolves AND is
+        // 6. the program check — every `use` name resolves AND is
         //    declared (the load-lane gate 7, now the run's law; the
         //    nameability half is D5's). A source that does not parse
         //    stays out of this check; the compile reports it. The
@@ -341,7 +381,7 @@ impl RutRun {
         compiler
             .check_program(&root)
             .map_err(|e| RunError::law(e.to_string()))?;
-        // 6. parse → check → LIR → instantiate → link (link ends by
+        // 7. parse → check → LIR → instantiate → link (link ends by
         //    finishing the program — the machine's tables, once)
         // the session rides the run: its mounted docs are the texts the
         // diagnostics render against (Compiled::render_diags)
@@ -377,9 +417,9 @@ impl Session {
     }
 }
 
-/// The run's compose lane — mount bundles, offer hosts, freeze.
-/// The entrypoint is the BUNDLE's root (`Bundle::root_spec`); there is
-/// no session-level override.
+/// The run's compose lane — mount bundles, fold packages, offer
+/// hosts, freeze. The entrypoint is the BUNDLE's root
+/// (`Bundle::root_spec`); there is no session-level override.
 pub struct SessionBuilder {
     run: RutRun,
 }
@@ -407,6 +447,17 @@ impl SessionBuilder {
     /// wire-parsed [`Bundle`] cannot carry them.
     pub fn host(mut self, pkg: rut_vm::HostPkg) -> SessionBuilder {
         self.run = self.run.host(pkg);
+        self
+    }
+
+    /// Fold one package into the run: its source closure mounts as a
+    /// LIBRARY (the zip through the one load door; it never claims the
+    /// entrypoint; a name the bundles already mounted wins) and its
+    /// bodies install beside the `.host(..)` offers. The fold runs at
+    /// `.compile()` — after the bundles mounted — so the program's own
+    /// closure outranks the host's linked packages.
+    pub fn package(mut self, pkg: Package) -> SessionBuilder {
+        self.run.packages.push(pkg);
         self
     }
 

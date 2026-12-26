@@ -1,0 +1,38 @@
+// ink/src/index.rut — the logger.
+//
+// The primitives are this package's own host rows (`create_logger`/
+// `logger_log`, registered under the package name — the embedding Rust
+// binds the bodies through `rut_ink::pkg()`): the host owns the
+// logger's layout, so rut only ever holds an `opaque` handle. `Logger`
+// is an ordinary rut struct over that handle; a host or user may mount
+// their own `ink` in its place.
+
+export host function create_logger(name: str) -> opaque;
+
+/// `level` follows the host's `LogLevel` numeric layout: 0 trace,
+/// 1 debug, 2 info (the default), 3 warn, 4 error, 5 silent.
+export host function logger_log(log: opaque, level: i32, msg: str);
+
+export struct Logger {
+    internal: opaque;
+
+    public function new(name: str) -> Self {
+        return Self { internal: create_logger(name) };
+    }
+
+    public function debug(self, msg: str) -> nil {
+        logger_log(self.internal, 0, msg);
+    }
+    public function info(self, msg: str) -> nil {
+        logger_log(self.internal, 1, msg);
+    }
+    public function warn(self, msg: str) -> nil {
+        logger_log(self.internal, 2, msg);
+    }
+    public function error(self, msg: str) -> nil {
+        logger_log(self.internal, 3, msg);
+    }
+    public function log(self, msg: str) -> nil {
+        logger_log(self.internal, 1, msg);
+    }
+}

@@ -621,7 +621,7 @@ fn the_http_chain_prices_through_the_real_members() {
     // (`body()`'s Future face), then the last rung — the gated core
     // fn `decode_utf8_lossy(b)` -> str through the prelude's own row
     let mut s = S::boot();
-    let http = include_str!("../../../rut/http/src/index.rut");
+    let http = include_str!("../../../pkgs/http/rut/src/index.rut");
     s.index_file_at("rut/http/src/index.rut", http, Some("http"), "index.rut");
     let src = "import { decode_utf8_lossy } from \"builtin\";\nimport { HttpClient } from \"http\";\nasync function go(client: HttpClient, url: str) -> str {\n    const req = client.get(url).build();\n    let (resp, err) = await req.send();\n    if (err != nil) { return \"\"; }\n    const r = resp!;\n    const b = await resp!.body();\n    const s = decode_utf8_lossy(b);\n    return s;\n}\nasync function drain(r: Response) -> str {\n    const b = await r.body();\n    const s = decode_utf8_lossy(b);\n    return s;\n}\n";
     let uri = "file:///t/main.rut";

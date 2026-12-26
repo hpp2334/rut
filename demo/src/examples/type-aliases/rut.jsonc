@@ -3,7 +3,7 @@
   "name": "type_aliases",
     "deps": {
     "ink": {
-      "path": "../../../../rut/ink"
+      "path": "../../../../pkgs/ink/rut"
     }
   }
 }

@@ -13,7 +13,7 @@ community's word and documents only the delta — there are exactly two.
 | generic check | each exported generic body compiled once in its owner against `#<param>` placeholder rows; diagnostics stay with the owner and nothing is emitted from the check |
 | instantiation | a generic declaration with concrete arguments: its body is emitted beside its owner where a consumer meets it, in the owner's name world — one row program-wide, owner-anchored |
 | pre-instantiated bodies | the owner's own instantiation rows: an instantiation the owner met first is its row, and a later asker is answered that row |
-| auto-mounted builtin | `builtin` — the engine surface's `intrinsic` declarations, mounted into every package compile automatically, like Go's runtime ([builtin and the swappable packages](stdlib.md)) |
+| auto-mounted builtin | `builtin` — the engine surface's `intrinsic` declarations, mounted into every package compile automatically, like Go's runtime ([builtin and the packages](packages.md)) |
 | host bindings | a package's host rows and the Rust bodies bound to them — the FFI surface ([Embedding and native modules](embedding.md)) |
 | record | rut's one user-defined data shape — a `struct`; field visibility decides whether a literal is legal at a site ([Structs and records](structs.md)) |
 | compilation session | the run chain's internal compile state (`.build()` freezes it inside `Session::builder()`) — an implementation detail, never user-facing vocabulary |

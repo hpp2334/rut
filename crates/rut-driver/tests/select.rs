@@ -19,19 +19,16 @@ fn setup(src: &str) -> (Vm, Rc<RefCell<Vec<String>>>) {
 /// The app's manifest declares every package in the fold, so an extra
 /// pkg is one argument away from being imported.
 fn setup_with(src: &str, extra_pkgs: &[rut_driver::Pkg]) -> (Vm, Rc<RefCell<Vec<String>>>) {
-    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
-    let mut pkgs: Vec<rut_driver::Pkg> = rut_native::dir_pkgs(&root.join("rut/ink"))
-        .expect("mount ink")
+    let mut pkgs: Vec<rut_driver::Pkg> = rut_driver::Bundle::parse(rut_ink::ZIP)
+        .expect("a package crate's zip is the packer's own bytes")
         .pkgs()
         .to_vec();
     pkgs.extend(
-        rut_native::dir_pkgs(
-            &std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../rut/futures"),
-        )
-        .expect("the async pair walks")
-        .pkgs()
-        .iter()
-        .cloned(),
+        rut_driver::Bundle::parse(rut_futures::ZIP)
+            .expect("a package crate's zip is the packer's own bytes")
+            .pkgs()
+            .iter()
+            .cloned(),
     );
     let mut deps: Vec<&str> = vec!["futures", "ink"];
     deps.extend(extra_pkgs.iter().map(|p| p.name()));
@@ -75,10 +72,9 @@ fn setup_with(src: &str, extra_pkgs: &[rut_driver::Pkg]) -> (Vm, Rc<RefCell<Vec<
         .build()
         .host_pkg_ctx();
     let mut hosts = HostRegistry::new();
-    hosts.install_host_pkg(
-        &ctx,
-        rut_std::ink::pkg(move |m| sink2.borrow_mut().push(m.to_string())),
-    );
+    for h in rut_ink::pkg(move |m| sink2.borrow_mut().push(m.to_string())).hosts {
+        hosts.install_host_pkg(&ctx, h);
+    }
     hosts.verify_against(&expected);
     let limits = Limits {
         fuel: Some(4_000_000),

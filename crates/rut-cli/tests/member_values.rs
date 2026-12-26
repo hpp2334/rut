@@ -4,11 +4,6 @@
 //! the same instantiation the direct call mints.
 
 use rut_vm::interp::{HostRegistry, Limits, Vm};
-use std::path::PathBuf;
-
-fn root() -> PathBuf {
-    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..")
-}
 
 /// The consumer world: ink mounted for the logger, the app package's own
 /// source. A `mod` child rides the same manifest (the file-form module).
@@ -18,7 +13,8 @@ fn bundle(src: &str) -> rut_driver::Bundle {
 
 fn bundle_with(src: &str, children: &[(&str, &str)]) -> rut_driver::Bundle {
     let mut program = rut_driver::Bundle::builder();
-    let ink = rut_native::dir_pkgs(&root().join("rut/ink")).expect("mount ink");
+    let ink = rut_driver::Bundle::parse(rut_ink::ZIP)
+        .expect("a package crate's zip is the packer's own bytes");
     for p in ink.pkgs() {
         program = program.pkg(p.clone());
     }
@@ -45,7 +41,8 @@ fn bundle_with(src: &str, children: &[(&str, &str)]) -> rut_driver::Bundle {
 /// head resolves as `foreign_types` — the arm phase 1 gates out.
 fn bundle_dep(app_src: &str) -> rut_driver::Bundle {
     let mut program = rut_driver::Bundle::builder();
-    let ink = rut_native::dir_pkgs(&root().join("rut/ink")).expect("mount ink");
+    let ink = rut_driver::Bundle::parse(rut_ink::ZIP)
+        .expect("a package crate's zip is the packer's own bytes");
     for p in ink.pkgs() {
         program = program.pkg(p.clone());
     }
@@ -117,10 +114,9 @@ fn setup_bundle(program: rut_driver::Bundle) -> (Vm, std::rc::Rc<std::cell::RefC
     let lines = std::rc::Rc::new(std::cell::RefCell::new(Vec::<String>::new()));
     let sink = lines.clone();
     let mut hosts = HostRegistry::new();
-    hosts.install_host_pkg(
-        &ctx,
-        rut_std::ink::pkg(move |m| sink.borrow_mut().push(m.to_string())),
-    );
+    for h in rut_ink::pkg(move |m| sink.borrow_mut().push(m.to_string())).hosts {
+        hosts.install_host_pkg(&ctx, h);
+    }
     hosts.verify_against(&ctx.flatten());
     let limits = Limits {
         fuel: Some(8_000_000),

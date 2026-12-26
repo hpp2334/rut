@@ -118,23 +118,24 @@ fn book_blocks_compile_and_run() {
             // DECLARE what was offered on the root (the structural
             // form the wasm host stamps; the world's heads are the
             // declaration's rows)
-            let tree = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
             let mut program = rut_driver::Bundle::builder();
             let mut heads: Vec<&str> = Vec::new();
-            for (name, dir) in [
-                ("ink", "rut/ink"),
-                ("flow", "rut/flow"),
-                ("json", "rut/json"),
-                ("strbuild", "rut/strbuild"),
-                ("futures", "rut/futures"),
-                ("http", "rut/http"),
+            for (name, zip) in [
+                ("ink", rut_ink::ZIP),
+                ("flow", rut_flow::ZIP),
+                ("json", rut_json::ZIP),
+                ("strbuild", rut_strbuild::ZIP),
+                ("futures", rut_futures::ZIP),
+                ("http", rut_http::ZIP),
             ] {
                 if body.contains(&format!("from \"{name}\"")) {
-                    // the std package is offered iff the block imports
-                    // it: a bare-specifier edge `from "{name}"`
-                    let walked = rut_native::dir_pkgs(&tree.join(dir))
+                    // the package is offered iff the block imports
+                    // it: a bare-specifier edge `from "{name}"` —
+                    // the crate's zip is the mount (its closure
+                    // rides inside)
+                    let mounted = rut_driver::Bundle::parse(zip)
                         .unwrap_or_else(|e| panic!("{rel}#{n}: mount {name}: {e}"));
-                    for p in walked.pkgs() {
+                    for p in mounted.pkgs() {
                         program = program.pkg(p.clone());
                     }
                     heads.push(name);
@@ -183,11 +184,12 @@ fn book_blocks_compile_and_run() {
             // the bindings BEFORE the Vm: the same set the wasm
             // host's RutEngine::run installs — the buttons' answers are the truth
             let mut hosts = rut_vm::interp::HostRegistry::new();
-            hosts.install_host_pkg(
-                &ctx,
-                rut_std::ink::pkg(move |msg| sink.borrow_mut().push(msg.to_string())),
-            );
-            hosts.install_host_pkg(&ctx, rut_std::strbuild::pkg());
+            for h in rut_ink::pkg(move |msg| sink.borrow_mut().push(msg.to_string())).hosts {
+                hosts.install_host_pkg(&ctx, h);
+            }
+            for h in rut_strbuild::pkg().hosts {
+                hosts.install_host_pkg(&ctx, h);
+            }
             let mut vm = match rut_vm::interp::Vm::builder()
                 .program(Rc::new(prog))
                 .limits(limits)

@@ -1,0 +1,22 @@
+[package]
+name = "rut-myhost"
+version.workspace = true
+edition.workspace = true
+license-file.workspace = true
+description = "the `myhost` package — its source zip and the bodies of its host rows"
+
+[lib]
+name = "rut_myhost"
+path = "src/lib.rs"
+
+[dependencies]
+rut-driver = { path = "../../../crates/rut-driver" }
+rut-vm = { path = "../../../crates/rut-vm" }
+
+[build-dependencies]
+# the ONE packer over the real filesystem: the build embeds ../rut as the crate's zip
+rut-native = { path = "../../../crates/rut-native", default-features = false }
+
+# opt into the workspace lint gate (warnings = deny)
+[lints]
+workspace = true

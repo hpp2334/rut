@@ -81,16 +81,16 @@ pub struct Report {
 pub fn full_version() -> &'static str {
     static FULL_VERSION: std::sync::OnceLock<String> = std::sync::OnceLock::new();
     FULL_VERSION
-        .get_or_init(|| format!("{} ({})", env!("CARGO_PKG_VERSION"), std_pin()))
+        .get_or_init(|| format!("{} ({})", env!("CARGO_PKG_VERSION"), pin_tag()))
         .as_str()
 }
 
-/// The baked std pin — the numeric MAX of the `@std-vNN` tokens in the
+/// The baked pin tag — the numeric MAX of the `@std-vNN` tokens in the
 /// lock template (numeric, not lexicographic — `std-v10` beats
 /// `std-v9`; defensive against any mixed-tag lock). The template always
 /// carries pins (`tests/new_lane.rs` holds the law); the `0` fallback
 /// answers `std-v0` only if a template ever drains.
-fn std_pin() -> String {
+fn pin_tag() -> String {
     const TAG: &str = "@std-v";
     let mut rest = LOCK_TEMPLATE;
     let mut max = 0u64;
@@ -108,9 +108,9 @@ fn std_pin() -> String {
 }
 
 /// `rut new <dir>` — scaffold a hello-world module directory: a
-/// `rut.jsonc` (the derived name + the whole swappable std set as
+/// `rut.jsonc` (the derived name + the seven repo packages as
 /// UNPINNED url deps — the pins live in rut.lock), a `rut.lock` (the
-/// std set's pins, exactly what `rut install` would write), and a
+/// packages' pins, exactly what `rut install` would write), and a
 /// `src/index.rut` (the ink hello). The name comes from the target's
 /// basename and obeys the manifest law — refused, never sanitized; an
 /// existing `rut.jsonc`, `src/index.rut`, or `rut.lock` is never

@@ -9,8 +9,8 @@ Six Cargo projects, six workspace members — six runnable end to end
 | [`01-sort/`](01-sort/) | `cargo run -p sort` | a sorting library behind one dispatcher offer function; `Result` at the boundary, known-input gates |
 | [`02-digest/`](02-digest/) | `cargo run -p digests` | byte-level codecs and hashes (MD5/SHA/base64/CRC/FNV), the host as test oracle |
 | [`03-plugin/`](03-plugin/) | `cargo run -p plugin` | a module directory + [source `.zip`](../docs/src/reference/source-zip.md) chat-moderator plugin; re-entrant `vm.call`, both `opaque` directions; the moderator's muted list is a builtin `[str]`, and the packed source zip carries its own closure |
-| [`05-todolist-web/`](05-todolist-web/) | `cargo test -p todolist-web` + `node tests/e2e-browser.mjs` | the full page app: a todolist with a simulated server (request table + per-kind `tim_after` latency) whose brain is pure rut — ten DOM/timer crossings over web_sys on wasm32, the fake-DOM twin as the cargo gate, a through-the-artifact e2e in node and Firefox headless; the wasm mirror takes the std source zips (`read_srczip` over `include_bytes!` — the keyed table is the VM's primitive `map`, so no host group rides) |
-| [`06-github-viewer-cli/`](06-github-viewer-cli/) | `cargo run -p rgh -- --repo=… --ref=… list` | `rgh` — a GitHub viewer over the jsDelivr CDN whose brain is rut (`src/index.rut`, an ASYNC free function over the redesigned std `rut/http` lane): argv carving, the tree JSON decode, and the human-size formatter run in the VM; `send` resolves at headers, the list drains in one body await, the download walks the byte stream chunk by chunk through the sync `append_file` row; the embedder launches the brain (`boot` + `launch_future`), rides the engine's driving loop to idle, exits with the brain's i32; the offline suite rides the fixture lane keyed on method+URL with virtual-clock chunk arrival; the std closure mounts through the project manifest (`rut.jsonc` — the url carrier), with `http` riding the committed source zip (sha256-pinned) and the generic owners on path rows (the tree checkout is this example's hermetic test input; their zips would serve the shapes the same way — the source compiles the consumer-spelled shapes) |
+| [`05-todolist-web/`](05-todolist-web/) | `cargo test -p todolist-web` + `node tests/e2e-browser.mjs` | the full page app: a todolist with a simulated server (request table + per-kind `tim_after` latency) whose brain is pure rut — ten DOM/timer crossings over web_sys on wasm32, the fake-DOM twin as the cargo gate, a through-the-artifact e2e in node and Firefox headless; the wasm mirror re-offers the same closure by hand (`include_str!` — one code path for both lanes; the keyed table is the VM's primitive `map`, so no host group rides) |
+| [`06-github-viewer-cli/`](06-github-viewer-cli/) | `cargo run -p rgh -- --repo=… --ref=… list` | `rgh` — a GitHub viewer over the jsDelivr CDN whose brain is rut (`src/index.rut`, an ASYNC free function over the redesigned `http` package, `pkgs/http/rut`): argv carving, the tree JSON decode, and the human-size formatter run in the VM; `send` resolves at headers, the list drains in one body await, the download walks the byte stream chunk by chunk through the sync `append_file` row; the embedder launches the brain (`boot` + `launch_future`), rides the engine's driving loop to idle, exits with the brain's i32; the offline suite rides the fixture lane keyed on method+URL with virtual-clock chunk arrival; the packages' closure mounts through the project manifest (`rut.jsonc` — the url carrier), with `http` riding the committed source zip (sha256-pinned) and the generic owners on path rows (the checkout is this example's hermetic test input; their zips would serve the shapes the same way — the source compiles the consumer-spelled shapes) |
 
 Every rut program here is a module dir with a `rut.jsonc` — the
 manifest is the deps carrier, and since the nameability law it is the
@@ -37,9 +37,9 @@ them raw, and `crates/rut-cli/tests/playground.rs` compiles and runs
 every one against its `.expected` sidecar. The parser conformance suite
 ([the frontend](../docs/src/reference/frontend.md)) walks both trees.
 
-## Std from a CDN — what a url row delivers
+## Packages from a CDN — what a url row delivers
 
-The std tree ships as per-package source zips; package releases publish
+The packages ship as per-package source zips; package releases publish
 per exact version through the GitHub Release workflow
 (`.github/workflows/publish-package.yml`) and `rut publish`, and
 consumers pin them in `rut.lock` through registry version descriptors or
@@ -48,7 +48,7 @@ The historical committed `dist/std` mirror is gone; old tags serve
 their own immutable commits. Every zip is source, so stale bytes simply
 recompile with the running toolchain instead of
 loading a stale IR artifact.
-The CDN delivers the std packages as source trees — the
+The CDN delivers the packages as source trees — the
 host-row carriers (`ink`, `strbuild`, `futures`), the concrete-class
 lib (`http` — 06 rides it), and the generic owners (`flow`, `json`):
 the examples' `JsonArr<Todo>` and
@@ -77,7 +77,7 @@ reflect); `strbuild` is the one plain dep riding along — the pinned
 grammar:
 
 ```jsonc
-// rut/json/rut.jsonc
+// pkgs/json/rut/rut.jsonc
 {
   "name": "json",
   "builtin": { "reflect": true },
@@ -144,10 +144,10 @@ dispatches ride the declaration.
 The full law: [interfaces and
 dispatch](../docs/src/reference/interfaces.md).
 
-## The std `json` package — the surface, the rulings, the run recipe
+## The `json` package — the surface, the rulings, the run recipe
 
-`rut/json/` is a std pkg — pure rut, zero host
-functions, the [stdlib rules](../docs/src/reference/stdlib.md) are its law.
+`pkgs/json/rut/` is one of the repo's packages — pure rut, zero host
+functions, the [package rules](../docs/src/reference/packages.md) are its law.
 Boundless entries, one opt-in interface, and the stream-level combos
 the codec bodies compose:
 
@@ -238,14 +238,14 @@ The run recipe:
   (9/9).
 - **The bench row**: `node benches/run.mjs --workload json-roundtrip`.
 
-## The std `strbuild` package — the struct contract, the mut law, the row
+## The `strbuild` package — the struct contract, the mut law, the row
 
-`rut/strbuild/` is a std pkg — a rut struct over
+`pkgs/strbuild/rut/` is one of the repo's packages — a rut struct over
 the HOST builder (the `ink`/`Logger` pattern): the pkg's own
 `export host function` rows declare the five crossings (`sb_new`/`sb_push`/
 `sb_push_code`/`sb_len`/`sb_finish`, registered under the pkg-name
 scope), the
-bodies live in `rut-std` (`strbuild::pkg()`), and core ships zero
+bodies live in the package's own crate (`rut_strbuild::pkg()`), and core ships zero
 string-building machinery. The whole rut contract is one struct:
 
 ```rut
@@ -340,9 +340,9 @@ Run recipe:
   primitive table — the `nmap-primmap` twin was retired with the
   nmapset-hostops takeover, see `benches/README.md`'s section).
 
-## The std `http` lane — one pkg, one feature, an async-only face
+## The `http` package — one pkg, one feature, an async-only face
 
-`rut/http/` is one std pkg, redesigned around the host
+`pkgs/http/rut/` is one package, redesigned around the host
 future lane (`export host async function` + `register_async!`). Its rows and
 its rut face ship together:
 
@@ -433,9 +433,10 @@ its rut face ship together:
   precedent) — the same crossing under an honest name, the wire
   still sees the canonical `DELETE`.
 
-The bodies live in rut-std, behind the DEFAULT-OFF `http` cargo
+The bodies live in the `http` package's own crate (`rut-http`), behind
+the DEFAULT-OFF `reqwest` cargo
 feature: `reqwest` 0.12 (blocking, rustls-tls, gzip, brotli —
-redirects on) folds into `rut_std::http`, and the feature appears in
+redirects on) folds into `rut_http`, and the feature appears in
 NO default graph — reqwest-blocking does not build on
 wasm32-unknown-unknown, so rut-driver and rut-wasm stay clean. The
 reqwest lane is ONE worker thread per request over the shared
@@ -460,7 +461,7 @@ network.
 
 The run recipes:
 
-- **A module dir**: `[deps] http = { path = ".../rut/http" }` —
+- **A module dir**: `[deps] http = { path = ".../pkgs/http/rut" }` —
   `rut run <dir>`; http's own `[deps]` pulls strbuild
   (the builder's header accumulator). The fetch sites `await`, so
   the program's offer function runs under the launcher (`import { launch_future } from "futures";

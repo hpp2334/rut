@@ -149,10 +149,16 @@ fn run_program(
     log: impl FnMut(&str) + 'static,
 ) -> Result<(), RunError> {
     let mut chain = rut_driver::Session::builder().bundle(archive);
-    for pkg in [rut_std::strbuild::pkg(), rut_std::http::pkg()] {
-        chain = chain.host(pkg);
+    // a blanket install of the linked packages' bodies — a scope the program
+    // does not mount merges inert; a package crate's zip is NEVER mounted here
+    for pkg in [rut_strbuild::pkg(), rut_http::pkg()] {
+        for host in pkg.hosts {
+            chain = chain.host(host);
+        }
     }
-    chain = chain.host(rut_std::ink::pkg(log));
+    for host in rut_ink::pkg(log).hosts {
+        chain = chain.host(host);
+    }
     let compiled = chain
         .build()
         .compile()

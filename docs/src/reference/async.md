@@ -125,7 +125,7 @@ export function sleep(ms: u32) -> Future<nil>;
 // LaunchedFutureHandle<T>: the receipt — one member, abort() -> bool
 ```
 
-Each embedder offers `rut/futures` (a plain source package — it carries
+Each embedder offers `pkgs/futures/rut` (a plain source package — it carries
 no host rows of its own). A world that offers neither simply has no
 launcher; `await` still works inline.
 

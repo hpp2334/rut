@@ -70,13 +70,16 @@ Flags and defaults:
 | heap limit | fixed at 64 MiB, charged at every heap allocation |
 | interrupts | no interrupt lane and no interrupt knob: a runaway program is bounded by the opt-in fuel budget (the per-op tick), never preempted |
 
-Bodies bound by `run` (each rides the chain as a `.host(..)` binding):
+Bodies bound by `run` — the binary installs `pkg.hosts` of the package
+crates it links (each rides the chain as a `.host(..)` binding; a
+package crate's zip is never mounted here — the program's own sources
+come from its manifest):
 
-| chain step | purpose |
+| bodies installed | purpose |
 |---|---|
-| `rut_std::ink::pkg` (sink: stdout) | the logger; silent no-op unless the program uses `ink` |
-| `rut_std::strbuild::pkg()` | the string-builder rows |
-| `rut_std::http::pkg()` | the std HTTP lanes |
+| `rut_ink::pkg(sink: stdout).hosts` | the logger; silent no-op unless the program uses `ink` |
+| `rut_strbuild::pkg().hosts` | the string-builder rows |
+| `rut_http::pkg().hosts` | the HTTP lanes |
 
 Execution: the **designated offer function** is called once with no
 arguments and a `()` expectation — an offer function that declares parameters
@@ -102,8 +105,8 @@ rut new hello            # scaffold a hello-world module directory
 ```
 
 Scaffolds a hello-world module directory in **three files**: the
-manifest with the full swappable std set as **unpinned** url deps, the
-matching `rut.lock` (the std set's pins), and the root module
+manifest with the seven repo packages as **unpinned** url deps, the
+matching `rut.lock` (the packages' pins), and the root module
 `src/index.rut` — the same bytes as
 [your first rut program](../quick-start/first-program.md).
 `rut install hello` fills the global dep store once (seven source zips),
@@ -116,8 +119,8 @@ Behavior:
 | package name | derived from the target's basename — bare `[a-zA-Z0-9_]+`, non-empty (the manifest's law). An illegal name is refused, never sanitized (exit 2) |
 | clobber refusal | a target already holding a `rut.jsonc`, a `src/index.rut`, or a `rut.lock` is refused (exit 2, naming the file) — other pre-existing files are fine |
 | parents | created as needed — `rut new a/b/hello` works |
-| files written | `rut.jsonc` — the derived name plus the whole swappable std set (seven packages) as unpinned url deps (source zips; the committed pins are rollout inputs — the live registry cutover regenerates them); `rut.lock` — the set's pins in lock format version 2, rendered through the lock grammar ([`install`](#install) is its re-writer); `src/index.rut` — the ink hello |
-| first run | **refuses**: `rut run`/`rut pack` never download — `rut install <dir>` fetches the std set (7 source zips) into the global dep store (with progress; `--locked` re-warms the same set without writing the lock); then every run reads the store only |
+| files written | `rut.jsonc` — the derived name plus the seven repo packages as unpinned url deps (source zips; the committed pins are rollout inputs — the live registry cutover regenerates them); `rut.lock` — the packages' pins in lock format version 2, rendered through the lock grammar ([`install`](#install) is its re-writer); `src/index.rut` — the ink hello |
+| first run | **refuses**: `rut run`/`rut pack` never download — `rut install <dir>` fetches the seven packages (7 source zips) into the global dep store (with progress; `--locked` re-warms the same set without writing the lock); then every run reads the store only |
 
 The three created files, for `rut new hello` — all verbatim:
 
@@ -127,7 +130,7 @@ The three created files, for `rut new hello` — all verbatim:
   // dir — the manifest carries the deps, and `src/index.rut` is the root
   // module the loader mounts.
   //
-  // THE STD SET: all seven swappable std libs as source-zip url rows
+  // THE PACKAGES: the seven repo packages as source-zip url rows
   // — source compiles with YOUR toolchain, so the zip never goes stale:
   // there is no compiled artifact to fall out of date.
   // The pins live in `rut.lock` beside this file (machine-generated:
@@ -223,9 +226,9 @@ writes the empty-deps lock: the record that the closure resolved to
 nothing.
 
 Every install (`--locked` included) also writes the **builtin
-mirror** — the one toolchain-embedded tree at `$RUT_HOME/builtin/`,
+mirror** — the one engine-embedded tree at `$RUT_HOME/builtin/`,
 a byte-exact copy of the engine's embedded sources, which the editor's
-stdlib jumps resolve against: a missing or skewed copy drops those
+builtin jumps resolve against: a missing or skewed copy drops those
 jumps (never a wrong one) until the next install heals it.
 
 The streams: progress on **stderr**, summaries on **stdout** —
@@ -428,7 +431,7 @@ stdout.
   injects names the program did not declare: a program that never spells
   `import { Logger } from "ink"` gets no logger; one that never offers the async packages
   has no launcher and `await` stays cold-poll inline
-  ([builtin and the swappable packages](stdlib.md)).
+  ([builtin and the packages](packages.md)).
 - The HTTP lane is native-only: the CLI build carries it, wasm builds do
   not.
 - `run` on a module directory is the deployment path for development;

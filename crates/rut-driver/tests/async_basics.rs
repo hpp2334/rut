@@ -11,7 +11,23 @@ use std::rc::Rc;
 use rut_driver::Pkg;
 use rut_vm::interp::{HostRegistry, Limits, Vm};
 
-const INK_SRC: &str = include_str!("../../../rut/ink/src/index.rut");
+/// The ink pkg as its crate carries it — the zip's members (the mount
+/// the compile's declared rows read; the bodies install separately
+/// through `rut_ink::pkg(..)`).
+fn ink_pkgs() -> Vec<Pkg> {
+    rut_driver::Bundle::parse(rut_ink::ZIP)
+        .expect("a package crate's zip is the packer's own bytes")
+        .pkgs()
+        .to_vec()
+}
+
+/// The futures closure the same way — its crate's zip.
+fn futures_pkgs() -> Vec<Pkg> {
+    rut_driver::Bundle::parse(rut_futures::ZIP)
+        .expect("a package crate's zip is the packer's own bytes")
+        .pkgs()
+        .to_vec()
+}
 
 /// The pkgs as one program — the demand-side reads and the compile all
 /// compose over the same program value.
@@ -23,14 +39,8 @@ fn program_of(pkgs: &[Pkg]) -> rut_driver::Bundle {
 }
 
 fn setup(src: &str) -> (Vm, Rc<RefCell<Vec<String>>>) {
-    let ink = Pkg::builder("ink", INK_SRC).build();
-    let mut pkgs: Vec<Pkg> = rut_native::dir_pkgs(
-        &std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../rut/futures"),
-    )
-    .expect("the futures pkg walks")
-    .pkgs()
-    .to_vec();
-    pkgs.push(ink);
+    let mut pkgs: Vec<Pkg> = futures_pkgs();
+    pkgs.extend(ink_pkgs());
     // the root DECLARES its uses structurally (futures + the ink rows)
     pkgs.push(
         rut_driver::Pkg::builder("app", src)
@@ -54,10 +64,9 @@ fn setup(src: &str) -> (Vm, Rc<RefCell<Vec<String>>>) {
     let sink2 = sink.clone();
     let ctx = program_of(&pkgs).host_pkg_ctx();
     let mut hosts = HostRegistry::new();
-    hosts.install_host_pkg(
-        &ctx,
-        rut_std::ink::pkg(move |m| sink2.borrow_mut().push(m.to_string())),
-    );
+    for h in rut_ink::pkg(move |m| sink2.borrow_mut().push(m.to_string())).hosts {
+        hosts.install_host_pkg(&ctx, h);
+    }
     hosts.verify_against(&expected);
     let limits = Limits {
         fuel: Some(4_000_000),
@@ -75,14 +84,8 @@ fn setup(src: &str) -> (Vm, Rc<RefCell<Vec<String>>>) {
 /// The linked program over the same pkgs `setup` walks — the ABI pins
 /// read the compiled tables directly, the VM never boots.
 fn linked(src: &str) -> rut_ir::program::Program {
-    let ink = Pkg::builder("ink", INK_SRC).build();
-    let mut pkgs: Vec<Pkg> = rut_native::dir_pkgs(
-        &std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../rut/futures"),
-    )
-    .expect("the futures pkg walks")
-    .pkgs()
-    .to_vec();
-    pkgs.push(ink);
+    let mut pkgs: Vec<Pkg> = futures_pkgs();
+    pkgs.extend(ink_pkgs());
     // the root DECLARES its uses structurally (futures + the ink rows)
     pkgs.push(
         rut_driver::Pkg::builder("app", src)
@@ -586,19 +589,13 @@ offer function main() -> nil {
 "#;
     // setup's shape plus the kit pkg: futures, the kit (its own
     // manifest declaring the futures dep), ink's rows, app
-    let ink = Pkg::builder("ink", INK_SRC).build();
-    let mut pkgs: Vec<Pkg> = rut_native::dir_pkgs(
-        &std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../rut/futures"),
-    )
-    .expect("the futures pkg walks")
-    .pkgs()
-    .to_vec();
+    let mut pkgs: Vec<Pkg> = futures_pkgs();
     pkgs.push(
         rut_driver::Pkg::builder("kit", KIT)
             .manifest(rut_driver::Manifest::lib("kit", &["futures"]))
             .build(),
     );
-    pkgs.push(ink);
+    pkgs.extend(ink_pkgs());
     pkgs.push(
         rut_driver::Pkg::builder("app", src)
             .manifest(rut_driver::Manifest::lib("app", &["futures", "ink", "kit"]))
@@ -649,10 +646,9 @@ offer function main() -> nil {
     let sink2 = sink.clone();
     let ctx = program_of(&pkgs).host_pkg_ctx();
     let mut hosts = HostRegistry::new();
-    hosts.install_host_pkg(
-        &ctx,
-        rut_std::ink::pkg(move |m| sink2.borrow_mut().push(m.to_string())),
-    );
+    for h in rut_ink::pkg(move |m| sink2.borrow_mut().push(m.to_string())).hosts {
+        hosts.install_host_pkg(&ctx, h);
+    }
     hosts.verify_against(&expected);
     let limits = Limits {
         fuel: Some(4_000_000),
@@ -995,14 +991,8 @@ offer function main() -> nil {
     launcher::launch(f);
 }
 "#;
-    let ink = Pkg::builder("ink", INK_SRC).build();
-    let mut pkgs: Vec<Pkg> = rut_native::dir_pkgs(
-        &std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../rut/futures"),
-    )
-    .expect("the futures pkg walks")
-    .pkgs()
-    .to_vec();
-    pkgs.push(ink);
+    let mut pkgs: Vec<Pkg> = futures_pkgs();
+    pkgs.extend(ink_pkgs());
     // the root declares `builtin` but spells NO launcher capability
     pkgs.push(
         rut_driver::Pkg::builder("app", src)
@@ -1157,19 +1147,13 @@ offer function main() -> nil {
     launch_future(go(log));
 }
 "#;
-    let ink = Pkg::builder("ink", INK_SRC).build();
-    let mut pkgs: Vec<Pkg> = rut_native::dir_pkgs(
-        &std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../rut/futures"),
-    )
-    .expect("the futures pkg walks")
-    .pkgs()
-    .to_vec();
+    let mut pkgs: Vec<Pkg> = futures_pkgs();
     pkgs.push(
         rut_driver::Pkg::builder("kit", KIT)
             .manifest(rut_driver::Manifest::lib("kit", &["futures"]))
             .build(),
     );
-    pkgs.push(ink);
+    pkgs.extend(ink_pkgs());
     pkgs.push(
         rut_driver::Pkg::builder("app", src)
             .manifest(rut_driver::Manifest::lib("app", &["futures", "ink", "kit"]))
@@ -1191,10 +1175,9 @@ offer function main() -> nil {
     let sink2 = sink.clone();
     let ctx = program_of(&pkgs).host_pkg_ctx();
     let mut hosts = HostRegistry::new();
-    hosts.install_host_pkg(
-        &ctx,
-        rut_std::ink::pkg(move |m| sink2.borrow_mut().push(m.to_string())),
-    );
+    for h in rut_ink::pkg(move |m| sink2.borrow_mut().push(m.to_string())).hosts {
+        hosts.install_host_pkg(&ctx, h);
+    }
     hosts.verify_against(&expected);
     let limits = Limits {
         fuel: Some(4_000_000),

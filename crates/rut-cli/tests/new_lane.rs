@@ -22,9 +22,9 @@ const INDEX_RUT: &str = include_str!("../template/src/index.rut");
 const MANIFEST_TEMPLATE: &str = include_str!("../template/rut.jsonc");
 const LOCK_TEMPLATE: &str = include_str!("../template/rut.lock");
 
-/// The seven dep keys the template declares — the swappable std set
+/// The seven dep keys the template declares
 /// (no `builtin`, no `*_host`, no `bench_cross`).
-const STD_PKGS: [&str; 7] = ["ink", "flow", "json", "strbuild", "futures", "http", "sse"];
+const TEMPLATE_PKGS: [&str; 7] = ["ink", "flow", "json", "strbuild", "futures", "http", "sse"];
 
 fn scratch(tag: &str) -> rut_testkit::Scratch {
     rut_testkit::Scratch::new(&format!("cli-newlane-{tag}"))
@@ -75,7 +75,7 @@ fn scaffold_creates_the_manifest_and_root_module() {
         7,
         "exactly the seven — no builtin, no *_host, no bench_cross"
     );
-    for pkg in STD_PKGS {
+    for pkg in TEMPLATE_PKGS {
         let dep = m
             .deps
             .get(pkg)
@@ -306,24 +306,22 @@ impl BundleServer {
 
 #[test]
 fn scaffolded_project_runs_against_a_local_server() {
-    // the wire: the seven live std trees packed fresh and served by a
-    // local fixture server (the template's committed pins are rollout
-    // inputs), so this gate proves the scaffolded full-deps world
-    // installs, runs, and leaves the project's three-file shape.
+    // the wire: the seven packages' zips (the package crates' own
+    // bytes — the byte-identity law is `packages_gate`'s pin) served
+    // by a local fixture server (the template's committed pins are
+    // rollout inputs), so this gate proves the scaffolded full-deps
+    // world installs, runs, and leaves the project's three-file shape.
     let mut payloads = BTreeMap::new();
-    for pkg in STD_PKGS {
-        let tree = Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("../../rut")
-            .join(pkg);
-        let fs = rut_native::Disk::new();
-        let depot = rut_native::MemDepot::new();
-        let bytes = rut_driver::Packer::builder(&fs, &depot)
-            .build()
-            .pack(&tree.to_string_lossy())
-            .unwrap_or_else(|e| panic!("pack rut/{pkg}: {e}"))
-            .bytes()
-            .to_vec();
-        payloads.insert(format!("{pkg}.zip"), bytes);
+    for (pkg, zip) in [
+        ("ink", rut_ink::ZIP),
+        ("flow", rut_flow::ZIP),
+        ("json", rut_json::ZIP),
+        ("strbuild", rut_strbuild::ZIP),
+        ("futures", rut_futures::ZIP),
+        ("http", rut_http::ZIP),
+        ("sse", rut_sse::ZIP),
+    ] {
+        payloads.insert(format!("{pkg}.zip"), zip.to_vec());
     }
     let server = BundleServer::serve(payloads);
 

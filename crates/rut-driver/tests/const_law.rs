@@ -14,25 +14,14 @@ use std::rc::Rc;
 
 use rut_driver::Pkg;
 
-/// The case world: the toolchain lib these cases use (`ink`'s Logger)
-/// walked from the tree as a real package. The generic fixture stays
-/// out: these cases need only plain arrays.
+/// The case world: the library these cases use (`ink`'s Logger)
+/// mounted through the package crate as a real package. The generic
+/// fixture stays out: these cases need only plain arrays.
 fn world() -> Vec<Pkg> {
-    let mut world: Vec<Pkg> = Vec::new();
-    {
-        let d = "rut/ink";
-        world.extend(
-            rut_native::dir_pkgs(
-                &std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-                    .join("../..")
-                    .join(d),
-            )
-            .expect("mount case libs")
-            .pkgs()
-            .to_vec(),
-        );
-    }
-    world
+    rut_driver::Bundle::parse(rut_ink::ZIP)
+        .expect("a package crate's zip is the packer's own bytes")
+        .pkgs()
+        .to_vec()
 }
 
 /// The case chain — the fixed program: the walked ink pkg, `test`
@@ -96,10 +85,9 @@ fn run_lines(src: &str) -> Vec<String> {
         .build()
         .host_pkg_ctx();
     let mut hosts = rut_vm::interp::HostRegistry::new();
-    hosts.install_host_pkg(
-        &ctx,
-        rut_std::ink::pkg(move |msg| sink.borrow_mut().push(msg.to_string())),
-    );
+    for h in rut_ink::pkg(move |msg| sink.borrow_mut().push(msg.to_string())).hosts {
+        hosts.install_host_pkg(&ctx, h);
+    }
     hosts.verify_against(&ctx.flatten());
     let limits = rut_vm::interp::Limits {
         fuel: Some(1_000_000),
@@ -492,17 +480,13 @@ offer function main() -> nil {
     assert_eq!(lines, vec!["trues=1"]);
 }
 
-const INK_SRC: &str = include_str!("../../../rut/ink/src/index.rut");
-
 fn async_pkgs(src: &str) -> Vec<Pkg> {
-    let ink = Pkg::builder("ink", INK_SRC).build();
-    let mut pkgs: Vec<Pkg> = rut_native::dir_pkgs(
-        &std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../rut/futures"),
-    )
-    .expect("the async pair walks")
-    .pkgs()
-    .to_vec();
-    pkgs.push(ink);
+    let futures = rut_driver::Bundle::parse(rut_futures::ZIP)
+        .expect("a package crate's zip is the packer's own bytes");
+    let ink = rut_driver::Bundle::parse(rut_ink::ZIP)
+        .expect("a package crate's zip is the packer's own bytes");
+    let mut pkgs: Vec<Pkg> = futures.pkgs().to_vec();
+    pkgs.extend(ink.pkgs().iter().cloned());
     pkgs.push(
         rut_driver::Pkg::builder("app", src)
             .manifest(rut_driver::Manifest::lib("app", &["futures", "ink"]))
@@ -537,10 +521,9 @@ fn async_setup(src: &str) -> (rut_vm::interp::Vm, Rc<RefCell<Vec<String>>>) {
     let sink2 = sink.clone();
     let ctx = async_program(&pkgs).host_pkg_ctx();
     let mut hosts = rut_vm::interp::HostRegistry::new();
-    hosts.install_host_pkg(
-        &ctx,
-        rut_std::ink::pkg(move |m| sink2.borrow_mut().push(m.to_string())),
-    );
+    for h in rut_ink::pkg(move |m| sink2.borrow_mut().push(m.to_string())).hosts {
+        hosts.install_host_pkg(&ctx, h);
+    }
     hosts.verify_against(&expected);
     let limits = rut_vm::interp::Limits {
         fuel: Some(4_000_000),

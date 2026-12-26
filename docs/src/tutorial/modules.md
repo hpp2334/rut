@@ -271,7 +271,7 @@ goes through `@/`-absolute or `./`-relative specifiers.
 
 There is no third table: the grammar is strict at the top level, so a
 retired key (`peer-deps`) or flag (`inline`) refuses as the unknown
-key it now is, naming the key. The standard library's `json` package
+key it now is, naming the key. The `json` package
 shows the modern shape — its array/map serialization wrappers are
 json's OWN source, and the container package is a plain `dep` riding
 along transitively:

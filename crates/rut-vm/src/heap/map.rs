@@ -1,6 +1,7 @@
 //! The keyed table `map<K, V>` — the engine's ONE map representation.
 //!
-//! Ported bit-for-bit from the retired `rut-std` `nmap` experiment: a
+//! Ported bit-for-bit from the retired `nmap` experiment (the
+//! pre-engine standard-library draft): a
 //! real `hashbrown::HashTable` whose entries are pure Rust keys plus a
 //! stored `?V` box. The SwissTable machinery (control bytes, buckets,
 //! the load factor, grow) stays the code std runs; THERE IS NO HASHER

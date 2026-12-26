@@ -6,7 +6,7 @@ heap's cells, the declaration-filled interface rows. There is no second
 metadata table and nothing registers at runtime — every door reads what
 the compiler already produced. It is the machinery json's walker is built from: encode
 walks a value's `public` fields, decode builds one back (see
-[core and the swappable packages](stdlib.md)).
+[builtin and the packages](packages.md)).
 
 ## The manifest gate
 

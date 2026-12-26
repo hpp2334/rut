@@ -2,7 +2,7 @@
 //! modules may declare `host fn` rows beside ordinary source, the
 //! demand side derives them from the pkg's own text, and a consumer
 //! compiles against them with no hand-written Rust surface —
-//! `rut/ink/` and 03-plugin's `server/` load from disk.
+//! `pkgs/ink/rut/` and 03-plugin's `server/` load from disk.
 
 mod common;
 
@@ -12,11 +12,22 @@ use rut_ir::types::{Shape, TY_I32, TY_NIL, TY_OPAQUE, TY_STR};
 use rut_vm::OpaqueRef;
 use std::collections::BTreeMap;
 
-const INK_DIR: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../rut/ink");
 const SERVER_DIR: &str = concat!(
     env!("CARGO_MANIFEST_DIR"),
     "/../../examples/03-plugin/server"
 );
+
+/// The ink pkg through its crate's zip (the crate is the package's
+/// only door; the bodies install separately through `rut_ink::pkg(..)`).
+fn ink_pkg() -> rut_driver::Pkg {
+    rut_driver::Bundle::parse(rut_ink::ZIP)
+        .expect("a package crate's zip is the packer's own bytes")
+        .pkgs()
+        .iter()
+        .find(|p| p.name() == "ink")
+        .expect("the ink pkg rides in its crate's zip")
+        .clone()
+}
 
 /// A program of exactly one pkg — the row reads' smallest world.
 fn one_pkg_program(pkg: &rut_driver::Pkg) -> rut_driver::Bundle {
@@ -24,8 +35,8 @@ fn one_pkg_program(pkg: &rut_driver::Pkg) -> rut_driver::Bundle {
 }
 
 #[test]
-fn ink_loads_from_disk_with_its_name_scope() {
-    let loaded = load_path(std::path::Path::new(INK_DIR), &empty()).expect("rut/ink loads");
+fn ink_loads_from_its_zip_with_its_name_scope() {
+    let loaded = rut_driver::Bundle::parse(rut_ink::ZIP).expect("the ink package zip loads");
     assert_eq!(loaded.root_spec().map(Spec::pkg), Some("ink"));
     let m = pkg_named(&loaded, "ink");
     // the demand-side ctx partitions the rows the pkg's own source
@@ -394,10 +405,8 @@ fn host_pkg_context_partitions_per_pkg_and_expands_async() {
     // the ctx partitions the mounted pkgs' rows by scope (the pkg
     // name — the registration naming has no override) and expands async
     // rows into their family
-    // ink, derived through the compose door; engine's single row
-    // spelled inline
-    let ink =
-        rut_driver::Pkg::builder("ink", include_str!("../../../rut/ink/src/index.rut")).build();
+    // ink, through its crate's zip; engine's single row spelled inline
+    let ink = ink_pkg();
     let engine = rut_driver::Pkg::builder(
         "engine",
         "export host async function probe(k: str) -> bool;\n",
@@ -432,7 +441,9 @@ fn host_pkg_context_partitions_per_pkg_and_expands_async() {
     // the pkg contract pins re-run per-pkg: the ink pkg satisfies
     // its scope's rows exactly
     let mut hosts = rut_vm::interp::HostRegistry::new();
-    hosts.install_host_pkg(&ctx, rut_std::ink::pkg(|_| {}));
+    for h in rut_ink::pkg(|_| {}).hosts {
+        hosts.install_host_pkg(&ctx, h);
+    }
     // a pkg whose installer left a row out panics naming ITS scope —
     // the engine rows are declared and nobody installed them here, so
     // verify_against (the net) names the pkg's row
@@ -455,8 +466,7 @@ fn a_missing_installer_panics_naming_the_pkg_and_blanket_installs_boot_clean() {
     // session that mounts a subset boots clean (the inert-merge law)
     use rut_vm::interp::{HostRegistry, Limits, Vm};
 
-    let ink =
-        rut_driver::Pkg::builder("ink", include_str!("../../../rut/ink/src/index.rut")).build();
+    let ink = ink_pkg();
     let server = rut_driver::Pkg::builder(
         "server",
         "export host function subscribe(bus: opaque, topic: str, handler: str) -> nil;\n",
@@ -493,7 +503,9 @@ fn a_missing_installer_panics_naming_the_pkg_and_blanket_installs_boot_clean() {
     // refuses naming the missing pkg's row (the net: today's join)
     let ctx = program.host_pkg_ctx();
     let mut hosts = HostRegistry::new();
-    hosts.install_host_pkg(&ctx, rut_std::ink::pkg(|_| {}));
+    for h in rut_ink::pkg(|_| {}).hosts {
+        hosts.install_host_pkg(&ctx, h);
+    }
     let err = match Vm::builder()
         .program(prog.clone())
         .limits(limits.clone())
@@ -509,7 +521,9 @@ fn a_missing_installer_panics_naming_the_pkg_and_blanket_installs_boot_clean() {
     // the blanket install: BOTH pkgs installed (server's rows bound as
     // inert extras — the program never mounts a `server` use), boots clean
     let mut hosts = HostRegistry::new();
-    hosts.install_host_pkg(&ctx, rut_std::ink::pkg(|_| {}));
+    for h in rut_ink::pkg(|_| {}).hosts {
+        hosts.install_host_pkg(&ctx, h);
+    }
     rut_vm::register!(
         hosts,
         "server::subscribe",

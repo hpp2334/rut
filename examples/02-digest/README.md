@@ -16,8 +16,8 @@ the shapes the [value boundary](../../docs/src/reference/value-boundary.md) lets
   FNV-1a 32/64, djb2, sdbm
 - **JSON** — decode to an `opaque` tree, encode back, round-trip;
   numbers are stored as verbatim lexemes so round-trips are exact.
-  Since the rut-json batch the **encode half rides the std `json` pkg**
-  (`rut/json`): `Json`'s own `public function encode` drives the pkg's
+  Since the rut-json batch the **encode half rides the `json` package**
+  (`pkgs/json/rut`): `Json`'s own `public function encode` drives the pkg's
   `JsonWriter` (the member is this file's law — json's reflection
   walker is strict over `public` fields, and this tagged-union tree has
   none to reflect; the writer's RFC 8259 escape policy and depth cap
@@ -100,7 +100,7 @@ fuel used: 1014105 of Some(50000000)
   50 M fuel; the 64 KiB stress test raises the same run to 500 M
 - **the FNV/djb2/sdbm trio never shifts 64-bit words** — a deliberate
   demonstration that `&*`/`&+`/`^` alone carry the classic hash keys
-- **the std writer, lived in** (the rut-json batch): a user type
+- **the json writer, lived in** (the rut-json batch): a user type
   drives another pkg's stream — `Json`'s body spells json's `encode`
   shape over the lib's `JsonWriter`, so the lib does the byte work
   (the f-string accumulator, the IETF RFC 8259's escape policy, the

@@ -293,9 +293,9 @@ offer function main() {
 `print_it(64)` — ✗ forever: no auto-insertion exists. Wrappers
 compose — a generic wrapper `struct Box<T requires Show> { v: T; }`
 checks its bound at instantiation, and its own clause lets `Box`
-implement in turn. The standard library's json and flow packages are
+implement in turn. The repo's json and flow packages are
 built exactly this way (see
-[the standard library](stdlib.md)).
+[the packages](packages.md)).
 
 ## Asking types questions
 
@@ -369,9 +369,9 @@ their slot — reassigning one inside the closure moves the original
 (see
 [functions, closures, and generics](functions.md)). Accumulating
 through a shared `got.push(v)` works, and so does plain reassignment.
-The std's `Flow<E>` packages exactly this shape with the adapters
+The `flow` package's `Flow<E>` packages exactly this shape with the adapters
 chained on — `pipe.filter(..).for_each(..)`, `pipe.fold(0, ..)` (see
-[the std tour](stdlib.md)).
+[the packages tour](packages.md)).
 
 The built-in sequences (`[T]`, `map`, `str`, `bytes`) iterate without
 any of this — their loops are fused, never a per-element call.

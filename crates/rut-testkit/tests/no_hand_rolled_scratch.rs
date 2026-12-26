@@ -46,7 +46,7 @@ fn no_test_hand_rolls_a_scratch_dir() {
     // spelled apart so this file never matches its own needle
     let needle = concat!("temp_dir", "()");
     let mut files = Vec::new();
-    for top in ["crates", "examples"] {
+    for top in ["crates", "examples", "pkgs"] {
         rs_files(&root.join(top), &mut files);
     }
     let mut findings = Vec::new();

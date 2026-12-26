@@ -5,18 +5,18 @@
 //! sum, so an equality check against the inline rut twins also proves
 //! the crossing preserves bits exactly (including negatives).
 //!
-//! Covered per the phase: both trees (the committed
-//! `rut/bench-cross` pkg and this fixture mirror) declare the SAME
-//! contract and both compile against the one binding set; the host
-//! answers round-trip; the inline twins agree with the host on a sweep
-//! of values (the checksum law the bench row relies on).
+//! Covered per the phase: both surfaces (the committed
+//! `bench_cross` pkg — its crate's zip — and this fixture mirror)
+//! declare the SAME contract and both compile against the one binding
+//! set; the host answers round-trip; the inline twins agree with the
+//! host on a sweep of values (the checksum law the bench row relies
+//! on).
 
 use std::rc::Rc;
 
 use rut_vm::interp::Vm;
 
 const FIXTURE_DIR: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/data/bench-cross");
-const COMMITTED_DIR: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../rut/bench-cross");
 
 const SRC: &str = r#"
 import { nop, nop4 } from "bench_cross";
@@ -51,13 +51,24 @@ offer function twins_agree(n: i64) -> i64 {
 }
 "#;
 
-/// Mount ONE bench_cross surface (fixture or committed pkg), bind the
-/// bodies, boot the Vm. Bindings before the Vm, contract
-/// checked by `verify_against` at boot.
-fn vm_with_surface(pkg_dir: &str) -> Vm {
+/// The fixture mirror, walked (a real package directory on disk).
+fn fixture_surface() -> rut_driver::Bundle {
+    rut_native::dir_pkgs(std::path::Path::new(FIXTURE_DIR)).expect("mount bench_cross")
+}
+
+/// The committed pkg, through its crate's zip.
+fn committed_surface() -> rut_driver::Bundle {
+    rut_bench_cross::pkg()
+        .bundle()
+        .expect("a package crate's zip is the packer's own bytes")
+}
+
+/// Mount ONE bench_cross surface, bind the bodies, boot the Vm.
+/// Bindings before the Vm, contract checked by `verify_against` at
+/// boot.
+fn vm_with_surface(mounted: rut_driver::Bundle) -> Vm {
     let mut program = rut_driver::Bundle::builder();
-    let walked = rut_native::dir_pkgs(std::path::Path::new(pkg_dir)).expect("mount bench_cross");
-    for p in walked.pkgs() {
+    for p in mounted.pkgs() {
         program = program.pkg(p.clone());
     }
     // the root DECLARES its use (the bench_cross pkg's names)
@@ -90,7 +101,9 @@ fn vm_with_surface(pkg_dir: &str) -> Vm {
         heap_limit_bytes: Some(16 * 1024 * 1024),
     };
     let mut hosts = rut_vm::interp::HostRegistry::new();
-    hosts.install_host_pkg(&ctx, rut_std::bench_cross::pkg());
+    for h in rut_bench_cross::pkg().hosts {
+        hosts.install_host_pkg(&ctx, h);
+    }
     hosts.verify_against(&ctx.flatten()); // the surface ↔ the bodies
     rut_vm::interp::Vm::builder()
         .program(Rc::new(prog))
@@ -105,20 +118,22 @@ fn vm_with_surface(pkg_dir: &str) -> Vm {
 /// surfaces is a boot panic or this assert, never a silent skew.
 #[test]
 fn both_surfaces_declare_the_same_contract() {
-    let program_a = rut_native::dir_pkgs(std::path::Path::new(FIXTURE_DIR)).unwrap();
-    let program_b = rut_native::dir_pkgs(std::path::Path::new(COMMITTED_DIR)).unwrap();
+    let program_a = fixture_surface();
+    let program_b = committed_surface();
     let ctx_a = program_a.host_pkg_ctx();
     let ctx_b = program_b.host_pkg_ctx();
     assert_eq!(ctx_a.flatten(), ctx_b.flatten());
     // and the binding set satisfies the contract exactly
     let mut hosts = rut_vm::interp::HostRegistry::new();
-    hosts.install_host_pkg(&ctx_b, rut_std::bench_cross::pkg());
+    for h in rut_bench_cross::pkg().hosts {
+        hosts.install_host_pkg(&ctx_b, h);
+    }
     hosts.verify_against(&ctx_b.flatten());
 }
 
 #[test]
 fn nops_round_trip_through_the_crossing() {
-    let mut vm = vm_with_surface(FIXTURE_DIR);
+    let mut vm = vm_with_surface(fixture_surface());
     assert_eq!(vm.call::<_, i64>("host_nop", (7i64,)).unwrap(), 7);
     assert_eq!(vm.call::<_, i64>("host_nop", (-5i64,)).unwrap(), -5);
     assert_eq!(vm.call::<_, i64>("host_nop4", (1i64, 2, 3, 4)).unwrap(), 10);
@@ -127,13 +142,13 @@ fn nops_round_trip_through_the_crossing() {
         0
     );
     // the committed pkg drives identically (same contract, same bodies)
-    let mut vm = vm_with_surface(COMMITTED_DIR);
+    let mut vm = vm_with_surface(committed_surface());
     assert_eq!(vm.call::<_, i64>("host_nop", (7i64,)).unwrap(), 7);
     assert_eq!(vm.call::<_, i64>("host_nop4", (1i64, 2, 3, 4)).unwrap(), 10);
 }
 
 #[test]
 fn host_and_inline_twin_agree_on_a_sweep() {
-    let mut vm = vm_with_surface(FIXTURE_DIR);
+    let mut vm = vm_with_surface(fixture_surface());
     assert_eq!(vm.call::<_, i64>("twins_agree", (10_000i64,)).unwrap(), 0);
 }

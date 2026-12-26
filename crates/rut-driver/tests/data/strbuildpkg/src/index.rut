@@ -9,7 +9,7 @@ import { StringBuilder } from "strbuild";
 //   - append/len/build round trips (ASCII + astral + empty)
 //   - the codepoint rule: append_code counts astral as ONE codepoint;
 //     an invalid scalar (surrogate) mints U+FFFD at the host function — the
-//     str::from_code rule, decided BELOW the pkg (in rut-std)
+//     str::from_code rule, decided BELOW the pkg (in the rut-strbuild crate)
 //   - the growth law: geometric growth is invisible to content —
 //     2^17 appends over a tiny hint cross ~16 struct-rounded grows and
 //     answer byte-exact text

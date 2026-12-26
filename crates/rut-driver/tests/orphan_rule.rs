@@ -50,16 +50,13 @@ fn compiled_std(spec: &str, src: &str) -> rut_compiler::GraphOutput {
     graph_of(
         rut_driver::Session::builder()
             // the root DECLARES its host-surface use (the structural form; the
-            // offer stays the walked tree pkg)
+            // offer rides the package crate)
             .bundle(
                 rut_driver::BundleBuilder::module(spec, src)
                     .manifest(rut_driver::Manifest::lib(spec, &["strbuild"]))
-                    .pkg(
-                        rut_native::tree_pkg("strbuild")
-                            .expect("the toolchain tree's rut/strbuild"),
-                    )
                     .build(),
             )
+            .package(rut_strbuild::pkg())
             .build()
             .compile(),
     )
@@ -186,18 +183,15 @@ fn consumer_type_rides_the_owner_anchored_walker() {
     // is what the walker reflects — the pub fields are the shape, the
     // boundary check at the offer sees no member at all) and the
     // document comes back
-    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
     let mut program = rut_driver::Bundle::builder();
-    for dir in ["rut/strbuild", "rut/json"] {
-        for p in rut_native::dir_pkgs(&root.join(dir))
-            .expect("mount tree pkg")
-            .pkgs()
-        {
+    for zip in [rut_strbuild::ZIP, rut_json::ZIP] {
+        let closure = rut_driver::Bundle::parse(zip)
+            .expect("a package crate's zip is the packer's own bytes");
+        for p in closure.pkgs() {
             program = program.pkg(p.clone());
         }
     }
     let program = program
-        .pkg(rut_native::tree_pkg("strbuild").expect("the toolchain tree's rut/strbuild"))
         .pkg(
             rut_driver::Pkg::builder(
                 "main",

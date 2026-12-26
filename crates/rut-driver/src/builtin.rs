@@ -21,18 +21,18 @@ pub use rut_ir::sym::ENGINE_PKG as BUILTIN_PKG;
 /// The store-relative directory `builtin` mirrors under.
 pub const BUILTIN_MIRROR: &str = "builtin";
 
-const BUILTIN_MANIFEST: &str = include_str!("../../../rut/builtin/rut.jsonc");
-const BUILTIN_MOD: &str = include_str!("../../../rut/builtin/src/index.rut");
-const BUILTIN_PRIMITIVES: &str = include_str!("../../../rut/builtin/src/primitives.rut");
-const BUILTIN_STACKTRACE: &str = include_str!("../../../rut/builtin/src/stacktrace.rut");
-const BUILTIN_WEAK: &str = include_str!("../../../rut/builtin/src/weak.rut");
-const BUILTIN_FUTURE: &str = include_str!("../../../rut/builtin/src/future.rut");
-const BUILTIN_DISPOSAL: &str = include_str!("../../../rut/builtin/src/disposal.rut");
-const BUILTIN_CODEC: &str = include_str!("../../../rut/builtin/src/codec.rut");
-const BUILTIN_MATH: &str = include_str!("../../../rut/builtin/src/math.rut");
-const BUILTIN_TY: &str = include_str!("../../../rut/builtin/src/ty.rut");
-const BUILTIN_REFLECT: &str = include_str!("../../../rut/builtin/src/reflect.rut");
-const BUILTIN_LAUNCHER: &str = include_str!("../../../rut/builtin/src/launcher.rut");
+const BUILTIN_MANIFEST: &str = include_str!("../../../pkgs/builtin/rut/rut.jsonc");
+const BUILTIN_MOD: &str = include_str!("../../../pkgs/builtin/rut/src/index.rut");
+const BUILTIN_PRIMITIVES: &str = include_str!("../../../pkgs/builtin/rut/src/primitives.rut");
+const BUILTIN_STACKTRACE: &str = include_str!("../../../pkgs/builtin/rut/src/stacktrace.rut");
+const BUILTIN_WEAK: &str = include_str!("../../../pkgs/builtin/rut/src/weak.rut");
+const BUILTIN_FUTURE: &str = include_str!("../../../pkgs/builtin/rut/src/future.rut");
+const BUILTIN_DISPOSAL: &str = include_str!("../../../pkgs/builtin/rut/src/disposal.rut");
+const BUILTIN_CODEC: &str = include_str!("../../../pkgs/builtin/rut/src/codec.rut");
+const BUILTIN_MATH: &str = include_str!("../../../pkgs/builtin/rut/src/math.rut");
+const BUILTIN_TY: &str = include_str!("../../../pkgs/builtin/rut/src/ty.rut");
+const BUILTIN_REFLECT: &str = include_str!("../../../pkgs/builtin/rut/src/reflect.rut");
+const BUILTIN_LAUNCHER: &str = include_str!("../../../pkgs/builtin/rut/src/launcher.rut");
 
 /// Every embedded file of the `builtin` package: `(store-relative path,
 /// source)`, manifest first.
@@ -52,8 +52,9 @@ pub const BUILTIN_FILES: &[(&str, &str)] = &[
 ];
 
 /// The embedded tree's source fingerprint — the load law's identity
-/// key: the std cut and the store mirror carry the same bytes through
-/// other doors, and the compose door ADOPTS the engine marker for them; a
+/// key: the engine's own cut and the store mirror carry the same bytes
+/// through other doors, and the compose door ADOPTS the engine marker
+/// for them; a
 /// forged variant's fingerprint diverges and the variant never gains
 /// the engine-only exemptions. Computed over the src files (the root
 /// body + every declared child), sorted.
@@ -123,7 +124,7 @@ pub(crate) fn admit(pkg: &mut StagedPkg) -> Result<(), String> {
 /// and its manifest.
 pub(crate) fn builtin_pkg() -> StagedPkg {
     // The provider's truth is the FILE, once: the engine parses its own
-    // `rut/builtin/rut.jsonc` bytes — the capability surface is
+    // `pkgs/builtin/rut/rut.jsonc` bytes — the capability surface is
     // reviewable as a manifest diff on BOTH ends (a code-built record
     // would be the second truth). The engine door lifts the
     // user-manifest reservation: the record IS the reserved name.

@@ -1,5 +1,5 @@
 //! `StackTrace::capture()` + the `StackTrace` intrinsic struct
-//! (`rut/builtin/src/stacktrace.rut`). The struct's hidden slot carries the
+//! (`pkgs/builtin/rut/src/stacktrace.rut`). The struct's hidden slot carries the
 //! engine's opaque trace handle. The pins here:
 //!
 //! - the frame walk: RAW frames, innermost first, `[c, b, a]` order at
@@ -39,16 +39,13 @@ fn compiled_std(spec: &str, src: &str) -> rut_compiler::GraphOutput {
     graph_of(
         rut_driver::Session::builder()
             // the root DECLARES its host-surface use (the structural form; the
-            // offer stays the walked tree pkg)
+            // offer rides the package crate)
             .bundle(
                 rut_driver::BundleBuilder::module(spec, src)
                     .manifest(rut_driver::Manifest::lib(spec, &["strbuild"]))
-                    .pkg(
-                        rut_native::tree_pkg("strbuild")
-                            .expect("the toolchain tree's rut/strbuild"),
-                    )
                     .build(),
             )
+            .package(rut_strbuild::pkg())
             .build()
             .compile(),
     )

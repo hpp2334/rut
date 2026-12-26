@@ -1,10 +1,10 @@
 //! 06-github-viewer-cli — the Rust half of `rgh`: mount, bind, launch,
 //! drive, exit. The BRAIN is `index.rut` (an async free fn over the
-//! redesigned rut/http lane); this file owns only I/O:
+//! redesigned pkgs/http/rut lane); this file owns only I/O:
 //!
 //! - argv crosses in as ONE `\n`-joined `str` (the crossing
 //!   set admits prims/str/bytes/opaque only — no arg lists);
-//! - the std HTTP lane is bound reqwest-side (`rut_std::http::pkg()`
+//! - the http package is bound reqwest-side (`rut_http::pkg()`
 //!   installed — the
 //!   feature is native-only by law; rgh never builds for wasm32);
 //! - the example-local `rgh_host` rows carry the CLI I/O: two line
@@ -51,13 +51,12 @@ fn load_rgh() -> Result<(rut_driver::Bundle, rut_driver::Bundle), String> {
 fn main() {
     let args = std::env::args().skip(1).collect::<Vec<_>>().join("\n");
 
-    // the std closure walks through the manifest lane (rut.jsonc is
+    // the packages' closure walks through the manifest lane (rut.jsonc is
     // the url carrier; the committed artifact seeds the fetcher) — the
     // brain's source IS the walk's root, riding the manifest it read —
-    // and the embedder's extra offer rides beside it: the futures pkg
-    // (its declared row already mounted it; the re-offer is inert by
-    // first-pkg-wins). The passes run
-    // for real, peer gate included
+    // and the walked rgh_host rides beside it (the app's own zip
+    // already carries futures through its manifest's path row). The
+    // passes run for real, peer gate included
     let (loaded, rgh_host) = match load_rgh() {
         Ok(x) => x,
         Err(e) => {
@@ -70,25 +69,18 @@ fn main() {
     for p in loaded.pkgs() {
         program = program.pkg(p.clone());
     }
-    // the futures pkg (the launcher set `boot` drives)
-    for p in world::walk_pkgs(
-        &std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../rut/futures"),
-    )
-    .expect("the futures pkg walks")
-    .pkgs()
-    {
-        program = program.pkg(p.clone());
-    }
     for p in rgh_host.pkgs() {
         program = program.pkg(p.clone());
     }
     let program = program.build();
     // the body installs are the ONE world's (src/world.rs — the suite
     // reads the same home); only the http lane is the binary's own
-    // choice — the real reqwest side, UA + redirects live in rut-std
+    // choice — the real reqwest side, UA + redirects live in rut-http
     let mut chain = rut_driver::Session::builder().bundle(program);
-    for hp in world::host_pkgs(rut_std::http::pkg()) {
-        chain = chain.host(hp);
+    for pkg in world::packages(rut_http::pkg()) {
+        for h in pkg.hosts {
+            chain = chain.host(h);
+        }
     }
     let compiled = match chain.build().compile() {
         Ok(c) => c,

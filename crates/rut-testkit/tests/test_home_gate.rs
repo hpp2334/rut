@@ -1,15 +1,17 @@
 //! The no-test-only-prod law's mechanical gate: production source in
 //! every rut-* crate carries no test-only material, and tests are
 //! ordinary external consumers of the crate's public API. The gate
-//! walks every `crates/rut-*/src/**/*.rs`, strips `//` line comments
-//! and nested `/* */` block comments (string literals KEPT — a hit
-//! inside a string is a real hit, the purity stance), and asserts the
-//! remaining text spells none of `#[test]`, `#[cfg(test)]`,
-//! `test-internal`, or `pub mod testing`. It also asserts no path under
-//! any `src/` is a `tests/` directory, a `tests.rs` file, or a
-//! `testing.rs` file. Finally it walks every `crates/rut-*/Cargo.toml`
-//! with TOML `#` comments stripped, and refuses any `test-internal`
-//! wiring or self dev-dependency (`<crate-name> = { path = "." ... }`).
+//! walks every `crates/rut-*/src/**/*.rs` AND every `pkgs/*/host`
+//! crate's `src/**/*.rs`, strips `//` line comments and nested `/* */`
+//! block comments (string literals KEPT — a hit inside a string is a
+//! real hit, the purity stance), and asserts the remaining text spells
+//! none of `#[test]`, `#[cfg(test)]`, `test-internal`, or
+//! `pub mod testing`. It also asserts no path under any `src/` is a
+//! `tests/` directory, a `tests.rs` file, or a `testing.rs` file.
+//! Finally it walks every `crates/rut-*/Cargo.toml` and
+//! `pkgs/*/host/Cargo.toml` with TOML `#` comments stripped, and
+//! refuses any `test-internal` wiring or self dev-dependency
+//! (`<crate-name> = { path = "." ... }`).
 
 use std::path::{Path, PathBuf};
 
@@ -23,13 +25,15 @@ const FORBIDDEN: [&str; 4] = [
     "public mod testing",
 ];
 
-/// Every `.rs` file under every `crates/rut-*/src/`, every
-/// `crates/rut-*/Cargo.toml`, plus any layout violations found while
-/// walking (`tests/` dirs, `tests.rs` files, `testing.rs` files).
+/// Every `.rs` file under every `crates/rut-*/src/` and every
+/// `pkgs/*/host/src/`, every one of those crates' `Cargo.toml`, plus
+/// any layout violations found while walking (`tests/` dirs,
+/// `tests.rs` files, `testing.rs` files).
 fn workspace_files() -> (Vec<PathBuf>, Vec<PathBuf>, Vec<String>) {
-    let crates_root = Path::new(env!("CARGO_MANIFEST_DIR"))
+    let root = Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("../..")
-        .join("crates");
+        .to_path_buf();
+    let crates_root = root.join("crates");
     let mut crates: Vec<PathBuf> = std::fs::read_dir(&crates_root)
         .expect("read crates dir")
         .filter_map(|entry| {
@@ -38,6 +42,17 @@ fn workspace_files() -> (Vec<PathBuf>, Vec<PathBuf>, Vec<String>) {
             (path.is_dir() && name.starts_with("rut-")).then_some(path)
         })
         .collect();
+    // the package crates: every `pkgs/<name>/host` (the package's one
+    // door — same law, same walk)
+    let pkgs_root = root.join("pkgs");
+    if pkgs_root.is_dir() {
+        for entry in std::fs::read_dir(&pkgs_root).expect("read pkgs dir") {
+            let host = entry.expect("pkgs dir entry").path().join("host");
+            if host.join("Cargo.toml").is_file() {
+                crates.push(host);
+            }
+        }
+    }
     crates.sort();
     assert!(
         crates.len() > 5,
@@ -223,11 +238,15 @@ fn the_test_home_law_holds() {
         if stripped.contains("test-internal") {
             hits.push(format!("{}: test-internal in manifest", manifest.display()));
         }
-        let crate_name = manifest
-            .parent()
-            .and_then(Path::file_name)
-            .and_then(|name| name.to_str())
-            .expect("manifest parent crate name");
+        // the crate's own name, read off the manifest (`pkgs/*/host`
+        // sits in a dir named `host` — the dir names no crate)
+        let crate_name = stripped
+            .lines()
+            .find_map(|line| {
+                let (key, value) = line.split_once('=')?;
+                (key.trim() == "name").then(|| value.trim().trim_matches('"').to_string())
+            })
+            .expect("every manifest names its crate");
         for (line_no, line) in stripped.lines().enumerate() {
             if let Some((key, value)) = line.split_once('=') {
                 if key.trim() == crate_name && value.contains("path = \".\"") {

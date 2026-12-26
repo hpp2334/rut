@@ -8,7 +8,7 @@
   "name": "jsonpkg",
     "deps": {
     "json": {
-      "path": "../../../../../rut/json"
+      "path": "../../../../../pkgs/json/rut"
     }
   }
 }

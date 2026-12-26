@@ -45,8 +45,9 @@ Consumers reach such a package the ordinary ways:
 - offered programmatically: a DIRECTORY becomes a program through the
   packer's one door — `rut_driver::Packer::builder(&fs, &depot)`
   packed and parsed back ([embedding](embedding.md)); the offer lane
-  (`rut_native::dir_pkgs(dir)` for a walked closure,
-  `rut_native::tree_pkg(name)` for a toolchain-tree package) mounts
+  (`rut_native::dir_pkgs(dir)` for a walked closure) and the package
+  door (`.package(rut_<name>::pkg(..))` — the crate answers both
+  halves) mount
   hand lanes beside it
   ([embedding and native modules](embedding.md)).
 
@@ -65,7 +66,7 @@ The engine's own surface does not spell `host`: `builtin` is one
 package of `intrinsic` declarations — `intrinsic function`, `intrinsic
 struct`, and `intrinsic primitive` — that the compiler implements.
 `host` stays the embedder's linkage; it is never used for the
-language's own rows ([builtin and the swappable packages](stdlib.md)).
+language's own rows ([builtin and the packages](packages.md)).
 
 ## The surface grammar
 
@@ -104,7 +105,7 @@ Rules:
 - **No consts on a host row** — a host row is a function row; constants
   live beside it as ordinary module consts. builtin's `NAN` and the
   `math` family are the shape — declared `export const` in a file, bound
-  through `import { NAN } from "builtin"` ([builtin and the swappable packages](stdlib.md)). The
+  through `import { NAN } from "builtin"` ([builtin and the packages](packages.md)). The
   manifest's old `consts` table is retired too: the key refuses loudly
   on the ONE grammar, every lane (directory door, source-zip reader,
   zip boundary — nothing old mounts; stale bytes re-pack).
@@ -153,7 +154,7 @@ well-known symbols — so a module with no imports still iterates,
 awaits, and launches; only spelling a name in source gates. The
 ambient names (the primitive items) are the other set: vocabulary by
 kind, no import ever, and an unused name in an import from "builtin" stays a
-lint, not an error ([builtin and the swappable packages](stdlib.md)).
+lint, not an error ([builtin and the packages](packages.md)).
 
 ## Signatures are derived, not hand-written
 
@@ -318,7 +319,7 @@ completer. Cancellation is best-effort — a worker runs to its blocking
 completion and the late answer is discarded. See
 [the host futures bridge](host-futures.md) and [async and await](async.md).
 
-The abort hook is where cancel becomes REAL, and the std HTTP lane is
+The abort hook is where cancel becomes REAL, and the `http` package is
 the worked example: its `__cancel` arms take the cancelled completer's
 identity and mark the request's shared chunk source with the sticky
 read failure `"cancelled"` — a body producer parked on the stream
@@ -328,9 +329,9 @@ degrades to nil + `read_error() == "cancelled"`, never a trap. A
 cancel before the row ever parked (the send still waiting on its
 headers) finds no slot: the disclosed best-effort law above. The
 contract and the embedder-side doors are in
-[embedding and native modules](embedding.md#the-std-http-lane--your-own-transport-pkg_over);
+[embedding and native modules](embedding.md#the-http-packages-transports);
 the rut-side disclosures are in
-[builtin and the swappable packages](stdlib.md#futures-http-and-sse).
+[builtin and the packages](packages.md#futures-http-and-sse).
 
 ## Packages as artifacts
 
@@ -360,5 +361,5 @@ The chat-bus plugin is the canonical walkthrough: a Rust server binds
 `server::subscribe`/`server::emit` over its own `EventBus` box, the plugin
 subscribes rut `offer function` names per topic, and every `emit` re-enters rut to
 format the wire line — see [03 — Plugin](../examples/03-plugin.md). For a
-full application host with mounted std packages and an async offer function, see
+full application host with the repo's packages mounted and an async offer function, see
 [06 — GitHub viewer CLI](../examples/06-github-viewer-cli.md).

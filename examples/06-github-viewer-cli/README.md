@@ -67,10 +67,10 @@ checked; 403 → the CDN's rate-limit note; any other non-2xx →
 
 | piece | where | does |
 |---|---|---|
-| the brain | `src/index.rut` | argv carve (hand-rolled — there is no `str.split`; the `scan`/`slice` tokenizer primitives), flag/subcommand parse, URL building, the root decode over the tree JSON (`Entry` + `Root` spell their own reader members over `rut/json`'s cursor — the tolerant walk: jsDelivr's shape is open-ended, and json's reflection walker is v1-strict), depth-first flatten, `human_size`, every message and exit code; the awaits live at the fetch sites |
-| the std HTTP lane | `rut/http` (the pkg's own `net/` + `stream/` rows), bodies in `rut-std` behind its default-off `http` feature | the async-only face: `HttpClient::new()`, the verbs as build sugars (`get`/`post`/`put`/`patch`/`del`), the builder chain, `build()`, and the async points — `send()` (headers, the answer channel `(resp, err)` with `SendError` on the err side), `body()` (the drain), `byte_stream()` + `next()` (chunk per await); `status()`, `ok()`, `read_error()` |
+| the brain | `src/index.rut` | argv carve (hand-rolled — there is no `str.split`; the `scan`/`slice` tokenizer primitives), flag/subcommand parse, URL building, the root decode over the tree JSON (`Entry` + `Root` spell their own reader members over `pkgs/json/rut`'s cursor — the tolerant walk: jsDelivr's shape is open-ended, and json's reflection walker is v1-strict), depth-first flatten, `human_size`, every message and exit code; the awaits live at the fetch sites |
+| the `http` package | `pkgs/http/rut` (the pkg's own `net/` + `stream/` rows), bodies in `rut-http` behind its default-off `reqwest` feature | the async-only face: `HttpClient::new()`, the verbs as build sugars (`get`/`post`/`put`/`patch`/`del`), the builder chain, `build()`, and the async points — `send()` (headers, the answer channel `(resp, err)` with `SendError` on the err side), `body()` (the drain), `byte_stream()` + `next()` (chunk per await); `status()`, `ok()`, `read_error()` |
 | the example's host rows | `rgh_host/` + `src/main.rs` | CLI I/O only: `out` (stdout line), `eprint` (stderr line), `write_file` (truncate-or-create), `append_file` (append-or-create — one streamed chunk per call), `exit` (the one-way door) |
-| the embedder | `src/main.rs` | mount std (the manifest walk) + `rgh_host`, compile `src/index.rut`, verify, install the ONE world's body set (`world::host_pkgs` in `src/world.rs` — strbuild + futures + the real `http::pkg()`), `verify_against` over the same home's expected table, `vm.call("boot", (args,))`, drive `run_until_idle(Wait::Block)` to idle, exit with the carried code |
+| the embedder | `src/main.rs` | mount the packages (the manifest walk) + `rgh_host`, compile `src/index.rut`, verify, install the ONE world's body set (`world::packages` in `src/world.rs` — strbuild + futures + the real `rut_http::pkg()`), `verify_against` over the same home's expected table, `vm.call("boot", (args,))`, drive `run_until_idle(Wait::Block)` to idle, exit with the carried code |
 
 The disk-write split is the streaming shape: `download` TRUNCATES the
 dest through `write_file` once (a stale file never leaks its tail
@@ -81,7 +81,7 @@ chunk is the CLI norm, disclosed. The chunks arrive one per await
 (bounded memory end to end), and the byte count in the confirmation
 line is the sum of the arrived chunks.
 
-## The laws this example rides (the std lane's contract)
+## The laws this example rides (the `http` lane's contract)
 
 - **send resolves at HEADERS** — the wire body stays unread; the
   status and the mapping run before any body byte is pulled.
@@ -114,7 +114,7 @@ And one spelling choice this example documents rather than dodges:
 the tree decode must SKIP unknown keys — jsDelivr's shape is
 open-ended ("type"/"time" today, whatever comes next) — while json's
 reflection walker is v1-strict (unknown keys are WrongType). So
-`Entry`/`Root` spell their own reader members over `rut/json`'s cursor
+`Entry`/`Root` spell their own reader members over `pkgs/json/rut`'s cursor
 (the tolerant walk is this file's own law, spelled once), and the
 root decode rides `JsonReader` + `Root::decode` + `finish` directly
 instead of `decode_json_bytes<Root>`. json's reflection lane stays the
@@ -215,5 +215,5 @@ walked, never printed):
 - **`rut run` cannot host rgh itself** — its `rgh_host` rows are
   example-local, so only this embedder (or your own, binding the same
   rows) can run the brain. Ordinary HTTP programs do run under
-  `rut run` (the manifest's ``deps`` http row mounts the std pkg, and
+  `rut run` (the manifest's ``deps`` http row mounts the package, and
   the CLI drives the async loop).

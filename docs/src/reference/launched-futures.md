@@ -12,9 +12,9 @@ vocabulary ([async and await](async.md)).
 | launch | `launch_future(f)` | live |
 | cancel | `h.abort()` | live |
 | join | `await f` on a launched future | live |
-| race | `select2(a, b)` (stdlib) | live |
-| first-of | `select_all(futs)` (stdlib) | live |
-| manual futures | `completer<T>()` (stdlib) | live |
+| race | `select2(a, b)` (the futures package) | live |
+| first-of | `select_all(futs)` (the futures package) | live |
+| manual futures | `completer<T>()` (the futures package) | live |
 | structured scopes | `scope { .. }` | specified, not built |
 
 ## The receipt — `LaunchedFutureHandle<T>`
@@ -104,7 +104,7 @@ A `Failed` future re-raises its trap in each waiter; a `Cancelled` one
 cancels them — a join never answers a zero value for a future that did
 not finish.
 
-## Racing — `select2` / `select_all` (stdlib)
+## Racing — `select2` / `select_all` (the futures package)
 
 ```rut
 import { Logger } from "ink";

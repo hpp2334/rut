@@ -308,9 +308,10 @@ dependencies = [
  "base64 0.22.1",
  "crc32fast",
  "md-5",
+ "rut-ast",
  "rut-driver",
  "rut-native",
- "rut-std",
+ "rut-strbuild",
  "rut-testkit",
  "rut-vm",
  "serde_json",
@@ -1073,8 +1074,11 @@ version = "0.1.0"
 dependencies = [
  "rut-ast",
  "rut-driver",
+ "rut-futures",
+ "rut-http",
+ "rut-json",
  "rut-native",
- "rut-std",
+ "rut-strbuild",
  "rut-vm",
  "serde_json",
 ]
@@ -1167,9 +1171,21 @@ name = "rut-bench-probe"
 version = "0.2.0"
 dependencies = [
  "rut-ast",
+ "rut-bench_cross",
+ "rut-driver",
+ "rut-ink",
+ "rut-json",
+ "rut-native",
+ "rut-strbuild",
+ "rut-vm",
+]
+
+[[package]]
+name = "rut-bench_cross"
+version = "0.2.0"
+dependencies = [
  "rut-driver",
  "rut-native",
- "rut-std",
  "rut-vm",
 ]
 
@@ -1180,12 +1196,19 @@ dependencies = [
  "clap",
  "fd-lock",
  "rut-ast",
+ "rut-bench_cross",
  "rut-compiler",
  "rut-driver",
+ "rut-flow",
  "rut-fmt",
+ "rut-futures",
+ "rut-http",
+ "rut-ink",
  "rut-ir",
+ "rut-json",
  "rut-native",
- "rut-std",
+ "rut-sse",
+ "rut-strbuild",
  "rut-testkit",
  "rut-vm",
  "serde_json",
@@ -1207,10 +1230,17 @@ name = "rut-driver"
 version = "0.2.0"
 dependencies = [
  "rut-ast",
+ "rut-bench_cross",
  "rut-compiler",
+ "rut-flow",
+ "rut-futures",
+ "rut-http",
+ "rut-ink",
  "rut-ir",
+ "rut-json",
+ "rut-myhost",
  "rut-native",
- "rut-std",
+ "rut-strbuild",
  "rut-testkit",
  "rut-vm",
  "serde_json",
@@ -1220,19 +1250,71 @@ dependencies = [
 ]
 
 [[package]]
+name = "rut-flow"
+version = "0.2.0"
+dependencies = [
+ "rut-driver",
+ "rut-native",
+]
+
+[[package]]
 name = "rut-fmt"
 version = "0.2.0"
 dependencies = [
  "rut-ast",
  "rut-driver",
+ "rut-futures",
+ "rut-ink",
  "rut-native",
- "rut-std",
+ "rut-vm",
+]
+
+[[package]]
+name = "rut-futures"
+version = "0.2.0"
+dependencies = [
+ "rut-driver",
+ "rut-native",
+ "rut-vm",
+]
+
+[[package]]
+name = "rut-http"
+version = "0.2.0"
+dependencies = [
+ "js-sys",
+ "reqwest",
+ "rut-driver",
+ "rut-futures",
+ "rut-ink",
+ "rut-native",
+ "rut-strbuild",
+ "rut-vm",
+ "wasm-bindgen",
+ "wasm-bindgen-futures",
+ "web-sys",
+]
+
+[[package]]
+name = "rut-ink"
+version = "0.2.0"
+dependencies = [
+ "rut-driver",
+ "rut-native",
  "rut-vm",
 ]
 
 [[package]]
 name = "rut-ir"
 version = "0.2.0"
+
+[[package]]
+name = "rut-json"
+version = "0.2.0"
+dependencies = [
+ "rut-driver",
+ "rut-native",
+]
 
 [[package]]
 name = "rut-lsp"
@@ -1243,8 +1325,14 @@ dependencies = [
  "rut-ast",
  "rut-compiler",
  "rut-driver",
+ "rut-flow",
+ "rut-futures",
+ "rut-http",
+ "rut-ink",
  "rut-ir",
- "rut-native",
+ "rut-json",
+ "rut-sse",
+ "rut-strbuild",
  "rut-testkit",
  "serde",
  "serde_json",
@@ -1261,6 +1349,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "rut-myhost"
+version = "0.2.0"
+dependencies = [
+ "rut-driver",
+ "rut-native",
+ "rut-vm",
+]
+
+[[package]]
 name = "rut-native"
 version = "0.2.0"
 dependencies = [
@@ -1271,25 +1368,43 @@ dependencies = [
 ]
 
 [[package]]
-name = "rut-std"
+name = "rut-sse"
 version = "0.2.0"
 dependencies = [
- "js-sys",
- "reqwest",
- "rut-ast",
- "rut-compiler",
  "rut-driver",
- "rut-ir",
+ "rut-futures",
+ "rut-http",
+ "rut-ink",
+ "rut-native",
+ "rut-strbuild",
+ "rut-vm",
+]
+
+[[package]]
+name = "rut-strbuild"
+version = "0.2.0"
+dependencies = [
+ "rut-driver",
  "rut-native",
  "rut-vm",
- "wasm-bindgen",
- "wasm-bindgen-futures",
- "web-sys",
 ]
 
 [[package]]
 name = "rut-testkit"
 version = "0.2.0"
+dependencies = [
+ "rut-bench_cross",
+ "rut-driver",
+ "rut-flow",
+ "rut-futures",
+ "rut-http",
+ "rut-ink",
+ "rut-json",
+ "rut-myhost",
+ "rut-native",
+ "rut-sse",
+ "rut-strbuild",
+]
 
 [[package]]
 name = "rut-vm"
@@ -1314,9 +1429,14 @@ dependencies = [
  "rut-ast",
  "rut-compiler",
  "rut-driver",
+ "rut-flow",
+ "rut-futures",
+ "rut-http",
+ "rut-ink",
  "rut-ir",
+ "rut-json",
  "rut-native",
- "rut-std",
+ "rut-strbuild",
  "rut-testkit",
  "rut-vm",
  "wasm-bindgen",
@@ -1445,7 +1565,6 @@ version = "0.1.0"
 dependencies = [
  "rut-driver",
  "rut-native",
- "rut-std",
  "rut-testkit",
  "rut-vm",
 ]

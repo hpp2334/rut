@@ -4,7 +4,7 @@ members = [
     "crates/rut-ir",
     "crates/rut-vm",
     "crates/rut-vm-threaded",
-    "crates/rut-std",
+    "pkgs/*/host",
     "crates/rut-ast",
     "crates/rut-compiler",
     "crates/rut-driver",

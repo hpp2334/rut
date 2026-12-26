@@ -60,7 +60,6 @@
 //! structurally.
 
 use std::cell::RefCell;
-use std::collections::BTreeMap;
 use std::rc::Rc;
 
 // the positional driver decode (`Ret for Value`) — the run envelope's
@@ -193,21 +192,24 @@ impl RutEngine {
         let ctx = self.ctx.borrow().clone().unwrap_or_default();
         let mut hosts = rut_vm::interp::HostRegistry::new();
         let output = Rc::clone(&self.output);
-        hosts.install_host_pkg(
-            &ctx,
-            rut_std::ink::pkg(move |s| {
-                if let Ok(mut g) = output.try_borrow_mut() {
-                    g.push(s.to_string());
-                }
-            }),
-        );
+        for h in rut_ink::pkg(move |s| {
+            if let Ok(mut g) = output.try_borrow_mut() {
+                g.push(s.to_string());
+            }
+        })
+        .hosts
+        {
+            hosts.install_host_pkg(&ctx, h);
+        }
         // the string builder's bodies (the strbuild pkg): a program
         // only reaches them when it declares `use strbuild::` (or `use
         // json::` — json's writer rides the builder)
-        hosts.install_host_pkg(&ctx, rut_std::strbuild::pkg());
+        for h in rut_strbuild::pkg().hosts {
+            hosts.install_host_pkg(&ctx, h);
+        }
         // the fetch lane's bodies (the http rows): a program only
         // reaches them when it declares `use http::`
-        // — the browser window's fetch, the wasm flavor of the std
+        // — the browser window's fetch, the wasm flavor of the reqwest
         // lane. The JS trio is target-gated: native builds (this
         // crate's test rlib) bind the seam's immediate-fail backend
         // instead — the DECLARED default (every offered lib's rows
@@ -215,12 +217,13 @@ impl RutEngine {
         // all, and the native arm answers the same synchronous
         // status-0 degrade the no-window node path rides.
         #[cfg(target_arch = "wasm32")]
-        hosts.install_host_pkg(&ctx, rut_std::http_wasm::pkg_fetch());
+        for h in rut_http::pkg_fetch().hosts {
+            hosts.install_host_pkg(&ctx, h);
+        }
         #[cfg(not(target_arch = "wasm32"))]
-        hosts.install_host_pkg(
-            &ctx,
-            rut_std::http::pkg_over(std::sync::Arc::new(NoFetchBackend)),
-        );
+        for h in rut_http::pkg_over(std::sync::Arc::new(NoFetchBackend)).hosts {
+            hosts.install_host_pkg(&ctx, h);
+        }
         let mut vm = match rut_vm::interp::Vm::builder()
             .program(prog) // the Rc clone — zero copy, the builder door
             .limits(limits)
@@ -434,22 +437,22 @@ impl Default for RutEngine {
 /// send completer PENDING — the host future waits outside
 /// this synchronous export exactly the way a real fetch does between
 /// pump legs, so the engine's park verdict and the resume legs ride
-/// real std rows. The fetch backend itself is wasm32-only: the JS
-/// trio is a target-gated dependency of rut-std's `http-wasm` feature.
+/// real package rows. The fetch backend itself is wasm32-only: the JS
+/// trio is a target-gated dependency of rut-http's `fetch` feature.
 #[cfg(not(target_arch = "wasm32"))]
 struct NoFetchBackend;
 
 #[cfg(not(target_arch = "wasm32"))]
-impl rut_std::http::HttpBackend for NoFetchBackend {
+impl rut_http::HttpBackend for NoFetchBackend {
     fn send(
         &self,
-        req: &rut_std::http::HttpRequest,
-        out: rut_vm::Completer<rut_vm::Hosted<rut_std::http::HttpResponse>>,
+        req: &rut_http::HttpRequest,
+        out: rut_vm::Completer<rut_vm::Hosted<rut_http::HttpResponse>>,
     ) {
         if req.url.starts_with("park:") {
             return; // the net-park vehicle: nothing completes this send
         }
-        out.complete(rut_vm::Hosted::new(rut_std::http::HttpResponse::failed(
+        out.complete(rut_vm::Hosted::new(rut_http::HttpResponse::failed(
             "no fetch on this host (the fetch lane ships on wasm32)".to_string(),
         )));
     }
@@ -457,56 +460,12 @@ impl rut_std::http::HttpBackend for NoFetchBackend {
 
 // ---- compile ----
 
-/// One std pkg composed from the repo tree's OWN files — the source AND
-/// the manifest ride `include_str!`, so `rut/<name>/rut.jsonc` stays
-/// the single source of truth (no hand-maintained dep table here; the
-/// parsed structural form carries the `deps` rows). `children` mounts
-/// the pkg's child FILES beside the root (the record each one is
-/// reached by — `json`'s `writer.rut`; `http`'s `net/index.rut` and
-/// `stream/index.rut` barrels); the children rows are
-/// `ModuleSource { text, file }`.
-macro_rules! std_pkg {
-    ($name:literal) => {
-        rut_driver::Pkg::builder(
-            $name,
-            include_str!(concat!("../../../rut/", $name, "/src/index.rut")),
-        )
-        .manifest(
-            rut_driver::parse_manifest(include_str!(concat!("../../../rut/", $name, "/rut.jsonc")))
-                .expect(concat!("the std `", $name, "` manifest is valid")),
-        )
-        .build()
-    };
-    ($name:literal, $($record:literal => $file:literal),+ $(,)?) => {{
-        let children = BTreeMap::from([$((
-            concat!($file, ".rut").to_string(),
-            rut_compiler::ModuleSource {
-                text: include_str!(concat!(
-                    "../../../rut/", $name, "/src/", $file, ".rut"
-                ))
-                .to_string(),
-                file: concat!($file, ".rut").to_string(),
-            },
-        ),)+]);
-        rut_driver::Pkg::builder(
-            $name,
-            include_str!(concat!("../../../rut/", $name, "/src/index.rut")),
-        )
-        .manifest(
-            rut_driver::parse_manifest(include_str!(concat!("../../../rut/", $name, "/rut.jsonc")))
-                .expect(concat!("the std `", $name, "` manifest is valid")),
-        )
-        .children(children)
-        .build()
-    }};
-}
-
 /// The playground's library offers (§0.9 of the host-pkgs plan): wasm
-/// has no filesystem, so the toolchain libs this host ships are
-/// EMBEDDED — the source pkgs through the [`std_pkg!`] macro (source +
-/// manifest, both `include_str!`d from the tree; each pkg carries its
-/// own host rows beside its source). This host's choice, not the
-/// engine's: the driver knows none of these names.
+/// has no filesystem, so the libraries this host ships are EMBEDDED —
+/// the source pkgs through the package crates' `ZIP` (the crate is the
+/// package's only door; each zip is the packer's own bytes over
+/// `pkgs/<name>/rut`). This host's choice, not the engine's: the
+/// driver knows none of these names.
 ///
 /// `manifest_text` is the `main` lane's optional consumer manifest —
 /// jsonc, parsed at this door into the structural form. `None` (the
@@ -548,34 +507,28 @@ fn compile_playground(
     // the `.compile()` product's host registry is the run-side install
     // snapshot: `run` takes it (the one registry per compile) and
     // boots with it — the ctx ceremony is gone, the registry travels.
-    // Every std pkg is a SOURCE pkg — the host rows ride inside their
+    // Every package is a SOURCE package — the host rows ride inside their
     // package's own modules (`ink`'s two logger rows, `futures`'s
     // engine rows, `strbuild`'s builder rows, `http`'s net/stream
-    // rows) — so the offer is six `std_pkg!` mounts, nothing else.
+    // rows) — so the offer is six package-crate zips, nothing else.
     // the library world (everything but the program's own source): the
     // run-side install snapshot reads its declared rows. Every source
-    // pkg mounts through `std_pkg!` — the tree's own rut.jsonc is the
-    // dep law.
-    let lib_pkgs = vec![
-        std_pkg!("ink"),
-        std_pkg!("flow"),
-        std_pkg!("futures"),
-        std_pkg!("strbuild"),
-        std_pkg!("json"),
-        std_pkg!(
-            "http",
-            "net" => "net/index",
-            "stream" => "stream/index",
-        ),
-    ];
-    // the library world as its own program: the rows snapshot `run`'s
-    // installs answer to reads off it (owned; the compile-time world
-    // dies here, the table travels), and its pkgs fold into the final
-    // program below — so a manifest that refuses at the door still
-    // returns the snapshot
+    // pkg mounts through its crate's `ZIP` — the compose lane's
+    // first-add wins (json's zip already carries strbuild).
     let mut libs = rut_driver::Bundle::builder();
-    for pkg in lib_pkgs {
-        libs = libs.pkg(pkg);
+    for zip in [
+        rut_ink::ZIP,
+        rut_flow::ZIP,
+        rut_futures::ZIP,
+        rut_strbuild::ZIP,
+        rut_json::ZIP,
+        rut_http::ZIP,
+    ] {
+        let program = rut_driver::Bundle::parse(zip)
+            .expect("a package crate's zip is the packer's own bytes");
+        for p in program.pkgs() {
+            libs = libs.pkg(p.clone());
+        }
     }
     let libs = libs.build();
     let ctx = libs.host_pkg_ctx();

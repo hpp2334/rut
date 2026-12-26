@@ -273,7 +273,7 @@ delete, and no fetch on it, by construction.
   transitive-only dep never offers — the compiler's
   closure check refuses an import of a mounted-but-undeclared package,
   so completing one would write a D5 error. The core prelude rides
-  every chain as the ambient dep lane (std's other pkgs mount as
+  every chain as the ambient dep lane (the other packages mount as
   ordinary manifest deps). The bare list itself stays
   honest: the document's own decls, the ambient primitive rows, and
   the names the document already imports — everything else

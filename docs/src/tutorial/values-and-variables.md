@@ -115,7 +115,7 @@ Arithmetic has two sharp edges:
   when you mean double precision.
 - **Overflow, division by zero, and out-of-bounds indexing trap.** For
   the explicit non-trapping ladder (`wrapping_add`, `saturating_mul`,
-  `checked_add`), see [the standard library](stdlib.md).
+  `checked_add`), see [the packages](packages.md).
 
 ## Text: plain, raw, and format strings
 
@@ -227,7 +227,7 @@ same fused lowering; a `for` loop snapshots the length at entry, so
 pushes in the body do not extend the walk. `slice(from, to)` returns an
 ordinary `[T]` sharing the receiver's block — a copy paid on first
 write. There is no `use` to name `[T]` —
-it is grammar. See [the standard library](stdlib.md) for the full
+it is grammar. See [the packages](packages.md) for the full
 surface.
 
 `bytes` is the binary primitive. `encode_utf8(s)` turns text into

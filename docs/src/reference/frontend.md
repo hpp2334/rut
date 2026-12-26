@@ -304,7 +304,7 @@ from the AST:
 ## Testing
 
 The corpus is the conformance suite: every `.rut` file under
-`examples/`, `rut/`, `benches/workloads`, `demo/src/examples`, and the
+`examples/`, `pkgs/`, `benches/workloads`, `demo/src/examples`, and the
 playground classic must parse with zero
 diagnostics. Parser invariant tests include 100k-deep `((((`, `[[[[`,
 `{{{{`, unary chains, and nested generic arguments — each yields exactly

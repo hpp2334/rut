@@ -3,7 +3,7 @@
   "name": "checked_arith",
     "deps": {
     "ink": {
-      "path": "../../../../rut/ink"
+      "path": "../../../../pkgs/ink/rut"
     }
   }
 }

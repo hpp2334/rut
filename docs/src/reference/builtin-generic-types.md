@@ -58,7 +58,7 @@ offer function main() {
 - `[T]` has **no declared members**, so it can never satisfy an
   interface. Membership is the wrapper's job: `ArrFlow<T>` and
   `JsonArr<T>` wrap `[T]` directly and carry the flow/json members (see
-  [the standard library](stdlib.md)). `bytes::from(a: [u8])` is the
+  [the packages](packages.md)). `bytes::from(a: [u8])` is the
   binary freeze.
 
 ## `?T` — the nullable

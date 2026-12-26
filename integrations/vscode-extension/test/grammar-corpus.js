@@ -1,7 +1,7 @@
 // Standalone TextMate grammar gate — the extension-side corpus lock.
 // Drives syntaxes/rut.tmLanguage.json through vscode-textmate +
 // vscode-oniguruma (the same engine VS Code uses) directly over the repo
-// corpus: rut/ + examples/ + demo/src/examples/ + benches/workloads/.
+// corpus: pkgs/ + examples/ + demo/src/examples/ + benches/workloads/.
 //
 // Phase-2 scope decision: this gate asserts the GRAMMAR ONLY — it does
 // not load rut-lsp.wasm (that binary is rebuilt by the parallel task and
@@ -24,7 +24,7 @@ const GRAMMAR_PATH = path.join(EXT, 'syntaxes', 'rut.tmLanguage.json');
 
 // corpus roots, mirroring crates/rut-lsp/tests/corpus.rs
 const CORPUS_ROOTS = [
-    'rut',
+    'pkgs',
     'examples',
     path.join('demo', 'src', 'examples'),
     path.join('benches', 'workloads'),
@@ -474,7 +474,7 @@ async function main() {
     const grammar = await makeGrammar(GRAMMAR_PATH);
     const bad = [];
 
-    const files = [...rutFiles(path.join(REPO, 'rut'))];
+    const files = [...rutFiles(path.join(REPO, 'pkgs'))];
     for (const root of CORPUS_ROOTS.slice(1)) files.push(...rutFiles(path.join(REPO, root)));
     files.sort();
     assert.ok(

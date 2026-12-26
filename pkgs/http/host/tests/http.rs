@@ -1,0 +1,944 @@
+#![cfg(feature = "reqwest")]
+// preserves today's exact gating (resolver 2:
+// only `-p rut-http --features reqwest` builds these)
+//! The http lane's white-box suite, moved verbatim out of
+//! `src/lib.rs`: the fixture lane driven end to end through the rut
+//! face — send resolving at headers, the body/stream one-shot law,
+//! mid-read death as data, the builder's verbs and headers, the
+//! decl-row join over both lanes, the real reqwest lane over a local
+//! TCP server.
+
+use rut_http::{pkg, pkg_with, FixtureReply, HttpFixture};
+use rut_vm::interp::{HostPkgContext, HostRegistry, Vm};
+use std::rc::Rc;
+
+/// one package crate's bodies, installed against the rows snapshot —
+/// the fold door ([`pkg`]-family) yields BOTH halves, the hosts loop
+/// is the install
+fn install_hosts(hosts: &mut HostRegistry, ctx: &HostPkgContext, package: rut_driver::Package) {
+    for h in package.hosts {
+        hosts.install_host_pkg(ctx, h);
+    }
+}
+
+/// one package crate's zip, folded into the world — the crate's own
+/// bytes (the same ones its `pkg()` carries)
+fn fold_zip(
+    program: rut_driver::BundleBuilder,
+    zip: &'static [u8],
+    name: &str,
+) -> rut_driver::BundleBuilder {
+    let b = rut_driver::Bundle::parse(zip).unwrap_or_else(|e| panic!("mount {name}: {e}"));
+    let mut program = program;
+    for p in b.pkgs() {
+        program = program.pkg(p.clone());
+    }
+    program
+}
+
+/// the probe: the FACE (the `pkgs/http/rut` structs), driven as an async
+/// free fn over the launcher — the same shape the rgh brain rides.
+/// The awaits deliver (the answer lane): send at headers, body as
+/// the drain, stream reads per chunk.
+const SRC: &str = r#"
+import { encode_utf8 } from "builtin";
+import { HttpClient, ClientQueryMethod } from "http";
+import { http_status, http_err, http_read_err } from "http";
+import { launch_future } from "futures";
+import { create_logger, logger_log } from "ink";
+
+async function probe(log: opaque, url: str) -> nil {
+    let client = HttpClient::new();
+    let (resp, err) = await client.post(url).body(encode_utf8("hi")).build().send();
+    if (err != nil) {
+        let t: str = err!.reason;
+        logger_log(log, 2, f"err={t}");
+        return;
+    }
+    logger_log(log, 2, f"status={resp!.status()}");
+    logger_log(log, 2, "err=nil");
+    let rerr = resp!.read_error();
+    if (rerr == nil) {
+        logger_log(log, 2, "read-err=nil");
+    } else {
+        let t: str = rerr!;
+        logger_log(log, 2, f"read-err={t}");
+    }
+    let b = await resp!.body();
+    logger_log(log, 2, f"body={b.len()}");
+}
+
+async function streamed(log: opaque, url: str) -> nil {
+    let client = HttpClient::new();
+    let (resp, err) = await client.get(url).build().send();
+    if (err != nil) {
+        let t: str = err!.reason;
+        logger_log(log, 2, f"stream-err={t}");
+    } else {
+        let s = resp!.byte_stream();
+        let total: i32 = 0;
+        let failed = false;
+        while (true) {
+            let c = await s.next();
+            if (c == nil) {
+                let e = s.error();
+                if (e != nil) { failed = true; }
+                break;
+            }
+            let chunk: bytes = c!;
+            total += chunk.len();
+        }
+        logger_log(log, 2, f"stream-total={total}");
+        logger_log(log, 2, f"stream-failed={failed}");
+    }
+}
+
+offer function boot(url: str) -> nil {
+    let log = create_logger("t");
+    launch_future(probe(log, url));
+}
+
+offer function boot_stream(url: str) -> nil {
+    let log = create_logger("t");
+    launch_future(streamed(log, url));
+}
+"#;
+
+/// the probe world composed as a program: the async pair, the http
+/// tree pkgs, then `app` carrying `app_src` — the same mounts the
+/// folded chain made, in the same order
+fn http_world(app_src: &str) -> rut_driver::Bundle {
+    let mut program = rut_driver::Bundle::builder();
+    let fut = rut_driver::Bundle::parse(rut_futures::ZIP).expect("the async pair walks");
+    for p in fut.pkgs() {
+        program = program.pkg(p.clone());
+    }
+    for (zip, d) in [(rut_ink::ZIP, "ink"), (rut_http::ZIP, "http")] {
+        program = fold_zip(program, zip, d);
+    }
+    program = program.pkg(
+        rut_driver::Pkg::builder("app", app_src)
+            // the app declares the heads it names (the nameability
+            // law — mounted-but-undeclared is D5)
+            .manifest(rut_driver::Manifest::lib(
+                "app",
+                &["http", "futures", "ink"],
+            ))
+            .build(),
+    );
+    program.root("app").build()
+}
+
+/// compile + boot the probe world: the program, the rows snapshot the
+/// installs answer to
+fn http_program(src: &str) -> (rut_driver::Bundle, rut_vm::interp::HostPkgContext) {
+    let program = http_world(src);
+    let ctx = program.host_pkg_ctx();
+    (program, ctx)
+}
+
+fn boot(
+    fixture: impl Fn(&str, &str, &str, &[u8]) -> Result<FixtureReply, String> + 'static,
+) -> (Vm, Rc<std::cell::RefCell<Vec<String>>>, HttpFixture) {
+    let (program, ctx) = http_program(SRC);
+    let compiled = rut_driver::Session::builder()
+        .bundle(program)
+        .build()
+        .compile()
+        .unwrap();
+    assert!(
+        compiled.graph.diags.is_empty(),
+        "{}",
+        compiled
+            .graph
+            .diags
+            .iter()
+            .map(|d| d.msg.clone())
+            .collect::<Vec<_>>()
+            .join("\n")
+    );
+    let prog = compiled.graph.program.expect("compile");
+    let limits = rut_vm::interp::Limits {
+        fuel: Some(4_000_000),
+        heap_limit_bytes: Some(16 * 1024 * 1024),
+    };
+    let sink = Rc::new(std::cell::RefCell::new(Vec::<String>::new()));
+    let mut hosts = rut_vm::interp::HostRegistry::new();
+    let sink2 = sink.clone();
+    install_hosts(
+        &mut hosts,
+        &ctx,
+        rut_ink::pkg(move |m| sink2.borrow_mut().push(m.to_string())),
+    );
+    // the http face's responses build through the strbuild pkg's
+    // StringBuilder — its `strbuild` rows are declared here, so
+    // the bodies install alongside the async set
+    install_hosts(&mut hosts, &ctx, rut_strbuild::pkg());
+    let (http_pkg, fx) = pkg_with(fixture);
+    install_hosts(&mut hosts, &ctx, http_pkg);
+    hosts.verify_against(&ctx.flatten()); // the decl ↔ the bodies
+    let vm = rut_vm::interp::Vm::builder()
+        .program(Rc::new(prog))
+        .limits(limits)
+        .hosts(hosts)
+        .build()
+        .unwrap();
+    (vm, sink, fx)
+}
+
+/// the driving loop over the virtual clock: drain the ready queue,
+/// settle the fixture's dues, advance to the next due/deadline
+fn run_loop(vm: &mut Vm, fx: &HttpFixture, cap: usize) {
+    for _ in 0..cap {
+        vm.run_ready().expect("run_ready");
+        if vm.pending_tasks() == 0 && !fx.has_pending() {
+            return;
+        }
+        if fx.settle(vm.now_ms()) {
+            continue;
+        }
+        let next = [fx.next_due(), vm.next_deadline()]
+            .into_iter()
+            .flatten()
+            .filter(|&d| d > vm.now_ms())
+            .min();
+        match next {
+            Some(d) => vm.set_now(d),
+            None => vm.set_now(vm.now_ms() + 1),
+        }
+    }
+    panic!(
+        "the driving loop stalled: {} task(s) pending",
+        vm.pending_tasks()
+    );
+}
+
+#[test]
+fn the_face_sends_posts_and_drains() {
+    let seen = Rc::new(std::cell::RefCell::new(String::new()));
+    let seen2 = seen.clone();
+    let (mut vm, sink, fx) = boot(move |method, url, _h, body| {
+        seen2.borrow_mut().push_str(&format!(
+            "{method} {url} body={}\n",
+            String::from_utf8_lossy(body)
+        ));
+        if url == "fixture://ok" {
+            Ok(FixtureReply::ok(200, b"hello rut"))
+        } else {
+            Err(format!("rgh-test: unexpected url: {url}"))
+        }
+    });
+    vm.call::<_, ()>("boot", ("fixture://ok",)).unwrap();
+    run_loop(&mut vm, &fx, 100);
+    assert_eq!(
+        *sink.borrow(),
+        vec!["status=200", "err=nil", "read-err=nil", "body=9"],
+        "send resolves at headers, body drains through the answer lane"
+    );
+    assert_eq!(
+        seen.borrow().as_str(),
+        "POST fixture://ok body=hi\n",
+        "the builder crossed method+url+body verbatim"
+    );
+}
+
+#[test]
+fn transport_failure_answers_on_the_channel() {
+    let (mut vm, sink, fx) = boot(|_m, url, _h, _b| Err(format!("boom: {url} failed")));
+    vm.call::<_, ()>("boot", ("fixture://bad",)).unwrap();
+    run_loop(&mut vm, &fx, 100);
+    assert_eq!(
+        *sink.borrow(),
+        vec!["err=boom: fixture://bad failed"],
+        "the failed mint answers (nil, SendError) on the channel — the \
+         status field's 0 is never read by the face, and no response \
+         exists to degrade"
+    );
+}
+
+#[test]
+fn http_error_statuses_are_not_transport_failures() {
+    let (mut vm, sink, fx) = boot(|_m, _u, _h, _b| Ok(FixtureReply::ok(404, b"nope")));
+    vm.call::<_, ()>("boot", ("fixture://404",)).unwrap();
+    run_loop(&mut vm, &fx, 100);
+    assert_eq!(
+        *sink.borrow(),
+        vec!["status=404", "err=nil", "read-err=nil", "body=4"],
+        "a real status (4xx included) keeps err nil and the body intact"
+    );
+}
+
+#[test]
+fn the_stream_lane_walks_deterministic_chunks_to_eof() {
+    let (mut vm, sink, fx) = boot(|_m, _u, _h, _b| {
+        Ok(FixtureReply::chunked(
+            200,
+            vec![b"ab".to_vec(), b"cde".to_vec(), b"f".to_vec()],
+        ))
+    });
+    vm.call::<_, ()>("boot_stream", ("fixture://chunks",))
+        .unwrap();
+    run_loop(&mut vm, &fx, 100);
+    assert_eq!(
+        *sink.borrow(),
+        vec!["stream-total=6", "stream-failed=false"],
+        "chunk per next, EOF nil, the sticky err stays clean"
+    );
+}
+
+#[test]
+fn a_mid_read_death_is_data_never_a_trap() {
+    let (mut vm, sink, fx) = boot(|_m, _u, _h, _b| {
+        Ok(FixtureReply::failing(
+            200,
+            vec![b"ab".to_vec(), b"cd".to_vec(), b"ef".to_vec()],
+            2,
+            "connection reset by peer",
+        ))
+    });
+    vm.call::<_, ()>("boot_stream", ("fixture://die",)).unwrap();
+    run_loop(&mut vm, &fx, 100);
+    assert_eq!(
+        *sink.borrow(),
+        vec!["stream-total=4", "stream-failed=true"],
+        "two chunks, then nil; the sticky read err is set (both readbacks read one fact)"
+    );
+}
+
+#[test]
+fn the_body_lane_answers_the_short_drain_after_a_mid_read_death() {
+    let src = r#"
+import { encode_utf8 } from "builtin";
+import { HttpClient } from "http";
+import { launch_future } from "futures";
+import { create_logger, logger_log } from "ink";
+
+async function probe(log: opaque, url: str) -> nil {
+    let client = HttpClient::new();
+    let (resp, err) = await client.get(url).build().send();
+    if (err != nil) {
+        let t: str = err!.reason;
+        logger_log(log, 2, f"send-err={t}");
+        return;
+    }
+    let b = await resp!.body();
+    logger_log(log, 2, f"drain={b.len()}");
+    logger_log(log, 2, f"read-err={resp!.read_error()!}");
+}
+
+offer function boot(url: str) -> nil {
+    let log = create_logger("t");
+    launch_future(probe(log, url));
+}
+"#;
+    // splice the probe source over the default one and re-boot by hand
+    let (program, ctx) = http_program(src);
+    let compiled = rut_driver::Session::builder()
+        .bundle(program)
+        .build()
+        .compile()
+        .unwrap();
+    assert!(
+        compiled.graph.diags.is_empty(),
+        "{:?}",
+        compiled.graph.diags
+    );
+    let prog = compiled.graph.program.expect("compile");
+    let sink = Rc::new(std::cell::RefCell::new(Vec::<String>::new()));
+    let mut hosts = rut_vm::interp::HostRegistry::new();
+    let sink2 = sink.clone();
+    install_hosts(
+        &mut hosts,
+        &ctx,
+        rut_ink::pkg(move |m| sink2.borrow_mut().push(m.to_string())),
+    );
+    // the http face's responses build through the strbuild pkg's
+    // StringBuilder — its `strbuild` rows are declared here, so
+    // the bodies bind alongside the async set
+    install_hosts(&mut hosts, &ctx, rut_strbuild::pkg());
+    let (http_pkg, fx) = pkg_with(|_m, _u, _h, _b| {
+        Ok(FixtureReply::failing(
+            200,
+            vec![b"xy".to_vec(), b"zw".to_vec()],
+            1,
+            "eof in chunk",
+        ))
+    });
+    install_hosts(&mut hosts, &ctx, http_pkg);
+    hosts.verify_against(&ctx.flatten());
+    let limits = rut_vm::interp::Limits {
+        fuel: Some(4_000_000),
+        heap_limit_bytes: Some(16 * 1024 * 1024),
+    };
+    let mut vm = rut_vm::interp::Vm::builder()
+        .program(Rc::new(prog))
+        .limits(limits)
+        .hosts(hosts)
+        .build()
+        .unwrap();
+    vm.call::<_, ()>("boot", ("fixture://short",)).unwrap();
+    run_loop(&mut vm, &fx, 100);
+    assert_eq!(
+        *sink.borrow(),
+        vec!["drain=2", "read-err=eof in chunk"],
+        "one chunk arrived, then the wire died — the drain answers the short body"
+    );
+}
+
+#[test]
+fn the_one_shot_law_degrades_second_takers() {
+    let src = r#"
+import { encode_utf8 } from "builtin";
+import { HttpClient } from "http";
+import { launch_future } from "futures";
+import { create_logger, logger_log } from "ink";
+
+async function probe(log: opaque, url: str) -> nil {
+    let client = HttpClient::new();
+    let (resp, err) = await client.get(url).build().send();
+    if (err != nil) {
+        let t: str = err!.reason;
+        logger_log(log, 2, f"send-err={t}");
+        return;
+    }
+    // body first, THEN a stream mint: the mint degrades to a dead
+    // reader — immediate EOF, empty error
+    let b = await resp!.body();
+    logger_log(log, 2, f"body={b.len()}");
+    let s = resp!.byte_stream();
+    let c = await s.next();
+    if (c == nil) {
+        logger_log(log, 2, "late-next-nil=true");
+    } else {
+        logger_log(log, 2, "late-next-nil=false");
+    }
+    let le = s.error();
+    if (le == nil) {
+        logger_log(log, 2, "late-err=nil");
+    } else {
+        let t: str = le!;
+        logger_log(log, 2, f"late-err={t}");
+    }
+}
+
+// the other order: stream first, then body — the drain degrades to
+// empty
+async function probe2(log: opaque, url: str) -> nil {
+    let client = HttpClient::new();
+    let (resp, err) = await client.get(url).build().send();
+    if (err != nil) {
+        let t: str = err!.reason;
+        logger_log(log, 2, f"send-err={t}");
+        return;
+    }
+    let s = resp!.byte_stream();
+    let c = await s.next();
+    let n: i32 = -1;
+    if (c != nil) {
+        let v: bytes = c!;
+        n = v.len();
+    }
+    logger_log(log, 2, f"first-next={n}");
+    let b = await resp!.body();
+    logger_log(log, 2, f"late-body={b.len()}");
+}
+
+offer function boot(url: str) -> nil {
+    let log = create_logger("t");
+    launch_future(probe(log, url));
+    launch_future(probe2(log, url));
+}
+"#;
+    let (program, ctx) = http_program(src);
+    let compiled = rut_driver::Session::builder()
+        .bundle(program)
+        .build()
+        .compile()
+        .unwrap();
+    assert!(
+        compiled.graph.diags.is_empty(),
+        "{:?}",
+        compiled.graph.diags
+    );
+    let prog = compiled.graph.program.expect("compile");
+    let sink = Rc::new(std::cell::RefCell::new(Vec::<String>::new()));
+    let mut hosts = rut_vm::interp::HostRegistry::new();
+    let sink2 = sink.clone();
+    install_hosts(
+        &mut hosts,
+        &ctx,
+        rut_ink::pkg(move |m| sink2.borrow_mut().push(m.to_string())),
+    );
+    // the http face's responses build through the strbuild pkg's
+    // StringBuilder — its `strbuild` rows are declared here, so
+    // the bodies bind alongside the async set
+    install_hosts(&mut hosts, &ctx, rut_strbuild::pkg());
+    let (http_pkg, fx) = pkg_with(|_m, _u, _h, _b| {
+        Ok(FixtureReply::chunked(
+            200,
+            vec![b"ab".to_vec(), b"cd".to_vec()],
+        ))
+    });
+    install_hosts(&mut hosts, &ctx, http_pkg);
+    hosts.verify_against(&ctx.flatten());
+    let limits = rut_vm::interp::Limits {
+        fuel: Some(4_000_000),
+        heap_limit_bytes: Some(16 * 1024 * 1024),
+    };
+    let mut vm = rut_vm::interp::Vm::builder()
+        .program(Rc::new(prog))
+        .limits(limits)
+        .hosts(hosts)
+        .build()
+        .unwrap();
+    vm.call::<_, ()>("boot", ("fixture://oneshot",)).unwrap();
+    run_loop(&mut vm, &fx, 200);
+    // the two launched futures interleave — the LAWS are
+    // per-response, so compare as a set
+    let mut got = sink.borrow().clone();
+    got.sort();
+    assert_eq!(
+        got,
+        vec![
+            "body=4",             // probe: the drain took the whole body
+            "first-next=2",       // probe2: the stream lane took chunk one
+            "late-body=0",        // the late DRAIN degrades to empty
+            "late-err=nil",       // degraded, not failed
+            "late-next-nil=true", // the late mint is a dead reader
+        ],
+        "body xor stream: whichever lane took first wins, the second degrades"
+    );
+}
+
+#[test]
+fn the_builder_walks_every_verb_and_header() {
+    let src = r#"
+import { encode_utf8 } from "builtin";
+import { HttpClient, ClientQueryMethod } from "http";
+import { launch_future } from "futures";
+import { create_logger, logger_log } from "ink";
+
+async function probe(log: opaque) -> nil {
+    let client = HttpClient::new();
+    let _ = await client.get("fixture://get").build().send();
+    let _ = await client.post("fixture://post").body(encode_utf8("p")).build().send();
+    let _ = await client.put("fixture://put").body(encode_utf8("p")).build().send();
+    let _ = await client.patch("fixture://patch").body(encode_utf8("p")).build().send();
+    let _ = await client.del("fixture://delete").build().send();
+    let _ = await client.request()
+        .method(ClientQueryMethod::Put)
+        .url("fixture://manual")
+        .header("Accept", "application/json")
+        .header("X-Trace", "t-1")
+        .body(encode_utf8("m"))
+        .build()
+        .send();
+    logger_log(log, 2, "all-sent");
+}
+
+offer function boot() -> nil {
+    let log = create_logger("t");
+    launch_future(probe(log));
+}
+"#;
+    let (program, ctx) = http_program(src);
+    let compiled = rut_driver::Session::builder()
+        .bundle(program)
+        .build()
+        .compile()
+        .unwrap();
+    assert!(
+        compiled.graph.diags.is_empty(),
+        "{:?}",
+        compiled.graph.diags
+    );
+    let prog = compiled.graph.program.expect("compile");
+    let sink = Rc::new(std::cell::RefCell::new(Vec::<String>::new()));
+    let mut hosts = rut_vm::interp::HostRegistry::new();
+    let sink2 = sink.clone();
+    install_hosts(
+        &mut hosts,
+        &ctx,
+        rut_ink::pkg(move |m| sink2.borrow_mut().push(m.to_string())),
+    );
+    // the http face's responses build through the strbuild pkg's
+    // StringBuilder — its `strbuild` rows are declared here, so
+    // the bodies install alongside the async set
+    install_hosts(&mut hosts, &ctx, rut_strbuild::pkg());
+    let seen = Rc::new(std::cell::RefCell::new(Vec::<String>::new()));
+    let seen2 = seen.clone();
+    let (http_pkg, fx) = pkg_with(move |method, url, headers, body| {
+        seen2.borrow_mut().push(format!(
+            "{method} {url} headers=[{headers}] body={}",
+            String::from_utf8_lossy(body)
+        ));
+        Ok(FixtureReply::ok(200, b""))
+    });
+    install_hosts(&mut hosts, &ctx, http_pkg);
+    hosts.verify_against(&ctx.flatten());
+    let limits = rut_vm::interp::Limits {
+        fuel: Some(4_000_000),
+        heap_limit_bytes: Some(16 * 1024 * 1024),
+    };
+    let mut vm = rut_vm::interp::Vm::builder()
+        .program(Rc::new(prog))
+        .limits(limits)
+        .hosts(hosts)
+        .build()
+        .unwrap();
+    vm.call::<_, ()>("boot", ()).unwrap();
+    run_loop(&mut vm, &fx, 400);
+    assert_eq!(*sink.borrow(), vec!["all-sent"]);
+    assert_eq!(
+        *seen.borrow(),
+        vec![
+            "GET fixture://get headers=[] body=",
+            "POST fixture://post headers=[] body=p",
+            "PUT fixture://put headers=[] body=p",
+            "PATCH fixture://patch headers=[] body=p",
+            "DELETE fixture://delete headers=[] body=",
+            "PUT fixture://manual headers=[Accept: application/json\nX-Trace: t-1] body=m",
+        ],
+        "the five verbs are build sugars; headers accumulate Name: value lines"
+    );
+}
+
+#[test]
+fn the_decl_rows_join_both_lanes() {
+    let program = rut_driver::Bundle::parse(rut_http::ZIP).expect("mount http");
+    // the pilot's tree: net/ (send + the readbacks) and stream/ (the
+    // body lanes) — every row carries the mod path it lives under,
+    // and the registration strings are path-qualified
+    let m = program
+        .pkgs()
+        .iter()
+        .find(|p| p.name() == "http")
+        .expect("http mounted");
+    assert_eq!(
+        m.children().keys().collect::<Vec<_>>(),
+        vec!["net/index.rut", "stream/index.rut"],
+        "one child per barrel file, keyed by record"
+    );
+    // The frozen door reads the mounted rows as a
+    // name-ordered snapshot (`ctx.rows_of`), the async rows
+    // pre-expanded into their `__start/__take/__yield/__cancel`
+    // family — so the declaration-order pin (net's five rows in source
+    // order, then stream's) has no read to answer it; the order lives
+    // inside the pkg. What the snapshot pins exactly: the split
+    // surface — every row path-qualified under net/ or stream/, and
+    // the declared row set (the family stripped) exactly the seven.
+    let ctx = program.host_pkg_ctx();
+    let rows = ctx.rows_of("http").expect("the http scope mounted");
+    assert!(
+        rows.keys()
+            .all(|k| k.starts_with("net::") || k.starts_with("stream::")),
+        "every row carries the mod path it lives under: {rows:?}"
+    );
+    let mut got: Vec<String> = rows
+        .keys()
+        .map(|k| format!("http::{}", k.split("__").next().unwrap_or(k)))
+        .collect();
+    got.sort();
+    got.dedup();
+    let mut want = vec![
+        "http::net::http_send".to_string(),
+        "http::net::http_status".to_string(),
+        "http::net::http_err".to_string(),
+        "http::net::http_read_err".to_string(),
+        "http::net::http_resp_stream".to_string(),
+        "http::stream::http_body".to_string(),
+        "http::stream::http_stream_next".to_string(),
+    ];
+    want.sort();
+    assert_eq!(
+        got, want,
+        "net first, then stream, declaration order — the split surface"
+    );
+    // the fixture lane installs the whole family over the virtual clock
+    // (the closure flattens strbuild's rows in — pkgs/http/rut declares the
+    // dep — so the strbuild bodies ride beside the http set)
+    let mut hosts = rut_vm::interp::HostRegistry::new();
+    let (http_pkg, _fx) = pkg_with(|_m, _u, _h, _b| Ok(FixtureReply::ok(200, b"")));
+    install_hosts(&mut hosts, &ctx, rut_strbuild::pkg());
+    install_hosts(&mut hosts, &ctx, http_pkg);
+    hosts.verify_against(&ctx.flatten()); // panics on drift
+                                          // the reqwest lane installs the SAME rows — no network at install time
+    let mut hosts = rut_vm::interp::HostRegistry::new();
+    install_hosts(&mut hosts, &ctx, rut_strbuild::pkg());
+    install_hosts(&mut hosts, &ctx, pkg());
+    hosts.verify_against(&ctx.flatten());
+}
+
+#[test]
+fn a_worker_thread_streams_through_the_reqwest_lane() {
+    // the REAL lane over a local TCP server: send resolves, the
+    // stream walks the chunks, the sticky read err stays clean —
+    // the thread law end to end
+    use std::io::{Read, Write};
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").expect("bind");
+    let addr = listener.local_addr().expect("addr");
+    let server = std::thread::spawn(move || {
+        let (mut sock, _) = listener.accept().expect("accept");
+        let mut buf = [0u8; 4096];
+        let _ = sock.read(&mut buf); // the request head (small)
+        sock.write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 6\r\n\r\nabc")
+            .unwrap();
+        sock.write_all(b"def").unwrap(); // the rest after the headers
+        sock.flush().unwrap();
+    });
+    let url = format!("http://{addr}/stream");
+    // reuse the standard boot with the REAL lane bolted on
+    let stream_src = r#"
+import { HttpClient } from "http";
+import { launch_future } from "futures";
+import { create_logger, logger_log } from "ink";
+
+async function streamed(log: opaque, url: str) -> nil {
+    let client = HttpClient::new();
+    let (resp, err) = await client.get(url).build().send();
+    if (err != nil) {
+        let t: str = err!.reason;
+        logger_log(log, 2, f"stream-err={t}");
+        return;
+    }
+    logger_log(log, 2, f"status={resp!.status()}");
+    let s = resp!.byte_stream();
+    let total: i32 = 0;
+    let failed = false;
+    while (true) {
+        let c = await s.next();
+        if (c == nil) {
+            let e = s.error();
+            if (e != nil) { failed = true; }
+            break;
+        }
+        let chunk: bytes = c!;
+        total += chunk.len();
+    }
+    logger_log(log, 2, f"total={total}");
+    logger_log(log, 2, f"failed={failed}");
+}
+
+offer function boot_stream(url: str) -> nil {
+    let log = create_logger("t");
+    launch_future(streamed(log, url));
+}
+"#;
+    let (program, ctx) = http_program(stream_src);
+    let compiled = rut_driver::Session::builder()
+        .bundle(program)
+        .build()
+        .compile()
+        .unwrap();
+    assert!(
+        compiled.graph.diags.is_empty(),
+        "{:?}",
+        compiled.graph.diags
+    );
+    let prog = compiled.graph.program.expect("compile");
+    let sink = Rc::new(std::cell::RefCell::new(Vec::<String>::new()));
+    let mut hosts = rut_vm::interp::HostRegistry::new();
+    let sink2 = sink.clone();
+    install_hosts(
+        &mut hosts,
+        &ctx,
+        rut_ink::pkg(move |m| sink2.borrow_mut().push(m.to_string())),
+    );
+    // the http face's responses build through the strbuild pkg's
+    // StringBuilder — its `strbuild` rows are declared here, so
+    // the bodies bind alongside the async set
+    install_hosts(&mut hosts, &ctx, rut_strbuild::pkg());
+    install_hosts(&mut hosts, &ctx, pkg()); // the reqwest lane
+    hosts.verify_against(&ctx.flatten());
+    let limits = rut_vm::interp::Limits {
+        fuel: Some(4_000_000),
+        heap_limit_bytes: Some(16 * 1024 * 1024),
+    };
+    let mut vm = rut_vm::interp::Vm::builder()
+        .program(Rc::new(prog))
+        .limits(limits)
+        .hosts(hosts)
+        .build()
+        .unwrap();
+    vm.call::<_, ()>("boot_stream", (url,)).unwrap();
+    // wall-clock pump: the worker thread settles the completers
+    for _ in 0..2000 {
+        vm.run_ready().expect("run_ready");
+        if vm.pending_tasks() == 0 {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(2));
+    }
+    server.join().expect("the server thread");
+    assert_eq!(
+        *sink.borrow(),
+        vec!["status=200", "total=6", "failed=false"],
+        "the send resolved at headers; the pump walked the whole body"
+    );
+}
+
+#[test]
+fn a_cancelled_stream_read_aborts_the_wire() {
+    // THE WIRE-ABORT over a real socket: headers + a first chunk land,
+    // the server then trickles; the second read parks, the probe
+    // aborts it, and the row's `__cancel` arm marks the source. The
+    // reqwest pump — blocked in its socket read — wakes on the next
+    // chunk, sees the mark at its between-chunk check, and DROPS THE
+    // RESPONSE: the connection closes (the server observes the EOF).
+    use std::io::{Read, Write};
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").expect("bind");
+    let addr = listener.local_addr().expect("addr");
+    let server = std::thread::spawn(move || {
+        let (mut sock, _) = listener.accept().expect("accept");
+        let mut buf = [0u8; 4096];
+        let _ = sock.read(&mut buf); // the request head (small)
+        sock.write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 9999\r\n\r\nabc")
+            .unwrap();
+        sock.flush().unwrap();
+        // trickle: one small chunk per beat; watch for the client
+        // hanging up (the wire-abort). The first beats must outlive
+        // the test's clock advance (the abort lands inside one).
+        sock.set_nonblocking(true).expect("nonblocking");
+        let mut closed = false;
+        for i in 0..25 {
+            std::thread::sleep(std::time::Duration::from_millis(200));
+            match sock.read(&mut buf) {
+                Ok(0) => {
+                    closed = true; // the client dropped the connection
+                    break;
+                }
+                Ok(_) => {}
+                Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => {}
+                Err(_) => {
+                    closed = true; // reset: the client dropped
+                    break;
+                }
+            }
+            let chunk = format!("chunk{i}");
+            if sock.write_all(chunk.as_bytes()).is_err() {
+                closed = true; // broken pipe: the client dropped
+                break;
+            }
+            let _ = sock.flush();
+        }
+        closed
+    });
+    let url = format!("http://{addr}/abort");
+    let src = r#"
+import { encode_utf8 } from "builtin";
+import { http_send, http_read_err, http_resp_stream } from "http";
+import { http_stream_next } from "http";
+import { launch_future, sleep, LaunchedFutureHandle } from "futures";
+import { create_logger, logger_log } from "ink";
+
+async function probe(log: opaque, url: str) -> nil {
+    let r: opaque = await http_send(opaque(nil), "GET", url, "", encode_utf8(""));
+    let s: opaque = http_resp_stream(r);
+    let first = await http_stream_next(s);
+    let n: i32 = -1;
+    if (first != nil) {
+        let v: bytes = first!;
+        n = v.len();
+    }
+    logger_log(log, 2, f"first={n}");
+    let h = launch_future(http_stream_next(s));
+    await sleep(1);
+    let ok = h.abort();
+    logger_log(log, 2, f"abort={ok}");
+    // the cancel arm fires at the cancelled frame's next turn
+    await sleep(1);
+    let second = await http_stream_next(s);
+    if (second == nil) {
+        logger_log(log, 2, "next=nil");
+    } else {
+        logger_log(log, 2, "next=chunk");
+    }
+    let re = http_read_err(r);
+    if (re == nil) {
+        logger_log(log, 2, "read-err=nil");
+    } else {
+        let t: str = re!;
+        logger_log(log, 2, f"read-err={t}");
+    }
+}
+
+offer function boot_abort(url: str) -> nil {
+    let log = create_logger("t");
+    launch_future(probe(log, url));
+}
+"#;
+    let (program, ctx) = http_program(src);
+    let compiled = rut_driver::Session::builder()
+        .bundle(program)
+        .build()
+        .compile()
+        .unwrap();
+    assert!(
+        compiled.graph.diags.is_empty(),
+        "{:?}",
+        compiled.graph.diags
+    );
+    let prog = compiled.graph.program.expect("compile");
+    let sink = Rc::new(std::cell::RefCell::new(Vec::<String>::new()));
+    let mut hosts = rut_vm::interp::HostRegistry::new();
+    let sink2 = sink.clone();
+    install_hosts(
+        &mut hosts,
+        &ctx,
+        rut_ink::pkg(move |m| sink2.borrow_mut().push(m.to_string())),
+    );
+    install_hosts(&mut hosts, &ctx, rut_strbuild::pkg());
+    install_hosts(&mut hosts, &ctx, pkg()); // the reqwest lane
+    hosts.verify_against(&ctx.flatten());
+    let limits = rut_vm::interp::Limits {
+        fuel: Some(4_000_000),
+        heap_limit_bytes: Some(16 * 1024 * 1024),
+    };
+    let mut vm = rut_vm::interp::Vm::builder()
+        .program(Rc::new(prog))
+        .limits(limits)
+        .hosts(hosts)
+        .build()
+        .unwrap();
+    vm.call::<_, ()>("boot_abort", (url,)).unwrap();
+    // the sleep(1) arming: the probe's wall-clock send resolves, the
+    // first read takes the pre-landed chunk, the second read parks,
+    // the abort sleep arms
+    for _ in 0..500 {
+        vm.run_ready().expect("run_ready");
+        if vm.next_deadline().is_some() {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(2));
+    }
+    assert!(vm.next_deadline().is_some(), "the abort sleep armed");
+    let due = vm.next_deadline().expect("armed");
+    vm.set_now(due);
+    let _ = vm.next_deadline();
+    // the probes' tail sleeps + the arm's turn; the worker is
+    // wall-clock — the server's trickle carries the wake to the pump
+    for _ in 0..400 {
+        vm.run_ready().expect("run_ready");
+        if vm.next_deadline().is_some() {
+            let due = vm.next_deadline().expect("armed");
+            vm.set_now(due);
+            let _ = vm.next_deadline();
+        }
+        if vm.pending_tasks() == 0 {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(5));
+    }
+    let closed_by_server = server.join().expect("the server thread");
+    assert!(
+        closed_by_server,
+        "the server observed the connection drop — the pump dropped the \
+         response on the mark"
+    );
+    assert_eq!(
+        *sink.borrow(),
+        vec!["first=3", "abort=true", "next=nil", "read-err=cancelled"],
+        "the aborted read marked the source; the next read degrades to nil \
+         with the named error — never a trap"
+    );
+}

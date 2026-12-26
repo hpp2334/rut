@@ -111,10 +111,11 @@ fn main() -> Result<(), String> {
 
 `offer function` is the host-callable surface — what `vm.call` can name.
 `cargo run` prints `42`: a rut value crossed into Rust unchanged, no
-std bindings involved.
+extra host bindings involved.
 
-When the program uses the std packages (`ink`, `json`, `strbuild`, …), add
-`rut-std` as a dependency the same way and bind its `pkg()` builders —
+When the program uses the packages (`ink`, `json`, `strbuild`, …), add
+their crates the same way (`rut-ink`, `rut-json`, …) and fold each
+`pkg()` through `.package(..)` —
 the [embedding and native modules](../reference/embedding.md) page is
 the full contract.
 
@@ -172,7 +173,7 @@ Usage: rut <COMMAND>
 
 Commands:
   run      compile and run a package directory or a packed archive (`.rutbundle`)
-  new      scaffold a hello-world module directory (the std set as deps)
+  new      scaffold a hello-world module directory (the seven packages as deps)
   install  resolve the url deps and pin them in rut.lock
   fmt      the source formatter — canonical house layout, rewrite in place
   pack     pack a package directory into a deterministic `.rutbundle` archive
@@ -186,7 +187,7 @@ Options:
 
 The binary embeds the whole engine: lexer, parser, compiler, typed
 bytecode, and the VM. The engine surface is `builtin` (mounted into
-every program); the swappable standard packages (`ink`, `json`,
+every program); the repo's packages (`ink`, `json`,
 `strbuild`, …) ship as source zips on jsDelivr —
 source compiles with YOUR toolchain, so a pinned zip never goes stale
 the way compiled IR can. A program says `import { Logger } from "ink";` and its
@@ -245,7 +246,7 @@ The hand-typed walkthrough is the lesson — the manifest is what you
 are learning. When it is routine, `rut new hello` is the one-step
 equivalent: it scaffolds the directory in three files (`rut.jsonc`
 plus the matching `rut.lock` plus the hello `src/index.rut`), with the
-whole swappable std set as url deps and the std pins already in the lock
+seven repo packages as url deps and the pins already in the lock
 ([the rut CLI](../reference/cli.md)).
 
 If that printed, the CLI is ready. Continue to

@@ -37,11 +37,10 @@ fn classics_run_clean() {
         let name = pkg.file_name().unwrap().to_string_lossy().into_owned();
         let src = std::fs::read_to_string(path).unwrap();
 
-        // the classics use the toolchain libs (`ink`) —
-        // third-party pkgs mounted from the tree (the driver doesn't
-        // know them)
-        let tree = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
-        // the classics use the toolchain libs offered from the tree;
+        // the classics use the libraries (`ink`) —
+        // packages mounted through the package crate (the driver
+        // doesn't know them)
+        // the classics use the libraries offered beside the engine;
         // the core prelude auto-offers. The root
         // DECLARES its uses structurally — the classic's own rut.jsonc
         // is the manifest (the same file the page's manifest-honoring
@@ -56,12 +55,10 @@ fn classics_run_clean() {
                 .manifest(manifest)
                 .build(),
         );
-        for d in ["rut/ink"] {
-            let pkgs =
-                rut_native::dir_pkgs(&tree.join(d)).unwrap_or_else(|e| panic!("mount {d}: {e}"));
-            for p in pkgs.pkgs() {
-                program = program.pkg(p.clone());
-            }
+        let mounted = rut_driver::Bundle::parse(rut_ink::ZIP)
+            .expect("a package crate's zip is the packer's own bytes");
+        for p in mounted.pkgs() {
+            program = program.pkg(p.clone());
         }
         program = program.root("main");
         let out = match rut_driver::Session::builder()
@@ -96,16 +93,16 @@ fn classics_run_clean() {
         // trap channel, not the bytes.
         // the installs against the offered world's rows snapshot
         let mut program = rut_driver::Bundle::builder();
-        for d in ["rut/ink"] {
-            let walked =
-                rut_native::dir_pkgs(&tree.join(d)).unwrap_or_else(|e| panic!("mount {d}: {e}"));
-            for p in walked.pkgs() {
-                program = program.pkg(p.clone());
-            }
+        let walked = rut_driver::Bundle::parse(rut_ink::ZIP)
+            .expect("a package crate's zip is the packer's own bytes");
+        for p in walked.pkgs() {
+            program = program.pkg(p.clone());
         }
         let ctx = program.build().host_pkg_ctx();
         let mut hosts = rut_vm::interp::HostRegistry::new();
-        hosts.install_host_pkg(&ctx, rut_std::ink::pkg(|_| {}));
+        for h in rut_ink::pkg(|_| {}).hosts {
+            hosts.install_host_pkg(&ctx, h);
+        }
         let mut vm = match rut_vm::interp::Vm::builder()
             .program(Rc::new(prog))
             .limits(limits)

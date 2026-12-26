@@ -92,13 +92,13 @@ against the reference in `workloads/expected.json`.
 | `nmap-hashset` | the unit-map set `map<i32, nil>` (**the primitive map**): adds, dup adds, probes, removals, intersection count — the op stream of the removed `hashset` mapset row | n = 100 000 | checksum `21500055` |
 | `nmap-knucleotide` | k-mer counting over `map<str, i32>` (**the primitive map**): 12-mer fill + fragment probes — the op stream of the removed `knucleotide` mapset row | seq = 200 000 | checksum `2198604` |
 | `json-decode` | the digest JSON decode: char-split + parser minting one `opaque` box per JSON value (and per object key), plus a downcast fold over the tree — REPS reps of a large generated document (1 200 rows; ~34k boxes minted per rep, ~100k total) | doc ~204 KB, reps 3 | checksum `4502015958359127277` |
-| `json-roundtrip` | the **std json pkg's** row (rut-json batch; now riding the reflection walker): the SAME generated document as `json-decode` (the LCG generator ported verbatim), decoded DIRECT into typed rows (`decode_json<[DocRow]>` — the walker reads the row's pub face; no wrappers, no bound, no hand-written codec) and re-encoded (`encode_json(rows)`), then a value fold; the rut side is a module dir (`[deps] json + ink` — plain path deps). The checksum is defined over the ROUND-TRIPPED VALUES, not lexemes — string codepoints, i64 values, bool 0/1, f64 via its shortest-round-trip decimal (rut has no f64↔u64 bitcast — the nmap precedent — so the bit-pattern fold in the survey's register is normalized to the injective decimal fold, mirrored exactly by the JS twin's `String(v)`); the encode output rides a rep-stable length assert, not the pin | doc ~204 KB, reps 3 | checksum `1960875332163557684` |
+| `json-roundtrip` | the **json package's** row (rut-json batch; now riding the reflection walker): the SAME generated document as `json-decode` (the LCG generator ported verbatim), decoded DIRECT into typed rows (`decode_json<[DocRow]>` — the walker reads the row's pub face; no wrappers, no bound, no hand-written codec) and re-encoded (`encode_json(rows)`), then a value fold; the rut side is a module dir (`[deps] json + ink` — plain path deps). The checksum is defined over the ROUND-TRIPPED VALUES, not lexemes — string codepoints, i64 values, bool 0/1, f64 via its shortest-round-trip decimal (rut has no f64↔u64 bitcast — the nmap precedent — so the bit-pattern fold in the survey's register is normalized to the injective decimal fold, mirrored exactly by the JS twin's `String(v)`); the encode output rides a rep-stable length assert, not the pin | doc ~204 KB, reps 3 | checksum `1960875332163557684` |
 | `crossing-nop` | the rut→host **crossing tax**, isolated: loop A calls the host `nop` (identity), loop B an inline rut fn with the same body; the `4` pair repeats both over a 4-arg sum — every body is deliberately empty, so (A−B) is the crossing and (nop4−nop) the per-param slope | 2M iterations × 4 loops | checksum `20000014000000` |
 | `kmer-view` | the `nmap-knucleotide` k-mer counting over the **primitive** `map<str, i32>` through the `get`/`put` spellings (the nmapset pkg's range lanes retired in the Dec 2026 consumer pass; keys are ordinary string slices now; see the performance log) | seq = 200 000 | checksum `2198604` — the `nmap-knucleotide` pin; parity is the gate, no separate line |
 | `strview` | the `nmapset-str` six-phase churn with keys carved as fixed-width windows of ONE generated parent string, over the **primitive** `map<str, i32>` (the range lanes retired; see the performance log) | n = 50 000, parent = 600 000 chars | checksum `1264308351` — disclosed: the SAME value as the `nmapset-str` pin, because the formula reads counters + the value sum only (key content is invisible to it) |
 | `refvals` | a **record-valued** map `map<i64, Pt>` — the suite's only ref-V row (rut records are shared cells — the sharing regime, `docs/src/reference/by-reference-and-nullable.md`): insert/overwrite churn with a fresh `Pt` per put, hit-heavy gets (5:1), **read-modify-write through the alias** (a field write through the get-returned reference; the checksum depends on the write-through), and a grow-heavy sweep through every load-factor boundary (the growth is the primitive table's own; the sweep still crosses every boundary). K = i64 holds the hash term constant so the row isolates VALUE-side costs. (The refval-exp batch's phase-1 `refcolumn` twin re-spelled this exact op stream over an experimental host val column; phase 2 measured it SLOWER and the experiment was REVERTED — see the verdict log. The `refvals` row and its analysis are permanent.) | n = 100 000, grow sweep 200 000 (~1.32 M map ops, ~650 k record mints) | checksum `140052990000` |
 | `checkedadd` | the **`(T, ok)` pair economy**, isolated (err-channel phase 1): a hot loop of `a.checked_add(b)` calls through a helper fn (the callee/caller shape every `(T, err)` return rides — one `makerecord` mint per call), destructured `let (v, ok) = …`; `v` accumulates into an i64 wrapping checksum and the `ok == false` arm is counted separately and folded into the SAME checksum — both lanes are load-bearing, so a lowering that silently drops either moves the pin. Inputs make the overflow arm deterministic and rare-but-nonzero (b = i64::MAX − 1000, a sweeps [−1024, 1023] → 23 of 2048 calls overflow). The value lane is ±2⁶³-scale, so the .js twin accumulates in BigInt (exact i64 wrapping; a double cannot represent one term) | 10M checked ops | checksum `-10015207202` |
-| `strbuild` | the **std strbuild pkg's** row (the strbuild batch, survey §5 pre-registered): the two-phase builder workload — phase A churns ONE builder pre-sized to a 64-byte hint with n = 2²⁰ LCG-drawn fragments (the knucleotide constants, seed 42) of lengths {1,3,5,7,9} — odd sizes straddle the 8-byte struct rounding, and the documented geometric grows ride INSIDE the measurement; phase B takes ONE `build()` on the ~5 MB doc (the amortized pattern, json's writer shape) plus m = 2¹⁶ per-fragment `with_cap(hint)` → append → `build()` mints (the `quote_slow` shape, so the materialization cost is visible per call). The checksum folds round-tripped COUNTS + 32 grid-sampled content-exact fragments re-sliced from the BUILT doc + per-build content equality (values-not-lexemes, the json-roundtrip precedent); the .js twin rides `Array#join` (the idiom choice disclosed on the twin's header; a single-piece build answers the piece itself) | 4 rounds × (2²⁰ + 2¹⁶) | checksum `-1259380140398818172` |
+| `strbuild` | the **strbuild package's** row (the strbuild batch, survey §5 pre-registered): the two-phase builder workload — phase A churns ONE builder pre-sized to a 64-byte hint with n = 2²⁰ LCG-drawn fragments (the knucleotide constants, seed 42) of lengths {1,3,5,7,9} — odd sizes straddle the 8-byte struct rounding, and the documented geometric grows ride INSIDE the measurement; phase B takes ONE `build()` on the ~5 MB doc (the amortized pattern, json's writer shape) plus m = 2¹⁶ per-fragment `with_cap(hint)` → append → `build()` mints (the `quote_slow` shape, so the materialization cost is visible per call). The checksum folds round-tripped COUNTS + 32 grid-sampled content-exact fragments re-sliced from the BUILT doc + per-build content equality (values-not-lexemes, the json-roundtrip precedent); the .js twin rides `Array#join` (the idiom choice disclosed on the twin's header; a single-piece build answers the piece itself) | 4 rounds × (2²⁰ + 2¹⁶) | checksum `-1259380140398818172` |
 
 `sieve`, `quicksort`, `matrix-mul`, `mandelbrot`, `fannkuch`, `nbody` and
 `spectral-norm` follow the standard algorithms (fannkuch and nbody to the
@@ -215,7 +215,7 @@ Disclosed on the landing:
 
 The json-perf batch's phase 1 (rut-side only, zero engine change —
 the phase-0 survey is this batch's pre-registered record). One change
-landed, in `rut/json`'s writer alone: per-event
+landed, in `pkgs/json/rut`'s writer alone: per-event
 output no longer appends the accumulator one field-append each.
 The survey's §4 A/B measured the struct-field accumulator shape ~750x
 slower per append than a local (the rc==1 in-place append path does
@@ -251,7 +251,7 @@ checks and the extra buffer traffic fuel can see, pricing the killed
 checksum is IMMOVABLE and unchanged: `1960875332163557684` on rut/qjs/
 node, `expected.json` untouched. The json-decode canary is
 bit-identical (checksum `4502015958359127277`, fuel 111,322,915,
-heap 34,377,027 B — the row does not mount `rut/json`), and every
+heap 34,377,027 B — the row does not mount `pkgs/json/rut`), and every
 other row's probe fuel/heap are bit-identical to their standing
 records (full suite, all runtimes, exit 0). Cross-runtime net medians
 this run: rut 326.5 ms, qjs 37.9 ms, node 21.8 ms — **rut/qjs falls
@@ -366,7 +366,7 @@ Every OTHER row is bit-identical to its standing record — full suite,
 `expected.json`, and every row's probe fuel/heap equal to the phase-1
 record: the json-decode canary is bit-identical (checksum
 `4502015958359127277`, fuel 111,322,915, heap 32.78 MB — the row does
-not mount `rut/json`, so the general-surface change is invisible to
+not mount `pkgs/json/rut`, so the general-surface change is invisible to
 it), which is the no-mover proof this surface owes the whole suite.
 
 **MEASUREMENT** (interleaved A/B, 5 rounds × 5 fresh-VM iters per
@@ -573,7 +573,7 @@ law forbids.)
 `1960875332163557684` on rut/qjs/node in every phase, `expected.json`
 untouched from the first commit to the last. The json-decode canary is
 bit-identical throughout (`4502015958359127277`, fuel 111,322,915 —
-the row does not mount `rut/json`, so it proofs both the pkg-only and
+the row does not mount `pkgs/json/rut`, so it proofs both the pkg-only and
 the engine phases). Every OTHER row of the suite is bit-identical to
 its standing record at every phase that touched the tree: phase 1
 (pkg-only) proved it on the full suite; phase 2 (the engine phase)
@@ -1046,10 +1046,10 @@ rows, and closing the union-provenance holes (`docs/src/reference/type-aliases.m
 ## Performance log — crossing-nop: the crossing-tax baseline (Sep 2026)
 
 New row for the crossing-fastpath batch, phase 0. `crossing-nop` mounts
-`rut/bench-cross` (the crossing-tax pkg: `nop(x: i64) -> i64`, the
+`pkgs/bench_cross/rut` (the crossing-tax pkg: `nop(x: i64) -> i64`, the
 identity, and
 `nop4(a..d: i64) -> i64`, the sum — bodies deliberately EMPTY, bound
-infallibly in rut-std's `bench_cross::pkg()`) and runs four loops
+infallibly in `rut_bench_cross::pkg()`) and runs four loops
 of 2M iterations each: **A** = N host `nop` calls, **B** = N calls of an
 inline rut fn with the SAME body, **A4**/**B4** = the same pair over the
 4-arg sum. Every call does no work beyond its own signature, so the
@@ -3987,7 +3987,7 @@ Each candidate's number:
 
 **Candidate 0 (NEW — phase 1's disclosed +1.370% wrapper cost): NOT
 reclaimable in this batch's scope; the mechanisms are engine work —
-MENU.** The reconciliation receipt first: flipping `rut/json` back to
+MENU.** The reconciliation receipt first: flipping `pkgs/json/rut` back to
 its pre-migration shape reproduces phase 1's delta bit-exact on this
 machine today — fuel 31,543,783 / heap 3,423,642 vs migrated 31,975,807
 / 3,423,706 (the +432,024 = +1.370%, exec +2.2% paired). The

@@ -69,7 +69,7 @@ closed tcp://edge
   additively without ever touching the marker's signature.
 - `DisposalContext` is the **import-gated** builtin `intrinsic struct`:
   `import { DisposalContext } from "builtin";` brings it in
-  ([builtin and the swappable packages](stdlib.md)). Using it without the
+  ([builtin and the packages](packages.md)). Using it without the
   use line diagnoses
   `` `DisposalContext` is not in scope — `import { DisposalContext } from "builtin"` ``.
   The marker stands alone — there is no `Disposal` interface behind it

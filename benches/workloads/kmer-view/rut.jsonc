@@ -10,7 +10,7 @@
   "name": "kmer_view",
     "deps": {
     "ink": {
-      "path": "../../../rut/ink"
+      "path": "../../../pkgs/ink/rut"
     }
   }
 }

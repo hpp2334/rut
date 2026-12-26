@@ -98,14 +98,14 @@ Typing the directory by hand is the lesson — the manifest IS the
 program's door, and now you have written one. For the next directory,
 the CLI scaffolds it in one step: `rut new <dir>` writes exactly those
 three files — the manifest with the derived name (and, unlike the
-walkthrough above, the whole swappable std set as url deps), the
-matching `rut.lock` (the std set's pins), and the same `src/index.rut`.
+walkthrough above, the seven repo packages as url deps), the
+matching `rut.lock` (the packages' pins), and the same `src/index.rut`.
 `rut install <dir>` fills the store once (run never downloads —
 [the rut CLI](../reference/cli.md)), then `rut run <dir>` runs it:
 
 ```sh
-rut new hello      # hello/rut.jsonc (the std set) + hello/rut.lock + hello/src/index.rut
-rut install hello  # fetch the std set into the global dep store (with progress)
+rut new hello      # hello/rut.jsonc (the seven packages) + hello/rut.lock + hello/src/index.rut
+rut install hello  # fetch the packages into the global dep store (with progress)
 rut run hello
 ```
 
