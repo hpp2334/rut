@@ -291,25 +291,36 @@ fn the_four_engine_structs_carry_one_hidden_private_opaque_slot() {
 
 #[test]
 fn the_engine_types_have_no_source_constructor() {
-    for (what, src) in [
-        ("StackTrace", "let t = StackTrace { };"),
-        ("Future", "let f = Future<i32> { };"),
-    ] {
-        let out = compiled(
-            "app_main",
-            &format!(
-                "import {{ StackTrace, Future }} from \"builtin\";\n\
-                 offer function main() -> i32 {{ {src} return 0; }}\n"
-            ),
-        );
-        assert!(
-            out.diags
-                .iter()
-                .any(|d| d.msg == "an intrinsic type is minted by the engine — no source literal"),
-            "`{what}` has no source constructor: {:?}",
-            out.diags.iter().map(|d| &d.msg).collect::<Vec<_>>()
-        );
-    }
+    // StackTrace is the intrinsic struct (the hidden-slot law); the
+    // engine's `Future<i32>` is the engine's OWN type kind now — the
+    // literal dies at the record-literal gate (`Future<T>` is not a
+    // record a source can spell fields for)
+    let out = compiled(
+        "app_main",
+        "import { StackTrace, Future } from \"builtin\";\n\
+         offer function main() -> i32 { let t = StackTrace { }; return 0; }\n",
+    );
+    assert!(
+        out.diags
+            .iter()
+            .any(|d| d.msg == "an intrinsic type is minted by the engine — no source literal"),
+        "`StackTrace` has no source constructor: {:?}",
+        out.diags.iter().map(|d| &d.msg).collect::<Vec<_>>()
+    );
+    let out = compiled(
+        "app_main",
+        "import { Future } from \"builtin\";\n\
+         offer function main() -> i32 { let f = Future<i32> { }; return 0; }\n",
+    );
+    // `Future<T>` is the engine's own type kind now — the literal dies
+    // at the record-literal gate, and the pin names its exact message.
+    assert!(
+        out.diags
+            .iter()
+            .any(|d| d.msg == "a record literal's head must be a struct or a map"),
+        "`Future<i32>` has no source constructor — the record literal's gate: {:?}",
+        out.diags.iter().map(|d| &d.msg).collect::<Vec<_>>()
+    );
 }
 
 #[test]

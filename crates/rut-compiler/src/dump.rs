@@ -277,6 +277,40 @@ fn op_str(op: &Op, f: &rut_ir::program::FuncCode) -> String {
                 .collect::<Vec<_>>()
                 .join(", ")
         ),
+        Op::MakeFuture {
+            dst,
+            func,
+            argv_off,
+            argc,
+        } => format!(
+            "makefuture r{dst}, f{func}({})",
+            argv(*argv_off, *argc)
+                .iter()
+                .map(|r| format!("r{r}"))
+                .collect::<Vec<_>>()
+                .join(", ")
+        ),
+        Op::MakeFutureI {
+            dst,
+            slot,
+            argv_off,
+            argc,
+        } => format!(
+            "makefuturei r{dst}, s{slot}({})",
+            argv(*argv_off, *argc)
+                .iter()
+                .map(|r| format!("r{r}"))
+                .collect::<Vec<_>>()
+                .join(", ")
+        ),
+        Op::Await { fut, dst } => format!("await r{fut}, r{dst}"),
+        Op::HostFuture {
+            dst,
+            cell,
+            poll,
+            take,
+            cancel,
+        } => format!("hostfuture r{dst}, r{cell}, f{poll}, f{take}, f{cancel}"),
         Op::Panic { msg } => format!("panic r{msg}"),
         Op::LoopHead => "loophead".to_string(),
         #[allow(unreachable_patterns)]

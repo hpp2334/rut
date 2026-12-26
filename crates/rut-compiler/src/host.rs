@@ -12,9 +12,9 @@
 //! concrete over the crossing set, or the row refuses at its own span.
 //!
 //! An async row lowers like any other row (its `is_async` flag rides
-//! the row); the compiler weaves its call sites into the host future
-//! and the embedder registers the row family with
-//! `rut_vm::register_async!`.
+//! the row); the compiler lowers its call sites to `Op::Call __start`
+//! plus `Op::HostFuture`, and the embedder registers the row family
+//! with `rut_vm::register_async!`.
 
 use crate::filed::InFile;
 use crate::pkg::build::Build;

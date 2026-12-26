@@ -573,6 +573,32 @@ impl Heap {
         )
     }
 
+    /// The future cell — the ONE mint (the parked-stack law): `ty` is
+    /// the cell's `Future<T>` row, `body` the cold body thunk (a
+    /// closure cell the future owns; null for a source future),
+    /// `source` the non-body wait (`None` for a body future). Cold
+    /// unless the caller flips the state (a source future is born
+    /// running). The slot owns one reference, mirroring
+    /// [`Heap::alloc_closure`].
+    pub fn alloc_future(
+        &self,
+        ty: TypeId,
+        body: Slot,
+        source: Option<Source>,
+    ) -> Result<Slot, Trap> {
+        self.mint(
+            ty,
+            CellData::Future(RefCell::new(Box::new(FutureCell {
+                state: FutureState::Cold,
+                body,
+                source,
+                answer: Slot::null(),
+                listeners: Vec::new(),
+            }))),
+            std::mem::size_of::<FutureCell>() as u64,
+        )
+    }
+
     /// A `Weak<T>` side cell — the `builtin::weak_new` payload: the
     /// referent's raw slot word (tagged for store entries), UNRETAINED
     /// (a weak never keeps its referent alive), plus the referent's

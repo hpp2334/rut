@@ -152,11 +152,15 @@ one package of `intrinsic` declarations the compiler implements. Its
 stateful members (`StackTrace::capture`, `Weak::upgrade`, the
 `DisposalContext` token) are bodiless
 intrinsic-struct members lowered by the compiler-owned table. Each of
-the four structs (`StackTrace`, `Weak<T>`, `Future<T>`,
+the structs (`StackTrace`, `Weak<T>`,
 `DisposalContext`) declares no field: the compiler synthesizes exactly
 one private `opaque` slot (field 0) into the compiled type and the
 descriptor its exports carry, and the engine mints the struct by its
-type name + slot 0. The crossing set is the host row's law, and a
+type name + slot 0. `Future<T>` is the engine's own type kind instead —
+one cell the engine mints (`Op::MakeFuture` / `Op::HostFuture` and the
+launcher natives) and `Op::Await` consumes; its source declares no
+field and no constructor too. The crossing set is the host row's law,
+and a
 struct never crosses. Builtin's contracts are spellings on those
 source types — the
 `[disposal]` marker and the intrinsic members — with no interface

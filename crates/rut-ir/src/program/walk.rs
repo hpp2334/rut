@@ -2,11 +2,10 @@
 //!
 //! [`Program::for_each_type_id`] visits EVERY `TypeId` a program
 //! carries inside its rows: the mounted type rows, the interface
-//! descriptors, the declared-conformance pairs, the async registry,
-//! the consts and the function bodies' ops. It never yields a table's
-//! own row positions — the vtable, disposal, yield, repr and
-//! data-ref tables ARE positions — and it never yields anything the
-//! program does not store.
+//! descriptors, the declared-conformance pairs, the consts and the
+//! function bodies' ops. It never yields a table's own row positions
+//! — the vtable, disposal, repr and data-ref tables ARE positions —
+//! and it never yields anything the program does not store.
 //!
 //! The walk is the forcing function: the `Program` destructuring
 //! names every field (no `..`), `TyKind` and the op table are matched
@@ -31,8 +30,6 @@ pub enum TypeSite {
     Ifaces,
     /// `type_impls` — the declared-conformance pairs' type half
     TypeImpls,
-    /// `async_rows` — the registry's keys and row ids
-    AsyncRows,
     /// `consts` — `ConstVal::TypeId`
     Consts,
     /// `funcs` — the functions' `params`/`ret`/`regs`
@@ -47,7 +44,6 @@ impl std::fmt::Display for TypeSite {
             TypeSite::Types => "types",
             TypeSite::Ifaces => "ifaces",
             TypeSite::TypeImpls => "type_impls",
-            TypeSite::AsyncRows => "async_rows",
             TypeSite::Consts => "consts",
             TypeSite::Funcs => "funcs",
             TypeSite::FuncsCode => "funcs.code",
@@ -77,7 +73,8 @@ impl TyKind {
                 f(*val);
             }
             TyKind::Opt { elem } => f(*elem),
-            TyKind::Struct { fields } | TyKind::AsyncFrame { fields, .. } => {
+            TyKind::Future { elem } => f(*elem),
+            TyKind::Struct { fields } => {
                 for field in fields {
                     f(field.ty);
                 }
@@ -250,6 +247,10 @@ impl Op {
             | Op::ArrGetF { .. }
             | Op::ArrSetF { .. }
             | Op::MakeClosure { .. }
+            | Op::MakeFuture { .. }
+            | Op::MakeFutureI { .. }
+            | Op::Await { .. }
+            | Op::HostFuture { .. }
             | Op::Panic { .. }
             | Op::Conv { .. }
             | Op::StrCodeAt { .. }
@@ -283,8 +284,6 @@ impl Program {
             type_impls,
             vtables: _,
             disposal_impls: _,
-            async_rows,
-            yield_slot: _,
             type_repr: _,
             ref_regs: _,
             data_ref_fields: _,
@@ -329,14 +328,6 @@ impl Program {
         ifaces_walk(ifaces, visit);
         for &(t, _) in type_impls {
             visit(TypeSite::TypeImpls, t);
-        }
-        for r in async_rows {
-            for &t in &r.key {
-                visit(TypeSite::AsyncRows, t);
-            }
-            visit(TypeSite::AsyncRows, r.frame_ty);
-            visit(TypeSite::AsyncRows, r.ckpt_ty);
-            visit(TypeSite::AsyncRows, r.fut_ty);
         }
         for c in consts {
             if let ConstVal::TypeId(t) = c {

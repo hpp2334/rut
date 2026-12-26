@@ -5,7 +5,8 @@ The standard library splits in two:
 - **`builtin`** — the language's one engine surface. A single package,
   embedded in the toolchain, mounted into every package compile, and
   mirrored to the store (`$RUT_HOME/builtin/`). Its source IS its
-  surface: the boot primitives, the four intrinsic structs, the
+  surface: the boot primitives, the three intrinsic structs, the
+  engine's `Future<T>`, the
   intrinsic functions, `NAN`, and the math constants. The compiler is their
   implementer; there is no second signature table and no second host
   package. A user manifest may not name or depend on `builtin` — the
@@ -28,7 +29,7 @@ store (`$RUT_HOME/builtin/`):
 
 | package | kind | carries |
 |---|---|---|
-| `builtin` | engine surface (rut source) | the primitives, the four intrinsic structs (`Future<T>`, `DisposalContext`, `StackTrace`, `Weak<T>`), the intrinsic functions, and the constants (`NAN` + the `math` family); auto-mounted into every package compile |
+| `builtin` | engine surface (rut source) | the primitives, the three intrinsic structs (`DisposalContext`, `StackTrace`, `Weak<T>`) beside the engine's `Future<T>`, the intrinsic functions, and the constants (`NAN` + the `math` family); auto-mounted into every package compile |
 
 The **name prelude is exactly the primitive items**: `intrinsic
 primitive str`, `intrinsic primitive bytes`, `intrinsic primitive
@@ -43,9 +44,9 @@ import-gated spellings: `panic`, the codec family
 `StackTrace::capture()` is the capture entry), and the constant `NAN`,
 plus every opt-in struct — the stack snapshot `StackTrace`, the
 disposal context `DisposalContext`, the weak reference `Weak<T>`, and
-the async struct `Future<T>`. The engine's weave itself
-never needs the import, only source that spells the names (a
-launcher's `f: Future<T>`, a `downcast<Future<..>>`).
+the engine's `Future<T>`. The engine mints futures itself — only
+source that spells the name needs the import (a launcher's
+`f: Future<T>`).
 The `[disposal]` marker needs
 NO import — the marker word is the designation, not a name. The
 ambient/gated split is documented in
@@ -131,9 +132,9 @@ interface machinery behind them:
 | contract | spelling | notes |
 |---|---|---|
 | `[disposal]` | `function <free>(self, cx: DisposalContext)` in the type's body | the cell-death contract: the engine calls it at refcount zero ([the Rc heap](rc-heap.md)); `DisposalContext` is **import-gated** — `import { DisposalContext } from "builtin"`. The one marker — every other bracket word refuses: "`[fragile]` is not a designated surface — the only marker is `[disposal]`" |
-| `Future<T>` | an `intrinsic struct` — the hidden slot holds the frame | every async producer's answer ([async and await](async.md)); **import-gated** — `import { Future } from "builtin"` (a launcher's `f: Future<T>`, `downcast<Future<..>>`). No public constructor or user-writable members — the engine mints the struct by its type name + slot 0 |
+| `Future<T>` | the engine's own type kind — one cell: a body and its arguments while cold, its settled answer, its listener list | every async producer's answer ([async and await](async.md)); **import-gated** — `import { Future } from "builtin"` (a launcher's `f: Future<T>`). No source field, no source constructor — the engine mints the cell |
 
-The ENGINE weaves without any of them — async frames and the fused
+The ENGINE runs without any of them — async tasks and the fused
 `for..of` loops never consult user scope: a module that
 imports nothing still iterates the built-in sequences, awaits, and launches.
 
@@ -173,7 +174,7 @@ own module tree, and the embedding Rust binds their bodies
 | `flow` | the push pipeline (`Flow<E>`, the wrappers — no container dep) |
 | `json` | `encode_json` / `decode_json` / `decode_json_bytes` + the serde interfaces and the wrapper families (the keyed table is the `map` primitive) |
 | `strbuild` | the builder — the five host rows beside the `StringBuilder` struct |
-| `futures` | the launcher host rows; `launch_future` / `sleep` |
+| `futures` | the typed surface over `builtin`'s capability-gated launcher intrinsics — `launch_future` / `sleep` (no host rows; the same page's async chapter spells the gate) |
 | `http` | the std HTTP lanes — the host rows in the pkg's own `net/` + `stream/` mods, the `HttpClient` face over them |
 | `sse` | the WHATWG `text/event-stream` surface — `EventSource` reconnects + `SseParser` |
 | `bench-cross` | the crossing-tax benchmark host rows |
@@ -473,13 +474,16 @@ For the common accumulator shape no builder is needed at all:
 
 ### `futures`, `http`, and `sse`
 
-- `futures` declares the engine rows beside its typed surface — the
-  `__launch`/`__abort`/`__sleep`/`__sleep_yield` host rows and the
-  face over them: `launch_future(f: Future<T>) -> LaunchedFutureHandle<T>`,
-  `LaunchedFutureHandle::abort() -> bool`, `sleep(ms: u32) -> Future<nil>`.
-  Each embedder offers `rut/futures` (a `rut_native::tree_pkg` walk) and
-  installs `rut_std::futures::pkg()` on the chain; a world that
-  offers neither has no launcher
+- `futures` is ordinary rut over `builtin`'s **capability-gated
+  launcher intrinsics** — the engine's own async vocabulary
+  (`launch`, `abort`, `sleep`, `race2`, `race_all`, `completer`,
+  `resolve`) behind the manifest gate `builtin: { launcher: true }`,
+  which `futures`' manifest alone declares (the one-launcher law). Its
+  surface is the typed face over them: `launch_future(f: Future<T>) ->
+  LaunchedFutureHandle<T>`, `LaunchedFutureHandle::abort() -> bool`,
+  `sleep(ms: u32) -> Future<nil>` — plus `select2` / `select_all` /
+  `completer`. The package carries no host rows of its own; a world
+  that does not offer it has no launcher
   ([launched futures](launched-futures.md), [host futures](host-futures.md)).
 - `http` declares the transport rows (three async, five sync
   readbacks) in its own module tree — `net/` carries the send + the
@@ -533,7 +537,7 @@ For the common accumulator shape no builder is needed at all:
   ahead. The drain is exempt by law — its answer IS the whole body,
   gating buys nothing.
 
-  **Cancel is the wire-abort.** Cancelling the frame parked on a row
+  **Cancel is the wire-abort.** Cancelling the task parked on a row
   future — a `select2`/`select_all` loser, or
   `LaunchedFutureHandle::abort()`
   ([launched futures](launched-futures.md)) — marks the response's
@@ -547,13 +551,16 @@ For the common accumulator shape no builder is needed at all:
   - a cancel before the headers (`send` still waiting) is
     best-effort: the worker runs to its blocking completion and the
     late response is simply never taken;
-  - only the frame parked directly on the row future carries the
-    abort — a user wrapper cancelled above its `await` clears only
-    its own pending edge; the row frame (the wire) runs on
-    ([the host futures bridge](host-futures.md));
+  - only the task parked directly on the row future carries the
+    abort — a user wrapper cancelled above its `await` is unwound
+    (only its own task) and its host child runs to completion: the
+    wire-abort NEVER fires for it. The abort reaches the wire only
+    when the HOST future itself is cancelled — a
+    `select2`/`select_all` loser, or `abort()` over the launched row
+    future ([the host futures bridge](host-futures.md));
   - an abandoned stream — minted, never drained, never cancelled —
     parks its pump at the budget plateau: the connection and the
-    ~1 MiB queue stay until the read frame is cancelled or the
+    ~1 MiB queue stay until the reading task is cancelled or the
     session ends. Bounded, but not free: cancel what you stop
     reading.
 - `sse` is pure rut over the bytes pair — no host rows of its own —
@@ -590,7 +597,8 @@ For the common accumulator shape no builder is needed at all:
   200 ENDS the source (a 204 is the server's stop), one that fails at
   transport waits and retries; the re-sends carry `Last-Event-ID`
   from the carried buffer (no header when nil); `close()` is
-  best-effort — a parked `next()` applies it at its next checkpoint.
+  best-effort — a parked `next()` applies it when its task
+  resumes at the park.
   `last_event_id()`/`retry_hint()` are observability readbacks of the
   spec's buffer and reconnection time. For non-http byte sources,
   `SseParser` is the sync engine — `feed(chunk)` / `next()` — the
@@ -603,16 +611,18 @@ For the common accumulator shape no builder is needed at all:
   against user packages. Float math needs no offer at all: the members
   live on the float primitives and the engine executes them
   ([the float math surface](#the-float-math-surface)). `futures` is an
-  ordinary tree package: the host offers it
-  (`rut_native::tree_pkg(..)`) when the program's surface names it,
-  and binds the bodies (`rut_std::futures::pkg()`) on the chain
+  ordinary tree package, pure rut over `builtin`'s capability-gated
+  launcher intrinsics: the host offers it
+  (`rut_native::tree_pkg(..)`) when the program's surface names it —
+  it binds no host rows of its own
   ([embedding](embedding.md)).
   The `rut` CLI offers the tree packages a loose file names by `use`
   ([the rut CLI](cli.md)).
 - The packages over host rows (`ink`, `strbuild`,
-  `futures`, `http`) carry their rows in their own module trees — the
+  `http`) carry their rows in their own module trees — the
   embedder pairs the mount with the bodies
-  (`rut_std::ink::pkg()` et al), exactly ink + `ink::pkg`.
+  (`rut_std::ink::pkg()` et al), exactly ink + `ink::pkg`
+  (`futures` is pure rut — no bodies to bind).
   `json`, `flow`, and `sse` pull their
   own wrapper-deps the same way (`sse` is pure rut — `http` +
   `futures` are its deps); there is no special compilation lane —

@@ -16,7 +16,6 @@ use rut_ir::{sym, IdentId, Interner};
 use crate::filed::{InFile, InPkg};
 use crate::identity::Spec;
 use crate::module_tree::ModuleId;
-use crate::pkg::body::asyncfn::AsyncMint;
 use crate::pkg::build::Build;
 use crate::session::files::ModuleFileSpan;
 
@@ -48,9 +47,8 @@ pub(crate) use types::{float_suffix_ty, int_suffix_ty, numeric_prim};
 /// [`IFACE_DECL_BASE`] keys a LOCAL GENERIC trait's declaration
 /// descriptor (the placeholder instantiation — the scope's own
 /// `u32::MAX` sentinel for "no single id", carried here as the cache
-/// key); [`FUTURE_BASE`] keys the engine's `Future<T>` family.
+/// key).
 pub(crate) const IFACE_DECL_BASE: u32 = u32::MAX;
-pub(crate) const FUTURE_BASE: u32 = u32::MAX - 1;
 
 pub(crate) struct Types {
     /// the type table: rows, identity, layout — the program's ONE
@@ -78,18 +76,9 @@ pub(crate) struct Types {
     /// `Some(dispose func id)` when the type carries a `[disposal]`
     /// member (the release path's table)
     disposal: Vec<Option<u32>>,
-    /// per-type Future::yield slots: `yield_slot[t.as_bits()]` —
-    /// `Some(slot)` for a drivable frame type (drive's table)
-    yield_slot: Vec<Option<u32>>,
     /// the generic-body check's scratch substitution rows: the check's
     /// own writes, dying with its mark/rollback (G7 — its one writer)
     foreign_type_impls: std::collections::HashMap<TypeId, Vec<u32>>,
-    /// The async weave's mint registry — the first stage capsule (the
-    /// stage-capsule law): the minted machinery's ONE home, its fields
-    /// private to [`AsyncMint`](crate::pkg::body::asyncfn::AsyncMint); the
-    /// module answers outside questions through its three doors
-    /// (`drain`, `vtable_fills`, `frame_of_fut`).
-    mint: AsyncMint,
     /// intrinsic types bound from imported modules' exports (the v36
     /// linkage flag): the literal ban and the hidden-slot law read this
     /// set (a local intrinsic decl is answered by [`DataDecl::linkage`]).
@@ -106,16 +95,6 @@ pub(crate) struct Types {
     /// declaration first spells it, and every later ask of the same
     /// declaration reads it. Two generics' `A` are two types.
     param_rows: std::collections::HashMap<(InPkg<AnyHandle>, IdentId), TypeId>,
-    /// the async handle's closed vocabulary: the prelude's `Future<T>`
-    /// struct
-    /// instantiation → its element (the `h` box erases the frame, so the
-    /// element has no structural home in the struct row).
-    future_elems: std::collections::HashMap<TypeId, TypeId>,
-    /// the await shell: a canonical five-field frame view keyed by the
-    /// answer element. `await` unwraps the struct's `h` box and types the
-    /// result with this row (the engine frame's fixed prefix; the
-    /// engine's field indexing needs the static shape).
-    future_frames: std::collections::HashMap<TypeId, TypeId>,
     /// The one-resolution law's memo: a signature annotation resolves
     /// once per fn (per context — node × substitution × `Self` ×
     /// module) and every consumer reads the remembered answer — the
@@ -176,13 +155,10 @@ pub(crate) struct TypesMark {
     iface_inst: std::collections::HashMap<(u32, Vec<TypeId>), u32>,
     type_impls: Vec<(TypeId, u32)>,
     foreign_type_impls: std::collections::HashMap<TypeId, Vec<u32>>,
-    mint: AsyncMint,
     intrinsic_types: std::collections::HashSet<TypeId>,
     inst_data: std::collections::HashMap<TypeId, (IdentId, Vec<TypeId>)>,
     type_inst: std::collections::HashMap<(InPkg<AnyHandle>, Vec<TypeId>), TypeId>,
     param_rows: std::collections::HashMap<(InPkg<AnyHandle>, IdentId), TypeId>,
-    future_elems: std::collections::HashMap<TypeId, TypeId>,
-    future_frames: std::collections::HashMap<TypeId, TypeId>,
     sig_memo: std::collections::HashMap<SigKey, TypeId>,
     map_key_instantiation: Option<ModuleFileSpan>,
     /// the row count at the mark — `truncate_types`' target (the three
@@ -208,7 +184,6 @@ pub(crate) type ProgramTables = (
     Vec<(TypeId, u32)>,
     Vec<Vec<Option<u32>>>,
     Vec<Option<u32>>,
-    Vec<Option<u32>>,
 );
 
 impl Types {
@@ -226,15 +201,11 @@ impl Types {
             type_impls: Vec::new(),
             vtables: Vec::new(),
             disposal: Vec::new(),
-            yield_slot: Vec::new(),
             foreign_type_impls: std::collections::HashMap::new(),
-            mint: AsyncMint::new(),
             intrinsic_types: std::collections::HashSet::new(),
             inst_data: std::collections::HashMap::new(),
             type_inst: std::collections::HashMap::new(),
             param_rows: std::collections::HashMap::new(),
-            future_elems: std::collections::HashMap::new(),
-            future_frames: std::collections::HashMap::new(),
             sig_memo: std::collections::HashMap::new(),
             map_key_instantiation: None,
         }
@@ -248,13 +219,10 @@ impl Types {
             iface_inst: self.iface_inst.clone(),
             type_impls: self.type_impls.clone(),
             foreign_type_impls: self.foreign_type_impls.clone(),
-            mint: self.mint.clone(),
             intrinsic_types: self.intrinsic_types.clone(),
             inst_data: self.inst_data.clone(),
             type_inst: self.type_inst.clone(),
             param_rows: self.param_rows.clone(),
-            future_elems: self.future_elems.clone(),
-            future_frames: self.future_frames.clone(),
             sig_memo: self.sig_memo.clone(),
             map_key_instantiation: self.map_key_instantiation,
             rows_len: self.types.len(),
@@ -271,13 +239,10 @@ impl Types {
         self.iface_inst = mark.iface_inst;
         self.type_impls = mark.type_impls;
         self.foreign_type_impls = mark.foreign_type_impls;
-        self.mint = mark.mint;
         self.intrinsic_types = mark.intrinsic_types;
         self.inst_data = mark.inst_data;
         self.type_inst = mark.type_inst;
         self.param_rows = mark.param_rows;
-        self.future_elems = mark.future_elems;
-        self.future_frames = mark.future_frames;
         self.sig_memo = mark.sig_memo;
         self.map_key_instantiation = mark.map_key_instantiation;
         self.truncate_types(mark.rows_len);
@@ -289,7 +254,6 @@ impl Types {
         self.types.rows.truncate(len as usize);
         self.vtables.truncate(len as usize);
         self.disposal.truncate(len as usize);
-        self.yield_slot.truncate(len as usize);
     }
 
     // ---- the package's read doors ----
@@ -428,32 +392,6 @@ impl Types {
         self.intrinsic_types.contains(&t)
     }
 
-    /// the await shell's row for `elem`, if minted
-    pub(crate) fn future_frame(&self, elem: TypeId) -> Option<TypeId> {
-        self.future_frames.get(&elem).copied()
-    }
-
-    /// Record the await shell's row for `elem`.
-    pub(crate) fn record_future_frame(&mut self, elem: TypeId, ty: TypeId) {
-        self.future_frames.insert(elem, ty);
-    }
-
-    /// Record the `Future<E>` handle's element (the closed vocabulary).
-    pub(crate) fn record_future_elem(&mut self, ty: TypeId, elem: TypeId) {
-        self.future_elems.insert(ty, elem);
-    }
-
-    /// the async weave's mint registry, read (the drain's fill pass)
-    pub(crate) fn mint_registry(&self) -> &AsyncMint {
-        &self.mint
-    }
-
-    /// the mint registry, mutable — the weave's own writes (the
-    /// capsule's constructor laid it; only its lanes reach in)
-    pub(crate) fn mint_mut(&mut self) -> &mut AsyncMint {
-        &mut self.mint
-    }
-
     /// the declared (type, interface) pairs, read — the vtable fill's
     /// one table
     pub(crate) fn type_impls(&self) -> &[(TypeId, u32)] {
@@ -496,12 +434,6 @@ impl Types {
         self.inst_data.contains_key(&t)
     }
 
-    /// the `Future` element map, read — the async lanes' closed
-    /// vocabulary
-    pub(crate) fn future_elems(&self) -> &std::collections::HashMap<TypeId, TypeId> {
-        &self.future_elems
-    }
-
     /// a type's row, mutated — the two layout mints that fill a
     /// reserved row in place (`instantiate`'s field pass, the frame
     /// mints' shells)
@@ -521,8 +453,8 @@ impl Types {
         ty
     }
 
-    /// Create the row unconditionally — the per-site rows (frames,
-    /// checkpoint enums, capture cells) keep `push` (Law 6: what stays
+    /// Create the row unconditionally — the per-site rows (capture
+    /// cells) keep `push` (Law 6: what stays
     /// outside the composing door). The three dispatch rows follow the
     /// rows.
     pub(crate) fn push_row(&mut self, row: RutType) -> TypeId {
@@ -540,9 +472,6 @@ impl Types {
         }
         while self.disposal.len() <= i {
             self.disposal.push(None);
-        }
-        while self.yield_slot.len() <= i {
-            self.yield_slot.push(None);
         }
     }
 
@@ -592,12 +521,6 @@ impl Types {
         self.type_impls.dedup();
     }
 
-    /// Lay the mint registry's drained yield-slot table (the walk's
-    /// finish; the drain answers the whole row-keyed table).
-    pub(crate) fn set_yield_slots(&mut self, rows: Vec<Option<u32>>) {
-        self.yield_slot = rows;
-    }
-
     /// The program's tables, moved out — the walk's finish consumes
     /// them onto the `Program` (L1: the tables are the walk's, moved at
     /// the end).
@@ -608,7 +531,6 @@ impl Types {
             self.type_impls,
             self.vtables,
             self.disposal,
-            self.yield_slot,
         )
     }
 }

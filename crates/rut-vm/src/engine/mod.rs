@@ -10,13 +10,14 @@
 //! `mod.rs` is a surface: module declarations, the runtime `Limits` the
 //! machine boots with, and the re-exports.
 
-use std::time::Duration;
-
 use rut_ir::ops::*;
 use rut_ir::program::Program;
 use rut_ir::types::{PrimTy, TyKind, TypeId};
 
-use crate::heap::{cell_of, CellData, CellVal, Heap, OpaqueRef, Slot, Trap, TrapKind};
+use crate::heap::{
+    cell_of, CellData, CellVal, Driver, FutureState, Heap, OpaqueRef, Settled, Slot, Source, Trap,
+    TrapKind,
+};
 
 mod boot;
 mod budget;
@@ -26,22 +27,25 @@ mod consts;
 pub(crate) mod disposal;
 mod drive;
 pub(crate) mod frame;
+mod future;
 pub(crate) mod host_abi;
 pub(crate) mod native;
+mod race;
 mod records;
 mod scalar;
+mod task;
 mod threaded;
 pub(crate) mod trace;
 pub(crate) mod util;
 mod vm;
 mod wake;
 
-pub use drive::{Drive, Idle, Wait};
+pub use drive::{Idle, Wait};
 pub use vm::Vm;
 pub use wake::{HostWakes, HostWakesHandle};
 
 pub(crate) use boot::BootParts;
-pub use call::RootRet;
+pub use call::{RootRet, Step};
 pub(crate) use host_abi::{Ctx, HostCode, HostSlot};
 
 // the ONE payload reader for a present `?T` slot (L4b) — the host ring

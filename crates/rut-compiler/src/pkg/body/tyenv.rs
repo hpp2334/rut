@@ -10,16 +10,32 @@ use super::*;
 /// A lambda's resolved signature: `(generic params, ret, named params)`.
 pub(crate) type LambdaSig = (Vec<TypeId>, TypeId, Vec<(rut_ir::Name, TypeId)>);
 
+/// An `async { }` block's plan: the answer type `T` (the future's
+/// `Future<T>`) and the infer-pass flag (pass 1 records the returns'
+/// found types; pass 2 checks against the unified answer).
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct AsyncBlockSig {
+    pub(crate) ret: TypeId,
+    pub(crate) infer: bool,
+}
+
 /// The env a site swapped with [`TyEnv::see_as`], handed back to
 /// [`TyEnv::unsee`]: the substitution and the `Self` type it replaced.
 pub(crate) type Saved = (Vec<(rut_ir::Name, TypeId)>, Option<TypeId>);
 
 /// The constructor's input: the decl whose body this is. Open record.
+/// `is_async` is the parked-stack law's legality key (`await` is legal
+/// only inside an async fn/method body and an `async { }` block's
+/// body); `block_infer` marks the async block's FIRST pass — the
+/// returns' found types are recorded, never checked (the call site
+/// unifies them and re-compiles).
 pub(crate) struct TyEnvIn {
     pub(crate) subst: Vec<(rut_ir::Name, TypeId)>,
     pub(crate) self_ty: Option<TypeId>,
     pub(crate) current_struct: Option<IdentId>,
     pub(crate) bounds: Vec<(rut_ir::Name, InFile<TyRef>)>,
+    pub(crate) is_async: bool,
+    pub(crate) block_infer: bool,
 }
 
 pub(crate) struct TyEnv {
@@ -27,6 +43,17 @@ pub(crate) struct TyEnv {
     self_ty: Option<TypeId>,
     subst: Vec<(rut_ir::Name, TypeId)>,
     current_struct: Option<IdentId>,
+    /// the body is an async fn/method's or an async block's — `await`
+    /// is legal inside it
+    is_async: bool,
+    /// the async block's first (infer) pass: `return`s record their
+    /// found types, the tail records its own — the call site unifies
+    /// and re-compiles
+    block_infer: bool,
+    /// the infer pass's harvest: each `return`'s found type (and the
+    /// tail's), in order. Drained once, at the body's end, onto the
+    /// build's block tables.
+    block_founds: Vec<TypeId>,
     /// Type-union bounds in scope for THIS instantiation (native-fastpath
     /// phase 1): fn/method bounds plus — for methods of a
     /// generic struct — the struct's own `requires`, filtered to
@@ -61,6 +88,9 @@ impl TyEnv {
             self_ty: frame.self_ty,
             subst: frame.subst,
             current_struct: frame.current_struct,
+            is_async: frame.is_async,
+            block_infer: frame.block_infer,
+            block_founds: Vec::new(),
             union_bounds: HashMap::new(),
             iface_bounds: HashMap::new(),
             union_syms: HashMap::new(),
@@ -116,6 +146,28 @@ impl TyEnv {
 
     pub(crate) fn current_struct(&self) -> Option<IdentId> {
         self.current_struct
+    }
+
+    /// Is this body an async one (`await` is legal inside it)?
+    pub(crate) fn in_async_body(&self) -> bool {
+        self.is_async
+    }
+
+    /// Is this body an async block's FIRST (infer) pass — its returns
+    /// record their found types instead of checking?
+    pub(crate) fn block_infer(&self) -> bool {
+        self.block_infer
+    }
+
+    /// Record the infer pass's harvest: one `return`'s (or the tail's)
+    /// found type, in order.
+    pub(crate) fn note_block_founded(&mut self, t: TypeId) {
+        self.block_founds.push(t);
+    }
+
+    /// Take the harvest — drained once, at the body's end.
+    pub(crate) fn take_block_founds(&mut self) -> Vec<TypeId> {
+        std::mem::take(&mut self.block_founds)
     }
 
     /// The union-spelled bound arming a generic param of this frame —
@@ -251,6 +303,9 @@ impl TyEnv {
             self_ty: self.self_ty,
             subst: std::mem::replace(&mut self.subst, subst),
             current_struct: self.current_struct,
+            is_async: self.is_async,
+            block_infer: self.block_infer,
+            block_founds: std::mem::take(&mut self.block_founds),
             union_bounds: std::mem::take(&mut self.union_bounds),
             iface_bounds: self.iface_bounds.clone(),
             union_syms: std::mem::take(&mut self.union_syms),

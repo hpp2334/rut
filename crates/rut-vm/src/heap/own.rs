@@ -8,12 +8,14 @@ impl Heap {
     /// primitive fields copied, handle fields shared.
     pub fn own(&self, s: Slot, ty: TypeId, table: &TypeTable) -> Result<Slot, Trap> {
         match table.kind(ty).clone() {
-            // handles: the slot IS the value (the async future's frame
-            // record is shared, never copied — one future, one state)
+            // handles: the slot IS the value (a future cell is shared,
+            // never copied — one future, one state, one driver,
+            // waiters share it)
             TyKind::Prim(_)
             | TyKind::Nil
             | TyKind::Fn { .. }
             | TyKind::Opt { .. }
+            | TyKind::Future { .. }
             | TyKind::Param { .. } => Ok(s),
             // the poison type (unreachable at runtime — nothing mints
             // `Err` yet, no value of it can exist): no cell semantics to
@@ -57,7 +59,7 @@ impl Heap {
                 let len = items.borrow().len() as u32;
                 self.alloc_arr_slice(s, 0, len)
             }
-            TyKind::Struct { fields } | TyKind::AsyncFrame { fields, .. } => {
+            TyKind::Struct { fields } => {
                 let cell = cell_of(s);
                 let CellData::Record { fields: src } = &cell.data else {
                     unreachable!("own: the register holds a record (compiler-guaranteed)")

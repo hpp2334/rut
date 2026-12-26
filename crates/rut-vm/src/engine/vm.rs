@@ -197,17 +197,6 @@ impl Vm {
         cell_of(s).ty
     }
 
-    /// A sequence cell's elements, copied. Panics on a nil slot, a store
-    /// box, or a non-sequence cell — the door answers for a sequence
-    /// cell; the callers hold the cohort's own type.
-    pub fn seq_items_copy(&self, s: Slot) -> Vec<Slot> {
-        assert!(
-            !unsafe { s.r.is_null() } && crate::heap::store::store_entry(s).is_none(),
-            "seq_items_copy on a nil slot or a store box"
-        );
-        cell_of(s).seq_items_copy()
-    }
-
     /// Mint an `opaque` box owning a rut `str` — `opaque(str)` for
     /// hosts that hand rut a handle over host-built text (the logger's
     /// named logger). The handle owns one reference.

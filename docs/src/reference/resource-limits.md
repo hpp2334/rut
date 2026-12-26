@@ -64,9 +64,9 @@ match vm.call::<_, ()>("main", ()) {
 }
 ```
 
-The async layer's resume granularity is the **checkpoint**, not the op:
-a drive that runs out of fuel parks the future's frame, and a re-drive
-re-enters at the frame's checkpoint state
+The async layer's resume granularity is the **task park**, not the op:
+a task step that runs out of fuel parks the task — its stack stays
+stopped at the pc — and `resume()` continues it in place
 ([async and await](async.md)).
 
 ## Hang detection

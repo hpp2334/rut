@@ -26,6 +26,23 @@ pub struct RootRet {
     pub ty: TypeId,
 }
 
+/// The outcome of one task step (the parked-stack law's step): the
+/// machine's run loop answers one of these per drive. `Machine::Out`
+/// for [`Vm`] — a root run cannot park or cancel in this phase, so the
+/// root doors map [`Step::Ret`] and treat the other arms as
+/// unreachable.
+pub enum Step {
+    /// the active frame stack ran to a root `Ret` — the answer is the
+    /// root's.
+    Ret(RootRet),
+    /// the running task parked on a future (`Op::Await`): its stack is
+    /// stowed, its park is [`Park::Waiting`].
+    Parked,
+    /// the running task was cancelled at its own await: the op tore the
+    /// task down and cleared `active`.
+    Cancelled,
+}
+
 impl Vm {
     /// Call an offered function with prepared argument slots — the raw
     /// host lane ([`Vm::call`] is the typed twin; the caller owns the
@@ -85,13 +102,39 @@ impl Vm {
 
     /// Resume after a budget trap (the parked frame stack IS the loop
     /// state). The answer is the root slot plus its declared type; the
-    /// pending reference transfers to the caller (see [`RootRet`]).
+    /// pending reference transfers to the caller (see [`RootRet`]). A
+    /// fuel-parked TASK resumes instead: its stack is already the
+    /// active one, the step continues in place, and the door answers
+    /// the unit root.
     pub(crate) fn resume_slot(&mut self) -> Result<RootRet, Trap> {
+        if let Some(id) = self.sched().fuel_parked {
+            // the fuel-parked task's stack IS the active stack (the fuel
+            // park kept it in) — the step continues at its pc; the
+            // parked-stack charge refunds first (the task runs again)
+            self.task_refund(id);
+            let out = self.run_loop();
+            return match self.end_step(id, out) {
+                Ok(()) => Ok(RootRet {
+                    slot: Slot::int(0),
+                    ty: rut_ir::types::TY_NIL,
+                }),
+                Err(t) => Err(t),
+            };
+        }
+        // the re-entrancy guard: a task step in progress refuses the
+        // loop's doors (a host body may not drive the loop)
+        if self.sched().active.is_some() && !self.is_parked() {
+            return Err(Trap::new(
+                TrapKind::Invalid,
+                "the driving loop is already running — a host body may not re-enter it",
+            ));
+        }
         if !self.is_parked() {
             return Err(Trap::new(TrapKind::Invalid, "nothing to resume"));
         }
         match self.run_loop() {
-            Ok(v) => self.drain_disposal(v),
+            Ok(Step::Ret(v)) => self.drain_disposal(v),
+            Ok(_) => unreachable!("a root run cannot park or cancel (Phase 1)"),
             Err(t) => {
                 if t.kind != TrapKind::OutOfFuel {
                     self.unwind_to(0);

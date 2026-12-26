@@ -9,7 +9,7 @@ impl Vm {
         op: &Op,
         regs: *mut Slot,
         pc: u32,
-    ) -> Result<Flow<RootRet>, Trap> {
+    ) -> Result<Flow<Step>, Trap> {
         let Op::ArrGet {
             dst,
             arr,
@@ -58,7 +58,7 @@ impl Vm {
         op: &Op,
         regs: *mut Slot,
         pc: u32,
-    ) -> Result<Flow<RootRet>, Trap> {
+    ) -> Result<Flow<Step>, Trap> {
         let Op::ArrSet {
             arr,
             idx,
@@ -98,7 +98,7 @@ impl Vm {
         op: &Op,
         regs: *mut Slot,
         pc: u32,
-    ) -> Result<Flow<RootRet>, Trap> {
+    ) -> Result<Flow<Step>, Trap> {
         let Op::ArrGetF {
             dst,
             obj,
@@ -151,7 +151,7 @@ impl Vm {
         op: &Op,
         regs: *mut Slot,
         pc: u32,
-    ) -> Result<Flow<RootRet>, Trap> {
+    ) -> Result<Flow<Step>, Trap> {
         let Op::ArrSetF {
             obj,
             field,
@@ -195,7 +195,7 @@ impl Vm {
         op: &Op,
         regs: *mut Slot,
         pc: u32,
-    ) -> Result<Flow<RootRet>, Trap> {
+    ) -> Result<Flow<Step>, Trap> {
         let Op::ArrNew { dst, ty, len } = op else {
             unreachable_op!("op_arrnew: unexpected op")
         };
@@ -219,7 +219,7 @@ impl Vm {
         op: &Op,
         regs: *mut Slot,
         pc: u32,
-    ) -> Result<Flow<RootRet>, Trap> {
+    ) -> Result<Flow<Step>, Trap> {
         let Op::ArrLit {
             dst,
             ty,
@@ -269,7 +269,7 @@ impl Vm {
         op: &Op,
         regs: *mut Slot,
         pc: u32,
-    ) -> Result<Flow<RootRet>, Trap> {
+    ) -> Result<Flow<Step>, Trap> {
         let Op::ArrayCmp { eq, dst, a, b } = op else {
             unreachable_op!("op_arraycmp: unexpected op")
         };

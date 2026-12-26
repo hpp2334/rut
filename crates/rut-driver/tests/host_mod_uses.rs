@@ -321,7 +321,7 @@ fn a_qualified_host_call_runs_the_registered_body() {
 fn an_async_mod_row_binds_through_the_qualified_spelling() {
     // `host async fn` under a mod: the row family registers on the
     // path-qualified name and the qualified use binds the leaf (the
-    // call weaves into the host future at the async call site)
+    // call site mints the host future at the async call site)
     let host = {
         let root = "export * as net from \"./net\";\nexport { probe } from \"./net\";\n";
         let mut children = BTreeMap::new();

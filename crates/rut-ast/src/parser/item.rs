@@ -1977,11 +1977,11 @@ impl SurfaceFrame {
                     return Step::Pop(Done::Failed);
                 };
                 self.name = name;
+                // a generic `intrinsic function` parses: the launcher
+                // rows are generic intrinsics (`completer<T>`) — the
+                // collector gates the linkage to the engine package,
+                // and the lowering table intercepts every call
                 if matches!(p.tok(), Tok::Lt) {
-                    p.err(
-                        p.span(),
-                        "intrinsic function signatures are concrete — generic parameters cannot cross the engine boundary",
-                    );
                     let (gens, pending) = generic_params(p, false, "intrinsic function");
                     self.generics = gens;
                     debug_assert!(pending.is_none(), "rejected bounds never suspend");

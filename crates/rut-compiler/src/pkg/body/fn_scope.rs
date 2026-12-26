@@ -1,9 +1,9 @@
 //! The binding table: the scope stack of locals a body binds — one
 //! sealed file (BC2). `FnScope` — the body's OWN level (level 0 of the
 //! scope chain; the package's outer levels live in `PkgScope`). Every direct binding enters through one of the
-//! three bind doors (`bind`, `bind_cell`, `bind_on_frame`); a block's
+//! two bind doors (`bind`, `bind_cell`); a block's
 //! scope is `mark`/`unwind`; the compiler's binding recipes
-//! (`bind_local`, the capture law's read/write/mirror paths) live
+//! (`bind_local`, the capture law's read/write paths) live
 //! beside their table.
 
 use super::*;
@@ -32,11 +32,6 @@ pub(crate) struct Local {
     /// (a widening let, a copied binding, a specialized parameter)
     /// populate it — conservative by construction.
     origins: Vec<TypeId>,
-    /// the async frame-cell field backing this binding —
-    /// `NO_FIELD` outside an async body. The hidden frame edge stays
-    /// `NO_FIELD` even inside one: the driving loop supplies the frame
-    /// per drive, so the argv is always fresher than any mirror.
-    field: u32,
 }
 
 impl Local {
@@ -58,13 +53,7 @@ impl Local {
     pub(crate) fn origins(&self) -> &[TypeId] {
         &self.origins
     }
-    pub(crate) fn field(&self) -> u32 {
-        self.field
-    }
 }
-
-/// `Local.field` outside an async body.
-const NO_FIELD: u32 = u32::MAX;
 
 /// The binding table: the scope stack of locals. `locals` is this
 /// file's (BC2); questions and writes go through the doors. The
@@ -167,7 +156,6 @@ impl FnScope {
             ty,
             is_const,
             origins,
-            field: NO_FIELD,
             cell: None,
         });
     }
@@ -189,56 +177,15 @@ impl FnScope {
             ty,
             is_const,
             origins,
-            field: NO_FIELD,
             cell: Some(cell),
         });
-    }
-
-    /// Bind with the async frame field that backs this binding (the
-    /// weave's producer params).
-    pub(crate) fn bind_on_frame(
-        &mut self,
-        name: rut_ir::Name,
-        reg: u16,
-        ty: TypeId,
-        is_const: bool,
-        origins: Vec<TypeId>,
-        field: u32,
-    ) {
-        self.locals.push(Local {
-            name,
-            reg,
-            ty,
-            is_const,
-            origins,
-            field,
-            cell: None,
-        });
-    }
-
-    /// The frame-backed bindings, in binding order: `(reg, field, ty)`.
-    pub(crate) fn frame_backed(&self) -> impl Iterator<Item = (u16, u32, TypeId)> + '_ {
-        self.locals
-            .iter()
-            .filter(|l| l.field() != NO_FIELD)
-            .map(|l| (l.reg(), l.field(), l.ty()))
-    }
-
-    /// The frame-backed bindings' `(field, ty)` pairs, in binding order.
-    pub(crate) fn frame_fields(&self) -> impl Iterator<Item = (u32, TypeId)> + '_ {
-        self.locals
-            .iter()
-            .filter(|l| l.field() != NO_FIELD)
-            .map(|l| (l.field(), l.ty()))
     }
 }
 
 impl<'a, 'b, 'r> FnCompiler<'a, 'b, 'r> {
-    /// Bind a local, mirroring it into the async frame cell when the
-    /// async weave is active: the binding takes the next
-    /// frame field and a `SetF` lands the value. Every body binding
-    /// goes through here — cell-backed uniformly, no liveness analysis
-    /// decides which locals survive a park.
+    /// Bind a local. Every body binding goes through here — the
+    /// register IS the storage (the parked-stack law: a park suspends
+    /// the stack, no local copies anywhere).
     ///
     /// The capture law's promotion runs here too: a binding that is
     /// (a) referenced inside a nested closure site and (b) reassigned
@@ -280,46 +227,15 @@ impl<'a, 'b, 'r> FnCompiler<'a, 'b, 'r> {
             }
             cell = Some(cty);
             let crec2 = crec;
-            let mut field = NO_FIELD;
-            if self.weave.is_woven() {
-                let frame_reg = self.weave.frame_reg();
-                field = self.weave.alloc_field(self.types, name.clone(), cty);
-                let repr = self.types.table().repr_of(cty);
-                self.emit(
-                    Op::SetF {
-                        obj: frame_reg,
-                        field,
-                        val: crec2,
-                        repr,
-                    },
-                    sp_lo,
-                );
-            }
             self.fn_scope.locals.push(Local {
                 name,
                 reg: crec2,
                 ty,
                 is_const,
                 origins,
-                field,
                 cell,
             });
             return;
-        }
-        let mut field = NO_FIELD;
-        if self.weave.is_woven() {
-            let frame_reg = self.weave.frame_reg();
-            field = self.weave.alloc_field(self.types, name.clone(), ty);
-            let repr = self.types.table().repr_of(ty);
-            self.emit(
-                Op::SetF {
-                    obj: frame_reg,
-                    field,
-                    val: reg,
-                    repr,
-                },
-                sp_lo,
-            );
         }
         self.fn_scope.locals.push(Local {
             name,
@@ -327,7 +243,6 @@ impl<'a, 'b, 'r> FnCompiler<'a, 'b, 'r> {
             ty,
             is_const,
             origins,
-            field,
             cell,
         });
     }
@@ -335,9 +250,8 @@ impl<'a, 'b, 'r> FnCompiler<'a, 'b, 'r> {
     /// The capture law's promotion for a param local already bound
     /// directly (params bypass `bind_local`'s uniform path): when the
     /// pre-pass demands it, mint the hidden one-field cell, move the
-    /// incoming value in, and re-bind the register to the cell. Async
-    /// fn params keep the frame-field law (their frame IS the storage;
-    /// a reassigned-and-captured async param is not promoted in v1).
+    /// incoming value in, and re-bind the register to the cell —
+    /// every body, async or not, keeps its locals in registers.
     pub(crate) fn promote_param(&mut self, idx: usize, sp_lo: ModuleFileSpan) {
         let (name, ty) = {
             let l = &self.fn_scope.locals[idx];
@@ -394,8 +308,6 @@ impl<'a, 'b, 'r> FnCompiler<'a, 'b, 'r> {
     /// The capture law's write path — every whole-value store to a
     /// local goes through here. A promoted binding stores into its
     /// cell (`SetF`); an ordinary binding moves into its register.
-    /// Callers still run `mirror_local` after (a promoted binding's
-    /// cell handle never changes, so the mirror is a harmless re-write).
     pub(crate) fn write_local(&mut self, name: IdentId, val: u16, sp_lo: ModuleFileSpan) {
         let Some(l) = self
             .fn_scope
@@ -420,32 +332,5 @@ impl<'a, 'b, 'r> FnCompiler<'a, 'b, 'r> {
         } else {
             self.mov_slot(l.reg, val, l.ty, sp_lo);
         }
-    }
-
-    /// The park-spill law, the other half of cell-backing: after a
-    /// write to an async local lands in its register, mirror it into
-    /// the frame field (assignments; bindings go through `bind_local`).
-    pub(crate) fn mirror_local(&mut self, name: IdentId, sp_lo: ModuleFileSpan) {
-        let (reg, field, ty) = match self
-            .fn_scope
-            .locals
-            .iter()
-            .rev()
-            .find(|l| l.name.id == name)
-        {
-            Some(l) if l.field != NO_FIELD => (l.reg, l.field, l.ty),
-            _ => return,
-        };
-        let repr = self.types.table().repr_of(ty);
-        let frame_reg = self.weave.frame_reg();
-        self.emit(
-            Op::SetF {
-                obj: frame_reg,
-                field,
-                val: reg,
-                repr,
-            },
-            sp_lo,
-        );
     }
 }

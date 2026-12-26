@@ -9,6 +9,7 @@
 //! `OpaqueRef` is the host-facing handle: it owns one arena
 //! reference and holds the shared arena, so it can outlive the `Vm`.
 
+use super::future::{Listener, Source};
 use super::store::{self, OpaqueEntry, Store};
 use super::{blocks::Blocks, CellData, CellVal, Heap, HeapAcct, Slot, WeakBox};
 use rut_ir::program::FuncCode;
@@ -34,6 +35,10 @@ pub(crate) struct ReleasePlan {
     record_refs: Vec<Vec<u16>>,
     /// per func: are its captured slots cell handles
     closure_capture_ref: Vec<Vec<bool>>,
+    /// per type row: does a `Future` cell of the type answer a
+    /// reference-charged `answer` — flat like `is_ref`:
+    /// `future_answer_ref[ty.as_bits()]`
+    future_answer_ref: Vec<bool>,
 }
 
 impl ReleasePlan {
@@ -50,9 +55,8 @@ impl ReleasePlan {
             .iter()
             .enumerate()
             .map(|(i, _)| match types.kind(TypeId::from_bits(i as u32)) {
-                // record cells: frames hold refs too (state singleton,
-                // awaiter, pending, answer, children) — a missed walk leaks
-                TyKind::Struct { fields } | TyKind::AsyncFrame { fields, .. } => fields
+                // record cells
+                TyKind::Struct { fields } => fields
                     .iter()
                     .enumerate()
                     .filter(|(_, f)| of(&f.ty))
@@ -73,10 +77,20 @@ impl ReleasePlan {
             .iter()
             .map(|f| f.params.iter().map(of).collect())
             .collect();
+        let future_answer_ref: Vec<bool> = types
+            .rows
+            .iter()
+            .enumerate()
+            .map(|(i, _)| match types.kind(TypeId::from_bits(i as u32)) {
+                TyKind::Future { elem } => of(elem),
+                _ => false,
+            })
+            .collect();
         ReleasePlan {
             is_ref,
             record_refs,
             closure_capture_ref,
+            future_answer_ref,
         }
     }
 
@@ -403,6 +417,35 @@ unsafe fn collect_ref_children(c: &CellVal, plan: &ReleasePlan) -> Vec<Slot> {
                 for (&cap, &is_ref) in captures.iter().zip(flags.iter()) {
                     if is_ref {
                         out.push(cap);
+                    }
+                }
+            }
+        }
+        // the future cell: the body thunk, the answer (iff
+        // reference-charged), a host source's state box, a race's
+        // children, and every race listener slot die with the cell
+        CellData::Future(f) => {
+            let fc = f.borrow();
+            if !unsafe { fc.body.r.is_null() } {
+                out.push(fc.body);
+            }
+            if !unsafe { fc.answer.r.is_null() } && plan.future_answer_ref[c.ty.as_bits() as usize]
+            {
+                out.push(fc.answer);
+            }
+            match &fc.source {
+                Some(Source::Host { cell, .. }) => {
+                    if !unsafe { cell.r.is_null() } {
+                        out.push(*cell);
+                    }
+                }
+                Some(Source::Race { children, .. }) => out.extend(children.iter().copied()),
+                _ => {}
+            }
+            for l in &fc.listeners {
+                if let Listener::Race(s) = l {
+                    if !unsafe { s.r.is_null() } {
+                        out.push(*s);
                     }
                 }
             }

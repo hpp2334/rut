@@ -15,10 +15,10 @@
 //!   the tripwire — the failure names the file, the line and the fn);
 //! - `build_vtables(` or `drain(` is called outside the stage
 //!   files — save the one `drain` inside `compile_queue`
-//!   (`pkg/mono.rs`), the root-compile door the async weave rides, and
+//!   (`pkg/mono.rs`), the root-compile door the body bands ride, and
 //!   the unit settle in the graph's emission lane (`graph/emit.rs`); a
 //!   definition line is not a call, and a METHOD drain (`.drain(` —
-//!   the mint registry's, a Vec's) is not the schedule's.
+//!   a Vec's) is not the schedule's.
 
 use std::path::{Path, PathBuf};
 
@@ -350,7 +350,7 @@ fn the_drains_are_scheduled_in_one_home() {
         .join("graph")
         .join("emit.rs");
     // the ONE exception: the drain inside `compile_queue`
-    // (`pkg/mono.rs`) — the root-compile door the async weave rides
+    // (`pkg/mono.rs`) — the root-compile door the body bands ride
     let mut exceptions = 0usize;
     let mut failures = Vec::new();
     for file in src_files() {
@@ -369,8 +369,8 @@ fn the_drains_are_scheduled_in_one_home() {
             if prevs.last().map(|(w, _, _)| *w) == Some("fn") {
                 continue;
             }
-            // a method drain (`.drain(` — the mint registry's, a Vec's)
-            // is not the schedule's
+            // a method drain (`.drain(` — a Vec's) is not the
+            // schedule's
             if code[..word_at].ends_with('.') {
                 continue;
             }

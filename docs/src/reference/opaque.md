@@ -95,10 +95,12 @@ wrong == nil: true
   ```
 
   The split is the language's cast discipline: a mismatch the compiler
-  can know is a compile error — interface objects are never boxed, so
-  `unopaque<Drawable>` diagnoses without a run (the ONE sealed
-  `Future<T>` exception rides the async lane); every other mismatch is
-  a runtime fact of the erased content and traps, never a silent zero.
+  can know is a compile error — an interface-typed TYPE ARGUMENT
+  (`unopaque<Drawable>`) diagnoses without a run (the next bullet's
+  concrete-type-argument law); an interface OBJECT seals like any cell
+  and `unopaque<Shape>` recovers it by that spelling at run time;
+  every other mismatch is a runtime fact of the erased content and
+  traps, never a silent zero.
   Reach for `downcast<T>` when `nil` is a meaningful miss; reach for
   `unopaque<T>` when only the exact type will do.
 - **The type argument must be concrete.** An interface-typed type argument

@@ -255,10 +255,10 @@ demand:
 
 | package | shape |
 |---|---|
-| `builtin` | the language's engine surface — the intrinsic primitives (the float math members on `f32`/`f64` included), the four intrinsic structs, the intrinsic functions, and the constants, written in rut as `intrinsic` declarations the compiler lowers; auto-mounted into every package compile, and reserved against user packages |
+| `builtin` | the language's engine surface — the intrinsic primitives (the float math members on `f32`/`f64` included), the three intrinsic structs and the engine's `Future<T>`, the intrinsic functions, and the constants, written in rut as `intrinsic` declarations the compiler lowers; auto-mounted into every package compile, and reserved against user packages |
 | `ink` | the logger — its two `export host function` rows and the `Logger` wrapper struct in one package; bodies in `rut-std` (`ink::pkg`) |
 | `strbuild` | the string builder — the five rows beside the `StringBuilder` struct; bodies in `rut-std` |
-| `futures` | the launcher rows (`__launch`/`__abort`/`__sleep`/…) beside the typed surface (`launch_future`, `sleep`); bodies in `rut-std` |
+| `futures` | the typed surface over `builtin`'s capability-gated launcher intrinsics (`launch_future`, `sleep`, `select2`, `completer`) — pure rut, no host rows |
 | `http` | the std HTTP lanes — the rows in the pkg's own `net/` + `stream/` mods, the `HttpClient` face over them; bodies in `rut-std` |
 | `bench-cross` | the crossing-tax benchmark rows (host rows, bodies in `rut-std`) |
 | `myhost` | the mod-tree pilot — an ordinary pkg whose rows organize under `net/` ([above](#host-rows-in-the-tree)) |

@@ -6,9 +6,10 @@
 //! resolves the dep tree into a scratch store, `rut run` packs the
 //! consumer's source closure (deps embedded) and drives it — the
 //! toolchain reads what it writes, for the whole swappable set. The
-//! futures row is this file's phase-1 pin (the book's
-//! `launch_future(async { .. })` shape), grown to the package's full
-//! launcher surface.
+//! futures row is this file's pin (the book's `launch_future(async
+//! { .. })` shape), grown to the package's full launcher surface — and
+//! `futures` declares NO host row: the launcher is the engine's
+//! capability-gated intrinsics behind rut code.
 
 use std::path::Path;
 use std::process::Command;
@@ -195,21 +196,14 @@ fn a_flow_consumer_runs_through_the_dependency_lane() {
 
 // ---------------------------------------------------------------------
 // futures — the launcher surface (`docs/src/reference/
-// launched-futures.md`). The row is phase 1's pin (the book's
-// `launch_future(async { .. })` shape), grown to the book's completer
-// tier and a `select2` race at two DISTINCT type arguments (T = nil
-// from the sleep, U = str from the producer): the call mints,
-// `launch_future` drives it, the fast side wins, the loser is
-// cancelled.
-//
-// Recorded beside this row (probed before the row was written): BINDING
-// the race's answer is the shape the engine cannot serve yet —
-//
-//   trap: Invalid — no impl for interface slot 3 on #frame@select2<Either2<nil, str>> — the declared-conformance probe would have said false
-//
-// (exit 1; T = U = nil traps identically, `Either2<nil, nil>` — the
-// phase-1 review's finding, both revisions). The row exercises the
-// book's own green shapes and asserts their exact output.
+// launched-futures.md`). The row is the book's `launch_future(async
+// { .. })` shape, grown to the completer tier and a `select2` race at
+// two DISTINCT type arguments (T = nil from the sleep, U = str from
+// the producer): the call mints, `launch_future` drives it, the fast
+// side wins, the loser is cancelled. `futures` declares NO host row —
+// the launcher rows are `builtin::launcher`'s capability-gated
+// intrinsics (the parked-stack law: the engine owns async), and the
+// expected-host-fns check rides the run chain like every other row.
 // ---------------------------------------------------------------------
 
 const FUTURES_CONSUMER: &str = r#"

@@ -149,11 +149,7 @@ fn run_program(
     log: impl FnMut(&str) + 'static,
 ) -> Result<(), RunError> {
     let mut chain = rut_driver::Session::builder().bundle(archive);
-    for pkg in [
-        rut_std::futures::pkg(),
-        rut_std::strbuild::pkg(),
-        rut_std::http::pkg(),
-    ] {
+    for pkg in [rut_std::strbuild::pkg(), rut_std::http::pkg()] {
         chain = chain.host(pkg);
     }
     chain = chain.host(rut_std::ink::pkg(log));

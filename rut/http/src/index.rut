@@ -28,10 +28,10 @@
 // pair comes back.
 //
 // The async points are `async { }` blocks (the async primitive): each
-// sync method MINTS the frame inside itself and answers it typed
-// `Future<T>`; the caller's `await` consumes it. The frame record is
-// the context — the weave reads its fields directly, nothing here
-// passes it.
+// sync method MINTS the future inside itself and answers it typed
+// `Future<T>`; the caller's `await` consumes it. The engine cell is
+// the context — the engine parks and resumes the task's stack at the
+// await, nothing here passes anything by hand.
 //
 // THE LAWS (the host side owns them; this face is the thin wrapper):
 // send answers the ANSWER CHANNEL — `(?Response, ?SendError)`, json's

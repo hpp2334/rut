@@ -48,7 +48,6 @@ mod utf8;
 mod when;
 mod widen;
 
-use asyncfn::weave::Weave;
 use call::Splice;
 pub(crate) use capture::Capture;
 use capture::Captures;
@@ -56,7 +55,7 @@ use code::Code;
 pub(crate) use code::Pools;
 use flow::Flow;
 use fn_scope::FnScope;
-pub(crate) use tyenv::LambdaSig;
+pub(crate) use tyenv::{AsyncBlockSig, LambdaSig};
 use tyenv::{TyEnv, TyEnvIn};
 
 pub(crate) struct FnCompiler<'a, 'b, 'r> {
@@ -98,9 +97,6 @@ pub(crate) struct FnCompiler<'a, 'b, 'r> {
     /// body's `return` aims at, the `self` receiver register, and the
     /// recursion guard — sealed in `call/inline.rs`
     splice: Splice,
-    /// the async weave's frame edge and the infer pass's harvest —
-    /// sealed in `asyncfn/weave.rs`
-    weave: Weave,
     /// the walk's flow state: the module the walk reads (the one
     /// current file), the span the walk arms its diagnostics with,
     /// the expression nesting depth, the loop-label stack and the
@@ -110,10 +106,8 @@ pub(crate) struct FnCompiler<'a, 'b, 'r> {
 
 impl<'a, 'b, 'r> FnCompiler<'a, 'b, 'r> {
     /// A body compiler over the package scope, type rows and build sink:
-    /// the environment of the
-    /// body about to compile, its weave (plain bodies pass
-    /// `Weave::new(false)`), and the span the walk starts at. The
-    /// walk reads module `m` — its decl's own file.
+    /// the environment of the body about to compile, and the span the
+    /// walk starts at. The walk reads module `m` — its decl's own file.
     #[allow(clippy::too_many_arguments)]
     pub(crate) fn new(
         pkg_scope: &'b PkgScope<'a>,
@@ -122,7 +116,6 @@ impl<'a, 'b, 'r> FnCompiler<'a, 'b, 'r> {
         names: &'b mut Interner,
         emit: &'b mut Emitter<'a>,
         env: TyEnv,
-        weave: Weave,
         at: ModuleFileSpan,
         m: ModuleId,
     ) -> FnCompiler<'a, 'b, 'r> {
@@ -137,7 +130,6 @@ impl<'a, 'b, 'r> FnCompiler<'a, 'b, 'r> {
             captures: Captures::new(),
             env,
             splice: Splice::new(),
-            weave,
             flow: Flow::at(at, m),
         }
     }

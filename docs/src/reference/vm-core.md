@@ -10,19 +10,19 @@ destruction — no JIT, no garbage-collection pass, no background threads.
 pub struct Vm {
     code: Code,                   // the program + consts + threaded table
     heap: Heap,                   // the RC heap — refcounted, self-managed
-    stack: CallStack,             // the ONE call stack: frame records + register windows
+    stack: CallStack,             // the ONE ACTIVE call stack: frames + register windows
     budget: Budget,               // fuel: the per-op countdown + the ops-spent counter
     hosts: HostLane,              // the host-fn dispatch rows (joined from
                                   // the HostRegistry at construction) and the trap channel
-    sched: Sched,                 // the async driving loop: ready frames, sleep
-                                  // timers, the virtual clock, the wake cell
+    sched: Sched,                 // the async driving loop: tasks, timer futures,
+                                  // the virtual clock, the wake cell
 }
 ```
 
 `Vm`'s state fields are private. The program is read through `vm.program()`, and the heap and budget are observed or refueled through the telemetry/budget doors — `vm.heap_usage()`, `vm.heap_peak()`, `vm.fuel_used()`, and `vm.add_fuel()`. Engine domain modules borrow the capsules only through capsule methods; `Domains` is engine-internal.
 
 A `Vm` is single-threaded by construction. The `CallStack` capsule holds
-the frame records and the one register window stack; its fields are
+the frames and the one register window stack; its fields are
 private to the frame module, and every transition crosses its doors.
 A rut frame is one plain record, `RutFrame { func, pc, base, ret_dst }` —
 its registers are the window `stack[base .. base + n)`, so a "register"
@@ -85,11 +85,11 @@ work, no allocation.
   above it, leaving the outer frame parked *at the host op*, and
   `resume()` re-runs the host function. A host function that prefers to handle the
   situation itself can catch the trap, add fuel, and retry its nested
-  call. `Vm::is_parked()` answers whether the stack holds a fuel-parked
-  rut frame — the resume door's shape.
+  call. `Vm::is_parked()` answers whether a fuel park holds — a root
+  frame or a task stack stopped at its pc — the resume door's shape.
 - The async host-function lane (`register_async!`) binds a Rust async body to
-  the minted `{scope}::{name}__start/__yield/__take/__cancel` rows the
-  compiler weaves for `host async function` declarations
+  the laid `{scope}::{name}__start/__yield/__take/__cancel` bodyless
+  thunks the compiler emits for `host async function` declarations
   ([The host futures bridge](host-futures.md)).
 
 ## Traps
@@ -142,36 +142,53 @@ pub struct Limits {
   need budgets pass them explicitly
   ([Resource limits and fuel](resource-limits.md)).
 
-## Coroutines and the driving loop
+## Tasks and the driving loop
 
-Every async entry runs as a root frame, parked when `await`
-returns pending. There is no microtask queue and no job executor — two
-queues and a virtual clock:
+A **task** is one parked call stack plus its park reason — the
+scheduler's unit of async work. The machine has ONE active stack: a
+drive step swaps the task's stack in and the previous one out, and
+swaps back when the step parks or ends. Suspending stops a stack and
+keeps it; resuming continues it at its saved pc. There is no microtask
+queue and no job executor — three queues and a virtual clock:
 
-- `ready: VecDeque<Slot>` — launched or woken frames; each entry owns one
-  reference (retained on enqueue, released on pop).
-- `timers: BTreeMap<u64, Vec<Slot>>` — sleep deadlines against the VM's
-  **virtual clock** (`now_ms` / `set_now` — deterministic; the host
-  advances it explicitly, or maps it to wall time).
-- `drive(fut)` — one drive step through the future's designated yield
-  slot (the `Future<T>` struct's engine ABI): a fresh
-  engine context over the frame edge, answering `Done` or `Parked` off
-  the frame's state field. Fuel accounting rides the per-op budget
-  unchanged: an exhausted drive parks the frame at its pc, and a re-drive
-  re-enters at the checkpoint state.
+- `tasks` — the task table (slot-map ids); a parked task's stack is
+  stowed whole in its slot. No frame ever copies its state anywhere to
+  survive a park.
+- `task_ready: VecDeque<u32>` — tasks whose next step is due; each
+  parked task holds one reference to the future it waits on.
+- `future_timers: BTreeMap<u64, Vec<Slot>>` — timer futures by deadline
+  against the VM's **virtual clock** (`now_ms` / `set_now` —
+  deterministic; the host advances it explicitly, or maps it to wall
+  time). An expired timer future settles `Done`.
+- `future_host_pending: Vec<Slot>` — the watched host futures the loop
+  polls: a host future is polled while it is **watched** — awaited,
+  launched, or raced.
 - `run_until_idle(wait)` — the engine's driving loop over these parts:
-  drain, expire-or-jump the clock to the next deadline, then park on
-  the machine's wake cell under `Wait::Block` (or answer `WouldBlock`
-  under `Wait::NonBlock`) until idle or trap
+  drain the task queue and poll the host futures to quiescence, then,
+  per turn — a pending deadline: jump the virtual clock to it (`set_now`
+  — the deterministic fast-forward; `next_deadline` expires the due
+  timers as a side effect) and, under `Wait::Block` with host work
+  sharing the wait, park on the machine's wake cell bounded by it —
+  or answer `WouldBlock` under `Wait::NonBlock` — until idle or trap
   ([the embedder's driving
   contract](embedding.md#the-embedders-driving-contract)).
-- `run_ready()` drains the ready queue one drive per entry;
-  `next_deadline()` expires due timers into `ready` and answers the
-  earliest remaining deadline; `pending_tasks()` is the idle test.
-- The wake pair (awaiter edge on the awaited frame, pending edge on the
-  awaiter) is one-directional and cleared on resume — no cycle forms.
-- A completed drive re-enqueues the frame's awaiter edge. A parked async
-  frame is simply not in `ready` until its wake edge or timer fires.
+- `run_ready()` drains the task queue one step per task, then polls the
+  watched host futures, until a spin produces no completion;
+  `next_deadline()` expires due timer futures and answers the earliest
+  remaining deadline; `pending_tasks()` is the idle test.
+- A future settles exactly once — settling is the one way a future
+  changes state. The answer is stored on the cell, and every task on
+  the future's listener list is queued with its wake: a failed future
+  re-raises its trap in each waiter, a cancelled one cancels them, a
+  done one hands each waiter the same answer.
+- Fuel accounting rides the ordinary per-op budget: an exhausted task
+  step parks the task mid-step — its stack STAYS the machine's active
+  stack, stopped at the pc — and `add_fuel(n)` + `resume()` continues
+  it; nothing is lost or restarted. An abandoned fuel park (anything
+  else drives the machine first) is a cancellation.
+- The budget sees a parked task: a parked task's stack is
+  heap-charged while it parks and refunded when the task runs, dies,
+  or is destroyed.
 
 The engine never owns a wall clock: sleeps are virtual-clock deadlines,
 and tests virtualize time by advancing the clock — full determinism

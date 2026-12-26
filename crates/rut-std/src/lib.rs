@@ -3,7 +3,6 @@
 //! the implementations an embedder installs live here.
 
 pub mod bench_cross;
-pub mod futures;
 pub mod http;
 // the wasm fetch lane (`pkg_fetch`): the browser/node door over the
 // SAME seam. Target-AND-feature gated — the JS trio is a wasm32-only

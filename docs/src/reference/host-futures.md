@@ -2,8 +2,8 @@
 
 Native Rust code can back a rut async function. The contract is one closure
 per operation: spawn the work, hand out a **`Completer<T>`**, and settle
-it from anywhere. The engine weaves the future; the embedder never
-touches a frame.
+it from anywhere. The engine owns the future; the embedder never
+touches a cell.
 
 ## Declaring a host async function
 
@@ -20,13 +20,15 @@ Rules:
   parameter and answer types come from the crossing set
   ([the host boundary](../core-concepts/host-boundary.md)).
 - Arity 0–8.
-- Calling one **runs nothing**: the call site mints a cold
-  `builtin::Future<T>` whose private `opaque` field holds the woven frame,
-  whose state field in turn holds the host cell. The body is
-  driven by `await` or `launch_future` exactly like any other future.
+- Calling one **runs nothing inside rut**: the call site compiles to
+  `Op::Call` of the row's `__start` thunk plus `Op::HostFuture` — a
+  future born **running** over the host state cell the `__start`
+  answer boxed. It is driven by `await` or `launch_future` exactly
+  like any other future; the engine polls its `__yield` row while the
+  future is watched (awaited, launched, or raced).
 - The declared name itself is **never dispatched** — calling through it
-  traps with a teaching message ("the weave mints the future at the
-  call site").
+  traps with a teaching message: the future is minted at the call
+  site; `await` (or `launch_future`) drives it.
 
 ## `Completer<T>`
 
@@ -45,10 +47,10 @@ The completion cell — the one helper a host async function's body needs:
 (the read half): the answer types are rut-vm's own vocabulary. An
 answer born off the VM thread is `Hosted<T>` — the payload the worker
 completes with, boxed ON the VM thread at the take. The completer
-itself crosses boxed under `opaque` — it is what the woven frame holds
-in its state field
+itself crosses boxed under `opaque` — the `__start` row answers the
+box, and that box is the state cell the future's host source holds
 ([opaque — erasure and downcast](opaque.md)). The handle the caller
-sees is builtin's `intrinsic struct` `Future<T>`; the frame it seals is
+sees is `Future<T>`, the engine's own type; the cell it drives is
 engine representation.
 
 **Thread law**: the VM stays single-threaded. Worker threads touch only
@@ -62,7 +64,7 @@ taken.
 ## Registering — `pkg_async_fn!`
 
 One closure (plus an optional abort hook) expands into the five rows
-the weave drives. On the installer lane the row names are bare and the
+the engine drives. On the installer lane the row names are bare and the
 pkg's scope prefixes at the install; the raw `register_async!` twin
 (full `scope::name` strings on the bare registry) is the escape hatch —
 same emitter, same family:
@@ -88,10 +90,10 @@ rut_vm::pkg_async_fn!(pkg, "fetch", (String,) -> Vec<u8>,
 | Emitted row | Signature | Role |
 |---|---|---|
 | `mypkg::fetch` | `(args) -> T` | the decl row — a teaching trap, never dispatched |
-| `mypkg::fetch__start` | `(args) -> opaque` | calls the closure, boxes the `Completer` — the state cell |
-| `mypkg::fetch__yield` | `(state) -> i32` | the resumption probe: 0 pending / 1 ready / 2 failed |
-| `mypkg::fetch__take` | `(state) -> T` | marshals the answer onto the heap **on the VM thread** — a `Hosted<T>` answer is boxed here, at the take; a failure traps here |
-| `mypkg::fetch__cancel` | `(state)` | the abort closure when one is given; otherwise the disclosed no-op |
+| `mypkg::fetch__start` | `(args) -> opaque` | calls the closure, boxes the `Completer` — the state cell the future's host source holds |
+| `mypkg::fetch__yield` | `(state) -> i32` | the probe the **engine polls** while the future is watched: 0 pending / 1 ready / 2 failed |
+| `mypkg::fetch__take` | `(state) -> T` | marshals the answer onto the heap **on the VM thread** — the engine calls it to settle the future; a `Hosted<T>` answer is boxed here, at the take; a failure becomes the future's trap |
+| `mypkg::fetch__cancel` | `(state)` | the abort hook the engine calls when the future is cancelled; otherwise the disclosed no-op |
 
 The abort-closure form receives a `Completer<T>` clone (safe to move
 anywhere); without it, cancellation is the documented best-effort law —
@@ -133,12 +135,12 @@ vm.call::<_, ()>("main", ())?;
 vm.run_until_idle(rut_vm::interp::Wait::Block)?;
 ```
 
-Inside each turn, `run_ready()` drains the ready queue, polls the
-parked host futures (each poll runs the `__yield` probe; a ready one
-is driven through `__take` and its awaiter re-enqueued), then drains
+Inside each turn, `run_ready()` drains the ready task queue, polls the
+watched host futures (each poll runs the `__yield` probe; a ready one
+settles through `__take` and its awaiting task is queued), then drains
 again — one pass settles a completed host future end to end.
-`vm.pending_tasks()` counts ready frames, armed timers, and the
-host-pending set, so a worker that never completes keeps the machine
+`vm.pending_tasks()` counts ready tasks, armed timers, and the watched
+host set, so a worker that never completes keeps the machine
 busy forever — the flip side of best-effort cancellation, and the law
 under `Block`: no wall-clock budget, no hang guard. An event-loop host
 that cannot park hand-drives instead: one `run_ready()` pass per tick,

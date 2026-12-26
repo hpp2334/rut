@@ -198,13 +198,6 @@ impl<'a, 'r> Build<'a, 'r> {
         self.program.place(fid, fc);
     }
 
-    /// Append a whole body — the mints that lay their OWN slot (the
-    /// start wrappers; the member stubs) rather than reserving one.
-    /// Answers the appended fid.
-    pub(crate) fn append(&mut self, fc: FuncCode) -> u32 {
-        self.program.append(fc)
-    }
-
     /// Give a reserved slot its declared signature and terminator —
     /// the bodiless row's whole body (the intrinsic surface's stub;
     /// the stub-signature law resolves it under the instantiation's
@@ -336,6 +329,28 @@ impl<'a, 'r> Build<'a, 'r> {
     /// A lambda instantiation's recorded signature, read.
     pub(crate) fn lambda_sig(&self, fid: u32) -> Option<LambdaSig> {
         self.program.lambda_sig(fid)
+    }
+
+    // ---- the async block tables ----
+
+    /// Record an `async { }` block's plan (the answer, the infer flag).
+    pub(crate) fn record_block_sig(&mut self, fid: u32, sig: crate::pkg::body::AsyncBlockSig) {
+        self.program.record_block_sig(fid, sig);
+    }
+
+    /// An `async { }` block instantiation's plan, read.
+    pub(crate) fn block_sig(&self, fid: u32) -> Option<crate::pkg::body::AsyncBlockSig> {
+        self.program.block_sig(fid)
+    }
+
+    /// Record the infer pass's harvested `return` types.
+    pub(crate) fn record_block_founds(&mut self, fid: u32, founds: Vec<TypeId>) {
+        self.program.record_block_founds(fid, founds);
+    }
+
+    /// Take the infer pass's harvested `return` types (one reader).
+    pub(crate) fn take_block_founds(&mut self, fid: u32) -> Option<Vec<TypeId>> {
+        self.program.take_block_founds(fid)
     }
 
     // ---- the placeholder-call stub ----

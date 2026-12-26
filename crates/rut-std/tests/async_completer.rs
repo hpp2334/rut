@@ -4,7 +4,7 @@
 //! are named after their ELEMENT — `?str` is the row named `str`).
 //!
 //! The round-1 `elem_spelling` fix made `Future<?T>` a real compiler
-//! instantiation (the struct row is `Future<?str>`); `__completer` still
+//! mint (the engine's own `Future<?str>` cell); the completer row still
 //! derived `Future<str>` from `type_name` and trapped
 //! `Future<str> was not minted` at the mint call. This pins the lane
 //! end to end: `completer<?str>()` mints, resolves, and drains.
@@ -13,8 +13,8 @@ use std::rc::Rc;
 
 use rut_vm::interp::{HostRegistry, Limits, Vm};
 
-/// Compile `src` against the walked `futures` package, install the
-/// async host set, run `main`, and drain the driving loop.
+/// Compile `src` against the walked `futures` package, run `main`,
+/// and drain the driving loop.
 fn run_main(src: &str) -> Result<(), String> {
     let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
     let futures = rut_native::dir_pkgs(&root.join("rut/futures")).expect("walk futures");
@@ -30,7 +30,6 @@ fn run_main(src: &str) -> Result<(), String> {
         )
         .build();
     let expected = bundle.expected_host_fns();
-    let ctx = bundle.host_pkg_ctx();
     let compiled = rut_driver::Session::builder()
         .bundle(bundle)
         .build()
@@ -40,8 +39,7 @@ fn run_main(src: &str) -> Result<(), String> {
         return Err(format!("{:?}", compiled.graph.diags));
     }
     let prog = compiled.graph.program.expect("linked program");
-    let mut hosts = HostRegistry::new();
-    hosts.install_host_pkg(&ctx, rut_std::futures::pkg());
+    let hosts = HostRegistry::new();
     hosts.verify_against(&expected);
     let limits = Limits {
         fuel: Some(2_000_000),

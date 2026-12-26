@@ -13,7 +13,7 @@ Everything except primitives and `function` values is a heap cell:
 
 | Inline (moved by plain copy) | Heap cells (refcounted handles) |
 |---|---|
-| `u8..u64`, `i8..i64`, `u`/`isize`, `f32`, `f64`, `bool`, `nil` | `str`, `bytes`, `[T]`, enums, structs, interface objects, `opaque` boxes, host boxes, `?T` boxes, coroutine frames |
+| `u8..u64`, `i8..i64`, `u`/`isize`, `f32`, `f64`, `bool`, `nil` | `str`, `bytes`, `[T]`, enums, structs, interface objects, `opaque` boxes, host boxes, `?T` boxes, future cells |
 
 Assignment, argument passing, and returning copy the **handle** (retain),
 never the bytes. Mutation through one alias is visible through every
@@ -83,8 +83,8 @@ Laws:
 - The call runs **at a call boundary**, not re-entrantly inside the
   release: death pins the cell and queues it, and the interpreter
   drains the queue at its call boundaries — the root call's end for
-  sync code, each drive for the async weave — passing the pinned cell
-  as `self` with a freshly minted `cx`.
+  sync code, each drive step's end for the async tasks — passing the
+  pinned cell as `self` with a freshly minted `cx`.
 - A dispose body may itself release references (a field walk that
   kills a child whose own `dispose` is next): the drain loops until
   the queue stays empty.
@@ -157,8 +157,11 @@ are arena side tables, not header words.
 Cell kinds: string, array (growable), record
 (every user struct — vtable + payload slots), enum (tag + payload
 slots; dataless variants are immortal singletons), opaque box, weak box,
-and the coroutine frames the async weave mints. Reified layouts are
-covered in [reified types and layout](reified-types.md).
+and the future cell (`Future<T>` — the async lane's one mint: a body
+and its arguments while cold, its settled answer, its listener list).
+A parked **task stack** is charged against the heap budget while it
+parks and refunded when the task runs, dies, or is destroyed. Reified
+layouts are covered in [reified types and layout](reified-types.md).
 
 The engine's two counting ops are exact and total:
 

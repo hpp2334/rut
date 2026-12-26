@@ -592,14 +592,9 @@ impl<'a> Emitter<'a> {
         // the declared pairs: sorted and deduped — the wire and the
         // pack must be byte-deterministic for the same source
         types.sort_type_impls();
-        // the mint registry is drained once, by the walk: the
-        // engine-minted async rows and their yield-slot fills
-        let mint = types.mint_registry().clone();
-        let (async_rows, yield_rows) = mint.drain(types.table());
-        types.set_yield_slots(yield_rows);
         let slots = types.iface_slots();
         // the program's tables move in
-        let (table, ifaces, type_impls, vtables, disposal, yield_slot) = types.into_parts();
+        let (table, ifaces, type_impls, vtables, disposal) = types.into_parts();
         let mut p = Program {
             // the rendered trace label is the USER's program (the entry
             // package), never the first post-order dependency
@@ -610,8 +605,6 @@ impl<'a> Emitter<'a> {
             type_impls,
             vtables,
             disposal_impls: disposal,
-            async_rows,
-            yield_slot,
             type_repr: Vec::new(),
             ref_regs: Vec::new(),
             data_ref_fields: Vec::new(),

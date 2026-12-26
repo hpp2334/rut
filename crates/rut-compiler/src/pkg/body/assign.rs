@@ -248,10 +248,6 @@ impl<'a, 'b, 'r> FnCompiler<'a, 'b, 'r> {
                     Vec::new()
                 };
                 self.fn_scope.set_origins(name, origins);
-                // async weave: mirror the write into
-                // the frame cell — the park's ret releases
-                // registers, the fields are what survive
-                self.mirror_local(name, sp);
             }
             Some(bin) => {
                 // compound form: the accumulator reads through
@@ -277,8 +273,6 @@ impl<'a, 'b, 'r> FnCompiler<'a, 'b, 'r> {
                 self.emit_compound(bin, l.ty(), cur, val_reg, res, sp)?;
                 // res is freshly computed (arith) — a handle move
                 self.write_local(name, res, sp);
-                // async weave: mirror the write (above)
-                self.mirror_local(name, sp);
             }
         }
         Ok(())

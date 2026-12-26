@@ -91,8 +91,6 @@ pub(super) fn reflect_value_field_row(
     let (slot, ty) = effective_of(vm, Slot { r: v.ptr() })?;
     let fields = match vm.program().types.kind(ty) {
         rut_ir::types::TyKind::Struct { fields } => fields.clone(),
-        // an async frame is engine machinery — never reflect surface
-        rut_ir::types::TyKind::AsyncFrame { .. } => return Ok(None),
         _ => return Ok(None),
     };
     if i < 0 || i as usize >= fields.len() {
@@ -121,8 +119,6 @@ pub(super) fn reflect_value_set_field_row(
     let (slot, ty) = effective_of(vm, Slot { r: v.ptr() })?;
     let fields = match vm.program().types.kind(ty) {
         rut_ir::types::TyKind::Struct { fields } => fields.clone(),
-        // an async frame is engine machinery — never reflect surface
-        rut_ir::types::TyKind::AsyncFrame { .. } => return Ok(false),
         _ => return Ok(false),
     };
     if i < 0 || i as usize >= fields.len() {

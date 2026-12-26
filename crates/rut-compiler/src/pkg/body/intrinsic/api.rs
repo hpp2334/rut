@@ -6,7 +6,7 @@
 //! Entries are keyed by the type's well-known id (`StackTrace`,
 //! `Weak`, `Future`, `DisposalContext`) plus the member id, or by the
 //! free function's id — ids compare, labels only speak. `Future` and `DisposalContext` have
-//! no members (the weave and the VM mint them), so they carry no rows.
+//! no members (the engine and the VM mint them), so they carry no rows.
 //!
 //! The host-row names here are the VM's internal row names, spelled
 //! under [`sym::ENGINE_PKG`] (the engine is their only registrant).
@@ -33,11 +33,12 @@ enum Shape {
     Free,
 }
 
-/// One row of the intrinsic lowering table, internal to this module;
-/// `host`/`shape` stay the lowering's own vocabulary.
-struct Entry {
-    owner: Option<IdentId>,
-    name: IdentId,
+/// One row of the intrinsic lowering table; `host`/`shape` stay the
+/// lowering's own vocabulary. `pub(super)`: the launcher family's
+/// lowering (`intrinsic/launcher.rs`) reads its row's fields.
+pub(crate) struct Entry {
+    pub(crate) owner: Option<IdentId>,
+    pub(crate) name: IdentId,
     /// the host registration row's bare suffix (`trace_len`); empty
     /// for a free function.
     host: &'static str,
@@ -94,6 +95,51 @@ const ENTRIES: &[Entry] = &[
         name: sym::UPGRADE,
         host: "weak_upgrade",
         shape: Shape::SlotDowncast,
+    },
+    // ---- the launcher family (the parked-stack law): the engine's
+    // own async vocabulary, capability-gated in `builtin::launcher` —
+    // each lowers to ONE `Op::CallNat`
+    Entry {
+        owner: None,
+        name: sym::LAUNCH,
+        host: "",
+        shape: Shape::Free,
+    },
+    Entry {
+        owner: None,
+        name: sym::ABORT,
+        host: "",
+        shape: Shape::Free,
+    },
+    Entry {
+        owner: None,
+        name: sym::SLEEP,
+        host: "",
+        shape: Shape::Free,
+    },
+    Entry {
+        owner: None,
+        name: sym::RACE2,
+        host: "",
+        shape: Shape::Free,
+    },
+    Entry {
+        owner: None,
+        name: sym::RACE_ALL,
+        host: "",
+        shape: Shape::Free,
+    },
+    Entry {
+        owner: None,
+        name: sym::COMPLETER,
+        host: "",
+        shape: Shape::Free,
+    },
+    Entry {
+        owner: None,
+        name: sym::RESOLVE,
+        host: "",
+        shape: Shape::Free,
     },
     // ---- the free codec family ----
     Entry {
@@ -350,17 +396,20 @@ impl<'a, 'b, 'r> FnCompiler<'a, 'b, 'r> {
         }
     }
 
-    /// Lower an intrinsic free function (`panic`, the codec family).
+    /// Lower an intrinsic free function (the launcher family, `panic`,
+    /// the codec family). `generics` are the call's type arguments —
+    /// the launcher's `completer` is the one row that takes them.
     /// `None` = the name is not an intrinsic free function.
     pub(crate) fn lower_intrinsic_free(
         &mut self,
         name: IdentId,
+        generics: &[TyRef],
         args: &[ExprRef],
         sp: ModuleFileSpan,
     ) -> Option<TcResult<TypeId>> {
         let name_text = self.pkg_scope.fn_text(name);
         if let Some(e) = entry(None, name) {
-            return Some(self.run_intrinsic_free(e, args, sp));
+            return Some(self.run_intrinsic_free(e, generics, args, sp));
         }
         let sig = self.local_intrinsic_sig(name)?;
         Some(self.lower_intrinsic_host_free(&name_text, sig, args, sp))
@@ -454,9 +503,17 @@ impl<'a, 'b, 'r> FnCompiler<'a, 'b, 'r> {
     fn run_intrinsic_free(
         &mut self,
         e: &'static Entry,
+        generics: &[TyRef],
         args: &[ExprRef],
         sp: ModuleFileSpan,
     ) -> TcResult<TypeId> {
+        // the launcher family: each row is ONE `Op::CallNat`. The
+        // declared signatures live in `builtin`'s `launcher` module —
+        // the checks here are the lowerings' own (arity, the Future
+        // kinds, `completer`'s one explicit type argument).
+        if super::launcher::launcher_native(e.name).is_some() {
+            return self.run_launcher_entry(e, generics, args, sp);
+        }
         match e.name {
             id if id == sym::PANIC => {
                 if args.len() != 1 {

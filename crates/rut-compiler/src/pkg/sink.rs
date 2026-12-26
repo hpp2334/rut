@@ -54,6 +54,16 @@ pub(crate) struct ProgramBuild {
     /// against the enclosing generics, which its own package-local Inst
     /// key carries as the instantiation's identity.
     lambda_sigs: HashMap<u32, LambdaSig>,
+    /// the `async { }` blocks' plans: the instantiation's fid → (the
+    /// answer type, the infer flag). Recorded by the block's call site
+    /// BEFORE the compile queue; the block body's compile reads it.
+    /// Fid-keyed: one block node compiles once per enclosing generic
+    /// substitution and each instantiation's plan is its own.
+    block_sigs: HashMap<u32, crate::pkg::body::AsyncBlockSig>,
+    /// the infer passes' harvest: block fid → each `return`'s (and the
+    /// tail's) found type, in order. The call site unifies it into the
+    /// answer type and re-compiles when the first guess missed.
+    block_founds: HashMap<u32, Vec<TypeId>>,
     /// the offers: the `offer fn`s, as `(name, fn id)` — the names
     /// the host calls by string. Laid once by the package compile's
     /// schedule (each package's offers join the one table).
@@ -72,6 +82,8 @@ impl ProgramBuild {
             host_sigs: HashMap::new(),
             lambda_info: HashMap::new(),
             lambda_sigs: HashMap::new(),
+            block_sigs: HashMap::new(),
+            block_founds: HashMap::new(),
             offers: Vec::new(),
         }
     }
@@ -136,15 +148,6 @@ impl ProgramBuild {
     /// emitted body.
     pub(crate) fn place(&mut self, fid: u32, fc: FuncCode) {
         self.funcs[fid as usize] = fc;
-    }
-
-    /// Append a whole body — the mints that lay their OWN slot (the
-    /// start wrappers; the member stubs) rather than reserving one.
-    /// Answers the appended fid.
-    pub(crate) fn append(&mut self, fc: FuncCode) -> u32 {
-        let fid = self.funcs.len() as u32;
-        self.funcs.push(fc);
-        fid
     }
 
     /// Give a reserved slot its declared signature and terminator —
@@ -263,6 +266,26 @@ impl ProgramBuild {
     /// A lambda instantiation's recorded signature, read.
     pub(crate) fn lambda_sig(&self, fid: u32) -> Option<LambdaSig> {
         self.lambda_sigs.get(&fid).cloned()
+    }
+
+    /// Record an `async { }` block's plan for its instantiation.
+    pub(crate) fn record_block_sig(&mut self, fid: u32, sig: crate::pkg::body::AsyncBlockSig) {
+        self.block_sigs.insert(fid, sig);
+    }
+
+    /// The plan of one `async { }` block instantiation, if recorded.
+    pub(crate) fn block_sig(&self, fid: u32) -> Option<crate::pkg::body::AsyncBlockSig> {
+        self.block_sigs.get(&fid).copied()
+    }
+
+    /// Record the infer pass's harvested `return` types of one block body.
+    pub(crate) fn record_block_founds(&mut self, fid: u32, founds: Vec<TypeId>) {
+        self.block_founds.insert(fid, founds);
+    }
+
+    /// Take the infer pass's harvested `return` types (one reader — the call site's unification).
+    pub(crate) fn take_block_founds(&mut self, fid: u32) -> Option<Vec<TypeId>> {
+        self.block_founds.remove(&fid)
     }
 
     // ---- the placeholder-call stub ----

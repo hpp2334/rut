@@ -11,7 +11,7 @@
 //! [`TraceBox`](crate::engine::trace::TraceBox) (the raw frame walk),
 //! [`WeakBox`](crate::heap::WeakBox) (a weak side cell), [`DisposeBox`]
 //! (a drain token). The async lane's `FrameBox` (`Future`'s slot) is
-//! the store's RUT-value box over the frame slot: `Vm::mint_future`
+//! the store's RUT-value box over the engine's own mint
 //! seals the frame under its type. `panic` and the codec family are
 //! intrinsic fns lowered by the compiler, never rows here.
 

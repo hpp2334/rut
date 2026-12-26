@@ -66,14 +66,6 @@ pub fn slot_to_value(v: Slot, ty: TypeId, prog: &Program, heap: &Heap) -> Value 
             }
             Value::Tuple(out)
         }
-        // an async frame is engine machinery, never host surface — the
-        // crossing rule refuses it at the join, so the engine never
-        // decodes one here (the conservative fallback, never a tuple
-        // decode of engine state)
-        TyKind::AsyncFrame { .. } => {
-            debug_assert!(false, "an engine frame never crosses the host boundary");
-            Value::I64(unsafe { v.i })
-        }
         _ => Value::I64(unsafe { v.i }),
     }
 }
@@ -149,14 +141,6 @@ pub fn value_in(vm: &mut Vm, v: &Value, ty: TypeId) -> Result<Slot, String> {
             );
             vm.heap().retain(s); // the parameter register owns its reference
             s
-        }
-        // an async frame is engine machinery, never host surface — the
-        // record-cell law's refuse side (frames never cross)
-        (_, TyKind::AsyncFrame { .. }) => {
-            return Err(format!(
-                "`{}` is an engine frame — frames never cross the host boundary",
-                vm.program().type_name(ty)
-            ))
         }
         (v, _) => {
             return Err(format!(

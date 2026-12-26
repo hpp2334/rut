@@ -943,8 +943,13 @@ impl<'a, 'b, 'r> FnCompiler<'a, 'b, 'r> {
         if let Some((n, d)) = self.pkg_scope.datas_of().iter().find(|(n, _)| *n == base) {
             return ResolvedHead::Data(*n, d.clone());
         }
+        // a linked generic: the IMPORT-BOUND spelling (the gated-name
+        // law — the map carries every crossed template row, the import
+        // binding is what arms the name)
         if let Some(g) = self.pkg_scope.foreign_generics_of().get(&base).cloned() {
-            return ResolvedHead::ForeignGeneric(g);
+            if self.pkg_scope.import_bound_in_file(self.module(), base) {
+                return ResolvedHead::ForeignGeneric(g);
+            }
         }
         if let Some(t) = self.pkg_scope.find_foreign_type(self.module(), base) {
             return ResolvedHead::ForeignData(t);

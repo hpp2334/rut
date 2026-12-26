@@ -178,7 +178,10 @@ fn shim_tree_pkg(tag: &str, name: &str) -> (rut_testkit::Scratch, PathBuf) {
 
 #[test]
 fn the_real_tree_pkgs_pack_and_load() {
-    for name in ["ink", "futures"] {
+    // `futures` declares NO host row (the parked-stack law: the
+    // launcher is the engine's capability-gated intrinsics behind rut
+    // code) — only the host-row packages mount
+    for (name, has_host_rows) in [("ink", true), ("futures", false)] {
         let (_base, dir) = shim_tree_pkg("tree", name);
         let bytes = pack_zip(&dir, &empty()).unwrap_or_else(|e| panic!("pack rut/{name}: {e}"));
         let entries = rut_driver::bundle::read_srczip(&bytes).expect("read the zip");
@@ -191,10 +194,13 @@ fn the_real_tree_pkgs_pack_and_load() {
         let session =
             rut_driver::Bundle::parse(&bytes).unwrap_or_else(|e| panic!("load rut/{name}: {e}"));
         assert_eq!(session.root_spec().map(Spec::pkg), Some(name));
-        // every real std pkg mounts its host rows under the bare-name
+        // a real std pkg with host rows mounts them under the bare-name
         // scope (the rows are its own)
         let mounted = host_ctx(pkg_named(&session, name)).is_mounted(name);
-        assert!(mounted, "rut/{name}: the root mounts its host rows");
+        assert_eq!(
+            mounted, has_host_rows,
+            "rut/{name}: the host-row mount answers the package's own rows"
+        );
     }
 }
 

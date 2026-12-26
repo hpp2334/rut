@@ -86,8 +86,8 @@ fn the_ambient_prelude_binds_the_vocabulary_beyond_the_gated_names() {
 /// The import-gated core names (core's `pub` surface):
 /// EVERY fn and every opt-in struct resolves ONLY through
 /// `use builtin::{ .. }` — the bare spelling names the fix exactly —
-/// while the engine's weave never consults user scope: the fused
-/// `for..of` over `[i32]` above and every launched host frame
+/// while the engine never consults user scope: the fused
+/// `for..of` over `[i32]` above and every launched future
 /// run with no import at all. The trait ERA is gone: `impl I for T`
 /// is unparseable (the impl grammar has the one inherent form), and a
 /// user type's iterate member drives through its ordinary call with

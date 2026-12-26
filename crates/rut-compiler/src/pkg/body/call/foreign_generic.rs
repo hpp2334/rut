@@ -20,6 +20,17 @@ impl<'a, 'b, 'r> FnCompiler<'a, 'b, 'r> {
         expected: Option<TypeId>,
         sp: ModuleFileSpan,
     ) -> TcResult<TypeId> {
+        // the generic intrinsic intercept (the launcher's `completer`):
+        // the row lowers from the compiler's one-home table, never a
+        // mirror instantiation (no body exists)
+        if gf.is_intrinsic {
+            if let Some(r) = self.lower_intrinsic_free(name, &generics, &args, sp) {
+                return r;
+            }
+            self.build
+                .err(sp, format!("`{}` has no intrinsic lowering", gf.name.text));
+            return Err(());
+        }
         if generics.len() > gf.params.len() {
             self.build.err(
                 sp,
@@ -204,6 +215,14 @@ impl<'a, 'b, 'r> FnCompiler<'a, 'b, 'r> {
             };
             self.emit.emit(self.names, self.types, self.build, &inst)?
         };
+        // the parked-stack law's call shape: an async generic foreign
+        // fn mints a cold future over the mirror instantiation — the
+        // ordinary lane above resolved the substitution
+        if gf.is_async {
+            return Ok(crate::pkg::body::asyncfn::call::make_future(
+                self, fid, &aregs, ret, sp,
+            ));
+        }
         let dst = if ret == TY_NIL {
             None
         } else {

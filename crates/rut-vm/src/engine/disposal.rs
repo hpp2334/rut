@@ -11,13 +11,22 @@
 
 use rut_ir::types::TyKind;
 
-use crate::engine::{RootRet, Vm};
+use crate::engine::{RootRet, Step, Vm};
 use crate::heap::{Slot, Trap, TrapKind};
 
 /// The disposal drain's opaque token: one per `[disposal]` call.
 pub(crate) struct DisposeBox;
 
 impl Vm {
+    /// The disposal drain's unit shape (a task step's end).
+    pub(super) fn drain_disposal_unit(&mut self) -> Result<(), Trap> {
+        self.drain_disposal(RootRet {
+            slot: Slot::int(0),
+            ty: rut_ir::types::TY_NIL,
+        })?;
+        Ok(())
+    }
+
     /// Run queued `dispose` calls after a successful root call. A trap from
     /// the main call skips the drain (unwinding semantics are OQ). A trap
     /// from a dispose body releases the answer this drain was carrying
@@ -95,10 +104,11 @@ impl Vm {
         match self.run_loop() {
             // the dispose body's root answer is discarded; a ref answer's
             // pending reference is the caller's to release
-            Ok(answer) => {
+            Ok(Step::Ret(answer)) => {
                 self.discard_root_ret(answer);
                 Ok(())
             }
+            Ok(_) => unreachable!("a dispose body cannot park or cancel (Phase 1)"),
             Err(t) => {
                 self.unwind_to(base);
                 Err(t)

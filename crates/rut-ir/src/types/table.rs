@@ -110,7 +110,7 @@ impl TypeTable {
     }
 
     /// Append a fresh row — never deduplicated. The id is final at the
-    /// mint. The per-site engine rows (frames, checkpoint enums, capture
+    /// mint. The per-site engine rows (capture
     /// cells) are minted through this door: they are identity-bearing
     /// singletons, not structural recipes.
     pub fn push(&mut self, ty: RutType) -> TypeId {
@@ -166,10 +166,6 @@ impl TypeTable {
                 self.type_at(id).name.id == sym::TUPLE
                     && fields.iter().all(|f| self.crosses_boundary(f.ty))
             }
-            // an async frame is engine machinery, never host surface —
-            // the refuse side of the record-cell law (even a frame of
-            // perfectly crossable fields never crosses)
-            TyKind::AsyncFrame { .. } => false,
             _ => false,
         }
     }

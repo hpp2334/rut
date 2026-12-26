@@ -166,4 +166,34 @@ pub enum Nat {
     F32Min,
     F32Max,
     F32Signum,
+    // ---- the future vocabulary (appended LAST: nat tags are
+    // positional; the wire encodes `as u8`). Named vocabulary are
+    // natives; the shape-carrying mints are OPS (`Op::MakeFuture*`,
+    // `Op::Await`, `Op::HostFuture` — an op carries its type, a native
+    // carries values). recv = `CallNat.recv`, args = the pooled span. --
+    /// `launch(f)` — recv: the future. A cold body gets its own task, a
+    /// cold race starts, a source-driven future is a no-op; anything
+    /// settled or task-driven traps (one driver, any waiters).
+    FutureLaunch,
+    /// `abort(f)` — recv: the future; `dst` answers `true` iff it was
+    /// unsettled (the cancel cascades: parked stack unwind, waiters
+    /// woken cancelled).
+    FutureAbort,
+    /// `sleep(ms)` — recv: `ms` (u32); `dst` is a `Future<nil>` timer
+    /// future armed at `now_ms + max(ms, 1)` (`sleep(0)` is
+    /// `sleep(1)` — a real yield).
+    Sleep,
+    /// `race2(a, b)` — recv `a`, args `[b]`; `dst` is a cold
+    /// `Future<u32>` race (first-ready wins, the losers cancelled).
+    Race2,
+    /// `race_all(futs)` — recv: the `[Future<T>]` cell; `dst` is a cold
+    /// race. An empty cohort traps.
+    RaceAll,
+    /// `completer<T>()` — no operands; `dst` is a RUNNING manual
+    /// `Future<T>` (`T` is `dst`'s declared element) — the mint half of
+    /// the resolver pair.
+    CompleterNew,
+    /// `resolve(f, v)` — recv `f`, args `[v]`; `dst` answers `true`
+    /// iff `f` was a pending manual future (one resolve).
+    CompleterResolve,
 }

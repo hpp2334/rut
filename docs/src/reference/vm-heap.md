@@ -23,8 +23,8 @@ land. The point of the discipline:
 |---|---|
 | every cell — structs, enums, `opaque` boxes, weak boxes ([the Rc heap](rc-heap.md)) | module binaries and maps (read zero-copy, never copied into the heap) |
 | variable-size payload blocks — `[T]` data, string buffers | the shared type table |
-| coroutine frames (the async record cells) ([async and await](async.md)) | native-module state |
-| the ready ring, the call stack, the timer wheel | host-side handles, caches, futures, channel buffers at the boundary |
+| future cells (`Future<T>` — the async lane's mint) ([async and await](async.md)) | native-module state |
+| the task queues, the active call stack, the parked task stacks, the timer wheel | host-side handles, caches, futures, channel buffers at the boundary |
 
 Host-side Rust state is the host's memory, charged to the host.
 

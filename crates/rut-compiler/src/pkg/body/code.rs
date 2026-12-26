@@ -52,18 +52,6 @@ impl Pools {
         l.extend_from_slice(a);
         self.args(&l)
     }
-
-    /// Intern a branch table; returns its `(off, count)` span.
-    pub(crate) fn table(&mut self, t: &[Label]) -> (u32, u16) {
-        if t.is_empty() {
-            return (0, 0);
-        }
-        // branch tables are rare (`when` chains); no dedup map for them —
-        // identical tables simply share nothing
-        let off = self.labels.len() as u32;
-        self.labels.extend_from_slice(t);
-        (off, t.len() as u16)
-    }
 }
 
 /// The emitter's state, sealed in this file (BC2): the walk reaches it
@@ -77,8 +65,7 @@ pub(crate) struct Code {
     labels: Vec<Option<u32>>,
     fixups: Vec<(usize, u32, Fix)>, // (op index, label id, which target)
     /// the frame-slot ops whose `field` is still register-relative — the
-    /// park-spill run's base is added once the frame places the run
-    slot_fixups: Vec<usize>,
+    /// park's staged base is added once the frame places the run
     /// the register holding the value produced by the last compile_expr
     last_reg: u16,
     /// The code tail's typeid constant: `Some((reg, ty))` when the LAST
@@ -107,7 +94,6 @@ impl Code {
             pools: Pools::new(),
             labels: Vec::new(),
             fixups: Vec::new(),
-            slot_fixups: Vec::new(),
             last_reg: 0,
             typeid_tail: None,
             cond_fold_tail: None,
@@ -118,12 +104,6 @@ impl Code {
         self.last_reg
     }
 
-    /// The highest allocated register (the frame register always exists
-    /// before any park asks).
-    pub(crate) fn highest_reg(&self) -> u16 {
-        self.regs.len() as u16 - 1
-    }
-
     pub(crate) fn set_last_reg(&mut self, reg: u16) {
         self.last_reg = reg;
     }
@@ -131,17 +111,6 @@ impl Code {
     /// The type a register was allocated with.
     pub(crate) fn ty_of(&self, reg: u16) -> TypeId {
         self.regs[reg as usize]
-    }
-
-    /// Resolve the parked slot ops against the spill run's base: each
-    /// recorded op's register-relative `field` becomes its frame field.
-    pub(crate) fn resolve_slots(&mut self, base: u32) {
-        for op_idx in std::mem::take(&mut self.slot_fixups) {
-            match &mut self.ops[op_idx] {
-                Op::SetF { field, .. } | Op::GetF { field, .. } => *field += base,
-                _ => unreachable!(),
-            }
-        }
     }
 
     /// The code tail's typeid constant, as the previous op left it.
@@ -161,7 +130,6 @@ impl Code {
 enum Fix {
     Then,
     Else,
-    Arm(u16),
 }
 
 /// What the three entries differ by at the exit. An open record.
@@ -252,14 +220,6 @@ impl<'a, 'b, 'r> FnCompiler<'a, 'b, 'r> {
         self.code.ops.push(op);
     }
 
-    /// Emit a frame-slot op whose field is register-relative until the
-    /// frame's park-spill run is placed.
-    pub(super) fn emit_frame_slot(&mut self, op: Op, at: ModuleFileSpan) {
-        debug_assert!(matches!(op, Op::SetF { .. } | Op::GetF { .. }));
-        self.emit(op, at);
-        self.code.slot_fixups.push(self.code.ops.len() - 1);
-    }
-
     /// Mark the just-emitted `ConstRaw` as the typeid comparison
     /// fold's constant — the pruning signal the if lowerings read.
     pub(crate) fn mark_cond_fold(&mut self, dst: u16, bits: bool) {
@@ -305,9 +265,6 @@ impl<'a, 'b, 'r> FnCompiler<'a, 'b, 'r> {
                 (Op::Br { then_t, .. }, Fix::Then) => *then_t = target,
                 (Op::Br { else_t, .. }, Fix::Else) => *else_t = target,
                 (Op::BrTable { default, .. }, Fix::Else) => *default = target,
-                (Op::BrTable { table_off, .. }, Fix::Arm(i)) => {
-                    self.code.pools.labels[*table_off as usize + i as usize] = target;
-                }
                 _ => unreachable!(),
             }
         }
@@ -333,36 +290,10 @@ impl<'a, 'b, 'r> FnCompiler<'a, 'b, 'r> {
         );
     }
 
-    /// Emit a `BrTable` over `arms` (interned label ids) with `default`
-    /// (BC6): the arms intern into the pool and ONE fixup per arm plus
-    /// one for the default lets `resolve_labels` fill the table and the
-    /// default once the labels bind.
-    pub(super) fn br_table(&mut self, idx: u16, arms: &[u32], default: u32, at: ModuleFileSpan) {
-        let (table_off, count) = self.code.pools.table(arms);
-        let brt = self.code.ops.len();
-        for (i, l) in arms.iter().enumerate() {
-            self.code.fixups.push((brt, *l, Fix::Arm(i as u16)));
-        }
-        self.code.fixups.push((brt, default, Fix::Else));
-        self.emit(
-            Op::BrTable {
-                idx,
-                table_off,
-                count,
-                default: 0,
-            },
-            at,
-        );
-    }
-
     /// The body's one exit (BC8): resolve the labels, run the
     /// post-passes, build the `FuncCode` from `shape` and place it at
     /// the slot `fid` of the Build.
     pub(super) fn finish(mut self, fid: u32, shape: FuncShape) {
-        assert!(
-            self.code.slot_fixups.is_empty(),
-            "a woven body staged a park without placing its spill run"
-        );
         self.resolve_labels();
         let (code, spans) = opt::sroa::run(
             self.code.ops,

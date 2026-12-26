@@ -11,7 +11,10 @@
 /// span-0 diagnostic.
 fn graph_of(src: &str, reflect: bool) -> rut_compiler::GraphOutput {
     let manifest = rut_driver::Manifest {
-        builtin: rut_driver::Builtin { reflect },
+        builtin: rut_driver::Builtin {
+            reflect,
+            ..Default::default()
+        },
         ..rut_driver::Manifest::lib("app", &[])
     };
     match rut_driver::Session::builder()
@@ -424,12 +427,14 @@ fn reexport_world(
     let dep_manifest = rut_driver::Manifest {
         builtin: rut_driver::Builtin {
             reflect: dep_declares,
+            ..Default::default()
         },
         ..rut_driver::Manifest::lib("probe_dep", &["core"])
     };
     let root_manifest = rut_driver::Manifest {
         builtin: rut_driver::Builtin {
             reflect: root_declares,
+            ..Default::default()
         },
         ..rut_driver::Manifest::lib("app", &["probe_dep"])
     };
@@ -592,12 +597,16 @@ fn the_ambient_qualified_spelling_refuses_through_the_tombstone() {
     // touching the gated name
     let leak_world = |root_src: &str, root_declares: bool| -> rut_driver::Bundle {
         let dep_manifest = rut_driver::Manifest {
-            builtin: rut_driver::Builtin { reflect: true },
+            builtin: rut_driver::Builtin {
+                reflect: true,
+                ..Default::default()
+            },
             ..rut_driver::Manifest::lib("thatlib", &["core"])
         };
         let root_manifest = rut_driver::Manifest {
             builtin: rut_driver::Builtin {
                 reflect: root_declares,
+                ..Default::default()
             },
             ..rut_driver::Manifest::lib("app", &["thatlib"])
         };
@@ -743,7 +752,10 @@ fn the_compiled_dep_lane_gates_the_reexport_origin() {
                  }\n",
             )
             .manifest(rut_driver::Manifest {
-                builtin: rut_driver::Builtin { reflect: true },
+                builtin: rut_driver::Builtin {
+                    reflect: true,
+                    ..Default::default()
+                },
                 ..rut_driver::Manifest::lib("consumer", &["probe_dep"])
             })
             .build(),

@@ -414,20 +414,17 @@ struct Db {
 the engine calls it when a value of the type reaches refcount zero
 ([the Rc heap](rc-heap.md)); the target must be a CONCRETE struct (the row keys the cell's type id).
 
-**The closed async struct** — `Future<T>` is the one
-`intrinsic struct` in `builtin` that carries
+**The engine's async type** — `Future<T>` is the one engine type kind
+in `builtin` that carries
 the async protocol, and it is **closed to users**: the source declares
-no field and no constructor; the compiler synthesizes exactly one
-private `opaque` slot (field 0) into the compiled type and the
-descriptor its exports carry, so the intrinsic linkage makes the
-inherent-member law do the
-wall — a user type cannot BE a future. The compiler is
-builtin's implementer: the weave mints the
-frame-bearing `Future<T>` per async call. The ENGINE weaves
-without it — async frames and the fused `for..of` loops never consult
-user scope; source that SPELLS the name resolves it only through
-`import { Future } from "builtin"` (a launcher's `f: Future<T>`,
-`downcast<Future<..>>` — see
+no field and no constructor. It is one engine cell — a body and its
+arguments while cold, its settled answer, its listener list — minted
+by `Op::MakeFuture` / `Op::HostFuture` and the launcher natives, and
+consumed by `Op::Await`; a user type cannot BE a future. The ENGINE
+runs without it — async tasks and the fused `for..of` loops never
+consult user scope; source that SPELLS the name resolves it only
+through `import { Future } from "builtin"` (a launcher's
+`f: Future<T>` — see
 [Async and await](async.md), [host
 functions](host-fns.md), and [the Rc heap](rc-heap.md)).
 

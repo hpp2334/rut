@@ -29,8 +29,15 @@ fn well_known_consts_match_the_table() {
         // the async vocabulary
         ("Future", FUTURE),
         ("RunContext", RUN_CONTEXT),
-        ("yield", YIELD),
-        ("__sleep", SLEEP_RAW),
+        ("abort", ABORT),
+        ("sleep", SLEEP),
+        // the launcher rows' surface names (the capability-gated
+        // intrinsics)
+        ("launch", LAUNCH),
+        ("race2", RACE2),
+        ("race_all", RACE_ALL),
+        ("completer", COMPLETER),
+        ("resolve", RESOLVE),
         // the disposal surface
         ("Disposal", DISPOSAL),
         ("DisposalContext", DISPOSAL_CONTEXT),
@@ -52,17 +59,10 @@ fn well_known_consts_match_the_table() {
         // the type vocabulary's one spelling + the ungated question
         ("__builtin_typeof", BUILTIN_TYPEOF),
         ("is_same_type", IS_SAME_TYPE),
-        // the structured-competition mints (the call-site arms key on
-        // the well-known id)
-        ("__select2", SELECT2_RAW),
-        ("__select_all", SELECT_ALL_RAW),
-        ("__completer", COMPLETER_RAW),
         // Phase 5 — structural family tags + the value-type row
         ("Value", VALUE),
         ("Tuple", TUPLE),
         ("[interface]", IFACE_OBJ),
-        ("#frame", FRAME),
-        ("#ckpt", CKPT),
         ("#cell", CELL),
         ("function", FN),
     ];
@@ -95,7 +95,7 @@ fn interning_is_content_addressed_and_append_only() {
     // its own id, never a table entry)
     assert_eq!(i.lookup("Point"), Some(a));
     assert_eq!(i.intern("Point"), a);
-    assert!(a > COMPLETER_RAW, "user names start after the table");
+    assert!(a > RESOLVE, "user names start after the table");
 }
 
 #[test]

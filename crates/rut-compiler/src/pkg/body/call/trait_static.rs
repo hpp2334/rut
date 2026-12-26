@@ -90,6 +90,20 @@ impl<'a, 'b, 'r> FnCompiler<'a, 'b, 'r> {
             } else {
                 self.mirror_carried(concrete, iface_id, name)
             };
+            // the parked-stack law's call shape: an async member mints
+            // a cold future over its body (the pooled span IS the
+            // member's parameter list — the descriptor's argv is
+            // receiver-free here, matching the mirror's params)
+            let member_is_async = self
+                .types
+                .ifaces()
+                .get(iface_id as usize)
+                .is_some_and(|d| d.methods.iter().any(|m| m.name.id == name && m.is_async));
+            if member_is_async {
+                return Ok(crate::pkg::body::asyncfn::call::make_future(
+                    self, fid, &aregs, ret_ty, sp,
+                ));
+            }
             let dst = if ret_ty == TY_NIL {
                 None
             } else {
@@ -514,6 +528,11 @@ impl<'a, 'b, 'r> FnCompiler<'a, 'b, 'r> {
     /// `params[0]` — the interface's own object type — so the site's
     /// args exclude it and the pool span supplies it.
     #[allow(clippy::too_many_arguments)] // the arity IS the pass's shape — plumbing, not an API to nest
+    /// The itable-slot call's emit — the receiver law's door. An async
+    /// member's dispatch is ONE `Op::MakeFutureI` (the VM reads the
+    /// member's body from `vtables[recv_ty][slot]` — the row's
+    /// `is_async` rides the descriptor, `IfaceMethod::is_async`).
+    #[allow(clippy::too_many_arguments)] // the arity IS the pass's shape — plumbing, not an API to nest
     pub(crate) fn finish_iface_call(
         &mut self,
         slot: u32,
@@ -523,6 +542,7 @@ impl<'a, 'b, 'r> FnCompiler<'a, 'b, 'r> {
         args: Vec<ExprRef>,
         _expected: Option<TypeId>,
         sp: ModuleFileSpan,
+        is_async: bool,
     ) -> TcResult<TypeId> {
         // the receiver IS params[0] (the one-signature law): an
         // interface member's receiver is its own object type; a static
@@ -566,6 +586,13 @@ impl<'a, 'b, 'r> FnCompiler<'a, 'b, 'r> {
         };
         {
             let (argv_off, argc) = self.pool_recv_args(rreg, &(aregs));
+            if is_async {
+                // the parked-stack law's call shape: the future's body
+                // is the vtable row's, read by the VM's receiver law
+                return Ok(crate::pkg::body::asyncfn::call::make_future_i(
+                    self, rreg, slot, &aregs, ret_ty, sp,
+                ));
+            }
             self.emit(
                 Op::CallI {
                     slot,
@@ -689,6 +716,7 @@ impl<'a, 'b, 'r> FnCompiler<'a, 'b, 'r> {
                     }
                 }
                 let slot = self.types.iface_slot(iface_id, midx as u32).unwrap();
+                let is_async = tdesc.methods[midx].is_async;
                 return self
                     .finish_iface_call(
                         slot,
@@ -698,6 +726,7 @@ impl<'a, 'b, 'r> FnCompiler<'a, 'b, 'r> {
                         args,
                         expected,
                         sp,
+                        is_async,
                     )
                     .map(Some);
             }

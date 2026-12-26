@@ -280,18 +280,6 @@ pub(crate) fn build_vtables<'a>(
             types.fill_vtable(ty, slot, fid);
         }
     }
-    // the async weave's engine-minted fills: the hidden
-    // frame's `Future::yield` row and the sleep future's engine-
-    // backed row — no AST method nodes, so the walk above can't
-    // see them; their (type, slot, fid) fills were recorded at mint.
-    // A borrow, never a drain: the rows are idempotent (the same
-    // fid rewrites the same slot), and a later pass — the driver
-    // builds vtables twice around the fill-body drain — must see
-    // them again.
-    let mint_fills = types.mint_registry().vtable_fills().to_vec();
-    for (ty, slot, fid) in mint_fills {
-        types.fill_vtable(ty, slot, fid);
-    }
     Ok(())
 }
 

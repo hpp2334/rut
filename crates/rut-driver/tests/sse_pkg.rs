@@ -51,10 +51,9 @@ fn vm_at(dir: &str) -> Vm {
     );
     let flat = compiled.graph.program.expect("linked program");
     let mut hosts = rut_vm::interp::HostRegistry::new();
-    // the closure's declared rows: the async set, strbuild (the http
-    // face's StringBuilder), and the http rows over a never-fired
-    // fixture (the parser tests send nothing)
-    hosts.install_host_pkg(&ctx, rut_std::futures::pkg());
+    // the closure's declared rows: strbuild (the http face's
+    // StringBuilder) and the http rows over a never-fired fixture (the
+    // parser tests send nothing)
     hosts.install_host_pkg(&ctx, rut_std::strbuild::pkg());
     let (http_pkg, _fx) = rut_std::http::pkg_with(|_m, _u, _h, _b| {
         Err("sse_pkg: the parser fixture never sends".to_string())

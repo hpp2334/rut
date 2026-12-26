@@ -331,7 +331,7 @@ fn unwritten_async_ret_answers_future_nil() {
 
 #[test]
 fn an_async_block_types_its_returns_and_the_awaits_chain() {
-    // the weave's founds law: the answer is the body's valued return
+    // the engine's founds law: the answer is the body's valued return
     // (`return 5;` — no tail), wrapped `Future<i32>`; the chained
     // await unwraps it
     let mut s = S::boot();
@@ -347,7 +347,7 @@ fn an_async_block_types_its_returns_and_the_awaits_chain() {
 
 #[test]
 fn a_tail_only_async_block_answers_future_nil() {
-    // the weave compiles the block's tail and DISCARDS it (no
+    // the compiler compiles the block's tail and DISCARDS it (no
     // answer-field write): `async { 5 }` answers `Future<nil>`
     // exactly like the engine — never the tail's type — and the
     // chained await answers that nil honestly

@@ -4,7 +4,7 @@
 //! rows. The type rows the deps carry place through `Types`.
 use crate::session::files::ModuleFileSpan;
 use rut_ir::types::{TyKind, TypeId};
-use rut_ir::{sym, IdentId, Interner};
+use rut_ir::{IdentId, Interner};
 
 use crate::graph::{DepDecl, ImportIndex, ImportTarget};
 use crate::identity::Spec;
@@ -53,16 +53,6 @@ fn module_ids(names: &Interner, module: &[Box<str>]) -> Option<Vec<IdentId>> {
     module.iter().map(|s| names.lookup(s)).collect()
 }
 
-/// The async-gap message (plan10 phase 3): the exports carry the
-/// real `is_async` now, so a plain `export async function` crosses —
-/// its start wrapper rides the row and the importer calls it like any
-/// imported function. What still binds nothing is the GENERIC async
-/// function (the weave refuses generics, so no row materializes) —
-/// the one spelling of the gap.
-fn pub_async_gap(name: &str) -> String {
-    format!("`{name}` is a generic `export async function` — generic async functions do not cross packages yet")
-}
-
 /// The import-line must-bind message for one unbound leaf — the leaf's
 /// own classification speaks (the graph asked the dependency's tree
 /// once, in `resolve_imports`). `dep` is the edge's specifier text.
@@ -72,10 +62,6 @@ fn unbound_import_msg(leaf: &str, dep: &str, decl: DepDecl) -> String {
         DepDecl::Private => {
             format!("`{leaf}` is not exported by `{dep}` — mark it `export` there")
         }
-        // an `export async function` that crossed nowhere is the generic
-        // refusal (the weave refuses generics, so the exports carried no
-        // row)
-        DepDecl::AsyncFn => pub_async_gap(leaf),
         // a module `const` is not an export const: it has no export row,
         // so an `export` re-export naming one refuses at the re-exporting
         // edge — the honest name for the ONE kind that stays refused
@@ -483,6 +469,8 @@ fn bind_generic_fns(
                 g.params.clone(),
                 g.args.clone(),
                 g.ret,
+                g.is_intrinsic,
+                g.is_async,
             );
             if let Some(file) = imports.reexport_file(files, node, id) {
                 // the owner anchor rides its id (a re-export row's
@@ -501,6 +489,8 @@ fn bind_generic_fns(
                         params: g.params.clone(),
                         args: g.args.clone(),
                         ret: g.ret,
+                        is_intrinsic: g.is_intrinsic,
+                        is_async: g.is_async,
                         owner: Some(owner),
                         gated,
                     },
@@ -600,17 +590,19 @@ fn bind_exported_types(
             let ids = types.iface_ids_of(&t.impls);
             scope.record_foreign_impls(ty_id, ids);
         }
-        // the prelude's `Future<T>` template: the weave mints struct
-        // instances without a source import, so the template is
-        // recorded whether or not this file spelled the name
-        if dep.input.kind == DepKind::Prelude && id == sym::FUTURE && t.is_generic {
-            let params = t.params.clone();
+        // a linked generic template crosses by TYPE ROW too — recorded
+        // whether or not the consumer spelled the NAME: a generic type
+        // crosses IMPLICITLY through another row's signature
+        // (`launch_future`'s `LaunchedFutureHandle<T>` ret, the race's
+        // `Either2<T, U>`), and the substituted instantiation needs the
+        // owner anchor. The prelude's own generics stay off this map —
+        // the engine's `Future` composes through its kind and `Weak`
+        // keeps the gated-name law (a user struct named `Weak` binds
+        // its own). The per-SITE records below stay the name binding's
+        // own.
+        if t.is_generic && dep.input.kind != DepKind::Prelude {
             let owner = carried_owner(t.owner.as_deref(), origin);
-            scope.record_future_generic(crate::pkg::scope::ForeignGeneric {
-                owner,
-                params,
-                template: ty_id,
-            });
+            scope.record_foreign_generic(id, owner, t.params.clone(), ty_id);
         }
         for (site, id) in imports.binding_sites(files, node, id, &module) {
             bound.sites.insert((site, id));
@@ -692,6 +684,7 @@ fn bind_exported_types(
                             params: m.params.clone(),
                             ret: m.ret,
                             fid: m.fid,
+                            is_async: m.is_async,
                             marker: m.marker,
                             generics: m.generics.clone(),
                         })
@@ -733,6 +726,7 @@ fn bind_inherents(scope: &mut PkgScope, types: &mut Types, dep: &LinkedDep) {
                     params: m.params.clone(),
                     ret: m.ret,
                     fid: m.fid,
+                    is_async: m.is_async,
                     marker: m.marker,
                     generics: m.generics.clone(),
                 })
@@ -968,6 +962,8 @@ fn ns_tree(
             params: g.params.clone(),
             args: g.args.clone(),
             ret: g.ret,
+            is_intrinsic: g.is_intrinsic,
+            is_async: g.is_async,
         };
         tree.generic_fns.insert(g.name.id, row);
     }
@@ -1063,6 +1059,8 @@ fn ns_tree(
             params: g.params.clone(),
             args: g.args.clone(),
             ret: g.ret,
+            is_intrinsic: g.is_intrinsic,
+            is_async: g.is_async,
         };
         insert(&mut tree, &rel, row_record(dep, &g.module), |m| {
             m.generic_fns.insert(g.name.id, row);
@@ -1228,6 +1226,8 @@ fn lay_tree_generic_fns(scope: &mut PkgScope, site: Site, tree: &DepMod) {
             gf.params.clone(),
             gf.args.clone(),
             gf.ret,
+            gf.is_intrinsic,
+            gf.is_async,
         );
     }
     for child in tree.children.values() {

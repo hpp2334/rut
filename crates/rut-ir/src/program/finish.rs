@@ -43,9 +43,8 @@ impl Program {
             .map(|i| {
                 let id = TypeId::from_bits(i);
                 match types.kind(id) {
-                    // record cells: a frame is a record cell — its ref
-                    // fields release exactly like a struct's
-                    TyKind::Struct { fields } | TyKind::AsyncFrame { fields, .. } => fields
+                    // record cells
+                    TyKind::Struct { fields } => fields
                         .iter()
                         .enumerate()
                         .filter(|(_, fd)| types.repr_of(fd.ty).is_ref())

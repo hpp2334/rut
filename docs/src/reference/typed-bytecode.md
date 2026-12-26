@@ -192,29 +192,31 @@ them ([The compiler pipeline](compiler.md)).
 
 ## Async lowering
 
-`async function` compiles to a state machine with **zero extra opcodes**:
+An async body compiles as an ordinary function; the async surface is
+four ops and seven natives:
 
-- Each `await` is a checkpoint state — one enum-member-style singleton per
-  suspension point, stored in the hidden frame's state field.
-- Resume dispatch is the existing `BrTable` over that state.
-- Locals live across suspension as cell-backed frame fields (`GetF`/`SetF`),
-  and every other register in use at the park through the frame's park-spill
-  run (the same two ops).
-- The driven half is an ordinary `CallI` through the `Future<T>`
-  struct's designated yield slot (the engine ABI — the vtable row is
-  keyed by the hidden frame type, never spelled in source);
-  suspension is a plain `Ret`.
+- `MakeFuture { dst, func, argv_off, argc }` — mint a **cold** future
+  over the body `func`, the pooled argument registers its captured
+  values; `dst`'s declared type is `Future<T>`, `T` the body's return
+  type. `MakeFutureI` is the interface twin — `func` is the vtable row
+  an interface call would reach.
+- `Await { fut, dst }` — the await, ONE op: a settled future writes its
+  answer into `dst`; otherwise the running task parks on the future's
+  listener list and its call stack is stowed. No probe, no spill, no
+  restore, no drop path.
+- `HostFuture { dst, cell, poll, take, cancel }` — mint a **running**
+  future over a host async fn's state cell and its three rows.
 
-The async plan rides the version gate like every surface change
-(v20 carried the closed `Future` struct) — program values from
-different compiler versions are refused at the version byte. The driving loop that wakes
-these frames is [VM core](vm-core.md)'s scheduler; the surface semantics
+The seven natives ride `Op::CallNat` as `builtin`'s capability-gated
+`launcher` rows: `launch`, `abort`, `sleep`, `race2`, `race_all`,
+`completer`, `resolve`. The driving loop that wakes the parked stacks
+is [VM core](vm-core.md)'s task scheduler; the surface semantics
 are [Async and await](async.md).
 
 ## Budget hooks in the stream
 
 The only budget artifacts in the op stream are `LoopHead` markers: loop
-back-edges are natural checkpoints where fuel is accounted
+back-edges are natural pause points where fuel is accounted
 ([Resource limits and fuel](resource-limits.md)). Everything else — the
 per-op fuel tick and the heap charge at every allocation — lives in the
 interpreter loop, not in the code.

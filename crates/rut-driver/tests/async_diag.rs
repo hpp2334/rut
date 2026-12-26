@@ -1,7 +1,12 @@
-// the async/await landing: the legality diagnostics and the launcher
-// law. Every pinned message is the contract. The launcher rows are
-// `futures`' own and the engine knows none of their names — a plain
-// async fn compiles beside the source with no launcher at all.
+// the async/await landing: the legality diagnostics. Every pinned
+// message is the contract — `await` is legal only inside an async body
+// over a `Future<T>`, the receipt is not a Future, and the parked-stack
+// law's relaxations (a generic async fn, an async method) compile.
+
+use rut_driver::Pkg;
+use rut_vm::interp::{HostRegistry, Limits, Vm};
+
+const INK_SRC: &str = include_str!("../../../rut/ink/src/index.rut");
 
 fn graph_diags(src: &str) -> Vec<rut_ast::lexer::diag::Diag> {
     let program = rut_native::dir_pkgs(
@@ -35,6 +40,84 @@ fn one_diag(src: &str) -> String {
     let d = diags_of(src);
     assert_eq!(d.len(), 1, "expected exactly one diagnostic, got {d:?}");
     d[0].clone()
+}
+
+/// The run loop's fixtures for the legal-now pins: a booted VM over the
+/// walked `futures` package (no host rows — the launcher is rut), the
+/// ink logger's recording native, and the clock lane.
+fn setup(src: &str) -> (Vm, std::rc::Rc<std::cell::RefCell<Vec<String>>>) {
+    use std::cell::RefCell;
+    use std::rc::Rc;
+    let ink = Pkg::builder("ink", INK_SRC).build();
+    let mut pkgs: Vec<Pkg> = rut_native::dir_pkgs(
+        &std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../rut/futures"),
+    )
+    .expect("the futures pkg walks")
+    .pkgs()
+    .to_vec();
+    pkgs.push(ink);
+    pkgs.push(
+        Pkg::builder("app", src)
+            .manifest(rut_driver::Manifest::lib("app", &["futures", "ink"]))
+            .build(),
+    );
+    let program = pkgs
+        .iter()
+        .cloned()
+        .fold(rut_driver::Bundle::builder().root("app"), |b, p| b.pkg(p))
+        .build();
+    let expected = program.expected_host_fns();
+    let compiled = rut_driver::Session::builder()
+        .bundle(program.clone())
+        .build()
+        .compile()
+        .unwrap();
+    assert!(
+        compiled.graph.diags.is_empty(),
+        "diags: {:?}",
+        compiled.graph.diags
+    );
+    let prog = compiled.graph.program.expect("linked program");
+    let sink = Rc::new(RefCell::new(Vec::<String>::new()));
+    let sink2 = sink.clone();
+    let ctx = program.host_pkg_ctx();
+    let mut hosts = HostRegistry::new();
+    hosts.install_host_pkg(
+        &ctx,
+        rut_std::ink::pkg(move |m| sink2.borrow_mut().push(m.to_string())),
+    );
+    hosts.verify_against(&expected);
+    let limits = Limits {
+        fuel: Some(4_000_000),
+        heap_limit_bytes: Some(16 * 1024 * 1024),
+    };
+    let vm = Vm::builder()
+        .program(Rc::new(prog))
+        .limits(limits)
+        .hosts(hosts)
+        .build()
+        .expect("vm");
+    (vm, sink)
+}
+
+/// The driving loop: drain the tasks, wake the timer futures by
+/// advancing the virtual clock — capped, so a stalled loop fails.
+fn run_loop(vm: &mut Vm, cap: usize) {
+    for _ in 0..cap {
+        vm.run_ready().expect("run_ready");
+        match vm.next_deadline() {
+            Some(d) => vm.set_now(d),
+            None => {
+                if vm.pending_tasks() == 0 {
+                    return;
+                }
+            }
+        }
+    }
+    panic!(
+        "the driving loop stalled: {} task(s) pending",
+        vm.pending_tasks()
+    );
 }
 
 #[test]
@@ -75,7 +158,7 @@ offer function main() -> nil {
 fn await_on_a_user_type_diagnoses() {
     // futures are engine-minted only: awaiting a user struct value
     // diagnoses with the plain not-a-Future verdict. The kind law
-    // (the frame family is `TyKind::AsyncFrame`, never a record's
+    // (a future cell is the engine's own kind, never a record's
     // name) — a user struct is a `Struct`, not a raw frame, so the
     // frame-law message belongs to the engine's own rows alone; no
     // source spelling can reach it (`#` is unspellable)
@@ -213,141 +296,53 @@ fn use_builtin_run_context_is_an_unknown_import() {
     );
 }
 
-// ---- law 2: a declaration-level refusal fires at the declaration,
-// call or no call. The generic refusal sits at fn registration now,
-// and an async METHOD is refused dead like a called one.
+// ---- the parked-stack law's relaxations: a generic async fn and an
+// async method compile — dead or called, zero diagnostics ----
 
 #[test]
-fn a_generic_async_fn_refuses_at_its_declaration() {
-    // the weave's generic refusal lives at registration now: a generic
-    // async fn refuses whether or not anything ever calls it
-    let src = "async function g<T>(x: T) -> T { return x; }\n\
-               offer function main() -> nil { }\n";
-    let ds = graph_diags(src);
-    assert_eq!(ds.len(), 1, "expected exactly one diagnostic, got {ds:?}");
-    assert!(
-        ds[0]
-            .msg
-            .contains("generic async functions are not woven in this build"),
-        "got: {ds:?}"
-    );
-    // at the declaration's span
-    let needle = "async function g<T>(x: T) -> T { return x; }";
-    let lo = src.find(needle).expect("the declaration") as u32;
-    let hi = lo + needle.len() as u32;
-    assert!(
-        ds[0].span.lo >= lo && ds[0].span.hi <= hi,
-        "the refusal must sit at the declaration: {:?} vs {lo}..{hi}",
-        ds[0].span
-    );
+fn a_generic_async_fn_runs() {
+    // a generic async fn is legal now (the parked-stack law): a
+    // launched `g<str>("x")` logs the awaited answer after a sleep
+    let src = r#"
+import { create_logger, logger_log } from "ink";
+import { launch_future, sleep } from "futures";
+
+async function g<T>(x: T) -> T {
+    await sleep(5);
+    return x;
 }
-
-#[test]
-fn a_dead_async_method_refuses_at_its_declaration() {
-    // law 3: an async METHOD is refused, dead or called — the private
-    // method below is no root-skipped body anymore, so the compile
-    // lane's own refusal fires without a call site
-    let src = "struct Wob { n: i32 ;\n\n               \x20   async function tick(self) -> nil { }\n               }\n                              offer function main() -> nil { }\n";
-    let ds = graph_diags(src);
-    assert_eq!(ds.len(), 1, "expected exactly one diagnostic, got {ds:?}");
-    assert!(
-        ds[0]
-            .msg
-            .contains("async methods are not woven in this build"),
-        "got: {ds:?}"
-    );
-    // at the declaration's span
-    let needle = "async function tick(self) -> nil { }";
-    let lo = src.find(needle).expect("the declaration") as u32;
-    let hi = lo + needle.len() as u32;
-    assert!(
-        ds[0].span.lo >= lo && ds[0].span.hi <= hi,
-        "the refusal must sit at the declaration: {:?} vs {lo}..{hi}",
-        ds[0].span
-    );
-}
-
-#[test]
-fn a_dead_pub_async_method_refuses_at_its_declaration() {
-    // the pub half: an exported async method roots eagerly — for the
-    // refusal only (the surface rows still carry no async method)
-    let src = "struct Wob { n: i32 ;\n\n               \x20   public async function tick(self) -> nil { }\n               }\n                              offer function main() -> nil { }\n";
-    let ds = graph_diags(src);
-    assert_eq!(ds.len(), 1, "expected exactly one diagnostic, got {ds:?}");
-    assert!(
-        ds[0]
-            .msg
-            .contains("async methods are not woven in this build"),
-        "got: {ds:?}"
-    );
-    // at the declaration's span
-    let needle = "public async function tick(self) -> nil { }";
-    let lo = src.find(needle).expect("the declaration") as u32;
-    let hi = lo + needle.len() as u32;
-    assert!(
-        ds[0].span.lo >= lo && ds[0].span.hi <= hi,
-        "the refusal must sit at the declaration: {:?} vs {lo}..{hi}",
-        ds[0].span
-    );
-}
-
-// ---- the one-launcher law: `futures`' launcher rows are its own ----
-
-/// The launcher rows do not cross their package: a flat import of
-/// either refuses on the import line with the private-decl message,
-/// and nothing else is reported (the uses bind nothing).
-#[test]
-fn a_launcher_row_does_not_cross_its_package() {
-    let ds = diags_of(
-        r#"
-import { __launch, __abort } from "futures";
-
-async function tick() -> nil {}
 
 offer function main() -> nil {
-    let f = tick();
-    __launch(opaque(f));
-    let _ = __abort(opaque(f));
-}
-"#,
-    );
-    assert_eq!(
-        ds,
-        vec![
-            "`__launch` is not exported by `futures` — mark it `export` there",
-            "`__abort` is not exported by `futures` — mark it `export` there",
-        ]
-    );
+    let log = create_logger("t");
+    launch_future(run(log));
 }
 
-/// The namespace spelling is refused the same way, at the use line.
+async function run(log: opaque) -> nil {
+    let v = await g<str>("x");
+    logger_log(log, 2, v);
+}
+"#;
+    let (mut vm, sink) = setup(src);
+    vm.call::<_, ()>("main", ()).expect("main");
+    run_loop(&mut vm, 200);
+    assert_eq!(*sink.borrow(), vec!["x"]);
+}
+
 #[test]
-fn a_launcher_row_is_not_reached_through_the_namespace() {
-    let ds = diags_of(
-        r#"
-import * as fut from "futures";
-
-async function tick() -> nil {}
-
-offer function main() -> nil {
-    let f = tick();
-    fut::__launch(opaque(f));
-}
-"#,
-    );
-    assert_eq!(
-        ds,
-        vec!["`fut.__launch` — `__launch` is not exported by `index.rut`"]
-    );
+fn an_async_method_compiles_dead_or_called() {
+    // an async method is an ordinary body now: a dead private member
+    // and a dead exported one compile clean (the private member is a
+    // dead-code root, the exported one roots beside its struct)
+    let srcs = [
+        "struct Wob { n: i32 ;\n\n               \x20   async function tick(self) -> nil { }\n               }\n                              offer function main() -> nil { }\n",
+        "struct Wob { n: i32 ;\n\n               \x20   public async function tick(self) -> nil { }\n               }\n                              offer function main() -> nil { }\n",
+    ];
+    for src in srcs {
+        let ds = graph_diags(src);
+        assert!(ds.is_empty(), "zero diagnostics, got {ds:?}");
+    }
 }
 
-/// The element-erased `Future<T>` struct row must keep its element's
-/// optionality: `Future<(u32, ?str)>` is NOT `Future<(u32, str)>`.
-/// Name text collapses a boot optional into its element, so the
-/// instantiation identity is the ledger `(owner, decl, args)` — compared
-/// structurally. The nullable answer must not compile into the
-/// non-nullable parameter (the collapsed form used to compile and then
-/// abort at runtime on `nil.len()`).
 #[test]
 fn nullable_future_answer_does_not_widen_to_non_nullable() {
     let ds = diags_of(
@@ -399,4 +394,49 @@ offer function main() -> nil {
 "#,
     );
     assert!(ds.is_empty(), "matching nullability compiles: {ds:?}");
+}
+
+/// A cancelled child never wins a race: `select2(slow_fetch(), sleep(50))`
+/// where the slow side's handle is aborted before the race is driven —
+/// the sleep side wins with `"timeout"`.
+#[test]
+fn a_cancelled_child_never_wins_a_race() {
+    let src = r#"
+import { create_logger, logger_log } from "ink";
+import { launch_future, sleep, select2, Either2, LaunchedFutureHandle } from "futures";
+
+async function slow_fetch() -> str {
+    await sleep(5000);
+    return "payload";
+}
+
+offer function main() -> nil {
+    let log = create_logger("t");
+    launch_future(go(log));
+}
+
+async function go(log: opaque) -> nil {
+    // abort a side of the race before it is driven, then race it
+    // against the sleep: the cancelled side never wins
+    let cancelled = slow_fetch();
+    let ch: LaunchedFutureHandle<str> = launch_future(cancelled);
+    let _ = ch.abort();
+    let w = await select2(sleep(50), cancelled);
+    // `a` is the race's first side (the sleep): the cancelled child's
+    // index never answers
+    if (w.is_a()) {
+        logger_log(log, 2, "timeout");
+    } else {
+        logger_log(log, 2, "wrong-winner");
+    }
+}
+"#;
+    let (mut vm, sink) = setup(src);
+    vm.call::<_, ()>("main", ()).expect("main");
+    run_loop(&mut vm, 200);
+    assert_eq!(
+        *sink.borrow(),
+        vec!["timeout"],
+        "the cancelled child never wins: {sink:?}"
+    );
 }

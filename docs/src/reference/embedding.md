@@ -356,7 +356,7 @@ lives in `rut-native`.
 | `vm.resume::<R>()` | resume a budget-parked call after refueling |
 | `vm.run_until_idle(wait) -> Result<Idle, Trap>` | the driving protocol — the one loop a host needs ([the contract](#the-embedders-driving-contract)) |
 | `Wait::Block` / `Wait::NonBlock` | the parking policy: `Block` parks on host completions (the native lane); `NonBlock` never parks — it answers `Idle::WouldBlock` (the wasm lane) |
-| `vm.run_ready()` | drain the async ready queue once; returns frames run |
+| `vm.run_ready()` | drain the async task queue once; returns tasks run |
 | `vm.next_deadline() -> Option<u64>` | the earliest timer deadline, if any |
 | `vm.set_now(t_ms)` | advance the virtual clock |
 | `vm.pending_tasks() -> usize` | unfinished async work |
@@ -371,7 +371,7 @@ owns the loop; the host names only its parking policy:
 
 ```rust
 match vm.run_until_idle(rut_vm::interp::Wait::Block) {
-    Ok(rut_vm::interp::Idle::Drained) => {}, // every frame retired
+    Ok(rut_vm::interp::Idle::Drained) => {}, // every task retired
     Ok(rut_vm::interp::Idle::WouldBlock) => unreachable!(), // NonBlock only
     Err(trap) => { /* print and exit; other frames may stay pending */ }
 }
@@ -387,7 +387,7 @@ match vm.run_until_idle(rut_vm::interp::Wait::Block) {
   only settle outside this call, so a parked thread could never wake).
   The door answers `Idle::WouldBlock` the moment only host-parked work
   remains, and the embedder yields and re-enters.
-- The first trap propagates as `Err(Trap)` — other frames may stay
+- The first trap propagates as `Err(Trap)` — other tasks may stay
   pending; the embedder exits.
 
 The raw doors under the protocol stay public for tooling and tests
@@ -464,7 +464,6 @@ blanket-install their subset):
 |---|---|
 | `ink::pkg(sink)` | `ink`'s two host rows, routed to a `FnMut(&str)` sink |
 | `strbuild::pkg()` | the string builder's rows behind `strbuild` ([stdlib](stdlib.md)) — growth is charged against the embedder's heap budget |
-| `futures::pkg()` | the launcher rows (`__launch`/`__abort`/`__sleep`/`__sleep_yield`) |
 | `http::pkg()` | the std HTTP lanes over reqwest (native builds; the `http` cargo feature, default-off); `http::pkg_with(f)` is the fixture twin, returning `(HostPkg, HttpFixture)`; `http::pkg_over(Arc<dyn HttpBackend>)` binds the same seven rows over YOUR transport, and on wasm32 `http_wasm::pkg_fetch()` binds them over the browser's `fetch` ([below](#the-std-http-lane--your-own-transport-pkg_over)). The rows live in `http`'s own mod tree — they register scope-relatively (`net::http_send` + the readbacks, `stream::http_body`/`http_stream_next`) |
 | `bench_cross::pkg()` | the crossing-tax benchmark rows |
 

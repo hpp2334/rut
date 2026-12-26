@@ -93,14 +93,6 @@ impl Code {
         self.prog.op_tags[func as usize].as_ptr()
     }
 
-    pub(in crate::engine) fn yield_slot(&self, ty: TypeId) -> Option<u32> {
-        self.prog
-            .yield_slot
-            .get(ty.as_bits() as usize)
-            .copied()
-            .flatten()
-    }
-
     pub(in crate::engine) fn thread_table(&self) -> rut_vm_threaded::Table<Vm> {
         self.thread_table
     }

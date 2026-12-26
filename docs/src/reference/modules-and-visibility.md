@@ -241,18 +241,13 @@ at the package line, and a plain `import` re-exports nothing
   check above.
 
 **`export async function` crosses packages.** An exported async
-function exports like any exported function. The exporter materializes
-the sugar law's export shape beside the woven body — a hidden start
-wrapper spelling `function f(p) -> Future<T>` that mints the frame —
-and the export row carries the declared **answer** type. The consumer's
-`import` binds the name, a call answers the closed `Future<answer>`,
-and `await` drives it like any future: the wrapper mints the frame in
-the one compile that knows its full layout, and the drive reaches the
-exporter's woven body through the frame's yield slot exactly as a local
-call would. The one gap is the **generic** async function — the weave
-refuses generics, no row materializes, and an import leaf naming one
-refuses at the edge's line: `` `grab` is a generic `export async
-function` — generic async functions do not cross packages yet ``.
+function exports like any exported function: the export row IS the
+body — its function id and its declared **answer** type, the async
+flag beside them. The consumer's `import` binds the name, a call
+answers `Future<answer>` (the call site emits `Op::MakeFuture` over
+the linked body), and `await` drives it like any future. Generic async
+functions cross too — the instantiation is emitted beside its owner,
+where the consumer's body meets it (the generic law).
 
 ## Own-package edges
 
@@ -381,11 +376,11 @@ through an edge from `"builtin"`: the gated names — `panic`, the codec
 functions (`encode_utf8`/`decode_utf8`/`decode_utf8_lossy`) — plus
 every opt-in struct and the constant `NAN`: `StackTrace` (with
 `StackTrace::capture()`), the disposal context `DisposalContext`, the
-weak reference `Weak<T>`, and the async struct `Future<T>`.
+weak reference `Weak<T>`, and the engine's `Future<T>`.
 
 `builtin` is the language's one engine-surface package, auto-mounted
 into every package compile and reserved against user packages, so its
-names follow the same import law; the engine's weave never needs the
+names follow the same import law; the engine never needs the
 import, only source that spells one of the names does. Its root barrel
 carries **namespace rows** for its own modules — `math`, `reflect`,
 `stacktrace`, `weak`, `future`, `disposal`, `codec`, `ty` — imported by
@@ -558,10 +553,11 @@ spell `export`; struct members keep their own dial, spelled `public`:
   call supplies the substitution), and a function with an
   interface-typed parameter is specialized per call (the call supplies
   the parameter's concrete origin), so a never-called body of either is
-  never checked. The generic arm's one refusal is on the async lane:
-  a generic async function is refused at its declaration, dead or
-  called — the weave refuses generics there ([async](async.md)); a
-  generic async method is instead simply never reached
+  never checked. A generic async function is no exception — its body
+  compiles once in its owner against the placeholders, and each
+  instantiation is emitted beside it where a consumer meets it
+  ([async](async.md)); a generic async method is instead simply never
+  reached
   ([structs](structs.md)). Methods have no interface-typed-parameter
   exclusion — a non-generic sync method body is checked dead like any
   other.

@@ -14,7 +14,7 @@ impl Vm {
         op: &Op,
         regs: *mut Slot,
         pc: u32,
-    ) -> Result<Flow<RootRet>, Trap> {
+    ) -> Result<Flow<Step>, Trap> {
         let Op::MapNew { dst, ty, cap } = op else {
             unreachable_op!("op_mapnew: unexpected op")
         };
@@ -38,7 +38,7 @@ impl Vm {
         op: &Op,
         regs: *mut Slot,
         pc: u32,
-    ) -> Result<Flow<RootRet>, Trap> {
+    ) -> Result<Flow<Step>, Trap> {
         let Op::MapEntries { dst, map, ty } = op else {
             unreachable_op!("op_mapentries: unexpected op")
         };
@@ -74,7 +74,7 @@ impl Vm {
     /// Store a freshly minted result through the raw register window: a
     /// `NOREG` destination discards (releases) the mint, otherwise the dst
     /// releases its displaced value when ref-typed.
-    fn store_result_raw(&mut self, regs: *mut Slot, dst: Reg, v: Slot) {
+    pub(super) fn store_result_raw(&mut self, regs: *mut Slot, dst: Reg, v: Slot) {
         if let Some(d) = reg_opt(dst) {
             let old = unsafe { *regs.add(d as usize) };
             unsafe { *regs.add(d as usize) = v };

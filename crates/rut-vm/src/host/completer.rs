@@ -1,17 +1,16 @@
-//! The host future's embedder side (phase 4): [`Completer`] — the ONE
+//! The host future's embedder side: [`Completer`] — the ONE
 //! helper a `pub host async fn`'s body needs — and the
 //! [`register_async!`](crate::register_async) sugar that turns one
-//! closure into the row family the weave drives.
+//! closure into the row family the engine drives.
 //!
 //! The arrangement (the host lane): calling a host
-//! async fn mints a COLD engine-woven Future frame whose state field
-//! holds a HOST cell — the opaque box `<name>__start` answers, a
-//! [`Completer`] sealed by [`Answer`]'s into_slot. The frame's
-//! `Future::yield` vtable fill is the compiler-minted wrapper; it reads
-//! the frame's cancelled flag and maps it to the `__cancel` arm and
-//! drives the `__yield` resumption probe (0 pending / 1 ready / 2
-//! failed), then `__take` marshals the answer onto the heap ON the VM
-//! thread (a phase-1 return lane). The embedder's body is ONE closure: the
+//! async fn mints a future born RUNNING over the HOST state cell —
+//! the opaque box `<name>__start` answers, a
+//! [`Completer`] sealed by [`Answer`]'s into_slot. The engine polls
+//! the `__yield` probe while the future is watched (0 pending / 1
+//! ready / 2 failed), maps cancellation to the `__cancel` arm, and
+//! settles the future through `__take`, which marshals the answer
+//! onto the heap ON the VM thread. The embedder's body is ONE closure: the
 //! sugar mints the wake-wired state cell and HANDS it to the body
 //! (the start closure's first parameter is the future's
 //! [`Completer`]); the body spawns work, hands out a clone,
@@ -59,7 +58,7 @@ struct Inner<T> {
 /// only); `poll` is the driving loop's probe; `take_result` drains the
 /// answer on the VM thread (a `fail` message becomes the trap at the
 /// await). Clone = another handle on the SAME cell — the closure hands
-/// one to its worker and boxes one for the frame's state field.
+/// one to its worker and boxes one as the future's host state cell.
 ///
 /// The whole cell is one Arc internally, so the boxed clone and the
 /// worker's clone share the state with no aliasing hazards and no
@@ -147,7 +146,7 @@ impl<T: Answer> Completer<T> {
         match self.poll() {
             PENDING => Err(Trap::new(
                 TrapKind::Invalid,
-                "async host function: the completer is still pending — take polls first (the weave's law)",
+                "async host function: the completer is still pending — take polls first (the engine's law)",
             )),
             READY => {
                 let taken = self
@@ -211,7 +210,7 @@ impl<T: Answer + 'static> Answer for Completer<T> {
 /// The registration sugar for the host future lane — the mirror of
 /// [`register!`](crate::register) for `pub host async fn` rows. ONE
 /// closure (plus an optional abort hook) becomes the row family the
-/// weave drives:
+/// engine drives:
 ///
 /// ```ignore
 /// rut_vm::register_async!(hosts, "mypkg::fetch", (String,) -> Vec<u8>,
@@ -230,8 +229,8 @@ impl<T: Answer + 'static> Answer for Completer<T> {
 /// crossing types". The macro emits all five bindings the
 /// program can join:
 ///
-/// - `<name>` — the decl row itself; the weave never dispatches it
-///   (the call site mints the frame instead), so the body is the
+/// - `<name>` — the decl row itself; the engine never dispatches it
+///   (the call site mints the future instead), so the body is the
 ///   teaching trap.
 /// - `<name>__start(args...) -> opaque` — mints the wake-wired
 ///   Completer, hands it to the closure, boxes it: the state cell.
@@ -257,7 +256,7 @@ macro_rules! register_async {
         )
     };
     ($hosts:expr, $name:literal, ($($t:ty),* $(,)?) -> $ret:ty, $start:expr, $abort:expr $(,)?) => {
-        $crate::__register_async_rows!(
+        $crate::__register_async_family!(
             $hosts, $name, ($($t,)*), $ret, $start, $abort
         )
     };
@@ -269,16 +268,16 @@ macro_rules! register_async {
 /// `FnOnce`, and the registry demands `FnMut`.
 #[doc(hidden)]
 #[macro_export]
-macro_rules! __register_async_rows {
+macro_rules! __register_async_family {
     // -- the fixed-arity rows, shared by every arity --
     ($hosts:expr, $name:literal, ($($t:ty,)*), $ret:ty, $start:expr, $abort:expr) => {{
-        let __abort = $abort;
+        let __user_abort = $abort;
         $hosts.register::<_, ($crate::Opaque<$crate::Completer<$ret>>,), (), _>(
             concat!($name, "__cancel"),
             move |_vm: &mut $crate::interp::Vm,
                   state: $crate::Opaque<$crate::Completer<$ret>>| {
                 let c = state.with(|c| c.clone())?;
-                __abort(c);
+                __user_abort(c);
                 Ok(())
             },
         );
@@ -333,7 +332,7 @@ macro_rules! __register_async_start {
                 Err($crate::Trap::new(
                     $crate::TrapKind::Invalid,
                     format!(
-                        "async host function `{}` called through its decl row — the weave mints the future at the call site; `await` (or `launch_future`) drives it",
+                        "async host function `{}` called through its decl row — the call site mints the future; `await` (or `launch_future`) drives it",
                         $name
                     ),
                 ))
@@ -355,7 +354,7 @@ macro_rules! __register_async_start {
                 Err($crate::Trap::new(
                     $crate::TrapKind::Invalid,
                     format!(
-                        "async host function `{}` called through its decl row — the weave mints the future at the call site; `await` (or `launch_future`) drives it",
+                        "async host function `{}` called through its decl row — the call site mints the future; `await` (or `launch_future`) drives it",
                         $name
                     ),
                 ))
@@ -377,7 +376,7 @@ macro_rules! __register_async_start {
                 Err($crate::Trap::new(
                     $crate::TrapKind::Invalid,
                     format!(
-                        "async host function `{}` called through its decl row — the weave mints the future at the call site; `await` (or `launch_future`) drives it",
+                        "async host function `{}` called through its decl row — the call site mints the future; `await` (or `launch_future`) drives it",
                         $name
                     ),
                 ))
@@ -399,7 +398,7 @@ macro_rules! __register_async_start {
                 Err($crate::Trap::new(
                     $crate::TrapKind::Invalid,
                     format!(
-                        "async host function `{}` called through its decl row — the weave mints the future at the call site; `await` (or `launch_future`) drives it",
+                        "async host function `{}` called through its decl row — the call site mints the future; `await` (or `launch_future`) drives it",
                         $name
                     ),
                 ))
@@ -421,7 +420,7 @@ macro_rules! __register_async_start {
                 Err($crate::Trap::new(
                     $crate::TrapKind::Invalid,
                     format!(
-                        "async host function `{}` called through its decl row — the weave mints the future at the call site; `await` (or `launch_future`) drives it",
+                        "async host function `{}` called through its decl row — the call site mints the future; `await` (or `launch_future`) drives it",
                         $name
                     ),
                 ))
@@ -443,7 +442,7 @@ macro_rules! __register_async_start {
                 Err($crate::Trap::new(
                     $crate::TrapKind::Invalid,
                     format!(
-                        "async host function `{}` called through its decl row — the weave mints the future at the call site; `await` (or `launch_future`) drives it",
+                        "async host function `{}` called through its decl row — the call site mints the future; `await` (or `launch_future`) drives it",
                         $name
                     ),
                 ))
@@ -471,7 +470,7 @@ macro_rules! __register_async_start {
                 Err($crate::Trap::new(
                     $crate::TrapKind::Invalid,
                     format!(
-                        "async host function `{}` called through its decl row — the weave mints the future at the call site; `await` (or `launch_future`) drives it",
+                        "async host function `{}` called through its decl row — the call site mints the future; `await` (or `launch_future`) drives it",
                         $name
                     ),
                 ))
@@ -500,7 +499,7 @@ macro_rules! __register_async_start {
                 Err($crate::Trap::new(
                     $crate::TrapKind::Invalid,
                     format!(
-                        "async host function `{}` called through its decl row — the weave mints the future at the call site; `await` (or `launch_future`) drives it",
+                        "async host function `{}` called through its decl row — the call site mints the future; `await` (or `launch_future`) drives it",
                         $name
                     ),
                 ))
@@ -530,7 +529,7 @@ macro_rules! __register_async_start {
                 Err($crate::Trap::new(
                     $crate::TrapKind::Invalid,
                     format!(
-                        "async host function `{}` called through its decl row — the weave mints the future at the call site; `await` (or `launch_future`) drives it",
+                        "async host function `{}` called through its decl row — the call site mints the future; `await` (or `launch_future`) drives it",
                         $name
                     ),
                 ))

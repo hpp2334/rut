@@ -250,18 +250,6 @@ impl PkgScope<'_> {
                             }
                             Linkage::Plain => {}
                         }
-                        // THE DECLARATION-LEVEL REFUSALS (the weave carried
-                        // them; a dead function never reached it): an async
-                        // function's generic-legality law fires at the
-                        // declaration, call or no call — the marker
-                        // refusal's shape. The weave's
-                        // one-refusal-per-function order is kept.
-                        if f.is_async() && !f.generics.is_empty() {
-                            build.err(
-                            self.at(m, fh),
-                            "generic async functions are not woven in this build (v1: monomorphic async functions)",
-                        );
-                        }
                         // THE ONE-NAME LAW, same file: the fn claims its
                         // file-scope name (the flat fn↔fn duplicate law's
                         // same-file half is the registry now).

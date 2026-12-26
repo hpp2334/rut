@@ -11,7 +11,7 @@ vocabulary ([async and await](async.md)).
 |---|---|---|
 | launch | `launch_future(f)` | live |
 | cancel | `h.abort()` | live |
-| join | `await h` on a receipt | compile-gated — "cannot `await` a LaunchedFutureHandle — the receipt is not a Future and cannot be re-launched" |
+| join | `await f` on a launched future | live |
 | race | `select2(a, b)` (stdlib) | live |
 | first-of | `select_all(futs)` (stdlib) | live |
 | manual futures | `completer<T>()` (stdlib) | live |
@@ -35,30 +35,34 @@ Laws:
   a receipt is not one — `launch_future<nil>(h)` on a
   `LaunchedFutureHandle<nil>` is the plain argument
   mismatch `` argument 1 is `LaunchedFutureHandle<nil>`, `Future<nil>`
-  expected ``. A future is consumed exactly once — by `await` or by
-  `launch_future`, never both, never twice.
-- One member: `abort()` — `true` if the frame was flagged and
-  re-enqueued, `false` when it had already finished (a repeat abort is
-  stable and harmless).
+  expected ``. A future is **driven exactly once** — its driver is the
+  launch (or its first awaiter's stack); a second launch traps
+  (`the future is already driven or settled`). Any number of waiters
+  may `await` it while it runs — that is the join, below.
+- One member: `abort()` — `true` if the future was unsettled (the task
+  is cancelled, or an engine-sourced future settles `Cancelled`),
+  `false` when it had already settled (a repeat abort is stable and
+  harmless).
 
 ## Cancellation
 
-`abort()` flags the frame's cancellation and re-enqueues it. **The
-probe at its next checkpoint is the only place cancellation becomes
-observable** — it never interrupts mid-expression.
+`abort()` cancels the future. **A task can only be cancelled while
+parked — or it is flagged and dies at its next park** — cancellation
+never interrupts mid-expression.
 
-At the probe, the frame runs its **drop path**:
+A parked task's cancellation is an **unwind of its parked stack**:
 
-1. the pending edge is cleared — a pending `sleep` dies with the frame;
-2. every local releases **deterministically, in reverse declaration
-   order** (`[disposal]` members run, [the Rc heap](rc-heap.md));
-3. the state retires (null) — later `abort()` calls answer `false`.
+1. the frames release **top-down** — every ref-typed register in each
+   frame, innermost first;
+2. `[disposal]` bodies run in that drain ([the Rc heap](rc-heap.md));
+3. each frame's future settles `Cancelled` — which cancels the tasks
+   waiting on it, so a chain of awaiters unwinds too.
 
-There is no in-body probe: a frame never reads its own cancellation
-as a value — cancellation is observed only at the next checkpoint,
-where the drop path runs. Cancellation is synchronous at the engine
-level (flag + re-enqueue); a frame parked on a host future only meets
-that checkpoint when the loop drives it again.
+A running task is flagged instead and dies at its next park. An
+engine-sourced future (a timer, a race, a host future) settles
+`Cancelled` directly — a pending `sleep`'s timer entry is dropped, a
+race cancels its children. There is no in-body probe: a body never
+reads its own cancellation as a value.
 
 ```rut
 import { DisposalContext } from "builtin";
@@ -74,24 +78,31 @@ struct Drops {
 async function job() -> nil {
     let buf = Drops { n: 0 };
     await sleep(5000);
-    // if `job` is aborted while parked here, the probe at the sleep
-    // checkpoint runs the drop path: buf's `[disposal]` member fires,
-    // then the locals release in reverse declaration order
+    // if `job` is aborted while parked here, its parked stack unwinds:
+    // buf's `[disposal]` member fires in the drain, then the frames
+    // release top-down
 }
 ```
 
-## Join (specified)
+## Join
 
-The receipt is the join surface:
-`await h` joins the launched future and produces its completion value.
-Until the join tier lands, `await h` diagnoses with the join law —
-`` cannot `await` a LaunchedFutureHandle — the receipt is not a Future
-and cannot be re-launched `` — and the receipt stays non-awaitable.
+A future has one driver and any number of waiters. Awaiting an
+already-launched future **joins** it: the awaiting task parks on the
+future's listener list, and when the launch's task settles the future,
+every waiter wakes with the same answer — on the driving loop, not
+through a callback:
 
-Planned laws: joining an already-cancelled receipt yields the cancelled
-case, never a trap; join re-enqueues the awaiter the same way an
-in-body `await` parks, so the value surfaces on the driving loop, not
-through a callback.
+```rut
+async function echoed<T>(f: Future<T>) -> T {
+    let h = launch_future(f);
+    let v = await f;            // the launch drives it, the await joins it
+    return v;
+}
+```
+
+A `Failed` future re-raises its trap in each waiter; a `Cancelled` one
+cancels them — a join never answers a zero value for a future that did
+not finish.
 
 ## Racing — `select2` / `select_all` (stdlib)
 
@@ -128,14 +139,15 @@ offer function main() {
   future's side, `is_b()`/`b_value()` the second's. The winner's type
   is the function signature's `Either2<T, U>` — computed at the call site,
   never a cast.
-- The **losers are cancelled** the moment a winner is settled: their
-  drop paths run (pending sleeps die with them, `[disposal]` members
-  fire). A cancelled race (`h.abort()` on the race future) cascades
-  through its children.
+- The **losers are cancelled** the moment a winner settles: their
+  parked stacks unwind (`[disposal]` members fire in the drain, pending
+  sleeps die with them). A cancelled child never wins a race — a
+  loser's cancellation is never read as a result.
 - `select_all<T>(futs)` races a whole `[Future<T>]` cohort and
   resolves with `(i, v)` — the winner's index and value — cancelling
-  every other still-live member. Ties (two members already retired)
-  break by index order.
+  every other still-live member. Ties (two members already settled)
+  break by index order. An empty cohort traps
+  (`a race with no member has no winner`).
 
 `Either2` is an ordinary generic struct (`left: ?A; right: ?B`) —
 rut's enums are the C-style member set, so the two-sided answer is
@@ -143,7 +155,7 @@ private fields plus accessors, not pattern arms.
 
 ## Manual futures — `completer<T>()`
 
-`completer<T>()` mints a cold `Future<T>` **and** the resolution right
+`completer<T>()` mints a `Future<T>` **and** the resolution right
 beside it — the primitive that turns a plain callback into a future the
 whole `await`/`select2` vocabulary drives:
 
@@ -175,8 +187,8 @@ offer function main() {
 }
 ```
 
-- `done.resolve(v)` settles the future and wakes its awaiter; it
-  answers `false` when the future already retired — resolved,
+- `done.resolve(v)` settles the future and wakes its waiter; it
+  answers `false` when the future already settled — resolved,
   cancelled, or abandoned (the same stability `abort()` has). The
   right consumes itself: one resolve.
 - `Completer<T>` is only the **right**, not the future — a
@@ -185,17 +197,18 @@ offer function main() {
 
 ## Structure and fairness
 
-- Launched futures are **unstructured**: aborting a frame does not abort frames
-  it awaits. Structured scopes — `scope { .. }` cancelling children on
-  exit — are the specified remedy.
-- The ready ring is **round-robin**: each drive runs a frame to its
-  next park or completion, so one greedy future cannot starve the
-  queue. Priorities are not in the model.
-- `vm.pending_tasks()` counts ready frames, armed timers, and host
-  futures parked on Completers — the idle test behind the engine's
+- Launched futures are **unstructured**: aborting a future does not
+  abort futures it awaits. Structured scopes — `scope { .. }`
+  cancelling children on exit — are the specified remedy.
+- The task queue is **round-robin**: each step runs a task to its next
+  park or completion, so one greedy task cannot starve the queue.
+  Priorities are not in the model.
+- `vm.pending_tasks()` counts ready tasks, armed timer futures, watched
+  host futures, and a fuel park — the idle test behind the engine's
   driving loop, `run_until_idle` ([async and await](async.md),
   [the embedder's driving
   contract](embedding.md#the-embedders-driving-contract)).
 - A trap inside a launched future propagates out of the driving loop
-  as `Err(Trap)`; the frame is retired either way, and its locals ran
-  their drop path.
+  as `Err(Trap)`; the task is torn down either way — its parked stack
+  unwinds, its future settles `Failed`, and the trap re-raises in its
+  waiters.

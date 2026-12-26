@@ -18,8 +18,8 @@ pub(super) fn reflect_type_name_row(vm: &mut Vm, t: u32) -> Result<String, Trap>
 fn data_fields(vm: &mut Vm, t: TypeId) -> Option<Vec<rut_ir::types::FieldInfo>> {
     match vm.program().types.kind(t) {
         rut_ir::types::TyKind::Struct { fields } => Some(fields.clone()),
-        // an async frame is engine machinery — never reflect surface
-        rut_ir::types::TyKind::AsyncFrame { .. } => None,
+        // engine machinery (a future) — never reflect surface
+        rut_ir::types::TyKind::Future { .. } => None,
         _ => None,
     }
 }

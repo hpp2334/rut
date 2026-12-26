@@ -3,7 +3,7 @@
 //! scanner stance as `capsule_gate.rs` — the gates carry their own copy)
 //! and fails naming file + line when:
 //!
-//! - the `.rs` files are not exactly the 56-row inventory below (adding a
+//! - the `.rs` files are not exactly the inventory below (adding a
 //!   file is a law change: it adds a row here);
 //! - a function's doc-inclusive span exceeds 300 lines — the span runs
 //!   from the first leading `///` or `#[…]` line directly above the `fn`
@@ -28,42 +28,30 @@ const FILE_BUDGET: usize = 800;
 /// The body compiler's file inventory: (path relative to `pkg/body/`,
 /// one-line concern), in path order. Adding a file is a law change: it
 /// adds a row here.
-const INVENTORY: [(&str, &str); 57] = [
+const INVENTORY: [(&str, &str); 55] = [
     (
         "assign.rs",
         "the assignment target forms (path chain, local, field, index/map entry) and compound `op=` lowering",
     ),
     (
         "asyncfn/await.rs",
-        "the await expansion: resume arm, park, and answer read over an engine-woven future",
+        "the `await` op",
     ),
     (
         "asyncfn/block.rs",
-        "the async call sites: `async fn` call, `async { }` block and shared frame mint",
+        "the `async { }` block: the lambda-lane body and its cold mint",
     ),
     (
-        "asyncfn/engine.rs",
-        "the engine-backed futures: sleep, select and completer mints and their shared yield pair",
+        "asyncfn/call.rs",
+        "the async call shape: `make_future` / `make_future_i`",
     ),
     (
         "asyncfn/host.rs",
-        "the host future lane: host thunks, `__start` machinery mint, host call site and `Future` wrapper",
-    ),
-    (
-        "asyncfn/mint.rs",
-        "the frame and `Future` layouts and `AsyncMint` — the registry of minted async machinery",
+        "the host thunks and the host future call site",
     ),
     (
         "asyncfn/mod.rs",
-        "the async weave surface: layouts/registry, fn weave, await/block call sites, engine/host futures, start crossings",
-    ),
-    (
-        "asyncfn/start.rs",
-        "the start wrappers and crossed-export lane: an exported async fn crosses through its own wrapper",
-    ),
-    (
-        "asyncfn/weave.rs",
-        "the async weave: an `async fn` or `async { }` compiles to the hidden frame's driven half",
+        "the async surface: the await op, the block, the call shape, the host future",
     ),
     (
         "block.rs",
@@ -79,7 +67,7 @@ const INVENTORY: [(&str, &str); 57] = [
     ),
     (
         "call/foreign.rs",
-        "the used-fn call lane: host rows and used fns — arity/type-parameter checks and one `Op::Call` at the thunk",
+        "the used-fn call lane: host rows and used fns — arity/type-parameter checks, the async splits and one `Op::Call` at the thunk",
     ),
     (
         "call/foreign_generic.rs",
@@ -172,6 +160,10 @@ const INVENTORY: [(&str, &str); 57] = [
     (
         "intrinsic/api.rs",
         "the intrinsic lowering table: each engine item mapped to its implementation",
+    ),
+    (
+        "intrinsic/launcher.rs",
+        "the launcher rows' lowering: the seven `Op::CallNat` shapes",
     ),
     (
         "lit.rs",
@@ -271,8 +263,8 @@ const FN_ALLOW: [(&str, &str, usize, &str); 3] = [
     (
         "call/inline.rs",
         "compile_inherent_call",
-        328,
-        "the inherent-method call lane's fast paths and splice bracket — grown before the capsule doors were spelled; 315 after the split's door plumbing, 318 after the callee windows name their module, 321 when the shape hint names the callee's declaration (Law 5's parameter clause: the hint's placeholder rows are asked of it), 328 after the interner and emitter threading",
+        334,
+        "the inherent-method call lane's fast paths and splice bracket — grown before the capsule doors were spelled; 315 after the split's door plumbing, 318 after the callee windows name their module, 321 when the shape hint names the callee's declaration (Law 5's parameter clause: the hint's placeholder rows are asked of it), 328 after the interner and emitter threading, 334 after the async member's mint arm (the parked-stack law's call shape)",
     ),
     (
         "call/free.rs",
@@ -284,16 +276,11 @@ const FN_ALLOW: [(&str, &str, usize, &str); 3] = [
 
 /// The files over `FILE_BUDGET`: (path relative to `pkg/body/`, allowed
 /// lines, reason it stays).
-const FILE_ALLOW: [(&str, usize, &str); 3] = [
+const FILE_ALLOW: [(&str, usize, &str); 2] = [
     (
         "call/static.rs",
-        957,
-        "the seven resolved-head lanes each carry their own signature, doc and house allow; every function inside is <= 197 (928 after the split's door plumbing, 935 after the per-file asks name their module, 941 after the placeholder-deferral guards — Law 4: a `#<param>` argument's kind verdict defers to the instantiating compile, 957 after the interner and emitter threading)",
-    ),
-    (
-        "asyncfn/weave.rs",
-        866,
-        "the weave is one machine: the fn/block body pass, the arms and the park machinery share one file; every function inside is <= 300 (838 after the split's door plumbing and the async label's filed join, 847 after the weave's reads take the body's file, 866 after the interner and emitter threading)",
+        962,
+        "the seven resolved-head lanes each carry their own signature, doc and house allow; every function inside is <= 197 (928 after the split's door plumbing, 935 after the per-file asks name their module, 941 after the placeholder-deferral guards — Law 4: a `#<param>` argument's kind verdict defers to the instantiating compile, 957 after the interner and emitter threading, 962 after the async member's mint arm — the parked-stack law's call shape)",
     ),
     (
         "capture.rs",

@@ -50,11 +50,11 @@ fn kind_code(vm: &Vm, t: TypeId) -> i32 {
         TyKind::IfaceObj { .. } => 19,
         TyKind::Fn { .. } => 20,
         TyKind::Opaque | TyKind::Err | TyKind::Param { .. } => 21,
-        // the engine frame: its own code keeps the vocabulary total —
-        // a frame never surfaces to reflect (users cannot name one),
-        // and reflect.rut's unknown-code fallback reads it as opaque
-        // machinery
-        TyKind::AsyncFrame { .. } => 22,
+        // the engine machinery kind: its own code keeps the vocabulary
+        // total — a future never surfaces to reflect (users cannot name
+        // one), and reflect.rut's unknown-code fallback reads the code
+        // as opaque machinery
+        TyKind::Future { .. } => 22,
     }
 }
 

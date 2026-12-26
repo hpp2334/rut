@@ -22,7 +22,7 @@
 //! untouched by the seam).
 
 use rut_std::http::{pkg_over, HttpBackend, HttpBodyWriter, HttpRequest, HttpResponse};
-use rut_std::{futures, ink, strbuild};
+use rut_std::{ink, strbuild};
 use rut_vm::interp::Vm;
 use rut_vm::Hosted;
 use std::rc::Rc;
@@ -152,11 +152,11 @@ offer function boot_drain(url: str) -> nil {
 // ---- the cancel probes (the wire-abort) ------------------------------
 //
 // The probes drive the `http` ROWS directly: the cancel lane's
-// wire-abort fires when the HOST frame itself is cancelled — the
+// wire-abort fires when the HOST future itself is cancelled — the
 // futures package's module surface (a `select2` loser, or
 // `LaunchedFutureHandle::abort` over the launched row future). A
-// woven wrapper cancelled above its await only clears the pending
-// edge (the await-park law): its host child runs to completion — the
+// rut wrapper cancelled above its await only unwinds its own parked
+// stack (the park law): its host child runs to completion — the
 // disclosed best-effort lane.
 
 // A: the flood shape — the drain row future is launched and parks;
@@ -170,8 +170,8 @@ async function flood_abort(log: opaque, url: str) -> nil {
     await sleep(1);
     let ok = h.abort();
     logger_log(log, 2, f"abort={ok}");
-    // the cancel arm fires at the cancelled frame's NEXT turn — the
-    // checkpoint lets it land before the readbacks
+    // the cancel arm fires at the cancelled future's NEXT poll turn —
+    // the one-tick sleep lets it land before the readbacks
     await sleep(1);
     let s: opaque = http_resp_stream(r);
     let c = await http_stream_next(s);
@@ -528,7 +528,6 @@ fn boot_src(
         &ctx,
         ink::pkg(move |m| sink2.borrow_mut().push(m.to_string())),
     );
-    hosts.install_host_pkg(&ctx, futures::pkg());
     // the http face's responses build through the strbuild pkg's
     // StringBuilder — its `strbuild` rows are declared here, so
     // the bodies install alongside the async set

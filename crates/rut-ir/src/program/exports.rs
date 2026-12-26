@@ -29,10 +29,12 @@ pub struct ExportedFn {
     pub ret: TypeId,
     /// the fn's id — final at its mint, the program's own
     pub fid: u32,
-    /// `host async fn` — the host future lane: the importing compiler
-    /// weaves the call into a cold engine-woven Future frame whose row
-    /// family (`{host}__start`/`__yield`/`__take`/`__cancel`) the
-    /// embedder registers. Only decl/native modules set it (host rows
+    /// `host async fn` — the host future lane: the importing call site
+    /// compiles to `Op::Call` of the row's `__start` thunk plus
+    /// `Op::HostFuture`, a future born running over the host state
+    /// cell the `__start` answer boxed (the row family
+    /// `{host}__start`/`__yield`/`__take`/`__cancel` — the embedder
+    /// registers it). Only decl/native modules set it (host rows
     /// only); regular fn exports never cross async.
     pub is_async: bool,
     /// the row's registration name (`<scope>::<name>`, the embedder's
@@ -106,7 +108,9 @@ pub struct ExportedType {
     /// row.
     pub gated: Option<&'static str>,
     /// the declaration's linkage (v39) — a type's members inherit it;
-    /// `Intrinsic` types carry the engine's private hidden slot.
+    /// `Intrinsic` types carry the engine's private hidden slot
+    /// (`StackTrace`, `Weak`, `DisposalContext` — `Future` is the
+    /// engine's own type kind and carries none).
     pub linkage: Linkage,
 }
 
@@ -170,6 +174,11 @@ pub struct ExportedMethod {
     /// the call site substitutes and the bodies ride the request
     /// machinery; empty for plain methods
     pub generics: Vec<Name>,
+    /// an `async function` member — the importing compiler's call
+    /// mints a cold future over the member's body (the parked-stack
+    /// law's call shape; the parked-stack law made async methods
+    /// legal, and their call sites cross through this flag)
+    pub is_async: bool,
     /// the engine-designated slot the member fills, if any (v20): the
     /// closed marker set, engine-owned — 0 none, 1 `[disposal]`. The
     /// consumer's disposal path reads THIS, never a per-(type × trait)
@@ -200,6 +209,14 @@ pub struct ExportedGenericFn {
     /// argument types, placeholder rows spelled
     pub args: Vec<TypeId>,
     pub ret: TypeId,
+    /// the engine's own generic rows (`intrinsic`, the launcher's
+    /// `completer`) — the importing compiler lowers the call from its
+    /// table, never a mirror instantiation
+    pub is_intrinsic: bool,
+    /// a generic `export async function` — the importing compiler's
+    /// call mints a cold future over the mirror instantiation (the
+    /// parked-stack law's call shape)
+    pub is_async: bool,
     /// the DECLARING package's mount key for a `pub use` re-export row
     /// (the owner an instantiation request routes to): `None` — the
     /// exporter owns the body (ordinary rows); `Some(spec)` — the

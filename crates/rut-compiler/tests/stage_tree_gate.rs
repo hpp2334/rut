@@ -76,14 +76,13 @@ const RESOLVE_FILES: [&str; 4] = ["mod.rs", "ty.rs", "inst.rs", "bounds.rs"];
 
 /// The path segments and records a state file may name on a
 /// `use crate::pkg::body::` line (ST5): the path's own words plus
-/// `AsyncMint`, `Capture`, `LambdaSig`.
-const BODY_USE_WORDS: [&str; 8] = [
+/// `Capture`, `LambdaSig`.
+const BODY_USE_WORDS: [&str; 7] = [
     "use",
     "crate",
     "pkg",
     "body",
     "asyncfn",
-    "AsyncMint",
     "Capture",
     "LambdaSig",
 ];

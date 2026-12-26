@@ -120,8 +120,6 @@ pub(crate) fn expect_kind(vm: &Vm, slot: Slot, declared: TypeId, rust: &str) -> 
             let _ = fields;
             Ok(())
         }
-        // an async frame is engine machinery — never a crossing shape
-        TyKind::AsyncFrame { .. } => Err(bad("an engine frame never crosses the boundary".into())),
         _ => Err(bad("kind mismatch".into())),
     }
 }

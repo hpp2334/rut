@@ -60,18 +60,26 @@ use std::collections::BTreeMap;
 pub struct Builtin {
     /// `builtin: { reflect: true }` — the pkg may `use builtin::reflect::..`
     pub reflect: bool,
+    /// `builtin: { launcher: true }` — the pkg may
+    /// `use builtin::launcher::..`: the engine's capability-gated
+    /// launcher rows (`launch`, `abort`, `sleep`, `race2`, `race_all`,
+    /// `completer`, `resolve`). A launch is spelled by `futures` alone
+    /// — the one-launcher law — so only `futures`' manifest declares
+    /// the key.
+    pub launcher: bool,
 }
 
 impl Builtin {
     /// The full key set the grammar carries — the data half's
     /// enumeration, once (the grammar half's `walk_builtin` arms are
     /// its mirror; a second key grows both together).
-    pub const ALL_KEYS: &[&str] = &["reflect"];
+    pub const ALL_KEYS: &[&str] = &["reflect", "launcher"];
 
     /// Does this manifest declare the capability `key`?
     pub fn declares(&self, key: &str) -> bool {
         match key {
             "reflect" => self.reflect,
+            "launcher" => self.launcher,
             _ => false,
         }
     }

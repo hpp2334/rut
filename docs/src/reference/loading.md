@@ -63,8 +63,8 @@ Everything the host needs is the chain plus a handful of `Vm` methods
 | `vm.call(export, args) -> Result<Value, Trap>` | sync entry — typed arg/ret adapters over the boundary |
 | `vm.resume()` | continue a parked frame after `add_fuel` |
 | `vm.run_until_idle(wait)` | the driving protocol — the engine-owned loop: idle or trap are the only exits ([the embedder's driving contract](embedding.md#the-embedders-driving-contract)) |
-| `vm.run_ready()`, `vm.next_deadline()`, `vm.pending_tasks()`, `vm.drive(fut)` | the raw driving doors — event-loop hosts and tests hand-drive with these |
-| `vm.set_now(ms)`, `vm.arm_timer(deadline, fut)` | the virtual clock |
+| `vm.run_ready()`, `vm.next_deadline()`, `vm.pending_tasks()` | the raw driving doors — event-loop hosts and tests hand-drive with these |
+| `vm.set_now(ms)` | the virtual clock |
 | `vm.add_fuel(n)`, `vm.fuel_used()`, `vm.heap_usage()` | budgets and telemetry ([Resource limits and fuel](resource-limits.md)) |
 
 Errors are values (`Result`), bugs are traps, and the host is always in

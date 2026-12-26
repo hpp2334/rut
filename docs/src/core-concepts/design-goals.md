@@ -35,9 +35,9 @@ erasure boxes) is a reference-counted cell whose handle copies in O(1).
 Sharing is the default and visible; there is no hidden copying. See
 [everything is a value](everything-is-a-value.md).
 
-**Poll-based coroutines.** `async`/`await` compiles to cold state
-machines with Rust-style poll semantics: a future that nobody drives
-costs nothing, and cancellation drops the state machine at its
+**Poll-based coroutines.** An async body is an ordinary function and
+`await` parks the running task's call stack: a future that nobody
+drives costs nothing, and cancellation unwinds the parked stack at its
 suspension point. No promises, no microtask queue. See [the async
 model](async-model.md).
 

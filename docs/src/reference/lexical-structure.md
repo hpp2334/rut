@@ -137,7 +137,7 @@ member: `p.const` is refused the same way a binding named `const` is.
 ## The async block
 
 `async { .. }` — keyword before a block — is the async primitive: one
-expression form whose evaluation mints the frame (pure; legal in sync
+expression form whose evaluation mints the future (pure; legal in sync
 code) and whose type is `Future<T>`
 ([async and await](async.md)). `async` before `function` is the declaration
 sugar over it.

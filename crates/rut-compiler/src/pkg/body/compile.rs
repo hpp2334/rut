@@ -56,8 +56,8 @@ impl<'a, 'b, 'r> FnCompiler<'a, 'b, 'r> {
         if let FnKey::HostThunk(ref thunk_name) = inst.key {
             return super::asyncfn::host::compile_host_thunk(build, fid, thunk_name.clone());
         }
-        // an `async { }` block: the weave reads its mint plan (captures +
-        // answer type) from types.mint_registry().async_block_sigs
+        // an `async { }` block: the block plan (captures + answer type)
+        // rides the build's block tables; the lambda path compiles it
         if let FnKey::AsyncBlock(node) = &inst.key {
             return super::asyncfn::block::compile_async_block_fn(
                 scope, names, emit, types, build, fid, node.at,
@@ -111,25 +111,9 @@ impl<'a, 'b, 'r> FnCompiler<'a, 'b, 'r> {
             FnKey::Lambda(_) | FnKey::AsyncBlock(_) => unreachable!(),
             FnKey::HostThunk(_) => unreachable!(),
         };
-        let is_async = match found {
-            FoundDecl::Fn(fh) => fh.get(scope.files()).is_async(),
-            FoundDecl::Method(mh) => mh.get(scope.files()).is_async(),
-        };
-        if is_async {
-            // the landing: free async functions weave into the
-            // engine-backed Future impls; async METHODS diagnose (the
-            // loop's tasks are free fns in v1 — join lands later)
-            if !matches!(inst.key, FnKey::Free(_)) {
-                build.err(
-                    fn_sp,
-                    "async methods are not woven in this build — the loop's tasks are async free fns",
-                );
-                return Err(());
-            }
-            return super::asyncfn::weave::compile_async_fn(
-                scope, names, emit, types, build, inst, fid,
-            );
-        }
+        // the parked-stack law: an async body is an ordinary function
+        // body — the plain path compiles it, registers and all; `await`
+        // is one op and the call sites mint futures.
         let (params, ret, generics, body, fn_name) = match found {
             // Fn bodies are always blocks — a bodiless signature (an
             // intrinsic row; a host row never queues — its thunk is
@@ -285,6 +269,13 @@ impl<'a, 'b, 'r> FnCompiler<'a, 'b, 'r> {
                 self_ty,
                 current_struct: struct_name,
                 bounds,
+                // the async legality rides the DECL: an async fn's and
+                // an async method's body is an async body
+                is_async: match found {
+                    FoundDecl::Fn(fh) => fh.get(scope.files()).is_async(),
+                    FoundDecl::Method(mh) => mh.get(scope.files()).is_async(),
+                },
+                block_infer: false,
             },
         );
         let mut c = FnCompiler::new(
@@ -294,7 +285,6 @@ impl<'a, 'b, 'r> FnCompiler<'a, 'b, 'r> {
             names,
             emit,
             env,
-            Weave::new(false),
             fn_sp.range(0, 0),
             walk_mod,
         );
@@ -496,6 +486,8 @@ impl<'a, 'b, 'r> FnCompiler<'a, 'b, 'r> {
                 self_ty: None,
                 current_struct: None,
                 bounds: Vec::new(),
+                is_async: false,
+                block_infer: false,
             },
         );
         let mut c = FnCompiler::new(
@@ -505,7 +497,6 @@ impl<'a, 'b, 'r> FnCompiler<'a, 'b, 'r> {
             names,
             emit,
             env,
-            Weave::new(false),
             lambda_sp.range(0, 0),
             lambda_node.file,
         );

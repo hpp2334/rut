@@ -332,21 +332,13 @@ area=9
   `function parse(s: str) -> ?Version` answers `nil` on failure.
 - **No parameter properties**: parameters are parameters — the
   `Self { field: name }` literal makes the param→field mapping explicit.
-- **`async` struct methods are not woven in this build** — they parse,
-  and the checker refuses one wherever it reaches it, dead or called
-  (a generic async method, or one in a generic struct nothing has
-  instantiated, is simply never reached). Async points live in free
-  functions or `async { }` blocks inside sync methods
-  ([async](async.md)); on that lane the checker's coverage is
-  narrower: a non-generic async function whose parameters are not
-  interface-typed is type-checked even when nothing calls it; a
-  generic async function is refused at its declaration instead, dead or
-  called — the weave refuses generics (v1 weaves only non-generic
-  async functions), so its body compiles nowhere; and one with an
-  interface-typed parameter is the lane's only never-checked shape —
-  its body compiles only at its call sites, where the parameter's
-  concrete origin is known (a non-generic async method itself is
-  always reached: the never-reached cases above are the only ones).
+- **`async` struct methods are ordinary methods whose body may
+  `await`** — they compile like any method, and they run like any
+  async body: called directly, dispatched through an interface, and
+  across packages ([async](async.md)). A dead async method compiles
+  clean — the ordinary dead-code law covers it: a private member is a
+  dead-code root, an exported one roots beside its struct, and a
+  generic async method's body compiles where an instantiation is met.
 
 ## The call form — none
 

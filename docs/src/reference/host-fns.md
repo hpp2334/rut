@@ -148,7 +148,7 @@ resolution miss that names the fix, never a bare "unknown name":
 `Future` is not in scope — `import { Future } from "builtin"`
 ```
 
-The engine's weave never consults the gate — it keys on builtin's
+The engine's lowering never consults the gate — it keys on builtin's
 well-known symbols — so a module with no imports still iterates,
 awaits, and launches; only spelling a name in source gates. The
 ambient names (the primitive items) are the other set: vocabulary by
@@ -296,11 +296,11 @@ rut_vm::pkg_async_fn!(http, "net::http_send",
 
 `pkg_async_fn!(pkg, name, (P…) -> R, start [, abort])` (and its raw
 twin `register_async!(hosts, …)`) emits the
-family the compiler's weave joins:
+family the engine drives:
 
 | emitted row | meaning |
 |---|---|
-| `<name>` | the decl row itself; calling it directly traps — the weave mints the future at the call site |
+| `<name>` | the decl row itself; calling it directly traps — the call site mints the future |
 | `<name>__start(P…) -> opaque` | runs the closure, boxes the `Completer` as the future's state cell |
 | `<name>__yield(state) -> i32` | resumption probe: `0` pending, `1` ready, `2` failed |
 | `<name>__take(state) -> R` | marshals the answer onto the VM thread; a failed completer traps here |

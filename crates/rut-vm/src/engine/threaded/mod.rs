@@ -17,6 +17,7 @@ mod macros;
 
 mod array;
 mod call;
+mod future;
 mod map;
 mod object;
 mod scalar;
@@ -35,7 +36,7 @@ macro_rules! op_delegates {
 }
 
 impl Machine for Vm {
-    type Out = RootRet;
+    type Out = Step;
     type Err = Trap;
     type Word = Slot;
 
@@ -86,7 +87,9 @@ impl Machine for Vm {
 impl Vm {
     /// The one run door: enter the threaded dispatcher at the active
     /// frame's pc. Every real op is handled by its sole threaded body.
-    pub(super) fn run_loop(&mut self) -> Result<RootRet, Trap> {
+    /// The answer is the STEP: a root `Ret`, a task park, or a task
+    /// cancellation (a root run answers only the first).
+    pub(super) fn run_loop(&mut self) -> Result<Step, Trap> {
         let (pc, table) = {
             let d = self.domains();
             (d.stack.top_rut().pc, d.code.thread_table())

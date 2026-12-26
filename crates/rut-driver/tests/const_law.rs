@@ -541,7 +541,6 @@ fn async_setup(src: &str) -> (rut_vm::interp::Vm, Rc<RefCell<Vec<String>>>) {
         &ctx,
         rut_std::ink::pkg(move |m| sink2.borrow_mut().push(m.to_string())),
     );
-    hosts.install_host_pkg(&ctx, rut_std::futures::pkg());
     hosts.verify_against(&expected);
     let limits = rut_vm::interp::Limits {
         fuel: Some(4_000_000),

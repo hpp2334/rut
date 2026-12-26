@@ -21,7 +21,7 @@ async function countdown(log: Logger, n: u32) {
     let i = n;
     while (i > 0) {
         log.info(f"t-{i}");
-        await sleep(500);       // park here; the loop resumes the frame
+        await sleep(500);       // park here; the loop resumes the task's stack
         i -= 1;
     }
     log.info("lift-off");
@@ -30,7 +30,7 @@ async function countdown(log: Logger, n: u32) {
 
 `async function` is sugar over
 the `async { }` block — the block is the primitive, an expression that
-mints the frame where it stands and answers `Future<T>`:
+mints the future where it stands and answers `Future<T>`:
 
 ```rut
 let f: Future<nil> = async {          // mints cold; runs when driven
@@ -39,18 +39,23 @@ let f: Future<nil> = async {          // mints cold; runs when driven
 launch_future(f);
 ```
 
-Two consume paths, and exactly one per future:
+Two consume paths:
 
-- **`await fut`** — drive it from this async body. Legal only inside
+- **`await fut`** — drive it from this async body, or **join** a future
+  something else already drives. Legal only inside
   an async function or async block, and only for `Future<..>` values (which
-  is every producer).
+  is every producer). A future is driven exactly once — its first
+  awaiter's stack, or its own task once launched; everyone else who
+  awaits it is a waiter that wakes with the same answer.
 - **`launch_future(fut)`** — hand it to the driving loop and keep a
   receipt. Returns a `LaunchedFutureHandle<T>`, which is *not* a future:
-  it cannot be awaited or re-launched. Its `abort()` flags cancellation;
-  the frame notices at its next checkpoint and runs its cleanup.
+  it cannot be awaited or re-launched. Its `abort()` flags
+  cancellation: a parked task's stack unwinds at once (locals release,
+  `[disposal]` bodies run), a running one dies at its next park.
 
 `sleep(ms)` is the one built-in pender — a `Future<nil>` that parks its
-frame until the VM's clock reaches the deadline.
+awaiter's task until the VM's clock reaches the deadline. `sleep(0)`
+still parks one tick — a real yield.
 
 Both `launch_future` and `sleep` come from the `futures` package:
 
@@ -62,7 +67,7 @@ import { launch_future, sleep } from "futures";
 
 You never write a driving loop — and neither does the embedder: the
 *engine* owns it. The `rut run` CLI boots the program and calls
-`run_until_idle(Wait::Block)`: the engine drains ready frames, jumps
+`run_until_idle(Wait::Block)`: the engine drains due tasks, jumps
 the virtual clock to the next timer deadline, and parks on the wake
 cell for host futures, until nothing is pending
 ([the embedder's driving
@@ -83,12 +88,13 @@ lift-off
 Launched work outlives `main`: `rut run` drives every launched future
 to completion before exiting — **host-backed included**. A launched
 host async function ([the host futures
-bridge](../reference/host-futures.md)) parks its frame on a completer
+bridge](../reference/host-futures.md)) parks its task on a host future
+backed by a completer
 that a worker thread settles; the CLI parks on the engine's wake cell
 until those answers land, so the run ends only at idle or trap. The
 flip side is law, not a bug: a host worker that never completes hangs
 the run — no wall-clock budget, no hang guard. Cancellation stays
-best-effort: `abort()` marks the frame, the worker runs to its
+best-effort: `abort()` flags the task, the worker runs to its
 blocking completion, and the late answer is simply discarded.
 
 Calling an async function and awaiting it in the same body is the
@@ -185,12 +191,14 @@ while (true) {
 
 `select2(a, b)` races two futures and answers the first-ready side as
 an `Either2` (`is_a()`/`a_value()` or `is_b()`/`b_value()`); the losers
-are cancelled, their drop paths running at their next checkpoint.
+are cancelled — their parked stacks unwind. A cancelled child never
+wins a race.
 `select_all(futs)` extends the race to a cohort, answering `(i, v)`.
-Joining a launched future's value (`await handle`) is still spelled in
-the grammar but rejected in this build — the compiler gates it with
-`` cannot `await` a LaunchedFutureHandle — the receipt is not a Future
-and cannot be re-launched ``. See
+Joining a launched future's value is live: `await f` on a future
+another task drives **joins** it — the awaiting task parks and wakes
+with the same answer. What stays refused is `await` on the *receipt*:
+`await h` on a `LaunchedFutureHandle` diagnoses — the receipt is not a
+Future and cannot be re-launched. See
 [launched futures](../reference/launched-futures.md) for the race and
 completer surfaces.
 

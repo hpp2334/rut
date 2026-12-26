@@ -1,12 +1,14 @@
-//! The frame machine: the ONE `frames: Vec<Frame>` stack with the active
-//! frame at `last()`, the ONE operand stack every frame's window slices,
-//! entry, the two run doors, and the one `Ret` body.
+//! The frame machine: the ONE active call stack with the active frame at
+//! `last()`, the ONE operand stack every frame's window slices, entry,
+//! the two run doors, and the one `Ret` body.
 //!
-//! The one-stack law: the machine owns ONE stack. A frame owns no storage
-//! — it is a window on that stack: a rut frame is `{ func, pc, base,
-//! ret_dst }` whose register `r` is `stack[base + r]`; a host crossing
-//! records the top it was entered at. Every frame is entered at the entry
-//! sp and every pop returns the stack to it. No register file is
+//! The machine owns ONE ACTIVE stack (the parked-stack law): a rut
+//! frame is `{ func, pc, base, ret_dst, fut }` whose register `r` is
+//! `stack[base + r]`, and a PARKED TASK owns its own `CallStack` —
+//! suspending stops a stack and keeps it (`engine::task`), resuming
+//! swaps it back in as the active one; no frame ever copies its state
+//! anywhere to survive a park. Every frame is entered at the entry sp
+//! and every pop returns the stack to it. No register file is
 //! allocated, pooled, or carried per call.
 //!
 //! Stack invariant: `stack.len() == entry_sp()` whenever a frame is
@@ -18,21 +20,26 @@
 //! stacks directly above the crossing and the stack IS the whole call
 //! story (traces walk it; re-entrancy never stashes a cursor). `do_ret`
 //! releases the returning frame's reference-typed registers (the
-//! destructors), transfers the pending root reference once, and either
-//! lands the value in the caller's dst or answers it as the root result.
+//! destructors), transfers the pending root reference once, hands the
+//! frame's future slot back (an async body's `Ret` settles it), and
+//! either lands the value in the caller's dst or answers it as the root
+//! result.
 
 use super::code::Code;
 use super::*;
 
 /// One rut frame position — the machine's own execution state: the
-/// function id, the resume pc, the window's base on the ONE stack, and the
-/// caller's dst. Register `r` of this frame is `stack[base + r]`.
+/// function id, the resume pc, the window's base on the ONE stack, the
+/// caller's dst, and the future this frame's `Ret` settles (an async
+/// body's frame; null for every other frame — the frame owns one
+/// reference to it from its entry to its `Ret`).
 #[derive(Clone, Copy)]
 pub struct RutFrame {
     pub func: u32,
     pub pc: u32,
     pub base: u32,
     pub ret_dst: Option<Reg>,
+    pub fut: Slot,
 }
 
 /// One frame on the unified call stack: a rut frame (the machine runs
@@ -203,18 +210,56 @@ impl CallStack {
             pc: 0,
             base: base as u32,
             ret_dst,
+            fut: Slot::null(),
         }));
     }
 
-    /// Execute `Ret`: returns the root answer if no caller frame takes
-    /// the value — the stack emptied, or the frame below is a host
-    /// crossing (the nested run's host caller receives it).
+    /// Enter a rut frame from PREPARED argument slots — the entry for a
+    /// body started from captured values (an inline await, a task root).
+    /// Resize at the entry sp, copy `args[i]` into register `i`, retain
+    /// each arg whose declared param is ref-repr (this entry owns the
+    /// retains — unlike [`CallStack::enter`], whose caller does), push
+    /// the frame at pc 0 with `fut` as its settling future (one
+    /// reference, owned from entry to `Ret`).
+    pub(in crate::engine) fn enter_slots(
+        &mut self,
+        code: &Code,
+        heap: &Heap,
+        func: u32,
+        args: &[Slot],
+        ret_dst: Option<Reg>,
+        fut: Slot,
+    ) {
+        let base = self.entry_sp(code);
+        debug_assert_eq!(self.stack.len(), base, "the stack sits at the entry sp");
+        self.stack.resize(base + code.regs_len(func), Slot::int(0));
+        for (i, &v) in args.iter().enumerate() {
+            if code.is_ref(code.param_ty(func, i)) {
+                heap.retain(v);
+            }
+            self.stack[base + i] = v;
+        }
+        self.frames.push(Frame::Rut(RutFrame {
+            func,
+            pc: 0,
+            base: base as u32,
+            ret_dst,
+            fut,
+        }));
+    }
+
+    /// Execute `Ret`: returns the root answer (with the popped frame's
+    /// future slot, if it settled one) if no caller frame takes the
+    /// value — the stack emptied, or the frame below is a host crossing
+    /// (the nested run's host caller receives it). The answered future
+    /// slot is a BORROW (no reference transfers): the caller settles it
+    /// and releases the frame's own reference there.
     pub(in crate::engine) fn do_ret(
         &mut self,
         code: &Code,
         heap: &Heap,
         val: Slot,
-    ) -> Option<RootRet> {
+    ) -> (Option<RootRet>, Slot) {
         let Some(Frame::Rut(f)) = self.frames.pop() else {
             unreachable!("Ret pops a rut frame — a host frame never executes ops");
         };
@@ -248,14 +293,17 @@ impl CallStack {
                 // value discarded — consume the pending ref
                 heap.release(val);
             }
-            None
+            (None, f.fut)
         } else {
             // the caller owns the pending reference (the caller-release
             // law): decode nothing here
-            Some(RootRet {
-                slot: val,
-                ty: ret_ty,
-            })
+            (
+                Some(RootRet {
+                    slot: val,
+                    ty: ret_ty,
+                }),
+                f.fut,
+            )
         }
     }
 
@@ -275,6 +323,51 @@ impl CallStack {
             }
         }
         self.stack.truncate(self.entry_sp(code));
+    }
+
+    /// Pop EVERY frame, releasing each one's ref-typed registers in
+    /// register order (the unwind loop) — then truncate to 0. Answers
+    /// the frames' non-null `fut` slots, innermost first, each OWNED
+    /// by the caller: a frame's `fut` reference is never released
+    /// here — it transfers (the settle's caller releases it after the
+    /// settle).
+    pub(in crate::engine) fn release_all(&mut self, code: &Code, heap: &Heap) -> Vec<Slot> {
+        let mut futs = Vec::new();
+        while let Some(frame) = self.frames.pop() {
+            if let Frame::Rut(f) = frame {
+                if !unsafe { f.fut.r.is_null() } {
+                    futs.push(f.fut);
+                }
+                for &i in code.ref_regs(f.func) {
+                    heap.release(self.stack[f.base as usize + i as usize]);
+                }
+            }
+        }
+        self.stack.clear();
+        futs
+    }
+
+    /// The frames' non-null `fut` slots, innermost first — a READ (no
+    /// reference transfers; the frames keep theirs). The failure lane
+    /// reads this, unwinds, then settles each slot (the frame's own
+    /// `fut` reference is what the settle's caller releases).
+    pub(in crate::engine) fn frame_futures(&self) -> Vec<Slot> {
+        self.frames
+            .iter()
+            .rev()
+            .filter_map(|f| match f {
+                Frame::Rut(r) if !unsafe { r.fut.r.is_null() } => Some(r.fut),
+                _ => None,
+            })
+            .collect()
+    }
+
+    /// The buffers' charge — what a parked stack costs the heap budget
+    /// (the parked-stack law: a parked task's stack is heap-charged
+    /// while it parks).
+    pub(in crate::engine) fn bytes(&self) -> u64 {
+        (self.frames.capacity() * std::mem::size_of::<Frame>()
+            + self.stack.capacity() * std::mem::size_of::<Slot>()) as u64
     }
 }
 
@@ -310,11 +403,20 @@ impl Vm {
         d.stack.enter(code, func, args, ret_dst);
     }
 
-    /// Execute `Ret` — the stack transition lives on the CallStack capsule.
+    /// Execute `Ret` — the stack transition lives on the CallStack
+    /// capsule; a frame that carried a future settles it here (an async
+    /// body's `Ret`): the answer moves into the cell, the frame's own
+    /// reference goes back.
     pub(crate) fn do_ret(&mut self, val: Slot) -> Option<RootRet> {
-        let d = self.domains();
-        let (code, heap) = (d.code, d.heap);
-        d.stack.do_ret(code, heap, val)
+        let (root, fut) = {
+            let d = self.domains();
+            d.stack.do_ret(d.code, d.heap, val)
+        };
+        if !unsafe { fut.r.is_null() } {
+            self.settle(fut, Settled::Done, val); // retains `val` once more for the answer lane
+            self.heap().release(fut); // the frame's own reference
+        }
+        root
     }
 
     /// Pop and release every frame above `base` through the CallStack
@@ -333,10 +435,15 @@ impl Vm {
     /// parked run resumable; resuming re-runs the host fn from its op,
     /// the standing host-fn-trap rule). A stack still holding a rut
     /// frame (an abandoned parked run) is superseded: a fresh root call
-    /// owns the machine. Queued `dispose` calls drain before the answer.
-    /// The answer follows [`RootRet`]: a ref answer's pending reference
-    /// is the caller's.
+    /// owns the machine. A fuel-parked TASK is cancelled first — an
+    /// abandoned park is a cancellation. Queued `dispose` calls drain
+    /// before the answer. The answer follows [`RootRet`]: a ref answer's
+    /// pending reference is the caller's. `Parked`/`Cancelled` are
+    /// unreachable here — no root frame carries a future.
     pub(super) fn run_root(&mut self, func: u32, params: &[Slot]) -> Result<RootRet, Trap> {
+        if let Some(id) = self.sched().fuel_parked {
+            self.cancel_task(id);
+        }
         if self.is_parked() {
             self.unwind_to(0);
         }
@@ -346,7 +453,8 @@ impl Vm {
             self.set_reg(i as Reg, p);
         }
         match self.run_loop() {
-            Ok(v) => self.drain_disposal(v),
+            Ok(Step::Ret(v)) => self.drain_disposal(v),
+            Ok(_) => unreachable!("a root run cannot park or cancel (Phase 1)"),
             Err(t) => {
                 // a fuel park on a clean stack keeps the frame parked
                 // for resume(); every other trap unwinds — including a

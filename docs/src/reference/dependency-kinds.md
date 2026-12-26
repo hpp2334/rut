@@ -253,9 +253,10 @@ target says `` `helper` is not exported by `pkga` — mark it `export`
 there ``, a leaf the target's source never declares states the bare
 law — and a leaf name spelled twice in one file errors at the second
 spelling (the name is the rule, never the package). `export async function`
-crosses like any `export function` — the consumer's call answers the closed
-`Future<answer>` — except the generic shape, which refuses at the edge's
-line. The full leaf law, with every diagnostic, is
+crosses like any `export function` — the consumer's call answers
+`Future<answer>`; the generic shape crosses too, its instantiation
+emitted beside its owner where the consumer's body meets it. The full
+leaf law, with every diagnostic, is
 [Uses](modules-and-visibility.md).
 
 **This is a breaking law change.** Mounting was always transitive, and

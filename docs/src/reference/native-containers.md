@@ -80,9 +80,9 @@ export struct MyMap {
 Consumers recover values with `opaque::downcast<V>(box)` — `nil` on
 mismatch, checked, never a trap ([opaque](opaque.md)).
 
-## The connection contract — two checkpoints
+## The connection contract — two check lanes
 
-| checkpoint | when | checks | errors to |
+| check lane | when | checks | errors to |
 |---|---|---|---|
 | **compile/verify** | compile / verify | every call vs the declared host rows: concrete types over the crossing set. Checking needs **no Rust**. | rut author |
 | **boot join** | boot | every host function referenced by rut code has a bound, signature-equal implementation — a pure data compare ([host functions](host-fns.md)). | loader / embedder |

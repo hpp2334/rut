@@ -11,8 +11,8 @@
 //! (exhaustive over the real ops plus the unreachable `Op::Pad` pin).
 //!
 //! There is no weak row, no `Phantom`/retired row, and no `Pad` row; the
-//! withdrawn tag numbers remain gaps and the four newest tags are appended
-//! at 85–88.
+//! withdrawn tag numbers remain gaps and the newest tags are appended at
+//! 89–92 (the future family).
 
 /// Invoke `$cb! { ... }` once with the full row list.
 ///
@@ -99,6 +99,10 @@ macro_rules! op_table {
             (T_DECODEUTF8, 86, op_decodeutf8, t_decodeutf8, Op::DecodeUtf8 { .. }),
             (T_MAPNEW, 87, op_mapnew, t_mapnew, Op::MapNew { .. }),
             (T_MAPENTRIES, 88, op_mapentries, t_mapentries, Op::MapEntries { .. }),
+            (T_MAKEFUTURE, 89, op_makefuture, t_make_future, Op::MakeFuture { .. }),
+            (T_MAKEFUTUREI, 90, op_makefuturei, t_make_future_i, Op::MakeFutureI { .. }),
+            (T_AWAIT, 91, op_await, t_await, Op::Await { .. }),
+            (T_HOSTFUTURE, 92, op_hostfuture, t_host_future, Op::HostFuture { .. }),
         }
     };
 }
@@ -106,7 +110,7 @@ macro_rules! op_table {
 use super::Op; // the rows' `Op::…` patterns resolve here, at the defining site
 
 /// The number of op tag slots (including withdrawn gaps).
-pub const NTAGS: usize = 89;
+pub const NTAGS: usize = 93;
 
 macro_rules! op_tags {
     ($(($tag:ident, $num:literal, $op:ident, $t:ident, $pat:pat)),* $(,)?) => {

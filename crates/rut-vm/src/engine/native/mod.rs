@@ -8,6 +8,7 @@ use super::*;
 mod array;
 mod bytes;
 mod float;
+mod future;
 pub(crate) mod map;
 mod str;
 
@@ -42,6 +43,15 @@ impl Vm {
             Nat::TablePut | Nat::TableGet | Nat::TableHas | Nat::TableRemove | Nat::TableLen => {
                 self.call_map_nat(nat, recv, args, dst)
             }
+            // the future vocabulary — the launcher rows' lowerings
+            // (launch, abort, sleep, race2, race_all, completer, resolve)
+            Nat::FutureLaunch
+            | Nat::FutureAbort
+            | Nat::Sleep
+            | Nat::Race2
+            | Nat::RaceAll
+            | Nat::CompleterNew
+            | Nat::CompleterResolve => self.call_future_nat(nat, recv, args, dst),
             // the float math surface — the f64 rows and their f32 twins
             // (the float primitives' own member surface; the width
             // rides the nat)

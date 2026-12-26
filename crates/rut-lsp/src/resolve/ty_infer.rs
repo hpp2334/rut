@@ -17,7 +17,7 @@
 //! engine's own laws (real typing stays rut-compiler's lane): a call to an
 //! `async` fn answers `Future<R>` (`R` = written ret, `nil` when
 //! unwritten — the sugar law), an `async { }` block mints
-//! `Future<T>` (T from the body's valued returns, the weave's founds
+//! `Future<T>` (T from the body's valued returns, the engine's founds
 //! law), and `await e` unwraps a head that is EXACTLY `Future` (the
 //! `compile_await` law — no `?` peel, an optional future is not
 //! awaitable). Call sites price the ret through a first-order
@@ -220,10 +220,10 @@ pub(crate) fn expr_ty<'a>(
         }
         // `async { .. }` mints `Future<T>` — the engine's
         // `compile_async_block` law. T is the body's answer: the first
-        // valued `return` (the weave records each return's found type
-        // and unifies them), else `nil`. A TAIL expression has NO
-        // engine counterpart — the weave compiles and DISCARDS it (no
-        // answer-field write), so a tail-only block answers
+        // valued `return` (the compiler records each return's found
+        // type and unifies them), else `nil`. A TAIL expression has NO
+        // engine counterpart — the compiler compiles and DISCARDS it
+        // (no answer-field write), so a tail-only block answers
         // `Future<nil>` exactly like the engine
         ExprRef::AsyncBlock(h) => {
             let t = first_return(ast, h.get(ast).body).and_then(|e| expr_ty(home, idxs, e, qual));
@@ -746,8 +746,8 @@ fn future_ty(inner: Ty) -> Ty {
 
 // `bind_var` lives beside the shape walks it feeds (`world::ty`).
 
-/// an async body's first valued `return`, source order — the engine's
-/// weave records EVERY return's found type and unifies them into the
+/// an async body's first valued `return`, source order — the compiler
+/// records EVERY return's found type and unifies them into the
 /// answer (display answers with the first; disagreeing returns are
 /// already the check lane's diagnosis). A lambda's returns are the
 /// lambda's own — the scan stops at its body

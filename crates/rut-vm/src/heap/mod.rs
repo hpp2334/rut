@@ -19,6 +19,7 @@ mod alloc;
 mod arena;
 pub(crate) mod blocks;
 pub(crate) mod cell;
+pub(crate) mod future;
 pub mod map;
 mod own;
 mod refs;
@@ -31,6 +32,7 @@ pub(crate) use arena::{drop_block, release_ref_slot, Arena, ReleasePlan};
 pub(crate) use blocks::{Blk, Blocks};
 
 pub use cell::{ArrData, ArrKind, CellData, CellVal, Slots, StrVal, TraceFrame};
+pub use future::{Driver, FutureCell, FutureState, Listener, Settled, Source};
 // `cell` is the unsafe sibling of `cell_of`; no site names it yet, but the
 // heap keeps the pair as one accessor surface.
 #[allow(unused_imports)]
@@ -129,6 +131,14 @@ impl Heap {
             a.peak.set(next);
         }
         Ok(())
+    }
+
+    /// Refund bytes the charge lane lent: a parked task's stack charge
+    /// comes back when the task runs, dies, or is destroyed (the same
+    /// `saturating_sub` the arena's release path uses).
+    pub(super) fn refund(&self, bytes: u64) {
+        let a = &*self.acct;
+        a.used.set(a.used.get().saturating_sub(bytes));
     }
 
     /// The block store an array push hands to `ArrData::push` after

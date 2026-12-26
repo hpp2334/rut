@@ -11,7 +11,7 @@ impl Vm {
         op: &Op,
         _regs: *mut Slot,
         pc: u32,
-    ) -> Result<Flow<RootRet>, Trap> {
+    ) -> Result<Flow<Step>, Trap> {
         let Op::Call {
             func,
             argv_off,
@@ -47,7 +47,7 @@ impl Vm {
         op: &Op,
         _regs: *mut Slot,
         pc: u32,
-    ) -> Result<Flow<RootRet>, Trap> {
+    ) -> Result<Flow<Step>, Trap> {
         let Op::CallI {
             slot,
             argv_off,
@@ -70,7 +70,7 @@ impl Vm {
         op: &Op,
         _regs: *mut Slot,
         pc: u32,
-    ) -> Result<Flow<RootRet>, Trap> {
+    ) -> Result<Flow<Step>, Trap> {
         let Op::CallFn {
             fval,
             argv_off,
@@ -90,7 +90,7 @@ impl Vm {
         op: &Op,
         _regs: *mut Slot,
         pc: u32,
-    ) -> Result<Flow<RootRet>, Trap> {
+    ) -> Result<Flow<Step>, Trap> {
         let Op::CallNat {
             nat,
             recv,
@@ -116,7 +116,7 @@ impl Vm {
         op: &Op,
         regs: *mut Slot,
         _pc: u32,
-    ) -> Result<Flow<RootRet>, Trap> {
+    ) -> Result<Flow<Step>, Trap> {
         let Op::Ret { val } = op else {
             unreachable_op!("op_ret: unexpected op")
         };
@@ -124,7 +124,7 @@ impl Vm {
             .map(|r| unsafe { *regs.add(r as usize) })
             .unwrap_or(Slot::int(0));
         if let Some(out) = self.do_ret(v) {
-            Ok(Flow::Done(out))
+            Ok(Flow::Done(Step::Ret(out)))
         } else {
             Ok(Flow::Redispatch)
         }
@@ -175,9 +175,10 @@ impl Vm {
             unreachable!("declared-fill law, the walk (Emitter::finish)")
         };
         // an engine-backed thunk: a bodyless FuncCode whose
-        // `host` names the registered body — the sleep future's
-        // `Future::yield`. Run the host crossing; there is no frame to
-        // enter (the same law `Op::Call` applies to host fns).
+        // `host` names the registered body — what a `CallI` reaches
+        // when the row is host-backed. Run the host crossing; there
+        // is no frame to enter (the same law `Op::Call` applies to
+        // host fns).
         if self.code().program().funcs[fid as usize].host.is_some() {
             self.call_host(fid, argv_off, argc, dst)?;
             self.top_rut_mut().pc = pc + 1;

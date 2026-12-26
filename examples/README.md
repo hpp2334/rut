@@ -351,7 +351,7 @@ its rut face ship together:
   `src/index.rut`, the rows in `net/index.rut` and
   `stream/index.rut` beside it. THREE async rows (the request, the
   drain, the stream read — each expands into its
-  `__start`/`__yield`/`__take`/`__cancel` family the weave drives)
+  `__start`/`__yield`/`__take`/`__cancel` family the engine drives)
   and FIVE sync readbacks, all concrete over the crossing set:
 
   ```rut
@@ -419,13 +419,15 @@ its rut face ship together:
   // terse: await client.get(u).build().send()
   ```
 
-  One engine adaptation, disclosed: async METHODS are not woven in
-  this build (the v1 diagnostic — the loop's tasks are async free
-  functions), so each async point is a sync method whose body calls the
-  private async free function below it — the call mints the engine frame
-  inside the method and the method returns it typed `Future<T>`; the
-  caller's `await` consumes it (the `sleep` surface's exact
-  crossing). The face the caller sees is the async-only one. And the
+  The async shape, disclosed: async methods are legal — and the
+  `http` face this passage describes spells each async point as a
+  sync method over an inline `async { }` block (`send` / `body` /
+  `next`): the block awaits the pkg's host async rows
+  (`http_send` / `http_body` / `http_stream_next`), the method mints
+  the future and answers it typed `Future<T>`; the caller's `await`
+  consumes it. Example 06 itself awaits plain private async free
+  functions (`do_list`, `rgh_main`, …) — no wrapper shape needed.
+  The face the caller sees is the async-only one. And the
   DELETE verb is spelled `del`: `delete` is a REMOVED word in rut's
   grammar (the dynamic-property statement; the `out`-not-`print`
   precedent) — the same crossing under an honest name, the wire

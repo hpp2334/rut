@@ -19,29 +19,18 @@ impl<'a, 'b, 'r> FnCompiler<'a, 'b, 'r> {
             return Err(());
         };
         let fd = fnode.get(self.pkg_scope.files()).clone();
+        let callee_is_async = fd.is_async();
         // THE ONE CALL LANE (the compile law): a local `host function` row
         // lowers exactly like an imported one — the row's wire signature,
         // the bodyless thunk inst, one call shape. A local host row
         // is ordinary source here: `local_host_as_foreign` lowers it
         // through the one row-lowering, `compile_foreign_call` emits.
         // The route rides BEFORE the async landing — an async host row
-        // mints the host future family, never the ordinary weave.
+        // mints the host future over its `__start` cell, never the
+        // ordinary call.
         if fd.linkage() == rut_ast::Linkage::Host {
             let ef = self.local_host_as_foreign(nid, fnode, sp)?;
             return self.compile_foreign_call(nid, &ef, generics, args, expected, sp);
-        }
-        // the async landing: an async function's call site mints
-        // the frame — the call's value IS the frame cell (widening to
-        // `Future<T>` through the registered impl)
-        if fd.is_async() {
-            if !generics.is_empty() {
-                self.build
-                    .err(sp, "generic async functions are not woven in this build");
-                return Err(());
-            }
-            return crate::pkg::body::asyncfn::block::compile_async_call(
-                self, fd.name, fnode, &args, expected, sp,
-            );
         }
         // the checker's env keys by id; the tree's spans die at this
         // boundary (Phase 7 carries the Name through)
@@ -301,6 +290,15 @@ impl<'a, 'b, 'r> FnCompiler<'a, 'b, 'r> {
             iface_origins,
         };
         let fid = crate::pkg::mono::ensure_inst(self.pkg_scope, self.types, self.build, inst);
+        // the parked-stack law's call shape: an async callee mints a
+        // cold future over the instantiation — the ordinary generic
+        // lane above resolved it (generics included); the call's value
+        // is the `Future<ret>` cell
+        if callee_is_async {
+            return Ok(crate::pkg::body::asyncfn::call::make_future(
+                self, fid, &aregs, ret_ty, sp,
+            ));
+        }
         let dst = if ret_ty == TY_NIL {
             None
         } else {
@@ -425,6 +423,14 @@ impl<'a, 'b, 'r> FnCompiler<'a, 'b, 'r> {
             self.emit,
             iface_origins,
         );
+        // the parked-stack law's call shape: an async method mints a
+        // cold future over its instantiation (the receiver is the
+        // pooled span's first register, the callee's parameter order)
+        if mnode.get(self.pkg_scope.files()).is_async() {
+            return Ok(crate::pkg::body::asyncfn::call::make_future(
+                self, fid, &aregs, proj.ret, sp,
+            ));
+        }
         let dst = if proj.ret == TY_NIL {
             None
         } else {

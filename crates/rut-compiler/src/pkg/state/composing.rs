@@ -1,10 +1,8 @@
 //! A shape described, then interned (Law 6): `TypeComposing` is a type
 //! described out of ids already in hand — a leaf is a `TypeId`, a node
-//! one of the six structural shapes — and [`TypeComposing::intern`] is
+//! one of the seven structural shapes — and [`TypeComposing::intern`] is
 //! the ONE door that makes it a row (reuse the row for this shape, or
-//! create it; leaves first, left to right). The six makers the door
-//! replaces lived on the old checker as `mk_array`, `mk_map`,
-//! `mk_iface_obj`, `mk_opt`, `mk_tuple` and `mk_fn_ty`; their work —
+//! create it; leaves first, left to right). The makers' work —
 //! the family tag, the label rendered from the parts' labels, the
 //! boot-row arm for a crossing `?T`, a tuple's field names — lives
 //! here and nowhere else under `crates/rut-compiler`.
@@ -34,6 +32,9 @@ enum Composing {
     Fn(Vec<TypeComposing>, Box<TypeComposing>),
     /// an interface's id in the descriptor table
     IfaceObj(u32),
+    /// `Future<T>` — the engine's own future cell (the parked-stack
+    /// law): composed structurally like `map<K, V>`.
+    Future(Box<TypeComposing>),
 }
 
 impl From<TypeId> for TypeComposing {
@@ -97,6 +98,13 @@ impl TypeComposing {
     pub(crate) fn iface_obj(iface: u32) -> TypeComposing {
         TypeComposing {
             kind: Composing::IfaceObj(iface),
+        }
+    }
+
+    /// `Future<T>` — the engine's own future cell.
+    pub(crate) fn future(elem: impl Into<TypeComposing>) -> TypeComposing {
+        TypeComposing {
+            kind: Composing::Future(Box::new(elem.into())),
         }
     }
 
@@ -164,6 +172,15 @@ impl TypeComposing {
                         base: desc.base,
                         args: desc.args,
                     },
+                })
+            }
+            Composing::Future(elem) => {
+                let elem = elem.intern(types, names);
+                let name = Name::new(sym::FUTURE, format!("Future<{}>", types.name(elem)));
+                types.intern_row(RutType {
+                    name,
+                    inst: None,
+                    kind: TyKind::Future { elem },
                 })
             }
         }

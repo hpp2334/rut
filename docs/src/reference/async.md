@@ -1,18 +1,19 @@
 # Async and await
 
-rut's concurrency is **pull-based**. An `async function` compiles into the
-driven half of a hidden frame type — a **cold future** that only
-progresses when driven. There are no promises, no microtask queue, and
-no implicit scheduling: **the host owns time**. One noun (`Future<T>`,
-a builtin `intrinsic struct`), one consume law (`await` **or** launch —
-exactly one), one pender (`sleep`; an embedder may mount its own).
+rut's concurrency is **pull-based**. An `async function` compiles to an
+ordinary function; `await` is one engine operation that parks the
+running task's call stack, and the engine resumes that stack in place.
+There are no promises, no microtask queue, and no implicit scheduling:
+**the host owns time**. One noun (`Future<T>`, imported from
+`"builtin"`), one driver per future, one pender (`sleep`; an embedder
+may mount its own).
 
 | | Push (promises) | rut (poll) |
 |---|---|---|
 | created | starts executing on the next microtask | **cold** — nothing runs until awaited or launched |
 | completion | pushes callbacks through a job queue | nobody drives ⇒ nobody pays |
-| allocation | promise + reactions per `then` | one hidden frame record per mint; locals are cell-backed |
-| cancellation | abort flag / never settles | `abort()` flags the frame; the probe at its checkpoint runs the drop path |
+| allocation | promise + reactions per `then` | one task stack per launched future; nested awaits share it |
+| cancellation | abort flag / never settles | the parked stack is unwound — frames release top-down |
 | host integration | the host must drain a job queue | the engine drives: `run_until_idle(wait)`; raw doors stay public for hand-driving |
 
 ## `Future<T>` — the one async type
@@ -20,14 +21,23 @@ exactly one), one pender (`sleep`; an embedder may mount its own).
 Every async producer answers the **same** type: an `async function` call, an
 `async { }` block, `sleep`, `select2`, `completer` — all `Future<..>`,
 so `await`/`select2`/`launch_future` never ask "which kind".
-`Future<T>` is a **closed** builtin `intrinsic struct`: the source
-declares no field and no constructor — the compiler synthesizes exactly
-one private `opaque` slot (field 0) into the compiled type and the
-descriptor its exports carry, and the engine mints the struct by its
-type name + slot 0, sealing the frame there. It carries no public members — a user
-type cannot BE a future (the struct carries no user-visible contract to
-implement, and its only construction is the compiler's). The hidden
-frame is representation; the handle is the surface.
+`Future<T>` is the **engine's own type** — a type kind composed
+structurally like `map<K, V>`, still **import-gated** (`import { Future
+} from "builtin"`). The source declares no field and no constructor; a
+user type cannot BE a future. A future is one heap cell in one of three
+states:
+
+- **cold** — a body (the function's id) and its captured arguments;
+  nothing has run yet;
+- **running** — driven by exactly one source: a task (its own, once
+  launched — or its first awaiter's stack, inline), or an engine source
+  (a timer, a host row family, a manual resolver, a race);
+- **settled** — `Done` (the answer), `Failed` (a trap), or
+  `Cancelled`.
+
+The engine mints the cell (`Op::MakeFuture` at a call site, `Op::HostFuture`
+behind a host async call, the launcher natives) and `Op::Await` consumes
+it.
 
 ## `async function`, `async { }`, and `await`
 
@@ -69,9 +79,9 @@ function work() -> Future<nil> {
 ```
 
 The `async { }` **block** is the primitive: one expression form
-(keyword before a block). Evaluating it **mints the frame** — the mint
+(keyword before a block). Evaluating it **mints the future** — the mint
 is pure, so an async block is legal in sync code (`launch_future(async
-{ .. })`, a `select2` arm); the frame runs when driven. Its type is
+{ .. })`, a `select2` arm); the body runs when driven. Its type is
 `Future<T>` with `T` inferred from the block's `return` statements
 (function-body rules); an annotated position pins it
 (`let f: Future<str> = async { .. }`). The block's reads capture the
@@ -86,29 +96,28 @@ Rules:
   `await`ed or launched.
 - `await` is legal only inside an async body (an `async function` or an
   `async { }` block), and its operand must be a `Future<..>` — plain
-  type identity, since every producer mints the closed struct.
-- A future is awaited or launched by **exactly one driver**; each path
-  consumes it. Driving one frame from two paths is a disclosed misuse,
-  not a soundness hole.
+  type identity, since every producer mints the same type kind. An
+  `await` reached with no task running traps (`await outside an async
+  body`) — the op parks the running task's stack, so there must be one.
 - `launch_future(launch_future(f))` is a **type error**: the receipt is
   not a `Future` ([launched futures](launched-futures.md)).
-- Async **methods** are not woven in this build — async points are
-  free functions or `async { }` blocks inside sync methods (the standard
-  HTTP face mints inside its methods).
-- Cancellation-by-drop: the probe at the resumed checkpoint branches to
-  a drop path that releases the frame's cell-backed locals (their
-  `[disposal]` members run, [the Rc heap](rc-heap.md)), retires the
-  state, and returns. A frame never reads its own cancellation as a
-  value — the drop path at the next checkpoint is the only place it is
-  observable.
+- Cancellation is an unwind of a parked stack
+  ([launched futures](launched-futures.md)): a task can only be
+  cancelled while parked — or it is flagged and dies at its next park.
+  Its frames release top-down, `[disposal]` bodies run in the drain,
+  and its future settles `Cancelled`; a cancelled future cancels the
+  tasks waiting on it. A trap does the same with `Failed`, and the trap
+  re-raises in each waiter.
 
 ## The standard launcher set
 
-Launchers are **host rows** — ordinary rut code over the closed
-`Future` struct, provided by the `rut/futures` package alone. Its
-`__launch`/`__abort` rows are file-private there: a launch is
+The engine's launcher vocabulary — `launch`, `abort`, `sleep`, `race2`,
+`race_all`, `completer`, `resolve` — lives in `builtin`'s `launcher`
+module as **engine intrinsics**, gated by a manifest capability
+(`builtin: { launcher: true }`). `futures` is ordinary rut over those
+rows, and its manifest alone declares the capability: a launch is
 `launch_future(f)`, a cancel is `LaunchedFutureHandle::abort()` — no
-other module spells either:
+other package spells either (the one-launcher law):
 
 ```rut
 export function launch_future<T>(f: Future<T>) -> LaunchedFutureHandle<T>;
@@ -116,53 +125,115 @@ export function sleep(ms: u32) -> Future<nil>;
 // LaunchedFutureHandle<T>: the receipt — one member, abort() -> bool
 ```
 
-Each embedder offers `rut/futures` (the rows `__launch`, `__abort`,
-`__sleep`, `__sleep_yield` ride the package's own module tree) and
-installs the row
-bodies. A world that offers neither simply has no launcher; `await`
-still works inline.
-
-The crossings cross as **`opaque`**: `opaque(f)` seals a frame on the
-way out, `opaque::downcast<Future<nil>>(b) -> ?Future<nil>` recovers it
-on the way in ([opaque — erasure and downcast](opaque.md)). `sleep(ms)` is
-literally that downcast over the engine's minted sleep frame.
+Each embedder offers `rut/futures` (a plain source package — it carries
+no host rows of its own). A world that offers neither simply has no
+launcher; `await` still works inline.
 
 Host async functions declared in any package's source —
-`export host async function fetch(url: str) -> bytes;` — mint the same cold
-frames; the embedder backs them with a `Completer`
+`export host async function fetch(url: str) -> bytes;` — mint the same
+running futures over the host's state cell; the embedder backs them
+with a `Completer`
 ([the host futures bridge](host-futures.md)).
 
 ## What the compiler emits
 
-One async producer compiles into **one** code body over existing ops
-only — no new vocabulary:
+An async body compiles as an ordinary function: its locals are
+registers, its `return` is an ordinary `Ret`. The async surface is four
+ops and seven natives:
 
-- a hidden **frame record** is the future:
+| Op | Shape | Meaning |
+|---|---|---|
+| `MakeFuture` | `dst, func, argv_off, argc` | mint a **cold** future over the body `func`, the pooled argument registers its captured values; `dst` holds the future |
+| `MakeFutureI` | `dst, slot, argv_off, argc` | the same over an interface slot — `func` is the vtable row an interface call would reach |
+| `Await` | `fut, dst` | the await: a settled future writes its answer into `dst`; otherwise the running task parks on the future's listener list |
+| `HostFuture` | `dst, cell, poll, take, cancel` | mint a **running** future over a host async fn's state cell and its `__yield`/`__take`/`__cancel` rows |
 
-  | field | content |
-  |---|---|
-  | `state` | the checkpoint enum's member singleton; **null = completed or dropped** |
-  | `cancelled` | the abort flag |
-  | `awaiter` | the frame awaiting this one |
-  | `pending` | the future this one parks on |
-  | `[4..]` | locals — every binding, cell-backed (an async block's captures included) |
+The seven natives ride `Op::CallNat`, spelled as `intrinsic function`
+rows in `builtin`'s capability-gated `launcher` module: `launch`
+(a cold body future gets its own task), `abort` (`true` iff the future
+was unsettled), `sleep` (a `Future<nil>` timer armed at
+`now + max(ms, 1)`), `race2` / `race_all` (a cold race future — an
+empty cohort traps), `completer` (a running manual future), `resolve`
+(`true` iff it settled a pending manual future).
 
-- a per-producer **checkpoint enum** whose member index *is* the resume
-  state, dispatched with a branch table — **the state field is the pc**;
-- each await site: read the callee's state; not done → drive one step
-  (through the frame sealed in the struct's `opaque` field — the engine
-  ABI, unspelled); still pending → store the
-  awaiter/pending edges, set the state, and `ret` — suspension is a
-  plain return whose caller reads the state field for the answer
-  (`Done | Parked`);
-- the drop path: clear the pending edges, release ref locals in binding
-  order, retire.
+The countdown above walks like this:
 
-Locals are mirrored into the frame cell uniformly, so no liveness
-analysis decides which locals survive a park. A completed frame re-drive
-answers at the dispatch default (a silent retire). The `awaiter`/`pending`
-pair is one-directional — a driven frame re-enqueues its awaiter, and no
-cycle forms.
+```text
+main        MakeFuture { func: countdown, args: (Logger, 3) }   — a COLD cell; nothing runs
+launch_future  CallNat launch                                   — the future gets its own task;
+                                                                   the task's stack enters the body
+task step     ordinary ops — the loop, the counter,
+              CallNat sleep  -> a timer future armed at now + 1000
+await         Await { fut, dst }   — the task parks on the timer's
+                                     listener list; its call stack is
+                                     stowed, and the machine's active
+                                     stack returns to the root
+clock lane    the deadline expires -> the timer settles Done(nil)
+              -> the task wakes Ready, its stack is swapped back in
+                 at the saved pc, the answer lands in dst
+return        Ret — the body's frame settles its future Done(i);
+              the task is freed
+```
+
+A nested `await` — a body awaiting a future another body drives —
+parks the same task again: every frame of its call chain is stowed
+whole, each at its own saved pc. Nothing copies a frame anywhere to
+survive a park: suspension stops a stack and keeps it.
+
+## One driver, any waiters
+
+A future is driven exactly once — inline on its first awaiter's stack,
+or by its own task once launched. Everyone else who awaits it is a
+**waiter**: the task parks on the future's listener list and wakes with
+the same answer when it settles. So awaiting an already-launched future
+is a legal **join**:
+
+```rut
+async function echoed<T>(f: Future<T>, log: Logger) -> T {
+    let h = launch_future(f);
+    let v = await f;            // the launch drives it, the await joins it
+    return v;
+}
+```
+
+A second `launch` on a driven or settled future is a runtime trap
+(`the future is already driven or settled`); a launch of an
+engine-sourced future that already runs is a no-op. A `Failed` future
+re-raises its trap in every waiter; a `Cancelled` one cancels them.
+
+## Generic async functions and async methods
+
+An async function may be generic — its body compiles once in its owner
+against the type parameters' placeholders, and each instantiation is
+emitted beside its owner where a consumer meets it (the generic law).
+An async method is an ordinary method whose body contains `await`: it
+can be called directly, dispatched through an interface (the call site
+emits `MakeFutureI` over the vtable slot), and imported across packages
+(the export row is the body's own):
+
+```rut
+// a generic async function
+async function pair<T>(a: T) -> (T, T) {
+    await sleep(1);
+    return (a, a);
+}
+
+// an async method, called directly and through an interface
+struct Clock { n: u32;
+    public async function tick(self) -> u32 { await sleep(10); return self.n; }
+}
+```
+
+What stays refused: an async function **value** (`let f =
+some_async_fn;` — "async functions have no value in this build") and
+`await` on a receipt (a `LaunchedFutureHandle` is not a `Future`).
+
+## `sleep(0)` is `sleep(1)`
+
+The `sleep` native arms its deadline at `now + max(ms, 1)`: a zero
+sleep stays a **real yield** — the task parks, the clock advances one
+tick, and the rest of the queue gets its turn before the sleeper
+resumes. A timer future settles only when the clock lane expires it.
 
 ## The driving loop
 
@@ -173,9 +244,9 @@ the trap — one door does the whole drive
 ```rust
 vm.call::<_, ()>("boot", (args,))?;
 match vm.run_until_idle(rut_vm::interp::Wait::Block) {
-    Ok(rut_vm::interp::Idle::Drained) => {},  // every frame retired
+    Ok(rut_vm::interp::Idle::Drained) => {},  // every task retired
     Ok(_) => unreachable!(),                  // Block never answers WouldBlock
-    Err(trap) => { /* print and exit; other frames may stay pending */ }
+    Err(trap) => { /* print and exit; other tasks may stay pending */ }
 }
 ```
 
@@ -189,19 +260,16 @@ event loop (a frame per tick) and tests that want per-step control:
 
 | Engine API | Meaning |
 |---|---|
-| `vm.launch(fut)` | enqueue a future (the queue owns one reference) |
-| `vm.cancel(fut) -> bool` | flag cancellation + re-enqueue; `false` when already retired |
-| `vm.drive(fut) -> Drive` | one drive step through the future's designated yield slot; reads the state field |
-| `vm.arm_timer(deadline_ms, fut)` | arm a sleep deadline on the virtual clock |
+| `vm.run_until_idle(wait)` | the driving protocol — drain tasks, expire due timers, poll host futures, park — to idle or trap |
+| `vm.run_ready() -> usize` | drain the ready task queue, then poll watched host futures, until a spin produces no completion |
+| `vm.next_deadline() -> Option<u64>` | expire due timer futures (each settles `Done`); answer the earliest remaining deadline |
 | `vm.now_ms()` / `vm.set_now(t)` | read / advance the deterministic virtual clock |
-| `vm.next_deadline() -> Option<u64>` | expire due timers into the ready queue; answer the earliest remaining deadline |
-| `vm.run_ready() -> usize` | drain the ready queue, then poll parked host futures, until a spin produces no completion |
-| `vm.pending_tasks() -> usize` | ready + armed timers + host futures parked on Completers — the idle test |
+| `vm.pending_tasks() -> usize` | ready tasks + armed timers + watched host futures (+ a fuel park) — the idle test |
 
 The hand-drive test shape (deterministic; the engine loop is
-deterministic too when no host future is parked — pure timers
+deterministic too when no host future is watched — pure timers
 fast-forward the virtual clock). One caveat: this is the timer-only
-shape — a parked host future spins it forever (`run_ready()` finds
+shape — a watched host future spins it forever (`run_ready()` finds
 nothing, `next_deadline()` answers `None`); a test with host futures
 rides `run_until_idle` instead:
 
@@ -213,9 +281,11 @@ while vm.pending_tasks() > 0 {
 ```
 
 Fuel rides the existing per-op budget
-([resource limits](resource-limits.md)): a drive that runs out parks
-the frame and propagates `OutOfFuel`; a re-drive re-enters at the
-frame's checkpoint.
+([resource limits](resource-limits.md)): a task step that runs out
+parks the task — its stack stays parked at the pc — and propagates
+`OutOfFuel`; `add_fuel(n)` + `resume()` continues that stack in place.
+A parked task's stack is heap-charged while it parks and refunded when
+the task runs, dies, or is destroyed.
 
 See [launched futures](launched-futures.md) for receipts, cancellation, and the
 race/completer tier (`select2` / `select_all` / `completer`);

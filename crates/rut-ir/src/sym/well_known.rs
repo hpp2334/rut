@@ -66,13 +66,12 @@ pub(crate) const WELL_KNOWN: &[&str] = &[
     "finish",             // FINISH
     "Weak",               // WEAK
     "upgrade",            // UPGRADE
-    // the Future-only vocabulary: the engine
-    // trait, the yield slot's name, and the standard host
-    // set's names. Well-known so every interner agrees on the surface
-    // names the weave and the driving loop share.
+    // the async vocabulary: the surface names the parked-stack
+    // lane shares (the `Future<T>` spelling, the receipts). The
+    // launcher rows' ids (`launch`/`abort`/`sleep`/`race2`/
+    // `race_all`/`completer`/`resolve`) ride the tail.
     "Future",               // FUTURE
     "RunContext",           // RUN_CONTEXT
-    "yield",                // YIELD
     "checkpoint",           // CHECKPOINT
     "next_checkpoint",      // NEXT_CHECKPOINT
     "cancelled",            // CANCELLED
@@ -80,11 +79,7 @@ pub(crate) const WELL_KNOWN: &[&str] = &[
     "sleep",                // SLEEP
     "launch_future",        // LAUNCH_FUTURE
     "LaunchedFutureHandle", // LAUNCHED_FUTURE_HANDLE
-    "__launch",             // LAUNCH_RAW
-    "__abort",              // ABORT_RAW
-    "__sleep",              // SLEEP_RAW
-    "__sleep_yield",        // SLEEP_YIELD
-    // the disposal surface (the cell-death contract): the engine-woven
+    // the disposal surface (the cell-death contract): the Disposal
     // trait and the context type its one member takes. Well-known so
     // every interner agrees on the surface names.
     "Disposal",        // DISPOSAL
@@ -187,22 +182,12 @@ pub(crate) const WELL_KNOWN: &[&str] = &[
     // U>()` (the lir call-site fold keys on the well-known row + the
     // core-pkg origin). Appended at the END.
     "is_same_type", // IS_SAME_TYPE
-    // the structured-competition mints' row names (the engine host set
-    // `futures` declares): the lir call-site arms key on the well-known
-    // id — the same lane `__sleep` uses — never name text. Appended at
-    // the END (interner ids are wire vocabulary — append-only, never
-    // renumbered).
-    "__select2",    // SELECT2_RAW
-    "__select_all", // SELECT_ALL_RAW
-    "__completer",  // COMPLETER_RAW
     // Phase 5 — the structural family tags + the value-type row: rows
     // named by family id, never by a synthesized spelling (append-only:
     // ids are wire vocabulary, never renumbered).
     "Value",       // VALUE
     "Tuple",       // TUPLE
     "[interface]", // IFACE_OBJ
-    "#frame",      // FRAME
-    "#ckpt",       // CKPT
     "#cell",       // CELL
     "function",    // FN
     "capture",     // CAPTURE
@@ -223,6 +208,18 @@ pub(crate) const WELL_KNOWN: &[&str] = &[
     "?f32",  // OPT_F32
     "?f64",  // OPT_F64
     "?bool", // OPT_BOOL
+    // the launcher's surface names (the parked-stack law): the seven
+    // capability-gated intrinsic rows `builtin::launcher` declares and
+    // `futures` lowers through — the engine's own async vocabulary
+    // (`launch`, `abort`, `sleep`, `race2`, `race_all`, `completer`,
+    // `resolve`; `abort` and `sleep` ride the rows above). Appended at
+    // the END (interner ids are wire vocabulary — append-only, never
+    // renumbered).
+    "launch",    // LAUNCH
+    "race2",     // RACE2
+    "race_all",  // RACE_ALL
+    "completer", // COMPLETER
+    "resolve",   // RESOLVE
 ];
 
 /// The well-known symbols — ids into `WELL_KNOWN`, meaningful in every
@@ -284,121 +281,123 @@ pub const PUSH: IdentId = IdentId(56);
 // and its one member `upgrade()` (`docs/src/reference/weak-refs.md`)
 pub const WEAK: IdentId = IdentId(59);
 
-// the async vocabulary (the Future-only landing)
+// the async vocabulary (the parked-stack law's surface)
 pub const FUTURE: IdentId = IdentId(61);
 pub const RUN_CONTEXT: IdentId = IdentId(62);
-pub const YIELD: IdentId = IdentId(63);
-pub const SLEEP_RAW: IdentId = IdentId(73);
+pub const LAUNCHED_FUTURE_HANDLE: IdentId = IdentId(69);
+// the launcher rows' surface names: `abort` and `sleep` ride the
+// vocabulary rows above; the five the capability module adds ride the
+// tail (the table is dense — a row's position IS its id)
+pub const ABORT: IdentId = IdentId(66);
+pub const SLEEP: IdentId = IdentId(67);
 
 // the disposal surface (the cell-death contract): the engine calls
 // `dispose` when a value of an implementing type reaches refcount zero,
 // minting one `DisposalContext` per call — well-known so every interner
 // agrees on the surface names
-pub const DISPOSAL: IdentId = IdentId(75);
-pub const DISPOSAL_CONTEXT: IdentId = IdentId(76);
+pub const DISPOSAL: IdentId = IdentId(70);
+pub const DISPOSAL_CONTEXT: IdentId = IdentId(71);
 // v20 — the marker vocabulary + the cx name (v31 retired the
 // `[iterable]`/`[constructor]` rows; the survivors renumbered dense)
-pub const DISPOSAL_MARKER: IdentId = IdentId(77);
-pub const CX: IdentId = IdentId(78);
+pub const DISPOSAL_MARKER: IdentId = IdentId(72);
+pub const CX: IdentId = IdentId(73);
 // the erasure box's inverse
-pub const UNOPAQUE: IdentId = IdentId(79);
+pub const UNOPAQUE: IdentId = IdentId(74);
 // the poison type's row name (the boot row's label — never a surface
 // spelling; see the WELL_KNOWN tail)
-pub const ERR: IdentId = IdentId(80);
+pub const ERR: IdentId = IdentId(75);
 // the bytes pair's fresh owned join — `bytes.concat(a, b)` (appended:
 // ids are wire vocabulary)
-pub const CONCAT: IdentId = IdentId(81);
+pub const CONCAT: IdentId = IdentId(76);
 // The boot optionals' own row names — the `?` is part of the spelling
 // (`?T` is a distinct type spelling, and the engine's string lookups
 // derive frame/struct names from `type_name`, so the row must carry it).
-pub const OPT_STR: IdentId = IdentId(85);
-pub(crate) const OPT_BYTES: IdentId = IdentId(86);
-pub(crate) const OPT_OPAQUE: IdentId = IdentId(87);
+pub const OPT_STR: IdentId = IdentId(80);
+pub(crate) const OPT_BYTES: IdentId = IdentId(81);
+pub(crate) const OPT_OPAQUE: IdentId = IdentId(82);
 // (v37 — the `typeid`/`typeof` spellings died with the vocabulary
 // amendment v3; the rows left the table, the survivors renumbered
 // dense.)
 // the float math surface — the `primitive f32`/`f64` bodies' member
 // names (the float members' one lowering table is
 // `crate::primitives::float_member`); appended: ids are wire vocabulary
-pub(crate) const SQRT: IdentId = IdentId(95);
-pub(crate) const FLOOR: IdentId = IdentId(96);
-pub(crate) const CEIL: IdentId = IdentId(97);
-pub(crate) const ROUND: IdentId = IdentId(98);
-pub(crate) const TRUNC: IdentId = IdentId(99);
-pub(crate) const EXP: IdentId = IdentId(100);
-pub(crate) const LN: IdentId = IdentId(101);
-pub(crate) const LOG2: IdentId = IdentId(102);
-pub(crate) const LOG10: IdentId = IdentId(103);
-pub(crate) const SIN: IdentId = IdentId(104);
-pub(crate) const COS: IdentId = IdentId(105);
-pub(crate) const TAN: IdentId = IdentId(106);
-pub(crate) const ASIN: IdentId = IdentId(107);
-pub(crate) const ACOS: IdentId = IdentId(108);
-pub(crate) const ATAN: IdentId = IdentId(109);
-pub(crate) const SINH: IdentId = IdentId(110);
-pub(crate) const COSH: IdentId = IdentId(111);
-pub(crate) const TANH: IdentId = IdentId(112);
-pub(crate) const POW: IdentId = IdentId(113);
-pub(crate) const ATAN2: IdentId = IdentId(114);
-pub(crate) const HYPOT: IdentId = IdentId(115);
-pub(crate) const COPYSIGN: IdentId = IdentId(116);
-pub(crate) const FMA: IdentId = IdentId(117);
-pub(crate) const ABS: IdentId = IdentId(118);
-pub(crate) const MIN: IdentId = IdentId(119);
-pub(crate) const MAX: IdentId = IdentId(120);
-pub(crate) const SIGNUM: IdentId = IdentId(121);
+pub(crate) const SQRT: IdentId = IdentId(90);
+pub(crate) const FLOOR: IdentId = IdentId(91);
+pub(crate) const CEIL: IdentId = IdentId(92);
+pub(crate) const ROUND: IdentId = IdentId(93);
+pub(crate) const TRUNC: IdentId = IdentId(94);
+pub(crate) const EXP: IdentId = IdentId(95);
+pub(crate) const LN: IdentId = IdentId(96);
+pub(crate) const LOG2: IdentId = IdentId(97);
+pub(crate) const LOG10: IdentId = IdentId(98);
+pub(crate) const SIN: IdentId = IdentId(99);
+pub(crate) const COS: IdentId = IdentId(100);
+pub(crate) const TAN: IdentId = IdentId(101);
+pub(crate) const ASIN: IdentId = IdentId(102);
+pub(crate) const ACOS: IdentId = IdentId(103);
+pub(crate) const ATAN: IdentId = IdentId(104);
+pub(crate) const SINH: IdentId = IdentId(105);
+pub(crate) const COSH: IdentId = IdentId(106);
+pub(crate) const TANH: IdentId = IdentId(107);
+pub(crate) const POW: IdentId = IdentId(108);
+pub(crate) const ATAN2: IdentId = IdentId(109);
+pub(crate) const HYPOT: IdentId = IdentId(110);
+pub(crate) const COPYSIGN: IdentId = IdentId(111);
+pub(crate) const FMA: IdentId = IdentId(112);
+pub(crate) const ABS: IdentId = IdentId(113);
+pub(crate) const MIN: IdentId = IdentId(114);
+pub(crate) const MAX: IdentId = IdentId(115);
+pub(crate) const SIGNUM: IdentId = IdentId(116);
 // the type vocabulary's one spelling (v37 — `typeid` renamed): the
 // raw type-id word, spellable only inside core/core_host (the
 // `__builtin_*` namespace law); appended: ids are wire vocabulary
-pub const BUILTIN_TYPEOF: IdentId = IdentId(122);
+pub const BUILTIN_TYPEOF: IdentId = IdentId(117);
 // the static type question's ungated fn (`core::ty::is_same_type`);
 // appended: ids are wire vocabulary
-pub const IS_SAME_TYPE: IdentId = IdentId(123);
+pub const IS_SAME_TYPE: IdentId = IdentId(118);
 // the one-sequence law's removal member (`a.pop()`); appended: ids are
 // wire vocabulary
-pub const POP: IdentId = IdentId(88);
+pub const POP: IdentId = IdentId(83);
 // the keyed primitive's head — appended at the END (interner ids are
 // wire vocabulary)
-pub const MAP: IdentId = IdentId(89);
+pub const MAP: IdentId = IdentId(84);
 // the keyed primitive's member surface (appended: ids are wire
 // vocabulary)
-pub const PUT: IdentId = IdentId(90);
-pub const GET: IdentId = IdentId(91);
-pub const HAS: IdentId = IdentId(92);
-pub const REMOVE: IdentId = IdentId(93);
-pub const WITH_CAPACITY: IdentId = IdentId(94);
-// the structured-competition mints' row names (`__select2` /
-// `__select_all` / `__completer` — the lir call-site arms key on the
-// well-known id, the same lane `SLEEP_RAW` uses); appended: ids are
-// wire vocabulary
-pub const SELECT2_RAW: IdentId = IdentId(124);
-pub const SELECT_ALL_RAW: IdentId = IdentId(125);
-pub const COMPLETER_RAW: IdentId = IdentId(126);
+pub const PUT: IdentId = IdentId(85);
+pub const GET: IdentId = IdentId(86);
+pub const HAS: IdentId = IdentId(87);
+pub const REMOVE: IdentId = IdentId(88);
+pub const WITH_CAPACITY: IdentId = IdentId(89);
 // Phase 5 — the structural family tags + the value-type row.
-pub const VALUE: IdentId = IdentId(127);
-pub const TUPLE: IdentId = IdentId(128);
-pub const IFACE_OBJ: IdentId = IdentId(129);
-pub const FRAME: IdentId = IdentId(130);
-pub const CKPT: IdentId = IdentId(131);
-pub const CELL: IdentId = IdentId(132);
-pub const FN: IdentId = IdentId(133);
+pub const VALUE: IdentId = IdentId(119);
+pub const TUPLE: IdentId = IdentId(120);
+pub const IFACE_OBJ: IdentId = IdentId(121);
+pub const CELL: IdentId = IdentId(122);
+pub const FN: IdentId = IdentId(123);
 // appended: the intrinsic table spellings + the legacy enum helper name
-pub const CAPTURE: IdentId = IdentId(134);
-pub const TO_INT: IdentId = IdentId(135);
+pub const CAPTURE: IdentId = IdentId(124);
+pub const TO_INT: IdentId = IdentId(125);
 // the crossing optionals' row names (the one-lane-table law): the boot
 // `?T` lane of every crossing elem — appended at the END (ids are wire
 // vocabulary)
-pub(crate) const OPT_U8: IdentId = IdentId(136);
-pub(crate) const OPT_U16: IdentId = IdentId(137);
-pub(crate) const OPT_U32: IdentId = IdentId(138);
-pub(crate) const OPT_U64: IdentId = IdentId(139);
-pub(crate) const OPT_I8: IdentId = IdentId(140);
-pub(crate) const OPT_I16: IdentId = IdentId(141);
-pub(crate) const OPT_I32: IdentId = IdentId(142);
-pub(crate) const OPT_I64: IdentId = IdentId(143);
-pub(crate) const OPT_F32: IdentId = IdentId(144);
-pub(crate) const OPT_F64: IdentId = IdentId(145);
-pub(crate) const OPT_BOOL: IdentId = IdentId(146);
+pub(crate) const OPT_U8: IdentId = IdentId(126);
+pub(crate) const OPT_U16: IdentId = IdentId(127);
+pub(crate) const OPT_U32: IdentId = IdentId(128);
+pub(crate) const OPT_U64: IdentId = IdentId(129);
+pub(crate) const OPT_I8: IdentId = IdentId(130);
+pub(crate) const OPT_I16: IdentId = IdentId(131);
+pub(crate) const OPT_I32: IdentId = IdentId(132);
+pub(crate) const OPT_I64: IdentId = IdentId(133);
+pub(crate) const OPT_F32: IdentId = IdentId(134);
+pub(crate) const OPT_F64: IdentId = IdentId(135);
+pub(crate) const OPT_BOOL: IdentId = IdentId(136);
+// the launcher's surface names (the seven capability-gated intrinsic
+// rows `builtin::launcher` declares); appended: ids are wire vocabulary
+pub const LAUNCH: IdentId = IdentId(137);
+pub const RACE2: IdentId = IdentId(138);
+pub const RACE_ALL: IdentId = IdentId(139);
+pub const COMPLETER: IdentId = IdentId(140);
+pub const RESOLVE: IdentId = IdentId(141);
 // existing rows surfaced as symbolic ids for the intrinsic table / VM
 pub const STACK_TRACE: IdentId = IdentId(47);
 pub const NAME: IdentId = IdentId(48);
@@ -406,10 +405,9 @@ pub const LINE: IdentId = IdentId(49);
 pub const COL: IdentId = IdentId(50);
 pub const RENDER: IdentId = IdentId(51);
 pub const UPGRADE: IdentId = IdentId(60);
-pub const LAUNCHED_FUTURE_HANDLE: IdentId = IdentId(70);
-pub const ENCODE_UTF8: IdentId = IdentId(82);
-pub const DECODE_UTF8: IdentId = IdentId(83);
-pub const DECODE_UTF8_LOSSY: IdentId = IdentId(84);
+pub const ENCODE_UTF8: IdentId = IdentId(77);
+pub const DECODE_UTF8: IdentId = IdentId(78);
+pub const DECODE_UTF8_LOSSY: IdentId = IdentId(79);
 // the structural family tags already in the table (Phase 5 uses their
 // well-known ids as the family identity for array/opt rows).
 pub const ARRAY: IdentId = IdentId(24);

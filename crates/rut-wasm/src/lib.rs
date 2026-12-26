@@ -201,9 +201,6 @@ impl RutEngine {
                 }
             }),
         );
-        // the async set: launch/abort/sleep bodies for the `futures` rows
-        // the playground offers in `compile_playground`
-        hosts.install_host_pkg(&ctx, rut_std::futures::pkg());
         // the string builder's bodies (the strbuild pkg): a program
         // only reaches them when it declares `use strbuild::` (or `use
         // json::` — json's writer rides the builder)
@@ -434,7 +431,7 @@ impl Default for RutEngine {
 /// failure synchronously (the born-dead body degrades follow), the
 /// same shape the fetch lane's no-window arm answers. ONE exception
 /// keeps the net-park lane pinnable natively: a `park:` URL holds the
-/// send completer PENDING — the `#hframe@` host future waits outside
+/// send completer PENDING — the host future waits outside
 /// this synchronous export exactly the way a real fetch does between
 /// pump legs, so the engine's park verdict and the resume legs ride
 /// real std rows. The fetch backend itself is wasm32-only: the JS

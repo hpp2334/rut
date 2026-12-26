@@ -111,7 +111,7 @@ macro_rules! pkg_async_fn {
             move |_c: $crate::Completer<$ret>| {})
     };
     ($pkg:expr, $name:literal, ($($t:ty),* $(,)?) -> $ret:ty, $start:expr, $abort:expr $(,)?) => {
-        $crate::__register_async_rows!($pkg, $name, ($($t,)*), $ret, $start, $abort)
+        $crate::__register_async_family!($pkg, $name, ($($t,)*), $ret, $start, $abort)
     };
 }
 /// The mounted host pkgs' declared rows, partitioned by registration

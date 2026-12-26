@@ -310,6 +310,18 @@ impl<'a, 'b, 'r> FnCompiler<'a, 'b, 'r> {
         // method on a plain struct — the bodies live in the owner
         let needs_mirror = dname.is_some() || !mgen.is_empty();
         let fid = self.foreign_method_fid(dname, rt, &name, &full_subst, needs_mirror, func)?;
+        // the parked-stack law's call shape: an async member mints a
+        // cold future over its body (the row's `is_async` rides the
+        // export row) — the pooled span IS the callee's parameter list,
+        // receiver first
+        if m.is_async {
+            let mut argv = Vec::with_capacity(aregs.len() + 1);
+            argv.push(rreg);
+            argv.extend_from_slice(&aregs);
+            return Ok(crate::pkg::body::asyncfn::call::make_future(
+                self, fid, &argv, ret_ty, sp,
+            ));
+        }
         {
             let (argv_off, argc) = self.pool_recv_args(rreg, &(aregs));
             self.emit(

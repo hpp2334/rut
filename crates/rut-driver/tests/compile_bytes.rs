@@ -6,6 +6,13 @@
 //! hasher: its seed and stride have changed across toolchains, and a
 //! digest pinned today must hold tomorrow.
 //!
+//! The parked-stack law's cutover (phase 2) re-pinned every digest:
+//! the well-known table compacted (the retired rows died, the
+//! survivors renumbered), the async fixtures' bodies are ordinary
+//! functions (one `Op::Await`, no synthesized rows, no minted rows,
+//! the export row the body's own), and every package's dep closure
+//! carries the rewritten `futures` surface.
+//!
 //! The fixtures are the language's ordinary surfaces — a flat package,
 //! a module tree with a `pub use`, a dependency pair, generics (struct,
 //! fn, method, cross-package), a host-row package, an async fn, and a
@@ -250,8 +257,10 @@ fn host_rows() -> Bundle {
     BundleBuilder::module("hrows", HOST_ROWS_SRC).build()
 }
 
-/// an async fn — the woven body, no launcher (the engine knows none
-/// of the launcher names; a plain async fn compiles beside the source).
+/// an async fn — an ordinary body (one `Op::Await` at the await; no
+/// launcher rows the source names — the engine knows the launcher
+/// names only through `builtin::launcher`, and this source spells
+/// none; a plain async fn compiles beside the source).
 const ASYNC_FN_SRC: &str = r#"
 export async function work(cx: i32) -> i32 {
     return cx + 1;
@@ -345,7 +354,7 @@ fn cross_pkg_generics() -> Bundle {
 
 #[test]
 fn bytes_flat() {
-    pin("flat", compile_bytes(flat()), "b7212d66af9b8c55");
+    pin("flat", compile_bytes(flat()), "93b486be4e65a148");
 }
 
 #[test]
@@ -353,13 +362,13 @@ fn bytes_two_modules_with_a_pub_use() {
     pin(
         "two_modules",
         compile_bytes(two_modules()),
-        "cf28eb093fb17705",
+        "0828468a2635610b",
     );
 }
 
 #[test]
 fn bytes_dep_pair() {
-    pin("dep_pair", compile_bytes(dep_pair()), "ad91e98e486e5ee3");
+    pin("dep_pair", compile_bytes(dep_pair()), "2e8cb12d1c751b6c");
 }
 
 #[test]
@@ -372,7 +381,7 @@ fn bytes_generic_struct_with_methods() {
     pin(
         "generic_struct",
         compile_bytes(generic_struct()),
-        "760ea96b48250e21",
+        "e31477c2616187a2",
     );
 }
 
@@ -385,27 +394,27 @@ fn bytes_generic_fn_and_method_called() {
     pin(
         "generic_fns",
         compile_bytes(generic_fns()),
-        "a714cefb87295b7c",
+        "909b77338da95c5c",
     );
 }
 
 #[test]
 fn bytes_host_row_package() {
-    pin("host_rows", compile_bytes(host_rows()), "2cfba3fe31b6c8da");
+    pin("host_rows", compile_bytes(host_rows()), "852ffa3d2ebdf665");
 }
 
 #[test]
 fn bytes_async_fn() {
-    // The async weave's `Future<T>` ask now answers the prelude owner's
+    // The `Future<T>` type ask now answers the prelude owner's
     // row id straight from the one table — no unit, no carried block;
     // the digest moves by the id respelling alone (fn count and order
     // are identical).
-    pin("async_fn", compile_bytes(async_fn()), "ab74e0d018e2c8d4");
+    pin("async_fn", compile_bytes(async_fn()), "49aba7ffe498c1d9");
 }
 
 #[test]
 fn bytes_disposal_member() {
-    pin("disposal", compile_bytes(disposal()), "3e9136437be6ed05");
+    pin("disposal", compile_bytes(disposal()), "7d314f881ac5b3b7");
 }
 
 #[test]
@@ -419,7 +428,7 @@ fn bytes_cross_pkg_generic_method() {
     pin(
         "cross_pkg_generics",
         compile_bytes(cross_pkg_generics()),
-        "0350110a26c0c731",
+        "2ea13af81324cb13",
     );
 }
 

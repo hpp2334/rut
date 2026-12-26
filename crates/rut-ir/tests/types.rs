@@ -77,7 +77,6 @@ fn the_eleven_crossing_lanes_are_boot_rows_of_their_elems() {
 fn type_name_renders_the_err_row() {
     let p = rut_ir::program::Program {
         types: TypeTable::boot(),
-        yield_slot: vec![],
         ..rut_ir::program::Program::default()
     };
     assert_eq!(p.type_name(TY_ERR), "<err>");

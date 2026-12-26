@@ -151,7 +151,7 @@ impl Types {
         }
         match &row.kind {
             TyKind::Param { .. } => out.push(t),
-            TyKind::Array { elem } | TyKind::Opt { elem } => {
+            TyKind::Array { elem } | TyKind::Opt { elem } | TyKind::Future { elem } => {
                 Self::collect_param_rows(table, *elem, depth + 1, out, seen)
             }
             TyKind::Map { key, val } => {
@@ -164,7 +164,7 @@ impl Types {
                 }
                 Self::collect_param_rows(table, *ret, depth + 1, out, seen);
             }
-            TyKind::Struct { fields } | TyKind::AsyncFrame { fields, .. } => {
+            TyKind::Struct { fields } => {
                 for f in fields {
                     Self::collect_param_rows(table, f.ty, depth + 1, out, seen);
                 }
@@ -308,7 +308,7 @@ impl Types {
         }
         match &row.kind {
             TyKind::Param { name } => params.iter().any(|p| p.id == name.id),
-            TyKind::Array { elem } | TyKind::Opt { elem } => {
+            TyKind::Array { elem } | TyKind::Opt { elem } | TyKind::Future { elem } => {
                 self.mentions_depth(*elem, params, depth - 1)
             }
             TyKind::Map { key, val } => {
@@ -320,7 +320,7 @@ impl Types {
                     .any(|&p| self.mentions_depth(p, params, depth - 1))
                     || self.mentions_depth(*ret, params, depth - 1)
             }
-            TyKind::Struct { fields } | TyKind::AsyncFrame { fields, .. } => fields
+            TyKind::Struct { fields } => fields
                 .iter()
                 .any(|f| self.mentions_depth(f.ty, params, depth - 1)),
             TyKind::IfaceObj { args, .. } => args
@@ -354,7 +354,7 @@ impl Types {
         }
         match &row.kind {
             TyKind::Param { .. } => true,
-            TyKind::Array { elem } | TyKind::Opt { elem } => {
+            TyKind::Array { elem } | TyKind::Opt { elem } | TyKind::Future { elem } => {
                 self.mentions_placeholder_depth(*elem, depth - 1)
             }
             TyKind::Map { key, val } => {
@@ -366,7 +366,7 @@ impl Types {
                     .any(|&p| self.mentions_placeholder_depth(p, depth - 1))
                     || self.mentions_placeholder_depth(*ret, depth - 1)
             }
-            TyKind::Struct { fields } | TyKind::AsyncFrame { fields, .. } => fields
+            TyKind::Struct { fields } => fields
                 .iter()
                 .any(|f| self.mentions_placeholder_depth(f.ty, depth - 1)),
             TyKind::IfaceObj { args, .. } => args
@@ -753,20 +753,22 @@ impl Types {
                     }
                     return TY_OPAQUE;
                 }
-                // `Future<T>` is the prelude's intrinsic struct for the
-                // engine's
-                // async handle: bound through `import { Future } from "builtin"`, the
-                // resolver instantiates the struct at the element (the
-                // weave's ABI). Exactly one parameter.
-                if name == sym::FUTURE
-                    && (scope.find_foreign_type(m, name).is_some()
-                        || scope.foreign_generics_of().contains_key(&name))
-                {
+                // `Future<T>` is the engine's own type kind (the
+                // parked-stack law): wherever the name names the
+                // engine's `Future` — a builtin import binding, the
+                // carried prelude template, or the engine tree's OWN
+                // intrinsic generic struct (local, or reached through
+                // an own-package import) — the resolver
+                // composes the row structurally at the element —
+                // exactly the `map<K, V>` precedent. No generic-struct
+                // instantiation, no hidden slot. Exactly one
+                // parameter.
+                if name == sym::FUTURE && self.engine_future(scope, m, name) {
                     return match seg.generics.as_slice() {
                         [g] => {
                             let elem = self
                                 .resolve_sig_ty_deep(build, scope, names, ask, m, *g, env, None);
-                            self.mk_future(build, scope, names, ask, elem)
+                            TypeComposing::future(elem).intern(self, names)
                         }
                         _ => {
                             build.err(
@@ -1663,24 +1665,35 @@ impl Types {
             .any(|(_, d)| d.ty == ty && d.linkage == Linkage::Intrinsic)
     }
 
-    /// The element of a `Future<E>` handle: the core struct
-    /// instantiation's closed-vocabulary map, with the generic
-    /// instantiation ledger as the structural fallback (a foreign row).
+    /// Does the name `Future` name the engine's own future here? The
+    /// two binding shapes (the import law's): a foreign type binding
+    /// (the prelude's export row, bound at an `import` — the gated
+    /// spelling requires it), and the engine tree's OWN intrinsic
+    /// generic struct — its own module's decl, or an own-package
+    /// import's target. A USER struct named `Future` is an ordinary
+    /// struct (the walls: a user type cannot BE a Future).
+    fn engine_future(&self, scope: &PkgScope, m: ModuleId, name: IdentId) -> bool {
+        let intrinsic_generic = |d: &crate::pkg::scope::DataDecl| {
+            !d.generics.is_empty() && d.linkage == Linkage::Intrinsic
+        };
+        scope.find_foreign_type(m, name).is_some()
+            || scope
+                .data_in(m, name)
+                .is_some_and(|d| intrinsic_generic(&d))
+            || scope
+                .own_import_target(m, name)
+                .and_then(|target| scope.data_in(target, name))
+                .is_some_and(|d| intrinsic_generic(&d))
+    }
+
+    /// The element of a `Future<E>` cell — the kind IS the element:
+    /// the row is composed structurally (`TyKind::Future { elem }`),
+    /// so the read is one match, never a map.
     pub(crate) fn future_elem(&self, ty: TypeId) -> Option<TypeId> {
-        if let Some(e) = self.future_elems.get(&ty) {
-            return Some(*e);
+        match self.types.kind(ty) {
+            TyKind::Future { elem } => Some(*elem),
+            _ => None,
         }
-        if let Some((decl, args)) = self.inst_data.get(&ty) {
-            if *decl == sym::FUTURE && args.len() == 1 {
-                return Some(args[0]);
-            }
-        }
-        let row = self.types.try_type_at(ty)?;
-        if row.name.id != sym::FUTURE {
-            return None;
-        }
-        let inst = row.inst.as_ref()?;
-        (inst.args.len() == 1).then(|| inst.args[0])
     }
 
     /// Does an exported inherent row's `params[0]` spell the receiver?

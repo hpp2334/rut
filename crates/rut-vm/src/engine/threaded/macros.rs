@@ -25,7 +25,7 @@ macro_rules! int_arith {
             op: &Op,
             regs: *mut Slot,
             pc: u32,
-        ) -> Result<Flow<RootRet>, Trap> {
+        ) -> Result<Flow<Step>, Trap> {
             let Op::$variant { prim, dst, a, b } = op else {
                 unreachable_op!(concat!(stringify!($name), ": unexpected op"))
             };
@@ -45,7 +45,7 @@ macro_rules! float_arith {
             op: &Op,
             regs: *mut Slot,
             pc: u32,
-        ) -> Result<Flow<RootRet>, Trap> {
+        ) -> Result<Flow<Step>, Trap> {
             let Op::$variant { prim, dst, a, b } = op else {
                 unreachable_op!(concat!(stringify!($name), ": unexpected op"))
             };
@@ -65,7 +65,7 @@ macro_rules! bitop {
             op: &Op,
             regs: *mut Slot,
             pc: u32,
-        ) -> Result<Flow<RootRet>, Trap> {
+        ) -> Result<Flow<Step>, Trap> {
             let Op::$variant { prim, dst, a, b } = op else {
                 unreachable_op!(concat!(stringify!($name), ": unexpected op"))
             };
@@ -85,7 +85,7 @@ macro_rules! cmpi {
             op: &Op,
             regs: *mut Slot,
             pc: u32,
-        ) -> Result<Flow<RootRet>, Trap> {
+        ) -> Result<Flow<Step>, Trap> {
             let Op::$variant { prim, dst, a, b } = op else {
                 unreachable_op!(concat!(stringify!($name), ": unexpected op"))
             };
@@ -105,7 +105,7 @@ macro_rules! cmpf {
             op: &Op,
             regs: *mut Slot,
             pc: u32,
-        ) -> Result<Flow<RootRet>, Trap> {
+        ) -> Result<Flow<Step>, Trap> {
             let Op::$variant { dst, a, b } = op else {
                 unreachable_op!(concat!(stringify!($name), ": unexpected op"))
             };
@@ -123,7 +123,7 @@ macro_rules! cmpf {
 macro_rules! threaded_delegate {
     ($op:ident => $body:ident) => {
         #[inline]
-        unsafe fn $op(&mut self, op: &Op, regs: *mut Slot, pc: u32) -> Result<Flow<RootRet>, Trap> {
+        unsafe fn $op(&mut self, op: &Op, regs: *mut Slot, pc: u32) -> Result<Flow<Step>, Trap> {
             unsafe { self.$body(op, regs, pc) }
         }
     };

@@ -11,7 +11,7 @@
 //! precedent).
 
 use rut_std::http::{pkg_with, FixtureReply, HttpFixture};
-use rut_std::{futures, ink, strbuild};
+use rut_std::{ink, strbuild};
 use rut_vm::interp::Vm;
 use std::cell::RefCell;
 use std::rc::Rc;
@@ -166,7 +166,6 @@ fn boot(
         &ctx,
         ink::pkg(move |m| sink2.borrow_mut().push(m.to_string())),
     );
-    hosts.install_host_pkg(&ctx, futures::pkg());
     // the http face's responses build through the strbuild pkg's
     // StringBuilder — its `strbuild` rows are declared here, so
     // the bodies install alongside the async set

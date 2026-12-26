@@ -52,7 +52,10 @@ fn staged_builtin(forge: impl Fn(&str, &str) -> String) -> Pkg {
         // store mirror carries it — the gate's declaring side reads the
         // pkg's own manifest (the manifest is no part of the identity)
         .manifest(rut_driver::Manifest {
-            builtin: rut_driver::Builtin { reflect: true },
+            builtin: rut_driver::Builtin {
+                reflect: true,
+                ..Default::default()
+            },
             ..rut_driver::Manifest::lib(BUILTIN_PKG, &[])
         })
         .build()
@@ -66,7 +69,10 @@ fn compile(builtin: Pkg, app: &str) -> Result<rut_driver::Compiled, rut_driver::
     // the consumer's own manifest declares the capability (the gate is
     // the manifest's, never the use line's)
     let manifest = rut_driver::Manifest {
-        builtin: rut_driver::Builtin { reflect: true },
+        builtin: rut_driver::Builtin {
+            reflect: true,
+            ..Default::default()
+        },
         ..rut_driver::Manifest::lib("app", &[])
     };
     let bundle = BundleBuilder::module("app", app)
@@ -150,12 +156,12 @@ fn a_forged_root_host_row_never_reaches_the_compiler() {
     assert_eq!(err.msg, REFUSAL, "{}", err.msg);
 }
 
-/// A forged plain `Future<T>` (a field on the weave's template): the
-/// probe once linked, every async answer minted over a struct the
-/// program's own text described. Now the compose door refuses the
-/// tree before the weave ever consults its template.
+/// A forged plain `Future<T>` (a source-declared struct in place of
+/// the engine's own intrinsic decl): once, every async answer minted
+/// over a struct the program's own text described. Now the compose
+/// door refuses the forged builtin tree before any compile reads it.
 #[test]
-fn a_forged_future_template_never_reaches_the_weave() {
+fn a_forged_future_template_never_reaches_the_engine() {
     let built = staged_builtin(|path, text| {
         if path == "src/future.rut" {
             text.replace(

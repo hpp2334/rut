@@ -13,12 +13,12 @@ finished tables, and the interpreter's execution and budgeting model.
 pub struct Vm {
     code: Code,                   // the program + consts + threaded table
     heap: Heap,                   // the RC heap — refcounted, self-managed
-    stack: CallStack,             // the ONE call stack: frame records + register windows
+    stack: CallStack,             // the ONE ACTIVE call stack: frames + register windows
     budget: Budget,               // fuel: the per-op countdown + the ops-spent counter
     hosts: HostLane,              // the host-fn dispatch rows (joined from
                                   // the HostRegistry at construction) and the trap channel
-    sched: Sched,                 // the async driving loop: ready frames, sleep
-                                  // timers, the virtual clock, the wake cell
+    sched: Sched,                 // the async driving loop: tasks, timer futures,
+                                  // the virtual clock, the wake cell
 }
 ```
 
@@ -28,8 +28,8 @@ A VM is single-threaded by construction (`!Send`). The host holds one
 and drives it with methods: `call` an offer function, then
 `run_until_idle(wait)` — the engine's driving loop to idle or trap —
 or, for a frame-per-tick event loop or a test, the raw doors
-(`run_ready` to drain woken frames, `next_deadline` for the timer
-wheel, `drive` for a single resumption). See [the host
+(`run_ready` to drain due tasks, `next_deadline` for the timer wheel,
+`resume` to continue a fuel-parked stack). See [the host
 boundary](host-boundary.md) for the embed loop, [the async
 model](async-model.md) for the queues' role in scheduling, and [the
 embedder's driving
@@ -61,7 +61,7 @@ callnat        nat, args     ; internal natives (string concat, ...)
 newcell / getf / setf        ; mint a record, read/write a field
 arrget / arrset              ; indexing — bounds checked, trap on miss
 holds          rD, rO, T     ; does the box hold a rut value of type T
-brtable        rIdx, arms    ; enum matching, resume dispatch
+brtable        rIdx, arms    ; enum matching over the member slot
 ```
 
 The type system also decides what is *not* an op:
@@ -127,10 +127,12 @@ execution at all: loading a module runs nothing.
 
 Execution is a decode-dispatch loop over frames. A frame is the
 function's code, a program counter, and a base into the machine's one
-stack — its registers are the window above that base — and (for async
-frames) the resume state. Calls push frames; returns pop them;
-direct calls are an index plus jump, and interface calls are two loads plus
-an indirect jump through the itable.
+ACTIVE stack — its registers are the window above that base. Calls push
+frames; returns pop them; direct calls are an index plus jump, and
+interface calls are two loads plus an indirect jump through the itable.
+Async adds one thing: a task can suspend — its whole stack stops and is
+parked in the scheduler while another stack takes the machine's active
+slot, and `Op::Await` is the one op that parks it.
 
 Failure is a **trap**, not an exception and not a Rust panic: integer
 overflow on the plain operators, a `nil` deref, an out-of-bounds index,

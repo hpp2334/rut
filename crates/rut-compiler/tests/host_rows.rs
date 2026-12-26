@@ -196,44 +196,6 @@ fn a_consumers_use_call_lowers_to_the_thunk() {
     }
 }
 
-/// The async mint names no package: a host `__sleep` row declared
-/// in `<p>` mints `<p>::__sleep_yield` (the bodyless thunk,
-/// `host` set) + `<p>::__sleep_yield.wrap` (the sealing wrapper
-/// the vtable fill binds) — derived from the CALLED row's own
-/// registration name.
-#[test]
-fn an_async_host_call_mints_the_rows_own_yield_pair() {
-    let src = "export host function __sleep(ms: u32) -> opaque;\n\nexport function s(ms: u32) -> opaque {\n    \
-                   return __sleep(ms);\n}\n";
-    let mut compiler = Compiler::new();
-    compiler.load(staged("p", src));
-    let out = compiler.compile(&key("p"));
-    assert!(
-        out.diags.is_empty(),
-        "the sleep pkg compiles clean: {:?}",
-        out.diags.iter().map(|d| d.msg.clone()).collect::<Vec<_>>()
-    );
-    let prog = out.program.as_ref().expect("a program");
-    let thunk = prog
-        .funcs
-        .iter()
-        .find(|f| f.host.as_deref() == Some("p::__sleep_yield"))
-        .expect("the minted yield thunk");
-    assert!(thunk.code.is_empty(), "the thunk is bodyless");
-    let wrap = prog
-        .funcs
-        .iter()
-        .find(|f| f.name.as_ref() == "p::__sleep_yield.wrap")
-        .expect("the minted sealing wrapper");
-    assert!(wrap.host.is_none(), "the wrapper is compiler-owned");
-    assert!(
-        wrap.code
-            .iter()
-            .any(|op| matches!(op, rut_ir::ops::Op::Box { .. })),
-        "the wrapper seals the frame"
-    );
-}
-
 /// A GENERIC host row used as a VALUE refuses (the consumer lane
 /// of 3fdfa1fd's local twin): `use p::{ c }` + `let f = c;` over
 /// `pub host fn c<T>(x: i64) -> i64;` — the thunk's wire leads

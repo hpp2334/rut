@@ -79,7 +79,6 @@ fn setup_with(src: &str, extra_pkgs: &[rut_driver::Pkg]) -> (Vm, Rc<RefCell<Vec<
         &ctx,
         rut_std::ink::pkg(move |m| sink2.borrow_mut().push(m.to_string())),
     );
-    hosts.install_host_pkg(&ctx, rut_std::futures::pkg());
     hosts.verify_against(&expected);
     let limits = Limits {
         fuel: Some(4_000_000),
@@ -190,9 +189,10 @@ offer function main() -> nil {
 
 #[test]
 fn select2_cancels_the_loser_through_its_drop_path() {
-    // the loser's frame is cancelled at its checkpoint: its locals
-    // release in reverse binding order, the Disposal hook fires, and
-    // the loser's continuation NEVER runs.
+    // the loser's task is cancelled while parked: its parked stack
+    // unwinds (locals release in reverse binding order, the Disposal
+    // hook fires in the drain), and the loser's continuation NEVER
+    // runs.
     let src = r#"
 import { DisposalContext } from "builtin";
 import { Logger } from "ink";
@@ -310,12 +310,12 @@ offer function main() -> nil {
 
 #[test]
 fn select2_races_a_dep_unit_future() {
-    // the crossed race: the child future is woven from ANOTHER unit
-    // (the dep's own `#frame@dep_fetch` driven half), so the compile
-    // key (the app's `sealed_answer_ty` on the imported call's sealed
-    // future) and the engine key (the woven frame's answer lane read
-    // at mint time) must agree ACROSS units for the composite frame
-    // the compiler minted to be the one `find_ty` finds.
+    // the crossed race: the child future is minted over ANOTHER
+    // unit's body (the dep's own crossed body), so the compile
+    // key (the app's row on the imported call's
+    // future) and the engine key (the settled answer read
+    // off the one cell) must agree ACROSS units for the composite
+    // type row the compiler minted to be the one `find_ty` finds.
     const DEP: &str = r#"
 import { sleep } from "futures";
 
@@ -517,122 +517,4 @@ offer function main() -> nil {
     vm.call::<_, ()>("main", ()).expect("main");
     run_loop(&mut vm, 100);
     assert_eq!(*sink.borrow(), vec!["got payload"]);
-}
-
-// ---- the async-row registry's producer half ----
-
-#[test]
-fn the_drain_records_the_minted_rows() {
-    // the registry law's producer half, verified on a real compile+link:
-    // the linked program carries one row per minted weave — the sleep
-    // lane, the select2 race, the completer — keyed by (kind, answer
-    // types), the ids the engine side looks the family up by instead of
-    // re-deriving a name.
-    let src = r#"
-import { Future } from "builtin";
-import { launch_future, sleep, select2, Either2, completer, Completer } from "futures";
-
-async function raced() -> nil {
-    let w = await select2(sleep(5), sleep(50));
-    let _ = w.is_a();
-}
-
-async function waiter(f: Future<str>, done: Completer<str>) -> nil {
-    done.resolve("x");
-    let v = await f;
-    let _ = v;
-}
-
-offer function main() -> nil {
-    launch_future(raced());
-    let (f, done) = completer<str>();
-    launch_future(waiter(f, done));
-}
-"#;
-    let (vm, _sink) = setup(src);
-    let prog = &vm.program();
-    let nil = rut_ir::types::TY_NIL;
-    let str_ty = rut_ir::types::TY_STR;
-    let sleep_row = prog
-        .async_row(rut_ir::program::AsyncKind::Sleep, &[])
-        .expect("the sleep lane's row")
-        .clone();
-    let sel_row = prog
-        .async_row(rut_ir::program::AsyncKind::Select2, &[nil, nil])
-        .expect("the select2 row over the two sleep answers")
-        .clone();
-    let comp_row = prog
-        .async_row(rut_ir::program::AsyncKind::Completer, &[str_ty])
-        .expect("the completer row over str")
-        .clone();
-    // the rows answer the frame lanes as ids — the mechanical field
-    // read `answer_ty_of` performs engine-side: the state lane IS the
-    // row's checkpoint (an enum row), the Future struct is its own row,
-    // and the frame's yield slot drained into the drive table
-    let state_of = |row: &rut_ir::program::AsyncRow| -> rut_ir::types::TypeId {
-        match prog.types.kind(row.frame_ty) {
-            rut_ir::types::TyKind::AsyncFrame { fields, .. } => {
-                fields[rut_ir::async_frame::STATE_FIELD as usize].ty
-            }
-            other => panic!("the row's frame is not an AsyncFrame: {other:?}"),
-        }
-    };
-    for row in [sleep_row, sel_row, comp_row] {
-        assert_eq!(
-            state_of(&row),
-            row.ckpt_ty,
-            "the state lane is the row's checkpoint"
-        );
-        assert!(
-            matches!(
-                prog.types.kind(row.ckpt_ty),
-                rut_ir::types::TyKind::Enum { .. }
-            ),
-            "the checkpoint is an enum row"
-        );
-        assert!(
-            row.fut_ty != row.frame_ty && row.fut_ty != row.ckpt_ty,
-            "the Future struct is its own row"
-        );
-        assert!(
-            prog.yield_slot[row.frame_ty.as_bits() as usize].is_some(),
-            "the frame's yield slot drained"
-        );
-        // the rows name LIVE ids: a minted Future<answer> row is an
-        // instantiation and its id is final at the mint. The id the
-        // compiled wrapper's `downcast<Future<..>>` compares against
-        // rides the `Holds` op's `ty` — it must be the row's `fut_ty`,
-        // or the engine mints a cell whose id the question never
-        // answers (F6's NilDeref).
-        assert!(
-            prog.funcs.iter().any(|f| {
-                f.code
-                    .iter()
-                    .any(|op| matches!(op, rut_ir::ops::Op::Holds { ty, .. } if *ty == row.fut_ty))
-            }),
-            "the wrapper's downcast names the row's fut_ty: {row:?}"
-        );
-    }
-    // the recorded slot aims at the vtable: a recorded slot indexes a
-    // fill on its frame's row (the fill's law — the rows with no fill
-    // at all are engine-internal frames no dispatch reads)
-    for (t, slot) in prog.yield_slot.iter().enumerate() {
-        let Some(s) = slot else { continue };
-        let ty = rut_ir::TypeId::from_bits(t as u32);
-        let fills: Vec<usize> = prog
-            .vtables
-            .get(ty.as_bits() as usize)
-            .map(|r| {
-                r.iter()
-                    .enumerate()
-                    .filter_map(|(i, f)| f.is_some().then_some(i))
-                    .collect()
-            })
-            .unwrap_or_default();
-        assert!(
-            fills.is_empty() || fills.contains(&(*s as usize)),
-            "{} records slot {s}, its fills are at {fills:?}",
-            prog.type_name(ty)
-        );
-    }
 }

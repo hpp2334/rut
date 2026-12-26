@@ -72,8 +72,9 @@ impl Types {
             TyKind::IfaceObj { .. } => return Some(Vec::new()),
             // a frame carries no declared impl rows — its Future
             // yield-slot fill is the extra_vtable_fills lane, never a
-            // declaration
-            TyKind::AsyncFrame { .. } => return Some(Vec::new()),
+            // declaration; a `Future<T>` cell is engine machinery, no
+            // declared impls either
+            TyKind::Future { .. } => return Some(Vec::new()),
             TyKind::Struct { .. } => {}
             TyKind::Nil
             | TyKind::Prim(_)

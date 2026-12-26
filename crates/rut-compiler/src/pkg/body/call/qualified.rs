@@ -337,20 +337,74 @@ impl<'a, 'b, 'r> FnCompiler<'a, 'b, 'r> {
             return Some(Err(()));
         }
         let path = walked(segs.len());
+        // the generic-intrinsic intercept rides FIRST (the launcher's
+        // `completer` is generic): the row lowers from the compiler's
+        // table, never a Call at its bodyless stub
+        if let Some(gf) = m.generic_fns.get(&name).cloned() {
+            if gf.is_intrinsic {
+                return Some(self.compile_foreign_generic_fn_call(
+                    name,
+                    &gf,
+                    generics.to_vec(),
+                    args.to_vec(),
+                    expected,
+                    sp,
+                ));
+            }
+        }
         if let Some(ef) = m.fns.get(&name).cloned() {
-            // the async rows ride the same weaves the free-call lane
-            // runs (a host future, or a crossed woven export)
+            // the v36 intrinsic gate: a used intrinsic free function
+            // lowers from the compiler's one-home table
+            if ef.is_intrinsic {
+                if let Some(r) = self.lower_intrinsic_free(name, generics, args, sp) {
+                    return Some(r);
+                }
+                self.build
+                    .err(sp, format!("`{}` has no intrinsic lowering", ef.name.text));
+                return Some(Err(()));
+            }
+            // the async splits (the free-call lane's): a host future's
+            // mint over the `__start` cell; a crossed rut-owned export
+            // is an ordinary `make_future` over the linked body
             if ef.is_async {
                 if ef.host.is_some() {
                     return Some(crate::pkg::body::asyncfn::host::compile_host_async_call(
                         self, name, &ef, args, expected, sp,
                     ));
                 }
-                return Some(
-                    crate::pkg::body::asyncfn::start::compile_crossed_async_call(
-                        self, name, &ef, args, expected, sp,
-                    ),
-                );
+                if args.len() != ef.params.len() {
+                    self.build.err(
+                        sp,
+                        format!(
+                            "call arity: {} args for {} params",
+                            args.len(),
+                            ef.params.len()
+                        ),
+                    );
+                    return Some(Err(()));
+                }
+                let mut aregs = Vec::new();
+                for (i, a) in args.iter().enumerate() {
+                    let t = match self.compile_expr(*a, Some(ef.params[i])) {
+                        Ok(t) => t,
+                        Err(()) => return Some(Err(())),
+                    };
+                    if !self.widens(t, ef.params[i]) {
+                        self.build.err(
+                            self.at_any(a.any()),
+                            format!(
+                                "argument {} is `{}`, `{}` expected",
+                                i + 1,
+                                self.types.name(t),
+                                self.types.name(ef.params[i])
+                            ),
+                        );
+                    }
+                    aregs.push(self.code.last_reg());
+                }
+                return Some(Ok(crate::pkg::body::asyncfn::call::make_future(
+                    self, ef.func, &aregs, ef.ret, sp,
+                )));
             }
             if !generics.is_empty() {
                 self.build.err(

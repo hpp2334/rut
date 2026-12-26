@@ -209,12 +209,12 @@ pub(crate) fn host_pkg_context(session: &Compiler) -> rut_vm::interp::HostPkgCon
             if !row.is_async() {
                 continue;
             }
-            // the row family (the weave's wire, phase 4): start
-            // answers the state cell (the Completer box, `opaque`),
-            // yield is the resumption probe, take marshals the
-            // answer through the decl's own return shape, cancel is
-            // the best-effort abort arm — the shapes are the
-            // family's wire (the shaped host contract, L5)
+            // the row family: start answers the state cell (the
+            // Completer box, `opaque`), yield is the probe the engine
+            // polls, take marshals the answer through the decl's own
+            // return shape, cancel is the best-effort abort arm — the
+            // shapes are the family's wire (the shaped host
+            // contract, L5)
             ctx.declare(
                 scope,
                 &format!("{rel}__start"),

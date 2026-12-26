@@ -409,10 +409,7 @@ fn host_pkg_context_partitions_per_pkg_and_expands_async() {
     let ink_rows = ctx.rows_of("ink").expect("ink partitioned");
     assert!(ink_rows.contains_key("create_logger"));
     assert!(ink_rows.contains_key("logger_log"));
-    assert!(
-        !ink_rows.contains_key("__launch"),
-        "rows never cross scopes"
-    );
+    assert!(!ink_rows.contains_key("probe"), "rows never cross scopes");
     let engine = ctx.rows_of("engine").expect("engine partitioned");
     // the async expansion: one decl row → the five-row family
     for suffix in ["", "__start", "__yield", "__take", "__cancel"] {

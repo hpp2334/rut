@@ -671,16 +671,15 @@ fn item_vis(it: ItemRef, ast: &Ast) -> Vis {
 
 /// what the dependency's own tree says of a leaf, off the item its
 /// `Pkg::decl_named` answered — the must-bind message's arms in their
-/// order (a non-exported decl the export fix, an exported async
-/// function the async gap, an exported module const the module-const
-/// refusal, anything else the bare law)
+/// order (a non-exported decl the export fix, an exported module const
+/// the module-const refusal, anything else the bare law). An async fn
+/// is an ordinary item: the exports decide whether it crosses.
 fn dep_decl_of(decl: InFile<ItemRef>, files: &PkgFiles) -> DepDecl {
     let ast = files.ast(decl.file);
     if item_vis(decl.value, ast) != Vis::Pub {
         return DepDecl::Private;
     }
     match decl.value {
-        ItemRef::Fn(h) if h.get(ast).is_async() => DepDecl::AsyncFn,
         ItemRef::ModuleConst(_) => DepDecl::ModuleConst,
         _ => DepDecl::Item,
     }

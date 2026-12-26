@@ -51,10 +51,6 @@ fn run(src: &str) -> Result<Vec<String>, String> {
             sink_lines.borrow_mut().push(msg.to_string());
         }),
     );
-    // the async intrinsics' bodies (`__launch`/`__abort`/`__sleep`) —
-    // declared by the mounted futures pkg, bound here like the CLI's
-    // run chain binds them; inert for probes that never launch
-    hosts.install_host_pkg(&ctx, rut_std::futures::pkg());
     hosts.verify_against(&ctx.flatten());
     let limits = Limits {
         fuel: Some(10_000_000),

@@ -24,7 +24,10 @@
 /// declared, flatten, verify, and hand back a live VM.
 fn vm_for(src: &str) -> rut_vm::interp::Vm {
     let manifest = rut_driver::Manifest {
-        builtin: rut_driver::Builtin { reflect: true },
+        builtin: rut_driver::Builtin {
+            reflect: true,
+            ..Default::default()
+        },
         ..rut_driver::Manifest::lib("app", &[])
     };
     let out = rut_driver::Session::builder()
@@ -63,7 +66,10 @@ fn probe(src: &str, offer: &str) -> String {
 /// the used package's surface is what the consumer reflects.
 fn probe_world(root_src: &str, dep_src: &str, offer: &str) -> String {
     let root_manifest = rut_driver::Manifest {
-        builtin: rut_driver::Builtin { reflect: true },
+        builtin: rut_driver::Builtin {
+            reflect: true,
+            ..Default::default()
+        },
         ..rut_driver::Manifest::lib("app", &["probe_dep"])
     };
     let out = rut_driver::Session::builder()

@@ -112,7 +112,7 @@ impl<'a, 'b, 'r> FnCompiler<'a, 'b, 'r> {
                     && h.get(self.pkg_scope.files()).linkage() == rut_ast::Linkage::Intrinsic
             });
             if local_intrinsic {
-                if let Some(r) = self.lower_intrinsic_free(name, &args, sp) {
+                if let Some(r) = self.lower_intrinsic_free(name, &generics, &args, sp) {
                     return r;
                 }
             }
@@ -169,6 +169,9 @@ impl<'a, 'b, 'r> FnCompiler<'a, 'b, 'r> {
         // lives per argument list in the owner — infer the type
         // arguments against the placeholder signature, mint the mirror
         // instantiation, and ask the emitter for the body. Per-file key = the gate.
+        // A generic INTRINSIC (the launcher's `completer`) lowers from
+        // the compiler's table instead — the mirror lane below never
+        // sees it.
         if let Some(gf) = self
             .pkg_scope
             .find_foreign_generic_fn(self.module(), name)
@@ -365,8 +368,8 @@ impl<'a, 'b, 'r> FnCompiler<'a, 'b, 'r> {
                 // object's spelling (the reflect plan's seal amendment:
                 // `Value::of(c: J)` rides this lane, and the typed
                 // readers resolve the seal to the payload cell's exact
-                // type; the old refusal died with the only exception it
-                // kept, the engine-woven Future).
+                // type; the old compile-time refusal died with the
+                // retired async crossing it once guarded).
                 if args.len() != 1 {
                     self.build.err(sp, "opaque(v) takes one value");
                     return Err(());

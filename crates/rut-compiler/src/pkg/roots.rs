@@ -83,12 +83,12 @@ pub(crate) fn published(scope: &PkgScope) -> Vec<Inst> {
         if !node.get(scope.files()).generics.is_empty() {
             continue;
         }
-        // a `export async function` roots too (plan10 phase 3): the export
-        // materializes its woven body eagerly — the export row needs
-        // the woven layout (the start wrapper mints frames of it), and
-        // an uncalled export must cross exactly like a called one.
-        // GENERIC async functions skipped above stay uncrossed (the weave
-        // refuses generics; the import line speaks the gap).
+        // a `export async function` roots too: the export row IS the
+        // body — its function id and its answer type, the async flag
+        // beside them — and an uncalled export must cross exactly like
+        // a called one. GENERIC async functions cross the same way
+        // (the instantiation is emitted beside its owner, where the
+        // consumer's body meets it).
         roots.push(Inst::plain(FnKey::Free(scope.in_pkg(node))));
     }
     // library surface, struct half: every
@@ -96,10 +96,11 @@ pub(crate) fn published(scope: &PkgScope) -> Vec<Inst> {
     // consumer, so their bodies compile even when nothing local calls
     // them — the inherent export rows carry the function ids. Generic
     // structs monomorphize per instantiation (the emitter emits their
-    // bodies beside their owner). An async METHOD roots for the
-    // refusal only — an async method is refused in this build, dead or
-    // called, and the export rows still carry none; generic METHODS
-    // stay call-site shapes and cross in no export row. Private methods join
+    // bodies beside their owner). An async METHOD roots like any
+    // method — its export row is the body's own (the async flag
+    // beside it), so a consumer's call mints the future over it;
+    // generic METHODS stay call-site shapes and cross in no export
+    // row. Private methods join
     // at the tail (the dead-code-checking block).
     for (_dname, d) in scope.datas_iter() {
         if !d.generics.is_empty() {
@@ -139,11 +140,10 @@ pub(crate) fn published(scope: &PkgScope) -> Vec<Inst> {
 /// sites, where the origins are known. Methods need no such gate —
 /// their Inst keys never carry origins — and a generic body stays
 /// call-site-shaped everywhere (no substitution roots it). `async`
-/// is neither a substitution nor an origin: a non-generic free function is
-/// a compile root whatever its modifiers, so a dead async body
-/// checks right here, exactly like a sync one. An async METHOD
-/// roots the same way — for the refusal only: its compile refuses
-/// at the landing (`async methods are not woven in this build`).
+/// is neither a substitution nor an origin: a free function (async
+/// included) and an async method are compile roots whatever their
+/// modifiers, so a dead body checks right here, exactly like a sync
+/// one — the parked-stack law made async methods ordinary bodies.
 pub(crate) fn private(
     scope: &PkgScope,
     names: &mut Interner,

@@ -268,12 +268,13 @@ impl<'a, 'b, 'r> FnCompiler<'a, 'b, 'r> {
         Ok(())
     }
 
-    /// The `return` statement: the inliner's jump, the woven frame's retire, or the plain ABI ret.
+    /// The `return` statement: the inliner's jump, or the plain ABI ret
+    /// (the parked-stack law: an async body's return is the plain ret —
+    /// its answer IS the function's, the future settles on it).
     fn compile_return(&mut self, h: Handle<ReturnNode>, sp: ModuleFileSpan) -> TcResult<()> {
         let value = h.get(self.ast()).value;
         // every return shape below ends this statement — the
-        // inlined-method jump, the async frame's retire, the
-        // plain ABI ret
+        // inlined-method jump, the plain ABI ret
         self.flow.set_terminated(true);
         // inlined method body: `return` targets the inliner's result
         if let Some((dst, l_end)) = self.splice.ret_target() {
@@ -301,15 +302,16 @@ impl<'a, 'b, 'r> FnCompiler<'a, 'b, 'r> {
             self.jmp(l_end);
             return Ok(());
         }
-        if self.weave.is_woven() {
-            return self.emit_async_return(value, sp);
-        }
         match value {
             Some(v) => {
                 let t = self.compile_expr(v, Some(self.env.ret_ty()))?;
-                // implicit widening at the return:
-                // a concrete value coerces to a trait-typed return
-                if !self.widens_val(v, t, self.env.ret_ty()) {
+                if self.env.block_infer() {
+                    // the async block's infer pass (v20): the
+                    // found type is RECORDED (the call site
+                    // unifies it into the answer and re-compiles);
+                    // the final pass checks as usual
+                    self.env.note_block_founded(t);
+                } else if !self.widens_val(v, t, self.env.ret_ty()) {
                     self.build.err(
                         sp,
                         format!(

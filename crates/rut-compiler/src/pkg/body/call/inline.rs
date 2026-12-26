@@ -79,6 +79,7 @@ impl<'a, 'b, 'r> FnCompiler<'a, 'b, 'r> {
             None => vec![],
         };
         let md = mnode.get(self.pkg_scope.files()).clone();
+        let member_is_async = md.is_async();
         let (params, ret) = (md.params, md.ret);
         let mname = md.name.ident;
         let dtext = self.pkg_scope.type_text(dname, self.types);
@@ -345,6 +346,17 @@ impl<'a, 'b, 'r> FnCompiler<'a, 'b, 'r> {
             iface_origins,
         };
         let fid = crate::pkg::mono::ensure_inst(self.pkg_scope, self.types, self.build, inst);
+        // the parked-stack law's call shape: an async member mints a
+        // cold future over its instantiation — the pooled span IS the
+        // callee's parameter list, receiver first
+        if member_is_async {
+            let mut argv = Vec::with_capacity(aregs.len() + 1);
+            argv.push(rreg);
+            argv.extend_from_slice(&aregs);
+            return Ok(crate::pkg::body::asyncfn::call::make_future(
+                self, fid, &argv, ret_ty, sp,
+            ));
+        }
         let dst = if ret_ty == TY_NIL {
             None
         } else {

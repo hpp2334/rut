@@ -22,7 +22,7 @@ Four invariants hold for any input, hostile included:
 | C1 | **Flat AST** — nodes are records in one arena; children are `NodeId`s, never boxed pointers, built bottom-up. Drop/clone are flat `Vec` ops. | [AST](#the-ast) |
 | C2 | **No native recursion** — an explicit frame stack handles structure; expressions use an iterative operator/operand engine. Host stack use is constant regardless of input. | [parser](#the-parser) |
 | C3 | **Depth budget, not stack exhaustion** — nesting over the budget is a normal diagnostic, never a host crash. | [budgets](#nesting-budgets) |
-| C4 | **Lookahead discipline** — local decisions peek at most 4 tokens; the two decisions that need more use read-only balancing scans. The cursor is monotone non-decreasing for the whole parse, recovery included — there is no checkpoint/rollback. | [lookahead](#lookahead) |
+| C4 | **Lookahead discipline** — local decisions peek at most 4 tokens; the two decisions that need more use read-only balancing scans. The cursor is monotone non-decreasing for the whole parse, recovery included — there is no save-and-rewind. | [lookahead](#lookahead) |
 
 The lexer and parser are pure functions —
 `lex(src) -> (Vec<Token>, Vec<Diag>)` and `parse(src, mode) -> (Ast, Vec<Diag>)` —
@@ -163,7 +163,7 @@ commit-once, never a guess:
   unparenthesized — write `(a < b) > (c)`.
 
 Scans never mutate parser state. Peeking at arbitrary distance is allowed;
-checkpoint/rollback is not — the API does not exist, so the monotone-cursor
+save-and-rewind is not — the API does not exist, so the monotone-cursor
 invariant (debug-asserted) cannot be violated, even during error recovery.
 
 ### Recovery

@@ -8,7 +8,7 @@ impl Vm {
         op: &Op,
         regs: *mut Slot,
         pc: u32,
-    ) -> Result<Flow<RootRet>, Trap> {
+    ) -> Result<Flow<Step>, Trap> {
         let Op::GetF {
             dst,
             obj,
@@ -61,7 +61,7 @@ impl Vm {
         op: &Op,
         regs: *mut Slot,
         pc: u32,
-    ) -> Result<Flow<RootRet>, Trap> {
+    ) -> Result<Flow<Step>, Trap> {
         let Op::SetF {
             obj,
             field,
@@ -96,7 +96,7 @@ impl Vm {
         op: &Op,
         regs: *mut Slot,
         pc: u32,
-    ) -> Result<Flow<RootRet>, Trap> {
+    ) -> Result<Flow<Step>, Trap> {
         let Op::RefEq { eq, dst, a, b } = op else {
             unreachable_op!("op_refeq: unexpected op")
         };
@@ -112,7 +112,7 @@ impl Vm {
         op: &Op,
         regs: *mut Slot,
         pc: u32,
-    ) -> Result<Flow<RootRet>, Trap> {
+    ) -> Result<Flow<Step>, Trap> {
         let Op::OptCmp { eq, dst, a, b, law } = op else {
             unreachable_op!("op_optcmp: unexpected op")
         };
@@ -128,7 +128,7 @@ impl Vm {
         op: &Op,
         regs: *mut Slot,
         _pc: u32,
-    ) -> Result<Flow<RootRet>, Trap> {
+    ) -> Result<Flow<Step>, Trap> {
         let Op::BrTable {
             idx,
             table_off,
@@ -142,13 +142,13 @@ impl Vm {
         let table = &prog.funcs[self.top_rut().func as usize].labels
             [*table_off as usize..*table_off as usize + *count as usize];
         let raw = unsafe { *regs.add(*idx as usize) };
-        // null names no member: the default arm (the async weave retires
-        // a frame by nulling its state field — a re-drive lands here)
+        // null names no member: the default arm (a nil slot is the
+        // compiler's "no member" spelling — the branch lands there)
         Ok(Flow::Next(if unsafe { raw.r.is_null() } {
             *default
         } else {
             let Some(member) = cell_of(raw).as_enum_member() else {
-                unreachable!("BrTable: the register is the checkpoint enum (compiler-guaranteed)")
+                unreachable!("BrTable: the register is an enum value (compiler-guaranteed)")
             };
             table[member as usize]
         }))
@@ -159,14 +159,11 @@ impl Vm {
         op: &Op,
         regs: *mut Slot,
         pc: u32,
-    ) -> Result<Flow<RootRet>, Trap> {
+    ) -> Result<Flow<Step>, Trap> {
         let Op::NewCell { dst, ty } = op else {
             unreachable_op!("op_newcell: unexpected op")
         };
-        // a frame is a record cell, zeroed exactly like a struct
-        let (TyKind::Struct { fields } | TyKind::AsyncFrame { fields, .. }) =
-            self.code().program().types.kind(*ty)
-        else {
+        let TyKind::Struct { fields } = self.code().program().types.kind(*ty) else {
             unreachable!("NewCell over a non-record type (compiler-guaranteed)")
         };
         let c = self.heap().alloc_record_zeroed(*ty, fields.len())?;
@@ -181,7 +178,7 @@ impl Vm {
         op: &Op,
         regs: *mut Slot,
         pc: u32,
-    ) -> Result<Flow<RootRet>, Trap> {
+    ) -> Result<Flow<Step>, Trap> {
         let Op::MakeRecord {
             dst,
             ty,
@@ -220,7 +217,7 @@ impl Vm {
         op: &Op,
         regs: *mut Slot,
         pc: u32,
-    ) -> Result<Flow<RootRet>, Trap> {
+    ) -> Result<Flow<Step>, Trap> {
         let Op::MakeOpt { dst, src, ty } = op else {
             unreachable_op!("op_makeopt: unexpected op")
         };
@@ -268,7 +265,7 @@ impl Vm {
         op: &Op,
         regs: *mut Slot,
         pc: u32,
-    ) -> Result<Flow<RootRet>, Trap> {
+    ) -> Result<Flow<Step>, Trap> {
         let Op::DecodeUtf8 { dst, src, ty } = op else {
             unreachable_op!("op_decodeutf8: unexpected op")
         };
@@ -332,7 +329,7 @@ impl Vm {
         op: &Op,
         regs: *mut Slot,
         pc: u32,
-    ) -> Result<Flow<RootRet>, Trap> {
+    ) -> Result<Flow<Step>, Trap> {
         let Op::Own { dst, src, ty } = op else {
             unreachable_op!("op_own: unexpected op")
         };
@@ -354,7 +351,7 @@ impl Vm {
         op: &Op,
         regs: *mut Slot,
         pc: u32,
-    ) -> Result<Flow<RootRet>, Trap> {
+    ) -> Result<Flow<Step>, Trap> {
         let Op::EnumNew { dst, ty, member } = op else {
             unreachable_op!("op_enumnew: unexpected op")
         };
@@ -371,7 +368,7 @@ impl Vm {
         op: &Op,
         regs: *mut Slot,
         pc: u32,
-    ) -> Result<Flow<RootRet>, Trap> {
+    ) -> Result<Flow<Step>, Trap> {
         let Op::Holds { dst, obj, ty } = op else {
             unreachable_op!("op_holds: unexpected op")
         };
@@ -394,7 +391,7 @@ impl Vm {
         op: &Op,
         regs: *mut Slot,
         pc: u32,
-    ) -> Result<Flow<RootRet>, Trap> {
+    ) -> Result<Flow<Step>, Trap> {
         let Op::Unbox { dst, box_, ty } = op else {
             unreachable_op!("op_unbox: unexpected op")
         };
@@ -439,7 +436,7 @@ impl Vm {
         op: &Op,
         regs: *mut Slot,
         pc: u32,
-    ) -> Result<Flow<RootRet>, Trap> {
+    ) -> Result<Flow<Step>, Trap> {
         let Op::Box { dst, val, ty } = op else {
             unreachable_op!("op_box: unexpected op")
         };
@@ -459,7 +456,7 @@ impl Vm {
         op: &Op,
         regs: *mut Slot,
         pc: u32,
-    ) -> Result<Flow<RootRet>, Trap> {
+    ) -> Result<Flow<Step>, Trap> {
         let Op::MakeClosure {
             dst,
             func,
@@ -496,7 +493,7 @@ impl Vm {
         op: &Op,
         regs: *mut Slot,
         _pc: u32,
-    ) -> Result<Flow<RootRet>, Trap> {
+    ) -> Result<Flow<Step>, Trap> {
         let Op::Panic { msg } = op else {
             unreachable_op!("op_panic: unexpected op")
         };

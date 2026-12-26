@@ -1,130 +1,22 @@
-//! The async call sites: the `async function` call, the `async { }` block and its weaved body, and the shared frame mint.
+//! The `async { }` block: the lambda-lane body and its cold mint. The
+//! block's body is an ordinary function (no declared params, the
+//! captures as its tail params), compiled under `FnKey::AsyncBlock`
+//! through the lambda path; the creation site records the capture
+//! list, runs the two-pass answer inference, and mints the future —
+//! the expression's value, typed `Future<T>`.
 
-use super::host::wrap_frame;
-use super::mint::{ensure_layout, AsyncBlockSig, Layout};
-use super::weave::weave_async_body_infer;
 use super::*;
+use crate::pkg::body::code::FuncShape;
 
-/// The frame's answer-lane type (the producer's `T`).
-fn answer_ty_of_layout(types: &Types, layout: &Layout) -> TypeId {
-    match types.table().kind(layout.frame_ty) {
-        TyKind::Struct { fields } | TyKind::AsyncFrame { fields, .. } => fields
-            .get(af::ANSWER_FIELD as usize)
-            .map(|f| f.ty)
-            .unwrap_or(TY_NIL),
-        _ => TY_NIL,
-    }
-}
-
-/// The async call site (`compile_free_fn_call`'s is_async arm): mint
-/// the frame cell, store the argument values, arm the entry state —
-/// the call's value IS the frame, typed as the closed `Future<ret>`
-/// struct (the call's answer is the frame's answer lane; the register
-/// keeps the frame's own type for the field ops the await emits).
-pub(crate) fn compile_async_call(
-    c: &mut FnCompiler,
-    _name: rut_ast::Name,
-    fnode: InFile<Handle<FnNode>>,
-    args: &[ExprRef],
-    _expected: Option<TypeId>,
-    sp: ModuleFileSpan,
-) -> TcResult<TypeId> {
-    let fd = fnode.get(c.pkg_scope.files()).clone();
-    let sp_lo = sp;
-    if !fd.generics.is_empty() {
-        c.build
-            .err(sp, "generic async functions are not woven in this build");
-        return Err(());
-    }
-    if args.len() != fd.params.len() {
-        c.build.err(
-            sp,
-            format!(
-                "call arity: {} args for {} params",
-                args.len(),
-                fd.params.len()
-            ),
-        );
-        return Err(());
-    }
-    // compile the args against the declared parameter types. The
-    // trait-typed parameters' origins ride the Inst — the woven body's
-    // param bindings read them (origin counting), so a boxed argument
-    // with a single tracked origin re-binds statically inside the body;
-    // untracked boxes stay vtable-dispatched (their fills were proved
-    // at their boxing sites). The CALLEE's annotations resolve under
-    // ITS file's scope — the window names it; the args themselves are
-    // the caller's nodes and compile in its scope.
-    let param_tys: Vec<TypeId> = c.in_module(fnode.file, |c| {
-        fd.params
-            .iter()
-            .map(|&p| c.param_ty(p).map_or(TY_I32, |t| c.resolve_type_now(t)))
-            .collect()
-    });
-    let mut aregs = Vec::new();
-    let mut atys = Vec::new();
-    let mut origins = Vec::new();
-    for (i, a) in args.iter().enumerate() {
-        let pt = param_tys[i];
-        let t = c.compile_expr(*a, Some(pt))?;
-        if !c.widens_val(*a, t, pt) {
-            c.build.err(
-                c.at_any(a.any()),
-                format!(
-                    "argument {} is `{}`, `{}` expected",
-                    i + 1,
-                    c.types.name(t),
-                    c.types.name(pt)
-                ),
-            );
-        }
-        aregs.push(c.code.last_reg());
-        atys.push(pt);
-        if matches!(c.types.table().kind(pt), TyKind::IfaceObj { .. }) {
-            if !matches!(c.types.table().kind(t), TyKind::IfaceObj { .. }) {
-                origins.push(t);
-            } else {
-                let tracked = match a {
-                    ExprRef::Path(ph) if ph.get(c.ast()).segs.len() == 1 => {
-                        c.fn_scope.origins_of(ph.get(c.ast()).segs[0].name.ident)
-                    }
-                    _ => Vec::new(),
-                };
-                if tracked.len() == 1 {
-                    origins.push(tracked[0]);
-                }
-            }
-        }
-    }
-    let inst = crate::pkg::state::Inst {
-        key: crate::pkg::state::FnKey::Free(c.pkg_scope.in_pkg(fnode)),
-        subst: vec![],
-        iface_origins: origins,
-    };
-    let fid = crate::pkg::mono::ensure_inst(c.pkg_scope, c.types, c.build, inst.clone());
-    if c.types.mint_registry().async_layout_of(fid).is_none() {
-        crate::pkg::mono::compile_queue(c.pkg_scope, c.names, c.emit, c.types, c.build, inst)?;
-    }
-    // the weave's own legality ran above (the declaration-level law,
-    // generics) — its diagnostics precede the call-shape checks
-    let layout = c.types.mint_registry().async_layout_of(fid).ok_or(())?; // the weave failed (diagnostics recorded)
-    let ret_ty = answer_ty_of_layout(c.types, &layout);
-    mint_frame(c, layout, &aregs, &atys, sp_lo);
-    // the call's type IS the closed `Future<ret>` struct — generic
-    // inference (`launch_future(work())` binding `T := nil`) unifies
-    // through the element, structurally
-    Ok(c.types
-        .mk_future(c.build, c.pkg_scope, c.names, c.emit, ret_ty))
-}
-
-/// The `async { }` block call site (the async primitive, v20):
-/// captures by value per the capture law, weaves the block body into
-/// its own frame fn (the same machinery an `async function` body uses), and
-/// mints the frame — the expression's value, typed `Future<T>`.
+/// The async block call site (`ExprKind::AsyncBlock`): captures by
+/// value per the capture law (the block's body compiles through the
+/// lambda lane over them), the two-pass answer inference, and ONE
+/// `Op::MakeFuture` over the block's fid — the call's value is the
+/// cold `Future<T>` cell.
 ///
 /// The answer type: the expected type's element in an annotated
 /// position (`let f: Future<str> = async { .. }`, a `select2` arm),
-/// else the unified `return` types of an inference weave. `return` in
+/// else the unified `return` types of an inference pass. `return` in
 /// the block is the FUTURE's answer, not any enclosing fn's.
 pub(crate) fn compile_async_block(
     c: &mut FnCompiler,
@@ -137,8 +29,8 @@ pub(crate) fn compile_async_block(
     let expected_elem = expected.and_then(|e| c.types.future_elem(e));
     // capture analysis: names in the block that resolve to ENCLOSING
     // locals (the block's own bindings never reach this table) — the
-    // for-of emit closure's law. Cell-backed captures pool the SHARED
-    // cell; the rest copy their current value (the capture law).
+    // lambda's capture law. Cell-backed captures pool the SHARED cell;
+    // the rest copy their current value.
     let mut referenced = Vec::new();
     referenced.extend(capture::referenced_names(
         c.pkg_scope,
@@ -150,21 +42,44 @@ pub(crate) fn compile_async_block(
         c.env.subst(),
         ExprRef::Block(body),
     ));
-    let mut caps: Vec<(rut_ir::Name, TypeId)> = Vec::new();
+    let mut caps: Vec<Capture> = Vec::new();
     let mut cap_regs: Vec<u16> = Vec::new();
     for n in referenced {
-        if caps.iter().any(|(cn, _)| cn.id == n) {
+        if caps.iter().any(|cp| cp.name.id == n) {
             continue;
         }
         if let Some(l) = c.fn_scope.lookup(n).cloned() {
-            caps.push((l.name().clone(), l.ty()));
-            cap_regs.push(c.read_local(&l, sp));
+            if l.cell().is_some() {
+                // promoted: pool the SHARED CELL — the block's parameter
+                // carries the cell handle, reads and writes route
+                // through it, both frames stay linked
+                caps.push(Capture {
+                    name: l.name().clone(),
+                    ty: l.ty(),
+                    is_const: l.is_const(),
+                    cell: l.cell(),
+                    origins: l.origins().to_vec(),
+                });
+                cap_regs.push(l.reg());
+            } else {
+                // the immediate-slot copy: primitives/nil/fn copy their
+                // slot, ref-headed values cross as handles
+                let cap_reg = c.read_local(&l, sp);
+                caps.push(Capture {
+                    name: l.name().clone(),
+                    ty: l.ty(),
+                    is_const: l.is_const(),
+                    cell: None,
+                    origins: l.origins().to_vec(),
+                });
+                cap_regs.push(cap_reg);
+            }
         }
     }
-    // the two-pass weave: pass 1 records the returns' found types
+    // the two-pass inference: pass 1 records the returns' found types
     // (infer), the call site unifies them into the answer type, pass 2
-    // re-weaves against it — unless the expected type already named it.
-    // The Inst carries the creation site's substitution (one async
+    // re-compiles against it — unless the expected type already named
+    // it. The Inst carries the creation site's substitution (one async
     // block node compiles once per enclosing generic substitution) and
     // the sig keys by the instantiation's fid.
     let inst = crate::pkg::state::Inst {
@@ -175,37 +90,26 @@ pub(crate) fn compile_async_block(
     let fid = crate::pkg::mono::ensure_inst(c.pkg_scope, c.types, c.build, inst.clone());
     let diags_before = c.build.diags().len();
     let guess = expected_elem.unwrap_or(TY_NIL);
-    let body = InFile::new(node.file, body);
-    let plan = |ret: TypeId, infer: bool| AsyncBlockSig {
-        body,
-        caps: caps.clone(),
-        ret,
-        infer,
-    };
-    c.types
-        .mint_mut()
-        .record_block_sig(fid, plan(guess, expected_elem.is_none()));
-    if c.types.mint_registry().async_layout_of(fid).is_none() {
-        crate::pkg::mono::compile_queue(
-            c.pkg_scope,
-            c.names,
-            c.emit,
-            c.types,
-            c.build,
-            inst.clone(),
-        )?;
-    }
+    // the plan: the capture list rides the lambda tables, the sig rides
+    // the block tables
+    c.build.record_lambda(fid, caps.clone());
+    c.build
+        .record_lambda_sig(fid, (Vec::new(), guess, c.env.subst().to_vec()));
+    c.build.record_block_sig(
+        fid,
+        AsyncBlockSig {
+            ret: guess,
+            infer: expected_elem.is_none(),
+        },
+    );
+    crate::pkg::mono::compile_queue(c.pkg_scope, c.names, c.emit, c.types, c.build, inst.clone())?;
     if c.build.diags().len() > diags_before {
-        return Err(()); // the weave's diagnostics surfaced once
+        return Err(()); // the first pass's diagnostics surfaced once
     }
     let elem = match expected_elem {
         Some(e) => e,
         None => {
-            let founds = c
-                .types
-                .mint_mut()
-                .take_block_founds(fid)
-                .unwrap_or_default();
+            let founds = c.build.take_block_founds(fid).unwrap_or_default();
             let mut first: Option<TypeId> = None;
             let mut bad: Option<(TypeId, TypeId)> = None;
             for f in founds {
@@ -234,10 +138,16 @@ pub(crate) fn compile_async_block(
             first.unwrap_or(TY_NIL)
         }
     };
-    // pass 2: the found answer re-weaves (checks now armed). The
-    // expected-typed path weaves once, checked from the start.
+    // pass 2: the found answer re-compiles (checks now armed). The
+    // expected-typed path compiled once, checked from the start.
     if expected_elem.is_none() {
-        c.types.mint_mut().record_block_sig(fid, plan(elem, false));
+        c.build.record_block_sig(
+            fid,
+            AsyncBlockSig {
+                ret: elem,
+                infer: false,
+            },
+        );
         crate::pkg::mono::compile_queue(
             c.pkg_scope,
             c.names,
@@ -250,22 +160,16 @@ pub(crate) fn compile_async_block(
             return Err(());
         }
     }
-    let Some(layout) = c.types.mint_registry().async_layout_of(fid) else {
-        return Err(()); // unreachable — the weave minted it
-    };
-    mint_frame(
-        c,
-        layout,
-        &cap_regs,
-        &caps.iter().map(|(_, t)| *t).collect::<Vec<_>>(),
-        sp,
-    );
-    Ok(c.types
-        .mk_future(c.build, c.pkg_scope, c.names, c.emit, elem))
+    // the mint: ONE `Op::MakeFuture` over the block's fid — the
+    // captures are the pooled arguments (the callee's tail params)
+    Ok(super::call::make_future(c, fid, &cap_regs, elem, sp))
 }
 
-/// The weaved body of one `async { }` block instantiation: the mint
-/// plan supplies captures + answer; the shared weave does the rest.
+/// The body of one `async { }` block instantiation: the block plan
+/// supplies the answer + the infer flag, the capture list rides the
+/// lambda tables — the lambda path does the rest. This is
+/// `FnCompiler::compile_lambda_fn`'s block twin: no declared params
+/// (the captures are the whole parameter list), the block IS the body.
 pub(crate) fn compile_async_block_fn<'a>(
     scope: &PkgScope<'a>,
     names: &mut Interner,
@@ -275,82 +179,112 @@ pub(crate) fn compile_async_block_fn<'a>(
     fid: u32,
     node: InFile<Handle<AsyncBlockNode>>,
 ) -> TcResult<()> {
-    let Some(sig) = types.mint_registry().block_sig_of(fid) else {
+    let Some(sig) = build.block_sig(fid) else {
         return Ok(()); // no plan — the block was never a call site
     };
-    let label = format!("#async@{}", node.value.index());
-    let id = crate::pkg::state::intern(names, &label);
-    let name = rut_ir::Name::new(id, label);
-    let layout = ensure_layout(scope, types, fid, name.clone(), sig.ret, sig.caps.clone());
-    weave_async_body_infer(
+    let caps = build.lambda_captures(fid);
+    let body = node.get(scope.files()).body;
+    let sp = node.span(scope.files());
+    // the creation site's substitution re-arms this compiler's type
+    // env: a block inside a generic function/method resolves
+    // annotations against the enclosing generics
+    let subst = build.lambda_sig(fid).map(|s| s.2).unwrap_or_default();
+    let env = TyEnv::new(
         scope,
         names,
         emit,
-        node.file,
         types,
         build,
-        fid,
-        name,
-        layout,
-        sig.body,
-        sig.caps,
-        Vec::new(),
-        sig.infer,
-    )
-}
-
-/// The shared mint: a zeroed frame cell, the producer's values into the
-/// LOCALS_BASE fields, the s0 state armed — the call's value IS the
-/// frame (the register keeps the frame's own type; the expression's
-/// type is the `Future<T>` the caller sees).
-fn mint_frame(
-    c: &mut FnCompiler,
-    layout: Layout,
-    vals: &[u16],
-    tys: &[TypeId],
-    sp_lo: ModuleFileSpan,
-) {
-    let frame = c.new_reg(layout.frame_ty);
-    c.emit(
-        Op::NewCell {
-            dst: frame,
-            ty: layout.frame_ty,
+        TyEnvIn {
+            subst,
+            self_ty: None,
+            current_struct: None,
+            bounds: Vec::new(),
+            is_async: true,
+            block_infer: sig.infer,
         },
-        sp_lo,
     );
-    for (i, &r) in vals.iter().enumerate() {
-        let field = af::LOCALS_BASE + i as u32;
-        let repr = c.types.table().repr_of(tys[i]);
-        c.emit(
-            Op::SetF {
-                obj: frame,
-                field,
-                val: r,
-                repr,
-            },
-            sp_lo,
-        );
+    let mut c = FnCompiler::new(
+        scope,
+        types,
+        build,
+        names,
+        emit,
+        env,
+        sp.range(0, 0),
+        node.file,
+    );
+    // bind the captures (the block's own tail params) — the lambda
+    // path's law, verbatim
+    let mut param_tys = Vec::new();
+    for cap in &caps {
+        let Capture {
+            name: n,
+            ty: t,
+            is_const: m,
+            cell: by_cell,
+            origins: cap_origins,
+        } = cap;
+        // a promoted capture's parameter carries the SHARED cell's
+        // handle — the local re-binds cell-backed so both frames route
+        // through one slot (stay-linked for the binding's scope)
+        let reg = c.new_reg(by_cell.unwrap_or(*t));
+        match by_cell {
+            Some(cty) => c
+                .fn_scope
+                .bind_cell(n.clone(), reg, *t, *m, cap_origins.clone(), *cty),
+            None => c.fn_scope.bind(n.clone(), reg, *t, *m, cap_origins.clone()),
+        }
+        param_tys.push(by_cell.unwrap_or(*t));
     }
-    let e = c.new_reg(layout.ckpt_ty);
-    c.emit(
-        Op::EnumNew {
-            dst: e,
-            ty: layout.ckpt_ty,
-            member: 0,
-        },
-        sp_lo,
-    );
-    c.emit(
-        Op::SetF {
-            obj: frame,
-            field: af::STATE_FIELD,
-            val: e,
-            repr: c.types.table().repr_of(layout.ckpt_ty),
-        },
-        sp_lo,
-    );
-    // the call's value is core's `Future<T>` struct over the frame (the
-    // engine's representation behind the surface spelling)
-    let elem = answer_ty_of_layout(c.types, &layout);
-    wrap_frame(c, frame, layout.frame_ty, elem, sp_lo);
+    let ret_ty = sig.ret;
+    c.env.set_ret(ret_ty);
+    if sig.infer {
+        // pass 1: the found types are RECORDED (the call site unifies
+        // them into the answer and re-compiles); the code is scratch —
+        // pass 2 re-places the fid
+        let tail_ty = c.compile_block_value(body, None)?;
+        if let Some(t) = tail_ty {
+            c.env.note_block_founded(t);
+            c.emit(
+                Op::Ret {
+                    val: Some(c.code.last_reg()),
+                },
+                sp.range(0, 0),
+            );
+        } else {
+            c.emit(Op::Ret { val: None }, sp.range(0, 0));
+        }
+    } else {
+        // pass 2 (or the expected-typed single pass): the block's TAIL
+        // is the answer — the lambda path's law, verbatim
+        let tail_ty = c.compile_block_value(body, Some(ret_ty))?;
+        if let Some(t) = tail_ty {
+            c.emit_body_tail(body, t, ret_ty);
+        }
+        // the definite-return law: the same one a fn body answers —
+        // the quiet-audit law skips a poison answer
+        if !c.flow.terminated() && ret_ty != TY_NIL && !c.types.is_err(ret_ty) {
+            c.build.err(
+                c.at(body),
+                format!(
+                    "missing return: the `async {{ }}` block is `-> {}` but a path reaches the end of the body",
+                    c.types.name(ret_ty)
+                ),
+            );
+        }
+        c.emit(Op::Ret { val: None }, sp.range(0, 0));
+    }
+    let founds = c.env.take_block_founds();
+    if sig.infer {
+        c.build.record_block_founds(fid, founds);
+    }
+    let shape = FuncShape {
+        name: format!("async@{}", node.value.index()).into(),
+        params: param_tys,
+        ret: ret_ty,
+        n_captures: caps.len() as u32,
+    };
+    c.finish(fid, shape);
+    Ok(())
 }

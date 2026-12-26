@@ -62,8 +62,8 @@ pub(crate) enum ImportTarget {
 
 /// What the dependency's own tree says of a leaf — the must-bind
 /// message's arms in their order (a non-exported decl the fix, an
-/// exported async function the async gap, an exported module const
-/// the module-const refusal, anything else the bare law).
+/// exported module const the module-const refusal, anything else the
+/// bare law).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum DepDecl {
     /// an ordinary exported declaration — the exports decide whether
@@ -71,9 +71,6 @@ pub(crate) enum DepDecl {
     Item,
     /// declared, not exported — "mark it `export` there"
     Private,
-    /// an exported async function — the exports carry no row (the
-    /// async gap's one spelling: a generic one)
-    AsyncFn,
     /// an exported module const — it does not cross packages
     ModuleConst,
 }

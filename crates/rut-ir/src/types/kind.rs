@@ -11,7 +11,7 @@ use crate::sym::{IdentId, Name};
 /// `Pub` is the only dial that crosses packages, and the check is
 /// STRICT equality — never the module predicate, whose `Pkg => true`
 /// arm would wrongly pass `pub(pkg)` across the use door. Synthesized
-/// machinery rows (asyncfn frames, tuples, capture cells) stamp
+/// machinery rows (tuples, capture cells) stamp
 /// `Pub`: machinery has no dial, never gated.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum FieldVis {
@@ -68,22 +68,13 @@ pub enum TyKind {
     Struct {
         fields: Vec<FieldInfo>,
     },
-    /// an async fn's frame cell — engine machinery, never host
-    /// surface. ONE kind for all five frame families (identical
-    /// fixed-field layout, the law [`crate::async_frame`] spells):
-    /// `#frame@<fn>` (woven and exported async fns), `#hframe@<fn>`
-    /// (host async fns), `#frame@sleep`, the select/completer frames
-    /// (`#frame@select2<..>`, `#frame@select_all<..>`,
-    /// `#frame@completer<..>`), the `#future_frame<T>` shell view, and
-    /// the `#async@<n>` block frames. The family is THIS kind, never
-    /// the row's name — the `#`-names are the engine's identity
-    /// vocabulary (minting, the link-time text join, display), and no
-    /// consumer classifies on them. `host: true` is the host-poll lane
-    /// — its state field holds the host cell, not a checkpoint
-    /// singleton, and the driving loop polls it.
-    AsyncFrame {
-        fields: Vec<FieldInfo>,
-        host: bool,
+    /// `Future<T>` — the engine's own future cell (the parked-stack
+    /// law): one ref-repr cell in one of three states (cold, running,
+    /// settled), composed structurally like `map<K, V>` — no generic
+    /// struct, no hidden slot, no template. The engine mints and drives
+    /// it; the compiler only names the row.
+    Future {
+        elem: TypeId,
     },
     /// trait object (`i: I`) — unsized object; the slot stores the cell handle and the
     /// cell's own type reaches the vtable

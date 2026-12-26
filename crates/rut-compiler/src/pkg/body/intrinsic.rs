@@ -15,6 +15,7 @@ use crate::pkg::state::TypeComposing;
 
 // crate-internal (never public — `pkg::body::intrinsic` is sealed)
 pub(crate) mod api;
+pub(crate) mod launcher;
 
 /// Inclusive bounds of an integer primitive, as exact mathematical values.
 fn int_bounds(p: PrimTy) -> (i128, i128) {

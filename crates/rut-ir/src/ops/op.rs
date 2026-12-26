@@ -472,6 +472,43 @@ pub enum Op {
         argc: u16,
     },
 
+    // ---- the future family (the parked-stack law): an op carries its
+    // type, a native carries values — the future MINTS are ops, the
+    // launch/abort/sleep/race/completer vocabulary are natives. ----
+    /// mint a cold `Future<T>` over the body `func` — the thunk is a
+    /// closure cell over the pooled argument registers (the
+    /// MakeClosure law); `dst`'s declared type is `Future<T>` where `T`
+    /// is the body's return type.
+    MakeFuture {
+        dst: Reg,
+        func: u32,
+        argv_off: u32,
+        argc: u16,
+    },
+    /// the interface twin of `MakeFuture` — `func` is read from
+    /// `vtables[recv_ty][slot]` by `CallI`'s receiver law.
+    MakeFutureI {
+        dst: Reg,
+        slot: u32,
+        argv_off: u32,
+        argc: u16,
+    },
+    /// the await: park the running task's call stack on the future;
+    /// `dst` takes the answer.
+    Await {
+        fut: Reg,
+        dst: Reg,
+    },
+    /// mint a RUNNING future over a host async fn's state cell (the
+    /// `opaque` a `<name>__start` row answered) and its three rows.
+    HostFuture {
+        dst: Reg,
+        cell: Reg,
+        poll: u32,
+        take: u32,
+        cancel: u32,
+    },
+
     /// panic(msg) — the engine abort
     Panic {
         msg: Reg,
@@ -526,7 +563,9 @@ impl Op {
             | Op::CallFn { argv_off, argc, .. }
             | Op::MakeRecord { argv_off, argc, .. }
             | Op::ArrLit { argv_off, argc, .. }
-            | Op::MakeClosure { argv_off, argc, .. } => (*argv_off, *argc),
+            | Op::MakeClosure { argv_off, argc, .. }
+            | Op::MakeFuture { argv_off, argc, .. }
+            | Op::MakeFutureI { argv_off, argc, .. } => (*argv_off, *argc),
             _ => return None,
         })
     }
@@ -540,7 +579,9 @@ impl Op {
             | Op::CallFn { argv_off, argc, .. }
             | Op::MakeRecord { argv_off, argc, .. }
             | Op::ArrLit { argv_off, argc, .. }
-            | Op::MakeClosure { argv_off, argc, .. } => (argv_off, argc),
+            | Op::MakeClosure { argv_off, argc, .. }
+            | Op::MakeFuture { argv_off, argc, .. }
+            | Op::MakeFutureI { argv_off, argc, .. } => (argv_off, argc),
             _ => return None,
         })
     }

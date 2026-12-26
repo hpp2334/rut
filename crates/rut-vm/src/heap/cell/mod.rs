@@ -58,6 +58,11 @@ pub enum CellData {
         func: u32,
         captures: Vec<Slot>,
     },
+    /// the engine's future cell (the parked-stack law) — one boxed
+    /// payload: the state, the body thunk, the source, the settled
+    /// answer, the listeners. Boxed so the cell stays one fixed-size
+    /// record (the `CellVal` size guard).
+    Future(RefCell<Box<FutureCell>>),
 }
 
 /// One captured frame — the `RawFrame`, rut-or-host shape: the

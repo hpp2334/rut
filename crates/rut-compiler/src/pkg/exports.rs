@@ -43,14 +43,12 @@ fn ir_linkage(l: rut_ast::Linkage) -> rut_ir::program::Linkage {
     }
 }
 
-/// What `mint_rows` resolved — the async exports' `(params, ret, start
-/// fid)`, each struct's inherent row (its method signatures), each
-/// generic function's placeholder row, each generic trait's placeholder
-/// descriptor: one answer per export row `snapshot` lays.
+/// What `mint_rows` resolved — each struct's inherent row (its method
+/// signatures), each generic function's placeholder row, each generic
+/// trait's placeholder descriptor: one answer per export row `snapshot`
+/// lays. (An async fn's export row is its BODY's own — the parked-stack
+/// law: no start wrapper, nothing minted beside it.)
 pub(crate) struct MintedExports {
-    /// the async exports' resolved signature + the start wrapper's fid,
-    /// keyed by the export's name id
-    async_sigs: std::collections::HashMap<IdentId, (Vec<TypeId>, TypeId, u32)>,
     /// each struct's inherent row, in the minting order
     inherents: Vec<rut_ir::program::ExportedInherent>,
     /// each generic function's placeholder row, in the minting order
@@ -59,12 +57,11 @@ pub(crate) struct MintedExports {
     generic_traits: Vec<(IdentId, u32, usize)>,
 }
 
-/// The seam's minting half: the four resolvers run in today's order —
-/// the async exports' signatures (each start wrapper minted HERE), the
-/// inherents' method signatures, the generic functions' placeholder rows,
-/// the generic traits' placeholder descriptors — and answer what they
-/// resolved. The rows `snapshot` lays read this; nothing mints past
-/// the seam.
+/// The seam's minting half: the three resolvers run in today's order —
+/// the inherents' method signatures, the generic functions' placeholder
+/// rows, the generic traits' placeholder descriptors — and answer what
+/// they resolved. The rows `snapshot` lays read this; nothing mints
+/// past the seam.
 pub(crate) fn mint_rows(
     _pkg: &Pkg,
     names: &mut Interner,
@@ -73,12 +70,10 @@ pub(crate) fn mint_rows(
     types: &mut Types,
     build: &mut Build,
 ) -> MintedExports {
-    let async_sigs = lay_exported_fns(scope, names, emit, types, build);
     let inherents = lay_inherent_rows(scope, names, emit, types, build);
     let generic_fns = lay_generic_fns(scope, names, emit, types, build);
     let generic_traits = lay_generic_traits(scope, names, emit, types, build);
     MintedExports {
-        async_sigs,
         inherents,
         generic_fns,
         generic_traits,
@@ -194,80 +189,6 @@ pub(crate) fn snapshot(
     exports
 }
 
-/// The minting half of the function rows: the async exports' signatures
-/// resolve in the fn's own module and each start wrapper mints HERE —
-/// the seam's mint. A sync row keeps reading the compiled `FuncCode`
-/// verbatim (`snapshot`'s lay). The async rows carry the REAL
-/// `is_async` (plan10 phase 3): the woven body's ABI is the frame
-/// alone, so the row's signature re-resolves off the DECL in the fn's
-/// own module — the ANSWER type on the row (the host-row convention) —
-/// and `local` names the start wrapper the importer's call aims at.
-fn lay_exported_fns(
-    scope: &PkgScope,
-    names: &mut Interner,
-    emit: &mut Emitter<'_>,
-    types: &mut Types,
-    build: &mut Build,
-) -> std::collections::HashMap<IdentId, (Vec<TypeId>, TypeId, u32)> {
-    let mut async_sigs = std::collections::HashMap::new();
-    let nodes: Vec<(rut_ir::Name, crate::filed::InFile<Handle<rut_ast::FnNode>>)> =
-        scope.fn_nodes_iter().collect();
-    for (name, node) in nodes {
-        if !exported_pub_fn(scope, node) {
-            continue;
-        }
-        let fid = match build.fid_of(&Inst::plain(FnKey::Free(scope.in_pkg(node)))) {
-            Some(f) => f,
-            None => continue,
-        };
-        let is_async = node.get(scope.files()).is_async();
-        if !is_async {
-            continue;
-        }
-        // a module's fn rides the exports MOD-QUALIFIED
-        // (`math::sqrt`, the host rows' `net::connect`
-        // convention): the consumer's qualified uses and
-        // dep-namespace paths match the spelled path; a
-        // root fn stays bare (flat pkgs byte-identical)
-        let mod_id = scope.mod_of(node.span(scope.files()));
-        let n = node;
-        let fd = n.get(scope.files());
-        // the async row's signature re-resolves in the fn's OWN
-        // module — the filed node's file, an explicit argument now
-        let m = mod_id;
-        let mut ps = Vec::new();
-        for &p in &fd.params {
-            let t = match p {
-                rut_ast::ParamRef::Param(ph) => ph.get(scope.ast(m)).ty,
-                _ => None,
-            };
-            match t {
-                Some(t) => {
-                    ps.push(types.resolve_sig_ty_deep(build, scope, names, emit, m, t, &[], None))
-                }
-                None => ps.push(TY_I32),
-            }
-        }
-        let r = fd
-            .ret
-            .map(|r| types.resolve_sig_ty_deep(build, scope, names, emit, m, r, &[], None))
-            .unwrap_or(TY_NIL);
-        let start = crate::pkg::body::asyncfn::start::ensure_async_start(
-            scope,
-            names,
-            emit,
-            types,
-            build,
-            name.id,
-            fid,
-            ps.clone(),
-            r,
-        );
-        async_sigs.insert(name.id, (ps, r, start));
-    }
-    async_sigs
-}
-
 /// Is a function node's decl an exported function — `export`, not a host row (a host
 /// row crosses through its own export row — the host lay above — never
 /// this lane).
@@ -277,12 +198,13 @@ fn exported_pub_fn(scope: &PkgScope, node: crate::filed::InFile<Handle<rut_ast::
 }
 
 /// The function rows' lay: every exported function + its signature, for importing modules,
-/// in declaration order — the async rows off `minted`, the sync rows
-/// off the compiled `FuncCode`.
+/// in declaration order — each row reads the compiled `FuncCode`
+/// verbatim. An async fn's row IS the body's own (the parked-stack
+/// law): `fid` names the body, `is_async` names the call shape.
 fn lay_fn_rows(
     scope: &PkgScope,
     build: &Build,
-    minted: &MintedExports,
+    _minted: &MintedExports,
     exports: &mut ModuleExports,
 ) {
     let nodes: Vec<(rut_ir::Name, crate::filed::InFile<Handle<rut_ast::FnNode>>)> =
@@ -302,17 +224,8 @@ fn lay_fn_rows(
         // dep-namespace paths match the spelled path; a
         // root fn stays bare (flat pkgs byte-identical)
         let mod_id = scope.mod_of(node.span(scope.files()));
-        let (params, ret, fid) = if is_async {
-            let (ps, r, start) = minted
-                .async_sigs
-                .get(&name.id)
-                .expect("an async export minted its signature at the seam")
-                .clone();
-            (ps, r, start)
-        } else {
-            let f = &build.funcs()[fid as usize];
-            (f.params.clone(), f.ret, fid)
-        };
+        let f = &build.funcs()[fid as usize];
+        let (params, ret, fid) = (f.params.clone(), f.ret, fid);
         let linkage = ir_linkage(fd.linkage());
         let gated = scope.capability(mod_id);
         exports.funcs.push(rut_ir::program::ExportedFn {
@@ -428,8 +341,8 @@ fn lay_reexport_rows<T, K: Ord>(
 /// TEMPLATE (placeholder `#<param>` signatures, function local zero),
 /// and the consumer substitutes per instantiation and the emitter
 /// emits the bodies beside the owner. Method visibility is the member dial — `public` crosses,
-/// an unannotated member is file-private; async and generic METHODS cross in
-/// no export row (call-site shapes).
+/// an unannotated member is file-private; an async member crosses with
+/// its flag (the parked-stack law's call shape).
 fn lay_inherent_rows(
     scope: &PkgScope,
     names: &mut Interner,
@@ -481,7 +394,7 @@ fn lay_inherent_rows(
             // GENERIC methods cross too: the row carries the method's
             // own generic parameters, and the call site substitutes
             // before the emitter emits the bodies
-            if !exported || md.is_async() {
+            if !exported {
                 continue;
             }
             let method_generic = !md.generics.is_empty();
@@ -541,6 +454,9 @@ fn lay_inherent_rows(
                 params,
                 ret,
                 fid,
+                // the async flag crosses with the row: the importing
+                // compiler's call mints the future over the member
+                is_async: md.is_async(),
                 // the designated-slot marker crosses with the exports (the
                 // consumer's disposal path reads it): the checker
                 // validated the closed set at collect
@@ -591,7 +507,7 @@ fn lay_generic_fns(
         if matches!(fd.linkage(), rut_ast::Linkage::Host) {
             continue;
         }
-        if fd.generics.is_empty() || fd.is_async() {
+        if fd.generics.is_empty() {
             continue;
         }
         // the placeholder signature resolves in the fn's module
@@ -638,6 +554,11 @@ fn lay_generic_fns(
                 .collect(),
             args,
             ret,
+            // the engine's own generic rows lower from the compiler's
+            // table, never a mirror instantiation
+            is_intrinsic: fd.linkage() == rut_ast::Linkage::Intrinsic,
+            // the parked-stack law's call shape
+            is_async: fd.is_async(),
             owner: None,
             // the fns lay's twin: the capability, laid by the
             // declaring side

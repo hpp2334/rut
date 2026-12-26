@@ -355,6 +355,19 @@ impl<'a, 'b, 'r> FnCompiler<'a, 'b, 'r> {
                         aregs.push(self.code.last_reg());
                     }
                     let fid = self.mirror_carried(rt, decl_iface, name);
+                    // the parked-stack law's call shape: an async member
+                    // mints a cold future over its mirror body (the
+                    // bound descriptor's member carries the flag)
+                    let member_is_async = self
+                        .types
+                        .ifaces()
+                        .get(decl_iface as usize)
+                        .is_some_and(|d| d.methods.iter().any(|m| m.name.id == name && m.is_async));
+                    if member_is_async {
+                        return Ok(Some(crate::pkg::body::asyncfn::call::make_future(
+                            self, fid, &aregs, ret_ty, sp,
+                        )));
+                    }
                     let dst = if ret_ty == TY_NIL {
                         None
                     } else {

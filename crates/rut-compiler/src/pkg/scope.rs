@@ -195,12 +195,6 @@ pub(crate) struct PkgScope<'a> {
     /// resolution miss that hits it names the fix: `import { Name }
     /// from "builtin"`. Filled from the compiled prelude exports' rows.
     prelude_pubs: std::collections::HashSet<IdentId>,
-    /// the prelude's `Future<T>` generic template, recorded from the
-    /// compiled prelude exports whether or not this file spelled the
-    /// name — the weave mints struct instances without a source `use`.
-    /// One name's binding (Decision 18) — written at bind, read by
-    /// `Types::mk_future`.
-    future_generic: Option<ForeignGeneric>,
 }
 
 impl<'a> PkgScope<'a> {
@@ -240,7 +234,6 @@ impl<'a> PkgScope<'a> {
             import_sites: std::collections::HashMap::new(),
             builtin_impls: std::collections::HashMap::new(),
             prelude_pubs: std::collections::HashSet::new(),
-            future_generic: None,
         }
     }
 

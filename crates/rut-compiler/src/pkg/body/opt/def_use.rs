@@ -68,6 +68,10 @@ pub(super) fn dst_slot(op: &mut Op) -> Option<&mut u16> {
         | Op::Unbox { dst, .. }
         | Op::Box { dst, .. }
         | Op::MakeClosure { dst, .. }
+        | Op::MakeFuture { dst, .. }
+        | Op::MakeFutureI { dst, .. }
+        | Op::Await { dst, .. }
+        | Op::HostFuture { dst, .. }
         | Op::Conv { dst, .. }
         | Op::StrCodeAt { dst, .. } => Some(dst),
         Op::Call { dst, .. }
@@ -242,6 +246,18 @@ pub(crate) fn def_use(op: &Op, argv: &[Reg]) -> (Vec<u16>, Vec<u16>) {
             u.push(*val);
         }
         Op::MakeClosure { dst, .. } => d.push(*dst),
+        // the future ops: the mints def the fresh future (the pooled
+        // span's reads were recorded above); the await defs the answer
+        // and reads the future
+        Op::MakeFuture { dst, .. } | Op::MakeFutureI { dst, .. } => d.push(*dst),
+        Op::Await { fut, dst } => {
+            d.push(*dst);
+            u.push(*fut);
+        }
+        Op::HostFuture { dst, cell, .. } => {
+            d.push(*dst);
+            u.push(*cell);
+        }
         Op::Panic { msg } => u.push(*msg),
         Op::Conv { dst, src, .. } => {
             d.push(*dst);
@@ -357,6 +373,10 @@ pub(super) fn replace_reads(op: &mut Op, pools: &mut Pools, from: u16, to: u16) 
         Op::Holds { obj, .. } => f(obj),
         Op::Unbox { box_, .. } => f(box_),
         Op::Box { val, .. } => f(val),
+        // the await reads the future register (the mints read only their
+        // pooled spans, handled above)
+        Op::Await { fut, .. } => f(fut),
+        Op::HostFuture { cell, .. } => f(cell),
 
         Op::Panic { msg } => f(msg),
         Op::Conv { src, .. } => f(src),

@@ -2525,14 +2525,10 @@ fn private_import_errors_at_import_line() {
 
 #[test]
 fn async_import_errors_at_import_line() {
-    // the phase-3 flip: a plain `pub async fn` CROSSES now (the export
-    // row carries the real `is_async`, the exporter's start wrapper
-    // rides `local`), so `fetch` binds and the world compiles beside
-    // the ordinary `pub fn`. The GENERIC async fn refuses at the
-    // EXPORTER'S DECLARATION now (the declaration-level refusal fires
-    // call or no call — the old law kept the exporter silent and
-    // apologized at the use line), so the world fails there and the
-    // use line is never reached
+    // the parked-stack law: an async fn — generic included — crosses
+    // like any export row (the row IS the body's own), so the generic
+    // `grab<T>` binds and the importer's call mints its future beside
+    // the ordinary `pub fn`
     let ok = vec![
         modpkg(
             "pkga",
@@ -2546,9 +2542,8 @@ fn async_import_errors_at_import_line() {
         ),
     ];
     assert_eq!(run_main_pkgs(&ok, "app"), 42);
-    // the generic shape: `grab<T>` refuses in the exporter's own unit —
-    // the declaration-level refusal, at the declaration
-    let gap = vec![
+    // the generic shape binds too
+    let ok = vec![
         modpkg(
             "pkga",
             "export async function grab<T>(v: T) -> T { return v; }\nexport function dup(x: i32) -> i32 { return x + 1; }\n",
@@ -2560,14 +2555,7 @@ fn async_import_errors_at_import_line() {
             vec![],
         ),
     ];
-    let diags = compile_with_diags(&gap, "app");
-    assert!(
-        diags.iter().any(|d| {
-            d.contains("generic async functions are not woven in this build")
-                && d.contains("(v1: monomorphic async functions)")
-        }),
-        "{diags:?}"
-    );
+    assert_eq!(run_main_pkgs(&ok, "app"), 42);
     // and a `pub` fn the dep does carry imports and runs beside it
     let ok = vec![
         modpkg(
@@ -2585,23 +2573,21 @@ fn async_import_errors_at_import_line() {
 }
 
 // =====================================================================
-// `pub async fn` crosses packages (plan10 phase 3): the
-// exporter materializes the crossing eagerly — the woven body roots
-// like every `pub fn`, the export row carries the REAL `is_async`
-// with the ANSWER ret (the host-row convention) and `local` naming the
-// `#start@` wrapper — and the importing call site lowers as the
-// ordinary cross-package Call into that wrapper, typed as the closed
-// `Future<T>`.
+// `export async function` crosses packages: the export row IS the
+// body — it roots like every `pub fn`, the row carries the REAL
+// `is_async` with the ANSWER ret — and the importing call site lowers
+// as an ordinary cross-package `Op::MakeFuture` over the linked body,
+// typed as `Future<T>`.
 // =====================================================================
 
 #[test]
 fn export_async_crosses_packages() {
     // criterion 1, compile half: the anchor-free world compiles — the
     // importer's own `use` binds the async row (no ambient/anchor
-    // fallback), the pub async export weaves eagerly owner-side, and
-    // the importing call site compiles inside the importer's own woven
-    // body (`await fetch(..)` — the crossed call through the exported
-    // start wrapper)
+    // fallback), the pub async export roots eagerly owner-side, and
+    // the importing call site compiles inside the importer's own
+    // ordinary body (`await fetch(..)` — the crossed call answers the
+    // future the call site mints over the exported body)
     let pkgs = vec![
         modpkg(
             "kit",

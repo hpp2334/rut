@@ -262,7 +262,7 @@ fn the_book_lane_async_lane_drains_to_completion() {
 // shape (the fuel shape is the OutOfFuel pair) — and the pump
 // legs re-drive it. The vehicle is the real std row family over
 // the native arm's `park:` URL (the completer stays pending —
-// the `#hframe@` host future waits outside this synchronous
+// the host future waits outside this synchronous
 // export exactly the way a browser fetch does between pump legs).
 // Natively nothing ever completes it, so the legs re-park: the
 // honest pin of the park itself. In the browser the fetch

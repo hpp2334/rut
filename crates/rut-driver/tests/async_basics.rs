@@ -1,10 +1,9 @@
-// the async/await landing: the Future-only vocabulary.
-// The weave (checkpoint brtable, the await expansion, the cancelled
-// probe → drop path), the driving loop (ready + timer queues,
-// drive / next_deadline / cancel), and the standard host set
-// (futures' own rows). Trigger→completion is observed through
-// the ink logger's recording native — the fmt batch's semantic-test
-// pattern; diagnostics are pinned per message.
+// the async/await landing: the parked-stack law. An async body is an
+// ordinary function, `await` is one op, the driving loop runs tasks
+// (one parked call stack each) — the launch is spelled by `futures`
+// alone. Trigger→completion is observed through the ink logger's
+// recording native — the fmt batch's semantic-test pattern;
+// diagnostics are pinned per message.
 
 use std::cell::RefCell;
 use std::rc::Rc;
@@ -59,7 +58,6 @@ fn setup(src: &str) -> (Vm, Rc<RefCell<Vec<String>>>) {
         &ctx,
         rut_std::ink::pkg(move |m| sink2.borrow_mut().push(m.to_string())),
     );
-    hosts.install_host_pkg(&ctx, rut_std::futures::pkg());
     hosts.verify_against(&expected);
     let limits = Limits {
         fuel: Some(4_000_000),
@@ -125,7 +123,29 @@ fn run_loop(vm: &mut Vm, cap: usize) {
     );
 }
 
-// ---- the weave runs ----
+/// [`Self::run_loop`]'s trap-propagating twin: the first trap's
+/// message, captured (the loop caps out with the pending count).
+fn run_loop_err(vm: &mut Vm, cap: usize) -> Option<String> {
+    for _ in 0..cap {
+        if let Err(t) = vm.run_ready() {
+            return Some(t.msg);
+        }
+        match vm.next_deadline() {
+            Some(d) => vm.set_now(d),
+            None => {
+                if vm.pending_tasks() == 0 {
+                    return None;
+                }
+            }
+        }
+    }
+    panic!(
+        "the driving loop stalled: {} task(s) pending",
+        vm.pending_tasks()
+    );
+}
+
+// ---- the driving loop runs ----
 
 #[test]
 fn launch_runs_to_completion() {
@@ -213,12 +233,13 @@ offer function main() -> nil {
     );
 }
 
-// ---- cancellation: abort → the probe at the checkpoint → the drop path ----
+// ---- cancellation: an unwind of a parked stack ----
 //
 // The full arc, orchestrated in-rut (the receipt lives in rut): the
 // victim parks on a 60ms sleep; the killer waits 10ms, aborts the
-// victim's receipt, and re-aborts. The victim's resumed probe fires
-// the drop path; the second abort answers false (the state retired).
+// victim's receipt, and re-aborts. The parked stack unwinds at its
+// park (its future settles Cancelled); the second abort answers
+// false (the future already settled).
 
 #[test]
 fn abort_after_park_runs_the_drop_path_then_reports_false() {
@@ -256,16 +277,16 @@ offer function main() -> nil {
         *sink.borrow(),
         vec!["victim:park", "killer:aborted", "killer:second-false",]
     );
-    // the second abort answering false IS the drop-path observation:
-    // the victim's state retired at its checkpoint's drop path before
-    // the killer's next wake. The victim's 60ms sleep and the killer's
-    // 10ms + 5ms sleeps all armed; the loop's final advance lands on
-    // the last deadline (the killer's tail sleep armed after the clock
-    // had jumped to 60)
+    // the second abort answering false IS the cancellation
+    // observation: the victim's future settled `Cancelled` at its
+    // park before the killer's next wake. The abandoned sleep's armed
+    // timer still owns its map entry — the wake settles an orphan —
+    // and the loop's final advance lands on that last deadline
+    // (the killer's tail sleep armed after the clock had jumped to 60)
     assert_eq!(vm.now_ms(), 65);
 }
 
-// ---- disposal at the cancellation checkpoint ----
+// ---- disposal at the cancel ----
 
 /// A `[disposal]`-marked local that logs through the ink logger when
 /// the engine releases it — the disposal analog of the old on_drop
@@ -307,8 +328,8 @@ async function killer(log: opaque, h: LaunchedFutureHandle<nil>) -> nil {{
     await sleep(10);
     let ok = h.abort();
     if (ok) {{ logger_log(log, 2, "killer:aborted"); }}
-    // let the loop drive the flagged victim: its checkpoint drop path
-    // releases the local, and the drive-end drain runs its dispose
+    // let the loop unwind the flagged victim: the parked stack's
+    // drain releases the local and runs its dispose
     await sleep(5);
     let ok2 = h.abort();
     if (ok2) {{ logger_log(log, 2, "killer:twice"); }} else {{ logger_log(log, 2, "killer:second-false"); }}
@@ -366,7 +387,7 @@ offer function main() -> nil {{
     let (mut vm, sink) = setup(&src);
     vm.call::<_, ()>("main", ()).expect("main");
     run_loop(&mut vm, 200);
-    // `a` is declared before `b`, so at the resume arm's drop path `b`
+    // `a` is declared before `b`, so at the cancel unwind `b`
     // releases first (reverse binding order) and the LIFO drain runs its
     // dispose first — after the victim crossed its park
     let lines = sink.borrow().clone();
@@ -421,96 +442,22 @@ offer function main() -> nil {
     );
 }
 
-// ---- the yield ABI: the frame alone ----
+// ---- a bound timer future drives, parks, and aborts ----
+
+// `sleep`'s mint is the engine's own cell (`Future<nil>`): a binding
+// holds it, `await` parks on it, the abort cancels it — and the
+// cancelled timer's deadline leaves the clock lane (the wake never
+// fires a cancelled future).
 
 #[test]
-fn the_yield_abi_carries_the_frame_alone() {
-    // law 3: every yield row and wrapper takes the frame and nothing
-    // else, the woven body has no second argv register, the Future<T>
-    // slot carries no explicit params, and no `RunContext` row
-    // survives anywhere in the tables
-    let src = r#"
-import { completer, Completer, Either2, launch_future, select2, select_all, sleep } from "futures";
-
-async function job() -> nil {
-    await select2(sleep(5), sleep(6));
-    await select_all([sleep(1), sleep(2)]);
-    let (f, done) = completer<i32>();
-    done.resolve(7);
-    await f;
-    await sleep(3);
-}
-
-offer function main() -> nil {
-    launch_future(job());
-}
-"#;
-    let p = linked(src);
-    // the eight engine-thunk FuncCodes: the four rows and their .wrap
-    // twins
-    for full in [
-        "futures::__sleep_yield",
-        "futures::__sleep_yield.wrap",
-        "futures::__select2_yield",
-        "futures::__select2_yield.wrap",
-        "futures::__select_all_yield",
-        "futures::__select_all_yield.wrap",
-        "futures::__completer_yield",
-        "futures::__completer_yield.wrap",
-    ] {
-        let f = p
-            .funcs
-            .iter()
-            .find(|f| f.name.as_ref() == full)
-            .unwrap_or_else(|| panic!("`{full}` exists in the linked program"));
-        assert_eq!(f.params.len(), 1, "`{full}` takes the frame alone");
-    }
-    // the woven body: the frame is its only param
-    let job = p
-        .funcs
-        .iter()
-        .find(|f| f.name.as_ref() == "job")
-        .expect("the woven job exists");
-    assert_eq!(job.params.len(), 1, "the woven body takes the frame alone");
-    // every `Future<..>` slot: one member, no explicit params (the
-    // frame rides the vtable ABI as argv[0])
-    for iface in &p.ifaces {
-        if iface.name.text.starts_with("Future<") {
-            assert_eq!(iface.methods.len(), 1, "a Future slot has one member");
-            assert!(
-                iface.methods[0].params.is_empty(),
-                "the yield slot carries no explicit params: {:?}",
-                iface.methods[0].params
-            );
-        }
-    }
-    // the cx record is gone: no type row names `RunContext` bare or as
-    // a `::`-tail
-    for t in p.types.rows.iter() {
-        let n = t.name.text.as_ref();
-        assert!(
-            n != "RunContext" && !n.ends_with("::RunContext"),
-            "no `RunContext` row survives: {n}"
-        );
-    }
-}
-
-// ---- the sealed mint recovers as a live Future ----
-
-// The mint crosses SEALED (`__sleep -> opaque`): the rut face's
-// `opaque::downcast<Future<nil>>` recovers it, and the recovered frame
-// drives, parks, resumes, and aborts like any other.
-
-#[test]
-fn a_bound_sleep_future_drives_and_aborts_through_the_box() {
+fn a_bound_sleep_future_drives_and_aborts() {
     let src = r#"
 import { Future } from "builtin";
 import { create_logger, logger_log } from "ink";
 import { launch_future, sleep, LaunchedFutureHandle } from "futures";
 
 async function parker(log: opaque) -> nil {
-    // the annotated binding: the downcast's `?Future<nil>` answer
-    // derefs into a `Future<nil>` binding — the one-consume surface
+    // the annotated binding: the mint's `Future<nil>` cell, held
     let s: Future<nil> = sleep(40);
     logger_log(log, 2, "parked");
     await s;
@@ -535,12 +482,11 @@ offer function main() -> nil {
     assert_eq!(
         *sink.borrow(),
         vec!["parked", "aborted-the-parked"],
-        "the recovered sleep future parked; the abort fired before the 40ms wake"
+        "the bound sleep future parked; the abort fired before the 40ms wake"
     );
-    // the clock's final position is the victim's armed 40ms deadline:
-    // the abort retired the frame at 10ms, but the park's armed timer
-    // still owns its map entry — the wake fires and drives a retired
-    // frame (a no-op), exactly the abort_after_park law
+    // the abandoned sleep's armed timer still owns its map entry — the
+    // wake settles an orphan future (no listeners, a no-op) — and the
+    // loop's final advance lands on that last deadline
     assert_eq!(vm.now_ms(), 40);
 }
 
@@ -604,21 +550,17 @@ offer function main() -> nil {
     assert_eq!(*sink.borrow(), vec!["r=5"]);
 }
 
-// ---- the crossed-export lane (plan10 phase 3): `pub async fn` ----
+// ---- the crossed-export lane: `export async function` ----
 
 #[test]
-fn crossed_async_runs_through_the_kit_wrapper() {
-    // criterion 2: a `pub async fn` crossing packages goes
-    // through the KIT's async wrapper. The exporter materializes the
-    // crossing eagerly — the woven body roots like every `pub fn` and
-    // the export row (real `is_async`, ANSWER ret) carries the
-    // `#start@fetch` wrapper as `local` — so the importer's call is
-    // the ordinary cross-package Call into the wrapper, and only the
-    // wrapper-driven weave can produce the observed answer: the log
-    // line names the awaited value, the ABI proof rides verify (a call
-    // into the WOVEN body instead of the wrapper would carry the
-    // declared arity into the frame-only ABI and fail), and the
-    // white-box asserts the KIT's frame + wrapper crossed the link
+fn a_crossed_async_fn_runs_from_its_consumer() {
+    // a `pub async fn` crossing packages is an ordinary export row
+    // over the body's own fid (`is_async` names the call shape): the
+    // importer's call mints the cold future over the linked body, and
+    // only the body-driven task can produce the observed answer — the
+    // log line names the awaited value, and the white-box asserts the
+    // row crossed with NO start wrapper (the parked-stack law: the
+    // row IS the body)
     const KIT: &str = r#"
 import { sleep } from "futures";
 
@@ -675,35 +617,33 @@ offer function main() -> nil {
     );
     let prog = compiled.graph.program.expect("linked program");
     let flat = prog;
-    // white-box: the KIT's frame row (the wrapper mints its cells) is
-    // in the merged table with a FILLED Future yield slot (the woven
-    // driven half), and the `#start@fetch` wrapper rode the fn table.
-    // The id law: the vtable nests by scope, and the kit's frame pair
-    // is read straight off the wrapper's own mint — the importer's
-    // await weaves a `#frame@fetch` row of its own, so a name walk
-    // cannot tell the two apart (scope order is not compile order).
+    // white-box: the export row is the body's own — `fetch` carries
+    // its declared signature, and NO start wrapper rode the kit's fn
+    // table (the parked-stack law: there is no crossing machinery)
     assert!(
-        flat.funcs.iter().any(|f| f.name.as_ref() == "#start@fetch"),
-        "the start wrapper rode the kit's fn table"
+        !flat
+            .funcs
+            .iter()
+            .any(|f| f.name.as_ref().starts_with("#start@")),
+        "no start wrapper crossed the link"
     );
-    let start = flat
+    let fetch = flat
         .funcs
         .iter()
-        .find(|f| f.name.as_ref() == "#start@fetch")
-        .expect("the start wrapper");
-    let frame_row = start
-        .code
-        .iter()
-        .find_map(|op| match op {
-            rut_ir::ops::Op::NewCell { ty, .. } => Some(*ty),
-            _ => None,
-        })
-        .expect("the wrapper mints the kit's frame");
+        .find(|f| f.name.as_ref() == "fetch")
+        .expect("the kit's own body");
+    assert_eq!(
+        fetch.params,
+        vec![rut_ir::types::TY_I32],
+        "the row is the body's own"
+    );
+    assert_eq!(fetch.ret, rut_ir::types::TY_I32);
     assert!(
-        flat.vtables[frame_row.as_bits() as usize]
+        fetch
+            .code
             .iter()
-            .any(|f| f.is_some()),
-        "the driven half fills the kit frame's yield slot"
+            .any(|op| matches!(op, rut_ir::ops::Op::Await { .. })),
+        "the body is an ordinary function with one await op"
     );
     let sink = Rc::new(RefCell::new(Vec::<String>::new()));
     let sink2 = sink.clone();
@@ -713,7 +653,6 @@ offer function main() -> nil {
         &ctx,
         rut_std::ink::pkg(move |m| sink2.borrow_mut().push(m.to_string())),
     );
-    hosts.install_host_pkg(&ctx, rut_std::futures::pkg());
     hosts.verify_against(&expected);
     let limits = Limits {
         fuel: Some(4_000_000),
@@ -727,14 +666,13 @@ offer function main() -> nil {
         .expect("vm");
     vm.call::<_, ()>("main", ()).expect("main");
     run_loop(&mut vm, 100);
-    // the observable only the wrapper-driven weave produces: the
-    // crossed future parked on the kit's own `await sleep(3)` (a
-    // multi-state weave, resumed by the timer) and answered 42
+    // the observable only the body-driven task produces: the crossed
+    // future parked on the kit's own `await sleep(3)` and answered 42
     assert_eq!(*sink.borrow(), vec!["fetched 42"]);
     assert_eq!(vm.now_ms(), 3, "the kit's own await advanced the clock");
 }
 
-// ---- the total park-spill law: every register in use rides the frame ----
+// ---- the parked stack survives a park: registers live on the stack ----
 
 #[test]
 fn staging_temp_survives_the_park() {
@@ -899,7 +837,7 @@ offer function main() -> nil {
 }
 
 #[test]
-fn cancelled_run_releases_the_park_spill_at_the_drop() {
+fn a_cancelled_task_releases_its_temporaries() {
     let src = format!(
         r#"{DROPLOG}
 import {{ DisposalContext }} from "builtin";
@@ -944,5 +882,332 @@ offer function main() -> nil {{
             "killer:second-false",
         ]
     );
+    // the abandoned sleep's armed timer still owns its map entry — the
+    // wake settles an orphan — and the loop's final advance lands on
+    // the last deadline (the killer's tail sleep armed after the clock
+    // had jumped to 60)
     assert_eq!(vm.now_ms(), 65);
+}
+
+// ---- the parked-stack law's new surface ----
+
+/// The ABI pin: an async body compiles as an ordinary function — no
+/// synthesized rows, one `Op::Await`, the call site's ONE
+/// `Op::MakeFuture`, no host thunks.
+#[test]
+fn an_async_body_is_an_ordinary_function() {
+    let src = r#"
+import { create_logger, logger_log } from "ink";
+import { launch_future, sleep } from "futures";
+
+async function job(log: opaque) -> nil {
+    logger_log(log, 2, "job");
+    await sleep(5);
+    logger_log(log, 2, "done");
+}
+
+offer function main() -> nil {
+    let log = create_logger("t");
+    launch_future(job(log));
+}
+"#;
+    let p = linked(src);
+    // no synthesized engine row: every type row is one of
+    // the surviving kinds (the walker's answer — the retired kind no
+    // longer exists, so the match here is the compile's own)
+    for t in &p.types.rows {
+        assert!(
+            // the engine-machinery names carried `@` (the engine's
+            // identity vocabulary); the survivors — user rows, the
+            // placeholders (`#T`), the anonymous families — spell none
+            !t.name.text.contains("@"),
+            "no synthesized engine row survives: {}",
+            t.name.text
+        );
+    }
+    // job's FuncCode: params [opaque], ret nil, ONE await op, no
+    // field ops (a park copies no register anywhere)
+    let job = p
+        .funcs
+        .iter()
+        .find(|f| f.name.as_ref() == "job")
+        .expect("the async body");
+    assert_eq!(job.params.len(), 1, "params: the logger alone");
+    assert_eq!(job.ret, rut_ir::types::TY_NIL);
+    assert!(
+        job.code
+            .iter()
+            .any(|op| matches!(op, rut_ir::ops::Op::Await { .. })),
+        "the body carries one await op"
+    );
+    assert!(
+        !job.code.iter().any(|op| matches!(
+            op,
+            rut_ir::ops::Op::GetF { .. } | rut_ir::ops::Op::SetF { .. }
+        )),
+        "no field ops — a park copies no register anywhere"
+    );
+    // main's call shape: ONE MakeFuture naming job's fid
+    let job_fid = p
+        .funcs
+        .iter()
+        .position(|f| f.name.as_ref() == "job")
+        .expect("job's fid") as u32;
+    let main = p
+        .funcs
+        .iter()
+        .find(|f| f.name.as_ref() == "main")
+        .expect("main");
+    let makes: Vec<_> = main
+        .code
+        .iter()
+        .filter_map(|op| match op {
+            rut_ir::ops::Op::MakeFuture { func, .. } => Some(*func),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(makes, vec![job_fid], "main mints the future over job");
+    // no engine-minted yield thunks anywhere (the ink rows' own host
+    // fns are the embedder's declared surface, not the async family).
+    // The absence is pinned BY NAME — `__yield`/`__start` — not by
+    // `host: None` on every FuncCode: the async program legitimately
+    // carries host rows (the ink logger's), only none of the async
+    // family.
+    assert!(
+        p.funcs
+            .iter()
+            .all(|f| !f.name.contains("__yield") && !f.name.contains("__start")),
+        "no engine-minted thunk survives"
+    );
+}
+
+/// The one-launcher law: a package whose manifest declares no
+/// `launcher` capability cannot import `launcher` — the gate's
+/// message at the import line, nothing else.
+#[test]
+fn a_launch_is_spelled_by_futures_alone() {
+    let src = r#"
+import { launcher } from "builtin";
+import { sleep } from "futures";
+
+offer function main() -> nil {
+    let f = sleep(1);
+    launcher::launch(f);
+}
+"#;
+    let ink = Pkg::builder("ink", INK_SRC).build();
+    let mut pkgs: Vec<Pkg> = rut_native::dir_pkgs(
+        &std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../rut/futures"),
+    )
+    .expect("the futures pkg walks")
+    .pkgs()
+    .to_vec();
+    pkgs.push(ink);
+    // the root declares `builtin` but spells NO launcher capability
+    pkgs.push(
+        rut_driver::Pkg::builder("app", src)
+            .manifest(rut_driver::Manifest::lib("app", &["futures", "ink"]))
+            .build(),
+    );
+    let compiled = rut_driver::Session::builder()
+        .bundle(program_of(&pkgs))
+        .build()
+        .compile()
+        .unwrap();
+    let msgs: Vec<String> = compiled.graph.diags.iter().map(|d| d.msg.clone()).collect();
+    assert_eq!(
+        msgs,
+        vec![
+            "`builtin`'s `launcher` is gated — declare `builtin: { launcher: true }` in rut.jsonc"
+        ],
+        "the gate's message at the import line, nothing else: {msgs:?}"
+    );
+}
+
+/// Join: the launch drives it, the await waits for it.
+#[test]
+fn awaiting_a_launched_future_joins_it() {
+    let src = r#"
+import { Future } from "builtin";
+import { create_logger, logger_log } from "ink";
+import { launch_future, sleep } from "futures";
+
+async function echoed(f: Future<str>, log: opaque) -> str {
+    let h = launch_future(f);
+    let v = await f;
+    logger_log(log, 2, f"joined {v}");
+    return v;
+}
+
+async function produce(log: opaque) -> str {
+    await sleep(10);
+    return "echo";
+}
+
+offer function main() -> nil {
+    let log = create_logger("t");
+    launch_future(echoed(produce(log), log));
+}
+"#;
+    let (mut vm, sink) = setup(src);
+    vm.call::<_, ()>("main", ()).expect("main");
+    run_loop(&mut vm, 200);
+    assert_eq!(*sink.borrow(), vec!["joined echo"]);
+}
+
+/// One driver: a second launch traps.
+#[test]
+fn launching_a_driven_future_traps() {
+    let src = r#"
+import { Future } from "builtin";
+import { create_logger, logger_log } from "ink";
+import { launch_future, sleep, LaunchedFutureHandle } from "futures";
+
+async function tick() -> nil {
+    await sleep(10);
+}
+
+async function driver(log: opaque, f: Future<nil>) -> nil {
+    let a = await f;
+    launch_future(f);
+}
+
+offer function main() -> nil {
+    let log = create_logger("t");
+    launch_future(driver(log, tick()));
+}
+"#;
+    let (mut vm, _sink) = setup(src);
+    vm.call::<_, ()>("main", ()).expect("main");
+    let err = run_loop_err(&mut vm, 200).expect("the loop trapped");
+    assert!(
+        err.contains("the future is already driven or settled"),
+        "the trap names the law: {err}"
+    );
+}
+
+/// `sleep(0)` is `sleep(1)` — a real yield.
+#[test]
+fn sleep_zero_parks_one_tick() {
+    let src = r#"
+import { create_logger, logger_log } from "ink";
+import { launch_future, sleep } from "futures";
+
+async function tick(log: opaque) -> nil {
+    await sleep(0);
+    logger_log(log, 2, "resumed");
+}
+
+offer function main() -> nil {
+    let log = create_logger("t");
+    launch_future(tick(log));
+}
+"#;
+    let (mut vm, sink) = setup(src);
+    vm.call::<_, ()>("main", ()).expect("main");
+    run_loop(&mut vm, 100);
+    assert_eq!(*sink.borrow(), vec!["resumed"]);
+    assert_eq!(vm.now_ms(), 1, "sleep(0) armed at now + 1");
+}
+
+/// Async methods: called directly, through an interface, and across a
+/// package.
+#[test]
+fn an_async_method_runs_directly_through_an_interface_and_across_a_package() {
+    const KIT: &str = r#"
+import { sleep } from "futures";
+
+export struct Clock { n: u32;
+    public function new(n: u32) -> Self { return Self { n: n }; }
+
+    public async function tick(self) -> u32 {
+        await sleep(10);
+        return self.n;
+    }
+}
+"#;
+    let src = r#"
+import { create_logger, logger_log } from "ink";
+import { launch_future, sleep } from "futures";
+import { Clock } from "kit";
+
+interface Ticker {
+    async function tick(self) -> u32;
+}
+
+struct KitClock implement Ticker { inner: Clock;
+    function new(inner: Clock) -> Self { return Self { inner: inner }; }
+
+    public async function tick(self) -> u32 {
+        return await self.inner.tick();
+    }
+}
+
+async function go(log: opaque) -> nil {
+    let c = Clock::new(7);
+    let a = await c.tick();
+    let t: Ticker = KitClock::new(Clock::new(8));
+    let b = await t.tick();
+    let k = await Clock::new(9).tick();
+    logger_log(log, 2, f"direct={a} iface={b} kit={k}");
+}
+
+offer function main() -> nil {
+    let log = create_logger("t");
+    launch_future(go(log));
+}
+"#;
+    let ink = Pkg::builder("ink", INK_SRC).build();
+    let mut pkgs: Vec<Pkg> = rut_native::dir_pkgs(
+        &std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../rut/futures"),
+    )
+    .expect("the futures pkg walks")
+    .pkgs()
+    .to_vec();
+    pkgs.push(
+        rut_driver::Pkg::builder("kit", KIT)
+            .manifest(rut_driver::Manifest::lib("kit", &["futures"]))
+            .build(),
+    );
+    pkgs.push(ink);
+    pkgs.push(
+        rut_driver::Pkg::builder("app", src)
+            .manifest(rut_driver::Manifest::lib("app", &["futures", "ink", "kit"]))
+            .build(),
+    );
+    let expected = program_of(&pkgs).expected_host_fns();
+    let compiled = rut_driver::Session::builder()
+        .bundle(program_of(&pkgs))
+        .build()
+        .compile()
+        .unwrap();
+    assert!(
+        compiled.graph.diags.is_empty(),
+        "diags: {:?}",
+        compiled.graph.diags
+    );
+    let prog = compiled.graph.program.expect("linked program");
+    let sink = Rc::new(RefCell::new(Vec::<String>::new()));
+    let sink2 = sink.clone();
+    let ctx = program_of(&pkgs).host_pkg_ctx();
+    let mut hosts = HostRegistry::new();
+    hosts.install_host_pkg(
+        &ctx,
+        rut_std::ink::pkg(move |m| sink2.borrow_mut().push(m.to_string())),
+    );
+    hosts.verify_against(&expected);
+    let limits = Limits {
+        fuel: Some(4_000_000),
+        heap_limit_bytes: Some(16 * 1024 * 1024),
+    };
+    let mut vm = Vm::builder()
+        .program(Rc::new(prog))
+        .limits(limits)
+        .hosts(hosts)
+        .build()
+        .expect("vm");
+    vm.call::<_, ()>("main", ()).expect("main");
+    run_loop(&mut vm, 200);
+    assert_eq!(*sink.borrow(), vec!["direct=7 iface=8 kit=9"]);
+    assert_eq!(vm.now_ms(), 30, "three 10ms sleeps");
 }

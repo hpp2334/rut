@@ -463,8 +463,8 @@ pipeline lives in the `Doc`.
   wrap; `shape_at` is the free `shape` translation and `shape_ty` one
   `intern`; the annotation resolvers describe the node they are at and
   intern it. Leaves are ids; resolving a name to the first id stays in
-  `resolve`/`instantiate`; per-site rows (frames, checkpoint enums,
-  capture cells) compose privately and keep `push`.
+  `resolve`/`instantiate`; per-site rows (capture cells) compose
+  privately and keep `push`.
 - **The collected-program law** (Law 7):
   `ProgramGraph::collect(table, roots)` is the only reader of import
   specifiers and the only asker of `PackageTable::resolve_dep`. It is
@@ -499,13 +499,12 @@ pipeline lives in the `Doc`.
   (`pkg::state::Types`), the type shaper
   (`pkg::state::composing::TypeComposing`), the emit sink
   (`pkg::build::Build`), the program's code
-  (`pkg::sink::ProgramBuild`), the mint registry
-  (`pkg::body::asyncfn::AsyncMint`), and the body compiler's capsules
+  (`pkg::sink::ProgramBuild`), and the body compiler's capsules
   (`FnScope` in `pkg/body/fn_scope.rs`, `Code`, `Captures`, `TyEnv`,
-  `Splice`, `Weave`, `Flow`); a capsule's initial state has one home,
+  `Splice`, `Flow`); a capsule's initial state has one home,
   its constructor (`GraphWalk::run`, `ProgramGraph::collect`,
   `Emitter::new`, `PkgScope::new`, `Types::new`, `Build::over`,
-  `ProgramBuild::new`, `AsyncMint::new`, `FnScope::new`) — no outside
+  `ProgramBuild::new`, `FnScope::new`) — no outside
   struct literal, no
   input written after construction; a loop's own state is a local; maps
   written in lockstep are one map of one record; a stage boundary passes
@@ -518,7 +517,7 @@ pipeline lives in the `Doc`.
   The body compiler is the same law as a composite: `FnCompiler` holds
   `&PkgScope`, `&mut Types`, `&mut Build`, `&mut Interner`, `&mut
   Emitter` and the fingerprint capsules, each sealed in its own leaf file
-  (`fn_scope` / `code` / `captures` / `env` / `splice` / `weave` /
+  (`fn_scope` / `code` / `captures` / `env` / `splice` /
   `flow`); a sibling reaches state through a door, never a field, and
   `capsule_gate.rs` pins the capsule list and `FnCompiler`'s field list.
   The gate `crates/rut-compiler/tests/capsule_gate.rs` names a drift.
@@ -528,12 +527,18 @@ pipeline lives in the `Doc`.
   its concern); no function exceeds 300 lines and no file 800; a concern's
   state is a capsule sealed in its own leaf file.
   `crates/rut-compiler/tests/body_home_gate.rs` names a drift.
-- **The park-spill law:** a park preserves every register in use — a
-  mirrored binding through its field, every other register through the
-  frame's park-spill run (`Weave::place_spill_run`; the emitter resolves the
-  slot ops before `finish`). A new long-lived register needs nothing. The
-  `staging_*`/`for_of_*`/`cancelled_run_*` tests of
-  `crates/rut-driver/tests/async_basics.rs` name a drift.
+- **The parked-stack law:** an async body is an ordinary function and
+  `await` (`Op::Await`) parks the running task's call stack — a task
+  owns its stack (`engine/task.rs`), the machine has one active stack
+  (a drive step swaps a task's stack in and the previous one out,
+  `engine/future.rs`), cancellation is an unwind of a parked stack (its
+  frames release top-down, `[disposal]` bodies run in the drain, the
+  future settles `Cancelled` and its waiters cancel with it); a future
+  is one engine cell (`CellData::Future`) with one driver and any
+  number of waiters. A new long-lived register needs nothing — a
+  park copies no register anywhere. The
+  `an_abort_after_a_park_*` / `a_fuel_park_inside_a_task_*` tests of
+  `crates/rut-vm/tests/future/` name a drift.
 - **The stub-signature law**: a bodiless member's signature resolves
   under its instantiation's substitution — the env a stub hands the
   resolver is `inst.subst`, the same env a body hands it
@@ -698,8 +703,9 @@ ring-0 vocabulary, the other two rings are private:
   arena, blocks, the keyed table, the opaque store, the `Heap`
   manager. It never names `Program`, `Vm`, or a host type.
 - `engine/` (ring 1) is the machine: `Vm`, frames, op bodies,
-  natives, the async driving loop, disposal, traces, and the raw
-  `RootRet`. It speaks `Slot` only — never `Value`, `Ret`,
+  natives, the scheduler's tasks (`engine/task.rs`) and the future
+  lane (`engine/future.rs`) — the async driving loop — disposal,
+  traces, and the raw `RootRet`. It speaks `Slot` only — never `Value`, `Ret`,
   `HostRegistry`, `HostPkg`, `Completer`, or `Opaque<T>`.
 - `host/` (ring 2) is the embedder ABI: `Value`, the typed boundary,
   the registry/pkg/completer, the engine-owned rows, the boot join,
@@ -716,8 +722,8 @@ machine boots it as-is, with no `Image` and no boot-time re-check
 (the source-only law removed the wire a re-check would guard; a
 miscompile is out-of-bounds access in a native host or a wasm trap,
 by decision). The machine's tables are fields of `rut_ir::Program`:
-`yield_slot` is born where its frame is minted, like
-`disposal_impls`; `type_repr`, `ref_regs`, `data_ref_fields` and
+`disposal_impls` is born where its impl is minted; `type_repr`,
+`ref_regs`, `data_ref_fields` and
 `op_tags` are filled by `Program::finish()`, whose one production
 caller is the walk's `Emitter::finish`. The VM reads them through `Code`
 and derives nothing at boot. The one op table (`op_table!`, the

@@ -16,14 +16,16 @@ pub(crate) enum FnKey {
     /// so one instantiation per node), FILED under its package — the
     /// key names the declaration
     Lambda(InPkg<Handle<LambdaNode>>),
-    /// one `async { }` block AST node (v20): the mint plan (captures +
-    /// answer type) rides `Types::mint_registry().async_block_sigs`; unit-local like a
-    /// lambda — no ledger row. FILED, like the lambda.
+    /// one `async { }` block AST node (v20): the block plan (the
+    /// answer type, the infer flag) rides the build's block tables;
+    /// unit-local like a lambda — no ledger row. FILED, like the
+    /// lambda.
     AsyncBlock(InPkg<Handle<AsyncBlockNode>>),
     /// An engine-backed thunk: a bodyless FuncCode whose
-    /// `host` names the embedder's registered body — the sleep
-    /// future's `Future::yield`. The VM joins it like any host fn.
-    /// Keyed by its registration string: unique program-wide.
+    /// `host` names the embedder's registered body — a host async
+    /// fn's `__start`/`__yield`/`__take`/`__cancel` family. The VM
+    /// joins it like any host fn. Keyed by its registration string:
+    /// unique program-wide.
     HostThunk(rut_ir::Name),
 }
 

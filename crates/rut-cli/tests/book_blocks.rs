@@ -187,7 +187,6 @@ fn book_blocks_compile_and_run() {
                 &ctx,
                 rut_std::ink::pkg(move |msg| sink.borrow_mut().push(msg.to_string())),
             );
-            hosts.install_host_pkg(&ctx, rut_std::futures::pkg());
             hosts.install_host_pkg(&ctx, rut_std::strbuild::pkg());
             let mut vm = match rut_vm::interp::Vm::builder()
                 .program(Rc::new(prog))

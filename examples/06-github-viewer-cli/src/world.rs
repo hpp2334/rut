@@ -27,11 +27,11 @@ use rut_vm::HostPkg;
 
 /// The host-body installs: strbuild (json's
 /// writer rides it — the host rows are in every consumer's
-/// declared set, so the bodies install beside it), the async
-/// launcher set, and the http lane the CALLER names (the suite's
-/// fixture `pkg_with`, the binary's real `pkg()`).
+/// declared set, so the bodies install beside it) and the http
+/// lane the CALLER names (the suite's fixture `pkg_with`, the
+/// binary's real `pkg()`).
 pub fn host_pkgs(http: HostPkg) -> Vec<HostPkg> {
-    vec![rut_std::strbuild::pkg(), rut_std::futures::pkg(), http]
+    vec![rut_std::strbuild::pkg(), http]
 }
 
 /// The declared world, as tree mounts: the std closure (json, http) +

@@ -111,7 +111,7 @@ fn a_dead_async_fn_body_is_checked() {
 #[test]
 fn a_valid_dead_async_fn_compiles() {
     // the control: a well-formed private async fn nothing calls roots
-    // and weaves, and stays clean
+    // and compiles (its body is an ordinary function), and stays clean
     let out = compile(
         "async function idle(n: i32) -> i32 { return n; }\n\
          offer function main() -> i32 { return 0; }\n",

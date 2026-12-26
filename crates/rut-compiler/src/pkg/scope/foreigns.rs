@@ -138,19 +138,6 @@ impl<'a> PkgScope<'a> {
         }
     }
 
-    /// The prelude's `Future<T>` generic template — one name's
-    /// binding, read by the weave's mint (`Types::mk_future`).
-    pub(crate) fn future_generic(&self) -> Option<&ForeignGeneric> {
-        self.future_generic.as_ref()
-    }
-
-    /// Record the `Future<T>` template at bind — the prelude's own
-    /// export row names it; the weave mints struct instances without
-    /// a source `use`.
-    pub(crate) fn record_future_generic(&mut self, g: ForeignGeneric) {
-        self.future_generic = Some(g);
-    }
-
     /// Is the name imported by module `in_`'s file? The STRICT
     /// per-file gate — a name no `import` wrote is bound nowhere.
     /// Serves the lanes whose tables stay unit-global by law (iface
@@ -347,6 +334,7 @@ impl<'a> PkgScope<'a> {
     /// Bind an imported module's exported generic function in `site`: the
     /// placeholder signature the call site
     /// checks against, and the declaring pkg that owns the emitted body.
+    #[allow(clippy::too_many_arguments)] // the row IS the call site's whole shape — plumbing
     pub(crate) fn record_foreign_generic_fn(
         &mut self,
         site: Site,
@@ -355,6 +343,8 @@ impl<'a> PkgScope<'a> {
         params: Vec<rut_ir::Name>,
         args: Vec<TypeId>,
         ret: TypeId,
+        is_intrinsic: bool,
+        is_async: bool,
     ) {
         self.foreign_generic_fns.insert(
             (site, name.id),
@@ -364,6 +354,8 @@ impl<'a> PkgScope<'a> {
                 params,
                 args,
                 ret,
+                is_intrinsic,
+                is_async,
             },
         );
     }
@@ -465,8 +457,9 @@ pub(crate) struct ForeignGeneric {
 }
 /// An imported function: the exporter's scope-qualified id and
 /// signature. `is_async`/`host` are the host future lane's fields (a
-/// decl/native exporter's `host async function`): the call site weaves
-/// into the minted frame whose rows register under `host`.
+/// decl/native exporter's `host async function`): the call site calls
+/// `__start` and mints the future over its state cell with
+/// `Op::HostFuture`; the rows register under `host`.
 #[derive(Clone, Debug)]
 pub(crate) struct ForeignFn {
     pub(crate) name: rut_ir::Name,
@@ -551,7 +544,11 @@ pub(crate) struct ForeignInherent {
 }
 /// An imported module's exported GENERIC function: the owner pkg, the
 /// parameter names in order, and the `#<param>`-spelled signature the
-/// call site typechecks (and infers) against.
+/// call site typechecks (and infers) against. `is_intrinsic` marks the
+/// engine's generic rows (the launcher's `completer`) — the call
+/// lowers from the compiler's table, never a mirror instantiation;
+/// `is_async` marks a generic `export async function` — the call mints
+/// a cold future over the mirror instantiation.
 #[derive(Clone, Debug)]
 pub(crate) struct ForeignGenericFn {
     pub(crate) name: rut_ir::Name,
@@ -559,4 +556,6 @@ pub(crate) struct ForeignGenericFn {
     pub(crate) params: Vec<rut_ir::Name>,
     pub(crate) args: Vec<TypeId>,
     pub(crate) ret: TypeId,
+    pub(crate) is_intrinsic: bool,
+    pub(crate) is_async: bool,
 }

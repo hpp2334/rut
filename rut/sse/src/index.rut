@@ -355,8 +355,8 @@ struct SseStream {
 /// than 200 ENDS the source (the browser's fail-the-connection — a
 /// 204 is the server's stop). Lazy connect: the first next() opens
 /// the connection. close() is the one knob; a PARKED next() applies
-/// it at its next checkpoint (the lane's best-effort cancel law —
-/// abort the future if the socket must die now).
+/// it when its task resumes at the park (the lane's best-effort
+/// cancel law — abort the future if the socket must die now).
 export struct EventSource {
     client: HttpClient;
     url: str;
@@ -390,7 +390,8 @@ export struct EventSource {
     }
 
     /// the stop — future next() calls answer nil; false when already
-    /// closed. A PARKED next() applies at its next checkpoint.
+    /// closed. A PARKED next() applies when its task resumes at the
+    /// park.
     public function close(self) -> bool {
         if (self.closed) {
             return false;

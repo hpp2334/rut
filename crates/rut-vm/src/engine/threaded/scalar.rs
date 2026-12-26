@@ -8,7 +8,7 @@ impl Vm {
         op: &Op,
         regs: *mut Slot,
         pc: u32,
-    ) -> Result<Flow<RootRet>, Trap> {
+    ) -> Result<Flow<Step>, Trap> {
         let Op::Mov { dst, src } = op else {
             unreachable_op!("op_mov: unexpected op")
         };
@@ -21,7 +21,7 @@ impl Vm {
         op: &Op,
         regs: *mut Slot,
         pc: u32,
-    ) -> Result<Flow<RootRet>, Trap> {
+    ) -> Result<Flow<Step>, Trap> {
         let Op::ConstRaw { dst, bits } = op else {
             unreachable_op!("op_constraw: unexpected op")
         };
@@ -34,7 +34,7 @@ impl Vm {
         op: &Op,
         regs: *mut Slot,
         pc: u32,
-    ) -> Result<Flow<RootRet>, Trap> {
+    ) -> Result<Flow<Step>, Trap> {
         let Op::Not { dst, a } = op else {
             unreachable_op!("op_not: unexpected op")
         };
@@ -54,7 +54,7 @@ impl Vm {
         op: &Op,
         regs: *mut Slot,
         pc: u32,
-    ) -> Result<Flow<RootRet>, Trap> {
+    ) -> Result<Flow<Step>, Trap> {
         let Op::LtI { prim, dst, a, b } = op else {
             unreachable_op!("op_lti: unexpected op")
         };
@@ -91,7 +91,7 @@ impl Vm {
         op: &Op,
         regs: *mut Slot,
         pc: u32,
-    ) -> Result<Flow<RootRet>, Trap> {
+    ) -> Result<Flow<Step>, Trap> {
         let Op::NegI { prim, dst, a } = op else {
             unreachable_op!("op_negi: unexpected op")
         };
@@ -109,7 +109,7 @@ impl Vm {
         op: &Op,
         regs: *mut Slot,
         pc: u32,
-    ) -> Result<Flow<RootRet>, Trap> {
+    ) -> Result<Flow<Step>, Trap> {
         let Op::NegF { prim, dst, a } = op else {
             unreachable_op!("op_negf: unexpected op")
         };
@@ -131,7 +131,7 @@ impl Vm {
         op: &Op,
         regs: *mut Slot,
         _pc: u32,
-    ) -> Result<Flow<RootRet>, Trap> {
+    ) -> Result<Flow<Step>, Trap> {
         let Op::Br {
             cond,
             then_t,
@@ -150,7 +150,7 @@ impl Vm {
         op: &Op,
         _regs: *mut Slot,
         _pc: u32,
-    ) -> Result<Flow<RootRet>, Trap> {
+    ) -> Result<Flow<Step>, Trap> {
         let Op::Jmp { target } = op else {
             unreachable_op!("op_jmp: unexpected op")
         };
@@ -162,7 +162,7 @@ impl Vm {
         _op: &Op,
         _regs: *mut Slot,
         pc: u32,
-    ) -> Result<Flow<RootRet>, Trap> {
+    ) -> Result<Flow<Step>, Trap> {
         Ok(Flow::Next(pc + 1))
     }
 
@@ -171,7 +171,7 @@ impl Vm {
         op: &Op,
         regs: *mut Slot,
         pc: u32,
-    ) -> Result<Flow<RootRet>, Trap> {
+    ) -> Result<Flow<Step>, Trap> {
         let Op::MovRef { dst, src } = op else {
             unreachable_op!("op_movref: unexpected op")
         };
@@ -188,7 +188,7 @@ impl Vm {
         op: &Op,
         regs: *mut Slot,
         pc: u32,
-    ) -> Result<Flow<RootRet>, Trap> {
+    ) -> Result<Flow<Step>, Trap> {
         let Op::Const { dst, k } = op else {
             unreachable_op!("op_const: unexpected op")
         };
@@ -209,7 +209,7 @@ impl Vm {
         op: &Op,
         regs: *mut Slot,
         pc: u32,
-    ) -> Result<Flow<RootRet>, Trap> {
+    ) -> Result<Flow<Step>, Trap> {
         let Op::StrCmp { eq, dst, a, b } = op else {
             unreachable_op!("op_strcmp: unexpected op")
         };
@@ -224,7 +224,7 @@ impl Vm {
         op: &Op,
         regs: *mut Slot,
         pc: u32,
-    ) -> Result<Flow<RootRet>, Trap> {
+    ) -> Result<Flow<Step>, Trap> {
         let Op::Conv { dst, src, from, to } = op else {
             unreachable_op!("op_conv: unexpected op")
         };
@@ -238,7 +238,7 @@ impl Vm {
         op: &Op,
         regs: *mut Slot,
         pc: u32,
-    ) -> Result<Flow<RootRet>, Trap> {
+    ) -> Result<Flow<Step>, Trap> {
         let Op::StrCodeAt { dst, s, idx } = op else {
             unreachable_op!("op_strcodeat: unexpected op")
         };

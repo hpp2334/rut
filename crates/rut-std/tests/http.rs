@@ -8,7 +8,7 @@
 //! TCP server.
 
 use rut_std::http::{pkg, pkg_with, FixtureReply, HttpFixture};
-use rut_std::{futures, ink, strbuild};
+use rut_std::{ink, strbuild};
 use rut_vm::interp::Vm;
 use std::rc::Rc;
 
@@ -155,7 +155,6 @@ fn boot(
         &ctx,
         ink::pkg(move |m| sink2.borrow_mut().push(m.to_string())),
     );
-    hosts.install_host_pkg(&ctx, futures::pkg());
     // the http face's responses build through the strbuild pkg's
     // StringBuilder — its `strbuild` rows are declared here, so
     // the bodies install alongside the async set
@@ -337,7 +336,6 @@ offer function boot(url: str) -> nil {
         &ctx,
         ink::pkg(move |m| sink2.borrow_mut().push(m.to_string())),
     );
-    hosts.install_host_pkg(&ctx, futures::pkg());
     // the http face's responses build through the strbuild pkg's
     // StringBuilder — its `strbuild` rows are declared here, so
     // the bodies bind alongside the async set
@@ -454,7 +452,6 @@ offer function boot(url: str) -> nil {
         &ctx,
         ink::pkg(move |m| sink2.borrow_mut().push(m.to_string())),
     );
-    hosts.install_host_pkg(&ctx, futures::pkg());
     // the http face's responses build through the strbuild pkg's
     // StringBuilder — its `strbuild` rows are declared here, so
     // the bodies bind alongside the async set
@@ -546,7 +543,6 @@ offer function boot() -> nil {
         &ctx,
         ink::pkg(move |m| sink2.borrow_mut().push(m.to_string())),
     );
-    hosts.install_host_pkg(&ctx, futures::pkg());
     // the http face's responses build through the strbuild pkg's
     // StringBuilder — its `strbuild` rows are declared here, so
     // the bodies install alongside the async set
@@ -728,7 +724,6 @@ offer function boot_stream(url: str) -> nil {
         &ctx,
         ink::pkg(move |m| sink2.borrow_mut().push(m.to_string())),
     );
-    hosts.install_host_pkg(&ctx, futures::pkg());
     // the http face's responses build through the strbuild pkg's
     // StringBuilder — its `strbuild` rows are declared here, so
     // the bodies bind alongside the async set
@@ -871,7 +866,6 @@ offer function boot_abort(url: str) -> nil {
         &ctx,
         ink::pkg(move |m| sink2.borrow_mut().push(m.to_string())),
     );
-    hosts.install_host_pkg(&ctx, futures::pkg());
     hosts.install_host_pkg(&ctx, strbuild::pkg());
     hosts.install_host_pkg(&ctx, pkg()); // the reqwest lane
     hosts.verify_against(&ctx.flatten());

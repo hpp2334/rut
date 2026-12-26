@@ -52,8 +52,8 @@ pub(super) fn reflect_build_row(
     let t = TypeId::from_bits(t);
     let decl = match vm.program().types.kind(t).clone() {
         rut_ir::types::TyKind::Struct { fields } => fields,
-        // an async frame is engine machinery — never reflect surface
-        rut_ir::types::TyKind::AsyncFrame { .. } => return Ok(None),
+        // engine machinery (a future) — never reflect surface
+        rut_ir::types::TyKind::Future { .. } => return Ok(None),
         _ => return Ok(None),
     };
     let args = value_views(vm, Slot { r: fields.ptr() }, "of_struct")?;

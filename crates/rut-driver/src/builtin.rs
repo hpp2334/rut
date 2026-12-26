@@ -32,6 +32,7 @@ const BUILTIN_CODEC: &str = include_str!("../../../rut/builtin/src/codec.rut");
 const BUILTIN_MATH: &str = include_str!("../../../rut/builtin/src/math.rut");
 const BUILTIN_TY: &str = include_str!("../../../rut/builtin/src/ty.rut");
 const BUILTIN_REFLECT: &str = include_str!("../../../rut/builtin/src/reflect.rut");
+const BUILTIN_LAUNCHER: &str = include_str!("../../../rut/builtin/src/launcher.rut");
 
 /// Every embedded file of the `builtin` package: `(store-relative path,
 /// source)`, manifest first.
@@ -47,6 +48,7 @@ pub const BUILTIN_FILES: &[(&str, &str)] = &[
     ("src/math.rut", BUILTIN_MATH),
     ("src/ty.rut", BUILTIN_TY),
     ("src/reflect.rut", BUILTIN_REFLECT),
+    ("src/launcher.rut", BUILTIN_LAUNCHER),
 ];
 
 /// The embedded tree's source fingerprint — the load law's identity
@@ -141,6 +143,7 @@ pub(crate) fn builtin_pkg() -> StagedPkg {
         ("math", BUILTIN_MATH),
         ("ty", BUILTIN_TY),
         ("reflect", BUILTIN_REFLECT),
+        ("launcher", BUILTIN_LAUNCHER),
     ] {
         mods.insert(
             stem.to_string(),

@@ -650,18 +650,6 @@ impl Types {
         let Some(row) = self.table().try_type_at(id).cloned() else {
             return id;
         };
-        if row.name.id == sym::FUTURE {
-            if let Some(inst) = &row.inst {
-                if inst.args.len() == 1 {
-                    let a = self.subst_template_ty(build, scope, names, ask, inst.args[0], env);
-                    return if a == inst.args[0] {
-                        id
-                    } else {
-                        self.mk_future(build, scope, names, ask, a)
-                    };
-                }
-            }
-        }
         if let Some(inst) = row.inst.clone() {
             let new_args: Vec<TypeId> = inst
                 .args
@@ -674,9 +662,6 @@ impl Types {
                     .try_type_at(inst.base)
                     .map(|b| b.name.id)
                     .unwrap_or(row.name.id);
-                if base_id == sym::FUTURE && new_args.len() == 1 {
-                    return self.mk_future(build, scope, names, ask, new_args[0]);
-                }
                 if let Some(g) = scope.foreign_generics_of().get(&base_id).cloned() {
                     if g.params.len() == new_args.len() {
                         let sp = scope.files().module_file_span(ModuleId::ROOT);
@@ -695,6 +680,10 @@ impl Types {
             TyKind::Array { elem } => {
                 let e = self.subst_template_ty(build, scope, names, ask, *elem, env);
                 (e != *elem).then(|| TypeComposing::array(e).intern(self, names))
+            }
+            TyKind::Future { elem } => {
+                let e = self.subst_template_ty(build, scope, names, ask, *elem, env);
+                (e != *elem).then(|| TypeComposing::future(e).intern(self, names))
             }
             TyKind::Opt { elem } => {
                 let e = self.subst_template_ty(build, scope, names, ask, *elem, env);

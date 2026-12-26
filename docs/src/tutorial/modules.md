@@ -90,8 +90,8 @@ is **ambient**: no import needed. Everything a program *calls* —
 `panic`, the codec functions
 (`encode_utf8`/`decode_utf8`/`decode_utf8_lossy`),
 `StackTrace` with its `StackTrace::capture()` entry, the constant
-`NAN` — plus every opt-in struct (the disposal context
-`DisposalContext`, the future `Future<T>`, the weak reference `Weak`) —
+`NAN` — plus every opt-in surface (the disposal context
+`DisposalContext`, the engine's `Future<T>`, the weak reference `Weak`) —
 resolves only through an edge from `"builtin"`, like any package name.
 Package names from your manifest are imported the same way; an unused
 import name is a lint, not an error, while a name the target doesn't

@@ -1,6 +1,6 @@
-// The host future lane (phase 4): `pub host async fn` weaves its call
-// sites into COLD engine-woven Future frames whose state field holds a
-// HOST cell — the Completer box `__start` answers. Every fixture
+// The host future lane: a host async fn's call site mints a future
+// born RUNNING over the HOST state cell — the Completer box `__start`
+// answers. Every fixture
 // future here registers through `rut_vm::register_async!` (the ONE
 // closure law) and drives on the virtual clock: await ordering,
 // launch-driven concurrency, the fail path's trap at the await, and
@@ -191,7 +191,6 @@ fn setup(src: &str) -> (Vm, Rc<RefCell<Vec<String>>>, Rc<Fixture>) {
         &ctx,
         rut_std::ink::pkg(move |m| sink2.borrow_mut().push(m.to_string())),
     );
-    hosts.install_host_pkg(&ctx, rut_std::futures::pkg());
     let fx = Rc::new(Fixture::default());
     let fx2 = fx.clone();
     rut_vm::register_async!(hosts, "fixture::probe", (String,) -> String,
@@ -535,8 +534,10 @@ offer function main() -> nil {
 
 #[test]
 fn the_host_yield_rows_take_the_state_cell_alone() {
-    // law 3: the four engine-future rows cross one opaque argument —
-    // the state cell — and the sealing wrapper takes the frame alone
+    // the four host-future rows cross the declared set: `__start` the
+    // call arguments in, the fresh state cell out; `__yield`/`__take`/
+    // `__cancel` the state cell alone (the engine's HostFuture op aims
+    // all three at it — no sealing wrapper, no frame box)
     let src = r#"
 import { launch_future } from "futures";
 import { probe } from "fixture";
@@ -567,7 +568,8 @@ offer function main() -> nil {
         );
     }
     // the start row is the ONE exception: the call argument in, the
-    // fresh state cell out
+    // fresh state cell out — and NO sealing wrapper exists (the mint
+    // is ONE `Op::HostFuture`, never a compiler-assembled FuncCode)
     let start = p
         .funcs
         .iter()
@@ -575,12 +577,24 @@ offer function main() -> nil {
         .expect("the start row exists");
     assert_eq!(start.params, vec![rut_ir::types::TY_STR]);
     assert_eq!(start.ret, rut_ir::types::TY_OPAQUE);
-    let wrap = p
+    assert!(
+        !p.funcs
+            .iter()
+            .any(|f| f.name.as_ref().ends_with("__yield.wrap")),
+        "no sealing wrapper is minted"
+    );
+    // the call site's mint is ONE op: the app body carries `HostFuture`
+    let job = p
         .funcs
         .iter()
-        .find(|f| f.name.as_ref() == "fixture::probe__yield.wrap")
-        .expect("the sealing wrapper exists");
-    assert_eq!(wrap.params.len(), 1, "the wrapper takes the frame alone");
+        .find(|f| f.name.as_ref() == "job")
+        .expect("the app body");
+    assert!(
+        job.code
+            .iter()
+            .any(|op| matches!(op, rut_ir::ops::Op::HostFuture { .. })),
+        "the host future is ONE op"
+    );
 }
 
 // ---- the thread law: a REAL worker completes across the boundary ----
@@ -652,7 +666,6 @@ offer function main() -> nil {
         &ctx,
         rut_std::ink::pkg(move |m| sink2.borrow_mut().push(m.to_string())),
     );
-    hosts.install_host_pkg(&ctx, rut_std::futures::pkg());
     let fx = Rc::new(Fixture::default());
     let fx2 = fx.clone();
     rut_vm::register_async!(hosts, "fixture::probe", (String,) -> String,
@@ -763,7 +776,6 @@ fn threaded_session(app: &str) -> (Vm, Rc<RefCell<Vec<String>>>) {
         &ctx,
         rut_std::ink::pkg(move |m| sink2.borrow_mut().push(m.to_string())),
     );
-    hosts.install_host_pkg(&ctx, rut_std::futures::pkg());
     // the delayed row: a REAL worker thread sleeps ~100 ms of wall
     // time, then completes — long enough that the pre-lane burnout
     // loop (no park) could never catch it

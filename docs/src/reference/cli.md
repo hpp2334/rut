@@ -75,7 +75,6 @@ Bodies bound by `run` (each rides the chain as a `.host(..)` binding):
 | chain step | purpose |
 |---|---|
 | `rut_std::ink::pkg` (sink: stdout) | the logger; silent no-op unless the program uses `ink` |
-| `rut_std::futures::pkg()` | the async launchers |
 | `rut_std::strbuild::pkg()` | the string-builder rows |
 | `rut_std::http::pkg()` | the std HTTP lanes |
 

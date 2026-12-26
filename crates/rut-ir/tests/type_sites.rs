@@ -13,9 +13,7 @@
 use std::collections::BTreeSet;
 
 use rut_ir::ops::Op;
-use rut_ir::program::{
-    AsyncKind, AsyncRow, ConstVal, FuncCode, IfaceDesc, IfaceMethod, Program, TypeSite,
-};
+use rut_ir::program::{ConstVal, FuncCode, IfaceDesc, IfaceMethod, Program, TypeSite};
 use rut_ir::types::{FieldInfo, FieldVis, Inst, RutType, TyKind, TypeId, TypeTable, TY_I32};
 use rut_ir::{Interner, Name};
 
@@ -42,7 +40,6 @@ fn all_sites() -> BTreeSet<TypeSite> {
         TypeSite::Types,
         TypeSite::Ifaces,
         TypeSite::TypeImpls,
-        TypeSite::AsyncRows,
         TypeSite::Consts,
         TypeSite::Funcs,
         TypeSite::FuncsCode,
@@ -87,16 +84,10 @@ fn the_walk_visits_every_type_id_a_program_carries() {
             },
         },
         RutType {
-            name: nm(&mut names, "Frame"),
+            name: nm(&mut names, "Future"),
             inst: None,
-            kind: TyKind::AsyncFrame {
-                fields: vec![FieldInfo {
-                    name: nm(&mut names, "state"),
-                    ty: reg(&mut planted, 4),
-                    vis: FieldVis::Pub,
-                    is_const: false,
-                }],
-                host: false,
+            kind: TyKind::Future {
+                elem: reg(&mut planted, 4),
             },
         },
         RutType {
@@ -239,14 +230,6 @@ fn the_walk_visits_every_type_id_a_program_carries() {
         type_impls: vec![(reg(&mut planted, 28), 0)],
         vtables: vec![],
         disposal_impls: vec![],
-        async_rows: vec![AsyncRow {
-            kind: AsyncKind::Completer,
-            key: vec![reg(&mut planted, 29)],
-            frame_ty: reg(&mut planted, 30),
-            ckpt_ty: reg(&mut planted, 31),
-            fut_ty: reg(&mut planted, 32),
-        }],
-        yield_slot: vec![],
         type_repr: vec![],
         ref_regs: vec![],
         data_ref_fields: vec![],

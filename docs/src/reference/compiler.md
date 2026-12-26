@@ -216,12 +216,15 @@ against the example programs and the benchmark corpus.
 
 ## Async lowering
 
-`async function` compiles to a state machine: each `await` is a checkpoint
-state in the hidden frame, resume dispatch is the existing jump-table op,
-locals become frame fields, and suspension is a plain return. The op set
-grows zero rows for this — the driven half is an ordinary call through
-the frame sealed in the closed `Future` struct's `opaque` field (the
-engine ABI). The full protocol lives in
+An async body compiles as an ordinary function. The async surface is
+four ops — `MakeFuture` (a cold future over a body and its captured
+arguments; `MakeFutureI` is the interface twin), `Await` (ONE op: a
+settled future writes its answer into `dst`, otherwise the running
+task parks on the future's listener list), and `HostFuture` (a running
+future over a host async fn's state cell) — plus the seven launcher
+natives (`launch`, `abort`, `sleep`, `race2`, `race_all`, `completer`,
+`resolve`) lowered to `Op::CallNat` over `builtin`'s capability-gated
+`launcher` rows. The full protocol lives in
 [Async and await](async.md) and [launched futures](launched-futures.md).
 
 ## Determinism

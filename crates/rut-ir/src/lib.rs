@@ -1,11 +1,10 @@
 //! rut-ir — what a program IS: the name table ([`sym`]), the
 //! [`types`] table, typed bytecode [`ops`], the program IR
-//! ([`program`]), the primitive-member lowering tables
-//! ([`primitives`]) and the async frame convention.
+//! ([`program`]) and the primitive-member lowering tables
+//! ([`primitives`]).
 //! rut-compiler / rut-driver emit these; rut-vm runs them; names are
 //! the one vocabulary every stage shares.
 
-pub mod async_frame;
 pub mod id;
 pub mod ops;
 pub mod primitives;
