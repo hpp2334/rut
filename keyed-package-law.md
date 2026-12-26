@@ -2149,9 +2149,8 @@ read-only survey pass; every one was re-read on the landed tree.
     `inst`). A crossable row's label is rendered at seven sites
     (`pkg/state/composing.rs:111`, `:125`, `:145`, `:158`, `:185`,
     `:196-214`, `pkg/resolve/inst.rs:386-393`) and a pushed row's at its
-    own (`pkg/state/types.rs:73-74`, `asyncfn/start.rs:170`,
-    `asyncfn/mint.rs:398`, `:433`, `body/capture.rs:119-122`,
-    `pkg/resolve/ty.rs:184`).
+    own (`pkg/state/types.rs:73-74`, `body/capture.rs:119-122`; `Future<T>` is
+    the structural `TypeComposing::future` row at `pkg/state/composing.rs:104-110`).
 
 28. **The export surface and declaration rows.** `ModuleExports` has seven
     vectors (`crates/rut-ir/src/program/exports.rs:223-263`), including
