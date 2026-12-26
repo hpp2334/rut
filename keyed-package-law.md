@@ -3688,7 +3688,11 @@ callers), `crates/rut-compiler/src/graph/emit.rs` (delete),
    template-check capsule whose file is gone; `public_face` removes `graph/emit.rs` and
    adds `pkg/templates.rs`; `Emitter`/`TyEmitter`/`ask_ty` and the placeholder
    words are deleted from source (no retired registry, no alias); `pkg_pipeline_gate` exceptions for
-   `graph/emit.rs` leave; `body_home_gate` updates the template root.
+   `graph/emit.rs` leave; `body_home_gate` updates the template root; AGENTS.md's stub-signature
+   law is rewritten: bodiless intrinsic members no longer run a declaration-stub signature pass —
+   StackTrace/Weak members carry `DeclSpec::Method.native` and the Linker mints the
+   `builtin::{host}` EngineNative row from NativeEntry's wire signature (well-formed rows still
+   record no diagnostic).
 6. Tests `templates.rs`: `a_field_default_lambda_specializes_per_struct_args` (same and cross-package `Holder<i32>`/`Holder<str>` double instantiation); `a_field_default_lambda_calls_an_owner_private_generic_helper` (exported `Style` default calling private `helper<U>` across packages); `a_field_default_closure_pulls_nested_private_struct_defaults` (nested default IR transitively pulls its helpers); consumer specializations mint `select2`, `select_all` and `completer` (`a_consumer_specialization_mints_select2`, `..._select_all`, `..._completer`); the frozen digests
    `bytes_generic_struct_with_methods`,
    `bytes_generic_fn_and_method_called`,
