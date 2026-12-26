@@ -247,7 +247,8 @@ describe('GitHub OAuth login', () => {
             `/auth/github/callback?code=${code}&state=${started.state}`,
             { headers: { Cookie: `rut_oauth_state=${encodeURIComponent(started.state)}` } },
         );
-        expect(replay.status).toBe(400);
+        expect(replay.status).toBe(303);
+        expect(replay.headers.get('location')).toBe('/auth/error?code=invalid_state');
         expect(await countRows('sessions')).toBe(1);
     });
 
@@ -259,19 +260,56 @@ describe('GitHub OAuth login', () => {
         const noCookie = await new Browser().get(
             `/auth/github/callback?code=code-state&state=${started.state}`,
         );
-        expect(noCookie.status).toBe(400);
+        expect(noCookie.status).toBe(303);
+        expect(noCookie.headers.get('location')).toBe('/auth/error?code=invalid_state');
         const mismatched = await browser.get(
             `/auth/github/callback?code=code-state&state=${started.state}-other`,
         );
-        expect(mismatched.status).toBe(400);
+        expect(mismatched.status).toBe(303);
+        expect(mismatched.headers.get('location')).toBe('/auth/error?code=invalid_state');
 
         const stateHash = await sha256Text(started.state);
         await testDb()
             .update(oauthStates)
             .set({ expires_at: Math.floor(Date.now() / 1000) - 1 })
             .where(eq(oauthStates.state_sha256, stateHash));
-        expect((await completeLogin(browser, 'code-state', started.state)).status).toBe(400);
+        expect((await completeLogin(browser, 'code-state', started.state)).status).toBe(303);
         expect(getGithubOAuthCalls()).toHaveLength(0);
+    });
+
+    it('sends every OAuth failure to the web error page by code, with no body', async () => {
+        const unconfigured = new Browser({ GITHUB_CLIENT_ID: '' });
+        const start = await unconfigured.get('/auth/github');
+        expect(start.status).toBe(303);
+        expect(start.headers.get('location')).toBe('/auth/error?code=oauth_unavailable');
+        expect(start.headers.get('cache-control')).toBe('no-store');
+        expect(await start.text()).toBe('');
+
+        const callbackUnconfigured = await unconfigured.get('/auth/github/callback?code=x&state=y');
+        expect(callbackUnconfigured.status).toBe(303);
+        expect(callbackUnconfigured.headers.get('location')).toBe(
+            '/auth/error?code=oauth_unavailable',
+        );
+        expect(callbackUnconfigured.headers.get('cache-control')).toBe('no-store');
+        expect(await callbackUnconfigured.text()).toBe('');
+
+        const browser = new Browser();
+        const started = await startLogin(browser);
+        const noCode = await browser.get(
+            `/auth/github/callback?state=${encodeURIComponent(started.state)}`,
+        );
+        expect(noCode.status).toBe(303);
+        expect(noCode.headers.get('location')).toBe('/auth/error?code=missing_code');
+        expect(noCode.headers.get('cache-control')).toBe('no-store');
+        expect(await noCode.text()).toBe('');
+
+        const restarted = await startLogin(browser);
+        const badCode = await completeLogin(browser, 'code-unregistered', restarted.state);
+        expect(badCode.status).toBe(303);
+        expect(badCode.headers.get('location')).toBe('/auth/error?code=github_unavailable');
+        expect(badCode.headers.get('cache-control')).toBe('no-store');
+        expect(await badCode.text()).toBe('');
+        expect(await countRows('sessions')).toBe(0);
     });
 });
 

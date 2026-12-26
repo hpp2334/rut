@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import type { CreatePackageRequest, CreatePublisherRequest } from '../../contract';
 
 export const GITHUB_OIDC_ISSUER = 'https://token.actions.githubusercontent.com';
 
@@ -57,13 +58,13 @@ export const CsrfTokenSchema = z.string().min(1);
 
 export const CreatePackageRequestSchema = z.object({
     name: PackageNameInputSchema,
-});
+}) satisfies z.ZodType<CreatePackageRequest>;
 
 export const CreatePublisherRequestSchema = z.object({
     repository: RepositorySchema,
     workflow_path: WorkflowPathSchema,
     environment: EnvironmentSchema.default(''),
-});
+}) satisfies z.ZodType<CreatePublisherRequest>;
 
 export const OAuthStateSchema = z.string().min(1);
 

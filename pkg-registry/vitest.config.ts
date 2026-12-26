@@ -1,5 +1,15 @@
+import { readFileSync } from 'node:fs';
 import { cloudflareTest, readD1Migrations } from '@cloudflare/vitest-pool-workers';
+import { parse } from 'jsonc-parser';
 import { defineConfig } from 'vitest/config';
+
+declare module 'vitest' {
+    export interface ProvidedContext {
+        wranglerConfig: unknown;
+    }
+}
+
+const wranglerConfig = parse(readFileSync('./wrangler.jsonc', 'utf8'));
 
 export default defineConfig({
     plugins: [
@@ -13,6 +23,8 @@ export default defineConfig({
         }),
     ],
     test: {
+        include: ['tests/**/*.test.ts'],
         setupFiles: ['./tests/setup.ts'],
+        provide: { wranglerConfig },
     },
 });

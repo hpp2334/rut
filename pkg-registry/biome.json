@@ -27,13 +27,7 @@
         }
     },
     "files": {
-        "includes": [
-            "**",
-            "!**/node_modules",
-            "!**/package-lock.json",
-            "!**/wrangler.jsonc",
-            "!**/public"
-        ]
+        "includes": ["**", "!**/node_modules", "!**/package-lock.json", "!**/wrangler.jsonc"]
     },
     "css": {
         "parser": {

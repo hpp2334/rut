@@ -1,3 +1,5 @@
+import type { ErrorBody } from '../../contract';
+
 export const CORS_ALLOW_ORIGIN = '*';
 export const CORS_ALLOW_METHODS = 'GET, HEAD, OPTIONS';
 export const CORS_EXPOSE_HEADERS = 'Content-Length, Content-Type, Content-Disposition, ETag';
@@ -57,7 +59,7 @@ export function errorResponse(
     message: string,
     headers: Record<string, string> = {},
 ): Response {
-    return jsonResponse({ error: { code, message } }, status, {
+    return jsonResponse({ error: { code, message } } satisfies ErrorBody, status, {
         'Cache-Control': 'no-store',
         ...headers,
     });

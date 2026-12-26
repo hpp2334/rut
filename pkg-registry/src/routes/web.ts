@@ -1,6 +1,14 @@
 import type { Context } from 'hono';
 import { Hono } from 'hono';
 import type { z } from 'zod';
+import type {
+    CreatePackageResponse,
+    OAuthErrorCode,
+    OkResponse,
+    PackageDetails,
+    PackageListResponse,
+    SessionInfo,
+} from '../../contract';
 import { cxHandler } from '../cx';
 import type { AppEnv, Cx } from '../env';
 import {
@@ -32,17 +40,8 @@ import { createRateLimit } from '../middleware/rateLimit';
 import { createRequireApiSession, createSessionViewer } from '../middleware/sessionAuth';
 import { versionMetadata } from '../storages';
 
-function oauthError(status: number, title: string, message: string): Response {
-    return new Response(
-        `<!doctype html><html lang="en"><head><meta charset="utf-8"><title>${title}</title></head><body><main><h1>${title}</h1><p>${message}</p><p><a href="/">Return to the registry</a></p></main></body></html>`,
-        {
-            status,
-            headers: {
-                'Content-Type': 'text/html; charset=UTF-8',
-                'Cache-Control': 'no-store',
-            },
-        },
-    );
+function oauthFailure(code: OAuthErrorCode): Response {
+    return redirectResponse(`/auth/error?code=${code}`, 303);
 }
 
 function sanitizeRedirectTo(value: string | undefined): string {
@@ -139,7 +138,7 @@ async function readJson<T>(
 async function oauthStartHandler(cx: Cx, c: Context<AppEnv>): Promise<Response> {
     const clientId = (cx.env.GITHUB_CLIENT_ID ?? '').trim();
     if (clientId === '') {
-        return oauthError(500, 'OAuth unavailable', 'GitHub OAuth is not configured.');
+        return oauthFailure('oauth_unavailable');
     }
     const rawState = randomToken();
     const stateSha256 = await sha256Text(rawState);
@@ -171,7 +170,7 @@ async function oauthCallbackHandler(cx: Cx, c: Context<AppEnv>): Promise<Respons
     const clientId = (cx.env.GITHUB_CLIENT_ID ?? '').trim();
     const clientSecret = cx.env.GITHUB_CLIENT_SECRET ?? '';
     if (clientId === '' || clientSecret === '') {
-        return oauthError(500, 'OAuth unavailable', 'GitHub OAuth is not configured.');
+        return oauthFailure('oauth_unavailable');
     }
     const parsedQueryState = OAuthStateSchema.safeParse(c.req.query('state') ?? '');
     const cookies = parseCookies(c.req.header('cookie') ?? null);
@@ -181,26 +180,18 @@ async function oauthCallbackHandler(cx: Cx, c: Context<AppEnv>): Promise<Respons
         cookieState === '' ||
         !timingSafeEqualString(parsedQueryState.data, cookieState)
     ) {
-        return oauthError(
-            400,
-            'Invalid OAuth state',
-            'The login request is invalid or has expired.',
-        );
+        return oauthFailure('invalid_state');
     }
 
     const stateSha256 = await sha256Text(parsedQueryState.data);
     const nowSeconds = Math.floor(cx.logics.clock.now() / 1000);
     const stateRow = await cx.storage.oauth.consumeOAuthState(stateSha256);
     if (stateRow === null || stateRow.expires_at === null || !(stateRow.expires_at > nowSeconds)) {
-        return oauthError(
-            400,
-            'Invalid OAuth state',
-            'The login request is invalid or has expired.',
-        );
+        return oauthFailure('invalid_state');
     }
     const parsedCode = OAuthCodeSchema.safeParse(c.req.query('code') ?? '');
     if (!parsedCode.success) {
-        return oauthError(400, 'Missing authorization code', 'GitHub did not return a code.');
+        return oauthFailure('missing_code');
     }
 
     let profile: { githubId: string; login: string; avatarUrl: string | null };
@@ -212,11 +203,7 @@ async function oauthCallbackHandler(cx: Cx, c: Context<AppEnv>): Promise<Respons
             `${cx.env.PUBLIC_ORIGIN}/auth/github/callback`,
         );
     } catch {
-        return oauthError(
-            502,
-            'GitHub login failed',
-            'The GitHub authorization could not be completed.',
-        );
+        return oauthFailure('github_unavailable');
     }
 
     const sessionNow = Math.floor(cx.logics.clock.now() / 1000);
@@ -245,14 +232,11 @@ async function oauthCallbackHandler(cx: Cx, c: Context<AppEnv>): Promise<Respons
 
 async function sessionHandler(cx: Cx): Promise<Response> {
     const viewer = cx.viewer;
-    return jsonResponse(
-        {
-            user: viewer === null ? null : { login: viewer.user.login },
-            csrfToken: viewer?.session.csrf_token ?? null,
-        },
-        200,
-        { 'Cache-Control': 'no-store' },
-    );
+    const body: SessionInfo =
+        viewer === null
+            ? { user: null, csrfToken: null }
+            : { user: { login: viewer.user.login }, csrfToken: viewer.session.csrf_token };
+    return jsonResponse(body, 200, { 'Cache-Control': 'no-store' });
 }
 
 async function logoutHandler(cx: Cx): Promise<Response> {
@@ -272,7 +256,9 @@ async function listPackagesHandler(cx: Cx): Promise<Response> {
         return errorResponse(401, 'unauthorized', 'Sign in required.');
     }
     const packages = await cx.storage.package.listPackagesByOwner(viewer.user.github_id);
-    return jsonResponse({ packages }, 200, { 'Cache-Control': 'no-store' });
+    return jsonResponse({ packages } satisfies PackageListResponse, 200, {
+        'Cache-Control': 'no-store',
+    });
 }
 
 async function createPackageHandler(cx: Cx, c: Context<AppEnv>): Promise<Response> {
@@ -293,7 +279,7 @@ async function createPackageHandler(cx: Cx, c: Context<AppEnv>): Promise<Respons
     if (!created) {
         return errorResponse(409, 'package_exists', 'That package name already exists.');
     }
-    return jsonResponse({ package: { name: body.data.name } }, 201);
+    return jsonResponse({ package: { name: body.data.name } } satisfies CreatePackageResponse, 201);
 }
 
 async function packageDetailsHandler(cx: Cx, c: Context<AppEnv>): Promise<Response> {
@@ -329,7 +315,7 @@ async function packageDetailsHandler(cx: Cx, c: Context<AppEnv>): Promise<Respon
                 login: viewer?.user.login ?? null,
                 can_manage: viewer !== null && viewer.user.github_id === pkgRow.owner_github_id,
             },
-        },
+        } satisfies PackageDetails,
         200,
         { 'Cache-Control': 'no-store' },
     );
@@ -376,7 +362,7 @@ async function addPublisherHandler(cx: Cx, c: Context<AppEnv>): Promise<Response
             'That repository, workflow path, and environment is already trusted.',
         );
     }
-    return jsonResponse({ ok: true }, 201);
+    return jsonResponse({ ok: true } satisfies OkResponse, 201);
 }
 
 async function removePublisherHandler(cx: Cx, c: Context<AppEnv>): Promise<Response> {

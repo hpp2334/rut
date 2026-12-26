@@ -14,5 +14,5 @@
         "esModuleInterop": true,
         "forceConsistentCasingInFileNames": true
     },
-    "include": ["src", "tests", "vitest.config.ts"]
+    "include": ["src", "contract", "tests", "vitest.config.ts"]
 }

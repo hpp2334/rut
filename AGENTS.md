@@ -882,6 +882,26 @@ reachability. Gate: `cargo nextest run -p rut-cli --test
 install_registry_lane` (local HTTP registry fixture; tampered digest/url
 /alias refusals; locked no-metadata; run/pack offline).
 
+## pkg-registry: web and worker are two artifacts with one seam (the one-seam law)
+
+`pkg-registry/web/` is a self-contained React + Tailwind 4 npm workspace
+(`web/package.json`, Vite + `@tailwindcss/vite`, one file per concern under
+`web/src/{api,components,hooks,lib,pages}`, tests in `web/tests/`) that
+builds to `web/dist/` — gitignored, never committed; `dev` and `deploy`
+build it first. The worker (`pkg-registry/src/`) answers JSON or redirects
+and emits no markup: the OAuth failures are `303` redirects to the web's
+`/auth/error?code=<code>`. The seam is ONE config — `wrangler.jsonc`'s
+`assets` block (`directory: ./web/dist`; `run_worker_first` names exactly
+the worker's routes: `/api/*` plus every non-API route) — and ONE contract:
+`pkg-registry/contract/index.ts` (types only; both sides `import type`;
+the worker pins payloads with `satisfies`) plus the web's edge index
+`web/src/api/endpoints.ts` (data only, no imports). The web's Vite dev
+proxy derives from the same `run_worker_first`. Gates, from
+`pkg-registry/`: `npm run typecheck`, `npm run lint`, `npm test` (the
+worker suite in the Cloudflare pool + the web suite in happy-dom);
+`tests/routes_gate.test.ts` names a routing or endpoint drift. The worker
+suite never reads the web build, so `npm test` needs no `vite build`.
+
 ## VS Code extension — `npm run release` (build → gates → pack)
 
 The extension (`integrations/vscode-extension/`) ships two local,
