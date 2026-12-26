@@ -335,7 +335,7 @@ family: HostAsync(part) }`; its frame row is the deterministic
 `TypeKey::Engine(EngineKey::HostFrame { of: called_row, type_args })`, so
 two consumers share both the frame row and the `Wrap` body safely. An
 engine yield pair is `HostFamily { of: called_raw_row, family:
-EngineYield(part) }`; the four declared `__*_yield` rows in `futures` stay as `export host function` declarations (the std surface does not move); `host::lay` pairs each declared `__*_yield` row with its raw row by the declared `_yield` suffix at compile time and gives its thunk body the key `HostFamily { of: raw_row, family: EngineYield(Thunk) }` and records their `HostRowRecord` with that `BodyKey`, so a declared yield row and the engine mint share one key. `HostFamily` carries no `type_args`: a generic raw row's type ids travel on the call arguments and the `Engine(HostFrame)` type row, not on the body key; one `(of, family)` key lays one host-bound `FuncCode`, matching the VM's one-binding-per-registration-string boot. A declared bodyless `intrinsic function` in `builtin` is `BodyKey::Node`; only host-backed rows (`reflect_*`, present in the VM host registry) get `FuncCode { host: Some("builtin::<name>") }` from `host::lay`; inline-lowered codec/panic rows (`panic`, `encode_utf8`, `decode_utf8`, `decode_utf8_lossy`) get no host string (their lowering emits the inline intrinsic / bodiless stub), so no missing host binds at boot. A call to a host-backed declared free intrinsic (`reflect_*`) records `CallTarget::Free { decl: NodeKey, type_args: [] }` and calls its declared `BodyKey::Node` host thunk (never `EngineNative`, so no duplicate host `FuncCode`); a free codec/panic row records `CallTarget::Intrinsic(NativeId)` (classified `InlineCodec`) and expands inline; only the `StackTrace`/`Weak` member rows (classified `HostBacked`, owner `Some`) have `BodyKey::EngineNative(NativeId)` and are reached through `MemberKey.body` / `HostRowRecord { decl, key }`, with a `NativeEntry { id, owner, name, host, params, ret, shape, class }`
+EngineYield(part) }`; the four declared `__*_yield` rows in `futures` stay as `export host function` declarations (the std surface does not move); `host::lay` pairs each declared `__*_yield` row with its raw row by the declared `_yield` suffix at compile time and gives its thunk body the key `HostFamily { of: raw_row, family: EngineYield(Thunk) }` and records their `HostRowRecord` with that `BodyKey`, so a declared yield row and the engine mint share one key. `HostFamily` carries no `type_args`: a generic raw row's type ids travel on the call arguments and the `Engine(HostFrame)` type row, not on the body key; one `(of, family)` key lays one host-bound `FuncCode`, matching the VM's one-binding-per-registration-string boot. A declared bodyless `intrinsic function` in `builtin` is `BodyKey::Node`; only host-backed rows (`reflect_*`, present in the VM host registry) get `FuncCode { host: Some("builtin::<name>") }` from `host::lay`; inline-lowered codec/panic rows (`panic`, `encode_utf8`, `decode_utf8`, `decode_utf8_lossy`) get no host string and no HostRows entry/record (their lowering emits the inline intrinsic directly; they have no BodyKey body), so no missing host binds at boot. A call to a host-backed declared free intrinsic (`reflect_*`) records `CallTarget::Free { decl: NodeKey, type_args: [] }` and calls its declared `BodyKey::Node` host thunk (never `EngineNative`, so no duplicate host `FuncCode`); a free codec/panic row records `CallTarget::Intrinsic(NativeId)` (classified `InlineCodec`) and expands inline; only the `StackTrace`/`Weak` member rows (classified `HostBacked`, owner `Some`) have `BodyKey::EngineNative(NativeId)` and are reached through `MemberKey.body` / `HostRowRecord { decl, key }`, with a `NativeEntry { id, owner, name, host, params, ret, shape, class }`
 entry in the compiler table, resolved by `NativeTable::lookup(owner, name)` with the declaration's
 source spelling; the table has no package-declared side rows.
 
@@ -696,8 +696,8 @@ and memoized on `(key_of(source), iface, key_of(concrete))`.
 - **Host rows are keyed rows.** `HostRowRecord { key: BodyKey, decl: Option<NodeKey>, params:
   Vec<TypeKey>, ret: TypeKey, is_async: bool, type_params: usize }`;
   `host_rows` holds one record per declared host/intrinsic row (plain host `Node`, host async,
-  declared `__*_yield`, `reflect_*`, `StackTrace`/`Weak` members, codec) and each synthesized
-  yield/family row, including nested-module rows (`rut/http/src/stream/index.rut:14`); `decl` is
+  declared `__*_yield`, `reflect_*`, `StackTrace`/`Weak` members; InlineCodec codec rows excluded)
+  and each synthesized yield/family row, including nested-module rows (`rut/http/src/stream/index.rut:14`); `decl` is
   Some for every declaration's own record, `native` Some only for intrinsic-table declarations
   (see `HostRowEntry` contract). Every `host::lay` row is recorded there — none is dropped by a
   filter. The
@@ -798,11 +798,12 @@ and a register-and-cell allocation for bindings — which move from
 `FnCompiler` to `Lowerer` in Phase 4 (after the walk has stopped emitting),
 and ends in today's `Code::finish`, so the optimizer runs where it runs now.
 
-Lowering has exactly **three triggers**, all inside a compile:
+Lowering has exactly **four triggers**, all inside a compile:
 
 1. a package's **own body**, right after its typecheck;
 2. a **specialization**, right after substitution;
-3. `PlaceCtx::ensure_async_layout` for an own-package async helper not yet lowered: it lowers/weaves that helper's own body on demand before the caller mints its frame (idempotent through `body_slot`/`define_body`, so the later private band reuses the same body/layout; it never re-lowers an existing key).
+3. `PlaceCtx::ensure_async_layout` for an own-package async helper not yet lowered: it lowers/weaves that helper's own body on demand before the caller mints its frame (idempotent through `body_slot`/`define_body`, so the later private band reuses the same body/layout; it never re-lowers an existing key);
+4. `exports::mint_rows` lowering an exported async function's start wrapper through `lower::async::start_wrapper(ctx, decl, layout, params, ret)`, recording `(decl, key)` in `MintRows.starts`.
 
 Never the Linker.
 
@@ -950,9 +951,10 @@ module_name, at) -> TcResult<CycleGuard>` pushes `decl` and returns an RAII
 copied/cloned out of `tpl` before the call, `specialize(ctx, tpl, ..)` never
 holds a borrow of `ctx.build` while calling `ctx.build.enter_cycle`; it
 derives `module_name` by owner branch: `owner == ctx.pkg` from
-`ctx.scope.modules().module_path`, else from `CompileInputs::data(owner)`'s
-`ModuleRow.module_path` (both through `ModuleEdges::key_of` + the pure key
-split / Phase 8 `name_segments`). A duplicate
+`ctx.scope.modules().record(decl.module)`, else from
+`CompileInputs::data(owner)?.module_path(decl.module)` (both through
+`ModuleEdges::key_of(path)` split on `/` / Phase 8 `name_segments`; module
+index = `decl.module`/`at.file`). A duplicate
 active declaration is refused by `enter_cycle` itself, which emits `Build::err(
 owner, module_name, at, "generic instantiation cycle: `{name}`
 instantiates itself")` (the existing text, `pkg/mono.rs:34`,
@@ -971,11 +973,12 @@ span is an owner `ModuleFileSpan` and its text is rendered against the
 owner's label and source. Every compile diagnostic is born as an
 `OwnedDiag { pkg, module_name, diag }`: an own-package error uses the
 compiling `Spec`, a template error uses the template's owner `Spec` and the
-owner's module name: for a foreign owner, from `CompileInputs::data(owner)`'s
-`ModuleRow.module_path`; for an own-package owner (`owner == ctx.pkg`), from
-`ctx.scope.modules().module_path` (`pkg.scope.modules()` — the compiling
-package is not in `CompileInputs`, which holds only `deps ∪ closure`); both
-derive the name via `ModuleEdges::key_of` + the pure key-segment split
+owner's module name: for a foreign owner, from
+`CompileInputs::data(owner)?.module_path(decl.module)` (the Phase-6
+`PkgCompiledData` door); for an own-package owner (`owner == ctx.pkg`), from
+`ctx.scope.modules().record(decl.module)` (the Phase-6 `ModuleTree` door — the
+compiling package is not in `CompileInputs`, which holds only `deps ∪
+closure`); both derive the name via `ModuleEdges::key_of(path)` split on `/`
 (never from the consumer's `PkgFiles`; Phase 8 names them `name_of`/
 `name_segments`).
 `compile_pkgs` labels each `OwnedDiag` with `DiagLabels` at the boundary;
@@ -1643,8 +1646,8 @@ the owner had raised it.
 1. `rg -n '\b(Emitter|TyEmitter|ask_ty|lend_program|InPkg|InstKey|ModuleExports|ExportedFn|ExportedType|ExportedIface|ExportedInherent|ExportedGenericFn|ExportedConst|ExportedMethod|ExportedNamespace|CompiledPkg|reserve_scratch|mint_member_stub|defer_value|module_ids|HostThunk)\b' crates/*/src`
    is empty, and no deleted identifier survives as an alias, deprecated re-export or shim. There is no retired-spelling registry: `RETIRED_SPELLINGS`, `RETIRED_PHRASES` and the retired-word lists are deleted with their last reader; gates check only active forbidden tokens.
 2. `rg -n '\bDoc\b|\bAst\b|PkgFiles|PkgScope' crates/rut-compiler/src/typed crates/rut-compiler/src/keyed crates/rut-compiler/src/link` (the typed IR, keyed data and Linker are source-free; `pkg/lower` holds the own `PkgScope` crossing context)
-   is empty: the typed IR, lowering, the keyed data and the Linker name no
-   source and no tree. `crates/rut-compiler/tests/keyed_law.rs` pins it.
+   is empty: the typed IR, keyed data and Linker name no source and no tree
+   (`pkg/lower` may name the own `PkgScope` crossing context). `crates/rut-compiler/tests/keyed_law.rs` pins it.
 3. `rg -n '\bOp::' crates/rut-compiler/src/pkg/body` matches nothing: the
    typecheck half emits nothing.
 4. `rg -n 'Types::new\(\)' crates/rut-compiler/src` answers exactly one
@@ -1779,8 +1782,10 @@ inventory table: one node per form the walk dispatches on, including `Assert` (t
 per-body decisions of §Measured M1 — D1–D18 and D20's type-dependent
 verdicts — are made by the lowering pass (or by the owner's template
 typecheck where the owner can decide them) and nowhere else. D19 (releases)
-is derived later by `Program::finish`. Lowering has two callers — a
-package's own body, a specialization — and never the Linker.
+is derived later by `Program::finish`. Lowering has four triggers — a
+package's own body, a specialization, `ensure_async_layout` for an own async
+helper on demand, and `exports::mint_rows` lowering an exported async start
+wrapper — and never the Linker.
 
 **K9 — Crossing has two operations and three read doors.** A fact about
 another package's type or interface enters a compile only through
@@ -2312,6 +2317,7 @@ pub(crate) enum EngineYieldPart { Thunk, Wrap }
 impl TypeKey {
     /// recursive canonicalizer: children first, then Opt(Fixed(e)) -> the boot optional row
     pub(crate) fn canonical(self) -> TypeKey;
+    pub(crate) fn mentions_generic_param(&self) -> bool; // recursively true when any child/iface/engine/body key leaf is GenericParam
 }
 impl IfaceKey { pub(crate) fn canonical(self) -> IfaceKey; }
 // Phase-1/2 shared vocabulary (used by typed IR from Phase 2 and by place/data later):
@@ -2589,7 +2595,7 @@ pub(crate) struct HostRowEntry {
     pub leaf: IdentId, pub fid: LocalBody, pub record: HostRowRecord,
 } // every field is read by mint_rows through HostRows::entries()/entry_for(); snapshot reads record
 pub(crate) struct HostRows {
-    /* declared own entries: Vec<HostRowEntry>; synthesized: Vec<(LocalBody, HostRowRecord)> — private */
+    /* declared own entries: Vec<HostRowEntry>; synth records: Vec<HostRowRecord> — private */
 }
 impl HostRows {
     pub(crate) fn record_for(&self, decl: &NodeKey) -> Option<&HostRowRecord>;
@@ -2597,18 +2603,21 @@ impl HostRows {
     pub(crate) fn records(&self) -> impl Iterator<Item = &HostRowRecord>; // declared entries then synthesized records
     pub(crate) fn entries(&self) -> &[HostRowEntry]; // declared own rows only (mint_rows reads these)
     pub(crate) fn entry_for(&self, decl: &NodeKey) -> Option<&HostRowEntry>;
-    pub(crate) fn push_synthesized(&mut self, record: HostRowRecord, fid: LocalBody); // idempotent by record.key; no HostRow/module/leaf metadata needed
+    pub(crate) fn push_synthesized(&mut self, record: HostRowRecord); // idempotent by record.key; Build::body_slot owns the body reservation
 }
-// A synthesized family/yield row is just (HostRowRecord, LocalBody): record { key: HostFamily{..},
-// decl: None, native: None, params/ret: concrete family-part TypeKeys, is_async/type_params as the
-// family }; fid = Build::body_slot(key). Foreign consumers need no HostRow/module/leaf metadata (which
-// exists only on declared own HostRowEntry rows) and register it via push_synthesized; snapshot
-// chains declared records + synthesized records into PkgCompiledData.host_rows.
+// A synthesized family/yield row is just a HostRowRecord { key: HostFamily{..}, decl: None,
+// native: None, params/ret: concrete family-part TypeKeys, is_async/type_params as the family };
+// lowering registers it via push_synthesized; Build::body_slot(key) reserves its LocalBody (no fid
+// is stored here). Foreign consumers need no HostRow/module/leaf metadata (which exists only on
+// declared own HostRowEntry rows). snapshot chains declared records + synthesized records into
+// PkgCompiledData.host_rows.
 // One record per declared host/intrinsic row (plain host, host async, declared __*_yield, reflect_*,
-// StackTrace/Weak members, codec rows) and per synthesized yield/family row. `decl` is Some(NodeKey) for
-// every declaration's own record (including reflect_* and the declared yield pairing), None for an
-// anonymous synthesized family row; `native` is Some(NativeId) only for a compiler-intrinsic-table row
-// (reflect_* free and StackTrace/Weak/codec declarations). For a StackTrace/Weak member, native is
+// StackTrace/Weak members) and per synthesized yield/family row; InlineCodec free rows (codec/panic)
+// are EXCLUDED from HostRows entirely (no entry, no record, no body — only NativeTable lookup and
+// CallTarget::Intrinsic(id)). `decl` is Some(NodeKey) for every declaration's own record (including
+// reflect_* and the declared yield pairing), None for an anonymous synthesized family row; `native`
+// is Some(NativeId) only for a compiler-intrinsic-table row (reflect_* free and StackTrace/Weak
+// declarations). For a StackTrace/Weak member, native is
 // Some(id), DeclSpec::Method.native = Some(id) and Lowerer::member sets MemberKey.body =
 // Some(EngineNative(id)); reflect_* free uses key Node { node, type_args: [] }.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -2714,30 +2723,32 @@ impl Types {
                           concrete: &TypeKey, reserved: TypeId) -> Result<(), PlaceError>; // patches reserved + stores source label, memo by (source, iface, concrete)
     pub(crate) fn lookup_key(&self, key: &TypeKey) -> Option<TypeId>;
     pub(crate) fn reserve_key(&mut self, key: &TypeKey) -> TypeId; // placeholder row reserved before children; row_mut patches it
+    pub(crate) fn unreserve_key(&mut self, key: &TypeKey); // rollback on any PlaceError: remove placeholder row and Keys entry
     pub(crate) fn place(ctx: &mut PlaceCtx<'_, '_>, key: &TypeKey) -> Result<TypeId, PlaceError> {
         let key = key.clone().canonical();
-        match &key {
-            TypeKey::Fixed(id) => return Ok(*id),
-            TypeKey::GenericParam(_) => return Err(PlaceError::OpenKey(key.clone())),
-            _ => {}
-        }
+        if key.mentions_generic_param() { return Err(PlaceError::OpenKey(key)); }
+        if let TypeKey::Fixed(id) = key { return Ok(id); }
         if let Some(id) = ctx.types.lookup_key(&key) { return Ok(id); }
         let reserved = ctx.types.reserve_key(&key);
-        match &key {
-            TypeKey::Decl { decl, type_args } => { place_decl(ctx, decl, type_args, &key, reserved)?; } // owner concrete row re-lay or template substitution
+        let placed: Result<(), PlaceError> = match &key {
+            TypeKey::Decl { decl, type_args } => place_decl(ctx, decl, type_args, &key, reserved), // owner concrete row re-lay or template substitution
             TypeKey::Array(_) | TypeKey::Opt(_) | TypeKey::Map(_, _)
-            | TypeKey::Tuple(_) | TypeKey::Fn { .. } => { place_shape(ctx, &key, reserved)?; } // TypeComposing over placed children
-            TypeKey::IfaceObj(iface) => { place_iface_obj(ctx, iface, &key, reserved)?; } // row + descriptor via place_iface
-            TypeKey::Engine(engine) => { place_engine(ctx, engine, &key, reserved)?; } // Weave roles, FutureFrame, HostFrame
+            | TypeKey::Tuple(_) | TypeKey::Fn { .. } => place_shape(ctx, &key, reserved), // TypeComposing over placed children
+            TypeKey::IfaceObj(iface) => place_iface_obj(ctx, iface, &key, reserved), // row + descriptor via place_iface
+            TypeKey::Engine(engine) => place_engine(ctx, engine, &key, reserved), // Weave roles, FutureFrame, HostFrame
             TypeKey::BodyLocal { body, role, local, ordinal } => {
                 // own row answers from ctx.types/owner scope; a foreign BodyLocal (e.g. a private async
                 // helper's frame/ckpt from AsyncFnLayout) re-lays the owner TypeEntry kind through place_kind,
                 // translating every embedded owner-local TypeId/IfaceId via the owner's key tables; never copies raw ids
-                place_body_local(ctx, body, *role, *local, *ordinal, reserved)?;
+                place_body_local(ctx, body, *role, *local, *ordinal, reserved)
             }
-            TypeKey::Derived { source, iface, concrete } => { Types::derived(ctx, source, iface, concrete, reserved)?; }
-            TypeKey::Fixed(_) | TypeKey::GenericParam(_) => {} // handled above
+            TypeKey::Derived { source, iface, concrete } => Types::derived(ctx, source, iface, concrete, reserved),
+            TypeKey::Fixed(_) | TypeKey::GenericParam(_) => Ok(()), // handled above
+        };
+        if placed.is_err() {
+            ctx.types.unreserve_key(&key);
         }
+        placed?;
         Ok(reserved)
     }
     pub(crate) fn place_iface(ctx: &mut PlaceCtx<'_, '_>, key: &IfaceKey) -> Result<u32, PlaceError>;
@@ -2807,7 +2818,10 @@ pub(crate) struct Lowerer<'a, 'b, 'g> {
     /* Code, the frame, Captures, Splice, Weave, the loop stack — private */
 }
 impl Lowerer<'_, '_, '_> {
-    pub(crate) fn lower_inline(&mut self, default: &FieldDefaultIr, expected: TypeKey) -> TcResult<()>;
+    pub(crate) fn start_wrapper(ctx: &mut PlaceCtx<'_, '_>, decl: NodeKey, layout: &AsyncFnLayout,
+                             params: &[TypeKey], ret: TypeKey) -> TcResult<BodyKey>;
+// exports::mint_rows calls this to lower the AsyncStartWrapper(decl) body (fourth lowering trigger);
+pub(crate) fn lower_inline(&mut self, default: &FieldDefaultIr, expected: TypeKey) -> TcResult<()>;
     // resolves default.type_args to TypeKeys (field-default lambdas/async blocks key BodyKey::Node { node, type_args: struct_args }),
     // pushes/pops ctx.owner for default.ir.pkg, and emits the inline default into the caller's destination slot
     pub(crate) fn member(&mut self, ty: TypeId, name: IdentId, method_args: &[TypeKey])
@@ -2850,7 +2864,7 @@ pub(crate) struct SnapshotInputs<'a> {
 pub(crate) fn snapshot(pkg: &Pkg, args: SnapshotInputs<'_>) -> PkgCompiledData;
 
 // crates/rut-compiler/src/pkg/pipeline.rs — the one schedule (Phase 6)
-pub(crate) struct MintRows { pub starts: Vec<(NodeKey, BodyKey)> }
+pub(crate) struct MintRows { pub starts: Vec<(NodeKey, BodyKey)> } // each exported async decl -> its lowered AsyncStartWrapper body key
 pub(crate) struct RunOut { pub hosts: HostRows, pub bound: Bound, pub minted: MintRows, pub templates: Vec<Template>, pub specializations: Vec<Specialization>, pub field_defaults: Vec<FieldDefaultIr>, pub async_layouts: Vec<(BodyKey, AsyncFnLayout)>, pub bodies: Vec<BodyEntry>, pub consts: Vec<PoolConst> }
 pub(crate) fn compile<'g>(pkg: &Pkg, inputs: CompileInputs<'g>, names: &mut Interner)
     -> Result<PkgCompiledData, Vec<OwnedDiag>>;
@@ -2935,8 +2949,14 @@ pub(crate) struct DeclFacts {
     pub params: Vec<TypeKey>, pub ret: TypeKey, pub gated: Option<CapabilityKey>,
     pub marker: Option<Name>,
 }
+impl PkgScope<'_> {
+    pub(crate) fn miss_hint(&self, inputs: &CompileInputs<'_>, name: IdentId) -> Option<String>;
+    pub(crate) fn unbound_hint(&self, inputs: &CompileInputs<'_>, name: IdentId) -> Option<String>;
+    // both scan deps ∪ closure compiled-data surfaces/decls through CompileInputs::dep_exports_named
+}
 impl<'g> CompileInputs<'g> {
     pub(crate) fn declared(&self, name: &str) -> Option<&BoundDep<'g>>;              // deps only, by manifest name
+    pub(crate) fn dep_exports_named(&self, name: IdentId) -> Vec<&'g PkgCompiledData>; // deps ∪ closure surfaces/decls
     pub(crate) fn data(&self, pkg: &Spec) -> Option<&'g PkgCompiledData>;
     pub(crate) fn owner_of(&self, key: &TypeKey) -> Option<&'g PkgCompiledData>;
     pub(crate) fn iface_owner_of(&self, key: &IfaceKey) -> Option<&'g PkgCompiledData>;
@@ -3499,9 +3519,11 @@ and the docs listed below.
    `surfaces`/`decls`/`types` by key and records every bound `(ModuleId,
    IdentId)` leaf in `Bound.sites` (what `must_bind` checks); `ModuleExports`
    and every `Exported*` row leave `rut-ir`; `ns_module_path`/`module_ids`/`fn
-   module_path`/`BoundDep.records` die here; `PkgScope.deps`/`set_deps` die
-   (the terminal-miss hint reads `CompileInputs::declared` and `Bound.sites`,
-   never a borrowed `BoundDep` stored on the one-lifetime `PkgScope`);
+   module_path`/`BoundDep.records` die here; `PkgScope.deps`/`set_deps` die;
+   `PkgScope::{miss_hint, unbound_hint}` take `inputs: &CompileInputs<'_>` and
+   answer by scanning `deps ∪ closure` compiled data `surfaces`/`decls` through
+   `CompileInputs::dep_exports_named(name)` (never a borrowed `BoundDep` or
+   `Bound.sites`; `Bound.sites` is only the bound-leaf ledger for `must_bind`);
    `DepMod.file` is renamed `module_path` in Phase 8. `ExportRow.crossable` records the
    existing f64-literal-only rule; `gated` is read from the compiled data for
    capability refusals; visibility-filtered `crossable_impls` is what
@@ -3555,13 +3577,15 @@ and the docs listed below.
    `typecheck::own` and `bodies::run` skip bodiless declarations, so no
    declaration-stub/fill_stub path or L1 fires for them (reflect_* calls use
    `CallTarget::Free` to their Node host thunk; codec rows lower inline).
-   `host::lay` returns the amended `HostRows` carrying one `HostRowEntry` per
-   declared host/intrinsic row and synthesized yield/family row, with
-   `HostRowRecord`s (key, decl, native, params/ret, is_async, type_params)
-   behind `record_for`/`key_of`/`records`/`entries`/`entry_for`; it pairs each
-   declared `__*_yield` row with its raw row and records every `reflect_*`/
-   `StackTrace`/`Weak`/codec declaration's NodeKey/key/native; the snapshot's
-   `host_rows` is exactly `HostRows::records().cloned().collect()`.
+   `host::lay` returns declared `HostRowEntry` rows only (one per declared
+   host/intrinsic non-InlineCodec row) with `HostRowRecord`s (key, decl,
+   native, params/ret, is_async, type_params) behind
+   `record_for`/`key_of`/`records`/`entries`/`entry_for`; it pairs each declared
+   `__*_yield` row with its raw row and records every `reflect_*`/`StackTrace`/
+   `Weak` declaration's NodeKey/key/native. Lowering later pushes synthesized
+   family/yield `HostRowRecord`s through `HostRows::push_synthesized`;
+   `snapshot.host_rows` is `HostRows::records().cloned().collect()` over both
+   declared and synthesized records.
    `Build` absorbs `ProgramBuild` (`body_slot`, `define_body`, offers and
    diagnostics), flips the body sink from old `Inst` fids to
    `BodyKey`/`BodyEntry`/`define_body`, names host-frame keys
@@ -3573,7 +3597,9 @@ and the docs listed below.
    continue-on-failure (keeps each root's diagnostics and returns `Err(())`
    only after all roots, so the two-diagnostic `dead_code_checked` pin holds); `exports::mint_rows` stays after published bodies, drain,
    vtables, disposal and offers, before private roots, and returns
-   `MintRows`; `build.record_offers` and closed-union enumeration are
+   `MintRows` (lowering each exported async start wrapper through
+   `lower::async::start_wrapper`, recording `(decl, key)` in `starts`);
+   `build.record_offers` and closed-union enumeration are
    in the schedule; `data::snapshot` is the one read-half door at the end,
    taking `minted`, `bound`, `hosts` and (from Phase 6 Part B) `templates`;
    `exports::finish`/the old export snapshot die. `enumerate_closed_unions`
