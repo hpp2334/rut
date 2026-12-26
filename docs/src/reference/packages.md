@@ -43,12 +43,15 @@ The packages split in two:
   | `strbuild` | `rut-strbuild` | `rut_strbuild::pkg()` | the builder's five rows |
   | `futures` | `rut-futures` | `rut_futures::pkg()` | the launcher rows |
   | `http` | `rut-http` | `rut_http::pkg()` / `pkg_over(backend)` / `pkg_with(f)` / `pkg_fetch()` | the `net/` + `stream/` rows over the transport you pick |
-  | `bench_cross`, `myhost` | `rut-bench_cross`, `rut-myhost` | `pkg()` | their own rows |
+  | `bench_cross` | `rut-bench_cross` | `pkg()` | their own rows |
   | `flow`, `json`, `sse` | `rut-flow`, `rut-json`, `rut-sse` | `pkg()` | none — pure rut, the zip is the whole door |
 
   The halves stay separately reachable: a host that must not mount
   sources (the CLI) installs `pkg.hosts` through `.host(..)`; a host
   that compiles without a chain (the playground) reads `ZIP`.
+
+  `pkgs/` holds production packages only; a test-only package is a
+  fixture under `crates/<crate>/tests/data/`.
 
 Anything else — `gfx`, `imaging`, your own `my_map` — is an **embedder
 package**: an ordinary package whose `host function` rows the Rust bodies

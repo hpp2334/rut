@@ -15,6 +15,7 @@
 #![allow(dead_code)]
 
 pub mod memfs;
+pub mod myhost;
 
 use std::collections::BTreeMap;
 use std::path::Path;

@@ -19,7 +19,6 @@ rut-futures = { path = "../../pkgs/futures/host" }
 rut-http = { path = "../../pkgs/http/host" }
 rut-ink = { path = "../../pkgs/ink/host" }
 rut-json = { path = "../../pkgs/json/host" }
-rut-myhost = { path = "../../pkgs/myhost/host" }
 rut-sse = { path = "../../pkgs/sse/host" }
 rut-strbuild = { path = "../../pkgs/strbuild/host" }
 

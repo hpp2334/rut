@@ -492,7 +492,7 @@ chain.
 | `rut_ink::pkg(sink)` | `ink`'s two host rows, routed to a `FnMut(&str)` sink |
 | `rut_strbuild::pkg()` | the string builder's rows behind `strbuild` ([packages](packages.md)) — growth is charged against the embedder's heap budget |
 | `rut_http::pkg()` | the HTTP lanes over reqwest (native builds; the `reqwest` cargo feature, default-off); `rut_http::pkg_with(f)` is the fixture twin, returning `(HostPkg, HttpFixture)`; `rut_http::pkg_over(Arc<dyn HttpBackend>)` binds the same seven rows over YOUR transport, and on wasm32 `rut_http::pkg_fetch()` binds them over the browser's `fetch` ([below](#the-http-packages-transports)). The rows live in `http`'s own mod tree — they register scope-relatively (`net::http_send` + the readbacks, `stream::http_body`/`http_stream_next`) |
-| `rut_bench_cross::pkg()` / `rut_myhost::pkg()` | their own rows — the crossing-tax bench pair, the mod-tree pilot |
+| `rut_bench_cross::pkg()` | its own rows — the crossing-tax bench |
 | `rut_flow::pkg()` / `rut_json::pkg()` / `rut_sse::pkg()` / `rut_futures::pkg()` | no bodies — pure rut: `Package::source(ZIP)`, the zip is the whole door |
 
 ## The `http` package's transports

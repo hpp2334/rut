@@ -1238,7 +1238,6 @@ dependencies = [
  "rut-ink",
  "rut-ir",
  "rut-json",
- "rut-myhost",
  "rut-native",
  "rut-strbuild",
  "rut-testkit",
@@ -1349,15 +1348,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "rut-myhost"
-version = "0.2.0"
-dependencies = [
- "rut-driver",
- "rut-native",
- "rut-vm",
-]
-
-[[package]]
 name = "rut-native"
 version = "0.2.0"
 dependencies = [
@@ -1400,7 +1390,6 @@ dependencies = [
  "rut-http",
  "rut-ink",
  "rut-json",
- "rut-myhost",
  "rut-native",
  "rut-sse",
  "rut-strbuild",

@@ -1,0 +1,7 @@
+// crates/rut-driver/tests/data/myhost/src/net/index.rut — the tree's
+// first level: the rows here register path-qualified
+// (`myhost::net::connect`).
+
+export * as tls from "./tls";
+
+export host function connect(url: str) -> opaque;

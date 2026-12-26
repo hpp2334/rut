@@ -1,0 +1,12 @@
+{
+  // crates/rut-driver/tests/data/myhost/ — the rut-driver test fixture
+  // (not a pkgs/ package): the host-surface namespace shape, an
+  // ordinary pkg whose rows organize under a namespace —
+  // `export * as net from "./net";` in the root barrel, the rows in
+  // `net/index.rut`, reached from an import edge.
+  // The rows register path-qualified (`myhost::net::connect`), the
+  // root's own rows stay flat (`myhost::legacy_ping`); the embedding
+  // Rust binds them through the pkg scope (`HostPkg::new("myhost")` +
+  // `"net::connect"`).
+  "name": "myhost"
+}

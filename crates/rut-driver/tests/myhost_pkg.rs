@@ -1,15 +1,17 @@
-//! The `myhost` bodies' pin: `pkg()` folds (the install passes — every
-//! declared row bound), and the flat root row answers through a probe.
-//! In-memory worlds only, no scratch directory.
+//! The `myhost` fixture's bodies' pin: `pkg()` folds (the install
+//! passes — every declared row bound), and the flat root row answers
+//! through a probe. In-memory worlds only, no scratch directory.
+
+mod common;
 
 use rut_vm::interp::{HostPkgContext, HostRegistry, Vm};
 
-/// the declared world: the package's own zip — the rows snapshot the
+/// the declared world: the fixture's own zip — the rows snapshot the
 /// installs answer to
 fn myhost_world() -> rut_driver::Bundle {
     let mut program = rut_driver::Bundle::builder();
-    for p in rut_driver::Bundle::parse(rut_myhost::ZIP)
-        .expect("the package's zip parses")
+    for p in rut_driver::Bundle::parse(common::myhost::zip())
+        .expect("the fixture's zip parses")
         .pkgs()
     {
         program = program.pkg(p.clone());
@@ -17,13 +19,13 @@ fn myhost_world() -> rut_driver::Bundle {
     program.build()
 }
 
-/// the install passes: every row the package's source declares has a
+/// the install passes: every row the fixture's source declares has a
 /// body — `verify_against` panics on the one that doesn't
 #[test]
 fn every_declared_row_binds() {
     let ctx: HostPkgContext = myhost_world().host_pkg_ctx();
     let mut hosts = HostRegistry::new();
-    for h in rut_myhost::pkg().hosts {
+    for h in common::myhost::pkg().hosts {
         hosts.install_host_pkg(&ctx, h);
     }
     hosts.verify_against(&ctx.flatten()); // panics on drift
@@ -46,7 +48,7 @@ offer function main() -> i32 {
     .build();
     let compiled = rut_driver::Session::builder()
         .bundle(app)
-        .package(rut_myhost::pkg())
+        .package(common::myhost::pkg())
         .build()
         .compile()
         .expect("the package folds: both halves");

@@ -82,7 +82,8 @@ fn one_pkg_program(pkg: &rut_driver::Pkg) -> rut_driver::Bundle {
 
 #[test]
 fn the_target_shape_loads_with_path_carrying_rows() {
-    let loaded = rut_driver::Bundle::parse(rut_myhost::ZIP).expect("the myhost package zip loads");
+    let loaded =
+        rut_driver::Bundle::parse(common::myhost::zip()).expect("the myhost package zip loads");
     assert_eq!(loaded.root_spec().map(Spec::pkg), Some("myhost"));
     let m = pkg_named(&loaded, "myhost");
     // the mounted tree rides the pkg (the dep tables read it)

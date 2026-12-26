@@ -1,10 +1,13 @@
 //! The two-half package law's workspace gate: `pkgs/` is the repo's
-//! ONE package home — one directory per package holding its two halves
-//! (`rut/` the ordinary package directory, `host/` the crate
-//! `rut-<name>` that is the package's only door to a Rust host), and
-//! `builtin` — the engine surface — is the one crate-less exception.
-//! The gate pins the layout, the artifact (each crate's `build.rs`
-//! embeds `../rut` through the ONE packer, byte-identical to
+//! production package home — one directory per production package
+//! holding its two halves (`rut/` the ordinary package directory,
+//! `host/` the crate `rut-<name>` that is the package's only door to a
+//! Rust host), and `builtin` — the engine surface — is the one
+//! crate-less exception. `pkgs/` holds production packages only; a
+//! test-only package is a fixture under
+//! `crates/<crate>/tests/data/<name>/`, never a `pkgs/` row. The gate
+//! pins the layout, the artifact (each crate's `build.rs` embeds
+//! `../rut` through the ONE packer, byte-identical to
 //! `rut pack pkgs/<name>/rut`) and the door (`ZIP` + `pkg`), then
 //! refuses the retired lane: no production code reaches a package by
 //! path, the retired `rut-std` vocabulary names nothing, and no test
@@ -14,10 +17,10 @@
 
 use std::path::{Path, PathBuf};
 
-/// The repo's packages — the one package home's rows, each directory
-/// named by its package. `builtin` is the engine surface and has no
-/// crate; the other nine each carry `host/`.
-const PACKAGES: [&str; 10] = [
+/// The repo's production packages — the one package home's rows, each
+/// directory named by its package. `builtin` is the engine surface and
+/// has no crate; the other eight each carry `host/`.
+const PACKAGES: [&str; 9] = [
     "bench_cross",
     "builtin",
     "flow",
@@ -25,7 +28,6 @@ const PACKAGES: [&str; 10] = [
     "http",
     "ink",
     "json",
-    "myhost",
     "sse",
     "strbuild",
 ];
@@ -39,7 +41,6 @@ const CRATE_ZIPS: &[(&str, &[u8])] = &[
     ("http", rut_http::ZIP),
     ("ink", rut_ink::ZIP),
     ("json", rut_json::ZIP),
-    ("myhost", rut_myhost::ZIP),
     ("sse", rut_sse::ZIP),
     ("strbuild", rut_strbuild::ZIP),
 ];
