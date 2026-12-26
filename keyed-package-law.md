@@ -1912,7 +1912,7 @@ a `BodyLocal`/`Derived` row, whose key cannot derive the whole label and which s
 | 16 | engine mints are lowered in the package whose body calls them. A registry mint's rows are `Engine(EngineKey::Weave { family, role, type_args, composite })` and its bodies `HostFamily { of: called_row, family: EngineYield(..) }`; a host-async family's bodies are `HostFamily { of: called_row, family: HostAsync(..) }` and its frame rows are `Engine(HostFrame { of: called_row, type_args })`; the Linker folds equal keys. Only a package that calls a raw engine row mints an engine family; `futures::sleep` is a plain wrapper (`rut/futures/src/index.rut:154-155`) |
 | 17 | bodies nothing references still ship, as dead private functions ship today. The Linker sees every reference, so dropping them is a reachability pass it can grow later (tree shaking); it is not in this plan |
 | 18 | a `BodyLocal`/`Derived` row stores its label (`TypeEntry.label = Some` only for those); every other row's label is derived by the one label law with `LabelNames`; `Engine` is role-keyed and symbolic; no label is interned at the link (K18) |
-| 19 | **`ModuleSource.file` is renamed with the rest** (Phase 8): the datum's one spelling is worth 32 struct literals — 5 under `crates/*/src`, 27 under `crates/*/tests` — and all read sites (`session/load.rs:211`, `:213`, `:217`; `session/files.rs:49`; `rut-driver/src/builtin.rs:79`, `:82`; `rut-driver/src/program.rs:383`, `:431`; `rut-driver/src/pack/dir.rs:514`). *Record* keeps only the language senses (the one-record law, a record literal) |
+| 19 | **`ModuleSource.file` is renamed with the rest** (Phase 8): the datum's one spelling is worth 33 struct literals — 5 under `crates/*/src`, 27 under `crates/*/tests`, 1 under `examples/05-todolist-web/src/mount.rs` — and all read sites (`session/load.rs:211`, `:213`, `:217`; `session/files.rs:49`; `rut-driver/src/builtin.rs:79`, `:82`; `rut-driver/src/program.rs:383`, `:431`; `rut-driver/src/pack/dir.rs:514`). *Record* keeps only the language senses (the one-record law, a record literal) |
 | 20 | host keying: a declared host row's thunk is `BodyKey::Node` (its node) — except the four declared `__*_yield` rows, whose thunk keys are `HostFamily { of: raw_row, family: EngineYield(Thunk) }`; a host-async family is `HostFamily { of: the called row, family: HostAsync(part) }`; an engine yield pair is `HostFamily { of: the called row, family: EngineYield(part) }` (never a string-derived sibling `Decl`); a declared bodyless `intrinsic function` is `Node`; only a compiler-intrinsic table entry is `EngineNative(NativeId)`. The registration string is rendered onto `FuncCode.host` by `registration`; the embedder's spelling `pkg::net::connect` does not move |
 | 21 | the compiled data's export surface is `surfaces: Vec<ModuleSurface>` (`ExportRow { name, vis, target: ExportTarget::{Decl(NodeKey), Namespace(ModuleRef)}, gated, crossable }`); re-export aliases, namespace rows, edge visibility and `gated` live there; `decls` holds own declarations only |
 | 22 | declaration records carry what the binder/member door read: `gated`, `linkage` on type decls, `impls` and visibility-filtered `crossable_impls`, methods as `DeclSpec::Method` rows with `vis`/`marker`/generics/params/ret/requires, aliases as `DeclSpec::Alias { target }` (transparent, no type row of their own), consts as `DeclSpec::Const { ty, value: ConstValue }` (all value shapes; the current f64-literal-only crossing rule is kept and recorded in `crossable`) |
@@ -2110,9 +2110,10 @@ read-only survey pass; every one was re-read on the landed tree.
     under `crates/rut-lsp/src`. `ModuleSource.file` is built at 32 struct
     literals — 5 under `crates/*/src` (`mods/mod.rs:53`, `mods/edges.rs:365`,
     `rut-lsp/src/feature/check.rs:387`, `rut-driver/src/builtin.rs:147`,
-    `rut-wasm/src/lib.rs:486`) and 27 under `crates/*/tests` (24 in 20 files
+    `rut-wasm/src/lib.rs:486`), 27 under `crates/*/tests` (24 in 20 files
     of `crates/rut-driver/tests/`, `crates/rut-compiler/tests/parsed_once.rs:24`
-    and `identity_load.rs:15`, `crates/rut-cli/tests/member_values.rs:29`) —
+    and `identity_load.rs:15`, `crates/rut-cli/tests/member_values.rs:29`), and
+    one workspace member under `examples/05-todolist-web/src/mount.rs:84` —
     and read at `session/load.rs:211`, `:213`, `:217`, `session/files.rs:49`,
     `rut-driver/src/builtin.rs:79`, `:82`, `rut-driver/src/program.rs:383`,
     `:431`, `rut-driver/src/pack/dir.rs:514`. In tests the stem is a
@@ -3450,7 +3451,7 @@ helper, tests:
 `crates/rut-driver/tests/keyed_link.rs` (new), `crates/rut-compiler/tests/keyed_law.rs` (new),
 `crates/rut-driver/tests/{compile_bytes.rs, record_literals.rs, field_laws.rs, dead_code_checked.rs}`,
 `crates/rut-ir/tests/{type_sites, surface_audit, types, id, eq}.rs`, `crates/rut-ir/src/types/boot.rs`, `crates/rut-vm/tests/{return_lane,builtin,one_engine}.rs` and the VM drive fixtures constructing RutType,
-`crates/rut-compiler/tests/{capsule_gate, stage_tree_gate, public_face, pkg_pipeline_gate, parsed_once, word_gate}.rs`,
+`crates/rut-compiler/tests/{capsule_gate, stage_tree_gate, public_face, pkg_pipeline_gate, parsed_once, word_gate, intrinsic_stub_sigs}.rs`,
 and the docs listed below.
 
 1. **`PkgCompiledData` per §Contracts**: `modules`, `surfaces` (re-export/
@@ -3590,7 +3591,12 @@ and the docs listed below.
    `keyed_law.rs`: contract closure, exhaustive matches, local-id indexes,
    canonical `Opt`, boot `key_of`, `TypeEntry` fields/label cases, open
    rows, source gates for `Op::`/`Doc`/`Ast`/`PkgScope` (including "no `Op::`
-   under `pkg/body`", added when this file is created). Gates re-pinned:
+   under `pkg/body`", added when this file is created). `intrinsic_stub_sigs.rs`
+   is re-pinned to the new intrinsic model: the old `StackTrace$capture`
+   declaration-stub assertion is replaced by the EngineNative row
+   `builtin::capture_stacktrace` (host `Some`, NativeEntry wire params/ret;
+   the caller's D5 Mint expansion produces the declared `StackTrace` result;
+   `fill_stub` and the bodiless declaration-stub pass die). Gates re-pinned:
    `stage_tree_gate` (`PKG_FILES` −`sink.rs` +`data.rs` +`label.rs` +`field_defaults.rs` +`typecheck.rs`; `STATE_FILES` removes `mono.rs` when `FnKey`/`Inst`/`InstKey` die; `PKG_DIRS` +`lower` already landed in Phase 3; `link/` is crate-root, not in `PKG_DIRS`),
    `capsule_gate` +`link/mod.rs Linker`, −`("graph/walk.rs","GraphWalk")`, −`pkg/sink.rs ProgramBuild` (`graph/emit.rs Emitter` and `generic_check.rs`/`templates.rs` gate rows move only in Part B),
    `public_face` adds `link/**`, `keyed/**`, `pkg/data.rs`, `pkg/label.rs`, `pkg/field_defaults.rs`, `pkg/typecheck.rs` (`pkg/lower/**` already landed in Phase 3); deleted identifiers are removed from
@@ -3627,7 +3633,7 @@ gains `templates`/`specializations` and the schedule its
 callers), `crates/rut-compiler/src/graph/emit.rs` (delete),
 `crates/rut-compiler/tests/{capsule_gate,stage_tree_gate,public_face,body_home_gate,pkg_pipeline_gate}.rs`,
 `crates/rut-driver/tests/templates.rs` (new), `crates/rut-driver/tests/{emit_instantiation.rs, final_id_falsifiers.rs}`,
-`crates/rut-ir/tests/type_sites.rs`, `docs/**`.
+`crates/rut-ir/tests/type_sites.rs`, `AGENTS.md`, `docs/**`.
 
 1. `templates::typecheck` replaces `generic_check::check`
    (`pkg/generic_check.rs:147-257`): for every template root — exported
@@ -3824,8 +3830,8 @@ Scope: `crates/rut-compiler/src/{lib.rs, module_tree.rs, mods/**, session/{load,
 `crates/rut-compiler/tests/{module_tree_builder, stage_tree_gate, parsed_once, identity_load, public_face}.rs`,
 `crates/rut-driver/{src/builtin.rs, src/pack/walk.rs, src/run/mount.rs,
 src/program.rs, src/pack/dir.rs, tests/**}`, `crates/rut-wasm/src/lib.rs`,
-`crates/rut-cli/tests/**` — the last three/five for the `ModuleSource` literals/reads
-and the driver's spellers of the datum.
+`crates/rut-cli/tests/**`, `examples/05-todolist-web/src/mount.rs` — for the
+`ModuleSource` literals/reads and the driver's spellers of the datum.
 
 1. `module_tree.rs` per the shape above: `Node.record`/`ModuleTree::record`
    → `module_path`; `by_key` → `by_module_path`; `ModuleTree::row_of_record`?
@@ -3833,11 +3839,11 @@ and the driver's spellers of the datum.
    returned to the load and reported as I4 by the Phase-8 gate (the tree
    rekey now records doubles; Phase 7's gate had no I4). `ReexportTarget`
    unchanged (the specifier's normalized stem).
-2. `ModuleSource.file` → `module_path` at its 31 non-editor struct literals
+2. `ModuleSource.file` → `module_path` at its 32 non-editor struct literals
    (4 under `crates/*/src`: `mods/mod.rs:53`, `mods/edges.rs:365`,
    `rut-driver/src/builtin.rs:147`, `rut-wasm/src/lib.rs:486`; 27 under
-   `crates/*/tests`; the editor literal `feature/check.rs:387` is substep
-   8b) and all reads: `session/load.rs:211`, `:213`, `:217`;
+   `crates/*/tests`; 1 workspace member `examples/05-todolist-web/src/mount.rs:84`;
+   the editor literal `feature/check.rs:387` is substep 8b) and all reads: `session/load.rs:211`, `:213`, `:217`;
    `session/files.rs:49` (`ModuleEdges::key_of(&f.file)` → `ModuleEdges::name_of(&f.module_path)`
    into the renamed `ModuleFile.name`); `rut-driver/src/builtin.rs:79`, `:82`;
    `rut-driver/src/program.rs:383`, `:431`; `rut-driver/src/pack/dir.rs:514`.
