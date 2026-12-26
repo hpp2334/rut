@@ -252,6 +252,7 @@ pub(crate) fn build_vtables<'a>(
                             let inst = crate::graph::Instantiation {
                                 owner,
                                 decl: data.id,
+                                module: Vec::new(),
                                 args: subst.iter().map(|(_, t)| *t).collect(),
                                 methods: vec![tm.name.id],
                                 is_fn: false,

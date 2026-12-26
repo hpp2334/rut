@@ -37,7 +37,6 @@ rut-compiler = { path = "../rut-compiler" }
 rut-native = { path = "../rut-native" }
 # the package crates the tests mount (sources from their ZIPs, bodies
 # from their `pkg().hosts`)
-rut-futures = { path = "../../pkgs/futures/host" }
 rut-http = { path = "../../pkgs/http/host" }
 rut-ink = { path = "../../pkgs/ink/host" }
 rut-flow = { path = "../../pkgs/flow/host" }

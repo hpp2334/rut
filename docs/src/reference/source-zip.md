@@ -212,7 +212,7 @@ The laws:
   same input ⇒ byte-identical), and a published `(package, version)`
   never changes its bytes.
 - **Everything rides closed.** A package zip embeds its own deps — an
-  `sse` zip carries its `http` and `futures` trees inside, so its
+  `sse` zip carries its `http` tree inside, so its
   event-stream surface resolves wherever it travels. `rut install` never
   walks into a fetched zip: the lock keeps direct rows only.
 - **Generics compile at the consumer.** A source zip delivers by

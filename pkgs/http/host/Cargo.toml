@@ -65,7 +65,6 @@ fetch = [
 [dev-dependencies]
 # the moved suites mount the sibling packages' halves (sources from
 # their ZIPs, bodies from their `pkg().hosts`)
-rut-futures = { path = "../../futures/host" }
 rut-ink = { path = "../../ink/host" }
 
 # opt into the workspace lint gate (warnings = deny)

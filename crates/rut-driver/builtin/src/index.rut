@@ -21,15 +21,11 @@ export * as ty from "./ty";
 // door goes through `reflect::..` after `import { reflect } from
 // "builtin"`, no root re-export stands beside the gate.
 export * as reflect from "./reflect";
-// The launcher surface is the manifest-declared gate (`builtin:
-// { launcher: true }`): the engine's own async vocabulary — the rows
-// `futures` is the typed surface over. The namespace row IS the gated
-// spelling, exactly like `reflect`'s.
-export * as launcher from "./launcher";
 
 export { StackTrace } from "@/stacktrace";
 export { Weak } from "@/weak";
 export { Future } from "@/future";
+export { LaunchedFutureHandle, launch_future, sleep, Either2, select2, select_all, Completer, completer } from "@/async";
 export { DisposalContext } from "@/disposal";
 export { panic, encode_utf8, decode_utf8, decode_utf8_lossy, NAN } from "@/codec";
 export { is_same_type } from "@/ty";

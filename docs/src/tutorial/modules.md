@@ -163,9 +163,9 @@ The app names its dependencies in `deps`, by url or path. One table
 carries two laws: **mounting** is transitive — each package pulls its
 own dependencies along — while **nameability** is declaration-scoped:
 the app may import exactly the names its own manifest declares.
-`sse`'s manifest names `http` and `futures`, so an app that mounts
-`sse` has `http` and `futures` mounted too — but only `sse` declared
-them, so only `sse`'s sources may import them; an app-level
+`sse`'s manifest names `http`, so an app that mounts
+`sse` has `http` mounted too — but only `sse` declared
+it, so only `sse`'s sources may import it; an app-level
 `import { HttpClient } from "http"` is refused, naming the fix (add
 the row to *your* `rut.jsonc` `deps`):
 
@@ -273,14 +273,13 @@ goes through `@/`-absolute or `./`-relative specifiers.
 There is no third table: the grammar is strict at the top level, so a
 retired key (`peer-deps`) or flag (`inline`) refuses as the unknown
 key it now is, naming the key. The `sse` package shows the modern
-shape — its `http` and `futures` deps are plain `path` rows riding
+shape — its `http` dep is a plain `path` row riding
 along transitively:
 
 ```jsonc
 {
   "deps": {
-    "http": { "path": "../../http/rut" },
-    "futures": { "path": "../../futures/rut" }
+    "http": { "path": "../../http/rut" }
   }
 }
 ```

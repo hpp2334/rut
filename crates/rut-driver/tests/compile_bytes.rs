@@ -10,8 +10,8 @@
 //! the well-known table compacted (the retired rows died, the
 //! survivors renumbered), the async fixtures' bodies are ordinary
 //! functions (one `Op::Await`, no synthesized rows, no minted rows,
-//! the export row the body's own), and every package's dep closure
-//! carries the rewritten `futures` surface.
+//! the export row the body's own), and the async surface rides
+//! `builtin` (no package dep).
 //!
 //! The fixtures are the language's ordinary surfaces — a flat package,
 //! a module tree with a `pub use`, a dependency pair, generics (struct,

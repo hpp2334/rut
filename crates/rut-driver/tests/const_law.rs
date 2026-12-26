@@ -376,7 +376,7 @@ fn async_for_of_const_var_runs() {
     let (mut vm, sink) = async_setup(
         r#"
 import { create_logger, logger_log } from "ink";
-import { launch_future } from "futures";
+import { launch_future } from "builtin";
 
 async function flip_all(log: opaque, flags: [bool]) -> nil {
     let flipped = 0;
@@ -402,7 +402,7 @@ fn async_for_of_const_reassign_diagnoses() {
     let diags = async_diags_of(
         r#"
 import { create_logger, logger_log } from "ink";
-import { launch_future } from "futures";
+import { launch_future } from "builtin";
 
 async function break_all(log: opaque, flags: [bool]) -> nil {
     for (const v of flags) {
@@ -429,7 +429,7 @@ fn async_for_of_plain_let_write_stays_legal() {
     let (mut vm, sink) = async_setup(
         r#"
 import { create_logger, logger_log } from "ink";
-import { launch_future } from "futures";
+import { launch_future } from "builtin";
 
 async function flip_all(log: opaque, flags: [bool]) -> nil {
     for (let v of flags) {
@@ -481,15 +481,12 @@ offer function main() -> nil {
 }
 
 fn async_pkgs(src: &str) -> Vec<Pkg> {
-    let futures = rut_driver::Bundle::parse(rut_futures::ZIP)
-        .expect("a package crate's zip is the packer's own bytes");
     let ink = rut_driver::Bundle::parse(rut_ink::ZIP)
         .expect("a package crate's zip is the packer's own bytes");
-    let mut pkgs: Vec<Pkg> = futures.pkgs().to_vec();
-    pkgs.extend(ink.pkgs().iter().cloned());
+    let mut pkgs: Vec<Pkg> = ink.pkgs().to_vec();
     pkgs.push(
         rut_driver::Pkg::builder("app", src)
-            .manifest(rut_driver::Manifest::lib("app", &["futures", "ink"]))
+            .manifest(rut_driver::Manifest::lib("app", &["ink"]))
             .build(),
     );
     pkgs

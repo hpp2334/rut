@@ -204,6 +204,10 @@ pub struct ExportedGenericFn {
     /// the module's segments the row lives under, root first (empty = the
     /// package root)
     pub module: Box<[Box<str>]>,
+    /// the DECLARING module's segments in the owner package (a re-export
+    /// row's [`module`](Self::module) names the re-exporting file; this
+    /// stays the declaration's own module for the owner's lookup)
+    pub decl_module: Box<[Box<str>]>,
     /// the generic parameters, in declaration order
     pub params: Vec<Name>,
     /// argument types, placeholder rows spelled

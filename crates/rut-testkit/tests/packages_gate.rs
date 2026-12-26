@@ -23,12 +23,11 @@ use std::path::{Path, PathBuf};
 /// directory named by its package and carrying both halves (`rut/`
 /// and `host/`). The engine surface `builtin` lives beside its carrier
 /// at `crates/rut-driver/builtin/` and is not a row.
-const PACKAGES: [&str; 6] = ["flow", "futures", "http", "ink", "json", "sse"];
+const PACKAGES: [&str; 5] = ["flow", "http", "ink", "json", "sse"];
 
 /// Each package crate's embedded zip, by package.
 const CRATE_ZIPS: &[(&str, &[u8])] = &[
     ("flow", rut_flow::ZIP),
-    ("futures", rut_futures::ZIP),
     ("http", rut_http::ZIP),
     ("ink", rut_ink::ZIP),
     ("json", rut_json::ZIP),

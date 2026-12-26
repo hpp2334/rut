@@ -12,9 +12,9 @@ vocabulary ([async and await](async.md)).
 | launch | `launch_future(f)` | live |
 | cancel | `h.abort()` | live |
 | join | `await f` on a launched future | live |
-| race | `select2(a, b)` (the futures package) | live |
-| first-of | `select_all(futs)` (the futures package) | live |
-| manual futures | `completer<T>()` (the futures package) | live |
+| race | `select2(a, b)` (a `builtin` export) | live |
+| first-of | `select_all(futs)` (a `builtin` export) | live |
+| manual futures | `completer<T>()` (a `builtin` export) | live |
 | structured scopes | `scope { .. }` | specified, not built |
 
 ## The receipt — `LaunchedFutureHandle<T>`
@@ -104,11 +104,11 @@ A `Failed` future re-raises its trap in each waiter; a `Cancelled` one
 cancels them — a join never answers a zero value for a future that did
 not finish.
 
-## Racing — `select2` / `select_all` (the futures package)
+## Racing — `select2` / `select_all`
 
 ```rut
 import { Logger } from "ink";
-import { launch_future, sleep, select2, Either2 } from "futures";
+import { launch_future, sleep, select2, Either2 } from "builtin";
 
 async function slow_fetch() -> str {            // the stand-in for any slow producer
     await sleep(200);
@@ -160,9 +160,8 @@ beside it — the primitive that turns a plain callback into a future the
 whole `await`/`select2` vocabulary drives:
 
 ```rut
-import { Future } from "builtin";
+import { Future, completer, Completer, launch_future, sleep } from "builtin";
 import { Logger } from "ink";
-import { completer, Completer, launch_future, sleep } from "futures";
 
 // a PLAIN function returning a Future; no async block needed:
 function fetch_like(tag: str) -> Future<str> {

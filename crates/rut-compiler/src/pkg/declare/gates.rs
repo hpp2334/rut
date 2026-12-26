@@ -66,7 +66,12 @@ impl PkgScope<'_> {
         }
         let offers = self.offers().to_vec();
         for name in offers {
-            let Some((_, node)) = self.fn_nodes_iter().find(|(n, _)| n.id == name.id) else {
+            let Some((_, node)) = self
+                .offer_nodes_of()
+                .iter()
+                .find(|(n, _)| n.id == name.id)
+                .map(|(_, node)| (name.clone(), *node))
+            else {
                 continue;
             };
             // the offer's signature resolves in its own module —

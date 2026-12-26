@@ -22,7 +22,7 @@ loop runs it.
 ## The surface
 
 ```rut
-import { launch_future, sleep } from "futures";
+import { launch_future, sleep } from "builtin";
 import { Logger } from "ink";
 
 async function countdown(log: Logger, n: u32) -> nil {
@@ -191,9 +191,10 @@ wake back into the loop.
 The language keeps the engine vocabulary deliberately small: launch,
 abort, and await. Racing (`select2` / `select_all`) and the manually
 resolvable future (`completer<T>()`) are ordinary rut over the same
-capability-gated launcher intrinsics — the losers of a race are
-cancelled through the ordinary abort path, and a cancelled child never
-wins a race. Joining a launched future (`await f`) is live — the
+package-private launcher rows; the typed surface is exported from
+`builtin` beside `Future<T>` — the losers
+of a race are cancelled through the ordinary abort path, and a
+cancelled child never wins a race. Joining a launched future (`await f`) is live — the
 launch drives, the await joins. Structured scopes (a block that
 cancels its children on exit) remain specified, not built. What exists
 now is already enough to structure real programs — the launch/abort

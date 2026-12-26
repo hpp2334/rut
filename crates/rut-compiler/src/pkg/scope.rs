@@ -129,7 +129,7 @@ pub(crate) struct PkgScope<'a> {
     /// sibling same-name offers share one IdentId)
     offer_nodes: Vec<(rut_ir::Name, InFile<Handle<FnNode>>)>,
     /// declared structs, in declaration order — read by id through
-    /// [`PkgScope::fn_decl`]'s type-keyed siblings
+    /// their own type-keyed doors
     datas: Vec<(IdentId, DataDecl)>,
     /// declared enums, in declaration order
     enums: Vec<(IdentId, EnumDecl)>,

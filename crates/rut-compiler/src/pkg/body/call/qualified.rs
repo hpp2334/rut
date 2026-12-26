@@ -179,9 +179,9 @@ impl<'a, 'b, 'r> FnCompiler<'a, 'b, 'r> {
                 self.build.err(sp, msg);
                 return Some(Err(()));
             }
-            // names are package-unique: the ordinary free-function call
+            // the walked namespace's own module resolves the free-function call
             let g = generics.to_vec();
-            return Some(self.compile_free_fn_call(member_name, g, args.to_vec(), expected, sp));
+            return Some(self.compile_free_fn_call(m, member_name, g, args.to_vec(), expected, sp));
         }
         if let Some(d) = self.pkg_scope.data_in(m, name) {
             if let Some(msg) = vis_gate(self.pkg_scope, &mtext, d.vis) {

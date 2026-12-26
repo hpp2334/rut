@@ -107,16 +107,22 @@ impl<'a, 'b, 'r> FnCompiler<'a, 'b, 'r> {
             // a local bodyless intrinsic fn (the engine package's own
             // source calling its engine rows, e.g. `builtin::reflect`)
             // lowers from the table/host lane — never the bodyless stub.
-            let local_intrinsic = self.pkg_scope.fn_nodes_iter().any(|(n, h)| {
-                n.id == name
-                    && h.get(self.pkg_scope.files()).linkage() == rut_ast::Linkage::Intrinsic
+            let local_intrinsic = self.pkg_scope.fn_in(self.module(), name).is_some_and(|h| {
+                h.get(self.pkg_scope.files()).linkage() == rut_ast::Linkage::Intrinsic
             });
             if local_intrinsic {
                 if let Some(r) = self.lower_intrinsic_free(name, &generics, &args, sp) {
                     return r;
                 }
             }
-            return self.compile_free_fn_call(src_name, generics, args, expected, sp);
+            return self.compile_free_fn_call(
+                self.module(),
+                src_name,
+                generics,
+                args,
+                expected,
+                sp,
+            );
         }
         // the static type question's fold rides FIRST: the bare
         // spelling answers at the site when both arguments are
@@ -152,7 +158,7 @@ impl<'a, 'b, 'r> FnCompiler<'a, 'b, 'r> {
                     );
                     return Err(());
                 }
-                return self.compile_free_fn_call(src_name, generics, args, expected, sp);
+                return self.compile_free_fn_call(target, src_name, generics, args, expected, sp);
             }
         }
         // imported function: the ONE call lane (the compile law) — the

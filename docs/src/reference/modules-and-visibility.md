@@ -376,7 +376,9 @@ through an edge from `"builtin"`: the gated names — `panic`, the codec
 functions (`encode_utf8`/`decode_utf8`/`decode_utf8_lossy`) — plus
 every opt-in struct and the constant `NAN`: `StackTrace` (with
 `StackTrace::capture()`), the disposal context `DisposalContext`, the
-weak reference `Weak<T>`, and the engine's `Future<T>`.
+weak reference `Weak<T>`, the engine's `Future<T>`, and the typed async
+surface (`LaunchedFutureHandle`, `launch_future`, `sleep`, `Either2`,
+`select2`, `select_all`, `Completer`, `completer`).
 
 `builtin` is the language's one engine-surface package, auto-mounted
 into every package compile and reserved against user packages, so its

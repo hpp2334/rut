@@ -1073,7 +1073,6 @@ version = "0.1.0"
 dependencies = [
  "rut-ast",
  "rut-driver",
- "rut-futures",
  "rut-http",
  "rut-json",
  "rut-native",
@@ -1187,7 +1186,6 @@ dependencies = [
  "rut-driver",
  "rut-flow",
  "rut-fmt",
- "rut-futures",
  "rut-http",
  "rut-ink",
  "rut-ir",
@@ -1217,7 +1215,6 @@ dependencies = [
  "rut-ast",
  "rut-compiler",
  "rut-flow",
- "rut-futures",
  "rut-http",
  "rut-ink",
  "rut-ir",
@@ -1246,17 +1243,7 @@ version = "0.2.0"
 dependencies = [
  "rut-ast",
  "rut-driver",
- "rut-futures",
  "rut-ink",
- "rut-native",
- "rut-vm",
-]
-
-[[package]]
-name = "rut-futures"
-version = "0.2.0"
-dependencies = [
- "rut-driver",
  "rut-native",
  "rut-vm",
 ]
@@ -1268,7 +1255,6 @@ dependencies = [
  "js-sys",
  "reqwest",
  "rut-driver",
- "rut-futures",
  "rut-ink",
  "rut-native",
  "rut-vm",
@@ -1308,7 +1294,6 @@ dependencies = [
  "rut-compiler",
  "rut-driver",
  "rut-flow",
- "rut-futures",
  "rut-http",
  "rut-ink",
  "rut-ir",
@@ -1344,7 +1329,6 @@ name = "rut-sse"
 version = "0.2.0"
 dependencies = [
  "rut-driver",
- "rut-futures",
  "rut-http",
  "rut-ink",
  "rut-native",
@@ -1357,7 +1341,6 @@ version = "0.2.0"
 dependencies = [
  "rut-driver",
  "rut-flow",
- "rut-futures",
  "rut-http",
  "rut-ink",
  "rut-json",
@@ -1389,7 +1372,6 @@ dependencies = [
  "rut-compiler",
  "rut-driver",
  "rut-flow",
- "rut-futures",
  "rut-http",
  "rut-ink",
  "rut-ir",

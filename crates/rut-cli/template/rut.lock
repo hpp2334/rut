@@ -4,11 +4,10 @@
   "format": "rutlock",
   "format_version": 2,
   "deps": [
-    { "pkg": "flow",    "url": "https://cdn.jsdelivr.net/gh/hpp2334/rut@std-v26/dist/std/flow.zip",    "sha256": "7fd2d47421e17df567606ca816b9352495fed28571277d359771c84416aba587" },
-    { "pkg": "futures", "url": "https://cdn.jsdelivr.net/gh/hpp2334/rut@std-v26/dist/std/futures.zip", "sha256": "fcaebf6ac411ff70810db41da2c84f9bd148092299f2f88312e1a8d15479739d" },
-    { "pkg": "http",    "url": "https://cdn.jsdelivr.net/gh/hpp2334/rut@std-v26/dist/std/http.zip",    "sha256": "75684cdeba176cd9a3cea9c5e46839a51e5300a5abf9de04ece3873b6d2a59ff" },
-    { "pkg": "ink",     "url": "https://cdn.jsdelivr.net/gh/hpp2334/rut@std-v26/dist/std/ink.zip",     "sha256": "a62a6b6d6adbecfcfef5149480391549a5b0e34a7d2606125bd09067e1ac3796" },
-    { "pkg": "json",    "url": "https://cdn.jsdelivr.net/gh/hpp2334/rut@std-v26/dist/std/json.zip",    "sha256": "c8d6a88dce38003d9de590366313068fa1b35ea3a21ad7dd50318b7394fc7eb7" },
-    { "pkg": "sse",     "url": "https://cdn.jsdelivr.net/gh/hpp2334/rut@std-v26/dist/std/sse.zip",     "sha256": "0ee07baacb8d76e9cf6c8f18d2850ffa1fd50ef14944382c167db628871dcd14" }
+    { "pkg": "flow", "url": "https://cdn.jsdelivr.net/gh/hpp2334/rut@std-v26/dist/std/flow.zip", "sha256": "7fd2d47421e17df567606ca816b9352495fed28571277d359771c84416aba587" },
+    { "pkg": "http", "url": "https://cdn.jsdelivr.net/gh/hpp2334/rut@std-v26/dist/std/http.zip", "sha256": "75684cdeba176cd9a3cea9c5e46839a51e5300a5abf9de04ece3873b6d2a59ff" },
+    { "pkg": "ink",  "url": "https://cdn.jsdelivr.net/gh/hpp2334/rut@std-v26/dist/std/ink.zip",  "sha256": "a62a6b6d6adbecfcfef5149480391549a5b0e34a7d2606125bd09067e1ac3796" },
+    { "pkg": "json", "url": "https://cdn.jsdelivr.net/gh/hpp2334/rut@std-v26/dist/std/json.zip", "sha256": "c8d6a88dce38003d9de590366313068fa1b35ea3a21ad7dd50318b7394fc7eb7" },
+    { "pkg": "sse",  "url": "https://cdn.jsdelivr.net/gh/hpp2334/rut@std-v26/dist/std/sse.zip",  "sha256": "0ee07baacb8d76e9cf6c8f18d2850ffa1fd50ef14944382c167db628871dcd14" }
   ]
 }

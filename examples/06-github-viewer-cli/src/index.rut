@@ -26,9 +26,8 @@
 // crosses a `rgh_host` row, and every byte that enters (the HTTP
 // bodies) crosses the `http` package (`pkgs/http/rut`).
 
-import { decode_utf8, encode_utf8, panic } from "builtin";
+import { decode_utf8, encode_utf8, launch_future, panic } from "builtin";
 import { DecodeErrorKind, DecodeJsonError, JsonReader, JsonWriter } from "json";
-import { launch_future } from "futures";
 import { HttpClient, Response } from "http";
 import { out, eprint, write_file, append_file, exit } from "rgh_host";
 

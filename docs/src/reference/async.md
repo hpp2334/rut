@@ -43,7 +43,7 @@ it.
 
 ```rut
 import { Logger } from "ink";
-import { launch_future, sleep } from "futures";
+import { launch_future, sleep } from "builtin";
 
 async function countdown(n: u32) -> u32 {
     let log = Logger::new("count");
@@ -111,23 +111,26 @@ Rules:
 
 ## The standard launcher set
 
-The engine's launcher vocabulary — `launch`, `abort`, `sleep`, `race2`,
-`race_all`, `completer`, `resolve` — lives in `builtin`'s `launcher`
-module as **engine intrinsics**, gated by a manifest capability
-(`builtin: { launcher: true }`). `futures` is ordinary rut over those
-rows, and its manifest alone declares the capability: a launch is
-`launch_future(f)`, a cancel is `LaunchedFutureHandle::abort()` — no
-other package spells either (the one-launcher law):
+The typed async surface lives in `builtin`, auto-mounted into every
+package compile — no package offer and no `deps` row. Its names ride
+`builtin`'s root exports beside `Future`:
 
 ```rut
 export function launch_future<T>(f: Future<T>) -> LaunchedFutureHandle<T>;
 export function sleep(ms: u32) -> Future<nil>;
 // LaunchedFutureHandle<T>: the receipt — one member, abort() -> bool
+// Either2<A, B>, select2, select_all, Completer, completer
 ```
 
-Each embedder offers `pkgs/futures/rut` (a plain source package — it carries
-no host rows of its own). A world that offers neither simply has no
-launcher; `await` still works inline.
+The seven raw launcher rows — `launch`, `abort`, `sleep`, `race2`,
+`race_all`, `completer`, `resolve` — are `builtin`'s package-private
+`intrinsic function` declarations, the engine intrinsics the typed
+surface lowers to. They are not exported: there is no `futures`
+package, no `builtin::launcher` namespace, no `builtin.launcher`
+capability, and no mount or offer step. A launch is
+`launch_future(f)`, a cancel is `LaunchedFutureHandle::abort()`.
+Because `builtin` is auto-mounted, the typed launcher always exists;
+the raw driving doors stay embedder API.
 
 Host async functions declared in any package's source —
 `export host async function fetch(url: str) -> bytes;` — mint the same
@@ -149,7 +152,7 @@ ops and seven natives:
 | `HostFuture` | `dst, cell, poll, take, cancel` | mint a **running** future over a host async fn's state cell and its `__yield`/`__take`/`__cancel` rows |
 
 The seven natives ride `Op::CallNat`, spelled as `intrinsic function`
-rows in `builtin`'s capability-gated `launcher` module: `launch`
+rows in `builtin`'s package-private `launcher` module: `launch`
 (a cold body future gets its own task), `abort` (`true` iff the future
 was unsettled), `sleep` (a `Future<nil>` timer armed at
 `now + max(ms, 1)`), `race2` / `race_all` (a cold race future — an

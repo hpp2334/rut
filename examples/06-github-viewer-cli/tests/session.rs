@@ -109,7 +109,7 @@ impl Sinks {
 /// packer over the depot) reads. The hand lane never re-resolves the
 /// rows (the url row rides
 /// as data), but the declaration law's subject is complete: the
-/// brain's `use` heads — json, futures, http, rgh_host — are
+/// brain's `use` heads — json, http, rgh_host — are
 /// exactly the manifest's declared rows, so the same text declares for
 /// both mounts. The one head no row can name is absent here by
 /// construction: the brain uses no embedder-registered surface.
@@ -815,7 +815,7 @@ fn rate_limit_and_other_statuses_map() {
 /// (the drain degrades to empty) — through the SAME fixture lane.
 const ONESHOT_SRC: &str = r#"
 import { HttpClient } from "http";
-import { launch_future } from "futures";
+import { launch_future } from "builtin";
 import { out } from "rgh_host";
 
 async function body_first(url: str) -> nil {

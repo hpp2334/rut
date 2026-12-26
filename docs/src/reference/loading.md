@@ -92,9 +92,9 @@ the engine's `run_until_idle(wait)` is the whole loop, idle or trap
 ([the embedder's driving contract](embedding.md#the-embedders-driving-contract)).
 There is no job executor inside the VM: parking, waking, and timing
 are these raw doors plus `set_now`
-([Async and await](async.md)). A program whose world offers no async
-packages simply has no launcher; `await` stays cold-poll inline
-([The async model](../core-concepts/async-model.md)).
+([Async and await](async.md)). The async surface (`Future<T>`,
+`launch_future`, `sleep`, …) is `builtin`'s own, auto-mounted into every
+compile ([The async model](../core-concepts/async-model.md)).
 
 ## The soft-fail law (the err channel)
 

@@ -16,24 +16,11 @@ fn ink_pkgs() -> Vec<Pkg> {
         .to_vec()
 }
 
-/// The futures closure the same way — its crate's zip.
-fn futures_pkgs() -> Vec<Pkg> {
-    rut_driver::Bundle::parse(rut_futures::ZIP)
-        .expect("a package crate's zip is the packer's own bytes")
-        .pkgs()
-        .to_vec()
-}
-
 fn graph_diags(src: &str) -> Vec<rut_ast::lexer::diag::Diag> {
-    let program = rut_driver::Bundle::parse(rut_futures::ZIP)
-        .expect("a package crate's zip is the packer's own bytes")
-        .pkgs()
-        .iter()
-        .cloned()
-        .fold(rut_driver::Bundle::builder(), |b, p| b.pkg(p))
+    let program = rut_driver::Bundle::builder()
         .pkg(
             rut_driver::Pkg::builder("app", src)
-                .manifest(rut_driver::Manifest::lib("app", &["futures"]))
+                .manifest(rut_driver::Manifest::lib("app", &[]))
                 .build(),
         )
         .root("app")
@@ -57,16 +44,14 @@ fn one_diag(src: &str) -> String {
 }
 
 /// The run loop's fixtures for the legal-now pins: a booted VM over the
-/// `futures` package (its crate's zip; no host rows — the launcher is
-/// rut), the ink logger's recording native, and the clock lane.
+/// ink logger's recording native and the clock lane.
 fn setup(src: &str) -> (Vm, std::rc::Rc<std::cell::RefCell<Vec<String>>>) {
     use std::cell::RefCell;
     use std::rc::Rc;
-    let mut pkgs: Vec<Pkg> = futures_pkgs();
-    pkgs.extend(ink_pkgs());
+    let mut pkgs: Vec<Pkg> = ink_pkgs();
     pkgs.push(
         Pkg::builder("app", src)
-            .manifest(rut_driver::Manifest::lib("app", &["futures", "ink"]))
+            .manifest(rut_driver::Manifest::lib("app", &["ink"]))
             .build(),
     );
     let program = pkgs
@@ -131,7 +116,7 @@ fn run_loop(vm: &mut Vm, cap: usize) {
 fn await_outside_an_async_fn_diagnoses() {
     let msg = one_diag(
         r#"
-import { sleep } from "futures";
+import { sleep } from "builtin";
 
 offer function main() -> nil {
     await sleep(5);
@@ -194,7 +179,7 @@ offer function main() -> nil {
 fn await_on_the_receipt_diagnoses_with_the_join_law() {
     let msg = one_diag(
         r#"
-import { launch_future, LaunchedFutureHandle } from "futures";
+import { launch_future, LaunchedFutureHandle } from "builtin";
 
 async function work() -> nil { }
 
@@ -220,7 +205,7 @@ fn relaunching_the_receipt_is_a_type_error() {
     // a Future; the arrow fails to type, never a runtime check
     let msg = one_diag(
         r#"
-import { launch_future } from "futures";
+import { launch_future } from "builtin";
 
 async function work() -> nil { }
 
@@ -312,7 +297,7 @@ fn a_generic_async_fn_runs() {
     // launched `g<str>("x")` logs the awaited answer after a sleep
     let src = r#"
 import { create_logger, logger_log } from "ink";
-import { launch_future, sleep } from "futures";
+import { launch_future, sleep } from "builtin";
 
 async function g<T>(x: T) -> T {
     await sleep(5);
@@ -354,8 +339,7 @@ fn an_async_method_compiles_dead_or_called() {
 fn nullable_future_answer_does_not_widen_to_non_nullable() {
     let ds = diags_of(
         r#"
-import { Future } from "builtin";
-import { select_all, completer, Completer, launch_future } from "futures";
+import { Future, select_all, completer, Completer, launch_future } from "builtin";
 
 async function drive_plain(f: Future<(u32, str)>) -> i32 {
     let v = await f;
@@ -383,8 +367,7 @@ offer function main() -> nil {
 fn nullable_future_answer_matches_its_own_element() {
     let ds = diags_of(
         r#"
-import { Future } from "builtin";
-import { select_all, completer, Completer, launch_future } from "futures";
+import { Future, select_all, completer, Completer, launch_future } from "builtin";
 
 async function drive_nullable(f: Future<(u32, ?str)>) -> i32 {
     let v = await f;
@@ -410,7 +393,7 @@ offer function main() -> nil {
 fn a_cancelled_child_never_wins_a_race() {
     let src = r#"
 import { create_logger, logger_log } from "ink";
-import { launch_future, sleep, select2, Either2, LaunchedFutureHandle } from "futures";
+import { launch_future, sleep, select2, Either2, LaunchedFutureHandle } from "builtin";
 
 async function slow_fetch() -> str {
     await sleep(5000);

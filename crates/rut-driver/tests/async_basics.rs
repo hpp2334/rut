@@ -1,6 +1,6 @@
 // the async/await landing: the parked-stack law. An async body is an
 // ordinary function, `await` is one op, the driving loop runs tasks
-// (one parked call stack each) — the launch is spelled by `futures`
+// (one parked call stack each) — the launch is spelled by `builtin`
 // alone. Trigger→completion is observed through the ink logger's
 // recording native — the fmt batch's semantic-test pattern;
 // diagnostics are pinned per message.
@@ -21,14 +21,6 @@ fn ink_pkgs() -> Vec<Pkg> {
         .to_vec()
 }
 
-/// The futures closure the same way — its crate's zip.
-fn futures_pkgs() -> Vec<Pkg> {
-    rut_driver::Bundle::parse(rut_futures::ZIP)
-        .expect("a package crate's zip is the packer's own bytes")
-        .pkgs()
-        .to_vec()
-}
-
 /// The pkgs as one program — the demand-side reads and the compile all
 /// compose over the same program value.
 fn program_of(pkgs: &[Pkg]) -> rut_driver::Bundle {
@@ -39,12 +31,11 @@ fn program_of(pkgs: &[Pkg]) -> rut_driver::Bundle {
 }
 
 fn setup(src: &str) -> (Vm, Rc<RefCell<Vec<String>>>) {
-    let mut pkgs: Vec<Pkg> = futures_pkgs();
-    pkgs.extend(ink_pkgs());
-    // the root DECLARES its uses structurally (futures + the ink rows)
+    let mut pkgs: Vec<Pkg> = ink_pkgs();
+    // the root DECLARES its uses structurally (the ink rows)
     pkgs.push(
         rut_driver::Pkg::builder("app", src)
-            .manifest(rut_driver::Manifest::lib("app", &["futures", "ink"]))
+            .manifest(rut_driver::Manifest::lib("app", &["ink"]))
             .build(),
     );
     let expected = program_of(&pkgs).expected_host_fns();
@@ -84,12 +75,11 @@ fn setup(src: &str) -> (Vm, Rc<RefCell<Vec<String>>>) {
 /// The linked program over the same pkgs `setup` walks — the ABI pins
 /// read the compiled tables directly, the VM never boots.
 fn linked(src: &str) -> rut_ir::program::Program {
-    let mut pkgs: Vec<Pkg> = futures_pkgs();
-    pkgs.extend(ink_pkgs());
-    // the root DECLARES its uses structurally (futures + the ink rows)
+    let mut pkgs: Vec<Pkg> = ink_pkgs();
+    // the root DECLARES its uses structurally (the ink rows)
     pkgs.push(
         rut_driver::Pkg::builder("app", src)
-            .manifest(rut_driver::Manifest::lib("app", &["futures", "ink"]))
+            .manifest(rut_driver::Manifest::lib("app", &["ink"]))
             .build(),
     );
     let compiled = rut_driver::Session::builder()
@@ -154,7 +144,7 @@ fn run_loop_err(vm: &mut Vm, cap: usize) -> Option<String> {
 fn launch_runs_to_completion() {
     let src = r#"
 import { create_logger, logger_log } from "ink";
-import { launch_future } from "futures";
+import { launch_future } from "builtin";
 
 async function work(log: opaque, n: u32) -> nil {
     logger_log(log, 2, "begin");
@@ -179,7 +169,7 @@ offer function main() -> nil {
 fn park_and_resume_through_sleep() {
     let src = r#"
 import { create_logger, logger_log } from "ink";
-import { launch_future, sleep } from "futures";
+import { launch_future, sleep } from "builtin";
 
 async function tick(log: opaque) -> nil {
     for (let i = 0; i < 3; i += 1) {
@@ -208,7 +198,7 @@ offer function main() -> nil {
 fn nested_awaits() {
     let src = r#"
 import { create_logger, logger_log } from "ink";
-import { launch_future, sleep } from "futures";
+import { launch_future, sleep } from "builtin";
 
 async function inner(log: opaque, tag: str) -> nil {
     logger_log(log, 2, f"{tag}:enter");
@@ -248,7 +238,7 @@ offer function main() -> nil {
 fn abort_after_park_runs_the_drop_path_then_reports_false() {
     let src = r#"
 import { create_logger, logger_log } from "ink";
-import { launch_future, sleep, LaunchedFutureHandle } from "futures";
+import { launch_future, sleep, LaunchedFutureHandle } from "builtin";
 
 async function victim(log: opaque) -> nil {
     let buf: ?str = "held";
@@ -316,9 +306,8 @@ struct DropTag { log: opaque; tag: str;
 fn abort_after_park_disposes_locals_at_the_checkpoint() {
     let src = format!(
         r#"{DROPLOG}
-import {{ DisposalContext }} from "builtin";
+import {{ DisposalContext, launch_future, sleep, LaunchedFutureHandle }} from "builtin";
 import {{ create_logger, logger_log }} from "ink";
-import {{ launch_future, sleep, LaunchedFutureHandle }} from "futures";
 
 async function victim(log: opaque) -> nil {{
     let buf = DropLog::new(log);
@@ -363,9 +352,8 @@ offer function main() -> nil {{
 fn dispose_locals_fire_in_reverse_order_at_the_checkpoint() {
     let src = format!(
         r#"{DROPLOG}
-import {{ DisposalContext }} from "builtin";
+import {{ DisposalContext, launch_future, sleep, LaunchedFutureHandle }} from "builtin";
 import {{ create_logger, logger_log }} from "ink";
-import {{ launch_future, sleep, LaunchedFutureHandle }} from "futures";
 
 async function victim(log: opaque) -> nil {{
     let a = DropTag::new(log, "drop:a");
@@ -416,7 +404,7 @@ offer function main() -> nil {{
 fn abort_before_first_drive_never_runs_the_body() {
     let src = r#"
 import { create_logger, logger_log } from "ink";
-import { launch_future, LaunchedFutureHandle } from "futures";
+import { launch_future, LaunchedFutureHandle } from "builtin";
 
 async function job(log: opaque) -> nil {
     logger_log(log, 2, "body-ran");
@@ -455,9 +443,8 @@ offer function main() -> nil {
 #[test]
 fn a_bound_sleep_future_drives_and_aborts() {
     let src = r#"
-import { Future } from "builtin";
+import { Future, launch_future, sleep, LaunchedFutureHandle } from "builtin";
 import { create_logger, logger_log } from "ink";
-import { launch_future, sleep, LaunchedFutureHandle } from "futures";
 
 async function parker(log: opaque) -> nil {
     // the annotated binding: the mint's `Future<nil>` cell, held
@@ -499,7 +486,7 @@ offer function main() -> nil {
 fn fuel_is_charged_per_drive_step() {
     let src = r#"
 import { create_logger, logger_log } from "ink";
-import { launch_future } from "futures";
+import { launch_future } from "builtin";
 
 async function work(log: opaque) -> nil {
     logger_log(log, 2, "ran");
@@ -530,7 +517,7 @@ fn async_local_captured_by_closure_shares_its_slot() {
     // call (and across the park, since the cell rides the frame)
     let src = r#"
 import { create_logger, logger_log } from "ink";
-import { launch_future, sleep } from "futures";
+import { launch_future, sleep } from "builtin";
 
 struct Box2 { public v: i32 }
 
@@ -565,7 +552,7 @@ fn a_crossed_async_fn_runs_from_its_consumer() {
     // row crossed with NO start wrapper (the parked-stack law: the
     // row IS the body)
     const KIT: &str = r#"
-import { sleep } from "futures";
+import { sleep } from "builtin";
 
 export async function fetch(x: i32) -> i32 {
     await sleep(3);
@@ -574,7 +561,7 @@ export async function fetch(x: i32) -> i32 {
 "#;
     let src = r#"
 import { create_logger, logger_log } from "ink";
-import { launch_future } from "futures";
+import { launch_future } from "builtin";
 import { fetch } from "kit";
 
 async function go(log: opaque) -> nil {
@@ -587,18 +574,18 @@ offer function main() -> nil {
     launch_future(go(log));
 }
 "#;
-    // setup's shape plus the kit pkg: futures, the kit (its own
-    // manifest declaring the futures dep), ink's rows, app
-    let mut pkgs: Vec<Pkg> = futures_pkgs();
+    // setup's shape plus the kit pkg: the kit (its own manifest
+    // declares no package deps — the async surface is builtin's),
+    // ink's rows, app
+    let mut pkgs: Vec<Pkg> = ink_pkgs();
     pkgs.push(
         rut_driver::Pkg::builder("kit", KIT)
-            .manifest(rut_driver::Manifest::lib("kit", &["futures"]))
+            .manifest(rut_driver::Manifest::lib("kit", &[]))
             .build(),
     );
-    pkgs.extend(ink_pkgs());
     pkgs.push(
         rut_driver::Pkg::builder("app", src)
-            .manifest(rut_driver::Manifest::lib("app", &["futures", "ink", "kit"]))
+            .manifest(rut_driver::Manifest::lib("app", &["ink", "kit"]))
             .build(),
     );
     let expected = program_of(&pkgs).expected_host_fns();
@@ -674,7 +661,7 @@ offer function main() -> nil {
 fn staging_temp_survives_the_park() {
     let src = r#"
 import { create_logger, logger_log } from "ink";
-import { launch_future, sleep } from "futures";
+import { launch_future, sleep } from "builtin";
 
 async function one() -> i32 {
     await sleep(10);
@@ -706,7 +693,7 @@ offer function main() -> nil {
 fn staged_arguments_survive_the_park() {
     let src = r#"
 import { create_logger, logger_log } from "ink";
-import { launch_future, sleep } from "futures";
+import { launch_future, sleep } from "builtin";
 
 async function one() -> i32 {
     await sleep(10);
@@ -738,7 +725,7 @@ offer function main() -> nil {
 fn for_of_runs_every_iteration_across_the_park() {
     let src = r#"
 import { create_logger, logger_log } from "ink";
-import { launch_future, sleep } from "futures";
+import { launch_future, sleep } from "builtin";
 
 async function walk(log: opaque) -> nil {
     for (let x of [10, 20, 30]) {
@@ -776,7 +763,7 @@ offer function main() -> nil {
 fn for_of_variable_keeps_its_value_after_the_park() {
     let src = r#"
 import { create_logger, logger_log } from "ink";
-import { launch_future, sleep } from "futures";
+import { launch_future, sleep } from "builtin";
 
 async function walk(log: opaque) -> nil {
     let sum = 0;
@@ -802,7 +789,7 @@ offer function main() -> nil {
 fn nested_awaits_stage_the_outer_registers() {
     let src = r#"
 import { create_logger, logger_log } from "ink";
-import { launch_future, sleep } from "futures";
+import { launch_future, sleep } from "builtin";
 
 async function one() -> i32 {
     await sleep(10);
@@ -836,9 +823,8 @@ offer function main() -> nil {
 fn a_cancelled_task_releases_its_temporaries() {
     let src = format!(
         r#"{DROPLOG}
-import {{ DisposalContext }} from "builtin";
+import {{ DisposalContext, launch_future, sleep, LaunchedFutureHandle }} from "builtin";
 import {{ create_logger, logger_log }} from "ink";
-import {{ launch_future, sleep, LaunchedFutureHandle }} from "futures";
 
 function take(log: opaque, d: DropTag, v: nil) -> nil {{
     logger_log(log, 2, "take");
@@ -894,7 +880,7 @@ offer function main() -> nil {{
 fn an_async_body_is_an_ordinary_function() {
     let src = r#"
 import { create_logger, logger_log } from "ink";
-import { launch_future, sleep } from "futures";
+import { launch_future, sleep } from "builtin";
 
 async function job(log: opaque) -> nil {
     logger_log(log, 2, "job");
@@ -977,40 +963,30 @@ offer function main() -> nil {
     );
 }
 
-/// The one-launcher law: a package whose manifest declares no
-/// `launcher` capability cannot import `launcher` — the gate's
-/// message at the import line, nothing else.
+/// The final launcher law: the seven raw launcher rows are
+/// `builtin`'s package-private implementation rows — `builtin` does
+/// not export a `launcher` namespace, so importing it is the plain
+/// missing-export miss.
 #[test]
-fn a_launch_is_spelled_by_futures_alone() {
+fn raw_launcher_rows_are_not_exported_by_builtin() {
     let src = r#"
 import { launcher } from "builtin";
-import { sleep } from "futures";
-
-offer function main() -> nil {
-    let f = sleep(1);
-    launcher::launch(f);
-}
+offer function main() -> nil { }
 "#;
-    let mut pkgs: Vec<Pkg> = futures_pkgs();
-    pkgs.extend(ink_pkgs());
-    // the root declares `builtin` but spells NO launcher capability
-    pkgs.push(
-        rut_driver::Pkg::builder("app", src)
-            .manifest(rut_driver::Manifest::lib("app", &["futures", "ink"]))
-            .build(),
-    );
     let compiled = rut_driver::Session::builder()
-        .bundle(program_of(&pkgs))
+        .bundle(
+            rut_driver::BundleBuilder::module("app", src)
+                .manifest(rut_driver::Manifest::lib("app", &[]))
+                .build(),
+        )
         .build()
         .compile()
         .unwrap();
     let msgs: Vec<String> = compiled.graph.diags.iter().map(|d| d.msg.clone()).collect();
     assert_eq!(
         msgs,
-        vec![
-            "`builtin`'s `launcher` is gated — declare `builtin: { launcher: true }` in rut.jsonc"
-        ],
-        "the gate's message at the import line, nothing else: {msgs:?}"
+        vec!["`launcher` is not exported by `builtin`"],
+        "the one diagnostic is the prelude's missing-export miss: {msgs:?}"
     );
 }
 
@@ -1018,9 +994,8 @@ offer function main() -> nil {
 #[test]
 fn awaiting_a_launched_future_joins_it() {
     let src = r#"
-import { Future } from "builtin";
+import { Future, launch_future, sleep } from "builtin";
 import { create_logger, logger_log } from "ink";
-import { launch_future, sleep } from "futures";
 
 async function echoed(f: Future<str>, log: opaque) -> str {
     let h = launch_future(f);
@@ -1049,9 +1024,8 @@ offer function main() -> nil {
 #[test]
 fn launching_a_driven_future_traps() {
     let src = r#"
-import { Future } from "builtin";
+import { Future, launch_future, sleep, LaunchedFutureHandle } from "builtin";
 import { create_logger, logger_log } from "ink";
-import { launch_future, sleep, LaunchedFutureHandle } from "futures";
 
 async function tick() -> nil {
     await sleep(10);
@@ -1081,7 +1055,7 @@ offer function main() -> nil {
 fn sleep_zero_parks_one_tick() {
     let src = r#"
 import { create_logger, logger_log } from "ink";
-import { launch_future, sleep } from "futures";
+import { launch_future, sleep } from "builtin";
 
 async function tick(log: opaque) -> nil {
     await sleep(0);
@@ -1105,7 +1079,7 @@ offer function main() -> nil {
 #[test]
 fn an_async_method_runs_directly_through_an_interface_and_across_a_package() {
     const KIT: &str = r#"
-import { sleep } from "futures";
+import { sleep } from "builtin";
 
 export struct Clock { n: u32;
     public function new(n: u32) -> Self { return Self { n: n }; }
@@ -1118,7 +1092,7 @@ export struct Clock { n: u32;
 "#;
     let src = r#"
 import { create_logger, logger_log } from "ink";
-import { launch_future, sleep } from "futures";
+import { launch_future, sleep } from "builtin";
 import { Clock } from "kit";
 
 interface Ticker {
@@ -1147,16 +1121,15 @@ offer function main() -> nil {
     launch_future(go(log));
 }
 "#;
-    let mut pkgs: Vec<Pkg> = futures_pkgs();
+    let mut pkgs: Vec<Pkg> = ink_pkgs();
     pkgs.push(
         rut_driver::Pkg::builder("kit", KIT)
-            .manifest(rut_driver::Manifest::lib("kit", &["futures"]))
+            .manifest(rut_driver::Manifest::lib("kit", &[]))
             .build(),
     );
-    pkgs.extend(ink_pkgs());
     pkgs.push(
         rut_driver::Pkg::builder("app", src)
-            .manifest(rut_driver::Manifest::lib("app", &["futures", "ink", "kit"]))
+            .manifest(rut_driver::Manifest::lib("app", &["ink", "kit"]))
             .build(),
     );
     let expected = program_of(&pkgs).expected_host_fns();

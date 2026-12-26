@@ -466,6 +466,7 @@ fn bind_generic_fns(
                 Site::Module(site),
                 g.name.clone(),
                 owner,
+                g.decl_module.to_vec(),
                 g.params.clone(),
                 g.args.clone(),
                 g.ret,
@@ -486,6 +487,7 @@ fn bind_generic_fns(
                     rut_ir::program::ExportedGenericFn {
                         name: rut_ir::Name::new(id, scope.any_text(types, id)),
                         module: g.module.clone(),
+                        decl_module: g.decl_module.clone(),
                         params: g.params.clone(),
                         args: g.args.clone(),
                         ret: g.ret,
@@ -595,12 +597,17 @@ fn bind_exported_types(
         // crosses IMPLICITLY through another row's signature
         // (`launch_future`'s `LaunchedFutureHandle<T>` ret, the race's
         // `Either2<T, U>`), and the substituted instantiation needs the
-        // owner anchor. The prelude's own generics stay off this map —
-        // the engine's `Future` composes through its kind and `Weak`
-        // keeps the gated-name law (a user struct named `Weak` binds
-        // its own). The per-SITE records below stay the name binding's
-        // own.
-        if t.is_generic && dep.input.kind != DepKind::Prelude {
+        // owner anchor. The prelude's INTRINSIC generics stay off this
+        // map — the engine's `Future` composes through its kind and
+        // `Weak` keeps the gated-name law (a user struct named `Weak`
+        // binds its own); the prelude's plain records (`Either2`,
+        // `LaunchedFutureHandle`, `Completer`) are ordinary linked
+        // generics and cross the same way. The per-SITE records below
+        // stay the name binding's own.
+        if t.is_generic
+            && (dep.input.kind != DepKind::Prelude
+                || t.linkage != rut_ir::program::Linkage::Intrinsic)
+        {
             let owner = carried_owner(t.owner.as_deref(), origin);
             scope.record_foreign_generic(id, owner, t.params.clone(), ty_id);
         }
@@ -959,6 +966,7 @@ fn ns_tree(
             // the owner anchor is the DECLARING package: a re-export
             // row carries its owner, an ordinary row is the exporter's
             owner: carried_owner(g.owner.as_deref(), origin),
+            decl_module: g.decl_module.to_vec(),
             params: g.params.clone(),
             args: g.args.clone(),
             ret: g.ret,
@@ -1056,6 +1064,7 @@ fn ns_tree(
         let row = ForeignGenericFn {
             name: g.name.clone(),
             owner: carried_owner(g.owner.as_deref(), origin),
+            decl_module: g.decl_module.to_vec(),
             params: g.params.clone(),
             args: g.args.clone(),
             ret: g.ret,
@@ -1223,6 +1232,7 @@ fn lay_tree_generic_fns(scope: &mut PkgScope, site: Site, tree: &DepMod) {
             site,
             gf.name.clone(),
             gf.owner.clone(),
+            gf.decl_module.clone(),
             gf.params.clone(),
             gf.args.clone(),
             gf.ret,

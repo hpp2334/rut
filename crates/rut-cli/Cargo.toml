@@ -48,9 +48,6 @@ rut-ast = { path = "../rut-ast" }
 # waker.
 
 [dev-dependencies]
-# the futures package's zip for the tests that mount its library (the
-# package declares no host rows — the binary links no futures bodies)
-rut-futures = { path = "../../pkgs/futures/host" }
 # a test's scratch directory — it dies with the test
 rut-testkit = { workspace = true }
 # the source-zip lanes' bytes — the package crates' own zips (the

@@ -6,7 +6,7 @@ The packages split in two:
   embedded in the toolchain, mounted into every package compile, and
   mirrored to the store (`$RUT_HOME/builtin/`). Its source IS its
   surface: the boot primitives, the three intrinsic structs, the
-  engine's `Future<T>`, the
+  engine's `Future<T>` and its typed async surface, the
   intrinsic functions, `NAN`, and the math constants. The compiler is their
   implementer; there is no second signature table and no second host
   package. A user manifest may not name or depend on `builtin` — the
@@ -38,7 +38,6 @@ The packages split in two:
   | package | crate | the door | bodies |
   |---|---|---|---|
   | `ink` | `rut-ink` | `rut_ink::pkg(sink)` | ink's two rows, routed to your sink |
-  | `futures` | `rut-futures` | `rut_futures::pkg()` | the launcher rows |
   | `http` | `rut-http` | `rut_http::pkg()` / `pkg_over(backend)` / `pkg_with(f)` / `pkg_fetch()` | the `net/` + `stream/` rows over the transport you pick |
   | `flow`, `json`, `sse` | `rut-flow`, `rut-json`, `rut-sse` | `pkg()` | none — pure rut, the zip is the whole door |
 
@@ -65,7 +64,7 @@ production user packages.
 
 | package | kind | carries |
 |---|---|---|
-| `builtin` | engine surface (rut source) | the primitives, the three intrinsic structs (`DisposalContext`, `StackTrace`, `Weak<T>`) beside the engine's `Future<T>`, the intrinsic functions, and the constants (`NAN` + the `math` family); auto-mounted into every package compile |
+| `builtin` | engine surface (rut source) | the primitives, the three intrinsic structs (`DisposalContext`, `StackTrace`, `Weak<T>`) beside the engine's `Future<T>` and its typed async surface (`LaunchedFutureHandle`, `launch_future`, `sleep`, `Either2`, `select2`, `select_all`, `Completer`, `completer`), the intrinsic functions, and the constants (`NAN` + the `math` family); auto-mounted into every package compile |
 
 The **name prelude is exactly the primitive items**: `intrinsic
 primitive str`, `intrinsic primitive bytes`, `intrinsic primitive
@@ -79,10 +78,13 @@ import-gated spellings: `panic`, the codec family
 (`encode_utf8`/`decode_utf8`/`decode_utf8_lossy`), `StackTrace` (whose
 `StackTrace::capture()` is the capture entry), and the constant `NAN`,
 plus every opt-in struct — the stack snapshot `StackTrace`, the
-disposal context `DisposalContext`, the weak reference `Weak<T>`, and
-the engine's `Future<T>`. The engine mints futures itself — only
-source that spells the name needs the import (a launcher's
-`f: Future<T>`).
+disposal context `DisposalContext`, the weak reference `Weak<T>`, the
+engine's `Future<T>`, and the typed async surface laid beside it
+(`LaunchedFutureHandle`, `launch_future`, `sleep`, `Either2`,
+`select2`, `select_all`, `Completer`, `completer`). The engine mints
+futures itself — only source that spells `Future` needs the import;
+the typed async names ride `builtin`'s root exports with no package
+offer and no `deps` row.
 The `[disposal]` marker needs
 NO import — the marker word is the designation, not a name. The
 ambient/gated split is documented in
@@ -168,7 +170,7 @@ interface machinery behind them:
 | contract | spelling | notes |
 |---|---|---|
 | `[disposal]` | `function <free>(self, cx: DisposalContext)` in the type's body | the cell-death contract: the engine calls it at refcount zero ([the Rc heap](rc-heap.md)); `DisposalContext` is **import-gated** — `import { DisposalContext } from "builtin"`. The one marker — every other bracket word refuses: "`[fragile]` is not a designated surface — the only marker is `[disposal]`" |
-| `Future<T>` | the engine's own type kind — one cell: a body and its arguments while cold, its settled answer, its listener list | every async producer's answer ([async and await](async.md)); **import-gated** — `import { Future } from "builtin"` (a launcher's `f: Future<T>`). No source field, no source constructor — the engine mints the cell |
+| `Future<T>` | the engine's own type kind — one cell: a body and its arguments while cold, its settled answer, its listener list | every async producer's answer ([async and await](async.md)); **import-gated** — `import { Future } from "builtin"`. The typed async names (`launch_future`, `sleep`, `select2`, `select_all`, `completer`, `Completer`, `Either2`, `LaunchedFutureHandle`) ride the same `builtin` exports. No source field, no source constructor — the engine mints the cell |
 
 The ENGINE runs without any of them — async tasks and the fused
 `for..of` loops never consult user scope: a module that
@@ -209,9 +211,19 @@ own module tree, and the embedding Rust binds their bodies
 | `ink` | the logger — the `create_logger`/`logger_log` host rows beside the `Logger` struct |
 | `flow` | the push pipeline (`Flow<E>`, the wrappers — no container dep) |
 | `json` | `encode_json` / `decode_json` / `decode_json_bytes` + the serde interfaces and the wrapper families (the keyed table is the `map` primitive) |
-| `futures` | the typed surface over `builtin`'s capability-gated launcher intrinsics — `launch_future` / `sleep` (no host rows; the same page's async chapter spells the gate) |
 | `http` | the HTTP lanes — the host rows in the pkg's own `net/` + `stream/` mods, the `HttpClient` face over them |
 | `sse` | the WHATWG `text/event-stream` surface — `EventSource` reconnects + `SseParser` |
+
+The async surface is not a package: `Future<T>` and the typed async
+names (`LaunchedFutureHandle`, `launch_future`, `sleep`, `Either2`,
+`select2`, `select_all`, `Completer`, `completer`) are `builtin`'s root
+exports — auto-mounted into every package compile with no package offer
+and no `deps` row ([async and await](async.md), [launched
+futures](launched-futures.md), [host futures](host-futures.md)). The
+seven raw launcher rows (`launch`, `abort`, `sleep`, `race2`,
+`race_all`, `completer`, `resolve`) are `builtin`'s package-private
+implementation rows: not exported, with no `builtin::launcher`
+namespace, no `builtin.launcher` capability, and no mount or offer step.
 
 Keyed collections are **not** a package: `map<K, V>` is a builtin boot
 primitive — the literal/index/compound/pair forms, the closed key set,
@@ -481,19 +493,8 @@ offer function main() {
 out=count: 1 2 3 joined=rutruns
 ```
 
-### `futures`, `http`, and `sse`
+### `http` and `sse`
 
-- `futures` is ordinary rut over `builtin`'s **capability-gated
-  launcher intrinsics** — the engine's own async vocabulary
-  (`launch`, `abort`, `sleep`, `race2`, `race_all`, `completer`,
-  `resolve`) behind the manifest gate `builtin: { launcher: true }`,
-  which `futures`' manifest alone declares (the one-launcher law). Its
-  surface is the typed face over them: `launch_future(f: Future<T>) ->
-  LaunchedFutureHandle<T>`, `LaunchedFutureHandle::abort() -> bool`,
-  `sleep(ms: u32) -> Future<nil>` — plus `select2` / `select_all` /
-  `completer`. The package carries no host rows of its own; a world
-  that does not offer it has no launcher
-  ([launched futures](launched-futures.md), [host futures](host-futures.md)).
 - `http` declares the transport rows (three async, five sync
   readbacks) in its own module tree — `net/` carries the send + the
   response readbacks, `stream/` the body lanes ([project
@@ -573,8 +574,8 @@ out=count: 1 2 3 joined=rutruns
     session ends. Bounded, but not free: cancel what you stop
     reading.
 - `sse` is pure rut over the bytes pair — no host rows of its own —
-  with two deps: `http` (the client, for `EventSource`'s reconnects)
-  and `futures` (`sleep`, for the delay). It owns the WHATWG
+  with one dep: `http` (the client, for `EventSource`'s reconnects); its
+  delay uses `sleep` from auto-mounted `builtin`. It owns the WHATWG
   `text/event-stream` processing model in one place: `\r\n` and lone
   `\r` are one terminator each (a trailing `\r` at a chunk boundary
   stays undecided until the next byte); one leading BOM stripped at
@@ -619,12 +620,12 @@ out=count: 1 2 3 joined=rutruns
   engine's own compiled exports, and the package name is reserved
   against user packages. Float math needs no offer at all: the members
   live on the float primitives and the engine executes them
-  ([the float math surface](#the-float-math-surface)). `futures` is an
-  ordinary package, pure rut over `builtin`'s capability-gated
-  launcher intrinsics: the embedder folds its crate's door
-  (`rut_futures::pkg()`) into the chain when the program's surface
-  names it — it binds no host rows of its own
-  ([embedding](embedding.md)).
+  ([the float math surface](#the-float-math-surface)). The typed async
+  surface (`Future<T>`, `launch_future`, `sleep`, `select2`,
+  `select_all`, `completer`, `Completer`, `Either2`,
+  `LaunchedFutureHandle`) rides the same auto-mounted `builtin` root
+  exports: no package offer, no crate door, no `deps` row
+  ([launched futures](launched-futures.md), [embedding](embedding.md)).
   The `rut` CLI installs the bodies of the packages it links; a
   program's sources come from its manifest's own rows
   ([the rut CLI](cli.md)).
@@ -633,11 +634,11 @@ out=count: 1 2 3 joined=rutruns
   door answers both halves: `.package(rut_ink::pkg(..))` mounts the
   source AND installs the bodies, exactly ink + `ink::pkg`. The
   halves stay separately reachable — a host that must not mount
-  sources installs `pkg.hosts` through `.host(..)` alone (`futures`
-  is pure rut — it binds no bodies).
+  sources installs `pkg.hosts` through `.host(..)` alone.
   `flow` and `json` are pure rut with no plain deps; `sse` is pure rut
-  over its `http` + `futures` deps; there is no special compilation
-  lane — every module compiles into the one program ([the compiler
+  over its `http` dep (its delay uses `builtin`'s `sleep`); there is no
+  special compilation lane — every module compiles into the one program
+  ([the compiler
   pipeline](compiler.md)).
 - Generic exports instantiate on their own: instantiation happens where
   the body lives, consumers request it, and `[i64]` is one type

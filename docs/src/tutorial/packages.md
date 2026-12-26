@@ -149,6 +149,16 @@ once the referent died) — the memory stories live in
 [the Rc heap and destructors](../reference/rc-heap.md) and
 [weak references](../reference/weak-refs.md).
 
+### Async: futures and the launcher
+
+`Future<T>` and the typed async surface — `LaunchedFutureHandle`,
+`launch_future`, `sleep`, `Either2`, `select2`, `select_all`,
+`Completer`, `completer` — are `builtin`'s root exports, auto-mounted
+into every package compile: `import { Future, launch_future, sleep } from "builtin"`
+needs no package offer and no `deps` row
+([async and await](../reference/async.md)). The raw launcher
+intrinsics are `builtin`'s own implementation detail, not a package.
+
 ### String accumulation
 
 builtin ships no string-builder struct. Inside one function, the local
@@ -468,6 +478,11 @@ is how *any* embedder package reaches rut code; see
 The async HTTP client lives with the concurrency chapter —
 builder construction, `send()` resolving at headers, body drains and
 byte streams — in [async: futures and await](async.md).
+
+`builtin` is auto-mounted with the async surface too: `Future<T>`,
+`launch_future`, `sleep`, `select2`, `select_all`, `completer`,
+`Completer`, `Either2`, and `LaunchedFutureHandle` import from
+`"builtin"` with no package offer.
 
 ## Put it together
 

@@ -1,7 +1,7 @@
 /**
  * Prepared cases. Each is self-contained — the host
  * provides the bundled `ink` package (the Logger) — the rest of the
- * slice (`flow`, `futures`, `json`) mounts
+ * slice (`flow`, `json`) mounts
  * too — the primitive `map` rides the builtin prelude, which is free of
  * rows — and its `info` lines stream back as output. Float math is
  * the engine's own: the float primitives' members (`x.sqrt()`) and
@@ -384,7 +384,7 @@ export const CASES: RutCase[] = [
     blurb: "the http lane over the browser's fetch: the drain (one await) and the chunk walk (the stream reader, chunked) over CORS-open jsDelivr — status 0 is the offline branch (the degrade is the demo)",
     source: [
       "import { HttpClient } from \"http\";",
-      "import { launch_future } from \"futures\";",
+      "import { launch_future } from \"builtin\";",
       "import { Logger } from \"ink\";",
       "",
       "// both lanes over CORS-open jsDelivr: the std zips themselves",

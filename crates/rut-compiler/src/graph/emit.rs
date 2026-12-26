@@ -31,6 +31,9 @@ use super::walk::label_diags;
 pub(crate) struct Instantiation {
     pub(crate) owner: Spec,
     pub(crate) decl: IdentId,
+    /// the declaration's module path in the owner package (empty for
+    /// method/type rows, which resolve by their own id tables)
+    pub(crate) module: Vec<Box<str>>,
     pub(crate) args: Vec<TypeId>,
     pub(crate) methods: Vec<IdentId>,
     pub(crate) is_fn: bool,
@@ -196,11 +199,11 @@ impl<'a> Emitter<'a> {
             .insert((owner.to_string(), inst.decl), decl_label.clone());
         let result = (|| -> TcResult<u32> {
             // the ask resolves in the OWNER's scope to its declaration:
-            // a free fn through `fn_decl`, a method through `find_data`
-            // and its methods — the key names the declaration (L7)
+            // a free fn through its module-qualified path, a method through
+            // `find_data` and its methods — the key names the declaration (L7)
             let scope = &node.scope;
             let primary_decl: crate::filed::InPkg<AnyHandle> = if inst.is_fn {
-                let Some(fnode) = scope.fn_decl(inst.decl) else {
+                let Some((_, fnode)) = scope.fn_decl_at_path(inst.decl, &inst.module) else {
                     self.diags.push(Diag::new(
                         Span::new(0, 0),
                         format!(
@@ -310,7 +313,7 @@ impl<'a> Emitter<'a> {
         }
         let mut roots: Vec<Inst> = Vec::new();
         if inst.is_fn {
-            let Some(fnode) = scope.fn_decl(inst.decl) else {
+            let Some((_, fnode)) = scope.fn_decl_at_path(inst.decl, &inst.module) else {
                 self.diags.push(Diag::new(
                     Span::new(0, 0),
                     format!(

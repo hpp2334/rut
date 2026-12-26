@@ -208,9 +208,9 @@ pub(crate) const WELL_KNOWN: &[&str] = &[
     "?f32",  // OPT_F32
     "?f64",  // OPT_F64
     "?bool", // OPT_BOOL
-    // the launcher's surface names (the parked-stack law): the seven
-    // capability-gated intrinsic rows `builtin::launcher` declares and
-    // `futures` lowers through — the engine's own async vocabulary
+    // the launcher's surface names (the parked-stack law): `builtin`'s
+    // seven package-private launcher rows the typed async surface
+    // lowers through — the engine's own async vocabulary
     // (`launch`, `abort`, `sleep`, `race2`, `race_all`, `completer`,
     // `resolve`; `abort` and `sleep` ride the rows above). Appended at
     // the END (interner ids are wire vocabulary — append-only, never
@@ -391,8 +391,8 @@ pub(crate) const OPT_I64: IdentId = IdentId(133);
 pub(crate) const OPT_F32: IdentId = IdentId(134);
 pub(crate) const OPT_F64: IdentId = IdentId(135);
 pub(crate) const OPT_BOOL: IdentId = IdentId(136);
-// the launcher's surface names (the seven capability-gated intrinsic
-// rows `builtin::launcher` declares); appended: ids are wire vocabulary
+// the launcher's surface names (`builtin`'s seven package-private launcher
+// rows); appended: ids are wire vocabulary
 pub const LAUNCH: IdentId = IdentId(137);
 pub const RACE2: IdentId = IdentId(138);
 pub const RACE_ALL: IdentId = IdentId(139);

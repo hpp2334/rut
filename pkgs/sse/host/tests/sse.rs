@@ -30,7 +30,7 @@ fn install_hosts(hosts: &mut HostRegistry, ctx: &HostPkgContext, package: rut_dr
 const SRC: &str = r#"
 import { HttpClient } from "http";
 import { EventSource, SseEvent } from "sse";
-import { launch_future } from "futures";
+import { launch_future } from "builtin";
 import { create_logger, logger_log } from "ink";
 
 async function events(log: opaque, url: str) -> nil {
@@ -118,10 +118,7 @@ offer function boot_facts(url: str) -> nil {
 fn boot(
     fixture: impl Fn(&str, &str, &str, &[u8]) -> Result<FixtureReply, String> + 'static,
 ) -> (Vm, Rc<RefCell<Vec<String>>>, HttpFixture) {
-    let mut world = rut_driver::Bundle::parse(rut_futures::ZIP)
-        .expect("the async pair walks")
-        .pkgs()
-        .to_vec();
+    let mut world = Vec::new();
     for zip in [rut_ink::ZIP, rut_http::ZIP, rut_sse::ZIP] {
         world.extend(
             rut_driver::Bundle::parse(zip)
@@ -131,10 +128,8 @@ fn boot(
                 .cloned(),
         );
     }
-    let mut bb = rut_driver::BundleBuilder::module("app", SRC).manifest(rut_driver::Manifest::lib(
-        "app",
-        &["http", "futures", "ink", "sse"],
-    ));
+    let mut bb = rut_driver::BundleBuilder::module("app", SRC)
+        .manifest(rut_driver::Manifest::lib("app", &["http", "ink", "sse"]));
     for p in world {
         bb = bb.pkg(p);
     }

@@ -6,6 +6,7 @@ use crate::pkg::state::TcResult;
 impl<'a, 'b, 'r> FnCompiler<'a, 'b, 'r> {
     pub(crate) fn compile_free_fn_call(
         &mut self,
+        module: crate::module_tree::ModuleId,
         name: rut_ast::Name,
         generics: Vec<TyRef>,
         args: Vec<ExprRef>,
@@ -13,13 +14,23 @@ impl<'a, 'b, 'r> FnCompiler<'a, 'b, 'r> {
         sp: ModuleFileSpan,
     ) -> TcResult<TypeId> {
         let nid = name.ident;
-        let Some(fnode) = self.pkg_scope.fn_decl(nid) else {
+        let Some(fnode) = self.pkg_scope.fn_in(module, nid) else {
             self.build
                 .err(sp, format!("unknown function `{}`", self.spelling(name)));
             return Err(());
         };
         let fd = fnode.get(self.pkg_scope.files()).clone();
         let callee_is_async = fd.is_async();
+        if fd.linkage() == rut_ast::Linkage::Intrinsic {
+            if let Some(r) = self.lower_intrinsic_free(fd.name.ident, &generics, &args, sp) {
+                return r;
+            }
+            self.build.err(
+                sp,
+                format!("`{}` has no intrinsic lowering", self.spelling(name)),
+            );
+            return Err(());
+        }
         // THE ONE CALL LANE (the compile law): a local `host function` row
         // lowers exactly like an imported one — the row's wire signature,
         // the bodyless thunk inst, one call shape. A local host row

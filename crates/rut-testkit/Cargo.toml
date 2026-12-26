@@ -14,7 +14,6 @@ rut-driver = { path = "../rut-driver" }
 # the package crates: every `pkgs/<name>/host`, the package's one
 # door (a dev-cycle through their build scripts is legal Cargo)
 rut-flow = { path = "../../pkgs/flow/host" }
-rut-futures = { path = "../../pkgs/futures/host" }
 rut-http = { path = "../../pkgs/http/host" }
 rut-ink = { path = "../../pkgs/ink/host" }
 rut-json = { path = "../../pkgs/json/host" }

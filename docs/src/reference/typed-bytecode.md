@@ -207,8 +207,9 @@ four ops and seven natives:
 - `HostFuture { dst, cell, poll, take, cancel }` — mint a **running**
   future over a host async fn's state cell and its three rows.
 
-The seven natives ride `Op::CallNat` as `builtin`'s capability-gated
-`launcher` rows: `launch`, `abort`, `sleep`, `race2`, `race_all`,
+The seven natives ride `Op::CallNat` as `builtin`'s package-private
+launcher rows:
+`launch`, `abort`, `sleep`, `race2`, `race_all`,
 `completer`, `resolve`. The driving loop that wakes the parked stacks
 is [VM core](vm-core.md)'s task scheduler; the surface semantics
 are [Async and await](async.md).

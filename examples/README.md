@@ -50,11 +50,11 @@ recompile with the running toolchain instead of
 loading a stale IR artifact.
 The CDN delivers the packages as source trees — the
 host-row carrier (`ink`), the concrete-class lib (`http` — 06 rides
-it), and the generic owners (`flow`, `json`, `futures`):
+it), and the generic owners (`flow`, `json`):
 the examples' `JsonArr<Todo>` and
 map shapes monomorphize when their source compiles. And
 every packed source zip is CLOSED: a packed `sse` carries its `http`
-and `futures` source trees under `deps/`, so its event-stream surface
+source tree under `deps/`, so its event-stream surface
 resolves wherever it travels ([dependency kinds](../docs/src/reference/dependency-kinds.md),
 [the source zip](../docs/src/reference/source-zip.md)).
 
@@ -74,22 +74,20 @@ The motivating case is json's builtin declaration: json is the
 reflection API's user, so its own manifest names the capability and
 nothing else (a consumer inherits nothing — being reflected BY json is
 not USING reflect). A dependency-carrying sibling is `sse`, whose
-plain `deps` rows name its `http` and `futures`:
+plain `deps` row names its `http`:
 
 ```jsonc
 // pkgs/sse/rut/rut.jsonc
 {
   "name": "sse",
   "deps": {
-    "http": { "path": "../../http/rut" },
-    "futures": { "path": "../../futures/rut" }
+    "http": { "path": "../../http/rut" }
   }
 }
 ```
 
-(a packed source zip is CLOSED — its `deps/` carries the `http` and
-`futures` source trees, so the event-stream surface resolves wherever
-`sse` travels.)
+(a packed source zip is CLOSED — its `deps/` carries the `http` source
+tree, so the event-stream surface resolves wherever `sse` travels.)
 
 Decisions this batch landed, visible in the examples:
 
@@ -391,7 +389,7 @@ The run recipes:
 - **A module dir**: `[deps] http = { path = ".../pkgs/http/rut" }` —
   `rut run <dir>`; http's manifest has no plain deps. The fetch sites
   `await`, so the program's offer function runs under the launcher
-  (`import { launch_future } from "futures"; launch_future`).
+  (`import { launch_future } from "builtin"; launch_future`).
 - **The worked example**: [`06-github-viewer-cli/`](06-github-viewer-cli/)
   — `rgh` consumes the pkg from an embedder (`http::pkg()`, the
   reqwest lane) plus example-local CLI-I/O rows, its brain an async
@@ -402,7 +400,7 @@ The run recipes:
 
 ```rut
 import { HttpClient } from "http";
-import { launch_future } from "futures";
+import { launch_future } from "builtin";
 import { Logger } from "ink";
 
 async function fetch(log: Logger, url: str) -> nil {

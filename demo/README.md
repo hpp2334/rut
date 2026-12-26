@@ -210,14 +210,14 @@ zoom regardless; Android forgoes it (honest trade, not a silent one).
   free-form edit — executes for real, and the Output pane shows exactly
   what it produced; there is nothing to match against.
 - **The wasm host mounts a slice, not every package**: ink, flow,
-  futures, json, http — the host rows live inside their own
-  pkgs (the logger, the launchers, the net/stream lanes) —
+  json, http — the host rows live inside their own
+  pkgs (the logger, the net/stream lanes) —
   the core prelude
   rides free of rows, and keyed collections are the VM's primitive
-  `map<K, V>` (no package). `await`
-  runs against the mounted `futures` rows; bare `select` is an
+  `map<K, V>` (no package). `await` and the async launchers ride the
+  engine's auto-mounted `builtin` surface; bare `select` is an
   ordinary identifier — the racers are
-  `futures`' `select2`/`select_all`.
+  `builtin`'s `select2`/`select_all`.
 - **dist/ ships production React** (the build lane's mode split —
   `npm run dev` keeps react-refresh + dev React for iteration). The
   development-mode validators that used to burn ~27% of active CPU on

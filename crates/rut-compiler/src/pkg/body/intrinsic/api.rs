@@ -97,8 +97,8 @@ const ENTRIES: &[Entry] = &[
         shape: Shape::SlotDowncast,
     },
     // ---- the launcher family (the parked-stack law): the engine's
-    // own async vocabulary, capability-gated in `builtin::launcher` —
-    // each lowers to ONE `Op::CallNat`
+    // own async vocabulary, `builtin`'s private launcher rows — each
+    // lowers to ONE `Op::CallNat`
     Entry {
         owner: None,
         name: sym::LAUNCH,
@@ -419,7 +419,7 @@ impl<'a, 'b, 'r> FnCompiler<'a, 'b, 'r> {
     /// engine's own source calls its rows directly (e.g. `builtin`'s
     /// `reflect.rut` doors); the declaration's linkage is the lane key.
     fn local_intrinsic_sig(&mut self, name: IdentId) -> Option<(Vec<TypeId>, TypeId)> {
-        let fnode = self.pkg_scope.fn_decl(name)?;
+        let fnode = self.pkg_scope.intrinsic_fn_decl(name)?;
         let fd = fnode.get(self.pkg_scope.files()).clone();
         if fd.linkage() != rut_ast::Linkage::Intrinsic || !fd.generics.is_empty() {
             return None;

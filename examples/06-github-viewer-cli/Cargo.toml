@@ -15,7 +15,6 @@ rut-vm = { path = "../../crates/rut-vm" }
 # not build on wasm32; rgh is a native CLI and this example is the
 # feature's consumer)
 rut-http = { path = "../../pkgs/http/host", features = ["reqwest"] }
-rut-futures = { path = "../../pkgs/futures/host" }
 rut-json = { path = "../../pkgs/json/host" }
 
 [dev-dependencies]

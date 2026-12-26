@@ -57,10 +57,11 @@ Two consume paths:
 awaiter's task until the VM's clock reaches the deadline. `sleep(0)`
 still parks one tick — a real yield.
 
-Both `launch_future` and `sleep` come from the `futures` package:
+Both `launch_future` and `sleep` come from `builtin` (auto-mounted — no
+package offer and no `deps` row):
 
 ```rut
-import { launch_future, sleep } from "futures";
+import { launch_future, sleep } from "builtin";
 ```
 
 ## Who drives?
@@ -212,7 +213,7 @@ rut defines no surface for sharing between them.
 ## Put it together
 
 ```rut
-import { launch_future, sleep } from "futures";
+import { launch_future, sleep } from "builtin";
 import { Logger } from "ink";
 
 async function countdown(log: Logger, n: u32) {

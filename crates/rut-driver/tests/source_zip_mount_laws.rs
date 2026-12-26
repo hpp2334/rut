@@ -41,7 +41,6 @@ const PKG_ZIPS: &[(&str, &[u8])] = &[
     ("json", rut_json::ZIP),
     ("ink", rut_ink::ZIP),
     ("http", rut_http::ZIP),
-    ("futures", rut_futures::ZIP),
 ];
 
 /// One artifact's bytes + its url, keyed by the DEPS KEY a consumer
@@ -173,7 +172,7 @@ fn retired_manifest_keys_refuse_at_the_parse() {
 
 #[test]
 fn the_pin_set_loads_and_duplicates_first_mount_wins() {
-    // sse's url zip embeds its http + futures groups, and an http url
+    // sse's url zip embeds its http group, and an http url
     // row duplicates the embedded http group — first-mount-wins mounts
     // one body, and the per-archive ledger namespacing means neither
     // archive argues about a scope number. The consumer binds json's

@@ -244,15 +244,6 @@ pub(super) fn walk_builtin(value: &Value, m: &mut Manifest) -> Result<(), Manife
                 };
                 m.builtin.reflect = b;
             }
-            "launcher" => {
-                let Some(b) = v.as_bool() else {
-                    return Err(ManifestError::new(format!(
-                        "builtin.launcher: expected a boolean, found {}",
-                        raw(v)
-                    )));
-                };
-                m.builtin.launcher = b;
-            }
             other => {
                 return Err(ManifestError::new(format!(
                     "builtin: unknown key '{other}'"

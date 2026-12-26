@@ -32,10 +32,7 @@ fn pkg(name: &str, root: &str, children: &[(&str, &str)], deps: &[&str], reflect
     Pkg::builder(name, root)
         .children(rows)
         .manifest(Manifest {
-            builtin: Builtin {
-                reflect,
-                ..Default::default()
-            },
+            builtin: Builtin { reflect },
             ..Manifest::lib(name, deps)
         })
         .build()

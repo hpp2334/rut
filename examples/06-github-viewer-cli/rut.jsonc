@@ -11,7 +11,7 @@
   // http's own host rows bind via `rut_http::pkg()` (there are
   // no `*_host` groups in a source zip).
   //
-  // THE PATH ROWS: json and futures are GENERIC owners, and std ships
+  // THE PATH ROWS: json is a GENERIC owner, and std ships
   // every pkg as a source zip — a url row's source serves this app's
   // consumer-spelled shapes at this app's own compile too — so the
   // path rows are a CHOICE, not a wall: the tree checkout is this
@@ -33,9 +33,6 @@
     },
     "json": {
       "path": "../../pkgs/json/rut"
-    },
-    "futures": {
-      "path": "../../pkgs/futures/rut"
     },
     "http": { "url": "https://cdn.jsdelivr.net/gh/hpp2334/rut@std-v26/dist/std/http.zip" }
   }

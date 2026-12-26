@@ -18,15 +18,15 @@ fn entries_of(list: &[(&str, &str)]) -> Vec<(String, Vec<u8>)> {
 #[test]
 fn source_zip_mounts_the_real_sse_closure() {
     // the sse package crate's own zip — the source zip carries sse +
-    // its embedded http and futures groups (http's manifest declares
-    // its host rows, futures its launcher)
+    // its embedded http group (http's manifest declares its host rows;
+    // sse's sleep rides the auto-mounted `builtin`)
     let program = rut_driver::Bundle::parse(rut_sse::ZIP).expect("the real zip mounts");
     assert_eq!(program.root_spec().map(Spec::pkg), Some("sse"));
     let mut specs: Vec<&str> = program.pkgs().iter().map(|p| p.name()).collect();
     specs.sort_unstable();
     assert_eq!(
         specs,
-        vec!["futures", "http", "sse"],
+        vec!["http", "sse"],
         "the embedded groups mount under their ROW keys — the per-row          binding law (the identity stays in the directory layout, the          fp verification keeps the anti-tamper law)"
     );
     let root = &program.pkgs()[0];

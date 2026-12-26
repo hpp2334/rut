@@ -30,8 +30,8 @@ pub fn packages(http: Package) -> Vec<Package> {
     vec![http]
 }
 
-/// The declared world, as the package crates' own zips (json, http,
-/// futures) + the walked `rgh_host` — every one riding its real
+/// The declared world, as the package crates' own zips (json, http)
+/// plus the walked `rgh_host` — every one riding its real
 /// rut.jsonc manifest, so the declared closure covers the
 /// deps' own host rows. The binary's
 /// CHAIN still rides the manifest walk (the brain's source is the
@@ -40,7 +40,7 @@ pub fn packages(http: Package) -> Vec<Package> {
 /// table reads THIS, the same home the suite reads.
 pub fn decl_world() -> rut_driver::Bundle {
     let mut program = rut_driver::Bundle::builder();
-    for zip in [rut_json::ZIP, rut_http::ZIP, rut_futures::ZIP] {
+    for zip in [rut_json::ZIP, rut_http::ZIP] {
         let mounted = rut_driver::Bundle::parse(zip)
             .expect("a package crate's zip is the packer's own bytes");
         for p in mounted.pkgs() {

@@ -4,18 +4,15 @@
   // The grammar's one home, TWO public doors: SseParser (feed/next,
   // sync — the engine) and EventSource (the follow door — the spec's
   // reconnect semantics owned by the pkg; close() is the consumer's
-  // one knob). EventSource needs http (the client) and futures (the
-  // delay) — the deps ride the closure; the parser alone needs
-  // neither. The dep arrow is one-way (sse → http; http stays
+  // one knob). EventSource needs http (the client) and builtin's sleep
+  // (the delay) — http is the package's one dep; the parser alone
+  // needs no package. The dep arrow is one-way (sse → http; http stays
   // oblivious — the layer law holds).
   "name": "sse",
   "version": "0.2.0",
   "deps": {
     "http": {
       "path": "../../http/rut"
-    },
-    "futures": {
-      "path": "../../futures/rut"
     }
   }
 }

@@ -336,21 +336,15 @@ fn an_async_mod_row_binds_through_the_qualified_spelling() {
             .children(children)
             .build()
     };
-    let futures = rut_driver::Bundle::parse(rut_futures::ZIP)
-        .expect("a package crate's zip is the packer's own bytes");
-    let mut program = futures
-        .pkgs()
-        .iter()
-        .cloned()
-        .fold(rut_driver::Bundle::builder(), |b, p| b.pkg(p));
+    let mut program = rut_driver::Bundle::builder();
     program = program.pkg(host);
     program = program.pkg(
-        // the app DECLARES its uses (futures + the fixture surface)
+        // the app DECLARES its uses (the fixture surface)
         rut_driver::Pkg::builder(
             "app",
-            "import { launch_future } from \"futures\";\nimport { probe } from \"fixture\";\n\nasync function job() -> nil {\n    let n = await probe(\"k\");\n    let _ = n;\n}\n\noffer function main() -> nil {\n    launch_future(job());\n}\n",
+            "import { launch_future } from \"builtin\";\nimport { probe } from \"fixture\";\n\nasync function job() -> nil {\n    let n = await probe(\"k\");\n    let _ = n;\n}\n\noffer function main() -> nil {\n    launch_future(job());\n}\n",
         )
-        .manifest(rut_driver::Manifest::lib("app", &["fixture", "futures"]))
+        .manifest(rut_driver::Manifest::lib("app", &["fixture"]))
         .build(),
     );
     program = program.root("app");

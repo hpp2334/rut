@@ -41,10 +41,9 @@ fn fold_zip(
 /// The awaits deliver (the answer lane): send at headers, body as
 /// the drain, stream reads per chunk.
 const SRC: &str = r#"
-import { encode_utf8 } from "builtin";
+import { encode_utf8, launch_future } from "builtin";
 import { HttpClient, ClientQueryMethod } from "http";
 import { http_status, http_err, http_read_err } from "http";
-import { launch_future } from "futures";
 import { create_logger, logger_log } from "ink";
 
 async function probe(log: opaque, url: str) -> nil {
@@ -104,15 +103,11 @@ offer function boot_stream(url: str) -> nil {
 }
 "#;
 
-/// the probe world composed as a program: the async pair, the http
-/// tree pkgs, then `app` carrying `app_src` — the same mounts the
-/// folded chain made, in the same order
+/// the probe world composed as a program: the http tree pkgs, then
+/// `app` carrying `app_src` — the same mounts the folded chain made,
+/// in the same order
 fn http_world(app_src: &str) -> rut_driver::Bundle {
     let mut program = rut_driver::Bundle::builder();
-    let fut = rut_driver::Bundle::parse(rut_futures::ZIP).expect("the async pair walks");
-    for p in fut.pkgs() {
-        program = program.pkg(p.clone());
-    }
     for (zip, d) in [(rut_ink::ZIP, "ink"), (rut_http::ZIP, "http")] {
         program = fold_zip(program, zip, d);
     }
@@ -120,10 +115,7 @@ fn http_world(app_src: &str) -> rut_driver::Bundle {
         rut_driver::Pkg::builder("app", app_src)
             // the app declares the heads it names (the nameability
             // law — mounted-but-undeclared is D5)
-            .manifest(rut_driver::Manifest::lib(
-                "app",
-                &["http", "futures", "ink"],
-            ))
+            .manifest(rut_driver::Manifest::lib("app", &["http", "ink"]))
             .build(),
     );
     program.root("app").build()
@@ -304,9 +296,8 @@ fn a_mid_read_death_is_data_never_a_trap() {
 #[test]
 fn the_body_lane_answers_the_short_drain_after_a_mid_read_death() {
     let src = r#"
-import { encode_utf8 } from "builtin";
+import { encode_utf8, launch_future } from "builtin";
 import { HttpClient } from "http";
-import { launch_future } from "futures";
 import { create_logger, logger_log } from "ink";
 
 async function probe(log: opaque, url: str) -> nil {
@@ -380,9 +371,8 @@ offer function boot(url: str) -> nil {
 #[test]
 fn the_one_shot_law_degrades_second_takers() {
     let src = r#"
-import { encode_utf8 } from "builtin";
+import { encode_utf8, launch_future } from "builtin";
 import { HttpClient } from "http";
-import { launch_future } from "futures";
 import { create_logger, logger_log } from "ink";
 
 async function probe(log: opaque, url: str) -> nil {
@@ -501,9 +491,8 @@ offer function boot(url: str) -> nil {
 #[test]
 fn the_builder_walks_every_verb_and_header() {
     let src = r#"
-import { encode_utf8 } from "builtin";
+import { encode_utf8, launch_future } from "builtin";
 import { HttpClient, ClientQueryMethod } from "http";
-import { launch_future } from "futures";
 import { create_logger, logger_log } from "ink";
 
 async function probe(log: opaque) -> nil {
@@ -670,7 +659,7 @@ fn a_worker_thread_streams_through_the_reqwest_lane() {
     // reuse the standard boot with the REAL lane bolted on
     let stream_src = r#"
 import { HttpClient } from "http";
-import { launch_future } from "futures";
+import { launch_future } from "builtin";
 import { create_logger, logger_log } from "ink";
 
 async function streamed(log: opaque, url: str) -> nil {
@@ -801,10 +790,9 @@ fn a_cancelled_stream_read_aborts_the_wire() {
     });
     let url = format!("http://{addr}/abort");
     let src = r#"
-import { encode_utf8 } from "builtin";
+import { encode_utf8, launch_future, sleep, LaunchedFutureHandle } from "builtin";
 import { http_send, http_read_err, http_resp_stream } from "http";
 import { http_stream_next } from "http";
-import { launch_future, sleep, LaunchedFutureHandle } from "futures";
 import { create_logger, logger_log } from "ink";
 
 async function probe(log: opaque, url: str) -> nil {

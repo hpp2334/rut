@@ -104,11 +104,11 @@ rut new hello            # scaffold a hello-world module directory
 ```
 
 Scaffolds a hello-world module directory in **three files**: the
-manifest with the six repo packages as **unpinned** url deps, the
+manifest with the five repo packages as **unpinned** url deps, the
 matching `rut.lock` (the packages' pins), and the root module
 `src/index.rut` — the same bytes as
 [your first rut program](../quick-start/first-program.md).
-`rut install hello` fills the global dep store once (six source zips),
+`rut install hello` fills the global dep store once (five source zips),
 then `rut run hello` prints `hello, rut!`.
 
 Behavior:
@@ -118,8 +118,8 @@ Behavior:
 | package name | derived from the target's basename — bare `[a-zA-Z0-9_]+`, non-empty (the manifest's law). An illegal name is refused, never sanitized (exit 2) |
 | clobber refusal | a target already holding a `rut.jsonc`, a `src/index.rut`, or a `rut.lock` is refused (exit 2, naming the file) — other pre-existing files are fine |
 | parents | created as needed — `rut new a/b/hello` works |
-| files written | `rut.jsonc` — the derived name plus the six repo packages as unpinned url deps (source zips; the committed pins are rollout inputs — the live registry cutover regenerates them); `rut.lock` — the packages' pins in lock format version 2, rendered through the lock grammar ([`install`](#install) is its re-writer); `src/index.rut` — the ink hello |
-| first run | **refuses**: `rut run`/`rut pack` never download — `rut install <dir>` fetches the six packages (6 source zips) into the global dep store (with progress; `--locked` re-warms the same set without writing the lock); then every run reads the store only |
+| files written | `rut.jsonc` — the derived name plus the five repo packages as unpinned url deps (source zips; the committed pins are rollout inputs — the live registry cutover regenerates them); `rut.lock` — the packages' pins in lock format version 2, rendered through the lock grammar ([`install`](#install) is its re-writer); `src/index.rut` — the ink hello |
+| first run | **refuses**: `rut run`/`rut pack` never download — `rut install <dir>` fetches the five packages (5 source zips) into the global dep store (with progress; `--locked` re-warms the same set without writing the lock); then every run reads the store only |
 
 The three created files, for `rut new hello` — all verbatim:
 
@@ -129,7 +129,7 @@ The three created files, for `rut new hello` — all verbatim:
   // dir — the manifest carries the deps, and `src/index.rut` is the root
   // module the loader mounts.
   //
-  // THE PACKAGES: the six repo packages as source-zip url rows
+  // THE PACKAGES: the five repo packages as source-zip url rows
   // — source compiles with YOUR toolchain, so the zip never goes stale:
   // there is no compiled artifact to fall out of date.
   // The pins live in `rut.lock` beside this file (machine-generated:
@@ -143,7 +143,6 @@ The three created files, for `rut new hello` — all verbatim:
     "ink": { "url": "https://cdn.jsdelivr.net/gh/hpp2334/rut@std-v26/dist/std/ink.zip" },
     "flow": { "url": "https://cdn.jsdelivr.net/gh/hpp2334/rut@std-v26/dist/std/flow.zip" },
     "json": { "url": "https://cdn.jsdelivr.net/gh/hpp2334/rut@std-v26/dist/std/json.zip" },
-    "futures": { "url": "https://cdn.jsdelivr.net/gh/hpp2334/rut@std-v26/dist/std/futures.zip" },
     "http": { "url": "https://cdn.jsdelivr.net/gh/hpp2334/rut@std-v26/dist/std/http.zip" },
     "sse": { "url": "https://cdn.jsdelivr.net/gh/hpp2334/rut@std-v26/dist/std/sse.zip" }
   }
@@ -157,7 +156,6 @@ The three created files, for `rut new hello` — all verbatim:
   "format_version": 2,
   "deps": [
     { "pkg": "flow",     "url": "https://cdn.jsdelivr.net/gh/hpp2334/rut@std-v26/dist/std/flow.zip",     "sha256": "7fd2d47421e17df567606ca816b9352495fed28571277d359771c84416aba587" },
-    { "pkg": "futures",  "url": "https://cdn.jsdelivr.net/gh/hpp2334/rut@std-v26/dist/std/futures.zip",  "sha256": "fcaebf6ac411ff70810db41da2c84f9bd148092299f2f88312e1a8d15479739d" },
     { "pkg": "http",     "url": "https://cdn.jsdelivr.net/gh/hpp2334/rut@std-v26/dist/std/http.zip",     "sha256": "75684cdeba176cd9a3cea9c5e46839a51e5300a5abf9de04ece3873b6d2a59ff" },
     { "pkg": "ink",      "url": "https://cdn.jsdelivr.net/gh/hpp2334/rut@std-v26/dist/std/ink.zip",      "sha256": "a62a6b6d6adbecfcfef5149480391549a5b0e34a7d2606125bd09067e1ac3796" },
     { "pkg": "json",     "url": "https://cdn.jsdelivr.net/gh/hpp2334/rut@std-v26/dist/std/json.zip",     "sha256": "c8d6a88dce38003d9de590366313068fa1b35ea3a21ad7dd50318b7394fc7eb7" },
@@ -426,8 +424,9 @@ stdout.
 
 - The CLI offers and binds on behalf of the program, but it never
   injects names the program did not declare: a program that never spells
-  `import { Logger } from "ink"` gets no logger; one that never offers the async packages
-  has no launcher and `await` stays cold-poll inline
+  `import { Logger } from "ink"` gets no logger. The async surface is
+  `builtin`'s own, auto-mounted into every compile, so
+  `launch_future`/`sleep`/`await` need no package offer
   ([builtin and the packages](packages.md)).
 - The HTTP lane is native-only: the CLI build carries it, wasm builds do
   not.

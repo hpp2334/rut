@@ -25,8 +25,7 @@ unknown key it now is — `manifest: unknown key 'peer-deps'`.
   "name": "sse",
 
   "deps": {
-    "http": { "path": "../../http/rut" },
-    "futures": { "path": "../../futures/rut" }
+    "http": { "path": "../../http/rut" }
   }
 }
 ```
@@ -158,9 +157,9 @@ because the source is there: a consumer's `JsonArr<Todo>` or
 the instantiation emitted beside its owning declaring package in the
 owner's name world from that package's source in the same run ([the
 compilation model](compilation-model.md)). The zip is closed: every dep its manifest
-declares rides embedded, so an `sse` zip carries its `http` and
-`futures` trees inside — the ordinary closure law, nothing to supply
-at the consumer's side.
+declares rides embedded, so an `sse` zip carries its `http` tree
+inside — the ordinary closure law, nothing to supply at the consumer's
+side.
 
 ## Semantics
 
@@ -344,8 +343,8 @@ per-package release consumption lane ([Package registry and
 consumption](registry.md)).
 
 One row is the whole story: the zip is closed, and sse's own
-`deps` — `http` and `futures` — ride inside it as embedded
-trees, so the event-stream surface resolves wherever sse travels. The
+`http` dep rides inside it as an embedded tree, so the event-stream
+surface resolves wherever sse travels. The
 same shape works with `path` rows into your own tree; the walk
 pulls the declared table transitively either way ([source packages and
 the source zip](source-zip.md)).

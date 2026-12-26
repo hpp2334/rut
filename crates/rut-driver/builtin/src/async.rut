@@ -1,9 +1,9 @@
-// futures/src/index.rut — the standard launcher surface in rut (the
-// one-launcher law): a launch is `launch_future`, a cancel is
+// builtin/async.rut — the typed async surface over `builtin`'s private
+// launcher rows: a launch is `launch_future`, a cancel is
 // `LaunchedFutureHandle::abort` — no other module spells either. The engine
 // owns async (the parked-stack law): a future is an engine cell, a body is
 // an ordinary function, and the rows below are `builtin`'s capability-gated
-// launcher intrinsics. This package is the typed surface over them.
+// launcher intrinsics. This module is the typed surface over them.
 //
 // A future has exactly one driver — inline on its first awaiter's stack,
 // or its own task once launched — and any number of waiters: `await f` on
@@ -11,7 +11,8 @@
 // `race_all` the structured-competition surface (first-ready wins; the
 // losers are cancelled), `completer` the manually-resolvable future.
 
-import { Future, launcher } from "builtin";
+import { Future } from "@/future";
+import * as launcher from "@/launcher";
 
 // The launched future's receipt: the future held by its cell. NOT a
 // Future — `await` diagnoses on this type — and not re-launchable (a type

@@ -422,7 +422,7 @@ by `Op::MakeFuture` / `Op::HostFuture` and the launcher natives, and
 consumed by `Op::Await`; a user type cannot BE a future. The ENGINE
 runs without it — async tasks and the fused `for..of` loops never
 consult user scope; source that SPELLS the name resolves it only
-through `import { Future } from "builtin"` (a launcher's
+through `import { Future } from "builtin"` (the typed async surface's
 `f: Future<T>` — see
 [Async and await](async.md), [host
 functions](host-fns.md), and [the Rc heap](rc-heap.md)).

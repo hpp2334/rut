@@ -195,7 +195,7 @@ struct Response {
 ### The embedder's offer list
 
 `src/main.rs` shows the whole program closure in one chain — the walk
-feeds the program value, the futures pkg rides beside it, and
+feeds the program value, `builtin` rides auto-mounted, and
 the host bodies install through `world::host_pkgs(..)` — the
 example's ONE world (`src/world.rs`), the same home the offline suite
 and the live smoke read:

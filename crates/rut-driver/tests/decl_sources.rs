@@ -160,8 +160,10 @@ fn consumer_compiles_against_a_host_row_source_zip_url_dep() {
 
 /// The real package roots, shim-packed: the manifests ride
 /// byte-for-byte, and the root module rides under `src/`. `ink` and
-/// `futures` are ordinary source pkgs whose own modules declare the
-/// `pub host fn` rows (the pairs merged — there is no `*_host` pkg).
+/// `flow` are ordinary single-file source pkgs (`ink`'s own module
+/// declares the `pub host fn` rows; `flow` declares none — the pairs
+/// merged, there is no `*_host` pkg). `flow` is a single-file pure
+/// package with no path dep, so the root shim copies it whole.
 fn shim_pkg_root(tag: &str, name: &str) -> (rut_testkit::Scratch, PathBuf) {
     let tree = PathBuf::from(concat!(env!("CARGO_MANIFEST_DIR"), "/../../pkgs"))
         .join(name)
@@ -180,10 +182,9 @@ fn shim_pkg_root(tag: &str, name: &str) -> (rut_testkit::Scratch, PathBuf) {
 
 #[test]
 fn the_real_package_roots_pack_and_load() {
-    // `futures` declares NO host row (the parked-stack law: the
-    // launcher is the engine's capability-gated intrinsics behind rut
-    // code) — only the host-row packages mount
-    for (name, has_host_rows) in [("ink", true), ("futures", false)] {
+    // `flow` is the single-file pure package (no path dep, no host
+    // row) — only the host-row packages mount
+    for (name, has_host_rows) in [("ink", true), ("flow", false)] {
         let (_base, dir) = shim_pkg_root("pkg", name);
         let bytes =
             pack_zip(&dir, &empty()).unwrap_or_else(|e| panic!("pack pkgs/{name}/rut: {e}"));

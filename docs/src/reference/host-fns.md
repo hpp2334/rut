@@ -331,7 +331,7 @@ headers) finds no slot: the disclosed best-effort law above. The
 contract and the embedder-side doors are in
 [embedding and native modules](embedding.md#the-http-packages-transports);
 the rut-side disclosures are in
-[builtin and the packages](packages.md#futures-http-and-sse).
+[builtin and the packages](packages.md#http-and-sse).
 
 ## Packages as artifacts
 

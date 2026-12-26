@@ -14,9 +14,8 @@
 // calls). Line bytes decode only once COMPLETE, so every decode is
 // lossless (0x0A/0x0D never occur inside UTF-8 continuations).
 
-import { decode_utf8_lossy, encode_utf8, Future } from "builtin";
+import { decode_utf8_lossy, encode_utf8, Future, sleep } from "builtin";
 import { HttpClient, RequestBuilder } from "http";
-import { sleep } from "futures";
 
 /// one dispatched event
 export struct SseEvent {

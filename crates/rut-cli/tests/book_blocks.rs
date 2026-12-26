@@ -124,7 +124,6 @@ fn book_blocks_compile_and_run() {
                 ("ink", rut_ink::ZIP),
                 ("flow", rut_flow::ZIP),
                 ("json", rut_json::ZIP),
-                ("futures", rut_futures::ZIP),
                 ("http", rut_http::ZIP),
             ] {
                 if body.contains(&format!("from \"{name}\"")) {

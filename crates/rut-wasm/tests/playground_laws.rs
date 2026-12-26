@@ -219,7 +219,7 @@ fn the_book_lane_json_and_ink_mounts_resolve() {
 // so the countdown completes (a clock that never moves parks after
 // the first sleep and the lines after it never fire)
 const BOOK_ASYNC: &str = r#"
-import { launch_future, sleep } from "futures";
+import { launch_future, sleep } from "builtin";
 import { Logger } from "ink";
 
 async function countdown(log: Logger, n: u32) {
@@ -269,7 +269,7 @@ fn the_book_lane_async_lane_drains_to_completion() {
 
 const NET_PARK: &str = r#"
 import { HttpClient } from "http";
-import { launch_future } from "futures";
+import { launch_future } from "builtin";
 import { Logger } from "ink";
 
 async function waiter(log: Logger, client: HttpClient) {
@@ -295,7 +295,7 @@ offer function main() {
 // the fuel legs' lines accumulated
 const FUEL_THEN_NET: &str = r#"
 import { HttpClient } from "http";
-import { launch_future } from "futures";
+import { launch_future } from "builtin";
 import { Logger } from "ink";
 
 async function waiter(log: Logger, client: HttpClient) {
@@ -383,7 +383,7 @@ fn the_fuel_leg_can_land_in_net_waits_and_stays_parked() {
 
 const NET_PROBE: &str = r#"
 import { HttpClient } from "http";
-import { launch_future } from "futures";
+import { launch_future } from "builtin";
 import { Logger } from "ink";
 
 async function drain(log: Logger, client: HttpClient, url: str) {

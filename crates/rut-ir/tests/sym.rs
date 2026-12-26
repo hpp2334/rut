@@ -31,8 +31,7 @@ fn well_known_consts_match_the_table() {
         ("RunContext", RUN_CONTEXT),
         ("abort", ABORT),
         ("sleep", SLEEP),
-        // the launcher rows' surface names (the capability-gated
-        // intrinsics)
+        // the launcher rows' surface names (`builtin`'s private rows)
         ("launch", LAUNCH),
         ("race2", RACE2),
         ("race_all", RACE_ALL),

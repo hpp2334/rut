@@ -459,6 +459,7 @@ impl<'a, 'b, 'r> FnCompiler<'a, 'b, 'r> {
         let inst = crate::graph::Instantiation {
             owner,
             decl,
+            module: Vec::new(),
             args,
             methods: vec![name],
             is_fn: false,
@@ -511,6 +512,7 @@ impl<'a, 'b, 'r> FnCompiler<'a, 'b, 'r> {
         let inst = crate::graph::Instantiation {
             owner,
             decl: data.id,
+            module: Vec::new(),
             args: inst_args,
             methods: vec![name],
             is_fn: false,

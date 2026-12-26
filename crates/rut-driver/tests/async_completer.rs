@@ -13,18 +13,13 @@ use std::rc::Rc;
 
 use rut_vm::interp::{HostRegistry, Limits, Vm};
 
-/// Compile `src` against the package's own zip, run `main`,
-/// and drain the driving loop.
+/// Compile `src`, run `main`, and drain the driving loop.
 fn run_main(src: &str) -> Result<(), String> {
-    let futures = rut_driver::Bundle::parse(rut_futures::ZIP).expect("the package's zip parses");
-    let bundle = futures
-        .pkgs()
-        .iter()
-        .cloned()
-        .fold(rut_driver::Bundle::builder().root("app"), |b, p| b.pkg(p))
+    let bundle = rut_driver::Bundle::builder()
+        .root("app")
         .pkg(
             rut_driver::Pkg::builder("app", src)
-                .manifest(rut_driver::Manifest::lib("app", &["futures"]))
+                .manifest(rut_driver::Manifest::lib("app", &[]))
                 .build(),
         )
         .build();
@@ -67,8 +62,7 @@ fn run_main(src: &str) -> Result<(), String> {
 #[test]
 fn a_partial_completer_mints_and_resolves() {
     let src = r#"
-import { Future } from "builtin";
-import { launch_future, completer, Completer } from "futures";
+import { Future, launch_future, completer, Completer } from "builtin";
 
 async function waiter(f: Future<?str>) -> i32 {
     let v = await f;
@@ -89,8 +83,7 @@ offer function main() -> nil {
 #[test]
 fn a_str_completer_still_mints_and_resolves() {
     let src = r#"
-import { Future } from "builtin";
-import { launch_future, completer, Completer } from "futures";
+import { Future, launch_future, completer, Completer } from "builtin";
 
 async function waiter(f: Future<str>) -> i32 {
     let v = await f;

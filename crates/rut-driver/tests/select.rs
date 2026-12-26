@@ -23,18 +23,11 @@ fn setup_with(src: &str, extra_pkgs: &[rut_driver::Pkg]) -> (Vm, Rc<RefCell<Vec<
         .expect("a package crate's zip is the packer's own bytes")
         .pkgs()
         .to_vec();
-    pkgs.extend(
-        rut_driver::Bundle::parse(rut_futures::ZIP)
-            .expect("a package crate's zip is the packer's own bytes")
-            .pkgs()
-            .iter()
-            .cloned(),
-    );
-    let mut deps: Vec<&str> = vec!["futures", "ink"];
+    let mut deps: Vec<&str> = vec!["ink"];
     deps.extend(extra_pkgs.iter().map(|p| p.name()));
     pkgs.extend(extra_pkgs.iter().cloned());
-    // the root DECLARES its uses structurally (the async pair + the
-    // ink world it logs through + any extra dep packages)
+    // the root DECLARES its uses structurally (the ink world it logs
+    // through + any extra dep packages)
     pkgs.push(
         rut_driver::Pkg::builder("app", src)
             .manifest(rut_driver::Manifest::lib("app", &deps))
@@ -115,7 +108,7 @@ fn run_loop(vm: &mut Vm, cap: usize) {
 fn select2_answers_the_first_ready() {
     let src = r#"
 import { create_logger, logger_log } from "ink";
-import { launch_future, sleep, select2, Either2 } from "futures";
+import { launch_future, sleep, select2, Either2 } from "builtin";
 
 async function slow(log: opaque) -> str {
     await sleep(500);
@@ -156,7 +149,7 @@ fn select2_types_the_two_sides_distinctly() {
     // type is the fn signature's Either2<T, U>, no casts anywhere.
     let src = r#"
 import { create_logger, logger_log } from "ink";
-import { launch_future, sleep, select2, Either2 } from "futures";
+import { launch_future, sleep, select2, Either2 } from "builtin";
 
 async function fetch(log: opaque) -> str {
     await sleep(500);
@@ -190,10 +183,9 @@ fn select2_cancels_the_loser_through_its_drop_path() {
     // hook fires in the drain), and the loser's continuation NEVER
     // runs.
     let src = r#"
-import { DisposalContext } from "builtin";
+import { DisposalContext, launch_future, sleep, select2, Either2 } from "builtin";
 import { Logger } from "ink";
 import { create_logger, logger_log } from "ink";
-import { launch_future, sleep, select2, Either2 } from "futures";
 
 struct Tracked {
     n: i32 = 0;
@@ -257,7 +249,7 @@ fn select2_over_select2_composes_the_composite() {
     // spelling: `Either2<Either2<str, u32>, nil>`.
     let src = r#"
 import { create_logger, logger_log } from "ink";
-import { launch_future, sleep, select2, Either2 } from "futures";
+import { launch_future, sleep, select2, Either2 } from "builtin";
 
 async function slow(log: opaque) -> str {
     await sleep(50);
@@ -313,7 +305,7 @@ fn select2_races_a_dep_unit_future() {
     // off the one cell) must agree ACROSS units for the composite
     // type row the compiler minted to be the one `find_ty` finds.
     const DEP: &str = r#"
-import { sleep } from "futures";
+import { sleep } from "builtin";
 
 export async function dep_fetch() -> str {
     await sleep(5);
@@ -322,7 +314,7 @@ export async function dep_fetch() -> str {
 "#;
     let src = r#"
 import { create_logger, logger_log } from "ink";
-import { launch_future, sleep, select2, Either2 } from "futures";
+import { launch_future, sleep, select2, Either2 } from "builtin";
 import { dep_fetch } from "lib";
 
 async function raced(log: opaque) -> nil {
@@ -341,7 +333,7 @@ offer function main() -> nil {
 }
 "#;
     let dep = rut_driver::Pkg::builder("lib", DEP)
-        .manifest(rut_driver::Manifest::lib("lib", &["futures"]))
+        .manifest(rut_driver::Manifest::lib("lib", &[]))
         .build();
     let (mut vm, sink) = setup_with(src, &[dep]);
     vm.call::<_, ()>("main", ()).expect("main");
@@ -357,10 +349,9 @@ offer function main() -> nil {
 #[test]
 fn select_all_answers_the_winner_index_and_value() {
     let src = r#"
-import { Future, DisposalContext } from "builtin";
+import { Future, DisposalContext, launch_future, sleep, select_all } from "builtin";
 import { Logger } from "ink";
 import { create_logger, logger_log } from "ink";
-import { launch_future, sleep, select_all } from "futures";
 
 struct Tracked {
     tag: str;
@@ -416,9 +407,8 @@ fn completer_resolves_a_parked_awaiter() {
     // resolution right settles it from "callback" side; stability on a
     // second resolve (false — already retired).
     let src = r#"
-import { Future } from "builtin";
+import { Future, launch_future, sleep, completer, Completer } from "builtin";
 import { create_logger, logger_log } from "ink";
-import { launch_future, sleep, completer, Completer } from "futures";
 
 async function waiter(log: opaque, f: Future<str>) -> nil {
     let v = await f;
@@ -452,9 +442,8 @@ offer function main() -> nil {
 fn completer_answers_before_the_await() {
     // already-done at the probe: the await falls straight through
     let src = r#"
-import { Future } from "builtin";
+import { Future, launch_future, completer, Completer } from "builtin";
 import { create_logger, logger_log } from "ink";
-import { launch_future, completer, Completer } from "futures";
 
 async function waiter(log: opaque, f: Future<u32>, done: Completer<u32>) -> nil {
     done.resolve(41);
@@ -479,9 +468,8 @@ fn completer_feeds_a_select_race() {
     // the callback→async composition: a PLAIN fn returning a Future
     // (no async block), raced against a sleep through select2.
     let src = r#"
-import { Future } from "builtin";
+import { Future, launch_future, sleep, select2, completer, Completer, Either2 } from "builtin";
 import { create_logger, logger_log } from "ink";
-import { launch_future, sleep, select2, completer, Completer, Either2 } from "futures";
 
 // the callback side: settle the future when the "response" arrives
 function fake_fetch(tag: str) -> Future<str> {

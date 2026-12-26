@@ -26,14 +26,6 @@ fn ink_pkgs() -> Vec<Pkg> {
         .to_vec()
 }
 
-/// The futures closure the same way — its crate's zip.
-fn futures_pkgs() -> Vec<Pkg> {
-    rut_driver::Bundle::parse(rut_futures::ZIP)
-        .expect("a package crate's zip is the packer's own bytes")
-        .pkgs()
-        .to_vec()
-}
-
 // The fixture surface: three async rows whose virtual behavior is
 // spelled in the argument — `key:ms` completes at +ms (`probe`),
 // fails at +ms with `kaboom:key` (`boom`), or never settles on its
@@ -136,15 +128,11 @@ fn program_of(pkgs: &[Pkg]) -> rut_driver::Bundle {
 /// read the compiled tables directly, the VM never boots.
 fn linked(src: &str) -> rut_ir::program::Program {
     let fixture = Pkg::builder("fixture", FIXTURE_DECL).build();
-    let mut pkgs: Vec<Pkg> = futures_pkgs();
-    pkgs.extend(ink_pkgs());
+    let mut pkgs: Vec<Pkg> = ink_pkgs();
     pkgs.push(fixture);
     pkgs.push(
         rut_driver::Pkg::builder("app", src)
-            .manifest(rut_driver::Manifest::lib(
-                "app",
-                &["fixture", "futures", "ink"],
-            ))
+            .manifest(rut_driver::Manifest::lib("app", &["fixture", "ink"]))
             .build(),
     );
     let compiled = rut_driver::Session::builder()
@@ -162,17 +150,12 @@ fn linked(src: &str) -> rut_ir::program::Program {
 
 fn setup(src: &str) -> (Vm, Rc<RefCell<Vec<String>>>, Rc<Fixture>) {
     let fixture = Pkg::builder("fixture", FIXTURE_DECL).build();
-    let mut pkgs: Vec<Pkg> = futures_pkgs();
-    pkgs.extend(ink_pkgs());
+    let mut pkgs: Vec<Pkg> = ink_pkgs();
     pkgs.push(fixture);
-    // the root DECLARES its uses structurally (the async pair, the
-    // lowered ink + fixture rows)
+    // the root DECLARES its uses structurally (the fixture + ink rows)
     pkgs.push(
         rut_driver::Pkg::builder("app", src)
-            .manifest(rut_driver::Manifest::lib(
-                "app",
-                &["fixture", "futures", "ink"],
-            ))
+            .manifest(rut_driver::Manifest::lib("app", &["fixture", "ink"]))
             .build(),
     );
     let compiled = rut_driver::Session::builder()
@@ -257,7 +240,7 @@ fn run_loop(vm: &mut Vm, fx: &Fixture, cap: usize) {
 fn await_orders_after_completion() {
     let src = r#"
 import { create_logger, logger_log } from "ink";
-import { launch_future } from "futures";
+import { launch_future } from "builtin";
 import { probe } from "fixture";
 
 async function job(log: opaque, u: str) -> nil {
@@ -288,7 +271,7 @@ offer function main() -> nil {
 fn two_awaits_run_concurrently_and_settle_by_deadline() {
     let src = r#"
 import { create_logger, logger_log } from "ink";
-import { launch_future } from "futures";
+import { launch_future } from "builtin";
 import { probe } from "fixture";
 
 async function job(log: opaque, u: str) -> nil {
@@ -320,7 +303,7 @@ offer function main() -> nil {
 fn a_launched_host_future_settles_without_an_awaiter() {
     let src = r#"
 import { create_logger } from "ink";
-import { launch_future } from "futures";
+import { launch_future } from "builtin";
 import { probe } from "fixture";
 
 offer function main() -> nil {
@@ -345,7 +328,7 @@ offer function main() -> nil {
 fn a_failed_completer_traps_with_its_message() {
     let src = r#"
 import { create_logger, logger_log } from "ink";
-import { launch_future } from "futures";
+import { launch_future } from "builtin";
 import { boom } from "fixture";
 
 async function victim(log: opaque, u: str) -> nil {
@@ -390,7 +373,7 @@ offer function main() -> nil {
 fn aborting_the_victim_retires_it_and_discards_the_late_host_result() {
     let src = r#"
 import { create_logger, logger_log } from "ink";
-import { launch_future, sleep, LaunchedFutureHandle } from "futures";
+import { launch_future, sleep, LaunchedFutureHandle } from "builtin";
 import { hang } from "fixture";
 
 async function victim(log: opaque) -> nil {
@@ -459,7 +442,7 @@ offer function main() -> nil {
 fn await_delivers_the_host_answer() {
     let src = r#"
 import { create_logger, logger_log } from "ink";
-import { launch_future } from "futures";
+import { launch_future } from "builtin";
 import { probe } from "fixture";
 
 async function job(log: opaque, u: str) -> nil {
@@ -488,7 +471,7 @@ fn await_delivers_through_user_frames_and_type_checks() {
     // body awaits the HOST row — the value crosses two answer lanes
     let src = r#"
 import { create_logger, logger_log } from "ink";
-import { launch_future } from "futures";
+import { launch_future } from "builtin";
 import { probe } from "fixture";
 
 async function inner(log: opaque, u: str) -> str {
@@ -542,7 +525,7 @@ fn the_host_yield_rows_take_the_state_cell_alone() {
     // `__cancel` the state cell alone (the engine's HostFuture op aims
     // all three at it — no sealing wrapper, no frame box)
     let src = r#"
-import { launch_future } from "futures";
+import { launch_future } from "builtin";
 import { probe } from "fixture";
 
 async function job(u: str) -> nil {
@@ -615,7 +598,7 @@ fn a_worker_thread_completes_and_the_poll_lane_drives_it() {
     .build();
     let app = r#"
 import { create_logger, logger_log } from "ink";
-import { launch_future } from "futures";
+import { launch_future } from "builtin";
 import { wall } from "fixture";
 
 async function job(log: opaque, u: str) -> nil {
@@ -629,18 +612,14 @@ offer function main() -> nil {
     launch_future(job(log, "t"));
 }
 "#;
-    let mut pkgs: Vec<Pkg> = futures_pkgs();
-    pkgs.extend(ink_pkgs());
+    let mut pkgs: Vec<Pkg> = ink_pkgs();
     pkgs.push(fixture);
     // the root declares its heads (the Q2-4a sweep's law — the uses
     // diagnostic (D5) fires for a hand root that names an undeclared
-    // mounted pkg): app rides the ink rows + futures
+    // mounted pkg): app rides the ink + fixture rows
     pkgs.push(
         rut_driver::Pkg::builder("app", app)
-            .manifest(rut_driver::Manifest::lib(
-                "app",
-                &["ink", "futures", "fixture"],
-            ))
+            .manifest(rut_driver::Manifest::lib("app", &["ink", "fixture"]))
             .build(),
     );
     let compiled = rut_driver::Session::builder()
@@ -732,18 +711,13 @@ fn threaded_session(app: &str) -> (Vm, Rc<RefCell<Vec<String>>>) {
         "export host async function slow(u: str) -> str;\n",
     )
     .build();
-    let mut pkgs: Vec<Pkg> = futures_pkgs();
-    pkgs.extend(ink_pkgs());
+    let mut pkgs: Vec<Pkg> = ink_pkgs();
     pkgs.push(fixture);
     // the root declares its heads (the D5 law — a hand root that names
-    // an undeclared mounted pkg refuses); futures rides with the
-    // futures pair
+    // an undeclared mounted pkg refuses)
     pkgs.push(
         rut_driver::Pkg::builder("app", app)
-            .manifest(rut_driver::Manifest::lib(
-                "app",
-                &["ink", "futures", "fixture"],
-            ))
+            .manifest(rut_driver::Manifest::lib("app", &["ink", "fixture"]))
             .build(),
     );
     let compiled = rut_driver::Session::builder()
@@ -801,7 +775,7 @@ fn threaded_session(app: &str) -> (Vm, Rc<RefCell<Vec<String>>>) {
 fn the_run_waits_for_a_delayed_worker_and_reports_idle() {
     let app = r#"
 import { create_logger, logger_log } from "ink";
-import { launch_future } from "futures";
+import { launch_future } from "builtin";
 import { slow } from "fixture";
 
 async function work(log: opaque, u: str) -> nil {
@@ -837,7 +811,7 @@ offer function main() -> nil {
 fn a_derived_launch_settles_before_idle() {
     let app = r#"
 import { create_logger, logger_log } from "ink";
-import { launch_future } from "futures";
+import { launch_future } from "builtin";
 import { slow } from "fixture";
 
 async function second(log: opaque) -> nil {

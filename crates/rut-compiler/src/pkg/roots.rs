@@ -66,8 +66,8 @@ fn exported_fn(scope: &PkgScope, node: InFile<Handle<rut_ast::FnNode>>) -> bool 
 pub(crate) fn published(scope: &PkgScope) -> Vec<Inst> {
     let mut roots: Vec<Inst> = Vec::new();
     for name in scope.offers() {
-        if let Some(node) = scope.fn_decl(name.id) {
-            roots.push(Inst::plain(FnKey::Free(scope.in_pkg(node))));
+        if let Some((_, node)) = scope.offer_nodes_of().iter().find(|(n, _)| n.id == name.id) {
+            roots.push(Inst::plain(FnKey::Free(scope.in_pkg(*node))));
         }
     }
     // library surface: every non-generic `export function` is usable, so its body

@@ -15,18 +15,16 @@ fn run(src: &str) -> Result<Vec<String>, String> {
     let sink_lines = Rc::clone(&lines);
 
     let mut program = rut_driver::Bundle::builder();
-    for zip in [rut_ink::ZIP, rut_futures::ZIP] {
-        let mounted = rut_driver::Bundle::parse(zip).map_err(|e| e.to_string())?;
-        for p in mounted.pkgs() {
-            program = program.pkg(p.clone());
-        }
+    let mounted = rut_driver::Bundle::parse(rut_ink::ZIP).map_err(|e| e.to_string())?;
+    for p in mounted.pkgs() {
+        program = program.pkg(p.clone());
     }
     program = program.pkg(
         // the probe DECLARES its uses structurally — the world's
         // heads (the fmt lane must not change them, and doesn't:
         // both texts compile over the same declaration)
         rut_driver::Pkg::builder("probe", src)
-            .manifest(rut_driver::Manifest::lib("probe", &["ink", "futures"]))
+            .manifest(rut_driver::Manifest::lib("probe", &["ink"]))
             .build(),
     );
     let program = program.root("probe").build();
@@ -51,9 +49,9 @@ fn run(src: &str) -> Result<Vec<String>, String> {
     {
         hosts.install_host_pkg(&ctx, h);
     }
-    // the async intrinsics' bodies (`__launch`/`__abort`/`__sleep`) —
-    // declared by the mounted futures pkg, bound here like the CLI's
-    // run chain binds them; inert for probes that never launch
+    // the ink logger's rows are the world's host surface — bound here
+    // like the CLI's run chain binds them; inert for probes that never
+    // launch
     hosts.verify_against(&ctx.flatten());
     let limits = Limits {
         fuel: Some(10_000_000),
@@ -312,7 +310,7 @@ fn an_async_block_tail_survives_formatting() {
         "async-tail",
         r#"
 import { Logger } from "ink";
-import { launch_future } from "futures";
+import { launch_future } from "builtin";
 struct Box {
     v: i32;
 }

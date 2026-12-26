@@ -546,6 +546,7 @@ fn lay_generic_fns(
         let gated = scope.capability(mod_id);
         rows.push(rut_ir::program::ExportedGenericFn {
             name: row_name,
+            decl_module: module.clone(),
             module,
             params: fd
                 .generics

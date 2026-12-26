@@ -378,7 +378,7 @@ const SNIPPETS = [
     },
     {
         name: 'import imported function',
-        src: 'import { sleep } from "futures";',
+        src: 'import { sleep } from "builtin";',
         text: 'sleep',
         scope: 'entity.name.function.rut',
     },

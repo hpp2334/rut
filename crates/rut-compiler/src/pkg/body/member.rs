@@ -71,6 +71,7 @@ impl MemberProj {
             let inst = crate::graph::Instantiation {
                 owner,
                 decl: self.dname,
+                module: Vec::new(),
                 args: inst_args,
                 methods: vec![self.mname],
                 is_fn: false,

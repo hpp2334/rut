@@ -270,7 +270,26 @@ impl PkgScope<'_> {
                             // share one compiled body. Same-file pairs
                             // never reach here (the claim above reported
                             // them).
-                            if self.fn_decl(f.name.ident).is_some() {
+                            // An intrinsic row is a namespace-scoped engine
+                            // declaration (qualified `ns::row`); a plain
+                            // wrapper of the same name in another module is
+                            // its typed surface, not a duplicate. Every
+                            // other pairing — plain/plain, host/plain,
+                            // intrinsic/intrinsic, or an offer — keeps the
+                            // conservative cross-module refusal.
+                            let duplicate = self
+                                .fn_nodes_iter()
+                                .filter(|(n, _)| n.id == f.name.ident)
+                                .any(|(_, node)| {
+                                    let existing = node.get(self.files());
+                                    let wrapper_pair = matches!(
+                                        (existing.linkage(), f.linkage()),
+                                        (Linkage::Intrinsic, Linkage::Plain)
+                                            | (Linkage::Plain, Linkage::Intrinsic)
+                                    );
+                                    !(wrapper_pair && !existing.is_offer() && !f.is_offer())
+                                });
+                            if duplicate {
                                 let msg = match self
                                     .fn_nodes_iter()
                                     .find(|(n, _)| n.id == f.name.ident)

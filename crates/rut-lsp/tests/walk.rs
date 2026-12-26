@@ -1354,7 +1354,6 @@ fn a_path_dep_feeds_the_use_path_tier() {
 fn package_zip(name: &str) -> Vec<u8> {
     let zip: &[u8] = match name {
         "flow" => rut_flow::ZIP,
-        "futures" => rut_futures::ZIP,
         "http" => rut_http::ZIP,
         "ink" => rut_ink::ZIP,
         "json" => rut_json::ZIP,
@@ -1375,17 +1374,17 @@ const FLOW_URL: &str = "https://fixtures.test/flow.zip";
 /// self-consistent only — readers never re-hash (meta vouches the pin)
 const FLOW_PIN: &str = "a1b2c3d4e5f60718293a4b5c6d7e8f90a1b2c3d4e5f60718293a4b5c6d7e8f90";
 
-/// The six packages' zips — the crates' own bytes: the playground's
+/// The five packages' zips — the crates' own bytes: the playground's
 /// own shape declared + pinned + store-mounted at once. The check lane
 /// must keep answering through the whole store-mounted world; the
 /// float members and the `builtin::math` consts ride core.
 fn package_zips() -> Vec<(&'static str, Vec<u8>)> {
-    ["flow", "futures", "http", "ink", "json", "sse"]
+    ["flow", "http", "ink", "json", "sse"]
         .into_iter()
         .map(|name| (name, package_zip(name)))
         .collect()
 }
-/// one made-up pin the six ride (distinct per name — the address is
+/// one made-up pin the five ride (distinct per name — the address is
 /// `<name>@<pin16>`; readers never re-hash, meta vouches)
 fn package_pin(name: &str) -> String {
     let salt = name.len();
@@ -1396,7 +1395,7 @@ fn package_pin(name: &str) -> String {
 
 #[test]
 fn the_full_std_world_keeps_the_check_lane_alive() {
-    let ws = scratch("six");
+    let ws = scratch("five");
     let home = ws.join("store");
     let proj = ws.join("proj");
     let url = |n: &str| format!("https://cdn.example/rut/dist/std/{n}.zip");

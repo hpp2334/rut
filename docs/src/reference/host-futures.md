@@ -103,8 +103,7 @@ Rut side, the closure's own surface is invisible — callers see a
 normal async function:
 
 ```rut
-import { encode_utf8 } from "builtin";
-import { launch_future, sleep } from "futures";
+import { encode_utf8, launch_future, sleep } from "builtin";
 
 // `fetch` is the host's async function (the mypkg::fetch row family above);
 // a stand-in body keeps the block runnable end to end:

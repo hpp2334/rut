@@ -201,10 +201,7 @@ fn session(fuel: Option<u64>, invocations: &Rc<Cell<u32>>) -> rut_vm::interp::Vm
             // reflect rides this fixture too: the dispatch pin dispatches
             // through `builtin::reflect`'s `reflect::Value`
             .manifest(rut_driver::Manifest {
-                builtin: rut_driver::Builtin {
-                    reflect: true,
-                    ..Default::default()
-                },
+                builtin: rut_driver::Builtin { reflect: true },
                 ..rut_driver::Manifest::lib("app_re", &["re"])
             })
             .build(),

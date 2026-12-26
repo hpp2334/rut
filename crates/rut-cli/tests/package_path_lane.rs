@@ -1,15 +1,15 @@
 //! The package path-dependency lane at std scale: the packages this
-//! lane covers (`flow futures http ink json`) are source path
+//! lane covers (`flow http ink json`) are source path
 //! dependencies of a consumer that exercises each the way a user does,
 //! and the loaded result runs. The builtin `[T]` sequence surface gets
 //! its own consumer over the `ink` dep. The lane: `rut install`
 //! resolves the dep tree into a scratch store, `rut run` packs the
 //! consumer's source closure (deps embedded) and drives it — the
-//! toolchain reads what it writes. The futures row is this file's
-//! pin (the book's `launch_future(async { .. })` shape), grown to the
-//! package's full launcher surface — and `futures` declares NO host
-//! row: the launcher is the engine's capability-gated intrinsics
-//! behind rut code.
+//! toolchain reads what it writes. The async row is this file's pin
+//! (the book's `launch_future(async { .. })` shape), grown to the
+//! builtin typed async surface — no package dep, no host row: the
+//! launcher is the engine's capability-gated intrinsics behind rut
+//! code.
 
 use std::path::Path;
 use std::process::Command;
@@ -196,21 +196,21 @@ fn a_flow_consumer_runs_through_the_dependency_lane() {
 }
 
 // ---------------------------------------------------------------------
-// futures — the launcher surface (`docs/src/reference/
+// async — the builtin typed async surface (`docs/src/reference/
 // launched-futures.md`). The row is the book's `launch_future(async
 // { .. })` shape, grown to the completer tier and a `select2` race at
 // two DISTINCT type arguments (T = nil from the sleep, U = str from
 // the producer): the call mints, `launch_future` drives it, the fast
-// side wins, the loser is cancelled. `futures` declares NO host row —
-// the launcher rows are `builtin::launcher`'s capability-gated
-// intrinsics (the parked-stack law: the engine owns async), and the
-// expected-host-fns check rides the run chain like every other row.
+// side wins, the loser is cancelled. The async surface is `builtin`'s
+// (no package dep, no host row): the launcher rows are
+// `builtin::launcher`'s capability-gated intrinsics (the parked-stack
+// law: the engine owns async), and the expected-host-fns check rides
+// the run chain like every other row.
 // ---------------------------------------------------------------------
 
-const FUTURES_CONSUMER: &str = r#"
-import { Future } from "builtin";
+const ASYNC_CONSUMER: &str = r#"
+import { Future, launch_future, sleep, select2, completer, Completer } from "builtin";
 import { Logger } from "ink";
-import { launch_future, sleep, select2, completer, Completer } from "futures";
 
 struct P { a: i32 }
 
@@ -252,13 +252,8 @@ offer function main() {
 "#;
 
 #[test]
-fn a_futures_consumer_runs_through_the_dependency_lane() {
-    expect_lines(
-        "futures",
-        &["futures", "ink"],
-        FUTURES_CONSUMER,
-        &["7", "tag!", "raced"],
-    );
+fn an_async_consumer_runs_through_the_dependency_lane() {
+    expect_lines("async", &["ink"], ASYNC_CONSUMER, &["7", "tag!", "raced"]);
 }
 
 // ---------------------------------------------------------------------
@@ -272,9 +267,8 @@ fn a_futures_consumer_runs_through_the_dependency_lane() {
 // ---------------------------------------------------------------------
 
 const HTTP_CONSUMER_TEMPLATE: &str = r#"
-import { decode_utf8_lossy } from "builtin";
+import { decode_utf8_lossy, launch_future } from "builtin";
 import { HttpClient } from "http";
-import { launch_future } from "futures";
 import { Logger } from "ink";
 
 async function probe(log: Logger, url: str) -> nil {
@@ -320,7 +314,7 @@ fn a_http_consumer_runs_through_the_dependency_lane() {
     let src = HTTP_CONSUMER_TEMPLATE.replace("@PORT@", &port.to_string());
     expect_lines(
         "http",
-        &["http", "futures", "ink"],
+        &["http", "ink"],
         &src,
         &["status=200", "body=9", "text=hello rut"],
     );

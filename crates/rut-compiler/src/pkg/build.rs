@@ -145,8 +145,9 @@ impl<'a, 'r> Build<'a, 'r> {
     /// (`main` is an ordinary name: an `export function main` crosses no offer
     /// row, only the crossing-checked `offer function`s do) — name → fid,
     /// after its bodies exist. `offers` is the checker's offer-name
-    /// list, in declaration order; each offer's node comes from
-    /// [`PkgScope::fn_decl`] — the key names the declaration.
+    /// list, in declaration order; each offer's node comes from the filed
+    /// offer ledger ([`PkgScope::offer_nodes_of`]) — the key names the
+    /// declaration.
     pub(crate) fn offers_table(
         &self,
         scope: &PkgScope,
@@ -154,13 +155,14 @@ impl<'a, 'r> Build<'a, 'r> {
     ) -> Vec<(Box<str>, u32)> {
         let mut table: Vec<(Box<str>, u32)> = Vec::new();
         for n in offers {
-            let Some(node) = scope.fn_decl(n.id) else {
+            let Some((_, node)) = scope.offer_nodes_of().iter().find(|(on, _)| on.id == n.id)
+            else {
                 continue;
             };
             if let Some(f) = self
                 .program
                 .fid_of(&Inst::plain(crate::pkg::state::FnKey::Free(
-                    scope.in_pkg(node),
+                    scope.in_pkg(*node),
                 )))
             {
                 table.push((n.text.to_string().into(), f));

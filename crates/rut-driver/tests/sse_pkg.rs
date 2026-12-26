@@ -23,13 +23,12 @@ use rut_vm::interp::Vm;
 const PKG: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/data/ssepkg");
 
 /// The pure-pkg harness: `json_pkg.rs`'s `vm_at` shape — `load_dir`
-/// walks sse's dep closure (the http and futures trees mount
-/// transitively). The parser tests call no host rows, but the
-/// closure's DECLARED set carries the http rows, so their bodies bind
-/// at Vm::new (the json_pkg precedent: install exactly the rows the
-/// program declares — here through the feature-free fixture lane,
-/// whose arm never fires: a parser test that sends would answer a
-/// loud Err).
+/// walks sse's dep closure (the http tree mounts transitively). The
+/// parser tests call no host rows, but the closure's DECLARED set
+/// carries the http rows, so their bodies bind at Vm::new (the
+/// json_pkg precedent: install exactly the rows the program declares —
+/// here through the feature-free fixture lane, whose arm never fires: a
+/// parser test that sends would answer a loud Err).
 fn vm_at(dir: &str) -> Vm {
     let bundle = rut_native::dir_pkgs(Path::new(dir)).expect("pack the fixture");
     let ctx = bundle.host_pkg_ctx();

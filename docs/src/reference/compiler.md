@@ -154,8 +154,8 @@ exports' inherent rows (the
 ordinary call boundary — the `ink`-pattern packages over host rows
 compile like any other), and a generic export instantiates
 owner-anchored, the way the section above describes. The repo's
-packages (`ink`, `flow`, `json`, `futures`, `http`,
-`sse`) are ordinary packages. See
+packages (`ink`, `flow`, `json`, `http`, `sse`) are ordinary
+packages. See
 [Project structure and rut.jsonc](project-structure.md).
 
 ## The type lattice
@@ -223,8 +223,9 @@ settled future writes its answer into `dst`, otherwise the running
 task parks on the future's listener list), and `HostFuture` (a running
 future over a host async fn's state cell) — plus the seven launcher
 natives (`launch`, `abort`, `sleep`, `race2`, `race_all`, `completer`,
-`resolve`) lowered to `Op::CallNat` over `builtin`'s capability-gated
-`launcher` rows. The full protocol lives in
+`resolve`) lowered to `Op::CallNat` over `builtin`'s seven
+package-private launcher rows.
+The full protocol lives in
 [Async and await](async.md) and [launched futures](launched-futures.md).
 
 ## Determinism

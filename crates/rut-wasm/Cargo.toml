@@ -38,7 +38,6 @@ rut-vm = { path = "../rut-vm" }
 rut-http = { path = "../../pkgs/http/host", features = ["fetch"] }
 rut-ink = { path = "../../pkgs/ink/host" }
 rut-flow = { path = "../../pkgs/flow/host" }
-rut-futures = { path = "../../pkgs/futures/host" }
 rut-json = { path = "../../pkgs/json/host" }
 rut-ast = { path = "../rut-ast" }
 

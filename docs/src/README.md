@@ -59,7 +59,7 @@ lives at **<https://playground.rut.hpp2334.com>**.
 
 ```
 crates/     the implementation: lexer, parser, compiler, VM, CLI, wasm
-pkgs/       the user packages (flow, futures, http, ink, json, sse —
+pkgs/       the user packages (flow, http, ink, json, sse —
             each one directory with its rut/ + host/ halves)
 examples/   six runnable end-to-end projects
 demo/       the wasm playground

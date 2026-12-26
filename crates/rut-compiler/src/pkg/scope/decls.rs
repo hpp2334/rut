@@ -122,13 +122,13 @@ impl<'a> PkgScope<'a> {
         &self.module_consts
     }
 
-    /// A free function's FILED decl node, by name id — the id-keyed table the
-    /// reads the pub-ness question through (`exports` and `fn_index`
-    /// died: pub-ness is the decl node's own `vis()`).
-    pub(crate) fn fn_decl(&self, id: IdentId) -> Option<InFile<Handle<FnNode>>> {
+    /// An intrinsic free function's FILED decl node, by name id.
+    pub(crate) fn intrinsic_fn_decl(&self, id: IdentId) -> Option<InFile<Handle<FnNode>>> {
         self.fn_nodes
             .iter()
-            .find(|(n, _)| n.id == id)
+            .find(|(n, node)| {
+                n.id == id && node.get(self.files()).linkage() == rut_ast::Linkage::Intrinsic
+            })
             .map(|(_, node)| *node)
     }
 
@@ -198,10 +198,9 @@ impl<'a> PkgScope<'a> {
     /// function-value resolution) — `false` = the fn lives in another
     /// module. The flat path is unchanged: no layout, every fn answers.
     pub(crate) fn fn_is_here(&self, m: ModuleId, name: IdentId) -> bool {
-        match self.fn_nodes.iter().find(|(n, _)| n.id == name) {
-            Some((_, node)) => self.mod_of(node.span(self.files())) == m,
-            None => false,
-        }
+        self.fn_nodes
+            .iter()
+            .any(|(n, node)| n.id == name && self.mod_of(node.span(self.files())) == m)
     }
 
     /// An enum declared in module `m` (the file-gated lookup family the

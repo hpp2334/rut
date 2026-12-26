@@ -11,8 +11,8 @@
 //!   writers, the file pair (`write_file` truncates, `append_file`
 //!   grows — the streaming download's two halves), and the `exit` row
 //!   (the process exits with the brain's i32);
-//! - `boot` launches the brain (`launch_future` — the futures
-//!   standard launcher); this file then rides the engine's driving
+//! - `boot` launches the brain (`launch_future` — the builtin
+//!   launcher); this file then rides the engine's driving
 //!   loop (the run lane): `run_until_idle(Wait::Block)` — the engine
 //!   drains ready frames, jumps the virtual clock, and parks on the
 //!   wake cell while real reqwest workers settle the completers; no
@@ -55,7 +55,7 @@ fn main() {
     // the url carrier; the committed artifact seeds the fetcher) — the
     // brain's source IS the walk's root, riding the manifest it read —
     // and the walked rgh_host rides beside it (the app's own zip
-    // already carries futures through its manifest's path row). The
+    // already carries json through its manifest's path row). The
     // passes run for real, peer gate included
     let (loaded, rgh_host) = match load_rgh() {
         Ok(x) => x,

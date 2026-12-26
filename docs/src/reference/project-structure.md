@@ -266,8 +266,9 @@ uploads, and what `Session::builder().package(..)` folds into a run
 (`rut.jsonc` + `src/`), beside the crate that embeds it; it has no
 crate, is never offered or published, the driver embeds its files, and
 the VM seeds its rows (the intrinsic primitives — the float math
-members on `f32`/`f64` included — the three intrinsic structs and the
-engine's `Future<T>`, the intrinsic functions, and the constants,
+members on `f32`/`f64` included — the three intrinsic structs, the
+engine's `Future<T>` and its typed async surface, the intrinsic
+functions, and the constants,
 written in rut as `intrinsic` declarations the compiler lowers;
 auto-mounted into every package compile, and reserved against user
 packages).
@@ -275,10 +276,10 @@ packages).
 | package | `rut/` half | `host/` half — the door |
 |---|---|---|
 | `ink` | the logger — its two `export host function` rows and the `Logger` wrapper struct in one package | `rut-ink` — `pkg(sink)` routes the rows to your sink |
-| `futures` | the typed surface over `builtin`'s capability-gated launcher intrinsics (`launch_future`, `sleep`, `select2`, `completer`) — pure rut, no host rows | | `rut-futures` — pure rut: `pkg()` answers the zip, no bodies || `http` | the HTTP lanes — the rows in the pkg's own `net/` + `stream/` mods, the `HttpClient` face over them | `rut-http` — `pkg()` (reqwest, native), `pkg_over(backend)`, `pkg_with(f)`, `pkg_fetch()` (wasm) — all over the same `ZIP` |
- | `flow` | the push pipeline (`Flow<E>`; its `ArrFlow` wrapper over the builtin `[T]` — a set is `map<K, nil>`) | `rut-flow` — pure rut: `pkg()` answers the zip, no bodies |
+| `http` | the HTTP lanes — the rows in the pkg's own `net/` + `stream/` mods, the `HttpClient` face over them | `rut-http` — `pkg()` (reqwest, native), `pkg_over(backend)`, `pkg_with(f)`, `pkg_fetch()` (wasm) — all over the same `ZIP` |
+| `flow` | the push pipeline (`Flow<E>`; its `ArrFlow` wrapper over the builtin `[T]` — a set is `map<K, nil>`) | `rut-flow` — pure rut: `pkg()` answers the zip, no bodies |
 | `json` | the serde pkg — owns the wrapper families over `[T]` and the primitive `map<K, V>`, no plain `deps` ([Dependency kinds](dependency-kinds.md)) | `rut-json` — pure rut: `pkg()` answers the zip |
-| `sse` | the pure-rut event-stream pkg (over `http` + `futures`) — `EventSource` reconnects + `SseParser` | `rut-sse` — pure rut: `pkg()` answers the zip |
+| `sse` | the pure-rut event-stream pkg (over `http`; `sleep` rides `builtin`) — `EventSource` reconnects + `SseParser` | `rut-sse` — pure rut: `pkg()` answers the zip |
 
 Nothing in the engine knows the packages' names — deps are
 resolved by name from manifests; a host may replace any of them

@@ -209,6 +209,7 @@ impl<'a, 'b, 'r> FnCompiler<'a, 'b, 'r> {
             let inst = crate::graph::Instantiation {
                 owner: gf.owner.clone(),
                 decl: gf.name.id,
+                module: gf.decl_module.clone(),
                 args: inst_args,
                 methods: Vec::new(),
                 is_fn: true,

@@ -22,7 +22,6 @@ rut-native = { path = "../../../crates/rut-native", default-features = false }
 rut-vm = { path = "../../../crates/rut-vm" }
 # the moved sse suite mounts the sibling packages' halves (sources from
 # their ZIPs, bodies from their `pkg().hosts`)
-rut-futures = { path = "../../futures/host" }
 rut-http = { path = "../../http/host" }
 rut-ink = { path = "../../ink/host" }
 

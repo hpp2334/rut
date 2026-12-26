@@ -1,9 +1,8 @@
-//! The launcher rows' lowering — the engine's own async vocabulary,
-//! capability-gated in `builtin::launcher` (the parked-stack law): each
-//! of the seven rows lowers to ONE `Op::CallNat`. The declared
-//! signatures live in `builtin`'s `launcher` module — the checks here
-//! are the lowerings' own (arity, the Future kinds, `completer`'s one
-//! explicit type argument).
+//! The launcher rows' lowering — `builtin`'s private launcher rows (the
+//! parked-stack law): each of the seven rows lowers to ONE
+//! `Op::CallNat`. The declared signatures live in `builtin`'s `launcher`
+//! module — the checks here are the lowerings' own (arity, the Future
+//! kinds, `completer`'s one explicit type argument).
 
 use super::api::Entry;
 use super::*;

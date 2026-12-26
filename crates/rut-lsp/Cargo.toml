@@ -62,7 +62,6 @@ rut-testkit = { workspace = true }
 # (the byte-identity law is `packages_gate`'s pin; tests never build
 # for wasm32)
 rut-flow = { path = "../../pkgs/flow/host" }
-rut-futures = { path = "../../pkgs/futures/host" }
 rut-http = { path = "../../pkgs/http/host" }
 rut-ink = { path = "../../pkgs/ink/host" }
 rut-json = { path = "../../pkgs/json/host" }

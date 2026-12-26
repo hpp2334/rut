@@ -52,10 +52,7 @@ fn staged_builtin(forge: impl Fn(&str, &str) -> String) -> Pkg {
         // store mirror carries it — the gate's declaring side reads the
         // pkg's own manifest (the manifest is no part of the identity)
         .manifest(rut_driver::Manifest {
-            builtin: rut_driver::Builtin {
-                reflect: true,
-                ..Default::default()
-            },
+            builtin: rut_driver::Builtin { reflect: true },
             ..rut_driver::Manifest::lib(BUILTIN_PKG, &[])
         })
         .build()
@@ -69,10 +66,7 @@ fn compile(builtin: Pkg, app: &str) -> Result<rut_driver::Compiled, rut_driver::
     // the consumer's own manifest declares the capability (the gate is
     // the manifest's, never the use line's)
     let manifest = rut_driver::Manifest {
-        builtin: rut_driver::Builtin {
-            reflect: true,
-            ..Default::default()
-        },
+        builtin: rut_driver::Builtin { reflect: true },
         ..rut_driver::Manifest::lib("app", &[])
     };
     let bundle = BundleBuilder::module("app", app)

@@ -501,21 +501,15 @@ fn compile_playground(
     // snapshot: `run` takes it (the one registry per compile) and
     // boots with it — the ctx ceremony is gone, the registry travels.
     // Every package is a SOURCE package — the host rows ride inside their
-    // package's own modules (`ink`'s two logger rows, `futures`'s
-    // engine rows, `http`'s net/stream rows) — so the offer is five
-    // package-crate zips, nothing else.
+    // package's own modules (`ink`'s two logger rows, `http`'s
+    // net/stream rows) — so the offer is four package-crate zips,
+    // nothing else (builtin is auto-mounted).
     // the library world (everything but the program's own source): the
     // run-side install snapshot reads its declared rows. Every source
     // pkg mounts through its crate's `ZIP` — the compose lane's
     // first-add wins.
     let mut libs = rut_driver::Bundle::builder();
-    for zip in [
-        rut_ink::ZIP,
-        rut_flow::ZIP,
-        rut_futures::ZIP,
-        rut_json::ZIP,
-        rut_http::ZIP,
-    ] {
+    for zip in [rut_ink::ZIP, rut_flow::ZIP, rut_json::ZIP, rut_http::ZIP] {
         let program = rut_driver::Bundle::parse(zip)
             .expect("a package crate's zip is the packer's own bytes");
         for p in program.pkgs() {

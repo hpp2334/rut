@@ -41,11 +41,10 @@ fn install_hosts(hosts: &mut HostRegistry, ctx: &HostPkgContext, package: rut_dr
 /// free fn over the launcher — send at headers, the readbacks, the
 /// body as the drain
 const SRC: &str = r#"
-import { encode_utf8 } from "builtin";
+import { encode_utf8, launch_future, sleep, select2, LaunchedFutureHandle, Either2 } from "builtin";
 import { HttpClient } from "http";
 import { http_send, http_read_err, http_resp_stream } from "http";
 import { http_body, http_stream_next } from "http";
-import { launch_future, sleep, select2, LaunchedFutureHandle, Either2 } from "futures";
 import { create_logger, logger_log } from "ink";
 
 async function probe(log: opaque, url: str) -> nil {
@@ -157,7 +156,7 @@ offer function boot_drain(url: str) -> nil {
 //
 // The probes drive the `http` ROWS directly: the cancel lane's
 // wire-abort fires when the HOST future itself is cancelled — the
-// futures package's module surface (a `select2` loser, or
+// builtin async surface (a `select2` loser, or
 // `LaunchedFutureHandle::abort` over the launched row future). A
 // rut wrapper cancelled above its await only unwinds its own parked
 // stack (the park law): its host child runs to completion — the
@@ -286,9 +285,8 @@ offer function boot_send_loser(url: str) -> nil {
 /// loudness); the marked `resp!` on the nil side is the `NilDeref`
 /// trap at the `!`'s own site.
 const TRAP_SRC: &str = r#"
-import { encode_utf8 } from "builtin";
+import { encode_utf8, launch_future } from "builtin";
 import { HttpClient } from "http";
-import { launch_future } from "futures";
 import { create_logger, logger_log } from "ink";
 
 async function nil_use(log: opaque, url: str) -> nil {
@@ -481,10 +479,6 @@ fn boot_src(
         stopped_early: Arc::new(AtomicBool::new(false)),
     });
     let mut program = rut_driver::Bundle::builder();
-    let fut = rut_driver::Bundle::parse(rut_futures::ZIP).expect("the async pair walks");
-    for p in fut.pkgs() {
-        program = program.pkg(p.clone());
-    }
     for zip in [rut_ink::ZIP, rut_http::ZIP] {
         let b = rut_driver::Bundle::parse(zip).expect("the package zip parses");
         for p in b.pkgs() {
@@ -495,10 +489,7 @@ fn boot_src(
         rut_driver::Pkg::builder("app", src)
             // the app declares the heads it names (the nameability
             // law — mounted-but-undeclared is D5)
-            .manifest(rut_driver::Manifest::lib(
-                "app",
-                &["http", "futures", "ink"],
-            ))
+            .manifest(rut_driver::Manifest::lib("app", &["http", "ink"]))
             .build(),
     );
     let program = program.root("app").build();
@@ -867,7 +858,7 @@ fn the_cancel_releases_the_parked_pump_and_marks_the_source() {
 
 #[test]
 fn the_select2_loser_read_cancels_through_the_engine_law() {
-    // the futures package's loser law with a HOST child: the second
+    // the builtin select2 loser law with a HOST child: the second
     // read parks against a trickle, the sleep wins the select2, the
     // loser's cascade fires the row's `__cancel` arm — the worker
     // stops between chunks and every later read degrades.

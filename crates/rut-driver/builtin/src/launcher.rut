@@ -1,13 +1,13 @@
-// builtin/launcher.rut — the engine's launcher rows: the async vocabulary the
-// machine itself implements (tasks, timers, races, the manual resolver). A
-// launch is spelled by `futures` alone: the module is the manifest-declared
-// gate (declare `builtin: { launcher: true }` in rut.jsonc to import it).
+// builtin/launcher.rut — `builtin`'s package-private async implementation
+// rows: the async vocabulary the machine itself implements (tasks, timers,
+// races, the manual resolver). The typed surface in `async.rut` is the only
+// consumer; no package outside `builtin` imports these rows.
 import { Future } from "@/future";
 
-export intrinsic function launch<T>(f: Future<T>) -> nil;
-export intrinsic function abort<T>(f: Future<T>) -> bool;
-export intrinsic function sleep(ms: u32) -> Future<nil>;
-export intrinsic function race2<T, U>(a: Future<T>, b: Future<U>) -> Future<u32>;
-export intrinsic function race_all<T>(futs: [Future<T>]) -> Future<u32>;
-export intrinsic function completer<T>() -> Future<T>;
-export intrinsic function resolve<T>(f: Future<T>, v: T) -> bool;
+export(pkg) intrinsic function launch<T>(f: Future<T>) -> nil;
+export(pkg) intrinsic function abort<T>(f: Future<T>) -> bool;
+export(pkg) intrinsic function sleep(ms: u32) -> Future<nil>;
+export(pkg) intrinsic function race2<T, U>(a: Future<T>, b: Future<U>) -> Future<u32>;
+export(pkg) intrinsic function race_all<T>(futs: [Future<T>]) -> Future<u32>;
+export(pkg) intrinsic function completer<T>() -> Future<T>;
+export(pkg) intrinsic function resolve<T>(f: Future<T>, v: T) -> bool;

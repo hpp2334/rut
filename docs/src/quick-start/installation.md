@@ -173,7 +173,7 @@ Usage: rut <COMMAND>
 
 Commands:
   run      compile and run a package directory or a packed archive (`.rutbundle`)
-  new      scaffold a hello-world module directory (the six packages as deps)
+  new      scaffold a hello-world module directory (the five packages as deps)
   install  resolve the url deps and pin them in rut.lock
   fmt      the source formatter — canonical house layout, rewrite in place
   pack     pack a package directory into a deterministic `.rutbundle` archive
@@ -246,7 +246,7 @@ The hand-typed walkthrough is the lesson — the manifest is what you
 are learning. When it is routine, `rut new hello` is the one-step
 equivalent: it scaffolds the directory in three files (`rut.jsonc`
 plus the matching `rut.lock` plus the hello `src/index.rut`), with the
-six repo packages as url deps and the pins already in the lock
+five repo packages as url deps and the pins already in the lock
 ([the rut CLI](../reference/cli.md)).
 
 If that printed, the CLI is ready. Continue to

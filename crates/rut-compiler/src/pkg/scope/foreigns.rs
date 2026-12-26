@@ -340,6 +340,7 @@ impl<'a> PkgScope<'a> {
         site: Site,
         name: rut_ir::Name,
         owner: Spec,
+        decl_module: Vec<Box<str>>,
         params: Vec<rut_ir::Name>,
         args: Vec<TypeId>,
         ret: TypeId,
@@ -351,6 +352,7 @@ impl<'a> PkgScope<'a> {
             ForeignGenericFn {
                 name: name.clone(),
                 owner,
+                decl_module,
                 params,
                 args,
                 ret,
@@ -553,6 +555,7 @@ pub(crate) struct ForeignInherent {
 pub(crate) struct ForeignGenericFn {
     pub(crate) name: rut_ir::Name,
     pub(crate) owner: Spec,
+    pub(crate) decl_module: Vec<Box<str>>,
     pub(crate) params: Vec<rut_ir::Name>,
     pub(crate) args: Vec<TypeId>,
     pub(crate) ret: TypeId,
