@@ -1,7 +1,8 @@
 // Through-wasm e2e gate — the extension-side twin of
 // crates/rut-lsp/tests/corpus.rs (the lsp-align survey §3.6 design).
 // Drives the SHIPPED bin/rut-lsp.wasm over the full repo corpus
-// (pkgs/ + examples/ + demo/src/examples/ + benches/workloads/) through
+// (pkgs/ + crates/rut-driver/builtin/ + examples/ +
+// demo/src/examples/ + benches/workloads/) through
 // the extension's OWN ABI binding (src/wasm.ts, bundled to out/wasm.js
 // by esbuild.mjs) — the exact load path src/extension.ts uses, minus the
 // vscode host. Zero false diagnostics is the alignment lock: the wasm
@@ -76,6 +77,7 @@ const FIXTURE = path.join(__dirname, 'fixtures', 'symbols', 'src', 'index.rut');
 // test/grammar-corpus.js
 const CORPUS_ROOTS = [
     'pkgs',
+    path.join('crates', 'rut-driver', 'builtin'),
     'examples',
     path.join('demo', 'src', 'examples'),
     path.join('benches', 'workloads'),
@@ -192,8 +194,8 @@ async function main() {
     // in `bad` even when a later lane would have thrown first. (A
     // hardcoded std-v8 URL pin once sat ahead of this block and did
     // exactly that masking.)
-    const files = [...rutFiles(path.join(REPO, 'pkgs'))];
-    for (const root of CORPUS_ROOTS.slice(1)) files.push(...rutFiles(path.join(REPO, root)));
+    const files = [];
+    for (const root of CORPUS_ROOTS) files.push(...rutFiles(path.join(REPO, root)));
     files.sort();
     assert.ok(
         files.length >= MIN_CORPUS_FILES,
@@ -436,7 +438,7 @@ async function main() {
         // doors vouch the embed against (any drifted copy drops the
         // jumps, never a wrong one)
         for (const pkg of ['builtin']) {
-            const dir = path.join(REPO, 'pkgs', pkg, 'rut');
+            const dir = path.join(REPO, 'crates', 'rut-driver', 'builtin');
             files.set(
                 `.rut/${pkg}/rut.jsonc`,
                 fs.readFileSync(path.join(dir, 'rut.jsonc'), 'utf8'),
@@ -998,7 +1000,10 @@ async function main() {
                 `def-std probe doc has ${a.diags.length} diagnostic(s): ${JSON.stringify(a.diags[0])}`,
             );
         }
-        const real = fs.readFileSync(path.join(REPO, 'pkgs', 'flow', 'rut', 'src', 'index.rut'), 'utf8');
+        const real = fs.readFileSync(
+            path.join(REPO, 'pkgs', 'flow', 'rut', 'src', 'index.rut'),
+            'utf8',
+        );
         const wantUri = `${FLOW_STORE_DIR}/unpack/src/index.rut`;
         const want = {
             uri: wantUri,
@@ -1039,7 +1044,10 @@ async function main() {
     {
         const BUILTIN_MIRROR = '.rut/builtin/src/stacktrace.rut';
         const coreReal = fs
-            .readFileSync(path.join(REPO, 'pkgs', 'builtin', 'rut', 'src', 'stacktrace.rut'), 'utf8')
+            .readFileSync(
+                path.join(REPO, 'crates', 'rut-driver', 'builtin', 'src', 'stacktrace.rut'),
+                'utf8',
+            )
             .replace(/\r\n/g, '\n');
         const jump =
             'import { StackTrace } from "builtin";\nfunction probe() -> nil {\n    let t = StackTrace();\n}\n';

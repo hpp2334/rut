@@ -1,5 +1,5 @@
 //! `StackTrace::capture()` + the `StackTrace` intrinsic struct
-//! (`pkgs/builtin/rut/src/stacktrace.rut`). The struct's hidden slot carries the
+//! (`crates/rut-driver/builtin/src/stacktrace.rut`). The struct's hidden slot carries the
 //! engine's opaque trace handle. The pins here:
 //!
 //! - the frame walk: RAW frames, innermost first, `[c, b, a]` order at

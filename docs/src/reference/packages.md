@@ -16,10 +16,9 @@ The packages split in two:
   package is ONE directory holding its two halves side by side:
   `rut/`, an ordinary package directory (`rut.jsonc` naming itself +
   `src/`) that a module declares in its manifest `deps`
-  ([project structure](project-structure.md)); and — for every package
-  but `builtin` — `host/`, the crate `rut-<name>` whose `build.rs`
-  embeds `../rut` as its source zip and whose `ZIP` + `pkg()` hand
-  both halves to a Rust embedder
+  ([project structure](project-structure.md)); and `host/`, the crate
+  `rut-<name>` whose `build.rs` embeds `../rut` as its source zip and
+  whose `ZIP` + `pkg()` hand both halves to a Rust embedder
   ([embedding and native modules](embedding.md)). Each one is
   replaceable wholesale; nothing in the engine knows their names.
 
@@ -27,8 +26,7 @@ The packages split in two:
   pkgs/
   ├── ink/         ├── host/   # the crate rut-ink — ZIP + pkg(sink)
   │                └── rut/     # rut.jsonc ("name": "ink") + src/
-  ├── builtin/     └── rut/     # the engine surface — NO crate
-  └── …                        # every package but builtin carries both halves
+  └── …                        # every package carries both halves
   ```
 
   The door — a package crate's whole surface is `ZIP` + `pkg()`
@@ -60,7 +58,11 @@ bind, registered the same way
 ## builtin — the primitive set and its source
 
 `builtin` is ONE package, embedded in the toolchain and mirrored to the
-store (`$RUT_HOME/builtin/`):
+store (`$RUT_HOME/builtin/`). Its source lives at
+`crates/rut-driver/builtin/` (`rut.jsonc` + `src/`), beside the crate
+that embeds it (`crates/rut-driver/src/builtin.rs`); it has no crate, is
+never offered as a package or published, and `pkgs/` holds only
+production user packages.
 
 | package | kind | carries |
 |---|---|---|

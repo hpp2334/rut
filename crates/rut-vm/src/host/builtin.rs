@@ -2,7 +2,7 @@
 //! lowering table, registered under the `builtin` scope.
 //!
 //! The `builtin` package declares the surface as `intrinsic` items
-//! (`pkgs/builtin/rut/src/*.rut`); the bodies live HERE, in the VM:
+//! (`crates/rut-driver/builtin/src/*.rut`); the bodies live HERE, in the VM:
 //! [`HostRegistry::new`](crate::host::registry::HostRegistry::new) seeds the
 //! rows, so an embedder never registers them, and `verify_against` treats the
 //! `builtin` scope as pre-bound.

@@ -756,8 +756,10 @@ catch-all. Tests live in `crates/rut-vm/tests/` as integration crates —
 
 ## Packages: `pkgs/<name>/{host,rut}` — the two-half package law
 
-`pkgs/` is the repo's ONE package home. A package is one directory
+`pkgs/` is the repo's ONE user-package home. A package is one directory
 holding its two halves side by side, and one crate is its only door.
+Every `pkgs/` row is offerable: it has both halves and the crate
+`rut-<name>`, with no exceptions.
 
 - **The layout**: the directory IS named by the package
   (`ink` → `pkgs/ink/`). `rut/` is an ordinary package
@@ -765,14 +767,17 @@ holding its two halves side by side, and one crate is its only door.
   `"version"` equal to the root `Cargo.toml`'s
   `[workspace.package] version` (version lockstep — one bump, every
   half), plus `src/`. `host/` is the crate `rut-<name>` (lib
-  `rut_<name>`) for EVERY package but `builtin`, with or without host
-  rows; inter-package `path` rows point into the sibling's rut half,
-  two levels up from the manifest's own directory
-  (`"../../strbuild/rut"`). The one exception is `builtin`, the engine
-  surface: it sits at `pkgs/builtin/rut/` so the tree has one package
-  home and has NO crate — the driver embeds its files
-  (`crates/rut-driver/src/builtin.rs`) and the VM seeds its rows; nobody
-  offers it.
+  `rut_<name>`), with or without host rows; inter-package `path` rows
+  point into the sibling's rut half, two levels up from the manifest's
+  own directory (`"../../strbuild/rut"`).
+- **The engine-surface home law**: `builtin` is NOT a `pkgs/` row. Its
+  source tree lives beside its carrier crate at
+  `crates/rut-driver/builtin/` in package-directory shape (`rut.jsonc` +
+  `src/`), embedded by `crates/rut-driver/src/builtin.rs`
+  (`BUILTIN_FILES`), mirrored by the CLI and LSP through `BUILTIN_FILES`,
+  and seeded by the VM. It has no crate, is never offered, published, or
+  depended on, and no production file reaches it by a `pkgs/` path. A
+  test-only package is a fixture under `crates/<crate>/tests/data/<name>/`.
 - **The artifact is the zip**: the crate's `build.rs` embeds `../rut`
   through the ONE packer (`rut_native::pack_dir`) — the bytes
   `rut pack pkgs/<name>/rut` answers, what `rut publish` uploads. There
@@ -874,7 +879,9 @@ The law: packages ship as SOURCE ZIPS published per package version to
 the package registry at immutable `<name>@v<version>` GitHub Releases. A
 publishable manifest declares `name` and `version` (strict canonical
 `x.y.z` — three non-negative integers in `0..=4294967295`, no leading
-zeros); every `pkgs/*/rut/rut.jsonc` carries its package version.
+zeros); every `pkgs/*/rut/rut.jsonc` carries its package version (this
+naturally excludes `builtin`, whose source tree at
+`crates/rut-driver/builtin/` has no crate and no publish row).
 
 The release workflow `.github/workflows/publish-package.yml` runs on
 `release: [published]` with `contents: read` and `id-token: write`:

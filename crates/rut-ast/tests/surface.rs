@@ -776,27 +776,29 @@ fn host_fn_terminates_on_malformed() {
     }
 }
 
-/// The packages' surface files are conformance material: `pkgs/builtin/rut`
-/// is ordinary SOURCE, the host packages' `.d.rut` files are ordinary
-/// files whose rows parse as legal host rows, and the corpus parses
-/// clean like the examples do.
+/// The packages' surface files are conformance material: the engine
+/// surface `crates/rut-driver/builtin/` is ordinary SOURCE (it lives
+/// beside its carrier crate, not under `pkgs/`), the host packages'
+/// `.d.rut` files are ordinary files whose rows parse as legal host
+/// rows, and the corpus parses clean like the examples do.
 #[test]
 fn packages_surface_parses_clean() {
-    let root = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../pkgs");
+    let workspace = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..");
+    let builtin = workspace.join("crates/rut-driver/builtin");
     assert!(
-        root.join("builtin/rut/src/index.rut").exists(),
-        "the builtin source tree landed"
+        builtin.join("src/index.rut").exists(),
+        "the engine surface source tree landed beside its carrier"
     );
     // the capture entry is the type method, spelled in the engine
     // surface (the free `capture_stacktrace` fn does not exist)
-    let stacktrace = std::fs::read_to_string(root.join("builtin/rut/src/stacktrace.rut")).unwrap();
+    let stacktrace = std::fs::read_to_string(builtin.join("src/stacktrace.rut")).unwrap();
     let (doc, diags) = parse(&stacktrace);
     assert!(diags.is_empty(), "stacktrace.rut parses clean: {diags:?}");
     let printed = AstPrinter::text_of(&doc);
     assert!(printed.contains("MethodDecl capture"), "{printed}");
 
     let mut files = Vec::new();
-    let mut stack = vec![root];
+    let mut stack = vec![workspace.join("pkgs"), builtin];
     while let Some(dir) = stack.pop() {
         let Ok(entries) = std::fs::read_dir(&dir) else {
             continue;

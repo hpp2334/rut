@@ -1,5 +1,5 @@
 //! `Weak<T>` — the weak reference. The
-//! surface is an ordinary `builtin` source struct (`pkgs/builtin/rut/src/weak.rut`)
+//! surface is an ordinary `builtin` source struct (`crates/rut-driver/builtin/src/weak.rut`)
 //! beside `StackTrace`, constructed by the struct method `Weak::new(v)`
 //! with one member `upgrade() -> ?T`. The pins here:
 //!

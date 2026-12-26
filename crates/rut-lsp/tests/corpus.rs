@@ -11,13 +11,16 @@ mod common;
 use common::*;
 use serde_json::Value;
 
-/// the four corpus trees (the lsp-align survey §6): examples, the
-/// playground classics, the stdlib itself, and the bench workloads
+/// the corpus trees (the lsp-align survey §6): examples, the
+/// playground classics, the stdlib itself, the engine surface tree at
+/// `crates/rut-driver/builtin`, and the bench workloads
 fn corpus() -> Vec<std::path::PathBuf> {
     let roots = [
         std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../examples"),
         std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../demo/src/examples"),
         std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../pkgs"),
+        std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join("../../crates/rut-driver/builtin"),
         std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../benches/workloads"),
     ];
     let mut out = Vec::new();

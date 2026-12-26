@@ -1,10 +1,11 @@
 //! Corpus conformance for the formatter — the round-trip
-//! invariant realized over the four corpus trees (the parser's own
-//! enumerator): every corpus file formats, the formatted text REPARSES
-//! to a clean tree, and formatting is IDEMPOTENT
-//! (`fmt(fmt(x)) == fmt(x)`). The corpus is the conformance suite, not
-//! byte-frozen: the files keep their hand-written layout; only the
-//! three laws above are asserted.
+//! invariant realized over the corpus trees (the parser's own
+//! enumerator, including the engine surface tree at
+//! `crates/rut-driver/builtin`): every corpus file formats, the
+//! formatted text REPARSES to a clean tree, and formatting is
+//! IDEMPOTENT (`fmt(fmt(x)) == fmt(x)`). The corpus is the conformance
+//! suite, not byte-frozen: the files keep their hand-written layout;
+//! only the three laws above are asserted.
 
 mod common;
 
@@ -19,6 +20,8 @@ fn corpus() -> Vec<std::path::PathBuf> {
         std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../examples"),
         std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../demo/src/examples"),
         std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../pkgs"),
+        std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join("../../crates/rut-driver/builtin"),
         std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../benches/workloads"),
     ];
     let mut stack = roots.to_vec();

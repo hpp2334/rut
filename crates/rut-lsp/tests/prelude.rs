@@ -11,8 +11,8 @@ mod common;
 use common::*;
 use std::rc::Rc;
 
-const STACKTRACE: &str = include_str!("../../../pkgs/builtin/rut/src/stacktrace.rut");
-const PRIMITIVES: &str = include_str!("../../../pkgs/builtin/rut/src/primitives.rut");
+const STACKTRACE: &str = include_str!("../../../crates/rut-driver/builtin/src/stacktrace.rut");
+const PRIMITIVES: &str = include_str!("../../../crates/rut-driver/builtin/src/primitives.rut");
 
 /// the store mirror, laid in the env exactly as `rut install` writes
 /// it: the tree carrying the repo bytes — the shape the locate pins

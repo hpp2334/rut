@@ -474,7 +474,7 @@ bytes — see [the `.compile()` law](#the-compile-law)).
 
 ## Packages (`rut-<name>`)
 
-Every package but `builtin` is a crate — `pkgs/<name>/host` = `rut-<name>`
+Every package in `pkgs/` is a crate — `pkgs/<name>/host` = `rut-<name>`
 — and the crate is the package's only door to a Rust host: `ZIP` (the
 packer's bytes over `../rut`) + `pkg()`, which answers a
 `rut_driver::Package` — BOTH halves at once. Fold it through the chain —
@@ -485,7 +485,9 @@ asymmetric contract — an unmounted scope merges inert, so hosts
 blanket-install their subset). The halves stay separately reachable:
 `pkg.hosts` rides `.host(..)` when a host must not mount sources, and
 `ZIP` parses through `Bundle::parse` when a host compiles without a
-chain.
+chain. The engine surface `builtin` is not a `pkgs/` row and has no
+crate: its source lives at `crates/rut-driver/builtin/`, embedded by
+the driver and seeded by the VM.
 
 | crate door | binds |
 |---|---|

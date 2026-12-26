@@ -1,8 +1,9 @@
 //! Corpus conformance — the runnable example projects
 //! (`examples/**`), the playground classics (`demo/src/examples/`),
-//! the stdlib (`pkgs/**`), and the bench workloads: every `*.rut` in
-//! the repo parses with zero diags — one grammar, every file.
-//! Together they are the parser's conformance suite.
+//! the stdlib (`pkgs/**`), the engine surface
+//! (`crates/rut-driver/builtin/**`), and the bench workloads: every
+//! `*.rut` in the repo parses with zero diags — one grammar, every
+//! file. Together they are the parser's conformance suite.
 //!
 //! The file also carries the grammar-law pins that rode the v1
 //! corpus.rs (restored from port-pending at phase 4, names and laws
@@ -24,6 +25,8 @@ fn corpus() -> Vec<std::path::PathBuf> {
         std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../examples"),
         std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../demo/src/examples"),
         std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../pkgs"),
+        std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join("../../crates/rut-driver/builtin"),
         std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../benches/workloads"),
     ];
     let mut stack = roots.to_vec();

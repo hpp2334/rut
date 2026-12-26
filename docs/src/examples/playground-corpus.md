@@ -179,8 +179,9 @@ blurb, and the raw source, in the playground's order. The table above
 quotes each case's first log line, and the tour's blocks run right
 here — quicksort exactly as shipped. Two details worth noticing when
 you browse: the corpus
-is walked by the parser conformance test too (alongside `examples/`
-and `pkgs/` — every `.rut` file in the repo must parse clean),
+is walked by the parser conformance test too (alongside `examples/`,
+`pkgs/`, `crates/rut-driver/builtin/`, `benches/workloads`, and
+`demo/src/examples` — every `.rut` file in the repo must parse clean),
 and one quicksort log line ends with a trailing space the program
 builds on purpose — run it above and look closely.
 

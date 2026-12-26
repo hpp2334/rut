@@ -1,7 +1,8 @@
 //! The splice ≡ cold law (law 8's token stage) — over RANDOM edit
 //! sequences on the corpus fixtures (the runnable example projects,
-//! the playground classics, the stdlib, the bench workloads — the
-//! parser's conformance set) plus a literal-heavy stress fixture.
+//! the playground classics, the stdlib and the engine surface tree,
+//! the bench workloads — the parser's conformance set) plus a
+//! literal-heavy stress fixture.
 //!
 //! Every step: a random text mutation, `Edit::between` (the diff
 //! helper's own law pinned as a side effect), `Source::edit`, then
@@ -159,6 +160,8 @@ fn corpus() -> Vec<std::path::PathBuf> {
         std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../examples"),
         std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../demo/src/examples"),
         std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../pkgs"),
+        std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join("../../crates/rut-driver/builtin"),
         std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../benches/workloads"),
     ];
     let mut stack = roots.to_vec();

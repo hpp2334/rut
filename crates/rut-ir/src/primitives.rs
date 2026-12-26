@@ -4,7 +4,7 @@ use crate::sym::{self, IdentId};
 /// The integer primitives' numeric-method lowering table: `(receiver
 /// prim, method name, intrinsic)` — one row per (prim × op). The
 /// members are declared on the integer `primitive` bodies in
-/// `pkgs/builtin/rut/src/primitives.rut`; the checker validates the source
+/// `crates/rut-driver/builtin/src/primitives.rut`; the checker validates the source
 /// member set against this table and rut-compiler expands the call inline
 /// off the receiver's width. AMBIENT like the primitives themselves.
 pub fn prim_methods() -> Vec<(crate::types::TypeId, IdentId, crate::ops::Intrinsic)> {

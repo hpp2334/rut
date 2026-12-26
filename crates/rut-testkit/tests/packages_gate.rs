@@ -1,9 +1,11 @@
-//! The two-half package law's workspace gate: `pkgs/` is the repo's
-//! production package home — one directory per production package
+//! The engine-surface home law's workspace gate: `pkgs/` is the repo's
+//! production user-package home — one directory per user package
 //! holding its two halves (`rut/` the ordinary package directory,
 //! `host/` the crate `rut-<name>` that is the package's only door to a
-//! Rust host), and `builtin` — the engine surface — is the one
-//! crate-less exception. `pkgs/` holds production packages only; a
+//! Rust host). The engine surface `builtin` is NOT a `pkgs/` row — it
+//! lives beside its carrier crate at `crates/rut-driver/builtin/`
+//! (`rut.jsonc` + `src/`, embedded by `crates/rut-driver/src/builtin.rs`)
+//! and has no `host/` crate. `pkgs/` holds production packages only; a
 //! test-only package is a fixture under
 //! `crates/<crate>/tests/data/<name>/`, never a `pkgs/` row. The gate
 //! pins the layout, the artifact (each crate's `build.rs` embeds
@@ -17,15 +19,13 @@
 
 use std::path::{Path, PathBuf};
 
-/// The repo's production packages — the one package home's rows, each
-/// directory named by its package. `builtin` is the engine surface and
-/// has no crate; the other seven each carry `host/`.
-const PACKAGES: [&str; 8] = [
-    "builtin", "flow", "futures", "http", "ink", "json", "sse", "strbuild",
-];
+/// The repo's production user packages — `pkgs/`'s rows, each
+/// directory named by its package and carrying both halves (`rut/`
+/// and `host/`). The engine surface `builtin` lives beside its carrier
+/// at `crates/rut-driver/builtin/` and is not a row.
+const PACKAGES: [&str; 7] = ["flow", "futures", "http", "ink", "json", "sse", "strbuild"];
 
-/// Each package crate's embedded zip, by package (`builtin` has no
-/// crate — the driver embeds its files).
+/// Each package crate's embedded zip, by package.
 const CRATE_ZIPS: &[(&str, &[u8])] = &[
     ("flow", rut_flow::ZIP),
     ("futures", rut_futures::ZIP),
@@ -35,11 +35,6 @@ const CRATE_ZIPS: &[(&str, &[u8])] = &[
     ("sse", rut_sse::ZIP),
     ("strbuild", rut_strbuild::ZIP),
 ];
-
-/// The one sanctioned path reach: the engine surface's own
-/// `include_str!` embed of `pkgs/builtin/rut` — the driver IS the
-/// builtin half's carrier, and no crate exists for it.
-const SANCTIONED: &str = "crates/rut-driver/src/builtin.rs";
 
 /// This file — the raw-text checks skip it, it spells the words it
 /// refuses.
@@ -417,17 +412,10 @@ fn every_package_is_a_directory_with_its_rut_half() {
 }
 
 #[test]
-fn every_package_but_the_engine_surface_is_a_crate() {
+fn every_package_is_a_crate() {
     let root = workspace_root();
     for name in PACKAGES {
         let host = root.join("pkgs").join(name).join("host");
-        if name == "builtin" {
-            assert!(
-                !host.exists(),
-                "builtin is the engine surface — the driver embeds its files, no crate"
-            );
-            continue;
-        }
         let manifest = std::fs::read_to_string(host.join("Cargo.toml"))
             .unwrap_or_else(|e| panic!("read {}/Cargo.toml: {e}", host.display()));
         assert!(
@@ -467,6 +455,43 @@ fn every_package_but_the_engine_surface_is_a_crate() {
 }
 
 #[test]
+fn the_engine_surface_lives_with_its_carrier() {
+    let root = workspace_root();
+    assert!(
+        !root.join("pkgs/builtin").exists(),
+        "the engine surface `builtin` is not a `pkgs/` row"
+    );
+    let dir = root.join("crates/rut-driver/builtin");
+    assert!(
+        dir.join("rut.jsonc").is_file(),
+        "the engine surface's manifest sits beside its carrier"
+    );
+    assert!(
+        dir.join("src/index.rut").is_file(),
+        "the engine surface's source tree sits beside its carrier"
+    );
+    assert!(
+        !dir.join("host").exists(),
+        "the engine surface has no host crate — the driver embeds its files"
+    );
+    let manifest =
+        std::fs::read_to_string(dir.join("rut.jsonc")).expect("read the engine manifest");
+    assert_eq!(
+        manifest_field(&manifest, "name").as_deref(),
+        Some("builtin"),
+        "the engine surface's manifest names `builtin`"
+    );
+    let version = workspace_version(
+        &std::fs::read_to_string(root.join("Cargo.toml")).expect("read the root manifest"),
+    );
+    assert_eq!(
+        manifest_field(&manifest, "version").as_deref(),
+        Some(version.as_str()),
+        "the engine surface's version is the workspace's"
+    );
+}
+
+#[test]
 fn the_embedded_zip_is_the_packers_bytes() {
     let root = workspace_root();
     for &(name, zip) in CRATE_ZIPS {
@@ -486,11 +511,7 @@ fn the_embedded_zip_is_the_packers_bytes() {
             "the {name} zip's first package is the package itself"
         );
     }
-    assert_eq!(
-        CRATE_ZIPS.len(),
-        PACKAGES.len() - 1,
-        "every package but builtin is a crate"
-    );
+    assert_eq!(CRATE_ZIPS.len(), PACKAGES.len(), "every package is a crate");
 }
 
 #[test]
@@ -498,9 +519,6 @@ fn production_reaches_no_package_by_path() {
     let mut hits = Vec::new();
     for file in production_files() {
         let rel = relative(&file);
-        if rel == SANCTIONED {
-            continue;
-        }
         let Some(text) = read_utf8(&file) else {
             continue;
         };
@@ -513,8 +531,7 @@ fn production_reaches_no_package_by_path() {
     assert!(
         hits.is_empty(),
         "no production path reaches a package — a doc comment may NAME the \
-         package home, only CODE that reaches a path is refused \
-         (`{SANCTIONED}` is the one sanctioned embed):\n{}",
+         package home, only CODE that reaches a path is refused:\n{}",
         hits.join("\n")
     );
 }
