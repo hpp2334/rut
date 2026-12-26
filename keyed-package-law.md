@@ -875,7 +875,15 @@ too. Otherwise a consumer specializing `wrap<i32>` could meet
 to lower it from, while K10 forbids reading `lib`'s source. The owner's
 `templates::typecheck` records the closure; a generic that is only ever
 called inside its own package still has its template in the closure and its
-owner's compile specializes it as today.
+owner's compile specializes it as today. Every exported type's field-default
+IR — generic and non-generic exported structs alike — is also a
+template-closure root: `templates::typecheck` scans each exported struct's
+`FieldRow.default.ir` for generic call targets (`CallTarget::Free`/`Method`/
+`Open` naming a generic with `GenericParam` args) and records those templates
+transitively, so a consumer lowering an omitted default can reach an
+owner-private generic helper (e.g. `export struct Style { public id:
+function(i32)->i32 = function(x: i32)->i32 { return helper<i32>(x); }; }`
+with private `helper<U>` ships `helper`'s `Template` in the owner's data).
 
 **A template is the generic's body typechecked once, against its own
 parameter rows, and recorded as typed IR.**
@@ -1040,7 +1048,9 @@ the `PackageTable` (label rendering needs the session's uniqueness rule,
    `Op::CallI.slot`, vtable fills and yield fills) to its final slot.
    Packages with different local iface orders therefore map independently;
    a package's `yield_slot` entries and `DispatchRows.yield_fills` use the
-   same mapping.
+   same mapping. `DispatchRows.yield_slots` is `Vec<(LocalTy, LocalSlot)>`:
+   each pair maps as `(Numbering.types[t], Numbering.slots[s])` (the second
+   component is a slot ordinal, never through `Numbering.types`).
 3. **Bodies.** For each kept body (first `Defined` per key in topological
    order), renumber in place: `params`, `ret`, `regs`, then every op's type
    operands, call targets, slots and const indices. `Op::map_type_ids` and
@@ -3191,13 +3201,16 @@ Scope: `pkg/roots.rs`, `pkg/body/**` (all `Inst` construction users:
 `call/trait_static.rs`, `compile.rs`), `pkg/declare/**` (`members.rs`),
 `pkg/generic_check.rs`, `pkg/state/mono.rs`, `pkg/resolve/**`, `pkg/scope/**`,
 `pkg/mono.rs`, `pkg/lower/**`, `graph/**` (`emit.rs`'s builders),
-`crates/rut-driver/tests/one_body.rs` (new), `crates/rut-driver/tests/compile_bytes.rs`.
+`crates/rut-driver/tests/one_body.rs` (new), `crates/rut-driver/tests/compile_bytes.rs`,
+`crates/rut-driver/tests/dead_code_checked.rs`.
 
 1. `roots::private` loses its exception: the `boxed` test and its
    `continue` (`pkg/roots.rs:173-186`) are deleted, so a private function
    with an interface-typed parameter is compiled like an exported one —
    once, as a plain root. Every private non-generic body is checked, called
-   or not.
+   or not. `crates/rut-driver/tests/dead_code_checked.rs:89-95` is re-pinned
+   to the two expected diagnostics (the async and boxed cases; `dead_gen<T>`
+   stays silent) and its comment updated.
 2. A call site no longer mints an origin list. The `iface_origins` loop at
    `pkg/body/call/free.rs:249-270` and its twins (`call/inline.rs:325-331`,
    `call/free.rs:394-418`) are deleted; every non-generic callee is asked
@@ -3464,7 +3477,7 @@ callers), `crates/rut-compiler/src/graph/emit.rs` (delete),
    adds `pkg/templates.rs`; `Emitter`/`TyEmitter`/`ask_ty` and the placeholder
    words are deleted from source (no retired registry, no alias); `pkg_pipeline_gate` exceptions for
    `graph/emit.rs` leave; `body_home_gate` updates the template root.
-6. Tests `templates.rs`: `a_field_default_lambda_specializes_per_struct_args` (same and cross-package `Holder<i32>`/`Holder<str>` double instantiation); consumer specializations mint `select2`, `select_all` and `completer` (`a_consumer_specialization_mints_select2`, `..._select_all`, `..._completer`); the frozen digests
+6. Tests `templates.rs`: `a_field_default_lambda_specializes_per_struct_args` (same and cross-package `Holder<i32>`/`Holder<str>` double instantiation); `a_field_default_lambda_calls_an_owner_private_generic_helper` (exported `Style` default calling private `helper<U>` across packages); consumer specializations mint `select2`, `select_all` and `completer` (`a_consumer_specialization_mints_select2`, `..._select_all`, `..._completer`); the frozen digests
    `bytes_generic_struct_with_methods`,
    `bytes_generic_fn_and_method_called`,
    `bytes_cross_pkg_generic_method`; `a_broken_exported_generic_is_refused_by_its_owner_with_no_consumer`;
