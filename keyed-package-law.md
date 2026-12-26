@@ -1041,12 +1041,17 @@ No key that a shared `BodyKey` can reach contains a package-local component;
 `TypeEntry.label` is stored only where the key cannot derive it
 (`CaptureCell`/`Derived`) and must be equal for equal keys. There is no
 `Synthetic { pkg, ordinal }` variant, no `push_local`, and no per-body cell
-counter; a cell is one `Types::intern_row(kind, key, Some(label))`. Every
-`TypeKey` constructor canonicalizes children recursively; `Opt(Fixed(e))`
-stays structural. `TypedIr::substitute` and `IfaceKey` construction call the
-same canonicalizer.
+counter; a cell is one `Types::intern_row(kind, key, Some(label))`.
 
-**Canonical keys.** `Types::intern_row`/`push_row`/`Types::place`/`TypedIr::substitute` normalize keys at entry (the key enums expose no public constructors): they canonicalize children recursively and leave `Opt(Fixed(e))` as `Opt(Fixed(e))`. `opt_row` is **placement**, not key canonicalization: `Types::place(Opt(Fixed(e)))` places `e`, then answers `opt_row(e)` when `e` is crossing, and lays a shape row otherwise. No `Opt(Fixed(e)) -> Fixed(opt_row(e))` rewrite exists.
+**Canonical keys.** A key is canonical **by construction**: the key enums'
+variants are the one spelling of each type, so there is nothing to normalize.
+No canonicalizer exists — `TypeKey::canonical` and `IfaceKey::canonical` are
+not written, and no door (`intern_row`/`push_row`/`place`/`reserve_key`/
+`TypedIr::substitute`) rewrites a key at entry. The one dead spelling is
+`Fixed(TY_OPT_*)` (an optional boot row is `Opt(Fixed(e))`); it is never
+constructed, and `Keys::record` is the one door that refuses it
+(`debug_assert!`), so it never reaches `Keys` and `Types::key_of` never
+answers it. `opt_row` is **placement**, not key canonicalization: `Types::place(Opt(Fixed(e)))` places `e`, then answers `opt_row(e)` when `e` is crossing, and lays a shape row otherwise. No `Opt(Fixed(e)) -> Fixed(opt_row(e))` rewrite exists.
 
 **The fixed prefix.** Every type table starts with thirty rows that its one
 constructor pre-seeds at ids 0..29 — the code's *boot* rows:
@@ -1122,9 +1127,8 @@ package data is in its own table and the Linker converts at the boundary.
 
 Every per-table key→local memo lives beside its table: `Types` uses `Keys`
 (`by_id`/`by_key`, boot-seeded, written at the three row-creating doors
-`intern_row`/`push_row`/`reserve_key`; `reserve_key` canonicalizes the key,
-allocates the placeholder row and records both `Keys` directions before
-children; `place_kind`/`place_*` patch only the reserved row via `row_mut`,
+`intern_row`/`push_row`/`reserve_key`; `reserve_key` allocates the
+placeholder row and records both `Keys` directions before children; `place_kind`/`place_*` patch only the reserved row via `row_mut`,
 which changes no key), and the declaration,
 interface and body row tables expose the same `intern`/`lookup` doors (keyed
 by `NodeKey`, `IfaceKey`, `BodyKey`) so two import paths of one declaration
@@ -1690,9 +1694,8 @@ and a generic trait's declaration descriptor is the open `IfaceKey::Decl` row.
 two-way memo (`by_id`/`by_key`) seeded with the boot rows in
 `Types::new()`. It is written at the three row-creating doors,
 `intern_row(kind, key, None)`, `push_row(kind, key, label)`, and
-`reserve_key(key)` (canonicalize, allocate placeholder row, record both
-directions before placing children); `row_mut` patches a reserved kind
-and changes no key. A capture cell is interned as `CaptureCell { body,
+`reserve_key(key)` (allocate placeholder row, record both directions before
+placing children); `row_mut` patches a reserved kind and changes no key. A capture cell is interned as `CaptureCell { body,
 binding }` by its own body's lowering; no `push_local` door and no per-body
 counter exist.
 
@@ -2348,9 +2351,10 @@ the owner had raised it.
 12. `crates/rut-compiler/tests/keyed_law.rs` pins K18 as source gates and
     public behavior: source gates assert `TypeEntry` has exactly the fields
     `key`, `kind`, `label`, `open`, that `label` is `Some` only on a
-    `CaptureCell`/`Derived` row, that the Linker skips `open` rows, that
-    `TypeKey::canonical` leaves `Opt(Fixed(e))` structural, that `Keys` is
-    boot-seeded with both shapes, and that `Types::key_of`'s boot arm answers
+    `CaptureCell`/`Derived` row, that the Linker skips `open` rows, that no
+    canonicalizer exists (`rg -n 'fn canonical' crates/rut-compiler/src` is
+    empty) and `Fixed(TY_OPT_` is spelled nowhere under `crates/*/src`, that
+    `Keys` is boot-seeded with both shapes, and that `Types::key_of`'s boot arm answers
     `Fixed(id)` for a non-optional row and `Opt(Fixed(e))` for an optional
     one; `rg -n 'types::Inst\b|\.inst\b' crates/*/src` is empty (comments
     included). Public-driver behavior tests assert the label spellings
@@ -2372,8 +2376,8 @@ the owner had raised it.
     `TypeKey`/`IfaceKey`/`BodyKey`/`DeclSpec` match in the contracts is
     exhaustive (source match arms); `Types::place` has an arm for every
     `TypeKey` variant; `Local*` newtypes index their own tables and the
-    Linker maps only closed rows; `TypeKey::canonical` leaves
-    `Opt(Fixed(e))` structural; `Keys` boot seeding has both shapes; and
+    Linker maps only closed rows; no canonicalizer exists and `Keys::record`
+    refuses `Fixed(TY_OPT_*)`; `Keys` boot seeding has both shapes; and
     `Types::key_of` answers `Fixed(id)` for a non-optional boot row and
     `Opt(Fixed(e))` for an optional one. Public-driver behavior tests cover
     the same laws through `Program`; no test reads internal state.
@@ -2605,9 +2609,9 @@ a `CaptureCell`/`Derived` row, whose key cannot derive the whole label and which
 | 24 | every compile diagnostic is `OwnedDiag { pkg, module_name, diag }`; `compile_pkgs` labels it with `DiagLabels` (from `PackageTable::label`); a template-lowering diagnostic is owned by the template's package and rendered with its label/module name; `Linker::link` takes `DiagLabels`; `Program.name` is the root label; `ProgramGraph::of_manifests` takes a roots slice and `check_program` gates every loaded root |
 | 25 | the Linker assigns program ids for types, interfaces, consts and bodies in that order before laying any row or descriptor; interface descriptors are built from keys; slots are package-local ordinals mapped by a per-package `Numbering.slots` to final slots assigned by final topological iface order; `DispatchRows` merge/dedup by key, first writer wins, conflicting filler rejected by key equality (no diagnostic), every final type gets a `None` default row; `Program::finish` owns D19 |
 | 26 | `Template { decl: NodeKey, name: Name, params: Vec<GenericParamKey>, ir: TypedIr }`; `TypedIr::substitute` matches exact `(owner, param)` pairs; a specialization cycle is caught by an in-progress stack keyed by active declaration `NodeKey`, memoized in `specializations`; template `templates` is the transitive closure of exported templates ∪ own-reachable generic roots |
-| 27 | `Types::place` is an exhaustive match over `TypeKey` taking a `PlaceCtx { inputs, scope, types, names, pkg, owner, at, body_key: Option<BodyKey>, hosts, build }` (package-level stages pass None; lowering/checking sets Some): `Fixed` → same id (non-optional boot rows only); `Opt(elem)` places `elem`, then answers `opt_row(elem)` when crossing or patches a shape row; shapes (`Array/Map/Tuple/Fn`) via `TypeComposing`; `Future(elem)` composes `TypeComposing::future(elem)`; `Decl` uses owner's concrete row or substitutes the type template (with intrinsic/linkage rules); `IfaceObj` lays row + descriptor via `place_iface` (reserve slot before signatures); `CaptureCell` answers from the compile's own table or is `PlaceError::NotPlaced` (no foreign re-lay); `Derived` resolves by its key; `GenericParam` only inside substitution; memoized by canonical key; owner lookup searches own scope then `deps ∪ closure` |
-| 28 | **the structural-optional law**: `TypeKey::canonical` recursively canonicalizes children and leaves `Opt(Fixed(e))` structural; `Fixed` covers non-optional boot rows only, and an optional boot row is keyed `Opt(Fixed(e))`; `Fixed(TY_OPT_*)` is never constructed and `Keys::record` refuses it; `Types::new()` seeds `Keys` with both shapes — `Fixed(id) <-> id` for non-optional boot rows and `Opt(Fixed(e)) <-> opt_row(e)` for optional ones; `Types::key_of` is total; `opt_row` is placement, not canonicalization; `row_mut` writes no `Keys`; `Keys` is written at `intern_row`/`push_row`/`reserve_key` and erased by `unreserve_key`/`unreserve_iface` (reserve_key canonicalizes, allocates the placeholder row and records both directions before children; place_* patch only reserved rows via row_mut; rollback drops the key entry and leaves the reserved row open at its stable index — no Vec removal); boot rows never enter through them |
-| 29 | type/interface keys: `IfaceKey { Decl { decl, type_args } }` (generic trait descriptors are open `Decl`); `TypeKey::IfaceObj(IfaceKey)`; `IfaceEntry` descriptors are key-based (`IfaceDescKeys`) until the Linker maps them; `TypeKey::Future(Box<TypeKey>)` is the structural future cell (`TyKind::Future { elem }`); `CaptureCell` (capture cells)/`Derived` replace package-local synthetic rows; every key constructor canonicalizes |
+| 27 | `Types::place` is an exhaustive match over `TypeKey` taking a `PlaceCtx { inputs, scope, types, names, pkg, owner, at, body_key: Option<BodyKey>, hosts, build }` (package-level stages pass None; lowering/checking sets Some): `Fixed` → same id (non-optional boot rows only); `Opt(elem)` places `elem`, then answers `opt_row(elem)` when crossing or patches a shape row; shapes (`Array/Map/Tuple/Fn`) via `TypeComposing`; `Future(elem)` composes `TypeComposing::future(elem)`; `Decl` uses owner's concrete row or substitutes the type template (with intrinsic/linkage rules); `IfaceObj` lays row + descriptor via `place_iface` (reserve slot before signatures); `CaptureCell` answers from the compile's own table or is `PlaceError::NotPlaced` (no foreign re-lay); `Derived` resolves by its key; `GenericParam` only inside substitution; memoized by key; owner lookup searches own scope then `deps ∪ closure` |
+| 28 | **the structural-optional law**: an optional is one structural spelling, `Opt(Fixed(e))` for a boot `e`, and keys are canonical by construction — no canonicalizer exists (`TypeKey::canonical`/`IfaceKey::canonical` are not written) and no door rewrites a key; `Fixed` covers non-optional boot rows only; `Fixed(TY_OPT_*)` is never constructed and `Keys::record` refuses it (`OPT_ROWS`); `Types::new()` seeds `Keys` with both shapes — `Fixed(id) <-> id` for non-optional boot rows and `Opt(Fixed(e)) <-> opt_row(e)` for optional ones; `Types::key_of` is total; `opt_row` is placement, not canonicalization; `row_mut` writes no `Keys`; `Keys` is written at `intern_row`/`push_row`/`reserve_key` and erased by `unreserve_key`/`unreserve_iface` (reserve_key allocates the placeholder row and records both directions before children; place_* patch only reserved rows via row_mut; rollback drops the key entry and leaves the reserved row open at its stable index — no Vec removal); boot rows never enter through them |
+| 29 | type/interface keys: `IfaceKey { Decl { decl, type_args } }` (generic trait descriptors are open `Decl`); `TypeKey::IfaceObj(IfaceKey)`; `IfaceEntry` descriptors are key-based (`IfaceDescKeys`) until the Linker maps them; `TypeKey::Future(Box<TypeKey>)` is the structural future cell (`TyKind::Future { elem }`); `CaptureCell` (capture cells)/`Derived` replace package-local synthetic rows; the key enums' variants are the one spelling |
 | 30 | `BodyEntry { key: BodyKey, code: Option<FuncCode> }`; `Specialization { generic: NodeKey, type_args: Vec<TypeKey>, body: LocalBody }`; `Build` exposes `body_slot`/`define_body`; the old body sink `Build::place` is renamed so `place` names only the type crossing; `LocalFn` is `LocalBody` |
 
 
@@ -2946,12 +2950,12 @@ pub(crate) enum HostFamily { HostAsync(HostAsyncPart) }
 pub(crate) enum HostAsyncPart { Start, Yield, Take, Cancel }
 
 impl TypeKey {
-    /// recursive canonicalizer: children first; Opt(Fixed(e)) stays structural.
-    /// Fixed is a non-optional boot row; optional boot rows are keyed Opt(Fixed(e)).
-    pub(crate) fn canonical(self) -> TypeKey;
+    // No canonicalizer: the variants are the one spelling. `Fixed` is a non-optional
+    // boot row; optional boot rows are keyed Opt(Fixed(e)); Fixed(TY_OPT_*) is never
+    // built — Keys::record is the one door that refuses it.
     pub(crate) fn mentions_generic_param(&self) -> bool; // true for a top-level GenericParam leaf, and recursively when any child/Future/iface/body key leaf is GenericParam
 }
-impl IfaceKey { pub(crate) fn canonical(self) -> IfaceKey; }
+// No `impl IfaceKey` constructor door: nothing rewrites a key anywhere in the crate.
 // Phase-1/2 shared vocabulary (used by typed IR from Phase 2 and by place/data later):
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) enum BoundTarget { Iface(IfaceKey), Type(TypeKey), Union(Vec<TypeKey>) }
@@ -3074,7 +3078,7 @@ impl TypedIr {
     /// TypeExpr::Key leaves and returns Err(PlaceError::ProjectionInKey(key)) when a projection would
     /// enter such a slot; a valid template therefore records a projection-dependent target as
     /// CallTarget::Open and lowers it after resolving the projection. `substitute(&[TypeKey])` is the
-    /// infallible TypeKey convenience delegating here with TypeExpr::Key leaves and canonicalizing.
+    /// infallible TypeKey convenience delegating here with TypeExpr::Key leaves.
     pub(crate) fn substitute(&self, params: &[GenericParamKey], type_args: &[TypeKey]) -> TypedIr;
     pub(crate) fn substitute_expr(&self, params: &[GenericParamKey], type_args: &[TypeExpr]) -> Result<TypedIr, PlaceError>;
     pub(crate) fn subst_key(&self, params: &[GenericParamKey], type_args: &[TypeExpr], key: &TypeKey)
@@ -3317,8 +3321,9 @@ pub(crate) struct Keys { /* TypeId <-> TypeKey; boot-seeded: Fixed for non-optio
 impl Keys {
     pub(crate) fn lookup(&self, key: &TypeKey) -> Option<TypeId>;
     pub(crate) fn record(&mut self, ty: TypeId, key: TypeKey);
-    // debug_assert!: a Fixed key is never an optional boot row
-    // (opt_row(ty).is_none()); optional boot rows are recorded as Opt(Fixed(e)).
+    // debug_assert!: a Fixed key's id is never an optional boot row
+    // (!OPT_ROWS.contains(&id) — opt_row answers the row OF `?elem`; it does not
+    // test whether an id is optional); optional boot rows are recorded as Opt(Fixed(e)).
 }
 impl Types {
     pub(crate) fn key_of(&self, ty: TypeId) -> TypeKey; // total: non-optional boot row -> Fixed(id); optional boot row -> Opt(Fixed(e)); never Fixed(TY_OPT_*)
@@ -3333,12 +3338,12 @@ impl Types {
     pub(crate) fn unreserve_key(&mut self, key: &TypeKey); // rollback on any PlaceError: drop the key's Keys entry only; the reserved row stays at its stable index marked open
     pub(crate) fn unreserve_iface(&mut self, key: &IfaceKey); // same rollback for a reserved iface descriptor row
     pub(crate) fn place(ctx: &mut PlaceCtx<'_, '_>, key: &TypeKey) -> Result<TypeId, PlaceError> {
-        let key = key.clone().canonical();
-        if key.mentions_generic_param() { return Err(PlaceError::OpenKey(key)); }
-        if let TypeKey::Fixed(id) = key { return Ok(id); } // non-optional boot row only
-        if let Some(id) = ctx.types.lookup_key(&key) { return Ok(id); }
-        let reserved = ctx.types.reserve_key(&key);
-        let placed: Result<(), PlaceError> = match &key {
+        // `key` is canonical by construction; nothing rewrites it here
+        if key.mentions_generic_param() { return Err(PlaceError::OpenKey(key.clone())); }
+        if let TypeKey::Fixed(id) = key { return Ok(*id); } // non-optional boot row only
+        if let Some(id) = ctx.types.lookup_key(key) { return Ok(id); }
+        let reserved = ctx.types.reserve_key(key);
+        let placed: Result<(), PlaceError> = match key {
             TypeKey::Decl { decl, type_args } => place_decl(ctx, decl, type_args, &key, reserved), // owner concrete row re-lay or template substitution
             TypeKey::Array(_) | TypeKey::Opt(_) | TypeKey::Map(_, _)
             | TypeKey::Tuple(_) | TypeKey::Fn { .. } | TypeKey::Future(_) => place_shape(ctx, &key, reserved), // TypeComposing over placed children (Future via TypeComposing::future)
@@ -3397,7 +3402,8 @@ impl PlaceError {
 // returns Err(()); every PlaceError crossing into a TcResult goes through this door — no silent `?`.
 impl TypeExpr {
     /// resolve Key/Elem/Deref/Field/Member (and every nested Future/IfaceExpr argument) against the
-    /// concrete type in `ctx` through the shared `Types::place` and `PlaceCtx::member` doors; canonicalize;
+    /// concrete type in `ctx` through the shared `Types::place` and `PlaceCtx::member` doors, answering
+    /// the one spelling directly (nothing rewrites a key afterwards);
     /// lowering resolves every node/binding/param/ret TypeExpr BEFORE any D-decision
     pub(crate) fn resolve(&self, ctx: &mut PlaceCtx<'_, '_>) -> Result<TypeKey, PlaceError>;
 }
@@ -3741,8 +3747,9 @@ and the `public_face` internal-file list (no `stage_tree_gate` top-level module 
    `ModuleRef`, `NativeId`, `TypeKey` (all variants including `Future`,
    `IfaceObj`, `CaptureCell`, `Derived`, `GenericParam`, `Fixed`), `IfaceKey`,
    `BodyKey` (`Node`, `HostFamily { of, family }`, `EngineNative`),
-   `HostFamily::HostAsync` with parts `Start/Yield/Take/Cancel`,
-   `TypeKey::canonical` (children first; `Opt(Fixed(e))` stays structural).
+   `HostFamily::HostAsync` with parts `Start/Yield/Take/Cancel`. No
+   canonicalizer is written (`TypeKey::canonical`/`IfaceKey::canonical` do
+   not exist): the variants are the one spelling.
    All key enums derive `Clone, PartialEq, Eq, Hash, Debug`; `NodeId` is
    `{ kind: NodeKindId, idx: u32 }`.
 2. `pkg/state/keys.rs`: the `Keys` capsule (`by_id`/`by_key`), boot-seeded
@@ -3774,10 +3781,10 @@ and the `public_face` internal-file list (no `stage_tree_gate` top-level module 
    (`Keys`); add `keyed/key.rs` and `keyed/label.rs` to `public_face.rs`
    internal files; ensure `pkg/state/keys.rs` names
    `crate::keyed`, never `crate::graph` (the state-layer gate,
-   `stage_tree_gate.rs:95-105`). Add `keyed_keys.rs` as a source-text gate plus public-driver behavior tests (no test-only `pub` doors): the source gate checks the two-shape boot seeding, the canonical constructor (no `Opt(Fixed(e))` rewrite), and binding-ordinal logic; driver tests check `key_of`, `Keys::lookup`, `Types::place` and the `?i32` label.
-5. `TypeKey::canonical` and `label` are in `keyed/key.rs`/`keyed/label.rs`;
-   `keyed_keys.rs` pins them as source gates (the canonical constructor text
-   and the `label` signature/arms), and public-driver behavior tests pin key
+   `stage_tree_gate.rs:95-105`). Add `keyed_keys.rs` as a source-text gate plus public-driver behavior tests (no test-only `pub` doors): the source gate checks the two-shape boot seeding, the absence of a canonicalizer (`rg -n 'fn canonical' crates/rut-compiler/src` is empty), that `Fixed(TY_OPT_` is spelled nowhere under `crates/*/src` (the refusal in `Keys::record` tests `OPT_ROWS` and spells no id), the `Types::place` arms (`Fixed` early return, `Opt` through `opt_row`) and `Types::key_of`'s boot arm, and binding-ordinal logic; public-driver behavior tests pin the effects — `?i32` crossing a package boundary is the boot row `TY_OPT_I32` labelled `?i32` through `Program`/`type_name`, and all nine digests are unchanged.
+5. `label` is in `keyed/label.rs`; `keyed_keys.rs` pins it as a source gate
+   (the `label` signature/arms) and pins that `keyed/key.rs` defines no
+   canonicalizer, and public-driver behavior tests pin key
    folding and label rendering through `Program`/`type_name` — no test reads
    `pub(crate)` state or installs a `LabelNames` mock. Integration with the
    compile's labels waits for Phase 6 (one old render site remains until
@@ -4169,7 +4176,7 @@ and the docs listed below.
    `place_iface`; `Future(elem)` composes `TypeComposing::future(elem)` over
    its placed child (structural `TyKind::Future`, no interface descriptor);
    `CaptureCell` from the compile's table or `NotPlaced`, `Derived` by its key; a `GenericParam` key returns `Err(PlaceError::OpenKey(key))` outside substitution; memoized by
-   canonical key; own data from `PlaceCtx.scope`, foreign from `deps ∪ closure`. Delete the separate type-ask
+   key; own data from `PlaceCtx.scope`, foreign from `deps ∪ closure`. Delete the separate type-ask
    path (`resolve/inst.rs`'s carried placement / The `ask_ty`/`Emitter::instantiate` type asks move to `place` here; the body-ask template path moves in Phase 6 Part B.
    `LabelNames`/`label` live in `keyed/label.rs`; `CompileLabels` in `pkg/label.rs`; `GraphLabels` in `link/label.rs`; the seven old label renders and the pushed-row
    renders call it; `TypeEntry.label` is `Some` only on `CaptureCell`/`Derived`.
@@ -4923,9 +4930,9 @@ a bare parameter to whatever the argument is (`body/generic.rs:173-196`).
   `:116-119`), both at `pkg/state/mod.rs:518-532`. A third door patches in
   place and bypasses both: `Types::row_mut` (`pkg/state/mod.rs:508-510`).
   **A key is recorded at exactly the three row-creating doors
-  (`intern_row`, `push_row`, `reserve_key`); `reserve_key` canonicalizes the
-  key, allocates the placeholder row and records both `Keys` directions
-  before children; `row_mut` patches a reserved kind and changes no key.** `Types::new()` seeds `Keys` with both shapes: `Fixed(id) <-> id` for non-optional boot rows and `Opt(Fixed(e)) <-> opt_row(e)` for optional boot rows.
+  (`intern_row`, `push_row`, `reserve_key`); `reserve_key` allocates the
+  placeholder row and records both `Keys` directions before children;
+  `row_mut` patches a reserved kind and changes no key.** `Types::new()` seeds `Keys` with both shapes: `Fixed(id) <-> id` for non-optional boot rows and `Opt(Fixed(e)) <-> opt_row(e)` for optional boot rows.
 - `intern_row` sites: `pkg/state/composing.rs:112,129,149,159,186,215`
   (`[T]`, map, fn type, interface object, non-crossing `?T`, tuple);
   `pkg/resolve/inst.rs:327` (the check's scratch instantiation), `:394`
@@ -5218,8 +5225,8 @@ A key per declaration makes every declared type one row per declaration.
     type/function; the stage table is copied once; the key invariants,
     placeholder/dedup/ordering rules, diagnostic provenance, and the
     per-phase recipes and judges are explicit; `keyed_law.rs` checks the
-    contract closure, exhaustive matches, local-id indexes, canonical keys
-    and boot keys.
+    contract closure, exhaustive matches, local-id indexes, the
+    canonical-by-construction rule and boot keys.
 12. **Out of scope explicit?** Yes, including human acts, the embedder's
     registration spelling, the optimizer, tree shaking, and the remaining
     senses of *record*.
