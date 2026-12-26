@@ -697,7 +697,9 @@ and memoized on `(key_of(source), iface, key_of(concrete))`.
   Vec<TypeKey>, ret: TypeKey, is_async: bool, type_params: usize }`;
   `host_rows` holds one record per declared host/intrinsic row (plain host `Node`, host async,
   declared `__*_yield`, `reflect_*`, `StackTrace`/`Weak` members; InlineCodec codec rows excluded)
-  and each synthesized yield/family row, including nested-module rows (`rut/http/src/stream/index.rut:14`); `decl` is
+  and each synthesized yield/family row, including nested-module rows; declared host thunks get
+  `fid: Some` (Node or HostAsync Start) and intrinsic members `fid: None` (Linker lazily mints
+  EngineNative on reference) (`rut/http/src/stream/index.rut:14`); `decl` is
   Some for every declaration's own record, `native` Some only for intrinsic-table declarations
   (see `HostRowEntry` contract). Every `host::lay` row is recorded there — none is dropped by a
   filter. The
@@ -2592,8 +2594,12 @@ pub(crate) struct HostRowRecord {
 // crates/rut-compiler/src/host.rs — HostRows (Phase 6 amended shape)
 pub(crate) struct HostRowEntry {
     pub row: HostRow, pub params: Vec<TypeKey>, pub ret: TypeKey, pub module: ModuleId,
-    pub leaf: IdentId, pub fid: LocalBody, pub record: HostRowRecord,
+    pub leaf: IdentId, pub fid: Option<LocalBody>, pub record: HostRowRecord,
 } // every field is read by mint_rows through HostRows::entries()/entry_for(); snapshot reads record
+// `fid` is Some for a declared host row whose own thunk host::lay defines: plain host -> Node { node, [] };
+// host async -> HostFamily { of: decl, family: HostAsync(Start) }; a declared intrinsic-table member
+// (native: Some) has fid: None (no package body; Linker mints EngineNative(id) lazily on first reference,
+// so unused intrinsic rows mint/ship nothing and no unclaimed None body triggers L1).
 pub(crate) struct HostRows {
     /* declared own entries: Vec<HostRowEntry>; synth records: Vec<HostRowRecord> — private */
 }
@@ -2605,12 +2611,13 @@ impl HostRows {
     pub(crate) fn entry_for(&self, decl: &NodeKey) -> Option<&HostRowEntry>;
     pub(crate) fn push_synthesized(&mut self, record: HostRowRecord); // idempotent by record.key; Build::body_slot owns the body reservation
 }
-// A synthesized family/yield row is just a HostRowRecord { key: HostFamily{..}, decl: None,
-// native: None, params/ret: concrete family-part TypeKeys, is_async/type_params as the family };
-// lowering registers it via push_synthesized; Build::body_slot(key) reserves its LocalBody (no fid
-// is stored here). Foreign consumers need no HostRow/module/leaf metadata (which exists only on
-// declared own HostRowEntry rows). snapshot chains declared records + synthesized records into
-// PkgCompiledData.host_rows.
+// A synthesized family/yield row is just a HostRowRecord { key: HostFamily{..}, decl: Some(owner row)
+// for a synthesized part of a named row else None, native: None, params/ret: concrete family-part
+// TypeKeys, is_async/type_params as the family }; foreign or own lowering renders registration from
+// the key + CompileInputs::registration/owner data, defines the host-bound body at body_slot(key) via
+// Build::define_body (FuncCode name+host some rendered string, params/ret mapped, code []), and pushes
+// the record via HostRows::push_synthesized(record) — no HostRow/module/leaf metadata is needed for
+// synthesis. snapshot chains declared records + synthesized records into PkgCompiledData.host_rows.
 // One record per declared host/intrinsic row (plain host, host async, declared __*_yield, reflect_*,
 // StackTrace/Weak members) and per synthesized yield/family row; InlineCodec free rows (codec/panic)
 // are EXCLUDED from HostRows entirely (no entry, no record, no body — only NativeTable lookup and
@@ -3582,8 +3589,15 @@ and the docs listed below.
    native, params/ret, is_async, type_params) behind
    `record_for`/`key_of`/`records`/`entries`/`entry_for`; it pairs each declared
    `__*_yield` row with its raw row and records every `reflect_*`/`StackTrace`/
-   `Weak` declaration's NodeKey/key/native. Lowering later pushes synthesized
-   family/yield `HostRowRecord`s through `HostRows::push_synthesized`;
+   `Weak` declaration's NodeKey/key/native. It defines a declared plain host
+   row's own `Node` thunk and a declared host-async row's
+   `HostFamily(HostAsync(Start))` thunk, recording their `fid`; a declared
+   intrinsic-table member has `fid: None` and its `EngineNative(id)` body is
+   minted lazily by the Linker only when referenced. Foreign/own lowering of a
+   host async/raw call synthesizes family/yield `HostRowRecord`s, renders
+   registration from the key + owner data, defines the host-bound body at
+   `body_slot(key)`, and pushes the record through
+   `HostRows::push_synthesized` (no HostRow/module/leaf metadata needed);
    `snapshot.host_rows` is `HostRows::records().cloned().collect()` over both
    declared and synthesized records.
    `Build` absorbs `ProgramBuild` (`body_slot`, `define_body`, offers and
