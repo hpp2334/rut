@@ -931,6 +931,14 @@ a method's `<T>` (`Box2<T>::same<T>`) do not collapse. `Template.params` is
 `Vec<GenericParamKey>` from the declaration's parameter list in order; its
 labels find the parameter `Name` in the owner declaration's `generics`.
 
+**Same-key recursion.** `templates::specialize` checks
+`find_specialization(BodyKey::Node { node: tpl.decl, type_args })` first; a
+miss reserves `Build::body_slot(key)` and calls
+`record_specialization(Specialization { generic, type_args, body })` before
+lowering, so a generic body calling itself at the same `type_args` returns
+its own reserved `LocalBody` instead of tripping the cycle guard (a lowering
+failure rolls the memo back).
+
 **The cycle guard.** `Build`/`specialize` holds an in-progress stack keyed
 by `active declaration `NodeKey`` (a capsule that dies with the compile),
 shared as `Rc<RefCell<Vec<NodeKey>>>`; `Build::enter_cycle(decl, owner, name,
@@ -948,7 +956,13 @@ active declaration is refused by `enter_cycle` itself, which emits `Build::err(
 owner, module_name, at, "generic instantiation cycle: `{name}`
 instantiates itself")` (the existing text, `pkg/mono.rs:34`,
 `graph/emit.rs:164`) and returns `Err(())` without pushing; the template's
-resolved `name` supplies `{name}`. Because the guard owns a clone of the
+resolved `name` supplies `{name}`. A same-key recursive specialization is
+NOT a cycle: `specialize` checks `find_specialization` for `BodyKey::Node {
+node: tpl.decl, type_args }` before `enter_cycle`, and on a miss (after
+entering the guard) reserves `body_slot(key)` and records the
+`Specialization` BEFORE lowering, so the recursive call returns that
+reserved `LocalBody`; only a different-`type_args` recursion on the active
+declaration is refused. Because the guard owns a clone of the
 `Rc`, a failing lowering can return through `?` while `drain`/`bodies::run`
 continue compiling later bodies without leaving a phantom active
 declaration that would cause false cycle diagnostics. A key already
@@ -1004,14 +1018,27 @@ K9 now has **two crossing operations and three read doors**:
 
 
 `place_decl` handles a declared type key: if the owner has a concrete
-`TypeEntry` for the key, re-lay its kind; otherwise substitute the owner's
-type template fields. In both branches field defaults come from the owner's
-`DeclEntry::Struct` via `CompileInputs::field_default(decl, type_args, field)
--> Result<Option<FieldDefaultIr>, PlaceError>` (substituted `FieldDefaultIr.ir` via `TypedIr::substitute_expr` over `TypeExpr` args; a projection into a key-only slot is `Err(PlaceError::ProjectionInKey)`); record typecheck
-and lowering read that door, so defaults cross even when the owner already
-instantiated the concrete row (the old `record_literals` cross-package-default
-refusal pin is updated to the carried behavior and the structs book page
-notes it).
+`TypeEntry` for the key, re-lay its kind through `place_kind`; otherwise
+substitute the owner's type template fields. In both branches field defaults
+come from the owner's `DeclEntry::Struct`: when `decl.pkg == ctx.pkg` (an own
+declaration) they go through `PlaceCtx::own_field_default(decl, type_args,
+field)`; when `decl.pkg` is foreign they go through
+`CompileInputs::field_default(decl, type_args, field)` — both return
+`Result<Option<FieldDefaultIr>, PlaceError>` with the substituted
+`FieldDefaultIr.ir` (`TypedIr::substitute_expr` over `TypeExpr` args; a
+projection into a key-only slot is `Err(PlaceError::ProjectionInKey)`).
+Own defaults resolve recursively on demand: `own_field_default` (a `&mut`
+door) first checks `Build::field_default(owner, field)`; if absent it runs
+`field_defaults::resolve_one(ctx, owner, field)` — which records a
+provisional entry before descending into any nested struct default, carries a
+visited stack for a `field-default cycle` diagnostic, and stores the final
+`FieldDefaultIr` — then clones and substitutes it with `params`/`type_args`.
+Foreign owners are already compiled with every default stored. Thus nested
+private defaults and own defaults resolve in either dependency order;
+record typecheck and lowering read the same doors, so defaults cross even
+when the owner already instantiated the concrete row (the old
+`record_literals` cross-package-default refusal pin is updated to the carried
+behavior and the structs book page notes it).
 (`DeclEntry::Struct.fields` / `Enum`/`Interface` signatures as `TypeKey`
 expressions) at `type_args`, apply `Linkage::Intrinsic`'s hidden field and
 intrinsic mark (`pkg/resolve/inst.rs:454-456`), lay the `impls`/`requires`
@@ -2473,7 +2500,8 @@ pub(crate) struct FieldDefaultIr {
 // params is the owning struct's GenericParamKey list; field_default substitutes ir with params/type_args via TypedIr::substitute_expr
 // and sets type_args to that instantiation's TypeExpr slice. `field_defaults::typecheck(ctx)` runs after `declare::all` and before
 // `typecheck::own`; it records one FieldDefaultIr per omitted-field default via `ctx.build.put_field_defaults`;
-// `typecheck::own`/`templates::typecheck`/`snapshot` read them via `Build::field_defaults()`, and `snapshot` attaches each into
+// `typecheck::own`/`templates::typecheck`/`snapshot` read them via `Build::field_defaults()` (or
+// Build::field_default / PlaceCtx::own_field_default), and `snapshot` attaches each into
 // `DeclEntry::Struct.fields[*].default` (the compiled-data read path); lowering an
 // omitted field default uses Lowerer::lower_inline(default, expected) (binding/frame rebasing, ctx.owner pushed/popped to default.ir.pkg;
 // the owner struct's substituted type_args resolve to TypeKeys and key every lambda/async block inside the default as
@@ -2718,11 +2746,12 @@ impl PlaceCtx<'_, '_> {
     pub(crate) fn own_template(&self, key: &NodeKey) -> Option<&Template>;
     pub(crate) fn own_decl_facts(&self, key: &NodeKey) -> Option<DeclFacts>;
     pub(crate) fn own_registration(&self, key: &BodyKey) -> Option<Box<str>>;
-    pub(crate) fn own_field_default(&self, decl: &NodeKey, type_args: &[TypeExpr], field: IdentId)
+    pub(crate) fn own_field_default(&mut self, decl: &NodeKey, type_args: &[TypeExpr], field: IdentId)
         -> Result<Option<FieldDefaultIr>, PlaceError>;
-    // own_field_default searches Build::field_defaults() by owner/field, clones the stored FieldDefaultIr,
-    // performs the same TypedIr::substitute_expr(params, type_args) as PkgCompiledData::field_default, and
-    // writes type_args into the returned copy (own generic defaults are never left GenericParam-open).
+    // own_field_default checks Build::field_default(decl, field); if absent it calls
+    // field_defaults::resolve_one(ctx, decl, field) recursively (provisional record + visited cycle guard),
+    // then clones/substitutes via TypedIr::substitute_expr(params, type_args) and writes type_args into
+    // the returned copy (own generic defaults are never left GenericParam-open).
     pub(crate) fn own_body_key_of(&self, decl: &NodeKey) -> Option<BodyKey>; // own package (ctx.pkg), not ctx.owner
     pub(crate) fn member(&mut self, ty: TypeId, name: IdentId, method_args: &[TypeKey]) -> Option<MemberKey>;
     // member() is the one member-lookup crossing (visibility relative to self.owner); TypeExpr::resolve and Lowerer::member both call it.
@@ -2757,7 +2786,11 @@ pub(crate) fn body(ctx: &mut PlaceCtx<'_, '_>, ir: &TypedIr, shape: FuncShape) -
 
 // crates/rut-compiler/src/pkg/field_defaults.rs — field defaults (Phase 6)
 pub(crate) fn typecheck(ctx: &mut PlaceCtx<'_, '_>) -> TcResult<()>;
-// typecheck(ctx) records one FieldDefaultIr per omitted-field default via ctx.build.put_field_defaults
+pub(crate) fn resolve_one(ctx: &mut PlaceCtx<'_, '_>, owner: &NodeKey, field: IdentId) -> TcResult<Option<FieldDefaultIr>>;
+// typecheck(ctx) resolves every omitted-field default in dependency order: resolve_one records a
+// provisional entry in Build via put_field_default before descending into nested defaults (a visited
+// stack diagnoses a field-default cycle), then stores the final FieldDefaultIr; typecheck itself runs
+// every declared struct through resolve_one so nested/forward defaults resolve from any order.
 
 // crates/rut-compiler/src/pkg/typecheck.rs — own-body typecheck stage (Phase 6; new file, pkg stage-tree list)
 pub(crate) fn own(ctx: &mut PlaceCtx<'_, '_>) -> TcResult<()>;
@@ -2772,7 +2805,10 @@ pub(crate) fn enumerate_closed_unions(ctx: &mut PlaceCtx<'_, '_>, ...) -> TcResu
     // records the transitive closure of every template the package can specialize (own + exported)
 pub(crate) fn specialize(ctx: &mut PlaceCtx<'_, '_>, tpl: &Template, type_args: &[TypeKey],
                          at: ModuleFileSpan) -> TcResult<LocalBody>;
-    // in-progress stack keyed active declaration `NodeKey`; memoizes in specializations
+    // memoizes in specializations: first check find_specialization(BodyKey::Node { node: tpl.decl,
+    // type_args }) and return its reserved LocalBody on a same-key hit (self-recursive generic bodies
+    // terminate); otherwise enter_cycle (a different-args recursion trips), then body_slot(key) +
+    // record_specialization BEFORE lowering, then substitute/lower; a lowering Err rolls back that memo.
 
 // crates/rut-compiler/src/pkg/data.rs — the compile's read half (Phase 6)
 pub(crate) struct SnapshotInputs<'a> {
@@ -2840,6 +2876,8 @@ impl Build<'_> {
     pub(crate) fn take_templates(&mut self) -> Vec<Template>; // owned copy drained at snapshot (Template also derives Clone)
     pub(crate) fn field_defaults(&self) -> &[FieldDefaultIr];
     pub(crate) fn put_field_defaults(&mut self, defaults: Vec<FieldDefaultIr>);
+    pub(crate) fn field_default(&self, owner: &NodeKey, field: &Name) -> Option<&FieldDefaultIr>;
+    pub(crate) fn put_field_default(&mut self, default: FieldDefaultIr); // provisional or final; keyed (owner, field)
     pub(crate) fn bodies(&self) -> &[BodyEntry];
     pub(crate) fn put_body_ir(&mut self, key: BodyKey, ir: TypedIr);
     pub(crate) fn body_ir_entries(&self) -> &[(BodyKey, TypedIr)];
@@ -3631,7 +3669,10 @@ callers), `crates/rut-compiler/src/graph/emit.rs` (delete),
    `call/trait_static.rs:452-453` and `:504`, `body/member.rs:78-81`
    (which today swallows its `Err`), `pkg/mono.rs:259`. The in-progress
    stack keyed `active declaration `NodeKey`` catches a cycle with the existing
-   diagnostic text and owner span; `specializations` memoizes.
+   diagnostic text and owner span; a same-key recursive call returns its
+   reserved `LocalBody` because `specialize` checks `find_specialization`,
+   reserves `body_slot(key)` and records the `Specialization` BEFORE lowering
+   (rolling it back on Err); `specializations` memoizes.
 3. A template's `spans`/`pos` are owner-resolved; `lower::body` does not
    call consumer `PkgFiles`; a specialization diagnostic is an `OwnedDiag`
    with the template owner `Spec` and owner module name; `FuncCode.spans`
