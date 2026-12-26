@@ -1,6 +1,6 @@
 //! flow e2e — the `flow` push-pipeline package through the shipped
 //! source-zip lane: the consumer world mounts the unpacked package zip
-//! (the crate's own bytes — its closure rides inside), and every case
+//! (the packer's own bytes — its closure rides inside), and every case
 //! runs the full pipeline:
 //! compile → decode → verify → interpret. The surface: the `Flow::new`
 //! push-fn entries (the wrapper constructions are flow's own — the
@@ -17,14 +17,15 @@
 
 use rut_vm::interp::{HostRegistry, Limits, Vm};
 
-/// The flow closure's unpacked zip — the package crate's own bytes: the
-/// zip carries its closure closed (the rewritten rows resolve inside),
-/// so ONE unpack mounts the whole graph — no container dep rides inside
-/// it (`map` and `[T]` are primitives). This is the source transport's
-/// own lane (`rut install` unpacks the same bytes into
-/// `deps/<name>@<fp16>/` and mounts the directory package it carries).
+/// The flow closure's unpacked zip — the test kit's door — the
+/// packer's own bytes: the zip carries its closure closed (the
+/// rewritten rows resolve inside), so ONE unpack mounts the whole
+/// graph — no container dep rides inside it (`map` and `[T]` are
+/// primitives). This is the source transport's own lane (`rut install`
+/// unpacks the same bytes into `deps/<name>@<fp16>/` and mounts the
+/// directory package it carries).
 fn unpacked_flow() -> Vec<rut_driver::Pkg> {
-    let entries = rut_driver::bundle::read_srczip(rut_flow::ZIP)
+    let entries = rut_driver::bundle::read_srczip(&rut_testkit::package_zip("flow"))
         .unwrap_or_else(|e| panic!("read flow.zip: {e}"));
     let dir = rut_testkit::Scratch::new("flow-e2e");
     for (path, data) in &entries {

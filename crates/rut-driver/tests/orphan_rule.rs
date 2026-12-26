@@ -165,8 +165,8 @@ fn consumer_type_rides_the_owner_anchored_walker() {
     // boundary check at the offer sees no member at all) and the
     // document comes back
     let mut program = rut_driver::Bundle::builder();
-    let closure = rut_driver::Bundle::parse(rut_json::ZIP)
-        .expect("a package crate's zip is the packer's own bytes");
+    let closure = rut_driver::Bundle::parse(&rut_testkit::package_zip("json"))
+        .expect("the test kit's zip is the packer's own bytes");
     for p in closure.pkgs() {
         program = program.pkg(p.clone());
     }

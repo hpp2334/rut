@@ -1,13 +1,14 @@
 //! The sse follow door over the real http stream — the COMPOSITION
-//! gate (the bytes-pair batch, phase 2). The harness is `tests/
-//! http.rs`'s fixture lane with `pkgs/sse/rut` added to the mounts; every
-//! probe drives `EventSource` — the pkg OWNS the reconnect (no loop
-//! machinery at any call site: no id carry, no header re-send, no
-//! sleep), so the fixtures key on the request's header block and
-//! TERMINATE the source with a non-200 answer on the final connection
-//! (a 204 is the server's stop — else the follow loop runs forever
-//! and the driving loop's cap panics). NO feature gate, unlike
-//! `http.rs` — the fixture lane is feature-free (the http_seam
+//! gate, the twin of `sse_pkg.rs` (the parser surface). The harness is
+//! `pkgs/http/host/tests/http.rs`'s fixture lane with the sse package
+//! added to the mounts — a pure-rut package: its zip through the test
+//! kit's door. Every probe drives `EventSource` — the pkg OWNS the
+//! reconnect (no loop machinery at any call site: no id carry, no
+//! header re-send, no sleep), so the fixtures key on the request's
+//! header block and TERMINATE the source with a non-200 answer on the
+//! final connection (a 204 is the server's stop — else the follow loop
+//! runs forever and the driving loop's cap panics). NO feature gate,
+//! unlike `http.rs` — the fixture lane is feature-free (the http_seam
 //! precedent).
 
 use rut_http::{pkg_with, FixtureReply, HttpFixture};
@@ -118,8 +119,9 @@ offer function boot_facts(url: str) -> nil {
 fn boot(
     fixture: impl Fn(&str, &str, &str, &[u8]) -> Result<FixtureReply, String> + 'static,
 ) -> (Vm, Rc<RefCell<Vec<String>>>, HttpFixture) {
+    let sse_zip = rut_testkit::package_zip("sse");
     let mut world = Vec::new();
-    for zip in [rut_ink::ZIP, rut_http::ZIP, rut_sse::ZIP] {
+    for zip in [rut_ink::ZIP, rut_http::ZIP, sse_zip.as_slice()] {
         world.extend(
             rut_driver::Bundle::parse(zip)
                 .unwrap_or_else(|e| panic!("mount the package zip: {e}"))

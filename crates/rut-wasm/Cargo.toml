@@ -37,9 +37,13 @@ rut-vm = { path = "../rut-vm" }
 # same status-0 shape the no-window node path answers)
 rut-http = { path = "../../pkgs/http/host", features = ["fetch"] }
 rut-ink = { path = "../../pkgs/ink/host" }
-rut-flow = { path = "../../pkgs/flow/host" }
-rut-json = { path = "../../pkgs/json/host" }
 rut-ast = { path = "../rut-ast" }
+
+[build-dependencies]
+# the ONE packer's build door: the build embeds the pure-rut library
+# offers (flow, json — no crate carries them) as this host's own zips
+# (feature-less: no wire; the build script runs on the host)
+rut-native = { path = "../rut-native", default-features = false }
 
 [dev-dependencies]
 # HOST-ONLY (cargo test never builds for wasm32): the pack lane that

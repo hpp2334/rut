@@ -60,7 +60,8 @@ lives at **<https://playground.rut.hpp2334.com>**.
 ```
 crates/     the implementation: lexer, parser, compiler, VM, CLI, wasm
 pkgs/       the user packages (flow, http, ink, json, sse —
-            each one directory with its rut/ + host/ halves)
+            each one directory with its `rut/` source; a `host/`
+            crate rides only beside host rows)
 examples/   six runnable end-to-end projects
 demo/       the wasm playground
 docs/       this book (built with mdbook)

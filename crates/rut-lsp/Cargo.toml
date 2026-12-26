@@ -58,14 +58,6 @@ futures = { version = "0.3", features = ["executor"] }
 [dev-dependencies]
 # a test's scratch directory dies with the test
 rut-testkit = { workspace = true }
-# the store/check lanes' source zips — the package crates' own bytes
-# (the byte-identity law is `packages_gate`'s pin; tests never build
-# for wasm32)
-rut-flow = { path = "../../pkgs/flow/host" }
-rut-http = { path = "../../pkgs/http/host" }
-rut-ink = { path = "../../pkgs/ink/host" }
-rut-json = { path = "../../pkgs/json/host" }
-rut-sse = { path = "../../pkgs/sse/host" }
 
 # opt into the workspace lint gate (warnings = deny)
 [lints]

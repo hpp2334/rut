@@ -1,38 +1,38 @@
-//! The engine-surface home law's workspace gate: `pkgs/` is the repo's
-//! production user-package home — one directory per user package
-//! holding its two halves (`rut/` the ordinary package directory,
-//! `host/` the crate `rut-<name>` that is the package's only door to a
-//! Rust host). The engine surface `builtin` is NOT a `pkgs/` row — it
-//! lives beside its carrier crate at `crates/rut-driver/builtin/`
-//! (`rut.jsonc` + `src/`, embedded by `crates/rut-driver/src/builtin.rs`)
-//! and has no `host/` crate. `pkgs/` holds production packages only; a
-//! test-only package is a fixture under
-//! `crates/<crate>/tests/data/<name>/`, never a `pkgs/` row. The gate
-//! pins the layout, the artifact (each crate's `build.rs` embeds
-//! `../rut` through the ONE packer, byte-identical to
-//! `rut pack pkgs/<name>/rut`) and the door (`ZIP` + `pkg`), then
-//! refuses the retired lane: no production code reaches a package by
-//! path, the retired `rut-std` vocabulary names nothing, and no test
-//! walks a package directory into a world. This file spells the words
-//! it refuses, so the raw-text checks skip it (the `word_gate.rs`
-//! model).
+//! The rows-earn-the-crate law's workspace gate: `pkgs/` is the repo's
+//! production user-package home — one directory per package whose
+//! `rut/` is an ordinary package directory (the one address of a row's
+//! source). A row carries a `host/` crate (`rut-<name>`, the package's
+//! only door to a Rust host) iff its rut source declares `host
+//! function` rows — the crate exists to carry their bodies. `flow`,
+//! `json` and `sse` declare none: source only, no crate. The engine
+//! surface `builtin` is NOT a `pkgs/` row — it lives beside its carrier
+//! crate at `crates/rut-driver/builtin/` (`rut.jsonc` + `src/`,
+//! embedded by `crates/rut-driver/src/builtin.rs`) and has no `host/`
+//! crate. `pkgs/` holds production packages only; a test-only package
+//! is a fixture under `crates/<crate>/tests/data/<name>/`, never a
+//! `pkgs/` row. The gate pins the layout (a `host/` crate iff the row
+//! declares host rows, the fact derived from the sources), the
+//! artifact (each crate's `build.rs` embeds `../rut` through the ONE
+//! packer, byte-identical to `rut pack pkgs/<name>/rut` — and the test
+//! door's bytes match) and the door (`ZIP` + `pkg`), then refuses the
+//! retired lane: no production code reaches a package by path, a build
+//! script reaches one only through `rut_native::embed_zip`, no test
+//! packs or walks a package directory by its own path, the retired
+//! `rut-std` vocabulary names nothing. This file spells the words it
+//! refuses, so the raw-text checks skip it (the `word_gate.rs` model).
 
 use std::path::{Path, PathBuf};
 
-/// The repo's production user packages — `pkgs/`'s rows, each
-/// directory named by its package and carrying both halves (`rut/`
-/// and `host/`). The engine surface `builtin` lives beside its carrier
-/// at `crates/rut-driver/builtin/` and is not a row.
+/// The repo's production user packages — `pkgs/`'s rows.
 const PACKAGES: [&str; 5] = ["flow", "http", "ink", "json", "sse"];
 
-/// Each package crate's embedded zip, by package.
-const CRATE_ZIPS: &[(&str, &[u8])] = &[
-    ("flow", rut_flow::ZIP),
-    ("http", rut_http::ZIP),
-    ("ink", rut_ink::ZIP),
-    ("json", rut_json::ZIP),
-    ("sse", rut_sse::ZIP),
-];
+/// The rows that declare host rows — the ones that carry a crate
+/// (`a_row_carries_a_crate_iff_it_declares_host_rows` derives the set
+/// from the sources and pins it here).
+const CRATED: [&str; 2] = ["http", "ink"];
+
+/// Each crate's embedded zip, by package.
+const CRATE_ZIPS: &[(&str, &[u8])] = &[("http", rut_http::ZIP), ("ink", rut_ink::ZIP)];
 
 /// This file — the raw-text checks skip it, it spells the words it
 /// refuses.
@@ -55,14 +55,16 @@ const STD_WORDS: [&str; 9] = [
     "pkg", "pin", "cdn", "dep", "set", "cut", "surface", "depot", "pkgs",
 ];
 
-/// The walk spellings a package-directory walk is spelled with — a
-/// `pkgs` segment on the same line is the walk's own path argument
-/// (corpus roots, fixture reads and manifest rows name `pkgs` on lines
-/// of their own and stay legal).
-const WALK_SPELLINGS: [&str; 5] = [
+/// The pack and walk spellings a package directory is packed or walked
+/// with — a `pkgs` segment on the same line is the call's own path
+/// argument. A test takes a repo package's zip through
+/// `rut_testkit::package_zip`; corpus roots, fixture reads and manifest
+/// rows name `pkgs` on lines of their own and stay legal.
+const WALK_SPELLINGS: [&str; 6] = [
     "dir_pkgs(",
     ".pack(",
     "Packer::builder",
+    "pack_dir(",
     "tree_pkg(",
     "tree_dir(",
 ];
@@ -369,6 +371,31 @@ fn has_pkg_door(lib: &str) -> bool {
     false
 }
 
+/// Does the row's rut source declare a `host [async] function` row? —
+/// code lines only (comments stripped), the keyword sequence spelled
+/// in order. THE fact the layout law reads: a row carries a crate iff
+/// this answers true.
+fn declares_host_rows(root: &Path, name: &str) -> bool {
+    let mut files = Vec::new();
+    walk_files(
+        &root.join("pkgs").join(name).join("rut").join("src"),
+        &mut files,
+    );
+    assert!(!files.is_empty(), "pkgs/{name}: the row has a source tree");
+    files.iter().any(|file| {
+        let text = std::fs::read_to_string(file).expect("read a package source file");
+        code_lines(&text).into_iter().any(|line| {
+            let words: Vec<&str> = line.split_whitespace().collect();
+            words
+                .windows(2)
+                .any(|w| w == ["host", "function"].as_slice())
+                || words
+                    .windows(3)
+                    .any(|w| w == ["host", "async", "function"].as_slice())
+        })
+    })
+}
+
 #[test]
 fn every_package_is_a_directory_with_its_rut_half() {
     let root = workspace_root();
@@ -410,10 +437,19 @@ fn every_package_is_a_directory_with_its_rut_half() {
 }
 
 #[test]
-fn every_package_is_a_crate() {
+fn a_row_carries_a_crate_iff_it_declares_host_rows() {
     let root = workspace_root();
+    let mut crated = Vec::new();
     for name in PACKAGES {
         let host = root.join("pkgs").join(name).join("host");
+        if !declares_host_rows(&root, name) {
+            assert!(
+                !host.exists(),
+                "pkgs/{name} declares no host row and carries no host/ crate"
+            );
+            continue;
+        }
+        crated.push(name);
         let manifest = std::fs::read_to_string(host.join("Cargo.toml"))
             .unwrap_or_else(|e| panic!("read {}/Cargo.toml: {e}", host.display()));
         assert!(
@@ -440,14 +476,92 @@ fn every_package_is_a_crate() {
         let build = std::fs::read_to_string(host.join("build.rs"))
             .unwrap_or_else(|e| panic!("read {}/build.rs: {e}", host.display()));
         assert!(
-            build.contains("cargo:rerun-if-changed=../rut"),
-            "{}/build.rs: the build re-embeds when the rut half changes",
+            build.contains("rut_native::embed_zip(") && build.contains("\"../rut\""),
+            "{}/build.rs: the build embeds ../rut through the ONE packer's build door",
             host.display()
         );
+    }
+    assert_eq!(
+        crated, CRATED,
+        "the rows that declare host rows are exactly these"
+    );
+    assert_eq!(
+        CRATE_ZIPS.iter().map(|(n, _)| *n).collect::<Vec<_>>(),
+        CRATED,
+        "every crate's zip is pinned"
+    );
+    // no manifest anywhere names a crate for a pure-rut row
+    let mut manifests = Vec::new();
+    for base in ["crates", "examples", "benches"] {
+        for entry in std::fs::read_dir(root.join(base)).expect("read a root family") {
+            manifests.push(entry.expect("dir entry").path().join("Cargo.toml"));
+        }
+    }
+    for entry in std::fs::read_dir(root.join("pkgs")).expect("read pkgs") {
+        manifests.push(
+            entry
+                .expect("pkgs entry")
+                .path()
+                .join("host")
+                .join("Cargo.toml"),
+        );
+    }
+    manifests.push(root.join("Cargo.toml"));
+    for manifest in manifests {
+        let Ok(text) = std::fs::read_to_string(&manifest) else {
+            continue;
+        };
+        for name in PACKAGES.into_iter().filter(|n| !CRATED.contains(n)) {
+            assert!(
+                !text.contains(&format!("name = \"rut-{name}\"")),
+                "{}: no crate names the pure-rut row {name}",
+                manifest.display()
+            );
+        }
+    }
+}
+
+#[test]
+fn a_build_script_reaches_a_package_through_the_embed_door() {
+    let root = workspace_root();
+    let mut scripts = Vec::new();
+    for entry in std::fs::read_dir(root.join("crates")).expect("read crates") {
+        scripts.push(entry.expect("crates entry").path().join("build.rs"));
+    }
+    for base in ["pkgs", "examples", "benches"] {
+        for entry in std::fs::read_dir(root.join(base)).expect("read a root family") {
+            let dir = entry.expect("dir entry").path();
+            scripts.push(dir.join("build.rs"));
+            scripts.push(dir.join("host").join("build.rs"));
+        }
+    }
+    let mut seen = Vec::new();
+    for script in &scripts {
+        let Some(text) = std::fs::read_to_string(script).ok() else {
+            continue; // no build script here
+        };
+        seen.push(relative(script));
+        for (no, line) in code_lines(&text).into_iter().enumerate() {
+            if line.contains("pkgs/") {
+                assert!(
+                    line.contains("rut_native::embed_zip("),
+                    "{}:{}: a build script names a package only through the embed door",
+                    relative(script),
+                    no + 1
+                );
+            }
+        }
+    }
+    for want in [
+        "crates/rut-wasm/build.rs",
+        "pkgs/http/host/build.rs",
+        "pkgs/ink/host/build.rs",
+        "benches/probe/build.rs",
+        "examples/06-github-viewer-cli/build.rs",
+    ] {
         assert!(
-            build.contains("rut_native::pack_dir"),
-            "{}/build.rs: the ONE packer embeds ../rut",
-            host.display()
+            seen.iter().any(|s| s == want),
+            "the walk found {want}: {seen:?}"
         );
     }
 }
@@ -509,7 +623,26 @@ fn the_embedded_zip_is_the_packers_bytes() {
             "the {name} zip's first package is the package itself"
         );
     }
-    assert_eq!(CRATE_ZIPS.len(), PACKAGES.len(), "every package is a crate");
+    for name in PACKAGES.into_iter().filter(|n| !CRATED.contains(n)) {
+        let dir = root.join("pkgs").join(name).join("rut");
+        let packed =
+            rut_native::pack_dir(&dir).unwrap_or_else(|e| panic!("pack {}: {e}", dir.display()));
+        assert_eq!(
+            rut_testkit::package_zip(name),
+            packed,
+            "the test door answers the packer's bytes over pkgs/{name}/rut"
+        );
+        let bundle = rut_driver::Bundle::parse(&packed)
+            .unwrap_or_else(|e| panic!("parse the {name} zip: {e}"));
+        assert_eq!(
+            bundle
+                .pkgs()
+                .first()
+                .expect("the zip's root package")
+                .name(),
+            name
+        );
+    }
 }
 
 #[test]
@@ -586,8 +719,9 @@ fn a_test_never_walks_a_package_directory() {
     }
     assert!(
         hits.is_empty(),
-        "a test reads a package FILE or spells a `path` row — it never \
-         walks a package directory into a world:\n{}",
+        "a test reads a package FILE, takes its zip through \
+         `rut_testkit::package_zip`, or spells a `path` row — it never \
+         packs or walks a package directory by its own path:\n{}",
         hits.join("\n")
     );
 }

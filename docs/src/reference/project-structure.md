@@ -217,9 +217,10 @@ repo/
 │   ├── rut-lsp-wasm/     # the wasm-bindgen face over rut-lsp: the
 │   │                     #   editor ABI served in-process
 │   └── rut-cli/          # the `rut` binary ([The rut CLI](cli.md))
-├── pkgs/                 # the user packages — each <name>/ holds the two
-│   │                     #   halves: rut/ (the package directory) +
-│   │                     #   host/ (the crate rut-<name>) ([below](#the-packages))
+├── pkgs/                 # the user packages — each <name>/ holds rut/
+│   │                     #   (the package directory); a host/ crate
+│   │                     #   (rut-<name>) rides only beside host rows
+│   │                     #   ([below](#the-packages))
 ├── examples/             # 00-todolist … 06-github-viewer-cli
 ├── demo/                 # the wasm playground (React + rspack)
 ├── benches/              # cross-runtime benchmarks
@@ -234,7 +235,7 @@ on the vm's `HostPkgContext`/`HostRegistry` for the install law),
 `rut-native`
 beside the driver (it depends on the driver, never the reverse — the
 driver is provably pure: no fs, no net, no `std::path`), hosts
-(`rut-wasm`, the package crates' `rut-<name>` half) on top, and `rut-cli`/`demo` above those.
+(`rut-wasm`, the packages' `rut-<name>` crates) on top, and `rut-cli`/`demo` above those.
 `rut-lsp` sits on the frontend crates — tokens, diagnostics, and
 symbols need no VM — plus the driver's pure core for manifest and
 bundle parsing (the dep tables behind the editor's dep walk). It is
@@ -252,17 +253,19 @@ bundle the face with no second implementation to keep in step.
 
 ## The packages
 
-`pkgs/` is the repo's one user-package home: ONE directory per package,
-holding its two halves side by side; every row is offerable and carries
-the crate `rut-<name>`, with no exceptions. `rut/` is an ordinary
-package directory (`rut.jsonc` naming itself — its `"version"` is the
-workspace's — plus `src/`); `host/` is the crate `rut-<name>`, whose
-`build.rs` embeds `../rut` as its source zip through the one packer
-(`rut_native::pack_dir`) and whose whole surface is `ZIP` + `pkg()` —
-the bytes `rut pack pkgs/<name>/rut` answers, what `rut publish`
-uploads, and what `Session::builder().package(..)` folds into a run
-([embedding](embedding.md)). The engine surface `builtin` is not a
-`pkgs/` row: its source tree lives at `crates/rut-driver/builtin/`
+`pkgs/` is the repo's one user-package home: ONE directory per
+package. Every row's source is `rut/`, an ordinary package directory
+(`rut.jsonc` naming itself — its `"version"` is the workspace's — plus
+`src/`), the one address `rut publish` packs. A row whose rut source
+declares `host function` rows carries `host/` — the crate
+`rut-<name>`, whose `build.rs` embeds `../rut` through the one
+packer's build door (`rut_native::embed_zip`) and whose whole surface
+is `ZIP` + `pkg()` — the bytes `rut pack pkgs/<name>/rut` answers,
+what `rut publish` uploads, and what `Session::builder().package(..)`
+folds into a run ([embedding](embedding.md)). A pure-rut row (no host
+row) is `rut/` alone: no crate, no door — it is source, mounted
+through a manifest row like any package. The engine surface `builtin`
+is not a `pkgs/` row: its source tree lives at `crates/rut-driver/builtin/`
 (`rut.jsonc` + `src/`), beside the crate that embeds it; it has no
 crate, is never offered or published, the driver embeds its files, and
 the VM seeds its rows (the intrinsic primitives — the float math
@@ -277,16 +280,17 @@ packages).
 |---|---|---|
 | `ink` | the logger — its two `export host function` rows and the `Logger` wrapper struct in one package | `rut-ink` — `pkg(sink)` routes the rows to your sink |
 | `http` | the HTTP lanes — the rows in the pkg's own `net/` + `stream/` mods, the `HttpClient` face over them | `rut-http` — `pkg()` (reqwest, native), `pkg_over(backend)`, `pkg_with(f)`, `pkg_fetch()` (wasm) — all over the same `ZIP` |
-| `flow` | the push pipeline (`Flow<E>`; its `ArrFlow` wrapper over the builtin `[T]` — a set is `map<K, nil>`) | `rut-flow` — pure rut: `pkg()` answers the zip, no bodies |
-| `json` | the serde pkg — owns the wrapper families over `[T]` and the primitive `map<K, V>`, no plain `deps` ([Dependency kinds](dependency-kinds.md)) | `rut-json` — pure rut: `pkg()` answers the zip |
-| `sse` | the pure-rut event-stream pkg (over `http`; `sleep` rides `builtin`) — `EventSource` reconnects + `SseParser` | `rut-sse` — pure rut: `pkg()` answers the zip |
+| `flow` | the push pipeline (`Flow<E>`; its `ArrFlow` wrapper over the builtin `[T]` — a set is `map<K, nil>`) | — pure rut: source only, no crate |
+| `json` | the serde pkg — owns the wrapper families over `[T]` and the primitive `map<K, V>`, no plain `deps` ([Dependency kinds](dependency-kinds.md)) | — pure rut: source only, no crate |
+| `sse` | the pure-rut event-stream pkg (over `http`; `sleep` rides `builtin`) — `EventSource` reconnects + `SseParser` | — pure rut: source only, no crate |
 
 Nothing in the engine knows the packages' names — deps are
 resolved by name from manifests; a host may replace any of them
 wholesale ([Embedding and native modules](embedding.md)). The gates
 hold the law: `crates/rut-testkit/tests/packages_gate.rs` checks the
-layout, the crates' embedded bytes, and that no production code
-reaches a package by path.
+layout (a `host/` crate iff the row declares host rows), the crates'
+embedded bytes, that no production code reaches a package by path,
+and that a build script reaches one only through the embed door.
 
 ## The playground
 

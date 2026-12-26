@@ -16,8 +16,9 @@ use crate::source::Disk;
 /// A package directory's SOURCE ZIP bytes — the one packer over the
 /// real filesystem and an empty [`MemDepot`] (`path` rows resolve from
 /// disk; a `url` row is the loud install-first refusal — this lane
-/// never fetches). The bytes a package crate embeds and `rut publish`
-/// uploads.
+/// never fetches). The bytes `rut publish` uploads and every embedded
+/// package zip is made of — a package crate's, a host's
+/// ([`embed_zip`]).
 pub fn pack_dir(dir: &std::path::Path) -> Result<Vec<u8>, RunError> {
     let fs = Disk::new();
     let key = dir.to_string_lossy().into_owned();
@@ -27,6 +28,29 @@ pub fn pack_dir(dir: &std::path::Path) -> Result<Vec<u8>, RunError> {
         .pack(&key)
         .map_err(|e| RunError::law(e.to_string()))?;
     Ok(packed.bytes().to_vec())
+}
+
+/// A build script's embed door — [`pack_dir`] written to
+/// `$OUT_DIR/<name>.zip`, with `cargo:rerun-if-changed` armed on `dir`
+/// (a directory is scanned recursively, so the embed rebuilds when the
+/// source moves). The lane every embedded package zip rides: a package
+/// crate's own `build.rs` (`embed_zip(Path::new("../rut"), "pkg")`) and
+/// a host's build script for the pure-rut packages it offers without a
+/// walk. The lib reads it back with
+/// `include_bytes!(concat!(env!("OUT_DIR"), "/<name>.zip"))`. Panics like
+/// every build script on a pack that fails; `name` is one path segment.
+pub fn embed_zip(dir: &std::path::Path, name: &str) {
+    assert!(
+        !name.is_empty() && !name.contains(['/', '\\']),
+        "embed_zip: `{name}` is not a path segment"
+    );
+    println!("cargo:rerun-if-changed={}", dir.display());
+    let bytes = pack_dir(dir).unwrap_or_else(|e| panic!("pack {}: {e}", dir.display()));
+    let out = std::path::PathBuf::from(
+        std::env::var_os("OUT_DIR").expect("OUT_DIR — embed_zip is a build-script door"),
+    )
+    .join(format!("{name}.zip"));
+    std::fs::write(&out, bytes).unwrap_or_else(|e| panic!("write {}: {e}", out.display()));
 }
 
 /// The closed-world offer lane: a package directory — and, recursively,

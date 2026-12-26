@@ -1348,19 +1348,16 @@ fn a_path_dep_feeds_the_use_path_tier() {
     );
 }
 
-/// One package's source zip — its crate's own bytes (the byte-identity
-/// law: `ZIP` is the packer's own bytes over `pkgs/<name>/rut`), the
-/// test's real transport for the store/check lanes.
+/// One package's source zip — the packer's own bytes over
+/// `pkgs/<name>/rut` (the byte-identity law: a crate's `ZIP` is the same
+/// bytes — `packages_gate`'s pin), the test's real transport for the
+/// store/check lanes. The test kit's door: these lanes install no
+/// bodies, so no package crate is mounted.
 fn package_zip(name: &str) -> Vec<u8> {
-    let zip: &[u8] = match name {
-        "flow" => rut_flow::ZIP,
-        "http" => rut_http::ZIP,
-        "ink" => rut_ink::ZIP,
-        "json" => rut_json::ZIP,
-        "sse" => rut_sse::ZIP,
-        other => panic!("no package crate for {other}"),
-    };
-    zip.to_vec()
+    match name {
+        "flow" | "http" | "ink" | "json" | "sse" => rut_testkit::package_zip(name),
+        other => panic!("no repo package named {other}"),
+    }
 }
 
 /// the real std transport through the store (the old `add_bundle`

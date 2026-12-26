@@ -20,8 +20,6 @@ fn warm(base: &Path) -> rut_native::MemDepot {
     let manifest = rut_driver::bundle::parse_manifest(&manifest_text).expect("parse rut.jsonc");
     let lock_text = std::fs::read_to_string(base.join("rut.lock")).expect("rut.lock");
     let lock = rut_driver::parse_lock(&lock_text).expect("parse rut.lock");
-    let tree_root = base.join("../../pkgs");
-    let fs = rut_native::Disk::new();
     let mut depot = rut_native::MemDepot::new();
     for (spec, desc) in &manifest.deps {
         let Some(url) = desc.get("url") else { continue };
@@ -31,13 +29,8 @@ fn warm(base: &Path) -> rut_native::MemDepot {
             .find(|r| r.pkg == *spec && r.url == *url)
             .map(|r| r.sha256.clone())
             .expect("the lock pins each dep url");
-        let pack_depot = rut_native::MemDepot::new();
-        let bytes = rut_driver::Packer::builder(&fs, &pack_depot)
-            .build()
-            .pack(&tree_root.join(spec).join("rut").to_string_lossy())
-            .unwrap_or_else(|e| panic!("pack pkgs/{spec}/rut: {e}"))
-            .bytes()
-            .to_vec();
+        // the live tree's bytes — the ONE packer through the test kit's door
+        let bytes = rut_testkit::package_zip(spec);
         let tree = tree_of(&bytes);
         depot.prime(spec, &pin, url, &bytes, &tree);
     }

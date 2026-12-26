@@ -10,8 +10,9 @@ scope in every package compile, no `use` needed. Everything a program
 — plus every opt-in struct is builtin's exported surface,
 **import-gated**: it resolves only through `import { .. } from "builtin"`.
 Everything else is one of the repo's **packages** — one directory in
-`pkgs/` with its two halves: the rut source in `rut/` (an ordinary
-package directory) and the embedder crate `rut-<name>` in `host/` —
+`pkgs/` whose `rut/` is the rut source (an ordinary package directory;
+a package with host rows carries its embedder crate `rut-<name>` in
+`host/` beside it) —
 and a program that wants one says so: a `use` line in the
 source and the package's `deps` row in its `rut.jsonc` ([project
 structure](../reference/project-structure.md)). Any of them can be

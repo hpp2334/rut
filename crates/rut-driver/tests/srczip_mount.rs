@@ -1,5 +1,5 @@
 //! The source-zip mount laws — [`Bundle::parse`] over the real std
-//! envelope (the package crate's own zip) and over hand-built archives
+//! envelope (each package's source zip) and over hand-built archives
 //! — the declaration driven mod tree with its vis records, the identity
 //! verification on embedded groups, the `.rutbundle`-entry refusal, and
 //! the loud child-spelling ambiguity.
@@ -17,10 +17,12 @@ fn entries_of(list: &[(&str, &str)]) -> Vec<(String, Vec<u8>)> {
 
 #[test]
 fn source_zip_mounts_the_real_sse_closure() {
-    // the sse package crate's own zip — the source zip carries sse +
-    // its embedded http group (http's manifest declares its host rows;
-    // sse's sleep rides the auto-mounted `builtin`)
-    let program = rut_driver::Bundle::parse(rut_sse::ZIP).expect("the real zip mounts");
+    // the sse package's zip — the test kit's door (pure rut, no
+    // crate) — the source zip carries sse + its embedded http group
+    // (http's manifest declares its host rows; sse's sleep rides the
+    // auto-mounted `builtin`)
+    let sse_zip = rut_testkit::package_zip("sse");
+    let program = rut_driver::Bundle::parse(&sse_zip).expect("the real zip mounts");
     assert_eq!(program.root_spec().map(Spec::pkg), Some("sse"));
     let mut specs: Vec<&str> = program.pkgs().iter().map(|p| p.name()).collect();
     specs.sort_unstable();
@@ -52,7 +54,8 @@ fn source_zip_mounts_the_real_sse_closure() {
 fn source_zip_mounts_the_real_json_alone() {
     // after the piece-list rewrite json is pure rut: the zip carries
     // json alone and declares no host rows
-    let program = rut_driver::Bundle::parse(rut_json::ZIP).expect("the real zip mounts");
+    let program =
+        rut_driver::Bundle::parse(&rut_testkit::package_zip("json")).expect("the real zip mounts");
     assert_eq!(program.root_spec().map(Spec::pkg), Some("json"));
     let mut specs: Vec<&str> = program.pkgs().iter().map(|p| p.name()).collect();
     specs.sort_unstable();

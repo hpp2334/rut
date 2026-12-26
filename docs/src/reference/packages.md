@@ -13,20 +13,24 @@ The packages split in two:
   package name is reserved, and a package staged under the
   name is admitted only as the engine's own bytes.
 - **the packages** — the repo's `pkgs/<name>/` directories. One
-  package is ONE directory holding its two halves side by side:
-  `rut/`, an ordinary package directory (`rut.jsonc` naming itself +
-  `src/`) that a module declares in its manifest `deps`
-  ([project structure](project-structure.md)); and `host/`, the crate
+  package is ONE directory whose `rut/` is an ordinary package
+  directory (`rut.jsonc` naming itself + `src/`) that a module
+  declares in its manifest `deps` ([project
+  structure](project-structure.md)). A package that declares `host
+  function` rows carries a second half beside it: `host/`, the crate
   `rut-<name>` whose `build.rs` embeds `../rut` as its source zip and
   whose `ZIP` + `pkg()` hand both halves to a Rust embedder
-  ([embedding and native modules](embedding.md)). Each one is
-  replaceable wholesale; nothing in the engine knows their names.
+  ([embedding and native modules](embedding.md)). A pure-rut package
+  declares no row and carries no crate — it is source, mounted the way
+  every source package is: through a manifest row and the walk. Each
+  one is replaceable wholesale; nothing in the engine knows their names.
 
   ```
   pkgs/
   ├── ink/         ├── host/   # the crate rut-ink — ZIP + pkg(sink)
   │                └── rut/     # rut.jsonc ("name": "ink") + src/
-  └── …                        # every package carries both halves
+  ├── json/        └── rut/     # rut.jsonc ("name": "json") + src/
+  └── …                        # a host/ half rides only beside host rows
   ```
 
   The door — a package crate's whole surface is `ZIP` + `pkg()`
@@ -39,11 +43,14 @@ The packages split in two:
   |---|---|---|---|
   | `ink` | `rut-ink` | `rut_ink::pkg(sink)` | ink's two rows, routed to your sink |
   | `http` | `rut-http` | `rut_http::pkg()` / `pkg_over(backend)` / `pkg_with(f)` / `pkg_fetch()` | the `net/` + `stream/` rows over the transport you pick |
-  | `flow`, `json`, `sse` | `rut-flow`, `rut-json`, `rut-sse` | `pkg()` | none — pure rut, the zip is the whole door |
+  | `flow`, `json`, `sse` | none — pure rut | — | none |
 
   The halves stay separately reachable: a host that must not mount
   sources (the CLI) installs `pkg.hosts` through `.host(..)`; a host
-  that compiles without a chain (the playground) reads `ZIP`.
+  that compiles without a chain (the playground) reads `ZIP`. A
+  pure-rut package has neither door: an embedder names it in a
+  manifest and walks it, or packs its directory with the one packer
+  ([embedding](embedding.md)).
 
   `pkgs/` holds production packages only; a test-only package is a
   fixture under `crates/<crate>/tests/data/`.
@@ -636,10 +643,10 @@ out=count: 1 2 3 joined=rutruns
   halves stay separately reachable — a host that must not mount
   sources installs `pkg.hosts` through `.host(..)` alone.
   `flow` and `json` are pure rut with no plain deps; `sse` is pure rut
-  over its `http` dep (its delay uses `builtin`'s `sleep`); there is no
-  special compilation lane — every module compiles into the one program
-  ([the compiler
-  pipeline](compiler.md)).
+  over its `http` dep (its delay uses `builtin`'s `sleep`) — no crate
+  and no door: they are source, mounted through a manifest row; there
+  is no special compilation lane — every module compiles into the one
+  program ([the compiler pipeline](compiler.md)).
 - Generic exports instantiate on their own: instantiation happens where
   the body lives, consumers request it, and `[i64]` is one type
   program-wide ([the compiler pipeline](compiler.md)).

@@ -2804,9 +2804,9 @@ fn dbg_digest() {
         std::fs::read_to_string("../../examples/02-digest/src/index.rut").expect("digest.rut");
     let mut program = rut_driver::Bundle::builder();
     // json mounted light (the base only — the encode half's traits and
-    // writer); the crate's zip IS the mount
-    let walked = rut_driver::Bundle::parse(rut_json::ZIP)
-        .expect("a package crate's zip is the packer's own bytes");
+    // writer); the test kit's zip IS the mount
+    let walked = rut_driver::Bundle::parse(&rut_testkit::package_zip("json"))
+        .expect("the test kit's zip is the packer's own bytes");
     for p in walked.pkgs() {
         program = program.pkg(p.clone());
     }

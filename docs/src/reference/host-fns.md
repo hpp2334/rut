@@ -46,8 +46,8 @@ Consumers reach such a package the ordinary ways:
   packer's one door — `rut_driver::Packer::builder(&fs, &depot)`
   packed and parsed back ([embedding](embedding.md)); the offer lane
   (`rut_native::dir_pkgs(dir)` for a walked closure) and the package
-  door (`.package(rut_<name>::pkg(..))` — the crate answers both
-  halves) mount
+  door of a package with host rows (`.package(rut_<name>::pkg(..))` —
+  the crate answers both halves) mount
   hand lanes beside it
   ([embedding and native modules](embedding.md)).
 

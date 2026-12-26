@@ -120,14 +120,19 @@ fn offer_pkgs(dir: &std::path::Path) -> Result<rut_driver::Bundle, rut_driver::R
     rut_native::dir_pkgs(dir)
 }
 
+/// json's source zip — a pure-rut package has no crate; the probe's
+/// build script packs it through the ONE packer's build door.
+const JSON_ZIP: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/json.zip"));
+
 fn main() {
     let args = parse_args();
 
     let path = std::path::Path::new(&args.workload);
 
     // ---- compile (frontend + LIR + binary emit) ----
-    // A loose `.rut` workload uses the libraries (`ink`)
-    // — packages mounted through their crates. A
+    // A loose `.rut` workload uses the libraries — the `ink` package
+    // through its crate, `json` through the zip this probe's build
+    // script embeds (a pure-rut package has no crate). A
     // module-DIR workload (`rut.jsonc`, every dir under
     // `benches/workloads/`) walks its own `[deps]` graph instead —
     // exactly the declared closure mounts. The rows snapshot (the ctx)
@@ -177,7 +182,7 @@ fn main() {
             .unwrap_or_else(|e| fail(format!("cannot read {}: {e}", path.display())));
         // the offer order: the workloads' std needs
         let mut program = rut_driver::Bundle::builder();
-        for (d, zip) in [("ink", rut_ink::ZIP), ("json", rut_json::ZIP)] {
+        for (d, zip) in [("ink", rut_ink::ZIP), ("json", JSON_ZIP)] {
             let loaded =
                 rut_driver::Bundle::parse(zip).unwrap_or_else(|e| fail(format!("mount {d}: {e}")));
             for p in loaded.pkgs() {

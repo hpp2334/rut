@@ -301,20 +301,20 @@ impl BundleServer {
 
 #[test]
 fn scaffolded_project_runs_against_a_local_server() {
-    // the wire: the five packages' zips (the package crates' own
-    // bytes — the byte-identity law is `packages_gate`'s pin) served
+    // the wire: the five packages' zips — the packer's own bytes
+    // (the byte-identity law is `packages_gate`'s pin) served
     // by a local fixture server (the template's committed pins are
     // rollout inputs), so this gate proves the scaffolded full-deps
     // world installs, runs, and leaves the project's three-file shape.
     let mut payloads = BTreeMap::new();
     for (pkg, zip) in [
-        ("ink", rut_ink::ZIP),
-        ("flow", rut_flow::ZIP),
-        ("json", rut_json::ZIP),
-        ("http", rut_http::ZIP),
-        ("sse", rut_sse::ZIP),
+        ("ink", rut_ink::ZIP.to_vec()),
+        ("flow", rut_testkit::package_zip("flow")),
+        ("json", rut_testkit::package_zip("json")),
+        ("http", rut_http::ZIP.to_vec()),
+        ("sse", rut_testkit::package_zip("sse")),
     ] {
-        payloads.insert(format!("{pkg}.zip"), zip.to_vec());
+        payloads.insert(format!("{pkg}.zip"), zip);
     }
     let server = BundleServer::serve(payloads);
 

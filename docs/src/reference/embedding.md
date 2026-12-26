@@ -25,10 +25,10 @@ rut-native = { git = "https://github.com/hpp2334/rut.git", rev = "<commit-hash>"
 rut-ir     = { git = "https://github.com/hpp2334/rut.git", rev = "<commit-hash>" }
 rut-ast    = { git = "https://github.com/hpp2334/rut.git", rev = "<commit-hash>" }
 rut-vm     = { git = "https://github.com/hpp2334/rut.git", rev = "<commit-hash>" }
-# the packages the program uses — one crate per package, the same rev:
-rut-json = { git = "https://github.com/hpp2334/rut.git", rev = "<commit-hash>" }
+# the packages with host rows that the program uses — one crate per
+# package, the same rev:
 rut-ink  = { git = "https://github.com/hpp2334/rut.git", rev = "<commit-hash>" }
-flow     = { package = "rut-flow", git = "https://github.com/hpp2334/rut.git", rev = "<commit-hash>" }  # alias → flow::pkg()
+rut-http = { git = "https://github.com/hpp2334/rut.git", rev = "<commit-hash>" }
 ```
 
 `rut-native` is the walk and the world — everything with a filesystem
@@ -37,11 +37,10 @@ that mounts the walk's yield by hand (a wasm page, an in-memory test)
 depends on the driver alone and skips it. The build needs the nightly this repo pins
 (`rut-vm-threaded` uses incomplete features) — your project's
 `rust-toolchain.toml` carries the pin. The package crates
-(`rut-json`, `rut-ink`, `rut-http`, … — [Packages](packages.md)) are
-git dependencies the same way, so a consumer who wants `flow::pkg()`
-aliases `rut-flow` in its own `Cargo.toml`; the full walk-through (hash lookup,
-nightly pin, a runnable smoke test) is
-[installation](../quick-start/installation.md).
+(`rut-ink`, `rut-http` — the packages that declare host rows) are
+git dependencies the same way; a pure-rut package (`flow`, `json`,
+`sse`) has no crate — name it in your program's `rut.jsonc` `deps`
+and the walk mounts it.
 
 ## The embed loop
 
@@ -187,9 +186,10 @@ directory and answers the program value directly:
 |---|---|
 | `rut_native::dir_pkgs(dir)` | the closure: `[deps]` recursion (cycle guard, first-mount-wins, name-mismatch is an error), the lock pins vouched at the depot door, url rows served by the depot — a miss is the loud install-first refusal. Answers a `rut_driver::Bundle` (the frozen program; `.pkgs()` the members, `.root_spec()` the root package's mount key — `None` for an unrooted compose). |
 
-The repo's packages skip the walk entirely — their crates answer both
-halves: `ZIP` is the packer's own bytes over `pkgs/<name>/rut`, `pkg()`
-binds the bodies ([Packages](packages.md)).
+The repo's packages with host rows skip the walk entirely — their
+crates answer both halves: `ZIP` is the packer's own bytes over
+`pkgs/<name>/rut`, `pkg()` binds the bodies. A pure-rut package is
+walked like any source — its manifest row names it.
 
 **The program value** — [`rut_driver::Bundle`] — has two origins:
 the PACKED ZIP and HANDS:
@@ -319,7 +319,8 @@ let program = rut_driver::Bundle::parse(&bytes)?;
 The zip stages as source pkgs — every package (root and embedded deps)
 is source, first-mount-wins, and the root's package name claims the
 default entrypoint. Wasm hosts `include_bytes!` a package crate's
-`ZIP` and parse through `Bundle::parse`. The layout, the placement grammar,
+`ZIP`, or the zip their own build script embedded through
+`embed_zip`, and parse through `Bundle::parse`. The layout, the placement grammar,
 and the identity law are [source packages and the source zip](source-zip.md).
 
 **What to take from a url.** A url dep's bytes are a source zip: the
@@ -339,7 +340,8 @@ no compiled exports to bind and no consumer-side template to materialize.
 | `MemDepot` | the closed-world depot — a primed `BTreeMap` keyed `(name, sha, url)`; data only, no law inside (the closed-world flavor of install's validate-before-publish and the embedder tests) |
 | `HttpRemote` | the wire: `get_bytes` (install's fetcher — a miss GETs under hard timeouts and caches nothing; the store's publish is install's verify-then-rename) and `online()`. The conventional embedder depot is `FileDepot::at(&mut fs, &rut_home())` — the home explicit, the wire invisible to the driver |
 | `dir_pkgs(dir)` | one package directory — and, recursively, its `[deps]` — as the program value (`rut_driver::Bundle`): the packer stages the whole source closure without compiling, and `Bundle::parse` answers it. Url rows resolve through the handed-in depot — a miss is the loud install-first refusal |
-| `pack_dir(dir)` | one package directory's SOURCE ZIP bytes — the one packer over the real filesystem and an empty `MemDepot` (`path` rows resolve from disk; a `url` row is the loud install-first refusal — this lane never fetches). The door every package crate's `build.rs` rides: the embedded `ZIP` is `pack_dir("../rut")`'s bytes |
+| `pack_dir(dir)` | one package directory's SOURCE ZIP bytes — the one packer over the real filesystem and an empty `MemDepot` (`path` rows resolve from disk; a `url` row is the loud install-first refusal — this lane never fetches). The bytes every embedded package zip is made of — a package crate's `ZIP` is `embed_zip("../rut", "pkg")`'s output |
+| `embed_zip(dir, name)` | a BUILD script's door — `pack_dir(dir)` written to `$OUT_DIR/<name>.zip` with `rerun-if-changed` armed on `dir`; the lib reads it with `include_bytes!(concat!(env!("OUT_DIR"), "/<name>.zip"))`. The lane a package crate's own `build.rs` rides, and the lane a host embeds a pure-rut package it offers without a filesystem (`rut-wasm`'s `flow` + `json`) |
 | `rut_home()` | `$RUT_HOME` → `$HOME/.rut` → the degenerate `.rut`, read per call — the env law's one home |
 
 ## The run chain API (`rut-driver`)
@@ -347,7 +349,7 @@ no compiled exports to bind and no consumer-side template to materialize.
 | API | Meaning |
 |---|---|
 | `Session::builder()` | the compose lane: `.bundle(program)` (the program is CONSUMED — its packages move into the run, each file parsed once at its mount; first mount wins per pkg name; the last rooted bundle claims the entrypoint), `.package(pkg)` (the package fold — one door over both halves: the zip mounts as a library, never claiming the entrypoint, and the bodies queue beside the `.host(..)` offers), `.host(host_pkg)` (the binding lane), `.build()`, `.compile()` ([the law](#the-compile-law)) |
-| `Package { zip, hosts }` | a package as its crate hands it over — BOTH halves, an open input record: `zip` (the source bytes `rut pack pkgs/<name>/rut` answers), `hosts` (the bodies of the package's own rows; empty for a pure-rut package). Constructors: `Package::source(zip)`, `Package::with_hosts(zip, hosts)`, `pkg.bundle()` (the source half through the one load door). Every package crate's `pkg()` answers one ([Packages](packages.md)) |
+| `Package { zip, hosts }` | a package as its crate hands it over — BOTH halves, an open input record: `zip` (the source bytes `rut pack pkgs/<name>/rut` answers), `hosts` (the bodies of the package's own rows; empty for source alone). Constructors: `Package::source(zip)`, `Package::with_hosts(zip, hosts)`, `pkg.bundle()` (the source half through the one load door). Every package crate's `pkg()` answers one ([Packages](packages.md)) |
 | `Compiled { graph, hosts }` | the compiled graph (diags inside — check `graph.diags` before trusting `graph.program`), the host registry every `.host(..)` pkg installed, `Compiled::render_diags()` (the diagnostics rendered against the run's own mounted files — nothing for the caller to supply), and `Compiled::ir_dump()` — the record's own IR read. A `Compiled` is composed, never assembled: `Session::compile()` is its only source |
 | `Bundle::parse(&bytes)` | unpack + validate a packed source zip ONCE (placement grammar, dep identity) — the handle CLONES (parse once, offer many) |
 | `Bundle::builder()` / `BundleBuilder::module / root / manifest / pkg / build` | the compose lane over HANDS: `module(name, src)` starts a source root, `.root(name or key)` designates an added package as the root by name or mount-key spelling; `.pkg(Pkg)` adds a package; `.build()` freezes (the root's manifest rides the bundle). The builder doors parse their names at the door and panic on a malformed name |
@@ -476,13 +478,13 @@ bytes — see [the `.compile()` law](#the-compile-law)).
 
 ## Packages (`rut-<name>`)
 
-Every package in `pkgs/` is a crate — `pkgs/<name>/host` = `rut-<name>`
-— and the crate is the package's only door to a Rust host: `ZIP` (the
-packer's bytes over `../rut`) + `pkg()`, which answers a
-`rut_driver::Package` — BOTH halves at once. Fold it through the chain —
-`.package(rut_ink::pkg(|s| println!("{s}")))` — and it mounts at
-`.compile()` and installs against the rows snapshot (see [host
-functions](host-fns.md) for the
+A package that declares host rows is a crate — `pkgs/<name>/host` =
+`rut-<name>` — and the crate is the package's only door to a Rust
+host: `ZIP` (the packer's bytes over `../rut`) + `pkg()`, which
+answers a `rut_driver::Package` — BOTH halves at once. Fold it through
+the chain — `.package(rut_ink::pkg(|s| println!("{s}")))` — and it
+mounts at `.compile()` and installs against the rows snapshot (see
+[host functions](host-fns.md) for the
 asymmetric contract — an unmounted scope merges inert, so hosts
 blanket-install their subset). The halves stay separately reachable:
 `pkg.hosts` rides `.host(..)` when a host must not mount sources, and
@@ -491,11 +493,26 @@ chain. The engine surface `builtin` is not a `pkgs/` row and has no
 crate: its source lives at `crates/rut-driver/builtin/`, embedded by
 the driver and seeded by the VM.
 
+A pure-rut package (`flow`, `json`, `sse`) declares no row, so it has
+no crate and no `pkg()`: it is source — name it in the manifest and
+walk it, or, on a host with no filesystem, embed its directory at
+build time:
+
+```rust
+// build.rs — the host embeds the pure-rut packages it offers
+fn main() {
+    rut_native::embed_zip(std::path::Path::new("../../pkgs/json/rut"), "json");
+}
+
+// src/lib.rs
+const JSON_ZIP: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/json.zip"));
+let program = rut_driver::Bundle::parse(JSON_ZIP)?;   // the same one load door
+```
+
 | crate door | binds |
 |---|---|
 | `rut_ink::pkg(sink)` | `ink`'s two host rows, routed to a `FnMut(&str)` sink |
 | `rut_http::pkg()` | the HTTP lanes over reqwest (native builds; the `reqwest` cargo feature, default-off); `rut_http::pkg_with(f)` is the fixture twin, returning `(HostPkg, HttpFixture)`; `rut_http::pkg_over(Arc<dyn HttpBackend>)` binds the same seven rows over YOUR transport, and on wasm32 `rut_http::pkg_fetch()` binds them over the browser's `fetch` ([below](#the-http-packages-transports)). The rows live in `http`'s own mod tree — they register scope-relatively (`net::http_send` + the readbacks, `stream::http_body`/`http_stream_next`) |
-| `rut_flow::pkg()` / `rut_json::pkg()` / `rut_sse::pkg()` | no bodies — pure rut: `Package::source(ZIP)`, the zip is the whole door |
 
 ## The `http` package's transports
 

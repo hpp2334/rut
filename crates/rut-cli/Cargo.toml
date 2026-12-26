@@ -50,11 +50,6 @@ rut-ast = { path = "../rut-ast" }
 [dev-dependencies]
 # a test's scratch directory — it dies with the test
 rut-testkit = { workspace = true }
-# the source-zip lanes' bytes — the package crates' own zips (the
-# binary itself does not link these)
-rut-flow = { path = "../../pkgs/flow/host" }
-rut-json = { path = "../../pkgs/json/host" }
-rut-sse = { path = "../../pkgs/sse/host" }
 
 # opt into the workspace lint gate (warnings = deny)
 [lints]

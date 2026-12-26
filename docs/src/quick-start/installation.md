@@ -113,10 +113,12 @@ fn main() -> Result<(), String> {
 `cargo run` prints `42`: a rut value crossed into Rust unchanged, no
 extra host bindings involved.
 
-When the program uses the packages (`ink`, `json`, `http`, …), add
-their crates the same way (`rut-ink`, `rut-json`, …) and fold each
-`pkg()` through `.package(..)` —
-the [embedding and native modules](../reference/embedding.md) page is
+When the program uses a package with host rows (`ink`, `http`), add
+its crate the same way (`rut-ink`, `rut-http`) and fold its
+`pkg()` through `.package(..)`. A pure-rut package (`json`, `flow`,
+`sse`) needs no crate — its `deps` row in the project's `rut.jsonc`
+is the whole mount. The [embedding and native
+modules](../reference/embedding.md) page is
 the full contract.
 
 ## The rut CLI — temporary runs

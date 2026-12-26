@@ -26,6 +26,10 @@
 //! - [`pack_dir`] — a package directory's SOURCE ZIP bytes (the one
 //!   packer over the real filesystem; what a package crate embeds and
 //!   `rut publish` uploads).
+//! - [`embed_zip`] — a BUILD script's door: `pack_dir` written to
+//!   `$OUT_DIR/<name>.zip` with `rerun-if-changed` armed (the lane a
+//!   package crate's `build.rs` and a filesystem-less host's build
+//!   script ride)
 //! - [`dir_pkgs`] — a package directory — and, recursively, its
 //!   `[deps]` — walked as pkgs (the offer lane: a mount-only yield —
 //!   source and host bodies, no compile, no emission — exactly the
@@ -38,8 +42,10 @@
 //!
 //! The wasm hosts (`rut-wasm`, the demo page) mount in memory and
 //! offer pkgs by hand — in production they depend on the driver alone,
-//! never here. (This crate is a dev-dependency of `rut-wasm`: its
-//! tests pack a bundle host-side.)
+//! never here. (This crate is a dev-dependency of `rut-wasm` — its
+//! tests pack a bundle host-side — and a BUILD dependency of the hosts
+//! that embed pure-rut packages: `rut-wasm`, the bench probe, `rgh`;
+//! a build script runs on the host and links nothing into the wasm.)
 
 mod error;
 mod home;
@@ -55,4 +61,4 @@ pub use mem_depot::MemDepot;
 pub use pack::default_out_path;
 pub use remote::{HttpRemote, HttpReply};
 pub use source::Disk;
-pub use walk::{dir_pkgs, pack_dir};
+pub use walk::{dir_pkgs, embed_zip, pack_dir};

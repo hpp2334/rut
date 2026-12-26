@@ -120,16 +120,18 @@ fn book_blocks_compile_and_run() {
             // declaration's rows)
             let mut program = rut_driver::Bundle::builder();
             let mut heads: Vec<&str> = Vec::new();
+            let flow_zip = rut_testkit::package_zip("flow");
+            let json_zip = rut_testkit::package_zip("json");
             for (name, zip) in [
                 ("ink", rut_ink::ZIP),
-                ("flow", rut_flow::ZIP),
-                ("json", rut_json::ZIP),
+                ("flow", flow_zip.as_slice()),
+                ("json", json_zip.as_slice()),
                 ("http", rut_http::ZIP),
             ] {
                 if body.contains(&format!("from \"{name}\"")) {
                     // the package is offered iff the block imports
                     // it: a bare-specifier edge `from "{name}"` —
-                    // the crate's zip is the mount (its closure
+                    // the zip is the mount (its closure
                     // rides inside)
                     let mounted = rut_driver::Bundle::parse(zip)
                         .unwrap_or_else(|e| panic!("{rel}#{n}: mount {name}: {e}"));

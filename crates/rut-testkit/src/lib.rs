@@ -1,4 +1,5 @@
-//! Dev-only test support: a scratch directory that dies with the test.
+//! Dev-only test support: a scratch directory that dies with the test,
+//! and a repo package's source zip through the ONE packer.
 
 use std::path::{Path, PathBuf};
 
@@ -46,4 +47,19 @@ impl Drop for Scratch {
 /// asserts nothing leaked lists it.
 pub fn temp_root() -> PathBuf {
     std::env::temp_dir()
+}
+
+/// A repo package's source zip — the ONE packer (`rut_native::pack_dir`)
+/// over `pkgs/<name>/rut`: the bytes `rut pack` answers, what `rut
+/// publish` uploads, and exactly what a package crate embeds (a
+/// pure-rut package has no crate — the bytes are the same either way;
+/// `packages_gate` pins the identity). THE test lane for a package's
+/// zip: a test never packs or walks `pkgs/` by its own path.
+pub fn package_zip(name: &str) -> Vec<u8> {
+    let dir = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../pkgs")
+        .join(name)
+        .join("rut");
+    rut_native::pack_dir(&dir)
+        .unwrap_or_else(|e| panic!("rut-testkit: pack {}: {e}", dir.display()))
 }

@@ -754,22 +754,25 @@ catch-all. Tests live in `crates/rut-vm/tests/` as integration crates —
 `src/` carries no test code (the test-home law, gated by
 `rut-testkit/tests/test_home_gate.rs`).
 
-## Packages: `pkgs/<name>/{host,rut}` — the two-half package law
+## Packages: `pkgs/<name>/rut` — the rows-earn-the-crate law
 
 `pkgs/` is the repo's ONE user-package home. A package is one directory
-holding its two halves side by side, and one crate is its only door.
-Every `pkgs/` row is offerable: it has both halves and the crate
-`rut-<name>`, with no exceptions.
+named by the package (`ink` → `pkgs/ink/`) whose `rut/` is an ordinary
+package directory; the row carries a `host/` crate iff its rut source
+declares `host function` rows — the crate exists to carry their bodies,
+and nothing else earns one. `ink` and `http` carry rows and their crates
+(`rut-ink`, `rut-http`); `flow`, `json` and `sse` are pure rut — `rut/`
+alone, no crate, no door.
 
-- **The layout**: the directory IS named by the package
-  (`ink` → `pkgs/ink/`). `rut/` is an ordinary package
-  directory — `rut.jsonc` naming itself (`"name"` = the directory) with
-  `"version"` equal to the root `Cargo.toml`'s
+- **The layout**: the directory IS named by the package. `rut/` is an
+  ordinary package directory — `rut.jsonc` naming itself (`"name"` = the
+  directory) with `"version"` equal to the root `Cargo.toml`'s
   `[workspace.package] version` (version lockstep — one bump, every
-  half), plus `src/`. `host/` is the crate `rut-<name>` (lib
-  `rut_<name>`), with or without host rows; inter-package `path` rows
-  point into the sibling's rut half, two levels up from the manifest's
-  own directory (`"../../http/rut"`).
+  row), plus `src/`. `pkgs/<name>/rut` is the ONE address of a row's
+  source, whatever `rut pack`/`rut publish` name, crate or no crate;
+  inter-package `path` rows point into the sibling's rut half, two levels
+  up from the manifest's own directory (`"../../http/rut"`). `host/`
+  (beside host rows only) is the crate `rut-<name>` (lib `rut_<name>`).
 - **The engine-surface home law**: `builtin` is NOT a `pkgs/` row. Its
   source tree lives beside its carrier crate at
   `crates/rut-driver/builtin/` in package-directory shape (`rut.jsonc` +
@@ -778,34 +781,53 @@ Every `pkgs/` row is offerable: it has both halves and the crate
   and seeded by the VM. It has no crate, is never offered, published, or
   depended on, and no production file reaches it by a `pkgs/` path. A
   test-only package is a fixture under `crates/<crate>/tests/data/<name>/`.
-- **The artifact is the zip**: the crate's `build.rs` embeds `../rut`
-  through the ONE packer (`rut_native::pack_dir`) — the bytes
-  `rut pack pkgs/<name>/rut` answers, what `rut publish` uploads. There
+- **The artifact is the zip**: `rut pack pkgs/<name>/rut` answers the
+  source zip — what `rut publish` uploads and what every embedded
+  package zip is made of. The ONE packer is `rut_native::pack_dir`; its
+  build-time door is `rut_native::embed_zip(dir, name)` (a build script
+  writes `$OUT_DIR/<name>.zip`, `rerun-if-changed` armed on the
+  directory). A package crate's `build.rs` is exactly
+  `embed_zip(Path::new("../rut"), "pkg")` behind `pub const ZIP`. There
   is no hand-kept embed list and no second packer.
-- **The door answers both halves**: the crate's whole surface is
-  `pub const ZIP` + `pkg()` (plus `http`'s transport variants), each
-  answering a `rut_driver::Package`. `Session::builder().package(p)`
-  is a library mount + the body install (first-mount-wins; the
-  program's own bundles outrank it). The halves stay separately
-  reachable — a host that must not mount sources (the CLI) installs
-  `pkg.hosts` through `.host(..)`; a host that compiles without a
-  chain (the playground) reads `ZIP`.
-- **No path reaches; no second home**: no production code finds a
-  package by a tree path, and no crate but the package's own hosts its
+- **The door answers both halves** (a row with host rows): the crate's
+  whole surface is `pub const ZIP` + `pkg()` (plus `http`'s transport
+  variants), each answering a `rut_driver::Package`.
+  `Session::builder().package(p)` is a library mount + the body install
+  (first-mount-wins; the program's own bundles outrank it). The halves
+  stay separately reachable — a host that must not mount sources (the
+  CLI) installs `pkg.hosts` through `.host(..)`; a host that compiles
+  without a chain (the playground) reads `ZIP`.
+- **A pure-rut package is mounted as SOURCE, never offered as a
+  crate**: a program's manifest names it (`path`/`url`/registry row)
+  and the walk mounts it; an embedder does the same through its
+  manifest; a host that compiles a fixed offer with no filesystem (the
+  playground `rut-wasm`, the bench probe, the rgh suite's hand world)
+  embeds the rows it offers in ITS OWN `build.rs` through
+  `rut_native::embed_zip` and reads them back with `include_bytes!`. A
+  test takes a repo package's zip through `rut_testkit::package_zip(name)`
+  — the same packer's bytes (a crate's `ZIP` is byte-identical:
+  `packages_gate` pins it).
+- **No path reaches; no second home**: no production `src/` line finds
+  a package by a tree path, and no crate but the package's own hosts its
   bodies (`rut-std`, the tree lane, `std_pkg!` are gone — the words
-  name nothing). A test may READ a package file as fixture text
-  (`include_str!`, corpus walks) or spell `pkgs/<name>/rut` as a
-  consumer manifest's `path` row — it never walks a package directory
-  into a world.
+  name nothing). The tree-path reach lives in BUILD scripts only,
+  through `embed_zip`. A test may READ a package file as fixture text
+  (`include_str!`, corpus walks), take its zip through
+  `rut_testkit::package_zip`, or spell `pkgs/<name>/rut` as a consumer
+  manifest's `path` row — it never packs or walks a package directory
+  by its own path.
 - **Shipping**: the package crates ship as git dependencies like the
   engine crates — a crates.io tarball cannot carry the sibling
   `../rut` half (crates.io packaging is out of scope today); a
-  consumer who wants `flow::pkg()` aliases `rut-flow` in its own
-  `Cargo.toml`.
+  consumer who wants `ink::pkg()` aliases `rut-ink` in its own
+  `Cargo.toml`. A pure-rut package ships through the registry like
+  every package — the source zip is its only artifact.
 - **The gates by path**: `crates/rut-testkit/tests/packages_gate.rs`
-  (the layout, the embedded bytes == the packer's bytes, the
-  no-path-reach law, the retired vocabulary) and the test-home gate
-  walking `pkgs/*/host` like every crate's `src/`.
+  (the layout — a `host/` crate iff the row declares host rows — the
+  embedded bytes == the packer's bytes, the test door's bytes == the
+  packer's, the no-path-reach law, the build-script embed door, the
+  retired vocabulary) and the test-home gate walking every
+  `pkgs/*/host` like every crate's `src/`.
 
 ## Source-only program law: one artifact, source compiles
 

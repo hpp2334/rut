@@ -1,11 +1,11 @@
 //! The std source-zip mount laws — the url-dep mount lane end to end.
-//! Every world here serves the package crates' own zip bytes through
-//! the test-local depot table, because these laws are about
+//! Every world here serves each package's source zip bytes through the
+//! test-local depot table, because these laws are about
 //! MOUNT/COMPILE behavior, not frozen bytes. Published packages are
 //! per-package versioned source zips (the registry lane); url rows
 //! keep working for direct artifact URLs.
 //!
-//! 1. **Freshness** — every package crate's zip still mounts clean
+//! 1. **Freshness** — every package's zip still mounts clean
 //!    (the byte-identity law — `ZIP` is the packer's own bytes over
 //!    `pkgs/<name>/rut` — is `packages_gate`'s pin).
 //! 2. **The one grammar** — the retired manifest keys (`consts`,
@@ -30,31 +30,33 @@ use std::rc::Rc;
 mod common;
 use common::{empty, load, pack_zip, write_lock, Table};
 
-/// The std set: (deps key, the package crate's zip) — every pkg the
-/// registry ships. The zip IS the packer's own bytes over
-/// `pkgs/<name>/rut` (`packages_gate`'s byte-identity pin); the live
-/// url rows are the lock's: crates/rut-cli/template/rut.lock (the
-/// lock is the carrier).
-const PKG_ZIPS: &[(&str, &[u8])] = &[
-    ("flow", rut_flow::ZIP),
-    ("sse", rut_sse::ZIP),
-    ("json", rut_json::ZIP),
-    ("ink", rut_ink::ZIP),
-    ("http", rut_http::ZIP),
-];
+/// The std set: (deps key, the package's source zip) — every pkg the
+/// registry ships: the packer's own bytes over `pkgs/<name>/rut` (the
+/// pure-rut rows through the test kit's door; ink and http from their
+/// crates — `packages_gate` pins those bytes to the packer's).
+fn pkg_zips() -> Vec<(&'static str, Vec<u8>)> {
+    [
+        ("flow", rut_testkit::package_zip("flow")),
+        ("sse", rut_testkit::package_zip("sse")),
+        ("json", rut_testkit::package_zip("json")),
+        ("ink", rut_ink::ZIP.to_vec()),
+        ("http", rut_http::ZIP.to_vec()),
+    ]
+    .into()
+}
 
 /// One artifact's bytes + its url, keyed by the DEPS KEY a consumer
-/// row spells (the manifest name). The bytes are the package crate's
+/// row spells (the manifest name). The bytes are the package's source
 /// zip and the url is a fixture string: the fetcher here IS the
 /// test's in-memory table, so any url a publisher might name works
 /// (the one transport is a source zip ending `.zip`).
 fn artifact(key: &str) -> (String, Vec<u8>) {
-    let (_, zip) = PKG_ZIPS
-        .iter()
+    let (_, zip) = pkg_zips()
+        .into_iter()
         .find(|(k, _)| *k == key)
-        .unwrap_or_else(|| panic!("no package crate for the key {key}"));
+        .unwrap_or_else(|| panic!("no repo package for the key {key}"));
     let url = format!("https://fixtures.test/std/{key}.zip");
-    (url, zip.to_vec())
+    (url, zip)
 }
 
 /// The hermetic generic fixture packed as a source zip: a `gen/Box<T>`
@@ -127,16 +129,16 @@ const BOX_APP: &str = "import { Box } from \"gen\";\n\noffer function main() -> 
 
 #[test]
 fn every_package_zip_mounts_clean() {
-    // the cut's raw material: every package crate's zip mounts clean
+    // the cut's raw material: every package's zip mounts clean
     // naming its own package (the freshness law's pin is
     // `packages_gate`'s byte-identity check; the release workflow's
     // `rut publish` packs this same tree)
-    for (key, zip) in PKG_ZIPS {
+    for (key, zip) in pkg_zips() {
         let program =
-            rut_driver::Bundle::parse(zip).unwrap_or_else(|e| panic!("the {key} zip mounts: {e}"));
+            rut_driver::Bundle::parse(&zip).unwrap_or_else(|e| panic!("the {key} zip mounts: {e}"));
         assert_eq!(
             program.root_spec().map(rut_driver::bundle::Spec::pkg),
-            Some(*key)
+            Some(key)
         );
     }
 }

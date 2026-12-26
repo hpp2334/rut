@@ -1,7 +1,8 @@
-//! The package door — a package crate's whole public surface: BOTH
-//! halves (the source zip and the bodies of the package's own host
-//! rows) as ONE open input record, folded into a run by
-//! `SessionBuilder::package` (the run module's compose law).
+//! The package door — the whole public surface of a package's crate
+//! (a row that declares host rows, `pkgs/<name>/host`): BOTH halves
+//! (the source zip and the bodies of the package's own host rows) as
+//! ONE open input record, folded into a run by `SessionBuilder::package`
+//! (the run module's compose law).
 
 use super::RunError;
 use crate::program::Bundle;
@@ -14,12 +15,13 @@ pub struct Package {
     /// package's whole closure rides inside (a zip is closed)
     pub zip: &'static [u8],
     /// the bodies of the host rows the package's OWN source declares — one
-    /// `HostPkg` per registration scope; empty for a pure-rut package
+    /// `HostPkg` per registration scope; empty when the embedder offers
+    /// source alone
     pub hosts: Vec<rut_vm::HostPkg>,
 }
 
 impl Package {
-    /// a pure-rut package: the zip, no bodies
+    /// source alone: the zip, no bodies
     pub const fn source(zip: &'static [u8]) -> Package {
         Package {
             zip,
