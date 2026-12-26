@@ -3434,9 +3434,12 @@ callers), `crates/rut-compiler/src/graph/emit.rs` (delete),
 `crates/rut-ir/tests/type_sites.rs`, `docs/**`.
 
 1. `templates::typecheck` replaces `generic_check::check`
-   (`pkg/generic_check.rs:147-257`): for every template root (exported and
-   the transitive private-generic closure), the walk typechecks the body
-   with parameters bound to their `GenericParam` rows and records typed IR.
+   (`pkg/generic_check.rs:147-257`): for every template root — exported
+   generics, every exported struct's `FieldRow.default.ir` (generic and
+   non-generic), and the transitive private-generic closure — the walk
+   typechecks the body with parameters bound to their `GenericParam` rows and
+   records typed IR (the field-default scan records generic helpers called
+   from defaults transitively).
    Nothing is emitted, so the remaining placeholder stubs lose their last
    callers (`reserve_scratch`, `mint_member_stub`, `defer_value`'s stub, the
    stub lanes of `call/placeholder.rs` die; `Build::scratch`, `scratch_program`,
