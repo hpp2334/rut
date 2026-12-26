@@ -828,12 +828,18 @@ recorded target plus `CompileInputs::decl_facts(&NodeKey)`:
   already-compiled owner's `async_layouts` (owner private roots are eager, so
   every woven async body has a layout). An own-package call uses the mutable
   `PlaceCtx::ensure_async_layout(decl, type_args)`: if the layout is not yet
-  recorded it lowers/weaves that helper's body on demand (through the same
-  `body_slot`/`define_body` path, idempotent so the later private band reuses
-  it) and records it via `Build::put_async_layout`, then returns the layout.
-  Lowering then places those keys (so frame/checkpoint/future rows fold across
-  callers) and mints the call frame, relying on the owner's woven body/fill;
-  no `AsyncStartWrapper` is invented for a private helper;
+  recorded it FIRST mints and records the provisional `AsyncFnLayout`
+  (`body`/`frame`/`ckpt`/`fut` keys and rows) via `Build::put_async_layout`
+  BEFORE lowering/weaving the helper body, then lowers/weaves that body
+  through the same `body_slot`/`define_body` path (idempotent so the later
+  private band reuses it) and patches the checkpoint enum members after the
+  weave (today's `ensure_layout` + `patch_members` shape). A reentrant
+  `own_async_layout`/`ensure_async_layout` during the helper's own weave
+  returns the provisional layout, so self- and mutually-recursive private
+  async helpers terminate. Lowering then places those keys (so
+  frame/checkpoint/future rows fold across callers) and mints the call frame,
+  relying on the owner's woven body/fill; no `AsyncStartWrapper` is invented
+  for a private helper;
 - a call to a host row reads `DeclFacts::linkage/type_params`; a raw
   engine row (`__sleep`, `__select2`, `__select_all`, `__completer`) carries
   its recorded `EngineMint { family, type_args, answers, composite, fut }` on
@@ -2627,8 +2633,10 @@ impl PlaceCtx<'_> {
     pub(crate) fn own_body_key_of(&self, decl: &NodeKey) -> Option<BodyKey>; // own package (ctx.pkg), not ctx.owner
     pub(crate) fn own_async_layout(&self, decl: &NodeKey, type_args: &[TypeKey]) -> Option<AsyncFnLayout>;
     pub(crate) fn ensure_async_layout(&mut self, decl: &NodeKey, type_args: &[TypeKey]) -> TcResult<AsyncFnLayout>;
-    // ensure_async_layout: if Build has no recorded layout for the woven BodyKey, lower/weave that own helper
-    // on demand (idempotent through body_slot/define_body) and put_async_layout, then return it
+    // ensure_async_layout: put_async_layout the provisional layout (body/frame/ckpt/fut keys+rows) BEFORE
+    // lowering/weaving the helper body; reentrant reads return that provisional record; patch checkpoint
+    // members after the weave (ensure_layout + patch_members shape); lower/weave on demand through
+    // body_slot/define_body (idempotent for the later private band)
     pub(crate) fn member(&mut self, ty: TypeId, name: IdentId, method_args: &[TypeKey]) -> Option<MemberKey>;
     // member() is the one member-lookup crossing (visibility relative to self.owner); TypeExpr::resolve and Lowerer::member both call it.
 }
@@ -3220,7 +3228,7 @@ Scope: `pkg/roots.rs`, `pkg/body/**` (all `Inst` construction users:
 `member.rs`, `fn_value.rs`, `closure.rs`, `intrinsic/api.rs`,
 `call/trait_static.rs`, `compile.rs`), `pkg/declare/**` (`members.rs`),
 `pkg/generic_check.rs`, `pkg/state/mono.rs`, `pkg/resolve/**`, `pkg/scope/**`,
-`pkg/mono.rs`, `pkg/lower/**`, `graph/**` (`emit.rs`'s builders),
+`pkg/bodies.rs`, `pkg/mono.rs`, `pkg/lower/**`, `graph/**` (`emit.rs`'s builders),
 `crates/rut-driver/tests/one_body.rs` (new), `crates/rut-driver/tests/compile_bytes.rs`,
 `crates/rut-driver/tests/dead_code_checked.rs`.
 
@@ -3228,9 +3236,12 @@ Scope: `pkg/roots.rs`, `pkg/body/**` (all `Inst` construction users:
    `continue` (`pkg/roots.rs:173-186`) are deleted, so a private function
    with an interface-typed parameter is compiled like an exported one —
    once, as a plain root. Every private non-generic body is checked, called
-   or not. `crates/rut-driver/tests/dead_code_checked.rs:89-95` is re-pinned
-   to the two expected diagnostics (the async and boxed cases; `dead_gen<T>`
-   stays silent) and its comment updated.
+   or not. `pkg/bodies.rs::run` stops aborting on the first failed root:
+   it reserves/queues every root and drains once (or continues collecting
+   failure through every root, matching `mono::drain`'s failed flag), so every
+   root's diagnostics surface in one compile. `crates/rut-driver/tests/dead_code_checked.rs:89-95`
+   is re-pinned to the two expected diagnostics (the async and boxed cases;
+   `dead_gen<T>` stays silent) and its comment updated.
 2. A call site no longer mints an origin list. The `iface_origins` loop at
    `pkg/body/call/free.rs:249-270` and its twins (`call/inline.rs:325-331`,
    `call/free.rs:394-418`) are deleted; every non-generic callee is asked
@@ -3410,9 +3421,12 @@ and the docs listed below.
    `type_args` (`Holder<i32>` vs `Holder<str>`, same package and cross-package:
    `field_default_lambdas_specialize_per_struct_args`),
    a cross-package generic template calls its owner's private async helper
-   (`a_cross_package_generic_template_calls_a_private_async_helper`), and an
+   (`a_cross_package_generic_template_calls_a_private_async_helper`), an
    exported body awaiting a private/forward async helper lowers that helper's
-   layout on demand (`an_exported_body_awaiting_a_private_async_helper_ensures_its_layout`).
+   layout on demand (`an_exported_body_awaiting_a_private_async_helper_ensures_its_layout`),
+   and self-recursive and mutually-recursive private async helpers terminate
+   (`a_recursive_private_async_helper_ensures_its_layout`,
+   `a_mutually_recursive_private_async_helper_ensures_its_layout`).
    `keyed_law.rs`: contract closure, exhaustive matches, local-id indexes,
    canonical `Opt`, boot `key_of`, `TypeEntry` fields/label cases, open
    rows, source gates for `Op::`/`Doc`/`Ast`/`PkgScope` (including "no `Op::`
