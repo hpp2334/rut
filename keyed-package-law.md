@@ -703,11 +703,14 @@ and memoized on `(key_of(source), iface, key_of(concrete))`.
   Vec<TypeKey>, ret: TypeKey, is_async: bool, type_params: usize }`;
   `host_rows` holds one record per declared host/intrinsic row (plain host `Node`, host async,
   `reflect_*`, `StackTrace`/`Weak` members; InlineLowered launcher/codec rows excluded) and each
-  synthesized host-family row, including nested-module rows; declared host rows get `fid: Some`
-  (their base Node thunk) and intrinsic members `fid: None` (Linker lazily mints EngineNative on
-  reference) (`pkgs/http/rut/src/stream/index.rut:14`); `decl` is
-  Some for every declaration's own record, `native` Some only for intrinsic-table declarations
-  (see `HostRowEntry` contract). Every `host::lay` row is recorded there — none is dropped by a
+  synthesized host-family row, including nested-module rows. The `fid`/`native`
+  rules are exactly three: a plain or async host row has `native: None` and
+  `fid: Some` (key `Node` or `HostFamily`); a `reflect_*` free row has
+  `native: Some` and `fid: Some` (key `Node`, its host::lay-defined host
+  thunk); a `StackTrace`/`Weak` member row has `native: Some` and `fid: None`
+  (key `EngineNative(id)`, minted lazily on first reference)
+  (`pkgs/http/rut/src/stream/index.rut:14`); `decl` is Some for every
+  declaration's own record (see `HostRowEntry` contract). Every `host::lay` row is recorded there — none is dropped by a
   filter. The
   embedder's table and the Linker read these records; `registration`
   renders a row's string from its key; no `host_sigs` map survives beside
@@ -932,12 +935,14 @@ a method's `<T>` (`Box2<T>::same<T>`) do not collapse. `Template.params` is
 labels find the parameter `Name` in the owner declaration's `generics`.
 
 **Same-key recursion.** `templates::specialize` checks
-`find_specialization(BodyKey::Node { node: tpl.decl, type_args })` first; a
+`find_specialization(&tpl.decl, type_args)` first; a
 miss reserves `Build::body_slot(key)` and calls
 `record_specialization(Specialization { generic, type_args, body })` before
 lowering, so a generic body calling itself at the same `type_args` returns
 its own reserved `LocalBody` instead of tripping the cycle guard (a lowering
-failure rolls the memo back).
+failure calls `Build::undo_specialization(&tpl.decl, type_args)`; the reserved
+slot stays an unreferenced `BodyEntry { code: None }` because the pipeline
+stops before snapshot).
 
 **The cycle guard.** `Build`/`specialize` holds an in-progress stack keyed
 by `active declaration `NodeKey`` (a capsule that dies with the compile),
@@ -957,8 +962,8 @@ owner, module_name, at, "generic instantiation cycle: `{name}`
 instantiates itself")` (the existing text, `pkg/mono.rs:34`,
 `graph/emit.rs:164`) and returns `Err(())` without pushing; the template's
 resolved `name` supplies `{name}`. A same-key recursive specialization is
-NOT a cycle: `specialize` checks `find_specialization` for `BodyKey::Node {
-node: tpl.decl, type_args }` before `enter_cycle`, and on a miss (after
+NOT a cycle: `specialize` checks `find_specialization(&tpl.decl, type_args)`
+before `enter_cycle`, and on a miss (after
 entering the guard) reserves `body_slot(key)` and records the
 `Specialization` BEFORE lowering, so the recursive call returns that
 reserved `LocalBody`; only a different-`type_args` recursion on the active
@@ -1028,11 +1033,16 @@ field)`; when `decl.pkg` is foreign they go through
 `FieldDefaultIr.ir` (`TypedIr::substitute_expr` over `TypeExpr` args; a
 projection into a key-only slot is `Err(PlaceError::ProjectionInKey)`).
 Own defaults resolve recursively on demand: `own_field_default` (a `&mut`
-door) first checks `Build::field_default(owner, field)`; if absent it runs
-`field_defaults::resolve_one(ctx, owner, field)` — which records a
-provisional entry before descending into any nested struct default, carries a
-visited stack for a `field-default cycle` diagnostic, and stores the final
-`FieldDefaultIr` — then clones and substitutes it with `params`/`type_args`.
+door) first checks `Build::field_default(owner, field)`, which returns only
+FINALIZED entries; if absent it runs `field_defaults::resolve_one(ctx, owner,
+field)`. `resolve_one` checks `Build::field_default_active(owner, field)` and
+on a hit emits the `field-default cycle` diagnostic and returns
+`PlaceError::Diagnostic`; otherwise it installs a `FieldDefaultGuard` (pushing
+`(owner, field)` onto `Build`'s active stack), descends into nested struct
+defaults, and stores the final `FieldDefaultIr` only after the nested
+resolution succeeds — a lowering error unwinds the guard and stores nothing.
+`own_field_default` then clones and substitutes the final entry with
+`params`/`type_args`; a `PlaceError` crosses unchanged.
 Foreign owners are already compiled with every default stored. Thus nested
 private defaults and own defaults resolve in either dependency order;
 record typecheck and lowering read the same doors, so defaults cross even
@@ -1339,8 +1349,10 @@ indirect calls. `Build::body_ir` is compile-local and dropped at snapshot. and t
 offers, before the private roots). `stop_on_diags` runs after each stage
 that can record a diagnostic. What is gone is the third parameter on every
 line: no stage receives a handle on another package. A body's journey
-through this schedule is `drain` → **typecheck** (the walk, recording) →
-**lower** (`lower::body`) → `Code::finish` → `Build::define_body`. The old
+through this schedule is `bodies::run`/`mono::drain` → the `Build::body_ir`
+lookup (or template substitution for a specialization) → **lower**
+(`lower::body`) → `Code::finish` → `Build::define_body`; own roots are
+typechecked once by `typecheck::own` before the bands and are never re-walked. The old
 `exports::mint_rows` stage is not a zombie: it returns `MintRows`,
 consumed by `snapshot`, and the surface rows in `snapshot` are laid from
 `scope`'s declarations and the export lane separately; there is no dropped
@@ -1528,9 +1540,11 @@ offer function main() {
 ```
 
 `tasks` compiles ONE body for `ping`: `BodyKey::Node { node: ping,
-type_args: [] }`, whose declared signature returns `Future<i64>`. `app`'s
+type_args: [] }`, whose declared signature (and `FuncCode.ret`/`DeclFacts.ret`)
+is the element type `i64`; a call site's value is `Future<i64>`. `app`'s
 `await ping(1)` emits `Op::MakeFuture` over that body's shared `BodyEntry {
-key: Node(ping), code: None }`; `await` is one `Op::Await { fut, dst }` and
+key: Node(ping), code: None }` (producing `Future<i64>`), and `await` is one
+`Op::Await { fut, dst }` and
 the engine parks `go`'s task stack. There is no `AsyncStartWrapper` body, no
 `#start@` function, and no frame/checkpoint type row; `async_basics.rs:624`
 pins that no `#start@` function crosses the link.
@@ -1946,7 +1960,7 @@ a `BodyLocal`/`Derived` row, whose key cannot derive the whole label and which s
 | 16 | **parked-stack async**: async bodies are ordinary `BodyKey::Node` bodies; async calls lower `Op::MakeFuture`/`MakeFutureI` over the callee body fid; `await` is `Op::Await`; a host async call lowers `Op::Call` to `HostFamily { of: decl, family: HostAsync(Start) }` plus `Op::HostFuture { dst, cell, poll: __yield, take: __take, cancel: __cancel }` over the four `HostFamily` thunks; launcher intrinsics (`launch/abort/sleep/race2/race_all/completer/resolve`) lower to `Op::CallNat`; no weave/engine-frame/checkpoint/async-row machinery exists; the Linker folds equal keys |
 | 17 | bodies nothing references still ship, as dead private functions ship today. The Linker sees every reference, so dropping them is a reachability pass it can grow later (tree shaking); it is not in this plan |
 | 18 | a `BodyLocal`/`Derived` row stores its label (`TypeEntry.label = Some` only for those); every other row's label is derived by the one label law with `LabelNames`; `Future<T>` is structural (`TypeKey::Future(Box<TypeKey>)`, `TyKind::Future { elem }`); no label is interned at the link (K18) |
-| 19 | **`ModuleSource.file` is renamed with the rest** (Phase 8): the datum's one spelling is worth 33 struct literals — 5 under `crates/*/src`, 27 under `crates/*/tests`, 1 under `examples/05-todolist-web/src/mount.rs` — and all read sites (`session/load.rs:211`, `:213`, `:217`; `session/files.rs:49`; `rut-driver/src/builtin.rs:79`, `:82`; `rut-driver/src/program.rs:383`, `:431`; `rut-driver/src/pack/dir.rs:514`). *Record* keeps only the language senses (the one-record law, a record literal) |
+| 19 | **`ModuleSource.file` is renamed with the rest** (Phase 8): the datum's one spelling is worth 32 struct literals — 4 under `crates/*/src`, 27 under `crates/*/tests`, 1 under `examples/05-todolist-web/src/mount.rs` — and all read sites (`session/load.rs:211`, `:213`, `:217`; `session/files.rs:49`; `rut-driver/src/builtin.rs:79`, `:82`; `rut-driver/src/program.rs:383`, `:431`; `rut-driver/src/pack/dir.rs:514`). *Record* keeps only the language senses (the one-record law, a record literal) |
 | 20 | host keying: a declared host row's base thunk is `BodyKey::Node` (its node); a `host async function` call's four family thunks are `HostFamily { of: the called row, family: HostAsync(part) }` with parts Start/Yield/Take/Cancel (never a string-derived sibling `Decl`); `reflect_*` host-backed intrinsic free rows are `BodyKey::Node` host thunks; only `StackTrace`/`Weak` intrinsic-table members are `EngineNative(NativeId)`; launcher and codec/panic free rows are `InlineLowered` and own no `BodyKey` body. The registration string is rendered onto both `FuncCode.name` and `FuncCode.host` by `registration`; the embedder's spelling `pkg::net::connect` does not move |
 | 21 | the compiled data's export surface is `surfaces: Vec<ModuleSurface>` (`ExportRow { name, vis, target: ExportTarget::{Decl(NodeKey), Namespace(ModuleRef)}, gated, crossable }`); re-export aliases, namespace rows, edge visibility and `gated` live there; `decls` holds own declarations only |
 | 22 | declaration records carry what the binder/member door read: `gated`, `linkage` on type decls, `impls` and visibility-filtered `crossable_impls`, methods as `DeclSpec::Method` rows with `vis`/`marker`/generics/params/ret/requires, aliases as `DeclSpec::Alias { target }` (transparent, no type row of their own), consts as `DeclSpec::Const { ty, value: ConstValue }` (all value shapes; the current f64-literal-only crossing rule is kept and recorded in `crossable`) |
@@ -2132,11 +2146,11 @@ read-only survey pass; every one was re-read on the landed tree.
     `feature/completion/auto_import.rs:102`, `resolve/mods.rs:49-164`,
     `resolve/walk.rs:441`): 18 lines under `crates/rut-compiler/src`, 19
     under `crates/rut-lsp/src`. `ModuleSource.file` is built at 32 struct
-    literals — 5 under `crates/*/src` (`mods/mod.rs:53`, `mods/edges.rs:365`,
-    `rut-lsp/src/feature/check.rs:387`, `rut-driver/src/builtin.rs:147`,
-    `rut-wasm/src/lib.rs:486`), 27 under `crates/*/tests` (24 in 20 files
-    of `crates/rut-driver/tests/`, `crates/rut-compiler/tests/parsed_once.rs:24`
-    and `identity_load.rs:15`, `crates/rut-cli/tests/member_values.rs:29`), and
+    literals — 4 under `crates/*/src` (`mods/mod.rs:53`, `mods/edges.rs:365`,
+    `rut-lsp/src/feature/check.rs:387`, `rut-driver/src/builtin.rs:151`), 27
+    under `crates/*/tests` (24 in 20 files of `crates/rut-driver/tests/`,
+    `crates/rut-compiler/tests/parsed_once.rs:24` and `identity_load.rs:15`,
+    `crates/rut-cli/tests/member_values.rs:29`), and
     one workspace member under `examples/05-todolist-web/src/mount.rs:84` —
     and read at `session/load.rs:211`, `:213`, `:217`, `session/files.rs:49`,
     `rut-driver/src/builtin.rs:79`, `:82`, `rut-driver/src/program.rs:383`,
@@ -2295,7 +2309,7 @@ pub(crate) enum HostAsyncPart { Start, Yield, Take, Cancel }
 impl TypeKey {
     /// recursive canonicalizer: children first, then Opt(Fixed(e)) -> the boot optional row
     pub(crate) fn canonical(self) -> TypeKey;
-    pub(crate) fn mentions_generic_param(&self) -> bool; // recursively true when any child/Future/iface/body key leaf is GenericParam
+    pub(crate) fn mentions_generic_param(&self) -> bool; // true for a top-level GenericParam leaf, and recursively when any child/Future/iface/body key leaf is GenericParam
 }
 impl IfaceKey { pub(crate) fn canonical(self) -> IfaceKey; }
 // Phase-1/2 shared vocabulary (used by typed IR from Phase 2 and by place/data later):
@@ -2383,7 +2397,7 @@ pub(crate) enum CallTarget {
     Free { decl: NodeKey, type_args: Vec<TypeExpr> }, Method(MemberKey),
     FnValue { callee: IrNode, fn_ty: TypeExpr }, Builtin(BuiltinOp),
     Interface { iface: IfaceExpr, method: u16, method_name: IdentId },
-    Intrinsic(NativeId), // ONLY inline-codec free rows (panic/encode/decode); StackTrace/Weak members are Method(MemberKey) with EngineNative body
+    Intrinsic(NativeId), // every InlineLowered free row (launcher -> Op::CallNat; codec/panic -> inline); StackTrace/Weak members are Method(MemberKey) with EngineNative body
     Host { decl: NodeKey, type_args: Vec<TypeExpr>, is_async: bool },
     Open { bound: Option<BoundTarget>, method: IdentId, receiver: TypeExpr,
            method_type_args: Vec<TypeExpr> },
@@ -2554,11 +2568,10 @@ pub(crate) struct HostRowEntry {
     pub row: HostRow, pub params: Vec<TypeKey>, pub ret: TypeKey, pub module: ModuleId,
     pub leaf: IdentId, pub fid: Option<LocalBody>, pub record: HostRowRecord,
 } // every field is read by mint_rows through HostRows::entries()/entry_for(); snapshot reads record
-// `fid` is Some for every declared host row whose base Node thunk host::lay defines (plain or async host
-// function: BodyKey::Node { node: decl, type_args: [] }); a declared intrinsic-table member
-// (native: Some, e.g. reflect_* host thunk) has fid: Some when its Node host body is host::lay-defined,
-// or None for StackTrace/Weak members (no package body; Linker mints EngineNative(id) lazily on first
-// reference, so unused native rows mint/ship nothing and no unclaimed None body triggers L1).
+// The three fid/native shapes: plain or async host row -> native: None, fid: Some (key Node/HostFamily);
+// reflect_* free row -> native: Some, fid: Some (key Node, host::lay-defined host thunk);
+// StackTrace/Weak member -> native: Some, fid: None (key EngineNative(id); Linker mints lazily on
+// first reference, so unused native rows mint/ship nothing and no unclaimed None body triggers L1).
 pub(crate) struct HostRows {
     /* declared own entries: Vec<HostRowEntry>; synth records: Vec<HostRowRecord> — private */
 }
@@ -2596,7 +2609,7 @@ pub(crate) struct NativeEntry {
     pub id: NativeId,
     pub owner: Option<&'static str>, // well-known owner type name ("StackTrace", "Weak"); None for a free function
     pub name: &'static str,          // source declaration/member name ("capture", "new", "reflect_value_ty", "panic")
-    pub host: &'static str,          // VM registration suffix under builtin:: ("capture_stacktrace", "weak_new", "reflect_value_ty"); "" for inline codecs
+    pub host: &'static str,          // VM registration suffix under builtin:: ("capture_stacktrace", "weak_new", "reflect_value_ty"); "" for InlineLowered launcher/codec rows
     pub params: Vec<TypeKey>, pub ret: TypeKey, // VM host-row wire signature (fixed boot keys: opaque/?opaque/prims; StackTrace methods include the opaque self slot; Weak::new (opaque)->opaque); declared signatures stay in DeclSpec::Method/DeclFacts
     pub shape: NativeShape, pub class: IntrinsicClass,
 }
@@ -2609,7 +2622,8 @@ impl NativeTable {
 impl IntrinsicClass {
     // called with the declaration's source spelling sliced through its owner Doc (Doc::text(name.span)),
     // never by reverse-reading an IdentId: HostBacked for builtin reflect_* free rows and StackTrace/Weak
-    // intrinsic members; InlineLowered for panic/encode_utf8/decode_utf8/decode_utf8_lossy free rows.
+    // intrinsic members; InlineLowered for launcher free rows (launch/abort/sleep/race2/race_all/completer/resolve,
+    // which lower to Op::CallNat) and codec/panic free rows (panic/encode_utf8/decode_utf8/decode_utf8_lossy).
     pub(crate) fn classify(owner: Option<&str>, name: &str) -> IntrinsicClass;
 }
 impl From<TypeKey> for TypeExpr { fn from(k: TypeKey) -> TypeExpr { TypeExpr::Key(k) } }
@@ -2617,7 +2631,8 @@ impl From<TypeKey> for TypeExpr { fn from(k: TypeKey) -> TypeExpr { TypeExpr::Ke
 // host-backed free rows use lookup(None, "reflect_*") (HostBacked) and record their Node host thunk;
 // StackTrace/Weak members use lookup(Some(owner_spelling), name_spelling) (HostBacked, owner Some);
 // launcher rows (launch/abort/sleep/race2/race_all/completer/resolve) and codec/panic free rows are
-// InlineLowered (launcher -> Op::CallNat, codec/panic inline expansion), excluded from HostRows and
+// InlineLowered (launcher -> Op::CallNat, codec/panic inline expansion), classified as such by
+// IntrinsicClass::classify and recorded as CallTarget::Intrinsic(id), excluded from HostRows and
 // having no BodyKey body; a lookup miss is a compile diagnostic naming the declaration. Call-target
 // keying: HostBacked reflect_* free rows record CallTarget::Free { decl, type_args: [] } to their Node
 // host thunk; InlineLowered free rows record CallTarget::Intrinsic(id); StackTrace/Weak members are
@@ -2705,7 +2720,8 @@ impl Types {
                 place_body_local(ctx, body, *role, *local, *ordinal, reserved)
             }
             TypeKey::Derived { source, iface, concrete } => Types::derived(ctx, source, iface, concrete, reserved),
-            TypeKey::Fixed(_) | TypeKey::GenericParam(_) => Ok(()), // handled above
+            TypeKey::Fixed(_) => unreachable!("handled by the early Fixed return"),
+            TypeKey::GenericParam(_) => Err(PlaceError::OpenKey(key.clone())), // unreachable after the early check; a GenericParam is placed only by substitution
         };
         if placed.is_err() {
             ctx.types.unreserve_key(&key);
@@ -2748,10 +2764,11 @@ impl PlaceCtx<'_, '_> {
     pub(crate) fn own_registration(&self, key: &BodyKey) -> Option<Box<str>>;
     pub(crate) fn own_field_default(&mut self, decl: &NodeKey, type_args: &[TypeExpr], field: IdentId)
         -> Result<Option<FieldDefaultIr>, PlaceError>;
-    // own_field_default checks Build::field_default(decl, field); if absent it calls
-    // field_defaults::resolve_one(ctx, decl, field) recursively (provisional record + visited cycle guard),
-    // then clones/substitutes via TypedIr::substitute_expr(params, type_args) and writes type_args into
-    // the returned copy (own generic defaults are never left GenericParam-open).
+    // own_field_default checks Build::field_default(decl, field) (finalized entries only); if absent it calls
+    // field_defaults::resolve_one(ctx, decl, field) recursively, which checks Build::field_default_active
+    // before entering a FieldDefaultGuard active-stack push and stores the final entry only after success;
+    // own_field_default then clones/substitutes via TypedIr::substitute_expr(params, type_args) and writes
+    // type_args into the returned copy (own generic defaults are never left GenericParam-open).
     pub(crate) fn own_body_key_of(&self, decl: &NodeKey) -> Option<BodyKey>; // own package (ctx.pkg), not ctx.owner
     pub(crate) fn member(&mut self, ty: TypeId, name: IdentId, method_args: &[TypeKey]) -> Option<MemberKey>;
     // member() is the one member-lookup crossing (visibility relative to self.owner); TypeExpr::resolve and Lowerer::member both call it.
@@ -2786,11 +2803,15 @@ pub(crate) fn body(ctx: &mut PlaceCtx<'_, '_>, ir: &TypedIr, shape: FuncShape) -
 
 // crates/rut-compiler/src/pkg/field_defaults.rs — field defaults (Phase 6)
 pub(crate) fn typecheck(ctx: &mut PlaceCtx<'_, '_>) -> TcResult<()>;
-pub(crate) fn resolve_one(ctx: &mut PlaceCtx<'_, '_>, owner: &NodeKey, field: IdentId) -> TcResult<Option<FieldDefaultIr>>;
-// typecheck(ctx) resolves every omitted-field default in dependency order: resolve_one records a
-// provisional entry in Build via put_field_default before descending into nested defaults (a visited
-// stack diagnoses a field-default cycle), then stores the final FieldDefaultIr; typecheck itself runs
-// every declared struct through resolve_one so nested/forward defaults resolve from any order.
+pub(crate) fn resolve_one(ctx: &mut PlaceCtx<'_, '_>, owner: &NodeKey, field: IdentId)
+    -> Result<Option<FieldDefaultIr>, PlaceError>;
+// typecheck(ctx) resolves every omitted-field default in dependency order: resolve_one checks
+// Build::field_default_active(owner, field) first and diagnoses a field-default cycle on re-entry
+// (Build::err then PlaceError::Diagnostic); otherwise it installs a FieldDefaultGuard (active stack
+// push/pop) before descending into nested defaults and stores the final FieldDefaultIr via
+// put_field_default only after recursive resolution succeeds (an Err unwinds the guard and stores
+// nothing). typecheck maps any PlaceError to Err(()) after ensuring its diagnostic is recorded, and
+// runs every declared struct through resolve_one so nested/forward defaults resolve from any order.
 
 // crates/rut-compiler/src/pkg/typecheck.rs — own-body typecheck stage (Phase 6; new file, pkg stage-tree list)
 pub(crate) fn own(ctx: &mut PlaceCtx<'_, '_>) -> TcResult<()>;
@@ -2805,10 +2826,10 @@ pub(crate) fn enumerate_closed_unions(ctx: &mut PlaceCtx<'_, '_>, ...) -> TcResu
     // records the transitive closure of every template the package can specialize (own + exported)
 pub(crate) fn specialize(ctx: &mut PlaceCtx<'_, '_>, tpl: &Template, type_args: &[TypeKey],
                          at: ModuleFileSpan) -> TcResult<LocalBody>;
-    // memoizes in specializations: first check find_specialization(BodyKey::Node { node: tpl.decl,
-    // type_args }) and return its reserved LocalBody on a same-key hit (self-recursive generic bodies
-    // terminate); otherwise enter_cycle (a different-args recursion trips), then body_slot(key) +
-    // record_specialization BEFORE lowering, then substitute/lower; a lowering Err rolls back that memo.
+    // memoizes in specializations: first check find_specialization(&tpl.decl, type_args) and return
+    // its reserved LocalBody on a same-key hit (self-recursive generic bodies terminate); otherwise
+    // enter_cycle (a different-args recursion trips), then body_slot(key) + record_specialization
+    // BEFORE lowering, then substitute/lower; a lowering Err calls undo_specialization before returning.
 
 // crates/rut-compiler/src/pkg/data.rs — the compile's read half (Phase 6)
 pub(crate) struct SnapshotInputs<'a> {
@@ -2853,6 +2874,7 @@ fn run(names: &mut Interner, inputs: &CompileInputs<'_>, scope: &mut PkgScope<'_
 pub(crate) struct Build<'a> {
     pkg: &'a Pkg,
     cycle_stack: std::rc::Rc<std::cell::RefCell<Vec<NodeKey>>>, // empty in over(); shared with CycleGuard
+    field_default_active: std::rc::Rc<std::cell::RefCell<Vec<(NodeKey, IdentId)>>>, // empty in over(); shared with FieldDefaultGuard
     /* code, offers, diagnostics, body slots, template table — private */
 }
 impl Build<'_> {
@@ -2868,6 +2890,9 @@ impl Build<'_> {
     pub(crate) fn specializations(&self) -> &[Specialization];
     pub(crate) fn find_specialization(&self, generic: &NodeKey, type_args: &[TypeKey]) -> Option<LocalBody>;
     pub(crate) fn record_specialization(&mut self, spec: Specialization);
+    pub(crate) fn undo_specialization(&mut self, generic: &NodeKey, type_args: &[TypeKey]);
+    // removes the memo row; the reserved LocalBody stays an unreferenced BodyEntry { code: None }
+    // because a lowering Err stops the pipeline before snapshot, so the reservation never ships
     pub(crate) fn enter_cycle(&mut self, decl: NodeKey, owner: Spec, name: Name,
                               module_name: Box<str>, at: ModuleFileSpan) -> TcResult<CycleGuard>;
     // on a duplicate active decl, emits Build::err(owner, module_name, at, "generic instantiation cycle: `{name}` instantiates itself") before Err(())
@@ -2876,8 +2901,11 @@ impl Build<'_> {
     pub(crate) fn take_templates(&mut self) -> Vec<Template>; // owned copy drained at snapshot (Template also derives Clone)
     pub(crate) fn field_defaults(&self) -> &[FieldDefaultIr];
     pub(crate) fn put_field_defaults(&mut self, defaults: Vec<FieldDefaultIr>);
-    pub(crate) fn field_default(&self, owner: &NodeKey, field: &Name) -> Option<&FieldDefaultIr>;
-    pub(crate) fn put_field_default(&mut self, default: FieldDefaultIr); // provisional or final; keyed (owner, field)
+    pub(crate) fn field_default(&self, owner: &NodeKey, field: IdentId) -> Option<&FieldDefaultIr>; // finalized entries only; keyed (owner, field.ident)
+    pub(crate) fn field_default_active(&self, owner: &NodeKey, field: IdentId) -> bool;
+    pub(crate) fn enter_field_default(&mut self, owner: NodeKey, field: IdentId) -> FieldDefaultGuard;
+    // enter_field_default pushes (owner, field) onto the active stack; FieldDefaultGuard's Drop pops it
+    pub(crate) fn put_field_default(&mut self, default: FieldDefaultIr); // finalized only; keyed (owner, default.field.ident)
     pub(crate) fn bodies(&self) -> &[BodyEntry];
     pub(crate) fn put_body_ir(&mut self, key: BodyKey, ir: TypedIr);
     pub(crate) fn body_ir_entries(&self) -> &[(BodyKey, TypedIr)];
@@ -2889,6 +2917,9 @@ impl Build<'_> {
 }
 pub(crate) struct CycleGuard { stack: std::rc::Rc<std::cell::RefCell<Vec<NodeKey>>>, decl: NodeKey }
 impl Drop for CycleGuard { fn drop(&mut self) { /* pop self.decl from stack */ } }
+pub(crate) struct FieldDefaultGuard { active: std::rc::Rc<std::cell::RefCell<Vec<(NodeKey, IdentId)>>>,
+                                       owner: NodeKey, field: IdentId }
+impl Drop for FieldDefaultGuard { fn drop(&mut self) { /* pop (owner, field) from active */ } }
 
 // crates/rut-compiler/src/graph/inputs.rs — what the graph hands a package compile
 pub(crate) struct CompileInputs<'g> {
@@ -3194,7 +3225,9 @@ gains a second output. `TypeExpr` from Phase 1 is the full §Contracts structura
    is known statically (free key, member key, host async, intrinsic) is
    recorded — a host-backed free intrinsic declaration (`reflect_*`) is a
    `CallTarget::Free { decl, type_args: [] }` to its `Node` host thunk;
-   only an inline-codec free row records `CallTarget::Intrinsic(NativeId)`;
+   every `InlineLowered` free row — launcher or codec/panic — records
+   `CallTarget::Intrinsic(NativeId)` (launcher lowers to `Op::CallNat`,
+   codec/panic expands inline);
    a `StackTrace`/`Weak` member call is `CallTarget::Method(MemberKey)` whose
    `MemberKey.body` is `Some(EngineNative(id))`; an open bound carries its
    `IfaceKey` and method.
@@ -3440,6 +3473,7 @@ helper, tests:
 `crates/rut-driver/tests/keyed_link.rs` (new), `crates/rut-compiler/tests/keyed_law.rs` (new),
 `crates/rut-driver/tests/{compile_bytes.rs, record_literals.rs, field_laws.rs, dead_code_checked.rs, one_body.rs, async_basics.rs, async_host_fns.rs}`,
 `crates/rut-ir/tests/{type_sites, surface_audit, types, id, eq}.rs`, `crates/rut-ir/src/types/boot.rs`, `crates/rut-vm/tests/{return_lane,builtin,one_engine}.rs` and the VM drive fixtures constructing RutType,
+`crates/rut-vm/src/{interp.rs, host/boot.rs, engine/threaded/call.rs, engine/threaded/future.rs}` (comment/message wording only: `Emitter::finish` -> the Linker's `Program::finish`),
 `crates/rut-compiler/tests/{capsule_gate, stage_tree_gate, public_face, pkg_pipeline_gate, parsed_once, word_gate, intrinsic_stub_sigs}.rs`,
 and the docs listed below.
 
@@ -3569,7 +3603,11 @@ and the docs listed below.
    mapped/deduped/deterministically ordered and default `None` rows for all
    final types; `Program.name = labels.package_label(root).to_owned()`; `unsettled_ref`;
    `Program::finish` (D19). `Linker::link(graph, root, labels)`;
-   L1–L3 diagnostics use `DiagLabels`.
+   L1–L3 diagnostics use `DiagLabels`. The VM's four `Emitter::finish`
+   comments/unreachable messages (`crates/rut-vm/src/interp.rs:5`,
+   `host/boot.rs:5,102`, `engine/threaded/call.rs:173,175`,
+   `engine/threaded/future.rs:80,83`) are reworded to the Linker's
+   `Program::finish`, so acceptance 1's deleted-identifier grep stays empty.
 8. **Diagnostics and labels.** `OwnedDiag { pkg, module_name, diag }`; `Build::err`
    takes owner provenance and derived module name; template-lowering
    diagnostics carry the template owner's `Spec`/module name (span
@@ -3672,7 +3710,9 @@ callers), `crates/rut-compiler/src/graph/emit.rs` (delete),
    diagnostic text and owner span; a same-key recursive call returns its
    reserved `LocalBody` because `specialize` checks `find_specialization`,
    reserves `body_slot(key)` and records the `Specialization` BEFORE lowering
-   (rolling it back on Err); `specializations` memoizes.
+   (calling `Build::undo_specialization` on Err; the reserved slot stays an
+   unreferenced `BodyEntry { code: None }` because the pipeline stops);
+   `specializations` memoizes.
 3. A template's `spans`/`pos` are owner-resolved; `lower::body` does not
    call consumer `PkgFiles`; a specialization diagnostic is an `OwnedDiag`
    with the template owner `Spec` and owner module name; `FuncCode.spans`
@@ -3847,7 +3887,7 @@ same order, so no `ModuleId` moves.
 Scope: `crates/rut-compiler/src/{lib.rs, module_tree.rs, mods/**, session/{load,files,mod}.rs, graph/**, host.rs, keyed/**, link/**, pkg/**}`,
 `crates/rut-compiler/tests/{module_tree_builder, stage_tree_gate, parsed_once, identity_load, public_face}.rs`,
 `crates/rut-driver/{src/builtin.rs, src/pack/walk.rs, src/run/mount.rs,
-src/program.rs, src/pack/dir.rs, tests/**}`, `crates/rut-wasm/src/lib.rs`,
+src/program.rs, src/pack/dir.rs, tests/**}`,
 `crates/rut-cli/tests/**`, `examples/05-todolist-web/{src/mount.rs, tests/**}` — for the
 `ModuleSource` literals/reads and the driver's spellers of the datum.
 
@@ -3857,11 +3897,12 @@ src/program.rs, src/pack/dir.rs, tests/**}`, `crates/rut-wasm/src/lib.rs`,
    returned to the load and reported as I4 by the Phase-8 gate (the tree
    rekey now records doubles; Phase 7's gate had no I4). `ReexportTarget`
    unchanged (the specifier's normalized stem).
-2. `ModuleSource.file` → `module_path` at its 32 non-editor struct literals
+2. `ModuleSource.file` → `module_path` at its 32 struct literals
    (4 under `crates/*/src`: `mods/mod.rs:53`, `mods/edges.rs:365`,
-   `rut-driver/src/builtin.rs:147`, `rut-wasm/src/lib.rs:486`; 27 under
-   `crates/*/tests`; 1 workspace member `examples/05-todolist-web/src/mount.rs:84`;
-   the editor literal `feature/check.rs:387` is substep 8b) and all reads: `session/load.rs:211`, `:213`, `:217`;
+   `rut-driver/src/builtin.rs:151`, and the editor literal
+   `feature/check.rs:387` in substep 8b; 27 under `crates/*/tests`; 1
+   workspace member `examples/05-todolist-web/src/mount.rs:84`) and all
+   reads: `session/load.rs:211`, `:213`, `:217`;
    `session/files.rs:49` (`ModuleEdges::key_of(&f.file)` → `ModuleEdges::name_of(&f.module_path)`
    into the renamed `ModuleFile.name`); `rut-driver/src/builtin.rs:79`, `:82`;
    `rut-driver/src/program.rs:383`, `:431`; `rut-driver/src/pack/dir.rs:514`.
@@ -3943,7 +3984,7 @@ src/program.rs, src/pack/dir.rs, tests/**}`, `crates/rut-wasm/src/lib.rs`,
    `module_name_stamps_spell_the_tree`, `tests/common/mod.rs:948-952` binds
    `module_name`.
 
-**Substep 8c — the law's text.** Scope: `AGENTS.md`, `docs/src/reference/modules-and-visibility.md`, `docs/src/reference/compiler.md`, `docs/src/reference/compilation-model.md`, `docs/src/reference/glossary.md`, `docs/src/reference/dependency-kinds.md`, `docs/src/reference/embedding.md`.
+**Substep 8c — the law's text.** Scope: `AGENTS.md`, `docs/src/reference/modules-and-visibility.md`, `docs/src/reference/compiler.md`, `docs/src/reference/compilation-model.md`, `docs/src/reference/glossary.md`, `docs/src/reference/dependency-kinds.md`, `docs/src/reference/embedding.md`, `docs/src/reference/async.md` (its `:208` generic-law sentence only).
 
 1. The node law (`:205-208`): a module is a FILE keyed by its module path;
    the stem of that path is its NAME (`ModuleEdges::name_of`), derived when
@@ -3954,14 +3995,16 @@ src/program.rs, src/pack/dir.rs, tests/**}`, `crates/rut-wasm/src/lib.rs`,
    `ModuleEdges::name_of` the one module path → name law; `:399` adds that
    `add_row` records the doubled spelling beside the specifier's refusal.
 3. The word: `:205`, `:293`, `:375` (`ModuleSource { text, module_path }`),
-   `:385`, `:604` and `:935` say *module path* where they say *record* for a
-   file. The other senses of *record* — the one-record law, a plain data
-   struct, a record literal — do not move. Add the keyed-package law's
+   `:385`, `:604`, `:609` ("the record's stem" -> "the module path's stem"),
+   `:935` and `:1010` ("the RECORD the scan pushes" -> "the module path the
+   scan pushes") say *module path* where they say *record* for a file. The
+   other senses of *record* — the one-record law, a plain data struct, a
+   record literal — do not move. Add the keyed-package law's
    final text here (the key algebra, the compiled data, the stage table,
    the Linker, the template closure, the host/engine keys, the module law's
    sentence): this plan deletes itself after this phase, so the law must
    live in AGENTS.md and the book by then.
-4. **Supersede the old laws explicitly:** delete/rewrite AGENTS.md's final-id law, collected-program law, generic law's parked-scope sentence, stage-capsule list (`Emitter`, `ProgramBuild`, `GraphWalk`, `FnCompiler` fields), package-pipeline stage list and stage-tree inventory; add the keyed-package law, typed-IR/lowering rules, stage table and new capsule/tree lists; add acceptance grep forbidding `final-id law`, `GraphWalk`, `ProgramBuild`, `beside its owner` across `AGENTS.md` and all `docs/src` pages, and `parked` in the compiler-sense pages (`AGENTS.md`, `compiler.md`, `compilation-model.md`, `glossary.md`, `dependency-kinds.md`, `embedding.md`) so runtime timer/event-loop “parked” prose in async/VM pages is untouched; rewrite the instantiation definitions in `glossary.md:14`, `dependency-kinds.md:157` and `embedding.md:307` (a template specialization is lowered into the program once per instantiation, not "emitted beside its owner").
+4. **Supersede the old laws explicitly:** delete/rewrite AGENTS.md's final-id law, collected-program law, generic law's parked-scope sentence, stage-capsule list (`Emitter`, `ProgramBuild`, `GraphWalk`, `FnCompiler` fields), package-pipeline stage list and stage-tree inventory; add the keyed-package law, typed-IR/lowering rules, stage table and new capsule/tree lists; add acceptance greps forbidding `final-id law`, `GraphWalk`, `ProgramBuild`, `beside its owner` across `AGENTS.md` and all `docs/src` pages (including `async.md:208`), and the compiler-sense phrases `parked name world`, `parked scope`, `parked on the node` in `AGENTS.md`, `compiler.md`, `compilation-model.md`, `glossary.md`, `dependency-kinds.md`, `embedding.md` — never a bare `parked`, so runtime timer/event-loop “parked” prose in async/VM pages is untouched; rewrite the instantiation definitions in `glossary.md:14`, `dependency-kinds.md:157`, `embedding.md:307` and `async.md:208` (a template specialization is lowered into the program once per instantiation, not "emitted beside its owner").
 5. The book's one sentence (`:76-78`) reads "A module's identity is its
    module path under `src/`"; its gates are `mdbook build docs` and
    `node scripts/deploy.cjs --book --dry-run`.
@@ -4027,7 +4070,6 @@ cargo nextest run -p rut-lsp                           # Phase 8
 cargo nextest run -p rut-driver --test modules --test specifiers   # Phase 8
 cargo nextest run -p rut-driver                        # Phase 8: the ModuleSource literals touch 20 suites
 cargo nextest run -p rut-cli --test own_package_uses --test member_values   # Phase 8
-cargo nextest run -p rut-wasm                                # Phase 8 (ModuleSource literal)
 cargo nextest run -p todolist-web                            # Phase 8 (examples/05-todolist-web mount)
 ```
 
