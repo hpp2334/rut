@@ -815,12 +815,18 @@ recorded target plus `CompileInputs::decl_facts(&NodeKey)`:
   `AsyncStartWrapper` and never the base `Node` trap thunk);
 - a call to a foreign or private async helper with no exported wrapper (e.g.
   an exported generic template calling its owner package's private `async`
-  helper) reads `CompileInputs::async_layout(decl, type_args)` (own-package
-  `PlaceCtx::own_async_layout`) for the owner's `AsyncFnLayout { body, frame,
-  ckpt, fut }` key rows, places those keys (so frame/checkpoint/future rows
-  fold across callers), and mints the call frame, relying on the
-  owner's woven body/fill; no `AsyncStartWrapper` is invented for a private
-  helper;
+  helper, or an exported `outer` awaiting an earlier/later private `helper`)
+  needs the owner's `AsyncFnLayout { body, frame, ckpt, fut }` key rows.
+  A foreign call reads `CompileInputs::async_layout(decl, type_args)` from the
+  already-compiled owner's `async_layouts` (owner private roots are eager, so
+  every woven async body has a layout). An own-package call uses the mutable
+  `PlaceCtx::ensure_async_layout(decl, type_args)`: if the layout is not yet
+  recorded it lowers/weaves that helper's body on demand (through the same
+  `body_slot`/`define_body` path, idempotent so the later private band reuses
+  it) and records it via `Build::put_async_layout`, then returns the layout.
+  Lowering then places those keys (so frame/checkpoint/future rows fold across
+  callers) and mints the call frame, relying on the owner's woven body/fill;
+  no `AsyncStartWrapper` is invented for a private helper;
 - a call to a host row reads `DeclFacts::linkage/type_params`; a raw
   engine row (`__sleep`, `__select2`, `__select_all`, `__completer`) carries
   its recorded `EngineMint { family, type_args, answers, composite, fut }` on
@@ -1470,10 +1476,16 @@ writes `import * as mid from "mid"; mid::hello(b); mid::inner::mk(5)`.
 because `mid`'s surface rows target `base`'s `NodeKey`s and `ModuleRef`s.
 `mid`'s `surfaces` holds the name `hello` → `ExportTarget::Decl(NodeKey { pkg:
 base, ... })`, `Box` likewise, and `inner` → `ExportTarget::Namespace(ModuleRef
-{ pkg: base, module: base's root })`; `app`'s import leaf stores `node` =
-`base`'s graph node and `module` = base's module id, matched inside base's
-data. `owner_of` searches `deps ∪ closure` and finds `base`'s data; a package
-that only searched direct deps would report `None`.
+{ pkg: base, module: base's root })`. `app`'s `import * as mid from "mid"`
+leaf is a **namespace leaf on the named dependency's own root**:
+`ImportTarget::Dep { graph_node: mid, module: mid's root, decl: None,
+namespace: true }`; binding walks `mid`'s `surfaces` and follows each row's
+`ExportTarget` (`hello` → `base`'s NodeKey; `inner` → `base`'s root module).
+Only a resolved named leaf whose surface row is `ExportTarget::Decl(NodeKey)`
+stores that target's `pkg`/`module`/`node`. `closure` still contains `base`
+(and `owner_of` searches `deps ∪ closure` and finds `base`'s data) because
+`mid`'s surface rows target `base`'s keys/ModuleRefs; a package that only
+searched direct deps would report `None`.
 
 **4. Host rows, host-async families, engine rows and registration strings.**
 `tasks/src/index.rut` declares `export host function now() -> i64;` and
@@ -1697,7 +1709,7 @@ another package's type or interface enters a compile only through
 substituting a declaration's type template when the owner has no concrete
 row); a fact about a concrete type's members only through the lowering's
 `member` door; lowering's target/registration/template facts only through
-the read doors `CompileInputs::{decl_facts, registration, template_of, field_default, body_key_of, async_layout}` and the own-package `PlaceCtx::{own_decl_facts, own_registration, own_field_default, own_body_key_of, own_async_layout}` (own-package uses `ctx.pkg`, never `ctx.owner`).
+the read doors `CompileInputs::{decl_facts, registration, template_of, field_default, body_key_of, async_layout}` and the own-package `PlaceCtx::{own_decl_facts, own_registration, own_field_default, own_body_key_of, own_async_layout, ensure_async_layout}` (own-package uses `ctx.pkg`, never `ctx.owner`).
 There is no carried row, no re-spelled id, no second table of a
 dependency's types, and no second "lay from the owner's template" path beside
 `place`.
@@ -2587,6 +2599,9 @@ impl PlaceCtx<'_> {
         -> Result<Option<FieldDefaultIr>, PlaceError>; // searches Build::field_defaults() by owner/field
     pub(crate) fn own_body_key_of(&self, decl: &NodeKey) -> Option<BodyKey>; // own package (ctx.pkg), not ctx.owner
     pub(crate) fn own_async_layout(&self, decl: &NodeKey, type_args: &[TypeKey]) -> Option<AsyncFnLayout>;
+    pub(crate) fn ensure_async_layout(&mut self, decl: &NodeKey, type_args: &[TypeKey]) -> TcResult<AsyncFnLayout>;
+    // ensure_async_layout: if Build has no recorded layout for the woven BodyKey, lower/weave that own helper
+    // on demand (idempotent through body_slot/define_body) and put_async_layout, then return it
     pub(crate) fn member(&mut self, ty: TypeId, name: IdentId, method_args: &[TypeKey]) -> Option<MemberKey>;
     // member() is the one member-lookup crossing (visibility relative to self.owner); TypeExpr::resolve and Lowerer::member both call it.
 }
@@ -2734,6 +2749,10 @@ pub(crate) enum ImportTarget {
     OwnNamespace { target: ModuleId },
     Dep { graph_node: usize, module: ModuleId, decl: Option<NodeId>, namespace: bool },
 }
+// namespace=true is a namespace leaf on the named dependency's root module (graph_node = that
+// dependency, decl None): binding walks that package's surfaces and follows its ExportTarget rows;
+// only a resolved named leaf whose surface row is ExportTarget::Decl(NodeKey) stores the target's
+// pkg/module/node. OwnNamespace stays on the owner's own module row.
 impl ImportIndex {
     pub(crate) fn resolve_node(graph: &ProgramGraph<'_>, node: usize, table: &PackageTable,
                                manifest: &Manifest) -> Result<Self, Vec<Diag>>;
@@ -3290,7 +3309,7 @@ and the docs listed below.
    member, receiver, type_args, sig, body }` (method `type_args` = struct
    args ++ method args); `decl_facts`/`registration`/`async_layout` feed lowered call
    targets (plain imported exported async → `AsyncStartWrapper`, host async → `HostFamily(HostAsync(Start))`,
-   private async helpers → owner `AsyncFnLayout` keys + frame mint, host raw rows → recorded
+   private async helpers → foreign owner `AsyncFnLayout` / own `ensure_async_layout` on-demand lower + frame mint, host raw rows → recorded
    `EngineMint` → `EngineKey::Weave { family, role, type_args, composite }`, generic host types,
    intrinsic table); omitted
    field defaults call `lower_inline` with the instantiated struct's
@@ -3338,7 +3357,9 @@ and the docs listed below.
    `type_args` (`Holder<i32>` vs `Holder<str>`, same package and cross-package:
    `field_default_lambdas_specialize_per_struct_args`),
    a cross-package generic template calls its owner's private async helper
-   (`a_cross_package_generic_template_calls_a_private_async_helper`).
+   (`a_cross_package_generic_template_calls_a_private_async_helper`), and an
+   exported body awaiting a private/forward async helper lowers that helper's
+   layout on demand (`an_exported_body_awaiting_a_private_async_helper_ensures_its_layout`).
    `keyed_law.rs`: contract closure, exhaustive matches, local-id indexes,
    canonical `Opt`, boot `key_of`, `TypeEntry` fields/label cases, open
    rows, source gates for `Op::`/`Doc`/`Ast`/`PkgScope` (including "no `Op::`
