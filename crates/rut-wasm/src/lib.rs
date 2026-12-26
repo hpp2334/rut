@@ -453,12 +453,19 @@ impl rut_http::HttpBackend for NoFetchBackend {
 
 // ---- compile ----
 
+/// The pure-rut library offers — `flow` and `json` declare no host rows,
+/// so no crate carries them: the build script packs their directories
+/// and the lib embeds the zips.
+const FLOW_ZIP: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/flow.zip"));
+const JSON_ZIP: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/json.zip"));
+
 /// The playground's library offers (§0.9 of the host-pkgs plan): wasm
 /// has no filesystem, so the libraries this host ships are EMBEDDED —
-/// the source pkgs through the package crates' `ZIP` (the crate is the
-/// package's only door; each zip is the packer's own bytes over
-/// `pkgs/<name>/rut`). This host's choice, not the engine's: the
-/// driver knows none of these names.
+/// the source pkgs embedded at build time — the crates' `ZIP` for the
+/// rows with bodies (`ink`, `http`), this host's own build script for
+/// the pure-rut rows (`flow`, `json`); each zip is the packer's own
+/// bytes over `pkgs/<name>/rut`. This host's choice, not the engine's:
+/// the driver knows none of these names.
 ///
 /// `manifest_text` is the `main` lane's optional consumer manifest —
 /// jsonc, parsed at this door into the structural form. `None` (the
@@ -502,14 +509,14 @@ fn compile_playground(
     // boots with it — the ctx ceremony is gone, the registry travels.
     // Every package is a SOURCE package — the host rows ride inside their
     // package's own modules (`ink`'s two logger rows, `http`'s
-    // net/stream rows) — so the offer is four package-crate zips,
+    // net/stream rows) — so the offer is four source zips,
     // nothing else (builtin is auto-mounted).
     // the library world (everything but the program's own source): the
     // run-side install snapshot reads its declared rows. Every source
-    // pkg mounts through its crate's `ZIP` — the compose lane's
+    // pkg mounts through its embedded zip — the compose lane's
     // first-add wins.
     let mut libs = rut_driver::Bundle::builder();
-    for zip in [rut_ink::ZIP, rut_flow::ZIP, rut_json::ZIP, rut_http::ZIP] {
+    for zip in [rut_ink::ZIP, FLOW_ZIP, JSON_ZIP, rut_http::ZIP] {
         let program = rut_driver::Bundle::parse(zip)
             .expect("a package crate's zip is the packer's own bytes");
         for p in program.pkgs() {

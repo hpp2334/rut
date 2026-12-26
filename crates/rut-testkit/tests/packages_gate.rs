@@ -440,13 +440,8 @@ fn every_package_is_a_crate() {
         let build = std::fs::read_to_string(host.join("build.rs"))
             .unwrap_or_else(|e| panic!("read {}/build.rs: {e}", host.display()));
         assert!(
-            build.contains("cargo:rerun-if-changed=../rut"),
-            "{}/build.rs: the build re-embeds when the rut half changes",
-            host.display()
-        );
-        assert!(
-            build.contains("rut_native::pack_dir"),
-            "{}/build.rs: the ONE packer embeds ../rut",
+            build.contains("rut_native::embed_zip(") && build.contains("\"../rut\""),
+            "{}/build.rs: the build embeds ../rut through the ONE packer's build door",
             host.display()
         );
     }

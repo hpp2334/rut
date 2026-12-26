@@ -15,7 +15,10 @@ rut-vm = { path = "../../crates/rut-vm" }
 # not build on wasm32; rgh is a native CLI and this example is the
 # feature's consumer)
 rut-http = { path = "../../pkgs/http/host", features = ["reqwest"] }
-rut-json = { path = "../../pkgs/json/host" }
+
+[build-dependencies]
+# the ONE packer's build door: the build embeds json's zip (a pure-rut package has no crate)
+rut-native = { path = "../../crates/rut-native", default-features = false }
 
 [dev-dependencies]
 serde_json = "1"
