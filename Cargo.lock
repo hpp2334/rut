@@ -1171,21 +1171,11 @@ name = "rut-bench-probe"
 version = "0.2.0"
 dependencies = [
  "rut-ast",
- "rut-bench_cross",
  "rut-driver",
  "rut-ink",
  "rut-json",
  "rut-native",
  "rut-strbuild",
- "rut-vm",
-]
-
-[[package]]
-name = "rut-bench_cross"
-version = "0.2.0"
-dependencies = [
- "rut-driver",
- "rut-native",
  "rut-vm",
 ]
 
@@ -1196,7 +1186,6 @@ dependencies = [
  "clap",
  "fd-lock",
  "rut-ast",
- "rut-bench_cross",
  "rut-compiler",
  "rut-driver",
  "rut-flow",
@@ -1230,7 +1219,6 @@ name = "rut-driver"
 version = "0.2.0"
 dependencies = [
  "rut-ast",
- "rut-bench_cross",
  "rut-compiler",
  "rut-flow",
  "rut-futures",
@@ -1383,7 +1371,6 @@ dependencies = [
 name = "rut-testkit"
 version = "0.2.0"
 dependencies = [
- "rut-bench_cross",
  "rut-driver",
  "rut-flow",
  "rut-futures",

@@ -54,9 +54,6 @@ rut-ast = { path = "../rut-ast" }
 rut-futures = { path = "../../pkgs/futures/host" }
 # a test's scratch directory — it dies with the test
 rut-testkit = { workspace = true }
-# the bench-cross suite binds the benchmark's bodies (the binary
-# itself does not link the package)
-rut-bench_cross = { path = "../../pkgs/bench_cross/host" }
 # the source-zip lanes' bytes — the package crates' own zips (the
 # binary itself does not link these)
 rut-flow = { path = "../../pkgs/flow/host" }

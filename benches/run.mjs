@@ -55,15 +55,6 @@ const BUILD_QJS = join(HERE, "tools", "build-quickjs.sh");
 
 const ALL_RUNTIMES = ["rut", "node", "qjs"];
 
-// Workloads whose rut lane mounts a pkg whose host rows the CLI
-// deliberately does not bind. The CLI binds the std bodies only (ink,
-// strbuild, futures, http); `bench_cross` is the crossing-tax
-// benchmark's pkg, so
-// `rut run` cannot compile this workload. The in-process probe installs
-// the pkg on the mount check — it is this workload's rut measurement,
-// checksum included.
-const PROBE_ONLY_RUT = new Set(["crossing-nop"]);
-
 // ---------------------------------------------------------------- options
 
 function parseArgs(argv) {
@@ -518,79 +509,25 @@ for (const name of workloadNames) {
   const jsFile = join(WORKLOADS_DIR, `${name}.js`);
   const entry = { workload: name, runtimes: [], checksums: {} };
   const checked = [];
-  // a probe-only rut lane: `rut run` cannot compile a pkg whose host
-  // rows the CLI
-  // does not bind, so the probe (which installs the pkg the dep graph
-  // mounts) already ran above the runtime loop — see PROBE_ONLY_RUT
-  const probeOnlyRut =
-    runtimes.some((r) => r.name === "rut") && PROBE_ONLY_RUT.has(name);
-  if (probeOnlyRut && opt.probe) {
-    process.stderr.write(`probe: ${name} [rut] … `);
-    const p = runProbe(rutFile, opt);
-    if (p.error) {
-      process.stderr.write(`FAIL (${p.error})\n`);
-    } else {
-      process.stderr.write(
-        `compile ${fmtMs(p.compile_ms)}  exec ${fmtMs(p.exec_median_ms)}  heap ${fmtBytes(p.heap_peak_bytes)}\n`,
-      );
-      rutRows.push({ ...p, workload: name });
-    }
-    entry.probe = p;
-  }
   for (const spec of runtimes) {
     const file = spec.ext === ".js" ? jsFile : rutFile;
     if (spec.ext === ".js" && !existsSync(file)) {
       console.error(`run.mjs: ${name}: missing ${file} — skipping ${spec.name}`);
       continue;
     }
+    process.stderr.write(`run: ${name} [${spec.name}] … `);
     let m;
-    if (spec.name === "rut" && PROBE_ONLY_RUT.has(name)) {
-      // no subprocess lane: the probe above is the rut measurement
-      if (!opt.probe) {
-        process.stderr.write(
-          `run: ${name} [rut] … skipped (probe disabled; the CLI binds no bench_cross)\n`,
-        );
-        continue;
-      }
-      const p = entry.probe;
-      m =
-        p && !p.error
-          ? {
-              runtime: spec.name,
-              checksum: p.checksum ?? null,
-              wallMedianMs: NaN,
-              wallMinMs: NaN,
-              peakRssKb: null,
-              ran: 0,
-              ok: true,
-              probeOnly: true,
-            }
-          : {
-              runtime: spec.name,
-              checksum: null,
-              wallMedianMs: NaN,
-              wallMinMs: NaN,
-              peakRssKb: null,
-              ran: 0,
-              ok: false,
-              error: (p?.error ?? "probe failed").split("\n")[0].trim(),
-              probeOnly: true,
-            };
-      process.stderr.write(m.ok ? "probe-only\n" : `FAIL (${m.error})\n`);
+    if (name === "empty" && baselines[spec.name]) {
+      // reuse the startup-floor measurement so the empty row is exact
+      m = baselines[spec.name];
+      process.stderr.write(`${fmtMs(m.wallMedianMs)}  ${fmtMb(m.peakRssKb)}\n`);
     } else {
-      process.stderr.write(`run: ${name} [${spec.name}] … `);
-      if (name === "empty" && baselines[spec.name]) {
-        // reuse the startup-floor measurement so the empty row is exact
-        m = baselines[spec.name];
-        process.stderr.write(`${fmtMs(m.wallMedianMs)}  ${fmtMb(m.peakRssKb)}\n`);
+      m = measureRuntime(spec, file, opt);
+      if (!m.ok) {
+        process.stderr.write(`FAIL (${m.error})\n`);
+        if (m.stderr) process.stderr.write(`      ${m.stderr}\n`);
       } else {
-        m = measureRuntime(spec, file, opt);
-        if (!m.ok) {
-          process.stderr.write(`FAIL (${m.error})\n`);
-          if (m.stderr) process.stderr.write(`      ${m.stderr}\n`);
-        } else {
-          process.stderr.write(`${fmtMs(m.wallMedianMs)}  ${fmtMb(m.peakRssKb)}\n`);
-        }
+        process.stderr.write(`${fmtMs(m.wallMedianMs)}  ${fmtMb(m.peakRssKb)}\n`);
       }
     }
     const agree =
@@ -611,7 +548,7 @@ for (const name of workloadNames) {
     entry.checksums[spec.name] = m.checksum;
     crossRows.push({ workload: name, ...m, agree, refOk, startupMs, netMs });
   }
-  if (opt.probe && !probeOnlyRut && runtimes.some((r) => r.name === "rut")) {
+  if (opt.probe && runtimes.some((r) => r.name === "rut")) {
     process.stderr.write(`probe: ${name} [rut] … `);
     const p = runProbe(rutFile, opt);
     if (p.error) {
@@ -656,9 +593,6 @@ console.log(
 );
 console.log(
   "* VM heap peak is rut's self-accounted live-cell high-water (RFC 0039), not process memory.",
-);
-console.log(
-  "* crossing-nop's rut lane is probe-only: it mounts `bench_cross`, whose host rows the CLI deliberately does not bind; the in-process probe binds them (wall/RSS —, checksum from the probe).",
 );
 if (mismatches.length) {
   console.log(`\n!! cross-runtime checksum mismatch in: ${mismatches.map((m) => `${m.workload}/${m.runtime}`).join(", ")}`);

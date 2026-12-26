@@ -270,8 +270,7 @@ embeds its files and the VM seeds its rows; nobody offers it.
 | `ink` | the logger — its two `export host function` rows and the `Logger` wrapper struct in one package | `rut-ink` — `pkg(sink)` routes the rows to your sink |
 | `strbuild` | the string builder — the five rows beside the `StringBuilder` struct | `rut-strbuild` — `pkg()` binds the rows |
 | `futures` | the typed surface over `builtin`'s capability-gated launcher intrinsics (`launch_future`, `sleep`, `select2`, `completer`) — pure rut, no host rows | | `rut-futures` — pure rut: `pkg()` answers the zip, no bodies || `http` | the HTTP lanes — the rows in the pkg's own `net/` + `stream/` mods, the `HttpClient` face over them | `rut-http` — `pkg()` (reqwest, native), `pkg_over(backend)`, `pkg_with(f)`, `pkg_fetch()` (wasm) — all over the same `ZIP` |
-| `bench_cross` | the crossing-tax benchmark rows (host rows) | `rut-bench_cross` — `pkg()` binds them |
-| `flow` | the push pipeline (`Flow<E>`; its `ArrFlow` wrapper over the builtin `[T]` — a set is `map<K, nil>`) | `rut-flow` — pure rut: `pkg()` answers the zip, no bodies |
+ | `flow` | the push pipeline (`Flow<E>`; its `ArrFlow` wrapper over the builtin `[T]` — a set is `map<K, nil>`) | `rut-flow` — pure rut: `pkg()` answers the zip, no bodies |
 | `json` | the serde pkg — owns the wrapper families over `[T]` and the primitive `map<K, V>`, plain `deps` ([Dependency kinds](dependency-kinds.md)) | `rut-json` — pure rut: `pkg()` answers the zip |
 | `sse` | the pure-rut event-stream pkg (over `http` + `futures`) — `EventSource` reconnects + `SseParser` | `rut-sse` — pure rut: `pkg()` answers the zip |
 

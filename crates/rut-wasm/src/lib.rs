@@ -187,8 +187,7 @@ impl RutEngine {
         // into the output cell. The installs
         // answer to the COMPILE-time mount snapshot (the ctx is owned; the
         // session died with the compile call) — the blanket-install lane:
-        // this host ships no `bench_cross`, the rest merge inert unless the
-        // program mounts their pkg
+        // the rest merge inert unless the program mounts their pkg
         let ctx = self.ctx.borrow().clone().unwrap_or_default();
         let mut hosts = rut_vm::interp::HostRegistry::new();
         let output = Rc::clone(&self.output);

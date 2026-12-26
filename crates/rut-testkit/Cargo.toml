@@ -13,7 +13,6 @@ rut-native = { path = "../rut-native", default-features = false }
 rut-driver = { path = "../rut-driver" }
 # the package crates: every `pkgs/<name>/host`, the package's one
 # door (a dev-cycle through their build scripts is legal Cargo)
-rut-bench_cross = { path = "../../pkgs/bench_cross/host" }
 rut-flow = { path = "../../pkgs/flow/host" }
 rut-futures = { path = "../../pkgs/futures/host" }
 rut-http = { path = "../../pkgs/http/host" }

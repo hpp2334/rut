@@ -760,7 +760,7 @@ catch-all. Tests live in `crates/rut-vm/tests/` as integration crates —
 holding its two halves side by side, and one crate is its only door.
 
 - **The layout**: the directory IS named by the package
-  (`bench-cross` → `pkgs/bench_cross/`). `rut/` is an ordinary package
+  (`ink` → `pkgs/ink/`). `rut/` is an ordinary package
   directory — `rut.jsonc` naming itself (`"name"` = the directory) with
   `"version"` equal to the root `Cargo.toml`'s
   `[workspace.package] version` (version lockstep — one bump, every

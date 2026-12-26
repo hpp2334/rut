@@ -255,13 +255,6 @@ fn main() {
                 hosts.install_host_pkg(&ctx, h);
             }
         }
-        // the crossing-tax benchmark's nops (the crossing-fastpath plan,
-        // phase 0) — same work-avoidance gate
-        if ctx.is_mounted("bench_cross") {
-            for h in rut_bench_cross::pkg().hosts {
-                hosts.install_host_pkg(&ctx, h);
-            }
-        }
         // the string builder's bodies — same
         // gate (an `import { .. } from "strbuild"` pulls it)
         if ctx.is_mounted("strbuild") {

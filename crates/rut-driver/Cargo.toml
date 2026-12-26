@@ -41,7 +41,6 @@ rut-futures = { path = "../../pkgs/futures/host" }
 rut-http = { path = "../../pkgs/http/host" }
 rut-ink = { path = "../../pkgs/ink/host" }
 rut-strbuild = { path = "../../pkgs/strbuild/host" }
-rut-bench_cross = { path = "../../pkgs/bench_cross/host" }
 rut-flow = { path = "../../pkgs/flow/host" }
 rut-json = { path = "../../pkgs/json/host" }
 rut-testkit = { workspace = true }

@@ -19,23 +19,14 @@ use std::path::{Path, PathBuf};
 
 /// The repo's production packages — the one package home's rows, each
 /// directory named by its package. `builtin` is the engine surface and
-/// has no crate; the other eight each carry `host/`.
-const PACKAGES: [&str; 9] = [
-    "bench_cross",
-    "builtin",
-    "flow",
-    "futures",
-    "http",
-    "ink",
-    "json",
-    "sse",
-    "strbuild",
+/// has no crate; the other seven each carry `host/`.
+const PACKAGES: [&str; 8] = [
+    "builtin", "flow", "futures", "http", "ink", "json", "sse", "strbuild",
 ];
 
 /// Each package crate's embedded zip, by package (`builtin` has no
 /// crate — the driver embeds its files).
 const CRATE_ZIPS: &[(&str, &[u8])] = &[
-    ("bench_cross", rut_bench_cross::ZIP),
     ("flow", rut_flow::ZIP),
     ("futures", rut_futures::ZIP),
     ("http", rut_http::ZIP),

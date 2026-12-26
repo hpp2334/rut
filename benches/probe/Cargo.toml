@@ -14,7 +14,6 @@ rut-vm = { path = "../../crates/rut-vm" }
 rut-ast = { path = "../../crates/rut-ast" }
 rut-driver = { path = "../../crates/rut-driver" }
 rut-native = { path = "../../crates/rut-native" }
-rut-bench_cross = { path = "../../pkgs/bench_cross/host" }
 rut-ink = { path = "../../pkgs/ink/host" }
 rut-json = { path = "../../pkgs/json/host" }
 rut-strbuild = { path = "../../pkgs/strbuild/host" }

@@ -43,7 +43,6 @@ The packages split in two:
   | `strbuild` | `rut-strbuild` | `rut_strbuild::pkg()` | the builder's five rows |
   | `futures` | `rut-futures` | `rut_futures::pkg()` | the launcher rows |
   | `http` | `rut-http` | `rut_http::pkg()` / `pkg_over(backend)` / `pkg_with(f)` / `pkg_fetch()` | the `net/` + `stream/` rows over the transport you pick |
-  | `bench_cross` | `rut-bench_cross` | `pkg()` | their own rows |
   | `flow`, `json`, `sse` | `rut-flow`, `rut-json`, `rut-sse` | `pkg()` | none — pure rut, the zip is the whole door |
 
   The halves stay separately reachable: a host that must not mount
@@ -213,7 +212,6 @@ own module tree, and the embedding Rust binds their bodies
 | `futures` | the typed surface over `builtin`'s capability-gated launcher intrinsics — `launch_future` / `sleep` (no host rows; the same page's async chapter spells the gate) |
 | `http` | the HTTP lanes — the host rows in the pkg's own `net/` + `stream/` mods, the `HttpClient` face over them |
 | `sse` | the WHATWG `text/event-stream` surface — `EventSource` reconnects + `SseParser` |
-| `bench_cross` | the crossing-tax benchmark host rows |
 
 Keyed collections are **not** a package: `map<K, V>` is a builtin boot
 primitive — the literal/index/compound/pair forms, the closed key set,

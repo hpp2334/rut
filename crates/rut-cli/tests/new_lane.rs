@@ -22,8 +22,7 @@ const INDEX_RUT: &str = include_str!("../template/src/index.rut");
 const MANIFEST_TEMPLATE: &str = include_str!("../template/rut.jsonc");
 const LOCK_TEMPLATE: &str = include_str!("../template/rut.lock");
 
-/// The seven dep keys the template declares
-/// (no `builtin`, no `*_host`, no `bench_cross`).
+/// The seven dep keys the template declares (no `builtin`, no `*_host`).
 const TEMPLATE_PKGS: [&str; 7] = ["ink", "flow", "json", "strbuild", "futures", "http", "sse"];
 
 fn scratch(tag: &str) -> rut_testkit::Scratch {
@@ -70,11 +69,7 @@ fn scaffold_creates_the_manifest_and_root_module() {
         Some("todolist"),
         "the name is derived from the dir's basename"
     );
-    assert_eq!(
-        m.deps.len(),
-        7,
-        "exactly the seven — no builtin, no *_host, no bench_cross"
-    );
+    assert_eq!(m.deps.len(), 7, "exactly the seven — no builtin, no *_host");
     for pkg in TEMPLATE_PKGS {
         let dep = m
             .deps

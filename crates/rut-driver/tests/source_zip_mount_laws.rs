@@ -40,7 +40,6 @@ const PKG_ZIPS: &[(&str, &[u8])] = &[
     ("ink", rut_ink::ZIP),
     ("http", rut_http::ZIP),
     ("futures", rut_futures::ZIP),
-    ("bench_cross", rut_bench_cross::ZIP),
 ];
 
 /// One artifact's bytes + its url, keyed by the DEPS KEY a consumer

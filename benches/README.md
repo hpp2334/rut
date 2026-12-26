@@ -93,7 +93,6 @@ against the reference in `workloads/expected.json`.
 | `nmap-knucleotide` | k-mer counting over `map<str, i32>` (**the primitive map**): 12-mer fill + fragment probes — the op stream of the removed `knucleotide` mapset row | seq = 200 000 | checksum `2198604` |
 | `json-decode` | the digest JSON decode: char-split + parser minting one `opaque` box per JSON value (and per object key), plus a downcast fold over the tree — REPS reps of a large generated document (1 200 rows; ~34k boxes minted per rep, ~100k total) | doc ~204 KB, reps 3 | checksum `4502015958359127277` |
 | `json-roundtrip` | the **json package's** row (rut-json batch; now riding the reflection walker): the SAME generated document as `json-decode` (the LCG generator ported verbatim), decoded DIRECT into typed rows (`decode_json<[DocRow]>` — the walker reads the row's pub face; no wrappers, no bound, no hand-written codec) and re-encoded (`encode_json(rows)`), then a value fold; the rut side is a module dir (`[deps] json + ink` — plain path deps). The checksum is defined over the ROUND-TRIPPED VALUES, not lexemes — string codepoints, i64 values, bool 0/1, f64 via its shortest-round-trip decimal (rut has no f64↔u64 bitcast — the nmap precedent — so the bit-pattern fold in the survey's register is normalized to the injective decimal fold, mirrored exactly by the JS twin's `String(v)`); the encode output rides a rep-stable length assert, not the pin | doc ~204 KB, reps 3 | checksum `1960875332163557684` |
-| `crossing-nop` | the rut→host **crossing tax**, isolated: loop A calls the host `nop` (identity), loop B an inline rut fn with the same body; the `4` pair repeats both over a 4-arg sum — every body is deliberately empty, so (A−B) is the crossing and (nop4−nop) the per-param slope | 2M iterations × 4 loops | checksum `20000014000000` |
 | `kmer-view` | the `nmap-knucleotide` k-mer counting over the **primitive** `map<str, i32>` through the `get`/`put` spellings (the nmapset pkg's range lanes retired in the Dec 2026 consumer pass; keys are ordinary string slices now; see the performance log) | seq = 200 000 | checksum `2198604` — the `nmap-knucleotide` pin; parity is the gate, no separate line |
 | `strview` | the `nmapset-str` six-phase churn with keys carved as fixed-width windows of ONE generated parent string, over the **primitive** `map<str, i32>` (the range lanes retired; see the performance log) | n = 50 000, parent = 600 000 chars | checksum `1264308351` — disclosed: the SAME value as the `nmapset-str` pin, because the formula reads counters + the value sum only (key content is invisible to it) |
 | `refvals` | a **record-valued** map `map<i64, Pt>` — the suite's only ref-V row (rut records are shared cells — the sharing regime, `docs/src/reference/by-reference-and-nullable.md`): insert/overwrite churn with a fresh `Pt` per put, hit-heavy gets (5:1), **read-modify-write through the alias** (a field write through the get-returned reference; the checksum depends on the write-through), and a grow-heavy sweep through every load-factor boundary (the growth is the primitive table's own; the sweep still crosses every boundary). K = i64 holds the hash term constant so the row isolates VALUE-side costs. (The refval-exp batch's phase-1 `refcolumn` twin re-spelled this exact op stream over an experimental host val column; phase 2 measured it SLOWER and the experiment was REVERTED — see the verdict log. The `refvals` row and its analysis are permanent.) | n = 100 000, grow sweep 200 000 (~1.32 M map ops, ~650 k record mints) | checksum `140052990000` |
@@ -3573,13 +3572,9 @@ this section is the only committed artifact.
   `nmap-knucleotide`; also the dir twins `kmer-view`, `strview`, and
   the record-valued `refvals` row, the same way — the experimental
   `refcolumn` twin was reverted with its batch's verdict),
-  `json-decode`, and `crossing-nop` (all mount `ink` for the logger,
-  whose host rows the CLI binds). `crossing-nop` additionally
-  mounts `bench-cross`, the phase-0 crossing-tax pkg, whose host rows the
-  CLI deliberately does not bind — its rut lane is probe-only (the
-  in-process probe installs the pkg on the mount check; wall/RSS are
-  blank and the checksum comes from the probe). The probe binds the
-  bodies a workload mounts (logger, strbuild, bench-cross) only when
+  `json-decode` (all mount `ink` for the logger,
+  whose host rows the CLI binds). The probe binds the
+  bodies a workload mounts (logger, strbuild) only when
   its dep graph declares them (the host-surface check is exact in both
   directions — `docs/src/reference/loading.md`, the load verifier).
 - The map rows' JS twins carry small adaptations: JS
