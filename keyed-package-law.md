@@ -2599,6 +2599,7 @@ impl Keys {
 impl Types {
     pub(crate) fn key_of(&self, ty: TypeId) -> TypeKey;
     pub(crate) fn stored_labels(&self) -> Vec<(TypeKey, Name)>;
+    pub(crate) fn shadow_copy(&self) -> Types; // Phase 3 shadow scratch snapshot only; deleted with the shadow in Phase 4
     pub(crate) fn intern_row(&mut self, kind: TyKind, key: TypeKey, label: Option<Name>) -> TypeId;
     pub(crate) fn push_row(&mut self, kind: TyKind, key: TypeKey, label: Option<Name>) -> TypeId;
     pub(crate) fn push_local(&mut self, kind: TyKind, body: BodyKey, role: BodyLocalRole,
@@ -3127,8 +3128,9 @@ into `pkg/lower/`; the old `compile_*_inner` bodies are not edited.
 **The shadow judge.** In `pkg/mono.rs` and `pkg/body/compile.rs`, after
 `FnCompiler::compile` places a body at its `fid`, run
   `lower::body` on the compiled dataed typed IR into a **private scratch** `Types`
-  and `Build` (the package's table cloned/snapshotted, never the live
-  table), then compare:
+  and `Build` (the package's table cloned through the Phase-3-only
+  `Types::shadow_copy(&self) -> Types` door in `pkg/state/mod.rs`, never the
+  live table; the door is deleted with the shadow in Phase 4), then compare:
   ```rust
   debug_assert_eq!(lowered, emitted,
       "lowering from the typed IR differs from the walk: {fn} at pc {pc}: {op_a} vs {op_b}");
