@@ -2,9 +2,7 @@
 //! that survived the ambient-vocabulary flip — the fused host-side
 //! `scan` member retired with it; json now walks codepoints in-language
 //! through its own `struct_scan` helper). The tests pin the members'
-//! semantics over ASCII and non-ASCII text. (The builder half of the
-//! old phase's surface left core
-//! with the host strbuild pkg — `strbuild_pkg.rs` pins it now.)
+//! semantics over ASCII and non-ASCII text.
 
 /// One source pkg over the auto core — the chain's graph. Closure and
 /// shape refusals come back as one span-0 diagnostic.

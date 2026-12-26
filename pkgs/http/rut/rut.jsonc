@@ -8,10 +8,5 @@
   // compiles this pkg's rut as part of its own closure, so the call
   // sites bind from the source at the consumer's compile.
   "name": "http",
-  "version": "0.2.0",
-  "deps": {
-    "strbuild": {
-      "path": "../../strbuild/rut"
-    }
-  }
+  "version": "0.2.0"
 }

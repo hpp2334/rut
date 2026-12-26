@@ -45,19 +45,20 @@ fn compiles_clean(src: &str, man: Option<&str>) -> bool {
 
 const INK_JSON_SRC: &str = r#"
 import { Logger } from "ink";
-import { StringBuilder } from "strbuild";
+import { decode_json } from "json";
 offer function main() -> nil {
     let log = Logger::new("envelope");
-    let b = StringBuilder::new();
-    b.append("envelope");
-    log.info(f"len={b.len()}");
+    let (n, e) = decode_json<i64>("42");
+    if (e == nil) {
+        log.info(f"n={n!}");
+    }
 }
 "#;
 
 #[test]
 fn the_default_manifest_declares_the_offered_lib_names() {
     // plain compile: the host-side default names EVERY offered lib,
-    // so a use of ink + strbuild (both std heads) compiles clean — the
+    // so a use of ink + json (both std heads) compiles clean — the
     // smoke's 26 programs ride exactly this lane
     assert!(
         compiles_clean(INK_JSON_SRC, None),
@@ -68,7 +69,7 @@ fn the_default_manifest_declares_the_offered_lib_names() {
 
 #[test]
 fn a_manifest_lane_use_outside_the_set_is_d5_host_clause() {
-    // the page's manifest names ONLY ink: strbuild stays mounted (the
+    // the page's manifest names ONLY ink: json stays mounted (the
     // world offers it) but undeclared by main → D5, and main is a hand
     // offer, so the host clause renders
     let env = compile_envelope(
@@ -77,8 +78,8 @@ fn a_manifest_lane_use_outside_the_set_is_d5_host_clause() {
     );
     let msgs = diag_msgs(&env);
     assert!(
-        msgs.iter().any(|m| m.contains("cannot resolve `strbuild`")
-            && m.contains("`strbuild` is mounted in this program (offered by the host)")
+        msgs.iter().any(|m| m.contains("cannot resolve `json`")
+            && m.contains("`json` is in this program (offered by the host)")
             && m.contains("`main` does not declare it")),
         "{msgs:?}"
     );
@@ -91,7 +92,7 @@ fn a_manifest_lane_use_inside_the_set_compiles() {
     assert!(compiles_clean(
         INK_JSON_SRC,
         Some(
-            r#"{"name": "main", "deps": {"ink": {"path": "../ink"}, "strbuild": {"path": "../strbuild"}}}"#
+            r#"{"name": "main", "deps": {"ink": {"path": "../ink"}, "json": {"path": "../json"}}}"#
         ),
     ));
 }

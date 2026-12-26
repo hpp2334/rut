@@ -769,7 +769,7 @@ Every `pkgs/` row is offerable: it has both halves and the crate
   half), plus `src/`. `host/` is the crate `rut-<name>` (lib
   `rut_<name>`), with or without host rows; inter-package `path` rows
   point into the sibling's rut half, two levels up from the manifest's
-  own directory (`"../../strbuild/rut"`).
+  own directory (`"../../http/rut"`).
 - **The engine-surface home law**: `builtin` is NOT a `pkgs/` row. Its
   source tree lives beside its carrier crate at
   `crates/rut-driver/builtin/` in package-directory shape (`rut.jsonc` +
@@ -858,7 +858,7 @@ acceptance):
   instantiates. Over a tunnel that is a few seconds — poll/snapshot
   again instead of declaring the page broken on the first empty tree.
   The playground's packages are async too: the page renders without
-  them first, then fetches the six package zips from jsDelivr at a
+  them first, then fetches the five package zips from jsDelivr at a
   pinned commit sha
   into an in-memory store (`demo/src/lsp/std-pins.ts` names the pins)
   — completion/check light up when the deps panel says `mounted`, so

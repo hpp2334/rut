@@ -67,7 +67,6 @@ fetch = [
 # their ZIPs, bodies from their `pkg().hosts`)
 rut-futures = { path = "../../futures/host" }
 rut-ink = { path = "../../ink/host" }
-rut-strbuild = { path = "../../strbuild/host" }
 
 # opt into the workspace lint gate (warnings = deny)
 [lints]

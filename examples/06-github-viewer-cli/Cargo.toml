@@ -16,7 +16,6 @@ rut-vm = { path = "../../crates/rut-vm" }
 # feature's consumer)
 rut-http = { path = "../../pkgs/http/host", features = ["reqwest"] }
 rut-futures = { path = "../../pkgs/futures/host" }
-rut-strbuild = { path = "../../pkgs/strbuild/host" }
 rut-json = { path = "../../pkgs/json/host" }
 
 [dev-dependencies]

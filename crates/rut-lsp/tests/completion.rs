@@ -59,12 +59,6 @@ fn mount_std(s: &mut S) {
         "index.rut",
     );
     s.index_file_at(
-        "file:///std/strbuild/index.rut",
-        include_str!("../../../pkgs/strbuild/rut/src/index.rut"),
-        Some("strbuild"),
-        "index.rut",
-    );
-    s.index_file_at(
         "file:///std/json/index.rut",
         include_str!("../../../pkgs/json/rut/src/index.rut"),
         Some("json"),
@@ -80,14 +74,15 @@ fn mount_std(s: &mut S) {
 
 /// the std chain AS the io world: the repo's real sources laid under
 /// `/ws/<name>/` with name-only manifests, the root declaring all
-/// four — the walk mounts each named AND seeds the direct-dep set in
+/// three — the walk mounts each named AND seeds the direct-dep set in
 /// one move (the auto-import tier's live gate beside its offers)
 fn std_io_world() -> (Rc<MemIo>, String) {
     let mut io = MemIo::default();
-    let four = ["flow", "strbuild", "json", "ink"];
+    let three = ["flow", "json", "ink"];
     let deps = format!(
         "{{{}}}",
-        four.iter()
+        three
+            .iter()
             .map(|n| format!("\"{n}\": {{\"path\": \"/ws/{n}\"}}"))
             .collect::<Vec<_>>()
             .join(",")
@@ -102,10 +97,6 @@ fn std_io_world() -> (Rc<MemIo>, String) {
     );
     let srcs: &[(&str, &str)] = &[
         ("flow", include_str!("../../../pkgs/flow/rut/src/index.rut")),
-        (
-            "strbuild",
-            include_str!("../../../pkgs/strbuild/rut/src/index.rut"),
-        ),
         ("json", include_str!("../../../pkgs/json/rut/src/index.rut")),
         ("ink", include_str!("../../../pkgs/ink/rut/src/index.rut")),
     ];
@@ -793,7 +784,7 @@ fn specifier_completion_lists_the_chain_dep_names() {
     let uri = "file:///t/main.rut";
     let items = s.complete_at(uri, "import { x } from \"\"", "from \"", 1);
     let ls = labels(&items);
-    for want in ["flow", "builtin", "strbuild", "json"] {
+    for want in ["flow", "builtin", "json", "ink"] {
         assert!(ls.contains(&want), "module `{want}` completes: {ls:?}");
     }
     let flow = item(&items, "flow");
@@ -831,11 +822,11 @@ fn clause_completion_lists_the_dep_fns_and_namespaces() {
     // + a mod-carrying dep: the names tier offers the fns
     // and the dep's `export * as` namespace children
     let mut s = S::boot();
-    s.index_file_at("file:///deps/strbuild/src/index.rut", "export host function append(b: str) -> str;\n", Some("strbuild"), "index.rut");
+    s.index_file_at("file:///deps/plugin/src/index.rut", "export host function append(b: str) -> str;\n", Some("plugin"), "index.rut");
     s.index_file_at("file:///deps/gadgets/index.rut", "export * as math from \"./math\";\n", Some("gadgets"), "index.rut");
     s.index_file_at("file:///deps/gadgets/math.rut", "export function deg(x: i32) -> i32 { return x; }\n", Some("gadgets"), "math/index.rut");
     let uri = "file:///t/main.rut";
-    let items = s.complete_at(uri, "import {  } from \"strbuild\";", "import { ", 1);
+    let items = s.complete_at(uri, "import {  } from \"plugin\";", "import { ", 1);
     let ls = labels(&items);
     assert!(ls.contains(&"append"), "the module's fns complete: {ls:?}");
     assert!(
@@ -1137,7 +1128,7 @@ fn colon2_completion_lists_the_dep_module_statics() {
     // module's pub fns and its re-exported consts
     let mut s = S::boot();
     s.index_file_at("file:///deps/gadgets/index.rut", "export * as math from \"./math\";\n", Some("gadgets"), "index.rut");
-    s.index_file_at("file:///deps/gadgets/math.rut", "export { LIMIT } from \"strbuild\";\nexport function deg(x: f64) -> f64 { return x; }\n", Some("gadgets"), "math.rut");
+    s.index_file_at("file:///deps/gadgets/math.rut", "export { LIMIT } from \"plugin\";\nexport function deg(x: f64) -> f64 { return x; }\n", Some("gadgets"), "math.rut");
     let uri = "file:///t/main.rut";
     let src = "import * as gadgets from \"gadgets\";\noffer function main() -> nil {\n    let x = gadgets::math::\n}\n";
     let items = s.complete_at(uri, src, "gadgets::math::", 1);
@@ -1556,7 +1547,7 @@ fn ctor_member_call_binding_completes_the_ink_surface() {
         );
     }
     // the bare tier's free fns never dump into a member position
-    // (the strbuild dep's fns ride the same fixture chain)
+    // (the dep fns ride the same fixture chain)
     assert!(!ls.contains(&"abs"), "no free-fn dump after a dot: {ls:?}");
 }
 

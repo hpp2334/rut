@@ -80,8 +80,8 @@ block before its first append, leaving every slice unchanged —
 `f"{s}!"` after `w = s.slice(..)` changes `s`, never `w`. Concatenating
 a slice itself copies its bytes out — `f"{view}!"` yields a fresh
 string. The accumulator is linear in the total output — builtin ships no
-string-builder struct; a long-lived builder is the `strbuild` package's
-`StringBuilder` ([packages](packages.md)).
+string-builder struct; across calls, collect the pieces in a `[str]` and
+join once with `str::join` ([packages](packages.md)).
 
 ## Cost model
 

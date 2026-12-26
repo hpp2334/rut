@@ -108,7 +108,7 @@ fn pin_tag() -> String {
 }
 
 /// `rut new <dir>` — scaffold a hello-world module directory: a
-/// `rut.jsonc` (the derived name + the seven repo packages as
+/// `rut.jsonc` (the derived name + the six repo packages as
 /// UNPINNED url deps — the pins live in rut.lock), a `rut.lock` (the
 /// packages' pins, exactly what `rut install` would write), and a
 /// `src/index.rut` (the ink hello). The name comes from the target's

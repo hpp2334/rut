@@ -139,19 +139,13 @@ fn linked_program(loaded: &rut_driver::Bundle) -> rut_ir::program::Program {
     g.graph.program.expect("linked program")
 }
 
-/// Mount (the host surface offered) + compile + flatten + run one offer.
+/// Compile + flatten + run one offer.
 fn run_offer<R: rut_vm::interp::Ret>(loaded: rut_driver::Bundle, offer: &str) -> R {
-    let strbuild = rut_strbuild::pkg()
-        .bundle()
-        .expect("a package crate's zip is the packer's own bytes");
-    let mut program = loaded.pkgs().iter().cloned().fold(
+    let program = loaded.pkgs().iter().cloned().fold(
         rut_driver::Bundle::builder()
             .root(loaded.root_spec().expect("a parsed archive names its root")),
         |b, p| b.pkg(p),
     );
-    for p in strbuild.pkgs() {
-        program = program.pkg(p.clone());
-    }
     let g = rut_driver::Session::builder()
         .bundle(program.build())
         .build()

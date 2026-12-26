@@ -124,7 +124,6 @@ fn book_blocks_compile_and_run() {
                 ("ink", rut_ink::ZIP),
                 ("flow", rut_flow::ZIP),
                 ("json", rut_json::ZIP),
-                ("strbuild", rut_strbuild::ZIP),
                 ("futures", rut_futures::ZIP),
                 ("http", rut_http::ZIP),
             ] {
@@ -185,9 +184,6 @@ fn book_blocks_compile_and_run() {
             // host's RutEngine::run installs — the buttons' answers are the truth
             let mut hosts = rut_vm::interp::HostRegistry::new();
             for h in rut_ink::pkg(move |msg| sink.borrow_mut().push(msg.to_string())).hosts {
-                hosts.install_host_pkg(&ctx, h);
-            }
-            for h in rut_strbuild::pkg().hosts {
                 hosts.install_host_pkg(&ctx, h);
             }
             let mut vm = match rut_vm::interp::Vm::builder()

@@ -25,7 +25,6 @@ rut-vm = { path = "../../../crates/rut-vm" }
 rut-futures = { path = "../../futures/host" }
 rut-http = { path = "../../http/host" }
 rut-ink = { path = "../../ink/host" }
-rut-strbuild = { path = "../../strbuild/host" }
 
 # opt into the workspace lint gate (warnings = deny)
 [lints]

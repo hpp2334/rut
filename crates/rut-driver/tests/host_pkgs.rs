@@ -428,8 +428,7 @@ fn host_pkg_context_partitions_per_pkg_and_expands_async() {
         );
     }
     assert!(ctx.is_mounted("engine"));
-    assert!(!ctx.is_mounted("strbuild"));
-    let mounted: Vec<&str> = ["engine", "ink", "strbuild"]
+    let mounted: Vec<&str> = ["engine", "ink"]
         .into_iter()
         .filter(|s| ctx.is_mounted(s))
         .collect();

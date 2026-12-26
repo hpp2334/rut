@@ -1,7 +1,7 @@
 /**
  * Prepared cases. Each is self-contained — the host
  * provides the bundled `ink` package (the Logger) — the rest of the
- * slice (`flow`, `futures`, `strbuild`, `json`) mounts
+ * slice (`flow`, `futures`, `json`) mounts
  * too — the primitive `map` rides the builtin prelude, which is free of
  * rows — and its `info` lines stream back as output. Float math is
  * the engine's own: the float primitives' members (`x.sqrt()`) and

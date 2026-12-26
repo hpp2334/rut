@@ -20,14 +20,7 @@
   // sequence (the walker renders `[T]` directly); the map law makes the
   // keyed table the ambient `map<K, V>` primitive (the walker reads and
   // builds it through the reflect doors — a set is `map<K, nil>`).
-  // `strbuild` is the one plain dep; the source zip is CLOSED — its
-  // `deps/` carries the strbuild source group under its identity dir.
   "name": "json",
   "version": "0.2.0",
-  "builtin": { "reflect": true },
-  "deps": {
-    "strbuild": {
-      "path": "../../strbuild/rut"
-    }
-  }
+  "builtin": { "reflect": true }
 }

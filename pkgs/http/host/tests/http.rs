@@ -170,10 +170,6 @@ fn boot(
         &ctx,
         rut_ink::pkg(move |m| sink2.borrow_mut().push(m.to_string())),
     );
-    // the http face's responses build through the strbuild pkg's
-    // StringBuilder — its `strbuild` rows are declared here, so
-    // the bodies install alongside the async set
-    install_hosts(&mut hosts, &ctx, rut_strbuild::pkg());
     let (http_pkg, fx) = pkg_with(fixture);
     install_hosts(&mut hosts, &ctx, http_pkg);
     hosts.verify_against(&ctx.flatten()); // the decl ↔ the bodies
@@ -352,10 +348,6 @@ offer function boot(url: str) -> nil {
         &ctx,
         rut_ink::pkg(move |m| sink2.borrow_mut().push(m.to_string())),
     );
-    // the http face's responses build through the strbuild pkg's
-    // StringBuilder — its `strbuild` rows are declared here, so
-    // the bodies bind alongside the async set
-    install_hosts(&mut hosts, &ctx, rut_strbuild::pkg());
     let (http_pkg, fx) = pkg_with(|_m, _u, _h, _b| {
         Ok(FixtureReply::failing(
             200,
@@ -469,10 +461,6 @@ offer function boot(url: str) -> nil {
         &ctx,
         rut_ink::pkg(move |m| sink2.borrow_mut().push(m.to_string())),
     );
-    // the http face's responses build through the strbuild pkg's
-    // StringBuilder — its `strbuild` rows are declared here, so
-    // the bodies bind alongside the async set
-    install_hosts(&mut hosts, &ctx, rut_strbuild::pkg());
     let (http_pkg, fx) = pkg_with(|_m, _u, _h, _b| {
         Ok(FixtureReply::chunked(
             200,
@@ -561,10 +549,6 @@ offer function boot() -> nil {
         &ctx,
         rut_ink::pkg(move |m| sink2.borrow_mut().push(m.to_string())),
     );
-    // the http face's responses build through the strbuild pkg's
-    // StringBuilder — its `strbuild` rows are declared here, so
-    // the bodies install alongside the async set
-    install_hosts(&mut hosts, &ctx, rut_strbuild::pkg());
     let seen = Rc::new(std::cell::RefCell::new(Vec::<String>::new()));
     let seen2 = seen.clone();
     let (http_pkg, fx) = pkg_with(move |method, url, headers, body| {
@@ -655,16 +639,12 @@ fn the_decl_rows_join_both_lanes() {
         "net first, then stream, declaration order — the split surface"
     );
     // the fixture lane installs the whole family over the virtual clock
-    // (the closure flattens strbuild's rows in — pkgs/http/rut declares the
-    // dep — so the strbuild bodies ride beside the http set)
     let mut hosts = rut_vm::interp::HostRegistry::new();
     let (http_pkg, _fx) = pkg_with(|_m, _u, _h, _b| Ok(FixtureReply::ok(200, b"")));
-    install_hosts(&mut hosts, &ctx, rut_strbuild::pkg());
     install_hosts(&mut hosts, &ctx, http_pkg);
     hosts.verify_against(&ctx.flatten()); // panics on drift
                                           // the reqwest lane installs the SAME rows — no network at install time
     let mut hosts = rut_vm::interp::HostRegistry::new();
-    install_hosts(&mut hosts, &ctx, rut_strbuild::pkg());
     install_hosts(&mut hosts, &ctx, pkg());
     hosts.verify_against(&ctx.flatten());
 }
@@ -744,10 +724,6 @@ offer function boot_stream(url: str) -> nil {
         &ctx,
         rut_ink::pkg(move |m| sink2.borrow_mut().push(m.to_string())),
     );
-    // the http face's responses build through the strbuild pkg's
-    // StringBuilder — its `strbuild` rows are declared here, so
-    // the bodies bind alongside the async set
-    install_hosts(&mut hosts, &ctx, rut_strbuild::pkg());
     install_hosts(&mut hosts, &ctx, pkg()); // the reqwest lane
     hosts.verify_against(&ctx.flatten());
     let limits = rut_vm::interp::Limits {
@@ -887,7 +863,6 @@ offer function boot_abort(url: str) -> nil {
         &ctx,
         rut_ink::pkg(move |m| sink2.borrow_mut().push(m.to_string())),
     );
-    install_hosts(&mut hosts, &ctx, rut_strbuild::pkg());
     install_hosts(&mut hosts, &ctx, pkg()); // the reqwest lane
     hosts.verify_against(&ctx.flatten());
     let limits = rut_vm::interp::Limits {

@@ -20,12 +20,13 @@ unknown key it now is — `manifest: unknown key 'peer-deps'`.
 ## The grammar
 
 ```jsonc
-// pkgs/json/rut/rut.jsonc — the reference shape
+// pkgs/sse/rut/rut.jsonc — the reference shape
 {
-  "name": "json",
+  "name": "sse",
 
   "deps": {
-    "strbuild": { "path": "../../strbuild/rut" }
+    "http": { "path": "../../http/rut" },
+    "futures": { "path": "../../futures/rut" }
   }
 }
 ```
@@ -157,8 +158,9 @@ because the source is there: a consumer's `JsonArr<Todo>` or
 the instantiation emitted beside its owning declaring package in the
 owner's name world from that package's source in the same run ([the
 compilation model](compilation-model.md)). The zip is closed: every dep its manifest
-declares rides embedded, so a json zip carries `strbuild` inside — the
-ordinary closure law, nothing to supply at the consumer's side.
+declares rides embedded, so an `sse` zip carries its `http` and
+`futures` trees inside — the ordinary closure law, nothing to supply
+at the consumer's side.
 
 ## Semantics
 
@@ -326,12 +328,12 @@ declare the dep row your consumer reaches it through
 ## Consuming a repo package
 
 ```jsonc
-// an app that wants json's whole surface
+// an app that wants sse's whole surface
 {
   "name": "app",
   "registry": "https://registry.example",
   "deps": {
-    "json": { "version": "1.2" }
+    "sse": { "version": "1.2" }
   }
 }
 ```
@@ -341,9 +343,9 @@ artifacts and historical pins; the registry `version` descriptor is the
 per-package release consumption lane ([Package registry and
 consumption](registry.md)).
 
-One row is the whole story: the zip is closed, and json's own
-`deps` — `strbuild` — ride inside it as embedded
-trees, so every wrapper family resolves wherever json travels. The
+One row is the whole story: the zip is closed, and sse's own
+`deps` — `http` and `futures` — ride inside it as embedded
+trees, so the event-stream surface resolves wherever sse travels. The
 same shape works with `path` rows into your own tree; the walk
 pulls the declared table transitively either way ([source packages and
 the source zip](source-zip.md)).

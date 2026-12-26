@@ -28,12 +28,11 @@ export interface StdPin {
   sha256: string;
 }
 
-/** the six std source pkgs, in lock order (sorted by url; the demo omits `sse`) */
+/** the five std source pkgs, in lock order (sorted by url; the demo omits `sse`) */
 export const STD_PINS: StdPin[] = [
   { name: "flow", url: stdZipUrl("flow"), sha256: "7fd2d47421e17df567606ca816b9352495fed28571277d359771c84416aba587" },
   { name: "futures", url: stdZipUrl("futures"), sha256: "fcaebf6ac411ff70810db41da2c84f9bd148092299f2f88312e1a8d15479739d" },
   { name: "http", url: stdZipUrl("http"), sha256: "75684cdeba176cd9a3cea9c5e46839a51e5300a5abf9de04ece3873b6d2a59ff" },
   { name: "ink", url: stdZipUrl("ink"), sha256: "a62a6b6d6adbecfcfef5149480391549a5b0e34a7d2606125bd09067e1ac3796" },
   { name: "json", url: stdZipUrl("json"), sha256: "c8d6a88dce38003d9de590366313068fa1b35ea3a21ad7dd50318b7394fc7eb7" },
-  { name: "strbuild", url: stdZipUrl("strbuild"), sha256: "24915c87c2117a554bb796894f6aacfb5025932fe402a11e07530afca141c0a5" },
 ];

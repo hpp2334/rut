@@ -22,8 +22,8 @@ const INDEX_RUT: &str = include_str!("../template/src/index.rut");
 const MANIFEST_TEMPLATE: &str = include_str!("../template/rut.jsonc");
 const LOCK_TEMPLATE: &str = include_str!("../template/rut.lock");
 
-/// The seven dep keys the template declares (no `builtin`, no `*_host`).
-const TEMPLATE_PKGS: [&str; 7] = ["ink", "flow", "json", "strbuild", "futures", "http", "sse"];
+/// The six dep keys the template declares (no `builtin`, no `*_host`).
+const TEMPLATE_PKGS: [&str; 6] = ["ink", "flow", "json", "futures", "http", "sse"];
 
 fn scratch(tag: &str) -> rut_testkit::Scratch {
     rut_testkit::Scratch::new(&format!("cli-newlane-{tag}"))
@@ -69,7 +69,7 @@ fn scaffold_creates_the_manifest_and_root_module() {
         Some("todolist"),
         "the name is derived from the dir's basename"
     );
-    assert_eq!(m.deps.len(), 7, "exactly the seven — no builtin, no *_host");
+    assert_eq!(m.deps.len(), 6, "exactly the six — no builtin, no *_host");
     for pkg in TEMPLATE_PKGS {
         let dep = m
             .deps
@@ -301,7 +301,7 @@ impl BundleServer {
 
 #[test]
 fn scaffolded_project_runs_against_a_local_server() {
-    // the wire: the seven packages' zips (the package crates' own
+    // the wire: the six packages' zips (the package crates' own
     // bytes — the byte-identity law is `packages_gate`'s pin) served
     // by a local fixture server (the template's committed pins are
     // rollout inputs), so this gate proves the scaffolded full-deps
@@ -311,7 +311,6 @@ fn scaffolded_project_runs_against_a_local_server() {
         ("ink", rut_ink::ZIP),
         ("flow", rut_flow::ZIP),
         ("json", rut_json::ZIP),
-        ("strbuild", rut_strbuild::ZIP),
         ("futures", rut_futures::ZIP),
         ("http", rut_http::ZIP),
         ("sse", rut_sse::ZIP),

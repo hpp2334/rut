@@ -175,15 +175,9 @@ fn main() {
     } else {
         let src = std::fs::read_to_string(path)
             .unwrap_or_else(|e| fail(format!("cannot read {}: {e}", path.display())));
-        // the offer order: the workloads' std needs; strbuild follows
-        // json (though json's zip carries it, so the offer
-        // here is idempotent by first-wins)
+        // the offer order: the workloads' std needs
         let mut program = rut_driver::Bundle::builder();
-        for (d, zip) in [
-            ("ink", rut_ink::ZIP),
-            ("json", rut_json::ZIP),
-            ("strbuild", rut_strbuild::ZIP),
-        ] {
+        for (d, zip) in [("ink", rut_ink::ZIP), ("json", rut_json::ZIP)] {
             let loaded =
                 rut_driver::Bundle::parse(zip).unwrap_or_else(|e| fail(format!("mount {d}: {e}")));
             for p in loaded.pkgs() {
@@ -199,10 +193,7 @@ fn main() {
         let program = program
             .pkg(
                 rut_driver::Pkg::builder("bench", &src)
-                    .manifest(rut_driver::Manifest::lib(
-                        "bench",
-                        &["ink", "json", "strbuild"],
-                    ))
+                    .manifest(rut_driver::Manifest::lib("bench", &["ink", "json"]))
                     .build(),
             )
             .root("bench")
@@ -252,13 +243,6 @@ fn main() {
         if ctx.is_mounted("ink") {
             let logs = Rc::clone(&logs);
             for h in rut_ink::pkg(move |msg| logs.borrow_mut().push(msg.to_string())).hosts {
-                hosts.install_host_pkg(&ctx, h);
-            }
-        }
-        // the string builder's bodies — same
-        // gate (an `import { .. } from "strbuild"` pulls it)
-        if ctx.is_mounted("strbuild") {
-            for h in rut_strbuild::pkg().hosts {
                 hosts.install_host_pkg(&ctx, h);
             }
         }

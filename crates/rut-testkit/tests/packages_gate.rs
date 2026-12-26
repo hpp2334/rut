@@ -23,7 +23,7 @@ use std::path::{Path, PathBuf};
 /// directory named by its package and carrying both halves (`rut/`
 /// and `host/`). The engine surface `builtin` lives beside its carrier
 /// at `crates/rut-driver/builtin/` and is not a row.
-const PACKAGES: [&str; 7] = ["flow", "futures", "http", "ink", "json", "sse", "strbuild"];
+const PACKAGES: [&str; 6] = ["flow", "futures", "http", "ink", "json", "sse"];
 
 /// Each package crate's embedded zip, by package.
 const CRATE_ZIPS: &[(&str, &[u8])] = &[
@@ -33,7 +33,6 @@ const CRATE_ZIPS: &[(&str, &[u8])] = &[
     ("ink", rut_ink::ZIP),
     ("json", rut_json::ZIP),
     ("sse", rut_sse::ZIP),
-    ("strbuild", rut_strbuild::ZIP),
 ];
 
 /// This file — the raw-text checks skip it, it spells the words it

@@ -181,13 +181,12 @@ fn fresh_run_supersedes_a_parked_frame_and_resets_output() {
     assert_eq!(engine.drop_frame(), 1, "the second run's frame was parked");
 }
 
-// ---- the book lane's mounts: `use json::` / `use strbuild::`
+// ---- the book lane's mounts: `use json::` / `use ink::`
 // resolve inside THIS host exactly like the CLI's run chain —
 // the docs run buttons must answer the same `rut run` does ----
 
 const BOOK_JSON: &str = r#"
 import { decode_json } from "json";
-import { StringBuilder } from "strbuild";
 import { Logger } from "ink";
 
 offer function main() {
@@ -196,15 +195,14 @@ offer function main() {
     if (e == nil) {
         log.info(f"n={n!}");
     }
-    let b = StringBuilder::new();
-    b.append("count: ");
-    b.append(f"up to 42");
-    log.info(b.build());
+    let acc = "count: ";
+    acc = f"{acc}up to 42";
+    log.info(acc);
 }
 "#;
 
 #[test]
-fn the_book_lane_json_and_strbuild_mounts_resolve() {
+fn the_book_lane_json_and_ink_mounts_resolve() {
     let engine = RutEngine::new();
     let json = engine.compile(BOOK_JSON);
     assert!(

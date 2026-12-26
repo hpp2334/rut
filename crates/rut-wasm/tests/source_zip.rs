@@ -79,7 +79,6 @@ fn source_zip_mounts_from_bytes_and_runs() {
     }
     let g = rut_driver::Session::builder()
         .bundle(program.build())
-        .package(rut_strbuild::pkg())
         .build()
         .compile()
         .expect("compile the walk");

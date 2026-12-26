@@ -151,10 +151,8 @@ fn run_program(
     let mut chain = rut_driver::Session::builder().bundle(archive);
     // a blanket install of the linked packages' bodies — a scope the program
     // does not mount merges inert; a package crate's zip is NEVER mounted here
-    for pkg in [rut_strbuild::pkg(), rut_http::pkg()] {
-        for host in pkg.hosts {
-            chain = chain.host(host);
-        }
+    for host in rut_http::pkg().hosts {
+        chain = chain.host(host);
     }
     for host in rut_ink::pkg(log).hosts {
         chain = chain.host(host);

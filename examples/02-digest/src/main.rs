@@ -119,12 +119,7 @@ fn main() {
     // the host bodies ride the binding lane), verify, drive
     let program =
         load(std::path::Path::new(env!("CARGO_MANIFEST_DIR"))).expect("load the module dir");
-    let mut chain = rut_driver::Session::builder().bundle(program);
-    // json's writer rides the strbuild pkg — its host rows
-    // are in this closure's declared set, so the bodies install here
-    for h in rut_strbuild::pkg().hosts {
-        chain = chain.host(h);
-    }
+    let chain = rut_driver::Session::builder().bundle(program);
     let compiled = chain.build().compile().expect("compile the module dir");
     assert!(compiled.graph.diags.is_empty());
     let limits = rut_vm::interp::Limits {

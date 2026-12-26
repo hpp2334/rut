@@ -16,26 +16,27 @@ fn entries_of(list: &[(&str, &str)]) -> Vec<(String, Vec<u8>)> {
 }
 
 #[test]
-fn source_zip_mounts_the_real_std_json() {
-    // the json package crate's own zip — the source zip carries json +
-    // its embedded strbuild closure
-    let program = rut_driver::Bundle::parse(rut_json::ZIP).expect("the real zip mounts");
-    assert_eq!(program.root_spec().map(Spec::pkg), Some("json"));
+fn source_zip_mounts_the_real_sse_closure() {
+    // the sse package crate's own zip — the source zip carries sse +
+    // its embedded http and futures groups (http's manifest declares
+    // its host rows, futures its launcher)
+    let program = rut_driver::Bundle::parse(rut_sse::ZIP).expect("the real zip mounts");
+    assert_eq!(program.root_spec().map(Spec::pkg), Some("sse"));
     let mut specs: Vec<&str> = program.pkgs().iter().map(|p| p.name()).collect();
     specs.sort_unstable();
     assert_eq!(
         specs,
-        vec!["json", "strbuild"],
+        vec!["futures", "http", "sse"],
         "the embedded groups mount under their ROW keys — the per-row          binding law (the identity stays in the directory layout, the          fp verification keeps the anti-tamper law)"
     );
     let root = &program.pkgs()[0];
-    assert_eq!(root.manifest().name.as_deref(), Some("json"));
+    assert_eq!(root.manifest().name.as_deref(), Some("sse"));
     let dep = program
         .pkgs()
         .iter()
-        .find(|p| p.name() == "strbuild")
-        .expect("strbuild's group rides json's closure");
-    // strbuild's own source declares the host rows — the demand-side
+        .find(|p| p.name() == "http")
+        .expect("http's group rides sse's closure");
+    // http's own source declares the host rows — the demand-side
     // read derives them
     let rows = rut_driver::Bundle::builder()
         .pkg(dep.clone())
@@ -44,6 +45,22 @@ fn source_zip_mounts_the_real_std_json() {
     assert!(
         !rows.is_empty(),
         "the source derives to host rows: {rows:?}"
+    );
+}
+
+#[test]
+fn source_zip_mounts_the_real_json_alone() {
+    // after the piece-list rewrite json is pure rut: the zip carries
+    // json alone and declares no host rows
+    let program = rut_driver::Bundle::parse(rut_json::ZIP).expect("the real zip mounts");
+    assert_eq!(program.root_spec().map(Spec::pkg), Some("json"));
+    let mut specs: Vec<&str> = program.pkgs().iter().map(|p| p.name()).collect();
+    specs.sort_unstable();
+    assert_eq!(specs, vec!["json"], "the source zip is one package");
+    assert!(
+        program.expected_host_fns().is_empty(),
+        "json declares no host rows: {:?}",
+        program.expected_host_fns()
     );
 }
 

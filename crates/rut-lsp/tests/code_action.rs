@@ -17,15 +17,16 @@ use std::rc::Rc;
 
 /// the std chain AS the io world: the repo's real sources laid under
 /// `/ws/<name>/` with name-only manifests, the root declaring all
-/// four — the walk mounts each named AND seeds the direct-dep set in
+/// three — the walk mounts each named AND seeds the direct-dep set in
 /// one move. `completion.rs`'s world, copied: the quick fix rides the
 /// same rows the bare tier does.
 fn std_io_world() -> (Rc<MemIo>, String) {
     let mut io = MemIo::default();
-    let four = ["flow", "strbuild", "json", "ink"];
+    let three = ["flow", "json", "ink"];
     let deps = format!(
         "{{{}}}",
-        four.iter()
+        three
+            .iter()
             .map(|n| format!("\"{n}\": {{\"path\": \"/ws/{n}\"}}"))
             .collect::<Vec<_>>()
             .join(",")
@@ -40,10 +41,6 @@ fn std_io_world() -> (Rc<MemIo>, String) {
     );
     let srcs: &[(&str, &str)] = &[
         ("flow", include_str!("../../../pkgs/flow/rut/src/index.rut")),
-        (
-            "strbuild",
-            include_str!("../../../pkgs/strbuild/rut/src/index.rut"),
-        ),
         ("json", include_str!("../../../pkgs/json/rut/src/index.rut")),
         ("ink", include_str!("../../../pkgs/ink/rut/src/index.rut")),
     ];

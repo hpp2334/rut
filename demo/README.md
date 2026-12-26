@@ -50,7 +50,7 @@ command); `build:wasm` copies them with the same curated loud-fail.
 ## Deps (the playground is a real dep consumer)
 
 The packages ride the DEP lane here, nothing ambient beyond `core`: the page
-boots without them, then fetches the six package source zips from jsDelivr's
+boots without them, then fetches the five package source zips from jsDelivr's
 gh lane at a **pinned commit sha** (the urls + sha256 pins baked in
 `src/lsp/std-pins.ts`, mirroring `crates/rut-cli/template/rut.lock` —
 the sha ref serves before the tag exists and is stricter after),
@@ -170,7 +170,7 @@ src/
                          the wasm-bindgen RutLsp struct, ONE analyze call per change
     store-env.ts         the virtual $RUT_HOME + workspace (MemoryEnv), the zip
                          install lane (meta.json + unpack/ — rut install's shape)
-    std-pins.ts          the six package rows: sha-pinned CDN urls + the lock's sha256s
+    std-pins.ts          the five package rows: sha-pinned CDN urls + the lock's sha256s
     overlay.ts           tokens+diags -> overlay spans (pure, smoke-driven)
   wasm/rut-api.d.ts      the compile/run/resume contract
   smoke/smoke-entry.ts   the smoke bundle's exports (the app's own surface)
@@ -210,8 +210,8 @@ zoom regardless; Android forgoes it (honest trade, not a silent one).
   free-form edit — executes for real, and the Output pane shows exactly
   what it produced; there is nothing to match against.
 - **The wasm host mounts a slice, not every package**: ink, flow,
-  futures, strbuild, json, http — the host rows live inside their own
-  pkgs (the logger, the launchers, the builder, the net/stream lanes) —
+  futures, json, http — the host rows live inside their own
+  pkgs (the logger, the launchers, the net/stream lanes) —
   the core prelude
   rides free of rows, and keyed collections are the VM's primitive
   `map<K, V>` (no package). `await`

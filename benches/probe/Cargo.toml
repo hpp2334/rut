@@ -16,7 +16,6 @@ rut-driver = { path = "../../crates/rut-driver" }
 rut-native = { path = "../../crates/rut-native" }
 rut-ink = { path = "../../pkgs/ink/host" }
 rut-json = { path = "../../pkgs/json/host" }
-rut-strbuild = { path = "../../pkgs/strbuild/host" }
 
 # opt into the workspace lint gate (warnings = deny)
 [lints]

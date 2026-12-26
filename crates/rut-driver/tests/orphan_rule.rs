@@ -43,25 +43,6 @@ fn compiled(spec: &str, src: &str) -> rut_compiler::GraphOutput {
     )
 }
 
-/// [`compiled`] with the host surface offered: core auto-rides, the
-/// surface is an ordinary pkg).
-#[allow(dead_code)]
-fn compiled_std(spec: &str, src: &str) -> rut_compiler::GraphOutput {
-    graph_of(
-        rut_driver::Session::builder()
-            // the root DECLARES its host-surface use (the structural form; the
-            // offer rides the package crate)
-            .bundle(
-                rut_driver::BundleBuilder::module(spec, src)
-                    .manifest(rut_driver::Manifest::lib(spec, &["strbuild"]))
-                    .build(),
-            )
-            .package(rut_strbuild::pkg())
-            .build()
-            .compile(),
-    )
-}
-
 #[allow(dead_code)]
 fn graph_of(c: Result<rut_driver::Compiled, rut_driver::RunError>) -> rut_compiler::GraphOutput {
     match c {
@@ -184,12 +165,10 @@ fn consumer_type_rides_the_owner_anchored_walker() {
     // boundary check at the offer sees no member at all) and the
     // document comes back
     let mut program = rut_driver::Bundle::builder();
-    for zip in [rut_strbuild::ZIP, rut_json::ZIP] {
-        let closure = rut_driver::Bundle::parse(zip)
-            .expect("a package crate's zip is the packer's own bytes");
-        for p in closure.pkgs() {
-            program = program.pkg(p.clone());
-        }
+    let closure = rut_driver::Bundle::parse(rut_json::ZIP)
+        .expect("a package crate's zip is the packer's own bytes");
+    for p in closure.pkgs() {
+        program = program.pkg(p.clone());
     }
     let program = program
         .pkg(

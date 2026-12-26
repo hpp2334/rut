@@ -529,10 +529,6 @@ fn boot_src(
         &ctx,
         rut_ink::pkg(move |m| sink2.borrow_mut().push(m.to_string())),
     );
-    // the http face's responses build through the strbuild pkg's
-    // StringBuilder — its `strbuild` rows are declared here, so
-    // the bodies install alongside the async set
-    install_hosts(&mut hosts, &ctx, rut_strbuild::pkg());
     install_hosts(&mut hosts, &ctx, pkg_over(backend.clone()));
     hosts.verify_against(&ctx.flatten()); // the decl ↔ the bodies
     let limits = rut_vm::interp::Limits {

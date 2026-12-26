@@ -78,7 +78,6 @@ come from its manifest):
 | bodies installed | purpose |
 |---|---|
 | `rut_ink::pkg(sink: stdout).hosts` | the logger; silent no-op unless the program uses `ink` |
-| `rut_strbuild::pkg().hosts` | the string-builder rows |
 | `rut_http::pkg().hosts` | the HTTP lanes |
 
 Execution: the **designated offer function** is called once with no
@@ -105,11 +104,11 @@ rut new hello            # scaffold a hello-world module directory
 ```
 
 Scaffolds a hello-world module directory in **three files**: the
-manifest with the seven repo packages as **unpinned** url deps, the
+manifest with the six repo packages as **unpinned** url deps, the
 matching `rut.lock` (the packages' pins), and the root module
 `src/index.rut` — the same bytes as
 [your first rut program](../quick-start/first-program.md).
-`rut install hello` fills the global dep store once (seven source zips),
+`rut install hello` fills the global dep store once (six source zips),
 then `rut run hello` prints `hello, rut!`.
 
 Behavior:
@@ -119,8 +118,8 @@ Behavior:
 | package name | derived from the target's basename — bare `[a-zA-Z0-9_]+`, non-empty (the manifest's law). An illegal name is refused, never sanitized (exit 2) |
 | clobber refusal | a target already holding a `rut.jsonc`, a `src/index.rut`, or a `rut.lock` is refused (exit 2, naming the file) — other pre-existing files are fine |
 | parents | created as needed — `rut new a/b/hello` works |
-| files written | `rut.jsonc` — the derived name plus the seven repo packages as unpinned url deps (source zips; the committed pins are rollout inputs — the live registry cutover regenerates them); `rut.lock` — the packages' pins in lock format version 2, rendered through the lock grammar ([`install`](#install) is its re-writer); `src/index.rut` — the ink hello |
-| first run | **refuses**: `rut run`/`rut pack` never download — `rut install <dir>` fetches the seven packages (7 source zips) into the global dep store (with progress; `--locked` re-warms the same set without writing the lock); then every run reads the store only |
+| files written | `rut.jsonc` — the derived name plus the six repo packages as unpinned url deps (source zips; the committed pins are rollout inputs — the live registry cutover regenerates them); `rut.lock` — the packages' pins in lock format version 2, rendered through the lock grammar ([`install`](#install) is its re-writer); `src/index.rut` — the ink hello |
+| first run | **refuses**: `rut run`/`rut pack` never download — `rut install <dir>` fetches the six packages (6 source zips) into the global dep store (with progress; `--locked` re-warms the same set without writing the lock); then every run reads the store only |
 
 The three created files, for `rut new hello` — all verbatim:
 
@@ -130,7 +129,7 @@ The three created files, for `rut new hello` — all verbatim:
   // dir — the manifest carries the deps, and `src/index.rut` is the root
   // module the loader mounts.
   //
-  // THE PACKAGES: the seven repo packages as source-zip url rows
+  // THE PACKAGES: the six repo packages as source-zip url rows
   // — source compiles with YOUR toolchain, so the zip never goes stale:
   // there is no compiled artifact to fall out of date.
   // The pins live in `rut.lock` beside this file (machine-generated:
@@ -144,7 +143,6 @@ The three created files, for `rut new hello` — all verbatim:
     "ink": { "url": "https://cdn.jsdelivr.net/gh/hpp2334/rut@std-v26/dist/std/ink.zip" },
     "flow": { "url": "https://cdn.jsdelivr.net/gh/hpp2334/rut@std-v26/dist/std/flow.zip" },
     "json": { "url": "https://cdn.jsdelivr.net/gh/hpp2334/rut@std-v26/dist/std/json.zip" },
-    "strbuild": { "url": "https://cdn.jsdelivr.net/gh/hpp2334/rut@std-v26/dist/std/strbuild.zip" },
     "futures": { "url": "https://cdn.jsdelivr.net/gh/hpp2334/rut@std-v26/dist/std/futures.zip" },
     "http": { "url": "https://cdn.jsdelivr.net/gh/hpp2334/rut@std-v26/dist/std/http.zip" },
     "sse": { "url": "https://cdn.jsdelivr.net/gh/hpp2334/rut@std-v26/dist/std/sse.zip" }
@@ -163,8 +161,7 @@ The three created files, for `rut new hello` — all verbatim:
     { "pkg": "http",     "url": "https://cdn.jsdelivr.net/gh/hpp2334/rut@std-v26/dist/std/http.zip",     "sha256": "75684cdeba176cd9a3cea9c5e46839a51e5300a5abf9de04ece3873b6d2a59ff" },
     { "pkg": "ink",      "url": "https://cdn.jsdelivr.net/gh/hpp2334/rut@std-v26/dist/std/ink.zip",      "sha256": "a62a6b6d6adbecfcfef5149480391549a5b0e34a7d2606125bd09067e1ac3796" },
     { "pkg": "json",     "url": "https://cdn.jsdelivr.net/gh/hpp2334/rut@std-v26/dist/std/json.zip",     "sha256": "c8d6a88dce38003d9de590366313068fa1b35ea3a21ad7dd50318b7394fc7eb7" },
-    { "pkg": "sse",      "url": "https://cdn.jsdelivr.net/gh/hpp2334/rut@std-v26/dist/std/sse.zip",      "sha256": "0ee07baacb8d76e9cf6c8f18d2850ffa1fd50ef14944382c167db628871dcd14" },
-    { "pkg": "strbuild", "url": "https://cdn.jsdelivr.net/gh/hpp2334/rut@std-v26/dist/std/strbuild.zip", "sha256": "24915c87c2117a554bb796894f6aacfb5025932fe402a11e07530afca141c0a5" }
+    { "pkg": "sse",      "url": "https://cdn.jsdelivr.net/gh/hpp2334/rut@std-v26/dist/std/sse.zip",      "sha256": "0ee07baacb8d76e9cf6c8f18d2850ffa1fd50ef14944382c167db628871dcd14" }
   ]
 }
 

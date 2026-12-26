@@ -6,9 +6,8 @@
 //!
 //! The two-homes shape WAS the bug: the suite's world (right, and the
 //! one the tests run) and the binary's world (wrong, and the one no
-//! gate ran) drifted — the binary never bound strbuild's host rows
-//! (json's
-//! writer) and never joined its host surface into its expected table, so
+//! gate ran) drifted — the binary never bound the dependency's host
+//! rows and never joined its host surface into its expected table, so
 //! the eager decl↔bodies join panicked at boot (exit 101) while every
 //! offline test stayed green. One home ends the drift struct: the
 //! suite varies ONLY the http lane (the fixture `pkg_with` vs the
@@ -25,19 +24,16 @@
 use rut_driver::Depot;
 use rut_driver::Package;
 
-/// The host-body installs: strbuild (json's
-/// writer rides it — the host rows are in every consumer's
-/// declared set, so the bodies install beside it) and the http
-/// lane the CALLER names (the suite's fixture `pkg_with`, the
-/// binary's real `pkg()`).
+/// The host-body installs: the http lane the CALLER names (the
+/// suite's fixture `pkg_with`, the binary's real `pkg()`).
 pub fn packages(http: Package) -> Vec<Package> {
-    vec![rut_strbuild::pkg(), http]
+    vec![http]
 }
 
 /// The declared world, as the package crates' own zips (json, http,
 /// futures) + the walked `rgh_host` — every one riding its real
 /// rut.jsonc manifest, so the declared closure covers the
-/// deps' own host rows (json's strbuild pair included). The binary's
+/// deps' own host rows. The binary's
 /// CHAIN still rides the manifest walk (the brain's source is the
 /// walk's root; the pinned http zip offers the same names — the mount
 /// door's sha256 law keeps the two spellings one world); its expected

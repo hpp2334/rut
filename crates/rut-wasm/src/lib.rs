@@ -200,12 +200,6 @@ impl RutEngine {
         {
             hosts.install_host_pkg(&ctx, h);
         }
-        // the string builder's bodies (the strbuild pkg): a program
-        // only reaches them when it declares `use strbuild::` (or `use
-        // json::` — json's writer rides the builder)
-        for h in rut_strbuild::pkg().hosts {
-            hosts.install_host_pkg(&ctx, h);
-        }
         // the fetch lane's bodies (the http rows): a program only
         // reaches them when it declares `use http::`
         // — the browser window's fetch, the wasm flavor of the reqwest
@@ -508,18 +502,17 @@ fn compile_playground(
     // boots with it — the ctx ceremony is gone, the registry travels.
     // Every package is a SOURCE package — the host rows ride inside their
     // package's own modules (`ink`'s two logger rows, `futures`'s
-    // engine rows, `strbuild`'s builder rows, `http`'s net/stream
-    // rows) — so the offer is six package-crate zips, nothing else.
+    // engine rows, `http`'s net/stream rows) — so the offer is five
+    // package-crate zips, nothing else.
     // the library world (everything but the program's own source): the
     // run-side install snapshot reads its declared rows. Every source
     // pkg mounts through its crate's `ZIP` — the compose lane's
-    // first-add wins (json's zip already carries strbuild).
+    // first-add wins.
     let mut libs = rut_driver::Bundle::builder();
     for zip in [
         rut_ink::ZIP,
         rut_flow::ZIP,
         rut_futures::ZIP,
-        rut_strbuild::ZIP,
         rut_json::ZIP,
         rut_http::ZIP,
     ] {

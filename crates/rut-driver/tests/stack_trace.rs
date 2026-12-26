@@ -32,25 +32,6 @@ fn compiled(spec: &str, src: &str) -> rut_compiler::GraphOutput {
     )
 }
 
-/// [`compiled`] with the host surface offered: core auto-rides, the
-/// ordinary pkg).
-#[allow(dead_code)]
-fn compiled_std(spec: &str, src: &str) -> rut_compiler::GraphOutput {
-    graph_of(
-        rut_driver::Session::builder()
-            // the root DECLARES its host-surface use (the structural form; the
-            // offer rides the package crate)
-            .bundle(
-                rut_driver::BundleBuilder::module(spec, src)
-                    .manifest(rut_driver::Manifest::lib(spec, &["strbuild"]))
-                    .build(),
-            )
-            .package(rut_strbuild::pkg())
-            .build()
-            .compile(),
-    )
-}
-
 #[allow(dead_code)]
 fn graph_of(c: Result<rut_driver::Compiled, rut_driver::RunError>) -> rut_compiler::GraphOutput {
     match c {

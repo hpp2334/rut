@@ -318,10 +318,7 @@ fn std_then_a_host_row_source_zip_consumer_runs_the_pattern() {
     table.insert(url.to_string(), bytes);
     write_lock(&app, &table);
     let session = load(&app, &common::Table::from(table).depot()).expect("load");
-    let strbuild = rut_strbuild::pkg()
-        .bundle()
-        .expect("a package crate's zip is the packer's own bytes");
-    let mut program = session.pkgs().iter().cloned().fold(
+    let program = session.pkgs().iter().cloned().fold(
         rut_driver::Bundle::builder().root(
             session
                 .root_spec()
@@ -329,9 +326,6 @@ fn std_then_a_host_row_source_zip_consumer_runs_the_pattern() {
         ),
         |b, p| b.pkg(p),
     );
-    for p in strbuild.pkgs() {
-        program = program.pkg(p.clone());
-    }
     let g = rut_driver::Session::builder()
         .bundle(program.build())
         .build()

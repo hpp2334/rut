@@ -191,14 +191,7 @@ fn run_logged(src: &str) -> (rut_vm::interp::Vm, Vec<String>) {
     let combined = format!("{src}\nimport {{Logger}} from \"ink\";\n");
     let ink = rut_driver::Bundle::parse(rut_ink::ZIP)
         .expect("a package crate's zip is the packer's own bytes");
-    let strbuild = rut_driver::Bundle::parse(rut_strbuild::ZIP)
-        .expect("a package crate's zip is the packer's own bytes");
-    let world: Vec<rut_driver::Pkg> = ink
-        .pkgs()
-        .iter()
-        .chain(strbuild.pkgs().iter())
-        .cloned()
-        .collect();
+    let world: Vec<rut_driver::Pkg> = ink.pkgs().to_vec();
     let program = world
         .iter()
         .cloned()
@@ -235,12 +228,6 @@ fn run_logged(src: &str) -> (rut_vm::interp::Vm, Vec<String>) {
     })
     .hosts
     {
-        hosts.install_host_pkg(&ctx, h);
-    }
-    // the mounted host surface's rows must be bound (the mount =
-    // declare = install law; the surface is inert here, the bodies
-    // bind anyway)
-    for h in rut_strbuild::pkg().hosts {
         hosts.install_host_pkg(&ctx, h);
     }
     hosts.verify_against(&ctx.flatten());

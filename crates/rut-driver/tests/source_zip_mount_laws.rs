@@ -17,13 +17,15 @@
 //!    shapes because the consumer compiles its source; determinism:
 //!    same zip + same consumer ⇒ the identical program.
 //! 5. **The concrete-lib law** — a source-zip concrete-struct lib (the
-//!    string builder) serves its consumers' compile.
+//!    logger) serves its consumers' compile.
 //! 6. **The ambient law** — the auto-riding std face (core;
 //!    declared rows only) and a url-mounted core zip coexist
 //!    (first-mount-wins).
 
+use std::cell::RefCell;
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
+use std::rc::Rc;
 
 mod common;
 use common::{empty, load, pack_zip, write_lock, Table};
@@ -35,7 +37,7 @@ use common::{empty, load, pack_zip, write_lock, Table};
 /// lock is the carrier).
 const PKG_ZIPS: &[(&str, &[u8])] = &[
     ("flow", rut_flow::ZIP),
-    ("strbuild", rut_strbuild::ZIP),
+    ("sse", rut_sse::ZIP),
     ("json", rut_json::ZIP),
     ("ink", rut_ink::ZIP),
     ("http", rut_http::ZIP),
@@ -114,9 +116,6 @@ fn load_compile_run(
     );
     let g = rut_driver::Session::builder()
         .bundle(program.build())
-        // the crate's source closure mounts as a library (first-add
-        // wins — a row-mounted strbuild outranks it)
-        .package(rut_strbuild::pkg())
         .build()
         .compile()
         .map_err(|e| e.to_string())?;
@@ -174,21 +173,20 @@ fn retired_manifest_keys_refuse_at_the_parse() {
 
 #[test]
 fn the_pin_set_loads_and_duplicates_first_mount_wins() {
-    // 06-github-viewer-cli's pin set, loaded over the fresh-packed
-    // artifacts: two archives (json's and http's) carry the SAME
-    // strbuild groups — first-mount-wins mounts one body, and the
-    // per-archive ledger namespacing means neither archive argues
-    // about a scope number. The consumer binds json's
+    // sse's url zip embeds its http + futures groups, and an http url
+    // row duplicates the embedded http group — first-mount-wins mounts
+    // one body, and the per-archive ledger namespacing means neither
+    // archive argues about a scope number. The consumer binds json's
     // Writer struct + trait from its source over a LOCAL impl
     // (the concrete surface law — no owner-anchored instantiation).
     let mut table = BTreeMap::new();
     let mut rows = String::new();
-    for key in ["futures", "http", "json"] {
+    for key in ["sse", "http", "json"] {
         let (url, bytes) = artifact(key);
         rows.push_str(&format!("\"{key}\": {{\"url\": \"{url}\"}},\n"));
         table.insert(url, bytes);
     }
-    let base = rut_testkit::Scratch::new("std-cdn-four");
+    let base = rut_testkit::Scratch::new("std-cdn-sse");
     let diags = load_and_compile(
         &base,
         &rows,
@@ -198,7 +196,7 @@ fn the_pin_set_loads_and_duplicates_first_mount_wins() {
         // app's own members (structural, local dispatch)
         "import { JsonWriter } from \"json\";\n\nstruct Item { name: str; n: i64; \n    public function encode(self, w: JsonWriter) -> nil {\n        w.begin_object();\n        w.key(\"name\");\n        w.string(self.name);\n        w.end_object();\n    }\n}\n\noffer function main() -> str {\n    let w = JsonWriter::new();\n    let it = Item { name: \"a\", n: 1 };\n    it.encode(w);\n    let (s, e) = w.finish();\n    if (e != nil) { return \"err\"; }\n    return s!;\n}\n",
     )
-    .expect("the four-pin world loads");
+    .expect("the sse-pin world loads");
     assert!(diags.is_empty(), "{}", diags.join("; "));
 }
 
@@ -243,16 +241,16 @@ fn mixed_dir_and_source_zip_of_one_pkg_mount_per_row() {
     let mut table = BTreeMap::new();
     let mut rows = String::new();
     {
-        let key = "json";
+        let key = "sse";
         let (url, bytes) = artifact(key);
         rows.push_str(&format!("\"{key}\": {{\"url\": \"{url}\"}},\n"));
         table.insert(url, bytes);
     }
     let tree = PathBuf::from(concat!(env!("CARGO_MANIFEST_DIR"), "/../../pkgs"))
-        .join("strbuild")
+        .join("http")
         .join("rut");
     rows.push_str(&format!(
-        "\"strbuild\": {{\"path\": \"{}\"}},\n",
+        "\"http\": {{\"path\": \"{}\"}},\n",
         tree.display()
     ));
     let base = rut_testkit::Scratch::new("std-cdn-mixed");
@@ -260,7 +258,7 @@ fn mixed_dir_and_source_zip_of_one_pkg_mount_per_row() {
         &base,
         &rows,
         table,
-        "import { StringBuilder } from \"strbuild\";\n\noffer function main() -> str {\n    let b = StringBuilder::new();\n    b.append(\"mixed\");\n    return b.build();\n}\n",
+        "import { SseParser } from \"sse\";\n\noffer function main() -> i32 {\n    let p = SseParser::new();\n    if (p.next() == nil) { return 1; }\n    return 0;\n}\n",
     )
     .expect("the mixed world loads");
     assert!(diags.is_empty(), "{}", diags.join("; "));
@@ -268,11 +266,13 @@ fn mixed_dir_and_source_zip_of_one_pkg_mount_per_row() {
     let mounts: Vec<&rut_driver::Pkg> = session
         .pkgs()
         .iter()
-        .filter(|p| p.name() == "strbuild")
+        .filter(|p| p.name() == "sse" || p.name() == "http")
         .collect();
     assert!(
-        !mounts.is_empty() && mounts.iter().all(|p| !p.src().is_empty()),
-        "the strbuild mounts are source: {:?}",
+        mounts.iter().any(|p| p.name() == "sse")
+            && mounts.iter().any(|p| p.name() == "http")
+            && mounts.iter().all(|p| !p.src().is_empty()),
+        "the sse and http mounts are source: {:?}",
         session
             .pkgs()
             .iter()
@@ -312,33 +312,33 @@ fn the_packed_gen_compiles_deterministically() {
 
 #[test]
 fn a_concrete_struct_lib_serves_from_the_source_zip() {
-    // strbuild: a source-zip lib whose structs are CONCRETE — the
-    // methods cross on the exports' inherent rows, the builder's
-    // bodies ride the pkg's OWN host rows (bound by the embedder
-    // below) — the exact shape the CDN lane delivers for lib pkgs
-    let (url, bytes) = artifact("strbuild");
-    let base = rut_testkit::Scratch::new("std-cdn-sb");
+    // ink: a source-zip lib whose structs are CONCRETE — the methods
+    // cross on the exports' inherent rows, the logger's bodies ride
+    // the pkg's OWN host rows (bound by the embedder below) — the
+    // exact shape the CDN lane delivers for lib pkgs
+    let (url, bytes) = artifact("ink");
+    let base = rut_testkit::Scratch::new("std-cdn-ink");
     let mut table = BTreeMap::new();
     table.insert(url.clone(), bytes);
     let app = base.join("app");
     std::fs::create_dir_all(&app).unwrap();
     std::fs::write(
         app.join("rut.jsonc"),
-        format!(r#"{{"name": "app", "deps": {{"strbuild": {{"url": "{url}"}}}}}}"#),
+        format!(r#"{{"name": "app", "deps": {{"ink": {{"url": "{url}"}}}}}}"#),
     )
     .unwrap();
 
     std::fs::create_dir_all(app.join("src")).unwrap();
     std::fs::write(
         app.join("src/index.rut"),
-        "import { StringBuilder } from \"strbuild\";\n\noffer function main() -> str {\n    let b = StringBuilder::new();\n    b.append(\"hello, \");\n    b.append(\"cdn\");\n    return b.build();\n}\n",
+        "import { Logger } from \"ink\";\n\noffer function main() -> nil {\n    let log = Logger::new(\"app\");\n    log.info(\"hello, cdn\");\n}\n",
     )
     .unwrap();
     write_lock(&app, &table);
-    let session = load(&app, &Table::from(table).depot()).expect("strbuild zip loads");
-    // the builder's host rows demand bodies — the embedder half
-    // (the core prelude auto-rides). The session's strbuild IS the
-    // crate's zip (same bytes), so no second mount rides here.
+    let session = load(&app, &Table::from(table).depot()).expect("ink zip loads");
+    // the logger's host rows demand bodies — the embedder half
+    // (the core prelude auto-rides). The session's ink IS the crate's
+    // zip (same bytes), so no second mount rides here.
     let world = session.pkgs().iter().cloned().fold(
         rut_driver::Bundle::builder().root(
             session
@@ -349,8 +349,10 @@ fn a_concrete_struct_lib_serves_from_the_source_zip() {
     );
     let world = world.build();
     let ctx = world.host_pkg_ctx();
+    let lines: Rc<RefCell<Vec<String>>> = Rc::new(RefCell::new(Vec::new()));
+    let sink = lines.clone();
     let mut hosts = rut_vm::interp::HostRegistry::new();
-    for h in rut_strbuild::pkg().hosts {
+    for h in rut_ink::pkg(move |m| sink.borrow_mut().push(m.to_string())).hosts {
         hosts.install_host_pkg(&ctx, h);
     }
     hosts.verify_against(&ctx.flatten());
@@ -380,17 +382,17 @@ fn a_concrete_struct_lib_serves_from_the_source_zip() {
         .hosts(hosts)
         .build()
         .expect("vm");
-    let out: String = vm.call("main", ()).expect("run");
-    assert_eq!(out, "hello, cdn");
-    // and strbuild rode the zip as a source group, mounted under its
+    vm.call::<_, ()>("main", ()).expect("run");
+    assert_eq!(lines.borrow().as_slice(), ["hello, cdn"]);
+    // and ink rode the zip as a source group, mounted under its
     // row key, its own rows registered under the pkg's bare name
-    let sb = common::pkg_named(&session, "strbuild");
+    let ink = common::pkg_named(&session, "ink");
     assert!(
         rut_driver::Bundle::builder()
-            .pkg(sb.clone())
+            .pkg(ink.clone())
             .build()
             .host_pkg_ctx()
-            .is_mounted("strbuild"),
-        "strbuild's rows mount under its bare-name scope"
+            .is_mounted("ink"),
+        "ink's rows mount under its bare-name scope"
     );
 }

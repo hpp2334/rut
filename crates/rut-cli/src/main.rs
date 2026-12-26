@@ -17,7 +17,7 @@ use rut_cli::logic;
 enum Cli {
     /// compile and run a package directory or a packed source zip (`.zip`)
     Run(cmd::run::RunArgs),
-    /// scaffold a hello-world module directory (the seven packages as deps)
+    /// scaffold a hello-world module directory (the six packages as deps)
     New(cmd::new::NewArgs),
     /// resolve the url deps and pin them in rut.lock
     Install(cmd::install::InstallArgs),

@@ -50,25 +50,6 @@ fn compiled(spec: &str, src: &str) -> rut_compiler::GraphOutput {
     )
 }
 
-/// [`compiled`] with the host surface offered: core auto-rides, the
-/// surface is an ordinary pkg).
-#[allow(dead_code)]
-fn compiled_std(spec: &str, src: &str) -> rut_compiler::GraphOutput {
-    graph_of(
-        rut_driver::Session::builder()
-            // the root DECLARES its host-surface use (the structural form; the
-            // offer rides the package crate)
-            .bundle(
-                rut_driver::BundleBuilder::module(spec, src)
-                    .manifest(rut_driver::Manifest::lib(spec, &["strbuild"]))
-                    .build(),
-            )
-            .package(rut_strbuild::pkg())
-            .build()
-            .compile(),
-    )
-}
-
 #[allow(dead_code)]
 fn graph_of(c: Result<rut_driver::Compiled, rut_driver::RunError>) -> rut_compiler::GraphOutput {
     match c {
@@ -145,14 +126,7 @@ fn run_logged(src: &str) -> (Vec<String>, Option<String>) {
     let combined = format!("{src}\nimport {{Logger}} from \"ink\";\n");
     let ink = rut_driver::Bundle::parse(rut_ink::ZIP)
         .expect("a package crate's zip is the packer's own bytes");
-    let strbuild = rut_driver::Bundle::parse(rut_strbuild::ZIP)
-        .expect("a package crate's zip is the packer's own bytes");
-    let world: Vec<rut_driver::Pkg> = ink
-        .pkgs()
-        .iter()
-        .chain(strbuild.pkgs().iter())
-        .cloned()
-        .collect();
+    let world: Vec<rut_driver::Pkg> = ink.pkgs().to_vec();
     let out = graph_of(
         rut_driver::Session::builder()
             .bundle(
@@ -194,12 +168,6 @@ fn run_logged(src: &str) -> (Vec<String>, Option<String>) {
     })
     .hosts
     {
-        hosts.install_host_pkg(&ctx, h);
-    }
-    // the mounted host surface's rows must be bound (the mount =
-    // declare = install law; the surface is inert here, the bodies
-    // bind anyway)
-    for h in rut_strbuild::pkg().hosts {
         hosts.install_host_pkg(&ctx, h);
     }
     hosts.verify_against(&ctx.flatten());

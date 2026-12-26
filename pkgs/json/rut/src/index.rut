@@ -81,10 +81,10 @@
 // of `src`. The strict UTF-8 DFA gates the bytes entry — invalid
 // octets answer `InvalidUtf8`, never a silent U+FFFD.
 //
-// THE WRITER: per-event output appends into a StringBuilder — the std
-// strbuild pkg's growable builder, amortized O(1) per append with one
-// final materialization at build(). `at` is measured straight off the
-// builder; the container stack is lazy: keys/counts ride in fixed
+// THE WRITER: per-event output is a piece list (`[str]`, one piece per
+// append) joined once at finish, with a running `out_len` for offsets
+// so the happy path never materializes the whole document. `at` reads
+// that counter; the container stack is lazy: keys/counts ride in fixed
 // 128-slot columns (the depth cap) and assemble into the `$.a[2].b`
 // path ONLY on failure — the happy path never formats.
 //
@@ -102,7 +102,6 @@
 
 import { decode_utf8 } from "builtin";
 import { reflect } from "builtin";
-import { StringBuilder } from "strbuild";
 
 // ---- errors (kind enum + fixed-field struct) ----
 
@@ -125,7 +124,8 @@ export struct EncodeJsonError {
 // ---- the writer ----
 
 export struct JsonWriter {
-    out: StringBuilder; // THE accumulator — the strbuild package's struct
+    out: [str]; // THE accumulator — one piece per append, joined at finish
+    out_len: i64; // the running joined length (at offsets, no build)
     top: i32; // open levels (the 128 cap)
     st_kind: [i32]; // per level: 1 object, 2 array — 128 slots, the cap
     st_key: [?str]; // per object level: the pending key (nil until key())
@@ -146,7 +146,8 @@ export struct JsonWriter {
         }
         return
             Self {
-                out: StringBuilder::with_cap(1024),
+                out: [],
+                out_len: 0,
                 top: 0,
                 st_kind: [0; 128],
                 st_key: [nil; 128],
@@ -157,8 +158,15 @@ export struct JsonWriter {
             };
     }
 
+    // the piece-list accumulator: one append per output piece, the
+    // running length mirrors the join without materializing it
+    function emit(self, piece: str) {
+        self.out.push(piece);
+        self.out_len += piece.len() as i64;
+    }
+
     // the terminal door — sticky failure first, then the balance check,
-    // then the builder's ONE materialization
+    // then the ONE join of the piece list
     public function finish(self) -> (?str, ?EncodeJsonError) {
         if (self.err != nil) {
             return (nil, self.err);
@@ -167,7 +175,7 @@ export struct JsonWriter {
             self.fail(EncodeErrorKind::Misuse);
             return (nil, self.err);
         }
-        return (self.out.build(), nil);
+        return (str::join(self.out), nil);
     }
 
     // the sticky failure as the error struct, once, on demand
@@ -182,7 +190,7 @@ export struct JsonWriter {
             return;
         }
         self.err =
-            EncodeJsonError { kind: kind, at: self.out.len() as i64, path: self.build_path() };
+            EncodeJsonError { kind: kind, at: self.out_len, path: self.build_path() };
     }
 
     // `$.rows[3].name` — assembled ONLY here (failure path)
@@ -215,7 +223,7 @@ export struct JsonWriter {
         let idx = self.top - 1;
         if (self.st_kind[idx] == 2) {
             if (self.st_n[idx] > 0) {
-                self.out.append(",");
+                self.emit(",");
             }
             self.st_n[idx] += 1;
             return true;
@@ -245,7 +253,7 @@ export struct JsonWriter {
         self.st_pend[i] = false;
         self.st_n[i] = 0;
         self.top += 1;
-        self.out.append("{");
+        self.emit("{");
     }
 
     public function begin_array(self) {
@@ -265,7 +273,7 @@ export struct JsonWriter {
         self.st_pend[i] = false;
         self.st_n[i] = 0;
         self.top += 1;
-        self.out.append("[");
+        self.emit("[");
     }
 
     public function end_object(self) {
@@ -285,7 +293,7 @@ export struct JsonWriter {
             self.fail(EncodeErrorKind::Misuse);
             return;
         }
-        self.out.append("}");
+        self.emit("}");
         self.top -= 1;
     }
 
@@ -302,7 +310,7 @@ export struct JsonWriter {
             self.fail(EncodeErrorKind::Misuse);
             return;
         }
-        self.out.append("]");
+        self.emit("]");
         self.top -= 1;
     }
 
@@ -325,13 +333,13 @@ export struct JsonWriter {
             return;
         }
         if (self.st_n[idx] > 0) {
-            self.out.append(",");
+            self.emit(",");
         }
         self.st_n[idx] += 1;
         self.st_key[idx] = k;
         self.st_pend[idx] = true;
-        self.out.append(self.quote(k));
-        self.out.append(":");
+        self.emit(self.quote(k));
+        self.emit(":");
     }
 
     // an escaped JSON string (value position)
@@ -342,7 +350,7 @@ export struct JsonWriter {
         if (!self.before_value()) {
             return;
         }
-        self.out.append(self.quote(s));
+        self.emit(self.quote(s));
     }
 
     // a JSON number lexeme the PROGRAM produced — trusted, never
@@ -354,7 +362,7 @@ export struct JsonWriter {
         if (!self.before_value()) {
             return;
         }
-        self.out.append(t);
+        self.emit(t);
     }
 
     public function boolean(self, b: bool) {
@@ -365,10 +373,10 @@ export struct JsonWriter {
             return;
         }
         if (b) {
-            self.out.append("true");
+            self.emit("true");
             return;
         }
-        self.out.append("false");
+        self.emit("false");
     }
 
     public function null(self) {
@@ -378,7 +386,7 @@ export struct JsonWriter {
         if (!self.before_value()) {
             return;
         }
-        self.out.append("null");
+        self.emit("null");
     }
 
     // the escape policy: exactly RFC 8259 — `"` `\` and C0 controls; the
@@ -396,34 +404,31 @@ export struct JsonWriter {
     }
 
     // escape from `first` (the first escape site) on; the clean prefix
-    // [0, first) appends as one piece. Builds through a StringBuilder
-    // (strbuild's struct) — the
-    // local f-string accumulator it replaces was the one place the
-    // slice-per-char disease could still reach an escaped doc.
+    // [0, first) appends as one piece. Accumulates through the local
+    // f-string `out` — one piece per char in the escaped tail.
     function quote_slow(self, s: str, first: i32) -> str {
-        let b = StringBuilder::with_cap(s.len() * 2 + 2);
-        b.append("\"");
+        let out = "\"";
         if (first > 0) {
-            b.append(s.slice(0, first));
+            out = f"{out}{s.slice(0, first)}";
         }
         let n = s.len();
         let i: i32 = first;
         while (i < n) {
             let c = s.code_at(i) as i32;
             if (c == 0x22) {
-                b.append("\\\"");
+                out = f"{out}\\\"";
             } else if (c == 0x5C) {
-                b.append("\\\\");
+                out = f"{out}\\\\";
             } else if (c == 0x08) {
-                b.append("\\b");
+                out = f"{out}\\b";
             } else if (c == 0x0C) {
-                b.append("\\f");
+                out = f"{out}\\f";
             } else if (c == 0x0A) {
-                b.append("\\n");
+                out = f"{out}\\n";
             } else if (c == 0x0D) {
-                b.append("\\r");
+                out = f"{out}\\r";
             } else if (c == 0x09) {
-                b.append("\\t");
+                out = f"{out}\\t";
             } else if (c < 0x20) {
                 // \u00xx — c < 0x20, so both hex digits come from the low byte
                 let hex = "0123456789abcdef";
@@ -431,15 +436,15 @@ export struct JsonWriter {
                 let lo = c & 15;
                 let hs = hex.slice(hi, hi + 1);
                 let ls = hex.slice(lo, lo + 1);
-                b.append(f"\\u00{hs}{ls}");
+                out = f"{out}\\u00{hs}{ls}";
             } else {
                 let ch = s.slice(i, i + 1);
-                b.append(ch);
+                out = f"{out}{ch}";
             }
             i += 1;
         }
-        b.append("\"");
-        return b.build();
+        out = f"{out}\"";
+        return out;
     }
 }
 
@@ -1058,7 +1063,7 @@ export struct JsonReader {
     }
 
     // the string production — verbatim docs carve as ONE view; escaped
-    // docs build through a StringBuilder. The body classify is ONE pass
+    // docs accumulate through the local f-string `out`. The body classify is ONE pass
     // per token piece: the stp table's structs are `"`->1, control->2,
     // `\`->3, content 0 (keep scanning).
     public function string(self) -> str {
@@ -1113,12 +1118,12 @@ export struct JsonReader {
 
     function unescape(self, raw: str) -> str {
         let rl = raw.len();
-        let b = StringBuilder::with_cap(rl);
+        let out = "";
         let i: i32 = 0;
         while (i < rl) {
             let c = raw.code_at(i) as i32;
             if (c != 0x5C) {
-                b.append(raw.slice(i, i + 1));
+                out = f"{out}{raw.slice(i, i + 1)}";
                 i += 1;
                 continue;
             }
@@ -1129,42 +1134,42 @@ export struct JsonReader {
             }
             let e = raw.code_at(i) as i32;
             if (e == 0x22) {
-                b.append("\"");
+                out = f"{out}\"";
                 i += 1;
                 continue;
             }
             if (e == 0x5C) {
-                b.append("\\");
+                out = f"{out}\\";
                 i += 1;
                 continue;
             }
             if (e == 0x2F) {
-                b.append("/");
+                out = f"{out}/";
                 i += 1;
                 continue;
             }
             if (e == 0x62) {
-                b.append("\b");
+                out = f"{out}\b";
                 i += 1;
                 continue;
             }
             if (e == 0x66) {
-                b.append("\f");
+                out = f"{out}\f";
                 i += 1;
                 continue;
             }
             if (e == 0x6E) {
-                b.append("\n");
+                out = f"{out}\n";
                 i += 1;
                 continue;
             }
             if (e == 0x72) {
-                b.append("\r");
+                out = f"{out}\r";
                 i += 1;
                 continue;
             }
             if (e == 0x74) {
-                b.append("\t");
+                out = f"{out}\t";
                 i += 1;
                 continue;
             }
@@ -1207,7 +1212,8 @@ export struct JsonReader {
                         return "";
                     }
                     let joined: u32 = 0x10000 + (cp - 0xD800 << 10) + (lo - 0xDC00);
-                    b.append_code(joined);
+                    let ch = str::from_code(joined);
+                    out = f"{out}{ch}";
                     i = nx + 6;
                     continue;
                 }
@@ -1222,7 +1228,8 @@ export struct JsonReader {
                     );
                     return "";
                 }
-                b.append_code(cp);
+                let ch = str::from_code(cp);
+                out = f"{out}{ch}";
                 i = nx;
                 continue;
             }
@@ -1231,7 +1238,7 @@ export struct JsonReader {
             self.fail(DecodeErrorKind::Unexpected, self.pos, got, "an escape");
             return "";
         }
-        return b.build();
+        return out;
     }
 
     // four hex digits at raw[i..i+4] -> (value, next index); sticky

@@ -26,10 +26,6 @@ const LIGHT: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/data/jsonlight")
 
 fn vm_at(dir: &str) -> Vm {
     let loaded = common::load(Path::new(dir), &empty()).expect("mount");
-    // json's writer rides the strbuild pkg — its `strbuild` rows
-    // are in this closure's declared set, so the bodies install
-    // through the same chain; the walker's `core_host` reflect rows
-    // are the engine's own seeded pkg (never a registry entry)
     let program = loaded
         .pkgs()
         .iter()
@@ -40,13 +36,11 @@ fn vm_at(dir: &str) -> Vm {
             |b, p| b.pkg(p),
         )
         .build();
-    let chain = rut_driver::Session::builder()
+    let compiled = rut_driver::Session::builder()
         .bundle(program)
-        // strbuild's source rides json's own closure (its zip is
-        // closed); the crate offer carries the bodies too — the one
-        // `.package()` line is both halves
-        .package(rut_strbuild::pkg());
-    let compiled = chain.build().compile().expect("compile the walk");
+        .build()
+        .compile()
+        .expect("compile the walk");
     assert!(
         compiled.graph.diags.is_empty(),
         "diags: {}",

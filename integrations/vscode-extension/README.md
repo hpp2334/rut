@@ -204,8 +204,8 @@ delete, and no fetch on it, by construction.
   anchors it at the real `$RUT_HOME`/`~/.rut`). A dir whose
   `meta.json` vouches the `rut.lock` pin mounts through the same dir
   lanes path deps use — its `unpack/` tree, embedded
-  `deps/<identity>/` groups included, so `json` brings its `strbuild`
-  dep along with zero manifest rows of your own. First mount
+  `deps/<identity>/` groups included, so `sse` brings its `http` and
+  `futures` deps along with zero manifest rows of your own. First mount
   wins: a name your manifest (or an earlier group) already mounted
   never re-mounts from a ride-along.
 - **The pin is law at the mount door**: the pin's only source is the

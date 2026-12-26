@@ -250,7 +250,7 @@ page's compile lane accepts an optional consumer manifest (jsonc)
 beside the source — `compile_manifest` on the wasm engine (a manifest
 that does not parse returns as a span-0 diagnostic) — while plain
 `compile` defaults the program's declaration to the offered lib
-names (`ink`, `flow`, `futures`, `strbuild`, `json`, `http` —
+names (`ink`, `flow`, `futures`, `json`, `http` —
 `builtin` is auto-mounted and its intrinsic rows are engine-bound, so
 offering it is free by law), computed from the
 world the host actually mounts. A `use` outside the declared set is D5.
@@ -492,7 +492,6 @@ the driver and seeded by the VM.
 | crate door | binds |
 |---|---|
 | `rut_ink::pkg(sink)` | `ink`'s two host rows, routed to a `FnMut(&str)` sink |
-| `rut_strbuild::pkg()` | the string builder's rows behind `strbuild` ([packages](packages.md)) — growth is charged against the embedder's heap budget |
 | `rut_http::pkg()` | the HTTP lanes over reqwest (native builds; the `reqwest` cargo feature, default-off); `rut_http::pkg_with(f)` is the fixture twin, returning `(HostPkg, HttpFixture)`; `rut_http::pkg_over(Arc<dyn HttpBackend>)` binds the same seven rows over YOUR transport, and on wasm32 `rut_http::pkg_fetch()` binds them over the browser's `fetch` ([below](#the-http-packages-transports)). The rows live in `http`'s own mod tree — they register scope-relatively (`net::http_send` + the readbacks, `stream::http_body`/`http_stream_next`) |
 | `rut_flow::pkg()` / `rut_json::pkg()` / `rut_sse::pkg()` / `rut_futures::pkg()` | no bodies — pure rut: `Package::source(ZIP)`, the zip is the whole door |
 

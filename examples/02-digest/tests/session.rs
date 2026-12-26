@@ -69,12 +69,7 @@ fn session(fuel: u64, heap: u64) -> rut_vm::interp::Vm {
     // run chain (the core prelude auto-rides; the host bodies ride the binding
     // lane)
     let program = load();
-    let mut chain = rut_driver::Session::builder().bundle(program);
-    // json's writer rides the strbuild pkg — its host rows
-    // are in this closure's declared set, so the bodies install here
-    for h in rut_strbuild::pkg().hosts {
-        chain = chain.host(h);
-    }
+    let chain = rut_driver::Session::builder().bundle(program);
     let compiled = chain.build().compile().expect("compile the module dir");
     assert!(
         compiled.graph.diags.is_empty(),

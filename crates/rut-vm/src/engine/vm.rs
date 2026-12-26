@@ -209,7 +209,7 @@ impl Vm {
 
     /// The growth-charge hook for host-owned state: [`Heap::charge_public`]
     /// flowed through the VM because the heap is crate-private. A host
-    /// package that grows its own buffer (the strbuild builder) consults
+    /// package that grows its own buffer consults
     /// this BEFORE growing, so the wasm heap budget governs host growth
     /// exactly as it governs engine cells.
     pub fn charge_public(&mut self, bytes: u64) -> Result<(), Trap> {

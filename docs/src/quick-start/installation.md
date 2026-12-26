@@ -113,7 +113,7 @@ fn main() -> Result<(), String> {
 `cargo run` prints `42`: a rut value crossed into Rust unchanged, no
 extra host bindings involved.
 
-When the program uses the packages (`ink`, `json`, `strbuild`, …), add
+When the program uses the packages (`ink`, `json`, `http`, …), add
 their crates the same way (`rut-ink`, `rut-json`, …) and fold each
 `pkg()` through `.package(..)` —
 the [embedding and native modules](../reference/embedding.md) page is
@@ -173,7 +173,7 @@ Usage: rut <COMMAND>
 
 Commands:
   run      compile and run a package directory or a packed archive (`.rutbundle`)
-  new      scaffold a hello-world module directory (the seven packages as deps)
+  new      scaffold a hello-world module directory (the six packages as deps)
   install  resolve the url deps and pin them in rut.lock
   fmt      the source formatter — canonical house layout, rewrite in place
   pack     pack a package directory into a deterministic `.rutbundle` archive
@@ -188,7 +188,7 @@ Options:
 The binary embeds the whole engine: lexer, parser, compiler, typed
 bytecode, and the VM. The engine surface is `builtin` (mounted into
 every program); the repo's packages (`ink`, `json`,
-`strbuild`, …) ship as source zips on jsDelivr —
+`http`, …) ship as source zips on jsDelivr —
 source compiles with YOUR toolchain, so a pinned zip never goes stale
 the way compiled IR can. A program says `import { Logger } from "ink";` and its
 manifest's `deps` row
@@ -246,7 +246,7 @@ The hand-typed walkthrough is the lesson — the manifest is what you
 are learning. When it is routine, `rut new hello` is the one-step
 equivalent: it scaffolds the directory in three files (`rut.jsonc`
 plus the matching `rut.lock` plus the hello `src/index.rut`), with the
-seven repo packages as url deps and the pins already in the lock
+six repo packages as url deps and the pins already in the lock
 ([the rut CLI](../reference/cli.md)).
 
 If that printed, the CLI is ready. Continue to

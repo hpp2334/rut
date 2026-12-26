@@ -214,8 +214,7 @@ for p in rgh_host.pkgs() {
 let program = program.build();
 
 let mut chain = rut_driver::Session::builder().bundle(program);
-// the ONE world's body installs (src/world.rs): strbuild
-// (json's writer rides it), futures — and the http lane the
+// the ONE world's body installs (src/world.rs): the http lane the
 // binary names itself (the real reqwest side)
 for pkg in world::packages(rut_http::pkg()) {
     for h in pkg.hosts {
@@ -225,12 +224,9 @@ for pkg in world::packages(rut_http::pkg()) {
 let compiled = chain.build().compile()?;
 ```
 
-The walk pulls json's own `deps` along — `strbuild` — so
-the whole serde surface, wrapper families included, is
-in the closure ([Dependency
-kinds](../reference/dependency-kinds.md)); the `strbuild` rows
-the writer declares are bound in the same home (`rut_strbuild::pkg()`).
-The HTTP
+`json` has no plain deps, so the whole serde surface, wrapper families
+included, is in the closure on its own ([Dependency
+kinds](../reference/dependency-kinds.md)). The HTTP
 bodies install through `rut_http::pkg()` (the reqwest lane);
 the example's own rows are CLI I/O only — `out` (stdout), `eprint`,
 the file pair, and `exit` — declared in

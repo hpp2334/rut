@@ -10,7 +10,6 @@ rut-ast = { path = "../../crates/rut-ast" }
 rut-driver = { path = "../../crates/rut-driver" }
 rut-native = { path = "../../crates/rut-native" }
 rut-vm = { path = "../../crates/rut-vm" }
-rut-strbuild = { path = "../../pkgs/strbuild/host" }
 md-5 = "0.10"
 sha1 = "0.10"
 sha2 = "0.10"

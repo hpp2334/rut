@@ -149,14 +149,32 @@ once the referent died) — the memory stories live in
 [the Rc heap and destructors](../reference/rc-heap.md) and
 [weak references](../reference/weak-refs.md).
 
-### The builder is a package
+### String accumulation
 
-builtin has no string-building struct: the growable builder lives in the
-`strbuild` package ([the packages
-reference](../reference/packages.md#strbuild--the-builder)) —
-`import { StringBuilder } from "strbuild"`. For the common accumulator shape you
-need no builder at all: `out = f"{out}{t}"` appends in place, linear in
-the total output.
+builtin ships no string-builder struct. Inside one function, the local
+accumulator idiom `out = f"{out}{piece}"` is recognized by the compiler
+and appends in place — linear in the total output:
+
+```rut
+import { Logger } from "ink";
+
+offer function main() {
+    let log = Logger::new("accumulate");
+    let out = "count:";
+    for (let i of [1, 2, 3]) {
+        out = f"{out} {i}";
+    }
+    log.info(out);
+}
+```
+
+```text
+count: 1 2 3
+```
+
+Across calls, collect the pieces in a `[str]` and join once with the
+ambient `str::join(parts)` ([the packages
+reference](../reference/packages.md#string-accumulation)).
 
 ### One gated name
 
@@ -313,34 +331,32 @@ element, and the fused built-in loops stay the perf tier. The full
 member table lives in [the packages
 reference](../reference/packages.md#flow--the-push-pipeline).
 
-## `strbuild` — the string builder
+## String accumulation — cross-call piece lists
+
+When pieces come from several calls, collect them in one `[str]` and
+join once with the ambient `str::join`:
 
 ```rut
-import { StringBuilder } from "strbuild";
 import { Logger } from "ink";
 
+function tag(name: str, n: i32) -> str { return f"{name}={n}"; }
+
 offer function main() {
-    let log = Logger::new("strbuild");
-    let n = 3;
-    let b = StringBuilder::new();     // or StringBuilder::with_cap(1024)
-    b.append("count: ");
-    b.append_code(33);                   // one codepoint
-    b.append(f" up to {n}");             // appends are amortized O(1)
-    let s = b.build();                   // the ONE materialization; builder keeps its buffer
-    log.info(s);
+    let log = Logger::new("accumulate");
+    let parts: [str] = [];
+    parts.push(tag("a", 1));
+    parts.push(tag("b", 2));
+    log.info(str::join(parts));
 }
 ```
 
 ```text
-count: ! up to 3
+a=1b=2
 ```
 
-`StringBuilder::new()` grows from small; `with_cap(n)` pre-sizes and
-stays named.
-
-Every `out = f"{out}{chunk}"` loop copies the whole prefix each time;
-the builder appends into one growable cell and copies once, at
-`build()`.
+Within one function the local accumulator `out = f"{out}{piece}"`
+appends in place, linear in the total output; the piece list is the
+cross-call form, one `str::join` materialization at the end.
 
 ## Float math — the primitives' own members
 
@@ -457,7 +473,6 @@ byte streams — in [async: futures and await](async.md).
 
 ```rut
 import { panic } from "builtin";
-import { StringBuilder } from "strbuild";
 import { math } from "builtin";
 import { Logger } from "ink";
 
@@ -479,13 +494,10 @@ offer function main() {
     let parts: [str] = ["rut", "runs"];
     log.info(f"joined={str::join(parts)}");
 
-    // StringBuilder: amortized appends, one materialization
-    let b = StringBuilder::new();
-    b.append("count: ");
-    b.append_code(33);
-    b.append(f" up to {v.len()}");
-    let s = b.build();
-    log.info(s);
+    // string accumulation: local in-place appends
+    let out = "count:";
+    out = f"{out}{v.len()}";
+    log.info(out);
 
     // the float's own members — the width rides the receiver; the
     // constants are builtin's module consts
@@ -502,7 +514,7 @@ offer function main() {
 ```text
 len=2 last=30 first=10
 joined=rutruns
-count: ! up to 2
+count:2
 sqrt2 f64~1.4142135623730951 f32~1.4142135 pi=3.141592653589793
 asserted
 ```

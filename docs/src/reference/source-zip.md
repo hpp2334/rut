@@ -211,17 +211,17 @@ The laws:
 - **Durable source zips.** The zips are packer output (deterministic —
   same input ⇒ byte-identical), and a published `(package, version)`
   never changes its bytes.
-- **Everything rides closed.** A package zip embeds its own deps — `json`'s
-  zip carries its `strbuild` tree inside, so its wrappers' import edges
-  resolve wherever it travels. `rut install` never walks into a fetched
-  zip: the lock keeps direct rows only.
+- **Everything rides closed.** A package zip embeds its own deps — an
+  `sse` zip carries its `http` and `futures` trees inside, so its
+  event-stream surface resolves wherever it travels. `rut install` never
+  walks into a fetched zip: the lock keeps direct rows only.
 - **Generics compile at the consumer.** A source zip delivers by
   compiling: the consumer's toolchain compiles the embedded trees in its
   own closure, so a consumer-spelled `JsonArr<Todo>` monomorphizes from
   source at the consumer's compile — there is no compiled ledger to
   consult.
 - **Duplicate mounts are safe.** Two source zips may carry the same dep
-  (`json`'s and `http`'s closures both carry `strbuild`): the same
+  (two packages whose closures both carry `http`): the same
   identity mounts once (exact dedup), and two identities of one name
   coexist side by side. A bare import under several identities of
   one name is the loud ambiguity ([dependency kinds](dependency-kinds.md)).

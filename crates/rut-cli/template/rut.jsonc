@@ -3,7 +3,7 @@
   // dir — the manifest carries the deps, and `src/index.rut` is the root
   // module the loader mounts.
   //
-  // THE PACKAGES: the seven repo packages as source-zip url rows
+  // THE PACKAGES: the six repo packages as source-zip url rows
   // — source compiles with YOUR toolchain, so the zip never goes stale:
   // there is no compiled artifact to fall out of date.
   // The pins live in `rut.lock` beside this file (machine-generated:
@@ -17,7 +17,6 @@
     "ink": { "url": "https://cdn.jsdelivr.net/gh/hpp2334/rut@std-v26/dist/std/ink.zip" },
     "flow": { "url": "https://cdn.jsdelivr.net/gh/hpp2334/rut@std-v26/dist/std/flow.zip" },
     "json": { "url": "https://cdn.jsdelivr.net/gh/hpp2334/rut@std-v26/dist/std/json.zip" },
-    "strbuild": { "url": "https://cdn.jsdelivr.net/gh/hpp2334/rut@std-v26/dist/std/strbuild.zip" },
     "futures": { "url": "https://cdn.jsdelivr.net/gh/hpp2334/rut@std-v26/dist/std/futures.zip" },
     "http": { "url": "https://cdn.jsdelivr.net/gh/hpp2334/rut@std-v26/dist/std/http.zip" },
     "sse": { "url": "https://cdn.jsdelivr.net/gh/hpp2334/rut@std-v26/dist/std/sse.zip" }

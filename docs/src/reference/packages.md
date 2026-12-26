@@ -38,7 +38,6 @@ The packages split in two:
   | package | crate | the door | bodies |
   |---|---|---|---|
   | `ink` | `rut-ink` | `rut_ink::pkg(sink)` | ink's two rows, routed to your sink |
-  | `strbuild` | `rut-strbuild` | `rut_strbuild::pkg()` | the builder's five rows |
   | `futures` | `rut-futures` | `rut_futures::pkg()` | the launcher rows |
   | `http` | `rut-http` | `rut_http::pkg()` / `pkg_over(backend)` / `pkg_with(f)` / `pkg_fetch()` | the `net/` + `stream/` rows over the transport you pick |
   | `flow`, `json`, `sse` | `rut-flow`, `rut-json`, `rut-sse` | `pkg()` | none — pure rut, the zip is the whole door |
@@ -210,7 +209,6 @@ own module tree, and the embedding Rust binds their bodies
 | `ink` | the logger — the `create_logger`/`logger_log` host rows beside the `Logger` struct |
 | `flow` | the push pipeline (`Flow<E>`, the wrappers — no container dep) |
 | `json` | `encode_json` / `decode_json` / `decode_json_bytes` + the serde interfaces and the wrapper families (the keyed table is the `map` primitive) |
-| `strbuild` | the builder — the five host rows beside the `StringBuilder` struct |
 | `futures` | the typed surface over `builtin`'s capability-gated launcher intrinsics — `launch_future` / `sleep` (no host rows; the same page's async chapter spells the gate) |
 | `http` | the HTTP lanes — the host rows in the pkg's own `net/` + `stream/` mods, the `HttpClient` face over them |
 | `sse` | the WHATWG `text/event-stream` surface — `EventSource` reconnects + `SseParser` |
@@ -385,9 +383,8 @@ primitive's members live on the primitive's own body.
 
 ### `json` — the serde package
 
-Pure rut, zero host functions — offering json adds no host bindings. Its
-container wrapper families are json's OWN source, and `strbuild` is the
-plain `dep` that rides along transitively
+Pure rut, zero host functions and zero deps — offering json adds no
+host bindings. Its container wrapper families are json's OWN source
 ([dependency kinds](dependency-kinds.md)).
 
 ```rut
@@ -449,64 +446,40 @@ member/element after the first requires one.
   wrong kind, a key outside an object, or a dangling key.
 - `decode_json_bytes` is strict UTF-8 (`InvalidUtf8`), never lossy.
 - **Ownership**: json owns everything — the interfaces AND the
-  container wrapper families (json's own source); `strbuild` is the
-  plain `dep`, and the keyed wrappers ride the ambient `map<K, V>`
-  primitive, so the wrappers' `use` heads resolve in every consumer's
-  closure ([dependency kinds](dependency-kinds.md)).
-- The writer accumulates through `strbuild`'s `StringBuilder`; the reader
-  rides the builtin `code_at`/`starts_with` primitives and O(1) string
-  views.
+  container wrapper families (json's own source), with no plain
+  `deps`; the keyed wrappers ride the ambient `map<K, V>` primitive, so
+  the wrappers' `use` heads resolve in every consumer's closure
+  ([dependency kinds](dependency-kinds.md)).
+- The writer accumulates through a piece list (`[str]`, one piece per
+  append) joined once at `finish()` with `str::join`; the reader rides
+  the builtin `code_at`/`starts_with` primitives and O(1) string views.
 
-### `strbuild` — the builder
+### String accumulation
 
-The builder follows the `ink` pattern: the five rows (`sb_new` /
-`sb_push` / `sb_push_code` / `sb_len` / `sb_finish`, registered under
-the package name) are `strbuild`'s own host rows beside the
-`StringBuilder` struct they back. builtin ships no string-building
-machinery; offering strbuild pairs with the bodies:
+No string-builder package or struct is needed. Within one function the
+local accumulator idiom `out = f"{out}{piece}"` is recognized by the
+compiler and appends in place — amortized O(1) per piece, linear in the
+total output ([f-strings](literals-and-inference.md)). Across calls (or
+when a reusable piece list reads better), keep a `[str]` and join once
+with the ambient `str::join(parts)`:
 
 ```rut
 import { Logger } from "ink";
-import { StringBuilder } from "strbuild";
 
 offer function main() {
-    let log = Logger::new("t");
-    let k = "name";
-    let b = StringBuilder::with_cap(1024);   // octet hint
-    b.append(f"{k}=");
-    b.append_code(0x21);
-    let s = b.build();                          // the ONE materialization
-    log.info(s);
+    let log = Logger::new("accumulate");
+    let out = "count:";
+    for (let i of [1, 2, 3]) {
+        out = f"{out} {i}";
+    }
+    let parts: [str] = ["rut", "runs"];
+    log.info(f"out={out} joined={str::join(parts)}");
 }
 ```
 
 ```text
-name=!
+out=count: 1 2 3 joined=rutruns
 ```
-
-| member | meaning |
-|---|---|
-| `new()` | grow from small — `StringBuilder::new()` spells it |
-| `with_cap(cap: i32)` | pre-size to an octet hint (negative traps; the hint is advisory — identical behavior for every cap) |
-| `append(self, value: str)` | amortized O(\|s\|), in place |
-| `append_code(self, cp: u32)` | one codepoint; invalid scalars mint U+FFFD |
-| `len() -> i32` | codepoints so far, O(1) |
-| `build() -> str` | fresh immutable str; the builder keeps its buffer |
-
-Sharing is the default: appends through an alias (or a parameter)
-land in the caller's document; copies happen at exactly two engineered
-points — `build`'s materialization and growth's prefix move. Growth
-consults the embedder's heap budget BEFORE growing (the geometric
-next-capacity is charged), so the wasm 4 MiB cap governs builder growth
-exactly as it governs engine allocations.
-
-Embedder side: `.package(rut_strbuild::pkg())` on the run chain.
-Offering `json` pulls `strbuild` along (`deps` — its writer rides the
-builder).
-
-For the common accumulator shape no builder is needed at all:
-`out = f"{out}{t}"` appends in place, linear in the total output
-([f-strings](literals-and-inference.md)).
 
 ### `futures`, `http`, and `sse`
 
@@ -655,17 +628,16 @@ For the common accumulator shape no builder is needed at all:
   The `rut` CLI installs the bodies of the packages it links; a
   program's sources come from its manifest's own rows
   ([the rut CLI](cli.md)).
-- The packages over host rows (`ink`, `strbuild`,
+- The packages over host rows (`ink`,
   `http`) carry their rows in their own module trees — one
   door answers both halves: `.package(rut_ink::pkg(..))` mounts the
   source AND installs the bodies, exactly ink + `ink::pkg`. The
   halves stay separately reachable — a host that must not mount
   sources installs `pkg.hosts` through `.host(..)` alone (`futures`
   is pure rut — it binds no bodies).
-  `json`, `flow`, and `sse` pull their
-  own wrapper-deps the same way (`sse` is pure rut — `http` +
-  `futures` are its deps); there is no special compilation lane —
-  every module compiles into the one program ([the compiler
+  `flow` and `json` are pure rut with no plain deps; `sse` is pure rut
+  over its `http` + `futures` deps; there is no special compilation
+  lane — every module compiles into the one program ([the compiler
   pipeline](compiler.md)).
 - Generic exports instantiate on their own: instantiation happens where
   the body lives, consumers request it, and `[i64]` is one type

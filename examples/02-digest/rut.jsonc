@@ -14,10 +14,8 @@
   // — the global dep store; `rut install` fills it, every run reads it
   // cache-only) — a cold start misses loud, a warm store mounts its
   // tree; the TESTS prime an offline `MemDepot` from the committed
-  // live tree zips, so the gates never touch the network. json's container wrappers are json's OWN source, and its
-  // `[deps]` pull strbuild along (the bundle is closed), so the embedder
-  // pairs the load with `strbuild::pkg()` (the tests do; exactly ink +
-  // `logger::pkg`).
+  // live tree zips, so the gates never touch the network. json's container
+  // wrappers are json's OWN source.
   "name": "digests",
   "deps": {
     "json": { "url": "https://cdn.jsdelivr.net/gh/hpp2334/rut@std-v26/dist/std/json.zip" }

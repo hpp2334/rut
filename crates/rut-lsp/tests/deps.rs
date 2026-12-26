@@ -168,11 +168,11 @@ fn the_retired_keys_refuse_loudly() {
     // the RETIRED keys refuse loudly — `type`/`entry` with the
     // one-package-kind message, `consts`/`namespace` with theirs —
     // no lane grandfathered. An ordinary manifest — the merged
-    // strbuild shape, its host rows beside ordinary source — parses
+    // plugin shape, its host rows beside ordinary source — parses
     // clean.
     let mut s = S::boot();
-    let t = s.parse_manifest(r#"{ "name": "strbuild" }"#);
-    assert_eq!(t["name"], "strbuild");
+    let t = s.parse_manifest(r#"{ "name": "plugin" }"#);
+    assert_eq!(t["name"], "plugin");
     assert!(t.get("entries").is_none(), "no entry rows: {t}");
     // `type` — the package kind is gone; there is ONE kind
     let bad = s.parse_manifest(r#"{ "name": "sample", "type": "host" }"#);
@@ -262,21 +262,21 @@ fn a_bad_manifest_is_the_error() {
 #[test]
 fn a_host_rows_pkg_mount_indexes_the_fns() {
     // the walk mounts a pkg whose `src/index.rut` declares `pub host fn`
-    // rows beside ordinary source (the strbuild shape, merged): the
-    // flat fns ride the ordinary paths (the `use strbuild::{
+    // rows beside ordinary source (the merged host-rows shape): the
+    // flat fns ride the ordinary paths (the `use plugin::{
     // sb_new }` form indexes exactly as authored source)
     let mut io = MemIo::default();
-    io.put("/ws/strbuild/rut.jsonc", "{\n  \"name\": \"strbuild\"\n}\n");
+    io.put("/ws/plugin/rut.jsonc", "{\n  \"name\": \"plugin\"\n}\n");
     io.put(
-        "/ws/strbuild/src/index.rut",
+        "/ws/plugin/src/index.rut",
         "export host function sb_new(cap: i32) -> opaque;\nexport host function sb_len(b: opaque) -> i32;\n",
     );
     io.put(
         "/ws/proj/rut.jsonc",
-        "{\n  \"name\": \"proj\",\n  \"deps\": {\"strbuild\": {\"path\": \"/ws/strbuild\"}}\n}\n",
+        "{\n  \"name\": \"proj\",\n  \"deps\": {\"plugin\": {\"path\": \"/ws/plugin\"}}\n}\n",
     );
     io.put(
-        "/ws/strbuild/src/index.rut",
+        "/ws/plugin/src/index.rut",
         "export host function sb_new(cap: i32) -> opaque;\nexport host function sb_len(b: opaque) -> i32;\n",
     );
     let io = Rc::new(io);
@@ -287,7 +287,7 @@ fn a_host_rows_pkg_mount_indexes_the_fns() {
 
     // the brace tier offers the fns
     let uri = "file:///t/main.rut";
-    let items = s.complete_at(uri, "import {  } from \"strbuild\";", "import { ", 1);
+    let items = s.complete_at(uri, "import {  } from \"plugin\";", "import { ", 1);
     let ls = labels(&items);
     assert!(ls.contains(&"sb_new"), "the host rows complete: {ls:?}");
     assert!(ls.contains(&"sb_len"), "every flat row completes: {ls:?}");
@@ -300,13 +300,13 @@ fn a_host_rows_pkg_mount_indexes_the_fns() {
     // the dep's real file)
     let hits = s.def_in(
         uri,
-        "import { sb_new } from \"strbuild\";\noffer function main() {\n}\n",
+        "import { sb_new } from \"plugin\";\noffer function main() {\n}\n",
         "{ sb_new }",
         1,
         2,
     );
     assert_eq!(hits.len(), 1, "{hits:?}");
-    assert_eq!(hits[0]["uri"], "file:///ws/strbuild/src/index.rut");
+    assert_eq!(hits[0]["uri"], "file:///ws/plugin/src/index.rut");
 }
 
 #[test]

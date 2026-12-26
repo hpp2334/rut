@@ -67,7 +67,6 @@ rut-http = { path = "../../pkgs/http/host" }
 rut-ink = { path = "../../pkgs/ink/host" }
 rut-json = { path = "../../pkgs/json/host" }
 rut-sse = { path = "../../pkgs/sse/host" }
-rut-strbuild = { path = "../../pkgs/strbuild/host" }
 
 # opt into the workspace lint gate (warnings = deny)
 [lints]

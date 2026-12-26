@@ -163,10 +163,11 @@ The app names its dependencies in `deps`, by url or path. One table
 carries two laws: **mounting** is transitive — each package pulls its
 own dependencies along — while **nameability** is declaration-scoped:
 the app may import exactly the names its own manifest declares.
-`json`'s manifest names `strbuild`, so an app that mounts `json` has
-`strbuild` mounted too — but only `json` declared it, so only `json`'s
-sources may import it; an app-level `import { .. } from "strbuild"` is
-refused, naming the fix (add the row to *your* `rut.jsonc` `deps`):
+`sse`'s manifest names `http` and `futures`, so an app that mounts
+`sse` has `http` and `futures` mounted too — but only `sse` declared
+them, so only `sse`'s sources may import them; an app-level
+`import { HttpClient } from "http"` is refused, naming the fix (add
+the row to *your* `rut.jsonc` `deps`):
 
 ```jsonc
 // greet/app/rut.jsonc
@@ -271,15 +272,15 @@ goes through `@/`-absolute or `./`-relative specifiers.
 
 There is no third table: the grammar is strict at the top level, so a
 retired key (`peer-deps`) or flag (`inline`) refuses as the unknown
-key it now is, naming the key. The `json` package
-shows the modern shape — its array/map serialization wrappers are
-json's OWN source, and the container package is a plain `dep` riding
+key it now is, naming the key. The `sse` package shows the modern
+shape — its `http` and `futures` deps are plain `path` rows riding
 along transitively:
 
 ```jsonc
 {
   "deps": {
-    "strbuild": { "path": "../strbuild" }
+    "http": { "path": "../../http/rut" },
+    "futures": { "path": "../../futures/rut" }
   }
 }
 ```

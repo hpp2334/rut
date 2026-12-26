@@ -39,7 +39,6 @@ rut-vm = { path = "../rut-vm" }
 # not build on wasm32-unknown-unknown)
 rut-http = { path = "../../pkgs/http/host", features = ["reqwest"] }
 rut-ink = { path = "../../pkgs/ink/host" }
-rut-strbuild = { path = "../../pkgs/strbuild/host" }
 rut-ast = { path = "../rut-ast" }
 # the url-dep lane's transport lives in rut-native (`HttpRemote`,
 # behind its default-on `http` feature — the lock keeps ONE reqwest

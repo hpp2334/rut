@@ -169,10 +169,6 @@ fn boot(
         &ctx,
         rut_ink::pkg(move |m| sink2.borrow_mut().push(m.to_string())),
     );
-    // the http face's responses build through the strbuild pkg's
-    // StringBuilder — its `strbuild` rows are declared here, so
-    // the bodies install alongside the async set
-    install_hosts(&mut hosts, &ctx, rut_strbuild::pkg());
     let (http_pkg, fx) = pkg_with(fixture);
     install_hosts(&mut hosts, &ctx, http_pkg);
     hosts.verify_against(&ctx.flatten()); // the decl ↔ the bodies

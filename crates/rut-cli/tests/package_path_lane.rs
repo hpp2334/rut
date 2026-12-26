@@ -1,5 +1,5 @@
 //! The package path-dependency lane at std scale: the packages this
-//! lane covers (`flow futures http ink json strbuild`) are source path
+//! lane covers (`flow futures http ink json`) are source path
 //! dependencies of a consumer that exercises each the way a user does,
 //! and the loaded result runs. The builtin `[T]` sequence surface gets
 //! its own consumer over the `ink` dep. The lane: `rut install`
@@ -469,51 +469,5 @@ fn a_sequence_consumer_runs_through_the_dependency_lane() {
         &["ink"],
         SEQUENCE_CONSUMER,
         &["2 3 2", "sum=3", "aaac 4", "4 AAAB"],
-    );
-}
-
-// ---------------------------------------------------------------------
-// strbuild — the builder (`docs/src/reference/packages.md`, the
-// strbuild page): the book's exact program, the codepoint append, the
-// len law, and the finish-keeps-buffer law (the built str is immune to
-// later appends; the builder keeps its buffer).
-// ---------------------------------------------------------------------
-
-const STRBUILD_CONSUMER: &str = r#"
-import { Logger } from "ink";
-import { StringBuilder } from "strbuild";
-
-offer function main() {
-    let log = Logger::new("t");
-    let k = "name";
-    let b = StringBuilder::with_cap(1024);
-    b.append(f"{k}=");
-    b.append_code(0x21);
-    let s = b.build();
-    log.info(s);
-    log.info(f"len={b.len()}");
-    b.append("MORE");
-    log.info(f"immune={s} kept={b.build()}");
-    let b2 = StringBuilder::new();
-    b2.append("again");
-    b2.append_code(0x3E9);
-    log.info(b2.build());
-    log.info(f"len2={b2.len()}");
-}
-"#;
-
-#[test]
-fn a_strbuild_consumer_runs_through_the_dependency_lane() {
-    expect_lines(
-        "strbuild",
-        &["strbuild", "ink"],
-        STRBUILD_CONSUMER,
-        &[
-            "name=!",
-            "len=6",
-            "immune=name=! kept=name=!MORE",
-            "againϩ",
-            "len2=6",
-        ],
     );
 }

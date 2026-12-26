@@ -7,8 +7,7 @@
   // pin is law at the mount door on every load (no committed dist
   // mirror rides the tree). Its
   // structs are CONCRETE, and the zip is closed SOURCE: http's rut
-  // plus its one dep — strbuild, an embedded source group under
-  // `deps/strbuild@<fp16>/` — compiles inside this app's closure;
+  // compiles inside this app's closure (it has no embedded dep group);
   // http's own host rows bind via `rut_http::pkg()` (there are
   // no `*_host` groups in a source zip).
   //

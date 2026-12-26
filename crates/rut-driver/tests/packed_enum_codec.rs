@@ -71,9 +71,6 @@ fn packed_run(dir: &Path) -> Vec<String> {
     {
         chain = chain.host(h);
     }
-    for h in rut_strbuild::pkg().hosts {
-        chain = chain.host(h);
-    }
     let compiled = chain
         .build()
         .compile()

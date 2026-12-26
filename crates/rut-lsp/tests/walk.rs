@@ -1359,7 +1359,6 @@ fn package_zip(name: &str) -> Vec<u8> {
         "ink" => rut_ink::ZIP,
         "json" => rut_json::ZIP,
         "sse" => rut_sse::ZIP,
-        "strbuild" => rut_strbuild::ZIP,
         other => panic!("no package crate for {other}"),
     };
     zip.to_vec()
@@ -1376,19 +1375,19 @@ const FLOW_URL: &str = "https://fixtures.test/flow.zip";
 /// self-consistent only — readers never re-hash (meta vouches the pin)
 const FLOW_PIN: &str = "a1b2c3d4e5f60718293a4b5c6d7e8f90a1b2c3d4e5f60718293a4b5c6d7e8f90";
 
-/// The seven packages' zips — the crates' own bytes: the playground's
+/// The six packages' zips — the crates' own bytes: the playground's
 /// own shape declared + pinned + store-mounted at once. The check lane
 /// must keep answering through the whole store-mounted world; the
 /// float members and the `builtin::math` consts ride core.
-fn seven_std() -> Vec<(&'static str, Vec<u8>)> {
-    ["flow", "futures", "http", "ink", "json", "sse", "strbuild"]
+fn package_zips() -> Vec<(&'static str, Vec<u8>)> {
+    ["flow", "futures", "http", "ink", "json", "sse"]
         .into_iter()
         .map(|name| (name, package_zip(name)))
         .collect()
 }
-/// one made-up pin the seven ride (distinct per name — the address is
+/// one made-up pin the six ride (distinct per name — the address is
 /// `<name>@<pin16>`; readers never re-hash, meta vouches)
-fn seven_pin(name: &str) -> String {
+fn package_pin(name: &str) -> String {
     let salt = name.len();
     (0..64)
         .map(|i| char::from_digit(((i * 7 + salt * 13) % 16) as u32, 16).expect("hex digit"))
@@ -1397,18 +1396,18 @@ fn seven_pin(name: &str) -> String {
 
 #[test]
 fn the_full_std_world_keeps_the_check_lane_alive() {
-    let ws = scratch("seven");
+    let ws = scratch("six");
     let home = ws.join("store");
     let proj = ws.join("proj");
     let url = |n: &str| format!("https://cdn.example/rut/dist/std/{n}.zip");
-    let std = seven_std();
+    let std = package_zips();
     let lock = rut_driver::render_lock(&rut_driver::LockFile::from_rows(
         std.iter()
             .map(|(n, _)| rut_driver::LockRow {
                 pkg: (*n).to_string(),
                 version: None,
                 url: url(n),
-                sha256: seven_pin(n),
+                sha256: package_pin(n),
             })
             .collect(),
     ))
@@ -1428,7 +1427,7 @@ fn the_full_std_world_keeps_the_check_lane_alive() {
         "offer function main() {\n}\n",
     );
     for (n, zip) in &std {
-        let dir = store_dep(&home, n, &seven_pin(n), &url(n));
+        let dir = store_dep(&home, n, &package_pin(n), &url(n));
         for (rel, bytes) in rut_driver::bundle::read_srczip(zip).expect("the std zip unpacks") {
             let p = dir.join(UNPACK_DIR).join(&rel);
             std::fs::create_dir_all(p.parent().expect("a parent")).expect("the parent creates");

@@ -48,7 +48,6 @@
 // best-effort (a worker thread finishes its blocking read; the late
 // result is discarded — disclosed).
 import { encode_utf8, Future } from "builtin";
-import { StringBuilder } from "strbuild";
 
 export * as net from "./net";
 export * as stream from "./stream";
@@ -80,7 +79,7 @@ export struct HttpClient {
                 c: self.c,
                 m: "GET",
                 url: "",
-                headers: StringBuilder::new(),
+                headers: [],
                 body: encode_utf8(""),
             };
     }
@@ -113,7 +112,7 @@ export struct RequestBuilder {
     c: opaque;
     m: str;
     url: str;
-    headers: StringBuilder; // repeatable, accumulates
+    headers: [str]; // repeatable, accumulates `Name: value` lines
     body: bytes; // empty = none (the disclosed merge)
 
     public function method(self, m: ClientQueryMethod) -> Self {
@@ -134,12 +133,7 @@ export struct RequestBuilder {
 
     /// repeatable — each call appends one `Name: value` line
     public function header(self, name: str, value: str) -> Self {
-        if (self.headers.len() > 0) {
-            self.headers.append("\n");
-        }
-        self.headers.append(name);
-        self.headers.append(": ");
-        self.headers.append(value);
+        self.headers.push(f"{name}: {value}");
         return self;
     }
 
@@ -151,12 +145,22 @@ export struct RequestBuilder {
     /// freeze: a re-sendable Request (its own copy of the accumulated
     /// header block; the builder stays mutable for another build)
     public function build(self) -> Request {
+        let headers = "";
+        let i: i32 = 0;
+        while (i < self.headers.len()) {
+            if (i > 0) {
+                headers = f"{headers}\n";
+            }
+            let line = self.headers[i];
+            headers = f"{headers}{line}";
+            i += 1;
+        }
         return
             Request {
                 c: self.c,
                 m: self.m,
                 url: self.url,
-                headers: self.headers.build(),
+                headers: headers,
                 body: self.body,
             };
     }

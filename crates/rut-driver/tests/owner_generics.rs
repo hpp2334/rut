@@ -69,23 +69,14 @@ fn with_extra(world: &rut_driver::Bundle, extra: rut_driver::Pkg) -> rut_driver:
     program.build()
 }
 
-/// The composed world's pkgs folded into a run chain with the host surface
-/// fixture, compiled at `root`.
+/// The composed world's pkgs folded into a run chain, compiled at `root`.
 fn compiled_world(
     world: &rut_driver::Bundle,
     root: Option<&Spec>,
 ) -> Result<rut_driver::Compiled, rut_driver::RunError> {
-    let strbuild = rut_strbuild::pkg()
-        .bundle()
-        .expect("a package crate's zip is the packer's own bytes");
-    let builder = strbuild
-        .pkgs()
-        .iter()
-        .cloned()
-        .fold(rut_driver::Bundle::builder(), |b, p| b.pkg(p));
     let builder = match root {
-        Some(root) => builder.root(root),
-        None => builder,
+        Some(root) => rut_driver::Bundle::builder().root(root),
+        None => rut_driver::Bundle::builder(),
     };
     let program = world
         .pkgs()

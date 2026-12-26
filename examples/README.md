@@ -49,13 +49,13 @@ their own immutable commits. Every zip is source, so stale bytes simply
 recompile with the running toolchain instead of
 loading a stale IR artifact.
 The CDN delivers the packages as source trees — the
-host-row carriers (`ink`, `strbuild`, `futures`), the concrete-class
-lib (`http` — 06 rides it), and the generic owners (`flow`, `json`):
+host-row carrier (`ink`), the concrete-class lib (`http` — 06 rides
+it), and the generic owners (`flow`, `json`, `futures`):
 the examples' `JsonArr<Todo>` and
 map shapes monomorphize when their source compiles. And
-every packed source zip is CLOSED: a packed json carries its
-`strbuild` source tree under `deps/`, so its wrappers resolve wherever
-it travels ([dependency kinds](../docs/src/reference/dependency-kinds.md),
+every packed source zip is CLOSED: a packed `sse` carries its `http`
+and `futures` source trees under `deps/`, so its event-stream surface
+resolves wherever it travels ([dependency kinds](../docs/src/reference/dependency-kinds.md),
 [the source zip](../docs/src/reference/source-zip.md)).
 
 ## Packages and manifests — the two dep tables
@@ -71,26 +71,25 @@ rows only. Any other top-level key refuses naming the key — a retired
 table (`peer-deps`) or flag (`inline`) is an unknown key now.
 
 The motivating case is json's builtin declaration: json is the
-reflection API's user, so its own manifest names the capability
-(a consumer inherits nothing — being reflected BY json is not USING
-reflect); `strbuild` is the one plain dep riding along — the pinned
-grammar:
+reflection API's user, so its own manifest names the capability and
+nothing else (a consumer inherits nothing — being reflected BY json is
+not USING reflect). A dependency-carrying sibling is `sse`, whose
+plain `deps` rows name its `http` and `futures`:
 
 ```jsonc
-// pkgs/json/rut/rut.jsonc
+// pkgs/sse/rut/rut.jsonc
 {
-  "name": "json",
-  "builtin": { "reflect": true },
-
+  "name": "sse",
   "deps": {
-    "strbuild": { "path": "../strbuild" }
+    "http": { "path": "../../http/rut" },
+    "futures": { "path": "../../futures/rut" }
   }
 }
 ```
 
-(every json consumer gets the whole surface; a packed json source zip
-is CLOSED — its `deps/` carries the strbuild source tree, so
-the wrappers' `use` heads resolve wherever json travels.)
+(a packed source zip is CLOSED — its `deps/` carries the `http` and
+`futures` source trees, so the event-stream surface resolves wherever
+`sse` travels.)
 
 Decisions this batch landed, visible in the examples:
 
@@ -228,8 +227,8 @@ full entry).
 
 The run recipe:
 
-- **A module dir** (the full world): `[deps]` json by path — json's
-  own `deps` pull `strbuild` along, and the walker rides the ambient
+- **A module dir** (the full world): `[deps]` json by path — json has
+  no plain deps, and the walker rides the ambient
   `map<K, V>` primitive, so the whole serde surface is always in the
   closure. `rut run <dir>` runs it.
 - **The worked example**: `cargo run -p digests`
@@ -237,78 +236,6 @@ The run recipe:
   member drives json's `JsonWriter`, golden-tested against serde_json
   (9/9).
 - **The bench row**: `node benches/run.mjs --workload json-roundtrip`.
-
-## The `strbuild` package — the struct contract, the mut law, the row
-
-`pkgs/strbuild/rut/` is one of the repo's packages — a rut struct over
-the HOST builder (the `ink`/`Logger` pattern): the pkg's own
-`export host function` rows declare the five crossings (`sb_new`/`sb_push`/
-`sb_push_code`/`sb_len`/`sb_finish`, registered under the pkg-name
-scope), the
-bodies live in the package's own crate (`rut_strbuild::pkg()`), and core ships zero
-string-building machinery. The whole rut contract is one struct:
-
-```rut
-export struct StringBuilder {
-    out: opaque;   // the host box — the whole pkg is this field
-}
-
-implement StringBuilder {
-    function new() -> Self;                   // grow from small
-    function with_cap(cap: i32) -> Self;      // pre-size to an octet HINT
-    function append(self, value: str);    // the one appender (in place,
-                                        //   amortized O(|s|))
-    function append_code(self, cp: u32);  // one codepoint (invalid
-                                        //   scalars mint U+FFFD)
-    function len(self) -> i32;                // codepoints so far, O(1)
-    function build(self) -> str;              // the ONE materialization —
-}                                       //   the builder KEEPS its buffer
-```
-
-That is the whole surface, closed on the record:
-`clear`/`reserve`/`capacity`/`append_char`/`append_i64` are ABSENT ON
-RECORD — no host function, no call site (adding one is a surface conversation
-for zero need). The rulings, user-visible as spells:
-
-- **The mut law is [by-reference sharing](../docs/src/reference/by-reference-and-nullable.md),
-  not copying.** A binding shares
-  the ONE instance cell, whose `out` slot shares the ONE host box:
-  appends through an alias — or through a plain `b: StringBuilder`
-  parameter — land in the CALLER's document, visible through the
-  original. Copies happen at exactly two engineered points:
-  `build()`'s materialization and `grow`'s prefix move. `build()`
-  twice answers the same text; the built `str` is immune to later
-  appends.
-- **`with_cap` is a hint, not a promise** — honored as the mint
-  allocation (the host rounds it to the block store's struct sizes,
-  engine-style), advisory as
-  behavior: every cap answers identical content and `len`; a negative
-  hint is the host function's `Invalid` trap.
-- **`append_code` inherits the engine's rule**: a surrogate mints
-  U+FFFD at the host function — the `str::from_code` rule, decided below the
-  pkg.
-- **Growth is budgeted**: every geometric grow consults the embedder's
-  heap budget BEFORE it grows (`charge_public`), so the wasm cap
-  governs builder growth exactly as it governs engine allocations.
-
-json is the reference consumer: its writer's accumulator IS a
-`StringBuilder` field (`[deps] strbuild` — the wrapper families never
-touch the builder).
-
-The scoreboard is the suite's surprise: on the pkg's own row,
-**rut is AHEAD of QuickJS** — 0.42× net (352.6 vs 842.5 ms; node's
-JIT leads at 233.1 ms). The JS idiom (`Array#push` + `Array#join("")`
-per round) re-materializes the whole rope per round; the builder
-appends in place and materializes once. Pins: fuel 162,285,165, VM
-heap peak 22,028,108 B (`benches/README.md`'s strbuild sections have
-the full entry + the optimization ledger).
-
-The run recipe:
-
-- **A module dir**: `[deps]` strbuild by path — `rut run <dir>`.
-- **A taste in ten lines**:
-  `let b = StringBuilder::with_cap(1024); b.append(f"..."); ...; let s = b.build();`
-- **The bench row**: `node benches/run.mjs --workload strbuild`.
 
 ## The keyed collections — one primitive table
 
@@ -462,10 +389,9 @@ network.
 The run recipes:
 
 - **A module dir**: `[deps] http = { path = ".../pkgs/http/rut" }` —
-  `rut run <dir>`; http's own `[deps]` pulls strbuild
-  (the builder's header accumulator). The fetch sites `await`, so
-  the program's offer function runs under the launcher (`import { launch_future } from "futures";
-  launch_future`).
+  `rut run <dir>`; http's manifest has no plain deps. The fetch sites
+  `await`, so the program's offer function runs under the launcher
+  (`import { launch_future } from "futures"; launch_future`).
 - **The worked example**: [`06-github-viewer-cli/`](06-github-viewer-cli/)
   — `rgh` consumes the pkg from an embedder (`http::pkg()`, the
   reqwest lane) plus example-local CLI-I/O rows, its brain an async
