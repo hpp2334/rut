@@ -2753,11 +2753,11 @@ impl EngineExpr { pub(crate) fn resolve(&self, ctx: &mut PlaceCtx<'_, '_>) -> Re
 
 // keyed/data.rs — member records come from keyed/key.rs (Phase 1/2 shared vocabulary); lower/mod.rs consumes them
 pub(crate) struct FuncShape { pub name: Name, pub params: Vec<TypeKey>, pub ret: TypeKey, pub n_captures: usize }
-pub(crate) struct Lowerer<'a, 'g> {
-    ctx: &'g mut PlaceCtx<'a, 'g>, // sole owner of inputs/scope/types/names/build and owner provenance (ctx.owner)
+pub(crate) struct Lowerer<'a, 'b, 'g> {
+    ctx: &'g mut PlaceCtx<'a, 'b>, // sole owner of inputs/scope/types/names/build and owner provenance (ctx.owner)
     /* Code, the frame, Captures, Splice, Weave, the loop stack — private */
 }
-impl Lowerer<'_, '_> {
+impl Lowerer<'_, '_, '_> {
     pub(crate) fn lower_inline(&mut self, default: &FieldDefaultIr, expected: TypeKey) -> TcResult<()>;
     // resolves default.type_args to TypeKeys (field-default lambdas/async blocks key BodyKey::Node { node, type_args: struct_args }),
     // pushes/pops ctx.owner for default.ir.pkg, and emits the inline default into the caller's destination slot
@@ -3407,7 +3407,7 @@ adjustments), `graph/{inputs.rs, walk.rs, program.rs}`,
 `crates/rut-ir/src/program/code.rs` if the Linker maps every key in `IfaceDescKeys` through its key→program-type map needs a
 helper, tests:
 `crates/rut-driver/tests/keyed_link.rs` (new), `crates/rut-compiler/tests/keyed_law.rs` (new),
-`crates/rut-driver/tests/{compile_bytes.rs, record_literals.rs, field_laws.rs}`,
+`crates/rut-driver/tests/{compile_bytes.rs, record_literals.rs, field_laws.rs, dead_code_checked.rs}`,
 `crates/rut-ir/tests/{type_sites, surface_audit, types, id, eq}.rs`, `crates/rut-ir/src/types/boot.rs`, `crates/rut-vm/tests/{return_lane,builtin,one_engine}.rs` and the VM drive fixtures constructing RutType,
 `crates/rut-compiler/tests/{capsule_gate, stage_tree_gate, public_face, pkg_pipeline_gate, parsed_once, word_gate}.rs`,
 and the docs listed below.
@@ -3953,7 +3953,7 @@ cargo nextest run -p rut-driver                        # Phases 3, 4 and 5: ever
 cargo nextest run -p rut-driver --test one_body        # Phase 5
 cargo nextest run -p rut-vm                            # Phase 5: results do not move
 cargo nextest run -p rut-driver --test keyed_link      # Phases 6 and 7
-cargo nextest run -p rut-driver --test record_literals --test field_laws   # Phase 6 field defaults
+cargo nextest run -p rut-driver --test record_literals --test field_laws --test dead_code_checked   # Phase 6 field defaults + all-root diagnostics
 cargo nextest run -p rut-ir --test type_sites --test surface_audit --test types --test id --test eq   # Phase 6
 cargo nextest run -p rut-driver --test templates       # Phase 6 Part B
 cargo nextest run -p rut-driver --test modules --test dep_dedup --test specifiers  # Phase 7 (and specifiers in Phase 8)
