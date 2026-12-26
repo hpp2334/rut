@@ -2802,6 +2802,8 @@ impl Build<'_> {
     pub(crate) fn ensure_body_ir(&mut self, key: NodeKey) -> TcResult<&TypedIr>; // lazy fallback for an own callee
     // body_ir is dropped at snapshot; never in PkgCompiledData
 }
+pub(crate) struct CycleGuard { stack: std::rc::Rc<std::cell::RefCell<Vec<NodeKey>>>, decl: NodeKey }
+impl Drop for CycleGuard { fn drop(&mut self) { /* pop self.decl from stack */ } }
 
 // crates/rut-compiler/src/graph/inputs.rs — what the graph hands a package compile
 pub(crate) struct CompileInputs<'g> {
