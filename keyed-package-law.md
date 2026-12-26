@@ -2088,7 +2088,7 @@ read-only survey pass; every one was re-read on the landed tree.
     node under its package — and `HostThunk(Name)`, keyed by its registration
     string, which keys a declared host row's thunk, an intrinsic native host
     row (`pkgs/builtin/rut/src/reflect.rut`, `pkg/body/intrinsic/api.rs`), a
-    host-async family's thunks (`asyncfn/host.rs:79-214`) and the four
+    host-async family's thunks (`asyncfn/host.rs:109-172`) and the four
     `__start`/`__yield`/`__take`/`__cancel` rows. `InstKey.args` is the
     substitution's types in the environment's order (`pkg/mono.rs:50-58`); a
     lambda's and an async block's `Inst` carries `env.subst()`
@@ -3644,11 +3644,12 @@ and the docs listed below.
    mapped/deduped/deterministically ordered and default `None` rows for all
    final types; `Program.name = labels.package_label(root).to_owned()`; `unsettled_ref`;
    `Program::finish` (D19). `Linker::link(graph, root, labels)`;
-   L1–L3 diagnostics use `DiagLabels`. The VM's four `Emitter::finish`
-   comments/unreachable messages (`crates/rut-vm/src/interp.rs:5`,
-   `host/boot.rs:5,102`, `engine/threaded/call.rs:173,175`,
-   `engine/threaded/future.rs:80,83`) are reworded to the Linker's
-   `Program::finish`, so acceptance 1's deleted-identifier grep stays empty.
+   L1–L3 diagnostics use `DiagLabels`. The five `Emitter::finish`
+   comments/unreachable messages (`crates/rut-ir/src/program/finish.rs:15`,
+   `crates/rut-vm/src/interp.rs:5`, `host/boot.rs:5,102`,
+   `engine/threaded/call.rs:173,175`, `engine/threaded/future.rs:80,83`) are
+   reworded to the Linker's `Program::finish`, so acceptance 1's
+   deleted-identifier grep stays empty.
 8. **Diagnostics and labels.** `OwnedDiag { pkg, module_name, diag }`; `Build::err`
    takes owner provenance and derived module name; template-lowering
    diagnostics carry the template owner's `Spec`/module name (span
