@@ -155,36 +155,37 @@ export host async function http_send(c: opaque, method: str, url: str,
 export host async function http_stream_next(s: opaque) -> ?bytes;
 ```
 
-and the embedder binds it with **one closure** that starts the work —
-the call site mints a future over the closure's state cell (wired to
-the machine's wake cell) and hands the cell to the closure as its FIRST
-parameter:
+and the embedder binds it with **one `async` handler**: the handler
+takes the row's owned crossing parameters (no `&mut Vm`) and answers a
+Rust future; the engine polls it and settles the rut `Future<T>`:
 
 ```rust
 rut_vm::register_async!(hosts, "http::stream::http_stream_next",
     (Opaque<HttpStream>,) -> Option<Vec<u8>>,
-    move |c: Completer<Option<Vec<u8>>>, s: Opaque<HttpStream>| {
-        let w = c.clone();
+    move |s: Opaque<HttpStream>| async move {
+        let (tx, rx) = rut_vm::oneshot::<Option<Vec<u8>>>();
         std::thread::spawn(move || {
-            w.complete(read_chunk(s));     // settle from any thread
+            let _ = tx.send(read_chunk(s));    // deliver from any thread
         });
+        rx.await.map_err(|_| {
+            rut_vm::Trap::new(rut_vm::TrapKind::Invalid, "reader dropped")
+        })
     });
 ```
 
-`Completer<T>` is a small shared cell: `complete(v)`/`fail(msg)` are
-callable from any thread (atomics plus a mutex — the VM stays
-single-threaded), `fail`'s message becomes the trap **at the await**,
-and every settle bumps the machine's wake cell, so a parked driving
-loop wakes to it. An optional abort closure runs when the script
-cancels a pending future (late results are then simply discarded). The
-macro registers the whole row family — start, probe, take, cancel —
-and the load-time check verifies the expansion against the
-declaration, so a decl and its bodies cannot drift apart. The engine
-polls the probe row itself while the future is watched, takes the
-answer through the take row, and settles the future — the awaiting
-task wakes like any other. IO written with plain `async`/`await` Rust
-maps onto this naturally: the work leaves the VM, and completion is one
-wake back into the loop.
+`oneshot::<T>()` is a single-value channel whose receiver is a Rust
+future; `Sender::send` is callable from any thread and wakes through the
+receiver's registered waker — the engine's wake cell — so a parked
+driving loop wakes to it. An `Err(Trap)` from the handler future becomes
+the trap **at the await**. Cancelling the rut future drops the handler
+future and runs its `Drop`s; a worker learns of the drop because
+`Sender::send` answers `Err` with the value back. `Hosted<T>` carries a
+payload born off the VM thread and boxes it there, at the ready poll.
+The macro registers **one** row answering `Future<T>` — no family — and
+the load-time check compares its `Future<T>` shape against the
+declaration, so a decl and its body cannot drift apart. IO written with
+plain `async`/`await` Rust maps onto this naturally: the work leaves the
+VM, and completion is one wake back into the loop.
 
 ## Structured concurrency, honestly
 

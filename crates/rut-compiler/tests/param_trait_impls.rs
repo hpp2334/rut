@@ -299,9 +299,17 @@ fn declaration_names_the_async_mismatch() {
     );
     assert!(
         ds.iter()
-            .any(|d| d.contains("member `m`'s asyncness differs")),
+            .any(|d| d.contains("member `m`'s signature differs")),
         "{ds:?}"
     );
+}
+
+#[test]
+fn an_async_interface_member_accepts_either_spelling() {
+    let ds = diags_of(
+        "import { Future } from \"builtin\";\ninterface I { async function m(self) -> i32; }\nstruct S implement I { public async function m(self) -> i32 { return 1; } }\nstruct T implement I { public function m(self) -> Future<i32> { return async { return 1; }; } }\ninterface J { async function same(self) -> Self; }\nstruct U implement J { public async function same(self) -> Self { return self; } }\noffer function main() -> i32 { return 0; }\n",
+    );
+    assert!(ds.is_empty(), "{ds:?}");
 }
 
 #[test]

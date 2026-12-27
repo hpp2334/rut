@@ -2,9 +2,9 @@
 //! death; this file names no `Program`, no `Vm`): one heap cell
 //! (`CellData::Future`) in one of three states — cold (a body thunk and
 //! its captured arguments, or an unstarted race), running (its own task,
-//! or a source: a timer, a host row family, a manual resolver, a race),
-//! settled (`Done` — the answer lives in the cell; `Failed` — a trap
-//! waiting to re-raise; `Cancelled`).
+//! or a source: a timer, a host future's box, a manual resolver, a
+//! race), settled (`Done` — the answer lives in the cell; `Failed` — a
+//! trap waiting to re-raise; `Cancelled`).
 
 use super::slot::Slot;
 use super::trap::Trap;
@@ -52,21 +52,15 @@ pub enum Settled {
 }
 
 /// The engine knows five sources: a rut body (no source at all), a
-/// timer, a host row family, a manual resolver, and a race.
+/// timer, a host future, a manual resolver, and a race.
 #[derive(Clone)]
 pub enum Source {
     /// the clock lane: the future settles `Done(nil)` when the virtual
     /// clock passes `deadline`. The timer map holds one reference.
     Timer { deadline: u64 },
-    /// a host async fn's row family: `cell` is the state box the
-    /// `__start` row answered (the future owns its reference); the
-    /// three func ids are the `__yield` / `__take` / `__cancel` rows.
-    Host {
-        cell: Slot,
-        poll: u32,
-        take: u32,
-        cancel: u32,
-    },
+    /// a host future's box: `cell` is the store slot holding the boxed
+    /// Rust future (the future owns its reference; death drops the box).
+    Host { cell: Slot },
     /// the manual resolver: `CompleterResolve` settles it.
     Manual,
     /// first-ready over a cohort: the winner's index is the answer; the

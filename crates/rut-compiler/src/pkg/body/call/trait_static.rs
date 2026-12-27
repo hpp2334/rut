@@ -110,6 +110,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                             )
                         })
                         .unwrap_or(TY_NIL);
+                    let ret_ty = this.future_ret(md.is_async(), ret_ty);
                     (ptys, ret_ty)
                 });
                 if args.len() != ptys.len() {
@@ -133,9 +134,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                         );
                     }
                 }
-                self.record_local_method_target(
-                    data.id, node, concrete, &env, &ptys, ret_ty, false,
-                );
+                self.record_local_method_target(data.id, node, concrete, &env, &ptys, ret_ty);
                 let _ = expected;
                 Ok(ret_ty)
             }
@@ -173,10 +172,8 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                         &self.pkg_scope.foreign_inherents()[ih].methods[midx],
                     );
                     self.record_foreign_method_target(
-                        ih, midx, concrete, &subst, &ptys, ret_ty, takes_self, false, None,
+                        ih, midx, concrete, &subst, &ptys, ret_ty, takes_self, None,
                     );
-                } else {
-                    self.recorder.note_async(false);
                 }
                 let _fid = self.foreign_static_fid(data.clone(), name, subst, owner)?;
                 if args.len() != ptys.len() {
@@ -481,7 +478,6 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                     }
                 }
                 let slot = self.types.iface_slot(iface_id, midx as u32).unwrap_or(0);
-                let is_async = tdesc.methods[midx].is_async;
                 let iface_key = self
                     .types
                     .iface_key(iface_id)
@@ -500,7 +496,6 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                         args,
                         expected,
                         sp,
-                        is_async,
                     )
                     .map(Some);
             }
@@ -566,11 +561,6 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         if !is_template_row {
             let _fid = self.mirror_carried(concrete, iface_id, name);
         }
-        let member_is_async = self
-            .types
-            .ifaces()
-            .get(iface_id as usize)
-            .is_some_and(|d| d.methods.iter().any(|m| m.name.id == name && m.is_async));
         if is_template_row {
             let bound = self
                 .types
@@ -599,21 +589,8 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                     .map(|e| e.id)
             };
             self.record_foreign_method_target(
-                ih,
-                midx,
-                concrete,
-                &subst,
-                &ptys,
-                ret_ty,
-                takes_self,
-                member_is_async,
-                native,
+                ih, midx, concrete, &subst, &ptys, ret_ty, takes_self, native,
             );
-        } else {
-            self.recorder.note_async(member_is_async);
-        }
-        if member_is_async {
-            return Ok(crate::pkg::body::asyncfn::call::make_future(self, ret_ty));
         }
         let _ = expected;
         Ok(ret_ty)

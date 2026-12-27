@@ -415,32 +415,12 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                 ));
                 return Err(());
             }
-            if fd.is_async() {
-                self.build.err(
-                    sp,
-                    format!(
-                        "`{}` is async — call it; async functions have no value in this build",
-                        self.pkg_scope.fn_text(self.build, name)
-                    ),
-                );
-                return Err(());
-            }
             let ef = self.local_host_as_foreign(name, fnode, sp)?;
             let key = crate::keyed::BodyKey::Node {
                 node: self.pkg_scope.node_key(fnode.file, fnode.value.any()),
                 type_args: Vec::new(),
             };
             return self.make_fn_value(key, ef.params, ef.ret, sp);
-        }
-        if fd.is_async() {
-            self.build.err(
-                sp,
-                format!(
-                    "`{}` is async — call it; async functions have no value in this build",
-                    self.pkg_scope.fn_text(self.build, name)
-                ),
-            );
-            return Err(());
         }
         if !fd.generics.is_empty() {
             self.build.err(sp, format!(
@@ -461,6 +441,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                 .map(|&t| this.resolve_type_now(t))
                 .collect();
             let ret_ty = fd.ret.map(|r| this.resolve_type_now(r)).unwrap_or(TY_NIL);
+            let ret_ty = this.future_ret(fd.is_async(), ret_ty);
             (ptys, ret_ty)
         });
         let key = crate::keyed::BodyKey::Node {
@@ -487,23 +468,13 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
     }
 
     /// An imported function's VALUE (the row rides in — the chain's answer,
-    /// not a re-ask): async and generic rows have no value; the plain
-    /// row binds the exporter's scope-qualified fn.
+    /// not a re-ask): the plain row binds the exporter's scope-qualified
+    /// fn, its ret already the composed signature.
     pub(crate) fn foreign_fn_value(
         &mut self,
         ef: &crate::pkg::scope::ForeignFn,
         sp: ModuleFileSpan,
     ) -> TcResult<TypeId> {
-        if ef.is_async {
-            self.build.err(
-                sp,
-                format!(
-                    "`{}` is async — call it; async functions have no value in this build",
-                    self.pkg_scope.fn_text(self.build, ef.name.id)
-                ),
-            );
-            return Err(());
-        }
         // a generic row's wire leads with one linked type id per
         // declared type parameter — a VALUE cannot supply those
         // (a call through a value prepends nothing; the thunk's

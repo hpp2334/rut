@@ -2579,10 +2579,9 @@ fn async_import_errors_at_import_line() {
 
 // =====================================================================
 // `export async function` crosses packages: the export row IS the
-// body — it roots like every `pub fn`, the row carries the REAL
-// `is_async` with the ANSWER ret — and the importing call site lowers
-// as an ordinary cross-package `Op::MakeFuture` over the linked body,
-// typed as `Future<T>`.
+// body — it roots like every `pub fn`, its ret is `Future<T>` — and
+// the importing call site is an ordinary cross-package `Op::Call`; the
+// exported body mints the future.
 // =====================================================================
 
 #[test]
@@ -2591,8 +2590,8 @@ fn export_async_crosses_packages() {
     // importer's own `use` binds the async row (no ambient/anchor
     // fallback), the pub async export roots eagerly owner-side, and
     // the importing call site compiles inside the importer's own
-    // ordinary body (`await fetch(..)` — the crossed call answers the
-    // future the call site mints over the exported body)
+    // ordinary body (`await fetch(..)` — the crossed call is an
+    // ordinary call; the exported body mints the future)
     let pkgs = vec![
         modpkg(
             "kit",

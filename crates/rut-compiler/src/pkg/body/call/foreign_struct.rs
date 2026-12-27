@@ -289,7 +289,6 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             &name,
             &full_subst,
             takes_self,
-            m.is_async,
             sp,
         )? {
             return Ok(r);
@@ -306,16 +305,8 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             &ptys,
             ret_ty,
             takes_self,
-            m.is_async,
             None,
         );
-        // the parked-stack law's call shape: an async member mints a
-        // cold future over its body (the row's `is_async` rides the
-        // export row) — the pooled span IS the callee's parameter list,
-        // receiver first
-        if m.is_async {
-            return Ok(crate::pkg::body::asyncfn::call::make_future(self, ret_ty));
-        }
         Ok(ret_ty)
     }
 
@@ -494,7 +485,6 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                 &proj.ptys,
                 proj.ret,
                 takes_self,
-                false,
                 native,
             );
             match self.lower_intrinsic_method(owner, mname, recv, &[], cptys, proj.ret, sp) {
@@ -521,7 +511,6 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             &proj.ptys,
             proj.ret,
             takes_self,
-            false,
             None,
         );
         // the pool span is the callee's whole parameter list: a
@@ -539,7 +528,6 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         ptys: &[TypeId],
         ret: TypeId,
         takes_self: bool,
-        is_async: bool,
         native: Option<NativeId>,
     ) -> Option<MemberKey> {
         let row = self.pkg_scope.foreign_inherents().get(ih)?;
@@ -552,7 +540,6 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             takes_self,
             params: ptys.iter().map(|t| self.types.key_of(*t)).collect(),
             ret: self.types.key_of(ret),
-            is_async,
             marker: if m.marker == rut_ir::program::MARKER_DISPOSAL {
                 Some(rut_ir::Name::new(sym::DISPOSAL_MARKER, "disposal"))
             } else {
@@ -588,15 +575,13 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         ptys: &[TypeId],
         ret: TypeId,
         takes_self: bool,
-        is_async: bool,
         native: Option<NativeId>,
     ) {
-        if let Some(mk) = self.foreign_member_key(
-            ih, midx, receiver, subst, ptys, ret, takes_self, is_async, native,
-        ) {
+        if let Some(mk) =
+            self.foreign_member_key(ih, midx, receiver, subst, ptys, ret, takes_self, native)
+        {
             self.recorder.note_target(CallTarget::Method(mk));
         }
-        self.recorder.note_async(is_async);
     }
 
     #[allow(clippy::too_many_arguments)] // the resolved call facts — plumbing
@@ -613,7 +598,6 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         name: &rut_ir::Name,
         full_subst: &[(rut_ir::Name, TypeId)],
         takes_self: bool,
-        is_async: bool,
         sp: ModuleFileSpan,
     ) -> TcResult<Option<TypeId>> {
         if !self.pkg_scope.foreign_inherents()[ih].is_intrinsic {
@@ -624,7 +608,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             .lookup(Some(owner), name.id)
             .map(|e| e.id);
         self.record_foreign_method_target(
-            ih, midx, rt, full_subst, ptys, ret_ty, takes_self, is_async, native,
+            ih, midx, rt, full_subst, ptys, ret_ty, takes_self, native,
         );
         match self.lower_intrinsic_method(owner, name.id, Some(rreg), aregs, &ptys[1..], ret_ty, sp)
         {

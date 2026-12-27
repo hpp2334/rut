@@ -152,20 +152,7 @@ pub(crate) enum BodyKey {
         node: NodeKey,
         type_args: Vec<TypeKey>,
     },
-    HostFamily {
-        of: NodeKey,
-        family: HostAsyncPart,
-    },
     EngineNative(NativeId),
-}
-
-/// One part of a host async row's four-thunk family.
-#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
-pub(crate) enum HostAsyncPart {
-    Start,
-    Yield,
-    Take,
-    Cancel,
 }
 
 /// A builtin member operation's key: the well-known symbol — a
@@ -199,7 +186,6 @@ pub(crate) enum CallTarget {
     Host {
         decl: NodeKey,
         type_args: Vec<TypeKey>,
-        is_async: bool,
     },
     Open {
         bound: Option<BoundTarget>,
@@ -231,7 +217,6 @@ pub(crate) struct MemberSig {
     pub(crate) takes_self: bool,
     pub(crate) params: Vec<TypeKey>,
     pub(crate) ret: TypeKey,
-    pub(crate) is_async: bool,
     pub(crate) marker: Option<rut_ir::Name>,
     pub(crate) requires: Vec<BoundRow>,
     pub(crate) vis: rut_ir::types::FieldVis,
@@ -306,7 +291,7 @@ impl BodyKey {
             BodyKey::Node { type_args, .. } => {
                 type_args.iter().any(TypeKey::mentions_generic_param)
             }
-            BodyKey::HostFamily { .. } | BodyKey::EngineNative(_) => false,
+            BodyKey::EngineNative(_) => false,
         }
     }
 }
@@ -418,10 +403,6 @@ impl BodyKey {
                 node: node.clone(),
                 type_args: type_args.iter().map(|t| t.in_names(names)).collect(),
             },
-            BodyKey::HostFamily { of, family } => BodyKey::HostFamily {
-                of: of.clone(),
-                family: *family,
-            },
             BodyKey::EngineNative(id) => BodyKey::EngineNative(*id),
         }
     }
@@ -456,7 +437,6 @@ impl MemberSig {
             takes_self: self.takes_self,
             params: self.params.iter().map(|t| t.in_names(names)).collect(),
             ret: self.ret.in_names(names),
-            is_async: self.is_async,
             marker: self.marker.as_ref().map(|n| n.in_names(names)),
             requires: self.requires.iter().map(|r| r.in_names(names)).collect(),
             vis: self.vis,
@@ -501,14 +481,9 @@ impl CallTarget {
                 method_name: method_name.in_names(names),
             },
             CallTarget::Intrinsic(id) => CallTarget::Intrinsic(*id),
-            CallTarget::Host {
-                decl,
-                type_args,
-                is_async,
-            } => CallTarget::Host {
+            CallTarget::Host { decl, type_args } => CallTarget::Host {
                 decl: decl.clone(),
                 type_args: type_args.iter().map(|t| t.in_names(names)).collect(),
-                is_async: *is_async,
             },
             CallTarget::Open {
                 bound,

@@ -244,13 +244,13 @@ at the package line, and a plain `import` re-exports nothing
 
 **`export async function` crosses packages.** An exported async
 function exports like any exported function: the export row IS the
-body — its function id and its declared **answer** type, the async
-flag beside them. The consumer's `import` binds the name, a call
-answers `Future<answer>` (the call site emits `Op::MakeFuture` over
-the linked body), and `await` drives it like any future. Generic async
-functions cross too — the owner's template is typechecked once, and a
-consumer's specialization is lowered from that template where the call
-site asks for it ([Templates and specialization](compiler.md#templates-and-specialization)).
+body — its function id and its declared `Future<T>` type. The
+consumer's `import` binds the name, a call is an ordinary
+cross-package `Op::Call` whose answer is `Future<T>` (the exported
+body mints the future), and `await` drives it like any future. Generic
+async functions cross too — the owner's template is typechecked once,
+and a consumer's specialization is lowered from that template where the
+call site asks for it ([Templates and specialization](compiler.md#templates-and-specialization)).
 
 ## Own-package edges
 

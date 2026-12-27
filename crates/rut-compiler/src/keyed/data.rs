@@ -101,7 +101,6 @@ pub(crate) enum DeclSpec {
         generics: Vec<Name>,
         params: Vec<TypeKey>,
         ret: TypeKey,
-        is_async: bool,
         requires: Vec<BoundRow>,
         native: Option<NativeId>,
     },
@@ -109,7 +108,6 @@ pub(crate) enum DeclSpec {
         generics: Vec<Name>,
         params: Vec<TypeKey>,
         ret: TypeKey,
-        is_async: bool,
         linkage: Linkage,
         requires: Vec<BoundRow>,
         offer: bool,
@@ -163,7 +161,6 @@ pub(crate) struct IfaceDescKeys {
 pub(crate) struct IfaceMethodKeys {
     pub(crate) name: Name,
     pub(crate) takes_self: bool,
-    pub(crate) is_async: bool,
     pub(crate) params: Vec<TypeKey>,
     pub(crate) ret: TypeKey,
 }
@@ -297,21 +294,6 @@ impl PkgCompiledData {
                     _ => None,
                 }
             }
-            BodyKey::HostFamily { of, family } => {
-                let d = self.decl(of)?;
-                let suffix = match family {
-                    super::key::HostAsyncPart::Start => "__start",
-                    super::key::HostAsyncPart::Yield => "__yield",
-                    super::key::HostAsyncPart::Take => "__take",
-                    super::key::HostAsyncPart::Cancel => "__cancel",
-                };
-                Some(crate::keyed::label::registration_string(
-                    &self.spec,
-                    self.module_path(of.module),
-                    &d.name.text,
-                    Some(suffix),
-                ))
-            }
             BodyKey::EngineNative(id) => {
                 let e = crate::keyed::NativeTable::get().entry(*id)?;
                 Some(format!("builtin::{}", e.host).into())
@@ -392,7 +374,6 @@ impl PkgCompiledData {
                             .map(|m| IfaceMethodKeys {
                                 name: m.name.in_names(names),
                                 takes_self: m.takes_self,
-                                is_async: m.is_async,
                                 params: m.params.iter().map(|t| t.in_names(names)).collect(),
                                 ret: m.ret.in_names(names),
                             })
@@ -520,7 +501,6 @@ fn decl_spec_in_names(kind: &DeclSpec, names: &mut Interner) -> DeclSpec {
             generics,
             params,
             ret,
-            is_async,
             requires,
             native,
         } => DeclSpec::Method {
@@ -531,7 +511,6 @@ fn decl_spec_in_names(kind: &DeclSpec, names: &mut Interner) -> DeclSpec {
             generics: generics.iter().map(|n| n.in_names(names)).collect(),
             params: params.iter().map(|t| t.in_names(names)).collect(),
             ret: ret.in_names(names),
-            is_async: *is_async,
             requires: requires.iter().map(|r| r.in_names(names)).collect(),
             native: *native,
         },
@@ -539,7 +518,6 @@ fn decl_spec_in_names(kind: &DeclSpec, names: &mut Interner) -> DeclSpec {
             generics,
             params,
             ret,
-            is_async,
             linkage,
             requires,
             offer,
@@ -547,7 +525,6 @@ fn decl_spec_in_names(kind: &DeclSpec, names: &mut Interner) -> DeclSpec {
             generics: generics.iter().map(|n| n.in_names(names)).collect(),
             params: params.iter().map(|t| t.in_names(names)).collect(),
             ret: ret.in_names(names),
-            is_async: *is_async,
             linkage: *linkage,
             requires: requires.iter().map(|r| r.in_names(names)).collect(),
             offer: *offer,

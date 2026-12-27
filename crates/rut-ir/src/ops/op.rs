@@ -485,30 +485,12 @@ pub enum Op {
         argv_off: u32,
         argc: u16,
     },
-    /// the interface twin of `MakeFuture` — `func` is read from
-    /// `vtables[recv_ty][slot]` by `CallI`'s receiver law.
-    MakeFutureI {
-        dst: Reg,
-        slot: u32,
-        argv_off: u32,
-        argc: u16,
-    },
     /// the await: park the running task's call stack on the future;
     /// `dst` takes the answer.
     Await {
         fut: Reg,
         dst: Reg,
     },
-    /// mint a RUNNING future over a host async fn's state cell (the
-    /// `opaque` a `<name>__start` row answered) and its three rows.
-    HostFuture {
-        dst: Reg,
-        cell: Reg,
-        poll: u32,
-        take: u32,
-        cancel: u32,
-    },
-
     /// panic(msg) — the engine abort
     Panic {
         msg: Reg,
@@ -564,8 +546,7 @@ impl Op {
             | Op::MakeRecord { argv_off, argc, .. }
             | Op::ArrLit { argv_off, argc, .. }
             | Op::MakeClosure { argv_off, argc, .. }
-            | Op::MakeFuture { argv_off, argc, .. }
-            | Op::MakeFutureI { argv_off, argc, .. } => (*argv_off, *argc),
+            | Op::MakeFuture { argv_off, argc, .. } => (*argv_off, *argc),
             _ => return None,
         })
     }
@@ -580,8 +561,7 @@ impl Op {
             | Op::MakeRecord { argv_off, argc, .. }
             | Op::ArrLit { argv_off, argc, .. }
             | Op::MakeClosure { argv_off, argc, .. }
-            | Op::MakeFuture { argv_off, argc, .. }
-            | Op::MakeFutureI { argv_off, argc, .. } => (argv_off, argc),
+            | Op::MakeFuture { argv_off, argc, .. } => (argv_off, argc),
             _ => return None,
         })
     }

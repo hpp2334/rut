@@ -363,56 +363,6 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                     .err(sp, format!("`{}` has no intrinsic lowering", ef.name.text));
                 return Some(Err(()));
             }
-            // the async splits (the free-call lane's): a host future's
-            // mint over the `__start` cell; a crossed rut-owned export
-            // is an ordinary `make_future` over the linked body
-            if ef.is_async {
-                if ef.host.is_some() {
-                    return Some(crate::pkg::body::asyncfn::host::compile_host_async_call(
-                        self, name, &ef, args, expected, sp,
-                    ));
-                }
-                if args.len() != ef.params.len() {
-                    self.build.err(
-                        sp,
-                        format!(
-                            "call arity: {} args for {} params",
-                            args.len(),
-                            ef.params.len()
-                        ),
-                    );
-                    return Some(Err(()));
-                }
-                for (i, a) in args.iter().enumerate() {
-                    let t = match self.compile_expr(*a, Some(ef.params[i])) {
-                        Ok(t) => t,
-                        Err(()) => return Some(Err(())),
-                    };
-                    if !self.widens(t, ef.params[i]) {
-                        self.build.err(
-                            self.at_any(a.any()),
-                            format!(
-                                "argument {} is `{}`, `{}` expected",
-                                i + 1,
-                                self.ty_name(t),
-                                self.ty_name(ef.params[i])
-                            ),
-                        );
-                    }
-                }
-                let decl = match self.foreign_decl(ef.decl.clone(), &ef.name.text, sp) {
-                    Ok(d) => d,
-                    Err(()) => return Some(Err(())),
-                };
-                self.recorder.note_target(crate::keyed::CallTarget::Free {
-                    decl,
-                    type_args: Vec::new(),
-                });
-                self.recorder.note_async(true);
-                return Some(Ok(crate::pkg::body::asyncfn::call::make_future(
-                    self, ef.ret,
-                )));
-            }
             if !generics.is_empty() {
                 self.build.err(
                     sp,
@@ -459,7 +409,6 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                 self.recorder.note_target(crate::keyed::CallTarget::Host {
                     decl,
                     type_args: Vec::new(),
-                    is_async: false,
                 });
             } else {
                 self.recorder.note_target(crate::keyed::CallTarget::Free {
@@ -467,7 +416,6 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                     type_args: Vec::new(),
                 });
             }
-            self.recorder.note_async(false);
             return Some(Ok(ef.ret));
         }
         if let Some(gf) = m.generic_fns.get(&name).cloned() {

@@ -1,9 +1,9 @@
 # The host futures bridge
 
-Native Rust code can back a rut async function. The contract is one closure
-per operation: spawn the work, hand out a **`Completer<T>`**, and settle
-it from anywhere. The engine owns the future; the embedder never
-touches a cell.
+Native Rust code can back a rut async function. The contract is one
+`async` handler per operation: the handler answers a Rust future, and the
+engine is its executor. The engine owns the future; the embedder never
+touches a rut cell.
 
 ## Declaring a host async function
 
@@ -20,92 +20,88 @@ Rules:
   parameter and answer types come from the crossing set
   ([the host boundary](../core-concepts/host-boundary.md)).
 - Arity 0–8.
-- Calling one **runs nothing inside rut**: the call site compiles to
-  `Op::Call` of the row's `__start` thunk plus `Op::HostFuture` — a
-  future born **running** over the host state cell the `__start`
-  answer boxed. It is driven by `await` or `launch_future` exactly
-  like any other future; the engine polls its `__yield` row while the
-  future is watched (awaited, launched, or raced).
-- The declared name itself is **never dispatched** — calling through it
-  traps with a teaching message: the future is minted at the call
-  site; `await` (or `launch_future`) drives it.
+- `async` is sugar over `Future<T>`: the row is **one** host row whose
+  return shape is `Future<bytes>`. Calling it compiles to an ordinary
+  `Op::Call` of the row's thunk, whose answer is the rut `Future<T>`.
+  The future is driven by `await` or `launch_future` exactly like any
+  other future; the engine polls its handler future while it is watched
+  (awaited, launched, or raced).
 
-## `Completer<T>`
+## The handler is a future
 
-The completion cell — the one helper a host async function's body needs:
-
-| Member | Thread | Meaning |
-|---|---|---|
-| `Completer::with_wake(wakes) -> Completer<T>` | the row sugars (`__start`, VM thread) | a fresh cell: atomic state + a mutex slot + the machine's wake cell, one `Arc` — the body never mints, the sugar hands it in |
-| `.clone()` | any | another handle on the **same** cell — never a copy of the state |
-| `.complete(v: T)` | any thread | settle with the answer |
-| `.fail(msg: String)` | any thread | settle with a failure — `msg` **becomes the trap at the await** |
-| `.poll() -> i32` | any | the driving loop's probe: `PENDING` (0) / `READY` (1) / `FAILED` (2) |
-| `.take_result() -> Result<T, Trap>` | VM thread | drain the answer — one take; a second take traps; taking while pending traps |
-
-`T: Answer` — the encode half of the typed boundary, sealed like `Ret`
-(the read half): the answer types are rut-vm's own vocabulary. An
-answer born off the VM thread is `Hosted<T>` — the payload the worker
-completes with, boxed ON the VM thread at the take. The completer
-itself crosses boxed under `opaque` — the `__start` row answers the
-box, and that box is the state cell the future's host source holds
-([opaque — erasure and downcast](opaque.md)). The handle the caller
-sees is `Future<T>`, the engine's own type; the cell it drives is
-engine representation.
-
-**Thread law**: the VM stays single-threaded. Worker threads touch only
-the completer's atomics + mutex; every rut cell is minted on the VM
-thread when the answer is marshaled.
-
-**Late answers are disclosed best-effort**: after a cancellation the
-thread runs to its blocking completion and the result is simply never
-taken.
-
-## Registering — `pkg_async_fn!`
-
-One closure (plus an optional abort hook) expands into the five rows
-the engine drives. On the installer lane the row names are bare and the
-pkg's scope prefixes at the install; the raw `register_async!` twin
-(full `scope::name` strings on the bare registry) is the escape hatch —
-same emitter, same family:
+The embedder binds the row with one Rust closure returning a future:
 
 ```rust
-use rut_vm::{ HostPkg, Completer, Vm };
+use rut_vm::{ HostPkg, Trap };
 
 let mut pkg = HostPkg::new("mypkg");
 rut_vm::pkg_async_fn!(pkg, "fetch", (String,) -> Vec<u8>,
-    |c: Completer<Vec<u8>>, url: String| {
-        let w = c.clone();
+    |url: String| async move {
+        let (tx, rx) = rut_vm::oneshot::<Vec<u8>>();
         std::thread::spawn(move || {
-            match std::fs::read(url) {
-                Ok(data) => w.complete(data),
-                Err(e) => w.fail(e.to_string()),
-            }
+            let data = std::fs::read(&url).unwrap_or_default();
+            let _ = tx.send(data);
         });
-        // return; the future parks on the handed cell
+        rx.await.map_err(|_| Trap::new(rut_vm::TrapKind::Invalid, "worker dropped"))
     });
 // the built pkg rides the run chain: .pkg(pkg.build())
 ```
 
+The handler takes the row's owned crossing parameters (no `&mut Vm` — a
+future cannot re-enter the machine) and answers
+`Future<Output = Result<T, Trap>>`; `T: Answer` — the encode half of the
+typed boundary, sealed like `Ret` (the read half). `?` works inside the
+future, and an `Err` traps at the `await`. A borrowed `&str` parameter
+cannot ride into a `'static` future: spell owned `String`/`Vec<u8>`.
+
+**Thread law**: the VM stays single-threaded. A worker touches only its
+own shared state and the receiver's registered waker — every rut cell is
+minted on the VM thread when the future is polled to `Ready`. An answer
+born off the VM thread is `Hosted<T>`, boxed ON the VM thread at the
+poll ([opaque — erasure and downcast](opaque.md)).
+
+**Cancellation is a drop**: no abort closure exists. The rut future's
+death releases its box, which drops the Rust future and runs its `Drop`s.
+A worker learns of the cancellation the Rust way — `Sender::send`
+answers `Err` with the value back.
+
+## `oneshot`
+
+The one primitive an async handler needs to bridge a worker or another
+runtime to the engine:
+
+| Member | Thread | Meaning |
+|---|---|---|
+| `rut_vm::oneshot::<T>() -> (Sender<T>, Receiver<T>)` | any | a single-value channel; the receiver is a Rust `Future<Output = Result<T, Canceled>>` |
+| `Sender::send(v: T) -> Result<(), T>` | any thread | deliver the answer and wake the receiver's registered waker; a dropped receiver answers `Err(v)` |
+| dropping the sender | any | answers `Err(Canceled)` and wakes the receiver |
+| `Receiver` | VM thread | the future the handler awaits; registering its waker is the engine's `HostWakes` cell |
+
+## Registering — `pkg_async_fn!`
+
+`pkg_async_fn!` (and its raw twin `register_async!` on the bare
+registry) registers **one** row:
+
+```rust
+rut_vm::pkg_async_fn!(pkg, "net::fetch", (String,) -> Vec<u8>, handler);
+// registers the one row `net::fetch`; the pkg scope prefixes at the install
+```
+
 | Emitted row | Signature | Role |
 |---|---|---|
-| `mypkg::fetch` | `(args) -> T` | the decl row — a teaching trap, never dispatched |
-| `mypkg::fetch__start` | `(args) -> opaque` | calls the closure, boxes the `Completer` — the state cell the future's host source holds |
-| `mypkg::fetch__yield` | `(state) -> i32` | the probe the **engine polls** while the future is watched: 0 pending / 1 ready / 2 failed |
-| `mypkg::fetch__take` | `(state) -> T` | marshals the answer onto the heap **on the VM thread** — the engine calls it to settle the future; a `Hosted<T>` answer is boxed here, at the take; a failure becomes the future's trap |
-| `mypkg::fetch__cancel` | `(state)` | the abort hook the engine calls when the future is cancelled; otherwise the disclosed no-op |
+| `mypkg::fetch` | `(args) -> Future<T>` | the row's bodyless thunk; its adapter runs the handler, wraps the future in the engine's `HostFuture`, and mints the rut `Future<T>` eagerly |
 
-The abort-closure form receives a `Completer<T>` clone (safe to move
-anywhere); without it, cancellation is the documented best-effort law —
-the thread finishes, the late result is discarded.
+The binding's derived signature is `HostSig::new(&[args...],
+Shape::future(T::SHAPE))` — the same `Future<T>` shape the declaration
+carries, so the boot join compares the two structurally.
 
-Rut side, the closure's own surface is invisible — callers see a
-normal async function:
+Rut side, the handler's Rust surface is invisible — callers see a normal
+async function:
 
 ```rut
 import { encode_utf8, launch_future, sleep } from "builtin";
 
-// `fetch` is the host's async function (the mypkg::fetch row family above);
+// `fetch` is the host's async function (the mypkg::fetch row above);
 // a stand-in body keeps the block runnable end to end:
 async function fetch(path: str) -> bytes {
     await sleep(5);
@@ -122,11 +118,27 @@ offer function main() {
 }
 ```
 
+## Eager start and the executor
+
+The adapter polls the boxed future **once at the mint**:
+
+- `Ready(Ok(answer))` mints the rut future already settled (`Done`); the
+  answer is marshaled onto the heap on the VM thread right there;
+- `Ready(Err(trap))` mints it `Failed(trap)` — the trap re-raises at the
+  `await`;
+- `Pending` mints it `Running` over the boxed future's store cell.
+
+While the rut future is watched, `run_ready()` polls the box once per
+spin with the machine's waker (`Waker::from(vm.host_wakes())`): a
+`Ready` settles the rut future and wakes its waiters; `Pending` stays in
+the poll set. The waker bumps the machine's wake cell, so a future woken
+from another thread wakes the parked driving loop.
+
 ## The embedder's loop
 
 One door drives everything — the engine's protocol at the `Block`
-policy parks on the machine's wake cell until the completers answer,
-so idle and trap are the only exits
+policy parks on the machine's wake cell until a handler future makes
+progress, so idle and trap are the only exits
 ([the embedder's driving contract](embedding.md#the-embedders-driving-contract)):
 
 ```rust
@@ -135,16 +147,15 @@ vm.run_until_idle(rut_vm::interp::Wait::Block)?;
 ```
 
 Inside each turn, `run_ready()` drains the ready task queue, polls the
-watched host futures (each poll runs the `__yield` probe; a ready one
-settles through `__take` and its awaiting task is queued), then drains
-again — one pass settles a completed host future end to end.
-`vm.pending_tasks()` counts ready tasks, armed timers, and the watched
-host set, so a worker that never completes keeps the machine
-busy forever — the flip side of best-effort cancellation, and the law
-under `Block`: no wall-clock budget, no hang guard. An event-loop host
-that cannot park hand-drives instead: one `run_ready()` pass per tick,
-or the `Wait::NonBlock` policy, which answers `Idle::WouldBlock` the
-moment only host-parked work remains.
+watched host futures once each (a ready one settles and queues its
+awaiting task), then drains again — one pass settles a completed host
+future end to end. `vm.pending_tasks()` counts ready tasks, armed
+timers, and the watched host set, so a worker that never completes keeps
+the machine busy forever — the flip side of drop-cancellation, and the
+law under `Block`: no wall-clock budget, no hang guard. An event-loop
+host that cannot park hand-drives instead: one `run_ready()` pass per
+tick, or the `Wait::NonBlock` policy, which answers
+`Idle::WouldBlock` the moment only host-parked work remains.
 
 The virtual clock works here too: drive with finite fuel and
 `vm.set_now` for deterministic tests
@@ -152,12 +163,12 @@ The virtual clock works here too: drive with finite fuel and
 
 ## In-tree users
 
-The standard HTTP lane is a `register_async!` client: `http_send`
-(living in the package's `net/` mod), `http_body`, and
-`http_stream_next` (in `stream/`) are `export host async function` rows whose
-bodies park `Completer`s answered from reqwest worker threads (or the
-fixture lane's virtual clock); the registrations spell the paths
-(`"net::http_send__start"` et al). Mount it with `pkgs/http/rut`; the full
+The standard HTTP lane registers one `async` handler per row:
+`http_send` (living in the package's `net/` mod), `http_body`, and
+`http_stream_next` (in `stream/`) are `export host async function` rows
+whose handlers await reqwest worker threads' signals (or the fixture
+lane's virtual clock); the registrations spell the paths
+(`"net::http_send"` et al). Mount it with `pkgs/http/rut`; the full
 walk-through is
 [the GitHub viewer example](../examples/06-github-viewer-cli.md).
 

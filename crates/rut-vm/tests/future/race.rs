@@ -4,10 +4,8 @@
 
 use super::{log_hosts, log_row, Prog};
 use rut_ir::ops::{Nat, Op, NOREG};
-use rut_ir::types::{TY_I32, TY_I64, TY_NIL, TY_OPAQUE, TY_U32};
+use rut_ir::types::{TY_I64, TY_NIL, TY_U32};
 use rut_vm::interp::Wait;
-use std::cell::Cell;
-use std::rc::Rc;
 use std::sync::mpsc;
 
 /// `race2` over a settled completer and a timer: the winner's index is
@@ -205,26 +203,23 @@ fn a_race_settles_with_the_first_done_index_and_cancels_the_rest() {
 fn a_race_over_a_failed_child_fails_and_over_all_cancelled_children_cancels() {
     // ---- the failed child ----
     let mut p = Prog::new();
-    // the host row family: __start mints the wake-wired completer
-    // (channeled to the test), __yield/__take/__cancel drive it
-    let (tx, rx) = mpsc::channel::<rut_vm::Completer<i64>>();
+    // the one host row: the handler's Rust future waits on a oneshot
+    // whose sender is channeled to the test
+    let (tx, rx) = mpsc::channel::<rut_vm::Sender<i64>>();
     let mut hosts = rut_vm::interp::HostRegistry::new();
-    let aborts = Rc::new(Cell::new(0usize));
-    let a = aborts.clone();
-    rut_vm::register_async!(
-        hosts, "hf", () -> i64,
-        move |c: rut_vm::Completer<i64>| {
-            let _ = tx.send(c);
-        },
-        move |_c: rut_vm::Completer<i64>| { a.set(a.get() + 1); }
-    );
-    let hf_start = p.host_row("hf__start", vec![], TY_OPAQUE);
-    let hf_yield = p.host_row("hf__yield", vec![TY_OPAQUE], TY_I32);
-    let hf_take = p.host_row("hf__take", vec![TY_OPAQUE], TY_I64);
-    let hf_cancel = p.host_row("hf__cancel", vec![TY_OPAQUE], TY_NIL);
+    rut_vm::register_async!(hosts, "hf", () -> i64, move || {
+        let (stx, srx) = rut_vm::oneshot::<i64>();
+        let _ = tx.send(stx);
+        async move {
+            srx.await.map_err(|_| {
+                rut_vm::Trap::new(rut_vm::TrapKind::Invalid, "boom".to_string())
+            })
+        }
+    });
     let fi64 = p.fut_ty(TY_I64);
     let fnil = p.fut_ty(TY_NIL);
     let fu32 = p.fut_ty(TY_U32);
+    let hf = p.host_row("hf", vec![], fi64);
     // the job: mint the (failing) host future, pass it to a joiner (the
     // direct await parks it into the poll set), race it against a timer
     let joiner = p.body(
@@ -241,21 +236,14 @@ fn a_race_over_a_failed_child_fails_and_over_all_cancelled_children_cancels() {
     let job = p.body(
         "fail_race_job",
         vec![],
-        vec![TY_OPAQUE, fi64, fnil, fu32, TY_U32, fi64],
+        vec![fi64, fnil, fu32, fi64, TY_U32],
         TY_NIL,
         vec![
             Op::Call {
-                func: hf_start,
+                func: hf,
                 argv_off: 0,
                 argc: 0,
                 dst: 0,
-            },
-            Op::HostFuture {
-                dst: 1,
-                cell: 0,
-                poll: hf_yield,
-                take: hf_take,
-                cancel: hf_cancel,
             },
             // the race over (failing host future, a live timer)
             Op::ConstRaw { dst: 4, bits: 50 },
@@ -264,33 +252,33 @@ fn a_race_over_a_failed_child_fails_and_over_all_cancelled_children_cancels() {
                 recv: 4,
                 argv_off: 0,
                 argc: 0,
-                dst: 2,
+                dst: 1,
             },
             Op::CallNat {
                 nat: Nat::Race2,
-                recv: 1,
+                recv: 0,
                 argv_off: 0,
                 argc: 1,
-                dst: 3,
+                dst: 2,
             },
             // the joiner parks the host future into the poll set
             Op::MakeFuture {
-                dst: 5,
+                dst: 3,
                 func: joiner,
                 argv_off: 1,
                 argc: 1,
             },
             Op::CallNat {
                 nat: Nat::FutureLaunch,
-                recv: 5,
+                recv: 3,
                 argv_off: 0,
                 argc: 0,
                 dst: NOREG,
             },
-            Op::Await { fut: 3, dst: 4 }, // never completes: the race fails
+            Op::Await { fut: 2, dst: 4 }, // never completes: the race fails
             Op::Ret { val: None },
         ],
-        vec![2, 1],
+        vec![1, 0],
     );
     let main = p.body(
         "main",
@@ -319,8 +307,8 @@ fn a_race_over_a_failed_child_fails_and_over_all_cancelled_children_cancels() {
     let mut vm = p.boot(hosts);
     vm.call::<_, ()>("main", ()).expect("main runs");
     vm.run_ready().expect("the race parks");
-    let cell = rx.try_recv().expect("the fixture's completer");
-    cell.fail("boom".into());
+    let tx = rx.try_recv().expect("the fixture's sender");
+    drop(tx); // the handler future answers Err("boom")
     let err = vm
         .run_until_idle(Wait::NonBlock)
         .expect_err("the failed child fails the race");

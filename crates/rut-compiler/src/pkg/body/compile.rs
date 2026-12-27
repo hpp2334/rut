@@ -116,6 +116,10 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                 }
             }
         }
+        let is_async = match found {
+            FoundDecl::Fn(fh) => fh.get(scope.files()).is_async(),
+            FoundDecl::Method(mh) => mh.get(scope.files()).is_async(),
+        };
         let env = TyEnv::new(
             scope,
             names,
@@ -128,11 +132,6 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                 self_ty,
                 current_struct: struct_name,
                 bounds,
-                is_async: match found {
-                    FoundDecl::Fn(fh) => fh.get(scope.files()).is_async(),
-                    FoundDecl::Method(mh) => mh.get(scope.files()).is_async(),
-                },
-                block_infer: false,
             },
         );
         let mut c = FnCompiler::new(
@@ -168,7 +167,8 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             param_tys.push(ty);
         }
         let ret_ty = ret.map(|r| c.resolve_type_now(r)).unwrap_or(TY_NIL);
-        c.env.set_ret(ret_ty);
+        let fut_ty = c.future_ret(is_async, ret_ty);
+        c.env.set_ret(fut_ty);
         for (i, p) in params.iter().enumerate() {
             match *p {
                 ParamRef::SelfParam(_) => {
@@ -196,6 +196,49 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             }
         }
         let _ = generics;
+        if is_async {
+            let body_sp = c.at(body);
+            let ret_at = match ret {
+                Some(r) => c.at_any(r.any()),
+                None => fn_sp,
+            };
+            let body_node = c.pkg_scope.node_key(walk_mod, body.any());
+            let bm = c.recorder.mark();
+            let am = c.recorder.mark();
+            super::asyncfn::block::compile_async_body(
+                &mut c,
+                InFile::new(walk_mod, body),
+                body_node,
+                Some(ret_ty),
+                super::asyncfn::block::AsyncHome::Decl {
+                    name: fn_name,
+                    ret_at,
+                },
+                body_sp,
+            )?;
+            let child = c
+                .recorder
+                .take_async_child()
+                .expect("the async body notes its child");
+            let tail = c.recorder.node(
+                crate::typed::Kind::AsyncBlock { child },
+                c.types.key_of(fut_ty),
+                am,
+                body_sp,
+            );
+            c.recorder.node(
+                crate::typed::Kind::Block {
+                    value: true,
+                    stmts: Vec::new(),
+                    tail: Some(tail),
+                    tail_if: None,
+                },
+                c.types.key_of(fut_ty),
+                bm,
+                body_sp,
+            );
+            return Ok(c.into_ir(fut_ty));
+        }
         let tail_ty = c.compile_block_value(body, Some(ret_ty))?;
         if let Some(t) = tail_ty {
             c.check_body_tail(body, t, ret_ty);
@@ -277,8 +320,6 @@ pub(crate) fn field_init_ir<'a>(
             self_ty: Some(sty),
             current_struct: Some(data.name.id),
             bounds: struct_bounds,
-            is_async: false,
-            block_infer: false,
         },
     );
     let mut c = FnCompiler::new(

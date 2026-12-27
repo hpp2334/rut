@@ -299,9 +299,10 @@ fn first_mount_wins_and_flat_rows_stay_in_declaration_order() {
 }
 
 #[test]
-fn an_async_row_family_expands_path_qualified() {
-    // `host async fn` under a mod: the ctx declares the family on the
-    // QUALIFIED name, and the flatten spells `pkg::path::name<suffix>`
+fn an_async_row_is_one_row_path_qualified() {
+    // `host async fn` under a mod: the ctx declares ONE row on the
+    // QUALIFIED name whose ret is `Future<i64>`, and the flatten spells
+    // `pkg::path::name`
     let async_base = scratch("async");
     let dir = make_pkg(
         &async_base,
@@ -321,22 +322,21 @@ fn an_async_row_family_expands_path_qualified() {
     let program = one_pkg_program(pkg_named(&loaded, "fixture"));
     let ctx = host_ctx(&program);
     let rows = ctx.rows_of("fixture").expect("fixture partitioned");
-    // the root row stays bare; the tree row's family is path-qualified
+    // the root row stays bare; the async row is path-qualified and
+    // answers `Future<i64>`
     assert!(rows.contains_key("sync_row"));
-    for suffix in ["", "__start", "__yield", "__take", "__cancel"] {
-        assert!(
-            rows.contains_key(&format!("net::probe{suffix}")),
-            "net::probe{suffix}"
-        );
-    }
-    assert!(
-        !rows.contains_key("probe__start"),
-        "the family never lands on the bare name"
+    assert!(rows.contains_key("net::probe"), "{rows:?}");
+    assert_eq!(
+        rows["net::probe"].1,
+        Shape::future(Shape::elem(rut_ir::types::TY_I64)),
+        "net::probe answers Future<i64>"
     );
-    let flat = program.expected_host_fns();
-    for suffix in ["", "__start", "__yield", "__take", "__cancel"] {
-        assert!(flat.contains_key(&format!("fixture::net::probe{suffix}")));
+    for suffix in ["__start", "__yield", "__take", "__cancel"] {
+        assert!(!rows.contains_key(&format!("net::probe{suffix}")));
+        assert!(!rows.contains_key(&format!("probe{suffix}")));
     }
+    let flat = program.expected_host_fns();
+    assert!(flat.contains_key("fixture::net::probe"));
     assert!(flat.contains_key("fixture::sync_row"));
 }
 

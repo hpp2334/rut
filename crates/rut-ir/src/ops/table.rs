@@ -12,7 +12,7 @@
 //!
 //! There is no weak row, no `Phantom`/retired row, and no `Pad` row; the
 //! withdrawn tag numbers remain gaps and the newest tags are appended at
-//! 89–92 (the future family).
+//! 89–91 (the future family); 90 and 92 are withdrawn gaps.
 
 /// Invoke `$cb! { ... }` once with the full row list.
 ///
@@ -100,9 +100,7 @@ macro_rules! op_table {
             (T_MAPNEW, 87, op_mapnew, t_mapnew, Op::MapNew { .. }),
             (T_MAPENTRIES, 88, op_mapentries, t_mapentries, Op::MapEntries { .. }),
             (T_MAKEFUTURE, 89, op_makefuture, t_make_future, Op::MakeFuture { .. }),
-            (T_MAKEFUTUREI, 90, op_makefuturei, t_make_future_i, Op::MakeFutureI { .. }),
             (T_AWAIT, 91, op_await, t_await, Op::Await { .. }),
-            (T_HOSTFUTURE, 92, op_hostfuture, t_host_future, Op::HostFuture { .. }),
         }
     };
 }

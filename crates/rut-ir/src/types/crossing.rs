@@ -7,10 +7,11 @@
 //!
 //! A [`Shape`] is a flat prefix array of at most [`SHAPE_CAP`]
 //! [`Node`]s: `Elem(TypeId)` (a crossing element's boot id), `Opt`
-//! (the `?` of the next node), `Tuple(u8)` (the next *n* nodes). It is
-//! `Copy` and const-constructible ([`Shape::elem`], [`Shape::opt`],
-//! [`Shape::tuple`]), so `register!` still derives the signature from
-//! the Rust shape with no heap.
+//! (the `?` of the next node), `Future` (the `Future<..>` of the next
+//! node), `Tuple(u8)` (the next *n* nodes). It is `Copy` and
+//! const-constructible ([`Shape::elem`], [`Shape::opt`],
+//! [`Shape::future`], [`Shape::tuple`]), so `register!` still derives
+//! the signature from the Rust shape with no heap.
 //!
 //! ```ignore
 //! use rut_ir::types::{Shape, TY_I32, TY_I64};
@@ -36,6 +37,9 @@ pub enum Node {
     Elem(TypeId),
     /// the `?` of the NEXT node (exactly one — never an `Opt` itself)
     Opt,
+    /// the `Future<..>` of the NEXT node (exactly one — never over a
+    /// tuple)
+    Future,
     /// a tuple of the NEXT *n* nodes
     Tuple(u8),
 }
@@ -80,6 +84,7 @@ impl Shape {
                 Node::Elem(t) if t.as_bits() == super::TY_NIL.as_bits() => {
                     panic!("`?nil` has no lane — a host signature never options nil")
                 }
+                Node::Future => panic!("the `?` in a host signature never options a future"),
                 Node::Elem(_) | Node::Tuple(_) => {}
             }
             i += 1;
@@ -89,6 +94,38 @@ impl Shape {
         }
         let mut nodes = [FILL; SHAPE_CAP];
         nodes[0] = Node::Opt;
+        i = 0;
+        while i < inner.len as usize {
+            nodes[i + 1] = inner.nodes[i];
+            i += 1;
+        }
+        Shape {
+            nodes,
+            len: inner.len + 1,
+        }
+    }
+
+    /// `Future<inner>`; panics in const evaluation when `inner` carries
+    /// a `Future` node or a tuple — a host future answers one crossing
+    /// shape (the binding-side mirror of the row rule).
+    pub const fn future(inner: Shape) -> Shape {
+        let mut i = 0;
+        while i < inner.len as usize {
+            match inner.nodes[i] {
+                // the `Future<..>` is one level deep — `Future<Future<T>>`
+                // never spells here
+                Node::Future => panic!("the `Future<..>` in a host signature is one level deep"),
+                // a host future answers one crossing shape, never a tuple
+                Node::Tuple(_) => panic!("a host signature never futures a tuple"),
+                Node::Elem(_) | Node::Opt => {}
+            }
+            i += 1;
+        }
+        if inner.len as usize + 1 > SHAPE_CAP {
+            panic!("a host signature is at most 16 nodes");
+        }
+        let mut nodes = [FILL; SHAPE_CAP];
+        nodes[0] = Node::Future;
         i = 0;
         while i < inner.len as usize {
             nodes[i + 1] = inner.nodes[i];

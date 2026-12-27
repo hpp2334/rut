@@ -4,7 +4,7 @@
 
 use super::{log_const, log_hosts, log_row, Prog};
 use rut_ir::ops::{Nat, Op, NOREG};
-use rut_ir::types::{TY_I32, TY_I64, TY_NIL, TY_OPAQUE};
+use rut_ir::types::{TY_I64, TY_NIL};
 use rut_vm::interp::Idle;
 use rut_vm::interp::{HostRegistry, Wait};
 
@@ -273,70 +273,43 @@ fn a_fuel_parked_task_abandoned_by_a_later_step_is_cancelled() {
 /// A8: a re-raised `OutOfFuel` is a failure, not a park — a wake that
 /// carries a failed future's trap fails the task (`fail_task`), never
 /// the fuel-park arm (`is_parked()` is true right after a wake). The
-/// host future's `__take` errs `OutOfFuel`; the parked waiter wakes
-/// with the re-raise and DIES: the loop answers the trap, the task is
-/// gone, nothing stays fuel-parked.
+/// handler future answers `Err(OutOfFuel)` after its sender drops; the
+/// parked waiter wakes with the re-raise and DIES: the loop answers
+/// the trap, the task is gone, nothing stays fuel-parked.
 #[test]
 fn a_reraised_out_of_fuel_trap_fails_the_task() {
     let mut p = Prog::new();
     let fi64 = p.fut_ty(TY_I64);
-    // the row family: the start mints a state box, the yield answers
-    // ready, the take errs OutOfFuel — the trap the wake re-raises
     let (hosts, _logs) = log_hosts();
     let mut hosts = hosts;
-    hosts.register::<_, (), rut_vm::OpaqueRef, _>(
-        "rr__start",
-        |vm: &mut rut_vm::interp::Vm| -> Result<rut_vm::OpaqueRef, rut_vm::Trap> {
-            vm.alloc_opaque_str("state".into())
-        },
-    );
-    hosts.register::<_, (rut_vm::OpaqueRef,), i32, _>(
-        "rr__yield",
-        |_vm: &mut rut_vm::interp::Vm, _s: rut_vm::OpaqueRef| -> Result<i32, rut_vm::Trap> {
-            Ok(1)
-        },
-    );
-    hosts.register::<_, (rut_vm::OpaqueRef,), i64, _>(
-        "rr__take",
-        |_vm: &mut rut_vm::interp::Vm, _s: rut_vm::OpaqueRef| -> Result<i64, rut_vm::Trap> {
-            Err(rut_vm::Trap::new(
+    rut_vm::register_async!(hosts, "rr", () -> i64, move || {
+        let (tx, rx) = rut_vm::oneshot::<i64>();
+        std::thread::spawn(move || {
+            std::thread::sleep(std::time::Duration::from_millis(10));
+            drop(tx);
+        });
+        async move {
+            let _ = rx.await;
+            Err::<i64, rut_vm::Trap>(rut_vm::Trap::new(
                 rut_vm::TrapKind::OutOfFuel,
                 "fuel-reraise".to_string(),
             ))
-        },
-    );
-    hosts.register::<_, (rut_vm::OpaqueRef,), (), _>(
-        "rr__cancel",
-        |_vm: &mut rut_vm::interp::Vm, _s: rut_vm::OpaqueRef| -> Result<(), rut_vm::Trap> {
-            Ok(())
-        },
-    );
-    let start = p.host_row("rr__start", vec![], TY_OPAQUE);
-    let yield_fid = p.host_row("rr__yield", vec![TY_OPAQUE], TY_I32);
-    let take = p.host_row("rr__take", vec![TY_OPAQUE], TY_I64);
-    let cancel = p.host_row("rr__cancel", vec![TY_OPAQUE], TY_NIL);
-    // the job: mint the host future and await it — the park is the
-    // waiter whose wake will carry the re-raise
+        }
+    });
+    let rr = p.host_row("rr", vec![], fi64);
     let job = p.body(
         "job",
         vec![],
-        vec![TY_OPAQUE, fi64, TY_I64],
+        vec![fi64, TY_I64],
         TY_NIL,
         vec![
             Op::Call {
-                func: start,
+                func: rr,
                 argv_off: 0,
                 argc: 0,
                 dst: 0,
             },
-            Op::HostFuture {
-                dst: 1,
-                cell: 0,
-                poll: yield_fid,
-                take,
-                cancel,
-            },
-            Op::Await { fut: 1, dst: 2 },
+            Op::Await { fut: 0, dst: 1 },
             Op::Ret { val: None },
         ],
         vec![],
@@ -367,17 +340,13 @@ fn a_reraised_out_of_fuel_trap_fails_the_task() {
     p.offer("main", main);
     let mut vm = p.boot(hosts);
     vm.call::<_, ()>("main", ()).expect("main runs");
-    // the poll fires in the first spin (the yield answers ready): the
-    // take errs OutOfFuel, the parked waiter wakes with the re-raise,
-    // and the delivery FAILS the task — the loop answers the trap and
-    // the task is gone (the fuel-park arm never consults)
     let err = vm
-        .run_until_idle(Wait::NonBlock)
+        .run_until_idle(Wait::Block)
         .expect_err("the re-raised trap propagates");
     assert_eq!(err.kind, rut_vm::TrapKind::OutOfFuel);
     assert!(
         err.msg.contains("fuel-reraise"),
-        "the re-raise carries the take's trap: {}",
+        "the re-raise carries the handler's trap: {}",
         err.msg
     );
     assert_eq!(

@@ -163,7 +163,7 @@ fn a_host_row_is_keyed_by_its_declaration() {
 }
 
 #[test]
-fn two_consumers_of_one_host_async_row_keep_one_family() {
+fn two_consumers_of_one_host_async_row_keep_one_row() {
     let fixture = "export host async function probe(u: str) -> str;\n";
     let one = "import { probe } from \"fixture\";\nexport async function use1() -> str { return await probe(\"1\"); }\n";
     let two = "import { probe } from \"fixture\";\nexport async function use2() -> str { return await probe(\"2\"); }\n";
@@ -179,14 +179,16 @@ fn two_consumers_of_one_host_async_row_keep_one_family() {
     );
     assert!(g.diags.is_empty(), "{:?}", diags(&g));
     let p = g.program.unwrap();
-    for suffix in ["__start", "__yield", "__take", "__cancel"] {
-        let n = p
-            .funcs
-            .iter()
-            .filter(|f| f.name.as_ref().contains(&format!("probe{suffix}")))
-            .count();
-        assert_eq!(n, 1, "one `probe{suffix}` family row");
-    }
+    let n = p
+        .funcs
+        .iter()
+        .filter(|f| f.name.as_ref() == "fixture::probe")
+        .count();
+    assert_eq!(n, 1, "one `fixture::probe` row program-wide");
+    assert!(p
+        .funcs
+        .iter()
+        .all(|f| !f.name.contains("__start") && !f.name.contains("__yield")));
 }
 
 #[test]

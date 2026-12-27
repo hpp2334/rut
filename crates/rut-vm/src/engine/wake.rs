@@ -1,38 +1,42 @@
 //! The machine's wake cell: a generation counter that answers "a host future
-//! settled since you last looked". Every `Completer`
-//! is wired to the ONE cell of its machine (the registry's, carried onto the
-//! `Vm`) — a `complete`/`fail` bumps the generation and notifies AFTER the
-//! settle, so a driving loop that parks on [`HostWakes::wait_since`] wakes
-//! only to work worth doing (the run-waits-host-futures lane's substrate).
+//! made progress since you last looked". Every host future's waker is wired
+//! to the ONE cell of its machine (the registry's, carried onto the `Vm`) —
+//! a wake bumps the generation and notifies AFTER the settle, so a driving
+//! loop that parks on [`HostWakes::wait_since`] wakes only to work worth
+//! doing (the run-waits-host-futures lane's substrate).
 //!
-//! One cell per machine, shared by every host future in it — a future
-//! settling without a bump is structurally impossible (the old detached
-//! `Completer::new` is gone; `with_wake` is the only mint).
+//! One cell per machine, shared by every host future in it — `Waker::from`
+//! this type is the only mint.
 
 use std::sync::{Arc, Condvar, Mutex};
 use std::time::{Duration, Instant};
 
 /// The machine's wake cell: a generation counter that answers "a host
-/// future settled since you last looked". Every `Completer` is wired
-/// to the ONE cell of its machine (the registry's, carried onto the
-/// [`Vm`](crate::engine::Vm) — a `complete`/`fail` bumps the generation and notifies
+/// future settled since you last looked". Every host future's waker is
+/// wired to the ONE cell of its machine (the registry's, carried onto the
+/// [`Vm`](crate::engine::Vm) — a wake bumps the generation and notifies
 /// AFTER the settle, so a driving loop that parks on
 /// [`HostWakes::wait_since`] wakes only to work worth doing (the
 /// run-waits-host-futures lane's substrate; the driving protocol is
 /// [`Vm::run_until_idle`](crate::engine::Vm::run_until_idle)).
 ///
 /// One cell per machine, shared by every host future in it — a future
-/// settling without a bump is structurally impossible (the old
-/// detached `Completer::new` is gone; `with_wake` is the only mint).
+/// system (`std::task::Wake`) wakes it through this type itself.
 #[derive(Default)]
 pub struct HostWakes {
     mx: Mutex<u64>,
     cv: Condvar,
 }
 
-/// The shared handle — an `Arc` clone is the wiring every completer
+/// The shared handle — an `Arc` clone is the wiring every host waker
 /// carries.
 pub type HostWakesHandle = Arc<HostWakes>;
+
+impl std::task::Wake for HostWakes {
+    fn wake(self: Arc<Self>) {
+        self.bump();
+    }
+}
 
 impl HostWakes {
     /// The canonical mint: a fresh cell, already shared. The registry

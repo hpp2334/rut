@@ -451,7 +451,11 @@ fn bytes_async_fn() {
     // Phase 5 delta: intrinsic declaration-stub bodies leave the dump,
     // the `reflect_*` rows become host thunks reserved before bodies,
     // and the Linker lays rows by key.
-    pin("async_fn", compile_bytes(async_fn()), "4d78d263da1f36dd");
+    // Phase 3 delta (the desugared-async law): `work`'s body is the
+    // desugared async block — its own signature answers `Future<i32>`,
+    // its body mints the `async@` child row, and the child carries the
+    // await.
+    pin("async_fn", compile_bytes(async_fn()), "a333279c30a6d214");
 }
 
 #[test]

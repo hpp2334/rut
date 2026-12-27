@@ -418,8 +418,9 @@ in `builtin` that carries
 the async protocol, and it is **closed to users**: the source declares
 no field and no constructor. It is one engine cell — a body and its
 arguments while cold, its settled answer, its listener list — minted
-by `Op::MakeFuture` / `Op::HostFuture` and the launcher natives, and
-consumed by `Op::Await`; a user type cannot BE a future. The ENGINE
+by `Op::MakeFuture` in the body that spells the async block (a spelled
+`async { }` or an `async function`'s desugared body) and the launcher
+natives, and consumed by `Op::Await`; a user type cannot BE a future. The ENGINE
 runs without it — async tasks and the fused `for..of` loops never
 consult user scope; source that SPELLS the name resolves it only
 through `import { Future } from "builtin"` (the typed async surface's

@@ -57,7 +57,7 @@ Everything the host needs is the chain plus a handful of `Vm` methods
 | `rut_driver::Packer::builder(&fs, &depot)..build()..pack(dir)` / `rut_native::dir_pkgs(dir)` | the walk: a directory's whole closure packed over the two seams, the program value parsed back |
 | `rut_driver::Bundle::parse(&bytes)` | decode a packed source zip into a reusable program handle |
 | `HostRegistry::register(name, f)` | bind a host-function body on the raw lane; signatures derived from the Rust shape |
-| `pkg_fn!` / `pkg_async_fn!` | the `HostPkg` builder's sugar — one spelling → one row / the five-row async family ([embedding and native modules](embedding.md)) |
+| `pkg_fn!` / `pkg_async_fn!` | the `HostPkg` builder's sugar — one spelling → one row; the async twin registers one row answering `Future<T>` ([embedding and native modules](embedding.md)) |
 | `rut_driver::Session::builder().bundle(program).host(hp).build().compile()` | the run chain: `.bundle(program)` mounts the whole world as one value (first mount wins per pkg name; the bundle's root names the entrypoint), `.host(hp)` is the binding lane (the ONE non-bundle door) — one terminal step compiles (`Result<Compiled, RunError>`) |
 | `Vm::new_from_compiled(c)?.limits(l).hosts(r).build()` | boot; joins every declared host function to its binding (a declared-but-unbound function is a construction error) |
 | `vm.call(export, args) -> Result<Value, Trap>` | sync entry — typed arg/ret adapters over the boundary |

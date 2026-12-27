@@ -331,10 +331,6 @@ fn scan_kind(kind: &Kind, keys: &mut Vec<TypeKey>, refs: &mut Vec<NodeKey>) {
         },
         Call { call } | Method { call, .. } => {
             keys.extend(call.facts.type_args.iter().cloned());
-            keys.extend(call.facts.host_params.iter().cloned());
-            if let Some(t) = &call.facts.host_ret {
-                keys.push(t.clone());
-            }
             match &call.target {
                 crate::keyed::CallTarget::Free { decl, type_args } => {
                     refs.push(decl.clone());

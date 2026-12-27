@@ -144,7 +144,7 @@ instead of silently rebinding. The surface grammar is small:
 host function name(params) -> T;        // concrete signature; no generics —
                                   // a generic has no shape to check
 host async function name(params) -> T;  // the async twin — one closure binds
-                                  // the whole five-row family
+                                  // one row answering Future<T>
 ```
 
 The engine's own surface does not sit outside that law: `builtin` is
@@ -157,17 +157,17 @@ the structs (`StackTrace`, `Weak<T>`,
 one private `opaque` slot (field 0) into the compiled type and the
 descriptor its exports carry, and the engine mints the struct by its
 type name + slot 0. `Future<T>` is the engine's own type kind instead —
-one cell the engine mints (`Op::MakeFuture` / `Op::HostFuture` and the
-launcher natives) and `Op::Await` consumes; its source declares no
+one cell the engine mints (`Op::MakeFuture` in the body that spells the
+async block — a spelled `async { }` or an `async function`'s desugared
+body — and the launcher natives) and `Op::Await` consumes; its source declares no
 field and no constructor too. The crossing set is the host row's law,
 and a
 struct never crosses. Builtin's contracts are spellings on those
 source types — the
 `[disposal]` marker and the intrinsic members — with no interface
-machinery behind them. Async rows (`export host async function`) are declared
-like any row and expand into a small row family the driving loop uses —
-the embedder binds them with one closure per future; see
-[the async model](async-model.md).
+machinery behind them. Async rows (`export host async function`) are declared like any row and
+answer `Future<T>`; the embedder binds each with one `async` handler the
+engine drives; see [the async model](async-model.md).
 
 ## Re-entrancy, traps, budgets
 

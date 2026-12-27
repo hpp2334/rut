@@ -167,9 +167,9 @@ package names stay the only cross-package door
 A `host function` row is a declaration like any other, so it rides the
 same tree: a root row sits in `src/index.rut`, and the rows of a
 sub-module sit in that file. The registration naming follows the
-module key — a row under `net/` registers as `pkg::net::name` (async
-families ride the qualified name too — `pkg::net::send__start` et
-al), while the root's own rows keep the flat `pkg::name` shape.
+module key — a row under `net/` registers as `pkg::net::name` (an
+async row is one row answering `Future<T>`, the qualified name too),
+while the root's own rows keep the flat `pkg::name` shape.
 Consumers reach the tree through the barrel's namespace row
 (`import { net } from "http"`, then `net::send(..)`), and the
 embedding Rust registers the bodies scope-relatively

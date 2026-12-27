@@ -342,9 +342,6 @@ enum Script {
     Late { delay_ms: u64 },
     /// answer the transport failure NOW (status 0, born-dead body)
     Dead(String),
-    /// answer TWICE — the violating backend the one-completion pin
-    /// rides (last-write-wins per the Completer's own contract)
-    DoubleComplete,
 }
 
 /// the in-file fake `HttpBackend`: it records every request it is
@@ -362,7 +359,10 @@ struct FakeBackend {
 }
 
 impl HttpBackend for FakeBackend {
-    fn send(&self, req: &HttpRequest, out: rut_vm::Completer<Hosted<HttpResponse>>) {
+    fn send(
+        &self,
+        req: &HttpRequest,
+    ) -> std::pin::Pin<Box<dyn std::future::Future<Output = Hosted<HttpResponse>> + 'static>> {
         self.seen.lock().expect("seen").push(format!(
             "{} {} headers=[{}] body={}",
             req.method,
@@ -372,10 +372,7 @@ impl HttpBackend for FakeBackend {
         ));
         match &self.script {
             Script::Stream { status, chunks } => {
-                // HEADERS — the send resolves here; the writer then
-                // crosses to a worker thread (any thread is the law)
                 let (resp, w) = HttpResponse::streaming(*status);
-                out.complete(Hosted::new(resp));
                 let chunks: Vec<Vec<u8>> = chunks.iter().map(|c| c.as_bytes().to_vec()).collect();
                 std::thread::spawn(move || {
                     for c in chunks {
@@ -383,6 +380,7 @@ impl HttpBackend for FakeBackend {
                     }
                     w.end();
                 });
+                Box::pin(async move { Hosted::new(resp) })
             }
             Script::Trickle {
                 status,
@@ -390,7 +388,6 @@ impl HttpBackend for FakeBackend {
                 gap_ms,
             } => {
                 let (resp, w) = HttpResponse::streaming(*status);
-                out.complete(Hosted::new(resp));
                 let chunks: Vec<Vec<u8>> = chunks.iter().map(|c| c.as_bytes().to_vec()).collect();
                 let gap = std::time::Duration::from_millis(*gap_ms);
                 let stopped = Arc::clone(&self.stopped_early);
@@ -400,7 +397,6 @@ impl HttpBackend for FakeBackend {
                         if i > 0 {
                             std::thread::sleep(gap);
                         }
-                        // the between-chunk wire-abort probe
                         if w.cancelled() {
                             stopped.store(true, Ordering::SeqCst);
                             return;
@@ -410,27 +406,31 @@ impl HttpBackend for FakeBackend {
                     }
                     w.end();
                 });
+                Box::pin(async move { Hosted::new(resp) })
             }
             Script::Late { delay_ms } => {
                 let delay = std::time::Duration::from_millis(*delay_ms);
+                let (tx, rx) = rut_vm::oneshot::<Hosted<HttpResponse>>();
                 std::thread::spawn(move || {
                     std::thread::sleep(delay);
                     let (resp, w) = HttpResponse::streaming(200);
-                    out.complete(Hosted::new(resp));
+                    let _ = tx.send(Hosted::new(resp));
                     w.push_chunk(b"late".to_vec());
                     w.end();
                 });
+                Box::pin(async move {
+                    match rx.await {
+                        Ok(resp) => resp,
+                        Err(_) => Hosted::new(HttpResponse::failed("send cancelled".to_string())),
+                    }
+                })
             }
             Script::Flood {
                 chunk_bytes,
                 chunks,
                 beat_ms,
             } => {
-                // HEADERS, then the flood: push as fast as the writer
-                // accepts (the beat paces it when nonzero) — past the
-                // budget the gate paces the pump
                 let (resp, w) = HttpResponse::streaming(200);
-                out.complete(Hosted::new(resp));
                 let pushed = Arc::clone(&self.pushed);
                 let stopped = Arc::clone(&self.stopped_early);
                 let (chunk_bytes, chunks, beat_ms) = (*chunk_bytes, *chunks, *beat_ms);
@@ -442,8 +442,6 @@ impl HttpBackend for FakeBackend {
                         }
                         w.push_chunk(vec![0u8; chunk_bytes]);
                         pushed.fetch_add(1, Ordering::SeqCst);
-                        // the between-chunk wire-abort probe: a cancel
-                        // released this pump's budget park AND ended it
                         if w.cancelled() {
                             stopped.store(true, Ordering::SeqCst);
                             return;
@@ -451,18 +449,11 @@ impl HttpBackend for FakeBackend {
                     }
                     w.end();
                 });
+                Box::pin(async move { Hosted::new(resp) })
             }
             Script::Dead(msg) => {
-                out.complete(Hosted::new(HttpResponse::failed(msg.clone())));
-            }
-            Script::DoubleComplete => {
-                let (first, w) = HttpResponse::streaming(200);
-                // the FIRST answer (a failed response) lands, then the
-                // SECOND overwrites it — the pinned contract
-                out.complete(Hosted::new(HttpResponse::failed("first".to_string())));
-                out.complete(Hosted::new(first));
-                w.push_chunk(b"ok".to_vec());
-                w.end();
+                let msg = msg.clone();
+                Box::pin(async move { Hosted::new(HttpResponse::failed(msg)) })
             }
         }
     }
@@ -791,27 +782,6 @@ fn a_nil_response_used_after_a_failed_send_traps() {
     );
 }
 
-#[test]
-fn double_complete_is_last_write_wins_the_pinned_contract() {
-    // the ONE-COMPLETION LAW, verified and pinned: the Completer's
-    // own contract is NOT loud — `complete` overwrites the slot, so a
-    // violating backend's SECOND answer wins and its first is
-    // silently lost (and a complete after the take is never taken —
-    // the disclosed late-answer law). No trap, no error state. The
-    // trait's "exactly once" is the discipline; this test pins what
-    // the cell actually does.
-    let (mut vm, sink, _backend) = boot(Script::DoubleComplete);
-    vm.call::<_, ()>("boot", ("seam://double",)).unwrap();
-    pump(&mut vm);
-    assert_eq!(
-        *sink.borrow(),
-        vec!["status=200", "read-err=nil", "body=2"],
-        "the SECOND answer won (status 200, err nil — the guard fell \
-         through) — the failed first is gone; \
-         the second answer's writer still drove the body"
-    );
-}
-
 // ---- the wire-abort (the __cancel arms) ------------------------------
 
 #[test]
@@ -940,5 +910,106 @@ fn a_pre_headers_send_loser_stays_best_effort() {
         vec!["send-lost=true", "done"],
         "the pre-headers loser degrades silently; the late completion is \
          discarded — never a trap"
+    );
+}
+
+/// The send future's drop guard: a response minted before the send
+/// resolves (the resolve window) still marks its source `cancelled`
+/// when the send future is dropped, so a pump with no reader can stop.
+#[test]
+fn dropping_a_pending_send_future_marks_the_response_source_cancelled() {
+    struct PendingBackend {
+        writer: Arc<Mutex<Option<HttpBodyWriter>>>,
+    }
+
+    impl HttpBackend for PendingBackend {
+        fn send(
+            &self,
+            _req: &HttpRequest,
+        ) -> std::pin::Pin<Box<dyn std::future::Future<Output = Hosted<HttpResponse>> + 'static>>
+        {
+            let (resp, writer) = HttpResponse::streaming(200);
+            *self.writer.lock().expect("writer slot") = Some(writer);
+            Box::pin(async move {
+                let _hold = resp;
+                std::future::pending::<()>().await;
+                drop(_hold);
+                unreachable!("pending never resolves")
+            })
+        }
+    }
+
+    let app = r#"
+import { encode_utf8, launch_future, select2, sleep } from "builtin";
+import { http_send } from "http";
+
+async function job() -> nil {
+    let _w = await select2(http_send(opaque(nil), "GET", "seam://pending", "", encode_utf8("")), sleep(1));
+}
+
+offer function main() -> nil {
+    launch_future(job());
+}
+"#;
+    let mut program = rut_driver::Bundle::builder();
+    let parsed = rut_driver::Bundle::parse(rut_http::ZIP).expect("http zip parses");
+    for p in parsed.pkgs() {
+        program = program.pkg(p.clone());
+    }
+    program = program.pkg(
+        rut_driver::Pkg::builder("app", app)
+            .manifest(rut_driver::Manifest::lib("app", &["http"]))
+            .build(),
+    );
+    let program = program.root("app").build();
+    let ctx = program.host_pkg_ctx();
+    let compiled = rut_driver::Session::builder()
+        .bundle(program)
+        .build()
+        .compile()
+        .unwrap();
+    assert!(
+        compiled.graph.diags.is_empty(),
+        "{}",
+        compiled.render_diags()
+    );
+    let prog = compiled.graph.program.expect("linked program");
+    let writer = Arc::new(Mutex::new(None));
+    let mut hosts = HostRegistry::new();
+    install_hosts(
+        &mut hosts,
+        &ctx,
+        pkg_over(Arc::new(PendingBackend {
+            writer: Arc::clone(&writer),
+        })),
+    );
+    hosts.verify_against(&ctx.flatten());
+    let limits = rut_vm::interp::Limits {
+        fuel: Some(4_000_000),
+        heap_limit_bytes: Some(16 * 1024 * 1024),
+    };
+    let mut vm = Vm::builder()
+        .program(Rc::new(prog))
+        .limits(limits)
+        .hosts(hosts)
+        .build()
+        .expect("vm boots");
+    vm.call::<_, ()>("main", ()).expect("main launches");
+    vm.run_ready().expect("the race parks");
+    let due = vm.next_deadline().expect("the sleep is armed");
+    vm.set_now(due);
+    let _ = vm.next_deadline();
+    let idle = vm
+        .run_until_idle(rut_vm::interp::Wait::NonBlock)
+        .expect("clean drain");
+    assert_eq!(idle, rut_vm::interp::Idle::Drained);
+    assert!(
+        writer
+            .lock()
+            .expect("writer slot")
+            .as_ref()
+            .expect("the backend minted its writer")
+            .cancelled(),
+        "the dropped send future marked the response source cancelled"
     );
 }

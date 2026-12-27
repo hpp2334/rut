@@ -1,20 +1,17 @@
-// The host future lane: a host async fn's call site mints a future
-// born RUNNING over the HOST state cell — the Completer box `__start`
-// answers. Every fixture
-// future here registers through `rut_vm::register_async!` (the ONE
-// closure law) and drives on the virtual clock: await ordering,
-// launch-driven concurrency, the fail path's trap at the await, and
-// the victim abort (the task retires; the late host answer is
-// discarded — the `__cancel` arm itself is rut-vm's fixture
-// coverage). The compiled rows' shapes are pinned
-// (`__start`/`__yield`/`__take`/`__cancel`).
+// The host future lane: a `host async function` is one host row whose
+// signature answers `Future<T>`; the embedder registers one `async`
+// handler through `rut_vm::register_async!` and the engine polls its
+// Rust future. This fixture drives on the virtual clock: await ordering,
+// launch-driven concurrency, the fail path's trap at the await, and the
+// victim abort (the task retires; the late host answer is discarded).
+// The compiled row's shape is pinned: ONE row answering `Future<str>`.
 
 use std::cell::RefCell;
 use std::rc::Rc;
 
 use rut_driver::Pkg;
 use rut_vm::interp::{HostRegistry, Limits, Vm};
-use rut_vm::Completer;
+use rut_vm::{oneshot, Sender, Trap, TrapKind};
 
 /// The ink pkg as its crate carries it — the zip's members (the mount
 /// the compile's declared rows read; the bodies install separately
@@ -38,12 +35,12 @@ export host async function hang(u: str) -> str;
 
 #[derive(Default)]
 struct Fixture {
-    /// probe: (deadline, key, completer)
-    dues: RefCell<Vec<(u64, String, Completer<String>)>>,
-    /// boom: (deadline, message, completer)
-    fail_dues: RefCell<Vec<(u64, String, Completer<String>)>>,
+    /// probe: (deadline, key, sender)
+    dues: RefCell<Vec<(u64, String, Sender<String>)>>,
+    /// boom: (deadline, message, sender)
+    fail_dues: RefCell<Vec<(u64, String, Sender<String>)>>,
     /// hang: no deadline — settles only when the test says so
-    hung: RefCell<Vec<Completer<String>>>,
+    hung: RefCell<Vec<Sender<String>>>,
 }
 
 fn split_arg(u: &str) -> (String, u64) {
@@ -54,39 +51,43 @@ fn split_arg(u: &str) -> (String, u64) {
 }
 
 impl Fixture {
-    fn probe_start(&self, c: Completer<String>, u: String) {
+    fn probe_start(&self, tx: Sender<String>, u: String) {
         let (key, ms) = split_arg(&u);
-        self.dues.borrow_mut().push((ms, key, c));
+        self.dues.borrow_mut().push((ms, key, tx));
     }
-    fn boom_start(&self, c: Completer<String>, u: String) {
-        let (key, ms) = split_arg(&u);
-        let msg = format!("kaboom:{key}");
-        self.fail_dues.borrow_mut().push((ms, msg, c));
+    fn boom_start(&self, tx: Sender<String>, msg: String, ms: u64) {
+        self.fail_dues.borrow_mut().push((ms, msg, tx));
     }
-    fn hang_start(&self, c: Completer<String>, _u: String) {
-        self.hung.borrow_mut().push(c);
+    fn hang_start(&self, tx: Sender<String>) {
+        self.hung.borrow_mut().push(tx);
     }
     fn complete_due(&self, now: u64) -> bool {
         let mut settled = false;
         {
             let mut dues = self.dues.borrow_mut();
-            for (d, key, c) in dues.iter() {
-                if *d <= now {
-                    c.complete(format!("done:{key}"));
+            let mut rest = Vec::new();
+            for (d, key, tx) in dues.drain(..) {
+                if d <= now {
+                    let _ = tx.send(format!("done:{key}"));
                     settled = true;
+                } else {
+                    rest.push((d, key, tx));
                 }
             }
-            dues.retain(|(d, _, _)| *d > now);
+            *dues = rest;
         }
         {
             let mut fds = self.fail_dues.borrow_mut();
-            for (d, msg, c) in fds.iter() {
-                if *d <= now {
-                    c.fail(msg.clone());
+            let mut rest = Vec::new();
+            for (d, msg, tx) in fds.drain(..) {
+                if d <= now {
+                    drop(tx);
                     settled = true;
+                } else {
+                    rest.push((d, msg, tx));
                 }
             }
-            fds.retain(|(d, _, _)| *d > now);
+            *fds = rest;
         }
         settled
     }
@@ -102,10 +103,9 @@ impl Fixture {
         self.next_due().is_some()
     }
     fn settle_hung(&self, v: &str) {
-        for c in self.hung.borrow().iter() {
-            c.complete(v.to_string());
+        for tx in self.hung.borrow_mut().drain(..) {
+            let _ = tx.send(v.to_string());
         }
-        self.hung.borrow_mut().clear();
     }
 }
 
@@ -180,13 +180,36 @@ fn setup(src: &str) -> (Vm, Rc<RefCell<Vec<String>>>, Rc<Fixture>) {
     let fx = Rc::new(Fixture::default());
     let fx2 = fx.clone();
     rut_vm::register_async!(hosts, "fixture::probe", (String,) -> String,
-        move |c: Completer<String>, u: String| { fx2.probe_start(c, u) });
+    move |u: String| {
+        let (tx, rx) = oneshot::<String>();
+        fx2.probe_start(tx, u);
+        async move {
+            rx.await.map_err(|_| Trap::new(TrapKind::Invalid, "probe sender dropped"))
+        }
+    });
     let fx3 = fx.clone();
     rut_vm::register_async!(hosts, "fixture::boom", (String,) -> String,
-        move |c: Completer<String>, u: String| { fx3.boom_start(c, u) });
+    move |u: String| {
+        let (tx, rx) = oneshot::<String>();
+        let (key, ms) = split_arg(&u);
+        let msg = format!("kaboom:{key}");
+        fx3.boom_start(tx, msg.clone(), ms);
+        async move {
+            match rx.await {
+                Ok(v) => Ok(v),
+                Err(_) => Err(Trap::new(TrapKind::Invalid, msg)),
+            }
+        }
+    });
     let fx4 = fx.clone();
     rut_vm::register_async!(hosts, "fixture::hang", (String,) -> String,
-        move |c: Completer<String>, u: String| { fx4.hang_start(c, u) });
+    move |_u: String| {
+        let (tx, rx) = oneshot::<String>();
+        fx4.hang_start(tx);
+        async move {
+            rx.await.map_err(|_| Trap::new(TrapKind::Invalid, "hang sender dropped"))
+        }
+    });
     // the boot join over the EXPANDED expectations — the decl
     // grammar spells one row, the embedder binds five bodies
     hosts.verify_against(&ctx.flatten());
@@ -260,7 +283,7 @@ offer function main() -> nil {
     assert_eq!(
         *sink.borrow(),
         vec!["before:a:10", "after:a:10"],
-        "the await parked until the completer settled"
+        "the await parked until the handler future settled"
     );
     assert_eq!(vm.now_ms(), 10, "the clock advanced to the fixture's due");
 }
@@ -355,10 +378,10 @@ offer function main() -> nil {
             _ => vm.set_now(vm.now_ms() + 1),
         }
     }
-    let t = trapped.expect("the failed completer traps the loop");
+    let t = trapped.expect("the failed handler future traps the loop");
     assert!(
         t.msg.contains("kaboom:x"),
-        "the fail message rides the trap: {}",
+        "the fail message rides the handler's trap: {}",
         t.msg
     );
     assert!(
@@ -398,7 +421,7 @@ offer function main() -> nil {
     vm.call::<_, ()>("main", ()).expect("main");
     // drive until the task abort has retired the victim: the ready
     // queue and the timers drain, and only the hung host future stays
-    // pending on its Completer
+    // pending on its handler future
     for _ in 0..200 {
         vm.run_ready().expect("run_ready");
         if vm.pending_tasks() == 1 {
@@ -516,14 +539,10 @@ offer function main() -> nil {
     );
 }
 
-// ---- the ABI: the yield rows take the state cell alone ----
+// ---- the ABI: one row answering `Future<str>` ----
 
 #[test]
-fn the_host_yield_rows_take_the_state_cell_alone() {
-    // the four host-future rows cross the declared set: `__start` the
-    // call arguments in, the fresh state cell out; `__yield`/`__take`/
-    // `__cancel` the state cell alone (the engine's HostFuture op aims
-    // all three at it — no sealing wrapper, no frame box)
+fn the_host_async_row_is_one_row_answering_future() {
     let src = r#"
 import { launch_future } from "builtin";
 import { probe } from "fixture";
@@ -537,49 +556,47 @@ offer function main() -> nil {
 }
 "#;
     let p = linked(src);
-    for full in [
-        "fixture::probe__yield",
-        "fixture::probe__take",
-        "fixture::probe__cancel",
-    ] {
-        let f = p
-            .funcs
+    assert!(
+        p.funcs
             .iter()
-            .find(|f| f.name.as_ref() == full)
-            .unwrap_or_else(|| panic!("`{full}` exists in the linked program"));
-        assert_eq!(
-            f.params,
-            vec![rut_ir::types::TY_OPAQUE],
-            "`{full}` takes the state cell alone"
-        );
-    }
-    // the start row is the ONE exception: the call argument in, the
-    // fresh state cell out — and NO sealing wrapper exists (the mint
-    // is ONE `Op::HostFuture`, never a compiler-assembled FuncCode)
-    let start = p
+            .all(|f| !f.name.contains("__start") && !f.name.contains("__yield")),
+        "no host family rows appear"
+    );
+    let fid = p
         .funcs
         .iter()
-        .find(|f| f.name.as_ref() == "fixture::probe__start")
-        .expect("the start row exists");
-    assert_eq!(start.params, vec![rut_ir::types::TY_STR]);
-    assert_eq!(start.ret, rut_ir::types::TY_OPAQUE);
-    assert!(
-        !p.funcs
-            .iter()
-            .any(|f| f.name.as_ref().ends_with("__yield.wrap")),
-        "no sealing wrapper is minted"
-    );
-    // the call site's mint is ONE op: the app body carries `HostFuture`
+        .position(|f| f.host.as_deref() == Some("fixture::probe"))
+        .expect("the one host thunk exists");
+    let probe = &p.funcs[fid];
+    assert_eq!(probe.params, vec![rut_ir::types::TY_STR]);
+    match p.types.kind(probe.ret) {
+        rut_ir::types::TyKind::Future { elem } => {
+            assert_eq!(*elem, rut_ir::types::TY_STR, "the ret is Future<str>");
+        }
+        other => panic!("the host async row answers Future<str>, got {other:?}"),
+    }
     let job = p
         .funcs
         .iter()
         .find(|f| f.name.as_ref() == "job")
         .expect("the app body");
+    let child = p
+        .funcs
+        .iter()
+        .find(|f| f.name.as_ref().starts_with("async@"))
+        .expect("the desugared async body");
     assert!(
         job.code
             .iter()
-            .any(|op| matches!(op, rut_ir::ops::Op::HostFuture { .. })),
-        "the host future is ONE op"
+            .any(|op| matches!(op, rut_ir::ops::Op::MakeFuture { .. })),
+        "the declaration body mints its async block"
+    );
+    assert!(
+        child
+            .code
+            .iter()
+            .any(|op| matches!(op, rut_ir::ops::Op::Call { func, .. } if *func == fid as u32)),
+        "the call site is ONE Op::Call at the row's thunk"
     );
 }
 
@@ -644,20 +661,46 @@ offer function main() -> nil {
     let fx = Rc::new(Fixture::default());
     let fx2 = fx.clone();
     rut_vm::register_async!(hosts, "fixture::probe", (String,) -> String,
-        move |c: Completer<String>, u: String| { fx2.probe_start(c, u) });
+    move |u: String| {
+        let (tx, rx) = oneshot::<String>();
+        fx2.probe_start(tx, u);
+        async move {
+            rx.await.map_err(|_| Trap::new(TrapKind::Invalid, "probe sender dropped"))
+        }
+    });
     let fx3 = fx.clone();
     rut_vm::register_async!(hosts, "fixture::boom", (String,) -> String,
-        move |c: Completer<String>, u: String| { fx3.boom_start(c, u) });
+    move |u: String| {
+        let (tx, rx) = oneshot::<String>();
+        let (key, ms) = split_arg(&u);
+        let msg = format!("kaboom:{key}");
+        fx3.boom_start(tx, msg.clone(), ms);
+        async move {
+            match rx.await {
+                Ok(v) => Ok(v),
+                Err(_) => Err(Trap::new(TrapKind::Invalid, msg)),
+            }
+        }
+    });
     let fx4 = fx.clone();
     rut_vm::register_async!(hosts, "fixture::hang", (String,) -> String,
-        move |c: Completer<String>, u: String| { fx4.hang_start(c, u) });
+    move |_u: String| {
+        let (tx, rx) = oneshot::<String>();
+        fx4.hang_start(tx);
+        async move {
+            rx.await.map_err(|_| Trap::new(TrapKind::Invalid, "hang sender dropped"))
+        }
+    });
     rut_vm::register_async!(hosts, "fixture::wall", (String,) -> String,
-    move |c: Completer<String>, u: String| {
-        let w = c.clone();
+    move |u: String| {
+        let (tx, rx) = oneshot::<String>();
         std::thread::spawn(move || {
             std::thread::sleep(std::time::Duration::from_millis(30));
-            w.complete(format!("walled:{u}"));
+            let _ = tx.send(format!("walled:{u}"));
         });
+        async move {
+            rx.await.map_err(|_| Trap::new(TrapKind::Invalid, "wall sender dropped"))
+        }
     });
     hosts.verify_against(&ctx.flatten());
     let limits = Limits {
@@ -743,12 +786,15 @@ fn threaded_session(app: &str) -> (Vm, Rc<RefCell<Vec<String>>>) {
     // time, then completes — long enough that the pre-lane burnout
     // loop (no park) could never catch it
     rut_vm::register_async!(hosts, "fixture::slow", (String,) -> String,
-    move |c: Completer<String>, u: String| {
-        let w = c.clone();
+    move |u: String| {
+        let (tx, rx) = oneshot::<String>();
         std::thread::spawn(move || {
             std::thread::sleep(std::time::Duration::from_millis(100));
-            w.complete(format!("slow:{u}"));
+            let _ = tx.send(format!("slow:{u}"));
         });
+        async move {
+            rx.await.map_err(|_| Trap::new(TrapKind::Invalid, "slow sender dropped"))
+        }
     });
     hosts.verify_against(&ctx.flatten());
     let limits = Limits {
@@ -845,5 +891,145 @@ offer function main() -> nil {
         *sink.borrow(),
         vec!["chain:first", "chain:second", "chain:second:after"],
         "the derived launch ran to ITS idle, inside the same run"
+    );
+}
+
+// ---- a host async row has a value ----
+
+#[test]
+fn a_host_async_row_has_a_value() {
+    let src = r#"
+import { create_logger, logger_log } from "ink";
+import { launch_future } from "builtin";
+import { probe } from "fixture";
+
+async function job(log: opaque, u: str) -> nil {
+    let f = probe;
+    let v = await f(u);
+    logger_log(log, 2, f"got:{v}");
+}
+
+offer function main() -> nil {
+    let log = create_logger("t");
+    launch_future(job(log, "val:5"));
+}
+"#;
+    let (mut vm, sink, fx) = setup(src);
+    vm.call::<_, ()>("main", ()).expect("main");
+    run_loop(&mut vm, &fx, 100);
+    assert_eq!(
+        *sink.borrow(),
+        vec!["got:done:val"],
+        "the host async row's value is fn(str) -> Future<str> and awaits the call"
+    );
+}
+
+// ---- cancellation is a drop: a select2 loser drops the handler future ----
+
+struct DropCounter(std::sync::Arc<std::sync::atomic::AtomicUsize>);
+
+impl Drop for DropCounter {
+    fn drop(&mut self) {
+        self.0.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+    }
+}
+
+#[test]
+fn a_cancel_drops_the_handler_future() {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    use std::sync::Arc;
+
+    let src = r#"
+import { create_logger, logger_log } from "ink";
+import { launch_future, sleep, select2 } from "builtin";
+import { dropme } from "fixture";
+
+async function job(log: opaque) -> nil {
+    let w = await select2(dropme("x"), sleep(1));
+    logger_log(log, 2, f"lost={w.is_b()}");
+}
+
+offer function main() -> nil {
+    let log = create_logger("t");
+    launch_future(job(log));
+}
+"#;
+    let fixture = Pkg::builder(
+        "fixture",
+        "export host async function dropme(u: str) -> str;\n",
+    )
+    .build();
+    let mut pkgs: Vec<Pkg> = ink_pkgs();
+    pkgs.push(fixture);
+    pkgs.push(
+        rut_driver::Pkg::builder("app", src)
+            .manifest(rut_driver::Manifest::lib("app", &["ink", "fixture"]))
+            .build(),
+    );
+    let compiled = rut_driver::Session::builder()
+        .bundle(program_of(&pkgs))
+        .build()
+        .compile()
+        .unwrap();
+    assert!(
+        compiled.graph.diags.is_empty(),
+        "diags: {:?}",
+        compiled.graph.diags
+    );
+    let prog = compiled.graph.program.expect("linked program");
+    let sink = Rc::new(RefCell::new(Vec::<String>::new()));
+    let sink2 = sink.clone();
+    let ctx = program_of(&pkgs).host_pkg_ctx();
+    let mut hosts = HostRegistry::new();
+    for h in rut_ink::pkg(move |m| sink2.borrow_mut().push(m.to_string())).hosts {
+        hosts.install_host_pkg(&ctx, h);
+    }
+    let drops = Arc::new(AtomicUsize::new(0));
+    let drops2 = drops.clone();
+    let held = Rc::new(RefCell::new(Vec::<Sender<String>>::new()));
+    let held2 = held.clone();
+    rut_vm::register_async!(hosts, "fixture::dropme", (String,) -> String,
+    move |_u: String| {
+        let guard = DropCounter(drops2.clone());
+        let (tx, rx) = oneshot::<String>();
+        held2.borrow_mut().push(tx);
+        async move {
+            let _guard = guard;
+            rx.await.map_err(|_| Trap::new(TrapKind::Invalid, "dropped"))
+        }
+    });
+    hosts.verify_against(&ctx.flatten());
+    let limits = Limits {
+        fuel: Some(4_000_000),
+        heap_limit_bytes: Some(16 * 1024 * 1024),
+    };
+    let mut vm = Vm::builder()
+        .program(Rc::new(prog))
+        .limits(limits)
+        .hosts(hosts)
+        .build()
+        .expect("vm");
+    vm.call::<_, ()>("main", ()).expect("main");
+    // the host read parks, the sleep(1) wins the race, the loser cancels
+    for _ in 0..200 {
+        vm.run_ready().expect("run_ready");
+        if vm.pending_tasks() == 0 {
+            break;
+        }
+        match vm.next_deadline() {
+            Some(d) if d > vm.now_ms() => vm.set_now(d),
+            _ => {}
+        }
+    }
+    assert_eq!(*sink.borrow(), vec!["lost=true"]);
+    assert_eq!(
+        drops.load(Ordering::SeqCst),
+        1,
+        "the cancelled handler future was dropped exactly once"
+    );
+    assert_eq!(
+        held.borrow().len(),
+        1,
+        "the sender was still held by the test"
     );
 }

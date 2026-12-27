@@ -1,7 +1,8 @@
-//! Host-row calls (D8/D18): declared host rows and host async families.
+//! Host-row calls (D8): declared host rows — one row whose ret is
+//! `Future<T>` for a `host async function`.
 
 use super::super::*;
-use crate::keyed::{BodyKey, HostRowRecord, NativeId, NativeTable, NodeKey, TypeKey};
+use crate::keyed::{BodyKey, NativeId, NativeTable, NodeKey, TypeKey};
 
 impl<'a, 'b> Lowerer<'a, 'b> {
     /// Synthesize the EngineNative body for a StackTrace/Weak member
@@ -55,50 +56,6 @@ impl<'a, 'b> Lowerer<'a, 'b> {
         keys.iter().map(|k| self.resolve_wire_key(k, sp)).collect()
     }
 
-    /// Register one synthesized host-async family part: reserve its body
-    /// slot, define the bodyless host-bound FuncCode, record its row.
-    pub(crate) fn synth_host_family(
-        &mut self,
-        decl: &NodeKey,
-        family: crate::keyed::HostAsyncPart,
-        params: Vec<TypeId>,
-        ret: TypeId,
-    ) -> TcResult<u32> {
-        let key = BodyKey::HostFamily {
-            of: decl.clone(),
-            family,
-        };
-        let reg = {
-            let ctx = self.place_ctx();
-            ctx.registration(&key).ok_or(())?
-        };
-        let slot = self.build.body_slot(key.clone()).0;
-        let code = rut_ir::program::FuncCode {
-            name: reg.clone(),
-            host: Some(reg),
-            params: params.clone(),
-            ret,
-            regs: vec![],
-            n_captures: 0,
-            argv: vec![],
-            labels: vec![],
-            code: vec![],
-            spans: vec![],
-            pos: vec![],
-        };
-        self.build.define_body(key.clone(), code);
-        let params_keys = params.iter().map(|t| self.types.key_of(*t)).collect();
-        let ret_key = self.types.key_of(ret);
-        self.hosts.push_synthesized(HostRowRecord {
-            key,
-            decl: decl.clone(),
-            params: params_keys,
-            ret: ret_key,
-            type_params: 0,
-        });
-        Ok(slot)
-    }
-
     #[allow(clippy::too_many_arguments)]
     pub(crate) fn lower_host_call(
         &mut self,
@@ -106,25 +63,11 @@ impl<'a, 'b> Lowerer<'a, 'b> {
         node: IrNode,
         call: &CallIr,
         decl: &NodeKey,
-        is_async: bool,
         args: &[u16],
         node_ty: &TypeKey,
         sp: ModuleFileSpan,
     ) -> TcResult<TypeId> {
         let _ = (ir, node);
-        if is_async || call.facts.is_async {
-            let params: Vec<TypeId> = call
-                .facts
-                .host_params
-                .iter()
-                .map(|k| self.ty(k))
-                .collect::<TcResult<_>>()?;
-            let ret = match &call.facts.host_ret {
-                Some(k) => self.ty(k)?,
-                None => TY_NIL,
-            };
-            return self.lower_host_future(decl, params, ret, args, node_ty, sp);
-        }
         let (key, facts) = {
             let ctx = self.place_ctx();
             (ctx.body_key(decl), ctx.decl_facts(decl))

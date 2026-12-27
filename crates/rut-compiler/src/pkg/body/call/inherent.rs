@@ -260,6 +260,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                 }
             }
             let ret_ty = ret.map(|r| this.resolve_type_now(r)).unwrap_or(TY_NIL);
+            let ret_ty = this.future_ret(member_is_async, ret_ty);
             this.env.unsee(saved);
             (ptys, ret_ty)
         });
@@ -279,19 +280,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                 );
             }
         }
-        self.note_inherent(
-            dname,
-            mnode,
-            self_ty,
-            &subst,
-            &ptys,
-            ret_ty,
-            member_is_async,
-        );
-        // the parked-stack law's call shape: receiver first
-        if member_is_async {
-            return Ok(crate::pkg::body::asyncfn::call::make_future(self, ret_ty));
-        }
+        self.note_inherent(dname, mnode, self_ty, &subst, &ptys, ret_ty);
         Ok(ret_ty)
     }
 
@@ -399,7 +388,6 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                 .is_some_and(|p| self.pkg_scope.is_self_param(*p)),
             params: ptys.iter().map(|t| self.types.key_of(*t)).collect(),
             ret: self.types.key_of(ret),
-            is_async: md.is_async(),
             marker: md.marker().map(|m| self.pkg_scope.ir_name(mnode.file, m)),
             requires,
             vis: match md.vis() {
@@ -430,13 +418,11 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         subst: &[(rut_ir::Name, TypeId)],
         ptys: &[TypeId],
         ret: TypeId,
-        is_async: bool,
     ) {
         if let Some(d) = self.build.find_data(self.pkg_scope, dname).cloned() {
             let mk = self.local_member_key(&d, mnode, receiver, subst, ptys, ret);
             self.recorder.note_target(CallTarget::Method(mk));
         }
-        self.recorder.note_async(is_async);
     }
 
     #[allow(clippy::too_many_arguments)] // the resolved call facts — plumbing
@@ -448,10 +434,9 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         subst: &[(rut_ir::Name, TypeId)],
         params: &[TypeId],
         ret: TypeId,
-        is_async: bool,
     ) {
         let mut ptys = vec![receiver];
         ptys.extend_from_slice(params);
-        self.record_local_method_target(dname, mnode, receiver, subst, &ptys, ret, is_async);
+        self.record_local_method_target(dname, mnode, receiver, subst, &ptys, ret);
     }
 }

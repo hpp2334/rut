@@ -36,9 +36,8 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         // the bodyless thunk inst, one call shape. A local host row
         // is ordinary source here: `local_host_as_foreign` lowers it
         // through the one row-lowering, `compile_foreign_call` emits.
-        // The route rides BEFORE the async landing — an async host row
-        // mints the host future over its `__start` cell, never the
-        // ordinary call.
+        // The route rides BEFORE the async landing — a host async row
+        // is ordinary here (its ret IS `Future<T>`).
         if fd.linkage() == rut_ast::Linkage::Host {
             let ef = self.local_host_as_foreign(nid, fnode, sp)?;
             return self.compile_foreign_call(nid, &ef, generics, args, expected, sp);
@@ -249,20 +248,13 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                 )
             })
             .unwrap_or(TY_NIL);
+        let ret_ty = self.future_ret(callee_is_async, ret_ty);
         let type_args: Vec<crate::keyed::TypeKey> =
             subst.iter().map(|(_, t)| self.types.key_of(*t)).collect();
-        self.recorder.note_async(callee_is_async);
         self.recorder.note_target(crate::keyed::CallTarget::Free {
             decl: self.pkg_scope.node_key(fnode.file, fnode.value.any()),
             type_args,
         });
-        // the parked-stack law's call shape: an async callee mints a
-        // cold future over the instantiation — the ordinary generic
-        // lane above resolved it (generics included); the call's value
-        // is the `Future<ret>` cell
-        if callee_is_async {
-            return Ok(crate::pkg::body::asyncfn::call::make_future(self, ret_ty));
-        }
         Ok(ret_ty)
     }
 
@@ -336,22 +328,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             }
         }
         let _fid = proj.mint();
-        let method_async = mnode.get(self.pkg_scope.files()).is_async();
-        self.record_local_method_target(
-            dname,
-            mnode,
-            self_ty,
-            &proj.subst,
-            &proj.ptys,
-            proj.ret,
-            method_async,
-        );
-        // the parked-stack law's call shape: an async method mints a
-        // cold future over its instantiation (the receiver is the
-        // pooled span's first register, the callee's parameter order)
-        if method_async {
-            return Ok(crate::pkg::body::asyncfn::call::make_future(self, proj.ret));
-        }
+        self.record_local_method_target(dname, mnode, self_ty, &proj.subst, &proj.ptys, proj.ret);
         // the pool span is the callee's whole parameter list: a
         // receiver-bearing member's first argument IS the receiver
         Ok(proj.ret)

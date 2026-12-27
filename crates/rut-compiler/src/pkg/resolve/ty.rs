@@ -123,7 +123,6 @@ impl Types {
                 name: tm.name.clone(),
                 params,
                 ret,
-                is_async: tm.is_async,
             });
         }
         self.set_iface_methods(id, methods);

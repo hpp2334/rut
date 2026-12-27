@@ -143,7 +143,7 @@ pub(crate) fn lower_child_body<'a>(
 ) -> TcResult<()> {
     let node = match &body_key {
         BodyKey::Node { node, .. } => node.clone(),
-        BodyKey::EngineNative(_) | BodyKey::HostFamily { .. } => return Err(()),
+        BodyKey::EngineNative(_) => return Err(()),
     };
     let sp = ir.span(ir.body);
     let at = sp.range(0, 0);
@@ -216,7 +216,9 @@ pub(crate) fn lower_child_body<'a>(
     }
     let ret_ty = child.ty(&ir.ret)?;
     let name: Box<str> = match node.node.kind {
-        rut_ast::NodeKindId::AsyncBlock => format!("async@{}", node.node.idx).into(),
+        rut_ast::NodeKindId::AsyncBlock | rut_ast::NodeKindId::Block => {
+            format!("async@{}", node.node.idx).into()
+        }
         _ => format!("lambda@{}", node.node.idx).into(),
     };
     let shape = FuncShape {

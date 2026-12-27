@@ -214,16 +214,12 @@ fn offer_pkg(table: &mut BTreeMap<String, StagedPkg>, pkg: StagedPkg) {
 /// scope = spec (the registration naming has no override), each row
 /// carries its `(params, ret)` keyed by its scope-relative name
 /// (`name` at the root, `path::name` under a module — the full
-/// registration string is `scope::<rel>`), and async rows expand
-/// into their family (`__start` params→opaque, `__yield`
-/// opaque→i32, `__take` opaque→ret, `__cancel` opaque→nil)
-/// onto that same qualified name, exactly as
-/// `register_async!`'s emitter spells them. Snapshot semantics:
-/// build once per boot lane; rebuild if mounts change after.
+/// registration string is `scope::<rel>`); an async row's `ret` shape
+/// is already `Future<answer>`. Snapshot semantics: build once per
+/// boot lane; rebuild if mounts change after.
 pub(crate) fn host_pkg_context(
     rows: impl IntoIterator<Item = (Spec, Vec<rut_compiler::HostRow>)>,
 ) -> rut_vm::interp::HostPkgContext {
-    use rut_ir::types::{Shape, TY_I32, TY_NIL, TY_OPAQUE};
     let mut ctx = rut_vm::interp::HostPkgContext::default();
     for (spec, rows) in rows {
         if rows.is_empty() {
@@ -236,39 +232,6 @@ pub(crate) fn host_pkg_context(
         for row in rows {
             let rel = row.rel_name();
             ctx.declare(scope, &rel, row.params().to_vec(), row.ret());
-            if !row.is_async() {
-                continue;
-            }
-            // the row family: start answers the state cell (the
-            // Completer box, `opaque`), yield is the probe the engine
-            // polls, take marshals the answer through the decl's own
-            // return shape, cancel is the best-effort abort arm — the
-            // shapes are the family's wire (the shaped host
-            // contract, L5)
-            ctx.declare(
-                scope,
-                &format!("{rel}__start"),
-                row.params().to_vec(),
-                Shape::elem(TY_OPAQUE),
-            );
-            ctx.declare(
-                scope,
-                &format!("{rel}__yield"),
-                vec![Shape::elem(TY_OPAQUE)],
-                Shape::elem(TY_I32),
-            );
-            ctx.declare(
-                scope,
-                &format!("{rel}__take"),
-                vec![Shape::elem(TY_OPAQUE)],
-                row.ret(),
-            );
-            ctx.declare(
-                scope,
-                &format!("{rel}__cancel"),
-                vec![Shape::elem(TY_OPAQUE)],
-                Shape::elem(TY_NIL),
-            );
         }
     }
     ctx

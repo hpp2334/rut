@@ -12,10 +12,11 @@
 //! compiler-limitation rule holds at the row: every signature must be
 //! concrete over the crossing set, or the row refuses at its own span.
 //!
-//! An async row lowers like any other row (its `is_async` flag rides
-//! the row); the compiler lowers its call sites to `Op::Call __start`
-//! plus `Op::HostFuture`, and the embedder registers the row family
-//! with `rut_vm::register_async!`.
+//! An async row is one row whose return shape is `Shape::future(answer)`
+//! (`host async function` is sugar over a signature returning
+//! `Future<T>`): the call site is an ordinary host call, the laid
+//! thunk answers `Future<T>`, and the embedder registers one `async`
+//! handler with `rut_vm::register_async!`.
 
 use crate::filed::InFile;
 use crate::pkg::build::Build;
@@ -230,9 +231,42 @@ pub(crate) fn row_of(
     let rty = match sf.ret {
         Some(r) => {
             let tyname = ty_text(files, file, ast, r);
-            annotation_shape(&fname, &tyname, ast, r).map_err(|m| (sp, m))?
+            let shape = annotation_shape(&fname, &tyname, ast, r).map_err(|m| (sp, m))?;
+            if sf.is_async() {
+                // a host future answers one crossing shape, never a
+                // tuple — refuse at the row's span before Shape::future
+                // would panic in const evaluation
+                if shape
+                    .nodes()
+                    .iter()
+                    .any(|n| matches!(n, rut_ir::types::Node::Tuple(_)))
+                {
+                    return Err((
+                        sp,
+                        format!(
+                            "host function `{fname}`: `{tyname}` — an async host function's answer is one crossing shape, never a tuple"
+                        ),
+                    ));
+                }
+                if shape.nodes().len() >= rut_ir::types::SHAPE_CAP {
+                    return Err((
+                        sp,
+                        format!(
+                            "host function `{fname}`: `{tyname}` — a host signature's shape is at most 16 nodes"
+                        ),
+                    ));
+                }
+            }
+            shape
         }
         None => Shape::elem(TY_NIL),
+    };
+    // `async` is sugar over `Future<T>`: the row's ret shape carries the
+    // future wrapper, exactly as its declared `DeclSpec` ret key does
+    let rty = if sf.is_async() {
+        Shape::future(rty)
+    } else {
+        rty
     };
     // the type parameters are the compiler's own lane: each one
     // crosses as its linked type id, PREPENDED to the argv — the
@@ -248,7 +282,6 @@ pub(crate) fn row_of(
         name: fname,
         params: ptys,
         ret: rty,
-        is_async: sf.is_async(),
         type_params,
         is_pub: sf.vis() == Vis::Pub,
     })
@@ -322,7 +355,6 @@ pub(crate) fn rows_of(files: &PkgFiles, modules: &ModuleTree) -> Vec<HostRow> {
 #[derive(Default)]
 pub(crate) struct HostRows {
     entries: Vec<HostRowEntry>,
-    synth: Vec<HostRowRecord>,
 }
 
 /// One laid host row: the declared row, its module, its leaf name and
@@ -335,24 +367,14 @@ pub(crate) struct HostRowEntry {
 }
 
 impl HostRows {
-    /// Every declared free row's record, then the synthesized family rows.
+    /// Every declared free row's record.
     pub(crate) fn records(&self) -> impl Iterator<Item = &HostRowRecord> {
-        self.entries
-            .iter()
-            .map(|e| &e.record)
-            .chain(self.synth.iter())
+        self.entries.iter().map(|e| &e.record)
     }
 
     /// The declared own rows (the exports' read).
     pub(crate) fn entries(&self) -> &[HostRowEntry] {
         &self.entries
-    }
-
-    /// Register a synthesized host-family row (idempotent by record key).
-    pub(crate) fn push_synthesized(&mut self, record: HostRowRecord) {
-        if !self.synth.iter().any(|r| r.key == record.key) {
-            self.synth.push(record);
-        }
     }
 }
 
@@ -466,8 +488,5 @@ pub(crate) fn lay(
             });
         }
     }
-    Ok(HostRows {
-        entries,
-        synth: Vec::new(),
-    })
+    Ok(HostRows { entries })
 }

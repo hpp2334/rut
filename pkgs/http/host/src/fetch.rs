@@ -3,15 +3,13 @@
 //! playground's transport, and the swappable-backend seam's second
 //! reference backend beside the reqwest lane (which stays native).
 //!
-//! THE SHAPE (the seam contract — answer `out` exactly once, then
-//! drive the writer, never block the VM thread):
+//! THE SHAPE (the seam contract — one `send` future resolving at
+//! HEADERS, then drive the writer, never block the VM thread):
 //!
-//! - `http_send` resolves at HEADERS: one `spawn_local` task awaits
-//!   `window.fetch(..)`, reads the status, mints
-//!   [`HttpResponse::streaming`], registers the send future's cancel
-//!   slot (BEFORE the completion — a loser-cancel in the resolve
-//!   window must find it, the reqwest lane's order), completes the
-//!   send completer, and keeps pumping the body on the same task.
+//! - `http_send` resolves at HEADERS: the engine polls the future, which
+//!   awaits `window.fetch(..)`, reads the status, mints
+//!   [`HttpResponse::streaming`], and spawns the body pump; the promise
+//!   callback wakes the machine through its wake cell.
 //! - The body rides the stream's DEFAULT reader, ONE read per step —
 //!   each step suspends at its `read().await`, so the JS microtask
 //!   queue drains between steps and the VM thread never blocks. The
@@ -32,11 +30,9 @@
 //!   single JS thread between that check and the push — so the
 //!   condvar gate below [`HttpBodyWriter::push_chunk`] is never
 //!   reached here.
-//! - CANCEL is the same wire-abort: the between-read
+//! - CANCEL is a drop: the between-read
 //!   [`HttpBodyWriter::cancelled`] probe drops the response (the
-//!   reader releases, the connection closes) and every pump end —
-//!   EOF, mid-read failure, or the cancel drop — retires the send
-//!   slot through the pkg's [`CancelReg`].
+//!   reader releases, the connection closes).
 //! - NO WINDOW (node, the smoke): the immediate status-0 transport
 //!   failure — no JS call, no panic. The born-dead source answers
 //!   the body/stream lanes with the disclosed degrades, so an
@@ -50,6 +46,8 @@
 //! seam's shared installer ([`crate::pkg_send_with_reg`]) — no
 //! second grammar, the same law the reqwest lane runs.
 
+use std::future::Future;
+use std::pin::Pin;
 use std::sync::Arc;
 
 use wasm_bindgen::prelude::Closure;
@@ -57,37 +55,35 @@ use wasm_bindgen::{JsCast, JsValue};
 use wasm_bindgen_futures::JsFuture;
 
 use rut_vm::interp::HostPkg;
-use rut_vm::{Completer, Hosted};
+use rut_vm::Hosted;
 
-use crate::{pkg_send_with_reg, CancelReg, HttpBackend, HttpBodyWriter, HttpRequest, HttpResponse};
+use crate::{pkg_send_with_reg, HttpBackend, HttpBodyWriter, HttpRequest, HttpResponse};
 
 // ------------------------------------------------------- the backend ---
 
-/// The fetch backend: the window's `fetch`, driven on `spawn_local`
-/// tasks. Holds the pkg's cancel registry — the send slot's wire-abort
-/// bookkeeping, shared with the row arms exactly like the reqwest
-/// lane's. No client state: each send is one `fetch` call and the
+/// The fetch backend: the window's `fetch`, driven by the engine's
+/// poll of the returned future while the body pump runs on a spawned
+/// task. No client state: each send is one `fetch` call and the
 /// browser owns connection pooling.
-pub struct FetchBackend {
-    reg: CancelReg,
-}
+pub struct FetchBackend;
 
 impl HttpBackend for FetchBackend {
-    fn send(&self, req: &HttpRequest, out: Completer<Hosted<HttpResponse>>) {
+    fn send(
+        &self,
+        req: &HttpRequest,
+    ) -> Pin<Box<dyn Future<Output = Hosted<HttpResponse>> + 'static>> {
         let Some(window) = web_sys::window() else {
             // the no-DOM host (node, the smoke): the immediate
             // status-0 transport failure — the kept law, no JS call,
             // no panic
-            out.complete(Hosted::new(HttpResponse::failed(
-                "fetch: no window on this host (the network is unavailable)".to_string(),
-            )));
-            return;
+            return Box::pin(async move {
+                Hosted::new(HttpResponse::failed(
+                    "fetch: no window on this host (the network is unavailable)".to_string(),
+                ))
+            });
         };
-        let reg = self.reg.clone();
         let req = req.clone();
-        wasm_bindgen_futures::spawn_local(async move {
-            send_fetch(window, req, out, reg).await;
-        });
+        Box::pin(send_fetch(window, req))
     }
 }
 
@@ -98,12 +94,8 @@ impl HttpBackend for FetchBackend {
 /// (the kept law); a window-less host answers the immediate failure.
 /// Requires the `fetch` cargo feature on wasm32.
 pub(crate) fn host_pkg() -> HostPkg {
-    let reg = CancelReg::default();
-    let backend = Arc::new(FetchBackend { reg: reg.clone() });
-    pkg_send_with_reg(
-        move |req: &HttpRequest, out: Completer<Hosted<HttpResponse>>| backend.send(req, out),
-        reg,
-    )
+    let backend = Arc::new(FetchBackend);
+    pkg_send_with_reg(move |req| backend.send(req))
 }
 
 /// The package as its crate hands it over — BOTH halves: the zip and
@@ -115,16 +107,10 @@ pub fn pkg_fetch() -> rut_driver::Package {
 
 // -------------------------------------------------- the send + pump ----
 
-/// The send task: fetch → HEADERS → complete → pump. The failure
-/// paths all land the same way — [`HttpResponse::failed`] into the
-/// send completer (status 0, the born-dead body) — never a JS panic
-/// and never a trap.
-async fn send_fetch(
-    window: web_sys::Window,
-    req: HttpRequest,
-    out: Completer<Hosted<HttpResponse>>,
-    reg: CancelReg,
-) {
+/// The send future: fetch → HEADERS → answer, then spawn the body
+/// pump. The failure paths all land the same way — [`HttpResponse::failed`]
+/// (status 0, the born-dead body) — never a JS panic and never a trap.
+async fn send_fetch(window: web_sys::Window, req: HttpRequest) -> Hosted<HttpResponse> {
     // the request: canonical verb, the "\n"-joined `Name: value` block,
     // bytes with empty = none (the crossing's disclosed merge)
     let init = web_sys::RequestInit::new();
@@ -132,10 +118,7 @@ async fn send_fetch(
     let headers = match web_sys::Headers::new() {
         Ok(h) => h,
         Err(e) => {
-            out.complete(Hosted::new(HttpResponse::failed(format!(
-                "fetch headers: {e:?}"
-            ))));
-            return;
+            return Hosted::new(HttpResponse::failed(format!("fetch headers: {e:?}")));
         }
     };
     for line in req.headers.split('\n') {
@@ -143,16 +126,14 @@ async fn send_fetch(
             continue;
         }
         let Some((name, value)) = line.split_once(':') else {
-            out.complete(Hosted::new(HttpResponse::failed(format!(
+            return Hosted::new(HttpResponse::failed(format!(
                 "bad header line `{line}` (want `Name: value`)"
-            ))));
-            return;
+            )));
         };
         if headers.append(name.trim(), value.trim()).is_err() {
-            out.complete(Hosted::new(HttpResponse::failed(format!(
+            return Hosted::new(HttpResponse::failed(format!(
                 "bad header `{name}` (the browser refused it)"
-            ))));
-            return;
+            )));
         }
     }
     init.set_headers(&headers);
@@ -163,45 +144,35 @@ async fn send_fetch(
     let answered = match JsFuture::from(sent).await {
         Ok(v) => v,
         Err(e) => {
-            out.complete(Hosted::new(HttpResponse::failed(format!(
-                "fetch failed: {e:?}"
-            ))));
-            return;
+            return Hosted::new(HttpResponse::failed(format!("fetch failed: {e:?}")));
         }
     };
     let resp: web_sys::Response = match answered.dyn_into() {
         Ok(r) => r,
         Err(_) => {
-            out.complete(Hosted::new(HttpResponse::failed(
+            return Hosted::new(HttpResponse::failed(
                 "fetch answered something that is not a Response".to_string(),
-            )));
-            return;
+            ));
         }
     };
-    // HEADERS — the send resolves here; the body stays unread
+    // HEADERS — the send future resolves here; the body stays unread
     let (answer, writer) = HttpResponse::streaming(resp.status());
-    // the send future's cancel slot, registered BEFORE the completion
-    // (a loser-cancel in the resolve window must find it — the reqwest
-    // lane's order)
-    reg.insert(out.id(), writer.source());
-    out.complete(Hosted::new(answer));
     let body = match resp.body() {
         Some(stream) => match web_sys::ReadableStreamDefaultReader::new(&stream) {
             Ok(reader) => reader,
             Err(e) => {
-                reg.remove(out.id());
                 writer.fail(format!("stream reader: {e:?}"));
-                return;
+                return Hosted::new(answer);
             }
         },
         // a null-body response (204, HEAD): headers only, clean EOF
         None => {
-            reg.remove(out.id());
             writer.end();
-            return;
+            return Hosted::new(answer);
         }
     };
-    pump(body, writer, out.id(), reg).await;
+    wasm_bindgen_futures::spawn_local(pump(body, writer));
+    Hosted::new(answer)
 }
 
 /// The body pump: the default reader, ONE read per step — each step
@@ -210,18 +181,11 @@ async fn send_fetch(
 /// and re-checks the two probes between steps: the wire-abort
 /// (cancel drops the response — the connection closes) and the
 /// budget gate (a park re-arms on a later macrotask — [`tick`]).
-/// Every end retires the send slot through the registry.
-async fn pump(
-    reader: web_sys::ReadableStreamDefaultReader,
-    writer: HttpBodyWriter,
-    send_id: usize,
-    reg: CancelReg,
-) {
+async fn pump(reader: web_sys::ReadableStreamDefaultReader, writer: HttpBodyWriter) {
     loop {
         // the between-chunk cancel probe: a marked source ends the
         // pump here — the reader releases, the connection closes
         if writer.cancelled() {
-            reg.remove(send_id);
             return;
         }
         // the budget gate, wasm flavor: park without reading — one
@@ -234,7 +198,6 @@ async fn pump(
         let step = match JsFuture::from(reader.read()).await {
             Ok(v) => v,
             Err(e) => {
-                reg.remove(send_id);
                 writer.fail(format!("stream read failed: {e:?}"));
                 return;
             }
@@ -247,7 +210,6 @@ async fn pump(
             .and_then(|d| d.as_bool())
             .unwrap_or(false);
         if done {
-            reg.remove(send_id);
             writer.end();
             return;
         }
@@ -258,7 +220,6 @@ async fn pump(
             }
             // a done-less result with no payload is an EOF spelling
             _ => {
-                reg.remove(send_id);
                 writer.end();
                 return;
             }

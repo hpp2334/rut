@@ -171,10 +171,8 @@ impl<'a> PkgScope<'a> {
     /// Bind an imported function before body compilation. `site` is
     /// the importing module — the per-file binding law: the row
     /// resolves only in the file whose own `import` wrote the name.
-    /// `is_async` marks the host future lane (`host async function`);
     /// `host` carries the row's registration name (`<scope>::<name>`)
-    /// when the exporter is a decl/native module — the minted row
-    /// family's host ids derive from it. `is_intrinsic` is the
+    /// when the exporter is a host row. `is_intrinsic` is the
     /// declaring row's v36 linkage flag (the call site lowers it from
     /// the compiler's table).
     #[allow(clippy::too_many_arguments)] // the arity IS the pass's shape — plumbing, not an API to nest
@@ -185,7 +183,6 @@ impl<'a> PkgScope<'a> {
         func: u32,
         params: Vec<TypeId>,
         ret: TypeId,
-        is_async: bool,
         host: Option<String>,
         type_params: u32,
         is_intrinsic: bool,
@@ -198,7 +195,6 @@ impl<'a> PkgScope<'a> {
                 func,
                 params,
                 ret,
-                is_async,
                 host,
                 type_params,
                 is_intrinsic,
@@ -335,7 +331,6 @@ impl<'a> PkgScope<'a> {
         args: Vec<TypeId>,
         ret: TypeId,
         is_intrinsic: bool,
-        is_async: bool,
         decl: Option<NodeKey>,
     ) {
         self.foreign_generic_fns.insert(
@@ -348,7 +343,6 @@ impl<'a> PkgScope<'a> {
                 args,
                 ret,
                 is_intrinsic,
-                is_async,
                 decl,
             },
         );
@@ -461,17 +455,15 @@ pub(crate) struct ForeignGeneric {
 }
 
 /// An imported function: the exporter's scope-qualified id and
-/// signature. `is_async`/`host` are the host future lane's fields (a
-/// decl/native exporter's `host async function`): the call site calls
-/// `__start` and mints the future over its state cell with
-/// `Op::HostFuture`; the rows register under `host`.
+/// signature. An `async` declaration's ret is its composed `Future<T>`;
+/// `host` carries the registration name for a `host function` row — a
+/// `host async function` is one row whose ret is `Future<T>`.
 #[derive(Clone, Debug)]
 pub(crate) struct ForeignFn {
     pub(crate) name: rut_ir::Name,
     pub(crate) func: u32,
     pub(crate) params: Vec<TypeId>,
     pub(crate) ret: TypeId,
-    pub(crate) is_async: bool,
     pub(crate) host: Option<String>,
     /// the row's declared TYPE parameters (`export host function
     /// f<T>()`): the call spelling validates their count and the argv
@@ -550,7 +542,6 @@ pub(crate) struct GenMethodRow {
     pub(crate) ret: TypeId,
     pub(crate) fid: u32,
     pub(crate) generics: Vec<rut_ir::Name>,
-    pub(crate) is_async: bool,
     pub(crate) marker: u8,
 }
 
@@ -572,9 +563,8 @@ pub(crate) struct ForeignInherent {
 /// parameter names in order, and the `#<param>`-spelled signature the
 /// call site typechecks (and infers) against. `is_intrinsic` marks the
 /// engine's generic rows (the launcher's `completer`) — the call
-/// lowers from the compiler's table, never a mirror instantiation;
-/// `is_async` marks a generic `export async function` — the call mints
-/// a cold future over the mirror instantiation.
+/// lowers from the compiler's table, never a mirror instantiation; an
+/// `async` generic export's ret is its composed `Future<T>`.
 #[derive(Clone, Debug)]
 pub(crate) struct ForeignGenericFn {
     pub(crate) name: rut_ir::Name,
@@ -584,7 +574,6 @@ pub(crate) struct ForeignGenericFn {
     pub(crate) args: Vec<TypeId>,
     pub(crate) ret: TypeId,
     pub(crate) is_intrinsic: bool,
-    pub(crate) is_async: bool,
     /// the declaration node key (Phase 2's keyed call target)
     pub(crate) decl: Option<NodeKey>,
 }

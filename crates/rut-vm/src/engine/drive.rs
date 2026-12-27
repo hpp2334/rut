@@ -66,10 +66,10 @@ pub(in crate::engine) struct Sched {
     /// continues it).
     pub(in crate::engine) fuel_parked: Option<u32>,
     /// the machine's ONE wake cell — the registry's Arc, carried over
-    /// by the boot join. Every host future's settle bumps it
-    /// (`Completer::complete`/`fail` → `HostWakes::bump`), so a
-    /// driving loop parked on it wakes exactly when a settle lands.
-    /// One cell per machine, shared by every host future in it.
+    /// by the boot join. Every host future's waker wakes it
+    /// (`HostWakes::bump`), so a driving loop parked on it wakes exactly
+    /// when a host future makes progress. One cell per machine, shared
+    /// by every host future in it.
     wakes: HostWakesHandle,
     /// the wake-cell epoch the CURRENT driving turn's poll started at:
     /// `run_until_idle` snapshots it before each `run_ready`, and
@@ -114,13 +114,17 @@ impl Vm {
     }
 
     /// The machine's ONE wake cell (a clone of the Arc the boot join
-    /// carried over from the registry) — the sugars mint every host
-    /// future's `Completer` against
-    /// it, and the driving loop's park lane (`wait_hosts`, ridden by
-    /// `run_until_idle`) waits on it. Every settle bumps the
+    /// carried over from the registry) — every host future's waker is
+    /// derived from it, and the driving loop's park lane (`wait_hosts`,
+    /// ridden by `run_until_idle`) waits on it. Every wake bumps the
     /// generation; a waiter that parked before it wakes.
     pub fn host_wakes(&self) -> HostWakesHandle {
         self.sched().wakes.clone()
+    }
+
+    /// The machine's one host-future waker — `Waker::from` the wake cell.
+    pub(crate) fn host_waker(&self) -> std::task::Waker {
+        std::task::Waker::from(self.host_wakes())
     }
 
     /// Expire due timer futures — each expired one settles
@@ -187,8 +191,8 @@ impl Vm {
     /// Park until a host future settles (or `timeout` fires) — answers
     /// whether the wake fired. Only from the driving thread, and only
     /// while the machine is quiescent (between polls — `run_until_idle`
-    /// is the only caller): the workers touch only the Completers'
-    /// atomics and this cell, so a parked driver cannot race the heap.
+    /// is the only caller): the workers touch only their futures' shared
+    /// state and this cell, so a parked driver cannot race the heap.
     /// The park's epoch is the snapshot the driving turn took BEFORE
     /// its poll (`sched.seen`): a settle that landed between the poll
     /// and this park already moved the cell past it, so the door

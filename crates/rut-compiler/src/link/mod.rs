@@ -329,7 +329,6 @@ impl<'w> Linker<'w> {
                             .filter_map(|k| resolve_key(k, &type_ids))
                             .collect(),
                         ret: resolve_key(&m.ret, &type_ids).unwrap_or(rut_ir::types::TY_NIL),
-                        is_async: m.is_async,
                     }
                 })
                 .collect();
@@ -617,9 +616,6 @@ fn key_desc(key: &BodyKey) -> String {
                 node.node.idx,
                 type_args.len()
             )
-        }
-        BodyKey::HostFamily { of, family } => {
-            format!("family@{:?}:{}:{family:?}", of.pkg.pkg(), of.node.idx)
         }
         BodyKey::EngineNative(id) => format!("engine-native#{}", id.0),
     }

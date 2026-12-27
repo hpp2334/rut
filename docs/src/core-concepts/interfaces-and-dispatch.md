@@ -258,8 +258,9 @@ body method (one per struct, the signature checked against the
 contract — dispatched through a designated slot, never an itable
 lookup), and the async protocol
 lives on the engine's own type in `builtin`, `Future<T>` — one cell
-the engine mints (`Op::MakeFuture` / `Op::HostFuture` and the launcher
-natives) and `Op::Await` consumes. Its source declares no field and no
+the engine mints (`Op::MakeFuture` in the body that spells the async
+block — a spelled `async { }` or an `async function`'s desugared body —
+and the launcher natives) and `Op::Await` consumes. Its source declares no field and no
 constructor, so a user type cannot BE one. See
 [the async model](async-model.md),
 [interfaces](../reference/interfaces.md),

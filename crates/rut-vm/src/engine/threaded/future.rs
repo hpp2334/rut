@@ -1,9 +1,8 @@
-//! Threaded future bodies: the four future ops — the body mints
-//! (`MakeFuture` / `MakeFutureI`, the MakeClosure law's retain
-//! discipline), the host mint (`HostFuture`), and the await (the one
-//! op that parks the running task's call stack). A crossing may
-//! relocate the stack — the await answers `Done(Parked)` (the step
-//! ends) or `Redispatch` (the body was entered inline).
+//! Threaded future bodies: the two future ops — the body mint
+//! (`MakeFuture`, the MakeClosure law's retain discipline) and the
+//! await (the one op that parks the running task's call stack). A
+//! crossing may relocate the stack — the await answers `Done(Parked)`
+//! (the step ends) or `Redispatch` (the body was entered inline).
 
 use super::*;
 use crate::engine::task::{Park, Waiting};
@@ -48,98 +47,6 @@ impl Vm {
         // the thunk's MINT reference is the future's body reference —
         // no release here (the future cell owns it from now on)
         let fut = self.heap().alloc_future(self.regs_ty(*dst), thunk, None)?;
-        self.store_result_raw(regs, *dst, fut);
-        Ok(Flow::Next(pc + 1))
-    }
-
-    /// `MakeFutureI` — the interface twin: `func` is read from
-    /// `vtables[recv_ty][slot]` by `CallI`'s receiver law.
-    pub(crate) unsafe fn t_make_future_i(
-        &mut self,
-        op: &Op,
-        regs: *mut Slot,
-        pc: u32,
-    ) -> Result<Flow<Step>, Trap> {
-        let Op::MakeFutureI {
-            dst,
-            slot,
-            argv_off,
-            argc,
-        } = op
-        else {
-            unreachable_op!("op_makefuturei: unexpected op")
-        };
-        let prog = self.code().program_rc();
-        let captures = self.cur_argv(&prog, *argv_off, *argc);
-        let recv = captures[0];
-        let ty = self
-            .scalar_recv_ty(recv)
-            .unwrap_or_else(|| self.effective_ty(self.reg(recv)));
-        // the declared-fill law: every declared (type × interface) pair
-        // answers EVERY slot of that interface — the walk's finish
-        // (the Linker's `Program::finish`)
-        let Some(func) = self.code().program().vtables[ty.as_bits() as usize][*slot as usize]
-        else {
-            unreachable!("declared-fill law, the Linker (Program::finish)")
-        };
-        let caps: Vec<Slot> = captures
-            .iter()
-            .map(|&c| unsafe { *regs.add(c as usize) })
-            .collect();
-        let nparams = self.code().program().funcs[func as usize].params.len();
-        let cap_tys: Vec<TypeId> = (nparams.saturating_sub(caps.len())..nparams)
-            .map(|i| self.param_ty(func, i))
-            .collect();
-        for (&c, &t) in caps.iter().zip(cap_tys.iter()) {
-            if self.is_ref(t) {
-                self.heap().retain(c);
-            }
-        }
-        let thunk = self.heap().alloc_closure(func, caps)?;
-        // the thunk's MINT reference is the future's body reference
-        let fut = self.heap().alloc_future(self.regs_ty(*dst), thunk, None)?;
-        self.store_result_raw(regs, *dst, fut);
-        Ok(Flow::Next(pc + 1))
-    }
-
-    /// `HostFuture` — mint a RUNNING future over a host async fn's
-    /// state cell (the `opaque` the `<name>__start` row answered) and
-    /// its three rows.
-    pub(crate) unsafe fn t_host_future(
-        &mut self,
-        op: &Op,
-        regs: *mut Slot,
-        pc: u32,
-    ) -> Result<Flow<Step>, Trap> {
-        let Op::HostFuture {
-            dst,
-            cell,
-            poll,
-            take,
-            cancel,
-        } = op
-        else {
-            unreachable_op!("op_hostfuture: unexpected op")
-        };
-        let state = unsafe { *regs.add(*cell as usize) };
-        self.heap().retain(state);
-        let fut = self.heap().alloc_future(
-            self.regs_ty(*dst),
-            Slot::null(),
-            Some(Source::Host {
-                cell: state,
-                poll: *poll,
-                take: *take,
-                cancel: *cancel,
-            }),
-        )?;
-        {
-            let c = cell_of(fut);
-            let CellData::Future(fc) = &c.data else {
-                unreachable!("the mint is a future cell")
-            };
-            fc.borrow_mut().state = FutureState::Running(Driver::Source);
-        }
         self.store_result_raw(regs, *dst, fut);
         Ok(Flow::Next(pc + 1))
     }

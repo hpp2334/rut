@@ -192,32 +192,6 @@ impl Vm {
         Ok(())
     }
 
-    /// Invoke a host slot's body directly on prepared argument slots —
-    /// the engine's one host-call unit for the drive lane's thunk crossing;
-    /// the hot op path is [`Vm::call_host`], which owns the register
-    /// write-back. The
-    /// binding was resolved at boot; a body reports its trap through the
-    /// channel. The crossing's `Frame::Host` pushes for the body's
-    /// duration (the same law `call_host` keeps), so a nested rut call
-    /// stacks above it and the trace sees the crossing. The answer is
-    /// the raw out slot plus the join's frozen ret-ref bit — the
-    /// caller owns the reference.
-    pub(crate) fn call_host_entry(
-        &mut self,
-        func: u32,
-        args: &[Slot],
-    ) -> Result<(Slot, bool), Trap> {
-        let slot = self.domains().hosts.slot(func);
-        self.domains().stack.push_host(func);
-        let out = (slot.code)(self, args, slot.ctx, slot.ret_ty);
-        let d = self.domains();
-        d.stack.pop_host(func);
-        if let Some(t) = d.hosts.take_trap() {
-            return Err(t);
-        }
-        Ok((out, slot.ret_ref))
-    }
-
     pub(crate) fn trap_taken(&mut self, t: Trap) -> Slot {
         self.domains().hosts.set_trap(t);
         Slot::int(0)

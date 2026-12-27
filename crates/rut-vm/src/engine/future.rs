@@ -18,6 +18,7 @@ use super::frame::CallStack;
 use super::task::{Park, Task};
 use super::*;
 use crate::heap::Listener;
+use std::task::Poll;
 
 impl Vm {
     /// The element-ref verdict for a `Future<T>` row.
@@ -25,6 +26,14 @@ impl Vm {
         match self.code().program().types.kind(ty) {
             TyKind::Future { elem } => self.is_ref(*elem),
             _ => false,
+        }
+    }
+
+    /// The element type of a `Future<T>` row.
+    pub(in crate::engine) fn future_elem(&self, ty: TypeId) -> TypeId {
+        match self.code().program().types.kind(ty) {
+            TyKind::Future { elem } => *elem,
+            _ => unreachable!("a future row is Future<T>"),
         }
     }
 
@@ -66,7 +75,7 @@ impl Vm {
             let taken = fc.source.take();
             let torn = match &taken {
                 Some(Source::Timer { .. }) => Torn::Timer,
-                Some(Source::Host { cell, .. }) => Torn::Host(*cell),
+                Some(Source::Host { cell }) => Torn::Host(*cell),
                 // A6: the source goes BACK — the children live with the race
                 Some(Source::Race { children, .. }) => {
                     fc.source = taken.clone();
@@ -298,17 +307,14 @@ impl Vm {
         enum Verdict {
             Settled,
             Task(u32),
-            Source(Option<(Slot, u32)>),
+            Source,
         }
         let verdict = {
             let fc = fut_cell(f).borrow();
             match &fc.state {
                 FutureState::Settled(_) => Verdict::Settled,
                 FutureState::Running(Driver::Task(id)) => Verdict::Task(*id),
-                _ => Verdict::Source(match &fc.source {
-                    Some(Source::Host { cell, cancel, .. }) => Some((*cell, *cancel)),
-                    _ => None,
-                }),
+                _ => Verdict::Source,
             }
         };
         match verdict {
@@ -317,17 +323,16 @@ impl Vm {
                 self.cancel_task(id);
                 Ok(true)
             }
-            Verdict::Source(host) => {
-                if let Some((cell, cancel)) = host {
-                    // the abort hook runs before the settle releases the cell
-                    self.call_host_entry(cancel, &[cell])?;
-                } else if let Some(children) = self.race_children(f) {
+            Verdict::Source => {
+                if let Some(children) = self.race_children(f) {
                     for child in children {
                         self.cancel_future(child)?;
                     }
                 }
                 // a child's cancel cascade may have settled this race
-                // already — the settle is one-per-future by law
+                // already — the settle is one-per-future by law. A host
+                // future's settle releases its box, which drops the Rust
+                // handler future — cancellation is a drop.
                 if !matches!(fut_cell(f).borrow().state, FutureState::Settled(_)) {
                     self.settle(f, Settled::Cancelled, Slot::int(0));
                 }
@@ -482,43 +487,43 @@ impl Vm {
         self.cancel_task(t);
     }
 
-    /// One poll spin over the new lane's host futures: poll each
-    /// state cell once; a ready one leaves the set and its `__take`
-    /// marshal settles it. Answers whether any completed.
+    /// One poll spin over the host futures: poll each box once; a ready
+    /// one leaves the set and settles the future. Answers whether any
+    /// completed.
     pub(in crate::engine) fn poll_future_hosts(&mut self) -> Result<bool, Trap> {
         let mut completed = false;
         let mut i = 0usize;
         while i < self.sched().future_host_pending.len() {
             let f = self.sched().future_host_pending[i];
-            let (cell, poll, take) = match &fut_cell(f).borrow().source {
-                Some(Source::Host {
-                    cell, poll, take, ..
-                }) => (*cell, *poll, *take),
+            let cell = match &fut_cell(f).borrow().source {
+                Some(Source::Host { cell }) => *cell,
                 _ => unreachable!("the poll set holds host futures only"),
             };
-            let (ready, _) = self.call_host_entry(poll, &[cell])?;
-            if !ready.as_bool() {
-                i += 1;
-                continue;
-            }
-            // the entry leaves the set, then the take settles (Done or
-            // Failed — the poll does not propagate; waiters re-raise).
-            // The walk's reference releases AFTER the settle: for an
-            // awaiter-less future it is the last one, and the settle
-            // needs its cell alive.
-            self.domains().sched.future_host_pending.remove(i);
-            completed = true;
-            match self.call_host_entry(take, &[cell]) {
-                Ok((ans, ret_ref)) => {
+            let declared = self.future_elem(cell_of(f).ty);
+            match self.poll_host_box(cell, declared)? {
+                Poll::Pending => {
+                    i += 1;
+                    continue;
+                }
+                Poll::Ready(Ok(ans)) => {
+                    self.domains().sched.future_host_pending.remove(i);
+                    completed = true;
                     self.settle(f, Settled::Done, ans);
-                    if ret_ref {
+                    if self.future_answer_ref(cell_of(f).ty) {
                         // the marshal's pending ref went into the answer lane via
                         // the settle's retain — this one goes back
                         self.heap().release(ans);
                     }
                 }
-                Err(t) => self.settle(f, Settled::Failed(t), Slot::int(0)),
+                Poll::Ready(Err(t)) => {
+                    self.domains().sched.future_host_pending.remove(i);
+                    completed = true;
+                    self.settle(f, Settled::Failed(t), Slot::int(0));
+                }
             }
+            // the walk's reference releases AFTER the settle: for an
+            // awaiter-less future it is the last one, and the settle
+            // needs its cell alive.
             self.heap().release(f);
         }
         Ok(completed)

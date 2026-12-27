@@ -8,80 +8,44 @@ impl<'a, 'b> Lowerer<'a, 'b> {
         self.types.key_of(ty)
     }
 
-    fn emit_make_future_reg(
-        &mut self,
-        func: u32,
-        args: &[u16],
-        fut_ty: TypeId,
-        sp: ModuleFileSpan,
-    ) -> TypeId {
-        let dst = self.new_reg(fut_ty);
-        let (argv_off, argc) = self.pool_args(args);
-        self.emit(
-            Op::MakeFuture {
-                dst,
-                func,
-                argv_off,
-                argc,
-            },
-            sp,
-        );
-        self.code.set_last_reg(dst);
-        fut_ty
-    }
-
     #[allow(clippy::too_many_arguments)] // the call shape's resolved facts
     pub(crate) fn emit_resolved_call(
         &mut self,
         fid: u32,
         recv_reg: Option<u16>,
         args: &[u16],
-        is_async: bool,
         is_method: bool,
         takes_self: bool,
         node_ty: &TypeKey,
         sp: ModuleFileSpan,
     ) -> TcResult<TypeId> {
         let ty = self.ty(node_ty)?;
-        if is_async {
-            let all: Vec<u16>;
-            let pooled = if is_method {
-                let mut v = vec![recv_reg.unwrap_or(NOREG)];
-                v.extend_from_slice(args);
-                all = v;
-                &all[..]
-            } else {
-                args
-            };
-            Ok(self.emit_make_future_reg(fid, pooled, ty, sp))
+        let dst = if ty == TY_NIL {
+            None
         } else {
-            let dst = if ty == TY_NIL {
-                None
-            } else {
-                Some(self.new_reg(ty))
-            };
-            let (argv_off, argc) = if is_method {
-                if takes_self {
-                    self.pool_recv_args(recv_reg.unwrap_or(NOREG), args)
-                } else {
-                    self.pool_args(args)
-                }
-            } else if takes_self && !args.is_empty() {
-                self.pool_recv_args(args[0], &args[1..])
+            Some(self.new_reg(ty))
+        };
+        let (argv_off, argc) = if is_method {
+            if takes_self {
+                self.pool_recv_args(recv_reg.unwrap_or(NOREG), args)
             } else {
                 self.pool_args(args)
-            };
-            self.emit(
-                rut_ir::ops::Op::Call {
-                    func: fid,
-                    argv_off,
-                    argc,
-                    dst: opt_reg(dst),
-                },
-                sp,
-            );
-            Ok(ty)
-        }
+            }
+        } else if takes_self && !args.is_empty() {
+            self.pool_recv_args(args[0], &args[1..])
+        } else {
+            self.pool_args(args)
+        };
+        self.emit(
+            rut_ir::ops::Op::Call {
+                func: fid,
+                argv_off,
+                argc,
+                dst: opt_reg(dst),
+            },
+            sp,
+        );
+        Ok(ty)
     }
 
     pub(crate) fn lower_call(
@@ -117,13 +81,8 @@ impl<'a, 'b> Lowerer<'a, 'b> {
         }
         let mut args: Vec<u16> = Vec::with_capacity(call.args.len());
         let mut arg_tys: Vec<TypeId> = Vec::with_capacity(call.args.len());
-        if let CallTarget::Host {
-            type_args,
-            is_async,
-            ..
-        } = &call.target
-        {
-            if !*is_async && !type_args.is_empty() {
+        if let CallTarget::Host { type_args, .. } = &call.target {
+            if !type_args.is_empty() {
                 for k in type_args {
                     let t = self.ty(k)?;
                     let c = self.konst(rut_ir::program::ConstVal::TypeId(t));
@@ -148,8 +107,8 @@ impl<'a, 'b> Lowerer<'a, 'b> {
             CallTarget::Free { decl, type_args } => {
                 self.lower_free_call(ir, node, call, decl, type_args, &args, &node_ty, sp)
             }
-            CallTarget::Host { decl, is_async, .. } => {
-                self.lower_host_call(ir, node, call, decl, *is_async, &args, &node_ty, sp)
+            CallTarget::Host { decl, .. } => {
+                self.lower_host_call(ir, node, call, decl, &args, &node_ty, sp)
             }
             CallTarget::Method(mk) => {
                 if let Some(BodyKey::EngineNative(id)) = &mk.body {
@@ -295,12 +254,11 @@ impl<'a, 'b> Lowerer<'a, 'b> {
             return Err(());
         };
         let fid = self.body_fid(key, sp)?;
-        let is_async = call.facts.is_async || mk.sig.is_async;
+        let _ = call;
         self.emit_resolved_call(
             fid,
             recv_reg,
             args,
-            is_async,
             is_method,
             mk.sig.takes_self,
             node_ty,

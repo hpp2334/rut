@@ -183,12 +183,17 @@ impl Types {
             }
             let rty = md
                 .ret
-                .map(|r| scope.resolve_iface_sig_ty(self, build, names, ask, m, r, id, &subst));
+                .map(|r| scope.resolve_iface_sig_ty(self, build, names, ask, m, r, id, &subst))
+                .unwrap_or(TY_NIL);
+            let rty = if md.is_async() {
+                TypeComposing::future(rty).intern(self, names)
+            } else {
+                rty
+            };
             desc.methods.push(rut_ir::program::IfaceMethod {
                 name: rut_ir::Name::new(md.name.ident, scope.spelling(m, md.name)),
                 params: ptys,
-                ret: rty.unwrap_or(TY_NIL),
-                is_async: md.is_async(),
+                ret: rty,
             });
         }
         self.set_iface(id, desc);
@@ -636,7 +641,6 @@ impl Types {
                 name: tm.name.clone(),
                 params,
                 ret,
-                is_async: tm.is_async,
             });
         }
         self.set_iface_methods(id, methods);

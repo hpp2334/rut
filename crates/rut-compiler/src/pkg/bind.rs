@@ -221,7 +221,6 @@ fn make_fn<'a>(
         generics,
         params,
         ret,
-        is_async,
         linkage,
         ..
     } = &entry.kind
@@ -255,7 +254,6 @@ fn make_fn<'a>(
         func: slot,
         params: ptys,
         ret: rty,
-        is_async: *is_async,
         host,
         type_params: generics.len() as u32,
         is_intrinsic: *linkage == Linkage::Intrinsic,
@@ -277,7 +275,6 @@ fn make_generic_fn<'a>(
         generics,
         params,
         ret,
-        is_async,
         linkage,
         ..
     } = &entry.kind
@@ -298,7 +295,6 @@ fn make_generic_fn<'a>(
         args,
         ret: ret_id,
         is_intrinsic: *linkage == Linkage::Intrinsic,
-        is_async: *is_async,
         decl: Some(entry.key.clone()),
     })
 }
@@ -328,7 +324,6 @@ fn bind_struct_members<'a>(
         let DeclSpec::Method {
             params,
             ret,
-            is_async,
             generics: mgen,
             marker,
             ..
@@ -360,7 +355,6 @@ fn bind_struct_members<'a>(
             ret: rty,
             fid,
             generics: mgen.clone(),
-            is_async: *is_async,
             marker: if marker.as_ref().map(|n| n.id) == Some(rut_ir::sym::DISPOSAL_MARKER) {
                 1
             } else {
@@ -555,7 +549,6 @@ fn bind_named_decl<'a>(
                     gf.args,
                     gf.ret,
                     gf.is_intrinsic,
-                    gf.is_async,
                     gf.decl,
                 );
             } else {
@@ -574,7 +567,6 @@ fn bind_named_decl<'a>(
                     f.func,
                     f.params,
                     f.ret,
-                    f.is_async,
                     f.host,
                     f.type_params,
                     f.is_intrinsic,
@@ -1156,53 +1148,69 @@ fn bind_placed_structs<'a>(
 ) {
     // Every foreign struct a bound signature or field placed gets its
     // inherent surface (and crossed conformance) laid here, not only
-    // the structs the package spelled by name.
-    let mut foreign_structs: Vec<(TypeId, NodeKey)> = types
-        .key_rows()
-        .filter_map(|(ty, key)| match key {
-            TypeKey::Decl { decl, .. } if decl.pkg != *scope.own_spec() => Some((ty, decl.clone())),
-            _ => None,
-        })
-        .collect();
-    foreign_structs.sort_by_key(|(ty, decl)| {
-        (
-            ty.as_bits(),
-            decl.pkg.to_string(),
-            decl.module.0,
-            decl.node.idx,
-        )
-    });
-    foreign_structs.dedup_by(|a, b| a.0 == b.0);
-    for (ty, decl) in foreign_structs {
-        let Some(data) = inputs.data(&decl.pkg) else {
-            continue;
-        };
-        let Some(entry) = data.decl(&decl).cloned() else {
-            continue;
-        };
-        if !matches!(&entry.kind, DeclSpec::Struct { .. }) {
-            continue;
+    // the structs the package spelled by name. A method's return type
+    // may place a new foreign struct, so repeat until no fresh row
+    // appears (the surface is one transitive closure).
+    let mut done: Vec<TypeId> = Vec::new();
+    loop {
+        let mut foreign_structs: Vec<(TypeId, NodeKey)> = types
+            .key_rows()
+            .filter_map(|(ty, key)| match key {
+                TypeKey::Decl { decl, .. }
+                    if decl.pkg != *scope.own_spec() && !done.contains(&ty) =>
+                {
+                    Some((ty, decl.clone()))
+                }
+                _ => None,
+            })
+            .collect();
+        foreign_structs.sort_by_key(|(ty, decl)| {
+            (
+                ty.as_bits(),
+                decl.pkg.to_string(),
+                decl.module.0,
+                decl.node.idx,
+            )
+        });
+        foreign_structs.dedup_by(|a, b| a.0 == b.0);
+        if foreign_structs.is_empty() {
+            break;
         }
-        scope.record_foreign_origin(entry.name.id, entry.key.pkg.clone());
-        scope.record_decl_owner(entry.name.id, entry.key.pkg.clone());
-        let _ = bind_impls(
-            inputs,
-            scope,
-            types,
-            names,
-            hosts,
-            build,
-            TypeTarget { entry: &entry, ty },
-        );
-        let _ = bind_struct_members(
-            inputs,
-            scope,
-            types,
-            names,
-            hosts,
-            build,
-            TypeTarget { entry: &entry, ty },
-        );
+        for (ty, decl) in foreign_structs {
+            if done.contains(&ty) {
+                continue;
+            }
+            done.push(ty);
+            let Some(data) = inputs.data(&decl.pkg) else {
+                continue;
+            };
+            let Some(entry) = data.decl(&decl).cloned() else {
+                continue;
+            };
+            if !matches!(&entry.kind, DeclSpec::Struct { .. }) {
+                continue;
+            }
+            scope.record_foreign_origin(entry.name.id, entry.key.pkg.clone());
+            scope.record_decl_owner(entry.name.id, entry.key.pkg.clone());
+            let _ = bind_impls(
+                inputs,
+                scope,
+                types,
+                names,
+                hosts,
+                build,
+                TypeTarget { entry: &entry, ty },
+            );
+            let _ = bind_struct_members(
+                inputs,
+                scope,
+                types,
+                names,
+                hosts,
+                build,
+                TypeTarget { entry: &entry, ty },
+            );
+        }
     }
 }
 

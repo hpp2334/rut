@@ -101,25 +101,14 @@ impl<T: 'static> Opaque<T> {
         vm: &mut Vm,
         f: impl FnOnce(&mut Vm, &mut T) -> R,
     ) -> Result<R, Trap> {
-        // SAFETY: `with_mut` is the only caller and checks the borrow
-        // guard right below before any use — the contract `boxed_mut`
-        // documents.
-        let (payload, borrows) = unsafe { self.boxed_mut() };
-        if borrows.get() != 0 {
-            return Err(Trap::new(
-                TrapKind::Invalid,
-                "host box is borrowed by an outer host call",
-            ));
-        }
-        borrows.set(BORROW_MUT);
-        let out = f(
-            vm,
-            payload
-                .downcast_mut::<T>()
-                .expect("Opaque<T> holds a T — checked at from_handle/alloc"),
-        );
-        borrows.set(0);
-        Ok(out)
+        self.handle.with_host_mut(|payload| {
+            f(
+                vm,
+                payload
+                    .downcast_mut::<T>()
+                    .expect("Opaque<T> holds a T — checked at from_handle/alloc"),
+            )
+        })
     }
 
     /// The erased handle: the box's `Opaque` identity, for
@@ -136,27 +125,6 @@ impl<T: 'static> Opaque<T> {
             unreachable!("Opaque<T> is always a Host entry");
         };
         (&*host.payload, &cell.borrows)
-    }
-
-    /// The exclusive variant: reaches the payload mutably through the
-    /// entry pointer.
-    ///
-    /// # Safety
-    ///
-    /// The caller must hold the guard `with_mut` enforces — no other
-    /// borrow of the entry may be live, and rut-side ops never touch host
-    /// payloads — the same argument the previous raw-payload design
-    /// made; the view's own handle pins the rc for the borrow's scope.
-    // The `&mut` alias is the point of this method: it is created through
-    // the entry raw pointer and only valid under the guard documented
-    // below, which the lint can't see — hence the allow.
-    #[allow(clippy::mut_from_ref)]
-    unsafe fn boxed_mut(&self) -> (&mut dyn Any, &Cell<u32>) {
-        let cell = unsafe { &mut *self.handle.entry_ptr() };
-        let OpaqueEntry::Host(host) = &mut cell.e else {
-            unreachable!("Opaque<T> is always a Host entry");
-        };
-        (&mut *host.payload, &cell.borrows)
     }
 }
 
@@ -195,13 +163,13 @@ impl<T: HostPayload> Opaque<T> {
 /// payload the HOST holds before any box exists. It crosses as
 /// `opaque` and is boxed on the VM thread when the answer is taken —
 /// the async twin of [`Opaque::alloc_hosted`], for a value born off
-/// the VM thread (a worker's `Completer::complete`). `Send` when `T`
+/// the VM thread (a handler future's answer). `Send` when `T`
 /// is: the payload moves to the VM thread only at the take, so no
 /// arena pointer ever leaves it.
 pub struct Hosted<T: HostPayload + 'static>(T);
 
 impl<T: HostPayload + 'static> Hosted<T> {
-    /// Wrap a payload born off the VM thread — the completer's answer.
+    /// Wrap a payload born off the VM thread — the future's answer.
     pub fn new(val: T) -> Hosted<T> {
         Hosted(val)
     }

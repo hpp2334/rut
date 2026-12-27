@@ -1001,8 +1001,14 @@ impl PkgScope<'_> {
             }
             let rty = md
                 .ret
-                .map(|r| self.resolve_iface_sig_ty(types, build, names, emit, m, r, id, &[]));
-            tms.push((md.name, ptys, rty, md.is_async()));
+                .map(|r| self.resolve_iface_sig_ty(types, build, names, emit, m, r, id, &[]))
+                .unwrap_or(TY_NIL);
+            let rty = if md.is_async() {
+                crate::pkg::state::TypeComposing::future(rty).intern(types, names)
+            } else {
+                rty
+            };
+            tms.push((md.name, ptys, rty));
         }
         // trait methods take `self` — except engine-contract
         // members, which may spell plain parameters only. Either way the
@@ -1016,12 +1022,11 @@ impl PkgScope<'_> {
             generics: 0,
             methods: vec![],
         };
-        for (mname, ptys, rty, is_async) in tms {
+        for (mname, ptys, rty) in tms {
             desc.methods.push(rut_ir::program::IfaceMethod {
                 name: self.ir_name(m, mname),
                 params: ptys,
-                ret: rty.unwrap_or(TY_NIL),
-                is_async,
+                ret: rty,
             });
         }
         types.set_iface(id, desc);

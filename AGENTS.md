@@ -493,9 +493,9 @@ pipeline lives in the `Doc`.
   `templates::specialize`). The Linker numbers every closed key and
   renumbers every reference; template `params` are `GenericParamKey`
   rows; a `CaptureCell`/`Derived` row is the only stored label; host
-  rows key by their declaration (`BodyKey::Node`), async family parts by
-  `HostFamily { of, family }`, engine natives by `EngineNative(id)`, and
-  the registration string is a rendering, never a key. A module is its
+  rows key by their declaration (`BodyKey::Node`), engine natives by
+  `EngineNative(id)`, and the registration string is a rendering, never
+  a key. A module is its
   file keyed by its module path (`ModuleTree::row_of_stem` is the one
   stem door through `ModuleEdges::probes`; `add_row` records doubled
   spellings).
@@ -581,8 +581,8 @@ pipeline lives in the `Doc`.
   `Program::unsettled_ref()`, then `Program::finish()`. A key names its
   declaration — `(Spec, ModuleId, node)` as `NodeKey { pkg, module,
   node }` — and carries no spelling after the name is resolved; a
-  non-declaration key is what is unique program-wide (`HostFamily { of,
-  family }`, `EngineNative(NativeId)`). A parameter is its generic's
+  non-declaration key is what is unique program-wide
+  (`EngineNative(NativeId)`). A parameter is its generic's
   `GenericParamKey` row, asked of its declaration, never a name scan; no
   checker door compares two rows' structure. `DoubledSpelling` is on the
   crate root's public face.
@@ -683,7 +683,13 @@ pipeline lives in the `Doc`.
   future settles `Cancelled` and its waiters cancel with it); a future
   is one engine cell (`CellData::Future`) with one driver and any
   number of waiters. A new long-lived register needs nothing — a
-  park copies no register anywhere. The
+  park copies no register anywhere. A `host async function` is one host
+  row answering `Future<T>`, bound by an `async` Rust handler the engine
+  drives (the `HostFutureBox` poll door; cancellation is dropping the
+  box). An `async` declaration is a function returning an async block
+  (the desugared-async law): the body mints the future, a call is an
+  ordinary call, the declaration has a value; `async` is read only where
+  sugar expands and no record carries a flag. The
   `an_abort_after_a_park_*` / `a_fuel_park_inside_a_task_*` tests of
   `crates/rut-vm/tests/future/` name a drift.
 - **The stub-signature law**: a bodiless intrinsic member is not a
@@ -871,10 +877,10 @@ ring-0 vocabulary, the other two rings are private:
   natives, the scheduler's tasks (`engine/task.rs`) and the future
   lane (`engine/future.rs`) — the async driving loop — disposal,
   traces, and the raw `RootRet`. It speaks `Slot` only — never `Value`, `Ret`,
-  `HostRegistry`, `HostPkg`, `Completer`, or `Opaque<T>`.
+  `HostRegistry`, `HostPkg`, or `Opaque<T>`.
 - `host/` (ring 2) is the embedder ABI: `Value`, the typed boundary,
-  the registry/pkg/completer, the engine-owned rows, the boot join,
-  and the builder.
+  the registry/pkg builders, the future lane (`future`, `oneshot`), the
+  engine-owned rows, the boot join, and the builder.
 
 Dependencies point one way: `heap` ← `engine` ← `host`.
 `interp.rs` is the machine face (`pub use` only, never a ring).

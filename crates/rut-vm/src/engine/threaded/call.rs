@@ -80,8 +80,7 @@ impl Vm {
         else {
             unreachable_op!("op_call_fn: unexpected op")
         };
-        self.top_rut_mut().pc = pc + 1;
-        self.call_closure(*fval, *argv_off, *argc, *dst)?;
+        self.call_closure(*fval, *argv_off, *argc, *dst, pc)?;
         Ok(Flow::Redispatch)
     }
 
@@ -201,16 +200,32 @@ impl Vm {
     }
 
     /// `CallFn` — closure call. Reads the captures by reference (no per-call
-    /// `Vec` clone).
+    /// `Vec` clone). A host-backed thunk reached through a closure value
+    /// runs the host crossing (the same law `Call`/`CallI` keep).
     #[inline(always)]
-    fn call_closure(&mut self, fval: Reg, argv_off: u32, argc: u16, dst: Reg) -> Result<(), Trap> {
+    fn call_closure(
+        &mut self,
+        fval: Reg,
+        argv_off: u32,
+        argc: u16,
+        dst: Reg,
+        pc: u32,
+    ) -> Result<(), Trap> {
         let prog = self.code().program_rc();
-        let args = self.cur_argv(&prog, argv_off, argc);
         let cell = cell_of(self.reg(fval));
         let CellData::Closure { func, captures } = &cell.data else {
             unreachable!("CallFn on a non-fn register (compiler-guaranteed)")
         };
         let (fid, captures): (u32, &[Slot]) = (*func, captures.as_slice());
+        if self.code().program().funcs[fid as usize].host.is_some() {
+            // pin at this op on a trap — `resume()` re-runs the host fn
+            self.top_rut_mut().pc = pc;
+            self.call_host(fid, argv_off, argc, dst)?;
+            self.top_rut_mut().pc = pc + 1;
+            return Ok(());
+        }
+        self.top_rut_mut().pc = pc + 1;
+        let args = self.cur_argv(&prog, argv_off, argc);
         let nparams = self.code().program().funcs[fid as usize].params.len();
         let ncaptures = self.code().program().funcs[fid as usize].n_captures as usize;
         let declared = nparams.saturating_sub(ncaptures);

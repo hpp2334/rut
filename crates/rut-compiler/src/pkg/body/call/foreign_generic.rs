@@ -200,13 +200,6 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         let decl = self.foreign_decl(gf.decl.clone(), &gf.name.text, sp)?;
         self.recorder
             .note_target(crate::keyed::CallTarget::Free { decl, type_args });
-        self.recorder.note_async(gf.is_async);
-        // the parked-stack law's call shape: an async generic foreign
-        // fn mints a cold future over the mirror instantiation — the
-        // ordinary lane above resolved the substitution
-        if gf.is_async {
-            return Ok(crate::pkg::body::asyncfn::call::make_future(self, ret));
-        }
         Ok(ret)
     }
 

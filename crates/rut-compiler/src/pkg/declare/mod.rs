@@ -205,7 +205,15 @@ fn build_functions(
                 })
                 .collect();
             let params = resolve_params(scope, names, ask, types, build, m, &fd.params, &env, None);
+            let linkage = ir_linkage(fd.linkage());
             let ret = resolve_ret(scope, names, ask, types, build, m, fd.ret, &env, None);
+            // `async` is sugar over `Future<T>`: the declared signature is
+            // the composed future, never a flag
+            let ret = if fd.is_async() {
+                crate::keyed::TypeKey::Future(Box::new(ret))
+            } else {
+                ret
+            };
             let requires = bound_rows(scope, names, ask, types, build, &key, m, &env, &fd.bounds);
             let is_offer = fd.is_offer();
             build.push_decl(DeclEntry {
@@ -219,8 +227,7 @@ fn build_functions(
                     generics,
                     params,
                     ret,
-                    is_async: fd.is_async(),
-                    linkage: ir_linkage(fd.linkage()),
+                    linkage,
                     requires,
                     offer: is_offer,
                 },
@@ -300,6 +307,11 @@ fn build_methods(
                     let ret = resolve_ret(
                         scope, names, ask, types, build, mm, md.ret, &env, self_ty_id,
                     );
+                    let ret = if md.is_async() {
+                        crate::keyed::TypeKey::Future(Box::new(ret))
+                    } else {
+                        ret
+                    };
                     let mreq =
                         bound_rows(scope, names, ask, types, build, &mkey, mm, &env, &md.bounds);
                     let native = if linkage == rut_ir::program::Linkage::Intrinsic {
@@ -326,7 +338,6 @@ fn build_methods(
                             generics: m_generics,
                             params,
                             ret,
-                            is_async: md.is_async(),
                             requires: mreq,
                             native,
                         },
@@ -405,12 +416,20 @@ fn build_methods(
                         }
                     }
                     let ret = match md.ret {
+                        Some(r) if matches!(r, TyRef::Self_(_)) && iface_self.is_none() => {
+                            crate::keyed::TypeKey::IfaceObj(ikey.clone())
+                        }
                         Some(r) => {
                             let ty =
                                 types.resolve(build, scope, names, ask, m, r, &env, iface_self);
                             types.key_of(ty)
                         }
                         None => crate::keyed::TypeKey::Fixed(rut_ir::types::TY_NIL),
+                    };
+                    let ret = if md.is_async() {
+                        crate::keyed::TypeKey::Future(Box::new(ret))
+                    } else {
+                        ret
                     };
                     build.push_decl(DeclEntry {
                         key: mkey.clone(),
@@ -425,7 +444,6 @@ fn build_methods(
                             generics: Vec::new(),
                             params,
                             ret,
-                            is_async: md.is_async(),
                             requires: Vec::new(),
                             native: None,
                         },

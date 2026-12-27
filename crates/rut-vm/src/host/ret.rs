@@ -2,7 +2,7 @@
 //! decode half: a rut → Rust conversion that reads a slot under its
 //! declared type (`Vm::call`/`Vm::resume` and host-fn bodies' params).
 //! [`Answer`] is the encode half: a Rust → rut host answer — a
-//! host-fn body's return (`register!`), a `Completer`'s answer — that
+//! host-fn body's return (`register!`), an async handler's answer — that
 //! writes its slot UNDER THE DECLARED ROW (`into_slot(vm, declared)`,
 //! L5d), exactly as the read side decodes under it. A type that can
 //! only be written never claims to be readable: the traits stand
@@ -59,7 +59,7 @@ pub trait Ret: sealed::Sealed + Sized {
 }
 
 /// A Rust → rut host answer — the encode half of the typed boundary: a
-/// host-fn body's return (`register!`), a `Completer`'s answer.
+/// host-fn body's return (`register!`), an async handler's answer.
 /// Sealed: an embedder's own value crosses as [`OpaqueRef`] (minted
 /// inline) or as `Hosted<T>` (minted at the take). [`Answer::SHAPE`]
 /// is what the boot join compares against the rut row; `declared` is

@@ -12,18 +12,13 @@ use super::*;
 pub(crate) type Saved = (Vec<(rut_ir::Name, TypeId)>, Option<TypeId>);
 
 /// The constructor's input: the decl whose body this is. Open record.
-/// `is_async` is the parked-stack law's legality key (`await` is legal
-/// only inside an async fn/method body and an `async { }` block's
-/// body); `block_infer` marks the async block's FIRST pass — the
-/// returns' found types are recorded, never checked (the call site
-/// unifies them and re-compiles).
+/// The root body is a plain sync frame; a nested body derives its frame
+/// through [`TyEnv::child`].
 pub(crate) struct TyEnvIn {
     pub(crate) subst: Vec<(rut_ir::Name, TypeId)>,
     pub(crate) self_ty: Option<TypeId>,
     pub(crate) current_struct: Option<IdentId>,
     pub(crate) bounds: Vec<(rut_ir::Name, InFile<TyRef>)>,
-    pub(crate) is_async: bool,
-    pub(crate) block_infer: bool,
 }
 
 pub(crate) struct TyEnv {
@@ -78,8 +73,8 @@ impl TyEnv {
             self_ty: frame.self_ty,
             subst: frame.subst,
             current_struct: frame.current_struct,
-            is_async: frame.is_async,
-            block_infer: frame.block_infer,
+            is_async: false,
+            block_infer: false,
             block_founds: Vec::new(),
             union_bounds: HashMap::new(),
             iface_bounds: HashMap::new(),
@@ -116,6 +111,24 @@ impl TyEnv {
             }
         }
         env
+    }
+
+    /// A nested body's frame: its parent's `Self` type, substitution,
+    /// owner struct and bound tables; its own answer, block harvest and
+    /// union provenance start fresh.
+    pub(crate) fn child(&self, is_async: bool, block_infer: bool) -> TyEnv {
+        TyEnv {
+            ret_ty: TY_NIL,
+            self_ty: self.self_ty,
+            subst: self.subst.clone(),
+            current_struct: self.current_struct,
+            is_async,
+            block_infer,
+            block_founds: Vec::new(),
+            union_bounds: self.union_bounds.clone(),
+            iface_bounds: self.iface_bounds.clone(),
+            union_syms: HashMap::new(),
+        }
     }
 
     pub(crate) fn ret_ty(&self) -> TypeId {

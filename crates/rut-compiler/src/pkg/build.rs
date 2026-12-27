@@ -121,7 +121,6 @@ impl<'a> Build<'a> {
     pub(crate) fn body_slot(&mut self, key: BodyKey) -> LocalBody {
         let name = match &key {
             BodyKey::Node { node, .. } => format!("body@{:?}:{}", node.node.kind, node.node.idx),
-            BodyKey::HostFamily { of, .. } => format!("host@{:?}:{}", of.node.kind, of.node.idx),
             BodyKey::EngineNative(id) => format!("native@{}", id.0),
         };
         let fid = self.program.slot_key(&key, &name).0;

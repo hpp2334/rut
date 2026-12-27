@@ -186,7 +186,8 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                     let methods = self.local_struct_methods(&entry);
                     let (_, mnode) = methods.into_iter().find(|(n, _)| *n == name)?;
                     let md = mnode.get(self.pkg_scope.files());
-                    md.ret.map(|r| {
+                    let is_async = md.is_async();
+                    let ret = md.ret.map(|r| {
                         self.types.resolve(
                             self.build,
                             self.pkg_scope,
@@ -197,7 +198,8 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                             &[],
                             None,
                         )
-                    })
+                    });
+                    ret.map(|t| self.future_ret(is_async, t))
                 }
                 _ => None,
             });

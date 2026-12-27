@@ -48,7 +48,7 @@ two vocabularies:
   `GenericParam`, `Array`, `Opt`, `Map`, `Tuple`, `Fn`, `Future`,
   `IfaceObj`, `CaptureCell`, `Derived`, `Member`); `IfaceKey` names an
   interface descriptor; `BodyKey` names a body (`Node { node, type_args }`,
-  `HostFamily`, `EngineNative`); `ConstValue` carries a constant. A key
+  `EngineNative`); `ConstValue` carries a constant. A key
   is canonical by construction — there is no canonicalizer, and there is
   no `TypeId` inside a package's own tables.
 - **Local ids** reference a package's own tables: `LocalTy`,
@@ -92,7 +92,7 @@ schedule.
 |---|---|---|---|
 | lex + parse | `rut-ast` | source → `Doc` per module file + diags | one flat arena per file, no recursion |
 | collect the graph | `rut-compiler/graph` | `use` heads → `ProgramGraph` | collect once, gate every package, compile in topological order |
-| `host::lay` | `rut-compiler/host` | host/intrinsic declarations → `HostRows` | declared free rows + synthesized host-family records |
+| `host::lay` | `rut-compiler/host` | host/intrinsic declarations → `HostRows` | declared free rows (an async row answers `Future<T>`) |
 | `bind::deps` / `bind::must_bind` | `pkg/bind.rs` | compiled-data surfaces → `Bound` | binds imported declarations by key; checks every import leaf |
 | `declare::all` | `pkg/declare` | package files → `DeclEntry` rows in `Build` | names bind in `PkgScope`; declared types, fields, interfaces, const rows |
 | `typecheck::own` | `pkg/typecheck.rs` | every own body root → typed IR in `Build` | walks every root in order with continue-on-failure |
@@ -241,10 +241,9 @@ compile-side context (`CompileLabels`) and the Linker-side context
 
 A `host function` / `host async function` declaration is a free host row:
 `host::lay` resolves its wire signature once and records its
-`HostRowRecord`. A plain host call lowers to `Call` of the thunk; a host
-async call synthesizes four family records keyed
-`HostFamily { of, family }` (`__start`, `__yield`, `__take`, `__cancel`)
-and lowers to `Call __start` plus `HostFuture`. A generic plain host row
+`HostRowRecord`. A host async row's signature answers `Future<T>` (the
+`async` modifier wraps the ret shape/key); every host call lowers to
+`Call` of the thunk — one row, no synthesized family. A generic plain host row
 prepends one `Op::Const { TypeId }` per type parameter ahead of the value
 arguments. Intrinsic members (`StackTrace`, `Weak`) are not host rows:
 their `DeclSpec::Method` carries a `native: Option<NativeId>`, and the
@@ -301,11 +300,11 @@ The Linker reads compiled data only and mints every program id:
 ## Async lowering
 
 An async body compiles as an ordinary function. The async surface is
-four ops — `MakeFuture` (a cold future over a body and its captured
-arguments; `MakeFutureI` is the interface twin), `Await` (ONE op: a
-settled future writes its answer into `dst`, otherwise the running
-task parks on the future's listener list), and `HostFuture` (a running
-future over a host async fn's state cell) — plus the seven launcher
+two ops — `MakeFuture` (a cold future over a body and its captured
+arguments, minted in the body that spells the async block — a spelled
+`async { }` or an `async function`'s desugared body) and `Await` (ONE
+op: a settled future writes its answer into `dst`, otherwise the running
+task parks on the future's listener list) — plus the seven launcher
 natives (`launch`, `abort`, `sleep`, `race2`, `race_all`, `completer`,
 `resolve`) lowered to `Op::CallNat` over `builtin`'s seven
 package-private launcher rows.

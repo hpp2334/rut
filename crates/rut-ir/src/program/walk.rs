@@ -242,9 +242,7 @@ impl Op {
             | Op::ArrSetF { .. }
             | Op::MakeClosure { .. }
             | Op::MakeFuture { .. }
-            | Op::MakeFutureI { .. }
             | Op::Await { .. }
-            | Op::HostFuture { .. }
             | Op::Panic { .. }
             | Op::Conv { .. }
             | Op::StrCodeAt { .. }
@@ -254,22 +252,14 @@ impl Op {
     }
 
     /// Visit every id-bearing operand: `Call.func`, `MakeClosure.func`,
-    /// `MakeFuture.func`, `HostFuture.{poll,take,cancel}` (`Ref::Fn`);
-    /// `CallI.slot`, `MakeFutureI.slot` (`Ref::Slot`); `Const.k`
-    /// (`Ref::Const`).
+    /// `MakeFuture.func` (`Ref::Fn`); `CallI.slot` (`Ref::Slot`);
+    /// `Const.k` (`Ref::Const`).
     pub fn map_refs(&mut self, f: &mut dyn FnMut(Ref<'_>)) {
         match self {
             Op::Call { func, .. } | Op::MakeClosure { func, .. } | Op::MakeFuture { func, .. } => {
                 f(Ref::Fn(func))
             }
-            Op::HostFuture {
-                poll, take, cancel, ..
-            } => {
-                f(Ref::Fn(poll));
-                f(Ref::Fn(take));
-                f(Ref::Fn(cancel));
-            }
-            Op::CallI { slot, .. } | Op::MakeFutureI { slot, .. } => f(Ref::Slot(slot)),
+            Op::CallI { slot, .. } => f(Ref::Slot(slot)),
             Op::Const { k, .. } => f(Ref::Const(k)),
             _ => {}
         }

@@ -31,13 +31,14 @@ states:
   nothing has run yet;
 - **running** — driven by exactly one source: a task (its own, once
   launched — or its first awaiter's stack, inline), or an engine source
-  (a timer, a host row family, a manual resolver, a race);
+  (a timer, a host future, a manual resolver, a race);
 - **settled** — `Done` (the answer), `Failed` (a trap), or
   `Cancelled`.
 
-The engine mints the cell (`Op::MakeFuture` at a call site, `Op::HostFuture`
-behind a host async call, the launcher natives) and `Op::Await` consumes
-it.
+The engine mints the cell (`Op::MakeFuture` in the body that spells the
+async block — a spelled `async { }`, or an `async function`'s desugared
+body — the launcher natives, and a host async row's thunk whose
+signature answers `Future<T>`) and `Op::Await` consumes it.
 
 ## `async function`, `async { }`, and `await`
 
@@ -67,8 +68,8 @@ tick 1
 tick 0
 ```
 
-`async function` is genuine **sugar** — both sides of the law are writable
-programs:
+`async function` is genuine **sugar** — the compiler compiles the left
+side AS the right side, and both sides of the law are writable programs:
 
 ```rut
 async function work() -> nil { BODY }
@@ -92,8 +93,9 @@ block answers **the future** — not any enclosing function.
 Rules:
 
 - `async function f(..) -> T` describes a value of type `Future<T>`.
-  **Calling it runs nothing** (cold). It runs when the future is
-  `await`ed or launched.
+  Its body is the desugared `return async { .. }`: a call mints the cold
+  cell and returns it — **calling it runs nothing**. It runs when the
+  future is `await`ed or launched.
 - `await` is legal only inside an async body (an `async function` or an
   `async { }` block), and its operand must be a `Future<..>` — plain
   type identity, since every producer mints the same type kind. An
@@ -133,23 +135,21 @@ Because `builtin` is auto-mounted, the typed launcher always exists;
 the raw driving doors stay embedder API.
 
 Host async functions declared in any package's source —
-`export host async function fetch(url: str) -> bytes;` — mint the same
-running futures over the host's state cell; the embedder backs them
-with a `Completer`
+`export host async function fetch(url: str) -> bytes;` — are one row
+whose signature answers `Future<bytes>`; the embedder backs the row
+with one `async` Rust handler the engine drives
 ([the host futures bridge](host-futures.md)).
 
 ## What the compiler emits
 
 An async body compiles as an ordinary function: its locals are
-registers, its `return` is an ordinary `Ret`. The async surface is four
+registers, its `return` is an ordinary `Ret`. The async surface is two
 ops and seven natives:
 
 | Op | Shape | Meaning |
 |---|---|---|
 | `MakeFuture` | `dst, func, argv_off, argc` | mint a **cold** future over the body `func`, the pooled argument registers its captured values; `dst` holds the future |
-| `MakeFutureI` | `dst, slot, argv_off, argc` | the same over an interface slot — `func` is the vtable row an interface call would reach |
 | `Await` | `fut, dst` | the await: a settled future writes its answer into `dst`; otherwise the running task parks on the future's listener list |
-| `HostFuture` | `dst, cell, poll, take, cancel` | mint a **running** future over a host async fn's state cell and its `__yield`/`__take`/`__cancel` rows |
 
 The seven natives ride `Op::CallNat`, spelled as `intrinsic function`
 rows in `builtin`'s package-private `launcher` module: `launch`
@@ -162,10 +162,12 @@ empty cohort traps), `completer` (a running manual future), `resolve`
 The countdown above walks like this:
 
 ```text
-main        MakeFuture { func: countdown, args: (Logger, 3) }   — a COLD cell; nothing runs
-launch_future  CallNat launch                                   — the future gets its own task;
-                                                                   the task's stack enters the body
-task step     ordinary ops — the loop, the counter,
+main          Call countdown(Logger, 3)   — an ordinary call; the body mints the future
+countdown     MakeFuture { func: async@.., args: (Logger, 3) }  — a COLD cell; nothing runs
+              Ret                              — the call returns the cold future
+launch_future CallNat launch                   — the future gets its own task;
+                                                 the task's stack enters async@
+async@ step   ordinary ops — the loop, the counter,
               CallNat sleep  -> a timer future armed at now + 1000
 await         Await { fut, dst }   — the task parks on the timer's
                                      listener list; its call stack is
@@ -174,7 +176,7 @@ await         Await { fut, dst }   — the task parks on the timer's
 clock lane    the deadline expires -> the timer settles Done(nil)
               -> the task wakes Ready, its stack is swapped back in
                  at the saved pc, the answer lands in dst
-return        Ret — the body's frame settles its future Done(i);
+return        Ret — async@'s frame settles its future Done(i);
               the task is freed
 ```
 
@@ -213,9 +215,9 @@ instantiation where a call site asks for it
 ([Templates and specialization](compiler.md#templates-and-specialization));
 the Linker keeps one body per key program-wide.
 An async method is an ordinary method whose body contains `await`: it
-can be called directly, dispatched through an interface (the call site
-emits `MakeFutureI` over the vtable slot), and imported across packages
-(the export row is the body's own):
+can be called directly, dispatched through an interface (an ordinary
+`CallI`; the dispatch body mints the future), and imported across
+packages (the export row is the body's own):
 
 ```rut
 // a generic async function
@@ -230,9 +232,10 @@ struct Clock { n: u32;
 }
 ```
 
-What stays refused: an async function **value** (`let f =
-some_async_fn;` — "async functions have no value in this build") and
-`await` on a receipt (a `LaunchedFutureHandle` is not a `Future`).
+An `async` interface member and a member returning `Future<T>` are the
+same signature; an async function has an ordinary function value
+(`fn(P) -> Future<T>`). What stays refused: `await` on a receipt (a
+`LaunchedFutureHandle` is not a `Future`).
 
 ## `sleep(0)` is `sleep(1)`
 

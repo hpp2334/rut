@@ -213,19 +213,11 @@ impl Recorder {
         self.marks.last_mut().expect("a recorder mark is active")
     }
 
-    pub(crate) fn note_async(&mut self, is_async: bool) {
-        self.frame_mut().call_facts.is_async = is_async;
-    }
     pub(crate) fn note_type_args(&mut self, type_args: Vec<TypeKey>) {
         self.frame_mut().call_facts.type_args = type_args;
     }
     pub(crate) fn note_folded_bool(&mut self, bits: bool) {
         self.frame_mut().call_facts.folded_bool = Some(bits);
-    }
-    pub(crate) fn note_host_family(&mut self, params: Vec<TypeKey>, ret: TypeKey) {
-        let f = self.frame_mut();
-        f.call_facts.host_params = params;
-        f.call_facts.host_ret = Some(ret);
     }
     pub(crate) fn take_facts(&mut self) -> CallFacts {
         self.marks

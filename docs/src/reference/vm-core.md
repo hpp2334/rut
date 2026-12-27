@@ -87,9 +87,10 @@ work, no allocation.
   situation itself can catch the trap, add fuel, and retry its nested
   call. `Vm::is_parked()` answers whether a fuel park holds — a root
   frame or a task stack stopped at its pc — the resume door's shape.
-- The async host-function lane (`register_async!`) binds a Rust async body to
-  the laid `{scope}::{name}__start/__yield/__take/__cancel` bodyless
-  thunks the compiler emits for `host async function` declarations
+- The async host-function lane (`register_async!`) binds a Rust `async`
+  handler to the one laid `{scope}::{name}` thunk the compiler emits for a
+  `host async function` declaration (its answer is `Future<T>`); the
+  engine polls the boxed handler future while it is watched
   ([The host futures bridge](host-futures.md)).
 
 ## Traps

@@ -59,14 +59,6 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             self.build.err(sp, msg);
             return Err(());
         }
-        // an async member has no value (the free-function rule)
-        if md.is_async() {
-            self.build.err(
-                sp,
-                format!("`{dtext}::{mtext}` is async — async methods have no value in this build"),
-            );
-            return Err(());
-        }
         // the member's own binders are spelled at the site
         let site_args = self.check_method_generics(&mtext, md.generics.len(), method_generics)?;
         if site_args.len() != md.generics.len() {
@@ -156,6 +148,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                     )
                 })
                 .unwrap_or(TY_NIL);
+            let ret = this.future_ret(md.is_async(), ret);
             (ptys, ret)
         });
         let type_args: Vec<TypeKey> = subst.iter().map(|(_, t)| self.types.key_of(*t)).collect();

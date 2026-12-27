@@ -302,6 +302,10 @@ param_tuple!(P1, P2, P3, P4, P5, P6, P7, P8);
 /// the turbofish's `_`).
 pub enum Infallible {}
 pub enum Fallible {}
+/// The async handler marker: the callable answers a Rust
+/// `Future<Output = Result<T, Trap>>` and the adapter mints the rut
+/// `Future<T>` eagerly through the engine.
+pub enum Async {}
 
 /// The magic: one blanket family (macro, arities 0..=8, both body
 /// shapes) whose `entry` adapter IS the `HostSlot` code pointer. The
@@ -310,9 +314,9 @@ pub enum Fallible {}
 /// (L5d): the engine hands the thunk's own return row in, and the
 /// adapter writes the answer under it (`R::into_slot(vm, ret)`).
 ///
-/// Public because the exported `register_async!`/`pkg_async_fn!`
-/// macros expand to `register` calls whose bounds mention it — an
-/// embedder never names or implements it directly.
+/// Public because the exported `register_async!` macro expands to a
+/// `register_async` call whose bounds mention it — an embedder never
+/// names or implements it directly.
 pub trait HostHandler<A, R, K>: 'static {
     /// the derived `.d.rut` row — SHAPES (the shaped host contract,
     /// L5), a fixed array, no heap
@@ -405,6 +409,52 @@ handler_infallible!(A1, A2, A3, A4, A5);
 handler_infallible!(A1, A2, A3, A4, A5, A6);
 handler_infallible!(A1, A2, A3, A4, A5, A6, A7);
 handler_infallible!(A1, A2, A3, A4, A5, A6, A7, A8);
+
+macro_rules! handler_async {
+    ($($n:ident),*) => {
+        impl<F, $($n: HostParam,)* Fut, T> HostHandler<($($n,)*), T, Async> for F
+        where
+            F: FnMut($($n::Repr<'static>,)*) -> Fut + 'static,
+            Fut: std::future::Future<Output = Result<T, Trap>> + 'static,
+            T: Answer + 'static,
+        {
+            const SIG: HostSig =
+                HostSig::new(&[$($n::SHAPE,)*], Shape::future(T::SHAPE));
+            #[allow(non_snake_case, unused_variables, unused_mut)]
+            fn entry(vm: &mut Vm, slots: &[Slot], ctx: Ctx, ret: TypeId) -> Slot {
+                // SAFETY: ctx is Box<F>, owned by the host lane capsule
+                // for the machine's lifetime; single thread
+                let f = unsafe { &mut *(ctx as *mut F) };
+                let mut args = slots.iter();
+                let fut = {
+                    $(
+                        let $n = match unsafe {
+                            $n::read(vm, args.next().copied().expect("sig arity"))
+                        } {
+                            Ok(a) => a,
+                            Err(t) => return vm.trap_taken(t),
+                        };
+                    )*
+                    f($($n,)*)
+                };
+                match vm.alloc_host_future(ret, Box::new(crate::host::future::HostFuture::new(fut))) {
+                    Ok(s) => s,
+                    Err(t) => vm.trap_taken(t),
+                }
+            }
+        }
+    };
+}
+
+handler_async!();
+handler_async!(A1);
+handler_async!(A1, A2);
+handler_async!(A1, A2, A3);
+handler_async!(A1, A2, A3, A4);
+handler_async!(A1, A2, A3, A4, A5);
+handler_async!(A1, A2, A3, A4, A5, A6);
+handler_async!(A1, A2, A3, A4, A5, A6, A7);
+handler_async!(A1, A2, A3, A4, A5, A6, A7, A8);
 
 /// The registration sugar: writes the name and the callable, nothing
 /// else — the marker tuple comes from the closure's own param types.

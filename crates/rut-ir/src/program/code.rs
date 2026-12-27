@@ -12,9 +12,6 @@ pub struct IfaceMethod {
     /// spells plain parameters only
     pub params: Vec<TypeId>,
     pub ret: TypeId,
-    /// the member is `async` (a behavior flag — the impl-head check
-    /// reads it)
-    pub is_async: bool,
 }
 
 #[derive(Clone, Debug, PartialEq)]

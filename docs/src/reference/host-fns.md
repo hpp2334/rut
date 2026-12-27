@@ -74,8 +74,8 @@ language's own rows ([builtin and the packages](packages.md)).
 host function name(params) -> T;            // concrete signature; generics are a
                                       // compile error — a generic parameter
                                       // has no shape the boundary checks
-host async function name(params) -> T;      // the async twin — a five-row family
-                                      // the driving loop joins (below)
+host async function name(params) -> T;      // the async twin — one row answering Future<T>
+                                      // the driving loop polls its handler (below)
 
 // builtin's source only — the engine surface
 intrinsic function panic(msg: str) -> nil;  // compiler-lowered; no body
@@ -180,9 +180,9 @@ let compiled = rut_driver::Session::builder()
     .compile()?;
 ```
 
-`pkg_async_fn!` is the async twin: one row spelling emits the five-row
-family (`__start`/`__yield`/`__take`/`__cancel` + the decl-row trap),
-the same expansion the ctx declares. The raw macros — `register!` /
+`pkg_async_fn!` is the async twin: one row spelling registers one row
+whose signature answers `Future<T>` and whose body is the async handler
+the engine drives. The raw macros — `register!` /
 `register_async!` on the bare registry (see
 [embedding and native modules](embedding.md)) — remain the escape hatch
 (hand-spelled `<scope>::<name>` strings, the flat table's own
@@ -258,80 +258,46 @@ wrapper struct is exactly that place.
 ## Async host functions
 
 ```rut
-// http/src/net/index.rut — an async row expands into a five-row
-// family on the path-qualified name
+// http/src/net/index.rut — an async row is ONE row whose signature is
+// Future<T>, on the path-qualified name
 export host async function http_send(c: opaque, method: str, url: str,
                             headers: str, body: bytes) -> opaque;
 ```
 
-The embedder binds the family with one spelling; the sugar mints the
-wake-wired completer and hands it to the closure as its FIRST
-parameter — the closure spawns the work, hands out a clone, and
-returns (the cell is never minted by hand). On the installer
-lane the row name is the scope-relative spelling — bare for a root
-row, the mod path for a row under a module tree (`net::http_send`;
+The embedder binds it with one `async` handler: the handler takes the
+row's owned crossing parameters (no `&mut Vm` — a future cannot re-enter
+the machine) and answers a Rust `Future<Output = Result<T, Trap>>`. On
+the installer lane the row name is the scope-relative spelling — bare for
+a root row, the mod path for a row under a module tree (`net::http_send`;
 the scope itself prefixes once, at the install):
 
 ```rust
+use rut_vm::Trap;
+
 let mut http = rut_vm::HostPkg::new("http");
 rut_vm::pkg_async_fn!(http, "net::http_send",
-    (OpaqueRef, &str, &str, &str, &[u8]) -> OpaqueRef,
-    |done: rut_vm::Completer<OpaqueRef>, c: OpaqueRef, method: &str,
-     url: &str, headers: &str, body: &[u8]| {
-        let w = done.clone();
+    (OpaqueRef, String, String, String, Vec<u8>) -> OpaqueRef,
+    |c: OpaqueRef, method: String, url: String, headers: String, body: Vec<u8>| async move {
+        let (tx, rx) = rut_vm::oneshot::<OpaqueRef>();
         std::thread::spawn(move || {
-            match do_request(c, method, url, headers, body) {
-                Ok(r)  => w.complete(r),
-                Err(e) => w.fail(e.to_string()),
-            }
+            let _ = tx.send(do_request(c, &method, &url, &headers, &body));
         });
-    },
-    /* optional abort hook: */ move |_c| { /* best-effort cancel */ },
-);
+        rx.await.map_err(|_| Trap::new(rut_vm::TrapKind::Invalid, "worker dropped"))
+    });
 // the built pkg rides the chain: Session::builder()...host(http.build())
 
-// the raw lane (bare registry, full `scope::path::name` strings) — the
-// escape hatch, same emitter:
+// the raw lane (bare registry, full `scope::path::name` strings):
 // rut_vm::register_async!(hosts, "http::net::http_send", ...);
 ```
 
-`pkg_async_fn!(pkg, name, (P…) -> R, start [, abort])` (and its raw
-twin `register_async!(hosts, …)`) emits the
-family the engine drives:
-
-| emitted row | meaning |
-|---|---|
-| `<name>` | the decl row itself; calling it directly traps — the call site mints the future |
-| `<name>__start(P…) -> opaque` | runs the closure, boxes the `Completer` as the future's state cell |
-| `<name>__yield(state) -> i32` | resumption probe: `0` pending, `1` ready, `2` failed |
-| `<name>__take(state) -> R` | marshals the answer onto the VM thread; a failed completer traps here |
-| `<name>__cancel(state)` | the abort hook when given; otherwise the disclosed no-op |
-
-| `Completer<T>` API | Meaning |
-|---|---|
-| `Completer::with_wake(wakes)` | the ONE mint — the row sugars call it and hand the body the cell; `clone()` shares it (one `Arc`) |
-| `complete(v)` / `fail(msg)` | settle from **any thread** (atomics + mutex only) |
-| `poll() -> i32` | the driving loop's probe |
-| `take_result() -> Result<T, Trap>` | VM thread only; a `fail` message becomes the trap at the `await` |
-
-Thread law: the VM stays single-threaded; workers touch only the
-completer. Cancellation is best-effort — a worker runs to its blocking
-completion and the late answer is discarded. See
+The handler's future is polled eagerly once at the mint and then while
+the rut future is watched; an `Err(Trap)` traps at the `await`. The
+answer crosses on the VM thread at the ready poll (`Hosted<T>` for a
+payload born off the VM thread). `?` works inside the future, and a
+worker learns of cancellation the Rust way: the rut future's death drops
+the handler future and runs its `Drop`s, and the `oneshot::Sender::send`
+answers `Err` once the receiver is gone. See
 [the host futures bridge](host-futures.md) and [async and await](async.md).
-
-The abort hook is where cancel becomes REAL, and the `http` package is
-the worked example: its `__cancel` arms take the cancelled completer's
-identity and mark the request's shared chunk source with the sticky
-read failure `"cancelled"` — a body producer parked on the stream
-budget releases and stops BETWEEN chunks, drops the response (the
-connection closes — the wire-abort), and every remaining reader
-degrades to nil + `read_error() == "cancelled"`, never a trap. A
-cancel before the row ever parked (the send still waiting on its
-headers) finds no slot: the disclosed best-effort law above. The
-contract and the embedder-side doors are in
-[embedding and native modules](embedding.md#the-http-packages-transports);
-the rut-side disclosures are in
-[builtin and the packages](packages.md#http-and-sse).
 
 ## Packages as artifacts
 

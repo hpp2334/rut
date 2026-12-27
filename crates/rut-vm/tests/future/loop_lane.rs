@@ -4,9 +4,9 @@
 
 use super::{log_const, log_hosts, log_row, Prog};
 use rut_ir::ops::{Nat, Op, NOREG};
-use rut_ir::types::{TY_I32, TY_I64, TY_NIL, TY_OPAQUE, TY_U32};
+use rut_ir::types::{TY_I64, TY_NIL, TY_U32};
 use rut_vm::interp::{HostRegistry, Idle, Wait};
-use rut_vm::Completer;
+use rut_vm::Sender;
 use std::sync::mpsc;
 use std::time::Duration;
 
@@ -19,18 +19,18 @@ fn the_loop_drains_tasks_timers_and_host_futures_to_idle() {
     let log = log_row(&mut p);
     let fi64 = p.fut_ty(TY_I64);
     let fnil = p.fut_ty(TY_NIL);
-    let (tx, rx) = mpsc::channel::<Completer<i64>>();
+    let (tx, rx) = mpsc::channel::<Sender<i64>>();
     let mut hosts = HostRegistry::new();
-    rut_vm::register_async!(
-        hosts, "hp", () -> i64,
-        move |c: Completer<i64>| {
-            let _ = tx.send(c);
+    rut_vm::register_async!(hosts, "hp", () -> i64, move || {
+        let (stx, srx) = rut_vm::oneshot::<i64>();
+        let _ = tx.send(stx);
+        async move {
+            srx.await.map_err(|_| {
+                rut_vm::Trap::new(rut_vm::TrapKind::Invalid, "dropped".to_string())
+            })
         }
-    );
-    let hp_start = p.host_row("hp__start", vec![], TY_OPAQUE);
-    let hp_yield = p.host_row("hp__yield", vec![TY_OPAQUE], TY_I32);
-    let hp_take = p.host_row("hp__take", vec![TY_OPAQUE], TY_I64);
-    let hp_cancel = p.host_row("hp__cancel", vec![TY_OPAQUE], TY_NIL);
+    });
+    let hp = p.host_row("hp", vec![], fi64);
     // the timer task: sleeps 50, logs 7
     let timer_job = p.body(
         "timer_job",
@@ -59,23 +59,16 @@ fn the_loop_drains_tasks_timers_and_host_futures_to_idle() {
     let host_job = p.body(
         "host_job",
         vec![],
-        vec![TY_OPAQUE, fi64, TY_I64],
+        vec![fi64, TY_I64],
         TY_NIL,
         vec![
             Op::Call {
-                func: hp_start,
+                func: hp,
                 argv_off: 0,
                 argc: 0,
                 dst: 0,
             },
-            Op::HostFuture {
-                dst: 1,
-                cell: 0,
-                poll: hp_yield,
-                take: hp_take,
-                cancel: hp_cancel,
-            },
-            Op::Await { fut: 1, dst: 2 },
+            Op::Await { fut: 0, dst: 1 },
             Op::Call {
                 func: log,
                 argv_off: 0,
@@ -84,7 +77,7 @@ fn the_loop_drains_tasks_timers_and_host_futures_to_idle() {
             },
             Op::Ret { val: None },
         ],
-        vec![2],
+        vec![1],
     );
     let main = p.body(
         "main",
@@ -134,12 +127,12 @@ fn the_loop_drains_tasks_timers_and_host_futures_to_idle() {
     // the jobs run in run_ready: the timer task parks, the host job
     // parks (its __start row mints the completer here)
     vm.run_ready().expect("both tasks park");
-    let cell = rx.try_recv().expect("the start row minted the completer");
+    let tx = rx.try_recv().expect("the handler minted the sender");
     // the worker settles AFTER the deadline: the bounded park runs the
     // clock out first, the Block park catches the late settle
     let worker = std::thread::spawn(move || {
         std::thread::sleep(Duration::from_millis(80));
-        cell.complete(42);
+        let _ = tx.send(42);
     });
     let idle = vm.run_until_idle(Wait::Block).expect("clean run");
     worker.join().expect("the worker thread");
@@ -160,38 +153,31 @@ fn nonblock_answers_wouldblock_with_only_host_work_left() {
     let mut p = Prog::new();
     let log = log_row(&mut p);
     let fi64 = p.fut_ty(TY_I64);
-    let (tx, rx) = mpsc::channel::<Completer<i64>>();
+    let (tx, rx) = mpsc::channel::<Sender<i64>>();
     let mut hosts = HostRegistry::new();
-    rut_vm::register_async!(
-        hosts, "hp", () -> i64,
-        move |c: Completer<i64>| {
-            let _ = tx.send(c);
+    rut_vm::register_async!(hosts, "hp", () -> i64, move || {
+        let (stx, srx) = rut_vm::oneshot::<i64>();
+        let _ = tx.send(stx);
+        async move {
+            srx.await.map_err(|_| {
+                rut_vm::Trap::new(rut_vm::TrapKind::Invalid, "dropped".to_string())
+            })
         }
-    );
-    let hp_start = p.host_row("hp__start", vec![], TY_OPAQUE);
-    let hp_yield = p.host_row("hp__yield", vec![TY_OPAQUE], TY_I32);
-    let hp_take = p.host_row("hp__take", vec![TY_OPAQUE], TY_I64);
-    let hp_cancel = p.host_row("hp__cancel", vec![TY_OPAQUE], TY_NIL);
+    });
+    let hp = p.host_row("hp", vec![], fi64);
     let job = p.body(
         "host_job",
         vec![],
-        vec![TY_OPAQUE, fi64, TY_I64],
+        vec![fi64, TY_I64],
         TY_NIL,
         vec![
             Op::Call {
-                func: hp_start,
+                func: hp,
                 argv_off: 0,
                 argc: 0,
                 dst: 0,
             },
-            Op::HostFuture {
-                dst: 1,
-                cell: 0,
-                poll: hp_yield,
-                take: hp_take,
-                cancel: hp_cancel,
-            },
-            Op::Await { fut: 1, dst: 2 },
+            Op::Await { fut: 0, dst: 1 },
             Op::Call {
                 func: log,
                 argv_off: 0,
@@ -200,7 +186,7 @@ fn nonblock_answers_wouldblock_with_only_host_work_left() {
             },
             Op::Ret { val: None },
         ],
-        vec![2],
+        vec![1],
     );
     let main = p.body(
         "main",
@@ -241,8 +227,8 @@ fn nonblock_answers_wouldblock_with_only_host_work_left() {
         Idle::WouldBlock,
         "only host-parked work remains and NonBlock never parks"
     );
-    let cell = rx.try_recv().expect("the completer");
-    cell.complete(9);
+    let tx = rx.try_recv().expect("the sender");
+    tx.send(9).expect("send");
     let idle = vm.run_until_idle(Wait::NonBlock).expect("clean drain");
     assert_eq!(idle, Idle::Drained);
     assert_eq!(&*logs.borrow(), &[9]);
@@ -299,18 +285,18 @@ fn pending_tasks_counts_ready_timers_host_and_fuel() {
         let mut p = Prog::new();
         let fi64 = p.fut_ty(TY_I64);
         let fnil = p.fut_ty(TY_NIL);
-        let (tx, rx) = mpsc::channel::<Completer<i64>>();
+        let (tx, rx) = mpsc::channel::<Sender<i64>>();
         let mut hosts = HostRegistry::new();
-        rut_vm::register_async!(
-            hosts, "hp", () -> i64,
-            move |c: Completer<i64>| {
-                let _ = tx.send(c);
+        rut_vm::register_async!(hosts, "hp", () -> i64, move || {
+            let (stx, srx) = rut_vm::oneshot::<i64>();
+            let _ = tx.send(stx);
+            async move {
+                srx.await.map_err(|_| {
+                    rut_vm::Trap::new(rut_vm::TrapKind::Invalid, "dropped".to_string())
+                })
             }
-        );
-        let hp_start = p.host_row("hp__start", vec![], TY_OPAQUE);
-        let hp_yield = p.host_row("hp__yield", vec![TY_OPAQUE], TY_I32);
-        let hp_take = p.host_row("hp__take", vec![TY_OPAQUE], TY_I64);
-        let hp_cancel = p.host_row("hp__cancel", vec![TY_OPAQUE], TY_NIL);
+        });
+        let hp = p.host_row("hp", vec![], fi64);
         let timer_job = p.body(
             "timer_job",
             vec![],
@@ -333,23 +319,16 @@ fn pending_tasks_counts_ready_timers_host_and_fuel() {
         let host_job = p.body(
             "host_job",
             vec![],
-            vec![TY_OPAQUE, fi64, TY_NIL],
+            vec![fi64, TY_NIL],
             TY_NIL,
             vec![
                 Op::Call {
-                    func: hp_start,
+                    func: hp,
                     argv_off: 0,
                     argc: 0,
                     dst: 0,
                 },
-                Op::HostFuture {
-                    dst: 1,
-                    cell: 0,
-                    poll: hp_yield,
-                    take: hp_take,
-                    cancel: hp_cancel,
-                },
-                Op::Await { fut: 1, dst: 2 },
+                Op::Await { fut: 0, dst: 1 },
                 Op::Ret { val: None },
             ],
             vec![],
@@ -393,15 +372,15 @@ fn pending_tasks_counts_ready_timers_host_and_fuel() {
         p.offer("main", main);
         let mut vm = p.boot(hosts);
         vm.call::<_, ()>("main", ()).expect("main runs");
-        let _ = rx; // the completer rides in its channel
+        let _ = rx; // the sender rides in its channel
         vm.run_ready().expect("both tasks park");
         assert_eq!(
             vm.pending_tasks(),
             2,
             "one armed timer future + one host future in the poll set"
         );
-        let cell = rx.try_recv().expect("the completer");
-        cell.complete(1);
+        let tx = rx.try_recv().expect("the sender");
+        tx.send(1).expect("send");
         vm.set_now(5);
         vm.run_until_idle(Wait::NonBlock).expect("clean drain");
         assert_eq!(vm.pending_tasks(), 0);

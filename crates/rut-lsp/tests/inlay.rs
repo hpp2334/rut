@@ -508,17 +508,22 @@ fn a_member_values_self_params_type_as_the_owner() {
 }
 
 #[test]
-fn async_and_generic_owner_members_stay_silent() {
-    // the compiler refuses an async member's value and an unbound call
-    // on an unresolved struct binder — both are misses here
+fn async_member_value_and_generic_owner_members() {
+    // an async member is a value pricing `fn(..) -> Future<R>`, its
+    // unbound call prices `Future<R>`; an unbound call on an
+    // unresolved struct binder is still a miss
     let mut s = S::boot();
     let src = "struct Bar {\n    n: i32;\n\n    public async function h(self, x: str) -> i32 { return self.n; }\n}\nfunction go(b: Bar) -> nil {\n    let f = Bar::h;\n    let g = Bar::h(b, \"x\");\n    let k = b.h(\"x\");\n}\n";
     let hs = s.inlay_all("file:///t/main.rut", src);
     let type_hints: Vec<&str> = hs.iter().filter(|h| h["kind"] == 1).map(label).collect();
     assert_eq!(
         type_hints,
-        [": Future<i32>"],
-        "only the receiver call types"
+        [
+            ": function(Bar, str) -> Future<i32>",
+            ": Future<i32>",
+            ": Future<i32>"
+        ],
+        "the member's fn type, the unbound call and the receiver call"
     );
     let src = "struct Box<T> {\n    v: T;\n\n    public function get(self) -> T { return self.v; }\n    public function put(self, v: T) -> Box<T> { return self; }\n}\nfunction go(b: Box<i32>) -> nil {\n    let c = Box<i32>::get(b);\n    let e = Box<i32>::put(b, 2);\n}\n";
     let hs = s.inlay_all("file:///t/main.rut", src);

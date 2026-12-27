@@ -88,7 +88,7 @@ that needs a bound there picks `Wait::NonBlock`, answers
 ([the embedder's driving contract](embedding.md#the-embedders-driving-contract)).
 
 Anything blocking that cannot be bounded by fuel (IO, locks) belongs on
-a worker thread answering a `Completer` — the VM thread never blocks on
+a worker thread answering a handler's `oneshot` — the VM thread never blocks on
 it ([the host futures bridge](host-futures.md)).
 
 ## Fairness

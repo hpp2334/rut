@@ -521,7 +521,6 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             // compiler's own lane (the call site prepends the ids)
             params: sig.0[row.type_params..].to_vec(),
             ret: sig.1,
-            is_async: row.is_async,
             host: Some(full),
             type_params: row.type_params as u32,
             is_intrinsic: false,

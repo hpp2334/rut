@@ -23,7 +23,7 @@ use crate::host::registry::{ExpectedHostFns, HostBinding};
 /// [`HostRegistry::register`](crate::host::registry::HostRegistry::register).
 pub struct HostPkg {
     pub(crate) scope: String,
-    /// row name ("map_new", "net::connect", "http_send__start") →
+    /// row name ("map_new", "net::connect", "http_send") →
     /// binding
     pub(crate) rows: BTreeMap<String, HostBinding>,
 }
@@ -70,6 +70,15 @@ impl HostPkg {
         );
     }
 
+    /// The async twin of [`Self::register`]: one row whose handler
+    /// answers a Rust future (`pkg_async_fn!` is the sugar).
+    pub fn register_async<F, A, R, K>(&mut self, name: &str, f: F)
+    where
+        F: HostHandler<A, R, K> + 'static,
+    {
+        self.register::<F, A, R, K>(name, f);
+    }
+
     /// the chain terminator
     pub fn build(self) -> HostPkg {
         self
@@ -95,23 +104,15 @@ macro_rules! pkg_fn {
 }
 
 /// [`register_async!`](crate::register_async)'s sugar for the
-/// [`HostPkg`] builder: one row spelling → the five-row family
-/// (`<name>` trap, `__start`, `__yield`, `__take`, `__cancel`), all
-/// registered under bare row names — or the scope-relative path
-/// spelling (`"net::connect"` → `net::connect__start` et al); the
-/// scope prefixes at the merge. As with `register_async!`, the start
-/// closure's FIRST parameter is the future's
-/// [`Completer`](crate::Completer) — minted by the row through
-/// `Vm::host_wakes` (the machine's ONE wake cell) and handed in; the
-/// body never mints.
+/// [`HostPkg`] builder: one row spelling → one async row registered
+/// under the bare row name — or the scope-relative path spelling
+/// (`"net::connect"`); the scope prefixes at the merge. The handler
+/// answers a Rust `Future<Output = Result<T, Trap>>`; the engine
+/// drives it.
 #[macro_export]
 macro_rules! pkg_async_fn {
-    ($pkg:expr, $name:literal, ($($t:ty),* $(,)?) -> $ret:ty, $start:expr $(,)?) => {
-        $crate::pkg_async_fn!($pkg, $name, ($($t,)*) -> $ret, $start,
-            move |_c: $crate::Completer<$ret>| {})
-    };
-    ($pkg:expr, $name:literal, ($($t:ty),* $(,)?) -> $ret:ty, $start:expr, $abort:expr $(,)?) => {
-        $crate::__register_async_family!($pkg, $name, ($($t,)*), $ret, $start, $abort)
+    ($pkg:expr, $name:literal, ($($t:ty),* $(,)?) -> $ret:ty, $handler:expr $(,)?) => {
+        $pkg.register_async::<_, ($($t,)*), $ret, _>($name, $handler)
     };
 }
 /// The mounted host pkgs' declared rows, partitioned by registration
@@ -132,10 +133,10 @@ macro_rules! pkg_async_fn {
 /// semantics: built once per boot lane; rebuild if mounts change after.
 #[derive(Clone, Debug, Default)]
 pub struct HostPkgContext {
-    /// scope ("ink_host", "demo_host", "mathy") → row name → sig;
-    /// async rows pre-expanded into their family. The sigs carry
-    /// SHAPES (the shaped host contract, L5) — the demand side never
-    /// resolves: it hands the shape to the embedder's contract check.
+    /// scope ("ink_host", "demo_host", "mathy") → row name → sig. The
+    /// sigs carry SHAPES (the shaped host contract, L5) — the demand
+    /// side never resolves: it hands the shape to the embedder's
+    /// contract check.
     scopes: BTreeMap<String, BTreeMap<String, (Vec<Shape>, Shape)>>,
 }
 
@@ -143,9 +144,7 @@ impl HostPkgContext {
     /// Declare one row of the pkg mounted under `scope` — the
     /// driver's build-side API (the read side is `rows_of` et al.).
     /// `name` is the scope-relative spelling: the bare row name, or
-    /// the row's mod-path qualification (`"net::connect"`). Async rows
-    /// are declared pre-expanded by the caller (the family rides the
-    /// same qualified name).
+    /// the row's mod-path qualification (`"net::connect"`).
     pub fn declare(&mut self, scope: &str, name: &str, params: Vec<Shape>, ret: Shape) {
         self.scopes
             .entry(scope.to_string())

@@ -255,7 +255,7 @@ fn linker_skips_open_rows_and_lays_closed_ones() {
 
 #[test]
 fn contract_names_are_present() {
-    const NAMES: [&str; 61] = [
+    const NAMES: [&str; 60] = [
         "NodeId",
         "NodeKey",
         "GenericParamKey",
@@ -266,7 +266,6 @@ fn contract_names_are_present() {
         "BindingId",
         "IfaceKey",
         "BodyKey",
-        "HostAsyncPart",
         "BoundTarget",
         "BoundRow",
         "BoundExport",
@@ -450,7 +449,7 @@ const TYPE_KEY_VARIANTS: [&str; 13] = [
     "Member",
 ];
 const IFACE_KEY_VARIANTS: [&str; 1] = ["Decl"];
-const BODY_KEY_VARIANTS: [&str; 3] = ["Node", "HostFamily", "EngineNative"];
+const BODY_KEY_VARIANTS: [&str; 2] = ["Node", "EngineNative"];
 
 #[test]
 fn key_matches_are_exhaustive() {

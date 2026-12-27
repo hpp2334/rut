@@ -666,18 +666,19 @@ fn a_member_values_self_params_bind_to_the_owner() {
 }
 
 #[test]
-fn an_async_member_has_no_value_or_unbound_call() {
-    // the compiler refuses `T::m` for an async member (no value in
-    // this build) — the display must not price it, while the receiver
-    // call keeps its `Future<R>` answer
+fn an_async_member_has_a_value_and_unbound_call() {
+    // an async member is an ordinary function value; its unbound call
+    // prices `Future<R>`, as the receiver call does
     let mut s = S::boot();
     let src = "struct Bar {\n    n: i32;\n\n    public async function h(self, x: str) -> i32 { return self.n; }\n}\nfunction go(b: Bar) -> nil {\n    let f = Bar::h;\n    let g = Bar::h(b, \"x\");\n    let k = b.h(\"x\");\n}\n";
     let uri = "file:///t/hov.rut";
     let md = markdown(s.hover_in(uri, src, "let f", 1, 4));
-    assert!(!md.contains("let f:"), "no value type: {md}");
-    assert!(!md.contains("function("), "no fn shape: {md}");
+    assert!(
+        md.contains("let f: function(Bar, str) -> Future<i32>"),
+        "the member's fn type: {md}"
+    );
     let md = markdown(s.hover_in(uri, src, "let g", 1, 4));
-    assert!(!md.contains("let g:"), "no unbound call ret: {md}");
+    assert!(md.contains("let g: Future<i32>"), "{md}");
     let md = markdown(s.hover_in(uri, src, "let k", 1, 4));
     assert!(md.contains("let k: Future<i32>"), "{md}");
 }

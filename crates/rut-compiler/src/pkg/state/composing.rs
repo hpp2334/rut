@@ -230,6 +230,10 @@ pub(crate) fn shape(s: &rut_ir::types::Shape, i: &mut usize) -> TypeComposing {
             let child = shape(s, i);
             TypeComposing::opt(child)
         }
+        rut_ir::types::Node::Future => {
+            let child = shape(s, i);
+            TypeComposing::future(child)
+        }
         rut_ir::types::Node::Tuple(n) => {
             let mut elems = Vec::with_capacity(n as usize);
             for _ in 0..n {

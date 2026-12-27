@@ -28,7 +28,7 @@ const FILE_BUDGET: usize = 800;
 /// The body compiler's file inventory: (path relative to `pkg/body/`,
 /// one-line concern), in path order. Adding a file is a law change: it
 /// adds a row here.
-const INVENTORY: [(&str, &str); 46] = [
+const INVENTORY: [(&str, &str); 44] = [
     (
         "assign.rs",
         "the assignment target forms (path chain, local, field, index/map entry) and compound `op=` checks",
@@ -42,16 +42,8 @@ const INVENTORY: [(&str, &str); 46] = [
         "the `async { }` block: its child-frame body, answer inference and typed IR",
     ),
     (
-        "asyncfn/call.rs",
-        "the async call shape and the future type",
-    ),
-    (
-        "asyncfn/host.rs",
-        "the host thunks and the host future call site",
-    ),
-    (
         "asyncfn/mod.rs",
-        "the async surface: the await expression, the block, the call shape, the host future",
+        "the async surface: the await expression, the async body (the spelled block and the desugared declaration body)",
     ),
     (
         "block.rs",
@@ -67,7 +59,7 @@ const INVENTORY: [(&str, &str); 46] = [
     ),
     (
         "call/foreign.rs",
-        "the imported-function call lane: host rows and imported fns — arity/type-parameter checks and the async splits",
+        "the imported-function call lane: host rows and imported fns — arity and type-parameter checks",
     ),
     (
         "call/foreign_generic.rs",
@@ -232,7 +224,7 @@ const FILE_ALLOW: [(&str, usize, &str); 1] = [
 /// The lowering tree's file inventory: (path relative to `pkg/lower/`,
 /// one-line concern), in path order. Adding a file is a law change: it
 /// adds a row here.
-const LOWER_INVENTORY: [(&str, &str); 31] = [
+const LOWER_INVENTORY: [(&str, &str); 30] = [
     (
         "async/await.rs",
         "await lowering (D18): the park op over the future cell",
@@ -242,12 +234,8 @@ const LOWER_INVENTORY: [(&str, &str); 31] = [
         "async-block lowering (D18): the cold future cell and its captured child",
     ),
     (
-        "async/host.rs",
-        "host-async lowering (D18): the four host thunks and the future cell",
-    ),
-    (
         "async/mod.rs",
-        "the async lowering surface: await, block and host",
+        "the async lowering surface: await and block",
     ),
     (
         "call/builtin.rs",
@@ -260,7 +248,7 @@ const LOWER_INVENTORY: [(&str, &str); 31] = [
     ),
     (
         "call/host.rs",
-        "host-row calls (D8/D18): declared host rows and host async families",
+        "host-row calls (D8): declared host rows (one row answering Future<T> for an async row)",
     ),
     (
         "call/iface.rs",

@@ -169,8 +169,7 @@ pub enum Nat {
     // ---- the future vocabulary (appended LAST: nat tags are
     // positional; the wire encodes `as u8`). Named vocabulary are
     // natives; the shape-carrying mints are OPS (`Op::MakeFuture*`,
-    // `Op::Await`, `Op::HostFuture` — an op carries its type, a native
-    // carries values). recv = `CallNat.recv`, args = the pooled span. --
+    // `Op::Await` — an op carries its type, a native carries values). recv = `CallNat.recv`, args = the pooled span. --
     /// `launch(f)` — recv: the future. A cold body gets its own task, a
     /// cold race starts, a source-driven future is a no-op; anything
     /// settled or task-driven traps (one driver, any waiters).

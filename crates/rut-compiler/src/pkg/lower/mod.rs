@@ -509,8 +509,8 @@ fn body_inner(
 ) -> TcResult<crate::keyed::LocalBody> {
     let node = match &key {
         BodyKey::Node { node, .. } => node.clone(),
-        BodyKey::EngineNative(_) | BodyKey::HostFamily { .. } => {
-            // host and engine-native bodies have no IR
+        BodyKey::EngineNative(_) => {
+            // an engine-native row has no IR
             return Err(());
         }
     };

@@ -391,7 +391,7 @@ offer function main() {
 }
 
 #[test]
-fn an_async_member_has_no_value() {
+fn an_async_member_has_a_value() {
     let ds = diags(
         r#"
 struct A { n: i32;
@@ -404,11 +404,7 @@ offer function main() {
 }
 "#,
     );
-    assert!(
-        ds.iter()
-            .any(|d| d == "`A::go` is async — async methods have no value in this build"),
-        "{ds:?}"
-    );
+    assert!(ds.is_empty(), "{ds:?}");
 }
 
 /// Law 4 — the head is available exactly where the call lane's is: a

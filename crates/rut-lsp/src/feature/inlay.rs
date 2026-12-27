@@ -400,9 +400,7 @@ impl<'a> CallCx<'a> {
     }
 
     /// the unbound member's parameter names, `self` in place — the
-    /// receiver is argument 1 of `T::m(recv, ..)`. An async member has
-    /// no unbound call (the compiler refuses it), so it prices no
-    /// names at all
+    /// receiver is argument 1 of `T::m(recv, ..)`
     fn member_params_unbound(
         &self,
         ty_id: rut_ast::IdentId,
@@ -410,9 +408,6 @@ impl<'a> CallCx<'a> {
     ) -> Option<Vec<String>> {
         let t = crate::resolve::member_callee(self.w, self.file, ty_id, member)?;
         let fv = crate::resolve::callee_fn_view(t)?;
-        if fv.is_async() {
-            return None;
-        }
         Some(fv.params_unbound())
     }
 

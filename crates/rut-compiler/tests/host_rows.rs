@@ -57,7 +57,6 @@ fn host_rows_lower_the_loaded_rows() {
     assert_eq!(rows.len(), 1, "one declared row: {rows:?}");
     let row = &rows[0];
     assert_eq!(row.rel_name(), "f");
-    assert!(!row.is_async());
     assert_eq!(
         row.params(),
         &[rut_ir::types::Shape::elem(rut_ir::types::TY_I64)][..]
@@ -81,6 +80,54 @@ fn host_rows_lower_the_loaded_rows() {
         .expect("`pub host fn` lays the thunk");
     assert_eq!(thunk.params, vec![rut_ir::types::TY_I64]);
     assert_eq!(thunk.ret, rut_ir::types::TY_I64);
+}
+
+/// An async host row is one row whose ret shape is `Future<answer>`.
+#[test]
+fn an_async_host_row_answers_future_in_the_loaded_rows() {
+    let mut compiler = Compiler::new();
+    compiler.add_pkg(staged(
+        "pkg",
+        "export host async function f(u: str) -> str;\n",
+    ));
+    let compiled = compiler.compile(&key("pkg"));
+    let rows = rows_of(&compiled.packages, "pkg");
+    assert_eq!(rows.len(), 1, "one declared row: {rows:?}");
+    let row = &rows[0];
+    assert_eq!(row.rel_name(), "f");
+    assert_eq!(
+        row.params(),
+        &[rut_ir::types::Shape::elem(rut_ir::types::TY_STR)][..]
+    );
+    assert_eq!(
+        row.ret(),
+        rut_ir::types::Shape::future(rut_ir::types::Shape::elem(rut_ir::types::TY_STR))
+    );
+}
+
+/// An async host row's answer is one crossing shape — a tuple refuses
+/// at the row's span, never panicking inside Shape::future.
+#[test]
+fn an_async_host_row_refuses_a_tuple_answer_at_its_span() {
+    let mut compiler = Compiler::new();
+    compiler.add_pkg(staged(
+        "pkg",
+        "export host async function bad() -> (i64, i64);\n",
+    ));
+    let compiled = compiler.compile(&key("pkg"));
+    let out = &compiled.graph;
+    assert!(out.program.is_none(), "no program lands: {:?}", out.diags);
+    let diag = out
+        .diags
+        .iter()
+        .find(|d| d.msg.contains("tuple"))
+        .expect("the tuple refusal is the diag");
+    assert!(
+        diag.span.hi > diag.span.lo,
+        "the refusal names the row's region"
+    );
+    let rows = rows_of(&compiled.packages, "pkg");
+    assert!(rows.is_empty(), "no row lands: {rows:?}");
 }
 
 /// Child module files attributing rows to their module segments: the
@@ -165,7 +212,7 @@ fn a_host_row_compiles_beside_ordinary_source() {
         .next()
         .expect("the pub host row declares");
     assert_eq!(row.rel_name(), "f");
-    assert!(!row.is_async());
+    assert_eq!(row.ret(), rut_ir::types::Shape::elem(rut_ir::types::TY_I64));
     // the thunk: bodyless, `host` names the registration
     let thunk = prog
         .funcs

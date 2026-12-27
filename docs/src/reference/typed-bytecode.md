@@ -193,19 +193,17 @@ them ([The compiler pipeline](compiler.md)).
 ## Async lowering
 
 An async body compiles as an ordinary function; the async surface is
-four ops and seven natives:
+two ops and seven natives:
 
 - `MakeFuture { dst, func, argv_off, argc }` — mint a **cold** future
   over the body `func`, the pooled argument registers its captured
   values; `dst`'s declared type is `Future<T>`, `T` the body's return
-  type. `MakeFutureI` is the interface twin — `func` is the vtable row
-  an interface call would reach.
+  type. The mint sits in the body that spells the async block — a
+  spelled `async { }` or an `async function`'s desugared body.
 - `Await { fut, dst }` — the await, ONE op: a settled future writes its
   answer into `dst`; otherwise the running task parks on the future's
   listener list and its call stack is stowed. No probe, no spill, no
   restore, no drop path.
-- `HostFuture { dst, cell, poll, take, cancel }` — mint a **running**
-  future over a host async fn's state cell and its three rows.
 
 The seven natives ride `Op::CallNat` as `builtin`'s package-private
 launcher rows:

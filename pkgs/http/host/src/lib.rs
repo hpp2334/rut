@@ -3,10 +3,10 @@
 //! `http`'s own file set, faced by the struct wrappers (the ink
 //! pattern). The rows live in TWO FILES:
 //! `net/` carries the send + the response readbacks,
-//! `stream/` the body lanes. Three ASYNC rows ride the host future
-//! lane — `register_async!` at the embedder, `Completer` answers, the
-//! take marshal crosses through a phase-1 return lane — and five sync
-//! readbacks ride the plain `register!` boundary:
+//! `stream/` the body lanes. Three ASYNC rows are one row each
+//! answering `Future<T>` — `pkg_async_fn!` at the embedder, one `async`
+//! Rust handler the engine drives — and five sync readbacks ride the
+//! plain `pkg_fn!` boundary:
 //!
 //! ```rut
 //! export * as net from "./net";       // net/index.rut
@@ -24,15 +24,15 @@
 //! ```
 //!
 //! The rows register path-qualified — the scope-relative spellings
-//! below (`"net::http_send__start"` et al, `"stream::http_body"`);
+//! below (`"net::http_send"` et al, `"stream::http_body"`);
 //! the pkg scope prefixes once, at the install.
 //!
 //! The arrangement (the plan's streaming model, ruled):
 //!
-//! - `http_send` resolves at HEADERS. The worker thread sends the
-//!   request, reads the status (+ headers), completes the send
-//!   completer with the response handle, and KEEPS READING the body on
-//!   the same thread — each chunk lands in the shared chunk source
+//! - `http_send` resolves at HEADERS. The backend's future sends the
+//!   request, reads the status (+ headers), answers the response
+//!   handle, and KEEPS READING the body on the same worker/task —
+//!   each chunk lands in the shared chunk source
 //!   (`Inner`, atomics-free apart from the one Mutex the thread law
 //!   allows). The response body stays UNREAD until a taker comes.
 //! - `http_body` drains the remaining wire in ONE future (the one-shot
@@ -46,8 +46,8 @@
 //! - Mid-read wire death is DATA: the chunk source records the sticky
 //!   failure; `http_stream_next` answers nil, `http_body` the short
 //!   drain, `http_read_err` (and the stream's `error()`) go non-nil.
-//!   A failed completer (the `register_async!` fail lane) is NOT the
-//!   mid-read path — callers never trap on network trouble.
+//!   The handler futures answer `Ok` throughout — callers never trap
+//!   on network trouble.
 //! - Transport failure at send: status 0 + `http_err` text (the kept
 //!   law); the failure response's chunk source is born dead, so
 //!   body/stream degrade to empty / immediate EOF.
@@ -60,25 +60,24 @@
 //!   the consumer pacing — nothing reads ahead. The one-shot body
 //!   drain is EXEMPT (its answer IS the whole body — gating buys
 //!   nothing): taking the body lane stands the gate down.
-//! - CANCEL IS THE WIRE-ABORT: a PARKED read/drain/send registers its
-//!   completer's identity ([`rut_vm::Completer::id`], the Arc address)
-//!   in the per-pkg `CancelReg`; the row family's `__cancel` arm
-//!   takes the slot and marks the source with the sticky read failure
-//!   `"cancelled"` — remaining readers degrade to nil +
+//! - CANCEL IS A DROP: a parked read/drain handler future holds a drop
+//!   guard over its chunk source; the rut future's death drops the
+//!   handler future, the guard marks the source with the sticky read
+//!   failure `"cancelled"` — remaining readers degrade to nil +
 //!   `read_error() == "cancelled"` (the data-not-a-trap lane), a
 //!   budget-parked pump releases at the gate, and a pump that checks
 //!   [`HttpBodyWriter::cancelled`] between chunks (the reqwest lane
 //!   does) DROPS ITS RESPONSE — the connection closes. Disclosed:
 //!   a blocking read already in flight still completes (cancel is
-//!   between-chunk), and a pre-headers cancel of `http_send` finds no
-//!   slot — best-effort, the late completion is simply never taken.
+//!   between-chunk), and a pre-headers drop of `http_send` is
+//!   best-effort — the late completion is simply never taken.
 //!
 //! THREAD LAW: the VM stays single-threaded. Worker threads touch only
-//! the Completers (atomics + a Mutex slot) and the chunk source (one
-//! `Mutex<Inner>` + the sibling condvar the pump parks on at the
-//! budget — waiters complete and the budget notify fires OUTSIDE the
-//! lock; the slot Mutex and this Mutex never nest). The response and
-//! stream rut cells are minted by the rows ON the VM thread.
+//! the handler's `oneshot` and the chunk source (one `Mutex<Inner>` +
+//! the sibling condvar the pump parks on at the budget — waiter wakers
+//! and the budget notify fire OUTSIDE the lock; the slot Mutex and this
+//! Mutex never nest). The response and stream rut cells are minted by
+//! the rows ON the VM thread.
 //! `std::thread` appears only in the reqwest lane's closures.
 //!
 //! THE SWAPPABLE-BACKEND SEAM: the lane-independent core above is the
@@ -106,11 +105,17 @@
 //! wasm `fetch` flavor of [`pkg`] rides `pkg_fetch` (the `fetch`
 //! module, `fetch` feature on wasm32).
 
-use std::collections::{HashMap, VecDeque};
-use std::sync::{Arc, Condvar, Mutex, OnceLock, Weak};
+use std::collections::VecDeque;
+use std::future::Future;
+use std::pin::Pin;
+use std::sync::{Arc, Condvar, Mutex};
+use std::task::{Context, Poll, Waker};
 
 use rut_vm::interp::{HostPkg, Vm};
 use rut_vm::{HostPayload, Hosted, Opaque, OpaqueRef, Trap};
+
+/// The boxed future a backend's `send` answers (the engine polls it).
+type BoxFuture<T> = Pin<Box<dyn Future<Output = T> + 'static>>;
 
 // --------------------------------------------------------- the crate ---
 //
@@ -129,77 +134,22 @@ pub use fetch::pkg_fetch;
 
 // ------------------------------------------------------- the cancel ---
 //
-// The `__cancel` arms' lane (the wire-abort): a PARKED host future
-// (`http_send` at its headers, `http_body`/`http_stream_next` at their
-// waiters) registers its completer's identity under the chunk source
-// its cancel arm must stop. The completer id ([`rut_vm::Completer::id`],
-// the Arc address) is the key; the mark is the sticky read failure
-// `"cancelled"` — the same data-not-a-trap lane as any mid-read death,
-// so remaining readers degrade to nil + `read_error() == "cancelled"`
-// and a budget-parked pump releases at the gate.
+// Cancellation is a drop: a parked send/read handler future holds a
+// guard that marks its chunk source cancelled when the future is
+// dropped, so remaining readers degrade to nil + `read_error() ==
+// "cancelled"` and a pump checking [`HttpBodyWriter::cancelled`]
+// between chunks drops its response (the connection closes).
 
 /// the sticky failure text a cancel lands — `read_error()` names it
 const CANCELLED: &str = "cancelled";
-
-/// the registry entry's map type — the Weak back-link on the source
-/// spells it too (the resolve sites' cleanup bridge)
-type RegMap = HashMap<usize, Shared>;
-
-/// The per-pkg cancel registry: completer id → the source whose pump
-/// must stop when that future's frame is cancelled. One per built pkg
-/// (`pkg_send_with_reg` mints it; the rows' closures and the lane that
-/// completes the send share the clone). Entries live ONLY while the
-/// future is parked: inserted at the park, removed at the cancel arm —
-/// or at the natural resolve, through the source's [`Source::forget`]
-/// back-link (a resolved future's frame retires at its take, so its
-/// cancel arm can never fire again).
-#[derive(Clone, Default)]
-pub(crate) struct CancelReg(Arc<Mutex<RegMap>>);
-
-impl CancelReg {
-    /// register a parked future's source. Stamps the source's back-link
-    /// (first insert wins) so the resolve sites can retire the entry.
-    pub(crate) fn insert(&self, id: usize, src: &Shared) {
-        let _ = src.back.set(Arc::downgrade(&self.0));
-        self.0
-            .lock()
-            .expect("http cancel registry")
-            .insert(id, Arc::clone(src));
-    }
-    /// the cancel arm: take the slot and mark what it names. A miss is
-    /// the disclosed best-effort law (the future was never parked, or
-    /// already resolved — pre-headers cancel of `http_send`).
-    fn take(&self, id: usize) -> Option<Shared> {
-        self.0.lock().expect("http cancel registry").remove(&id)
-    }
-    /// retire the slot without marking (the pump's own end — the
-    /// reqwest lane's and the fetch lane's alike: EOF, a mid-read
-    /// failure, or the wire-abort's between-chunk drop all land here).
-    #[cfg(any(feature = "reqwest", all(feature = "fetch", target_arch = "wasm32")))]
-    pub(crate) fn remove(&self, id: usize) {
-        self.0.lock().expect("http cancel registry").remove(&id);
-    }
-}
-
-/// the three async rows' shared `__cancel` arm: the registry slot for
-/// the cancelled future's completer names the source — the sticky
-/// `cancelled` failure lands (readers degrade, the gate releases), the
-/// reqwest pump drops its response at its next between-chunk check.
-/// A miss is the disclosed best-effort law: never a trap.
-fn abort_parked(reg: &CancelReg, id: usize) {
-    if let Some(src) = reg.take(id) {
-        fail_source(&src, CANCELLED.to_string());
-    }
-}
 
 // ----------------------------------------------------- the payload ----
 
 /// The chunk source's state, shared between the response, its minted
 /// reader and the worker thread: the queue the worker pushes into, its
 /// byte weight (`queued` — what the budget gate reads), the sticky
-/// mid-read failure, the EOF flag, and the two one-shot lanes' pending
-/// completer slots (one per read — the sequenced-Completer sibling the
-/// plan spells). One Mutex; workers complete parked Completers from
+/// mid-read failure, the EOF flag, and the two waker slots the pumped
+/// read futures register. One Mutex; workers wake parked readers from
 /// OUTSIDE the lock (the thread law: the slot Mutex and this Mutex
 /// never nest).
 pub(crate) struct Inner {
@@ -212,26 +162,20 @@ pub(crate) struct Inner {
     /// forever (`http_read_err` reads it; `next`'s nil means EOF *or*
     /// this)
     failed: Option<String>,
-    body_waiter: Option<CompleterOf<Vec<u8>>>,
-    stream_waiter: Option<CompleterOf<Option<Vec<u8>>>>,
+    body_waiter: Option<Waker>,
+    stream_waiter: Option<Waker>,
     /// the one-shot law's bookkeeping: which lane took the body
     body_taken: bool,
     stream_minted: bool,
 }
 
-type CompleterOf<T> = rut_vm::Completer<T>;
 /// The chunk source's cells: the state mutex and the SIBLING condvar
 /// the pump lane parks on while the queue sits at the budget (the
 /// wait releases the mutex; the notify fires after it — the thread
-/// law). The alias is the shared handle everything holds. `back` is
-/// the cancel registry this source was first registered under (the
-/// read lanes' resolve sites retire their entries through it; Weak —
-/// the registry dies with its pkg's bindings, a dead one skips the
-/// cleanup).
+/// law). The alias is the shared handle everything holds.
 pub(crate) struct Source {
     g: Mutex<Inner>,
     room: Condvar,
-    back: OnceLock<Weak<Mutex<RegMap>>>,
 }
 
 pub(crate) type Shared = Arc<Source>;
@@ -241,28 +185,17 @@ impl Source {
         Arc::new(Source {
             g: Mutex::new(Inner::fresh()),
             room: Condvar::new(),
-            back: OnceLock::new(),
         })
     }
     fn dead() -> Shared {
         Arc::new(Source {
             g: Mutex::new(Inner::dead()),
             room: Condvar::new(),
-            back: OnceLock::new(),
         })
     }
     /// the one lock (the expect is the house panic text)
     fn lock(&self) -> std::sync::MutexGuard<'_, Inner> {
         self.g.lock().expect("http read state")
-    }
-    /// retire the registry slot of a completer that resolved the
-    /// NATURAL way (a parked read this source just woke): its frame
-    /// takes the answer and retires, so the cancel arm can never fire
-    /// again — the slot goes with it.
-    fn forget(&self, id: usize) {
-        if let Some(reg) = self.back.get().and_then(|w| w.upgrade()) {
-            reg.lock().expect("http cancel registry").remove(&id);
-        }
     }
 }
 
@@ -294,6 +227,32 @@ impl Inner {
     }
 }
 
+/// A send future's drop guard over the response's chunk source: until
+/// the send future resolves the answer, dropping it marks the source
+/// `cancelled` so a worker pump parked with no reader can stop.
+struct SendGuard {
+    src: Shared,
+    armed: bool,
+}
+
+impl SendGuard {
+    fn new(src: Shared) -> SendGuard {
+        SendGuard { src, armed: true }
+    }
+
+    fn disarm(&mut self) {
+        self.armed = false;
+    }
+}
+
+impl Drop for SendGuard {
+    fn drop(&mut self) {
+        if self.armed {
+            fail_source(&self.src, CANCELLED.to_string());
+        }
+    }
+}
+
 /// The response handle's payload: the status word, the send-time
 /// failure text, and the shared chunk source. Minted by `http_send`'s
 /// take row ON the VM thread (the thread law); the sync readbacks and
@@ -305,17 +264,19 @@ pub struct HttpResponse {
     pub(crate) err: Option<String>,
     /// the shared chunk source (the body lane and the stream mint)
     pub(crate) read: Shared,
+    /// the send future's drop guard, disarmed when the send resolves
+    send_guard: Option<SendGuard>,
 }
 
 impl HostPayload for HttpResponse {}
 
 impl HttpResponse {
     /// Mint a response at HEADERS time plus the writer that drives
-    /// its body: a backend completes the send completer with the
-    /// response half (wrapped `Hosted::new` — the box mints ON the VM
-    /// thread, at the take), then pumps the body through the writer
-    /// half (from any thread). The body stays UNREAD until a taker
-    /// comes — the one-shot law starts here.
+    /// its body: a backend answers its send future with the response
+    /// half (wrapped `Hosted::new` — the box mints ON the VM thread, at
+    /// the poll), then pumps the body through the writer half (from any
+    /// thread). The body stays UNREAD until a taker comes — the one-shot
+    /// law starts here.
     pub fn streaming(status: u16) -> (HttpResponse, HttpBodyWriter) {
         let src: Shared = Source::fresh();
         (
@@ -323,6 +284,7 @@ impl HttpResponse {
                 status,
                 err: None,
                 read: Arc::clone(&src),
+                send_guard: Some(SendGuard::new(Arc::clone(&src))),
             },
             HttpBodyWriter { src },
         )
@@ -336,6 +298,7 @@ impl HttpResponse {
             status: 0,
             err: Some(msg),
             read: Source::dead(),
+            send_guard: None,
         }
     }
 }
@@ -374,7 +337,7 @@ pub struct HttpRequest {
 /// queue's front immediately, FIFO), `end` is the clean EOF, `fail`
 /// the sticky mid-read death (the queued chunks stay readable — they
 /// did arrive). Callable from ANY thread; one Mutex inside, never
-/// nested with a Completer slot (the thread law). The terminal flags
+/// nested with a waiter's waker slot (the thread law). The terminal flags
 /// are sticky — the read side answers EOF/failed from the first
 /// terminal on.
 ///
@@ -426,7 +389,7 @@ impl HttpBodyWriter {
     }
 
     /// the wire-abort probe a pump lane checks BETWEEN chunks: true
-    /// once a cancel marked this source (the `__cancel` arm's sticky
+    /// once a cancel marked this source (a dropped read guard's sticky
     /// failure). The reqwest pump drops its response on true — the
     /// connection closes with the cancelled frame. A blocking read
     /// already in flight still completes first (cancel is
@@ -448,263 +411,225 @@ impl HttpBodyWriter {
         let g = self.src.lock();
         g.over_budget() && !g.body_taken && !g.eof && g.failed.is_none()
     }
-
-    /// the chunk source this writer drives — the cancel registry's
-    /// insert target (the send slot retires through it at every pump
-    /// end, the reqwest lane's bookkeeping shared by the fetch lane;
-    /// the reqwest pump reaches the field directly — same module).
-    #[cfg(all(feature = "fetch", target_arch = "wasm32"))]
-    pub(crate) fn source(&self) -> &Shared {
-        &self.src
-    }
 }
 
 /// The embedder's transport: the ONE method a custom backend
-/// implements. The contract:
-///
-/// - answer `out` EXACTLY ONCE — at HEADERS, completing with
-///   [`HttpResponse::streaming`]'s response half, or with
-///   [`HttpResponse::failed`] on transport trouble;
-/// - then drive the minted [`HttpBodyWriter`] from any thread;
-/// - NEVER block the VM thread: do the wire work on your own
-///   threads/tasks — the completer and the writer (atomics + Mutex
-///   slots) are the only shared state (the thread law).
-///
-/// A double complete is NOT loud — the `Completer`'s disclosed
-/// contract is LAST-WRITE-WINS (the second answer overwrites the
-/// slot, the first is silently lost; a late answer after a take is
-/// never taken). The seam suite pins exactly that; "exactly once"
-/// above is the discipline, not an enforced invariant.
+/// implements. It answers a Rust future resolving at HEADERS with
+/// [`HttpResponse::streaming`]'s response half or with
+/// [`HttpResponse::failed`] on transport trouble, then drives the minted
+/// [`HttpBodyWriter`] from any thread. The engine polls the future; the
+/// answer crosses onto the heap on the VM thread.
 pub trait HttpBackend: Send + Sync + 'static {
-    fn send(&self, req: &HttpRequest, out: rut_vm::Completer<Hosted<HttpResponse>>);
+    fn send(
+        &self,
+        req: &HttpRequest,
+    ) -> Pin<Box<dyn Future<Output = Hosted<HttpResponse>> + 'static>>;
 }
 
 // ------------------------------------------------ the chunk wakeups ---
 //
-// Three transitions, all "mutate under one lock, complete the parked
+// Three transitions, all "mutate under one lock, wake the parked
 // waiters OUTSIDE it". Callable from any thread: the reqwest pump
 // (a worker) and the fixture settle (the test loop) land here alike.
 
-/// one more chunk arrived — a parked stream read takes the queue's
-/// front (FIFO), a parked body read keeps waiting (it drains at EOF).
-/// UNGATED on purpose: the fixture's virtual-clock lane rides this
-/// path ON the VM thread (a park here would deadlock the driving
-/// loop); the BUDGET gate lives on [`HttpBodyWriter::push_chunk`] —
-/// every real backend's lane.
+/// one more chunk arrived — a parked stream read's waker is woken and
+/// the reader pops it on its next poll (ONE POLL PER AWAIT: one pop per
+/// completion). UNGATED on purpose: the fixture's virtual-clock lane
+/// rides this path ON the VM thread (a park here would deadlock the
+/// driving loop); the BUDGET gate lives on
+/// [`HttpBodyWriter::push_chunk`] — every real backend's lane.
 fn push_chunk(src: &Shared, chunk: Vec<u8>) {
-    let wake = {
+    let waker = {
         let mut g = src.lock();
-        let n = chunk.len();
+        g.queued += chunk.len();
         g.chunks.push_back(chunk);
-        g.queued += n;
-        g.stream_waiter.take().and_then(|w| {
-            g.chunks.pop_front().map(|front| {
-                g.queued -= front.len();
-                (w, front)
-            })
-        })
+        g.stream_waiter.take()
     };
-    if let Some((w, front)) = wake {
-        // the parked read resolves — its cancel slot retires with it
-        // (the frame takes this chunk and retires; the arm can't fire)
-        src.forget(w.id());
-        w.complete(Some(front)); // the queue is non-empty — always a chunk
+    if let Some(w) = waker {
+        w.wake();
     }
 }
 
 /// the wire died mid-read — the sticky failure lands, the stream lane
-/// gets nil, the body lane the short drain (never a trap)
+/// wakes to nil, the body lane to the short drain (never a trap)
 fn fail_source(src: &Shared, msg: String) {
-    let wake = {
+    let (sw, bw) = {
         let mut g = src.lock();
         g.failed = Some(msg);
-        // the drain is a COPY — the queued chunks stay for the stream
-        // lane's later reads (they did arrive; next serves them before
-        // the nil the failure answers)
-        let drain: Vec<u8> = g.chunks.iter().flatten().cloned().collect();
-        (g.stream_waiter.take(), g.body_waiter.take(), drain)
+        (g.stream_waiter.take(), g.body_waiter.take())
     };
-    let (sw, bw, drain) = wake;
-    // release a pump parked at the budget (a terminal stands the gate
+    // release a pump parked at the budget (a terminal stands the gait
     // down — it re-checks under the lock and moves on)
     src.room.notify_all();
     if let Some(w) = sw {
-        src.forget(w.id());
-        w.complete(None);
+        w.wake();
     }
     if let Some(w) = bw {
-        src.forget(w.id());
-        w.complete(drain);
+        w.wake();
     }
 }
 
-/// clean EOF — the stream lane's parked read gets nil, the body lane
-/// its full drain
+/// clean EOF — the stream lane's parked read wakes to nil, the body
+/// lane drains
 fn end_source(src: &Shared) {
-    let wake = {
+    let (sw, bw) = {
         let mut g = src.lock();
         g.eof = true;
-        // a copy, same law: queued chunks stay readable by the stream
-        // lane after the EOF flag; the body lane's drain copies them
-        let drain: Vec<u8> = g.chunks.iter().flatten().cloned().collect();
-        (g.stream_waiter.take(), g.body_waiter.take(), drain)
+        (g.stream_waiter.take(), g.body_waiter.take())
     };
-    let (sw, bw, drain) = wake;
     // release a pump parked at the budget (same law as the failure)
     src.room.notify_all();
     if let Some(w) = sw {
-        src.forget(w.id());
-        w.complete(None);
+        w.wake();
     }
     if let Some(w) = bw {
-        src.forget(w.id());
-        w.complete(drain);
+        w.wake();
+    }
+}
+
+/// The body lane's wait for the terminal: one whole-body drain.
+struct BodyWait {
+    src: Shared,
+    armed: bool,
+}
+
+impl Future for BodyWait {
+    type Output = Result<Vec<u8>, Trap>;
+
+    fn poll(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<Self::Output> {
+        let mut g = self.src.lock();
+        if g.failed.is_some() || g.eof {
+            let drain: Vec<u8> = g.chunks.drain(..).flatten().collect();
+            g.queued -= drain.len();
+            drop(g);
+            self.armed = false;
+            return Poll::Ready(Ok(drain));
+        }
+        g.body_waiter = Some(cx.waker().clone());
+        Poll::Pending
+    }
+}
+
+impl Drop for BodyWait {
+    fn drop(&mut self) {
+        if self.armed {
+            fail_source(&self.src, CANCELLED.to_string());
+        }
+    }
+}
+
+/// The stream lane's wait for one chunk: one pop per completion.
+struct StreamNext {
+    src: Shared,
+    armed: bool,
+}
+
+impl Future for StreamNext {
+    type Output = Result<Option<Vec<u8>>, Trap>;
+
+    fn poll(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<Self::Output> {
+        let mut g = self.src.lock();
+        if let Some(chunk) = g.chunks.pop_front() {
+            g.queued -= chunk.len();
+            g.stream_waiter = None;
+            drop(g);
+            // a chunk left the queue — the parked pump re-checks the
+            // budget (real flow control: one read, one push's worth of
+            // room)
+            self.src.room.notify_all();
+            self.armed = false;
+            return Poll::Ready(Ok(Some(chunk)));
+        }
+        if g.failed.is_some() || g.eof {
+            g.stream_waiter = None;
+            drop(g);
+            self.armed = false;
+            return Poll::Ready(Ok(None));
+        }
+        g.stream_waiter = Some(cx.waker().clone());
+        Poll::Pending
+    }
+}
+
+impl Drop for StreamNext {
+    fn drop(&mut self) {
+        if self.armed {
+            fail_source(&self.src, CANCELLED.to_string());
+        }
     }
 }
 
 // ---------------------------------------------------------- the rows ---
 
+/// The one-shot drain handler: the WHOLE remaining body in one future.
+/// A transport-failed response, a second taker (body twice, or body
+/// after a stream mint) degrade to EMPTY — the disclosed law.
+async fn http_body_fut(r: Opaque<HttpResponse>) -> Result<Vec<u8>, Trap> {
+    let mut immediate: Option<Vec<u8>> = None;
+    // did this call TAKE the body lane (vs degrade)? only a take
+    // stands the budget gate down
+    let mut took = false;
+    let mut src: Option<Shared> = None;
+    r.with(|resp| {
+        let mut g = resp.read.lock();
+        src = Some(Arc::clone(&resp.read));
+        if resp.err.is_some() || g.body_taken || g.stream_minted {
+            immediate = Some(Vec::new());
+            return;
+        }
+        g.body_taken = true;
+        took = true;
+        if g.failed.is_some() {
+            let short: Vec<u8> = g.chunks.drain(..).flatten().collect();
+            g.queued -= short.len();
+            immediate = Some(short);
+            return;
+        }
+        if g.eof {
+            let rest: Vec<u8> = g.chunks.drain(..).flatten().collect();
+            g.queued -= rest.len();
+            immediate = Some(rest);
+        }
+    })?;
+    let src = src.expect("http_body: the response handle is live");
+    if took {
+        // the body lane took over: STAND THE GATE DOWN (its answer IS
+        // the whole body — gating buys nothing) and release a pump
+        // parked at the budget
+        src.room.notify_all();
+    }
+    if let Some(bytes) = immediate {
+        return Ok(bytes);
+    }
+    BodyWait { src, armed: true }.await
+}
+
+/// The stream read handler: one chunk per future; nil = EOF-or-failed
+/// (the sticky read err names which). A degraded mint answers an
+/// immediate EOF. ONE POLL PER AWAIT: one pop per completion.
+async fn http_stream_next_fut(s: Opaque<HttpStream>) -> Result<Option<Vec<u8>>, Trap> {
+    let (src, dead) = s.with(|st| (Arc::clone(&st.src), st.dead))?;
+    if dead {
+        return Ok(None);
+    }
+    StreamNext { src, armed: true }.await
+}
+
 /// The lane-independent rows: the body drain, the stream read, and the
 /// five sync readbacks. Both lanes register these — only `http_send`
-/// differs (a worker thread vs the virtual clock). `reg` is the pkg's
-/// cancel registry: a PARKED read registers its completer under it and
-/// its row rides the 5-arg abort form — the `__cancel` arm marks the
-/// source (readers degrade to nil + the named error, the gate
-/// releases, the pump stops between chunks).
-fn install_read_rows(pkg: &mut HostPkg, reg: &CancelReg) {
-    // the one-shot drain: the WHOLE remaining body in one future. A
-    // transport-failed response, a second taker (body twice, or body
-    // after a stream mint) degrade to EMPTY — the disclosed law.
-    let reg_start = reg.clone();
-    let start_body = move |comp: CompleterOf<Vec<u8>>, r: Opaque<HttpResponse>| {
-        let reg = reg_start.clone();
-        let mut immediate: Option<Vec<u8>> = None;
-        // did this call TAKE the body lane (vs degrade)? only a
-        // take stands the budget gate down
-        let mut took = false;
-        // did the drain PARK (the EOF/failure is still on the wire)?
-        // a parked drain is the one that registers its cancel slot
-        let mut parked = false;
-        let mut src: Option<Shared> = None;
-        r.with(|resp| {
-            let mut g = resp.read.lock();
-            src = Some(Arc::clone(&resp.read));
-            if resp.err.is_some() || g.body_taken || g.stream_minted {
-                immediate = Some(Vec::new());
-                return;
-            }
-            g.body_taken = true;
-            took = true;
-            if g.failed.is_some() {
-                let short: Vec<u8> = g.chunks.drain(..).flatten().collect();
-                g.queued -= short.len();
-                immediate = Some(short); // the short drain
-                return;
-            }
-            if g.eof {
-                let rest: Vec<u8> = g.chunks.drain(..).flatten().collect();
-                g.queued -= rest.len();
-                immediate = Some(rest);
-                return;
-            }
-            g.body_waiter = Some(comp.clone());
-            parked = true;
-        })
-        .expect("http_body: the response handle is live");
-        if took {
-            // the body lane took over: STAND THE GATE DOWN (its
-            // answer IS the whole body — gating buys nothing) and
-            // release a pump parked at the budget — the drain
-            // waits for EOF, and the parked pump is the only one
-            // who can reach it
-            if let Some(s) = src.as_ref() {
-                s.room.notify_all();
-            }
-        }
-        if parked {
-            if let Some(s) = src.as_ref() {
-                reg.insert(comp.id(), s);
-            }
-        }
-        if let Some(bytes) = immediate {
-            comp.complete(bytes);
-        }
-    };
-    let abort_body = {
-        let reg = reg.clone();
-        move |c: CompleterOf<Vec<u8>>| abort_parked(&reg, c.id())
-    };
+/// differs (a worker thread vs the virtual clock).
+fn install_read_rows(pkg: &mut HostPkg) {
     rut_vm::pkg_async_fn!(
         pkg,
         "stream::http_body",
         (Opaque<HttpResponse>,) -> Vec<u8>,
-        start_body,
-        abort_body,
+        |r: Opaque<HttpResponse>| http_body_fut(r),
     );
-    // the stream read: one chunk per future; nil = EOF-or-failed (the
-    // sticky read err names which). A degraded mint answers an
-    // immediate EOF. A failed completer is NOT the mid-read path.
-    // ONE POLL PER AWAIT: exactly one pop here — the consumer's pace
-    // is the pump's pace (the pop notifies the parked pump).
-    let reg_start = reg.clone();
-    let start_next = move |comp: CompleterOf<Option<Vec<u8>>>, s: Opaque<HttpStream>| {
-        let reg = reg_start.clone();
-        let mut immediate: Option<Option<Vec<u8>>> = None;
-        let mut popped = false;
-        let mut parked = false;
-        let mut src: Option<Shared> = None;
-        s.with(|st| {
-            if st.dead {
-                immediate = Some(None);
-                return;
-            }
-            src = Some(Arc::clone(&st.src));
-            let mut g = st.src.lock();
-            if let Some(chunk) = g.chunks.pop_front() {
-                g.queued -= chunk.len();
-                popped = true;
-                immediate = Some(Some(chunk));
-                return;
-            }
-            if g.failed.is_some() {
-                immediate = Some(None);
-                return;
-            }
-            if g.eof {
-                immediate = Some(None);
-                return;
-            }
-            g.stream_waiter = Some(comp.clone());
-            parked = true;
-        })
-        .expect("http_stream_next: the stream handle is live");
-        if popped {
-            // a chunk left the queue — the parked pump re-checks
-            // the budget (real flow control: one read, one push's
-            // worth of room)
-            if let Some(s) = src.as_ref() {
-                s.room.notify_all();
-            }
-        }
-        if parked {
-            if let Some(s) = src.as_ref() {
-                reg.insert(comp.id(), s);
-            }
-        }
-        if let Some(ans) = immediate {
-            comp.complete(ans);
-        }
-    };
-    let abort_next = {
-        let reg = reg.clone();
-        move |c: CompleterOf<Option<Vec<u8>>>| abort_parked(&reg, c.id())
-    };
     rut_vm::pkg_async_fn!(
         pkg,
         "stream::http_stream_next",
         (Opaque<HttpStream>,) -> Option<Vec<u8>>,
-        start_next,
-        abort_next,
+        |s: Opaque<HttpStream>| http_stream_next_fut(s),
     );
     // the sync readbacks (the kept law: 0 is the transport verdict)
     rut_vm::pkg_fn!(
@@ -758,61 +683,52 @@ fn install_read_rows(pkg: &mut HostPkg, reg: &CancelReg) {
 
 /// The send row over ANY answering closure — the ONE installer every
 /// door rides ([`pkg_over`], [`pkg_with`], [`pkg`], and the wasm
-/// fetch lane's `pkg_fetch` over in [`crate::fetch`]). `send`
-/// receives the crossing parts and the completer; it answers exactly
-/// once and then drives the writer. The decl-row arity (the opaque
-/// cx + the four crossing values) lives HERE once — no lane re-spells
-/// it. `reg` is the pkg's cancel registry, captured by every row's
-/// abort arm; the send lane's own slot is registered by whoever
-/// completes the send completer: the reqwest pump at headers, the
-/// fetch pump at headers, the fixture's settle on the VM thread. A
-/// custom [`HttpBackend`] that never registers keeps the disclosed
-/// best-effort law for its lane.
-pub(crate) fn pkg_send_with_reg<S>(send: S, reg: CancelReg) -> HostPkg
+/// fetch lane's `pkg_fetch` over in [`crate::fetch`]). `send` receives
+/// the crossing parts and answers the Rust future the engine polls.
+/// The decl-row arity (the opaque cx + the four crossing values) lives
+/// HERE once — no lane re-spells it.
+pub(crate) fn pkg_send_with_reg<S>(send: S) -> HostPkg
 where
-    S: Fn(&HttpRequest, rut_vm::Completer<Hosted<HttpResponse>>) + 'static,
+    S: Fn(&HttpRequest) -> BoxFuture<Hosted<HttpResponse>> + 'static,
 {
     let mut pkg = HostPkg::new("http");
-    let abort_send = {
-        let reg = reg.clone();
-        move |c: CompleterOf<Hosted<HttpResponse>>| abort_parked(&reg, c.id())
-    };
     rut_vm::pkg_async_fn!(
         pkg,
         "net::http_send",
         (OpaqueRef, String, String, String, Vec<u8>) -> Hosted<HttpResponse>,
-        move |comp: CompleterOf<Hosted<HttpResponse>>,
-              _cx: OpaqueRef,
+        move |_cx: OpaqueRef,
               method: String,
               url: String,
               headers: String,
               body: Vec<u8>| {
-            send(
-                &HttpRequest {
-                    method,
-                    url,
-                    headers,
-                    body,
-                },
-                comp.clone(),
-            );
+            let req = HttpRequest {
+                method,
+                url,
+                headers,
+                body,
+            };
+            let fut = send(&req);
+            async move {
+                let hosted = fut.await;
+                let mut resp = hosted.into_inner();
+                if let Some(mut guard) = resp.send_guard.take() {
+                    guard.disarm();
+                }
+                Ok::<Hosted<HttpResponse>, Trap>(Hosted::new(resp))
+            }
         },
-        abort_send,
     );
-    install_read_rows(&mut pkg, &reg);
+    install_read_rows(&mut pkg);
     pkg.build()
 }
 
 /// Bind ALL seven `http` rows over any backend: `http_send`
-/// marshals the crossing parts into an [`HttpRequest`], hands the
-/// backend the send future's completer, and answers cold — the
-/// backend's own thread/task completes it at headers (via
-/// [`HttpResponse::streaming`]) or with [`HttpResponse::failed`], then
-/// drives the writer; the five sync readbacks and the two body lanes
-/// are the shared rows. The decl↔body join is pinned in
+/// marshals the crossing parts into an [`HttpRequest`] and answers
+/// the backend's future; the five sync readbacks and the two body
+/// lanes are the shared rows. The decl↔body join is pinned in
 /// `tests/http.rs` (`the_decl_rows_join_both_lanes`).
 pub(crate) fn host_pkg_over(backend: Arc<dyn HttpBackend>) -> HostPkg {
-    pkg_send_with_reg(move |req, out| backend.send(req, out), CancelReg::default())
+    pkg_send_with_reg(move |req| backend.send(req))
 }
 
 /// The package as its crate hands it over — BOTH halves: the zip and
@@ -888,7 +804,7 @@ impl FixtureReply {
 enum Due {
     Send {
         reply: Result<FixtureReply, String>,
-        comp: CompleterOf<Hosted<HttpResponse>>,
+        tx: rut_vm::Sender<Hosted<HttpResponse>>,
         src: Shared,
     },
     Chunk {
@@ -907,10 +823,6 @@ enum Due {
 #[derive(Default)]
 struct FixtureState {
     dues: std::cell::RefCell<Vec<(u64, Due)>>,
-    /// the pkg's cancel registry — the send settle registers the send
-    /// future's slot under it (the read lanes share the same registry
-    /// through their rows' closures)
-    reg: CancelReg,
 }
 
 /// The fixture lane's settle handle: the test loop's side of the
@@ -919,14 +831,6 @@ struct FixtureState {
 pub struct HttpFixture(std::rc::Rc<FixtureState>);
 
 impl HttpFixture {
-    /// the settle handle over the pkg's cancel registry — the Send
-    /// settle registers the send future's slot under it
-    fn with_reg(reg: CancelReg) -> HttpFixture {
-        HttpFixture(std::rc::Rc::new(FixtureState {
-            dues: std::cell::RefCell::new(Vec::new()),
-            reg,
-        }))
-    }
     /// fire every due at or before `now_ms`; true when anything fired
     /// (the loop spins the poll without advancing, the async suite's
     /// virtual-clock shape)
@@ -938,17 +842,16 @@ impl HttpFixture {
             if at <= now_ms {
                 fired = true;
                 match due {
-                    Due::Send { reply, comp, src } => match reply {
-                        Err(msg) => comp.complete(Hosted::new(HttpResponse::failed(msg))),
+                    Due::Send { reply, tx, src } => match reply {
+                        Err(msg) => {
+                            let _ = tx.send(Hosted::new(HttpResponse::failed(msg)));
+                        }
                         Ok(r) => {
-                            // the send future's cancel slot, registered
-                            // BEFORE the completion (a loser-cancel in
-                            // the resolve window must find it)
-                            self.0.reg.insert(comp.id(), &src);
-                            comp.complete(Hosted::new(HttpResponse {
+                            let _ = tx.send(Hosted::new(HttpResponse {
                                 status: r.status,
                                 err: None,
                                 read: Arc::clone(&src),
+                                send_guard: Some(SendGuard::new(Arc::clone(&src))),
                             }));
                         }
                     },
@@ -970,11 +873,12 @@ impl HttpFixture {
     pub fn has_pending(&self) -> bool {
         self.next_due().is_some()
     }
-    /// arm a request's schedule: the send at 0 (answering the GIVEN
-    /// completer — the seam's `send` contract), chunk i at i+1, the
-    /// terminal one tick after the last released chunk
-    fn arm(&self, reply: Result<FixtureReply, String>, comp: CompleterOf<Hosted<HttpResponse>>) {
+    /// arm a request's schedule: the send at 0 (answering the returned
+    /// future's receiver), chunk i at i+1, the terminal one tick after
+    /// the last released chunk
+    fn arm(&self, reply: Result<FixtureReply, String>) -> BoxFuture<Hosted<HttpResponse>> {
         let src: Shared = Source::fresh();
+        let (tx, rx) = rut_vm::oneshot::<Hosted<HttpResponse>>();
         let mut dues = self.0.dues.borrow_mut();
         // the body schedule is built from a borrow; the send due moves
         // `reply` and lands first, so the tick-0 send still fires
@@ -1012,8 +916,14 @@ impl HttpFixture {
                 )),
             }
         }
-        dues.push((0, Due::Send { reply, comp, src }));
+        dues.push((0, Due::Send { reply, tx, src }));
         dues.extend(later);
+        Box::pin(async move {
+            match rx.await {
+                Ok(resp) => resp,
+                Err(_) => Hosted::new(HttpResponse::failed("fixture send cancelled".to_string())),
+            }
+        })
     }
 }
 
@@ -1030,15 +940,13 @@ pub(crate) fn host_pkg_with<F>(f: F) -> (HostPkg, HttpFixture)
 where
     F: Fn(&str, &str, &str, &[u8]) -> Result<FixtureReply, String> + 'static,
 {
-    let reg = CancelReg::default();
-    let fixture = HttpFixture::with_reg(reg.clone());
+    let fixture = HttpFixture::default();
     let fx = fixture.clone();
     let pkg = pkg_send_with_reg(
-        move |req: &HttpRequest, out: CompleterOf<Hosted<HttpResponse>>| {
+        move |req: &HttpRequest| -> BoxFuture<Hosted<HttpResponse>> {
             let reply = f(&req.method, &req.url, &req.headers, &req.body);
-            fx.arm(reply, out);
+            fx.arm(reply)
         },
-        reg,
     );
     (pkg, fixture)
 }
@@ -1063,27 +971,29 @@ where
 #[cfg(feature = "reqwest")]
 struct ReqwestBackend {
     client: Arc<reqwest::blocking::Client>,
-    /// the pkg's cancel registry — the pump registers the send
-    /// future's slot at headers (the wire-abort mark's target) and
-    /// retires it at the pump's own end
-    reg: CancelReg,
 }
 
 #[cfg(feature = "reqwest")]
 impl HttpBackend for ReqwestBackend {
-    fn send(&self, req: &HttpRequest, out: rut_vm::Completer<Hosted<HttpResponse>>) {
+    fn send(
+        &self,
+        req: &HttpRequest,
+    ) -> Pin<Box<dyn Future<Output = Hosted<HttpResponse>> + 'static>> {
         let client = Arc::clone(&self.client);
         let req = req.clone();
-        let reg = self.reg.clone();
-        // the worker owns the request end to end: send, complete at
-        // HEADERS, then pump the body into the chunk source. The
-        // cancel arm marks the source through the registry — the pump
-        // checks it between chunks and drops the response (the
-        // connection closes: wire-abort). A cancel before the headers
-        // finds no slot: the disclosed best-effort law — the thread
-        // runs to its blocking completion and the late result is
-        // simply never taken.
-        std::thread::spawn(move || send_once(&client, &req, &out, &reg));
+        let (tx, rx) = rut_vm::oneshot::<Hosted<HttpResponse>>();
+        // the worker owns the request end to end: send, answer at
+        // HEADERS through the oneshot, then pump the body into the
+        // chunk source. Dropping the returned future drops the
+        // receiver, so the worker's `send` answers `Err` and the late
+        // response drops (best-effort cancellation).
+        std::thread::spawn(move || send_once(&client, &req, tx));
+        Box::pin(async move {
+            match rx.await {
+                Ok(resp) => resp,
+                Err(_) => Hosted::new(HttpResponse::failed("http send cancelled".to_string())),
+            }
+        })
     }
 }
 
@@ -1104,12 +1014,8 @@ pub(crate) fn host_pkg() -> HostPkg {
             .build()
             .expect("the std http client builds"),
     );
-    let reg = CancelReg::default();
-    let backend = Arc::new(ReqwestBackend {
-        client,
-        reg: reg.clone(),
-    });
-    pkg_send_with_reg(move |req, out| backend.send(req, out), reg)
+    let backend = Arc::new(ReqwestBackend { client });
+    pkg_send_with_reg(move |req| backend.send(req))
 }
 
 /// The package as its crate hands it over — BOTH halves: the zip and
@@ -1122,20 +1028,16 @@ pub fn pkg() -> rut_driver::Package {
 
 /// The reqwest worker: build the request (canonical method, the
 /// "\n"-joined `Name: value` header block, bytes with empty = none —
-/// the disclosed empty-vs-none merge), execute, complete the send at
-/// HEADERS via [`HttpResponse::streaming`], then pump the writer
-/// until EOF or wire death. `reg` carries the pkg's cancel registry:
-/// the send future's slot registers at headers (before the completion
-/// — a loser-cancel in the resolve window must find it) and retires
-/// at the pump's end; a mark from the cancel arm stops the pump at
-/// its next between-chunk check — the response drops, the connection
+/// the disclosed empty-vs-none merge), execute, answer at HEADERS via
+/// the oneshot with [`HttpResponse::streaming`], then pump the writer
+/// until EOF or wire death. A cancelled source stops the pump at its
+/// next between-chunk check — the response drops, the connection
 /// closes (wire-abort).
 #[cfg(feature = "reqwest")]
 fn send_once(
     client: &reqwest::blocking::Client,
     req: &HttpRequest,
-    w: &rut_vm::Completer<Hosted<HttpResponse>>,
-    reg: &CancelReg,
+    tx: rut_vm::Sender<Hosted<HttpResponse>>,
 ) {
     use std::io::Read as _;
     let send = (|| -> Result<reqwest::blocking::Response, String> {
@@ -1158,15 +1060,16 @@ fn send_once(
     })();
     let mut resp = match send {
         Err(msg) => {
-            w.complete(Hosted::new(HttpResponse::failed(msg)));
+            let _ = tx.send(Hosted::new(HttpResponse::failed(msg)));
             return;
         }
         Ok(resp) => resp,
     };
     // HEADERS — the send resolves here; the body stays unread
     let (answer, body) = HttpResponse::streaming(resp.status().as_u16());
-    reg.insert(w.id(), &body.src);
-    w.complete(Hosted::new(answer));
+    if tx.send(Hosted::new(answer)).is_err() {
+        return;
+    }
     // the pump: this thread keeps reading the wire into the writer. A
     // fixed 16 KiB buffer — bounded memory end to end, and each read
     // lands as one stream chunk. The writer's BUDGET gate backs the
@@ -1177,18 +1080,15 @@ fn send_once(
     let mut buf = [0u8; 16 * 1024];
     loop {
         if body.cancelled() {
-            reg.remove(w.id());
             return;
         }
         match resp.read(&mut buf) {
             Ok(0) => {
-                reg.remove(w.id());
                 body.end();
                 return;
             }
             Ok(n) => body.push_chunk(buf[..n].to_vec()),
             Err(e) => {
-                reg.remove(w.id());
                 body.fail(e.to_string());
                 return;
             }

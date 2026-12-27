@@ -87,7 +87,7 @@ machinery, flat names — stays for hosts that bind outside the chain).
 are **sealed**: they are implemented inside rut-vm only, and an
 embedder's own value crosses as `OpaqueRef` (the handle, minted inline
 in a sync row's body) or as `Hosted<T>` (a payload born off the VM
-thread, boxed at the take of an async one — [host
+thread, boxed at the poll of an async one — [host
 futures](host-futures.md)):
 
 ```rust
@@ -117,7 +117,7 @@ let mut http = rut_vm::HostPkg::new("http");
 rut_vm::pkg_fn!(http, "net::http_status", (OpaqueRef,) -> i32,
     |vm, r| Ok(status_of(r)));                    // → http::net::http_status
 rut_vm::pkg_async_fn!(http, "stream::http_body", (OpaqueRef,) -> Vec<u8>,
-    |r| drain(r));                                // → http::stream::http_body (+ family)
+    |r| async move { Ok(drain(r)) });             // → http::stream::http_body (one row)
 // a bare spelling stays the ROOT row's shape ("map_new", not "net::map_new")
 ```
 
@@ -378,7 +378,7 @@ lives in `rut-native`.
 | `Vm::builder()` | the construction door: `.program(rc)` for embedders holding a compiled `Program` value, or `Vm::new_from_compiled(x)` (anything `IntoVmParts` — the driver's `Compiled`) seeding a builder, each plus `.limits(l)` / `.hosts(registry)`, ending at `.build() -> Result<Vm, VmError>`. Unset limits ⇒ `Limits::default()` — uncapped, the mechanism law; explicit setters win over the seeded parts |
 | `HostRegistry::new()` | an empty binding table (the raw lane) |
 | `HostPkg::new(scope)` | a pkg builder; rows register under bare names or scope-relative paths (`"net::connect"` — a row under the pkg's `mod net` tree; the scope itself is never part of the row name) and the scope prefixes once, at the install |
-| `pkg_fn!` / `pkg_async_fn!` | the builder's sugar: one spelling → one row / the five-row async family (the spelling may carry the mod path: `"net::send"` → `net::send__start` et al) |
+| `pkg_fn!` / `pkg_async_fn!` | the builder's sugar: one spelling → one row / the async twin registers one row answering `Future<T>` (the spelling may carry the mod path: `"net::send"`) |
 | `hosts.register::<_, (P…), R, _>(name, f)` | the raw lane: bind one body under a full `scope::name` string |
 | `hosts.verify_against(&expected)` | the raw lane's net: panic on declared-unbound / bound-undeclared / signature drift |
 | `vm.program()` | the compiled program (read-only) |
@@ -540,7 +540,10 @@ One trait, one method — the whole transport:
 
 ```rust
 pub trait HttpBackend: Send + Sync + 'static {
-    fn send(&self, req: &HttpRequest, out: Completer<HttpResponse>);
+    fn send(
+        &self,
+        req: &HttpRequest,
+    ) -> Pin<Box<dyn Future<Output = Hosted<HttpResponse>> + 'static>>;
 }
 ```
 
@@ -551,24 +554,20 @@ the disclosed empty-vs-none merge).
 
 The contract, in order:
 
-1. **Answer `out` exactly ONCE, at HEADERS.** Success mints through
-   `HttpResponse::streaming(status)` — it returns the response half
-   (complete `out` with it; `send` resolves here) and an
-   `HttpBodyWriter` you keep. Transport trouble completes with
-   `HttpResponse::failed(msg)` — status 0 plus the message; its body
-   is born dead, so the read lanes degrade to empty / immediate EOF.
-   A double complete is NOT loud: the `Completer` contract is
-   last-write-wins (the second answer overwrites the slot, the first
-   is silently lost; a late answer after the take is never taken).
-   "Exactly once" is the discipline, not an enforced invariant.
+1. **Answer the returned future ONCE, at HEADERS.** Success resolves
+   with `Hosted::new(resp)` where `HttpResponse::streaming(status)`
+   returns the response half and an `HttpBodyWriter` you keep.
+   Transport trouble resolves with `Hosted::new(HttpResponse::failed(msg))`
+   — status 0 plus the message; its body is born dead, so the read lanes
+   degrade to empty / immediate EOF.
 2. **Then drive the writer — from any thread**: `push_chunk(bytes)`
-   feeds one chunk (a parked stream read takes the queue's front,
-   FIFO), `end()` is the clean EOF, `fail(msg)` the sticky mid-read
-   death (the queued chunks stay readable — they did arrive). The
-   terminal flags are sticky.
+   feeds one chunk (a parked stream read wakes and takes the queue's
+   front, FIFO), `end()` is the clean EOF, `fail(msg)` the sticky
+   mid-read death (the queued chunks stay readable — they did arrive).
+   The terminal flags are sticky.
 3. **Never block the VM thread.** Do the wire work on your own
-   threads/tasks; the completer and the writer (atomics + a Mutex
-   slot, waiters completed outside it) are the only shared state.
+   threads/tasks; the future's `oneshot` and the writer (atomics + a
+   Mutex slot, waiters woken outside it) are the only shared state.
    This is also why `push_chunk` is safe to park on: it is YOUR
    worker thread that stalls, never the VM.
 
@@ -578,9 +577,9 @@ budget gate's home — once `HttpBodyWriter::DEFAULT_STREAM_BUDGET_BYTES`
 calling thread until readers drain below the bound (the one-shot body
 drain stands the gate down — its answer IS the whole body). A slow
 guest backs the pressure out to your socket; you get TCP flow control
-for free. Cancel is a probe: a guest-cancelled read marks the source
-through the pkg's cancel registry, `writer.cancelled()` goes true, and
-a backend that checks it between chunks drops its response there — the
+for free. Cancel is a drop: a cancelled read's handler future drops its
+guard, which marks the source, so `writer.cancelled()` goes true, and a
+backend that checks it between chunks drops its response there — the
 connection closes with the cancelled frame. A backend that never
 checks keeps the disclosed best-effort lane (the mark is sticky; no
 reader ever sees more than `nil` + `read_error() == "cancelled"`).
@@ -595,13 +594,15 @@ impl rut_http::HttpBackend for ThreadBackend {
     fn send(
         &self,
         req: &rut_http::HttpRequest,
-        out: rut_vm::Completer<rut_http::HttpResponse>,
-    ) {
+    ) -> std::pin::Pin<
+        Box<dyn std::future::Future<Output = rut_vm::Hosted<rut_http::HttpResponse>> + 'static>,
+    > {
         let req = req.clone();
+        let (tx, rx) = rut_vm::oneshot::<rut_vm::Hosted<rut_http::HttpResponse>>();
         std::thread::spawn(move || match transport::send(req) {
             Ok((status, body)) => {
                 let (resp, w) = rut_http::HttpResponse::streaming(status);
-                out.complete(resp);                 // HEADERS — send resolves here
+                let _ = tx.send(rut_vm::Hosted::new(resp)); // HEADERS — send resolves here
                 for c in body.chunks(16 * 1024) {
                     if w.cancelled() { return; }    // the wire-abort: drop the wire
                     w.push_chunk(c.to_vec());       // bounded — may park this thread
@@ -609,9 +610,14 @@ impl rut_http::HttpBackend for ThreadBackend {
                 w.end();                            // clean EOF
             }
             Err(msg) => {
-                out.complete(rut_http::HttpResponse::failed(msg)); // status 0
+                let _ = tx.send(rut_vm::Hosted::new(rut_http::HttpResponse::failed(msg))); // status 0
             }
         });
+        Box::pin(async move {
+            rx.await.unwrap_or_else(|_| {
+                rut_vm::Hosted::new(rut_http::HttpResponse::failed("send cancelled".to_string()))
+            })
+        })
     }
 }
 
@@ -629,11 +635,11 @@ On wasm32 the `fetch` cargo feature (target-gated
 exposes `rut_http::pkg_fetch()` — the same seven rows over
 the browser's `fetch`, the playground's transport:
 
-- `send` resolves at HEADERS: one `spawn_local` task awaits the
-  `fetch`, mints `streaming(status)`, and keeps pumping the body on
-  the same task through the `ReadableStream` default reader — ONE
-  read per step, so the JS microtask queue drains between steps and
-  the VM thread never blocks.
+- `send` resolves at HEADERS: the engine polls the returned future,
+  which awaits the `fetch` and mints `streaming(status)`, then spawns
+  the body pump through the `ReadableStream` default reader — ONE read
+  per step, so the JS microtask queue drains between steps and the VM
+  thread never blocks.
 - The budget gate's wasm flavor is park/resume: a JS thread has no
   condvar (a park there would block the whole world), so the pump
   checks `parked_at_budget()` between reads and re-arms itself one

@@ -81,9 +81,9 @@ pub struct HostRegistry {
     installed_scopes: std::collections::HashSet<String>,
     /// the machine's ONE wake cell — minted HERE (the registry is
     /// built before the Vm), carried onto the machine by the boot
-    /// join. Every host future's [`Completer`] settles bump it, so a
-    /// driving loop parked on it wakes exactly when a settle lands
-    /// (the run-waits-host-futures lane's substrate).
+    /// join. Every host future's waker bumps it, so a driving loop
+    /// parked on it wakes exactly when host work makes progress (the
+    /// run-waits-host-futures lane's substrate).
     wakes: HostWakesHandle,
 }
 
@@ -108,8 +108,8 @@ impl HostRegistry {
 
     /// The machine's ONE wake cell (a clone of the ONE Arc — identity
     /// with what the boot join carries onto the Vm). Embedders and
-    /// tests read it to park a waiter or assert the identity; the
-    /// sugars mint through `Vm::host_wakes` (the machine's copy) so a
+    /// tests read it to park a waiter or assert the identity; host
+    /// futures wake through `Vm::host_waker` (the machine's copy) so a
     /// row always wires against the machine it runs on.
     pub fn wakes(&self) -> HostWakesHandle {
         self.wakes.clone()
@@ -149,6 +149,17 @@ impl HostRegistry {
                 keep: Some(boxed),
             },
         );
+    }
+
+    /// The async twin of [`Self::register`]: the callable answers a
+    /// Rust future — `register_async!` is the sugar. The derived
+    /// signature's return shape is `Shape::future(answer)`, the one row
+    /// a `host async function` declares.
+    pub fn register_async<F, A, R, K>(&mut self, name: &str, f: F)
+    where
+        F: HostHandler<A, R, K> + 'static,
+    {
+        self.register::<F, A, R, K>(name, f);
     }
 
     /// The `.d.rut` ↔ host-impl contract check, PANICKING
@@ -308,6 +319,7 @@ fn host_shape_at(nodes: &[rut_ir::types::Node], i: &mut usize) -> String {
     match node {
         Node::Elem(t) => host_ty_name(*t),
         Node::Opt => format!("?{}", host_shape_at(nodes, i)),
+        Node::Future => format!("Future<{}>", host_shape_at(nodes, i)),
         Node::Tuple(n) => {
             let parts: Vec<String> = (0..*n).map(|_| host_shape_at(nodes, i)).collect();
             format!("({})", parts.join(", "))

@@ -449,12 +449,9 @@ fn call_ty<'a>(
             if let Some(f) = super::member_callee_in(idxs.iter().copied(), ty_head, member)
                 .and_then(super::callee_fn_view)
             {
-                // an async member has no unbound call (the compiler
-                // refuses it); an unresolved struct binder or a bare
-                // generic member would be wrong text — misses, never
-                // guesses
-                if f.is_async()
-                    || head_is_generic(idxs, ty_head)
+                // an unresolved struct binder or a bare generic member
+                // would be wrong text — misses, never guesses
+                if head_is_generic(idxs, ty_head)
                     || (!f.generics().is_empty() && segs[1].generics.len() != f.generics().len())
                 {
                     return None;
@@ -614,13 +611,13 @@ fn member_value_ty(
         MemberTarget::Method(f) => f,
         _ => return None, // a field / interface signature / enum variant is not a value
     };
-    // an async member has no value (the free-fn rule)
-    if fv.is_async() || !fv.generics().is_empty() || head_is_generic(idxs, ty_id) {
+    if !fv.generics().is_empty() || head_is_generic(idxs, ty_id) {
         return None;
     }
     let owner_id = fv.owner_ident()?;
     let owner = Ty::named(owner_id, fv.owner()?);
     let ret = fv.ret()?.subst_self(&owner);
+    let ret = if fv.is_async() { future_ty(ret) } else { ret };
     let takes_self = fv.takes_self();
     let mut params = Vec::new();
     if takes_self {

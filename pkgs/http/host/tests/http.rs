@@ -593,13 +593,12 @@ fn the_decl_rows_join_both_lanes() {
         "one child per barrel file, keyed by record"
     );
     // The frozen door reads the mounted rows as a
-    // name-ordered snapshot (`ctx.rows_of`), the async rows
-    // pre-expanded into their `__start/__take/__yield/__cancel`
-    // family — so the declaration-order pin (net's five rows in source
-    // order, then stream's) has no read to answer it; the order lives
-    // inside the pkg. What the snapshot pins exactly: the split
-    // surface — every row path-qualified under net/ or stream/, and
-    // the declared row set (the family stripped) exactly the seven.
+    // name-ordered snapshot (`ctx.rows_of`), async rows one row each
+    // answering `Future<T>` — so the declaration-order pin (net's five
+    // rows in source order, then stream's) has no read to answer it;
+    // the order lives inside the pkg. What the snapshot pins exactly:
+    // the split surface — every row path-qualified under net/ or
+    // stream/, and the declared row set exactly the seven.
     let ctx = program.host_pkg_ctx();
     let rows = ctx.rows_of("http").expect("the http scope mounted");
     assert!(
@@ -607,12 +606,8 @@ fn the_decl_rows_join_both_lanes() {
             .all(|k| k.starts_with("net::") || k.starts_with("stream::")),
         "every row carries the mod path it lives under: {rows:?}"
     );
-    let mut got: Vec<String> = rows
-        .keys()
-        .map(|k| format!("http::{}", k.split("__").next().unwrap_or(k)))
-        .collect();
+    let mut got: Vec<String> = rows.keys().map(|k| format!("http::{k}")).collect();
     got.sort();
-    got.dedup();
     let mut want = vec![
         "http::net::http_send".to_string(),
         "http::net::http_status".to_string(),

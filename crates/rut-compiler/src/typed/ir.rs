@@ -201,18 +201,13 @@ pub(crate) enum RecvIr {
     Expr(IrNode),
 }
 
-/// A Call/Method node's static target facts (is_async, generic type
+/// A Call/Method node's static target facts (generic type
 /// arguments and a folded static-type question answer) — the keyed
 /// target itself rides `CallIr::target`.
 #[derive(Clone, Debug, Default)]
 pub(crate) struct CallFacts {
-    pub(crate) is_async: bool,
     pub(crate) type_args: Vec<TypeKey>,
     pub(crate) folded_bool: Option<bool>,
-    /// a host async call's declared value params and answer type (the
-    /// family thunks' signatures until Phase 5 synthesizes them).
-    pub(crate) host_params: Vec<TypeKey>,
-    pub(crate) host_ret: Option<TypeKey>,
 }
 
 /// A Call/Method node's payload.
@@ -553,7 +548,6 @@ impl Subst<'_> {
                 takes_self: mk.sig.takes_self,
                 params: mk.sig.params.iter().map(|t| self.key(t)).collect(),
                 ret: self.key(&mk.sig.ret),
-                is_async: mk.sig.is_async,
                 marker: mk.sig.marker.clone(),
                 requires: mk.sig.requires.iter().map(|b| self.bound(b)).collect(),
                 vis: mk.sig.vis,
@@ -564,8 +558,6 @@ impl Subst<'_> {
     fn call(&self, call: &CallIr) -> CallIr {
         let mut facts = call.facts.clone();
         facts.type_args = facts.type_args.iter().map(|t| self.key(t)).collect();
-        facts.host_params = facts.host_params.iter().map(|t| self.key(t)).collect();
-        facts.host_ret = facts.host_ret.as_ref().map(|t| self.key(t));
         let target = match &call.target {
             CallTarget::Free { decl, type_args } => CallTarget::Free {
                 decl: decl.clone(),
@@ -587,14 +579,9 @@ impl Subst<'_> {
                 method_name: method_name.clone(),
             },
             CallTarget::Intrinsic(id) => CallTarget::Intrinsic(*id),
-            CallTarget::Host {
-                decl,
-                type_args,
-                is_async,
-            } => CallTarget::Host {
+            CallTarget::Host { decl, type_args } => CallTarget::Host {
                 decl: decl.clone(),
                 type_args: type_args.iter().map(|t| self.key(t)).collect(),
-                is_async: *is_async,
             },
             CallTarget::Open {
                 bound,
@@ -1040,8 +1027,6 @@ impl ReMint<'_> {
     fn call(&mut self, call: &CallIr) -> CallIr {
         let mut facts = call.facts.clone();
         facts.type_args = facts.type_args.iter().map(|t| self.key(t)).collect();
-        facts.host_params = facts.host_params.iter().map(|t| self.key(t)).collect();
-        facts.host_ret = facts.host_ret.as_ref().map(|t| self.key(t));
         CallIr {
             target: call.target.in_names(self.names),
             facts,

@@ -96,7 +96,6 @@ pub(crate) struct CompileInputs {
 /// The static facts about one declaration a call op needs.
 #[derive(Clone, Debug)]
 pub(crate) struct DeclFacts {
-    pub(crate) is_async: bool,
     pub(crate) linkage: rut_ir::program::Linkage,
     pub(crate) type_params: usize,
     pub(crate) params: Vec<TypeKey>,
@@ -295,7 +294,6 @@ fn collect_body_pkg(key: &BodyKey, out: &mut Vec<Spec>) {
                 collect_key_pkg(a, out);
             }
         }
-        BodyKey::HostFamily { of, .. } => out.push(of.pkg.clone()),
         BodyKey::EngineNative(_) => {}
     }
 }
@@ -338,12 +336,6 @@ fn collect_ir_pkgs(ir: &TypedIr, out: &mut Vec<Spec>) {
 
 fn collect_call_pkgs(call: &crate::typed::CallIr, out: &mut Vec<Spec>) {
     for t in &call.facts.type_args {
-        collect_key_pkg(t, out);
-    }
-    for t in &call.facts.host_params {
-        collect_key_pkg(t, out);
-    }
-    if let Some(t) = &call.facts.host_ret {
         collect_key_pkg(t, out);
     }
     match &call.target {

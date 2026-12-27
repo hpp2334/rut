@@ -11,9 +11,10 @@
 
 use super::future::{Listener, Source};
 use super::store::{self, OpaqueEntry, Store};
-use super::{blocks::Blocks, CellData, CellVal, Heap, HeapAcct, Slot, WeakBox};
+use super::{blocks::Blocks, CellData, CellVal, Heap, HeapAcct, Slot, Trap, TrapKind, WeakBox};
 use rut_ir::program::FuncCode;
 use rut_ir::types::{TyKind, TypeId, TypeTable};
+use std::any::Any;
 use std::cell::{Cell, RefCell};
 use std::collections::{HashMap, HashSet};
 use std::mem::MaybeUninit;
@@ -613,6 +614,30 @@ impl OpaqueRef {
             acct: acct.clone(),
             ptr,
         }
+    }
+
+    /// Exclusive borrow of a host payload for the closure's duration —
+    /// the BORROW_MUT-guarded reach that `Opaque::with_mut` and the
+    /// engine's host-future poll ride. A re-entrant borrow of the same
+    /// box traps instead of aliasing.
+    pub fn with_host_mut<R>(&self, f: impl FnOnce(&mut dyn Any) -> R) -> Result<R, Trap> {
+        let cell = unsafe { &mut *self.entry_ptr() };
+        let OpaqueEntry::Host(host) = &mut cell.e else {
+            return Err(Trap::new(
+                TrapKind::Invalid,
+                "the box holds a rut value, not a host payload",
+            ));
+        };
+        if cell.borrows.get() != 0 {
+            return Err(Trap::new(
+                TrapKind::Invalid,
+                "host box is borrowed by an outer host call",
+            ));
+        }
+        cell.borrows.set(store::BORROW_MUT);
+        let out = f(&mut *host.payload);
+        cell.borrows.set(0);
+        Ok(out)
     }
 }
 

@@ -2,7 +2,7 @@
 
 use rut_ast::lexer::diag::Diag;
 use rut_ir::types::{FieldInfo, FieldVis, TyKind, TypeId};
-use rut_ir::{sym, Interner, Name};
+use rut_ir::{Interner, Name};
 
 use crate::graph::CompileInputs;
 use crate::identity::Spec;
@@ -77,12 +77,10 @@ impl PlaceCtx<'_, '_> {
             DeclSpec::Function {
                 params,
                 ret,
-                is_async,
                 linkage,
                 generics,
                 ..
             } => Some(crate::graph::DeclFacts {
-                is_async: *is_async,
                 linkage: *linkage,
                 type_params: generics.len(),
                 params: params.clone(),
@@ -93,12 +91,10 @@ impl PlaceCtx<'_, '_> {
             DeclSpec::Method {
                 params,
                 ret,
-                is_async,
                 marker,
                 generics,
                 ..
             } => Some(crate::graph::DeclFacts {
-                is_async: *is_async,
                 linkage: rut_ir::program::Linkage::Plain,
                 type_params: generics.len(),
                 params: params.clone(),
@@ -107,7 +103,6 @@ impl PlaceCtx<'_, '_> {
                 marker: marker.clone(),
             }),
             DeclSpec::Const { ty, .. } => Some(crate::graph::DeclFacts {
-                is_async: false,
                 linkage: rut_ir::program::Linkage::Plain,
                 type_params: 0,
                 params: Vec::new(),
@@ -117,95 +112,6 @@ impl PlaceCtx<'_, '_> {
             }),
             _ => None,
         }
-    }
-
-    pub(crate) fn registration(&self, key: &BodyKey) -> Option<Box<str>> {
-        if let Some(pkg) = match key {
-            BodyKey::Node { node, .. } => Some(&node.pkg),
-            BodyKey::HostFamily { of, .. } => Some(&of.pkg),
-            BodyKey::EngineNative(_) => None,
-        } {
-            if let Some(data) = self.inputs.data(pkg) {
-                if let Some(r) = data.registration(key) {
-                    return Some(r);
-                }
-            } else if *pkg == self.pkg {
-                // own package: derive from the declaration row
-                if let BodyKey::Node { node, .. } = key {
-                    if let Some(d) = self.build.decl(node) {
-                        let module = self
-                            .inputs
-                            .imports
-                            .source_leaves()
-                            .next()
-                            .map(|_| "")
-                            .unwrap_or("");
-                        let _ = module;
-                        return Some(crate::keyed::label::registration_string(
-                            &node.pkg,
-                            &self.module_path_of(node.module),
-                            &d.name.text,
-                            None,
-                        ));
-                    }
-                }
-            }
-        }
-        match key {
-            BodyKey::EngineNative(id) => {
-                let e = crate::keyed::NativeTable::get().entry(*id)?;
-                Some(format!("builtin::{}", e.host).into())
-            }
-            BodyKey::HostFamily { of, family } => {
-                let d = self.decl(of)?;
-                let suffix = match family {
-                    crate::keyed::HostAsyncPart::Start => "__start",
-                    crate::keyed::HostAsyncPart::Yield => "__yield",
-                    crate::keyed::HostAsyncPart::Take => "__take",
-                    crate::keyed::HostAsyncPart::Cancel => "__cancel",
-                };
-                Some(crate::keyed::label::registration_string(
-                    &of.pkg,
-                    &self.module_path_of(of.module),
-                    &d.name.text,
-                    Some(suffix),
-                ))
-            }
-            BodyKey::Node { node, .. } => {
-                let d = self.decl(node)?;
-                if matches!(
-                    d.kind,
-                    DeclSpec::Function {
-                        linkage: rut_ir::program::Linkage::Intrinsic,
-                        ..
-                    }
-                ) && node.pkg.pkg() == sym::ENGINE_PKG
-                    && d.name.text.starts_with("reflect_")
-                {
-                    return Some(format!("builtin::{}", d.name.text).into());
-                }
-                Some(crate::keyed::label::registration_string(
-                    &node.pkg,
-                    &self.module_path_of(node.module),
-                    &d.name.text,
-                    None,
-                ))
-            }
-        }
-    }
-
-    fn module_path_of(&self, m: ModuleId) -> String {
-        if let Some(d) = self.inputs.data(&self.pkg) {
-            if !d.module_path(m).is_empty() {
-                return d.module_path(m).to_string();
-            }
-        }
-        if let Some(d) = self.inputs.data(&self.owner) {
-            if !d.module_path(m).is_empty() {
-                return d.module_path(m).to_string();
-            }
-        }
-        self.scope.files().name(m).to_string()
     }
 
     pub(crate) fn body_key(&self, decl: &NodeKey) -> BodyKey {
@@ -246,7 +152,6 @@ impl PlaceCtx<'_, '_> {
                 generics: mgen,
                 params,
                 ret,
-                is_async,
                 requires,
                 native,
                 ..
@@ -280,7 +185,6 @@ impl PlaceCtx<'_, '_> {
                 takes_self: *takes_self,
                 params: params.iter().map(|k| subst.key(k)).collect(),
                 ret: subst.key(ret),
-                is_async: *is_async,
                 marker: marker.clone(),
                 requires: requires.iter().map(|b| subst.bound(b)).collect(),
                 vis: *vis,
@@ -519,7 +423,6 @@ impl Types {
                 generics: mgen,
                 params,
                 ret,
-                is_async,
                 ..
             } = &m.kind
             else {
@@ -539,7 +442,6 @@ impl Types {
                 name: m.name.clone(),
                 params: ps,
                 ret: rt,
-                is_async: *is_async,
             });
         }
         ctx.types.set_iface_methods(id, desc_methods);

@@ -275,9 +275,9 @@ its rut face ship together:
   namespace row `export * as net from "./net";` (+ the `stream` one) in
   `src/index.rut`, the rows in `net/index.rut` and
   `stream/index.rut` beside it. THREE async rows (the request, the
-  drain, the stream read — each expands into its
-  `__start`/`__yield`/`__take`/`__cancel` family the engine drives)
-  and FIVE sync readbacks, all concrete over the crossing set:
+  drain, the stream read — each is ONE row answering `Future<T>`, its
+  `async` handler future polled by the engine) and FIVE sync readbacks,
+  all concrete over the crossing set:
 
   ```rut
   // net/index.rut — the request lane + the readbacks
@@ -294,7 +294,7 @@ its rut face ship together:
   ```
 
   The tree drives the naming: the rows register path-qualified
-  (`http::net::http_send__start` et al), consumers spell the
+  (`http::net::http_send` et al), consumers spell the
   paths in their imports (`import { net } from "http"`, then
   `net::{ .. }` — as the pkg's own barrel does), and the
   embedder registers the bodies scope-relatively (`"net::http_send"`,
@@ -305,16 +305,15 @@ its rut face ship together:
   transport failure** (0 is never a real HTTP status) — an HTTP
   status, any 4xx/5xx included, is not a transport failure, so `err`
   stays nil. `http_send` resolves at HEADERS (the wire body stays
-  UNREAD); the chunk source is the sequenced-Completer sibling — a
-  shared queue plus one pending completer slot per read — so the
-  stream lane walks the body chunk by chunk with bounded memory end
-  to end. THE ONE-SHOT LAW: `body()` (one future, the whole drain)
-  xor `byte_stream()` per response — a late/second taker DEGRADES
-  (empty drain / a dead reader whose `next` is an immediate EOF),
-  never traps, disclosed. A mid-read wire death is DATA: `next`
+  UNREAD); the chunk source is a shared queue plus one waker slot per
+  read — so the stream lane walks the body chunk by chunk with bounded
+  memory end to end. THE ONE-SHOT LAW: `body()` (one future, the whole
+  drain) xor `byte_stream()` per response — a late/second taker
+  DEGRADES (empty drain / a dead reader whose `next` is an immediate
+  EOF), never traps, disclosed. A mid-read wire death is DATA: `next`
   answers nil, `body` the short drain, `http_read_err` goes non-nil
-  and stays (sticky) — never a trap; a failed completer is NOT the
-  mid-read path.
+  and stays (sticky) — never a trap; the handler futures answer `Ok`
+  throughout.
 - **The face** — the rut surface over the handles (the ink pattern —
   a rut struct over host rows, shipped in the same pkg as source),
   ASYNC-ONLY and
@@ -365,15 +364,15 @@ redirects on) folds into `rut_http`, and the feature appears in
 NO default graph — reqwest-blocking does not build on
 wasm32-unknown-unknown, so rut-driver and rut-wasm stay clean. The
 reqwest lane is ONE worker thread per request over the shared
-blocking client: the thread sends, completes the send completer at
+blocking client: the thread sends, answers the send `oneshot` at
 HEADERS, then keeps reading the body into the chunk source through a
 fixed 16 KiB buffer (bounded memory; each read lands as one stream
-chunk). Cancellation rides the cancel arms as the disclosed
-best-effort: the thread finishes its blocking read and the late
-result is simply never taken. The async rows register through
-`rut_vm::register_async!` (the ONE closure law): the embedder's
-whole side is one closure answering a `Completer` per row family —
-the sync readbacks stay plain `register!`. An embedder that wants
+chunk). Cancellation is a drop: the read future's guard marks the
+source `"cancelled"` and the pump stops between chunks — the
+connection closes; a blocking read already in flight still completes
+(disclosed). The async rows register through `rut_vm::register_async!`:
+one `async` Rust handler per row (its future is polled by the engine)
+— the sync readbacks stay plain `register!`. An embedder that wants
 its own transport — tests above all — calls
 `http::pkg_with(f)` where `f: Fn(&str, &str, &str,
 &[u8]) -> Result<FixtureReply, String>` maps (method, url, headers,

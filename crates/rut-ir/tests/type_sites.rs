@@ -208,7 +208,6 @@ fn the_walk_visits_every_type_id_a_program_carries() {
                 name: nm(&mut names, "get"),
                 params: vec![reg(&mut planted, 26)],
                 ret: reg(&mut planted, 27),
-                is_async: false,
             }],
         }],
         iface_slots: vec![(0, 0)],

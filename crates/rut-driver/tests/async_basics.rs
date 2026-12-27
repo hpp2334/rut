@@ -545,11 +545,11 @@ offer function main() -> nil {
 #[test]
 fn a_crossed_async_fn_runs_from_its_consumer() {
     // a `pub async fn` crossing packages is an ordinary export row
-    // over the body's own fid (`is_async` names the call shape): the
-    // importer's call mints the cold future over the linked body, and
-    // only the body-driven task can produce the observed answer — the
-    // log line names the awaited value, and the white-box asserts the
-    // row crossed with NO start wrapper (the parked-stack law: the
+    // whose ret IS `Future<T>`: the importing call is an ordinary
+    // cross-package `Op::Call`, the exported body mints the future,
+    // and only the body-driven task can produce the observed answer —
+    // the log line names the awaited value, and the white-box asserts
+    // the row crossed with NO start wrapper (the parked-stack law: the
     // row IS the body)
     const KIT: &str = r#"
 import { sleep } from "builtin";
@@ -621,9 +621,28 @@ offer function main() -> nil {
         vec![rut_ir::types::TY_I32],
         "the row is the body's own"
     );
-    assert_eq!(fetch.ret, rut_ir::types::TY_I32);
+    match flat.types.kind(fetch.ret) {
+        rut_ir::types::TyKind::Future { elem } => {
+            assert_eq!(*elem, rut_ir::types::TY_I32, "the ret is Future<i32>");
+        }
+        other => panic!("the async decl answers Future<i32>, got {other:?}"),
+    }
     assert!(
         fetch
+            .code
+            .iter()
+            .any(|op| matches!(op, rut_ir::ops::Op::MakeFuture { .. })),
+        "the exported body mints the future"
+    );
+    let child = flat
+        .funcs
+        .iter()
+        .find(|f| f.name.as_ref().starts_with("async@"))
+        .expect("the desugared async body row");
+    assert_eq!(child.params, vec![rut_ir::types::TY_I32], "the capture");
+    assert_eq!(child.ret, rut_ir::types::TY_I32);
+    assert!(
+        child
             .code
             .iter()
             .any(|op| matches!(op, rut_ir::ops::Op::Await { .. })),
@@ -873,11 +892,13 @@ offer function main() -> nil {{
 
 // ---- the parked-stack law's new surface ----
 
-/// The ABI pin: an async body compiles as an ordinary function — no
-/// synthesized rows, one `Op::Await`, the call site's ONE
-/// `Op::MakeFuture`, no host thunks.
+/// The ABI pin: an async declaration is a function returning an async
+/// block — `job` has params [opaque], ret `Future<nil>`, and its code
+/// mints the child `async@` row then returns; the `async@` row has
+/// params [opaque] (the capture), ret nil, ONE `Op::Await`, no field
+/// ops; `main` has ZERO `MakeFuture` and ONE `Call { func: job_fid }`.
 #[test]
-fn an_async_body_is_an_ordinary_function() {
+fn an_async_decl_is_a_function_returning_an_async_block() {
     let src = r#"
 import { create_logger, logger_log } from "ink";
 import { launch_future, sleep } from "builtin";
@@ -907,29 +928,68 @@ offer function main() -> nil {
             t.name.text
         );
     }
-    // job's FuncCode: params [opaque], ret nil, ONE await op, no
-    // field ops (a park copies no register anywhere)
+    // job's FuncCode: params [opaque], ret Future<nil>, code
+    // [MakeFuture { func: async@.. }, Ret]
     let job = p
         .funcs
         .iter()
         .find(|f| f.name.as_ref() == "job")
-        .expect("the async body");
-    assert_eq!(job.params.len(), 1, "params: the logger alone");
-    assert_eq!(job.ret, rut_ir::types::TY_NIL);
-    assert!(
+        .expect("the async decl");
+    assert_eq!(job.params, vec![rut_ir::types::TY_OPAQUE]);
+    match p.types.kind(job.ret) {
+        rut_ir::types::TyKind::Future { elem } => {
+            assert_eq!(*elem, rut_ir::types::TY_NIL, "the ret is Future<nil>");
+        }
+        other => panic!("the async decl answers Future<nil>, got {other:?}"),
+    }
+    let child_fid = p
+        .funcs
+        .iter()
+        .position(|f| f.name.as_ref().starts_with("async@"))
+        .expect("the desugared async body row") as u32;
+    assert_eq!(
         job.code
             .iter()
-            .any(|op| matches!(op, rut_ir::ops::Op::Await { .. })),
-        "the body carries one await op"
+            .filter(
+                |op| matches!(op, rut_ir::ops::Op::MakeFuture { func, .. } if *func == child_fid)
+            )
+            .count(),
+        1,
+        "job mints the async block's future once: {:?}",
+        job.code
     );
     assert!(
         !job.code.iter().any(|op| matches!(
+            op,
+            rut_ir::ops::Op::Await { .. }
+                | rut_ir::ops::Op::Call { .. }
+                | rut_ir::ops::Op::CallI { .. }
+        )),
+        "job's body mints and returns — the await lives in async@"
+    );
+    assert!(matches!(job.code.last(), Some(rut_ir::ops::Op::Ret { .. })));
+    // the `async@` row: params [opaque] (the capture), ret nil, ONE
+    // Await, no GetF/SetF (a park copies no register anywhere)
+    let child = &p.funcs[child_fid as usize];
+    assert_eq!(child.params, vec![rut_ir::types::TY_OPAQUE]);
+    assert_eq!(child.ret, rut_ir::types::TY_NIL);
+    assert_eq!(
+        child
+            .code
+            .iter()
+            .filter(|op| matches!(op, rut_ir::ops::Op::Await { .. }))
+            .count(),
+        1,
+        "the body carries one await op"
+    );
+    assert!(
+        !child.code.iter().any(|op| matches!(
             op,
             rut_ir::ops::Op::GetF { .. } | rut_ir::ops::Op::SetF { .. }
         )),
         "no field ops — a park copies no register anywhere"
     );
-    // main's call shape: ONE MakeFuture naming job's fid
+    // main's call shape: ZERO MakeFuture and ONE Call naming job's fid
     let job_fid = p
         .funcs
         .iter()
@@ -940,15 +1000,22 @@ offer function main() -> nil {
         .iter()
         .find(|f| f.name.as_ref() == "main")
         .expect("main");
-    let makes: Vec<_> = main
+    assert!(
+        !main
+            .code
+            .iter()
+            .any(|op| matches!(op, rut_ir::ops::Op::MakeFuture { .. })),
+        "the call site mints nothing"
+    );
+    let calls: Vec<_> = main
         .code
         .iter()
         .filter_map(|op| match op {
-            rut_ir::ops::Op::MakeFuture { func, .. } => Some(*func),
+            rut_ir::ops::Op::Call { func, .. } if *func == job_fid => Some(*func),
             _ => None,
         })
         .collect();
-    assert_eq!(makes, vec![job_fid], "main mints the future over job");
+    assert_eq!(calls, vec![job_fid], "main calls job once");
     // no engine-minted yield thunks anywhere (the ink rows' own host
     // fns are the embedder's declared surface, not the async family).
     // The absence is pinned BY NAME — `__yield`/`__start` — not by
@@ -961,6 +1028,125 @@ offer function main() -> nil {
             .all(|f| !f.name.contains("__yield") && !f.name.contains("__start")),
         "no engine-minted thunk survives"
     );
+}
+
+#[test]
+fn an_async_fn_value_runs() {
+    let src = r#"
+import { create_logger, logger_log } from "ink";
+import { launch_future } from "builtin";
+
+async function job(log: opaque, x: i32) -> nil {
+    logger_log(log, 2, f"v={x}");
+}
+
+offer function main() -> nil {
+    let log = create_logger("t");
+    let f = job;
+    launch_future(f(log, 3));
+}
+"#;
+    let (mut vm, sink) = setup(src);
+    vm.call::<_, ()>("main", ()).expect("main");
+    run_loop(&mut vm, 100);
+    assert_eq!(*sink.borrow(), vec!["v=3"]);
+}
+
+#[test]
+fn an_async_method_value_runs() {
+    let src = r#"
+import { Future, launch_future, sleep } from "builtin";
+
+struct Cnt { n: u32;
+    public function new(n: u32) -> Self { return Self { n: n }; }
+    public async function tick(self) -> u32 {
+        await sleep(1);
+        return self.n;
+    }
+}
+
+offer function main() -> nil {
+    let c = Cnt::new(7);
+    let k: function(Cnt) -> Future<u32> = Cnt::tick;
+    launch_future(k(c));
+}
+"#;
+    let (mut vm, _sink) = setup(src);
+    vm.call::<_, ()>("main", ()).expect("main");
+    run_loop(&mut vm, 100);
+    assert_eq!(vm.now_ms(), 1, "the method value's future ran its sleep");
+}
+
+#[test]
+fn an_imported_async_fn_has_a_value() {
+    const KIT: &str = r#"
+import { sleep } from "builtin";
+
+export async function fetch(x: i32) -> i32 {
+    await sleep(1);
+    return x + 1;
+}
+"#;
+    let src = r#"
+import { create_logger, logger_log } from "ink";
+import { Future, launch_future } from "builtin";
+import { fetch } from "kit";
+
+async function go(log: opaque) -> nil {
+    let f: function(i32) -> Future<i32> = fetch;
+    let v = await f(41);
+    logger_log(log, 2, f"fetched {v}");
+}
+
+offer function main() -> nil {
+    let log = create_logger("t");
+    launch_future(go(log));
+}
+"#;
+    let mut pkgs: Vec<Pkg> = ink_pkgs();
+    pkgs.push(
+        rut_driver::Pkg::builder("kit", KIT)
+            .manifest(rut_driver::Manifest::lib("kit", &[]))
+            .build(),
+    );
+    pkgs.push(
+        rut_driver::Pkg::builder("app", src)
+            .manifest(rut_driver::Manifest::lib("app", &["ink", "kit"]))
+            .build(),
+    );
+    let expected = program_of(&pkgs).expected_host_fns();
+    let compiled = rut_driver::Session::builder()
+        .bundle(program_of(&pkgs))
+        .build()
+        .compile()
+        .unwrap();
+    assert!(
+        compiled.graph.diags.is_empty(),
+        "diags: {:?}",
+        compiled.graph.diags
+    );
+    let prog = compiled.graph.program.expect("linked program");
+    let sink = Rc::new(RefCell::new(Vec::<String>::new()));
+    let sink2 = sink.clone();
+    let ctx = program_of(&pkgs).host_pkg_ctx();
+    let mut hosts = HostRegistry::new();
+    for h in rut_ink::pkg(move |m| sink2.borrow_mut().push(m.to_string())).hosts {
+        hosts.install_host_pkg(&ctx, h);
+    }
+    hosts.verify_against(&expected);
+    let limits = Limits {
+        fuel: Some(4_000_000),
+        heap_limit_bytes: Some(16 * 1024 * 1024),
+    };
+    let mut vm = Vm::builder()
+        .program(Rc::new(prog))
+        .limits(limits)
+        .hosts(hosts)
+        .build()
+        .expect("vm");
+    vm.call::<_, ()>("main", ()).expect("main");
+    run_loop(&mut vm, 100);
+    assert_eq!(*sink.borrow(), vec!["fetched 42"]);
 }
 
 /// The final launcher law: the seven raw launcher rows are
@@ -1216,4 +1402,102 @@ offer function main() -> nil {
     run_loop(&mut vm, 200);
     assert_eq!(*sink.borrow(), vec!["direct=7 iface=8 kit=9"]);
     assert_eq!(vm.now_ms(), 30, "three 10ms sleeps");
+}
+
+/// Phase 1 pin: a nested body is its parent's env minus the locals — an
+/// `async { }` block inside a method and a lambda inside a method keep
+/// the enclosing `Self`, owner struct and generic bounds.
+#[test]
+fn an_async_block_in_a_method_sees_self_owner_and_bounds() {
+    // (a) the async block sees the method's `Self` and its `self`
+    let src_a = r#"
+import { create_logger, logger_log } from "ink";
+import { launch_future } from "builtin";
+
+struct Boxed { public n: i32;
+    public async function go(self) -> Self {
+        let f = async { let c: Self = self; return c; };
+        return await f;
+    }
+}
+
+async function drive(log: opaque) -> nil {
+    let b = Boxed { n: 7 };
+    let r = await b.go();
+    logger_log(log, 2, f"a={r.n}");
+}
+
+offer function main() -> nil {
+    let log = create_logger("t");
+    launch_future(drive(log));
+}
+"#;
+    let (mut vm, sink) = setup(src_a);
+    vm.call::<_, ()>("main", ()).expect("main");
+    run_loop(&mut vm, 200);
+    assert_eq!(
+        *sink.borrow(),
+        vec!["a=7"],
+        "the async block carries Self and self"
+    );
+
+    // (b) the async block sees a method generic's interface bound
+    let src_b = r#"
+import { create_logger, logger_log } from "ink";
+import { launch_future } from "builtin";
+
+interface Shape { function area(self) -> i32; }
+
+struct Sq implement Shape { public s: i32;
+    public function area(self) -> i32 { return self.s * self.s; }
+}
+
+struct Holder { public k: i32;
+    public async function sum<T requires Shape>(self, x: T) -> i32 {
+        let f = async { return x.area(); };
+        return await f;
+    }
+}
+
+async function drive(log: opaque) -> nil {
+    let h = Holder { k: 1 };
+    let s = await h.sum(Sq { s: 6 });
+    logger_log(log, 2, f"b={s}");
+}
+
+offer function main() -> nil {
+    let log = create_logger("t");
+    launch_future(drive(log));
+}
+"#;
+    let (mut vm, sink) = setup(src_b);
+    vm.call::<_, ()>("main", ()).expect("main");
+    run_loop(&mut vm, 200);
+    assert_eq!(
+        *sink.borrow(),
+        vec!["b=36"],
+        "the async block carries the method bound"
+    );
+
+    // (c) the lambda twin in a method sees `Self`
+    let src_c = r#"
+import { create_logger, logger_log } from "ink";
+
+struct LamBox { public n: i32;
+    public function keep(self) -> Self {
+        let g = (c: Self) -> Self => { let d: Self = c; return d; };
+        return g(self);
+    }
+}
+
+offer function main() -> nil {
+    let log = create_logger("t");
+    let b = LamBox { n: 3 };
+    let r = b.keep();
+    logger_log(log, 2, f"c={r.n}");
+}
+"#;
+    let (mut vm, sink) = setup(src_c);
+    vm.call::<_, ()>("main", ()).expect("main");
+    assert_eq!(*sink.borrow(), vec!["c=3"], "the lambda carries Self");
 }

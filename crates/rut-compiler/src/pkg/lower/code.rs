@@ -316,19 +316,6 @@ fn name_from_key(ctx: &PlaceCtx<'_, '_>, key: &BodyKey) -> Box<str> {
             .decl(node)
             .map(|d| d.name.text.clone())
             .unwrap_or_else(|| "body".into()),
-        BodyKey::HostFamily { of, family } => {
-            let base = ctx
-                .decl(of)
-                .map(|d| d.name.text.to_string())
-                .unwrap_or_else(|| "host".to_string());
-            let suffix = match family {
-                crate::keyed::HostAsyncPart::Start => "__start",
-                crate::keyed::HostAsyncPart::Yield => "__yield",
-                crate::keyed::HostAsyncPart::Take => "__take",
-                crate::keyed::HostAsyncPart::Cancel => "__cancel",
-            };
-            format!("{base}{suffix}").into()
-        }
         BodyKey::EngineNative(id) => format!("native@{}", id.0).into(),
     }
 }

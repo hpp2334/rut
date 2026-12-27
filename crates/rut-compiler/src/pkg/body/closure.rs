@@ -73,22 +73,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         let ptys = param_tys;
         let ret_ty = ret.map(|r| self.resolve_type_now(r)).unwrap_or(eret);
         let lambda_sp = lambda_node.span(self.pkg_scope.files());
-        let child_env = TyEnv::new(
-            self.pkg_scope,
-            self.names,
-            self.inputs,
-            self.hosts,
-            self.types,
-            self.build,
-            TyEnvIn {
-                subst: self.env.subst().to_vec(),
-                self_ty: None,
-                current_struct: None,
-                bounds: Vec::new(),
-                is_async: false,
-                block_infer: false,
-            },
-        );
+        let child_env = self.env.child(false, false);
         let save = self.enter_child(child_env, lambda_sp.range(0, 0), lambda_node.file);
         let outcome: TcResult<()> = (|| {
             for (i, p) in params.iter().enumerate() {

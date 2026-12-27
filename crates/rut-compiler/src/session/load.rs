@@ -41,10 +41,10 @@ use crate::module_tree::{ModuleId, ModuleTree, ModuleTreeBuilder, ReexportTarget
 
 /// One declared host row: the module name it lives under (`""` = the
 /// pkg root's own surface, `"net"`, `"net/tls"`), its own name, the
-/// signature, the async flag (`is_async` marks a `host async fn` —
-/// the row family expands at the call site), and the declared vis
-/// (`is_pub` — the export-row gate: `Vis::Pub` crosses, any narrower
-/// vis is intra-package only; the row is an ordinary decl).
+/// signature, and the declared vis (`is_pub` — the export-row gate:
+/// `Vis::Pub` crosses, any narrower vis is intra-package only; the
+/// row is an ordinary decl). A `host async fn`'s ret shape is
+/// `Shape::future(answer)` — the asyncness is the type.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct HostRow {
     /// the module's segments relative to the pkg root, root first (empty
@@ -60,7 +60,6 @@ pub struct HostRow {
     /// embedder's contract check.
     pub(crate) params: Vec<rut_ir::types::Shape>,
     pub(crate) ret: rut_ir::types::Shape,
-    pub(crate) is_async: bool,
     /// the row's declared TYPE parameters (`pub host fn f<T>()`) —
     /// the compiler's own lane. The wire `params` lead with one `u32`
     /// per type parameter (the linked type id crosses prepended), so
@@ -105,11 +104,6 @@ impl HostRow {
     /// The row's return shape.
     pub fn ret(&self) -> rut_ir::types::Shape {
         self.ret
-    }
-
-    /// Whether the row is a `host async function`.
-    pub fn is_async(&self) -> bool {
-        self.is_async
     }
 
     /// The FULL registration name — `pkg::path::name` (`myhost::net::connect`).

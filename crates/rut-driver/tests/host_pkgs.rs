@@ -401,7 +401,7 @@ fn the_vm_new_join_refuses_an_unbound_thunk() {
 // ---- the installer lane: `host_pkg_context` + `install_host_pkg` ----
 
 #[test]
-fn host_pkg_context_partitions_per_pkg_and_expands_async() {
+fn host_pkg_context_partitions_per_pkg_and_keeps_async_rows_one_row() {
     // the ctx partitions the mounted pkgs' rows by scope (the pkg
     // name — the registration naming has no override) and expands async
     // rows into their family
@@ -420,11 +420,18 @@ fn host_pkg_context_partitions_per_pkg_and_expands_async() {
     assert!(ink_rows.contains_key("logger_log"));
     assert!(!ink_rows.contains_key("probe"), "rows never cross scopes");
     let engine = ctx.rows_of("engine").expect("engine partitioned");
-    // the async expansion: one decl row → the five-row family
-    for suffix in ["", "__start", "__yield", "__take", "__cancel"] {
+    // an async row is ONE row whose ret shape is `Future<bool>` — no
+    // family expansion
+    assert!(engine.contains_key("probe"), "{engine:?}");
+    assert_eq!(
+        engine["probe"].1,
+        Shape::future(Shape::elem(rut_ir::types::TY_BOOL)),
+        "the async row answers Future<bool>"
+    );
+    for suffix in ["__start", "__yield", "__take", "__cancel"] {
         assert!(
-            engine.contains_key(&format!("probe{suffix}")),
-            "probe{suffix}"
+            !engine.contains_key(&format!("probe{suffix}")),
+            "no family row probe{suffix}"
         );
     }
     assert!(ctx.is_mounted("engine"));

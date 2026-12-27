@@ -353,8 +353,8 @@ impl PkgScope<'_> {
     }
 
     /// Prove one listed interface against the type's body: every member
-    /// present and public, receiver/async matching, and the signature
-    /// matching under the head's parameters with `Self` the applied head.
+    /// present and public, and the signature matching under the head's
+    /// parameters with `Self` the applied head.
     #[allow(clippy::too_many_arguments)] // the arity IS the pass's shape — plumbing, not an API to nest
     fn check_impl_members(
         &mut self,
@@ -405,11 +405,6 @@ impl PkgScope<'_> {
                     "`{type_text}` implements `{iface_text}` but member `{mtext}` is not `public` — mark it `public`"
                 ));
             }
-            if md.is_async() != tm.is_async {
-                return Err(format!(
-                    "`{type_text}` implements `{iface_text}` but member `{mtext}`'s asyncness differs from the interface's"
-                ));
-            }
             // the full signature, receiver included (the one-signature
             // law): the impl's receiver IS `self` — the applied head
             let mut got_ptys = Vec::new();
@@ -444,6 +439,11 @@ impl PkgScope<'_> {
                 .ret
                 .map(|r| types.resolve(build, self, names, emit, m, r, param_env, Some(self_ty)))
                 .unwrap_or(TY_NIL);
+            let got_ret = if md.is_async() {
+                crate::pkg::state::TypeComposing::future(got_ret).intern(types, names)
+            } else {
+                got_ret
+            };
             // the quiet-audit law: a poison side carries no signature to
             // compare — its real diagnostic is already recorded
             if !types.is_err(self_ty)

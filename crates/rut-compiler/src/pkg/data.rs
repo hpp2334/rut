@@ -105,7 +105,6 @@ pub(crate) fn snapshot(pkg: &Pkg, args: SnapshotInputs<'_, '_>) -> PkgCompiledDa
                     IfaceMethodKeys {
                         name: m.name.clone(),
                         takes_self,
-                        is_async: m.is_async,
                         params: m.params.iter().map(|t| args.types.key_of(*t)).collect(),
                         ret: args.types.key_of(m.ret),
                     }
