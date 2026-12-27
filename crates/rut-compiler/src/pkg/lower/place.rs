@@ -48,7 +48,7 @@ impl PlaceCtx<'_, '_> {
             names,
             pkg: scope.own_spec().clone(),
             owner: scope.own_spec().clone(),
-            owner_module: ModuleId::ROOT,
+            owner_module: ModuleId(0),
             body: None,
             hosts,
             build,

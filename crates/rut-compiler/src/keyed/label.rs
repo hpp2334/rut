@@ -120,7 +120,8 @@ pub(crate) fn registration_string(
 ) -> Box<str> {
     let mut s = String::new();
     s.push_str(spec.pkg());
-    for seg in crate::mods::ModuleEdges::name_segments(module_path) {
+    let name = crate::mods::ModuleEdges::name_of(module_path);
+    for seg in name.split('/').filter(|s| !s.is_empty()) {
         s.push_str("::");
         s.push_str(seg);
     }

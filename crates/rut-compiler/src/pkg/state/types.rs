@@ -1201,7 +1201,7 @@ impl Types {
                     )
                 }
                 Err((bad, walked)) => {
-                    let at = if walked == ModuleId::ROOT {
+                    let at = if walked == ModuleId(0) {
                         scope.spelling(m, head_sp).to_string()
                     } else {
                         scope.modules().name(walked)

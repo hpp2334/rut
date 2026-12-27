@@ -186,7 +186,7 @@ fn ty_text(files: &PkgFiles, file: ModuleId, ast: &Ast, t: TyRef) -> String {
 /// One module's `host function` rows, off the module's OWN items — the
 /// row-lowering every lane shares. `module` is the module name segment
 /// chain the row lives under (empty = the root surface —
-/// `ModuleTree::name_segments`'s answer for the item's node). The function node is a node of `ast` — the
+/// `ModuleTree::name`'s `/`-split segments for the item's node). The function node is a node of `ast` — the
 /// file `file` names; its name and positions spell filed under that
 /// file. A non-crossing signature is the spanned
 /// `(span, message)` refusal; the row is the compile's diagnostic,
@@ -256,7 +256,7 @@ pub(crate) fn row_of(
 /// One package's host rows: every `Linkage::Host` `FnNode` among the
 /// package's files' root items, walked one file at a time — the row's
 /// `module` is the item's module name segments
-/// (`ModuleTree::name_segments`; empty at the root), the same attribution
+/// (`ModuleTree::name` split on `/`; empty at the root), the same attribution
 /// the whole compile's diagnostics carry. Answers the rows beside their nodes and spanned
 /// diagnostics (a non-crossing signature is the row's own refusal,
 /// never a guess-around). The compile lane's read.
@@ -287,7 +287,12 @@ pub(crate) fn collect(
             if !is_host && !is_reflect {
                 continue;
             }
-            let segments = modules.name_segments(m);
+            let segments: Vec<String> = modules
+                .name(m)
+                .split('/')
+                .filter(|s| !s.is_empty())
+                .map(str::to_string)
+                .collect();
             match row_of(files, m, ast, &segments, *fh) {
                 Ok(row) => rows.push((row, m)),
                 Err((sp, msg)) => diags.push(files.diag(sp, msg)),
@@ -367,7 +372,7 @@ pub(crate) fn lay(
     }
     if !pkg.engine_builtin && !host_rows.is_empty() && crate::session::is_reserved(pkg.spec.pkg()) {
         build.err(
-            pkg.files.module_file_span(ModuleId::ROOT),
+            pkg.files.module_file_span(ModuleId(0)),
             crate::pkg::ENGINE_SCOPE_MSG,
         );
         return Err(());
@@ -393,7 +398,13 @@ pub(crate) fn lay(
             if !is_host && !is_reflect {
                 continue;
             }
-            let segments = pkg.modules.name_segments(m);
+            let segments: Vec<String> = pkg
+                .modules
+                .name(m)
+                .split('/')
+                .filter(|s| !s.is_empty())
+                .map(str::to_string)
+                .collect();
             let Ok(row) = row_of(&pkg.files, m, ast, &segments, *fh) else {
                 continue;
             };

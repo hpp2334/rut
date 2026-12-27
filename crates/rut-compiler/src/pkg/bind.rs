@@ -93,8 +93,9 @@ fn cap_static(key: &crate::keyed::CapabilityKey) -> &'static str {
 }
 
 fn path_segments(data: &crate::keyed::PkgCompiledData, module: ModuleId) -> Vec<Box<str>> {
-    crate::mods::ModuleEdges::name_segments(data.module_path(module))
-        .into_iter()
+    let name = crate::mods::ModuleEdges::name_of(data.module_path(module));
+    name.split('/')
+        .filter(|s| !s.is_empty())
         .map(Box::from)
         .collect()
 }
@@ -114,7 +115,7 @@ fn ctx_mut<'a, 'g>(
         names,
         pkg: scope.own_spec().clone(),
         owner: scope.own_spec().clone(),
-        owner_module: ModuleId::ROOT,
+        owner_module: ModuleId(0),
         body: None,
         hosts,
         build,
@@ -1131,7 +1132,7 @@ pub(crate) fn deps<'a>(
         }
         // prelude names for the hint set
         if d.kind == crate::session::DepKind::Prelude {
-            for row in data.surface(ModuleId::ROOT) {
+            for row in data.surface(ModuleId(0)) {
                 if row.vis == Vis::Pub {
                     scope.record_pub_prelude(row.name.id);
                 }

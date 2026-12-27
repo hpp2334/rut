@@ -728,7 +728,7 @@ impl TypeAsker for AskCtx<'_, '_> {
             names,
             pkg: self.scope.own_spec().clone(),
             owner: owner.clone(),
-            owner_module: ModuleId::ROOT,
+            owner_module: ModuleId(0),
             body: None,
             hosts: self.hosts,
             build: &mut local_build,

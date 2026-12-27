@@ -693,7 +693,7 @@ impl Types {
                     let base_id = row.name.id;
                     if let Some(g) = scope.foreign_generics_of().get(&base_id).cloned() {
                         if g.params.len() == new_args.len() {
-                            let sp = scope.files().module_file_span(ModuleId::ROOT);
+                            let sp = scope.files().module_file_span(ModuleId(0));
                             return self
                                 .instantiate(scope, build, names, ask, base_id, new_args, sp);
                         }
@@ -701,7 +701,7 @@ impl Types {
                     if let Some(d) = build.find_data(scope, base_id).cloned() {
                         if let DeclSpec::Struct { generics, .. } = &d.kind {
                             if !generics.is_empty() && generics.len() == new_args.len() {
-                                let sp = scope.files().module_file_span(ModuleId::ROOT);
+                                let sp = scope.files().module_file_span(ModuleId(0));
                                 return self
                                     .instantiate(scope, build, names, ask, base_id, new_args, sp);
                             }

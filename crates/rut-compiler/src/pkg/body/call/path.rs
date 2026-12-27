@@ -454,10 +454,17 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         _sp: ModuleFileSpan,
     ) -> TcResult<crate::pkg::scope::ForeignFn> {
         // the row's module is the declaring item's node's name segments
-        // (`ModuleTree::name_segments` — empty at the root, the unit
-        // lay's same attribution)
+        // (`ModuleTree::name` split on `/` — empty at the root, the
+        // unit lay's same attribution)
         let module = self.pkg_scope.mod_of(node.span(self.pkg_scope.files()));
-        let segments = self.pkg_scope.modules().name_segments(module);
+        let segments: Vec<String> = self
+            .pkg_scope
+            .modules()
+            .name(module)
+            .split('/')
+            .filter(|s| !s.is_empty())
+            .map(str::to_string)
+            .collect();
         let row = match crate::host::row_of(
             self.pkg_scope.files(),
             node.file,

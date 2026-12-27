@@ -5,8 +5,8 @@
 //! - `ModuleEdges::resolve`: `@`/`@/…` from the package root, `./`/`../`
 //!   from the importing record's directory; `..` pops a segment and a
 //!   pop past `src/` refuses (`Escapes`); a bare name is no file (`Bare`);
-//! - `ModuleEdges::probes` / `probe_rows`: file first, barrel second,
-//!   from a nested file and a nested barrel;
+//! - `probe_rows`: file first, barrel second, from a nested file and a
+//!   nested barrel;
 //! - `rut_ast::parser::spec_kind`: segments are `[A-Za-z0-9_]+` or `..`
 //!   (relative only) — `..` under `@` is the specifier-format refusal,
 //!   accepted under `./`/`../`, and a compiled `@` import carrying `..`
@@ -207,10 +207,6 @@ fn relative_specifiers_refuse_a_pop_past_the_root() {
 
 #[test]
 fn the_probe_pair_is_file_then_barrel_from_nested_records() {
-    assert_eq!(
-        ModuleEdges::probes("a/b"),
-        ("a/b.rut".to_string(), "a/b/index.rut".to_string())
-    );
     assert_eq!(
         ModuleEdges::probe_rows("x/y.rut", "./a"),
         Ok(vec!["x/a.rut".to_string(), "x/a/index.rut".to_string()])

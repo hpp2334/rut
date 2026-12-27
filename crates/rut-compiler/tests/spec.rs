@@ -48,7 +48,6 @@ fn parse_refuses_non_keys_with_the_key_sentence() {
             err.to_string(),
             format!("`{bad}` is not a package key — expected `name@<16 hex>`")
         );
-        assert_eq!(err, BadSpec::key(bad));
     }
 }
 

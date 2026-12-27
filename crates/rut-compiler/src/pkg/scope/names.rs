@@ -89,7 +89,7 @@ impl<'a> PkgScope<'a> {
     pub(crate) fn use_elsewhere_hint(&self, in_: ModuleId, name: rut_ast::Name) -> Option<String> {
         let sites = self.import_sites.get(&name.ident)?;
         let other = *sites.iter().find(|m| **m != in_)?;
-        let where_ = if other == ModuleId::ROOT {
+        let where_ = if other == ModuleId(0) {
             "the root file".to_string()
         } else {
             format!("`{}`", self.modules().module_path(other))

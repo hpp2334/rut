@@ -233,7 +233,7 @@ impl Pkg {
         let root_id = builder.add_row(root);
         assert_eq!(
             root_id,
-            ModuleId::ROOT,
+            ModuleId(0),
             "a staged package's root row is the tree's root"
         );
         set_reexport_rows(&mut builder, &files, root_id, root);

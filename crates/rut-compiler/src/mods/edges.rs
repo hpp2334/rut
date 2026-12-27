@@ -12,16 +12,6 @@ use rut_ir::Interner;
 
 use super::{MidMiss, ModuleSource, SpecLookup, SpecRefused};
 
-/// The directory a relative specifier in `from_module_path` starts from —
-/// the importing FILE's directory (its module path up to its last `/`).
-/// `index.rut` (the root) starts at the package's `src/` itself.
-pub(crate) fn spec_dir(from_module_path: &str) -> &str {
-    from_module_path
-        .rsplit_once('/')
-        .map(|(dir, _)| dir)
-        .unwrap_or("")
-}
-
 /// The normalized stem an own-package specifier names from
 /// `from_module_path`. The `@` family starts at the package root; the `./`/
 /// `../` family at the importing file's directory, a `..` popping one
@@ -46,7 +36,10 @@ pub(crate) fn resolve(from_module_path: &str, spec: &str) -> Result<String, Spec
             // the whole specifier from the importing file's directory:
             // `./` stays here, a leading `../` run pops segments (a pop
             // past the root refuses)
-            let dir = spec_dir(from_module_path);
+            let dir = from_module_path
+                .rsplit_once('/')
+                .map(|(dir, _)| dir)
+                .unwrap_or("");
             join_from(dir, spec)
         }
     }
@@ -77,12 +70,6 @@ fn join_from(base: &str, rest: &str) -> Result<String, SpecRefused> {
     Ok(parts.join("/"))
 }
 
-/// The two module paths a stem probes, in node order: the FILE first,
-/// the directory's barrel second.
-pub(crate) fn probes(stem: &str) -> (String, String) {
-    (format!("{stem}.rut"), format!("{stem}/index.rut"))
-}
-
 /// The module paths an own-package specifier probes from
 /// `from_module_path`, in node order — the empty stem (the `@` root)
 /// is the root row, `index.rut`, probed alone.
@@ -97,8 +84,7 @@ fn rows_of_stem(stem: &str) -> Vec<String> {
     if stem.is_empty() {
         vec!["index.rut".to_string()]
     } else {
-        let (a, b) = probes(stem);
-        vec![a, b]
+        vec![format!("{stem}.rut"), format!("{stem}/index.rut")]
     }
 }
 

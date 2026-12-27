@@ -11,7 +11,6 @@ use rut_ir::program::Linkage;
 
 use crate::filed::InFile;
 use crate::keyed::{DeclSpec, NodeKey};
-use crate::module_tree::ModuleId;
 use crate::pkg::build::Build;
 use crate::pkg::scope::PkgScope;
 use crate::pkg::state::{BodyNode, BodySpec};
@@ -176,6 +175,5 @@ pub(crate) fn private(scope: &PkgScope, build: &Build) -> Vec<BodySpec> {
             _ => {}
         }
     }
-    let _ = ModuleId::ROOT;
     late_roots
 }

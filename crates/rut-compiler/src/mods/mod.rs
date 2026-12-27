@@ -7,7 +7,7 @@
 //! - [`ModuleEdges::name_of`] — THE module path → name law: the only
 //!   function that maps a module path to a module name (`index.rut` →
 //!   `""`, `a/b.rut` → `"a/b"`, `a/b/index.rut` → `"a/b"`).
-//! - [`ModuleEdges::resolve`] / [`ModuleEdges::probes`] — the stem an
+//! - [`ModuleEdges::resolve`] / [`ModuleEdges::probe_rows`] — the stem an
 //!   own-package specifier names from a file, and the two module paths it
 //!   probes (`{stem}.rut` first, `{stem}/index.rut` second; both
 //!   present is the loud ambiguity).
@@ -147,43 +147,12 @@ impl ModuleEdges {
         stem.strip_suffix("/index").unwrap_or(stem).to_string()
     }
 
-    /// The pure, source-free segments of [`ModuleEdges::name_of`] of a
-    /// module path (`""` the root; `a/b.rut` and `a/b/index.rut` both
-    /// `["a", "b"]`) — the registration renderer reads this.
-    pub fn name_segments(module_path: &str) -> Vec<&str> {
-        let p = module_path.strip_suffix(".rut").unwrap_or(module_path);
-        let p = if p == "index" || p.is_empty() {
-            ""
-        } else if let Some(rest) = p.strip_suffix("/index") {
-            rest
-        } else {
-            p
-        };
-        p.split('/').filter(|s| !s.is_empty()).collect()
-    }
-
-    /// The directory a relative specifier in `from_module_path` starts
-    /// from — the importing FILE's directory (its module path up to the
-    /// last `/`).
-    pub fn spec_dir(from_module_path: &str) -> &str {
-        edges::spec_dir(from_module_path)
-    }
-
     /// The normalized stem an own-package specifier names from
     /// `from_module_path` — the segment walk the probes spell. `Err`
     /// carries the refusal: a bare name is a dependency, a `..` past
     /// the root escapes `src/`.
     pub fn resolve(from_module_path: &str, spec: &str) -> Result<String, SpecRefused> {
         edges::resolve(from_module_path, spec)
-    }
-
-    /// The two module paths a stem probes, in node order: the FILE first
-    /// (`{stem}.rut`), the directory's barrel second
-    /// (`{stem}/index.rut`). The empty stem IS the root row — never
-    /// probed; [`ModuleEdges::probe_rows`] answers it as
-    /// `index.rut` alone.
-    pub fn probes(stem: &str) -> (String, String) {
-        edges::probes(stem)
     }
 
     /// The module paths an own-package specifier probes from

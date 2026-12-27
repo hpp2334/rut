@@ -19,6 +19,21 @@ fn staged(name: &str, body: &str) -> StagedPkg {
     }
 }
 
+fn staged_children(name: &str, root: &str, children: &[(&str, &str)]) -> StagedPkg {
+    let mut files = vec![ModuleSource::root(root.to_string())];
+    files.extend(children.iter().map(|(module_path, text)| ModuleSource {
+        text: text.to_string(),
+        module_path: module_path.to_string(),
+    }));
+    StagedPkg {
+        spec: key(name),
+        files,
+        manifest: Manifest::lib(name, &[]),
+        declared_by: None,
+        engine_builtin: false,
+    }
+}
+
 /// The rows re-derive from the loaded module-file map: the crossing row's
 /// relative name, signature, and async flag answer through
 /// `Compiler::host_rows` (the session's door — the load parsed the
@@ -56,6 +71,32 @@ fn host_rows_lower_the_loaded_rows() {
         .expect("`pub host fn` lays the thunk");
     assert_eq!(thunk.params, vec![rut_ir::types::TY_I64]);
     assert_eq!(thunk.ret, rut_ir::types::TY_I64);
+}
+
+/// Child module files attributing rows to their module segments: the
+/// file-first and barrel module paths both derive `net/tls`, so the
+/// rows spell `net::tls::…` through the production host-row path.
+#[test]
+fn child_module_host_rows_spell_their_module_segments() {
+    let mut compiler = Compiler::new();
+    compiler.load(staged_children(
+        "pkg",
+        "",
+        &[
+            ("net/tls.rut", "export host function f(x: i64) -> i64;\n"),
+            (
+                "net/tls/index.rut",
+                "export host function g(x: i64) -> i64;\n",
+            ),
+        ],
+    ));
+    let mut names: Vec<String> = compiler
+        .host_rows(&key("pkg"))
+        .into_iter()
+        .map(|row| row.rel_name())
+        .collect();
+    names.sort();
+    assert_eq!(names, vec!["net::tls::f", "net::tls::g"]);
 }
 
 /// A non-crossing signature refuses through the public compile door

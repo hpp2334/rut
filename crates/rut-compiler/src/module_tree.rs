@@ -24,11 +24,6 @@ use rut_ast::Vis;
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct ModuleId(pub(crate) u32);
 
-impl ModuleId {
-    /// the package root — row 0, present whether the package is flat or not
-    pub const ROOT: ModuleId = ModuleId(0);
-}
-
 /// One module row: the module's module path (its file's path under
 /// `src/`), and the re-export rows its file's `export … from` edges
 /// spell.
@@ -121,7 +116,7 @@ impl ModuleTreeBuilder {
             reexports: BTreeMap::new(),
         };
         let mut by_module_path = BTreeMap::new();
-        by_module_path.insert("index.rut".into(), ModuleId::ROOT);
+        by_module_path.insert("index.rut".into(), ModuleId(0));
         ModuleTreeBuilder {
             tree: ModuleTree {
                 nodes: vec![root],
@@ -143,8 +138,8 @@ impl ModuleTreeBuilder {
             self.tree.nodes[0].module_path = module_path.into();
             self.tree
                 .by_module_path
-                .insert(module_path.into(), ModuleId::ROOT);
-            return ModuleId::ROOT;
+                .insert(module_path.into(), ModuleId(0));
+            return ModuleId(0);
         }
         let first = self
             .tree
@@ -192,7 +187,7 @@ impl ModuleTreeBuilder {
 impl ModuleTree {
     /// The package root row.
     pub fn root(&self) -> ModuleId {
-        ModuleId::ROOT
+        ModuleId(0)
     }
 
     fn node(&self, id: ModuleId) -> &Node {
@@ -211,28 +206,19 @@ impl ModuleTree {
         crate::mods::ModuleEdges::name_of(&self.node(id).module_path)
     }
 
-    /// The module's name, split into segments — the export rows' and
-    /// host rows' module segments (the root contributes nothing).
-    pub fn name_segments(&self, id: ModuleId) -> Vec<String> {
-        crate::mods::ModuleEdges::name_segments(&self.node(id).module_path)
-            .into_iter()
-            .map(str::to_string)
-            .collect()
-    }
-
     /// The row a module path names — the direct file-row lookup.
     pub fn row_of_module_path(&self, module_path: &str) -> Option<ModuleId> {
         self.by_module_path.get(module_path).copied()
     }
 
     /// The row a module NAME (stem) names: the one stem door, probing
-    /// the two spellings through [`crate::mods::ModuleEdges::probes`]; `""` is the
-    /// root row.
+    /// `{stem}.rut` then `{stem}/index.rut`; `""` is the root row.
     pub fn row_of_stem(&self, stem: &str) -> Option<ModuleId> {
         if stem.is_empty() {
-            return Some(ModuleId::ROOT);
+            return Some(self.root());
         }
-        let (file, barrel) = crate::mods::ModuleEdges::probes(stem);
+        let file = format!("{stem}.rut");
+        let barrel = format!("{stem}/index.rut");
         self.by_module_path
             .get(file.as_str())
             .or_else(|| self.by_module_path.get(barrel.as_str()))
@@ -242,17 +228,6 @@ impl ModuleTree {
     /// The doubled module spellings the builder recorded, in lay order.
     pub fn doubled(&self) -> &[DoubledSpelling] {
         &self.doubled
-    }
-
-    /// The re-export rows of `of` — `(the name the row binds, the
-    /// edge's vis, what the edge names)`, name order. The collector's
-    /// Foreign-row lane reads them (a re-export row that leaves the
-    /// package names the dep it pulls in).
-    pub fn reexports(&self, of: ModuleId) -> impl Iterator<Item = (&str, Vis, &ReexportTarget)> {
-        self.node(of)
-            .reexports
-            .iter()
-            .map(|(name, (vis, target))| (name.as_ref(), *vis, target))
     }
 
     /// The visibility predicate: may `from` see a decl declared in

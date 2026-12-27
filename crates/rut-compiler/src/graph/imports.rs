@@ -405,7 +405,7 @@ pub(super) fn resolve_node(
                                 target: ImportTarget::Dep {
                                     pkg: dep_pkg.spec.clone(),
                                     graph_node: dep_idx,
-                                    module: ModuleId::ROOT,
+                                    module: ModuleId(0),
                                     decl: None,
                                     namespace: true,
                                     alias: n.ident,
@@ -418,7 +418,7 @@ pub(super) fn resolve_node(
                                 let local = n.alias.unwrap_or(n.name);
                                 let text = text_of(local);
                                 let row = dep_data
-                                    .surface(ModuleId::ROOT)
+                                    .surface(ModuleId(0))
                                     .iter()
                                     .find(|e| e.name.id == n.name.ident);
                                 let leaf_gated = row.and_then(|r| r.gated.clone());
@@ -431,7 +431,7 @@ pub(super) fn resolve_node(
                                     target: ImportTarget::Dep {
                                         pkg: dep_pkg.spec.clone(),
                                         graph_node: dep_idx,
-                                        module: ModuleId::ROOT,
+                                        module: ModuleId(0),
                                         decl: None,
                                         namespace: true,
                                         alias: local.ident,
@@ -448,7 +448,7 @@ pub(super) fn resolve_node(
                                         } else if let Some(decl) =
                                             dep_data.decls.iter().find(|de| {
                                                 de.name.id == n.name.ident
-                                                    && de.key.module != ModuleId::ROOT
+                                                    && de.key.module != ModuleId(0)
                                             })
                                         {
                                             let file = dep_data.module_path(decl.key.module);
@@ -458,7 +458,7 @@ pub(super) fn resolve_node(
                                         } else if let Some(decl) =
                                             dep_data.decls.iter().find(|de| {
                                                 de.name.id == n.name.ident
-                                                    && de.key.module == ModuleId::ROOT
+                                                    && de.key.module == ModuleId(0)
                                             })
                                         {
                                             bad.push(files.diag(span, format!(
@@ -612,7 +612,7 @@ fn foreign_target_dep(
     let node = graph.node_of(&dep_spec);
     let data = graph.data_at(node).ok_or(ForeignTargetErr::Missing)?;
     let row = data
-        .surface(ModuleId::ROOT)
+        .surface(ModuleId(0))
         .iter()
         .find(|e| e.name.id == leaf)
         .ok_or(ForeignTargetErr::NotExported)?;

@@ -2,8 +2,7 @@
 //! per-type disposal rows (`disposal_impls`). A specialization is
 //! lowered where it is asked; there is no instantiation queue.
 
-use crate::keyed::{BodyKey, DeclSpec, LocalBody, LocalIface, LocalSlot, LocalTy, MemberAccess};
-use crate::module_tree::ModuleId;
+use crate::keyed::{BodyKey, DeclSpec, LocalBody, LocalIface, LocalSlot, LocalTy};
 use crate::pkg::lower::place::PlaceCtx;
 use crate::pkg::state::TcResult;
 
@@ -99,6 +98,5 @@ pub(crate) fn disposal_impls(ctx: &mut PlaceCtx<'_, '_>) -> TcResult<()> {
             Err(()) => return Err(()),
         }
     }
-    let _ = (ModuleId::ROOT, MemberAccess::Field);
     Ok(())
 }

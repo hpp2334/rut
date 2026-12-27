@@ -98,7 +98,7 @@ impl PkgScope<'_> {
         let sp = mths
             .first()
             .map(|(_, mm)| mm.span(self.files()))
-            .unwrap_or(self.files().module_file_span(ModuleId::ROOT));
+            .unwrap_or(self.files().module_file_span(ModuleId(0)));
         self.validate_markers(
             m,
             names,

@@ -6,9 +6,7 @@
 //! visibility law.
 
 use rut_ast::Vis;
-use rut_compiler::{
-    DoubledSpelling, ModuleEdges, ModuleId, ModuleTreeBuilder, ReexportEdge, ReexportTarget,
-};
+use rut_compiler::{DoubledSpelling, ModuleEdges, ModuleTreeBuilder, ReexportEdge, ReexportTarget};
 
 #[test]
 fn name_is_the_one_module_path_to_name_law() {
@@ -17,9 +15,6 @@ fn name_is_the_one_module_path_to_name_law() {
     assert_eq!(ModuleEdges::name_of("index.rut"), "");
     assert_eq!(ModuleEdges::name_of("a/b.rut"), "a/b");
     assert_eq!(ModuleEdges::name_of("a/b/index.rut"), "a/b");
-    assert_eq!(ModuleEdges::name_segments("a/b.rut"), vec!["a", "b"]);
-    assert_eq!(ModuleEdges::name_segments("a/b/index.rut"), vec!["a", "b"]);
-    assert_eq!(ModuleEdges::name_segments("index.rut"), Vec::<&str>::new());
 }
 
 #[test]
@@ -29,15 +24,13 @@ fn added_rows_answer_by_module_path() {
     let layout = b.add_row("layout.rut");
     let grid = b.add_row("layout/grid.rut");
     let tree = b.build();
-    assert_eq!(root, ModuleId::ROOT, "the root module path is the root row");
+    assert_eq!(root, tree.root(), "the root module path is the root row");
     assert_eq!(tree.module_path(root), "index.rut");
     assert_eq!(tree.module_path(layout), "layout.rut");
     assert_eq!(tree.module_path(grid), "layout/grid.rut");
     assert_eq!(tree.name(root), "");
     assert_eq!(tree.name(layout), "layout");
     assert_eq!(tree.name(grid), "layout/grid");
-    assert_eq!(tree.name_segments(grid), vec!["layout", "grid"]);
-    assert_eq!(tree.name_segments(root), Vec::<String>::new());
     assert_eq!(tree.row_of_module_path("layout/grid.rut"), Some(grid));
     assert!(tree.row_of_module_path("layout/grid").is_none());
     assert_eq!(tree.row_of_stem("layout"), Some(layout));
@@ -74,13 +67,14 @@ fn vis_crosses_is_the_three_tier_table() {
     let grid = b.add_row("layout/grid.rut");
     let other = b.add_row("layout/other.rut");
     let tree = b.build();
+    let root = tree.root();
     // Self_ = the declaring file only
     assert!(tree.vis_crosses(grid, grid, Vis::Self_));
     assert!(!tree.vis_crosses(other, grid, Vis::Self_));
-    assert!(!tree.vis_crosses(ModuleId::ROOT, grid, Vis::Self_));
+    assert!(!tree.vis_crosses(root, grid, Vis::Self_));
     // Pkg = every file of the package — FLAT, no ancestor walk
     assert!(tree.vis_crosses(helper, grid, Vis::Pkg));
-    assert!(tree.vis_crosses(ModuleId::ROOT, grid, Vis::Pkg));
+    assert!(tree.vis_crosses(root, grid, Vis::Pkg));
     // Pub crosses packages
     assert!(tree.vis_crosses(helper, grid, Vis::Pub));
 }

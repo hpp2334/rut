@@ -87,7 +87,7 @@ pub(crate) fn snapshot(pkg: &Pkg, args: SnapshotInputs<'_, '_>) -> PkgCompiledDa
                 .unwrap_or_else(|| IfaceKey::Decl {
                     decl: crate::keyed::NodeKey {
                         pkg: spec.clone(),
-                        module: ModuleId::ROOT,
+                        module: ModuleId(0),
                         node: crate::keyed::NodeId {
                             kind: rut_ast::NodeKindId::Interface,
                             idx: i as u32,

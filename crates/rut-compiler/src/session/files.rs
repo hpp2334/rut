@@ -155,7 +155,7 @@ use crate::filed::InFile;
 impl InFile<Span> {
     /// the one "no position"
     pub(crate) const NONE: ModuleFileSpan = InFile {
-        file: ModuleId::ROOT,
+        file: ModuleId(0),
         value: Span { lo: 0, hi: 0 },
     };
 

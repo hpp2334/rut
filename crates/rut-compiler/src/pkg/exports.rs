@@ -8,7 +8,6 @@ use rut_ir::Interner;
 use crate::graph::CompileInputs;
 use crate::host::HostRows;
 use crate::keyed::{DeclSpec, ExportRow, ExportTarget, ModuleSurface};
-use crate::module_tree::ModuleId;
 use crate::pkg::build::Build;
 use crate::pkg::scope::PkgScope;
 use crate::pkg::state::Types;
@@ -85,6 +84,5 @@ pub(crate) fn mint_rows(
             gated,
         });
     }
-    let _ = ModuleId::ROOT;
     MintRows { surfaces }
 }

@@ -359,7 +359,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         let key = crate::keyed::BodyKey::Node {
             node: member_key.unwrap_or_else(|| crate::keyed::NodeKey {
                 pkg: self.pkg_scope.own_spec().clone(),
-                module: ModuleId::ROOT,
+                module: ModuleId(0),
                 node: crate::keyed::NodeId {
                     kind: rut_ast::NodeKindId::MethodDecl,
                     idx: 0,

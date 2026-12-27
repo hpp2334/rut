@@ -74,9 +74,14 @@ impl Spec {
 
     /// The identity-text door (`name@<16 hex>`): a carried export row's owner, a directory's name.
     pub fn parse(text: &str) -> Result<Spec, BadSpec> {
-        let (name, fp) = parse_identity(text).ok_or_else(|| BadSpec::key(text))?;
-        let hash = u64::from_str_radix(fp, 16).map_err(|_| BadSpec::key(text))?;
-        Spec::of(name, hash).map_err(|_| BadSpec::key(text))
+        let bad = || {
+            BadSpec(format!(
+                "`{text}` is not a package key — expected `name@<16 hex>`"
+            ))
+        };
+        let (name, fp) = parse_identity(text).ok_or_else(bad)?;
+        let hash = u64::from_str_radix(fp, 16).map_err(|_| bad())?;
+        Spec::of(name, hash).map_err(|_| bad())
     }
 
     /// The bare half.
@@ -100,13 +105,6 @@ impl BadSpec {
     pub fn name(text: &str) -> BadSpec {
         BadSpec(format!(
             "`{text}` is not a package name — expected `[a-zA-Z0-9_]+`"
-        ))
-    }
-
-    /// "`{text}` is not a package key — expected `name@<16 hex>`" (a key-text door: `Spec::parse`).
-    pub fn key(text: &str) -> BadSpec {
-        BadSpec(format!(
-            "`{text}` is not a package key — expected `name@<16 hex>`"
         ))
     }
 }
