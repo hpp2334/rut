@@ -1,7 +1,7 @@
 //! The parsed-once law's mechanical gate: a file is parsed ONCE, when
 //! its package loads. In `rut-compiler/src` the only parse entries are
 //! the load (`Doc::parse` in `session/files.rs` — ONE parse per module
-//! file of a staged package, into the session's one name table) and
+//! file of a staged package, into the package's own table) and
 //! the loader's edge discovery (`parse_with_recover` in
 //! `mods/edges.rs` — the `mod NAME;` walk that runs before any session
 //! exists, a different lane). Every other lane reads the loaded map.

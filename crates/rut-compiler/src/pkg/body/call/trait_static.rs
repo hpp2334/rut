@@ -228,7 +228,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         let Some((tm, iface_id)) = found else {
             let names: Vec<String> = ifaces
                 .iter()
-                .map(|t| self.types.iface_display(self.build, *t))
+                .map(|t| self.types.iface_display(*t))
                 .collect();
             self.build.err(
                 sp,
@@ -257,7 +257,8 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
     fn respell_self(&mut self, t: TypeId, iface_id: u32, concrete: TypeId) -> TypeId {
         match self.types.table().kind(t).clone() {
             TyKind::IfaceObj { iface_id: tid, .. } => {
-                if tid == iface_id || self.types.iface_base(tid) == self.types.iface_base(iface_id)
+                if tid == iface_id
+                    || self.types.iface_base(tid).id == self.types.iface_base(iface_id).id
                 {
                     return concrete;
                 }
@@ -411,7 +412,8 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                                 .first()
                                 .is_some_and(|&p| {
                                     matches!(self.types.table().kind(p), TyKind::IfaceObj { iface_id: t, .. }
-                                        if self.types.iface_base(*t) == self.types.iface_base(iface_id))
+                                        if self.types.iface_base(*t).id
+                                            == self.types.iface_base(iface_id).id)
                                 });
                             let self_param = tdesc.methods[midx]
                                 .params
@@ -485,11 +487,12 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                     .iface_key(iface_id)
                     .cloned()
                     .expect("every interface descriptor records its key");
+                let method_name = rut_ir::Name::new(name, name_text);
                 return self
                     .finish_iface_call(
                         iface_key,
                         midx as u16,
-                        name,
+                        method_name,
                         slot,
                         tdesc.methods[midx].params.clone(),
                         tdesc.methods[midx].ret,
@@ -574,7 +577,12 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                 .iface_key(iface_id)
                 .cloned()
                 .map(crate::keyed::BoundTarget::Iface);
-            self.record_open_target(bound, name, self.types.key_of(concrete), Vec::new());
+            self.record_open_target(
+                bound,
+                self.ir_name(name_sp),
+                self.types.key_of(concrete),
+                Vec::new(),
+            );
         } else if let Some((ih, midx, subst)) =
             self.types
                 .find_foreign_method(self.pkg_scope, concrete, name)

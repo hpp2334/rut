@@ -153,10 +153,10 @@ pub(crate) trait TypeAsker {
 impl Types {
     /// The program's ONE type world, empty: the boot rows and nothing
     /// else. The walk mints it once per program compile and lends it to
-    /// every package compile and every emission (L1); the session's
-    /// interner is not a field (two compiles intern at once during a
-    /// nested emission) — the doors that intern or look a name up take
-    /// it as a parameter.
+    /// every package compile and every emission (L1); the compile's
+    /// table (a copy of the package's) is not a field (two compiles
+    /// intern at once during a nested emission) — the doors that intern
+    /// or look a name up take it as a parameter.
     pub(crate) fn new() -> Types {
         let types = TypeTable::boot();
         let keys = Keys::boot(&types);
@@ -216,9 +216,9 @@ impl Types {
 
     // ---- the package's read doors ----
 
-    // ---- the name table's doors are free functions over the session
-    // interner (Decision 12: no `Types` holds the table — two compiles
-    // intern at once during a nested emission) ----
+    // ---- the name table's doors are free functions over the compile's
+    // table (a copy of the package's; Decision 12: no `Types` holds the
+    // table — two compiles intern at once during a nested emission) ----
 
     // ---- the table's read doors ----
 
@@ -449,12 +449,13 @@ impl Types {
 // FILED at the map's own doors; a file is entered only by a walk,
 // never here.
 
-/// Intern a synthesized name in the session's table.
+/// Intern a synthesized name in the compile's table (a copy of the
+/// package's).
 pub(crate) fn intern(names: &mut Interner, s: &str) -> IdentId {
     names.intern(s)
 }
 
-/// Look a name up in the session's table.
+/// Look a name up in the compile's table (a copy of the package's).
 pub(crate) fn lookup_name(names: &Interner, s: &str) -> Option<IdentId> {
     names.lookup(s)
 }

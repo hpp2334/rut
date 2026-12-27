@@ -10,7 +10,7 @@ use std::collections::{HashSet, VecDeque};
 
 use rut_ast::{AnyHandle, FieldDeclNode, FnNode, Handle, MethodDeclNode, NodeKindId};
 use rut_ir::types::{FieldInfo, FieldVis, TyKind, TypeId};
-use rut_ir::{sym, IdentId, Name};
+use rut_ir::{sym, Name};
 
 use crate::filed::InFile;
 use crate::keyed::{
@@ -42,7 +42,7 @@ fn generic_param_keys(owner: &NodeKey, generics: &[rut_ir::Name]) -> Vec<Generic
         .iter()
         .map(|g| GenericParamKey {
             owner: owner.clone(),
-            param: g.id,
+            param: g.clone(),
         })
         .collect()
 }
@@ -233,7 +233,7 @@ fn typecheck_field_init(
             .map(|g| {
                 TypeKey::GenericParam(GenericParamKey {
                     owner: struct_entry.key.clone(),
-                    param: g.id,
+                    param: g.clone(),
                 })
             })
             .collect(),
@@ -927,7 +927,7 @@ pub(crate) fn enumerate_closed_unions(ctx: &mut PlaceCtx<'_, '_>) -> TcResult<()
         for g in generics {
             let Some(row) = requires
                 .iter()
-                .find(|r| r.param.owner == entry.key && r.param.param == g.id)
+                .find(|r| r.param.owner == entry.key && r.param.param.id == g.id)
             else {
                 closed = false;
                 break;
@@ -1028,8 +1028,8 @@ impl<'a> Substitution<'a> {
         self.extra
             .push((owner.clone(), params.to_vec(), args.to_vec()));
     }
-    fn lookup(&self, owner: &NodeKey, param: IdentId) -> Option<TypeKey> {
-        if param == rut_ir::sym::SELF_TY && owner == self.owner {
+    fn lookup(&self, owner: &NodeKey, param: &Name) -> Option<TypeKey> {
+        if param.id == rut_ir::sym::SELF_TY && owner == self.owner {
             return Some(TypeKey::Decl {
                 decl: owner.clone(),
                 type_args: self.args.to_vec(),
@@ -1037,7 +1037,7 @@ impl<'a> Substitution<'a> {
         }
         let find = |o: &NodeKey, ps: &[Name], args: &[TypeKey]| {
             ps.iter()
-                .position(|p| p.id == param)
+                .position(|p| p.id == param.id)
                 .and_then(|i| args.get(i).cloned())
                 .filter(|_| o == owner)
         };
@@ -1054,7 +1054,7 @@ impl<'a> Substitution<'a> {
     pub(crate) fn key(&self, key: &TypeKey) -> TypeKey {
         match key {
             TypeKey::GenericParam(g) => self
-                .lookup(&g.owner, g.param)
+                .lookup(&g.owner, &g.param)
                 .unwrap_or_else(|| key.clone()),
             TypeKey::Decl { decl, type_args } => TypeKey::Decl {
                 decl: decl.clone(),
@@ -1129,11 +1129,11 @@ pub(crate) fn intern_open_key(
                     | DeclSpec::Interface { generics, .. }
                     | DeclSpec::Method { generics, .. }
                     | DeclSpec::Function { generics, .. } => {
-                        generics.iter().find(|n| n.id == g.param).cloned()
+                        generics.iter().find(|n| n.id == g.param.id).cloned()
                     }
                     _ => None,
                 })
-                .unwrap_or_else(|| Name::new(g.param, "?"));
+                .unwrap_or_else(|| g.param.clone());
             let decl = crate::filed::PkgFiled {
                 pkg: g.owner.pkg.clone(),
                 at: crate::filed::InFile::new(

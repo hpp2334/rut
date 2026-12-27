@@ -113,7 +113,8 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                         .expect("a broken tree never lowers — is_clean gates first");
                     (n.recv, name, n.generics.clone(), n.args.clone())
                 };
-                self.compile_method(recv, name.ident, name, generics, args, expected, sp)
+                let ir_name = self.ir_name(name);
+                self.compile_method(recv, ir_name, name, generics, args, expected, sp)
             }
             ExprRef::Field(fh) => {
                 let (recv, name) = {

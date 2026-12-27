@@ -24,28 +24,6 @@ impl LabelNames for GraphLabels<'_> {
         Name::new(rut_ir::sym::ERR, "?")
     }
 
-    fn param_name(&self, owner: &NodeKey, param: rut_ir::IdentId) -> Name {
-        for i in 0..self.graph.node_count() {
-            let Some(d) = self.graph.data_at(i) else {
-                continue;
-            };
-            if let Some(entry) = d.decl(owner) {
-                let generics = match &entry.kind {
-                    crate::keyed::DeclSpec::Struct { generics, .. }
-                    | crate::keyed::DeclSpec::Enum { generics, .. }
-                    | crate::keyed::DeclSpec::Interface { generics, .. }
-                    | crate::keyed::DeclSpec::Method { generics, .. }
-                    | crate::keyed::DeclSpec::Function { generics, .. } => generics,
-                    _ => return Name::new(param, "?"),
-                };
-                if let Some(n) = generics.iter().find(|n| n.id == param) {
-                    return n.clone();
-                }
-            }
-        }
-        Name::new(param, "?")
-    }
-
     fn boot_label(&self, id: TypeId) -> Name {
         rut_ir::types::TypeTable::boot().type_at(id).name.clone()
     }

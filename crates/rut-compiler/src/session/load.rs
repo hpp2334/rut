@@ -17,9 +17,10 @@
 //!
 //! THE PARSED-ONCE LAW lives here: a file is parsed once, when its
 //! package is loaded. `Pkg::load` moves every staged text into the
-//! package's module-file map and parses it into the session's one name
-//! table; every lane reads that map — no lane joins, copies, or
-//! re-parses a file's text (the gate: `tests/parse_once_gate.rs`).
+//! package's module-file map and parses it into the package's own name
+//! table (`Pkg.names`); every lane reads that map — no lane joins,
+//! copies, or re-parses a file's text (the gate:
+//! `tests/parse_once_gate.rs`).
 //!
 //! This module is the row vocabulary ONLY — the compiler's public
 //! input face. The Bundle-reading staging (the srczip halves that turn
@@ -163,7 +164,7 @@ pub struct StagedPkg {
     pub engine_builtin: bool,
 }
 
-/// A package as the session's table holds it — PARSED ONCE, at load.
+/// A package as the package table holds it — PARSED ONCE, at load.
 /// The one home of a package's text: the package's module-file map —
 /// every file moved out of the staged [`StagedPkg`] into `files` (the
 /// root file first, named `""`, then the children in module-name order,
@@ -176,6 +177,10 @@ pub(crate) struct Pkg {
     pub(crate) modules: ModuleTree,
     pub(crate) manifest: Manifest,
     pub(crate) engine_builtin: bool,
+    /// the package's own name table (N1): minted at the load, the table
+    /// `PkgFiles::parse` parsed its files into; nothing writes it after
+    /// the load, and each compile copies it
+    pub(crate) names: Interner,
 }
 
 /// The shape, never the bytes: a package's identity and its files.
@@ -192,12 +197,13 @@ impl std::fmt::Debug for Pkg {
 impl Pkg {
     /// Load a staged package: its texts move into the package's
     /// module-file map (nothing is cloned — a file's buffer is its own
-    /// `Source`), parsed into the session's ONE name table, and the
-    /// module tree is laid once from the same rows. The list is
-    /// ordered here — a stable sort by the rows' names
+    /// `Source`), parsed into the package's OWN name table (minted
+    /// here, N1), and the module tree is laid once from the same rows.
+    /// The list is ordered here — a stable sort by the rows' names
     /// ([`ModuleEdges::name_of`] of the module path), so the root row
     /// (`index.rut`) is first — and the first row must be the root.
-    pub(crate) fn load(pkg: StagedPkg, names: &mut Interner) -> Pkg {
+    pub(crate) fn load(pkg: StagedPkg) -> Pkg {
+        let mut names = Interner::new();
         let StagedPkg {
             spec,
             files,
@@ -217,7 +223,7 @@ impl Pkg {
         );
         // each row's module path, read off the row before the text moves
         let rows: Vec<String> = files.iter().map(|m| m.module_path.clone()).collect();
-        let files = PkgFiles::parse(files, names);
+        let files = PkgFiles::parse(files, &mut names);
         // the module tree, laid ONCE from the same rows: each row's
         // node is keyed by its module path, its module path is the
         // row's own, and the re-export rows are read off the same
@@ -253,6 +259,7 @@ impl Pkg {
             modules,
             manifest,
             engine_builtin,
+            names,
         }
     }
 

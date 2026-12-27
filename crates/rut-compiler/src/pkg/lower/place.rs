@@ -2,7 +2,7 @@
 
 use rut_ast::lexer::diag::Diag;
 use rut_ir::types::{FieldInfo, FieldVis, TyKind, TypeId};
-use rut_ir::{sym, IdentId, Interner, Name};
+use rut_ir::{sym, Interner, Name};
 
 use crate::graph::CompileInputs;
 use crate::identity::Spec;
@@ -20,7 +20,7 @@ use crate::session::files::ModuleFileSpan;
 
 /// The crossing context: an open handle every stage constructs.
 pub(crate) struct PlaceCtx<'a, 'g> {
-    pub(crate) inputs: &'g CompileInputs<'a>,
+    pub(crate) inputs: &'g CompileInputs,
     pub(crate) scope: &'g PkgScope<'a>,
     pub(crate) types: &'g mut Types,
     pub(crate) names: &'g mut Interner,
@@ -34,7 +34,7 @@ pub(crate) struct PlaceCtx<'a, 'g> {
 
 impl PlaceCtx<'_, '_> {
     pub(crate) fn for_package<'a, 'g>(
-        inputs: &'g CompileInputs<'a>,
+        inputs: &'g CompileInputs,
         scope: &'g PkgScope<'a>,
         types: &'g mut Types,
         names: &'g mut Interner,
@@ -228,7 +228,7 @@ impl PlaceCtx<'_, '_> {
         }
     }
 
-    fn member_key(&self, ty: TypeId, name: IdentId, method_args: &[TypeKey]) -> Option<MemberKey> {
+    fn member_key(&self, ty: TypeId, name: &Name, method_args: &[TypeKey]) -> Option<MemberKey> {
         let recv = self.types.key_of(ty);
         let TypeKey::Decl { decl, type_args } = &recv else {
             return None;
@@ -254,7 +254,7 @@ impl PlaceCtx<'_, '_> {
             else {
                 continue;
             };
-            if m.name.id != name {
+            if m.name.id != name.id {
                 continue;
             }
             // member visibility relative to the compiling owner
@@ -309,7 +309,7 @@ impl PlaceCtx<'_, '_> {
     pub(crate) fn member(
         &mut self,
         ty: TypeId,
-        name: IdentId,
+        name: &Name,
         method_args: &[TypeKey],
     ) -> Option<MemberKey> {
         self.member_key(ty, name, method_args)
@@ -318,7 +318,7 @@ impl PlaceCtx<'_, '_> {
     pub(crate) fn member_ty(
         &self,
         recv: TypeId,
-        name: IdentId,
+        name: &Name,
         access: &MemberAccess,
     ) -> Option<TypeKey> {
         match access {
@@ -326,7 +326,7 @@ impl PlaceCtx<'_, '_> {
                 if let Some(mk) = self.member_key(recv, name, type_args) {
                     return Some(mk.sig.ret);
                 }
-                super::call::builtin_member_ty(self.scope, self.types, recv, name)
+                super::call::builtin_member_ty(self.scope, self.types, recv, name.id)
             }
             MemberAccess::Field => {
                 let key = self.types.key_of(recv);
@@ -336,7 +336,7 @@ impl PlaceCtx<'_, '_> {
                             fields, generics, ..
                         } = &entry.kind
                         {
-                            let f = fields.iter().find(|f| f.name.id == name)?;
+                            let f = fields.iter().find(|f| f.name.id == name.id)?;
                             let subst = Substitution::new(decl, generics, type_args);
                             return Some(subst.key(&f.ty));
                         }
@@ -346,7 +346,7 @@ impl PlaceCtx<'_, '_> {
                 if let TyKind::Struct { fields } = self.types.table().kind(recv) {
                     return fields
                         .iter()
-                        .find(|f| f.name.id == name)
+                        .find(|f| f.name.id == name.id)
                         .map(|f| self.types.key_of(f.ty));
                 }
                 None
@@ -426,7 +426,7 @@ impl Types {
             access,
         } = key
         {
-            return place_member(ctx, receiver, *name, access, at);
+            return place_member(ctx, receiver, name, access, at);
         }
         let reserved = ctx.types.reserve_key(key);
         let placed: Result<(), PlaceError> = match key {
@@ -494,7 +494,7 @@ impl Types {
         let id = ctx.types.push_iface(rut_ir::program::IfaceDesc {
             name: Name::new(entry.name.id, entry.name.text.clone()),
             base: match base {
-                IfaceBase::Ident(id) => *id,
+                IfaceBase::Ident(n) => n.clone(),
             },
             args: args.clone(),
             generics: generics.len(),
@@ -574,7 +574,7 @@ impl Types {
 pub(crate) fn place_member(
     ctx: &mut PlaceCtx<'_, '_>,
     receiver: &TypeKey,
-    name: IdentId,
+    name: &Name,
     access: &MemberAccess,
     at: ModuleFileSpan,
 ) -> Result<TypeId, PlaceError> {
@@ -587,7 +587,7 @@ pub(crate) fn place_member(
                 MemberAccess::Method { .. } => "method",
             };
             let rn = ctx.ty_name(recv).text.to_string();
-            let mn = super::call::member_name_text(ctx.scope, ctx.inputs, ctx.build, name);
+            let mn = name.text.to_string();
             ctx.err(at, format!("`{rn}` has no {what} `{mn}`"));
             Err(PlaceError::Diagnostic)
         }

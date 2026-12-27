@@ -7,13 +7,13 @@ use rut_ir::types::TypeId;
 use rut_ir::Name;
 
 /// The compile-side labels: own scope plus the inputs' transitive data.
-pub(crate) struct CompileLabels<'s, 'i, 'g> {
+pub(crate) struct CompileLabels<'s, 'g> {
     pub(crate) scope: &'g PkgScope<'s>,
-    pub(crate) inputs: &'g CompileInputs<'i>,
+    pub(crate) inputs: &'g CompileInputs,
     pub(crate) stored: &'g [(TypeKey, Name)],
 }
 
-impl LabelNames for CompileLabels<'_, '_, '_> {
+impl LabelNames for CompileLabels<'_, '_> {
     fn decl_name(&self, key: &NodeKey) -> Name {
         if let Some(n) = self.scope.declared_label_for_key(key) {
             return n;
@@ -24,28 +24,6 @@ impl LabelNames for CompileLabels<'_, '_, '_> {
             }
         }
         Name::new(rut_ir::sym::ERR, "?")
-    }
-
-    fn param_name(&self, owner: &NodeKey, param: rut_ir::IdentId) -> Name {
-        if let Some(n) = self.scope.param_name_for_key(owner, param) {
-            return n;
-        }
-        if let Some(d) = self.inputs.data(&owner.pkg) {
-            if let Some(e) = d.decl(owner) {
-                let generics = match &e.kind {
-                    crate::keyed::DeclSpec::Struct { generics, .. }
-                    | crate::keyed::DeclSpec::Enum { generics, .. }
-                    | crate::keyed::DeclSpec::Interface { generics, .. }
-                    | crate::keyed::DeclSpec::Method { generics, .. }
-                    | crate::keyed::DeclSpec::Function { generics, .. } => generics.as_slice(),
-                    _ => &[],
-                };
-                if let Some(n) = generics.iter().find(|n| n.id == param) {
-                    return n.clone();
-                }
-            }
-        }
-        Name::new(param, "?")
     }
 
     fn boot_label(&self, id: TypeId) -> Name {
@@ -81,7 +59,7 @@ impl LabelNames for CompileLabels<'_, '_, '_> {
 /// The one label door for a type row id in a compile context (K18).
 pub(crate) fn ty_name_of(
     scope: &PkgScope<'_>,
-    inputs: &CompileInputs<'_>,
+    inputs: &CompileInputs,
     types: &crate::pkg::state::Types,
     ty: TypeId,
 ) -> String {
@@ -104,7 +82,7 @@ pub(crate) fn ty_name_of(
 /// label law (used by diagnostics that hold only the declaration id).
 pub(crate) fn type_text_of(
     scope: &PkgScope<'_>,
-    inputs: &CompileInputs<'_>,
+    inputs: &CompileInputs,
     build: &crate::pkg::build::Build<'_>,
     types: &crate::pkg::state::Types,
     id: rut_ir::IdentId,

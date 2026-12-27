@@ -211,7 +211,7 @@ impl PkgScope<'_> {
                     format!(
                         "`{}` names `{}` twice in its `implement` list",
                         entry.name.text,
-                        types.iface_display(build, iface_id),
+                        types.iface_display(iface_id),
                     ),
                 );
                 continue;
@@ -346,7 +346,7 @@ impl PkgScope<'_> {
     /// ones).
     fn iface_is_pub(&self, build: &Build, types: &Types, iface_id: u32) -> bool {
         let hid = types.iface_base(iface_id);
-        if let Some(entry) = build.find_iface(self, hid) {
+        if let Some(entry) = build.find_iface(self, hid.id) {
             return entry.vis == Vis::Pub;
         }
         true
@@ -369,7 +369,7 @@ impl PkgScope<'_> {
         types: &mut Types,
     ) -> Result<(), String> {
         let type_text = entry.name.text.to_string();
-        let iface_text = types.iface_display(build, iface_id);
+        let iface_text = types.iface_display(iface_id);
         let desc = types.iface(iface_id).clone();
         for tm in &desc.methods {
             let mtext = tm.name.text.to_string();

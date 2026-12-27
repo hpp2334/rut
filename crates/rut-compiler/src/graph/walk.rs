@@ -5,7 +5,6 @@
 use rut_ast::lexer::diag::Diag;
 use rut_ast::lexer::span::Span;
 use rut_ast::{ItemRef, Vis};
-use rut_ir::Interner;
 use std::collections::{BTreeMap, HashSet};
 
 use super::program::ProgramGraph;
@@ -31,11 +30,7 @@ impl<'a> WalkData<'a> {
     /// node in topological order — each package over its own local
     /// tables — and link the finished program. Every refusal rides the
     /// one diagnostics list; nothing compiles unless it is empty.
-    pub(super) fn run(
-        table: &'a PackageTable,
-        root: &Spec,
-        names: &mut Interner,
-    ) -> super::GraphOutput {
+    pub(super) fn run(table: &'a PackageTable, root: &Spec) -> super::GraphOutput {
         if table.resolve(root).is_err() {
             return super::GraphOutput {
                 diags: vec![Diag::new(
@@ -77,8 +72,8 @@ impl<'a> WalkData<'a> {
                         program: None,
                     };
                 }
-                let inputs = walk.graph.inputs_of(i);
-                crate::pkg::compile(pkg, inputs, names)
+                let reached = walk.graph.reached_of(i);
+                crate::pkg::compile(pkg, reached)
             };
             let data = match result {
                 Ok(data) => data,

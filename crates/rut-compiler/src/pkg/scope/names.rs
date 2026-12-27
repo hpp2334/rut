@@ -125,7 +125,7 @@ impl<'a> PkgScope<'a> {
         &self,
         in_: ModuleId,
         name: rut_ast::Name,
-        inputs: &crate::graph::CompileInputs<'_>,
+        inputs: &crate::graph::CompileInputs,
     ) -> Option<String> {
         (!inputs.dep_exports_named(name.ident).is_empty()).then(|| {
             format!(
@@ -284,7 +284,7 @@ impl<'a> PkgScope<'a> {
     #[allow(clippy::too_many_arguments)] // the field-visibility door's whole context
     pub(crate) fn field_vis_err(
         &self,
-        inputs: &CompileInputs<'_>,
+        inputs: &CompileInputs,
         build: &Build<'_>,
         in_: ModuleId,
         types: &Types,
@@ -341,7 +341,7 @@ impl<'a> PkgScope<'a> {
     /// never module-relative: no AST half, no origin ledger.
     pub(crate) fn field_write_err(
         &self,
-        inputs: &CompileInputs<'_>,
+        inputs: &CompileInputs,
         types: &Types,
         ty: TypeId,
         name: IdentId,
@@ -366,7 +366,7 @@ impl<'a> PkgScope<'a> {
     /// fallback). `None` = visible.
     pub(crate) fn carried_field_vis_err(
         &self,
-        inputs: &CompileInputs<'_>,
+        inputs: &CompileInputs,
         build: &Build<'_>,
         types: &Types,
         ty: TypeId,

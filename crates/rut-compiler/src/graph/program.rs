@@ -189,20 +189,22 @@ impl<'a> ProgramGraph<'a> {
         self.nodes[node] = Some(Node::Compiled(Box::new(CompiledNode { pkg, data })));
     }
 
-    /// The compile inputs of one graph node: direct deps, the reference
-    /// closure over already-compiled data, and the resolved import index.
-    pub(crate) fn inputs_of(&self, node: usize) -> crate::graph::CompileInputs<'_> {
+    /// What one graph node reaches: direct deps, the reference closure
+    /// over already-compiled data, and the resolved import index — all
+    /// borrowed from the graph, re-minted by the compile at the crossing
+    /// (`Reached::in_names`).
+    pub(crate) fn reached_of(&self, node: usize) -> crate::graph::Reached<'_> {
         let collected = self.collected_at(node).expect("collected node");
         let imports = collected
             .imports
             .clone()
             .unwrap_or_else(crate::graph::ImportIndex::empty);
-        let mut all: Vec<crate::graph::BoundDep<'_>> = self
+        let mut all: Vec<super::inputs::ReachedDep<'_>> = self
             .nodes
             .iter()
             .enumerate()
             .filter_map(|(i, n)| match n {
-                Some(Node::Compiled(c)) => Some(crate::graph::BoundDep {
+                Some(Node::Compiled(c)) => Some(super::inputs::ReachedDep {
                     graph_node: i,
                     pkg: c.pkg.spec.clone(),
                     kind: if self.is_prelude(c.pkg) {
@@ -216,7 +218,7 @@ impl<'a> ProgramGraph<'a> {
             })
             .collect();
         all.sort_by_key(|d| d.graph_node);
-        let mut deps: Vec<crate::graph::BoundDep<'_>> = Vec::new();
+        let mut deps: Vec<super::inputs::ReachedDep<'_>> = Vec::new();
         for &j in &collected.deps {
             if let Some(d) = all.iter().find(|d| d.graph_node == j).cloned() {
                 if d.kind != crate::session::DepKind::Prelude {
@@ -225,8 +227,8 @@ impl<'a> ProgramGraph<'a> {
             }
         }
         let root_spec = collected.pkg.spec.clone();
-        let closure = crate::graph::CompileInputs::closure_from(&deps, &imports, &all, &root_spec);
-        crate::graph::CompileInputs {
+        let closure = super::inputs::closure_from(&deps, &imports, &all, &root_spec);
+        crate::graph::Reached {
             deps,
             closure,
             imports,

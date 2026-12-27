@@ -9,4 +9,3 @@ mod intrinsic;
 mod method;
 
 pub(crate) use builtin::builtin_member_ty;
-pub(crate) use method::member_name_text;

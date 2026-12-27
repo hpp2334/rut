@@ -11,12 +11,13 @@ use rut_ast::lexer::diag::Diag;
 use rut_ast::lexer::span::Span;
 use rut_ir::program::{ConstVal, FuncCode, IfaceDesc, IfaceMethod, Program, Ref};
 use rut_ir::types::{opt_row, TyKind, TypeId, TypeTable, BOOT_LEN};
+use rut_ir::Interner;
 
 use crate::graph::{DiagLabels, ProgramGraph};
 use crate::identity::Spec;
 use crate::keyed::{
-    label as type_label, BodyKey, ConstKey, ConstValue, DispatchRows, IfaceKey, LabelNames,
-    LocalBody, LocalIface, LocalSlot, LocalTy, PkgCompiledData, TypeKey,
+    kind_in_names, label as type_label, BodyKey, ConstKey, ConstValue, DispatchRows, IfaceKey,
+    LabelNames, LocalBody, LocalIface, LocalSlot, LocalTy, PkgCompiledData, TypeKey,
 };
 
 /// How one package's local ids map onto the program's ids.
@@ -29,15 +30,21 @@ pub(crate) struct Numbering {
     pub(crate) consts: Vec<u32>,
 }
 
-/// The Linker capsule: the compiled graph and the label rule.
+/// The Linker capsule: the compiled graph, the label rule and the one
+/// link-local name table every laid `Name` is re-minted into.
 pub(crate) struct Linker<'w> {
     graph: &'w ProgramGraph<'w>,
     labels: &'w DiagLabels,
+    names: Interner,
 }
 
 impl<'w> Linker<'w> {
     fn new(graph: &'w ProgramGraph<'w>, labels: &'w DiagLabels) -> Linker<'w> {
-        Linker { graph, labels }
+        Linker {
+            graph,
+            labels,
+            names: Interner::default(),
+        }
     }
 
     pub(crate) fn link(
@@ -55,7 +62,7 @@ impl<'w> Linker<'w> {
             .collect()
     }
 
-    fn run(&self, root: &Spec) -> Result<Program, Vec<Diag>> {
+    fn run(mut self, root: &Spec) -> Result<Program, Vec<Diag>> {
         let packages = self.packages();
         let glabels = GraphLabels { graph: self.graph };
         let boot = TypeTable::boot();
@@ -285,7 +292,11 @@ impl<'w> Linker<'w> {
             let entry = &data.types[*local];
             let mut kind = entry.kind.clone();
             kind.map_ids(&|t| map_type(nums, t), &|iface| map_iface(nums, iface));
-            let name = type_label(key, entry.label.as_ref(), &glabels);
+            let name = link_name(
+                &type_label(key, entry.label.as_ref(), &glabels),
+                &mut self.names,
+            );
+            let kind = kind_in_names(&kind, &mut self.names);
             type_table.rows.push(rut_ir::types::RutType { name, kind });
             let _ = entry.key;
         }
@@ -298,8 +309,8 @@ impl<'w> Linker<'w> {
                 .expect("iface source package");
             let entry = data.iface(key).unwrap_or(&data.ifaces[*local]);
             let desc = &entry.desc;
-            let crate::keyed::IfaceBase::Ident(base) = desc.base;
-            let name = glabels.iface_label(key);
+            let crate::keyed::IfaceBase::Ident(base) = &desc.base;
+            let name = link_name(&glabels.iface_label(key), &mut self.names);
             let args = desc
                 .args
                 .iter()
@@ -311,7 +322,7 @@ impl<'w> Linker<'w> {
                 .map(|m| {
                     debug_assert!(m.params.len() >= usize::from(m.takes_self));
                     IfaceMethod {
-                        name: m.name.clone(),
+                        name: link_name(&m.name, &mut self.names),
                         params: m
                             .params
                             .iter()
@@ -324,7 +335,7 @@ impl<'w> Linker<'w> {
                 .collect();
             ifaces.push(IfaceDesc {
                 name,
-                base,
+                base: link_name(base, &mut self.names),
                 args,
                 generics: desc.generics,
                 methods,
@@ -532,6 +543,16 @@ impl<'w> Linker<'w> {
         program.finish();
         Ok(program)
     }
+}
+
+/// Re-mint a `Name` into the link-local table: a well-known id is
+/// universal in every table (N3) and answers itself; any other id is
+/// re-interned from the spelling it carries.
+fn link_name(name: &rut_ir::Name, names: &mut Interner) -> rut_ir::Name {
+    if name.id.0 <= rut_ir::sym::RESOLVE.0 {
+        return name.clone();
+    }
+    name.in_names(names)
 }
 
 fn code_mentions_open(code: &FuncCode, nums: &Numbering) -> bool {

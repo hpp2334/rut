@@ -3,7 +3,6 @@
 //! merged by `data::snapshot`.
 
 use rut_ast::Vis;
-use rut_ir::Interner;
 
 use crate::graph::CompileInputs;
 use crate::host::HostRows;
@@ -19,8 +18,7 @@ pub(crate) struct MintRows {
 
 pub(crate) fn mint_rows(
     pkg: &Pkg,
-    _names: &mut Interner,
-    _inputs: &CompileInputs<'_>,
+    _inputs: &CompileInputs,
     scope: &PkgScope<'_>,
     _types: &mut Types,
     build: &mut Build<'_>,

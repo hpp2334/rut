@@ -68,11 +68,12 @@ pub(crate) struct FnCompiler<'a, 'b> {
     /// the check's scratch state — appended through `pkg::build`'s
     /// doors onto the program it borrows (`pkg/build.rs`)
     build: &'b mut Build<'a>,
-    /// the session's name table — a parameter of every door that
-    /// interns or looks a name up (two compiles intern at once)
+    /// the compile's table (a copy of the package's) — a parameter of
+    /// every door that interns or looks a name up (two compiles intern
+    /// at once)
     names: &'b mut Interner,
     /// the compile's inputs (dependencies' compiled data)
-    inputs: &'b CompileInputs<'a>,
+    inputs: &'b CompileInputs,
     /// the package's host rows (family synthesis)
     hosts: &'b mut HostRows,
     /// the type environment: the body's frame — the return type, the
@@ -141,7 +142,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         types: &'b mut Types,
         build: &'b mut Build<'a>,
         names: &'b mut Interner,
-        inputs: &'b CompileInputs<'a>,
+        inputs: &'b CompileInputs,
         hosts: &'b mut HostRows,
         env: TyEnv,
         at: ModuleFileSpan,

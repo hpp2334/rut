@@ -1,7 +1,7 @@
 //! THE PACKAGE, compiler-side: one [`Doc`] per module file. The
 //! parsed-once law's data home — a file is parsed ONCE, when its
-//! package is loaded (one [`Doc::parse`] per row, into the session's
-//! one name table), and every lane reads this map. rut-ast knows one
+//! package is loaded (one [`Doc::parse`] per row, into the package's
+//! own name table), and every lane reads this map. rut-ast knows one
 //! file: a [`Doc`] is one file's text, tokens and tree, and nothing in
 //! it names another file — the package is THIS type's concern.
 //!
@@ -38,7 +38,7 @@ pub(crate) struct PkgFiles {
 
 impl PkgFiles {
     /// The only constructor: ONE `Doc::parse` per row, into the
-    /// session's one name table (the one-way interner law). The rows
+    /// package's own name table (the one-way interner law). The rows
     /// arrive root first (`Pkg::load` ordered and asserted them).
     pub(crate) fn parse(files: Vec<ModuleSource>, names: &mut Interner) -> PkgFiles {
         let mut rows: Vec<ModuleFile> = Vec::with_capacity(files.len());

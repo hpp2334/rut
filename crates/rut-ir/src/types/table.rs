@@ -97,7 +97,7 @@ impl TypeTable {
 
     /// Structural interning for anonymous instantiations (`Box<T>`,
     /// `fn(..)`, tuples): identity is `(name.id, inst, kind)` — names
-    /// compare by id (`Name`'s eq IS the id compare) plus the mirror's
+    /// compare by id within one table (`Name`'s eq IS the id compare) plus the mirror's
     /// base/args and the kind. Dedup scans `rows` and a hit returns the
     /// row's own id. A miss appends: the id is final at the mint.
     pub fn intern(&mut self, ty: RutType) -> TypeId {

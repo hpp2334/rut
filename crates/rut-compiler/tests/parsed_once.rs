@@ -175,21 +175,35 @@ fn host_rows_skip_only_the_broken_file() {
     );
 }
 
-/// The session owns one name table: the walk borrows it and hands it
-/// back, so a second compile over the same loads rides the same ids.
+/// Each package mints its own table at its load and each compile copies
+/// it: two compilers over the same loads answer the same program.
 #[test]
-fn a_second_compile_rides_the_same_table() {
+fn a_second_compile_answers_the_same_program() {
+    let staged = || {
+        pkg(
+            "app",
+            ROOT,
+            &[("a.rut", "export function a_fn() {}\n"), ("b.rut", B)],
+        )
+    };
     let mut compiler = Compiler::new();
-    compiler.load(pkg(
-        "app",
-        ROOT,
-        &[("a.rut", "export function a_fn() {}\n"), ("b.rut", B)],
-    ));
-    for _ in 0..2 {
-        let out = compiler.compile(&key("app"));
+    compiler.load(staged());
+    let first = compiler.compile(&key("app"));
+    let again = compiler.compile(&key("app")); // the same session, twice
+    let mut fresh = Compiler::new(); // another session, same loads
+    fresh.load(staged());
+    let second = fresh.compile(&key("app"));
+    for out in [&first, &again, &second] {
         assert!(out.diags.is_empty(), "{:?}", out.diags);
-        assert!(out.program.is_some());
     }
+    assert_eq!(
+        first.program, again.program,
+        "a compile copies its package's table — nothing accumulates"
+    );
+    assert_eq!(
+        first.program, second.program,
+        "a package's table is minted by its own load — same loads, same ids"
+    );
 }
 
 /// The compile's program check reads the same module-file map: a `use`

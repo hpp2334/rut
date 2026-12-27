@@ -90,7 +90,7 @@ fn the_walk_visits_every_type_id_a_program_carries() {
             name: nm(&mut names, "Obj"),
             kind: TyKind::IfaceObj {
                 iface_id: 0,
-                base: names.intern("Holder"),
+                base: nm(&mut names, "Holder"),
                 args: vec![reg(&mut planted, 5)],
             },
         },
@@ -201,7 +201,7 @@ fn the_walk_visits_every_type_id_a_program_carries() {
         types: TypeTable { rows },
         ifaces: vec![IfaceDesc {
             name: nm(&mut names, "Holder"),
-            base: names.intern("Holder"),
+            base: nm(&mut names, "Holder"),
             args: vec![reg(&mut planted, 25)],
             generics: 0,
             methods: vec![IfaceMethod {

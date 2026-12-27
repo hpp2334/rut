@@ -32,6 +32,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         expected: Option<TypeId>,
         sp: ModuleFileSpan,
     ) -> TcResult<TypeId> {
+        let method_name = self.ir_name(name_sp);
         let param_id = self
             .env
             .subst()
@@ -62,7 +63,12 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                         .collect(),
                 ))
             };
-            self.record_open_target(bound, name, self.types.key_of(rt), method_type_args);
+            self.record_open_target(
+                bound,
+                method_name.clone(),
+                self.types.key_of(rt),
+                method_type_args,
+            );
             // the receiver IS params[0]: the site's args exclude it,
             // the pool span does not
             if args.len() + 1 != ptys.len() {
@@ -144,7 +150,12 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                         .collect(),
                 ))
             };
-            self.record_open_target(bound, name, self.types.key_of(rt), Vec::new());
+            self.record_open_target(
+                bound,
+                method_name.clone(),
+                self.types.key_of(rt),
+                Vec::new(),
+            );
             let first_member = members.iter().find_map(|m| match m {
                 crate::pkg::resolve::BoundMember::Concrete(c) => Some(*c),
                 _ => None,
@@ -204,7 +215,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         // the call defers there, answered by the site's expected type or
         // the placeholder type itself (unknown)
         let ret_ty = expected.unwrap_or(rt);
-        self.record_open_target(None, name, self.types.key_of(rt), Vec::new());
+        self.record_open_target(None, method_name, self.types.key_of(rt), Vec::new());
         let mut arg_tys: Vec<TypeId> = Vec::new();
         for a in &args {
             let t = self.compile_expr(*a, None)?;
@@ -216,7 +227,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
     pub(crate) fn record_open_target(
         &mut self,
         bound: Option<BoundTarget>,
-        method: IdentId,
+        method: rut_ir::Name,
         receiver: TypeKey,
         method_type_args: Vec<TypeKey>,
     ) {

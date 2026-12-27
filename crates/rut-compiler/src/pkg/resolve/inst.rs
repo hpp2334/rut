@@ -25,13 +25,13 @@ impl Types {
         scope: &PkgScope,
         names: &mut Interner,
         ask: &mut dyn TypeAsker,
-        name: IdentId,
+        name: &rut_ir::Name,
         args: Vec<TypeId>,
     ) -> u32 {
-        if scope.find_foreign_trait(name).is_some() {
+        if scope.find_foreign_trait(name.id).is_some() {
             return self.mint_foreign_iface_inst(build, scope, names, ask, name, args);
         }
-        let Some(info) = build.find_iface(scope, name).cloned() else {
+        let Some(info) = build.find_iface(scope, name.id).cloned() else {
             return u32::MAX;
         };
         let DeclSpec::Interface { generics, .. } = &info.kind else {
@@ -90,12 +90,12 @@ impl Types {
         scope: &PkgScope,
         names: &mut Interner,
         ask: &mut dyn TypeAsker,
-        name: IdentId,
+        name: &rut_ir::Name,
         base_key: u32,
         args: Vec<TypeId>,
     ) -> u32 {
         let base_label = build
-            .find_iface(scope, name)
+            .find_iface(scope, name.id)
             .map(|i| i.name.text.to_string())
             .unwrap_or_default();
         let tname = if args.is_empty() {
@@ -111,16 +111,16 @@ impl Types {
             )
         };
         let id = self.ifaces().len() as u32;
-        let row_name = rut_ir::Name::new(name, tname.clone());
+        let row_name = rut_ir::Name::new(name.id, tname.clone());
         self.push_iface(IfaceDesc {
             name: row_name.clone(),
-            base: name,
+            base: name.clone(),
             args: args.clone(),
             generics: 0,
             methods: vec![],
         });
         self.record_iface_inst(base_key, args.clone(), id);
-        let Some(info) = build.find_iface(scope, name).cloned() else {
+        let Some(info) = build.find_iface(scope, name.id).cloned() else {
             return id;
         };
         if self.iface_key(id).is_none() {
@@ -152,7 +152,7 @@ impl Types {
         };
         let mut desc = IfaceDesc {
             name: row_name,
-            base: name,
+            base: name.clone(),
             args: args.clone(),
             generics: 0,
             methods: vec![],
@@ -258,8 +258,9 @@ impl Types {
     /// The foreign-template instantiation with the template IN HAND —
     /// the namespace-member lane (`ns::Box<i32>`; the tree carries the
     /// row, no unit-global name record exists). The ledger keys by the
-    /// leaf's own id — one session interned the spellings, so it IS
-    /// the declaring row's name id, exactly the flat lane's key.
+    /// leaf's spelling — the leaf's spelling crosses, the compile's
+    /// table re-mints it — so it IS the declaring row's name id, exactly
+    /// the flat lane's key.
     #[allow(clippy::too_many_arguments)] // the arity IS the flat lane's shape plus the template in hand
     pub(crate) fn instantiate_foreign_template(
         &mut self,
@@ -594,11 +595,11 @@ impl Types {
         if let Some(existing) = self.find_iface_inst(base, &new_args) {
             return Some(TypeComposing::iface_obj(existing).intern(self, names));
         }
-        // the base trait's own ident — the label and the signature
+        // the base trait's own name — the label and the signature
         // substitution read it off the descriptor
-        let base_ident = desc.base;
+        let base_ident = &desc.base;
         let id = self.ifaces().len() as u32;
-        let base_label = self.iface_base_label(build, base_ident).unwrap_or_default();
+        let base_label = base_ident.text.to_string();
         let tname = format!(
             "{}<{}>",
             base_label,
@@ -608,10 +609,10 @@ impl Types {
                 .collect::<Vec<_>>()
                 .join(", ")
         );
-        let row_name = rut_ir::Name::new(base_ident, tname);
+        let row_name = rut_ir::Name::new(base_ident.id, tname);
         self.push_iface(IfaceDesc {
             name: row_name,
-            base: base_ident,
+            base: base_ident.clone(),
             args: new_args.clone(),
             generics: 0,
             methods: vec![],
@@ -650,13 +651,13 @@ impl Types {
         names: &mut Interner,
         ask: &mut dyn TypeAsker,
         t: TypeId,
-        base: IdentId,
+        base: &rut_ir::Name,
         minted: u32,
         env: &std::collections::HashMap<TypeId, TypeId>,
     ) -> TypeId {
         let s = self.subst_template_ty(build, scope, names, ask, t, env);
         if let TyKind::IfaceObj { iface_id, .. } = self.table().kind(s).clone() {
-            if self.iface_base(iface_id) == base {
+            if self.iface_base(iface_id).id == base.id {
                 return TypeComposing::iface_obj(minted).intern(self, names);
             }
         }

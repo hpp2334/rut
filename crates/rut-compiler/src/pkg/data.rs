@@ -15,7 +15,7 @@ use crate::pkg::state::Types;
 use crate::session::Pkg;
 
 pub(crate) struct SnapshotInputs<'p, 'g> {
-    pub(crate) inputs: &'g CompileInputs<'p>,
+    pub(crate) inputs: &'g CompileInputs,
     pub(crate) types: &'g Types,
     pub(crate) build: &'g Build<'p>,
     pub(crate) minted: &'g crate::pkg::exports::MintRows,
@@ -114,7 +114,7 @@ pub(crate) fn snapshot(pkg: &Pkg, args: SnapshotInputs<'_, '_>) -> PkgCompiledDa
             IfaceEntry {
                 key,
                 desc: IfaceDescKeys {
-                    base: IfaceBase::Ident(desc.base),
+                    base: IfaceBase::Ident(desc.base.clone()),
                     args: desc.args.iter().map(|t| args.types.key_of(*t)).collect(),
                     generics: desc.generics,
                     methods,
@@ -151,7 +151,7 @@ pub(crate) fn snapshot(pkg: &Pkg, args: SnapshotInputs<'_, '_>) -> PkgCompiledDa
 
 fn find_iface_method_takes_self(
     build: &Build<'_>,
-    inputs: &CompileInputs<'_>,
+    inputs: &CompileInputs,
     key: &IfaceKey,
     name: rut_ir::IdentId,
 ) -> Option<bool> {

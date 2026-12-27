@@ -479,7 +479,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                         // the descriptor's own record names its base and
                         // its arguments — no reverse read
                         let desc = self.types.iface(iface_id);
-                        match (desc.base == tname).then(|| desc.args.clone()) {
+                        match (desc.base.id == tname).then(|| desc.args.clone()) {
                             Some(args) => args,
                             None => {
                                 self.build.err(

@@ -1,8 +1,8 @@
 //! The compiled data: one package's tables, keyed rows and local ids.
 
 use rut_ast::Vis;
-use rut_ir::types::{FieldVis, TyKind};
-use rut_ir::Name;
+use rut_ir::types::{FieldInfo, FieldVis, TyKind};
+use rut_ir::{Interner, Name};
 
 use crate::identity::Spec;
 use crate::module_tree::ModuleId;
@@ -148,7 +148,7 @@ pub(crate) struct IfaceEntry {
 
 #[derive(Clone, Debug)]
 pub(crate) enum IfaceBase {
-    Ident(rut_ir::IdentId),
+    Ident(Name),
 }
 
 #[derive(Clone, Debug)]
@@ -331,5 +331,276 @@ impl PkgCompiledData {
             node: decl.clone(),
             type_args: Vec::new(),
         }
+    }
+
+    /// Re-mint every `Name` this package's compiled data carries into
+    /// `names` — the crossing walker: one deep copy.
+    pub(crate) fn in_names(&self, names: &mut Interner) -> PkgCompiledData {
+        PkgCompiledData {
+            spec: self.spec.clone(),
+            modules: self.modules.clone(),
+            surfaces: self
+                .surfaces
+                .iter()
+                .map(|s| ModuleSurface {
+                    module: s.module,
+                    exports: s
+                        .exports
+                        .iter()
+                        .map(|e| ExportRow {
+                            name: e.name.in_names(names),
+                            vis: e.vis,
+                            target: e.target.clone(),
+                            gated: e.gated.clone(),
+                        })
+                        .collect(),
+                })
+                .collect(),
+            decls: self
+                .decls
+                .iter()
+                .map(|d| DeclEntry {
+                    key: d.key.clone(),
+                    name: d.name.in_names(names),
+                    vis: d.vis,
+                    gated: d.gated.clone(),
+                    kind: decl_spec_in_names(&d.kind, names),
+                })
+                .collect(),
+            types: self
+                .types
+                .iter()
+                .map(|t| TypeEntry {
+                    key: t.key.in_names(names),
+                    kind: kind_in_names(&t.kind, names),
+                    label: t.label.as_ref().map(|n| n.in_names(names)),
+                })
+                .collect(),
+            ifaces: self
+                .ifaces
+                .iter()
+                .map(|i| IfaceEntry {
+                    key: i.key.in_names(names),
+                    desc: IfaceDescKeys {
+                        base: iface_base_in_names(&i.desc.base, names),
+                        args: i.desc.args.iter().map(|t| t.in_names(names)).collect(),
+                        generics: i.desc.generics,
+                        methods: i
+                            .desc
+                            .methods
+                            .iter()
+                            .map(|m| IfaceMethodKeys {
+                                name: m.name.in_names(names),
+                                takes_self: m.takes_self,
+                                is_async: m.is_async,
+                                params: m.params.iter().map(|t| t.in_names(names)).collect(),
+                                ret: m.ret.in_names(names),
+                            })
+                            .collect(),
+                    },
+                })
+                .collect(),
+            bodies: self
+                .bodies
+                .iter()
+                .map(|b| BodyEntry {
+                    key: b.key.in_names(names),
+                    code: b.code.clone(),
+                })
+                .collect(),
+            consts: self
+                .consts
+                .iter()
+                .map(|c| PoolConst {
+                    key: match &c.key {
+                        ConstKey::Module(n) => ConstKey::Module(n.clone()),
+                        ConstKey::Value(v) => ConstKey::Value(v.in_names(names)),
+                    },
+                    value: c.value.in_names(names),
+                })
+                .collect(),
+            specializations: self
+                .specializations
+                .iter()
+                .map(|s| Specialization {
+                    generic: s.generic.clone(),
+                    type_args: s.type_args.iter().map(|t| t.in_names(names)).collect(),
+                    body: s.body,
+                })
+                .collect(),
+            templates: self
+                .templates
+                .iter()
+                .map(|t| Template {
+                    decl: t.decl.clone(),
+                    name: t.name.in_names(names),
+                    params: t.params.iter().map(|p| p.in_names(names)).collect(),
+                    ir: t.ir.in_names(names),
+                })
+                .collect(),
+            offers: self
+                .offers
+                .iter()
+                .map(|(n, b)| (n.in_names(names), *b))
+                .collect(),
+            dispatch: self.dispatch.clone(),
+            host_rows: self
+                .host_rows
+                .iter()
+                .map(|h| HostRowRecord {
+                    key: h.key.in_names(names),
+                    decl: h.decl.clone(),
+                    params: h.params.iter().map(|t| t.in_names(names)).collect(),
+                    ret: h.ret.in_names(names),
+                    type_params: h.type_params,
+                })
+                .collect(),
+        }
+    }
+}
+
+fn iface_base_in_names(base: &IfaceBase, names: &mut Interner) -> IfaceBase {
+    match base {
+        IfaceBase::Ident(n) => IfaceBase::Ident(n.in_names(names)),
+    }
+}
+
+fn decl_spec_in_names(kind: &DeclSpec, names: &mut Interner) -> DeclSpec {
+    match kind {
+        DeclSpec::Struct {
+            generics,
+            linkage,
+            fields,
+            impls,
+            crossable_impls,
+            requires,
+            methods,
+        } => DeclSpec::Struct {
+            generics: generics.iter().map(|n| n.in_names(names)).collect(),
+            linkage: *linkage,
+            fields: fields
+                .iter()
+                .map(|f| FieldRow {
+                    key: f.key.clone(),
+                    name: f.name.in_names(names),
+                    vis: f.vis,
+                    is_const: f.is_const,
+                    ty: f.ty.in_names(names),
+                    init: f.init.clone(),
+                })
+                .collect(),
+            impls: impls.iter().map(|i| i.in_names(names)).collect(),
+            crossable_impls: crossable_impls.iter().map(|i| i.in_names(names)).collect(),
+            requires: requires.iter().map(|r| r.in_names(names)).collect(),
+            methods: methods.clone(),
+        },
+        DeclSpec::Enum { generics, members } => DeclSpec::Enum {
+            generics: generics.iter().map(|n| n.in_names(names)).collect(),
+            members: members
+                .iter()
+                .map(|(n, v)| (n.in_names(names), *v))
+                .collect(),
+        },
+        DeclSpec::Interface {
+            generics,
+            base,
+            args,
+            methods,
+        } => DeclSpec::Interface {
+            generics: generics.iter().map(|n| n.in_names(names)).collect(),
+            base: iface_base_in_names(base, names),
+            args: args.iter().map(|t| t.in_names(names)).collect(),
+            methods: methods.clone(),
+        },
+        DeclSpec::Method {
+            owner,
+            takes_self,
+            vis,
+            marker,
+            generics,
+            params,
+            ret,
+            is_async,
+            requires,
+            native,
+        } => DeclSpec::Method {
+            owner: owner.clone(),
+            takes_self: *takes_self,
+            vis: *vis,
+            marker: marker.as_ref().map(|n| n.in_names(names)),
+            generics: generics.iter().map(|n| n.in_names(names)).collect(),
+            params: params.iter().map(|t| t.in_names(names)).collect(),
+            ret: ret.in_names(names),
+            is_async: *is_async,
+            requires: requires.iter().map(|r| r.in_names(names)).collect(),
+            native: *native,
+        },
+        DeclSpec::Function {
+            generics,
+            params,
+            ret,
+            is_async,
+            linkage,
+            requires,
+            offer,
+        } => DeclSpec::Function {
+            generics: generics.iter().map(|n| n.in_names(names)).collect(),
+            params: params.iter().map(|t| t.in_names(names)).collect(),
+            ret: ret.in_names(names),
+            is_async: *is_async,
+            linkage: *linkage,
+            requires: requires.iter().map(|r| r.in_names(names)).collect(),
+            offer: *offer,
+        },
+        DeclSpec::Const { ty, value } => DeclSpec::Const {
+            ty: ty.in_names(names),
+            value: value.in_names(names),
+        },
+        DeclSpec::Alias { target } => DeclSpec::Alias {
+            target: match target {
+                AliasTarget::Type(t) => AliasTarget::Type(t.in_names(names)),
+                AliasTarget::Union(ts) => {
+                    AliasTarget::Union(ts.iter().map(|t| t.in_names(names)).collect())
+                }
+            },
+        },
+    }
+}
+
+/// Re-mint every `Name` a type kind carries into `names`: struct
+/// fields, enum members, a generic parameter and an interface object's
+/// base name.
+pub(crate) fn kind_in_names(kind: &TyKind, names: &mut Interner) -> TyKind {
+    match kind {
+        TyKind::Struct { fields } => TyKind::Struct {
+            fields: fields
+                .iter()
+                .map(|f| FieldInfo {
+                    name: f.name.in_names(names),
+                    ty: f.ty,
+                    vis: f.vis,
+                    is_const: f.is_const,
+                })
+                .collect(),
+        },
+        TyKind::Enum { members } => TyKind::Enum {
+            members: members
+                .iter()
+                .map(|(n, v)| (n.in_names(names), *v))
+                .collect(),
+        },
+        TyKind::Param { name } => TyKind::Param {
+            name: name.in_names(names),
+        },
+        TyKind::IfaceObj {
+            iface_id,
+            base,
+            args,
+        } => TyKind::IfaceObj {
+            iface_id: *iface_id,
+            base: base.in_names(names),
+            args: args.clone(),
+        },
+        other => other.clone(),
     }
 }

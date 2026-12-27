@@ -10,7 +10,6 @@ use crate::identity::Spec;
 /// row labels and the stored labels of local/derived rows.
 pub(crate) trait LabelNames {
     fn decl_name(&self, key: &super::key::NodeKey) -> Name;
-    fn param_name(&self, owner: &super::key::NodeKey, param: rut_ir::IdentId) -> Name;
     fn boot_label(&self, id: rut_ir::types::TypeId) -> Name;
     fn iface_label(&self, key: &IfaceKey) -> Name;
     fn stored_label(&self, key: &TypeKey) -> Option<Name>;
@@ -38,10 +37,7 @@ pub(crate) fn label(key: &TypeKey, stored: Option<&Name>, names: &dyn LabelNames
                 Name::new(base.id, format!("{}<{}>", base.text, args.join(", ")))
             }
         }
-        TypeKey::GenericParam(g) => {
-            let p = names.param_name(&g.owner, g.param);
-            Name::new(p.id, format!("#{}", p.text))
-        }
+        TypeKey::GenericParam(g) => Name::new(g.param.id, format!("#{}", g.param.text)),
         TypeKey::Array(elem) => Name::new(
             sym::ARRAY,
             format!(

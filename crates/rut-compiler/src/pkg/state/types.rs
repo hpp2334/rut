@@ -73,7 +73,10 @@ impl Types {
                 idx: decl.at.value.idx,
             },
         };
-        let key = GenericParamKey { owner, param: p.id };
+        let key = GenericParamKey {
+            owner,
+            param: p.clone(),
+        };
         if let Some(&row) = self.param_rows.get(&key) {
             return row;
         }
@@ -237,34 +240,14 @@ impl Types {
         env.get(&t).copied()
     }
 
-    /// The interface descriptor's base trait id.
-    pub(crate) fn iface_base(&self, iface_id: u32) -> IdentId {
-        self.iface(iface_id).base
+    /// The interface descriptor's base trait name.
+    pub(crate) fn iface_base(&self, iface_id: u32) -> &rut_ir::Name {
+        &self.iface(iface_id).base
     }
 
     /// The interface's base display spelling (diagnostics).
-    pub(crate) fn iface_display(&self, build: &Build, iface_id: u32) -> String {
-        let base = self.iface_base(iface_id);
-        self.iface_base_label(build, base).unwrap_or_else(|| {
-            self.ifaces
-                .get(iface_id as usize)
-                .map(|f| f.name.text.to_string())
-                .unwrap_or_default()
-        })
-    }
-
-    /// The base spelling of a trait row, from its declared or carried
-    /// label (never a reverse interner read).
-    pub(crate) fn iface_base_label(&self, build: &Build, base: IdentId) -> Option<String> {
-        if let Some(entry) = build.decls().iter().find(|d| {
-            d.name.id == base && matches!(d.kind, crate::keyed::DeclSpec::Interface { .. })
-        }) {
-            return Some(entry.name.text.to_string());
-        }
-        self.ifaces
-            .iter()
-            .find(|f| f.base == base && f.args.is_empty())
-            .map(|f| f.name.text.to_string())
+    pub(crate) fn iface_display(&self, iface_id: u32) -> String {
+        self.iface(iface_id).base.text.to_string()
     }
 
     /// Is this type the poison row (`TyKind::Err`)? A failing type
@@ -460,14 +443,14 @@ impl Types {
                 .iter()
                 .enumerate()
                 .find_map(|(i, f)| match self.iface_key(i as u32) {
-                    Some(IfaceKey::Decl { decl: d, .. }) if d == decl => Some(f.base),
+                    Some(IfaceKey::Decl { decl: d, .. }) if d == decl => Some(f.base.clone()),
                     _ => None,
                 })?;
         let mut arg_ids = Vec::with_capacity(type_args.len());
         for k in type_args {
             arg_ids.push(self.lookup_key(k)?);
         }
-        Some(self.mk_iface_inst(build, scope, names, ask, base_ident, arg_ids))
+        Some(self.mk_iface_inst(build, scope, names, ask, &base_ident, arg_ids))
     }
 
     pub(crate) fn decl_iface_id(&self, entry: &crate::keyed::DeclEntry) -> u32 {
@@ -991,7 +974,7 @@ impl Types {
                             .collect();
                         // the trait's signatures re-resolve from ITS
                         // module's AST — the filed decl's own file
-                        let id = self.mk_iface_inst(build, scope, names, ask, name, args);
+                        let id = self.mk_iface_inst(build, scope, names, ask, &tentry.name, args);
                         return TypeComposing::iface_obj(id).intern(self, names);
                     }
                     // an imported module's exported interface:
@@ -1042,8 +1025,14 @@ impl Types {
                                     )
                                 })
                                 .collect();
-                            let id =
-                                self.mint_foreign_iface_inst(build, scope, names, ask, name, args);
+                            let id = self.mint_foreign_iface_inst(
+                                build,
+                                scope,
+                                names,
+                                ask,
+                                &scope.ir_name(m, seg.name),
+                                args,
+                            );
                             return TypeComposing::iface_obj(id).intern(self, names);
                         }
                     }
@@ -1487,7 +1476,7 @@ impl Types {
                 .iter()
                 .map(|g| self.resolve_sig_ty_deep(build, scope, names, ask, from, *g, env, None))
                 .collect();
-            let id = self.mk_iface_inst(build, scope, names, ask, name, args);
+            let id = self.mk_iface_inst(build, scope, names, ask, &tentry.name, args);
             return TypeComposing::iface_obj(id).intern(self, names);
         }
         if a_entry.is_some() {
@@ -1640,7 +1629,8 @@ impl Types {
     }
 
     // ---- type construction ----
-    // synthesized type names intern into the session's interner —
+    // synthesized type names intern into the compile's table (a copy of
+    // the package's) —
     // structural dedup keys on (name id, kind), and equal shapes always
     // intern equal name text, so the id compare in `TypeTable::intern`
     // stays sound. A shape is DESCRIBED (`TypeComposing`), then interned.

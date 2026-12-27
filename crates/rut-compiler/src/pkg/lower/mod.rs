@@ -48,7 +48,7 @@ pub(crate) struct Lowerer<'a, 'b> {
     types: &'b mut Types,
     build: &'b mut Build<'a>,
     names: &'b mut Interner,
-    inputs: &'b CompileInputs<'a>,
+    inputs: &'b CompileInputs,
     hosts: &'b mut HostRows,
     positions: HashMap<(u32, u32), (u32, u32)>,
     code: Code,
@@ -66,7 +66,7 @@ impl<'a, 'b> Lowerer<'a, 'b> {
         names: &'b mut Interner,
         types: &'b mut Types,
         build: &'b mut Build<'a>,
-        inputs: &'b CompileInputs<'a>,
+        inputs: &'b CompileInputs,
         hosts: &'b mut HostRows,
         positions: HashMap<(u32, u32), (u32, u32)>,
         frames: &'b mut Frames,
@@ -373,7 +373,7 @@ impl<'a, 'b> Lowerer<'a, 'b> {
                 name,
                 index,
                 field_ty,
-            } => self.lower_field(ir, node, *recv, *index, field_ty, recv_ty, *name),
+            } => self.lower_field(ir, node, *recv, *index, field_ty, recv_ty, name),
             Kind::Index {
                 recv,
                 idx,
@@ -670,14 +670,14 @@ impl<'a, 'b> Lowerer<'a, 'b> {
 /// The transient type-ask context: borrows the package's inputs, scope
 /// and host rows beside the caller's mutable type/build/name tables.
 pub(crate) struct AskCtx<'a, 'g> {
-    pub(crate) inputs: &'g CompileInputs<'a>,
+    pub(crate) inputs: &'g CompileInputs,
     pub(crate) scope: &'g PkgScope<'a>,
     pub(crate) hosts: &'g mut crate::host::HostRows,
 }
 
 impl<'a, 'g> AskCtx<'a, 'g> {
     pub(crate) fn new(
-        inputs: &'g CompileInputs<'a>,
+        inputs: &'g CompileInputs,
         scope: &'g PkgScope<'a>,
         hosts: &'g mut crate::host::HostRows,
     ) -> AskCtx<'a, 'g> {

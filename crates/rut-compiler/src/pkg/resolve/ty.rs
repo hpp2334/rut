@@ -27,13 +27,13 @@ impl Types {
         scope: &PkgScope,
         names: &mut Interner,
         ask: &mut dyn TypeAsker,
-        name: IdentId,
+        name: &rut_ir::Name,
         args: Vec<TypeId>,
     ) -> u32 {
         // the base descriptor is the DECLARATION's own row — the owner's
         // descriptor id, final at its mint (L7: the key names it)
         let base_id = scope
-            .find_foreign_trait(name)
+            .find_foreign_trait(name.id)
             .map(|e| e.id)
             .unwrap_or(u32::MAX);
         if let Some(id) = self.find_iface_inst(base_id, &args) {
@@ -56,13 +56,13 @@ impl Types {
         names: &mut Interner,
         ask: &mut dyn TypeAsker,
         base_id: u32,
-        base_ident: IdentId,
+        base_ident: &rut_ir::Name,
         args: Vec<TypeId>,
     ) -> u32 {
         if let Some(id) = self.find_iface_inst(base_id, &args) {
             return id;
         }
-        let base_label = self.iface_base_label(build, base_ident).unwrap_or_default();
+        let base_label = base_ident.text.to_string();
         let tname = if args.is_empty() {
             base_label.clone()
         } else {
@@ -75,20 +75,21 @@ impl Types {
                     .join(", ")
             )
         };
-        let row_name = rut_ir::Name::new(base_ident, tname);
+        let row_name = rut_ir::Name::new(base_ident.id, tname);
         let id = self.push_iface(IfaceDesc {
             name: row_name,
-            base: base_ident,
+            base: base_ident.clone(),
             args: args.clone(),
             generics: 0,
             methods: vec![],
         });
         self.record_iface_inst(base_id, args.clone(), id);
         if self.iface_key(id).is_none() {
-            let base_key = self
-                .iface_key(base_id)
-                .cloned()
-                .or_else(|| scope.find_foreign_trait(base_ident).map(|f| f.key.clone()));
+            let base_key = self.iface_key(base_id).cloned().or_else(|| {
+                scope
+                    .find_foreign_trait(base_ident.id)
+                    .map(|f| f.key.clone())
+            });
             if let Some(IfaceKey::Decl { decl, .. }) = base_key {
                 let type_args: Vec<TypeKey> = args.iter().map(|&a| self.key_of(a)).collect();
                 self.record_iface_key(id, IfaceKey::Decl { decl, type_args });

@@ -255,7 +255,7 @@ fn linker_skips_open_rows_and_lays_closed_ones() {
 
 #[test]
 fn contract_names_are_present() {
-    const NAMES: [&str; 60] = [
+    const NAMES: [&str; 61] = [
         "NodeId",
         "NodeKey",
         "GenericParamKey",
@@ -280,6 +280,7 @@ fn contract_names_are_present() {
         "CompileLabels",
         "GraphLabels",
         "TypedIr",
+        "Reached",
         "Recorder",
         "CapabilityKey",
         "LocalTy",
@@ -464,6 +465,21 @@ fn key_matches_are_exhaustive() {
         &TYPE_KEY_VARIANTS,
         "TypeKey::mentions_generic_param",
     );
+    let re_mint = fn_body(
+        &key,
+        "pub(crate) fn in_names(&self, names: &mut Interner) -> TypeKey",
+    );
+    assert_variants(re_mint, "TypeKey", &TYPE_KEY_VARIANTS, "TypeKey::in_names");
+    let body_re_mint = fn_body(
+        &key,
+        "pub(crate) fn in_names(&self, names: &mut Interner) -> BodyKey",
+    );
+    assert_variants(
+        body_re_mint,
+        "BodyKey",
+        &BODY_KEY_VARIANTS,
+        "BodyKey::in_names",
+    );
     let mentions_all = fn_body(&key, "impl IfaceKey {");
     let iface_mention = {
         let at = mentions_all
@@ -558,7 +574,7 @@ fn local_id_indexes_and_boot_key_of() {
         );
     }
     // Numbering vectors are sized to the package's OWN local tables.
-    let run = fn_body(&link, "fn run(&self, root: &Spec)");
+    let run = fn_body(&link, "fn run(mut self, root: &Spec)");
     for needle in [
         "types: vec![None; data.types.len()]",
         "bodies: vec![u32::MAX; data.bodies.len()]",

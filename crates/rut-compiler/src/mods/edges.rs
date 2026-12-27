@@ -313,11 +313,13 @@ pub(crate) fn own_edges_of(ast: &Ast) -> Vec<SpecEdge> {
 pub(crate) fn stage_children(
     root_text: &str,
     root_canon: &str,
-    names: &mut Interner,
     read: &mut dyn FnMut(&str, &str) -> Result<SpecLookup, String>,
     miss: &mut dyn FnMut(MidMiss),
 ) -> Result<BTreeMap<String, ModuleSource>, String> {
-    let p = parse_doc(root_text, names);
+    // the discovery walk parses throwaway trees; its scratch table is
+    // local and dies with the walk (N8)
+    let mut names = Interner::new();
+    let p = parse_doc(root_text, &mut names);
     if !p.ast().is_clean() {
         return Ok(BTreeMap::new()); // the compile reports the syntax, loudly
     }
@@ -343,9 +345,9 @@ pub(crate) fn stage_children(
                 // the child parses to its OWN module root — its edges
                 // are the next seeds; a broken parse stages
                 // childless (the compile reports the syntax, loudly).
-                // The parse interns into the caller's table (the
-                // session's — the ids stay comparable).
-                let cp = parse_doc(&text, names);
+                // The parse interns into the scratch table (N8);
+                // nothing is ever compared.
+                let cp = parse_doc(&text, &mut names);
                 let next = if cp.ast().is_clean() {
                     own_edges_of(cp.ast())
                 } else {

@@ -25,7 +25,7 @@ pub(crate) fn build_vtables(ctx: &mut PlaceCtx<'_, '_>) -> TcResult<()> {
             }
             ctx.build
                 .record_impl(LocalTy(concrete.as_bits()), LocalIface(iface_id));
-            let member = ctx.member(concrete, tm.name.id, &[]);
+            let member = ctx.member(concrete, &tm.name, &[]);
             let Some(mk) = member else {
                 continue;
             };

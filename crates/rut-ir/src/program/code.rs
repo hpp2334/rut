@@ -1,5 +1,5 @@
 use crate::ops::{Label, Op, Reg};
-use crate::sym::{IdentId, Name};
+use crate::sym::Name;
 use crate::types::TypeId;
 
 // ---- the loaded program ----
@@ -20,8 +20,9 @@ pub struct IfaceMethod {
 #[derive(Clone, Debug, PartialEq)]
 pub struct IfaceDesc {
     pub name: Name,
-    /// the base trait's IdentId (session-global)
-    pub base: IdentId,
+    /// the interface declaration's own name — the base every
+    /// instantiation of it keys by
+    pub base: Name,
     /// the applied type arguments (placeholder rows for a generic trait's
     /// declaration descriptor; empty for a non-generic declaration)
     pub args: Vec<TypeId>,

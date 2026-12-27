@@ -23,7 +23,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
     pub(crate) fn compile(
         scope: &PkgScope<'a>,
         names: &mut Interner,
-        inputs: &CompileInputs<'a>,
+        inputs: &CompileInputs,
         hosts: &mut HostRows,
         types: &mut Types,
         build: &mut Build<'a>,
@@ -225,7 +225,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
 pub(crate) fn field_init_ir<'a>(
     scope: &PkgScope<'a>,
     names: &mut Interner,
-    inputs: &CompileInputs<'a>,
+    inputs: &CompileInputs,
     hosts: &mut HostRows,
     types: &mut Types,
     build: &mut Build<'a>,

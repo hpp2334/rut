@@ -31,7 +31,7 @@ run:         boot the VM and drive the offer function
 | check | resolve + typecheck every package; an import leaf, member, or type that does not bind is a compile diagnostic | [The compiler pipeline](compiler.md) |
 | package | one package compile owns its names, local type table, typed IR and emit handle; it reads dependency compiled data only and answers `PkgCompiledData` | [The compiler pipeline](compiler.md) |
 | templates | exported generics, public generic methods, field initializers and reachable generics are checked once as templates; a specialization is lowered on demand with the owner's data | [The compiler pipeline](compiler.md) |
-| link | `Linker::link` assigns final ids, maps local ids and slots, deduplicates body keys, maps dispatch rows and calls `Program::finish` | [The compiler pipeline](compiler.md) |
+| link | `Linker::link` assigns final ids, mints the program's name ids, maps local ids and slots, deduplicates body keys, maps dispatch rows and calls `Program::finish` | [The compiler pipeline](compiler.md) |
 | run | mount, install host rows, boot, drive | [Loading and the embed loop](loading.md) |
 
 The stages are the model's wiring, not the API's surface: a consumer

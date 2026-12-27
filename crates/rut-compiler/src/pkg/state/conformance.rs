@@ -223,7 +223,7 @@ impl Types {
         iface_id: u32,
         tname: String,
     ) -> String {
-        let iname = self.iface_display(build, iface_id);
+        let iname = self.iface_display(iface_id);
         if matches!(self.types.kind(concrete), TyKind::IfaceObj { .. }) {
             return format!(
                 "an interface-typed value does not implement `{iname}` — pass a concrete value"

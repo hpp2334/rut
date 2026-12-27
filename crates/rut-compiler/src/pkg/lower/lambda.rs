@@ -134,7 +134,7 @@ pub(crate) fn lower_child_body<'a>(
     names: &mut Interner,
     types: &mut Types,
     build: &mut Build<'a>,
-    inputs: &crate::graph::CompileInputs<'a>,
+    inputs: &crate::graph::CompileInputs,
     hosts: &mut crate::host::HostRows,
     frames: &mut Frames,
     body_key: crate::keyed::BodyKey,

@@ -58,7 +58,6 @@ use std::collections::BTreeMap;
 
 use rut_ast::lexer::diag::Diag;
 use rut_ir::sym;
-use rut_ir::Interner;
 
 use crate::identity::Spec;
 use crate::GraphOutput;
@@ -70,15 +69,13 @@ use crate::GraphOutput;
 ///
 /// The parsed-once law: a file is parsed once, when its package is
 /// loaded. Each [`StagedPkg`] is consumed at [`Compiler::load`] into a
-/// `Pkg` that owns the package's module-file map, and every lane reads
-/// that map. The session owns ONE name table — every load interns into
-/// it, and [`Compiler::compile`] lends it to each graph stage as `&mut`.
+/// `Pkg` that owns the package's module-file map and its own name
+/// table (`Pkg.names`, minted at its load); every lane reads that map.
+/// [`Compiler::compile`] copies each package's own table for its
+/// compile, so nothing is shared between packages (N1, N2).
 #[derive(Default)]
 pub struct Compiler {
     table: PackageTable,
-    /// the session's ONE interner: the loads' parses interned here,
-    /// the stages ride it, and ids compare across every unit
-    names: Interner,
 }
 
 /// the session's packages — every read door's only input
@@ -130,10 +127,10 @@ impl PackageTable {
     /// texts move into the package's module-file map, never to be copied
     /// or re-read. The staged provenance is read before the texts move,
     /// and the row is written in one piece.
-    pub(crate) fn load(&mut self, pkg: StagedPkg, names: &mut Interner) {
+    pub(crate) fn load(&mut self, pkg: StagedPkg) {
         let spec = pkg.spec.clone();
         let declared_by = pkg.declared_by.clone();
-        let pkg = Pkg::load(pkg, names);
+        let pkg = Pkg::load(pkg);
         if self
             .rows
             .insert(spec.clone(), LoadedPkg { pkg, declared_by })
@@ -292,8 +289,7 @@ impl Compiler {
     /// texts move into the package's module-file map, never to be copied
     /// or re-read.
     pub fn load(&mut self, pkg: StagedPkg) {
-        let Self { table, names } = self;
-        table.load(pkg, names);
+        self.table.load(pkg);
     }
 
     /// The one terminal: compile `root` and its transitive uses. It
@@ -302,12 +298,11 @@ impl Compiler {
     /// gates (parse panels, file cycles, doubled spellings) beside
     /// per-node resolution — then compiles nodes in topological order
     /// and links. Every diagnostic lands in [`GraphOutput::diags`];
-    /// `program` is present only when the list is empty. The walk
-    /// borrows the session's name table: it is lent to each stage as
-    /// `&mut`, so a later compile (or load) sees every id.
+    /// `program` is present only when the list is empty. Each package
+    /// compile copies its own package's name table (N2) — nothing
+    /// accumulates across compiles.
     pub fn compile(&mut self, root: &Spec) -> GraphOutput {
-        let Self { table, names } = self;
-        crate::graph::compile_pkgs(table, root, names)
+        crate::graph::compile_pkgs(&self.table, root)
     }
 
     /// Every loaded package's derived host rows (the demand side's one
@@ -325,7 +320,7 @@ impl Compiler {
         self.table.rows.len()
     }
 
-    /// Render diagnostics against the SESSION's own files: every
+    /// Render diagnostics against the package table's own files: every
     /// loaded file's text is its module file's own `Source` (borrowed
     /// here, never copied), keyed by the diag's file string — the one
     /// spelling `diag_file` lays (`label` for a root, `label/<module name>`

@@ -3,7 +3,7 @@
 //! register or a branch label.
 
 use rut_ast::lexer::token::{FloatSuffix, IntSuffix};
-use rut_ir::IdentId;
+use rut_ir::{Interner, Name};
 
 use crate::keyed::{BindingId, CallTarget, NodeKey, TypeKey};
 use crate::session::files::ModuleFileSpan;
@@ -319,12 +319,12 @@ pub(crate) enum Kind {
     },
     Method {
         call: CallIr,
-        name: IdentId,
+        name: Name,
     },
     Field {
         recv: IrNode,
         recv_ty: TypeKey,
-        name: IdentId,
+        name: Name,
         index: Option<u32>,
         field_ty: TypeKey,
     },
@@ -501,7 +501,7 @@ impl Subst<'_> {
                 access,
             } => TypeKey::Member {
                 receiver: Box::new(self.key(receiver)),
-                name: *name,
+                name: name.clone(),
                 access: match access {
                     crate::keyed::MemberAccess::Field => crate::keyed::MemberAccess::Field,
                     crate::keyed::MemberAccess::Method { type_args } => {
@@ -584,7 +584,7 @@ impl Subst<'_> {
             } => CallTarget::Interface {
                 iface: self.iface(iface),
                 method: *method,
-                method_name: *method_name,
+                method_name: method_name.clone(),
             },
             CallTarget::Intrinsic(id) => CallTarget::Intrinsic(*id),
             CallTarget::Host {
@@ -613,7 +613,7 @@ impl Subst<'_> {
                         crate::keyed::BoundTarget::Union(ts.iter().map(|t| self.key(t)).collect())
                     }
                 }),
-                method: *method,
+                method: method.clone(),
                 receiver: self.key(receiver),
                 method_type_args: method_type_args.iter().map(|t| self.key(t)).collect(),
             },
@@ -756,7 +756,7 @@ impl Subst<'_> {
             },
             Method { call, name } => Method {
                 call: self.call(call),
-                name: *name,
+                name: name.clone(),
             },
             Field {
                 recv,
@@ -767,7 +767,7 @@ impl Subst<'_> {
             } => Field {
                 recv: *recv,
                 recv_ty: self.key(recv_ty),
-                name: *name,
+                name: name.clone(),
                 index: *index,
                 field_ty: self.key(field_ty),
             },
@@ -1025,7 +1025,437 @@ impl Subst<'_> {
     }
 }
 
+/// Re-mints every `Name` a typed IR carries into another table.
+struct ReMint<'a> {
+    names: &'a mut Interner,
+}
+
+impl ReMint<'_> {
+    fn key(&mut self, k: &TypeKey) -> TypeKey {
+        k.in_names(self.names)
+    }
+    fn name(&mut self, n: &Name) -> Name {
+        n.in_names(self.names)
+    }
+    fn call(&mut self, call: &CallIr) -> CallIr {
+        let mut facts = call.facts.clone();
+        facts.type_args = facts.type_args.iter().map(|t| self.key(t)).collect();
+        facts.host_params = facts.host_params.iter().map(|t| self.key(t)).collect();
+        facts.host_ret = facts.host_ret.as_ref().map(|t| self.key(t));
+        CallIr {
+            target: call.target.in_names(self.names),
+            facts,
+            recv: call.recv.clone(),
+            pre_args: call.pre_args.clone(),
+            args: call.args.clone(),
+        }
+    }
+    fn plan(&mut self, plan: &PathPlan) -> PathPlan {
+        match plan {
+            PathPlan::Local(l) => PathPlan::Local(*l),
+            PathPlan::ConstBits { ty, bits, decl } => PathPlan::ConstBits {
+                ty: self.key(ty),
+                bits: *bits,
+                decl: decl.clone(),
+            },
+            PathPlan::ConstStr { ty, s, decl } => PathPlan::ConstStr {
+                ty: self.key(ty),
+                s: s.clone(),
+                decl: decl.clone(),
+            },
+            PathPlan::EnumNew { ty, member } => PathPlan::EnumNew {
+                ty: self.key(ty),
+                member: *member,
+            },
+            PathPlan::FieldChain { head, hops } => PathPlan::FieldChain {
+                head: *head,
+                hops: hops
+                    .iter()
+                    .map(|h| FieldHop {
+                        index: h.index,
+                        ty: self.key(&h.ty),
+                    })
+                    .collect(),
+            },
+            PathPlan::FnValue { key } => PathPlan::FnValue {
+                key: key.in_names(self.names),
+            },
+            PathPlan::Defer => PathPlan::Defer,
+        }
+    }
+    fn assign_target(&mut self, t: &AssignTarget) -> AssignTarget {
+        match t {
+            AssignTarget::Local {
+                local,
+                ty,
+                accumulate_fstr,
+            } => AssignTarget::Local {
+                local: *local,
+                ty: self.key(ty),
+                accumulate_fstr: *accumulate_fstr,
+            },
+            AssignTarget::Chain { head, hops, last } => AssignTarget::Chain {
+                head: *head,
+                hops: hops
+                    .iter()
+                    .map(|h| FieldHop {
+                        index: h.index,
+                        ty: self.key(&h.ty),
+                    })
+                    .collect(),
+                last: FieldHop {
+                    index: last.index,
+                    ty: self.key(&last.ty),
+                },
+            },
+            AssignTarget::Field { recv, index, ty } => AssignTarget::Field {
+                recv: *recv,
+                index: *index,
+                ty: self.key(ty),
+            },
+            AssignTarget::IndexMap {
+                recv,
+                idx,
+                key,
+                val,
+            } => AssignTarget::IndexMap {
+                recv: *recv,
+                idx: *idx,
+                key: self.key(key),
+                val: self.key(val),
+            },
+            AssignTarget::IndexSeq {
+                recv,
+                idx,
+                elem,
+                source,
+            } => AssignTarget::IndexSeq {
+                recv: *recv,
+                idx: *idx,
+                elem: self.key(elem),
+                source: *source,
+            },
+            AssignTarget::Defer => AssignTarget::Defer,
+        }
+    }
+    fn pat(&mut self, p: &PatternPlan) -> PatternPlan {
+        match p {
+            PatternPlan::Always => PatternPlan::Always,
+            PatternPlan::Never => PatternPlan::Never,
+            PatternPlan::Lit { lit, ty, scrut_ty } => PatternPlan::Lit {
+                lit: lit.clone(),
+                ty: self.key(ty),
+                scrut_ty: self.key(scrut_ty),
+            },
+            PatternPlan::Enum { enum_ty, member } => PatternPlan::Enum {
+                enum_ty: self.key(enum_ty),
+                member: *member,
+            },
+        }
+    }
+    fn kind(&mut self, k: &Kind) -> Kind {
+        use Kind::*;
+        match k {
+            Block {
+                value,
+                stmts,
+                tail,
+                tail_if,
+            } => Block {
+                value: *value,
+                stmts: stmts.clone(),
+                tail: *tail,
+                tail_if: *tail_if,
+            },
+            Lit { lit } => Lit { lit: lit.clone() },
+            Path { plan } => Path {
+                plan: self.plan(plan),
+            },
+            SelfExpr { is_ty, plan } => SelfExpr {
+                is_ty: *is_ty,
+                plan: self.plan(plan),
+            },
+            Call { call } => Call {
+                call: self.call(call),
+            },
+            Method { call, name } => Method {
+                call: self.call(call),
+                name: self.name(name),
+            },
+            Field {
+                recv,
+                recv_ty,
+                name,
+                index,
+                field_ty,
+            } => Field {
+                recv: *recv,
+                recv_ty: self.key(recv_ty),
+                name: self.name(name),
+                index: *index,
+                field_ty: self.key(field_ty),
+            },
+            Index {
+                recv,
+                idx,
+                recv_ty,
+                map,
+                slice,
+                elem,
+            } => Index {
+                recv: *recv,
+                idx: *idx,
+                recv_ty: self.key(recv_ty),
+                map: *map,
+                slice: *slice,
+                elem: self.key(elem),
+            },
+            Assert { operand, inner_ty } => Assert {
+                operand: *operand,
+                inner_ty: self.key(inner_ty),
+            },
+            Unary { op, operand } => Unary {
+                op: *op,
+                operand: *operand,
+            },
+            Binary { op, lhs, rhs } => Binary {
+                op: *op,
+                lhs: *lhs,
+                rhs: *rhs,
+            },
+            Assign {
+                op,
+                target,
+                value,
+                acc_parts,
+            } => Assign {
+                op: *op,
+                target: self.assign_target(target),
+                value: *value,
+                acc_parts: acc_parts.clone(),
+            },
+            Lambda { child } => Lambda {
+                child: ChildIr {
+                    node: child.node.clone(),
+                    ir: Box::new(self.ir(&child.ir)),
+                },
+            },
+            FStr { parts } => FStr {
+                parts: parts.clone(),
+            },
+            Record {
+                sty,
+                fields,
+                entries,
+                is_map,
+            } => Record {
+                sty: self.key(sty),
+                fields: fields
+                    .iter()
+                    .map(|f| RecordFieldIr {
+                        ty: self.key(&f.ty),
+                        value: f.value,
+                        init: f.init.as_ref().map(|i| {
+                            Box::new(FieldInitIr {
+                                field: i.field.clone(),
+                                type_args: i.type_args.iter().map(|t| self.key(t)).collect(),
+                            })
+                        }),
+                    })
+                    .collect(),
+                entries: entries
+                    .iter()
+                    .map(|e| MapEntryIr {
+                        key: e.key,
+                        val: e.val,
+                    })
+                    .collect(),
+                is_map: *is_map,
+            },
+            Tuple { elems } => Tuple {
+                elems: elems.clone(),
+            },
+            ArrayLit { elems, elem } => ArrayLit {
+                elems: elems.clone(),
+                elem: self.key(elem),
+            },
+            ArrayRepeat {
+                value,
+                count,
+                elem,
+                zero_fill,
+            } => ArrayRepeat {
+                value: *value,
+                count: *count,
+                elem: self.key(elem),
+                zero_fill: *zero_fill,
+            },
+            WhenExpr {
+                scrut,
+                result_ty,
+                arms,
+            } => WhenExpr {
+                scrut: *scrut,
+                result_ty: result_ty.as_ref().map(|t| self.key(t)),
+                arms: arms
+                    .iter()
+                    .map(|a| WhenArmIr {
+                        pats: a.pats.iter().map(|p| self.pat(p)).collect(),
+                        body: a.body,
+                    })
+                    .collect(),
+            },
+            IfExpr {
+                cond,
+                rest,
+                has_else,
+            } => IfExpr {
+                cond: *cond,
+                rest: rest.clone(),
+                has_else: *has_else,
+            },
+            Await { operand, elem } => Await {
+                operand: *operand,
+                elem: self.key(elem),
+            },
+            AsyncBlock { child } => AsyncBlock {
+                child: ChildIr {
+                    node: child.node.clone(),
+                    ir: Box::new(self.ir(&child.ir)),
+                },
+            },
+            Typeid { ty } => Typeid { ty: self.key(ty) },
+            Cast { operand, from, to } => Cast {
+                operand: *operand,
+                from: self.key(from),
+                to: self.key(to),
+            },
+            ErrorExpr => ErrorExpr,
+            Let {
+                init,
+                ty,
+                bindings,
+                destructure,
+            } => Let {
+                init: *init,
+                ty: self.key(ty),
+                bindings: bindings.iter().map(|(b, t)| (*b, self.key(t))).collect(),
+                destructure: *destructure,
+            },
+            IfStmt {
+                cond,
+                rest,
+                has_else,
+                value_mode,
+            } => IfStmt {
+                cond: *cond,
+                rest: rest.clone(),
+                has_else: *has_else,
+                value_mode: *value_mode,
+            },
+            While {
+                cond,
+                body,
+                never_falls,
+            } => While {
+                cond: *cond,
+                body: *body,
+                never_falls: *never_falls,
+            },
+            ForOf {
+                iter,
+                body,
+                loop_bindings,
+                destructure,
+                map,
+            } => ForOf {
+                iter: *iter,
+                body: *body,
+                loop_bindings: loop_bindings
+                    .iter()
+                    .map(|(b, t)| (*b, self.key(t)))
+                    .collect(),
+                destructure: *destructure,
+                map: *map,
+            },
+            ForC {
+                init,
+                cond,
+                update,
+                body,
+                binding,
+            } => ForC {
+                init: *init,
+                cond: *cond,
+                update: *update,
+                body: *body,
+                binding: (binding.0, self.key(&binding.1)),
+            },
+            Return { value } => Return { value: *value },
+            When {
+                scrut,
+                result_ty,
+                arms,
+            } => When {
+                scrut: *scrut,
+                result_ty: result_ty.as_ref().map(|t| self.key(t)),
+                arms: arms
+                    .iter()
+                    .map(|a| WhenArmIr {
+                        pats: a.pats.iter().map(|p| self.pat(p)).collect(),
+                        body: a.body,
+                    })
+                    .collect(),
+            },
+            Break => Break,
+            Continue => Continue,
+            ExprStmt { expr } => ExprStmt { expr: *expr },
+            ErrorStmt => ErrorStmt,
+        }
+    }
+    fn ir(&mut self, ir: &TypedIr) -> TypedIr {
+        TypedIr {
+            params: ir
+                .params
+                .iter()
+                .map(|p| ParamBinding {
+                    binding: p.binding,
+                    ty: self.key(&p.ty),
+                })
+                .collect(),
+            bindings: ir
+                .bindings
+                .iter()
+                .map(|b| BindingInfo {
+                    binding: b.binding,
+                    name: self.name(&b.name),
+                    ty: self.key(&b.ty),
+                })
+                .collect(),
+            ret: self.key(&ir.ret),
+            nodes: ir
+                .nodes
+                .iter()
+                .map(|n| IrNodeData {
+                    kind: self.kind(&n.kind),
+                    ty: self.key(&n.ty),
+                    expected: n.expected.as_ref().map(|t| self.key(t)),
+                })
+                .collect(),
+            body: ir.body,
+            spans: ir.spans.clone(),
+            pos: ir.pos.clone(),
+        }
+    }
+}
+
 impl TypedIr {
+    /// Re-mint every `Name` this IR carries (bindings, nodes, child
+    /// IRs and the type keys beside them) into `names`.
+    pub(crate) fn in_names(&self, names: &mut Interner) -> TypedIr {
+        ReMint { names }.ir(self)
+    }
+
     /// Substitute exact `GenericParamKey` leaves with concrete type args.
     pub(crate) fn substitute(
         &self,

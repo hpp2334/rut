@@ -310,7 +310,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         for (g, t) in bounds {
             let param = GenericParamKey {
                 owner: member.clone(),
-                param: g.ident,
+                param: self.ir_name(*g),
             };
             let bound = self.bound_target(file, *t, subst);
             out.push(BoundRow { param, bound });

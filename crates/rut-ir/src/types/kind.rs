@@ -1,5 +1,5 @@
 use super::prim::{PrimTy, TypeId};
-use crate::sym::{IdentId, Name};
+use crate::sym::Name;
 
 /// The per-field visibility dial a type descriptor's rows carry
 /// (`TyKind::Struct`'s fields): the declaring source's member dial,
@@ -80,9 +80,10 @@ pub enum TyKind {
     /// cell's own type reaches the vtable
     IfaceObj {
         iface_id: u32,
-        /// the interface's base trait id and applied type arguments —
-        /// structural identity for the ledger canon and cross-unit compares
-        base: IdentId,
+        /// the interface's base name and applied type arguments —
+        /// structural identity for the ledger canon and compares within
+        /// one table
+        base: Name,
         args: Vec<TypeId>,
     },
     /// erasure box

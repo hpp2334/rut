@@ -156,13 +156,13 @@ impl<'a, 'b> Lowerer<'a, 'b> {
                     return self.lower_engine_native(*id, recv_reg, &args, &arg_tys, &node_ty, sp);
                 }
                 let name = if let Kind::Method { name, .. } = &ir.node(node).kind {
-                    *name
+                    name.clone()
                 } else {
                     self.member_target_name(&mk.member)
-                        .unwrap_or(rut_ir::sym::ERR)
+                        .unwrap_or(rut_ir::Name::new(rut_ir::sym::ERR, "?"))
                 };
                 self.lower_member_call(
-                    ir, node, call, mk, name, is_method, recv_reg, recv_ty, &args, &arg_tys,
+                    ir, node, call, mk, &name, is_method, recv_reg, recv_ty, &args, &arg_tys,
                     &node_ty, sp,
                 )
             }
@@ -203,7 +203,7 @@ impl<'a, 'b> Lowerer<'a, 'b> {
                 let rt = self.ty(receiver)?;
                 let mk = {
                     let mut ctx = self.place_ctx();
-                    ctx.member(rt, *method, method_type_args)
+                    ctx.member(rt, method, method_type_args)
                 };
                 if let Some(mk) = mk {
                     if let Some(BodyKey::EngineNative(id)) = &mk.body {
@@ -211,8 +211,8 @@ impl<'a, 'b> Lowerer<'a, 'b> {
                             .lower_engine_native(*id, recv_reg, &args, &arg_tys, &node_ty, sp);
                     }
                     return self.lower_member_call(
-                        ir, node, call, &mk, *method, is_method, recv_reg, recv_ty, &args,
-                        &arg_tys, &node_ty, sp,
+                        ir, node, call, &mk, method, is_method, recv_reg, recv_ty, &args, &arg_tys,
+                        &node_ty, sp,
                     );
                 }
                 // D9 builtin receivers (`i32.wrapping_mul`, `str.len`,
@@ -231,7 +231,7 @@ impl<'a, 'b> Lowerer<'a, 'b> {
                     return self.lower_builtin_call(
                         ir,
                         node,
-                        method,
+                        &method.id,
                         recv_reg,
                         Some(rt),
                         &args,
@@ -243,7 +243,7 @@ impl<'a, 'b> Lowerer<'a, 'b> {
                 }
                 if let TyKind::IfaceObj { iface_id, .. } = *self.types.table().kind(rt) {
                     let desc = self.types.iface(iface_id).clone();
-                    if let Some(midx) = desc.methods.iter().position(|m| m.name.id == *method) {
+                    if let Some(midx) = desc.methods.iter().position(|m| m.name.id == method.id) {
                         if let Some(iface) = self.types.iface_key(iface_id).cloned() {
                             return self.lower_interface_call(
                                 ir,
@@ -264,12 +264,12 @@ impl<'a, 'b> Lowerer<'a, 'b> {
         }
     }
 
-    fn member_target_name(&self, member: &crate::keyed::NodeKey) -> TcResult<rut_ir::IdentId> {
+    fn member_target_name(&self, member: &crate::keyed::NodeKey) -> TcResult<rut_ir::Name> {
         if let Some(entry) = self.build.decl(member) {
-            return Ok(entry.name.id);
+            return Ok(entry.name.clone());
         }
         if let Some(d) = self.inputs.data(&member.pkg).and_then(|d| d.decl(member)) {
-            return Ok(d.name.id);
+            return Ok(d.name.clone());
         }
         Err(())
     }
@@ -281,7 +281,7 @@ impl<'a, 'b> Lowerer<'a, 'b> {
         node: IrNode,
         call: &CallIr,
         mk: &crate::keyed::MemberKey,
-        _name: rut_ir::IdentId,
+        _name: &rut_ir::Name,
         is_method: bool,
         recv_reg: Option<u16>,
         _recv_ty: Option<TypeId>,
@@ -311,47 +311,4 @@ impl<'a, 'b> Lowerer<'a, 'b> {
 
 pub(crate) fn opt_reg(dst: Option<u16>) -> u16 {
     dst.unwrap_or(NOREG)
-}
-
-pub(crate) fn member_name_text(
-    scope: &crate::pkg::scope::PkgScope<'_>,
-    inputs: &crate::graph::CompileInputs<'_>,
-    build: &crate::pkg::build::Build<'_>,
-    name: IdentId,
-) -> String {
-    // The label is carried by declarations/fields/methods, never
-    // read back out of the interner.
-    for d in build.decls() {
-        if d.name.id == name {
-            return d.name.text.to_string();
-        }
-        if let DeclSpec::Struct { fields, .. } = &d.kind {
-            if let Some(f) = fields.iter().find(|f| f.name.id == name) {
-                return f.name.text.to_string();
-            }
-        }
-        if let DeclSpec::Method { .. } = &d.kind {
-            if d.name.id == name {
-                return d.name.text.to_string();
-            }
-        }
-    }
-    for dep in inputs.deps.iter().chain(inputs.closure.iter()) {
-        for d in &dep.data.decls {
-            if d.name.id == name {
-                return d.name.text.to_string();
-            }
-            if let DeclSpec::Struct { fields, .. } = &d.kind {
-                if let Some(f) = fields.iter().find(|f| f.name.id == name) {
-                    return f.name.text.to_string();
-                }
-            }
-        }
-    }
-    for f in scope.foreign_inherents() {
-        if let Some(m) = f.methods.iter().find(|m| m.name.id == name) {
-            return m.name.text.to_string();
-        }
-    }
-    "unknown member".to_string()
 }

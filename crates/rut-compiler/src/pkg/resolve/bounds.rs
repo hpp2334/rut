@@ -198,7 +198,8 @@ impl Types {
         // registered descriptor for the same interface
         let self_obj = |t: TypeId| -> bool {
             matches!(self.table().kind(t), TyKind::IfaceObj { iface_id: tid, .. }
-                if *tid == iface_id || self.iface_base(*tid) == self.iface_base(iface_id))
+                if *tid == iface_id
+                    || self.iface_base(*tid).id == self.iface_base(iface_id).id)
         };
         if self_obj(a) {
             return b == self_ty || self_obj(b);
@@ -501,7 +502,7 @@ impl Types {
                 // unions keep the bound-matching wording
                 let msg = match members.as_slice() {
                     [BoundMember::Trait(tid)] => {
-                        let tname = self.iface_display(build, *tid);
+                        let tname = self.iface_display(*tid);
                         let ty = ask.ty_label(scope, self, concrete);
                         format!("`{ty}` does not implement `{tname}`")
                     }

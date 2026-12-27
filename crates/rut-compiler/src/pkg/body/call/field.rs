@@ -22,10 +22,11 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         let recv_node = ch[0];
         let recv_key = self.recorder.node_ty(recv_node);
         let recv_ty = self.types.lookup_key(&recv_key).unwrap_or(TY_ERR);
+        let ir_name = self.ir_name(name);
         let (index, field_key, node_key) = if self.placeholder_head(recv_ty) {
             let member_key = crate::keyed::TypeKey::Member {
                 receiver: Box::new(recv_key.clone()),
-                name: name.ident,
+                name: ir_name.clone(),
                 access: crate::keyed::MemberAccess::Field,
             };
             (None, member_key.clone(), member_key)
@@ -47,7 +48,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             crate::typed::Kind::Field {
                 recv: recv_node,
                 recv_ty: recv_key,
-                name: name.ident,
+                name: ir_name,
                 index,
                 field_ty: field_key,
             },

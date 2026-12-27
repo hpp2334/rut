@@ -877,7 +877,7 @@ impl PkgScope<'_> {
         let id = if generics.is_empty() {
             let id = types.push_iface(IfaceDesc {
                 name: self.ir_name(m, src),
-                base: name,
+                base: self.ir_name(m, src),
                 args: vec![],
                 generics: 0,
                 methods: vec![],
@@ -916,20 +916,20 @@ impl PkgScope<'_> {
             .map(|g| {
                 TypeKey::GenericParam(crate::keyed::GenericParamKey {
                     owner: key.clone(),
-                    param: g.ident,
+                    param: self.ir_name(m, *g),
                 })
             })
             .collect();
         build.push_decl(DeclEntry {
             key,
-            name: label,
+            name: label.clone(),
             vis,
             gated: self
                 .capability(m)
                 .map(|k| crate::keyed::CapabilityKey(k.into())),
             kind: DeclSpec::Interface {
                 generics: generics.iter().map(|g| self.ir_name(m, *g)).collect(),
-                base: IfaceBase::Ident(name),
+                base: IfaceBase::Ident(label.clone()),
                 args: args_keys,
                 methods: iface_method_keys,
             },
@@ -1011,7 +1011,7 @@ impl PkgScope<'_> {
         // one shape every call site lowers (the receiver is argv[0]).
         let mut desc = IfaceDesc {
             name: self.ir_name(m, name),
-            base: name_id,
+            base: self.ir_name(m, name),
             args: vec![],
             generics: 0,
             methods: vec![],

@@ -578,9 +578,8 @@ fn lib_pkg(
     let mut lookup = |from_module_path: &str, spec: &str| {
         dir_spec_lookup(fs, &src_prefix, from_module_path, spec)
     };
-    let mut names = rut_ir::Interner::new();
     let staged: BTreeMap<String, ModuleSource> =
-        ModuleEdges::stage_children(&root_text, &root_canon, &mut names, &mut lookup, miss)
+        ModuleEdges::stage_children(&root_text, &root_canon, &mut lookup, miss)
             .map_err(|e| LoadError::law(format!("{dir}: {e}")))?;
     let mut files = Vec::with_capacity(1 + staged.len());
     files.push(ModuleSource::root(root_text));

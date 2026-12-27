@@ -190,7 +190,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             self.build.err(sp, format!(
                 "`{}` does not implement `{}` — the value's concrete origin is untracked (the origin law)",
                 self.ty_name(from),
-                self.types.iface_display(self.build, to_if),
+                self.types.iface_display(to_if),
             ));
             return false;
         }

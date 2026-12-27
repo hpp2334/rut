@@ -112,9 +112,10 @@ pipeline lives in the `Doc`.
   re-exports.
 - **The AST artifact law (v6)**: `Ast` stores PURE STRUCTURE — the
   typed nodes, their spans/verdicts, the derived `TreeIndex`. NO src,
-  no text, no tokens, NO interner (the session's name table rides the
-  parse entry by `&mut` — the store keeps structure only; a tree name
-  is `Name { ident, span }` and its text is `Doc::text(name.span)`).
+  no text, no tokens, NO interner (the parse entry's table rides by
+  `&mut` — the package's, at the load — the store keeps structure only;
+  a tree name is `Name { ident, span }` and its text is
+  `Doc::text(name.span)`).
   The artifact is the `Doc { src, toks, ast }` — ONE file: `src` is the
   file's own single-file `Source` (the lexer knows one file; the doc is
   one file), every span indexes its NORMALIZED text (never the caller's
@@ -256,9 +257,9 @@ pipeline lives in the `Doc`.
   but parens and layout.
 - **The parse entry law**: recovery is NOT a knob — the ENTRY is the
   choice, and both take the source BY VALUE (it moves into the
-  artifact) and the session's name table BY `&mut` (the parse interns
-  into it; the store keeps no interner). `parse(src, names) ->
-  Result<Doc, Diag>` is fail-fast
+  artifact) and the parse entry's table BY `&mut` — the package's, at
+  the load (the parse interns into it; the store keeps no interner).
+  `parse(src, names) -> Result<Doc, Diag>` is fail-fast
   (`Err` = the first diag; `Ok` implies `is_clean()`);
   `parse_with_recover(src, names) -> Doc` is ALWAYS a tree — both are
   thin wrappers over `Doc::parse`. There is no opts row: docs ALWAYS
@@ -299,7 +300,10 @@ pipeline lives in the `Doc`.
   crate, through any door, reads a name's spelling back from an id. An
   id is for comparing; text enters through exactly two doors — a source
   name's own span (`Doc::text(name.span)`) or a synthesized row's label,
-  rendered once at mint from its structure. One session owns one table.
+  rendered once at mint from its structure. A table is one unit's — the
+  formatter run's, the LSP world's, a compiler package's — and
+  `Name::in_names` is the one door between two tables (the
+  package-name-table law).
   The source gate `crates/rut-compiler/tests/one_way_gate.rs` refuses
   the reverse doors (`interner.name(`, `.names()`, `sym::text(`) and the
   spelled-structure shapes (`.split_once('<')`, `.starts_with('#')`, …).
@@ -494,6 +498,35 @@ pipeline lives in the `Doc`.
   file keyed by its module path (`ModuleTree::row_of_stem` is the one
   stem door through `ModuleEdges::probes`; `add_row` records doubled
   spellings).
+- **The package-name-table law**: an `IdentId` is a local id of ONE
+  table. Each package owns its name table — `Pkg.names`, minted at
+  `Pkg::load` (`Interner::new()`) and the table its files parse into;
+  nothing writes it after the load, `Compiler` is the package table
+  alone, and `Pkg::load`/`PackageTable::load` take no table (N1). A
+  compile owns its table — `pipeline::compile` copies the package's
+  (`pkg.names.clone()`, the one constructor site) and lends it to its
+  stages as `&mut`; it dies with the compile (N2). No two tables' ids
+  are compared, in any crate; the only universal ids are the well-known
+  prefix (`sym::*`, `NativeTable`, the boot rows — N3). A name crosses
+  a package boundary as a `Name` (its spelling beside the owner's local
+  id): everything `PkgCompiledData` and the typed IR carry is a `Name`,
+  the one bare `IdentId` under `keyed/`/`typed/` being `BuiltinOp.symbol`
+  (N4). The crossing is one door: `Name::in_names(&mut Interner)`
+  interns the spelling, and over data `PkgCompiledData::in_names` (on
+  the key and typed-IR walkers) re-mints each reached owner once through
+  `Reached::in_names` — called only from `pipeline::compile` before the
+  first stage (N5). `resolve_imports` is a graph stage with no compile
+  table: an import leaf finds its export row by the leaf's source
+  spelling, and the `ImportIndex` records keys and the consumer's own
+  alias ids, never a dep's name id (N6). The Linker owns one link-local
+  table and re-mints every laid `Name` into it; well-known ids keep
+  their ids, so the program's other names are program-unique per
+  spelling (N7). Discovery parses intern nowhere:
+  `ModuleEdges::stage_children` takes no table and the loader keeps a
+  scratch `Interner` for its throwaway parses (N8). The one-way law
+  stands — no door reads a spelling back from an id, and `in_names` is a
+  forward intern of the spelling the `Name` already carries (N9). The
+  gate is `crates/rut-compiler/tests/local_names_gate.rs`.
 - **The typed-IR and lowering law**: the intermediate is **the typed IR**
   (`typed/`): typed (every node carries its `TypeKey`), keyed
   (`LocalRef { up, binding }`, `GenericParamKey` leaves), op-free, and
@@ -522,10 +555,11 @@ pipeline lives in the `Doc`.
   different-args recursion on the active declaration is refused by name
   as an instantiation cycle, carrying the owner's `Spec` and span. One
   body ships per `BodyKey` program-wide: the Linker keeps the earliest
-  copy and every consumer's reference renumbers to it. The name table is
-  a parameter of every door that interns (`&mut Interner`), never a field
-  of `Types`. The vocabulary is `Template`, `specialization`,
-  `templates::typecheck`, `templates::specialize`; *seed*, *request* and
+  copy and every consumer's reference renumbers to it. The compile's
+  table (a copy of its package's) is a parameter of every door that
+  interns (`&mut Interner`), never a field of `Types`. The vocabulary is
+  `Template`, `specialization`, `templates::typecheck`,
+  `templates::specialize`; *seed*, *request* and
   *carried* stay dead.
 - **The keyed Linker law** (Law 5): a package's tables speak local ids
   (`LocalTy`, `LocalBody`, `LocalIface`, `LocalConst`, `LocalSlot`) and
@@ -700,9 +734,10 @@ pipeline lives in the `Doc`.
   rows) READS that map. Each file's own item list is the declaration
   index: nothing copies it and nothing is built from it (`PkgFiles::items`
   is the one door; the tree-is-the-index law). The package's error panel
-  is its files' panels in file order. The session owns ONE name table
-  (`Compiler` is the package table plus the name table); the doors that
-  intern take it as a parameter. File geometry lives in each module
+  is its files' panels in file order. Each package owns its name table
+  (`Pkg.names`, minted at `Pkg::load`); a compile copies it and lends
+  it to its stages as `&mut`, so the doors that intern take it as a
+  parameter. File geometry lives in each module
   file's own `Doc` — `ModuleTree` keeps only the module-path/name and
   visibility laws. A package key is `rut_compiler::Spec` — a
   package's name and the fingerprint of its files (`rut.jsonc` +
@@ -742,7 +777,10 @@ pipeline lives in the `Doc`.
   `Bound`, `MintRows`, `RunOut`) and answers what later stages read; its
   working state dies with it. The compile owns its `PkgScope` and `Build`
   (`pkg/build.rs`; `Build` absorbs the program code sink `ProgramCode`),
-  borrowing `Types` and a `&mut Interner` name table. Every stage is a
+  owning its `Interner` (a copy of the package's table) and re-minting
+  its reached owners through `Reached::in_names` — the crossing — before
+  the first stage, lending the table to its stages as `&mut` and
+  borrowing `Types`. Every stage is a
   free function in its file taking the borrows it needs
   (`host::lay`, `bind::deps`, `bind::must_bind`, `declare::all`,
   `typecheck::own`, `templates::typecheck`, `bodies::run`,

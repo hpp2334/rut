@@ -78,12 +78,10 @@ fn srczip_mods(
     // stages childless, the compile's unresolved head is the loud half.
     // The AMBIGUITY is the exception: both spellings present is
     // undecidable at the bytes, so the parse refuses loudly (R2)
-    let mut names = rut_ir::Interner::new();
     let mut misses: Vec<rut_compiler::MidMiss> = Vec::new();
     let staged = ModuleEdges::stage_children(
         root_text,
         &format!("{prefix}{root_rel}"),
-        &mut names,
         &mut read,
         &mut |m| misses.push(m),
     )?;

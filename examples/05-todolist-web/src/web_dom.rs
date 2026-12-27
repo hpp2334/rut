@@ -278,14 +278,9 @@ fn boot_page(rows: &str) -> Result<(), String> {
                 (None, None) => Ok(rut_compiler::SpecLookup::Missing),
             }
         };
-    let staged = rut_compiler::ModuleEdges::stage_children(
-        &root,
-        "index.rut",
-        &mut rut_ir::Interner::new(),
-        &mut read,
-        &mut |_| {},
-    )
-    .map_err(|e| format!("the app's file set did not stage: {e}"))?;
+    let staged =
+        rut_compiler::ModuleEdges::stage_children(&root, "index.rut", &mut read, &mut |_| {})
+            .map_err(|e| format!("the app's file set did not stage: {e}"))?;
     // the SAME declaration the native mirror's `biz_pkg` states
     // (mount.rs): the manifest row set (ui + the packages' closure + the
     // structural `web` row) is what makes the app's crossings nameable

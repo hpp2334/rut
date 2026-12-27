@@ -101,7 +101,7 @@ fn path_segments(data: &crate::keyed::PkgCompiledData, module: ModuleId) -> Vec<
 }
 
 fn ctx_mut<'a, 'g>(
-    inputs: &'g CompileInputs<'a>,
+    inputs: &'g CompileInputs,
     scope: &'g PkgScope<'a>,
     types: &'g mut Types,
     names: &'g mut Interner,
@@ -123,7 +123,7 @@ fn ctx_mut<'a, 'g>(
 }
 
 fn place<'a>(
-    inputs: &CompileInputs<'a>,
+    inputs: &CompileInputs,
     scope: &PkgScope<'a>,
     types: &mut Types,
     names: &mut Interner,
@@ -148,7 +148,7 @@ fn place<'a>(
 }
 
 fn place_iface<'a>(
-    inputs: &CompileInputs<'a>,
+    inputs: &CompileInputs,
     scope: &PkgScope<'a>,
     types: &mut Types,
     names: &mut Interner,
@@ -174,7 +174,7 @@ fn generic_key(entry: &DeclEntry, generics: &[Name]) -> TypeKey {
             .map(|g| {
                 TypeKey::GenericParam(GenericParamKey {
                     owner: entry.key.clone(),
-                    param: g.id,
+                    param: g.clone(),
                 })
             })
             .collect(),
@@ -192,7 +192,7 @@ fn iface_key_for(entry: &DeclEntry, generics: &[Name]) -> IfaceKey {
                 .map(|g| {
                     TypeKey::GenericParam(GenericParamKey {
                         owner: entry.key.clone(),
-                        param: g.id,
+                        param: g.clone(),
                     })
                 })
                 .collect()
@@ -208,7 +208,7 @@ fn body_key(decl: &NodeKey) -> BodyKey {
 }
 
 fn make_fn<'a>(
-    inputs: &CompileInputs<'a>,
+    inputs: &CompileInputs,
     scope: &PkgScope<'a>,
     types: &mut Types,
     names: &mut Interner,
@@ -264,7 +264,7 @@ fn make_fn<'a>(
 }
 
 fn make_generic_fn<'a>(
-    inputs: &CompileInputs<'a>,
+    inputs: &CompileInputs,
     scope: &PkgScope<'a>,
     types: &mut Types,
     names: &mut Interner,
@@ -304,7 +304,7 @@ fn make_generic_fn<'a>(
 }
 
 fn bind_struct_members<'a>(
-    inputs: &CompileInputs<'a>,
+    inputs: &CompileInputs,
     scope: &mut PkgScope<'a>,
     types: &mut Types,
     names: &mut Interner,
@@ -389,7 +389,7 @@ fn bind_struct_members<'a>(
 }
 
 fn bind_impls<'a>(
-    inputs: &CompileInputs<'a>,
+    inputs: &CompileInputs,
     scope: &mut PkgScope<'a>,
     types: &mut Types,
     names: &mut Interner,
@@ -417,7 +417,7 @@ fn bind_impls<'a>(
 }
 
 fn bind_struct<'a>(
-    inputs: &CompileInputs<'a>,
+    inputs: &CompileInputs,
     scope: &mut PkgScope<'a>,
     types: &mut Types,
     names: &mut Interner,
@@ -511,7 +511,7 @@ fn bind_struct<'a>(
 }
 
 fn bind_named_decl<'a>(
-    inputs: &CompileInputs<'a>,
+    inputs: &CompileInputs,
     scope: &mut PkgScope<'a>,
     types: &mut Types,
     names: &mut Interner,
@@ -643,7 +643,7 @@ fn bind_named_decl<'a>(
 }
 
 fn build_dep_mod<'a>(
-    inputs: &CompileInputs<'a>,
+    inputs: &CompileInputs,
     scope: &PkgScope<'a>,
     types: &mut Types,
     names: &mut Interner,
@@ -796,7 +796,7 @@ fn build_dep_mod<'a>(
 }
 
 fn bind_dep_mod<'a>(
-    inputs: &CompileInputs<'a>,
+    inputs: &CompileInputs,
     scope: &mut PkgScope<'a>,
     types: &mut Types,
     names: &mut Interner,
@@ -855,7 +855,7 @@ fn bind_dep_mod<'a>(
 /// Bind every imported dependency surface/declaration/type/body into
 /// this package's local tables, and record the bound-leaf ledger.
 pub(crate) fn deps<'a>(
-    inputs: &CompileInputs<'a>,
+    inputs: &CompileInputs,
     names: &mut Interner,
     scope: &mut PkgScope<'a>,
     types: &mut Types,
@@ -943,7 +943,7 @@ pub(crate) fn deps<'a>(
             .iter()
             .chain(inputs.closure.iter())
             .find(|d| d.graph_node == *graph_node)
-            .map(|d| d.data)
+            .map(|d| &d.data)
         else {
             continue;
         };
@@ -1043,7 +1043,7 @@ pub(crate) fn deps<'a>(
     }
     // Generic struct templates cross implicitly through signatures.
     for d in inputs.deps.iter().chain(inputs.closure.iter()) {
-        let data = d.data;
+        let data = &d.data;
         let mut generic_keys: Vec<NodeKey> = Vec::new();
         for s in &data.surfaces {
             for e in &s.exports {
@@ -1147,7 +1147,7 @@ pub(crate) fn deps<'a>(
 }
 
 fn bind_placed_structs<'a>(
-    inputs: &CompileInputs<'a>,
+    inputs: &CompileInputs,
     scope: &mut PkgScope<'a>,
     types: &mut Types,
     names: &mut Interner,

@@ -47,9 +47,13 @@ two vocabularies:
   is canonical by construction — there is no canonicalizer, and there is
   no `TypeId` inside a package's own tables.
 - **Local ids** reference a package's own tables: `LocalTy`,
-  `LocalIface`, `LocalBody`, `LocalConst`, `LocalSlot`. A key appears
-  once per table, so two import paths to one declaration share its local
-  id and one `LocalBody`.
+  `LocalIface`, `LocalBody`, `LocalConst`, `LocalSlot`, `IdentId`. A key
+  appears once per table, so two import paths to one declaration share
+  its local id and one `LocalBody`. An `IdentId` is a local id like the
+  rest: it names a row of ONE name table — the package's own
+  (`Pkg.names`, minted at load) or a compile's copy of it — and no two
+  tables' ids are compared; the well-known ids (`rut_ir::sym`) are the
+  only ones that mean the same in every table.
 
 `PkgCompiledData` carries a package's `modules`, `surfaces` (export rows,
 re-export edges, namespaces, visibility and capability gates), `decls`
@@ -61,6 +65,17 @@ methods, functions, constants, aliases), `types` (each row is its key, its
 disposals, type-impl pairs), and `host_rows`. A body entry with no code
 references a body another package compiled; one key has one body
 program-wide (K5).
+
+Everything crossing data carries is a `Name` (its spelling beside the
+owner's local id), never a bare `IdentId`. The compile's first act
+copies the package's table and calls `Reached::in_names`, which re-mints
+each reached dependency's compiled data — each owner once — into that
+table; from then on every id the compile sees is its own. The one stage
+that runs before any table exists, the graph's `resolve_imports`, matches
+an import leaf's source spelling against a dependency's export rows and
+records keys, never a name id. The Linker re-mints every `Name` it lays
+into one link-local table, so the program's names are program-unique per
+spelling and the well-known ids survive.
 
 ## Stages
 
@@ -267,7 +282,8 @@ The Linker reads compiled data only and mints every program id:
    themselves;
 2. lay the type rows, interface descriptors, consts and bodies in a
    second pass, mapping local ids to final ids and labels through
-   `GraphLabels`;
+   `GraphLabels` and re-minting every laid `Name` into one link-local
+   table (well-known ids keep theirs);
 3. compute the final interface slot table in topological iface order and
    map each package's local slot offsets into it;
 4. renumber each kept body's types and `Ref::Fn`/`Ref::Slot`/`Ref::Const`

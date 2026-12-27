@@ -3,7 +3,7 @@
 
 use rut_ir::Interner;
 
-use crate::graph::{CompileInputs, OwnedDiag};
+use crate::graph::{CompileInputs, OwnedDiag, Reached};
 use crate::host;
 use crate::keyed::PkgCompiledData;
 use crate::pkg::bind;
@@ -30,15 +30,19 @@ pub(crate) struct RunOut {
 }
 
 /// Compile one package into its self-contained compiled data.
+#[allow(clippy::needless_lifetimes)] // the schedule spells the package lifetime explicitly
 pub(crate) fn compile<'a>(
     pkg: &'a Pkg,
-    inputs: CompileInputs<'a>,
-    names: &mut Interner,
+    reached: Reached<'_>,
 ) -> Result<PkgCompiledData, Vec<OwnedDiag>> {
+    // N2: the compile's table is the package's own table, by value; the
+    // crossing re-mints every reached owner into it once (N5)
+    let mut names = pkg.names.clone();
+    let inputs = reached.in_names(&mut names);
     let mut scope = PkgScope::new(pkg, inputs.imports.clone());
     let mut types = Types::new();
     let mut build = Build::over(pkg);
-    let result = run(pkg, names, &inputs, &mut scope, &mut types, &mut build);
+    let result = run(pkg, &mut names, &inputs, &mut scope, &mut types, &mut build);
     let diags = build.take_diags();
     match result {
         Ok(out) if diags.is_empty() => Ok(data::snapshot(
@@ -67,7 +71,7 @@ fn stop_on_diags(build: &Build<'_>) -> TcResult<()> {
 fn run<'a>(
     pkg: &'a Pkg,
     names: &mut Interner,
-    inputs: &CompileInputs<'a>,
+    inputs: &CompileInputs,
     scope: &mut PkgScope<'a>,
     types: &mut Types,
     build: &mut Build<'a>,
@@ -110,7 +114,6 @@ fn run<'a>(
     // ── THE SNAPSHOT'S MINT HALF ─────────────────────────────────────
     let minted = exports::mint_rows(
         pkg,
-        &mut *ctx.names,
         inputs,
         ctx.scope,
         &mut *ctx.types,

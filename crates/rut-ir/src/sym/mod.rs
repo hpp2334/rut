@@ -1,5 +1,5 @@
-//! The symbol table: a string interner whose ids are the
-//! compiler's universal name representation.
+//! The symbol table: a string interner whose ids are the compiler's
+//! name representation.
 //!
 //! [`IdentId`] replaces name `String`s everywhere a name is *compared* or
 //! *keyed* — type names, field names, trait-method names, function names,
@@ -7,6 +7,12 @@
 //! (and [`Interner::lookup`] answers the forward door); nothing reads a
 //! name's spelling back out of an id. A row that speaks carries a
 //! [`Name`] — the id compares, its label speaks.
+//!
+//! Identity is per table: the same spelling IS the same id **within one
+//! table**, and ids from two tables are unrelated. Tables are per unit (a
+//! formatter run, an LSP world, a compiler package); [`Name::in_names`] is
+//! the door between two — it re-interns the spelling the `Name` already
+//! carries.
 //!
 //! The interner pre-interns a fixed **well-known table**, so
 //! ids `0..WELL_KNOWN.len()` mean the same name in every interner instance.
@@ -37,7 +43,7 @@ pub struct IdentId(pub u32);
 
 /// String interner — names are indices, not `String` keys. One
 /// direction only: text in (`intern`), id out (`intern`/`lookup`).
-#[derive(Debug, PartialEq)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct Interner {
     map: std::collections::HashMap<Box<str>, IdentId>,
     next: u32,
@@ -80,9 +86,10 @@ impl Interner {
 }
 
 /// An IR name — the id compares, the text speaks. `Eq`/`Hash`/`Ord`
-/// by `id` (one session, one interner: the same spelling IS the same
-/// id, so the text never takes part in identity); a row that carries
-/// one can speak its label without a lookup context.
+/// by `id` (within one table the same spelling IS the same id, so the
+/// text never takes part in identity); a row that carries one can
+/// speak its label without a lookup context. Two tables are unrelated:
+/// crossing a table re-mints the name through [`Name::in_names`].
 #[derive(Clone, Debug)]
 pub struct Name {
     pub id: IdentId,
@@ -95,6 +102,12 @@ impl Name {
             id,
             text: text.into(),
         }
+    }
+
+    /// Re-mint this name in another table: the spelling interned, the
+    /// label kept (N5). A well-known id answers itself.
+    pub fn in_names(&self, names: &mut Interner) -> Name {
+        Name::new(names.intern(&self.text), self.text.clone())
     }
 }
 

@@ -14,13 +14,13 @@ mod walk;
 
 pub(crate) use imports::import_head_diags;
 pub(crate) use imports::{ImportIndex, ImportLeaf, ImportTarget, LeafKind};
-pub(crate) use inputs::{BoundDep, CompileInputs, DeclFacts};
+#[allow(unused_imports)] // the owned crossing row stays part of the graph's public vocabulary
+pub(crate) use inputs::{BoundDep, CompileInputs, DeclFacts, Reached};
 pub(crate) use program::ProgramGraph;
 pub(crate) use walk::diag_file;
 
 use rut_ast::lexer::diag::Diag;
 use rut_ir::program::Program;
-use rut_ir::Interner;
 
 use crate::identity::Spec;
 use crate::session::PackageTable;
@@ -45,11 +45,11 @@ impl GraphOutput {
 }
 
 /// Compile the program's packages — the packer's view of
-/// [`crate::Compiler::compile`]. The stages borrow the session's name
-/// table (`names`): the loaded module-file maps' ids are its ids, so
-/// nothing bridges two tables by text.
-pub(crate) fn compile_pkgs(table: &PackageTable, root: &Spec, names: &mut Interner) -> GraphOutput {
-    walk::WalkData::run(table, root, names)
+/// [`crate::Compiler::compile`]. Each package compile copies its
+/// package's own name table (N2) and re-mints its reached owners'
+/// compiled data into it at the crossing (N5).
+pub(crate) fn compile_pkgs(table: &PackageTable, root: &Spec) -> GraphOutput {
+    walk::WalkData::run(table, root)
 }
 
 /// One compile diagnostic beside the package key it belongs to.

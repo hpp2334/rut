@@ -13,7 +13,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
     pub(crate) fn compile_method(
         &mut self,
         recv: ExprRef,
-        name: IdentId,
+        name: rut_ir::Name,
         name_sp: rut_ast::Name,
         generics: Vec<TyRef>,
         args: Vec<ExprRef>,
@@ -21,14 +21,14 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         sp: ModuleFileSpan,
     ) -> TcResult<TypeId> {
         let m = self.recorder.mark();
-        let ty = match self.compile_method_inner(recv, name, name_sp, generics, args, expected, sp)
-        {
-            Ok(t) => t,
-            Err(e) => {
-                self.recorder.abort(m);
-                return Err(e);
-            }
-        };
+        let ty =
+            match self.compile_method_inner(recv, name.id, name_sp, generics, args, expected, sp) {
+                Ok(t) => t,
+                Err(e) => {
+                    self.recorder.abort(m);
+                    return Err(e);
+                }
+            };
         let ch = self.recorder.peek_children(m);
         let bypass = match recv {
             ExprRef::Path(ph)
@@ -86,7 +86,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         let node_key = if is_open {
             crate::keyed::TypeKey::Member {
                 receiver: Box::new(recv_ty.clone()),
-                name,
+                name: name.clone(),
                 access: crate::keyed::MemberAccess::Method {
                     type_args: method_type_args,
                 },
@@ -559,7 +559,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         &mut self,
         iface: crate::keyed::IfaceKey,
         method: u16,
-        method_name: IdentId,
+        method_name: rut_ir::Name,
         _slot: u32,
         param_tys: Vec<TypeId>,
         ret_ty: TypeId,

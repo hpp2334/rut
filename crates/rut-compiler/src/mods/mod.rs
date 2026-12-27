@@ -32,8 +32,6 @@ mod edges;
 
 use std::collections::BTreeMap;
 
-use rut_ir::Interner;
-
 /// One module file of a package: its text and its module path — the
 /// file's path relative to the package's `src/` shell (`index.rut`,
 /// `a/b.rut`, `a/b/index.rut`). The module path IS the module's
@@ -197,11 +195,10 @@ impl ModuleEdges {
     pub fn stage_children(
         root_text: &str,
         root_canon: &str,
-        names: &mut Interner,
         read: &mut dyn FnMut(&str, &str) -> Result<SpecLookup, String>,
         miss: &mut dyn FnMut(MidMiss),
     ) -> Result<BTreeMap<String, ModuleSource>, String> {
-        edges::stage_children(root_text, root_canon, names, read, miss)
+        edges::stage_children(root_text, root_canon, read, miss)
     }
 }
 

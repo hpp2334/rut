@@ -13,7 +13,7 @@ use rut_ir::Interner;
 pub(crate) fn run<'a>(
     scope: &PkgScope<'a>,
     names: &mut Interner,
-    inputs: &CompileInputs<'a>,
+    inputs: &CompileInputs,
     types: &mut Types,
     build: &mut Build<'a>,
     hosts: &mut HostRows,

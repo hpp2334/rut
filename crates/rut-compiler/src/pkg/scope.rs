@@ -246,42 +246,6 @@ impl<'a> PkgScope<'a> {
         None
     }
 
-    pub(crate) fn param_name_for_key(
-        &self,
-        owner: &crate::keyed::NodeKey,
-        param: IdentId,
-    ) -> Option<rut_ir::Name> {
-        if owner.pkg != *self.own_spec() {
-            return None;
-        }
-        let any = rut_ast::AnyHandle {
-            kind: owner.node.kind,
-            idx: owner.node.idx,
-        };
-        let ast = self.ast(owner.module);
-        if let Some(h) = any.downcast::<rut_ast::StructNode>() {
-            if let Some(g) = h.get(ast).generics.iter().find(|g| g.ident == param) {
-                return Some(self.ir_name(owner.module, *g));
-            }
-        }
-        if let Some(h) = any.downcast::<rut_ast::InterfaceNode>() {
-            if let Some(g) = h.get(ast).generics.iter().find(|g| g.ident == param) {
-                return Some(self.ir_name(owner.module, *g));
-            }
-        }
-        if let Some(h) = any.downcast::<rut_ast::FnNode>() {
-            if let Some(g) = h.get(ast).generics.iter().find(|g| g.ident == param) {
-                return Some(self.ir_name(owner.module, *g));
-            }
-        }
-        if let Some(h) = any.downcast::<rut_ast::MethodDeclNode>() {
-            if let Some(g) = h.get(ast).generics.iter().find(|g| g.ident == param) {
-                return Some(self.ir_name(owner.module, *g));
-            }
-        }
-        None
-    }
-
     /// the package's module-file map — every position joins its module
     /// file, every decl's module is the file its position names
     pub(crate) fn files(&self) -> &'a PkgFiles {
@@ -514,7 +478,7 @@ impl<'a> PkgScope<'a> {
         &self,
         in_: ModuleId,
         n: rut_ast::Name,
-        inputs: &CompileInputs<'_>,
+        inputs: &CompileInputs,
     ) -> Option<String> {
         self.builtin_spelling_err(in_, n)
             .or_else(|| self.not_in_prelude_scope(in_, n))

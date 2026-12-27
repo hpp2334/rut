@@ -241,6 +241,7 @@ pub(super) fn resolve_node(
                             for (i, n) in clause.iter().enumerate() {
                                 let local = n.alias.unwrap_or(n.name);
                                 let text = text_of(local);
+                                let leaf_text = text_of(n.name);
                                 let mut leaf = ImportLeaf {
                                     node: InFile::new(m, ih),
                                     index: i as u32,
@@ -310,7 +311,7 @@ pub(super) fn resolve_node(
                                                     spec,
                                                     graph.entry_root(),
                                                     &dep_name,
-                                                    n.name.ident,
+                                                    &leaf_text,
                                                     local.ident,
                                                 ) {
                                                     Ok((target, kind)) => {
@@ -420,7 +421,7 @@ pub(super) fn resolve_node(
                                 let row = dep_data
                                     .surface(ModuleId(0))
                                     .iter()
-                                    .find(|e| e.name.id == n.name.ident);
+                                    .find(|e| e.name.text.as_ref() == text_of(n.name));
                                 let leaf_gated = row.and_then(|r| r.gated.clone());
                                 let mut leaf = ImportLeaf {
                                     node: InFile::new(m, ih),
@@ -447,7 +448,7 @@ pub(super) fn resolve_node(
                                             ));
                                         } else if let Some(decl) =
                                             dep_data.decls.iter().find(|de| {
-                                                de.name.id == n.name.ident
+                                                de.name.text.as_ref() == text_of(n.name)
                                                     && de.key.module != ModuleId(0)
                                             })
                                         {
@@ -457,7 +458,7 @@ pub(super) fn resolve_node(
                                             )));
                                         } else if let Some(decl) =
                                             dep_data.decls.iter().find(|de| {
-                                                de.name.id == n.name.ident
+                                                de.name.text.as_ref() == text_of(n.name)
                                                     && de.key.module == ModuleId(0)
                                             })
                                         {
@@ -603,7 +604,7 @@ fn foreign_target_dep(
     owner: &Spec,
     root: &Spec,
     dep_name: &str,
-    leaf: IdentId,
+    leaf: &str,
     alias: IdentId,
 ) -> Result<(ImportTarget, LeafKind), ForeignTargetErr> {
     let r = table
@@ -615,7 +616,7 @@ fn foreign_target_dep(
     let row = data
         .surface(ModuleId(0))
         .iter()
-        .find(|e| e.name.id == leaf)
+        .find(|e| e.name.text.as_ref() == leaf)
         .ok_or(ForeignTargetErr::NotExported)?;
     if row.vis != Vis::Pub {
         return Err(ForeignTargetErr::NotExported);

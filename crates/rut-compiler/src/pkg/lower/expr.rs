@@ -177,12 +177,21 @@ impl<'a, 'b> Lowerer<'a, 'b> {
         index: Option<u32>,
         field_ty: &TypeKey,
         recv_ty: &TypeKey,
-        name: rut_ir::IdentId,
+        name: &rut_ir::Name,
     ) -> TcResult<TypeId> {
         let sp = ir.span(node);
-        let _ = self.lower_expr(ir, recv)?;
+        let rty = self.lower_expr(ir, recv)?;
         let rreg = self.code.last_reg();
-        let idx = index.unwrap_or_else(|| panic!("open field {name:?} on {recv_ty:?}"));
+        let idx = index.unwrap_or_else(|| {
+            let fields = match self.types.table().kind(rty) {
+                TyKind::Struct { fields } => fields,
+                _ => panic!("open field {name:?} on {recv_ty:?}"),
+            };
+            fields
+                .iter()
+                .position(|f| f.name.id == name.id)
+                .unwrap_or_else(|| panic!("open field {name:?} on {recv_ty:?}")) as u32
+        });
         let fty = self.ty(field_ty)?;
         let dst = self.new_reg(fty);
         self.emit(

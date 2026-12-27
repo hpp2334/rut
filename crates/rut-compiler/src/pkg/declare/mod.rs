@@ -165,7 +165,7 @@ fn bound_rows(
             out.push(crate::keyed::BoundRow {
                 param: crate::keyed::GenericParamKey {
                     owner: owner.clone(),
-                    param: n.id,
+                    param: n,
                 },
                 bound,
             });
@@ -345,7 +345,7 @@ fn build_methods(
                         .map(|g| {
                             crate::keyed::TypeKey::GenericParam(crate::keyed::GenericParamKey {
                                 owner: entry.key.clone(),
-                                param: g.id,
+                                param: g.clone(),
                             })
                         })
                         .collect(),
