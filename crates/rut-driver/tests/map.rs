@@ -50,7 +50,7 @@ fn assert_clean(src: &str) {
 fn compile_child(src: &str, kinds: &str) -> rut_compiler::GraphOutput {
     let child = ModuleSource {
         text: kinds.to_string(),
-        file: "kinds/index.rut".to_string(),
+        module_path: "kinds/index.rut".to_string(),
     };
     let pkg = Pkg::builder("test", src)
         .children(BTreeMap::from([("kinds".to_string(), child)]))

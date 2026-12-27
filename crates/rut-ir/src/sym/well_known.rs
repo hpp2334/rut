@@ -374,7 +374,7 @@ pub const TUPLE: IdentId = IdentId(120);
 pub const IFACE_OBJ: IdentId = IdentId(121);
 pub const CELL: IdentId = IdentId(122);
 pub const FN: IdentId = IdentId(123);
-// appended: the intrinsic table spellings + the legacy enum helper name
+// appended: the intrinsic table spellings + the enum helper name
 pub const CAPTURE: IdentId = IdentId(124);
 pub const TO_INT: IdentId = IdentId(125);
 // the crossing optionals' row names (the one-lane-table law): the boot

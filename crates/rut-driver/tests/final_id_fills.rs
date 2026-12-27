@@ -60,7 +60,7 @@ offer function main() -> nil {
 fn mod_source(file: &str, text: &str) -> ModuleSource {
     ModuleSource {
         text: text.to_string(),
-        file: file.to_string(),
+        module_path: file.to_string(),
     }
 }
 

@@ -95,102 +95,96 @@ impl TyKind {
 }
 
 impl RutType {
-    /// Visit the row's own ids: the instantiation base and arguments,
-    /// then the kind's.
+    /// Visit the row's own ids: the kind's.
     pub(crate) fn for_each_type_id(&self, f: &mut impl FnMut(TypeId)) {
-        if let Some(inst) = &self.inst {
-            f(inst.base);
-            for &a in &inst.args {
-                f(a);
+        self.kind.for_each_type_id(f);
+    }
+}
+
+/// One mutable id-bearing reference inside an op, handed to `Op::map_refs`.
+pub enum Ref<'a> {
+    Fn(&'a mut u32),
+    Slot(&'a mut u32),
+    Const(&'a mut u32),
+}
+
+impl TyKind {
+    /// Map every embedded type id and interface id through the closures.
+    pub fn map_ids(&mut self, ty: &dyn Fn(TypeId) -> TypeId, iface: &dyn Fn(u32) -> u32) {
+        match self {
+            TyKind::Nil
+            | TyKind::Prim(_)
+            | TyKind::Str
+            | TyKind::Bytes
+            | TyKind::Opaque
+            | TyKind::Enum { .. }
+            | TyKind::Param { .. }
+            | TyKind::Err => {}
+            TyKind::Array { elem } => *elem = ty(*elem),
+            TyKind::Map { key, val } => {
+                *key = ty(*key);
+                *val = ty(*val);
+            }
+            TyKind::Opt { elem } => *elem = ty(*elem),
+            TyKind::Future { elem } => *elem = ty(*elem),
+            TyKind::Struct { fields } => {
+                for field in fields {
+                    field.ty = ty(field.ty);
+                }
+            }
+            TyKind::IfaceObj { iface_id, args, .. } => {
+                *iface_id = iface(*iface_id);
+                for a in args {
+                    *a = ty(*a);
+                }
+            }
+            TyKind::Fn { params, ret } => {
+                for p in params {
+                    *p = ty(*p);
+                }
+                *ret = ty(*ret);
             }
         }
-        self.kind.for_each_type_id(f);
+    }
+}
+
+impl IfaceDesc {
+    /// Map every type id carried by the descriptor.
+    pub fn map_type_ids(&mut self, f: &dyn Fn(TypeId) -> TypeId) {
+        for a in &mut self.args {
+            *a = f(*a);
+        }
+        for m in &mut self.methods {
+            for p in &mut m.params {
+                *p = f(*p);
+            }
+            m.ret = f(m.ret);
+        }
     }
 }
 
 impl Op {
     /// THE table of which ops carry a `TypeId` operand: every carrier
-    /// maps through `f`, every other op passes through unchanged. The
-    /// match is exhaustive with NO wildcard — a new variant, or a new
-    /// id-bearing operand on an existing one, breaks this build until
-    /// the table names it. This is the one place the question "does
-    /// this op carry a type id?" has an answer; the walk rides it.
-    pub fn map_type_ids(self, f: &mut impl FnMut(TypeId) -> TypeId) -> Op {
+    /// maps in place through `f`, every other op passes through
+    /// unchanged. The match is exhaustive with NO wildcard — a new
+    /// variant, or a new id-bearing operand on an existing one, breaks
+    /// this build until the table names it.
+    pub fn map_type_ids(&mut self, f: &mut dyn FnMut(TypeId) -> TypeId) {
         match self {
-            Op::NewCell { dst, ty } => Op::NewCell { dst, ty: f(ty) },
-            Op::MakeRecord {
-                dst,
-                ty,
-                argv_off,
-                argc,
-            } => Op::MakeRecord {
-                dst,
-                ty: f(ty),
-                argv_off,
-                argc,
-            },
-            Op::Own { dst, src, ty } => Op::Own {
-                dst,
-                src,
-                ty: f(ty),
-            },
-            Op::MakeOpt { dst, src, ty } => Op::MakeOpt {
-                dst,
-                src,
-                ty: f(ty),
-            },
-            Op::DecodeUtf8 { dst, src, ty } => Op::DecodeUtf8 {
-                dst,
-                src,
-                ty: f(ty),
-            },
-            Op::MapNew { dst, ty, cap } => Op::MapNew {
-                dst,
-                ty: f(ty),
-                cap,
-            },
-            Op::MapEntries { dst, map, ty } => Op::MapEntries {
-                dst,
-                map,
-                ty: f(ty),
-            },
-            Op::ArrNew { dst, ty, len } => Op::ArrNew {
-                dst,
-                ty: f(ty),
-                len,
-            },
-            Op::ArrLit {
-                dst,
-                ty,
-                argv_off,
-                argc,
-            } => Op::ArrLit {
-                dst,
-                ty: f(ty),
-                argv_off,
-                argc,
-            },
-            Op::EnumNew { dst, ty, member } => Op::EnumNew {
-                dst,
-                ty: f(ty),
-                member,
-            },
-            Op::Unbox { dst, box_, ty } => Op::Unbox {
-                dst,
-                box_,
-                ty: f(ty),
-            },
-            Op::Box { dst, val, ty } => Op::Box {
-                dst,
-                val,
-                ty: f(ty),
-            },
-            Op::Holds { dst, obj, ty } => Op::Holds {
-                dst,
-                obj,
-                ty: f(ty),
-            },
-            op @ (Op::Mov { .. }
+            Op::NewCell { ty, .. }
+            | Op::MakeRecord { ty, .. }
+            | Op::Own { ty, .. }
+            | Op::MakeOpt { ty, .. }
+            | Op::DecodeUtf8 { ty, .. }
+            | Op::MapNew { ty, .. }
+            | Op::MapEntries { ty, .. }
+            | Op::ArrNew { ty, .. }
+            | Op::ArrLit { ty, .. }
+            | Op::EnumNew { ty, .. }
+            | Op::Unbox { ty, .. }
+            | Op::Box { ty, .. }
+            | Op::Holds { ty, .. } => *ty = f(*ty),
+            Op::Mov { .. }
             | Op::MovRef { .. }
             | Op::Const { .. }
             | Op::ConstRaw { .. }
@@ -254,19 +248,149 @@ impl Op {
             | Op::Panic { .. }
             | Op::Conv { .. }
             | Op::StrCodeAt { .. }
-            | Op::LoopHead
-            | Op::Pad { .. }) => op,
+            | Op::LoopHead => {}
+            Op::Pad { .. } => {}
+        }
+    }
+
+    /// Visit every id-bearing operand: `Call.func`, `MakeClosure.func`,
+    /// `MakeFuture.func`, `HostFuture.{poll,take,cancel}` (`Ref::Fn`);
+    /// `CallI.slot`, `MakeFutureI.slot` (`Ref::Slot`); `Const.k`
+    /// (`Ref::Const`).
+    pub fn map_refs(&mut self, f: &mut dyn FnMut(Ref<'_>)) {
+        match self {
+            Op::Call { func, .. } | Op::MakeClosure { func, .. } | Op::MakeFuture { func, .. } => {
+                f(Ref::Fn(func))
+            }
+            Op::HostFuture {
+                poll, take, cancel, ..
+            } => {
+                f(Ref::Fn(poll));
+                f(Ref::Fn(take));
+                f(Ref::Fn(cancel));
+            }
+            Op::CallI { slot, .. } | Op::MakeFutureI { slot, .. } => f(Ref::Slot(slot)),
+            Op::Const { k, .. } => f(Ref::Const(k)),
+            _ => {}
         }
     }
 
     /// Visit every `TypeId` operand — rides [`Op::map_type_ids`], so
     /// the table stays the one exhaustive answer.
     pub(crate) fn for_each_type_id(&self, f: &mut impl FnMut(TypeId)) {
-        let mut g = |t: TypeId| {
+        let mut copy = self.clone();
+        copy.map_type_ids(&mut |t| {
             f(t);
             t
+        });
+    }
+}
+
+/// One unsettled reference the proof found.
+#[derive(Clone, Debug)]
+pub struct Unsettled {
+    pub kind: &'static str,
+    pub site: String,
+    pub id: u32,
+}
+
+impl Program {
+    /// The reference proof: the first type, function, slot, interface or
+    /// const index the program carries that names no row/table entry.
+    pub fn unsettled_ref(&self) -> Option<Unsettled> {
+        let mut found: Option<Unsettled> = None;
+        let mut miss = |kind: &'static str, site: &str, id: u32, ok: bool| {
+            if found.is_none() && !ok {
+                found = Some(Unsettled {
+                    kind,
+                    site: site.to_string(),
+                    id,
+                });
+            }
         };
-        let _ = self.clone().map_type_ids(&mut g);
+        let ntypes = self.types.rows.len() as u32;
+        let nfuncs = self.funcs.len() as u32;
+        let nifaces = self.ifaces.len() as u32;
+        let nslots = self.iface_slots.len() as u32;
+        let nconsts = self.consts.len() as u32;
+        self.for_each_type_id(&mut |site, id| {
+            miss(
+                "type",
+                &site.to_string(),
+                id.as_bits(),
+                id.as_bits() < ntypes,
+            );
+        });
+        for d in &self.ifaces {
+            for &a in &d.args {
+                miss("type", "ifaces", a.as_bits(), a.as_bits() < ntypes);
+            }
+            for m in &d.methods {
+                for &p in &m.params {
+                    miss("type", "ifaces", p.as_bits(), p.as_bits() < ntypes);
+                }
+                miss("type", "ifaces", m.ret.as_bits(), m.ret.as_bits() < ntypes);
+            }
+        }
+        for row in &self.types.rows {
+            if let TyKind::IfaceObj { iface_id, .. } = &row.kind {
+                miss("iface", "types", *iface_id, *iface_id < nifaces);
+            }
+        }
+        for &(t, i) in &self.type_impls {
+            miss("type", "type_impls", t.as_bits(), t.as_bits() < ntypes);
+            miss("iface", "type_impls", i, i < nifaces);
+        }
+        for (i, row) in self.vtables.iter().enumerate() {
+            for (slot, ent) in row.iter().enumerate() {
+                if let Some(fid) = ent {
+                    miss("fn", "vtables", *fid, *fid < nfuncs);
+                }
+                if slot as u32 >= nslots && ent.is_some() {
+                    miss("slot", "vtables", slot as u32, false);
+                }
+                let _ = i;
+            }
+        }
+        for (i, d) in self.disposal_impls.iter().enumerate() {
+            if let Some(fid) = d {
+                miss("fn", "disposal_impls", *fid, *fid < nfuncs);
+            }
+            let _ = i;
+        }
+        for c in &self.consts {
+            if let crate::program::ConstVal::TypeId(t) = c {
+                miss("type", "consts", t.as_bits(), t.as_bits() < ntypes);
+            }
+        }
+        for f in &self.funcs {
+            for &t in &f.params {
+                miss("type", "funcs", t.as_bits(), t.as_bits() < ntypes);
+            }
+            miss("type", "funcs", f.ret.as_bits(), f.ret.as_bits() < ntypes);
+            for &t in &f.regs {
+                miss("type", "funcs", t.as_bits(), t.as_bits() < ntypes);
+            }
+            for op in &f.code {
+                let mut copy = op.clone();
+                copy.map_type_ids(&mut |t| {
+                    miss("type", "funcs.code", t.as_bits(), t.as_bits() < ntypes);
+                    t
+                });
+                copy.map_refs(&mut |r| match r {
+                    Ref::Fn(fid) => {
+                        miss("fn", "funcs.code", *fid, *fid < nfuncs);
+                    }
+                    Ref::Slot(slot) => {
+                        miss("slot", "funcs.code", *slot, *slot < nslots);
+                    }
+                    Ref::Const(k) => {
+                        miss("const", "funcs.code", *k, *k < nconsts);
+                    }
+                });
+            }
+        }
+        found
     }
 }
 

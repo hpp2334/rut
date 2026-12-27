@@ -1,10 +1,9 @@
 //! Loops and their analysis: `for..of` lowering with its destructure check, and the break-binding scan behind `while`'s fall-through verdict.
 
-use super::slice::{SliceInfo, SliceSource};
 use super::*;
 use crate::pkg::state::TypeComposing;
 
-impl<'a, 'b, 'r> FnCompiler<'a, 'b, 'r> {
+impl<'a, 'b> FnCompiler<'a, 'b> {
     /// `while (true)` with no `break` bound to THIS loop never falls
     /// through: every exit from the body region is a `return` (leaves
     /// the function) or a `continue` (re-enters the head), so the loop's end
@@ -133,7 +132,7 @@ impl<'a, 'b, 'r> FnCompiler<'a, 'b, 'r> {
                 sp,
                 format!(
                     "for-of destructuring needs a tuple element — got `{}`",
-                    self.types.name(elem)
+                    self.ty_name(elem)
                 ),
             );
             return Err(());
@@ -158,44 +157,72 @@ impl<'a, 'b, 'r> FnCompiler<'a, 'b, 'r> {
         h: Handle<WhileNode>,
         sp: ModuleFileSpan,
     ) -> TcResult<()> {
+        let m = self.recorder.mark();
+        let (cond_ast, body_ast) = {
+            let n = h.get(self.ast());
+            (n.cond, n.body)
+        };
+        let never_falls = self.while_never_falls_through(cond_ast, body_ast);
+        if let Err(e) = self.compile_while_inner(h, sp) {
+            self.recorder.abort(m);
+            return Err(e);
+        }
+        let ch = self.recorder.peek_children(m);
+        let kind = crate::typed::Kind::While {
+            cond: ch[0],
+            body: ch[1],
+            never_falls,
+        };
+        let key = self.types.key_of(TY_NIL);
+        self.recorder.node(kind, key, m, sp);
+        Ok(())
+    }
+
+    fn compile_while_inner(&mut self, h: Handle<WhileNode>, _sp: ModuleFileSpan) -> TcResult<()> {
         let WhileNode { cond, body, .. } = h.get(self.ast()).clone();
-        // Loops keep the conservative rule — the condition can
-        // be false on the first test, so the body's returns
-        // stay inside it — EXCEPT the `while (true)` scan-loop:
-        // with the condition spelled literal `true` and no
-        // `break` bound to THIS loop, the body's only exits are
-        // `return` and `continue`, so control can never reach
-        // the loop's end label (the json reader's shape; the
-        // same law rustc applies to `loop {}`). Snapshot in,
-        // restore-or-terminate out.
-        let saved = self.flow.terminated();
-        self.flow.set_terminated(false);
-        let l_head = self.new_label();
-        let l_body = self.new_label();
-        let l_end = self.new_label();
-        self.bind(l_head);
-        self.emit(Op::LoopHead, sp);
+        let saved = self.recorder.terminated();
+        self.recorder.set_terminated(false);
         self.compile_expr(cond, Some(TY_BOOL))?;
-        let cond_reg = self.code.last_reg();
-        self.br(cond_reg, l_body, l_end);
-        self.bind(l_body);
-        self.flow.push_loop(l_head, l_end);
+        self.recorder.push_loop();
         self.compile_block(body)?;
-        self.flow.pop_loop();
-        self.jmp(l_head);
-        self.bind(l_end);
-        self.flow
+        self.recorder.pop_loop();
+        self.recorder
             .set_terminated(saved || self.while_never_falls_through(cond, body));
         Ok(())
     }
 
     /// The three-clause `for` loop: the loop-owned induction binding, the
-    /// continue label, the update.
+    /// continue scope, the update.
     pub(crate) fn compile_for_c(
         &mut self,
         h: Handle<ForCNode>,
         sp: ModuleFileSpan,
     ) -> TcResult<()> {
+        let start = self.fn_scope.mark();
+        let m = self.recorder.mark();
+        if let Err(e) = self.compile_for_c_inner(h, sp) {
+            self.recorder.abort(m);
+            return Err(e);
+        }
+        let ch = self.recorder.peek_children(m);
+        let locals = self.fn_scope.locals_since(start);
+        let binding = locals
+            .first()
+            .map(|(b, _, t)| (*b, self.types.key_of(*t)))
+            .unwrap_or((crate::keyed::BindingId(0), self.types.key_of(TY_NIL)));
+        let kind = crate::typed::Kind::ForC {
+            init: ch[0],
+            cond: ch[1],
+            update: ch[3],
+            body: ch[2],
+            binding,
+        };
+        let key = self.types.key_of(TY_NIL);
+        self.recorder.node(kind, key, m, sp);
+        Ok(())
+    }
+
+    fn compile_for_c_inner(&mut self, h: Handle<ForCNode>, sp: ModuleFileSpan) -> TcResult<()> {
         let ForCNode {
             var,
             init,
@@ -204,35 +231,17 @@ impl<'a, 'b, 'r> FnCompiler<'a, 'b, 'r> {
             body,
             ..
         } = h.get(self.ast()).clone();
-        let var_sp = var;
-        // loops never terminate (see `While`)
-        let saved = self.flow.terminated();
-        self.flow.set_terminated(false);
-        // induction var is loop-owned; bind directly
-        // to the initializer's register. The header's
-        // `mut` IS the binding's write law: without it, an
-        // update/body assignment to the var is an error
+        let saved = self.recorder.terminated();
+        self.recorder.set_terminated(false);
         let t = self.compile_expr(init, None)?;
-        let reg = self.code.last_reg();
-        self.bind_local(self.ir_name(var_sp), reg, t, false, Vec::new(), sp);
-        let l_head = self.new_label();
-        let l_body = self.new_label();
-        let l_end = self.new_label();
-        self.bind(l_head);
-        self.emit(Op::LoopHead, sp);
+        self.bind_local(self.ir_name(var), t, false, Vec::new());
         self.compile_expr(cond, Some(TY_BOOL))?;
-        let cond_reg = self.code.last_reg();
-        self.br(cond_reg, l_body, l_end);
-        self.bind(l_body);
-        let l_cont = self.new_label();
-        self.flow.push_loop(l_cont, l_end);
+        self.recorder.push_loop();
         self.compile_block(body)?;
-        self.flow.pop_loop();
-        self.bind(l_cont);
+        self.recorder.pop_loop();
         self.compile_expr(update, None)?;
-        self.jmp(l_head);
-        self.bind(l_end);
-        self.flow.set_terminated(saved);
+        let _ = sp;
+        self.recorder.set_terminated(saved);
         Ok(())
     }
 
@@ -245,202 +254,126 @@ impl<'a, 'b, 'r> FnCompiler<'a, 'b, 'r> {
         body: Handle<BlockNode>,
         sp: ModuleFileSpan,
     ) -> TcResult<()> {
+        let m = self.recorder.mark();
+        if let Err(e) = self.compile_for_of_inner(var, is_const, destructure, iter, body, sp) {
+            self.recorder.abort(m);
+            return Err(e);
+        }
+        let ch = self.recorder.peek_children(m);
+        let (loop_bindings, destructure, map) =
+            self.recorder
+                .take_for_bindings()
+                .unwrap_or((Vec::new(), false, false));
+        let kind = crate::typed::Kind::ForOf {
+            iter: ch[0],
+            body: ch[1],
+            loop_bindings,
+            destructure,
+            map,
+        };
+        let key = self.types.key_of(TY_NIL);
+        self.recorder.node(kind, key, m, sp);
+        Ok(())
+    }
+
+    fn compile_for_of_inner(
+        &mut self,
+        var: rut_ast::Name,
+        is_const: bool,
+        destructure: Option<Vec<rut_ast::Name>>,
+        iter: ExprRef,
+        body: Handle<BlockNode>,
+        sp: ModuleFileSpan,
+    ) -> TcResult<()> {
         let var_sp = var;
-        let var = var.ident;
+        let _var = var.ident;
         let mut it = self.compile_expr(iter, None)?;
-        let mut iter_reg = self.code.last_reg();
-        // the law: the sequence never peels — `for (x of opt)` on a
-        // `?[T]` demands the assert (`for (x of opt!)`)
+        let map_entry = matches!(self.types.table().kind(it), TyKind::Map { .. });
         self.demand_assert(it, sp)?;
-        // the quiet-audit law: a poison sequence already diagnosed at
-        // its own failure — the sequence verdict on `<err>` stays
-        // silent (the loop cannot lower; the loop var poisons for the
-        // body, its uses read the failed-let silence)
         if self.types.is_err(it) {
             return Err(());
         }
-        // a map sequence yields the entry pair `(K, V)`: ONE
-        // `MapEntries` snapshot into a fresh `[(K, V)]` register, then
-        // the ordinary array loop below (puts/removes in the body never
-        // touch the snapshot; birth order is the table's).
         if let TyKind::Map { key, val } = *self.types.table().kind(it) {
             let elem = TypeComposing::tuple(vec![key, val]).intern(self.types, self.names);
             self.check_for_of_destructure(destructure.as_deref(), elem, sp)?;
             let entries_ty = TypeComposing::array(elem).intern(self.types, self.names);
-            let entries = self.new_reg(entries_ty);
-            self.emit(
-                Op::MapEntries {
-                    dst: entries,
-                    map: iter_reg,
-                    ty: elem,
-                },
-                sp,
-            );
             it = entries_ty;
-            iter_reg = entries;
         }
-        // the builtin sequences (`[T]`, str, bytes) keep their fused
-        // loops — `for..of` takes a sequence and nothing else (v31
-        // retired the `[iterable]` designated member: a user type
-        // drives its own iteration through ordinary member calls)
+        if self.placeholder_head(it) {
+            self.build.err(
+                sp,
+                format!(
+                    "`{}` has a bare type parameter for its element type — a template cannot index or iterate it",
+                    self.ty_name(it)
+                ),
+            );
+            return Err(());
+        }
         let info = match self.slice_info(it) {
             Some(info) => info,
-            None if self.placeholder_head(it) => SliceInfo {
-                source: SliceSource::Array,
-                elem: it,
-            },
             None => {
                 self.build.err(
                     sp,
                     format!(
                         "`for (let .. of ..)` needs a sequence — `{}` is not one",
-                        self.types.name(it)
+                        self.ty_name(it)
                     ),
                 );
                 return Err(());
             }
         };
         let elem_ty = info.elem;
-        // the header's tuple pattern binds the element's fields (the
-        // same `let` destructuring shape); a plain binder takes the
-        // element itself (for a map, the `(K, V)` pair)
         self.check_for_of_destructure(destructure.as_deref(), elem_ty, sp)?;
-        let idx = self.new_reg(TY_I32);
-        self.emit(Op::ConstRaw { dst: idx, bits: 0 }, sp);
-        // the sugar law: the loop var is ONE variable reassigned per
-        // iteration. When a closure site captures it, the binding is
-        // cell-backed: the hidden cell mints ONCE here (nil-initial,
-        // the per-iteration store precedes any read), every iteration
-        // stores into it, reads go through the accessor, and captures
-        // pool the cell — the fused form behaves exactly like the
-        // desugared one. A DESTRUCTURED header binds fresh names per
-        // iteration (the `let` shape), so no shared cell applies.
-        let mut var_cell: Option<TypeId> = None;
-        let mut cell_reg = NOREG;
-        if destructure.is_none() && self.captures.is_captured(var) {
-            let cty = self
-                .captures
-                .mint_cell(self.types, self.ir_name(var_sp), elem_ty);
-            let crec = self.new_reg(cty);
-            let null = self.new_reg(elem_ty);
-            self.emit(Op::ConstRaw { dst: null, bits: 0 }, sp);
-            {
-                let (argv_off, argc) = self.pool_args(&[null]);
-                self.emit(
-                    Op::MakeRecord {
-                        dst: crec,
-                        ty: cty,
-                        argv_off,
-                        argc,
-                    },
-                    sp,
-                );
-            }
-            var_cell = Some(cty);
-            cell_reg = crec;
-        }
-        // read a source's length once, before the back-edge — the
-        // snapshot-iteration law: a growable `[T]`'s body pushes do not
-        // extend the walk (`str`/`bytes` are immutable). An `implement Iter`
-        // accessor stays inside the loop
-        let hoisted_len = if info.snapshot_len() {
-            Some(self.emit_slice_len(iter_reg, &info, sp)?)
-        } else {
-            None
-        };
-        let l_head = self.new_label();
-        let l_body = self.new_label();
-        let l_end = self.new_label();
-        let l_cont = self.new_label();
-        self.bind(l_head);
-        self.emit(Op::LoopHead, sp);
-        let len_reg = match hoisted_len {
-            Some(r) => r,
-            None => self.emit_slice_len(iter_reg, &info, sp)?,
-        };
-        let cond_reg = self.new_reg(TY_BOOL);
-        self.emit(cmpop(CmpOp::Lt, PrimTy::I32, cond_reg, idx, len_reg), sp);
-        self.br(cond_reg, l_body, l_end);
-        self.bind(l_body);
-        // var = iter[idx]; the dst register is the loop variable (one reg
-        // reused every iteration, overwritten/released by the element op).
-        // The shared element yields as-is: a `?T` element
-        // (`[?T]` arrays) binds its handle and
-        // every use auto-derefs; scalars copy their slot.
-        let var_reg = self.emit_slice_get(iter_reg, idx, &info, sp)?;
+        let local_mark = self.fn_scope.mark();
+        let mut loop_var_binding: Option<crate::keyed::BindingId> = None;
         let bound = match destructure.as_deref() {
             Some(names) => {
                 if self.placeholder_mentions(elem_ty) {
                     for n in names {
-                        let r = self.new_reg(elem_ty);
-                        self.bind_local(self.ir_name(*n), r, elem_ty, is_const, Vec::new(), sp);
+                        let b = self
+                            .fn_scope
+                            .bind(self.ir_name(*n), elem_ty, is_const, Vec::new());
+                        self.recorder
+                            .bind(b, self.ir_name(*n), self.types.key_of(elem_ty));
                         self.env.set_union_sym(n.ident, None);
                     }
                 } else {
                     let TyKind::Struct { fields } = self.types.table().kind(elem_ty).clone() else {
                         unreachable!("check_for_of_destructure admitted the tuple")
                     };
-                    self.bind_tuple_fields(var_reg, &fields, names, is_const, sp);
+                    self.bind_tuple_fields(&fields, names, is_const);
                 }
                 names.len()
             }
             None => {
-                match var_cell {
-                    Some(cty) => {
-                        // the element store: into the shared cell (the
-                        // binding's register holds the cell, stable across
-                        // iterations). The per-iteration element store is
-                        // machinery, never gated by `const`.
-                        let repr = self.types.table().repr_of(elem_ty);
-                        self.emit(
-                            Op::SetF {
-                                obj: cell_reg,
-                                field: 0,
-                                val: var_reg,
-                                repr,
-                            },
-                            sp,
-                        );
-                        self.fn_scope.bind_cell(
-                            self.ir_name(var_sp),
-                            cell_reg,
-                            elem_ty,
-                            is_const,
-                            Vec::new(),
-                            cty,
-                        );
-                    }
-                    None => {
-                        self.fn_scope.bind(
-                            self.ir_name(var_sp),
-                            var_reg,
-                            elem_ty,
-                            is_const,
-                            Vec::new(),
-                        );
-                    }
-                }
+                let b = self
+                    .fn_scope
+                    .bind(self.ir_name(var_sp), elem_ty, is_const, Vec::new());
+                self.recorder
+                    .bind(b, self.ir_name(var_sp), self.types.key_of(elem_ty));
+                loop_var_binding = Some(b);
                 1
             }
         };
-        self.flow.push_loop(l_cont, l_end);
+        let loop_bindings: Vec<(crate::keyed::BindingId, crate::keyed::TypeKey)> = self
+            .fn_scope
+            .locals_since(local_mark)
+            .into_iter()
+            .map(|(b, _, t)| (b, self.types.key_of(t)))
+            .collect();
+        let loop_bindings = if loop_bindings.is_empty() {
+            loop_var_binding
+                .map(|b| vec![(b, self.types.key_of(elem_ty))])
+                .unwrap_or_default()
+        } else {
+            loop_bindings
+        };
+        self.recorder
+            .note_for_bindings(loop_bindings, destructure.is_some(), map_entry);
+        self.recorder.push_loop();
         self.compile_block(body)?;
-        self.flow.pop_loop();
+        self.recorder.pop_loop();
         self.fn_scope.unbind(bound);
-        self.bind(l_cont);
-        let one = self.new_reg(TY_I32);
-        self.emit(Op::ConstRaw { dst: one, bits: 1 }, sp);
-        let next = self.new_reg(TY_I32);
-        self.emit(arith(ArithOp::Add, PrimTy::I32, next, idx, one), sp);
-        self.emit(
-            Op::Mov {
-                dst: idx,
-                src: next,
-            },
-            sp,
-        );
-        self.jmp(l_head);
-        self.bind(l_end);
         Ok(())
     }
 }

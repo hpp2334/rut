@@ -13,8 +13,9 @@ use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 
 /// The exact root `pub use` identifier set of the compiler class face.
-const EXPECTED_ROOT_PUB_USE: [&str; 33] = [
+const EXPECTED_ROOT_PUB_USE: [&str; 34] = [
     "CompileOutput",
+    "DoubledSpelling",
     "GraphOutput",
     "BadSpec",
     "Spec",
@@ -84,15 +85,31 @@ fn src_files() -> Vec<PathBuf> {
 fn internal_files() -> Vec<PathBuf> {
     let src = src_root();
     let mut files = Vec::new();
-    for dir in ["pkg/state", "pkg/declare", "pkg/resolve", "pkg/body"] {
+    for dir in [
+        "pkg/state",
+        "pkg/declare",
+        "pkg/resolve",
+        "pkg/body",
+        "pkg/lower",
+        "typed",
+    ] {
         collect_rs(&src.join(dir), &mut files);
     }
     for rel in [
         "graph/walk.rs",
-        "graph/emit.rs",
         "graph/program.rs",
         "graph/imports.rs",
         "graph/inputs.rs",
+        "keyed/data.rs",
+        "keyed/key.rs",
+        "keyed/label.rs",
+        "keyed/native.rs",
+        "link/mod.rs",
+        "link/label.rs",
+        "pkg/data.rs",
+        "pkg/label.rs",
+        "pkg/typecheck.rs",
+        "pkg/templates.rs",
         "pkg/pipeline.rs",
         "pkg/bind.rs",
         "pkg/roots.rs",

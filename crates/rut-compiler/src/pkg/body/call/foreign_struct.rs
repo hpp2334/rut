@@ -1,9 +1,11 @@
 //! Used-struct calls: a consumer's `Logger.new(..)` / `b.append(..)` against a struct that compiled in another package — the plain-struct direct binding and the generic struct's mirror instantiation.
 
+use crate::keyed::NativeTable;
 use crate::pkg::body::*;
 use crate::pkg::state::TcResult;
 
-impl<'a, 'b, 'r> FnCompiler<'a, 'b, 'r> {
+use crate::keyed::{BodyKey, CallTarget, MemberKey, MemberSig, NativeId, TypeKey};
+impl<'a, 'b> FnCompiler<'a, 'b> {
     /// The signature of an foreign inherent method under the receiver's
     /// instantiation: the row's carried types spell the exporter's
     /// table — placeholder leaves (`#<param>`, and `#Self` for a
@@ -33,7 +35,7 @@ impl<'a, 'b, 'r> FnCompiler<'a, 'b, 'r> {
                     self.build,
                     self.pkg_scope,
                     self.names,
-                    self.emit,
+                    &mut AskCtx::new(self.inputs, self.pkg_scope, self.hosts),
                     p,
                     &env,
                 )
@@ -43,7 +45,7 @@ impl<'a, 'b, 'r> FnCompiler<'a, 'b, 'r> {
             self.build,
             self.pkg_scope,
             self.names,
-            self.emit,
+            &mut AskCtx::new(self.inputs, self.pkg_scope, self.hosts),
             ret,
             &env,
         );
@@ -84,8 +86,8 @@ impl<'a, 'b, 'r> FnCompiler<'a, 'b, 'r> {
         );
         if !takes_self {
             let owner = dname
-                .map(|d| self.pkg_scope.type_text(d, self.types))
-                .unwrap_or_else(|| self.types.name(rt).to_string());
+                .map(|d| self.type_label_text(d))
+                .unwrap_or_else(|| self.ty_name(rt).to_string());
             self.build.err(
                 sp,
                 format!(
@@ -177,8 +179,8 @@ impl<'a, 'b, 'r> FnCompiler<'a, 'b, 'r> {
                             .collect::<Vec<_>>()
                             .join(", ");
                         let recv = dname
-                            .map(|d| self.pkg_scope.type_text(d, self.types))
-                            .unwrap_or_else(|| self.types.name(rt).to_string());
+                            .map(|d| self.type_label_text(d))
+                            .unwrap_or_else(|| self.ty_name(rt).to_string());
                         self.build.err(sp, format!(
                             "cannot infer `{}` of `{}::{}` from an unannotated lambda — annotate its parameters (`function(x: T) ..`) or spell the type argument (`::{}<{}>(..)`)",
                             free_names, recv, name.text, name.text, free_names,
@@ -192,6 +194,7 @@ impl<'a, 'b, 'r> FnCompiler<'a, 'b, 'r> {
             // start at params[1]), binding the method's generics from
             // the arguments. The env keys are the method row's own
             // carried Param rows (Law 5).
+            self.recorder.note_pre_args(args.len());
             let mparams = self.pkg_scope.foreign_inherents()[ih].methods[midx]
                 .params
                 .clone();
@@ -204,13 +207,13 @@ impl<'a, 'b, 'r> FnCompiler<'a, 'b, 'r> {
                         self.build,
                         self.pkg_scope,
                         self.names,
-                        self.emit,
+                        &mut AskCtx::new(self.inputs, self.pkg_scope, self.hosts),
                         p,
                         &env0,
                     )
                 })
                 .collect();
-            let mut arg_tys = Vec::new();
+            let mut arg_tys: Vec<TypeId> = Vec::new();
             for (i, a) in args.iter().enumerate() {
                 let hint = match self.types.table().kind(ptys0[i]) {
                     TyKind::Param { name } if mgen.iter().any(|g| g.id == name.id) => None,
@@ -255,7 +258,6 @@ impl<'a, 'b, 'r> FnCompiler<'a, 'b, 'r> {
         // T → Vec<Todo> through the frame's substitution) — the env
         // swaps in WHOLE, the arguments compile under it (BC5)
         let saved = self.env.see_as(full_subst.clone(), self.env.self_ty());
-        let mut aregs = Vec::new();
         for (i, a) in args.iter().enumerate() {
             // the receiver IS params[0]: the site's args start at [1]
             let want = ptys[i + 1];
@@ -266,73 +268,53 @@ impl<'a, 'b, 'r> FnCompiler<'a, 'b, 'r> {
                     format!(
                         "argument {} is `{}`, `{}` expected",
                         i + 1,
-                        self.types.name(t),
-                        self.types.name(want)
+                        self.ty_name(t),
+                        self.ty_name(want)
                     ),
                 );
             }
-            aregs.push(self.code.last_reg());
         }
         self.env.unsee(saved);
         // the v36 intrinsic table: an engine-implemented member lowers at
         // the call site from the export row's linkage (no body exists here)
-        if self.pkg_scope.foreign_inherents()[ih].is_intrinsic {
-            let owner = dname.unwrap_or_else(|| self.types.table().type_at(rt).name.id);
-            match self.lower_intrinsic_method(
-                owner,
-                name.id,
-                Some(rreg),
-                &aregs,
-                &ptys[1..],
-                ret_ty,
-                sp,
-            ) {
-                Some(r) => return r,
-                None => {
-                    self.build.err(
-                        sp,
-                        format!(
-                            "`{}::{}` has no intrinsic lowering",
-                            self.pkg_scope.type_text(owner, self.types),
-                            name.text
-                        ),
-                    );
-                    return Err(());
-                }
-            }
+        if let Some(r) = self.foreign_intrinsic_method(
+            ih,
+            midx,
+            dname,
+            rt,
+            rreg,
+            &[],
+            &ptys,
+            ret_ty,
+            &name,
+            &full_subst,
+            takes_self,
+            m.is_async,
+            sp,
+        )? {
+            return Ok(r);
         }
-        let dst = if ret_ty == TY_NIL {
-            None
-        } else {
-            Some(self.new_reg(ret_ty))
-        };
         // the instantiation ask: a generic struct's method OR a generic
         // method on a plain struct — the bodies live in the owner
         let needs_mirror = dname.is_some() || !mgen.is_empty();
-        let fid = self.foreign_method_fid(dname, rt, &name, &full_subst, needs_mirror, func)?;
+        let _fid = self.foreign_method_fid(dname, rt, &name, &full_subst, needs_mirror, func)?;
+        self.record_foreign_method_target(
+            ih,
+            midx,
+            rt,
+            &full_subst,
+            &ptys,
+            ret_ty,
+            takes_self,
+            m.is_async,
+            None,
+        );
         // the parked-stack law's call shape: an async member mints a
         // cold future over its body (the row's `is_async` rides the
         // export row) — the pooled span IS the callee's parameter list,
         // receiver first
         if m.is_async {
-            let mut argv = Vec::with_capacity(aregs.len() + 1);
-            argv.push(rreg);
-            argv.extend_from_slice(&aregs);
-            return Ok(crate::pkg::body::asyncfn::call::make_future(
-                self, fid, &argv, ret_ty, sp,
-            ));
-        }
-        {
-            let (argv_off, argc) = self.pool_recv_args(rreg, &(aregs));
-            self.emit(
-                Op::Call {
-                    func: fid,
-                    argv_off,
-                    argc,
-                    dst: opt_reg(dst),
-                },
-                sp,
-            );
+            return Ok(crate::pkg::body::asyncfn::call::make_future(self, ret_ty));
         }
         Ok(ret_ty)
     }
@@ -350,41 +332,8 @@ impl<'a, 'b, 'r> FnCompiler<'a, 'b, 'r> {
         needs_mirror: bool,
         func: u32,
     ) -> TcResult<u32> {
-        if !needs_mirror {
-            return Ok(func);
-        }
-        let data = dname.unwrap_or_else(|| self.types.table().type_at(rt).name.id);
-        let inst_args: Vec<TypeId> = full_subst.iter().map(|(_, t)| *t).collect();
-        if inst_args
-            .iter()
-            .any(|&t| self.types.mentions_placeholder(t))
-        {
-            // a placeholder argument: the generic-body check's scratch
-            // world — a bodyless slot with no key at all; the check
-            // never runs this body and the scratch dies with it
-            let label = format!(
-                "{}${}",
-                self.pkg_scope.any_text(self.types, data),
-                name.text
-            );
-            return Ok(self.build.reserve_scratch(&label));
-        }
-        let owner = self
-            .pkg_scope
-            .foreign_generics_of()
-            .get(&data)
-            .map(|g| g.owner.clone())
-            .unwrap_or_else(|| self.pkg_scope.owner_of_data(data));
-        let inst = crate::graph::Instantiation {
-            owner,
-            decl: data,
-            module: Vec::new(),
-            args: inst_args,
-            methods: vec![name.id],
-            is_fn: false,
-        };
-        let target = self.emit.emit(self.names, self.types, self.build, &inst)?;
-        Ok(target)
+        let _ = (dname, rt, name, full_subst, needs_mirror);
+        Ok(func)
     }
 
     /// The struct's substitution: an imported generic struct pairs its template
@@ -444,12 +393,10 @@ impl<'a, 'b, 'r> FnCompiler<'a, 'b, 'r> {
             );
             return Err(());
         }
-        let mut aregs = Vec::new();
-        let mut arg_tys = Vec::new();
+        let mut arg_tys: Vec<TypeId> = Vec::new();
         for (i, a) in args.iter().enumerate() {
             let t = self.compile_expr(*a, Some(proj.ptys[i]))?;
             arg_tys.push(t);
-            aregs.push(self.code.last_reg());
         }
         self.finish_foreign_struct_method_call(
             ih,
@@ -458,7 +405,6 @@ impl<'a, 'b, 'r> FnCompiler<'a, 'b, 'r> {
             struct_args,
             self_ty,
             member_generics,
-            aregs,
             arg_tys,
             sp,
         )
@@ -478,7 +424,6 @@ impl<'a, 'b, 'r> FnCompiler<'a, 'b, 'r> {
         struct_args: Vec<TypeId>,
         self_ty: Option<TypeId>,
         member_generics: &[TyRef],
-        aregs: Vec<u16>,
         arg_tys: Vec<TypeId>,
         sp: ModuleFileSpan,
     ) -> TcResult<TypeId> {
@@ -498,12 +443,12 @@ impl<'a, 'b, 'r> FnCompiler<'a, 'b, 'r> {
             sp,
             false,
         )?;
-        if aregs.len() != proj.ptys.len() {
+        if arg_tys.len() != proj.ptys.len() {
             self.build.err(
                 sp,
                 format!(
                     "call arity: {} args for {} params",
-                    aregs.len(),
+                    arg_tys.len(),
                     proj.ptys.len()
                 ),
             );
@@ -516,8 +461,8 @@ impl<'a, 'b, 'r> FnCompiler<'a, 'b, 'r> {
                     format!(
                         "argument {} is `{}`, `{}` expected",
                         i + 1,
-                        self.types.name(*t),
-                        self.types.name(proj.ptys[i])
+                        self.ty_name(*t),
+                        self.ty_name(proj.ptys[i])
                     ),
                 );
             }
@@ -534,61 +479,167 @@ impl<'a, 'b, 'r> FnCompiler<'a, 'b, 'r> {
                     .name
                     .id
             });
-            let (recv, cargs, cptys) = if takes_self && aregs.len() == proj.ptys.len() {
-                (Some(aregs[0]), &aregs[1..], &proj.ptys[1..])
+            let recv = takes_self.then_some(0);
+            let cptys = if takes_self {
+                &proj.ptys[1..]
             } else {
-                (None, aregs.as_slice(), proj.ptys.as_slice())
+                proj.ptys.as_slice()
             };
-            match self.lower_intrinsic_method(owner, mname, recv, cargs, cptys, proj.ret, sp) {
+            let native = NativeTable::get().lookup(Some(owner), mname).map(|e| e.id);
+            self.record_foreign_method_target(
+                ih,
+                midx,
+                self_ty.unwrap_or(TY_NIL),
+                &proj.subst,
+                &proj.ptys,
+                proj.ret,
+                takes_self,
+                false,
+                native,
+            );
+            match self.lower_intrinsic_method(owner, mname, recv, &[], cptys, proj.ret, sp) {
                 Some(r) => return r,
                 None => {
                     self.build.err(
                         sp,
                         format!(
                             "`{}::{}` has no intrinsic lowering",
-                            self.pkg_scope.type_text(owner, self.types),
-                            self.pkg_scope.method_text(self.types, owner, mname)
+                            self.type_label_text(owner),
+                            self.method_label_text(owner, mname)
                         ),
                     );
                     return Err(());
                 }
             }
         }
-        // the instantiation ask carries no interface origins: the
-        // owner-side body ask never does (`compile_foreign_method_call`'s
-        // rule),
-        // and link keys the ledger on them — minting with origins here
-        // would leave the stub unclaimed
-        let fid = proj.mint(
-            self.pkg_scope,
-            self.module(),
-            self.types,
-            self.build,
-            self.names,
-            self.emit,
-            vec![],
+        let _fid = proj.mint();
+        self.record_foreign_method_target(
+            ih,
+            midx,
+            self_ty.unwrap_or(TY_NIL),
+            &proj.subst,
+            &proj.ptys,
+            proj.ret,
+            takes_self,
+            false,
+            None,
         );
-        let dst = if proj.ret == TY_NIL {
-            None
-        } else {
-            Some(self.new_reg(proj.ret))
-        };
         // the pool span is the callee's whole parameter list: a
         // receiver-bearing member's first argument IS the receiver
-        let (argv_off, argc) = if takes_self {
-            self.pool_recv_args(aregs[0], &aregs[1..])
-        } else {
-            self.pool_args(&(aregs))
-        };
-        self.emit(
-            Op::Call {
-                func: fid,
-                argv_off,
-                argc,
-                dst: opt_reg(dst),
-            },
-            sp,
-        );
         Ok(proj.ret)
+    }
+
+    #[allow(clippy::too_many_arguments)] // the resolved call facts — plumbing
+    pub(crate) fn foreign_member_key(
+        &self,
+        ih: usize,
+        midx: usize,
+        receiver: TypeId,
+        subst: &[(rut_ir::Name, TypeId)],
+        ptys: &[TypeId],
+        ret: TypeId,
+        takes_self: bool,
+        is_async: bool,
+        native: Option<NativeId>,
+    ) -> Option<MemberKey> {
+        let row = self.pkg_scope.foreign_inherents().get(ih)?;
+        let m = row.methods.get(midx)?;
+        let owner = row.owner.clone()?;
+        let member = row.method_keys.get(midx).and_then(|k| k.clone())?;
+        let type_args: Vec<TypeKey> = subst.iter().map(|(_, t)| self.types.key_of(*t)).collect();
+        let sig = MemberSig {
+            generics: m.generics.clone(),
+            takes_self,
+            params: ptys.iter().map(|t| self.types.key_of(*t)).collect(),
+            ret: self.types.key_of(ret),
+            is_async,
+            marker: if m.marker == rut_ir::program::MARKER_DISPOSAL {
+                Some(rut_ir::Name::new(sym::DISPOSAL_MARKER, "disposal"))
+            } else {
+                None
+            },
+            requires: Vec::new(),
+            vis: FieldVis::Pub,
+        };
+        let body = match native {
+            Some(id) => Some(BodyKey::EngineNative(id)),
+            None => Some(BodyKey::Node {
+                node: member.clone(),
+                type_args: type_args.clone(),
+            }),
+        };
+        Some(MemberKey {
+            owner,
+            member,
+            receiver: self.types.key_of(receiver),
+            type_args,
+            sig,
+            body,
+        })
+    }
+
+    #[allow(clippy::too_many_arguments)] // the resolved call facts — plumbing
+    pub(crate) fn record_foreign_method_target(
+        &mut self,
+        ih: usize,
+        midx: usize,
+        receiver: TypeId,
+        subst: &[(rut_ir::Name, TypeId)],
+        ptys: &[TypeId],
+        ret: TypeId,
+        takes_self: bool,
+        is_async: bool,
+        native: Option<NativeId>,
+    ) {
+        if let Some(mk) = self.foreign_member_key(
+            ih, midx, receiver, subst, ptys, ret, takes_self, is_async, native,
+        ) {
+            self.recorder.note_target(CallTarget::Method(mk));
+        }
+        self.recorder.note_async(is_async);
+    }
+
+    #[allow(clippy::too_many_arguments)] // the resolved call facts — plumbing
+    pub(crate) fn foreign_intrinsic_method(
+        &mut self,
+        ih: usize,
+        midx: usize,
+        dname: Option<IdentId>,
+        rt: TypeId,
+        rreg: u16,
+        aregs: &[u16],
+        ptys: &[TypeId],
+        ret_ty: TypeId,
+        name: &rut_ir::Name,
+        full_subst: &[(rut_ir::Name, TypeId)],
+        takes_self: bool,
+        is_async: bool,
+        sp: ModuleFileSpan,
+    ) -> TcResult<Option<TypeId>> {
+        if !self.pkg_scope.foreign_inherents()[ih].is_intrinsic {
+            return Ok(None);
+        }
+        let owner = dname.unwrap_or_else(|| self.types.table().type_at(rt).name.id);
+        let native = NativeTable::get()
+            .lookup(Some(owner), name.id)
+            .map(|e| e.id);
+        self.record_foreign_method_target(
+            ih, midx, rt, full_subst, ptys, ret_ty, takes_self, is_async, native,
+        );
+        match self.lower_intrinsic_method(owner, name.id, Some(rreg), aregs, &ptys[1..], ret_ty, sp)
+        {
+            Some(r) => Ok(Some(r?)),
+            None => {
+                self.build.err(
+                    sp,
+                    format!(
+                        "`{}::{}` has no intrinsic lowering",
+                        self.type_label_text(owner),
+                        name.text
+                    ),
+                );
+                Err(())
+            }
+        }
     }
 }

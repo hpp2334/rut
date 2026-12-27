@@ -20,8 +20,8 @@ use rut_ir::types::TypeId;
 use rut_ir::{sym, IdentId};
 use std::collections::HashMap;
 
-use crate::filed::{InFile, InPkg};
-use crate::graph::{BoundDep, ImportIndex};
+use crate::filed::{InFile, PkgFiled};
+use crate::graph::{CompileInputs, ImportIndex};
 use crate::identity::Spec;
 use crate::module_tree::{ModuleId, ModuleTree};
 use crate::session::files::{ModuleFileSpan, PkgFiles};
@@ -34,23 +34,41 @@ mod names;
 
 // the surface's re-exports: the records the scope's owner files
 // define that are named outside `scope`
-pub(crate) use decls::{
-    AliasDecl, AliasTarget, DataDecl, EnumDecl, FieldRow, IfaceDeclInfo, ModuleConstRow,
-};
 pub(crate) use foreigns::{
     DepMod, ForeignEnumRow, ForeignFn, ForeignGeneric, ForeignGenericFn, ForeignIface,
-    ForeignInherent, InherentRow, Site,
+    ForeignInherent, GenMethodRow, InherentRow, Site,
 };
 pub(crate) use names::{gate_msg, NameKind, OneNameRow};
+
+/// The kind of an own-package declaration binding.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum DeclKind {
+    Fn,
+    Struct,
+    Enum,
+    Interface,
+    Alias,
+    Const,
+}
+
+/// One own-package name → declaration key binding (PkgScope keeps only
+/// these; the declaration rows live in `Build::decls`).
+#[derive(Clone, Debug)]
+pub(crate) struct DeclBinding {
+    pub(crate) key: crate::keyed::NodeKey,
+    pub(crate) name: rut_ir::Name,
+    pub(crate) kind: DeclKind,
+}
 
 /// What a name denotes — the declaration's node or row; its type is
 /// asked of `Types`.
 pub(crate) enum Binding {
     /// a `const`: the module that declares it (an own-import binding's
     /// target, or the const's home) and the declared row
-    Const(ModuleId, ModuleConstRow),
-    /// an imported constant's value row: the dep lane's `(type, bits)`
-    ConstVal(TypeId, u64),
+    Const(ModuleId, crate::keyed::NodeKey),
+    /// an imported crossable constant: its declaration key (the value
+    /// and type are read from the declaring package's `DeclSpec::Const`)
+    ForeignConst(crate::keyed::NodeKey),
     /// a free function: the FILED decl node
     Fn(InFile<Handle<FnNode>>),
     /// an imported function: the foreign row (the exporter's scope-qualified id
@@ -65,9 +83,6 @@ pub(crate) struct PkgScope<'a> {
     /// level 1's source: what each file's imports bound — the ONE
     /// classification, moved in from the compile's inputs
     imported: ImportIndex,
-    /// the bound dependencies — `dep_exports`' source (the
-    /// terminal-miss hint's input)
-    deps: Vec<BoundDep>,
     // ---- level 1 — the file's import bindings ----
     /// imported functions, bound before body compilation:
     /// `(binding site, name)` -> signature + the exporter's
@@ -76,9 +91,6 @@ pub(crate) struct PkgScope<'a> {
     /// from "pkga"` and file B's `import { dup } from "pkgb"` are two
     /// live bindings.
     foreign_fns: std::collections::HashMap<(Site, IdentId), ForeignFn>,
-    /// imported constants (native modules: `calc::PI`):
-    /// `(binding site, name)` -> (type, bits) — per-file
-    foreign_consts: std::collections::HashMap<(Site, IdentId), (TypeId, u64)>,
     /// imported types: `(binding site, name)` -> the exporter's
     /// scope-qualified type id — per-file (the binding law)
     foreign_types: std::collections::HashMap<(Site, IdentId), TypeId>,
@@ -117,33 +129,13 @@ pub(crate) struct PkgScope<'a> {
     /// decls this package — the instantiation ledger's owner anchor
     /// (`(owner, decl, args)` keys are global across the graph)
     decl_owner: std::collections::HashMap<IdentId, Spec>,
-    // ---- levels 2–3 — the package's own declarations ----
-    /// free function decl nodes: (name, Fn node), the node FILED — read
-    /// through its own file's tree (the compile dispatch enters its file)
-    fn_nodes: Vec<(rut_ir::Name, InFile<Handle<FnNode>>)>,
-    /// `offer function` names: the host-callable surface
-    offers: Vec<rut_ir::Name>,
-    /// the `offer function` decl nodes (name, Fn node), the node FILED —
-    /// index-aligned with [`PkgScope::offers`] — the uniqueness gate cites
-    /// the first offer's module from these (the name alone cannot:
-    /// sibling same-name offers share one IdentId)
-    offer_nodes: Vec<(rut_ir::Name, InFile<Handle<FnNode>>)>,
-    /// declared structs, in declaration order — read by id through
-    /// their own type-keyed doors
-    datas: Vec<(IdentId, DataDecl)>,
-    /// declared enums, in declaration order
-    enums: Vec<(IdentId, EnumDecl)>,
-    /// type aliases: `type X = A;` / `type X = A | B;`
-    aliases: Vec<AliasDecl>,
-    /// declared interfaces, in declaration order (the descriptor's id
-    /// indexes `Types`' trait table)
-    iface_decls: Vec<(IdentId, IfaceDeclInfo)>,
-    /// declared module consts, in declaration order
-    module_consts: Vec<ModuleConstRow>,
+    // ---- levels 2–3 — the package's own declaration bindings ----
+    /// own-package name bindings: `(module, name)` → declaration key
+    bindings: HashMap<(ModuleId, IdentId), DeclBinding>,
     /// imported generic templates' declared impl rows (iface-object TypeIds)
     foreign_generic_impls: std::collections::HashMap<IdentId, Vec<TypeId>>,
     /// the pairs that cross INTO this consumer, keyed by the type's
-    /// row: the export row's crossable list (`ExportedType.impls` — the
+    /// row: the export row's crossable list (`GenTypeRow.impls` — the
     /// visibility-filtered view the declaring package laid), recorded
     /// at bind for every exported plain type. A `pub(pkg)` member's
     /// pair never rides it — WHETHER a pair crosses is the consumer's
@@ -172,7 +164,8 @@ pub(crate) struct PkgScope<'a> {
     /// cross-module duplicate law). A name keys it, so it lives in the
     /// name world (Law 2); the settling lane holds the scope shared and
     /// settles through the memo's own cell.
-    alias_targets: std::cell::RefCell<HashMap<IdentId, AliasTarget>>,
+    alias_visiting: std::cell::RefCell<std::collections::HashSet<IdentId>>,
+    alias_done: std::cell::RefCell<std::collections::HashSet<IdentId>>,
     /// The FIRST spelling of every file-scope name — the one-name
     /// registry (the per-file one-name law): `(module, name)` →
     /// (the binding kind, the item's span, the citation text when the
@@ -205,9 +198,7 @@ impl<'a> PkgScope<'a> {
         PkgScope {
             pkg,
             imported,
-            deps: Vec::new(),
             foreign_fns: std::collections::HashMap::new(),
-            foreign_consts: std::collections::HashMap::new(),
             foreign_types: std::collections::HashMap::new(),
             foreign_enums: std::collections::HashMap::new(),
             foreign_generic_fns: std::collections::HashMap::new(),
@@ -216,20 +207,14 @@ impl<'a> PkgScope<'a> {
             foreign_mods: std::collections::HashMap::new(),
             foreign_origins: std::collections::HashMap::new(),
             decl_owner: std::collections::HashMap::new(),
-            fn_nodes: Vec::new(),
-            offers: Vec::new(),
-            offer_nodes: Vec::new(),
-            datas: Vec::new(),
-            enums: Vec::new(),
-            aliases: Vec::new(),
-            iface_decls: Vec::new(),
-            module_consts: Vec::new(),
+            bindings: HashMap::new(),
             foreign_generic_impls: std::collections::HashMap::new(),
             foreign_impls: std::collections::HashMap::new(),
             foreign_generic_impl_params: std::collections::HashMap::new(),
             foreign_generic_templates: std::collections::HashMap::new(),
             foreign_inherents: Vec::new(),
-            alias_targets: std::cell::RefCell::new(std::collections::HashMap::new()),
+            alias_visiting: std::cell::RefCell::new(std::collections::HashSet::new()),
+            alias_done: std::cell::RefCell::new(std::collections::HashSet::new()),
             one_name: std::collections::HashMap::new(),
             import_sites: std::collections::HashMap::new(),
             builtin_impls: std::collections::HashMap::new(),
@@ -237,20 +222,64 @@ impl<'a> PkgScope<'a> {
         }
     }
 
-    /// Park the bound dependencies on the scope (after `bind::deps`
-    /// ran over them).
-    pub(crate) fn set_deps(&mut self, deps: Vec<BoundDep>) {
-        self.deps = deps;
+    /// A declaration's label by its node key (the compile-side label door).
+    pub(crate) fn declared_label_for_key(
+        &self,
+        key: &crate::keyed::NodeKey,
+    ) -> Option<rut_ir::Name> {
+        if let Some(b) = self.bindings.values().find(|b| &b.key == key) {
+            return Some(b.name.clone());
+        }
+        if key.pkg != *self.own_spec() {
+            return None;
+        }
+        let any = rut_ast::AnyHandle {
+            kind: key.node.kind,
+            idx: key.node.idx,
+        };
+        if let Some(h) = any.downcast::<rut_ast::FnNode>() {
+            return Some(self.ir_name(key.module, h.get(self.ast(key.module)).name));
+        }
+        if let Some(h) = any.downcast::<rut_ast::ModuleConstNode>() {
+            return Some(self.ir_name(key.module, h.get(self.ast(key.module)).name));
+        }
+        None
     }
 
-    /// Take the import index out for the binding passes (per-file
-    /// bindings read it while mutating the scope).
-    pub(crate) fn take_imports(&mut self) -> ImportIndex {
-        std::mem::replace(&mut self.imported, ImportIndex::empty())
-    }
-
-    pub(crate) fn put_imports(&mut self, imports: ImportIndex) {
-        self.imported = imports;
+    pub(crate) fn param_name_for_key(
+        &self,
+        owner: &crate::keyed::NodeKey,
+        param: IdentId,
+    ) -> Option<rut_ir::Name> {
+        if owner.pkg != *self.own_spec() {
+            return None;
+        }
+        let any = rut_ast::AnyHandle {
+            kind: owner.node.kind,
+            idx: owner.node.idx,
+        };
+        let ast = self.ast(owner.module);
+        if let Some(h) = any.downcast::<rut_ast::StructNode>() {
+            if let Some(g) = h.get(ast).generics.iter().find(|g| g.ident == param) {
+                return Some(self.ir_name(owner.module, *g));
+            }
+        }
+        if let Some(h) = any.downcast::<rut_ast::InterfaceNode>() {
+            if let Some(g) = h.get(ast).generics.iter().find(|g| g.ident == param) {
+                return Some(self.ir_name(owner.module, *g));
+            }
+        }
+        if let Some(h) = any.downcast::<rut_ast::FnNode>() {
+            if let Some(g) = h.get(ast).generics.iter().find(|g| g.ident == param) {
+                return Some(self.ir_name(owner.module, *g));
+            }
+        }
+        if let Some(h) = any.downcast::<rut_ast::MethodDeclNode>() {
+            if let Some(g) = h.get(ast).generics.iter().find(|g| g.ident == param) {
+                return Some(self.ir_name(owner.module, *g));
+            }
+        }
+        None
     }
 
     /// the package's module-file map — every position joins its module
@@ -260,8 +289,8 @@ impl<'a> PkgScope<'a> {
     }
 
     /// this package — the whole-package handle a door needs when one
-    /// of its parts is not enough (`Build::scratch`'s constructor
-    /// takes it for the scratch's diagnostics' files)
+    /// of its parts is not enough (`Build::over` takes it for the
+    /// diagnostics' files)
     pub(crate) fn pkg(&self) -> &'a Pkg {
         self.pkg
     }
@@ -283,8 +312,8 @@ impl<'a> PkgScope<'a> {
     /// the node rides its module (`InFile`) and this scope's own spec.
     /// Every body, instantiation, signature and parameter key is
     /// spelled through this door, never by hand.
-    pub(crate) fn in_pkg<T>(&self, at: InFile<T>) -> InPkg<T> {
-        InPkg {
+    pub(crate) fn in_pkg<T>(&self, at: InFile<T>) -> PkgFiled<T> {
+        PkgFiled {
             pkg: self.own_spec().clone(),
             at,
         }
@@ -307,12 +336,6 @@ impl<'a> PkgScope<'a> {
     /// Is the name bound by any import leaf of this compilation? The
     /// binding gate for imported exports (the prelude is imported,
     /// never ambient).
-    pub(crate) fn imported(&self, id: IdentId) -> bool {
-        self.imported
-            .source_leaves()
-            .any(|b| b.name(self.files()).ident == id)
-    }
-
     /// The S7 refusal: the name at a path head spells a PACKAGE (a
     /// manifest dep, or the reserved `builtin`) — packages are
     /// imported, never spelled as heads. `Some(msg)` names the fix;
@@ -326,22 +349,6 @@ impl<'a> PkgScope<'a> {
             format!(
                 "`{spelling}` is a package — import it first: `import * as {spelling} from \"{spelling}\"`"
             )
-        })
-    }
-
-    /// The loaded deps' value-lane export names — the terminal-miss
-    /// hint's input: a name in here that no import of this compilation
-    /// bound spells the exact fix ("no `import` names it") instead of
-    /// a plain unknown-name.
-    pub(crate) fn dep_exports(&self) -> impl Iterator<Item = IdentId> + '_ {
-        self.deps.iter().flat_map(|dep| {
-            dep.exports
-                .funcs
-                .iter()
-                .map(|f| f.name.id)
-                .chain(dep.exports.fn_generics.iter().map(|g| g.name.id))
-                .chain(dep.exports.consts.iter().map(|c| c.name.id))
-                .chain(dep.exports.type_exports.iter().map(|t| t.name.id))
         })
     }
 
@@ -428,28 +435,67 @@ impl<'a> PkgScope<'a> {
     pub(crate) fn lookup(&self, in_: ModuleId, id: IdentId) -> Option<Binding> {
         // level 1 — the import bindings, per file
         if let Some(target) = self.own_import_target(in_, id) {
-            if let Some(row) = self.const_in(target, id) {
-                return Some(Binding::Const(target, row));
+            if let Some(key) = self.key_in(target, id, crate::pkg::scope::DeclKind::Const) {
+                return Some(Binding::Const(target, key));
             }
         }
-        if let Some((ty, bits)) = self.foreign_consts.get(&(Site::Module(in_), id)) {
-            return Some(Binding::ConstVal(*ty, *bits));
+        if let Some(leaf) = self.imported.source_leaves().find(|b| {
+            b.file == in_
+                && b.kind == crate::graph::LeafKind::Const
+                && matches!(
+                    &b.target,
+                    crate::graph::ImportTarget::Dep {
+                        namespace: false,
+                        alias,
+                        ..
+                    } if *alias == id
+                )
+        }) {
+            if let crate::graph::ImportTarget::Dep {
+                pkg,
+                module,
+                decl: Some(node),
+                namespace: false,
+                alias,
+                ..
+            } = &leaf.target
+            {
+                if *alias == id {
+                    return Some(Binding::ForeignConst(crate::keyed::NodeKey {
+                        pkg: pkg.clone(),
+                        module: *module,
+                        node: *node,
+                    }));
+                }
+            }
         }
         if let Some(f) = self.foreign_fns.get(&(Site::Module(in_), id)) {
             return Some(Binding::ForeignFn(f.clone()));
         }
         if let Some(target) = self.own_import_target(in_, id) {
-            if let Some(node) = self.fn_in(target, id) {
-                return Some(Binding::Fn(node));
+            if let Some(key) = self.key_in(target, id, crate::pkg::scope::DeclKind::Fn) {
+                let any = rut_ast::AnyHandle {
+                    kind: key.node.kind,
+                    idx: key.node.idx,
+                };
+                if let Some(h) = any.downcast::<rut_ast::FnNode>() {
+                    return Some(Binding::Fn(InFile::new(key.module, h)));
+                }
             }
         }
         // level 2 — the package's own declarations, in the module asked
         // from
-        if let Some(row) = self.const_in(in_, id) {
-            return Some(Binding::Const(in_, row));
+        if let Some(key) = self.key_in(in_, id, crate::pkg::scope::DeclKind::Const) {
+            return Some(Binding::Const(in_, key));
         }
-        if let Some(node) = self.fn_in(in_, id) {
-            return Some(Binding::Fn(node));
+        if let Some(key) = self.key_in(in_, id, crate::pkg::scope::DeclKind::Fn) {
+            let any = rut_ast::AnyHandle {
+                kind: key.node.kind,
+                idx: key.node.idx,
+            };
+            if let Some(h) = any.downcast::<rut_ast::FnNode>() {
+                return Some(Binding::Fn(InFile::new(key.module, h)));
+            }
         }
         // a type, an interface, a module edge — the type resolver's
         // ladders answer them (`the resolver asks the chain`); the
@@ -464,11 +510,16 @@ impl<'a> PkgScope<'a> {
     /// genuinely unknown (the caller keeps its plain unknown-name).
     /// `in_` is the module the miss is reported in — the name was
     /// read there, and the hints name ITS fixes.
-    pub(crate) fn miss_hint(&self, in_: ModuleId, n: rut_ast::Name) -> Option<String> {
+    pub(crate) fn miss_hint(
+        &self,
+        in_: ModuleId,
+        n: rut_ast::Name,
+        inputs: &CompileInputs<'_>,
+    ) -> Option<String> {
         self.builtin_spelling_err(in_, n)
             .or_else(|| self.not_in_prelude_scope(in_, n))
             .or_else(|| self.use_elsewhere_hint(in_, n))
-            .or_else(|| self.unbound_hint(in_, n))
+            .or_else(|| self.unbound_hint(in_, n, inputs))
     }
 
     /// The module node a declaration belongs to — the position IS its
@@ -483,7 +534,7 @@ impl<'a> PkgScope<'a> {
         if !self.engine_builtin() {
             return None;
         }
-        let key = self.modules().key(id);
+        let key = self.modules().name(id);
         self.declared_keys()
             .iter()
             .copied()

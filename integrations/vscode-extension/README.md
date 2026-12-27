@@ -246,11 +246,9 @@ delete, and no fetch on it, by construction.
   offering the target's exported names by visibility tier. A
   specifier string is clickable too: ctrl+click opens the target
   file (`NAME/index.rut`, or the file-form `NAME.rut`) at its top.
-- **No project-local scratch**: the walk never writes beside your
-  project (the old `.rut/deps/` extraction trees are gone; the
-  editor-side `.rut/` writer no longer exists). What `rut run` may
-  leave under `.rut/unpacked/` is the CLI's own scratch — keep `.rut/`
-  in your project's `.gitignore`.
+- **No project-local scratch**: neither the walk nor the CLI writes
+  beside your project — its shape is `rut.jsonc` + `rut.lock` + `src/`,
+  and url deps live in the global dep store under `$RUT_HOME/deps/`.
 - The manifest and its dep tables re-walk on change
   (`**/rut.jsonc` and `**/index.rut` watchers, debounced by the core's
   own clock), a workspace-folder change restarts the whole index, and

@@ -147,6 +147,15 @@ fn module_const_gets_a_hint_at_its_decl() {
 }
 
 #[test]
+fn negated_float_module_const_gets_an_f64_hint() {
+    let mut s = S::boot();
+    let src = "const N = -2.5;\nfunction f() -> f64 { return N; }\n";
+    let hs = s.inlay_all("file:///t/main.rut", src);
+    assert_eq!(hs.len(), 1, "{hs:?}");
+    assert_eq!(label(&hs[0]), ": f64");
+}
+
+#[test]
 fn destructured_literal_tuple_hints_each_name() {
     let mut s = S::boot();
     let src = "function go() -> f64 {\n    let (a, b) = (1, 2.0);\n    return b;\n}\n";

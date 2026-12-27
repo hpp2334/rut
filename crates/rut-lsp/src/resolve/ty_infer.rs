@@ -804,6 +804,22 @@ fn field_ty(idxs: &[&File], ty_id: rut_ast::IdentId, field: rut_ast::IdentId) ->
     })
 }
 
+fn float_literal_suffix(ast: &Ast, e: ExprRef) -> Option<Option<crate::doc::FloatSuffix>> {
+    match e {
+        ExprRef::Lit(h) => match &h.get(ast).lit {
+            Lit::Float(_, sfx) => Some(*sfx),
+            _ => None,
+        },
+        ExprRef::Unary(h) => {
+            let n = h.get(ast);
+            (n.op == rut_ast::UnOp::Neg)
+                .then(|| float_literal_suffix(ast, n.expr))
+                .flatten()
+        }
+        _ => None,
+    }
+}
+
 /// a module const's type — the decl layer's contribution to receiver
 /// inference (`let TOTAL = ..;` at module scope, read below). The FULL
 /// declared-or-inferred type; the lanes that key a receiver head it
@@ -820,7 +836,15 @@ where
                 .filter(|l| l.ident() == id)
                 .map(|l| match l.annotated() {
                     Some(t) => Some(t),
-                    None => expr_ty(f, &[f], l.init(), &|_, _| None),
+                    None => {
+                        // a const's unannotated float initializer is f64
+                        let init = l.init();
+                        let ast = f.doc.ast();
+                        match float_literal_suffix(ast, init) {
+                            Some(sfx) => Some(Ty::named_wk(sfx.map(float_suffix).unwrap_or("f64"))),
+                            None => expr_ty(f, &[f], init, &|_, _| None),
+                        }
+                    }
                 })
                 .collect::<Vec<_>>()
         })

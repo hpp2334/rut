@@ -257,7 +257,7 @@ fn a_field_rename_reaches_another_files_access_and_label() {
     let site = "file:///ws/app/src/use_site/index.rut";
     let root_src = "\n";
     let geom_src = "export struct Point {\n    public x: f64,\n    public y: f64,\n}\n";
-    let site_src = "import { Point } from \"geom\";\nfunction f(p: Point) -> f64 {\n    let q = Point { x: 1, y: 2 };\n    return p.x;\n}\n";
+    let site_src = "import { Point } from \"@/geom\";\nfunction f(p: Point) -> f64 {\n    let q = Point { x: 1, y: 2 };\n    return p.x;\n}\n";
     s.index_file_at(geom, geom_src, Some("app"), "geom/index.rut");
     s.index_file_at(site, site_src, Some("app"), "use_site/index.rut");
     s.index_file_at(root, root_src, Some("app"), "index.rut");
@@ -306,7 +306,7 @@ fn an_enum_member_rename_reaches_another_files_path_and_pattern() {
     let site = "file:///ws/app/src/use_site/index.rut";
     let root_src = "\n";
     let geom_src = "export enum Color {\n    Red,\n    Green,\n}\n";
-    let site_src = "import { Color } from \"geom\";\nfunction f(c: Color) -> nil {\n    let r = Color::Red;\n    when (c) { Color::Red -> nil, _ -> nil, }\n}\n";
+    let site_src = "import { Color } from \"@/geom\";\nfunction f(c: Color) -> nil {\n    let r = Color::Red;\n    when (c) { Color::Red -> nil, _ -> nil, }\n}\n";
     s.index_file_at(geom, geom_src, Some("app"), "geom/index.rut");
     s.index_file_at(site, site_src, Some("app"), "use_site/index.rut");
     s.index_file_at(root, root_src, Some("app"), "index.rut");

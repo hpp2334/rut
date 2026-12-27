@@ -20,7 +20,7 @@ fn staged(
     let mut files = vec![ModuleSource::root(root.to_string())];
     files.extend(children.iter().map(|(path, text)| ModuleSource {
         text: text.to_string(),
-        file: format!("{path}.rut"),
+        module_path: format!("{path}.rut"),
     }));
     StagedPkg {
         spec: spec(name, hash),

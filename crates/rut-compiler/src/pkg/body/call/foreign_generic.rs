@@ -1,11 +1,12 @@
 //! The used-generic-function lane: placeholder inference against the template row, the mirror instantiation, and the used-struct member projection.
 
+use crate::keyed::TypeKey;
 use crate::pkg::body::member::MemberProj;
 use crate::pkg::body::*;
 use crate::pkg::state::TcResult;
 use std::collections::HashMap;
 
-impl<'a, 'b, 'r> FnCompiler<'a, 'b, 'r> {
+impl<'a, 'b> FnCompiler<'a, 'b> {
     /// An imported GENERIC function (`decode_json<i64>(s)`): the type arguments
     /// resolve from the site's explicit list, else unify structurally
     /// against the placeholder signature (`#T` leaves bind; wrappers
@@ -75,7 +76,7 @@ impl<'a, 'b, 'r> FnCompiler<'a, 'b, 'r> {
                     self.build,
                     self.pkg_scope,
                     self.names,
-                    self.emit,
+                    &mut AskCtx::new(self.inputs, self.pkg_scope, self.hosts),
                     a,
                     &env,
                 )
@@ -88,8 +89,7 @@ impl<'a, 'b, 'r> FnCompiler<'a, 'b, 'r> {
             );
             return Err(());
         }
-        let mut aregs = Vec::new();
-        let mut arg_tys = Vec::new();
+        let mut arg_tys: Vec<TypeId> = Vec::new();
         for (i, a) in args.iter().enumerate() {
             // the hint respects an EXPLICIT type argument: a placeholder
             // the site already bound is concrete here, so the argument
@@ -108,7 +108,7 @@ impl<'a, 'b, 'r> FnCompiler<'a, 'b, 'r> {
                 self.build,
                 self.pkg_scope,
                 self.names,
-                self.emit,
+                &mut AskCtx::new(self.inputs, self.pkg_scope, self.hosts),
                 gf.args[i],
                 &env,
             );
@@ -118,7 +118,6 @@ impl<'a, 'b, 'r> FnCompiler<'a, 'b, 'r> {
                 Some(hinted)
             };
             let t = self.compile_expr(*a, hint)?;
-            aregs.push(self.code.last_reg());
             arg_tys.push(t);
         }
         // structural inference binds the parameters: a bare `#X`
@@ -138,8 +137,8 @@ impl<'a, 'b, 'r> FnCompiler<'a, 'b, 'r> {
                     format!(
                     "cannot infer type parameter `{}` of `{}` — annotate the call: `{}<..>(..)`",
                     p.text,
-                    self.pkg_scope.fn_text(name),
-                    self.pkg_scope.fn_text(name)
+                    self.pkg_scope.fn_text(self.build, name),
+                    self.pkg_scope.fn_text(self.build, name)
                 ),
                 );
                 return Err(());
@@ -155,7 +154,7 @@ impl<'a, 'b, 'r> FnCompiler<'a, 'b, 'r> {
                     self.build,
                     self.pkg_scope,
                     self.names,
-                    self.emit,
+                    &mut AskCtx::new(self.inputs, self.pkg_scope, self.hosts),
                     a,
                     env2,
                 )
@@ -168,8 +167,8 @@ impl<'a, 'b, 'r> FnCompiler<'a, 'b, 'r> {
                     format!(
                         "argument {} is `{}`, `{}` expected",
                         i + 1,
-                        self.types.name(arg_tys[i]),
-                        self.types.name(ptys[i])
+                        self.ty_name(arg_tys[i]),
+                        self.ty_name(ptys[i])
                     ),
                 );
             }
@@ -178,7 +177,7 @@ impl<'a, 'b, 'r> FnCompiler<'a, 'b, 'r> {
             self.build,
             self.pkg_scope,
             self.names,
-            self.emit,
+            &mut AskCtx::new(self.inputs, self.pkg_scope, self.hosts),
             gf.ret,
             &env,
         );
@@ -196,50 +195,17 @@ impl<'a, 'b, 'r> FnCompiler<'a, 'b, 'r> {
                 )
             })
             .collect();
-        let inst_args: Vec<TypeId> = subst.iter().map(|(_, t)| *t).collect();
-        let fid = if inst_args
-            .iter()
-            .any(|&t| self.types.mentions_placeholder(t))
-        {
-            // a placeholder argument: the generic-body check's scratch
-            // world — a bodyless slot with no key at all; the check
-            // never runs this body and the scratch dies with it
-            self.build.reserve_scratch(gf.name.text.as_ref())
-        } else {
-            let inst = crate::graph::Instantiation {
-                owner: gf.owner.clone(),
-                decl: gf.name.id,
-                module: gf.decl_module.clone(),
-                args: inst_args,
-                methods: Vec::new(),
-                is_fn: true,
-            };
-            self.emit.emit(self.names, self.types, self.build, &inst)?
-        };
+        let type_args: Vec<crate::keyed::TypeKey> =
+            subst.iter().map(|(_, t)| self.types.key_of(*t)).collect();
+        let decl = self.foreign_decl(gf.decl.clone(), &gf.name.text, sp)?;
+        self.recorder
+            .note_target(crate::keyed::CallTarget::Free { decl, type_args });
+        self.recorder.note_async(gf.is_async);
         // the parked-stack law's call shape: an async generic foreign
         // fn mints a cold future over the mirror instantiation — the
         // ordinary lane above resolved the substitution
         if gf.is_async {
-            return Ok(crate::pkg::body::asyncfn::call::make_future(
-                self, fid, &aregs, ret, sp,
-            ));
-        }
-        let dst = if ret == TY_NIL {
-            None
-        } else {
-            Some(self.new_reg(ret))
-        };
-        {
-            let (argv_off, argc) = self.pool_args(&(aregs));
-            self.emit(
-                Op::Call {
-                    func: fid,
-                    argv_off,
-                    argc,
-                    dst: opt_reg(dst),
-                },
-                sp,
-            );
+            return Ok(crate::pkg::body::asyncfn::call::make_future(self, ret));
         }
         Ok(ret)
     }
@@ -346,13 +312,13 @@ impl<'a, 'b, 'r> FnCompiler<'a, 'b, 'r> {
         as_value: bool,
     ) -> TcResult<MemberProj> {
         let m = self.pkg_scope.foreign_inherents()[ih].methods[midx].clone();
-        let (name, func, mgen) = (m.name, m.fid, m.generics);
+        let (name, mgen) = (m.name, m.generics);
         // the method's own binder ids (the subst vec's key half)
         // the method's own binders: spelled, or the law's fix
         let site_args = self.check_method_generics(&name.text, mgen.len(), member_generics)?;
         if site_args.len() != mgen.len() {
             let owner = dname
-                .map(|d| self.pkg_scope.type_text(d, self.types))
+                .map(|d| self.type_label_text(d))
                 .unwrap_or_else(|| name.text.to_string());
             let msg = if as_value {
                 // the value grammar cannot spell member generics, so the
@@ -385,21 +351,27 @@ impl<'a, 'b, 'r> FnCompiler<'a, 'b, 'r> {
         // the row's own signature resolution (`foreign_sig`) — the full
         // signature, receiver included
         let (ptys, ret) = self.foreign_sig(ih, midx, &full, Some(self_ty));
-        // a plain imported struct calls the exporter's fn; a generic struct or
-        // a generic method mints the mirror instantiation (the local mint
-        // is `fixed: None`, `mirror: false`)
-        let plain = dname.is_none_or(|d| !self.pkg_scope.foreign_generics_of().contains_key(&d))
-            && mgen.is_empty();
-        let fixed = if plain { Some(func) } else { None };
+        let type_args: Vec<TypeKey> = full.iter().map(|(_, t)| self.types.key_of(*t)).collect();
+        let member_key = self.pkg_scope.foreign_inherents()[ih]
+            .method_keys
+            .get(midx)
+            .and_then(|k| k.clone());
+        let key = crate::keyed::BodyKey::Node {
+            node: member_key.unwrap_or_else(|| crate::keyed::NodeKey {
+                pkg: self.pkg_scope.own_spec().clone(),
+                module: ModuleId::ROOT,
+                node: crate::keyed::NodeId {
+                    kind: rut_ast::NodeKindId::MethodDecl,
+                    idx: 0,
+                },
+            }),
+            type_args,
+        };
         Ok(MemberProj {
-            dname: dname.unwrap_or(name.id),
-            mname: name.id,
-            mnode: None,
             subst: full,
             ptys,
             ret,
-            fixed,
-            mirror: !plain,
+            key,
         })
     }
 }

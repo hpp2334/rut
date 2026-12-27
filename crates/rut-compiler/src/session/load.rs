@@ -36,7 +36,7 @@ use crate::manifest::Manifest;
 use crate::mods::{ModuleEdges, ModuleSource};
 use crate::module_tree::{ModuleId, ModuleTree, ModuleTreeBuilder, ReexportTarget};
 
-/// One declared host row: the mod path it lives under (`""` = the
+/// One declared host row: the module name it lives under (`""` = the
 /// pkg root's own surface, `"net"`, `"net/tls"`), its own name, the
 /// signature, the async flag (`is_async` marks a `host async fn` —
 /// the row family expands at the call site), and the declared vis
@@ -131,7 +131,7 @@ pub struct StagedPkg {
     /// the package key — the package's name and the fingerprint of its files
     pub spec: Spec,
     /// every module file — the root first, then the files its import
-    /// edges reach, in key order. A `host function` row rides beside
+    /// edges reach, in name order. A `host function` row rides beside
     /// the ordinary source as an ordinary decl of its file.
     pub files: Vec<ModuleSource>,
     /// The pkg's own parsed manifest — the STRUCTURAL form every
@@ -166,9 +166,9 @@ pub struct StagedPkg {
 /// A package as the session's table holds it — PARSED ONCE, at load.
 /// The one home of a package's text: the package's module-file map —
 /// every file moved out of the staged [`StagedPkg`] into `files` (the
-/// root file first, keyed `""`, then the children in mod-path order,
-/// keyed by their mod path) — and the module tree laid from the same
-/// rows. Every lane — the program check, the walk, the
+/// root file first, named `""`, then the children in module-name order,
+/// named by their module names) — and the module tree laid from the
+/// same rows. Every lane — the program check, the walk, the
 /// decl rows, the host rows — READS this map; none parses or copies.
 pub(crate) struct Pkg {
     pub(crate) spec: Spec,
@@ -194,8 +194,8 @@ impl Pkg {
     /// module-file map (nothing is cloned — a file's buffer is its own
     /// `Source`), parsed into the session's ONE name table, and the
     /// module tree is laid once from the same rows. The list is
-    /// ordered here — a stable sort by the rows' keys
-    /// ([`ModuleEdges::key_of`], the record's stem), so the root row
+    /// ordered here — a stable sort by the rows' names
+    /// ([`ModuleEdges::name_of`] of the module path), so the root row
     /// (`index.rut`) is first — and the first row must be the root.
     pub(crate) fn load(pkg: StagedPkg, names: &mut Interner) -> Pkg {
         let StagedPkg {
@@ -205,25 +205,27 @@ impl Pkg {
             declared_by: _,
             engine_builtin,
         } = pkg;
-        // the load orders the list: a stable sort by the rows' keys,
-        // so `index.rut` (key `""`) is first
+        // the load orders the list: a stable sort by the rows' names,
+        // so `index.rut` (name `""`) is first
         let mut files = files;
-        files.sort_by(|a, b| ModuleEdges::key_of(&a.file).cmp(&ModuleEdges::key_of(&b.file)));
+        files.sort_by(|a, b| {
+            ModuleEdges::name_of(&a.module_path).cmp(&ModuleEdges::name_of(&b.module_path))
+        });
         assert!(
-            files.first().is_some_and(|f| f.file == "index.rut"),
+            files.first().is_some_and(|f| f.module_path == "index.rut"),
             "a staged package carries its root module file"
         );
-        // each row's record, read off the row before the text moves
-        let rows: Vec<String> = files.iter().map(|m| m.file.clone()).collect();
+        // each row's module path, read off the row before the text moves
+        let rows: Vec<String> = files.iter().map(|m| m.module_path.clone()).collect();
         let files = PkgFiles::parse(files, names);
         // the module tree, laid ONCE from the same rows: each row's
-        // node is keyed by its record's stem, its record is the row's
-        // own, and the re-export rows are read off the same file's
-        // `export … from` edges. Row `i` IS row `i` — the construction
-        // is asserted after every `add_row` (the loader stages by
-        // reachability, so this holds for every loader-built package;
-        // a hand-built `StagedPkg` that breaks it is a caller bug, and
-        // `Compiler::load` stays infallible).
+        // node is keyed by its module path, its module path is the
+        // row's own, and the re-export rows are read off the same
+        // file's `export … from` edges. Row `i` IS row `i` — the
+        // construction is asserted after every `add_row` (the loader
+        // stages by reachability, so this holds for every loader-built
+        // package; a hand-built `StagedPkg` that breaks it is a caller
+        // bug, and `Compiler::load` stays infallible).
         let mut builder = ModuleTreeBuilder::new();
         let (root, children) = rows
             .split_first()
@@ -235,14 +237,14 @@ impl Pkg {
             "a staged package's root row is the tree's root"
         );
         set_reexport_rows(&mut builder, &files, root_id, root);
-        for (i, file) in children.iter().enumerate() {
-            let id = builder.add_row(file);
+        for (i, module_path) in children.iter().enumerate() {
+            let id = builder.add_row(module_path);
             assert_eq!(
                 id,
                 ModuleId(i as u32 + 1),
-                "a staged package's rows are key-ordered: `{file}` lands past its own key"
+                "a staged package's rows are name-ordered: `{module_path}` lands past its own name"
             );
-            set_reexport_rows(&mut builder, &files, id, file);
+            set_reexport_rows(&mut builder, &files, id, module_path);
         }
         let modules = builder.build();
         Pkg {
@@ -304,10 +306,10 @@ fn set_reexport_rows(
     builder: &mut ModuleTreeBuilder,
     files: &PkgFiles,
     id: ModuleId,
-    record: &str,
+    module_path: &str,
 ) {
     let ast = files.ast(id);
-    let from = record.to_string();
+    let from = module_path.to_string();
     let mut rows: Vec<(String, Vis, ReexportTarget)> = Vec::new();
     for it in files.items(id) {
         let ItemRef::Import(h) = it else {
@@ -363,7 +365,7 @@ fn set_reexport_rows(
 /// what one re-export edge names, resolved against the package's own
 /// rows: a bare specifier crosses to the dependency (the dep's name,
 /// the leaf as its barrel spells it); an own specifier names the
-/// target row — its key segments, and the leaf
+/// target row — its name segments, and the leaf
 fn reexport_target(from: &str, spec: &str, leaf: String) -> ReexportTarget {
     match rut_ast::parser::spec_kind(spec) {
         Ok(rut_ast::parser::SpecKind::Bare) => ReexportTarget::Foreign(spec.into(), leaf.into()),

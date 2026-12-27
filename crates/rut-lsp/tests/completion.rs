@@ -1537,7 +1537,8 @@ fn ctor_member_call_binding_completes_the_ink_surface() {
     let (io, root) = std_io_world();
     let mut s = S::with_io(&io);
     s.resolve(&[&root]);
-    let doc = "function go() -> nil {\n    let log = Logger::new(\"h\");\n    log.\n}\n";
+    let doc =
+        "import { Logger } from \"ink\";\nfunction go() -> nil {\n    let log = Logger::new(\"h\");\n    log.\n}\n";
     let items = s.complete_at("file:///t/main.rut", doc, "log.", 1);
     let ls = labels(&items);
     for want in ["new", "debug", "info", "warn", "error"] {
@@ -2109,30 +2110,30 @@ fn a_deps_module_const_is_no_bound_name_of_the_bare_tier() {
 
 both_uri_shapes! {
 #[test]
-fn a_computed_head_with_two_same_named_mounted_types_answers_nothing() {
+fn a_computed_head_the_file_never_declares_or_imports_answers_nothing() {
     // law 6 / F59: a COMPUTED type head (the member-call binding `w`,
-    // whose type nothing spells) resolves through the doc's import
-    // pkgs, the world's flat sweep the fallback — and the fallback
-    // answers ONE declaration or NOTHING. Two mounted packages declare
-    // `Widget`: a pick between them is the one-name law's refusal, so
-    // the member tier is empty
+    // whose type nothing spells) resolves through the doc's own decl
+    // and its import edges' packages — a file that neither declares
+    // nor imports the type answers NOTHING, even when a mounted
+    // package carries exactly one same-named type
     let mut s = S::boot();
     s.index_file_at("file:///deps/aa/index.rut", "export struct Widget {\n    n: i32,\n\n    public function new(n: i32) -> Self { return Self { n: n }; }\n    public function aaa(self) -> i32 { return self.n + 1; }\n}\n", Some("aa"), "index.rut");
-    s.index_file_at("file:///deps/bb/index.rut", "export struct Widget {\n    n: i32,\n\n    public function new(n: i32) -> Self { return Self { n: n }; }\n    public function bbb(self) -> i32 { return self.n + 2; }\n}\n", Some("bb"), "index.rut");
     let uri = "file:///ws/app/src/index.rut";
     let src = "offer function main() -> nil {\n    let w = Widget::new(1);\n    w.\n}\n";
+    let items = s.complete_at(uri, src, "w.", 1);
+    assert!(
+        items.is_empty(),
+        "an unimported computed head answers nothing: {:?}",
+        labels(&items)
+    );
+    // two mounted same-named types answer nothing either
+    s.index_file_at("file:///deps/bb/index.rut", "export struct Widget {\n    n: i32,\n\n    public function new(n: i32) -> Self { return Self { n: n }; }\n    public function bbb(self) -> i32 { return self.n + 2; }\n}\n", Some("bb"), "index.rut");
     let items = s.complete_at(uri, src, "w.", 1);
     assert!(
         items.is_empty(),
         "two same-named mounted types answer nothing: {:?}",
         labels(&items)
     );
-    // the control: the SAME question with ONE candidate answers its
-    // members (the fallback lane is alive — it is no pick)
-    let mut s = S::boot();
-    s.index_file_at("file:///deps/aa/index.rut", "export struct Widget {\n    n: i32,\n\n    public function new(n: i32) -> Self { return Self { n: n }; }\n    public function aaa(self) -> i32 { return self.n + 1; }\n}\n", Some("aa"), "index.rut");
-    let items = s.complete_at(uri, src, "w.", 1);
-    assert!(offers(&items, "aaa"), "one candidate answers: {items:?}");
 }
 }
 

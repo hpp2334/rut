@@ -13,15 +13,16 @@ use rut_ir::program::IfaceDesc;
 use rut_ir::types::*;
 use rut_ir::{sym, IdentId, Interner};
 
-use crate::filed::{InFile, InPkg};
+use crate::filed::{InFile, PkgFiled};
 use crate::identity::Spec;
+use crate::keyed::{GenericParamKey, IfaceKey, TypeKey};
 use crate::module_tree::ModuleId;
 use crate::pkg::build::Build;
 use crate::session::files::ModuleFileSpan;
 
 mod composing;
 mod conformance;
-mod mono;
+mod keys;
 mod types;
 
 // The surface's re-exports (the stage-tree law): every item the owner files
@@ -31,7 +32,7 @@ mod types;
 // beside its own.
 use crate::pkg::scope::InherentRow;
 pub(crate) use composing::TypeComposing;
-pub(crate) use mono::{FnKey, Inst, InstKey};
+use keys::Keys;
 pub(crate) use types::SigKey;
 pub(crate) use types::{float_suffix_ty, int_suffix_ty, numeric_prim};
 
@@ -51,6 +52,9 @@ pub(crate) use types::{float_suffix_ty, int_suffix_ty, numeric_prim};
 pub(crate) const IFACE_DECL_BASE: u32 = u32::MAX;
 
 pub(crate) struct Types {
+    /// the type-key memo: row id <-> key, boot-seeded; the one home of
+    /// a row's identity
+    keys: Keys,
     /// the type table: rows, identity, layout — the program's ONE
     /// table; an id is a row's index (L5)
     types: TypeTable,
@@ -76,25 +80,26 @@ pub(crate) struct Types {
     /// `Some(dispose func id)` when the type carries a `[disposal]`
     /// member (the release path's table)
     disposal: Vec<Option<u32>>,
-    /// the generic-body check's scratch substitution rows: the check's
-    /// own writes, dying with its mark/rollback (G7 — its one writer)
+    /// the generic-body check's foreign scratch rows — they stay; the
+    /// check runs after every real compile, so no later compile reads
+    /// them
     foreign_type_impls: std::collections::HashMap<TypeId, Vec<u32>>,
     /// intrinsic types bound from imported modules' exports (the v36
     /// linkage flag): the literal ban and the hidden-slot law read this
-    /// set (a local intrinsic decl is answered by [`DataDecl::linkage`]).
+    /// set (a local intrinsic decl is answered by [`DeclSpec::Struct`](crate::keyed::DeclSpec) linkage).
     intrinsic_types: std::collections::HashSet<TypeId>,
     /// instantiated generic types: id -> (decl, type args)
     inst_data: std::collections::HashMap<TypeId, (IdentId, Vec<TypeId>)>,
     /// monomorphization cache: (the generic's declaration slot, type
     /// args) -> id — the key names the declaration (L7), never its
     /// spelling
-    type_inst: std::collections::HashMap<(InPkg<AnyHandle>, Vec<TypeId>), TypeId>,
+    type_inst: std::collections::HashMap<(PkgFiled<AnyHandle>, Vec<TypeId>), TypeId>,
     /// The generic declarations' parameter placeholder rows, keyed by
     /// (the decl's own AST slot, the parameter's ident) — Law 5's
     /// parameter clause: a parameter has ONE row, laid when its
     /// declaration first spells it, and every later ask of the same
     /// declaration reads it. Two generics' `A` are two types.
-    param_rows: std::collections::HashMap<(InPkg<AnyHandle>, IdentId), TypeId>,
+    param_rows: std::collections::HashMap<GenericParamKey, TypeId>,
     /// The one-resolution law's memo: a signature annotation resolves
     /// once per fn (per context — node × substitution × `Self` ×
     /// module) and every consumer reads the remembered answer — the
@@ -122,69 +127,28 @@ pub(crate) struct Types {
 pub(crate) type TcResult<T> = Result<T, ()>;
 
 /// The one door a package compile holds on the graph, as the type side
-/// sees it: a type ask. The graph's `Emitter` implements it; naming the
+/// sees it: a type ask. The lowering's `AskCtx` implements it; naming the
 /// trait here keeps the state lanes from naming the graph module
 /// itself. The ask rides the ONE table (`types`) and the ONE program
 /// sink (`build.program`) — the emission borrows both and the row's id
 /// is final at its mint (L1).
-pub(crate) trait TyEmitter {
-    fn ask_ty(
+pub(crate) trait TypeAsker {
+    fn ty_label(
+        &self,
+        scope: &crate::pkg::scope::PkgScope<'_>,
+        types: &Types,
+        ty: TypeId,
+    ) -> String;
+    fn request_type(
         &mut self,
         names: &mut Interner,
         types: &mut Types,
-        build: &mut Build<'_, '_>,
+        build: &mut Build<'_>,
         owner: &Spec,
         decl: IdentId,
         args: Vec<TypeId>,
     ) -> TcResult<TypeId>;
 }
-
-/// The generic-body check's rollback mark (Law 4): the check
-/// compiles bodies against its `#<param>` placeholders and mints
-/// rows, instantiations and memos while it does — and nothing it
-/// emits ships. Every table a check may write is captured here and
-/// put back after the check (`Types::rollback`), on both the Ok and
-/// the Err path; no memo or index left behind points at a row the
-/// check minted. The interner is the session's ONE table and is not
-/// rolled back (names interned stay interned). The three dispatch
-/// rows are not cloned — the mark carries the row count, and
-/// [`Types::truncate_types`] trims them back with the rows.
-pub(crate) struct TypesMark {
-    types: TypeTable,
-    ifaces: Vec<IfaceDesc>,
-    iface_inst: std::collections::HashMap<(u32, Vec<TypeId>), u32>,
-    type_impls: Vec<(TypeId, u32)>,
-    foreign_type_impls: std::collections::HashMap<TypeId, Vec<u32>>,
-    intrinsic_types: std::collections::HashSet<TypeId>,
-    inst_data: std::collections::HashMap<TypeId, (IdentId, Vec<TypeId>)>,
-    type_inst: std::collections::HashMap<(InPkg<AnyHandle>, Vec<TypeId>), TypeId>,
-    param_rows: std::collections::HashMap<(InPkg<AnyHandle>, IdentId), TypeId>,
-    sig_memo: std::collections::HashMap<SigKey, TypeId>,
-    map_key_instantiation: Option<ModuleFileSpan>,
-    /// the row count at the mark — `truncate_types`' target (the three
-    /// dispatch rows follow it)
-    rows_len: u32,
-}
-
-impl TypesMark {
-    /// The declared-conformance pairs at the mark — the dispatch
-    /// fill's delta read (`build_vtables` fills the pairs gained since).
-    pub(crate) fn type_impls(&self) -> &[(TypeId, u32)] {
-        &self.type_impls
-    }
-}
-
-/// The program's tables, moved out by the walk's finish — the ONE
-/// table, the descriptors, the declared pairs, and the three dispatch
-/// rows (L1: the tables are the walk's, moved onto the `Program` at
-/// the end).
-pub(crate) type ProgramTables = (
-    TypeTable,
-    Vec<IfaceDesc>,
-    Vec<(TypeId, u32)>,
-    Vec<Vec<Option<u32>>>,
-    Vec<Option<u32>>,
-);
 
 impl Types {
     /// The program's ONE type world, empty: the boot rows and nothing
@@ -194,8 +158,11 @@ impl Types {
     /// nested emission) — the doors that intern or look a name up take
     /// it as a parameter.
     pub(crate) fn new() -> Types {
+        let types = TypeTable::boot();
+        let keys = Keys::boot(&types);
         Types {
-            types: TypeTable::boot(),
+            keys,
+            types,
             ifaces: Vec::new(),
             iface_inst: std::collections::HashMap::new(),
             type_impls: Vec::new(),
@@ -211,49 +178,40 @@ impl Types {
         }
     }
 
-    /// Capture the pre-check rows and memos (see [`TypesMark`]).
-    pub(crate) fn mark(&self) -> TypesMark {
-        TypesMark {
-            types: self.types.clone(),
-            ifaces: self.ifaces.clone(),
-            iface_inst: self.iface_inst.clone(),
-            type_impls: self.type_impls.clone(),
-            foreign_type_impls: self.foreign_type_impls.clone(),
-            intrinsic_types: self.intrinsic_types.clone(),
-            inst_data: self.inst_data.clone(),
-            type_inst: self.type_inst.clone(),
-            param_rows: self.param_rows.clone(),
-            sig_memo: self.sig_memo.clone(),
-            map_key_instantiation: self.map_key_instantiation,
-            rows_len: self.types.len(),
+    /// Look a key up to its row id (the lowering's key -> row door).
+    pub(crate) fn lookup_key(&self, key: &TypeKey) -> Option<TypeId> {
+        if let TypeKey::Fixed(id) = key {
+            return Some(*id);
+        }
+        self.keys.lookup(key)
+    }
+
+    /// A CaptureCell/Derived row's stored label; every other row derives.
+    pub(crate) fn stored_label(&self, ty: TypeId) -> Option<&rut_ir::Name> {
+        let key = self.key_of(ty);
+        if matches!(
+            key,
+            crate::keyed::TypeKey::CaptureCell { .. } | crate::keyed::TypeKey::Derived { .. }
+        ) {
+            Some(&self.types.type_at(ty).name)
+        } else {
+            None
         }
     }
 
-    /// Put the rows and memos back to `mark` — the check's rows die
-    /// with it (a row the check minted dies by truncation, which is
-    /// sound because the check's sink is scratch and it asks nothing of
-    /// the graph).
-    pub(crate) fn rollback(&mut self, mark: TypesMark) {
-        self.types = mark.types;
-        self.ifaces = mark.ifaces;
-        self.iface_inst = mark.iface_inst;
-        self.type_impls = mark.type_impls;
-        self.foreign_type_impls = mark.foreign_type_impls;
-        self.intrinsic_types = mark.intrinsic_types;
-        self.inst_data = mark.inst_data;
-        self.type_inst = mark.type_inst;
-        self.param_rows = mark.param_rows;
-        self.sig_memo = mark.sig_memo;
-        self.map_key_instantiation = mark.map_key_instantiation;
-        self.truncate_types(mark.rows_len);
+    pub(crate) fn stored_labels(&self) -> Vec<(crate::keyed::TypeKey, rut_ir::Name)> {
+        let mut out = Vec::new();
+        for i in 0..self.types.rows.len() {
+            let id = TypeId::from_bits(i as u32);
+            if let Some(n) = self.stored_label(id) {
+                out.push((self.key_of(id), n.clone()));
+            }
+        }
+        out
     }
 
-    /// Trim the type rows and the three dispatch rows back to `len` —
-    /// the three dispatch rows follow the rows.
-    pub(crate) fn truncate_types(&mut self, len: u32) {
-        self.types.rows.truncate(len as usize);
-        self.vtables.truncate(len as usize);
-        self.disposal.truncate(len as usize);
+    pub(crate) fn forget_key(&mut self, key: &crate::keyed::TypeKey) {
+        self.keys.forget(key);
     }
 
     // ---- the package's read doors ----
@@ -273,21 +231,6 @@ impl Types {
     /// the interface descriptor table, read
     pub(crate) fn ifaces(&self) -> &[IfaceDesc] {
         &self.ifaces
-    }
-
-    /// The trait-method slot table enumerates the FINAL trait table —
-    /// after the final drain: bodies compiled since the snapshot may
-    /// mint trait instantiations (a `Readable<T>` dispatch inside a
-    /// generic `get`), and a table snapshotted before them truncates
-    /// their slots.
-    pub(crate) fn iface_slots(&self) -> Vec<(u32, u32)> {
-        let mut slots = Vec::new();
-        for (i, t) in self.ifaces.iter().enumerate() {
-            for m in 0..t.methods.len() {
-                slots.push((i as u32, m as u32));
-            }
-        }
-        slots
     }
 
     // ---- the descriptor table's write doors (the mint lanes) ----
@@ -322,9 +265,25 @@ impl Types {
     }
 
     /// Cache a descriptor id under its `(base descriptor's id, args)`
-    /// key.
+    /// key and derive its key from the base descriptor's key.
     pub(crate) fn record_iface_inst(&mut self, base: u32, args: Vec<TypeId>, id: u32) {
+        if let Some(IfaceKey::Decl { decl, .. }) = self.keys.iface_key(base).cloned() {
+            let type_args: Vec<TypeKey> = args.iter().map(|&a| self.key_of(a)).collect();
+            self.keys
+                .record_iface(id, IfaceKey::Decl { decl, type_args });
+        }
         self.iface_inst.insert((base, args), id);
+    }
+
+    /// Record a descriptor's key where its mint has no base key
+    /// (a declaration descriptor).
+    pub(crate) fn record_iface_key(&mut self, id: u32, key: IfaceKey) {
+        self.keys.record_iface(id, key);
+    }
+
+    /// A descriptor's key, read.
+    pub(crate) fn iface_key(&self, id: u32) -> Option<&IfaceKey> {
+        self.keys.iface_key(id)
     }
 
     /// The `(base descriptor's id, args)` key a minted descriptor id
@@ -339,20 +298,20 @@ impl Types {
 
     /// The cached instantiation row for a generic's declaration slot
     /// and arguments, if minted.
-    pub(crate) fn find_inst(&self, decl: &InPkg<AnyHandle>, args: &[TypeId]) -> Option<TypeId> {
+    pub(crate) fn find_inst(&self, decl: &PkgFiled<AnyHandle>, args: &[TypeId]) -> Option<TypeId> {
         self.type_inst.get(&(decl.clone(), args.to_vec())).copied()
     }
 
     /// Cache an instantiation row under its `(declaration slot, args)`
     /// key.
-    pub(crate) fn record_inst(&mut self, decl: InPkg<AnyHandle>, args: Vec<TypeId>, ty: TypeId) {
+    pub(crate) fn record_inst(&mut self, decl: PkgFiled<AnyHandle>, args: Vec<TypeId>, ty: TypeId) {
         self.type_inst.insert((decl, args), ty);
     }
 
     /// Every instantiation minted so far for a declaration slot — the
     /// member walk's deferred-pair substitution reads them, sorted on
     /// the row id by its caller.
-    pub(crate) fn insts_of(&self, decl: &InPkg<AnyHandle>) -> Vec<(TypeId, Vec<TypeId>)> {
+    pub(crate) fn insts_of(&self, decl: &PkgFiled<AnyHandle>) -> Vec<(TypeId, Vec<TypeId>)> {
         self.type_inst
             .iter()
             .filter(|((n, _), _)| n == decl)
@@ -381,7 +340,7 @@ impl Types {
 
     /// Record a used type's crossable declared impls beside its row —
     /// the generic-body check's scratch substitution (its one writer;
-    /// dies with the check's mark).
+    /// it stays safe because the check runs after every real compile).
     pub(crate) fn record_foreign_type_impls(&mut self, ty: TypeId, ids: Vec<u32>) {
         self.foreign_type_impls.insert(ty, ids);
     }
@@ -403,17 +362,9 @@ impl Types {
     /// collection point (the head's own clause, an instantiation's
     /// substituted rows, an imported type's surface rows, a boundary read)
     /// may run twice for one pair, and the table keeps exactly one row.
-    /// Two rows never record: a placeholder-arg instantiation is the
-    /// TEMPLATE row (the generic-body check's scratch compilation mints
-    /// it; nothing it emits ships).
+    /// The closed-row guard lives at the recording call sites (an open
+    /// template row never reaches this table).
     pub(crate) fn record_impl(&mut self, ty: TypeId, iface_id: u32) {
-        let template_row = self
-            .inst_data
-            .get(&ty)
-            .is_some_and(|(_, args)| args.iter().any(|&a| self.is_placeholder(a)));
-        if template_row {
-            return;
-        }
         if !self
             .type_impls
             .iter()
@@ -443,22 +394,35 @@ impl Types {
 
     // ---- the table's write doors ----
 
-    /// Reuse the row for this shape, or create it — `TypeTable::intern`
-    /// through the one door (Law 6: a shape is described, then
-    /// interned; the composing door calls it at every node). The three
-    /// dispatch rows follow the rows.
-    pub(crate) fn intern_row(&mut self, row: RutType) -> TypeId {
-        let ty = self.types.intern(row);
+    /// Reuse the row for this key, or create it — the one structural
+    /// door (Law 6: a shape is described, then interned; the composing
+    /// door calls it at every node). Reuse is by KEY over `Keys::by_id`,
+    /// never the base's `(name.id, inst, kind)` scan. The three dispatch
+    /// rows follow the rows.
+    pub(crate) fn intern_row(&mut self, kind: TyKind, key: TypeKey, name: rut_ir::Name) -> TypeId {
+        if let Some(ty) = self.keys.lookup(&key) {
+            // A row reserved by `Types::place` before its children were
+            // laid is an `Err` placeholder keyed at the same key; the
+            // composing door fills it in place.
+            if matches!(self.types.kind(ty), TyKind::Err) {
+                let row = self.types.row_mut(ty);
+                row.kind = kind;
+                row.name = name;
+            }
+            return ty;
+        }
+        let ty = self.types.push(RutType { name, kind });
+        self.keys.record(ty, key);
         self.grow_dispatch(ty);
         ty
     }
 
-    /// Create the row unconditionally — the per-site rows (capture
-    /// cells) keep `push` (Law 6: what stays
-    /// outside the composing door). The three dispatch rows follow the
-    /// rows.
-    pub(crate) fn push_row(&mut self, row: RutType) -> TypeId {
-        let ty = self.types.push(row);
+    /// Create the row unconditionally — the per-site rows (`param_rows`)
+    /// keep `push` (Law 6: what stays outside the composing door). The
+    /// three dispatch rows follow the rows.
+    pub(crate) fn push_row(&mut self, kind: TyKind, key: TypeKey, name: rut_ir::Name) -> TypeId {
+        let ty = self.types.push(RutType { name, kind });
+        self.keys.record(ty, key);
         self.grow_dispatch(ty);
         ty
     }
@@ -475,64 +439,7 @@ impl Types {
         }
     }
 
-    /// Fill a vtable slot — the dispatch fill's one write (the
-    /// schedule's `build_vtables` and the mint's engine fills).
-    pub(crate) fn fill_vtable(&mut self, ty: TypeId, slot: u32, fid: u32) {
-        let i = ty.as_bits() as usize;
-        while self.vtables.len() <= i {
-            self.vtables.push(Vec::new());
-        }
-        let row = &mut self.vtables[i];
-        while row.len() <= slot as usize {
-            row.push(None);
-        }
-        row[slot as usize] = Some(fid);
-    }
-
-    /// Fill a type's disposal row — the `[disposal]` member's one
-    /// write (the schedule's `disposal_impls`).
-    pub(crate) fn set_disposal(&mut self, ty: TypeId, fid: u32) {
-        let i = ty.as_bits() as usize;
-        while self.disposal.len() <= i {
-            self.disposal.push(None);
-        }
-        self.disposal[i] = Some(fid);
-    }
-
     // ---- the finish doors (the walk's last act) ----
-
-    /// Every vtable row grows to the final slot count — the shape the
-    /// wire decode rebuilds, so encode → decode round-trips the table
-    /// exactly.
-    pub(crate) fn grow_vtables(&mut self, total_slots: u32) {
-        for row in &mut self.vtables {
-            if (row.len() as u32) < total_slots {
-                row.resize(total_slots as usize, None);
-            }
-        }
-    }
-
-    /// The declared pairs: sorted and deduped — the wire and the pack
-    /// must be byte-deterministic for the same source.
-    pub(crate) fn sort_type_impls(&mut self) {
-        #[allow(clippy::unnecessary_sort_by)]
-        // the plan's grep gate forbids the key-sorting method spelling here
-        self.type_impls.sort_by(|a, b| (a.0, a.1).cmp(&(b.0, b.1)));
-        self.type_impls.dedup();
-    }
-
-    /// The program's tables, moved out — the walk's finish consumes
-    /// them onto the `Program` (L1: the tables are the walk's, moved at
-    /// the end).
-    pub(crate) fn into_parts(self) -> ProgramTables {
-        (
-            self.types,
-            self.ifaces,
-            self.type_impls,
-            self.vtables,
-            self.disposal,
-        )
-    }
 }
 
 // ---- the pre-scope mints ----
@@ -564,5 +471,33 @@ pub(crate) fn field_vis_of(fvis: Option<rut_ast::Vis>) -> rut_ir::types::FieldVi
         Some(rut_ast::Vis::Pub) => rut_ir::types::FieldVis::Pub,
         Some(rut_ast::Vis::Pkg) => rut_ir::types::FieldVis::Pkg,
         Some(rut_ast::Vis::Self_) | None => rut_ir::types::FieldVis::Private,
+    }
+}
+
+// ---- the body keys and instantiations ----
+
+#[derive(Clone, PartialEq, Eq, Hash, Debug)]
+pub(crate) enum BodyNode {
+    /// one free fn's declaration, FILED UNDER ITS PACKAGE (L7) —
+    /// the key names the declaration, never its spelling
+    Free(PkgFiled<Handle<FnNode>>),
+    /// one method's declaration, filed under its package
+    Method(PkgFiled<Handle<MethodDeclNode>>),
+}
+
+/// A monomorphization instantiation: fn key + generic substitution.
+/// One body per key — no per-call-site variants.
+#[derive(Clone, PartialEq, Eq, Hash, Debug)]
+pub(crate) struct BodySpec {
+    pub(crate) key: BodyNode,
+    /// generic param → concrete type
+    pub(crate) subst: Vec<(rut_ir::Name, TypeId)>,
+}
+
+impl BodySpec {
+    /// The plain instantiation: no substitution — the shape an eager
+    /// root or a table lookup keys.
+    pub(crate) fn plain(key: BodyNode) -> BodySpec {
+        BodySpec { key, subst: vec![] }
     }
 }

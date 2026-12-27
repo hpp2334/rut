@@ -62,20 +62,20 @@ pub(crate) fn auto_import_completions(
     direct_deps: &HashSet<String>,
     slot: ImportSlot,
 ) -> Vec<CompletionOut> {
-    // the gate itself: the builtin package (its files' `module` stamp is
-    // the bare pkg name, never the per-file store origin) or a module
+    // the gate itself: the builtin package (its files' `package` stamp
+    // is the bare pkg name, never the per-file store origin) or a module
     // the document's own manifest names
     let direct = |f: &File| {
-        f.stamp.module.as_deref() == Some(rut_driver::BUILTIN_PKG)
+        f.stamp.package.as_deref() == Some(rut_driver::BUILTIN_PKG)
             || f.stamp
-                .module
+                .package
                 .as_deref()
                 .is_some_and(|m| direct_deps.contains(m))
     };
     // the asking file's own package — the let gate's stamp comparison
     // ([`crate::resolve::pkg::same_pkg`], the gate's one home): the
     // lets loop below keeps only the asking file's own package's lets
-    let asking = w.file(file).stamp.module.as_deref();
+    let asking = w.file(file).stamp.package.as_deref();
     // the (name, specifier) set the import map spells — an imported
     // name is never re-offered with an insert edit
     let imported: HashSet<(rut_ast::IdentId, String)> =
@@ -90,16 +90,16 @@ pub(crate) fn auto_import_completions(
     let mut out: Vec<CompletionOut> = Vec::new();
     for id in w.chain(file).skip(1) {
         let f = w.file(id);
-        let Some(m) = &f.stamp.module else { continue };
+        let Some(m) = &f.stamp.package else { continue };
         if !direct(f) {
             continue; // a transitive-only dep — an import of it is the D5 error
         }
         let m = m.as_str();
         // the row's specifier: an own-package row spells the `@/`
-        // form from its module key (`@` for the root), a dep row its
+        // form from its module name (`@` for the root), a dep row its
         // bare name
-        let spec = if f.stamp.module.as_deref() == asking && m != rut_driver::BUILTIN_PKG {
-            match f.stamp.mod_path.as_deref() {
+        let spec = if f.stamp.package.as_deref() == asking && m != rut_driver::BUILTIN_PKG {
+            match f.stamp.module_name.as_deref() {
                 Some("") => "@".to_string(),
                 Some(k) => format!("@/{k}"),
                 None => "@".to_string(),

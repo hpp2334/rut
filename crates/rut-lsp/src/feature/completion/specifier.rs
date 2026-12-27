@@ -6,7 +6,7 @@
 //! reporting the ambiguity (the R2 sentence the walk and the compile
 //! name) — plus the direct deps and `builtin` for a bare prefix.
 
-use crate::resolve::mods::own_records;
+use crate::resolve::mods::own_module_names;
 use crate::world::{FileId, World};
 
 /// one specifier candidate — the label (what the slot inserts) and
@@ -37,8 +37,8 @@ pub(crate) fn specifier_candidates(
     let bare_prefix = prefix.is_empty() || is_bare_prefix(prefix);
     if prefix.is_empty() || prefix.starts_with('@') || prefix.starts_with('.') {
         // the doc's own package's records — the `@/` spellings
-        let pkg = doc.stamp.module.as_deref();
-        for (stem, ambiguous) in own_records(w, pkg) {
+        let pkg = doc.stamp.package.as_deref();
+        for (stem, ambiguous) in own_module_names(w, file) {
             let spec = format!("@/{stem}");
             if !prefix.is_empty() && !spec.starts_with(prefix) && !stem.starts_with(prefix) {
                 continue;

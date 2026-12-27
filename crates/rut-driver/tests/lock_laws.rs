@@ -151,7 +151,7 @@ fn the_format_gates_are_exact() {
     );
     let err = parse_lock(&base("\"rutlock\"", "3")).unwrap_err();
     assert_eq!(err.to_string(), "format_version: expected 2, found 3");
-    // version 1 is refused loudly — plain install rewrites it into v2
+    // version 1 is refused loudly — never migrated or rewritten
     let err = parse_lock(&base("\"rutlock\"", "1")).unwrap_err();
     assert_eq!(err.to_string(), "format_version: expected 2, found 1");
     let err = parse_lock(&base("\"rutlock\"", "1.0")).unwrap_err();

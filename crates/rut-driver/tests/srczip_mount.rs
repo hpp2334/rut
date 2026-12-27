@@ -98,9 +98,9 @@ fn source_zip_mounts_children_by_record() {
     assert_eq!(tree.children().len(), 2);
     let children = tree.children();
     let math = children.get("math.rut").expect("the single-file child");
-    assert_eq!(math.file, "math.rut");
+    assert_eq!(math.module_path, "math.rut");
     let layout = children.get("layout/index.rut").expect("the barrel child");
-    assert_eq!(layout.file, "layout/index.rut");
+    assert_eq!(layout.module_path, "layout/index.rut");
 }
 
 #[test]

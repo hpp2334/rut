@@ -106,8 +106,8 @@ offers' names. Its properties matter more than its layout:
 
 ## The finished program
 
-The `Program` is the executable artifact. The walk's `Emitter::finish`
-ends the compile by calling `Program::finish()`, which fills the
+The `Program` is the executable artifact. The Linker's `Program::finish`
+ends the compile by filling the
 machine's tables once:
 the baked representation of every type, each function's
 reference-typed registers, each record's reference-typed fields, and

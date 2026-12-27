@@ -30,7 +30,7 @@ fn modpkg(spec: &str, root: &str, mods: Vec<(&str, &str)>) -> Pkg {
                         file.clone(),
                         ModuleSource {
                             text: t.to_string(),
-                            file,
+                            module_path: file,
                         },
                     )
                 })
@@ -285,11 +285,10 @@ fn same_package_child_module_defaults_are_carried() {
     );
 }
 
-/// A cross-package used record carries no field defaults; the literal
-/// must spell every field, and the diagnostic names the package
-/// boundary (not a module boundary).
+/// A cross-package used record's field defaults are carried: the
+/// literal omitting them compiles through the owner's initializer bodies.
 #[test]
-fn cross_package_literal_needs_every_field() {
+fn cross_package_literal_carries_defaults() {
     let style =
         "export struct Style {\n    public color: u32 = 7;\n    public width: f32 = 1;\n}\n";
     let dep = modpkg(
@@ -299,13 +298,9 @@ fn cross_package_literal_needs_every_field() {
     );
     let app = modpkg(
         "app",
-        "import { Style } from \"dep\";\noffer function main() -> i32 {\n    let s = Style { };\n    return 0;\n}\n",
+        "import { Style } from \"dep\";\noffer function main() -> i32 {\n    let s = Style { };\n    return s.color as i32;\n}\n",
         vec![],
     );
     let ds = diags(&[dep, app], "app");
-    assert!(
-        ds.iter().any(|d| d.contains("from another package")
-            && d.contains("cross-package field defaults are not carried")),
-        "the boundary is the package: {ds:?}"
-    );
+    assert!(ds.is_empty(), "the defaults cross: {ds:?}");
 }

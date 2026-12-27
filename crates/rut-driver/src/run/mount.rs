@@ -19,16 +19,16 @@ fn zip_text(entries: &[(String, Vec<u8>)], rel: &str) -> Option<String> {
 }
 
 /// The specifier-driven file set over the archive: every own-package
-/// specifier in `root_text` resolves against the zip's two records —
-/// `{stem}.rut` and `{stem}/index.rut`, FILE FIRST — both present is
+/// specifier in `root_text` resolves against the zip's two module paths
+/// — `{stem}.rut` and `{stem}/index.rut`, FILE FIRST — both present is
 /// the loader's loud ambiguity, either alone mounts, neither the loud
-/// miss. The stem resolves from the importing file's record
-/// ([`rut_compiler::ModuleEdges::resolve`], the record's own
+/// miss. The stem resolves from the importing file's module path
+/// ([`rut_compiler::ModuleEdges::resolve`], the module path's own
 /// directory), so a file at `src/m/a.rut` probes `src/m/b.rut`, never
 /// `src/b.rut`. The walk rides
 /// [`rut_compiler::ModuleEdges::stage_children`]; each file is visited
 /// once (a diamond); a file import cycle is the loader's G7 error. The
-/// rows key by record, root first.
+/// rows key by module path, root first.
 fn srczip_mods(
     entries: &[(String, Vec<u8>)],
     prefix: &str,
@@ -36,12 +36,12 @@ fn srczip_mods(
     root_text: &str,
 ) -> Result<BTreeMap<String, ModuleSource>, String> {
     let base = format!("{prefix}src/");
-    let mut read = |from_record: &str, spec: &str| -> Result<SpecLookup, String> {
-        let rows = ModuleEdges::probe_rows(from_record, spec).map_err(|why| {
-            let stem = ModuleEdges::resolve(from_record, spec).unwrap_or_default();
+    let mut read = |from_module_path: &str, spec: &str| -> Result<SpecLookup, String> {
+        let rows = ModuleEdges::probe_rows(from_module_path, spec).map_err(|why| {
+            let stem = ModuleEdges::resolve(from_module_path, spec).unwrap_or_default();
             rut_compiler::refusal_msg(spec, &stem, why)
         })?;
-        let physical = |record: &str| -> String { format!("{base}{record}") };
+        let physical = |module_path: &str| -> String { format!("{base}{module_path}") };
         match rows.as_slice() {
             // the root row — the barrel the walk opened with
             [only] if only == "index.rut" => match zip_text(entries, &physical(only)) {

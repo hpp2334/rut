@@ -327,10 +327,13 @@ and the identity law are [source packages and the source zip](source-zip.md).
 store's extracted tree mounts as an ordinary directory package, so the
 consumer's own toolchain compiles it in the same whole-closure run. That
 is the engine's instantiation law read from the embedding side — a
-request the owner never saw in its own build still compiles, because the
-body's source is right there in the zip and instantiation is
-source-owned ([the compilation model](compilation-model.md)). There are
-no compiled exports to bind and no consumer-side template to materialize.
+request the owner never saw in its own build still compiles: the owner's
+generic body is a template in its compiled data, and the consumer's
+specialization is lowered from that template into the program once per
+instantiation, with the Linker keeping one body per key program-wide
+([the compilation model](compilation-model.md)). There are no separately
+published exports to bind: the whole closure compiles from source in one
+run.
 
 ## The two seams (`rut-native`)
 

@@ -88,10 +88,6 @@ pub enum Event {
         downloaded: usize,
         hits: usize,
     },
-    /// the legacy `.rut/unpacked/` area was removed
-    CleanupRemoved { path: String },
-    /// `.rut` holds foreign content; everything stays
-    CleanupLeft { dir: String, entries: String },
     /// no lock, no url deps — nothing to verify
     Lockless,
     /// a non-fatal warning block

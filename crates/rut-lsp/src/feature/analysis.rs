@@ -4,6 +4,7 @@
 //! every query reads it through the world. The server layer only
 //! routes and publishes; nothing here re-parses per request.
 
+use crate::actor::wire::DocSymbol;
 use crate::doc::{Diag, Span};
 use crate::resolve::DefLocation;
 use crate::world::{File, FileId, World};
@@ -22,7 +23,7 @@ use crate::feature::signature_help;
 pub struct Analysis {
     pub diags: Vec<Diagnostic>,
     pub tokens: Vec<SemanticToken>,
-    pub symbols: Vec<DocumentSymbol>,
+    pub symbols: Vec<DocSymbol>,
 }
 
 /// one Document → the LSP `Analysis` envelope — every row rides the
@@ -229,10 +230,10 @@ pub(crate) fn merged_diags_for(
     // children live in sibling world files), so those docs keep the
     // parse lane
     // alone — never a false checker squiggle.
-    if f.stamp.module.as_deref() == Some(rut_driver::BUILTIN_PKG) {
+    if f.stamp.package.as_deref() == Some(rut_driver::BUILTIN_PKG) {
         return parse_diags;
     }
-    let groups = if f.stamp.module.is_some() {
+    let groups = if f.stamp.package.is_some() {
         check::groups_from_files(w)
     } else {
         Vec::new()
@@ -240,8 +241,8 @@ pub(crate) fn merged_diags_for(
     check::merged_doc_diags(
         &f.stamp.origin,
         f.doc.src(),
-        f.stamp.module.clone(),
-        f.stamp.mod_path.clone(),
+        f.stamp.package.clone(),
+        f.stamp.module_name.clone(),
         groups,
         parse_diags,
     )
@@ -249,28 +250,26 @@ pub(crate) fn merged_diags_for(
 
 // ---- symbols ----
 
-fn to_document_symbols(doc: &crate::doc::Document) -> Vec<DocumentSymbol> {
+fn to_document_symbols(doc: &crate::doc::Document) -> Vec<DocSymbol> {
     symbols_on(doc, doc.symbols())
 }
 
-fn symbols_on(doc: &crate::doc::Document, raw: &[Symbol]) -> Vec<DocumentSymbol> {
+fn symbols_on(doc: &crate::doc::Document, raw: &[Symbol]) -> Vec<DocSymbol> {
     raw.iter().map(|r| convert(r.clone(), doc)).collect()
 }
 
-#[allow(deprecated)] // `DocumentSymbol::deprecated` — kept for older clients; tags are the modern way
-fn convert(r: Symbol, doc: &crate::doc::Document) -> DocumentSymbol {
+fn convert(r: Symbol, doc: &crate::doc::Document) -> DocSymbol {
     // selection ⊆ range holds by construction at every symbol site and is
     // test-gated (semantic tests + the lsp-wasm corpus check) — no clamp here
     let (rl1, rc1) = doc.position(r.range.lo);
     let (rl2, rc2) = doc.position(r.range.hi);
     let (sl1, sc1) = doc.position(r.selection.lo);
     let (sl2, sc2) = doc.position(r.selection.hi);
-    DocumentSymbol {
+    DocSymbol {
         name: r.name,
         detail: None,
         kind: symbol_kind(r.kind),
         tags: None,
-        deprecated: None,
         range: Range {
             start: Position {
                 line: rl1,

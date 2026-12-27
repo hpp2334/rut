@@ -548,21 +548,24 @@ offer function main() -> i64 {
     // wrap's own `Wrap::make`/`get`. A second consumer copy of the
     // instantiation would raise a count.
     let bodies_named = |p: &rut_ir::program::Program, name: &str| {
-        p.funcs.iter().filter(|f| f.name.as_ref() == name).count()
+        p.funcs
+            .iter()
+            .filter(|f| f.name.as_ref() == name || f.name.as_ref() == format!("{name}<i64>"))
+            .count()
     };
     assert_eq!(
         bodies_named(&chain, "make"),
         2,
-        "one body per declaration: cell's and wrap's `make`"
+        "one body per declaration: cell's `make<i64>` and wrap's `make`"
     );
     assert_eq!(
         bodies_named(&chain, "get"),
         2,
-        "one body per declaration: cell's and wrap's `get`"
+        "one body per declaration: cell's `get<i64>` and wrap's `get`"
     );
     // each kept body carries ops — the reservation stubs are gone
     for f in &chain.funcs {
-        if matches!(f.name.as_ref(), "make" | "get") {
+        if matches!(f.name.as_ref(), "make" | "get" | "make<i64>" | "get<i64>") {
             assert!(
                 !f.code.is_empty() || f.host.is_some(),
                 "a shipped member body carries ops: {}",
@@ -700,7 +703,7 @@ offer function main() -> i64 {
         chain
             .funcs
             .iter()
-            .filter(|f| f.name.as_ref() == name)
+            .filter(|f| f.name.as_ref() == name || f.name.as_ref() == format!("{name}<i64>"))
             .count()
     };
     assert_eq!(bodies_named("make"), 4, "one body per member declaration");

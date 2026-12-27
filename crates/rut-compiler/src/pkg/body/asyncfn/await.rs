@@ -1,6 +1,6 @@
-//! The await op (`ExprKind::Await`): ONE `Op::Await` — the engine
-//! parks the running task's call stack at it, and the answer lands in
-//! the destination register (the parked-stack law).
+//! The await expression (`ExprKind::Await`) typed IR: the operand is
+//! `Future<T>` and the value is `T`; lowering emits `Await` over
+//! the future cell (the parked-stack law).
 
 use super::*;
 
@@ -13,6 +13,24 @@ pub(crate) fn compile_await(
     expr: ExprRef,
     sp: ModuleFileSpan,
 ) -> TcResult<TypeId> {
+    let m = c.recorder.mark();
+    let ty = match compile_await_inner(c, expr, sp) {
+        Ok(t) => t,
+        Err(e) => {
+            c.recorder.abort(m);
+            return Err(e);
+        }
+    };
+    let ch = c.recorder.peek_children(m);
+    let kind = crate::typed::Kind::Await {
+        operand: ch[0],
+        elem: c.types.key_of(ty),
+    };
+    c.recorder.node(kind, c.types.key_of(ty), m, sp);
+    Ok(ty)
+}
+
+fn compile_await_inner(c: &mut FnCompiler, expr: ExprRef, sp: ModuleFileSpan) -> TcResult<TypeId> {
     if !c.env.in_async_body() {
         c.build.err(
             sp,
@@ -37,17 +55,12 @@ pub(crate) fn compile_await(
             } else {
                 c.build.err(
                     sp,
-                    format!("`await` needs a Future — `{}` is not one", c.types.name(t)),
+                    format!("`await` needs a Future — `{}` is not one", c.ty_name(t)),
                 );
             }
             return Err(());
         }
     };
-    let fut = c.code.last_reg();
-    let ans = c.new_reg(elem);
-    c.emit(Op::Await { fut, dst: ans }, sp);
-    // the await's value — the consumer (a let, an arg, a return) reads
-    // it from here
-    c.code.set_last_reg(ans);
+    let _ = sp;
     Ok(elem)
 }

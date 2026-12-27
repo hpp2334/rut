@@ -23,7 +23,7 @@ fn pkg(name: &str, root: &str, children: &[(&str, &str)]) -> StagedPkg {
     files.push(ModuleSource::root(root.to_string()));
     files.extend(children.iter().map(|(file, text)| ModuleSource {
         text: text.to_string(),
-        file: file.to_string(),
+        module_path: file.to_string(),
     }));
     StagedPkg {
         spec: key(name),

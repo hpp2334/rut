@@ -20,7 +20,6 @@ fn vm_with_null_setf() -> Vm {
     let mut types = TypeTable::boot();
     let rec_ty = types.push(RutType {
         name: Name::new(sym::MAP, "Rec"),
-        inst: None,
         kind: TyKind::Struct {
             fields: vec![FieldInfo {
                 name: Name::new(IdentId(0), "f"),

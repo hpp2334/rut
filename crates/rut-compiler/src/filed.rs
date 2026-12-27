@@ -6,7 +6,7 @@
 //! is filed under its module (`InFile::new(m, ..)`; `PkgScope::at` /
 //! `PkgScope::name_at`) at its mint.
 
-use rut_ast::{ExprRef, Handle, ItemRef, NodeStore, TyRef};
+use rut_ast::{Handle, NodeStore, TyRef};
 
 use crate::identity::Spec;
 use crate::module_tree::ModuleId;
@@ -14,7 +14,7 @@ use crate::session::files::{ModuleFileSpan, PkgFiles};
 
 /// A value FILED under its module — the compiler's one wrapper.
 /// Whatever outlives the walk of one file rides this; a filed node is
-/// read through ITS module's tree, never through an ambient cursor. `FnKey`
+/// read through ITS module's tree, never through an ambient cursor. `BodyNode`
 /// and `SigKey` carry it so two files' equal arena indices stay two
 /// keys.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
@@ -49,7 +49,7 @@ impl<T> InFile<T> {
 /// The key of every body, instantiation, signature and parameter row
 /// (L7): a key names its declaration, never its spelling.
 #[derive(Clone, PartialEq, Eq, Hash, Debug)]
-pub(crate) struct InPkg<T> {
+pub(crate) struct PkgFiled<T> {
     /// the package the declaration belongs to — its own spec, taken
     /// from the scope in hand at the mint (`PkgScope::in_pkg`)
     pub(crate) pkg: Spec,
@@ -57,22 +57,7 @@ pub(crate) struct InPkg<T> {
     pub(crate) at: InFile<T>,
 }
 
-impl<T> InPkg<T> {
-    /// re-file the payload, keeping the package and the file
-    pub(crate) fn map<U>(self, f: impl FnOnce(T) -> U) -> InPkg<U> {
-        InPkg {
-            pkg: self.pkg,
-            at: self.at.map(f),
-        }
-    }
-}
-
-impl<T: NodeStore> InPkg<Handle<T>> {
-    /// the node, read through its own module's tree
-    pub(crate) fn get<'f>(&self, files: &'f PkgFiles) -> &'f T {
-        self.at.get(files)
-    }
-}
+impl<T: NodeStore> PkgFiled<Handle<T>> {}
 
 impl<T: NodeStore> InFile<Handle<T>> {
     /// the node, read through its own module's tree
@@ -87,23 +72,7 @@ impl<T: NodeStore> InFile<Handle<T>> {
     }
 }
 
-impl InFile<ItemRef> {
-    /// the slot value's own range, filed
-    pub(crate) fn span(self, files: &PkgFiles) -> ModuleFileSpan {
-        let sp = self.value.span(files.ast(self.file));
-        InFile::new(self.file, sp)
-    }
-}
-
 impl InFile<TyRef> {
-    /// the slot value's own range, filed
-    pub(crate) fn span(self, files: &PkgFiles) -> ModuleFileSpan {
-        let sp = self.value.span(files.ast(self.file));
-        InFile::new(self.file, sp)
-    }
-}
-
-impl InFile<ExprRef> {
     /// the slot value's own range, filed
     pub(crate) fn span(self, files: &PkgFiles) -> ModuleFileSpan {
         let sp = self.value.span(files.ast(self.file));

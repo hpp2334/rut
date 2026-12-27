@@ -8,11 +8,8 @@ mod finish;
 mod walk;
 
 pub use code::{ConstVal, FuncCode, IfaceDesc, IfaceMethod};
-pub use exports::{
-    ExportedConst, ExportedFn, ExportedGenericFn, ExportedIface, ExportedInherent, ExportedMethod,
-    ExportedNamespace, ExportedType, Linkage, ModuleExports, MARKER_DISPOSAL, MARKER_NONE,
-};
-pub use walk::TypeSite;
+pub use exports::{Linkage, MARKER_DISPOSAL};
+pub use walk::{Ref, TypeSite, Unsettled};
 
 use crate::types::{Repr, TypeId, TypeTable};
 

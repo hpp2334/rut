@@ -95,20 +95,21 @@ pub(crate) struct Stamp {
     pub lane: Lane,
     pub origin: String, // the replace key: a uri, a rooted path, or a store copy
     pub src_path: Option<String>, // an embedded source's true store path (the prelude)
-    pub module: Option<String>, // the manifest name an import's bare specifier spells
-    /// the record — the file's path relative to its package's `src/` shell
-    /// (`index.rut`, `a/b.rut`, `a/b/index.rut`); `None` is not a package file
-    pub record: Option<String>,
-    /// the module key — [`rut_compiler::ModuleEdges::key_of`] of the record,
-    /// computed at the stamp; `""` is the package root
-    pub mod_path: Option<String>,
+    pub package: Option<String>, // the manifest name an import's bare specifier spells
+    /// the module path — the file's path relative to its package's `src/`
+    /// shell (`index.rut`, `a/b.rut`, `a/b/index.rut`); `None` is not a
+    /// package file
+    pub module_path: Option<String>,
+    /// the module name — [`rut_compiler::ModuleEdges::name_of`] of the
+    /// module path, computed at the stamp; `""` is the package root
+    pub module_name: Option<String>,
 }
 
 impl Stamp {
-    /// the key for a record: the one record → key law, applied at the
-    /// stamp so no reader re-derives it
-    fn key_of(record: Option<&str>) -> Option<String> {
-        record.map(rut_compiler::ModuleEdges::key_of)
+    /// the name for a module path: the one module path → name law,
+    /// applied at the stamp so no reader re-derives it
+    fn name_of(module_path: Option<&str>) -> Option<String> {
+        module_path.map(rut_compiler::ModuleEdges::name_of)
     }
 
     /// an open document no loader ever mounted — origin only
@@ -117,37 +118,37 @@ impl Stamp {
             lane: Lane::Scratch,
             origin: uri.to_string(),
             src_path: None,
-            module: None,
-            record: None,
-            mod_path: None,
+            package: None,
+            module_path: None,
+            module_name: None,
         }
     }
 
     /// the host's workspace push (`index_file`): the package name the
-    /// host knows beside the RECORD the scan pushes (the file's path
+    /// host knows beside the module path the scan pushes (the file's path
     /// relative to its project's `src/` shell)
-    pub(crate) fn workspace(uri: &str, pkg: Option<&str>, record: Option<&str>) -> Stamp {
+    pub(crate) fn workspace(uri: &str, pkg: Option<&str>, module_path: Option<&str>) -> Stamp {
         Stamp {
             lane: Lane::Workspace,
             origin: uri.to_string(),
             src_path: None,
-            module: pkg.map(str::to_string),
-            record: record.map(str::to_string),
-            mod_path: Stamp::key_of(record),
+            package: pkg.map(str::to_string),
+            module_path: module_path.map(str::to_string),
+            module_name: Stamp::name_of(module_path),
         }
     }
 
-    /// a mounted dep file — the flat shape (record `None`) or one
+    /// a mounted dep file — the flat shape (module path `None`) or one
     /// module file of the dep's tree (its own-package import edges
     /// reach it from `src/index.rut`)
-    pub(crate) fn dep(name: &str, uri: &str, record: Option<&str>) -> Stamp {
+    pub(crate) fn dep(name: &str, uri: &str, module_path: Option<&str>) -> Stamp {
         Stamp {
             lane: Lane::Dep,
             origin: uri.to_string(),
             src_path: None,
-            module: Some(name.to_string()),
-            record: record.map(str::to_string),
-            mod_path: Stamp::key_of(record),
+            package: Some(name.to_string()),
+            module_path: module_path.map(str::to_string),
+            module_name: Stamp::name_of(module_path),
         }
     }
 }
@@ -162,8 +163,8 @@ pub(crate) struct File {
     /// the document — the pipeline owner (text, tokens, tree) the
     /// views join over
     pub doc: Document,
-    /// the per-file stamp — lane/origin/module/mod_path, ONE record
-    /// built at the mount site
+    /// the per-file stamp — lane/origin/package/module path/module name,
+    /// ONE record built at the mount site
     pub stamp: Stamp,
     /// an open file's buffer is the truth
     pub open: bool,

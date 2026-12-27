@@ -4,11 +4,11 @@
 //! `from "<specifier>"`. This module is the PURE half of that law; its
 //! public face is [`ModuleEdges`]:
 //!
-//! - [`ModuleEdges::key_of`] — THE record → key law: the only function
-//!   that maps a record to a module key (`index.rut` → `""`,
-//!   `a/b.rut` → `"a/b"`, `a/b/index.rut` → `"a/b"`).
+//! - [`ModuleEdges::name_of`] — THE module path → name law: the only
+//!   function that maps a module path to a module name (`index.rut` →
+//!   `""`, `a/b.rut` → `"a/b"`, `a/b/index.rut` → `"a/b"`).
 //! - [`ModuleEdges::resolve`] / [`ModuleEdges::probes`] — the stem an
-//!   own-package specifier names from a file, and the two records it
+//!   own-package specifier names from a file, and the two module paths it
 //!   probes (`{stem}.rut` first, `{stem}/index.rut` second; both
 //!   present is the loud ambiguity).
 //! - [`ModuleEdges::resolve_graph`] — the pure reachability walk the
@@ -34,25 +34,25 @@ use std::collections::BTreeMap;
 
 use rut_ir::Interner;
 
-/// One module file of a package: its text and its record — the file's
-/// path relative to the package's `src/` shell (`index.rut`,
-/// `a/b.rut`, `a/b/index.rut`). The record IS the module's identity:
-/// its key is [`ModuleEdges::key_of`] of it.
+/// One module file of a package: its text and its module path — the
+/// file's path relative to the package's `src/` shell (`index.rut`,
+/// `a/b.rut`, `a/b/index.rut`). The module path IS the module's
+/// identity; its name is [`ModuleEdges::name_of`] of it.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ModuleSource {
     /// the file's text
     pub text: String,
-    /// the record — root-relative under `src/`
-    pub file: String,
+    /// the module path — root-relative under `src/`
+    pub module_path: String,
 }
 
 impl ModuleSource {
     /// The root row — the one constructor spelling the root's
-    /// conventions: the record `index.rut`.
+    /// conventions: the module path `index.rut`.
     pub fn root(text: String) -> ModuleSource {
         ModuleSource {
             text,
-            file: "index.rut".to_string(),
+            module_path: "index.rut".to_string(),
         }
     }
 }
@@ -60,13 +60,13 @@ impl ModuleSource {
 /// What the FS/archive lane answers for one import specifier's lookup
 /// over the package's rows. The four cases ARE the diagnostics: found
 /// (with the file's canonical identity for the visited set and its
-/// record — `{stem}.rut` or `{stem}/index.rut`), both records present
-/// (the loud ambiguity), a directory without its barrel, and nothing
-/// there at all.
+/// module path — `{stem}.rut` or `{stem}/index.rut`), both module paths
+/// present (the loud ambiguity), a directory without its barrel, and
+/// nothing there at all.
 pub enum SpecLookup {
     /// a file read; `canon` is its canonical identity (the visited
     /// set's alias-proof key — a symlinked alias repeats it) and
-    /// `file` the found record
+    /// `file` the found module path
     Found {
         text: String,
         canon: String,
@@ -77,7 +77,7 @@ pub enum SpecLookup {
     Ambiguous,
     /// the directory exists but carries no `index.rut`
     NoIndexRut,
-    /// nothing there under either record
+    /// nothing there under either module path
     Missing,
 }
 
@@ -91,11 +91,11 @@ pub enum SpecRefused {
     Bare,
     /// the specifier climbs out of `src/` (a `..` past the root)
     Escapes,
-    /// both records exist
+    /// both module paths exist
     Ambiguous,
     /// the directory exists without its barrel
     NoIndexRut,
-    /// nothing there under either record
+    /// nothing there under either module path
     Missing,
 }
 
@@ -125,7 +125,7 @@ pub fn refusal_msg(spec: &str, stem: &str, why: SpecRefused) -> String {
 pub struct MidMiss {
     /// the specifier that missed
     pub spec: String,
-    /// the importing file's record (`src/index.rut` shape)
+    /// the importing file's module path (`src/index.rut` shape)
     pub declaring: String,
     /// the expectation, in the refusal's own spelling
     pub expected: String,
@@ -136,32 +136,48 @@ pub struct MidMiss {
 pub struct ModuleEdges;
 
 impl ModuleEdges {
-    /// THE record → key law — the only function that maps a record to
-    /// a module key: strip `.rut`, then a trailing `/index`;
-    /// `index.rut` → `""`.
-    pub fn key_of(file: &str) -> String {
-        let stem = file.strip_suffix(".rut").unwrap_or(file);
+    /// THE module path → name law — the only function that maps a
+    /// module path to a module name: strip `.rut`, then a trailing
+    /// `/index`; `index.rut` → `""`.
+    pub fn name_of(module_path: &str) -> String {
+        let stem = module_path.strip_suffix(".rut").unwrap_or(module_path);
         if stem == "index" {
             return String::new();
         }
         stem.strip_suffix("/index").unwrap_or(stem).to_string()
     }
 
-    /// The directory a relative specifier in `from_file` starts from —
-    /// the importing FILE's directory (its record up to the last `/`).
-    pub fn spec_dir(from_file: &str) -> &str {
-        edges::spec_dir(from_file)
+    /// The pure, source-free segments of [`ModuleEdges::name_of`] of a
+    /// module path (`""` the root; `a/b.rut` and `a/b/index.rut` both
+    /// `["a", "b"]`) — the registration renderer reads this.
+    pub fn name_segments(module_path: &str) -> Vec<&str> {
+        let p = module_path.strip_suffix(".rut").unwrap_or(module_path);
+        let p = if p == "index" || p.is_empty() {
+            ""
+        } else if let Some(rest) = p.strip_suffix("/index") {
+            rest
+        } else {
+            p
+        };
+        p.split('/').filter(|s| !s.is_empty()).collect()
+    }
+
+    /// The directory a relative specifier in `from_module_path` starts
+    /// from — the importing FILE's directory (its module path up to the
+    /// last `/`).
+    pub fn spec_dir(from_module_path: &str) -> &str {
+        edges::spec_dir(from_module_path)
     }
 
     /// The normalized stem an own-package specifier names from
-    /// `from_file` — the segment walk the probes spell. `Err` carries
-    /// the refusal: a bare name is a dependency, a `..` past the root
-    /// escapes `src/`.
-    pub fn resolve(from_file: &str, spec: &str) -> Result<String, SpecRefused> {
-        edges::resolve(from_file, spec)
+    /// `from_module_path` — the segment walk the probes spell. `Err`
+    /// carries the refusal: a bare name is a dependency, a `..` past
+    /// the root escapes `src/`.
+    pub fn resolve(from_module_path: &str, spec: &str) -> Result<String, SpecRefused> {
+        edges::resolve(from_module_path, spec)
     }
 
-    /// The two records a stem probes, in node order: the FILE first
+    /// The two module paths a stem probes, in node order: the FILE first
     /// (`{stem}.rut`), the directory's barrel second
     /// (`{stem}/index.rut`). The empty stem IS the root row — never
     /// probed; [`ModuleEdges::probe_rows`] answers it as
@@ -170,12 +186,12 @@ impl ModuleEdges {
         edges::probes(stem)
     }
 
-    /// The records an own-package specifier probes from `from_file`,
-    /// in node order — one entry for the root stem (`@` names
-    /// `index.rut` directly), file-then-barrel otherwise. `Err` is the
-    /// specifier's own refusal (bare, escaping).
-    pub fn probe_rows(from_file: &str, spec: &str) -> Result<Vec<String>, SpecRefused> {
-        edges::probe_rows(from_file, spec)
+    /// The module paths an own-package specifier probes from
+    /// `from_module_path`, in node order — one entry for the root stem
+    /// (`@` names `index.rut` directly), file-then-barrel otherwise.
+    /// `Err` is the specifier's own refusal (bare, escaping).
+    pub fn probe_rows(from_module_path: &str, spec: &str) -> Result<Vec<String>, SpecRefused> {
+        edges::probe_rows(from_module_path, spec)
     }
 
     /// One parsed file's own-package edges, source order — the reachability
@@ -208,7 +224,7 @@ impl ModuleEdges {
     /// stage every file its own-package import edges reach through
     /// `read` — a lookup miss is recorded through `miss` and stages
     /// childless; nothing is an `Err` but a failing read. Answers the
-    /// staged rows keyed by record.
+    /// staged rows keyed by module path.
     pub fn stage_children(
         root_text: &str,
         root_canon: &str,

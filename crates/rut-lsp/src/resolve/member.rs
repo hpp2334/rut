@@ -125,8 +125,8 @@ fn resolve_on_ty<'a>(
     }
     // the receiver's type head is a COMPUTED name (the inferred
     // `RequestBuilder` behind `let b = builder()`), not a spelling
-    // the file binds — the file scope answers first, the doc's
-    // import pkgs the fallback ([`type_via_imports`])
+    // the file binds — the file scope answers first, then the
+    // doc's import packages ([`type_via_imports`])
     let ty = match ty_id
         .and_then(|id| super::type_decl(w, file, id))
         .or_else(|| ty_id.and_then(|id| super::type_via_imports(w, file, id)))
@@ -159,11 +159,11 @@ fn resolve_on_ty<'a>(
     // sweep stays inside the resolved type's OWN package (a
     // same-named type in another package owns its own methods, never
     // these)
-    let ty_pkg = ty.file.stamp.module.as_deref();
+    let ty_pkg = ty.file.stamp.package.as_deref();
     let mut hits: Vec<(&File, FnView<'a>)> = Vec::new();
     for id0 in w.chain(file) {
         let f = w.file(id0);
-        if f.stamp.module.as_deref() != ty_pkg {
+        if f.stamp.package.as_deref() != ty_pkg {
             continue;
         }
         for fv in f.fns() {
@@ -239,8 +239,8 @@ fn target_visible(w: &World, file: FileId, target: &MemberTarget<'_>) -> bool {
 /// the same file or the same named package rides the `vis_crosses`
 /// predicate verbatim, already the position-path tier's gate.
 pub(crate) fn member_dial_allows(w: &World, site: FileId, decl_file: &File, vis: Vis) -> bool {
-    let site_pkg = w.file(site).stamp.module.as_deref();
-    let decl_pkg = decl_file.stamp.module.as_deref();
+    let site_pkg = w.file(site).stamp.package.as_deref();
+    let decl_pkg = decl_file.stamp.package.as_deref();
     // cross-package (including two different unnamed files — each
     // unnamed file is its own single-file world): only `public`
     // passes, the compiler's carried-row strictness
@@ -568,8 +568,8 @@ pub(crate) fn unique_free_fn(w: &World, file: FileId, id: IdentId) -> Option<Def
 }
 
 /// the interface named `id` — the file scope's answer
-/// ([`type_decl`](super::type_decl)) with the computed-head fallback (a
-/// value-reached receiver's interface), cut to the interface form
+/// ([`type_decl`](super::type_decl)), then the computed-head lane for a
+/// value-reached receiver's interface, cut to the interface form
 /// (the declaration and the observing receiver may live in
 /// different files). The use-both gate reads this answer — a
 /// foreign interface resolves only once the document names it.

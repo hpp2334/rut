@@ -24,7 +24,7 @@ fn pkg(name: &str, root: &str, children: &[(&str, &str)], deps: &[&str], reflect
                 file.to_string(),
                 ModuleSource {
                     text: text.to_string(),
-                    file: file.to_string(),
+                    module_path: file.to_string(),
                 },
             )
         })

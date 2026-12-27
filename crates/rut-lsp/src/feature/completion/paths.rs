@@ -198,7 +198,7 @@ fn dep_namespace_module<'a>(
         // the dep must be mounted and named (a named file answers for it)
         if !w
             .chain(file)
-            .any(|id| w.file(id).stamp.module.as_deref() == Some(pkg))
+            .any(|id| w.file(id).stamp.package.as_deref() == Some(pkg))
         {
             continue;
         }
@@ -369,7 +369,7 @@ fn own_namespace_row<'a>(
     head: &rut_ast::Name,
 ) -> Option<(PkgTree<'a>, ModuleId)> {
     let doc_file = w.file(file);
-    let tree = PkgTree::of(w, doc_file.stamp.module.as_deref(), file);
+    let tree = PkgTree::of(w, doc_file.stamp.package.as_deref(), file);
     for u in doc_file.imports() {
         if !u.is_namespace() || u.imported_ident() != head.ident {
             continue;
@@ -377,9 +377,9 @@ fn own_namespace_row<'a>(
         if rut_ast::parser::spec_kind(u.spec()) == Ok(SpecKind::Bare) {
             continue; // a dep namespace rides the dep lane
         }
-        let record = doc_file.stamp.record.as_deref().unwrap_or("index.rut");
-        let stem = rut_compiler::ModuleEdges::resolve(record, u.spec()).ok()?;
-        let m = tree.row_of_key(&stem)?;
+        let module_path = doc_file.stamp.module_path.as_deref().unwrap_or("index.rut");
+        let stem = rut_compiler::ModuleEdges::resolve(module_path, u.spec()).ok()?;
+        let m = tree.row_of_stem(&stem)?;
         if tree.file_of(m).is_none() {
             continue;
         }

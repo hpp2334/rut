@@ -15,8 +15,7 @@
 //!   the tripwire — the failure names the file, the line and the fn);
 //! - `build_vtables(` or `drain(` is called outside the stage
 //!   files — save the one `drain` inside `compile_queue`
-//!   (`pkg/mono.rs`), the root-compile door the body bands ride, and
-//!   the unit settle in the graph's emission lane (`graph/emit.rs`); a
+//!   (`pkg/mono.rs`), the root-compile door the body bands ride; a
 //!   definition line is not a call, and a METHOD drain (`.drain(` —
 //!   a Vec's) is not the schedule's.
 
@@ -282,10 +281,8 @@ fn the_package_compiles_as_one_schedule() {
         }
     }
     // nothing outside the stage files names the pipeline — the
-    // schedule's stages are called from the schedule only (the graph's
-    // emission lane is the nested compile exception below)
+    // schedule's stages are called from the schedule only
     let stage_files = pipeline_files();
-    let emit_lane = src.join("graph").join("emit.rs");
     for file in src_files() {
         if stage_files.iter().any(|p| p == &file) {
             continue;
@@ -297,11 +294,6 @@ fn the_package_compiles_as_one_schedule() {
             "crate::pkg::exports",
             "crate::pkg::bodies",
         ] {
-            // the graph's emission lane compiles an instantiated body
-            // through `bodies::run` — a nested compile, not the schedule
-            if file == emit_lane && stage == "crate::pkg::bodies" {
-                continue;
-            }
             if text.contains(stage) {
                 hits.push(format!("{}: `{stage}`", file.display()));
             }
@@ -345,59 +337,31 @@ fn no_stage_exceeds_300_lines() {
 #[test]
 fn the_drains_are_scheduled_in_one_home() {
     let stage_files = pipeline_files();
-    let emit_lane = Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("src")
-        .join("graph")
-        .join("emit.rs");
-    // the ONE exception: the drain inside `compile_queue`
-    // (`pkg/mono.rs`) — the root-compile door the body bands ride
-    let mut exceptions = 0usize;
     let mut failures = Vec::new();
     for file in src_files() {
         let text = std::fs::read_to_string(&file).expect("read src file");
         let code = code_only(&text);
         let in_pipeline = stage_files.iter().any(|p| p == &file);
-        let queue = fn_bodies(&code)
-            .into_iter()
-            .find(|(_, name, _, _)| *name == "compile_queue");
+        if in_pipeline {
+            continue;
+        }
         for (word, word_at, end) in words(&code) {
             if word != "build_vtables" && word != "drain" {
                 continue;
             }
-            // a definition line (`fn drain(`) is not a call
             let prevs = words(&code[..word_at]);
             if prevs.last().map(|(w, _, _)| *w) == Some("fn") {
                 continue;
             }
-            // a method drain (`.drain(` — a Vec's) is not the
-            // schedule's
             if code[..word_at].ends_with('.') {
                 continue;
             }
-            // a call: the name immediately followed by `(`
             let bytes = code.as_bytes();
             let mut i = end;
             while i < bytes.len() && bytes_are_space(&code, i) {
                 i += 1;
             }
             if i >= bytes.len() || bytes[i] != b'(' {
-                continue;
-            }
-            // the one exception counts wherever `compile_queue`'s body
-            // lives; every other call must sit in a stage file
-            match &queue {
-                Some((_, _, open, body)) if *open <= word_at && word_at <= *open + body.len() => {
-                    exceptions += 1;
-                    continue;
-                }
-                _ => {}
-            }
-            if in_pipeline {
-                continue;
-            }
-            // the emission lane settles its unit's vtables before
-            // assembling it beside its owner
-            if file == emit_lane && word == "build_vtables" {
                 continue;
             }
             failures.push(format!(
@@ -407,11 +371,6 @@ fn the_drains_are_scheduled_in_one_home() {
             ));
         }
     }
-    assert_eq!(
-        exceptions, 1,
-        "the one drain outside the stage files is `compile_queue`'s — its \
-         body moved or grew a second one"
-    );
     assert!(
         failures.is_empty(),
         "the drains are scheduled in one home — `build_vtables`/`drain` \

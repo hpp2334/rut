@@ -2,7 +2,7 @@
 //! the plan fixed as the judge of every later phase. Each passes
 //! against TODAY'S compiler and must pass UNCHANGED after Phase 3 —
 //! a shared sink keyed by a spelling, a check whose rows survive its
-//! rollback, or a duplicated instantiation body fails one of these
+//! check, or a duplicated instantiation body fails one of these
 //! loudly. The helpers follow `cross_traits.rs` (`linked`,
 //! `run_main`), except each module spells its own deps: the first
 //! falsifier's `lib` must arrive at `app` THROUGH `mid` — the
@@ -138,7 +138,7 @@ fn same_named_declarations_in_two_packages_keep_their_own_bodies() {
     assert_eq!(got, 44, "each package keeps its own body");
 }
 
-// ---- falsifier 2: the check's rows die with its rollback ------------------
+// ---- falsifier 2: the check's rows leave nothing behind --------------------
 
 /// `util` owns the generic struct the checked bodies instantiate.
 const UTIL: &str = "\
@@ -177,7 +177,7 @@ offer function main() -> i64 {
 fn a_checked_generic_body_leaves_nothing_in_the_program() {
     // the generic CHECK compiles `wrap_a`/`wrap_b` under placeholder
     // arguments (a foreign generic instantiated at `Holder<#T>`); the
-    // rows it mints must die with its rollback — a survivor poisons
+    // rows it mints are confined to the check — a survivor poisons
     // the real instantiations. `linked` asserts the compile is clean;
     // the run asserts the real bodies answer.
     let compiled = linked(&[
@@ -225,14 +225,12 @@ fn one_body_per_instantiation_program_wide_is_kept() {
     // — the scenario of
     // `owner_generics.rs::one_instantiation_row_and_one_body_set_program_wide`,
     // read through the program's funcs instead of the ledger. The
-    // assertion counts the name a shipped body carries — its
-    // declaration's own spelling (`body/compile.rs:478`; `place`
-    // replaces the whole function, `build.rs:207-208`) — not the
-    // `Pair$first` reservation label (`mono::inst_name`), which is the
-    // ledger's rendering and dies with the ledger in Phase 3.
+    // assertion counts the name a shipped body carries: the Linker's
+    // specialization spelling `<decl><args>` (`first<i64, str>`).
     let compiled = linked(&[("pairz", PAIRZ, &[]), ("app", PAIR_APP, &["pairz"])]);
     let p = compiled.graph.program.expect("linked program");
-    let fid = common::fn_named(&p, "first").expect("the Pair<i64, str>::first body ships");
+    let fid =
+        common::fn_named(&p, "first<i64, str>").expect("the Pair<i64, str>::first body ships");
     assert!(
         !p.funcs[fid as usize].code.is_empty(),
         "the kept body carries ops"
@@ -240,7 +238,7 @@ fn one_body_per_instantiation_program_wide_is_kept() {
     let named = p
         .funcs
         .iter()
-        .filter(|f| f.name.as_ref() == "first")
+        .filter(|f| f.name.as_ref() == "first<i64, str>")
         .count();
     assert_eq!(named, 1, "one body per instantiation, program-wide");
 }

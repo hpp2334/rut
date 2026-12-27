@@ -133,7 +133,7 @@ impl File {
     /// A non-builtin file contributes nothing. DERIVED at read — never
     /// stored; the ids join the auto-import tier's gate set.
     pub(crate) fn pub_gated(&self) -> Vec<rut_ast::IdentId> {
-        if self.stamp.module.as_deref() != Some(rut_driver::BUILTIN_PKG) {
+        if self.stamp.package.as_deref() != Some(rut_driver::BUILTIN_PKG) {
             return Vec::new();
         }
         let mut out = Vec::new();

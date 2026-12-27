@@ -29,7 +29,7 @@ fn world(children: &[(&str, &str)]) -> Bundle {
                 path.to_string(),
                 ModuleSource {
                     text: text.to_string(),
-                    file: format!("{path}.rut"),
+                    module_path: format!("{path}.rut"),
                 },
             )
         })

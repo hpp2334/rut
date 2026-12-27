@@ -62,17 +62,16 @@ pub(crate) struct Progress {
 }
 
 /// The progress loop `install` runs. The project's law pins come from
-/// the root `rut.lock` as url → pin; a missing or malformed lock is
-/// an empty map — the plain lane repairs by rewriting (the diff sees no
-/// old rows), and `--locked` never reaches here with a bad lock (it
-/// parses and refuses first).
+/// the root `rut.lock` as url → pin; a missing lock is an empty map —
+/// a present lock must parse at the current format version, or the
+/// install refuses (an older version is never migrated or rewritten).
 pub(crate) fn progress_loop(
     dir: &Path,
     remote: &rut_native::HttpRemote,
     locked: bool,
     events: &mut dyn Sink,
 ) -> Result<Progress, String> {
-    let law: BTreeMap<String, pins::Pin> = pins::read(dir).unwrap_or_default();
+    let law: BTreeMap<String, pins::Pin> = pins::read(dir)?;
     let mut out = Progress {
         rows: Vec::new(),
         pins: BTreeMap::new(),

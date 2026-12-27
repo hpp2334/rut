@@ -85,7 +85,7 @@ fn child(file: &str, text: &str) -> (String, ModuleSource) {
         file.to_string(),
         ModuleSource {
             text: text.to_string(),
-            file: file.to_string(),
+            module_path: file.to_string(),
         },
     )
 }
@@ -328,6 +328,7 @@ fn cross_pkg_generics() -> Bundle {
 }
 
 // ---- the pins -------------------------------------------------------------
+
 //
 // Phase 3's switch re-pins all nine (the plan's declared deltas, which are
 // five, program-wide: every type id is a row index — boot rows unchanged,
@@ -354,21 +355,36 @@ fn cross_pkg_generics() -> Bundle {
 
 #[test]
 fn bytes_flat() {
-    pin("flat", compile_bytes(flat()), "93b486be4e65a148");
+    // Phase A1 delta: small helpers are `Op::Call`s with their own
+    // `FuncCode`s (the free-function inliner is gone).
+    // Phase 5 delta: intrinsic declaration-stub bodies leave the dump,
+    // the `reflect_*` rows become host thunks reserved before bodies,
+    // and the Linker lays rows by key.
+    pin("flat", compile_bytes(flat()), "a77ed5360fd78ec0");
 }
 
 #[test]
 fn bytes_two_modules_with_a_pub_use() {
+    // Phase A1 delta: small helpers are `Op::Call`s with their own
+    // `FuncCode`s (the free-function inliner is gone).
+    // Phase 5 delta: intrinsic declaration-stub bodies leave the dump,
+    // the `reflect_*` rows become host thunks reserved before bodies,
+    // and the Linker lays rows by key.
     pin(
         "two_modules",
         compile_bytes(two_modules()),
-        "0828468a2635610b",
+        "644e35805f3c3ac9",
     );
 }
 
 #[test]
 fn bytes_dep_pair() {
-    pin("dep_pair", compile_bytes(dep_pair()), "2e8cb12d1c751b6c");
+    // Phase A1 delta: small helpers are `Op::Call`s with their own
+    // `FuncCode`s (the free-function inliner is gone).
+    // Phase 5 delta: intrinsic declaration-stub bodies leave the dump,
+    // the `reflect_*` rows become host thunks reserved before bodies,
+    // and the Linker lays rows by key.
+    pin("dep_pair", compile_bytes(dep_pair()), "7f14f981c9630078");
 }
 
 #[test]
@@ -378,10 +394,16 @@ fn bytes_generic_struct_with_methods() {
     // `#T`/`#Self`/`#U` rows are the package's own indices in compile
     // order — the prelude's same-spelled placeholders stay its own
     // rows, two declarations never share a row id.
+    // Phase A1 delta: small helpers are `Op::Call`s with their own
+    // `FuncCode`s (the free-function inliner is gone).
+    // Phase 5 delta: intrinsic declaration-stub bodies leave the dump,
+    // the `reflect_*` rows become host thunks reserved before bodies,
+    // the Linker lays rows by key, and the specialization body carries
+    // its `<decl><args>` name (`get`, `pair_with`).
     pin(
         "generic_struct",
         compile_bytes(generic_struct()),
-        "e31477c2616187a2",
+        "a755ce6edc287f9d",
     );
 }
 
@@ -391,16 +413,31 @@ fn bytes_generic_fn_and_method_called() {
     // entries; the switch adds nothing here but the id respelling — one
     // const pool is the walk's own sink now, and this fixture's two
     // `ConstVal`s ride it in mint order.
+    // Phase A1 delta: small helpers are `Op::Call`s with their own
+    // `FuncCode`s (the free-function inliner is gone).
+    // Phase A3 delta: `struct Bag { n: i64 = 0; }` + `Bag {}` now emits
+    // one `Op::Call` to the `Bag$init.n` body (one `FuncCode` beside the
+    // methods; the initializer is a body of its struct, called by the
+    // literal that omits the field).
+    // Phase 5 delta: intrinsic declaration-stub bodies leave the dump,
+    // the `reflect_*` rows become host thunks reserved before bodies,
+    // the Linker lays rows by key, and the specialization body carries
+    // its `<decl><args>` name (`pick`, `first_arg`).
     pin(
         "generic_fns",
         compile_bytes(generic_fns()),
-        "909b77338da95c5c",
+        "12432e0c0aa37923",
     );
 }
 
 #[test]
 fn bytes_host_row_package() {
-    pin("host_rows", compile_bytes(host_rows()), "852ffa3d2ebdf665");
+    // Phase A1 delta: small helpers are `Op::Call`s with their own
+    // `FuncCode`s (the free-function inliner is gone).
+    // Phase 5 delta: intrinsic declaration-stub bodies leave the dump,
+    // the `reflect_*` rows become host thunks reserved before bodies,
+    // and the Linker lays rows by key.
+    pin("host_rows", compile_bytes(host_rows()), "c1575d677084579b");
 }
 
 #[test]
@@ -409,12 +446,22 @@ fn bytes_async_fn() {
     // row id straight from the one table — no unit, no carried block;
     // the digest moves by the id respelling alone (fn count and order
     // are identical).
-    pin("async_fn", compile_bytes(async_fn()), "49aba7ffe498c1d9");
+    // Phase A1 delta: small helpers are `Op::Call`s with their own
+    // `FuncCode`s (the free-function inliner is gone).
+    // Phase 5 delta: intrinsic declaration-stub bodies leave the dump,
+    // the `reflect_*` rows become host thunks reserved before bodies,
+    // and the Linker lays rows by key.
+    pin("async_fn", compile_bytes(async_fn()), "4d78d263da1f36dd");
 }
 
 #[test]
 fn bytes_disposal_member() {
-    pin("disposal", compile_bytes(disposal()), "7d314f881ac5b3b7");
+    // Phase A1 delta: small helpers are `Op::Call`s with their own
+    // `FuncCode`s (the free-function inliner is gone).
+    // Phase 5 delta: intrinsic declaration-stub bodies leave the dump,
+    // the `reflect_*` rows become host thunks reserved before bodies,
+    // and the Linker lays rows by key.
+    pin("disposal", compile_bytes(disposal()), "d80fb50ac253b7f3");
 }
 
 #[test]
@@ -425,10 +472,16 @@ fn bytes_cross_pkg_generic_method() {
     // follows `main` where the old link slid the unit before the
     // consumer's funcs. One body, one row: the consumer names the
     // owner's program-wide ids.
+    // Phase A1 delta: small helpers are `Op::Call`s with their own
+    // `FuncCode`s (the free-function inliner is gone).
+    // Phase 5 delta: intrinsic declaration-stub bodies leave the dump,
+    // the `reflect_*` rows become host thunks reserved before bodies,
+    // the Linker lays rows by key, and the specialization body carries
+    // its `<decl><args>` name (`get`, `pair_with`, `first`).
     pin(
         "cross_pkg_generics",
         compile_bytes(cross_pkg_generics()),
-        "2ea13af81324cb13",
+        "bcdc079a2cf77156",
     );
 }
 

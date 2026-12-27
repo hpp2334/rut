@@ -100,7 +100,7 @@ fn modpkg(spec: &str, root: &str, mods: Vec<(&str, &str)>) -> Pkg {
                         file.clone(),
                         ModuleSource {
                             text: t.to_string(),
-                            file,
+                            module_path: file,
                         },
                     )
                 })

@@ -128,3 +128,52 @@ fn a_well_typed_exported_generic_uncalled_compiles_clean() {
         "the program is clean — the check wrote nothing and refused nothing"
     );
 }
+
+#[test]
+fn a_private_generic_called_from_an_exported_generic_is_checked() {
+    // The check drains nested generic instantiations too: an exported
+    // generic calling a private generic helper must reach the helper's
+    // body and report its error.
+    let out = compile(
+        "struct Wob { public x: i64; }\n\
+         function helper<T>(t: T) -> T {\n\
+         \x20   let wob = Wob { x: 1 };\n\
+         \x20   wob.add2(2);\n\
+         \x20   return t;\n\
+         }\n\
+         export function outer<T>(t: T) -> T { return helper<T>(t); }\n\
+         offer function main() -> i32 { return 0; }\n",
+    );
+    assert!(
+        out.diags.iter().any(|d| d.msg.contains("add2")),
+        "the helper's body is drained and checked: {:?}",
+        out.diags.iter().map(|d| &d.msg).collect::<Vec<_>>()
+    );
+}
+
+#[test]
+fn a_type_member_call_from_an_exported_generic_is_checked() {
+    // A Type::method(...) projection of a private local generic method
+    // still reaches the typecheck-only queue, so the method body is
+    // drained and its error is reported.
+    let out = compile(
+        "struct Wob { public x: i64; }\n\
+         struct Box<T> {\n\
+         \x20   public v: T;\n\
+         \x20   function bad(self) -> i64 {\n\
+         \x20       let w = Wob { x: 1 };\n\
+         \x20       w.add2(2);\n\
+         \x20       return 1;\n\
+         \x20   }\n\
+         }\n\
+         export function outer<T>(b: Box<T>) -> i64 {\n\
+         \x20   return Box<T>::bad(b);\n\
+         }\n\
+         offer function main() -> i32 { return 0; }\n",
+    );
+    assert!(
+        out.diags.iter().any(|d| d.msg.contains("add2")),
+        "the projected generic method's body is drained and checked: {:?}",
+        out.diags.iter().map(|d| &d.msg).collect::<Vec<_>>()
+    );
+}

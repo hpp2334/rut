@@ -12,7 +12,7 @@ impl Program {
     /// Fill the machine's tables from the rest of the record: the baked
     /// representation of every type row, each function's reference-typed
     /// registers, each record type's reference-typed fields, and each
-    /// function's dispatch tags. The walk's finish (`Emitter::finish`)
+    /// function's dispatch tags. The Linker's `Program::finish`
     /// is the one production caller — its answer is the executable
     /// artifact. Checks nothing; idempotent.
     pub fn finish(&mut self) {

@@ -10,6 +10,7 @@ use rut_ir::IdentId;
 use super::PkgScope;
 use crate::graph::ImportIndex;
 use crate::identity::Spec;
+use crate::keyed::{IfaceKey, NodeKey};
 use crate::module_tree::ModuleId;
 
 impl<'a> PkgScope<'a> {
@@ -103,12 +104,6 @@ impl<'a> PkgScope<'a> {
         self.foreign_generic_templates.insert(name, template);
     }
 
-    /// an imported generic template's declared impl rows (resolved per
-    /// instantiation later)
-    pub(crate) fn record_foreign_generic_impls(&mut self, name: IdentId, rows: Vec<TypeId>) {
-        self.foreign_generic_impls.insert(name, rows);
-    }
-
     /// the same rows' template parameter names, in declaration order
     pub(crate) fn record_foreign_generic_impl_params(
         &mut self,
@@ -131,10 +126,11 @@ impl<'a> PkgScope<'a> {
         name: Option<IdentId>,
         id: u32,
         generics: usize,
+        key: IfaceKey,
     ) {
         if let Some(n) = name {
             self.foreign_iface_decls
-                .insert(n, ForeignIface { id, generics });
+                .insert(n, ForeignIface { id, generics, key });
         }
     }
 
@@ -165,7 +161,8 @@ impl<'a> PkgScope<'a> {
                 return None;
             }
             match b.target {
-                crate::graph::ImportTarget::Own { target } => Some(target),
+                crate::graph::ImportTarget::Own { target, .. }
+                | crate::graph::ImportTarget::OwnNamespace { target, .. } => Some(target),
                 crate::graph::ImportTarget::Dep { .. } => None,
             }
         })
@@ -192,6 +189,7 @@ impl<'a> PkgScope<'a> {
         host: Option<String>,
         type_params: u32,
         is_intrinsic: bool,
+        decl: Option<NodeKey>,
     ) {
         self.foreign_fns.insert(
             (site, name.id),
@@ -204,6 +202,7 @@ impl<'a> PkgScope<'a> {
                 host,
                 type_params,
                 is_intrinsic,
+                decl,
             },
         );
     }
@@ -248,17 +247,6 @@ impl<'a> PkgScope<'a> {
         self.foreign_fns.get(&(Site::Module(in_), name))
     }
 
-    /// Bind an imported constant (native modules: `calc::PI`) in `site`.
-    pub(crate) fn record_foreign_const(
-        &mut self,
-        site: Site,
-        name: IdentId,
-        ty: TypeId,
-        bits: u64,
-    ) {
-        self.foreign_consts.insert((site, name), (ty, bits));
-    }
-
     /// Bind an imported type name to the exporter's scope-qualified id, in
     /// `site` (the per-file binding law).
     pub(crate) fn record_foreign_type(&mut self, site: Site, name: IdentId, ty: TypeId) {
@@ -284,6 +272,7 @@ impl<'a> PkgScope<'a> {
         owner: Spec,
         params: Vec<rut_ir::Name>,
         template: TypeId,
+        decl: NodeKey,
     ) {
         self.decl_owner.insert(name, owner.clone());
         self.foreign_generics.insert(
@@ -292,6 +281,7 @@ impl<'a> PkgScope<'a> {
                 owner,
                 params,
                 template,
+                decl,
             },
         );
     }
@@ -346,6 +336,7 @@ impl<'a> PkgScope<'a> {
         ret: TypeId,
         is_intrinsic: bool,
         is_async: bool,
+        decl: Option<NodeKey>,
     ) {
         self.foreign_generic_fns.insert(
             (site, name.id),
@@ -358,6 +349,7 @@ impl<'a> PkgScope<'a> {
                 ret,
                 is_intrinsic,
                 is_async,
+                decl,
             },
         );
     }
@@ -392,8 +384,10 @@ impl<'a> PkgScope<'a> {
     pub(crate) fn record_members(
         &mut self,
         target: TypeId,
-        methods: Vec<rut_ir::program::ExportedMethod>,
+        methods: Vec<crate::pkg::scope::GenMethodRow>,
         is_intrinsic: bool,
+        owner: Option<NodeKey>,
+        method_keys: Vec<Option<NodeKey>>,
     ) {
         if methods.is_empty() {
             return;
@@ -402,6 +396,8 @@ impl<'a> PkgScope<'a> {
             target,
             methods,
             is_intrinsic,
+            owner,
+            method_keys,
         });
     }
 
@@ -418,6 +414,11 @@ impl<'a> PkgScope<'a> {
     /// where the body lives. Every own decl's bodies live in this unit,
     /// a linked generic's in its exporter — the ledger key's owner
     /// anchor.
+    /// The declaration key of a generic type bound by name.
+    pub(crate) fn foreign_generic_decl(&self, name: IdentId) -> Option<NodeKey> {
+        self.foreign_generics.get(&name).map(|g| g.decl.clone())
+    }
+
     pub(crate) fn owner_of_data(&self, decl: IdentId) -> Spec {
         self.decl_owner
             .get(&decl)
@@ -452,11 +453,13 @@ pub(crate) struct ForeignGeneric {
     pub(crate) owner: Spec,
     /// the generic parameters, in declaration order
     pub(crate) params: Vec<rut_ir::Name>,
-    /// the template row's id in THIS module's table (registered from the
-    /// exporter's carried block; its field descriptors carry the
-    /// `#<param>` placeholder leaves)
+    /// the template row's id in THIS module's table (its field
+    /// descriptors carry the placeholder leaves)
     pub(crate) template: TypeId,
+    /// the declaration's program-wide key
+    pub(crate) decl: NodeKey,
 }
+
 /// An imported function: the exporter's scope-qualified id and
 /// signature. `is_async`/`host` are the host future lane's fields (a
 /// decl/native exporter's `host async function`): the call site calls
@@ -478,6 +481,8 @@ pub(crate) struct ForeignFn {
     /// the declaring row's v36 linkage flag — an `intrinsic` free
     /// function is lowered at the call site from the compiler's table
     pub(crate) is_intrinsic: bool,
+    /// the declaration node key (Phase 2's keyed call target)
+    pub(crate) decl: Option<NodeKey>,
 }
 /// A dep namespace bound by an import — the namespace's exported member
 /// rows, built off the dep's surface (whose rows spell their path
@@ -493,9 +498,10 @@ pub(crate) struct DepMod {
     /// mirror-instantiation lane): member name → placeholder signature
     /// + owner
     pub(crate) generic_fns: std::collections::HashMap<IdentId, ForeignGenericFn>,
-    /// the namespace's exported constants (manifest consts, a re-export):
-    /// member name → (type, raw bits)
-    pub(crate) consts: std::collections::HashMap<IdentId, (TypeId, u64)>,
+    /// the namespace's exported declaration rows: member name → the
+    /// declaring `NodeKey` (a const's type/value read from its one
+    /// `DeclSpec::Const` row at use)
+    pub(crate) decls: std::collections::HashMap<IdentId, crate::keyed::NodeKey>,
     /// the namespace's exported CONCRETE types: member name → the row's
     /// type id, final in the program's ONE table (the row the binding
     /// stage reads)
@@ -505,9 +511,9 @@ pub(crate) struct DepMod {
     pub(crate) generic_types: std::collections::HashMap<IdentId, ForeignGeneric>,
     /// the namespace children, for deeper walks (`ns::deep::f()`)
     pub(crate) children: std::collections::HashMap<IdentId, DepMod>,
-    /// the surface's RECORD — the module's file name in the dep
+    /// the surface's module path — the module's file path in the dep
     /// (`net.rut`, `index.rut`) — the S9 refusal's `{file}`
-    pub(crate) file: Option<Box<str>>,
+    pub(crate) module_path: Option<Box<str>>,
     /// the GATED TOMBSTONE: the namespace is a capability surface
     /// (`builtin::reflect`) whose key this unit's own manifest never
     /// declared, so its member rows are never built — the tree carries
@@ -525,6 +531,7 @@ pub(crate) struct DepMod {
 pub(crate) struct ForeignIface {
     pub(crate) id: u32,
     pub(crate) generics: usize,
+    pub(crate) key: IfaceKey,
 }
 /// One imported struct's inherent method surface: the exporter's struct
 /// row and its method signatures + function
@@ -534,15 +541,32 @@ pub(crate) struct ForeignIface {
 /// instantiation; `local` is zero — the bodies are emitted beside the
 /// owner, keyed by the struct name via
 /// [`PkgScope::foreign_generics`]).
+/// One inherent method row of a foreign struct (the body compiler's
+/// read view of the compiled data).
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct GenMethodRow {
+    pub(crate) name: rut_ir::Name,
+    pub(crate) params: Vec<TypeId>,
+    pub(crate) ret: TypeId,
+    pub(crate) fid: u32,
+    pub(crate) generics: Vec<rut_ir::Name>,
+    pub(crate) is_async: bool,
+    pub(crate) marker: u8,
+}
+
 #[derive(Clone, Debug)]
 pub(crate) struct ForeignInherent {
     pub(crate) target: TypeId,
     /// (name, argument types with the receiver excluded, return, fn
     /// local, instance-vs-struct, the method's own generic parameters)
-    pub(crate) methods: Vec<rut_ir::program::ExportedMethod>,
+    pub(crate) methods: Vec<crate::pkg::scope::GenMethodRow>,
     /// the type row's v36 linkage flag — an `intrinsic` type's members
     /// lower at the call site from the compiler's table
     pub(crate) is_intrinsic: bool,
+    /// the owner declaration's node key (Phase 2's keyed call target)
+    pub(crate) owner: Option<NodeKey>,
+    /// each method row's declaration node key, parallel to `methods`
+    pub(crate) method_keys: Vec<Option<NodeKey>>,
 }
 /// An imported module's exported GENERIC function: the owner pkg, the
 /// parameter names in order, and the `#<param>`-spelled signature the
@@ -561,4 +585,6 @@ pub(crate) struct ForeignGenericFn {
     pub(crate) ret: TypeId,
     pub(crate) is_intrinsic: bool,
     pub(crate) is_async: bool,
+    /// the declaration node key (Phase 2's keyed call target)
+    pub(crate) decl: Option<NodeKey>,
 }

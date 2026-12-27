@@ -13,13 +13,12 @@
 //! - out-of-range index = the LOUD trap (the index is a bug, not data);
 //! - the prim/ref value paths (`len`/`line`/`col` are prims, `name`/
 //!   `render` are strs, the trace itself is a shared cell);
-//! - the inline law: a capture reflects the PIPELINE's frames — a small
-//!   (≤24-statement) callee is checker-inlined, so its capture reports
-//!   the frame it landed in, with the ORIGINAL source position.
+//! - every call is a frame: the trace names each call — a callee,
+//!   however small, is its own FuncCode with the ORIGINAL source position.
 //!
-//! House style note: bodies in these tests exceed the checker inliner's
-//! 24-statement budget where REAL frames are wanted (`pad`), so the pins
-//! are against genuinely separate FuncCodes.
+//! House style note: the `pad` helper keeps fixtures' bodies padded past
+//! the compiler's budgets, so the pins stand against genuinely separate
+//! FuncCodes with the source's frame shape.
 
 use rut_ir::ops::Op;
 
@@ -83,8 +82,8 @@ fn compile_vm(src: &str) -> (rut_ir::program::Program, rut_vm::interp::Vm) {
     (flat, vm)
 }
 
-/// `n` filler statements — the checker inliner declines bodies over 24
-/// top-level statements, so a padded fn stays a REAL frame.
+/// `n` filler statements — keeps a fixture's body padded to the
+/// source shape its frame pins count.
 fn pad(n: usize) -> String {
     (0..n).map(|i| format!("    let p{i} = {i};\n")).collect()
 }
@@ -238,8 +237,8 @@ fn members_report_positions_individually() {
 
 #[test]
 fn out_of_range_index_traps_loud() {
-    // `grab` is tiny, so it checker-inlines into main — the trace has one
-    // frame (see the inline-law test); the LOUD part is what's pinned:
+    // `grab` is its own frame (every call is a frame) — the LOUD part is
+    // what's pinned:
     let src = "import { StackTrace } from \"builtin\";\nfunction grab() -> i32 {\n    let t = StackTrace::capture();\n    return t.name(5).len();\n}\noffer function main() -> i32 {\n    return grab();\n}\n";
     let (_flat, mut vm) = compile_vm(src);
     let err = vm.call::<_, i32>("main", ()).unwrap_err();
@@ -250,7 +249,7 @@ fn out_of_range_index_traps_loud() {
         err.msg
     );
     assert!(
-        err.msg.contains("len is 1"),
+        err.msg.contains("len is 2"),
         "the trace's real depth is disclosed: {}",
         err.msg
     );
@@ -339,19 +338,18 @@ offer function main() -> i32 {
 }
 
 #[test]
-fn capture_reflects_the_pipelines_frames_the_inline_law() {
-    // a small callee is checker-inlined (the fusion-era inliner, ≤24
-    // statements): the capture inside it reports the frame it LANDED in
-    // — `main` — with the ORIGINAL capture-site position. The trace is
-    // the pipeline's truth, not the source's shape.
-    let src = "import { StackTrace } from \"builtin\";\nfunction tiny() -> i32 {\n    let t = StackTrace::capture();\n    if (t.len() != 1) { return 1; }\n    if (t.name(0) != \"main\") { return 2; }\n    if (t.line(0) != 3) { return 3; }\n    if (t.col(0) != 13) { return 4; }\n    return 5;\n}\noffer function main() -> i32 {\n    return tiny();\n}\n";
-    assert_eq!(run_main(src), 5);
+fn capture_names_every_call() {
+    // every call is a frame: the small callee `tiny` is its own FuncCode
+    // and the capture reports [tiny, main] with the capture site's line
+    // and col in `tiny`.
+    let src = "import { StackTrace } from \"builtin\";\nfunction tiny() -> i32 {\n    let t = StackTrace::capture();\n    if (t.len() != 2) { return 1; }\n    if (t.name(0) != \"tiny\") { return 2; }\n    if (t.name(1) != \"main\") { return 3; }\n    if (t.line(0) != 3) { return 4; }\n    if (t.col(0) != 13) { return 5; }\n    return 6;\n}\noffer function main() -> i32 {\n    return tiny();\n}\n";
+    assert_eq!(run_main(src), 6);
 }
 
 #[test]
 fn recursion_pads_every_frame() {
-    // each recursive activation is a real frame; the padded body keeps
-    // the checker inliner out so the count is the source's shape
+    // each recursive activation is a real frame; the padding keeps the
+    // fixture's source shape
     let mut src =
         String::from("import { StackTrace } from \"builtin\";\nfunction down(n: i32) -> i32 {\n");
     src.push_str(&pad(25));

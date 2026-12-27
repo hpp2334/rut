@@ -1,8 +1,8 @@
 //! Source-pack laws — the directory packed to its source zip (the one
 //! artifact): the file-set shape and order, entry-name normalization,
 //! the conventional output path, the directory≡packed equivalence,
-//! the dep-graph closure, the JSONC manifest, the retired-`rut.json`
-//! refusal, and the child-miss ledger. The pack/load round trips live
+//! the dep-graph closure, the JSONC manifest, and the child-miss
+//! ledger. The pack/load round trips live
 //! in the sibling driver tests — this file never builds a session
 //! except to prove the packed bytes compile and run.
 
@@ -256,7 +256,7 @@ fn a_single_file_child_mounts_beside_the_declaring_file_in_the_zip_lane() {
         vec!["tool.rut"]
     );
     assert_eq!(
-        dep_pkg.children()["tool.rut"].file,
+        dep_pkg.children()["tool.rut"].module_path,
         "tool.rut",
         "the single-file twin's record is its own name beside the declaring file"
     );
@@ -416,31 +416,6 @@ fn the_directory_manifest_speaks_jsonc() {
     let loaded = load_path(&dir, &empty()).unwrap();
     let root = loaded.root_spec();
     assert_eq!(root.map(Spec::pkg), Some("mod"));
-}
-
-#[test]
-fn a_directory_still_holding_rut_json_gets_the_pointed_refusal() {
-    // the retired name: no fallback lane reads it — the refusal names
-    // the file and the cutover recipe
-    let base = scratch("old-name");
-    let dir = base.join("old");
-    let _ = std::fs::remove_dir_all(&dir);
-    std::fs::create_dir_all(&dir).unwrap();
-    std::fs::write(dir.join("rut.json"), r#"{"name": "mod"}"#).unwrap();
-
-    std::fs::create_dir_all(dir.join("src")).unwrap();
-    std::fs::write(
-        dir.join("src/index.rut"),
-        "export function seven() -> i32 { return 7; }\nfunction main() -> i32 { return seven(); }\n",
-    )
-    .unwrap();
-    let err = load_path(&dir, &empty()).unwrap_err().to_string();
-    assert!(err.contains("rut.json"), "{err}");
-    assert!(err.contains("rut.jsonc"), "{err}");
-    assert!(
-        err.contains("re-name the file or re-pack the directory"),
-        "{err}"
-    );
 }
 
 #[test]

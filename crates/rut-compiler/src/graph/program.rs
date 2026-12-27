@@ -1,48 +1,40 @@
 //! The collected program graph: the packages of a program in
-//! topological order, with the import sites of each package and each
-//! specifier's verdict. `ProgramGraph::collect` is the only reader of
-//! import specifiers and the only asker of the dep door — the gate and
-//! the compile pass read this record (Law 7).
+//! topological order, from the manifests' declared rows. Every `deps`
+//! row (and the root's `dev-deps`) is an edge to the package that
+//! answers that name, and the prelude is every non-prelude node's
+//! virtual dependency. The graph's `resolve_imports` resolves each
+//! node's leaves once, after its dependencies have compiled (Law 7).
 
 use std::collections::{HashMap, HashSet};
 
 use rut_ast::lexer::diag::Diag;
 use rut_ast::lexer::span::Span;
-use rut_ast::parser::{spec_kind, SpecKind};
-use rut_ast::{Handle, ImportNode, ItemRef};
 
-use rut_ir::program::ModuleExports;
-
-use crate::filed::InFile;
 use crate::identity::Spec;
-use crate::mods::{refusal_msg, ModuleEdges, SpecRefused};
-use crate::module_tree::ModuleId;
-use crate::pkg::scope::PkgScope;
+use crate::manifest::Manifest;
 use crate::session::{PackageTable, Pkg};
 
-use super::walk::label_diags;
-
-/// The program as its `use` lines declare it: the nodes in topological
-/// order — everything a node uses precedes it.
+/// The program as its manifests declare it: the nodes in topological
+/// order — everything a node declares precedes it.
 pub(crate) struct ProgramGraph<'a> {
     nodes: Vec<Option<Node<'a>>>,
+    entry_root: Spec,
 }
 
 /// A package, before and after its compile — one state at a time; the
 /// second is never replaced.
 pub(crate) enum Node<'a> {
-    /// collected: its sites read
+    /// collected: its imports resolve before it compiles
     Collected(CollectedPkg<'a>),
-    /// compiled once: the parked name world and the export view it laid
-    Compiled(Box<CompiledPkg<'a>>),
+    /// compiled once: its compiled data
+    Compiled(Box<CompiledNode<'a>>),
 }
 
-/// One compiled package: the parked name world (the ask's scope) and
-/// the export view its compile laid.
-pub(crate) struct CompiledPkg<'a> {
+/// One compiled package: its compiled data (the name world is local to
+/// its compile and dies with it).
+pub(crate) struct CompiledNode<'a> {
     pub(crate) pkg: &'a Pkg,
-    pub(crate) scope: PkgScope<'a>,
-    pub(crate) exports: ModuleExports,
+    pub(crate) data: crate::keyed::PkgCompiledData,
 }
 
 impl<'a> Node<'a> {
@@ -54,66 +46,61 @@ impl<'a> Node<'a> {
     }
 }
 
-/// One package of the collected program: its loaded tree, its import
-/// sites and the nodes it binds.
+/// One package of the collected program: its loaded tree, its
+/// manifest-declared dependency edges and its resolved import index.
 pub(crate) struct CollectedPkg<'a> {
     pub(crate) pkg: &'a Pkg,
-    pub(crate) imports: Vec<ImportSite>,
     pub(crate) deps: Vec<usize>,
-}
-
-/// One import item of one module file, beside its specifier's verdict.
-pub(crate) struct ImportSite {
-    pub(crate) node: InFile<Handle<ImportNode>>,
-    pub(crate) head: Head,
-}
-
-/// What one import specifier names — the graph's one classification of
-/// it. A head can never be ambiguous: the three shapes are disjoint by
-/// construction (`@`/`@/…` and `./`/`../` own, a bare name a dep).
-#[derive(Clone)]
-pub(crate) enum Head {
-    /// a dependency: `nodes[i]`, and `i` is always earlier in `nodes`
-    /// than the site's own node
-    Dep(usize),
-    /// one of this package's own rows: no package edge
-    Own(ModuleId),
-    /// nothing, an undeclared package, or a cycle — the diagnostic made
-    /// at the site
-    Unresolved(Diag),
+    pub(crate) imports: Option<crate::graph::ImportIndex>,
 }
 
 impl<'a> ProgramGraph<'a> {
-    /// Collect the program once, depth-first from each root. `roots[0]`
-    /// is the program root the use-door names (`dev-deps` may be used
-    /// there only). Answers the nodes in topological order; `Err` only
-    /// when the collection itself cannot proceed (an unresolved root or
-    /// the scope budget). A bad use head is a site verdict, reported by
-    /// the gate beside every parse panel.
-    pub(crate) fn collect(
+    /// Build the program graph from the manifests: from each root,
+    /// every `deps` row (plus the entry root's `dev-deps`) is an edge,
+    /// and the prelude is every non-prelude node's virtual dependency.
+    /// C2 (an unresolvable manifest row) and C3 (a package cycle) ride
+    /// beside the graph for the one gate — never a pre-gate `Err`.
+    pub(crate) fn of_manifests(
         table: &'a PackageTable,
+        entry_root: &Spec,
         roots: &[Spec],
-    ) -> Result<ProgramGraph<'a>, Vec<Diag>> {
-        let Some(root) = roots.first() else {
-            return Ok(ProgramGraph { nodes: Vec::new() });
-        };
+    ) -> (ProgramGraph<'a>, Vec<Diag>) {
         let mut collector = Collector {
             table,
-            root: root.clone(),
+            entry_root: entry_root.clone(),
             nodes: Vec::new(),
             indices: HashMap::new(),
             visiting: HashSet::new(),
+            diags: Vec::new(),
         };
         for spec in roots {
-            collector.collect_pkg(spec)?;
+            if collector.indices.contains_key(spec) {
+                continue;
+            }
+            if let Err(e) = collector.table.resolve(spec) {
+                collector
+                    .diags
+                    .push(Diag::new(Span::new(0, 0), e.to_string()));
+                continue;
+            }
+            let _ = collector.collect_spec(spec);
         }
-        Ok(ProgramGraph {
+        let diags = collector.diags;
+        let graph = ProgramGraph {
             nodes: collector
                 .nodes
                 .into_iter()
                 .map(|c| Some(Node::Collected(c)))
                 .collect(),
-        })
+            entry_root: entry_root.clone(),
+        };
+        (graph, diags)
+    }
+
+    /// The entry root the walk was asked to compile (the one package
+    /// whose `dev-deps` are nameable in a bare import head).
+    pub(crate) fn entry_root(&self) -> &Spec {
+        &self.entry_root
     }
 
     /// The collected nodes, in topological order.
@@ -135,204 +122,203 @@ impl<'a> ProgramGraph<'a> {
         }
     }
 
-    pub(crate) fn compiled_at(&self, idx: usize) -> Option<&CompiledPkg<'a>> {
+    pub(crate) fn compiled_at(&self, idx: usize) -> Option<&CompiledNode<'a>> {
         match self.nodes.get(idx)?.as_ref()? {
             Node::Compiled(c) => Some(c.as_ref()),
             _ => None,
         }
     }
 
+    pub(crate) fn data_at(&self, idx: usize) -> Option<&crate::keyed::PkgCompiledData> {
+        self.compiled_at(idx).map(|c| &c.data)
+    }
+
     pub(crate) fn pkg_at(&self, idx: usize) -> Option<&'a Pkg> {
         self.nodes.get(idx)?.as_ref().map(|n| n.pkg())
     }
 
-    /// The node index whose package key is `spec`, any state — the
-    /// Foreign-row lane's answer (a leaf binding through a re-export
-    /// row names the dep by its node).
-    pub(crate) fn node_of_spec(&self, spec: &Spec) -> Option<usize> {
+    /// The node index whose package key is `spec`, any state.
+    pub(crate) fn node_of(&self, pkg: &Spec) -> usize {
         self.nodes
             .iter()
-            .position(|n| n.as_ref().is_some_and(|n| n.pkg().spec == *spec))
+            .position(|n| n.as_ref().is_some_and(|n| n.pkg().spec == *pkg))
+            .unwrap_or_else(|| panic!("package `{pkg}` is not a graph node"))
     }
 
-    /// Find the compiled package whose key is `spec`, with its node index.
-    pub(crate) fn take_compiled(&mut self, spec: &Spec) -> Option<(usize, CompiledPkg<'a>)> {
-        let idx = self
-            .nodes
-            .iter()
-            .position(|n| matches!(n, Some(Node::Compiled(c)) if c.pkg.spec == *spec))?;
-        match self.nodes[idx].take()? {
-            Node::Compiled(c) => Some((idx, *c)),
-            other => {
-                self.nodes[idx] = Some(other);
-                None
-            }
+    /// The compiled packages, in topological order.
+    pub(crate) fn compiled(&self) -> impl Iterator<Item = (&Spec, &crate::keyed::PkgCompiledData)> {
+        self.nodes.iter().filter_map(|n| match n {
+            Some(Node::Compiled(c)) => Some((&c.pkg.spec, &c.data)),
+            _ => None,
+        })
+    }
+
+    fn set_imports(&mut self, idx: usize, imports: crate::graph::ImportIndex) {
+        if let Some(Node::Collected(c)) = self.nodes.get_mut(idx).and_then(|n| n.as_mut()) {
+            c.imports = Some(imports);
         }
     }
 
-    pub(crate) fn put_node(&mut self, idx: usize, node: Node<'a>) {
-        self.nodes[idx] = Some(node);
+    /// Resolve one node's import leaves once, after all of its
+    /// dependencies have compiled and before the node compiles. Reads
+    /// the node's own loaded trees and every reached owner's compiled
+    /// data from the graph node directly.
+    pub(crate) fn resolve_imports(
+        &mut self,
+        node: usize,
+        table: &PackageTable,
+        _manifest: &Manifest,
+    ) -> Result<(), Vec<Diag>> {
+        let label = self
+            .pkg_at(node)
+            .map(|pkg| table.label(&pkg.spec).into_owned())
+            .expect("a graph node has a package");
+        let imports = super::imports::resolve_node(table, self, node, &label)?;
+        self.set_imports(node, imports);
+        Ok(())
     }
 
-    pub(crate) fn put_compiled(&mut self, idx: usize, pkg: CompiledPkg<'a>) {
-        self.nodes[idx] = Some(Node::Compiled(Box::new(pkg)));
+    /// Store a package's compiled data on its node.
+    pub(crate) fn store_compiled(&mut self, node: usize, data: crate::keyed::PkgCompiledData) {
+        let pkg = self
+            .nodes
+            .get(node)
+            .and_then(|n| n.as_ref())
+            .map(|n| n.pkg())
+            .expect("compiled node exists");
+        self.nodes[node] = Some(Node::Compiled(Box::new(CompiledNode { pkg, data })));
+    }
+
+    /// The compile inputs of one graph node: direct deps, the reference
+    /// closure over already-compiled data, and the resolved import index.
+    pub(crate) fn inputs_of(&self, node: usize) -> crate::graph::CompileInputs<'_> {
+        let collected = self.collected_at(node).expect("collected node");
+        let imports = collected
+            .imports
+            .clone()
+            .unwrap_or_else(crate::graph::ImportIndex::empty);
+        let mut all: Vec<crate::graph::BoundDep<'_>> = self
+            .nodes
+            .iter()
+            .enumerate()
+            .filter_map(|(i, n)| match n {
+                Some(Node::Compiled(c)) => Some(crate::graph::BoundDep {
+                    graph_node: i,
+                    pkg: c.pkg.spec.clone(),
+                    kind: if self.is_prelude(c.pkg) {
+                        crate::session::DepKind::Prelude
+                    } else {
+                        crate::session::DepKind::Declared
+                    },
+                    data: &c.data,
+                }),
+                _ => None,
+            })
+            .collect();
+        all.sort_by_key(|d| d.graph_node);
+        let mut deps: Vec<crate::graph::BoundDep<'_>> = Vec::new();
+        for &j in &collected.deps {
+            if let Some(d) = all.iter().find(|d| d.graph_node == j).cloned() {
+                if d.kind != crate::session::DepKind::Prelude {
+                    deps.push(d);
+                }
+            }
+        }
+        let root_spec = collected.pkg.spec.clone();
+        let closure = crate::graph::CompileInputs::closure_from(&deps, &imports, &all, &root_spec);
+        crate::graph::CompileInputs {
+            deps,
+            closure,
+            imports,
+        }
+    }
+
+    fn is_prelude(&self, pkg: &Pkg) -> bool {
+        pkg.engine_builtin
     }
 }
 
 struct Collector<'a> {
     table: &'a PackageTable,
-    root: Spec,
+    entry_root: Spec,
     nodes: Vec<CollectedPkg<'a>>,
     indices: HashMap<Spec, usize>,
     visiting: HashSet<Spec>,
+    diags: Vec<Diag>,
 }
 
 impl<'a> Collector<'a> {
-    fn collect_pkg(&mut self, spec: &Spec) -> Result<usize, Vec<Diag>> {
+    fn collect_spec(&mut self, spec: &Spec) -> Option<usize> {
         if let Some(&idx) = self.indices.get(spec) {
-            return Ok(idx);
+            return Some(idx);
         }
-        let table = self.table;
-        let pkg = match table.resolve(spec) {
-            Ok(pkg) => pkg,
-            Err(e) => return Err(vec![Diag::new(Span::new(0, 0), e.to_string())]),
+        let Ok(pkg) = self.table.resolve(spec) else {
+            return None;
         };
         let spec = pkg.spec.clone();
         if let Some(&idx) = self.indices.get(&spec) {
-            return Ok(idx);
+            return Some(idx);
         }
-        let label = table.label(&spec).into_owned();
+        let label = self.table.label(&spec).into_owned();
         self.visiting.insert(spec.clone());
 
-        let files = &pkg.files;
-        let modules = &pkg.modules;
-        let mut imports: Vec<ImportSite> = Vec::new();
         let mut deps: Vec<usize> = Vec::new();
-        for m in files.modules() {
-            if files.is_broken(m) {
-                continue;
-            }
-            let ast = files.ast(m);
-            let record = modules.record(m).to_string();
-            for &it in files.items(m) {
-                let ItemRef::Import(ih) = it else {
-                    continue;
-                };
-                let d = ih.get(ast);
-                let spec_text = d.spec.text.clone();
-                let span = InFile::new(m, it.span(ast));
-                let head = match spec_kind(&spec_text) {
-                    // a bare name: the dep door — the reserved name,
-                    // a declared row, or the refusal (the cycle check
-                    // keeps the compilation a DAG)
-                    Ok(SpecKind::Bare) => match table.resolve_dep(&spec, &spec_text, &self.root) {
-                        Err(e) => {
-                            Head::Unresolved(one_labelled(files.diag(span, e.to_string()), &label))
-                        }
-                        Ok(r) => {
-                            let dep_spec = r.pkg.spec.clone();
-                            if self.visiting.contains(&dep_spec) {
-                                let dep_label = table.label(&dep_spec).into_owned();
-                                let diag = files.diag(
-                                    span,
-                                    format!(
-                                        "cyclic import: `{dep_label}` is already being compiled"
-                                    ),
-                                );
-                                Head::Unresolved(one_labelled(diag, &label))
-                            } else {
-                                let idx = self.collect_pkg(&dep_spec)?;
-                                push_dep(&mut deps, idx);
-                                Head::Dep(idx)
-                            }
-                        }
-                    },
-                    // an own-package specifier: the package's rows —
-                    // the stem the walk staged, or the refusal's four
-                    // sentences at the specifier's span
-                    Ok(_) => match ModuleEdges::resolve(&record, &spec_text) {
-                        Err(why) => {
-                            let stem =
-                                ModuleEdges::resolve(&record, &spec_text).unwrap_or_default();
-                            let msg = format!(
-                                "`{}` — {}",
-                                spec_text,
-                                refusal_msg(&spec_text, &stem, why)
-                            );
-                            Head::Unresolved(one_labelled(files.diag(span, msg), &label))
-                        }
-                        Ok(stem) => match modules.row_of_key(&stem) {
-                            Some(id) => Head::Own(id),
-                            None => {
-                                let msg = format!(
-                                    "`{}` — {}",
-                                    spec_text,
-                                    refusal_msg(&spec_text, &stem, SpecRefused::Missing)
-                                );
-                                Head::Unresolved(one_labelled(files.diag(span, msg), &label))
-                            }
-                        },
-                    },
-                    // a malformed spelling: the grammar refused it at
-                    // the literal (P8) and the panel carries the diag —
-                    // the site still resolves nowhere
-                    Err(_) => Head::Unresolved(Diag::new(Span::new(0, 0), String::new())),
-                };
-                imports.push(ImportSite {
-                    node: InFile::new(m, ih),
-                    head,
-                });
+        let dep_names: Vec<String> = pkg.manifest.deps.keys().cloned().collect();
+        for name in &dep_names {
+            self.add_manifest_edge(&label, name, &mut deps);
+        }
+        if spec == self.entry_root {
+            let dev_names: Vec<String> = pkg.manifest.dev_deps.keys().cloned().collect();
+            for name in &dev_names {
+                self.add_manifest_edge(&label, name, &mut deps);
             }
         }
-
-        // the prelude — the ONE dep collected without a site: the
-        // reserved name is a virtual dep every unit references
-        if let Some(prelude) = table.prelude() {
-            let prelude_spec = prelude.spec.clone();
-            if prelude_spec != spec && !deps.iter().any(|&i| self.nodes[i].pkg.spec == prelude_spec)
-            {
-                if self.visiting.contains(&prelude_spec) {
-                    return Err(vec![Diag::new(
-                        Span::new(0, 0),
-                        format!(
-                            "cyclic import: `{}` is already being compiled",
-                            table.label(&prelude_spec)
-                        ),
-                    )]);
-                }
-                let idx = self.collect_pkg(&prelude_spec)?;
-                push_dep(&mut deps, idx);
-            }
-        }
-
-        // the re-export rows that leave the package: a consumer
-        // importing through this package's surface binds from the dep
-        // the row names — the dep is in the graph before any compile
-        // reads a row of it
-        for m in files.modules() {
-            for (_, _, target) in modules.reexports(m) {
-                let crate::module_tree::ReexportTarget::Foreign(dep_name, _) = target else {
-                    continue;
-                };
-                let Ok(r) = table.resolve_dep(&spec, dep_name, &self.root) else {
-                    continue;
-                };
-                let dep_spec = r.pkg.spec.clone();
-                if self.visiting.contains(&dep_spec)
-                    || deps.iter().any(|&i| self.nodes[i].pkg.spec == dep_spec)
-                {
-                    continue;
-                }
-                let idx = self.collect_pkg(&dep_spec)?;
-                push_dep(&mut deps, idx);
+        // the prelude — the virtual dep of every non-prelude node
+        if let Some(prelude_spec) = self.table.prelude().map(|p| p.spec.clone()) {
+            if prelude_spec != spec {
+                self.add_edge_to_spec(&prelude_spec, &mut deps);
             }
         }
 
         let idx = self.nodes.len();
-        self.nodes.push(CollectedPkg { pkg, imports, deps });
+        self.nodes.push(CollectedPkg {
+            pkg,
+            deps,
+            imports: None,
+        });
         self.indices.insert(spec.clone(), idx);
         self.visiting.remove(&spec);
-        Ok(idx)
+        Some(idx)
+    }
+
+    fn add_manifest_edge(&mut self, consumer_label: &str, name: &str, deps: &mut Vec<usize>) {
+        let target = match self.table.resolve_head(name) {
+            Ok(pkg) => pkg.spec.clone(),
+            Err(_) => {
+                self.diags.push(Diag::new(
+                    Span::new(0, 0),
+                    format!(
+                        "`{consumer_label}` declares dependency `{name}` — nothing loaded answers it"
+                    ),
+                ));
+                return;
+            }
+        };
+        self.add_edge_to_spec(&target, deps);
+    }
+
+    fn add_edge_to_spec(&mut self, target: &Spec, deps: &mut Vec<usize>) {
+        if self.visiting.contains(target) {
+            let dep_label = self.table.label(target).into_owned();
+            self.diags.push(Diag::new(
+                Span::new(0, 0),
+                format!("cyclic import: `{dep_label}` is already being compiled"),
+            ));
+            return;
+        }
+        if let Some(idx) = self.collect_spec(target) {
+            push_dep(deps, idx);
+        }
     }
 }
 
@@ -340,11 +326,4 @@ fn push_dep(deps: &mut Vec<usize>, idx: usize) {
     if !deps.contains(&idx) {
         deps.push(idx);
     }
-}
-
-fn one_labelled(diag: Diag, label: &str) -> Diag {
-    label_diags([diag], label)
-        .into_iter()
-        .next()
-        .expect("one diagnostic in")
 }

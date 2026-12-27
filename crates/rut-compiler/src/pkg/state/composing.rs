@@ -7,8 +7,10 @@
 //! boot-row arm for a crossing `?T`, a tuple's field names — lives
 //! here and nowhere else under `crates/rut-compiler`.
 
-use rut_ir::types::{FieldInfo, FieldVis, RutType, TyKind, TypeId};
+use rut_ir::types::{FieldInfo, FieldVis, TyKind, TypeId};
 use rut_ir::{sym, Name};
+
+use crate::keyed::TypeKey;
 
 use super::{mint, Types};
 use rut_ir::Interner;
@@ -116,12 +118,9 @@ impl TypeComposing {
             Composing::Id(t) => t,
             Composing::Array(elem) => {
                 let elem = elem.intern(types, names);
-                let name = Name::new(sym::ARRAY, format!("Array<{}>", types.name(elem)));
-                types.intern_row(RutType {
-                    name,
-                    inst: None,
-                    kind: TyKind::Array { elem },
-                })
+                let key = TypeKey::Array(Box::new(types.key_of(elem)));
+                let name = Name::new(sym::ARRAY, "");
+                types.intern_row(TyKind::Array { elem }, key, name)
             }
             Composing::Opt(elem) => {
                 let elem = elem.intern(types, names);
@@ -130,15 +129,10 @@ impl TypeComposing {
             Composing::Map(key, val) => {
                 let key = key.intern(types, names);
                 let val = val.intern(types, names);
-                let name = Name::new(
-                    sym::MAP,
-                    format!("map<{}, {}>", types.name(key), types.name(val)),
-                );
-                types.intern_row(RutType {
-                    name,
-                    inst: None,
-                    kind: TyKind::Map { key, val },
-                })
+                let type_key =
+                    TypeKey::Map(Box::new(types.key_of(key)), Box::new(types.key_of(val)));
+                let name = Name::new(sym::MAP, "");
+                types.intern_row(TyKind::Map { key, val }, type_key, name)
             }
             Composing::Tuple(elems) => {
                 let elems: Vec<TypeId> =
@@ -149,39 +143,35 @@ impl TypeComposing {
                 let params: Vec<TypeId> =
                     params.into_iter().map(|p| p.intern(types, names)).collect();
                 let ret = ret.intern(types, names);
-                let ps: Vec<String> = params.iter().map(|&p| types.name(p).to_string()).collect();
-                let name = Name::new(
-                    sym::FN,
-                    format!("function({}) -> {}", ps.join(", "), types.name(ret)),
-                );
-                types.intern_row(RutType {
-                    name,
-                    inst: None,
-                    kind: TyKind::Fn { params, ret },
-                })
+                let type_key = TypeKey::Fn {
+                    params: params.iter().map(|&p| types.key_of(p)).collect(),
+                    ret: Box::new(types.key_of(ret)),
+                };
+                let name = Name::new(sym::FN, "");
+                types.intern_row(TyKind::Fn { params, ret }, type_key, name)
             }
             Composing::IfaceObj(iface_id) => {
+                let iface_key = types
+                    .iface_key(iface_id)
+                    .expect("every interface descriptor records its key at its mint")
+                    .clone();
                 let desc = types.ifaces()[iface_id as usize].clone();
-                let tname = desc.name.text.to_string();
-                let name = Name::new(sym::IFACE_OBJ, format!("[interface] {tname}"));
-                types.intern_row(RutType {
-                    name,
-                    inst: None,
-                    kind: TyKind::IfaceObj {
+                let name = Name::new(sym::IFACE_OBJ, "");
+                types.intern_row(
+                    TyKind::IfaceObj {
                         iface_id,
                         base: desc.base,
                         args: desc.args,
                     },
-                })
+                    TypeKey::IfaceObj(iface_key),
+                    name,
+                )
             }
             Composing::Future(elem) => {
                 let elem = elem.intern(types, names);
-                let name = Name::new(sym::FUTURE, format!("Future<{}>", types.name(elem)));
-                types.intern_row(RutType {
-                    name,
-                    inst: None,
-                    kind: TyKind::Future { elem },
-                })
+                let key = TypeKey::Future(Box::new(types.key_of(elem)));
+                let name = Name::new(sym::FUTURE, "");
+                types.intern_row(TyKind::Future { elem }, key, name)
             }
         }
     }
@@ -199,25 +189,16 @@ fn mk_opt_row(types: &mut Types, _names: &mut Interner, elem: TypeId) -> TypeId 
     if let Some(row) = rut_ir::types::opt_row(elem) {
         return row;
     }
-    let name = Name::new(sym::OPT, format!("?{}", types.name(elem)));
-    types.intern_row(RutType {
-        name,
-        inst: None,
-        kind: TyKind::Opt { elem },
-    })
+    let key = TypeKey::Opt(Box::new(types.key_of(elem)));
+    let name = Name::new(sym::OPT, "");
+    types.intern_row(TyKind::Opt { elem }, key, name)
 }
 
 /// `(A, B, ..)` — the tuple row's one spelling: a record with numeric
 /// field names minted through the interner.
 fn mk_tuple_row(types: &mut Types, names: &mut Interner, elems: Vec<TypeId>) -> TypeId {
-    let name = format!(
-        "({})",
-        elems
-            .iter()
-            .map(|&t| types.name(t))
-            .collect::<Vec<_>>()
-            .join(", ")
-    );
+    let key = TypeKey::Tuple(elems.iter().map(|&t| types.key_of(t)).collect());
+    let name = String::new();
     let fields = elems
         .into_iter()
         .enumerate()
@@ -229,11 +210,7 @@ fn mk_tuple_row(types: &mut Types, names: &mut Interner, elems: Vec<TypeId>) -> 
         })
         .collect();
     let row_name = Name::new(sym::TUPLE, name);
-    types.intern_row(RutType {
-        name: row_name,
-        inst: None,
-        kind: TyKind::Struct { fields },
-    })
+    types.intern_row(TyKind::Struct { fields }, key, row_name)
 }
 
 /// A host row's SHAPES → the shape they describe (L5c): `Elem(ty)` is

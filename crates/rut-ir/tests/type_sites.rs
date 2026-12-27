@@ -14,7 +14,7 @@ use std::collections::BTreeSet;
 
 use rut_ir::ops::Op;
 use rut_ir::program::{ConstVal, FuncCode, IfaceDesc, IfaceMethod, Program, TypeSite};
-use rut_ir::types::{FieldInfo, FieldVis, Inst, RutType, TyKind, TypeId, TypeTable, TY_I32};
+use rut_ir::types::{FieldInfo, FieldVis, RutType, TyKind, TypeId, TypeTable, TY_I32};
 use rut_ir::{Interner, Name};
 
 /// A fresh sentinel — an index far past the fixture table's rows
@@ -58,14 +58,12 @@ fn the_walk_visits_every_type_id_a_program_carries() {
     let rows = vec![
         RutType {
             name: nm(&mut names, "Array"),
-            inst: None,
             kind: TyKind::Array {
                 elem: reg(&mut planted, 0),
             },
         },
         RutType {
             name: nm(&mut names, "Map"),
-            inst: None,
             kind: TyKind::Map {
                 key: reg(&mut planted, 1),
                 val: reg(&mut planted, 2),
@@ -73,7 +71,6 @@ fn the_walk_visits_every_type_id_a_program_carries() {
         },
         RutType {
             name: nm(&mut names, "Struct"),
-            inst: None,
             kind: TyKind::Struct {
                 fields: vec![FieldInfo {
                     name: nm(&mut names, "x"),
@@ -85,14 +82,12 @@ fn the_walk_visits_every_type_id_a_program_carries() {
         },
         RutType {
             name: nm(&mut names, "Future"),
-            inst: None,
             kind: TyKind::Future {
                 elem: reg(&mut planted, 4),
             },
         },
         RutType {
             name: nm(&mut names, "Obj"),
-            inst: None,
             kind: TyKind::IfaceObj {
                 iface_id: 0,
                 base: names.intern("Holder"),
@@ -101,14 +96,12 @@ fn the_walk_visits_every_type_id_a_program_carries() {
         },
         RutType {
             name: nm(&mut names, "Opt"),
-            inst: None,
             kind: TyKind::Opt {
                 elem: reg(&mut planted, 6),
             },
         },
         RutType {
             name: nm(&mut names, "Fn"),
-            inst: None,
             kind: TyKind::Fn {
                 params: vec![reg(&mut planted, 7)],
                 ret: reg(&mut planted, 8),
@@ -116,35 +109,27 @@ fn the_walk_visits_every_type_id_a_program_carries() {
         },
         RutType {
             name: nm(&mut names, "Inst"),
-            inst: Some(Inst {
-                base: reg(&mut planted, 9),
-                args: vec![reg(&mut planted, 10)],
-            }),
             kind: TyKind::Nil,
         },
         // id-free rows: Enum, Param, Err, Prim — nothing to plant
         RutType {
             name: nm(&mut names, "Enum"),
-            inst: None,
             kind: TyKind::Enum {
                 members: vec![(nm(&mut names, "a"), 0)],
             },
         },
         RutType {
             name: nm(&mut names, "P"),
-            inst: None,
             kind: TyKind::Param {
                 name: nm(&mut names, "T"),
             },
         },
         RutType {
             name: nm(&mut names, "err"),
-            inst: None,
             kind: TyKind::Err,
         },
         RutType {
             name: nm(&mut names, "i32"),
-            inst: None,
             kind: TyKind::Prim(rut_ir::types::PrimTy::I32),
         },
     ];
@@ -384,10 +369,10 @@ fn the_op_table_is_the_one_answer() {
             ty: tid(1),
         },
     ];
-    for op in carriers {
+    for mut op in carriers {
         let label = format!("{op:?}");
         let mut seen = 0;
-        let _ = op.map_type_ids(&mut |t| {
+        op.map_type_ids(&mut |t| {
             assert_eq!(t, tid(1));
             seen += 1;
             tid(2)
@@ -396,10 +381,10 @@ fn the_op_table_is_the_one_answer() {
     }
     // id-free ops — including the brace-less unit variant — visit
     // nothing
-    for op in [Op::Mov { dst: 0, src: 1 }, Op::LoopHead] {
+    for mut op in [Op::Mov { dst: 0, src: 1 }, Op::LoopHead] {
         let label = format!("{op:?}");
         let mut seen = 0;
-        let _ = op.map_type_ids(&mut |_| {
+        op.map_type_ids(&mut |_| {
             seen += 1;
             tid(2)
         });

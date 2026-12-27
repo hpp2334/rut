@@ -73,9 +73,11 @@ barrel). Neither exists, both exist, or a directory without its
 | a bare name that is no dependency | `` `{spec}` names a dependency — a bare specifier is a dependency's barrel, never a file `` |
 
 A file no specifier names — however deep the directory nesting — never
-joins the package. A module's identity is its record's path under
-`src/` (`a/b.rut`, `a/b/index.rut` — the two spellings of the same
-stem `a/b`; the root's stem is empty).
+joins the package. A module's identity is its **module path** under
+`src/` (`index.rut`, `a/b.rut`, `a/b/index.rut`); the stem of that path
+is its **name** (`""` at the root, `a/b` for both `a/b.rut` and
+`a/b/index.rut`). Staged input carrying both spellings of one name is
+refused by the graph gate, naming both module paths.
 
 **Import cycles are refused.** A cycle between files is an error: the
 edge that closes it diagnoses at its own specifier —
@@ -86,7 +88,7 @@ cyclic import: `index.rut` is already being resolved
 
 — and the loader's reachability walk refuses the same shape with the
 same sentence (the file named is the one the back edge climbs to — the
-root's own record, `index.rut`, included). A **diamond** is not a
+root's own module path, `index.rut`, included). A **diamond** is not a
 cycle: two files may both import `./util`, and `util` still joins the
 package once. A **re-export** cycle is its own error
 ([Re-exports](#re-exports)), and a cycle between packages — a dep that
@@ -246,8 +248,9 @@ body — its function id and its declared **answer** type, the async
 flag beside them. The consumer's `import` binds the name, a call
 answers `Future<answer>` (the call site emits `Op::MakeFuture` over
 the linked body), and `await` drives it like any future. Generic async
-functions cross too — the instantiation is emitted beside its owner,
-where the consumer's body meets it (the generic law).
+functions cross too — the owner's template is typechecked once, and a
+consumer's specialization is lowered from that template where the call
+site asks for it ([Templates and specialization](compiler.md#templates-and-specialization)).
 
 ## Own-package edges
 
@@ -555,9 +558,10 @@ spell `export`; struct members keep their own dial, spelled `public`:
   call supplies the substitution), and a function with an
   interface-typed parameter is specialized per call (the call supplies
   the parameter's concrete origin), so a never-called body of either is
-  never checked. A generic async function is no exception — its body
-  compiles once in its owner against the placeholders, and each
-  instantiation is emitted beside it where a consumer meets it
+  never checked. A generic async function is no exception — its body is
+  typechecked once in its owner as a template, and each specialization
+  is lowered from that template into the program once per instantiation;
+  the Linker keeps one body per key program-wide
   ([async](async.md)); a generic async method is instead simply never
   reached
   ([structs](structs.md)). Methods have no interface-typed-parameter

@@ -20,11 +20,7 @@
 //! 9. the heal loop: a store entry whose meta no longer vouches its pin
 //!    refuses at the run's install-first gate, and `install --locked`
 //!    re-downloads (the heal); the offline run passes again;
-//! 10. the legacy cleanup: a successful install removes a
-//!     `<project>/.rut/unpacked/` left by an older toolchain (the
-//!     walk mounts the store's trees now) — the whole `.rut` goes when
-//!     nothing else lives under it, foreign content stays and is named;
-//! 11. install validates SOURCE, not codegen: a package that parses and
+//! 10. install validates SOURCE, not codegen: a package that parses and
 //!     mounts but fails to compile installs, and the first `rut run`
 //!     reports the diagnostic.
 //!
@@ -721,99 +717,33 @@ fn a_store_entry_that_no_longer_vouches_refuses_and_locked_install_heals() {
     assert_eq!(code, 0, "the healed store answers offline: {err}");
 }
 
-// -- 10 ---------------------------------------------------------------
-
 #[test]
-fn install_removes_a_legacy_unpack_area() {
-    // the old toolchain planted `<project>/.rut/unpacked/<sha>/`; the
-    // walk mounts the store's unpack trees now, so install removes the
-    // legacy area — and the `.rut` dir holding NOTHING but it goes
-    // too. The removal is logged in install's output.
-    let bytes = leaf_zip(
-        "legacy leaf",
-        "util",
-        "export function twice(v: i64) -> i64 {\n    return v * 2;\n}\n",
-    );
-    let mut payloads = BTreeMap::new();
-    payloads.insert("util.zip".to_string(), bytes);
-    let server = TestServer::serve(payloads);
-    let url = server.url("util.zip");
-    let root = consumer_world("legacy consumer", &one_dep(&url));
+fn install_refuses_an_old_lock_version_without_rewriting_it() {
+    // the only lock format is version 2: an older version is refused,
+    // never migrated — the lock bytes stay untouched and install exits
+    let root = scratch("old-lock");
     let app = root.join("app");
-    let legacy = app.join(".rut").join("unpacked").join("359a93a2e32f2ef0");
-    std::fs::create_dir_all(&legacy).unwrap();
-    std::fs::write(legacy.join("rut.jsonc"), r#"{"name": "util"}"#).unwrap();
+    write(&app, "rut.jsonc", r#"{"name": "app"}"#);
+    write(&app, "src/index.rut", "offer function main() -> nil {\n}\n");
+    let lock_text = "{\"format\": \"rutlock\", \"format_version\": 1, \"deps\": []}\n";
+    write(&app, "rut.lock", lock_text);
     let home = root.join("home");
 
     let (code, out, err) = rut(&home, &["install", app.to_str().unwrap()]);
-    assert_eq!(code, 0, "install must succeed: {err}");
+    assert_eq!(code, 2, "an old lock version is refused: {err}");
     assert!(
-        !app.join(".rut").exists(),
-        "the `.rut` holding nothing but the legacy unpack area goes too"
-    );
-    assert!(
-        out.contains("removed the legacy unpack area"),
-        "the removal is logged: {out}"
-    );
-
-    // idempotent: a second install neither logs nor creates anything
-    let (code, out, err) = rut(&home, &["install", app.to_str().unwrap()]);
-    assert_eq!(code, 0, "re-install must succeed: {err}");
-    assert!(
-        !out.contains("legacy unpack area"),
-        "nothing left to clean: {out}"
-    );
-    assert!(!app.join(".rut").exists());
-}
-
-#[test]
-fn install_leaves_a_foreign_rut_dir_alone() {
-    // `.rut` carrying ANYTHING besides `unpacked/` is not ours: the
-    // legacy area is still removed, everything else stays untouched,
-    // and one line names what was left.
-    let bytes = leaf_zip(
-        "foreign leaf",
-        "util",
-        "export function twice(v: i64) -> i64 {\n    return v * 2;\n}\n",
-    );
-    let mut payloads = BTreeMap::new();
-    payloads.insert("util.zip".to_string(), bytes);
-    let server = TestServer::serve(payloads);
-    let url = server.url("util.zip");
-    let root = consumer_world("foreign consumer", &one_dep(&url));
-    let app = root.join("app");
-    let rut_dir = app.join(".rut");
-    std::fs::create_dir_all(rut_dir.join("unpacked").join("359a93a2e32f2ef0")).unwrap();
-    std::fs::write(
-        rut_dir
-            .join("unpacked")
-            .join("359a93a2e32f2ef0")
-            .join("index.rut"),
-        b"legacy-bytes",
-    )
-    .unwrap();
-    std::fs::create_dir_all(rut_dir.join("user")).unwrap();
-    std::fs::write(rut_dir.join("user").join("precious.txt"), b"keep me").unwrap();
-    let home = root.join("home");
-
-    let (code, _out, err) = rut(&home, &["install", app.to_str().unwrap()]);
-    assert_eq!(code, 0, "install must succeed: {err}");
-    assert!(
-        !rut_dir.join("unpacked").exists(),
-        "the legacy unpack area is removed"
+        err.contains("format_version: expected 2, found 1"),
+        "the refusal names the version: {err}"
     );
     assert_eq!(
-        std::fs::read(rut_dir.join("user").join("precious.txt")).unwrap(),
-        b"keep me",
-        "the foreign content is untouched"
+        std::fs::read_to_string(app.join("rut.lock")).unwrap(),
+        lock_text,
+        "install never rewrites an old lock"
     );
-    assert!(
-        err.contains("holds other content") && err.contains("left untouched"),
-        "one line names what was left: {err}"
-    );
+    assert!(!out.contains("rut.lock written"), "{out}");
 }
 
-// -- 11 ---------------------------------------------------------------
+// -- 10 ---------------------------------------------------------------
 
 #[test]
 fn install_accepts_a_package_that_fails_codegen_and_the_run_reports_it() {

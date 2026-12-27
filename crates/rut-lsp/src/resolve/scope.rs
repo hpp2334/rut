@@ -56,7 +56,7 @@ impl<'a> FileScope<'a> {
 /// ambient primitive rows (the checker's wildcard-site split). A name
 /// the file never binds answers an EMPTY scope — never a foreign
 /// decl: sibling files may share a name legally (the one-name
-/// law's Act 1), and the old flat sweep answered for all of them.
+/// law's Act 1).
 /// This is the one home — hover, definition, and references answer
 /// bare names through it (the flat doors re-spell it on top), the
 /// same walk the completion tiers enumerate (`bare`, `import_exports`).
@@ -81,11 +81,9 @@ pub(crate) fn file_scope<'a>(w: &'a World, file: FileId, id: IdentId) -> FileSco
 /// the type named `id` — the QUERIED file's view: the file's own
 /// decl, the import-bound decl, or the ambient prelude row (the
 /// mounted-over-embed preference survives INSIDE the ambient
-/// layer — the mounted carrier over the embedded prelude, the
-/// fallback shape the old flat `type_decl` carried). A name the
-/// file never binds answers `None` — never a foreign decl
-/// (sibling files may share a name; the old flat sweep answered
-/// for all of them).
+/// layer — the mounted carrier over the embedded prelude). A name the
+/// file never binds answers `None` — never a foreign decl (sibling
+/// files may share a name legally).
 pub(crate) fn type_decl<'a>(w: &'a World, file: FileId, id: IdentId) -> Option<TyView<'a>> {
     file_scope(w, file, id).types.into_iter().next()
 }
@@ -104,11 +102,40 @@ pub(crate) fn functions<'a>(w: &'a World, file: FileId, id: IdentId) -> Vec<FnVi
 /// decls). The resolver's door: the view stays world-side
 /// ([`ConstView::annotated`]) and names no layer above it — the split
 /// that keeps the layering downward-only without changing an answer.
+/// The suffix of a float literal, including the negated form
+/// (`-2.5` / `-1.5f32`) — the const typing's exact shapes.
+fn float_literal_suffix(
+    ast: &rut_ast::Ast,
+    e: rut_ast::ExprRef,
+) -> Option<Option<rut_ast::lexer::token::FloatSuffix>> {
+    match e {
+        rut_ast::ExprRef::Lit(h) => match &h.get(ast).lit {
+            rut_ast::Lit::Float(_, sfx) => Some(*sfx),
+            _ => None,
+        },
+        rut_ast::ExprRef::Unary(h) => {
+            let n = h.get(ast);
+            (n.op == rut_ast::UnOp::Neg)
+                .then(|| float_literal_suffix(ast, n.expr))
+                .flatten()
+        }
+        _ => None,
+    }
+}
+
 pub(crate) fn module_const_ty(w: &World, file: FileId, l: &ConstView<'_>) -> Option<Ty> {
     match l.annotated() {
         Some(t) => Some(t),
         None => {
-            crate::resolve::ty_infer::expr_ty(w.file(file), &[w.file(file)], l.init(), &|_, _| None)
+            let init = l.init();
+            let ast = w.file(file).doc.ast();
+            if let Some(sfx) = float_literal_suffix(ast, init) {
+                return Some(Ty::named_wk(match sfx {
+                    Some(rut_ast::lexer::token::FloatSuffix::F32) => "f32",
+                    _ => "f64",
+                }));
+            }
+            crate::resolve::ty_infer::expr_ty(w.file(file), &[w.file(file)], init, &|_, _| None)
         }
     }
 }
@@ -203,14 +230,14 @@ pub(crate) fn one_name_refused(w: &World, file: FileId, id: IdentId) -> bool {
 
 /// The own-package package tree for the queried file's stamp.
 fn own_pkg_tree<'a>(w: &'a World, file: FileId) -> crate::resolve::mods::PkgTree<'a> {
-    crate::resolve::mods::PkgTree::of(w, w.file(file).stamp.module.as_deref(), file)
+    crate::resolve::mods::PkgTree::of(w, w.file(file).stamp.package.as_deref(), file)
 }
 
-/// the record the queried file mounts under — its own `src/`-relative
-/// path when its stamp carries one, the root record's spelling
+/// the module path the queried file mounts under — its own `src/`-relative
+/// path when its stamp carries one, the root module path's spelling
 /// otherwise (the resolver's own-specifier questions all ask from it)
-fn record_of(f: &File) -> &str {
-    f.stamp.record.as_deref().unwrap_or("index.rut")
+fn module_path_of(f: &File) -> &str {
+    f.stamp.module_path.as_deref().unwrap_or("index.rut")
 }
 
 /// ONE import row's resolve — the locally-bound name answers the
@@ -270,11 +297,11 @@ fn own_leaf<'a>(
     out: &mut FileScope<'a>,
 ) {
     let tree = own_pkg_tree(w, file);
-    let stem = match ModuleEdges::resolve(record_of(w.file(file)), u.spec()) {
+    let stem = match ModuleEdges::resolve(module_path_of(w.file(file)), u.spec()) {
         Ok(stem) => stem,
         Err(_) => return,
     };
-    let Some(m) = tree.row_of_key(&stem) else {
+    let Some(m) = tree.row_of_stem(&stem) else {
         return;
     };
     let Some(f) = tree.file_of(m) else {
@@ -312,7 +339,7 @@ fn dep_leaf<'a>(w: &'a World, file: FileId, pkg: &str, id: IdentId, out: &mut Fi
     let mut tys: Vec<(&File, TyView<'a>)> = Vec::new();
     let mut consts: Vec<(&File, ConstView<'a>)> = Vec::new();
     let mut fns: Vec<(&File, FnView<'a>)> = Vec::new();
-    let asking = w.file(file).stamp.module.as_deref();
+    let asking = w.file(file).stamp.package.as_deref();
     for id0 in w.chain(file) {
         if id0 == file {
             continue;
@@ -384,8 +411,7 @@ fn collect_pub_rows<'a>(
 /// `ItemRef::Primitive` by kind — there are no ambient fns or structs.
 /// The queried file is excluded (its own decls spoke at layer 1 — by
 /// identity); the mounted carrier wins over the embedded tree — the
-/// mounted-over-embed preference, the fallback shape the old flat
-/// `type_decl` carried.
+/// mounted-over-embed preference.
 fn ambient_layers<'a>(w: &'a World, file: FileId, id: IdentId, out: &mut FileScope<'a>) {
     let mut tys: Vec<(&File, TyView<'a>)> = Vec::new();
     for id0 in w.chain(file) {
@@ -408,10 +434,10 @@ fn ambient_layers<'a>(w: &'a World, file: FileId, id: IdentId, out: &mut FileSco
 /// head) is not a spelling the file binds, so the file-scope law
 /// does not gate it: the candidate set is the asking file's own
 /// declaration plus the packages the document's import edges NAME
-/// (the import machinery's own shape), the world's flat
-/// mounted-over-embed sweep the fallback. The lane answers a type
-/// only when that set is ONE declaration — every hit the same node
-/// after the body/mount staging; distinct candidates are the
+/// (the import machinery's own shape). A computed head the file
+/// neither declares nor imports answers `None`. The lane answers a
+/// type only when that set is ONE declaration — every hit the same
+/// node after the body/mount staging; distinct candidates are the
 /// one-name law's refusal and the lane is silent (never a pick
 /// between the bindings). A spelled type token never rides this
 /// door — the spelling lanes answer through [`file_scope`].
@@ -424,7 +450,7 @@ pub(crate) fn type_via_imports<'a>(w: &'a World, file: FileId, id: IdentId) -> O
     for u in doc.imports() {
         let p = match rut_ast::parser::spec_kind(u.spec()) {
             Ok(SpecKind::Bare) => u.spec(),
-            _ => match doc.stamp.module.as_deref() {
+            _ => match doc.stamp.package.as_deref() {
                 Some(m) => m,
                 None => continue,
             },
@@ -457,38 +483,15 @@ pub(crate) fn type_via_imports<'a>(w: &'a World, file: FileId, id: IdentId) -> O
     }
     let hits = prefer_mounted(&hits);
     // one DECLARATION answers — every hit the same node; a distinct
-    // candidate is silence, never the old first-take. The staging
-    // above is the preference (mounted over embeds), NOT a pick: what
-    // survives it must still be one
-    // declaration
+    // candidate is silence. The staging above is the preference
+    // (mounted over embeds), NOT a pick: what survives it must still
+    // be one declaration
     let mut one = hits.iter().map(|&(_, t)| t);
     if let Some(first) = one.next() {
         let same = one.all(|t| std::ptr::eq(t.file, first.file) && t.h == first.h);
         return same.then_some(first);
     }
-    // the flat fallback — the old `type_decl` law, kept for the
-    // computed heads ONLY: a type the doc neither declares nor
-    // imports still navigates to its carrier (a mounted dep's type
-    // with no import edge); the mounted carrier wins
-    // over the embedded prelude. Spelled names never ride this —
-    // the spelling lanes stop at [`file_scope`]. The staging is the
-    // preference, never a pick: two same-named mounted types are two
-    // declarations, and the lane answers NOTHING (the one-name law).
-    let mut flat: Vec<(&File, TyView<'a>)> = Vec::new();
-    for id0 in w.chain(file) {
-        if id0 == file {
-            continue;
-        }
-        let f = w.file(id0);
-        if let Some(t) = f.ty(id) {
-            flat.push((f, t));
-        }
-    }
-    let staged = prefer_mounted(&flat);
-    let mut one = staged.iter().map(|&(_, t)| t);
-    let first = one.next()?;
-    let same = one.all(|t| std::ptr::eq(t.file, first.file) && t.h == first.h);
-    same.then_some(first)
+    None
 }
 
 // ---- the qualified path — the module namespace lane ----
@@ -519,7 +522,7 @@ pub(crate) fn type_via_imports<'a>(w: &'a World, file: FileId, id: IdentId) -> O
 /// the boundary — with the leaves tier-gated by visibility:
 /// [`ModuleTree::vis_crosses`] against the reading file
 /// intra-package, `public`-only cross-package, ambient rows passing. A
-/// head the file does not bind answers NONE — never the flat sweep.
+/// head the file does not bind answers NONE.
 pub(crate) fn qualified_scope<'a>(
     w: &'a World,
     file: FileId,
@@ -596,7 +599,7 @@ fn module_head<'a>(
         if !u.is_namespace() || u.ident() != head {
             continue;
         }
-        let record = record_of(doc);
+        let module_path = module_path_of(doc);
         let _ = is_ty;
         return match rut_ast::parser::spec_kind(u.spec()) {
             // a dependency's barrel — the namespace law reads a path
@@ -609,9 +612,9 @@ fn module_head<'a>(
                 Some((tree, m, HeadSrc::Dep))
             }
             Ok(_) => {
-                let stem = ModuleEdges::resolve(record, u.spec()).ok()?;
+                let stem = ModuleEdges::resolve(module_path, u.spec()).ok()?;
                 let tree = own_pkg_tree(w, file);
-                let m = tree.row_of_key(&stem)?;
+                let m = tree.row_of_stem(&stem)?;
                 tree.file_of(m)?;
                 Some((tree, m, HeadSrc::Own))
             }
@@ -861,7 +864,7 @@ pub(crate) fn reexport_target_files(
     let mut out: Vec<FileId> = Vec::new();
     for &start in in_scope {
         let f = w.file(start);
-        let tree = crate::resolve::mods::PkgTree::of(w, f.stamp.module.as_deref(), prefer);
+        let tree = crate::resolve::mods::PkgTree::of(w, f.stamp.package.as_deref(), prefer);
         let Some(m) = tree.module_of(start) else {
             continue;
         };
@@ -876,7 +879,7 @@ pub(crate) fn reexport_target_files(
                 u.ident() == id
                     && match u.vis() {
                         Vis::Pub => true,
-                        Vis::Pkg => f.stamp.module == w.file(prefer).stamp.module,
+                        Vis::Pkg => f.stamp.package == w.file(prefer).stamp.package,
                         Vis::Self_ => false,
                     }
             })
@@ -930,11 +933,10 @@ fn declaring_file_by_id(
 // ---- the staged preference — mounted-over-embed ----
 
 /// the ambient layer's mounted-over-embed pick: the MOUNTED carriers
-/// (real origins) when any exist, else the embedded prelude — the
-/// zero-fetch fallback (the old flat `type_decl`'s precedence, kept
-/// as the ambient fallback shape). THE one home of the preference;
-/// the collectors stage it before the one-name refusal, and the
-/// inference pass's ctor lane rides it over its own window.
+/// (real origins) when any exist, else the embedded prelude. THE one
+/// home of the preference; the collectors stage it before the
+/// one-name refusal, and the inference pass's ctor lane rides it over
+/// its own window.
 pub(crate) fn prefer_mounted<'a, T: Clone>(pairs: &[(&'a File, T)]) -> Vec<(&'a File, T)> {
     let mounted: Vec<(&File, T)> = pairs
         .iter()

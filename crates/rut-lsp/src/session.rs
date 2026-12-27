@@ -183,10 +183,10 @@ impl Session {
     /// [`Session::index_dep_at`]'s body — the dep walk's mount
     /// door. The lane is the walk's own word ([`Stamp::dep`]): a walked
     /// dependency is READ-ONLY, and the rename lane refuses its
-    /// declarations. `record` is the file's path relative to the dep's
-    /// `src/` shell; the stamp computes the module key from it.
-    pub(crate) fn index_dep_at(&mut self, uri: &str, pkg: &str, record: &str, src: String) {
-        let stamp = crate::world::Stamp::dep(pkg, uri, Some(record));
+    /// declarations. `module_path` is the file's path relative to the
+    /// dep's `src/` shell; the stamp computes the module name from it.
+    pub(crate) fn index_dep_at(&mut self, uri: &str, pkg: &str, module_path: &str, src: String) {
+        let stamp = crate::world::Stamp::dep(pkg, uri, Some(module_path));
         self.drop_shifted_inlays(&stamp.origin.clone());
         let file = File::from_src(&mut self.world.names, stamp, src);
         self.world.mount(file);
@@ -196,22 +196,22 @@ impl Session {
     /// open-doc-capable workspace stamp. LAW 1: a workspace file's stamp
     /// names its package whenever the host knows it (`pkg` rides the
     /// push); the uri-shape derivation remains only for a file no
-    /// manifest owns (`pkg` `None`), and `file` is the RECORD the scan
-    /// pushes (the path relative to the owning project's `src/` shell
-    /// — the module key derives from it at the stamp). Re-indexing a
-    /// uri replaces its entry; an OPEN file keeps its buffer (the
-    /// incoming text drops).
+    /// manifest owns (`pkg` `None`), and `module_path` is the module
+    /// path the scan pushes (the path relative to the owning project's
+    /// `src/` shell — the module name derives from it at the stamp).
+    /// Re-indexing a uri replaces its entry; an OPEN file keeps its
+    /// buffer (the incoming text drops).
     pub(crate) fn index_file(
         &mut self,
         uri: &str,
         src: String,
         pkg: Option<String>,
-        file: Option<String>,
+        module_path: Option<String>,
     ) {
         self.drop_shifted_inlays(uri);
         let file2 = File::from_src(
             &mut self.world.names,
-            crate::world::Stamp::workspace(uri, pkg.as_deref(), file.as_deref()),
+            crate::world::Stamp::workspace(uri, pkg.as_deref(), module_path.as_deref()),
             src,
         );
         self.world.mount(file2);

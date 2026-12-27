@@ -431,12 +431,12 @@ offer function main() -> i32 {
 }
 
 #[test]
-fn a_consumer_fn_over_boxed_params_rides_the_param_origins() {
-    // the sync_chrome shape: a consumer fn spells its params as the
-    // interfaces; inside, the boxed params flow into the generic ctx —
-    // the call's origins pin the params' concrete rows, the fills land
-    // there, and both the write and the read answer
-    let out = run_graph(&[
+fn a_consumer_fn_over_boxed_params_refuses_the_cross_interface_pass() {
+    // the declared tightening: parameters bind untracked in the one
+    // body, so a private fn that widens its interface-typed parameters
+    // into another interface has no tracked origin and refuses, exactly
+    // as an exported one already does
+    let out = compile_expect_err(&[
         ("kit", REACTOR_KIT),
         (
             "app",
@@ -458,9 +458,13 @@ offer function main() -> i32 {
 ",
         ),
     ]);
+    let refusals = out
+        .iter()
+        .filter(|d| d.contains("does not implement") && d.contains("origin is untracked"))
+        .count();
     assert_eq!(
-        out, 82,
-        "the write landed inside the callee AND through the caller's box"
+        refusals, 2,
+        "both interface-typed parameters refuse the widening: {out:?}"
     );
 }
 

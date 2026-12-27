@@ -7,9 +7,9 @@
 //!
 //! Row `i` is addressed as [`ModuleId`] — the ONE-module law: node `i`
 //! of the package's module tree is row `i` of this map. Row 0 is the
-//! root module file, `index.rut` (key `""`), the children follow in load
-//! order, keyed by their mod paths. Cold — read doors only: no edit
-//! lane.
+//! root module file, `index.rut` (name `""`), the children follow in
+//! load order, named by their module names. Cold — read doors only: no
+//! edit lane.
 
 use rut_ast::lexer::diag::Diag;
 use rut_ast::lexer::span::Span;
@@ -19,18 +19,17 @@ use rut_ir::Interner;
 use crate::mods::{ModuleEdges, ModuleSource};
 use crate::module_tree::ModuleId;
 
-/// One row: the module file's key (the mod path; `""` the root
-/// `index.rut`) and the file's OWN document — text, tokens, tree.
+/// One row: the module's name (the stem of its module path; `""` the
+/// root `index.rut`) and the file's OWN document — text, tokens, tree.
 struct ModuleFile {
-    key: String,
+    name: String,
     doc: Doc,
 }
 
-/// THE PACKAGE: `<module file key → the module file's own Doc>`, row
-/// row 0 the root (`index.rut`), the children in key order. The only
-/// constructor is [`PkgFiles::parse`] — ONE `Doc::parse` per row, at
-/// the load. Each row keeps its record's stem as the key and its text
-/// moves into the doc.
+/// THE PACKAGE: `<module name → the module file's own Doc>`, row 0 the
+/// root (`index.rut`), the children in name order. The only constructor
+/// is [`PkgFiles::parse`] — ONE `Doc::parse` per row, at the load. Each
+/// row keeps its module's name and its text moves into the doc.
 /// A file's panel is its doc's own `[lex rows…, parse rows…]`; the
 /// package's panel is its files' panels in file order.
 pub(crate) struct PkgFiles {
@@ -46,7 +45,7 @@ impl PkgFiles {
         for f in files {
             let doc = Doc::parse(f.text, names);
             rows.push(ModuleFile {
-                key: ModuleEdges::key_of(&f.file),
+                name: ModuleEdges::name_of(&f.module_path),
                 doc,
             });
         }
@@ -70,9 +69,9 @@ impl PkgFiles {
         self.rows.len()
     }
 
-    /// the module's key — its mod path (`""` at the root)
-    pub(crate) fn key(&self, m: ModuleId) -> &str {
-        &self.rows[m.0 as usize].key
+    /// the module's name — the stem of its module path (`""` at the root)
+    pub(crate) fn name(&self, m: ModuleId) -> &str {
+        &self.rows[m.0 as usize].name
     }
 
     /// THE ONE SPELLING OF "A MODULE'S ITEMS": the parse's own root
@@ -94,20 +93,20 @@ impl PkgFiles {
         self.rows[at.file.0 as usize].doc.text(at.value)
     }
 
-    /// a diagnostic row at a position — born with its module's key;
+    /// a diagnostic row at a position — born with its module's name;
     /// the "no position" sentinel stays bare
     pub(crate) fn diag(&self, at: ModuleFileSpan, msg: impl Into<String>) -> Diag {
         if at.is_none() {
             Diag::new(at.value, msg)
         } else {
-            Diag::new(at.value, msg).in_file(self.key(at.file).to_string())
+            Diag::new(at.value, msg).in_file(self.name(at.file).to_string())
         }
     }
 
     /// THE PACKAGE'S PARSE PANEL — its files' panels in file order
     /// (row 0 first), each file's own `[lex rows…, parse rows…]`, born
-    /// keyed (the map spells each row's key). Within one file the
-    /// order is the doc's own.
+    /// named (the map spells each row's module name). Within one file
+    /// the order is the doc's own.
     pub(crate) fn errors(&self) -> impl Iterator<Item = Diag> + '_ {
         self.rows.iter().flat_map(|r| {
             r.doc
@@ -115,7 +114,7 @@ impl PkgFiles {
                 .errors()
                 .iter()
                 .cloned()
-                .map(|d| d.in_file(r.key.clone()))
+                .map(|d| d.in_file(r.name.clone()))
         })
     }
 

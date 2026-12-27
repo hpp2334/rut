@@ -1,16 +1,17 @@
-//! The imported-function call lane: host rows and imported functions — the arity and type-parameter checks, and one `Op::Call` at the thunk.
+//! The imported-function call lane: host rows and imported functions — the arity and type-parameter checks and the resolved call target.
 
 use crate::pkg::body::*;
 use crate::pkg::state::TcResult;
 
-impl<'a, 'b, 'r> FnCompiler<'a, 'b, 'r> {
+use crate::keyed::NodeKey;
+impl<'a, 'b> FnCompiler<'a, 'b> {
     /// The ONE call lane for a host row or any other imported function (the
     /// compile law): resolve the row's `(params, ret)`, the v36
     /// intrinsic gate, the async splits (a host future's mint over the
     /// `__start` cell; a crossed rut-owned export is an ordinary
     /// `make_future` over the linked body), the arity and
     /// type-parameter checks, one linked type id per declared type
-    /// parameter prepended to the argv, and `Op::Call` at the thunk.
+    /// parameter prepended to the argv, and records the thunk call.
     /// A local call passes the unit-local fid; a consumer call the
     /// packed `(row_scope, local)` — the boot join binds both through
     /// the thunk's `host`.
@@ -55,7 +56,6 @@ impl<'a, 'b, 'r> FnCompiler<'a, 'b, 'r> {
                 );
                 return Err(());
             }
-            let mut aregs = Vec::new();
             for (i, a) in args.iter().enumerate() {
                 let t = self.compile_expr(*a, Some(ef.params[i]))?;
                 if !self.widens_val(*a, t, ef.params[i]) {
@@ -64,16 +64,19 @@ impl<'a, 'b, 'r> FnCompiler<'a, 'b, 'r> {
                         format!(
                             "argument {} is `{}`, `{}` expected",
                             i + 1,
-                            self.types.name(t),
-                            self.types.name(ef.params[i])
+                            self.ty_name(t),
+                            self.ty_name(ef.params[i])
                         ),
                     );
                 }
-                aregs.push(self.code.last_reg());
             }
-            return Ok(crate::pkg::body::asyncfn::call::make_future(
-                self, ef.func, &aregs, ef.ret, sp,
-            ));
+            let decl = self.foreign_decl(ef.decl.clone(), &ef.name.text, sp)?;
+            self.recorder.note_target(crate::keyed::CallTarget::Free {
+                decl,
+                type_args: Vec::new(),
+            });
+            self.recorder.note_async(true);
+            return Ok(crate::pkg::body::asyncfn::call::make_future(self, ef.ret));
         }
         if ef.type_params > 0 {
             // the declared type parameters (the host-row type-param
@@ -115,16 +118,13 @@ impl<'a, 'b, 'r> FnCompiler<'a, 'b, 'r> {
             );
             return Err(());
         }
-        let mut aregs = Vec::new();
+        let mut type_args: Vec<crate::keyed::TypeKey> = Vec::new();
         // the declared type parameters cross FIRST: one linked type
         // id per parameter, ahead of every value argument
         if ef.type_params > 0 {
             for g in &generics {
                 let t = self.resolve_type_now(*g);
-                let k = self.konst(ConstVal::TypeId(t));
-                let r = self.new_reg(TY_U32);
-                self.emit(Op::Const { dst: r, k }, sp);
-                aregs.push(r);
+                type_args.push(self.types.key_of(t));
             }
         }
         for (i, a) in args.iter().enumerate() {
@@ -135,30 +135,42 @@ impl<'a, 'b, 'r> FnCompiler<'a, 'b, 'r> {
                     format!(
                         "argument {} is `{}`, `{}` expected",
                         i + 1,
-                        self.types.name(t),
-                        self.types.name(ef.params[i])
+                        self.ty_name(t),
+                        self.ty_name(ef.params[i])
                     ),
                 );
             }
-            aregs.push(self.code.last_reg());
         }
-        let dst = if ef.ret == TY_NIL {
-            None
+        let decl = self.foreign_decl(ef.decl.clone(), &ef.name.text, sp)?;
+        if ef.host.is_some() {
+            self.recorder.note_target(crate::keyed::CallTarget::Host {
+                decl,
+                type_args,
+                is_async: false,
+            });
         } else {
-            Some(self.new_reg(ef.ret))
-        };
-        {
-            let (argv_off, argc) = self.pool_args(&(aregs));
-            self.emit(
-                Op::Call {
-                    func: ef.func,
-                    argv_off,
-                    argc,
-                    dst: opt_reg(dst),
-                },
-                sp,
-            );
+            self.recorder
+                .note_target(crate::keyed::CallTarget::Free { decl, type_args });
         }
+        self.recorder.note_async(false);
         Ok(ef.ret)
+    }
+
+    pub(crate) fn foreign_decl(
+        &mut self,
+        decl: Option<NodeKey>,
+        what: &str,
+        sp: ModuleFileSpan,
+    ) -> TcResult<NodeKey> {
+        match decl {
+            Some(d) => Ok(d),
+            None => {
+                self.build.err(
+                    sp,
+                    format!("foreign declaration `{what}` carries no node key"),
+                );
+                Err(())
+            }
+        }
     }
 }

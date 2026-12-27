@@ -77,10 +77,10 @@ impl Vm {
             .unwrap_or_else(|| self.effective_ty(self.reg(recv)));
         // the declared-fill law: every declared (type × interface) pair
         // answers EVERY slot of that interface — the walk's finish
-        // (`Emitter::finish`) checks it
+        // (the Linker's `Program::finish`)
         let Some(func) = self.code().program().vtables[ty.as_bits() as usize][*slot as usize]
         else {
-            unreachable!("declared-fill law, the walk (Emitter::finish)")
+            unreachable!("declared-fill law, the Linker (Program::finish)")
         };
         let caps: Vec<Slot> = captures
             .iter()

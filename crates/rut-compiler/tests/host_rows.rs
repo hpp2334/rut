@@ -242,3 +242,61 @@ fn a_private_host_row_declares_without_exporting() {
         "the thunk still exists (the embedder binds it)"
     );
 }
+
+/// A generic host row's call is legal: the base thunk keeps the wire
+/// signature with one leading `u32` per declared type parameter, and
+/// the call site emits one `Op::Const { TypeId }` per parameter ahead
+/// of its value arguments.
+#[test]
+fn a_generic_host_row_call_prepends_its_type_ids() {
+    let src = "export host function load<T>(x: i64) -> i64;\n\nexport function g() -> i64 {\n    return load<i64>(7);\n}\n";
+    let mut compiler = Compiler::new();
+    compiler.load(staged("pkg", src));
+    let out = compiler.compile(&key("pkg"));
+    assert!(
+        out.diags.is_empty(),
+        "the generic host call compiles: {:?}",
+        out.diags.iter().map(|d| d.msg.clone()).collect::<Vec<_>>()
+    );
+    let prog = out.program.as_ref().expect("a program");
+    let thunk = prog
+        .funcs
+        .iter()
+        .position(|f| f.host.as_deref() == Some("pkg::load"))
+        .expect("the base thunk is keyed by its declaration");
+    assert_eq!(
+        prog.funcs[thunk].params,
+        vec![rut_ir::types::TY_U32, rut_ir::types::TY_I64],
+        "the wire signature leads with one u32 type id per parameter"
+    );
+    let g = prog
+        .funcs
+        .iter()
+        .find(|f| f.name.as_ref() == "g")
+        .expect("the caller compiles");
+    let call = g
+        .code
+        .iter()
+        .position(|op| matches!(op, rut_ir::ops::Op::Call { .. }))
+        .expect("g calls the host thunk");
+    let mut const_types = Vec::new();
+    for op in &g.code[..call] {
+        if let rut_ir::ops::Op::Const { k, .. } = op {
+            if let Some(rut_ir::program::ConstVal::TypeId(t)) = prog.consts.get(*k as usize) {
+                const_types.push(*t);
+            }
+        }
+    }
+    assert_eq!(
+        const_types,
+        vec![rut_ir::types::TY_I64],
+        "one linked type id constant precedes the value argument"
+    );
+    match &g.code[call] {
+        rut_ir::ops::Op::Call { func, argc, .. } => {
+            assert_eq!(*func, thunk as u32, "the call aims at the base thunk");
+            assert_eq!(*argc, 2, "type id + value argument");
+        }
+        _ => unreachable!(),
+    }
+}

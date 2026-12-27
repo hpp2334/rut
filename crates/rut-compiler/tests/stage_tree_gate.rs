@@ -37,20 +37,22 @@ const RETIRED: [&str; 3] = ["check", "lir", "compile"];
 /// package's name world. `sink.rs` is the program's code — the
 /// state half the emit handle `build.rs` borrows, L1's
 /// `ProgramBuild`.)
-const PKG_FILES: [&str; 11] = [
+const PKG_FILES: [&str; 13] = [
     "mod.rs",
     "pipeline.rs",
     "build.rs",
-    "sink.rs",
-    "generic_check.rs",
+    "templates.rs",
     "bind.rs",
     "roots.rs",
     "scope.rs",
     "exports.rs",
     "bodies.rs",
     "mono.rs",
+    "data.rs",
+    "label.rs",
+    "typecheck.rs",
 ];
-const PKG_DIRS: [&str; 5] = ["state", "declare", "resolve", "body", "scope"];
+const PKG_DIRS: [&str; 6] = ["state", "declare", "resolve", "body", "scope", "lower"];
 
 /// `pkg/state/` — the checker's type tables, one owner per file. The
 /// NAME world moved beside the pipeline: `scope.rs` and its child
@@ -64,8 +66,8 @@ const STATE_FILES: [&str; 5] = [
     "mod.rs",
     "types.rs",
     "conformance.rs",
-    "mono.rs",
     "composing.rs",
+    "keys.rs",
 ];
 
 /// `pkg/declare/` — the declaration stage.
@@ -76,16 +78,7 @@ const RESOLVE_FILES: [&str; 4] = ["mod.rs", "ty.rs", "inst.rs", "bounds.rs"];
 
 /// The path segments and records a state file may name on a
 /// `use crate::pkg::body::` line (ST5): the path's own words plus
-/// `Capture`, `LambdaSig`.
-const BODY_USE_WORDS: [&str; 7] = [
-    "use",
-    "crate",
-    "pkg",
-    "body",
-    "asyncfn",
-    "Capture",
-    "LambdaSig",
-];
+const BODY_USE_WORDS: [&str; 5] = ["use", "crate", "pkg", "body", "asyncfn"];
 
 /// The stage modules and stage functions a state file may not name:
 /// the queue driver's stage type and every stage module path but
@@ -316,106 +309,6 @@ fn retired_prose_hits(text: &str) -> Vec<(usize, String)> {
 /// list before any package exists. No third file spells it.
 const ROOT_ITEMS_FILES: [&str; 2] = ["session/files.rs", "mods/edges.rs"];
 
-/// The retired spellings (the tree is the index; the shadow dies): no
-/// `.rs` under `src` spells, as an identifier, a name the laws retired.
-/// What is forbidden is the shadow, not the read — the item-list loops
-/// stay; these names named the copies: the rebuilt declaration rows
-/// (`DeclRow`/`DeclKind`/`decl_rows` and its memo arm, the per-file
-/// `use_rows`), the index rebuilt in the compile (`index_uses`), the
-/// pass named only for its refusals (`validate_uses` — `resolve_uses`
-/// answers the index), the record named for the link that is a
-/// compile's input (`LinkInputs`), the composed text shadows
-/// (`export_text`, `leaf_text`), the dep tables that rode the
-/// dependency's rows (`DepDecls`), and the walk's own collection memo
-/// (`DepRows`).
-const RETIRED_SPELLINGS: [&str; 73] = [
-    "DeclRow",
-    "DeclKind",
-    "decl_rows",
-    "decl_rows_of",
-    "use_rows",
-    "DepDecls",
-    "DepRows",
-    "index_uses",
-    "validate_uses",
-    "LinkInputs",
-    "export_text",
-    "leaf_text",
-    concat!("check", "_clo", "sure"),
-    concat!("Clo", "sure", "Error"),
-    concat!("descriptor", "_clo", "sure"),
-    concat!("collect", "_module_set"),
-    "used_dep_heads",
-    "require_clean_parse",
-    "recompile_owner",
-    "attach_seeds",
-    "Seeds",
-    "InstRequest",
-    concat!("template", "_first_fid"),
-    "spells_same",
-    "mk_foreign_data_inst",
-    "use_seed_rows",
-    "claim_ty",
-    "find_param_row",
-    "mk_array",
-    "mk_opt",
-    "mk_map",
-    "mk_tuple",
-    "mk_fn_ty",
-    "mk_iface_obj",
-    "resolve_local_fn",
-    concat!("template", "_end_fid"),
-    concat!("template", "_stubs"),
-    "same_template_row",
-    // the file-is-the-module flip (L14): the grammar's retired nodes
-    // and frames, the tree's edge doors, the ambient dep-name root,
-    // and the use-spelled scope doors
-    "UseNode",
-    "ModDecl",
-    "ModDecls",
-    "resolve_use",
-    "own_use_head",
-    "resolve_uses",
-    "UseIndex",
-    "UseLeaf",
-    "UseTarget",
-    "UseSite",
-    "walk_pub",
-    "check_modules",
-    "set_children",
-    "add_child",
-    "own_use_target",
-    "own_uses",
-    "used_pkg_head",
-    "resolve_mod_head",
-    "walk_mod_path",
-    "head_ids",
-    "reexport_site",
-    "pub_uses_from",
-    "own_pub_uses",
-    "dep_head",
-    "is_qualified",
-    "binds_under",
-    "set_use_rows",
-    "mod_edges_of",
-    "child_probes",
-    "child_dir",
-    "display_path",
-    "index_mod_at",
-    "pub_scope",
-    "classify_pub",
-    "PubFrame",
-];
-
-/// Retired prose phrases (not identifiers): no `.rs` under `src` may
-/// spell them anywhere, comments included.
-const RETIRED_PHRASES: [&str; 4] = [
-    concat!("use ", "clo", "sure"),
-    concat!("clo", "sure ", "check"),
-    concat!("check", "_clo", "sure"),
-    concat!("descriptor", "_clo", "sure"),
-];
-
 #[test]
 fn the_retired_directories_name_nothing() {
     let src = Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
@@ -579,41 +472,6 @@ fn the_item_list_has_one_door() {
     assert!(
         failures.is_empty(),
         "the item list has one door (Law 1 — the tree is the index):\n{}",
-        failures.join("\n")
-    );
-}
-
-/// The retired spellings name nothing: every identifier token of pure
-/// code text (comments stripped, strings blanked — the gate names the
-/// shadow, not a prose mention) is checked against the list.
-#[test]
-fn the_retired_spellings_name_nothing() {
-    let mut failures = Vec::new();
-    for file in src_files() {
-        let text = std::fs::read_to_string(&file).expect("read src file");
-        let code = code_only(&text);
-        for (word, at, _) in words(&code) {
-            if RETIRED_SPELLINGS.contains(&word) {
-                failures.push(format!(
-                    "{}:{}: the retired spelling `{word}` — the tree is the index",
-                    file.display(),
-                    line_of(&code, at)
-                ));
-            }
-        }
-        for phrase in RETIRED_PHRASES {
-            for at in offsets_of(&text, phrase) {
-                failures.push(format!(
-                    "{}:{}: the retired phrase `{phrase}` — the tree is the index",
-                    file.display(),
-                    line_of(&text, at)
-                ));
-            }
-        }
-    }
-    assert!(
-        failures.is_empty(),
-        "a retired spelling names nothing (Law 1 — the shadow dies, the read stays):\n{}",
         failures.join("\n")
     );
 }

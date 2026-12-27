@@ -795,8 +795,10 @@ fn member_definition_gates_the_foreign_privates() {
     // is no jump (the compile refuses it — Act 1), the pub impl
     // method still jumps, and the doc's own private field still does
     let mut s = S::boot();
-    s.index_file("file:///deps/http/index.rut", "export struct RequestBuilder {\nheaders: str;\n\npublic function build(self) -> i32 { return 0; }\n}\n\
+    s.index_file_at("file:///deps/http/index.rut", "export struct RequestBuilder {\nheaders: str;\n\npublic function build(self) -> i32 { return 0; }\n}\n\
          public function builder() -> RequestBuilder { return nil; }\n",
+        Some("http"),
+        "index.rut",
     );
     let src = "import { builder } from \"http\";\nfunction go() -> nil {\n    let b = builder();\n    b.headers;\n    b.build();\n}\n";
     let hits = s.def_in("file:///t/main.rut", src, "b.headers", 1, 2);

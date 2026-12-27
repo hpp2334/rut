@@ -70,9 +70,9 @@ use crate::session::Session;
 /// function` rows beside ordinary source).
 const ROOT_MODULE: &str = "src/index.rut";
 
-/// the root record — the root module's path relative to the package's
-/// `src/` shell (the module key derives from it at the stamp)
-const ROOT_RECORD: &str = "index.rut";
+/// the root module path — the root module's path relative to the
+/// package's `src/` shell (the module name derives from it at the stamp)
+const ROOT_MODULE_PATH: &str = "index.rut";
 
 /// the manifest recursion cap — the extension's `MAX_DEP_DEPTH`
 /// mirrored (a guest, not an indexer daemon)
@@ -219,7 +219,7 @@ fn walk_manifest(ctx: &mut WalkCtx, state: &mut Session, dir: &str, depth: usize
     }
     ctx.mounted.insert(module.clone());
     // the package's module files: the root module (`src/index.rut`)
-    // stamps under its record, then every file its own-package import
+    // stamps under its module path, then every file its own-package import
     // edges reach resolves through rut-compiler's ONE reachability walk
     // (`ModuleEdges::resolve_graph`) — the read closure probes
     // `{stem}.rut` then `{stem}/index.rut` on the env (both present is
@@ -270,7 +270,7 @@ fn add_row(ctx: &mut WalkCtx, state: &mut Session, dir: &str, row: &DepRow, dept
 
 /// one package's module files through rut-compiler's ONE resolver
 /// ([`ModuleEdges::resolve_graph`]): the root module (`src/index.rut`)
-/// stamps under its record, then every file its own-package import
+/// stamps under its module path, then every file its own-package import
 /// edges reach resolves through `read` — the directory form
 /// `NAME/index.rut` beside the declaring file first, then the
 /// single-file spelling `NAME.rut`; BOTH present is the loader's loud
@@ -296,18 +296,18 @@ fn mount_mod_tree(
     };
     ctx.files -= 1;
     let text = String::from_utf8_lossy(&bytes).into_owned();
-    // the root stamps under its record — the fresh read moves into the
-    // parse; its own specifiers open the walk
+    // the root stamps under its module path — the fresh read moves
+    // into the parse; its own specifiers open the walk
     let root_specs =
         ModuleEdges::own_edges(Document::parse(text.clone(), &mut Interner::new()).ast());
-    state.index_dep_at(&root_path, module, ROOT_RECORD, text);
+    state.index_dep_at(&root_path, module, ROOT_MODULE_PATH, text);
     let src_dir = format!("{pkg_dir}/src");
     let io = ctx.io; // the env — a shared handle, copied out of the ctx
-    let mut read = |record: &str, spec: &str| -> Result<SpecLookup, String> {
-        // the records the specifier probes, in node order — an
+    let mut read = |module_path: &str, spec: &str| -> Result<SpecLookup, String> {
+        // the module paths the specifier probes, in node order — an
         // escaping or bare specifier never reaches here (the seeds are
         // pre-filtered), so the refusal maps onto the honest miss
-        let probes = match ModuleEdges::probe_rows(record, spec) {
+        let probes = match ModuleEdges::probe_rows(module_path, spec) {
             Ok(p) => p,
             Err(_) => return Ok(SpecLookup::Missing),
         };
@@ -346,7 +346,7 @@ fn mount_mod_tree(
     let mut visit = |e: SpecEdge| -> (Vec<SpecEdge>, bool) {
         match e {
             SpecEdge::Found {
-                file: record,
+                file: module_path,
                 text,
                 canon,
                 depth: edge_depth,
@@ -363,7 +363,7 @@ fn mount_mod_tree(
                 let parsed = Document::parse(text.clone(), &mut Interner::new());
                 let clean = parsed.ast().is_clean();
                 let specs = ModuleEdges::own_edges(parsed.ast());
-                state.index_dep_at(&canon, module, &record, text);
+                state.index_dep_at(&canon, module, &module_path, text);
                 if !clean {
                     return (Vec::new(), true);
                 }

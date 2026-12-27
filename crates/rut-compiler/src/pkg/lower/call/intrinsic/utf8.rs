@@ -12,9 +12,10 @@
 //! `Nat::DecodeUtf8Lossy`) — the old inline `emit_bytes_decode` lossy
 //! walker died with the `bytes.decode` member.
 
-use super::*;
+use super::super::super::*;
+use rut_ir::ops::*;
 
-impl<'a, 'b, 'r> FnCompiler<'a, 'b, 'r> {
+impl<'a, 'b> Lowerer<'a, 'b> {
     // ---- immediate/register helpers ----
 
     fn imm_i32(&mut self, v: i64, sp: ModuleFileSpan) -> u16 {

@@ -6,7 +6,6 @@ use super::*;
 use crate::pkg::state::TypeComposing;
 use crate::pkg::state::{float_suffix_ty, int_suffix_ty, TcResult};
 use rut_ast::Lit;
-use rut_ir::program::ConstVal;
 
 /// A `[v; n]` fill whose value is a compile-time all-zero literal —
 /// `nil`, `0` (any int suffix), `0.0`, `false`. The array block arrives
@@ -26,12 +25,65 @@ fn is_zero_fill(ast: &rut_ast::Ast, e: ExprRef) -> bool {
     }
 }
 
-impl<'a, 'b, 'r> FnCompiler<'a, 'b, 'r> {
+impl<'a, 'b> FnCompiler<'a, 'b> {
+    pub(crate) fn compile_lit_expr(
+        &mut self,
+        lit: Lit,
+        expected: Option<TypeId>,
+        sp: ModuleFileSpan,
+    ) -> TcResult<TypeId> {
+        let m = self.recorder.mark();
+        let ty = match self.load_lit(lit.clone(), expected, sp) {
+            Ok(v) => v,
+            Err(e) => {
+                self.recorder.abort(m);
+                return Err(e);
+            }
+        };
+        let key = self.types.key_of(ty);
+        self.recorder.node(
+            crate::typed::Kind::Lit {
+                lit: crate::typed::LitVal::from(lit),
+            },
+            key,
+            m,
+            sp,
+        );
+        Ok(ty)
+    }
+
     pub(crate) fn compile_array_lit(
         &mut self,
         elems: Vec<ExprRef>,
         expected: Option<TypeId>,
         sp: ModuleFileSpan,
+    ) -> TcResult<TypeId> {
+        let m = self.recorder.mark();
+        let ty = match self.compile_array_lit_inner(elems, expected, sp) {
+            Ok(t) => t,
+            Err(e) => {
+                self.recorder.abort(m);
+                return Err(e);
+            }
+        };
+        let ch = self.recorder.peek_children(m);
+        let elem = match *self.types.table().kind(ty) {
+            TyKind::Array { elem } => elem,
+            _ => ty,
+        };
+        let kind = crate::typed::Kind::ArrayLit {
+            elems: ch,
+            elem: self.types.key_of(elem),
+        };
+        self.recorder.node(kind, self.types.key_of(ty), m, sp);
+        Ok(ty)
+    }
+
+    fn compile_array_lit_inner(
+        &mut self,
+        elems: Vec<ExprRef>,
+        expected: Option<TypeId>,
+        _sp: ModuleFileSpan,
     ) -> TcResult<TypeId> {
         // `[e1, .., en] : [T]`; T from expected or the
         // first element; uncontextualized int elements default to i32
@@ -39,7 +91,6 @@ impl<'a, 'b, 'r> FnCompiler<'a, 'b, 'r> {
             Some(TyKind::Array { elem }) => Some(elem),
             _ => None,
         };
-        let mut eregs = Vec::new();
         let mut ety = elem_hint;
         for (i, e) in elems.iter().enumerate() {
             let t = self.compile_expr(*e, ety)?;
@@ -60,23 +111,9 @@ impl<'a, 'b, 'r> FnCompiler<'a, 'b, 'r> {
                     );
                 }
             }
-            eregs.push(self.code.last_reg());
         }
         let elem = ety.unwrap_or(TY_I32);
         let aty = TypeComposing::array(elem).intern(self.types, self.names);
-        let dst = self.new_reg(aty);
-        {
-            let (argv_off, argc) = self.pool_args(&(eregs));
-            self.emit(
-                Op::ArrLit {
-                    dst,
-                    ty: aty,
-                    argv_off,
-                    argc,
-                },
-                sp,
-            );
-        }
         Ok(aty)
     }
 
@@ -85,6 +122,37 @@ impl<'a, 'b, 'r> FnCompiler<'a, 'b, 'r> {
     /// the memset-struct op (the store is a plain slot move); a ref fill
     /// copies the cell handle n times — every slot aliases the one cell.
     pub(crate) fn compile_array_repeat(
+        &mut self,
+        value: ExprRef,
+        count: ExprRef,
+        expected: Option<TypeId>,
+        sp: ModuleFileSpan,
+    ) -> TcResult<TypeId> {
+        let m = self.recorder.mark();
+        let zero_fill = is_zero_fill(self.ast(), value);
+        let ty = match self.compile_array_repeat_inner(value, count, expected, sp) {
+            Ok(t) => t,
+            Err(e) => {
+                self.recorder.abort(m);
+                return Err(e);
+            }
+        };
+        let ch = self.recorder.peek_children(m);
+        let elem = match *self.types.table().kind(ty) {
+            TyKind::Array { elem } => elem,
+            _ => ty,
+        };
+        let kind = crate::typed::Kind::ArrayRepeat {
+            value: ch[0],
+            count: ch[1],
+            elem: self.types.key_of(elem),
+            zero_fill,
+        };
+        self.recorder.node(kind, self.types.key_of(ty), m, sp);
+        Ok(ty)
+    }
+
+    fn compile_array_repeat_inner(
         &mut self,
         value: ExprRef,
         count: ExprRef,
@@ -102,72 +170,17 @@ impl<'a, 'b, 'r> FnCompiler<'a, 'b, 'r> {
             Some(u) if self.widens(vt, u) => u,
             _ => vt,
         };
-        let val = self.code.last_reg();
         let ct = self.compile_expr(count, Some(TY_I32))?;
         if ct != TY_I32 {
             self.build.err(
                 sp,
                 format!(
                     "the repeat count must be `i32`, found `{}`",
-                    self.types.name(ct)
+                    self.ty_name(ct)
                 ),
             );
         }
-        let len = self.code.last_reg();
         let aty = TypeComposing::array(elem).intern(self.types, self.names);
-        let dst = self.new_reg(aty);
-        self.emit(Op::ArrNew { dst, ty: aty, len }, sp);
-        // a `nil` fill IS the zero-fill — ArrNew alone is the memset. Any
-        // all-zero literal is too (0, 0u64, 0u8, false, 0.0): the block
-        // arrives zeroed, so the fill loop would rewrite zero with zero
-        if is_zero_fill(self.ast(), value) {
-            self.code.set_last_reg(dst);
-            return Ok(aty);
-        }
-        // fill: `for i in 0..len { dst[i] = val }`
-        let zero = self.new_reg(TY_I32);
-        self.emit(Op::ConstRaw { dst: zero, bits: 0 }, sp);
-        let idx = self.new_reg(TY_I32);
-        self.emit(
-            Op::Mov {
-                dst: idx,
-                src: zero,
-            },
-            sp,
-        );
-        let one = self.new_reg(TY_I32);
-        self.emit(Op::ConstRaw { dst: one, bits: 1 }, sp);
-        let l_head = self.new_label();
-        let l_body = self.new_label();
-        let l_end = self.new_label();
-        self.bind(l_head);
-        self.emit(Op::LoopHead, sp);
-        let more = self.new_reg(TY_BOOL);
-        self.emit(cmpop(CmpOp::Lt, PrimTy::I32, more, idx, len), sp);
-        self.br(more, l_body, l_end);
-        self.bind(l_body);
-        let repr = self.types.table().elem_of(elem);
-        self.emit(
-            Op::ArrSet {
-                arr: dst,
-                idx,
-                val,
-                repr,
-            },
-            sp,
-        );
-        let next = self.new_reg(TY_I32);
-        self.emit(arith(ArithOp::Add, PrimTy::I32, next, idx, one), sp);
-        self.emit(
-            Op::Mov {
-                dst: idx,
-                src: next,
-            },
-            sp,
-        );
-        self.jmp(l_head);
-        self.bind(l_end);
-        self.code.set_last_reg(dst);
         Ok(aty)
     }
 
@@ -193,7 +206,7 @@ impl<'a, 'b, 'r> FnCompiler<'a, 'b, 'r> {
         lit: Lit,
         expected: Option<TypeId>,
         sp: ModuleFileSpan,
-    ) -> TcResult<(TypeId, u16)> {
+    ) -> TcResult<TypeId> {
         match lit {
             Lit::Int(v, sfx) => {
                 let ty = match sfx {
@@ -226,26 +239,7 @@ impl<'a, 'b, 'r> FnCompiler<'a, 'b, 'r> {
                             }
                             Some(e) if matches!(self.types.table().kind(e), TyKind::Prim(p) if p.is_float()) =>
                             {
-                                let f = v as f64;
-                                let reg = self.new_reg(e);
-                                if e == TY_F32 {
-                                    self.emit(
-                                        Op::ConstRaw {
-                                            dst: reg,
-                                            bits: ((f as f32) as f64).to_bits(),
-                                        },
-                                        sp,
-                                    );
-                                } else {
-                                    self.emit(
-                                        Op::ConstRaw {
-                                            dst: reg,
-                                            bits: f.to_bits(),
-                                        },
-                                        sp,
-                                    );
-                                }
-                                return Ok((e, reg));
+                                return Ok(e);
                             }
                             // past the default without a suffix there is no
                             // honest type left — `u64` is the smallest width
@@ -272,13 +266,11 @@ impl<'a, 'b, 'r> FnCompiler<'a, 'b, 'r> {
                     if (v as i128) < min || (v as i128) > max {
                         self.build.err(
                             sp,
-                            format!("integer literal {v} does not fit `{}`", self.types.name(ty)),
+                            format!("integer literal {v} does not fit `{}`", self.ty_name(ty)),
                         );
                     }
                 }
-                let reg = self.new_reg(ty);
-                self.emit(Op::ConstRaw { dst: reg, bits: v }, sp);
-                Ok((ty, reg))
+                Ok(ty)
             }
             Lit::Float(bits, sfx) => {
                 // the same law as the ints above, for the `f32` default: an
@@ -311,27 +303,11 @@ impl<'a, 'b, 'r> FnCompiler<'a, 'b, 'r> {
                 } else {
                     bits
                 };
-                let reg = self.new_reg(ty);
-                self.emit(Op::ConstRaw { dst: reg, bits }, sp);
-                Ok((ty, reg))
+                let _ = bits;
+                Ok(ty)
             }
-            Lit::Str(s) | Lit::RawStr(s) => {
-                let k = self.konst(ConstVal::Str(s));
-                let reg = self.new_reg(TY_STR);
-                self.emit(Op::Const { dst: reg, k }, sp);
-                Ok((TY_STR, reg))
-            }
-            Lit::Bool(b) => {
-                let reg = self.new_reg(TY_BOOL);
-                self.emit(
-                    Op::ConstRaw {
-                        dst: reg,
-                        bits: b as u64,
-                    },
-                    sp,
-                );
-                Ok((TY_BOOL, reg))
-            }
+            Lit::Str(_) | Lit::RawStr(_) => Ok(TY_STR),
+            Lit::Bool(_) => Ok(TY_BOOL),
             Lit::Nil => {
                 // `nil`: typed by the expected position —
                 // `let p: *T = nil`, `p == nil` — and otherwise the `nil`
@@ -340,9 +316,7 @@ impl<'a, 'b, 'r> FnCompiler<'a, 'b, 'r> {
                     Some(e) if matches!(self.types.table().kind(e), TyKind::Opt { .. }) => e,
                     _ => TY_NIL,
                 };
-                let reg = self.new_reg(ty);
-                self.emit(Op::ConstRaw { dst: reg, bits: 0 }, sp);
-                Ok((ty, reg))
+                Ok(ty)
             }
         }
     }

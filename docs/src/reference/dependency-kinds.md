@@ -152,11 +152,11 @@ consumer's toolchain compiles the embedded trees in its own closure, so
 generics monomorphize from source — every shape the consumer spells
 works, with current toolchain semantics throughout. Host surfaces,
 concrete-struct libs, and generic owners all deliver the same way,
-because the source is there: a consumer's `JsonArr<Todo>` or
-`decode_json<JsonArr<Todo>>` compiles at the consumer's compile, with
-the instantiation emitted beside its owning declaring package in the
-owner's name world from that package's source in the same run ([the
-compilation model](compilation-model.md)). The zip is closed: every dep its manifest
+because the source is there: a generic body is a template the owner
+typechecks once, and a consumer's specialization is lowered from that
+template into the program once per instantiation; the Linker keeps one
+body per key program-wide ([the compilation model](compilation-model.md)).
+The zip is closed: every dep its manifest
 declares rides embedded, so an `sse` zip carries its `http` tree
 inside — the ordinary closure law, nothing to supply at the consumer's
 side.
@@ -255,8 +255,9 @@ there ``, a leaf the target's source never declares states the bare
 law — and a leaf name spelled twice in one file errors at the second
 spelling (the name is the rule, never the package). `export async function`
 crosses like any `export function` — the consumer's call answers
-`Future<answer>`; the generic shape crosses too, its instantiation
-emitted beside its owner where the consumer's body meets it. The full
+`Future<answer>`; the generic shape crosses too, as a template the
+owner typechecked once, specialized where the consumer's body asks for
+it. The full
 leaf law, with every diagnostic, is
 [Uses](modules-and-visibility.md).
 

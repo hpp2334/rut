@@ -24,7 +24,7 @@ fn bundle_with(src: &str, children: &[(&str, &str)]) -> rut_driver::Bundle {
             name.to_string(),
             rut_compiler::ModuleSource {
                 text: text.to_string(),
-                file: format!("{name}/index.rut"),
+                module_path: format!("{name}/index.rut"),
             },
         );
     }

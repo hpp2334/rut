@@ -28,22 +28,22 @@ const FILE_BUDGET: usize = 800;
 /// The body compiler's file inventory: (path relative to `pkg/body/`,
 /// one-line concern), in path order. Adding a file is a law change: it
 /// adds a row here.
-const INVENTORY: [(&str, &str); 55] = [
+const INVENTORY: [(&str, &str); 46] = [
     (
         "assign.rs",
-        "the assignment target forms (path chain, local, field, index/map entry) and compound `op=` lowering",
+        "the assignment target forms (path chain, local, field, index/map entry) and compound `op=` checks",
     ),
     (
         "asyncfn/await.rs",
-        "the `await` op",
+        "the `await` expression and its future payload type",
     ),
     (
         "asyncfn/block.rs",
-        "the `async { }` block: the lambda-lane body and its cold mint",
+        "the `async { }` block: its child-frame body, answer inference and typed IR",
     ),
     (
         "asyncfn/call.rs",
-        "the async call shape: `make_future` / `make_future_i`",
+        "the async call shape and the future type",
     ),
     (
         "asyncfn/host.rs",
@@ -51,7 +51,7 @@ const INVENTORY: [(&str, &str); 55] = [
     ),
     (
         "asyncfn/mod.rs",
-        "the async surface: the await op, the block, the call shape, the host future",
+        "the async surface: the await expression, the block, the call shape, the host future",
     ),
     (
         "block.rs",
@@ -67,7 +67,7 @@ const INVENTORY: [(&str, &str); 55] = [
     ),
     (
         "call/foreign.rs",
-        "the used-fn call lane: host rows and used fns — arity/type-parameter checks, the async splits and one `Op::Call` at the thunk",
+        "the imported-function call lane: host rows and imported fns — arity/type-parameter checks and the async splits",
     ),
     (
         "call/foreign_generic.rs",
@@ -83,11 +83,11 @@ const INVENTORY: [(&str, &str); 55] = [
     ),
     (
         "call/free.rs",
-        "free-function calls and direct method emission",
+        "free-function calls and direct method resolution",
     ),
     (
-        "call/inline.rs",
-        "body-method calls and the inline-at-call-site fast paths (free fns and methods)",
+        "call/inherent.rs",
+        "an inherent method call on a concrete receiver",
     ),
     (
         "call/method.rs",
@@ -103,7 +103,7 @@ const INVENTORY: [(&str, &str); 55] = [
     ),
     (
         "call/placeholder.rs",
-        "the generic-body check's placeholder-call lane: a member call on the body's own `#<param>` row mints its stub into the check's scratch sink",
+        "the generic-body check's placeholder-call lane: a member call on the body's own `#<param>` row checks against its bound surface",
     ),
     (
         "call/qualified.rs",
@@ -115,39 +115,31 @@ const INVENTORY: [(&str, &str); 55] = [
     ),
     (
         "call/trait_static.rs",
-        "interface statics: the bound-parameter static and the itable-slot call finisher",
-    ),
-    (
-        "capture.rs",
-        "the capture law's two AST walks: fn-level pre-pass (assigned/captured) and creation-site scan (referenced names)",
+        "interface statics: the bound-parameter static and the itable-slot call resolution",
     ),
     (
         "closure.rs",
-        "the lambda expression: parameter/return resolution, creation-site capture scan and `MakeClosure` mint",
-    ),
-    (
-        "code.rs",
-        "the emitter capsule: register file, op buffer, span table, pools, labels, fixup/peephole tails and `finish`",
+        "the lambda expression: parameter/return resolution and the child body typechecked under a pushed frame",
     ),
     (
         "compile.rs",
-        "the function-compilation driver: dispatch an instantiation to the fused typecheck+emit walk, lambdas on their own entry",
+        "the function-compilation driver: dispatch an instantiation to the typecheck walk",
     ),
     (
         "expr.rs",
-        "the expression dispatch: `compile_expr` and its inner match — value-in-`last_reg`, nullable coercion, copy-by-value boundary",
+        "the expression dispatch: `compile_expr` and its inner match — typed-IR nodes, nullable coercion, copy-by-value boundary",
     ),
     (
         "flow.rs",
-        "the walk's flow capsule: diagnostic span, expression depth, loop-label stack and definite-return flag",
+        "the walk's flow capsule: current module, diagnostic span and expression depth",
     ),
     (
         "fn_value.rs",
-        "the fn-value lanes: qualified head, dep module, bare fn name — each answers the empty-closure mint",
+        "the fn-value lanes: qualified head, dep module, bare fn name — each answers the empty-closure fn type",
     ),
     (
         "fstr.rs",
-        "f-strings: concat desugaring, accumulator form and `check_formattable`'s verdict",
+        "f-strings: concat typecheck, accumulator form and `check_formattable`'s verdict",
     ),
     (
         "generic.rs",
@@ -155,15 +147,15 @@ const INVENTORY: [(&str, &str); 55] = [
     ),
     (
         "intrinsic.rs",
-        "compiler-lowered intrinsic methods: the numeric primitive bodies expanded inline at method call sites",
+        "compiler-lowered intrinsic methods: the numeric primitive bodies typechecked inline at method call sites",
     ),
     (
         "intrinsic/api.rs",
-        "the intrinsic lowering table: each engine item mapped to its implementation",
+        "the intrinsic typecheck table: each engine item mapped to its result type and call facts",
     ),
     (
         "intrinsic/launcher.rs",
-        "the launcher rows' lowering: the seven `Op::CallNat` shapes",
+        "the launcher rows' typecheck: the seven intrinsic call shapes and their future results",
     ),
     (
         "lit.rs",
@@ -171,7 +163,7 @@ const INVENTORY: [(&str, &str); 55] = [
     ),
     (
         "loop.rs",
-        "loops and their analysis: `for..of` lowering with destructure check, and the break-binding scan behind `while`",
+        "loops and their analysis: `for..of` destructure check, and the break-binding scan behind `while`",
     ),
     (
         "member.rs",
@@ -184,6 +176,145 @@ const INVENTORY: [(&str, &str); 55] = [
     (
         "ops.rs",
         "operators: binary ops, short-circuit forms and optional compare",
+    ),
+    (
+        "path.rs",
+        "a path read as a value: bare name, field chain, enum member and member-value lane, plus module-const loads",
+    ),
+    (
+        "record.rs",
+        "record and map literals: every-field-covered law, visibility seal, initializers and keyed-table typing",
+    ),
+    (
+        "recorder.rs",
+        "the typed-IR Recorder capsule: arena nodes, marks, bindings, spans, assignment plan and call-target facts",
+    ),
+    (
+        "fn_scope.rs",
+        "one body's frame chain: bindings, poison set, child frames and binding ordinals",
+    ),
+    (
+        "slice.rs",
+        "sequence operations: `s.len()`, indexing and assignment, and `for (x of s)` typecheck over element types",
+    ),
+    (
+        "stmt.rs",
+        "the statement dispatch: `compile_stmt` typechecks each statement form and records its node",
+    ),
+    (
+        "tyenv.rs",
+        "the type environment capsule: one frame per body — return/Self type, substitution, owner struct and bound tables",
+    ),
+    (
+        "when.rs",
+        "`when`: statement/expression typecheck, arm-unification hints, exhaustiveness and pattern tests",
+    ),
+    (
+        "widen.rs",
+        "the widening law: boundary coercion verdicts, boxed pass, tuple shape equality and origin counting",
+    ),
+];
+
+/// The functions over `FN_BUDGET`: (path relative to `pkg/body/`, function
+/// name, allowed doc-inclusive lines, reason it stays).
+const FN_ALLOW: [(&str, &str, usize, &str); 0] = [];
+
+/// The files over `FILE_BUDGET`: (path relative to `pkg/body/`, allowed
+/// lines, reason it stays).
+const FILE_ALLOW: [(&str, usize, &str); 1] = [
+    (
+        "call/static.rs",
+        962,
+        "the seven resolved-head lanes each carry their own signature, doc and house allow; every function inside is <= 197 (928 after the split's door plumbing, 935 after the per-file asks name their module, 941 after the placeholder-deferral guards — Law 4: a `#<param>` argument's kind verdict defers to the instantiating compile, 957 after the interner and emitter threading, 962 after the async member's mint arm — the parked-stack law's call shape)",
+    ),
+];
+
+/// The lowering tree's file inventory: (path relative to `pkg/lower/`,
+/// one-line concern), in path order. Adding a file is a law change: it
+/// adds a row here.
+const LOWER_INVENTORY: [(&str, &str); 31] = [
+    (
+        "async/await.rs",
+        "await lowering (D18): the park op over the future cell",
+    ),
+    (
+        "async/block.rs",
+        "async-block lowering (D18): the cold future cell and its captured child",
+    ),
+    (
+        "async/host.rs",
+        "host-async lowering (D18): the four host thunks and the future cell",
+    ),
+    (
+        "async/mod.rs",
+        "the async lowering surface: await, block and host",
+    ),
+    (
+        "call/builtin.rs",
+        "builtin receivers, static and ambient calls: the builtin lowering lane",
+    ),
+    ("call/fn_value.rs", "function-value calls: the CallFn shape"),
+    (
+        "call/free.rs",
+        "free-function calls (D8): direct, generic and host-backed targets",
+    ),
+    (
+        "call/host.rs",
+        "host-row calls (D8/D18): declared host rows and host async families",
+    ),
+    (
+        "call/iface.rs",
+        "interface method calls (D9/D10): the vtable slot form",
+    ),
+    (
+        "call/intrinsic.rs",
+        "intrinsic calls (D5): numeric primitives, engine natives and free rows",
+    ),
+    (
+        "call/intrinsic/utf8.rs",
+        "the UTF-8 encode intrinsic walker (D5)",
+    ),
+    (
+        "call/method.rs",
+        "the call dispatch and the member-method ladder (D8/D9/D10)",
+    ),
+    ("call/mod.rs", "the call-lowering surface: its lane modules"),
+    (
+        "expr.rs",
+        "expression lowering: literals, paths, operators, casts, index, field and aggregates",
+    ),
+    (
+        "expr/aggregate.rs",
+        "tuple, array, f-string and record/map literal lowering",
+    ),
+    (
+        "flow.rs",
+        "the lowering flow capsule: emitted span, loop-label stack and definite-return flag",
+    ),
+    (
+        "frame.rs",
+        "the frame stack: a binding resolves to a register or a cell",
+    ),
+    ("lambda.rs", "closures and their capture parameters (D13)"),
+    (
+        "mod.rs",
+        "the Lowerer capsule and `body` - the per-body driver",
+    ),
+    (
+        "stmt.rs",
+        "statement lowering: let, if, when, return and the statement core",
+    ),
+    (
+        "stmt/assign.rs",
+        "assignment lowering: target places and compound operators",
+    ),
+    (
+        "stmt/loops.rs",
+        "loop lowering: while, C-style and sequence loops",
+    ),
+    (
+        "code.rs",
+        "the emitter capsule: register file, op buffer, span table, pools, labels, fixup/peephole tails and `finish`",
     ),
     (
         "opt/copy_fwd.rs",
@@ -214,80 +345,42 @@ const INVENTORY: [(&str, &str); 55] = [
         "SROA: scalar replacement of non-escaping record literals",
     ),
     (
-        "path.rs",
-        "a path read as a value: bare name, field chain, enum member and member-value lane, plus module-const loads",
-    ),
-    (
-        "record.rs",
-        "record and map literals: every-field-covered law, visibility seal, initializers and keyed-table construction",
-    ),
-    (
-        "fn_scope.rs",
-        "the binding table capsule: scope stack of locals, bind doors, mark/unwind and binding recipes",
-    ),
-    (
-        "slice.rs",
-        "sequence lowering: `s.len()`, indexing and assignment, and `for (x of s)` over element ops",
-    ),
-    (
-        "stmt.rs",
-        "the statement dispatch: `compile_stmt` lowers each statement form in place",
-    ),
-    (
-        "tyenv.rs",
-        "the type environment capsule: one frame per body — return/Self type, substitution, owner struct and bound tables",
-    ),
-    (
-        "utf8.rs",
-        "`encode_utf8` lowered as a composition of ops — the inline two-pass walker",
-    ),
-    (
-        "when.rs",
-        "`when`: statement/expression lowering, arm-unification hints, exhaustiveness and pattern tests",
-    ),
-    (
-        "widen.rs",
-        "the widening law: boundary coercion verdicts, boxed pass, tuple shape equality and origin counting",
+        "place.rs",
+        "the crossing context PlaceCtx and key placement helpers",
     ),
 ];
 
-/// The functions over `FN_BUDGET`: (path relative to `pkg/body/`, function
-/// name, allowed doc-inclusive lines, reason it stays).
-const FN_ALLOW: [(&str, &str, usize, &str); 3] = [
-    (
-        "compile.rs",
-        "compile",
-        470,
-        "the function-compilation driver's entry dispatch — no lane split owns it; 396 after the scope/types split threaded the doors, 411 after the module became a parameter of the entry dispatch, 470 after the interner and emitter doors threaded every call",
-    ),
-    (
-        "call/inline.rs",
-        "compile_inherent_call",
-        334,
-        "the inherent-method call lane's fast paths and splice bracket — grown before the capsule doors were spelled; 315 after the split's door plumbing, 318 after the callee windows name their module, 321 when the shape hint names the callee's declaration (Law 5's parameter clause: the hint's placeholder rows are asked of it), 328 after the interner and emitter threading, 334 after the async member's mint arm (the parked-stack law's call shape)",
-    ),
-    (
-        "call/free.rs",
-        "compile_free_fn_call",
-        316,
-        "the free-function call lane's arity/inference and dispatch ladder — 316 after the interner and emitter doors threaded every ask",
-    ),
-];
+/// Every `.rs` file under `crates/rut-compiler/src/pkg/lower`, recursively:
+/// (path relative to `pkg/lower/` with `/`, absolute path), path-sorted.
+fn lower_files() -> Vec<(String, PathBuf)> {
+    files_under("lower")
+}
 
-/// The files over `FILE_BUDGET`: (path relative to `pkg/body/`, allowed
-/// lines, reason it stays).
-const FILE_ALLOW: [(&str, usize, &str); 2] = [
-    (
-        "call/static.rs",
-        962,
-        "the seven resolved-head lanes each carry their own signature, doc and house allow; every function inside is <= 197 (928 after the split's door plumbing, 935 after the per-file asks name their module, 941 after the placeholder-deferral guards — Law 4: a `#<param>` argument's kind verdict defers to the instantiating compile, 957 after the interner and emitter threading, 962 after the async member's mint arm — the parked-stack law's call shape)",
-    ),
-    (
-        "capture.rs",
-        993,
-        "the capture law's scan and the cell mint: the walk family took the trial-resolve types whole; every function inside is <= 300 (805 after the types threading, 841 after the walk takes the module it reads in, 993 after the interner and emitter threading)",
-    ),
-];
+fn files_under(dir: &str) -> Vec<(String, PathBuf)> {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("src")
+        .join("pkg")
+        .join(dir);
+    let mut out = Vec::new();
+    let mut stack = vec![root.clone()];
+    while let Some(dir) = stack.pop() {
+        for entry in std::fs::read_dir(&dir).expect("read dir") {
+            let path = entry.expect("dir entry").path();
+            if path.is_dir() {
+                stack.push(path);
+            } else if path.extension().is_some_and(|e| e == "rs") {
+                let rel = path
+                    .strip_prefix(&root)
+                    .expect("file under root")
+                    .to_string_lossy()
+                    .replace('\\', "/");
+                out.push((rel, path));
+            }
+        }
+    }
+    out.sort();
+    out
+}
 
 /// Every `.rs` file under `crates/rut-compiler/src/pkg/body`, recursively:
 /// (path relative to `pkg/body/` with `/`, absolute path), path-sorted.
@@ -559,7 +652,7 @@ fn the_body_tree_is_the_inventory() {
     }
     assert!(
         failures.is_empty(),
-        "the body tree is the 56-file inventory (the body-home law — one home per concern):\n{}",
+        "the body tree is the 46-file inventory (the body-home law — one home per concern):\n{}",
         failures.join("\n")
     );
 }
@@ -655,6 +748,81 @@ fn no_file_exceeds_its_budget() {
     assert!(
         failures.is_empty(),
         "no file under `pkg/body/` exceeds {FILE_BUDGET} lines:\n{}",
+        failures.join("\n")
+    );
+}
+#[test]
+fn the_lower_tree_is_the_inventory() {
+    let found: Vec<String> = lower_files().into_iter().map(|(rel, _)| rel).collect();
+    let mut failures = Vec::new();
+    for (i, (rel, concern)) in LOWER_INVENTORY.iter().enumerate() {
+        if concern.is_empty() || concern.contains('\n') {
+            failures.push(format!(
+                "the lower inventory row `{rel}` needs one non-empty concern line"
+            ));
+        }
+        if LOWER_INVENTORY[..i].iter().any(|(p, _)| p == rel) {
+            failures.push(format!("the lower inventory row `{rel}` is listed twice"));
+        }
+        if !found.iter().any(|f| f == rel) {
+            failures.push(format!(
+                "`pkg/lower/{rel}` is in the inventory but missing from the tree"
+            ));
+        }
+    }
+    for rel in &found {
+        if !LOWER_INVENTORY.iter().any(|(p, _)| p == rel) {
+            failures.push(format!(
+                "`pkg/lower/{rel}` is under `pkg/lower/` but not in the inventory —                  adding a file is a law change: add its row to `LOWER_INVENTORY`"
+            ));
+        }
+    }
+    assert!(
+        failures.is_empty(),
+        "the lowering tree is the {}-file inventory (one home per concern):\n{}",
+        LOWER_INVENTORY.len(),
+        failures.join("\n")
+    );
+}
+
+#[test]
+fn no_lower_function_exceeds_its_budget() {
+    let mut failures = Vec::new();
+    for (rel, path) in lower_files() {
+        let text = std::fs::read_to_string(&path).expect("read lower file");
+        let code = code_only(&text);
+        for span in fn_spans(&text, &code) {
+            let lines = span.lines();
+            if lines > FN_BUDGET {
+                failures.push(format!(
+                    "pkg/lower/{rel}:{}: `fn {}` is {lines} lines (doc-inclusive) —                      over FN_BUDGET = {FN_BUDGET}",
+                    span.first, span.name
+                ));
+            }
+        }
+    }
+    assert!(
+        failures.is_empty(),
+        "no function under `pkg/lower/` exceeds {FN_BUDGET} lines (doc-inclusive span):\n{}",
+        failures.join("\n")
+    );
+}
+
+#[test]
+fn no_lower_file_exceeds_its_budget() {
+    let mut failures = Vec::new();
+    for (rel, path) in lower_files() {
+        let text = std::fs::read_to_string(&path).expect("read lower file");
+        let lines = text.lines().count();
+        if lines > FILE_BUDGET {
+            failures.push(format!(
+                "pkg/lower/{rel}: {lines} lines — over FILE_BUDGET = {FILE_BUDGET}"
+            ));
+        }
+    }
+    assert!(
+        failures.is_empty(),
+        "no file under `pkg/lower/` exceeds {FILE_BUDGET} lines:\n{}",
         failures.join("\n")
     );
 }

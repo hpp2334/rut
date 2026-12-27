@@ -67,12 +67,11 @@ fn ir_dump(src: &str) -> String {
 }
 
 /// main's own IR stream — the section from `fn #0` to the next `fn #`
-/// header. The fusion law lives at the CALL SITE: a small private
-/// helper splices into `main` and its handoff must fuse there. (Since
-/// dead private code became checked, the helper ALSO compiles standalone
-/// as an eager root — an unreachable body that legitimately builds its
-/// own return tuple — so the program-wide dump carries its mint; the
-/// elision pins read main's section, where the fusion must answer.)
+/// header. The fusion law reads the CALL SITE: after A1 a small private
+/// helper is a real called `FuncCode` and builds its own return tuple,
+/// so the callee's mint lives in its own section; the elision pins read
+/// main's section, where the caller's destructure must answer without
+/// minting a record of its own.
 fn main_ir(src: &str) -> String {
     let dump = ir_dump(src);
     // core is a real source package now: select the offer by name
@@ -167,11 +166,11 @@ fn bound_pair_destructured_elides() {
     assert_eq!(run_main(src), 8);
 }
 
-/// A ref-typed component costs ONE retain at the handoff (`MovRef`), no
-/// record cell — the `(T, str)` economy of every parser return. Single
-/// return (the two-return shape is the multi-writer join, pinned below);
-/// both inlined call sites fuse; the strings' cells are shared, never
-/// copied.
+/// A ref-typed component crosses as a ref field (`:ref`) — no record is
+/// minted in the caller, and each read of the returned `(i64, str)` does
+/// exactly one `:ref` field read (one retain, no handoff copy). The
+/// tuples build in `tag`; the caller's destructure reads them directly.
+/// The strings' cells are shared, never copied.
 #[test]
 fn ref_component_pair_elides_to_one_retain_per_read() {
     let src = r#"
@@ -191,11 +190,19 @@ fn ref_component_pair_elides_to_one_retain_per_read() {
     let dump = main_ir(src);
     assert!(
         !dump.contains("makerecord"),
-        "the (i64, str) pairs must not mint — the str handoff is a movref:\n{dump}"
+        "the (i64, str) pairs must not mint in the caller:\n{dump}"
     );
     assert!(
-        dump.contains("movref"),
-        "str components cross as refs:\n{dump}"
+        !dump.contains("movref"),
+        "the caller's ref reads need no handoff copy:\n{dump}"
+    );
+    let ref_reads = dump
+        .lines()
+        .filter(|l| l.contains("getf") && l.contains("f1 :ref"))
+        .count();
+    assert_eq!(
+        ref_reads, 2,
+        "one `:ref` field read (one retain) per read of the returned pair:\n{dump}"
     );
     assert_eq!(run_main(src), 7 + (0 - 4) + 3 + 3);
 }

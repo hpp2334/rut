@@ -1,7 +1,7 @@
 //! The static-call lane: resolve the head (`resolve_static_head`), then one match over the head's kind.
 
 use crate::pkg::body::*;
-use crate::pkg::scope::{DataDecl, EnumDecl, ForeignGeneric};
+use crate::pkg::scope::ForeignGeneric;
 use crate::pkg::state::{TcResult, TypeComposing};
 use rut_ir::sym;
 
@@ -16,19 +16,19 @@ pub(crate) enum ResolvedHead {
     Native,
     /// the current unit's own struct decl (the decl cloned —
     /// stage 2 owns it)
-    Data(IdentId, DataDecl),
+    Data(IdentId, crate::keyed::DeclEntry),
     /// an imported generic struct — the template row (a generic struct rides
     /// `foreign_types` too; this arm answers first)
     ForeignGeneric(ForeignGeneric),
     /// an imported plain type — the exporter's scope-qualified id
     ForeignData(TypeId),
     /// the current unit's own enum
-    Enum(EnumDecl),
+    Enum(crate::keyed::DeclEntry),
     /// the head binds no type — the type tier's cascade answers
     Nothing,
 }
 
-impl<'a, 'b, 'r> FnCompiler<'a, 'b, 'r> {
+impl<'a, 'b> FnCompiler<'a, 'b> {
     #[allow(clippy::too_many_arguments)] // the arity IS the pass's shape — plumbing, not an API to nest
     pub(crate) fn compile_static_call(
         &mut self,
@@ -51,7 +51,7 @@ impl<'a, 'b, 'r> FnCompiler<'a, 'b, 'r> {
         // everywhere else they stay unsupported rather than silently ignored.
         // An imported struct (own or linked) takes
         // them the same way.
-        let is_data = self.pkg_scope.find_data(base).is_some()
+        let is_data = self.build.find_data(self.pkg_scope, base).is_some()
             || self
                 .pkg_scope
                 .find_foreign_type(self.module(), base)
@@ -199,7 +199,7 @@ impl<'a, 'b, 'r> FnCompiler<'a, 'b, 'r> {
                 return Err(());
             }
             let map_ty = TypeComposing::map(key, val).intern(self.types, self.names);
-            let cap = match member {
+            match member {
                 sym::NEW => {
                     if !args.is_empty() {
                         self.build.err(
@@ -208,9 +208,6 @@ impl<'a, 'b, 'r> FnCompiler<'a, 'b, 'r> {
                         );
                         return Err(());
                     }
-                    let dst = self.new_reg(TY_I32);
-                    self.emit(Op::ConstRaw { dst, bits: 0 }, sp);
-                    dst
                 }
                 sym::WITH_CAPACITY => {
                     if args.len() != 1 {
@@ -226,11 +223,10 @@ impl<'a, 'b, 'r> FnCompiler<'a, 'b, 'r> {
                             self.at_any(args[0].any()),
                             format!(
                                 "`with_capacity(n)` takes an `i32`, found `{}`",
-                                self.types.name(t)
+                                self.ty_name(t)
                             ),
                         );
                     }
-                    self.code.last_reg()
                 }
                 _ => {
                     self.build.err(
@@ -242,16 +238,8 @@ impl<'a, 'b, 'r> FnCompiler<'a, 'b, 'r> {
                     );
                     return Err(());
                 }
-            };
-            let dst = self.new_reg(map_ty);
-            self.emit(
-                Op::MapNew {
-                    dst,
-                    ty: map_ty,
-                    cap,
-                },
-                sp,
-            );
+            }
+            self.note_builtin_target(member);
             return Ok(Some(map_ty));
         }
         Ok(None)
@@ -287,22 +275,13 @@ impl<'a, 'b, 'r> FnCompiler<'a, 'b, 'r> {
                             sp,
                             format!(
                                 "bytes.from expects `Array<u8>` — found `{}`",
-                                self.types.name(at)
+                                self.ty_name(at)
                             ),
                         );
                         return Err(());
                     }
                 }
-                let src = self.code.last_reg();
-                let dst = self.new_reg(TY_BYTES);
-                self.emit(
-                    Op::Own {
-                        dst,
-                        src,
-                        ty: TY_BYTES,
-                    },
-                    sp,
-                );
+                self.note_builtin_target(sym::FROM);
                 return Ok(Some(TY_BYTES));
             }
             (sym::BYTES, sym::ZEROED) => {
@@ -315,16 +294,7 @@ impl<'a, 'b, 'r> FnCompiler<'a, 'b, 'r> {
                 if t != TY_I32 && !self.placeholder_mentions(t) {
                     self.build.err(sp, "bytes.zeroed takes an `i32`");
                 }
-                let len_reg = self.code.last_reg();
-                let dst = self.new_reg(TY_BYTES);
-                self.emit(
-                    Op::ArrNew {
-                        dst,
-                        ty: TY_BYTES,
-                        len: len_reg,
-                    },
-                    sp,
-                );
+                self.note_builtin_target(sym::ZEROED);
                 return Ok(Some(TY_BYTES));
             }
             (sym::BYTES, sym::CONCAT) => {
@@ -343,12 +313,11 @@ impl<'a, 'b, 'r> FnCompiler<'a, 'b, 'r> {
                         self.at_any(args[0].any()),
                         format!(
                             "bytes.concat expects `bytes` — found `{}`",
-                            self.types.name(at)
+                            self.ty_name(at)
                         ),
                     );
                     return Err(());
                 }
-                let a = self.code.last_reg();
                 let bt = self.compile_expr(args[1], Some(TY_BYTES))?;
                 if !matches!(self.types.table().kind(bt), TyKind::Bytes)
                     && !self.placeholder_mentions(bt)
@@ -357,26 +326,12 @@ impl<'a, 'b, 'r> FnCompiler<'a, 'b, 'r> {
                         self.at_any(args[1].any()),
                         format!(
                             "bytes.concat expects `bytes` — found `{}`",
-                            self.types.name(bt)
+                            self.ty_name(bt)
                         ),
                     );
                     return Err(());
                 }
-                let b = self.code.last_reg();
-                let dst = self.new_reg(TY_BYTES);
-                {
-                    let (argv_off, argc) = self.pool_args(&[b]);
-                    self.emit(
-                        Op::CallNat {
-                            nat: Nat::BytesConcat,
-                            recv: a,
-                            argv_off,
-                            argc,
-                            dst,
-                        },
-                        sp,
-                    );
-                }
+                self.note_builtin_target(sym::CONCAT);
                 return Ok(Some(TY_BYTES));
             }
             (sym::STR, sym::JOIN) => {
@@ -400,27 +355,13 @@ impl<'a, 'b, 'r> FnCompiler<'a, 'b, 'r> {
                             sp,
                             format!(
                                 "str::join expects `Array<str>` — found `{}`",
-                                self.types.name(at)
+                                self.ty_name(at)
                             ),
                         );
                         return Err(());
                     }
                 }
-                let src = self.code.last_reg();
-                let dst = self.new_reg(TY_STR);
-                {
-                    let (argv_off, argc) = self.pool_args(&[src]);
-                    self.emit(
-                        Op::CallNat {
-                            nat: Nat::StrJoin,
-                            recv: NOREG,
-                            argv_off,
-                            argc,
-                            dst,
-                        },
-                        sp,
-                    );
-                }
+                self.note_builtin_target(sym::JOIN);
                 return Ok(Some(TY_STR));
             }
             (sym::STR, sym::FROM_CODE) => {
@@ -435,27 +376,10 @@ impl<'a, 'b, 'r> FnCompiler<'a, 'b, 'r> {
                 if t != TY_U32 && !self.placeholder_mentions(t) {
                     self.build.err(
                         self.at_any(args[0].any()),
-                        format!(
-                            "str.from_code takes a `u32`, found `{}`",
-                            self.types.name(t)
-                        ),
+                        format!("str.from_code takes a `u32`, found `{}`", self.ty_name(t)),
                     );
                 }
-                let cp = self.code.last_reg();
-                let dst = self.new_reg(TY_STR);
-                {
-                    let (argv_off, argc) = self.pool_args(&[cp]);
-                    self.emit(
-                        Op::CallNat {
-                            nat: Nat::StrFromCode,
-                            recv: NOREG,
-                            argv_off,
-                            argc,
-                            dst,
-                        },
-                        sp,
-                    );
-                }
+                self.note_builtin_target(sym::FROM_CODE);
                 return Ok(Some(TY_STR));
             }
             _ => {}
@@ -463,68 +387,34 @@ impl<'a, 'b, 'r> FnCompiler<'a, 'b, 'r> {
         Ok(None)
     }
 
-    /// The erasure primitive's static member: `opaque.downcast<T>(o)`.
-    fn static_opaque_member(
-        &mut self,
-        base: IdentId,
-        member: IdentId,
-        args: &[ExprRef],
-        member_generics: &[TyRef],
-        sp: ModuleFileSpan,
-        mtext: &str,
-    ) -> TcResult<Option<TypeId>> {
-        // the erasure primitive's member static:
-        // `opaque.downcast<T>(o)` — construction is the call form
-        // `opaque(v)`. The lowercase spelling IS the interner's
-        // own (`sym::OPAQUE`).
-        if base == sym::OPAQUE {
-            match member {
-                sym::DOWNCAST => {
-                    if args.len() != 1 || member_generics.len() != 1 {
-                        self.build.err(
-                            sp,
-                            "opaque.downcast<T>(o) takes one explicit type argument and one value",
-                        );
-                        return Err(());
-                    }
-                    let want = self.resolve_type_now(member_generics[0]);
-                    // The erasure box recovers by the seal's
-                    // EXACT inversion: the box stores the
-                    // construction site's spelling (a concrete
-                    // type or an interface object's own spelling
-                    // — the reflect plan's seal amendment), and
-                    // the tid compare matches it by the same id.
-                    // An interface spelling recovers a box
-                    // sealed AS that interface; every other
-                    // content answers nil at runtime (the
-                    // recovery stays exact — the effective-type
-                    // resolution is `get<T>`'s, not this lane's).
-                    let t = self.compile_expr(args[0], Some(TY_OPAQUE))?;
-                    if t != TY_OPAQUE && !self.placeholder_mentions(t) {
-                        self.build.err(sp, "downcast takes an `opaque` box");
-                        return Err(());
-                    }
-                    let orecv = self.code.last_reg();
-                    return self.emit_opaque_downcast(want, orecv, sp).map(Some);
-                }
-                _ => {
-                    self.build.err(sp, format!(
-                "`opaque` has no member `{}` — the primitive's member is `downcast<T>`; construct with `opaque(v)`",
-                mtext
-            ));
-                    return Err(());
-                }
-            }
-        }
-        Ok(None)
-    }
-
     /// The own struct's static members: the inherent method, the construction seal and the trait-impl mint.
     #[allow(clippy::too_many_arguments)] // the lane's baseline locals — plumbing, not an API to nest
+    pub(crate) fn local_struct_methods(
+        &self,
+        entry: &crate::keyed::DeclEntry,
+    ) -> Vec<(IdentId, InFile<Handle<MethodDeclNode>>)> {
+        let crate::keyed::DeclSpec::Struct { methods, .. } = &entry.kind else {
+            return Vec::new();
+        };
+        methods
+            .iter()
+            .filter_map(|mk| {
+                let m = self.build.decl(mk)?;
+                let any = rut_ast::AnyHandle {
+                    kind: mk.node.kind,
+                    idx: mk.node.idx,
+                };
+                let h = any.downcast::<rut_ast::MethodDeclNode>()?;
+                Some((m.name.id, InFile::new(mk.module, h)))
+            })
+            .collect()
+    }
+
+    #[allow(clippy::too_many_arguments)] // the resolved static-member call shape
     fn static_data_member(
         &mut self,
         dname: IdentId,
-        d: DataDecl,
+        d: crate::keyed::DeclEntry,
         base_generics: &[TyRef],
         member: IdentId,
         member_generics: &[TyRef],
@@ -540,14 +430,20 @@ impl<'a, 'b, 'r> FnCompiler<'a, 'b, 'r> {
         // struct with a same-named method would shadow every later struct
         // (two `new`s in one module made the second uncallable)
         // (stage 1 resolved the decl; the clone rides the arm)
-        if let Some((_, fmnode)) = d.methods.iter().find(|(m, _)| m.id == member).cloned() {
+        let methods = self.local_struct_methods(&d);
+        let generics = match &d.kind {
+            crate::keyed::DeclSpec::Struct { generics, .. } => generics.clone(),
+            _ => Vec::new(),
+        };
+        let decl_ty = self.types.decl_ty(&d);
+        if let Some((_, fmnode)) = methods.iter().find(|(m, _)| *m == member).cloned() {
             // the member-visibility law: a static takes the `public`
             // dial like any member — the construction seal rides
             // the member's `public` too
             let mvis = fmnode.get(self.pkg_scope.files()).vis();
             if let Some(msg) = self.pkg_scope.member_vis_err(
                 self.module(),
-                &self.pkg_scope.type_text(dname, self.types),
+                &self.type_label_text(dname),
                 fmnode.span(self.pkg_scope.files()),
                 mtext,
                 mvis,
@@ -562,18 +458,15 @@ impl<'a, 'b, 'r> FnCompiler<'a, 'b, 'r> {
             // is repealed), so the explicit-arguments arm instanti-
             // ates it directly and the inference arm follows the
             // expected type's own instantiation.
-            let mint: (
-                IdentId,
-                DataDecl,
-                InFile<Handle<MethodDeclNode>>,
-                Vec<TypeId>,
-            ) = if !base_generics.is_empty() {
+            let mint: (IdentId, InFile<Handle<MethodDeclNode>>, Vec<TypeId>) = if !base_generics
+                .is_empty()
+            {
                 let args: Vec<TypeId> = base_generics
                     .iter()
                     .map(|g| self.resolve_type_now(*g))
                     .collect();
-                (dname, d.clone(), fmnode, args)
-            } else if !d.generics.is_empty() {
+                (dname, fmnode, args)
+            } else if !generics.is_empty() {
                 // infer from the expected type first: a method whose
                 // return elem DIFFERS from the struct's (`enumerate ->
                 // Flow<(i32, E)>` on a `Flow<i32>` receiver)
@@ -584,10 +477,9 @@ impl<'a, 'b, 'r> FnCompiler<'a, 'b, 'r> {
                 // identically; the `Self`-ish arm stays as the
                 // fallback (`new` with no expected in sight).
                 match expected.and_then(|e| self.types.inst_data().get(&e).cloned()) {
-                    Some((ed, eargs)) if ed == dname => (dname, d.clone(), fmnode, eargs),
+                    Some((ed, eargs)) if ed == dname => (dname, fmnode, eargs),
                     _ if self.env.current_struct() == Some(dname) => {
-                        let args: Vec<TypeId> = d
-                            .generics
+                        let args: Vec<TypeId> = generics
                             .iter()
                             .map(|g| {
                                 self.env
@@ -598,7 +490,7 @@ impl<'a, 'b, 'r> FnCompiler<'a, 'b, 'r> {
                                     .unwrap_or(TY_I32)
                             })
                             .collect();
-                        (dname, d.clone(), fmnode, args)
+                        (dname, fmnode, args)
                     }
                     _ => {
                         self.build.err(sp, format!(
@@ -609,29 +501,29 @@ impl<'a, 'b, 'r> FnCompiler<'a, 'b, 'r> {
                     }
                 }
             } else {
-                (dname, d.clone(), fmnode, vec![])
+                (dname, fmnode, vec![])
             };
-            let (dname, d, mnode, struct_args) = mint;
-            if !d.generics.is_empty() && struct_args.len() != d.generics.len() {
+            let (dname, mnode, struct_args) = mint;
+            if !generics.is_empty() && struct_args.len() != generics.len() {
                 self.build.err(
                     sp,
                     format!(
                         "`{}`<..> takes {} type argument(s), {} given",
-                        self.pkg_scope.type_text(dname, self.types),
-                        d.generics.len(),
+                        self.type_label_text(dname),
+                        generics.len(),
                         struct_args.len()
                     ),
                 );
                 return Err(());
             }
-            let self_ty = if d.generics.is_empty() {
-                d.ty
+            let self_ty = if generics.is_empty() {
+                decl_ty
             } else {
                 self.types.instantiate(
                     self.pkg_scope,
                     self.build,
                     self.names,
-                    self.emit,
+                    &mut AskCtx::new(self.inputs, self.pkg_scope, self.hosts),
                     dname,
                     struct_args.clone(),
                     sp,
@@ -650,8 +542,8 @@ impl<'a, 'b, 'r> FnCompiler<'a, 'b, 'r> {
         // no inherent member: a trait impl's NO-SELF static —
         // `ArrFlow::from_flow(it)` (the FromFlow surface). The struct
         // instantiation rides the same explicit-or-expected mint.
-        if !d.methods.iter().any(|(m, _)| m.id == member) {
-            let _concrete = if !d.generics.is_empty() {
+        if !methods.iter().any(|(m, _)| *m == member) {
+            let _concrete = if !generics.is_empty() {
                 let cargs = if !base_generics.is_empty() {
                     base_generics
                         .iter()
@@ -673,13 +565,13 @@ impl<'a, 'b, 'r> FnCompiler<'a, 'b, 'r> {
                     self.pkg_scope,
                     self.build,
                     self.names,
-                    self.emit,
+                    &mut AskCtx::new(self.inputs, self.pkg_scope, self.hosts),
                     dname,
                     cargs,
                     sp,
                 )
             } else {
-                d.ty
+                decl_ty
             };
         }
         // neither the inherent surface nor the trait-impl mint
@@ -726,7 +618,7 @@ impl<'a, 'b, 'r> FnCompiler<'a, 'b, 'r> {
                 .iter()
                 .position(|m| m.name.id == member)
             {
-                let mut precompiled: Option<(Vec<u16>, Vec<TypeId>)> = None;
+                let mut precompiled: Option<Vec<TypeId>> = None;
                 let struct_args: Vec<TypeId> = if !base_generics.is_empty() {
                     base_generics
                         .iter()
@@ -764,7 +656,6 @@ impl<'a, 'b, 'r> FnCompiler<'a, 'b, 'r> {
                         );
                         return Err(());
                     }
-                    let mut aregs = Vec::new();
                     let mut tys = Vec::new();
                     for (i, a) in args.iter().enumerate() {
                         let hint = row_params
@@ -772,7 +663,6 @@ impl<'a, 'b, 'r> FnCompiler<'a, 'b, 'r> {
                             .copied()
                             .filter(|p| !self.mentions_template_row(*p, &names));
                         let t = self.compile_expr(*a, hint)?;
-                        aregs.push(self.code.last_reg());
                         tys.push(t);
                     }
                     let mut env = std::collections::HashMap::new();
@@ -794,19 +684,19 @@ impl<'a, 'b, 'r> FnCompiler<'a, 'b, 'r> {
                             }
                         }
                     }
-                    precompiled = Some((aregs, tys));
+                    precompiled = Some(tys);
                     cargs
                 };
                 let self_ty = self.types.instantiate(
                     self.pkg_scope,
                     self.build,
                     self.names,
-                    self.emit,
+                    &mut AskCtx::new(self.inputs, self.pkg_scope, self.hosts),
                     base,
                     struct_args.clone(),
                     sp,
                 );
-                if let Some((aregs, tys)) = precompiled {
+                if let Some(tys) = precompiled {
                     return self.finish_foreign_struct_method_call(
                         ih,
                         midx,
@@ -814,7 +704,6 @@ impl<'a, 'b, 'r> FnCompiler<'a, 'b, 'r> {
                         struct_args,
                         Some(self_ty),
                         member_generics,
-                        aregs,
                         tys,
                         sp,
                     );
@@ -890,32 +779,6 @@ impl<'a, 'b, 'r> FnCompiler<'a, 'b, 'r> {
         Err(())
     }
 
-    /// The own enum's static members: none beyond the retired `to_int` helper's refusal and the miss.
-    fn static_enum_member(
-        &mut self,
-        e: EnumDecl,
-        member: IdentId,
-        sp: ModuleFileSpan,
-        member_span: ModuleFileSpan,
-        btext: &str,
-        mtext: &str,
-    ) -> TcResult<TypeId> {
-        // enum helpers: Color.to_int(c)
-        if member == sym::TO_INT {
-            let _ = &e;
-            self.build
-                .err(sp, "enum to_int/from_int are not supported in this build");
-            return Err(());
-        }
-        // the arm's miss: the kind the decl holds, at the member
-        // segment — an enum is variants only, never a member home
-        self.build.err(
-            member_span,
-            format!("no member `{}` on enum `{}`", mtext, btext),
-        );
-        Err(())
-    }
-
     /// The static head's resolution — stage 1 (`Type::member`'s
     /// `Type`). The head sources try in today's arm order — the
     /// prelude's natives, own data, foreign generics (a generic struct
@@ -940,23 +803,53 @@ impl<'a, 'b, 'r> FnCompiler<'a, 'b, 'r> {
         {
             return ResolvedHead::Native;
         }
-        if let Some((n, d)) = self.pkg_scope.datas_of().iter().find(|(n, _)| *n == base) {
-            return ResolvedHead::Data(*n, d.clone());
+        if let Some(d) = self.build.find_data(self.pkg_scope, base).cloned() {
+            return ResolvedHead::Data(base, d);
         }
         // a linked generic: the IMPORT-BOUND spelling (the gated-name
         // law — the map carries every crossed template row, the import
-        // binding is what arms the name)
+        // binding is what arms the name). A file whose own bound foreign
+        // type carries the name outranks an unimported closure generic.
+        let foreign_ty = self.pkg_scope.find_foreign_type(self.module(), base);
         if let Some(g) = self.pkg_scope.foreign_generics_of().get(&base).cloned() {
-            if self.pkg_scope.import_bound_in_file(self.module(), base) {
+            if self.pkg_scope.import_bound_in_file(self.module(), base)
+                && foreign_ty.is_none_or(|t| t == g.template)
+            {
                 return ResolvedHead::ForeignGeneric(g);
             }
         }
-        if let Some(t) = self.pkg_scope.find_foreign_type(self.module(), base) {
+        if let Some(t) = foreign_ty {
             return ResolvedHead::ForeignData(t);
         }
-        if let Some(e) = self.pkg_scope.find_enum(base).cloned() {
+        if let Some(e) = self.build.find_enum(self.pkg_scope, base).cloned() {
             return ResolvedHead::Enum(e);
         }
         ResolvedHead::Nothing
+    }
+
+    /// The own enum's static members: none beyond the retired `to_int` helper's refusal and the miss.
+    pub(super) fn static_enum_member(
+        &mut self,
+        e: crate::keyed::DeclEntry,
+        member: IdentId,
+        sp: ModuleFileSpan,
+        member_span: ModuleFileSpan,
+        btext: &str,
+        mtext: &str,
+    ) -> TcResult<TypeId> {
+        // enum helpers: Color.to_int(c)
+        if member == sym::TO_INT {
+            let _ = &e;
+            self.build
+                .err(sp, "enum to_int/from_int are not supported in this build");
+            return Err(());
+        }
+        // the arm's miss: the kind the decl holds, at the member
+        // segment — an enum is variants only, never a member home
+        self.build.err(
+            member_span,
+            format!("no member `{}` on enum `{}`", mtext, btext),
+        );
+        Err(())
     }
 }

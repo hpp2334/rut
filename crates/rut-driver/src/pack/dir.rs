@@ -1,10 +1,9 @@
 //! The packer's FS half — the directory's reads and the SOURCE ZIP
 //! emission (moved home from rut-native's `pack.rs`, rewritten over the
 //! [`Fs`](crate::Fs) and [`Depot`](crate::Depot) seams). The manifest
-//! bytes read (the retired-name refusal included), the group-source
-//! collection, the source-lane tree collection, and the tree gates.
-//! Every key is a string; the joins are [`crate::fs::join`]. Same input
-//! directory ⇒ byte-identical artifact.
+//! bytes read, the group-source collection, the source-lane tree
+//! collection, and the tree gates. Every key is a string; the joins are
+//! [`crate::fs::join`]. Same input directory ⇒ byte-identical artifact.
 
 use std::collections::BTreeMap;
 
@@ -14,9 +13,7 @@ use crate::bundle::{
 };
 use crate::depot::Depot;
 use crate::fs::{join, normalize, Fs, FsError};
-use crate::pack::walk::{
-    collect_src_files, dir_spec, read_lock, walk_dir, World, MANIFEST_RETIRED,
-};
+use crate::pack::walk::{collect_src_files, dir_spec, read_lock, walk_dir, World};
 use crate::pack::{rewrite_dev_deps_for_zip, PackError};
 use rut_compiler::{Spec, StagedPkg};
 
@@ -42,24 +39,10 @@ fn fs_err(key: &str, e: FsError) -> PackError {
     }
 }
 
-/// The root manifest's bytes — the retired-name refusal rides the read
-/// (no fallback lane reads `rut.json`).
+/// The root manifest's bytes.
 fn manifest_bytes_of(fs: &dyn Fs, dir: &str) -> Result<Vec<u8>, PackError> {
     let key = join(dir, MANIFEST_NAME);
-    match fs.read(&key) {
-        Ok(bytes) => Ok(bytes),
-        Err(_) if fs.read(&join(dir, MANIFEST_RETIRED)).is_ok() => {
-            // the retired manifest name: the pointed cutover refusal —
-            // no fallback lane reads it
-            Err(PackError::law(format!(
-                "pack: {} found — the manifest is `{}` (JSONC: comments and trailing commas legal) \
-                 since wire 9; re-name the file or re-pack the directory",
-                join(dir, MANIFEST_RETIRED),
-                MANIFEST_NAME,
-            )))
-        }
-        Err(e) => Err(fs_err(&key, e)),
-    }
+    fs.read(&key).map_err(|e| fs_err(&key, e))
 }
 
 /// The root manifest, parsed + name-gated — the lane's head.
@@ -503,15 +486,18 @@ fn validate_tree(fs: &dyn Fs, dir: &str, mounted: &StagedPkg) -> Result<(), Pack
         }
     }
     // gate B — every `src/**.rut` is mounted: the root file, or a
-    // file an import edge staged. The mount's rows carry the RECORD
-    // (root-relative under `src/`) — the gate compares records, never
-    // a mod path re-derived from the file's shape.
+    // file an import edge staged. The mount's rows carry the module
+    // path (root-relative under `src/`) — the gate compares module
+    // paths, never a name re-derived from the file's shape.
     for (rel, _) in &own {
         if !rel.starts_with("src/") || !rel.ends_with(".rut") {
             continue;
         }
         let src_rel = &rel["src/".len()..];
-        let declared = mounted.files.iter().any(|m| m.file.as_str() == src_rel);
+        let declared = mounted
+            .files
+            .iter()
+            .any(|m| m.module_path.as_str() == src_rel);
         if !declared {
             return Err(PackError::law(format!(
                 "pack: {}: nothing imports this module — import it (`import {{ .. }} from \"...\"`) or delete it",

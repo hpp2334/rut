@@ -76,15 +76,15 @@ pub(crate) fn source_fp(files: &[(&str, &str)]) -> u64 {
 /// sha256.)
 fn source_fingerprint(pkg: &StagedPkg, root: &str) -> u64 {
     // the store-relative spelling: the root is `src/index.rut`, every
-    // child `src/<record>` — exactly the embedded list's paths. The
-    // one list's root row carries the record `index.rut`, every child
-    // its own.
+    // child `src/<module_path>` — exactly the embedded list's paths.
+    // The one list's root row carries the module path `index.rut`,
+    // every child its own.
     let mut files: Vec<(String, &[u8])> = Vec::new();
     for m in &pkg.files {
-        let path = if m.file == "index.rut" {
+        let path = if m.module_path == "index.rut" {
             root.to_string()
         } else {
-            format!("src/{}", m.file)
+            format!("src/{}", m.module_path)
         };
         files.push((path, m.text.as_bytes()));
     }
@@ -132,9 +132,9 @@ pub(crate) fn builtin_pkg() -> StagedPkg {
     // user-manifest reservation: the record IS the reserved name.
     let manifest =
         parse_manifest_engine(BUILTIN_MANIFEST).expect("the embedded builtin manifest parses");
-    // the map keys by the module's KEY (the manifest's capability
-    // keys are stems — the triangle's first arm compares keys); each
-    // row carries its record
+    // the map keys by the module's NAME (the manifest's capability
+    // keys are stems — the triangle's first arm compares names); each
+    // row carries its module path
     let mut mods = BTreeMap::new();
     for (stem, text) in [
         ("primitives", BUILTIN_PRIMITIVES),
@@ -153,7 +153,7 @@ pub(crate) fn builtin_pkg() -> StagedPkg {
             stem.to_string(),
             ModuleSource {
                 text: text.to_string(),
-                file: format!("{stem}.rut"),
+                module_path: format!("{stem}.rut"),
             },
         );
     }

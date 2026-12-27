@@ -19,13 +19,14 @@
 use crate::filed::InFile;
 use crate::pkg::build::Build;
 
-use crate::pkg::state::{FnKey, Inst, TcResult, Types};
+use crate::pkg::state::{TcResult, Types};
 use crate::session::files::{ModuleFileSpan, PkgFiles};
 use rut_ast::lexer::diag::Diag;
 use rut_ast::{Ast, Handle, ItemRef, Linkage, ParamRef, TyRef, Vis};
 use rut_ir::types::{Shape, TypeId, TY_NIL, TY_OPAQUE, TY_U32};
 use rut_ir::IdentId;
 
+use crate::keyed::{BodyKey, HostRowRecord, NodeId, NodeKey, TypeKey};
 use crate::module_tree::{ModuleId, ModuleTree};
 use crate::session::HostRow;
 
@@ -183,9 +184,9 @@ fn ty_text(files: &PkgFiles, file: ModuleId, ast: &Ast, t: TyRef) -> String {
 }
 
 /// One module's `host function` rows, off the module's OWN items — the
-/// row-lowering every lane shares. `module` is the mod segment chain the
-/// row lives under (empty = the root surface — `ModuleTree::segments`'s
-/// answer for the item's node). The function node is a node of `ast` — the
+/// row-lowering every lane shares. `module` is the module name segment
+/// chain the row lives under (empty = the root surface —
+/// `ModuleTree::name_segments`'s answer for the item's node). The function node is a node of `ast` — the
 /// file `file` names; its name and positions spell filed under that
 /// file. A non-crossing signature is the spanned
 /// `(span, message)` refusal; the row is the compile's diagnostic,
@@ -194,7 +195,7 @@ pub(crate) fn row_of(
     files: &PkgFiles,
     file: ModuleId,
     ast: &Ast,
-    module: &[&str],
+    module: &[String],
     fh: Handle<rut_ast::FnNode>,
 ) -> Result<HostRow, (ModuleFileSpan, String)> {
     let sf = fh.get(ast);
@@ -242,7 +243,7 @@ pub(crate) fn row_of(
     let mut ptys = vec![Shape::elem(TY_U32); type_params];
     ptys.extend(ptys_value);
     Ok(HostRow {
-        module: module.iter().map(|s| Box::from(*s)).collect(),
+        module: module.iter().map(|s| Box::from(s.as_str())).collect(),
         name: fname,
         params: ptys,
         ret: rty,
@@ -254,9 +255,9 @@ pub(crate) fn row_of(
 
 /// One package's host rows: every `Linkage::Host` `FnNode` among the
 /// package's files' root items, walked one file at a time — the row's
-/// `module` is the item's module node's segments (`ModuleTree::segments`;
-/// empty at the root), the same attribution the whole compile's
-/// diagnostics carry. Answers the rows beside their nodes and spanned
+/// `module` is the item's module name segments
+/// (`ModuleTree::name_segments`; empty at the root), the same attribution
+/// the whole compile's diagnostics carry. Answers the rows beside their nodes and spanned
 /// diagnostics (a non-crossing signature is the row's own refusal,
 /// never a guess-around). The compile lane's read.
 pub(crate) fn collect(
@@ -271,12 +272,22 @@ pub(crate) fn collect(
             let ItemRef::Fn(fh) = it else {
                 continue;
             };
-            // the crossing `host function` row IS an FnNode — the linkage
-            // (modifier chain) keys the arm, never a node split
-            if !matches!(fh.get(ast).linkage(), Linkage::Host) {
+            // the crossing host row IS an FnNode — plain `host function`
+            // rows plus `reflect_*` intrinsic declarations (the table's
+            // InlineLowered rows are not host rows)
+            let fd = fh.get(ast);
+            let is_host = matches!(fd.linkage(), Linkage::Host);
+            let is_reflect = matches!(fd.linkage(), Linkage::Intrinsic)
+                && files
+                    .text(InFile::new(m, fd.name.span))
+                    .starts_with("reflect_")
+                && crate::keyed::NativeTable::get()
+                    .lookup(None, fd.name.ident)
+                    .is_none();
+            if !is_host && !is_reflect {
                 continue;
             }
-            let segments = modules.segments(m);
+            let segments = modules.name_segments(m);
             match row_of(files, m, ast, &segments, *fh) {
                 Ok(row) => rows.push((row, m)),
                 Err((sp, msg)) => diags.push(files.diag(sp, msg)),
@@ -301,38 +312,48 @@ pub(crate) fn rows_of(files: &PkgFiles, modules: &ModuleTree) -> Vec<HostRow> {
         .collect()
 }
 
-/// The unit's own host rows, laid. The stages below read the ids and
-/// never a shape.
+/// The unit's own host rows, laid.
+#[derive(Default)]
 pub(crate) struct HostRows {
-    pub(crate) rows: Vec<HostRowEntry>,
+    entries: Vec<HostRowEntry>,
+    synth: Vec<HostRowRecord>,
 }
 
-/// One laid host row: the row, its RESOLVED `(params, ret)` type ids
-/// (the shapes answered through `shape_ty` once per row), its module,
-/// the host fn's own name, the thunk's fid. (`name` — the registration
-/// name's id — names the thunk's Inst key here in `lay`; the plan's
-/// final entry carries it once a reader asks for it — the workspace
-/// denies a field no one reads.)
+/// One laid host row: the declared row, its module, its leaf name and
+/// its keyed record.
 pub(crate) struct HostRowEntry {
     pub(crate) row: HostRow,
-    pub(crate) sig: (Vec<TypeId>, TypeId),
     pub(crate) module: ModuleId,
-    /// the host fn's own name, looked up once beside the lay
-    /// (`Interner::lookup`: the parser interned every source identifier)
     pub(crate) leaf: IdentId,
-    pub(crate) fid: u32,
+    pub(crate) record: HostRowRecord,
 }
 
-/// The unit's own host rows: the thunks lay FIRST (the unit's first
-/// fids). THE COMPILE LAW: the rows collect from the same AST the
-/// ordinary decls compile from (the one parse, one grammar). Each row
-/// lays its bodyless thunk (the `HostThunk` inst, `compile_host_thunk`
-/// filling it from the scope's `host_sig` records at the drain) and registers the
-/// wire signature under the interned registration name — the row's own
-/// `full_name`, the scope the bare half of the package key spells. A
-/// non-crossing signature refuses at the row's own span; the pub rows'
-/// export rows lay beside the ordinary export loop in the exports
-/// build.
+impl HostRows {
+    /// Every declared free row's record, then the synthesized family rows.
+    pub(crate) fn records(&self) -> impl Iterator<Item = &HostRowRecord> {
+        self.entries
+            .iter()
+            .map(|e| &e.record)
+            .chain(self.synth.iter())
+    }
+
+    /// The declared own rows (the exports' read).
+    pub(crate) fn entries(&self) -> &[HostRowEntry] {
+        &self.entries
+    }
+
+    /// Register a synthesized host-family row (idempotent by record key).
+    pub(crate) fn push_synthesized(&mut self, record: HostRowRecord) {
+        if !self.synth.iter().any(|r| r.key == record.key) {
+            self.synth.push(record);
+        }
+    }
+}
+
+/// Lay the unit's own host rows: every declared free host/intrinsic
+/// (`reflect_*`) row gets a HostRowRecord and a base-thunk body at
+/// `BodyKey::Node { node: decl, type_args: [] }`; its wire shapes are
+/// resolved once into local type ids.
 pub(crate) fn lay(
     pkg: &crate::session::Pkg,
     names: &mut rut_ir::Interner,
@@ -340,15 +361,10 @@ pub(crate) fn lay(
     build: &mut Build,
 ) -> TcResult<HostRows> {
     let (host_rows, host_diags) = collect(&pkg.files, &pkg.modules);
-    // a host refusal extends the ONE list and stops the unit
     if !host_diags.is_empty() {
         build.extend_diags(host_diags);
         return Err(());
     }
-    // THE ENGINE SCOPE IS THE ENGINE'S: a unit registers its host rows under its own name, and the
-    // reserved name is the engine's registration scope — an unmarked unit bearing it lays no row
-    // there. (The compose door refuses such a tree before any compile; this is the pure compiler's
-    // own half of the law — its marker is the host's assertion.)
     if !pkg.engine_builtin && !host_rows.is_empty() && crate::session::is_reserved(pkg.spec.pkg()) {
         build.err(
             pkg.files.module_file_span(ModuleId::ROOT),
@@ -357,71 +373,89 @@ pub(crate) fn lay(
         return Err(());
     }
     let host_scope = pkg.spec.pkg().to_string();
-    let mut rows: Vec<HostRowEntry> = Vec::new();
-    for (row, module) in host_rows {
-        let reg_name: Box<str> = row.full_name(&host_scope).into();
-        // the row resolves ONCE: the shapes answer their type
-        // ids here — idempotent interning, so the call lane's
-        // second resolve lands on the same rows — and the ids are
-        // what the scope's `host_sig` records and every stage below hold
-        let sig = (
-            row.params
+    let mut entries: Vec<HostRowEntry> = Vec::new();
+    for m in pkg.files.modules() {
+        let ast = pkg.files.ast(m);
+        for it in pkg.files.items(m) {
+            let ItemRef::Fn(fh) = it else {
+                continue;
+            };
+            let fd = fh.get(ast);
+            let is_host = matches!(fd.linkage(), Linkage::Host);
+            let is_reflect = matches!(fd.linkage(), Linkage::Intrinsic)
+                && pkg
+                    .files
+                    .text(InFile::new(m, fd.name.span))
+                    .starts_with("reflect_")
+                && crate::keyed::NativeTable::get()
+                    .lookup(None, fd.name.ident)
+                    .is_none();
+            if !is_host && !is_reflect {
+                continue;
+            }
+            let segments = pkg.modules.name_segments(m);
+            let Ok(row) = row_of(&pkg.files, m, ast, &segments, *fh) else {
+                continue;
+            };
+            let reg_name: Box<str> = if is_reflect {
+                format!("builtin::{}", row.name).into()
+            } else {
+                row.full_name(&host_scope).into()
+            };
+            let params_ids: Vec<TypeId> = row
+                .params
                 .iter()
                 .map(|s| types.shape_ty(s, names))
-                .collect(),
-            types.shape_ty(&row.ret, names),
-        );
-        // the sig record rides the emit sink beside the lambda tables:
-        // `compile_host_thunk` (a body-lane compile) reads it, and the
-        // scope is a shared borrow there
-        build.record_host_sig(reg_name.clone(), sig.clone());
-        let id = crate::pkg::state::intern(names, &reg_name); // the host fn's own name: a source identifier, interned by the
-                                                              // parse — a lookup, never a second intern
-        let leaf = crate::pkg::state::lookup_name(names, &row.name)
-            .expect("a host row's function name is a source identifier — the parse interned it");
-        let inst = Inst::plain(FnKey::HostThunk(rut_ir::Name::new(id, reg_name.clone())));
-        // the machine label: the thunk key's registration string (the
-        // host lay runs before a scope exists — the label needs no
-        // scope, the HostThunk key is its own spelling)
-        let name = format!("host@{}", reg_name);
-        // no body-index row: a host thunk keys by its registration
-        // string and is never referenced across a package (L4's clause)
-        let fid = build.reserve(inst.clone(), &name);
-        rows.push(HostRowEntry {
-            row,
-            sig,
-            module,
-            leaf,
-            fid,
-        });
-    }
-    Ok(HostRows { rows })
-}
-
-/// One const row as the fold reads it: the f64 bits of a float
-/// literal (or its negation) — `None` when the shape is not one. The
-/// LIB module-const lane's read side (`pkg/exports.rs`'s surface
-/// fold): a float literal — or its negation, `inf`/`-inf` included —
-/// is the one shape that rides; anything else computes something and
-/// stays off the wire.
-pub(crate) fn const_lit_bits(ast: &Ast, e: rut_ast::ExprRef) -> Option<u64> {
-    use rut_ast::{Lit, UnOp};
-    match e {
-        rut_ast::ExprRef::Lit(h) => match &h.get(ast).lit {
-            Lit::Float(bits, None)
-            | Lit::Float(bits, Some(rut_ast::lexer::token::FloatSuffix::F64)) => Some(*bits),
-            _ => None,
-        },
-        rut_ast::ExprRef::Unary(h) => {
-            let n = h.get(ast);
-            if n.op == UnOp::Neg {
-                // the negation is exact at the bit level (the sign
-                // flip), `-inf` and `-0.0` included
-                const_lit_bits(ast, n.expr).map(|b| (-f64::from_bits(b)).to_bits())
-            } else {
-                None
-            }
+                .collect();
+            let ret_id = types.shape_ty(&row.ret, names);
+            let params_keys: Vec<TypeKey> = params_ids.iter().map(|t| types.key_of(*t)).collect();
+            let ret_key = types.key_of(ret_id);
+            let leaf = crate::pkg::state::lookup_name(names, &row.name)
+                .expect("a host row's function name is a source identifier");
+            let node_key = NodeKey {
+                pkg: pkg.spec.clone(),
+                module: m,
+                node: NodeId {
+                    kind: rut_ast::NodeKindId::Fn,
+                    idx: fh.any().idx,
+                },
+            };
+            let key = BodyKey::Node {
+                node: node_key.clone(),
+                type_args: Vec::new(),
+            };
+            let record = HostRowRecord {
+                key: key.clone(),
+                decl: node_key,
+                params: params_keys,
+                ret: ret_key,
+                type_params: row.type_params,
+            };
+            build.record_host_sig(reg_name.clone(), (params_ids.clone(), ret_id));
+            let code = rut_ir::program::FuncCode {
+                name: reg_name.clone(),
+                params: params_ids,
+                ret: ret_id,
+                regs: vec![],
+                n_captures: 0,
+                argv: vec![],
+                labels: vec![],
+                code: vec![],
+                spans: vec![],
+                pos: vec![],
+                host: Some(reg_name),
+            };
+            build.define_body(key, code);
+            entries.push(HostRowEntry {
+                row,
+                module: m,
+                leaf,
+                record,
+            });
         }
-        _ => None,
     }
+    Ok(HostRows {
+        entries,
+        synth: Vec::new(),
+    })
 }

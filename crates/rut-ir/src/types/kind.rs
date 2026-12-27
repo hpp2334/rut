@@ -113,17 +113,8 @@ pub enum TyKind {
     Err,
 }
 
-/// A mirror of a generic declaration: the base (template/decl) row + its
-/// concrete type arguments.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Inst {
-    pub base: TypeId,
-    pub args: Vec<TypeId>,
-}
-
 #[derive(Clone, Debug, PartialEq)]
 pub struct RutType {
     pub name: Name,
-    pub inst: Option<Inst>,
     pub kind: TyKind,
 }

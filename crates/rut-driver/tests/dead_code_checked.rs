@@ -5,10 +5,10 @@
 //! is checked too (Law 4: the generic-body check compiles it against
 //! its `#<param>` placeholders once, in its owner, and what the check
 //! records is the package's). A PRIVATE generic body stays a
-//! call-site shape (no substitution roots it), and a trait-object-param
-//! body needs its origins, so a dead one of those still compiles
-//! unchecked, by design; a dead async body needs no call site and
-//! checks like a sync one.
+//! call-site shape (no substitution roots it), so a dead one compiles
+//! unchecked, by design; every private non-generic body — a dead
+//! async body and a trait-object-parameter body included — is a plain
+//! root and checks like any other.
 
 /// One source pkg over the auto core — the chain's graph. Closure and
 /// shape refusals come back as one span-0 diagnostic.
@@ -78,34 +78,40 @@ fn valid_dead_private_code_compiles_clean() {
 #[test]
 fn a_dead_async_fn_body_is_checked() {
     // law 1: a body is call-site-shaped only when its Inst key needs a
-    // call site — a generic substitution, or a trait-object parameter's
-    // `iface_origins`. `async` is neither: the dead async free fn roots
-    // like any non-generic private fn and its bogus call diagnoses,
-    // while the generic fn and the box-param fn around it stay
-    // call-site shapes (a box-param fn mints its Inst with one concrete
-    // origin per box param at its call — an origin-less eager root
-    // would be a second instantiation whose boxed lanes refuse), so a
-    // dead one of those carries no root and diagnoses nothing
+    // call site — a generic substitution. `async` and an interface-typed
+    // parameter need none: the dead async free fn and the dead boxed
+    // free fn both root like any non-generic private fn, and their bogus
+    // calls diagnose; only the dead generic stays a call-site shape and
+    // stays silent.
     let src = "interface Num { function m(self) -> i32; }\n         struct WI { inner: i32; public function m(self) -> i32 { return self.inner; } }\n         struct Wob { n: i32 ;\n public function get(self) -> i32 { return self.n; } }\n                  function dead_gen<T>(x: T) -> T { let w = Wob { n: 0 }; return w.add2(1); }\n         async function dead_async() -> nil { let w = Wob { n: 0 }; let _ = w.add2(1); }\n         function dead_boxed(r: Num) -> i32 { let w = Wob { n: 0 }; return w.add2(1); }\n         offer function main() -> i32 { return 0; }\n";
     let ds = compile(src).diags;
     assert_eq!(
         ds.len(),
-        1,
-        "exactly one diagnostic — the generic and boxed lines stay silent: {ds:?}"
+        2,
+        "exactly two diagnostics — the async and boxed bodies are checked, the generic line stays silent: {ds:?}"
     );
-    assert!(
-        ds[0].msg.contains("`Wob` has no method `add2`"),
-        "a dead async fn's body must be checked: {ds:?}"
-    );
-    // the one diagnostic sits at the async body's call
-    let needle = "let _ = w.add2(1);";
-    let lo = src.find(needle).expect("the async body's call") as u32;
-    let hi = lo + needle.len() as u32;
-    assert!(
-        ds[0].span.lo >= lo && ds[0].span.hi <= hi,
-        "the diagnostic must sit at the async body's call: {:?} vs {lo}..{hi}",
-        ds[0].span
-    );
+    for d in &ds {
+        assert!(
+            d.msg.contains("`Wob` has no method `add2`"),
+            "each dead body's bogus call must be checked: {ds:?}"
+        );
+    }
+    // the two diagnostics sit at the async and boxed bodies' calls,
+    // never at the generic body's call
+    let async_needle = "let _ = w.add2(1);";
+    let async_lo = src.find(async_needle).expect("the async body's call") as u32;
+    let async_hi = async_lo + async_needle.len() as u32;
+    let boxed_fn = src.find("function dead_boxed").expect("the boxed fn");
+    let boxed_lo = (boxed_fn + src[boxed_fn..].find("return w.add2(1);").unwrap()) as u32;
+    let boxed_hi = boxed_lo + "return w.add2(1);".len() as u32;
+    let at_async = ds
+        .iter()
+        .any(|d| d.span.lo >= async_lo && d.span.hi <= async_hi);
+    let at_boxed = ds
+        .iter()
+        .any(|d| d.span.lo >= boxed_lo && d.span.hi <= boxed_hi);
+    assert!(at_async, "one diagnostic sits at the async call: {ds:?}");
+    assert!(at_boxed, "one diagnostic sits at the boxed call: {ds:?}");
 }
 
 #[test]

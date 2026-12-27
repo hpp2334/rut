@@ -107,7 +107,7 @@ pub enum MissWhy {
     MidEdit {
         /// the child the declaration names (`util`)
         name: String,
-        /// the declaring file's display record (`src/index.rut`)
+        /// the declaring file's module path (`src/index.rut`)
         declaring: String,
         /// the expectation, in the refusal's own spelling (`no
         /// `util/index.rut` beside it`)
@@ -375,12 +375,13 @@ impl Pkg {
         &self.inner.files[0].text
     }
 
-    /// the staged tree's files after the root, keyed by record — the
-    /// one list's rows after the root, each carrying its own record
+    /// the staged tree's files after the root, keyed by module path —
+    /// the one list's rows after the root, each carrying its own module
+    /// path
     pub fn children(&self) -> BTreeMap<String, rut_compiler::ModuleSource> {
         let mut it = self.inner.files.iter();
         it.next(); // the root row
-        it.map(|m| (m.file.clone(), m.clone())).collect()
+        it.map(|m| (m.module_path.clone(), m.clone())).collect()
     }
 
     /// the pkg's own parsed manifest
@@ -399,9 +400,10 @@ impl Pkg {
 }
 
 /// A hand-built package's fingerprint: its rendered manifest plus its
-/// root body (`src/index.rut`) and every reached file (`src/<record>`).
-/// The files arrive root first, then the children in key order — the
-/// same sequence the staged list always carried.
+/// root body (`src/index.rut`) and every reached file
+/// (`src/<module_path>`). The files arrive root first, then the children
+/// in module-path order — the same sequence the staged list always
+/// carried.
 fn hand_fp(manifest: &Manifest, files: &[rut_compiler::ModuleSource]) -> u64 {
     // The canonical riding set (amendment A1): a path descriptor's
     // spelling is build metadata — the archive lane rewrites it to
@@ -424,11 +426,11 @@ fn hand_fp(manifest: &Manifest, files: &[rut_compiler::ModuleSource]) -> u64 {
     let rendered = render_manifest(&normalized);
     let mut rows: Vec<(String, Vec<u8>)> = Vec::new();
     for m in files {
-        // the row's record IS its `src/`-relative file — the root
-        // record `index.rut` hashes as `src/index.rut`, every child
-        // as `src/<record>` (the same records the archive and
-        // directory lanes carry)
-        rows.push((format!("src/{}", m.file), m.text.as_bytes().to_vec()));
+        // the row's module path IS its `src/`-relative file — the root
+        // module path `index.rut` hashes as `src/index.rut`, every
+        // child as `src/<module_path>` (the same module paths the
+        // archive and directory lanes carry)
+        rows.push((format!("src/{}", m.module_path), m.text.as_bytes().to_vec()));
     }
     pkg_fp(rendered.as_bytes(), &rows)
 }
@@ -456,7 +458,7 @@ impl PkgBuilder {
         }
     }
 
-    /// The staged tree's child files, keyed by record.
+    /// The staged tree's child files, keyed by module path.
     pub fn children(
         mut self,
         children: BTreeMap<String, rut_compiler::ModuleSource>,

@@ -233,9 +233,9 @@ fn page_state() -> Result<StateRc, String> {
 fn boot_page(rows: &str) -> Result<(), String> {
     // THE MIRROR (rut/rut.jsonc by hand — wasm has no filesystem):
     // every package the manifest names; the loader hands over the biz
-    // file set as a JSON record→source map (`""` = the root, one entry
-    // per file an import edge reaches). The driver's staging core
-    // parses the root and stages the reached files — a record no
+    // file set as a JSON module-path→source map (`""` = the root, one
+    // entry per file an import edge reaches). The driver's staging core
+    // parses the root and stages the reached files — a module path no
     // import names is the pack gate's own loud diag.
     let rows: std::collections::BTreeMap<String, String> =
         serde_json::from_str(rows).map_err(|e| format!("the app's file set did not parse: {e}"))?;
@@ -243,40 +243,41 @@ fn boot_page(rows: &str) -> Result<(), String> {
         .get("")
         .cloned()
         .ok_or_else(|| "the app's file set has no root (`\"\"`) entry".to_string())?;
-    let mut read = |from_record: &str, spec: &str| -> Result<rut_compiler::SpecLookup, String> {
-        let stem = match rut_compiler::ModuleEdges::resolve(from_record, spec) {
-            Ok(stem) => stem,
-            Err(why) => return Err(rut_compiler::refusal_msg(spec, "", why)),
-        };
-        let probe = |record: &str| -> Option<String> { rows.get(record).cloned() };
-        if stem.is_empty() {
-            // the root row — the barrel the walk opened with
-            return match probe("index.rut").or_else(|| rows.get("").cloned()) {
-                Some(text) => Ok(rut_compiler::SpecLookup::Found {
-                    text,
-                    canon: "index.rut".to_string(),
-                    file: "index.rut".to_string(),
-                }),
-                None => Ok(rut_compiler::SpecLookup::Missing),
+    let mut read =
+        |from_module_path: &str, spec: &str| -> Result<rut_compiler::SpecLookup, String> {
+            let stem = match rut_compiler::ModuleEdges::resolve(from_module_path, spec) {
+                Ok(stem) => stem,
+                Err(why) => return Err(rut_compiler::refusal_msg(spec, "", why)),
             };
-        }
-        let file_rec = format!("{stem}.rut");
-        let barrel_rec = format!("{stem}/index.rut");
-        match (probe(&file_rec), probe(&barrel_rec)) {
-            (Some(_), Some(_)) => Ok(rut_compiler::SpecLookup::Ambiguous),
-            (Some(text), None) => Ok(rut_compiler::SpecLookup::Found {
-                text,
-                canon: file_rec.clone(),
-                file: file_rec,
-            }),
-            (None, Some(text)) => Ok(rut_compiler::SpecLookup::Found {
-                text,
-                canon: barrel_rec.clone(),
-                file: barrel_rec,
-            }),
-            (None, None) => Ok(rut_compiler::SpecLookup::Missing),
-        }
-    };
+            let probe = |module_path: &str| -> Option<String> { rows.get(module_path).cloned() };
+            if stem.is_empty() {
+                // the root row — the barrel the walk opened with
+                return match probe("index.rut").or_else(|| rows.get("").cloned()) {
+                    Some(text) => Ok(rut_compiler::SpecLookup::Found {
+                        text,
+                        canon: "index.rut".to_string(),
+                        file: "index.rut".to_string(),
+                    }),
+                    None => Ok(rut_compiler::SpecLookup::Missing),
+                };
+            }
+            let file_rec = format!("{stem}.rut");
+            let barrel_rec = format!("{stem}/index.rut");
+            match (probe(&file_rec), probe(&barrel_rec)) {
+                (Some(_), Some(_)) => Ok(rut_compiler::SpecLookup::Ambiguous),
+                (Some(text), None) => Ok(rut_compiler::SpecLookup::Found {
+                    text,
+                    canon: file_rec.clone(),
+                    file: file_rec,
+                }),
+                (None, Some(text)) => Ok(rut_compiler::SpecLookup::Found {
+                    text,
+                    canon: barrel_rec.clone(),
+                    file: barrel_rec,
+                }),
+                (None, None) => Ok(rut_compiler::SpecLookup::Missing),
+            }
+        };
     let staged = rut_compiler::ModuleEdges::stage_children(
         &root,
         "index.rut",

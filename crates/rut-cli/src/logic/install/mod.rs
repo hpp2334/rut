@@ -87,52 +87,8 @@ pub fn execute(req: &Request<'_>, events: &mut dyn Sink) -> Result<(), InstallEr
     } else {
         install_plain(p, events)?;
     }
-    cleanup_legacy_unpack(p, events);
     mirror::write_builtin_mirror()?;
     Ok(())
-}
-
-/// The legacy unpack area's cleanup, after a successful install pass:
-/// the loader now mounts url deps from the store's own `unpack/` trees,
-/// so a `<project>/.rut/unpacked/` left by an older toolchain is pure
-/// duplication — remove it; a `.rut` holding NOTHING else goes too
-/// (the project is `rut.jsonc` + `rut.lock` + `src/`). Any OTHER
-/// content under `.rut` is not ours: everything stays, one line names
-/// what was left. `run`/`pack` never delete anything — this is the one
-/// lane that cleans, and only what that exact shape names.
-fn cleanup_legacy_unpack(p: &Path, events: &mut dyn Sink) {
-    let rut_dir = p.join(".rut");
-    let legacy = rut_dir.join("unpacked");
-    if !legacy.is_dir() {
-        return;
-    }
-    if let Err(e) = std::fs::remove_dir_all(&legacy) {
-        events.event(Event::Warning {
-            text: format!(
-                "install: cannot remove the legacy unpack area {}: {e}",
-                legacy.display()
-            ),
-        });
-        return;
-    }
-    let left: Vec<String> = match std::fs::read_dir(&rut_dir) {
-        Ok(entries) => entries
-            .flatten()
-            .map(|e| e.file_name().to_string_lossy().into_owned())
-            .collect(),
-        Err(_) => return, // `.rut` vanished under us — done either way
-    };
-    if left.is_empty() {
-        let _ = std::fs::remove_dir(&rut_dir);
-        events.event(Event::CleanupRemoved {
-            path: p.join(".rut").join("unpacked").display().to_string(),
-        });
-    } else {
-        events.event(Event::CleanupLeft {
-            dir: rut_dir.display().to_string(),
-            entries: left.join(", "),
-        });
-    }
 }
 
 /// The CLI-local pins-override host act: the real filesystem with the
@@ -262,13 +218,19 @@ fn install_plain(p: &Path, events: &mut dyn Sink) -> Result<(), InstallError> {
             sha256: got.pins[&row.url].clone(),
         })
         .collect();
-    // the row diff vs the existing lock (a missing or malformed lock
-    // is no old rows — plain install is the repair tool)
-    let old: Vec<LockRow> = std::fs::read_to_string(&lock_path)
-        .ok()
-        .and_then(|t| rut_driver::parse_lock(&t).ok())
-        .map(|l| l.deps().to_vec())
-        .unwrap_or_default();
+    // the row diff vs the existing lock: a missing lock has no old
+    // rows; a present lock already parsed at entry (an old
+    // format_version is refused, never rewritten)
+    let old: Vec<LockRow> = match std::fs::read_to_string(&lock_path) {
+        Ok(t) => rut_driver::parse_lock(&t)
+            .map_err(|e| InstallError::LockParse {
+                path: lock_path.display().to_string(),
+                why: e.to_string(),
+            })?
+            .deps()
+            .to_vec(),
+        Err(_) => Vec::new(),
+    };
     let old_rows: BTreeMap<&str, &LockRow> = old.iter().map(|r| (r.url.as_str(), r)).collect();
     let new_urls: BTreeSet<&str> = rows.iter().map(|r| r.url.as_str()).collect();
     let added = rows

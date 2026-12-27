@@ -1,23 +1,11 @@
 //! The type environment: ONE frame per body — the return type, the
 //! `Self` type, the substitution in scope, the owner struct and the
 //! two bound tables the decl's bounds arm. The frame is swapped whole
-//! through doors (`see_as`/`unsee`, `splice_frame`/`restore`); a site
+//! through doors (`see_as`/`unsee`); a site
 //! that only resolves a type node under another env hands that env to
 //! the resolver door and swaps nothing.
 
 use super::*;
-
-/// A lambda's resolved signature: `(generic params, ret, named params)`.
-pub(crate) type LambdaSig = (Vec<TypeId>, TypeId, Vec<(rut_ir::Name, TypeId)>);
-
-/// An `async { }` block's plan: the answer type `T` (the future's
-/// `Future<T>`) and the infer-pass flag (pass 1 records the returns'
-/// found types; pass 2 checks against the unified answer).
-#[derive(Clone, Copy, Debug)]
-pub(crate) struct AsyncBlockSig {
-    pub(crate) ret: TypeId,
-    pub(crate) infer: bool,
-}
 
 /// The env a site swapped with [`TyEnv::see_as`], handed back to
 /// [`TyEnv::unsee`]: the substitution and the `Self` type it replaced.
@@ -74,11 +62,13 @@ impl TyEnv {
     /// walk of the decl's bounds arms BOTH tables (BC7) — per bound,
     /// the same two calls the entry's two walks made, in the same
     /// order (the decl's own bounds, then — for a method — the
-    /// struct's `requires`).
+    /// struct's `requires`); bound members resolve under the frame's
+    /// substitution (a bound may name another generic parameter).
     pub(crate) fn new(
         scope: &PkgScope,
         names: &mut Interner,
-        emit: &mut Emitter<'_>,
+        inputs: &CompileInputs,
+        hosts: &mut HostRows,
         types: &mut Types,
         build: &mut Build,
         frame: TyEnvIn,
@@ -95,20 +85,33 @@ impl TyEnv {
             iface_bounds: HashMap::new(),
             union_syms: HashMap::new(),
         };
+        let TyEnv {
+            subst,
+            union_bounds,
+            iface_bounds,
+            ..
+        } = &mut env;
         for (g, b) in &frame.bounds {
             // union-SPELLED bounds register: a trait bound stays
             // admission-only, and its method calls keep resolving per
             // instantiation (the single-trait `K requires Trait` law)
-            if types.bound_is_union(scope, b.file, b.value) {
-                env.union_bounds.insert(g.id, *b);
+            if types.bound_is_union(scope, build, b.file, b.value) {
+                union_bounds.insert(g.id, *b);
             }
             // a NON-union bound naming an interface arms param ident →
             // interface id, so a member call on a carried instantiation
             // binds through the bound's descriptor
-            let members = types.resolve_bound_members(scope, build, names, emit, *b, &[]);
+            let members = types.resolve_bound_members(
+                scope,
+                build,
+                names,
+                &mut AskCtx::new(inputs, scope, hosts),
+                *b,
+                subst.as_slice(),
+            );
             for m in &members {
                 if let crate::pkg::resolve::BoundMember::Trait(tid) = m {
-                    env.iface_bounds.entry(g.id).or_default().push(*tid);
+                    iface_bounds.entry(g.id).or_default().push(*tid);
                 }
             }
         }
@@ -215,35 +218,6 @@ impl TyEnv {
         }
     }
 
-    /// Register the union-spelled bounds of a decl being spliced inline
-    /// (its own bounds plus its struct's `requires`). The standalone
-    /// instantiation compiles the same body, so the capability gate
-    /// applies inside inlines too — a small body is not exempt from the
-    /// union law.
-    pub(crate) fn arm_union_bounds(
-        &mut self,
-        scope: &PkgScope,
-        types: &Types,
-        bounds: &[(rut_ir::Name, InFile<TyRef>)],
-        struct_name: Option<IdentId>,
-    ) {
-        for (g, b) in bounds {
-            if types.bound_is_union(scope, b.file, b.value) {
-                self.union_bounds.insert(g.id, *b);
-            }
-        }
-        if let Some(cn) = struct_name {
-            if let Some(d) = scope.find_data(cn) {
-                let rs = d.requires.clone();
-                for (g, b) in rs {
-                    if types.bound_is_union(scope, b.file, b.value) {
-                        self.union_bounds.insert(g.id, b);
-                    }
-                }
-            }
-        }
-    }
-
     /// Bind (or clear) a local's union provenance: the bounded generic
     /// a copy took from its initializer (`Some`), or none (`None`).
     pub(crate) fn set_union_sym(&mut self, local: IdentId, param: Option<IdentId>) {
@@ -283,46 +257,9 @@ impl TyEnv {
         self.subst = saved.0;
         self.self_ty = saved.1;
     }
-
-    /// Hand the frame to a spliced callee body: the caller's frame
-    /// comes back as the [`TyEnv`] [`TyEnv::restore`] puts back, the
-    /// callee's substitution, return type, no `Self`, no owner struct
-    /// and its own union-spelled bounds arm in. Today's splice saves
-    /// six of the seven pieces and leaves the interface table armed —
-    /// preserved byte for byte (the armed interface table is today's law).
-    pub(crate) fn splice_frame(
-        &mut self,
-        scope: &PkgScope,
-        types: &mut Types,
-        subst: Vec<(rut_ir::Name, TypeId)>,
-        ret_ty: TypeId,
-        bounds: &[(rut_ir::Name, InFile<TyRef>)],
-    ) -> TyEnv {
-        let caller = TyEnv {
-            ret_ty: self.ret_ty,
-            self_ty: self.self_ty,
-            subst: std::mem::replace(&mut self.subst, subst),
-            current_struct: self.current_struct,
-            is_async: self.is_async,
-            block_infer: self.block_infer,
-            block_founds: std::mem::take(&mut self.block_founds),
-            union_bounds: std::mem::take(&mut self.union_bounds),
-            iface_bounds: self.iface_bounds.clone(),
-            union_syms: std::mem::take(&mut self.union_syms),
-        };
-        self.self_ty = None;
-        self.current_struct = None;
-        self.ret_ty = ret_ty;
-        self.arm_union_bounds(scope, types, bounds, None);
-        caller
-    }
-
-    pub(crate) fn restore(&mut self, caller: TyEnv) {
-        *self = caller;
-    }
 }
 
-impl<'a, 'b, 'r> FnCompiler<'a, 'b, 'r> {
+impl<'a, 'b> FnCompiler<'a, 'b> {
     /// The explicit-deref law's ONE demand — every position that used
     /// to peel a nullable implicitly now diagnoses here (ONE message
     /// family, ONE home beside `deref_one`): `` `?Foo` derefs only
@@ -338,7 +275,7 @@ impl<'a, 'b, 'r> FnCompiler<'a, 'b, 'r> {
                 sp,
                 format!(
                     "`{}` derefs only through `!` — spell the assert (`v!`)",
-                    self.types.name(ty)
+                    self.ty_name(ty)
                 ),
             );
             return Err(());
@@ -348,48 +285,23 @@ impl<'a, 'b, 'r> FnCompiler<'a, 'b, 'r> {
 
     /// The assert's ONE-layer peel — the explicit-deref law's `e!`:
     /// operand `?T` answers `T` (ONE `?` layer per `!`; `??T` answers
-    /// `?T`), the payload read at its own repr via field 0 — the same
-    /// op the engine already traps `NilDeref` on, so a nil operand
-    /// traps at the `!`'s own site. A non-Opt operand diagnoses (the
-    /// type has no `?` to peel) and the poison row stays silent (the
-    /// quiet-audit law). This is the assert's OWN emission site — the
-    /// ONE `?T → T` lowering in the compiler (the law: every implicit
-    /// peel beside it died; `demand_assert` is their demand door).
-    pub(crate) fn deref_one(
-        &mut self,
-        ty: TypeId,
-        reg: u16,
-        sp: ModuleFileSpan,
-    ) -> TcResult<(TypeId, u16)> {
+    /// `?T`). A non-Opt operand diagnoses (the type has no `?` to peel)
+    /// and the poison row stays silent (the quiet-audit law).
+    pub(crate) fn deref_ty(&mut self, ty: TypeId, sp: ModuleFileSpan) -> TcResult<TypeId> {
         match self.types.table().kind(ty).clone() {
-            TyKind::Opt { elem } => {
-                let d = self.new_reg(elem);
-                let repr = self.types.table().repr_of(elem);
-                self.emit(
-                    Op::GetF {
-                        dst: d,
-                        obj: reg,
-                        field: 0,
-                        repr,
-                    },
-                    sp,
-                );
-                Ok((elem, d))
-            }
+            TyKind::Opt { elem } => Ok(elem),
             _ => {
                 // the check's placeholder world: peeling a `#<param>`
                 // value defers to the instantiating compile
                 if self.placeholder_head(ty) {
-                    let d = self.new_reg(ty);
-                    self.emit(Op::ConstRaw { dst: d, bits: 0 }, sp);
-                    return Ok((ty, d));
+                    return Ok(ty);
                 }
                 if !self.types.is_err(ty) {
                     self.build.err(
                         sp,
                         format!(
                             "`!` asserts non-nil — `{}` has no `?` to peel",
-                            self.types.name(ty)
+                            self.ty_name(ty)
                         ),
                     );
                 }
@@ -411,7 +323,7 @@ impl<'a, 'b, 'r> FnCompiler<'a, 'b, 'r> {
             self.build,
             self.pkg_scope,
             self.names,
-            self.emit,
+            &mut AskCtx::new(self.inputs, self.pkg_scope, self.hosts),
             module,
             node,
             &subst,

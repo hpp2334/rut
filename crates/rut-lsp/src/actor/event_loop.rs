@@ -175,7 +175,7 @@ pub enum Cmd {
         /// the package name the host knows (the owning manifest's);
         /// `None` for a file no manifest owns (the uri-shape fallback)
         pkg: Option<String>,
-        /// the RECORD the scan pushes — the file's path relative to
+        /// the module path the scan pushes — the file's path relative to
         /// the owning project's `src/` shell (`index.rut`, `a/b.rut`);
         /// `None` for a file the host cannot place
         file: Option<String>,

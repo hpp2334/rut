@@ -7,7 +7,7 @@
 //! - any source file spells `allow(dead_code)` (nothing is dead, and
 //!   no lint silence hides it — the stage-capsule law);
 //! - a named capsule (`GraphWalk`, `Emitter`, `Build`, `ImportIndex`,
-//!   `Code`, `Scope`, `Captures`, `TyEnv`, `Splice`, `Flow`) gives a
+//!   `Code`, `Scope`, `TyEnv`, `Flow`) gives a
 //!   field a visibility qualifier —
 //!   a capsule's state is private to its own file; a question gets a
 //!   door, never a field.
@@ -17,21 +17,21 @@ use std::path::{Path, PathBuf};
 /// the capsules whose fields must stay private: (file under `src/`,
 /// the type's name)
 const CAPSULES: [(&str, &str); 15] = [
-    ("graph/walk.rs", "GraphWalk"),
     ("graph/program.rs", "ProgramGraph"),
-    ("graph/emit.rs", "Emitter"),
     ("graph/imports.rs", "ImportIndex"),
+    ("link/mod.rs", "Linker"),
     ("pkg/build.rs", "Build"),
-    ("pkg/sink.rs", "ProgramBuild"),
     ("pkg/scope.rs", "PkgScope"),
     ("pkg/state/mod.rs", "Types"),
     ("pkg/state/composing.rs", "TypeComposing"),
-    ("pkg/body/code.rs", "Code"),
+    ("pkg/state/keys.rs", "Keys"),
+    ("pkg/lower/code.rs", "Code"),
     ("pkg/body/fn_scope.rs", "FnScope"),
-    ("pkg/body/capture.rs", "Captures"),
     ("pkg/body/tyenv.rs", "TyEnv"),
-    ("pkg/body/call/inline.rs", "Splice"),
     ("pkg/body/flow.rs", "Flow"),
+    ("pkg/body/recorder.rs", "Recorder"),
+    ("pkg/lower/mod.rs", "Lowerer"),
+    ("pkg/lower/frame.rs", "Frames"),
 ];
 
 /// Every `.rs` file under `crates/rut-compiler/src`.
@@ -177,11 +177,11 @@ fn nothing_under_src_carries_a_dead_code_allow() {
         let text = std::fs::read_to_string(&file).expect("read src file");
         let code = code_only(&text);
         for (word, start, end) in words(&code) {
-            if word != "allow" {
+            if word != "allow" && word != "expect" {
                 continue;
             }
-            // the identifier sequence `allow` `(` `dead_code`, however
-            // its arguments are spaced
+            // `allow(...)` / `expect(...)` carrying `dead_code` anywhere
+            // in the lint list, however its arguments are spaced
             let mut i = end;
             while i < code.len() && bytes_are_space(&code, i) {
                 i += 1;
@@ -189,25 +189,40 @@ fn nothing_under_src_carries_a_dead_code_allow() {
             if i >= code.len() || !code[i..].starts_with('(') {
                 continue;
             }
-            i += 1;
-            while i < code.len() && bytes_are_space(&code, i) {
+            let open = i;
+            let mut depth = 0usize;
+            while i < code.len() {
+                match code.as_bytes()[i] {
+                    b'(' => depth += 1,
+                    b')' => {
+                        depth -= 1;
+                        if depth == 0 {
+                            break;
+                        }
+                    }
+                    _ => {}
+                }
                 i += 1;
             }
-            if code[i..].starts_with("dead_code") {
-                let after = i + "dead_code".len();
-                if after >= code.len() || !is_ident_byte(code.as_bytes()[after]) {
-                    hits.push(format!(
-                        "{}:{}: `allow(dead_code)`",
-                        file.display(),
-                        line_of(&code, start)
-                    ));
+            let args = &code[open + 1..i.min(code.len())];
+            for (a, _, a_end) in words(args) {
+                if a == "dead_code" {
+                    let after = a_end;
+                    if after >= args.len() || !is_ident_byte(args.as_bytes()[after]) {
+                        hits.push(format!(
+                            "{}:{}: `{}(dead_code)`",
+                            file.display(),
+                            line_of(&code, start),
+                            word
+                        ));
+                    }
                 }
             }
         }
     }
     assert!(
         hits.is_empty(),
-        "nothing under src is write-only or constant — no `allow(dead_code)` may hide it:\n{}",
+        "nothing under src is write-only or constant — no `allow(dead_code)`/'expect(dead_code)' may hide it:\n{}",
         hits.join("\n")
     );
 }
@@ -298,18 +313,17 @@ fn the_named_capsules_expose_no_field() {
 }
 
 /// The body compiler's whole field list, in order (the body-home law, BH3).
-const FN_COMPILER_FIELDS: [&str; 11] = [
+const FN_COMPILER_FIELDS: [&str; 10] = [
     "fn_scope",
     "pkg_scope",
     "types",
     "build",
     "names",
-    "emit",
-    "code",
-    "captures",
+    "inputs",
+    "hosts",
     "env",
-    "splice",
     "flow",
+    "recorder",
 ];
 
 #[test]

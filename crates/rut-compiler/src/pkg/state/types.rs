@@ -4,8 +4,9 @@
 //! questions answer through the table's own doors.
 
 use super::*;
-use crate::pkg::scope::{AliasTarget, PkgScope};
-use crate::pkg::state::TyEmitter;
+use crate::keyed::{DeclSpec, GenericParamKey, NodeId, NodeKey, TypeKey};
+use crate::pkg::scope::PkgScope;
+use crate::pkg::state::TypeAsker;
 use crate::pkg::state::TypeComposing;
 
 /// A signature-resolution memo key: the annotation node FILED under its
@@ -16,19 +17,13 @@ use crate::pkg::state::TypeComposing;
 /// partial substitution and a read under the completed one are ONE
 /// question. See [`Types::resolve`].
 pub(crate) type SigKey = (
-    InPkg<AnyHandle>,
+    PkgFiled<AnyHandle>,
     Vec<(rut_ir::Name, TypeId)>,
     Option<TypeId>,
     ModuleId,
 );
 
 impl Types {
-    /// A type's display name — the row's own label (the span×src join
-    /// is the unit's; synthesized rows carry their rendered text).
-    pub(crate) fn name(&self, id: TypeId) -> &str {
-        &self.types.type_at(id).name.text
-    }
-
     /// Build the placeholder environment keyed by the `Param` row's
     /// `TypeId`: parameter ident → its placeholder row → the concrete
     /// argument. Missing placeholder rows mint through
@@ -36,7 +31,7 @@ impl Types {
     /// declaration that names the parameters).
     pub(crate) fn placeholder_env(
         &mut self,
-        decl: InPkg<AnyHandle>,
+        decl: PkgFiled<AnyHandle>,
         params: &[rut_ir::Name],
         args: &[TypeId],
     ) -> std::collections::HashMap<TypeId, TypeId> {
@@ -62,22 +57,31 @@ impl Types {
     /// (`decl` — the generic decl's own AST slot) and laid once for it,
     /// so two generics' `A` are two types; a placeholder's identity is
     /// the declaration that declares it, never its spelling.
-    pub(crate) fn param_placeholder(&mut self, decl: InPkg<AnyHandle>, p: rut_ir::Name) -> TypeId {
+    pub(crate) fn param_placeholder(
+        &mut self,
+        decl: PkgFiled<AnyHandle>,
+        p: rut_ir::Name,
+    ) -> TypeId {
         // laid once per (declaration, parameter): every later ask of the
         // same declaration reads the same row — the export row's
         // spelling and the body check's substitution are one row
-        let key = (decl, p.id);
+        let owner = NodeKey {
+            pkg: decl.pkg.clone(),
+            module: decl.at.file,
+            node: NodeId {
+                kind: decl.at.value.kind,
+                idx: decl.at.value.idx,
+            },
+        };
+        let key = GenericParamKey { owner, param: p.id };
         if let Some(&row) = self.param_rows.get(&key) {
             return row;
         }
         let spelling: Box<str> = format!("#{}", p.text).into();
         let name = rut_ir::Name::new(p.id, spelling);
         let kind_name = p;
-        let row = self.push_row(RutType {
-            name,
-            inst: None,
-            kind: TyKind::Param { name: kind_name },
-        });
+        let type_key = TypeKey::GenericParam(key.clone());
+        let row = self.push_row(TyKind::Param { name: kind_name }, type_key, name);
         self.param_rows.insert(key, row);
         row
     }
@@ -144,11 +148,6 @@ impl Types {
         let Some(row) = table.try_type_at(t) else {
             return;
         };
-        if let Some(inst) = &row.inst {
-            for &a in &inst.args {
-                Self::collect_param_rows(table, a, depth + 1, out, seen);
-            }
-        }
         match &row.kind {
             TyKind::Param { .. } => out.push(t),
             TyKind::Array { elem } | TyKind::Opt { elem } | TyKind::Future { elem } => {
@@ -244,9 +243,9 @@ impl Types {
     }
 
     /// The interface's base display spelling (diagnostics).
-    pub(crate) fn iface_display(&self, scope: &PkgScope, iface_id: u32) -> String {
+    pub(crate) fn iface_display(&self, build: &Build, iface_id: u32) -> String {
         let base = self.iface_base(iface_id);
-        self.iface_base_label(scope, base).unwrap_or_else(|| {
+        self.iface_base_label(build, base).unwrap_or_else(|| {
             self.ifaces
                 .get(iface_id as usize)
                 .map(|f| f.name.text.to_string())
@@ -256,9 +255,11 @@ impl Types {
 
     /// The base spelling of a trait row, from its declared or carried
     /// label (never a reverse interner read).
-    pub(crate) fn iface_base_label(&self, scope: &PkgScope, base: IdentId) -> Option<String> {
-        if let Some((_, info)) = scope.iface_decls_of().iter().find(|(n, _)| *n == base) {
-            return Some(info.name.text.to_string());
+    pub(crate) fn iface_base_label(&self, build: &Build, base: IdentId) -> Option<String> {
+        if let Some(entry) = build.decls().iter().find(|d| {
+            d.name.id == base && matches!(d.kind, crate::keyed::DeclSpec::Interface { .. })
+        }) {
+            return Some(entry.name.text.to_string());
         }
         self.ifaces
             .iter()
@@ -297,15 +298,6 @@ impl Types {
         let Some(row) = self.types.try_type_at(t) else {
             return false;
         };
-        if let Some(inst) = &row.inst {
-            if inst
-                .args
-                .iter()
-                .any(|&a| self.mentions_depth(a, params, depth - 1))
-            {
-                return true;
-            }
-        }
         match &row.kind {
             TyKind::Param { name } => params.iter().any(|p| p.id == name.id),
             TyKind::Array { elem } | TyKind::Opt { elem } | TyKind::Future { elem } => {
@@ -343,15 +335,6 @@ impl Types {
         let Some(row) = self.types.try_type_at(t) else {
             return false;
         };
-        if let Some(inst) = &row.inst {
-            if inst
-                .args
-                .iter()
-                .any(|&a| self.mentions_placeholder_depth(a, depth - 1))
-            {
-                return true;
-            }
-        }
         match &row.kind {
             TyKind::Param { .. } => true,
             TyKind::Array { elem } | TyKind::Opt { elem } | TyKind::Future { elem } => {
@@ -379,14 +362,120 @@ impl Types {
     /// The id of an imported module's exported trait, if the module used the
     /// name (the import-both gate). A generic trait has no uninstantiated
     /// id (`u32::MAX` sentinel).
-    pub(crate) fn find_iface(&self, scope: &PkgScope, name: IdentId) -> Option<u32> {
+    pub(crate) fn find_iface(&self, scope: &PkgScope, build: &Build, name: IdentId) -> Option<u32> {
         // a generic trait has no uninstantiated id (`u32::MAX` sentinel)
-        if let Some(t) = scope.find_iface(name) {
-            return (t.id != u32::MAX).then_some(t.id);
+        if let Some(t) = build.find_iface(scope, name) {
+            let id = self.decl_iface_id(t);
+            return (id != u32::MAX).then_some(id);
         }
         // an imported module's exported trait — the name is
         // bound only when the module imported it (the gate)
         scope.find_foreign_trait(name).map(|t| t.id)
+    }
+
+    pub(crate) fn decl_ty(&self, entry: &crate::keyed::DeclEntry) -> TypeId {
+        self.lookup_key(&crate::keyed::TypeKey::Decl {
+            decl: entry.key.clone(),
+            type_args: Vec::new(),
+        })
+        .unwrap_or(TY_ERR)
+    }
+
+    /// Substitute a key's placeholder leaves through a placeholder-row
+    /// environment (`placeholder TypeId -> concrete TypeId`).
+    pub(crate) fn subst_key_env(
+        &self,
+        key: &TypeKey,
+        env: &std::collections::HashMap<TypeId, TypeId>,
+    ) -> TypeKey {
+        match key {
+            TypeKey::GenericParam(_) => {
+                if let Some(pid) = self.lookup_key(key) {
+                    if let Some(arg) = env.get(&pid) {
+                        return self.key_of(*arg);
+                    }
+                }
+                key.clone()
+            }
+            TypeKey::Decl { decl, type_args } => TypeKey::Decl {
+                decl: decl.clone(),
+                type_args: type_args
+                    .iter()
+                    .map(|k| self.subst_key_env(k, env))
+                    .collect(),
+            },
+            TypeKey::Array(e) => TypeKey::Array(Box::new(self.subst_key_env(e, env))),
+            TypeKey::Opt(e) => TypeKey::Opt(Box::new(self.subst_key_env(e, env))),
+            TypeKey::Map(k, v) => TypeKey::Map(
+                Box::new(self.subst_key_env(k, env)),
+                Box::new(self.subst_key_env(v, env)),
+            ),
+            TypeKey::Tuple(ts) => {
+                TypeKey::Tuple(ts.iter().map(|k| self.subst_key_env(k, env)).collect())
+            }
+            TypeKey::Fn { params, ret } => TypeKey::Fn {
+                params: params.iter().map(|k| self.subst_key_env(k, env)).collect(),
+                ret: Box::new(self.subst_key_env(ret, env)),
+            },
+            TypeKey::Future(e) => TypeKey::Future(Box::new(self.subst_key_env(e, env))),
+            TypeKey::IfaceObj(ik) => TypeKey::IfaceObj(self.subst_iface_key_env(ik, env)),
+            TypeKey::Fixed(_)
+            | TypeKey::CaptureCell { .. }
+            | TypeKey::Derived { .. }
+            | TypeKey::Member { .. } => key.clone(),
+        }
+    }
+
+    pub(crate) fn subst_iface_key_env(
+        &self,
+        key: &IfaceKey,
+        env: &std::collections::HashMap<TypeId, TypeId>,
+    ) -> IfaceKey {
+        let IfaceKey::Decl { decl, type_args } = key;
+        IfaceKey::Decl {
+            decl: decl.clone(),
+            type_args: type_args
+                .iter()
+                .map(|k| self.subst_key_env(k, env))
+                .collect(),
+        }
+    }
+
+    /// Resolve an interface key to its local descriptor id, minting a
+    /// generic instantiation when needed.
+    pub(crate) fn resolve_iface_key_id(
+        &mut self,
+        build: &mut Build,
+        scope: &PkgScope,
+        names: &mut Interner,
+        ask: &mut dyn TypeAsker,
+        key: &IfaceKey,
+    ) -> Option<u32> {
+        if let Some(id) = self.lookup_iface_key(key) {
+            return Some(id);
+        }
+        let IfaceKey::Decl { decl, type_args } = key;
+        let base_ident =
+            self.ifaces()
+                .iter()
+                .enumerate()
+                .find_map(|(i, f)| match self.iface_key(i as u32) {
+                    Some(IfaceKey::Decl { decl: d, .. }) if d == decl => Some(f.base),
+                    _ => None,
+                })?;
+        let mut arg_ids = Vec::with_capacity(type_args.len());
+        for k in type_args {
+            arg_ids.push(self.lookup_key(k)?);
+        }
+        Some(self.mk_iface_inst(build, scope, names, ask, base_ident, arg_ids))
+    }
+
+    pub(crate) fn decl_iface_id(&self, entry: &crate::keyed::DeclEntry) -> u32 {
+        self.lookup_iface_key(&crate::keyed::IfaceKey::Decl {
+            decl: entry.key.clone(),
+            type_args: Vec::new(),
+        })
+        .unwrap_or(u32::MAX)
     }
 
     /// The interface descriptor at `id` — the table's row.
@@ -430,7 +519,7 @@ impl Types {
         build: &mut Build,
         scope: &PkgScope,
         names: &mut Interner,
-        ask: &mut dyn TyEmitter,
+        ask: &mut dyn TypeAsker,
         m: ModuleId,
         node: TyRef,
         env: &[(rut_ir::Name, TypeId)],
@@ -517,7 +606,7 @@ impl Types {
         build: &mut Build,
         scope: &PkgScope,
         names: &mut Interner,
-        ask: &mut dyn TyEmitter,
+        ask: &mut dyn TypeAsker,
         m: ModuleId,
         node: TyRef,
         env: &[(rut_ir::Name, TypeId)],
@@ -591,7 +680,7 @@ impl Types {
         build: &mut Build,
         scope: &PkgScope,
         names: &mut Interner,
-        ask: &mut dyn TyEmitter,
+        ask: &mut dyn TypeAsker,
         m: ModuleId,
         node: TyRef,
         env: &[(rut_ir::Name, TypeId)],
@@ -683,7 +772,7 @@ impl Types {
                 let name = seg.name.ident;
                 // generic param?
                 if seg.generics.is_empty() {
-                    if let Some((_, t)) = env.iter().find(|(p, _)| p.id == name) {
+                    if let Some((_, t)) = env.iter().rev().find(|(p, _)| p.id == name) {
                         return *t;
                     }
                 }
@@ -744,7 +833,7 @@ impl Types {
                 // a boot row (a declared/imported type of the same name
                 // shadows it, RFC 0005)
                 if name == sym::OPAQUE
-                    && scope.find_data(name).is_none()
+                    && build.find_data(scope, name).is_none()
                     && scope.find_foreign_type(m, name).is_none()
                 {
                     if !seg.generics.is_empty() {
@@ -763,7 +852,7 @@ impl Types {
                 // exactly the `map<K, V>` precedent. No generic-struct
                 // instantiation, no hidden slot. Exactly one
                 // parameter.
-                if name == sym::FUTURE && self.engine_future(scope, m, name) {
+                if name == sym::FUTURE && self.engine_future(scope, build, m, name) {
                     return match seg.generics.as_slice() {
                         [g] => {
                             let elem = self
@@ -784,7 +873,7 @@ impl Types {
                     // asked from only (a bare name from another module
                     // falls through and diagnoses with the qualified
                     // spelling)
-                    if let Some(e) = scope.enum_in(m, name) {
+                    if let Some(e) = build.enum_in(scope, m, name).cloned() {
                         if !seg.generics.is_empty() {
                             build.err(
                                 sp,
@@ -794,10 +883,15 @@ impl Types {
                                 ),
                             );
                         }
-                        return e.ty;
+                        if matches!(e.kind, DeclSpec::Enum { .. }) {
+                            return self.decl_ty(&e);
+                        }
                     }
-                    if let Some(d) = scope.data_in(m, name) {
-                        if d.generics.is_empty() {
+                    if let Some(d) = build.data_in(scope, m, name).cloned() {
+                        let DeclSpec::Struct { generics, .. } = &d.kind else {
+                            return TY_ERR;
+                        };
+                        if generics.is_empty() {
                             if !seg.generics.is_empty() {
                                 build.err(
                                     sp,
@@ -807,15 +901,15 @@ impl Types {
                                     ),
                                 );
                             }
-                            return d.ty;
+                            return self.decl_ty(&d);
                         }
-                        if seg.generics.len() != d.generics.len() {
+                        if seg.generics.len() != generics.len() {
                             build.err(
                                 sp,
                                 format!(
                                     "`{}` takes {} type argument(s), {} given",
                                     scope.spelling(m, seg.name),
-                                    d.generics.len(),
+                                    generics.len(),
                                     seg.generics.len()
                                 ),
                             );
@@ -855,11 +949,18 @@ impl Types {
                             return TY_ERR;
                         }
                     }
-                    if let Some(t) = scope.iface_in(m, name) {
+                    if let Some(tentry) = build.iface_in(scope, m, name).cloned() {
                         // an interface name in type position IS the
                         // object type — the bare name spells it
+                        let DeclSpec::Interface {
+                            generics: igeners, ..
+                        } = &tentry.kind
+                        else {
+                            return TY_ERR;
+                        };
+                        let tid = self.decl_iface_id(&tentry);
                         if seg.generics.is_empty() {
-                            if t.id == u32::MAX {
+                            if tid == u32::MAX {
                                 build.err(sp, format!(
                                         "generic interface `{}` needs type arguments (e.g. `{}<i32>`)",
                                         scope.spelling(m, seg.name),
@@ -867,15 +968,15 @@ impl Types {
                                     ));
                                 return TY_ERR;
                             }
-                            return TypeComposing::iface_obj(t.id).intern(self, names);
+                            return TypeComposing::iface_obj(tid).intern(self, names);
                         }
-                        if seg.generics.len() != t.generics.len() {
+                        if seg.generics.len() != igeners.len() {
                             build.err(
                                 sp,
                                 format!(
                                     "`{}` takes {} type argument(s), {} given",
                                     scope.spelling(m, seg.name),
-                                    t.generics.len(),
+                                    igeners.len(),
                                     seg.generics.len()
                                 ),
                             );
@@ -957,7 +1058,7 @@ impl Types {
                         if let Some(g) = scope.foreign_generics_of().get(&name).cloned() {
                             // a linked generic: the consumer spells the
                             // instantiation, the declaring package owns
-                            // it — ask the graph's emitter for the row
+                            // it — ask the package's placement door for the row
                             // and its bodies
                             if seg.generics.len() != g.params.len() {
                                 build.err(
@@ -1003,8 +1104,9 @@ impl Types {
                     // name binds the target's id. A union alias errors
                     // here: unions are bound-only. The verdict settles
                     // in pass 1b; a later reader reads the memo.
-                    if scope.alias_in(m, name).is_some() {
+                    if build.alias_in(scope, m, name).is_some() {
                         self.validate_alias(build, scope, names, ask, name);
+                        let aentry = build.alias_in(scope, m, name).cloned();
                         if !seg.generics.is_empty() {
                             build.err(
                                 sp,
@@ -1014,13 +1116,27 @@ impl Types {
                                 ),
                             );
                         }
-                        return match scope.alias_verdict(name) {
-                            Some(AliasTarget::Ty(t)) => t,
-                            Some(AliasTarget::Union) => {
-                                build.err(sp, format!(
+                        return match aentry.as_ref().map(|a| &a.kind) {
+                            Some(DeclSpec::Alias {
+                                target: crate::keyed::AliasTarget::Type(k),
+                            }) => self.lookup_key(k).unwrap_or_else(|| {
+                                build.err(
+                                    sp,
+                                    format!(
+                                        "alias `{}` did not resolve to a placed type",
+                                        scope.spelling(m, seg.name)
+                                    ),
+                                );
+                                TY_ERR
+                            }),
+                            Some(DeclSpec::Alias { .. }) => {
+                                build.err(
+                                    sp,
+                                    format!(
                                         "`{}` is a union alias — unions are bound-only, legal only in `requires` bounds",
                                         scope.spelling(m, seg.name)
-                                    ));
+                                    ),
+                                );
                                 TY_ERR
                             }
                             _ => TY_ERR,
@@ -1061,7 +1177,7 @@ impl Types {
         build: &mut Build,
         scope: &PkgScope,
         names: &mut Interner,
-        ask: &mut dyn TyEmitter,
+        ask: &mut dyn TypeAsker,
         m: ModuleId,
         segs: &[PathSeg],
         sp: ModuleFileSpan,
@@ -1088,7 +1204,7 @@ impl Types {
                     let at = if walked == ModuleId::ROOT {
                         scope.spelling(m, head_sp).to_string()
                     } else {
-                        scope.modules().key(walked)
+                        scope.modules().name(walked)
                     };
                     let bad_label = scope.spelling(m, bad).to_string();
                     build.err(
@@ -1227,7 +1343,7 @@ impl Types {
         build: &mut Build,
         scope: &PkgScope,
         names: &mut Interner,
-        ask: &mut dyn TyEmitter,
+        ask: &mut dyn TypeAsker,
         from: ModuleId,
         m: ModuleId,
         leaf: &PathSeg,
@@ -1237,18 +1353,20 @@ impl Types {
         let name = leaf.name.ident;
         let name_sp = leaf.name;
         let generics = &leaf.generics;
-        let m_key = scope.modules().key(m);
+        let m_key = scope.modules().name(m);
         // the decl must live in `m` — else the leaf-not-found error
         // naming the namespace (and where the name does live, with the
         // import that binds it, if anywhere)
-        let found = scope.enum_in(m, name).is_some()
-            || scope.data_in(m, name).is_some()
-            || scope.iface_in(m, name).is_some()
-            || scope.alias_in(m, name).is_some();
+        let e_entry = build.enum_in(scope, m, name).cloned();
+        let d_entry = build.data_in(scope, m, name).cloned();
+        let i_entry = build.iface_in(scope, m, name).cloned();
+        let a_entry = build.alias_in(scope, m, name).cloned();
+        let found =
+            e_entry.is_some() || d_entry.is_some() || i_entry.is_some() || a_entry.is_some();
         if !found {
             let msg = match scope.type_home(name) {
                 Some(home) => {
-                    let home_key = scope.modules().key(home);
+                    let home_key = scope.modules().name(home);
                     let spec = if home_key.is_empty() {
                         "@".to_string()
                     } else {
@@ -1257,7 +1375,7 @@ impl Types {
                     format!(
                         "`{}` is not declared in `{m_key}` — it lives in `{}` — import it: `import {{ {} }} from \"{spec}\"`",
                         scope.spelling(from, name_sp),
-                        scope.modules().record(home),
+                        scope.modules().module_path(home),
                         scope.spelling(from, name_sp)
                     )
                 }
@@ -1270,15 +1388,14 @@ impl Types {
             return TY_ERR;
         }
         // the crossing predicate: the decl's tier vs the caller
-        let (vis, home) = if let Some(e) = scope.enum_in(m, name) {
-            (e.vis, m)
-        } else if let Some(d) = scope.data_in(m, name) {
-            (d.vis, m)
-        } else if let Some(i) = scope.iface_in(m, name) {
-            (i.vis, m)
-        } else {
-            (scope.alias_in(m, name).expect("found above").vis, m)
-        };
+        let vis = e_entry
+            .as_ref()
+            .or(d_entry.as_ref())
+            .or(i_entry.as_ref())
+            .or(a_entry.as_ref())
+            .map(|e| e.vis)
+            .unwrap_or(Vis::Self_);
+        let home = m;
         if !scope.vis_crosses(from, home, vis) {
             let n = scope.spelling(from, name_sp);
             let hint = scope.vis_hint(n, from, home, vis);
@@ -1286,7 +1403,7 @@ impl Types {
             return TY_ERR;
         }
         // resolve per kind — the same arms the bare ladder runs
-        if let Some(e) = scope.enum_in(m, name) {
+        if let Some(e) = e_entry {
             if !generics.is_empty() {
                 build.err(
                     sp,
@@ -1296,10 +1413,13 @@ impl Types {
                     ),
                 );
             }
-            return e.ty;
+            return self.decl_ty(&e);
         }
-        if let Some(d) = scope.data_in(m, name) {
-            if d.generics.is_empty() {
+        if let Some(d) = d_entry {
+            let DeclSpec::Struct { generics: sgen, .. } = &d.kind else {
+                return TY_ERR;
+            };
+            if sgen.is_empty() {
                 if !generics.is_empty() {
                     build.err(
                         sp,
@@ -1309,15 +1429,15 @@ impl Types {
                         ),
                     );
                 }
-                return d.ty;
+                return self.decl_ty(&d);
             }
-            if generics.len() != d.generics.len() {
+            if generics.len() != sgen.len() {
                 build.err(
                     sp,
                     format!(
                         "`{}` takes {} type argument(s), {} given",
                         scope.spelling(from, name_sp),
-                        d.generics.len(),
+                        sgen.len(),
                         generics.len()
                     ),
                 );
@@ -1329,10 +1449,16 @@ impl Types {
                 .collect();
             return self.instantiate(scope, build, names, ask, name, args, sp);
         }
-        if let Some(t) = scope.iface_in(m, name) {
-            // an interface name in type position IS the object type
+        if let Some(tentry) = i_entry {
+            let DeclSpec::Interface {
+                generics: igeners, ..
+            } = &tentry.kind
+            else {
+                return TY_ERR;
+            };
+            let tid = self.decl_iface_id(&tentry);
             if generics.is_empty() {
-                if t.id == u32::MAX {
+                if tid == u32::MAX {
                     build.err(
                         sp,
                         format!(
@@ -1343,15 +1469,15 @@ impl Types {
                     );
                     return TY_ERR;
                 }
-                return TypeComposing::iface_obj(t.id).intern(self, names);
+                return TypeComposing::iface_obj(tid).intern(self, names);
             }
-            if generics.len() != t.generics.len() {
+            if generics.len() != igeners.len() {
                 build.err(
                     sp,
                     format!(
                         "`{}` takes {} type argument(s), {} given",
                         scope.spelling(from, name_sp),
-                        t.generics.len(),
+                        igeners.len(),
                         generics.len()
                     ),
                 );
@@ -1361,12 +1487,10 @@ impl Types {
                 .iter()
                 .map(|g| self.resolve_sig_ty_deep(build, scope, names, ask, from, *g, env, None))
                 .collect();
-            // the trait's signatures re-resolve from ITS module's AST —
-            // the mint derives the file from the filed decl itself
             let id = self.mk_iface_inst(build, scope, names, ask, name, args);
             return TypeComposing::iface_obj(id).intern(self, names);
         }
-        if scope.alias_in(m, name).is_some() {
+        if a_entry.is_some() {
             self.validate_alias(build, scope, names, ask, name);
             if !generics.is_empty() {
                 build.err(
@@ -1377,13 +1501,28 @@ impl Types {
                     ),
                 );
             }
-            return match scope.alias_verdict(name) {
-                Some(AliasTarget::Ty(t)) => t,
-                Some(AliasTarget::Union) => {
-                    build.err(sp, format!(
-                        "`{}` is a union alias — unions are bound-only, legal only in `requires` bounds",
-                        scope.spelling(from, name_sp)
-                    ));
+            let target = build.alias_in(scope, m, name).map(|a| a.kind.clone());
+            return match target {
+                Some(DeclSpec::Alias {
+                    target: crate::keyed::AliasTarget::Type(k),
+                }) => self.lookup_key(&k).unwrap_or_else(|| {
+                    build.err(
+                        sp,
+                        format!(
+                            "alias `{}` did not resolve to a placed type",
+                            scope.spelling(from, name_sp)
+                        ),
+                    );
+                    TY_ERR
+                }),
+                Some(DeclSpec::Alias { .. }) => {
+                    build.err(
+                        sp,
+                        format!(
+                            "`{}` is a union alias — unions are bound-only, legal only in `requires` bounds",
+                            scope.spelling(from, name_sp)
+                        ),
+                    );
                     TY_ERR
                 }
                 _ => TY_ERR,
@@ -1408,41 +1547,56 @@ impl Types {
         build: &mut Build,
         scope: &PkgScope,
         names: &mut Interner,
-        ask: &mut dyn TyEmitter,
+        ask: &mut dyn TypeAsker,
         name: IdentId,
     ) {
-        let Some(a) = scope.alias_row(name) else {
+        if scope.alias_done(name) {
+            return;
+        }
+        let Some(entry) = build.find_alias(scope, name).cloned() else {
             return;
         };
-        match scope.alias_verdict(name) {
-            Some(AliasTarget::Pending) => {
-                let sp = a.node.span(scope.files());
-                let n = a.name.text.clone();
-                build.err(
-                    sp,
-                    format!("recursive type alias `{n}` — an alias chain must end at a real type"),
-                );
-                scope.settle_alias(name, AliasTarget::Error);
-                return;
-            }
-            Some(_) => return,
-            None => {}
+        if scope.alias_visiting(name) {
+            let sp = scope.files().module_file_span(entry.key.module);
+            build.err(
+                sp,
+                format!(
+                    "recursive type alias `{}` — an alias chain must end at a real type",
+                    entry.name.text
+                ),
+            );
+            scope.finish_alias(name);
+            return;
         }
-        scope.settle_alias(name, AliasTarget::Pending);
-        let target = a.target;
-        // the target resolves in the ALIAS's own file — the declaration's
-        // own scope (a qualified leaf may validate an alias of another
-        // module; the filed target never rides the asker's tree)
-        match target.value {
-            TyRef::Union(h) => {
-                // a union alias: every member must resolve (as a type or
-                // trait); the union itself never becomes a value type
-                for e in h.get(scope.ast(target.file)).elems.clone() {
-                    self.resolve_sig_ty_deep(build, scope, names, ask, target.file, e, &[], None);
+        scope.begin_alias(name);
+        let any = rut_ast::AnyHandle {
+            kind: entry.key.node.kind,
+            idx: entry.key.node.idx,
+        };
+        let Some(h) = any.downcast::<rut_ast::AliasNode>() else {
+            scope.finish_alias(name);
+            return;
+        };
+        let ast = scope.ast(entry.key.module);
+        let target = InFile::new(entry.key.module, h.get(ast).target);
+        let resolved = match target.value {
+            TyRef::Union(uh) => {
+                let elems = uh.get(scope.ast(target.file)).elems.clone();
+                let mut keys = Vec::new();
+                for e in elems {
+                    let t = self.resolve_sig_ty_deep(
+                        build,
+                        scope,
+                        names,
+                        ask,
+                        target.file,
+                        e,
+                        &[],
+                        None,
+                    );
+                    keys.push(self.key_of(t));
                 }
-                if matches!(scope.alias_verdict(name), Some(AliasTarget::Pending)) {
-                    scope.settle_alias(name, AliasTarget::Union);
-                }
+                crate::keyed::AliasTarget::Union(keys)
             }
             _ => {
                 let t = self.resolve_sig_ty_deep(
@@ -1455,11 +1609,13 @@ impl Types {
                     &[],
                     None,
                 );
-                if matches!(scope.alias_verdict(name), Some(AliasTarget::Pending)) {
-                    scope.settle_alias(name, AliasTarget::Ty(t));
-                }
+                crate::keyed::AliasTarget::Type(self.key_of(t))
             }
+        };
+        if let Some(e) = build.decl_mut(&entry.key) {
+            e.kind = DeclSpec::Alias { target: resolved };
         }
+        scope.finish_alias(name);
     }
 
     /// global trait-method slot id (assigned per trait
@@ -1467,6 +1623,12 @@ impl Types {
     pub(crate) fn iface_slot(&self, iface_id: u32, method: u32) -> Option<u32> {
         let mut slot = 0;
         for (i, t) in self.ifaces.iter().enumerate() {
+            let open = self
+                .iface_key(i as u32)
+                .is_some_and(|k| k.mentions_generic_param());
+            if open {
+                continue;
+            }
             for m in 0..t.methods.len() {
                 if i as u32 == iface_id && m as u32 == method {
                     return Some(slot);
@@ -1514,7 +1676,7 @@ impl Types {
     pub(crate) fn map_key_err(&self, key: TypeId) -> String {
         format!(
             "map keys are the integer primitives, `bool`, `str`, and `bytes` — `{}` has no stable equality contract; encode a custom key canonically to `bytes`.",
-            self.name(key)
+            self.table().type_at(key).name.text
         )
     }
 
@@ -1645,45 +1807,55 @@ impl Types {
     }
 
     /// Is `ty` an intrinsic (engine-minted) type? A local decl answers
-    /// through its `DataDecl::linkage`; an imported type answers through the
+    /// through its `DeclSpec::Struct` linkage; an imported type answers through the
     /// bound export row's flag (generic instantiations inherit the
     /// template's mark).
-    pub(crate) fn type_is_intrinsic(&self, scope: &PkgScope, ty: TypeId) -> bool {
+    pub(crate) fn type_is_intrinsic(&self, scope: &PkgScope, build: &Build, ty: TypeId) -> bool {
         if self.intrinsic_types.contains(&ty) {
             return true;
         }
         if let Some((data, _)) = self.inst_data.get(&ty) {
-            if let Some((_, d)) = scope.datas_of().iter().find(|(n, _)| n == data) {
-                if d.linkage == Linkage::Intrinsic {
+            if let Some(entry) = build.find_data(scope, *data) {
+                if matches!(
+                    &entry.kind,
+                    DeclSpec::Struct {
+                        linkage: rut_ir::program::Linkage::Intrinsic,
+                        ..
+                    }
+                ) {
                     return true;
                 }
             }
         }
-        scope
-            .datas_of()
-            .iter()
-            .any(|(_, d)| d.ty == ty && d.linkage == Linkage::Intrinsic)
+        build.decls().iter().any(|d| {
+            matches!(
+                &d.kind,
+                DeclSpec::Struct {
+                    linkage: rut_ir::program::Linkage::Intrinsic,
+                    ..
+                }
+            ) && self.decl_ty(d) == ty
+        })
     }
 
-    /// Does the name `Future` name the engine's own future here? The
-    /// two binding shapes (the import law's): a foreign type binding
-    /// (the prelude's export row, bound at an `import` — the gated
-    /// spelling requires it), and the engine tree's OWN intrinsic
-    /// generic struct — its own module's decl, or an own-package
-    /// import's target. A USER struct named `Future` is an ordinary
-    /// struct (the walls: a user type cannot BE a Future).
-    fn engine_future(&self, scope: &PkgScope, m: ModuleId, name: IdentId) -> bool {
-        let intrinsic_generic = |d: &crate::pkg::scope::DataDecl| {
-            !d.generics.is_empty() && d.linkage == Linkage::Intrinsic
+    /// Does the name `Future` name the engine's own future here?
+    fn engine_future(&self, scope: &PkgScope, build: &Build, m: ModuleId, name: IdentId) -> bool {
+        let intrinsic_generic = |d: &crate::keyed::DeclEntry| {
+            matches!(
+                &d.kind,
+                DeclSpec::Struct {
+                    generics,
+                    linkage: rut_ir::program::Linkage::Intrinsic,
+                    ..
+                } if !generics.is_empty()
+            )
         };
         scope.find_foreign_type(m, name).is_some()
-            || scope
-                .data_in(m, name)
-                .is_some_and(|d| intrinsic_generic(&d))
+            || build.data_in(scope, m, name).is_some_and(intrinsic_generic)
             || scope
                 .own_import_target(m, name)
-                .and_then(|target| scope.data_in(target, name))
-                .is_some_and(|d| intrinsic_generic(&d))
+                .and_then(|target| build.data_in(scope, target, name))
+                .is_some_and(intrinsic_generic)
     }
 
     /// The element of a `Future<E>` cell — the kind IS the element:
@@ -1705,7 +1877,7 @@ impl Types {
     pub(crate) fn exported_method_takes_self(
         &self,
         target: TypeId,
-        m: &rut_ir::program::ExportedMethod,
+        m: &crate::pkg::scope::GenMethodRow,
     ) -> bool {
         let Some(&p0) = m.params.first() else {
             return false;

@@ -543,7 +543,16 @@ fn module_const_initializer_infers() {
     let src = "const W = 3.5;\nfunction f() -> f64 { return W; }\n";
     let md = markdown(s.hover_at("file:///t/hov.rut", src, "W", 1));
     assert!(md.contains("const W = 3.5;"), "{md}");
-    assert!(md.contains("`f32`"), "{md}");
+    assert!(md.contains("`f64`"), "{md}");
+}
+
+#[test]
+fn negated_float_module_const_infers_f64() {
+    let mut s = S::boot();
+    let src = "const N = -2.5;\nfunction f() -> f64 { return N; }\n";
+    let md = markdown(s.hover_at("file:///t/hov.rut", src, "N", 1));
+    assert!(md.contains("const N = -2.5;"), "{md}");
+    assert!(md.contains("`f64`"), "a negated float const is f64: {md}");
 }
 
 #[test]
@@ -1129,7 +1138,11 @@ fn member_hover_gates_the_foreign_privates() {
     // a MISS (the compile refuses it — Act 1), the pub body method
     // still renders, and the doc's own private field still hovers
     let mut s = S::boot();
-    s.index_file("file:///deps/http/index.rut", "export struct RequestBuilder {\nheaders: str;\n\npublic function build(self) -> i32 { return 0; }\n}\n                  public function builder() -> RequestBuilder { return nil; }\n",
+    s.index_file_at(
+        "file:///deps/http/index.rut",
+        "export struct RequestBuilder {\nheaders: str;\n\npublic function build(self) -> i32 { return 0; }\n}\n                  public function builder() -> RequestBuilder { return nil; }\n",
+        Some("http"),
+        "index.rut",
     );
     let src = "import { builder } from \"http\";\nfunction go() -> nil {\n    let b = builder();\n    b.headers;\n    b.build();\n}\n";
     let h = s.hover_in("file:///t/main.rut", src, "b.headers", 1, 2);

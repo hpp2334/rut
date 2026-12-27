@@ -3,8 +3,62 @@
 use crate::pkg::body::*;
 use crate::pkg::state::TcResult;
 
-impl<'a, 'b, 'r> FnCompiler<'a, 'b, 'r> {
+impl<'a, 'b> FnCompiler<'a, 'b> {
     pub(crate) fn compile_field(
+        &mut self,
+        recv: ExprRef,
+        name: rut_ast::Name,
+        sp: ModuleFileSpan,
+    ) -> TcResult<TypeId> {
+        let m = self.recorder.mark();
+        let ty = match self.compile_field_inner(recv, name, sp) {
+            Ok(t) => t,
+            Err(e) => {
+                self.recorder.abort(m);
+                return Err(e);
+            }
+        };
+        let ch = self.recorder.peek_children(m);
+        let recv_node = ch[0];
+        let recv_key = self.recorder.node_ty(recv_node);
+        let recv_ty = self.types.lookup_key(&recv_key).unwrap_or(TY_ERR);
+        let (index, field_key, node_key) = if self.placeholder_head(recv_ty) {
+            let member_key = crate::keyed::TypeKey::Member {
+                receiver: Box::new(recv_key.clone()),
+                name: name.ident,
+                access: crate::keyed::MemberAccess::Field,
+            };
+            (None, member_key.clone(), member_key)
+        } else if let TyKind::Struct { fields } = self.types.table().kind(recv_ty).clone() {
+            let pos = fields.iter().position(|f| f.name.id == name.ident);
+            if let Some(i) = pos {
+                (
+                    Some(i as u32),
+                    self.types.key_of(fields[i].ty),
+                    self.types.key_of(ty),
+                )
+            } else {
+                (None, self.types.key_of(ty), self.types.key_of(ty))
+            }
+        } else {
+            (None, self.types.key_of(ty), self.types.key_of(ty))
+        };
+        self.recorder.node(
+            crate::typed::Kind::Field {
+                recv: recv_node,
+                recv_ty: recv_key,
+                name: name.ident,
+                index,
+                field_ty: field_key,
+            },
+            node_key,
+            m,
+            sp,
+        );
+        Ok(ty)
+    }
+
+    fn compile_field_inner(
         &mut self,
         recv: ExprRef,
         name: rut_ast::Name,
@@ -15,7 +69,6 @@ impl<'a, 'b, 'r> FnCompiler<'a, 'b, 'r> {
         // dep namespace's consts read `math::PI` (the qualified VALUE
         // path, `compile_qualified_value`)
         let rt = self.compile_expr(recv, None)?;
-        let rreg = self.code.last_reg();
         // `p.x` never peels — the law: the receiver's assert is the
         // author's to spell (`p!.x`, ONE layer per `!`)
         self.demand_assert(rt, sp)?;
@@ -30,8 +83,6 @@ impl<'a, 'b, 'r> FnCompiler<'a, 'b, 'r> {
         // value defers to the instantiating compile (its concrete type's
         // fields are known there)
         if self.placeholder_head(rt) {
-            let dst = self.new_reg(rt);
-            self.emit(Op::ConstRaw { dst, bits: 0 }, sp);
             return Ok(rt);
         }
         if let TyKind::Struct { fields } = self.types.table().kind(rt).clone() {
@@ -40,6 +91,8 @@ impl<'a, 'b, 'r> FnCompiler<'a, 'b, 'r> {
                 // module-private — the read site's module must see the
                 // declaring module through the dial
                 if let Some(msg) = self.pkg_scope.field_vis_err(
+                    self.inputs,
+                    self.build,
                     self.module(),
                     self.types,
                     rt,
@@ -50,16 +103,6 @@ impl<'a, 'b, 'r> FnCompiler<'a, 'b, 'r> {
                     return Err(());
                 }
                 let fty = fields[fidx].ty;
-                let dst = self.new_reg(fty);
-                self.emit(
-                    Op::GetF {
-                        dst,
-                        obj: rreg,
-                        field: fidx as u32,
-                        repr: self.types.table().repr_of(fty),
-                    },
-                    sp,
-                );
                 return Ok(fty);
             }
             // a method spelled with `.` but never called — the law's hint.
@@ -72,15 +115,23 @@ impl<'a, 'b, 'r> FnCompiler<'a, 'b, 'r> {
                 .get(&rt)
                 .map(|(n, _)| *n)
                 .or_else(|| {
-                    self.pkg_scope
-                        .datas_of()
+                    self.build
+                        .decls()
                         .iter()
-                        .find(|(_, d)| d.ty == rt)
-                        .map(|(n, _)| *n)
+                        .find(|d| {
+                            matches!(&d.kind, crate::keyed::DeclSpec::Struct { .. })
+                                && self.types.decl_ty(d) == rt
+                        })
+                        .map(|d| d.name.id)
                 });
             let is_a_member = dname
-                .and_then(|n| self.pkg_scope.find_data(n))
-                .is_some_and(|d| d.methods.iter().any(|(m, _)| m.id == nid))
+                .and_then(|n| self.build.find_data(self.pkg_scope, n))
+                .is_some_and(|d| match &d.kind {
+                    crate::keyed::DeclSpec::Struct { methods, .. } => methods
+                        .iter()
+                        .any(|mk| self.build.decl(mk).is_some_and(|m| m.name.id == nid)),
+                    _ => false,
+                })
                 || self
                     .types
                     .find_foreign_method(self.pkg_scope, rt, nid)
@@ -88,16 +139,16 @@ impl<'a, 'b, 'r> FnCompiler<'a, 'b, 'r> {
             let msg = if is_a_member {
                 format!(
                     "`{}` has no field `{}` — a method is a value at `{}::{}`, or call it (`x.{}(..)`)",
-                    self.types.name(rt),
+                    self.ty_name(rt),
                     self.spelling(name),
-                    self.types.name(rt),
+                    self.ty_name(rt),
                     self.spelling(name),
                     self.spelling(name)
                 )
             } else {
                 format!(
                     "`{}` has no field `{}`",
-                    self.types.name(rt),
+                    self.ty_name(rt),
                     self.spelling(name)
                 )
             };
@@ -112,7 +163,7 @@ impl<'a, 'b, 'r> FnCompiler<'a, 'b, 'r> {
             sp,
             format!(
                 "`{}` has no field `{}`",
-                self.types.name(rt),
+                self.ty_name(rt),
                 self.spelling(name)
             ),
         );
@@ -149,7 +200,7 @@ impl<'a, 'b, 'r> FnCompiler<'a, 'b, 'r> {
                     ExprRef::Self_(h) if !h.get(self.ast()).is_ty => sym::SELF,
                     _ => return None,
                 };
-                let base_ty = self.fn_scope.lookup(head)?.ty();
+                let base_ty = self.fn_scope.lookup(head)?.1.ty();
                 let field_ty_node = self.declared_field_ty_node(base_ty, name)?;
                 match field_ty_node {
                     TyRef::Path(th)
@@ -170,24 +221,23 @@ impl<'a, 'b, 'r> FnCompiler<'a, 'b, 'r> {
     /// the instantiation's substitute types are concrete, but the
     /// capability gate spells the GENERIC through the original decl.
     fn declared_field_ty_node(&self, base_ty: TypeId, name: IdentId) -> Option<TyRef> {
-        let decl_node: InFile<ItemRef> = match self.types.inst_data().get(&base_ty).cloned() {
-            Some((dname, _)) => self.pkg_scope.find_data(dname)?.node,
-            None => {
-                self.pkg_scope
-                    .datas_of()
-                    .iter()
-                    .find(|(_, d)| d.ty == base_ty)?
-                    .1
-                    .node
-            }
+        let entry = match self.types.inst_data().get(&base_ty).cloned() {
+            Some((dname, _)) => self.build.find_data(self.pkg_scope, dname)?,
+            None => self.build.decls().iter().find(|d| {
+                matches!(&d.kind, crate::keyed::DeclSpec::Struct { .. })
+                    && self.types.decl_ty(d) == base_ty
+            })?,
         };
-        // the field decls are the TYPE's file's nodes — read through
-        // that file's tree, wherever this walk's scope points
-        let decl_ast = self.pkg_scope.files().ast(decl_node.file);
-        let fields = match decl_node.value {
-            ItemRef::Struct(h) => h.get(decl_ast).fields.clone(),
-            _ => return None,
+        let any = rut_ast::AnyHandle {
+            kind: entry.key.node.kind,
+            idx: entry.key.node.idx,
         };
+        let decl_ast = self.pkg_scope.files().ast(entry.key.module);
+        let fields = any
+            .downcast::<rut_ast::StructNode>()?
+            .get(decl_ast)
+            .fields
+            .clone();
         fields.iter().find_map(|&f| {
             let FieldRef::Field(fh) = f else {
                 return None;
@@ -220,7 +270,7 @@ impl<'a, 'b, 'r> FnCompiler<'a, 'b, 'r> {
             self.pkg_scope,
             self.build,
             self.names,
-            self.emit,
+            &mut AskCtx::new(self.inputs, self.pkg_scope, self.hosts),
             bnode,
             self.env.subst(),
         );
@@ -228,8 +278,11 @@ impl<'a, 'b, 'r> FnCompiler<'a, 'b, 'r> {
             let crate::pkg::resolve::BoundMember::Concrete(c) = m else {
                 continue;
             };
-            if !self.types.member_has_method(self.pkg_scope, c, nid) {
-                let ty = self.types.name(c).to_string();
+            if !self
+                .types
+                .member_has_method(self.pkg_scope, self.build, c, nid)
+            {
+                let ty = self.ty_name(c).to_string();
                 let union =
                     crate::pkg::resolve::bound_ty_str(self.pkg_scope, bnode.file, bnode.value);
                 let gtext = self

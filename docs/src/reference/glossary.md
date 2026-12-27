@@ -10,9 +10,9 @@ community's word and documents only the delta — there are exactly two.
 |---|---|
 | deterministic reference mode | whole-program compilation over a declared closure — byte-identical everywhere; the contract every other lane is measured against, not a fallback ([The compilation model](compilation-model.md)) |
 | source zip | the publication unit — a package directory packed for travel (`rut.jsonc` at the root, `src/`, every dep embedded under `deps/<name>@<fp16>/`); it compiles with the consumer's toolchain, so it never goes stale the way compiled IR would — the book's publication lane ([Source packages and the source zip](source-zip.md)) |
-| generic check | each exported generic body compiled once in its owner against `#<param>` placeholder rows; diagnostics stay with the owner and nothing is emitted from the check |
-| instantiation | a generic declaration with concrete arguments: its body is emitted beside its owner where a consumer meets it, in the owner's name world — one row program-wide, owner-anchored |
-| pre-instantiated bodies | the owner's own instantiation rows: an instantiation the owner met first is its row, and a later asker is answered that row |
+| template typecheck | each exported generic body, public generic method and field initializer typechecked once in its owner against `#<param>` placeholder rows; diagnostics stay with the owner and nothing is emitted from the check |
+| specialization | a generic declaration with concrete arguments: its template is lowered from the owner's compiled data into the program once per instantiation where a consumer (or the owner) asks for it, and the Linker keeps one body per key program-wide |
+| pre-instantiated bodies | the owner's own specialization rows: a specialization the owner lowered for its own call sites is memoized under `(declaration, type_args)`; the Linker folds equal keys to one program body |
 | auto-mounted builtin | `builtin` — the engine surface's `intrinsic` declarations, mounted into every package compile automatically, like Go's runtime ([builtin and the packages](packages.md)) |
 | host bindings | a package's host rows and the Rust bodies bound to them — the FFI surface ([Embedding and native modules](embedding.md)) |
 | record | rut's one user-defined data shape — a `struct`; field visibility decides whether a literal is legal at a site ([Structs and records](structs.md)) |

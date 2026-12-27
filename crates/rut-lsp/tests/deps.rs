@@ -635,7 +635,7 @@ fn a_dirty_doc_degrades_without_duplication() {
 }
 
 #[test]
-fn mod_path_stamps_spell_the_tree() {
+fn module_name_stamps_spell_the_tree() {
     // the mod-path stamps ride the scan lane's envelope: the root's
     // `pub mod layout;` edge answers the walk's next hop, the child's
     // rows complete under their path, and the completion detail spells

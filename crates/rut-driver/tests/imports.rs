@@ -28,7 +28,7 @@ fn dep_pkg() -> rut_driver::Pkg {
         "sub/index.rut".to_string(),
         rut_compiler::ModuleSource {
             text: "export function one() -> i32 { return 1; }\n".to_string(),
-            file: "sub/index.rut".to_string(),
+            module_path: "sub/index.rut".to_string(),
         },
     )]))
     .build()
@@ -288,7 +288,7 @@ fn a_qualified_leaf_reads_the_re_exported_row_of_the_walked_module() {
             "sub/index.rut".to_string(),
             rut_compiler::ModuleSource {
                 text: "export { helper } from \"util\";\n".to_string(),
-                file: "sub/index.rut".to_string(),
+                module_path: "sub/index.rut".to_string(),
             },
         )]))
         .build();
@@ -342,7 +342,7 @@ fn own_graph_of(root_src: &str, modules: &[(&str, String)]) -> rut_compiler::Gra
                         format!("{path}.rut"),
                         rut_compiler::ModuleSource {
                             text: text.clone(),
-                            file: format!("{path}.rut"),
+                            module_path: format!("{path}.rut"),
                         },
                     )
                 })
@@ -550,7 +550,7 @@ fn a_pub_use_of_a_dependency_name_inside_the_own_lane_binds() {
             "b.rut".to_string(),
             rut_compiler::ModuleSource {
                 text: "export { f } from \"somepkg\";\n".to_string(),
-                file: "b.rut".to_string(),
+                module_path: "b.rut".to_string(),
             },
         )]))
         .build();
@@ -673,7 +673,7 @@ fn cross_chain_graph(
                         file.clone(),
                         rut_compiler::ModuleSource {
                             text: text.clone(),
-                            file,
+                            module_path: file,
                         },
                     )
                 })

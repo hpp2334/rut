@@ -277,31 +277,11 @@ pub(crate) fn dir_spec(fs: &dyn Fs, dir: &str, dm: &Manifest) -> Result<Spec, Lo
     Spec::of(name, fp).map_err(|e| LoadError::law(e.to_string()))
 }
 
-/// The manifest's file name — ONE name, no fallback lane: a directory
-/// is one module and its manifest is `rut.jsonc` (JSONC: comments and
-/// trailing commas legal). A directory still holding the retired name
-/// below gets the pointed refusal in [`read_manifest`].
-pub(crate) const MANIFEST_RETIRED: &str = "rut.json";
-
 /// Read a directory's `rut.jsonc` through the seam — the one grammar,
 /// every lane: the directory door, the zip boundary, the staged tree.
-/// A directory still holding the RETIRED `rut.json` name gets the
-/// pointed cutover refusal — no fallback lane reads it.
 fn read_manifest_inner(fs: &dyn Fs, dir: &str) -> Result<Manifest, LoadError> {
     let key = join(dir, MANIFEST_NAME);
-    let text = match read_source_text(fs, &key) {
-        Ok(text) => text,
-        Err(missing) => {
-            let retired = join(dir, MANIFEST_RETIRED);
-            if fs.read(&retired).is_ok() {
-                return Err(LoadError::law(format!(
-                    "{retired} found — the manifest is `{MANIFEST_NAME}` (JSONC: comments and \
-                     trailing commas legal) since wire 9; re-name the file or re-pack the directory"
-                )));
-            }
-            return Err(missing);
-        }
-    };
+    let text = read_source_text(fs, &key)?;
     parse_manifest(&text).map_err(LoadError::from)
 }
 
@@ -457,39 +437,39 @@ fn read_root_module(fs: &dyn Fs, dir: &str) -> Result<Option<(String, String)>, 
 
 /// The dir lane's SPECIFIER lookup for the import walk — the same case
 /// law the archive rows lane answers, over the seam: the stem resolves
-/// from the importing file's record (`ModuleEdges::resolve`), the
-/// records probe FILE first (`{stem}.rut`), the directory's barrel
+/// from the importing file's module path (`ModuleEdges::resolve`), the
+/// module paths probe FILE first (`{stem}.rut`), the directory's barrel
 /// second (`{stem}/index.rut`); BOTH present is the loud ambiguity
 /// (which mounts is undecidable). A `stem/` directory without its
 /// barrel, or nothing there at all, are the loud misses. The found
 /// answer carries the file's normalized-key identity (the visited
-/// set's key) and its record — the file the user opens, relative to
-/// the package's `src/` shell.
+/// set's key) and its module path — the file the user opens, relative
+/// to the package's `src/` shell.
 ///
 /// `src_prefix` is the ROOT FILE's physical directory (the package's
-/// `src/` shell): a probe record joins onto it. `files` remembers the
-/// PHYSICAL key of the root (record `""` → `src/index.rut`) so a
-/// package staged from a non-`src/` root still probes inside its own
-/// shell.
+/// `src/` shell): a probe module path joins onto it. `files` remembers
+/// the PHYSICAL key of the root (module path `index.rut` →
+/// `src/index.rut`) so a package staged from a non-`src/` root still
+/// probes inside its own shell.
 pub(crate) fn dir_spec_lookup(
     fs: &dyn Fs,
     src_prefix: &str,
-    from_record: &str,
+    from_module_path: &str,
     spec: &str,
 ) -> Result<SpecLookup, String> {
-    let rows = ModuleEdges::probe_rows(from_record, spec).map_err(|why| {
-        let stem = ModuleEdges::resolve(from_record, spec).unwrap_or_default();
+    let rows = ModuleEdges::probe_rows(from_module_path, spec).map_err(|why| {
+        let stem = ModuleEdges::resolve(from_module_path, spec).unwrap_or_default();
         rut_compiler::refusal_msg(spec, &stem, why)
     })?;
     // the physical key: `src_prefix` is the ROOT FILE's physical
     // directory (the package dir joins the `src/` shell — the root
-    // record the walk lane handed in is dir-joined), the shell joins
-    // the probe record
-    let physical = |record: &str| -> String {
+    // module path the walk lane handed in is dir-joined), the shell
+    // joins the probe module path
+    let physical = |module_path: &str| -> String {
         if src_prefix.is_empty() {
-            record.to_string()
+            module_path.to_string()
         } else {
-            join(src_prefix, record)
+            join(src_prefix, module_path)
         }
     };
     match rows.as_slice() {
@@ -595,8 +575,9 @@ fn lib_pkg(
 ) -> Result<StagedPkg, LoadError> {
     let root_canon = normalize(root_file);
     let src_prefix = dir_of(root_file).expect("a key always has a dir");
-    let mut lookup =
-        |from_record: &str, spec: &str| dir_spec_lookup(fs, &src_prefix, from_record, spec);
+    let mut lookup = |from_module_path: &str, spec: &str| {
+        dir_spec_lookup(fs, &src_prefix, from_module_path, spec)
+    };
     let mut names = rut_ir::Interner::new();
     let staged: BTreeMap<String, ModuleSource> =
         ModuleEdges::stage_children(&root_text, &root_canon, &mut names, &mut lookup, miss)

@@ -1,47 +1,14 @@
-//! Body-method calls and the inline-at-call-site fast paths (free fns and methods).
+//! Body-method calls: an inherent method call on a concrete receiver.
 
 use crate::pkg::body::*;
 use crate::pkg::state::TcResult;
 
-/// The inliner's splice state, sealed in this file (BC2): a spliced
-/// body's `return` aims at the result slot and end label (`ret`),
-/// reads of `self` may answer the receiver register raw (`self_reg`),
-/// and `stack` guards recursion.
-pub(crate) struct Splice {
-    /// while inlining a returned method body: `(result reg, end label)` —
-    /// `return` writes here and jumps, instead of emitting `Op::Ret`
-    ret: Option<(u16, u32)>,
-    /// while inlining a `Slice` accessor, reads of this local
-    /// (`self`) use the receiver register directly — no copy, so element
-    /// access pays no per-access ref copy
-    self_reg: Option<(IdentId, u16)>,
-    /// struct methods currently being inlined — a recursion guard
-    stack: Vec<(IdentId, IdentId)>,
-}
-
-impl Splice {
-    pub(crate) fn new() -> Splice {
-        Splice {
-            ret: None,
-            self_reg: None,
-            stack: Vec::new(),
-        }
-    }
-
-    /// The spliced body's `return` target: `(result reg, end label)` —
-    /// read by the statement compiler's `return` lowering.
-    pub(crate) fn ret_target(&self) -> Option<(u16, u32)> {
-        self.ret
-    }
-
-    /// The spliced accessor's receiver register: reads of the named
-    /// local answer it raw. Read by the path compiler.
-    pub(crate) fn self_reg(&self) -> Option<(IdentId, u16)> {
-        self.self_reg
-    }
-}
-
-impl<'a, 'b, 'r> FnCompiler<'a, 'b, 'r> {
+use crate::filed::InFile;
+use crate::keyed::{
+    BodyKey, BoundRow, BoundTarget, CallTarget, GenericParamKey, MemberKey, MemberSig, NodeKey,
+    TypeKey,
+};
+impl<'a, 'b> FnCompiler<'a, 'b> {
     /// Instance-method call on a concrete receiver. The method may be
     /// GENERIC in its own right (`store.get<T>(a)`, the two-pkg store's
     /// whole surface): its type arguments — spelled at the site or
@@ -49,7 +16,7 @@ impl<'a, 'b, 'r> FnCompiler<'a, 'b, 'r> {
     /// free-function path runs (`self.get(items$)` binds `T` through the
     /// `Readable<T>` template) — join the CLASS instantiation to form the
     /// completed substitution. That full substitution resolves the
-    /// callee's signature AND keys the Inst, so a method's parameter
+    /// callee's signature AND keys the BodySpec, so a method's parameter
     /// registers are typed per instantiation in the monomorphized frame —
     /// v1's struct-instantiation-only typing is what left a generic
     /// method's `Readable<T>` parameter unresolved (the stale-wrong-value
@@ -61,7 +28,7 @@ impl<'a, 'b, 'r> FnCompiler<'a, 'b, 'r> {
         struct_args: Vec<TypeId>,
         self_ty: TypeId,
         mnode: InFile<Handle<MethodDeclNode>>,
-        rreg: u16,
+        _rreg: u16,
         generics: Vec<TyRef>,
         args: Vec<ExprRef>,
         _expected: Option<TypeId>,
@@ -69,20 +36,22 @@ impl<'a, 'b, 'r> FnCompiler<'a, 'b, 'r> {
     ) -> TcResult<TypeId> {
         // the decl name may be a struct (generics substitute) or an
         // enum (concrete — the empty substitution)
-        let struct_subst: Vec<(rut_ir::Name, TypeId)> = match self.pkg_scope.find_data(dname) {
-            Some(d) => d
-                .generics
-                .iter()
-                .cloned()
-                .zip(struct_args.iter().cloned())
-                .collect(),
-            None => vec![],
-        };
+        let struct_subst: Vec<(rut_ir::Name, TypeId)> =
+            match self.build.find_data(self.pkg_scope, dname) {
+                Some(d) => match &d.kind {
+                    crate::keyed::DeclSpec::Struct { generics, .. } => generics
+                        .iter()
+                        .cloned()
+                        .zip(struct_args.iter().cloned())
+                        .collect(),
+                    _ => vec![],
+                },
+                None => vec![],
+            };
         let md = mnode.get(self.pkg_scope.files()).clone();
         let member_is_async = md.is_async();
         let (params, ret) = (md.params, md.ret);
-        let mname = md.name.ident;
-        let dtext = self.pkg_scope.type_text(dname, self.types);
+        let dtext = self.type_label_text(dname);
         // the method's name spells against ITS file's text (the member
         // may live in another module than this call)
         let mtext = self
@@ -225,12 +194,10 @@ impl<'a, 'b, 'r> FnCompiler<'a, 'b, 'r> {
         // no env rides them.
         self.env.set_subst(saved.0.clone());
         let mut arg_tys: Vec<TypeId> = Vec::new();
-        let mut aregs: Vec<u16> = Vec::new();
         for (i, a) in args.iter().enumerate() {
             let expected = hints[i];
             let t = self.compile_expr(*a, expected)?;
             arg_tys.push(t);
-            aregs.push(self.code.last_reg());
         }
         // re-arm the callee's instantiation for the unification and the
         // signature resolution below
@@ -276,7 +243,7 @@ impl<'a, 'b, 'r> FnCompiler<'a, 'b, 'r> {
                 this.pkg_scope,
                 this.build,
                 this.names,
-                this.emit,
+                &mut AskCtx::new(this.inputs, this.pkg_scope, this.hosts),
                 &mbounds,
                 &subst,
                 sp,
@@ -306,245 +273,185 @@ impl<'a, 'b, 'r> FnCompiler<'a, 'b, 'r> {
                     format!(
                         "argument {} is `{}`, `{}` expected",
                         i + 1,
-                        self.types.name(arg_tys[i]),
-                        self.types.name(ptys[i])
+                        self.ty_name(arg_tys[i]),
+                        self.ty_name(ptys[i])
                     ),
                 );
             }
-            // a trait-typed parameter whose expected type was unknown
-            // during the argument's compile (it spells a free generic —
-            // `a: Readable<T>`) widens HERE, after unification resolved
-            // `ptys[i]` (the concrete-ABI scalar boxes, ref values
-            // cross as their handles)
-            let before = self.code.last_reg();
-            if self.code.last_reg() != before {
-                aregs[i] = self.code.last_reg();
-            }
         }
-        // trait-typed parameters specialize per concrete argument (RFC
-        // 0012 §5): the Inst carries one origin per trait-obj param
-        let mut iface_origins = Vec::new();
-        for (i, _) in args.iter().enumerate() {
-            if matches!(self.types.table().kind(ptys[i]), TyKind::IfaceObj { .. })
-                && !matches!(self.types.table().kind(arg_tys[i]), TyKind::IfaceObj { .. })
-            {
-                iface_origins.push(arg_tys[i]);
-            }
-        }
-        // small instance methods inline at the call site: a struct's
-        // `push`/`pop` are rut code, so an interpreted frame per call
-        // is the cost of the design; inlining removes it
-        // (generic methods never inline — the generic-method gate inside)
-        if self.try_inline_method(
-            dname, &subst, self_ty, mnode, mname, rreg, &aregs, &ptys, ret_ty, sp,
-        ) {
-            return Ok(ret_ty);
-        }
-        let inst = crate::pkg::state::Inst {
-            key: crate::pkg::state::FnKey::Method(self.pkg_scope.in_pkg(mnode)),
-            subst,
-            iface_origins,
-        };
-        let fid = crate::pkg::mono::ensure_inst(self.pkg_scope, self.types, self.build, inst);
-        // the parked-stack law's call shape: an async member mints a
-        // cold future over its instantiation — the pooled span IS the
-        // callee's parameter list, receiver first
+        self.note_inherent(
+            dname,
+            mnode,
+            self_ty,
+            &subst,
+            &ptys,
+            ret_ty,
+            member_is_async,
+        );
+        // the parked-stack law's call shape: receiver first
         if member_is_async {
-            let mut argv = Vec::with_capacity(aregs.len() + 1);
-            argv.push(rreg);
-            argv.extend_from_slice(&aregs);
-            return Ok(crate::pkg::body::asyncfn::call::make_future(
-                self, fid, &argv, ret_ty, sp,
-            ));
-        }
-        let dst = if ret_ty == TY_NIL {
-            None
-        } else {
-            Some(self.new_reg(ret_ty))
-        };
-        {
-            let (argv_off, argc) = self.pool_recv_args(rreg, &(aregs));
-            self.emit(
-                Op::Call {
-                    func: fid,
-                    argv_off,
-                    argc,
-                    dst: opt_reg(dst),
-                },
-                sp,
-            );
+            return Ok(crate::pkg::body::asyncfn::call::make_future(self, ret_ty));
         }
         Ok(ret_ty)
     }
 
-    /// Inline a small, non-recursive instance method body at the call site.
-    /// Returns `true` when it compiled the body; `false` to emit `Call`.
-    ///
-    /// SUSPENDED (the two-pkg store batch): the splice re-interns the
-    /// body's pooled operand lists into the caller's pool, and a body
-    /// reaching a host fn with `any` params (the nmap `hv` lanes) then
-    /// reads its site types from the caller's register file through a
-    /// pool the peephole has since re-rewritten — the site types scramble
-    /// (`store.kv.put(id, box)` decoded its KEY as the table). Until the
-    /// rewriter tracks the register-type table in lockstep, methods stay
-    /// real calls: `Call` to the compiled Inst keeps every argv span and
-    /// its site types exact. (P1.3's perf stays for FREE fns, whose
-    /// bodies never cross the host lanes in the corpus.)
-    #[allow(clippy::too_many_arguments)]
-    pub(crate) fn try_inline_method(
-        &mut self,
-        dname: IdentId,
-        struct_subst: &[(rut_ir::Name, TypeId)],
-        self_ty: TypeId,
-        mnode: InFile<Handle<MethodDeclNode>>,
-        mname: IdentId,
-        recv: u16,
-        aregs: &[u16],
-        ptys: &[TypeId],
-        ret_ty: TypeId,
-        sp: ModuleFileSpan,
-    ) -> bool {
-        let _ = (
-            dname,
-            struct_subst,
-            self_ty,
-            mnode,
-            mname,
-            recv,
-            aregs,
-            ptys,
-            ret_ty,
-            sp,
-        );
-        false
+    fn key_of_node<T: rut_ast::NodeKind>(&self, at: InFile<Handle<T>>) -> NodeKey {
+        self.pkg_scope.node_key(at.file, at.value.any())
     }
 
-    /// Inline a small, non-recursive free-function body at the call site.
-    /// Returns `true` when it compiled the body; `false` to emit `Call`.
-    /// Params bind to the argument registers directly — `Op::Call` copies
-    /// slots without deep-copying value args, so the inline keeps the
-    /// exact aliasing behavior of the call it replaces. Trait-obj params
-    /// bind without origins (vtable dispatch inside the body —
-    /// conservative, like [`Self::try_inline_method`]'s params).
-    #[allow(clippy::too_many_arguments)]
-    pub(crate) fn try_inline_free_fn(
+    fn bound_rows(
         &mut self,
-        name: IdentId,
-        fnode: InFile<Handle<FnNode>>,
+        file: ModuleId,
+        bounds: &[(rut_ast::Name, TyRef)],
         subst: &[(rut_ir::Name, TypeId)],
-        aregs: &[u16],
-        ptys: &[TypeId],
-        ret_ty: TypeId,
-        sp: ModuleFileSpan,
-    ) -> bool {
-        const MAX_STMTS: usize = 24;
-        const MAX_DEPTH: usize = 4;
-        // the inline stack keys (owner, method) — free fns have no owner
-        if self.splice.stack.len() >= MAX_DEPTH || self.splice.stack.contains(&(name, name)) {
-            return false;
-        }
-        // a trait-obj parameter loses its per-call origin specialization
-        // in an inline (one clone per concrete argument,
-        // each binding statically) — that boundary can't splice, so the
-        // call stays a call
-        if ptys
-            .iter()
-            .any(|&t| matches!(self.types.table().kind(t), TyKind::IfaceObj { .. }))
-        {
-            return false;
-        }
-        let fd = fnode.get(self.pkg_scope.files()).clone();
-        if fd.is_async() {
-            return false; // `async` is diagnosed when the body is compiled
-        }
-        // a bodiless signature (an intrinsic row; a host row's thunk
-        // never queues here) has no statements to splice — never a
-        // fastpath candidate
-        let Some(body) = fd.body else {
-            return false;
-        };
-        let stmts = body.get(self.ast()).stmts.clone();
-        if stmts.len() > MAX_STMTS {
-            return false;
-        }
-        let saved_inline_ret = self.splice.ret;
-        let saved_inline_self = self.splice.self_reg;
-        // the callee's union-spelled bounds gate the spliced body (RFC
-        // 0043 §3) — a free function has no struct
-        let fbounds: Vec<(rut_ir::Name, InFile<TyRef>)> = fd
-            .bounds
-            .iter()
-            .map(|(g, t)| {
-                (
-                    self.pkg_scope.ir_name(fnode.file, *g),
-                    InFile::new(fnode.file, *t),
-                )
-            })
-            .collect();
-        let caller = self.env.splice_frame(
-            self.pkg_scope,
-            &mut *self.types,
-            subst.to_vec(),
-            ret_ty,
-            &fbounds,
-        );
-        let base = self.fn_scope.mark();
-        let params: Vec<ParamRef> = fd.params.clone();
-        let mut ai = 0usize;
-        for p in &params {
-            let ParamRef::Param(ph) = *p else {
-                continue;
+        member: &NodeKey,
+    ) -> Vec<BoundRow> {
+        let mut out = Vec::new();
+        for (g, t) in bounds {
+            let param = GenericParamKey {
+                owner: member.clone(),
+                param: g.ident,
             };
-            let (pname, ty) = {
-                let n = ph.get(self.ast());
-                (self.ir_name(n.name), n.ty)
-            };
-            self.fn_scope.bind(
-                pname.clone(),
-                aregs[ai],
-                ptys[ai],
-                // params are mutable by default — no const params
-                false,
-                Vec::new(),
+            let bound = self.bound_target(file, *t, subst);
+            out.push(BoundRow { param, bound });
+        }
+        out
+    }
+
+    fn bound_target(
+        &mut self,
+        file: ModuleId,
+        t: TyRef,
+        subst: &[(rut_ir::Name, TypeId)],
+    ) -> BoundTarget {
+        if let TyRef::Union(h) = t {
+            let elems = h.get(self.pkg_scope.ast(file)).elems.clone();
+            return BoundTarget::Union(
+                elems
+                    .into_iter()
+                    .map(|e| self.bound_ty_key(file, e, subst))
+                    .collect(),
             );
-            self.env
-                .note_union_binding(self.pkg_scope, self.module(), pname.id, ty);
-            ai += 1;
         }
-        let res = self.new_reg(ret_ty);
-        let l_end = self.new_label();
-        self.splice.ret = Some((res, l_end));
-        self.splice.stack.push((name, name));
-        // the spliced body's TAIL answers too (the implicit-return law
-        // the full compile applies): its value moves into the inline
-        // result slot — `return`s wrote it directly during the splice.
-        // A nil tail (or a tail-if whose arms all return) answers
-        // through the fallback: nothing to move.
-        let diag_mark = self.build.diags().len();
-        let tail_res = self.compile_block_value(body, Some(ret_ty));
-        if let Ok(Some(t)) = &tail_res {
-            if *t != TY_NIL {
-                self.mov_slot(res, self.code.last_reg(), *t, sp);
+        let ty = self.resolve_bound_ast(file, t, subst);
+        if let TyKind::IfaceObj { iface_id, .. } = *self.types.table().kind(ty) {
+            if let Some(key) = self.types.iface_key(iface_id).cloned() {
+                return BoundTarget::Iface(key);
             }
         }
-        self.splice.stack.pop();
-        self.bind(l_end);
-        self.fn_scope.unwind(base);
-        self.env.restore(caller);
-        self.splice.ret = saved_inline_ret;
-        self.splice.self_reg = saved_inline_self;
-        let _ = sp;
-        if tail_res.is_err() {
-            // the splice is speculative: a failed attempt's diagnostics
-            // come back OUT — the callee's real body compile (its own
-            // queue root) reports each site exactly once. Leaving the
-            // splice's copy in made `rut run` print the same error twice
-            // (once from the splice inside the caller, once from the
-            // body).
-            self.build.truncate_diags(diag_mark);
-            return false;
+        BoundTarget::Type(self.types.key_of(ty))
+    }
+
+    fn bound_ty_key(
+        &mut self,
+        file: ModuleId,
+        t: TyRef,
+        subst: &[(rut_ir::Name, TypeId)],
+    ) -> TypeKey {
+        let ty = self.resolve_bound_ast(file, t, subst);
+        self.types.key_of(ty)
+    }
+
+    fn resolve_bound_ast(
+        &mut self,
+        file: ModuleId,
+        t: TyRef,
+        subst: &[(rut_ir::Name, TypeId)],
+    ) -> TypeId {
+        self.in_module(file, |this| {
+            Some(this.types.resolve(
+                this.build,
+                this.pkg_scope,
+                this.names,
+                &mut AskCtx::new(this.inputs, this.pkg_scope, this.hosts),
+                file,
+                t,
+                subst,
+                None,
+            ))
+        })
+        .unwrap_or(TY_ERR)
+    }
+
+    pub(crate) fn local_member_key(
+        &mut self,
+        owner: &crate::keyed::DeclEntry,
+        mnode: InFile<Handle<MethodDeclNode>>,
+        receiver: TypeId,
+        subst: &[(rut_ir::Name, TypeId)],
+        ptys: &[TypeId],
+        ret: TypeId,
+    ) -> MemberKey {
+        let md = mnode.get(self.pkg_scope.files()).clone();
+        let owner_key = owner.key.clone();
+        let member_key = self.key_of_node(mnode);
+        let type_args: Vec<TypeKey> = subst.iter().map(|(_, t)| self.types.key_of(*t)).collect();
+        let requires = self.bound_rows(mnode.file, &md.bounds, subst, &member_key);
+        let sig = MemberSig {
+            generics: md
+                .generics
+                .iter()
+                .map(|g| self.pkg_scope.ir_name(mnode.file, *g))
+                .collect(),
+            takes_self: md
+                .params
+                .first()
+                .is_some_and(|p| self.pkg_scope.is_self_param(*p)),
+            params: ptys.iter().map(|t| self.types.key_of(*t)).collect(),
+            ret: self.types.key_of(ret),
+            is_async: md.is_async(),
+            marker: md.marker().map(|m| self.pkg_scope.ir_name(mnode.file, m)),
+            requires,
+            vis: match md.vis() {
+                Some(Vis::Pub) => FieldVis::Pub,
+                Some(Vis::Pkg) => FieldVis::Pkg,
+                _ => FieldVis::Private,
+            },
+        };
+        MemberKey {
+            owner: owner_key,
+            member: member_key.clone(),
+            receiver: self.types.key_of(receiver),
+            type_args: type_args.clone(),
+            sig,
+            body: Some(BodyKey::Node {
+                node: member_key,
+                type_args,
+            }),
         }
-        self.code.set_last_reg(res);
-        true
+    }
+
+    #[allow(clippy::too_many_arguments)] // the resolved call facts — plumbing
+    pub(crate) fn record_local_method_target(
+        &mut self,
+        dname: IdentId,
+        mnode: InFile<Handle<MethodDeclNode>>,
+        receiver: TypeId,
+        subst: &[(rut_ir::Name, TypeId)],
+        ptys: &[TypeId],
+        ret: TypeId,
+        is_async: bool,
+    ) {
+        if let Some(d) = self.build.find_data(self.pkg_scope, dname).cloned() {
+            let mk = self.local_member_key(&d, mnode, receiver, subst, ptys, ret);
+            self.recorder.note_target(CallTarget::Method(mk));
+        }
+        self.recorder.note_async(is_async);
+    }
+
+    #[allow(clippy::too_many_arguments)] // the resolved call facts — plumbing
+    pub(crate) fn note_inherent(
+        &mut self,
+        dname: IdentId,
+        mnode: InFile<Handle<MethodDeclNode>>,
+        receiver: TypeId,
+        subst: &[(rut_ir::Name, TypeId)],
+        params: &[TypeId],
+        ret: TypeId,
+        is_async: bool,
+    ) {
+        let mut ptys = vec![receiver];
+        ptys.extend_from_slice(params);
+        self.record_local_method_target(dname, mnode, receiver, subst, &ptys, ret, is_async);
     }
 }

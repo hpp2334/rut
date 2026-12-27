@@ -52,37 +52,39 @@ pub(crate) fn mirror_ok(io: Option<&dyn env::Io>) -> bool {
     BUILTIN_FILES.iter().all(|(rel, src)| copied(rel, src))
 }
 
-/// the record a source file sits at — its path relative to the
+/// the module path a source file sits at — its path relative to the
 /// package's `src/` shell (`index.rut`, `layout.rut`,
 /// `layout/grid.rut`). A non-source row (the manifest) is not a
-/// package file. The module key derives from it at the stamp
-/// ([`rut_compiler::ModuleEdges::key_of`]).
-fn prelude_record(rel: &str) -> Option<String> {
+/// package file. The module name derives from it at the stamp
+/// ([`rut_compiler::ModuleEdges::name_of`]).
+fn prelude_module_path(rel: &str) -> Option<String> {
     rel.strip_prefix("src/").map(str::to_string)
 }
 
 /// one mounted tree file: its own store-path origin, the package name on
-/// the `module` stamp, the real `src_path` (the definition URI), and
-/// the file's record (its module key computed at the stamp).
+/// the `package` stamp, the real `src_path` (the definition URI), and
+/// the file's module path (its module name computed at the stamp).
 fn tree_file(
     names: &mut Interner,
     lane: Lane,
     pkg: &str,
     rel: &str,
     src: &str,
-    record: Option<String>,
+    module_path: Option<String>,
 ) -> File {
     let path = store_path(BUILTIN_MIRROR, rel);
-    let mod_path = record.as_deref().map(rut_compiler::ModuleEdges::key_of);
+    let module_name = module_path
+        .as_deref()
+        .map(rut_compiler::ModuleEdges::name_of);
     File::from_src(
         names,
         Stamp {
             lane,
             origin: path.clone(),
             src_path: Some(path.clone()),
-            module: Some(pkg.to_string()),
-            record,
-            mod_path,
+            package: Some(pkg.to_string()),
+            module_path,
+            module_name,
         },
         src.to_string(),
     )
@@ -102,14 +104,14 @@ pub fn index(names: &mut Interner) -> Vec<File> {
                 BUILTIN_PKG,
                 rel,
                 src,
-                prelude_record(rel),
+                prelude_module_path(rel),
             )
         })
         .collect();
     // the root module leads (`files[0]` is the package root by law)
     if let Some(root) = core
         .iter()
-        .position(|f| f.stamp.mod_path.as_deref() == Some(""))
+        .position(|f| f.stamp.module_name.as_deref() == Some(""))
     {
         let file = core.remove(root);
         core.insert(0, file);

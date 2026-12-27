@@ -109,8 +109,8 @@ pub(crate) fn members_for<'a>(
     }
     // the receiver's type head is a COMPUTED name (the inferred
     // `RequestBuilder` behind `let b = builder()`), not a spelling
-    // the file binds — the file scope answers first, the doc's
-    // import pkgs the fallback ([`type_via_imports`])
+    // the file binds — the file scope answers first, then the
+    // doc's import packages ([`type_via_imports`])
     let ty = ty_id
         .and_then(|id| type_decl(w, file, id))
         .or_else(|| ty_id.and_then(|id| type_via_imports(w, file, id)))?;
@@ -149,7 +149,7 @@ pub(crate) fn members_for<'a>(
 /// TARGET's exported names — its visible decls, its re-exports (with
 /// their "re-export of …" detail), and its namespaces. The specifier
 /// decides the target: an own-package specifier resolves through
-/// [`ModuleEdges::resolve`] from the importing file's record; a bare
+/// [`ModuleEdges::resolve`] from the importing file's module path; a bare
 /// specifier is the dep's barrel row. A namespace clause or a
 /// refused specifier answers empty. `None` = the cursor is not on an
 /// import edge.
@@ -165,7 +165,12 @@ pub(crate) fn import_exports<'a>(
     if matches!(d.clause, ImportClause::Namespace(_)) {
         return Some(Vec::new());
     }
-    let record = w.file(file).stamp.record.as_deref().unwrap_or("index.rut");
+    let module_path = w
+        .file(file)
+        .stamp
+        .module_path
+        .as_deref()
+        .unwrap_or("index.rut");
     match rut_ast::parser::spec_kind(&d.spec.text) {
         Ok(SpecKind::Bare) => {
             let tree = PkgTree::of(w, Some(d.spec.text.as_str()), file);
@@ -176,11 +181,11 @@ pub(crate) fn import_exports<'a>(
             Some(surface_rows(w, file, &tree, m, f, true))
         }
         Ok(_) => {
-            let Ok(stem) = ModuleEdges::resolve(record, &d.spec.text) else {
+            let Ok(stem) = ModuleEdges::resolve(module_path, &d.spec.text) else {
                 return Some(Vec::new());
             };
-            let tree = PkgTree::of(w, w.file(file).stamp.module.as_deref(), file);
-            let Some(m) = tree.row_of_key(&stem) else {
+            let tree = PkgTree::of(w, w.file(file).stamp.package.as_deref(), file);
+            let Some(m) = tree.row_of_stem(&stem) else {
                 return Some(Vec::new());
             };
             let Some(f) = tree.file_of(m) else {
@@ -212,7 +217,7 @@ fn surface_rows<'a>(
         }
     };
     let target = w.file(f);
-    let asking = w.file(file).stamp.module.as_deref();
+    let asking = w.file(file).stamp.package.as_deref();
     let mut rows: Vec<ExportRow<'a>> = Vec::new();
     // the import is the gate-opener, so the visibility dial reads the
     // tree's crossing law (this IS the import that names them)

@@ -135,7 +135,7 @@ fn compile_pkg(root: &str, files: &[(&str, &str)], deps: &[&str]) -> rut_compile
                 file.to_string(),
                 rut_compiler::ModuleSource {
                     text: text.to_string(),
-                    file: file.to_string(),
+                    module_path: file.to_string(),
                 },
             )
         })
@@ -341,6 +341,40 @@ fn both_records_present_is_the_loud_ambiguity_root_and_nested() {
         &[err.to_string()],
         "both `a/b.rut` and `a/b/index.rut` exist; the spelling is ambiguous — keep one",
     );
+}
+
+#[test]
+fn a_staged_doubled_module_spelling_is_the_i4_diagnostic() {
+    // staged input can carry both spellings (the source-zip and disk
+    // loaders refuse jammed); the graph gate names both module paths
+    // instead of panicking in the load
+    let g = compile_pkg(
+        "import { value } from \"@/layout\";\noffer function main() -> i32 { return value(); }\n",
+        &[
+            (
+                "layout.rut",
+                "export function value() -> i32 { return 1; }\n",
+            ),
+            (
+                "layout/index.rut",
+                "export function value() -> i32 { return 2; }\n",
+            ),
+        ],
+        &[],
+    );
+    assert!(
+        g.diags
+            .iter()
+            .any(|d| d.msg.contains("`layout.rut`") && d.msg.contains("`layout/index.rut`")),
+        "I4 names both module paths: {:?}",
+        g.diags
+    );
+    assert_eq!(
+        g.diags[0].file.as_deref(),
+        Some("app/layout"),
+        "the gate labels the diagnostic with the module name"
+    );
+    assert!(g.program.is_none(), "a doubled spelling links nothing");
 }
 
 #[test]

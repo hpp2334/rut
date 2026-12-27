@@ -43,7 +43,7 @@ use rut_ast::{ImportNode, ItemRef};
 use rut_compiler::{valid_pkg_name, ModuleEdges, ModuleSource};
 use rut_driver::{Manifest, Pkg};
 
-/// One assembled package's module files, keyed by module key (`""` =
+/// One assembled package's module files, keyed by module name (`""` =
 /// the pkg root's `index.rut`).
 pub struct PkgFiles {
     /// the bare pkg name — an import's bare specifier and the diag
@@ -59,24 +59,24 @@ pub struct FileSrc {
     /// the NORMALIZED text — the byte space every span of the lane
     /// speaks (the parse lane's ranges ride the same normalization)
     pub text: String,
-    /// the record the file mounts under — its `src/`-relative path
+    /// the module path the file mounts under — its `src/`-relative path
     /// (the row the assembled tree lays)
-    pub record: String,
+    pub module_path: String,
 }
 
-/// the record a module key answers when the stamp carries none — the
-/// root key spells the root's barrel, every other key the single-file
-/// form
-fn key_record(key: &str) -> String {
-    if key.is_empty() {
+/// the module path a module name answers when the stamp carries none —
+/// the root name spells the root's barrel, every other name the
+/// single-file form
+fn name_module_path(module_name: &str) -> String {
+    if module_name.is_empty() {
         "index.rut".to_string()
     } else {
-        format!("{key}.rut")
+        format!("{module_name}.rut")
     }
 }
 
-/// The dep world off the world store: every (module, key)-stamped
-/// file joins its module's group (first-wins per module key — a
+/// The dep world off the world store: every (package, module name)-stamped
+/// file joins its module's group (first-wins per module name — a
 /// re-walk or a bundle twin never doubles a file). Unstamped
 /// files (plain workspace entries, the server's scan) are nobody's
 /// package and stay out; `builtin` stays out (the engine compiles and
@@ -88,35 +88,38 @@ pub fn groups_from_files(w: &World) -> Vec<PkgFiles> {
     let mut groups: BTreeMap<String, PkgFiles> = BTreeMap::new();
     for id in w.files() {
         let f = w.file(id);
-        let Some(module) = f.stamp.module.clone() else {
+        let Some(package) = f.stamp.package.clone() else {
             continue;
         };
-        if module == rut_driver::BUILTIN_PKG {
+        if package == rut_driver::BUILTIN_PKG {
             continue;
         }
-        let key = f.stamp.mod_path.clone().unwrap_or_default();
-        let name = module.clone();
-        if !groups.contains_key(&name) {
-            order.push(name.clone());
+        let module_name = f.stamp.module_name.clone().unwrap_or_default();
+        if !groups.contains_key(&package) {
+            order.push(package.clone());
             groups.insert(
-                name.clone(),
+                package.clone(),
                 PkgFiles {
-                    module,
+                    module: package.clone(),
                     files: BTreeMap::new(),
                 },
             );
         }
-        let g = groups.get_mut(&name).expect("just inserted");
-        if g.files.contains_key(&key) {
+        let g = groups.get_mut(&package).expect("just inserted");
+        if g.files.contains_key(&module_name) {
             continue;
         }
-        let record = f.stamp.record.clone().unwrap_or_else(|| key_record(&key));
+        let module_path = f
+            .stamp
+            .module_path
+            .clone()
+            .unwrap_or_else(|| name_module_path(&module_name));
         g.files.insert(
-            key,
+            module_name,
             FileSrc {
                 uri: f.stamp.origin.clone(),
                 text: f.doc.src().to_string(),
-                record,
+                module_path,
             },
         );
     }
@@ -133,12 +136,12 @@ pub fn merged_doc_diags(
     doc_uri: &str,
     doc_src: &str,
     pkg: Option<String>,
-    mod_path: Option<String>,
+    module_name: Option<String>,
     groups: Vec<PkgFiles>,
     parse_diags: Vec<Diagnostic>,
 ) -> Vec<Diagnostic> {
     let Some(pkg) = pkg else { return parse_diags };
-    let hits = check_doc(doc_uri, doc_src, &pkg, mod_path.as_deref(), groups);
+    let hits = check_doc(doc_uri, doc_src, &pkg, module_name.as_deref(), groups);
     crate::feature::analysis::merge_diags(parse_diags, hits)
 }
 
@@ -150,24 +153,24 @@ pub fn check_doc(
     doc_uri: &str,
     doc_src: &str,
     doc_pkg: &str,
-    doc_mod_path: Option<&str>,
+    doc_module_name: Option<&str>,
     mut groups: Vec<PkgFiles>,
 ) -> Vec<Diagnostic> {
     if !valid_pkg_name(doc_pkg) {
         return Vec::new(); // no package name composes nothing
     }
-    let path = doc_mod_path.unwrap_or("").to_string();
+    let module_name = doc_module_name.unwrap_or("").to_string();
     // the LIVE text, canonicalized through the Cow door — borrowed when
     // LF-clean, one pass when dirty (the check lane never hands out
     // tokens; it only builds text rows for the world's own parse)
     let doc_text = crate::doc::canonical(doc_src).into_owned();
     // the doc's package rides its LIVE text: find (or synthesize) the
     // group and upsert the doc's file — an unsaved buffer is the truth
-    // for its own module key, the stamps only name the place
+    // for its own module name, the stamps only name the place
     let slot = match groups.iter_mut().find(|g| g.module == doc_pkg) {
         Some(g) => g,
         None => {
-            if !path.is_empty() {
+            if !module_name.is_empty() {
                 return Vec::new(); // a child of a pkg with no root cannot assemble
             }
             groups.push(PkgFiles {
@@ -177,20 +180,20 @@ pub fn check_doc(
             groups.last_mut().expect("just pushed")
         }
     };
-    let record = slot
+    let module_path = slot
         .files
-        .get(&path)
-        .map(|f| f.record.clone())
-        .unwrap_or_else(|| key_record(&path));
+        .get(&module_name)
+        .map(|f| f.module_path.clone())
+        .unwrap_or_else(|| name_module_path(&module_name));
     slot.files.insert(
-        path,
+        module_name,
         FileSrc {
             uri: doc_uri.to_string(),
             text: doc_text,
-            record,
+            module_path,
         },
     );
-    // (spec, module key) -> (uri, text) — the mapping table the file
+    // (spec, module name) -> (uri, text) — the mapping table the file
     // stamps name; the doc's upsert already owns its own row
     let mut where_: BTreeMap<(String, String), (String, String)> = BTreeMap::new();
     for g in &groups {
@@ -289,8 +292,8 @@ fn degraded_diags(group: &PkgFiles, doc_pkg: &str) -> Option<Vec<Diag>> {
                 p.clone(),
                 FileSrc {
                     uri: f.uri.clone(),
-                    text: blank_dangling_edges(&f.text, group, &f.record),
-                    record: f.record.clone(),
+                    text: blank_dangling_edges(&f.text, group, &f.module_path),
+                    module_path: f.module_path.clone(),
                 },
             )
         })
@@ -309,15 +312,19 @@ fn degraded_diags(group: &PkgFiles, doc_pkg: &str) -> Option<Vec<Diag>> {
 /// kept. Byte-preserving by construction, so every span the degraded
 /// run reports indexes the same offsets the mapping table's ORIGINAL
 /// texts hold — never a misplaced squiggle.
-fn blank_dangling_edges(text: &str, group: &PkgFiles, record: &str) -> String {
+fn blank_dangling_edges(text: &str, group: &PkgFiles, module_path: &str) -> String {
     // the degraded copy parses on its own table — the walk only
     // slices spans, no id leaves this function
     let doc = crate::doc::Document::parse(text.to_string(), &mut Interner::new());
     let ast = doc.ast();
     let mut bytes = text.as_bytes().to_vec();
-    // the records the degraded group carries — an own-package target
-    // one of them answers stands
-    let records: Vec<String> = group.files.values().map(|f| f.record.clone()).collect();
+    // the module paths the degraded group carries — an own-package
+    // target one of them answers stands
+    let module_paths: Vec<String> = group
+        .files
+        .values()
+        .map(|f| f.module_path.clone())
+        .collect();
     for it in ast.root().items(ast) {
         let ItemRef::Import(uh) = it else {
             continue;
@@ -328,8 +335,8 @@ fn blank_dangling_edges(text: &str, group: &PkgFiles, record: &str) -> String {
             Ok(SpecKind::Bare) if u.spec.text == rut_driver::BUILTIN_PKG => true,
             // a bare name is a dep the doc-only world lacks
             Ok(SpecKind::Bare) => false,
-            Ok(_) => match ModuleEdges::probe_rows(record, &u.spec.text) {
-                Ok(probes) => probes.iter().any(|p| records.contains(p)),
+            Ok(_) => match ModuleEdges::probe_rows(module_path, &u.spec.text) {
+                Ok(probes) => probes.iter().any(|p| module_paths.contains(p)),
                 Err(_) => false,
             },
             // the specifier is malformed — the parse panel owns it
@@ -383,10 +390,10 @@ fn build_world(groups: &[PkgFiles]) -> Vec<Pkg> {
                 continue;
             }
             children.insert(
-                f.record.clone(),
+                f.module_path.clone(),
                 ModuleSource {
                     text: f.text.clone(),
-                    file: f.record.clone(),
+                    module_path: f.module_path.clone(),
                 },
             );
         }

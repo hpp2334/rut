@@ -76,14 +76,14 @@ const BIZ_APP: &str = include_str!("../rut/biz/src/app/index.rut");
 const BIZ_ROW: &str = include_str!("../rut/biz/src/row/index.rut");
 
 /// One staged child FILE — the mirror's row for a file an import edge
-/// reaches, spelled as the loader would stage it: the record is the
-/// file's path under the package's `src/` shell.
-fn child_mod(record: &str, text: &str) -> (String, rut_compiler::ModuleSource) {
+/// reaches, spelled as the loader would stage it: the module path is
+/// the file's path under the package's `src/` shell.
+fn child_mod(module_path: &str, text: &str) -> (String, rut_compiler::ModuleSource) {
     (
-        record.to_string(),
+        module_path.to_string(),
         rut_compiler::ModuleSource {
             text: text.to_string(),
-            file: record.to_string(),
+            module_path: module_path.to_string(),
         },
     )
 }

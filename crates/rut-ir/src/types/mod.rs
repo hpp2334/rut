@@ -17,6 +17,6 @@ pub use boot::{
 };
 pub use crossing::{Node, Shape, SHAPE_CAP};
 pub use eq::{EqLaw, OptLaw};
-pub use kind::{FieldInfo, FieldVis, Inst, RutType, TyKind};
+pub use kind::{FieldInfo, FieldVis, RutType, TyKind};
 pub use prim::{ElemRepr, PrimTy, Repr, TypeId};
 pub use table::{TypeTable, BOOT_LEN};

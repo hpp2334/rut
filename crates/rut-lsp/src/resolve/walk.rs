@@ -13,7 +13,7 @@ use super::cursor::{member_span, path_seg, Cursor, ImportAt};
 use super::def::Def;
 use crate::doc::is_cap;
 use crate::resolve::mods::PkgTree;
-use crate::resolve::pkg::{import_map, matches_pkg};
+use crate::resolve::pkg::matches_pkg;
 use crate::resolve::{
     ambiguous_scope, file_scope, member, prefer_mounted, qualified_module, qualified_scope,
     CandRow, MemberHit, MemberTarget,
@@ -116,8 +116,13 @@ fn spec_module_defs(w: &World, file: FileId, spec: &str) -> Vec<Def> {
             })
             .unwrap_or_default(),
         Ok(_) => {
-            let record = w.file(file).stamp.record.as_deref().unwrap_or("index.rut");
-            namespace_module_defs(w, file, record, spec)
+            let module_path = w
+                .file(file)
+                .stamp
+                .module_path
+                .as_deref()
+                .unwrap_or("index.rut");
+            namespace_module_defs(w, file, module_path, spec)
         }
         Err(_) => Vec::new(),
     }
@@ -125,12 +130,12 @@ fn spec_module_defs(w: &World, file: FileId, spec: &str) -> Vec<Def> {
 
 /// the module an OWN-package specifier names — the stem row, its file
 /// top
-fn namespace_module_defs(w: &World, file: FileId, record: &str, spec: &str) -> Vec<Def> {
-    let Ok(stem) = ModuleEdges::resolve(record, spec) else {
+fn namespace_module_defs(w: &World, file: FileId, module_path: &str, spec: &str) -> Vec<Def> {
+    let Ok(stem) = ModuleEdges::resolve(module_path, spec) else {
         return Vec::new();
     };
-    let tree = PkgTree::of(w, w.file(file).stamp.module.as_deref(), file);
-    match tree.row_of_key(&stem) {
+    let tree = PkgTree::of(w, w.file(file).stamp.package.as_deref(), file);
+    match tree.row_of_stem(&stem) {
         Some(m) => match tree.file_of(m) {
             Some(f) => vec![module_def(&tree, m, f)],
             None => Vec::new(),
@@ -419,9 +424,9 @@ fn target_defs(w: &World, target: &MemberTarget) -> Vec<Def> {
 
 /// the pkg's ROOT file — where a bare specifier's click lands. Among
 /// the world's `matches_pkg` files only the root-shaped ones count: the
-/// root `index.rut` (`mod_path == Some("")` — how a dep walk /
+/// root `index.rut` (`module_name == Some("")` — how a dep walk /
 /// scan mounts the root) first, then the flat roots
-/// (no record — how a flat dep's root file mounts).
+/// (no module path — how a flat dep's root file mounts).
 /// Equals once more tie-broken toward the
 /// MOUNTED closure: a scheme'd origin (`file://`, `bundle:`) is a real
 /// artifact this workspace pinned, the scheme-less one an ambient
@@ -438,14 +443,17 @@ pub(crate) fn pkg_root_index(w: &World, file: FileId, pkg: &str) -> Option<FileI
                 && matches_pkg(w.file(*id), pkg)
                 && w.file(*id)
                     .stamp
-                    .mod_path
+                    .module_name
                     .as_deref()
                     .is_none_or(|p| p.is_empty())
         })
         .collect();
     roots.sort_by_key(|id| {
         let f = w.file(*id);
-        (f.stamp.record.is_none(), !f.stamp.origin.contains("://"))
+        (
+            f.stamp.module_path.is_none(),
+            !f.stamp.origin.contains("://"),
+        )
     });
     roots.into_iter().next()
 }
@@ -455,11 +463,12 @@ pub(crate) fn pkg_root_index(w: &World, file: FileId, pkg: &str) -> Option<FileI
 /// THROUGH A VALUE (a member's declared type, a binding's inferred
 /// head, a module const's), not spelled at the cursor, so the
 /// file-scope law does not gate it — the import graph restricts the
-/// search ([`chain_for`]), the mounted-over-embed preference stages
-/// the hits ([`prefer_mounted`]), and `None` when the name has no
-/// indexed decl anywhere (a bare miss, kept distinct from an empty
-/// hit list). Spelled type tokens answer through the file scope (the
-/// name lanes).
+/// search ([`chain_for`]: the queried file's own decls plus the
+/// packages its import edges name, and ambient rows), the
+/// mounted-over-embed preference stages the hits ([`prefer_mounted`]),
+/// and `None` when the name has no indexed decl there (a bare miss,
+/// kept distinct from an empty hit list). Spelled type tokens answer
+/// through the file scope (the name lanes).
 pub(crate) fn type_targets(w: &World, file: FileId, id: IdentId) -> Option<Vec<Def>> {
     let defs: Vec<Def> = chain_for(w, file, id)
         .into_iter()
@@ -475,34 +484,35 @@ pub(crate) fn type_targets(w: &World, file: FileId, id: IdentId) -> Option<Vec<D
     }
 }
 
-/// the world restricted to the pkg that declares `name` — the
-/// computed-head lane's gate (typeDefinition's value-reached type
-/// heads; the spelling lanes answer through the file scope instead).
-/// An import the world cannot satisfy falls back to the flat world
-/// (navigation for a computed head: better a broad answer than none)
+/// the candidate files for a computed-head lookup — the queried file
+/// itself, the packages its import edges name, and the ambient rows.
+/// A computed head the file neither declares nor imports has no
+/// foreign candidate: no flat-world sweep exists.
 fn chain_for(w: &World, file: FileId, id: IdentId) -> Vec<&File> {
-    let imported = import_map(w.file(file));
-    // the row's specifier names its package: a bare specifier is the
+    let doc = w.file(file);
+    // the specifiers resolve to PACKAGES: a bare specifier is its
     // dep's name, an own specifier the doc's own package
-    let pkg = imported
-        .get(&id)
-        .and_then(|spec| match rut_ast::parser::spec_kind(spec) {
-            Ok(SpecKind::Bare) => Some(spec.clone()),
-            _ => w.file(file).stamp.module.clone(),
-        });
-    match pkg {
-        Some(pkg) => {
-            let filtered: Vec<&File> = w
-                .chain(file)
-                .map(|id| w.file(id))
-                .filter(|f| matches_pkg(f, &pkg))
-                .collect();
-            if filtered.is_empty() {
-                w.chain(file).map(|id| w.file(id)).collect()
-            } else {
-                filtered
-            }
+    let mut pkgs: Vec<&str> = Vec::new();
+    for u in doc.imports() {
+        let p = match rut_ast::parser::spec_kind(u.spec()) {
+            Ok(SpecKind::Bare) => u.spec(),
+            _ => match doc.stamp.package.as_deref() {
+                Some(m) => m,
+                None => continue,
+            },
+        };
+        if !pkgs.contains(&p) {
+            pkgs.push(p);
         }
-        None => w.chain(file).map(|id| w.file(id)).collect(),
     }
+    let mut out: Vec<&File> = Vec::new();
+    for id0 in w.chain(file) {
+        let f = w.file(id0);
+        let imported = pkgs.iter().any(|pkg| matches_pkg(f, pkg));
+        let ambient = f.ty(id).is_some_and(|t| t.ambient());
+        if id0 == file || imported || ambient {
+            out.push(f);
+        }
+    }
+    out
 }

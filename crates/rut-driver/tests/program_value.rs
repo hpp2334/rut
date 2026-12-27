@@ -132,7 +132,7 @@ fn hand_built_child_records_name_the_same_child_file() {
             key.to_string(),
             rut_compiler::ModuleSource {
                 text: "export function x() -> i64 { return 1; }\n".to_string(),
-                file: file.to_string(),
+                module_path: file.to_string(),
             },
         )])
     };

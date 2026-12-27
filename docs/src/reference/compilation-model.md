@@ -16,10 +16,12 @@ equivalence, and no artifact wire to stay compatible with.
 ```text
 compile:     sources + manifests → one package graph (lex/parse, collect)
 check:       resolve + typecheck; every import resolves against the offered world
-LIR:         bodies compile (monomorphize), optimize, emit typed bytecode
-generics:    a generic body is checked once in its owner; each instantiation
-             is emitted beside its owner where it is met
-finish:      the walk's finish lays the one Program and finishes it
+package:     each package compiles alone to one PkgCompiledData
+             (declarations, keyed types, templates, bodies, dispatch)
+templates:   a generic body is checked once in its owner as a template;
+             each specialization is lowered where a call site asks for it
+link:        the Linker mints the program ids and lays the one Program;
+             Program::finish completes the machine's tables
 run:         boot the VM and drive the offer function
 ```
 
@@ -27,9 +29,9 @@ run:         boot the VM and drive the offer function
 |---|---|---|
 | compile | the closure's sources become one package graph; every package is collected and gated once | [The frontend](frontend.md) |
 | check | resolve + typecheck every package; an import leaf, member, or type that does not bind is a compile diagnostic | [The compiler pipeline](compiler.md) |
-| LIR | bodies compile one at a time; a generic body is checked once against placeholders; the fixed optimizer runs; typed bytecode comes out | [The compiler pipeline](compiler.md) |
-| generics | an instantiation a consumer meets is emitted beside its owner in the owner's name world — one row program-wide, no consumer-side materialization | [The compiler pipeline](compiler.md) |
-| finish | the walk's `Emitter::finish` lays the one `Program` — ids final at their mint, the machine's tables computed once — and answers it | [The compiler pipeline](compiler.md) |
+| package | one package compile owns its names, local type table, typed IR and emit handle; it reads dependency compiled data only and answers `PkgCompiledData` | [The compiler pipeline](compiler.md) |
+| templates | exported generics, public generic methods, field initializers and reachable generics are checked once as templates; a specialization is lowered on demand with the owner's data | [The compiler pipeline](compiler.md) |
+| link | `Linker::link` assigns final ids, maps local ids and slots, deduplicates body keys, maps dispatch rows and calls `Program::finish` | [The compiler pipeline](compiler.md) |
 | run | mount, install host rows, boot, drive | [Loading and the embed loop](loading.md) |
 
 The stages are the model's wiring, not the API's surface: a consumer
@@ -38,11 +40,13 @@ a source zip is read as bytes, and both end at `Bundle::parse`; then
 `Session::builder().bundle(..).compile()` runs the compile
 chain ([Embedding and native modules](embedding.md)).
 
-**Compilation is import-driven.** The graph compiles the root and its
-transitive deps — a package mounted into the world but never named by an
-import edge compiles nothing. The same law runs the other way: a dependency
-whose names nobody spells is embedded in the source zip but contributes no
-body to the program.
+**Compilation is manifest-driven.** The graph compiles the root and the
+closure of every manifest-declared dependency — every `deps` row (and the
+root's `dev-deps`) is an edge whether or not an import names it. A declared
+dependency nobody imports still compiles: its exported bodies, offers and
+declared host rows ship, and its diagnostics surface. A package mounted into
+the world but declared by no manifest row in the closure compiles nothing
+and contributes no body to the program.
 
 ## The determinism contract
 
@@ -56,18 +60,29 @@ makes traces restorable by recompilation ([Diagnostics, traces, and
 symbolication](diagnostics.md)); the packer's determinism is what makes
 published source zips cacheable and pin-stable.
 
-## Instantiation is emitted beside its owner
+## Keys, templates, and the Linker
 
-Only instantiated shapes are emitted. The owner compiles once: every
-exported generic body is checked once against its `#<param>` placeholder
-rows in the owner, and that check emits nothing. The moment a
-consumer's body meets an instantiation, the graph emits the body beside
-its owner — in the owner's name world, over the program's
-one table and sink — in the same whole-program compile. One row per
-structure program-wide, owner-anchored, nothing
-persisted: a dependency's `make() -> [i64]` and the consumer's own
-`[i64]` are one row, and the program carries one copy of each
-instantiation's code.
+Inside one package a row is referenced by a **local id** (`LocalTy`,
+`LocalIface`, `LocalBody`, `LocalConst`, `LocalSlot`) and identified by
+a **key** (`NodeKey`, `TypeKey`, `IfaceKey`, `BodyKey`, `ConstValue`).
+The package's `PkgCompiledData` is the complete crossing surface:
+surfaces, declarations, keyed type rows, interfaces, bodies, constants,
+templates, specializations, dispatch rows and host rows. A key appears
+once per table, so two import paths to one declaration produce one row
+and one body.
+
+The owner compiles once. Its `templates::typecheck` stage checks every
+exported generic, public generic method and field initializer once
+against `#<param>` placeholder rows and records the template closure as
+typed IR; it emits nothing. When a call site meets an instantiation,
+`templates::specialize` substitutes the template's parameters, lowers the
+body in the owner's data and memoizes the result under
+`(declaration, type_args)`. A same-key recursive call returns the
+reserved body; a different-args recursion is an instantiation cycle
+diagnostic labelled with the template owner. One body per key ships
+program-wide: the Linker keeps the earliest copy and renumbers every
+consumer to it. Specialization bodies are named `<decl><args>` (for
+example `first<i64, str>`).
 
 A shape nobody instantiates compiles nowhere. That laziness is what
 keeps a consumer's one-off `JsonArr<Todo>` out of every other consumer's
@@ -75,11 +90,11 @@ program.
 
 ## The exports a consumer compiles against
 
-A dependency's exports — exported names, signatures, types, interface
-and inherent-method rows — are derived from that dependency's source as
-part of the same compile. A consumer's import leaves, member sets, and
-types validate at compile time; a missing member is a compile
-diagnostic, never a load surprise. There are no separately
+A dependency's exports — export surfaces, declarations, type rows,
+interface descriptors and bodies — are carried in that dependency's
+`PkgCompiledData`. A consumer's import leaves, member sets, and types
+validate at compile time against that compiled data; a missing member is
+a compile diagnostic, never a load surprise. There are no separately
 published exports to drift from what compiles: the source is the truth,
 and a source zip carries it.
 

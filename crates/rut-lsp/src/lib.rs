@@ -86,7 +86,7 @@
 //!                                              debounces)
 //!   index_file(uri, src, pkg?, file?)         index a workspace file
 //!                                              (pkg: the name the host
-//!                                              knows, file: the record
+//!                                              knows, file: the module path
 //!                                              the scan pushes; None =
 //!                                              the uri-shape fallback)
 //!   parse_manifest(text) -> String             rut.jsonc bytes -> the
@@ -462,9 +462,9 @@ impl Lsp {
     /// index one workspace file (the host's stand-in for an fs walk —
     /// server's fs walk — the 500-file cap is the caller's). `pkg` is
     /// the package name the host knows (`None` for a file no manifest
-    /// owns — the uri-shape fallback) and `file` the RECORD the scan
-    /// pushes (the path relative to the owning project's `src/` shell
-    /// — the module key derives from it at the stamp). Re-indexing a
+    /// owns — the uri-shape fallback) and `file` the module path the
+    /// scan pushes (the path relative to the owning project's `src/`
+    /// shell — the module name derives from it at the stamp). Re-indexing a
     /// URI replaces its entry. The await is ordering only.
     pub async fn index_file(
         &self,

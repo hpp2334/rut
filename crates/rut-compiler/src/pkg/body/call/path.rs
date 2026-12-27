@@ -4,7 +4,7 @@ use crate::pkg::body::*;
 use crate::pkg::state::TcResult;
 use rut_ir::sym;
 
-impl<'a, 'b, 'r> FnCompiler<'a, 'b, 'r> {
+impl<'a, 'b> FnCompiler<'a, 'b> {
     /// The static type question's call-site fold (`builtin::ty::is_same_type`):
     /// both type arguments concrete → the call IS the answer — one
     /// `ConstRaw` of `same_ty`, the pruning tail re-marked (the if
@@ -36,15 +36,8 @@ impl<'a, 'b, 'r> FnCompiler<'a, 'b, 'r> {
             return None;
         }
         let bits = a == b;
-        let dst = self.new_reg(TY_BOOL);
-        self.emit(
-            Op::ConstRaw {
-                dst,
-                bits: bits as u64,
-            },
-            sp,
-        );
-        self.mark_cond_fold(dst, bits);
+        self.note_builtin_target(name);
+        self.recorder.note_folded_bool(bits);
         Some(Ok(TY_BOOL))
     }
 
@@ -107,9 +100,12 @@ impl<'a, 'b, 'r> FnCompiler<'a, 'b, 'r> {
             // a local bodyless intrinsic fn (the engine package's own
             // source calling its engine rows, e.g. `builtin::reflect`)
             // lowers from the table/host lane — never the bodyless stub.
-            let local_intrinsic = self.pkg_scope.fn_in(self.module(), name).is_some_and(|h| {
-                h.get(self.pkg_scope.files()).linkage() == rut_ast::Linkage::Intrinsic
-            });
+            let local_intrinsic = self
+                .build
+                .fn_in(self.pkg_scope, self.module(), name)
+                .is_some_and(|h| {
+                    h.get(self.pkg_scope.files()).linkage() == rut_ast::Linkage::Intrinsic
+                });
             if local_intrinsic {
                 if let Some(r) = self.lower_intrinsic_free(name, &generics, &args, sp) {
                     return r;
@@ -142,7 +138,7 @@ impl<'a, 'b, 'r> FnCompiler<'a, 'b, 'r> {
         // names are package-unique, so the ordinary free-function call
         // lowers it, the crossing predicate gating at the import site
         if let Some(target) = self.pkg_scope.own_import_target(self.module(), name) {
-            if let Some(fnode) = self.pkg_scope.fn_in(target, name) {
+            if let Some(fnode) = self.build.fn_in(self.pkg_scope, target, name) {
                 let from = self.module();
                 let vis = fnode.get(self.pkg_scope.files()).vis();
                 if !self.pkg_scope.vis_crosses(from, target, vis) {
@@ -150,7 +146,7 @@ impl<'a, 'b, 'r> FnCompiler<'a, 'b, 'r> {
                         sp,
                         format!(
                             "`{}::{}` — {}",
-                            self.pkg_scope.modules().key(target),
+                            self.pkg_scope.modules().name(target),
                             self.spelling(src_name),
                             self.pkg_scope
                                 .vis_hint(self.spelling(src_name), from, target, vis)
@@ -165,7 +161,7 @@ impl<'a, 'b, 'r> FnCompiler<'a, 'b, 'r> {
         // row's `(params, ret)` from the exports, the bodyless thunk
         // inst ensured, the args type-checked against the value
         // signature, one linked type id per declared type parameter
-        // prepended, `Op::Call` at the thunk. A consumer call passes
+        // prepended, `Call` at the thunk. A consumer call passes
         // the packed `(row_scope, local)`; the boot join binds it
         // through the thunk's `host`.
         if let Some(ef) = self.pkg_scope.find_foreign_fn(self.module(), name).cloned() {
@@ -205,7 +201,11 @@ impl<'a, 'b, 'r> FnCompiler<'a, 'b, 'r> {
         // died with the positional grammar, the v31 marker cut retired
         // `[constructor]`); construction is a struct method or a visible
         // record literal.
-        if self.pkg_scope.data_in(self.module(), name).is_some() {
+        if self
+            .build
+            .data_in(self.pkg_scope, self.module(), name)
+            .is_some()
+        {
             self.build.err(sp, format!(
                 "`{0}` is not callable — construct through a struct method (`{0}::new(..)`) or a record literal (`{0} {{ .. }}`) where every field is visible",
                 self.spelling(src_name)
@@ -233,7 +233,10 @@ impl<'a, 'b, 'r> FnCompiler<'a, 'b, 'r> {
             .builtin_spelling_err(self.module(), src_name)
             .or_else(|| self.pkg_scope.not_in_prelude_scope(self.module(), src_name))
             .or_else(|| self.pkg_scope.use_elsewhere_hint(self.module(), src_name))
-            .or_else(|| self.pkg_scope.unbound_hint(self.module(), src_name))
+            .or_else(|| {
+                self.pkg_scope
+                    .unbound_hint(self.module(), src_name, self.inputs)
+            })
             .or_else(|| self.pkg_scope.elsewhere_hint(self.module(), src_name))
             .unwrap_or_else(|| format!("unknown function `{}`", self.spelling(src_name)));
         self.build.err(sp, msg);
@@ -283,7 +286,7 @@ impl<'a, 'b, 'r> FnCompiler<'a, 'b, 'r> {
             // import fix.
             if let Some(home) = self.pkg_scope.type_home(base) {
                 if home != self.module() {
-                    let home_key = self.pkg_scope.modules().key(home);
+                    let home_key = self.pkg_scope.modules().name(home);
                     let spec = if home_key.is_empty() {
                         "@".to_string()
                     } else {
@@ -294,7 +297,7 @@ impl<'a, 'b, 'r> FnCompiler<'a, 'b, 'r> {
                         format!(
                             "`{}` is declared in `{}` ({}) — import it: `import {{ {} }} from \"{spec}\"`",
                             self.spelling(segs[0].name),
-                            self.pkg_scope.modules().record(home),
+                            self.pkg_scope.modules().module_path(home),
                             home_key,
                             self.spelling(segs[0].name),
                         ),
@@ -380,17 +383,8 @@ impl<'a, 'b, 'r> FnCompiler<'a, 'b, 'r> {
                     self.build.err(sp, "opaque(v) takes one value");
                     return Err(());
                 }
-                let t = self.compile_expr(args[0], None)?;
-                let src = self.code.last_reg();
-                let dst = self.new_reg(TY_OPAQUE);
-                self.emit(
-                    Op::Box {
-                        dst,
-                        val: src,
-                        ty: t,
-                    },
-                    sp,
-                );
+                let _t = self.compile_expr(args[0], None)?;
+                self.note_builtin_target(sym::OPAQUE);
                 Ok(Some(TY_OPAQUE))
             }
             sym::UNOPAQUE => {
@@ -398,7 +392,7 @@ impl<'a, 'b, 'r> FnCompiler<'a, 'b, 'r> {
                 // recovery. Where `downcast<T>` is the checked `?T` (a
                 // mismatch is `nil`), `unopaque<T>` is the bad-cast lane:
                 // a box whose runtime type is not `T` traps `BadUnbox`
-                // naming both types (`Op::Unbox` is the runtime half; the
+                // naming both types (`Unbox` is the runtime half; the
                 // compiler guards what it can know). The recovery is the
                 // seal's EXACT inversion: a box sealed as an interface
                 // object recovers by its own spelling (`unopaque<Shape>`
@@ -426,16 +420,7 @@ impl<'a, 'b, 'r> FnCompiler<'a, 'b, 'r> {
                     self.build.err(sp, "unopaque takes an `opaque` box");
                     return Err(());
                 }
-                let o = self.code.last_reg();
-                let dst = self.new_reg(want);
-                self.emit(
-                    Op::Unbox {
-                        dst,
-                        box_: o,
-                        ty: want,
-                    },
-                    sp,
-                );
+                self.note_builtin_target(sym::UNOPAQUE);
                 Ok(Some(want))
             }
             sym::STR => {
@@ -443,23 +428,9 @@ impl<'a, 'b, 'r> FnCompiler<'a, 'b, 'r> {
                     self.build.err(sp, "str(x) takes one argument");
                     return Err(());
                 }
-                let t = self.compile_expr(args[0], None)?;
-                self.check_formattable(t, self.at_any(args[0].any()))?;
-                let src = self.code.last_reg();
-                let dst = self.new_reg(TY_STR);
-                {
-                    let (argv_off, argc) = self.pool_args(&[src]);
-                    self.emit(
-                        Op::CallNat {
-                            nat: Nat::Str,
-                            recv: NOREG,
-                            argv_off,
-                            argc,
-                            dst,
-                        },
-                        sp,
-                    );
-                }
+                let _t = self.compile_expr(args[0], None)?;
+                self.check_formattable(_t, self.at_any(args[0].any()))?;
+                self.note_builtin_target(sym::STR);
                 Ok(Some(TY_STR))
             }
             _ => Ok(None),
@@ -472,7 +443,7 @@ impl<'a, 'b, 'r> FnCompiler<'a, 'b, 'r> {
     /// shares — the wire signature registers in the scope's `host_sig`
     /// (idempotent beside the unit lay), the bodyless thunk inst
     /// ensures (the SAME key the lay used — one fid), and the
-    /// `ForeignFn` carries the local fid so the call emits `Op::Call`
+    /// `ForeignFn` carries the local fid so the call emits `Call`
     /// at the unit-local thunk. A call from another module of the
     /// owning package rides this lane through the own-import free-function
     /// route.
@@ -482,11 +453,11 @@ impl<'a, 'b, 'r> FnCompiler<'a, 'b, 'r> {
         node: InFile<Handle<FnNode>>,
         _sp: ModuleFileSpan,
     ) -> TcResult<crate::pkg::scope::ForeignFn> {
-        // the row's module is the declaring item's node's segments
-        // (`ModuleTree::segments` — empty at the root, the unit lay's
-        // same attribution)
+        // the row's module is the declaring item's node's name segments
+        // (`ModuleTree::name_segments` — empty at the root, the unit
+        // lay's same attribution)
         let module = self.pkg_scope.mod_of(node.span(self.pkg_scope.files()));
-        let segments = self.pkg_scope.modules().segments(module);
+        let segments = self.pkg_scope.modules().name_segments(module);
         let row = match crate::host::row_of(
             self.pkg_scope.files(),
             node.file,
@@ -522,16 +493,12 @@ impl<'a, 'b, 'r> FnCompiler<'a, 'b, 'r> {
             .build
             .host_sig(&full)
             .expect("the lay resolved every declared host row's shape");
-        let fid = crate::pkg::mono::ensure_inst(
-            self.pkg_scope,
-            self.types,
-            self.build,
-            crate::pkg::state::Inst {
-                key: crate::pkg::state::FnKey::HostThunk(rut_ir::Name::new(id, full.clone())),
-                subst: vec![],
-                iface_origins: vec![],
-            },
-        );
+        let _ = id;
+        let key = crate::keyed::BodyKey::Node {
+            node: self.pkg_scope.node_key(node.file, node.value.any()),
+            type_args: Vec::new(),
+        };
+        let fid = self.build.body_slot(key).0;
         Ok(crate::pkg::scope::ForeignFn {
             // the row's own name, spelled against ITS file's text (the
             // decl may live in another module than this call)
@@ -551,6 +518,7 @@ impl<'a, 'b, 'r> FnCompiler<'a, 'b, 'r> {
             host: Some(full),
             type_params: row.type_params as u32,
             is_intrinsic: false,
+            decl: Some(self.pkg_scope.node_key(node.file, node.value.any())),
         })
     }
 }

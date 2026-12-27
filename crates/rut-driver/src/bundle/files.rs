@@ -5,10 +5,9 @@
 //! a package's source file set, the output-path suggestion) lives in
 //! rut-native — the native host's crate.
 
-/// The manifest's file name — ONE name, no fallback lane: a directory
-/// is one module and its manifest is `rut.jsonc` (JSONC: comments and
-/// trailing commas legal). A directory still holding the retired
-/// `rut.json` gets the pointed refusal (rut-native's reader).
+/// The manifest's file name — ONE name: a directory is one module and
+/// its manifest is `rut.jsonc` (JSONC: comments and trailing commas
+/// legal).
 pub const MANIFEST_NAME: &str = "rut.jsonc";
 
 /// Every package's root module file — under the package's `src/`

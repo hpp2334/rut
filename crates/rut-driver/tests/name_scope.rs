@@ -21,7 +21,7 @@ use rut_vm::interp::Vm;
 fn mod_source(file: &str, text: &str) -> rut_compiler::ModuleSource {
     rut_compiler::ModuleSource {
         text: text.to_string(),
-        file: file.to_string(),
+        module_path: file.to_string(),
     }
 }
 
@@ -119,12 +119,12 @@ fn a_qualified_generic_call_binds_at_bind() {
     assert!(out.diags.is_empty(), "diags: {:?}", out.diags);
     let prog = out.program.expect("linked program");
     // the owner's instantiation is in the program: one fn spells the
-    // generic's name (the consumer minted no local copy — the stub
-    // redirects to the owner's compiled body)
+    // specialization's name `id<i32>` (Phase 5's declared naming delta;
+    // the consumer mints no local copy — the Linker lays the one body)
     let id_fns = prog
         .funcs
         .iter()
-        .filter(|f| f.name.as_ref() == "id")
+        .filter(|f| f.name.as_ref() == "id<i32>")
         .count();
     assert_eq!(
         id_fns,

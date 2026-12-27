@@ -1,10 +1,9 @@
 //! The pass-2 member walk (`members`): a type's own body declares its
 //! methods, so marker validation and the disposal registration read
-//! the DataDecl directly.
+//! the keyed `DeclSpec` rows directly.
 
 use super::*;
-use crate::graph::Emitter;
-use crate::pkg::scope::DataDecl;
+use crate::keyed::DeclSpec;
 use crate::pkg::scope::PkgScope;
 use crate::pkg::state::Types;
 use rut_ir::Interner;
@@ -19,21 +18,61 @@ impl PkgScope<'_> {
         &mut self,
         m: ModuleId,
         names: &mut Interner,
-        emit: &mut Emitter<'_>,
+        emit: &mut dyn TypeAsker,
         types: &mut Types,
         build: &mut Build,
         name: IdentId,
-        d: &DataDecl,
     ) {
-        let mths: Vec<(rut_ir::Name, InFile<Handle<MethodDeclNode>>)> = d.methods.clone();
-        // THE MEMBER LAW — an intrinsic struct's layout and implementation
-        // belong to the engine: its head carries no user contract (no
-        // `implement` list, no bracket markers); the members are bodiless
-        // signatures only (the parser refuses bodies and fields).
-        if d.linkage == Linkage::Intrinsic {
-            if !d.impl_nodes.is_empty() {
+        let Some(entry) = build.find_data(self, name).cloned() else {
+            return;
+        };
+        let DeclSpec::Struct {
+            generics,
+            linkage,
+            methods,
+            ..
+        } = &entry.kind
+        else {
+            return;
+        };
+        let generics = generics.clone();
+        let linkage = match linkage {
+            rut_ir::program::Linkage::Plain => Linkage::Plain,
+            rut_ir::program::Linkage::Host => Linkage::Host,
+            rut_ir::program::Linkage::Intrinsic => Linkage::Intrinsic,
+        };
+        let struct_node = {
+            let any = rut_ast::AnyHandle {
+                kind: entry.key.node.kind,
+                idx: entry.key.node.idx,
+            };
+            any.downcast::<rut_ast::StructNode>()
+                .map(|h| h.get(self.ast(m)).clone())
+        };
+        let Some(struct_node) = struct_node else {
+            return;
+        };
+        let mths: Vec<(rut_ir::Name, InFile<Handle<MethodDeclNode>>)> = methods
+            .iter()
+            .filter_map(|mk| {
+                let md = build.decl(mk)?;
+                let any = rut_ast::AnyHandle {
+                    kind: mk.node.kind,
+                    idx: mk.node.idx,
+                };
+                let h = any.downcast::<rut_ast::MethodDeclNode>()?;
+                Some((md.name.clone(), InFile::new(mk.module, h)))
+            })
+            .collect();
+        let impl_nodes: Vec<InFile<TyRef>> = struct_node
+            .impls
+            .iter()
+            .map(|t| InFile::new(m, *t))
+            .collect();
+        if linkage == Linkage::Intrinsic {
+            if !impl_nodes.is_empty() {
                 build.err(
-                    d.node.span(self.files()),
+                    self.files().module_file_span(entry.key.module),
                     "an intrinsic struct carries no user contract",
                 );
             }
@@ -46,14 +85,13 @@ impl PkgScope<'_> {
                 }
             }
         }
-        let param_env: Vec<(rut_ir::Name, TypeId)> = d
-            .generics
+        let param_env: Vec<(rut_ir::Name, TypeId)> = generics
             .iter()
             .cloned()
             .map(|p| {
                 (
                     p.clone(),
-                    types.param_placeholder(self.in_pkg(d.node.map(|r| r.any())), p),
+                    types.param_placeholder(self.pkg_filed_key(&entry.key), p),
                 )
             })
             .collect();
@@ -61,41 +99,43 @@ impl PkgScope<'_> {
             .first()
             .map(|(_, mm)| mm.span(self.files()))
             .unwrap_or(self.files().module_file_span(ModuleId::ROOT));
-        self.validate_markers(m, names, emit, build, d, &mths, &param_env, sp, types);
+        self.validate_markers(
+            m,
+            names,
+            emit,
+            build,
+            &entry,
+            &struct_node,
+            &generics,
+            &mths,
+            &param_env,
+            sp,
+            types,
+        );
         // duplicate method names within the one body
         for (i, (n, mnode)) in mths.iter().enumerate() {
             if mths[..i].iter().any(|(pn, _)| pn == n) {
                 build.err(
                     mnode.span(self.files()),
-                    format!("duplicate method `{}` on `{}`", n.text, d.name.text),
+                    format!("duplicate method `{}` on `{}`", n.text, entry.name.text),
                 );
             }
         }
         // the head's declared contracts: resolve each named interface and
         // prove the whole body against it ONCE, here (the declared-
         // conformance law — import sites never re-run the member-set search)
-        self.validate_impls(m, names, emit, build, name, d, &param_env, types);
-        // the engine calls a `[disposal]` member with NO call site: its
-        // body queues eagerly, so the per-type disposal row finds a
-        // compiled fn
-        let disposal = sym::DISPOSAL_MARKER;
-        let marked: Vec<InFile<Handle<MethodDeclNode>>> = mths
-            .iter()
-            .filter(|(_, mm)| mm.get(self.files()).marker().map(|w| w.ident) == Some(disposal))
-            .map(|(_, mm)| *mm)
-            .collect();
-        for mm in marked {
-            crate::pkg::mono::ensure_inst(
-                self,
-                types,
-                build,
-                Inst {
-                    key: FnKey::Method(self.in_pkg(mm)),
-                    subst: vec![],
-                    iface_origins: vec![],
-                },
-            );
-        }
+        self.validate_impls(
+            m,
+            names,
+            emit,
+            build,
+            name,
+            &entry,
+            &struct_node,
+            &impl_nodes,
+            &param_env,
+            types,
+        );
     }
 
     /// Resolve the head's `implement` list and prove each contract
@@ -107,22 +147,28 @@ impl PkgScope<'_> {
         &mut self,
         m: ModuleId,
         names: &mut Interner,
-        emit: &mut Emitter<'_>,
+        emit: &mut dyn TypeAsker,
         build: &mut Build,
         name: IdentId,
-        d: &DataDecl,
+        entry: &crate::keyed::DeclEntry,
+        _struct_node: &rut_ast::StructNode,
+        impl_nodes: &[InFile<TyRef>],
         param_env: &[(rut_ir::Name, TypeId)],
         types: &mut Types,
     ) {
-        if d.impl_nodes.is_empty() {
+        if impl_nodes.is_empty() {
             return;
         }
-        let sp = d.node.span(self.files());
-        let self_ty = if d.generics.is_empty() {
-            d.ty
+        let DeclSpec::Struct { generics, .. } = &entry.kind else {
+            return;
+        };
+        let generics = generics.clone();
+        let ty = types.decl_ty(entry);
+        let sp = self.files().module_file_span(entry.key.module);
+        let self_ty = if generics.is_empty() {
+            ty
         } else {
-            let args: Vec<TypeId> = d
-                .generics
+            let args: Vec<TypeId> = generics
                 .iter()
                 .map(|g| {
                     param_env
@@ -135,7 +181,7 @@ impl PkgScope<'_> {
             types.instantiate(self, build, names, emit, name, args, sp)
         };
         let mut resolved: Vec<TypeId> = Vec::new();
-        for node in &d.impl_nodes {
+        for node in impl_nodes {
             let nsp = node.span(self.files());
             if self.impl_node_is_self(m, node.value) {
                 build.err(
@@ -153,8 +199,8 @@ impl PkgScope<'_> {
                     nsp,
                     format!(
                         "`{}`'s `implement` list names `{}`, which is not an interface",
-                        d.name.text,
-                        types.name(t),
+                        entry.name.text,
+                        emit.ty_label(self, types, t),
                     ),
                 );
                 continue;
@@ -164,14 +210,14 @@ impl PkgScope<'_> {
                     nsp,
                     format!(
                         "`{}` names `{}` twice in its `implement` list",
-                        d.name.text,
-                        types.iface_display(self, iface_id),
+                        entry.name.text,
+                        types.iface_display(build, iface_id),
                     ),
                 );
                 continue;
             }
             if let Err(msg) = self.check_impl_members(
-                m, names, emit, build, d, iface_id, param_env, self_ty, types,
+                m, names, emit, build, entry, iface_id, param_env, self_ty, types,
             ) {
                 build.err(nsp, msg);
             }
@@ -180,13 +226,40 @@ impl PkgScope<'_> {
         let cross: Vec<TypeId> = resolved
             .iter()
             .copied()
-            .filter(|t| self.impl_row_crosses(types, *t, d))
+            .filter(|t| self.impl_row_crosses(build, types, *t, &entry.key))
             .collect();
-        self.set_data_impls(name, resolved.clone(), cross);
-        if d.generics.is_empty() {
-            for t in resolved {
-                if let TyKind::IfaceObj { iface_id, .. } = *types.table().kind(t) {
-                    types.record_impl(d.ty, iface_id);
+        let impl_keys: Vec<crate::keyed::IfaceKey> = resolved
+            .iter()
+            .filter_map(|t| match *types.table().kind(*t) {
+                TyKind::IfaceObj { iface_id, .. } => types.iface_key(iface_id).cloned(),
+                _ => None,
+            })
+            .collect();
+        let cross_keys: Vec<crate::keyed::IfaceKey> = cross
+            .iter()
+            .filter_map(|t| match *types.table().kind(*t) {
+                TyKind::IfaceObj { iface_id, .. } => types.iface_key(iface_id).cloned(),
+                _ => None,
+            })
+            .collect();
+        if let Some(entry) = build.decl_mut(&entry.key) {
+            if let DeclSpec::Struct {
+                impls,
+                crossable_impls,
+                ..
+            } = &mut entry.kind
+            {
+                *impls = impl_keys;
+                *crossable_impls = cross_keys;
+            }
+        }
+        let _ = name;
+        if generics.is_empty() {
+            if !types.mentions_placeholder(ty) {
+                for t in resolved {
+                    if let TyKind::IfaceObj { iface_id, .. } = *types.table().kind(t) {
+                        types.record_impl(ty, iface_id);
+                    }
                 }
             }
         } else {
@@ -202,13 +275,15 @@ impl PkgScope<'_> {
             // interface interning it mints) stays deterministic;
             // `record_type_impl` excludes the template row itself.
             let impls = resolved.clone();
-            let generics = d.generics.clone();
-            let decl = self.in_pkg(d.node.map(|r| r.any()));
+            let decl = self.pkg_filed_key(&entry.key);
             let mut minted: Vec<(TypeId, Vec<TypeId>)> = types.insts_of(&decl);
             #[allow(clippy::unnecessary_sort_by)]
             // the plan's grep gate forbids the key-sorting method spelling here
             minted.sort_by(|a, b| a.0.cmp(&b.0));
             for (ty, args) in minted {
+                if types.mentions_placeholder(ty) {
+                    continue;
+                }
                 let env = types.impl_env(decl.clone(), &generics, &args);
                 for id in types.subst_impl_rows(build, self, names, emit, &impls, &env) {
                     types.record_impl(ty, id);
@@ -232,29 +307,47 @@ impl PkgScope<'_> {
 
     /// Is this resolved impl row exportable — the interface fully
     /// `export` and every member it requires fully `public`?
-    fn impl_row_crosses(&self, types: &Types, row: TypeId, d: &DataDecl) -> bool {
+    fn impl_row_crosses(
+        &self,
+        build: &Build,
+        types: &Types,
+        row: TypeId,
+        owner: &crate::keyed::NodeKey,
+    ) -> bool {
         let TyKind::IfaceObj { iface_id, .. } = *types.table().kind(row) else {
             return false;
         };
-        if !self.iface_is_pub(types, iface_id) {
+        if !self.iface_is_pub(build, types, iface_id) {
             return false;
         }
         let desc = types.iface(iface_id).clone();
         desc.methods.iter().all(|m| {
-            d.methods
+            let any = rut_ast::AnyHandle {
+                kind: owner.node.kind,
+                idx: owner.node.idx,
+            };
+            let Some(h) = any.downcast::<rut_ast::StructNode>() else {
+                return false;
+            };
+            h.get(self.ast(owner.module))
+                .methods
                 .iter()
-                .find(|(n, _)| n.id == m.name.id)
-                .is_some_and(|(_, mh)| mh.get(self.files()).vis() == Some(Vis::Pub))
+                .filter_map(|r| match *r {
+                    MethodRef::Method(mh) => Some(mh.get(self.ast(owner.module))),
+                    _ => None,
+                })
+                .find(|md| md.name.ident == m.name.id)
+                .is_some_and(|md| md.vis() == Some(Vis::Pub))
         })
     }
 
     /// The interface's declared visibility (foreign interfaces are
     /// assumed public — their export row only exports the crossable
     /// ones).
-    fn iface_is_pub(&self, types: &Types, iface_id: u32) -> bool {
+    fn iface_is_pub(&self, build: &Build, types: &Types, iface_id: u32) -> bool {
         let hid = types.iface_base(iface_id);
-        if let Some((_, info)) = self.iface_decls_of().iter().find(|(n, _)| *n == hid) {
-            return info.vis == Vis::Pub;
+        if let Some(entry) = build.find_iface(self, hid) {
+            return entry.vis == Vis::Pub;
         }
         true
     }
@@ -267,25 +360,46 @@ impl PkgScope<'_> {
         &mut self,
         m: ModuleId,
         names: &mut Interner,
-        emit: &mut Emitter<'_>,
+        emit: &mut dyn TypeAsker,
         build: &mut Build,
-        d: &DataDecl,
+        entry: &crate::keyed::DeclEntry,
         iface_id: u32,
         param_env: &[(rut_ir::Name, TypeId)],
         self_ty: TypeId,
         types: &mut Types,
     ) -> Result<(), String> {
-        let type_text = d.name.text.to_string();
-        let iface_text = types.iface_display(self, iface_id);
+        let type_text = entry.name.text.to_string();
+        let iface_text = types.iface_display(build, iface_id);
         let desc = types.iface(iface_id).clone();
         for tm in &desc.methods {
             let mtext = tm.name.text.to_string();
-            let Some((_, mh)) = d.methods.iter().find(|(n, _)| n.id == tm.name.id) else {
-                return Err(format!(
-                    "`{type_text}` implements `{iface_text}` but has no member `{mtext}` — declare it in the body, or remove the head's `implement {iface_text}`"
-                ));
+            let mh = {
+                let any = rut_ast::AnyHandle {
+                    kind: entry.key.node.kind,
+                    idx: entry.key.node.idx,
+                };
+                let Some(h) = any.downcast::<rut_ast::StructNode>() else {
+                    return Err(format!(
+                        "`{type_text}` implements `{iface_text}` but has no member `{mtext}` — declare it in the body, or remove the head's `implement {iface_text}`"
+                    ));
+                };
+                let found = h
+                    .get(self.ast(entry.key.module))
+                    .methods
+                    .iter()
+                    .filter_map(|r| match *r {
+                        MethodRef::Method(m) => Some(m),
+                        _ => None,
+                    })
+                    .find(|mh| mh.get(self.ast(entry.key.module)).name.ident == tm.name.id);
+                let Some(mh) = found else {
+                    return Err(format!(
+                        "`{type_text}` implements `{iface_text}` but has no member `{mtext}` — declare it in the body, or remove the head's `implement {iface_text}`"
+                    ));
+                };
+                mh
             };
-            let md = mh.get(self.files());
+            let md = mh.get(self.ast(entry.key.module));
             if md.vis().is_none() {
                 return Err(format!(
                     "`{type_text}` implements `{iface_text}` but member `{mtext}` is not `public` — mark it `public`"
@@ -385,14 +499,17 @@ impl PkgScope<'_> {
         &mut self,
         m: ModuleId,
         names: &mut Interner,
-        emit: &mut Emitter<'_>,
+        emit: &mut dyn TypeAsker,
         build: &mut Build,
-        d: &DataDecl,
+        entry: &crate::keyed::DeclEntry,
+        _struct_node: &rut_ast::StructNode,
+        generics: &[rut_ir::Name],
         mths: &[(rut_ir::Name, InFile<Handle<MethodDeclNode>>)],
         param_env: &[(rut_ir::Name, TypeId)],
         sp: ModuleFileSpan,
         types: &mut Types,
     ) {
+        let ty = types.decl_ty(entry);
         let disposal = sym::DISPOSAL_MARKER;
         for (i, (n, mnode)) in mths.iter().enumerate() {
             let md = mnode.get(self.files());
@@ -433,29 +550,29 @@ impl PkgScope<'_> {
                     mnode.span(self.files()),
                     format!(
                         "`{}` already carries a `[{}]` member — at most one per contract per struct (the engine's slot is singular)",
-                        d.name.text,
+                        entry.name.text,
                         word_text
                     ),
                 );
             }
             match word_id {
                 w if w == disposal => {
-                    if !d.generics.is_empty() {
+                    if !generics.is_empty() {
                         build.err(
                             sp,
                             format!(
                                 "`{}` cannot carry `[disposal]` — a generic type has no single concrete cell type; declare it on a concrete struct's own body (the engine's row keys the cell's type id)",
-                                d.name.text
+                                entry.name.text
                             ),
                         );
                         continue;
                     }
-                    if !matches!(types.table().kind(d.ty), TyKind::Struct { .. }) {
+                    if !matches!(types.table().kind(ty), TyKind::Struct { .. }) {
                         build.err(
                             sp,
                             format!(
                                 "`{}` cannot carry `[disposal]` — only a struct can (the engine calls the member on the record's cell at refcount zero)",
-                                d.name.text
+                                entry.name.text
                             ),
                         );
                         continue;

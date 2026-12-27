@@ -2590,7 +2590,7 @@ async function main() {
         assert.ok(sym, 'the doc has a symbol');
         declaredOnly(
             sym,
-            ['name', 'detail', 'kind', 'range', 'selectionRange', 'children', 'tags', 'deprecated'],
+            ['name', 'detail', 'kind', 'range', 'selectionRange', 'children', 'tags'],
             'symbol',
         );
         eqKeys(sym.range, ['start', 'end'], 'symbol.range');

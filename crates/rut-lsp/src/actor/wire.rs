@@ -5,16 +5,19 @@
 //! wire still carry exactly these keys.
 //!
 //! Only the envelopes whose shape is OURS live here. The query answers
-//! (hover / completion / inlay / signature help / diagnostics / symbols
-//! / semantic tokens) are `ls-types` values serialized as-is — an
+//! (hover / completion / inlay / signature help / diagnostics /
+//! semantic tokens) are `ls-types` values serialized as-is — an
 //! external crate's field spelling, which no in-repo derive can prove;
 //! the runtime gates above are what lock those.
 //!
 //! `ls-types` is the one external vocabulary the wire speaks: deriving
 //! `Serialize` on a wrapper struct that HOLDS `ls_types::Diagnostic`s
 //! is not a mirror of their fields — the values ride through whole.
+//! The document symbol is the exception: the protocol row carries
+//! `tags` alone (the retired `deprecated` field named nothing), so it
+//! serializes through [`DocSymbol`].
 
-use ls_types::{Diagnostic, DocumentSymbol, Range, SemanticTokens};
+use ls_types::{Diagnostic, Range, SemanticTokens, SymbolKind, SymbolTag};
 use serde::Serialize;
 
 /// the error envelope — a malformed manifest / lock / archive, or a
@@ -30,13 +33,30 @@ impl Error {
     }
 }
 
+/// one document symbol — the LSP `DocumentSymbol` row with `tags` as
+/// the one deprecation spelling.
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DocSymbol {
+    pub name: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub detail: Option<String>,
+    pub kind: SymbolKind,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub tags: Option<Vec<SymbolTag>>,
+    pub range: Range,
+    pub selection_range: Range,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub children: Option<Vec<DocSymbol>>,
+}
+
 /// `analyze`'s answer: the merged diagnostics, the flat semantic-token
 /// stream, and the document-symbol tree.
 #[derive(Serialize)]
 pub struct Analysis {
     pub diags: Vec<Diagnostic>,
     pub tokens: SemanticTokens,
-    pub symbols: Vec<DocumentSymbol>,
+    pub symbols: Vec<DocSymbol>,
 }
 
 /// one definition target — the LSP `Location` JSON (`{ uri, range }`).

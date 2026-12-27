@@ -1,10 +1,37 @@
-//! The lambda expression: parameter and return resolution, the creation-site capture scan, and the `MakeClosure` mint (the body compiles later, in its instantiation).
+//! The lambda expression: parameter and return resolution, and the child
+//! body typechecked under a frame pushed on the same compiler.
 
 use super::*;
 use crate::pkg::state::TypeComposing;
 
-impl<'a, 'b, 'r> FnCompiler<'a, 'b, 'r> {
+impl<'a, 'b> FnCompiler<'a, 'b> {
     pub(crate) fn compile_lambda(
+        &mut self,
+        lambda_node: InFile<Handle<LambdaNode>>,
+        params: Vec<ParamRef>,
+        ret: Option<TyRef>,
+        body: ExprRef,
+        expected: Option<TypeId>,
+        sp: ModuleFileSpan,
+    ) -> TcResult<TypeId> {
+        let m = self.recorder.mark();
+        let ty = match self.compile_lambda_inner(lambda_node, params, ret, body, expected, sp) {
+            Ok(t) => t,
+            Err(e) => {
+                self.recorder.abort(m);
+                return Err(e);
+            }
+        };
+        let child = self
+            .recorder
+            .take_lambda_child()
+            .expect("lambda child noted");
+        let kind = crate::typed::Kind::Lambda { child };
+        self.recorder.node(kind, self.types.key_of(ty), m, sp);
+        Ok(ty)
+    }
+
+    fn compile_lambda_inner(
         &mut self,
         lambda_node: InFile<Handle<LambdaNode>>,
         params: Vec<ParamRef>,
@@ -45,104 +72,84 @@ impl<'a, 'b, 'r> FnCompiler<'a, 'b, 'r> {
         }
         let ptys = param_tys;
         let ret_ty = ret.map(|r| self.resolve_type_now(r)).unwrap_or(eret);
-        // capture scan: free names that resolve to enclosing locals
-        let mut referenced = Vec::new();
-        referenced.extend(capture::referenced_names(
+        let lambda_sp = lambda_node.span(self.pkg_scope.files());
+        let child_env = TyEnv::new(
             self.pkg_scope,
-            self.module(),
             self.names,
-            self.emit,
+            self.inputs,
+            self.hosts,
             self.types,
             self.build,
-            self.env.subst(),
-            body,
-        ));
-        let lambda_param_names: Vec<IdentId> = params
-            .iter()
-            .filter_map(|p| match p {
-                ParamRef::Param(ph) => Some(ph.get(self.ast()).name.ident),
-                _ => None,
-            })
-            .collect();
-        let mut caps: Vec<Capture> = Vec::new();
-        let mut cap_regs: Vec<u16> = Vec::new();
-        for n in referenced {
-            if lambda_param_names.contains(&n) {
-                continue;
-            }
-            if let Some(l) = self.fn_scope.lookup(n).cloned() {
-                if l.cell().is_some() {
-                    // promoted: pool the SHARED CELL — the closure's
-                    // parameter carries the cell handle, reads and
-                    // writes route through it, both frames stay linked
-                    // for the binding's whole scope
-                    caps.push(Capture {
-                        name: l.name().clone(),
-                        ty: l.ty(),
-                        is_const: l.is_const(),
-                        cell: l.cell(),
-                        origins: l.origins().to_vec(),
-                    });
-                    cap_regs.push(l.reg());
-                } else {
-                    // the immediate-slot copy: primitives/nil/fn copy
-                    // their slot, ref-headed values cross as handles
-                    // (the capture inherits the binding's mutability so
-                    // writes through a captured `let mut` stay legal)
-                    let cap_reg = self.read_local(&l, sp);
-                    caps.push(Capture {
-                        name: l.name().clone(),
-                        ty: l.ty(),
-                        is_const: l.is_const(),
-                        cell: None,
-                        origins: l.origins().to_vec(),
-                    });
-                    cap_regs.push(cap_reg);
+            TyEnvIn {
+                subst: self.env.subst().to_vec(),
+                self_ty: None,
+                current_struct: None,
+                bounds: Vec::new(),
+                is_async: false,
+                block_infer: false,
+            },
+        );
+        let save = self.enter_child(child_env, lambda_sp.range(0, 0), lambda_node.file);
+        let outcome: TcResult<()> = (|| {
+            for (i, p) in params.iter().enumerate() {
+                if let ParamRef::Param(ph) = *p {
+                    let name = self.ir_name(ph.get(self.ast()).name);
+                    let ty = ptys[i];
+                    let b = self.fn_scope.bind(name.clone(), ty, false, Vec::new());
+                    self.recorder.bind(b, name, self.types.key_of(ty));
+                    self.recorder.note_param(b, self.types.key_of(ty));
                 }
             }
-        }
-        // register the synthetic fn: params = declared ++ captures
-        let node_id = self.at_any(body.any()).span().lo; // not unique per node —use the node handle instead
-        let _ = node_id;
-        // the Lambda node id: find it by body —the caller passes parts; the
-        // lambda node is the PARENT of body. Store captures keyed by the
-        // body node; FnKey::Lambda uses the body node id (unique).
-        // record the resolved signature for the body compilation —
-        // param/ret types AND the creation site's substitution (the
-        // body compiler re-arms its type env from it, so a lambda
-        // inside a generic function/method — and any lambda IT creates —
-        // resolves annotations against the enclosing generics).
-        // Keyed by the INSTANTIATION's fid: one lambda node compiles
-        // once per enclosing generic substitution (one body per
-        // instantiation), and the
-        // node alone would collapse them onto one body — the LAST
-        // writer's substitution silently mistyping every other
-        // instantiation's closure.
-        let inst = crate::pkg::state::Inst {
-            key: crate::pkg::state::FnKey::Lambda(self.pkg_scope.in_pkg(lambda_node)),
-            subst: self.env.subst().to_vec(),
-            iface_origins: vec![],
+            self.env.set_ret(ret_ty);
+            if let Some(block) = body.as_block() {
+                let tail_ty = self.compile_block_value(block, Some(ret_ty))?;
+                if let Some(t) = tail_ty {
+                    self.check_body_tail(block, t, ret_ty);
+                }
+                if !self.recorder.terminated() && ret_ty != TY_NIL && !self.types.is_err(ret_ty) {
+                    self.build.err(
+                        self.at(block),
+                        format!(
+                            "missing return: `lambda` is `-> {}` but a path reaches the end of the body",
+                            self.ty_name(ret_ty)
+                        ),
+                    );
+                }
+            } else {
+                let t = self.compile_expr(body, Some(ret_ty))?;
+                if t != ret_ty
+                    && !self.types.is_err(t)
+                    && !self.types.is_err(ret_ty)
+                    && !self.placeholder_mentions(t)
+                    && !self.placeholder_mentions(ret_ty)
+                {
+                    self.build.err(
+                        self.at_any(body.any()),
+                        format!(
+                            "lambda returns `{}` but is typed `{}`",
+                            self.ty_name(t),
+                            self.ty_name(ret_ty)
+                        ),
+                    );
+                }
+            }
+            Ok(())
+        })();
+        let recorder = self.leave_child(save);
+        outcome?;
+        let ir = self.finish_child_ir(recorder, ret_ty).ok_or(())?;
+        let node = self
+            .pkg_scope
+            .node_key(lambda_node.file, lambda_node.value.any());
+        let child = crate::typed::ChildIr {
+            node,
+            ir: Box::new(ir),
         };
-        let fid = crate::pkg::mono::ensure_inst(self.pkg_scope, self.types, self.build, inst);
-        self.build
-            .record_lambda_sig(fid, (ptys.clone(), ret_ty, self.env.subst().to_vec()));
-        self.build.record_lambda(fid, caps.clone());
+        self.recorder.note_lambda_child(child);
         // the exported fn type spells the DECLARED params only — the
         // capture tail is ABI, never type-checked against
-        let fty = TypeComposing::fn_(ptys.clone(), ret_ty).intern(self.types, self.names);
-        let dst = self.new_reg(fty);
-        {
-            let (argv_off, argc) = self.pool_args(&cap_regs);
-            self.emit(
-                Op::MakeClosure {
-                    dst,
-                    func: fid,
-                    argv_off,
-                    argc,
-                },
-                sp,
-            );
-        }
+        let fty = TypeComposing::fn_(ptys, ret_ty).intern(self.types, self.names);
+        let _ = sp;
         Ok(fty)
     }
 }

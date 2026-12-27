@@ -66,14 +66,6 @@ impl Sink for Printer {
                     "install: {rows} url deps verified against rut.lock — {downloaded} downloaded, {hits} cache hits, 0 drift"
                 );
             }
-            Event::CleanupRemoved { path } => {
-                println!(
-                    "install: removed the legacy unpack area {path} (deps mount from the global store now)"
-                );
-            }
-            Event::CleanupLeft { dir, entries } => {
-                eprintln!("install: {dir} holds other content ({entries}) — left untouched");
-            }
             Event::Lockless => {
                 println!("install: 0 url deps resolved — nothing to verify (no rut.lock needed)");
             }

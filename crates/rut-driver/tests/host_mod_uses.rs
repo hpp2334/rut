@@ -27,7 +27,7 @@ use rut_vm::HostPkg;
 fn mod_source(file: &str, text: &str) -> rut_compiler::ModuleSource {
     rut_compiler::ModuleSource {
         text: text.to_string(),
-        file: file.to_string(),
+        module_path: file.to_string(),
     }
 }
 

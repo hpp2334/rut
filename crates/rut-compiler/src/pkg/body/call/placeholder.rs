@@ -1,19 +1,19 @@
 //! The generic-body check's placeholder-call lane (Law 4): a member
-//! call on the body's own `#<param>` placeholder row mints a stub into
-//! the check's scratch sink — for the check's own type-checking only;
-//! the stub dies with the scratch. Two bounds arm the placeholder: an
-//! INTERFACE bound's descriptor names the member's shape; a UNION
-//! bound's members all provide it (the capability gate's provision),
-//! and the union call answers the site's expected type or the first
-//! member's own return.
+//! call on the body's own `#<param>` placeholder row resolves against
+//! the bound's descriptor for the check's own type-checking only; the
+//! call is recorded in the typed IR and no call target is minted in
+//! typecheck-only mode. Two bounds arm the placeholder: an INTERFACE
+//! bound's descriptor names the member's shape; a UNION bound's members
+//! all provide it (the capability gate's provision), and the union call
+//! answers the site's expected type or the first member's own return.
 
-use rut_ir::ops::Op;
-use rut_ir::types::{TyKind, TypeId, TY_BOOL, TY_NIL};
+use rut_ir::types::{TyKind, TypeId, TY_BOOL};
 
 use crate::pkg::body::*;
 use crate::pkg::state::TcResult;
 
-impl<'a, 'b, 'r> FnCompiler<'a, 'b, 'r> {
+use crate::keyed::{BoundTarget, CallTarget, TypeKey};
+impl<'a, 'b> FnCompiler<'a, 'b> {
     /// A member call whose receiver is the body's own placeholder row.
     /// A hint window's placeholder row is in no body's substitution, so
     /// it never passes the gate — the caller checked
@@ -26,7 +26,7 @@ impl<'a, 'b, 'r> FnCompiler<'a, 'b, 'r> {
         name: IdentId,
         name_sp: rut_ast::Name,
         name_text: &str,
-        rreg: u16,
+        _rreg: u16,
         generics: Vec<TyRef>,
         args: Vec<ExprRef>,
         expected: Option<TypeId>,
@@ -42,7 +42,27 @@ impl<'a, 'b, 'r> FnCompiler<'a, 'b, 'r> {
         if let Some(ifaces) = ifaces {
             let (ptys, ret_ty, _) = self.iface_member_shape(rt, &ifaces, name, name_sp, sp)?;
             // the bound's member declares no binders — the gate
-            self.check_method_generics(name_text, 0, &generics)?;
+            let site_args = self.check_method_generics(name_text, 0, &generics)?;
+            let method_type_args: Vec<crate::keyed::TypeKey> =
+                site_args.iter().map(|t| self.types.key_of(*t)).collect();
+            let bound = if ifaces.len() == 1 {
+                self.types
+                    .iface_key(ifaces[0])
+                    .cloned()
+                    .map(crate::keyed::BoundTarget::Iface)
+            } else {
+                Some(crate::keyed::BoundTarget::Union(
+                    ifaces
+                        .iter()
+                        .filter_map(|id| {
+                            self.types
+                                .iface_key(*id)
+                                .map(|k| crate::keyed::TypeKey::IfaceObj(k.clone()))
+                        })
+                        .collect(),
+                ))
+            };
+            self.record_open_target(bound, name, self.types.key_of(rt), method_type_args);
             // the receiver IS params[0]: the site's args exclude it,
             // the pool span does not
             if args.len() + 1 != ptys.len() {
@@ -56,7 +76,6 @@ impl<'a, 'b, 'r> FnCompiler<'a, 'b, 'r> {
                 );
                 return Err(());
             }
-            let mut aregs = Vec::new();
             for (i, a) in args.iter().enumerate() {
                 let want = ptys[i + 1];
                 let t = self.compile_expr(*a, Some(want))?;
@@ -66,38 +85,13 @@ impl<'a, 'b, 'r> FnCompiler<'a, 'b, 'r> {
                         format!(
                             "argument {} is `{}`, `{}` expected",
                             i + 1,
-                            self.types.name(t),
-                            self.types.name(want)
+                            self.ty_name(t),
+                            self.ty_name(want)
                         ),
                     );
                 }
-                aregs.push(self.code.last_reg());
             }
-            let fid = self.build.mint_member_stub(
-                self.types,
-                rt,
-                rut_ir::Name::new(name, name_text),
-                ptys,
-                ret_ty,
-            );
-            let dst = if ret_ty == TY_NIL {
-                None
-            } else {
-                Some(self.new_reg(ret_ty))
-            };
             let _ = expected;
-            {
-                let (argv_off, argc) = self.pool_recv_args(rreg, &(aregs));
-                self.emit(
-                    Op::Call {
-                        func: fid,
-                        argv_off,
-                        argc,
-                        dst: opt_reg(dst),
-                    },
-                    sp,
-                );
-            }
             return Ok(ret_ty);
         }
         if let Some(g) = param_id.and_then(|g| self.env.union_bound(g)) {
@@ -108,7 +102,7 @@ impl<'a, 'b, 'r> FnCompiler<'a, 'b, 'r> {
                 self.pkg_scope,
                 self.build,
                 self.names,
-                self.emit,
+                &mut AskCtx::new(self.inputs, self.pkg_scope, self.hosts),
                 g,
                 self.env.subst(),
             );
@@ -116,7 +110,10 @@ impl<'a, 'b, 'r> FnCompiler<'a, 'b, 'r> {
                 let crate::pkg::resolve::BoundMember::Concrete(c) = m else {
                     continue;
                 };
-                if !self.types.member_has_method(self.pkg_scope, *c, name) {
+                if !self
+                    .types
+                    .member_has_method(self.pkg_scope, self.build, *c, name)
+                {
                     self.no_method_error(rt, name_text, sp);
                     return Err(());
                 }
@@ -129,6 +126,25 @@ impl<'a, 'b, 'r> FnCompiler<'a, 'b, 'r> {
             // call against its own signature — so the site's arguments
             // compile unchecked here (the capability gate's provision
             // is the union law's verdict).
+            let bound = if let [crate::pkg::resolve::BoundMember::Concrete(c)] = members.as_slice()
+            {
+                Some(crate::keyed::BoundTarget::Type(self.types.key_of(*c)))
+            } else {
+                Some(crate::keyed::BoundTarget::Union(
+                    members
+                        .iter()
+                        .map(|m| match m {
+                            crate::pkg::resolve::BoundMember::Concrete(c) => self.types.key_of(*c),
+                            crate::pkg::resolve::BoundMember::Trait(t) => self
+                                .types
+                                .iface_key(*t)
+                                .map(|k| crate::keyed::TypeKey::IfaceObj(k.clone()))
+                                .unwrap_or_else(|| self.types.key_of(rt)),
+                        })
+                        .collect(),
+                ))
+            };
+            self.record_open_target(bound, name, self.types.key_of(rt), Vec::new());
             let first_member = members.iter().find_map(|m| match m {
                 crate::pkg::resolve::BoundMember::Concrete(c) => Some(*c),
                 _ => None,
@@ -147,15 +163,24 @@ impl<'a, 'b, 'r> FnCompiler<'a, 'b, 'r> {
                     })
                 }
                 TyKind::Struct { .. } => {
-                    let (_, d) = self.pkg_scope.datas_of().iter().find(|(_, d)| d.ty == c)?;
-                    let (_, mnode) = d.methods.iter().find(|(n, _)| n.id == name)?;
+                    let entry = self
+                        .build
+                        .decls()
+                        .iter()
+                        .find(|d| {
+                            matches!(&d.kind, crate::keyed::DeclSpec::Struct { .. })
+                                && self.types.decl_ty(d) == c
+                        })?
+                        .clone();
+                    let methods = self.local_struct_methods(&entry);
+                    let (_, mnode) = methods.into_iter().find(|(n, _)| *n == name)?;
                     let md = mnode.get(self.pkg_scope.files());
                     md.ret.map(|r| {
                         self.types.resolve(
                             self.build,
                             self.pkg_scope,
                             self.names,
-                            self.emit,
+                            &mut AskCtx::new(self.inputs, self.pkg_scope, self.hosts),
                             mnode.file,
                             r,
                             &[],
@@ -166,40 +191,12 @@ impl<'a, 'b, 'r> FnCompiler<'a, 'b, 'r> {
                 _ => None,
             });
             let ret_ty = expected.or(member_ret).unwrap_or(rt);
-            let mut aregs = Vec::new();
-            let mut arg_tys = Vec::new();
+            let mut arg_tys: Vec<TypeId> = Vec::new();
             for a in &args {
                 let t = self.compile_expr(*a, None)?;
                 arg_tys.push(t);
-                aregs.push(self.code.last_reg());
             }
-            let mut ptys = vec![rt];
-            ptys.extend(arg_tys);
-            let fid = self.build.mint_member_stub(
-                self.types,
-                rt,
-                rut_ir::Name::new(name, name_text),
-                ptys,
-                ret_ty,
-            );
-            let dst = if ret_ty == TY_NIL {
-                None
-            } else {
-                Some(self.new_reg(ret_ty))
-            };
             let _ = expected;
-            {
-                let (argv_off, argc) = self.pool_recv_args(rreg, &(aregs));
-                self.emit(
-                    Op::Call {
-                        func: fid,
-                        argv_off,
-                        argc,
-                        dst: opt_reg(dst),
-                    },
-                    sp,
-                );
-            }
             return Ok(ret_ty);
         }
         // an UNBOUNDED placeholder receiver: the concrete type (and its
@@ -207,39 +204,27 @@ impl<'a, 'b, 'r> FnCompiler<'a, 'b, 'r> {
         // the call defers there, answered by the site's expected type or
         // the placeholder type itself (unknown)
         let ret_ty = expected.unwrap_or(rt);
-        let mut aregs = Vec::new();
-        let mut arg_tys = Vec::new();
+        self.record_open_target(None, name, self.types.key_of(rt), Vec::new());
+        let mut arg_tys: Vec<TypeId> = Vec::new();
         for a in &args {
             let t = self.compile_expr(*a, None)?;
             arg_tys.push(t);
-            aregs.push(self.code.last_reg());
-        }
-        let mut ptys = vec![rt];
-        ptys.extend(arg_tys);
-        let fid = self.build.mint_member_stub(
-            self.types,
-            rt,
-            rut_ir::Name::new(name, name_text),
-            ptys,
-            ret_ty,
-        );
-        let dst = if ret_ty == TY_NIL {
-            None
-        } else {
-            Some(self.new_reg(ret_ty))
-        };
-        {
-            let (argv_off, argc) = self.pool_recv_args(rreg, &(aregs));
-            self.emit(
-                Op::Call {
-                    func: fid,
-                    argv_off,
-                    argc,
-                    dst: opt_reg(dst),
-                },
-                sp,
-            );
         }
         Ok(ret_ty)
+    }
+
+    pub(crate) fn record_open_target(
+        &mut self,
+        bound: Option<BoundTarget>,
+        method: IdentId,
+        receiver: TypeKey,
+        method_type_args: Vec<TypeKey>,
+    ) {
+        self.recorder.note_target(CallTarget::Open {
+            bound,
+            method,
+            receiver,
+            method_type_args,
+        });
     }
 }

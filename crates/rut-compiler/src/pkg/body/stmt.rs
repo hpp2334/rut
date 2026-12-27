@@ -1,13 +1,11 @@
-//! The statement dispatch: `compile_stmt` — its arms lower
-//! each statement form in place (`block`, `loop` and `when`
-//! own the forms they name).
+//! The statement dispatch: `compile_stmt` typechecks each statement form
+//! in place (`block`, `loop` and `when` own the forms they name).
 
 use super::*;
 use crate::pkg::state::TcResult;
+use crate::typed::{BinKind, IrNode, Kind};
 
-impl<'a, 'b, 'r> FnCompiler<'a, 'b, 'r> {
-    // ---- statements ----
-
+impl<'a, 'b> FnCompiler<'a, 'b> {
     pub(crate) fn compile_stmt(&mut self, node: StmtRef) -> TcResult<()> {
         let sp = self.at_any(node.any());
         self.flow.set_span(sp);
@@ -25,11 +23,10 @@ impl<'a, 'b, 'r> FnCompiler<'a, 'b, 'r> {
                     ..
                 } = h.get(self.ast()).clone();
                 let var_sp = var;
-                // loops never terminate (see `While`)
-                let saved = self.flow.terminated();
-                self.flow.set_terminated(false);
+                let saved = self.recorder.terminated();
+                self.recorder.set_terminated(false);
                 let r = self.compile_for_of(var_sp, is_const, destructure, iter, body, sp);
-                self.flow.set_terminated(saved);
+                self.recorder.set_terminated(saved);
                 r
             }
             StmtRef::ForC(h) => self.compile_for_c(h, sp),
@@ -39,53 +36,95 @@ impl<'a, 'b, 'r> FnCompiler<'a, 'b, 'r> {
                     let n = h.get(self.ast());
                     (n.scrut, n.arms.clone())
                 };
-                // definite-return: an exhaustive `when` (exhaustiveness
-                // was enforced inside compile_when before the arms ran)
-                // terminates iff every arm does. compile_when writes the
-                // all-arms verdict into the flag on the statement form;
-                // the entry flag ORs back in for dead code.
-                let saved = self.flow.terminated();
-                self.flow.set_terminated(false);
+                let saved = self.recorder.terminated();
+                self.recorder.set_terminated(false);
                 self.compile_when(scrut, &arms, None, sp, true)?;
-                self.flow.or_terminated(saved);
+                self.recorder.or_terminated(saved);
                 Ok(())
             }
             StmtRef::Break(_) => {
-                let Some((_, brk)) = self.flow.loop_labels() else {
+                if !self.recorder.in_loop() {
                     self.build.err(sp, "`break` outside a loop");
                     return Ok(());
-                };
-                self.jmp(brk);
-                // REAL loop control: the jump leaves this statement —
-                // control re-enters at the loop's break label, never here
-                self.flow.set_terminated(true);
+                }
+                self.recorder.set_terminated(true);
+                let m = self.recorder.mark();
+                let key = self.types.key_of(TY_NIL);
+                self.recorder.node(Kind::Break, key, m, sp);
                 Ok(())
             }
             StmtRef::Continue(_) => {
-                let Some((cont, _)) = self.flow.loop_labels() else {
+                if !self.recorder.in_loop() {
                     self.build.err(sp, "`continue` outside a loop");
                     return Ok(());
-                };
-                self.jmp(cont);
-                self.flow.set_terminated(true);
+                }
+                self.recorder.set_terminated(true);
+                let m = self.recorder.mark();
+                let key = self.types.key_of(TY_NIL);
+                self.recorder.node(Kind::Continue, key, m, sp);
                 Ok(())
             }
-            StmtRef::Expr(e) => {
-                self.compile_expr(e, None)?;
-                Ok(())
-            }
+            StmtRef::Expr(e) => self.compile_expr_stmt(e, sp),
             StmtRef::Error(_) => {
-                // a broken tree never lowers — the compile lanes refuse
-                // on !ast.is_clean() first; unreachable in practice
+                let m = self.recorder.mark();
+                let key = self.types.key_of(TY_NIL);
+                self.recorder.node(Kind::ErrorStmt, key, m, sp);
                 self.build.err(sp, "malformed statement");
                 Err(())
             }
         }
     }
 
-    /// The `let` binding: the initializer's origins, and the one-name /
-    /// tuple-destructure split under the sharing law.
+    fn compile_expr_stmt(&mut self, e: ExprRef, sp: ModuleFileSpan) -> TcResult<()> {
+        let m = self.recorder.mark();
+        if let Err(err) = self.compile_expr(e, None) {
+            self.recorder.abort(m);
+            return Err(err);
+        }
+        let ch = self.recorder.peek_children(m);
+        let kind = Kind::ExprStmt { expr: ch[0] };
+        let key = self.types.key_of(TY_NIL);
+        self.recorder.node(kind, key, m, sp);
+        Ok(())
+    }
+
     fn compile_let(&mut self, h: Handle<LetStmtNode>, sp: ModuleFileSpan) -> TcResult<()> {
+        let start_locals = self.fn_scope.mark();
+        let m = self.recorder.mark();
+        let destructure_flag = h.get(self.ast()).destructure.is_some();
+        if let Err(e) = self.compile_let_inner(h, sp) {
+            self.recorder.abort(m);
+            return Err(e);
+        }
+        let ch = self.recorder.peek_children(m);
+        let locals = self.fn_scope.locals_since(start_locals);
+        let bindings: Vec<(crate::keyed::BindingId, crate::keyed::TypeKey)> = locals
+            .iter()
+            .map(|(b, _, t)| (*b, self.types.key_of(*t)))
+            .collect();
+        let ty = if destructure_flag {
+            ch.first()
+                .copied()
+                .map(|c| self.recorder.node_ty(c))
+                .unwrap_or_else(|| self.types.key_of(TY_NIL))
+        } else {
+            locals
+                .first()
+                .map(|(_, _, t)| self.types.key_of(*t))
+                .unwrap_or_else(|| self.types.key_of(TY_NIL))
+        };
+        let kind = Kind::Let {
+            init: ch[0],
+            ty,
+            bindings,
+            destructure: destructure_flag,
+        };
+        let key = self.types.key_of(TY_NIL);
+        self.recorder.node(kind, key, m, sp);
+        Ok(())
+    }
+
+    fn compile_let_inner(&mut self, h: Handle<LetStmtNode>, sp: ModuleFileSpan) -> TcResult<()> {
         let LetStmtNode {
             is_const,
             name,
@@ -96,7 +135,7 @@ impl<'a, 'b, 'r> FnCompiler<'a, 'b, 'r> {
         } = h.get(self.ast()).clone();
         let name_sp = name;
         let name = name.ident;
-        let ty_node = ty; // the annotation node (shadowed below)
+        let ty_node = ty;
         let expected = ty.map(|t| self.resolve_type_now(t));
         let t = self.compile_expr(init, expected)?;
         if let Some(e) = expected {
@@ -106,22 +145,16 @@ impl<'a, 'b, 'r> FnCompiler<'a, 'b, 'r> {
                     format!(
                         "let `{}` is `{}` but the initializer is `{}`",
                         self.spelling(name_sp),
-                        self.types.name(e),
-                        self.types.name(t)
+                        self.ty_name(e),
+                        self.ty_name(t)
                     ),
                 );
             }
         }
         let mut ty = expected.unwrap_or(t);
-        // origin counting: a trait-typed binding
-        // remembers its concrete origins — a widening let names
-        // the origin; a copy of another trait-typed binding takes
-        // its origins; anything else stays unknown (vtable)
         let mut origins: Vec<TypeId> = Vec::new();
         if matches!(self.types.table().kind(ty), TyKind::IfaceObj { .. }) {
             origins = if t != ty && !matches!(self.types.table().kind(t), TyKind::IfaceObj { .. }) {
-                // a widening let: the initializer's concrete type
-                // is the single origin
                 vec![t]
             } else if let ExprRef::Path(ph) = init {
                 let segs = &ph.get(self.ast()).segs;
@@ -136,14 +169,7 @@ impl<'a, 'b, 'r> FnCompiler<'a, 'b, 'r> {
         }
         match destructure {
             None => {
-                // the sharing law: the binding takes the
-                // initializer's cell handle — a share, never a copy
-                let reg = self.code.last_reg();
-                self.bind_local(self.ir_name(name_sp), reg, ty, is_const, origins, sp);
-                // union provenance (native-fastpath
-                // phase 1): an annotation spelling a union-bounded
-                // generic carries it; a copy takes its
-                // initializer's; anything else clears
+                self.bind_local(self.ir_name(name_sp), ty, is_const, origins);
                 if let Some(tn) = ty_node {
                     self.env
                         .note_union_binding(self.pkg_scope, self.module(), name, Some(tn));
@@ -165,25 +191,13 @@ impl<'a, 'b, 'r> FnCompiler<'a, 'b, 'r> {
                 }
             }
             Some(names) => {
-                // `let (a, b) = ..`: each binding takes
-                // the matching tuple field. A poisoned
-                // annotation degrades to the INITIALIZER's own
-                // shape (the quiet-audit law): the resolution
-                // failure already diagnosed, the initializer
-                // resolved — destructuring against the real
-                // tuple keeps every binding honest, so no
-                // "needs a tuple" verdict on `<err>` and no
-                // poison cascade into the bound names.
                 if self.types.is_err(ty) {
                     ty = t;
                 }
                 let TyKind::Struct { fields } = self.types.table().kind(ty).clone() else {
                     self.build.err(
                         sp,
-                        format!(
-                            "destructuring needs a tuple — got `{}`",
-                            self.types.name(ty)
-                        ),
+                        format!("destructuring needs a tuple — got `{}`", self.ty_name(ty)),
                     );
                     return Err(());
                 };
@@ -198,147 +212,139 @@ impl<'a, 'b, 'r> FnCompiler<'a, 'b, 'r> {
                     );
                     return Err(());
                 }
-                let tuple_reg = self.code.last_reg();
-                self.bind_tuple_fields(tuple_reg, &fields, &names, is_const, sp);
+                self.bind_tuple_fields(&fields, &names, is_const);
             }
         }
         Ok(())
     }
 
-    /// The `if` statement: the folded-constant shortcut, then both
-    /// branches under the definite-return law.
     fn compile_if_stmt(&mut self, h: Handle<IfNode>) -> TcResult<()> {
+        let m = self.recorder.mark();
+        let sp = self.at(h);
+        let has_else = h.get(self.ast()).els.is_some();
+        if let Err(e) = self.compile_if_stmt_inner(h) {
+            self.recorder.abort(m);
+            return Err(e);
+        }
+        let ch = self.recorder.peek_children(m);
+        let kind = Kind::IfStmt {
+            cond: ch[0],
+            rest: ch[1..].to_vec(),
+            has_else,
+            value_mode: false,
+        };
+        let key = self.types.key_of(TY_NIL);
+        self.recorder.node(kind, key, m, sp);
+        Ok(())
+    }
+
+    fn compile_if_stmt_inner(&mut self, h: Handle<IfNode>) -> TcResult<()> {
         let IfNode {
             cond, then, els, ..
         } = h.get(self.ast()).clone();
-        // definite-return: the if terminates iff BOTH arms do —
-        // a missing `else` leaves the condition-false path open.
-        // Per-arm snapshot/clear: each arm's verdict is read off
-        // its own compile, then combined; the entry flag (dead
-        // code after a previous terminator) ORs back in.
-        let saved = self.flow.terminated();
-        self.flow.set_terminated(false);
+        let saved = self.recorder.terminated();
+        self.recorder.set_terminated(false);
         self.compile_expr(cond, Some(TY_BOOL))?;
-        let cond_reg = self.code.last_reg();
-        // the folded law: a compile-time-constant condition (the
-        // typeid comparison's per-member dispatch) selects its arm
-        // HERE — the dead arm neither compiles nor typechecks, so
-        // the live arm may name members the dead one could not
-        // (calc's `sqrt<T>` shape: the f32 member's body calls
-        // the f32 row only). No branch is emitted — the live arm
-        // is straight-line.
-        if let Some(bits) = self.folded_cond(cond_reg) {
-            let mut term = false;
-            if bits != 0 {
-                self.compile_block(then)?;
-                term = self.flow.terminated();
-            } else if let Some(e) = els {
-                match e {
-                    ElseBranch::If(ih) => self.compile_stmt(StmtRef::If(ih))?,
-                    ElseBranch::Block(b) => self.compile_block(b)?,
+        if let Some(cond_node) = self.recorder.last_child() {
+            if let Some(bits) = self.folded_cond_now(cond_node) {
+                let mut term = false;
+                if bits != 0 {
+                    self.compile_block(then)?;
+                    term = self.recorder.terminated();
+                } else if let Some(e) = els {
+                    match e {
+                        ElseBranch::If(ih) => self.compile_stmt(StmtRef::If(ih))?,
+                        ElseBranch::Block(b) => self.compile_block(b)?,
+                    }
+                    term = self.recorder.terminated();
                 }
-                term = self.flow.terminated();
+                self.recorder.set_terminated(saved || term);
+                return Ok(());
             }
-            self.flow.set_terminated(saved || term);
-            return Ok(());
         }
-        let l_then = self.new_label();
-        let l_end = self.new_label();
-        let has_else = els.is_some();
-        let else_label = if has_else { self.new_label() } else { l_end };
-        self.br(cond_reg, l_then, else_label);
-        self.bind(l_then);
         self.compile_block(then)?;
-        let then_term = self.flow.terminated();
-        self.flow.set_terminated(false);
-        self.jmp(l_end);
+        let then_term = self.recorder.terminated();
+        self.recorder.set_terminated(false);
         let mut else_term = false;
         if let Some(e) = els {
-            self.bind(else_label);
             match e {
                 ElseBranch::If(ih) => self.compile_stmt(StmtRef::If(ih))?,
                 ElseBranch::Block(b) => {
                     self.compile_block(b)?;
                 }
             }
-            else_term = self.flow.terminated();
+            else_term = self.recorder.terminated();
         }
-        self.flow.set_terminated(saved || (then_term && else_term));
-        self.bind(l_end);
+        self.recorder
+            .set_terminated(saved || (then_term && else_term));
         Ok(())
     }
 
-    /// The `return` statement: the inliner's jump, or the plain ABI ret
-    /// (the parked-stack law: an async body's return is the plain ret —
-    /// its answer IS the function's, the future settles on it).
-    fn compile_return(&mut self, h: Handle<ReturnNode>, sp: ModuleFileSpan) -> TcResult<()> {
-        let value = h.get(self.ast()).value;
-        // every return shape below ends this statement — the
-        // inlined-method jump, the plain ABI ret
-        self.flow.set_terminated(true);
-        // inlined method body: `return` targets the inliner's result
-        if let Some((dst, l_end)) = self.splice.ret_target() {
-            if let Some(v) = value {
-                let t = self.compile_expr(v, Some(self.env.ret_ty()))?;
-                if !self.widens_val(v, t, self.env.ret_ty()) {
-                    self.build.err(
-                        sp,
-                        format!(
-                            "return type mismatch: `{}` ({:?}) expected, `{}` ({:?}) returned",
-                            self.types.name(self.env.ret_ty()),
-                            self.env.ret_ty(),
-                            self.types.name(t),
-                            t
-                        ),
-                    );
+    fn folded_cond_now(&self, cond: IrNode) -> Option<u64> {
+        match self.recorder.node_kind(cond) {
+            Kind::Call { call } => match &call.target {
+                crate::keyed::CallTarget::Builtin(op) if op.symbol == rut_ir::sym::IS_SAME_TYPE => {
+                    call.facts.folded_bool.map(|b| b as u64)
                 }
-                let src = self.code.last_reg();
-                if self.types.table().is_ref(self.env.ret_ty()) {
-                    self.emit(Op::MovRef { dst, src }, sp);
-                } else {
-                    self.emit(Op::Mov { dst, src }, sp);
+                _ => None,
+            },
+            Kind::Binary { op, lhs, rhs } if matches!(op, BinKind::Eq | BinKind::Ne) => {
+                let (Kind::Typeid { ty: a }, Kind::Typeid { ty: b }) =
+                    (self.recorder.node_kind(*lhs), self.recorder.node_kind(*rhs))
+                else {
+                    return None;
+                };
+                let ai = self.types.lookup_key(a)?;
+                let bi = self.types.lookup_key(b)?;
+                if self.types.is_own_placeholder(ai) || self.types.is_own_placeholder(bi) {
+                    return None;
                 }
+                Some(((ai == bi) == (*op == BinKind::Eq)) as u64)
             }
-            self.jmp(l_end);
-            return Ok(());
+            _ => None,
         }
+    }
+
+    fn compile_return(&mut self, h: Handle<ReturnNode>, sp: ModuleFileSpan) -> TcResult<()> {
+        let m = self.recorder.mark();
+        if let Err(e) = self.compile_return_inner(h, sp) {
+            self.recorder.abort(m);
+            return Err(e);
+        }
+        let ch = self.recorder.peek_children(m);
+        let kind = Kind::Return {
+            value: ch.first().copied(),
+        };
+        let key = self.types.key_of(TY_NIL);
+        self.recorder.node(kind, key, m, sp);
+        Ok(())
+    }
+
+    fn compile_return_inner(&mut self, h: Handle<ReturnNode>, sp: ModuleFileSpan) -> TcResult<()> {
+        let value = h.get(self.ast()).value;
+        self.recorder.set_terminated(true);
         match value {
             Some(v) => {
                 let t = self.compile_expr(v, Some(self.env.ret_ty()))?;
                 if self.env.block_infer() {
-                    // the async block's infer pass (v20): the
-                    // found type is RECORDED (the call site
-                    // unifies it into the answer and re-compiles);
-                    // the final pass checks as usual
                     self.env.note_block_founded(t);
                 } else if !self.widens_val(v, t, self.env.ret_ty()) {
                     self.build.err(
                         sp,
                         format!(
                             "return type mismatch: `{}` ({:?}) expected, `{}` ({:?}) returned",
-                            self.types.name(self.env.ret_ty()),
+                            self.ty_name(self.env.ret_ty()),
                             self.env.ret_ty(),
-                            self.types.name(t),
+                            self.ty_name(t),
                             t
                         ),
                     );
                 }
-                self.emit(
-                    Op::Ret {
-                        val: Some(self.code.last_reg()),
-                    },
-                    sp,
-                );
             }
             None => {
-                // the quiet-audit law: a poison return type
-                // already diagnosed at its resolution — the
-                // missing-value verdict against `<err>` stays
-                // silent
                 if self.env.ret_ty() != TY_NIL && !self.types.is_err(self.env.ret_ty()) {
                     self.build.err(sp, "missing return value");
                 }
-                self.emit(Op::Ret { val: None }, sp);
             }
         }
         Ok(())

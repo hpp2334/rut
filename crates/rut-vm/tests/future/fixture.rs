@@ -58,11 +58,7 @@ impl Prog {
     /// Intern a fixture type row (boot rows first, rows append).
     pub(super) fn ty(&mut self, text: &str, kind: TyKind) -> TypeId {
         let name = self.name(text);
-        let id = self.types.intern(RutType {
-            name,
-            inst: None,
-            kind,
-        });
+        let id = self.types.intern(RutType { name, kind });
         self.disposal.push(None);
         id
     }

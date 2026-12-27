@@ -257,7 +257,7 @@ fn style_rows_are_string_typed() {
 fn underscore_keys_retire_loudly_everywhere() {
     // the retired prose lane: an `_`-key refuses at EVERY table,
     // naming the key and the JSONC fix — never a silent ignore
-    // (the migrated manifests speak `//` comments, which parse)
+    // (JSONC manifests speak `//` comments, which parse)
     let err = parse_manifest(r#"{"_comment": "prose", "name": "x"}"#).unwrap_err();
     assert_eq!(
         err.to_string(),

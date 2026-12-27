@@ -3,7 +3,7 @@
 use super::*;
 use crate::pkg::state::{float_suffix_ty, int_suffix_ty};
 
-impl<'a, 'b, 'r> FnCompiler<'a, 'b, 'r> {
+impl<'a, 'b> FnCompiler<'a, 'b> {
     pub(crate) fn compile_when(
         &mut self,
         scrut: ExprRef,
@@ -15,8 +15,60 @@ impl<'a, 'b, 'r> FnCompiler<'a, 'b, 'r> {
         // expression form never touches the flag)
         as_stmt: bool,
     ) -> TcResult<TypeId> {
+        let m = self.recorder.mark();
+        let pat_from = self.recorder.patterns_len();
+        let ty = match self.compile_when_inner(scrut, arms, expected, sp, as_stmt) {
+            Ok(t) => t,
+            Err(e) => {
+                self.recorder.abort(m);
+                return Err(e);
+            }
+        };
+        let ch = self.recorder.peek_children(m);
+        let pats = self.recorder.take_patterns(pat_from);
+        let mut arms_ir = Vec::new();
+        let mut pi = 0usize;
+        for (idx, arm) in arms.iter().enumerate() {
+            let count = arm.get(self.ast()).pats.len();
+            let arm_pats = if pi + count <= pats.len() {
+                pats[pi..pi + count].to_vec()
+            } else {
+                std::iter::repeat_n(crate::typed::PatternPlan::Always, count).collect()
+            };
+            pi += count;
+            let body = ch.get(idx + 1).copied().unwrap_or(ch[0]);
+            arms_ir.push(crate::typed::WhenArmIr {
+                pats: arm_pats,
+                body,
+            });
+        }
+        let result_ty = (ty != TY_NIL).then(|| self.types.key_of(ty));
+        let kind = if as_stmt {
+            crate::typed::Kind::When {
+                scrut: ch[0],
+                result_ty,
+                arms: arms_ir,
+            }
+        } else {
+            crate::typed::Kind::WhenExpr {
+                scrut: ch[0],
+                result_ty,
+                arms: arms_ir,
+            }
+        };
+        self.recorder.node(kind, self.types.key_of(ty), m, sp);
+        Ok(ty)
+    }
+
+    fn compile_when_inner(
+        &mut self,
+        scrut: ExprRef,
+        arms: &[Handle<WhenArmNode>],
+        expected: Option<TypeId>,
+        sp: ModuleFileSpan,
+        as_stmt: bool,
+    ) -> TcResult<TypeId> {
         let st = self.compile_expr(scrut, None)?;
-        let scrut_reg = self.code.last_reg();
         // arm type unification (statement-when: nil). The hint scans
         // for the first arm that SPELLS a value (a literal, a block
         // tail): an unhintable first arm (a call, a path) no longer
@@ -33,12 +85,6 @@ impl<'a, 'b, 'r> FnCompiler<'a, 'b, 'r> {
             }
             t
         };
-        let result_reg = if result_ty != TY_NIL {
-            Some(self.new_reg(result_ty))
-        } else {
-            None
-        };
-        let l_end = self.new_label();
         // exhaustiveness + duplicates — enforced BEFORE the arms run, so
         // the verdict below may assume every path enters some arm
         self.check_when_exhaustive(st, arms, sp)?;
@@ -51,24 +97,12 @@ impl<'a, 'b, 'r> FnCompiler<'a, 'b, 'r> {
                 let n = arm.get(self.ast());
                 (n.pats.clone(), n.body)
             };
-            let l_arm = self.new_label();
-            let l_next_arm = self.new_label();
-            // alternatives chain within the arm: `1, 2, 3 -> ..`
-            for (pi, p) in pats.iter().enumerate() {
-                let matched = self.compile_pattern_test(*p, st, scrut_reg, sp)?;
-                let last = pi == pats.len() - 1;
-                if last {
-                    self.br(matched, l_arm, l_next_arm);
-                } else {
-                    let l_next_pat = self.new_label();
-                    self.br(matched, l_arm, l_next_pat);
-                    self.bind(l_next_pat);
-                }
+            for p in pats.iter() {
+                self.compile_pattern_test(*p, st, sp)?;
             }
-            self.bind(l_arm);
             // per-arm snapshot/clear: the body's verdict is its own
-            let arm_saved = self.flow.terminated();
-            self.flow.set_terminated(false);
+            let arm_saved = self.recorder.terminated();
+            self.recorder.set_terminated(false);
             // arms compile uniformly through the expression funnel —
             // block arms are value blocks now (compile_expr's Block arm
             // → compile_block_value); a nil-context block still compiles
@@ -81,8 +115,8 @@ impl<'a, 'b, 'r> FnCompiler<'a, 'b, 'r> {
                     None
                 },
             )?;
-            all_terminate &= self.flow.terminated();
-            self.flow.set_terminated(arm_saved);
+            all_terminate &= self.recorder.terminated();
+            self.recorder.set_terminated(arm_saved);
             if result_ty != TY_NIL {
                 // the quiet-audit law: a poison arm or result type
                 // already diagnosed at its own failure — the agreement
@@ -98,48 +132,17 @@ impl<'a, 'b, 'r> FnCompiler<'a, 'b, 'r> {
                         self.at_any(body.any()),
                         format!(
                             "`when` arms must agree: `{}` vs `{}`",
-                            self.types.name(result_ty),
-                            self.types.name(bt)
+                            self.ty_name(result_ty),
+                            self.ty_name(bt)
                         ),
                     );
                 }
-                let rr = result_reg.unwrap();
-                if self.types.table().is_ref(result_ty) {
-                    self.emit(
-                        Op::MovRef {
-                            dst: rr,
-                            src: self.code.last_reg(),
-                        },
-                        sp,
-                    );
-                } else {
-                    self.emit(
-                        Op::Mov {
-                            dst: rr,
-                            src: self.code.last_reg(),
-                        },
-                        sp,
-                    );
-                }
             }
-            self.jmp(l_end);
-            self.bind(l_next_arm);
         }
-        self.bind(l_end);
         if as_stmt {
-            // the statement form's verdict: an exhaustive when whose
-            // arms all terminate cannot reach its own end
-            self.flow.set_terminated(all_terminate);
+            self.recorder.set_terminated(all_terminate);
         }
-        if let Some(rr) = result_reg {
-            // the when's value moves into a fresh register so the "value in
-            // last_reg" convention holds for the ENCLOSING expression
-            let out = self.new_reg(result_ty);
-            if self.types.table().is_ref(result_ty) {
-                self.emit(Op::MovRef { dst: out, src: rr }, sp);
-            } else {
-                self.emit(Op::Mov { dst: out, src: rr }, sp);
-            }
+        if result_ty != TY_NIL {
             Ok(result_ty)
         } else {
             Ok(TY_NIL)
@@ -257,7 +260,7 @@ impl<'a, 'b, 'r> FnCompiler<'a, 'b, 'r> {
                     sp,
                     format!(
                         "`when` over `{}` needs an `else` arm — only enums are enumerable",
-                        self.types.name(scrut_ty)
+                        self.ty_name(scrut_ty)
                     ),
                 );
                 return Err(());
@@ -288,9 +291,8 @@ impl<'a, 'b, 'r> FnCompiler<'a, 'b, 'r> {
         &mut self,
         segs: &[rut_ast::PathSeg],
         scrut_ty: TypeId,
-        scrut_reg: u16,
         sp: ModuleFileSpan,
-    ) -> Option<TcResult<u16>> {
+    ) -> Option<TcResult<()>> {
         if segs.len() < 3 {
             return None;
         }
@@ -335,7 +337,7 @@ impl<'a, 'b, 'r> FnCompiler<'a, 'b, 'r> {
                 format!(
                     "`when` pattern `{}` does not match the scrutinee type `{}`",
                     self.spelling(ename_sp),
-                    self.types.name(scrut_ty)
+                    self.ty_name(scrut_ty)
                 ),
             );
             return Some(Err(()));
@@ -355,26 +357,11 @@ impl<'a, 'b, 'r> FnCompiler<'a, 'b, 'r> {
             );
             return Some(Err(()));
         };
-        let mreg = self.new_reg(scrut_ty);
-        self.emit(
-            Op::EnumNew {
-                dst: mreg,
-                ty: scrut_ty,
-                member: i as u32,
-            },
-            sp,
-        );
-        let r = self.new_reg(TY_BOOL);
-        self.emit(
-            Op::RefEq {
-                eq: true,
-                dst: r,
-                a: scrut_reg,
-                b: mreg,
-            },
-            sp,
-        );
-        Some(Ok(r))
+        self.recorder.note_pattern(crate::typed::PatternPlan::Enum {
+            enum_ty: self.types.key_of(scrut_ty),
+            member: i as u32,
+        });
+        Some(Ok(()))
     }
 
     /// Emit the match test for one pattern; returns the bool reg.
@@ -382,9 +369,8 @@ impl<'a, 'b, 'r> FnCompiler<'a, 'b, 'r> {
         &mut self,
         p: PatRef,
         scrut_ty: TypeId,
-        scrut_reg: u16,
         sp: ModuleFileSpan,
-    ) -> TcResult<u16> {
+    ) -> TcResult<()> {
         // the quiet-audit law: a poison scrutinee already diagnosed at
         // its own failure — every pattern arm below consults the
         // scrutinee's shape, and all of them stay silent on `<err>`
@@ -395,15 +381,14 @@ impl<'a, 'b, 'r> FnCompiler<'a, 'b, 'r> {
         // the check's placeholder world: a pattern test against a
         // `#<param>` scrutinee defers to the instantiating compile
         if self.placeholder_mentions(scrut_ty) {
-            let r = self.new_reg(TY_BOOL);
-            self.emit(Op::ConstRaw { dst: r, bits: 0 }, sp);
-            return Ok(r);
+            self.recorder.note_pattern(crate::typed::PatternPlan::Never);
+            return Ok(());
         }
         match p {
             PatRef::Else(_) | PatRef::Wild(_) => {
-                let r = self.new_reg(TY_BOOL);
-                self.emit(Op::ConstRaw { dst: r, bits: 1 }, sp);
-                Ok(r)
+                self.recorder
+                    .note_pattern(crate::typed::PatternPlan::Always);
+                Ok(())
             }
             PatRef::Lit(lh) => {
                 // the pattern holds a literal expression node
@@ -414,29 +399,20 @@ impl<'a, 'b, 'r> FnCompiler<'a, 'b, 'r> {
                         return Err(());
                     }
                 };
-                let (_lty, lreg) = self.load_lit(lit, Some(scrut_ty), sp)?;
-                let r = self.new_reg(TY_BOOL);
+                let lty = self.load_lit(lit.clone(), Some(scrut_ty), sp)?;
+                self.recorder.note_pattern(crate::typed::PatternPlan::Lit {
+                    lit: crate::typed::LitVal::from(lit),
+                    ty: self.types.key_of(lty),
+                    scrut_ty: self.types.key_of(scrut_ty),
+                });
                 match self.types.table().kind(scrut_ty).clone() {
-                    TyKind::Prim(p) => {
-                        self.emit(cmpop(CmpOp::Eq, p, r, scrut_reg, lreg), sp);
-                    }
-                    TyKind::Str => {
-                        self.emit(
-                            Op::StrCmp {
-                                eq: true,
-                                dst: r,
-                                a: scrut_reg,
-                                b: lreg,
-                            },
-                            sp,
-                        );
-                    }
+                    TyKind::Prim(_) | TyKind::Str => {}
                     _ => {
                         self.build
                             .err(sp, "this literal pattern cannot match the scrutinee type");
                     }
                 }
-                Ok(r)
+                Ok(())
             }
             PatRef::Path(ph) => {
                 let segs = &ph.get(self.ast()).segs;
@@ -451,78 +427,68 @@ impl<'a, 'b, 'r> FnCompiler<'a, 'b, 'r> {
                     // local half resolves in the CURRENT module (phase 3),
                     // the own-package import lane between (the target
                     // module's enum, the crossing predicate gating)
-                    let enum_hit: Option<(TypeId, Vec<(IdentId, i64)>)> =
-                        if let Some(e) = self.pkg_scope.enum_in(self.module(), ename) {
-                            let members: Vec<(IdentId, i64)> = match self.types.table().kind(e.ty) {
-                                TyKind::Enum { members } => {
-                                    members.iter().map(|(m, v)| (m.id, *v)).collect()
-                                }
-                                _ => vec![],
-                            };
-                            Some((e.ty, members))
-                        } else if let Some(target) =
-                            self.pkg_scope.own_import_target(self.module(), ename)
-                        {
-                            match self.pkg_scope.enum_in(target, ename) {
-                                Some(e) => {
-                                    let from = self.module();
-                                    if !self.pkg_scope.vis_crosses(from, target, e.vis) {
-                                        self.build.err(
-                                            sp,
-                                            format!(
-                                                "`{}::{}` — {}",
-                                                self.pkg_scope.modules().key(target),
-                                                self.spelling(ename_sp),
-                                                self.pkg_scope.vis_hint(
-                                                    self.spelling(ename_sp),
-                                                    from,
-                                                    target,
-                                                    e.vis
-                                                )
-                                            ),
-                                        );
-                                        return Err(());
-                                    }
-                                    let members: Vec<(IdentId, i64)> =
-                                        match self.types.table().kind(e.ty) {
-                                            TyKind::Enum { members } => {
-                                                members.iter().map(|(m, v)| (m.id, *v)).collect()
-                                            }
-                                            _ => vec![],
-                                        };
-                                    Some((e.ty, members))
-                                }
-                                None => None,
+                    let enum_hit: Option<(TypeId, Vec<(IdentId, i64)>)> = if let Some(e) = self
+                        .build
+                        .enum_in(self.pkg_scope, self.module(), ename)
+                        .cloned()
+                    {
+                        let ety = self.types.decl_ty(&e);
+                        let members: Vec<(IdentId, i64)> = match self.types.table().kind(ety) {
+                            TyKind::Enum { members } => {
+                                members.iter().map(|(m, v)| (m.id, *v)).collect()
                             }
-                        } else {
-                            // the per-file key IS the gate
-                            self.pkg_scope.find_foreign_enum(self.module(), ename)
+                            _ => vec![],
                         };
+                        Some((ety, members))
+                    } else if let Some(target) =
+                        self.pkg_scope.own_import_target(self.module(), ename)
+                    {
+                        match self.build.enum_in(self.pkg_scope, target, ename) {
+                            Some(e) => {
+                                let ety = self.types.decl_ty(e);
+                                let from = self.module();
+                                if !self.pkg_scope.vis_crosses(from, target, e.vis) {
+                                    self.build.err(
+                                        sp,
+                                        format!(
+                                            "`{}::{}` — {}",
+                                            self.pkg_scope.modules().name(target),
+                                            self.spelling(ename_sp),
+                                            self.pkg_scope.vis_hint(
+                                                self.spelling(ename_sp),
+                                                from,
+                                                target,
+                                                e.vis
+                                            )
+                                        ),
+                                    );
+                                    return Err(());
+                                }
+                                let members: Vec<(IdentId, i64)> =
+                                    match self.types.table().kind(ety) {
+                                        TyKind::Enum { members } => {
+                                            members.iter().map(|(m, v)| (m.id, *v)).collect()
+                                        }
+                                        _ => vec![],
+                                    };
+                                Some((ety, members))
+                            }
+                            None => None,
+                        }
+                    } else {
+                        // the per-file key IS the gate
+                        self.pkg_scope.find_foreign_enum(self.module(), ename)
+                    };
                     if let Some((ety, members)) = enum_hit {
                         if ety == scrut_ty {
                             let midx = members.iter().position(|&(m, _)| m == mname);
                             match midx {
                                 Some(i) => {
-                                    let mreg = self.new_reg(scrut_ty);
-                                    self.emit(
-                                        Op::EnumNew {
-                                            dst: mreg,
-                                            ty: scrut_ty,
-                                            member: i as u32,
-                                        },
-                                        sp,
-                                    );
-                                    let r = self.new_reg(TY_BOOL);
-                                    self.emit(
-                                        Op::RefEq {
-                                            eq: true,
-                                            dst: r,
-                                            a: scrut_reg,
-                                            b: mreg,
-                                        },
-                                        sp,
-                                    );
-                                    return Ok(r);
+                                    self.recorder.note_pattern(crate::typed::PatternPlan::Enum {
+                                        enum_ty: self.types.key_of(scrut_ty),
+                                        member: i as u32,
+                                    });
+                                    return Ok(());
                                 }
                                 None => {
                                     self.build.err(
@@ -541,7 +507,7 @@ impl<'a, 'b, 'r> FnCompiler<'a, 'b, 'r> {
                                 format!(
                                     "`when` pattern `{}` does not match the scrutinee type `{}`",
                                     self.spelling(ename_sp),
-                                    self.types.name(scrut_ty)
+                                    self.ty_name(scrut_ty)
                                 ),
                             );
                         }
@@ -552,32 +518,17 @@ impl<'a, 'b, 'r> FnCompiler<'a, 'b, 'r> {
                     if let TyKind::Enum { members } = self.types.table().kind(scrut_ty).clone() {
                         let mname = segs[0].name.ident;
                         if let Some(i) = members.iter().position(|(m, _)| m.id == mname) {
-                            let mreg = self.new_reg(scrut_ty);
-                            self.emit(
-                                Op::EnumNew {
-                                    dst: mreg,
-                                    ty: scrut_ty,
-                                    member: i as u32,
-                                },
-                                sp,
-                            );
-                            let r = self.new_reg(TY_BOOL);
-                            self.emit(
-                                Op::RefEq {
-                                    eq: true,
-                                    dst: r,
-                                    a: scrut_reg,
-                                    b: mreg,
-                                },
-                                sp,
-                            );
-                            return Ok(r);
+                            self.recorder.note_pattern(crate::typed::PatternPlan::Enum {
+                                enum_ty: self.types.key_of(scrut_ty),
+                                member: i as u32,
+                            });
+                            return Ok(());
                         }
                     }
                     self.build.err(sp, "unknown pattern");
                 }
                 // a dep-namespace enum member path (`reflect::Kind::Struct`)
-                if let Some(r) = self.dep_enum_pattern(segs, scrut_ty, scrut_reg, sp) {
+                if let Some(r) = self.dep_enum_pattern(segs, scrut_ty, sp) {
                     return r;
                 }
                 self.build.err(

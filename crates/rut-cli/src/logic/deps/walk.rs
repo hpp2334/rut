@@ -172,26 +172,12 @@ impl Walker {
     }
 }
 
-/// Read a directory's `rut.jsonc` — the one grammar, the retired-name
-/// refusal riding the read (the walk's own texts, spelled host-side:
-/// the CLI's keys are real paths).
+/// Read a directory's `rut.jsonc` — the one grammar (the walk's own
+/// texts, spelled host-side: the CLI's keys are real paths).
 pub(crate) fn read_manifest(dir: &Path) -> Result<rut_driver::bundle::Manifest, String> {
     let key = dir.join(rut_driver::bundle::MANIFEST_NAME);
-    let bytes = match std::fs::read(&key) {
-        Ok(bytes) => bytes,
-        Err(missing) => {
-            let retired = dir.join("rut.json");
-            if retired.is_file() {
-                return Err(format!(
-                    "{} found — the manifest is `{}` (JSONC: comments and \
-                     trailing commas legal) since wire 9; re-name the file or re-pack the directory",
-                    retired.display(),
-                    rut_driver::bundle::MANIFEST_NAME,
-                ));
-            }
-            return Err(format!("cannot read {}: {missing}", key.display()));
-        }
-    };
+    let bytes = std::fs::read(&key)
+        .map_err(|missing| format!("cannot read {}: {missing}", key.display()))?;
     let text = String::from_utf8(bytes).map_err(|_| {
         format!(
             "cannot read {}: stream did not contain valid UTF-8",

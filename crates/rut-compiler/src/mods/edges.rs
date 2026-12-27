@@ -12,19 +12,22 @@ use rut_ir::Interner;
 
 use super::{MidMiss, ModuleSource, SpecLookup, SpecRefused};
 
-/// The directory a relative specifier in `from_file` starts from —
-/// the importing FILE's directory (its record up to its last `/`).
+/// The directory a relative specifier in `from_module_path` starts from —
+/// the importing FILE's directory (its module path up to its last `/`).
 /// `index.rut` (the root) starts at the package's `src/` itself.
-pub(crate) fn spec_dir(from_file: &str) -> &str {
-    from_file.rsplit_once('/').map(|(dir, _)| dir).unwrap_or("")
+pub(crate) fn spec_dir(from_module_path: &str) -> &str {
+    from_module_path
+        .rsplit_once('/')
+        .map(|(dir, _)| dir)
+        .unwrap_or("")
 }
 
 /// The normalized stem an own-package specifier names from
-/// `from_file`. The `@` family starts at the package root; the `./`/
+/// `from_module_path`. The `@` family starts at the package root; the `./`/
 /// `../` family at the importing file's directory, a `..` popping one
 /// segment — a pop past the root refuses (Escapes). A bare name is a
 /// dependency's barrel, never a file of this package (Bare).
-pub(crate) fn resolve(from_file: &str, spec: &str) -> Result<String, SpecRefused> {
+pub(crate) fn resolve(from_module_path: &str, spec: &str) -> Result<String, SpecRefused> {
     let Ok(kind) = spec_kind(spec) else {
         // the grammar refuses a malformed spelling at the literal
         // (P8); the resolver's only caller with an odd text is the
@@ -43,7 +46,7 @@ pub(crate) fn resolve(from_file: &str, spec: &str) -> Result<String, SpecRefused
             // the whole specifier from the importing file's directory:
             // `./` stays here, a leading `../` run pops segments (a pop
             // past the root refuses)
-            let dir = spec_dir(from_file);
+            let dir = spec_dir(from_module_path);
             join_from(dir, spec)
         }
     }
@@ -74,21 +77,22 @@ fn join_from(base: &str, rest: &str) -> Result<String, SpecRefused> {
     Ok(parts.join("/"))
 }
 
-/// The two records a stem probes, in node order: the FILE first, the
-/// directory's barrel second.
+/// The two module paths a stem probes, in node order: the FILE first,
+/// the directory's barrel second.
 pub(crate) fn probes(stem: &str) -> (String, String) {
     (format!("{stem}.rut"), format!("{stem}/index.rut"))
 }
 
-/// The records an own-package specifier probes from `from_file`, in
-/// node order — the empty stem (the `@` root) is the root row,
-/// `index.rut`, probed alone.
-pub(crate) fn probe_rows(from_file: &str, spec: &str) -> Result<Vec<String>, SpecRefused> {
-    let stem = resolve(from_file, spec)?;
+/// The module paths an own-package specifier probes from
+/// `from_module_path`, in node order — the empty stem (the `@` root)
+/// is the root row, `index.rut`, probed alone.
+pub(crate) fn probe_rows(from_module_path: &str, spec: &str) -> Result<Vec<String>, SpecRefused> {
+    let stem = resolve(from_module_path, spec)?;
     Ok(rows_of_stem(&stem))
 }
 
-/// the records a stem probes — the root row alone, else file-then-barrel
+/// the module paths a stem probes — the root row alone, else
+/// file-then-barrel
 fn rows_of_stem(stem: &str) -> Vec<String> {
     if stem.is_empty() {
         vec!["index.rut".to_string()]
@@ -160,8 +164,8 @@ pub(crate) fn resolve_graph(
 }
 
 /// one descent level: resolve `specs` — the `from` file's own edges —
-/// and recurse into what `visit` answers. `done` carries the records
-/// already visited (each file once); `path` is the DFS chain in
+/// and recurse into what `visit` answers. `done` carries the module
+/// paths already visited (each file once); `path` is the DFS chain in
 /// progress (the back-edge check).
 fn walk(
     from: &str,
@@ -303,7 +307,7 @@ pub(crate) fn own_edges_of(ast: &Ast) -> Vec<SpecEdge> {
 }
 
 /// Resolve a package's file set: parse `root_text`, walk every
-/// own-package specifier against `read(from_record, spec)` — the
+/// own-package specifier against `read(from_module_path, spec)` — the
 /// compile's RECORDING DOOR over the pure core
 /// [`ModuleEdges::resolve_graph`](super::ModuleEdges::resolve_graph):
 /// a lookup miss is recorded through `miss`, naming the importing file
@@ -336,7 +340,7 @@ pub(crate) fn stage_children(
     // the walk (the walk keeps discovering so the report names the
     // first back edge in walk order)
     let mut cycle: Option<String> = None;
-    // the importing file's RECORD, by record — the miss rows name it
+    // the importing file's module path, by module path — the miss rows name it
     let mut visit = |e: SpecEdge| -> (Vec<SpecEdge>, bool) {
         match e {
             SpecEdge::Found {
@@ -361,8 +365,8 @@ pub(crate) fn stage_children(
                 } else {
                     Vec::new()
                 };
-                let record = file.clone();
-                out.insert(record, ModuleSource { text, file });
+                let module_path = file.clone();
+                out.insert(module_path.clone(), ModuleSource { text, module_path });
                 (next, true)
             }
             SpecEdge::Refused {
@@ -371,7 +375,7 @@ pub(crate) fn stage_children(
                 why,
                 depth: _,
             } => {
-                // THE RECORD LAW: a lookup miss is a ledger row, not an
+                // THE LEDGER LAW: a lookup miss is a ledger row, not an
                 // Err — the walk continues past it exactly as it
                 // continues past a broken parse (the doors apply the
                 // policy; the compile's unresolved head is the loud

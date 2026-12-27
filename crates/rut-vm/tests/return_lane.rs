@@ -111,7 +111,6 @@ fn fixture_tables() -> (TypeTable, Interner) {
 fn intern_pair_row(types: &mut TypeTable, names: &mut Interner) -> TypeId {
     types.intern(RutType {
         name: Name::new(sym::TUPLE, "(i32, i64)"),
-        inst: None,
         kind: TyKind::Struct {
             fields: vec![
                 FieldInfo {
@@ -135,7 +134,6 @@ fn intern_pair_row(types: &mut TypeTable, names: &mut Interner) -> TypeId {
 fn intern_qpair_row(types: &mut TypeTable, pair: TypeId) -> TypeId {
     types.intern(RutType {
         name: Name::new(sym::OPT, "?(i32, i64)"),
-        inst: None,
         kind: TyKind::Opt { elem: pair },
     })
 }

@@ -203,9 +203,10 @@ collected with it, so the root's lock pins the whole closure).
 
 A source zip argument is refused (exit 2): a packed archive is closed —
 there is nothing to install; install from the project directory that
-declares the deps. Plain install also rewrites lock format version 1
-into version 2; `--locked` refuses a v1 lock loudly (`format_version:
-expected 2, found 1`).
+declares the deps. The only lock format is version 2: any other
+`format_version` refuses loudly (`format_version: expected 2, found 1`)
+and is never migrated, rewritten or cleaned — both plain and `--locked`
+install leave the file untouched.
 
 The lock is machine-generated and **byte-deterministic** — version 2,
 rows sorted by url, fixed field order `pkg`/`version`/`url`/`sha256`
@@ -414,7 +415,7 @@ One parse mode — every tool takes the same grammar:
 |---|---|
 | `0` | success |
 | `1` | compile diagnostics; no program emitted; a VM verify failure; VM boot failure; a trap at run; `fmt` refuses a file that does not parse; `fmt --check` found drift; a `pack` output-write failure; a `publish` server/network error |
-| `2` | usage errors (missing arguments); unreadable input file; `run` on an input that is neither a module directory nor a source zip (`.zip`); a url dep missing from the global dep store (the install-first refusal — `run`/`pack` never download); `fmt` finds no `.rut` files under a directory; a url dep the root's `rut.lock` does not pin, or whose fetched bytes break the lock's pin (the poisoned store entry is evicted); `install` on a path that is not a module directory (a zip included); `install --locked` drift, including the missing-lock refusal; `install` on a directory whose graph fails to mount against the computed pins; `new` onto an existing `rut.jsonc`/`src/index.rut`/`rut.lock`, or an illegal package name; a `pack` refusal — a `.rut` outside the `src/` shell, an undeclared `.rut` under `src/`, a dep row the closure cannot embed, a url dep the lock does not pin; a `publish` input refusal — missing manifest `version`, mismatched `--tag`, invalid registry origin, missing `RUT_OIDC_TOKEN`, or a pack refusal; registry install refusals — metadata digest/URL/alias disagreement, a registry request with no satisfying locked pin, or a v1 `rut.lock` |
+| `2` | usage errors (missing arguments); unreadable input file; `run` on an input that is neither a module directory nor a source zip (`.zip`); a url dep missing from the global dep store (the install-first refusal — `run`/`pack` never download); `fmt` finds no `.rut` files under a directory; a url dep the root's `rut.lock` does not pin, or whose fetched bytes break the lock's pin (the poisoned store entry is evicted); `install` on a path that is not a module directory (a zip included); `install --locked` drift, including the missing-lock refusal; `install` on a directory whose graph fails to mount against the computed pins; `new` onto an existing `rut.jsonc`/`src/index.rut`/`rut.lock`, or an illegal package name; a `pack` refusal — a `.rut` outside the `src/` shell, an undeclared `.rut` under `src/`, a dep row the closure cannot embed, a url dep the lock does not pin; a `publish` input refusal — missing manifest `version`, mismatched `--tag`, invalid registry origin, missing `RUT_OIDC_TOKEN`, or a pack refusal; registry install refusals — metadata digest/URL/alias disagreement, a registry request with no satisfying locked pin, or a `rut.lock` whose `format_version` is not 2 |
 
 Diagnostics go to stderr; the success summaries (`pack`'s packed line,
 `install`'s resolved/verified lines and lock reports) go to

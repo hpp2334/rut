@@ -102,7 +102,7 @@ impl TypeTable {
     /// row's own id. A miss appends: the id is final at the mint.
     pub fn intern(&mut self, ty: RutType) -> TypeId {
         for (i, row) in self.rows.iter().enumerate() {
-            if row.name.id == ty.name.id && row.inst == ty.inst && row.kind == ty.kind {
+            if row.name.id == ty.name.id && row.kind == ty.kind {
                 return TypeId::from_bits(i as u32);
             }
         }

@@ -778,8 +778,8 @@ impl S {
         self.index_file_at(uri, src, pkg, "index.rut");
     }
 
-    /// index one workspace file at its RECORD — the ABI's
-    /// `indexFile(uri, src, pkg?, file?)`; the record is the path
+    /// index one workspace file at its module path — the ABI's
+    /// `indexFile(uri, src, pkg?, file?)`; the path is the module path
     /// relative to the owner's `src/` shell
     pub fn index_file_at(&mut self, uri: &str, src: &str, pkg: Option<&str>, file: &str) {
         self.pool.run_until(self.lsp.index_file(
@@ -945,11 +945,11 @@ pub mod rut_new {
         let io = Rc::new(io);
         let mut s = S::with_io(&io);
         // the workspace indexer's stamps
-        for (rel, mod_path, text) in APP_FILES {
-            let file: &'static str = if mod_path.is_empty() {
+        for (rel, module_name, text) in APP_FILES {
+            let file: &'static str = if module_name.is_empty() {
                 "index.rut"
             } else {
-                Box::leak(format!("{mod_path}/index.rut").into_boxed_str())
+                Box::leak(format!("{module_name}/index.rut").into_boxed_str())
             };
             s.index_file_at(&at(rel), text, Some("app"), file);
         }

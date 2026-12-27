@@ -2,10 +2,10 @@
 //! version }`.
 //!
 //! A missing lock is `Ok(empty)` — a project with no url deps needs no
-//! lock. A malformed lock is the path-targeted refusal. Callers keep
-//! their own policy over the answer: `UrlDepClosure` captures the error,
-//! install's law pins treat it as empty, and nothing else parses
-//! `rut.lock` for pins.
+//! lock. A malformed lock or an older format version is the
+//! path-targeted refusal. Callers keep their own policy over the answer:
+//! `UrlDepClosure` captures the error, install propagates it, and nothing
+//! else parses `rut.lock` for pins.
 
 use std::collections::BTreeMap;
 use std::path::Path;

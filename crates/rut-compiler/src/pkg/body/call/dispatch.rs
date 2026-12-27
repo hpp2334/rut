@@ -3,7 +3,7 @@
 use crate::pkg::body::*;
 use crate::pkg::state::TcResult;
 
-impl<'a, 'b, 'r> FnCompiler<'a, 'b, 'r> {
+impl<'a, 'b> FnCompiler<'a, 'b> {
     pub(crate) fn compile_call(
         &mut self,
         node: ExprRef,
@@ -12,73 +12,99 @@ impl<'a, 'b, 'r> FnCompiler<'a, 'b, 'r> {
         expected: Option<TypeId>,
         sp: ModuleFileSpan,
     ) -> TcResult<TypeId> {
+        let m = self.recorder.mark();
+        let ty = match self.compile_call_inner(node, callee, args, expected, sp) {
+            Ok(t) => t,
+            Err(e) => {
+                self.recorder.abort(m);
+                return Err(e);
+            }
+        };
+        let ch = self.recorder.peek_children(m);
+        let target = self
+            .recorder
+            .take_target()
+            .expect("every resolved call records its keyed target");
+        let facts = self.recorder.take_facts();
+        let args_nodes = if matches!(target, crate::keyed::CallTarget::FnValue { .. }) {
+            ch.get(1..).unwrap_or(&[]).to_vec()
+        } else {
+            ch.clone()
+        };
+        let call = crate::typed::CallIr {
+            target,
+            facts,
+            recv: None,
+            pre_args: Vec::new(),
+            args: args_nodes,
+        };
+        let kind = crate::typed::Kind::Call { call };
+        self.recorder.node(kind, self.types.key_of(ty), m, sp);
+        Ok(ty)
+    }
+
+    fn compile_call_inner(
+        &mut self,
+        node: ExprRef,
+        callee: ExprRef,
+        args: Vec<ExprRef>,
+        expected: Option<TypeId>,
+        sp: ModuleFileSpan,
+    ) -> TcResult<TypeId> {
         let _ = node;
-        // fn-typed local call: `f(x)` where f is a param/local of fn type
         if let ExprRef::Path(cph) = callee {
             let segs = cph.get(self.ast()).segs.clone();
             if segs.len() == 1 && self.fn_scope.lookup(segs[0].name.ident).is_some() {
                 let ft = self.compile_expr(callee, None)?;
-                // the callee never peels: `f(x)` on a `?fn` demands
-                // the assert (`f!(x)`) — the erased-program lane
-                // spells it at the call
                 self.demand_assert(ft, sp)?;
-                // the check's placeholder world: calling a `#<param>`
-                // value defers to the instantiating compile
                 if self.placeholder_head(ft) {
+                    if let Some(callee_node) = self.recorder.first_child() {
+                        let fn_ty = self.recorder.node_ty(callee_node);
+                        self.recorder
+                            .note_target(crate::keyed::CallTarget::FnValue {
+                                callee: callee_node,
+                                fn_ty,
+                            });
+                    }
                     for a in &args {
                         let _ = self.compile_expr(*a, None)?;
                     }
-                    let dst = self.new_reg(ft);
-                    self.emit(Op::ConstRaw { dst, bits: 0 }, sp);
                     return Ok(ft);
                 }
                 match self.types.table().kind(ft).clone() {
-                    TyKind::Fn { .. } => {
-                        let freg = self.code.last_reg();
-                        return self.finish_call_fn(freg, args, expected, sp);
-                    }
-                    _ if self.types.is_err(ft) => {
-                        // the quiet-audit law: a poison-typed callee
-                        // calls nothing and diagnoses nothing — the
-                        // failed annotation already diagnosed
-                        return Err(());
-                    }
+                    TyKind::Fn { .. } => return self.finish_call_fn(ft, args, expected, sp),
+                    _ if self.types.is_err(ft) => return Err(()),
                     _ => {
                         self.build
-                            .err(sp, format!("`{}` is not callable", self.types.name(ft)));
+                            .err(sp, format!("`{}` is not callable", self.ty_name(ft)));
                         return Err(());
                     }
                 }
             }
             return self.compile_path_call(segs, args, expected, sp);
         }
-        // fn-typed value call: `f(x)` where f: fn(T) -> U — the same
-        // law: a `?fn` callee demands the assert (`f!(x)`)
         let ft = self.compile_expr(callee, None)?;
         self.demand_assert(ft, sp)?;
-        // the check's placeholder world: calling a `#<param>` value
-        // defers to the instantiating compile
         if self.placeholder_head(ft) {
+            if let Some(callee_node) = self.recorder.first_child() {
+                let fn_ty = self.recorder.node_ty(callee_node);
+                self.recorder
+                    .note_target(crate::keyed::CallTarget::FnValue {
+                        callee: callee_node,
+                        fn_ty,
+                    });
+            }
             for a in &args {
                 let _ = self.compile_expr(*a, None)?;
             }
-            let dst = self.new_reg(ft);
-            self.emit(Op::ConstRaw { dst, bits: 0 }, sp);
             return Ok(ft);
         }
         match self.types.table().kind(ft).clone() {
-            TyKind::Fn { .. } => {
-                let freg = self.code.last_reg();
-                self.finish_call_fn(freg, args, expected, sp)
-            }
-            _ if self.types.is_err(ft) => {
-                // the quiet-audit law: a poison-typed callee is silent
-                // (see the local arm above)
-                Err(())
-            }
+            TyKind::Fn { .. } => self.finish_call_fn(ft, args, expected, sp),
+            _ if self.types.is_err(ft) => Err(()),
             _ => {
                 self.build
-                    .err(sp, format!("`{}` is not callable", self.types.name(ft)));
+                    .err(sp, format!("`{}` is not callable", self.ty_name(ft)));
                 Err(())
             }
         }
@@ -86,23 +112,19 @@ impl<'a, 'b, 'r> FnCompiler<'a, 'b, 'r> {
 
     pub(crate) fn finish_call_fn(
         &mut self,
-        freg: u16,
+        fn_ty: TypeId,
         args: Vec<ExprRef>,
         _expected: Option<TypeId>,
         sp: ModuleFileSpan,
     ) -> TcResult<TypeId> {
-        let (ptys, ret) = match self.types.table().kind(self.code.ty_of(freg)).clone() {
+        let (ptys, ret) = match self.types.table().kind(fn_ty).clone() {
             TyKind::Fn { params, ret } => (params, ret),
-            TyKind::Err => {
-                // the quiet-audit law: a poison-typed function value is silent
-                return Err(());
-            }
+            TyKind::Err => return Err(()),
             _ => {
                 self.build.err(sp, "not a function value");
                 return Err(());
             }
         };
-        // trailing captures are not callable args
         let declared = ptys.len();
         if args.len() != declared {
             self.build.err(
@@ -111,7 +133,6 @@ impl<'a, 'b, 'r> FnCompiler<'a, 'b, 'r> {
             );
             return Err(());
         }
-        let mut aregs = Vec::new();
         for (i, a) in args.iter().enumerate() {
             let t = self.compile_expr(*a, Some(ptys[i]))?;
             if !self.widens_val(*a, t, ptys[i]) {
@@ -120,29 +141,19 @@ impl<'a, 'b, 'r> FnCompiler<'a, 'b, 'r> {
                     format!(
                         "argument {} is `{}`, `{}` expected",
                         i + 1,
-                        self.types.name(t),
-                        self.types.name(ptys[i])
+                        self.ty_name(t),
+                        self.ty_name(ptys[i])
                     ),
                 );
             }
-            aregs.push(self.code.last_reg());
         }
-        let dst = if ret == TY_NIL {
-            None
-        } else {
-            Some(self.new_reg(ret))
-        };
-        {
-            let (argv_off, argc) = self.pool_args(&(aregs));
-            self.emit(
-                Op::CallFn {
-                    fval: freg,
-                    argv_off,
-                    argc,
-                    dst: opt_reg(dst),
-                },
-                sp,
-            );
+        if let Some(callee_node) = self.recorder.first_child() {
+            let fn_ty = self.recorder.node_ty(callee_node);
+            self.recorder
+                .note_target(crate::keyed::CallTarget::FnValue {
+                    callee: callee_node,
+                    fn_ty,
+                });
         }
         Ok(ret)
     }

@@ -1,0 +1,663 @@
+//! The Linker: the only place a program id is minted (K4).
+
+#[path = "label.rs"]
+mod glabel;
+
+pub(crate) use glabel::GraphLabels;
+
+use std::collections::HashMap;
+
+use rut_ast::lexer::diag::Diag;
+use rut_ast::lexer::span::Span;
+use rut_ir::program::{ConstVal, FuncCode, IfaceDesc, IfaceMethod, Program, Ref};
+use rut_ir::types::{opt_row, TyKind, TypeId, TypeTable, BOOT_LEN};
+
+use crate::graph::{DiagLabels, ProgramGraph};
+use crate::identity::Spec;
+use crate::keyed::{
+    label as type_label, BodyKey, ConstKey, ConstValue, DispatchRows, IfaceKey, LabelNames,
+    LocalBody, LocalIface, LocalSlot, LocalTy, PkgCompiledData, TypeKey,
+};
+
+/// How one package's local ids map onto the program's ids.
+#[derive(Clone, Debug)]
+pub(crate) struct Numbering {
+    pub(crate) types: Vec<Option<TypeId>>,
+    pub(crate) bodies: Vec<u32>,
+    pub(crate) ifaces: Vec<Option<u32>>,
+    pub(crate) slots: Vec<u32>,
+    pub(crate) consts: Vec<u32>,
+}
+
+/// The Linker capsule: the compiled graph and the label rule.
+pub(crate) struct Linker<'w> {
+    graph: &'w ProgramGraph<'w>,
+    labels: &'w DiagLabels,
+}
+
+impl<'w> Linker<'w> {
+    fn new(graph: &'w ProgramGraph<'w>, labels: &'w DiagLabels) -> Linker<'w> {
+        Linker { graph, labels }
+    }
+
+    pub(crate) fn link(
+        graph: &'w ProgramGraph<'w>,
+        root: &Spec,
+        labels: &'w DiagLabels,
+    ) -> Result<Program, Vec<Diag>> {
+        Linker::new(graph, labels).run(root)
+    }
+
+    fn packages(&self) -> Vec<(Spec, &'w PkgCompiledData)> {
+        self.graph
+            .compiled()
+            .map(|(spec, data)| (spec.clone(), data))
+            .collect()
+    }
+
+    fn run(&self, root: &Spec) -> Result<Program, Vec<Diag>> {
+        let packages = self.packages();
+        let glabels = GraphLabels { graph: self.graph };
+        let boot = TypeTable::boot();
+        let mut type_ids: HashMap<TypeKey, TypeId> = HashMap::new();
+        for i in 0..BOOT_LEN {
+            let id = TypeId::from_bits(i);
+            match boot.kind(id) {
+                TyKind::Opt { elem } => {
+                    type_ids.insert(TypeKey::Opt(Box::new(TypeKey::Fixed(*elem))), id);
+                }
+                _ => {
+                    type_ids.insert(TypeKey::Fixed(id), id);
+                }
+            }
+        }
+        let mut iface_ids: HashMap<IfaceKey, u32> = HashMap::new();
+        let mut const_ids: HashMap<ConstKey, u32> = HashMap::new();
+        let mut body_ids: HashMap<BodyKey, u32> = HashMap::new();
+        let mut numbers: HashMap<Spec, Numbering> = HashMap::new();
+        for (spec, data) in &packages {
+            let slot_count: usize = data
+                .ifaces
+                .iter()
+                .filter(|i| !i.key.mentions_generic_param())
+                .map(|i| i.desc.methods.len())
+                .sum();
+            numbers.insert(
+                spec.clone(),
+                Numbering {
+                    types: vec![None; data.types.len()],
+                    bodies: vec![u32::MAX; data.bodies.len()],
+                    ifaces: vec![None; data.ifaces.len()],
+                    slots: vec![0; slot_count],
+                    consts: vec![u32::MAX; data.consts.len()],
+                },
+            );
+        }
+
+        // ---- pass 1: assign every closed key an id ----
+        let mut type_first: Vec<(TypeKey, Spec, usize)> = Vec::new();
+        let mut next_type = BOOT_LEN;
+        for (spec, data) in &packages {
+            let mut open: Vec<bool> = data
+                .types
+                .iter()
+                .map(|e| e.key.mentions_generic_param())
+                .collect();
+            loop {
+                let mut changed = false;
+                for (i, entry) in data.types.iter().enumerate() {
+                    if open[i] {
+                        continue;
+                    }
+                    if kind_is_open(data, &open, &entry.kind) {
+                        open[i] = true;
+                        changed = true;
+                    }
+                }
+                if !changed {
+                    break;
+                }
+            }
+            for (i, entry) in data.types.iter().enumerate() {
+                if open[i] {
+                    continue;
+                }
+                let id = if let Some(&id) = type_ids.get(&entry.key) {
+                    id
+                } else if let Some(id) = boot_key_id(&entry.key) {
+                    type_ids.insert(entry.key.clone(), id);
+                    id
+                } else {
+                    let id = TypeId::from_bits(next_type);
+                    next_type += 1;
+                    type_ids.insert(entry.key.clone(), id);
+                    type_first.push((entry.key.clone(), spec.clone(), i));
+                    id
+                };
+                if let Some(nums) = numbers.get_mut(spec) {
+                    nums.types[i] = Some(id);
+                }
+            }
+        }
+        let mut iface_first: Vec<(IfaceKey, Spec, usize)> = Vec::new();
+        for (spec, data) in &packages {
+            for (i, entry) in data.ifaces.iter().enumerate() {
+                if entry.key.mentions_generic_param() {
+                    continue;
+                }
+                let id = if let Some(&id) = iface_ids.get(&entry.key) {
+                    id
+                } else {
+                    let id = iface_first.len() as u32;
+                    iface_ids.insert(entry.key.clone(), id);
+                    iface_first.push((entry.key.clone(), spec.clone(), i));
+                    id
+                };
+                if let Some(nums) = numbers.get_mut(spec) {
+                    nums.ifaces[i] = Some(id);
+                }
+            }
+        }
+        let mut const_first: Vec<(ConstKey, Spec, usize)> = Vec::new();
+        for (spec, data) in &packages {
+            for (i, c) in data.consts.iter().enumerate() {
+                let id = if let Some(&id) = const_ids.get(&c.key) {
+                    id
+                } else {
+                    let id = const_first.len() as u32;
+                    const_ids.insert(c.key.clone(), id);
+                    const_first.push((c.key.clone(), spec.clone(), i));
+                    id
+                };
+                if let Some(nums) = numbers.get_mut(spec) {
+                    nums.consts[i] = id;
+                }
+            }
+        }
+        let mut kept: Vec<(BodyKey, Spec, usize)> = Vec::new();
+        let mut pending: Vec<(BodyKey, Spec, usize)> = Vec::new();
+        let mut next_body = 0u32;
+        for (spec, data) in &packages {
+            let open_body: Vec<bool> = data
+                .bodies
+                .iter()
+                .map(|b| {
+                    b.key.mentions_generic_param()
+                        || b.code.as_ref().is_some_and(|code| {
+                            code_mentions_open(code, numbers.get(spec).expect("numbering"))
+                        })
+                })
+                .collect();
+            for (i, b) in data.bodies.iter().enumerate() {
+                let bkey = b.key().clone();
+                debug_assert_eq!(data.body(&bkey), Some(LocalBody(i as u32)));
+                // A template/placeholder body (one that still names an
+                // open GenericParam row) never ships: only closed
+                // specializations become program bodies.
+                if open_body[i] {
+                    continue;
+                }
+                if let Some(&fid) = body_ids.get(&bkey) {
+                    if let Some(nums) = numbers.get_mut(spec) {
+                        nums.bodies[i] = fid;
+                    }
+                } else if b.code.is_some() {
+                    let fid = next_body;
+                    next_body += 1;
+                    body_ids.insert(bkey.clone(), fid);
+                    kept.push((bkey, spec.clone(), i));
+                    if let Some(nums) = numbers.get_mut(spec) {
+                        nums.bodies[i] = fid;
+                    }
+                } else {
+                    pending.push((bkey, spec.clone(), i));
+                }
+            }
+        }
+        let mut diags: Vec<Diag> = Vec::new();
+        for (key, spec, i) in pending {
+            if let Some(&fid) = body_ids.get(&key) {
+                if let Some(nums) = numbers.get_mut(&spec) {
+                    nums.bodies[i] = fid;
+                }
+            } else {
+                diags.push(Diag::new(
+                    Span::new(0, 0),
+                    format!(
+                        "`{}` references a body with no compiled code (L1)",
+                        self.labels.package_label(&spec)
+                    ),
+                ));
+            }
+        }
+        if !diags.is_empty() {
+            return Err(diags);
+        }
+
+        // ---- slots: final iface order and per-package offsets ----
+        let mut final_slots: Vec<(u32, u32)> = Vec::new();
+        let mut iface_start: HashMap<u32, u32> = HashMap::new();
+        for (id, (key, spec, local)) in iface_first.iter().enumerate() {
+            let data = packages
+                .iter()
+                .find(|(s, _)| s == spec)
+                .map(|(_, d)| *d)
+                .expect("iface source package");
+            let count = data.ifaces[*local].desc.methods.len() as u32;
+            iface_start.insert(id as u32, final_slots.len() as u32);
+            for m in 0..count {
+                final_slots.push((id as u32, m));
+            }
+            let _ = key;
+        }
+        for (_spec, data) in &packages {
+            let spec = &data.spec;
+            let Some(nums) = numbers.get_mut(spec) else {
+                continue;
+            };
+            let mut offset = 0usize;
+            for (i, entry) in data.ifaces.iter().enumerate() {
+                if entry.key.mentions_generic_param() {
+                    continue;
+                }
+                let count = entry.desc.methods.len() as u32;
+                let final_id = nums.ifaces[i].unwrap_or(0);
+                let start = *iface_start.get(&final_id).unwrap_or(&0);
+                for k in 0..count {
+                    if offset + k as usize >= nums.slots.len() {
+                        break;
+                    }
+                    nums.slots[offset + k as usize] = start + k;
+                }
+                offset += count as usize;
+            }
+        }
+
+        // ---- pass 2: lay rows from the first package that showed the key ----
+        let mut type_table = TypeTable::boot();
+        for (key, spec, local) in &type_first {
+            let data = packages
+                .iter()
+                .find(|(s, _)| s == spec)
+                .map(|(_, d)| *d)
+                .expect("type source package");
+            let nums = numbers.get(spec).expect("numbering");
+            let entry = &data.types[*local];
+            let mut kind = entry.kind.clone();
+            kind.map_ids(&|t| map_type(nums, t), &|iface| map_iface(nums, iface));
+            let name = type_label(key, entry.label.as_ref(), &glabels);
+            type_table.rows.push(rut_ir::types::RutType { name, kind });
+            let _ = entry.key;
+        }
+        let mut ifaces: Vec<IfaceDesc> = Vec::new();
+        for (key, spec, local) in &iface_first {
+            let data = packages
+                .iter()
+                .find(|(s, _)| s == spec)
+                .map(|(_, d)| *d)
+                .expect("iface source package");
+            let entry = data.iface(key).unwrap_or(&data.ifaces[*local]);
+            let desc = &entry.desc;
+            let crate::keyed::IfaceBase::Ident(base) = desc.base;
+            let name = glabels.iface_label(key);
+            let args = desc
+                .args
+                .iter()
+                .filter_map(|k| resolve_key(k, &type_ids))
+                .collect();
+            let methods = desc
+                .methods
+                .iter()
+                .map(|m| {
+                    debug_assert!(m.params.len() >= usize::from(m.takes_self));
+                    IfaceMethod {
+                        name: m.name.clone(),
+                        params: m
+                            .params
+                            .iter()
+                            .filter_map(|k| resolve_key(k, &type_ids))
+                            .collect(),
+                        ret: resolve_key(&m.ret, &type_ids).unwrap_or(rut_ir::types::TY_NIL),
+                        is_async: m.is_async,
+                    }
+                })
+                .collect();
+            ifaces.push(IfaceDesc {
+                name,
+                base,
+                args,
+                generics: desc.generics,
+                methods,
+            });
+            let _ = key;
+        }
+        let mut consts: Vec<ConstVal> = Vec::new();
+        for (key, spec, local) in &const_first {
+            let data = packages
+                .iter()
+                .find(|(s, _)| s == spec)
+                .map(|(_, d)| *d)
+                .expect("const source package");
+            let c = &data.consts[*local];
+            consts.push(const_value_to_val(&c.value, &type_ids));
+            let _ = key;
+        }
+        let mut funcs: Vec<FuncCode> = Vec::new();
+        for (_key, spec, local) in &kept {
+            let data = packages
+                .iter()
+                .find(|(s, _)| s == spec)
+                .map(|(_, d)| *d)
+                .expect("body source package");
+            let nums = numbers.get(spec).expect("numbering");
+            let src = data.bodies[*local].code.as_ref().expect("kept has code");
+            let mut fc = src.clone();
+            for t in &mut fc.params {
+                *t = map_type(nums, *t);
+            }
+            fc.ret = map_type(nums, fc.ret);
+            for t in &mut fc.regs {
+                *t = map_type(nums, *t);
+            }
+            for op in &mut fc.code {
+                op.map_type_ids(&mut |t| map_type(nums, t));
+                op.map_refs(&mut |r| match r {
+                    Ref::Fn(fid) => {
+                        let local = *fid as usize;
+                        *fid = nums.bodies.get(local).copied().unwrap_or(u32::MAX);
+                    }
+                    Ref::Slot(slot) => {
+                        let local = *slot as usize;
+                        *slot = nums.slots.get(local).copied().unwrap_or(0);
+                    }
+                    Ref::Const(k) => {
+                        let local = *k as usize;
+                        *k = nums.consts.get(local).copied().unwrap_or(0);
+                    }
+                });
+            }
+            funcs.push(fc);
+        }
+        let mut offers: Vec<(Box<str>, u32)> = Vec::new();
+        for (_spec, data) in &packages {
+            let nums = numbers.get(&data.spec).expect("numbering");
+            for (name, body) in &data.offers {
+                let local = body.0 as usize;
+                if let Some(&fid) = nums.bodies.get(local) {
+                    offers.push((name.text.to_string().into(), fid));
+                }
+            }
+        }
+
+        // ---- dispatch tables ----
+        let mut type_impls: Vec<(TypeId, u32)> = Vec::new();
+        let ntypes = type_table.rows.len();
+        let nslots = final_slots.len();
+        let mut vtables: Vec<Vec<Option<u32>>> = vec![vec![None; nslots]; ntypes];
+        let mut disposals: Vec<Option<u32>> = vec![None; ntypes];
+        for (_spec, data) in &packages {
+            let nums = numbers.get(&data.spec).expect("numbering");
+            let dispatch: &DispatchRows = &data.dispatch;
+            for &(LocalTy(t), LocalIface(i)) in &dispatch.type_impls {
+                let t = map_ty_raw(nums, t);
+                let iface = map_iface_raw(nums, i);
+                if !type_impls.contains(&(t, iface)) {
+                    type_impls.push((t, iface));
+                }
+            }
+            for (LocalTy(t), LocalIface(i), fills) in &dispatch.vtables {
+                let t = map_ty_raw(nums, *t);
+                let iface = map_iface_raw(nums, *i);
+                for &(LocalSlot(s), LocalBody(b)) in fills {
+                    let slot = nums.slots.get(s as usize).copied().unwrap_or(0);
+                    let fid = nums.bodies.get(b as usize).copied().unwrap_or(0);
+                    if (t.as_bits() as usize) < ntypes
+                        && (slot as usize) < nslots
+                        && vtables[t.as_bits() as usize][slot as usize].is_none()
+                    {
+                        vtables[t.as_bits() as usize][slot as usize] = Some(fid);
+                    }
+                }
+                if !type_impls.contains(&(t, iface)) {
+                    type_impls.push((t, iface));
+                }
+            }
+            for &(LocalTy(t), LocalBody(b)) in &dispatch.disposals {
+                let t = map_ty_raw(nums, t);
+                let fid = nums.bodies.get(b as usize).copied().unwrap_or(0);
+                if (t.as_bits() as usize) < ntypes && disposals[t.as_bits() as usize].is_none() {
+                    disposals[t.as_bits() as usize] = Some(fid);
+                }
+            }
+        }
+        type_impls.sort();
+        type_impls.dedup();
+
+        let program = Program {
+            name: self.labels.package_label(root).to_owned(),
+            types: type_table,
+            ifaces,
+            iface_slots: final_slots,
+            type_impls,
+            vtables,
+            disposal_impls: disposals,
+            type_repr: Vec::new(),
+            ref_regs: Vec::new(),
+            data_ref_fields: Vec::new(),
+            op_tags: Vec::new(),
+            consts,
+            funcs,
+            offers,
+        };
+
+        // L4: every host-bound registration string is unique.
+        let mut seen_regs: HashMap<String, (Spec, BodyKey)> = HashMap::new();
+        for (key, spec, local) in &kept {
+            let data = packages
+                .iter()
+                .find(|(s, _)| s == spec)
+                .map(|(_, d)| *d)
+                .expect("body source package");
+            let fc = data.bodies[*local].code.as_ref().expect("kept has code");
+            let reg = data.registration(key).or_else(|| fc.host.clone());
+            if let Some(reg) = reg.as_ref() {
+                let reg_s = reg.to_string();
+                if let Some((first_spec, first_key)) = seen_regs.get(&reg_s) {
+                    return Err(vec![Diag::new(
+                        Span::new(0, 0),
+                        format!(
+                            "host registration `{reg_s}` is bound twice: `{}` in `{}` and `{}` in `{}` (L4)",
+                            key_desc(first_key),
+                            self.labels.package_label(first_spec),
+                            key_desc(key),
+                            self.labels.package_label(spec),
+                        ),
+                    )]);
+                }
+                seen_regs.insert(reg_s, (spec.clone(), key.clone()));
+            }
+        }
+
+        // L2: every declared pair fills every slot of its interface.
+        for &(ty, iface) in &program.type_impls {
+            for (slot, &(row, _)) in program.iface_slots.iter().enumerate() {
+                if row != iface {
+                    continue;
+                }
+                let filled = program
+                    .vtables
+                    .get(ty.as_bits() as usize)
+                    .and_then(|r| r.get(slot))
+                    .is_some_and(|f| f.is_some());
+                if !filled {
+                    let tname = program
+                        .types
+                        .try_type_at(ty)
+                        .map(|r| r.name.text.to_string())
+                        .unwrap_or_else(|| format!("#{ty}"));
+                    let iname = program
+                        .ifaces
+                        .get(iface as usize)
+                        .map(|d| d.name.text.to_string())
+                        .unwrap_or_else(|| format!("#{iface}"));
+                    let mname = program
+                        .iface_slots
+                        .get(slot)
+                        .and_then(|&(_, m)| {
+                            program.ifaces.get(iface as usize).and_then(|d| {
+                                d.methods.get(m as usize).map(|mm| mm.name.text.as_ref())
+                            })
+                        })
+                        .unwrap_or("?");
+                    return Err(vec![Diag::new(
+                        Span::new(0, 0),
+                        format!(
+                            "declared `{tname}` as `{iname}`, but the fill for member `{mname}` (slot {slot}) is missing — the fill and the declaration must agree"
+                        ),
+                    )]);
+                }
+            }
+        }
+        let unsettled: Option<rut_ir::program::Unsettled> = program.unsettled_ref();
+        if let Some(u) = unsettled {
+            return Err(vec![Diag::new(
+                Span::new(0, 0),
+                format!(
+                    "{} carries {} id {}, which names no row",
+                    u.site, u.kind, u.id
+                ),
+            )]);
+        }
+        let mut program = program;
+        program.finish();
+        Ok(program)
+    }
+}
+
+fn code_mentions_open(code: &FuncCode, nums: &Numbering) -> bool {
+    let open = |t: TypeId| -> bool {
+        let i = t.as_bits() as usize;
+        i >= BOOT_LEN as usize && nums.types.get(i).and_then(|o| *o).is_none()
+    };
+    if code.params.iter().any(|t| open(*t)) || open(code.ret) || code.regs.iter().any(|t| open(*t))
+    {
+        return true;
+    }
+    let mut found = false;
+    for op in &code.code {
+        let mut copy = op.clone();
+        copy.map_type_ids(&mut |t| {
+            if open(t) {
+                found = true;
+            }
+            t
+        });
+        if found {
+            return true;
+        }
+    }
+    false
+}
+
+fn kind_is_open(data: &PkgCompiledData, direct_open: &[bool], kind: &TyKind) -> bool {
+    let open = std::cell::Cell::new(false);
+    let mut k = kind.clone();
+    k.map_ids(
+        &|t| {
+            if direct_open
+                .get(t.as_bits() as usize)
+                .copied()
+                .unwrap_or(false)
+            {
+                open.set(true);
+            }
+            t
+        },
+        &|iface| {
+            if data
+                .ifaces
+                .get(iface as usize)
+                .is_some_and(|e| e.key.mentions_generic_param())
+            {
+                open.set(true);
+            }
+            iface
+        },
+    );
+    open.get()
+}
+
+fn key_desc(key: &BodyKey) -> String {
+    match key {
+        BodyKey::Node { node, type_args } => {
+            format!(
+                "node@{:?}:{}[{}]",
+                node.pkg.pkg(),
+                node.node.idx,
+                type_args.len()
+            )
+        }
+        BodyKey::HostFamily { of, family } => {
+            format!("family@{:?}:{}:{family:?}", of.pkg.pkg(), of.node.idx)
+        }
+        BodyKey::EngineNative(id) => format!("engine-native#{}", id.0),
+    }
+}
+
+fn boot_key_id(key: &TypeKey) -> Option<TypeId> {
+    match key {
+        TypeKey::Fixed(id) => Some(*id),
+        TypeKey::Opt(inner) => match &**inner {
+            TypeKey::Fixed(e) => opt_row(*e),
+            _ => None,
+        },
+        _ => None,
+    }
+}
+
+fn resolve_key(key: &TypeKey, type_ids: &HashMap<TypeKey, TypeId>) -> Option<TypeId> {
+    if let Some(id) = boot_key_id(key) {
+        return Some(id);
+    }
+    type_ids.get(key).copied()
+}
+
+fn map_type(nums: &Numbering, local: TypeId) -> TypeId {
+    let i = local.as_bits() as usize;
+    match nums.types.get(i).and_then(|o| *o) {
+        Some(id) => id,
+        None if local.as_bits() < BOOT_LEN => local,
+        None => panic!("type id {local} names no closed local row"),
+    }
+}
+
+fn map_type_id(nums: &Numbering, local: TypeId) -> TypeId {
+    map_type(nums, local)
+}
+
+fn map_ty_raw(nums: &Numbering, raw: u32) -> TypeId {
+    map_type_id(nums, TypeId::from_bits(raw))
+}
+
+fn map_iface_raw(nums: &Numbering, raw: u32) -> u32 {
+    nums.ifaces
+        .get(raw as usize)
+        .and_then(|o| *o)
+        .unwrap_or(raw)
+}
+
+fn map_iface(nums: &Numbering, raw: u32) -> u32 {
+    map_iface_raw(nums, raw)
+}
+
+fn const_value_to_val(value: &ConstValue, type_ids: &HashMap<TypeKey, TypeId>) -> ConstVal {
+    match value {
+        ConstValue::Int(v) => ConstVal::I64(*v),
+        ConstValue::Float(bits) => ConstVal::F64(f64::from_bits(*bits)),
+        ConstValue::Bool(b) => ConstVal::Bool(*b),
+        ConstValue::Str(s) => ConstVal::Str(s.to_string()),
+        ConstValue::Type(k) => {
+            ConstVal::TypeId(resolve_key(k, type_ids).unwrap_or(rut_ir::types::TY_ERR))
+        }
+    }
+}

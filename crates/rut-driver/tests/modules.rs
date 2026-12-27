@@ -120,7 +120,7 @@ fn uses_and_links_a_type() {
          }\n",
         &[(
             "geo",
-            "struct Point { public x: i32; public y: i32; }\n             export function origin() -> Point { return Point { x: 0, y: 0 }; }\n             offer function main() -> i32 { return 0; }\n",
+            "export struct Point { public x: i32; public y: i32; }\n             export function origin() -> Point { return Point { x: 0, y: 0 }; }\n             offer function main() -> i32 { return 0; }\n",
         )],
     );
     assert!(out.diags.is_empty(), "{:?}", out.diags);
@@ -234,7 +234,7 @@ fn graph_threads_a_type_through_a_chain() {
                     .pkg(
                         rut_driver::Pkg::builder(
                             "geo_base",
-                            "struct Point { public x: i32; public y: i32; }\n                             export function origin() -> Point { return Point { x: 0, y: 0 }; }\n                             offer function main() -> i32 { return 0; }\n",
+                            "export struct Point { public x: i32; public y: i32; }\n                             export function origin() -> Point { return Point { x: 0, y: 0 }; }\n                             offer function main() -> i32 { return 0; }\n",
                         )
                         .build(),
                     )

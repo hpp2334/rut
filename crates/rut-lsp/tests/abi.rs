@@ -317,11 +317,11 @@ fn complete_syncs_the_doc_and_the_dot_guard_holds() {
         Some("ink".to_string()),
         Some("index.rut".to_string()),
     ));
-    let stale = "function go() -> nil {\n    let log = Logger::new(\"h\");\n    log\n}\n";
-    let fresh = "function go() -> nil {\n    let log = Logger::new(\"h\");\n    log.\n}\n";
+    let stale = "import { Logger } from \"ink\";\nfunction go() -> nil {\n    let log = Logger::new(\"h\");\n    log\n}\n";
+    let fresh = "import { Logger } from \"ink\";\nfunction go() -> nil {\n    let log = Logger::new(\"h\");\n    log.\n}\n";
     let uri = "file:///ws/sync.rut";
     take(pool.run_until(lsp.analyze(uri.to_string(), stale.to_string())));
-    let items = take(pool.run_until(lsp.complete(uri.to_string(), fresh.to_string(), 2, 8)));
+    let items = take(pool.run_until(lsp.complete(uri.to_string(), fresh.to_string(), 3, 8)));
     let labels: Vec<&str> = items
         .as_array()
         .unwrap()
@@ -343,8 +343,9 @@ fn complete_syncs_the_doc_and_the_dot_guard_holds() {
     // the dot guard: a receiver that is not a name (`probe().` — the
     // token before the dot is a `)`) answers EMPTY, never the bare
     // keyword/host-fn dump
-    let guarded = "function go() -> nil {\n    let x = probe().\n}\n";
-    let none = take(pool.run_until(lsp.complete(uri.to_string(), guarded.to_string(), 1, 20)));
+    let guarded =
+        "import { Logger } from \"ink\";\nfunction go() -> nil {\n    let x = probe().\n}\n";
+    let none = take(pool.run_until(lsp.complete(uri.to_string(), guarded.to_string(), 2, 20)));
     assert!(none.as_array().unwrap().is_empty(), "{none}");
 }
 

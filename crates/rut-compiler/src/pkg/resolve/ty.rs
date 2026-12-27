@@ -3,8 +3,9 @@
 //! descriptor's instantiation — the type rows' engine-side half.
 
 use super::*;
+use crate::keyed::{IfaceKey, TypeKey};
 use crate::pkg::scope::PkgScope;
-use crate::pkg::state::{TyEmitter, Types};
+use crate::pkg::state::{TypeAsker, Types};
 use rut_ir::Interner;
 
 impl Types {
@@ -25,7 +26,7 @@ impl Types {
         build: &mut Build,
         scope: &PkgScope,
         names: &mut Interner,
-        ask: &mut dyn TyEmitter,
+        ask: &mut dyn TypeAsker,
         name: IdentId,
         args: Vec<TypeId>,
     ) -> u32 {
@@ -53,7 +54,7 @@ impl Types {
         build: &mut Build,
         scope: &PkgScope,
         names: &mut Interner,
-        ask: &mut dyn TyEmitter,
+        ask: &mut dyn TypeAsker,
         base_id: u32,
         base_ident: IdentId,
         args: Vec<TypeId>,
@@ -61,7 +62,7 @@ impl Types {
         if let Some(id) = self.find_iface_inst(base_id, &args) {
             return id;
         }
-        let base_label = self.iface_base_label(scope, base_ident).unwrap_or_default();
+        let base_label = self.iface_base_label(build, base_ident).unwrap_or_default();
         let tname = if args.is_empty() {
             base_label.clone()
         } else {
@@ -69,7 +70,7 @@ impl Types {
                 "{}<{}>",
                 base_label,
                 args.iter()
-                    .map(|a| self.name(*a).to_string())
+                    .map(|a| self.table().type_at(*a).name.text.to_string())
                     .collect::<Vec<_>>()
                     .join(", ")
             )
@@ -83,6 +84,16 @@ impl Types {
             methods: vec![],
         });
         self.record_iface_inst(base_id, args.clone(), id);
+        if self.iface_key(id).is_none() {
+            let base_key = self
+                .iface_key(base_id)
+                .cloned()
+                .or_else(|| scope.find_foreign_trait(base_ident).map(|f| f.key.clone()));
+            if let Some(IfaceKey::Decl { decl, .. }) = base_key {
+                let type_args: Vec<TypeKey> = args.iter().map(|&a| self.key_of(a)).collect();
+                self.record_iface_key(id, IfaceKey::Decl { decl, type_args });
+            }
+        }
         let Some(base) = (base_id != u32::MAX)
             .then(|| self.ifaces().get(base_id as usize).cloned())
             .flatten()

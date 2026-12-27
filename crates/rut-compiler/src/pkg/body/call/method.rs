@@ -8,9 +8,99 @@ type ForeignInherentHit = (usize, usize, Vec<(rut_ir::Name, TypeId)>, Option<Ide
 
 use crate::pkg::body::*;
 
-impl<'a, 'b, 'r> FnCompiler<'a, 'b, 'r> {
+impl<'a, 'b> FnCompiler<'a, 'b> {
     #[allow(clippy::too_many_arguments)] // call site + source spelling — plumbing, not an API to nest
     pub(crate) fn compile_method(
+        &mut self,
+        recv: ExprRef,
+        name: IdentId,
+        name_sp: rut_ast::Name,
+        generics: Vec<TyRef>,
+        args: Vec<ExprRef>,
+        expected: Option<TypeId>,
+        sp: ModuleFileSpan,
+    ) -> TcResult<TypeId> {
+        let m = self.recorder.mark();
+        let ty = match self.compile_method_inner(recv, name, name_sp, generics, args, expected, sp)
+        {
+            Ok(t) => t,
+            Err(e) => {
+                self.recorder.abort(m);
+                return Err(e);
+            }
+        };
+        let ch = self.recorder.peek_children(m);
+        let bypass = match recv {
+            ExprRef::Path(ph)
+                if ph.get(self.ast()).segs.len() == 1
+                    && ph.get(self.ast()).segs[0].generics.is_empty() =>
+            {
+                let id = ph.get(self.ast()).segs[0].name.ident;
+                self.fn_scope
+                    .lookup(id)
+                    .map(|(lr, l)| (lr, self.types.key_of(l.ty())))
+            }
+            _ => None,
+        };
+        let pre = self.recorder.take_pre_args();
+        let (recv_plan, recv_ty, pre_nodes, args_nodes) = if let Some((lr, rkey)) = bypass {
+            let pre_nodes = ch.get(..pre.min(ch.len())).unwrap_or(&[]).to_vec();
+            let args = ch.get(pre..).unwrap_or(&[]).to_vec();
+            (crate::typed::RecvIr::Local(lr), rkey, pre_nodes, args)
+        } else if let Some(first) = ch.first().copied() {
+            let start = 1 + pre.min(ch.len().saturating_sub(1));
+            let pre_nodes = ch.get(1..start).unwrap_or(&[]).to_vec();
+            let args = ch.get(start..).unwrap_or(&[]).to_vec();
+            (
+                crate::typed::RecvIr::Expr(first),
+                self.recorder.node_ty(first),
+                pre_nodes,
+                args,
+            )
+        } else {
+            self.recorder.abort(m);
+            return Err(());
+        };
+        let target = self
+            .recorder
+            .take_target()
+            .expect("every resolved method records its keyed target");
+        let method_type_args = match &target {
+            crate::keyed::CallTarget::Open {
+                method_type_args, ..
+            } => method_type_args.clone(),
+            _ => Vec::new(),
+        };
+        let facts = self.recorder.take_facts();
+        let call = crate::typed::CallIr {
+            target,
+            facts,
+            recv: Some(recv_plan),
+            pre_args: pre_nodes,
+            args: args_nodes,
+        };
+        let is_open = self
+            .types
+            .lookup_key(&recv_ty)
+            .is_some_and(|t| self.types.is_placeholder(t));
+        let node_key = if is_open {
+            crate::keyed::TypeKey::Member {
+                receiver: Box::new(recv_ty.clone()),
+                name,
+                access: crate::keyed::MemberAccess::Method {
+                    type_args: method_type_args,
+                },
+            }
+        } else {
+            self.types.key_of(ty)
+        };
+        let kind = crate::typed::Kind::Method { call, name };
+        self.recorder.node(kind, node_key, m, sp);
+        Ok(ty)
+    }
+
+    #[allow(clippy::too_many_arguments)] // call site + source spelling — plumbing
+    fn compile_method_inner(
         &mut self,
         recv: ExprRef,
         name: IdentId,
@@ -63,14 +153,14 @@ impl<'a, 'b, 'r> FnCompiler<'a, 'b, 'r> {
                     sp,
                     format!(
                         "`{}.{}` takes one argument — `x.{}(y)`",
-                        self.types.name(rt),
+                        self.ty_name(rt),
                         name_text,
                         name_text
                     ),
                 );
                 return Err(());
             };
-            return self.compile_intrinsic_method(i, rt, rreg, *rhs, sp);
+            return self.compile_intrinsic_method(i, rt, *rhs, name, sp);
         }
         // primitives have no method syntax beyond their declared
         // member contracts: the `str`/`bytes` conversions are the
@@ -123,10 +213,10 @@ impl<'a, 'b, 'r> FnCompiler<'a, 'b, 'r> {
             return Ok(ty);
         }
         // the generic-body check (Law 4): the receiver is the body's
-        // own `#<param>` placeholder row — the resolution MINTS A STUB
-        // (into the check's scratch sink, for its own type-checking; it
-        // dies with the scratch). A hint window's placeholder row is in
-        // no body's substitution, so it never passes the gate.
+        // own `#<param>` placeholder row — the resolution checks
+        // against the bound's descriptor (typecheck-only mode mints no
+        // call target). A hint window's placeholder row is in no
+        // body's substitution, so it never passes the gate.
         if self.types.is_own_placeholder(rt) && self.env.binds(rt) {
             return self.compile_placeholder_member_call(
                 rt, name, name_sp, &name_text, rreg, generics, args, expected, sp,
@@ -148,80 +238,42 @@ impl<'a, 'b, 'r> FnCompiler<'a, 'b, 'r> {
             sp,
             format!(
                 "`{}` has no method `{}` in this build",
-                self.types.name(rt),
+                self.ty_name(rt),
                 name_text
             ),
         );
         Err(())
     }
 
-    /// The receiver's `(type, register)` after the bypass, the demand-assert and the poison silence.
+    /// The receiver's type after the bypass, the demand-assert and the
+    /// poison silence (the IR records the bypass as a LocalRef).
     fn method_receiver(&mut self, recv: ExprRef, sp: ModuleFileSpan) -> TcResult<(TypeId, u16)> {
-        // receiver bypass: a mutating method operates
-        // on the ORIGINAL binding — a single-name receiver uses its register
-        // raw instead of a boundary clone; a PROMOTED binding reads
-        // through the capture law's accessor instead (its register
-        // holds the shared cell, the value loads from it — method
-        // mutation through the read hits the same shared cell). The
-        // receiver's binding is never checked: mutability is the
-        // default, and the const law gates only direct reassignment.
-        let recv_raw = match recv {
+        let recv_ty = match recv {
             ExprRef::Path(ph)
                 if ph.get(self.ast()).segs.len() == 1
                     && ph.get(self.ast()).segs[0].generics.is_empty() =>
             {
-                let l = self
-                    .fn_scope
+                self.fn_scope
                     .lookup(ph.get(self.ast()).segs[0].name.ident)
-                    .cloned();
-                l.map(|l| {
-                    let reg = if l.cell().is_some() {
-                        self.read_local(&l, sp)
-                    } else {
-                        l.reg()
-                    };
-                    (l.ty(), reg)
-                })
+                    .map(|(_, l)| l.ty())
             }
             _ => None,
         };
-        // an exact nullable trait impl binds the NULLABLE ITSELF, before
-        // the auto-deref (the rut-json batch phase 1, sanctioned checker
-        // gap 1's dispatch side): an `implement I` naming a `?T` head means a `?T` receiver
-        // calls that impl — nil IS a value it inspects — so the deref
-        // fallback below must never steal the call. No local match → the
-        // ordinary `p.m(..)` deref law continues unchanged.
-        let recv_opt_raw = match recv_raw {
-            Some((ty, reg)) => match self.types.table().kind(ty) {
-                TyKind::Opt { .. } => Some((ty, reg)),
-                _ => None,
-            },
-            None => None,
-        };
-        if let Some((_ty, _reg)) = recv_opt_raw {}
-        let (rt, rreg) = match recv_raw {
-            Some((ty, reg)) => {
-                // the law: the receiver never peels — `p.m(..)` on a
-                // nullable demands the assert (`p!.m(..)`)
+        let rt = match recv_ty {
+            Some(ty) => {
                 self.demand_assert(ty, sp)?;
-                (ty, reg)
+                ty
             }
             None => {
                 let rt = self.compile_expr(recv, None)?;
-                let rreg = self.code.last_reg();
                 self.demand_assert(rt, sp)?;
-                (rt, rreg)
+                rt
             }
         };
-        // receiver silence (the quiet-audit law): a method call on the
-        // poison row resolves NOTHING and diagnoses NOTHING — the
-        // failure that minted the row already diagnosed, so every
-        // downstream lane here (union capability, primitive impls, the
-        // prim contracts, the no-method residue) must never speak
         if self.types.is_err(rt) {
             return Err(());
         }
-        Ok((rt, rreg))
+        Ok((rt, 0))
     }
 
     /// The struct receiver's members: the inherent method, then the registered trait impls.
@@ -250,22 +302,22 @@ impl<'a, 'b, 'r> FnCompiler<'a, 'b, 'r> {
             let target = match self.types.inst_data().get(&rt).cloned() {
                 Some((dname, cargs)) => Some((dname, cargs)),
                 None => self
-                    .pkg_scope
-                    .datas_of()
+                    .build
+                    .decls()
                     .iter()
-                    .find(|(_, d)| d.ty == rt)
-                    .map(|(n, _)| (*n, vec![])),
+                    .find(|d| {
+                        matches!(&d.kind, crate::keyed::DeclSpec::Struct { .. })
+                            && self.types.decl_ty(d) == rt
+                    })
+                    .map(|d| (d.name.id, vec![])),
             };
             let found = target.and_then(|(dname, cargs)| {
-                self.pkg_scope
-                    .find_data(dname)
-                    .and_then(|d| {
-                        d.methods
-                            .iter()
-                            .find(|(mn, _)| mn.id == name)
-                            .map(|(_, mnode)| (*mnode, cargs.clone()))
-                    })
-                    .map(|(mnode, cargs)| (dname, cargs, mnode))
+                let entry = self.build.find_data(self.pkg_scope, dname)?.clone();
+                let methods = self.local_struct_methods(&entry);
+                methods
+                    .iter()
+                    .find(|(mn, _)| *mn == name)
+                    .map(|(_, mnode)| (dname, cargs.clone(), *mnode))
             });
             if let Some((dname, struct_args, mnode)) = found {
                 // the member-visibility law: a plain method is
@@ -274,7 +326,7 @@ impl<'a, 'b, 'r> FnCompiler<'a, 'b, 'r> {
                 let mvis = mnode.get(self.pkg_scope.files()).vis();
                 if let Some(msg) = self.pkg_scope.member_vis_err(
                     self.module(),
-                    &self.pkg_scope.type_text(dname, self.types),
+                    &self.type_label_text(dname),
                     mnode.span(self.pkg_scope.files()),
                     name_text,
                     mvis,
@@ -312,7 +364,9 @@ impl<'a, 'b, 'r> FnCompiler<'a, 'b, 'r> {
             // binds through the bound's descriptor — the mirror's
             // ledger row names the type's HOME unit, link unifies it
             // with the real body
-            if self.types.type_is_carried(self.pkg_scope, rt) && !self.types.is_placeholder(rt) {
+            if self.types.type_is_carried(self.pkg_scope, self.build, rt)
+                && !self.types.is_placeholder(rt)
+            {
                 if let Some(ifaces) = self.env.subst().iter().find_map(|(n, t)| {
                     if *t == rt {
                         self.env.ifaces_of(n.id).map(<[u32]>::to_vec)
@@ -337,7 +391,6 @@ impl<'a, 'b, 'r> FnCompiler<'a, 'b, 'r> {
                         );
                         return Err(());
                     }
-                    let mut aregs = Vec::new();
                     for (i, a) in args.iter().enumerate() {
                         let want = ptys[i + 1];
                         let t = self.compile_expr(*a, Some(want))?;
@@ -347,14 +400,13 @@ impl<'a, 'b, 'r> FnCompiler<'a, 'b, 'r> {
                                 format!(
                                     "argument {} is `{}`, `{}` expected",
                                     i + 1,
-                                    self.types.name(t),
-                                    self.types.name(want)
+                                    self.ty_name(t),
+                                    self.ty_name(want)
                                 ),
                             );
                         }
-                        aregs.push(self.code.last_reg());
                     }
-                    let fid = self.mirror_carried(rt, decl_iface, name);
+                    let _fid = self.mirror_carried(rt, decl_iface, name);
                     // the parked-stack law's call shape: an async member
                     // mints a cold future over its mirror body (the
                     // bound descriptor's member carries the flag)
@@ -363,29 +415,33 @@ impl<'a, 'b, 'r> FnCompiler<'a, 'b, 'r> {
                         .ifaces()
                         .get(decl_iface as usize)
                         .is_some_and(|d| d.methods.iter().any(|m| m.name.id == name && m.is_async));
+                    if let Some((ih, midx, subst)) =
+                        self.types.find_foreign_method(self.pkg_scope, rt, name)
+                    {
+                        let takes_self = self.types.exported_method_takes_self(
+                            self.pkg_scope.foreign_inherents()[ih].target,
+                            &self.pkg_scope.foreign_inherents()[ih].methods[midx],
+                        );
+                        self.record_foreign_method_target(
+                            ih,
+                            midx,
+                            rt,
+                            &subst,
+                            &ptys,
+                            ret_ty,
+                            takes_self,
+                            member_is_async,
+                            None,
+                        );
+                    } else {
+                        self.recorder.note_async(member_is_async);
+                    }
                     if member_is_async {
                         return Ok(Some(crate::pkg::body::asyncfn::call::make_future(
-                            self, fid, &aregs, ret_ty, sp,
+                            self, ret_ty,
                         )));
                     }
-                    let dst = if ret_ty == TY_NIL {
-                        None
-                    } else {
-                        Some(self.new_reg(ret_ty))
-                    };
                     let _ = expected;
-                    {
-                        let (argv_off, argc) = self.pool_recv_args(rreg, &(aregs));
-                        self.emit(
-                            Op::Call {
-                                func: fid,
-                                argv_off,
-                                argc,
-                                dst: opt_reg(dst),
-                            },
-                            sp,
-                        );
-                    }
                     return Ok(Some(ret_ty));
                 }
             }
@@ -440,10 +496,8 @@ impl<'a, 'b, 'r> FnCompiler<'a, 'b, 'r> {
         if self.types.is_err(rt) {
             return;
         }
-        self.build.err(
-            sp,
-            format!("`{}` has no method `{name}`", self.types.name(rt)),
-        );
+        self.build
+            .err(sp, format!("`{}` has no method `{name}`", self.ty_name(rt)));
     }
 
     /// The imported struct whose inherent surface answers `name` on `rt`:
@@ -486,6 +540,83 @@ impl<'a, 'b, 'r> FnCompiler<'a, 'b, 'r> {
             ));
         }
         None
+    }
+    /// The itable-slot call: the vtable form is final — origins
+    /// multiple (or unknown), the call consults the value's concrete
+    /// type through the itable (the fill was proved at the boxing
+    /// site). The receiver register holds the cell handle (only
+    /// ref-repr values satisfy interfaces); the args widen to the
+    /// interface's declared signature. The receiver IS the signature's
+    /// `params[0]` — the interface's own object type — so the site's
+    /// args exclude it and the pool span supplies it.
+    #[allow(clippy::too_many_arguments)] // the arity IS the pass's shape — plumbing, not an API to nest
+    /// The itable-slot call's emit — the receiver law's door. An async
+    /// member's dispatch is ONE `MakeFutureI` (the VM reads the
+    /// member's body from `vtables[recv_ty][slot]` — the row's
+    /// `is_async` rides the descriptor, `IfaceMethod::is_async`).
+    #[allow(clippy::too_many_arguments)] // the arity IS the pass's shape — plumbing, not an API to nest
+    pub(crate) fn finish_iface_call(
+        &mut self,
+        iface: crate::keyed::IfaceKey,
+        method: u16,
+        method_name: IdentId,
+        _slot: u32,
+        param_tys: Vec<TypeId>,
+        ret_ty: TypeId,
+        _rreg: u16,
+        args: Vec<ExprRef>,
+        _expected: Option<TypeId>,
+        sp: ModuleFileSpan,
+        is_async: bool,
+    ) -> TcResult<TypeId> {
+        // the receiver IS params[0] (the one-signature law): an
+        // interface member's receiver is its own object type; a static
+        // contract member spells a plain parameter there
+        let takes_recv = param_tys
+            .first()
+            .is_some_and(|&t| matches!(self.types.table().kind(t), TyKind::IfaceObj { .. }));
+        if args.len() + usize::from(takes_recv) != param_tys.len() {
+            self.build.err(
+                sp,
+                format!(
+                    "call arity: {} args for {} params",
+                    args.len(),
+                    param_tys.len() - usize::from(takes_recv)
+                ),
+            );
+            return Err(());
+        }
+        let skip = usize::from(takes_recv);
+        for (i, a) in args.iter().enumerate() {
+            let want = param_tys[i + skip];
+            let t = self.compile_expr(*a, Some(want))?;
+            if !self.widens_val(*a, t, want) {
+                self.build.err(
+                    self.at_any(a.any()),
+                    format!(
+                        "argument {} is `{}`, `{}` expected",
+                        i + 1,
+                        self.ty_name(t),
+                        self.ty_name(want)
+                    ),
+                );
+            }
+        }
+        self.recorder
+            .note_target(crate::keyed::CallTarget::Interface {
+                iface,
+                method,
+                method_name,
+            });
+        self.recorder.note_async(is_async);
+        {
+            if is_async {
+                // the parked-stack law's call shape: the future's body
+                // is the vtable row's, read by the VM's receiver law
+                return Ok(crate::pkg::body::asyncfn::call::make_future_i(self, ret_ty));
+            }
+        }
+        Ok(ret_ty)
     }
 }
 

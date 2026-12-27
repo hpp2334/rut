@@ -206,9 +206,12 @@ re-raises its trap in every waiter; a `Cancelled` one cancels them.
 
 ## Generic async functions and async methods
 
-An async function may be generic — its body compiles once in its owner
-against the type parameters' placeholders, and each instantiation is
-emitted beside its owner where a consumer meets it (the generic law).
+An async function may be generic — its body is typechecked once in its
+owner as a template against the type parameters' placeholders, and each
+specialization is lowered from that template into the program once per
+instantiation where a call site asks for it
+([Templates and specialization](compiler.md#templates-and-specialization));
+the Linker keeps one body per key program-wide.
 An async method is an ordinary method whose body contains `await`: it
 can be called directly, dispatched through an interface (the call site
 emits `MakeFutureI` over the vtable slot), and imported across packages

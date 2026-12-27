@@ -1,6 +1,7 @@
 //! Member projection (the member-value law): `MemberProj` — the value and call lanes' one mint — the projection walkers, and the struct-argument inference.
 
 use super::*;
+use crate::keyed::TypeKey;
 use crate::module_tree::ModuleId;
 use crate::pkg::body::call::ResolvedHead;
 
@@ -8,93 +9,22 @@ use crate::pkg::body::call::ResolvedHead;
 /// signature (receiver first) plus everything the mint needs. The value
 /// lane and the call lane are the only consumers.
 pub(crate) struct MemberProj {
-    pub(crate) dname: IdentId,
-    pub(crate) mname: IdentId,
-    /// the method's decl node, FILED — the body key names the
-    /// declaration (L7); the mint keys its instantiation by it. `None`
-    /// for a foreign projection: its body is emitted in the owner, and
-    /// the mint asks the graph — no local key is spelled.
-    pub(crate) mnode: Option<InFile<Handle<MethodDeclNode>>>,
     /// struct substitution ++ the member's own (already spelled) args
     pub(crate) subst: Vec<(rut_ir::Name, TypeId)>,
     /// [self_ty?, ...declared] — the callee body's own `params` rows
     pub(crate) ptys: Vec<TypeId>,
     pub(crate) ret: TypeId,
-    /// the exporter's fn for a plain imported struct; `None` = mint locally
-    pub(crate) fixed: Option<u32>,
-    /// an imported struct's generic row: the body is emitted in the owner's
-    /// unit, so the mint asks the emitter instead of compiling here
-    pub(crate) mirror: bool,
+    /// the member body's program-wide key
+    pub(crate) key: crate::keyed::BodyKey,
 }
 
 impl MemberProj {
-    /// The one mint: `ensure_inst` is keyed on the method's declaration
-    /// and the substitution, so a value and a direct call of the same
-    /// member share one body.
-    #[allow(clippy::too_many_arguments)]
-    pub(crate) fn mint<'a>(
-        &self,
-        scope: &PkgScope<'a>,
-        m: ModuleId,
-        types: &mut Types,
-        build: &mut Build<'a, '_>,
-        names: &mut Interner,
-        emit: &mut Emitter<'a>,
-        iface_origins: Vec<TypeId>,
-    ) -> u32 {
-        if let Some(fid) = self.fixed {
-            return fid;
-        }
-        if self.mirror {
-            let inst_args: Vec<TypeId> = self.subst.iter().map(|(_, t)| *t).collect();
-            if inst_args.iter().any(|&t| types.mentions_placeholder(t)) {
-                // a placeholder argument: the generic-body check's
-                // scratch world — a bodyless slot with no key at all;
-                // the check never runs this body and the scratch dies
-                // with it
-                let _ = m;
-                let label = format!(
-                    "{}${}",
-                    scope.any_text(types, self.dname),
-                    scope
-                        .method_label(types, self.dname, self.mname)
-                        .map(|n| n.text.to_string())
-                        .unwrap_or_default()
-                );
-                return build.reserve_scratch(&label);
-            }
-            let owner = scope
-                .foreign_generics_of()
-                .get(&self.dname)
-                .map(|g| g.owner.clone())
-                .unwrap_or_else(|| scope.owner_of_data(self.dname));
-            let inst = crate::graph::Instantiation {
-                owner,
-                decl: self.dname,
-                module: Vec::new(),
-                args: inst_args,
-                methods: vec![self.mname],
-                is_fn: false,
-            };
-            let target = match emit.emit(names, types, build, &inst) {
-                Ok(e) => e,
-                Err(()) => return u32::MAX,
-            };
-            return target;
-        }
-        let inst = crate::pkg::state::Inst {
-            key: crate::pkg::state::FnKey::Method(
-                scope.in_pkg(self.mnode.expect("a local mint keys its own method node")),
-            ),
-            subst: self.subst.clone(),
-            iface_origins,
-        };
-        let _ = m;
-        crate::pkg::mono::ensure_inst(scope, types, build, inst)
+    pub(crate) fn mint(&self) -> crate::keyed::BodyKey {
+        self.key.clone()
     }
 }
 
-impl<'a, 'b, 'r> FnCompiler<'a, 'b, 'r> {
+impl<'a, 'b> FnCompiler<'a, 'b> {
     #[allow(clippy::too_many_arguments)] // the law's one face: owner, subst, span
     pub(crate) fn project_member(
         &mut self,
@@ -109,7 +39,7 @@ impl<'a, 'b, 'r> FnCompiler<'a, 'b, 'r> {
     ) -> TcResult<MemberProj> {
         let md = mnode.get(self.pkg_scope.files()).clone();
         let mname = md.name.ident;
-        let dtext = self.pkg_scope.type_text(dname, self.types);
+        let dtext = self.type_label_text(dname);
         // the method's name spells against ITS file's text (the member
         // may live in another module than this call)
         let mtext = self
@@ -184,7 +114,7 @@ impl<'a, 'b, 'r> FnCompiler<'a, 'b, 'r> {
                 this.pkg_scope,
                 this.build,
                 this.names,
-                this.emit,
+                &mut AskCtx::new(this.inputs, this.pkg_scope, this.hosts),
                 &mbounds,
                 &subst,
                 sp,
@@ -201,7 +131,7 @@ impl<'a, 'b, 'r> FnCompiler<'a, 'b, 'r> {
                                 this.build,
                                 this.pkg_scope,
                                 this.names,
-                                this.emit,
+                                &mut AskCtx::new(this.inputs, this.pkg_scope, this.hosts),
                                 mnode.file,
                                 t,
                                 &subst,
@@ -218,7 +148,7 @@ impl<'a, 'b, 'r> FnCompiler<'a, 'b, 'r> {
                         this.build,
                         this.pkg_scope,
                         this.names,
-                        this.emit,
+                        &mut AskCtx::new(this.inputs, this.pkg_scope, this.hosts),
                         mnode.file,
                         r,
                         &subst,
@@ -228,15 +158,17 @@ impl<'a, 'b, 'r> FnCompiler<'a, 'b, 'r> {
                 .unwrap_or(TY_NIL);
             (ptys, ret)
         });
+        let type_args: Vec<TypeKey> = subst.iter().map(|(_, t)| self.types.key_of(*t)).collect();
+        let key = crate::keyed::BodyKey::Node {
+            node: self.pkg_scope.node_key(mnode.file, mnode.value.any()),
+            type_args,
+        };
+        let _ = (dname, mname, mnode);
         Ok(MemberProj {
-            dname,
-            mname,
-            mnode: Some(mnode),
             subst,
             ptys,
             ret,
-            fixed: None,
-            mirror: false,
+            key,
         })
     }
 
@@ -257,14 +189,19 @@ impl<'a, 'b, 'r> FnCompiler<'a, 'b, 'r> {
         let mname = member.name.ident;
         match self.resolve_member_head(dname, head_mod) {
             ResolvedHead::Data(n, d) => {
-                let Some((_, mnode)) = d.methods.iter().find(|(m, _)| m.id == mname).cloned()
-                else {
+                let methods = self.local_struct_methods(&d);
+                let generics = match &d.kind {
+                    crate::keyed::DeclSpec::Struct { generics, .. } => generics.clone(),
+                    _ => Vec::new(),
+                };
+                let dty = self.types.decl_ty(&d);
+                let Some((_, mnode)) = methods.iter().find(|(m, _)| *m == mname).cloned() else {
                     self.build.err(
                         self.name_at(member.name),
                         format!(
                             "no member `{}` on struct `{}`",
                             self.spelling(member.name),
-                            self.pkg_scope.type_text(n, self.types)
+                            self.type_label_text(n)
                         ),
                     );
                     return Err(());
@@ -274,22 +211,21 @@ impl<'a, 'b, 'r> FnCompiler<'a, 'b, 'r> {
                     .params
                     .first()
                     .is_some_and(|p| self.pkg_scope.is_self_param(*p));
-                let args = self.struct_args(head, &d.generics, n, mname, takes_self, expected)?;
-                let self_ty = if d.generics.is_empty() {
-                    d.ty
+                let args = self.struct_args(head, &generics, n, mname, takes_self, expected)?;
+                let self_ty = if generics.is_empty() {
+                    dty
                 } else {
                     self.types.instantiate(
                         self.pkg_scope,
                         self.build,
                         self.names,
-                        self.emit,
+                        &mut AskCtx::new(self.inputs, self.pkg_scope, self.hosts),
                         n,
                         args.clone(),
                         sp,
                     )
                 };
-                let subst: Vec<(rut_ir::Name, TypeId)> =
-                    d.generics.iter().cloned().zip(args).collect();
+                let subst: Vec<(rut_ir::Name, TypeId)> = generics.into_iter().zip(args).collect();
                 self.project_member(
                     n,
                     &subst,
@@ -410,7 +346,7 @@ impl<'a, 'b, 'r> FnCompiler<'a, 'b, 'r> {
                     self.pkg_scope,
                     self.build,
                     self.names,
-                    self.emit,
+                    &mut AskCtx::new(self.inputs, self.pkg_scope, self.hosts),
                     dname,
                     args.clone(),
                     sp,
@@ -452,10 +388,10 @@ impl<'a, 'b, 'r> FnCompiler<'a, 'b, 'r> {
         if head_mod == self.module() {
             return self.resolve_static_head(base);
         }
-        if let Some(d) = self.pkg_scope.data_in(head_mod, base) {
+        if let Some(d) = self.build.data_in(self.pkg_scope, head_mod, base).cloned() {
             return ResolvedHead::Data(base, d);
         }
-        if let Some(e) = self.pkg_scope.enum_in(head_mod, base) {
+        if let Some(e) = self.build.enum_in(self.pkg_scope, head_mod, base).cloned() {
             return ResolvedHead::Enum(e);
         }
         ResolvedHead::Nothing
@@ -474,7 +410,7 @@ impl<'a, 'b, 'r> FnCompiler<'a, 'b, 'r> {
         takes_self: bool,
         expected: Option<TypeId>,
     ) -> TcResult<Vec<TypeId>> {
-        let dtext = self.pkg_scope.type_text(dname, self.types);
+        let dtext = self.type_label_text(dname);
         if !head.generics.is_empty() {
             // the spelled head args are the struct's binders, by arity —
             // the call lane's own text.
@@ -516,7 +452,7 @@ impl<'a, 'b, 'r> FnCompiler<'a, 'b, 'r> {
             self.name_at(head.name),
             format!(
                 "cannot infer the type arguments for `{dtext}` — spell them (`{dtext}<..>::{}`)",
-                self.pkg_scope.method_text(self.types, dname, mname)
+                self.method_label_text(dname, mname)
             ),
         );
         Err(())

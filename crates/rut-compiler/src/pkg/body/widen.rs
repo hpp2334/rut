@@ -2,7 +2,7 @@
 
 use super::*;
 
-impl<'a, 'b, 'r> FnCompiler<'a, 'b, 'r> {
+impl<'a, 'b> FnCompiler<'a, 'b> {
     /// Does `t` mention a `#<param>` placeholder row — the generic-body
     /// check's unknown concrete type? A verdict that compares such a
     /// type with another defers to the instantiating compile, where the
@@ -29,19 +29,8 @@ impl<'a, 'b, 'r> FnCompiler<'a, 'b, 'r> {
             || self.placeholder_mentions(b)
     }
 
-    /// A deferred check value of type `t` — a fresh register holding a
-    /// placeholder constant; the check's scratch code never ships.
-    pub(crate) fn defer_value(&mut self, t: TypeId, sp: ModuleFileSpan) -> TypeId {
-        let dst = self.new_reg(t);
-        self.emit(Op::ConstRaw { dst, bits: 0 }, sp);
-        t
-    }
-
-    /// Implicit widening — exact > interface-typed when the concrete
-    /// type's DECLARATION names the interface (the head clause). The
-    /// boundary reads the declaration, never re-searches the member set;
-    /// the admitted pair records the itable fill demand. Same-type
-    /// always widens.
+    /// Does a value of type `from` widen to `to`? Poison and a
+    /// placeholder-mentioning side defer (`true`).
     pub(crate) fn widens(&mut self, from: TypeId, to: TypeId) -> bool {
         if from == to {
             return true;
@@ -83,13 +72,19 @@ impl<'a, 'b, 'r> FnCompiler<'a, 'b, 'r> {
                 self.build,
                 self.pkg_scope,
                 self.names,
-                self.emit,
+                &mut AskCtx::new(self.inputs, self.pkg_scope, self.hosts),
                 from,
                 iface_id,
             ) {
                 return true;
             }
-            let msg = self.types.impl_refusal(self.pkg_scope, from, iface_id);
+            let msg = self.types.impl_refusal(
+                self.pkg_scope,
+                self.build,
+                from,
+                iface_id,
+                self.ty_name(from),
+            );
             self.build.err(
                 self.flow
                     .span()
@@ -194,8 +189,8 @@ impl<'a, 'b, 'r> FnCompiler<'a, 'b, 'r> {
         if origins.is_empty() {
             self.build.err(sp, format!(
                 "`{}` does not implement `{}` — the value's concrete origin is untracked (the origin law)",
-                self.types.name(from),
-                self.types.iface_display(self.pkg_scope, to_if),
+                self.ty_name(from),
+                self.types.iface_display(self.build, to_if),
             ));
             return false;
         }
@@ -205,12 +200,18 @@ impl<'a, 'b, 'r> FnCompiler<'a, 'b, 'r> {
                 self.build,
                 self.pkg_scope,
                 self.names,
-                self.emit,
+                &mut AskCtx::new(self.inputs, self.pkg_scope, self.hosts),
                 origin,
                 to_if,
             ) && first_err.is_none()
             {
-                first_err = Some(self.types.impl_refusal(self.pkg_scope, origin, to_if));
+                first_err = Some(self.types.impl_refusal(
+                    self.pkg_scope,
+                    self.build,
+                    origin,
+                    to_if,
+                    self.ty_name(origin),
+                ));
             }
         }
         if let Some(msg) = first_err {

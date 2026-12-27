@@ -51,11 +51,10 @@ The keys, all of them:
 | `style` | formatter knobs: `indent_width` (1–8, default 4), `max_width` (≥ 20, default 100). Schema-free at the manifest layer — unknown keys ride; malformed values are formatter errors, never compile errors. Resolution: the nearest ancestor manifest of the formatted file; no manifest → defaults. |
 | `builtin` | the engine capabilities' participation contract: `builtin: { reflect: true }` is the one spelling today — it lets THIS pkg import the gated `reflect` namespace (`import { reflect } from "builtin"`) and spell its doors (default false; the declaration does not travel — a consumer spells its own) |
 
-The bundle wire pair `format`/`format_version` is **legal-optional**
-on the ONE grammar — every lane: `rut pack` stamps the
-pair into the packed manifest at the pack door, the source-zip reader
-gates on it, and a directory manifest carrying it is unusual but
-harmless and legal. Five keys are **retired** and refuse loudly —
+The manifest carries no `format`/`format_version` keys at any lane —
+both are ordinary unknown keys and refuse loudly (`manifest: unknown
+key 'format_version'`): a source zip has no wire version. Five keys
+are **retired** and refuse loudly —
 everywhere, nothing grandfathered — each error naming the fix:
 `type` (*"there is one package kind; a `host function` row rides any
 package's files"*), `entry` (*"entry: retired — the root module is

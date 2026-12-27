@@ -1,379 +1,633 @@
-//! What ONE package compile owns while it runs — its diagnostics, its
-//! instantiation queue, its declaration-cycle guard and the generic
-//! check's scratch rows (Law 2's `Build`) — beside the program's code
-//! it borrows: `program: &'r mut ProgramBuild` (`pkg/sink.rs`), the
-//! sink every compile and every emission of one program walk lays
-//! into. Private fields; every question and every write is a door
-//! (every code-side door keeps its name and forwards). The schedule's
-//! `assemble` consumes the program.
+//! What ONE package compile owns while it runs: its diagnostics, its
+//! local code sink, its declaration rows, the template closure and its
+//! dispatch rows. Private fields; every question and write is a door.
 
 use rut_ast::lexer::diag::Diag;
 use rut_ir::program::{ConstVal, FuncCode};
-use rut_ir::types::TypeId;
+use rut_ir::types::{TypeId, TY_NIL};
 use rut_ir::IdentId;
 use std::collections::HashMap;
 
-use crate::pkg::body::{Capture, LambdaSig};
-use crate::pkg::scope::PkgScope;
-use crate::pkg::sink::ProgramBuild;
-use crate::pkg::state::{Inst, Types};
+use crate::filed::InFile;
+use crate::graph::OwnedDiag;
+use crate::identity::Spec;
+use crate::keyed::{
+    BodyEntry, BodyKey, ConstKey, ConstValue, DeclEntry, DeclSpec, DispatchRows, LocalBody,
+    LocalConst, LocalIface, LocalSlot, LocalTy, NodeKey, PoolConst, Specialization, Template,
+    TypeKey,
+};
+use crate::module_tree::ModuleId;
+use crate::pkg::scope::{DeclKind, PkgScope};
+use crate::pkg::state::{TcResult, Types};
 use crate::session::files::{ModuleFileSpan, PkgFiles};
 use crate::session::Pkg;
+use crate::typed::TypedIr;
 
-/// What ONE package compile owns, beside the program's code it
-/// borrows: the diagnostics, the instantiation slots' queue and the
-/// declaration-cycle guard, and the generic check's foreign scratch
-/// rows. The code itself — funcs, consts, the instantiation slots,
-/// the ledger, the host signatures, the lambda tables — lives on
-/// [`ProgramBuild`] (`pkg/sink.rs`).
-pub(crate) struct Build<'a, 'r> {
-    /// the package's module-file map — `err`'s diagnostics are born
-    /// through it (a diagnostic is born with its module file's key)
+/// One package compile's owned state.
+pub(crate) struct Build<'a> {
     files: &'a PkgFiles,
-    diags: Vec<Diag>,
-    /// instantiations reserved but not yet compiled — the drain pops
-    queue: Vec<Inst>,
-    /// the generic-body check's foreign scratch rows: `(the foreign
-    /// generic's name, args)` → the scratch row. Keyed by a name that
-    /// is only ever asked inside one check — the check's own sink
-    /// (this one, during the check) dies with it, never `Types`.
+    pkg_spec: Spec,
+    diags: Vec<OwnedDiag>,
     scratch_insts: HashMap<(IdentId, Vec<TypeId>), TypeId>,
-    /// the instantiation whose body is compiling right now (the
-    /// declaration-cycle guard's active frame)
-    active_inst: Option<Inst>,
-    /// fresh queued instantiation → the instantiation being compiled
-    /// when it was queued (the declaration-cycle guard's ancestry)
-    inst_parent: HashMap<Inst, Inst>,
-    /// THE PROGRAM'S CODE — the sink every compile and every emission
-    /// of one program walk lays into; the schedule's `assemble`
-    /// consumes it. Each package owns its `ProgramBuild` until the
-    /// walk shares one (L1).
-    program: &'r mut ProgramBuild,
+    /// this package's own code sink (local body/const numbering)
+    program: ProgramCode,
+    decls: Vec<DeclEntry>,
+    templates: Vec<Template>,
+    specializations: Vec<Specialization>,
+    body_irs: Vec<(BodyKey, TypedIr)>,
+    dispatch: DispatchRows,
+    cycle_stack: std::rc::Rc<std::cell::RefCell<Vec<NodeKey>>>,
+    /// finalised rows read by `pkg::data::snapshot`
+    final_bodies: Vec<BodyEntry>,
+    final_consts: Vec<PoolConst>,
 }
 
-impl<'a, 'r> Build<'a, 'r> {
-    /// The emit sink, built whole over the package the load parsed —
-    /// its files make `err`'s diagnostics; the code lands in
-    /// `program`.
-    pub(crate) fn over(pkg: &'a Pkg, program: &'r mut ProgramBuild) -> Build<'a, 'r> {
+impl<'a> Build<'a> {
+    pub(crate) fn over(pkg: &'a Pkg) -> Build<'a> {
         Build {
             files: &pkg.files,
+            pkg_spec: pkg.spec.clone(),
             diags: Vec::new(),
-            queue: Vec::new(),
             scratch_insts: HashMap::new(),
-            active_inst: None,
-            inst_parent: HashMap::new(),
-            program,
+            program: ProgramCode::new(),
+            decls: Vec::new(),
+            templates: Vec::new(),
+            specializations: Vec::new(),
+            body_irs: Vec::new(),
+            dispatch: DispatchRows::default(),
+            cycle_stack: std::rc::Rc::new(std::cell::RefCell::new(Vec::new())),
+            final_bodies: Vec::new(),
+            final_consts: Vec::new(),
         }
     }
 
-    /// The generic-body check's scratch sink: the check's own emit
-    /// sink, over the caller's PRIVATE program (carrying the real
-    /// program's `host_sigs` alone — [`Build::scratch_program`] mints
-    /// it). The scratch's code, ledger and instantiation map die with
-    /// the check.
-    pub(crate) fn scratch(pkg: &'a Pkg, program: &'r mut ProgramBuild) -> Build<'a, 'r> {
-        Build::over(pkg, program)
-    }
-
-    /// The program's code, re-lent — the ask's shape (L1): an emission
-    /// borrows the ONE sink behind the consumer's handle while the
-    /// consumer's own handles are suspended.
-    pub(crate) fn lend_program(&mut self) -> &mut ProgramBuild {
-        self.program
-    }
-
-    /// The generic-body check's private program: the real program's
-    /// `host_sigs` alone — the lay resolved the shapes once (a checked
-    /// body's `host fn` call reads them in the scratch, exactly as it
-    /// would in the real sink); the scratch's code, ledger and
-    /// instantiation map die with the check.
-    pub(crate) fn scratch_program(&self) -> ProgramBuild {
-        let mut p = ProgramBuild::new();
-        p.copy_host_sigs_from(self.program);
-        p
-    }
-
-    /// A host row's resolved `(params, ret)`, by its registration
-    /// string — the declared rows' and the engine's native rows' one
-    /// home. `None` = the key names no thunk (a minted WRAPPER keeps
-    /// the code its mint already wrote).
     pub(crate) fn host_sig(&self, key: &str) -> Option<(Vec<TypeId>, TypeId)> {
         self.program.host_sig(key)
     }
 
-    /// Record a host row's signature under its registration string —
-    /// the lay's declared rows and the engine's native rows both
-    /// arrive here (idempotent: the same key rewrites the same sig).
+    pub(crate) fn scratch_inst_of(&self, decl: IdentId, args: &[TypeId]) -> Option<TypeId> {
+        self.scratch_insts.get(&(decl, args.to_vec())).copied()
+    }
+
+    pub(crate) fn record_scratch_inst(&mut self, decl: IdentId, args: Vec<TypeId>, ty: TypeId) {
+        self.scratch_insts.insert((decl, args), ty);
+    }
+
     pub(crate) fn record_host_sig(&mut self, key: Box<str>, sig: (Vec<TypeId>, TypeId)) {
         self.program.record_host_sig(key, sig);
     }
 
-    // ---- the diagnostics ----
+    // ---- diagnostics: born with their owner package ----
 
-    /// A diagnostic row at a position — born with its module file's key;
-    /// the "no position" sentinel stays bare.
     pub(crate) fn err(&mut self, at: ModuleFileSpan, msg: impl Into<String>) {
         let diag = if at.is_none() {
             Diag::new(at.span(), msg)
         } else {
             self.files.diag(at, msg)
         };
-        self.diags.push(diag);
+        self.err_diag(self.pkg_spec.clone(), diag);
     }
 
-    /// the ONE diagnostic list, read — a program leaves only with it
-    /// empty
-    pub(crate) fn diags(&self) -> &[Diag] {
+    pub(crate) fn err_diag(&mut self, pkg: Spec, diag: Diag) {
+        self.diags.push(OwnedDiag { pkg, diag });
+    }
+
+    pub(crate) fn diags(&self) -> &[OwnedDiag] {
         &self.diags
     }
 
-    /// Extend the ONE list with prebuilt rows — the host walk's
-    /// refusals and the parse gate's panel join the package's
-    /// diagnostics.
-    pub(crate) fn extend_diags(&mut self, rows: impl IntoIterator<Item = Diag>) {
+    pub(crate) fn append_diags(&mut self, rows: Vec<OwnedDiag>) {
         self.diags.extend(rows);
     }
 
-    /// The list, taken — the schedule's answer to the graph on the
-    /// failed path.
-    pub(crate) fn take_diags(&mut self) -> Vec<Diag> {
+    pub(crate) fn extend_diags(&mut self, rows: impl IntoIterator<Item = Diag>) {
+        let pkg = self.pkg_spec.clone();
+        self.diags.extend(rows.into_iter().map(|diag| OwnedDiag {
+            pkg: pkg.clone(),
+            diag,
+        }));
+    }
+
+    pub(crate) fn take_diags(&mut self) -> Vec<OwnedDiag> {
         std::mem::take(&mut self.diags)
     }
 
-    /// The offer table: `offer function`s — the whole host-callable surface
-    /// (`main` is an ordinary name: an `export function main` crosses no offer
-    /// row, only the crossing-checked `offer function`s do) — name → fid,
-    /// after its bodies exist. `offers` is the checker's offer-name
-    /// list, in declaration order; each offer's node comes from the filed
-    /// offer ledger ([`PkgScope::offer_nodes_of`]) — the key names the
-    /// declaration.
-    pub(crate) fn offers_table(
-        &self,
-        scope: &PkgScope,
-        offers: &[rut_ir::Name],
-    ) -> Vec<(Box<str>, u32)> {
-        let mut table: Vec<(Box<str>, u32)> = Vec::new();
-        for n in offers {
-            let Some((_, node)) = scope.offer_nodes_of().iter().find(|(on, _)| on.id == n.id)
-            else {
-                continue;
-            };
-            if let Some(f) = self
-                .program
-                .fid_of(&Inst::plain(crate::pkg::state::FnKey::Free(
-                    scope.in_pkg(*node),
-                )))
-            {
-                table.push((n.text.to_string().into(), f));
-            }
-        }
-        table
-    }
-
-    /// Drop every diagnostic after `mark` — the diagnostic-swallow
-    /// lanes' unwind (the inliner's splice probe, the record-literal
-    /// trial; each already diagnosed its real cause elsewhere). No
-    /// rollback beyond this one list.
     pub(crate) fn truncate_diags(&mut self, mark: usize) {
         self.diags.truncate(mark);
     }
 
-    // ---- the code ----
+    // ---- code ----
 
-    /// the code so far, read
-    pub(crate) fn funcs(&self) -> &[FuncCode] {
-        self.program.funcs()
+    pub(crate) fn body_slot(&mut self, key: BodyKey) -> LocalBody {
+        let name = match &key {
+            BodyKey::Node { node, .. } => format!("body@{:?}:{}", node.node.kind, node.node.idx),
+            BodyKey::HostFamily { of, .. } => format!("host@{:?}:{}", of.node.kind, of.node.idx),
+            BodyKey::EngineNative(id) => format!("native@{}", id.0),
+        };
+        let fid = self.program.slot_key(&key, &name).0;
+        LocalBody(fid)
     }
 
-    /// Record the package's offers — the schedule's lay, after the
-    /// bodies exist (the key names the declaration, the fid is its
-    /// slot).
-    pub(crate) fn record_offers(&mut self, offers: Vec<(Box<str>, u32)>) {
-        self.program.extend_offers(offers);
+    pub(crate) fn define_body(&mut self, key: BodyKey, code: FuncCode) -> LocalBody {
+        let slot = self.body_slot(key);
+        self.program.write_body(slot.0, code);
+        slot
     }
 
-    /// Place a finished body at its reserved slot (the slot
-    /// `reserve`/`reserve_aside` minted). The one write to an
-    /// emitted body.
-    pub(crate) fn place(&mut self, fid: u32, fc: FuncCode) {
-        self.program.place(fid, fc);
+    pub(crate) fn body_of_key(&self, key: &BodyKey) -> Option<LocalBody> {
+        self.program.key_slot(key).map(LocalBody)
     }
 
-    /// Give a reserved slot its declared signature and terminator —
-    /// the bodiless row's whole body (the intrinsic surface's stub;
-    /// the stub-signature law resolves it under the instantiation's
-    /// substitution, and every call is lowered before it can reach
-    /// the stub).
-    pub(crate) fn fill_stub(&mut self, fid: u32, params: Vec<TypeId>, ret: TypeId) {
-        self.program.fill_stub(fid, params, ret);
-    }
-
-    /// A constant slot: reuse the row for this value, or append it.
-    /// Answers `u32` — the `Op::Const` operand's own width (Decision
-    /// 11: the old `u16` narrowed and widened for nothing).
-    pub(crate) fn konst(&mut self, v: ConstVal) -> u32 {
+    pub(crate) fn konst(&mut self, v: ConstVal) -> LocalConst {
         self.program.konst(v)
     }
 
-    // ---- the instantiation slots and queue ----
+    pub(crate) fn konst_module(&mut self, decl: NodeKey, v: ConstVal) -> LocalConst {
+        self.program.konst_module(decl, v)
+    }
 
-    /// Reserve the instantiation's `FuncCode` slot AND queue its body:
-    /// the deduped mint the roots ride (`ensure_inst`). `name` is the
-    /// machine label the site already renders.
-    pub(crate) fn reserve(&mut self, inst: Inst, name: &str) -> u32 {
-        let (fid, fresh) = self.program.slot(&inst, name);
-        if fresh {
-            self.queue.push(inst);
+    // ---- declarations / templates / dispatch / body IR ----
+
+    pub(crate) fn put_decls(&mut self, decls: Vec<DeclEntry>) {
+        self.decls = decls;
+    }
+
+    pub(crate) fn decls(&self) -> &[DeclEntry] {
+        &self.decls
+    }
+
+    pub(crate) fn decl(&self, key: &NodeKey) -> Option<&DeclEntry> {
+        self.decls.iter().find(|d| &d.key == key)
+    }
+
+    pub(crate) fn decl_mut(&mut self, key: &NodeKey) -> Option<&mut DeclEntry> {
+        self.decls.iter_mut().find(|d| &d.key == key)
+    }
+
+    pub(crate) fn push_decl(&mut self, d: DeclEntry) {
+        self.decls.push(d);
+    }
+
+    pub(crate) fn decl_named(
+        &self,
+        scope: &PkgScope<'_>,
+        m: ModuleId,
+        name: IdentId,
+        kind: DeclKind,
+    ) -> Option<&DeclEntry> {
+        let key = scope.key_in(m, name, kind)?;
+        self.decl(&key)
+    }
+
+    pub(crate) fn decl_global(
+        &self,
+        scope: &PkgScope<'_>,
+        name: IdentId,
+        kind: DeclKind,
+    ) -> Option<&DeclEntry> {
+        let key = scope.key_global(name, kind)?;
+        self.decl(&key)
+    }
+
+    pub(crate) fn data_in(
+        &self,
+        scope: &PkgScope<'_>,
+        m: ModuleId,
+        name: IdentId,
+    ) -> Option<&DeclEntry> {
+        self.decl_named(scope, m, name, DeclKind::Struct)
+    }
+
+    pub(crate) fn find_data(&self, scope: &PkgScope<'_>, name: IdentId) -> Option<&DeclEntry> {
+        self.decl_global(scope, name, DeclKind::Struct)
+    }
+
+    pub(crate) fn enum_in(
+        &self,
+        scope: &PkgScope<'_>,
+        m: ModuleId,
+        name: IdentId,
+    ) -> Option<&DeclEntry> {
+        self.decl_named(scope, m, name, DeclKind::Enum)
+    }
+
+    pub(crate) fn find_enum(&self, scope: &PkgScope<'_>, name: IdentId) -> Option<&DeclEntry> {
+        self.decl_global(scope, name, DeclKind::Enum)
+    }
+
+    pub(crate) fn iface_in(
+        &self,
+        scope: &PkgScope<'_>,
+        m: ModuleId,
+        name: IdentId,
+    ) -> Option<&DeclEntry> {
+        self.decl_named(scope, m, name, DeclKind::Interface)
+    }
+
+    pub(crate) fn find_iface(&self, scope: &PkgScope<'_>, name: IdentId) -> Option<&DeclEntry> {
+        self.decl_global(scope, name, DeclKind::Interface)
+    }
+
+    pub(crate) fn alias_in(
+        &self,
+        scope: &PkgScope<'_>,
+        m: ModuleId,
+        name: IdentId,
+    ) -> Option<&DeclEntry> {
+        self.decl_named(scope, m, name, DeclKind::Alias)
+    }
+
+    pub(crate) fn find_alias(&self, scope: &PkgScope<'_>, name: IdentId) -> Option<&DeclEntry> {
+        self.decl_global(scope, name, DeclKind::Alias)
+    }
+
+    pub(crate) fn fn_in(
+        &self,
+        scope: &PkgScope<'_>,
+        m: ModuleId,
+        name: IdentId,
+    ) -> Option<InFile<rut_ast::Handle<rut_ast::FnNode>>> {
+        let key = scope.key_in(m, name, DeclKind::Fn)?;
+        self.decl(&key)?;
+        let any = rut_ast::AnyHandle {
+            kind: key.node.kind,
+            idx: key.node.idx,
+        };
+        any.downcast::<rut_ast::FnNode>()
+            .map(|h| InFile::new(key.module, h))
+    }
+
+    pub(crate) fn const_key_in(
+        &self,
+        scope: &PkgScope<'_>,
+        m: ModuleId,
+        name: IdentId,
+    ) -> Option<NodeKey> {
+        let key = scope.key_in(m, name, DeclKind::Const)?;
+        self.decl(&key)?;
+        Some(key)
+    }
+
+    pub(crate) fn intrinsic_fn_decl(
+        &self,
+        scope: &PkgScope<'_>,
+        id: IdentId,
+    ) -> Option<InFile<rut_ast::Handle<rut_ast::FnNode>>> {
+        let _ = scope;
+        for entry in &self.decls {
+            if entry.name.id != id {
+                continue;
+            }
+            if !matches!(
+                &entry.kind,
+                DeclSpec::Function {
+                    linkage: rut_ir::program::Linkage::Intrinsic,
+                    ..
+                }
+            ) {
+                continue;
+            }
+            let any = rut_ast::AnyHandle {
+                kind: entry.key.node.kind,
+                idx: entry.key.node.idx,
+            };
+            if let Some(h) = any.downcast::<rut_ast::FnNode>() {
+                return Some(InFile::new(entry.key.module, h));
+            }
         }
+        None
+    }
+
+    pub(crate) fn data_of_method(
+        &self,
+        scope: &PkgScope<'_>,
+        mnode: InFile<rut_ast::Handle<rut_ast::MethodDeclNode>>,
+    ) -> Option<&DeclEntry> {
+        let key = scope.node_key(mnode.file, mnode.value.any());
+        self.decls.iter().find(|d| match &d.kind {
+            DeclSpec::Struct { methods, .. } => methods.iter().any(|mk| mk == &key),
+            _ => false,
+        })
+    }
+
+    pub(crate) fn record_impl(&mut self, ty: LocalTy, iface: LocalIface) {
+        if !self.dispatch.type_impls.contains(&(ty, iface)) {
+            self.dispatch.type_impls.push((ty, iface));
+        }
+    }
+
+    pub(crate) fn fill_vtable(
+        &mut self,
+        ty: LocalTy,
+        iface: LocalIface,
+        slot: LocalSlot,
+        body: LocalBody,
+    ) {
+        if let Some((_, _, fills)) = self
+            .dispatch
+            .vtables
+            .iter_mut()
+            .find(|(t, i, _)| *t == ty && *i == iface)
+        {
+            if let Some(e) = fills.iter_mut().find(|(s, _)| *s == slot) {
+                e.1 = body;
+            } else {
+                fills.push((slot, body));
+            }
+        } else {
+            self.dispatch.vtables.push((ty, iface, vec![(slot, body)]));
+        }
+    }
+
+    pub(crate) fn set_disposal(&mut self, ty: LocalTy, body: LocalBody) {
+        if let Some(e) = self.dispatch.disposals.iter_mut().find(|(t, _)| *t == ty) {
+            e.1 = body;
+        } else {
+            self.dispatch.disposals.push((ty, body));
+        }
+    }
+
+    pub(crate) fn dispatch(&self) -> &DispatchRows {
+        &self.dispatch
+    }
+
+    pub(crate) fn put_templates(&mut self, tpls: Vec<Template>) {
+        self.templates = tpls;
+    }
+
+    pub(crate) fn templates(&self) -> &[Template] {
+        &self.templates
+    }
+
+    pub(crate) fn specializations(&self) -> &[Specialization] {
+        &self.specializations
+    }
+
+    pub(crate) fn find_specialization(
+        &self,
+        generic: &NodeKey,
+        type_args: &[TypeKey],
+    ) -> Option<LocalBody> {
+        self.specializations
+            .iter()
+            .find(|s| &s.generic == generic && s.type_args == type_args)
+            .map(|s| s.body)
+    }
+
+    pub(crate) fn record_specialization(&mut self, spec: Specialization) {
+        if self
+            .find_specialization(&spec.generic, &spec.type_args)
+            .is_none()
+        {
+            self.specializations.push(spec);
+        }
+    }
+
+    pub(crate) fn undo_specialization(&mut self, generic: &NodeKey, type_args: &[TypeKey]) {
+        self.specializations
+            .retain(|s| &s.generic != generic || s.type_args != type_args);
+    }
+
+    pub(crate) fn enter_cycle(
+        &mut self,
+        decl: NodeKey,
+        owner: Spec,
+        diag: Diag,
+    ) -> TcResult<CycleGuard> {
+        let mut stack = self.cycle_stack.borrow_mut();
+        if stack.contains(&decl) {
+            drop(stack);
+            self.err_diag(owner, diag);
+            return Err(());
+        }
+        stack.push(decl.clone());
+        drop(stack);
+        Ok(CycleGuard {
+            stack: self.cycle_stack.clone(),
+            decl,
+        })
+    }
+
+    pub(crate) fn put_body_ir(&mut self, key: BodyKey, ir: TypedIr) {
+        if let Some((_, slot)) = self.body_irs.iter_mut().find(|(k, _)| *k == key) {
+            *slot = ir;
+        } else {
+            self.body_irs.push((key, ir));
+        }
+    }
+
+    pub(crate) fn body_ir_entries(&self) -> &[(BodyKey, TypedIr)] {
+        &self.body_irs
+    }
+
+    pub(crate) fn body_ir(&self, key: &BodyKey) -> Option<&TypedIr> {
+        self.body_irs
+            .iter()
+            .find(|(k, _)| k == key)
+            .map(|(_, ir)| ir)
+    }
+
+    pub(crate) fn record_offers(&mut self, offers: Vec<(rut_ir::Name, LocalBody)>) {
+        self.program.set_offers(offers);
+    }
+
+    pub(crate) fn offers(&self) -> &[(rut_ir::Name, LocalBody)] {
+        self.program.offers()
+    }
+
+    pub(crate) fn offers_table(&self) -> Vec<(rut_ir::Name, LocalBody)> {
+        let mut out = Vec::new();
+        for d in &self.decls {
+            if !matches!(d.kind, DeclSpec::Function { offer: true, .. }) {
+                continue;
+            }
+            let key = BodyKey::Node {
+                node: d.key.clone(),
+                type_args: Vec::new(),
+            };
+            if let Some(body) = self.body_of_key(&key) {
+                out.push((d.name.clone(), body));
+            }
+        }
+        out
+    }
+
+    pub(crate) fn bodies(&self) -> &[BodyEntry] {
+        &self.final_bodies
+    }
+
+    pub(crate) fn consts(&self) -> &[PoolConst] {
+        &self.final_consts
+    }
+
+    /// Turn the keyed code slots into the contract's `BodyEntry` rows,
+    /// and the code's const pool into keyed `PoolConst` rows.
+    pub(crate) fn finalize(&mut self, types: &Types) {
+        let funcs = self.program.funcs().to_vec();
+        let keys = self.program.slot_listing();
+        let mut bodies = Vec::with_capacity(funcs.len());
+        for (fid, fc) in funcs.iter().enumerate() {
+            let key = keys
+                .get(fid)
+                .and_then(|k| k.clone())
+                .expect("every program code slot carries its BodyKey");
+            let defined = self.program.slot_defined(fid);
+            bodies.push(BodyEntry {
+                key,
+                code: defined.then(|| fc.clone()),
+            });
+        }
+        self.final_bodies = bodies;
+        let mut consts = Vec::new();
+        for (key, c) in self.program.const_list() {
+            let value = match c {
+                ConstVal::I64(v) => ConstValue::Int(*v),
+                ConstVal::F64(f) => ConstValue::Float(f.to_bits()),
+                ConstVal::Bool(b) => ConstValue::Bool(*b),
+                ConstVal::Str(s) => ConstValue::Str(s.clone().into()),
+                ConstVal::TypeId(t) => ConstValue::Type(types.key_of(*t)),
+            };
+            let key = match key {
+                Some(k) => k.clone(),
+                None => ConstKey::Value(value.clone()),
+            };
+            consts.push(PoolConst { key, value });
+        }
+        self.final_consts = consts;
+    }
+}
+
+/// The generic-instantiation cycle guard (RAII over the active stack).
+pub(crate) struct CycleGuard {
+    stack: std::rc::Rc<std::cell::RefCell<Vec<NodeKey>>>,
+    decl: NodeKey,
+}
+
+impl Drop for CycleGuard {
+    fn drop(&mut self) {
+        let mut s = self.stack.borrow_mut();
+        if let Some(pos) = s.iter().rposition(|k| k == &self.decl) {
+            s.remove(pos);
+        }
+    }
+}
+
+/// The package's code sink: local body/const numbering.
+pub(crate) struct ProgramCode {
+    funcs: Vec<FuncCode>,
+    consts: Vec<(Option<ConstKey>, ConstVal)>,
+    host_sigs: HashMap<Box<str>, (Vec<TypeId>, TypeId)>,
+    offers: Vec<(rut_ir::Name, LocalBody)>,
+    key_slots: HashMap<BodyKey, u32>,
+    slot_keys: Vec<Option<BodyKey>>,
+    slot_defined: Vec<bool>,
+}
+
+impl ProgramCode {
+    pub(crate) fn new() -> ProgramCode {
+        ProgramCode {
+            funcs: Vec::new(),
+            consts: Vec::new(),
+            host_sigs: HashMap::new(),
+            offers: Vec::new(),
+            key_slots: HashMap::new(),
+            slot_keys: Vec::new(),
+            slot_defined: Vec::new(),
+        }
+    }
+
+    pub(crate) fn host_sig(&self, key: &str) -> Option<(Vec<TypeId>, TypeId)> {
+        self.host_sigs.get(key).cloned()
+    }
+
+    pub(crate) fn record_host_sig(&mut self, key: Box<str>, sig: (Vec<TypeId>, TypeId)) {
+        self.host_sigs.insert(key, sig);
+    }
+
+    pub(crate) fn funcs(&self) -> &[FuncCode] {
+        &self.funcs
+    }
+
+    pub(crate) fn write_body(&mut self, fid: u32, fc: FuncCode) {
+        let i = fid as usize;
+        self.funcs[i] = fc;
+        if i < self.slot_defined.len() {
+            self.slot_defined[i] = true;
+        }
+    }
+
+    pub(crate) fn konst(&mut self, v: ConstVal) -> LocalConst {
+        if let Some(i) = self.consts.iter().position(|(k, c)| k.is_none() && *c == v) {
+            return LocalConst(i as u32);
+        }
+        self.consts.push((None, v));
+        LocalConst(self.consts.len() as u32 - 1)
+    }
+
+    pub(crate) fn konst_module(&mut self, decl: NodeKey, v: ConstVal) -> LocalConst {
+        let key = ConstKey::Module(decl);
+        if let Some(i) = self
+            .consts
+            .iter()
+            .position(|(k, _)| k.as_ref() == Some(&key))
+        {
+            return LocalConst(i as u32);
+        }
+        self.consts.push((Some(key), v));
+        LocalConst(self.consts.len() as u32 - 1)
+    }
+
+    pub(crate) fn const_list(&self) -> &[(Option<ConstKey>, ConstVal)] {
+        &self.consts
+    }
+
+    pub(crate) fn set_offers(&mut self, offers: Vec<(rut_ir::Name, LocalBody)>) {
+        self.offers = offers;
+    }
+
+    pub(crate) fn offers(&self) -> &[(rut_ir::Name, LocalBody)] {
+        &self.offers
+    }
+
+    pub(crate) fn slot_key(&mut self, key: &BodyKey, name: &str) -> (u32, bool) {
+        if let Some(&f) = self.key_slots.get(key) {
+            return (f, false);
+        }
+        let fid = self.push_func(name);
+        self.key_slots.insert(key.clone(), fid);
+        self.slot_keys[fid as usize] = Some(key.clone());
+        (fid, true)
+    }
+
+    fn push_func(&mut self, name: &str) -> u32 {
+        let fid = self.funcs.len() as u32;
+        self.funcs.push(FuncCode {
+            name: name.into(),
+            params: vec![],
+            ret: TY_NIL,
+            n_captures: 0,
+            regs: vec![],
+            argv: vec![],
+            labels: vec![],
+            code: vec![],
+            spans: vec![],
+            pos: vec![],
+            host: None,
+        });
+        self.slot_keys.push(None);
+        self.slot_defined.push(false);
         fid
     }
 
-    /// Reserve the slot WITHOUT queueing a body — the declaration-cycle
-    /// arm of [`crate::pkg::mono::ensure_inst`]: the cycle's slot exists
-    /// so recursion terminates; its body never compiles.
-    pub(crate) fn reserve_aside(&mut self, inst: Inst, name: &str) -> u32 {
-        self.program.slot(&inst, name).0
+    pub(crate) fn key_slot(&self, key: &BodyKey) -> Option<u32> {
+        self.key_slots.get(key).copied()
     }
 
-    /// A bodyless slot with NO key at all — the generic-body check's
-    /// placeholder arms: a call whose arguments still mention a
-    /// `#<param>` row needs a fid to aim at, the check never RUNS the
-    /// body, and the scratch sink (this one, during the check) dies
-    /// with it. Nothing is queued, nothing is indexed, nothing ships.
-    pub(crate) fn reserve_scratch(&mut self, name: &str) -> u32 {
-        self.program.reserve_scratch(name)
+    pub(crate) fn slot_listing(&self) -> &[Option<BodyKey>] {
+        &self.slot_keys
     }
 
-    /// An instantiation's slot, read.
-    pub(crate) fn fid_of(&self, inst: &Inst) -> Option<u32> {
-        self.program.fid_of(inst)
-    }
-
-    /// The next queued instantiation — the drain's pop.
-    pub(crate) fn next_queued(&mut self) -> Option<Inst> {
-        self.queue.pop()
-    }
-
-    /// The check's scratch row for a foreign generic's instantiation,
-    /// if minted — the placeholder arm's memo (the check's own sink).
-    pub(crate) fn scratch_inst_of(&self, decl: IdentId, args: &[TypeId]) -> Option<TypeId> {
-        self.scratch_insts.get(&(decl, args.to_vec())).copied()
-    }
-
-    /// Record the check's scratch row for a foreign generic's
-    /// instantiation — dies with the check's sink.
-    pub(crate) fn record_scratch_inst(&mut self, decl: IdentId, args: Vec<TypeId>, ty: TypeId) {
-        self.scratch_insts.insert((decl, args), ty);
-    }
-
-    /// The instantiation whose body is compiling now, read.
-    pub(crate) fn active_inst(&self) -> Option<Inst> {
-        self.active_inst.clone()
-    }
-
-    /// Set (or clear) the body currently compiling — the drain's
-    /// declaration-cycle ancestry frame.
-    pub(crate) fn set_active_inst(&mut self, inst: Option<Inst>) {
-        self.active_inst = inst;
-    }
-
-    /// Record that `child` was queued while `parent` was compiling.
-    pub(crate) fn record_inst_parent(&mut self, child: Inst, parent: Inst) {
-        self.inst_parent.insert(child, parent);
-    }
-
-    /// Does `next` instantiate a declaration already compiling on the
-    /// active ancestry chain (a fresh argument still closes a cycle)?
-    pub(crate) fn declaration_cycle(&self, next: &Inst) -> bool {
-        let mut cur = self.active_inst.as_ref();
-        while let Some(c) = cur {
-            if c.key == next.key {
-                return true;
-            }
-            cur = self.inst_parent.get(c);
-        }
-        false
-    }
-
-    // ---- the body index ----
-
-    /// A body's fid by its `(declaration, arguments, origins)` key —
-    /// the ask's hit path (L4: one body per key, claimed at the mint).
-    pub(crate) fn body_of(&self, key: &crate::pkg::state::InstKey) -> Option<u32> {
-        self.program.body_of(key)
-    }
-
-    /// Index a body under its key — `ensure_inst`'s fresh arm.
-    pub(crate) fn index_body(&mut self, key: crate::pkg::state::InstKey, fid: u32) {
-        self.program.index_body(key, fid);
-    }
-
-    // ---- the lambda tables ----
-
-    /// Record a lambda's capture list at its instantiation's fid (the
-    /// creation site's scan).
-    pub(crate) fn record_lambda(&mut self, fid: u32, caps: Vec<Capture>) {
-        self.program.record_lambda(fid, caps);
-    }
-
-    /// A lambda instantiation's capture list, read.
-    pub(crate) fn lambda_captures(&self, fid: u32) -> Vec<Capture> {
-        self.program.lambda_captures(fid)
-    }
-
-    /// Record a lambda's resolved signature (params, ret, the creation
-    /// site's substitution).
-    pub(crate) fn record_lambda_sig(&mut self, fid: u32, sig: LambdaSig) {
-        self.program.record_lambda_sig(fid, sig);
-    }
-
-    /// A lambda instantiation's recorded signature, read.
-    pub(crate) fn lambda_sig(&self, fid: u32) -> Option<LambdaSig> {
-        self.program.lambda_sig(fid)
-    }
-
-    // ---- the async block tables ----
-
-    /// Record an `async { }` block's plan (the answer, the infer flag).
-    pub(crate) fn record_block_sig(&mut self, fid: u32, sig: crate::pkg::body::AsyncBlockSig) {
-        self.program.record_block_sig(fid, sig);
-    }
-
-    /// An `async { }` block instantiation's plan, read.
-    pub(crate) fn block_sig(&self, fid: u32) -> Option<crate::pkg::body::AsyncBlockSig> {
-        self.program.block_sig(fid)
-    }
-
-    /// Record the infer pass's harvested `return` types.
-    pub(crate) fn record_block_founds(&mut self, fid: u32, founds: Vec<TypeId>) {
-        self.program.record_block_founds(fid, founds);
-    }
-
-    /// Take the infer pass's harvested `return` types (one reader).
-    pub(crate) fn take_block_founds(&mut self, fid: u32) -> Option<Vec<TypeId>> {
-        self.program.take_block_founds(fid)
-    }
-
-    // ---- the placeholder-call stub ----
-
-    /// Mint a bodyless bound-member stub (the generic-body check's
-    /// placeholder call): a FuncCode with no body and no host — the
-    /// stub shape the mirror law already uses. The check's scratch
-    /// sink takes it: the stub exists so the call's type-checking
-    /// (its signature, its widening) runs, and it DIES with the
-    /// scratch — nothing records it. The stub's signature IS the
-    /// bound member's — receiver included (the one-signature law);
-    /// its machine label spells the placeholder row's own label.
-    pub(crate) fn mint_member_stub(
-        &mut self,
-        types: &Types,
-        param: TypeId,
-        member: rut_ir::Name,
-        params: Vec<TypeId>,
-        ret: TypeId,
-    ) -> u32 {
-        self.program
-            .mint_member_stub(types, param, member, params, ret)
+    pub(crate) fn slot_defined(&self, fid: usize) -> bool {
+        self.slot_defined.get(fid).copied().unwrap_or(false)
     }
 }

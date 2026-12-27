@@ -13,7 +13,7 @@ use std::collections::HashMap;
 use crate::world::File;
 
 /// does this file speak for `pkg`? — the explicit manifest module
-/// name FIRST (`Stamp::module`, the dep/prelude file's `Some`); on
+/// name FIRST (`Stamp::package`, the dep/prelude file's `Some`); on
 /// `None` the old derivation verbatim: exact origin, a path segment
 /// named `pkg` (…/gadgets/gadgets.rut), or the file stem
 /// (…/gadgets/lib.rut for pkg `gadgets`). This is the FLAT sweeps'
@@ -23,7 +23,7 @@ use crate::world::File;
 /// file cannot land a package's root because its path happens to name
 /// the package.
 pub fn matches_pkg(f: &File, pkg: &str) -> bool {
-    if let Some(m) = &f.stamp.module {
+    if let Some(m) = &f.stamp.package {
         return m == pkg;
     }
     let hay = f.stamp.src_path.as_deref().unwrap_or(&f.stamp.origin);
@@ -45,8 +45,8 @@ pub fn matches_pkg(f: &File, pkg: &str) -> bool {
 /// the store guard: an ordinary pkg's module const import errors
 /// naming the law above.
 pub fn same_pkg(asking: Option<&str>, f: &File) -> bool {
-    f.stamp.module.as_deref() == Some(rut_driver::BUILTIN_PKG)
-        || f.stamp.module.as_deref() == asking
+    f.stamp.package.as_deref() == Some(rut_driver::BUILTIN_PKG)
+        || f.stamp.package.as_deref() == asking
 }
 
 /// the document's import map: imported name id -> its edge's

@@ -4,10 +4,10 @@
 //! generic instantiation is `pkg::resolve::inst`.
 
 use super::*;
-use crate::graph::Emitter;
+use crate::keyed::{DeclEntry, DeclSpec, IfaceBase, IfaceKey, TypeKey};
 use crate::pkg::scope::NameKind;
 use crate::pkg::scope::PkgScope;
-use crate::pkg::state::{TyEmitter, Types};
+use crate::pkg::state::{TypeAsker, Types};
 use rut_ir::program::IfaceDesc;
 use rut_ir::Interner;
 
@@ -17,7 +17,7 @@ impl PkgScope<'_> {
     pub(crate) fn collect(
         &mut self,
         names: &mut Interner,
-        emit: &mut Emitter<'_>,
+        emit: &mut dyn TypeAsker,
         types: &mut Types,
         build: &mut Build,
     ) {
@@ -182,6 +182,38 @@ impl PkgScope<'_> {
                     types.validate_alias(build, self, names, emit, h.get(ast).name.ident);
                 }
             }
+        }
+        // populate every struct's keyed `requires` rows once aliases and
+        // interfaces are declared, before any field may instantiate one.
+        for m in self.files().modules() {
+            let ast = self.ast(m);
+            for &it in self.files().items(m) {
+                if let ItemRef::Struct(h) = it {
+                    let node = h.get(ast);
+                    let bounds = node.requires.clone();
+                    let generics = node.generics.clone();
+                    let key = self.node_key(m, it.any());
+                    let env: Vec<(rut_ir::Name, TypeId)> = generics
+                        .iter()
+                        .map(|g| {
+                            let n = self.ir_name(m, *g);
+                            (
+                                n.clone(),
+                                types.param_placeholder(self.in_pkg(InFile::new(m, it.any())), n),
+                            )
+                        })
+                        .collect();
+                    let rows = bound_rows(self, names, emit, types, build, &key, m, &env, &bounds);
+                    if let Some(entry) = build.decl_mut(&key) {
+                        if let DeclSpec::Struct { requires, .. } = &mut entry.kind {
+                            *requires = rows;
+                        }
+                    }
+                }
+            }
+        }
+        for m in self.files().modules() {
+            let ast = self.ast(m);
             for &it in self.files().items(m) {
                 let data_decl: Option<(rut_ast::Name, Vec<FieldRef>)> = match it {
                     ItemRef::Struct(h) => {
@@ -197,9 +229,9 @@ impl PkgScope<'_> {
                     // PLACEHOLDERS here — the template row arrives complete
                     // in the exports, and a consumer lays a concrete
                     // instantiation out by substituting the placeholders
-                    let is_generic = self
-                        .find_data(nid)
-                        .map(|d| !d.generics.is_empty())
+                    let is_generic = build
+                        .find_data(self, nid)
+                        .map(|d| matches!(&d.kind, DeclSpec::Struct { generics, .. } if !generics.is_empty()))
                         .unwrap_or(false);
                     if is_generic {
                         self.resolve_template_fields(m, names, emit, types, build, nid, &fields);
@@ -219,11 +251,19 @@ impl PkgScope<'_> {
         // pass 2: data-body members, fns, consts — each decl's
         // member signatures resolve in ITS module (the filed node's
         // own file, the loop's `m`)
-        let decls: Vec<(IdentId, DataDecl)> = self.datas_iter().collect();
-        for (name, d) in decls {
-            let m = d.node.file;
-            self.validate_data_members(m, names, emit, types, build, name, &d);
+        let mut struct_names = Vec::new();
+        for m in self.files().modules() {
+            let ast = self.ast(m);
+            for &it in self.files().items(m) {
+                if let ItemRef::Struct(h) = it {
+                    struct_names.push((m, h.get(ast).name.ident));
+                }
+            }
         }
+        for (m, name) in struct_names {
+            self.validate_data_members(m, names, emit, types, build, name);
+        }
+        let mut seen_fns: Vec<(rut_ir::Name, InFile<Handle<FnNode>>)> = Vec::new();
         for m in self.files().modules() {
             let ast = self.ast(m);
             for &it in self.files().items(m) {
@@ -263,7 +303,7 @@ impl PkgScope<'_> {
                         ) {
                             // THE CONSERVATIVE CROSS-MODULE GATE: two fns
                             // of one name in DIFFERENT modules still
-                            // refuse — the compile keys (`FnKey::Free`,
+                            // refuse — the compile keys (`BodyNode::Free`,
                             // the instantiation map, the link ledger's
                             // `Free { name }` row) are name-keyed within
                             // the owner package; a same-named pair would
@@ -277,8 +317,8 @@ impl PkgScope<'_> {
                             // other pairing — plain/plain, host/plain,
                             // intrinsic/intrinsic, or an offer — keeps the
                             // conservative cross-module refusal.
-                            let duplicate = self
-                                .fn_nodes_iter()
+                            let duplicate = seen_fns
+                                .iter()
                                 .filter(|(n, _)| n.id == f.name.ident)
                                 .any(|(_, node)| {
                                     let existing = node.get(self.files());
@@ -290,9 +330,7 @@ impl PkgScope<'_> {
                                     !(wrapper_pair && !existing.is_offer() && !f.is_offer())
                                 });
                             if duplicate {
-                                let msg = match self
-                                    .fn_nodes_iter()
-                                    .find(|(n, _)| n.id == f.name.ident)
+                                let msg = match seen_fns.iter().find(|(n, _)| n.id == f.name.ident)
                                 {
                                     Some((_, node))
                                         if self.mod_of(node.span(self.files())) != m =>
@@ -301,8 +339,8 @@ impl PkgScope<'_> {
                                         format!(
                                         "duplicate function `{}` — already declared in module `{}` ({})",
                                         self.spelling(m, f.name),
-                                        self.modules().key(home),
-                                        self.modules().record(home)
+                                        self.modules().name(home),
+                                        self.modules().module_path(home)
                                     )
                                     }
                                     _ => {
@@ -314,12 +352,15 @@ impl PkgScope<'_> {
                         }
                         let fname = self.ir_name(m, f.name);
 
-                        self.record_fn(fname.clone(), InFile::new(m, fh));
-                        // `offer function` — the host-callable surface;
-                        // signature checked against the crossing rule below
-                        if f.is_offer() {
-                            self.record_offer(fname, InFile::new(m, fh));
-                        }
+                        let fn_key = self.node_key(m, fh.any());
+                        self.record_binding(
+                            m,
+                            f.name.ident,
+                            fn_key,
+                            fname.clone(),
+                            crate::pkg::scope::DeclKind::Fn,
+                        );
+                        seen_fns.push((fname, InFile::new(m, fh)));
                         // a host row is an ordinary DECL but never this
                         // lane's export: its own compile lays the row's
                         // export row (the compile law's host loop — `host`
@@ -342,12 +383,15 @@ impl PkgScope<'_> {
                             self.at_any(m, it.any()),
                             None,
                         );
-                        self.record_module_const((
-                            self.ir_name(m, d.name),
-                            d.ty.map(|t| InFile::new(m, t)),
-                            InFile::new(m, d.init),
-                            d.vis(),
-                        ));
+                        let key = self.node_key(m, it.any());
+                        let label = self.ir_name(m, d.name);
+                        self.record_binding(
+                            m,
+                            d.name.ident,
+                            key.clone(),
+                            label,
+                            crate::pkg::scope::DeclKind::Const,
+                        );
                     }
                     _ => {}
                 }
@@ -411,7 +455,7 @@ impl PkgScope<'_> {
                         self.spelling(m, src),
                         self.spelling(m, src),
                         prev_cite.unwrap_or_default(),
-                        self.modules().record(m),
+                        self.modules().module_path(m),
                     )
                 }
                 prev => format!(
@@ -484,21 +528,33 @@ impl PkgScope<'_> {
             .enumerate()
             .map(|(i, mm)| (mm, i as i64))
             .collect();
-        let ty = types.intern_row(RutType {
-            name: self.ir_name(m, src),
-            inst: None,
-            kind: TyKind::Enum { members: vals },
-        });
-        self.record_enum(
+        let decl_key = self.node_key(m, node.any());
+        let key = TypeKey::Decl {
+            decl: decl_key.clone(),
+            type_args: vec![],
+        };
+        let label = self.ir_name(m, src);
+        let decl_members = vals.clone();
+        let _ty = types.intern_row(TyKind::Enum { members: vals }, key, label.clone());
+        self.record_binding(
+            m,
             name,
-            EnumDecl {
-                name: self.ir_name(m, src),
-                ty,
-                members: member_names,
-                node: InFile::new(m, node),
-                vis: _vis,
-            },
+            decl_key.clone(),
+            label.clone(),
+            crate::pkg::scope::DeclKind::Enum,
         );
+        build.push_decl(DeclEntry {
+            key: decl_key,
+            name: label,
+            vis: _vis,
+            gated: self
+                .capability(m)
+                .map(|k| crate::keyed::CapabilityKey(k.into())),
+            kind: DeclSpec::Enum {
+                generics: Vec::new(),
+                members: decl_members,
+            },
+        });
     }
 
     /// Pass 1a — intern a struct placeholder and register its name.
@@ -530,43 +586,48 @@ impl PkgScope<'_> {
         self.record_decl_owner(name, self.own_spec().clone());
         // generic records stay a template (empty fields) until instantiated;
         // `Box<T>` and monomorphization enter at `mk_data_inst`
-        let placeholder = types.intern_row(RutType {
-            name: self.ir_name(m, src),
-            inst: None,
-            kind: TyKind::Struct { fields: vec![] },
-        });
-        let mut mths: Vec<(rut_ir::Name, InFile<Handle<MethodDeclNode>>)> = Vec::new();
-        for meth in methods {
-            let MethodRef::Method(mh) = *meth else {
-                continue;
-            };
-            mths.push((
-                self.ir_name(m, mh.get(self.ast(m)).name),
-                InFile::new(m, mh),
-            ));
-        }
+        let decl_key = self.node_key(m, node.any());
+        let key = TypeKey::Decl {
+            decl: decl_key.clone(),
+            type_args: vec![],
+        };
+        let label = self.ir_name(m, src);
+        let placeholder = types.intern_row(TyKind::Struct { fields: vec![] }, key, label.clone());
+        let _ = placeholder;
+        let method_keys: Vec<_> = methods
+            .iter()
+            .filter_map(|meth| match *meth {
+                MethodRef::Method(mh) => Some(self.node_key(m, mh.any())),
+                _ => None,
+            })
+            .collect();
         let node = InFile::new(m, node);
         let linkage = self.data_linkage(node);
-        self.record_data(
+        let _ = (requires, impls);
+        self.record_binding(
+            m,
             name,
-            DataDecl {
-                name: self.ir_name(m, src),
-                ty: placeholder,
-                node,
-                fields: vec![],
-                methods: mths,
-                generics: generics.iter().map(|g| self.ir_name(m, *g)).collect(),
-                requires: requires
-                    .iter()
-                    .map(|(g, t)| (self.ir_name(m, *g), InFile::new(m, *t)))
-                    .collect(),
-                impls: Vec::new(),
-                impls_cross: Vec::new(),
-                impl_nodes: impls.iter().map(|t| InFile::new(m, *t)).collect(),
-                vis: _vis,
-                linkage,
-            },
+            decl_key.clone(),
+            label.clone(),
+            crate::pkg::scope::DeclKind::Struct,
         );
+        build.push_decl(DeclEntry {
+            key: decl_key,
+            name: label,
+            vis: _vis,
+            gated: self
+                .capability(m)
+                .map(|k| crate::keyed::CapabilityKey(k.into())),
+            kind: DeclSpec::Struct {
+                generics: generics.iter().map(|g| self.ir_name(m, *g)).collect(),
+                linkage: ir_linkage(linkage),
+                fields: Vec::new(),
+                impls: Vec::new(),
+                crossable_impls: Vec::new(),
+                requires: Vec::new(),
+                methods: method_keys,
+            },
+        });
     }
 
     /// The declaration's linkage, read off its AST slot — an
@@ -591,28 +652,36 @@ impl PkgScope<'_> {
         &mut self,
         m: ModuleId,
         names: &mut Interner,
-        emit: &mut Emitter<'_>,
+        emit: &mut dyn TypeAsker,
         types: &mut Types,
         build: &mut Build,
         name: IdentId,
         fields: &[FieldRef],
     ) {
-        let Some(idx) = self.datas_of().iter().position(|(n, _)| *n == name) else {
+        let Some(entry) = build.find_data(self, name).cloned() else {
             return;
         };
-        let ty = self.datas_of()[idx].1.ty;
-        let linkage = self.data_linkage(self.datas_of()[idx].1.node);
-        let generics = self.datas_of()[idx].1.generics.clone();
+        let decl_key = entry.key.clone();
+        let DeclSpec::Struct {
+            generics, linkage, ..
+        } = &entry.kind
+        else {
+            return;
+        };
+        let linkage = match linkage {
+            rut_ir::program::Linkage::Plain => Linkage::Plain,
+            rut_ir::program::Linkage::Host => Linkage::Host,
+            rut_ir::program::Linkage::Intrinsic => Linkage::Intrinsic,
+        };
+        let generics = generics.clone();
+        let ty = types.decl_ty(&entry);
         let env: Vec<(rut_ir::Name, TypeId)> = generics
             .iter()
             .cloned()
             .map(|p| {
                 (
                     p.clone(),
-                    types.param_placeholder(
-                        self.in_pkg(self.datas_of()[idx].1.node.map(|r| r.any())),
-                        p,
-                    ),
+                    types.param_placeholder(self.pkg_filed_key(&decl_key), p),
                 )
             })
             .collect();
@@ -633,27 +702,62 @@ impl PkgScope<'_> {
         if linkage == Linkage::Intrinsic {
             resolved.push(types.intrinsic_hidden_field(names));
         }
-        types.row_mut(ty).kind = TyKind::Struct { fields: resolved };
+        types.row_mut(ty).kind = TyKind::Struct {
+            fields: resolved.clone(),
+        };
+        let mut flds: Vec<crate::keyed::FieldRow> = Vec::new();
+        for f in fields {
+            let FieldRef::Field(fh) = *f else {
+                continue;
+            };
+            let fd = fh.get(self.ast(m));
+            let fty = resolved
+                .iter()
+                .find(|x| x.name.id == fd.name.ident)
+                .map(|x| x.ty)
+                .unwrap_or(TY_I32);
+            flds.push(crate::keyed::FieldRow {
+                key: self.node_key(m, fh.any()),
+                name: self.ir_name(m, fd.name),
+                vis: super::field_vis(fd.vis()),
+                is_const: fd.is_const(),
+                ty: types.key_of(fty),
+                init: fd.init.map(|e| self.node_key(m, e.any())),
+            });
+        }
+        if let Some(entry) = build.decl_mut(&decl_key) {
+            if let DeclSpec::Struct { fields: slot, .. } = &mut entry.kind {
+                *slot = flds;
+            }
+        }
     }
 
     /// Pass 1b — resolve a declared record's field types, stamp the payload
-    /// layout, and fill the `DataDecl`'s field list.
+    /// layout, and fill the keyed struct row's field list.
     #[allow(clippy::too_many_arguments)] // the interner and emitter doors are plumbing, not an API to nest
     pub(crate) fn resolve_data_fields(
         &mut self,
         m: ModuleId,
         names: &mut Interner,
-        emit: &mut Emitter<'_>,
+        emit: &mut dyn TypeAsker,
         types: &mut Types,
         build: &mut Build,
         name: IdentId,
         fields: &[FieldRef],
     ) {
-        let Some(idx) = self.datas_of().iter().position(|(n, _)| *n == name) else {
+        let Some(entry) = build.find_data(self, name).cloned() else {
             return;
         };
-        let placeholder = self.datas_of()[idx].1.ty;
-        let linkage = self.data_linkage(self.datas_of()[idx].1.node);
+        let decl_key = entry.key.clone();
+        let DeclSpec::Struct { linkage, .. } = &entry.kind else {
+            return;
+        };
+        let linkage = match linkage {
+            rut_ir::program::Linkage::Plain => Linkage::Plain,
+            rut_ir::program::Linkage::Host => Linkage::Host,
+            rut_ir::program::Linkage::Intrinsic => Linkage::Intrinsic,
+        };
+        let placeholder = types.decl_ty(&entry);
         let mut resolved: Vec<FieldInfo> = Vec::new();
         for f in fields {
             let FieldRef::Field(fh) = *f else {
@@ -677,14 +781,11 @@ impl PkgScope<'_> {
         if linkage == Linkage::Intrinsic {
             resolved.push(types.intrinsic_hidden_field(names));
         }
-        // publish the resolved field table on the descriptor (the literal
-        // gate reads field visibility, never a kind)
         types.row_mut(placeholder).kind = TyKind::Struct {
             fields: resolved.clone(),
         };
 
-        // collect fields with initializers + methods for the compiler
-        let mut flds: Vec<FieldRow> = Vec::new();
+        let mut flds: Vec<crate::keyed::FieldRow> = Vec::new();
         for f in fields {
             let FieldRef::Field(fh) = *f else {
                 continue;
@@ -695,17 +796,20 @@ impl PkgScope<'_> {
                 .find(|x| x.name.id == fd.name.ident)
                 .map(|x| x.ty)
                 .unwrap_or(TY_I32);
-            flds.push((
-                self.ir_name(m, fd.name),
-                fty,
-                fd.init.map(|e| InFile::new(m, e)),
-                fd.vis(),
-            ));
+            flds.push(crate::keyed::FieldRow {
+                key: self.node_key(m, fh.any()),
+                name: self.ir_name(m, fd.name),
+                vis: super::field_vis(fd.vis()),
+                is_const: fd.is_const(),
+                ty: types.key_of(fty),
+                init: fd.init.map(|e| self.node_key(m, e.any())),
+            });
         }
-        if linkage == Linkage::Intrinsic {
-            flds.push((crate::pkg::state::mint(names, "h"), TY_OPAQUE, None, None));
+        if let Some(entry) = build.decl_mut(&decl_key) {
+            if let DeclSpec::Struct { fields: slot, .. } = &mut entry.kind {
+                *slot = flds;
+            }
         }
-        self.set_data_fields(idx, flds);
     }
 
     /// Pass 1a — register a `type X = A;` / `type X = A | B;` alias,
@@ -728,11 +832,25 @@ impl PkgScope<'_> {
         if !self.claim_type_name(m, build, d.name, NameKind::Alias, sp) {
             return;
         }
-        self.record_alias(AliasDecl {
-            name: self.ir_name(m, d.name),
-            node: InFile::new(m, node),
-            target: InFile::new(m, d.target),
+        let key = self.node_key(m, node.any());
+        let label = self.ir_name(m, d.name);
+        self.record_binding(
+            m,
+            d.name.ident,
+            key.clone(),
+            label.clone(),
+            crate::pkg::scope::DeclKind::Alias,
+        );
+        build.push_decl(DeclEntry {
+            key,
+            name: label,
             vis: d.vis(),
+            gated: self
+                .capability(m)
+                .map(|k| crate::keyed::CapabilityKey(k.into())),
+            kind: DeclSpec::Alias {
+                target: crate::keyed::AliasTarget::Type(TypeKey::Fixed(rut_ir::types::TY_ERR)),
+            },
         });
     }
 
@@ -757,30 +875,66 @@ impl PkgScope<'_> {
             return;
         }
         let id = if generics.is_empty() {
-            let id = types.ifaces().len() as u32;
-            types.push_iface(IfaceDesc {
+            let id = types.push_iface(IfaceDesc {
                 name: self.ir_name(m, src),
                 base: name,
                 args: vec![],
                 generics: 0,
                 methods: vec![],
             });
+            types.record_iface_key(
+                id,
+                IfaceKey::Decl {
+                    decl: self.node_key(m, node.any()),
+                    type_args: vec![],
+                },
+            );
             id
         } else {
             // a generic trait has no single id — `mk_iface_inst` allocates
             // one per type-argument list
             u32::MAX
         };
-        self.record_iface_decl(
+        let key = self.node_key(m, node.any());
+        let label = self.ir_name(m, src);
+        self.record_binding(
+            m,
             name,
-            IfaceDeclInfo {
-                name: self.ir_name(m, src),
-                id,
-                node: InFile::new(m, node),
-                generics: generics.iter().map(|g| self.ir_name(m, *g)).collect(),
-                vis,
-            },
+            key.clone(),
+            label.clone(),
+            crate::pkg::scope::DeclKind::Interface,
         );
+        let iface_method_keys: Vec<_> = _methods
+            .iter()
+            .filter_map(|mr| match *mr {
+                MethodRef::Method(mh) => Some(self.node_key(m, mh.any())),
+                _ => None,
+            })
+            .collect();
+        let args_keys: Vec<TypeKey> = generics
+            .iter()
+            .map(|g| {
+                TypeKey::GenericParam(crate::keyed::GenericParamKey {
+                    owner: key.clone(),
+                    param: g.ident,
+                })
+            })
+            .collect();
+        build.push_decl(DeclEntry {
+            key,
+            name: label,
+            vis,
+            gated: self
+                .capability(m)
+                .map(|k| crate::keyed::CapabilityKey(k.into())),
+            kind: DeclSpec::Interface {
+                generics: generics.iter().map(|g| self.ir_name(m, *g)).collect(),
+                base: IfaceBase::Ident(name),
+                args: args_keys,
+                methods: iface_method_keys,
+            },
+        });
+        let _ = id;
     }
 
     /// Pass 1b — resolve a declared trait's method signatures.
@@ -789,7 +943,7 @@ impl PkgScope<'_> {
         &mut self,
         m: ModuleId,
         names: &mut Interner,
-        emit: &mut Emitter<'_>,
+        emit: &mut dyn TypeAsker,
         types: &mut Types,
         build: &mut Build,
         _node: ItemRef,
@@ -797,7 +951,7 @@ impl PkgScope<'_> {
         methods: &[MethodRef],
     ) {
         let name_id = name.ident;
-        let Some(id) = types.find_iface(self, name_id) else {
+        let Some(id) = types.find_iface(self, build, name_id) else {
             return;
         };
         let mut tms = Vec::new();
@@ -882,7 +1036,7 @@ impl PkgScope<'_> {
         types: &mut Types,
         build: &mut Build,
         names: &mut Interner,
-        ask: &mut dyn TyEmitter,
+        ask: &mut dyn TypeAsker,
         m: ModuleId,
         node: TyRef,
         iface_id: u32,

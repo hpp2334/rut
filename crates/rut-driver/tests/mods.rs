@@ -408,12 +408,12 @@ fn a_symlinked_child_dir_is_not_descended() {
 // ---------------------------------------------------------------------
 
 #[test]
-fn collection_gathers_every_file_with_its_mod_path() {
+fn collection_gathers_every_file_with_its_module_name() {
     // the collection (the compile lane's plumbing) through the door:
     // the decl rows the walk mounted — root, `layout`, `layout/grid`,
-    // each with its mod path attached — are what a qualified
-    // own-package use binds (every leaf found at the mod path it was
-    // collected under)
+    // each with its module name attached — are what a qualified
+    // own-package use binds (every leaf found at the module name it
+    // was collected under)
     let root = world("collect", false);
     let loaded = load(&root.join("pkg"));
     let pkg = loaded
@@ -492,7 +492,7 @@ fn an_unreached_module_refuses_at_pack_gate_b() {
     );
     assert!(
         err.contains("ghost.rut"),
-        "the refusal names the record: {err}"
+        "the refusal names the module path: {err}"
     );
 }
 
@@ -769,7 +769,7 @@ fn modpkg(spec: &str, root: &str, mods: Vec<(&str, &str)>) -> rut_driver::Pkg {
                         file.clone(),
                         ModuleSource {
                             text: t.to_string(),
-                            file,
+                            module_path: file,
                         },
                     )
                 })
@@ -2119,7 +2119,7 @@ fn a_package_head_in_a_position_names_the_import_fix() {
 }
 
 #[test]
-fn a_dep_module_path_without_a_namespace_is_refused() {
+fn a_dep_module_name_without_a_namespace_is_refused() {
     // deep dep paths do not exist (L10): `dep::alpha::top()` with no
     // namespace binding refuses; the namespace import makes the same
     // spelling legal through the file's own edge
@@ -2243,7 +2243,7 @@ fn qualified_iface_and_generic_types_resolve() {
 }
 
 #[test]
-fn qualified_static_call_through_the_mod_path() {
+fn qualified_static_call_through_the_module_name() {
     // `a.Counter.make(41).bump()` — the static form on the walked
     // module's type (`a.Counter`), then the instance call
     let pkgs = vec![

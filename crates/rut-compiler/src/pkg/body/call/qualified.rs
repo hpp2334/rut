@@ -4,7 +4,7 @@ use crate::pkg::body::*;
 use crate::pkg::scope::PkgScope;
 use crate::pkg::state::TcResult;
 
-impl<'a, 'b, 'r> FnCompiler<'a, 'b, 'r> {
+impl<'a, 'b> FnCompiler<'a, 'b> {
     /// The unified qualified CALL (`layout::mk(..)`, `a::c::Type::member(..)`):
     /// `segs` is the receiver path, `name` the trailing member. The head
     /// names a namespace this file imported; each further segment walks
@@ -58,7 +58,7 @@ impl<'a, 'b, 'r> FnCompiler<'a, 'b, 'r> {
                         sp,
                         format!(
                             "`{}::{}(..)` — {}",
-                            self.pkg_scope.modules().key(m),
+                            self.pkg_scope.modules().name(m),
                             self.spelling(seg.name),
                             self.pkg_scope
                                 .vis_hint(self.spelling(seg.name), from, m, vis)
@@ -78,14 +78,14 @@ impl<'a, 'b, 'r> FnCompiler<'a, 'b, 'r> {
                     format!(
                         "`{}` is not a namespace under `{}` — only namespace re-exports extend a qualified path",
                         self.spelling(seg.name),
-                        self.pkg_scope.modules().key(m)
+                        self.pkg_scope.modules().name(m)
                     ),
                 );
                 return Some(Err(()));
             }
-            let vis = if let Some(d) = self.pkg_scope.data_in(m, seg.name.ident) {
+            let vis = if let Some(d) = self.build.data_in(self.pkg_scope, m, seg.name.ident) {
                 d.vis
-            } else if let Some(e) = self.pkg_scope.enum_in(m, seg.name.ident) {
+            } else if let Some(e) = self.build.enum_in(self.pkg_scope, m, seg.name.ident) {
                 e.vis
             } else {
                 self.build.err(
@@ -93,8 +93,8 @@ impl<'a, 'b, 'r> FnCompiler<'a, 'b, 'r> {
                     format!(
                         "`{}` is not declared in `{}` ({})",
                         self.spelling(seg.name),
-                        self.pkg_scope.modules().key(m),
-                        self.pkg_scope.modules().record(m),
+                        self.pkg_scope.modules().name(m),
+                        self.pkg_scope.modules().module_path(m),
                     ),
                 );
                 return Some(Err(()));
@@ -104,7 +104,7 @@ impl<'a, 'b, 'r> FnCompiler<'a, 'b, 'r> {
                     sp,
                     format!(
                         "`{}.{}(..)` — {}",
-                        self.pkg_scope.modules().key(m),
+                        self.pkg_scope.modules().name(m),
                         self.spelling(seg.name),
                         self.pkg_scope
                             .vis_hint(self.spelling(seg.name), from, m, vis)
@@ -128,17 +128,17 @@ impl<'a, 'b, 'r> FnCompiler<'a, 'b, 'r> {
             ));
         }
         // the whole receiver walked as namespaces: `name` is the leaf
-        let m_key = self.pkg_scope.modules().key(m);
-        let found = self.pkg_scope.fn_in(m, name).is_some()
-            || self.pkg_scope.data_in(m, name).is_some()
-            || self.pkg_scope.enum_in(m, name).is_some()
-            || self.pkg_scope.const_in(m, name).is_some();
+        let m_key = self.pkg_scope.modules().name(m);
+        let found = self.build.fn_in(self.pkg_scope, m, name).is_some()
+            || self.build.data_in(self.pkg_scope, m, name).is_some()
+            || self.build.enum_in(self.pkg_scope, m, name).is_some()
+            || self.build.const_key_in(self.pkg_scope, m, name).is_some();
         if !found {
             // S8 — the leaf-miss names where the name lives and the
             // import that binds it
             let msg = match self.pkg_scope.decl_home(name) {
                 Some(home) => {
-                    let home_key = self.pkg_scope.modules().key(home);
+                    let home_key = self.pkg_scope.modules().name(home);
                     let spec = if home_key.is_empty() {
                         "@".to_string()
                     } else {
@@ -147,7 +147,7 @@ impl<'a, 'b, 'r> FnCompiler<'a, 'b, 'r> {
                     format!(
                         "`{}` is not declared in `{m_key}` — it lives in `{}` — import it: `import {{ {} }} from \"{spec}\"`",
                         self.spelling(member_name),
-                        self.pkg_scope.modules().record(home),
+                        self.pkg_scope.modules().module_path(home),
                         self.spelling(member_name),
                     )
                 }
@@ -170,7 +170,7 @@ impl<'a, 'b, 'r> FnCompiler<'a, 'b, 'r> {
                 ))
             }
         };
-        if let Some(fnode) = self.pkg_scope.fn_in(m, name) {
+        if let Some(fnode) = self.build.fn_in(self.pkg_scope, m, name) {
             if let Some(msg) = vis_gate(
                 self.pkg_scope,
                 &mtext,
@@ -183,7 +183,7 @@ impl<'a, 'b, 'r> FnCompiler<'a, 'b, 'r> {
             let g = generics.to_vec();
             return Some(self.compile_free_fn_call(m, member_name, g, args.to_vec(), expected, sp));
         }
-        if let Some(d) = self.pkg_scope.data_in(m, name) {
+        if let Some(d) = self.build.data_in(self.pkg_scope, m, name) {
             if let Some(msg) = vis_gate(self.pkg_scope, &mtext, d.vis) {
                 self.build.err(sp, msg);
                 return Some(Err(()));
@@ -195,7 +195,7 @@ impl<'a, 'b, 'r> FnCompiler<'a, 'b, 'r> {
             ));
             return Some(Err(()));
         }
-        if let Some(e) = self.pkg_scope.enum_in(m, name) {
+        if let Some(e) = self.build.enum_in(self.pkg_scope, m, name) {
             if let Some(msg) = vis_gate(self.pkg_scope, &mtext, e.vis) {
                 self.build.err(sp, msg);
                 return Some(Err(()));
@@ -211,9 +211,9 @@ impl<'a, 'b, 'r> FnCompiler<'a, 'b, 'r> {
             return Some(Err(()));
         }
         // a module const is a constant, not a callable
-        if self.pkg_scope.const_in(m, name).is_some() {
-            if let Some((_, _, _, lvis)) = self.pkg_scope.const_in(m, name) {
-                if let Some(msg) = vis_gate(self.pkg_scope, &mtext, lvis) {
+        if let Some(key) = self.build.const_key_in(self.pkg_scope, m, name) {
+            if let Some(entry) = self.build.decl(&key).cloned() {
+                if let Some(msg) = vis_gate(self.pkg_scope, &mtext, entry.vis) {
                     self.build.err(sp, msg);
                     return Some(Err(()));
                 }
@@ -383,7 +383,6 @@ impl<'a, 'b, 'r> FnCompiler<'a, 'b, 'r> {
                     );
                     return Some(Err(()));
                 }
-                let mut aregs = Vec::new();
                 for (i, a) in args.iter().enumerate() {
                     let t = match self.compile_expr(*a, Some(ef.params[i])) {
                         Ok(t) => t,
@@ -395,15 +394,23 @@ impl<'a, 'b, 'r> FnCompiler<'a, 'b, 'r> {
                             format!(
                                 "argument {} is `{}`, `{}` expected",
                                 i + 1,
-                                self.types.name(t),
-                                self.types.name(ef.params[i])
+                                self.ty_name(t),
+                                self.ty_name(ef.params[i])
                             ),
                         );
                     }
-                    aregs.push(self.code.last_reg());
                 }
+                let decl = match self.foreign_decl(ef.decl.clone(), &ef.name.text, sp) {
+                    Ok(d) => d,
+                    Err(()) => return Some(Err(())),
+                };
+                self.recorder.note_target(crate::keyed::CallTarget::Free {
+                    decl,
+                    type_args: Vec::new(),
+                });
+                self.recorder.note_async(true);
                 return Some(Ok(crate::pkg::body::asyncfn::call::make_future(
-                    self, ef.func, &aregs, ef.ret, sp,
+                    self, ef.ret,
                 )));
             }
             if !generics.is_empty() {
@@ -427,7 +434,6 @@ impl<'a, 'b, 'r> FnCompiler<'a, 'b, 'r> {
                 );
                 return Some(Err(()));
             }
-            let mut aregs = Vec::new();
             for (i, a) in args.iter().enumerate() {
                 let t = match self.compile_expr(*a, Some(ef.params[i])) {
                     Ok(t) => t,
@@ -439,30 +445,29 @@ impl<'a, 'b, 'r> FnCompiler<'a, 'b, 'r> {
                         format!(
                             "argument {} is `{}`, `{}` expected",
                             i + 1,
-                            self.types.name(t),
-                            self.types.name(ef.params[i])
+                            self.ty_name(t),
+                            self.ty_name(ef.params[i])
                         ),
                     );
                 }
-                aregs.push(self.code.last_reg());
             }
-            let dst = if ef.ret == TY_NIL {
-                None
-            } else {
-                Some(self.new_reg(ef.ret))
+            let decl = match self.foreign_decl(ef.decl.clone(), &ef.name.text, sp) {
+                Ok(d) => d,
+                Err(()) => return Some(Err(())),
             };
-            {
-                let (argv_off, argc) = self.pool_args(&aregs);
-                self.emit(
-                    Op::Call {
-                        func: ef.func,
-                        argv_off,
-                        argc,
-                        dst: opt_reg(dst),
-                    },
-                    sp,
-                );
+            if ef.host.is_some() {
+                self.recorder.note_target(crate::keyed::CallTarget::Host {
+                    decl,
+                    type_args: Vec::new(),
+                    is_async: false,
+                });
+            } else {
+                self.recorder.note_target(crate::keyed::CallTarget::Free {
+                    decl,
+                    type_args: Vec::new(),
+                });
             }
+            self.recorder.note_async(false);
             return Some(Ok(ef.ret));
         }
         if let Some(gf) = m.generic_fns.get(&name).cloned() {
@@ -478,7 +483,23 @@ impl<'a, 'b, 'r> FnCompiler<'a, 'b, 'r> {
                 sp,
             ));
         }
-        if m.consts.contains_key(&name) {
+        let crossable_const = m
+            .decls
+            .get(&name)
+            .and_then(|key| {
+                if key.pkg == *self.pkg_scope.own_spec() {
+                    self.build.decl(key)
+                } else {
+                    self.inputs.data(&key.pkg).and_then(|d| d.decl(key))
+                }
+            })
+            .is_some_and(|entry| match &entry.kind {
+                crate::keyed::DeclSpec::Const { ty, value } => {
+                    crate::keyed::const_crossable(ty, value)
+                }
+                _ => false,
+            });
+        if crossable_const {
             self.build.err(
                 sp,
                 format!(
@@ -492,7 +513,7 @@ impl<'a, 'b, 'r> FnCompiler<'a, 'b, 'r> {
         let ns = path.replace("::", ".");
         let leaf = self.spelling(member_name);
         let file = m
-            .file
+            .module_path
             .clone()
             .map(|f| f.to_string())
             .unwrap_or_else(|| ns.clone());

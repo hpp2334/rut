@@ -102,8 +102,10 @@ with no satisfying row is the same refusal.
 - rows remain sorted by URL, byte-deterministic, and URL is the row
   identity; `version` must be strict canonical `x.y.z`.
 
-Format version 1 is refused loudly (`format_version: expected 2, found
-1`); plain `rut install` rewrites the lock into v2.
+The only lock format is version 2; any other `format_version` is
+refused loudly (`format_version: expected 2, found 1`) and is never
+migrated, rewritten or cleaned — plain install leaves the file
+untouched.
 
 ## Offline `run` and `pack`
 

@@ -125,7 +125,7 @@ fn records(program: &rut_driver::Bundle) -> Vec<(String, String)> {
         .expect("proj mounted");
     pkg.children()
         .iter()
-        .map(|(k, m)| (k.clone(), m.file.clone()))
+        .map(|(k, m)| (k.clone(), m.module_path.clone()))
         .collect()
 }
 

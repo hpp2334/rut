@@ -29,7 +29,7 @@ fn an_unreached_hand_built_child_is_inert() {
             "net/index.rut".to_string(),
             ModuleSource {
                 text: "export host function connect(url: str) -> opaque;\n".to_string(),
-                file: "net/index.rut".to_string(),
+                module_path: "net/index.rut".to_string(),
             },
         )]))
         .manifest(Manifest::lib("myhost", &[]))

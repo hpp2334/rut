@@ -1,12 +1,12 @@
 //! Generic instantiation by structural unification:
 //! explicit call-site arguments first, then inference from argument
 //! types through builtin containers ([T]/Option/Result) and fn
-//! types. The completed substitution keys the Inst in the
+//! types. The completed substitution keys the BodySpec in the
 //! monomorphization queue.
 
 use super::*;
 
-impl<'a, 'b, 'r> FnCompiler<'a, 'b, 'r> {
+impl<'a, 'b> FnCompiler<'a, 'b> {
     /// generic params in a type node that are not yet bound — the node
     /// is a LOCAL of the walk in progress (read through the walk's
     /// tree); a node of another file's decl reads through that file's
@@ -149,7 +149,7 @@ impl<'a, 'b, 'r> FnCompiler<'a, 'b, 'r> {
         sp: ModuleFileSpan,
     ) -> TcResult<()> {
         let bind = |name: rut_ir::Name, ty: TypeId, subst: &mut Vec<(rut_ir::Name, TypeId)>| {
-            if let Some(e) = subst.iter_mut().find(|(n, _)| n.id == name.id) {
+            if let Some(e) = subst.iter_mut().rev().find(|(n, _)| n.id == name.id) {
                 e.1 = ty;
             } else {
                 subst.push((name, ty));
@@ -171,7 +171,7 @@ impl<'a, 'b, 'r> FnCompiler<'a, 'b, 'r> {
                 let name = segs[0].name.ident;
                 let gname = self.ir_name(segs[0].name);
                 if decl_generics.iter().any(|g| g.id == name) {
-                    if let Some(&(_, prev)) = subst.iter().find(|(n, _)| n.id == name) {
+                    if let Some(&(_, prev)) = subst.iter().rev().find(|(n, _)| n.id == name) {
                         // the quiet-audit law: a poison argument carries
                         // no identity — binding it never conflicts
                         // (`prev != arg_ty` against `<err>` would read
@@ -185,8 +185,8 @@ impl<'a, 'b, 'r> FnCompiler<'a, 'b, 'r> {
                                 format!(
                                     "generic parameter `{}` binds to both `{}` and `{}`",
                                     self.spelling(segs[0].name),
-                                    self.types.name(prev),
-                                    self.types.name(arg_ty)
+                                    self.ty_name(prev),
+                                    self.ty_name(arg_ty)
                                 ),
                             );
                             return Err(());
@@ -203,7 +203,7 @@ impl<'a, 'b, 'r> FnCompiler<'a, 'b, 'r> {
                     self.build,
                     self.pkg_scope,
                     self.names,
-                    self.emit,
+                    &mut AskCtx::new(self.inputs, self.pkg_scope, self.hosts),
                     want_module,
                     param_node,
                     subst,
@@ -218,8 +218,8 @@ impl<'a, 'b, 'r> FnCompiler<'a, 'b, 'r> {
                         sp,
                         format!(
                             "argument is `{}`, `{}` expected",
-                            self.types.name(arg_ty),
-                            self.types.name(want)
+                            self.ty_name(arg_ty),
+                            self.ty_name(want)
                         ),
                     );
                     return Err(());
@@ -249,7 +249,7 @@ impl<'a, 'b, 'r> FnCompiler<'a, 'b, 'r> {
                             self.build,
                             self.pkg_scope,
                             self.names,
-                            self.emit,
+                            &mut AskCtx::new(self.inputs, self.pkg_scope, self.hosts),
                             want_module,
                             param_node,
                             subst,
@@ -260,8 +260,8 @@ impl<'a, 'b, 'r> FnCompiler<'a, 'b, 'r> {
                                 sp,
                                 format!(
                                     "argument is `{}`, `{}` expected",
-                                    self.types.name(arg_ty),
-                                    self.types.name(want)
+                                    self.ty_name(arg_ty),
+                                    self.ty_name(want)
                                 ),
                             );
                             Err(())
@@ -304,7 +304,7 @@ impl<'a, 'b, 'r> FnCompiler<'a, 'b, 'r> {
                                         sp,
                                         format!(
                                             "argument is `{}`, `nil` expected",
-                                            self.types.name(ar)
+                                            self.ty_name(ar)
                                         ),
                                     );
                                     Err(())
@@ -315,7 +315,7 @@ impl<'a, 'b, 'r> FnCompiler<'a, 'b, 'r> {
                                 sp,
                                 format!(
                                     "expected a function type, found `{}`",
-                                    self.types.name(arg_ty)
+                                    self.ty_name(arg_ty)
                                 ),
                             );
                             Err(())
@@ -328,7 +328,7 @@ impl<'a, 'b, 'r> FnCompiler<'a, 'b, 'r> {
                             self.build,
                             self.pkg_scope,
                             self.names,
-                            self.emit,
+                            &mut AskCtx::new(self.inputs, self.pkg_scope, self.hosts),
                             want_module,
                             param_node,
                             subst,
@@ -342,8 +342,8 @@ impl<'a, 'b, 'r> FnCompiler<'a, 'b, 'r> {
                                 sp,
                                 format!(
                                     "argument is `{}`, `{}` expected",
-                                    self.types.name(arg_ty),
-                                    self.types.name(want)
+                                    self.ty_name(arg_ty),
+                                    self.ty_name(want)
                                 ),
                             );
                             Err(())
@@ -389,7 +389,7 @@ impl<'a, 'b, 'r> FnCompiler<'a, 'b, 'r> {
                         sp,
                         format!(
                             "argument is `{}`, an array `[..]` expected",
-                            self.types.name(arg_ty)
+                            self.ty_name(arg_ty)
                         ),
                     );
                     Err(())
@@ -421,7 +421,7 @@ impl<'a, 'b, 'r> FnCompiler<'a, 'b, 'r> {
                         sp,
                         format!(
                             "argument is `{}`, a `Future<..>` expected",
-                            self.types.name(arg_ty)
+                            self.ty_name(arg_ty)
                         ),
                     );
                     return Err(());
@@ -449,9 +449,9 @@ impl<'a, 'b, 'r> FnCompiler<'a, 'b, 'r> {
                     s.len() == 1
                         && !s[0].generics.is_empty()
                         && self
-                            .pkg_scope
-                            .find_iface(s[0].name.ident)
-                            .map(|t| !t.generics.is_empty())
+                            .build
+                            .find_iface(self.pkg_scope, s[0].name.ident)
+                            .map(|t| matches!(&t.kind, crate::keyed::DeclSpec::Interface { generics, .. } if !generics.is_empty()))
                             .unwrap_or(false)
                 }) && !self
                     .free_generics(param_node, decl_generics, subst)
@@ -486,7 +486,7 @@ impl<'a, 'b, 'r> FnCompiler<'a, 'b, 'r> {
                                     sp,
                                     format!(
                                         "argument is `{}`, `{}` expected",
-                                        self.types.name(arg_ty),
+                                        self.ty_name(arg_ty),
                                         self.spelling(segs[0].name)
                                     ),
                                 );
@@ -503,7 +503,7 @@ impl<'a, 'b, 'r> FnCompiler<'a, 'b, 'r> {
                         self.build.err(sp, format!(
                             "cannot infer `{}`'s type arguments from `{}` — annotate the binding or pass an interface-typed value",
                             self.spelling(segs[0].name),
-                            self.types.name(arg_ty)
+                            self.ty_name(arg_ty)
                         ));
                         return Err(());
                     }

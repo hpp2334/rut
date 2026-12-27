@@ -4,7 +4,7 @@
 //! the only place the package's stage order lives: its stages are free
 //! functions split by concern across the pipeline's files (`bind`
 //! binds the deps, `exports` lays the snapshot, `roots` admits the
-//! compilation roots, `bodies` compiles the bands, `generic_check`
+//! compilation roots, `bodies` compiles the bands, `templates`
 //! checks the exported generic bodies, `build` is the compile's emit
 //! handle and `sink` the program's code it lays into, `mono` drives
 //! the instantiation queue, `pipeline` spells the order); `scope` is
@@ -15,18 +15,21 @@
 
 mod bind;
 pub(crate) mod bodies;
-mod body;
+pub(crate) mod body;
 pub(crate) mod build;
+pub(crate) mod data;
 mod declare;
 mod exports;
-pub(crate) mod generic_check;
+pub(crate) mod label;
+pub(crate) mod lower;
 pub(crate) mod mono;
 mod pipeline;
 mod resolve;
 mod roots;
 pub(crate) mod scope;
-pub(crate) mod sink;
 pub(crate) mod state;
+pub(crate) mod templates;
+pub(crate) mod typecheck;
 
 /// The engine-scope gate's message — a package bearing the reserved name
 /// but no marker lays no host row under it (the registration scope is
@@ -37,7 +40,6 @@ pub(crate) const ENGINE_SCOPE_MSG: &str =
 // the records a package compile reads — born with their producer, in
 // the graph: the import index the walk's `resolve_imports` answered
 // and the bound dependencies beside it
-pub(crate) use crate::graph::BoundDep;
 
 pub(crate) use pipeline::compile;
 

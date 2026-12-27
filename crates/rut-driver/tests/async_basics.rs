@@ -1020,6 +1020,56 @@ offer function main() -> nil {
     assert_eq!(*sink.borrow(), vec!["joined echo"]);
 }
 
+/// Direct regression: a foreign generic whose parameter is spelled
+/// `Future<T>` (`launch_future`) must bind its carried placeholder row
+/// through the wrapper shape and infer the future's element for both
+/// non-nil and nil answers.
+#[test]
+fn launch_future_infers_the_future_element_through_its_carried_wrapper() {
+    let src = r#"
+import { Future, launch_future, LaunchedFutureHandle, sleep } from "builtin";
+
+async function produce() -> str {
+    return "ok";
+}
+
+offer function main() -> nil {
+    let a: LaunchedFutureHandle<str> = launch_future(produce());
+    let b: LaunchedFutureHandle<nil> = launch_future(sleep(1));
+    let _ = a;
+    let _ = b;
+}
+"#;
+    let pkg = Pkg::builder("app", src)
+        .manifest(rut_driver::Manifest::lib("app", &[]))
+        .build();
+    let compiled = rut_driver::Session::builder()
+        .bundle(rut_driver::Bundle::builder().pkg(pkg).root("app").build())
+        .build()
+        .compile()
+        .expect("the wrapper inference compiles");
+    assert!(
+        compiled.graph.diags.is_empty(),
+        "Future<T> wrapper inference writes no diagnostics: {:?}",
+        compiled.graph.diags
+    );
+    let program = compiled.graph.program.expect("linked program");
+    let names: Vec<&str> = program
+        .types
+        .rows
+        .iter()
+        .map(|r| r.name.text.as_ref())
+        .collect();
+    assert!(
+        names.contains(&"LaunchedFutureHandle<str>"),
+        "the inferred str handle row exists: {names:?}"
+    );
+    assert!(
+        names.contains(&"LaunchedFutureHandle<nil>"),
+        "the inferred nil handle row exists: {names:?}"
+    );
+}
+
 /// One driver: a second launch traps.
 #[test]
 fn launching_a_driven_future_traps() {

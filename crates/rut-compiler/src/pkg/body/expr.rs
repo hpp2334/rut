@@ -1,20 +1,18 @@
-//! The expression dispatch: `compile_expr` and its inner
-//! match — the value-in-`last_reg` convention, the nullable
-//! coercion at value positions, and the copy-by-value
-//! boundary.
+//! The expression dispatch: `compile_expr` and its inner match —
+//! typed-IR nodes, the nullable coercion at value positions, and the
+//! copy-by-value boundary.
 
 use super::*;
 use crate::pkg::state::TypeComposing;
 use crate::pkg::state::{numeric_prim, TcResult};
-use rut_ir::program::ConstVal;
 use rut_ir::sym;
 
-impl<'a, 'b, 'r> FnCompiler<'a, 'b, 'r> {
+impl<'a, 'b> FnCompiler<'a, 'b> {
     // ---- expressions ----
 
-    /// Compile an expression; the value lands in a fresh register (the
-    /// last register). `expected` flows down for bidirectional literal
-    /// inference.
+    /// Typecheck an expression, recording its typed-IR node and
+    /// answering its type. `expected` flows down for bidirectional
+    /// literal inference.
     pub(crate) fn compile_expr(
         &mut self,
         node: ExprRef,
@@ -24,8 +22,11 @@ impl<'a, 'b, 'r> FnCompiler<'a, 'b, 'r> {
             self.ascend();
             return Err(());
         }
+        let node_start = self.recorder.nodes_len();
+        let expected_key = expected.map(|e| self.types.key_of(e));
         let mut r = self.compile_expr_inner(node, expected);
         self.ascend();
+        self.recorder.set_expected(node_start, expected_key);
         // nullable coercion at value positions — ONE direction only:
         // a `T` where `?T` is expected boxes into a fresh one-slot
         // cell (the old `&v`), TRANSITIVELY for `??T` slots. The
@@ -52,12 +53,7 @@ impl<'a, 'b, 'r> FnCompiler<'a, 'b, 'r> {
                                 self.demand_assert(t, sp)?;
                                 None
                             }
-                            (_, TyKind::Opt { elem }) if elem == t => {
-                                let src = self.code.last_reg();
-                                let dst = self.new_reg(e);
-                                self.emit(Op::MakeOpt { dst, src, ty: e }, sp);
-                                Some(e)
-                            }
+                            (_, TyKind::Opt { elem }) if elem == t => Some(e),
                             _ => None,
                         };
                         match step {
@@ -84,11 +80,7 @@ impl<'a, 'b, 'r> FnCompiler<'a, 'b, 'r> {
         let sp = self.at_any(node.any());
         self.flow.set_span(sp);
         match node {
-            ExprRef::Lit(lh) => {
-                let (ty, reg) = self.load_lit(lh.get(self.ast()).lit.clone(), expected, sp)?;
-                let _ = reg;
-                Ok(ty)
-            }
+            ExprRef::Lit(lh) => self.compile_lit_expr(lh.get(self.ast()).lit.clone(), expected, sp),
             ExprRef::Path(ph) => {
                 self.compile_path(node, ph.get(self.ast()).segs.clone(), expected, sp)
             }
@@ -169,16 +161,8 @@ impl<'a, 'b, 'r> FnCompiler<'a, 'b, 'r> {
                 crate::pkg::body::asyncfn::r#await::compile_await(self, expr, sp)
             }
             ExprRef::Assert(nh) => {
-                // the explicit-deref law's `e!`: the operand compiles,
-                // then ONE `?` layer peels at the `!`'s own site — the
-                // ONE GetF this assert emits. A nil operand traps
-                // `NilDeref` HERE (GetF-on-nil, the engine's law); a
-                // non-Opt operand diagnoses inside `deref_one`; the
-                // poison row answers poison, silent
                 let expr = nh.get(self.ast()).expr;
-                let t = self.compile_expr(expr, None)?;
-                let (t, _) = self.deref_one(t, self.code.last_reg(), sp)?;
-                Ok(t)
+                self.compile_assert_expr(expr, sp)
             }
             ExprRef::AsyncBlock(ah) => {
                 // the async primitive (v20): mint the frame, answer
@@ -231,31 +215,7 @@ impl<'a, 'b, 'r> FnCompiler<'a, 'b, 'r> {
                 self.compile_if_expr(cond, then, els, expected, sp)
                     .map(|v| v.unwrap_or(TY_NIL))
             }
-            ExprRef::Typeid(th) => {
-                // the `__builtin_*` namespace law: the raw type-id word
-                // is compiler-internal — only the engine's own tree
-                // spells it
-                if let Some(msg) = self.pkg_scope.builtin_spelling_err_id(sym::BUILTIN_TYPEOF) {
-                    self.build.err(sp, msg);
-                    return Err(());
-                }
-                // the vocabulary law: `__builtin_typeof T` is the
-                // type-identity VALUE — one type operand, folded at
-                // compile time into one rebasable const-pool entry (link
-                // maps the module-local TypeId into the global table).
-                // Inside a generic body the fold is per-instantiation
-                // (the body compiles per member). The register is marked
-                // as the code tail's typeid constant: a `==`/`!=` whose
-                // BOTH sides are marked folds to a constant and re-marks
-                // the pruning tail (the static type question's dispatch —
-                // see compile_binary).
-                let t = self.resolve_type_now(th.get(self.ast()).ty);
-                let dst = self.new_reg(TY_U32);
-                let k = self.konst(ConstVal::TypeId(t));
-                self.emit(Op::Const { dst, k }, sp);
-                self.code.mark_typeid_tail(dst, t);
-                Ok(TY_U32)
-            }
+            ExprRef::Typeid(th) => self.compile_typeid_expr(th, sp),
             ExprRef::Cast(ch) => self.compile_cast(ch, sp),
             ExprRef::Block(bh) => {
                 // the block as a VALUE expression (when arm blocks today;
@@ -268,6 +228,10 @@ impl<'a, 'b, 'r> FnCompiler<'a, 'b, 'r> {
             ExprRef::Error(_) => {
                 // a broken tree never lowers — the compile lanes refuse
                 // on !ast.is_clean() first; unreachable in practice
+                let m = self.recorder.mark();
+                let key = self.types.key_of(TY_ERR);
+                self.recorder
+                    .node(crate::typed::Kind::ErrorExpr, key, m, sp);
                 self.build.err(sp, "malformed expression");
                 Err(())
             }
@@ -280,6 +244,26 @@ impl<'a, 'b, 'r> FnCompiler<'a, 'b, 'r> {
         th: Handle<TupleNode>,
         expected: Option<TypeId>,
         sp: ModuleFileSpan,
+    ) -> TcResult<TypeId> {
+        let m = self.recorder.mark();
+        let ty = match self.compile_tuple_inner(th, expected, sp) {
+            Ok(t) => t,
+            Err(e) => {
+                self.recorder.abort(m);
+                return Err(e);
+            }
+        };
+        let ch = self.recorder.peek_children(m);
+        let kind = crate::typed::Kind::Tuple { elems: ch };
+        self.recorder.node(kind, self.types.key_of(ty), m, sp);
+        Ok(ty)
+    }
+
+    fn compile_tuple_inner(
+        &mut self,
+        th: Handle<TupleNode>,
+        expected: Option<TypeId>,
+        _sp: ModuleFileSpan,
     ) -> TcResult<TypeId> {
         let elems = th.get(self.ast()).elems.clone();
         // `(a, b, ..)`: a record with numeric fields.
@@ -301,37 +285,58 @@ impl<'a, 'b, 'r> FnCompiler<'a, 'b, 'r> {
                 _ => None,
             });
         let mut etys = Vec::new();
-        let mut vals = Vec::new();
         for (i, e) in elems.iter().enumerate() {
             let t = self.compile_expr(*e, hints.as_ref().map(|h| h[i]))?;
             etys.push(t);
-            vals.push(self.code.last_reg());
         }
         let ty = TypeComposing::tuple(etys).intern(self.types, self.names);
-        let dst = self.new_reg(ty);
-        {
-            let (argv_off, argc) = self.pool_args(&(vals));
-            self.emit(
-                Op::MakeRecord {
-                    dst,
-                    ty,
-                    argv_off,
-                    argc,
-                },
-                sp,
-            );
-        }
         Ok(ty)
     }
 
     /// The index read: the map's keyed-table get, or the sequence element.
     fn compile_index(&mut self, ih: Handle<IndexNode>, sp: ModuleFileSpan) -> TcResult<TypeId> {
+        let m = self.recorder.mark();
+        let ty = match self.compile_index_inner(ih, sp) {
+            Ok(t) => t,
+            Err(e) => {
+                self.recorder.abort(m);
+                return Err(e);
+            }
+        };
+        let ch = self.recorder.peek_children(m);
+        let recv = ch[0];
+        let idx = ch.get(1).copied().unwrap_or(ch[0]);
+        let recv_key = self.recorder.node_ty(recv);
+        let recv_ty = self.types.lookup_key(&recv_key).unwrap_or(TY_ERR);
+        let (map, slice, elem) = match self.types.table().kind(recv_ty).clone() {
+            TyKind::Map { key: _, val } => (true, None, val),
+            TyKind::Array { elem } => (false, Some(crate::typed::SliceKindIr::Array), elem),
+            TyKind::Str => (false, Some(crate::typed::SliceKindIr::Str), TY_STR),
+            TyKind::Bytes => (false, Some(crate::typed::SliceKindIr::Bytes), TY_U8),
+            _ => (false, None, TY_NIL),
+        };
+        let kind = crate::typed::Kind::Index {
+            recv,
+            idx,
+            recv_ty: recv_key,
+            map,
+            slice,
+            elem: self.types.key_of(elem),
+        };
+        self.recorder.node(kind, self.types.key_of(ty), m, sp);
+        Ok(ty)
+    }
+
+    fn compile_index_inner(
+        &mut self,
+        ih: Handle<IndexNode>,
+        sp: ModuleFileSpan,
+    ) -> TcResult<TypeId> {
         let (recv, idx) = {
             let n = ih.get(self.ast());
             (n.recv, n.idx)
         };
         let rt = self.compile_expr(recv, None)?;
-        let rreg = self.code.last_reg();
         // `p[i]` never peels — the law: the indexee's assert
         // is the author's to spell (`p![i]`). The quiet-audit
         // law: a poison indexee already diagnosed at its own
@@ -345,9 +350,14 @@ impl<'a, 'b, 'r> FnCompiler<'a, 'b, 'r> {
         // answer the placeholder type (unknown until instantiation)
         if self.placeholder_head(rt) {
             let _ = self.compile_expr(idx, Some(TY_I32))?;
-            let dst = self.new_reg(rt);
-            self.emit(Op::ConstRaw { dst, bits: 0 }, sp);
-            return Ok(rt);
+            self.build.err(
+                sp,
+                format!(
+                    "`{}` has a bare type parameter for its element type — a template cannot index or iterate it",
+                    self.ty_name(rt)
+                ),
+            );
+            return Err(());
         }
         // a map receiver is the keyed table: the index is `K`
         // and the read answers the stored `?V` box (nil =
@@ -364,53 +374,109 @@ impl<'a, 'b, 'r> FnCompiler<'a, 'b, 'r> {
                     sp,
                     format!(
                         "map key is `{}`, found `{}`",
-                        self.types.name(key),
-                        self.types.name(it)
+                        self.ty_name(key),
+                        self.ty_name(it)
                     ),
                 );
             }
-            let kreg = self.code.last_reg();
             let answer = TypeComposing::opt(val).intern(self.types, self.names);
-            let dst = self.new_reg(answer);
-            {
-                let (argv_off, argc) = self.pool_args(&[kreg]);
-                self.emit(
-                    Op::CallNat {
-                        nat: Nat::TableGet,
-                        recv: rreg,
-                        argv_off,
-                        argc,
-                        dst,
-                    },
-                    sp,
-                );
-            }
             return Ok(answer);
         }
         let it = self.compile_expr(idx, Some(TY_I32))?;
         if it != TY_I32 && !self.types.is_err(it) && !self.placeholder_mentions(it) {
             self.build.err(
                 sp,
-                format!("index must be `i32`, found `{}`", self.types.name(it)),
+                format!("index must be `i32`, found `{}`", self.ty_name(it)),
             );
         }
-        let ireg = self.code.last_reg();
         if let Some(info) = self.slice_info(rt) {
-            self.emit_slice_get(rreg, ireg, &info, sp)?;
             return Ok(info.elem);
         }
         self.build.err(
             sp,
             format!(
                 "indexing needs a sequence ([T], str, or bytes) — found `{}`",
-                self.types.name(rt)
+                self.ty_name(rt)
             ),
         );
         Err(())
     }
 
+    fn compile_assert_expr(
+        &mut self,
+        expr: crate::pkg::body::ExprRef,
+        sp: ModuleFileSpan,
+    ) -> TcResult<TypeId> {
+        let m = self.recorder.mark();
+        let r = (|| -> TcResult<TypeId> {
+            let t = self.compile_expr(expr, None)?;
+            let t = self.deref_ty(t, sp)?;
+            Ok(t)
+        })();
+        let ty = match r {
+            Ok(t) => t,
+            Err(e) => {
+                self.recorder.abort(m);
+                return Err(e);
+            }
+        };
+        let ch = self.recorder.peek_children(m);
+        let kind = crate::typed::Kind::Assert {
+            operand: ch[0],
+            inner_ty: self.types.key_of(ty),
+        };
+        self.recorder.node(kind, self.types.key_of(ty), m, sp);
+        Ok(ty)
+    }
+
+    fn compile_typeid_expr(
+        &mut self,
+        th: Handle<TypeidNode>,
+        sp: ModuleFileSpan,
+    ) -> TcResult<TypeId> {
+        let m = self.recorder.mark();
+        if let Some(msg) = self.pkg_scope.builtin_spelling_err_id(sym::BUILTIN_TYPEOF) {
+            self.build.err(sp, msg);
+            self.recorder.abort(m);
+            return Err(());
+        }
+        let t = self.resolve_type_now(th.get(self.ast()).ty);
+        let kind = crate::typed::Kind::Typeid {
+            ty: self.types.key_of(t),
+        };
+        self.recorder.node(kind, self.types.key_of(TY_U32), m, sp);
+        Ok(TY_U32)
+    }
+
     /// The unary operators: `!` and negation, over a numeric-hinted operand.
     fn compile_unary(
+        &mut self,
+        uh: Handle<UnaryNode>,
+        expected: Option<TypeId>,
+        sp: ModuleFileSpan,
+    ) -> TcResult<TypeId> {
+        let m = self.recorder.mark();
+        let op = uh.get(self.ast()).op;
+        let ty = match self.compile_unary_inner(uh, expected, sp) {
+            Ok(t) => t,
+            Err(e) => {
+                self.recorder.abort(m);
+                return Err(e);
+            }
+        };
+        let ch = self.recorder.peek_children(m);
+        let kind = crate::typed::Kind::Unary {
+            op: match op {
+                UnOp::Neg => crate::typed::UnKind::Neg,
+                UnOp::Not => crate::typed::UnKind::Not,
+            },
+            operand: ch[0],
+        };
+        self.recorder.node(kind, self.types.key_of(ty), m, sp);
+        Ok(ty)
+    }
+
+    fn compile_unary_inner(
         &mut self,
         uh: Handle<UnaryNode>,
         expected: Option<TypeId>,
@@ -442,17 +508,11 @@ impl<'a, 'b, 'r> FnCompiler<'a, 'b, 'r> {
                 Neg => t,
                 Not => TY_BOOL,
             };
-            let dst = self.new_reg(out);
-            self.emit(Op::ConstRaw { dst, bits: 0 }, sp);
             return Ok(out);
         }
-        // capture the operand's register BEFORE new_reg — it
-        // overwrites last_reg with the destination
-        let src = self.code.last_reg();
-        let dst = self.new_reg(t);
         // the quiet-audit law: a poison operand already
         // diagnosed at its own failure — the prim/bool verdicts
-        // stay silent (the op still lowers; the poison is inert)
+        // stay silent
         let poison = self.types.is_err(t);
         match op {
             Neg => {
@@ -461,39 +521,57 @@ impl<'a, 'b, 'r> FnCompiler<'a, 'b, 'r> {
                 } else {
                     None
                 };
-                let Some(prim) = prim else {
+                let Some(_prim) = prim else {
                     if !poison {
                         self.build.err(sp, "negation needs a number");
                         return Err(());
                     }
                     return Ok(t);
                 };
-                self.emit(negop(prim, dst, src), sp);
+                Ok(t)
             }
             Not => {
                 if t != TY_BOOL && !poison {
                     self.build.err(sp, "`!` needs a bool");
                 }
-                self.emit(Op::Not { dst, a: src }, sp);
+                Ok(TY_BOOL)
             }
         }
-        Ok(t)
     }
 
-    /// The numeric `as` cast: one `Op::Conv` between primitives.
+    /// The numeric `as` cast between primitives (lowering emits the `Conv` op).
     fn compile_cast(&mut self, ch: Handle<CastNode>, sp: ModuleFileSpan) -> TcResult<TypeId> {
+        let m = self.recorder.mark();
+        let ty = match self.compile_cast_inner(ch, sp) {
+            Ok(t) => t,
+            Err(e) => {
+                self.recorder.abort(m);
+                return Err(e);
+            }
+        };
+        let kids = self.recorder.peek_children(m);
+        let from = self.recorder.node_ty(kids[0]);
+        let kind = crate::typed::Kind::Cast {
+            operand: kids[0],
+            from,
+            to: self.types.key_of(ty),
+        };
+        self.recorder.node(kind, self.types.key_of(ty), m, sp);
+        Ok(ty)
+    }
+
+    fn compile_cast_inner(&mut self, ch: Handle<CastNode>, sp: ModuleFileSpan) -> TcResult<TypeId> {
         let (expr, ty) = {
             let n = ch.get(self.ast());
             (n.expr, n.ty)
         };
         // `expr as T`: the numeric cast — truncating,
-        // C/Rust semantics, one `Op::Conv`. The RHS is a naming
+        // C/Rust semantics, one conversion op. The RHS is a naming
         // position restricted to the numeric primitives.
         let from = self.compile_expr(expr, None)?;
         // the law: the cast operand never peels — `m as i64`
         // on `m: ?i32` demands the assert (`m! as i64`)
         self.demand_assert(from, sp)?;
-        let src = self.code.last_reg();
         let want = self.resolve_type_now(ty);
         // the quiet-audit law: a poison cast side already
         // diagnosed at its own failure — the numeric-prim
@@ -507,8 +585,6 @@ impl<'a, 'b, 'r> FnCompiler<'a, 'b, 'r> {
         // deferred to the instantiating compile, where the concrete
         // type decides the conversion
         if self.placeholder_head(from) || self.placeholder_head(want) {
-            let dst = self.new_reg(want);
-            self.emit(Op::ConstRaw { dst, bits: 0 }, sp);
             return Ok(want);
         }
         let Some(to) = (if let TyKind::Prim(p) = self.types.table().kind(want) {
@@ -520,7 +596,7 @@ impl<'a, 'b, 'r> FnCompiler<'a, 'b, 'r> {
                 sp,
                 format!(
                     "`as` converts between numeric primitives — `{}` is not one",
-                    self.types.name(want)
+                    self.ty_name(want)
                 ),
             );
             return Err(());
@@ -530,21 +606,12 @@ impl<'a, 'b, 'r> FnCompiler<'a, 'b, 'r> {
                 sp,
                 format!(
                     "`as` converts between numeric primitives — found `{}`",
-                    self.types.name(from)
+                    self.ty_name(from)
                 ),
             );
             return Err(());
         };
-        let dst = self.new_reg(want);
-        self.emit(
-            Op::Conv {
-                dst,
-                src,
-                from: from_prim,
-                to,
-            },
-            sp,
-        );
+        let _ = (from_prim, to);
         Ok(want)
     }
 }

@@ -119,6 +119,37 @@ fn struct_literal_omission_takes_the_declared_initializer() {
     assert_eq!(n, 42);
 }
 
+#[test]
+fn omitted_field_initializer_in_a_generic_body_uses_its_own_inst() {
+    // The initializer body belongs to the STRUCT's substitution, not
+    // the enclosing generic body's: one slot, one body, the right value.
+    let src = "struct C { n: i32 = 40; }\n\
+               struct G<T> { v: T; n: i32 = 2; }\n\
+               function make<T>(t: T) -> T {\n\
+                   let c = C { };\n\
+                   if (c.n == 40) { return t; }\n\
+                   return t;\n\
+               }\n\
+               offer function main() -> i32 {\n\
+                   let c = C { };\n\
+                   let g = G<i32> { v: 1 };\n\
+                   return make<i32>(2) + c.n + g.v + g.n;\n\
+               }\n";
+    let out = compile(src);
+    assert!(
+        out.diags.is_empty(),
+        "the generic literal compiles: {:?}",
+        out.diags.iter().map(|d| &d.msg).collect::<Vec<_>>()
+    );
+    let p = out.program.expect("program");
+    for name in ["C$init.n", "G$init.n<i32>"] {
+        let slots: Vec<_> = p.funcs.iter().filter(|f| f.name.as_ref() == name).collect();
+        assert_eq!(slots.len(), 1, "one {name} slot: {slots:?}");
+        assert!(!slots[0].code.is_empty(), "the {name} slot is lowered");
+    }
+    assert_eq!(run_main(src), 45);
+}
+
 // ---- the duplicate-field law ------------------------------------------
 
 #[test]
@@ -168,7 +199,7 @@ fn modpkg(spec: &str, root: &str, mods: Vec<(&str, &str)>) -> Pkg {
                         file.clone(),
                         ModuleSource {
                             text: t.to_string(),
-                            file,
+                            module_path: file,
                         },
                     )
                 })

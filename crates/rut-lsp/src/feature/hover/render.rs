@@ -288,10 +288,10 @@ pub(crate) fn render_const(w: &World, l: &ConstView) -> String {
 }
 
 /// the resolved file-module render — an import edge's target (or any
-/// resolved module): the mounted file as the subject (its record —
-/// the row the tree was laid from), provenance
+/// resolved module): the mounted file as the subject (its module path
+/// — the row the tree was laid from), provenance
 pub(crate) fn render_module_target(tree: &PkgTree<'_>, id: ModuleId, f: &File) -> String {
-    let file = tree.tree().record(id).to_string();
+    let file = tree.tree().module_path(id).to_string();
     let mut out = code_block(&file);
     out.push_str("\nfile module");
     if !f.stamp.origin.is_empty() {
@@ -304,7 +304,7 @@ pub(crate) fn render_module_target(tree: &PkgTree<'_>, id: ModuleId, f: &File) -
 /// package tree — the file's own row (or the root for a flat file)
 fn render_file_module(w: &World, file: FileId) -> String {
     let f = w.file(file);
-    let tree = PkgTree::of(w, f.stamp.module.as_deref(), file);
+    let tree = PkgTree::of(w, f.stamp.package.as_deref(), file);
     let id = tree.module_of(file).unwrap_or_else(|| tree.root());
     render_module_target(&tree, id, f)
 }
@@ -455,16 +455,16 @@ fn render_import(w: &World, file: FileId, pos: u32, c: &Cursor, defs: &[Def]) ->
                 if let [Def::Module { file: m, .. }] = defs {
                     let target = w.file(*m);
                     let f = w.file(file);
-                    let record = f.stamp.record.as_deref().unwrap_or("index.rut");
+                    let module_path = f.stamp.module_path.as_deref().unwrap_or("index.rut");
                     let file_spelling = match rut_ast::parser::spec_kind(&ud.spec.text) {
                         Ok(rut_ast::parser::SpecKind::Bare) => ud.spec.text.clone(),
                         _ => {
-                            let tree = PkgTree::of(w, f.stamp.module.as_deref(), file);
-                            match rut_compiler::ModuleEdges::resolve(record, &ud.spec.text)
+                            let tree = PkgTree::of(w, f.stamp.package.as_deref(), file);
+                            match rut_compiler::ModuleEdges::resolve(module_path, &ud.spec.text)
                                 .ok()
-                                .and_then(|stem| tree.row_of_key(&stem))
+                                .and_then(|stem| tree.row_of_stem(&stem))
                             {
-                                Some(row) => tree.tree().record(row).to_string(),
+                                Some(row) => tree.tree().module_path(row).to_string(),
                                 None => ud.spec.text.clone(),
                             }
                         }

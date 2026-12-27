@@ -2,10 +2,20 @@
 
 use super::*;
 use crate::filed::InFile;
-use crate::pkg::scope::AliasTarget;
+use crate::keyed::DeclSpec;
+use crate::pkg::build::Build;
 use crate::pkg::scope::PkgScope;
-use crate::pkg::state::{TyEmitter, Types};
+use crate::pkg::state::{TypeAsker, Types};
 use rut_ir::Interner;
+
+fn method_node(key: &crate::keyed::NodeKey) -> Option<InFile<Handle<MethodDeclNode>>> {
+    let any = rut_ast::AnyHandle {
+        kind: key.node.kind,
+        idx: key.node.idx,
+    };
+    any.downcast::<rut_ast::MethodDeclNode>()
+        .map(|h| InFile::new(key.module, h))
+}
 
 /// Where a concrete type's inherent member was found: a local decl
 /// (its AST node, FILED, resolves under the struct substitution) or a
@@ -15,7 +25,7 @@ pub(crate) enum MemberSrc {
     Local {
         node: InFile<Handle<MethodDeclNode>>,
         env: Vec<(rut_ir::Name, TypeId)>,
-        /// the decl name the member's Inst keys under (`Box` for a
+        /// the decl name the member's BodySpec keys under (`Box` for a
         /// `Box<i64>` member)
         data: rut_ir::Name,
     },
@@ -41,27 +51,39 @@ impl Types {
     pub(crate) fn find_inherent_member(
         &self,
         scope: &PkgScope,
+        build: &Build,
         concrete: TypeId,
         name: IdentId,
     ) -> Option<MemberSrc> {
         // the struct substitution (a generic instantiation) and its decl
         let inst = self.inst_data().get(&concrete).cloned();
         if let Some((dname, cargs)) = &inst {
-            if let Some(d) = scope.find_data(*dname) {
-                if let Some((_, node)) = d.methods.iter().find(|(n, _)| n.id == name) {
-                    let env = d
-                        .generics
-                        .iter()
-                        .cloned()
-                        .zip(cargs.iter().cloned())
-                        .collect();
-                    return Some(MemberSrc::Local {
-                        node: *node,
-                        env,
-                        data: d.name.clone(),
-                    });
+            if let Some(d) = build.find_data(scope, *dname) {
+                if let DeclSpec::Struct {
+                    generics, methods, ..
+                } = &d.kind
+                {
+                    for mkey in methods {
+                        if let Some(m) = build.decl(mkey) {
+                            if m.name.id == name {
+                                let Some(node) = method_node(mkey) else {
+                                    continue;
+                                };
+                                let env = generics
+                                    .iter()
+                                    .cloned()
+                                    .zip(cargs.iter().cloned())
+                                    .collect();
+                                return Some(MemberSrc::Local {
+                                    node,
+                                    env,
+                                    data: d.name.clone(),
+                                });
+                            }
+                        }
+                    }
+                    return None;
                 }
-                return None;
             }
             // an imported generic struct: the surface rows carry the
             // placeholder-spelled signatures
@@ -108,20 +130,29 @@ impl Types {
                 return None;
             }
         }
-        if let Some((_, d)) = scope
-            .datas_of()
+        if let Some(d) = build
+            .decls()
             .iter()
-            .find(|(_, d)| d.ty == concrete)
+            .find(|d| matches!(&d.kind, DeclSpec::Struct { .. }) && self.decl_ty(d) == concrete)
             .cloned()
         {
-            if let Some((_, node)) = d.methods.iter().find(|(n, _)| n.id == name) {
-                return Some(MemberSrc::Local {
-                    node: *node,
-                    env: vec![],
-                    data: d.name.clone(),
-                });
+            if let DeclSpec::Struct { methods, .. } = &d.kind {
+                for mkey in methods {
+                    if let Some(m) = build.decl(mkey) {
+                        if m.name.id == name {
+                            let Some(node) = method_node(mkey) else {
+                                continue;
+                            };
+                            return Some(MemberSrc::Local {
+                                node,
+                                env: vec![],
+                                data: d.name.clone(),
+                            });
+                        }
+                    }
+                }
+                return None;
             }
-            return None;
         }
         // an imported plain struct: its carried rows are the surface. The
         // mirror's ledger key spells the TYPE's name (the owner's own
@@ -221,38 +252,11 @@ impl Types {
         scope: &PkgScope,
         build: &mut Build,
         names: &mut Interner,
-        ask: &mut dyn TyEmitter,
+        ask: &mut dyn TypeAsker,
         node: InFile<TyRef>,
         subst: &[(rut_ir::Name, TypeId)],
     ) -> Vec<BoundMember> {
         self.resolve_bound_members_in(scope, build, names, ask, node, subst, false)
-    }
-
-    /// The bound node's closed concrete member list — `Some([f32, f64])`
-    /// for `f32 | f64` (deduped, declaration order), `None` when any
-    /// member is an interface (infinitely many satisfiers). The
-    /// closed-union export enumeration's question (the driver's pack
-    /// pass): which instantiations of this generic function exist?
-    pub(crate) fn bound_concrete_members(
-        &mut self,
-        scope: &PkgScope,
-        build: &mut Build,
-        names: &mut Interner,
-        ask: &mut dyn TyEmitter,
-        node: InFile<TyRef>,
-    ) -> Option<Vec<TypeId>> {
-        let mut out: Vec<TypeId> = Vec::new();
-        for m in self.resolve_bound_members(scope, build, names, ask, node, &[]) {
-            match m {
-                BoundMember::Concrete(t) => {
-                    if !out.contains(&t) {
-                        out.push(t);
-                    }
-                }
-                BoundMember::Trait(_) => return None,
-            }
-        }
-        Some(out)
     }
 
     /// ENTRY CONTRACT: the bound node is FILED — its own file is the
@@ -265,7 +269,7 @@ impl Types {
         scope: &PkgScope,
         build: &mut Build,
         names: &mut Interner,
-        ask: &mut dyn TyEmitter,
+        ask: &mut dyn TypeAsker,
         node: InFile<TyRef>,
         subst: &[(rut_ir::Name, TypeId)],
         in_union: bool,
@@ -299,22 +303,26 @@ impl Types {
                 }
                 out
             }
-            TyRef::Path(_) if alias_head.is_some_and(|n| scope.find_alias(n).is_some()) => {
+            TyRef::Path(_)
+                if alias_head
+                    .and_then(|n| build.find_alias(scope, n))
+                    .is_some() =>
+            {
                 let name = alias_head.expect("checked");
-                self.validate_alias(build, scope, names, ask, name);
-                let idx = scope
-                    .aliases_of()
-                    .iter()
-                    .position(|a| a.name.id == name)
-                    .unwrap();
-                match scope.alias_verdict(name) {
-                    Some(AliasTarget::Union) => {
-                        let target = scope.aliases_of()[idx].target;
-                        // the alias's target is the ALIAS's file's node —
-                        // the recursion reads it in that file
-                        self.resolve_bound_members_in(scope, build, names, ask, target, subst, true)
+                let entry = build.find_alias(scope, name).cloned().unwrap();
+                if let DeclSpec::Alias {
+                    target: crate::keyed::AliasTarget::Union(keys),
+                } = &entry.kind
+                {
+                    let mut out = Vec::new();
+                    for k in keys {
+                        if let Some(t) = self.lookup_key(k) {
+                            out.push(self.bound_member_of(t));
+                        }
                     }
-                    _ => self.one_bound_member(scope, build, names, ask, node, subst, in_union),
+                    out
+                } else {
+                    self.one_bound_member(scope, build, names, ask, node, subst, in_union)
                 }
             }
             _ => self.one_bound_member(scope, build, names, ask, node, subst, in_union),
@@ -332,7 +340,7 @@ impl Types {
         scope: &PkgScope,
         build: &mut Build,
         names: &mut Interner,
-        ask: &mut dyn TyEmitter,
+        ask: &mut dyn TypeAsker,
         node: InFile<TyRef>,
         subst: &[(rut_ir::Name, TypeId)],
         _in_union: bool,
@@ -352,15 +360,28 @@ impl Types {
     /// Does the bound node SPELL a union — a `TyUnion`, or an alias
     /// resolving to a union target? pure shape question; alias
     /// validation is the admission path's business.
-    pub(crate) fn bound_is_union(&self, scope: &PkgScope, m: ModuleId, node: TyRef) -> bool {
+    pub(crate) fn bound_is_union(
+        &self,
+        scope: &PkgScope,
+        build: &Build,
+        m: ModuleId,
+        node: TyRef,
+    ) -> bool {
         match node {
             TyRef::Union(_) => true,
             TyRef::Path(h) => {
                 let segs = &h.get(scope.ast(m)).segs;
                 if segs.len() == 1 && segs[0].generics.is_empty() {
-                    scope.find_alias(segs[0].name.ident).is_some_and(|a| {
-                        matches!(scope.alias_verdict(a.name.id), Some(AliasTarget::Union))
-                    })
+                    build
+                        .find_alias(scope, segs[0].name.ident)
+                        .is_some_and(|a| {
+                            matches!(
+                                &a.kind,
+                                DeclSpec::Alias {
+                                    target: crate::keyed::AliasTarget::Union(_),
+                                }
+                            )
+                        })
                 } else {
                     false
                 }
@@ -375,7 +396,13 @@ impl Types {
     /// the declaring decls' inherent methods, and imported structs' carried
     /// rows. Arity/signature stay the
     /// call's business: this answers "a member can be called this way".
-    pub(crate) fn member_has_method(&self, scope: &PkgScope, ty: TypeId, name: IdentId) -> bool {
+    pub(crate) fn member_has_method(
+        &self,
+        scope: &PkgScope,
+        build: &Build,
+        ty: TypeId,
+        name: IdentId,
+    ) -> bool {
         match self.table().kind(ty) {
             TyKind::Str => {
                 matches!(
@@ -388,17 +415,21 @@ impl Types {
             TyKind::Struct { .. } => {
                 // inherent: the declaring struct's methods — or a
                 // imported struct's export rows
-                let inherent = match self.inst_data().get(&ty).cloned() {
-                    Some((dname, _)) => scope
-                        .find_data(dname)
-                        .is_some_and(|d| d.methods.iter().any(|(n, _)| n.id == name)),
-                    None => scope
-                        .datas_of()
+                let has_method = |entry: &crate::keyed::DeclEntry| match &entry.kind {
+                    DeclSpec::Struct { methods, .. } => methods
                         .iter()
-                        .find(|(_, d)| {
-                            matches!(self.table().kind(d.ty), TyKind::Struct { .. }) && d.ty == ty
+                        .any(|mk| build.decl(mk).is_some_and(|m| m.name.id == name)),
+                    _ => false,
+                };
+                let inherent = match self.inst_data().get(&ty).cloned() {
+                    Some((dname, _)) => build.find_data(scope, dname).is_some_and(has_method),
+                    None => build
+                        .decls()
+                        .iter()
+                        .find(|d| {
+                            matches!(&d.kind, DeclSpec::Struct { .. }) && self.decl_ty(d) == ty
                         })
-                        .is_some_and(|(_, d)| d.methods.iter().any(|(n, _)| n.id == name)),
+                        .is_some_and(has_method),
                 };
                 inherent || self.has_foreign_method(scope, ty, name)
             }
@@ -418,7 +449,7 @@ impl Types {
         scope: &PkgScope,
         build: &mut Build,
         names: &mut Interner,
-        ask: &mut dyn TyEmitter,
+        ask: &mut dyn TypeAsker,
         bounds: &[(rut_ir::Name, InFile<TyRef>)],
         subst: &[(rut_ir::Name, TypeId)],
         sp: ModuleFileSpan,
@@ -427,7 +458,12 @@ impl Types {
             return;
         }
         for (g, bnode) in bounds {
-            let Some(&concrete) = subst.iter().find(|(n, _)| n.id == g.id).map(|(_, t)| t) else {
+            let Some(&concrete) = subst
+                .iter()
+                .rev()
+                .find(|(n, _)| n.id == g.id)
+                .map(|(_, t)| t)
+            else {
                 continue; // the generic was never substituted — earlier errors
             };
             // the TEMPLATE law: a `#<param>` placeholder instantiation
@@ -465,13 +501,13 @@ impl Types {
                 // unions keep the bound-matching wording
                 let msg = match members.as_slice() {
                     [BoundMember::Trait(tid)] => {
-                        let tname = self.iface_display(scope, *tid);
-                        let ty = self.name(concrete).to_string();
+                        let tname = self.iface_display(build, *tid);
+                        let ty = ask.ty_label(scope, self, concrete);
                         format!("`{ty}` does not implement `{tname}`")
                     }
                     _ => format!(
                         "`{}` does not satisfy `{}` requires `{}` — no matching type in the bound",
-                        self.name(concrete),
+                        ask.ty_label(scope, self, concrete),
                         g.text,
                         bound_ty_str(scope, bnode.file, bnode.value),
                     ),

@@ -59,7 +59,7 @@ fn mod_map(children: &[(&str, &str)]) -> BTreeMap<String, ModuleSource> {
             file.to_string(),
             ModuleSource {
                 text: text.to_string(),
-                file: file.to_string(),
+                module_path: file.to_string(),
             },
         );
     }

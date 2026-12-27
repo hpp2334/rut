@@ -68,7 +68,6 @@ fn boot_rows() -> Vec<RutType> {
     let mut push = |id: IdentId, text: &str, kind: TyKind| {
         rows.push(RutType {
             name: Name::new(id, text),
-            inst: None,
             kind,
         })
     };

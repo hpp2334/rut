@@ -42,7 +42,7 @@ fn staged_builtin(forge: impl Fn(&str, &str) -> String) -> Pkg {
             name.to_string(),
             ModuleSource {
                 text: forge(path, text),
-                file: format!("{name}.rut"),
+                module_path: format!("{name}.rut"),
             },
         );
     }

@@ -1,31 +1,25 @@
-//! The binding table: the scope stack of locals a body binds — one
+//! The binding table: the scope chain of locals a body binds — one
 //! sealed file (BC2). `FnScope` — the body's OWN level (level 0 of the
-//! scope chain; the package's outer levels live in `PkgScope`). Every direct binding enters through one of the
-//! two bind doors (`bind`, `bind_cell`); a block's
-//! scope is `mark`/`unwind`; the compiler's binding recipes
-//! (`bind_local`, the capture law's read/write paths) live
-//! beside their table.
+//! scope chain; the package's outer levels live in `PkgScope`). A
+//! lambda or async block pushes a child frame over a parent link; a
+//! miss at the root is the caller's fallthrough to `PkgScope::lookup`.
+//! Every direct binding enters through `bind`; a block's scope is
+//! `mark`/`unwind`.
 
 use super::*;
+use crate::keyed::BindingId;
+use crate::typed::LocalRef;
 
 #[derive(Clone)]
 pub(crate) struct Local {
     name: rut_ir::Name,
-    reg: u16,
+    /// the binding's ordinal in its body's bind order
+    binding: BindingId,
     ty: TypeId,
     /// the shallow const law's opt-out: `true` only when the head
     /// spelled `const` — the binding itself may not be reassigned,
     /// writes through it stay legal
     is_const: bool,
-    /// The capture law's shared-slot storage: `Some(cell record type)`
-    /// for a PROMOTED binding (captured ∧ reassigned ∧ ref-headed).
-    /// The register then holds the one-field cell's handle — reads go
-    /// through `read_local` (`GetF`), writes through `write_local
-    /// (`SetF`) — and closures capture the cell itself, so both frames
-    /// stay linked for the binding's whole scope. `None`: the register
-    /// IS the storage (today's law: copy semantics for primitives,
-    /// handle copies for refs).
-    cell: Option<TypeId>,
     /// origin counting: the concrete types a trait-typed
     /// binding is known to hold. Single origin ⇒ static dispatch;
     /// empty ⇒ unknown/multiple ⇒ vtable. Only direct constructions
@@ -35,100 +29,143 @@ pub(crate) struct Local {
 }
 
 impl Local {
-    pub(crate) fn name(&self) -> &rut_ir::Name {
-        &self.name
-    }
-    pub(crate) fn reg(&self) -> u16 {
-        self.reg
-    }
     pub(crate) fn ty(&self) -> TypeId {
         self.ty
     }
     pub(crate) fn is_const(&self) -> bool {
         self.is_const
     }
-    pub(crate) fn cell(&self) -> Option<TypeId> {
-        self.cell
+}
+
+struct Frame {
+    locals: Vec<Local>,
+    poisoned: std::collections::HashSet<rut_ir::IdentId>,
+    /// the next binding ordinal — one counter per frame, in bind order
+    bindings: u32,
+}
+
+impl Frame {
+    fn new() -> Frame {
+        Frame {
+            locals: Vec::new(),
+            poisoned: std::collections::HashSet::new(),
+            bindings: 0,
+        }
     }
-    pub(crate) fn origins(&self) -> &[TypeId] {
-        &self.origins
+
+    fn next_binding(&mut self) -> BindingId {
+        let binding = BindingId(self.bindings);
+        self.bindings += 1;
+        binding
     }
 }
 
-/// The binding table: the scope stack of locals. `locals` is this
-/// file's (BC2); questions and writes go through the doors. The
-/// poisoned names ride beside them: a binding whose `let` FAILED
-/// (sibling recovery) poisons its name — a later statement's use of
-/// one fails SILENTLY, the real cause already on the diag list, a
-/// second diagnostic ("unknown name") reading as a false error for a
-/// name the programmer plainly declared. Block-scoped: the block loops
-/// poison on a failed `let` and unpoison at exit, so shadowing and
-/// lifetimes stay exact.
+/// The binding table: the scope chain of locals. `frames` is this
+/// file's; questions and writes go through the doors. The poisoned
+/// names ride beside each frame: a binding whose `let` FAILED (sibling
+/// recovery) poisons its name — a later statement's use of one fails
+/// SILENTLY, the real cause already on the diag list, a second
+/// diagnostic ("unknown name") reading as a false error for a name the
+/// programmer plainly declared. Block-scoped: the block loops poison on
+/// a failed `let` and unpoison at exit, so shadowing and lifetimes stay
+/// exact.
 pub(crate) struct FnScope {
-    locals: Vec<Local>,
-    poisoned: std::collections::HashSet<rut_ir::IdentId>,
+    frames: Vec<Frame>,
 }
 
 impl FnScope {
     pub(crate) fn new() -> FnScope {
         FnScope {
-            locals: Vec::new(),
-            poisoned: std::collections::HashSet::new(),
+            frames: vec![Frame::new()],
         }
+    }
+
+    /// Push a child frame (a lambda or async block body) over the
+    /// current one.
+    pub(crate) fn push_child(&mut self) {
+        self.frames.push(Frame::new());
+    }
+
+    /// Pop the child frame pushed last.
+    pub(crate) fn pop_child(&mut self) {
+        if self.frames.len() > 1 {
+            self.frames.pop();
+        }
+    }
+
+    fn current(&self) -> &Frame {
+        self.frames.last().expect("FnScope always has a root frame")
+    }
+
+    fn current_mut(&mut self) -> &mut Frame {
+        self.frames
+            .last_mut()
+            .expect("FnScope always has a root frame")
     }
 
     /// Poison a name — a binding whose `let` statement failed. `true`
     /// when the name was not poisoned already (the caller records it
     /// for the block's exit).
     pub(crate) fn poison(&mut self, name: rut_ir::IdentId) -> bool {
-        self.poisoned.insert(name)
+        self.current_mut().poisoned.insert(name)
     }
 
     /// Drop one poison addition (a block scope exits).
     pub(crate) fn unpoison(&mut self, name: rut_ir::IdentId) {
-        self.poisoned.remove(&name);
+        self.current_mut().poisoned.remove(&name);
     }
 
     /// The poisoned-binding check: `true` when `name` names a binding
     /// whose `let` statement failed.
     pub(crate) fn is_poisoned(&self, name: rut_ir::IdentId) -> bool {
-        self.poisoned.contains(&name)
+        self.current().poisoned.contains(&name)
     }
 
     /// A block's lower mark: the table's length now — `unwind` rolls
     /// back to it (BC7: a block's scope is `mark`/`unwind`).
     pub(crate) fn mark(&self) -> usize {
-        self.locals.len()
+        self.current().locals.len()
     }
 
     /// Roll the table back to a `mark` (a block's scope pop, a failed
     /// statement's partial-scope rollback).
     pub(crate) fn unwind(&mut self, mark: usize) {
-        self.locals.truncate(mark);
+        self.current_mut().locals.truncate(mark);
     }
 
     /// Pop exactly `n` bindings, in reverse bind order (the for..of
     /// loop's exit: the loop bound exactly what it pops).
     pub(crate) fn unbind(&mut self, n: usize) {
+        let locals = &mut self.current_mut().locals;
         for _ in 0..n {
-            self.locals.pop();
+            locals.pop();
         }
     }
 
-    /// The binding a name resolves to — last-bound first.
-    pub(crate) fn lookup(&self, name: IdentId) -> Option<&Local> {
-        self.locals.iter().rev().find(|l| l.name.id == name)
+    /// The binding a name resolves to — last-bound first in the frame
+    /// in hand, then its parent, and so on; answers the ancestor ref
+    /// (`up` = frames above the body in hand) beside the found `Local`.
+    pub(crate) fn lookup(&self, name: IdentId) -> Option<(LocalRef, &Local)> {
+        for (up, frame) in self.frames.iter().rev().enumerate() {
+            if let Some(l) = frame.locals.iter().rev().find(|l| l.name.id == name) {
+                return Some((
+                    LocalRef {
+                        up: up as u32,
+                        binding: l.binding,
+                    },
+                    l,
+                ));
+            }
+        }
+        None
     }
 
-    /// The origin set of a binding (origin counting): the
-    /// concrete types a trait-typed local is known to hold. Empty =
+    /// The origin set of a binding (origin counting): the concrete
+    /// types a trait-typed local is known to hold. Empty =
     /// unknown/multiple.
     pub(crate) fn origins_of(&self, name: IdentId) -> Vec<TypeId> {
-        self.locals
-            .iter()
-            .rev()
-            .find(|l| l.name.id == name)
-            .map(|l| l.origins.clone())
+        self.lookup(name)
+            .map(|(_, l)| l.origins.clone())
             .unwrap_or_default()
     }
 
@@ -136,201 +173,54 @@ impl FnScope {
     /// the origin; a trait-typed value from an untracked source erases
     /// it (branch merges, cross-function values — conservative).
     pub(crate) fn set_origins(&mut self, name: IdentId, origins: Vec<TypeId>) {
-        if let Some(l) = self.locals.iter_mut().rev().find(|l| l.name.id == name) {
-            l.origins = origins;
+        for frame in self.frames.iter_mut().rev() {
+            if let Some(l) = frame.locals.iter_mut().rev().find(|l| l.name.id == name) {
+                l.origins = origins;
+                return;
+            }
         }
     }
 
-    /// Bind: the register IS the storage (no cell, no frame field).
+    /// Bind in the current frame.
     pub(crate) fn bind(
         &mut self,
         name: rut_ir::Name,
-        reg: u16,
         ty: TypeId,
         is_const: bool,
         origins: Vec<TypeId>,
-    ) {
-        self.locals.push(Local {
+    ) -> BindingId {
+        let frame = self.current_mut();
+        let binding = frame.next_binding();
+        frame.locals.push(Local {
             name,
-            reg,
+            binding,
             ty,
             is_const,
             origins,
-            cell: None,
         });
+        binding
     }
 
-    /// Bind cell-backed (the capture law's promoted binding): the
-    /// register holds the shared one-field cell's handle.
-    pub(crate) fn bind_cell(
-        &mut self,
-        name: rut_ir::Name,
-        reg: u16,
-        ty: TypeId,
-        is_const: bool,
-        origins: Vec<TypeId>,
-        cell: TypeId,
-    ) {
-        self.locals.push(Local {
-            name,
-            reg,
-            ty,
-            is_const,
-            origins,
-            cell: Some(cell),
-        });
+    /// Locals added since a mark, as `(binding, name, ty)`.
+    pub(crate) fn locals_since(&self, mark: usize) -> Vec<(BindingId, rut_ir::Name, TypeId)> {
+        self.current().locals[mark..]
+            .iter()
+            .map(|l| (l.binding, l.name.clone(), l.ty))
+            .collect()
     }
 }
 
-impl<'a, 'b, 'r> FnCompiler<'a, 'b, 'r> {
-    /// Bind a local. Every body binding goes through here — the
-    /// register IS the storage (the parked-stack law: a park suspends
-    /// the stack, no local copies anywhere).
-    ///
-    /// The capture law's promotion runs here too: a binding that is
-    /// (a) referenced inside a nested closure site and (b) reassigned
-    /// anywhere in the fn and (c) ref-headed, is promoted to
-    /// shared-slot storage — the register re-binds to a hidden
-    /// one-field cell holding the handle (`MakeRecord` with the init),
-    /// and every later read/write routes through `read_local`/`write_local`.
-    /// Primitives, `nil`, and `function` values never promote: their capture
-    /// is an immediate-slot copy, now as policy.
-    #[allow(clippy::too_many_arguments)] // the arity IS the pass's shape — plumbing, not an API to nest
+impl<'a, 'b> FnCompiler<'a, 'b> {
+    /// Bind a local in the body's frame and record its typed-IR row.
     pub(crate) fn bind_local(
         &mut self,
         name: rut_ir::Name,
-        reg: u16,
         ty: TypeId,
         is_const: bool,
         origins: Vec<TypeId>,
-        sp_lo: ModuleFileSpan,
-    ) {
-        // capture-law promotion: `self` never promotes (the Slice
-        // accessor inlining reads the receiver register raw, and a
-        // reassigned `self` has no cross-frame observer worth the risk)
-        let promote = self.captures.promotes(self.types, name.id, ty);
-        let mut cell = None;
-        if promote {
-            let cty = self.captures.mint_cell(self.types, name.clone(), ty);
-            let crec = self.new_reg(cty);
-            {
-                let (argv_off, argc) = self.pool_args(&[reg]);
-                self.emit(
-                    Op::MakeRecord {
-                        dst: crec,
-                        ty: cty,
-                        argv_off,
-                        argc,
-                    },
-                    sp_lo,
-                );
-            }
-            cell = Some(cty);
-            let crec2 = crec;
-            self.fn_scope.locals.push(Local {
-                name,
-                reg: crec2,
-                ty,
-                is_const,
-                origins,
-                cell,
-            });
-            return;
-        }
-        self.fn_scope.locals.push(Local {
-            name,
-            reg,
-            ty,
-            is_const,
-            origins,
-            cell,
-        });
-    }
-
-    /// The capture law's promotion for a param local already bound
-    /// directly (params bypass `bind_local`'s uniform path): when the
-    /// pre-pass demands it, mint the hidden one-field cell, move the
-    /// incoming value in, and re-bind the register to the cell —
-    /// every body, async or not, keeps its locals in registers.
-    pub(crate) fn promote_param(&mut self, idx: usize, sp_lo: ModuleFileSpan) {
-        let (name, ty) = {
-            let l = &self.fn_scope.locals[idx];
-            (l.name.clone(), l.ty)
-        };
-        if !self.captures.promotes(self.types, name.id, ty) {
-            return;
-        }
-        let cty = self.captures.mint_cell(self.types, name.clone(), ty);
-        let old = self.fn_scope.locals[idx].reg;
-        let crec = self.new_reg(cty);
-        {
-            let (argv_off, argc) = self.pool_args(&[old]);
-            self.emit(
-                Op::MakeRecord {
-                    dst: crec,
-                    ty: cty,
-                    argv_off,
-                    argc,
-                },
-                sp_lo,
-            );
-        }
-        self.fn_scope.locals[idx].reg = crec;
-        self.fn_scope.locals[idx].cell = Some(cty);
-    }
-
-    /// The capture law's read accessor — EVERY read of a local's value
-    /// funnels through here. A promoted binding reads its one-field
-    /// cell (`GetF` into a fresh register; no register-mastered mirror:
-    /// a stashed closure can run between any two accesses, so the cell
-    /// is the only truth). An ordinary binding copies its register
-    /// (ref handle share / primitive slot copy — the old law, unchanged).
-    pub(crate) fn read_local(&mut self, l: &Local, sp_lo: ModuleFileSpan) -> u16 {
-        if let Some(cty) = l.cell {
-            let d = self.new_reg(l.ty);
-            let _ = cty;
-            self.emit(
-                Op::GetF {
-                    dst: d,
-                    obj: l.reg,
-                    field: 0,
-                    repr: self.types.table().repr_of(l.ty),
-                },
-                sp_lo,
-            );
-            return d;
-        }
-        let reg = self.new_reg(l.ty);
-        self.mov_slot(reg, l.reg, l.ty, sp_lo);
-        reg
-    }
-
-    /// The capture law's write path — every whole-value store to a
-    /// local goes through here. A promoted binding stores into its
-    /// cell (`SetF`); an ordinary binding moves into its register.
-    pub(crate) fn write_local(&mut self, name: IdentId, val: u16, sp_lo: ModuleFileSpan) {
-        let Some(l) = self
-            .fn_scope
-            .locals
-            .iter()
-            .rev()
-            .find(|l| l.name.id == name)
-        else {
-            return;
-        };
-        if l.cell.is_some() {
-            let repr = self.types.table().repr_of(l.ty);
-            self.emit(
-                Op::SetF {
-                    obj: l.reg,
-                    field: 0,
-                    val,
-                    repr,
-                },
-                sp_lo,
-            );
-        } else {
-            self.mov_slot(l.reg, val, l.ty, sp_lo);
-        }
+    ) -> crate::keyed::BindingId {
+        let binding = self.fn_scope.bind(name.clone(), ty, is_const, origins);
+        self.recorder.bind(binding, name, self.types.key_of(ty));
+        binding
     }
 }

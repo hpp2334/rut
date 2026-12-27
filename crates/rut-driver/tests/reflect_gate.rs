@@ -615,7 +615,7 @@ fn the_ambient_qualified_spelling_refuses_through_the_tombstone() {
             "gated".to_string(),
             rut_compiler::ModuleSource {
                 text: "export { reflect } from \"builtin\";\n".to_string(),
-                file: "gated/index.rut".to_string(),
+                module_path: "gated/index.rut".to_string(),
             },
         );
         rut_driver::BundleBuilder::module("app", root_src)

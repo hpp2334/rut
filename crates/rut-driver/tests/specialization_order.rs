@@ -1,8 +1,7 @@
-//! The instantiation pins: an instantiation is emitted where it is met,
-//! compiled once in its OWNER's name world over the ONE table. A
-//! consumer that meets a foreign generic asks the graph's emitter and
-//! is answered the owner's row id and the one body's fid — consumer and
-//! owner name the one row.
+//! The instantiation pins: a generic body is lowered where it is asked
+//! into the asking package's local tables; the Linker keeps one body per
+//! key (the earliest copy) and renumbers every consumer's reference to
+//! it — consumer and owner name the one row.
 
 use rut_ir::program::Program;
 use rut_ir::types::{TyKind, TypeId};
@@ -145,31 +144,11 @@ offer function main() -> i64 {
         warm.funcs.len(),
         "the owner's funcs plus the one emitted body"
     );
-    // the owner's row, through the behavior: ONE row named `Pair` in
-    // each program, shape-identical between the cold and warm compiles
-    // (field NAME ids ride each compile's own intern order; the
-    // structure — names' text, field types, visibility — is the record)
-    // — the owner's row is the record, the consumer's ask names it
-    let cold_pair = one_row(&cold, "Pair");
-    let warm_pair = one_row(&warm, "Pair");
-    let shape = |p: &Program, id: TypeId| {
-        let row = p.types.type_at(id);
-        let TyKind::Struct { fields } = &row.kind else {
-            panic!("Pair is a struct row: {:?}", row.kind);
-        };
-        (
-            row.name.text.to_string(),
-            row.inst.clone(),
-            fields
-                .iter()
-                .map(|f| (f.name.text.to_string(), f.ty, f.vis, f.is_const))
-                .collect::<Vec<_>>(),
-        )
-    };
-    assert_eq!(
-        shape(&cold, cold_pair),
-        shape(&warm, warm_pair),
-        "the owner's Pair row is unchanged"
+    // the generic template row is not laid in the linked program:
+    // the instantiated row is concrete and the only `Pair` row.
+    assert!(
+        row_hits(&cold, "Pair").is_empty(),
+        "no template row survives"
     );
     assert_eq!(fn_index(&warm, "marker"), fn_index(&cold, "marker"));
     assert_eq!(
@@ -187,19 +166,17 @@ fn an_instantiated_body_is_emitted_beside_its_owner() {
     // packages' own compiles laid (the owner's template `Pair`, the
     // consumer's `AppMark`)
     let app_mark = one_row(&p, "AppMark");
-    let pair = one_row(&p, "Pair");
     let inst = one_row(&p, "Pair<i64, str>");
     assert!(
-        inst.as_bits() > pair.as_bits() && inst.as_bits() > app_mark.as_bits(),
-        "the instantiated row mints at the ask, past the packages' own rows: {} (pair {}, app {})",
+        inst.as_bits() > app_mark.as_bits(),
+        "the instantiated row mints at the ask, past the packages' own rows: {} (app {})",
         inst.as_bits(),
-        pair.as_bits(),
         app_mark.as_bits()
     );
     // function order is compile order: the owner's marker first, the
     // consumer's main (whose body met the ask), then the emitted body
     let marker = fn_index(&p, "marker");
-    let body = fn_index(&p, "first");
+    let body = fn_index(&p, "first<i64, str>");
     let main = fn_index(&p, "main");
     assert!(
         marker < main && main < body,
@@ -248,8 +225,8 @@ offer function main() -> i64 {
     // ask (`unwrapped`) reserves before its own nested ask (`echo`)
     let em = fn_index(&p, "echo_marker");
     let wm = fn_index(&p, "wrap_marker");
-    let wb = fn_index(&p, "unwrapped");
-    let eb = fn_index(&p, "echo");
+    let wb = fn_index(&p, "unwrapped<i64>");
+    let eb = fn_index(&p, "echo<i64>");
     let main = fn_index(&p, "main");
     assert!(
         em < wm && wm < main && main < wb && wb < eb,
@@ -301,8 +278,8 @@ offer function main() -> i64 {
     // compile order: the consumer's main (which met both asks), then
     // the two emitted bodies in the order the body asks fired
     let main = fn_index(&p, "main");
-    let left_fn = fn_index(&p, "left");
-    let right_fn = fn_index(&p, "right");
+    let left_fn = fn_index(&p, "left<i64>");
+    let right_fn = fn_index(&p, "right<i64>");
     assert!(
         main < left_fn && left_fn < right_fn,
         "both bodies emit after the consumer's own, in ask order: main {main}, left {left_fn}, right {right_fn}"

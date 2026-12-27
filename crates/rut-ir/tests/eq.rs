@@ -5,7 +5,6 @@ use rut_ir::Name;
 fn row(names: &mut Interner, text: &str, kind: TyKind) -> RutType {
     RutType {
         name: Name::new(names.intern(text), text),
-        inst: None,
         kind,
     }
 }

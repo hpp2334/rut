@@ -8,7 +8,11 @@ use rut_ir::types::{FieldVis, TyKind, TypeId};
 use rut_ir::{sym, IdentId};
 
 use super::PkgScope;
+use crate::graph::CompileInputs;
+use crate::keyed::DeclSpec;
 use crate::module_tree::ModuleId;
+use crate::pkg::build::Build;
+use crate::pkg::label::ty_name_of;
 use crate::pkg::state::Types;
 use crate::session::files::ModuleFileSpan;
 
@@ -69,13 +73,13 @@ impl<'a> PkgScope<'a> {
             return None;
         }
         let n = self.spelling(in_, name);
-        let spec = match self.modules().key(home).is_empty() {
+        let spec = match self.modules().name(home).is_empty() {
             true => "@".to_string(),
-            false => format!("@/{}", self.modules().key(home)),
+            false => format!("@/{}", self.modules().name(home)),
         };
         Some(format!(
             "`{n}` is declared in `{}` — import it: `import {{ {n} }} from \"{spec}\"`",
-            self.modules().record(home),
+            self.modules().module_path(home),
         ))
     }
 
@@ -88,7 +92,7 @@ impl<'a> PkgScope<'a> {
         let where_ = if other == ModuleId::ROOT {
             "the root file".to_string()
         } else {
-            format!("`{}`", self.modules().record(other))
+            format!("`{}`", self.modules().module_path(other))
         };
         let note = self
             .import_index()
@@ -117,8 +121,13 @@ impl<'a> PkgScope<'a> {
     /// but no `import` of this compilation names it — the exact fix is
     /// writing one. `None` when the name is nobody's export (the
     /// caller keeps its plain unknown-name diagnostic).
-    pub(crate) fn unbound_hint(&self, in_: ModuleId, name: rut_ast::Name) -> Option<String> {
-        self.dep_exports().any(|k| k == name.ident).then(|| {
+    pub(crate) fn unbound_hint(
+        &self,
+        in_: ModuleId,
+        name: rut_ast::Name,
+        inputs: &crate::graph::CompileInputs<'_>,
+    ) -> Option<String> {
+        (!inputs.dep_exports_named(name.ident).is_empty()).then(|| {
             format!(
                 "`{}` is not bound — no `import` names it",
                 self.spelling(in_, name)
@@ -131,44 +140,31 @@ impl<'a> PkgScope<'a> {
     /// when the name is genuinely unknown (the caller keeps its plain
     /// unknown-name diagnostic).
     pub(crate) fn decl_home(&self, name: IdentId) -> Option<ModuleId> {
-        if let Some((_, d)) = self.datas.iter().find(|(n, _)| *n == name) {
-            return Some(self.mod_of(d.node.span(self.files())));
-        }
-        if let Some((_, d)) = self.enums.iter().find(|(n, _)| *n == name) {
-            return Some(self.mod_of(d.node.span(self.files())));
-        }
-        if let Some((_, d)) = self.iface_decls.iter().find(|(n, _)| *n == name) {
-            return Some(self.mod_of(d.node.span(self.files())));
-        }
-        if let Some(a) = self.aliases.iter().find(|a| a.name.id == name) {
-            return Some(self.mod_of(a.node.span(self.files())));
-        }
-        if let Some((_, node)) = self.fn_nodes.iter().find(|(n, _)| n.id == name) {
-            return Some(self.mod_of(node.span(self.files())));
-        }
-        if let Some((_, _, init, _)) = self.module_consts.iter().find(|(n, ..)| n.id == name) {
-            return Some(self.mod_of(init.span(self.files())));
-        }
-        None
+        self.bindings
+            .iter()
+            .filter(|((_, n), _)| *n == name)
+            .map(|((m, _), _)| *m)
+            .min_by_key(|m| (m.0,))
     }
 
     /// The type-table home (enum/data/iface/alias only) — the
     /// conservative cross-module duplicate message's lookup, and the
     /// qualified-leaf miss hint's "it lives in module X" clause.
     pub(crate) fn type_home(&self, name: IdentId) -> Option<ModuleId> {
-        if let Some((_, d)) = self.datas.iter().find(|(n, _)| *n == name) {
-            return Some(self.mod_of(d.node.span(self.files())));
-        }
-        if let Some((_, d)) = self.enums.iter().find(|(n, _)| *n == name) {
-            return Some(self.mod_of(d.node.span(self.files())));
-        }
-        if let Some((_, d)) = self.iface_decls.iter().find(|(n, _)| *n == name) {
-            return Some(self.mod_of(d.node.span(self.files())));
-        }
-        if let Some(a) = self.aliases.iter().find(|a| a.name.id == name) {
-            return Some(self.mod_of(a.node.span(self.files())));
-        }
-        None
+        self.bindings
+            .iter()
+            .filter(|((_, n), b)| {
+                *n == name
+                    && matches!(
+                        b.kind,
+                        crate::pkg::scope::DeclKind::Struct
+                            | crate::pkg::scope::DeclKind::Enum
+                            | crate::pkg::scope::DeclKind::Interface
+                            | crate::pkg::scope::DeclKind::Alias
+                    )
+            })
+            .map(|((m, _), _)| *m)
+            .min_by_key(|m| (m.0,))
     }
 
     /// Is `name` declared as a TYPE (enum/data/iface/alias) in a module
@@ -182,21 +178,17 @@ impl<'a> PkgScope<'a> {
     /// module.
     pub(crate) fn type_declared_elsewhere(&self, in_: ModuleId, name: IdentId) -> bool {
         let here = in_;
-        self.enums
-            .iter()
-            .any(|(n, d)| *n == name && self.mod_of(d.node.span(self.files())) != here)
-            || self
-                .datas
-                .iter()
-                .any(|(n, d)| *n == name && self.mod_of(d.node.span(self.files())) != here)
-            || self
-                .iface_decls
-                .iter()
-                .any(|(n, d)| *n == name && self.mod_of(d.node.span(self.files())) != here)
-            || self
-                .aliases
-                .iter()
-                .any(|a| a.name.id == name && self.mod_of(a.node.span(self.files())) != here)
+        self.bindings.iter().any(|((m, n), b)| {
+            *n == name
+                && *m != here
+                && matches!(
+                    b.kind,
+                    crate::pkg::scope::DeclKind::Struct
+                        | crate::pkg::scope::DeclKind::Enum
+                        | crate::pkg::scope::DeclKind::Interface
+                        | crate::pkg::scope::DeclKind::Alias
+                )
+        })
     }
 
     /// The conservative cross-module type-duplicate message (the
@@ -205,37 +197,21 @@ impl<'a> PkgScope<'a> {
     /// a decl in another module, so the home is always present.
     pub(crate) fn dup_type_msg(&self, name: IdentId) -> String {
         let label = self
-            .datas
+            .bindings
             .iter()
-            .find(|(n, _)| *n == name)
-            .map(|(_, d)| d.name.text.clone())
-            .or_else(|| {
-                self.enums
-                    .iter()
-                    .find(|(n, _)| *n == name)
-                    .map(|(_, d)| d.name.text.clone())
+            .find(|((_, n), b)| {
+                *n == name
+                    && matches!(
+                        b.kind,
+                        crate::pkg::scope::DeclKind::Struct
+                            | crate::pkg::scope::DeclKind::Enum
+                            | crate::pkg::scope::DeclKind::Interface
+                            | crate::pkg::scope::DeclKind::Alias
+                    )
             })
-            .or_else(|| {
-                self.iface_decls
-                    .iter()
-                    .find(|(n, _)| *n == name)
-                    .map(|(_, d)| d.name.text.clone())
-            })
-            .or_else(|| {
-                self.aliases
-                    .iter()
-                    .find(|a| a.name.id == name)
-                    .map(|a| a.name.text.clone())
-            })
+            .map(|(_, b)| b.name.text.clone())
             .unwrap_or_default();
-        match self.type_home(name) {
-            Some(home) => format!(
-                "duplicate type name `{label}` — already declared in `{}` ({})",
-                self.modules().key(home),
-                self.modules().record(home)
-            ),
-            None => format!("duplicate type name `{label}`"),
-        }
+        format!("duplicate type `{label}` — a type name is unit-wide in this build")
     }
 
     /// The visibility-fix hint (S6) for a decl in `def_mod` with
@@ -251,7 +227,7 @@ impl<'a> PkgScope<'a> {
             ),
             Vis::Self_ => format!(
                 "`{n}` is private to `{}` — visible only inside it; declare it `public` (or `public(pkg)`) to widen",
-                self.modules().record(def_mod)
+                self.modules().module_path(def_mod)
             ),
         }
     }
@@ -305,27 +281,35 @@ impl<'a> PkgScope<'a> {
     ///
     /// `None` = visible; `Some` spells the crossing fix — the phase-1
     /// wording family, the owner (the struct) prefixed.
+    #[allow(clippy::too_many_arguments)] // the field-visibility door's whole context
     pub(crate) fn field_vis_err(
         &self,
+        inputs: &CompileInputs<'_>,
+        build: &Build<'_>,
         in_: ModuleId,
         types: &Types,
         ty: TypeId,
         name: IdentId,
         label: &str,
     ) -> Option<String> {
-        let dname = types
-            .inst_data()
-            .get(&ty)
-            .map(|(d, _)| *d)
-            .or_else(|| self.datas.iter().find(|(_, d)| d.ty == ty).map(|(n, _)| *n));
+        let dname = types.inst_data().get(&ty).map(|(d, _)| *d).or_else(|| {
+            build
+                .decls()
+                .iter()
+                .find(|d| matches!(&d.kind, DeclSpec::Struct { .. }) && types.decl_ty(d) == ty)
+                .map(|d| d.name.id)
+        });
         if let Some(dname) = dname {
-            if let Some(d) = self.find_data(dname).cloned() {
-                // the field decls are the TYPE's file's nodes — read
-                // through that file's tree, wherever this walk points
-                let decl_ast = self.files().ast(d.node.file);
-                let members: Vec<FieldRef> = match d.node.value {
-                    ItemRef::Struct(h) => h.get(decl_ast).fields.clone(),
-                    _ => Vec::new(),
+            if let Some(d) = build.find_data(self, dname) {
+                let decl_ast = self.files().ast(d.key.module);
+                let members: Vec<FieldRef> = {
+                    let any = rut_ast::AnyHandle {
+                        kind: d.key.node.kind,
+                        idx: d.key.node.idx,
+                    };
+                    any.downcast::<rut_ast::StructNode>()
+                        .map(|h| h.get(decl_ast).fields.clone())
+                        .unwrap_or_default()
                 };
                 let fvis = members
                     .iter()
@@ -338,12 +322,17 @@ impl<'a> PkgScope<'a> {
                     })
                     .flatten();
                 let owner = d.name.text.as_ref();
-                return self.member_vis_err(in_, owner, d.node.span(self.files()), label, fvis);
+                let sp = {
+                    let any = rut_ast::AnyHandle {
+                        kind: d.key.node.kind,
+                        idx: d.key.node.idx,
+                    };
+                    self.at_any(d.key.module, any)
+                };
+                return self.member_vis_err(in_, owner, sp, label, fvis);
             }
-            // `inst_data` names a FOREIGN decl (a mirror instantiation):
-            // no body in this unit — the carried dial answers below
         }
-        self.carried_field_vis_err(types, ty, name, label)
+        self.carried_field_vis_err(inputs, build, types, ty, name, label)
     }
 
     /// THE CONST FIELD LAW's write gate — `None` = writable. One source:
@@ -352,6 +341,7 @@ impl<'a> PkgScope<'a> {
     /// never module-relative: no AST half, no origin ledger.
     pub(crate) fn field_write_err(
         &self,
+        inputs: &CompileInputs<'_>,
         types: &Types,
         ty: TypeId,
         name: IdentId,
@@ -363,7 +353,7 @@ impl<'a> PkgScope<'a> {
         f.is_const.then(|| {
             format!(
                 "cannot reassign `{}.{}` — a `const` field is not reassignable",
-                types.name(ty),
+                crate::pkg::label::ty_name_of(self, inputs, types, ty),
                 f.name.text
             )
         })
@@ -376,6 +366,8 @@ impl<'a> PkgScope<'a> {
     /// fallback). `None` = visible.
     pub(crate) fn carried_field_vis_err(
         &self,
+        inputs: &CompileInputs<'_>,
+        build: &Build<'_>,
         types: &Types,
         ty: TypeId,
         name: IdentId,
@@ -400,14 +392,14 @@ impl<'a> PkgScope<'a> {
             .get(&dname)
             .cloned()
             .unwrap_or_else(|| self.owner_of_data(dname));
-        let owner = self
-            .find_data(dname)
+        let owner = build
+            .find_data(self, dname)
             .map(|d| d.name.text.to_string())
             .or_else(|| {
                 types
                     .table()
                     .try_type_at(ty)
-                    .map(|r| r.name.text.to_string())
+                    .map(|_| ty_name_of(self, inputs, types, ty))
             })
             .unwrap_or_default();
         Some(format!(

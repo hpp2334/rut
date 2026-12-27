@@ -112,12 +112,10 @@ fn elem_of_is_the_array_side_twin_of_repr_of() {
     let mut types = TypeTable::boot();
     let opt_i64 = types.intern(RutType {
         name: Name::new(names.intern("?i64"), "?i64"),
-        inst: None,
         kind: TyKind::Opt { elem: TY_I64 },
     });
     let opt_opt_i64 = types.intern(RutType {
         name: Name::new(names.intern("??i64"), "??i64"),
-        inst: None,
         kind: TyKind::Opt { elem: opt_i64 },
     });
     assert_eq!(types.elem_of(opt_i64), ElemRepr::OptValue(PrimTy::I64));
@@ -146,7 +144,6 @@ fn intern_dedups_over_the_one_table() {
     fn row(name: Name) -> RutType {
         RutType {
             name,
-            inst: None,
             kind: TyKind::Struct {
                 fields: vec![FieldInfo {
                     name: Name::new(sym::TUPLE, "0"),

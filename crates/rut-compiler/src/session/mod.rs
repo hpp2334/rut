@@ -208,6 +208,11 @@ impl PackageTable {
 
     /// THE LABEL: the package's name while only one loaded package
     /// has it; its package key otherwise.
+    /// Every loaded package key, in key order.
+    pub(crate) fn specs(&self) -> Vec<Spec> {
+        self.rows.keys().cloned().collect()
+    }
+
     pub(crate) fn label<'a>(&'a self, spec: &'a Spec) -> Cow<'a, str> {
         match self.by_name.get(spec.pkg()).map(Vec::as_slice) {
             Some([only]) if only == spec && self.rows.contains_key(spec) => {
@@ -342,7 +347,7 @@ impl Compiler {
     /// Render diagnostics against the SESSION's own files: every
     /// loaded file's text is its module file's own `Source` (borrowed
     /// here, never copied), keyed by the diag's file string — the one
-    /// spelling `diag_file` lays (`label` for a root, `label/<mod path>`
+    /// spelling `diag_file` lays (`label` for a root, `label/<module name>`
     /// for a child). A diag whose file nothing loaded here renders
     /// position-only (the renderer's own rule).
     pub fn render_diags(&self, diags: &[Diag]) -> String {
@@ -353,7 +358,7 @@ impl Compiler {
             for m in pkg.files.modules() {
                 let whole = pkg.files.module_file_span(m);
                 sources.insert(
-                    crate::graph::diag_file(&label, pkg.files.key(m)),
+                    crate::graph::diag_file(&label, pkg.files.name(m)),
                     pkg.files.text(whole),
                 );
             }
@@ -373,42 +378,30 @@ impl Compiler {
             )));
         }
         // every loaded pkg's import specifiers, read off the collected
-        // graph — the program root first so its `dev-deps` stay
-        // nameable; a file that did not parse contributes no sites (the
-        // compile reports the syntax), and a miss names the file it was
-        // written in
+        // manifest graph — the program root first so its `dev-deps`
+        // stay nameable; every loaded package is a root so every
+        // loaded source's heads are checked. A file that did not parse
+        // contributes no sites (the compile reports the syntax), and a
+        // miss names the file it was written in
         let mut specs = vec![root.clone()];
         for (spec, _) in self.table.packages() {
             if spec != root {
                 specs.push(spec.clone());
             }
         }
-        let graph = match crate::graph::ProgramGraph::collect(&self.table, &specs) {
-            Ok(graph) => graph,
-            Err(diags) => {
-                let msg = diags
-                    .into_iter()
-                    .next()
-                    .map(|d| d.msg)
-                    .unwrap_or_else(|| "the program graph did not collect".to_string());
-                return Err(ProgramError::new(msg));
-            }
-        };
-        for node in graph.nodes() {
-            let label = self.table.label(&node.pkg.spec);
-            let files = &node.pkg.files;
-            for site in &node.imports {
-                let diag = match &site.head {
-                    crate::graph::Head::Unresolved(d) => d,
-                    crate::graph::Head::Dep(_) | crate::graph::Head::Own(_) => continue,
-                };
-                let key = files.key(site.node.file);
-                return Err(ProgramError::new(if key.is_empty() {
-                    diag.msg.clone()
-                } else {
-                    format!("`{label}` ({key}): {}", diag.msg)
-                }));
-            }
+        let (graph, _manifest_diags) =
+            crate::graph::ProgramGraph::of_manifests(&self.table, root, &specs);
+        if let Some((spec, diag)) = crate::graph::import_head_diags(&self.table, &graph)
+            .into_iter()
+            .next()
+        {
+            let label = self.table.label(&spec);
+            let key = diag.file.as_deref().unwrap_or("");
+            return Err(ProgramError::new(if key.is_empty() {
+                diag.msg
+            } else {
+                format!("`{label}` ({key}): {}", diag.msg)
+            }));
         }
         Ok(())
     }

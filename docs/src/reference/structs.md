@@ -147,9 +147,11 @@ offer function main() {
 7 Eat an apple false
 ```
 
-The exports carry field visibility, never a default: a cross-package
-literal names every field, because a carried row has no initializer to
-fall back on.
+Field initializers cross with the struct: a literal in another package
+that omits an initialized field runs that field's initializer body,
+specialized for the struct's type arguments. The initializer is part of
+the struct's declaration, not the caller's code, and every field still
+has to be visible for the literal itself to be legal.
 
 ## Const fields — the write gate
 

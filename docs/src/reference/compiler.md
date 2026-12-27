@@ -3,57 +3,99 @@
 Compilation is AOT, in-process, and deterministic. There is no JIT and no
 deoptimization: whatever the checker proves is final, and the emitted
 bytecode is the whole story. The model around this stage — the
-deterministic reference, instantiation, and the one program — is
+deterministic reference, templates, and the one program — is
 [The compilation model](compilation-model.md).
 
 ```
 source ─► lex/parse (rut-ast)                            [The frontend](frontend.md)
       ─► collect + gate the program graph (rut-compiler/graph)
-      ─► resolve + typecheck + compile bodies (rut-compiler/pkg/{declare,resolve,state,body})
-      ─► optimize (fold, inline, CSE/LICM, peephole, SROA)
-      ─► FuncCode — typed register bytecode       [Typed bytecode](typed-bytecode.md)
-      ─► the walk's finish — one finished Program [Loading](loading.md)
+      ─► one package compile: declare + typecheck + lower  (rut-compiler/pkg)
+         ─► PkgCompiledData (keyed declarations, types, bodies, dispatch)
+      ─► the Linker: assemble the one Program (rut-compiler/link)
+      ─► Program::finish — one finished Program      [Typed bytecode](typed-bytecode.md)
 ```
 
-The unit of compilation is the package: every package compiles once, as
-one ordered schedule over its name world (`PkgScope`) and its emit
-handle (`Build`), borrowing the program's one type table (`Types`) and
-one code sink (`ProgramBuild`) — the walk owns the table and the sink
-and lends them to every compile. A package's module files share
-that compile. The graph collects the program once from its `use` heads
-(`ProgramGraph::collect`), gates every package's parse panel and use
-heads together, then compiles the packages in topological order; the
-walk's answer is the `Program`. A dependency's exports bind into each
-using package; the program is finished when the walk's `finish` runs.
+A package is the unit of compilation, and **a package compiles alone**
+(K1): its compile reads only its own loaded files and the compiled data of
+the packages it reaches (`CompileInputs` — its declared `deps` plus the
+`closure` of transitively referenced owners, and its resolved import
+index). It answers one `PkgCompiledData`; no package compile mints a
+program id or touches another package's tables. The graph collects the
+program once, gates every package's parse panel and use heads together,
+compiles the nodes in topological order, and hands the compiled data to
+the **Linker** — the only place a program id is minted (`link::Linker`).
+The Linker lays the one `Program` and calls `Program::finish`.
 
-Every module's ordinary bodies and host rows compile in its package:
-a `host function` row lays a bodyless thunk (its signature the boundary
-contract, its `host` the path-qualified registration key) whose body
-the embedding Rust binds at boot, and an `export` row joins the package's
-exports like any other decl.
+A package's module files share that compile. Every module's ordinary
+bodies and host rows compile in its package: a `host function` row is a
+declared free row whose body is a host-bound thunk (its `funcs` entry
+carries the callback registration string), and an `export` row joins the
+package's surfaces like any other decl. The embedder binds the host rows
+at boot.
+
+## Keys, local ids, and compiled data
+
+The intermediate between a package compile and the Linker is spelled in
+two vocabularies:
+
+- **Keys** name things program-wide. `NodeKey { pkg, module, node }` names
+  a declaration; `TypeKey` names a type (`Fixed`, `Decl { decl, type_args }`,
+  `GenericParam`, `Array`, `Opt`, `Map`, `Tuple`, `Fn`, `Future`,
+  `IfaceObj`, `CaptureCell`, `Derived`, `Member`); `IfaceKey` names an
+  interface descriptor; `BodyKey` names a body (`Node { node, type_args }`,
+  `HostFamily`, `EngineNative`); `ConstValue` carries a constant. A key
+  is canonical by construction — there is no canonicalizer, and there is
+  no `TypeId` inside a package's own tables.
+- **Local ids** reference a package's own tables: `LocalTy`,
+  `LocalIface`, `LocalBody`, `LocalConst`, `LocalSlot`. A key appears
+  once per table, so two import paths to one declaration share its local
+  id and one `LocalBody`.
+
+`PkgCompiledData` carries a package's `modules`, `surfaces` (export rows,
+re-export edges, namespaces, visibility and capability gates), `decls`
+(all `DeclSpec`s: structs with methods/fields/impls, enums, interfaces,
+methods, functions, constants, aliases), `types` (each row is its key, its
+`TyKind`, and a stored label only for `CaptureCell`/`Derived`), `ifaces`
+(keyed descriptors), `bodies` (`BodyKey` plus optional code), `consts`,
+`templates`, `specializations`, `offers`, `dispatch` (vtables,
+disposals, type-impl pairs), and `host_rows`. A body entry with no code
+references a body another package compiled; one key has one body
+program-wide (K5).
 
 ## Stages
+
+The order below is the whole schedule (`pkg::pipeline`); no stage calls
+another, and the package's diagnostics are one list that stops the
+schedule.
 
 | stage | crate | in → out | notes |
 |---|---|---|---|
 | lex + parse | `rut-ast` | source → `Doc` per module file + diags | one flat arena per file, no recursion |
-| collect the graph | `rut-compiler/graph` | `use` heads → `ProgramGraph` | collect once, gate every package, then compile in topological order |
-| declare | `rut-compiler/pkg/declare` | AST items → names, types, interfaces | fills the package's `PkgScope` and `Types` |
-| resolve | `rut-compiler/pkg/resolve` | paths → symbols | imports, `Self`, visibility, use-path routing |
-| typecheck + compile bodies | `rut-compiler/pkg/state` (`Types`), `pkg/body` (`FnCompiler`) | declarations → `FuncCode` | bidirectional inference fused with body compilation; one function at a time |
-| generic check | `rut-compiler/pkg/generic_check` | exported generic decls → diagnostics | each body checked once against `#<param>` placeholder rows; emits nothing |
-| instantiate | `rut-compiler/graph` (`Emitter`) | a consumer meeting a generic → body beside its owner | emitted once in the owner's name world, over the program's one table |
-| optimize | `rut-compiler/pkg/body/opt` (`peephole`, `sroa`, …) | `FuncCode` → `FuncCode` | fixed pipeline, no flags |
+| collect the graph | `rut-compiler/graph` | `use` heads → `ProgramGraph` | collect once, gate every package, compile in topological order |
+| `host::lay` | `rut-compiler/host` | host/intrinsic declarations → `HostRows` | declared free rows + synthesized host-family records |
+| `bind::deps` / `bind::must_bind` | `pkg/bind.rs` | compiled-data surfaces → `Bound` | binds imported declarations by key; checks every import leaf |
+| `declare::all` | `pkg/declare` | package files → `DeclEntry` rows in `Build` | names bind in `PkgScope`; declared types, fields, interfaces, const rows |
+| `typecheck::own` | `pkg/typecheck.rs` | every own body root → typed IR in `Build` | walks every root in order with continue-on-failure |
+| `templates::typecheck` | `pkg/templates.rs` | exported generics, public generic methods, initializers, reachable generics | records the template closure; emits nothing |
+| `bodies::run` (published) | `pkg/bodies.rs` | published bodies → `Build` body entries | specializations are lowered where they are asked |
+| `mono::build_vtables` | `pkg/mono.rs` | dispatch pairs → vtable fills | idempotent by key |
+| `mono::disposal_impls` | `pkg/mono.rs` | disposal bodies | fills disposal rows |
+| `build.record_offers` | `pkg/build.rs` | `offer function` rows → offer table | |
+| `exports::mint_rows` | `pkg/exports.rs` | surfaces → `MintRows` | the snapshot seam |
+| `bodies::run` (private) | `pkg/bodies.rs` | private bodies → `Build` body entries | |
+| `closed_unions` | `pkg/templates.rs` | closed-union instantiations → specializations | runs before the last fill pass |
+| `mono::build_vtables` | `pkg/mono.rs` | settled dispatch tables | fills pairs added by private bodies and closed unions |
+| `templates::specialize` | `pkg/templates.rs` | `(Template, type_args)` → `LocalBody` | asked at the call/member sites |
+| `data::snapshot` | `pkg/data.rs` | package state → `PkgCompiledData` | the compile's one read-half door |
+| `Linker::link` | `rut-compiler/link` | compiled data graph → `Program` | assigns final ids, lays rows, checks L1–L4, finishes |
 
 The middle stages are deliberately **one crate**: the package compile
-owns the name world and its emit handle, and the graph
-hands it the graph capability (`Emitter`) for instantiations over the
-program's one table and sink. Bodies
-compile in two bands — published before the exports snapshot, private
-after it — and the exported generic bodies are checked once beside
-them. The fusion keeps instantiation admission exact — every
-substitution-completing call site is checked against its inline
-`requires` bounds as it is compiled.
+owns its name world (`PkgScope`), its type table (`Types`), its typed IR
+and its emit handle (`Build`); `PlaceCtx` is the crossing handle every
+stage reads through. A stage is a free function taking the borrows it
+needs, and its working state dies with it. Bodies compile in two bands —
+published before the exports seam, private after it — and the exported
+generic bodies are checked once as templates with them.
 
 ## Resolve
 
@@ -81,9 +123,10 @@ Name resolution walks the AST and binds every path to a symbol:
 ## Typecheck
 
 Bidirectional inference: expected types flow down, literal types flow up.
-Every expression node is decorated with a type id (an index into the
-program's type table). Generic calls get their instantiation inferred or
-take it explicitly (`downcast<Point>(o)`).
+Every expression node is decorated with a type key (an index into the
+compile's local table during compilation; the Linker renumbers it).
+Generic calls get their instantiation inferred or take it explicitly
+(`downcast<Point>(o)`).
 
 Laws enforced here:
 
@@ -111,6 +154,14 @@ Laws enforced here:
   value's crossing). A type without the clause is refused there —
   "`X` does not implement `I`"
   ([Interfaces and dispatch](interfaces.md)).
+- **The const law** — a module constant has one type and one value,
+  fixed when declarations are laid: the annotation when present, else
+  the literal decides (integer literals default to `i32`, floats to
+  `f64`; a suffix keeps its type; a negated float flips the sign and an
+  `f32`-typed value narrows once). Every own and foreign use reads that
+  one row. A constant crosses packages iff its type is `f64` and its
+  value is a float; every other kind is refused at the import leaf or
+  the namespace walk.
 - **The crossing rule** — an `offer function`'s published signature may only use
   types that cross the host boundary: primitives, `str`, `bytes`,
   `opaque`, `?T` over a crossing type (nil-flattened), and tuples of
@@ -121,74 +172,67 @@ There is no orphan rule to enforce — nothing registers. Conformance is
 proved once at the type's `implement` clause; every boundary and generic
 bound reads that declaration, never a program-wide search.
 
-## Monomorphization
+## Templates and specialization
 
-Generic functions never reach the `Program` as generic code. The
-checker compiles one concrete copy per substitution; instantiating a
-body can ask for more, closing the queue. Instantiation labels (`[i32]`,
-`JsonArr<f32>`) are rendered once at mint from the type table and ride
-their rows; the id compares, the label speaks. `is_same_type<T, U>()`
-folds to a constant from the type table at this point — it never
-executes at runtime.
+Generic functions and methods never reach the `Program` as generic code.
+A generic body is checked once, in its owner, when the package's
+`templates::typecheck` stage builds the **template closure**: every
+exported generic function, every public bodied method of a generic struct
+(or generic method), every struct field initializer (a body of its
+struct), and every generic declaration reachable from an own body's
+typed IR or from a declared fill, transitively. Each template records its
+resolved `decl`, `name`, `params: Vec<GenericParamKey>`, and `TypedIr`.
+The check binds parameters to their placeholder rows and emits nothing —
+no rows, no stubs.
 
-A generic body is checked once, in its owner: every exported generic
-body is compiled against its `#<param>` placeholder rows in the owner's
-cold compile, and that check records the package's diagnostics and
-emits nothing — no window, no rows, no stubs (so a body is never
-refused for an emission limit; nothing is emitted from the
-check). An instantiation is emitted beside its owner, where it is met:
-the moment a consumer's body meets `Pair<i64, str>::first`, the graph
-emits the body once, in the owner's name world, over the program's one
-table — one body per `(declaration, arguments)` program-wide. The
-first asker mints the row; a later asker is answered the first's. A
-dependency's
-`make() -> [i64]` and the consumer's own `[i64]` are one row, and the
-`Program` carries one copy of each instantiation's code. A type's
-identity is its id: an id is the row's index in the program's one
-table, and an anonymous structural type is one row wherever it is
-spelled.
+A **specialization** is lowered where it is asked
+(`templates::specialize`): substitute `params` with the concrete
+`type_args`, place every key in the owner's compile tables, lower the
+typed IR, and answer a `LocalBody`. Its name is `<decl><args>` (for
+example `first<i64, str>`); a nested lambda or async block keeps its own
+node's `lambda@{idx}` / `async@{idx}` spelling. The `specializations`
+list memoizes `(decl, type_args)`; a same-key recursive call returns the
+reserved `LocalBody` while it is in progress, and a different-args
+recursion on the active declaration is refused by name as an
+instantiation cycle. One body ships per `BodyKey` program-wide: the
+Linker keeps the earliest owner's copy and every consumer's call
+renumbers to it.
 
-There is no splice lane and no `inline` flag left: **every module
-compiles into the one program**. A struct's methods cross on the
-exports' inherent rows (the
-ordinary call boundary — the `ink`-pattern packages over host rows
-compile like any other), and a generic export instantiates
-owner-anchored, the way the section above describes. The repo's
-packages (`ink`, `flow`, `json`, `http`, `sse`) are ordinary
-packages. See
-[Project structure and rut.jsonc](project-structure.md).
+Field initializers follow the same law: a literal that omits a field with
+a declared initializer calls the initializer body specialized for the
+struct's `type_args`; a lambda inside that initializer keys its own node
+(with the same `type_args`), so the initializer body and its lambda are
+two bodies.
 
-## The type lattice
+`is_same_type<T, U>()` folds to a constant from the type table at this
+point — it never executes at runtime. Closed-union exported generics
+enumerate their parameter-closed instantiations in the `closed_unions`
+stage before the final vtable fill, so an implementor specialization
+receives its vtable fill from the last `mono::build_vtables` pass.
 
-In a no-JIT VM, compile-time type knowledge is the only knowledge. The IR
-tracks a per-value lattice:
+Labels are derived, not stored: the one label law
+(`keyed/label.rs::label`) renders a `TypeKey` from its declaration names,
+generic parameter names, boot labels and the stored labels of
+`CaptureCell`/`Derived` rows. `Types::name` does not exist; the
+compile-side context (`CompileLabels`) and the Linker-side context
+(`GraphLabels`) are the only providers.
 
-```
-exact concrete  >  I (interface-typed, declared I)
-```
+## Host rows and intrinsics
 
-- **Exact types** compile to direct calls and known layouts.
-- **Interface-typed values** (`s: Drawable`) are unsized: the payload
-  lives in
-  a heap cell and the slot stores the cell handle. One indirect
-  itable call per multi-origin use; fields are inaccessible; no inlining
-  without evidence. The cost is per-call, never per-field — and when a
-  call's receiver is statically concrete (a single tracked origin, a
-  monomorphic body), the call devirtualizes at body-compile time and
-  the dispatch overhead is zero.
-- **Erasure sits off the lattice.** The `opaque` primitive is reached only
-  through the type-call `opaque(v)`, and `opaque::downcast<T>(o)` is the
-  refinement:
-  the successful branch re-enters the *exact* lattice position, so
-  downstream code optimizes as if nothing was erased. Downcast checks are
-  pure dataflow — repeated checks CSE, invariant ones hoist, and a chain
-  over one cell folds to a type-id switch. What the compiler must **not**
-  assume is the type inside a box at a given program point; speculative
-  devirtualization through `opaque` is JIT behavior and does not exist.
-The intended program shape: exact types on the hot path, interface-typed
-values where polymorphism is real, `opaque` only inside heterogeneous
-storage. Lints flag `downcast` in loop bodies and erasure crossing
-non-storage function boundaries.
+A `host function` / `host async function` declaration is a free host row:
+`host::lay` resolves its wire signature once and records its
+`HostRowRecord`. A plain host call lowers to `Call` of the thunk; a host
+async call synthesizes four family records keyed
+`HostFamily { of, family }` (`__start`, `__yield`, `__take`, `__cancel`)
+and lowers to `Call __start` plus `HostFuture`. A generic plain host row
+prepends one `Op::Const { TypeId }` per type parameter ahead of the value
+arguments. Intrinsic members (`StackTrace`, `Weak`) are not host rows:
+their `DeclSpec::Method` carries a `native: Option<NativeId>`, and the
+first calling compile synthesizes the `EngineNative(id)` body from the
+intrinsic table's `NativeEntry` wire signature. `reflect_*` rows are
+declared free intrinsic declarations rendered as host thunks; launcher
+rows lower to `Op::CallNat`; codec and panic rows lower inline. There is
+no declaration-stub body pass.
 
 ## Optimization
 
@@ -206,13 +250,32 @@ A fixed pipeline with no flags:
    remap, so pool sharing stays consistent (see
    [Typed bytecode](typed-bytecode.md)). SROA declines a record whose
    struct carries a `[disposal]` member: the cell's death is observable (it runs
-   runs at refcount zero), so its mint is never deleted.
+   at refcount zero), so its mint is never deleted.
 5. **Pattern lowering** — downcast chains become one type-id load plus a
    jump table; `when` on enums lowers to `brtable` over the member slot.
 
 The pipeline is honest by construction: there is no tier-2 to fall back
 on, so the emitted code must be right the first time. Every gate measures
 against the example programs and the benchmark corpus.
+
+## Linker
+
+The Linker reads compiled data only and mints every program id:
+
+1. assign type, interface, const and body ids in a first pass, skipping
+   open rows (`key.mentions_generic_param()`) — boot `Fixed` rows map to
+   themselves;
+2. lay the type rows, interface descriptors, consts and bodies in a
+   second pass, mapping local ids to final ids and labels through
+   `GraphLabels`;
+3. compute the final interface slot table in topological iface order and
+   map each package's local slot offsets into it;
+4. renumber each kept body's types and `Ref::Fn`/`Ref::Slot`/`Ref::Const`
+   operands;
+5. assemble the `Program` with mapped `DispatchRows` (default `None`
+   rows for all final types), run the L1–L4 checks (missing body, missing
+   vtable fill, host constraints, duplicate registration), prove
+   `Program::unsettled_ref()` answers `None`, and call `Program::finish`.
 
 ## Async lowering
 
@@ -233,7 +296,6 @@ The full protocol lives in
 Same source + same dependency versions + same compiler version ⇒ the
 identical `Program` value, on any machine, any day. Every stage's
 ordering is fixed, and the graph compiles dependencies in a fixed
-post-order before the walk's finish lays the program. This is what
-makes packed source zips
-pin-stable and trace restoration by recompilation possible
+post-order before the Linker lays the program. This is what makes packed
+source zips pin-stable and trace restoration by recompilation possible
 ([Diagnostics, traces, and symbolication](diagnostics.md)).

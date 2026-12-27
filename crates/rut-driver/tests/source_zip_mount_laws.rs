@@ -149,8 +149,8 @@ fn retired_manifest_keys_refuse_at_the_parse() {
     // carried the retired keys is gone): `consts` and `namespace` —
     // the surface spellings replaced them — refuse LOUDLY at the
     // parse, naming the fix (old bytes carrying the keys die at the
-    // parse, never silently); the wire pair itself parses
-    // legal-optional on the ONE grammar (the pack door stamps it)
+    // parse, never silently); the manifest carries no wire-version
+    // pair — `format` and `format_version` are unknown keys too
     let err = rut_driver::bundle::parse_manifest(
         r#"{"name": "sample", "consts": {"PI": 3.141592653589793}}"#,
     )
