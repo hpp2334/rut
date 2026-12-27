@@ -10,8 +10,9 @@
 //!
 //! This module is the pure string half of that law: the identity
 //! shape and the typed package key ([`Spec`]). It lives in the compiler
-//! because the package table's resolve laws ([`crate::Compiler`]) carry
-//! it on every load. The HASHING half — `fp16_of_tree` over a tree's
+//! because the package table's resolve laws (driven by
+//! [`crate::Compiler::compile`]) carry it on every compile. The HASHING
+//! half — `fp16_of_tree` over a tree's
 //! bytes — needs sha256 and stays in rut-driver's `bundle::identity`
 //! (same law, one grammar, two crates: strings here, bytes there).
 //!

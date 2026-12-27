@@ -64,16 +64,20 @@ fn app(src: &str) -> StagedPkg {
 /// Compile the consumer over the fixture engine tree.
 fn compiled(src: &str) -> rut_compiler::GraphOutput {
     let mut compiler = Compiler::new();
-    compiler.load(engine());
-    compiler.load(app(src));
-    compiler.compile(&Spec::of("app", 7).expect("a package name"))
+    compiler.add_pkg(engine());
+    compiler.add_pkg(app(src));
+    compiler
+        .compile(&Spec::of("app", 7).expect("a package name"))
+        .graph
 }
 
 /// Compile the fixture engine tree alone — the linkage-flag source.
 fn builtin_program() -> rut_ir::program::Program {
     let mut compiler = Compiler::new();
-    compiler.load(engine());
-    let out = compiler.compile(&Spec::of("builtin", 7).expect("a package name"));
+    compiler.add_pkg(engine());
+    let out = compiler
+        .compile(&Spec::of("builtin", 7).expect("a package name"))
+        .graph;
     assert!(
         out.diags.is_empty(),
         "the fixture builtin compiles clean: {:?}",

@@ -548,8 +548,9 @@ pub(super) fn resolve_node(
 
 /// The compile's program-check half: every loaded node's import
 /// specifiers that resolve nowhere, in graph order — the head check
-/// `Compiler::compile` runs beside the graph gate. Labeled by the
-/// caller with the consumer's label and importing module name.
+/// the one-shot `Compiler::compile` runs beside the graph gate.
+/// Labeled by the caller with the consumer's label and importing
+/// module name.
 pub(crate) fn import_head_diags(
     table: &PackageTable,
     graph: &ProgramGraph<'_>,

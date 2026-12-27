@@ -33,13 +33,13 @@ const ENGINE_SCOPE_MSG: &str =
 fn an_unmarked_tree_named_builtin_may_not_spell_intrinsic() {
     let spec = spec("builtin", 7);
     let mut compiler = Compiler::new();
-    compiler.load(staged(
+    compiler.add_pkg(staged(
         "builtin",
         7,
         "export intrinsic function probe() -> i64;\n",
         false,
     ));
-    let out = compiler.compile(&spec);
+    let out = compiler.compile(&spec).graph;
     assert!(out.program.is_none(), "the unit fails");
     let diag = out
         .diags
@@ -57,13 +57,13 @@ fn an_unmarked_tree_named_builtin_may_not_spell_intrinsic() {
 fn the_marked_tree_spells_intrinsic() {
     let spec = spec("builtin", 7);
     let mut compiler = Compiler::new();
-    compiler.load(staged(
+    compiler.add_pkg(staged(
         "builtin",
         7,
         "export intrinsic function probe() -> i64;\n",
         true,
     ));
-    let out = compiler.compile(&spec);
+    let out = compiler.compile(&spec).graph;
     assert!(
         !out.diags.iter().any(|d| d.msg.contains("may spell it")),
         "the marker grants the linkage: {:?}",
@@ -75,13 +75,13 @@ fn the_marked_tree_spells_intrinsic() {
 fn an_unmarked_tree_named_builtin_registers_no_row_under_the_engine_scope() {
     let spec = spec("builtin", 7);
     let mut compiler = Compiler::new();
-    compiler.load(staged(
+    compiler.add_pkg(staged(
         "builtin",
         7,
         "export host function probe() -> i64;\n",
         false,
     ));
-    let out = compiler.compile(&spec);
+    let out = compiler.compile(&spec).graph;
     assert!(
         out.diags.iter().any(|d| d.msg == ENGINE_SCOPE_MSG),
         "the engine-scope gate fires: {:?}",
@@ -93,13 +93,13 @@ fn an_unmarked_tree_named_builtin_registers_no_row_under_the_engine_scope() {
 fn an_ordinary_package_registers_its_rows() {
     let spec = spec("pkg", 7);
     let mut compiler = Compiler::new();
-    compiler.load(staged(
+    compiler.add_pkg(staged(
         "pkg",
         7,
         "export host function probe() -> i64;\n",
         false,
     ));
-    let out = compiler.compile(&spec);
+    let out = compiler.compile(&spec).graph;
     assert!(
         out.diags.iter().all(|d| d.msg != ENGINE_SCOPE_MSG),
         "an ordinary name registers under its own: {:?}",
@@ -111,13 +111,13 @@ fn an_ordinary_package_registers_its_rows() {
 fn the_marked_tree_may_register_under_the_engine_scope() {
     let spec = spec("builtin", 7);
     let mut compiler = Compiler::new();
-    compiler.load(staged(
+    compiler.add_pkg(staged(
         "builtin",
         7,
         "export host function probe() -> i64;\n",
         true,
     ));
-    let out = compiler.compile(&spec);
+    let out = compiler.compile(&spec).graph;
     assert!(
         out.diags.iter().all(|d| d.msg != ENGINE_SCOPE_MSG),
         "the marker grants the scope: {:?}",

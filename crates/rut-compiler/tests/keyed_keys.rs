@@ -307,14 +307,14 @@ offer function main() -> i64 {
 "#;
     let spec = Spec::of("keyed", 1).expect("a package name");
     let mut compiler = Compiler::new();
-    compiler.load(StagedPkg {
+    compiler.add_pkg(StagedPkg {
         spec: spec.clone(),
         files: vec![ModuleSource::root(src.to_string())],
         manifest: Manifest::lib("keyed", &[]),
         declared_by: None,
         engine_builtin: false,
     });
-    let out = compiler.compile(&spec);
+    let out = compiler.compile(&spec).graph;
     assert!(
         out.diags.is_empty(),
         "the fixture compiles: {:?}",

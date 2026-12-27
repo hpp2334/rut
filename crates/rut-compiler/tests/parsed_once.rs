@@ -51,7 +51,7 @@ fn line_of(text: &str, lo: u32) -> usize {
 #[test]
 fn an_open_body_at_a_childs_end_does_not_swallow_the_next_file() {
     let mut compiler = Compiler::new();
-    compiler.load(pkg(
+    compiler.add_pkg(pkg(
         "app",
         ROOT,
         &[
@@ -59,7 +59,7 @@ fn an_open_body_at_a_childs_end_does_not_swallow_the_next_file() {
             ("b.rut", B),
         ],
     ));
-    let out = compiler.compile(&key("app"));
+    let out = compiler.compile(&key("app")).graph;
     assert!(
         out.diags.is_empty(),
         "no file's diagnostic lands in another: {:?}",
@@ -74,7 +74,7 @@ fn an_open_body_at_a_childs_end_does_not_swallow_the_next_file() {
 #[test]
 fn a_real_error_in_a_child_names_only_that_child() {
     let mut compiler = Compiler::new();
-    compiler.load(pkg(
+    compiler.add_pkg(pkg(
         "app",
         ROOT,
         &[
@@ -82,7 +82,7 @@ fn a_real_error_in_a_child_names_only_that_child() {
             ("b.rut", B),
         ],
     ));
-    let out = compiler.compile(&key("app"));
+    let out = compiler.compile(&key("app")).graph;
     assert!(out.program.is_none(), "the error refuses the unit");
     assert!(!out.diags.is_empty());
     for d in &out.diags {
@@ -101,12 +101,12 @@ fn a_real_error_in_a_child_names_only_that_child() {
 #[test]
 fn a_bom_child_file_compiles() {
     let mut compiler = Compiler::new();
-    compiler.load(pkg(
+    compiler.add_pkg(pkg(
         "app",
         "\n\nimport * as a from \"@/a\";\nexport function root_fn() {\n    a::ok();\n}\n",
         &[("a.rut", "\u{FEFF}export function ok() {}\n")],
     ));
-    let out = compiler.compile(&key("app"));
+    let out = compiler.compile(&key("app")).graph;
     assert!(out.diags.is_empty(), "{:?}", out.diags);
     assert!(out.program.is_some());
 }
@@ -119,7 +119,7 @@ fn a_bom_child_file_compiles() {
 fn a_crlf_child_file_does_not_move_the_next_file() {
     let b = "export function ok() {\n    let q = undefined_name;\n}\n";
     let mut compiler = Compiler::new();
-    compiler.load(pkg(
+    compiler.add_pkg(pkg(
         "app",
         ROOT,
         &[
@@ -130,7 +130,7 @@ fn a_crlf_child_file_does_not_move_the_next_file() {
             ("b.rut", b),
         ],
     ));
-    let out = compiler.compile(&key("app"));
+    let out = compiler.compile(&key("app")).graph;
     assert!(out.program.is_none(), "the unknown name refuses the unit");
     assert!(!out.diags.is_empty());
     for d in &out.diags {
@@ -148,8 +148,7 @@ fn a_crlf_child_file_does_not_move_the_next_file() {
 /// siblings' rows stand (the compile reports the syntax).
 #[test]
 fn host_rows_skip_only_the_broken_file() {
-    let mut compiler = Compiler::new();
-    compiler.load(pkg(
+    let rows = rut_compiler::host_rows(vec![pkg(
         "app",
         "export host function top(x: i64) -> i64;\n",
         &[
@@ -159,50 +158,43 @@ fn host_rows_skip_only_the_broken_file() {
                 "export host function gone(x: i64) -> i64;\nlet = ;\n",
             ),
         ],
-    ));
-    let mut names: Vec<String> = compiler
-        .host_rows()
+    )]);
+    let mut names: Vec<String> = rows
+        .iter()
         .filter(|(spec, _)| spec.pkg() == "app")
         .flat_map(|(_, rows)| rows)
         .map(|r| r.rel_name())
         .collect();
     names.sort();
     assert_eq!(names, vec!["a::inner".to_string(), "top".to_string()]);
-    assert_eq!(
-        compiler.host_rows().count(),
-        1,
-        "only the loaded spec answers rows"
-    );
+    assert_eq!(rows.len(), 1, "only the loaded spec answers rows");
 }
 
-/// Each package mints its own table at its load and each compile copies
-/// it: two compilers over the same loads answer the same program.
+/// Each package owns its name table (minted at its load): two
+/// independent compilers over the same staged packages answer equal
+/// programs with empty diags.
 #[test]
-fn a_second_compile_answers_the_same_program() {
-    let staged = || {
-        pkg(
-            "app",
-            ROOT,
-            &[("a.rut", "export function a_fn() {}\n"), ("b.rut", B)],
-        )
-    };
-    let mut compiler = Compiler::new();
-    compiler.load(staged());
-    let first = compiler.compile(&key("app"));
-    let again = compiler.compile(&key("app")); // the same session, twice
-    let mut fresh = Compiler::new(); // another session, same loads
-    fresh.load(staged());
-    let second = fresh.compile(&key("app"));
-    for out in [&first, &again, &second] {
-        assert!(out.diags.is_empty(), "{:?}", out.diags);
-    }
-    assert_eq!(
-        first.program, again.program,
-        "a compile copies its package's table — nothing accumulates"
+fn two_compilers_over_the_same_packages_compile_equal() {
+    let staged = pkg(
+        "app",
+        ROOT,
+        &[("a.rut", "export function a_fn() {}\n"), ("b.rut", B)],
+    );
+    let mut first = Compiler::new();
+    first.add_pkg(staged.clone());
+    let first = first.compile(&key("app"));
+    let mut second = Compiler::new();
+    second.add_pkg(staged);
+    let second = second.compile(&key("app"));
+    assert!(first.graph.diags.is_empty(), "{:?}", first.graph.diags);
+    assert!(second.graph.diags.is_empty(), "{:?}", second.graph.diags);
+    assert!(
+        first.graph.program.is_some(),
+        "the first compiler links a program"
     );
     assert_eq!(
-        first.program, second.program,
-        "a package's table is minted by its own load — same loads, same ids"
+        first.graph.program, second.graph.program,
+        "two independent compiles over the same packages are equal"
     );
 }
 
@@ -212,12 +204,13 @@ fn a_second_compile_answers_the_same_program() {
 #[test]
 fn program_check_names_the_importing_file() {
     let mut compiler = Compiler::new();
-    compiler.load(pkg(
+    compiler.add_pkg(pkg(
         "app",
         "\nexport function root_fn() {}\n",
         &[("imp.rut", "import { Thing } from \"missing\";\n")],
     ));
-    let out = compiler.compile(&key("app"));
+    let compiled = compiler.compile(&key("app"));
+    let out = &compiled.graph;
     assert!(out.program.is_none(), "the head is not offered");
     assert_eq!(out.diags.len(), 1, "{:?}", out.diags);
     assert_eq!(out.diags[0].file.as_deref(), Some("app/imp"));
@@ -226,12 +219,13 @@ fn program_check_names_the_importing_file() {
         "{}",
         out.diags[0].msg
     );
-    let rendered = compiler.render_diags(&out.diags);
+    let rendered = compiled.packages.render_diags(&compiled.graph.diags);
     assert!(rendered.contains("--> app/imp:"), "{rendered}");
     // and a root-level use keeps the bare label shape
     let mut flat = Compiler::new();
-    flat.load(pkg("app", "import { Thing } from \"missing\";\n", &[]));
-    let out = flat.compile(&key("app"));
+    flat.add_pkg(pkg("app", "import { Thing } from \"missing\";\n", &[]));
+    let compiled = flat.compile(&key("app"));
+    let out = &compiled.graph;
     assert!(out.program.is_none(), "not offered");
     assert_eq!(out.diags.len(), 1, "{:?}", out.diags);
     assert_eq!(out.diags[0].file.as_deref(), Some("app"));
@@ -240,7 +234,7 @@ fn program_check_names_the_importing_file() {
         "{}",
         out.diags[0].msg
     );
-    let rendered = flat.render_diags(&out.diags);
+    let rendered = compiled.packages.render_diags(&compiled.graph.diags);
     assert!(rendered.contains("--> app:"), "{rendered}");
 }
 
@@ -254,7 +248,7 @@ fn program_check_names_the_importing_file() {
 #[test]
 fn a_packages_panel_is_its_files_panels_in_file_order() {
     let mut compiler = Compiler::new();
-    compiler.load(pkg(
+    compiler.add_pkg(pkg(
         "app",
         "\n\nimport * as x from \"@/x\";\nimport * as y from \"@/y\";\nexport function root_fn() {\n    x::ok();\n    y::ok();\n}\n",
         &[
@@ -262,7 +256,8 @@ fn a_packages_panel_is_its_files_panels_in_file_order() {
             ("y.rut", "export function ok() {}\nlet s = \"unterminated;\n"),
         ],
     ));
-    let out = compiler.compile(&key("app"));
+    let compiled = compiler.compile(&key("app"));
+    let out = &compiled.graph;
     assert!(out.program.is_none(), "the syntax errors refuse the unit");
     // the raw panel: every `x` row precedes every `y` row (file order)
     let mut seen_y = false;
@@ -275,7 +270,7 @@ fn a_packages_panel_is_its_files_panels_in_file_order() {
     }
     assert!(seen_y, "`y`'s lex row is on the panel: {:?}", out.diags);
     // the user-facing panel: `x`'s display names before `y`'s
-    let rendered = compiler.render_diags(&out.diags);
+    let rendered = compiled.packages.render_diags(&compiled.graph.diags);
     let x_at = rendered.find("app/x").expect("x's row renders");
     let y_at = rendered.find("app/y").expect("y's row renders");
     assert!(
@@ -292,12 +287,12 @@ fn a_packages_panel_is_its_files_panels_in_file_order() {
 #[test]
 fn a_call_site_argument_diag_names_the_callers_file() {
     let mut compiler = Compiler::new();
-    compiler.load(pkg(
+    compiler.add_pkg(pkg(
         "app",
         "\nimport * as b from \"@/b\";\noffer function main() {\n    b::take(1);\n}\n",
         &[("b.rut", "export function take(s: str) {}\n")],
     ));
-    let out = compiler.compile(&key("app"));
+    let out = compiler.compile(&key("app")).graph;
     assert!(
         out.program.is_none(),
         "the argument mismatch refuses the unit"
@@ -329,7 +324,7 @@ fn a_call_site_argument_diag_names_the_callers_file() {
 fn a_union_alias_bound_resolves_in_the_alias_own_file() {
     // the cross-file shape: the alias lives in `num`, the bound in `b`
     let mut compiler = Compiler::new();
-    compiler.load(pkg(
+    compiler.add_pkg(pkg(
         "app",
         "\nimport * as b from \"@/b\";\noffer function main() {\n    let r = b::f(1);\n}\n",
         &[
@@ -338,7 +333,7 @@ fn a_union_alias_bound_resolves_in_the_alias_own_file() {
             ),
         ],
     ));
-    let out = compiler.compile(&key("app"));
+    let out = compiler.compile(&key("app")).graph;
     assert!(
         out.program.is_some(),
         "the cross-file bound compiles: {:?}",
@@ -347,12 +342,12 @@ fn a_union_alias_bound_resolves_in_the_alias_own_file() {
 
     // the control: alias, bound, and call in ONE file
     let mut same = Compiler::new();
-    same.load(pkg(
+    same.add_pkg(pkg(
         "app",
         "type Numeric = i32 | f64;\n\nfunction f<K requires Numeric>(k: K) -> K {\n    return k;\n}\n\noffer function main() -> i32 {\n    return f(1);\n}\n",
         &[],
     ));
-    let out = same.compile(&key("app"));
+    let out = same.compile(&key("app")).graph;
     assert!(
         out.program.is_some(),
         "the same-file control compiles: {:?}",
@@ -378,12 +373,12 @@ fn an_ops_row_carries_its_fn_module_file() {
         pad(25)
     );
     let mut compiler = Compiler::new();
-    compiler.load(pkg(
+    compiler.add_pkg(pkg(
         "app",
         "\nimport * as b from \"@/b\";\noffer function main() -> i64 {\n    return b::ok();\n}\n",
         &[("b.rut", &ok)],
     ));
-    let out = compiler.compile(&key("app"));
+    let out = compiler.compile(&key("app")).graph;
     assert!(out.diags.is_empty(), "{:?}", out.diags);
     let program = out.program.expect("the package links");
     for (name, want) in [("main", 0), ("ok", 1)] {
@@ -416,8 +411,8 @@ fn a_child_fn_positions_are_its_own_files_lines() {
         pad(25)
     );
     let mut compiler = Compiler::new();
-    compiler.load(pkg("app", &root, &[("b.rut", &b)]));
-    let out = compiler.compile(&key("app"));
+    compiler.add_pkg(pkg("app", &root, &[("b.rut", &b)]));
+    let out = compiler.compile(&key("app")).graph;
     assert!(out.diags.is_empty(), "{:?}", out.diags);
     let program = out.program.expect("the package links");
     let probe = program

@@ -33,7 +33,7 @@ const NO_ENGINE_TREE: &str = "cannot resolve `builtin` — no engine tree is loa
 fn the_reserved_head_names_the_marked_tree_whatever_else_is_loaded_under_the_name() {
     let app = spec("app", 0);
     let mut compiler = Compiler::new();
-    compiler.load(staged(
+    compiler.add_pkg(staged(
         "builtin",
         1,
         "export function p() -> i64 { return 1; }\n",
@@ -41,14 +41,14 @@ fn the_reserved_head_names_the_marked_tree_whatever_else_is_loaded_under_the_nam
     ));
     // an unparsable tree of the same name — never compiled: the head
     // answers the marked tree, not the name
-    compiler.load(staged("builtin", 2, "export function p( {\n", false));
-    compiler.load(staged(
+    compiler.add_pkg(staged("builtin", 2, "export function p( {\n", false));
+    compiler.add_pkg(staged(
         "app",
         0,
         "import { p } from \"builtin\";\n\noffer function main() -> i64 { return p(); }\n",
         false,
     ));
-    let out = compiler.compile(&app);
+    let out = compiler.compile(&app).graph;
     assert!(out.diags.is_empty(), "{:?}", out.diags);
     assert!(
         out.program.is_some(),
@@ -62,14 +62,14 @@ fn an_unmarked_tree_named_builtin_is_not_the_prelude() {
     // (a) the head refuses: the name IS loaded, but it is not the
     // engine's own tree
     let mut compiler = Compiler::new();
-    compiler.load(staged("builtin", 2, "export function p( {\n", false));
-    compiler.load(staged(
+    compiler.add_pkg(staged("builtin", 2, "export function p( {\n", false));
+    compiler.add_pkg(staged(
         "app",
         0,
         "import { p } from \"builtin\";\n\noffer function main() -> i64 { return p(); }\n",
         false,
     ));
-    let out = compiler.compile(&app);
+    let out = compiler.compile(&app).graph;
     assert!(out.program.is_none());
     assert!(
         out.diags.iter().any(|d| d.msg == NOT_THE_ENGINE),
@@ -80,14 +80,14 @@ fn an_unmarked_tree_named_builtin_is_not_the_prelude() {
     // (b) a use-free app never rides it: no virtual dep is pushed, the
     // unparsable tree never compiles
     let mut compiler = Compiler::new();
-    compiler.load(staged("builtin", 2, "export function p( {\n", false));
-    compiler.load(staged(
+    compiler.add_pkg(staged("builtin", 2, "export function p( {\n", false));
+    compiler.add_pkg(staged(
         "app",
         0,
         "offer function main() -> i64 { return 1; }\n",
         false,
     ));
-    let out = compiler.compile(&app);
+    let out = compiler.compile(&app).graph;
     assert!(out.diags.is_empty(), "{:?}", out.diags);
     assert!(out.program.is_some(), "the app compiles alone");
 }
@@ -96,13 +96,13 @@ fn an_unmarked_tree_named_builtin_is_not_the_prelude() {
 fn no_engine_tree_loaded_names_the_prelude_not_a_deps_row() {
     let app = spec("app", 0);
     let mut compiler = Compiler::new();
-    compiler.load(staged(
+    compiler.add_pkg(staged(
         "app",
         0,
         "import { p } from \"builtin\";\n\noffer function main() -> i64 { return p(); }\n",
         false,
     ));
-    let out = compiler.compile(&app);
+    let out = compiler.compile(&app).graph;
     assert!(out.program.is_none());
     assert!(
         out.diags.iter().any(|d| d.msg == NO_ENGINE_TREE),

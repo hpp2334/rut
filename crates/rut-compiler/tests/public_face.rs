@@ -13,8 +13,9 @@ use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 
 /// The exact root `pub use` identifier set of the compiler class face.
-const EXPECTED_ROOT_PUB_USE: [&str; 33] = [
+const EXPECTED_ROOT_PUB_USE: [&str; 36] = [
     "CompileOutput",
+    "Compilation",
     "DoubledSpelling",
     "GraphOutput",
     "BadSpec",
@@ -45,7 +46,9 @@ const EXPECTED_ROOT_PUB_USE: [&str; 33] = [
     "SpecRefused",
     "Compiler",
     "HostRow",
+    "LoadedPackages",
     "StagedPkg",
+    "host_rows",
     "refusal_msg",
 ];
 
@@ -397,6 +400,54 @@ fn compile_program_pre_is_gone() {
         hits.is_empty(),
         "the retired raw phase helper `compile_program_pre` must not appear in src:\n{}",
         hits.join("\n")
+    );
+}
+
+/// The one-shot compile law: `Compiler` is a pure builder with no `load`
+/// door; the only `load` functions in `src/` are the crate-private
+/// package-table and package loads below it.
+#[test]
+fn compiler_has_no_load_door() {
+    let mut hits = Vec::new();
+    for file in src_files() {
+        let text = std::fs::read_to_string(&file).expect("read src file");
+        let code = code_only(&text);
+        let tokens = words(&code);
+        for (i, (word, start, _)) in tokens.iter().enumerate() {
+            if *word != "fn" {
+                continue;
+            }
+            let Some((name, _, _)) = tokens.get(i + 1) else {
+                continue;
+            };
+            if *name != "load" {
+                continue;
+            }
+            let prev = i.checked_sub(1).map(|j| tokens[j].0);
+            if prev != Some("crate") {
+                hits.push(format!(
+                    "{}:{}: `load` must stay crate-private (found `{prev:?} fn load`)",
+                    file.display(),
+                    line_of(&code, *start)
+                ));
+            }
+        }
+    }
+    assert!(
+        hits.is_empty(),
+        "the only `load` entries are the crate-private package/table loads:\n{}",
+        hits.join("\n")
+    );
+    let session = src_root().join("session/mod.rs");
+    let text = std::fs::read_to_string(&session).expect("read session/mod.rs");
+    let code = code_only(&text);
+    let load_at = code.find("fn load").expect("PackageTable::load stays");
+    let impl_at = code
+        .find("impl Compiler")
+        .expect("the Compiler builder impl exists");
+    assert!(
+        load_at < impl_at && !code[impl_at..].contains("fn load"),
+        "`Compiler` must have no `load` door — the only `load` is the crate-private PackageTable::load"
     );
 }
 

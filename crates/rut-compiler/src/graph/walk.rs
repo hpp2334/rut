@@ -36,7 +36,7 @@ impl<'a> WalkData<'a> {
                 diags: vec![Diag::new(
                     Span::new(0, 0),
                     format!(
-                        "entrypoint `{}` is not offered — .pkg(..)/.load(..) it (or offer the walk's root) before .compile()",
+                        "entrypoint `{}` is not offered — add a package with that key",
                         table.label(root)
                     ),
                 )],

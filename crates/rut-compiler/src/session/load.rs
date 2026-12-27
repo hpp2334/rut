@@ -1,8 +1,9 @@
 //! The package value: one shape. A [`StagedPkg`] is pure data — a named
 //! package. The driver's load lane (the pack flow's discovery engine
-//! and the source-zip staging) yields them; the run chain hands them to
-//! [`crate::Compiler::load`], which CONSUMES each one into a [`Pkg`]
-//! — the parsed form the compile-time package table holds. Walker-found
+//! and the source-zip staging) yields them; the run chain adds them to
+//! [`crate::Compiler`] and [`crate::Compiler::compile`] CONSUMES each
+//! one into a [`Pkg`] — the parsed form the compile-time package table
+//! holds. Walker-found
 //! metadata (the pkg's own manifest — dep tables included) is pub data
 //! on the staged value; the walk's own bookkeeping (where the pkg's
 //! files live) never rides — it died with the walk's move to
@@ -13,10 +14,11 @@
 //! files its import edges reach. A `host function` row is an ordinary decl of that
 //! source: the pkg's own compile collects the rows and lays the
 //! bodyless thunks; the demand side re-reads them through
-//! [`crate::Compiler::host_rows`]. No kind, no second body shape.
+//! [`crate::LoadedPackages::host_rows`] (or the `host_rows` demand
+//! query). No kind, no second body shape.
 //!
 //! THE PARSED-ONCE LAW lives here: a file is parsed once, when its
-//! package is loaded. `Pkg::load` moves every staged text into the
+//! package is compiled. `Pkg::load` moves every staged text into the
 //! package's module-file map and parses it into the package's own name
 //! table (`Pkg.names`); every lane reads that map — no lane joins,
 //! copies, or re-parses a file's text (the gate:
@@ -122,11 +124,12 @@ impl HostRow {
 
 /// A package as the loader hands it to the compiler: its identity, its
 /// module files, its manifest, its provenance. Nothing in it is parsed.
-/// Pure data — the driver's load lane stages it and
-/// [`Compiler::load`](crate::Compiler::load) CONSUMES it: the texts move
-/// into the package's module-file map (the parsed-once law — a file is
-/// parsed once, when its package is loaded; no lane joins, copies, or
-/// re-parses a file's text).
+/// Pure data — the driver's load lane stages it, it is added to
+/// [`crate::Compiler`] and consumed by `compile` (or the `host_rows`
+/// query):
+/// the texts move into the package's module-file map (the parsed-once
+/// law — a file is parsed once, when its package is compiled; no lane
+/// joins, copies, or re-parses a file's text).
 #[derive(Clone, Debug)]
 pub struct StagedPkg {
     /// the package key — the package's name and the fingerprint of its files
@@ -164,8 +167,9 @@ pub struct StagedPkg {
     pub engine_builtin: bool,
 }
 
-/// A package as the package table holds it — PARSED ONCE, at load.
-/// The one home of a package's text: the package's module-file map —
+/// A package as the compile's table holds it — PARSED ONCE, at
+/// compile (or in the `host_rows` demand query). The one home of a
+/// package's text: the package's module-file map —
 /// every file moved out of the staged [`StagedPkg`] into `files` (the
 /// root file first, named `""`, then the children in module-name order,
 /// named by their module names) — and the module tree laid from the
@@ -231,7 +235,7 @@ impl Pkg {
         // construction is asserted after every `add_row` (the loader
         // stages by reachability, so this holds for every loader-built
         // package; a hand-built `StagedPkg` that breaks it is a caller
-        // bug, and `Compiler::load` stays infallible).
+        // bug, and the package load stays infallible).
         let mut builder = ModuleTreeBuilder::new();
         let (root, children) = rows
             .split_first()

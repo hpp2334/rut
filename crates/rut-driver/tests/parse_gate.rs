@@ -34,9 +34,9 @@ fn staged(
 fn compile(pkgs: Vec<StagedPkg>, root: &Spec) -> GraphOutput {
     let mut compiler = Compiler::new();
     for pkg in pkgs {
-        compiler.load(pkg);
+        compiler.add_pkg(pkg);
     }
-    compiler.compile(root)
+    compiler.compile(root).graph
 }
 
 fn msgs(g: &GraphOutput) -> Vec<String> {

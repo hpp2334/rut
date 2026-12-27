@@ -36,8 +36,8 @@ fn a_child_back_edge_onto_the_root_refuses_g7() {
     // compile's one diagnostic, at the child's own file.
     let app = spec("app", 7);
     let mut compiler = Compiler::new();
-    compiler.load(staged("app", 7, ROOT, &[("sub.rut", CHILD)]));
-    let out = compiler.compile(&app);
+    compiler.add_pkg(staged("app", 7, ROOT, &[("sub.rut", CHILD)]));
+    let out = compiler.compile(&app).graph;
     assert_eq!(
         out.diags.len(),
         1,
@@ -68,8 +68,8 @@ fn two_contents_of_one_name_are_the_loud_ambiguity() {
     );
     let app = spec("app", 0);
     let mut compiler = Compiler::new();
-    compiler.load(util_a);
-    compiler.load(util_b);
+    compiler.add_pkg(util_a);
+    compiler.add_pkg(util_b);
     let mut consumer = staged(
         "app",
         0,
@@ -77,8 +77,8 @@ fn two_contents_of_one_name_are_the_loud_ambiguity() {
         &[],
     );
     consumer.manifest = Manifest::lib("app", &["util"]);
-    compiler.load(consumer);
-    let out = compiler.compile(&app);
+    compiler.add_pkg(consumer);
+    let out = compiler.compile(&app).graph;
     assert!(out.program.is_none());
     let joined = out
         .diags
@@ -111,9 +111,9 @@ fn a_unique_package_is_labelled_by_its_name() {
         &[],
     );
     consumer.manifest = Manifest::lib("app", &["util"]);
-    compiler.load(util);
-    compiler.load(consumer);
-    let out = compiler.compile(&app);
+    compiler.add_pkg(util);
+    compiler.add_pkg(consumer);
+    let out = compiler.compile(&app).graph;
     assert!(out.program.is_none());
     let diag = out
         .diags
@@ -136,8 +136,8 @@ fn the_root_module_hint_spells_the_bare_name() {
     let root = "\n\nimport * as sub from \"@/sub\";\nexport function helper() -> i64 { return 4; }\n\noffer function main() -> i64 { return sub::go(); }\n";
     let child = "export function go() -> i64 { return helper(); }\n";
     let mut compiler = Compiler::new();
-    compiler.load(staged("app", 7, root, &[("sub.rut", child)]));
-    let out = compiler.compile(&app);
+    compiler.add_pkg(staged("app", 7, root, &[("sub.rut", child)]));
+    let out = compiler.compile(&app).graph;
     assert!(
         out.program.is_none(),
         "the bare name misses: {:?}",

@@ -15,6 +15,11 @@ source ─► lex/parse (rut-ast)                            [The frontend](fron
       ─► Program::finish — one finished Program      [Typed bytecode](typed-bytecode.md)
 ```
 
+Compilation is one-shot: `Compiler` is a builder of staged packages, and
+`Compiler::compile(self, root)` parses them once and returns the linked
+graph beside the parsed `LoadedPackages`; there is no long-lived
+compiler session.
+
 A package is the unit of compilation, and **a package compiles alone**
 (K1): its compile reads only its own loaded files and the compiled data of
 the packages it reaches (`CompileInputs` — its declared `deps` plus the

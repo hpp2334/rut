@@ -16,9 +16,10 @@
 //! `[dependencies]` are exactly `rut-ast` + `rut-ir` — no fs, no
 //! paths, no net, no env, no VM, no driver (the grep gate). The
 //! staging half lives one crate up: `rut-driver` reads the world (the
-//! source zip, the packer, the builtin tree), loads the rows through
-//! [`Compiler`]'s public load door, and calls [`Compiler::compile`];
-//! the VM consumes the program — it never names this crate. The
+//! source zip, the packer, the builtin tree), adds the rows to a
+//! [`Compiler`] builder through its `add_pkg` door, and calls
+//! [`Compiler::compile`] once; the VM consumes the program — it never
+//! names this crate. The
 //! row vocabulary the driver stages ([`StagedPkg`], the manifest data in
 //! [`Manifest`]) is this crate's public input face.
 
@@ -88,6 +89,6 @@ pub use module_tree::{
 /// The wasm envelope's compile record — `ir_dump` rides
 /// [`CompileOutput::ir_dump`]-shaped reads on the driver's `Compiled`.
 pub use pkg::CompileOutput;
-/// The staged row vocabulary and the compiler's capability class — the
-/// public input face the driver's load lane constructs and loads.
-pub use session::{Compiler, HostRow, StagedPkg};
+/// The staged row vocabulary and the compiler's one-shot face — the
+/// public input face the driver's load lane constructs and adds.
+pub use session::{host_rows, Compilation, Compiler, HostRow, LoadedPackages, StagedPkg};

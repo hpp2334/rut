@@ -49,16 +49,14 @@
 //! 4. close the world, mount rows — the reserved name is verified
 //!    here: a pkg named `builtin` adopts the engine marker when its
 //!    bytes are the embedded tree's, and any other tree of that name
-//!    is refused ([`RunError`]) — then the offered pkgs mount into the
-//!    engine's compiler (`rut_compiler::Compiler`);
-//! 5. the host registry: every `.host(..)` pkg (and every folded
-//!    package's bodies) installs against the
-//!    rows snapshot (the context is internal now — a wiring drift is
-//!    the loud panic, exactly as before);
-//! 6. compose → compile: the compile's program check — every loaded
-//!    source's `use` names resolve AND are declared by their consumer
-//!    (the D5 nameability law: loaded-but-undeclared refuses, missing
-//!    keeps NoModule) — beside the graph gate and parse → check → LIR →
+//!    is refused ([`RunError`]) — then the offered pkgs are added to
+//!    the engine's compiler builder (`rut_compiler::Compiler`);
+//! 5. compose → compile: the one-shot `Compiler::compile` parses each
+//!    added package once into a local package table + name table and
+//!    runs the compile's program check — every loaded source's `use`
+//!    names resolve AND are declared by their consumer (the D5
+//!    nameability law: loaded-but-undeclared refuses, missing keeps
+//!    NoModule) — beside the graph gate and parse → check → LIR →
 //!    instantiate → link. A use-head miss is a `GraphOutput` `Diag`
 //!    rendered by [`Compiled::render_diags`] with its file and span,
 //!    never a [`RunError`]. The graph walk instantiates every consumer
@@ -67,13 +65,19 @@
 //!    relocation, arithmetic only — and finishes the program: its
 //!    machine's tables are computed once; the VM's builder is the load
 //!    door. Shape/compose failures are `Err(RunError)`; every graph
-//!    diagnostic rides INSIDE [`Compiled::graph`] as always.
+//!    diagnostic rides INSIDE [`Compiled::graph`] as always. The
+//!    compile answers a `Compilation` whose `LoadedPackages` owns the
+//!    parsed sources;
+//! 6. the host registry: every `.host(..)` pkg (and every folded
+//!    package's bodies) installs against the rows snapshot read off
+//!    the compilation's `LoadedPackages` (the context is internal now
+//!    — a wiring drift is the loud panic, exactly as before).
 
 use std::collections::BTreeMap;
 
 use crate::package::Package;
 pub use crate::program::Bundle;
-use rut_compiler::{Compiler, GraphOutput, Spec, StagedPkg};
+use rut_compiler::{Compilation, Compiler, GraphOutput, Spec, StagedPkg};
 
 // the mount act's staging half — source-zip bytes in, the engine's
 // staged rows out ([`stage_srczip`; the row vocabulary is
@@ -118,17 +122,18 @@ impl std::error::Error for RunError {}
 
 /// A composed, compiled run: the linked graph (diags inside — check
 /// [`GraphOutput::diags`] before trusting [`GraphOutput::program`]) and
-/// the host registry every `.host(..)` pkg installed — plus the session
-/// the run compiled over, whose mounted files the diagnostics render
-/// against ([`Compiled::render_diags`]; they live as long as the run
-/// and die with it). Feeds the VM:
+/// the host registry every `.host(..)` pkg installed — plus the parsed
+/// package view the run compiled over, whose mounted files the
+/// diagnostics render against ([`Compiled::render_diags`]; they live as
+/// long as the run and die with it). Feeds the VM:
 /// `Vm::new_from_compiled(compiled)?.build()`.
 pub struct Compiled {
     pub graph: GraphOutput,
     pub hosts: rut_vm::interp::HostRegistry,
-    /// the session the run compiled over — its docs are the diag
-    /// renderer's texts (private: a run is composed, never assembled)
-    session: Compiler,
+    /// the parsed package view the run compiled over — its docs are
+    /// the diag renderer's texts (private: a run is composed, never
+    /// assembled)
+    packages: rut_compiler::LoadedPackages,
 }
 
 impl std::fmt::Debug for Compiled {
@@ -139,18 +144,18 @@ impl std::fmt::Debug for Compiled {
             .field("diags", &self.graph.diags.len())
             .field("program", &self.graph.program.is_some())
             .field("hosts", &true)
-            .field("pkgs", &self.session.package_count())
+            .field("pkgs", &self.packages.package_count())
             .finish()
     }
 }
 
 impl Compiled {
-    /// The compile's diagnostics rendered against the session's own
+    /// The compile's diagnostics rendered against the parsed view's own
     /// mounted files — the block a caller prints when
     /// [`GraphOutput::diags`] is non-empty (empty for none). No caller
     /// keeps a copy of the sources to label a diag.
     pub fn render_diags(&self) -> String {
-        self.session.render_diags(&self.graph.diags)
+        self.packages.render_diags(&self.graph.diags)
     }
 
     /// The IR dump — the record's own door (callers reached into
@@ -203,9 +208,9 @@ fn offer_pkg(table: &mut BTreeMap<String, StagedPkg>, pkg: StagedPkg) {
 /// the vm-side value `HostRegistry::install_host_pkg`
 /// checks against. (Was the engine-side mount table's method; the VM
 /// vocabulary cannot cross into the pure compiler, so the walk lives
-/// beside its only callers.) The rows are READ off the session's
-/// mounted docs — each pkg's source parsed once, at its mount. One walk
-/// replaces the whole helper family:
+/// beside its only callers.) The rows are READ off the parsed package
+/// view's mounted docs — each pkg's source parsed once per compile (or
+/// demand query). One walk replaces the whole helper family:
 /// scope = spec (the registration naming has no override), each row
 /// carries its `(params, ret)` keyed by its scope-relative name
 /// (`name` at the root, `path::name` under a module — the full
@@ -215,10 +220,12 @@ fn offer_pkg(table: &mut BTreeMap<String, StagedPkg>, pkg: StagedPkg) {
 /// onto that same qualified name, exactly as
 /// `register_async!`'s emitter spells them. Snapshot semantics:
 /// build once per boot lane; rebuild if mounts change after.
-pub(crate) fn host_pkg_context(session: &Compiler) -> rut_vm::interp::HostPkgContext {
+pub(crate) fn host_pkg_context(
+    rows: impl IntoIterator<Item = (Spec, Vec<rut_compiler::HostRow>)>,
+) -> rut_vm::interp::HostPkgContext {
     use rut_ir::types::{Shape, TY_I32, TY_NIL, TY_OPAQUE};
     let mut ctx = rut_vm::interp::HostPkgContext::default();
-    for (spec, rows) in session.host_rows() {
+    for (spec, rows) in rows {
         if rows.is_empty() {
             continue;
         }
@@ -274,11 +281,7 @@ pub(crate) fn host_pkg_context(session: &Compiler) -> rut_vm::interp::HostPkgCon
 /// name hides nothing at this door (the compose door refuses the
 /// non-engine trees).
 pub(crate) fn host_pkg_ctx(pkgs: Vec<StagedPkg>) -> rut_vm::interp::HostPkgContext {
-    let mut compiler = Compiler::new();
-    for pkg in pkgs {
-        compiler.load(pkg);
-    }
-    host_pkg_context(&compiler)
+    host_pkg_context(rut_compiler::host_rows(pkgs))
 }
 
 impl RutRun {
@@ -351,36 +354,36 @@ impl RutRun {
         // 4. close the world, mount rows — the reserved name's door
         //    runs at this lane (the byte-identity law lives beside the
         //    embedded tree: a pkg named `builtin` adopts the engine
-        //    marker or is refused), then the engine's table holds the rows
+        //    marker or is refused), then the builder holds the rows
         let mut compiler = Compiler::new();
-        for (_name, pkg) in pkgs {
-            let mut pkg = pkg;
+        for (_name, mut pkg) in pkgs {
             crate::builtin::admit(&mut pkg).map_err(RunError::law)?;
-            compiler.load(pkg);
-        }
-        // 5. HostRegistry + install every `.host(..)` pkg against the rows
-        //    snapshot (a wiring drift panics — the contract, unchanged)
-        let ctx = host_pkg_context(&compiler);
-        let mut hosts = rut_vm::interp::HostRegistry::new();
-        for hp in host_pkgs {
-            hosts.install_host_pkg(&ctx, hp);
+            compiler.add_pkg(pkg);
         }
         let root = entrypoint.ok_or_else(|| {
             RunError::law("no entrypoint — .bundle(..) a rooted program to name the root pkg")
         })?;
-        // 6. parse → check → LIR → instantiate → link (link ends by
+        // 5. parse → check → LIR → instantiate → link (link ends by
         //    finishing the program — the machine's tables, once). The
-        //    compile carries the whole program check — every loaded
-        //    source's `use` heads resolve AND are declared (the D5
-        //    nameability law) — and the graph gate; every diagnostic
-        //    lands in `GraphOutput::diags`, never a shape `RunError`.
-        //    The session rides the run: its mounted docs are the texts
-        //    the diagnostics render against (`Compiled::render_diags`).
-        let graph = compiler.compile(&root);
+        //    one-shot compile parses each added package once and
+        //    carries the whole program check — every loaded source's
+        //    `use` heads resolve AND are declared (the D5 nameability
+        //    law) — and the graph gate; every diagnostic lands in
+        //    `GraphOutput::diags`, never a shape `RunError`. The parsed
+        //    view rides the run: its mounted docs are the texts the
+        //    diagnostics render against (`Compiled::render_diags`).
+        let Compilation { graph, packages } = compiler.compile(&root);
+        // 6. HostRegistry + install every `.host(..)` pkg against the rows
+        //    snapshot (a wiring drift panics — the contract, unchanged)
+        let ctx = host_pkg_context(packages.host_rows());
+        let mut hosts = rut_vm::interp::HostRegistry::new();
+        for hp in host_pkgs {
+            hosts.install_host_pkg(&ctx, hp);
+        }
         Ok(Compiled {
             graph,
             hosts,
-            session: compiler,
+            packages,
         })
     }
 }

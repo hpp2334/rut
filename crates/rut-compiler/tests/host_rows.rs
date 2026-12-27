@@ -9,9 +9,10 @@ fn key(name: &str) -> Spec {
     Spec::of(name, 0).expect("a package name")
 }
 
-fn rows_of(compiler: &Compiler, pkg: &str) -> Vec<rut_compiler::HostRow> {
-    compiler
+fn rows_of(packages: &rut_compiler::LoadedPackages, pkg: &str) -> Vec<rut_compiler::HostRow> {
+    packages
         .host_rows()
+        .into_iter()
         .find(|(spec, _)| spec.pkg() == pkg)
         .map(|(_, rows)| rows)
         .expect("the loaded package answers rows")
@@ -44,14 +45,15 @@ fn staged_children(name: &str, root: &str, children: &[(&str, &str)]) -> StagedP
 
 /// The rows re-derive from the loaded module-file map: the crossing row's
 /// relative name, signature, and async flag answer through
-/// `Compiler::host_rows` (the session's door — the load parsed the
-/// package once); the export gate and type-parameter count answer
-/// through the compiled program.
+/// `LoadedPackages::host_rows` (the parsed view's door — the compile
+/// parsed the package once); the export gate and type-parameter count
+/// answer through the compiled program.
 #[test]
 fn host_rows_lower_the_loaded_rows() {
     let mut compiler = Compiler::new();
-    compiler.load(staged("pkg", SRC));
-    let rows = rows_of(&compiler, "pkg");
+    compiler.add_pkg(staged("pkg", SRC));
+    let compiled = compiler.compile(&key("pkg"));
+    let rows = rows_of(&compiled.packages, "pkg");
     assert_eq!(rows.len(), 1, "one declared row: {rows:?}");
     let row = &rows[0];
     assert_eq!(row.rel_name(), "f");
@@ -62,7 +64,7 @@ fn host_rows_lower_the_loaded_rows() {
     );
     assert_eq!(row.ret(), rut_ir::types::Shape::elem(rut_ir::types::TY_I64));
 
-    let out = compiler.compile(&key("pkg"));
+    let out = &compiled.graph;
     assert!(
         out.diags.is_empty(),
         "the acceptance pkg compiles clean: {:?}",
@@ -86,8 +88,7 @@ fn host_rows_lower_the_loaded_rows() {
 /// rows spell `net::tls::…` through the production host-row path.
 #[test]
 fn child_module_host_rows_spell_their_module_segments() {
-    let mut compiler = Compiler::new();
-    compiler.load(staged_children(
+    let rows = rut_compiler::host_rows(vec![staged_children(
         "pkg",
         "",
         &[
@@ -97,10 +98,10 @@ fn child_module_host_rows_spell_their_module_segments() {
                 "export host function g(x: i64) -> i64;\n",
             ),
         ],
-    ));
-    let mut names: Vec<String> = compiler
-        .host_rows(&key("pkg"))
+    )]);
+    let mut names: Vec<String> = rows
         .into_iter()
+        .flat_map(|(_, rows)| rows)
         .map(|row| row.rel_name())
         .collect();
     names.sort();
@@ -114,8 +115,9 @@ fn child_module_host_rows_spell_their_module_segments() {
 fn a_non_crossing_signature_is_a_spanned_diag() {
     let src = "export host function bad(x: widget) -> i64;\n";
     let mut compiler = Compiler::new();
-    compiler.load(staged("pkg", src));
-    let out = compiler.compile(&key("pkg"));
+    compiler.add_pkg(staged("pkg", src));
+    let compiled = compiler.compile(&key("pkg"));
+    let out = &compiled.graph;
     assert!(out.program.is_none(), "no program lands: {:?}", out.diags);
     let diag = out
         .diags
@@ -137,7 +139,7 @@ fn a_non_crossing_signature_is_a_spanned_diag() {
         diag.span.hi > diag.span.lo,
         "the refusal names the row's region"
     );
-    let rows = rows_of(&compiler, "pkg");
+    let rows = rows_of(&compiled.packages, "pkg");
     assert!(rows.is_empty(), "no row lands: {rows:?}");
 }
 
@@ -148,8 +150,9 @@ fn a_non_crossing_signature_is_a_spanned_diag() {
 #[test]
 fn a_host_row_compiles_beside_ordinary_source() {
     let mut compiler = Compiler::new();
-    compiler.load(staged("pkg", SRC));
-    let out = compiler.compile(&key("pkg"));
+    compiler.add_pkg(staged("pkg", SRC));
+    let compiled = compiler.compile(&key("pkg"));
+    let out = &compiled.graph;
     assert!(
         out.diags.is_empty(),
         "the acceptance pkg compiles clean: {:?}",
@@ -157,7 +160,7 @@ fn a_host_row_compiles_beside_ordinary_source() {
     );
     let prog = out.program.as_ref().expect("a program");
     // the row's declared surface, through the demand-side door
-    let row = rows_of(&compiler, "pkg")
+    let row = rows_of(&compiled.packages, "pkg")
         .into_iter()
         .next()
         .expect("the pub host row declares");
@@ -206,14 +209,15 @@ fn a_host_row_compiles_beside_ordinary_source() {
 #[test]
 fn a_consumers_use_call_lowers_to_the_thunk() {
     let mut compiler = Compiler::new();
-    compiler.load(staged("pkg", SRC));
+    compiler.add_pkg(staged("pkg", SRC));
     let mut app = staged(
         "app",
         "import { f } from \"pkg\";\n\noffer function main() -> i64 {\n    return f(1);\n}\n",
     );
     app.manifest = Manifest::lib("app", &["pkg"]);
-    compiler.load(app);
-    let out = compiler.compile(&key("app"));
+    compiler.add_pkg(app);
+    let compiled = compiler.compile(&key("app"));
+    let out = &compiled.graph;
     assert!(
         out.diags.is_empty(),
         "the consumer compiles clean: {:?}",
@@ -253,14 +257,15 @@ fn a_consumers_use_call_lowers_to_the_thunk() {
 #[test]
 fn a_generic_host_row_used_as_a_value_refuses() {
     let mut compiler = Compiler::new();
-    compiler.load(staged("p", "export host function c<T>(x: i64) -> i64;\n"));
+    compiler.add_pkg(staged("p", "export host function c<T>(x: i64) -> i64;\n"));
     let mut app = staged(
         "app",
         "import { c } from \"p\";\n\nexport function g() -> i64 {\n    let f = c;\n    return f(1);\n}\n",
     );
     app.manifest = Manifest::lib("app", &["p"]);
-    compiler.load(app);
-    let out = compiler.compile(&key("app"));
+    compiler.add_pkg(app);
+    let compiled = compiler.compile(&key("app"));
+    let out = &compiled.graph;
     assert!(
         out.diags.iter().any(|d| d.msg.contains("is generic")),
         "the generic refusal fires at the value: {:?}",
@@ -275,8 +280,9 @@ fn a_private_host_row_declares_without_exporting() {
     let src =
         "host function f(x: i64) -> i64;\n\nexport function g() -> i64 {\n    return f(1);\n}\n";
     let mut compiler = Compiler::new();
-    compiler.load(staged("pkg", src));
-    let out = compiler.compile(&key("pkg"));
+    compiler.add_pkg(staged("pkg", src));
+    let compiled = compiler.compile(&key("pkg"));
+    let out = &compiled.graph;
     assert!(
         out.diags.is_empty(),
         "the private row still compiles: {:?}",
@@ -299,8 +305,9 @@ fn a_private_host_row_declares_without_exporting() {
 fn a_generic_host_row_call_prepends_its_type_ids() {
     let src = "export host function load<T>(x: i64) -> i64;\n\nexport function g() -> i64 {\n    return load<i64>(7);\n}\n";
     let mut compiler = Compiler::new();
-    compiler.load(staged("pkg", src));
-    let out = compiler.compile(&key("pkg"));
+    compiler.add_pkg(staged("pkg", src));
+    let compiled = compiler.compile(&key("pkg"));
+    let out = &compiled.graph;
     assert!(
         out.diags.is_empty(),
         "the generic host call compiles: {:?}",

@@ -9,8 +9,8 @@
 //! handle and `sink` the program's code it lays into, `mono` drives
 //! the instantiation queue, `pipeline` spells the order); `scope` is
 //! the package's name world and `state` its type rows. All of it sits
-//! behind the run chain one crate up — [`crate::Compiler`] is the one
-//! compile door, and [`crate::GraphOutput::ir_dump`] the one dump
+//! behind the run chain one crate up — [`crate::Compiler::compile`] is
+//! the one compile entry, and [`crate::GraphOutput::ir_dump`] the one dump
 //! read; no free compile door and no free dump fn are public.
 
 mod bind;

@@ -6,8 +6,9 @@
 //! pkg's own compile collects them (`collect`) beside its ordinary
 //! source, and the demand side (the embedder's expected-fns table)
 //! re-reads them off the same module-file map through
-//! [`Compiler::host_rows`](crate::Compiler::host_rows) — the load paid
-//! the parse once (the parsed-once law). The
+//! [`LoadedPackages::host_rows`](crate::LoadedPackages::host_rows) — the
+//! compile (or the `host_rows` demand query) paid the parse once (the
+//! parsed-once law). The
 //! compiler-limitation rule holds at the row: every signature must be
 //! concrete over the crossing set, or the row refuses at its own span.
 //!
@@ -302,9 +303,9 @@ pub(crate) fn collect(
     (rows, diags)
 }
 
-/// The demand side's read: the host rows of a LOADED pkg, off its
+/// The demand side's read: the host rows of a parsed pkg, off its
 /// module-file map and through the one row-lowering (`row_of`) —
-/// [`crate::Compiler::host_rows`]'s body. A file that did not parse
+/// [`crate::LoadedPackages::host_rows`]'s body. A file that did not parse
 /// contributes no rows (the compile's diagnostics are the loud half),
 /// and a non-crossing row is skipped for the same reason.
 pub(crate) fn rows_of(files: &PkgFiles, modules: &ModuleTree) -> Vec<HostRow> {

@@ -1,8 +1,8 @@
 //! The compile-time package table. The run chain is the only public door
-//! (`Compiler::new` / `load` / `compile` — the driver's), and this
+//! (`Compiler::new` / `add_pkg` / `compile` — the driver's), and this
 //! table is the engine half it drives: the driver stages the world and
-//! loads the rows through [`Compiler::load`], then calls
-//! [`Compiler::compile`]. The loading model is documented at
+//! adds the rows through [`Compiler::add_pkg`], then calls
+//! [`Compiler::compile`] once. The loading model is documented at
 //! `docs/src/reference/loading.md`.
 //!
 //! **One directory is one module.** Its `rut.jsonc` names the exact
@@ -40,7 +40,7 @@
 //! sees one). The retired `[peer-deps]` table left the grammar (strict
 //! keys) and its machinery is gone — two dep tables remain.
 //!
-//! The `Compiler` itself does no I/O — the crate's dependency line is
+//! The `Compiler` builder itself does no I/O — the crate's dependency line is
 //! the proof (exactly `rut-ast` + `rut-ir`); wasm hosts load in
 //! memory, and the native reads ride the driver's `Fs` seam one crate
 //! up (the pack lane lives there too).
@@ -62,19 +62,32 @@ use rut_ir::sym;
 use crate::identity::Spec;
 use crate::GraphOutput;
 
-/// The business-owned package table — THE SESSION. The host decides what
-/// exists; the resolver maps exact specifiers. The driver's run chain
-/// loads the offered pkgs here and walks the graph over them — the
-/// compile door's own machinery, one crate up.
+/// The builder of added staged packages — the one-shot compile face.
+/// The host decides what exists; the resolver maps exact specifiers.
+/// The driver's run chain adds the offered pkgs here and compiles them
+/// once — the compile door's own machinery, one crate up.
 ///
 /// The parsed-once law: a file is parsed once, when its package is
-/// loaded. Each [`StagedPkg`] is consumed at [`Compiler::load`] into a
-/// `Pkg` that owns the package's module-file map and its own name
-/// table (`Pkg.names`, minted at its load); every lane reads that map.
-/// [`Compiler::compile`] copies each package's own table for its
-/// compile, so nothing is shared between packages (N1, N2).
-#[derive(Default)]
+/// compiled. Each [`StagedPkg`] added through [`Compiler::add_pkg`] is
+/// consumed at [`Compiler::compile`] into a `Pkg` that owns the
+/// package's module-file map and its own name table (`Pkg.names`,
+/// minted at its load); every lane reads that map. [`Compiler::compile`]
+/// copies each package's own table for its compile, so nothing is
+/// shared between packages (N1, N2).
 pub struct Compiler {
+    staged: Vec<StagedPkg>,
+}
+
+/// The one-shot compile's result: the linked graph beside the parsed
+/// package view the compile consumed.
+pub struct Compilation {
+    pub graph: GraphOutput,
+    pub packages: LoadedPackages,
+}
+
+/// The sealed read-only view of the packages a compile parsed: its
+/// files are the texts diagnostics render against.
+pub struct LoadedPackages {
     table: PackageTable,
 }
 
@@ -280,20 +293,20 @@ impl PackageTable {
 }
 
 impl Compiler {
+    #[allow(clippy::new_without_default)] // the builder's one constructor
     pub fn new() -> Compiler {
-        Compiler::default()
+        Compiler { staged: Vec::new() }
     }
 
-    /// Load a pkg — infallible: a [`Spec`] is valid by construction.
-    /// This is the ONE place a package's source is parsed: the staged
-    /// texts move into the package's module-file map, never to be copied
-    /// or re-read.
-    pub fn load(&mut self, pkg: StagedPkg) {
-        self.table.load(pkg);
+    /// Builder step: add one staged package. Pure data movement —
+    /// nothing is parsed until `compile` consumes the builder.
+    pub fn add_pkg(&mut self, pkg: StagedPkg) {
+        self.staged.push(pkg);
     }
 
-    /// The one terminal: compile `root` and its transitive uses. It
-    /// carries the whole program check — `root` is offered, every
+    /// The one terminal: consume the builder, parse each added
+    /// package once, gate/compile/link, and answer the compilation.
+    /// It carries the whole program check — `root` is offered, every
     /// loaded package's `use` heads resolve, and the manifest graph
     /// gates (parse panels, file cycles, doubled spellings) beside
     /// per-node resolution — then compiles nodes in topological order
@@ -301,26 +314,37 @@ impl Compiler {
     /// `program` is present only when the list is empty. Each package
     /// compile copies its own package's name table (N2) — nothing
     /// accumulates across compiles.
-    pub fn compile(&mut self, root: &Spec) -> GraphOutput {
-        crate::graph::compile_pkgs(&self.table, root)
+    pub fn compile(self, root: &Spec) -> Compilation {
+        let mut table = PackageTable::default();
+        for pkg in self.staged {
+            table.load(pkg);
+        }
+        let graph = crate::graph::compile_pkgs(&table, root);
+        Compilation {
+            graph,
+            packages: LoadedPackages { table },
+        }
     }
+}
 
-    /// Every loaded package's derived host rows (the demand side's one
-    /// session read): the `host fn` decls lowered through the one
-    /// row-lowering, in spec order. A file that did not parse contributes
-    /// no rows (the compile reports the syntax).
-    pub fn host_rows(&self) -> impl Iterator<Item = (&Spec, Vec<HostRow>)> + '_ {
+impl LoadedPackages {
+    /// Every parsed package's declared host rows, in spec order: the
+    /// `host fn` decls lowered through the one row-lowering. A file
+    /// that did not parse contributes no rows (the compile reports the
+    /// syntax).
+    pub fn host_rows(&self) -> Vec<(Spec, Vec<HostRow>)> {
         self.table
             .packages()
-            .map(|(spec, pkg)| (spec, crate::host::rows_of(&pkg.files, &pkg.modules)))
+            .map(|(spec, pkg)| (spec.clone(), crate::host::rows_of(&pkg.files, &pkg.modules)))
+            .collect()
     }
 
-    /// How many packages the session has loaded — the `Debug` read.
+    /// How many packages the view holds — the `Debug` read.
     pub fn package_count(&self) -> usize {
         self.table.rows.len()
     }
 
-    /// Render diagnostics against the package table's own files: every
+    /// Render diagnostics against this view's own files: every
     /// loaded file's text is its module file's own `Source` (borrowed
     /// here, never copied), keyed by the diag's file string — the one
     /// spelling `diag_file` lays (`label` for a root, `label/<module name>`
@@ -341,4 +365,15 @@ impl Compiler {
         }
         rut_ast::lexer::diag::render_diags_grouped(diags, &sources, None)
     }
+}
+
+/// Parse staged packages once and answer their declared host rows
+/// (the `Bundle::expected_host_fns` / `host_pkg_ctx` lane — declared
+/// rows without compiling).
+pub fn host_rows(pkgs: Vec<StagedPkg>) -> Vec<(Spec, Vec<HostRow>)> {
+    let mut table = PackageTable::default();
+    for pkg in pkgs {
+        table.load(pkg);
+    }
+    LoadedPackages { table }.host_rows()
 }

@@ -8,14 +8,14 @@ use rut_ir::types::{TyKind, TypeId, TY_BYTES, TY_I32, TY_STR};
 fn compile(body: &str) -> GraphOutput {
     let spec = Spec::of("test", 0).expect("a package name");
     let mut compiler = Compiler::new();
-    compiler.load(StagedPkg {
+    compiler.add_pkg(StagedPkg {
         spec: spec.clone(),
         files: vec![ModuleSource::root(body.to_string())],
         manifest: Manifest::lib("test", &[]),
         declared_by: None,
         engine_builtin: false,
     });
-    compiler.compile(&spec)
+    compiler.compile(&spec).graph
 }
 
 fn diag_msgs(out: &GraphOutput) -> Vec<&str> {

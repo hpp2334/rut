@@ -44,7 +44,7 @@ impl GraphOutput {
     }
 }
 
-/// Compile the program's packages — the packer's view of
+/// Compile the program's packages — the engine half of the one-shot
 /// [`crate::Compiler::compile`]. Each package compile copies its
 /// package's own name table (N2) and re-mints its reached owners'
 /// compiled data into it at the crossing (N5).

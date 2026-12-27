@@ -164,10 +164,14 @@ fn fields_of(body: &str) -> Vec<String> {
 }
 
 #[test]
-fn the_compiler_is_the_package_table_alone() {
+fn the_compiler_is_a_builder_of_staged_packages() {
     let code = code_of("session/mod.rs");
     let body = struct_body(&code, "Compiler");
-    assert_eq!(fields_of(body), vec!["table"]);
+    assert_eq!(
+        fields_of(body),
+        vec!["staged"],
+        "the compiler is the builder of staged packages alone — no parsed table"
+    );
     assert!(
         !code.contains("names: Interner"),
         "the compiler carries no name table"
@@ -255,7 +259,7 @@ fn the_uncrossed_signatures_spell_no_table() {
         ("graph/walk.rs", "pub(super) fn run("),
         ("pkg/pipeline.rs", "pub(crate) fn compile<"),
         ("mods/mod.rs", "pub fn stage_children("),
-        ("session/mod.rs", "pub fn load(&mut self, pkg"),
+        ("session/mod.rs", "fn load(&mut self, pkg"),
     ] {
         let code = code_of(file);
         let start = code

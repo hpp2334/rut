@@ -1,10 +1,12 @@
 //! The parsed-once law's mechanical gate: a file is parsed ONCE, when
-//! its package loads. In `rut-compiler/src` the only parse entries are
-//! the load (`Doc::parse` in `session/files.rs` — ONE parse per module
-//! file of a staged package, into the package's own table) and
-//! the loader's edge discovery (`parse_with_recover` in
-//! `mods/edges.rs` — the `mod NAME;` walk that runs before any session
-//! exists, a different lane). Every other lane reads the loaded map.
+//! its package is compiled (`Compiler::compile` or the `host_rows`
+//! demand query). In `rut-compiler/src` the only parse entries are the
+//! compile's one-shot parse (`Doc::parse` in `session/files.rs` — ONE
+//! parse per module file of a staged package per compile/query, into
+//! the package's own table) and the loader's edge discovery
+//! (`parse_with_recover` in `mods/edges.rs` — the `mod NAME;` walk that
+//! runs before any compile exists, a different lane). Every other lane
+//! reads the parsed map.
 //! The gate walks `src/` at test time,
 //! strips comments and blanks string literals (the same scanner stance
 //! as `purity_gate.rs`), and asserts each parse token appears only
@@ -24,9 +26,10 @@ const ALLOWED: [(&str, &[&str]); 2] = [
 ];
 
 /// The staged row vocabulary's homes (crate-relative): [`StagedPkg`]
-/// (the load's input) and [`ModuleSource`] (its rows) are spelled only
-/// where they are defined, consumed, or re-exported — no lane outside
-/// the load holds a staged package, so no lane can copy its texts.
+/// (the compile's input) and [`ModuleSource`] (its rows) are spelled
+/// only where they are defined, consumed, or re-exported — no lane
+/// outside the compile's package load holds a staged package, so no
+/// lane can copy its texts.
 const ONLY_IN: [(&str, &[&str]); 2] = [
     (
         "StagedPkg",
@@ -121,7 +124,7 @@ fn strip(text: &str) -> String {
 }
 
 #[test]
-fn a_file_is_parsed_once_when_its_package_loads() {
+fn a_file_is_parsed_once_when_its_package_compiles() {
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
     let mut hits: BTreeMap<&str, Vec<String>> = ALLOWED
         .iter()

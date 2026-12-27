@@ -341,7 +341,8 @@ pipeline lives in the `Doc`.
   re-spell a law beside it.
 - **The compiler class face**: `rut-compiler`'s modules are all
   private; its one public face at crate root is the capability classes
-  (`Compiler`, `ModuleTree`, `ModuleTreeBuilder`, `ModuleEdges`)
+  (`Compiler`, `Compilation`, `LoadedPackages`, `ModuleTree`,
+  `ModuleTreeBuilder`, `ModuleEdges`) and the `host_rows` demand query
   plus the data and result records they speak. Inside private modules
   every item is `pub(crate)`/private unless it is on that root face —
   least visibility, and no test-only public doors; the source gate
@@ -501,8 +502,9 @@ pipeline lives in the `Doc`.
 - **The package-name-table law**: an `IdentId` is a local id of ONE
   table. Each package owns its name table — `Pkg.names`, minted at
   `Pkg::load` (`Interner::new()`) and the table its files parse into;
-  nothing writes it after the load, `Compiler` is the package table
-  alone, and `Pkg::load`/`PackageTable::load` take no table (N1). A
+  nothing writes it after the load; the compile builds its package
+  table locally, `Compiler` is a builder of staged packages alone, and
+  `Pkg::load`/`PackageTable::load` take no table (N1). A
   compile owns its table — `pipeline::compile` copies the package's
   (`pkg.names.clone()`, the one constructor site) and lends it to its
   stages as `&mut`; it dies with the compile (N2). No two tables' ids
@@ -724,9 +726,14 @@ pipeline lives in the `Doc`.
   The gate `crates/rut-compiler/tests/one_spelling_gate.rs` names a
   drift.
 - **The parsed-once law**: a file is parsed ONCE, when its package is
-  loaded. `Compiler::load` consumes each staged `StagedPkg` into a
+  compiled. `Compiler` is a builder of added `StagedPkg`s — no parse and
+  no `load`; `Compiler::compile(self, root)` is the one terminal that
+  builds the package table (each package's own name table minted at its
+  package load), parses each file once, compiles, and returns
+  `Compilation { graph, packages: LoadedPackages }`.
+  The compile consumes each staged `StagedPkg` into a
   crate-private `Pkg` whose `files` IS the package — every file moved in
-  as its own `Doc` (`Doc::parse` at load, in `session/files.rs`, named
+  as its own `Doc` (`Doc::parse` at compile, in `session/files.rs`, named
   by its `ModuleId`, row 0 the root `src/index.rut`; `Pkg::load` sorts
   rows by `name_of(module_path)` and asserts row 0 is the root), the
   module tree laid from the same rows
@@ -745,24 +752,27 @@ pipeline lives in the `Doc`.
   through the session, the graph and the checker; a name resolves to a
   package when exactly one content claims it; the IR's owner fields stay
   text (the key's spelling). No lane joins, copies, or re-parses a
-  file's text: in `rut-compiler/src` the only parse entries are the load
-  (`Doc::parse` is the load's parse entry, one per module file, in
+  file's text: in `rut-compiler/src` the only parse entries are the
+  compile's one-shot parse
+  (`Doc::parse` is the compile's parse entry, one per module file, in
   `session/files.rs`) and the loader's pre-session edge discovery
   (`mods/edges.rs`); the gate
   `crates/rut-compiler/tests/parse_once_gate.rs` names a drift. A
   package with an unclean parse panel never enters a compile — the graph
   gates every package in the program's package set before any lane reads
-  a tree for meaning. Diagnostics render off the session the same way —
+  a tree for meaning. Diagnostics render off the parsed view the same way —
   a diag is born keyed (`PkgFiles::diag`; the map keys the parse rows)
   and `diag_file` spells its file string with the package's LABEL — its
   name while unique in the session, its package key otherwise
-  (`Compiler::label`) — as `label` for a root file, `label/<name>`
-  for a child (the module path's stem) — no rebase; and `Compiler::render_diags` /
-  `Compiled::render_diags` borrow the loaded texts, so no caller keeps a
+  (`PackageTable::label`) — as `label` for a root file, `label/<name>`
+  for a child (the module path's stem) — no rebase; `LoadedPackages`
+  owns `render_diags`, `host_rows`, and `package_count`, and
+  `Compiled::render_diags` borrows the loaded texts through the
+  `LoadedPackages` the driver `Compiled` carries, so no caller keeps a
   source map to label a diag. The compose door moves what it loads
   (`Session::builder().bundle(bundle)` takes the program by value —
-  `Bundle::into_walk`), and `Compiled` carries the session: a run is
-  composed, never assembled.
+  `Bundle::into_walk`), and `Compiled` carries the `LoadedPackages`: a
+  run is composed, never assembled.
 - **The package-pipeline law**: a package's compile is ONE ordered list
   of named stages — `pipeline::compile`/`run` (`pkg/pipeline.rs`) is the
   only place the order lives; no stage calls another, and there is no
