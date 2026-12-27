@@ -61,11 +61,15 @@ identifiers (`legacy_ping`) are not compatibility behaviour and stay.
 **No test-only methods:** production code never gains a method, accessor,
 constructor, setter, or other door solely so tests can call it (no
 `#[cfg(test)]` helpers, no test-gated `pub`/`pub(crate)` APIs, no
-"for tests" hooks). If a test needs something, exercise it the way a
-real consumer would — through the crate's existing public surface, as an
-integration test (`crates/<crate>/tests/`) asserting observable behavior
-— or delete the test. Do not change production visibility or add a
-helper just to make the assertion possible.
+"for tests" hooks). A method that exists only to serve tests does not
+belong in `src/` at all — do not hide it behind `pub(crate)`/`pub(super)`
+either; remove it entirely. If a test needs something, exercise it the
+way a real consumer would — through the crate's existing public surface,
+as an integration test (`crates/<crate>/tests/`) asserting observable
+behavior — or delete the test. Production internals that genuinely need
+the behavior must keep it as production logic (inline it or derive it
+from an existing production door), never keep a test-facing method in
+`src/` by lowering its visibility.
 
 ## Planning: read the plan-rule skill before writing any plan
 
