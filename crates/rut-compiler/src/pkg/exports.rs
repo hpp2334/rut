@@ -56,7 +56,7 @@ impl Compile<'_> {
             let Some(surface) = surfaces.get_mut(entry.module.0 as usize) else {
                 continue;
             };
-            let name = rut_ir::Name::new(entry.leaf, entry.row.name.clone());
+            let name = entry.leaf.clone();
             if surface.exports.iter().any(|e| e.name.id == name.id) {
                 continue;
             }

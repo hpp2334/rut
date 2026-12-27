@@ -535,7 +535,10 @@ impl Compile<'_> {
             let mut full_args = type_args.clone();
             full_args.extend(method_args.iter().cloned());
             let body = match native {
-                Some(id) => Some(BodyKey::EngineNative(*id)),
+                Some(_) => Some(BodyKey::Node {
+                    node: mkey.clone(),
+                    type_args: Vec::new(),
+                }),
                 None => Some(BodyKey::Node {
                     node: mkey.clone(),
                     type_args: full_args.clone(),
@@ -553,19 +556,6 @@ impl Compile<'_> {
         None
     }
     pub(crate) fn body_key(&self, decl: &NodeKey) -> BodyKey {
-        if let Some(d) = self.decl(decl) {
-            if let DeclSpec::Method {
-                native: Some(id), ..
-            } = &d.kind
-            {
-                return BodyKey::EngineNative(*id);
-            }
-        }
-        if decl.pkg != *self.own() {
-            if let Some(data) = self.inputs.data(&decl.pkg) {
-                return data.body_key_of(decl);
-            }
-        }
         BodyKey::Node {
             node: decl.clone(),
             type_args: Vec::new(),

@@ -656,16 +656,10 @@ impl Compile<'_> {
     /// Resolve a body key to a local body id: specialize a template when
     /// the key names one (own or foreign), else reserve/reuse its keyed slot.
     pub(crate) fn body_fid(&mut self, key: &BodyKey, at: ModuleFileSpan) -> TcResult<u32> {
-        let tpl = match key {
-            BodyKey::Node { node, .. } => self.template(node).cloned(),
-            _ => None,
-        };
+        let BodyKey::Node { node, type_args } = key;
+        let tpl = self.template(node).cloned();
         if let Some(tpl) = tpl {
-            let args = match key {
-                BodyKey::Node { type_args, .. } => type_args.clone(),
-                _ => Vec::new(),
-            };
-            return self.specialize(&tpl, &args, at).map(|b| b.0);
+            return self.specialize(&tpl, type_args, at).map(|b| b.0);
         }
         Ok(self.build.body_slot(key.clone()).0)
     }

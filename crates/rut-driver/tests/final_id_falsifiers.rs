@@ -232,13 +232,13 @@ fn one_body_per_instantiation_program_wide_is_kept() {
     let fid =
         common::fn_named(&p, "first<i64, str>").expect("the Pair<i64, str>::first body ships");
     assert!(
-        !p.funcs[fid as usize].code.is_empty(),
+        !p.funcs[fid as usize].code().is_empty(),
         "the kept body carries ops"
     );
     let named = p
         .funcs
         .iter()
-        .filter(|f| f.name.as_ref() == "first<i64, str>")
+        .filter(|f| f.name() == "first<i64, str>")
         .count();
     assert_eq!(named, 1, "one body per instantiation, program-wide");
 }

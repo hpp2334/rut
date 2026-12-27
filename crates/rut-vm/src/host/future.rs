@@ -53,11 +53,11 @@ where
     }
 }
 
-/// The registration sugar for the host future lane — one `async`
-/// handler per `host async function` row:
+/// The raw async registration sugar — one `async` handler per host
+/// row, bound to an explicit dense `HostBindingId` expression:
 ///
 /// ```ignore
-/// rut_vm::register_async!(hosts, "mypkg::fetch", (String,) -> Vec<u8>,
+/// rut_vm::register_async!(hosts, id, (String,) -> Vec<u8>,
 ///     |url: String| async move {
 ///         let data = fetch(url).await;
 ///         Ok(data)
@@ -71,7 +71,7 @@ where
 /// once eagerly at the mint and then while the rut future is watched.
 #[macro_export]
 macro_rules! register_async {
-    ($hosts:expr, $name:literal, ($($t:ty),* $(,)?) -> $ret:ty, $handler:expr $(,)?) => {
-        $hosts.register_async::<_, ($($t,)*), $ret, _>($name, $handler)
+    ($hosts:expr, $id:expr, ($($t:ty),* $(,)?) -> $ret:ty, $handler:expr $(,)?) => {
+        $hosts.register_async::<_, ($($t,)*), $ret, _>($id, $handler)
     };
 }

@@ -82,19 +82,23 @@ pub(crate) fn frame(t: &TraceBox, i: i32) -> Result<TraceFrame, Trap> {
     Ok(t.frames[i as usize])
 }
 
-/// The frame's function name — a host crossing resolves its registered
-/// row name (`host`); a rut frame its own.
+/// The frame's function name — a host row renders its display label;
+/// a rut frame its own name.
 pub(crate) fn name(vm: &Vm, t: &TraceBox, i: i32) -> Result<String, Trap> {
     let f = frame(t, i)?;
-    let fc = &vm.program().funcs[f.func as usize];
-    Ok(fc.host.as_deref().unwrap_or(&fc.name).to_string())
+    Ok(match &vm.program().funcs[f.func as usize] {
+        rut_ir::program::Func::Rut(fc) => fc.name.to_string(),
+        rut_ir::program::Func::Host(hc) => hc.label.to_string(),
+    })
 }
 
 /// The frame's call-site position: the position table is parallel to the
 /// span table (pc == entry index), so this is one direct read. `(0, 0)`
-/// when stripped (the driver never filled it).
+/// when stripped (the driver never filled it) or for a host row.
 fn frame_pos(vm: &Vm, f: TraceFrame) -> (u32, u32) {
-    let fc = &vm.program().funcs[f.func as usize];
+    let rut_ir::program::Func::Rut(fc) = &vm.program().funcs[f.func as usize] else {
+        return (0, 0);
+    };
     match fc.pos.get(f.pc as usize) {
         Some(&(line, col)) => (line, col),
         None => (0, 0),
@@ -125,21 +129,24 @@ pub(crate) fn render(vm: &Vm, t: &TraceBox) -> String {
         if i > 0 {
             out.push('\n');
         }
-        let fc = &vm.program().funcs[f.func as usize];
-        if let Some(host) = &fc.host {
-            // a host crossing: the registered row name, no rut position
-            out.push_str(&format!("at {host} (<host>)"));
-            continue;
-        }
-        let name = &fc.name;
-        let (line, col) = frame_pos(vm, *f);
-        if line == 0 && col == 0 {
-            out.push_str(&format!(
-                "at {name} ({prog_name} #{} @ pc {})",
-                f.func, f.pc
-            ));
-        } else {
-            out.push_str(&format!("at {name} ({prog_name}:{line}:{col})"));
+        match &vm.program().funcs[f.func as usize] {
+            rut_ir::program::Func::Host(hc) => {
+                // a host crossing: the display label, no rut position
+                out.push_str(&format!("at {} (<host>)", hc.label));
+                continue;
+            }
+            rut_ir::program::Func::Rut(fc) => {
+                let name = &fc.name;
+                let (line, col) = frame_pos(vm, *f);
+                if line == 0 && col == 0 {
+                    out.push_str(&format!(
+                        "at {name} ({prog_name} #{} @ pc {})",
+                        f.func, f.pc
+                    ));
+                } else {
+                    out.push_str(&format!("at {name} ({prog_name}:{line}:{col})"));
+                }
+            }
         }
     }
     out

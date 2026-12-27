@@ -70,6 +70,12 @@ offer function watchdog(n: i64) -> i64 {
     return count_spin(n);
 }
 
+// the host row reached through a function VALUE (Op::CallFn)
+offer function watchdog_value(n: i64) -> i64 {
+    let f = count_spin;
+    return f(n);
+}
+
 // ---- disposal: a dispose body that traps, two ways ----
 
 struct Bomb {
@@ -207,7 +213,6 @@ fn session(fuel: Option<u64>, invocations: &Rc<Cell<u32>>) -> rut_vm::interp::Vm
             .build(),
     );
     let program = program.root("app_re").build();
-    let expected = program.expected_host_fns();
     let compiled = rut_driver::Session::builder()
         .bundle(program)
         .build()
@@ -224,6 +229,7 @@ fn session(fuel: Option<u64>, invocations: &Rc<Cell<u32>>) -> rut_vm::interp::Vm
             .collect::<Vec<_>>()
             .join("\n")
     );
+    let plan = compiled.host_plan().clone();
     let prog = compiled.graph.program.expect("compile");
     let limits = rut_vm::interp::Limits {
         fuel,
@@ -231,8 +237,9 @@ fn session(fuel: Option<u64>, invocations: &Rc<Cell<u32>>) -> rut_vm::interp::Vm
     };
     // bindings BEFORE the Vm: install + contract + boot
     let mut hosts = rut_vm::interp::HostRegistry::new();
-    install(&mut hosts, invocations);
-    hosts.verify_against(&expected); // tests/data/re/src/index.rut ↔ the bodies
+    install(&mut hosts, &plan, invocations);
+    plan.install_engine(&mut hosts);
+    hosts.verify_against(&plan.expected()); // tests/data/re/src/index.rut ↔ the bodies
 
     rut_vm::interp::Vm::builder()
         .program(Rc::new(prog))
@@ -242,19 +249,28 @@ fn session(fuel: Option<u64>, invocations: &Rc<Cell<u32>>) -> rut_vm::interp::Vm
         .unwrap()
 }
 
-fn install(hosts: &mut rut_vm::interp::HostRegistry, invocations: &Rc<Cell<u32>>) {
+fn rid(plan: &rut_driver::HostPlan, leaf: &str) -> rut_ir::program::HostBindingId {
+    plan.binding_id("re", "index.rut", leaf)
+        .expect("the re row is declared")
+}
+
+fn install(
+    hosts: &mut rut_vm::interp::HostRegistry,
+    plan: &rut_driver::HostPlan,
+    invocations: &Rc<Cell<u32>>,
+) {
     let invocations = invocations.clone();
-    rut_vm::register!(hosts, "re::widget_new", () -> OpaqueRef, |vm: &mut Vm| -> Result<OpaqueRef, Trap> {
+    rut_vm::register!(hosts, rid(plan, "widget_new"), () -> OpaqueRef, |vm: &mut Vm| -> Result<OpaqueRef, Trap> {
         let b = Opaque::alloc(vm, Widget { n: 0 })?;
         Ok(b.handle().clone())
     });
-    rut_vm::register!(hosts, "re::boost", (i64,) -> i64, |vm: &mut Vm, x: i64| -> Result<i64, Trap> {
+    rut_vm::register!(hosts, rid(plan, "boost"), (i64,) -> i64, |vm: &mut Vm, x: i64| -> Result<i64, Trap> {
         let y: i64 = vm.call("inner", (x,))?;
         Ok(y + 1)
     });
-    rut_vm::register!(hosts, "re::borrow_try", (Opaque<Widget>,) -> i64, |_vm: &mut Vm, b: Opaque<Widget>| b.with(|w| w.n));
-    rut_vm::register!(hosts, "re::borrow_read", (Opaque<Widget>,) -> i64, |_vm: &mut Vm, b: Opaque<Widget>| b.with(|w| w.n));
-    rut_vm::register!(hosts, "re::borrow_conflict", (Opaque<Widget>,) -> i64, |vm: &mut Vm, b: Opaque<Widget>| -> Result<i64, Trap> {
+    rut_vm::register!(hosts, rid(plan, "borrow_try"), (Opaque<Widget>,) -> i64, |_vm: &mut Vm, b: Opaque<Widget>| b.with(|w| w.n));
+    rut_vm::register!(hosts, rid(plan, "borrow_read"), (Opaque<Widget>,) -> i64, |_vm: &mut Vm, b: Opaque<Widget>| b.with(|w| w.n));
+    rut_vm::register!(hosts, rid(plan, "borrow_conflict"), (Opaque<Widget>,) -> i64, |vm: &mut Vm, b: Opaque<Widget>| -> Result<i64, Trap> {
         // hold the mutable borrow ACROSS a nested vm.call — rut code that
         // runs inside must not be able to borrow the same box
         let r = b.with_mut(vm, |vm, w| {
@@ -271,8 +287,8 @@ fn install(hosts: &mut rut_vm::interp::HostRegistry, invocations: &Rc<Cell<u32>>
             Err(t) => Err(t),
         }
     });
-    rut_vm::register!(hosts, "re::host_boom", (i64,) -> i64, |vm: &mut Vm, i: i64| vm.call::<_, i64>("boom", (i,)));
-    rut_vm::register!(hosts, "re::grind", (i64,) -> i64, |vm: &mut Vm, n: i64| -> Result<i64, Trap> {
+    rut_vm::register!(hosts, rid(plan, "host_boom"), (i64,) -> i64, |vm: &mut Vm, i: i64| vm.call::<_, i64>("boom", (i,)));
+    rut_vm::register!(hosts, rid(plan, "grind"), (i64,) -> i64, |vm: &mut Vm, n: i64| -> Result<i64, Trap> {
         // the catch-and-refuel pattern for nested budget traps: the host
         // owns the retry, the outer frame never sees the trap
         match vm.call::<_, i64>("spin", (n,)) {
@@ -284,23 +300,23 @@ fn install(hosts: &mut rut_vm::interp::HostRegistry, invocations: &Rc<Cell<u32>>
             Err(t) => Err(t),
         }
     });
-    rut_vm::register!(hosts, "re::count_spin", (i64,) -> i64, move |vm: &mut Vm, n: i64| -> Result<i64, Trap> {
+    rut_vm::register!(hosts, rid(plan, "count_spin"), (i64,) -> i64, move |vm: &mut Vm, n: i64| -> Result<i64, Trap> {
         invocations.set(invocations.get() + 1);
         vm.call::<_, i64>("spin", (n,))
     });
     // the trace hop: a rut run stacked above THIS crossing captures, so
     // the walk is trace_inner -> this crossing -> trace_outer
-    rut_vm::register!(hosts, "re::trace_hop", () -> String, |vm: &mut Vm| -> Result<String, Trap> {
+    rut_vm::register!(hosts, rid(plan, "trace_hop"), () -> String, |vm: &mut Vm| -> Result<String, Trap> {
         vm.call::<_, String>("trace_inner", ())
     });
     // the reflect-dispatch hop: a dispatched body recalls the host, which
     // re-enters rut — a nested root run inside the dispatch's own
-    rut_vm::register!(hosts, "re::hop_host", (i64,) -> i64, |vm: &mut Vm, n: i64| -> Result<i64, Trap> {
+    rut_vm::register!(hosts, rid(plan, "hop_host"), (i64,) -> i64, |vm: &mut Vm, n: i64| -> Result<i64, Trap> {
         vm.call::<_, i64>("inner", (n,))
     });
     // the leak probe: the host CATCHES the nested trap (its frames already
     // unwound) and answers a marker, so the outer run never sees it
-    rut_vm::register!(hosts, "re::catch_boom", () -> i64, |vm: &mut Vm| -> Result<i64, Trap> {
+    rut_vm::register!(hosts, rid(plan, "catch_boom"), () -> i64, |vm: &mut Vm| -> Result<i64, Trap> {
         match vm.call::<_, i64>("leaky_boom", ()) {
             Ok(v) => Ok(v),
             Err(_t) => Ok(-1000),
@@ -309,7 +325,7 @@ fn install(hosts: &mut rut_vm::interp::HostRegistry, invocations: &Rc<Cell<u32>>
     // the mid-crossing refusal: the machine is RUNNING inside a host body,
     // so resume has nothing to park-resume — and refuses without touching
     // the standing frames
-    rut_vm::register!(hosts, "re::resume_probe", () -> i64, |vm: &mut Vm| -> Result<i64, Trap> {
+    rut_vm::register!(hosts, rid(plan, "resume_probe"), () -> i64, |vm: &mut Vm| -> Result<i64, Trap> {
         assert!(!vm.is_parked(), "a host body runs; it does not park");
         let err = vm.resume::<i64>().unwrap_err();
         assert_eq!(err.kind, TrapKind::Invalid, "{}", err.msg);
@@ -386,6 +402,24 @@ fn resume_reruns_the_host_op_after_propagated_out_of_fuel() {
     assert_eq!(invocations.get(), 2);
 }
 
+#[test]
+fn a_host_function_value_traps_and_resumes_through_callfn() {
+    let invocations = Rc::new(Cell::new(0));
+    // the host function value is called through Op::CallFn: the trap
+    // pins the pc AT the op, and resume() re-runs the host crossing
+    // rather than skipping it
+    let mut vm = session(Some(20_000), &invocations);
+
+    let n = 50_000i64;
+    let want = n * (n - 1) / 2;
+    let err = vm.call::<_, i64>("watchdog_value", (n,)).unwrap_err();
+    assert_eq!(err.kind, TrapKind::OutOfFuel);
+    assert_eq!(invocations.get(), 1);
+    vm.add_fuel(2_000_000);
+    assert_eq!(vm.resume::<i64>().unwrap(), want);
+    assert_eq!(invocations.get(), 2);
+}
+
 // ---- the one-stack law's pins ----
 
 /// The capture walks the ONE unified stack across a host crossing:
@@ -405,7 +439,7 @@ fn host_crossings_appear_in_captured_stack_traces() {
     // len/name/line/col reads straight off the captured trace: frame 1
     // is the HOST crossing — its registration name, position (0, 0)
     assert_eq!(
-        fields, "3|trace_inner|re::trace_hop|trace_outer|0|0",
+        fields, "3|trace_inner|re:trace_hop|trace_outer|0|0",
         "the trace reads: {fields}"
     );
     // render(): one line per frame, innermost first
@@ -417,7 +451,7 @@ fn host_crossings_appear_in_captured_stack_traces() {
         format!("at trace_inner (app_re:{cl}:{cc})"),
         "{render}"
     );
-    assert_eq!(lines[1], "at re::trace_hop (<host>)", "{render}");
+    assert_eq!(lines[1], "at re:trace_hop (<host>)", "{render}");
     // trace_outer's pc stayed AT its host call op for the crossing's
     // whole duration: the render answers the exact call site
     let (hl, hc) = pos_of(&src_text, "trace_hop();");

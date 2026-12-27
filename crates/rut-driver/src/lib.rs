@@ -26,6 +26,7 @@ pub(crate) mod depot;
 pub(crate) mod fs;
 
 // the value
+mod host;
 mod package;
 mod program;
 
@@ -54,6 +55,9 @@ pub use bundle::{parse_manifest, Builtin, Manifest};
 /// the CRUD face every dep crossing spells. One body: the source tree.
 pub use depot::{DepEntry, Depot, DepotError, EntryMeta, FileDepot};
 pub use fs::{Fs, FsError, Stat};
+/// The driver's host binding lane: pre-compile demand records, the
+/// post-compile `HostKey -> HostBindingId` plan, and explicit offers.
+pub use host::{HostDemand, HostDemandRow, HostOffer, HostPlan};
 /// The pin ledger: `rut.lock` parses and renders through here —
 /// one lock per walk root, beside the root `rut.jsonc`.
 pub use lock::{parse_lock, render_lock, LockError, LockFile, LockRow};

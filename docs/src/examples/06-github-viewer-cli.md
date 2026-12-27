@@ -196,9 +196,10 @@ struct Response {
 
 `src/main.rs` shows the whole program closure in one chain — the walk
 feeds the program value, `builtin` rides auto-mounted, and
-the host bodies install through `world::host_pkgs(..)` — the
+the host bodies install through `world::packages(..)` — the
 example's ONE world (`src/world.rs`), the same home the offline suite
-and the live smoke read:
+and the live smoke read (each package's `HostPkg` bodies ride the
+chain bound to that package's `Spec`):
 
 ```rust
 let (loaded, rgh_host) = load_rgh()?;          // the walk + the example-local rows

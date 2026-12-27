@@ -22,12 +22,34 @@ use std::path::Path;
 
 use rut_driver::{Depot, PackError};
 
+/// A `HostRegistry` carrying the engine's own `builtin` rows under the
+/// binding ids a finished program's `Func::Host` rows carry. For fixtures
+/// that compile to a bare `Program`/`GraphOutput` and boot a raw `Vm`
+/// without the driver's `Compiled` plan at hand.
+pub fn engine_hosts(prog: &rut_ir::program::Program) -> rut_vm::interp::HostRegistry {
+    let mut hosts = rut_vm::interp::HostRegistry::new();
+    hosts.install_engine(|leaf| {
+        prog.funcs.iter().find_map(|f| match f {
+            rut_ir::program::Func::Host(h) => h
+                .label
+                .strip_prefix("builtin:")
+                .filter(|l| *l == leaf)
+                .map(|_| h.binding),
+            rut_ir::program::Func::Rut(_) => None,
+        })
+    });
+    hosts
+}
+
 /// The fn whose machine label spells `name` — the tests' func scan
 /// (the label rides `FuncCode.name`; no lookup context).
 pub fn fn_named(prog: &rut_ir::program::Program, name: &str) -> Option<u32> {
     prog.funcs
         .iter()
-        .position(|f| f.name.as_ref() == name)
+        .position(|f| match f {
+            rut_ir::program::Func::Rut(fc) => fc.name.as_ref() == name,
+            rut_ir::program::Func::Host(_) => false,
+        })
         .map(|i| i as u32)
 }
 

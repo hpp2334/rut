@@ -238,7 +238,6 @@ impl Code {
             code,
             spans,
             pos,
-            host: None,
         }
     }
 }
@@ -282,7 +281,6 @@ impl Compile<'_> {
                 .decl(node)
                 .map(|d| d.name.text.clone())
                 .unwrap_or_else(|| "body".into()),
-            BodyKey::EngineNative(id) => format!("native@{}", id.0).into(),
         }
     }
     pub(crate) fn root_shape(&self, key: &BodyKey, ir: &TypedIr) -> TcResult<FuncShape> {
@@ -306,7 +304,6 @@ impl Compile<'_> {
                 .decl(node)
                 .map(|d| d.name.text.clone())
                 .unwrap_or_else(|| self.name_from_key(key)),
-            _ => self.name_from_key(key),
         };
         Ok(FuncShape {
             name,

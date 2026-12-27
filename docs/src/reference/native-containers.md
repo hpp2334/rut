@@ -22,20 +22,20 @@ export host function my_map_size(m: opaque) -> i32;
 Implementation — Rust bodies only; values stay sealed boxes:
 
 ```rust
-use rut_vm::interp::{HostRegistry, Vm};
-use rut_vm::{Opaque, OpaqueRef, Trap};
+use rut_vm::interp::Vm;
+use rut_vm::{HostPkg, Opaque, OpaqueRef, Trap};
 use std::collections::HashMap;
 
 struct MyMap { inner: HashMap<String, OpaqueRef> }
 
-pub fn my_map_module() -> HostRegistry {
-    let mut hosts = HostRegistry::new();
-    rut_vm::register!(hosts, "my_map::my_map_new", (i32,) -> OpaqueRef,
+pub fn my_map_pkg() -> HostPkg {
+    let mut pkg = HostPkg::new("my_map");
+    rut_vm::pkg_fn!(pkg, ("index.rut", "my_map_new"), (i32,) -> OpaqueRef,
         |vm: &mut Vm, cap: i32| {
             Ok(Opaque::alloc(vm, MyMap::with_capacity(cap.max(0) as usize))?
                 .handle().clone())
         });
-    rut_vm::register!(hosts, "my_map::my_map_set", (OpaqueRef, &str, OpaqueRef) -> (),
+    rut_vm::pkg_fn!(pkg, ("index.rut", "my_map_set"), (OpaqueRef, &str, OpaqueRef) -> (),
         |vm: &mut Vm, m: OpaqueRef, k: &str, v: OpaqueRef| {
             let map = Opaque::<MyMap>::from_handle(&m)?;
             map.with_mut(vm, |_vm, map| {         // exclusive, call-scoped
@@ -45,19 +45,26 @@ pub fn my_map_module() -> HostRegistry {
                 Ok(())
             })
         });
-    rut_vm::register!(hosts, "my_map::my_map_get", (OpaqueRef, &str) -> Option<OpaqueRef>,
+    rut_vm::pkg_fn!(pkg, ("index.rut", "my_map_get"), (OpaqueRef, &str) -> Option<OpaqueRef>,
         |vm: &mut Vm, m: OpaqueRef, k: &str| {
             let map = Opaque::<MyMap>::from_handle(&m)?;
             Ok(map.with(|map| map.inner.get(k).cloned())?) // Option<OpaqueRef>
         });
-    rut_vm::register!(hosts, "my_map::my_map_size", (OpaqueRef,) -> i32,
+    rut_vm::pkg_fn!(pkg, ("index.rut", "my_map_size"), (OpaqueRef,) -> i32,
         |_vm, m: OpaqueRef| {
             let map = Opaque::<MyMap>::from_handle(&m)?;
             Ok(map.with(|map| map.inner.len() as i32)?)
         });
-    hosts
+    pkg.build()
 }
+// the built pkg rides the chain: Session::builder().bundle(program).host(my_map_pkg())
 ```
+
+The locator is the structured `(module_path, leaf)` pair — `"index.rut"`
+for rows in the package root, `"net/index.rut"` for rows under `net/`.
+The driver resolves it against the mounted package's `Spec` and
+`ModuleTree` and derives the compiler `HostKey`; the linked row carries
+only its dense `HostBindingId`, display label and signature.
 
 Consumer side — an ordinary rut struct; every method is exactly one host
 call:
@@ -85,10 +92,10 @@ mismatch, checked, never a trap ([opaque](opaque.md)).
 | check lane | when | checks | errors to |
 |---|---|---|---|
 | **compile/verify** | compile / verify | every call vs the declared host rows: concrete types over the crossing set. Checking needs **no Rust**. | rut author |
-| **boot join** | boot | every host function referenced by rut code has a bound, signature-equal implementation — a pure data compare ([host functions](host-fns.md)). | loader / embedder |
+| **boot join** | boot | every `Func::Host` row in the linked program has a bound, signature-equal implementation under its dense `HostBindingId` — a pure data compare ([host functions](host-fns.md)). | loader / embedder |
 
-A name bound that no decl declares is an embedder startup error (typo
-guard). Drift between the halves never reaches a rut runtime.
+A binding id bound that no decl declares is an embedder startup error
+(typo guard). Drift between the halves never reaches a rut runtime.
 
 ## What crosses
 

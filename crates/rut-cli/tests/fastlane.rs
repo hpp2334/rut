@@ -45,27 +45,36 @@ offer function rt_bytes_keep(b: bytes) -> i64 { return keep_bytes(b); }
 /// copies — all bound infallibly where they can be (the hot lane's
 /// shape). `kept_str` captures the owned copy so the test can assert
 /// the host RECEIVED the data, not just its length.
-fn install_fastlane(hosts: &mut rut_vm::interp::HostRegistry, kept_str: Rc<RefCell<String>>) {
-    rut_vm::register!(hosts, "fastlane::id_i8", (i8,) -> i8, |_vm: &mut Vm, x: i8| x);
-    rut_vm::register!(hosts, "fastlane::id_i64", (i64,) -> i64, |_vm: &mut Vm, x: i64| x);
-    rut_vm::register!(hosts, "fastlane::id_u64", (u64,) -> u64, |_vm: &mut Vm, x: u64| x);
-    rut_vm::register!(hosts, "fastlane::id_f64", (f64,) -> f64, |_vm: &mut Vm, x: f64| x);
-    rut_vm::register!(hosts, "fastlane::id_bool", (bool,) -> bool, |_vm: &mut Vm, b: bool| b);
-    rut_vm::register!(hosts, "fastlane::len_str", (&str,) -> i64, |_vm: &mut Vm, s: &str| -> i64 {
+fn rid(plan: &rut_driver::HostPlan, leaf: &str) -> rut_ir::program::HostBindingId {
+    plan.binding_id("fastlane", "index.rut", leaf)
+        .expect("the fastlane row is declared")
+}
+
+fn install_fastlane(
+    hosts: &mut rut_vm::interp::HostRegistry,
+    plan: &rut_driver::HostPlan,
+    kept_str: Rc<RefCell<String>>,
+) {
+    rut_vm::register!(hosts, rid(plan, "id_i8"), (i8,) -> i8, |_vm: &mut Vm, x: i8| x);
+    rut_vm::register!(hosts, rid(plan, "id_i64"), (i64,) -> i64, |_vm: &mut Vm, x: i64| x);
+    rut_vm::register!(hosts, rid(plan, "id_u64"), (u64,) -> u64, |_vm: &mut Vm, x: u64| x);
+    rut_vm::register!(hosts, rid(plan, "id_f64"), (f64,) -> f64, |_vm: &mut Vm, x: f64| x);
+    rut_vm::register!(hosts, rid(plan, "id_bool"), (bool,) -> bool, |_vm: &mut Vm, b: bool| b);
+    rut_vm::register!(hosts, rid(plan, "len_str"), (&str,) -> i64, |_vm: &mut Vm, s: &str| -> i64 {
         s.len() as i64
     });
-    rut_vm::register!(hosts, "fastlane::sum_bytes", (&[u8],) -> i64, |_vm: &mut Vm, b: &[u8]| -> i64 {
+    rut_vm::register!(hosts, rid(plan, "sum_bytes"), (&[u8],) -> i64, |_vm: &mut Vm, b: &[u8]| -> i64 {
         b.iter().map(|&x| x as i64).sum()
     });
-    rut_vm::register!(hosts, "fastlane::keep_str", (String,) -> i64, move |_vm: &mut Vm, s: String| -> i64 {
+    rut_vm::register!(hosts, rid(plan, "keep_str"), (String,) -> i64, move |_vm: &mut Vm, s: String| -> i64 {
         let n = s.len() as i64;
         *kept_str.borrow_mut() = s;
         n
     });
-    rut_vm::register!(hosts, "fastlane::keep_bytes", (Vec<u8>,) -> i64, |_vm: &mut Vm, v: Vec<u8>| -> i64 {
+    rut_vm::register!(hosts, rid(plan, "keep_bytes"), (Vec<u8>,) -> i64, |_vm: &mut Vm, v: Vec<u8>| -> i64 {
         v.len() as i64
     });
-    rut_vm::register!(hosts, "fastlane::make_ref", () -> OpaqueRef, |vm: &mut Vm| -> OpaqueRef {
+    rut_vm::register!(hosts, rid(plan, "make_ref"), () -> OpaqueRef, |vm: &mut Vm| -> OpaqueRef {
         rut_vm::Opaque::alloc(vm, 42i64).expect("alloc").handle().clone()
     });
 }
@@ -83,7 +92,6 @@ fn vm_with_surface(kept_str: Rc<RefCell<String>>) -> Vm {
             .build(),
     );
     let program = program.root("app").build();
-    let expected = program.expected_host_fns();
     let compiled = rut_driver::Session::builder()
         .bundle(program)
         .build()
@@ -100,14 +108,16 @@ fn vm_with_surface(kept_str: Rc<RefCell<String>>) -> Vm {
             .collect::<Vec<_>>()
             .join("\n")
     );
+    let plan = compiled.host_plan().clone();
     let prog = compiled.graph.program.expect("compile");
     let limits = rut_vm::interp::Limits {
         fuel: Some(20_000_000),
         heap_limit_bytes: Some(16 * 1024 * 1024),
     };
     let mut hosts = rut_vm::interp::HostRegistry::new();
-    install_fastlane(&mut hosts, kept_str);
-    hosts.verify_against(&expected); // the surface ↔ the bodies, pre-boot
+    plan.install_engine(&mut hosts);
+    install_fastlane(&mut hosts, &plan, kept_str);
+    hosts.verify_against(&plan.expected()); // the surface ↔ the bodies, pre-boot
     rut_vm::interp::Vm::builder()
         .program(Rc::new(prog))
         .limits(limits)

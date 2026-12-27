@@ -79,14 +79,16 @@ fn run_lines(src: &str) -> Vec<String> {
     let prog = compiled.graph.program.expect("program");
     let lines = Rc::new(RefCell::new(Vec::<String>::new()));
     let sink = lines.clone();
-    let ctx = world()
+    let plan = world()
         .into_iter()
         .fold(rut_driver::Bundle::builder(), |b, p| b.pkg(p))
         .build()
-        .host_pkg_ctx();
+        .host_plan();
+    let ctx = plan.context();
     let mut hosts = rut_vm::interp::HostRegistry::new();
+    plan.install_engine(&mut hosts);
     for h in rut_ink::pkg(move |msg| sink.borrow_mut().push(msg.to_string())).hosts {
-        hosts.install_host_pkg(&ctx, h);
+        plan.install_pkg(&mut hosts, &ctx, h);
     }
     hosts.verify_against(&ctx.flatten());
     let limits = rut_vm::interp::Limits {
@@ -516,10 +518,12 @@ fn async_setup(src: &str) -> (rut_vm::interp::Vm, Rc<RefCell<Vec<String>>>) {
     let flat = prog;
     let sink = Rc::new(RefCell::new(Vec::<String>::new()));
     let sink2 = sink.clone();
-    let ctx = async_program(&pkgs).host_pkg_ctx();
+    let plan = async_program(&pkgs).host_plan();
+    let ctx = plan.context();
     let mut hosts = rut_vm::interp::HostRegistry::new();
+    plan.install_engine(&mut hosts);
     for h in rut_ink::pkg(move |m| sink2.borrow_mut().push(m.to_string())).hosts {
-        hosts.install_host_pkg(&ctx, h);
+        plan.install_pkg(&mut hosts, &ctx, h);
     }
     hosts.verify_against(&expected);
     let limits = rut_vm::interp::Limits {

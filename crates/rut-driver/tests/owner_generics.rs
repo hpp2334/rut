@@ -281,7 +281,7 @@ offer function go2() -> i64 {
     use rut_ir::ops::Op;
     let mut named_cell_i64 = false;
     for f in &p.funcs {
-        for op in &f.code {
+        for op in f.code() {
             let ty_operands: Vec<u32> = match op {
                 Op::NewCell { ty, .. }
                 | Op::MakeRecord { ty, .. }
@@ -321,9 +321,9 @@ offer function go2() -> i64 {
         .iter()
         .map(|f| {
             (
-                f.name.as_ref().to_string(),
-                f.params.iter().map(|&p| p.as_bits()).collect(),
-                f.ret.as_bits(),
+                f.name().to_string(),
+                f.params().iter().map(|&p| p.as_bits()).collect(),
+                f.ret().as_bits(),
             )
         })
         .collect();

@@ -424,17 +424,6 @@ impl Types {
 // FILED at the map's own doors; a file is entered only by a walk,
 // never here.
 
-/// Intern a synthesized name in the compile's table (a copy of the
-/// package's).
-pub(crate) fn intern(names: &mut Interner, s: &str) -> IdentId {
-    names.intern(s)
-}
-
-/// Look a name up in the compile's table (a copy of the package's).
-pub(crate) fn lookup_name(names: &Interner, s: &str) -> Option<IdentId> {
-    names.lookup(s)
-}
-
 /// Mint a synthesized row label: intern the spelling and carry the text
 /// the mint site built — never read a spelling back out of the id.
 pub(crate) fn mint(names: &mut Interner, s: &str) -> rut_ir::Name {

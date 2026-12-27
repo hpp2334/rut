@@ -34,6 +34,34 @@ fn one_pkg_program(pkg: &rut_driver::Pkg) -> rut_driver::Bundle {
     rut_driver::Bundle::builder().pkg(pkg.clone()).build()
 }
 
+fn demand_rows(
+    plan: &rut_driver::HostPlan,
+    package: &str,
+) -> BTreeMap<String, (Vec<Shape>, Shape)> {
+    plan.demand()
+        .rows()
+        .iter()
+        .filter(|r| r.package.as_ref() == package)
+        .map(|r| (r.leaf.to_string(), (r.params.clone(), r.ret)))
+        .collect()
+}
+
+fn server_plan() -> rut_driver::HostPlan {
+    let loaded = load_path(std::path::Path::new(SERVER_DIR), &empty()).unwrap();
+    let program = loaded
+        .pkgs()
+        .iter()
+        .cloned()
+        .fold(rut_driver::Bundle::builder(), |b, p| b.pkg(p))
+        .build();
+    program.host_plan()
+}
+
+fn server_id(plan: &rut_driver::HostPlan, leaf: &str) -> rut_ir::program::HostBindingId {
+    plan.binding_id("server", "index.rut", leaf)
+        .unwrap_or_else(|| panic!("server row `{leaf}`"))
+}
+
 #[test]
 fn ink_loads_from_its_zip_with_its_name_scope() {
     let loaded = rut_driver::Bundle::parse(rut_ink::ZIP).expect("the ink package zip loads");
@@ -42,12 +70,11 @@ fn ink_loads_from_its_zip_with_its_name_scope() {
     // the demand-side ctx partitions the rows the pkg's own source
     // declares (the rows are DERIVED at this door, never stored)
     let program = one_pkg_program(m);
-    assert!(program.host_pkg_ctx().is_mounted("ink"));
-    let rows = program
-        .host_pkg_ctx()
-        .rows_of("ink")
-        .expect("ink partitioned")
-        .clone();
+    let plan = program.host_plan();
+    let rows = demand_rows(&plan, "ink");
+    assert!(plan
+        .binding_id("ink", "index.rut", "create_logger")
+        .is_some());
     let mut want = BTreeMap::new();
     want.insert(
         "create_logger".to_string(),
@@ -72,11 +99,11 @@ fn server_loads_from_disk() {
     let loaded = load_path(std::path::Path::new(SERVER_DIR), &empty()).expect("server loads");
     assert_eq!(loaded.root_spec().map(Spec::pkg), Some("server"));
     let m = pkg_named(&loaded, "server");
-    let rows = one_pkg_program(m)
-        .host_pkg_ctx()
-        .rows_of("server")
-        .expect("server partitioned")
-        .clone();
+    let plan = one_pkg_program(m).host_plan();
+    let rows = demand_rows(&plan, "server");
+    assert!(plan
+        .binding_id("server", "index.rut", "subscribe")
+        .is_some());
     let mut want = BTreeMap::new();
     want.insert(
         "subscribe".to_string(),
@@ -224,10 +251,10 @@ fn ordinary_rows_ride_beside_host_rows() {
     )
     .build();
     let program = rut_driver::Bundle::builder().pkg(pkg).build();
-    let ctx = program.host_pkg_ctx();
-    assert!(ctx.is_mounted("test"), "the host row rides: {ctx:?}");
-    let rows = ctx.rows_of("test").expect("test partitioned");
+    let plan = program.host_plan();
+    let rows = demand_rows(&plan, "test");
     assert!(rows.contains_key("ping"), "{rows:?}");
+    assert!(plan.binding_id("test", "index.rut", "ping").is_some());
 }
 
 #[test]
@@ -240,9 +267,13 @@ fn a_staged_builtin_rows_are_expected_never_skipped() {
     let program = rut_driver::Bundle::builder()
         .pkg(rut_driver::Pkg::builder("builtin", "export host function probe() -> i64;\n").build())
         .build();
-    let expected = program.expected_host_fns();
+    let plan = program.host_plan();
+    let expected = plan.expected();
+    let id = plan
+        .binding_id("builtin", "index.rut", "probe")
+        .expect("the staged builtin's probe row");
     assert!(
-        expected.contains_key("builtin::probe"),
+        expected.contains_key(&id),
         "the staged builtin's rows are expected, never skipped: {expected:?}"
     );
 }
@@ -257,10 +288,11 @@ fn a_staged_builtin_rows_are_expected_never_skipped() {
 /// second param type to fabricate a runtime drift for the panic tests
 /// (a Rust-side drift cannot compile anymore — decision 7's point).
 fn server_registry(emit_second: Option<rut_ir::types::TypeId>) -> rut_vm::interp::HostRegistry {
+    let plan = server_plan();
     let mut hosts = rut_vm::interp::HostRegistry::new();
     rut_vm::register!(
         hosts,
-        "server::subscribe",
+        server_id(&plan, "subscribe"),
         (OpaqueRef, &str, &str) -> (),
         |_vm: &mut rut_vm::interp::Vm, _bus: OpaqueRef, _t: &str, _h: &str| (),
     );
@@ -268,7 +300,7 @@ fn server_registry(emit_second: Option<rut_ir::types::TypeId>) -> rut_vm::interp
         // the declared shape — `(OpaqueRef, str, str)`
         None | Some(TY_STR) => rut_vm::register!(
             hosts,
-            "server::emit",
+            server_id(&plan, "emit"),
             (OpaqueRef, &str, &str) -> (),
             |_vm: &mut rut_vm::interp::Vm, _bus: OpaqueRef, _t: &str, _h: &str| (),
         ),
@@ -276,7 +308,7 @@ fn server_registry(emit_second: Option<rut_ir::types::TypeId>) -> rut_vm::interp
         // (a RUST-side drift cannot compile anymore — that is decision 7)
         Some(rut_ir::types::TY_I64) => rut_vm::register!(
             hosts,
-            "server::emit",
+            server_id(&plan, "emit"),
             (OpaqueRef, i64, &str) -> (),
             |_vm: &mut rut_vm::interp::Vm, _bus: OpaqueRef, _n: i64, _h: &str| (),
         ),
@@ -286,14 +318,7 @@ fn server_registry(emit_second: Option<rut_ir::types::TypeId>) -> rut_vm::interp
 }
 
 fn server_expected() -> rut_vm::interp::ExpectedHostFns {
-    let loaded = load_path(std::path::Path::new(SERVER_DIR), &empty()).unwrap();
-    let program = loaded
-        .pkgs()
-        .iter()
-        .cloned()
-        .fold(rut_driver::Bundle::builder(), |b, p| b.pkg(p))
-        .build();
-    program.expected_host_fns()
+    server_plan().expected()
 }
 
 #[test]
@@ -304,7 +329,7 @@ fn a_matching_binding_table_verifies() {
         2,
         "exactly the two server fns: {expected:?}"
     );
-    assert!(expected.contains_key("server::subscribe"));
+    assert!(expected.contains_key(&server_id(&server_plan(), "subscribe")));
     let hosts = server_registry(Some(TY_STR));
     hosts.verify_against(&expected); // no panic — the contract holds
 }
@@ -312,12 +337,13 @@ fn a_matching_binding_table_verifies() {
 #[test]
 #[should_panic(expected = "declared by a mounted package but never bound")]
 fn a_missing_body_panics_early() {
-    let expected = server_expected();
+    let plan = server_plan();
+    let expected = plan.expected();
     // `emit` never registered — the panic names it, before the Vm exists
     let mut hosts = rut_vm::interp::HostRegistry::new();
     rut_vm::register!(
         hosts,
-        "server::subscribe",
+        server_id(&plan, "subscribe"),
         (OpaqueRef, &str, &str) -> (),
         |_vm: &mut rut_vm::interp::Vm, _bus: OpaqueRef, _t: &str, _h: &str| (),
     );
@@ -343,7 +369,7 @@ fn an_undeclared_binding_panics_early() {
     let mut hosts = server_registry(Some(TY_STR));
     rut_vm::register!(
         hosts,
-        "server::emits",
+        rut_ir::program::HostBindingId::from_bits(999),
         (OpaqueRef, &str, &str) -> (),
         |_vm: &mut rut_vm::interp::Vm, _bus: OpaqueRef, _t: &str, _h: &str| (),
     );
@@ -358,19 +384,13 @@ fn the_vm_new_join_refuses_an_unbound_thunk() {
         types: rut_ir::types::TypeTable::boot(),
         ..rut_ir::program::Program::default()
     };
-    prog.funcs.push(rut_ir::program::FuncCode {
-        name: "probe".into(),
-        params: vec![TY_STR],
-        ret: TY_NIL,
-        n_captures: 0,
-        regs: vec![],
-        argv: vec![],
-        labels: vec![],
-        code: vec![],
-        spans: vec![],
-        pos: vec![],
-        host: Some("server::probe".into()),
-    });
+    prog.funcs
+        .push(rut_ir::program::Func::Host(rut_ir::program::HostFuncCode {
+            binding: rut_ir::program::HostBindingId::from_bits(0),
+            label: "server:probe".into(),
+            params: vec![TY_STR],
+            ret: TY_NIL,
+        }));
     prog.finish();
     let limits = rut_vm::interp::Limits::default();
     let err = match rut_vm::interp::Vm::builder()
@@ -383,13 +403,18 @@ fn the_vm_new_join_refuses_an_unbound_thunk() {
         Ok(_) => panic!("an empty registry must not boot a program with host thunks"),
     };
     assert!(
-        err.msg.contains("server::probe") && err.msg.contains("never bound"),
+        err.msg.contains("server:probe") && err.msg.contains("never bound"),
         "the boot error names the unbound thunk: {}",
         err.msg
     );
     // with the body registered, the same program boots
     let mut hosts = rut_vm::interp::HostRegistry::new();
-    rut_vm::register!(hosts, "server::probe", (&str,) -> (), |_vm: &mut rut_vm::interp::Vm, _s: &str| ());
+    rut_vm::register!(
+        hosts,
+        rut_ir::program::HostBindingId::from_bits(0),
+        (&str,) -> (),
+        |_vm: &mut rut_vm::interp::Vm, _s: &str| ()
+    );
     assert!(rut_vm::interp::Vm::builder()
         .program(std::rc::Rc::new(prog))
         .limits(limits.clone())
@@ -413,54 +438,47 @@ fn host_pkg_context_partitions_per_pkg_and_keeps_async_rows_one_row() {
     )
     .build();
     let program = rut_driver::Bundle::builder().pkg(ink).pkg(engine).build();
-    let ctx = program.host_pkg_ctx();
-    // the partition: per-scope rows, scoped from the spec
-    let ink_rows = ctx.rows_of("ink").expect("ink partitioned");
+    let plan = program.host_plan();
+    let ctx = plan.context();
+    let ink_rows = demand_rows(&plan, "ink");
     assert!(ink_rows.contains_key("create_logger"));
     assert!(ink_rows.contains_key("logger_log"));
     assert!(!ink_rows.contains_key("probe"), "rows never cross scopes");
-    let engine = ctx.rows_of("engine").expect("engine partitioned");
-    // an async row is ONE row whose ret shape is `Future<bool>` — no
-    // family expansion
-    assert!(engine.contains_key("probe"), "{engine:?}");
+    let engine_rows = demand_rows(&plan, "engine");
+    assert!(engine_rows.contains_key("probe"), "{engine_rows:?}");
     assert_eq!(
-        engine["probe"].1,
+        engine_rows["probe"].1,
         Shape::future(Shape::elem(rut_ir::types::TY_BOOL)),
         "the async row answers Future<bool>"
     );
     for suffix in ["__start", "__yield", "__take", "__cancel"] {
         assert!(
-            !engine.contains_key(&format!("probe{suffix}")),
+            !engine_rows.contains_key(&format!("probe{suffix}")),
             "no family row probe{suffix}"
         );
     }
-    assert!(ctx.is_mounted("engine"));
-    let mounted: Vec<&str> = ["engine", "ink"]
-        .into_iter()
-        .filter(|s| ctx.is_mounted(s))
-        .collect();
-    assert_eq!(mounted, vec!["engine", "ink"], "only mounted scopes answer");
+    assert!(plan.binding_id("engine", "index.rut", "probe").is_some());
+    assert!(plan
+        .binding_id("ink", "index.rut", "create_logger")
+        .is_some());
 
-    // the raw-lane compatibility: the demand side IS the flatten
-    assert_eq!(program.expected_host_fns(), ctx.flatten());
+    assert_eq!(program.expected_host_fns(), plan.expected());
 
-    // the pkg contract pins re-run per-pkg: the ink pkg satisfies
-    // its scope's rows exactly
     let mut hosts = rut_vm::interp::HostRegistry::new();
     for h in rut_ink::pkg(|_| {}).hosts {
-        hosts.install_host_pkg(&ctx, h);
+        plan.install_pkg(&mut hosts, &ctx, h);
     }
-    // a pkg whose installer left a row out panics naming ITS scope —
-    // the engine rows are declared and nobody installed them here, so
-    // verify_against (the net) names the pkg's row
     let err = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
         hosts.verify_against(&ctx.flatten());
     }))
     .err()
     .and_then(|e| e.downcast_ref::<String>().cloned())
     .expect("verify panics on the uninstalled engine rows");
+    let engine_id = plan
+        .binding_id("engine", "index.rut", "probe")
+        .expect("engine probe");
     assert!(
-        err.contains("engine::") && err.contains("never bound"),
+        err.contains(&format!("#{engine_id}")) && err.contains("never bound"),
         "{err}"
     );
 }
@@ -502,15 +520,17 @@ fn a_missing_installer_panics_naming_the_pkg_and_blanket_installs_boot_clean() {
         "{:?}",
         compiled.graph.diags
     );
+    let plan = compiled.host_plan().clone();
     let prog = std::rc::Rc::new(compiled.graph.program.expect("linked"));
     let limits = Limits::default();
 
     // ONE installer (ink's) ran; server's never did — the boot
     // refuses naming the missing pkg's row (the net: today's join)
-    let ctx = program.host_pkg_ctx();
+    let ctx = plan.context();
     let mut hosts = HostRegistry::new();
+    plan.install_engine(&mut hosts);
     for h in rut_ink::pkg(|_| {}).hosts {
-        hosts.install_host_pkg(&ctx, h);
+        plan.install_pkg(&mut hosts, &ctx, h);
     }
     let err = match Vm::builder()
         .program(prog.clone())
@@ -521,18 +541,19 @@ fn a_missing_installer_panics_naming_the_pkg_and_blanket_installs_boot_clean() {
         Err(t) => t,
         Ok(_) => panic!("a missing installer must not boot the program"),
     };
-    assert!(err.msg.contains("server::subscribe"), "{}", err.msg);
+    assert!(err.msg.contains("server:subscribe"), "{}", err.msg);
     assert!(err.msg.contains("never bound"), "{}", err.msg);
 
-    // the blanket install: BOTH pkgs installed (server's rows bound as
-    // inert extras — the program never mounts a `server` use), boots clean
+    // the blanket install: BOTH pkgs installed, boots clean
     let mut hosts = HostRegistry::new();
+    plan.install_engine(&mut hosts);
     for h in rut_ink::pkg(|_| {}).hosts {
-        hosts.install_host_pkg(&ctx, h);
+        plan.install_pkg(&mut hosts, &ctx, h);
     }
     rut_vm::register!(
         hosts,
-        "server::subscribe",
+        plan.binding_id("server", "index.rut", "subscribe")
+            .expect("server subscribe"),
         (OpaqueRef, &str, &str) -> (),
         |_vm: &mut rut_vm::interp::Vm, _b: OpaqueRef, _t: &str, _h: &str| ()
     );
@@ -543,4 +564,48 @@ fn a_missing_installer_panics_naming_the_pkg_and_blanket_installs_boot_clean() {
         .build()
         .expect("the blanket install boots");
     let _: OpaqueRef = vm.call("main", ()).expect("main");
+}
+
+/// Two loaded package keys claiming one name keep separate bindings;
+/// a direct `.host(..)` offer names the package by bare name alone, so
+/// the ambiguous binding panics instead of guessing one key.
+#[test]
+fn two_same_name_specs_keep_separate_bindings_and_ambiguous_host_panics() {
+    use rut_compiler::{LoadedPackages, Manifest, ModuleSource, Spec, StagedPkg};
+    let spec1 = Spec::of("duo", 1).expect("a package name");
+    let spec2 = Spec::of("duo", 2).expect("a package name");
+    let staged = |spec: Spec| StagedPkg {
+        spec,
+        files: vec![ModuleSource::root(
+            "export host function f() -> i64;\n".to_string(),
+        )],
+        manifest: Manifest::lib("duo", &[]),
+        declared_by: None,
+        engine_builtin: false,
+    };
+    let loaded = LoadedPackages::from_staged(vec![staged(spec1.clone()), staged(spec2.clone())]);
+    assert_eq!(loaded.specs_named("duo").len(), 2);
+    let plan = rut_driver::HostPlan::from_packages(&loaded);
+    let id1 = plan
+        .binding_id_in(&spec1, "index.rut", "f")
+        .expect("first key's row");
+    let id2 = plan
+        .binding_id_in(&spec2, "index.rut", "f")
+        .expect("second key's row");
+    assert_ne!(id1, id2, "same-name specs keep separate binding ids");
+    assert!(
+        plan.binding_id("duo", "index.rut", "f").is_none(),
+        "a bare name naming two keys has no unique locator"
+    );
+    let err = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        plan.bind_pkg(rut_vm::HostPkg::new("duo"));
+    }))
+    .expect_err("binding a bare ambiguous host pkg panics");
+    let msg = err
+        .downcast_ref::<String>()
+        .cloned()
+        .or_else(|| err.downcast_ref::<&str>().map(|s| s.to_string()))
+        .unwrap_or_default();
+    assert!(msg.contains("ambiguous"), "{msg}");
+    assert!(msg.contains("duo"), "{msg}");
 }

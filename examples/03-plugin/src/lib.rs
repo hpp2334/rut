@@ -240,7 +240,7 @@ fn install() -> rut_vm::HostPkg {
     let mut pkg = rut_vm::HostPkg::new("server");
     rut_vm::pkg_fn!(
         pkg,
-        "subscribe",
+        ("index.rut", "subscribe"),
         (Opaque<EventBus>, &str, &str) -> (),
         |vm: &mut Vm, bus: Opaque<EventBus>, topic: &str, handler: &str| -> Result<(), Trap> {
             bus.with_mut(vm, |_vm, b| b.subscriptions.insert(topic.to_string(), handler.to_string()))?;
@@ -250,7 +250,7 @@ fn install() -> rut_vm::HostPkg {
 
     rut_vm::pkg_fn!(
         pkg,
-        "emit",
+        ("index.rut", "emit"),
         (Opaque<EventBus>, &str, &str) -> (),
         |vm: &mut Vm, bus: Opaque<EventBus>, topic: &str, handler: &str| -> Result<(), Trap> {
             // The bus stays MUTABLY BORROWED across the nested vm.call

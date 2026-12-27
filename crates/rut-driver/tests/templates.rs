@@ -60,7 +60,7 @@ offer function main() -> i32 {
     let g = compile(&[("lib", HOLDER, &[]), ("app", app, &["lib"])], "app");
     assert!(g.diags.is_empty(), "{:?}", diags(&g));
     let p = g.program.unwrap();
-    let names: Vec<&str> = p.funcs.iter().map(|f| f.name.as_ref()).collect();
+    let names: Vec<&str> = p.funcs.iter().map(|f| f.name()).collect();
     assert!(names.contains(&"Holder$init.tag<i32>"), "{names:?}");
     assert!(names.contains(&"Holder$init.tag<str>"), "{names:?}");
     assert_eq!(vm(p, 1_000_000).call::<_, i32>("main", ()).unwrap(), 12);
@@ -133,7 +133,7 @@ offer function main() -> i32 { return apply<i32>(7) + apply<str>("a").len() as i
     assert_eq!(
         p.funcs
             .iter()
-            .filter(|f| f.name.as_ref().starts_with("lambda@"))
+            .filter(|f| f.name().starts_with("lambda@"))
             .count(),
         2,
         "one lambda body per enclosing substitution"
@@ -160,7 +160,7 @@ offer function main() -> i32 {
     assert!(
         p.funcs
             .iter()
-            .filter(|f| f.name.as_ref().starts_with("async@"))
+            .filter(|f| f.name().starts_with("async@"))
             .count()
             >= 1
     );
@@ -220,7 +220,7 @@ offer function main() -> i32 {
     let g = compile(&[("app", src, &[])], "app");
     assert!(g.diags.is_empty(), "{:?}", diags(&g));
     let p = g.program.unwrap();
-    let names: Vec<&str> = p.funcs.iter().map(|f| f.name.as_ref()).collect();
+    let names: Vec<&str> = p.funcs.iter().map(|f| f.name()).collect();
     assert!(names.contains(&"show<i32>"), "{names:?}");
     assert_eq!(vm(p, 1_000_000).call::<_, i32>("main", ()).unwrap(), 3);
 }
@@ -242,7 +242,7 @@ offer function main() -> i32 { return 0; }
     let g = compile(&[("app", src, &[])], "app");
     assert!(g.diags.is_empty(), "{:?}", diags(&g));
     let p = g.program.unwrap();
-    let names: Vec<&str> = p.funcs.iter().map(|f| f.name.as_ref()).collect();
+    let names: Vec<&str> = p.funcs.iter().map(|f| f.name()).collect();
     assert!(names.contains(&"show<i32>"), "{names:?}");
 }
 
@@ -264,7 +264,7 @@ offer function main() -> i32 { return 0; }
     let g = compile(&[("lib", lib, &[]), ("app", app, &["lib"])], "app");
     assert!(g.diags.is_empty(), "{:?}", diags(&g));
     let p = g.program.unwrap();
-    let names: Vec<&str> = p.funcs.iter().map(|f| f.name.as_ref()).collect();
+    let names: Vec<&str> = p.funcs.iter().map(|f| f.name()).collect();
     assert!(names.contains(&"get<i64>"), "{names:?}");
 }
 
@@ -277,7 +277,7 @@ offer function main() -> i32 { let s = S { }; let g = s.f; return g(); }
     let g = compile(&[("app", src, &[])], "app");
     assert!(g.diags.is_empty(), "{:?}", diags(&g));
     let p = g.program.unwrap();
-    let names: Vec<&str> = p.funcs.iter().map(|f| f.name.as_ref()).collect();
+    let names: Vec<&str> = p.funcs.iter().map(|f| f.name()).collect();
     assert!(names.iter().any(|n| n.starts_with("S$init.f")), "{names:?}");
     assert!(names.iter().any(|n| n.starts_with("lambda@")), "{names:?}");
     assert_eq!(vm(p, 1_000_000).call::<_, i32>("main", ()).unwrap(), 4);
@@ -339,10 +339,10 @@ offer function main() -> i32 { return 0; }
     let g = compile(&[("app", src, &[])], "app");
     assert!(g.diags.is_empty(), "{:?}", diags(&g));
     let p = g.program.unwrap();
-    let names: Vec<&str> = p.funcs.iter().map(|f| f.name.as_ref()).collect();
+    let names: Vec<&str> = p.funcs.iter().map(|f| f.name()).collect();
     assert!(names.contains(&"select2<i32, i32>"), "{names:?}");
     assert!(
-        p.funcs.iter().any(|f| f.code.iter().any(|op| matches!(
+        p.funcs.iter().any(|f| f.code().iter().any(|op| matches!(
             op,
             rut_ir::ops::Op::CallNat {
                 nat: rut_ir::ops::Nat::Race2,
@@ -370,10 +370,10 @@ offer function main() -> i32 { return 0; }
     let g = compile(&[("app", src, &[])], "app");
     assert!(g.diags.is_empty(), "{:?}", diags(&g));
     let p = g.program.unwrap();
-    let names: Vec<&str> = p.funcs.iter().map(|f| f.name.as_ref()).collect();
+    let names: Vec<&str> = p.funcs.iter().map(|f| f.name()).collect();
     assert!(names.contains(&"select_all<i32>"), "{names:?}");
     assert!(
-        p.funcs.iter().any(|f| f.code.iter().any(|op| matches!(
+        p.funcs.iter().any(|f| f.code().iter().any(|op| matches!(
             op,
             rut_ir::ops::Op::CallNat {
                 nat: rut_ir::ops::Nat::RaceAll,
@@ -398,10 +398,10 @@ offer function main() -> i32 {
     let g = compile(&[("app", src, &[])], "app");
     assert!(g.diags.is_empty(), "{:?}", diags(&g));
     let p = g.program.unwrap();
-    let names: Vec<&str> = p.funcs.iter().map(|f| f.name.as_ref()).collect();
+    let names: Vec<&str> = p.funcs.iter().map(|f| f.name()).collect();
     assert!(names.contains(&"completer<i32>"), "{names:?}");
     assert!(
-        p.funcs.iter().any(|f| f.code.iter().any(|op| matches!(
+        p.funcs.iter().any(|f| f.code().iter().any(|op| matches!(
             op,
             rut_ir::ops::Op::CallNat {
                 nat: rut_ir::ops::Nat::CompleterNew,
@@ -428,7 +428,7 @@ offer function main() -> i32 {
     let g = compile(&[("lib", lib, &[]), ("app", app, &["lib"])], "app");
     assert!(g.diags.is_empty(), "{:?}", diags(&g));
     let p = g.program.unwrap();
-    let names: Vec<&str> = p.funcs.iter().map(|f| f.name.as_ref()).collect();
+    let names: Vec<&str> = p.funcs.iter().map(|f| f.name()).collect();
     assert_eq!(
         names.iter().filter(|n| **n == "pass<i32>").count(),
         1,
@@ -452,7 +452,7 @@ offer function main() -> i32 { return 0; }
     let g = compile(&[("app", src, &[])], "app");
     assert!(g.diags.is_empty(), "{:?}", diags(&g));
     let p = g.program.unwrap();
-    let names: Vec<&str> = p.funcs.iter().map(|f| f.name.as_ref()).collect();
+    let names: Vec<&str> = p.funcs.iter().map(|f| f.name()).collect();
     assert_eq!(
         names.iter().filter(|n| **n == "helper").count(),
         1,
@@ -478,7 +478,7 @@ offer function main() -> i32 { return 0; }
     let g = compile(&[("app", src, &[])], "app");
     assert!(g.diags.is_empty(), "{:?}", diags(&g));
     let p = g.program.unwrap();
-    let names: Vec<&str> = p.funcs.iter().map(|f| f.name.as_ref()).collect();
+    let names: Vec<&str> = p.funcs.iter().map(|f| f.name()).collect();
     assert_eq!(
         names.iter().filter(|n| **n == "rec").count(),
         1,
@@ -503,7 +503,7 @@ offer function main() -> i32 { return 0; }
     let g = compile(&[("app", src, &[])], "app");
     assert!(g.diags.is_empty(), "{:?}", diags(&g));
     let p = g.program.unwrap();
-    let names: Vec<&str> = p.funcs.iter().map(|f| f.name.as_ref()).collect();
+    let names: Vec<&str> = p.funcs.iter().map(|f| f.name()).collect();
     assert_eq!(names.iter().filter(|n| **n == "a").count(), 1, "{names:?}");
     assert_eq!(names.iter().filter(|n| **n == "b").count(), 1, "{names:?}");
 }

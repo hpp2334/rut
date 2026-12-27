@@ -9,9 +9,7 @@
 //! `Future<str> was not minted` at the mint call. This pins the lane
 //! end to end: `completer<?str>()` mints, resolves, and drains.
 
-use std::rc::Rc;
-
-use rut_vm::interp::{HostRegistry, Limits, Vm};
+use rut_vm::interp::{Limits, Vm};
 
 /// Compile `src`, run `main`, and drain the driving loop.
 fn run_main(src: &str) -> Result<(), String> {
@@ -23,7 +21,6 @@ fn run_main(src: &str) -> Result<(), String> {
                 .build(),
         )
         .build();
-    let expected = bundle.expected_host_fns();
     let compiled = rut_driver::Session::builder()
         .bundle(bundle)
         .build()
@@ -32,17 +29,16 @@ fn run_main(src: &str) -> Result<(), String> {
     if !compiled.graph.diags.is_empty() {
         return Err(format!("{:?}", compiled.graph.diags));
     }
-    let prog = compiled.graph.program.expect("linked program");
-    let hosts = HostRegistry::new();
-    hosts.verify_against(&expected);
+    compiled
+        .hosts
+        .verify_against(&compiled.host_plan().expected());
     let limits = Limits {
         fuel: Some(2_000_000),
         heap_limit_bytes: Some(16 * 1024 * 1024),
     };
-    let mut vm = Vm::builder()
-        .program(Rc::new(prog))
+    let mut vm = Vm::new_from_compiled(compiled)
+        .map_err(|e| e.msg)?
         .limits(limits)
-        .hosts(hosts)
         .build()
         .map_err(|e| e.msg)?;
     vm.call::<_, ()>("main", ()).map_err(|t| t.msg)?;

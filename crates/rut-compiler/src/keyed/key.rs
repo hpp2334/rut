@@ -152,7 +152,6 @@ pub(crate) enum BodyKey {
         node: NodeKey,
         type_args: Vec<TypeKey>,
     },
-    EngineNative(NativeId),
 }
 
 /// A builtin member operation's key: the well-known symbol — a
@@ -291,7 +290,6 @@ impl BodyKey {
             BodyKey::Node { type_args, .. } => {
                 type_args.iter().any(TypeKey::mentions_generic_param)
             }
-            BodyKey::EngineNative(_) => false,
         }
     }
 }
@@ -403,7 +401,6 @@ impl BodyKey {
                 node: node.clone(),
                 type_args: type_args.iter().map(|t| t.in_names(names)).collect(),
             },
-            BodyKey::EngineNative(id) => BodyKey::EngineNative(*id),
         }
     }
 }

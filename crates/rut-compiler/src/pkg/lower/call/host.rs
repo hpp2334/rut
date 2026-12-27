@@ -2,36 +2,37 @@
 //! `Future<T>` for a `host async function`.
 
 use super::super::*;
-use crate::keyed::{BodyKey, NativeId, NativeTable, NodeKey, TypeKey};
+use crate::keyed::{BodyCode, BodyKey, HostBodyCode, NativeId, NativeTable, NodeKey, TypeKey};
+use crate::session::HostKey;
 
 impl<'a, 'b> Lowerer<'a, 'b> {
-    /// Synthesize the EngineNative body for a StackTrace/Weak member
-    /// reference from the intrinsic table's wire signature.
+    /// Synthesize the host body for a StackTrace/Weak member reference
+    /// from the intrinsic table's wire signature. The row is an
+    /// ordinary host row under the member declaration's `BodyKey::Node`
+    /// and `HostKey::builtin` (`ModuleId(0)`).
     pub(crate) fn synth_engine_native(
         &mut self,
         id: NativeId,
+        member: &NodeKey,
         sp: ModuleFileSpan,
     ) -> TcResult<u32> {
         let e = NativeTable::get().entry(id).ok_or(())?;
-        let key = BodyKey::EngineNative(id);
-        let reg: Box<str> = format!("builtin::{}", e.host).into();
+        let key = BodyKey::Node {
+            node: member.clone(),
+            type_args: Vec::new(),
+        };
         let params_ids = self.resolve_wire_keys(&e.params, sp)?;
         let ret_id = self.resolve_wire_key(&e.ret, sp)?;
+        let host_key = HostKey::builtin(&member.pkg, e.host);
         let slot = self.compile.build.body_slot(key.clone()).0;
-        let code = rut_ir::program::FuncCode {
-            name: reg.clone(),
-            host: Some(reg),
-            params: params_ids,
-            ret: ret_id,
-            regs: vec![],
-            n_captures: 0,
-            argv: vec![],
-            labels: vec![],
-            code: vec![],
-            spans: vec![],
-            pos: vec![],
-        };
-        self.compile.build.define_body(key, code);
+        self.compile.build.define_body(
+            key,
+            BodyCode::Host(HostBodyCode {
+                host_key,
+                params: params_ids,
+                ret: ret_id,
+            }),
+        );
         Ok(slot)
     }
 

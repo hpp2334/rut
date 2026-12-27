@@ -33,7 +33,8 @@ fn make_host() -> WebHost<FakeDom> {
     shared.borrow_mut().dom.seed_page("div", "app"); // the twin's index.html
 
     // the raw `web` rows join the compiled registry
-    hosts::install_web_hosts(&mut compiled.hosts, &shared);
+    let plan = compiled.host_plan().clone();
+    hosts::install_web_hosts(&mut compiled.hosts, &plan, &shared);
     compiled.hosts.verify_against(&expected);
 
     let vm = Vm::new_from_compiled(compiled)
@@ -341,8 +342,11 @@ fn rfc0025_bound_but_undeclared_panics_at_verify() {
     // NO `web` pkg offered — core only (the auto-ride). The binding's
     // shape is the correct one; the SURFACE is what's missing.
     let expected = rut_driver::Bundle::builder().build().expected_host_fns();
+    let id = mounted_probe()
+        .host_binding_id("web", "index.rut", "ui_get")
+        .expect("the web pkg declares ui_get");
     let mut hosts = HostRegistry::new();
-    hosts.register::<_, (&str,), OpaqueRef, _>("web::ui_get", {
+    hosts.register::<_, (&str,), OpaqueRef, _>(id, {
         move |_vm: &mut Vm, _id: &str| -> Result<OpaqueRef, Trap> {
             unreachable!("never called — the contract check runs before any rut code")
         }
@@ -353,14 +357,18 @@ fn rfc0025_bound_but_undeclared_panics_at_verify() {
 #[test]
 #[should_panic(expected = "signature drift")]
 fn rfc0025_signature_drift_panics_at_verify() {
-    let expected = mount::expected_host_fns(&mounted_probe());
+    let plan = mount::host_plan(&mounted_probe());
+    let expected = plan.expected();
     let (slot, sink) = state::weak_sink_slot::<FakeDom>();
     let shared = Rc::new(RefCell::new(WebState::new(FakeDom::new(sink))));
     state::bind_weak_sink(&slot, &shared);
     let mut hosts = HostRegistry::new();
-    hosts::install_web_hosts(&mut hosts, &shared);
+    hosts::install_web_hosts(&mut hosts, &plan, &shared);
     // rebind tim_after with the WRONG shape: (str) instead of (i64, str)
-    hosts.register::<_, (String,), (), _>("web::tim_after", {
+    let id = plan
+        .binding_id("web", "index.rut", "tim_after")
+        .expect("the web pkg declares tim_after");
+    hosts.register::<_, (String,), (), _>(id, {
         move |_vm: &mut Vm, _tag: String| -> Result<(), Trap> {
             unreachable!("never called — the contract check runs first")
         }

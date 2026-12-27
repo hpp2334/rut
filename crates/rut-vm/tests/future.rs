@@ -28,4 +28,4 @@ mod task;
 #[path = "future/timer.rs"]
 mod timer;
 
-pub(crate) use fixture::{log_const, log_hosts, log_row, Prog};
+pub(crate) use fixture::{bid, log_const, log_hosts, log_row, Prog};

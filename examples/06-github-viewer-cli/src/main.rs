@@ -124,8 +124,9 @@ fn main() {
     // the binary and its tests cannot drift apart again
     let expected = world::expected();
     let mut compiled2 = compiled;
+    let plan = compiled2.host_plan().clone();
     let hosts = &mut compiled2.hosts;
-    rut_vm::register!(hosts, "rgh_host::out", (&str,) -> (),
+    rut_vm::register!(hosts, plan.binding_id("rgh_host", "index.rut", "out").expect("rgh_host row"), (&str,) -> (),
     |_vm: &mut Vm, s: &str| -> Result<(), Trap> {
         let mut o = std::io::stdout().lock();
         let _ = o.write_all(s.as_bytes());
@@ -133,7 +134,7 @@ fn main() {
         let _ = o.flush();
         Ok(())
     });
-    rut_vm::register!(hosts, "rgh_host::eprint", (&str,) -> (),
+    rut_vm::register!(hosts, plan.binding_id("rgh_host", "index.rut", "eprint").expect("rgh_host row"), (&str,) -> (),
     |_vm: &mut Vm, s: &str| -> Result<(), Trap> {
         let mut o = std::io::stderr().lock();
         let _ = o.write_all(s.as_bytes());
@@ -141,14 +142,14 @@ fn main() {
         let _ = o.flush();
         Ok(())
     });
-    rut_vm::register!(hosts, "rgh_host::write_file", (&str, Vec<u8>) -> Option<String>,
+    rut_vm::register!(hosts, plan.binding_id("rgh_host", "index.rut", "write_file").expect("rgh_host row"), (&str, Vec<u8>) -> Option<String>,
     |_vm: &mut Vm, path: &str, data: Vec<u8>| -> Result<Option<String>, Trap> {
         match std::fs::write(path, &data) {
             Ok(()) => Ok(None), // the flat nil — written
             Err(e) => Ok(Some(e.to_string())), // the io error's text
         }
     });
-    rut_vm::register!(hosts, "rgh_host::append_file", (&str, Vec<u8>) -> Option<String>,
+    rut_vm::register!(hosts, plan.binding_id("rgh_host", "index.rut", "append_file").expect("rgh_host row"), (&str, Vec<u8>) -> Option<String>,
     |_vm: &mut Vm, path: &str, data: Vec<u8>| -> Result<Option<String>, Trap> {
         use std::io::Write as _;
         let mut f = match std::fs::OpenOptions::new().create(true).append(true).open(path) {
@@ -160,7 +161,7 @@ fn main() {
             Err(e) => Ok(Some(e.to_string())),
         }
     });
-    rut_vm::register!(hosts, "rgh_host::exit", (i32,) -> (),
+    rut_vm::register!(hosts, plan.binding_id("rgh_host", "index.rut", "exit").expect("rgh_host row"), (i32,) -> (),
     |_vm: &mut Vm, code: i32| -> Result<(), Trap> {
         // the brain's one-way door: the drive dies here with the
         // code it carried

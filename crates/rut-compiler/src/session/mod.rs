@@ -51,7 +51,7 @@ mod load;
 
 pub(crate) use error::ResolveError;
 pub(crate) use load::Pkg;
-pub use load::{HostRow, StagedPkg};
+pub use load::{HostBindings, HostKey, HostRow, StagedPkg};
 
 use std::borrow::Cow;
 use std::collections::BTreeMap;
@@ -60,6 +60,7 @@ use rut_ast::lexer::diag::Diag;
 use rut_ir::sym;
 
 use crate::identity::Spec;
+use crate::module_tree::ModuleId;
 use crate::GraphOutput;
 
 /// The builder of added staged packages — the one-shot compile face.
@@ -85,10 +86,19 @@ pub struct Compilation {
     pub packages: LoadedPackages,
 }
 
+impl Compilation {
+    /// The compile's pure `HostKey -> HostBindingId` mapping.
+    pub fn host_bindings(&self) -> &HostBindings {
+        self.packages.host_bindings()
+    }
+}
+
 /// The sealed read-only view of the packages a compile parsed: its
-/// files are the texts diagnostics render against.
+/// files are the texts diagnostics render against, and the pure host
+/// binding table its compile assigned.
 pub struct LoadedPackages {
     table: PackageTable,
+    host_bindings: HostBindings,
 }
 
 /// the session's packages — every read door's only input
@@ -320,15 +330,38 @@ impl Compiler {
         for pkg in self.staged {
             table.load(pkg);
         }
-        let graph = crate::graph::Walk::compile(&table, root);
+        let host_bindings = crate::host::bindings_of(&table);
+        let graph = crate::graph::Walk::compile(&table, root, &host_bindings);
         Compilation {
             graph,
-            packages: LoadedPackages { table },
+            packages: LoadedPackages {
+                table,
+                host_bindings,
+            },
         }
     }
 }
 
 impl LoadedPackages {
+    /// Parse staged packages once into the read-only view (the demand
+    /// side's pre-compile door — no compile, no link).
+    pub fn from_staged(pkgs: Vec<StagedPkg>) -> LoadedPackages {
+        let mut table = PackageTable::default();
+        for pkg in pkgs {
+            table.load(pkg);
+        }
+        let host_bindings = crate::host::bindings_of(&table);
+        LoadedPackages {
+            table,
+            host_bindings,
+        }
+    }
+
+    /// The pure compiler host binding table (`HostKey <-> HostBindingId`).
+    pub fn host_bindings(&self) -> &HostBindings {
+        &self.host_bindings
+    }
+
     /// Every parsed package's declared host rows, in spec order: the
     /// `host fn` decls lowered through the one row-lowering. A file
     /// that did not parse contributes no rows (the compile reports the
@@ -336,8 +369,65 @@ impl LoadedPackages {
     pub fn host_rows(&self) -> Vec<(Spec, Vec<HostRow>)> {
         self.table
             .packages()
-            .map(|(spec, pkg)| (spec.clone(), crate::host::rows_of(&pkg.files, &pkg.modules)))
+            .map(|(spec, pkg)| {
+                (
+                    spec.clone(),
+                    crate::host::rows_of(&pkg.files, spec, pkg.engine_builtin),
+                )
+            })
             .collect()
+    }
+
+    /// Every loaded package key, in key order.
+    pub fn specs(&self) -> Vec<Spec> {
+        self.table.specs()
+    }
+
+    /// The loaded package keys claiming `name`, in key order.
+    pub fn specs_named(&self, name: &str) -> Vec<Spec> {
+        self.table
+            .rows
+            .values()
+            .filter(|row| row.pkg.spec.pkg() == name)
+            .map(|row| row.pkg.spec.clone())
+            .collect()
+    }
+
+    /// The marked engine prelude's package key, if loaded.
+    pub fn engine_builtin_spec(&self) -> Option<&Spec> {
+        self.table.prelude().map(|pkg| &pkg.spec)
+    }
+
+    /// One package module's exact module path (`index.rut`, `net/index.rut`).
+    pub fn module_path(&self, spec: &Spec, module: ModuleId) -> Option<&str> {
+        let pkg = &self.table.rows.get(spec)?.pkg;
+        ((module.0 as usize) < pkg.files.len()).then(|| pkg.modules.module_path(module))
+    }
+
+    /// Resolve an exact source host locator `(package_name, module_path, leaf)`
+    /// to the compiler `HostKey` — unique package name, exact module path
+    /// (`row_of_module_path`), refusing doubled spellings; `None` unless
+    /// the package declares that `Linkage::Host` row.
+    pub fn host_locator(&self, package: &str, module_path: &str, leaf: &str) -> Option<HostKey> {
+        let specs = self.specs_named(package);
+        let [spec] = specs.as_slice() else {
+            return None;
+        };
+        self.host_key_in(spec, module_path, leaf)
+    }
+
+    /// Resolve an exact source host locator within one package key.
+    pub fn host_key_in(&self, spec: &Spec, module_path: &str, leaf: &str) -> Option<HostKey> {
+        let pkg = &self.table.rows.get(spec)?.pkg;
+        if !pkg.modules.doubled().is_empty() {
+            return None;
+        }
+        let module = pkg.modules.row_of_module_path(module_path)?;
+        let key = HostKey::for_decl(spec, module, leaf, pkg.engine_builtin);
+        crate::host::rows_of(&pkg.files, spec, pkg.engine_builtin)
+            .iter()
+            .any(|row| row.key() == &key)
+            .then_some(key)
     }
 
     /// How many packages the view holds — the `Debug` read.
@@ -372,9 +462,5 @@ impl LoadedPackages {
 /// (the `Bundle::expected_host_fns` / `host_pkg_ctx` lane — declared
 /// rows without compiling).
 pub fn host_rows(pkgs: Vec<StagedPkg>) -> Vec<(Spec, Vec<HostRow>)> {
-    let mut table = PackageTable::default();
-    for pkg in pkgs {
-        table.load(pkg);
-    }
-    LoadedPackages { table }.host_rows()
+    LoadedPackages::from_staged(pkgs).host_rows()
 }

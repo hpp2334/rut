@@ -79,6 +79,8 @@ fn classics_run_clean() {
             ));
             continue;
         }
+        let plan = out.host_plan().clone();
+        let ctx = plan.context();
         let Some(prog) = out.graph.program else {
             failures.push(format!("{name}: no binary emitted"));
             continue;
@@ -91,17 +93,11 @@ fn classics_run_clean() {
         // carries ink's thunks (mount = declare =
         // install). The log sink discards: the run's truth here is the
         // trap channel, not the bytes.
-        // the installs against the offered world's rows snapshot
-        let mut program = rut_driver::Bundle::builder();
-        let walked = rut_driver::Bundle::parse(rut_ink::ZIP)
-            .expect("a package crate's zip is the packer's own bytes");
-        for p in walked.pkgs() {
-            program = program.pkg(p.clone());
-        }
-        let ctx = program.build().host_pkg_ctx();
         let mut hosts = rut_vm::interp::HostRegistry::new();
+        plan.install_engine(&mut hosts);
         for h in rut_ink::pkg(|_| {}).hosts {
-            hosts.install_host_pkg(&ctx, h);
+            let bound = plan.bind_pkg(h);
+            hosts.install_host_pkg(&ctx, bound);
         }
         let mut vm = match rut_vm::interp::Vm::builder()
             .program(Rc::new(prog))

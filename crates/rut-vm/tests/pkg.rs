@@ -1,26 +1,50 @@
-//! The host pkg builders' contract tests: scope prefixing, the one-installer
-//! law, the declared/bound checks, the one-row async contract, and the
-//! worker-born answer (`Hosted<T>`) marshaled on the VM thread at the poll.
+//! The host pkg builders' contract tests: structured locator binding, the
+//! one-installer law, the declared/bound checks, the one-row async
+//! contract, and the worker-born answer (`Hosted<T>`) marshaled on the VM
+//! thread at the poll.
 
+use rut_ir::program::{Func, FuncCode, HostBindingId, HostFuncCode, Program};
 use rut_ir::types::{Shape, TypeId, TypeTable, TY_I64, TY_OPAQUE, TY_STR};
-use rut_vm::interp::{Answer, HostRegistry, Vm, Wait};
+use rut_vm::interp::{Answer, BoundHostPkg, HostRegistry, Vm, Wait};
 use rut_vm::{HostPayload, HostPkg, HostPkgContext, Hosted, Opaque};
 use std::cell::RefCell;
 use std::rc::Rc;
 
-/// The declared shape of a pkg world: one scope with two rows
-/// (every row the pkg declares MUST be bound by its installer).
+fn bid(name: &str) -> HostBindingId {
+    let mut h = 2166136261u32;
+    for b in name.bytes() {
+        h ^= b as u32;
+        h = h.wrapping_mul(16777619);
+    }
+    HostBindingId::from_bits(h)
+}
+
+fn loc_id(module: &str, leaf: &str) -> HostBindingId {
+    bid(&format!("{module}:{leaf}"))
+}
+
+/// Bind a builder through a test resolver (declared locators bind, undeclared
+/// rows go inert) and carry the context's declared ids as expected.
+fn bind(pkg: HostPkg, ctx: &HostPkgContext) -> BoundHostPkg {
+    let mut b = pkg.bind(|_, module, leaf| {
+        let id = loc_id(module, leaf);
+        ctx.is_declared(id).then_some(id)
+    });
+    b.expect_all(ctx.flatten().keys().copied());
+    b
+}
+
+/// The declared shape of a pkg world: one package with two rows (every row
+/// the pkg declares MUST be bound by its installer).
 fn two_pkg_ctx() -> HostPkgContext {
     let mut ctx = HostPkgContext::default();
     ctx.declare(
-        "mathy",
-        "abs",
+        loc_id("index.rut", "abs"),
         vec![Shape::elem(TY_I64)],
         Shape::elem(TY_I64),
     );
     ctx.declare(
-        "mathy",
-        "neg",
+        loc_id("index.rut", "neg"),
         vec![Shape::elem(TY_I64)],
         Shape::elem(TY_I64),
     );
@@ -29,8 +53,8 @@ fn two_pkg_ctx() -> HostPkgContext {
 
 fn mathy_pkg() -> HostPkg {
     let mut pkg = HostPkg::new("mathy");
-    pkg.register::<_, (i64,), i64, _>("abs", |_vm: &mut Vm, x: i64| x.abs());
-    pkg.register::<_, (i64,), i64, _>("neg", |_vm: &mut Vm, x: i64| -x);
+    pkg.register::<_, (i64,), i64, _>(("index.rut", "abs"), |_vm: &mut Vm, x: i64| x.abs());
+    pkg.register::<_, (i64,), i64, _>(("index.rut", "neg"), |_vm: &mut Vm, x: i64| -x);
     pkg.build()
 }
 
@@ -38,7 +62,7 @@ fn mathy_pkg() -> HostPkg {
 fn rows_register_under_the_pkg_scope_alone() {
     let ctx = two_pkg_ctx();
     let mut hosts = HostRegistry::new();
-    hosts.install_host_pkg(&ctx, mathy_pkg());
+    hosts.install_host_pkg(&ctx, bind(mathy_pkg(), &ctx));
     hosts.verify_against(&ctx.flatten());
 }
 
@@ -46,8 +70,8 @@ fn rows_register_under_the_pkg_scope_alone() {
 #[should_panic(expected = "registers `abs` twice — one row per name")]
 fn a_duplicate_row_in_one_pkg_panics() {
     let mut pkg = HostPkg::new("mathy");
-    pkg.register::<_, (i64,), i64, _>("abs", |_vm: &mut Vm, x: i64| x);
-    pkg.register::<_, (i64,), i64, _>("abs", |_vm: &mut Vm, x: i64| x + 1);
+    pkg.register::<_, (i64,), i64, _>(("index.rut", "abs"), |_vm: &mut Vm, x: i64| x);
+    pkg.register::<_, (i64,), i64, _>(("index.rut", "abs"), |_vm: &mut Vm, x: i64| x + 1);
 }
 
 #[test]
@@ -55,34 +79,36 @@ fn a_duplicate_row_in_one_pkg_panics() {
 fn a_second_install_of_a_scope_panics() {
     let ctx = two_pkg_ctx();
     let mut hosts = HostRegistry::new();
-    hosts.install_host_pkg(&ctx, mathy_pkg());
-    hosts.install_host_pkg(&ctx, mathy_pkg());
+    hosts.install_host_pkg(&ctx, bind(mathy_pkg(), &ctx));
+    hosts.install_host_pkg(&ctx, bind(mathy_pkg(), &ctx));
 }
 
 #[test]
-#[should_panic(
-    expected = "host function `mathy::neg` is declared by the mounted pkg but never bound — installer `mathy` must register it"
-)]
+#[should_panic(expected = "declared by the mounted pkg but never bound — installer `mathy`")]
 fn declared_but_unbound_panics_scoped() {
     let ctx = two_pkg_ctx();
     let mut pkg = HostPkg::new("mathy");
-    pkg.register::<_, (i64,), i64, _>("abs", |_vm: &mut Vm, x: i64| x.abs());
+    pkg.register::<_, (i64,), i64, _>(("index.rut", "abs"), |_vm: &mut Vm, x: i64| x.abs());
     let mut hosts = HostRegistry::new();
-    hosts.install_host_pkg(&ctx, pkg.build());
+    hosts.install_host_pkg(&ctx, bind(pkg.build(), &ctx));
 }
 
 #[test]
-#[should_panic(expected = "host function `mathy::abs` signature drift")]
+#[should_panic(expected = "signature drift")]
 fn drift_panics_scoped() {
     let mut ctx = HostPkgContext::default();
     ctx.declare(
-        "mathy",
-        "abs",
+        loc_id("index.rut", "abs"),
         vec![Shape::elem(TY_STR)],
         Shape::elem(TY_I64),
     ); // the decl lies
+    ctx.declare(
+        loc_id("index.rut", "neg"),
+        vec![Shape::elem(TY_I64)],
+        Shape::elem(TY_I64),
+    );
     let mut hosts = HostRegistry::new();
-    hosts.install_host_pkg(&ctx, mathy_pkg());
+    hosts.install_host_pkg(&ctx, bind(mathy_pkg(), &ctx));
 }
 
 #[test]
@@ -90,13 +116,14 @@ fn drift_panics_scoped() {
 fn a_sync_binding_under_an_async_declaration_panics_at_construction() {
     let mut ctx = HostPkgContext::default();
     ctx.declare(
-        "demo_host",
-        "probe",
+        loc_id("index.rut", "probe"),
         vec![],
         Shape::future(Shape::elem(TY_STR)),
     );
     let mut hosts = HostRegistry::new();
-    hosts.register::<_, (), String, _>("demo_host::probe", |_vm: &mut Vm| "sync".to_string());
+    hosts.register::<_, (), String, _>(loc_id("index.rut", "probe"), |_vm: &mut Vm| {
+        "sync".to_string()
+    });
     hosts.verify_against(&ctx.flatten());
 }
 
@@ -104,9 +131,9 @@ fn a_sync_binding_under_an_async_declaration_panics_at_construction() {
 fn an_unmounted_scope_merges_inert() {
     let ctx = two_pkg_ctx();
     let mut hosts = HostRegistry::new();
-    hosts.install_host_pkg(&ctx, mathy_pkg());
+    hosts.install_host_pkg(&ctx, bind(mathy_pkg(), &ctx));
     let mut hosts2 = HostRegistry::new();
-    hosts2.install_host_pkg(&ctx, mathy_pkg());
+    hosts2.install_host_pkg(&ctx, bind(mathy_pkg(), &ctx));
     hosts2.verify_against(&ctx.flatten());
 }
 
@@ -114,38 +141,38 @@ fn an_unmounted_scope_merges_inert() {
 fn an_inert_extra_row_rides() {
     let mut ctx = HostPkgContext::default();
     ctx.declare(
-        "mathy",
-        "abs",
+        loc_id("index.rut", "abs"),
         vec![Shape::elem(TY_I64)],
         Shape::elem(TY_I64),
     );
     let mut pkg = HostPkg::new("mathy");
-    pkg.register::<_, (i64,), i64, _>("abs", |_vm: &mut Vm, x: i64| x.abs());
-    pkg.register::<_, (i64,), i64, _>("undeclared_row", |_vm: &mut Vm, x: i64| x + 1);
+    pkg.register::<_, (i64,), i64, _>(("index.rut", "abs"), |_vm: &mut Vm, x: i64| x.abs());
+    pkg.register::<_, (i64,), i64, _>(("index.rut", "undeclared_row"), |_vm: &mut Vm, x: i64| {
+        x + 1
+    });
     let mut hosts = HostRegistry::new();
-    hosts.install_host_pkg(&ctx, pkg.build());
+    hosts.install_host_pkg(&ctx, bind(pkg.build(), &ctx));
 }
 
 #[test]
 fn the_async_row_is_one_row_answering_future() {
     let mut ctx = HostPkgContext::default();
     ctx.declare(
-        "demo_host",
-        "probe",
+        loc_id("index.rut", "probe"),
         vec![Shape::elem(TY_I64)],
         Shape::future(Shape::elem(TY_I64)),
     );
     let mut pkg = HostPkg::new("demo_host");
-    rut_vm::pkg_async_fn!(pkg, "probe", (i64,) -> i64, |x: i64| async move {
+    rut_vm::pkg_async_fn!(pkg, ("index.rut", "probe"), (i64,) -> i64, |x: i64| async move {
         Ok::<i64, rut_vm::Trap>(x)
     });
     let mut hosts = HostRegistry::new();
-    hosts.install_host_pkg(&ctx, pkg.build());
+    hosts.install_host_pkg(&ctx, bind(pkg.build(), &ctx));
     hosts.verify_against(&ctx.flatten());
     let flat = ctx.flatten();
     assert_eq!(
-        flat.keys().map(String::as_str).collect::<Vec<_>>(),
-        vec!["demo_host::probe"],
+        flat.keys().copied().collect::<Vec<_>>(),
+        vec![loc_id("index.rut", "probe")],
         "one row, no family suffix"
     );
 }
@@ -154,55 +181,58 @@ fn the_async_row_is_one_row_answering_future() {
 fn path_qualified_rows_register_under_the_pkg_scope() {
     let mut ctx = HostPkgContext::default();
     ctx.declare(
-        "myhost",
-        "net::connect",
+        loc_id("net/index.rut", "connect"),
         vec![Shape::elem(TY_STR)],
         Shape::elem(TY_I64),
     );
     ctx.declare(
-        "myhost",
-        "net::tls::handshake",
+        loc_id("net/tls/index.rut", "handshake"),
         vec![Shape::elem(TY_I64)],
         Shape::elem(TY_I64),
     );
     let mut pkg = HostPkg::new("myhost");
-    pkg.register::<_, (&str,), i64, _>("net::connect", |_vm: &mut Vm, _url: &str| 1);
-    rut_vm::pkg_fn!(pkg, "net::tls::handshake", (i64,) -> i64, |_vm: &mut Vm, c: i64| c);
+    pkg.register::<_, (&str,), i64, _>(("net/index.rut", "connect"), |_vm: &mut Vm, _url: &str| 1);
+    rut_vm::pkg_fn!(
+        pkg,
+        ("net/tls/index.rut", "handshake"),
+        (i64,) -> i64,
+        |_vm: &mut Vm, c: i64| c
+    );
     let mut hosts = HostRegistry::new();
-    hosts.install_host_pkg(&ctx, pkg.build());
+    hosts.install_host_pkg(&ctx, bind(pkg.build(), &ctx));
     hosts.verify_against(&ctx.flatten());
     let flat = ctx.flatten();
-    assert!(flat.contains_key("myhost::net::connect"));
-    assert!(flat.contains_key("myhost::net::tls::handshake"));
+    assert!(flat.contains_key(&loc_id("net/index.rut", "connect")));
+    assert!(flat.contains_key(&loc_id("net/tls/index.rut", "handshake")));
 }
 
 #[test]
 fn an_async_row_registers_path_qualified() {
     let mut ctx = HostPkgContext::default();
     ctx.declare(
-        "myhost",
-        "net::probe",
+        loc_id("net/index.rut", "probe"),
         vec![Shape::elem(TY_I64)],
         Shape::future(Shape::elem(TY_I64)),
     );
     let mut pkg = HostPkg::new("myhost");
-    rut_vm::pkg_async_fn!(pkg, "net::probe", (i64,) -> i64, |x: i64| async move {
+    rut_vm::pkg_async_fn!(pkg, ("net/index.rut", "probe"), (i64,) -> i64, |x: i64| async move {
         Ok::<i64, rut_vm::Trap>(x)
     });
     let mut hosts = HostRegistry::new();
-    hosts.install_host_pkg(&ctx, pkg.build());
+    hosts.install_host_pkg(&ctx, bind(pkg.build(), &ctx));
     hosts.verify_against(&ctx.flatten());
     let flat = ctx.flatten();
-    assert!(flat.contains_key("myhost::net::probe"));
-    assert!(!flat.contains_key("myhost::net::probe__start"));
+    let id = loc_id("net/index.rut", "probe");
+    assert!(flat.contains_key(&id));
+    assert!(!flat.contains_key(&bid(&format!("{id}_start"))));
 }
 
 #[test]
-#[should_panic(expected = "host pkg `myhost` registers `net::connect` twice — one row per name")]
+#[should_panic(expected = "host pkg `myhost` registers `connect` twice — one row per name")]
 fn a_duplicate_path_qualified_row_panics() {
     let mut pkg = HostPkg::new("myhost");
-    pkg.register::<_, (i64,), i64, _>("net::connect", |_vm: &mut Vm, x: i64| x);
-    pkg.register::<_, (i64,), i64, _>("net::connect", |_vm: &mut Vm, x: i64| x + 1);
+    pkg.register::<_, (i64,), i64, _>(("net/index.rut", "connect"), |_vm: &mut Vm, x: i64| x);
+    pkg.register::<_, (i64,), i64, _>(("net/index.rut", "connect"), |_vm: &mut Vm, x: i64| x + 1);
 }
 
 // ---- the worker-born answer (L4c): `Hosted<T>` ------------------
@@ -226,8 +256,8 @@ fn future_opaque_ty() -> (TypeTable, TypeId, TypeId) {
     (types, fut, fut_nil)
 }
 
-fn launch_main(job: u32, fut_nil: TypeId) -> rut_ir::program::FuncCode {
-    rut_ir::program::FuncCode {
+fn launch_main(job: u32, fut_nil: TypeId) -> Func {
+    Func::Rut(FuncCode {
         name: "main".into(),
         params: vec![],
         ret: rut_ir::types::TY_NIL,
@@ -237,7 +267,6 @@ fn launch_main(job: u32, fut_nil: TypeId) -> rut_ir::program::FuncCode {
         labels: vec![],
         spans: vec![],
         pos: vec![],
-        host: None,
         code: vec![
             rut_ir::ops::Op::MakeFuture {
                 dst: 0,
@@ -254,23 +283,16 @@ fn launch_main(job: u32, fut_nil: TypeId) -> rut_ir::program::FuncCode {
             },
             rut_ir::ops::Op::Ret { val: None },
         ],
-    }
+    })
 }
 
-fn host_thunk(name: &str, params: Vec<TypeId>, ret: TypeId) -> rut_ir::program::FuncCode {
-    rut_ir::program::FuncCode {
-        name: name.into(),
+fn host_thunk(name: &str, params: Vec<TypeId>, ret: TypeId) -> Func {
+    Func::Host(HostFuncCode {
+        binding: loc_id("index.rut", name),
+        label: name.into(),
         params,
         ret,
-        n_captures: 0,
-        regs: Vec::new(),
-        argv: vec![],
-        labels: vec![],
-        code: vec![],
-        spans: vec![],
-        pos: vec![],
-        host: Some(format!("probe::{name}").into_boxed_str()),
-    }
+    })
 }
 
 #[test]
@@ -278,14 +300,12 @@ fn a_hosted_answer_is_boxed_on_the_vm_thread_at_the_poll() {
     let (types, fut_opaque, fut_nil) = future_opaque_ty();
     let mut ctx = HostPkgContext::default();
     ctx.declare(
-        "probe",
-        "ask",
+        loc_id("index.rut", "ask"),
         vec![Shape::elem(TY_I64)],
         Shape::future(Shape::elem(TY_OPAQUE)),
     );
     ctx.declare(
-        "probe",
-        "tell",
+        loc_id("index.rut", "tell"),
         vec![Shape::elem(TY_OPAQUE)],
         Shape::elem(TY_STR),
     );
@@ -293,7 +313,7 @@ fn a_hosted_answer_is_boxed_on_the_vm_thread_at_the_poll() {
     let seen: Rc<RefCell<String>> = Rc::new(RefCell::new(String::new()));
     let seen2 = seen.clone();
     let mut pkg = HostPkg::new("probe");
-    rut_vm::pkg_async_fn!(pkg, "ask", (i64,) -> Hosted<Note>, move |x: i64| async move {
+    rut_vm::pkg_async_fn!(pkg, ("index.rut", "ask"), (i64,) -> Hosted<Note>, move |x: i64| async move {
         let (tx, rx) = rut_vm::oneshot::<Hosted<Note>>();
         std::thread::spawn(move || {
             let _ = tx.send(Hosted::new(Note(format!("{x}"))));
@@ -301,7 +321,7 @@ fn a_hosted_answer_is_boxed_on_the_vm_thread_at_the_poll() {
         rx.await
             .map_err(|_| rut_vm::Trap::new(rut_vm::TrapKind::Invalid, "worker dropped"))
     });
-    rut_vm::pkg_fn!(pkg, "tell", (Opaque<Note>,) -> String,
+    rut_vm::pkg_fn!(pkg, ("index.rut", "tell"), (Opaque<Note>,) -> String,
         move |_vm: &mut Vm, n: Opaque<Note>| {
             let text = n.with(|v| v.0.clone())?;
             *seen2.borrow_mut() = text.clone();
@@ -309,7 +329,7 @@ fn a_hosted_answer_is_boxed_on_the_vm_thread_at_the_poll() {
         },
     );
     let mut hosts = HostRegistry::new();
-    hosts.install_host_pkg(&ctx, pkg.build());
+    hosts.install_host_pkg(&ctx, bind(pkg.build(), &ctx));
     hosts.verify_against(&ctx.flatten());
 
     assert_eq!(
@@ -318,7 +338,7 @@ fn a_hosted_answer_is_boxed_on_the_vm_thread_at_the_poll() {
         "the Hosted answer's shape is the host opaque"
     );
 
-    let job = rut_ir::program::FuncCode {
+    let job = Func::Rut(FuncCode {
         name: "job".into(),
         params: vec![],
         ret: rut_ir::types::TY_NIL,
@@ -328,7 +348,6 @@ fn a_hosted_answer_is_boxed_on_the_vm_thread_at_the_poll() {
         labels: vec![],
         spans: vec![],
         pos: vec![],
-        host: None,
         code: vec![
             rut_ir::ops::Op::ConstRaw { dst: 0, bits: 7 },
             rut_ir::ops::Op::Call {
@@ -346,8 +365,8 @@ fn a_hosted_answer_is_boxed_on_the_vm_thread_at_the_poll() {
             },
             rut_ir::ops::Op::Ret { val: None },
         ],
-    };
-    let mut prog = rut_ir::program::Program {
+    });
+    let mut prog = Program {
         types,
         funcs: vec![
             host_thunk("ask", vec![TY_I64], fut_opaque),
@@ -356,11 +375,11 @@ fn a_hosted_answer_is_boxed_on_the_vm_thread_at_the_poll() {
             launch_main(2, fut_nil),
         ],
         offers: vec![("main".into(), 3)],
-        ..rut_ir::program::Program::default()
+        ..Program::default()
     };
     prog.finish();
     let mut vm = Vm::builder()
-        .program(std::rc::Rc::new(prog))
+        .program(Rc::new(prog))
         .hosts(hosts)
         .build()
         .expect("the pkg vm boots");
@@ -385,15 +404,21 @@ fn a_hosted_answer_is_boxed_on_the_vm_thread_at_the_poll() {
 fn a_failed_handler_future_traps_at_the_await() {
     let (types, fut_opaque, fut_nil) = future_opaque_ty();
     let mut pkg = HostPkg::new("probe");
-    rut_vm::pkg_async_fn!(pkg, "ask", (i64,) -> Hosted<Note>, move |_x: i64| async move {
+    rut_vm::pkg_async_fn!(pkg, ("index.rut", "ask"), (i64,) -> Hosted<Note>, move |_x: i64| async move {
         Err::<Hosted<Note>, rut_vm::Trap>(rut_vm::Trap::new(
             rut_vm::TrapKind::Invalid,
             "probe exploded",
         ))
     });
+    let mut ctx = HostPkgContext::default();
+    ctx.declare(
+        loc_id("index.rut", "ask"),
+        vec![Shape::elem(TY_I64)],
+        Shape::future(Shape::elem(TY_OPAQUE)),
+    );
     let mut hosts = HostRegistry::new();
-    hosts.install_host_pkg(&HostPkgContext::default(), pkg.build());
-    let job = rut_ir::program::FuncCode {
+    hosts.install_host_pkg(&ctx, bind(pkg.build(), &ctx));
+    let job = Func::Rut(FuncCode {
         name: "job".into(),
         params: vec![],
         ret: rut_ir::types::TY_NIL,
@@ -403,7 +428,6 @@ fn a_failed_handler_future_traps_at_the_await() {
         labels: vec![],
         spans: vec![],
         pos: vec![],
-        host: None,
         code: vec![
             rut_ir::ops::Op::ConstRaw { dst: 0, bits: 1 },
             rut_ir::ops::Op::Call {
@@ -415,8 +439,8 @@ fn a_failed_handler_future_traps_at_the_await() {
             rut_ir::ops::Op::Await { fut: 1, dst: 2 },
             rut_ir::ops::Op::Ret { val: None },
         ],
-    };
-    let mut prog = rut_ir::program::Program {
+    });
+    let mut prog = Program {
         types,
         funcs: vec![
             host_thunk("ask", vec![TY_I64], fut_opaque),
@@ -424,11 +448,11 @@ fn a_failed_handler_future_traps_at_the_await() {
             launch_main(1, fut_nil),
         ],
         offers: vec![("main".into(), 2)],
-        ..rut_ir::program::Program::default()
+        ..Program::default()
     };
     prog.finish();
     let mut vm = Vm::builder()
-        .program(std::rc::Rc::new(prog))
+        .program(Rc::new(prog))
         .hosts(hosts)
         .build()
         .expect("the pkg vm boots");

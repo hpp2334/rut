@@ -39,10 +39,7 @@ fn a_private_function_with_an_interface_parameter_compiles_once() {
     assert!(g.diags.is_empty(), "{:?}", diags(&g));
     let p = g.program.unwrap();
     assert_eq!(
-        p.funcs
-            .iter()
-            .filter(|f| f.name.as_ref() == "helper")
-            .count(),
+        p.funcs.iter().filter(|f| f.name() == "helper").count(),
         1,
         "one helper body"
     );
@@ -69,10 +66,10 @@ fn a_callee_with_an_interface_parameter_keeps_its_indirect_calls() {
     let helper = p
         .funcs
         .iter()
-        .find(|f| f.name.as_ref() == "helper")
+        .find(|f| f.name() == "helper")
         .expect("helper body");
     assert!(
-        helper.code.iter().any(|op| matches!(
+        helper.code().iter().any(|op| matches!(
             op,
             rut_ir::ops::Op::CallI { .. } | rut_ir::ops::Op::Call { .. }
         )),

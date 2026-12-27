@@ -140,7 +140,7 @@ fn main() {
     // install against it, exactly the snapshot a `.host_pkg` install
     // would.
     let t0 = Instant::now();
-    let (ctx, prog) = if path.is_dir() {
+    let (plan, prog) = if path.is_dir() {
         // the offer lane over the moved walk: the workload's own
         // `[deps]` graph (path rows into the tree), an empty closed
         // world (a bench workload carries no url rows)
@@ -164,19 +164,12 @@ fn main() {
             }
             fail("compile failed");
         }
+        let plan = compiled.host_plan().clone();
         let prog = compiled
             .graph
             .program
             .unwrap_or_else(|| fail("no program emitted"));
-        // the rows snapshot replaces the walk — the installs answer to
-        // the ctx, owned
-        let b = loaded
-            .pkgs()
-            .iter()
-            .cloned()
-            .fold(rut_driver::Bundle::builder(), |b, p| b.pkg(p));
-        let program = b.build();
-        (program.host_pkg_ctx(), prog)
+        (plan, prog)
     } else {
         let src = std::fs::read_to_string(path)
             .unwrap_or_else(|e| fail(format!("cannot read {}: {e}", path.display())));
@@ -203,7 +196,6 @@ fn main() {
             )
             .root("bench")
             .build();
-        let ctx = program.host_pkg_ctx();
         let compiled = rut_driver::Session::builder()
             .bundle(program)
             .build()
@@ -216,11 +208,12 @@ fn main() {
             );
             fail("compile failed");
         }
+        let plan = compiled.host_plan().clone();
         let prog = compiled
             .graph
             .program
             .unwrap_or_else(|| fail("no binary emitted"));
-        (ctx, prog)
+        (plan, prog)
     };
     let compile_ms = t0.elapsed().as_secs_f64() * 1e3;
 
@@ -238,17 +231,23 @@ fn main() {
     // capture it so the runner can pin this lane like any runtime's stdout
     let logs: Rc<RefCell<Vec<String>>> = Rc::new(RefCell::new(Vec::new()));
 
+    let ctx = plan.context();
     for _ in 0..args.iters {
         let mut hosts = rut_vm::interp::HostRegistry::new();
+        plan.install_engine(&mut hosts);
         // the logger's bodies (the `ink` rows) — mounted only when the
         // workload's dep graph declares `ink` (a dir workload that logs
         // must); the strict `verify_against` below trips on an install
         // whose surface no mounted package declares (the `empty` dir
         // mounts nothing)
-        if ctx.is_mounted("ink") {
+        if plan
+            .binding_id("ink", "index.rut", "create_logger")
+            .is_some()
+        {
             let logs = Rc::clone(&logs);
             for h in rut_ink::pkg(move |msg| logs.borrow_mut().push(msg.to_string())).hosts {
-                hosts.install_host_pkg(&ctx, h);
+                let bound = plan.bind_pkg(h);
+                hosts.install_host_pkg(&ctx, bound);
             }
         }
         hosts.verify_against(&ctx.flatten());

@@ -282,7 +282,6 @@ fn collect_body_pkg(key: &BodyKey, out: &mut Vec<Spec>) {
                 collect_key_pkg(a, out);
             }
         }
-        BodyKey::EngineNative(_) => {}
     }
 }
 

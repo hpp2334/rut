@@ -16,34 +16,38 @@ both sides.
 // builder (host rows are source rows)
 let gfx = rut_driver::Pkg::builder("gfx", GFX_SRC).build();
 
-// the raw lane: bind the bodies on a bare registry, full `scope::name`
-// strings (the HostPkg/pkg_fn! builder lane is [host functions](../reference/host-fns.md))
-let mut hosts = HostRegistry::new();
-hosts.register::<_, (i32, i32), Opaque<Canvas>, _>(
-    "gfx::newCanvas",
-    |_vm, w: i32, h: i32| Ok(Canvas::new(w, h)),
-);
+// the bodies register at structured source locators: (module_path, leaf)
+// with the exact module path under src/ — never a "pkg::name" string
+let mut pkg = rut_vm::HostPkg::new("gfx");
+rut_vm::pkg_fn!(pkg, ("index.rut", "newCanvas"), (i32, i32) -> Opaque<Canvas>,
+    |_vm, w: i32, h: i32| Ok(Canvas::new(w, h)));
 
-// one chain composes and compiles; the boot join (at .build()) proves
-// every declared row the world mounts has a binding — BEFORE any
-// script runs. `verify_against` checks both directions, now — the
-// demand side reads off the program value
+// one chain composes and compiles; .compile() builds the HostPlan,
+// resolves the locators against the mounted package's Spec/ModuleTree,
+// and installs the bodies; the boot join (at .build()) proves every
+// declared row has a bound HostBindingId — BEFORE any script runs
 let world = rut_driver::Bundle::builder()
     .root("app")                    // the entry package's name
     .pkg(app)                       // the program pkg (source elided)
     .pkg(gfx.clone())               // the host-row pkg it mounts
     .build();
-hosts.verify_against(&world.expected_host_fns())?;
 
 let compiled = rut_driver::Session::builder()
     .bundle(world)
+    .host(pkg.build())
     .build()
     .compile()?;
 
-let mut vm = Vm::new_from_compiled(compiled)?.limits(limits).hosts(hosts).build()?;
+let mut vm = Vm::new_from_compiled(compiled)?.limits(limits).build()?;
 vm.call::<_, ()>("main", ())?;      // an offer function
 vm.run_until_idle(rut_vm::interp::Wait::Block)?;   // idle or trap
 ```
+
+The driver's `HostPlan` carries the compiler's `HostKey { spec, module,
+name } → HostBindingId` map plus the locator index; a host binding can
+also target an explicit package key with `.host_for(HostOffer::new(spec,
+pkg))`, and a raw registry lane takes the dense `HostBindingId` from
+the plan (`plan.binding_id("gfx", "index.rut", "newCanvas")`).
 
 The program value is always source — composed in code, or parsed from a
 packed source zip through the one wire door,
@@ -59,11 +63,13 @@ export host function newCanvas(w: i32, h: i32) -> opaque;
 export host function circle(h: opaque, x: f32, y: f32, r: f32) -> nil;
 ```
 
-and the load-time join rejects three wiring bugs as panics — an
+and the load-time contract rejects three wiring bugs as panics — an
 embedder mistake, never a script diagnostic: a declared row with no
-binding, a binding with no declaration, and signature drift. "Offer
-what you bind": an embedder that offers a package declares its rows
-and must bind them.
+binding, a binding with no declaration, and signature drift. A locator
+that matches no mounted row (or a package whose bodies never mounted)
+stays in an inert table, never silently binding to another package.
+"Offer what you bind": an embedder that offers a package declares its
+rows and must bind them.
 
 ## The crossing set
 
@@ -133,41 +139,55 @@ refcount hits zero and the payload's Rust `Drop` runs *at that point* —
 sockets and textures close on script schedule, not at some future
 collection.
 
-## Host functions are rows, dispatched by slot
+## Host functions are rows, bound by dense id
 
-Each declared row gets a stable slot at boot; calls compile to slot
-dispatch through the row's bodyless thunk, so names are binding-time
-labels only — renaming a Rust-side binding target fails the join
-instead of silently rebinding. The surface grammar is small:
+The linked program's function table is one dense `Vec<Func>`:
+`Func::Rut(FuncCode)` for rut bytecode and `Func::Host(HostFuncCode {
+binding, label, params, ret })` for every host row. The compiler
+identifies a host row by its structured `HostKey { spec, module, name }`
+(kept compiler-side, never in the IR/VM); the Linker maps it once to a
+dense `HostBindingId` in `Func::Host.binding`, and `label` is
+display-only (`pkg:leaf`, `pkg:module:leaf`, `builtin:leaf`). Calls
+compile to ordinary `Op::Call` of the row's dense function id; at boot
+the join resolves each `HostBindingId` against the embedder's
+`HostRegistry` once. There is no `FuncCode.host` string, no registration
+key, and no `::` key formatting or splitting — a renamed Rust locator
+fails the install contract, never silently rebinds. The surface grammar
+is small:
 
 ```rut
-host function name(params) -> T;        // concrete signature; no generics —
-                                  // a generic has no shape to check
-host async function name(params) -> T;  // the async twin — one closure binds
-                                  // one row answering Future<T>
+host function name(params) -> T;        // crossing value types; type params
+                                  // cross as prepended u32 type ids
+host async function name(params) -> T;  // the async twin — one row answering Future<T>
 ```
 
 The engine's own surface does not sit outside that law: `builtin` is
-one package of `intrinsic` declarations the compiler implements. Its
-stateful members (`StackTrace::capture`, `Weak::upgrade`, the
-`DisposalContext` token) are bodiless
-intrinsic-struct members lowered by the compiler-owned table. Each of
-the structs (`StackTrace`, `Weak<T>`,
-`DisposalContext`) declares no field: the compiler synthesizes exactly
-one private `opaque` slot (field 0) into the compiled type and the
-descriptor its exports carry, and the engine mints the struct by its
-type name + slot 0. `Future<T>` is the engine's own type kind instead —
-one cell the engine mints (`Op::MakeFuture` in the body that spells the
-async block — a spelled `async { }` or an `async function`'s desugared
-body — and the launcher natives) and `Op::Await` consumes; its source declares no
-field and no constructor too. The crossing set is the host row's law,
-and a
-struct never crosses. Builtin's contracts are spellings on those
-source types — the
-`[disposal]` marker and the intrinsic members — with no interface
-machinery behind them. Async rows (`export host async function`) are declared like any row and
-answer `Future<T>`; the embedder binds each with one `async` handler the
-engine drives; see [the async model](async-model.md).
+one package of `intrinsic` declarations the compiler/engine implements.
+Its host-backed rows — free `reflect_*` declarations and the
+`StackTrace`/`Weak` members (`StackTrace::capture`, `Weak::new`,
+`Weak::upgrade`, …) — lower as ordinary host rows under the one special
+flat host pkg: `HostKey::builtin(spec, leaf)` = `(builtin Spec,
+ModuleId(0), leaf)` with flat leaves (`reflect_type_name`,
+`capture_stacktrace`, `trace_len`, `weak_new`, …), installed by
+`HostPlan::install_engine` and marked as engine bindings. Compiler
+inline/launcher rows (`panic`, codec, launcher) lower to inline ops /
+`Op::CallNat` and mint no host row. Each of the structs (`StackTrace`,
+`Weak<T>`, `DisposalContext`) declares no field: the compiler
+synthesizes exactly one private `opaque` slot (field 0) into the
+compiled type and the descriptor its exports carry, and the engine mints
+the struct by its type name + slot 0. `Future<T>` is the engine's own
+type kind instead — one cell the engine mints (`Op::MakeFuture` in the
+body that spells the async block — a spelled `async { }` or an `async
+function`'s desugared body — and the launcher natives) and `Op::Await`
+consumes; its source declares no field and no constructor too. The
+crossing set is the host row's law, and a struct never crosses. Builtin's
+contracts are spellings on those source types — the `[disposal]` marker
+and the intrinsic members — with no interface machinery behind them.
+Async rows (`export host async function`) are declared like any row and
+answer `Future<T>` (their `HostRow.ret` shape is `Shape::future(answer)`):
+async is a type fact, not a row family — no async flag, no suffix rows —
+and the embedder binds each with one `async` handler the engine drives;
+see [the async model](async-model.md).
 
 ## Re-entrancy, traps, budgets
 

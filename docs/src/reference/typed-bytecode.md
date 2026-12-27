@@ -14,9 +14,15 @@ Registers are `u16` indices into the function's window on the VM's one
 stack (`stack[base + r]`, one window per activation); a register file can
 never reach `u16::MAX`, which is reserved as the `NOREG` sentinel for
 optional single-register operands (a call destination, a native receiver).
-One function:
+The function table is dense and has two row kinds — a rut body or a
+host row:
 
 ```rust
+pub enum Func {
+    Rut(FuncCode),
+    Host(HostFuncCode),
+}
+
 pub struct FuncCode {
     pub name: Box<str>,        // the fn's display label
     pub params: Vec<TypeId>,   // methods: params[0] is the receiver
@@ -28,24 +34,38 @@ pub struct FuncCode {
     pub code: Vec<Op>,         // the stream
     pub spans: Vec<(u32, u32)>,// pc -> source byte offset
     pub pos: Vec<(u32, u32)>,  // pc -> (line, col), parallel to spans
-    pub host: Option<Box<str>>, // Some = bodyless host fn (thunk)
+}
+
+pub struct HostFuncCode {
+    pub binding: HostBindingId, // the dense runtime host-binding id
+    pub label: Box<str>,        // display-only, never a lookup key
+    pub params: Vec<TypeId>,    // the full parameter list
+    pub ret: TypeId,
 }
 ```
 
-`host` is the one name kind carried as a plain string — the embedder's
-registration key: a host function is a bodyless `FuncCode` whose `call`
-dispatches to the embedder's registered body instead of interpreting
-([Embedding](embedding.md)). Everything else that names a value — a
-type's, field's, or export row's `Name` — is an id-plus-label pair: the
-id compares by equality, the label speaks in dumps and traces.
+A host row owns no bytecode: no register file, operand pools, span or
+position tables, and **no `host` string field** on `FuncCode`. Every
+host row — a package's `host function`/`host async function`, a
+host-backed engine intrinsic such as `reflect_*`, and a `StackTrace`/
+`Weak` member — is one `Func::Host(HostFuncCode)`. `HostBindingId` is
+an opaque dense `u32` newtype, the only host identity the IR/VM see:
+the compiler keys a host row by its structured `HostKey { spec, module,
+name }` and the Linker maps that key to the `HostBindingId` once; the
+`label` is derived from the key for dumps and traces and is never
+parsed as a lookup key ([Host functions](host-fns.md), [Embedding](embedding.md)).
+Everything else that names a value — a type's, field's, or export
+row's `Name` — is an id-plus-label pair: the id compares by equality,
+the label speaks in dumps and traces.
 
 ## Operand pools
 
 No op owns a heap allocation. The variadic operand lists — call
 arguments, record/array/capture element registers, branch-table arms —
 live in **per-function pools** (`FuncCode::argv` for register lists,
-`FuncCode::labels` for branch targets); each op carries an `(off, argc)`
-span into its own function's pool. Consequences:
+`FuncCode::labels` for branch targets; host rows have neither pool);
+each op carries an `(off, argc)` span into its own function's pool.
+Consequences:
 
 - `Op` is a fixed **24 bytes** — pinned by a compile-time assert, with a
   never-constructed `Op::Pad` variant holding the reasoning. The natural
@@ -107,7 +127,7 @@ Call ops:
 
 | op | meaning |
 |---|---|
-| `Call { func, argv, dst }` | the one direct call — free functions, struct methods (`a.m(..)` and the static spelling `A::m(a, ..)` alike: the receiver is `argv[0]` and arrives as the callee's `params[0]`), struct construction, closure entries, and host thunks |
+| `Call { func, argv, dst }` | the one direct call — free functions, struct methods (`a.m(..)` and the static spelling `A::m(a, ..)` alike: the receiver is `argv[0]` and arrives as the callee's `params[0]`), struct construction, closure entries, and host rows (`Func::Host`) |
 | `CallI { slot, argv, dst }` | interface itable call — the only path for interface-typed receivers: always dynamic, even when the receiver's exact struct is statically known |
 | `CallFn { fval, argv, dst }` | call through an `function`-typed value (closures: two consecutive registers, `{ fn_ptr, env }`) |
 | `CallNat { nat, recv, argv, dst }` | internal native, `recv == NOREG` for free functions |
@@ -125,12 +145,18 @@ compiled-in table:
 | `StrJoin` | join an array of strings in one pass |
 | `StrSlice` / `ArrSlice` | `slice(from, to)` — O(1) shares of the receiver's block, copied on first write ([String slicing and views](string-views.md)) |
 | `BytesConcat` | `bytes.concat(a, b)` — the fresh owned join; both operands' window bytes copy out |
-| `CaptureTrace`, `TraceLen/Name/Line/Col/Render` | the stack-trace surface ([Diagnostics](diagnostics.md)) |
 | `StrStartsWith` | the prefix test at the string's start, compared host-side; offset cases spell `slice(pos, len)` and test the window |
 | `StrFromCode` | `str::from_code(n)` — one codepoint to `str` |
 
+Engine host-backed rows are **not** `CallNat` natives: the `StackTrace`/
+`Weak` members and free `reflect_*` declarations lower as ordinary
+`Func::Host` rows under the flat builtin host pkg (`HostKey::builtin`
+= `(builtin Spec, ModuleId(0), leaf)` — `capture_stacktrace`,
+`trace_len`, `weak_new`, `reflect_type_name`, …) and ordinary
+`Op::Call` ([Host functions](host-fns.md), [Diagnostics](diagnostics.md)).
+
 Everything else rut spells with a name is a fused array native,
-ordinary rut code (a struct's methods), or a bodyless host function.
+ordinary rut code (a struct's methods), or a host row (`Func::Host`).
 There is no `strcat` op and no template op.
 
 ## What is not an op

@@ -28,8 +28,6 @@ fn run(src: &str) -> Result<Vec<String>, String> {
             .build(),
     );
     let program = program.root("probe").build();
-    // the world's rows snapshot the installs answer to
-    let ctx = program.host_pkg_ctx();
     let compiled = rut_driver::Session::builder()
         .bundle(program)
         .build()
@@ -38,16 +36,20 @@ fn run(src: &str) -> Result<Vec<String>, String> {
     if !compiled.graph.diags.is_empty() {
         return Err(format!("compile: {}", compiled.graph.diags[0].msg));
     }
+    let plan = compiled.host_plan().clone();
+    let ctx = plan.context();
     let prog = compiled.graph.program.as_ref().ok_or("no binary emitted")?;
     let prog = prog.clone();
 
     let mut hosts = HostRegistry::new();
+    plan.install_engine(&mut hosts);
     for h in rut_ink::pkg(move |msg: &str| {
         sink_lines.borrow_mut().push(msg.to_string());
     })
     .hosts
     {
-        hosts.install_host_pkg(&ctx, h);
+        let bound = plan.bind_pkg(h);
+        hosts.install_host_pkg(&ctx, bound);
     }
     // the ink logger's rows are the world's host surface — bound here
     // like the CLI's run chain binds them; inert for probes that never

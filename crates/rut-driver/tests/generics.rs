@@ -35,9 +35,9 @@ fn generic_struct_monomorphizes_per_instantiation() {
     assert!(
         p.funcs.len() >= 2,
         "funcs: {:?}",
-        p.funcs.iter().map(|f| f.name.as_ref()).collect::<Vec<_>>()
+        p.funcs.iter().map(|f| f.name()).collect::<Vec<_>>()
     );
-    assert!(p.funcs.iter().any(|f| f.name.as_ref() == "main"));
+    assert!(p.funcs.iter().any(|f| f.name() == "main"));
 }
 
 #[test]

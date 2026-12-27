@@ -13,7 +13,10 @@
 use std::collections::BTreeSet;
 
 use rut_ir::ops::Op;
-use rut_ir::program::{ConstVal, FuncCode, IfaceDesc, IfaceMethod, Program, TypeSite};
+use rut_ir::program::{
+    ConstVal, Func, FuncCode, HostBindingId, HostFuncCode, IfaceDesc, IfaceMethod, Program,
+    TypeSite,
+};
 use rut_ir::types::{FieldInfo, FieldVis, RutType, TyKind, TypeId, TypeTable, TY_I32};
 use rut_ir::{Interner, Name};
 
@@ -219,19 +222,26 @@ fn the_walk_visits_every_type_id_a_program_carries() {
         data_ref_fields: vec![],
         op_tags: vec![],
         consts: vec![ConstVal::TypeId(reg(&mut planted, 34)), ConstVal::I64(7)],
-        funcs: vec![FuncCode {
-            name: "main".into(),
-            params: vec![reg(&mut planted, 35)],
-            ret: reg(&mut planted, 36),
-            n_captures: 0,
-            regs: vec![reg(&mut planted, 37), TY_I32],
-            argv: vec![],
-            labels: vec![],
-            code,
-            spans: vec![],
-            pos: vec![],
-            host: None,
-        }],
+        funcs: vec![
+            Func::Rut(FuncCode {
+                name: "main".into(),
+                params: vec![reg(&mut planted, 35)],
+                ret: reg(&mut planted, 36),
+                n_captures: 0,
+                regs: vec![reg(&mut planted, 37), TY_I32],
+                argv: vec![],
+                labels: vec![],
+                code,
+                spans: vec![],
+                pos: vec![],
+            }),
+            Func::Host(HostFuncCode {
+                binding: HostBindingId::from_bits(0),
+                label: "host".into(),
+                params: vec![reg(&mut planted, 60)],
+                ret: reg(&mut planted, 61),
+            }),
+        ],
         offers: vec![("main".into(), 0)],
     };
 
@@ -269,7 +279,7 @@ fn unsettled_id_answers_the_first_id_that_names_no_row() {
         name: "settled".into(),
         types: TypeTable::boot(),
         consts: vec![ConstVal::TypeId(rut_ir::types::TY_I64)],
-        funcs: vec![FuncCode {
+        funcs: vec![Func::Rut(FuncCode {
             name: "main".into(),
             params: vec![rut_ir::types::TY_I32],
             ret: rut_ir::types::TY_I64,
@@ -283,8 +293,7 @@ fn unsettled_id_answers_the_first_id_that_names_no_row() {
             }],
             spans: vec![],
             pos: vec![],
-            host: None,
-        }],
+        })],
         ..Program::default()
     };
     assert_eq!(settled.unsettled_id(), None, "every id names a row");
@@ -300,7 +309,10 @@ fn unsettled_id_answers_the_first_id_that_names_no_row() {
 
     // an unsettled id in an op operand is visited too
     let mut torn_code = settled;
-    torn_code.funcs[0].code = vec![Op::Box {
+    let Func::Rut(fc) = &mut torn_code.funcs[0] else {
+        unreachable!("the fixture body is a rut row")
+    };
+    fc.code = vec![Op::Box {
         dst: 0,
         val: 1,
         ty: tid(9),
@@ -389,4 +401,40 @@ fn the_op_table_is_the_one_answer() {
         });
         assert_eq!(seen, 0, "{label} carries no type id");
     }
+}
+
+#[test]
+fn unsettled_ref_sees_host_params_and_ret() {
+    let host = |params: Vec<TypeId>, ret: TypeId| Program {
+        types: TypeTable::boot(),
+        funcs: vec![Func::Host(HostFuncCode {
+            binding: HostBindingId::from_bits(0),
+            label: "test:host".into(),
+            params,
+            ret,
+        })],
+        ..Program::default()
+    };
+    let bad_param = tid(60);
+    let u = host(vec![bad_param], rut_ir::types::TY_NIL)
+        .unsettled_ref()
+        .expect("a host param naming no type row is unsettled");
+    assert_eq!(u.kind, "type");
+    assert_eq!(u.site, "funcs");
+    assert_eq!(u.id, bad_param.as_bits());
+
+    let bad_ret = tid(61);
+    let u = host(vec![], bad_ret)
+        .unsettled_ref()
+        .expect("a host return naming no type row is unsettled");
+    assert_eq!(u.kind, "type");
+    assert_eq!(u.site, "funcs");
+    assert_eq!(u.id, bad_ret.as_bits());
+
+    assert!(
+        host(vec![rut_ir::types::TY_I32], rut_ir::types::TY_NIL)
+            .unsettled_ref()
+            .is_none(),
+        "a settled host row is clean"
+    );
 }

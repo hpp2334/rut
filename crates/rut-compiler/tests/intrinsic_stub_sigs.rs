@@ -76,13 +76,16 @@ fn the_generic_path_instantiates_the_stub_per_concrete_type() {
         Vec::<String>::new(),
         "the generic member's carried signature resolves without a junk row",
     );
-    for host in ["builtin::weak_new", "builtin::weak_upgrade"] {
+    for host in ["builtin:weak_new", "builtin:weak_upgrade"] {
         let f = program
             .funcs
             .iter()
-            .find(|f| f.host.as_deref() == Some(host))
-            .unwrap_or_else(|| panic!("the NativeEntry host row `{host}` ships"));
-        assert!(f.code.is_empty(), "`{host}` is an EngineNative body");
+            .find_map(|f| match f {
+                rut_ir::program::Func::Host(h) if h.label.as_ref() == host => Some(h),
+                _ => None,
+            })
+            .unwrap_or_else(|| panic!("the host row `{host}` ships"));
+        assert!(f.params.len() <= 2, "`{host}` is a plain host row");
     }
 }
 
@@ -102,28 +105,34 @@ fn the_plain_intrinsic_member_lowers_to_its_engine_native_row() {
     // SlotHost), and the synthesized EngineNative rows carry the table's
     // wire signature with no stub body.
     assert!(
-        program
-            .funcs
-            .iter()
-            .all(|f| !f.name.starts_with("StackTrace$")),
+        program.funcs.iter().all(|f| match f {
+            rut_ir::program::Func::Rut(fc) => !fc.name.starts_with("StackTrace$"),
+            rut_ir::program::Func::Host(_) => true,
+        }),
         "no declaration-stub row ships"
     );
     let capture = program
         .funcs
         .iter()
-        .find(|f| f.host.as_deref() == Some("builtin::capture_stacktrace"))
-        .expect("the capture Mint host row ships under its registration");
-    assert_eq!(capture.name.as_ref(), "builtin::capture_stacktrace");
+        .find_map(|f| match f {
+            rut_ir::program::Func::Host(h) if h.label.as_ref() == "builtin:capture_stacktrace" => {
+                Some(h)
+            }
+            _ => None,
+        })
+        .expect("the capture Mint host row ships under its label");
+    assert_eq!(capture.label.as_ref(), "builtin:capture_stacktrace");
     assert!(capture.params.is_empty(), "{:?}", capture.params);
     assert_eq!(capture.ret, rut_ir::types::TY_OPAQUE);
-    assert!(capture.code.is_empty(), "EngineNative rows are bodyless");
     let len = program
         .funcs
         .iter()
-        .find(|f| f.host.as_deref() == Some("builtin::trace_len"))
-        .expect("the len SlotHost host row ships under its registration");
-    assert_eq!(len.name.as_ref(), "builtin::trace_len");
+        .find_map(|f| match f {
+            rut_ir::program::Func::Host(h) if h.label.as_ref() == "builtin:trace_len" => Some(h),
+            _ => None,
+        })
+        .expect("the len SlotHost host row ships under its label");
+    assert_eq!(len.label.as_ref(), "builtin:trace_len");
     assert_eq!(len.params, vec![rut_ir::types::TY_OPAQUE]);
     assert_eq!(len.ret, rut_ir::types::TY_I32);
-    assert!(len.code.is_empty(), "EngineNative rows are bodyless");
 }

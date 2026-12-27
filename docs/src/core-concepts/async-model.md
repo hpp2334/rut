@@ -160,7 +160,8 @@ takes the row's owned crossing parameters (no `&mut Vm`) and answers a
 Rust future; the engine polls it and settles the rut `Future<T>`:
 
 ```rust
-rut_vm::register_async!(hosts, "http::stream::http_stream_next",
+let mut http = rut_vm::HostPkg::new("http");
+rut_vm::pkg_async_fn!(http, ("stream/index.rut", "http_stream_next"),
     (Opaque<HttpStream>,) -> Option<Vec<u8>>,
     move |s: Opaque<HttpStream>| async move {
         let (tx, rx) = rut_vm::oneshot::<Option<Vec<u8>>>();
@@ -171,6 +172,8 @@ rut_vm::register_async!(hosts, "http::stream::http_stream_next",
             rut_vm::Trap::new(rut_vm::TrapKind::Invalid, "reader dropped")
         })
     });
+// Session::builder()...host(http.build()) resolves ("stream/index.rut",
+// "http_stream_next") against the mounted http package's Spec/ModuleTree.
 ```
 
 `oneshot::<T>()` is a single-value channel whose receiver is a Rust
@@ -181,8 +184,10 @@ the trap **at the await**. Cancelling the rut future drops the handler
 future and runs its `Drop`s; a worker learns of the drop because
 `Sender::send` answers `Err` with the value back. `Hosted<T>` carries a
 payload born off the VM thread and boxes it there, at the ready poll.
-The macro registers **one** row answering `Future<T>` — no family — and
-the load-time check compares its `Future<T>` shape against the
+The row is **one** ordinary host row answering `Future<T>` — async is a
+type fact, not a family: no async flag, no suffix rows — with the same
+`HostKey`, `HostBindingId` and `HostFuncCode` shape as a sync host row.
+The load-time check compares its `Future<T>` shape against the
 declaration, so a decl and its body cannot drift apart. IO written with
 plain `async`/`await` Rust maps onto this naturally: the work leaves the
 VM, and completion is one wake back into the loop.

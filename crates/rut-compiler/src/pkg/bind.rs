@@ -669,7 +669,7 @@ impl Compile<'_> {
                         f.func,
                         f.params,
                         f.ret,
-                        f.host,
+                        f.host_key,
                         f.type_params,
                         f.is_intrinsic,
                         f.decl,
@@ -936,11 +936,17 @@ impl Compile<'_> {
         } else {
             self.build.body_slot(key.clone()).0
         };
-        let host = if *linkage == Linkage::Host {
-            self.inputs
+        let host_key = if *linkage == Linkage::Host {
+            let engine_builtin = self
+                .inputs
                 .data(&entry.key.pkg)
-                .and_then(|d| d.registration(&key))
-                .map(|s| s.to_string())
+                .is_some_and(|d| d.engine_builtin);
+            Some(crate::session::HostKey::for_decl(
+                &entry.key.pkg,
+                entry.key.module,
+                &entry.name.text,
+                engine_builtin,
+            ))
         } else {
             None
         };
@@ -949,7 +955,7 @@ impl Compile<'_> {
             func: slot,
             params: ptys,
             ret: rty,
-            host,
+            host_key,
             type_params: generics.len() as u32,
             is_intrinsic: *linkage == Linkage::Intrinsic,
             decl: Some(entry.key.clone()),

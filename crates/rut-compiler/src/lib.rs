@@ -91,4 +91,6 @@ pub use module_tree::{
 pub use pkg::CompileOutput;
 /// The staged row vocabulary and the compiler's one-shot face — the
 /// public input face the driver's load lane constructs and adds.
-pub use session::{host_rows, Compilation, Compiler, HostRow, LoadedPackages, StagedPkg};
+pub use session::{
+    host_rows, Compilation, Compiler, HostBindings, HostKey, HostRow, LoadedPackages, StagedPkg,
+};

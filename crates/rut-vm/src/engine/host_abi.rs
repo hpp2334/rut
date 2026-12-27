@@ -45,10 +45,10 @@ impl HostSlot {
         }
     }
 
-    /// filler for non-host funcs — never dispatched (the `host`
-    /// discriminant in the `FuncCode` routes, as in `hotpath(2)`)
+    /// filler for non-host funcs — never dispatched (`Func::Rut`
+    /// routes around the host lane)
     fn never(_vm: &mut Vm, _slots: &[Slot], _ctx: Ctx, _ret: TypeId) -> Slot {
-        debug_assert!(false, "non-host funcs never dispatch through the host lane");
+        debug_assert!(false, "host rows never dispatch through the rut lane");
         Slot::int(0)
     }
     pub const NEVER: HostSlot = HostSlot {
@@ -147,7 +147,10 @@ impl Vm {
             let d = self.domains();
             let prog = d.code.program();
             let f = d.stack.top_rut().func as usize;
-            let args = &prog.funcs[f].argv[argv_off as usize..argv_off as usize + argc as usize];
+            let rut_ir::program::Func::Rut(fc) = &prog.funcs[f] else {
+                unreachable!("a host crossing is dispatched from a rut frame")
+            };
+            let args = &fc.argv[argv_off as usize..argv_off as usize + argc as usize];
             if argc as usize <= INLINE_ARITY {
                 for (i, a) in args.iter().enumerate() {
                     inline[i] = d.stack.reg(*a);

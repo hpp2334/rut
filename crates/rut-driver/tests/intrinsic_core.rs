@@ -117,29 +117,29 @@ fn a_consumer_call_lowers_to_slot_zero_plus_the_host_row() {
     let probe = p
         .funcs
         .iter()
-        .find(|f| f.name.as_ref() == "probe")
+        .find(|f| f.name() == "probe")
         .expect("the consumer's probe compiled");
     assert!(
         probe
-            .code
+            .code()
             .iter()
             .any(|op| matches!(op, Op::GetF { field: 0, .. })),
         "the hidden slot read is `GetF 0`: {:?}",
-        probe.code
+        probe.code()
     );
-    let host_called = probe.code.iter().any(|op| {
+    let host_called = probe.code().iter().any(|op| {
         let Op::Call { func, .. } = op else {
             return false;
         };
         p.funcs
             .get(*func as usize)
-            .and_then(|f| f.host.as_ref())
-            .is_some_and(|id| id.as_ref() == "builtin::trace_len")
+            .and_then(|f| f.as_host().map(|h| h.label.as_ref()))
+            .is_some_and(|id| id == "builtin:trace_len")
     });
     assert!(
         host_called,
         "the host row call rides the IR: {:?}",
-        probe.code
+        probe.code()
     );
 }
 
@@ -191,27 +191,27 @@ fn an_intrinsic_row_binds_and_lowers() {
     let probe = p
         .funcs
         .iter()
-        .find(|f| f.name.as_ref() == "probe")
+        .find(|f| f.name() == "probe")
         .expect("the consumer's probe compiled");
     assert!(
         probe
-            .code
+            .code()
             .iter()
             .any(|op| matches!(op, Op::GetF { field: 0, .. })),
         "the intrinsic member lowers to the engine's slot read: {:?}",
-        probe.code
+        probe.code()
     );
     assert!(
-        probe.code.iter().any(|op| {
+        probe.code().iter().any(|op| {
             let Op::Call { func, .. } = op else {
                 return false;
             };
             p.funcs
                 .get(*func as usize)
-                .and_then(|f| f.host.as_ref())
-                .is_some_and(|id| id.as_ref() == "builtin::trace_len")
+                .and_then(|f| f.as_host().map(|h| h.label.as_ref()))
+                .is_some_and(|id| id == "builtin:trace_len")
         }),
         "the member call lowers to the engine's host row: {:?}",
-        probe.code
+        probe.code()
     );
 }

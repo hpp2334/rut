@@ -122,151 +122,151 @@ fn map_parts_of(slot: Slot) -> Result<MapParts, Trap> {
 
 /// Build the engine's reflect rows — the `core_host` pkg appends them.
 pub(super) fn rows(pkg: &mut HostPkg) {
-    crate::pkg_fn!(pkg, "reflect_value_ty", (OpaqueRef,) -> u32, value::reflect_value_ty_row);
-    crate::pkg_fn!(pkg, "reflect_value_kind", (OpaqueRef,) -> i32, value::reflect_value_kind_row);
+    crate::pkg_fn!(pkg, ("index.rut", "reflect_value_ty"), (OpaqueRef,) -> u32, value::reflect_value_ty_row);
+    crate::pkg_fn!(pkg, ("index.rut", "reflect_value_kind"), (OpaqueRef,) -> i32, value::reflect_value_kind_row);
     crate::pkg_fn!(
         pkg,
-        "reflect_value_field",
+        ("index.rut", "reflect_value_field"),
         (OpaqueRef, i32) -> Option<OpaqueRef>,
         value::reflect_value_field_row
     );
     crate::pkg_fn!(
         pkg,
-        "reflect_value_set_field",
+        ("index.rut", "reflect_value_set_field"),
         (OpaqueRef, i32, OpaqueRef) -> bool,
         value::reflect_value_set_field_row
     );
     crate::pkg_fn!(
         pkg,
-        "reflect_value_is_nil",
+        ("index.rut", "reflect_value_is_nil"),
         (OpaqueRef,) -> bool,
         value::reflect_value_is_nil_row
     );
     crate::pkg_fn!(
         pkg,
-        "reflect_value_unwrap",
+        ("index.rut", "reflect_value_unwrap"),
         (OpaqueRef,) -> Option<OpaqueRef>,
         value::reflect_value_unwrap_row
     );
     crate::pkg_fn!(
         pkg,
-        "reflect_value_enum_member",
+        ("index.rut", "reflect_value_enum_member"),
         (OpaqueRef,) -> Option<String>,
         value::reflect_value_enum_member_row
     );
     crate::pkg_fn!(
         pkg,
-        "reflect_value_len",
+        ("index.rut", "reflect_value_len"),
         (OpaqueRef,) -> Option<OpaqueRef>,
         value::reflect_value_len_row
     );
     crate::pkg_fn!(
         pkg,
-        "reflect_value_at",
+        ("index.rut", "reflect_value_at"),
         (OpaqueRef, i32) -> Option<OpaqueRef>,
         value::reflect_value_at_row
     );
     crate::pkg_fn!(
         pkg,
-        "reflect_value_entries",
+        ("index.rut", "reflect_value_entries"),
         (OpaqueRef,) -> Option<OpaqueRef>,
         value::reflect_value_entries_row
     );
     crate::pkg_fn!(
         pkg,
-        "reflect_value_get",
+        ("index.rut", "reflect_value_get"),
         (OpaqueRef, u32) -> Option<OpaqueRef>,
         value::reflect_value_get_row
     );
     crate::pkg_fn!(
         pkg,
-        "reflect_build",
+        ("index.rut", "reflect_build"),
         (u32, OpaqueRef) -> Option<OpaqueRef>,
         dispatch::reflect_build_row
     );
     crate::pkg_fn!(
         pkg,
-        "reflect_array",
+        ("index.rut", "reflect_array"),
         (u32, OpaqueRef) -> Option<OpaqueRef>,
         dispatch::reflect_array_row
     );
     crate::pkg_fn!(
         pkg,
-        "reflect_map",
+        ("index.rut", "reflect_map"),
         (u32, OpaqueRef) -> Option<OpaqueRef>,
         dispatch::reflect_map_row
     );
     crate::pkg_fn!(
         pkg,
-        "reflect_enum_member",
+        ("index.rut", "reflect_enum_member"),
         (u32, i32) -> Option<OpaqueRef>,
         dispatch::reflect_enum_member_row
     );
     crate::pkg_fn!(
         pkg,
-        "reflect_opt",
+        ("index.rut", "reflect_opt"),
         (u32, bool, OpaqueRef) -> Option<OpaqueRef>,
         dispatch::reflect_opt_row
     );
-    crate::pkg_fn!(pkg, "reflect_type_kind", (u32,) -> i32, r#type::reflect_type_kind_row);
-    crate::pkg_fn!(pkg, "reflect_type_name", (u32,) -> String, r#type::reflect_type_name_row);
+    crate::pkg_fn!(pkg, ("index.rut", "reflect_type_kind"), (u32,) -> i32, r#type::reflect_type_kind_row);
+    crate::pkg_fn!(pkg, ("index.rut", "reflect_type_name"), (u32,) -> String, r#type::reflect_type_name_row);
     crate::pkg_fn!(
         pkg,
-        "reflect_type_field_count",
+        ("index.rut", "reflect_type_field_count"),
         (u32,) -> i32,
         r#type::reflect_type_field_count_row
     );
     crate::pkg_fn!(
         pkg,
-        "reflect_type_field_name",
+        ("index.rut", "reflect_type_field_name"),
         (u32, i32) -> String,
         r#type::reflect_type_field_name_row
     );
     crate::pkg_fn!(
         pkg,
-        "reflect_type_field_type",
+        ("index.rut", "reflect_type_field_type"),
         (u32, i32) -> Option<OpaqueRef>,
         r#type::reflect_type_field_type_row
     );
     crate::pkg_fn!(
         pkg,
-        "reflect_type_field_visible",
+        ("index.rut", "reflect_type_field_visible"),
         (u32, i32) -> bool,
         r#type::reflect_type_field_visible_row
     );
     crate::pkg_fn!(
         pkg,
-        "reflect_type_member_count",
+        ("index.rut", "reflect_type_member_count"),
         (u32,) -> i32,
         r#type::reflect_type_member_count_row
     );
     crate::pkg_fn!(
         pkg,
-        "reflect_type_member_name",
+        ("index.rut", "reflect_type_member_name"),
         (u32, i32) -> String,
         r#type::reflect_type_member_name_row
     );
     crate::pkg_fn!(
         pkg,
-        "reflect_type_elem",
+        ("index.rut", "reflect_type_elem"),
         (u32,) -> Option<OpaqueRef>,
         r#type::reflect_type_elem_row
     );
     crate::pkg_fn!(
         pkg,
-        "reflect_type_key_type",
+        ("index.rut", "reflect_type_key_type"),
         (u32,) -> Option<OpaqueRef>,
         r#type::reflect_type_key_type_row
     );
     crate::pkg_fn!(
         pkg,
-        "reflect_type_val_type",
+        ("index.rut", "reflect_type_val_type"),
         (u32,) -> Option<OpaqueRef>,
         r#type::reflect_type_val_type_row
     );
     crate::pkg_fn!(
         pkg,
-        "reflect_dispatch",
+        ("index.rut", "reflect_dispatch"),
         (u32, u32, i32, OpaqueRef) -> Option<OpaqueRef>,
         dispatch::reflect_dispatch_row
     );

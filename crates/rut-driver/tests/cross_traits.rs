@@ -257,7 +257,7 @@ fn consumer_satisfies_a_foreign_interface_on_its_own_type() {
         "the boxing site fills Square's row: {:?}",
         p.vtables[square.as_bits() as usize]
     );
-    let fname = p.funcs[f.unwrap() as usize].name.to_string();
+    let fname = p.funcs[f.unwrap() as usize].name().to_string();
     assert!(
         fname.contains("area"),
         "the fill names the area member: {fname}"
@@ -325,11 +325,11 @@ offer function main() -> i32 {
     let p = compiled.graph.program.clone().expect("program");
     // `describe` linked as one fn; `main` calls it directly — never
     // through a spliced clone
-    let didx = p.funcs.iter().position(|f| f.name.as_ref() == "describe");
+    let didx = p.funcs.iter().position(|f| f.name() == "describe");
     let didx = didx.unwrap_or_else(|| panic!("describe linked:\n{}", compiled.ir_dump()));
-    let main = p.funcs.iter().find(|f| f.name.as_ref() == "main").unwrap();
+    let main = p.funcs.iter().find(|f| f.name() == "main").unwrap();
     assert!(
-        main.code
+        main.code()
             .iter()
             .any(|op| matches!(op, rut_ir::ops::Op::Call { func, .. } if *func as usize == didx)),
         "main calls the linked describe:\n{}",
@@ -339,7 +339,7 @@ offer function main() -> i32 {
     // per-type fill, not a per-argument clone
     assert!(
         p.funcs[didx]
-            .code
+            .code()
             .iter()
             .any(|op| matches!(op, rut_ir::ops::Op::CallI { .. })),
         "describe dispatches through the vtable:\n{}",
@@ -503,7 +503,7 @@ offer function main() -> i32 {
     let src = type_of(&p, "Src").expect("Src in the table");
     let f = p.vtables[src.as_bits() as usize][slot as usize];
     assert!(f.is_some(), "Src fills its own Reader's slot");
-    let fname = p.funcs[f.unwrap() as usize].name.to_string();
+    let fname = p.funcs[f.unwrap() as usize].name().to_string();
     assert!(
         fname.contains("peek"),
         "the fill is the peek member: {fname}"
@@ -516,7 +516,7 @@ offer function main() -> i32 {
     let log = type_of(&p, "Log").expect("Log in the table");
     let rf = p.vtables[log.as_bits() as usize][rslot as usize];
     assert!(rf.is_some(), "Log fills lib's own Reader's slot");
-    let rname = p.funcs[rf.unwrap() as usize].name.to_string();
+    let rname = p.funcs[rf.unwrap() as usize].name().to_string();
     assert!(
         rname.contains("read"),
         "the fill is the read member: {rname}"

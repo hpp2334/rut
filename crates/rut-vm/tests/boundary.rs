@@ -7,29 +7,35 @@
 use std::rc::Rc;
 
 use rut_ir::ops::{Op, NOREG};
-use rut_ir::program::{FuncCode, Program};
+use rut_ir::program::{Func, FuncCode, HostBindingId, HostFuncCode, Program};
 use rut_ir::types::{TypeId, TypeTable, TY_I64, TY_NIL, TY_OPAQUE};
 
 use rut_vm::interp::{HostRegistry, Vm};
 use rut_vm::{Opaque, OpaqueRef, Trap, TrapKind};
 
+fn bid(name: &str) -> HostBindingId {
+    let mut h = 2166136261u32;
+    for b in name.bytes() {
+        h ^= b as u32;
+        h = h.wrapping_mul(16777619);
+    }
+    HostBindingId::from_bits(h)
+}
+
+fn host_func(name: &str, params: Vec<TypeId>, ret: TypeId) -> Func {
+    Func::Host(HostFuncCode {
+        binding: bid(name),
+        label: name.into(),
+        params,
+        ret,
+    })
+}
+
 /// A program whose `main` holds one null-initialized register of `param`
 /// and calls the single host thunk `t::f` with it.
 fn vm_with_host_call(param: TypeId, registry: HostRegistry) -> Vm {
-    let thunk = FuncCode {
-        name: "t::f".into(),
-        params: vec![param],
-        ret: TY_I64,
-        n_captures: 0,
-        regs: vec![],
-        argv: vec![],
-        labels: vec![],
-        code: vec![],
-        spans: vec![],
-        pos: vec![],
-        host: Some("t::f".into()),
-    };
-    let main = FuncCode {
+    let thunk = host_func("t::f", vec![param], TY_I64);
+    let main = Func::Rut(FuncCode {
         name: "main".into(),
         params: vec![],
         ret: TY_NIL,
@@ -48,8 +54,7 @@ fn vm_with_host_call(param: TypeId, registry: HostRegistry) -> Vm {
         ],
         spans: vec![],
         pos: vec![],
-        host: None,
-    };
+    });
     let mut prog = Program {
         types: TypeTable::boot(),
         funcs: vec![main, thunk],
@@ -70,7 +75,7 @@ fn the_nil_ref_trap_fires_through_both_adapters() {
     let mut hosts = HostRegistry::new();
     rut_vm::register!(
         hosts,
-        "t::f",
+        bid("t::f"),
         (OpaqueRef,) -> i64,
         |_vm: &mut Vm, _b: OpaqueRef| -> Result<i64, Trap> { Ok(1) }
     );
@@ -88,7 +93,7 @@ fn the_nil_ref_trap_fires_through_both_adapters() {
     let mut hosts = HostRegistry::new();
     rut_vm::register!(
         hosts,
-        "t::f",
+        bid("t::f"),
         (OpaqueRef,) -> i64,
         |_vm: &mut Vm, _b: OpaqueRef| 1i64
     );
@@ -101,7 +106,7 @@ fn the_nil_ref_trap_fires_through_both_adapters() {
     let mut hosts = HostRegistry::new();
     rut_vm::register!(
         hosts,
-        "t::f",
+        bid("t::f"),
         (Opaque<u64>,) -> i64,
         |_vm: &mut Vm, _b: Opaque<u64>| 1i64
     );
@@ -119,33 +124,9 @@ fn the_nil_ref_trap_fires_through_both_adapters() {
 /// A program whose `main` mints an opaque through `t::make` and feeds it
 /// to `t::take`, returning the row's answer.
 fn vm_with_payload_call(registry: HostRegistry) -> Vm {
-    let make = FuncCode {
-        name: "t::make".into(),
-        params: vec![],
-        ret: TY_OPAQUE,
-        n_captures: 0,
-        regs: vec![],
-        argv: vec![],
-        labels: vec![],
-        code: vec![],
-        spans: vec![],
-        pos: vec![],
-        host: Some("t::make".into()),
-    };
-    let take = FuncCode {
-        name: "t::take".into(),
-        params: vec![TY_OPAQUE],
-        ret: TY_I64,
-        n_captures: 0,
-        regs: vec![],
-        argv: vec![],
-        labels: vec![],
-        code: vec![],
-        spans: vec![],
-        pos: vec![],
-        host: Some("t::take".into()),
-    };
-    let main = FuncCode {
+    let make = host_func("t::make", vec![], TY_OPAQUE);
+    let take = host_func("t::take", vec![TY_OPAQUE], TY_I64);
+    let main = Func::Rut(FuncCode {
         name: "main".into(),
         params: vec![],
         ret: TY_I64,
@@ -170,8 +151,7 @@ fn vm_with_payload_call(registry: HostRegistry) -> Vm {
         ],
         spans: vec![],
         pos: vec![],
-        host: None,
-    };
+    });
     let mut prog = Program {
         types: TypeTable::boot(),
         funcs: vec![main, make, take],
@@ -191,7 +171,7 @@ fn the_box_payload_token_still_traps_on_a_wrong_t() {
     let mut hosts = HostRegistry::new();
     rut_vm::register!(
         hosts,
-        "t::make",
+        bid("t::make"),
         () -> OpaqueRef,
         |vm: &mut Vm| -> Result<OpaqueRef, Trap> {
             let b = Opaque::alloc(vm, 7i64)?;
@@ -200,7 +180,7 @@ fn the_box_payload_token_still_traps_on_a_wrong_t() {
     );
     rut_vm::register!(
         hosts,
-        "t::take",
+        bid("t::take"),
         (Opaque<u64>,) -> i64,
         |_vm: &mut Vm, b: Opaque<u64>| b.with(|v| *v as i64)
     );
@@ -215,7 +195,7 @@ fn the_box_payload_token_accepts_the_matching_t() {
     let mut hosts = HostRegistry::new();
     rut_vm::register!(
         hosts,
-        "t::make",
+        bid("t::make"),
         () -> OpaqueRef,
         |vm: &mut Vm| -> Result<OpaqueRef, Trap> {
             let b = Opaque::alloc(vm, 7i64)?;
@@ -224,11 +204,34 @@ fn the_box_payload_token_accepts_the_matching_t() {
     );
     rut_vm::register!(
         hosts,
-        "t::take",
+        bid("t::take"),
         (Opaque<i64>,) -> i64,
         |_vm: &mut Vm, b: Opaque<i64>| b.with(|v| *v)
     );
     let mut vm = vm_with_payload_call(hosts);
     let answer: i64 = vm.call("main", ()).expect("the matching payload crosses");
     assert_eq!(answer, 7);
+}
+
+#[test]
+fn a_host_row_label_names_the_unbound_row_in_the_boot_error() {
+    let mut prog = Program {
+        types: TypeTable::boot(),
+        funcs: vec![host_func("myhost:net/tls:handshake", vec![], TY_I64)],
+        ..Program::default()
+    };
+    prog.finish();
+    let err = match Vm::builder()
+        .program(Rc::new(prog))
+        .hosts(HostRegistry::new())
+        .build()
+    {
+        Ok(_) => panic!("an unbound host row must fail the boot join"),
+        Err(t) => t,
+    };
+    assert!(
+        err.msg.contains("myhost:net/tls:handshake"),
+        "the boot error names the row's display label: {}",
+        err.msg
+    );
 }

@@ -621,20 +621,20 @@ async fn http_stream_next_fut(s: Opaque<HttpStream>) -> Result<Option<Vec<u8>>, 
 fn install_read_rows(pkg: &mut HostPkg) {
     rut_vm::pkg_async_fn!(
         pkg,
-        "stream::http_body",
+        ("stream/index.rut", "http_body"),
         (Opaque<HttpResponse>,) -> Vec<u8>,
         |r: Opaque<HttpResponse>| http_body_fut(r),
     );
     rut_vm::pkg_async_fn!(
         pkg,
-        "stream::http_stream_next",
+        ("stream/index.rut", "http_stream_next"),
         (Opaque<HttpStream>,) -> Option<Vec<u8>>,
         |s: Opaque<HttpStream>| http_stream_next_fut(s),
     );
     // the sync readbacks (the kept law: 0 is the transport verdict)
     rut_vm::pkg_fn!(
         pkg,
-        "net::http_status",
+        ("net/index.rut", "http_status"),
         (Opaque<HttpResponse>,) -> i32,
         |_vm: &mut Vm, r: Opaque<HttpResponse>| -> Result<i32, Trap> {
             r.with(|resp| resp.status as i32)
@@ -642,7 +642,7 @@ fn install_read_rows(pkg: &mut HostPkg) {
     );
     rut_vm::pkg_fn!(
         pkg,
-        "net::http_err",
+        ("net/index.rut", "http_err"),
         (Opaque<HttpResponse>,) -> Option<String>,
         |_vm: &mut Vm, r: Opaque<HttpResponse>| -> Result<Option<String>, Trap> {
             r.with(|resp| resp.err.clone())
@@ -650,7 +650,7 @@ fn install_read_rows(pkg: &mut HostPkg) {
     );
     rut_vm::pkg_fn!(
         pkg,
-        "net::http_read_err",
+        ("net/index.rut", "http_read_err"),
         (Opaque<HttpResponse>,) -> Option<String>,
         |_vm: &mut Vm, r: Opaque<HttpResponse>| -> Result<Option<String>, Trap> {
             r.with(|resp| resp.read.lock().failed.clone())
@@ -661,7 +661,7 @@ fn install_read_rows(pkg: &mut HostPkg) {
     // (immediate EOF) — the one-shot law's degrade, never a trap.
     rut_vm::pkg_fn!(
         pkg,
-        "net::http_resp_stream",
+        ("net/index.rut", "http_resp_stream"),
         (Opaque<HttpResponse>,) -> OpaqueRef,
         |vm: &mut Vm, r: Opaque<HttpResponse>| -> Result<OpaqueRef, Trap> {
             let (src, dead) = r.with(|resp| {
@@ -694,7 +694,7 @@ where
     let mut pkg = HostPkg::new("http");
     rut_vm::pkg_async_fn!(
         pkg,
-        "net::http_send",
+        ("net/index.rut", "http_send"),
         (OpaqueRef, String, String, String, Vec<u8>) -> Hosted<HttpResponse>,
         move |_cx: OpaqueRef,
               method: String,

@@ -54,12 +54,14 @@ A `Template` parameter arrives as `{ parts, args }` — the chunks and the
 typed args:
 
 ```rust
-rut_vm::register!(hosts, "app::label", (rut_vm::Template,) -> (),
+let mut app = rut_vm::HostPkg::new("app");
+rut_vm::pkg_fn!(app, ("index.rut", "label"), (rut_vm::Template,) -> (),
     |vm: &mut rut_vm::interp::Vm, t: rut_vm::Template| {
         // per-locale formatting: reorder placeholders, re-render numbers
         let _ = (t.parts(), t.args());
         Ok(())
     });
+// the built pkg rides the chain: Session::builder().bundle(program).host(app.build())
 ```
 
 ## Example: locale-aware rendering
@@ -80,7 +82,7 @@ decimal separator, pluralize around the `n` arg — `i64`/`f64` arrive as
 typed values, so none of that is baked into a pre-rendered string:
 
 ```rust
-rut_vm::register!(hosts, "app::label", (rut_vm::Template,) -> (),
+rut_vm::pkg_fn!(app, ("index.rut", "label"), (rut_vm::Template,) -> (),
     |vm: &mut rut_vm::interp::Vm, t: rut_vm::Template| {
         for (chunk, arg) in t.parts().iter().zip(t.args().iter()) {
             // emit chunk; if the locale grammar needs arg i, recover it:
@@ -97,6 +99,8 @@ rut_vm::register!(hosts, "app::label", (rut_vm::Template,) -> (),
   construction.
 - Arguments are retained by the template's boxes; a template keeps its
   args alive as any cell does ([the Rc heap](rc-heap.md)).
-- A `Template` is an engine value like any other — a host function
-  may return one where the VM expects `Template`.
+- A `Template` is an engine value like any other — a host row may
+  return one where the VM expects `Template`. Its binding is an
+  ordinary host row (`Func::Host` under a dense `HostBindingId`, its
+  display label derived from the compiler `HostKey`).
 

@@ -87,7 +87,6 @@ fn session(dropped: &Rc<Cell<bool>>) -> rut_vm::interp::Vm {
             .build(),
     );
     let program = program.root("app_boxes").build();
-    let expected = program.expected_host_fns();
     let compiled = rut_driver::Session::builder()
         .bundle(program)
         .build()
@@ -104,6 +103,7 @@ fn session(dropped: &Rc<Cell<bool>>) -> rut_vm::interp::Vm {
             .collect::<Vec<_>>()
             .join("\n")
     );
+    let plan = compiled.host_plan().clone();
     let prog = compiled.graph.program.expect("compile");
     let limits = rut_vm::interp::Limits {
         fuel: Some(1_000_000),
@@ -111,8 +111,9 @@ fn session(dropped: &Rc<Cell<bool>>) -> rut_vm::interp::Vm {
     };
     // bindings BEFORE the Vm: install + contract + boot
     let mut hosts = rut_vm::interp::HostRegistry::new();
-    install(&mut hosts, dropped);
-    hosts.verify_against(&expected); // tests/data/boxes/src/index.rut ↔ the bodies
+    plan.install_engine(&mut hosts);
+    install(&mut hosts, &plan, dropped);
+    hosts.verify_against(&plan.expected()); // tests/data/boxes/src/index.rut ↔ the bodies
     rut_vm::interp::Vm::builder()
         .program(Rc::new(prog))
         .limits(limits)
@@ -123,15 +124,24 @@ fn session(dropped: &Rc<Cell<bool>>) -> rut_vm::interp::Vm {
 
 /// Bind the `boxes` bodies over a real `HashMap` payload. Typed per
 /// tests/data/boxes/src/index.rut; the contract verifies in `session`.
-fn install(hosts: &mut rut_vm::interp::HostRegistry, dropped: &Rc<Cell<bool>>) {
+fn rid(plan: &rut_driver::HostPlan, leaf: &str) -> rut_ir::program::HostBindingId {
+    plan.binding_id("boxes", "index.rut", leaf)
+        .expect("the boxes row is declared")
+}
+
+fn install(
+    hosts: &mut rut_vm::interp::HostRegistry,
+    plan: &rut_driver::HostPlan,
+    dropped: &Rc<Cell<bool>>,
+) {
     let dropped = dropped.clone();
-    rut_vm::register!(hosts, "boxes::store_new", () -> OpaqueRef, move |vm: &mut Vm| {
+    rut_vm::register!(hosts, rid(plan, "store_new"), () -> OpaqueRef, move |vm: &mut Vm| {
         let b = Opaque::alloc(vm, Store { map: HashMap::new(), dropped: dropped.clone() })?;
         Ok(b.handle().clone())
     });
     rut_vm::register!(
         hosts,
-        "boxes::store_set",
+        rid(plan, "store_set"),
         (Opaque<Store>, &str, i64) -> (),
         |vm: &mut Vm, b: Opaque<Store>, k: &str, v: i64| {
             b.with_mut(vm, |_vm, s| {
@@ -141,7 +151,7 @@ fn install(hosts: &mut rut_vm::interp::HostRegistry, dropped: &Rc<Cell<bool>>) {
     );
     rut_vm::register!(
         hosts,
-        "boxes::store_get",
+        rid(plan, "store_get"),
         (Opaque<Store>, &str) -> i64,
         |_vm: &mut Vm, b: Opaque<Store>, k: &str| -> Result<i64, Trap> {
             Ok(b.with(|s| s.map.get(k).copied())?.unwrap_or(-1))
@@ -149,7 +159,7 @@ fn install(hosts: &mut rut_vm::interp::HostRegistry, dropped: &Rc<Cell<bool>>) {
     );
     rut_vm::register!(
         hosts,
-        "boxes::store_size",
+        rid(plan, "store_size"),
         (Opaque<Store>,) -> i64,
         |_vm: &mut Vm, b: Opaque<Store>| b.with(|s| s.map.len() as i64)
     );
@@ -303,15 +313,13 @@ offer function churn(n: i64) -> nil {
             .collect::<Vec<_>>()
             .join("\n")
     );
-    let prog = compiled.graph.program.unwrap();
     let limits = rut_vm::interp::Limits {
         fuel: Some(10_000_000),
         heap_limit_bytes: Some(8 * 1024 * 1024),
     };
-    let mut vm = rut_vm::interp::Vm::builder()
-        .program(Rc::new(prog))
+    let mut vm = rut_vm::interp::Vm::new_from_compiled(compiled)
+        .unwrap()
         .limits(limits)
-        .hosts(rut_vm::interp::HostRegistry::new())
         .build()
         .unwrap();
 

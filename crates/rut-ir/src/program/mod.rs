@@ -7,7 +7,7 @@ mod exports;
 mod finish;
 mod walk;
 
-pub use code::{ConstVal, FuncCode, IfaceDesc, IfaceMethod};
+pub use code::{ConstVal, Func, FuncCode, HostBindingId, HostFuncCode, IfaceDesc, IfaceMethod};
 pub use exports::{Linkage, MARKER_DISPOSAL};
 pub use walk::{Ref, TypeSite, Unsettled};
 
@@ -45,7 +45,7 @@ pub struct Program {
     /// Filled by [`Self::finish`]; empty before it.
     pub op_tags: Vec<Vec<u8>>,
     pub consts: Vec<ConstVal>,
-    pub funcs: Vec<FuncCode>,
+    pub funcs: Vec<Func>,
     /// the offers: the `offer fn`s, as `(name, fn id)` — the
     /// names the host calls by string. Offers face the host.
     pub offers: Vec<(Box<str>, u32)>,

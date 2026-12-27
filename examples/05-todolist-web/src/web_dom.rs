@@ -296,7 +296,8 @@ fn boot_page(rows: &str) -> Result<(), String> {
     let state = page_state()?;
     // the raw `web` rows join the compiled registry (the crossing is
     // the mirror's own offer)
-    crate::hosts::install_web_hosts(&mut compiled.hosts, &state);
+    let plan = compiled.host_plan().clone();
+    crate::hosts::install_web_hosts(&mut compiled.hosts, &plan, &state);
 
     let mut vm = rut_vm::interp::Vm::new_from_compiled(compiled)
         .map_err(|e| format!("vm boot: {}", e.msg))?

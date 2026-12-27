@@ -59,7 +59,8 @@ fn setup(src: &str) -> (Vm, std::rc::Rc<std::cell::RefCell<Vec<String>>>) {
         .cloned()
         .fold(rut_driver::Bundle::builder().root("app"), |b, p| b.pkg(p))
         .build();
-    let expected = program.expected_host_fns();
+    let plan = program.host_plan();
+    let expected = plan.expected();
     let compiled = rut_driver::Session::builder()
         .bundle(program.clone())
         .build()
@@ -73,10 +74,11 @@ fn setup(src: &str) -> (Vm, std::rc::Rc<std::cell::RefCell<Vec<String>>>) {
     let prog = compiled.graph.program.expect("linked program");
     let sink = Rc::new(RefCell::new(Vec::<String>::new()));
     let sink2 = sink.clone();
-    let ctx = program.host_pkg_ctx();
+    let ctx = plan.context();
     let mut hosts = HostRegistry::new();
+    plan.install_engine(&mut hosts);
     for h in rut_ink::pkg(move |m| sink2.borrow_mut().push(m.to_string())).hosts {
-        hosts.install_host_pkg(&ctx, h);
+        plan.install_pkg(&mut hosts, &ctx, h);
     }
     hosts.verify_against(&expected);
     let limits = Limits {

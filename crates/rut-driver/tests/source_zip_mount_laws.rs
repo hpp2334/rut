@@ -219,6 +219,7 @@ fn a_consumer_spelled_shape_compiles_from_a_source_zip_gen() {
     .expect("the CDN-gen world loads");
     assert!(diags.is_empty(), "{}", diags.join("; "));
     let prog = program.expect("linked");
+    let hosts = common::engine_hosts(&prog);
     let limits = rut_vm::interp::Limits {
         fuel: Some(1_000_000),
         heap_limit_bytes: Some(4 * 1024 * 1024),
@@ -226,7 +227,7 @@ fn a_consumer_spelled_shape_compiles_from_a_source_zip_gen() {
     let mut vm = rut_vm::interp::Vm::builder()
         .program(std::rc::Rc::new(prog))
         .limits(limits)
-        .hosts(rut_vm::interp::HostRegistry::new())
+        .hosts(hosts)
         .build()
         .expect("vm");
     let out: i32 = vm.call("main", ()).expect("run");
@@ -349,12 +350,14 @@ fn a_concrete_struct_lib_serves_from_the_source_zip() {
         |b, p| b.pkg(p),
     );
     let world = world.build();
-    let ctx = world.host_pkg_ctx();
+    let plan = world.host_plan();
+    let ctx = plan.context();
     let lines: Rc<RefCell<Vec<String>>> = Rc::new(RefCell::new(Vec::new()));
     let sink = lines.clone();
     let mut hosts = rut_vm::interp::HostRegistry::new();
+    plan.install_engine(&mut hosts);
     for h in rut_ink::pkg(move |m| sink.borrow_mut().push(m.to_string())).hosts {
-        hosts.install_host_pkg(&ctx, h);
+        plan.install_pkg(&mut hosts, &ctx, h);
     }
     hosts.verify_against(&ctx.flatten());
     let g = rut_driver::Session::builder()
@@ -392,8 +395,9 @@ fn a_concrete_struct_lib_serves_from_the_source_zip() {
         rut_driver::Bundle::builder()
             .pkg(ink.clone())
             .build()
-            .host_pkg_ctx()
-            .is_mounted("ink"),
+            .host_plan()
+            .binding_id("ink", "index.rut", "create_logger")
+            .is_some(),
         "ink's rows mount under its bare-name scope"
     );
 }

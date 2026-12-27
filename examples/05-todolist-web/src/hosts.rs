@@ -56,9 +56,17 @@ fn backend_op2<T, El: 'static>(
 /// join); `verify_against` against the mounting session's
 /// `expected_host_fns` checks the contract both ways before any rut code
 /// runs.
-pub fn install_web_hosts<D: DomBackend>(hosts: &mut HostRegistry, st: &Shared<D>) {
+pub fn install_web_hosts<D: DomBackend>(
+    hosts: &mut HostRegistry,
+    plan: &rut_driver::HostPlan,
+    st: &Shared<D>,
+) {
+    let id = |leaf: &str| {
+        plan.binding_id("web", "index.rut", leaf)
+            .expect("the web package declares this host row")
+    };
     // ---- ui_get(id: str) -> opaque ----
-    hosts.register::<_, (&str,), OpaqueRef, _>("web::ui_get", {
+    hosts.register::<_, (&str,), OpaqueRef, _>(id("ui_get"), {
         let st = st.clone();
         move |vm: &mut Vm, id: &str| -> Result<OpaqueRef, Trap> {
             let el = st
@@ -71,7 +79,7 @@ pub fn install_web_hosts<D: DomBackend>(hosts: &mut HostRegistry, st: &Shared<D>
     });
 
     // ---- ui_create(tag: str) -> opaque ----
-    hosts.register::<_, (&str,), OpaqueRef, _>("web::ui_create", {
+    hosts.register::<_, (&str,), OpaqueRef, _>(id("ui_create"), {
         let st = st.clone();
         move |vm: &mut Vm, tag: &str| -> Result<OpaqueRef, Trap> {
             let el = st
@@ -84,7 +92,7 @@ pub fn install_web_hosts<D: DomBackend>(hosts: &mut HostRegistry, st: &Shared<D>
     });
 
     // ---- ui_set_text(el: opaque, text: str) ----
-    hosts.register::<_, (OpaqueRef, &str), (), _>("web::ui_set_text", {
+    hosts.register::<_, (OpaqueRef, &str), (), _>(id("ui_set_text"), {
         let st = st.clone();
         move |_vm: &mut Vm, el: OpaqueRef, text: &str| -> Result<(), Trap> {
             let b = element::<D>(&el, "ui_set_text")?;
@@ -95,7 +103,7 @@ pub fn install_web_hosts<D: DomBackend>(hosts: &mut HostRegistry, st: &Shared<D>
     });
 
     // ---- ui_attr(el: opaque, name: str, value: str) ----
-    hosts.register::<_, (OpaqueRef, &str, &str), (), _>("web::ui_attr", {
+    hosts.register::<_, (OpaqueRef, &str, &str), (), _>(id("ui_attr"), {
         let st = st.clone();
         move |_vm: &mut Vm, el: OpaqueRef, name: &str, value: &str| -> Result<(), Trap> {
             let b = element::<D>(&el, "ui_attr")?;
@@ -106,7 +114,7 @@ pub fn install_web_hosts<D: DomBackend>(hosts: &mut HostRegistry, st: &Shared<D>
     });
 
     // ---- ui_append(parent: opaque, child: opaque) ----
-    hosts.register::<_, (OpaqueRef, OpaqueRef), (), _>("web::ui_append", {
+    hosts.register::<_, (OpaqueRef, OpaqueRef), (), _>(id("ui_append"), {
         let st = st.clone();
         move |_vm: &mut Vm, parent: OpaqueRef, child: OpaqueRef| -> Result<(), Trap> {
             let p = element::<D>(&parent, "ui_append")?;
@@ -116,7 +124,7 @@ pub fn install_web_hosts<D: DomBackend>(hosts: &mut HostRegistry, st: &Shared<D>
     });
 
     // ---- ui_remove(parent: opaque, child: opaque) -> bool ----
-    hosts.register::<_, (OpaqueRef, OpaqueRef), bool, _>("web::ui_remove", {
+    hosts.register::<_, (OpaqueRef, OpaqueRef), bool, _>(id("ui_remove"), {
         let st = st.clone();
         move |_vm: &mut Vm, parent: OpaqueRef, child: OpaqueRef| -> Result<bool, Trap> {
             let p = element::<D>(&parent, "ui_remove")?;
@@ -126,7 +134,7 @@ pub fn install_web_hosts<D: DomBackend>(hosts: &mut HostRegistry, st: &Shared<D>
     });
 
     // ---- ui_clear(el: opaque) ----
-    hosts.register::<_, (OpaqueRef,), (), _>("web::ui_clear", {
+    hosts.register::<_, (OpaqueRef,), (), _>(id("ui_clear"), {
         let st = st.clone();
         move |_vm: &mut Vm, el: OpaqueRef| -> Result<(), Trap> {
             let b = element::<D>(&el, "ui_clear")?;
@@ -135,7 +143,7 @@ pub fn install_web_hosts<D: DomBackend>(hosts: &mut HostRegistry, st: &Shared<D>
     });
 
     // ---- ui_set_input_value(el: opaque, v: str) ----
-    hosts.register::<_, (OpaqueRef, &str), (), _>("web::ui_set_input_value", {
+    hosts.register::<_, (OpaqueRef, &str), (), _>(id("ui_set_input_value"), {
         let st = st.clone();
         move |_vm: &mut Vm, el: OpaqueRef, v: &str| -> Result<(), Trap> {
             let b = element::<D>(&el, "ui_set_input_value")?;
@@ -149,7 +157,7 @@ pub fn install_web_hosts<D: DomBackend>(hosts: &mut HostRegistry, st: &Shared<D>
     // The glue allocates the id, the backend wires its callback, the
     // registry row keeps (element, event) — event rows carry the
     // element's current value when it IS an input (the detail law).
-    hosts.register::<_, (OpaqueRef, &str), i64, _>("web::ui_listen", {
+    hosts.register::<_, (OpaqueRef, &str), i64, _>(id("ui_listen"), {
         let st = st.clone();
         move |_vm: &mut Vm, el: OpaqueRef, event: &str| -> Result<i64, Trap> {
             let b = element::<D>(&el, "ui_listen")?;
@@ -172,7 +180,7 @@ pub fn install_web_hosts<D: DomBackend>(hosts: &mut HostRegistry, st: &Shared<D>
     // ---- tim_after(ms: i64, tag: str) ----
     // A timer, not a scheduler: the host owns time,
     // the request/response story is rut's.
-    hosts.register::<_, (i64, &str), (), _>("web::tim_after", {
+    hosts.register::<_, (i64, &str), (), _>(id("tim_after"), {
         let st = st.clone();
         move |_vm: &mut Vm, ms: i64, tag: &str| -> Result<(), Trap> {
             st.borrow_mut()

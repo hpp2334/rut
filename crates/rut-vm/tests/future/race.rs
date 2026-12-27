@@ -207,7 +207,7 @@ fn a_race_over_a_failed_child_fails_and_over_all_cancelled_children_cancels() {
     // whose sender is channeled to the test
     let (tx, rx) = mpsc::channel::<rut_vm::Sender<i64>>();
     let mut hosts = rut_vm::interp::HostRegistry::new();
-    rut_vm::register_async!(hosts, "hf", () -> i64, move || {
+    rut_vm::register_async!(hosts, super::bid("hf"), () -> i64, move || {
         let (stx, srx) = rut_vm::oneshot::<i64>();
         let _ = tx.send(stx);
         async move {

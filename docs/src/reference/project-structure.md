@@ -43,7 +43,7 @@ The keys, all of them:
 
 | key | meaning |
 |---|---|
-| `name` | the package's import-name: bare `[a-zA-Z0-9_]+` only. A scoped or quoted spelling is a manifest error. It is also the host rows' registration scope — the embedding Rust opens its bindings under this one name ([Host functions](host-fns.md)) |
+| `name` | the package's import-name: bare `[a-zA-Z0-9_]+` only. A scoped or quoted spelling is a manifest error. It is also the package half of every host row's source locator — the embedding Rust opens its `HostPkg` with this one name and locates rows by exact `(module_path, leaf)` ([Host functions](host-fns.md)) |
 | `version` | the package release version: strict canonical `x.y.z` (three non-negative decimal integers in `0..=4294967295`, no leading zeros). Optional on local-only packages; required by `rut publish` ([The rut CLI](cli.md)) |
 | `registry` | one canonical `http(s)` registry origin (`scheme://host[:port]`, no path/query/fragment/trailing slash) that this manifest's registry dependency rows resolve against. Optional on its own; required when any `deps` row carries a `version` descriptor ([Package registry and consumption](registry.md)). |
 | `deps` | the transitively mounted dependencies — and the declaration table: a pkg may import exactly the names its manifest declares (`deps` ∪ `builtin`, plus `dev-deps` at the program root), so a name riding someone else's `deps` is mounted but not nameable ([Nameability](dependency-kinds.md#nameability)). One source per descriptor: `pkg = { path = "..." }` (relative to this manifest), `pkg = { url = "https://…" }` (a direct remote source zip), or `pkg = { version = "1.2" }` (`x.y.z`, `x.y`, `x`, or `latest` — a registry request requiring top-level `registry`) — never more than one, never none. Descriptors carry **no pin**: the `sha256` key is retired from the grammar, and the pins live in the walk root's `rut.lock` beside this manifest (v2: registry rows carry their exact resolved `version`, direct url rows do not) — plain `rut install` resolves aliases and writes it; `--locked` verifies it without alias resolution; every load verifies against it ([Dependency kinds](dependency-kinds.md), [Package registry and consumption](registry.md), [The rut CLI](cli.md)). `optional` is rejected here. |
@@ -63,7 +63,7 @@ import names it"*),
 `consts` (constants live beside the rows as ordinary module consts; see
 [Host functions](host-fns.md)), `namespace` (namespace rows — `export * as
 x from "…"` — and named re-exports are the spellings), and `host_scope`
-(the registration scope is the package name).
+(the package name is the package half of every structured host locator).
 
 The **grammar is strict at the top level**: the keys above are all of
 them, and any other top-level key refuses naming the key — `manifest:
@@ -166,15 +166,19 @@ package names stay the only cross-package door
 
 A `host function` row is a declaration like any other, so it rides the
 same tree: a root row sits in `src/index.rut`, and the rows of a
-sub-module sit in that file. The registration naming follows the
-module key — a row under `net/` registers as `pkg::net::name` (an
-async row is one row answering `Future<T>`, the qualified name too),
-while the root's own rows keep the flat `pkg::name` shape.
-Consumers reach the tree through the barrel's namespace row
-(`import { net } from "http"`, then `net::send(..)`), and the
-embedding Rust registers the bodies scope-relatively
-(`"net::send"` under `HostPkg::new("http")` — [embedding and native
-modules](embedding.md)). The `export` on the namespace row and on the
+sub-module sit in that file. A row's compiler identity is its
+structured `HostKey { spec, module, name }` — the declaring file's
+module row, never a split path string — and its display-only label
+follows the module path (`pkg:name` at the root, `pkg:net:name` under
+`net/index.rut`). An async row is still one row (its signature answers
+`Future<T>`). Consumers reach the tree through the barrel's namespace
+row (`import { net } from "http"`, then `net::send(..)`), and the
+embedding Rust registers the bodies by **structured source locator** —
+`("index.rut", "name")` or `("net/index.rut", "send")`, exact module
+path under `src/` — inside `HostPkg::new("http")` ([embedding and native
+modules](embedding.md)). The driver resolves each locator against the
+mounted package's `Spec` and `ModuleTree::row_of_module_path`; doubled
+module spellings refuse. The `export` on the namespace row and on the
 host row itself is what a consumer's import crosses:
 
 ```
@@ -183,7 +187,7 @@ my_pkg/
 └── src/
     ├── index.rut         # the root: export * as net from "./net";  + a flat row
     └── net/
-        └── index.rut     # my_pkg::net — the tree's rows
+        └── index.rut     # my_pkg:net — the tree's rows (label)
 ```
 
 ## The repo tree
@@ -229,8 +233,10 @@ repo/
 Dependency line: `rut-ast (lexer + tree + grammar) ← rut-driver →
 rut-compiler → rut-ir ← rut-vm` (the walk's finish is the compiler's
 terminal pass; the VM consumes the program;
-`rut-vm-threaded` behind the vm; the driver sits
-on the vm's `HostPkgContext`/`HostRegistry` for the install law),
+`rut-vm-threaded` behind the vm; the driver owns the host binding lane
+(`HostDemand`/`HostPlan`/`HostOffer`) and sits on the compiler's
+`HostKey`/`HostBindings` and the vm's `HostPkgContext`/`HostRegistry`
+for the install law),
 `rut-native`
 beside the driver (it depends on the driver, never the reverse — the
 driver is provably pure: no fs, no net, no `std::path`), hosts

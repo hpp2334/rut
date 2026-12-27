@@ -151,13 +151,18 @@ fn a_host_row_pkg_composes_and_answers_the_demand_side() {
     // text, the demand side derives the row from it
     let program =
         BundleBuilder::module("host", "export host function ping(x: i32) -> i32;\n").build();
-    let expected = program.expected_host_fns();
+    let plan = program.host_plan();
+    let expected = plan.expected();
     assert_eq!(
         expected.len(),
         1,
         "the declared row rides the demand side: {expected:?}"
     );
-    assert!(expected.contains_key("host::ping"));
+    assert!(expected.contains_key(
+        &plan
+            .binding_id("host", "index.rut", "ping")
+            .expect("host ping")
+    ));
 }
 
 #[test]
@@ -183,15 +188,20 @@ fn a_parsed_bundle_answers_the_program_reads_and_the_demand_side() {
         program.pkgs()[0].src(),
         "export host function ping(x: i32) -> i32;\n"
     );
-    let expected = program.expected_host_fns();
+    let plan = program.host_plan();
+    let expected = plan.expected();
     assert_eq!(
         expected.len(),
         1,
         "exactly the exports' row rides the demand side: {expected:?}"
     );
     assert!(
-        expected.contains_key("host::ping"),
-        "the full `scope::name` spelling: {expected:?}"
+        expected.contains_key(
+            &plan
+                .binding_id("host", "index.rut", "ping")
+                .expect("host ping")
+        ),
+        "the row binds under its structured locator: {expected:?}"
     );
 }
 

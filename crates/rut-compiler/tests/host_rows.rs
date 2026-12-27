@@ -43,6 +43,29 @@ fn staged_children(name: &str, root: &str, children: &[(&str, &str)]) -> StagedP
     }
 }
 
+fn host_func<'a>(
+    prog: &'a rut_ir::program::Program,
+    label: &str,
+) -> &'a rut_ir::program::HostFuncCode {
+    prog.funcs
+        .iter()
+        .find_map(|f| match f {
+            rut_ir::program::Func::Host(h) if h.label.as_ref() == label => Some(h),
+            _ => None,
+        })
+        .unwrap_or_else(|| panic!("host row `{label}`"))
+}
+
+fn rut_func<'a>(prog: &'a rut_ir::program::Program, name: &str) -> &'a rut_ir::program::FuncCode {
+    prog.funcs
+        .iter()
+        .find_map(|f| match f {
+            rut_ir::program::Func::Rut(fc) if fc.name.as_ref() == name => Some(fc),
+            _ => None,
+        })
+        .unwrap_or_else(|| panic!("rut function `{name}`"))
+}
+
 /// The rows re-derive from the loaded module-file map: the crossing row's
 /// relative name, signature, and async flag answer through
 /// `LoadedPackages::host_rows` (the parsed view's door — the compile
@@ -56,7 +79,8 @@ fn host_rows_lower_the_loaded_rows() {
     let rows = rows_of(&compiled.packages, "pkg");
     assert_eq!(rows.len(), 1, "one declared row: {rows:?}");
     let row = &rows[0];
-    assert_eq!(row.rel_name(), "f");
+    assert_eq!(row.name(), "f");
+    assert_eq!(row.key().spec().pkg(), "pkg");
     assert_eq!(
         row.params(),
         &[rut_ir::types::Shape::elem(rut_ir::types::TY_I64)][..]
@@ -73,11 +97,7 @@ fn host_rows_lower_the_loaded_rows() {
     // the row's own signature, through the behavior: the thunk rides
     // the program with the declared value signature (the demand-side
     // door above already spelled `type_params`)
-    let thunk = prog
-        .funcs
-        .iter()
-        .find(|f| f.host.as_deref() == Some("pkg::f"))
-        .expect("`pub host fn` lays the thunk");
+    let thunk = host_func(prog, "pkg:f");
     assert_eq!(thunk.params, vec![rut_ir::types::TY_I64]);
     assert_eq!(thunk.ret, rut_ir::types::TY_I64);
 }
@@ -94,7 +114,7 @@ fn an_async_host_row_answers_future_in_the_loaded_rows() {
     let rows = rows_of(&compiled.packages, "pkg");
     assert_eq!(rows.len(), 1, "one declared row: {rows:?}");
     let row = &rows[0];
-    assert_eq!(row.rel_name(), "f");
+    assert_eq!(row.name(), "f");
     assert_eq!(
         row.params(),
         &[rut_ir::types::Shape::elem(rut_ir::types::TY_STR)][..]
@@ -135,7 +155,7 @@ fn an_async_host_row_refuses_a_tuple_answer_at_its_span() {
 /// rows spell `net::tls::…` through the production host-row path.
 #[test]
 fn child_module_host_rows_spell_their_module_segments() {
-    let rows = rut_compiler::host_rows(vec![staged_children(
+    let loaded = rut_compiler::LoadedPackages::from_staged(vec![staged_children(
         "pkg",
         "",
         &[
@@ -146,13 +166,17 @@ fn child_module_host_rows_spell_their_module_segments() {
             ),
         ],
     )]);
-    let mut names: Vec<String> = rows
-        .into_iter()
-        .flat_map(|(_, rows)| rows)
-        .map(|row| row.rel_name())
-        .collect();
+    let mut names: Vec<String> = Vec::new();
+    for (spec, rows) in loaded.host_rows() {
+        for row in rows {
+            let path = loaded
+                .module_path(&spec, row.key().module())
+                .expect("the row's module path");
+            names.push(row.key().display(path).to_string());
+        }
+    }
     names.sort();
-    assert_eq!(names, vec!["net::tls::f", "net::tls::g"]);
+    assert_eq!(names, vec!["pkg:net/tls:f", "pkg:net/tls:g"]);
 }
 
 /// A non-crossing signature refuses through the public compile door
@@ -211,29 +235,19 @@ fn a_host_row_compiles_beside_ordinary_source() {
         .into_iter()
         .next()
         .expect("the pub host row declares");
-    assert_eq!(row.rel_name(), "f");
+    assert_eq!(row.name(), "f");
     assert_eq!(row.ret(), rut_ir::types::Shape::elem(rut_ir::types::TY_I64));
-    // the thunk: bodyless, `host` names the registration
-    let thunk = prog
-        .funcs
-        .iter()
-        .find(|f| f.host.as_deref() == Some("pkg::f"))
-        .expect("the bodyless thunk rides the program");
-    assert!(thunk.code.is_empty(), "a host thunk is bodyless");
+    // the thunk: a Func::Host row
+    let thunk = host_func(prog, "pkg:f");
     assert_eq!(thunk.params, vec![rut_ir::types::TY_I64]);
     assert_eq!(thunk.ret, rut_ir::types::TY_I64);
-    let host_key: Box<str> = "pkg::f".into();
     // the local call in `g` aims at the same thunk: g's compiled
     // body emits exactly one Op::Call, at the thunk's fid
-    let g = prog
-        .funcs
-        .iter()
-        .find(|f| f.name.as_ref() == "g")
-        .expect("the ordinary fn compiles");
+    let g = rut_func(prog, "g");
     let thunk_idx = prog
         .funcs
         .iter()
-        .position(|f| f.host.as_deref() == Some(host_key.as_ref()))
+        .position(|f| matches!(f, rut_ir::program::Func::Host(h) if h.label.as_ref() == "pkg:f"))
         .expect("checked above");
     let calls: Vec<_> = g
         .code
@@ -274,13 +288,9 @@ fn a_consumers_use_call_lowers_to_the_thunk() {
     let thunk_idx = prog
         .funcs
         .iter()
-        .position(|f| f.host.as_deref() == Some("pkg::f"))
+        .position(|f| matches!(f, rut_ir::program::Func::Host(h) if h.label.as_ref() == "pkg:f"))
         .expect("the declaring unit's thunk rides the linked program");
-    let main = prog
-        .funcs
-        .iter()
-        .find(|f| f.name.as_ref() == "main")
-        .expect("the consumer's entry compiles");
+    let main = rut_func(prog, "main");
     let calls: Vec<_> = main
         .code
         .iter()
@@ -339,7 +349,7 @@ fn a_private_host_row_declares_without_exporting() {
     assert!(
         prog.funcs
             .iter()
-            .any(|f| f.host.as_deref() == Some("pkg::f")),
+            .any(|f| matches!(f, rut_ir::program::Func::Host(h) if h.label.as_ref() == "pkg:f")),
         "the thunk still exists (the embedder binds it)"
     );
 }
@@ -364,18 +374,14 @@ fn a_generic_host_row_call_prepends_its_type_ids() {
     let thunk = prog
         .funcs
         .iter()
-        .position(|f| f.host.as_deref() == Some("pkg::load"))
+        .position(|f| matches!(f, rut_ir::program::Func::Host(h) if h.label.as_ref() == "pkg:load"))
         .expect("the base thunk is keyed by its declaration");
     assert_eq!(
-        prog.funcs[thunk].params,
+        host_func(prog, "pkg:load").params,
         vec![rut_ir::types::TY_U32, rut_ir::types::TY_I64],
         "the wire signature leads with one u32 type id per parameter"
     );
-    let g = prog
-        .funcs
-        .iter()
-        .find(|f| f.name.as_ref() == "g")
-        .expect("the caller compiles");
+    let g = rut_func(prog, "g");
     let call = g
         .code
         .iter()
@@ -401,4 +407,147 @@ fn a_generic_host_row_call_prepends_its_type_ids() {
         }
         _ => unreachable!(),
     }
+}
+
+/// `HostKey` equality is the full triple: spec, module row and leaf
+/// each distinguish a key; a repeated lookup of one locator answers an
+/// equal key.
+#[test]
+fn host_key_equality_covers_spec_module_and_leaf() {
+    use rut_compiler::{HostKey, LoadedPackages, Spec};
+    let child = staged_children(
+        "a",
+        "export host function f() -> i64;\n",
+        &[("net/index.rut", "export host function f() -> i64;\n")],
+    );
+    let other = staged("b", "export host function f() -> i64;\n");
+    let loaded = LoadedPackages::from_staged(vec![child, other]);
+    let spec_a = Spec::of("a", 0).expect("a package name");
+    let spec_b = Spec::of("b", 0).expect("a package name");
+
+    let root = loaded
+        .host_key_in(&spec_a, "index.rut", "f")
+        .expect("a's root row");
+    let child = loaded
+        .host_key_in(&spec_a, "net/index.rut", "f")
+        .expect("a's child row");
+    let b = loaded
+        .host_key_in(&spec_b, "index.rut", "f")
+        .expect("b's root row");
+    assert_eq!(root, loaded.host_key_in(&spec_a, "index.rut", "f").unwrap());
+    assert_ne!(root, child, "different module rows are different keys");
+    assert_ne!(root, b, "different specs are different keys");
+    assert_ne!(child, b, "both fields differ");
+
+    let new_leaf = HostKey::new(spec_a.clone(), root.module(), "g");
+    assert_ne!(root, new_leaf, "different leaves are different keys");
+    assert_eq!(root, HostKey::new(spec_a.clone(), root.module(), "f"));
+    assert_eq!(child, HostKey::new(spec_a.clone(), child.module(), "f"));
+
+    let mut distinct = std::collections::BTreeSet::new();
+    distinct.insert(root.clone());
+    distinct.insert(child.clone());
+    distinct.insert(b.clone());
+    distinct.insert(new_leaf);
+    assert_eq!(distinct.len(), 4);
+    let bindings = loaded.host_bindings();
+    assert_eq!(bindings.id(&root), Some(bindings.id(&root).unwrap()));
+    assert_ne!(bindings.id(&root), bindings.id(&child));
+    assert_ne!(bindings.id(&root), bindings.id(&b));
+}
+
+/// The marked engine prelude forces `ModuleId(0)` for every host row
+/// (the flat builtin namespace); an ordinary user package merely named
+/// `builtin` keeps its declaring module row.
+#[test]
+fn builtin_key_forces_module_zero_and_a_user_builtin_keeps_its_module() {
+    use rut_compiler::{HostKey, LoadedPackages, Spec};
+    let spec = Spec::of("builtin", 0).expect("a package name");
+
+    let mut engine_tree = staged_children(
+        "builtin",
+        "",
+        &[("net/index.rut", "export host function f() -> i64;\n")],
+    );
+    engine_tree.engine_builtin = true;
+    let loaded_engine = LoadedPackages::from_staged(vec![engine_tree]);
+    let engine_key = loaded_engine
+        .host_key_in(&spec, "net/index.rut", "f")
+        .expect("the engine row");
+    assert_eq!(engine_key, HostKey::builtin(&spec, "f"));
+    assert_eq!(
+        engine_key.module(),
+        HostKey::builtin(&spec, "f").module(),
+        "the engine row's module is the forced ModuleId(0)"
+    );
+    assert_eq!(
+        loaded_engine
+            .module_path(&spec, engine_key.module())
+            .unwrap(),
+        "index.rut",
+        "the forced module addresses the flat root row"
+    );
+
+    let mut user_tree = staged_children(
+        "builtin",
+        "",
+        &[("net/index.rut", "export host function f() -> i64;\n")],
+    );
+    user_tree.engine_builtin = false;
+    let loaded_user = LoadedPackages::from_staged(vec![user_tree]);
+    let user_key = loaded_user
+        .host_key_in(&spec, "net/index.rut", "f")
+        .expect("the user row");
+    assert_ne!(user_key, HostKey::builtin(&spec, "f"));
+    assert_eq!(
+        loaded_user.module_path(&spec, user_key.module()).unwrap(),
+        "net/index.rut",
+        "a non-engine package named builtin keeps its declaring module"
+    );
+    assert_eq!(
+        loaded_user
+            .module_path(&spec, user_key.module())
+            .map(|p| user_key.display(p).to_string()),
+        Some("builtin:net:f".to_string())
+    );
+    assert_eq!(
+        loaded_engine
+            .module_path(&spec, engine_key.module())
+            .map(|p| engine_key.display(p).to_string()),
+        Some("builtin:f".to_string())
+    );
+}
+
+/// Two package keys claiming the same name keep separate bindings; the
+/// bare-name locator refuses the ambiguity and only the keyed locator
+/// resolves each row.
+#[test]
+fn two_same_name_specs_keep_separate_bindings() {
+    use rut_compiler::{LoadedPackages, Spec};
+    let spec1 = Spec::of("duo", 1).expect("a package name");
+    let spec2 = Spec::of("duo", 2).expect("a package name");
+    let mut one = staged("duo", "export host function f() -> i64;\n");
+    one.spec = spec1.clone();
+    let mut two = staged("duo", "export host function f() -> i64;\n");
+    two.spec = spec2.clone();
+    let loaded = LoadedPackages::from_staged(vec![one, two]);
+    assert_eq!(loaded.specs_named("duo").len(), 2);
+    assert!(
+        loaded.host_locator("duo", "index.rut", "f").is_none(),
+        "a bare name naming two keys is not a locator"
+    );
+    let k1 = loaded
+        .host_key_in(&spec1, "index.rut", "f")
+        .expect("first key");
+    let k2 = loaded
+        .host_key_in(&spec2, "index.rut", "f")
+        .expect("second key");
+    assert_ne!(k1, k2);
+    let bindings = loaded.host_bindings();
+    let id1 = bindings.id(&k1).expect("first binding");
+    let id2 = bindings.id(&k2).expect("second binding");
+    assert_ne!(id1, id2, "same-name specs keep separate binding ids");
+    assert_eq!(bindings.key(id1), Some(&k1));
+    assert_eq!(bindings.key(id2), Some(&k2));
+    assert_eq!(bindings.len(), 2);
 }

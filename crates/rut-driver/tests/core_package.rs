@@ -6,6 +6,8 @@
 //! `str::join` is a type-method and `Weak<i32>` compiles but traps in
 //! `Weak::new` (the no-bound law).
 
+mod common;
+
 /// One source pkg over the auto builtin — the chain's graph. Closure and
 /// shape refusals come back as one span-0 diagnostic.
 fn compiled(spec: &str, src: &str) -> rut_compiler::GraphOutput {
@@ -34,6 +36,7 @@ fn vm_for(src: &str) -> rut_vm::interp::Vm {
     let out = compiled("app_main", src);
     assert!(out.diags.is_empty(), "{:?}", out.diags);
     let prog = out.program.expect("linked program");
+    let hosts = common::engine_hosts(&prog);
     let limits = rut_vm::interp::Limits {
         fuel: Some(1_000_000),
         heap_limit_bytes: Some(16 * 1024 * 1024),
@@ -41,7 +44,7 @@ fn vm_for(src: &str) -> rut_vm::interp::Vm {
     rut_vm::interp::Vm::builder()
         .program(std::rc::Rc::new(prog))
         .limits(limits)
-        .hosts(rut_vm::interp::HostRegistry::new())
+        .hosts(hosts)
         .build()
         .expect("vm")
 }
@@ -363,21 +366,21 @@ fn stacktrace_capture_is_the_one_capture_entry_and_lowers_to_the_engine_row() {
     let go = p
         .funcs
         .iter()
-        .find(|f| f.name.as_ref() == "go")
+        .find(|f| f.name() == "go")
         .expect("go compiled");
-    let called = go.code.iter().any(|op| {
+    let called = go.code().iter().any(|op| {
         let Op::Call { func, .. } = op else {
             return false;
         };
         p.funcs
             .get(*func as usize)
-            .and_then(|f| f.host.as_ref())
-            .is_some_and(|id| id.as_ref() == "builtin::capture_stacktrace")
+            .and_then(|f| f.as_host().map(|h| h.label.as_ref()))
+            .is_some_and(|id| id == "builtin:capture_stacktrace")
     });
-    assert!(called, "capture lowers to the engine row: {:?}", go.code);
+    assert!(called, "capture lowers to the engine row: {:?}", go.code());
     assert!(
-        go.code.iter().any(|op| matches!(op, Op::NewCell { .. })),
+        go.code().iter().any(|op| matches!(op, Op::NewCell { .. })),
         "the returned StackTrace is minted over the hidden slot: {:?}",
-        go.code
+        go.code()
     );
 }

@@ -5,23 +5,14 @@ use crate::pkg::body::*;
 use crate::pkg::state::TypeComposing;
 use rut_ir::sym::{self, IdentId};
 
-use crate::keyed::{NativeEntry, NativeShape, NativeTable};
+use crate::keyed::{BodyCode, BodyKey, HostBodyCode, NativeEntry, NativeShape, NativeTable};
+use crate::session::HostKey;
 
 fn entry(owner: Option<IdentId>, name: IdentId) -> Option<&'static NativeEntry> {
     NativeTable::get().lookup(owner, name)
 }
 
 impl<'a, 'b> FnCompiler<'a, 'b> {
-    /// Mint (or reuse) the bodyless native host row under the engine's
-    /// scope and record its signature.
-    fn intrinsic_host_row(&mut self, host: &str, params: Vec<TypeId>, ret: TypeId) -> u32 {
-        let full: Box<str> = format!("{}::{host}", sym::ENGINE_PKG).into();
-        self.compile
-            .build
-            .record_host_sig(full.clone(), (params, ret));
-        0
-    }
-
     #[allow(clippy::too_many_arguments)] // the call site's whole shape
     pub(crate) fn lower_intrinsic_method(
         &mut self,
@@ -41,27 +32,17 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         &mut self,
         e: &'static NativeEntry,
         recv: Option<u16>,
-        ptys: &[TypeId],
+        _ptys: &[TypeId],
         ret_ty: TypeId,
-        sp: ModuleFileSpan,
+        _sp: ModuleFileSpan,
     ) -> TcResult<TypeId> {
-        let _ = sp;
         match e.shape {
             NativeShape::SlotHost => {
                 let _ = recv.ok_or(())?;
-                let mut params = vec![TY_OPAQUE];
-                params.extend_from_slice(ptys);
-                self.intrinsic_host_row(e.host, params, ret_ty);
             }
-            NativeShape::Mint => {
-                self.intrinsic_host_row(e.host, vec![], TY_OPAQUE);
-            }
-            NativeShape::MintFromArg => {
-                self.intrinsic_host_row(e.host, vec![TY_OPAQUE], TY_OPAQUE);
-            }
+            NativeShape::Mint | NativeShape::MintFromArg => {}
             NativeShape::SlotDowncast => {
                 let _ = recv.ok_or(())?;
-                self.intrinsic_host_row(e.host, vec![TY_OPAQUE], TY_OPT_OPAQUE);
             }
             NativeShape::Free => unreachable!("a method lookup never answers a free row"),
         }
@@ -84,13 +65,32 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             return Some(self.run_intrinsic_free(e, generics, args, sp));
         }
         let sig = self.local_intrinsic_sig(name)?;
-        let res = self.lower_intrinsic_host_free(&name_text, sig, args, sp);
+        let res = self.lower_intrinsic_host_free(&name_text, sig.clone(), args, sp);
         if res.is_ok() {
             if let Some(fnode) = self.compile.build.intrinsic_fn_decl(name) {
+                let decl = self.compile.scope.node_key(fnode.file, fnode.value.any());
                 self.recorder.note_target(crate::keyed::CallTarget::Free {
-                    decl: self.compile.scope.node_key(fnode.file, fnode.value.any()),
+                    decl: decl.clone(),
                     type_args: Vec::new(),
                 });
+                let host_key = HostKey::for_decl(
+                    self.compile.scope.own_spec(),
+                    fnode.file,
+                    &name_text,
+                    self.compile.scope.engine_builtin(),
+                );
+                let key = BodyKey::Node {
+                    node: decl,
+                    type_args: Vec::new(),
+                };
+                self.compile.build.define_body(
+                    key,
+                    BodyCode::Host(HostBodyCode {
+                        host_key,
+                        params: sig.0,
+                        ret: sig.1,
+                    }),
+                );
             }
         }
         Some(res)
@@ -147,7 +147,6 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                 );
             }
         }
-        self.intrinsic_host_row(host, params, ret);
         Ok(ret)
     }
 

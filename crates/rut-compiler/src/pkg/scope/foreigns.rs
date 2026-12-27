@@ -183,7 +183,7 @@ impl<'a> PkgScope<'a> {
         func: u32,
         params: Vec<TypeId>,
         ret: TypeId,
-        host: Option<String>,
+        host_key: Option<crate::session::HostKey>,
         type_params: u32,
         is_intrinsic: bool,
         decl: Option<NodeKey>,
@@ -195,7 +195,7 @@ impl<'a> PkgScope<'a> {
                 func,
                 params,
                 ret,
-                host,
+                host_key,
                 type_params,
                 is_intrinsic,
                 decl,
@@ -464,7 +464,7 @@ pub(crate) struct ForeignFn {
     pub(crate) func: u32,
     pub(crate) params: Vec<TypeId>,
     pub(crate) ret: TypeId,
-    pub(crate) host: Option<String>,
+    pub(crate) host_key: Option<crate::session::HostKey>,
     /// the row's declared TYPE parameters (`export host function
     /// f<T>()`): the call spelling validates their count and the argv
     /// leads with one linked type id per parameter. `params` are the

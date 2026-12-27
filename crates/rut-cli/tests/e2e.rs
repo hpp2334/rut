@@ -21,16 +21,6 @@ fn case_world() -> Vec<rut_driver::Pkg> {
     mounted.pkgs().to_vec()
 }
 
-fn case_ctx() -> rut_vm::interp::HostPkgContext {
-    let mounted = rut_driver::Bundle::parse(rut_ink::ZIP)
-        .expect("a package crate's zip is the packer's own bytes");
-    let mut program = rut_driver::Bundle::builder();
-    for p in mounted.pkgs() {
-        program = program.pkg(p.clone());
-    }
-    program.build().host_pkg_ctx()
-}
-
 /// The logger use line the harness appends so the original spans of
 /// `src` stay put. Appended only when `src` does not already spell it —
 /// the NAME law errors a leaf spelled twice in one file.
@@ -63,6 +53,8 @@ fn run_case_keep_vm(
         "unexpected diags:\n{}",
         rut_ast::lexer::diag::render_diags(&combined, &out.graph.diags)
     );
+    let plan = out.host_plan().clone();
+    let ctx = plan.context();
     let prog = out.graph.program.expect("program");
     let lines: Rc<RefCell<Vec<String>>> = Rc::new(RefCell::new(Vec::new()));
     let sink = lines.clone();
@@ -72,8 +64,8 @@ fn run_case_keep_vm(
     };
     // the bindings, BEFORE the Vm; the contract check panics
     // before any rut code runs
-    let ctx = case_ctx();
     let mut hosts = rut_vm::interp::HostRegistry::new();
+    plan.install_engine(&mut hosts);
     for h in rut_ink::pkg(move |msg| {
         if std::env::var_os("RUT_E2E_DEBUG").is_some() {
             let bs: Vec<u32> = msg.bytes().map(|b| b as u32).collect();
@@ -83,7 +75,8 @@ fn run_case_keep_vm(
     })
     .hosts
     {
-        hosts.install_host_pkg(&ctx, h);
+        let bound = plan.bind_pkg(h);
+        hosts.install_host_pkg(&ctx, bound);
     }
     hosts.verify_against(&ctx.flatten());
     let mut vm = rut_vm::interp::Vm::builder()
@@ -881,6 +874,8 @@ fn offer_vm(src: &str) -> rut_vm::interp::Vm {
         "unexpected diags:\n{}",
         rut_ast::lexer::diag::render_diags(src, &out.graph.diags)
     );
+    let plan = out.host_plan().clone();
+    let ctx = plan.context();
     let prog = out.graph.program.as_ref().expect("program").clone();
     let limits = rut_vm::interp::Limits {
         fuel: Some(1_000_000),
@@ -888,10 +883,11 @@ fn offer_vm(src: &str) -> rut_vm::interp::Vm {
     };
     // the compiled program carries ink's thunks (mount =
     // declare) — install them, sink discarded
-    let ctx = case_ctx();
     let mut hosts = rut_vm::interp::HostRegistry::new();
+    plan.install_engine(&mut hosts);
     for h in rut_ink::pkg(|_msg| {}).hosts {
-        hosts.install_host_pkg(&ctx, h);
+        let bound = plan.bind_pkg(h);
+        hosts.install_host_pkg(&ctx, bound);
     }
     rut_vm::interp::Vm::builder()
         .program(std::rc::Rc::new(prog))
@@ -1416,7 +1412,6 @@ offer function main() -> nil {
         .build(),
     );
     let program = program.root("app_main").build();
-    let ctx = program.host_pkg_ctx();
     let out = rut_driver::Session::builder()
         .bundle(program)
         .build()
@@ -1427,6 +1422,8 @@ offer function main() -> nil {
         "diags: {:?}",
         out.graph.diags.iter().map(|d| &d.msg).collect::<Vec<_>>()
     );
+    let plan = out.host_plan().clone();
+    let ctx = plan.context();
     let prog = out.graph.program.expect("program");
 
     let lines: Rc<RefCell<Vec<String>>> = Rc::new(RefCell::new(Vec::new()));
@@ -1436,8 +1433,10 @@ offer function main() -> nil {
         heap_limit_bytes: Some(4 * 1024 * 1024),
     };
     let mut hosts = rut_vm::interp::HostRegistry::new();
+    plan.install_engine(&mut hosts);
     for h in rut_ink::pkg(move |msg| sink.borrow_mut().push(msg.to_string())).hosts {
-        hosts.install_host_pkg(&ctx, h);
+        let bound = plan.bind_pkg(h);
+        hosts.install_host_pkg(&ctx, bound);
     }
     hosts.verify_against(&ctx.flatten()); // the load-time contract
     let mut vm = rut_vm::interp::Vm::builder()
@@ -1481,7 +1480,6 @@ offer function main() -> nil {
         .build(),
     );
     let program = program.root("app_main").build();
-    let ctx = program.host_pkg_ctx();
     let out = rut_driver::Session::builder()
         .bundle(program)
         .build()
@@ -1492,6 +1490,8 @@ offer function main() -> nil {
         "diags: {:?}",
         out.graph.diags.iter().map(|d| &d.msg).collect::<Vec<_>>()
     );
+    let plan = out.host_plan().clone();
+    let ctx = plan.context();
     let prog = out.graph.program.expect("program");
 
     let lines: Rc<RefCell<Vec<String>>> = Rc::new(RefCell::new(Vec::new()));
@@ -1501,8 +1501,10 @@ offer function main() -> nil {
         heap_limit_bytes: Some(4 * 1024 * 1024),
     };
     let mut hosts = rut_vm::interp::HostRegistry::new();
+    plan.install_engine(&mut hosts);
     for h in rut_ink::pkg(move |msg| sink.borrow_mut().push(msg.to_string())).hosts {
-        hosts.install_host_pkg(&ctx, h);
+        let bound = plan.bind_pkg(h);
+        hosts.install_host_pkg(&ctx, bound);
     }
     hosts.verify_against(&ctx.flatten()); // the load-time contract
     let mut vm = rut_vm::interp::Vm::builder()
@@ -1621,14 +1623,16 @@ offer function main() -> nil {
         .find(|(id, _)| id.as_ref() == "main")
         .expect("main offer function");
     let f = &prog.funcs[*main_fid as usize];
-    let in_place = f.code.iter().any(|op| match op {
+    let in_place = f.code().iter().any(|op| match op {
         Op::CallNat {
             nat: Nat::Concat,
             argv_off,
             argc,
             dst,
             ..
-        } if *argc >= 2 => f.argv.get(*argv_off as usize) == Some(dst),
+        } if *argc >= 2 => f
+            .as_rut()
+            .is_some_and(|r| r.argv.get(*argv_off as usize) == Some(dst)),
         _ => false,
     });
     assert!(
@@ -2848,15 +2852,18 @@ offer function put(c: opaque) -> u32 {
 }
 "#;
     let out = compile(src, "m");
+    let plan = out.host_plan().clone();
+    let ctx = plan.context();
     let prog = out.graph.program.as_ref().expect("program").clone();
     let limits = rut_vm::interp::Limits {
         fuel: Some(1_000_000),
         heap_limit_bytes: Some(8 * 1024 * 1024),
     };
-    let ctx = case_ctx();
     let mut hosts0 = rut_vm::interp::HostRegistry::new();
+    plan.install_engine(&mut hosts0);
     for h in rut_ink::pkg(|_msg| {}).hosts {
-        hosts0.install_host_pkg(&ctx, h);
+        let bound = plan.bind_pkg(h);
+        hosts0.install_host_pkg(&ctx, bound);
     }
     let mut vm = rut_vm::interp::Vm::builder()
         .program(std::rc::Rc::new(prog.clone()))
@@ -2867,8 +2874,8 @@ offer function put(c: opaque) -> u32 {
     let c: rut_vm::OpaqueRef = vm.call("make", ()).unwrap();
     for _ in 0..2 {
         for f in prog.funcs.iter() {
-            if f.name.as_ref() == "put" {
-                for (jj, op) in f.code.iter().enumerate() {
+            if f.name() == "put" {
+                for (jj, op) in f.code().iter().enumerate() {
                     if (40..=45).contains(&jj) {
                         println!("put op {jj}: {op:?}");
                     }

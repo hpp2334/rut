@@ -342,7 +342,8 @@ pipeline lives in the `Doc`.
 - **The compiler class face**: `rut-compiler`'s modules are all
   private; its one public face at crate root is the capability classes
   (`Compiler`, `Compilation`, `LoadedPackages`, `ModuleTree`,
-  `ModuleTreeBuilder`, `ModuleEdges`) and the `host_rows` demand query
+  `ModuleTreeBuilder`, `ModuleEdges`) and the structured host records
+  and `host_rows` demand query (`HostKey`, `HostBindings`, `HostRow`)
   plus the data and result records they speak. Inside private modules
   every item is `pub(crate)`/private unless it is on that root face —
   least visibility, and no test-only public doors; the source gate
@@ -482,9 +483,10 @@ pipeline lives in the `Doc`.
   data** `PkgCompiledData` (never "the record": `modules` with
   `ModuleRow.module_path`, `surfaces`, `decls`, `types`, `ifaces`,
   `bodies`, `consts`, `templates`, `specializations`, `offers`,
-  `dispatch`, `host_rows`), `keyed/` and `link/` are source-free, and
-  `ModuleEdges::name_segments` renders a registration string without a
-  `ModuleTree`. The stage table is `Compile::schedule`'s one schedule:
+  `dispatch`, `host_rows`), and `keyed/` and `link/` are source-free.
+  Compiled host rows are `HostRowRecord { key, decl, host_key, params,
+  ret, type_params }` rows (the `host_rows` list). The stage table is
+  `Compile::schedule`'s one schedule:
   `Compile::lay_hosts` → `Compile::bind_deps`/`Compile::check_bound` →
   `Compile::declare_all` → `Compile::typecheck_own` →
   `Compile::typecheck_templates` → `Compile::lower_bodies(Published)` →
@@ -497,12 +499,14 @@ pipeline lives in the `Doc`.
   asked through `Compile::specialize`). The Linker numbers every closed key and
   renumbers every reference; template `params` are `GenericParamKey`
   rows; a `CaptureCell`/`Derived` row is the only stored label; host
-  rows key by their declaration (`BodyKey::Node`), engine natives by
-  `EngineNative(id)`, and the registration string is a rendering, never
-  a key. A module is its
-  file keyed by its module path (`ModuleTree::row_of_stem` is the one
-  stem door through `ModuleEdges::probes`; `add_row` records doubled
-  spellings).
+  rows key by their declaration (`BodyKey::Node`) and carry the
+  structured `HostKey` in `HostRowRecord`/`HostBodyCode` — the Linker
+  maps it through `HostBindings` to `Func::Host(HostFuncCode { binding:
+  HostBindingId, label, params, ret })`, whose `label` is display-only
+  (no `EngineNative`, no async-family key, no registration string). A
+  module is its file keyed by its module path (`ModuleTree::row_of_stem`
+  is the one stem door through `ModuleEdges::probes`; `add_row` records
+  doubled spellings).
 - **The package-name-table law**: an `IdentId` is a local id of ONE
   table. Each package owns its name table — `Pkg.names`, minted at
   `Pkg::load` (`Interner::new()`) and the table its files parse into;
@@ -545,9 +549,8 @@ pipeline lives in the `Doc`.
   code-shape question from the typed IR over the compile's tables
   (`Code`/`Lowerer`/`Frames`), once per body or specialization; the
   Linker only numbers and renumbers. Crossing has two operations
-  (`Compile::place`/`place_iface`) and five read doors (`decl`, `template`,
-  `decl_facts`, `registration`, `body_key`); no body reads another's
-  source or IR.
+  (`Compile::place`/`place_iface`) and four read doors (`decl`, `template`,
+  `decl_facts`, `body_key`); no body reads another's source or IR.
 - **The generic law** (Law 4): the owner compiles once — a package is
   compiled exactly once, nothing is replayed or seeded into it, and its
   program is never replaced. A generic body is checked once, in its
@@ -587,12 +590,76 @@ pipeline lives in the `Doc`.
   ships). `finish` is the Linker's last act: L1–L4 checks,
   `Program::unsettled_ref()`, then `Program::finish()`. A key names its
   declaration — `(Spec, ModuleId, node)` as `NodeKey { pkg, module,
-  node }` — and carries no spelling after the name is resolved; a
-  non-declaration key is what is unique program-wide
-  (`EngineNative(NativeId)`). A parameter is its generic's
+  node }` — and carries no spelling after the name is resolved; every
+  `BodyKey` is `BodyKey::Node { node, type_args }` (no `EngineNative` or
+  family body key), while a host row's identity is its compiler
+  `HostKey`, resolved by `HostBindings` to `HostBindingId` and emitted
+  as `Func::Host(HostFuncCode)`. A parameter is its generic's
   `GenericParamKey` row, asked of its declaration, never a name scan; no
   checker door compares two rows' structure. `DoubledSpelling` is on the
   crate root's public face.
+- **The unified host-row law**: host functions are ONE row model across
+  compiler, IR/VM and embedder, split by one compiler identity and one
+  runtime binding id. Beside ordinary `Linkage::Plain`, the two
+  host-related source linkages are `Linkage::Host` (`host function`/
+  `host async function`) and `Linkage::Intrinsic` (compiler-lowered
+  inline/launcher rows vs host-backed `reflect_*`/`StackTrace`/`Weak`
+  rows); `host.rs` owns only `Linkage::Host`, and
+  every host-backed intrinsic lowers as an ordinary host row through the
+  same `BodyCode::Host` → `Func::Host` path (no intrinsic-only body key
+  or registry). Compiler identity is `HostKey { spec: Spec, module:
+  ModuleId, name: Box<str> }` (a public `rut-compiler` root type;
+  `HostKey::for_decl` keeps the declaring module row and forces
+  `ModuleId(0)` only for the marked engine prelude `Pkg.engine_builtin`,
+  never a package merely named `builtin`; `HostKey::builtin(spec, leaf)`
+  spells the special flat builtin host pkg `(builtin Spec, ModuleId(0),
+  leaf)`): `Spec`/`ModuleId` stay in `rut-compiler` and never enter
+  `rut-ir`/`rut-vm`. `HostBindings` is the pure compiler pass over the
+  loaded packages mapping each distinct host key (sorted, deterministic
+  — `Linkage::Host` rows plus host-backed intrinsic rows) to one dense
+  opaque `HostBindingId` (a `rut-ir` newtype), feeding both
+  `Compilation`/`LoadedPackages::host_bindings()` and the Linker. A
+  compiled host body is `BodyKey::Node { node, type_args: [] }` carrying
+  `BodyCode::Host(HostBodyCode { host_key, params, ret })`; `HostRows`
+  (in `host.rs`) is the unit's laid rows — `HostRowEntry { row, module,
+  leaf, record, sig }` with `records()`/`entries()`/`sig(&HostKey)`
+  doors — and the Linker resolves `host_key -> HostBindingId`, remaps
+  `params`/`ret`, and emits `Func::Host(HostFuncCode { binding, label,
+  params, ret })`, where `label` is display-only, rendered once from
+  `HostKey::display` (`pkg:module:leaf` / `builtin:leaf`, never a lookup
+  key); a rut body emits `Func::Rut(FuncCode)`, which has no `host`
+  field. L4 rejects equal `HostKey`s across all host rows. Runtime
+  registry/context (`HostRegistry`, `HostPkgContext`, `BoundHostPkg`,
+  `ExpectedHostFns`) key only by `HostBindingId` + shapes and never see
+  `Spec`, `ModuleId` or `HostKey`; boot joins every `Func::Host` by its
+  binding id. The no-string-key law: no rendered `builtin::…`/
+  `pkg::module::leaf` string is ever a host key or registration; there
+  is no `FuncCode.host` field, no `ModuleEdges::name_segments`, no
+  `registration_string`/`rel_name`/`full_name`, no `::` splitting or
+  formatting of host keys, and no `EngineNative` body key or family
+  suffix row. The source gate
+  `crates/rut-compiler/tests/host_key_gate.rs` refuses those shapes.
+- **The host-binding driver law**: embedders build locator-keyed
+  `HostPkg`s from structured `(module_path, leaf)` `HostLocator`s
+  (`pkg_fn!`/`pkg_async_fn!`, or the explicit `HostBindingId` raw API
+  `register_at`/`pkg_fn_at!`/`pkg_async_fn_at!`) — exact module paths
+  (`index.rut`, `net/index.rut`), never `::` strings. The driver resolves
+  locators against the mounted package's `Spec` and
+  `ModuleTree::row_of_module_path` (refusing doubled spellings; public
+  `LoadedPackages::host_locator`/`host_key_in` and
+  `Compiled`/`Bundle::host_binding_id` answer locators). The driver owns
+  the explicit demand/plan/offer records: `HostDemand`/`HostDemandRow`
+  (pre-compile source-locator + `HostKey` + `HostBindingId` + shapes;
+  `expected()` flattens to the VM table), `HostPlan` (post-compile
+  `HostKey -> HostBindingId`, locator index, declared `HostPkgContext`,
+  `bind_pkg`/`bind_pkg_in` resolving `HostPkg` locators, and
+  `install_engine` installing the builtin rows under its planned ids),
+  and `HostOffer { spec: Spec, pkg: HostPkg }` with
+  `SessionBuilder::host_for(offer)` for an explicit package key. Bare
+  `.host(pkg)` resolves a unique loaded package name and panics on
+  ambiguity; unmounted locator rows stay in a separate inert table never
+  consulted by boot or `verify_against`, and engine binding ids are
+  skipped structurally by `verify_against`.
 - **The describe-then-intern law** (Law 6): a shape is described before
   it exists — `TypeComposing` is a type described out of ids already in
   hand (a leaf `TypeId`; a node one of `Array`, `Opt`, `Map`, `Tuple`,
@@ -711,9 +778,16 @@ pipeline lives in the `Doc`.
   is one engine cell (`CellData::Future`) with one driver and any
   number of waiters. A new long-lived register needs nothing — a
   park copies no register anywhere. A `host async function` is one host
-  row answering `Future<T>`, bound by an `async` Rust handler the engine
-  drives (the `HostFutureBox` poll door; cancellation is dropping the
-  box). An `async` declaration is a function returning an async block
+  row answering `Future<T>` (`HostRow.ret` shape `Shape::future(answer)`);
+  async is a type fact, not a row family — one row, one async Rust
+  handler (`register_async`/`pkg_async_fn!`, or the explicit-id twins
+  `register_async_at`/`pkg_async_fn_at!`), driven by the engine through
+  the `HostFutureBox` poll door (cancellation is dropping the box); no
+  async flag on `HostRow`/`HostFuncCode`, no `HostFamily`/`HostAsyncPart`
+  or `__start`/`__yield`/`__take`/`__cancel` suffix rows, and the
+  `HostKey`/`HostBindingId`/`HostFuncCode` shape is identical for sync
+  and async host rows. An `async` declaration is a function returning
+  an async block
   (the desugared-async law): the body mints the future, a call is an
   ordinary call, the declaration has a value; `async` is read only where
   sugar expands and no record carries a flag. The
@@ -722,15 +796,24 @@ pipeline lives in the `Doc`.
 - **The stub-signature law**: a bodiless intrinsic member is not a
   declaration-stub body. `StackTrace`/`Weak` members carry
   `DeclSpec::Method.native = Some(NativeId)` (written only when the owner
-  declaration's linkage is `Linkage::Intrinsic`); the first calling
-  compile's lowering synthesizes the `BodyKey::EngineNative(id)` body at
-  the reference from the intrinsic table's `NativeEntry` wire signature,
-  with its registration in the host table — no declaration-stub pass, no
-  `fill_stub`, and a well-formed intrinsic row records no diagnostic and
-  mints no stub row. `reflect_*` declarations are free intrinsic rows
-  lowered as host-bound thunks (`Linkage::Host` registration), and
-  launcher rows lower to `Op::CallNat`. The gate
-  `crates/rut-compiler/tests/intrinsic_stub_sigs.rs` names a drift.
+  declaration's linkage is `Linkage::Intrinsic`); the first lowering
+  reference synthesizes one ordinary host row under the member
+  declaration's `BodyKey::Node` from the intrinsic table's `NativeEntry`
+  wire signature — `NativeTable` supplies the lowering shape/class and
+  the flat builtin host-row leaf (`capture_stacktrace`, `trace_len`,
+  `weak_new`, …), keyed `HostKey::builtin(<builtin Spec>, leaf)` =
+  `(builtin Spec, ModuleId(0), leaf)`, with body
+  `BodyCode::Host(HostBodyCode { host_key, params, ret })` — no
+  declaration-stub pass, no `fill_stub`, and a well-formed intrinsic row
+  records no diagnostic and mints no stub row. Free `reflect_*` intrinsic
+  declarations are the same ordinary host rows, synthesized at first
+  lowering reference under the declaration's `BodyKey::Node` with leaf =
+  the declaration spelling (`reflect_type_name`), never a `reflect_`
+  prefix test. Compiler-lowered inline/launcher intrinsic rows (`panic`,
+  codec, launcher) stay `CallTarget::Intrinsic(NativeId)`/`Op::CallNat`/
+  inline ops and mint no host row. There is no `BodyKey::EngineNative`
+  body key. The gate `crates/rut-compiler/tests/intrinsic_stub_sigs.rs`
+  names a drift.
 - **The reserved-NAME law** — `builtin` is a reserved BARE SPECIFIER,
   the prelude, a VIRTUAL dep (every package references it, no manifest
   row declares it). The spelling is compared in ONE home, `rut-compiler`'s
@@ -742,9 +825,10 @@ pipeline lives in the `Doc`.
   (`PackageTable::prelude`, a derived question — no index beside the row
   map), never "whatever is loaded under the name"; the marker alone
   grants engine privilege (`intrinsic`, `__builtin_*`, gated-origin
-  rows, rows under the `builtin::` registration scope); the reserved
-  NAME is verified only where bytes are visible — the driver's compose
-  door adopts or refuses. A gated export row names its capability
+  rows, the flat `builtin` host pkg at `(builtin Spec, ModuleId(0),
+  leaf)`); the reserved NAME is verified only where bytes are visible —
+  the driver's compose door adopts or refuses. A gated export row names
+  its capability
   (`gated: Some(key)`); the importing package's own manifest answers
   (`Builtin::declares`) and the message renders from the key.
 - **The one-spelling law**: a name another package declares — an
@@ -1023,10 +1107,16 @@ alone, no crate, no door.
   whole surface is `pub const ZIP` + `pkg()` (plus `http`'s transport
   variants), each answering a `rut_driver::Package`.
   `Session::builder().package(p)` is a library mount + the body install
-  (first-mount-wins; the program's own bundles outrank it). The halves
-  stay separately reachable — a host that must not mount sources (the
-  CLI) installs `pkg.hosts` through `.host(..)`; a host that compiles
-  without a chain (the playground) reads `ZIP`.
+  (first-mount-wins; the program's own bundles outrank it), with the
+  bodies bound to the package's own zip-root `Spec` (a name collision
+  with another `Spec` leaves them inert, never attaches them to the
+  wrong package). The halves stay separately reachable — a host that
+  must not mount sources (the CLI) installs `pkg.hosts` through
+  `.host(..)` (unique package name; ambiguous → panic) or
+  `.host_for(HostOffer { spec, pkg })` (explicit package key); a host
+  that compiles without a chain (the playground) reads `ZIP`. `HostPkg`
+  rows are structured `(module_path, leaf)` locators or explicit
+  `HostBindingId` raw rows, never `::` strings.
 - **A pure-rut package is mounted as SOURCE, never offered as a
   crate**: a program's manifest names it (`path`/`url`/registry row)
   and the walk mounts it; an embedder does the same through its

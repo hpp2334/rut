@@ -68,10 +68,10 @@ fn uses_and_links_a_function() {
     let add = linked
         .funcs
         .iter()
-        .position(|f| f.name.as_ref() == "add")
+        .position(|f| f.name() == "add")
         .expect("math::add");
     let calls_add = linked.funcs.iter().any(|f| {
-        f.code
+        f.code()
             .iter()
             .any(|op| matches!(op, rut_ir::ops::Op::Call { func, .. } if *func as usize == add))
     });
@@ -138,7 +138,12 @@ fn uses_and_links_a_type() {
     assert_eq!(point_ids.len(), 1, "Point appears exactly once");
     let point = point_ids[0];
     // app's own funcs are appended after geo's (main, origin)
-    let app: Vec<&rut_ir::program::FuncCode> = linked.funcs.iter().skip(2).collect();
+    let app: Vec<&rut_ir::program::FuncCode> = linked
+        .funcs
+        .iter()
+        .skip(2)
+        .filter_map(|f| f.as_rut())
+        .collect();
     let made = app.iter().flat_map(|f| &f.code).any(|op| {
         matches!(
             op,
@@ -169,7 +174,7 @@ fn the_linked_program_carries_the_whole_exports() {
     assert!(out.diags.is_empty(), "{:?}", out.diags);
     let p = out.program.expect("linked program");
     assert!(
-        p.funcs.iter().any(|f| f.name.as_ref() == "area")
+        p.funcs.iter().any(|f| f.name() == "area")
             && p.types
                 .rows
                 .iter()
@@ -215,10 +220,10 @@ fn graph_compiles_and_links_uses_in_order() {
     let seven = p
         .funcs
         .iter()
-        .position(|f| f.name.as_ref() == "seven")
+        .position(|f| f.name() == "seven")
         .expect("math::seven");
     let calls_seven = p.funcs.iter().any(|f| {
-        f.code
+        f.code()
             .iter()
             .any(|op| matches!(op, rut_ir::ops::Op::Call { func, .. } if *func as usize == seven))
     });
@@ -363,7 +368,7 @@ fn loads_a_directory_graph() {
     let call = p
         .funcs
         .iter()
-        .flat_map(|f| &f.code)
+        .flat_map(|f| f.code())
         .find_map(|op| match op {
             rut_ir::ops::Op::Call { func, .. } => Some(*func),
             _ => None,
@@ -416,10 +421,7 @@ fn consumer_uses_gen_box() {
     );
     assert!(out.diags.is_empty(), "{:?}", out.diags);
     let p = out.program.expect("program");
-    assert_eq!(
-        p.funcs.iter().filter(|f| f.name.as_ref() == "main").count(),
-        1
-    );
+    assert_eq!(p.funcs.iter().filter(|f| f.name() == "main").count(), 1);
     // the consumer's `Box<i32>` and gen's own row unify: ONE
     // program-wide instantiation row
     let mut tys: Vec<u32> = p

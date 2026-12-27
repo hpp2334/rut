@@ -63,7 +63,7 @@ impl Vm {
                 format!("no offered function `{offer}`"),
             ));
         };
-        let nparams = self.code().program().funcs[func as usize].params.len();
+        let nparams = self.code().param_count(func);
         if args.len() != nparams {
             return Err(Trap::new(
                 TrapKind::Invalid,
@@ -81,7 +81,7 @@ impl Vm {
     /// `Value` row: an honestly sealed composite would not survive the
     /// lossy round-trip.
     pub(crate) fn call_fid_ret_slot(&mut self, func: u32, args: Vec<Slot>) -> Result<Slot, Trap> {
-        let nparams = self.code().program().funcs[func as usize].params.len();
+        let nparams = self.code().param_count(func);
         if args.len() != nparams {
             return Err(Trap::new(
                 TrapKind::Invalid,

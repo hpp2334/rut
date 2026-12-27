@@ -89,18 +89,15 @@ fn run_main(src: &str) -> i32 {
     vm.call::<_, i32>("main", ()).expect("run")
 }
 
-fn main_of(p: &rut_ir::program::Program) -> &rut_ir::program::FuncCode {
+fn main_of(p: &rut_ir::program::Program) -> &rut_ir::program::Func {
     p.funcs
         .iter()
-        .find(|f| f.name.as_ref() == "main")
+        .find(|f| f.name() == "main")
         .expect("main compiled")
 }
 
-fn fn_named<'a>(
-    p: &'a rut_ir::program::Program,
-    name: &str,
-) -> Option<&'a rut_ir::program::FuncCode> {
-    p.funcs.iter().find(|f| f.name.as_ref() == name)
+fn fn_named<'a>(p: &'a rut_ir::program::Program, name: &str) -> Option<&'a rut_ir::program::Func> {
+    p.funcs.iter().find(|f| f.name() == name)
 }
 
 /// (b) a small free fn is a real call: `Op::Call` at the site, `mix64` is
@@ -122,15 +119,15 @@ fn a_small_free_fn_is_a_call() {
     let p = out.graph.program.expect("program");
     let main = main_of(&p);
     assert!(
-        main.code.iter().any(|op| matches!(op, Op::Call { .. })),
+        main.code().iter().any(|op| matches!(op, Op::Call { .. })),
         "free-fn call site must be a real call:\n{ir}"
     );
     let mix64 = fn_named(&p, "mix64").expect("mix64 is its own FuncCode");
     assert!(
-        main.code
+        main.code()
             .iter()
             .filter(|op| !matches!(op, Op::Ret { .. }))
-            .all(|op| !mix64.code.contains(op)),
+            .all(|op| !mix64.code().contains(op)),
         "none of mix64's own ops may land in main:\n{ir}"
     );
 }
@@ -163,7 +160,7 @@ fn slot_path_still_binds_statically() {
     let main = main_of(&p);
     // a ref-repr receiver crosses as a reference — no box op
     assert!(
-        main.code.iter().all(|op| !matches!(op, Op::Box { .. })),
+        main.code().iter().all(|op| !matches!(op, Op::Box { .. })),
         "ref-repr slot path never boxes:\n{ir}"
     );
     assert_eq!(run_main(src), 105);
@@ -195,7 +192,7 @@ fn cross_module_member_call_binds_the_exporters_fn() {
     let linked = out.graph.program.expect("linked program");
     assert!(
         main_of(&linked)
-            .code
+            .code()
             .iter()
             .all(|op| !matches!(op, Op::Box { .. })),
         "cross-module member call is boxless:\n{ir}"
@@ -203,14 +200,14 @@ fn cross_module_member_call_binds_the_exporters_fn() {
 
     let main = main_of(&linked);
     let callee = main
-        .code
+        .code()
         .iter()
         .find_map(|op| match op {
             Op::Call { func, .. } => Some(*func as usize),
             _ => None,
         })
         .expect("app main dispatches with the direct call");
-    let fname = linked.funcs[callee].name.to_string();
+    let fname = linked.funcs[callee].name().to_string();
     assert!(
         fname.contains("m"),
         "the linked callee is the dep's member: {fname}"

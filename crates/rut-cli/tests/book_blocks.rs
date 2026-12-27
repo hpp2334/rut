@@ -147,10 +147,6 @@ fn book_blocks_compile_and_run() {
                     .build(),
             );
             let program = program.root("main").build();
-            // the rows snapshot the installs answer to (the offered
-            // world's rows — main carries none)
-            let ctx = program.host_pkg_ctx();
-
             let compiled = match rut_driver::Session::builder()
                 .bundle(program)
                 .build()
@@ -169,6 +165,8 @@ fn book_blocks_compile_and_run() {
                 ));
                 continue;
             }
+            let plan = compiled.host_plan().clone();
+            let ctx = plan.context();
             let Some(prog) = compiled.graph.program else {
                 failures.push(format!("{rel}#{n}: no binary emitted"));
                 continue;
@@ -184,8 +182,10 @@ fn book_blocks_compile_and_run() {
             // the bindings BEFORE the Vm: the same set the wasm
             // host's RutEngine::run installs — the buttons' answers are the truth
             let mut hosts = rut_vm::interp::HostRegistry::new();
+            plan.install_engine(&mut hosts);
             for h in rut_ink::pkg(move |msg| sink.borrow_mut().push(msg.to_string())).hosts {
-                hosts.install_host_pkg(&ctx, h);
+                let bound = plan.bind_pkg(h);
+                hosts.install_host_pkg(&ctx, bound);
             }
             let mut vm = match rut_vm::interp::Vm::builder()
                 .program(Rc::new(prog))

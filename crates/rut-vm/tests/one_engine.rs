@@ -6,7 +6,7 @@
 use std::rc::Rc;
 
 use rut_ir::ops::Op;
-use rut_ir::program::{FuncCode, Program};
+use rut_ir::program::{Func, FuncCode, Program};
 use rut_ir::types::{FieldInfo, FieldVis, Repr, RutType, TyKind, TypeTable, TY_NIL, TY_OPAQUE};
 use rut_ir::{sym, IdentId, Name};
 
@@ -34,7 +34,7 @@ fn vm_with_null_setf() -> Vm {
         types,
         ..Program::default()
     };
-    prog.funcs.push(FuncCode {
+    prog.funcs.push(Func::Rut(FuncCode {
         name: "main".into(),
         params: vec![],
         ret: TY_NIL,
@@ -53,8 +53,7 @@ fn vm_with_null_setf() -> Vm {
         ],
         spans: vec![(0, 0, 0); 2],
         pos: vec![(0, 0); 2],
-        host: None,
-    });
+    }));
     prog.offers.push(("main".into(), 0));
     prog.finish();
     Vm::builder()

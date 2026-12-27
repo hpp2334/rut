@@ -33,13 +33,16 @@ fn hf_hosts() -> (
 ) {
     let mut hosts = HostRegistry::new();
     let (tx, rx) = mpsc::channel::<Sender<i64>>();
-    rut_vm::register_async!(hosts, "hf", () -> i64, pending_i64_handler(tx));
+    rut_vm::register_async!(hosts, super::bid("hf"), () -> i64, pending_i64_handler(tx));
     let (log_reg, logs) = super::log_hosts();
     let _ = log_reg;
     let sink = logs.clone();
-    hosts.register::<_, (i64,), (), _>("futlog", move |_vm: &mut rut_vm::interp::Vm, x: i64| {
-        sink.borrow_mut().push(x);
-    });
+    hosts.register::<_, (i64,), (), _>(
+        super::bid("futlog"),
+        move |_vm: &mut rut_vm::interp::Vm, x: i64| {
+            sink.borrow_mut().push(x);
+        },
+    );
     (hosts, logs, rx)
 }
 

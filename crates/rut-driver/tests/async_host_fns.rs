@@ -168,18 +168,21 @@ fn setup(src: &str) -> (Vm, Rc<RefCell<Vec<String>>>, Rc<Fixture>) {
         "diags: {:?}",
         compiled.graph.diags
     );
+    let plan = compiled.host_plan().clone();
     let prog = compiled.graph.program.expect("linked program");
     let flat = prog;
     let sink = Rc::new(RefCell::new(Vec::<String>::new()));
     let sink2 = sink.clone();
-    let ctx = program_of(&pkgs).host_pkg_ctx();
+    let ctx = plan.context();
     let mut hosts = HostRegistry::new();
+    plan.install_engine(&mut hosts);
     for h in rut_ink::pkg(move |m| sink2.borrow_mut().push(m.to_string())).hosts {
-        hosts.install_host_pkg(&ctx, h);
+        let bound = plan.bind_pkg(h);
+        hosts.install_host_pkg(&ctx, bound);
     }
     let fx = Rc::new(Fixture::default());
     let fx2 = fx.clone();
-    rut_vm::register_async!(hosts, "fixture::probe", (String,) -> String,
+    rut_vm::register_async!(hosts, plan.binding_id("fixture", "index.rut", "probe").expect("fixture row"), (String,) -> String,
     move |u: String| {
         let (tx, rx) = oneshot::<String>();
         fx2.probe_start(tx, u);
@@ -188,7 +191,7 @@ fn setup(src: &str) -> (Vm, Rc<RefCell<Vec<String>>>, Rc<Fixture>) {
         }
     });
     let fx3 = fx.clone();
-    rut_vm::register_async!(hosts, "fixture::boom", (String,) -> String,
+    rut_vm::register_async!(hosts, plan.binding_id("fixture", "index.rut", "boom").expect("fixture row"), (String,) -> String,
     move |u: String| {
         let (tx, rx) = oneshot::<String>();
         let (key, ms) = split_arg(&u);
@@ -202,7 +205,7 @@ fn setup(src: &str) -> (Vm, Rc<RefCell<Vec<String>>>, Rc<Fixture>) {
         }
     });
     let fx4 = fx.clone();
-    rut_vm::register_async!(hosts, "fixture::hang", (String,) -> String,
+    rut_vm::register_async!(hosts, plan.binding_id("fixture", "index.rut", "hang").expect("fixture row"), (String,) -> String,
     move |_u: String| {
         let (tx, rx) = oneshot::<String>();
         fx4.hang_start(tx);
@@ -559,17 +562,20 @@ offer function main() -> nil {
     assert!(
         p.funcs
             .iter()
-            .all(|f| !f.name.contains("__start") && !f.name.contains("__yield")),
+            .all(|f| !f.name().contains("__start") && !f.name().contains("__yield")),
         "no host family rows appear"
     );
     let fid = p
         .funcs
         .iter()
-        .position(|f| f.host.as_deref() == Some("fixture::probe"))
-        .expect("the one host thunk exists");
+        .position(|f| {
+            f.as_host()
+                .is_some_and(|h| h.label.as_ref() == "fixture:probe")
+        })
+        .expect("the one host row exists");
     let probe = &p.funcs[fid];
-    assert_eq!(probe.params, vec![rut_ir::types::TY_STR]);
-    match p.types.kind(probe.ret) {
+    assert_eq!(probe.params(), vec![rut_ir::types::TY_STR]);
+    match p.types.kind(probe.ret()) {
         rut_ir::types::TyKind::Future { elem } => {
             assert_eq!(*elem, rut_ir::types::TY_STR, "the ret is Future<str>");
         }
@@ -578,22 +584,22 @@ offer function main() -> nil {
     let job = p
         .funcs
         .iter()
-        .find(|f| f.name.as_ref() == "job")
+        .find(|f| f.name() == "job")
         .expect("the app body");
     let child = p
         .funcs
         .iter()
-        .find(|f| f.name.as_ref().starts_with("async@"))
+        .find(|f| f.name().starts_with("async@"))
         .expect("the desugared async body");
     assert!(
-        job.code
+        job.code()
             .iter()
             .any(|op| matches!(op, rut_ir::ops::Op::MakeFuture { .. })),
         "the declaration body mints its async block"
     );
     assert!(
         child
-            .code
+            .code()
             .iter()
             .any(|op| matches!(op, rut_ir::ops::Op::Call { func, .. } if *func == fid as u32)),
         "the call site is ONE Op::Call at the row's thunk"
@@ -649,18 +655,21 @@ offer function main() -> nil {
         "diags: {:?}",
         compiled.graph.diags
     );
+    let plan = compiled.host_plan().clone();
     let prog = compiled.graph.program.expect("linked program");
     let flat = prog;
     let sink = Rc::new(RefCell::new(Vec::<String>::new()));
     let sink2 = sink.clone();
-    let ctx = program_of(&pkgs).host_pkg_ctx();
+    let ctx = plan.context();
     let mut hosts = HostRegistry::new();
+    plan.install_engine(&mut hosts);
     for h in rut_ink::pkg(move |m| sink2.borrow_mut().push(m.to_string())).hosts {
-        hosts.install_host_pkg(&ctx, h);
+        let bound = plan.bind_pkg(h);
+        hosts.install_host_pkg(&ctx, bound);
     }
     let fx = Rc::new(Fixture::default());
     let fx2 = fx.clone();
-    rut_vm::register_async!(hosts, "fixture::probe", (String,) -> String,
+    rut_vm::register_async!(hosts, plan.binding_id("fixture", "index.rut", "probe").expect("fixture row"), (String,) -> String,
     move |u: String| {
         let (tx, rx) = oneshot::<String>();
         fx2.probe_start(tx, u);
@@ -669,7 +678,7 @@ offer function main() -> nil {
         }
     });
     let fx3 = fx.clone();
-    rut_vm::register_async!(hosts, "fixture::boom", (String,) -> String,
+    rut_vm::register_async!(hosts, plan.binding_id("fixture", "index.rut", "boom").expect("fixture row"), (String,) -> String,
     move |u: String| {
         let (tx, rx) = oneshot::<String>();
         let (key, ms) = split_arg(&u);
@@ -683,7 +692,7 @@ offer function main() -> nil {
         }
     });
     let fx4 = fx.clone();
-    rut_vm::register_async!(hosts, "fixture::hang", (String,) -> String,
+    rut_vm::register_async!(hosts, plan.binding_id("fixture", "index.rut", "hang").expect("fixture row"), (String,) -> String,
     move |_u: String| {
         let (tx, rx) = oneshot::<String>();
         fx4.hang_start(tx);
@@ -691,7 +700,7 @@ offer function main() -> nil {
             rx.await.map_err(|_| Trap::new(TrapKind::Invalid, "hang sender dropped"))
         }
     });
-    rut_vm::register_async!(hosts, "fixture::wall", (String,) -> String,
+    rut_vm::register_async!(hosts, plan.binding_id("fixture", "index.rut", "wall").expect("fixture row"), (String,) -> String,
     move |u: String| {
         let (tx, rx) = oneshot::<String>();
         std::thread::spawn(move || {
@@ -773,19 +782,22 @@ fn threaded_session(app: &str) -> (Vm, Rc<RefCell<Vec<String>>>) {
         "diags: {:?}",
         compiled.graph.diags
     );
+    let plan = compiled.host_plan().clone();
     let prog = compiled.graph.program.expect("linked program");
     let flat = prog;
     let sink = Rc::new(RefCell::new(Vec::<String>::new()));
     let sink2 = sink.clone();
-    let ctx = program_of(&pkgs).host_pkg_ctx();
+    let ctx = plan.context();
     let mut hosts = HostRegistry::new();
+    plan.install_engine(&mut hosts);
     for h in rut_ink::pkg(move |m| sink2.borrow_mut().push(m.to_string())).hosts {
-        hosts.install_host_pkg(&ctx, h);
+        let bound = plan.bind_pkg(h);
+        hosts.install_host_pkg(&ctx, bound);
     }
     // the delayed row: a REAL worker thread sleeps ~100 ms of wall
     // time, then completes — long enough that the pre-lane burnout
     // loop (no park) could never catch it
-    rut_vm::register_async!(hosts, "fixture::slow", (String,) -> String,
+    rut_vm::register_async!(hosts, plan.binding_id("fixture", "index.rut", "slow").expect("fixture row"), (String,) -> String,
     move |u: String| {
         let (tx, rx) = oneshot::<String>();
         std::thread::spawn(move || {
@@ -976,19 +988,22 @@ offer function main() -> nil {
         "diags: {:?}",
         compiled.graph.diags
     );
+    let plan = compiled.host_plan().clone();
     let prog = compiled.graph.program.expect("linked program");
     let sink = Rc::new(RefCell::new(Vec::<String>::new()));
     let sink2 = sink.clone();
-    let ctx = program_of(&pkgs).host_pkg_ctx();
+    let ctx = plan.context();
     let mut hosts = HostRegistry::new();
+    plan.install_engine(&mut hosts);
     for h in rut_ink::pkg(move |m| sink2.borrow_mut().push(m.to_string())).hosts {
-        hosts.install_host_pkg(&ctx, h);
+        let bound = plan.bind_pkg(h);
+        hosts.install_host_pkg(&ctx, bound);
     }
     let drops = Arc::new(AtomicUsize::new(0));
     let drops2 = drops.clone();
     let held = Rc::new(RefCell::new(Vec::<Sender<String>>::new()));
     let held2 = held.clone();
-    rut_vm::register_async!(hosts, "fixture::dropme", (String,) -> String,
+    rut_vm::register_async!(hosts, plan.binding_id("fixture", "index.rut", "dropme").expect("fixture row"), (String,) -> String,
     move |_u: String| {
         let guard = DropCounter(drops2.clone());
         let (tx, rx) = oneshot::<String>();

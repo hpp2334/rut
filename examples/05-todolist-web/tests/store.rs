@@ -66,7 +66,8 @@ fn vm() -> (Vm, OpaqueRef) {
     shared.borrow_mut().dom.seed_page("div", "app");
 
     // the raw `web` rows join the compiled registry
-    hosts::install_web_hosts(&mut compiled.hosts, &shared);
+    let plan = compiled.host_plan().clone();
+    hosts::install_web_hosts(&mut compiled.hosts, &plan, &shared);
     compiled.hosts.verify_against(&expected);
 
     let mut v = Vm::new_from_compiled(compiled)

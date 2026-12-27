@@ -122,6 +122,7 @@ impl Compile<'_> {
 
         PkgCompiledData {
             spec,
+            engine_builtin: pkg.engine_builtin,
             modules,
             surfaces,
             decls,

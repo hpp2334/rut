@@ -276,9 +276,11 @@ fn a_qualified_host_call_runs_the_registered_body() {
     // it; the mock row (`net::connect`) executes — the registered
     // body's answer comes back through the bound leaf
     let mut pkg = HostPkg::new("myhost");
-    pkg.register::<_, (), bool, _>("legacy_ping", |_vm: &mut Vm| true);
-    pkg.register::<_, (&str,), i64, _>("net::connect", |_vm: &mut Vm, url: &str| url.len() as i64);
-    pkg.register::<_, (i64,), i64, _>("net::tls::handshake", |_vm: &mut Vm, c: i64| c * 2);
+    pkg.register::<_, (), bool, _>(("index.rut", "legacy_ping"), |_vm: &mut Vm| true);
+    pkg.register::<_, (&str,), i64, _>(("net.rut", "connect"), |_vm: &mut Vm, url: &str| {
+        url.len() as i64
+    });
+    pkg.register::<_, (i64,), i64, _>(("net/tls.rut", "handshake"), |_vm: &mut Vm, c: i64| c * 2);
     let program = rut_driver::Bundle::builder()
         .pkg(myhost())
         .pkg(

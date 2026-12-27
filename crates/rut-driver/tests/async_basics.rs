@@ -53,10 +53,12 @@ fn setup(src: &str) -> (Vm, Rc<RefCell<Vec<String>>>) {
     let flat = prog;
     let sink = Rc::new(RefCell::new(Vec::<String>::new()));
     let sink2 = sink.clone();
-    let ctx = program_of(&pkgs).host_pkg_ctx();
+    let plan = program_of(&pkgs).host_plan();
+    let ctx = plan.context();
     let mut hosts = HostRegistry::new();
+    plan.install_engine(&mut hosts);
     for h in rut_ink::pkg(move |m| sink2.borrow_mut().push(m.to_string())).hosts {
-        hosts.install_host_pkg(&ctx, h);
+        plan.install_pkg(&mut hosts, &ctx, h);
     }
     hosts.verify_against(&expected);
     let limits = Limits {
@@ -605,23 +607,20 @@ offer function main() -> nil {
     // its declared signature, and NO start wrapper rode the kit's fn
     // table (the parked-stack law: there is no crossing machinery)
     assert!(
-        !flat
-            .funcs
-            .iter()
-            .any(|f| f.name.as_ref().starts_with("#start@")),
+        !flat.funcs.iter().any(|f| f.name().starts_with("#start@")),
         "no start wrapper crossed the link"
     );
     let fetch = flat
         .funcs
         .iter()
-        .find(|f| f.name.as_ref() == "fetch")
+        .find(|f| f.name() == "fetch")
         .expect("the kit's own body");
     assert_eq!(
-        fetch.params,
+        fetch.params(),
         vec![rut_ir::types::TY_I32],
         "the row is the body's own"
     );
-    match flat.types.kind(fetch.ret) {
+    match flat.types.kind(fetch.ret()) {
         rut_ir::types::TyKind::Future { elem } => {
             assert_eq!(*elem, rut_ir::types::TY_I32, "the ret is Future<i32>");
         }
@@ -629,7 +628,7 @@ offer function main() -> nil {
     }
     assert!(
         fetch
-            .code
+            .code()
             .iter()
             .any(|op| matches!(op, rut_ir::ops::Op::MakeFuture { .. })),
         "the exported body mints the future"
@@ -637,23 +636,25 @@ offer function main() -> nil {
     let child = flat
         .funcs
         .iter()
-        .find(|f| f.name.as_ref().starts_with("async@"))
+        .find(|f| f.name().starts_with("async@"))
         .expect("the desugared async body row");
-    assert_eq!(child.params, vec![rut_ir::types::TY_I32], "the capture");
-    assert_eq!(child.ret, rut_ir::types::TY_I32);
+    assert_eq!(child.params(), vec![rut_ir::types::TY_I32], "the capture");
+    assert_eq!(child.ret(), rut_ir::types::TY_I32);
     assert!(
         child
-            .code
+            .code()
             .iter()
             .any(|op| matches!(op, rut_ir::ops::Op::Await { .. })),
         "the body is an ordinary function with one await op"
     );
     let sink = Rc::new(RefCell::new(Vec::<String>::new()));
     let sink2 = sink.clone();
-    let ctx = program_of(&pkgs).host_pkg_ctx();
+    let plan = program_of(&pkgs).host_plan();
+    let ctx = plan.context();
     let mut hosts = HostRegistry::new();
+    plan.install_engine(&mut hosts);
     for h in rut_ink::pkg(move |m| sink2.borrow_mut().push(m.to_string())).hosts {
-        hosts.install_host_pkg(&ctx, h);
+        plan.install_pkg(&mut hosts, &ctx, h);
     }
     hosts.verify_against(&expected);
     let limits = Limits {
@@ -933,10 +934,10 @@ offer function main() -> nil {
     let job = p
         .funcs
         .iter()
-        .find(|f| f.name.as_ref() == "job")
+        .find(|f| f.name() == "job")
         .expect("the async decl");
-    assert_eq!(job.params, vec![rut_ir::types::TY_OPAQUE]);
-    match p.types.kind(job.ret) {
+    assert_eq!(job.params(), vec![rut_ir::types::TY_OPAQUE]);
+    match p.types.kind(job.ret()) {
         rut_ir::types::TyKind::Future { elem } => {
             assert_eq!(*elem, rut_ir::types::TY_NIL, "the ret is Future<nil>");
         }
@@ -945,10 +946,10 @@ offer function main() -> nil {
     let child_fid = p
         .funcs
         .iter()
-        .position(|f| f.name.as_ref().starts_with("async@"))
+        .position(|f| f.name().starts_with("async@"))
         .expect("the desugared async body row") as u32;
     assert_eq!(
-        job.code
+        job.code()
             .iter()
             .filter(
                 |op| matches!(op, rut_ir::ops::Op::MakeFuture { func, .. } if *func == child_fid)
@@ -956,10 +957,10 @@ offer function main() -> nil {
             .count(),
         1,
         "job mints the async block's future once: {:?}",
-        job.code
+        job.code()
     );
     assert!(
-        !job.code.iter().any(|op| matches!(
+        !job.code().iter().any(|op| matches!(
             op,
             rut_ir::ops::Op::Await { .. }
                 | rut_ir::ops::Op::Call { .. }
@@ -967,15 +968,18 @@ offer function main() -> nil {
         )),
         "job's body mints and returns — the await lives in async@"
     );
-    assert!(matches!(job.code.last(), Some(rut_ir::ops::Op::Ret { .. })));
+    assert!(matches!(
+        job.code().last(),
+        Some(rut_ir::ops::Op::Ret { .. })
+    ));
     // the `async@` row: params [opaque] (the capture), ret nil, ONE
     // Await, no GetF/SetF (a park copies no register anywhere)
     let child = &p.funcs[child_fid as usize];
-    assert_eq!(child.params, vec![rut_ir::types::TY_OPAQUE]);
-    assert_eq!(child.ret, rut_ir::types::TY_NIL);
+    assert_eq!(child.params(), vec![rut_ir::types::TY_OPAQUE]);
+    assert_eq!(child.ret(), rut_ir::types::TY_NIL);
     assert_eq!(
         child
-            .code
+            .code()
             .iter()
             .filter(|op| matches!(op, rut_ir::ops::Op::Await { .. }))
             .count(),
@@ -983,7 +987,7 @@ offer function main() -> nil {
         "the body carries one await op"
     );
     assert!(
-        !child.code.iter().any(|op| matches!(
+        !child.code().iter().any(|op| matches!(
             op,
             rut_ir::ops::Op::GetF { .. } | rut_ir::ops::Op::SetF { .. }
         )),
@@ -993,22 +997,18 @@ offer function main() -> nil {
     let job_fid = p
         .funcs
         .iter()
-        .position(|f| f.name.as_ref() == "job")
+        .position(|f| f.name() == "job")
         .expect("job's fid") as u32;
-    let main = p
-        .funcs
-        .iter()
-        .find(|f| f.name.as_ref() == "main")
-        .expect("main");
+    let main = p.funcs.iter().find(|f| f.name() == "main").expect("main");
     assert!(
         !main
-            .code
+            .code()
             .iter()
             .any(|op| matches!(op, rut_ir::ops::Op::MakeFuture { .. })),
         "the call site mints nothing"
     );
     let calls: Vec<_> = main
-        .code
+        .code()
         .iter()
         .filter_map(|op| match op {
             rut_ir::ops::Op::Call { func, .. } if *func == job_fid => Some(*func),
@@ -1025,7 +1025,7 @@ offer function main() -> nil {
     assert!(
         p.funcs
             .iter()
-            .all(|f| !f.name.contains("__yield") && !f.name.contains("__start")),
+            .all(|f| !f.name().contains("__yield") && !f.name().contains("__start")),
         "no engine-minted thunk survives"
     );
 }
@@ -1128,10 +1128,12 @@ offer function main() -> nil {
     let prog = compiled.graph.program.expect("linked program");
     let sink = Rc::new(RefCell::new(Vec::<String>::new()));
     let sink2 = sink.clone();
-    let ctx = program_of(&pkgs).host_pkg_ctx();
+    let plan = program_of(&pkgs).host_plan();
+    let ctx = plan.context();
     let mut hosts = HostRegistry::new();
+    plan.install_engine(&mut hosts);
     for h in rut_ink::pkg(move |m| sink2.borrow_mut().push(m.to_string())).hosts {
-        hosts.install_host_pkg(&ctx, h);
+        plan.install_pkg(&mut hosts, &ctx, h);
     }
     hosts.verify_against(&expected);
     let limits = Limits {
@@ -1382,10 +1384,12 @@ offer function main() -> nil {
     let prog = compiled.graph.program.expect("linked program");
     let sink = Rc::new(RefCell::new(Vec::<String>::new()));
     let sink2 = sink.clone();
-    let ctx = program_of(&pkgs).host_pkg_ctx();
+    let plan = program_of(&pkgs).host_plan();
+    let ctx = plan.context();
     let mut hosts = HostRegistry::new();
+    plan.install_engine(&mut hosts);
     for h in rut_ink::pkg(move |m| sink2.borrow_mut().push(m.to_string())).hosts {
-        hosts.install_host_pkg(&ctx, h);
+        plan.install_pkg(&mut hosts, &ctx, h);
     }
     hosts.verify_against(&expected);
     let limits = Limits {

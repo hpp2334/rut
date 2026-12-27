@@ -37,6 +37,9 @@
 //! VERSION 13: the weak batch (TyKind::Weak + the two Weak ops — new
 //! encoded vocabulary, the bump law).
 
+mod common;
+
+use common::engine_hosts;
 use rut_vm::OpaqueRef;
 use std::cell::RefCell;
 use std::rc::Rc;
@@ -69,6 +72,7 @@ fn run_main(src: &str) -> i32 {
     let out = compiled("app_main", src);
     assert!(out.diags.is_empty(), "{:?}", out.diags);
     let prog = out.program.expect("linked program");
+    let hosts = engine_hosts(&prog);
     let flat = prog;
     let limits = rut_vm::interp::Limits {
         fuel: Some(2_000_000),
@@ -77,7 +81,7 @@ fn run_main(src: &str) -> i32 {
     let mut vm = rut_vm::interp::Vm::builder()
         .program(std::rc::Rc::new(flat))
         .limits(limits)
-        .hosts(rut_vm::interp::HostRegistry::new())
+        .hosts(hosts)
         .build()
         .expect("vm");
     vm.call::<_, i32>("main", ()).expect("run")
@@ -88,6 +92,7 @@ fn run_trap(src: &str) -> Option<String> {
     let out = compiled("app_main", src);
     assert!(out.diags.is_empty(), "{:?}", out.diags);
     let prog = out.program.expect("linked program");
+    let hosts = engine_hosts(&prog);
     let flat = prog;
     let limits = rut_vm::interp::Limits {
         fuel: Some(2_000_000),
@@ -96,7 +101,7 @@ fn run_trap(src: &str) -> Option<String> {
     let mut vm = rut_vm::interp::Vm::builder()
         .program(std::rc::Rc::new(flat))
         .limits(limits)
-        .hosts(rut_vm::interp::HostRegistry::new())
+        .hosts(hosts)
         .build()
         .expect("vm");
     match vm.call::<_, i32>("main", ()) {
@@ -156,19 +161,21 @@ fn run_logged(src: &str) -> (Vec<String>, Option<String>) {
     let prog = out.program.expect("linked program");
     let lines: Rc<RefCell<Vec<String>>> = Rc::new(RefCell::new(Vec::new()));
     let sink = lines.clone();
-    let ctx = world
+    let plan = world
         .iter()
         .cloned()
         .fold(rut_driver::Bundle::builder(), |b, p| b.pkg(p))
         .build()
-        .host_pkg_ctx();
+        .host_plan();
+    let ctx = plan.context();
     let mut hosts = rut_vm::interp::HostRegistry::new();
+    plan.install_engine(&mut hosts);
     for h in rut_ink::pkg(move |msg| {
         sink.borrow_mut().push(msg.to_string());
     })
     .hosts
     {
-        hosts.install_host_pkg(&ctx, h);
+        plan.install_pkg(&mut hosts, &ctx, h);
     }
     hosts.verify_against(&ctx.flatten());
     let limits = rut_vm::interp::Limits {
@@ -419,7 +426,8 @@ offer function main() -> i32 {
 }
 "#;
     let world: Vec<rut_driver::Pkg> = weak_host.pkgs().to_vec();
-    let ctx = program_of(&world).build().host_pkg_ctx();
+    let plan = program_of(&world).build().host_plan();
+    let ctx = plan.context();
     let program = program_of(&world).pkg(
         // the root DECLARES its uses structurally (the weak_host
         // surface's names)
@@ -440,11 +448,18 @@ offer function main() -> i32 {
         heap_limit_bytes: Some(16 * 1024 * 1024),
     };
     let mut hosts = HostRegistry::new();
+    plan.install_engine(&mut hosts);
     struct Stamp;
-    rut_vm::register!(hosts, "weak_host::make_box", (i64) -> OpaqueRef, |vm: &mut rut_vm::interp::Vm, _n: i64| {
-        let b = rut_vm::Opaque::alloc(vm, Stamp)?;
-        Ok(b.handle().clone())
-    });
+    rut_vm::register!(
+        hosts,
+        plan.binding_id("weak_host", "index.rut", "make_box")
+            .expect("weak_host make_box"),
+        (i64) -> OpaqueRef,
+        |vm: &mut rut_vm::interp::Vm, _n: i64| {
+            let b = rut_vm::Opaque::alloc(vm, Stamp)?;
+            Ok(b.handle().clone())
+        }
+    );
     hosts.verify_against(&ctx.flatten());
     let mut vm = rut_vm::interp::Vm::builder()
         .program(std::rc::Rc::new(prog))
@@ -739,6 +754,7 @@ offer function main() -> i32 {{
     let out = compiled("app_main", &src);
     assert!(out.diags.is_empty(), "{:?}", out.diags);
     let prog = out.program.expect("linked program");
+    let hosts = engine_hosts(&prog);
     let flat = prog;
     let limits = rut_vm::interp::Limits {
         fuel: Some(2_000_000),
@@ -747,7 +763,7 @@ offer function main() -> i32 {{
     let mut vm = rut_vm::interp::Vm::builder()
         .program(std::rc::Rc::new(flat))
         .limits(limits)
-        .hosts(rut_vm::interp::HostRegistry::new())
+        .hosts(hosts)
         .build()
         .expect("vm");
     assert_eq!(vm.call::<_, i32>("main", ()).expect("run"), 50);
@@ -771,6 +787,7 @@ offer function main() -> i32 {{
     let out = compiled("app_main", &src);
     assert!(out.diags.is_empty(), "{:?}", out.diags);
     let prog = out.program.expect("linked program");
+    let hosts = engine_hosts(&prog);
     let flat = prog;
     // a budget the boot + Tile cannot both fit beside the weak mint
     let limits = rut_vm::interp::Limits {
@@ -780,7 +797,7 @@ offer function main() -> i32 {{
     let mut vm = rut_vm::interp::Vm::builder()
         .program(std::rc::Rc::new(flat))
         .limits(limits)
-        .hosts(rut_vm::interp::HostRegistry::new())
+        .hosts(hosts)
         .build()
         .expect("vm");
     let err = vm.call::<_, i32>("main", ()).expect_err("budget trip");
@@ -825,6 +842,7 @@ fn user_struct_named_weak_is_an_ordinary_call() {
         .expect("compiles");
     assert!(c.graph.diags.is_empty(), "{:?}", c.graph.diags);
     let flat = c.graph.program.expect("linked");
+    let hosts = engine_hosts(&flat);
     let limits = rut_vm::interp::Limits {
         fuel: Some(1_000_000),
         heap_limit_bytes: Some(16 * 1024 * 1024),
@@ -832,7 +850,7 @@ fn user_struct_named_weak_is_an_ordinary_call() {
     let mut vm = rut_vm::interp::Vm::builder()
         .program(std::rc::Rc::new(flat))
         .limits(limits)
-        .hosts(rut_vm::interp::HostRegistry::new())
+        .hosts(hosts)
         .build()
         .expect("vm");
     assert_eq!(vm.call::<_, i32>("main", ()).expect("run"), 3);

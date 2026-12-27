@@ -83,11 +83,11 @@ fn one_row(p: &Program, name: &str) -> TypeId {
 fn fn_index(p: &Program, name: &str) -> usize {
     p.funcs
         .iter()
-        .position(|f| f.name.as_ref() == name)
+        .position(|f| f.name() == name)
         .unwrap_or_else(|| {
             panic!(
                 "no fn named `{name}` in {:?}",
-                p.funcs.iter().map(|f| f.name.as_ref()).collect::<Vec<_>>()
+                p.funcs.iter().map(|f| f.name()).collect::<Vec<_>>()
             )
         })
 }
@@ -152,8 +152,8 @@ offer function main() -> i64 {
     );
     assert_eq!(fn_index(&warm, "marker"), fn_index(&cold, "marker"));
     assert_eq!(
-        cold.funcs[fn_index(&cold, "marker")].code,
-        warm.funcs[fn_index(&warm, "marker")].code,
+        cold.funcs[fn_index(&cold, "marker")].code(),
+        warm.funcs[fn_index(&warm, "marker")].code(),
         "the owner's body is byte-identical"
     );
 }

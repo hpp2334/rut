@@ -10,11 +10,29 @@
 use std::rc::Rc;
 
 use rut_ir::ops::Op;
-use rut_ir::program::{FuncCode, Program};
-use rut_ir::types::{PrimTy, TypeTable, TY_BOOL, TY_I64, TY_NIL};
+use rut_ir::program::{Func, FuncCode, HostBindingId, HostFuncCode, Program};
+use rut_ir::types::{PrimTy, TypeId, TypeTable, TY_BOOL, TY_I64, TY_NIL};
 
 use rut_vm::interp::{HostRegistry, Limits, Vm};
 use rut_vm::{Trap, TrapKind};
+
+fn bid(name: &str) -> HostBindingId {
+    let mut h = 2166136261u32;
+    for b in name.bytes() {
+        h ^= b as u32;
+        h = h.wrapping_mul(16777619);
+    }
+    HostBindingId::from_bits(h)
+}
+
+fn host_func(name: &str, params: Vec<TypeId>, ret: TypeId) -> Func {
+    Func::Host(HostFuncCode {
+        binding: bid(name),
+        label: name.into(),
+        params,
+        ret,
+    })
+}
 
 /// A minimal machine: `funcs[0]` is the offer `t` — a body of one `Ret`,
 /// answering nil; `funcs[1]` the joined `t::hop` host thunk; `funcs[2]`
@@ -25,7 +43,7 @@ fn vm_with_hop(registry: HostRegistry) -> Vm {
         types: TypeTable::boot(),
         ..Program::default()
     };
-    prog.funcs.push(FuncCode {
+    prog.funcs.push(Func::Rut(FuncCode {
         name: "t".into(),
         params: vec![],
         ret: TY_NIL,
@@ -36,22 +54,9 @@ fn vm_with_hop(registry: HostRegistry) -> Vm {
         code: vec![Op::Ret { val: None }],
         spans: vec![],
         pos: vec![],
-        host: None,
-    });
-    prog.funcs.push(FuncCode {
-        name: "t::hop".into(),
-        params: vec![],
-        ret: TY_I64,
-        n_captures: 0,
-        regs: vec![],
-        argv: vec![],
-        labels: vec![],
-        code: vec![],
-        spans: vec![],
-        pos: vec![],
-        host: Some("t::hop".into()),
-    });
-    prog.funcs.push(FuncCode {
+    }));
+    prog.funcs.push(host_func("t::hop", vec![], TY_I64));
+    prog.funcs.push(Func::Rut(FuncCode {
         name: "run_hop".into(),
         params: vec![],
         ret: TY_I64,
@@ -70,8 +75,7 @@ fn vm_with_hop(registry: HostRegistry) -> Vm {
         ],
         spans: vec![],
         pos: vec![],
-        host: None,
-    });
+    }));
     prog.offers.push(("t".into(), 0));
     prog.offers.push(("run_hop".into(), 2));
     prog.finish();
@@ -88,7 +92,7 @@ fn vm_with_hop(registry: HostRegistry) -> Vm {
 #[test]
 fn a_crossing_is_one_host_frame_and_rut_runs_stack_above_it() {
     let mut hosts = HostRegistry::new();
-    rut_vm::register!(hosts, "t::hop", () -> i64, |vm: &mut Vm| -> Result<i64, Trap> {
+    rut_vm::register!(hosts, bid("t::hop"), () -> i64, |vm: &mut Vm| -> Result<i64, Trap> {
         assert!(!vm.is_parked(), "a crossing never parks");
 
         // resume mid-crossing refuses: the machine is running, not parked
@@ -116,7 +120,7 @@ fn a_root_run_leaves_no_frames_and_a_fresh_machine_never_parks() {
     // the boot join demands every declared row be bound; this body is
     // never dispatched — the pins run on rut frames only
     let mut hosts = HostRegistry::new();
-    rut_vm::register!(hosts, "t::hop", () -> i64, |_vm: &mut Vm| Ok(0));
+    rut_vm::register!(hosts, bid("t::hop"), () -> i64, |_vm: &mut Vm| Ok(0));
     let mut vm = vm_with_hop(hosts);
     assert!(!vm.is_parked());
 
@@ -136,7 +140,7 @@ fn vm_with_loop(fuel: Option<u64>) -> Vm {
         types: TypeTable::boot(),
         ..Program::default()
     };
-    prog.funcs.push(FuncCode {
+    prog.funcs.push(Func::Rut(FuncCode {
         name: "t".into(),
         params: vec![],
         ret: TY_I64,
@@ -174,8 +178,7 @@ fn vm_with_loop(fuel: Option<u64>) -> Vm {
         ],
         spans: vec![],
         pos: vec![],
-        host: None,
-    });
+    }));
     prog.offers.push(("t".into(), 0));
     prog.finish();
     Vm::builder()
@@ -217,7 +220,7 @@ fn vm_with_relocation(registry: HostRegistry) -> Vm {
         types: TypeTable::boot(),
         ..Program::default()
     };
-    prog.funcs.push(FuncCode {
+    prog.funcs.push(Func::Rut(FuncCode {
         name: "t".into(),
         params: vec![],
         ret: TY_I64,
@@ -243,22 +246,9 @@ fn vm_with_relocation(registry: HostRegistry) -> Vm {
         ],
         spans: vec![(0, 0, 0); 4],
         pos: vec![(0, 0); 4],
-        host: None,
-    });
-    prog.funcs.push(FuncCode {
-        name: "t::hop".into(),
-        params: vec![],
-        ret: TY_I64,
-        n_captures: 0,
-        regs: vec![],
-        argv: vec![],
-        labels: vec![],
-        code: vec![],
-        spans: vec![],
-        pos: vec![],
-        host: Some("t::hop".into()),
-    });
-    prog.funcs.push(FuncCode {
+    }));
+    prog.funcs.push(host_func("t::hop", vec![], TY_I64));
+    prog.funcs.push(Func::Rut(FuncCode {
         name: "wide".into(),
         params: vec![],
         ret: TY_NIL,
@@ -269,8 +259,7 @@ fn vm_with_relocation(registry: HostRegistry) -> Vm {
         code: vec![Op::Ret { val: None }],
         spans: vec![(0, 0, 0)],
         pos: vec![(0, 0)],
-        host: None,
-    });
+    }));
     prog.offers.push(("t".into(), 0));
     prog.offers.push(("wide".into(), 2));
     prog.finish();
@@ -287,7 +276,7 @@ fn vm_with_relocation(registry: HostRegistry) -> Vm {
 #[test]
 fn a_crossing_that_relocates_the_stack_leaves_the_caller_true() {
     let mut hosts = HostRegistry::new();
-    rut_vm::register!(hosts, "t::hop", () -> i64, |vm: &mut Vm| -> Result<i64, Trap> {
+    rut_vm::register!(hosts, bid("t::hop"), () -> i64, |vm: &mut Vm| -> Result<i64, Trap> {
         let () = vm.call("wide", ()).expect("the nested wide run");
         Ok(35)
     });

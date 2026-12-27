@@ -393,7 +393,7 @@ fn struct_vtable_fill_survives_the_link() {
         "WI's vtable row must carry the dep's member: {:?}",
         linked.vtables[wi_ty.as_bits() as usize]
     );
-    let fname = linked.funcs[fill.unwrap() as usize].name.to_string();
+    let fname = linked.funcs[fill.unwrap() as usize].name().to_string();
     assert!(fname.contains("m"), "the fill names the member: {fname}");
 
     // and the cross-module call runs end-to-end

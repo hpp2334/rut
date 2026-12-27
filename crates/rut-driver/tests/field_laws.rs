@@ -143,9 +143,9 @@ fn omitted_field_initializer_in_a_generic_body_uses_its_own_inst() {
     );
     let p = out.program.expect("program");
     for name in ["C$init.n", "G$init.n<i32>"] {
-        let slots: Vec<_> = p.funcs.iter().filter(|f| f.name.as_ref() == name).collect();
+        let slots: Vec<_> = p.funcs.iter().filter(|f| f.name() == name).collect();
         assert_eq!(slots.len(), 1, "one {name} slot: {slots:?}");
-        assert!(!slots[0].code.is_empty(), "the {name} slot is lowered");
+        assert!(!slots[0].code().is_empty(), "the {name} slot is lowered");
     }
     assert_eq!(run_main(src), 45);
 }

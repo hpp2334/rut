@@ -12,7 +12,7 @@
 use super::future::{Listener, Source};
 use super::store::{self, OpaqueEntry, Store};
 use super::{blocks::Blocks, CellData, CellVal, Heap, HeapAcct, Slot, Trap, TrapKind, WeakBox};
-use rut_ir::program::FuncCode;
+use rut_ir::program::Func;
 use rut_ir::types::{TyKind, TypeId, TypeTable};
 use std::any::Any;
 use std::cell::{Cell, RefCell};
@@ -43,7 +43,7 @@ pub(crate) struct ReleasePlan {
 }
 
 impl ReleasePlan {
-    pub(crate) fn build(types: &TypeTable, funcs: &[FuncCode]) -> ReleasePlan {
+    pub(crate) fn build(types: &TypeTable, funcs: &[Func]) -> ReleasePlan {
         let is_ref: Vec<bool> = types
             .rows
             .iter()
@@ -76,7 +76,10 @@ impl ReleasePlan {
             .collect();
         let closure_capture_ref = funcs
             .iter()
-            .map(|f| f.params.iter().map(of).collect())
+            .map(|f| match f {
+                Func::Rut(f) => f.params.iter().map(of).collect(),
+                Func::Host(h) => h.params.iter().map(of).collect(),
+            })
             .collect();
         let future_answer_ref: Vec<bool> = types
             .rows

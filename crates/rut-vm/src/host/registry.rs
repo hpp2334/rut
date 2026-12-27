@@ -2,31 +2,28 @@
 //! embedder is a host: its bindings depend on nothing but itself (the
 //! closures capture their own state; the `&mut Vm` in the body's type is a
 //! call-time argument), so registration happens up front and the machine's
-//! construction joins the table against the program's host thunks eagerly —
+//! construction joins the table against the program's host rows eagerly —
 //! a declared-but-unbound fn is a construction error, never a mid-run trap.
 //!
-//! [`HostRegistry::verify_against`] is the contract check, also pre-VM: the
-//! session's declared `.d.rut` surface vs the registry, panicking on the
-//! three mismatch structs before any rut code runs.
+//! The table is keyed by dense [`HostBindingId`]s (the compiler/driver's
+//! `HostKey` mapping never enters the VM). [`HostRegistry::verify_against`]
+//! is the contract check, also pre-VM: the session's declared rows vs the
+//! registry, panicking on drift before any rut code runs.
 
 use std::any::Any;
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, HashSet};
 
+use rut_ir::program::HostBindingId;
 use rut_ir::types::{Shape, TypeId};
 
 use crate::engine::{Ctx, HostCode};
 use crate::engine::{HostWakes, HostWakesHandle};
 use crate::host::handler::HostHandler;
-use crate::host::pkg::{HostPkg, HostPkgContext};
+use crate::host::pkg::{BoundHostPkg, HostPkgContext};
 
 /// A binding's signature — a fixed array, no heap: max host arity 8 is
 /// the boundary's own law (tuples cap at arity 8). DERIVED from the
-/// callable's Rust shape (`HostHandler::SIG`), never written. The sig
-/// carries SHAPES (the shaped host contract, L5) — the structural
-/// spelling the boot join compares against the rut row, never a type
-/// id (no host signature names an anonymous type by id). Public
-/// because `HostHandler` is (the exported registration macros expand
-/// to bounds and consts that mention it).
+/// callable's Rust shape (`HostHandler::SIG`), never written.
 #[derive(Clone, Copy)]
 pub struct HostSig {
     pub params: [Shape; 8],
@@ -53,10 +50,10 @@ impl HostSig {
         &self.params[..self.n as usize]
     }
 }
-/// What [`HostRegistry::register`] produced: the table entry plus the
-/// owner of its state word. `keep` moves into the Vm at the join and
-/// pins the boxed body for the machine's lifetime (single thread,
-/// the same trust the threaded loop's raw pointers run on).
+
+/// What registration produced: the table entry plus the owner of its
+/// state word. `keep` moves into the Vm at the join and pins the boxed
+/// body for the machine's lifetime.
 pub(crate) struct HostBinding {
     pub code: HostCode,
     pub ctx: Ctx,
@@ -64,53 +61,40 @@ pub(crate) struct HostBinding {
     pub keep: Option<Box<dyn Any>>,
 }
 
-/// The dispatch-table row, dense by func idx after the join. Copy: the
-/// hot path copies one entry out and dispatches.
-/// A host pkg's expected binding table: `<scope>::<name>` →
-/// `(params, ret)` shapes — the `.d.rut` declarations a mounting
-/// session holds, checked against a registry by
-/// [`HostRegistry::verify_against`].
-pub type ExpectedHostFns = BTreeMap<String, (Vec<Shape>, Shape)>;
+/// The declared binding table: binding id → `(params, ret)` shapes.
+pub type ExpectedHostFns = BTreeMap<HostBindingId, (Vec<Shape>, Shape)>;
 
 /// The embedder's binding table, handed to `Vm::new` (third argument).
 pub struct HostRegistry {
-    fns: HashMap<String, HostBinding>,
-    /// the scopes an [`HostPkg`] installer already claimed — one
-    /// installer per pkg; a second `install_host_pkg` for the same
-    /// scope is a wiring bug and panics
-    installed_scopes: std::collections::HashSet<String>,
+    fns: BTreeMap<HostBindingId, HostBinding>,
+    /// the engine's own binding ids — pre-bound, never declared by a
+    /// package source row, skipped by `verify_against` structurally
+    engine: HashSet<HostBindingId>,
+    /// the package names an installer already claimed
+    installed: HashSet<String>,
+    /// rows with no mounted declaration: live but never consulted by
+    /// boot or `verify_against`
+    #[allow(dead_code)] // inert is its own purpose: keep the closures alive, read nothing
+    inert: Vec<HostBinding>,
     /// the machine's ONE wake cell — minted HERE (the registry is
     /// built before the Vm), carried onto the machine by the boot
-    /// join. Every host future's waker bumps it, so a driving loop
-    /// parked on it wakes exactly when host work makes progress (the
-    /// run-waits-host-futures lane's substrate).
+    /// join.
     wakes: HostWakesHandle,
 }
 
 impl HostRegistry {
     pub fn new() -> HostRegistry {
-        let mut hosts = HostRegistry {
-            fns: HashMap::new(),
-            installed_scopes: std::collections::HashSet::new(),
+        HostRegistry {
+            fns: BTreeMap::new(),
+            engine: HashSet::new(),
+            installed: HashSet::new(),
+            inert: Vec::new(),
             wakes: HostWakes::shared(),
-        };
-        // THE ENGINE'S OWN ROWS: the VM seeds the `builtin` engine surface's
-        // native rows (the intrinsic table's host half). An embedder
-        // never registers them; `verify_against` treats the scope as
-        // pre-bound.
-        let HostPkg { scope, rows } = crate::host::builtin::pkg();
-        for (name, b) in rows {
-            hosts.fns.insert(format!("{scope}::{name}"), b);
         }
-        hosts.installed_scopes.insert(scope);
-        hosts
     }
 
     /// The machine's ONE wake cell (a clone of the ONE Arc — identity
-    /// with what the boot join carries onto the Vm). Embedders and
-    /// tests read it to park a waiter or assert the identity; host
-    /// futures wake through `Vm::host_waker` (the machine's copy) so a
-    /// row always wires against the machine it runs on.
+    /// with what the boot join carries onto the Vm).
     pub fn wakes(&self) -> HostWakesHandle {
         self.wakes.clone()
     }
@@ -123,16 +107,7 @@ impl Default for HostRegistry {
 }
 
 impl HostRegistry {
-    /// The magic: the callable's Rust shape IS the `.d.rut` row —
-    /// `hosts.register("mathy::abs", |_vm, x: f64| x.abs())`. The
-    /// signature is DERIVED (`F::SIG`, a fixed array, no heap); the
-    /// adapter `F::entry` IS the table entry. Infallible `-> R` and
-    /// fallible `-> Result<R, Trap>` bodies both fit — `K` is solved by
-    /// whichever impl the body's return type matches, and never written.
-    /// A param type with no `Arg` impl is a compile error here. For
-    /// two-plus params the compiler needs the marker spelled — use the
-    /// [`register!`](crate::register) sugar and the closure stays plain.
-    pub fn register<F, A, R, K>(&mut self, name: &str, f: F)
+    fn binding<F, A, R, K>(f: F) -> HostBinding
     where
         F: HostHandler<A, R, K> + 'static,
     {
@@ -140,48 +115,59 @@ impl HostRegistry {
         // the heap pointee is stable for the box's life; the Box handle
         // itself moves into `keep`
         let ctx = &*boxed as *const F as Ctx;
-        self.fns.insert(
-            name.to_string(),
-            HostBinding {
-                code: F::entry,
-                ctx,
-                sigs: F::SIG,
-                keep: Some(boxed),
-            },
-        );
+        HostBinding {
+            code: F::entry,
+            ctx,
+            sigs: F::SIG,
+            keep: Some(boxed),
+        }
     }
 
-    /// The async twin of [`Self::register`]: the callable answers a
-    /// Rust future — `register_async!` is the sugar. The derived
-    /// signature's return shape is `Shape::future(answer)`, the one row
-    /// a `host async function` declares.
-    pub fn register_async<F, A, R, K>(&mut self, name: &str, f: F)
+    /// The raw registration lane: bind one callable directly under the
+    /// dense runtime binding id the driver's host plan assigned.
+    pub fn register<F, A, R, K>(&mut self, id: HostBindingId, f: F)
     where
         F: HostHandler<A, R, K> + 'static,
     {
-        self.register::<F, A, R, K>(name, f);
+        self.fns.insert(id, Self::binding(f));
     }
 
-    /// The `.d.rut` ↔ host-impl contract check, PANICKING
-    /// before the Vm boots on three mismatch structs:
-    ///
-    /// - declared but unbound — a rut call would trap mid-run;
-    /// - bound but undeclared — the pkg's surface lies about what exists;
-    /// - signature drift — the crossing values would be misinterpreted.
-    ///
-    /// `expected` is the mounting session's table
-    /// (`Session::expected_host_fns`). An embedder wiring bug is a
-    /// panic, never a rut diagnostic.
+    /// The async twin of [`Self::register`]: the callable answers a
+    /// Rust future — `register_async!` is the sugar.
+    pub fn register_async<F, A, R, K>(&mut self, id: HostBindingId, f: F)
+    where
+        F: HostHandler<A, R, K> + 'static,
+    {
+        self.register::<F, A, R, K>(id, f);
+    }
+
+    /// Install the engine's own `builtin` rows under the binding ids the
+    /// driver's host plan assigned (`resolve(leaf)` answers the dense
+    /// id). The installed ids are marked engine-reserved so
+    /// `verify_against` skips them structurally.
+    pub fn install_engine(&mut self, mut resolve: impl FnMut(&str) -> Option<HostBindingId>) {
+        let pkg = crate::host::builtin::pkg();
+        for (loc, b) in pkg.rows {
+            if let Some(id) = resolve(&loc.leaf) {
+                self.engine.insert(id);
+                self.fns.insert(id, b);
+            }
+        }
+    }
+
+    /// The declared ↔ host-impl contract check, PANICKING before the Vm
+    /// boots on three mismatch structs: declared but unbound, bound but
+    /// undeclared (engine rows excepted), and signature drift.
     pub fn verify_against(&self, expected: &ExpectedHostFns) {
-        for (name, (params, ret)) in expected {
-            match self.fns.get(name) {
+        for (id, (params, ret)) in expected {
+            match self.fns.get(id) {
                 None => panic!(
-                    "host function `{name}` is declared by a mounted package but never bound — register the body before Vm::new"
+                    "host function #{id} is declared by a mounted package but never bound — register the body before Vm::new"
                 ),
                 Some(b) => {
                     if b.sigs.slice() != params.as_slice() || b.sigs.ret != *ret {
                         panic!(
-                            "host function `{name}` signature drift: the pkg declares {}, the binding is {}",
+                            "host function #{id} signature drift: the pkg declares {}, the binding is {}",
                             host_sig_str(params, ret),
                             host_sig_str(b.sigs.slice(), &b.sigs.ret)
                         );
@@ -189,82 +175,58 @@ impl HostRegistry {
                 }
             }
         }
-        for name in self.fns.keys() {
-            // the engine's own rows are PRE-BOUND — an embedder never
-            // registers them, so an undeclared `builtin` row is not the
-            // embedder's surface lie
-            if name.split("::").next() == Some(crate::host::builtin::SCOPE) {
+        for id in self.fns.keys() {
+            if self.engine.contains(id) {
                 continue;
             }
-            if !expected.contains_key(name) {
+            if !expected.contains_key(id) {
                 panic!(
-                    "host function `{name}` is bound but declared by no mounted package — the surface is missing"
+                    "host function #{id} is bound but declared by no mounted package — the surface is missing"
                 );
             }
         }
     }
 
-    /// Install one built host pkg. The contract is ASYMMETRIC, by
-    /// design:
-    ///
-    /// - scope IS mounted: this call must bind every DECLARED row
-    ///   (declared-but-unbound ⇒ panic, naming the pkg) and every bound
-    ///   row the decl names must match its signature (drift ⇒ panic —
-    ///   this is the ONLY drift gate on the boot path; `Vm::new`'s
-    ///   `take_binding` compares nothing). Rows the decl does not name
-    ///   ride as inert extras.
-    /// - scope NOT mounted: the whole pkg merges inert (the
-    ///   blanket-install lane — the CLI installs all of them; a program
-    ///   that mounts a subset carries the rest as dead bindings).
-    ///
-    /// Rows live under THIS pkg's scope alone; one installer per scope
-    /// (a second install for the same scope panics — a wiring bug).
-    pub fn install_host_pkg(&mut self, ctx: &HostPkgContext, pkg: HostPkg) {
-        if self.installed_scopes.contains(&pkg.scope) {
+    /// Install one driver-bound host package. Declared ids (carried on
+    /// `bound.expected`) must all be bound with matching signatures;
+    /// rows the driver could not resolve are already inert and never
+    /// consulted.
+    pub fn install_host_pkg(&mut self, ctx: &HostPkgContext, bound: BoundHostPkg) {
+        if self.installed.contains(&bound.package) {
             panic!(
                 "host pkg `{}` is already installed — one installer per pkg",
-                pkg.scope
+                bound.package
             );
         }
-        if let Some(declared) = ctx.rows_of(&pkg.scope) {
-            for name in declared.keys() {
-                if !pkg.rows.contains_key(name) {
+        for &id in &bound.expected {
+            let Some(b) = bound.rows.get(&id) else {
+                panic!(
+                    "host function #{id} is declared by the mounted pkg but never bound — installer `{}` must register it",
+                    bound.package
+                );
+            };
+            if let Some((params, ret)) = ctx.rows_of(id) {
+                if b.sigs.slice() != params.as_slice() || b.sigs.ret != *ret {
                     panic!(
-                        "host function `{}::{name}` is declared by the mounted pkg but never bound — installer `{}` must register it",
-                        pkg.scope, pkg.scope
+                        "host function #{id} signature drift: the pkg declares {}, the binding is {}",
+                        host_sig_str(params, ret),
+                        host_sig_str(b.sigs.slice(), &b.sigs.ret)
                     );
                 }
             }
-            for (name, b) in &pkg.rows {
-                if let Some((params, ret)) = declared.get(name) {
-                    if b.sigs.slice() != params.as_slice() || b.sigs.ret != *ret {
-                        panic!(
-                            "host function `{}::{name}` signature drift: the pkg declares {}, the binding is {}",
-                            pkg.scope,
-                            host_sig_str(params, ret),
-                            host_sig_str(b.sigs.slice(), &b.sigs.ret)
-                        );
-                    }
-                } // undeclared rows ride — inert extras
-            }
         }
-        for (name, b) in pkg.rows {
-            // the full registration name is formed ONCE, at the merge
-            self.fns.insert(format!("{}::{name}", pkg.scope), b);
+        for (id, b) in bound.rows {
+            self.fns.insert(id, b);
         }
-        self.installed_scopes.insert(pkg.scope);
+        self.inert.extend(bound.inert);
+        self.installed.insert(bound.package);
     }
 
-    /// Take one binding out (the `Vm::new` join consumes the table; the
-    /// leftover entries are the embedder's business — `verify_against`
-    /// is the check that they were all declared).
-    pub(crate) fn take_binding(&mut self, name: &str) -> Option<HostBinding> {
-        // take the keep box (its ctx word must stay alive — the FIRST
-        // claim moves it into the Vm) but leave the entry: one binding
-        // may legitimately back several FuncCodes — the decl row and
-        // the compiler-minted thunk of the sleep yield are two bodies
-        // of the same host fn
-        let b = self.fns.get_mut(name)?;
+    /// Take one binding's keep box out (the `Vm::new` join consumes the
+    /// table; the entry stays so a second row sharing the id still
+    /// resolves).
+    pub(crate) fn take_binding(&mut self, id: HostBindingId) -> Option<HostBinding> {
+        let b = self.fns.get_mut(&id)?;
         let keep = b.keep.take();
         Some(HostBinding {
             code: b.code,
@@ -274,6 +236,7 @@ impl HostRegistry {
         })
     }
 }
+
 /// Name a boot-table type id for a panic message (ids are stable) —
 /// the ELEMENT arms only: a shape's `?` and tuple structure is named
 /// by [`host_shape_str`], which walks to this door per leaf.

@@ -75,6 +75,7 @@
 
 use std::collections::BTreeMap;
 
+use crate::host::{HostOffer, HostPlan};
 use crate::package::Package;
 pub use crate::program::Bundle;
 use rut_compiler::{Compilation, Compiler, GraphOutput, Spec, StagedPkg};
@@ -134,6 +135,8 @@ pub struct Compiled {
     /// the diag renderer's texts (private: a run is composed, never
     /// assembled)
     packages: rut_compiler::LoadedPackages,
+    /// the post-compile host plan (`HostKey -> HostBindingId` + locators)
+    plan: HostPlan,
 }
 
 impl std::fmt::Debug for Compiled {
@@ -164,6 +167,26 @@ impl Compiled {
     pub fn ir_dump(&self) -> String {
         self.graph.ir_dump()
     }
+
+    /// The compiler's pure `HostKey -> HostBindingId` mapping.
+    pub fn host_bindings(&self) -> &rut_compiler::HostBindings {
+        self.plan.host_bindings()
+    }
+
+    /// The post-compile host plan (the driver's own binding record).
+    pub fn host_plan(&self) -> &HostPlan {
+        &self.plan
+    }
+
+    /// The binding id of one source locator `(package, module_path, leaf)`.
+    pub fn host_binding_id(
+        &self,
+        package: &str,
+        module_path: &str,
+        leaf: &str,
+    ) -> Option<rut_ir::program::HostBindingId> {
+        self.plan.binding_id(package, module_path, leaf)
+    }
 }
 
 /// The seam: a compiled run hands its parts to the VM. Unset limits on
@@ -192,7 +215,15 @@ pub(crate) struct RutRun {
     pkgs: BTreeMap<String, StagedPkg>,
     packages: Vec<Package>,
     host_pkgs: Vec<rut_vm::HostPkg>,
+    explicit_offers: Vec<PendingOffer>,
     entrypoint: Option<Spec>,
+}
+
+/// One explicit package-host offer: the exact package key it binds to
+/// and the locator-keyed bodies.
+pub(crate) struct PendingOffer {
+    pub(crate) spec: Spec,
+    pub(crate) pkg: rut_vm::HostPkg,
 }
 
 /// The one first-mount-wins mount — the bundle mounts' and the package
@@ -203,48 +234,13 @@ fn offer_pkg(table: &mut BTreeMap<String, StagedPkg>, pkg: StagedPkg) {
     table.entry(pkg.spec.pkg().to_string()).or_insert(pkg);
 }
 
-/// The mounted host pkgs' declared rows, partitioned by registration
-/// scope — the run chain's distillation of its mount knowledge into
-/// the vm-side value `HostRegistry::install_host_pkg`
-/// checks against. (Was the engine-side mount table's method; the VM
-/// vocabulary cannot cross into the pure compiler, so the walk lives
-/// beside its only callers.) The rows are READ off the parsed package
-/// view's mounted docs — each pkg's source parsed once per compile (or
-/// demand query). One walk replaces the whole helper family:
-/// scope = spec (the registration naming has no override), each row
-/// carries its `(params, ret)` keyed by its scope-relative name
-/// (`name` at the root, `path::name` under a module — the full
-/// registration string is `scope::<rel>`); an async row's `ret` shape
-/// is already `Future<answer>`. Snapshot semantics: build once per
-/// boot lane; rebuild if mounts change after.
-pub(crate) fn host_pkg_context(
-    rows: impl IntoIterator<Item = (Spec, Vec<rut_compiler::HostRow>)>,
-) -> rut_vm::interp::HostPkgContext {
-    let mut ctx = rut_vm::interp::HostPkgContext::default();
-    for (spec, rows) in rows {
-        if rows.is_empty() {
-            continue;
-        }
-        // the registration scope is the pkg's BARE name (an identity-
-        // keyed group's rows land where the embedder's registry
-        // spells them)
-        let scope = spec.pkg();
-        for row in rows {
-            let rel = row.rel_name();
-            ctx.declare(scope, &rel, row.params().to_vec(), row.ret());
-        }
-    }
-    ctx
-}
-
-/// The distillation over a staged pkg list (the
-/// `Bundle::expected_host_fns` lane): dedup last-wins by package key
-/// over the engine's package table, then the same walk. A staged
-/// `builtin`'s rows are expected like any other pkg's — the reserved
-/// name hides nothing at this door (the compose door refuses the
-/// non-engine trees).
+/// The demand-side snapshot over a staged pkg list — the parsed rows
+/// keyed by dense binding id (the `Bundle::host_pkg_ctx` lane lives
+/// through `Bundle::host_plan`; this helper remains the raw staged form).
+#[allow(dead_code)]
 pub(crate) fn host_pkg_ctx(pkgs: Vec<StagedPkg>) -> rut_vm::interp::HostPkgContext {
-    host_pkg_context(rut_compiler::host_rows(pkgs))
+    let loaded = rut_compiler::LoadedPackages::from_staged(crate::host::with_auto_builtin(pkgs));
+    HostPlan::from_packages(&loaded).context()
 }
 
 impl RutRun {
@@ -260,6 +256,14 @@ impl RutRun {
     /// data door, [`RutRun::mount`].
     pub(crate) fn host(mut self, pkg: rut_vm::HostPkg) -> Self {
         self.host_pkgs.push(pkg);
+        self
+    }
+
+    pub(crate) fn host_for(mut self, offer: HostOffer) -> Self {
+        self.explicit_offers.push(PendingOffer {
+            spec: offer.spec,
+            pkg: offer.pkg,
+        });
         self
     }
 
@@ -289,7 +293,8 @@ impl RutRun {
         let RutRun {
             mut pkgs,
             packages,
-            mut host_pkgs,
+            host_pkgs,
+            explicit_offers,
             entrypoint,
         } = self;
         // 2. auto-offer the toolchain's builtin tree unless the embedder
@@ -305,14 +310,23 @@ impl RutRun {
         //    LIBRARY through the one load door (bytes that do not parse
         //    are the loud error), each member name-keyed first-wins by
         //    the shared expression (`offer_pkg`; the ROOT is dropped — a
-        //    package never claims the entrypoint), its bodies queued
-        //    beside the `.host(..)` offers
+        //    package never claims the entrypoint). Its bodies bind to the
+        //    zip root `Spec` only when that exact spec survives the mount.
+        let mut package_offers: Vec<PendingOffer> = explicit_offers;
         for pkg in packages {
             let bundle = pkg.bundle()?;
+            let root_spec = bundle.root_spec().cloned();
             for member in bundle.into_walk().pkgs {
                 offer_pkg(&mut pkgs, member);
             }
-            host_pkgs.extend(pkg.hosts);
+            if let Some(spec) = root_spec {
+                for h in pkg.hosts {
+                    package_offers.push(PendingOffer {
+                        spec: spec.clone(),
+                        pkg: h,
+                    });
+                }
+            }
         }
         // 4. close the world, mount rows — the reserved name's door
         //    runs at this lane (the byte-identity law lives beside the
@@ -327,26 +341,35 @@ impl RutRun {
             RunError::law("no entrypoint — .bundle(..) a rooted program to name the root pkg")
         })?;
         // 5. parse → check → LIR → instantiate → link (link ends by
-        //    finishing the program — the machine's tables, once). The
-        //    one-shot compile parses each added package once and
-        //    carries the whole program check — every loaded source's
-        //    `use` heads resolve AND are declared (the D5 nameability
-        //    law) — and the graph gate; every diagnostic lands in
-        //    `GraphOutput::diags`, never a shape `RunError`. The parsed
-        //    view rides the run: its mounted docs are the texts the
-        //    diagnostics render against (`Compiled::render_diags`).
+        //    finishing the program — the machine's tables, once).
         let Compilation { graph, packages } = compiler.compile(&root);
-        // 6. HostRegistry + install every `.host(..)` pkg against the rows
-        //    snapshot (a wiring drift panics — the contract, unchanged)
-        let ctx = host_pkg_context(packages.host_rows());
+        let plan = HostPlan::from_packages(&packages);
+        // 6. HostRegistry: install the engine rows under their planned
+        //    binding ids, then every offered pkg through the plan. A
+        //    wiring drift panics — the contract, unchanged.
+        let ctx = plan.context();
         let mut hosts = rut_vm::interp::HostRegistry::new();
+        plan.install_engine(&mut hosts);
+        for offer in package_offers {
+            let bound = if plan.has_spec(&offer.spec) {
+                plan.bind_pkg_in(&offer.spec, offer.pkg)
+            } else {
+                // first-win kept a different spec with the same name:
+                // this package's bodies stay inert, never attached to
+                // the other package's declarations
+                offer.pkg.bind(|_, _, _| None)
+            };
+            hosts.install_host_pkg(&ctx, bound);
+        }
         for hp in host_pkgs {
-            hosts.install_host_pkg(&ctx, hp);
+            let bound = plan.bind_pkg(hp);
+            hosts.install_host_pkg(&ctx, bound);
         }
         Ok(Compiled {
             graph,
             hosts,
             packages,
+            plan,
         })
     }
 }
@@ -401,9 +424,17 @@ impl SessionBuilder {
 
     /// The binding lane — the embedder's own Rust fns as a pkg. The
     /// ONE non-bundle door, because functions are not program data: a
-    /// wire-parsed [`Bundle`] cannot carry them.
+    /// wire-parsed [`Bundle`] cannot carry them. The package name is
+    /// resolved against the loaded world (ambiguous → panic); use
+    /// [`SessionBuilder::host_for`] to bind an explicit package key.
     pub fn host(mut self, pkg: rut_vm::HostPkg) -> SessionBuilder {
         self.run = self.run.host(pkg);
+        self
+    }
+
+    /// Bind a host pkg to one exact package key (the explicit offer).
+    pub fn host_for(mut self, offer: HostOffer) -> SessionBuilder {
+        self.run = self.run.host_for(offer);
         self
     }
 

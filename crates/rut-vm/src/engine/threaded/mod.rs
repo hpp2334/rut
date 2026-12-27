@@ -45,7 +45,10 @@ impl Machine for Vm {
         let func = d.stack.top_rut().func;
         let pc = d.stack.top_rut().pc;
         let base = d.stack.top_rut().base as usize;
-        let code = d.code.program().funcs[func as usize].code.as_ptr();
+        let code = match &d.code.program().funcs[func as usize] {
+            rut_ir::program::Func::Rut(f) => f.code.as_ptr(),
+            rut_ir::program::Func::Host(_) => unreachable!("host rows own no ops"),
+        };
         ThreadState {
             code,
             tags: d.code.op_tags(func),
@@ -74,7 +77,10 @@ impl Machine for Vm {
         let d = self.domains();
         let func = d.stack.top_rut().func;
         let base = d.stack.top_rut().base as usize;
-        let code = d.code.program().funcs[func as usize].code.as_ptr();
+        let code = match &d.code.program().funcs[func as usize] {
+            rut_ir::program::Func::Rut(f) => f.code.as_ptr(),
+            rut_ir::program::Func::Host(_) => unreachable!("host rows own no ops"),
+        };
         let tags = d.code.op_tags(func);
         let regs = d.stack.window_ptr(base);
         let pc = d.stack.top_rut().pc;

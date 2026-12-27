@@ -15,9 +15,14 @@ use std::rc::Rc;
 /// one package crate's bodies, installed against the rows snapshot —
 /// the fold door ([`pkg`]-family) yields BOTH halves, the hosts loop
 /// is the install
-fn install_hosts(hosts: &mut HostRegistry, ctx: &HostPkgContext, package: rut_driver::Package) {
+fn install_hosts(
+    hosts: &mut HostRegistry,
+    ctx: &HostPkgContext,
+    plan: &rut_driver::HostPlan,
+    package: rut_driver::Package,
+) {
     for h in package.hosts {
-        hosts.install_host_pkg(ctx, h);
+        plan.install_pkg(hosts, ctx, h);
     }
 }
 
@@ -121,18 +126,15 @@ fn http_world(app_src: &str) -> rut_driver::Bundle {
     program.root("app").build()
 }
 
-/// compile + boot the probe world: the program, the rows snapshot the
-/// installs answer to
-fn http_program(src: &str) -> (rut_driver::Bundle, rut_vm::interp::HostPkgContext) {
-    let program = http_world(src);
-    let ctx = program.host_pkg_ctx();
-    (program, ctx)
+/// compile + boot the probe world: the program
+fn http_program(src: &str) -> rut_driver::Bundle {
+    http_world(src)
 }
 
 fn boot(
     fixture: impl Fn(&str, &str, &str, &[u8]) -> Result<FixtureReply, String> + 'static,
 ) -> (Vm, Rc<std::cell::RefCell<Vec<String>>>, HttpFixture) {
-    let (program, ctx) = http_program(SRC);
+    let program = http_program(SRC);
     let compiled = rut_driver::Session::builder()
         .bundle(program)
         .build()
@@ -149,6 +151,8 @@ fn boot(
             .collect::<Vec<_>>()
             .join("\n")
     );
+    let plan = compiled.host_plan().clone();
+    let ctx = plan.context();
     let prog = compiled.graph.program.expect("compile");
     let limits = rut_vm::interp::Limits {
         fuel: Some(4_000_000),
@@ -156,14 +160,16 @@ fn boot(
     };
     let sink = Rc::new(std::cell::RefCell::new(Vec::<String>::new()));
     let mut hosts = rut_vm::interp::HostRegistry::new();
+    plan.install_engine(&mut hosts);
     let sink2 = sink.clone();
     install_hosts(
         &mut hosts,
         &ctx,
+        &plan,
         rut_ink::pkg(move |m| sink2.borrow_mut().push(m.to_string())),
     );
     let (http_pkg, fx) = pkg_with(fixture);
-    install_hosts(&mut hosts, &ctx, http_pkg);
+    install_hosts(&mut hosts, &ctx, &plan, http_pkg);
     hosts.verify_against(&ctx.flatten()); // the decl ↔ the bodies
     let vm = rut_vm::interp::Vm::builder()
         .program(Rc::new(prog))
@@ -319,7 +325,7 @@ offer function boot(url: str) -> nil {
 }
 "#;
     // splice the probe source over the default one and re-boot by hand
-    let (program, ctx) = http_program(src);
+    let program = http_program(src);
     let compiled = rut_driver::Session::builder()
         .bundle(program)
         .build()
@@ -330,13 +336,17 @@ offer function boot(url: str) -> nil {
         "{:?}",
         compiled.graph.diags
     );
+    let plan = compiled.host_plan().clone();
+    let ctx = plan.context();
     let prog = compiled.graph.program.expect("compile");
     let sink = Rc::new(std::cell::RefCell::new(Vec::<String>::new()));
     let mut hosts = rut_vm::interp::HostRegistry::new();
+    plan.install_engine(&mut hosts);
     let sink2 = sink.clone();
     install_hosts(
         &mut hosts,
         &ctx,
+        &plan,
         rut_ink::pkg(move |m| sink2.borrow_mut().push(m.to_string())),
     );
     let (http_pkg, fx) = pkg_with(|_m, _u, _h, _b| {
@@ -347,7 +357,7 @@ offer function boot(url: str) -> nil {
             "eof in chunk",
         ))
     });
-    install_hosts(&mut hosts, &ctx, http_pkg);
+    install_hosts(&mut hosts, &ctx, &plan, http_pkg);
     hosts.verify_against(&ctx.flatten());
     let limits = rut_vm::interp::Limits {
         fuel: Some(4_000_000),
@@ -431,7 +441,7 @@ offer function boot(url: str) -> nil {
     launch_future(probe2(log, url));
 }
 "#;
-    let (program, ctx) = http_program(src);
+    let program = http_program(src);
     let compiled = rut_driver::Session::builder()
         .bundle(program)
         .build()
@@ -442,13 +452,17 @@ offer function boot(url: str) -> nil {
         "{:?}",
         compiled.graph.diags
     );
+    let plan = compiled.host_plan().clone();
+    let ctx = plan.context();
     let prog = compiled.graph.program.expect("compile");
     let sink = Rc::new(std::cell::RefCell::new(Vec::<String>::new()));
     let mut hosts = rut_vm::interp::HostRegistry::new();
+    plan.install_engine(&mut hosts);
     let sink2 = sink.clone();
     install_hosts(
         &mut hosts,
         &ctx,
+        &plan,
         rut_ink::pkg(move |m| sink2.borrow_mut().push(m.to_string())),
     );
     let (http_pkg, fx) = pkg_with(|_m, _u, _h, _b| {
@@ -457,7 +471,7 @@ offer function boot(url: str) -> nil {
             vec![b"ab".to_vec(), b"cd".to_vec()],
         ))
     });
-    install_hosts(&mut hosts, &ctx, http_pkg);
+    install_hosts(&mut hosts, &ctx, &plan, http_pkg);
     hosts.verify_against(&ctx.flatten());
     let limits = rut_vm::interp::Limits {
         fuel: Some(4_000_000),
@@ -518,7 +532,7 @@ offer function boot() -> nil {
     launch_future(probe(log));
 }
 "#;
-    let (program, ctx) = http_program(src);
+    let program = http_program(src);
     let compiled = rut_driver::Session::builder()
         .bundle(program)
         .build()
@@ -529,13 +543,17 @@ offer function boot() -> nil {
         "{:?}",
         compiled.graph.diags
     );
+    let plan = compiled.host_plan().clone();
+    let ctx = plan.context();
     let prog = compiled.graph.program.expect("compile");
     let sink = Rc::new(std::cell::RefCell::new(Vec::<String>::new()));
     let mut hosts = rut_vm::interp::HostRegistry::new();
+    plan.install_engine(&mut hosts);
     let sink2 = sink.clone();
     install_hosts(
         &mut hosts,
         &ctx,
+        &plan,
         rut_ink::pkg(move |m| sink2.borrow_mut().push(m.to_string())),
     );
     let seen = Rc::new(std::cell::RefCell::new(Vec::<String>::new()));
@@ -547,7 +565,7 @@ offer function boot() -> nil {
         ));
         Ok(FixtureReply::ok(200, b""))
     });
-    install_hosts(&mut hosts, &ctx, http_pkg);
+    install_hosts(&mut hosts, &ctx, &plan, http_pkg);
     hosts.verify_against(&ctx.flatten());
     let limits = rut_vm::interp::Limits {
         fuel: Some(4_000_000),
@@ -599,23 +617,32 @@ fn the_decl_rows_join_both_lanes() {
     // the order lives inside the pkg. What the snapshot pins exactly:
     // the split surface — every row path-qualified under net/ or
     // stream/, and the declared row set exactly the seven.
-    let ctx = program.host_pkg_ctx();
-    let rows = ctx.rows_of("http").expect("the http scope mounted");
-    assert!(
-        rows.keys()
-            .all(|k| k.starts_with("net::") || k.starts_with("stream::")),
-        "every row carries the mod path it lives under: {rows:?}"
-    );
-    let mut got: Vec<String> = rows.keys().map(|k| format!("http::{k}")).collect();
+    let plan = program.host_plan();
+    let ctx = plan.context();
+    let mut got: Vec<(String, String)> = plan
+        .demand()
+        .rows()
+        .iter()
+        .filter(|r| r.package.as_ref() == "http")
+        .map(|r| (r.module_path.to_string(), r.leaf.to_string()))
+        .collect();
     got.sort();
+    assert!(
+        got.iter()
+            .all(|(m, _)| m.starts_with("net/") || m.starts_with("stream/")),
+        "every row carries the module path it lives under: {got:?}"
+    );
     let mut want = vec![
-        "http::net::http_send".to_string(),
-        "http::net::http_status".to_string(),
-        "http::net::http_err".to_string(),
-        "http::net::http_read_err".to_string(),
-        "http::net::http_resp_stream".to_string(),
-        "http::stream::http_body".to_string(),
-        "http::stream::http_stream_next".to_string(),
+        ("net/index.rut".to_string(), "http_send".to_string()),
+        ("net/index.rut".to_string(), "http_status".to_string()),
+        ("net/index.rut".to_string(), "http_err".to_string()),
+        ("net/index.rut".to_string(), "http_read_err".to_string()),
+        ("net/index.rut".to_string(), "http_resp_stream".to_string()),
+        ("stream/index.rut".to_string(), "http_body".to_string()),
+        (
+            "stream/index.rut".to_string(),
+            "http_stream_next".to_string(),
+        ),
     ];
     want.sort();
     assert_eq!(
@@ -624,12 +651,14 @@ fn the_decl_rows_join_both_lanes() {
     );
     // the fixture lane installs the whole family over the virtual clock
     let mut hosts = rut_vm::interp::HostRegistry::new();
+    plan.install_engine(&mut hosts);
     let (http_pkg, _fx) = pkg_with(|_m, _u, _h, _b| Ok(FixtureReply::ok(200, b"")));
-    install_hosts(&mut hosts, &ctx, http_pkg);
+    install_hosts(&mut hosts, &ctx, &plan, http_pkg);
     hosts.verify_against(&ctx.flatten()); // panics on drift
                                           // the reqwest lane installs the SAME rows — no network at install time
     let mut hosts = rut_vm::interp::HostRegistry::new();
-    install_hosts(&mut hosts, &ctx, pkg());
+    plan.install_engine(&mut hosts);
+    install_hosts(&mut hosts, &ctx, &plan, pkg());
     hosts.verify_against(&ctx.flatten());
 }
 
@@ -688,7 +717,7 @@ offer function boot_stream(url: str) -> nil {
     launch_future(streamed(log, url));
 }
 "#;
-    let (program, ctx) = http_program(stream_src);
+    let program = http_program(stream_src);
     let compiled = rut_driver::Session::builder()
         .bundle(program)
         .build()
@@ -699,16 +728,20 @@ offer function boot_stream(url: str) -> nil {
         "{:?}",
         compiled.graph.diags
     );
+    let plan = compiled.host_plan().clone();
+    let ctx = plan.context();
     let prog = compiled.graph.program.expect("compile");
     let sink = Rc::new(std::cell::RefCell::new(Vec::<String>::new()));
     let mut hosts = rut_vm::interp::HostRegistry::new();
+    plan.install_engine(&mut hosts);
     let sink2 = sink.clone();
     install_hosts(
         &mut hosts,
         &ctx,
+        &plan,
         rut_ink::pkg(move |m| sink2.borrow_mut().push(m.to_string())),
     );
-    install_hosts(&mut hosts, &ctx, pkg()); // the reqwest lane
+    install_hosts(&mut hosts, &ctx, &plan, pkg()); // the reqwest lane
     hosts.verify_against(&ctx.flatten());
     let limits = rut_vm::interp::Limits {
         fuel: Some(4_000_000),
@@ -826,7 +859,7 @@ offer function boot_abort(url: str) -> nil {
     launch_future(probe(log, url));
 }
 "#;
-    let (program, ctx) = http_program(src);
+    let program = http_program(src);
     let compiled = rut_driver::Session::builder()
         .bundle(program)
         .build()
@@ -837,16 +870,20 @@ offer function boot_abort(url: str) -> nil {
         "{:?}",
         compiled.graph.diags
     );
+    let plan = compiled.host_plan().clone();
+    let ctx = plan.context();
     let prog = compiled.graph.program.expect("compile");
     let sink = Rc::new(std::cell::RefCell::new(Vec::<String>::new()));
     let mut hosts = rut_vm::interp::HostRegistry::new();
+    plan.install_engine(&mut hosts);
     let sink2 = sink.clone();
     install_hosts(
         &mut hosts,
         &ctx,
+        &plan,
         rut_ink::pkg(move |m| sink2.borrow_mut().push(m.to_string())),
     );
-    install_hosts(&mut hosts, &ctx, pkg()); // the reqwest lane
+    install_hosts(&mut hosts, &ctx, &plan, pkg()); // the reqwest lane
     hosts.verify_against(&ctx.flatten());
     let limits = rut_vm::interp::Limits {
         fuel: Some(4_000_000),

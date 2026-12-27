@@ -29,7 +29,11 @@ impl<'a> Walk<'a> {
     /// then collect the program from its manifests, gate it, compile each
     /// package in topological order — each package over its own tables,
     /// resolving its own imports — and link.
-    pub(crate) fn compile(table: &'a PackageTable, root: &Spec) -> super::GraphOutput {
+    pub(crate) fn compile(
+        table: &'a PackageTable,
+        root: &Spec,
+        bindings: &crate::session::HostBindings,
+    ) -> super::GraphOutput {
         if table.resolve(root).is_err() {
             return super::GraphOutput {
                 diags: vec![Diag::new(
@@ -42,7 +46,7 @@ impl<'a> Walk<'a> {
                 program: None,
             };
         }
-        Walk::collect(table, root).run()
+        Walk::collect(table, root).run(bindings)
     }
 
     fn collect(table: &'a PackageTable, root: &Spec) -> Walk<'a> {
@@ -55,7 +59,7 @@ impl<'a> Walk<'a> {
         }
     }
 
-    fn run(mut self) -> super::GraphOutput {
+    fn run(mut self, bindings: &crate::session::HostBindings) -> super::GraphOutput {
         self.gate();
         let check = self.program_check();
         self.diags.extend(check);
@@ -69,7 +73,12 @@ impl<'a> Walk<'a> {
                 return self.stopped();
             }
         }
-        match crate::link::Linker::link(&self.graph, self.graph.entry_root(), &labels) {
+        match crate::link::Linker::link(
+            &self.graph,
+            self.graph.entry_root(),
+            &labels,
+            bindings,
+        ) {
             Ok(program) => super::GraphOutput {
                 diags: Vec::new(),
                 program: Some(program),

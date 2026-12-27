@@ -68,11 +68,22 @@ fn tree_world(base: &Path) -> std::path::PathBuf {
     )
 }
 
-/// The demand-side partition over a composed program's host pkg — the
-/// read the tests pin rows through (`scope → row name → (params, ret)`,
-/// the row names path-qualified).
-fn host_ctx(program: &rut_driver::Bundle) -> rut_vm::interp::HostPkgContext {
-    program.host_pkg_ctx()
+/// The demand-side plan over a composed program's host pkg.
+fn host_ctx(program: &rut_driver::Bundle) -> rut_driver::HostPlan {
+    program.host_plan()
+}
+
+/// The package's demanded rows keyed by leaf name.
+fn demand_rows(
+    plan: &rut_driver::HostPlan,
+    package: &str,
+) -> std::collections::BTreeMap<String, (Vec<Shape>, Shape)> {
+    plan.demand()
+        .rows()
+        .iter()
+        .filter(|r| r.package.as_ref() == package)
+        .map(|r| (r.leaf.to_string(), (r.params.clone(), r.ret)))
+        .collect()
 }
 
 /// A program of exactly one pkg — the row reads' smallest world.
@@ -93,29 +104,29 @@ fn the_target_shape_loads_with_path_carrying_rows() {
     );
     // every row carries the path it lives under — the scope partition
     // spells the same qualification the tree's rows ride
-    let rows = host_ctx(&one_pkg_program(m))
-        .rows_of("myhost")
-        .expect("myhost partitioned")
-        .clone();
+    let plan = host_ctx(&one_pkg_program(m));
+    let rows = demand_rows(&plan, "myhost");
     let mut want = std::collections::BTreeMap::new();
     want.insert("legacy_ping".to_string(), (vec![], Shape::elem(TY_BOOL)));
     want.insert(
-        "net::connect".to_string(),
+        "connect".to_string(),
         (vec![Shape::elem(TY_STR)], Shape::elem(TY_OPAQUE)),
     );
     want.insert(
-        "net::tls::handshake".to_string(),
+        "handshake".to_string(),
         (vec![Shape::elem(TY_OPAQUE)], Shape::elem(TY_OPAQUE)),
     );
-    assert_eq!(rows, want, "the rows come back path-qualified: {rows:?}");
-    // the registration strings: flat at the root, path-qualified under
-    // the tree — the ONE source is the flatten's full-name table
-    // (`myhost::path::name`)
-    let flat = host_ctx(&one_pkg_program(m)).flatten();
-    assert!(flat.contains_key("myhost::legacy_ping"), "{flat:?}");
-    assert!(flat.contains_key("myhost::net::connect"), "{flat:?}");
-    assert!(flat.contains_key("myhost::net::tls::handshake"), "{flat:?}");
-    assert_eq!(flat.len(), 3, "exactly the tree's rows: {flat:?}");
+    assert_eq!(rows, want, "the rows come back by leaf: {rows:?}");
+    assert!(plan
+        .binding_id("myhost", "index.rut", "legacy_ping")
+        .is_some());
+    assert!(plan
+        .binding_id("myhost", "net/index.rut", "connect")
+        .is_some());
+    assert!(plan
+        .binding_id("myhost", "net/tls/index.rut", "handshake")
+        .is_some());
+    assert_eq!(plan.expected().len(), 3, "exactly the tree's rows");
 }
 
 #[test]
@@ -288,14 +299,15 @@ fn first_mount_wins_and_flat_rows_stay_in_declaration_order() {
         vec!["net/index.rut"],
         "one mount"
     );
-    let ctx = host_ctx(&one_pkg_program(m));
-    let rows = ctx.rows_of("myhost").expect("myhost partitioned");
+    let plan = host_ctx(&one_pkg_program(m));
+    let rows = demand_rows(&plan, "myhost");
     assert_eq!(rows.len(), 3, "all three rows ride: {rows:?}");
-    // root rows flat (bare names), the tree's row path-qualified —
-    // both root rows present beside it
     assert!(rows.contains_key("legacy_ping"), "{rows:?}");
     assert!(rows.contains_key("second"), "{rows:?}");
-    assert!(rows.contains_key("net::connect"), "{rows:?}");
+    assert!(rows.contains_key("connect"), "{rows:?}");
+    assert!(plan
+        .binding_id("myhost", "net/index.rut", "connect")
+        .is_some());
 }
 
 #[test]
@@ -320,24 +332,27 @@ fn an_async_row_is_one_row_path_qualified() {
     );
     let loaded = load_path(&dir, &empty()).expect("loads");
     let program = one_pkg_program(pkg_named(&loaded, "fixture"));
-    let ctx = host_ctx(&program);
-    let rows = ctx.rows_of("fixture").expect("fixture partitioned");
-    // the root row stays bare; the async row is path-qualified and
-    // answers `Future<i64>`
+    let plan = host_ctx(&program);
+    let rows = demand_rows(&plan, "fixture");
     assert!(rows.contains_key("sync_row"));
-    assert!(rows.contains_key("net::probe"), "{rows:?}");
+    assert!(rows.contains_key("probe"), "{rows:?}");
     assert_eq!(
-        rows["net::probe"].1,
+        rows["probe"].1,
         Shape::future(Shape::elem(rut_ir::types::TY_I64)),
-        "net::probe answers Future<i64>"
+        "probe answers Future<i64>"
     );
     for suffix in ["__start", "__yield", "__take", "__cancel"] {
-        assert!(!rows.contains_key(&format!("net::probe{suffix}")));
         assert!(!rows.contains_key(&format!("probe{suffix}")));
     }
     let flat = program.expected_host_fns();
-    assert!(flat.contains_key("fixture::net::probe"));
-    assert!(flat.contains_key("fixture::sync_row"));
+    let id_probe = plan
+        .binding_id("fixture", "net/index.rut", "probe")
+        .expect("net/index.rut probe");
+    let id_sync = plan
+        .binding_id("fixture", "index.rut", "sync_row")
+        .expect("index.rut sync_row");
+    assert!(flat.contains_key(&id_probe));
+    assert!(flat.contains_key(&id_sync));
 }
 
 #[test]
@@ -369,9 +384,9 @@ fn the_registration_contract_speaks_the_path_spelling() {
     );
     let loaded = load_path(&dir, &empty()).expect("loads");
     let mut pkg = HostPkg::new("myhost");
-    pkg.register::<_, (), bool, _>("legacy_ping", |_vm: &mut Vm| true);
-    pkg.register::<_, (&str,), i64, _>("net::connect", |_vm: &mut Vm, _url: &str| 1);
-    pkg.register::<_, (i64,), i64, _>("net::tls::handshake", |_vm: &mut Vm, c: i64| c);
+    pkg.register::<_, (), bool, _>(("index.rut", "legacy_ping"), |_vm: &mut Vm| true);
+    pkg.register::<_, (&str,), i64, _>(("net/index.rut", "connect"), |_vm: &mut Vm, _url: &str| 1);
+    pkg.register::<_, (i64,), i64, _>(("net/tls/index.rut", "handshake"), |_vm: &mut Vm, c: i64| c);
     let mut program = rut_driver::Bundle::builder();
     for p in loaded.pkgs().iter().cloned() {
         program = program.pkg(p);
@@ -426,11 +441,12 @@ fn flat_host_pkgs_pack_byte_identically() {
     let loaded = rut_driver::Bundle::parse(&bytes).expect("load");
     let m = pkg_named(&loaded, "flat_host");
     assert!(m.children().is_empty());
-    let ctx = host_ctx(&one_pkg_program(m));
-    let rows = ctx.rows_of("flat_host").expect("flat_host partitioned");
+    let plan = host_ctx(&one_pkg_program(m));
+    let rows = demand_rows(&plan, "flat_host");
     let mut want = std::collections::BTreeMap::new();
     want.insert("ping".to_string(), (vec![], Shape::elem(TY_BOOL)));
-    assert_eq!(rows, &want, "one flat row: {rows:?}");
+    assert_eq!(rows, want, "one flat row: {rows:?}");
+    assert!(plan.binding_id("flat_host", "index.rut", "ping").is_some());
 }
 
 #[test]
@@ -477,19 +493,22 @@ fn a_host_tree_packs_as_source_files_and_loads_back() {
         "the source file modules mount: {:?}",
         m.children().keys().collect::<Vec<_>>()
     );
-    let ctx = host_ctx(&one_pkg_program(m));
-    let mounted = ctx.rows_of("myhost").expect("myhost partitioned");
+    let plan = host_ctx(&one_pkg_program(m));
+    let mounted = demand_rows(&plan, "myhost");
     let mut want = std::collections::BTreeMap::new();
     want.insert("legacy_ping".to_string(), (vec![], Shape::elem(TY_BOOL)));
     want.insert(
-        "net::connect".to_string(),
+        "connect".to_string(),
         (vec![Shape::elem(TY_STR)], Shape::elem(TY_OPAQUE)),
     );
     want.insert(
-        "net::tls::handshake".to_string(),
+        "handshake".to_string(),
         (vec![Shape::elem(TY_OPAQUE)], Shape::elem(TY_OPAQUE)),
     );
-    assert_eq!(mounted, &want, "the rows come back path-qualified");
+    assert_eq!(mounted, want, "the rows come back by leaf");
+    assert!(plan
+        .binding_id("myhost", "net/tls/index.rut", "handshake")
+        .is_some());
     // and the pack is deterministic
     assert_eq!(bytes, pack_zip(&dir, &empty()).unwrap(), "deterministic");
 }
@@ -516,21 +535,23 @@ fn the_same_leaf_name_in_two_mods_is_the_duplicate_law() {
         ],
     );
     let loaded = load_path(Path::new(&dir), &empty()).expect("loads");
-    let ctx = host_ctx(&one_pkg_program(pkg_named(&loaded, "duo")));
-    let rows = ctx.rows_of("duo").expect("duo partitioned");
-    assert!(
-        rows.contains_key("a::probe") && rows.contains_key("b::probe"),
-        "the derivation is per-file — the paths disambiguate: {rows:?}"
-    );
+    let plan = host_ctx(&one_pkg_program(pkg_named(&loaded, "duo")));
+    let id_a = plan
+        .binding_id("duo", "a/index.rut", "probe")
+        .expect("a/index.rut probe");
+    let id_b = plan
+        .binding_id("duo", "b/index.rut", "probe")
+        .expect("b/index.rut probe");
+    let expected = plan.expected();
     assert_eq!(
-        rows["a::probe"],
+        expected[&id_a],
         (
             vec![Shape::elem(TY_STR)],
             Shape::elem(rut_ir::types::TY_I64)
         )
     );
     assert_eq!(
-        rows["b::probe"],
+        expected[&id_b],
         (
             vec![Shape::elem(rut_ir::types::TY_I64)],
             Shape::elem(rut_ir::types::TY_I64)
@@ -594,37 +615,22 @@ fn the_host_rows_synthesize_the_path_qualified_surface() {
         compiled.graph.diags
     );
     let prog = compiled.graph.program.expect("linked");
-    let mut host_rows: Vec<(String, String)> = prog
+    let mut host_rows: Vec<String> = prog
         .funcs
         .iter()
         .filter_map(|f| {
-            let host = f.host.clone()?;
-            // the engine's `core` rows ride every world; this pin is the
-            // embedder's surface
-            host.starts_with("myhost::")
-                .then(|| (f.name.as_ref().to_string(), host.to_string()))
+            let h = f.as_host()?;
+            h.label.starts_with("myhost:").then(|| h.label.to_string())
         })
         .collect();
     host_rows.sort();
-    assert_eq!(
-        host_rows,
-        vec![
-            (
-                "myhost::legacy_ping".to_string(),
-                "myhost::legacy_ping".to_string()
-            ),
-            (
-                "myhost::net::connect".to_string(),
-                "myhost::net::connect".to_string()
-            ),
-            (
-                "myhost::net::tls::handshake".to_string(),
-                "myhost::net::tls::handshake".to_string()
-            ),
-        ],
-        "the thunk's func name and its host id are BOTH the full \
-         registration spelling (`myhost::net::connect`)"
-    );
+    let mut want = vec![
+        "myhost:legacy_ping".to_string(),
+        "myhost:net:connect".to_string(),
+        "myhost:net/tls:handshake".to_string(),
+    ];
+    want.sort();
+    assert_eq!(host_rows, want, "each host row carries its display label");
 }
 
 #[test]

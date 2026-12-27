@@ -1,82 +1,160 @@
-//! The host pkg builders: one scope's binding set ([`HostPkg`]) and the
-//! session's declared-row snapshot ([`HostPkgContext`]). A pkg registers
-//! rows under UNPREFIXED names — bare (`"connect"`) or scope-relative path
-//! qualified (`"net::connect"`, a row living under the pkg's `mod net`
-//! tree); the scope comes solely from [`HostPkg::new`] and prefixes ONCE, at
-//! the install (`myhost` + `net::connect` → `myhost::net::connect`).
+//! The host pkg builders: one package's locator-keyed binding set
+//! ([`HostPkg`]), its driver-bound form ([`BoundHostPkg`]), and the
+//! session's declared-row snapshot ([`HostPkgContext`]). A package host
+//! builder registers rows under STRUCTURED source locators
+//! `(module_path, leaf)` — exact module paths (`index.rut`,
+//! `net/index.rut`) — never concatenated `::` strings. The driver binds
+//! the locators against the mounted package's `Spec` and `ModuleTree`
+//! and hands the VM only dense `HostBindingId`s plus shapes.
 
 use std::collections::BTreeMap;
 
+use rut_ir::program::HostBindingId;
 use rut_ir::types::Shape;
 
 use crate::engine::Ctx;
 use crate::host::handler::HostHandler;
 use crate::host::registry::{ExpectedHostFns, HostBinding};
 
-/// One host pkg's binding set. Rows register under UNPREFIXED names —
-/// bare (`"connect"`) or scope-relative path-qualified
-/// (`"net::connect"`, a row living under the pkg's `mod net` tree);
-/// the scope comes solely from [`HostPkg::new`] and prefixes ONCE, at
-/// the install (`myhost` + `net::connect` → `myhost::net::connect`).
-/// A pkg cannot spell another pkg's rows (the anti-cross-injection
-/// law). The callable's Rust shape IS the `.d.rut` row, as
-/// [`HostRegistry::register`](crate::host::registry::HostRegistry::register).
+/// A source locator inside one package: the exact module path (the
+/// file's path under `src/`) and the host row's leaf name.
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct HostLocator {
+    pub module_path: Box<str>,
+    pub leaf: Box<str>,
+}
+
+impl HostLocator {
+    pub fn new(module_path: &str, leaf: &str) -> HostLocator {
+        HostLocator {
+            module_path: module_path.into(),
+            leaf: leaf.into(),
+        }
+    }
+}
+
+impl From<(&str, &str)> for HostLocator {
+    fn from((module_path, leaf): (&str, &str)) -> HostLocator {
+        HostLocator::new(module_path, leaf)
+    }
+}
+
+/// One package's binding set, keyed by structured `(module_path, leaf)`
+/// source locators. A caller may also bind a row directly by its dense
+/// `HostBindingId` through the explicit raw API (`register_at`).
 pub struct HostPkg {
-    pub(crate) scope: String,
-    /// row name ("map_new", "net::connect", "http_send") →
-    /// binding
-    pub(crate) rows: BTreeMap<String, HostBinding>,
+    pub(crate) package: String,
+    pub(crate) rows: BTreeMap<HostLocator, HostBinding>,
+    pub(crate) bound: BTreeMap<HostBindingId, HostBinding>,
 }
 
 impl HostPkg {
-    /// Start a builder for the pkg mounted under `scope` — the
-    /// registration scope (the package name; there is no override).
-    pub fn new(scope: &str) -> HostPkg {
+    /// Start a builder for the package named `package`.
+    pub fn new(package: &str) -> HostPkg {
         HostPkg {
-            scope: scope.to_string(),
+            package: package.to_string(),
             rows: BTreeMap::new(),
+            bound: BTreeMap::new(),
         }
     }
 
-    /// [`register!`](crate::register)'s law, scope-relative: the name
-    /// is the bare row name — or the row's scope-relative path
-    /// spelling (`"net::connect"`, for a row under the pkg's `mod net`
-    /// tree; the pkg scope itself is never part of it) — and the full
-    /// registration name is formed once, at the install. Panics on a
-    /// duplicate row name within the pkg — the flat registry's silent
-    /// last-wins becomes a loud builder bug.
-    pub fn register<F, A, R, K>(&mut self, name: &str, f: F)
+    fn binding<F, A, R, K>(f: F) -> HostBinding
     where
         F: HostHandler<A, R, K> + 'static,
     {
-        if self.rows.contains_key(name) {
-            panic!(
-                "host pkg `{}` registers `{name}` twice — one row per name",
-                self.scope
-            );
-        }
         let boxed = Box::new(f);
         // the heap pointee is stable for the box's life; the Box handle
         // itself moves into `keep` (the same shape `HostRegistry::register`)
         let ctx = &*boxed as *const F as Ctx;
-        self.rows.insert(
-            name.to_string(),
-            HostBinding {
-                code: F::entry,
-                ctx,
-                sigs: F::SIG,
-                keep: Some(boxed),
-            },
-        );
+        HostBinding {
+            code: F::entry,
+            ctx,
+            sigs: F::SIG,
+            keep: Some(boxed),
+        }
+    }
+
+    /// Register a row at its structured source locator `(module_path, leaf)`.
+    /// Panics on a duplicate locator within the package.
+    pub fn register<F, A, R, K>(&mut self, locator: impl Into<HostLocator>, f: F)
+    where
+        F: HostHandler<A, R, K> + 'static,
+    {
+        let locator = locator.into();
+        if self.rows.contains_key(&locator) {
+            panic!(
+                "host pkg `{}` registers `{}` twice — one row per name",
+                self.package, locator.leaf
+            );
+        }
+        self.rows.insert(locator, Self::binding(f));
     }
 
     /// The async twin of [`Self::register`]: one row whose handler
     /// answers a Rust future (`pkg_async_fn!` is the sugar).
-    pub fn register_async<F, A, R, K>(&mut self, name: &str, f: F)
+    pub fn register_async<F, A, R, K>(&mut self, locator: impl Into<HostLocator>, f: F)
     where
         F: HostHandler<A, R, K> + 'static,
     {
-        self.register::<F, A, R, K>(name, f);
+        self.register::<F, A, R, K>(locator, f);
+    }
+
+    /// The explicit binding-id raw API: register a row directly under
+    /// the dense runtime binding id the driver's host plan assigned.
+    pub fn register_at<F, A, R, K>(&mut self, id: HostBindingId, f: F)
+    where
+        F: HostHandler<A, R, K> + 'static,
+    {
+        if self.bound.contains_key(&id) {
+            panic!(
+                "host pkg `{}` registers binding #{id} twice — one row per binding",
+                self.package
+            );
+        }
+        self.bound.insert(id, Self::binding(f));
+    }
+
+    /// The async twin of [`Self::register_at`].
+    pub fn register_async_at<F, A, R, K>(&mut self, id: HostBindingId, f: F)
+    where
+        F: HostHandler<A, R, K> + 'static,
+    {
+        self.register_at::<F, A, R, K>(id, f);
+    }
+
+    /// Bind every locator row against the mounted package, calling
+    /// `resolve(package, module_path, leaf)` for each. Rows the resolver
+    /// does not answer (unmounted package, undeclared locator) ride
+    /// inert.
+    pub fn bind(
+        self,
+        mut resolve: impl FnMut(&str, &str, &str) -> Option<HostBindingId>,
+    ) -> BoundHostPkg {
+        let HostPkg {
+            package,
+            rows,
+            bound,
+        } = self;
+        let mut out_rows = bound;
+        let mut inert = Vec::new();
+        for (loc, b) in rows {
+            match resolve(&package, &loc.module_path, &loc.leaf) {
+                Some(id) => {
+                    if out_rows.insert(id, b).is_some() {
+                        panic!(
+                            "host pkg `{package}` binds binding #{id} twice — one row per binding"
+                        );
+                    }
+                }
+                None => inert.push(b),
+            }
+        }
+        BoundHostPkg {
+            package,
+            rows: out_rows,
+            expected: Vec::new(),
+            inert,
+        }
     }
 
     /// the chain terminator
@@ -84,95 +162,116 @@ impl HostPkg {
         self
     }
 }
-/// [`register!`](crate::register)'s sugar for the [`HostPkg`] builder —
-/// the installer lane's default spelling. The name is the BARE row
-/// name, or the row's scope-relative path spelling (`"net::connect"`
-/// — a row under the pkg's `mod net` tree); the scope comes solely
-/// from [`HostPkg::new`].
+
+/// A [`HostPkg`] after the driver resolved its locator rows into dense
+/// binding ids. The inert rows are kept beside the bound rows and never
+/// consulted by boot or `verify_against`.
+pub struct BoundHostPkg {
+    pub(crate) package: String,
+    pub(crate) rows: BTreeMap<HostBindingId, HostBinding>,
+    pub(crate) expected: Vec<HostBindingId>,
+    pub(crate) inert: Vec<HostBinding>,
+}
+
+impl BoundHostPkg {
+    /// Record one declared binding id this installer must cover.
+    pub fn expect(&mut self, id: HostBindingId) {
+        if !self.expected.contains(&id) {
+            self.expected.push(id);
+        }
+    }
+
+    /// Record every declared binding id this installer must cover.
+    pub fn expect_all(&mut self, ids: impl IntoIterator<Item = HostBindingId>) {
+        for id in ids {
+            self.expect(id);
+        }
+    }
+
+    /// The package name this installer was built for.
+    pub fn package(&self) -> &str {
+        &self.package
+    }
+}
+
+impl HostPkg {
+    /// The package name this builder was created for.
+    pub fn package(&self) -> &str {
+        &self.package
+    }
+}
+
+/// [`register!`](crate::register)'s sugar for the [`HostPkg`] builder.
+/// The locator is the structured `(module_path, leaf)` pair with the
+/// exact module path (`index.rut`, `net/index.rut`).
 ///
 /// ```ignore
 /// let mut pkg = HostPkg::new("mathy");
-/// rut_vm::pkg_fn!(pkg, "abs", (f64,) -> f64, |vm, x| x.abs());
-/// rut_vm::pkg_fn!(pkg, "net::connect", (str,) -> opaque, |vm, url| ...);
-/// hosts.install_host_pkg(&ctx, pkg.build());
+/// rut_vm::pkg_fn!(pkg, ("index.rut", "abs"), (f64,) -> f64, |vm, x| x.abs());
+/// rut_vm::pkg_fn!(pkg, ("net/index.rut", "connect"), (str,) -> opaque, |vm, url| ...);
+/// hosts.install_host_pkg(&ctx, plan.bind_pkg(pkg.build()));
 /// ```
 #[macro_export]
 macro_rules! pkg_fn {
-    ($pkg:expr, $name:literal, ($($t:ty),* $(,)?) -> $ret:ty, $closure:expr $(,)?) => {
-        $pkg.register::<_, ($($t,)*), $ret, _>($name, $closure)
+    ($pkg:expr, ($module:literal, $leaf:literal), ($($t:ty),* $(,)?) -> $ret:ty, $closure:expr $(,)?) => {
+        $pkg.register::<_, ($($t,)*), $ret, _>(($module, $leaf), $closure)
     };
 }
 
 /// [`register_async!`](crate::register_async)'s sugar for the
-/// [`HostPkg`] builder: one row spelling → one async row registered
-/// under the bare row name — or the scope-relative path spelling
-/// (`"net::connect"`); the scope prefixes at the merge. The handler
-/// answers a Rust `Future<Output = Result<T, Trap>>`; the engine
-/// drives it.
+/// [`HostPkg`] builder: one row at its structured `(module_path, leaf)`
+/// locator. The handler answers a Rust `Future<Output = Result<T, Trap>>`.
 #[macro_export]
 macro_rules! pkg_async_fn {
-    ($pkg:expr, $name:literal, ($($t:ty),* $(,)?) -> $ret:ty, $handler:expr $(,)?) => {
-        $pkg.register_async::<_, ($($t,)*), $ret, _>($name, $handler)
+    ($pkg:expr, ($module:literal, $leaf:literal), ($($t:ty),* $(,)?) -> $ret:ty, $handler:expr $(,)?) => {
+        $pkg.register_async::<_, ($($t,)*), $ret, _>(($module, $leaf), $handler)
     };
 }
-/// The mounted host pkgs' declared rows, partitioned by registration
-/// scope — the session's answer to "what does each host pkg expect".
-/// Built ONCE by the driver (`Session::host_pkg_context`), shared by
-/// every install call. Opaque on purpose: `rows_of`/`is_mounted`/
-/// `scopes`/`flatten` are the API.
-///
-/// Why a context object at all: `Session` lives in rut-driver while
-/// the installer lane is rut-vm (the package crates sit on rut-vm
-/// only) — this
-/// is the minimal vm-side value the driver distills its mount
-/// knowledge into. Not the compiled `Program` (the registry is built
-/// before/independently of any program; async family thunks are minted
-/// at consumer call sites, so the program under-reports them). Not the
-/// flat [`ExpectedHostFns`] (can't distinguish mounted-with-zero-rows
-/// from not-mounted; slicing would need prefix matching). Snapshot
-/// semantics: built once per boot lane; rebuild if mounts change after.
+
+/// The explicit binding-id twin of [`pkg_fn!`].
+#[macro_export]
+macro_rules! pkg_fn_at {
+    ($pkg:expr, $id:expr, ($($t:ty),* $(,)?) -> $ret:ty, $closure:expr $(,)?) => {
+        $pkg.register_at::<_, ($($t,)*), $ret, _>($id, $closure)
+    };
+}
+
+/// The explicit binding-id twin of [`pkg_async_fn!`].
+#[macro_export]
+macro_rules! pkg_async_fn_at {
+    ($pkg:expr, $id:expr, ($($t:ty),* $(,)?) -> $ret:ty, $handler:expr $(,)?) => {
+        $pkg.register_async_at::<_, ($($t,)*), $ret, _>($id, $handler)
+    };
+}
+
+/// The mounted host pkgs' declared rows, keyed by dense `HostBindingId`
+/// — the session's answer to "what does each host row expect". Opaque
+/// on purpose: `declare`/`rows_of`/`is_declared`/`flatten` are the API.
+/// The VM never sees a `Spec`, a `ModuleId` or a `HostKey`.
 #[derive(Clone, Debug, Default)]
 pub struct HostPkgContext {
-    /// scope ("ink_host", "demo_host", "mathy") → row name → sig. The
-    /// sigs carry SHAPES (the shaped host contract, L5) — the demand
-    /// side never resolves: it hands the shape to the embedder's
-    /// contract check.
-    scopes: BTreeMap<String, BTreeMap<String, (Vec<Shape>, Shape)>>,
+    /// binding id → `(params, ret)` shapes
+    rows: BTreeMap<HostBindingId, (Vec<Shape>, Shape)>,
 }
 
 impl HostPkgContext {
-    /// Declare one row of the pkg mounted under `scope` — the
-    /// driver's build-side API (the read side is `rows_of` et al.).
-    /// `name` is the scope-relative spelling: the bare row name, or
-    /// the row's mod-path qualification (`"net::connect"`).
-    pub fn declare(&mut self, scope: &str, name: &str, params: Vec<Shape>, ret: Shape) {
-        self.scopes
-            .entry(scope.to_string())
-            .or_default()
-            .insert(name.to_string(), (params, ret));
+    /// Declare one row under its dense binding id.
+    pub fn declare(&mut self, id: HostBindingId, params: Vec<Shape>, ret: Shape) {
+        self.rows.insert(id, (params, ret));
     }
 
-    /// The declared rows of the pkg mounted under `scope` — `None`
-    /// when the scope is not mounted (an install over it merges inert).
-    pub fn rows_of(&self, scope: &str) -> Option<&BTreeMap<String, (Vec<Shape>, Shape)>> {
-        self.scopes.get(scope)
+    /// The declared signature of one binding id.
+    pub fn rows_of(&self, id: HostBindingId) -> Option<&(Vec<Shape>, Shape)> {
+        self.rows.get(&id)
     }
 
-    /// Is the scope mounted at all? (the probe's per-iteration gate —
-    /// optional, never correctness)
-    pub fn is_mounted(&self, scope: &str) -> bool {
-        self.scopes.contains_key(scope)
+    /// Is this binding id declared by a mounted package?
+    pub fn is_declared(&self, id: HostBindingId) -> bool {
+        self.rows.contains_key(&id)
     }
 
-    /// The flat full-name table — the raw lane's `verify_against`
-    /// input.
+    /// The flat binding-id table — the raw lane's `verify_against` input.
     pub fn flatten(&self) -> ExpectedHostFns {
-        let mut out = BTreeMap::new();
-        for (scope, rows) in &self.scopes {
-            for (name, sig) in rows {
-                out.insert(format!("{scope}::{name}"), sig.clone());
-            }
-        }
-        out
+        self.rows.clone()
     }
 }

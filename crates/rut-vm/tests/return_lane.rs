@@ -8,7 +8,7 @@ use std::cell::Cell;
 use std::rc::Rc;
 
 use rut_ir::ops::Op;
-use rut_ir::program::{FuncCode, Program};
+use rut_ir::program::{Func, FuncCode, HostBindingId, HostFuncCode, Program};
 use rut_ir::types::{
     FieldInfo, FieldVis, RutType, Shape, TyKind, TypeId, TypeTable, TY_BYTES, TY_I32, TY_I64,
     TY_OPAQUE, TY_OPT_BYTES, TY_OPT_I32, TY_OPT_OPAQUE, TY_OPT_STR,
@@ -17,11 +17,28 @@ use rut_ir::{sym, Interner, Name};
 
 use rut_vm::interp::{Answer, CallArg, HostRegistry, Vm};
 use rut_vm::{Opaque, OpaqueRef};
+fn bid(name: &str) -> HostBindingId {
+    let mut h = 2166136261u32;
+    for b in name.bytes() {
+        h ^= b as u32;
+        h = h.wrapping_mul(16777619);
+    }
+    HostBindingId::from_bits(h)
+}
+
+fn host_func(name: &str, params: Vec<TypeId>, ret: TypeId) -> Func {
+    Func::Host(HostFuncCode {
+        binding: bid(name),
+        label: name.into(),
+        params,
+        ret,
+    })
+}
 
 /// A VM whose offered `main` calls the `t::probe` host thunk and answers
 /// its result; the boot table carries the `?str`/`?bytes`/`?opaque` rows.
 fn vm_with_ret(registry: HostRegistry, ret: TypeId) -> Vm {
-    let main = FuncCode {
+    let main = Func::Rut(FuncCode {
         name: "main".into(),
         params: vec![],
         ret,
@@ -40,21 +57,8 @@ fn vm_with_ret(registry: HostRegistry, ret: TypeId) -> Vm {
         ],
         spans: vec![],
         pos: vec![],
-        host: None,
-    };
-    let thunk = FuncCode {
-        name: "t::probe".into(),
-        params: vec![],
-        ret,
-        n_captures: 0,
-        regs: vec![],
-        argv: vec![],
-        labels: vec![],
-        code: vec![],
-        spans: vec![],
-        pos: vec![],
-        host: Some("t::probe".into()),
-    };
+    });
+    let thunk = host_func("t::probe", vec![], ret);
     let mut prog = Program {
         types: TypeTable::boot(),
         funcs: vec![main, thunk],
@@ -72,7 +76,7 @@ fn vm_with_ret(registry: HostRegistry, ret: TypeId) -> Vm {
 /// A VM whose `main` returns a zero-word (null) slot under a `bytes`
 /// declared return type — the non-option declared shape with no payload.
 fn vm_with_null_bytes_ret() -> Vm {
-    let main = FuncCode {
+    let main = Func::Rut(FuncCode {
         name: "main".into(),
         params: vec![],
         ret: TY_BYTES,
@@ -83,8 +87,7 @@ fn vm_with_null_bytes_ret() -> Vm {
         code: vec![Op::ConstRaw { dst: 0, bits: 0 }, Op::Ret { val: Some(0) }],
         spans: vec![],
         pos: vec![],
-        host: None,
-    };
+    });
     let mut prog = Program {
         types: TypeTable::boot(),
         funcs: vec![main],
@@ -140,12 +143,12 @@ fn intern_qpair_row(types: &mut TypeTable, pair: TypeId) -> TypeId {
 
 /// Boot a hand-built fixture: `main` is func 0 (the offered entry),
 /// the host thunk is func 1.
-fn boot_fixture(types: TypeTable, main: FuncCode, thunk: FuncCode, hosts: HostRegistry) -> Vm {
+fn boot_fixture(types: TypeTable, main: Func, thunk: Func, hosts: HostRegistry) -> Vm {
     boot_fixture_funcs(types, vec![main, thunk], hosts)
 }
 
 /// Boot a hand-built fixture over a whole func list (`main` first).
-fn boot_fixture_funcs(types: TypeTable, funcs: Vec<FuncCode>, hosts: HostRegistry) -> Vm {
+fn boot_fixture_funcs(types: TypeTable, funcs: Vec<Func>, hosts: HostRegistry) -> Vm {
     let mut prog = Program {
         types,
         funcs,
@@ -196,7 +199,7 @@ fn the_answer_shapes_bind_structurally() {
 #[test]
 fn a_qstr_answer_mints_the_opt_box_and_reads_back_nil_flattened() {
     let mut hosts = HostRegistry::new();
-    rut_vm::register!(hosts, "t::probe", () -> Option<String>,
+    rut_vm::register!(hosts, bid("t::probe"), () -> Option<String>,
         move |_vm: &mut Vm| Ok(Some("ada".to_string())),
     );
     let mut vm = vm_with_ret(hosts, TY_OPT_STR);
@@ -213,7 +216,7 @@ fn a_qstr_answer_mints_the_opt_box_and_reads_back_nil_flattened() {
 #[test]
 fn a_qstr_miss_answers_the_flat_nil_and_mints_nothing() {
     let mut hosts = HostRegistry::new();
-    rut_vm::register!(hosts, "t::probe", () -> Option<String>,
+    rut_vm::register!(hosts, bid("t::probe"), () -> Option<String>,
         move |_vm: &mut Vm| Ok(None),
     );
     let mut vm = vm_with_ret(hosts, TY_OPT_STR);
@@ -228,7 +231,7 @@ fn bytes_answers_are_the_owned_copy() {
     // plain `bytes` crosses back through the existing Vec<u8>
     // into_slot: one fresh cell per answer, its rc the caller's
     let mut hosts = HostRegistry::new();
-    rut_vm::register!(hosts, "t::probe", () -> Vec<u8>,
+    rut_vm::register!(hosts, bid("t::probe"), () -> Vec<u8>,
         move |_vm: &mut Vm| Ok(vec![1u8, 2, 3]),
     );
     let mut vm = vm_with_ret(hosts, TY_BYTES);
@@ -245,7 +248,7 @@ fn bytes_answers_are_the_owned_copy() {
 #[test]
 fn a_qbytes_answer_mints_under_the_bytes_lane() {
     let mut hosts = HostRegistry::new();
-    rut_vm::register!(hosts, "t::probe", () -> Option<Vec<u8>>,
+    rut_vm::register!(hosts, bid("t::probe"), () -> Option<Vec<u8>>,
         move |_vm: &mut Vm| Ok(Some(vec![9u8, 8])),
     );
     let mut vm = vm_with_ret(hosts, TY_OPT_BYTES);
@@ -262,7 +265,7 @@ fn a_qopaque_answer_wraps_the_handle_and_the_nil_case_is_flat() {
     let ptr: Rc<Cell<usize>> = Rc::new(Cell::new(0));
     let p2 = ptr.clone();
     let mut hosts = HostRegistry::new();
-    rut_vm::register!(hosts, "t::probe", () -> Option<Opaque<i64>>,
+    rut_vm::register!(hosts, bid("t::probe"), () -> Option<Opaque<i64>>,
         move |vm: &mut Vm| {
             let b = Opaque::alloc(vm, 7i64)?;
             p2.set(b.handle().ptr() as usize);
@@ -286,7 +289,7 @@ fn a_qopaque_answer_wraps_the_handle_and_the_nil_case_is_flat() {
     // the nil case (the phase's law): None answers the flat nil —
     // the caller's `== nil` test reads the zero word
     let mut hosts = HostRegistry::new();
-    rut_vm::register!(hosts, "t::probe", () -> Option<Opaque<i64>>,
+    rut_vm::register!(hosts, bid("t::probe"), () -> Option<Opaque<i64>>,
         move |_vm: &mut Vm| Ok(None),
     );
     let mut vm = vm_with_ret(hosts, TY_OPT_OPAQUE);
@@ -302,7 +305,7 @@ fn a_qi32_answer_mints_the_opt_box_and_reads_back_nil_flattened() {
     // mints the opt box under the DECLARED ?i32 row and reads back
     // nil-flattened
     let mut hosts = HostRegistry::new();
-    rut_vm::register!(hosts, "t::probe", () -> Option<i32>,
+    rut_vm::register!(hosts, bid("t::probe"), () -> Option<i32>,
         move |_vm: &mut Vm| Ok(Some(5)),
     );
     let mut vm = vm_with_ret(hosts, TY_OPT_I32);
@@ -316,7 +319,7 @@ fn a_qi32_answer_mints_the_opt_box_and_reads_back_nil_flattened() {
 fn a_qi32_miss_answers_the_flat_nil() {
     // the None answer is the flat nil — no box minted
     let mut hosts = HostRegistry::new();
-    rut_vm::register!(hosts, "t::probe", () -> Option<i32>,
+    rut_vm::register!(hosts, bid("t::probe"), () -> Option<i32>,
         move |_vm: &mut Vm| Ok(None),
     );
     let mut vm = vm_with_ret(hosts, TY_OPT_I32);
@@ -329,7 +332,7 @@ fn a_qi32_miss_answers_the_flat_nil() {
 #[test]
 fn a_qstr_read_over_a_non_option_slot_names_the_mismatch() {
     let mut hosts = HostRegistry::new();
-    rut_vm::register!(hosts, "t::probe", () -> Vec<u8>,
+    rut_vm::register!(hosts, bid("t::probe"), () -> Vec<u8>,
         move |_vm: &mut Vm| Ok(vec![1u8]),
     );
     let mut vm = vm_with_ret(hosts, TY_BYTES);
@@ -351,23 +354,11 @@ fn a_qstr_read_over_a_non_option_slot_names_the_mismatch() {
 #[test]
 fn an_opaque_argument_crosses_as_a_typed_call_arg() {
     let mut hosts = HostRegistry::new();
-    rut_vm::register!(hosts, "t::take", (Opaque<i64>,) -> i64,
+    rut_vm::register!(hosts, bid("t::take"), (Opaque<i64>,) -> i64,
         |_vm: &mut Vm, b: Opaque<i64>| b.with(|v| *v),
     );
-    let thunk = FuncCode {
-        name: "t::take".into(),
-        params: vec![TY_OPAQUE],
-        ret: TY_I64,
-        n_captures: 0,
-        regs: vec![],
-        argv: vec![],
-        labels: vec![],
-        code: vec![],
-        spans: vec![],
-        pos: vec![],
-        host: Some("t::take".into()),
-    };
-    let main = FuncCode {
+    let thunk = host_func("t::take", vec![TY_OPAQUE], TY_I64);
+    let main = Func::Rut(FuncCode {
         name: "main".into(),
         params: vec![TY_OPAQUE],
         ret: TY_I64,
@@ -386,8 +377,7 @@ fn an_opaque_argument_crosses_as_a_typed_call_arg() {
         ],
         spans: vec![],
         pos: vec![],
-        host: None,
-    };
+    });
     let mut prog = Program {
         types: TypeTable::boot(),
         funcs: vec![main, thunk],
@@ -417,21 +407,9 @@ fn an_opaque_argument_crosses_as_a_typed_call_arg() {
 // the boot join compares, driven against hand-interned rows (the
 // anonymous family, one row per fixture table).
 
-/// The bodyless host thunk the param fixtures call.
-fn take_thunk(name: &str, params: Vec<TypeId>, ret: TypeId) -> FuncCode {
-    FuncCode {
-        name: name.into(),
-        params,
-        ret,
-        n_captures: 0,
-        regs: vec![],
-        argv: vec![],
-        labels: vec![],
-        code: vec![],
-        spans: vec![],
-        pos: vec![],
-        host: Some(name.into()),
-    }
+/// The bodyless host row the param fixtures call.
+fn take_thunk(name: &str, params: Vec<TypeId>, ret: TypeId) -> Func {
+    host_func(name, params, ret)
 }
 
 #[test]
@@ -441,11 +419,11 @@ fn an_option_param_reads_the_opt_box_and_the_null_slot() {
     // `(Option<i32>,) -> i64` (`v.unwrap_or(0)`) — answering 5; the
     // null-slot variant answers 0 (the flat nil IS absence)
     let mut hosts = HostRegistry::new();
-    rut_vm::register!(hosts, "t::opt_take", (Option<i32>,) -> i64,
+    rut_vm::register!(hosts, bid("t::opt_take"), (Option<i32>,) -> i64,
         |_vm: &mut Vm, v: Option<i32>| Ok(i64::from(v.unwrap_or(0))),
     );
     let (types, _names) = fixture_tables();
-    let main = FuncCode {
+    let main = Func::Rut(FuncCode {
         name: "main".into(),
         params: vec![],
         ret: TY_I64,
@@ -470,8 +448,7 @@ fn an_option_param_reads_the_opt_box_and_the_null_slot() {
         ],
         spans: vec![],
         pos: vec![],
-        host: None,
-    };
+    });
     let mut vm = boot_fixture(
         types,
         main,
@@ -483,11 +460,11 @@ fn an_option_param_reads_the_opt_box_and_the_null_slot() {
 
     // the null slot: no box, `None`
     let mut hosts = HostRegistry::new();
-    rut_vm::register!(hosts, "t::opt_take", (Option<i32>,) -> i64,
+    rut_vm::register!(hosts, bid("t::opt_take"), (Option<i32>,) -> i64,
         |_vm: &mut Vm, v: Option<i32>| Ok(i64::from(v.unwrap_or(0))),
     );
     let (types, _names) = fixture_tables();
-    let main = FuncCode {
+    let main = Func::Rut(FuncCode {
         name: "main".into(),
         params: vec![],
         ret: TY_I64,
@@ -507,8 +484,7 @@ fn an_option_param_reads_the_opt_box_and_the_null_slot() {
         ],
         spans: vec![],
         pos: vec![],
-        host: None,
-    };
+    });
     let mut vm = boot_fixture(
         types,
         main,
@@ -524,12 +500,12 @@ fn a_pair_param_reads_a_hand_built_record() {
     // `(i32, i64)` param read from a hand-built record cell — the
     // fast lane, no kind re-check (the join verified the shape)
     let mut hosts = HostRegistry::new();
-    rut_vm::register!(hosts, "t::pair_take", ((i32, i64),) -> i64,
+    rut_vm::register!(hosts, bid("t::pair_take"), ((i32, i64),) -> i64,
         |_vm: &mut Vm, p: (i32, i64)| Ok(i64::from(p.0) + p.1),
     );
     let (mut types, mut names) = fixture_tables();
     let pair = intern_pair_row(&mut types, &mut names);
-    let main = FuncCode {
+    let main = Func::Rut(FuncCode {
         name: "main".into(),
         params: vec![],
         ret: TY_I64,
@@ -556,8 +532,7 @@ fn a_pair_param_reads_a_hand_built_record() {
         ],
         spans: vec![],
         pos: vec![],
-        host: None,
-    };
+    });
     let mut vm = boot_fixture(
         types,
         main,
@@ -574,12 +549,12 @@ fn a_pair_answer_reads_back_field_by_field() {
     // the record mints under the DECLARED row, each member encoded
     // under its field's own type
     let mut hosts = HostRegistry::new();
-    rut_vm::register!(hosts, "t::pair_give", () -> (i32, i64),
+    rut_vm::register!(hosts, bid("t::pair_give"), () -> (i32, i64),
         |_vm: &mut Vm| Ok((7i32, 9i64)),
     );
     let (mut types, mut names) = fixture_tables();
     let pair = intern_pair_row(&mut types, &mut names);
-    let main = FuncCode {
+    let main = Func::Rut(FuncCode {
         name: "main".into(),
         params: vec![],
         ret: pair,
@@ -598,8 +573,7 @@ fn a_pair_answer_reads_back_field_by_field() {
         ],
         spans: vec![],
         pos: vec![],
-        host: None,
-    };
+    });
     let mut vm = boot_fixture(types, main, take_thunk("t::pair_give", vec![], pair), hosts);
     let base = vm.heap_usage();
     let answer: (i32, i64) = vm.call("main", ()).expect("the crossing");
@@ -613,13 +587,13 @@ fn an_option_pair_answer_mints_the_box_over_the_hand_row() {
     // row: the Some mints the opt box, the pair encodes under its own
     // hand-interned row, and the read flattens both layers
     let mut hosts = HostRegistry::new();
-    rut_vm::register!(hosts, "t::qpair_give", () -> Option<(i32, i64)>,
+    rut_vm::register!(hosts, bid("t::qpair_give"), () -> Option<(i32, i64)>,
         |_vm: &mut Vm| Ok(Some((7i32, 9i64))),
     );
     let (mut types, mut names) = fixture_tables();
     let pair = intern_pair_row(&mut types, &mut names);
     let qpair = intern_qpair_row(&mut types, pair);
-    let main = FuncCode {
+    let main = Func::Rut(FuncCode {
         name: "main".into(),
         params: vec![],
         ret: qpair,
@@ -638,8 +612,7 @@ fn an_option_pair_answer_mints_the_box_over_the_hand_row() {
         ],
         spans: vec![],
         pos: vec![],
-        host: None,
-    };
+    });
     let mut vm = boot_fixture(
         types,
         main,
@@ -658,7 +631,7 @@ fn a_call_argument_some_mints_the_opt_box_the_param_reads() {
     // returning its param — the argument boxes under the declared
     // `?i32` row and reads back `Some(7)`; `(None::<i32>,)` reads None
     let (types, _names) = fixture_tables();
-    let main = FuncCode {
+    let main = Func::Rut(FuncCode {
         name: "main".into(),
         params: vec![TY_OPT_I32],
         ret: TY_OPT_I32,
@@ -669,8 +642,7 @@ fn a_call_argument_some_mints_the_opt_box_the_param_reads() {
         code: vec![Op::Ret { val: Some(0) }],
         spans: vec![],
         pos: vec![],
-        host: None,
-    };
+    });
     let mut vm = boot_fixture_funcs(types, vec![main], HostRegistry::new());
     let answer: Option<i32> = vm.call("main", (Some(7i32),)).expect("the crossing");
     assert_eq!(answer, Some(7), "the argument boxed and read home");
@@ -685,7 +657,7 @@ fn a_call_tuple_argument_reads_field_by_field() {
     // field under the hand-interned record row
     let (mut types, mut names) = fixture_tables();
     let pair = intern_pair_row(&mut types, &mut names);
-    let main = FuncCode {
+    let main = Func::Rut(FuncCode {
         name: "main".into(),
         params: vec![pair],
         ret: TY_I64,
@@ -704,8 +676,7 @@ fn a_call_tuple_argument_reads_field_by_field() {
         ],
         spans: vec![],
         pos: vec![],
-        host: None,
-    };
+    });
     let mut vm = boot_fixture_funcs(types, vec![main], HostRegistry::new());
     let answer: i64 = vm.call("main", ((1i32, 2i64),)).expect("the crossing");
     assert_eq!(answer, 2, "field 1 rode home");

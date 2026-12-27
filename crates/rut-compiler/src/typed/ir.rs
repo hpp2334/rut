@@ -516,12 +516,10 @@ impl Subst<'_> {
         }
     }
     fn body(&self, b: &crate::keyed::BodyKey) -> crate::keyed::BodyKey {
-        match b {
-            crate::keyed::BodyKey::Node { node, type_args } => crate::keyed::BodyKey::Node {
-                node: node.clone(),
-                type_args: type_args.iter().map(|t| self.key(t)).collect(),
-            },
-            other => other.clone(),
+        let crate::keyed::BodyKey::Node { node, type_args } = b;
+        crate::keyed::BodyKey::Node {
+            node: node.clone(),
+            type_args: type_args.iter().map(|t| self.key(t)).collect(),
         }
     }
     fn bound(&self, b: &crate::keyed::BoundRow) -> crate::keyed::BoundRow {

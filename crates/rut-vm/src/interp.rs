@@ -15,6 +15,6 @@ pub use crate::engine::{HostWakes, HostWakesHandle, Idle, Limits, Vm, Wait};
 pub use crate::host::args::{CallArg, CallArgs};
 pub use crate::host::boot::{IntoVmParts, VmBuilder, VmError, VmParts};
 pub use crate::host::oneshot::{oneshot, Canceled, Receiver, Sender};
-pub use crate::host::pkg::{HostPkg, HostPkgContext};
+pub use crate::host::pkg::{BoundHostPkg, HostLocator, HostPkg, HostPkgContext};
 pub use crate::host::registry::{ExpectedHostFns, HostRegistry};
 pub use crate::host::ret::{Answer, Ret};

@@ -7,7 +7,7 @@ use rut_ir::program::{ConstVal, FuncCode};
 use rut_ir::types::*;
 use std::collections::HashMap;
 
-use crate::keyed::{BodyKey, TypeKey};
+use crate::keyed::{BodyCode, BodyKey, TypeKey};
 use crate::pkg::state::TcResult;
 use crate::pkg::Compile;
 use crate::session::files::ModuleFileSpan;
@@ -66,7 +66,6 @@ impl<'a, 'b> Lowerer<'a, 'b> {
     fn current_type_args(&self) -> Vec<TypeKey> {
         match &self.body_key {
             BodyKey::Node { type_args, .. } => type_args.clone(),
-            _ => Vec::new(),
         }
     }
 
@@ -439,10 +438,8 @@ impl Compile<'_> {
         ir: &TypedIr,
         shape: FuncShape,
     ) -> TcResult<crate::keyed::LocalBody> {
-        let node = match &key {
-            BodyKey::Node { node, .. } => node.clone(),
-            BodyKey::EngineNative(_) => return Err(()),
-        };
+        let BodyKey::Node { node, .. } = &key;
+        let node = node.clone();
         let body_key = key.clone();
         self.in_owner(node.pkg, node.module, Some(key), |this| {
             this.lower_body_inner(body_key, ir, shape)
@@ -455,30 +452,26 @@ impl Compile<'_> {
         ir: &TypedIr,
         shape: FuncShape,
     ) -> TcResult<crate::keyed::LocalBody> {
-        let node = match &key {
-            BodyKey::Node { node, .. } => node.clone(),
-            BodyKey::EngineNative(_) => return Err(()),
-        };
+        let BodyKey::Node { node, .. } = &key;
+        let node = node.clone();
         // Reserve the body's slot at its ask, before its body lowers: local
         // body order is reservation order (roots before specializations).
         let _ = self.build.body_slot(key.clone());
         let sp = ir.span(ir.body);
         let at = sp.range(0, 0);
-        let takes_self = match &key {
-            BodyKey::Node { node, .. } => {
-                if let Some(d) = self.decl(node) {
-                    matches!(
-                        d.kind,
-                        crate::keyed::DeclSpec::Method {
-                            takes_self: true,
-                            ..
-                        }
-                    )
-                } else {
-                    false
-                }
+        let takes_self = {
+            let BodyKey::Node { node, .. } = &key;
+            if let Some(d) = self.decl(node) {
+                matches!(
+                    d.kind,
+                    crate::keyed::DeclSpec::Method {
+                        takes_self: true,
+                        ..
+                    }
+                )
+            } else {
+                false
             }
-            _ => false,
         };
         let cell_law = frame::law(ir, takes_self);
         let mut frames = Frames::new();
@@ -492,7 +485,7 @@ impl Compile<'_> {
             lower.verify_bindings(ir)?;
             let code = lower.build_into(shape)?;
             frames.pop(root_mark);
-            Ok(self.build.define_body(key, code))
+            Ok(self.build.define_body(key, BodyCode::Rut(code)))
         } else {
             lower.setup_params(ir, at)?;
             let tail_ty = lower.lower_block_value(ir, ir.body)?;
@@ -503,7 +496,7 @@ impl Compile<'_> {
             lower.verify_bindings(ir)?;
             let code = lower.build_into(shape)?;
             frames.pop(root_mark);
-            Ok(self.build.define_body(key, code))
+            Ok(self.build.define_body(key, BodyCode::Rut(code)))
         }
     }
 }

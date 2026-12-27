@@ -19,9 +19,14 @@ use std::rc::Rc;
 /// one package crate's bodies, installed against the rows snapshot —
 /// the fold door ([`pkg`]-family) yields BOTH halves, the hosts loop
 /// is the install
-fn install_hosts(hosts: &mut HostRegistry, ctx: &HostPkgContext, package: rut_driver::Package) {
+fn install_hosts(
+    hosts: &mut HostRegistry,
+    plan: &rut_driver::HostPlan,
+    ctx: &HostPkgContext,
+    package: rut_driver::Package,
+) {
     for h in package.hosts {
-        hosts.install_host_pkg(ctx, h);
+        plan.install_pkg(hosts, ctx, h);
     }
 }
 
@@ -136,7 +141,6 @@ fn boot(
         bb = bb.pkg(p);
     }
     let bundle = bb.build();
-    let ctx = bundle.host_pkg_ctx();
     let compiled = rut_driver::Session::builder()
         .bundle(bundle)
         .build()
@@ -153,6 +157,8 @@ fn boot(
             .collect::<Vec<_>>()
             .join("\n")
     );
+    let plan = compiled.host_plan().clone();
+    let ctx = plan.context();
     let prog = compiled.graph.program.expect("compile");
     let limits = rut_vm::interp::Limits {
         fuel: Some(4_000_000),
@@ -160,14 +166,16 @@ fn boot(
     };
     let sink = Rc::new(RefCell::new(Vec::<String>::new()));
     let mut hosts = rut_vm::interp::HostRegistry::new();
+    plan.install_engine(&mut hosts);
     let sink2 = sink.clone();
     install_hosts(
         &mut hosts,
+        &plan,
         &ctx,
         rut_ink::pkg(move |m| sink2.borrow_mut().push(m.to_string())),
     );
     let (http_pkg, fx) = pkg_with(fixture);
-    install_hosts(&mut hosts, &ctx, http_pkg);
+    install_hosts(&mut hosts, &plan, &ctx, http_pkg);
     hosts.verify_against(&ctx.flatten()); // the decl ↔ the bodies
     let vm = rut_vm::interp::Vm::builder()
         .program(Rc::new(prog))

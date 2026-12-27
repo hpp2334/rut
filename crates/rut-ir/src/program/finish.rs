@@ -6,7 +6,7 @@
 use crate::ops::tag_of;
 use crate::types::{TyKind, TypeId};
 
-use super::Program;
+use super::{Func, Program};
 
 impl Program {
     /// Fill the machine's tables from the rest of the record: the baked
@@ -30,13 +30,15 @@ impl Program {
             .collect();
         *ref_regs = funcs
             .iter()
-            .map(|f| {
-                f.regs
+            .map(|f| match f {
+                Func::Rut(f) => f
+                    .regs
                     .iter()
                     .enumerate()
                     .filter(|(_, &ty)| types.is_ref(ty))
                     .map(|(i, _)| i as u16)
-                    .collect()
+                    .collect(),
+                Func::Host(_) => Vec::new(),
             })
             .collect();
         *data_ref_fields = (0..types.rows.len() as u32)
@@ -58,7 +60,10 @@ impl Program {
             .collect();
         *op_tags = funcs
             .iter()
-            .map(|f| f.code.iter().map(tag_of).collect())
+            .map(|f| match f {
+                Func::Rut(f) => f.code.iter().map(tag_of).collect(),
+                Func::Host(_) => Vec::new(),
+            })
             .collect();
     }
 

@@ -572,7 +572,7 @@ const TYPE_KEY_VARIANTS: [&str; 13] = [
     "Member",
 ];
 const IFACE_KEY_VARIANTS: [&str; 1] = ["Decl"];
-const BODY_KEY_VARIANTS: [&str; 2] = ["Node", "EngineNative"];
+const BODY_KEY_VARIANTS: [&str; 1] = ["Node"];
 
 #[test]
 fn key_matches_are_exhaustive() {
@@ -629,13 +629,6 @@ fn key_matches_are_exhaustive() {
         "TypeKey",
         &TYPE_KEY_VARIANTS,
         "keyed::label::label",
-    );
-    let data = compiler_file("keyed/data.rs");
-    assert_variants(
-        fn_body(&data, "pub(crate) fn registration(&self, key: &BodyKey)"),
-        "BodyKey",
-        &BODY_KEY_VARIANTS,
-        "PkgCompiledData::registration",
     );
     let link = compiler_file("link/mod.rs");
     assert_variants(

@@ -178,8 +178,9 @@ There is one parse mode — every file parses the same grammar, and
 `host` is a legal modifier in all of them. A `host function` /
 `host async function` row is a bodiless function declaration the AST keeps as an
 ordinary function node whose linkage is `Host` (`SurfaceFn` in the node
-kind list below — the linkage-spelled function); the compiler lays each row
-a bodyless thunk and an `export` row joins the exports. `intrinsic
+kind list below — the linkage-spelled function); the compiler lowers
+each row as an ordinary host row (`Func::Host`) and an `export` row joins
+the exports. `intrinsic
 primitive` rows are builtin's boot vocabulary, legal only in
 `builtin`'s source. The full surface and how bodies bind at boot live
 in [Host functions](host-fns.md).

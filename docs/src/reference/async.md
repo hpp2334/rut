@@ -37,8 +37,8 @@ states:
 
 The engine mints the cell (`Op::MakeFuture` in the body that spells the
 async block — a spelled `async { }`, or an `async function`'s desugared
-body — the launcher natives, and a host async row's thunk whose
-signature answers `Future<T>`) and `Op::Await` consumes it.
+body — the launcher natives, and a host async row whose signature
+answers `Future<T>`) and `Op::Await` consumes it.
 
 ## `async function`, `async { }`, and `await`
 

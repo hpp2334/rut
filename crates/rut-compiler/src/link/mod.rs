@@ -9,16 +9,17 @@ use std::collections::HashMap;
 
 use rut_ast::lexer::diag::Diag;
 use rut_ast::lexer::span::Span;
-use rut_ir::program::{ConstVal, FuncCode, IfaceDesc, IfaceMethod, Program, Ref};
+use rut_ir::program::{ConstVal, Func, HostFuncCode, IfaceDesc, IfaceMethod, Program, Ref};
 use rut_ir::types::{opt_row, TyKind, TypeId, TypeTable, BOOT_LEN};
 use rut_ir::Interner;
 
 use crate::graph::{DiagLabels, ProgramGraph};
 use crate::identity::Spec;
 use crate::keyed::{
-    kind_in_names, label as type_label, BodyKey, ConstKey, ConstValue, DispatchRows, IfaceKey,
-    LabelNames, LocalBody, LocalIface, LocalSlot, LocalTy, PkgCompiledData, TypeKey,
+    kind_in_names, label as type_label, BodyCode, BodyKey, ConstKey, ConstValue, DispatchRows,
+    IfaceKey, LabelNames, LocalBody, LocalIface, LocalSlot, LocalTy, PkgCompiledData, TypeKey,
 };
+use crate::session::{HostBindings, HostKey};
 
 /// How one package's local ids map onto the program's ids.
 #[derive(Clone, Debug)]
@@ -35,14 +36,20 @@ pub(crate) struct Numbering {
 pub(crate) struct Linker<'w> {
     graph: &'w ProgramGraph<'w>,
     labels: &'w DiagLabels,
+    bindings: &'w HostBindings,
     names: Interner,
 }
 
 impl<'w> Linker<'w> {
-    fn new(graph: &'w ProgramGraph<'w>, labels: &'w DiagLabels) -> Linker<'w> {
+    fn new(
+        graph: &'w ProgramGraph<'w>,
+        labels: &'w DiagLabels,
+        bindings: &'w HostBindings,
+    ) -> Linker<'w> {
         Linker {
             graph,
             labels,
+            bindings,
             names: Interner::default(),
         }
     }
@@ -51,8 +58,9 @@ impl<'w> Linker<'w> {
         graph: &'w ProgramGraph<'w>,
         root: &Spec,
         labels: &'w DiagLabels,
+        bindings: &'w HostBindings,
     ) -> Result<Program, Vec<Diag>> {
-        Linker::new(graph, labels).run(root)
+        Linker::new(graph, labels, bindings).run(root)
     }
 
     fn packages(&self) -> Vec<(Spec, &'w PkgCompiledData)> {
@@ -352,7 +360,7 @@ impl<'w> Linker<'w> {
             consts.push(const_value_to_val(&c.value, &type_ids));
             let _ = key;
         }
-        let mut funcs: Vec<FuncCode> = Vec::new();
+        let mut funcs: Vec<Func> = Vec::new();
         for (_key, spec, local) in &kept {
             let data = packages
                 .iter()
@@ -361,32 +369,51 @@ impl<'w> Linker<'w> {
                 .expect("body source package");
             let nums = numbers.get(spec).expect("numbering");
             let src = data.bodies[*local].code.as_ref().expect("kept has code");
-            let mut fc = src.clone();
-            for t in &mut fc.params {
-                *t = map_type(nums, *t);
-            }
-            fc.ret = map_type(nums, fc.ret);
-            for t in &mut fc.regs {
-                *t = map_type(nums, *t);
-            }
-            for op in &mut fc.code {
-                op.map_type_ids(&mut |t| map_type(nums, t));
-                op.map_refs(&mut |r| match r {
-                    Ref::Fn(fid) => {
-                        let local = *fid as usize;
-                        *fid = nums.bodies.get(local).copied().unwrap_or(u32::MAX);
+            match src {
+                BodyCode::Rut(src) => {
+                    let mut fc = src.clone();
+                    for t in &mut fc.params {
+                        *t = map_type(nums, *t);
                     }
-                    Ref::Slot(slot) => {
-                        let local = *slot as usize;
-                        *slot = nums.slots.get(local).copied().unwrap_or(0);
+                    fc.ret = map_type(nums, fc.ret);
+                    for t in &mut fc.regs {
+                        *t = map_type(nums, *t);
                     }
-                    Ref::Const(k) => {
-                        let local = *k as usize;
-                        *k = nums.consts.get(local).copied().unwrap_or(0);
+                    for op in &mut fc.code {
+                        op.map_type_ids(&mut |t| map_type(nums, t));
+                        op.map_refs(&mut |r| match r {
+                            Ref::Fn(fid) => {
+                                let local = *fid as usize;
+                                *fid = nums.bodies.get(local).copied().unwrap_or(u32::MAX);
+                            }
+                            Ref::Slot(slot) => {
+                                let local = *slot as usize;
+                                *slot = nums.slots.get(local).copied().unwrap_or(0);
+                            }
+                            Ref::Const(k) => {
+                                let local = *k as usize;
+                                *k = nums.consts.get(local).copied().unwrap_or(0);
+                            }
+                        });
                     }
-                });
+                    funcs.push(Func::Rut(fc));
+                }
+                BodyCode::Host(hb) => {
+                    let binding = self
+                        .bindings
+                        .id(&hb.host_key)
+                        .expect("HostBindings assigned every host key");
+                    let label = hb.host_key.display(data.module_path(hb.host_key.module));
+                    let params = hb.params.iter().map(|&t| map_type(nums, t)).collect();
+                    let ret = map_type(nums, hb.ret);
+                    funcs.push(Func::Host(HostFuncCode {
+                        binding,
+                        label,
+                        params,
+                        ret,
+                    }));
+                }
             }
-            funcs.push(fc);
         }
         let mut offers: Vec<(Box<str>, u32)> = Vec::new();
         for (_spec, data) in &packages {
@@ -460,32 +487,32 @@ impl<'w> Linker<'w> {
             offers,
         };
 
-        // L4: every host-bound registration string is unique.
-        let mut seen_regs: HashMap<String, (Spec, BodyKey)> = HashMap::new();
+        // L4: every host key is unique across all host rows.
+        let mut seen_hosts: HashMap<HostKey, (Spec, BodyKey)> = HashMap::new();
         for (key, spec, local) in &kept {
             let data = packages
                 .iter()
                 .find(|(s, _)| s == spec)
                 .map(|(_, d)| *d)
                 .expect("body source package");
-            let fc = data.bodies[*local].code.as_ref().expect("kept has code");
-            let reg = data.registration(key).or_else(|| fc.host.clone());
-            if let Some(reg) = reg.as_ref() {
-                let reg_s = reg.to_string();
-                if let Some((first_spec, first_key)) = seen_regs.get(&reg_s) {
-                    return Err(vec![Diag::new(
-                        Span::new(0, 0),
-                        format!(
-                            "host registration `{reg_s}` is bound twice: `{}` in `{}` and `{}` in `{}` (L4)",
-                            key_desc(first_key),
-                            self.labels.package_label(first_spec),
-                            key_desc(key),
-                            self.labels.package_label(spec),
-                        ),
-                    )]);
-                }
-                seen_regs.insert(reg_s, (spec.clone(), key.clone()));
+            let BodyCode::Host(hb) = data.bodies[*local].code.as_ref().expect("kept has code")
+            else {
+                continue;
+            };
+            if let Some((first_spec, first_key)) = seen_hosts.get(&hb.host_key) {
+                let shown = hb.host_key.display(data.module_path(hb.host_key.module));
+                return Err(vec![Diag::new(
+                    Span::new(0, 0),
+                    format!(
+                        "host key `{shown}` is bound twice: `{}` in `{}` and `{}` in `{}` (L4)",
+                        key_desc(first_key),
+                        self.labels.package_label(first_spec),
+                        key_desc(key),
+                        self.labels.package_label(spec),
+                    ),
+                )]);
             }
+            seen_hosts.insert(hb.host_key.clone(), (spec.clone(), key.clone()));
         }
 
         // L2: every declared pair fills every slot of its interface.
@@ -554,29 +581,36 @@ fn link_name(name: &rut_ir::Name, names: &mut Interner) -> rut_ir::Name {
     name.in_names(names)
 }
 
-fn code_mentions_open(code: &FuncCode, nums: &Numbering) -> bool {
+fn code_mentions_open(code: &BodyCode, nums: &Numbering) -> bool {
     let open = |t: TypeId| -> bool {
         let i = t.as_bits() as usize;
         i >= BOOT_LEN as usize && nums.types.get(i).and_then(|o| *o).is_none()
     };
-    if code.params.iter().any(|t| open(*t)) || open(code.ret) || code.regs.iter().any(|t| open(*t))
-    {
-        return true;
-    }
-    let mut found = false;
-    for op in &code.code {
-        let mut copy = op.clone();
-        copy.map_type_ids(&mut |t| {
-            if open(t) {
-                found = true;
+    match code {
+        BodyCode::Host(hb) => hb.params.iter().any(|t| open(*t)) || open(hb.ret),
+        BodyCode::Rut(code) => {
+            if code.params.iter().any(|t| open(*t))
+                || open(code.ret)
+                || code.regs.iter().any(|t| open(*t))
+            {
+                return true;
             }
-            t
-        });
-        if found {
-            return true;
+            let mut found = false;
+            for op in &code.code {
+                let mut copy = op.clone();
+                copy.map_type_ids(&mut |t| {
+                    if open(t) {
+                        found = true;
+                    }
+                    t
+                });
+                if found {
+                    return true;
+                }
+            }
+            false
         }
     }
-    false
 }
 
 fn kind_is_open(data: &PkgCompiledData, direct_open: &[bool], kind: &TyKind) -> bool {
@@ -617,7 +651,6 @@ fn key_desc(key: &BodyKey) -> String {
                 type_args.len()
             )
         }
-        BodyKey::EngineNative(id) => format!("engine-native#{}", id.0),
     }
 }
 

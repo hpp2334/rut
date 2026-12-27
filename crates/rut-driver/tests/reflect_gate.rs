@@ -6,6 +6,8 @@
 //! needs no declaration. The smoke run proves the doors end to end:
 //! the rows are the linked program's own tables, read-only.
 
+mod common;
+
 /// One source pkg over the auto core, optionally declaring the
 /// reflect capability. Closure and shape refusals come back as one
 /// span-0 diagnostic.
@@ -38,6 +40,7 @@ fn vm_for(src: &str) -> rut_vm::interp::Vm {
     let out = graph_of(src, true);
     assert!(out.diags.is_empty(), "{:?}", out.diags);
     let prog = out.program.expect("linked program");
+    let hosts = common::engine_hosts(&prog);
     let limits = rut_vm::interp::Limits {
         fuel: Some(1_000_000),
         heap_limit_bytes: Some(16 * 1024 * 1024),
@@ -45,7 +48,7 @@ fn vm_for(src: &str) -> rut_vm::interp::Vm {
     rut_vm::interp::Vm::builder()
         .program(std::rc::Rc::new(prog))
         .limits(limits)
-        .hosts(rut_vm::interp::HostRegistry::new())
+        .hosts(hosts)
         .build()
         .expect("vm")
 }
@@ -434,7 +437,7 @@ fn reexport_world(
         builtin: rut_driver::Builtin {
             reflect: dep_declares,
         },
-        ..rut_driver::Manifest::lib("probe_dep", &["core"])
+        ..rut_driver::Manifest::lib("probe_dep", &["builtin"])
     };
     let root_manifest = rut_driver::Manifest {
         builtin: rut_driver::Builtin {
@@ -502,6 +505,7 @@ fn reexport_imports_answer_when_the_importer_declares() {
     ));
     assert!(out.diags.is_empty(), "{:?}", out.diags);
     let prog = out.program.expect("linked program");
+    let hosts = common::engine_hosts(&prog);
     let limits = rut_vm::interp::Limits {
         fuel: Some(1_000_000),
         heap_limit_bytes: Some(16 * 1024 * 1024),
@@ -509,7 +513,7 @@ fn reexport_imports_answer_when_the_importer_declares() {
     let mut vm = rut_vm::interp::Vm::builder()
         .program(std::rc::Rc::new(prog))
         .limits(limits)
-        .hosts(rut_vm::interp::HostRegistry::new())
+        .hosts(hosts)
         .build()
         .expect("vm");
     let v: i32 = vm.call::<_, i32>("main", ()).expect("run");
@@ -573,6 +577,7 @@ fn the_chained_reexport_refuses_once_at_the_use_line() {
         .expect("compile");
     assert!(c.graph.diags.is_empty(), "{:?}", c.graph.diags);
     let flat = c.graph.program.expect("linked");
+    let hosts = common::engine_hosts(&flat);
     let limits = rut_vm::interp::Limits {
         fuel: Some(1_000_000),
         heap_limit_bytes: Some(16 * 1024 * 1024),
@@ -580,7 +585,7 @@ fn the_chained_reexport_refuses_once_at_the_use_line() {
     let mut vm = rut_vm::interp::Vm::builder()
         .program(std::rc::Rc::new(flat))
         .limits(limits)
-        .hosts(rut_vm::interp::HostRegistry::new())
+        .hosts(hosts)
         .build()
         .expect("vm");
     let v: i32 = vm.call::<_, i32>("main", ()).expect("run");
@@ -602,7 +607,7 @@ fn the_ambient_qualified_spelling_refuses_through_the_tombstone() {
     let leak_world = |root_src: &str, root_declares: bool| -> rut_driver::Bundle {
         let dep_manifest = rut_driver::Manifest {
             builtin: rut_driver::Builtin { reflect: true },
-            ..rut_driver::Manifest::lib("thatlib", &["core"])
+            ..rut_driver::Manifest::lib("thatlib", &["builtin"])
         };
         let root_manifest = rut_driver::Manifest {
             builtin: rut_driver::Builtin {
@@ -765,6 +770,7 @@ fn the_compiled_dep_lane_gates_the_reexport_origin() {
         .expect("compile");
     assert!(g.graph.diags.is_empty(), "{:?}", g.graph.diags);
     let flat = g.graph.program.expect("linked");
+    let hosts = common::engine_hosts(&flat);
     let limits = rut_vm::interp::Limits {
         fuel: Some(1_000_000),
         heap_limit_bytes: Some(16 * 1024 * 1024),
@@ -772,7 +778,7 @@ fn the_compiled_dep_lane_gates_the_reexport_origin() {
     let mut vm = rut_vm::interp::Vm::builder()
         .program(std::rc::Rc::new(flat))
         .limits(limits)
-        .hosts(rut_vm::interp::HostRegistry::new())
+        .hosts(hosts)
         .build()
         .expect("vm");
     let v: i32 = vm.call::<_, i32>("go", ()).expect("run");

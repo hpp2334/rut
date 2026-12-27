@@ -3,8 +3,8 @@
 //! dispatch rows. Private fields; every question and write is a door.
 
 use rut_ast::lexer::diag::Diag;
-use rut_ir::program::{ConstVal, FuncCode};
-use rut_ir::types::{TypeId, TY_NIL};
+use rut_ir::program::ConstVal;
+use rut_ir::types::TypeId;
 use rut_ir::IdentId;
 use std::collections::HashMap;
 
@@ -12,9 +12,9 @@ use crate::filed::InFile;
 use crate::graph::OwnedDiag;
 use crate::identity::Spec;
 use crate::keyed::{
-    BodyEntry, BodyKey, ConstKey, ConstValue, DeclEntry, DeclSpec, DispatchRows, LocalBody,
-    LocalConst, LocalIface, LocalSlot, LocalTy, NodeKey, PoolConst, Specialization, Template,
-    TypeKey,
+    BodyCode, BodyEntry, BodyKey, ConstKey, ConstValue, DeclEntry, DeclSpec, DispatchRows,
+    LocalBody, LocalConst, LocalIface, LocalSlot, LocalTy, NodeKey, PoolConst, Specialization,
+    Template, TypeKey,
 };
 use crate::module_tree::ModuleId;
 use crate::pkg::scope::{DeclKind, PkgScope};
@@ -61,20 +61,12 @@ impl<'a> Build<'a> {
         }
     }
 
-    pub(crate) fn host_sig(&self, key: &str) -> Option<(Vec<TypeId>, TypeId)> {
-        self.program.host_sig(key)
-    }
-
     pub(crate) fn scratch_inst_of(&self, decl: IdentId, args: &[TypeId]) -> Option<TypeId> {
         self.scratch_insts.get(&(decl, args.to_vec())).copied()
     }
 
     pub(crate) fn record_scratch_inst(&mut self, decl: IdentId, args: Vec<TypeId>, ty: TypeId) {
         self.scratch_insts.insert((decl, args), ty);
-    }
-
-    pub(crate) fn record_host_sig(&mut self, key: Box<str>, sig: (Vec<TypeId>, TypeId)) {
-        self.program.record_host_sig(key, sig);
     }
 
     // ---- diagnostics: born with their owner package ----
@@ -117,13 +109,12 @@ impl<'a> Build<'a> {
     pub(crate) fn body_slot(&mut self, key: BodyKey) -> LocalBody {
         let name = match &key {
             BodyKey::Node { node, .. } => format!("body@{:?}:{}", node.node.kind, node.node.idx),
-            BodyKey::EngineNative(id) => format!("native@{}", id.0),
         };
         let fid = self.program.slot_key(&key, &name).0;
         LocalBody(fid)
     }
 
-    pub(crate) fn define_body(&mut self, key: BodyKey, code: FuncCode) -> LocalBody {
+    pub(crate) fn define_body(&mut self, key: BodyKey, code: BodyCode) -> LocalBody {
         let slot = self.body_slot(key);
         self.program.write_body(slot.0, code);
         slot
@@ -456,18 +447,17 @@ impl<'a> Build<'a> {
     /// Turn the keyed code slots into the contract's `BodyEntry` rows,
     /// and the code's const pool into keyed `PoolConst` rows.
     pub(crate) fn finalize(&mut self, types: &Types) {
-        let funcs = self.program.funcs().to_vec();
+        let slots = self.program.bodies().to_vec();
         let keys = self.program.slot_listing();
-        let mut bodies = Vec::with_capacity(funcs.len());
-        for (fid, fc) in funcs.iter().enumerate() {
+        let mut bodies = Vec::with_capacity(slots.len());
+        for (fid, slot) in slots.iter().enumerate() {
             let key = keys
                 .get(fid)
                 .and_then(|k| k.clone())
                 .expect("every program code slot carries its BodyKey");
-            let defined = self.program.slot_defined(fid);
             bodies.push(BodyEntry {
                 key,
-                code: defined.then(|| fc.clone()),
+                code: slot.clone(),
             });
         }
         self.final_bodies = bodies;
@@ -507,46 +497,30 @@ impl Drop for CycleGuard {
 
 /// The package's code sink: local body/const numbering.
 pub(crate) struct ProgramCode {
-    funcs: Vec<FuncCode>,
+    bodies: Vec<Option<BodyCode>>,
     consts: Vec<(Option<ConstKey>, ConstVal)>,
-    host_sigs: HashMap<Box<str>, (Vec<TypeId>, TypeId)>,
     offers: Vec<(rut_ir::Name, LocalBody)>,
     key_slots: HashMap<BodyKey, u32>,
     slot_keys: Vec<Option<BodyKey>>,
-    slot_defined: Vec<bool>,
 }
 
 impl ProgramCode {
     pub(crate) fn new() -> ProgramCode {
         ProgramCode {
-            funcs: Vec::new(),
+            bodies: Vec::new(),
             consts: Vec::new(),
-            host_sigs: HashMap::new(),
             offers: Vec::new(),
             key_slots: HashMap::new(),
             slot_keys: Vec::new(),
-            slot_defined: Vec::new(),
         }
     }
 
-    pub(crate) fn host_sig(&self, key: &str) -> Option<(Vec<TypeId>, TypeId)> {
-        self.host_sigs.get(key).cloned()
+    pub(crate) fn bodies(&self) -> &[Option<BodyCode>] {
+        &self.bodies
     }
 
-    pub(crate) fn record_host_sig(&mut self, key: Box<str>, sig: (Vec<TypeId>, TypeId)) {
-        self.host_sigs.insert(key, sig);
-    }
-
-    pub(crate) fn funcs(&self) -> &[FuncCode] {
-        &self.funcs
-    }
-
-    pub(crate) fn write_body(&mut self, fid: u32, fc: FuncCode) {
-        let i = fid as usize;
-        self.funcs[i] = fc;
-        if i < self.slot_defined.len() {
-            self.slot_defined[i] = true;
-        }
+    pub(crate) fn write_body(&mut self, fid: u32, code: BodyCode) {
+        self.bodies[fid as usize] = Some(code);
     }
 
     pub(crate) fn konst(&mut self, v: ConstVal) -> LocalConst {
@@ -592,23 +566,10 @@ impl ProgramCode {
         (fid, true)
     }
 
-    fn push_func(&mut self, name: &str) -> u32 {
-        let fid = self.funcs.len() as u32;
-        self.funcs.push(FuncCode {
-            name: name.into(),
-            params: vec![],
-            ret: TY_NIL,
-            n_captures: 0,
-            regs: vec![],
-            argv: vec![],
-            labels: vec![],
-            code: vec![],
-            spans: vec![],
-            pos: vec![],
-            host: None,
-        });
+    fn push_func(&mut self, _name: &str) -> u32 {
+        let fid = self.bodies.len() as u32;
+        self.bodies.push(None);
         self.slot_keys.push(None);
-        self.slot_defined.push(false);
         fid
     }
 
@@ -618,9 +579,5 @@ impl ProgramCode {
 
     pub(crate) fn slot_listing(&self) -> &[Option<BodyKey>] {
         &self.slot_keys
-    }
-
-    pub(crate) fn slot_defined(&self, fid: usize) -> bool {
-        self.slot_defined.get(fid).copied().unwrap_or(false)
     }
 }

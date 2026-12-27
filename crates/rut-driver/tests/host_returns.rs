@@ -4,6 +4,8 @@
 //! both ways through compiled rut (the Some/nil shapes, the minted
 //! boxes, the exact heap balance, and the refusal set).
 
+mod common;
+
 use rut_ir::types::{Shape, TY_BOOL, TY_BYTES, TY_I32, TY_I64, TY_NIL, TY_OPAQUE, TY_STR};
 use std::collections::BTreeMap;
 
@@ -27,6 +29,18 @@ fn rets_pkg(src: &str) -> rut_driver::Pkg {
     rut_driver::Pkg::builder("rets", src).build()
 }
 
+fn rets_plan() -> rut_driver::HostPlan {
+    rut_driver::Bundle::builder()
+        .pkg(rets_pkg(DECL))
+        .build()
+        .host_plan()
+}
+
+fn id(plan: &rut_driver::HostPlan, leaf: &str) -> rut_ir::program::HostBindingId {
+    plan.binding_id("rets", "index.rut", leaf)
+        .unwrap_or_else(|| panic!("rets row `{leaf}`"))
+}
+
 /// The compile's diag texts over one composed pkg — the row checks'
 /// answer (a non-crossing signature is a compile diag now).
 fn compile_diags(pkg: rut_driver::Pkg) -> Vec<String> {
@@ -47,48 +61,41 @@ fn the_answer_lanes_spell_in_the_decl_grammar() {
     // every row lowers to its SHAPE: `?T` the opt of the elem's boot
     // id, a tuple the tuple of its elements' shapes
     let program = rut_driver::Bundle::builder().pkg(rets_pkg(DECL)).build();
-    let rows = program.expected_host_fns();
+    let plan = program.host_plan();
+    let rows = plan.expected();
+    let id = |leaf: &str| id(&plan, leaf);
     let mut want = BTreeMap::new();
+    want.insert(id("qstr_pick"), (vec![], Shape::opt(Shape::elem(TY_STR))));
     want.insert(
-        "rets::qstr_pick".to_string(),
-        (vec![], Shape::opt(Shape::elem(TY_STR))),
-    );
-    want.insert(
-        "rets::qbytes_pick".to_string(),
+        id("qbytes_pick"),
         (vec![], Shape::opt(Shape::elem(TY_BYTES))),
     );
     want.insert(
-        "rets::qopaque_pick".to_string(),
+        id("qopaque_pick"),
         (vec![], Shape::opt(Shape::elem(TY_OPAQUE))),
     );
+    want.insert(id("bytes_give"), (vec![], Shape::elem(TY_BYTES)));
+    want.insert(id("qi32_pick"), (vec![], Shape::opt(Shape::elem(TY_I32))));
     want.insert(
-        "rets::bytes_give".to_string(),
-        (vec![], Shape::elem(TY_BYTES)),
-    );
-    want.insert(
-        "rets::qi32_pick".to_string(),
-        (vec![], Shape::opt(Shape::elem(TY_I32))),
-    );
-    want.insert(
-        "rets::qi32_give".to_string(),
+        id("qi32_give"),
         (vec![Shape::opt(Shape::elem(TY_I32))], Shape::elem(TY_I64)),
     );
     want.insert(
-        "rets::pair_give".to_string(),
+        id("pair_give"),
         (
             vec![],
             Shape::tuple(&[Shape::elem(TY_I32), Shape::elem(TY_I64)]),
         ),
     );
     want.insert(
-        "rets::qpair_pick".to_string(),
+        id("qpair_pick"),
         (
             vec![],
             Shape::opt(Shape::tuple(&[Shape::elem(TY_I32), Shape::elem(TY_I64)])),
         ),
     );
     want.insert(
-        "rets::pair_take".to_string(),
+        id("pair_take"),
         (
             vec![Shape::tuple(&[Shape::elem(TY_I32), Shape::elem(TY_I64)])],
             Shape::elem(TY_I64),
@@ -104,10 +111,12 @@ fn a_q_param_crosses() {
     let program = rut_driver::Bundle::builder()
         .pkg(rets_pkg("export host function f(x: ?str);"))
         .build();
-    let rows = program.expected_host_fns();
+    let plan = program.host_plan();
+    let rows = plan.expected();
+    let id = |leaf: &str| id(&plan, leaf);
     let mut want = BTreeMap::new();
     want.insert(
-        "rets::f".to_string(),
+        id("f"),
         (vec![Shape::opt(Shape::elem(TY_STR))], Shape::elem(TY_NIL)),
     );
     assert_eq!(rows, want, "the ?str param lowers to the opt shape");
@@ -140,16 +149,12 @@ fn a_q_primitive_return_crosses() {
             "export host function f() -> ?i32;\nexport host function g() -> ?bool;\n",
         ))
         .build();
-    let rows = program.expected_host_fns();
+    let plan = program.host_plan();
+    let rows = plan.expected();
+    let id = |leaf: &str| id(&plan, leaf);
     let mut want = BTreeMap::new();
-    want.insert(
-        "rets::f".to_string(),
-        (vec![], Shape::opt(Shape::elem(TY_I32))),
-    );
-    want.insert(
-        "rets::g".to_string(),
-        (vec![], Shape::opt(Shape::elem(TY_BOOL))),
-    );
+    want.insert(id("f"), (vec![], Shape::opt(Shape::elem(TY_I32))));
+    want.insert(id("g"), (vec![], Shape::opt(Shape::elem(TY_BOOL))));
     assert_eq!(rows, want, "the primitive lanes lower to their shapes");
 }
 
@@ -160,16 +165,18 @@ fn verify_against_names_the_q_rows_on_drift() {
     let program = rut_driver::Bundle::builder()
         .pkg(rets_pkg("export host function pick() -> ?str;"))
         .build();
-    let expected = program.expected_host_fns();
+    let plan = program.host_plan();
+    let expected = plan.expected();
+    let id = |leaf: &str| id(&plan, leaf);
     assert_eq!(
-        expected.get("rets::pick"),
+        expected.get(&id("pick")),
         Some(&(vec![], Shape::opt(Shape::elem(TY_STR)))),
         "the derived rows carry the ?str shape"
     );
     let mut hosts = rut_vm::interp::HostRegistry::new();
     rut_vm::register!(
         hosts,
-        "rets::pick",
+        id("pick"),
         () -> f64,
         |_vm: &mut rut_vm::interp::Vm| 0.0,
     );
@@ -197,45 +204,48 @@ fn verify_against_names_the_q_rows_on_drift() {
 /// and the all-nil flavor (the shared Rc<Cell<bool>>). The User
 /// journey's bindings — the Rust shape IS the contract.
 fn registry(some: std::rc::Rc<std::cell::Cell<bool>>) -> rut_vm::interp::HostRegistry {
+    let plan = rets_plan();
+    let id = |leaf: &str| id(&plan, leaf);
     let mut hosts = rut_vm::interp::HostRegistry::new();
+    plan.install_engine(&mut hosts);
     let s = some.clone();
-    rut_vm::register!(hosts, "rets::qstr_pick", () -> Option<String>,
+    rut_vm::register!(hosts, id("qstr_pick"), () -> Option<String>,
         move |_vm: &mut rut_vm::interp::Vm| {
             Ok(if s.get() { Some("ada".to_string()) } else { None })
         },
     );
     let s = some.clone();
-    rut_vm::register!(hosts, "rets::qbytes_pick", () -> Option<Vec<u8>>,
+    rut_vm::register!(hosts, id("qbytes_pick"), () -> Option<Vec<u8>>,
         move |_vm: &mut rut_vm::interp::Vm| {
             Ok(if s.get() { Some(vec![9u8, 8]) } else { None })
         },
     );
     let s = some.clone();
-    rut_vm::register!(hosts, "rets::qopaque_pick", () -> Option<rut_vm::Opaque<i64>>,
+    rut_vm::register!(hosts, id("qopaque_pick"), () -> Option<rut_vm::Opaque<i64>>,
         move |vm: &mut rut_vm::interp::Vm| {
             Ok(if s.get() { Some(rut_vm::Opaque::alloc(vm, 7i64)?) } else { None })
         },
     );
-    rut_vm::register!(hosts, "rets::bytes_give", () -> Vec<u8>,
+    rut_vm::register!(hosts, id("bytes_give"), () -> Vec<u8>,
         move |_vm: &mut rut_vm::interp::Vm| Ok(vec![1u8, 2, 3]),
     );
     let s = some.clone();
-    rut_vm::register!(hosts, "rets::qi32_pick", () -> Option<i32>,
+    rut_vm::register!(hosts, id("qi32_pick"), () -> Option<i32>,
         move |_vm: &mut rut_vm::interp::Vm| Ok(if s.get() { Some(7) } else { None }),
     );
-    rut_vm::register!(hosts, "rets::qi32_give", (Option<i32>,) -> i64,
+    rut_vm::register!(hosts, id("qi32_give"), (Option<i32>,) -> i64,
         move |_vm: &mut rut_vm::interp::Vm, v: Option<i32>| Ok(i64::from(v.unwrap_or(-1))),
     );
-    rut_vm::register!(hosts, "rets::pair_give", () -> (i32, i64),
+    rut_vm::register!(hosts, id("pair_give"), () -> (i32, i64),
         move |_vm: &mut rut_vm::interp::Vm| Ok((3i32, 9i64)),
     );
     let s = some.clone();
-    rut_vm::register!(hosts, "rets::qpair_pick", () -> Option<(i32, i64)>,
+    rut_vm::register!(hosts, id("qpair_pick"), () -> Option<(i32, i64)>,
         move |_vm: &mut rut_vm::interp::Vm| {
             Ok(if s.get() { Some((7i32, 4i64)) } else { None })
         },
     );
-    rut_vm::register!(hosts, "rets::pair_take", ((i32, i64),) -> i64,
+    rut_vm::register!(hosts, id("pair_take"), ((i32, i64),) -> i64,
         move |_vm: &mut rut_vm::interp::Vm, p: (i32, i64)| Ok(p.1),
     );
     hosts
@@ -450,9 +460,10 @@ fn verify_against_names_the_shape_on_drift() {
     let program = rut_driver::Bundle::builder()
         .pkg(rets_pkg("export host function f() -> (i32, i64);"))
         .build();
-    let expected = program.expected_host_fns();
+    let plan = program.host_plan();
+    let expected = plan.expected();
     let mut hosts = rut_vm::interp::HostRegistry::new();
-    rut_vm::register!(hosts, "rets::f", () -> f64, |_vm: &mut rut_vm::interp::Vm| 0.0);
+    rut_vm::register!(hosts, id(&plan, "f"), () -> f64, |_vm: &mut rut_vm::interp::Vm| 0.0);
     let err = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
         hosts.verify_against(&expected);
     }))
@@ -566,9 +577,11 @@ fn a_call_tuple_argument_crosses_the_offer_lane() {
         "{:?}",
         compiled.graph.diags
     );
+    let prog = compiled.graph.program.expect("linked");
+    let hosts = common::engine_hosts(&prog);
     let mut vm = rut_vm::interp::Vm::builder()
-        .program(std::rc::Rc::new(compiled.graph.program.expect("linked")))
-        .hosts(rut_vm::interp::HostRegistry::new())
+        .program(std::rc::Rc::new(prog))
+        .hosts(hosts)
         .build()
         .expect("vm");
     let answer: f64 = vm.call("add", ((3.0, 4.0),)).expect("the crossing");
@@ -603,9 +616,11 @@ fn a_call_option_argument_boxes_under_the_q_row() {
         "{:?}",
         compiled.graph.diags
     );
+    let prog = compiled.graph.program.expect("linked");
+    let hosts = common::engine_hosts(&prog);
     let mut vm = rut_vm::interp::Vm::builder()
-        .program(std::rc::Rc::new(compiled.graph.program.expect("linked")))
-        .hosts(rut_vm::interp::HostRegistry::new())
+        .program(std::rc::Rc::new(prog))
+        .hosts(hosts)
         .build()
         .expect("vm");
     let answer: i64 = vm.call("double", (Some(21i32),)).expect("the crossing");
@@ -644,9 +659,11 @@ fn a_downcast_alias_read_through_call_decodes_its_payload() {
         "{:?}",
         compiled.graph.diags
     );
+    let prog = compiled.graph.program.expect("linked");
+    let hosts = common::engine_hosts(&prog);
     let mut vm = rut_vm::interp::Vm::builder()
-        .program(std::rc::Rc::new(compiled.graph.program.expect("linked")))
-        .hosts(rut_vm::interp::HostRegistry::new())
+        .program(std::rc::Rc::new(prog))
+        .hosts(hosts)
         .build()
         .expect("vm");
     let answer: Option<String> = vm.call("main", ()).expect("the crossing");

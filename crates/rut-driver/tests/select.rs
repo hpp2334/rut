@@ -58,15 +58,17 @@ fn setup_with(src: &str, extra_pkgs: &[rut_driver::Pkg]) -> (Vm, Rc<RefCell<Vec<
     let flat = prog;
     let sink = Rc::new(RefCell::new(Vec::<String>::new()));
     let sink2 = sink.clone();
-    let ctx = pkgs
+    let plan = pkgs
         .iter()
         .cloned()
         .fold(rut_driver::Bundle::builder(), |b, p| b.pkg(p))
         .build()
-        .host_pkg_ctx();
+        .host_plan();
+    let ctx = plan.context();
     let mut hosts = HostRegistry::new();
+    plan.install_engine(&mut hosts);
     for h in rut_ink::pkg(move |m| sink2.borrow_mut().push(m.to_string())).hosts {
-        hosts.install_host_pkg(&ctx, h);
+        plan.install_pkg(&mut hosts, &ctx, h);
     }
     hosts.verify_against(&expected);
     let limits = Limits {

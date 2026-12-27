@@ -438,7 +438,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                 Ok(d) => d,
                 Err(()) => return Some(Err(())),
             };
-            if ef.host.is_some() {
+            if ef.host_key.is_some() {
                 self.recorder.note_target(crate::keyed::CallTarget::Host {
                     decl,
                     type_args: Vec::new(),

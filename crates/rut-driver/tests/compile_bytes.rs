@@ -17,6 +17,13 @@
 //! a module tree with a `pub use`, a dependency pair, generics (struct,
 //! fn, method, cross-package), a host-row package, an async fn, and a
 //! `[disposal]` member. No fixture contains an exported generic that
+//!
+//! The unified-host cutover (phase 1) re-pinned every digest: the
+//! host-backed `reflect_*` rows are now plain `Func::Host` rows laid
+//! from their declarations (the dump skips them as before), and the
+//! host-row indices named by `call fN` operands follow the structured
+//! binding/layout order instead of the retired registration strings —
+//! old and new dumps differ only in those `call fNN` operands.
 //! nothing instantiates: those bodies join the check surface in Phase 7,
 //! and their window's death is that phase's declared delta.
 
@@ -360,7 +367,7 @@ fn bytes_flat() {
     // Phase 5 delta: intrinsic declaration-stub bodies leave the dump,
     // the `reflect_*` rows become host thunks reserved before bodies,
     // and the Linker lays rows by key.
-    pin("flat", compile_bytes(flat()), "a77ed5360fd78ec0");
+    pin("flat", compile_bytes(flat()), "0e64929a4dd6c19e");
 }
 
 #[test]
@@ -373,7 +380,7 @@ fn bytes_two_modules_with_a_pub_use() {
     pin(
         "two_modules",
         compile_bytes(two_modules()),
-        "644e35805f3c3ac9",
+        "84aa330406fbbfe3",
     );
 }
 
@@ -384,7 +391,7 @@ fn bytes_dep_pair() {
     // Phase 5 delta: intrinsic declaration-stub bodies leave the dump,
     // the `reflect_*` rows become host thunks reserved before bodies,
     // and the Linker lays rows by key.
-    pin("dep_pair", compile_bytes(dep_pair()), "7f14f981c9630078");
+    pin("dep_pair", compile_bytes(dep_pair()), "5875e713aa7182ce");
 }
 
 #[test]
@@ -403,7 +410,7 @@ fn bytes_generic_struct_with_methods() {
     pin(
         "generic_struct",
         compile_bytes(generic_struct()),
-        "a755ce6edc287f9d",
+        "265efd085fa74103",
     );
 }
 
@@ -426,7 +433,7 @@ fn bytes_generic_fn_and_method_called() {
     pin(
         "generic_fns",
         compile_bytes(generic_fns()),
-        "12432e0c0aa37923",
+        "83e8d692073f4785",
     );
 }
 
@@ -437,7 +444,7 @@ fn bytes_host_row_package() {
     // Phase 5 delta: intrinsic declaration-stub bodies leave the dump,
     // the `reflect_*` rows become host thunks reserved before bodies,
     // and the Linker lays rows by key.
-    pin("host_rows", compile_bytes(host_rows()), "c1575d677084579b");
+    pin("host_rows", compile_bytes(host_rows()), "75f862984d6558e5");
 }
 
 #[test]
@@ -455,7 +462,7 @@ fn bytes_async_fn() {
     // desugared async block — its own signature answers `Future<i32>`,
     // its body mints the `async@` child row, and the child carries the
     // await.
-    pin("async_fn", compile_bytes(async_fn()), "a333279c30a6d214");
+    pin("async_fn", compile_bytes(async_fn()), "eef5302fa58faebe");
 }
 
 #[test]
@@ -465,7 +472,7 @@ fn bytes_disposal_member() {
     // Phase 5 delta: intrinsic declaration-stub bodies leave the dump,
     // the `reflect_*` rows become host thunks reserved before bodies,
     // and the Linker lays rows by key.
-    pin("disposal", compile_bytes(disposal()), "d80fb50ac253b7f3");
+    pin("disposal", compile_bytes(disposal()), "c44977ee30cccfed");
 }
 
 #[test]
@@ -485,7 +492,7 @@ fn bytes_cross_pkg_generic_method() {
     pin(
         "cross_pkg_generics",
         compile_bytes(cross_pkg_generics()),
-        "bcdc079a2cf77156",
+        "a84dbc82daed6210",
     );
 }
 

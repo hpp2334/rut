@@ -28,6 +28,33 @@ pub struct IfaceDesc {
     pub methods: Vec<IfaceMethod>,
 }
 
+/// The dense runtime id of one host binding. Every host function row
+/// carries one; the VM never sees the compiler's `HostKey`.
+#[repr(transparent)]
+#[derive(Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Debug, Default)]
+pub struct HostBindingId(pub(crate) u32);
+
+impl HostBindingId {
+    /// The id for raw bits (the decode direction — fixtures, the driver's
+    /// mapping pass). No validation: the compiler assigns every id.
+    #[inline]
+    pub const fn from_bits(bits: u32) -> HostBindingId {
+        HostBindingId(bits)
+    }
+
+    /// The raw bits (the encode direction — indexing doors).
+    #[inline]
+    pub const fn as_bits(self) -> u32 {
+        self.0
+    }
+}
+
+impl std::fmt::Display for HostBindingId {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "{}", self.0)
+    }
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub struct FuncCode {
     /// the fn's display label — a source fn's own spelling, a
@@ -53,12 +80,79 @@ pub struct FuncCode {
     /// driver, while the module source is in hand). Resolved 1-based;
     /// `0`/empty = stripped — symbolication degrades to pc-only text.
     pub pos: Vec<(u32, u32)>,
-    /// host-function binding: `Some(key)` when the
-    /// function has no rut body — `Op::Call` dispatches to the embedder's
-    /// impl registered under that key (the registration string, the ONE
-    /// name kind that is plain text; the `Option` is the body-vs-thunk
-    /// discriminant, not optional data).
-    pub host: Option<Box<str>>,
+}
+
+/// A host function row: no bytecode, no pools — one binding id, a
+/// display-only label, and the crossing signature.
+#[derive(Clone, Debug, PartialEq)]
+pub struct HostFuncCode {
+    /// the dense runtime host-binding id the boot join resolves
+    pub binding: HostBindingId,
+    /// the display label derived once from the compiler's host key;
+    /// never a lookup key
+    pub label: Box<str>,
+    /// the full parameter list
+    pub params: Vec<TypeId>,
+    pub ret: TypeId,
+}
+
+/// One program function row: a rut body or a host row, dense in the
+/// same function table.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Func {
+    Rut(FuncCode),
+    Host(HostFuncCode),
+}
+
+impl Func {
+    /// The row's display name: a rut body's own name or a host row's
+    /// display label.
+    pub fn name(&self) -> &str {
+        match self {
+            Func::Rut(f) => &f.name,
+            Func::Host(h) => &h.label,
+        }
+    }
+
+    /// The row's full parameter list.
+    pub fn params(&self) -> &[TypeId] {
+        match self {
+            Func::Rut(f) => &f.params,
+            Func::Host(h) => &h.params,
+        }
+    }
+
+    /// The row's return type.
+    pub fn ret(&self) -> TypeId {
+        match self {
+            Func::Rut(f) => f.ret,
+            Func::Host(h) => h.ret,
+        }
+    }
+
+    /// The rut body's op list (empty for a host row).
+    pub fn code(&self) -> &[Op] {
+        match self {
+            Func::Rut(f) => &f.code,
+            Func::Host(_) => &[],
+        }
+    }
+
+    /// The rut body's row, if this is not a host row.
+    pub fn as_rut(&self) -> Option<&FuncCode> {
+        match self {
+            Func::Rut(f) => Some(f),
+            Func::Host(_) => None,
+        }
+    }
+
+    /// The host row, if this is not a rut body.
+    pub fn as_host(&self) -> Option<&HostFuncCode> {
+        match self {
+            Func::Host(h) => Some(h),
+            Func::Rut(_) => None,
+        }
+    }
 }
 
 #[derive(Clone, Debug, PartialEq)]

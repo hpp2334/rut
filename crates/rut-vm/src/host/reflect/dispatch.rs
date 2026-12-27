@@ -326,7 +326,10 @@ pub(super) fn reflect_dispatch_row(
         // dispatch's honest miss
         None => return Ok(None),
     };
-    if vm.program().funcs[fid as usize].host.is_some() {
+    if matches!(
+        vm.program().funcs[fid as usize],
+        rut_ir::program::Func::Host(_)
+    ) {
         return Err(Trap::new(
             TrapKind::Invalid,
             "reflect: dispatch on an engine-backed member is not a rut body",
@@ -335,7 +338,10 @@ pub(super) fn reflect_dispatch_row(
     // the arguments: a boxed `[Value]` array, each element a Value
     // record over the argument's own box
     let views = value_views(vm, Slot { r: args.ptr() }, "dispatch")?;
-    let params = vm.program().funcs[fid as usize].params.clone();
+    let params = match &vm.program().funcs[fid as usize] {
+        rut_ir::program::Func::Rut(f) => f.params.clone(),
+        rut_ir::program::Func::Host(_) => unreachable!("the host arm returned above"),
+    };
     if views.len() != params.len() {
         return Err(Trap::new(
             TrapKind::Invalid,
@@ -368,7 +374,10 @@ pub(super) fn reflect_dispatch_row(
         regs.push(payload);
     }
     let ret = vm.call_fid_ret_slot(fid, regs)?;
-    let ret_ty = vm.program().funcs[fid as usize].ret;
+    let ret_ty = match &vm.program().funcs[fid as usize] {
+        rut_ir::program::Func::Rut(f) => f.ret,
+        rut_ir::program::Func::Host(_) => unreachable!("the host arm returned above"),
+    };
     // the root answer seals DIRECTLY under the method's declared
     // return type — the raw slot, never a decoded round-trip (the
     // honest box; the caller's `Value` view reads it through)

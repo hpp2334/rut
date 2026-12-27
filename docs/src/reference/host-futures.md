@@ -16,16 +16,21 @@ export host async function fetch(url: str) -> bytes;
 
 Rules:
 
-- Concrete crossing signatures only — no generic host async functions;
+- Concrete crossing value types only — type parameters cross as
+  prepended `u32` type-id operands (never as value-signature types);
   parameter and answer types come from the crossing set
-  ([the host boundary](../core-concepts/host-boundary.md)).
+  ([the host boundary](../core-concepts/host-boundary.md)), and an
+  async answer is one crossing shape, never a tuple.
 - Arity 0–8.
-- `async` is sugar over `Future<T>`: the row is **one** host row whose
-  return shape is `Future<bytes>`. Calling it compiles to an ordinary
-  `Op::Call` of the row's thunk, whose answer is the rut `Future<T>`.
-  The future is driven by `await` or `launch_future` exactly like any
-  other future; the engine polls its handler future while it is watched
-  (awaited, launched, or raced).
+- `async` is sugar over `Future<T>`: asyncness is a **type fact**, not a
+  row family. The row is **one** host row whose return shape is
+  `Future<bytes>` — the same `HostKey`, `HostBindingId` and
+  `HostFuncCode` shape as a sync host row, with no async flag, no
+  family/suffix rows, and no expansion. Calling it compiles to an
+  ordinary `Op::Call` of the host row, whose answer is the rut
+  `Future<T>`. The future is driven by `await` or `launch_future`
+  exactly like any other future; the engine polls its handler future
+  while it is watched (awaited, launched, or raced).
 
 ## The handler is a future
 
@@ -35,7 +40,7 @@ The embedder binds the row with one Rust closure returning a future:
 use rut_vm::{ HostPkg, Trap };
 
 let mut pkg = HostPkg::new("mypkg");
-rut_vm::pkg_async_fn!(pkg, "fetch", (String,) -> Vec<u8>,
+rut_vm::pkg_async_fn!(pkg, ("index.rut", "fetch"), (String,) -> Vec<u8>,
     |url: String| async move {
         let (tx, rx) = rut_vm::oneshot::<Vec<u8>>();
         std::thread::spawn(move || {
@@ -44,7 +49,8 @@ rut_vm::pkg_async_fn!(pkg, "fetch", (String,) -> Vec<u8>,
         });
         rx.await.map_err(|_| Trap::new(rut_vm::TrapKind::Invalid, "worker dropped"))
     });
-// the built pkg rides the run chain: .pkg(pkg.build())
+// the built pkg rides the run chain: .host(pkg.build())
+// (Session::builder().bundle(program).host(pkg.build()).build().compile()?)
 ```
 
 The handler takes the row's owned crossing parameters (no `&mut Vm` — a
@@ -79,21 +85,35 @@ runtime to the engine:
 
 ## Registering — `pkg_async_fn!`
 
-`pkg_async_fn!` (and its raw twin `register_async!` on the bare
-registry) registers **one** row:
+`pkg_async_fn!` registers **one** row at its structured
+`(module_path, leaf)` locator:
 
 ```rust
-rut_vm::pkg_async_fn!(pkg, "net::fetch", (String,) -> Vec<u8>, handler);
-// registers the one row `net::fetch`; the pkg scope prefixes at the install
+rut_vm::pkg_async_fn!(pkg, ("net/index.rut", "fetch"), (String,) -> Vec<u8>, handler);
+// registers the one row in module `net/index.rut`; the driver resolves
+// (package, "net/index.rut", "fetch") against the mounted Spec/ModuleTree
+```
+
+The raw twin `register_async!` (on a `HostRegistry` built outside the
+chain) takes the dense `HostBindingId` from the host plan:
+
+```rust
+let plan = compiled.host_plan();
+let id = plan.binding_id("mypkg", "net/index.rut", "fetch").expect("mypkg row");
+let mut hosts = rut_vm::interp::HostRegistry::new();
+rut_vm::register_async!(hosts, id, (String,) -> Vec<u8>, handler);
 ```
 
 | Emitted row | Signature | Role |
 |---|---|---|
-| `mypkg::fetch` | `(args) -> Future<T>` | the row's bodyless thunk; its adapter runs the handler, wraps the future in the engine's `HostFuture`, and mints the rut `Future<T>` eagerly |
+| `Func::Host` at `HostBindingId` (label `mypkg:net:fetch`) | `(args) -> Future<T>` | the host row; its adapter runs the one async handler, wraps the future in the engine's `HostFuture`, and mints the rut `Future<T>` eagerly |
 
 The binding's derived signature is `HostSig::new(&[args...],
 Shape::future(T::SHAPE))` — the same `Future<T>` shape the declaration
-carries, so the boot join compares the two structurally.
+carries, so the boot join and the driver's install check compare the
+two structurally. There is no per-row family, no `async` flag on
+`HostRow`/`HostFuncCode`, and no suffix expansion; the single handler is
+bound to the same row as its declaration.
 
 Rut side, the handler's Rust surface is invisible — callers see a normal
 async function:
@@ -101,7 +121,7 @@ async function:
 ```rut
 import { encode_utf8, launch_future, sleep } from "builtin";
 
-// `fetch` is the host's async function (the mypkg::fetch row above);
+// `fetch` is the host's async function (the mypkg:fetch row above);
 // a stand-in body keeps the block runnable end to end:
 async function fetch(path: str) -> bytes {
     await sleep(5);
@@ -164,12 +184,14 @@ The virtual clock works here too: drive with finite fuel and
 ## In-tree users
 
 The standard HTTP lane registers one `async` handler per row:
-`http_send` (living in the package's `net/` mod), `http_body`, and
-`http_stream_next` (in `stream/`) are `export host async function` rows
-whose handlers await reqwest worker threads' signals (or the fixture
-lane's virtual clock); the registrations spell the paths
-(`"net::http_send"` et al). Mount it with `pkgs/http/rut`; the full
-walk-through is
+`http_send` (in `net/index.rut`), `http_body`, and `http_stream_next`
+(in `stream/index.rut`) are `export host async function` rows whose
+handlers await reqwest worker threads' signals (or the fixture lane's
+virtual clock). Their `HostPkg` registrations use the exact module-path
+locators — `("net/index.rut", "http_send")`,
+`("stream/index.rut", "http_body")`,
+`("stream/index.rut", "http_stream_next")` — one handler and one row
+each. Mount it with `pkgs/http/rut`; the full walk-through is
 [the GitHub viewer example](../examples/06-github-viewer-cli.md).
 
 Plain `host function` rows (synchronous, run to completion inside the

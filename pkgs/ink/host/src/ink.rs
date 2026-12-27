@@ -27,11 +27,12 @@ where
     let mut pkg = HostPkg::new("ink");
     let sink = Rc::new(RefCell::new(sink));
     let sink2 = sink.clone();
-    pkg.register::<_, (&str,), OpaqueRef, _>("create_logger", |vm: &mut Vm, name: &str| {
-        vm.alloc_opaque_str(name.to_string())
-    });
+    pkg.register::<_, (&str,), OpaqueRef, _>(
+        ("index.rut", "create_logger"),
+        |vm: &mut Vm, name: &str| vm.alloc_opaque_str(name.to_string()),
+    );
     pkg.register::<_, (OpaqueRef, i32, &str), (), _>(
-        "logger_log",
+        ("index.rut", "logger_log"),
         move |_vm: &mut Vm, _logger: OpaqueRef, _level: i32, msg: &str| -> Result<(), Trap> {
             // zero-copy: `msg` borrows the block store for exactly this call
             (sink2.borrow_mut())(msg);

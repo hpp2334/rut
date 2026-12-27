@@ -6,8 +6,6 @@
 //! wasm lane cannot pack) and the vm's verify/run shapes, which is the
 //! stack the wasm engine sits on.
 
-use std::rc::Rc;
-
 use rut_compiler::Spec;
 
 /// A tiny linkable world (root + one dep), packed as a source zip.
@@ -83,15 +81,13 @@ fn source_zip_mounts_from_bytes_and_runs() {
         .compile()
         .expect("compile the walk");
     assert!(g.graph.diags.is_empty(), "{:?}", g.graph.diags);
-    let prog = g.graph.program.expect("linked program");
     let limits = rut_vm::interp::Limits {
         fuel: Some(1_000_000),
         heap_limit_bytes: Some(4 * 1024 * 1024),
     };
-    let mut vm = rut_vm::interp::Vm::builder()
-        .program(Rc::new(prog))
+    let mut vm = rut_vm::interp::Vm::new_from_compiled(g)
+        .expect("boot parts")
         .limits(limits)
-        .hosts(rut_vm::interp::HostRegistry::new())
         .build()
         .expect("vm");
     assert_eq!(vm.call::<_, i64>("main", ()).expect("run"), 4);

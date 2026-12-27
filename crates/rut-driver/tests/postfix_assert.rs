@@ -145,12 +145,12 @@ offer function main() -> i32 {{\n\
     let main_fn = prog
         .funcs
         .iter()
-        .find(|f| f.name.as_ref() == "main")
+        .find(|f| f.name() == "main")
         .expect("main in the program");
     let mut getfs: Vec<u32> = Vec::new();
-    for (pc, op) in main_fn.code.iter().enumerate() {
+    for (pc, op) in main_fn.code().iter().enumerate() {
         if let rut_ir::ops::Op::GetF { field: 0, .. } = op {
-            getfs.push(main_fn.spans[pc].2);
+            getfs.push(main_fn.as_rut().expect("main is a rut body").spans[pc].2);
         }
     }
     assert_eq!(getfs.len(), 1, "the assert is the ONE payload peel");

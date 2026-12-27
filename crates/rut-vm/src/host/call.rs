@@ -32,7 +32,10 @@ impl Vm {
             .program()
             .offer(offer)
             .expect("offer_ret_ty resolved the offered function");
-        let nparams = self.program().funcs[func as usize].params.len();
+        let nparams = match &self.program().funcs[func as usize] {
+            rut_ir::program::Func::Rut(f) => f.params.len(),
+            rut_ir::program::Func::Host(h) => h.params.len(),
+        };
         if values.len() != nparams {
             return Err(Trap::new(
                 TrapKind::Invalid,

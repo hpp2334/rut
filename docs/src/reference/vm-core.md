@@ -65,13 +65,19 @@ path and no separate match interpreter.
 ## The host boundary
 
 The embedder's host-function binding table (`HostRegistry`) is built **before**
-the `Vm` exists and is consumed at construction: every host thunk the
-program declares is resolved against the registry immediately, so a
-declared-but-unbound host function is a *construction error*, never a mid-run
-trap. The join produces one dense dispatch row per function — an adapter
-code pointer, the body's state word, the declared return type, and its
-is-reference verdict — so calling a host function costs one table copy, no name
-work, no allocation.
+the `Vm` exists and is consumed at construction: the program's function
+table is a dense `Vec<Func>` of `Func::Rut(FuncCode)` and
+`Func::Host(HostFuncCode { binding, label, params, ret })`, and every
+`Func::Host` row's `binding: HostBindingId` is resolved against the
+registry immediately, so a declared-but-unbound host function is a
+*construction error*, never a mid-run trap. `Spec`, `ModuleId` and the
+compiler `HostKey` never enter the VM; the registry and `HostPkgContext`
+speak only `HostBindingId` plus shapes. The join produces one dense
+dispatch row per function — an adapter code pointer, the body's state
+word, the declared return type, and its is-reference verdict — so calling
+a host function costs one table copy, no name work, no allocation. A
+host row has no bytecode: no register file, pools, spans or positions,
+and `FuncCode` carries no `host` field.
 
 - Host bodies are plain Rust functions over `&mut Vm` and slots; arity is
   capped at 8 (the boundary's tuple law), and signatures are derived from
@@ -87,11 +93,12 @@ work, no allocation.
   situation itself can catch the trap, add fuel, and retry its nested
   call. `Vm::is_parked()` answers whether a fuel park holds — a root
   frame or a task stack stopped at its pc — the resume door's shape.
-- The async host-function lane (`register_async!`) binds a Rust `async`
-  handler to the one laid `{scope}::{name}` thunk the compiler emits for a
-  `host async function` declaration (its answer is `Future<T>`); the
-  engine polls the boxed handler future while it is watched
-  ([The host futures bridge](host-futures.md)).
+- The async host-function lane (`register_async!`/`pkg_async_fn!`) binds
+  one Rust `async` handler to the one `Func::Host` row the compiler emits
+  for a `host async function` declaration — the row's return is
+  `Future<T>`, so async is a type fact, not a family (no async flag, no
+  suffix rows); the engine polls the boxed handler future while it is
+  watched ([The host futures bridge](host-futures.md)).
 
 ## Traps
 

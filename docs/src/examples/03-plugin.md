@@ -120,7 +120,8 @@ wire line:
 
 ```rust
 let mut pkg = rut_vm::HostPkg::new("server");
-rut_vm::pkg_fn!(pkg, "emit", (Opaque<EventBus>, &str, &str) -> (),
+rut_vm::pkg_fn!(pkg, ("index.rut", "emit"),
+    (Opaque<EventBus>, &str, &str) -> (),
     |vm: &mut Vm, bus: Opaque<EventBus>, topic: &str, handler: &str| -> Result<(), Trap> {
         bus.with_mut(vm, |vm, b| -> Result<(), Trap> {
             let line: String =
@@ -133,7 +134,10 @@ rut_vm::pkg_fn!(pkg, "emit", (Opaque<EventBus>, &str, &str) -> (),
     },
 );
 // the built pkg rides the run chain:
-// Session::builder().bundle(program).host(pkg.build())...compile()
+// Session::builder().bundle(program).host(pkg.build()).build().compile()
+// — the driver resolves the row's ("index.rut", "emit") locator against
+// the mounted `server` package's Spec/ModuleTree and binds its dense
+// HostBindingId; `subscribe` binds the same way.
 ```
 
 (The comment above this code in the source is worth reading too.) The
@@ -189,8 +193,10 @@ source exactly like the directory
 `server/` is the interesting dependency: an **ordinary package**
 whose `src/index.rut` declares the two crossing rows — bodiless
 `export host function` signatures beside ordinary source — with the Rust
-embedder binding the bodies under the package's own name scope
-([Host functions](../reference/host-fns.md)):
+embedder binding the bodies at the structured source locators
+`("index.rut", "subscribe")` / `("index.rut", "emit")` inside
+`HostPkg::new("server")`; the driver resolves them against the mounted
+package's `Spec` and `ModuleTree` ([Host functions](../reference/host-fns.md)):
 
 ```rut
 export host function subscribe(bus: opaque, topic: str, handler: str);
@@ -222,8 +228,10 @@ running when a plugin didn't subscribe.
 - **One directory is one package**; the manifest names the package
   and the deps, and the same directory packs to a source `.zip`
   unchanged, its dependency closure embedded as source.
-- **Registration by name, not by closure** — callbacks never cross
-  the boundary as values, in either direction.
+- **Registration by structured locator (`(module_path, leaf)`), not by
+  closure** — callbacks never cross the boundary as values, in either
+  direction, and a locator is resolved against the mounted package's
+  `Spec`/`ModuleTree`, never a rendered `pkg::path::name` string.
 - **Re-entrancy is sound by construction**: a host function can call back
   into rut mid-op, and the borrow guard turns a would-be data race
   into a loud trap.

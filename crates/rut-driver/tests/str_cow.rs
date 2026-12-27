@@ -99,19 +99,6 @@ fn doubling_program(extra: &str) -> String {
 /// A VM over an inline host pkg whose `catch_write` row nested-calls the
 /// app's `attempt_write` offer and catches an `OutOfMemory` trap.
 fn vm_with_catch_write(src: &str, heap_limit_bytes: u64) -> rut_vm::interp::Vm {
-    let mut hosts = rut_vm::interp::HostRegistry::new();
-    rut_vm::register!(
-        hosts,
-        "probe::catch_write",
-        () -> i64,
-        |vm: &mut rut_vm::interp::Vm| -> Result<i64, rut_vm::Trap> {
-            match vm.call::<_, i64>("attempt_write", ()) {
-                Ok(_) => Ok(0),
-                Err(t) if t.kind == rut_vm::TrapKind::OutOfMemory => Ok(-7),
-                Err(t) => Err(t),
-            }
-        }
-    );
     let program = rut_driver::Bundle::builder()
         .pkg(
             rut_driver::Pkg::builder("probe", "export host function catch_write() -> i64;\n")
@@ -134,7 +121,23 @@ fn vm_with_catch_write(src: &str, heap_limit_bytes: u64) -> rut_vm::interp::Vm {
         "{:?}",
         compiled.graph.diags
     );
+    let plan = compiled.host_plan().clone();
     let prog = compiled.graph.program.expect("program");
+    let mut hosts = rut_vm::interp::HostRegistry::new();
+    plan.install_engine(&mut hosts);
+    rut_vm::register!(
+        hosts,
+        plan.binding_id("probe", "index.rut", "catch_write")
+            .expect("probe catch_write"),
+        () -> i64,
+        |vm: &mut rut_vm::interp::Vm| -> Result<i64, rut_vm::Trap> {
+            match vm.call::<_, i64>("attempt_write", ()) {
+                Ok(_) => Ok(0),
+                Err(t) if t.kind == rut_vm::TrapKind::OutOfMemory => Ok(-7),
+                Err(t) => Err(t),
+            }
+        }
+    );
     let limits = rut_vm::interp::Limits {
         fuel: Some(50_000_000),
         heap_limit_bytes: Some(heap_limit_bytes),

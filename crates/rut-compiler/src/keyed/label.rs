@@ -4,7 +4,6 @@ use rut_ir::sym;
 use rut_ir::Name;
 
 use super::key::{IfaceKey, TypeKey};
-use crate::identity::Spec;
 
 /// The context a label derivation reads: declarations, parameters, boot
 /// row labels and the stored labels of local/derived rows.
@@ -104,27 +103,4 @@ pub(crate) fn label(key: &TypeKey, stored: Option<&Name>, names: &dyn LabelNames
             label(receiver, names.stored_label(receiver).as_ref(), names)
         }
     }
-}
-
-/// The registration string for a host-bound body: package, pure module
-/// name segments and the row name plus an optional family suffix.
-pub(crate) fn registration_string(
-    spec: &Spec,
-    module_path: &str,
-    row: &str,
-    suffix: Option<&str>,
-) -> Box<str> {
-    let mut s = String::new();
-    s.push_str(spec.pkg());
-    let name = crate::mods::ModuleEdges::name_of(module_path);
-    for seg in name.split('/').filter(|s| !s.is_empty()) {
-        s.push_str("::");
-        s.push_str(seg);
-    }
-    s.push_str("::");
-    s.push_str(row);
-    if let Some(sfx) = suffix {
-        s.push_str(sfx);
-    }
-    s.into()
 }

@@ -108,8 +108,10 @@ impl<'a, 'b> Lowerer<'a, 'b> {
             }
             CallTarget::Host { decl, .. } => self.lower_host_call(call, decl, &args, &node_ty, sp),
             CallTarget::Method(mk) => {
-                if let Some(BodyKey::EngineNative(id)) = &mk.body {
-                    return self.lower_engine_native(*id, recv_reg, &args, &arg_tys, &node_ty, sp);
+                if let Some(id) = self.native_id_of_member(mk) {
+                    return self.lower_engine_native(
+                        id, &mk.member, recv_reg, &args, &arg_tys, &node_ty, sp,
+                    );
                 }
                 let name = if let Kind::Method { name, .. } = &ir.node(node).kind {
                     name.clone()
@@ -150,9 +152,10 @@ impl<'a, 'b> Lowerer<'a, 'b> {
                 let rt = self.ty(receiver)?;
                 let mk = self.compile.member(rt, method, method_type_args);
                 if let Some(mk) = mk {
-                    if let Some(BodyKey::EngineNative(id)) = &mk.body {
-                        return self
-                            .lower_engine_native(*id, recv_reg, &args, &arg_tys, &node_ty, sp);
+                    if let Some(id) = self.native_id_of_member(&mk) {
+                        return self.lower_engine_native(
+                            id, &mk.member, recv_reg, &args, &arg_tys, &node_ty, sp,
+                        );
                     }
                     return self.lower_member_call(
                         call, &mk, method, is_method, recv_reg, recv_ty, &args, &arg_tys, &node_ty,
@@ -218,6 +221,21 @@ impl<'a, 'b> Lowerer<'a, 'b> {
             return Ok(d.name.clone());
         }
         Err(())
+    }
+
+    fn native_id_of_member(&self, mk: &crate::keyed::MemberKey) -> Option<crate::keyed::NativeId> {
+        let entry = self.compile.build.decl(&mk.member).or_else(|| {
+            self.compile
+                .inputs
+                .data(&mk.member.pkg)
+                .and_then(|d| d.decl(&mk.member))
+        })?;
+        match &entry.kind {
+            crate::keyed::DeclSpec::Method {
+                native: Some(id), ..
+            } => Some(*id),
+            _ => None,
+        }
     }
 
     #[allow(clippy::too_many_arguments)]

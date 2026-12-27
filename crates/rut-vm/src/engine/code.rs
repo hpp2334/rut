@@ -5,7 +5,7 @@
 
 use std::rc::Rc;
 
-use rut_ir::program::{ConstVal, Program};
+use rut_ir::program::{ConstVal, Func, Program};
 use rut_ir::types::TypeId;
 
 use crate::heap::{Heap, Slot, Trap, TrapKind};
@@ -62,19 +62,38 @@ impl Code {
     }
 
     pub(in crate::engine) fn regs_len(&self, func: u32) -> usize {
-        self.prog.funcs[func as usize].regs.len()
+        match &self.prog.funcs[func as usize] {
+            Func::Rut(f) => f.regs.len(),
+            Func::Host(_) => 0,
+        }
     }
 
     pub(in crate::engine) fn ret_ty(&self, func: u32) -> TypeId {
-        self.prog.funcs[func as usize].ret
+        match &self.prog.funcs[func as usize] {
+            Func::Rut(f) => f.ret,
+            Func::Host(h) => h.ret,
+        }
+    }
+
+    pub(in crate::engine) fn param_count(&self, func: u32) -> usize {
+        match &self.prog.funcs[func as usize] {
+            Func::Rut(f) => f.params.len(),
+            Func::Host(h) => h.params.len(),
+        }
     }
 
     pub(in crate::engine) fn param_ty(&self, func: u32, i: usize) -> TypeId {
-        self.prog.funcs[func as usize].params[i]
+        match &self.prog.funcs[func as usize] {
+            Func::Rut(f) => f.params[i],
+            Func::Host(h) => h.params[i],
+        }
     }
 
     pub(in crate::engine) fn reg_ty(&self, func: u32, r: u16) -> TypeId {
-        self.prog.funcs[func as usize].regs[r as usize]
+        match &self.prog.funcs[func as usize] {
+            Func::Rut(f) => f.regs[r as usize],
+            Func::Host(_) => unreachable!("host rows have no registers"),
+        }
     }
 
     pub(in crate::engine) fn is_ref(&self, ty: TypeId) -> bool {

@@ -163,10 +163,10 @@ fn host_rows_skip_only_the_broken_file() {
         .iter()
         .filter(|(spec, _)| spec.pkg() == "app")
         .flat_map(|(_, rows)| rows)
-        .map(|r| r.rel_name())
+        .map(|r| r.name().to_string())
         .collect();
     names.sort();
-    assert_eq!(names, vec!["a::inner".to_string(), "top".to_string()]);
+    assert_eq!(names, vec!["inner".to_string(), "top".to_string()]);
     assert_eq!(rows.len(), 1, "only the loaded spec answers rows");
 }
 
@@ -385,7 +385,10 @@ fn an_ops_row_carries_its_fn_module_file() {
         let f = program
             .funcs
             .iter()
-            .find(|f| f.name.as_ref() == name)
+            .find_map(|f| match f {
+                rut_ir::program::Func::Rut(fc) if fc.name.as_ref() == name => Some(fc),
+                _ => None,
+            })
             .unwrap_or_else(|| panic!("{name} is compiled"));
         assert!(!f.spans.is_empty(), "{name} has ops");
         for &(pc, module_file, _) in &f.spans {
@@ -418,7 +421,10 @@ fn a_child_fn_positions_are_its_own_files_lines() {
     let probe = program
         .funcs
         .iter()
-        .find(|f| f.name.as_ref() == "zz_child_probe")
+        .find_map(|f| match f {
+            rut_ir::program::Func::Rut(fc) if fc.name.as_ref() == "zz_child_probe" => Some(fc),
+            _ => None,
+        })
         .expect("the child fn is compiled");
     assert!(!probe.pos.is_empty());
     let b_lines = b.matches('\n').count() as u32 + 1;

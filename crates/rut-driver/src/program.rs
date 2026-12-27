@@ -172,20 +172,36 @@ impl Bundle {
     /// program DECLARES it needs (VM-shaped; derived from each
     /// mounted pkg's source, the rows the embedding Rust binds).
     /// The embedder reads this, provides them via
-    /// `SessionBuilder::host`, and `compile()` verifies the match.
+    /// `SessionBuilder::host`/`host_for`, and `compile()` verifies the match.
     pub fn expected_host_fns(&self) -> rut_vm::interp::ExpectedHostFns {
-        self.host_pkg_ctx().flatten()
+        self.host_plan().expected()
+    }
+
+    /// The pre-compile host plan over this program's package closure
+    /// (the auto-offered `builtin` tree included so the dense binding
+    /// ids match the compile's world).
+    pub fn host_plan(&self) -> crate::HostPlan {
+        let inners: Vec<StagedPkg> = self.pkgs.iter().map(|p| p.inner.clone()).collect();
+        let loaded =
+            rut_compiler::LoadedPackages::from_staged(crate::host::with_auto_builtin(inners));
+        crate::HostPlan::from_packages(&loaded)
     }
 
     /// The demand side's UN-FLATTENED form — the mounted pkgs'
-    /// declared host rows (derived from each pkg's source), partitioned
-    /// by registration scope (the snapshot `HostRegistry::install_host_pkg`
-    /// checks against). The read a host that installs per scope (a
-    /// blanket-install lane building a fresh registry per run) answers
-    /// to; [`Bundle::expected_host_fns`] is its flat twin.
+    /// declared host rows keyed by dense binding id.
     pub fn host_pkg_ctx(&self) -> rut_vm::interp::HostPkgContext {
-        let inners: Vec<StagedPkg> = self.pkgs.iter().map(|p| p.inner.clone()).collect();
-        crate::run::host_pkg_ctx(inners)
+        self.host_plan().context()
+    }
+
+    /// The binding id of one source locator `(package, module_path, leaf)`
+    /// in this program's pre-compile host plan.
+    pub fn host_binding_id(
+        &self,
+        package: &str,
+        module_path: &str,
+        leaf: &str,
+    ) -> Option<rut_ir::program::HostBindingId> {
+        self.host_plan().binding_id(package, module_path, leaf)
     }
 
     /// The staged yield behind the compose door, the program CONSUMED —

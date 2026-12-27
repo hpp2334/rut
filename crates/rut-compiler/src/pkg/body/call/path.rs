@@ -482,27 +482,12 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         node: InFile<Handle<FnNode>>,
         _sp: ModuleFileSpan,
     ) -> TcResult<crate::pkg::scope::ForeignFn> {
-        // the row's module is the declaring item's node's name segments
-        // (`ModuleTree::name` split on `/` — empty at the root, the
-        // unit lay's same attribution)
-        let module = self
-            .compile
-            .scope
-            .mod_of(node.span(self.compile.scope.files()));
-        let segments: Vec<String> = self
-            .compile
-            .scope
-            .modules()
-            .name(module)
-            .split('/')
-            .filter(|s| !s.is_empty())
-            .map(str::to_string)
-            .collect();
         let row = match crate::host::row_of(
             self.compile.scope.files(),
             node.file,
             self.compile.scope.files().ast(node.file),
-            &segments,
+            self.compile.scope.own_spec(),
+            self.compile.scope.engine_builtin(),
             node.value,
         ) {
             Ok(r) => r,
@@ -516,26 +501,20 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         let node_name = node.get(self.compile.scope.files()).name;
         debug_assert_eq!(node_name.ident, name, "the routed node names the call");
         debug_assert_eq!(
-            row.name,
+            row.name(),
             // the row's own name, spelled against ITS file's text
             self.compile
                 .scope
                 .files()
                 .text(InFile::new(node.file, node_name.span))
         );
-        // the registration spelling: the bare half of this unit's
-        // package key prefixes the row's own path-qualified name
-        let full = row.full_name(self.compile.scope.own_spec().pkg());
-        let id = crate::pkg::state::intern(&mut self.compile.names, &full);
-        // the row resolves ONCE per lane here too — idempotent
-        // interning (L5c): the unit lay resolved the same shapes
-        // already, so these land on the same rows
+        // the structured lookup: the unit lay resolved the same shapes
+        // already, so the row lands on the same types
         let sig = self
             .compile
-            .build
-            .host_sig(&full)
+            .hosts
+            .sig(row.key())
             .expect("the lay resolved every declared host row's shape");
-        let _ = id;
         let key = crate::keyed::BodyKey::Node {
             node: self.compile.scope.node_key(node.file, node.value.any()),
             type_args: Vec::new(),
@@ -555,10 +534,10 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             // the checker-facing signature is the VALUE parameters:
             // the leading `u32` per declared type parameter is the
             // compiler's own lane (the call site prepends the ids)
-            params: sig.0[row.type_params..].to_vec(),
+            params: sig.0[row.type_params()..].to_vec(),
             ret: sig.1,
-            host: Some(full),
-            type_params: row.type_params as u32,
+            host_key: Some(row.key().clone()),
+            type_params: row.type_params() as u32,
             is_intrinsic: false,
             decl: Some(self.compile.scope.node_key(node.file, node.value.any())),
         })

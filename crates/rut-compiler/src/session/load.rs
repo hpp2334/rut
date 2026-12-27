@@ -32,27 +32,102 @@
 use crate::filed::InFile;
 use crate::session::files::PkgFiles;
 use rut_ast::{ItemRef, Vis};
+use rut_ir::program::HostBindingId;
 use rut_ir::{IdentId, Interner};
+use std::collections::{BTreeMap, BTreeSet};
 
 use crate::identity::Spec;
 use crate::manifest::Manifest;
 use crate::mods::{ModuleEdges, ModuleSource};
 use crate::module_tree::{ModuleId, ModuleTree, ModuleTreeBuilder, ReexportTarget};
 
-/// One declared host row: the module name it lives under (`""` = the
-/// pkg root's own surface, `"net"`, `"net/tls"`), its own name, the
-/// signature, and the declared vis (`is_pub` — the export-row gate:
-/// `Vis::Pub` crosses, any narrower vis is intra-package only; the
-/// row is an ordinary decl). A `host async fn`'s ret shape is
-/// `Shape::future(answer)` — the asyncness is the type.
+/// The compiler-side identity of one host row: its package, its module
+/// row and its leaf name. The VM never sees this value; the Linker maps
+/// it to a dense `HostBindingId` and emits only that plus a display
+/// label.
+#[derive(Clone, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub struct HostKey {
+    /// the owning package's identity
+    pub spec: Spec,
+    /// the declaring module row (`ModuleId(0)` is forced for the marked
+    /// engine prelude's flat host pkg)
+    pub module: ModuleId,
+    /// the row's leaf name (`connect`, `reflect_type_name`, `trace_len`)
+    pub name: Box<str>,
+}
+
+impl HostKey {
+    /// Construct a host key from its three exact parts.
+    pub fn new(spec: Spec, module: ModuleId, name: impl Into<Box<str>>) -> HostKey {
+        HostKey {
+            spec,
+            module,
+            name: name.into(),
+        }
+    }
+
+    /// The declaration-derived constructor: the engine prelude's flat
+    /// host namespace forces `ModuleId(0)`; every other package keeps
+    /// the declaring module row.
+    pub fn for_decl(spec: &Spec, module: ModuleId, name: &str, engine_builtin: bool) -> HostKey {
+        HostKey {
+            spec: spec.clone(),
+            module: if engine_builtin { ModuleId(0) } else { module },
+            name: name.into(),
+        }
+    }
+
+    /// The explicit constructor for the engine's flat `builtin` host pkg:
+    /// the builtin package spec with `ModuleId(0)`.
+    pub fn builtin(spec: &Spec, leaf: &str) -> HostKey {
+        HostKey {
+            spec: spec.clone(),
+            module: ModuleId(0),
+            name: leaf.into(),
+        }
+    }
+
+    /// The owning package key.
+    pub fn spec(&self) -> &Spec {
+        &self.spec
+    }
+
+    /// The module row.
+    pub fn module(&self) -> ModuleId {
+        self.module
+    }
+
+    /// The leaf name.
+    pub fn name(&self) -> &str {
+        &self.name
+    }
+
+    /// The display-only label (`pkg:module:leaf`, `pkg:leaf` at the
+    /// root, e.g. `builtin:reflect_type_name`). Derived once from the
+    /// compiler's module-path metadata; no lookup ever parses it.
+    pub fn display(&self, module_path: &str) -> Box<str> {
+        let mut out = String::new();
+        out.push_str(self.spec.pkg());
+        let module = crate::mods::ModuleEdges::name_of(module_path);
+        if !module.is_empty() {
+            out.push(':');
+            out.push_str(&module);
+        }
+        out.push(':');
+        out.push_str(&self.name);
+        out.into()
+    }
+}
+
+/// One declared host row: its key, the signature as shapes, and the
+/// declared vis (`is_pub` — the export-row gate: `Vis::Pub` crosses, any
+/// narrower vis is intra-package only; the row is an ordinary decl). A
+/// `host async fn`'s ret shape is `Shape::future(answer)` — the
+/// asyncness is the type.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct HostRow {
-    /// the module's segments relative to the pkg root, root first (empty
-    /// for a row on the root surface; `["net"]` / `["net", "tls"]` under
-    /// a `mod` tree)
-    pub(crate) module: Box<[Box<str>]>,
-    /// the row's own name (`connect`) — never path-qualified
-    pub(crate) name: String,
+    /// the compiler-side host identity
+    pub(crate) key: HostKey,
     /// The signature as SHAPES (the shaped host contract, L5) — the
     /// structural spelling both sides of the boundary compare. The
     /// compile lane resolves them to type ids ONCE per row through
@@ -74,25 +149,9 @@ pub struct HostRow {
 }
 
 impl HostRow {
-    /// The scope-relative registration spelling: `name` at the root,
-    /// `module::…::name` under a module (each module segment a `::`
-    /// component — `["net", "tls"]` + `handshake` spells
-    /// `net::tls::handshake`) — what the VM's `rut_vm::HostPkg` builder
-    /// accepts and the package table's per-scope keys carry (the pkg
-    /// scope prefixes at the install).
-    pub fn rel_name(&self) -> String {
-        let mut out = String::new();
-        for seg in self.module.iter() {
-            if !out.is_empty() {
-                out.push_str("::");
-            }
-            out.push_str(seg);
-        }
-        if !out.is_empty() {
-            out.push_str("::");
-        }
-        out.push_str(&self.name);
-        out
+    /// The row's compiler-side host identity.
+    pub fn key(&self) -> &HostKey {
+        &self.key
     }
 
     /// The row's value-signature parameter shapes (the type-parameter
@@ -106,13 +165,77 @@ impl HostRow {
         self.ret
     }
 
-    /// The FULL registration name — `pkg::path::name` (`myhost::net::connect`).
-    /// The one source for the registration string: the export rows'
-    /// host ids and the expected-fns table both spell it
-    /// through here; flat rows are the empty-module case — they spell
-    /// `pkg::name` (`myhost::name`).
-    pub(crate) fn full_name(&self, pkg: &str) -> String {
-        format!("{pkg}::{}", self.rel_name())
+    /// The row's declared type-parameter count.
+    pub fn type_params(&self) -> usize {
+        self.type_params
+    }
+
+    /// The row's leaf name.
+    pub fn name(&self) -> &str {
+        &self.key.name
+    }
+
+    /// Is the row exported?
+    pub fn is_pub(&self) -> bool {
+        self.is_pub
+    }
+}
+
+/// The pure compiler binding pass's answer: every distinct compiler
+/// `HostKey` mapped to a dense `HostBindingId`, assigned in sorted key
+/// order so the mapping is deterministic for a given package set. The
+/// same map feeds the Linker's `HostFuncCode.binding` and the driver's
+/// post-compile plan.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct HostBindings {
+    ids: BTreeMap<HostKey, HostBindingId>,
+    keys: Vec<HostKey>,
+}
+
+impl HostBindings {
+    pub(crate) fn from_keys(keys: impl IntoIterator<Item = HostKey>) -> HostBindings {
+        let set: BTreeSet<HostKey> = keys.into_iter().collect();
+        let mut ids = BTreeMap::new();
+        let mut ordered = Vec::with_capacity(set.len());
+        for (i, key) in set.into_iter().enumerate() {
+            let id = HostBindingId::from_bits(i as u32);
+            ids.insert(key.clone(), id);
+            ordered.push(key);
+        }
+        HostBindings { ids, keys: ordered }
+    }
+
+    /// The dense id of one host key, if the loaded packages declare it.
+    pub fn id(&self, key: &HostKey) -> Option<HostBindingId> {
+        self.ids.get(key).copied()
+    }
+
+    /// The host key a dense id names.
+    pub fn key(&self, id: HostBindingId) -> Option<&HostKey> {
+        self.keys.get(id.as_bits() as usize)
+    }
+
+    /// Every `(key, id)` pair in dense id order.
+    pub fn iter(&self) -> impl Iterator<Item = (&HostKey, HostBindingId)> + '_ {
+        self.keys
+            .iter()
+            .enumerate()
+            .map(|(i, k)| (k, HostBindingId::from_bits(i as u32)))
+    }
+
+    /// Every host key in dense id order.
+    pub fn keys(&self) -> impl Iterator<Item = &HostKey> + '_ {
+        self.keys.iter()
+    }
+
+    /// The number of distinct host bindings.
+    pub fn len(&self) -> usize {
+        self.keys.len()
+    }
+
+    /// Are there no host bindings?
+    pub fn is_empty(&self) -> bool {
+        self.keys.is_empty()
     }
 }
 

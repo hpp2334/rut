@@ -21,7 +21,7 @@ fn the_loop_drains_tasks_timers_and_host_futures_to_idle() {
     let fnil = p.fut_ty(TY_NIL);
     let (tx, rx) = mpsc::channel::<Sender<i64>>();
     let mut hosts = HostRegistry::new();
-    rut_vm::register_async!(hosts, "hp", () -> i64, move || {
+    rut_vm::register_async!(hosts, super::bid("hp"), () -> i64, move || {
         let (stx, srx) = rut_vm::oneshot::<i64>();
         let _ = tx.send(stx);
         async move {
@@ -119,9 +119,12 @@ fn the_loop_drains_tasks_timers_and_host_futures_to_idle() {
     let (log_reg, logs) = log_hosts();
     let _ = log_reg;
     let sink = logs.clone();
-    hosts.register::<_, (i64,), (), _>("futlog", move |_vm: &mut rut_vm::interp::Vm, x: i64| {
-        sink.borrow_mut().push(x);
-    });
+    hosts.register::<_, (i64,), (), _>(
+        super::bid("futlog"),
+        move |_vm: &mut rut_vm::interp::Vm, x: i64| {
+            sink.borrow_mut().push(x);
+        },
+    );
     let mut vm = p.boot(hosts);
     vm.call::<_, ()>("main", ()).expect("main runs");
     // the jobs run in run_ready: the timer task parks, the host job
@@ -155,7 +158,7 @@ fn nonblock_answers_wouldblock_with_only_host_work_left() {
     let fi64 = p.fut_ty(TY_I64);
     let (tx, rx) = mpsc::channel::<Sender<i64>>();
     let mut hosts = HostRegistry::new();
-    rut_vm::register_async!(hosts, "hp", () -> i64, move || {
+    rut_vm::register_async!(hosts, super::bid("hp"), () -> i64, move || {
         let (stx, srx) = rut_vm::oneshot::<i64>();
         let _ = tx.send(stx);
         async move {
@@ -215,9 +218,12 @@ fn nonblock_answers_wouldblock_with_only_host_work_left() {
     let (log_reg, logs) = log_hosts();
     let _ = log_reg;
     let sink = logs.clone();
-    hosts.register::<_, (i64,), (), _>("futlog", move |_vm: &mut rut_vm::interp::Vm, x: i64| {
-        sink.borrow_mut().push(x);
-    });
+    hosts.register::<_, (i64,), (), _>(
+        super::bid("futlog"),
+        move |_vm: &mut rut_vm::interp::Vm, x: i64| {
+            sink.borrow_mut().push(x);
+        },
+    );
     let mut vm = p.boot(hosts);
     vm.call::<_, ()>("main", ()).expect("main runs");
     vm.run_ready().expect("the task parks on the host future");
@@ -287,7 +293,7 @@ fn pending_tasks_counts_ready_timers_host_and_fuel() {
         let fnil = p.fut_ty(TY_NIL);
         let (tx, rx) = mpsc::channel::<Sender<i64>>();
         let mut hosts = HostRegistry::new();
-        rut_vm::register_async!(hosts, "hp", () -> i64, move || {
+        rut_vm::register_async!(hosts, super::bid("hp"), () -> i64, move || {
             let (stx, srx) = rut_vm::oneshot::<i64>();
             let _ = tx.send(stx);
             async move {
@@ -637,7 +643,7 @@ fn a_host_body_may_call_back_into_the_machine_from_a_task() {
         vec![0],
     );
     p.offer("nlog", nlog);
-    hosts.register::<_, (), (), _>("nested", |vm: &mut rut_vm::interp::Vm| {
+    hosts.register::<_, (), (), _>(super::bid("nested"), |vm: &mut rut_vm::interp::Vm| {
         vm.call::<_, ()>("nlog", ())
     });
     let nested = p.host_row("nested", vec![], TY_NIL);
@@ -688,9 +694,12 @@ fn a_host_body_may_call_back_into_the_machine_from_a_task() {
     let (log_reg, logs) = log_hosts();
     let _ = log_reg;
     let sink = logs.clone();
-    hosts.register::<_, (i64,), (), _>("futlog", move |_vm: &mut rut_vm::interp::Vm, x: i64| {
-        sink.borrow_mut().push(x);
-    });
+    hosts.register::<_, (i64,), (), _>(
+        super::bid("futlog"),
+        move |_vm: &mut rut_vm::interp::Vm, x: i64| {
+            sink.borrow_mut().push(x);
+        },
+    );
     let mut vm = p.boot(hosts);
     vm.call::<_, ()>("main", ()).expect("main runs");
     vm.run_until_idle(Wait::NonBlock).expect("clean drain");

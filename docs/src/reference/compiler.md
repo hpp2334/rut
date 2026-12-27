@@ -34,11 +34,15 @@ the packages in topological order, and hands the compiled data to the
 Linker lays the one `Program` and calls `Program::finish`.
 
 A package's module files share that compile. Every module's ordinary
-bodies and host rows compile in its package: a `host function` row is a
-declared free row whose body is a host-bound thunk (its `funcs` entry
-carries the callback registration string), and an `export` row joins the
-package's surfaces like any other decl. The embedder binds the host rows
-at boot.
+bodies and host rows compile in its package: a `host function` /
+`host async function` row is a declared free row carrying the compiler
+identity `HostKey { spec: Spec, module: ModuleId, name: Box<str> }` in a
+`HostRowRecord` and a `BodyCode::Host(HostBodyCode { host_key, params,
+ret })` body; the Linker resolves the key to a dense `HostBindingId` and
+emits `Func::Host(HostFuncCode { binding, label, params, ret })` in the
+program's function table. An `export` row joins the package's surfaces
+like any other decl. The embedder binds the host rows by binding id at
+boot ([Host functions](host-fns.md)).
 
 ## Keys, local ids, and compiled data
 
@@ -49,8 +53,11 @@ two vocabularies:
   a declaration; `TypeKey` names a type (`Fixed`, `Decl { decl, type_args }`,
   `GenericParam`, `Array`, `Opt`, `Map`, `Tuple`, `Fn`, `Future`,
   `IfaceObj`, `CaptureCell`, `Derived`, `Member`); `IfaceKey` names an
-  interface descriptor; `BodyKey` names a body (`Node { node, type_args }`,
-  `EngineNative`); `ConstValue` carries a constant. A key
+  interface descriptor; `BodyKey` names a body (`Node { node, type_args }`
+  — there is no intrinsic-only or family body key); `ConstValue` carries
+  a constant. A host row's compiler identity is its structured `HostKey
+  { spec, module, name }` (`Spec` and `ModuleId` stay in `rut-compiler`,
+  never in the IR/VM). A key
   is canonical by construction — there is no canonicalizer, and there is
   no `TypeId` inside a package's own tables.
 - **Local ids** reference a package's own tables: `LocalTy`,
@@ -67,9 +74,11 @@ re-export edges, namespaces, visibility and capability gates), `decls`
 (all `DeclSpec`s: structs with methods/fields/impls, enums, interfaces,
 methods, functions, constants, aliases), `types` (each row is its key, its
 `TyKind`, and a stored label only for `CaptureCell`/`Derived`), `ifaces`
-(keyed descriptors), `bodies` (`BodyKey` plus optional code), `consts`,
+(keyed descriptors), `bodies` (`BodyKey` plus optional `BodyCode` —
+`Rut(FuncCode)` or `Host(HostBodyCode)`), `consts`,
 `templates`, `specializations`, `offers`, `dispatch` (vtables,
-disposals, type-impl pairs), and `host_rows`. A body entry with no code
+disposals, type-impl pairs), and `host_rows` (`HostRowRecord { key,
+decl, host_key, params, ret, type_params }`). A body entry with no code
 references a body another package compiled; one key has one body
 program-wide (K5).
 
@@ -97,7 +106,7 @@ diagnostics are one list that stops the schedule.
 | collect the graph | `rut-compiler/graph` | manifests → `ProgramGraph` | collect once, gate every package, hand each compile its `CompiledDeps`, compile in topological order |
 | `ImportResolver::resolve` (in `Compile::compile`) | `rut-compiler/pkg` | package trees + `CompiledDeps` → `ImportIndex` | package-owned; runs before `Compile::over`; reports I1–I3 |
 | `Compile::over` | `Compile` | `Reached` → the actor's tables | the actor's one constructor: copies the package's name table (N2), re-mints reached owners (N5), makes `Types` |
-| `Compile::lay_hosts` | `Compile` | host/intrinsic declarations → `HostRows` | declared free rows (an async row answers `Future<T>`) |
+| `Compile::lay_hosts` | `Compile` | `Linkage::Host` declarations → `HostRows` | `HostKey` + `BodyCode::Host` rows; an async row is one row whose ret is `Future<T>` |
 | `Compile::bind_deps` / `Compile::check_bound` | `Compile` | compiled-data surfaces → `Bound` | binds imported declarations by key; checks every import leaf |
 | `Compile::declare_all` | `Compile` | package files → `DeclEntry` rows in `Build` | names bind in `PkgScope`; declared types, fields, interfaces, const rows |
 | `Compile::typecheck_own` | `Compile` | every own body root → typed IR in `Build` | walks every root in order with continue-on-failure |
@@ -112,7 +121,7 @@ diagnostics are one list that stops the schedule.
 | `Compile::build_vtables` | `Compile` | settled dispatch tables | fills pairs added by private bodies and closed unions |
 | `Compile::specialize` | `Compile` | `(Template, type_args)` → `LocalBody` | asked at the call/member sites |
 | `Compile::snapshot` | `Compile` | package state → `PkgCompiledData` | the compile's one read-half door |
-| `Linker::link` | `rut-compiler/link` | compiled data graph → `Program` | assigns final ids, lays rows, checks L1–L4, finishes |
+| `Linker::link` | `rut-compiler/link` | compiled data graph → `Program` | assigns final ids, maps `HostKey → HostBindingId`, emits `Func::Rut`/`Func::Host`, checks L1–L4, finishes |
 
 The middle stages are deliberately **one crate**: `Compile` is the
 actor every stage is a method on — it owns the name world, the type
@@ -145,8 +154,8 @@ Name resolution walks the AST and binds every path to a symbol:
   `__builtin_typeof T` — the raw-id word under the fold — is
   spellable only inside the engine package (`builtin`).
 - `host` surface references resolve against the declaration
-  surfaces of the packages the module imports, with slot ids attached to
-  every member reference.
+  surfaces of the packages the module imports, binding each call to the
+  row's declaration key (`CallTarget::Host`).
 
 ## Typecheck
 
@@ -248,19 +257,53 @@ compile-side context (`CompileLabels`) and the Linker-side context
 
 ## Host rows and intrinsics
 
-A `host function` / `host async function` declaration is a free host row:
-`Compile::lay_hosts` resolves its wire signature once and records its
-`HostRowRecord`. A host async row's signature answers `Future<T>` (the
-`async` modifier wraps the ret shape/key); every host call lowers to
-`Call` of the thunk — one row, no synthesized family. A generic plain host row
-prepends one `Op::Const { TypeId }` per type parameter ahead of the value
-arguments. Intrinsic members (`StackTrace`, `Weak`) are not host rows:
-their `DeclSpec::Method` carries a `native: Option<NativeId>`, and the
-first calling compile synthesizes the `EngineNative(id)` body from the
-intrinsic table's `NativeEntry` wire signature. `reflect_*` rows are
-declared free intrinsic declarations rendered as host thunks; launcher
-rows lower to `Op::CallNat`; codec and panic rows lower inline. There is
-no declaration-stub body pass.
+There are two source linkages and **one host-row model**:
+
+- **`Linkage::Host`** (`host function` / `host async function`) is owned
+  by `Compile::lay_hosts`. Every row gets a `HostRowRecord` and a
+  `BodyCode::Host(HostBodyCode { host_key, params, ret })` under
+  `BodyKey::Node { node: decl, type_args: [] }`. `HostKey::for_decl`
+  keeps the declaring module row for an ordinary package and forces
+  `ModuleId(0)` only for the marked engine prelude (`Pkg.engine_builtin`,
+  never a package merely named `builtin`). A host async row is one row
+  whose ret shape/key is `Future<T>` — async is a type fact, not a
+  family: no async flag, no suffix expansion, no extra rows. A generic
+  host row prepends one `Op::Const { TypeId }` per type parameter ahead
+  of its value arguments.
+- **`Linkage::Intrinsic`** is owned by the intrinsic lane.
+  Compiler-lowered inline/launcher rows (`panic`, the codec family, the
+  seven launcher rows) lower through `NativeTable` shapes to
+  `CallTarget::Intrinsic`/`Op::CallNat`/inline ops and mint no host row.
+  Host-backed intrinsic rows — free `reflect_*` declarations and
+  `StackTrace`/`Weak` members — are **ordinary host rows** too: the
+  first lowering reference synthesizes a `BodyCode::Host` under the
+  declaration/member `BodyKey::Node` with `HostKey::builtin(&spec, leaf)`
+  (`(builtin Spec, ModuleId(0), leaf)`), where the leaf is the
+  declaration spelling (`reflect_type_name`) for a free row and the
+  `NativeEntry.host` flat VM name (`capture_stacktrace`, `trace_len`,
+  `weak_new`, …) for a member. There is no `BodyKey::EngineNative` and
+  no intrinsic-only host target/registry. `NativeTable` remains the
+  lowering shape/class table and the flat builtin leaf source, never a
+  registration string. There is no declaration-stub body pass and no
+  `reflect_` prefix test.
+
+A pure compiler `HostBindings` pass over the loaded packages assigns one
+dense `HostBindingId` per distinct `HostKey` in sorted, deterministic
+order — covering `Linkage::Host` rows plus host-backed intrinsic rows.
+The Linker maps each host `BodyCode` through that table, remaps its
+`params`/`ret` type ids, and emits `Func::Host(HostFuncCode { binding,
+label, params, ret })`; `label` is display-only, rendered once from
+`HostKey::display(module_path)` (`pkg:module:leaf`, `pkg:leaf` at the
+root, `builtin:leaf` for the flat builtin pkg). L4 rejects an equal
+`HostKey` landing twice. Every host call lowers to `Op::Call` of the
+row's dense function id — no registration string, no name lookup at
+boot or run. The demand side reads the same records:
+`LoadedPackages::host_rows()` answers only `Linkage::Host` rows with
+their structured `HostKey` and shapes; `host_locator(package,
+module_path, leaf)` and `host_key_in(spec, module_path, leaf)` resolve
+exact source locators against the loaded module trees (exact module
+paths, doubled spellings refused); `Compilation` and `LoadedPackages`
+expose the `HostKey → HostBindingId` mapping through `host_bindings()`.
 
 ## Optimization
 
@@ -292,19 +335,23 @@ The Linker reads compiled data only and mints every program id:
 
 1. assign type, interface, const and body ids in a first pass, skipping
    open rows (`key.mentions_generic_param()`) — boot `Fixed` rows map to
-   themselves;
+   themselves; the `HostBindings` table already fixes every
+   `HostKey → HostBindingId`;
 2. lay the type rows, interface descriptors, consts and bodies in a
    second pass, mapping local ids to final ids and labels through
    `GraphLabels` and re-minting every laid `Name` into one link-local
-   table (well-known ids keep theirs);
+   table (well-known ids keep theirs); a `BodyCode::Rut` becomes
+   `Func::Rut`, a `BodyCode::Host` becomes `Func::Host` with the mapped
+   binding id and `HostKey::display` label;
 3. compute the final interface slot table in topological iface order and
    map each package's local slot offsets into it;
 4. renumber each kept body's types and `Ref::Fn`/`Ref::Slot`/`Ref::Const`
    operands;
 5. assemble the `Program` with mapped `DispatchRows` (default `None`
    rows for all final types), run the L1–L4 checks (missing body, missing
-   vtable fill, host constraints, duplicate registration), prove
-   `Program::unsettled_ref()` answers `None`, and call `Program::finish`.
+   vtable fill, host constraints, duplicate `HostKey`), prove
+   `Program::unsettled_ref()` answers `None` (host `params`/`ret` type
+   sites included), and call `Program::finish`.
 
 ## Async lowering
 

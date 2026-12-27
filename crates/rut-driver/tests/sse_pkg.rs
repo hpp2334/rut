@@ -31,7 +31,6 @@ const PKG: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/data/ssepkg");
 /// parser test that sends would answer a loud Err).
 fn vm_at(dir: &str) -> Vm {
     let bundle = rut_native::dir_pkgs(Path::new(dir)).expect("pack the fixture");
-    let ctx = bundle.host_pkg_ctx();
     let compiled = rut_driver::Session::builder()
         .bundle(bundle)
         .build()
@@ -48,15 +47,18 @@ fn vm_at(dir: &str) -> Vm {
             .collect::<Vec<_>>()
             .join("\n")
     );
+    let plan = compiled.host_plan().clone();
+    let ctx = plan.context();
     let flat = compiled.graph.program.expect("linked program");
     let mut hosts = rut_vm::interp::HostRegistry::new();
+    plan.install_engine(&mut hosts);
     // the closure's declared rows: the http rows over a never-fired
     // fixture (the parser tests send nothing)
     let (http_pkg, _fx) = rut_http::pkg_with(|_m, _u, _h, _b| {
         Err("sse_pkg: the parser fixture never sends".to_string())
     });
     for h in http_pkg.hosts {
-        hosts.install_host_pkg(&ctx, h);
+        plan.install_pkg(&mut hosts, &ctx, h);
     }
     hosts.verify_against(&ctx.flatten());
     let limits = rut_vm::interp::Limits {

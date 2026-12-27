@@ -178,22 +178,23 @@ fn boot(
         heap_limit_bytes: Some(64 * 1024 * 1024),
     };
     // the raw rgh_host rows join the compiled registry
+    let plan = compiled.host_plan().clone();
     let hosts = &mut compiled.hosts;
     let out_sink = sinks.out.clone();
-    rut_vm::register!(hosts, "rgh_host::out", (&str,) -> (),
+    rut_vm::register!(hosts, plan.binding_id("rgh_host", "index.rut", "out").expect("rgh_host row"), (&str,) -> (),
     move |_vm: &mut Vm, line: &str| -> Result<(), Trap> {
         out_sink.borrow_mut().push(line.to_string());
         Ok(())
     });
     let err_sink = sinks.err.clone();
-    rut_vm::register!(hosts, "rgh_host::eprint", (&str,) -> (),
+    rut_vm::register!(hosts, plan.binding_id("rgh_host", "index.rut", "eprint").expect("rgh_host row"), (&str,) -> (),
     move |_vm: &mut Vm, line: &str| -> Result<(), Trap> {
         err_sink.borrow_mut().push(line.to_string());
         Ok(())
     });
     let files_sink = sinks.files.clone();
     let fail_sink = sinks.fail_write.clone();
-    rut_vm::register!(hosts, "rgh_host::write_file", (&str, Vec<u8>) -> Option<String>,
+    rut_vm::register!(hosts, plan.binding_id("rgh_host", "index.rut", "write_file").expect("rgh_host row"), (&str, Vec<u8>) -> Option<String>,
     move |_vm: &mut Vm, dest: &str, data: Vec<u8>| -> Result<Option<String>, Trap> {
         let fail = fail_sink.borrow();
         if let Some((path, text)) = fail.as_ref() {
@@ -207,7 +208,7 @@ fn boot(
     });
     let files_sink = sinks.files.clone();
     let fail_sink = sinks.fail_write.clone();
-    rut_vm::register!(hosts, "rgh_host::append_file", (&str, Vec<u8>) -> Option<String>,
+    rut_vm::register!(hosts, plan.binding_id("rgh_host", "index.rut", "append_file").expect("rgh_host row"), (&str, Vec<u8>) -> Option<String>,
     move |_vm: &mut Vm, dest: &str, data: Vec<u8>| -> Result<Option<String>, Trap> {
         let fail = fail_sink.borrow();
         if let Some((path, text)) = fail.as_ref() {
@@ -221,7 +222,7 @@ fn boot(
     });
     let code_sink = sinks.code.clone();
     let exited_sink = sinks.exited.clone();
-    rut_vm::register!(hosts, "rgh_host::exit", (i32,) -> (),
+    rut_vm::register!(hosts, plan.binding_id("rgh_host", "index.rut", "exit").expect("rgh_host row"), (i32,) -> (),
     move |_vm: &mut Vm, code: i32| -> Result<(), Trap> {
         *code_sink.borrow_mut() = Some(code);
         *exited_sink.borrow_mut() = true;
@@ -879,15 +880,16 @@ fn the_one_shot_law_degrades_second_takers() {
         heap_limit_bytes: Some(16 * 1024 * 1024),
     };
     // the raw rgh_host rows join the compiled registry
+    let plan = compiled.host_plan().clone();
     let hosts = &mut compiled.hosts;
     let out_sink = sinks.out.clone();
-    rut_vm::register!(hosts, "rgh_host::out", (&str,) -> (),
+    rut_vm::register!(hosts, plan.binding_id("rgh_host", "index.rut", "out").expect("rgh_host row"), (&str,) -> (),
     move |_vm: &mut Vm, line: &str| -> Result<(), Trap> {
         out_sink.borrow_mut().push(line.to_string());
         Ok(())
     });
     let err_sink = sinks.err.clone();
-    rut_vm::register!(hosts, "rgh_host::eprint", (&str,) -> (),
+    rut_vm::register!(hosts, plan.binding_id("rgh_host", "index.rut", "eprint").expect("rgh_host row"), (&str,) -> (),
     move |_vm: &mut Vm, line: &str| -> Result<(), Trap> {
         err_sink.borrow_mut().push(line.to_string());
         Ok(())
@@ -895,19 +897,19 @@ fn the_one_shot_law_degrades_second_takers() {
     // the probe never touches the files or the exit row, but the decl
     // contract is TOTAL — every mounted row binds something
     let files_sink = sinks.files.clone();
-    rut_vm::register!(hosts, "rgh_host::write_file", (&str, Vec<u8>) -> Option<String>,
+    rut_vm::register!(hosts, plan.binding_id("rgh_host", "index.rut", "write_file").expect("rgh_host row"), (&str, Vec<u8>) -> Option<String>,
     move |_vm: &mut Vm, dest: &str, data: Vec<u8>| -> Result<Option<String>, Trap> {
         files_sink.borrow_mut().push(('W', dest.to_string(), data));
         Ok(None)
     });
     let files_sink = sinks.files.clone();
-    rut_vm::register!(hosts, "rgh_host::append_file", (&str, Vec<u8>) -> Option<String>,
+    rut_vm::register!(hosts, plan.binding_id("rgh_host", "index.rut", "append_file").expect("rgh_host row"), (&str, Vec<u8>) -> Option<String>,
     move |_vm: &mut Vm, dest: &str, data: Vec<u8>| -> Result<Option<String>, Trap> {
         files_sink.borrow_mut().push(('A', dest.to_string(), data));
         Ok(None)
     });
     let code_sink = sinks.code.clone();
-    rut_vm::register!(hosts, "rgh_host::exit", (i32,) -> (),
+    rut_vm::register!(hosts, plan.binding_id("rgh_host", "index.rut", "exit").expect("rgh_host row"), (i32,) -> (),
     move |_vm: &mut Vm, code: i32| -> Result<(), Trap> {
         *code_sink.borrow_mut() = Some(code);
         Ok(())
@@ -1003,15 +1005,16 @@ fn live_smoke_over_the_real_cdn() {
         heap_limit_bytes: Some(64 * 1024 * 1024),
     };
     // the raw rgh_host rows join the compiled registry
+    let plan = compiled.host_plan().clone();
     let hosts = &mut compiled.hosts;
     let out_sink = sinks.out.clone();
-    rut_vm::register!(hosts, "rgh_host::out", (&str,) -> (),
+    rut_vm::register!(hosts, plan.binding_id("rgh_host", "index.rut", "out").expect("rgh_host row"), (&str,) -> (),
     move |_vm: &mut Vm, line: &str| -> Result<(), Trap> {
         out_sink.borrow_mut().push(line.to_string());
         Ok(())
     });
     let err_sink = sinks.err.clone();
-    rut_vm::register!(hosts, "rgh_host::eprint", (&str,) -> (),
+    rut_vm::register!(hosts, plan.binding_id("rgh_host", "index.rut", "eprint").expect("rgh_host row"), (&str,) -> (),
     move |_vm: &mut Vm, line: &str| -> Result<(), Trap> {
         err_sink.borrow_mut().push(line.to_string());
         Ok(())
@@ -1019,19 +1022,19 @@ fn live_smoke_over_the_real_cdn() {
     // the list smoke never touches the files, but the decl contract is
     // total
     let files_sink = sinks.files.clone();
-    rut_vm::register!(hosts, "rgh_host::write_file", (&str, Vec<u8>) -> Option<String>,
+    rut_vm::register!(hosts, plan.binding_id("rgh_host", "index.rut", "write_file").expect("rgh_host row"), (&str, Vec<u8>) -> Option<String>,
     move |_vm: &mut Vm, dest: &str, data: Vec<u8>| -> Result<Option<String>, Trap> {
         files_sink.borrow_mut().push(('W', dest.to_string(), data));
         Ok(None)
     });
     let files_sink = sinks.files.clone();
-    rut_vm::register!(hosts, "rgh_host::append_file", (&str, Vec<u8>) -> Option<String>,
+    rut_vm::register!(hosts, plan.binding_id("rgh_host", "index.rut", "append_file").expect("rgh_host row"), (&str, Vec<u8>) -> Option<String>,
     move |_vm: &mut Vm, dest: &str, data: Vec<u8>| -> Result<Option<String>, Trap> {
         files_sink.borrow_mut().push(('A', dest.to_string(), data));
         Ok(None)
     });
     let code_sink = sinks.code.clone();
-    rut_vm::register!(hosts, "rgh_host::exit", (i32,) -> (),
+    rut_vm::register!(hosts, plan.binding_id("rgh_host", "index.rut", "exit").expect("rgh_host row"), (i32,) -> (),
     move |_vm: &mut Vm, code: i32| -> Result<(), Trap> {
         *code_sink.borrow_mut() = Some(code);
         Ok(())

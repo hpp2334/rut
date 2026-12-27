@@ -95,11 +95,12 @@ fn bundle_parse_once_offers_many_across_runs() {
 
 /// Boot a linked program and call its offer — the run-behavior probe.
 fn run_offer(program: rut_ir::program::Program) -> i64 {
+    let hosts = common::engine_hosts(&program);
     let flat = program;
     let mut vm = rut_vm::interp::Vm::builder()
         .program(std::rc::Rc::new(flat))
         .limits(rut_vm::interp::Limits::default())
-        .hosts(rut_vm::interp::HostRegistry::new())
+        .hosts(hosts)
         .build()
         .expect("boot");
     vm.call("go", ()).expect("run")
@@ -112,7 +113,10 @@ fn run_offer(program: rut_ir::program::Program) -> i64 {
 #[test]
 fn pkg_host_offers_the_host_bodies() {
     let mut sample = rut_vm::HostPkg::new("sample_host");
-    sample.register::<_, (i64,), i64, _>("twice", |_vm: &mut rut_vm::interp::Vm, v: i64| v * 2);
+    sample.register::<_, (i64,), i64, _>(
+        ("index.rut", "twice"),
+        |_vm: &mut rut_vm::interp::Vm, v: i64| v * 2,
+    );
     // the demand side: the row derives from the pkg's own source
     let surface = rut_driver::Pkg::builder(
         "sample_host",

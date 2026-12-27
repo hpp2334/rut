@@ -456,35 +456,23 @@ handler_async!(A1, A2, A3, A4, A5, A6);
 handler_async!(A1, A2, A3, A4, A5, A6, A7);
 handler_async!(A1, A2, A3, A4, A5, A6, A7, A8);
 
-/// The registration sugar: writes the name and the callable, nothing
-/// else — the marker tuple comes from the closure's own param types.
-/// The plain `register` method infers single-param closures on its own;
-/// from two params on, the compiler needs the marker spelled, and this
-/// macro spells it from the shape you already wrote:
+/// The raw registration sugar: takes an explicit dense `HostBindingId`
+/// expression and the callable (never a concatenated name string). The
+/// marker tuple comes from the closure's own param types.
 ///
 /// ```ignore
-/// rut_vm::register!(hosts, "calc::hypot", |vm: &mut Vm, a: f64, b: f64| -> Result<f64, Trap> {
-///     Ok(a.hypot(b))
-/// });
-/// ```
-/// The registration sugar for shapes the compiler cannot infer on its
-/// own (two params and up): spell the marker tuple once and the closure
-/// stays plain — no turbofish, no param annotations, the expected
-/// signature does the typing.
-///
-/// ```ignore
-/// rut_vm::register!(hosts, "calc::hypot", (f64, f64) -> f64, |vm, a, b| a.hypot(b));
-/// rut_vm::register!(hosts, "re::boost", (i64,) -> i64, |vm, x| {
+/// rut_vm::register!(hosts, id, (f64, f64) -> f64, |vm, a, b| a.hypot(b));
+/// rut_vm::register!(hosts, id, (i64,) -> i64, |vm, x| {
 ///     let y: i64 = vm.call("inner", (x,))?;
 ///     Ok(y + 1)
 /// });
 /// ```
 #[macro_export]
 macro_rules! register {
-    ($hosts:expr, $name:literal, ($($t:ty),* $(,)?) -> $ret:ty, $closure:expr $(,)?) => {
-        $hosts.register::<_, ($($t,)*), $ret, _>($name, $closure)
+    ($hosts:expr, $id:expr, ($($t:ty),* $(,)?) -> $ret:ty, $closure:expr $(,)?) => {
+        $hosts.register::<_, ($($t,)*), $ret, _>($id, $closure)
     };
-    ($hosts:expr, $name:literal, ($($t:ty),* $(,)?), $closure:expr $(,)?) => {
-        $hosts.register::<_, ($($t,)*), _, _>($name, $closure)
+    ($hosts:expr, $id:expr, ($($t:ty),* $(,)?), $closure:expr $(,)?) => {
+        $hosts.register::<_, ($($t,)*), _, _>($id, $closure)
     };
 }

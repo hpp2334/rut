@@ -25,15 +25,16 @@ pub fn zip() -> &'static [u8] {
 /// argument — the handshake is the identity).
 fn host_pkg() -> HostPkg {
     let mut pkg = HostPkg::new("myhost");
-    // the root's own flat row (`myhost::legacy_ping` at the install)
-    pkg.register::<_, (), bool, _>("legacy_ping", |_vm: &mut Vm| true);
-    // the tree's first level (`myhost::net::connect`)
-    pkg.register::<_, (&str,), OpaqueRef, _>("net::connect", |vm: &mut Vm, url: &str| {
-        vm.alloc_opaque_str(url.to_string())
-    });
-    // the tree's second level (`myhost::net::tls::handshake`)
+    // the root's own flat row
+    pkg.register::<_, (), bool, _>(("index.rut", "legacy_ping"), |_vm: &mut Vm| true);
+    // the tree's first level
+    pkg.register::<_, (&str,), OpaqueRef, _>(
+        ("net/index.rut", "connect"),
+        |vm: &mut Vm, url: &str| vm.alloc_opaque_str(url.to_string()),
+    );
+    // the tree's second level
     pkg.register::<_, (OpaqueRef,), OpaqueRef, _>(
-        "net::tls::handshake",
+        ("net/tls/index.rut", "handshake"),
         |_vm: &mut Vm, c: OpaqueRef| c,
     );
     pkg.build()

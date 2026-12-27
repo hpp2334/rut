@@ -126,10 +126,8 @@ impl Compile<'_> {
         ir: &TypedIr,
         cap_specs: Vec<(LocalRef, BindingPlace)>,
     ) -> TcResult<()> {
-        let node = match &body_key {
-            BodyKey::Node { node, .. } => node.clone(),
-            BodyKey::EngineNative(_) => return Err(()),
-        };
+        let BodyKey::Node { node, .. } = &body_key;
+        let node = node.clone();
         let sp = ir.span(ir.body);
         let at = sp.range(0, 0);
         let n_caps = cap_specs.len() as u32;
@@ -220,7 +218,8 @@ impl Compile<'_> {
                 child.verify_bindings(ir)?;
                 let code = child.build_into(shape)?;
                 frames.pop(mark);
-                this.build.define_body(body_key, code);
+                this.build
+                    .define_body(body_key, crate::keyed::BodyCode::Rut(code));
                 Ok(())
             },
         )

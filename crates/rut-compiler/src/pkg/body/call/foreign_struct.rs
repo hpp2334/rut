@@ -539,7 +539,10 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             vis: FieldVis::Pub,
         };
         let body = match native {
-            Some(id) => Some(BodyKey::EngineNative(id)),
+            Some(_) => Some(BodyKey::Node {
+                node: member.clone(),
+                type_args: Vec::new(),
+            }),
             None => Some(BodyKey::Node {
                 node: member.clone(),
                 type_args: type_args.clone(),

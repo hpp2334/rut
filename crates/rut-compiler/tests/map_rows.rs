@@ -25,9 +25,11 @@ fn diag_msgs(out: &GraphOutput) -> Vec<&str> {
 fn param_of(prog: &rut_ir::program::Program, name: &str) -> TypeId {
     prog.funcs
         .iter()
-        .find(|f| f.name.as_ref() == name)
+        .find_map(|f| match f {
+            rut_ir::program::Func::Rut(fc) if fc.name.as_ref() == name => Some(fc.params[0]),
+            _ => None,
+        })
         .unwrap_or_else(|| panic!("function {name} compiled"))
-        .params[0]
 }
 
 /// Equal `map` shapes intern to one structural row across declarations,

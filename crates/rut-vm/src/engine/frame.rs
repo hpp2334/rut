@@ -176,7 +176,10 @@ impl CallStack {
         off: u32,
         argc: u16,
     ) -> &'p [Reg] {
-        &prog.funcs[self.top_rut().func as usize].argv[off as usize..off as usize + argc as usize]
+        match &prog.funcs[self.top_rut().func as usize] {
+            rut_ir::program::Func::Rut(f) => &f.argv[off as usize..off as usize + argc as usize],
+            rut_ir::program::Func::Host(_) => unreachable!("host rows own no argv pool"),
+        }
     }
 
     /// Whether a rut run is parked mid-frame (the resume door's shape:

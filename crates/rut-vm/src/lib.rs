@@ -12,6 +12,6 @@ pub mod interp;
 pub use heap::{HostPayload, OpaqueRef, Slot, Trap, TrapKind};
 pub use host::{Hosted, Opaque, Value};
 pub use interp::{
-    oneshot, Canceled, HostPkg, HostPkgContext, HostWakes, HostWakesHandle, IntoVmParts, Receiver,
-    Sender, VmBuilder, VmError, VmParts,
+    oneshot, BoundHostPkg, Canceled, HostLocator, HostPkg, HostPkgContext, HostWakes,
+    HostWakesHandle, IntoVmParts, Receiver, Sender, VmBuilder, VmError, VmParts,
 };

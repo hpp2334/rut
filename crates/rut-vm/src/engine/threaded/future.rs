@@ -34,7 +34,7 @@ impl Vm {
             .iter()
             .map(|&c| unsafe { *regs.add(c as usize) })
             .collect();
-        let nparams = self.code().program().funcs[*func as usize].params.len();
+        let nparams = self.code().param_count(*func);
         let cap_tys: Vec<TypeId> = (nparams.saturating_sub(caps.len())..nparams)
             .map(|i| self.param_ty(*func, i))
             .collect();

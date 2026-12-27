@@ -8,6 +8,8 @@
 //! `import { reflect } from "builtin"` after the manifest flag, with no
 //! flat root re-export.
 
+mod common;
+
 use std::collections::BTreeMap;
 
 use rut_compiler::{GraphOutput, ModuleSource};
@@ -72,6 +74,7 @@ fn compile_app(src: &str, children: &[(&str, &str)], deps: &[&str]) -> GraphOutp
 }
 
 fn run_offer<R: rut_vm::interp::Ret>(prog: rut_ir::program::Program, offer: &str) -> R {
+    let hosts = common::engine_hosts(&prog);
     let limits = rut_vm::interp::Limits {
         fuel: Some(2_000_000),
         heap_limit_bytes: Some(16 * 1024 * 1024),
@@ -79,7 +82,7 @@ fn run_offer<R: rut_vm::interp::Ret>(prog: rut_ir::program::Program, offer: &str
     let mut vm = Vm::builder()
         .program(std::rc::Rc::new(prog))
         .limits(limits)
-        .hosts(rut_vm::interp::HostRegistry::new())
+        .hosts(hosts)
         .build()
         .expect("vm");
     vm.call::<_, R>(offer, ()).expect("run")

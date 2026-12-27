@@ -21,7 +21,10 @@ impl Vm {
         else {
             unreachable_op!("op_call: unexpected op")
         };
-        if self.code().program().funcs[*func as usize].host.is_some() {
+        if matches!(
+            self.code().program().funcs[*func as usize],
+            rut_ir::program::Func::Host(_)
+        ) {
             // park at this op on a trap — `resume()` re-runs the host fn
             // (including any nested `vm.call` it makes) rather than
             // skipping the call and losing its result.
@@ -173,19 +176,19 @@ impl Vm {
         let Some(fid) = self.code().program().vtables[ty.as_bits() as usize][slot as usize] else {
             unreachable!("declared-fill law, the Linker (Program::finish)")
         };
-        // an engine-backed thunk: a bodyless FuncCode whose
-        // `host` names the registered body — what a `CallI` reaches
-        // when the row is host-backed. Run the host crossing; there
-        // is no frame to enter (the same law `Op::Call` applies to
-        // host fns).
-        if self.code().program().funcs[fid as usize].host.is_some() {
+        // a host row reached through an itable slot: run the host
+        // crossing; there is no frame to enter.
+        if matches!(
+            self.code().program().funcs[fid as usize],
+            rut_ir::program::Func::Host(_)
+        ) {
             self.call_host(fid, argv_off, argc, dst)?;
             self.top_rut_mut().pc = pc + 1;
             return Ok(());
         }
         self.top_rut_mut().pc = pc + 1;
         self.enter(fid, args, reg_opt(dst));
-        let nparams = self.code().program().funcs[fid as usize].params.len();
+        let nparams = self.code().param_count(fid);
         for i in 0..args.len() {
             // the pool span always carries the receiver (argv[0]) — a
             // STATIC interface member spells no receiver param
@@ -216,9 +219,16 @@ impl Vm {
         let CellData::Closure { func, captures } = &cell.data else {
             unreachable!("CallFn on a non-fn register (compiler-guaranteed)")
         };
-        let (fid, captures): (u32, &[Slot]) = (*func, captures.as_slice());
-        if self.code().program().funcs[fid as usize].host.is_some() {
-            // pin at this op on a trap — `resume()` re-runs the host fn
+        let fid = *func;
+        let (host, captures): (bool, &[Slot]) = (
+            matches!(prog.funcs[fid as usize], rut_ir::program::Func::Host(_)),
+            captures.as_slice(),
+        );
+        if host {
+            // a host function value carries zero captures; dispatch the
+            // host crossing with the frame pinned at this op so a trap
+            // resumes by re-running the call.
+            debug_assert!(captures.is_empty(), "the host value carries zero captures");
             self.top_rut_mut().pc = pc;
             self.call_host(fid, argv_off, argc, dst)?;
             self.top_rut_mut().pc = pc + 1;
@@ -226,10 +236,13 @@ impl Vm {
         }
         self.top_rut_mut().pc = pc + 1;
         let args = self.cur_argv(&prog, argv_off, argc);
-        let nparams = self.code().program().funcs[fid as usize].params.len();
-        let ncaptures = self.code().program().funcs[fid as usize].n_captures as usize;
+        let (nparams, ncaptures, nregs) = match &prog.funcs[fid as usize] {
+            rut_ir::program::Func::Rut(fc) => {
+                (fc.params.len(), fc.n_captures as usize, fc.regs.len())
+            }
+            rut_ir::program::Func::Host(_) => unreachable!("the host arm returned above"),
+        };
         let declared = nparams.saturating_sub(ncaptures);
-        let nregs = self.code().program().funcs[fid as usize].regs.len();
         let copied = args.len().min(declared);
         self.enter(fid, &args[..copied], reg_opt(dst));
         for i in 0..copied {

@@ -4,7 +4,7 @@
 //! row — the tests' one observation channel.
 
 use rut_ir::ops::{Op, Reg};
-use rut_ir::program::{ConstVal, FuncCode, Program};
+use rut_ir::program::{ConstVal, Func, FuncCode, HostBindingId, HostFuncCode, Program};
 use rut_ir::sym::Interner;
 use rut_ir::types::{RutType, TyKind, TypeId, TypeTable, TY_I64, TY_NIL, TY_U32};
 use rut_ir::Name;
@@ -12,11 +12,21 @@ use rut_vm::interp::{HostRegistry, Limits, Vm};
 use std::cell::RefCell;
 use std::rc::Rc;
 
+/// The fixture's deterministic binding id for a row name.
+pub(crate) fn bid(name: &str) -> HostBindingId {
+    let mut h = 2166136261u32;
+    for b in name.bytes() {
+        h ^= b as u32;
+        h = h.wrapping_mul(16777619);
+    }
+    HostBindingId::from_bits(h)
+}
+
 /// A hand-built program under construction: boot rows first, the
 /// fixture's rows appending (the id is final at its mint).
 pub(super) struct Prog {
     types: TypeTable,
-    funcs: Vec<FuncCode>,
+    funcs: Vec<Func>,
     offers: Vec<(Box<str>, u32)>,
     consts: Vec<ConstVal>,
     disposal: Vec<Option<u32>>,
@@ -77,23 +87,15 @@ impl Prog {
         self.ty(&text, TyKind::Future { elem })
     }
 
-    /// A bodyless host thunk — the boot join resolves `host` against
-    /// the registry by name.
+    /// A host row — the boot join resolves `binding` against the registry.
     pub(super) fn host_row(&mut self, host: &str, params: Vec<TypeId>, ret: TypeId) -> u32 {
         let fid = self.funcs.len() as u32;
-        self.funcs.push(FuncCode {
-            host: Some(host.into()),
-            name: host.into(),
-            regs: params.clone(),
+        self.funcs.push(Func::Host(HostFuncCode {
+            binding: bid(host),
+            label: host.into(),
             params,
             ret,
-            n_captures: 0,
-            argv: vec![],
-            labels: vec![],
-            code: vec![],
-            spans: vec![],
-            pos: vec![],
-        });
+        }));
         fid
     }
 
@@ -109,8 +111,7 @@ impl Prog {
         argv: Vec<Reg>,
     ) -> u32 {
         let fid = self.funcs.len() as u32;
-        self.funcs.push(FuncCode {
-            host: None,
+        self.funcs.push(Func::Rut(FuncCode {
             name: name.into(),
             regs,
             params,
@@ -121,7 +122,7 @@ impl Prog {
             code,
             spans: vec![],
             pos: vec![],
-        });
+        }));
         fid
     }
 
@@ -193,9 +194,12 @@ pub(super) fn log_hosts() -> (HostRegistry, Rc<RefCell<Vec<i64>>>) {
     let mut hosts = HostRegistry::new();
     let log: Rc<RefCell<Vec<i64>>> = Rc::default();
     let sink = log.clone();
-    hosts.register::<_, (i64,), (), _>("futlog", move |_vm: &mut rut_vm::interp::Vm, x: i64| {
-        sink.borrow_mut().push(x);
-    });
+    hosts.register::<_, (i64,), (), _>(
+        bid("futlog"),
+        move |_vm: &mut rut_vm::interp::Vm, x: i64| {
+            sink.borrow_mut().push(x);
+        },
+    );
     (hosts, log)
 }
 

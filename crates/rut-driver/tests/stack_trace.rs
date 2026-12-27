@@ -22,6 +22,13 @@
 
 use rut_ir::ops::Op;
 
+fn engine_hosts() -> rut_vm::interp::HostRegistry {
+    let plan = rut_driver::Bundle::builder().build().host_plan();
+    let mut hosts = rut_vm::interp::HostRegistry::new();
+    plan.install_engine(&mut hosts);
+    hosts
+}
+
 fn compiled(spec: &str, src: &str) -> rut_compiler::GraphOutput {
     graph_of(
         rut_driver::Session::builder()
@@ -58,7 +65,7 @@ fn run_main(src: &str) -> i32 {
     let mut vm = rut_vm::interp::Vm::builder()
         .program(std::rc::Rc::new(flat))
         .limits(limits)
-        .hosts(rut_vm::interp::HostRegistry::new())
+        .hosts(engine_hosts())
         .build()
         .expect("vm");
     vm.call::<_, i32>("main", ()).expect("run")
@@ -76,7 +83,7 @@ fn compile_vm(src: &str) -> (rut_ir::program::Program, rut_vm::interp::Vm) {
     let vm = rut_vm::interp::Vm::builder()
         .program(std::rc::Rc::new(flat.clone()))
         .limits(limits)
-        .hosts(rut_vm::interp::HostRegistry::new())
+        .hosts(engine_hosts())
         .build()
         .expect("vm");
     (flat, vm)
@@ -131,10 +138,10 @@ fn capture_lowers_to_the_engine_row() {
     let go = p
         .funcs
         .iter()
-        .find(|f| f.name.as_ref() == "go")
+        .find(|f| f.name() == "go")
         .expect("go compiled");
     let mut hosts: Vec<String> = go
-        .code
+        .code()
         .iter()
         .filter_map(|op| {
             let Op::Call { func, .. } = op else {
@@ -142,7 +149,7 @@ fn capture_lowers_to_the_engine_row() {
             };
             p.funcs
                 .get(*func as usize)
-                .and_then(|f| f.host.as_ref())
+                .and_then(|f| f.as_host().map(|h| h.label.as_ref()))
                 .map(|id| id.to_string())
         })
         .collect();
@@ -150,11 +157,11 @@ fn capture_lowers_to_the_engine_row() {
     assert_eq!(
         hosts,
         vec![
-            "builtin::capture_stacktrace".to_string(),
-            "builtin::trace_len".to_string(),
+            "builtin:capture_stacktrace".to_string(),
+            "builtin:trace_len".to_string(),
         ],
         "the two engine rows: {:?}",
-        go.code
+        go.code()
     );
 }
 
@@ -370,14 +377,16 @@ fn render_degrades_when_stripped() {
     assert!(out.diags.is_empty(), "{:?}", out.diags);
     let mut prog = out.program.expect("linked program");
     for f in prog.funcs.iter_mut() {
-        f.pos.clear(); // --release: spans' positions stripped
+        if let rut_ir::program::Func::Rut(fc) = f {
+            fc.pos.clear(); // --release: spans' positions stripped
+        }
     }
     let flat = prog;
     let limits = rut_vm::interp::Limits::default();
     let mut vm = rut_vm::interp::Vm::builder()
         .program(std::rc::Rc::new(flat))
         .limits(limits)
-        .hosts(rut_vm::interp::HostRegistry::new())
+        .hosts(engine_hosts())
         .build()
         .expect("vm");
     let r: String = vm.call::<_, String>("main", ()).expect("run");

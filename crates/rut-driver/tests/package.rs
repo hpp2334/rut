@@ -41,7 +41,7 @@ struct Stamp;
 fn make_box_hosts(calls: Calls) -> rut_vm::HostPkg {
     let mut pkg = rut_vm::HostPkg::new("weak_host");
     pkg.register::<_, (i64,), OpaqueRef, _>(
-        "make_box",
+        ("index.rut", "make_box"),
         move |vm: &mut rut_vm::interp::Vm, n: i64| {
             calls.borrow_mut().push(n);
             let b = rut_vm::Opaque::alloc(vm, Stamp)?;

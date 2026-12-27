@@ -78,7 +78,7 @@ pub struct RutEngine {
     /// `run` answer to it (the ctx is OWNED: the compile-time world is
     /// long gone by the time the page presses Run, and every run
     /// installs a fresh registry against it).
-    ctx: RefCell<Option<rut_vm::interp::HostPkgContext>>,
+    ctx: RefCell<Option<rut_driver::HostPlan>>,
     /// The compiled program, carried on the instance like the ctx
     /// (the engine-carries-the-program law): `compile` /
     /// `compile_manifest` stamp it — LAST-WINS, a new compile replaces
@@ -188,8 +188,10 @@ impl RutEngine {
         // answer to the COMPILE-time mount snapshot (the ctx is owned; the
         // session died with the compile call) — the blanket-install lane:
         // the rest merge inert unless the program mounts their pkg
-        let ctx = self.ctx.borrow().clone().unwrap_or_default();
+        let plan = self.ctx.borrow().clone().unwrap_or_default();
+        let ctx = plan.context();
         let mut hosts = rut_vm::interp::HostRegistry::new();
+        plan.install_engine(&mut hosts);
         let output = Rc::clone(&self.output);
         for h in rut_ink::pkg(move |s| {
             if let Ok(mut g) = output.try_borrow_mut() {
@@ -198,7 +200,8 @@ impl RutEngine {
         })
         .hosts
         {
-            hosts.install_host_pkg(&ctx, h);
+            let bound = plan.bind_pkg(h);
+            hosts.install_host_pkg(&ctx, bound);
         }
         // the fetch lane's bodies (the http rows): a program only
         // reaches them when it declares `use http::`
@@ -211,11 +214,13 @@ impl RutEngine {
         // status-0 degrade the no-window node path rides.
         #[cfg(target_arch = "wasm32")]
         for h in rut_http::pkg_fetch().hosts {
-            hosts.install_host_pkg(&ctx, h);
+            let bound = plan.bind_pkg(h);
+            hosts.install_host_pkg(&ctx, bound);
         }
         #[cfg(not(target_arch = "wasm32"))]
         for h in rut_http::pkg_over(std::sync::Arc::new(NoFetchBackend)).hosts {
-            hosts.install_host_pkg(&ctx, h);
+            let bound = plan.bind_pkg(h);
+            hosts.install_host_pkg(&ctx, bound);
         }
         let mut vm = match rut_vm::interp::Vm::builder()
             .program(prog) // the Rc clone — zero copy, the builder door
@@ -489,7 +494,7 @@ fn compile_playground(
     manifest_text: Option<&str>,
 ) -> (
     rut_compiler::CompileOutput,
-    rut_vm::interp::HostPkgContext,
+    rut_driver::HostPlan,
     Option<Rc<rut_ir::program::Program>>,
 ) {
     // the string lane's own render: the tree UI's structured AST rides
@@ -505,7 +510,7 @@ fn compile_playground(
                 ast_json,
                 ir_dump: String::new(),
             },
-            Default::default(),
+            rut_driver::HostPlan::default(),
             None,
         );
     }
@@ -529,7 +534,6 @@ fn compile_playground(
         }
     }
     let libs = libs.build();
-    let ctx = libs.host_pkg_ctx();
     // the `main` lane's structural declaration: the page's manifest
     // when it passes one, else the host-side DEFAULT — the offered lib
     // names (core stays row-free: the prelude is free by law). One
@@ -548,7 +552,7 @@ fn compile_playground(
                         ast_json,
                         ir_dump: String::new(),
                     },
-                    ctx,
+                    rut_driver::HostPlan::default(),
                     None,
                 );
             }
@@ -577,13 +581,14 @@ fn compile_playground(
     match compiled {
         Ok(c) => {
             let ir_dump = c.ir_dump();
+            let plan = c.host_plan().clone();
             (
                 CompileOutput {
                     diags: c.graph.diags,
                     ast_json,
                     ir_dump,
                 },
-                ctx,
+                plan,
                 c.graph.program.map(Rc::new),
             )
         }
@@ -596,7 +601,7 @@ fn compile_playground(
                 ast_json,
                 ir_dump: String::new(),
             },
-            ctx,
+            rut_driver::HostPlan::default(),
             None,
         ),
     }

@@ -12,13 +12,25 @@ use rut_driver::bundle::Spec;
 
 use rut_ir::types::{Shape, TY_NIL, TY_OPAQUE, TY_STR};
 
-/// The demand-side context of one loaded pkg — the read the host-row
-/// pins go through (`rows_of(scope)` / `is_mounted(scope)`).
-fn host_ctx(pkg: &rut_driver::Pkg) -> rut_vm::interp::HostPkgContext {
+/// The demand-side plan of one loaded pkg — the read the host-row
+/// pins go through.
+fn host_ctx(pkg: &rut_driver::Pkg) -> rut_driver::HostPlan {
     rut_driver::Bundle::builder()
         .pkg(pkg.clone())
         .build()
-        .host_pkg_ctx()
+        .host_plan()
+}
+
+fn demand_rows(
+    plan: &rut_driver::HostPlan,
+    package: &str,
+) -> BTreeMap<String, (Vec<Shape>, Shape)> {
+    plan.demand()
+        .rows()
+        .iter()
+        .filter(|r| r.package.as_ref() == package)
+        .map(|r| (r.leaf.to_string(), (r.params.clone(), r.ret)))
+        .collect()
 }
 
 // ------------------------------------------------------------------
@@ -88,10 +100,8 @@ fn host_row_pkg_packs_and_loads_back() {
     // load: the root's host rows derive from its own source
     let session = rut_driver::Bundle::parse(&bytes).expect("load");
     assert_eq!(session.root_spec().map(Spec::pkg), Some("logger"));
-    let rows = host_ctx(pkg_named(&session, "logger"))
-        .rows_of("logger")
-        .expect("the root's rows derive")
-        .clone();
+    let plan = host_ctx(pkg_named(&session, "logger"));
+    let rows = demand_rows(&plan, "logger");
     let mut want = BTreeMap::new();
     want.insert(
         "make_logger".to_string(),
@@ -136,7 +146,7 @@ fn consumer_compiles_against_a_host_row_source_zip_url_dep() {
     let session = load(&app, &common::Table::from(table).depot()).expect("url load");
     assert_eq!(session.root_spec().map(Spec::pkg), Some("app"));
     assert!(
-        host_ctx(pkg_named(&session, "logger")).is_mounted("logger"),
+        !demand_rows(&host_ctx(pkg_named(&session, "logger")), "logger").is_empty(),
         "the dep's rows derive from its own source"
     );
     let units = rut_driver::Session::builder()
@@ -200,7 +210,7 @@ fn the_real_package_roots_pack_and_load() {
         assert_eq!(session.root_spec().map(Spec::pkg), Some(name));
         // a real std pkg with host rows mounts them under the bare-name
         // scope (the rows are its own)
-        let mounted = host_ctx(pkg_named(&session, name)).is_mounted(name);
+        let mounted = !demand_rows(&host_ctx(pkg_named(&session, name)), name).is_empty();
         assert_eq!(
             mounted, has_host_rows,
             "pkgs/{name}/rut: the host-row mount answers the package's own rows"
@@ -283,7 +293,7 @@ fn a_url_source_zip_is_a_leaf_no_fetch_walk() {
     write_lock(&app, &table);
     let session = load(&app, &common::Table::from(table).depot()).expect("load");
     assert!(
-        host_ctx(pkg_named(&session, "logger")).is_mounted("logger"),
+        !demand_rows(&host_ctx(pkg_named(&session, "logger")), "logger").is_empty(),
         "the leaf's rows mount"
     );
     // the leaf mounted; the dir dep mounted beside it — one fetch shape,

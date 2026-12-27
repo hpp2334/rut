@@ -119,8 +119,10 @@ pay-per-capture.
 
 Members symbolicate **on access**, against the loaded program:
 
-- `name(i)` — one label read of frame *i*'s `FuncCode.name`; a host
-  crossing answers its registered row name (e.g. `re::boost`).
+- `name(i)` — one label read of frame *i*'s `Func::name()`: a rut row's
+  `FuncCode.name`, a host crossing's display-only `HostFuncCode.label`
+  derived from the compiler `HostKey` (e.g. `pkg:net:connect`,
+  `builtin:trace_len`) — never a registration or lookup key.
 - `line(i)` / `col(i)` — one direct read of the function's position table
   (pc → `(line, col)`, parallel to the pc → byte-offset span table;
   [Typed bytecode](typed-bytecode.md)); a host crossing answers `0` / `0`
@@ -129,8 +131,8 @@ Members symbolicate **on access**, against the loaded program:
 
 ```text
 at c_big (app_main:28:13)          # names + positions available
-at re::boost (<host>)              # a host crossing: the registered
-                                   # row name, no rut position
+at pkg:net:connect (<host>)        # a host crossing: its display label
+                                   # (from HostKey), no rut position
 at c_big (app_main #3 @ pc 25)      # stripped: pc-only degradation
 ```
 

@@ -146,12 +146,12 @@ fn a_lambda_before_a_call_keeps_the_base_fid_order() {
     let lambda = program
         .funcs
         .iter()
-        .position(|f| f.name.as_ref().starts_with("lambda@"))
+        .position(|f| f.name().starts_with("lambda@"))
         .expect("the lambda body");
     let helper = program
         .funcs
         .iter()
-        .position(|f| f.name.as_ref() == "helper")
+        .position(|f| f.name() == "helper")
         .expect("the helper body");
     assert!(
         lambda < helper,
@@ -193,7 +193,7 @@ fn a_field_initializer_is_one_body_at_every_literal_site() {
         let inits = program
             .funcs
             .iter()
-            .filter(|f| f.name.as_ref() == "S$init.cb")
+            .filter(|f| f.name() == "S$init.cb")
             .count();
         assert_eq!(inits, 1, "one initializer body for both literal sites");
     }
@@ -242,10 +242,12 @@ fn setup(src: &str) -> (Vm, Rc<RefCell<Vec<String>>>) {
     let flat = compiled.graph.program.expect("linked program");
     let sink = Rc::new(RefCell::new(Vec::<String>::new()));
     let sink2 = sink.clone();
-    let ctx = program_of(&pkgs).host_pkg_ctx();
+    let plan = program_of(&pkgs).host_plan();
+    let ctx = plan.context();
     let mut hosts = HostRegistry::new();
+    plan.install_engine(&mut hosts);
     for h in rut_ink::pkg(move |m| sink2.borrow_mut().push(m.to_string())).hosts {
-        hosts.install_host_pkg(&ctx, h);
+        plan.install_pkg(&mut hosts, &ctx, h);
     }
     hosts.verify_against(&expected);
     let limits = Limits {

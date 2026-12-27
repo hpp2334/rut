@@ -69,19 +69,21 @@ fn run_logged(src: &str) -> (rut_vm::interp::Vm, Vec<String>) {
     let prog = compiled.graph.program.expect("linked program");
     let lines: Rc<RefCell<Vec<String>>> = Rc::new(RefCell::new(Vec::new()));
     let sink = lines.clone();
-    let ctx = world
+    let plan = world
         .iter()
         .cloned()
         .fold(rut_driver::Bundle::builder(), |b, p| b.pkg(p))
         .build()
-        .host_pkg_ctx();
+        .host_plan();
+    let ctx = plan.context();
     let mut hosts = rut_vm::interp::HostRegistry::new();
+    plan.install_engine(&mut hosts);
     for h in rut_ink::pkg(move |msg| {
         sink.borrow_mut().push(msg.to_string());
     })
     .hosts
     {
-        hosts.install_host_pkg(&ctx, h);
+        plan.install_pkg(&mut hosts, &ctx, h);
     }
     hosts.verify_against(&ctx.flatten());
     let limits = rut_vm::interp::Limits {
@@ -193,7 +195,7 @@ offer function main() -> i32 { let a = A { n: 9 }; return 0; }
     assert_eq!(rows.len(), 1, "one row: {:?}", rows);
     let (ty, fid) = rows[0];
     // the marked member: the inst name ends in the (free) member name
-    let fname = prog.funcs[fid as usize].name.as_ref();
+    let fname = prog.funcs[fid as usize].name();
     assert!(
         fname.ends_with("release"),
         "the marked member's inst: {fname}"

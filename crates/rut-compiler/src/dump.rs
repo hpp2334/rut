@@ -1,14 +1,19 @@
 //! irDump — the demo page's IR pane rendering.
 
 use rut_ir::ops::{Op, NOREG};
+use rut_ir::program::Func;
 
 /// irDump — the demo page's IR pane: per-function typed
 /// register tables and op listings. Names are the rows' own labels
-/// (`FuncCode.name`). The read door is [`crate::GraphOutput::ir_dump`]
-/// over the linked program.
-pub(crate) fn ir_dump_of(funcs: &[rut_ir::program::FuncCode]) -> String {
+/// (`FuncCode.name`). Host rows carry no bytecode and are skipped (the
+/// same rendering the old empty-code host thunk got). The read door is
+/// [`crate::GraphOutput::ir_dump`] over the linked program.
+pub(crate) fn ir_dump_of(funcs: &[Func]) -> String {
     let mut out = String::new();
     for (i, f) in funcs.iter().enumerate() {
+        let Func::Rut(f) = f else {
+            continue;
+        };
         if f.code.is_empty() {
             continue; // reserved placeholder, never compiled
         }
@@ -18,7 +23,7 @@ pub(crate) fn ir_dump_of(funcs: &[rut_ir::program::FuncCode]) -> String {
             f.name,
             f.params
                 .iter()
-                .map(|&p| f_type_name(funcs, p))
+                .map(|&p| f_type_name(p))
                 .collect::<Vec<_>>()
                 .join(", "),
             f.ret
@@ -37,7 +42,7 @@ pub(crate) fn ir_dump_of(funcs: &[rut_ir::program::FuncCode]) -> String {
     out
 }
 
-fn f_type_name(_funcs: &[rut_ir::program::FuncCode], ty: rut_ir::TypeId) -> String {
+fn f_type_name(ty: rut_ir::TypeId) -> String {
     ty.to_string()
 }
 

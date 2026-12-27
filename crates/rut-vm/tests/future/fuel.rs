@@ -82,7 +82,7 @@ fn a_re_entrant_drive_traps() {
     let fi64 = p.fut_ty(TY_I64);
     let mut hosts = HostRegistry::new();
     // the re-entrant row: the body tries to drive the loop
-    hosts.register::<_, (), (), _>("reenter", |vm: &mut rut_vm::interp::Vm| {
+    hosts.register::<_, (), (), _>(super::bid("reenter"), |vm: &mut rut_vm::interp::Vm| {
         vm.run_ready().map(|_| ())
     });
     let reenter = p.host_row("reenter", vec![], TY_NIL);
@@ -282,7 +282,7 @@ fn a_reraised_out_of_fuel_trap_fails_the_task() {
     let fi64 = p.fut_ty(TY_I64);
     let (hosts, _logs) = log_hosts();
     let mut hosts = hosts;
-    rut_vm::register_async!(hosts, "rr", () -> i64, move || {
+    rut_vm::register_async!(hosts, super::bid("rr"), () -> i64, move || {
         let (tx, rx) = rut_vm::oneshot::<i64>();
         std::thread::spawn(move || {
             std::thread::sleep(std::time::Duration::from_millis(10));

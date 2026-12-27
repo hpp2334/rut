@@ -329,7 +329,10 @@ offer function main() -> i64 {
     let maybe = program
         .funcs
         .iter()
-        .find(|f| f.name.as_ref() == "maybe")
+        .find_map(|f| match f {
+            rut_ir::program::Func::Rut(fc) if fc.name.as_ref() == "maybe" => Some(fc),
+            _ => None,
+        })
         .expect("`maybe` compiles");
     assert_eq!(maybe.ret, TY_OPT_I32);
     let named = program

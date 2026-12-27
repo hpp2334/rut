@@ -139,15 +139,16 @@ pub(crate) fn resolve_hosts(
 ) -> Result<(Vec<HostSlot>, Vec<Box<dyn Any>>), Trap> {
     let mut host_slots: Vec<HostSlot> = Vec::with_capacity(prog.funcs.len());
     let mut host_keep: Vec<Box<dyn Any>> = Vec::new();
-    for fc in prog.funcs.iter() {
-        match &fc.host {
-            Some(key) => {
-                let b = registry.take_binding(key).ok_or_else(|| {
+    for f in prog.funcs.iter() {
+        match f {
+            rut_ir::program::Func::Host(h) => {
+                let b = registry.take_binding(h.binding).ok_or_else(|| {
                     Trap::new(
                         TrapKind::Invalid,
                         format!(
-                            "host function `{key}` is declared by the program but never bound — \
-                             register the body in the HostRegistry before Vm::new"
+                            "host function `{}` is declared by the program but never bound — \
+                             register the body in the HostRegistry before Vm::new",
+                            h.label
                         ),
                     )
                 })?;
@@ -155,12 +156,12 @@ pub(crate) fn resolve_hosts(
                     host_keep.push(k);
                 }
                 // the DECLARED return rides the entry (L5d): the adapter
-                // writes the answer under the thunk's own return row;
+                // writes the answer under the row's own return id;
                 // the exact `is_ref` predicate, evaluated once here —
                 // the compiler guarantees the ret id names a mounted row
-                host_slots.push(HostSlot::new(b.code, b.ctx, fc.ret, prog.is_ref(fc.ret)));
+                host_slots.push(HostSlot::new(b.code, b.ctx, h.ret, prog.is_ref(h.ret)));
             }
-            None => host_slots.push(HostSlot::NEVER),
+            rut_ir::program::Func::Rut(_) => host_slots.push(HostSlot::NEVER),
         }
     }
     Ok((host_slots, host_keep))

@@ -121,19 +121,12 @@ fn a_qualified_generic_call_binds_at_bind() {
     // the owner's instantiation is in the program: one fn spells the
     // specialization's name `id<i32>` (Phase 5's declared naming delta;
     // the consumer mints no local copy — the Linker lays the one body)
-    let id_fns = prog
-        .funcs
-        .iter()
-        .filter(|f| f.name.as_ref() == "id<i32>")
-        .count();
+    let id_fns = prog.funcs.iter().filter(|f| f.name() == "id<i32>").count();
     assert_eq!(
         id_fns,
         1,
         "the owner's body, once: {:?}",
-        prog.funcs
-            .iter()
-            .map(|f| f.name.as_ref())
-            .collect::<Vec<_>>()
+        prog.funcs.iter().map(|f| f.name()).collect::<Vec<_>>()
     );
     assert_eq!(run_offer::<i32>(prog, "main"), 42);
 }

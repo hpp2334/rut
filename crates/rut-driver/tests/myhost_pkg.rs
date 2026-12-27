@@ -4,7 +4,7 @@
 
 mod common;
 
-use rut_vm::interp::{HostPkgContext, HostRegistry, Vm};
+use rut_vm::interp::{HostRegistry, Vm};
 
 /// the declared world: the fixture's own zip — the rows snapshot the
 /// installs answer to
@@ -23,10 +23,12 @@ fn myhost_world() -> rut_driver::Bundle {
 /// body — `verify_against` panics on the one that doesn't
 #[test]
 fn every_declared_row_binds() {
-    let ctx: HostPkgContext = myhost_world().host_pkg_ctx();
+    let plan = myhost_world().host_plan();
+    let ctx = plan.context();
     let mut hosts = HostRegistry::new();
+    plan.install_engine(&mut hosts);
     for h in common::myhost::pkg().hosts {
-        hosts.install_host_pkg(&ctx, h);
+        plan.install_pkg(&mut hosts, &ctx, h);
     }
     hosts.verify_against(&ctx.flatten()); // panics on drift
 }

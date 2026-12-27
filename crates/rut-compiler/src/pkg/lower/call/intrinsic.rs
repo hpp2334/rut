@@ -403,9 +403,11 @@ impl<'a, 'b> Lowerer<'a, 'b> {
         self.code.set_last_reg(dst);
         Ok(tty)
     }
+    #[allow(clippy::too_many_arguments)] // the call site's whole shape
     pub(crate) fn lower_engine_native(
         &mut self,
         id: NativeId,
+        member: &crate::keyed::NodeKey,
         recv_reg: Option<u16>,
         args: &[u16],
         arg_tys: &[TypeId],
@@ -413,7 +415,7 @@ impl<'a, 'b> Lowerer<'a, 'b> {
         sp: ModuleFileSpan,
     ) -> TcResult<TypeId> {
         let e = NativeTable::get().entry(id).ok_or(())?;
-        let fid = self.synth_engine_native(id, sp)?;
+        let fid = self.synth_engine_native(id, member, sp)?;
         let ret_ty = self.ty(ret_key)?;
         let ptys = arg_tys;
         match e.shape {

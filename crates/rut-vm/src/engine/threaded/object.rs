@@ -139,8 +139,11 @@ impl Vm {
             unreachable_op!("op_brtable: unexpected op")
         };
         let prog = self.code().program_rc();
-        let table = &prog.funcs[self.top_rut().func as usize].labels
-            [*table_off as usize..*table_off as usize + *count as usize];
+        let labels = match &prog.funcs[self.top_rut().func as usize] {
+            rut_ir::program::Func::Rut(f) => &f.labels,
+            rut_ir::program::Func::Host(_) => unreachable!("host rows own no ops"),
+        };
+        let table = &labels[*table_off as usize..*table_off as usize + *count as usize];
         let raw = unsafe { *regs.add(*idx as usize) };
         // null names no member: the default arm (a nil slot is the
         // compiler's "no member" spelling — the branch lands there)
@@ -472,7 +475,7 @@ impl Vm {
             .iter()
             .map(|&c| unsafe { *regs.add(c as usize) })
             .collect();
-        let nparams = self.code().program().funcs[*func as usize].params.len();
+        let nparams = self.code().param_count(*func);
         let cap_tys: Vec<TypeId> = (nparams - caps.len()..nparams)
             .map(|i| self.param_ty(*func, i))
             .collect();

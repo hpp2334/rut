@@ -8,7 +8,9 @@ use crate::identity::Spec;
 use crate::module_tree::ModuleId;
 
 use super::key::{BodyKey, BoundRow, ConstValue, IfaceKey, NativeId, NodeKey, TypeKey};
+use crate::session::HostKey;
 use rut_ir::program::Linkage;
+use rut_ir::types::TypeId;
 
 #[derive(Clone, PartialEq, Eq, Hash, Debug)]
 pub(crate) struct CapabilityKey(pub(crate) Box<str>);
@@ -165,10 +167,27 @@ pub(crate) struct IfaceMethodKeys {
     pub(crate) ret: TypeKey,
 }
 
+/// A host body before the Linker runs: its compiler key and the local
+/// type ids of its crossing signature. The Linker resolves the key to a
+/// dense `HostBindingId` and emits `HostFuncCode`.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct HostBodyCode {
+    pub(crate) host_key: HostKey,
+    pub(crate) params: Vec<TypeId>,
+    pub(crate) ret: TypeId,
+}
+
+/// One compiled body's code: a rut bytecode body or a host row.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) enum BodyCode {
+    Rut(rut_ir::program::FuncCode),
+    Host(HostBodyCode),
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct BodyEntry {
     pub(crate) key: BodyKey,
-    pub(crate) code: Option<rut_ir::program::FuncCode>,
+    pub(crate) code: Option<BodyCode>,
 }
 
 impl BodyEntry {
@@ -216,6 +235,7 @@ pub(crate) struct DispatchRows {
 pub(crate) struct HostRowRecord {
     pub(crate) key: BodyKey,
     pub(crate) decl: NodeKey,
+    pub(crate) host_key: HostKey,
     pub(crate) params: Vec<TypeKey>,
     pub(crate) ret: TypeKey,
     pub(crate) type_params: usize,
@@ -224,6 +244,7 @@ pub(crate) struct HostRowRecord {
 #[derive(Clone, Debug)]
 pub(crate) struct PkgCompiledData {
     pub(crate) spec: Spec,
+    pub(crate) engine_builtin: bool,
     pub(crate) modules: Vec<ModuleRow>,
     pub(crate) surfaces: Vec<ModuleSurface>,
     pub(crate) decls: Vec<DeclEntry>,
@@ -269,57 +290,13 @@ impl PkgCompiledData {
             .map(|m| &*m.module_path)
             .unwrap_or("")
     }
-    pub(crate) fn registration(&self, key: &BodyKey) -> Option<Box<str>> {
-        match key {
-            BodyKey::Node { node, .. } => {
-                let d = self.decl(node)?;
-                match &d.kind {
-                    DeclSpec::Function {
-                        linkage: Linkage::Host,
-                        ..
-                    } => Some(crate::keyed::label::registration_string(
-                        &self.spec,
-                        self.module_path(node.module),
-                        &d.name.text,
-                        None,
-                    )),
-                    DeclSpec::Function {
-                        linkage: Linkage::Intrinsic,
-                        ..
-                    } if self.spec.pkg() == rut_ir::sym::ENGINE_PKG
-                        && d.name.text.starts_with("reflect_") =>
-                    {
-                        Some(format!("builtin::{}", d.name.text).into())
-                    }
-                    _ => None,
-                }
-            }
-            BodyKey::EngineNative(id) => {
-                let e = crate::keyed::NativeTable::get().entry(*id)?;
-                Some(format!("builtin::{}", e.host).into())
-            }
-        }
-    }
-    pub(crate) fn body_key_of(&self, decl: &NodeKey) -> BodyKey {
-        if let Some(d) = self.decl(decl) {
-            if let DeclSpec::Method {
-                native: Some(id), ..
-            } = &d.kind
-            {
-                return BodyKey::EngineNative(*id);
-            }
-        }
-        BodyKey::Node {
-            node: decl.clone(),
-            type_args: Vec::new(),
-        }
-    }
 
     /// Re-mint every `Name` this package's compiled data carries into
     /// `names` — the crossing walker: one deep copy.
     pub(crate) fn in_names(&self, names: &mut Interner) -> PkgCompiledData {
         PkgCompiledData {
             spec: self.spec.clone(),
+            engine_builtin: self.engine_builtin,
             modules: self.modules.clone(),
             surfaces: self
                 .surfaces
@@ -386,7 +363,14 @@ impl PkgCompiledData {
                 .iter()
                 .map(|b| BodyEntry {
                     key: b.key.in_names(names),
-                    code: b.code.clone(),
+                    code: b.code.as_ref().map(|code| match code {
+                        BodyCode::Rut(fc) => BodyCode::Rut(fc.clone()),
+                        BodyCode::Host(hb) => BodyCode::Host(HostBodyCode {
+                            host_key: hb.host_key.clone(),
+                            params: hb.params.clone(),
+                            ret: hb.ret,
+                        }),
+                    }),
                 })
                 .collect(),
             consts: self
@@ -431,6 +415,7 @@ impl PkgCompiledData {
                 .map(|h| HostRowRecord {
                     key: h.key.in_names(names),
                     decl: h.decl.clone(),
+                    host_key: h.host_key.clone(),
                     params: h.params.iter().map(|t| t.in_names(names)).collect(),
                     ret: h.ret.in_names(names),
                     type_params: h.type_params,

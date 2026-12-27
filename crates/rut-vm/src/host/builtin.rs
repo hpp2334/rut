@@ -1,29 +1,19 @@
 //! The engine surface's native rows — the host half of the intrinsic
-//! lowering table, registered under the `builtin` scope.
-//!
-//! The `builtin` package declares the surface as `intrinsic` items
-//! (`crates/rut-driver/builtin/src/*.rut`); the bodies live HERE, in the VM:
-//! [`HostRegistry::new`](crate::host::registry::HostRegistry::new) seeds the
-//! rows, so an embedder never registers them, and `verify_against` treats the
-//! `builtin` scope as pre-bound.
+//! lowering table. The `builtin` package declares the surface as
+//! `intrinsic` items (`crates/rut-driver/builtin/src/*.rut`); the bodies
+//! live HERE, in the VM, and the driver installs them under the dense
+//! `HostBindingId`s its host plan assigned (`HostRegistry::install_engine`).
 //!
 //! The payloads are the opaque boxes the hidden slot carries:
-//! [`TraceBox`](crate::engine::trace::TraceBox) (the raw frame walk),
-//! [`WeakBox`](crate::heap::WeakBox) (a weak side cell), [`DisposeBox`]
-//! (a drain token). The async lane's `FrameBox` (`Future`'s slot) is
-//! the store's RUT-value box over the engine's own mint
-//! seals the frame under its type. `panic` and the codec family are
-//! intrinsic fns lowered by the compiler, never rows here.
+//! [`TraceBox`](crate::engine::trace::TraceBox) (the raw frame walk) and
+//! [`WeakBox`](crate::heap::WeakBox) (a weak side cell). `panic` and the
+//! codec family are intrinsic fns lowered by the compiler, never rows here.
 
-use crate::engine::disposal::DisposeBox;
 use crate::engine::trace::{self, TraceBox};
 use crate::engine::Vm;
 use crate::heap::{OpaqueRef, Slot, Trap, TrapKind};
 use crate::host::pkg::HostPkg;
 use crate::host::Opaque;
-
-/// The package's registration scope — the manifest name.
-pub(crate) const SCOPE: &str = rut_ir::sym::ENGINE_PKG;
 
 /// The `capture_stacktrace` row: one raw frame walk sealed in a
 /// `TraceBox`.
@@ -99,56 +89,45 @@ pub fn weak_upgrade_row(vm: &mut Vm, w: OpaqueRef) -> Result<Option<OpaqueRef>, 
     ))
 }
 
-/// `disposal_context()` — one drain token.
-fn disposal_context_row(vm: &mut Vm) -> Result<OpaqueRef, Trap> {
-    let b = Opaque::alloc(vm, DisposeBox)?;
-    Ok(b.handle().clone())
-}
-
-/// Build the engine's built-in host package. [`HostRegistry::new`] seeds
-/// it; no embedder installs it.
+/// Build the engine's built-in host package: the flat `builtin` rows at
+/// `index.rut`. `HostRegistry::install_engine` installs them under the
+/// driver-assigned binding ids; no embedder registers them.
 pub(crate) fn pkg() -> HostPkg {
-    let mut pkg = HostPkg::new(SCOPE);
-    crate::pkg_fn!(pkg, "capture_stacktrace", () -> OpaqueRef, capture_row);
-    crate::pkg_fn!(pkg, "trace_len", (Opaque<TraceBox>,) -> i32, trace_len_row);
+    let mut pkg = HostPkg::new(rut_ir::sym::ENGINE_PKG);
+    crate::pkg_fn!(pkg, ("index.rut", "capture_stacktrace"), () -> OpaqueRef, capture_row);
+    crate::pkg_fn!(pkg, ("index.rut", "trace_len"), (Opaque<TraceBox>,) -> i32, trace_len_row);
     crate::pkg_fn!(
         pkg,
-        "trace_name",
+        ("index.rut", "trace_name"),
         (Opaque<TraceBox>, i32) -> String,
         trace_name_row
     );
     crate::pkg_fn!(
         pkg,
-        "trace_line",
+        ("index.rut", "trace_line"),
         (Opaque<TraceBox>, i32) -> i32,
         trace_line_row
     );
     crate::pkg_fn!(
         pkg,
-        "trace_col",
+        ("index.rut", "trace_col"),
         (Opaque<TraceBox>, i32) -> i32,
         trace_col_row
     );
     crate::pkg_fn!(
         pkg,
-        "trace_render",
+        ("index.rut", "trace_render"),
         (Opaque<TraceBox>,) -> String,
         trace_render_row
     );
-    crate::pkg_fn!(pkg, "weak_new", (OpaqueRef,) -> OpaqueRef, weak_new_row);
+    crate::pkg_fn!(pkg, ("index.rut", "weak_new"), (OpaqueRef,) -> OpaqueRef, weak_new_row);
     crate::pkg_fn!(
         pkg,
-        "weak_upgrade",
+        ("index.rut", "weak_upgrade"),
         (OpaqueRef,) -> Option<OpaqueRef>,
         weak_upgrade_row
     );
-    crate::pkg_fn!(
-        pkg,
-        "disposal_context",
-        () -> OpaqueRef,
-        disposal_context_row
-    );
-    // the reflect rows: `core::reflect`'s doors over the linked
+    // the reflect rows: `builtin::reflect`'s doors over the linked
     // program's own tables (no second table — the rows read
     // types/type_name/type_impls/ifaces/vtables and the heap)
     crate::host::reflect::rows(&mut pkg);

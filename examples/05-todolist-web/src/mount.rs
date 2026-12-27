@@ -355,21 +355,19 @@ fn clone_pkgs(program: &rut_driver::Bundle) -> rut_driver::Bundle {
 /// check fed this degraded table fires its loud mismatch arm naming
 /// the unbound `web` rows, and the same boot's compile half carries
 /// the refusal itself).
-pub fn expected_host_fns(program: &rut_driver::Bundle) -> rut_vm::interp::ExpectedHostFns {
+pub fn host_plan(program: &rut_driver::Bundle) -> rut_driver::HostPlan {
     let mut expected = rut_driver::Bundle::builder();
     for p in program.pkgs() {
         expected = expected.pkg(p.clone());
     }
-    let mut rows = expected.build().expected_host_fns();
     if let Ok(web) = web_pkg() {
-        rows.extend(
-            rut_driver::Bundle::builder()
-                .pkg(web)
-                .build()
-                .expected_host_fns(),
-        );
+        expected = expected.pkg(web);
     }
-    rows
+    expected.build().host_plan()
+}
+
+pub fn expected_host_fns(program: &rut_driver::Bundle) -> rut_vm::interp::ExpectedHostFns {
+    host_plan(program).expected()
 }
 
 /// Compile a run with a handed-in root pkg — the mirror lane's compile

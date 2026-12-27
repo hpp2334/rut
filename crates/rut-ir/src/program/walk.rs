@@ -16,7 +16,7 @@
 //! completeness pin (`tests/type_sites.rs`).
 
 use crate::ops::Op;
-use crate::program::{ConstVal, FuncCode, IfaceDesc, Program};
+use crate::program::{ConstVal, Func, IfaceDesc, Program};
 use crate::types::{RutType, TyKind, TypeId};
 
 /// Where a visited type id lives — the `Program` field path, named at
@@ -354,30 +354,40 @@ impl Program {
             }
         }
         for f in &self.funcs {
-            for &t in &f.params {
-                miss("type", "funcs", t.as_bits(), t.as_bits() < ntypes);
-            }
-            miss("type", "funcs", f.ret.as_bits(), f.ret.as_bits() < ntypes);
-            for &t in &f.regs {
-                miss("type", "funcs", t.as_bits(), t.as_bits() < ntypes);
-            }
-            for op in &f.code {
-                let mut copy = op.clone();
-                copy.map_type_ids(&mut |t| {
-                    miss("type", "funcs.code", t.as_bits(), t.as_bits() < ntypes);
-                    t
-                });
-                copy.map_refs(&mut |r| match r {
-                    Ref::Fn(fid) => {
-                        miss("fn", "funcs.code", *fid, *fid < nfuncs);
+            match f {
+                Func::Rut(f) => {
+                    for &t in &f.params {
+                        miss("type", "funcs", t.as_bits(), t.as_bits() < ntypes);
                     }
-                    Ref::Slot(slot) => {
-                        miss("slot", "funcs.code", *slot, *slot < nslots);
+                    miss("type", "funcs", f.ret.as_bits(), f.ret.as_bits() < ntypes);
+                    for &t in &f.regs {
+                        miss("type", "funcs", t.as_bits(), t.as_bits() < ntypes);
                     }
-                    Ref::Const(k) => {
-                        miss("const", "funcs.code", *k, *k < nconsts);
+                    for op in &f.code {
+                        let mut copy = op.clone();
+                        copy.map_type_ids(&mut |t| {
+                            miss("type", "funcs.code", t.as_bits(), t.as_bits() < ntypes);
+                            t
+                        });
+                        copy.map_refs(&mut |r| match r {
+                            Ref::Fn(fid) => {
+                                miss("fn", "funcs.code", *fid, *fid < nfuncs);
+                            }
+                            Ref::Slot(slot) => {
+                                miss("slot", "funcs.code", *slot, *slot < nslots);
+                            }
+                            Ref::Const(k) => {
+                                miss("const", "funcs.code", *k, *k < nconsts);
+                            }
+                        });
                     }
-                });
+                }
+                Func::Host(h) => {
+                    for &t in &h.params {
+                        miss("type", "funcs", t.as_bits(), t.as_bits() < ntypes);
+                    }
+                    miss("type", "funcs", h.ret.as_bits(), h.ret.as_bits() < ntypes);
+                }
             }
         }
         found
@@ -421,17 +431,27 @@ impl Program {
             }
         }
 
-        fn funcs_walk(funcs: &[FuncCode], visit: &mut impl FnMut(TypeSite, TypeId)) {
+        fn funcs_walk(funcs: &[Func], visit: &mut impl FnMut(TypeSite, TypeId)) {
             for f in funcs {
-                for &t in &f.params {
-                    visit(TypeSite::Funcs, t);
-                }
-                visit(TypeSite::Funcs, f.ret);
-                for &t in &f.regs {
-                    visit(TypeSite::Funcs, t);
-                }
-                for op in &f.code {
-                    op.for_each_type_id(&mut |t| visit(TypeSite::FuncsCode, t));
+                match f {
+                    Func::Rut(f) => {
+                        for &t in &f.params {
+                            visit(TypeSite::Funcs, t);
+                        }
+                        visit(TypeSite::Funcs, f.ret);
+                        for &t in &f.regs {
+                            visit(TypeSite::Funcs, t);
+                        }
+                        for op in &f.code {
+                            op.for_each_type_id(&mut |t| visit(TypeSite::FuncsCode, t));
+                        }
+                    }
+                    Func::Host(h) => {
+                        for &t in &h.params {
+                            visit(TypeSite::Funcs, t);
+                        }
+                        visit(TypeSite::Funcs, h.ret);
+                    }
                 }
             }
         }

@@ -356,8 +356,9 @@ fn packs_the_dep_graph_and_loads_it_by_name() {
         rut_driver::Bundle::builder()
             .pkg(sf.clone())
             .build()
-            .host_pkg_ctx()
-            .is_mounted("s"),
+            .host_plan()
+            .binding_id("s", "index.rut", "ping")
+            .is_some(),
         "the dep's host rows ride under its bare-name scope"
     );
     let mf = pkg_named(&session, "m");

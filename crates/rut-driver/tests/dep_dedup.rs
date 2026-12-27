@@ -550,7 +550,7 @@ offer function main() -> i64 {
     let bodies_named = |p: &rut_ir::program::Program, name: &str| {
         p.funcs
             .iter()
-            .filter(|f| f.name.as_ref() == name || f.name.as_ref() == format!("{name}<i64>"))
+            .filter(|f| f.name() == name || f.name() == format!("{name}<i64>"))
             .count()
     };
     assert_eq!(
@@ -565,11 +565,11 @@ offer function main() -> i64 {
     );
     // each kept body carries ops — the reservation stubs are gone
     for f in &chain.funcs {
-        if matches!(f.name.as_ref(), "make" | "get" | "make<i64>" | "get<i64>") {
+        if matches!(f.name(), "make" | "get" | "make<i64>" | "get<i64>") {
             assert!(
-                !f.code.is_empty() || f.host.is_some(),
+                !f.code().is_empty() || f.as_host().is_some(),
                 "a shipped member body carries ops: {}",
-                f.name
+                f.name()
             );
         }
     }
@@ -703,7 +703,7 @@ offer function main() -> i64 {
         chain
             .funcs
             .iter()
-            .filter(|f| f.name.as_ref() == name || f.name.as_ref() == format!("{name}<i64>"))
+            .filter(|f| f.name() == name || f.name() == format!("{name}<i64>"))
             .count()
     };
     assert_eq!(bodies_named("make"), 4, "one body per member declaration");
