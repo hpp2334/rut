@@ -1,6 +1,6 @@
 ---
 name: Batch Plan Implementation
-description: EXPLICIT USER REQUEST ONLY — run this skill solely when the user asks for it BY NAME (e.g. "use batch-plan-impl"); a bare "go"/"execute the plan", or the existence of an approved batch-format plan, does NOT authorize it (implement directly in the current session instead). Once explicitly invoked: execute a multi-phase/step plan unattended — the orchestrator first switches its own session's model (keeping build mode) to main.complex from models.jsonc, then creates one headless OpenCode session per task, each pinned to main.balance (a phase has one task, or several PARALLEL tasks when the plan splits it so), and dispatches their prompts, while a small watch-only subagent on main.balance polls every 60s (all sessions of the phase), relays prepared context notes between tasks when triggered, verifies the commits+push, and reports; after each phase a plan-alignment review subagent — pinned to main.balance, like every dispatched session — reviews the landed diff against the plan, and any misalignment or high-priority issue is dispatched back to the phase session as a fix round, the review→fix loop repeating until the review reports ALIGNED with no high-priority issues; after each green phase, if remote main advanced, the phase's worker session (never the reviewer) rebases the batch branch onto latest main and force-pushes; continue phase by phase until the plan is done. No user interaction once legitimately invoked: decide autonomously, retry once, never delete sessions.
+description: EXPLICIT USER REQUEST ONLY — run this skill solely when the user asks for it BY NAME (e.g. "use batch-plan-impl"); a bare "go"/"execute the plan", or the existence of an approved batch-format plan, does NOT authorize it (implement directly in the current session instead). Once explicitly invoked: execute a plan unattended — the orchestrator reads the plan and DERIVES ITS OWN SCHEDULE (step 1s): it splits the plan into independent tasks, assigns each a disjoint file scope (inspecting the repo when the plan does not state one), builds the dependency order, and packs independent tasks into parallel waves (phases), serializing only true dependencies. It then switches its own session's model (keeping build mode) to main.complex from models.jsonc, creates one headless OpenCode session per task of the current wave, each pinned to main.balance, and dispatches their prompts in parallel, while a small watch-only subagent on main.balance polls every 60s (all sessions of the wave), relays prepared context notes between tasks when triggered, verifies the commits+push, and reports; after each wave a plan-alignment review subagent — pinned to main.balance, like every dispatched session — reviews the landed diff against the plan, and any misalignment or high-priority issue is dispatched back to the task session as a fix round, the review→fix loop repeating until the review reports ALIGNED with no high-priority issues; after each green wave, if remote main advanced, the wave's worker session (never the reviewer) rebases the batch branch onto latest main and force-pushes; continue wave by wave until the plan is done. No user interaction once legitimately invoked: decide autonomously, retry once, never delete sessions.
 ---
 
 # Batch Plan Implementation
@@ -33,23 +33,32 @@ user is usually away, so there is NO confirmation step and NO asking questions:
 follow the autonomous decision policy below, record every decision in a run
 log, and leave a complete report.
 
-For each phase **you** (the session running this skill) create one fresh
-headless OpenCode session per task and dispatch its prompt. A phase has
-ONE task by default, or SEVERAL tasks run in PARALLEL when the plan
-splits it that way (encouraged — see "Writing parallel-friendly plans"
-below). A **watch-only subagent** monitors every session of the phase
-(60s polling each), relays context between tasks when triggered (4p),
-and verifies the results. When a phase's sessions are done and pushed, a
+**You** (the session running this skill) own the schedule. Before any
+session is created, you turn the plan into a schedule (step 1s): you split
+its work into tasks, assign each task a disjoint file scope, order them by
+real dependencies, and pack the independent ones into waves (a wave IS a
+phase). The plan's own phase boundaries are an input, never a cage — when
+two plan phases are independent they MAY share a wave, and a single plan
+phase whose tasks are independent is split into parallel tasks. The
+schedule is recorded verbatim in the run log before dispatch.
+
+For each wave you create one fresh headless OpenCode session per task and
+dispatch its prompt (all tasks of the wave in parallel). A wave has ONE
+task when the work is inherently serial, or SEVERAL tasks run in PARALLEL
+(encouraged — see "How the orchestrator schedules" and 4p below). A
+**watch-only subagent** monitors every session of the wave (60s polling
+each), relays context between tasks when triggered (4p), and verifies the
+results. When a wave's sessions are done and pushed, a
 **plan-alignment review subagent** — pinned to `main.balance`, like every
 dispatched session — reviews the landed code against the
 plan; misalignment or high-priority issues go back to the working session
 as a fix round, and the review→fix loop repeats until the review reports
-aligned with no high-priority issues (4d). When a phase closes green, the
+aligned with no high-priority issues (4d). When a wave closes green, the
 orchestrator runs the main-sync gate (4g): if remote main advanced, the
-phase's worker session — never the reviewer — rebases the batch branch onto
+wave's worker session — never the reviewer — rebases the batch branch onto
 latest main, force-pushes, and the batch continues from the rebased tip.
-Phases run strictly sequentially — parallelism lives INSIDE a phase, never
-across phases.
+Waves run strictly sequentially — parallelism lives INSIDE a wave, never
+across waves (a wave is the unit that lands and is reviewed as one).
 
 ## Division of labor
 
@@ -67,13 +76,18 @@ across phases.
   failures) per the decision policy — never wait for the user.
 - **Never delete a session.** "Closing" a phase just means moving on to the
   next one — every session stays in the session list for later inspection.
-- One phase = 1..N task sessions = ONE watch subagent for all of them.
-  Never batch phases.
-- **Parallel tasks must declare disjoint file scopes** (the plan states
-  each task's scope; each task prompt repeats it). If two tasks must
-  touch the same file, the plan serializes them as separate phases or
-  splits at a clean file boundary — the orchestrator rejects fan-out
-  with overlapping scopes.
+- **The orchestrator owns the schedule (step 1s)**: read the plan,
+  decompose it into tasks, assign each a disjoint file scope, order them
+  by dependency, and pack independent tasks into parallel waves. Do not
+  wait for the plan to hand you parallel tasks; derive them yourself.
+- One wave = 1..N task sessions = ONE watch subagent for all of them.
+  Never batch waves.
+- **Parallel tasks must declare disjoint file scopes** (the schedule
+  states each task's scope — derived from the plan and by inspecting the
+  repo when the plan is silent; each task prompt repeats it). If two
+  tasks must touch the same file, put them in different waves or split
+  at a clean file boundary — the orchestrator rejects fan-out with
+  overlapping scopes.
 - **Pushes serialize naturally**: each task commits only its own scope
   and pushes; on rejection it rebases ONLY its own commit and retries
   once. Sibling commits are expected cargo, never failures.
@@ -124,7 +138,9 @@ across phases.
 | --- | --- |
 | Invoked without the user explicitly asking for this skill BY NAME | Abort before touching anything: interrupt any dispatched worker sessions, leave the tree for review, report — then implement directly in-session or ask the user. |
 | No plan found anywhere | Abort before touching anything; report where you looked. |
-| Ambiguous phase boundaries/ordering | Best-effort split, record assumptions in the run log, proceed. |
+| Ambiguous phase boundaries/ordering | Derive the best-effort schedule (step 1s): split the work along disjoint file boundaries, record every assumption in the run log, proceed. |
+| Plan does not pre-split phases into parallel tasks | The orchestrator derives the split itself (step 1s); plan phase boundaries are respected as dependencies, never copied blindly when independent work can share a wave. |
+| A wave's task touches files outside its declared scope | Treat the declared scope as a contract: the task must not edit outside it; if reality needs it, the wave review flags it or the orchestrator re-plans the next wave. |
 | Current branch is `main` (precondition gate) | Branch off the LATEST main before any phase starts: `git fetch origin main` then `git checkout -b batch-plan-impl/<slug> origin/main` (fall back to local `main` if no `origin` or the fetch fails) and `git branch --unset-upstream` (a branch cut from `origin/main` TRACKS it — a plain `git push` must never be able to target main). `<slug>` names the plan SEMANTICALLY, not by date: the plan file's basename without `.md` (e.g. `the-id-law.md` → `batch-plan-impl/the-id-law`), or the plan's title/law sanitized to lowercase alphanumerics + `-` when the plan lives only in the conversation; `<yyyymmdd>` only when no name is derivable at all. Name collision / re-checkout fails → `batch-plan-impl/<slug>-<hhmm>`. Record the new branch in the run log, proceed. Never run the batch on `main`. |
 | Dirty working tree | `git stash push --include-untracked -m "batch-plan-impl: auto-stash <date>"`, record in run log, proceed. |
 | Phase FAILED (no commit / not pushed / dirty tree / outcome != succeeded) | Retry the phase ONCE with a fresh session and the same prompt. |
@@ -201,6 +217,44 @@ Extract an ordered list of phases/steps. For each, capture:
 If none is found, abort and report. If boundaries/order are ambiguous, split
 best-effort and record your assumptions.
 
+### 1s. Derive the schedule (you — before any session exists)
+
+The orchestrator turns the collected plan into an executable schedule. The
+plan's phases are the intent; the schedule is HOW it runs. Never require the
+plan to have pre-split parallel tasks.
+
+1. **Enumerate tasks**: split every plan phase into the smallest coherent
+   units that can land independently (one concern per task). A phase that
+   is inherently serial stays ONE task; a phase with separable concerns
+   becomes several tasks. Capture each task's full plan text verbatim
+   (acceptance criteria, paths, spec excerpts — everything it is
+   contracted to do).
+2. **Assign a declared file scope to each task**: what paths the task will
+   create/edit. Take it from the plan when stated; otherwise inspect the
+   repo (`rg`, `ls`, file reads) and derive it. Two tasks in the same wave
+   MUST have disjoint scopes; overlap means either split at a clean file
+   boundary or put one in a later wave.
+3. **Build the dependency order**: task B depends on A when B consumes what
+   A lands (a type, API, function, fixture, pinned number, doc page) or
+   touches files A touches. Dependencies force B into a strictly later
+   wave; same-plan-phase ordering is a dependency, not a coincidence.
+   When B plausibly needs only a sibling's FACTS mid-flight (names,
+   pinned numbers, landed interfaces), keep them in the same wave and arm
+   a relay note (4p) instead of serializing.
+4. **Pack waves**: walk the dependency DAG topologically; each wave is a
+   set of ready tasks, 2–4 per wave as the sweet spot, serial only when a
+   wave has one ready task. A wave with >4 tasks needs a recorded reason
+   (or split into two waves).
+5. **Record the schedule in the run log** as a table before dispatch:
+   `wave | task | title | declared file scope | depends on | plan source`.
+   Record every assumption (a derived scope, a reordering, a split the
+   plan did not spell out) beside it.
+
+The schedule is a proposal the orchestrator may amend mid-batch when a
+landed wave changes reality (a new file needed, a dependency discovered):
+amend, record the reason, and continue. Waves still run strictly
+sequentially; tasks inside a wave run in parallel.
+
 ### 2. Run log
 
 Every batch run gets its OWN scratch directory — several batches can run
@@ -271,13 +325,17 @@ session runs `$COMPLEX_REF`:
 # (the orchestrator's own session already runs $COMPLEX_REF — step 0)
 ```
 
-### 4. Per phase (loop n = 1..N)
+### 4. Per wave (loop n = 1..N over the schedule's waves; wave == phase)
+
+A wave with one task uses this single-session flow directly; a wave with
+several tasks fans out per 4p (same 4a/4b per task, one watcher, ONE
+wave-level review).
 
 #### a. Create the session (you)
 
 ```sh
 opencode api post /api/session \
-  --data "$(jq -n --arg t "Phase <n>: <title>" --arg d "$PROJECT_DIR" \
+  --data "$(jq -n --arg t "Wave <n>: <title>" --arg d "$PROJECT_DIR" \
             --arg m "$MODEL_JSON" \
             '{title:$t, location:{directory:$d}, model:($m|fromjson)}')"
 ```
@@ -286,29 +344,44 @@ Extract `$SID` via `jq '.data.id'`. `location.directory` is REQUIRED — without
 it the session lands in the wrong directory. `model` pins `main.balance`
 explicitly (re-resolved per dispatch); do not rely on inheritance.
 
-#### b. Dispatch the phase prompt (you)
+#### b. Dispatch the task prompt (you)
 
-Write the phase prompt to a payload file under `$SCRATCH` (never interpolate
+Write the task prompt to a payload file under `$SCRATCH` (never interpolate
 raw text into `--data`), then dispatch and record the admission timestamp:
 
 ```sh
 # $SCRATCH/phase<n>.txt content:
-#   You are implementing phase <n> of an approved plan in this repository.
+#   You are implementing task <task of wave n> of the approved plan in this
+#   repository (a sibling session may be working in parallel on the OTHER
+#   tasks of this wave).
 #
 #   <detail>
 #
+#   Declared file scope — you may edit ONLY these paths:
+#     <declared file scope>
+#   Sibling tasks in this wave (their scopes — do not touch them):
+#     <sibling scopes, or "none">
+#
 #   Rules:
-#   - Implement ONLY this phase. Do not start or anticipate other phases.
+#   - Implement ONLY this task. Do not start or anticipate other waves.
+#   - Stay within the declared file scope. If the task cannot be done
+#     within it, stop and report WHY in your final summary instead of
+#     editing outside the scope.
 #   - Work within this repo. Keep changes minimal and consistent with existing code.
-#   - Run only tests directly related to this phase's changes when needed;
+#   - Run only tests directly related to this task's changes when needed;
 #     NEVER run the full test suite.
-#   - When done, commit ALL changes with subject: "phase(<n>): <title>"
+#   - Stage by EXPLICIT PATH only (`git add <own files>`) — this tree and git
+#     index are SHARED with parallel siblings. Never `git add .`/`-A`/`-a`;
+#     commit the staged set only after confirming it contains ONLY your scope.
+#   - When done, commit ALL your changes with subject: "phase(<n>): <title>"
 #     (plus a short body listing what was done).
 #   - Then PUSH to the remote: git push (add -u <remote> <branch> if the
-#     branch has no upstream yet). A phase is only done once pushed.
+#     branch has no upstream yet). On a rejected push, rebase ONLY your own
+#     commit onto the updated branch and retry once. A task is only done once
+#     pushed.
 #   - Finish with a summary: what changed, files touched, test/build results,
 #     and NEW FINDINGS — defects or inconsistencies you noticed OUTSIDE this
-#     phase's scope (file:line + one line each, with the evidence; do not fix
+#     task's scope (file:line + one line each, with the evidence; do not fix
 #     them), or "none".
 
 jq -n --rawfile text "$SCRATCH/phase<n>.txt" '{text:$text}' \
@@ -443,11 +516,11 @@ SUMMARY: <max ~15 lines>
    return an identical `HIGH` set, treat the phase as STALLED (policy
    table) — retry the round once, else stop the batch and record.
 
-In a PARALLEL phase (4p): run ONE review subagent for the whole phase once
+In a PARALLEL wave (4p): run ONE review subagent for the whole wave once
 ALL tasks are green (`$BASE..HEAD` covers every task), listing each task's
 declared scope in the prompt; group the `HIGH` findings by scope and run a
 fix round on EACH affected task's session (new `$SINCE` + fresh watcher per
-session), then re-review. The phase's review closes when NO scope has open
+session), then re-review. The wave's review closes when NO scope has open
 HIGH items.
 
 #### e. Review and continue (you)
@@ -511,7 +584,7 @@ git rev-list --count HEAD..origin/main   # 0 => branch already current
 Count 0 (or check skipped): nothing to do — continue the original workflow
 (next phase via 4a, or the final report via step 5). Count > 0: dispatch a
 REBASE ROUND to the same session `$SID` that implemented the phase (in a
-parallel phase: the task session that landed the branch's current tip). A
+parallel wave: the task session that landed the branch's current tip). A
 rebase round is a worker round — it gets a watcher and the mechanical
 gates, but NO review round: the phase's review (4d) already closed, and
 the round's contract is "reviewed intent preserved on top of the new
@@ -561,15 +634,16 @@ is expected, not a failure. The rebase round is green only when
   branch — the phase's work is green and pushed; the divergence is
   resolved at merge time. Flag it in the final report (step 5).
 
-### 4p. Parallel task phases (a phase with several tasks)
+### 4p. Parallel waves (a wave with several tasks)
 
-When the plan splits a phase into tasks T1..Tn:
+Whenever the schedule (step 1s) packs several tasks into one wave —
+whether the plan split them or the orchestrator derived the split:
 
 1. **Fan out**: create one session per task (4a, same pinning), each prompt
    carrying: the task's full text, its DECLARED FILE SCOPE, the list of
    sibling scopes (so a task recognizes expected foreign commits), and the
-   phase's shared verification notes (related tests only — never the full
-   suite). Dispatch all prompts.
+   wave's shared verification notes (related tests only — never the full
+   suite). Dispatch all prompts together — tasks in a wave run in parallel.
 2. **One watcher for all**: spawn a single subagent that polls every task
    session each cycle (sleep 60 → check each newest message) and completes
    when ALL are idle after their SINCE timestamps. Its report is
@@ -583,27 +657,34 @@ When the plan splits a phase into tasks T1..Tn:
    it is a courier, not an instructor. If no note was armed and Y needs
    X's facts, the watcher says so in its report and the orchestrator
    authors the follow-up.
-4. **Completion**: all tasks green → the whole-phase review loop of 4d (one
-   reviewer on `$BALANCE_REF`, fix rounds routed per scope) → record findings
-   (4f) → the main-sync gate (4g) → next phase. A failed task retries alone
-   (policy table). Sibling pushes may land mid-flight — expected.
+4. **Completion**: all tasks green → ONE whole-wave review loop of 4d (one
+   reviewer on `$BALANCE_REF` over `$BASE..HEAD`, fix rounds routed per
+   scope) → record findings (4f) → the main-sync gate (4g) → next wave. A
+   failed task retries alone (policy table). Sibling pushes may land
+   mid-flight — expected.
 
-### Writing parallel-friendly plans
+### How the orchestrator schedules (summary of 1s)
 
-When authoring or amending a plan, PREFER phases split into independent
-parallel tasks — independence first:
+The orchestrator NEVER waits for a plan to pre-split parallel work. It
+derives the parallel structure itself:
 
-- measure vs implement vs document split naturally (evidence phases,
+- measure vs implement vs document split naturally (evidence tasks,
   README/report tasks, bench rows vs engine code);
 - disjoint modules/files split naturally (a host crate vs a rut pkg vs
   an rfc; a new workload vs engine internals);
 - tasks must not need each other's OUTPUTS mid-flight — if B consumes
-  what A lands, that is two phases, not two tasks;
+  what A lands, B goes in a later wave;
 - when a task plausibly needs a sibling's FACTS (names, pinned numbers,
-  landed interfaces), the plan names the fact and the orchestrator bakes
-  it into a relay note (4p) instead of coupling the tasks;
-- 2–4 tasks per phase is the sweet spot; more needs explicit
-  justification in the plan.
+  landed interfaces), keep them in one wave and bake the fact into a
+  relay note (4p);
+- 2–4 tasks per wave is the sweet spot; more needs a recorded reason;
+- a wave's tasks MUST have disjoint declared file scopes; overlap means
+  split or serialize into the next wave.
+
+A plan that is already phase-shaped is still fine: each phase becomes a
+wave (or splits into tasks inside its wave), and independent adjacent
+phases MAY share a wave when the schedule proves they have no dependency
+and disjoint scopes.
 
 ### 5. Final report
 
