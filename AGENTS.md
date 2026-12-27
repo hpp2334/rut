@@ -58,6 +58,15 @@ legacy directory probe, no compatibility rewrite). The source gate
 refuses the compatibility vocabulary and shapes; host-row fixture
 identifiers (`legacy_ping`) are not compatibility behaviour and stay.
 
+**No test-only methods:** production code never gains a method, accessor,
+constructor, setter, or other door solely so tests can call it (no
+`#[cfg(test)]` helpers, no test-gated `pub`/`pub(crate)` APIs, no
+"for tests" hooks). If a test needs something, exercise it the way a
+real consumer would — through the crate's existing public surface, as an
+integration test (`crates/<crate>/tests/`) asserting observable behavior
+— or delete the test. Do not change production visibility or add a
+helper just to make the assertion possible.
+
 ## Planning: read the plan-rule skill before writing any plan
 
 Any "plan X" / "design X" / design-convergence work — any document meant
