@@ -28,12 +28,13 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             if let Some(r) = self.lower_intrinsic_free(name, &generics, &args, sp) {
                 return r;
             }
-            self.build
+            self.compile
+                .build
                 .err(sp, format!("`{}` has no intrinsic lowering", gf.name.text));
             return Err(());
         }
         if generics.len() > gf.params.len() {
-            self.build.err(
+            self.compile.build.err(
                 sp,
                 format!(
                     "`{}` takes {} type argument(s), {} given",
@@ -47,7 +48,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         // the env keys are the function row's OWN carried Param rows (Law 5's
         // carried half); a parameter no spelling references binds its
         // EXPLICIT site argument by name only (nothing substitutes it)
-        let rows = self.types.carried_param_rows_named(
+        let rows = self.compile.types.carried_param_rows_named(
             &gf.args
                 .iter()
                 .copied()
@@ -71,19 +72,10 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         let ptys: Vec<TypeId> = gf
             .args
             .iter()
-            .map(|&a| {
-                self.types.subst_template_ty(
-                    self.build,
-                    self.pkg_scope,
-                    self.names,
-                    &mut AskCtx::new(self.inputs, self.pkg_scope, self.hosts),
-                    a,
-                    &env,
-                )
-            })
+            .map(|&a| self.compile.subst_template_ty(a, &env))
             .collect();
         if args.len() != ptys.len() {
-            self.build.err(
+            self.compile.build.err(
                 sp,
                 format!("call arity: {} args for {} params", args.len(), ptys.len()),
             );
@@ -104,14 +96,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             // for a body no compile ever materializes (the
             // launched-async pin). The old gate checked the top-level
             // name only and lied for every wrapper shape.
-            let hinted = self.types.subst_template_ty(
-                self.build,
-                self.pkg_scope,
-                self.names,
-                &mut AskCtx::new(self.inputs, self.pkg_scope, self.hosts),
-                gf.args[i],
-                &env,
-            );
+            let hinted = self.compile.subst_template_ty(gf.args[i], &env);
             let hint = if self.mentions_template_row(hinted, &gf.params) {
                 None
             } else {
@@ -131,14 +116,14 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             // the site spelled its argument explicitly (a parameter no
             // spelling references has no row to key — Law 5's carried
             // half)
-            if self.types.env_arg(&env, p.id).is_none() && !spelled.contains_key(&p.id) {
-                self.build.err(
+            if self.compile.types.env_arg(&env, p.id).is_none() && !spelled.contains_key(&p.id) {
+                self.compile.build.err(
                     sp,
                     format!(
                     "cannot infer type parameter `{}` of `{}` — annotate the call: `{}<..>(..)`",
                     p.text,
-                    self.pkg_scope.fn_text(self.build, name),
-                    self.pkg_scope.fn_text(self.build, name)
+                    self.compile.scope.fn_text(&self.compile.build, name),
+                    self.compile.scope.fn_text(&self.compile.build, name)
                 ),
                 );
                 return Err(());
@@ -149,20 +134,11 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         let ptys: Vec<TypeId> = gf
             .args
             .iter()
-            .map(|&a| {
-                self.types.subst_template_ty(
-                    self.build,
-                    self.pkg_scope,
-                    self.names,
-                    &mut AskCtx::new(self.inputs, self.pkg_scope, self.hosts),
-                    a,
-                    env2,
-                )
-            })
+            .map(|&a| self.compile.subst_template_ty(a, env2))
             .collect();
         for (i, a) in args.iter().enumerate() {
             if !self.widens(arg_tys[i], ptys[i]) {
-                self.build.err(
+                self.compile.build.err(
                     self.at_any(a.any()),
                     format!(
                         "argument {} is `{}`, `{}` expected",
@@ -173,14 +149,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                 );
             }
         }
-        let ret = self.types.subst_template_ty(
-            self.build,
-            self.pkg_scope,
-            self.names,
-            &mut AskCtx::new(self.inputs, self.pkg_scope, self.hosts),
-            gf.ret,
-            &env,
-        );
+        let ret = self.compile.subst_template_ty(gf.ret, &env);
         let _ = expected;
         let subst: Vec<(rut_ir::Name, TypeId)> = gf
             .params
@@ -188,15 +157,18 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             .map(|p| {
                 (
                     p.clone(),
-                    self.types
+                    self.compile
+                        .types
                         .env_arg(&env, p.id)
                         .or_else(|| spelled.get(&p.id).copied())
                         .expect("bound above"),
                 )
             })
             .collect();
-        let type_args: Vec<crate::keyed::TypeKey> =
-            subst.iter().map(|(_, t)| self.types.key_of(*t)).collect();
+        let type_args: Vec<crate::keyed::TypeKey> = subst
+            .iter()
+            .map(|(_, t)| self.compile.types.key_of(*t))
+            .collect();
         let decl = self.foreign_decl(gf.decl.clone(), &gf.name.text, sp)?;
         self.recorder
             .note_target(crate::keyed::CallTarget::Free { decl, type_args });
@@ -224,7 +196,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
     /// gate: a param type that still carries an unbound placeholder
     /// anywhere must not reach the argument's compile as a hint.
     pub(crate) fn mentions_template_row(&mut self, t: TypeId, params: &[rut_ir::Name]) -> bool {
-        self.types.mentions(t, params)
+        self.compile.types.mentions(t, params)
     }
 
     /// [`Self::infer_placeholders`] against a method's OWN generic
@@ -242,18 +214,21 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         env: &mut HashMap<TypeId, TypeId>,
         _sp: ModuleFileSpan,
     ) -> TcResult<()> {
-        if let TyKind::Param { name } = self.types.table().kind(param).clone() {
+        if let TyKind::Param { name } = self.compile.types.table().kind(param).clone() {
             if names.iter().any(|n| n.id == name.id) {
                 env.entry(param).or_insert(arg);
                 return Ok(());
             }
         }
-        if let (Some(pe), Some(ae)) = (self.types.future_elem(param), self.types.future_elem(arg)) {
+        if let (Some(pe), Some(ae)) = (
+            self.compile.types.future_elem(param),
+            self.compile.types.future_elem(arg),
+        ) {
             return self.infer_named_placeholders(pe, ae, names, env, _sp);
         }
         match (
-            self.types.table().kind(param).clone(),
-            self.types.table().kind(arg).clone(),
+            self.compile.types.table().kind(param).clone(),
+            self.compile.types.table().kind(arg).clone(),
         ) {
             (TyKind::Opt { elem: pe }, TyKind::Opt { elem: ae }) => {
                 self.infer_named_placeholders(pe, ae, names, env, _sp)
@@ -304,7 +279,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         member_span: ModuleFileSpan,
         as_value: bool,
     ) -> TcResult<MemberProj> {
-        let m = self.pkg_scope.foreign_inherents()[ih].methods[midx].clone();
+        let m = self.compile.scope.foreign_inherents()[ih].methods[midx].clone();
         let (name, mgen) = (m.name, m.generics);
         // the method's own binder ids (the subst vec's key half)
         // the method's own binders: spelled, or the law's fix
@@ -335,7 +310,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                     owner, name.text, owner, name.text
                 )
             };
-            self.build.err(member_span, msg);
+            self.compile.build.err(member_span, msg);
             return Err(());
         }
         let subst = self.foreign_struct_subst(dname, struct_args);
@@ -344,14 +319,17 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         // the row's own signature resolution (`foreign_sig`) — the full
         // signature, receiver included
         let (ptys, ret) = self.foreign_sig(ih, midx, &full, Some(self_ty));
-        let type_args: Vec<TypeKey> = full.iter().map(|(_, t)| self.types.key_of(*t)).collect();
-        let member_key = self.pkg_scope.foreign_inherents()[ih]
+        let type_args: Vec<TypeKey> = full
+            .iter()
+            .map(|(_, t)| self.compile.types.key_of(*t))
+            .collect();
+        let member_key = self.compile.scope.foreign_inherents()[ih]
             .method_keys
             .get(midx)
             .and_then(|k| k.clone());
         let key = crate::keyed::BodyKey::Node {
             node: member_key.unwrap_or_else(|| crate::keyed::NodeKey {
-                pkg: self.pkg_scope.own_spec().clone(),
+                pkg: self.compile.scope.own_spec().clone(),
                 module: ModuleId(0),
                 node: crate::keyed::NodeId {
                     kind: rut_ast::NodeKindId::MethodDecl,

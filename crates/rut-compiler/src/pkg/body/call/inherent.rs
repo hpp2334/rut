@@ -37,7 +37,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         // the decl name may be a struct (generics substitute) or an
         // enum (concrete — the empty substitution)
         let struct_subst: Vec<(rut_ir::Name, TypeId)> =
-            match self.build.find_data(self.pkg_scope, dname) {
+            match self.compile.build.find_data(&self.compile.scope, dname) {
                 Some(d) => match &d.kind {
                     crate::keyed::DeclSpec::Struct { generics, .. } => generics
                         .iter()
@@ -48,14 +48,15 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                 },
                 None => vec![],
             };
-        let md = mnode.get(self.pkg_scope.files()).clone();
+        let md = mnode.get(self.compile.scope.files()).clone();
         let member_is_async = md.is_async();
         let (params, ret) = (md.params, md.ret);
         let dtext = self.type_label_text(dname);
         // the method's name spells against ITS file's text (the member
         // may live in another module than this call)
         let mtext = self
-            .pkg_scope
+            .compile
+            .scope
             .files()
             .text(InFile::new(mnode.file, md.name.span))
             .to_string();
@@ -65,9 +66,9 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         // gate (a zero-param method would underflow it).
         if !params
             .first()
-            .is_some_and(|p| self.pkg_scope.is_self_param(*p))
+            .is_some_and(|p| self.compile.scope.is_self_param(*p))
         {
-            self.build.err(
+            self.compile.build.err(
                 sp,
                 format!(
                     "`{mtext}` takes no `self` — call it as `{dtext}::{mtext}`, \
@@ -83,14 +84,14 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         let decl_generics: Vec<rut_ir::Name> = md
             .generics
             .iter()
-            .map(|g| self.pkg_scope.ir_name(mnode.file, *g))
+            .map(|g| self.compile.scope.ir_name(mnode.file, *g))
             .collect();
         let mbounds: Vec<(rut_ir::Name, InFile<TyRef>)> = md
             .bounds
             .iter()
             .map(|(g, t)| {
                 (
-                    self.pkg_scope.ir_name(mnode.file, *g),
+                    self.compile.scope.ir_name(mnode.file, *g),
                     InFile::new(mnode.file, *t),
                 )
             })
@@ -103,7 +104,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         // SAFE BY CONSTRUCTION: the gate above proved a self-bearing
         // method, so its first parameter is the receiver (params.len() ≥ 1).
         if args.len() != params.len() - 1 {
-            self.build.err(
+            self.compile.build.err(
                 sp,
                 format!(
                     "call arity: {} args for {} params",
@@ -119,7 +120,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         // the callee's param annotations are ITS file's nodes — read
         // under that file's scope (this runs before the type's window
         // opens below); the shape walks below ride the bound tree
-        let callee_ast = self.pkg_scope.files().ast(mnode.file);
+        let callee_ast = self.compile.scope.files().ast(mnode.file);
         let param_nodes: Vec<Option<TyRef>> = self.in_module(mnode.file, |this| {
             params.iter().skip(1).map(|p| this.param_ty(*p)).collect()
         });
@@ -152,7 +153,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                         .map(|g| g.text.to_string())
                         .collect::<Vec<_>>()
                         .join(", ");
-                    self.build.err(sp, format!(
+                    self.compile.build.err(sp, format!(
                         "cannot infer `{}` of `{}::{}` from an unannotated lambda — annotate its parameters (`function(x: T) ..`) or spell the type argument (`::{}<{}>(..)`)",
                         free_names,
                         dtext,
@@ -227,7 +228,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         })?;
         for g in &decl_generics {
             if !subst.iter().any(|(n, _)| n == g) {
-                self.build.err(sp, format!(
+                self.compile.build.err(sp, format!(
                     "cannot infer generic parameter `{}` of `{}::{}` — annotate the call: `::{}<..>(..)`",
                     g.text, dtext, mtext, mtext
                 ));
@@ -239,15 +240,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         // signature resolve in the TYPE's module (the member-home law
         // puts it there).
         let (ptys, ret_ty) = self.in_module(mnode.file, |this| {
-            this.types.admit_bounds(
-                this.pkg_scope,
-                this.build,
-                this.names,
-                &mut AskCtx::new(this.inputs, this.pkg_scope, this.hosts),
-                &mbounds,
-                &subst,
-                sp,
-            );
+            this.compile.admit_bounds(&mbounds, &subst, sp);
             // final param/ret types under the completed substitution —
             // through the FnCompiler resolver, so `Self` in the method's
             // own signature binds to the receiver (the `new`/`bump` law)
@@ -269,7 +262,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             // args are the caller's nodes — law 5); the walk is back in
             // the caller's file here, so the refusal files under it
             if !self.widens_val_origins(arg_tys[i], ptys[i], arg_origins[i].clone()) {
-                self.build.err(
+                self.compile.build.err(
                     self.at_any(args[i].any()),
                     format!(
                         "argument {} is `{}`, `{}` expected",
@@ -285,7 +278,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
     }
 
     fn key_of_node<T: rut_ast::NodeKind>(&self, at: InFile<Handle<T>>) -> NodeKey {
-        self.pkg_scope.node_key(at.file, at.value.any())
+        self.compile.scope.node_key(at.file, at.value.any())
     }
 
     fn bound_rows(
@@ -314,7 +307,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         subst: &[(rut_ir::Name, TypeId)],
     ) -> BoundTarget {
         if let TyRef::Union(h) = t {
-            let elems = h.get(self.pkg_scope.ast(file)).elems.clone();
+            let elems = h.get(self.compile.scope.ast(file)).elems.clone();
             return BoundTarget::Union(
                 elems
                     .into_iter()
@@ -323,12 +316,12 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             );
         }
         let ty = self.resolve_bound_ast(file, t, subst);
-        if let TyKind::IfaceObj { iface_id, .. } = *self.types.table().kind(ty) {
-            if let Some(key) = self.types.iface_key(iface_id).cloned() {
+        if let TyKind::IfaceObj { iface_id, .. } = *self.compile.types.table().kind(ty) {
+            if let Some(key) = self.compile.types.iface_key(iface_id).cloned() {
                 return BoundTarget::Iface(key);
             }
         }
-        BoundTarget::Type(self.types.key_of(ty))
+        BoundTarget::Type(self.compile.types.key_of(ty))
     }
 
     fn bound_ty_key(
@@ -338,7 +331,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         subst: &[(rut_ir::Name, TypeId)],
     ) -> TypeKey {
         let ty = self.resolve_bound_ast(file, t, subst);
-        self.types.key_of(ty)
+        self.compile.types.key_of(ty)
     }
 
     fn resolve_bound_ast(
@@ -348,16 +341,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         subst: &[(rut_ir::Name, TypeId)],
     ) -> TypeId {
         self.in_module(file, |this| {
-            Some(this.types.resolve(
-                this.build,
-                this.pkg_scope,
-                this.names,
-                &mut AskCtx::new(this.inputs, this.pkg_scope, this.hosts),
-                file,
-                t,
-                subst,
-                None,
-            ))
+            Some(this.compile.resolve_type(file, t, subst, None))
         })
         .unwrap_or(TY_ERR)
     }
@@ -371,24 +355,29 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         ptys: &[TypeId],
         ret: TypeId,
     ) -> MemberKey {
-        let md = mnode.get(self.pkg_scope.files()).clone();
+        let md = mnode.get(self.compile.scope.files()).clone();
         let owner_key = owner.key.clone();
         let member_key = self.key_of_node(mnode);
-        let type_args: Vec<TypeKey> = subst.iter().map(|(_, t)| self.types.key_of(*t)).collect();
+        let type_args: Vec<TypeKey> = subst
+            .iter()
+            .map(|(_, t)| self.compile.types.key_of(*t))
+            .collect();
         let requires = self.bound_rows(mnode.file, &md.bounds, subst, &member_key);
         let sig = MemberSig {
             generics: md
                 .generics
                 .iter()
-                .map(|g| self.pkg_scope.ir_name(mnode.file, *g))
+                .map(|g| self.compile.scope.ir_name(mnode.file, *g))
                 .collect(),
             takes_self: md
                 .params
                 .first()
-                .is_some_and(|p| self.pkg_scope.is_self_param(*p)),
-            params: ptys.iter().map(|t| self.types.key_of(*t)).collect(),
-            ret: self.types.key_of(ret),
-            marker: md.marker().map(|m| self.pkg_scope.ir_name(mnode.file, m)),
+                .is_some_and(|p| self.compile.scope.is_self_param(*p)),
+            params: ptys.iter().map(|t| self.compile.types.key_of(*t)).collect(),
+            ret: self.compile.types.key_of(ret),
+            marker: md
+                .marker()
+                .map(|m| self.compile.scope.ir_name(mnode.file, m)),
             requires,
             vis: match md.vis() {
                 Some(Vis::Pub) => FieldVis::Pub,
@@ -399,7 +388,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         MemberKey {
             owner: owner_key,
             member: member_key.clone(),
-            receiver: self.types.key_of(receiver),
+            receiver: self.compile.types.key_of(receiver),
             type_args: type_args.clone(),
             sig,
             body: Some(BodyKey::Node {
@@ -419,7 +408,12 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         ptys: &[TypeId],
         ret: TypeId,
     ) {
-        if let Some(d) = self.build.find_data(self.pkg_scope, dname).cloned() {
+        if let Some(d) = self
+            .compile
+            .build
+            .find_data(&self.compile.scope, dname)
+            .cloned()
+        {
             let mk = self.local_member_key(&d, mnode, receiver, subst, ptys, ret);
             self.recorder.note_target(CallTarget::Method(mk));
         }

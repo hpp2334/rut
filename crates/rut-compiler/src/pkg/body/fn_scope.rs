@@ -220,7 +220,8 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         origins: Vec<TypeId>,
     ) -> crate::keyed::BindingId {
         let binding = self.fn_scope.bind(name.clone(), ty, is_const, origins);
-        self.recorder.bind(binding, name, self.types.key_of(ty));
+        self.recorder
+            .bind(binding, name, self.compile.types.key_of(ty));
         binding
     }
 }

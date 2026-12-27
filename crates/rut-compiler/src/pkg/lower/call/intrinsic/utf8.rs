@@ -77,7 +77,7 @@ impl<'a, 'b> Lowerer<'a, 'b> {
                 arr,
                 idx,
                 val,
-                repr: self.types.table().elem_of(TY_U8),
+                repr: self.compile.types.table().elem_of(TY_U8),
             },
             sp,
         );

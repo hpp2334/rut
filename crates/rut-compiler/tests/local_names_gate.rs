@@ -204,7 +204,7 @@ fn the_table_has_two_constructors_and_one_crossing() {
     let mut new_sites: Vec<String> = Vec::new();
     let mut clones: Vec<String> = Vec::new();
     let mut crossings: Vec<String> = Vec::new();
-    let mut reached_calls: Vec<String> = Vec::new();
+    let mut resolver_calls: Vec<String> = Vec::new();
     for path in src_files() {
         let file = rel(&path);
         let code = code_only(&std::fs::read_to_string(&path).expect("read source"));
@@ -221,10 +221,10 @@ fn the_table_has_two_constructors_and_one_crossing() {
             crossings.push(file.clone());
         }
         for line in code.lines() {
-            if line.contains("reached_of(") && !line.contains("fn reached_of(") {
-                reached_calls.extend(std::iter::repeat_n(
+            if line.contains("ImportResolver::resolve(") && !line.contains("fn resolve(") {
+                resolver_calls.extend(std::iter::repeat_n(
                     file.clone(),
-                    line.matches("reached_of(").count(),
+                    line.matches("ImportResolver::resolve(").count(),
                 ));
             }
         }
@@ -246,18 +246,23 @@ fn the_table_has_two_constructors_and_one_crossing() {
         "`reached.in_names(` appears exactly once, at the crossing"
     );
     assert_eq!(
-        reached_calls,
-        vec!["graph/walk.rs".to_string()],
-        "`reached_of(` is called exactly once, by the walk"
+        resolver_calls,
+        vec!["pkg/pipeline.rs".to_string()],
+        "`ImportResolver::resolve(` is called exactly once, by `Compile::compile`"
+    );
+    let walk = code_of("graph/walk.rs");
+    assert!(
+        !walk.contains("ImportResolver::resolve("),
+        "the graph walk never resolves a package's imports"
     );
 }
 
 #[test]
 fn the_uncrossed_signatures_spell_no_table() {
     for (file, needle) in [
-        ("graph/mod.rs", "fn compile_pkgs("),
-        ("graph/walk.rs", "pub(super) fn run("),
-        ("pkg/pipeline.rs", "pub(crate) fn compile<"),
+        ("graph/walk.rs", "pub(crate) fn compile("),
+        ("graph/walk.rs", "fn run(mut self"),
+        ("pkg/pipeline.rs", "pub(crate) fn compile("),
         ("mods/mod.rs", "pub fn stage_children("),
         ("session/mod.rs", "fn load(&mut self, pkg"),
     ] {

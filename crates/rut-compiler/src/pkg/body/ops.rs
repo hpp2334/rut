@@ -28,7 +28,8 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             lhs: ch[0],
             rhs: ch[1],
         };
-        self.recorder.node(kind, self.types.key_of(ty), m, sp);
+        self.recorder
+            .node(kind, self.compile.types.key_of(ty), m, sp);
         Ok(ty)
     }
 
@@ -58,20 +59,20 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             ExprRef::Lit(lh) => matches!(lh.get(self.ast()).lit, Lit::Nil),
             _ => false,
         };
-        let rhs_hint = match (op, self.types.table().kind(lt).clone()) {
+        let rhs_hint = match (op, self.compile.types.table().kind(lt).clone()) {
             (Eq | Ne, TyKind::Opt { .. }) => rhs_is_nil.then_some(lt),
             _ => Some(lt),
         };
         let rt_ = self.compile_expr(rhs, rhs_hint)?;
         if matches!(op, Eq | Ne) && rt_ != lt {
-            if let TyKind::Opt { elem } = self.types.table().kind(lt).clone() {
+            if let TyKind::Opt { elem } = self.compile.types.table().kind(lt).clone() {
                 if rt_ == elem {
                     self.demand_assert(lt, sp)?;
                 }
             }
         }
         if lt != rt_ && !self.verdict_deferred(lt, rt_) {
-            self.build.err(
+            self.compile.build.err(
                 sp,
                 format!(
                     "operands must have equal width: `{}` vs `{}` — convert first",
@@ -85,7 +86,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         match op {
             Eq | Ne => Ok(TY_BOOL),
             Lt | Gt | Le | Ge => {
-                let prim = if let TyKind::Prim(p) = self.types.table().kind(ty) {
+                let prim = if let TyKind::Prim(p) = self.compile.types.table().kind(ty) {
                     Some(*p)
                 } else {
                     None
@@ -94,8 +95,8 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                     if self.placeholder_head(ty) {
                         return Ok(TY_BOOL);
                     }
-                    if !self.types.is_err(ty) {
-                        self.build.err(
+                    if !self.compile.types.is_err(ty) {
+                        self.compile.build.err(
                             sp,
                             format!(
                                 "ordering comparisons need numbers — `{}` has none",
@@ -108,7 +109,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                 Ok(TY_BOOL)
             }
             Add | Sub | Mul | Div | Mod => {
-                let prim = if let TyKind::Prim(p) = self.types.table().kind(ty) {
+                let prim = if let TyKind::Prim(p) = self.compile.types.table().kind(ty) {
                     Some(*p)
                 } else {
                     None
@@ -117,8 +118,8 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                     if self.placeholder_head(ty) {
                         return Ok(ty);
                     }
-                    if !self.types.is_err(ty) {
-                        self.build.err(
+                    if !self.compile.types.is_err(ty) {
+                        self.compile.build.err(
                             sp,
                             format!("arithmetic needs numbers — found `{}`", self.ty_name(ty)),
                         );
@@ -128,7 +129,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                 Ok(ty)
             }
             BitAnd | BitOr | BitXor | Shl | Shr => {
-                let prim = if let TyKind::Prim(p) = self.types.table().kind(ty) {
+                let prim = if let TyKind::Prim(p) = self.compile.types.table().kind(ty) {
                     Some(*p)
                 } else {
                     None
@@ -137,8 +138,8 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                     if self.placeholder_head(ty) {
                         return Ok(ty);
                     }
-                    if !self.types.is_err(ty) {
-                        self.build.err(
+                    if !self.compile.types.is_err(ty) {
+                        self.compile.build.err(
                             sp,
                             format!(
                                 "bit operations need integers — found `{}`",
@@ -162,8 +163,8 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         sp: ModuleFileSpan,
     ) -> TcResult<TypeId> {
         let lt = self.compile_expr(lhs, Some(TY_BOOL))?;
-        if lt != TY_BOOL && !self.types.is_err(lt) && !self.placeholder_head(lt) {
-            self.build.err(
+        if lt != TY_BOOL && !self.compile.types.is_err(lt) && !self.placeholder_head(lt) {
+            self.compile.build.err(
                 sp,
                 format!(
                     "`&&`/`||` need `bool` operands, found `{}`",
@@ -172,8 +173,8 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             );
         }
         let rt_ = self.compile_expr(rhs, Some(TY_BOOL))?;
-        if rt_ != TY_BOOL && !self.types.is_err(rt_) && !self.placeholder_head(rt_) {
-            self.build.err(
+        if rt_ != TY_BOOL && !self.compile.types.is_err(rt_) && !self.placeholder_head(rt_) {
+            self.compile.build.err(
                 sp,
                 format!(
                     "`&&`/`||` need `bool` operands, found `{}`",

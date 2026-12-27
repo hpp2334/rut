@@ -5,7 +5,7 @@ use super::*;
 use crate::module_tree::ModuleId;
 use crate::pkg::scope::PkgScope;
 use crate::pkg::state::Types;
-use rut_ir::Interner;
+use crate::pkg::Compile;
 
 impl PkgScope<'_> {
     /// The crossing rule: what an `offer function` signature may
@@ -16,186 +16,6 @@ impl PkgScope<'_> {
     /// a trait object, `Vec<u8>` itself, …) stays inside the VM.
     pub(crate) fn crosses_boundary(&self, types: &Types, ty: TypeId) -> bool {
         types.table().crosses_boundary(ty)
-    }
-
-    /// Compile-time enforcement of the crossing rule on every `offer function`
-    ///: a bad surface is a source diagnostic with span and
-    /// parameter name — never a runtime "cannot call" surprise.
-    pub(crate) fn check_offers(
-        &mut self,
-        names: &mut Interner,
-        emit: &mut dyn TypeAsker,
-        types: &mut Types,
-        build: &mut Build,
-    ) {
-        // collect the current offer rows from Build in declaration order
-        let offers: Vec<(crate::keyed::NodeKey, rut_ir::Name, InFile<Handle<FnNode>>)> = build
-            .decls()
-            .iter()
-            .filter_map(|d| match &d.kind {
-                crate::keyed::DeclSpec::Function { offer: true, .. } => {
-                    let any = rut_ast::AnyHandle {
-                        kind: d.key.node.kind,
-                        idx: d.key.node.idx,
-                    };
-                    let h = any.downcast::<rut_ast::FnNode>()?;
-                    Some((d.key.clone(), d.name.clone(), InFile::new(d.key.module, h)))
-                }
-                _ => None,
-            })
-            .collect();
-        let mut seen: std::collections::HashMap<IdentId, (ModuleId, ModuleFileSpan)> =
-            std::collections::HashMap::new();
-        for (_, name, node) in &offers {
-            let sp = node.span(self.files());
-            let home = self.mod_of(sp);
-            match seen.get(&name.id).cloned() {
-                Some((first_mod, _)) => build.err(
-                    sp,
-                    format!(
-                        "duplicate `offer function` `{}` — the offer function in module `{}` ({}) already spells it; the host calls offer functions by name",
-                        name.text,
-                        self.modules().name(first_mod),
-                        self.modules().module_path(first_mod),
-                    ),
-                ),
-                None => {
-                    seen.insert(name.id, (home, sp));
-                }
-            }
-        }
-        for (key, name, node) in offers {
-            // the offer still exists only if it has not been poisoned by
-            // an earlier generic refusal
-            let still_offer = build.decl(&key).is_some_and(|d| {
-                matches!(d.kind, crate::keyed::DeclSpec::Function { offer: true, .. })
-            });
-            if !still_offer {
-                continue;
-            }
-            let m = node.file;
-            let fd = node.get(self.files()).clone();
-            let fname = name.text.to_string();
-            if !fd.generics.is_empty() {
-                build.err(
-                    node.span(self.files()),
-                    format!(
-                        "`offer function {fname}` cannot be generic — the offered signature is one concrete shape"
-                    ),
-                );
-                if let Some(e) = build.decl_mut(&key) {
-                    if let crate::keyed::DeclSpec::Function { offer, .. } = &mut e.kind {
-                        *offer = false;
-                    }
-                }
-                continue;
-            }
-            for p in &fd.params {
-                let ParamRef::Param(pd) = *p else {
-                    continue;
-                };
-                let Some(t) = pd.get(self.ast(m)).ty else {
-                    continue;
-                };
-                let ty = types.resolve(build, self, names, emit, m, t, &[], None);
-                if types.is_err(ty) {
-                    continue;
-                }
-                if !self.crosses_boundary(types, ty) {
-                    build.err(
-                        self.at_any(m, p.any()),
-                        format!(
-                            "`offer function {fname}`: parameter `{}` is `{}` — only primitives, `str`, `nil`, `bytes`, `?T` over those, anonymous tuples of crossable types, and `opaque` cross the host boundary",
-                            self.spelling(m, pd.get(self.ast(m)).name),
-                            emit.ty_label(self, types, ty)
-                        ),
-                    );
-                }
-            }
-            if let Some(r) = fd.ret {
-                let ty = types.resolve(build, self, names, emit, m, r, &[], None);
-                if types.is_err(ty) {
-                    continue;
-                }
-                if !self.crosses_boundary(types, ty) {
-                    build.err(
-                        self.at_any(m, r.any()),
-                        format!(
-                            "`offer function {fname}` returns `{}` — only primitives, `str`, `nil`, `bytes`, `?T` over those, anonymous tuples of crossable types, and `opaque` cross the host boundary",
-                            emit.ty_label(self, types, ty)
-                        ),
-                    );
-                }
-            }
-        }
-    }
-
-    pub(crate) fn compile_module_consts(
-        &mut self,
-        names: &mut Interner,
-        emit: &mut dyn TypeAsker,
-        types: &mut Types,
-        build: &mut Build,
-    ) -> Vec<(crate::keyed::NodeKey, TypeId, crate::keyed::ConstValue)> {
-        let mut out = Vec::new();
-        let mut entries: Vec<(ModuleId, IdentId, crate::keyed::NodeKey)> = Vec::new();
-        for m in self.files().modules() {
-            for &it in self.files().items(m) {
-                if let ItemRef::ModuleConst(h) = it {
-                    let d = h.get(self.ast(m));
-                    let key = self.node_key(m, it.any());
-                    entries.push((m, d.name.ident, key));
-                }
-            }
-        }
-        for (_m, name, key) in entries {
-            let Some(item) = self.const_item(&key) else {
-                continue;
-            };
-            let d = item.get(self.files()).clone();
-            let sp = item.span(self.files());
-            let decl_ast = self.files().ast(item.file);
-            // the load-time law is the exports fold's (`const_lit_bits`):
-            // a literal, or its exact bit-level negation (the sign flip
-            // — `-inf` and `-0.0` included)
-            let lit_is_load_time = match d.init {
-                ExprRef::Lit(lh) => matches!(
-                    lh.get(decl_ast).lit,
-                    Lit::Int(..) | Lit::Float(..) | Lit::Str(_) | Lit::Bool(_)
-                ),
-                ExprRef::Unary(h) => {
-                    let n = h.get(decl_ast);
-                    n.op == UnOp::Neg
-                        && matches!(
-                            n.expr,
-                            ExprRef::Lit(lh) if matches!(lh.get(decl_ast).lit, Lit::Float(..))
-                        )
-                }
-                _ => false,
-            };
-            if !lit_is_load_time {
-                build.err(
-                    sp,
-                    "module `const` initializers must be load-time expressions — literals only in this build",
-                );
-                continue;
-            }
-            let ty_id = match d.ty {
-                Some(t) => types.resolve(build, self, names, emit, item.file, t, &[], None),
-                None => const_lit_default_ty(decl_ast, d.init),
-            };
-            let mut value = const_lit_value(decl_ast, d.init);
-            if ty_id == TY_F32 {
-                if let crate::keyed::ConstValue::Float(bits) = value {
-                    value = crate::keyed::ConstValue::Float(
-                        (f64::from_bits(bits) as f32 as f64).to_bits(),
-                    );
-                }
-            }
-            let _ = name;
-            out.push((key, ty_id, value));
-        }
-        out
     }
 }
 
@@ -244,5 +64,178 @@ fn const_lit_value(ast: &rut_ast::Ast, e: ExprRef) -> crate::keyed::ConstValue {
             }
         }
         _ => ConstValue::Int(0),
+    }
+}
+
+impl Compile<'_> {
+    pub(crate) fn compile_module_consts(
+        &mut self,
+    ) -> Vec<(crate::keyed::NodeKey, TypeId, crate::keyed::ConstValue)> {
+        let mut out = Vec::new();
+        let mut entries: Vec<(ModuleId, IdentId, crate::keyed::NodeKey)> = Vec::new();
+        for m in self.scope.files().modules() {
+            for &it in self.scope.files().items(m) {
+                if let ItemRef::ModuleConst(h) = it {
+                    let d = h.get(self.scope.ast(m));
+                    let key = self.scope.node_key(m, it.any());
+                    entries.push((m, d.name.ident, key));
+                }
+            }
+        }
+        for (_m, name, key) in entries {
+            let Some(item) = self.scope.const_item(&key) else {
+                continue;
+            };
+            let d = item.get(self.scope.files()).clone();
+            let sp = item.span(self.scope.files());
+            let decl_ast = self.scope.files().ast(item.file);
+            // the load-time law is the exports fold's (`const_lit_bits`):
+            // a literal, or its exact bit-level negation (the sign flip
+            // — `-inf` and `-0.0` included)
+            let lit_is_load_time = match d.init {
+                ExprRef::Lit(lh) => matches!(
+                    lh.get(decl_ast).lit,
+                    Lit::Int(..) | Lit::Float(..) | Lit::Str(_) | Lit::Bool(_)
+                ),
+                ExprRef::Unary(h) => {
+                    let n = h.get(decl_ast);
+                    n.op == UnOp::Neg
+                        && matches!(
+                            n.expr,
+                            ExprRef::Lit(lh) if matches!(lh.get(decl_ast).lit, Lit::Float(..))
+                        )
+                }
+                _ => false,
+            };
+            if !lit_is_load_time {
+                self.build.err(
+                    sp,
+                    "module `const` initializers must be load-time expressions — literals only in this build",
+                );
+                continue;
+            }
+            let ty_id = match d.ty {
+                Some(t) => self.resolve_type(item.file, t, &[], None),
+                None => const_lit_default_ty(decl_ast, d.init),
+            };
+            let mut value = const_lit_value(decl_ast, d.init);
+            if ty_id == TY_F32 {
+                if let crate::keyed::ConstValue::Float(bits) = value {
+                    value = crate::keyed::ConstValue::Float(
+                        (f64::from_bits(bits) as f32 as f64).to_bits(),
+                    );
+                }
+            }
+            let _ = name;
+            out.push((key, ty_id, value));
+        }
+        out
+    }
+
+    /// Compile-time enforcement of the crossing rule on every `offer function`
+    ///: a bad surface is a source diagnostic with span and
+    /// parameter name — never a runtime "cannot call" surprise.
+    pub(crate) fn check_offers(&mut self) {
+        // collect the current offer rows from Build in declaration order
+        let offers: Vec<(crate::keyed::NodeKey, rut_ir::Name, InFile<Handle<FnNode>>)> = self
+            .build
+            .decls()
+            .iter()
+            .filter_map(|d| match &d.kind {
+                crate::keyed::DeclSpec::Function { offer: true, .. } => {
+                    let any = rut_ast::AnyHandle {
+                        kind: d.key.node.kind,
+                        idx: d.key.node.idx,
+                    };
+                    let h = any.downcast::<rut_ast::FnNode>()?;
+                    Some((d.key.clone(), d.name.clone(), InFile::new(d.key.module, h)))
+                }
+                _ => None,
+            })
+            .collect();
+        let mut seen: std::collections::HashMap<IdentId, (ModuleId, ModuleFileSpan)> =
+            std::collections::HashMap::new();
+        for (_, name, node) in &offers {
+            let sp = node.span(self.scope.files());
+            let home = self.scope.mod_of(sp);
+            match seen.get(&name.id).cloned() {
+                Some((first_mod, _)) => self.build.err(
+                    sp,
+                    format!(
+                        "duplicate `offer function` `{}` — the offer function in module `{}` ({}) already spells it; the host calls offer functions by name",
+                        name.text,
+                        self.scope.modules().name(first_mod),
+                        self.scope.modules().module_path(first_mod),
+                    ),
+                ),
+                None => {
+                    seen.insert(name.id, (home, sp));
+                }
+            }
+        }
+        for (key, name, node) in offers {
+            // the offer still exists only if it has not been poisoned by
+            // an earlier generic refusal
+            let still_offer = self.build.decl(&key).is_some_and(|d| {
+                matches!(d.kind, crate::keyed::DeclSpec::Function { offer: true, .. })
+            });
+            if !still_offer {
+                continue;
+            }
+            let m = node.file;
+            let fd = node.get(self.scope.files()).clone();
+            let fname = name.text.to_string();
+            if !fd.generics.is_empty() {
+                self.build.err(
+                    node.span(self.scope.files()),
+                    format!(
+                        "`offer function {fname}` cannot be generic — the offered signature is one concrete shape"
+                    ),
+                );
+                if let Some(e) = self.build.decl_mut(&key) {
+                    if let crate::keyed::DeclSpec::Function { offer, .. } = &mut e.kind {
+                        *offer = false;
+                    }
+                }
+                continue;
+            }
+            for p in &fd.params {
+                let ParamRef::Param(pd) = *p else {
+                    continue;
+                };
+                let Some(t) = pd.get(self.scope.ast(m)).ty else {
+                    continue;
+                };
+                let ty = self.resolve_type(m, t, &[], None);
+                if self.types.is_err(ty) {
+                    continue;
+                }
+                if !self.scope.crosses_boundary(&self.types, ty) {
+                    self.build.err(
+                        self.scope.at_any(m, p.any()),
+                        format!(
+                            "`offer function {fname}`: parameter `{}` is `{}` — only primitives, `str`, `nil`, `bytes`, `?T` over those, anonymous tuples of crossable types, and `opaque` cross the host boundary",
+                            self.scope.spelling(m, pd.get(self.scope.ast(m)).name),
+                            self.ty_name(ty).text
+                        ),
+                    );
+                }
+            }
+            if let Some(r) = fd.ret {
+                let ty = self.resolve_type(m, r, &[], None);
+                if self.types.is_err(ty) {
+                    continue;
+                }
+                if !self.scope.crosses_boundary(&self.types, ty) {
+                    self.build.err(
+                        self.scope.at_any(m, r.any()),
+                        format!(
+                            "`offer function {fname}` returns `{}` — only primitives, `str`, `nil`, `bytes`, `?T` over those, anonymous tuples of crossable types, and `opaque` cross the host boundary",
+                            self.ty_name(ty).text
+                        ),
+                    );
+                }
+            }
+        }
     }
 }

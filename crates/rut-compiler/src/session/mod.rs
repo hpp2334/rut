@@ -308,8 +308,9 @@ impl Compiler {
     /// package once, gate/compile/link, and answer the compilation.
     /// It carries the whole program check — `root` is offered, every
     /// loaded package's `use` heads resolve, and the manifest graph
-    /// gates (parse panels, file cycles, doubled spellings) beside
-    /// per-node resolution — then compiles nodes in topological order
+    /// gates (parse panels, file cycles, doubled spellings) — then
+    /// compiles packages in topological order, each resolving its own
+    /// imports over its own trees and its dependencies' compiled data,
     /// and links. Every diagnostic lands in [`GraphOutput::diags`];
     /// `program` is present only when the list is empty. Each package
     /// compile copies its own package's name table (N2) — nothing
@@ -319,7 +320,7 @@ impl Compiler {
         for pkg in self.staged {
             table.load(pkg);
         }
-        let graph = crate::graph::compile_pkgs(&table, root);
+        let graph = crate::graph::Walk::compile(&table, root);
         Compilation {
             graph,
             packages: LoadedPackages { table },

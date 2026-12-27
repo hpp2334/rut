@@ -21,9 +21,9 @@ use rut_ir::{sym, IdentId};
 use std::collections::HashMap;
 
 use crate::filed::{InFile, PkgFiled};
-use crate::graph::{CompileInputs, ImportIndex};
 use crate::identity::Spec;
 use crate::module_tree::{ModuleId, ModuleTree};
+use crate::pkg::{CompileInputs, ImportIndex};
 use crate::session::files::{ModuleFileSpan, PkgFiles};
 use crate::session::Pkg;
 
@@ -405,17 +405,17 @@ impl<'a> PkgScope<'a> {
         }
         if let Some(leaf) = self.imported.source_leaves().find(|b| {
             b.file == in_
-                && b.kind == crate::graph::LeafKind::Const
+                && b.kind == crate::pkg::LeafKind::Const
                 && matches!(
                     &b.target,
-                    crate::graph::ImportTarget::Dep {
+                    crate::pkg::ImportTarget::Dep {
                         namespace: false,
                         alias,
                         ..
                     } if *alias == id
                 )
         }) {
-            if let crate::graph::ImportTarget::Dep {
+            if let crate::pkg::ImportTarget::Dep {
                 pkg,
                 module,
                 decl: Some(node),

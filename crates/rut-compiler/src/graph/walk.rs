@@ -1,5 +1,5 @@
-//! The graph walk itself: [`WalkData`] compiles every package of the
-//! program in topological order, each over its own tables, and keeps
+//! The graph walk itself: [`Walk`] gates and compiles every package of
+//! the program in topological order, each over its own tables, and keeps
 //! the one structure — the collected [`ProgramGraph`] — as its state.
 
 use rut_ast::lexer::diag::Diag;
@@ -13,24 +13,23 @@ use crate::identity::Spec;
 use crate::mods::ModuleEdges;
 use crate::module_tree::{ModuleId, ModuleTree};
 use crate::session::files::{ModuleFileSpan, PkgFiles};
-use crate::session::PackageTable;
+use crate::session::{PackageTable, Pkg};
 
 /// The walk's own state while it compiles — private fields (the
 /// stage-capsule law). It owns the collected graph and drives each
 /// package compile it is handed.
-pub(super) struct WalkData<'a> {
+pub(crate) struct Walk<'a> {
+    table: &'a PackageTable,
     graph: ProgramGraph<'a>,
     diags: Vec<Diag>,
 }
 
-impl<'a> WalkData<'a> {
-    /// The one terminal: check that `root` is offered and every loaded
-    /// package's `use` heads resolve, gate the manifest graph (per-node
-    /// parse panels, file cycles, doubled spellings), then compile each
-    /// node in topological order — each package over its own local
-    /// tables — and link the finished program. Every refusal rides the
-    /// one diagnostics list; nothing compiles unless it is empty.
-    pub(super) fn run(table: &'a PackageTable, root: &Spec) -> super::GraphOutput {
+impl<'a> Walk<'a> {
+    /// The walk's door (`Walk::compile`): the entrypoint must be offered;
+    /// then collect the program from its manifests, gate it, compile each
+    /// package in topological order — each package over its own tables,
+    /// resolving its own imports — and link.
+    pub(crate) fn compile(table: &'a PackageTable, root: &Spec) -> super::GraphOutput {
         if table.resolve(root).is_err() {
             return super::GraphOutput {
                 diags: vec![Diag::new(
@@ -43,54 +42,34 @@ impl<'a> WalkData<'a> {
                 program: None,
             };
         }
+        Walk::collect(table, root).run()
+    }
+
+    fn collect(table: &'a PackageTable, root: &Spec) -> Walk<'a> {
         let roots = [root.clone()];
-        let (graph, manifest_diags) = ProgramGraph::of_manifests(table, root, &roots);
-        let mut walk = WalkData {
+        let (graph, diags) = ProgramGraph::of_manifests(table, root, &roots);
+        Walk {
+            table,
             graph,
-            diags: manifest_diags,
-        };
-        walk.gate(table);
-        walk.diags.extend(program_check(table, root));
-        if !walk.diags.is_empty() {
-            return super::GraphOutput {
-                diags: walk.diags,
-                program: None,
-            };
+            diags,
         }
-        let labels = super::DiagLabels::of(table);
-        for i in 0..walk.graph.node_count() {
-            let Some(node) = walk.graph.collected_at(i) else {
-                continue;
-            };
-            let pkg = node.pkg;
-            let result = {
-                if let Err(rows) = walk.graph.resolve_imports(i, table, &pkg.manifest) {
-                    let mut diags = std::mem::take(&mut walk.diags);
-                    diags.extend(rows);
-                    return super::GraphOutput {
-                        diags,
-                        program: None,
-                    };
-                }
-                let reached = walk.graph.reached_of(i);
-                crate::pkg::compile(pkg, reached)
-            };
-            let data = match result {
-                Ok(data) => data,
-                Err(owned) => {
-                    let mut rows = super::label_owned(owned, &labels);
-                    // preserve prior diagnostics beside compile errors
-                    let mut diags = std::mem::take(&mut walk.diags);
-                    diags.append(&mut rows);
-                    return super::GraphOutput {
-                        diags,
-                        program: None,
-                    };
-                }
-            };
-            walk.graph.store_compiled(i, data);
+    }
+
+    fn run(mut self) -> super::GraphOutput {
+        self.gate();
+        let check = self.program_check();
+        self.diags.extend(check);
+        if !self.diags.is_empty() {
+            return self.stopped();
         }
-        match crate::link::Linker::link(&walk.graph, root, &labels) {
+        let labels = super::DiagLabels::of(self.table);
+        let specs: Vec<Spec> = self.graph.packages().map(|pkg| pkg.spec.clone()).collect();
+        for spec in &specs {
+            if self.compile_node(spec, &labels).is_err() {
+                return self.stopped();
+            }
+        }
+        match crate::link::Linker::link(&self.graph, self.graph.entry_root(), &labels) {
             Ok(program) => super::GraphOutput {
                 diags: Vec::new(),
                 program: Some(program),
@@ -102,23 +81,47 @@ impl<'a> WalkData<'a> {
         }
     }
 
-    /// Report the whole program's shape at once: each node's parse
+    fn stopped(self) -> super::GraphOutput {
+        super::GraphOutput {
+            diags: self.diags,
+            program: None,
+        }
+    }
+
+    /// Compile one package: hand it the graph's compiled dependency data;
+    /// the package resolves its own imports and owns its inputs. A
+    /// failure's rows join `diags`.
+    fn compile_node(&mut self, spec: &Spec, labels: &super::DiagLabels) -> Result<(), ()> {
+        let pkg = self.graph.pkg_at(spec).expect("a graph node has a package");
+        let compiled = self.graph.compiled_deps_of(spec);
+        match crate::pkg::Compile::compile(pkg, self.table, self.graph.entry_root(), compiled) {
+            Ok(data) => {
+                self.graph.store_compiled(spec, data);
+                Ok(())
+            }
+            Err(owned) => {
+                self.diags.append(&mut super::label_owned(owned, labels));
+                Err(())
+            }
+        }
+    }
+
+    /// Report the whole program's shape at once: each package's parse
     /// panel and file cycle, beside the manifest graph's C2/C3. Every
     /// package in order. Nothing compiles unless the list is empty.
-    fn gate(&mut self, table: &PackageTable) {
-        for node in self.graph.nodes() {
-            let label = table.label(&node.pkg.spec).into_owned();
-            if !node.pkg.files.is_clean() {
-                self.diags
-                    .extend(label_diags(node.pkg.files.errors(), &label));
+    fn gate(&mut self) {
+        for pkg in self.graph.packages() {
+            let label = self.table.label(&pkg.spec).into_owned();
+            if !pkg.files.is_clean() {
+                self.diags.extend(label_diags(pkg.files.errors(), &label));
             }
-            if let Some(diag) = file_import_cycle(node) {
+            if let Some(diag) = self.file_import_cycle(pkg) {
                 self.diags.extend(label_diags([diag], &label));
             }
-            for doubled in node.pkg.modules.doubled() {
-                let first = node.pkg.modules.module_path(doubled.first);
-                let second = node.pkg.modules.module_path(doubled.second);
-                let diag = node.pkg.files.diag(
+            for doubled in pkg.modules.doubled() {
+                let first = pkg.modules.module_path(doubled.first);
+                let second = pkg.modules.module_path(doubled.second);
+                let diag = pkg.files.diag(
                     InFile::new(doubled.second, Span::new(0, 0)),
                     format!(
                         "both `{first}` and `{second}` spell the module `{}` — keep one",
@@ -129,77 +132,79 @@ impl<'a> WalkData<'a> {
             }
         }
     }
-}
 
-/// The compile's program-check half: every loaded package's import
-/// specifiers that resolve nowhere, in graph order, labelled by the
-/// consumer package and importing module name. The program root leads
-/// the roots list so its `dev-deps` stay nameable; every loaded package
-/// is a root so every loaded source's heads are checked.
-fn program_check(table: &PackageTable, root: &Spec) -> Vec<Diag> {
-    let mut specs = vec![root.clone()];
-    for (spec, _) in table.packages() {
-        if spec != root {
-            specs.push(spec.clone());
+    /// The compile's program-check half: every loaded package's import
+    /// specifiers that resolve nowhere, in graph order, labelled by the
+    /// consumer package and importing module name. The program root leads
+    /// the roots list so its `dev-deps` stay nameable; every loaded package
+    /// is a root so every loaded source's heads are checked.
+    fn program_check(&self) -> Vec<Diag> {
+        let root = self.graph.entry_root();
+        let mut specs = vec![root.clone()];
+        for (spec, _) in self.table.packages() {
+            if spec != root {
+                specs.push(spec.clone());
+            }
         }
+        let (graph, _manifest_diags) = ProgramGraph::of_manifests(self.table, root, &specs);
+        let mut diags = Vec::new();
+        for pkg in graph.packages() {
+            let label = self.table.label(&pkg.spec);
+            let rows = crate::pkg::ImportHeads::diagnose(pkg, self.table, root);
+            diags.extend(label_diags(rows, &label));
+        }
+        diags
     }
-    let (graph, _manifest_diags) = ProgramGraph::of_manifests(table, root, &specs);
-    let mut diags = Vec::new();
-    for (spec, diag) in super::import_head_diags(table, &graph) {
-        let label = table.label(&spec);
-        diags.extend(label_diags([diag], &label));
-    }
-    diags
-}
 
-/// ONE DFS over a package's resolved own-package IMPORT edges
-/// (`Vis::Self_` items only): module-row starts, each file's edges in
-/// source order. The first import back edge wins — G7 at the closing
-/// edge's specifier span; a diamond visits each file once and reports
-/// nothing.
-fn file_import_cycle(node: &super::program::CollectedPkg<'_>) -> Option<Diag> {
-    let files = &node.pkg.files;
-    let modules = &node.pkg.modules;
-    let mut edges: BTreeMap<ModuleId, Vec<(ModuleId, ModuleFileSpan)>> = BTreeMap::new();
-    for m in files.modules() {
-        if files.is_broken(m) {
-            continue;
-        }
-        let ast = files.ast(m);
-        let module_path = modules.module_path(m).to_string();
-        for &it in files.items(m) {
-            let ItemRef::Import(ih) = it else {
-                continue;
-            };
-            let d = ih.get(ast);
-            if d.vis() != Vis::Self_ {
+    /// ONE DFS over a package's resolved own-package IMPORT edges
+    /// (`Vis::Self_` items only): module-row starts, each file's edges in
+    /// source order. The first import back edge wins — G7 at the closing
+    /// edge's specifier span; a diamond visits each file once and reports
+    /// nothing.
+    fn file_import_cycle(&self, pkg: &Pkg) -> Option<Diag> {
+        let files = &pkg.files;
+        let modules = &pkg.modules;
+        let mut edges: BTreeMap<ModuleId, Vec<(ModuleId, ModuleFileSpan)>> = BTreeMap::new();
+        for m in files.modules() {
+            if files.is_broken(m) {
                 continue;
             }
-            let spec_text = &d.spec.text;
-            match rut_ast::parser::spec_kind(spec_text) {
-                Ok(rut_ast::parser::SpecKind::Bare) | Err(_) => continue,
-                Ok(_) => {}
+            let ast = files.ast(m);
+            let module_path = modules.module_path(m).to_string();
+            for &it in files.items(m) {
+                let ItemRef::Import(ih) = it else {
+                    continue;
+                };
+                let d = ih.get(ast);
+                if d.vis() != Vis::Self_ {
+                    continue;
+                }
+                let spec_text = &d.spec.text;
+                match rut_ast::parser::spec_kind(spec_text) {
+                    Ok(rut_ast::parser::SpecKind::Bare) | Err(_) => continue,
+                    Ok(_) => {}
+                }
+                let Ok(stem) = ModuleEdges::resolve(&module_path, spec_text) else {
+                    continue;
+                };
+                let Some(target) = modules.row_of_stem(&stem) else {
+                    continue;
+                };
+                edges
+                    .entry(m)
+                    .or_default()
+                    .push((target, InFile::new(m, d.spec.span)));
             }
-            let Ok(stem) = ModuleEdges::resolve(&module_path, spec_text) else {
-                continue;
-            };
-            let Some(target) = modules.row_of_stem(&stem) else {
-                continue;
-            };
-            edges
-                .entry(m)
-                .or_default()
-                .push((target, InFile::new(m, d.spec.span)));
         }
-    }
-    let mut seen: HashSet<ModuleId> = HashSet::new();
-    let mut path: Vec<ModuleId> = Vec::new();
-    for m in files.modules() {
-        if let Some(diag) = import_cycle_dfs(files, modules, &edges, m, &mut path, &mut seen) {
-            return Some(diag);
+        let mut seen: HashSet<ModuleId> = HashSet::new();
+        let mut path: Vec<ModuleId> = Vec::new();
+        for m in files.modules() {
+            if let Some(diag) = import_cycle_dfs(files, modules, &edges, m, &mut path, &mut seen) {
+                return Some(diag);
+            }
         }
+        None
     }
-    None
 }
 
 fn import_cycle_dfs(

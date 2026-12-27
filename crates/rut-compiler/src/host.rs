@@ -19,9 +19,9 @@
 //! handler with `rut_vm::register_async!`.
 
 use crate::filed::InFile;
-use crate::pkg::build::Build;
+use crate::pkg::Compile;
 
-use crate::pkg::state::{TcResult, Types};
+use crate::pkg::state::TcResult;
 use crate::session::files::{ModuleFileSpan, PkgFiles};
 use rut_ast::lexer::diag::Diag;
 use rut_ast::{Ast, Handle, ItemRef, Linkage, ParamRef, TyRef, Vis};
@@ -378,115 +378,119 @@ impl HostRows {
     }
 }
 
-/// Lay the unit's own host rows: every declared free host/intrinsic
-/// (`reflect_*`) row gets a HostRowRecord and a base-thunk body at
-/// `BodyKey::Node { node: decl, type_args: [] }`; its wire shapes are
-/// resolved once into local type ids.
-pub(crate) fn lay(
-    pkg: &crate::session::Pkg,
-    names: &mut rut_ir::Interner,
-    types: &mut Types,
-    build: &mut Build,
-) -> TcResult<HostRows> {
-    let (host_rows, host_diags) = collect(&pkg.files, &pkg.modules);
-    if !host_diags.is_empty() {
-        build.extend_diags(host_diags);
-        return Err(());
-    }
-    if !pkg.engine_builtin && !host_rows.is_empty() && crate::session::is_reserved(pkg.spec.pkg()) {
-        build.err(
-            pkg.files.module_file_span(ModuleId(0)),
-            crate::pkg::ENGINE_SCOPE_MSG,
-        );
-        return Err(());
-    }
-    let host_scope = pkg.spec.pkg().to_string();
-    let mut entries: Vec<HostRowEntry> = Vec::new();
-    for m in pkg.files.modules() {
-        let ast = pkg.files.ast(m);
-        for it in pkg.files.items(m) {
-            let ItemRef::Fn(fh) = it else {
-                continue;
-            };
-            let fd = fh.get(ast);
-            let is_host = matches!(fd.linkage(), Linkage::Host);
-            let is_reflect = matches!(fd.linkage(), Linkage::Intrinsic)
-                && pkg
-                    .files
-                    .text(InFile::new(m, fd.name.span))
-                    .starts_with("reflect_")
-                && crate::keyed::NativeTable::get()
-                    .lookup(None, fd.name.ident)
-                    .is_none();
-            if !is_host && !is_reflect {
-                continue;
-            }
-            let segments: Vec<String> = pkg
-                .modules
-                .name(m)
-                .split('/')
-                .filter(|s| !s.is_empty())
-                .map(str::to_string)
-                .collect();
-            let Ok(row) = row_of(&pkg.files, m, ast, &segments, *fh) else {
-                continue;
-            };
-            let reg_name: Box<str> = if is_reflect {
-                format!("builtin::{}", row.name).into()
-            } else {
-                row.full_name(&host_scope).into()
-            };
-            let params_ids: Vec<TypeId> = row
-                .params
-                .iter()
-                .map(|s| types.shape_ty(s, names))
-                .collect();
-            let ret_id = types.shape_ty(&row.ret, names);
-            let params_keys: Vec<TypeKey> = params_ids.iter().map(|t| types.key_of(*t)).collect();
-            let ret_key = types.key_of(ret_id);
-            let leaf = crate::pkg::state::lookup_name(names, &row.name)
-                .expect("a host row's function name is a source identifier");
-            let node_key = NodeKey {
-                pkg: pkg.spec.clone(),
-                module: m,
-                node: NodeId {
-                    kind: rut_ast::NodeKindId::Fn,
-                    idx: fh.any().idx,
-                },
-            };
-            let key = BodyKey::Node {
-                node: node_key.clone(),
-                type_args: Vec::new(),
-            };
-            let record = HostRowRecord {
-                key: key.clone(),
-                decl: node_key,
-                params: params_keys,
-                ret: ret_key,
-                type_params: row.type_params,
-            };
-            build.record_host_sig(reg_name.clone(), (params_ids.clone(), ret_id));
-            let code = rut_ir::program::FuncCode {
-                name: reg_name.clone(),
-                params: params_ids,
-                ret: ret_id,
-                regs: vec![],
-                n_captures: 0,
-                argv: vec![],
-                labels: vec![],
-                code: vec![],
-                spans: vec![],
-                pos: vec![],
-                host: Some(reg_name),
-            };
-            build.define_body(key, code);
-            entries.push(HostRowEntry {
-                row,
-                module: m,
-                leaf,
-                record,
-            });
+impl Compile<'_> {
+    /// Lay the unit's own host rows: every declared free host/intrinsic
+    /// (`reflect_*`) row gets a HostRowRecord and a base-thunk body at
+    /// `BodyKey::Node { node: decl, type_args: [] }`; its wire shapes are
+    /// resolved once into local type ids.
+    pub(crate) fn lay_hosts(&mut self) -> TcResult<()> {
+        let pkg = self.scope.pkg();
+        let (host_rows, host_diags) = collect(&pkg.files, &pkg.modules);
+        if !host_diags.is_empty() {
+            self.build.extend_diags(host_diags);
+            return Err(());
         }
+        if !pkg.engine_builtin
+            && !host_rows.is_empty()
+            && crate::session::is_reserved(pkg.spec.pkg())
+        {
+            self.build.err(
+                pkg.files.module_file_span(ModuleId(0)),
+                crate::pkg::ENGINE_SCOPE_MSG,
+            );
+            return Err(());
+        }
+        let host_scope = pkg.spec.pkg().to_string();
+        let mut entries: Vec<HostRowEntry> = Vec::new();
+        for m in pkg.files.modules() {
+            let ast = pkg.files.ast(m);
+            for it in pkg.files.items(m) {
+                let ItemRef::Fn(fh) = it else {
+                    continue;
+                };
+                let fd = fh.get(ast);
+                let is_host = matches!(fd.linkage(), Linkage::Host);
+                let is_reflect = matches!(fd.linkage(), Linkage::Intrinsic)
+                    && pkg
+                        .files
+                        .text(InFile::new(m, fd.name.span))
+                        .starts_with("reflect_")
+                    && crate::keyed::NativeTable::get()
+                        .lookup(None, fd.name.ident)
+                        .is_none();
+                if !is_host && !is_reflect {
+                    continue;
+                }
+                let segments: Vec<String> = pkg
+                    .modules
+                    .name(m)
+                    .split('/')
+                    .filter(|s| !s.is_empty())
+                    .map(str::to_string)
+                    .collect();
+                let Ok(row) = row_of(&pkg.files, m, ast, &segments, *fh) else {
+                    continue;
+                };
+                let reg_name: Box<str> = if is_reflect {
+                    format!("builtin::{}", row.name).into()
+                } else {
+                    row.full_name(&host_scope).into()
+                };
+                let params_ids: Vec<TypeId> = row
+                    .params
+                    .iter()
+                    .map(|s| self.types.shape_ty(s, &mut self.names))
+                    .collect();
+                let ret_id = self.types.shape_ty(&row.ret, &mut self.names);
+                let params_keys: Vec<TypeKey> =
+                    params_ids.iter().map(|t| self.types.key_of(*t)).collect();
+                let ret_key = self.types.key_of(ret_id);
+                let leaf = crate::pkg::state::lookup_name(&self.names, &row.name)
+                    .expect("a host row's function name is a source identifier");
+                let node_key = NodeKey {
+                    pkg: pkg.spec.clone(),
+                    module: m,
+                    node: NodeId {
+                        kind: rut_ast::NodeKindId::Fn,
+                        idx: fh.any().idx,
+                    },
+                };
+                let key = BodyKey::Node {
+                    node: node_key.clone(),
+                    type_args: Vec::new(),
+                };
+                let record = HostRowRecord {
+                    key: key.clone(),
+                    decl: node_key,
+                    params: params_keys,
+                    ret: ret_key,
+                    type_params: row.type_params,
+                };
+                self.build
+                    .record_host_sig(reg_name.clone(), (params_ids.clone(), ret_id));
+                let code = rut_ir::program::FuncCode {
+                    name: reg_name.clone(),
+                    params: params_ids,
+                    ret: ret_id,
+                    regs: vec![],
+                    n_captures: 0,
+                    argv: vec![],
+                    labels: vec![],
+                    code: vec![],
+                    spans: vec![],
+                    pos: vec![],
+                    host: Some(reg_name),
+                };
+                self.build.define_body(key, code);
+                entries.push(HostRowEntry {
+                    row,
+                    module: m,
+                    leaf,
+                    record,
+                });
+            }
+        }
+        self.hosts = HostRows { entries };
+        Ok(())
     }
-    Ok(HostRows { entries })
 }

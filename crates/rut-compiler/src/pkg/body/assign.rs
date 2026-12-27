@@ -29,7 +29,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         } else if let ExprRef::Index(ih) = target {
             return self.assign_index(ih, op, value, sp);
         }
-        self.build.err(sp, "invalid assignment target");
+        self.compile.build.err(sp, "invalid assignment target");
         Err(())
     }
 
@@ -51,14 +51,17 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                         let _ = self.compile_expr(value, None)?;
                         return Ok(());
                     }
-                    let TyKind::Struct { fields } = self.types.table().kind(cur_ty).clone() else {
-                        if !self.types.is_err(cur_ty) {
-                            self.build.err(sp, "field assignment through a non-record");
+                    let TyKind::Struct { fields } = self.compile.types.table().kind(cur_ty).clone()
+                    else {
+                        if !self.compile.types.is_err(cur_ty) {
+                            self.compile
+                                .build
+                                .err(sp, "field assignment through a non-record");
                         }
                         return Err(());
                     };
                     let Some(fidx) = fields.iter().position(|f| f.name.id == seg.name.ident) else {
-                        self.build.err(
+                        self.compile.build.err(
                             sp,
                             format!(
                                 "`{}` has no field `{}`",
@@ -68,16 +71,13 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                         );
                         return Err(());
                     };
-                    if let Some(msg) = self.pkg_scope.field_vis_err(
-                        self.inputs,
-                        self.build,
+                    if let Some(msg) = self.compile.field_vis_err(
                         self.module(),
-                        self.types,
                         cur_ty,
                         seg.name.ident,
                         self.spelling(seg.name),
                     ) {
-                        self.build.err(sp, msg);
+                        self.compile.build.err(sp, msg);
                         return Err(());
                     }
                     let fty = fields[fidx].ty;
@@ -88,14 +88,17 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                     let _ = self.compile_expr(value, None)?;
                     return Ok(());
                 }
-                let TyKind::Struct { fields } = self.types.table().kind(cur_ty).clone() else {
-                    if !self.types.is_err(cur_ty) {
-                        self.build.err(sp, "field assignment through a non-record");
+                let TyKind::Struct { fields } = self.compile.types.table().kind(cur_ty).clone()
+                else {
+                    if !self.compile.types.is_err(cur_ty) {
+                        self.compile
+                            .build
+                            .err(sp, "field assignment through a non-record");
                     }
                     return Err(());
                 };
                 let Some(fidx) = fields.iter().position(|f| f.name.id == last.name.ident) else {
-                    self.build.err(
+                    self.compile.build.err(
                         sp,
                         format!(
                             "`{}` has no field `{}`",
@@ -105,23 +108,17 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                     );
                     return Err(());
                 };
-                if let Some(msg) = self.pkg_scope.field_vis_err(
-                    self.inputs,
-                    self.build,
+                if let Some(msg) = self.compile.field_vis_err(
                     self.module(),
-                    self.types,
                     cur_ty,
                     last.name.ident,
                     self.spelling(last.name),
                 ) {
-                    self.build.err(sp, msg);
+                    self.compile.build.err(sp, msg);
                     return Err(());
                 }
-                if let Some(msg) =
-                    self.pkg_scope
-                        .field_write_err(self.inputs, self.types, cur_ty, last.name.ident)
-                {
-                    self.build.err(sp, msg);
+                if let Some(msg) = self.compile.field_write_err(cur_ty, last.name.ident) {
+                    self.compile.build.err(sp, msg);
                     return Err(());
                 }
                 let fty = fields[fidx].ty;
@@ -129,7 +126,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                 return Ok(());
             }
         }
-        self.build.err(sp, "invalid assignment target");
+        self.compile.build.err(sp, "invalid assignment target");
         Err(())
     }
 
@@ -145,12 +142,13 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             if self.fn_scope.is_poisoned(name) {
                 return Err(());
             }
-            self.build
+            self.compile
+                .build
                 .err(sp, format!("unknown name `{}`", self.spelling(name_sp)));
             return Err(());
         };
         if l.is_const() {
-            self.build.err(
+            self.compile.build.err(
                 sp,
                 format!(
                     "cannot reassign `{}` — a `const` binding is not reassignable",
@@ -166,7 +164,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                 }
                 let t = self.compile_expr(value, Some(l.ty()))?;
                 if !self.widens_val(value, t, l.ty()) {
-                    self.build.err(
+                    self.compile.build.err(
                         sp,
                         format!(
                             "assignment type mismatch: `{}` vs `{}`",
@@ -176,7 +174,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                     );
                 }
                 let origins = if t != l.ty()
-                    && !matches!(self.types.table().kind(t), TyKind::IfaceObj { .. })
+                    && !matches!(self.compile.types.table().kind(t), TyKind::IfaceObj { .. })
                 {
                     vec![t]
                 } else {
@@ -187,7 +185,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             Some(bin) => {
                 let t = self.compile_expr(value, Some(l.ty()))?;
                 if t != l.ty() && !self.verdict_deferred(t, l.ty()) {
-                    self.build.err(
+                    self.compile.build.err(
                         sp,
                         format!(
                             "assignment type mismatch: `{}` vs `{}`",
@@ -216,20 +214,21 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         let name = name_sp.ident;
         let rt = self.compile_expr(recv, None)?;
         self.demand_assert(rt, sp)?;
-        if self.types.is_err(rt) {
+        if self.compile.types.is_err(rt) {
             return Err(());
         }
         if self.placeholder_head(rt) {
             let _ = self.compile_expr(value, None)?;
             return Ok(());
         }
-        let TyKind::Struct { fields } = self.types.table().kind(rt).clone() else {
-            self.build
+        let TyKind::Struct { fields } = self.compile.types.table().kind(rt).clone() else {
+            self.compile
+                .build
                 .err(sp, "field assignment needs a struct receiver");
             return Err(());
         };
         let Some(fidx) = fields.iter().position(|f| f.name.id == name) else {
-            self.build.err(
+            self.compile.build.err(
                 sp,
                 format!(
                     "`{}` has no field `{}`",
@@ -239,23 +238,15 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             );
             return Err(());
         };
-        if let Some(msg) = self.pkg_scope.field_vis_err(
-            self.inputs,
-            self.build,
-            self.module(),
-            self.types,
-            rt,
-            name,
-            self.spelling(name_sp),
-        ) {
-            self.build.err(sp, msg);
+        if let Some(msg) =
+            self.compile
+                .field_vis_err(self.module(), rt, name, self.spelling(name_sp))
+        {
+            self.compile.build.err(sp, msg);
             return Err(());
         }
-        if let Some(msg) = self
-            .pkg_scope
-            .field_write_err(self.inputs, self.types, rt, name)
-        {
-            self.build.err(sp, msg);
+        if let Some(msg) = self.compile.field_write_err(rt, name) {
+            self.compile.build.err(sp, msg);
             return Err(());
         }
         let fty = fields[fidx].ty;
@@ -276,7 +267,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         };
         let rt = self.compile_expr(recv, None)?;
         self.demand_assert(rt, sp)?;
-        if self.types.is_err(rt) {
+        if self.compile.types.is_err(rt) {
             return Err(());
         }
         if self.assign_map_entry(rt, idx, op, value, sp)?.is_some() {
@@ -293,10 +284,10 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         value: ExprRef,
         sp: ModuleFileSpan,
     ) -> TcResult<Option<()>> {
-        if let TyKind::Map { key, val } = *self.types.table().kind(rt) {
+        if let TyKind::Map { key, val } = *self.compile.types.table().kind(rt) {
             let it = self.compile_expr(idx, Some(key))?;
             if it != key && !self.verdict_deferred(it, key) {
-                self.build.err(
+                self.compile.build.err(
                     sp,
                     format!(
                         "map key is `{}`, found `{}`",
@@ -309,7 +300,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                 None => {
                     let t = self.compile_expr(value, Some(val))?;
                     if t != val && !self.verdict_deferred(t, val) {
-                        self.build.err(
+                        self.compile.build.err(
                             sp,
                             format!(
                                 "map value is `{}`, found `{}`",
@@ -320,22 +311,26 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                     }
                     if val != TY_NIL {
                         // the stored slot's `?V` row (lowering boxes into it)
-                        let _ = TypeComposing::opt(val).intern(self.types, self.names);
+                        let _ = TypeComposing::opt(val)
+                            .intern(&mut self.compile.types, &mut self.compile.names);
                     }
                 }
                 Some(bin) => {
                     if val == TY_NIL {
-                        self.build.err(sp, "a unit map has no value to compound");
+                        self.compile
+                            .build
+                            .err(sp, "a unit map has no value to compound");
                         return Err(());
                     }
-                    let opt = TypeComposing::opt(val).intern(self.types, self.names);
-                    let payload_ty = match self.types.table().kind(opt).clone() {
+                    let opt = TypeComposing::opt(val)
+                        .intern(&mut self.compile.types, &mut self.compile.names);
+                    let payload_ty = match self.compile.types.table().kind(opt).clone() {
                         TyKind::Opt { elem } => elem,
                         _ => val,
                     };
                     let t = self.compile_expr(value, Some(val))?;
                     if t != val && !self.verdict_deferred(t, val) {
-                        self.build.err(
+                        self.compile.build.err(
                             sp,
                             format!(
                                 "map value is `{}`, found `{}`",
@@ -366,7 +361,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             return Ok(());
         }
         let Some(info) = self.slice_info(rt) else {
-            self.build.err(
+            self.compile.build.err(
                 sp,
                 format!(
                     "index assignment needs a sequence ([T]) — found `{}`",
@@ -378,16 +373,18 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         let elem = info.elem;
         let it = self.compile_expr(idx, Some(TY_I32))?;
         if it != TY_I32 && !self.verdict_deferred(it, TY_I32) {
-            self.build.err(sp, "index must be i32");
+            self.compile.build.err(sp, "index must be i32");
         }
         match op {
             None => {
                 let t = self.compile_expr(value, Some(elem))?;
                 if t != elem && !self.verdict_deferred(t, elem) {
-                    self.build.err(sp, "element assignment type mismatch");
+                    self.compile
+                        .build
+                        .err(sp, "element assignment type mismatch");
                 }
                 if matches!(info.source, SliceSource::Str | SliceSource::Bytes) {
-                    self.build.err(
+                    self.compile.build.err(
                         sp.range(sp.value.lo, sp.value.lo + 1),
                         "`str`/`bytes` are immutable — element assignment is not allowed",
                     );
@@ -399,11 +396,13 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                 let cty = elem;
                 let t = self.compile_expr(value, Some(cty))?;
                 if t != cty && !self.verdict_deferred(t, cty) {
-                    self.build.err(sp, "element assignment type mismatch");
+                    self.compile
+                        .build
+                        .err(sp, "element assignment type mismatch");
                 }
                 self.check_compound(bin, cty, sp)?;
                 if matches!(info.source, SliceSource::Str | SliceSource::Bytes) {
-                    self.build.err(
+                    self.compile.build.err(
                         sp.range(sp.value.lo, sp.value.lo + 1),
                         "`str`/`bytes` are immutable — element assignment is not allowed",
                     );
@@ -428,7 +427,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             None => {
                 let t = self.compile_expr(value, Some(fty))?;
                 if t != fty && !self.verdict_deferred(t, fty) {
-                    self.build.err(sp, "field assignment type mismatch");
+                    self.compile.build.err(sp, "field assignment type mismatch");
                 }
             }
             Some(bin) => {
@@ -436,7 +435,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                 let cty = fty;
                 let t = self.compile_expr(value, Some(cty))?;
                 if t != cty && !self.verdict_deferred(t, cty) {
-                    self.build.err(sp, "assignment type mismatch");
+                    self.compile.build.err(sp, "assignment type mismatch");
                 }
                 self.check_compound(bin, cty, sp)?;
             }
@@ -451,7 +450,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         sp: ModuleFileSpan,
     ) -> TcResult<PrimTy> {
         use rut_ast::BinOp::*;
-        let prim = if let TyKind::Prim(p) = self.types.table().kind(ty) {
+        let prim = if let TyKind::Prim(p) = self.compile.types.table().kind(ty) {
             Some(*p)
         } else {
             None
@@ -459,8 +458,8 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         match bin {
             Add | Sub | Mul | Div | Mod => {
                 let Some(prim) = prim.filter(|p| p.is_int() || p.is_float()) else {
-                    if !self.types.is_err(ty) {
-                        self.build.err(
+                    if !self.compile.types.is_err(ty) {
+                        self.compile.build.err(
                             sp,
                             format!("arithmetic needs numbers — found `{}`", self.ty_name(ty)),
                         );
@@ -471,8 +470,8 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             }
             BitAnd | BitOr | BitXor | Shl | Shr => {
                 let Some(prim) = prim.filter(|p| p.is_int()) else {
-                    if !self.types.is_err(ty) {
-                        self.build.err(
+                    if !self.compile.types.is_err(ty) {
+                        self.compile.build.err(
                             sp,
                             format!(
                                 "bit operations need integers — found `{}`",
@@ -485,7 +484,8 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                 Ok(prim)
             }
             And | Or | Eq | Ne | Lt | Gt | Le | Ge => {
-                self.build
+                self.compile
+                    .build
                     .err(sp, "this operator has no compound-assignment form");
                 Err(())
             }

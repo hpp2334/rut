@@ -5,6 +5,7 @@ use rut_ir::sym;
 
 use super::super::expr::SliceInfo;
 use super::super::*;
+use crate::pkg::Compile;
 
 /// The lowering-side method families (selected from the target symbol and
 /// the receiver type; not recorded IR).
@@ -283,17 +284,12 @@ impl<'a, 'b> Lowerer<'a, 'b> {
         val_key: &Option<TypeKey>,
         sp: ModuleFileSpan,
     ) -> TcResult<TypeId> {
-        let key = key_key
-            .as_ref()
-            .map(|k| self.ty(k))
-            .transpose()?
-            .unwrap_or(TY_NIL);
+        let _ = key_key.as_ref().map(|k| self.ty(k)).transpose()?;
         let val = val_key
             .as_ref()
             .map(|k| self.ty(k))
             .transpose()?
             .unwrap_or(TY_NIL);
-        let _ = key;
         if name == sym::PUT {
             let kreg = *args.first().ok_or(())?;
             let mut argv = vec![kreg];
@@ -529,14 +525,14 @@ impl<'a, 'b> Lowerer<'a, 'b> {
         name: rut_ir::IdentId,
         sp: ModuleFileSpan,
     ) -> TcResult<TypeId> {
-        let source = match *self.types.table().kind(rt) {
+        let source = match *self.compile.types.table().kind(rt) {
             TyKind::Array { .. } => SliceKindIr::Array,
             TyKind::Str => SliceKindIr::Str,
             TyKind::Bytes => SliceKindIr::Bytes,
             _ => return Err(()),
         };
         let elem = match source {
-            SliceKindIr::Array => match *self.types.table().kind(rt) {
+            SliceKindIr::Array => match *self.compile.types.table().kind(rt) {
                 TyKind::Array { elem } => elem,
                 _ => return Err(()),
             },
@@ -621,7 +617,6 @@ impl<'a, 'b> Lowerer<'a, 'b> {
     #[allow(clippy::too_many_arguments)] // the resolved call facts — plumbing
     pub(crate) fn lower_builtin_call(
         &mut self,
-        ir: &TypedIr,
         _node: IrNode,
         symbol: &rut_ir::IdentId,
         recv_reg: Option<u16>,
@@ -632,18 +627,17 @@ impl<'a, 'b> Lowerer<'a, 'b> {
         node_ty: &TypeKey,
         sp: ModuleFileSpan,
     ) -> TcResult<TypeId> {
-        let _ = ir;
         if let Some(rreg) = recv_reg {
             let rt = recv_ty.ok_or(())?;
-            if let TyKind::Prim(p) = self.types.table().kind(rt) {
+            if let TyKind::Prim(p) = self.compile.types.table().kind(rt) {
                 if p.is_int() {
-                    if let Some(i) = self.scope.builtin_impl(*symbol, rt) {
+                    if let Some(i) = self.compile.scope.builtin_impl(*symbol, rt) {
                         let rhs = *args.first().ok_or(())?;
                         return self.lower_numeric_method(i, rt, rreg, rhs, sp);
                     }
                 }
             }
-            let (imp, key, val) = match self.types.table().kind(rt).clone() {
+            let (imp, key, val) = match self.compile.types.table().kind(rt).clone() {
                 TyKind::Map { key, val } => (
                     MethodImpl::Map,
                     Some(self.key_of(key)),
@@ -720,7 +714,7 @@ impl<'a, 'b> Lowerer<'a, 'b> {
         }
         if symbol == &rut_ir::sym::DOWNCAST {
             let result_ty = self.ty(node_ty)?;
-            let TyKind::Opt { elem } = *self.types.table().kind(result_ty) else {
+            let TyKind::Opt { elem } = *self.compile.types.table().kind(result_ty) else {
                 return Err(());
             };
             let orecv = *args.first().ok_or(())?;
@@ -734,67 +728,64 @@ impl<'a, 'b> Lowerer<'a, 'b> {
 /// builtin receiver (`prim`, `str`, `bytes`, `[T]`, `map<K, V>`),
 /// from the placed `TyKind` — the same table lowering's builtin
 /// member lowering follows.
-pub(crate) fn builtin_member_ty(
-    scope: &crate::pkg::scope::PkgScope<'_>,
-    types: &crate::pkg::state::Types,
-    recv: TypeId,
-    name: IdentId,
-) -> Option<TypeKey> {
-    use rut_ir::types::{PrimTy, TY_BOOL, TY_I32, TY_STR, TY_U32};
-    let kind = types.table().kind(recv).clone();
-    match kind {
-        TyKind::Prim(p) => {
-            // integer numeric methods: the primitive-impl table
-            if let Some(i) = scope.builtin_impl(name, recv) {
-                return Some(match i {
-                    rut_ir::ops::Intrinsic::CheckedAdd
-                    | rut_ir::ops::Intrinsic::CheckedSub
-                    | rut_ir::ops::Intrinsic::CheckedMul => {
-                        TypeKey::Tuple(vec![types.key_of(recv), TypeKey::Fixed(TY_BOOL)])
-                    }
-                    _ => types.key_of(recv),
-                });
-            }
-            // float math surface: every member answers the receiver's width
-            if matches!(p, PrimTy::F32 | PrimTy::F64) {
-                let prim_id = if matches!(p, PrimTy::F32) {
-                    sym::F32
-                } else {
-                    sym::F64
-                };
-                if rut_ir::primitives::float_member(prim_id, name).is_some() {
-                    return Some(types.key_of(recv));
+impl Compile<'_> {
+    pub(crate) fn builtin_member_ty(&self, recv: TypeId, name: IdentId) -> Option<TypeKey> {
+        use rut_ir::types::{PrimTy, TY_BOOL, TY_I32, TY_STR, TY_U32};
+        let kind = self.types.table().kind(recv).clone();
+        match kind {
+            TyKind::Prim(p) => {
+                // integer numeric methods: the primitive-impl table
+                if let Some(i) = self.scope.builtin_impl(name, recv) {
+                    return Some(match i {
+                        rut_ir::ops::Intrinsic::CheckedAdd
+                        | rut_ir::ops::Intrinsic::CheckedSub
+                        | rut_ir::ops::Intrinsic::CheckedMul => {
+                            TypeKey::Tuple(vec![self.types.key_of(recv), TypeKey::Fixed(TY_BOOL)])
+                        }
+                        _ => self.types.key_of(recv),
+                    });
                 }
+                // float math surface: every member answers the receiver's width
+                if matches!(p, PrimTy::F32 | PrimTy::F64) {
+                    let prim_id = if matches!(p, PrimTy::F32) {
+                        sym::F32
+                    } else {
+                        sym::F64
+                    };
+                    if rut_ir::primitives::float_member(prim_id, name).is_some() {
+                        return Some(self.types.key_of(recv));
+                    }
+                }
+                None
             }
-            None
+            TyKind::Array { elem } => match name {
+                n if n == sym::LEN => Some(TypeKey::Fixed(TY_I32)),
+                n if n == sym::SLICE => Some(self.types.key_of(recv)),
+                n if n == sym::PUSH => Some(TypeKey::Fixed(rut_ir::types::TY_NIL)),
+                n if n == sym::POP => Some(self.types.key_of(elem)),
+                _ => None,
+            },
+            TyKind::Str => match name {
+                n if n == sym::LEN => Some(TypeKey::Fixed(TY_I32)),
+                n if n == sym::SLICE => Some(TypeKey::Fixed(TY_STR)),
+                n if n == sym::CODE_AT => Some(TypeKey::Fixed(TY_U32)),
+                n if n == sym::STARTS_WITH => Some(TypeKey::Fixed(TY_BOOL)),
+                _ => None,
+            },
+            TyKind::Bytes => match name {
+                n if n == sym::LEN => Some(TypeKey::Fixed(TY_I32)),
+                n if n == sym::SLICE => Some(TypeKey::Fixed(rut_ir::types::TY_BYTES)),
+                _ => None,
+            },
+            TyKind::Map { val, .. } => match name {
+                n if n == sym::LEN => Some(TypeKey::Fixed(TY_I32)),
+                n if n == sym::GET => Some(TypeKey::Opt(Box::new(self.types.key_of(val)))),
+                n if n == sym::PUT || n == sym::HAS || n == sym::REMOVE => {
+                    Some(TypeKey::Fixed(TY_BOOL))
+                }
+                _ => None,
+            },
+            _ => None,
         }
-        TyKind::Array { elem } => match name {
-            n if n == sym::LEN => Some(TypeKey::Fixed(TY_I32)),
-            n if n == sym::SLICE => Some(types.key_of(recv)),
-            n if n == sym::PUSH => Some(TypeKey::Fixed(rut_ir::types::TY_NIL)),
-            n if n == sym::POP => Some(types.key_of(elem)),
-            _ => None,
-        },
-        TyKind::Str => match name {
-            n if n == sym::LEN => Some(TypeKey::Fixed(TY_I32)),
-            n if n == sym::SLICE => Some(TypeKey::Fixed(TY_STR)),
-            n if n == sym::CODE_AT => Some(TypeKey::Fixed(TY_U32)),
-            n if n == sym::STARTS_WITH => Some(TypeKey::Fixed(TY_BOOL)),
-            _ => None,
-        },
-        TyKind::Bytes => match name {
-            n if n == sym::LEN => Some(TypeKey::Fixed(TY_I32)),
-            n if n == sym::SLICE => Some(TypeKey::Fixed(rut_ir::types::TY_BYTES)),
-            _ => None,
-        },
-        TyKind::Map { val, .. } => match name {
-            n if n == sym::LEN => Some(TypeKey::Fixed(TY_I32)),
-            n if n == sym::GET => Some(TypeKey::Opt(Box::new(types.key_of(val)))),
-            n if n == sym::PUT || n == sym::HAS || n == sym::REMOVE => {
-                Some(TypeKey::Fixed(TY_BOOL))
-            }
-            _ => None,
-        },
-        _ => None,
     }
 }

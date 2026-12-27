@@ -31,7 +31,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             return None; // generics on a non-namespace segment: not a namespace path
         }
         let from = self.module();
-        let Some(mut m) = self.pkg_scope.resolve_ns_head(from, segs[0].name) else {
+        let Some(mut m) = self.compile.scope.resolve_ns_head(from, segs[0].name) else {
             // the dep-namespace lane: a namespace a dep `import` bound
             // (`import * as math from "calc"`) — `math::sqrt(x)`
             return self.compile_dep_mod_call(
@@ -49,18 +49,20 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             // a namespace child extends the walk — the crossing predicate
             // gates each step (the re-export edge's own tier)
             if let Some((child, vis)) = self
-                .pkg_scope
+                .compile
+                .scope
                 .modules()
                 .namespace_child(m, self.spelling(seg.name))
             {
-                if !self.pkg_scope.vis_crosses(from, m, vis) {
-                    self.build.err(
+                if !self.compile.scope.vis_crosses(from, m, vis) {
+                    self.compile.build.err(
                         sp,
                         format!(
                             "`{}::{}(..)` — {}",
-                            self.pkg_scope.modules().name(m),
+                            self.compile.scope.modules().name(m),
                             self.spelling(seg.name),
-                            self.pkg_scope
+                            self.compile
+                                .scope
                                 .vis_hint(self.spelling(seg.name), from, m, vis)
                         ),
                     );
@@ -73,40 +75,49 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             // receiver segment, the walked module's static form
             // (`Type::member(..)`)
             if i != segs.len() - 1 {
-                self.build.err(
+                self.compile.build.err(
                     sp,
                     format!(
                         "`{}` is not a namespace under `{}` — only namespace re-exports extend a qualified path",
                         self.spelling(seg.name),
-                        self.pkg_scope.modules().name(m)
+                        self.compile.scope.modules().name(m)
                     ),
                 );
                 return Some(Err(()));
             }
-            let vis = if let Some(d) = self.build.data_in(self.pkg_scope, m, seg.name.ident) {
+            let vis = if let Some(d) =
+                self.compile
+                    .build
+                    .data_in(&self.compile.scope, m, seg.name.ident)
+            {
                 d.vis
-            } else if let Some(e) = self.build.enum_in(self.pkg_scope, m, seg.name.ident) {
+            } else if let Some(e) =
+                self.compile
+                    .build
+                    .enum_in(&self.compile.scope, m, seg.name.ident)
+            {
                 e.vis
             } else {
-                self.build.err(
+                self.compile.build.err(
                     sp,
                     format!(
                         "`{}` is not declared in `{}` ({})",
                         self.spelling(seg.name),
-                        self.pkg_scope.modules().name(m),
-                        self.pkg_scope.modules().module_path(m),
+                        self.compile.scope.modules().name(m),
+                        self.compile.scope.modules().module_path(m),
                     ),
                 );
                 return Some(Err(()));
             };
-            if !self.pkg_scope.vis_crosses(from, m, vis) {
-                self.build.err(
+            if !self.compile.scope.vis_crosses(from, m, vis) {
+                self.compile.build.err(
                     sp,
                     format!(
                         "`{}.{}(..)` — {}",
-                        self.pkg_scope.modules().name(m),
+                        self.compile.scope.modules().name(m),
                         self.spelling(seg.name),
-                        self.pkg_scope
+                        self.compile
+                            .scope
                             .vis_hint(self.spelling(seg.name), from, m, vis)
                     ),
                 );
@@ -128,17 +139,33 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             ));
         }
         // the whole receiver walked as namespaces: `name` is the leaf
-        let m_key = self.pkg_scope.modules().name(m);
-        let found = self.build.fn_in(self.pkg_scope, m, name).is_some()
-            || self.build.data_in(self.pkg_scope, m, name).is_some()
-            || self.build.enum_in(self.pkg_scope, m, name).is_some()
-            || self.build.const_key_in(self.pkg_scope, m, name).is_some();
+        let m_key = self.compile.scope.modules().name(m);
+        let found = self
+            .compile
+            .build
+            .fn_in(&self.compile.scope, m, name)
+            .is_some()
+            || self
+                .compile
+                .build
+                .data_in(&self.compile.scope, m, name)
+                .is_some()
+            || self
+                .compile
+                .build
+                .enum_in(&self.compile.scope, m, name)
+                .is_some()
+            || self
+                .compile
+                .build
+                .const_key_in(&self.compile.scope, m, name)
+                .is_some();
         if !found {
             // S8 — the leaf-miss names where the name lives and the
             // import that binds it
-            let msg = match self.pkg_scope.decl_home(name) {
+            let msg = match self.compile.scope.decl_home(name) {
                 Some(home) => {
-                    let home_key = self.pkg_scope.modules().name(home);
+                    let home_key = self.compile.scope.modules().name(home);
                     let spec = if home_key.is_empty() {
                         "@".to_string()
                     } else {
@@ -147,7 +174,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                     format!(
                         "`{}` is not declared in `{m_key}` — it lives in `{}` — import it: `import {{ {} }} from \"{spec}\"`",
                         self.spelling(member_name),
-                        self.pkg_scope.modules().module_path(home),
+                        self.compile.scope.modules().module_path(home),
                         self.spelling(member_name),
                     )
                 }
@@ -156,7 +183,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                     self.spelling(member_name),
                 ),
             };
-            self.build.err(sp, msg);
+            self.compile.build.err(sp, msg);
             return Some(Err(()));
         }
         let mtext = self.spelling(member_name).to_string();
@@ -170,37 +197,37 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                 ))
             }
         };
-        if let Some(fnode) = self.build.fn_in(self.pkg_scope, m, name) {
+        if let Some(fnode) = self.compile.build.fn_in(&self.compile.scope, m, name) {
             if let Some(msg) = vis_gate(
-                self.pkg_scope,
+                &self.compile.scope,
                 &mtext,
-                fnode.get(self.pkg_scope.files()).vis(),
+                fnode.get(self.compile.scope.files()).vis(),
             ) {
-                self.build.err(sp, msg);
+                self.compile.build.err(sp, msg);
                 return Some(Err(()));
             }
             // the walked namespace's own module resolves the free-function call
             let g = generics.to_vec();
             return Some(self.compile_free_fn_call(m, member_name, g, args.to_vec(), expected, sp));
         }
-        if let Some(d) = self.build.data_in(self.pkg_scope, m, name) {
-            if let Some(msg) = vis_gate(self.pkg_scope, &mtext, d.vis) {
-                self.build.err(sp, msg);
+        if let Some(d) = self.compile.build.data_in(&self.compile.scope, m, name) {
+            if let Some(msg) = vis_gate(&self.compile.scope, &mtext, d.vis) {
+                self.compile.build.err(sp, msg);
                 return Some(Err(()));
             }
             // the type-call miss — a struct has no call form
-            self.build.err(sp, format!(
+            self.compile.build.err(sp, format!(
                 "`{0}` is not callable — construct through a struct method (`{0}::new(..)`) or a record literal (`{0} {{ .. }}`) where every field is visible",
                 self.spelling(member_name)
             ));
             return Some(Err(()));
         }
-        if let Some(e) = self.build.enum_in(self.pkg_scope, m, name) {
-            if let Some(msg) = vis_gate(self.pkg_scope, &mtext, e.vis) {
-                self.build.err(sp, msg);
+        if let Some(e) = self.compile.build.enum_in(&self.compile.scope, m, name) {
+            if let Some(msg) = vis_gate(&self.compile.scope, &mtext, e.vis) {
+                self.compile.build.err(sp, msg);
                 return Some(Err(()));
             }
-            self.build.err(
+            self.compile.build.err(
                 sp,
                 format!(
                     "`{}` is an enum — construct a member: `{}.Member`",
@@ -211,14 +238,18 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             return Some(Err(()));
         }
         // a module const is a constant, not a callable
-        if let Some(key) = self.build.const_key_in(self.pkg_scope, m, name) {
-            if let Some(entry) = self.build.decl(&key).cloned() {
-                if let Some(msg) = vis_gate(self.pkg_scope, &mtext, entry.vis) {
-                    self.build.err(sp, msg);
+        if let Some(key) = self
+            .compile
+            .build
+            .const_key_in(&self.compile.scope, m, name)
+        {
+            if let Some(entry) = self.compile.build.decl(&key).cloned() {
+                if let Some(msg) = vis_gate(&self.compile.scope, &mtext, entry.vis) {
+                    self.compile.build.err(sp, msg);
                     return Some(Err(()));
                 }
             }
-            self.build.err(
+            self.compile.build.err(
                 sp,
                 format!(
                     "`{}` is a constant — it takes no arguments",
@@ -250,12 +281,13 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         member_span: ModuleFileSpan,
     ) -> Option<TcResult<TypeId>> {
         let mut m = self
-            .pkg_scope
+            .compile
+            .scope
             .find_foreign_mod(self.module(), segs[0].name.ident)?;
         // the gated tombstone on the head surface itself (the namespace
         // is a capability this unit never declared)
         if let Some(key) = m.gated {
-            self.build.err(sp, crate::pkg::scope::gate_msg(key));
+            self.compile.build.err(sp, crate::pkg::scope::gate_msg(key));
             return Some(Err(()));
         }
         // the qualified spelling folds exactly like the bare one
@@ -276,7 +308,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                 // surface this unit never declared — the row names
                 // its key here, and the gate message renders from it
                 if let Some(key) = child.gated {
-                    self.build.err(sp, crate::pkg::scope::gate_msg(key));
+                    self.compile.build.err(sp, crate::pkg::scope::gate_msg(key));
                     return Some(Err(()));
                 }
                 m = child;
@@ -286,7 +318,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             // receiver segment, the walked namespace's static type form
             // (`reflect::Value::of(..)`)
             if i != segs.len() - 1 {
-                self.build.err(
+                self.compile.build.err(
                     sp,
                     format!(
                         "`{}` is not a namespace of `{}` — only namespace re-exports extend a namespace path",
@@ -326,7 +358,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                     &mtext,
                 ));
             }
-            self.build.err(
+            self.compile.build.err(
                 sp,
                 format!(
                     "`{}` is not a namespace of `{}` — only namespace re-exports extend a namespace path",
@@ -359,12 +391,13 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                 if let Some(r) = self.lower_intrinsic_free(name, generics, args, sp) {
                     return Some(r);
                 }
-                self.build
+                self.compile
+                    .build
                     .err(sp, format!("`{}` has no intrinsic lowering", ef.name.text));
                 return Some(Err(()));
             }
             if !generics.is_empty() {
-                self.build.err(
+                self.compile.build.err(
                     sp,
                     format!(
                         "`{path}::{}` is an imported function and takes no type arguments",
@@ -374,7 +407,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                 return Some(Err(()));
             }
             if args.len() != ef.params.len() {
-                self.build.err(
+                self.compile.build.err(
                     sp,
                     format!(
                         "call arity: {} args for {} params",
@@ -390,7 +423,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                     Err(()) => return Some(Err(())),
                 };
                 if !self.widens(t, ef.params[i]) {
-                    self.build.err(
+                    self.compile.build.err(
                         self.at_any(a.any()),
                         format!(
                             "argument {} is `{}`, `{}` expected",
@@ -435,10 +468,10 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             .decls
             .get(&name)
             .and_then(|key| {
-                if key.pkg == *self.pkg_scope.own_spec() {
-                    self.build.decl(key)
+                if key.pkg == *self.compile.scope.own_spec() {
+                    self.compile.build.decl(key)
                 } else {
-                    self.inputs.data(&key.pkg).and_then(|d| d.decl(key))
+                    self.compile.inputs.data(&key.pkg).and_then(|d| d.decl(key))
                 }
             })
             .is_some_and(|entry| match &entry.kind {
@@ -448,7 +481,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                 _ => false,
             });
         if crossable_const {
-            self.build.err(
+            self.compile.build.err(
                 sp,
                 format!(
                     "`{path}::{}` is a constant — it takes no arguments",
@@ -465,7 +498,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             .clone()
             .map(|f| f.to_string())
             .unwrap_or_else(|| ns.clone());
-        self.build.err(
+        self.compile.build.err(
             sp,
             format!("`{ns}.{leaf}` — `{leaf}` is not exported by `{file}`"),
         );

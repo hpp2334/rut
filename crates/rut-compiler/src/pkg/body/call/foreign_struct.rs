@@ -20,35 +20,22 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         subst: &[(rut_ir::Name, TypeId)],
         self_ty: Option<TypeId>,
     ) -> (Vec<TypeId>, TypeId) {
-        let m = self.pkg_scope.foreign_inherents()[ih].methods[midx].clone();
+        let m = self.compile.scope.foreign_inherents()[ih].methods[midx].clone();
         let (params, ret) = (m.params, m.ret);
         // the env keys are the method row's OWN carried Param rows (Law
         // 5's carried half) — the struct substitution binds them by the
         // row's parameter name, `self_ty` binds the carried `#Self`
         let mut spellings = params.clone();
         spellings.push(ret);
-        let env = self.types.carried_subst_env(&spellings, subst, self_ty);
+        let env = self
+            .compile
+            .types
+            .carried_subst_env(&spellings, subst, self_ty);
         let ptys = params
             .iter()
-            .map(|&p| {
-                self.types.subst_template_ty(
-                    self.build,
-                    self.pkg_scope,
-                    self.names,
-                    &mut AskCtx::new(self.inputs, self.pkg_scope, self.hosts),
-                    p,
-                    &env,
-                )
-            })
+            .map(|&p| self.compile.subst_template_ty(p, &env))
             .collect();
-        let ret = self.types.subst_template_ty(
-            self.build,
-            self.pkg_scope,
-            self.names,
-            &mut AskCtx::new(self.inputs, self.pkg_scope, self.hosts),
-            ret,
-            &env,
-        );
+        let ret = self.compile.subst_template_ty(ret, &env);
         (ptys, ret)
     }
 
@@ -70,7 +57,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         _expected: Option<TypeId>,
         sp: ModuleFileSpan,
     ) -> TcResult<TypeId> {
-        let m = self.pkg_scope.foreign_inherents()[ih].methods[midx].clone();
+        let m = self.compile.scope.foreign_inherents()[ih].methods[midx].clone();
         let (name, func, mgen) = (m.name, m.fid, m.generics);
         // the method's own binder ids (the subst vec's key half)
         // a receiver call resolves a SELF-BEARING method: the receiver
@@ -80,15 +67,15 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         // `find_foreign_inherent` matches by NAME only, so a used
         // struct's struct method reaches this arm; the local lane's
         // gate (inline.rs) spells the same diagnostic.
-        let takes_self = self.types.exported_method_takes_self(
-            self.pkg_scope.foreign_inherents()[ih].target,
-            &self.pkg_scope.foreign_inherents()[ih].methods[midx],
+        let takes_self = self.compile.types.exported_method_takes_self(
+            self.compile.scope.foreign_inherents()[ih].target,
+            &self.compile.scope.foreign_inherents()[ih].methods[midx],
         );
         if !takes_self {
             let owner = dname
                 .map(|d| self.type_label_text(d))
                 .unwrap_or_else(|| self.ty_name(rt).to_string());
-            self.build.err(
+            self.compile.build.err(
                 sp,
                 format!(
                     "`{}` takes no `self` — call it as `{}::{}`, \
@@ -110,7 +97,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                 let last_sp = self.at_any(generics[generics.len() - 1].any());
                 let lo = self.at_any(generics[0].any()).span().lo;
                 let hi = last_sp.span().hi;
-                self.build.err(
+                self.compile.build.err(
                     last_sp.range(lo, hi),
                     format!(
                         "`{}` takes {} type argument(s), {} given",
@@ -137,11 +124,11 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         // both (free.rs and inline.rs already sit in this shape). The
         // receiver IS params[0] (the one-signature law): the site's args
         // exclude it.
-        let mparams_len = self.pkg_scope.foreign_inherents()[ih].methods[midx]
+        let mparams_len = self.compile.scope.foreign_inherents()[ih].methods[midx]
             .params
             .len();
         if args.len() + 1 != mparams_len {
-            self.build.err(
+            self.compile.build.err(
                 sp,
                 format!(
                     "call arity: {} args for {} params",
@@ -157,13 +144,13 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             // (its shape hint's `#leaf` placeholders would leak into the
             // checks) — diagnose with the fix, mirroring the local inline
             // path's gate
-            let mparams = self.pkg_scope.foreign_inherents()[ih].methods[midx]
+            let mparams = self.compile.scope.foreign_inherents()[ih].methods[midx]
                 .params
                 .clone();
             for (i, a) in args.iter().enumerate() {
                 let mentions_leaf = mparams
                     .get(i + 1)
-                    .is_some_and(|&p| self.types.mentions_placeholder(p));
+                    .is_some_and(|&p| self.compile.types.mentions_placeholder(p));
                 if !mentions_leaf {
                     continue;
                 }
@@ -181,7 +168,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                         let recv = dname
                             .map(|d| self.type_label_text(d))
                             .unwrap_or_else(|| self.ty_name(rt).to_string());
-                        self.build.err(sp, format!(
+                        self.compile.build.err(sp, format!(
                             "cannot infer `{}` of `{}::{}` from an unannotated lambda — annotate its parameters (`function(x: T) ..`) or spell the type argument (`::{}<{}>(..)`)",
                             free_names, recv, name.text, name.text, free_names,
                         ));
@@ -195,27 +182,21 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             // the arguments. The env keys are the method row's own
             // carried Param rows (Law 5).
             self.recorder.note_pre_args(args.len());
-            let mparams = self.pkg_scope.foreign_inherents()[ih].methods[midx]
+            let mparams = self.compile.scope.foreign_inherents()[ih].methods[midx]
                 .params
                 .clone();
-            let env0 = self.types.carried_subst_env(&mparams, &full_subst, None);
+            let env0 = self
+                .compile
+                .types
+                .carried_subst_env(&mparams, &full_subst, None);
             let ptys0: Vec<TypeId> = mparams
                 .iter()
                 .skip(1)
-                .map(|&p| {
-                    self.types.subst_template_ty(
-                        self.build,
-                        self.pkg_scope,
-                        self.names,
-                        &mut AskCtx::new(self.inputs, self.pkg_scope, self.hosts),
-                        p,
-                        &env0,
-                    )
-                })
+                .map(|&p| self.compile.subst_template_ty(p, &env0))
                 .collect();
             let mut arg_tys: Vec<TypeId> = Vec::new();
             for (i, a) in args.iter().enumerate() {
-                let hint = match self.types.table().kind(ptys0[i]) {
+                let hint = match self.compile.types.table().kind(ptys0[i]) {
                     TyKind::Param { name } if mgen.iter().any(|g| g.id == name.id) => None,
                     _ => Some(ptys0[i]),
                 };
@@ -223,14 +204,17 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                 arg_tys.push(t);
             }
             for (i, _a) in args.iter().enumerate() {
-                let mut env = self.types.carried_subst_env(&mparams, &full_subst, None);
+                let mut env = self
+                    .compile
+                    .types
+                    .carried_subst_env(&mparams, &full_subst, None);
                 self.infer_named_placeholders(ptys0[i], arg_tys[i], &mgen, &mut env, sp)?;
                 // the merge walks the METHOD's parameter list, not the
                 // env's hash order — the subst vec's argument ORDER is
                 // positional downstream (an emitted ask's args read
                 // it index-for-index), so it must be deterministic
                 for g in &mgen {
-                    if let Some(t) = self.types.env_arg(&env, g.id) {
+                    if let Some(t) = self.compile.types.env_arg(&env, g.id) {
                         if !full_subst.iter().any(|(n, _)| n.id == g.id) {
                             full_subst.push((g.clone(), t));
                         }
@@ -239,7 +223,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             }
             for g in &mgen {
                 if !full_subst.iter().any(|(n, _)| n.id == g.id) {
-                    self.build.err(
+                    self.compile.build.err(
                         sp,
                         format!(
                             "cannot infer generic parameter `{}` of `{}` — annotate the call",
@@ -263,7 +247,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             let want = ptys[i + 1];
             let t = self.compile_expr(*a, Some(want))?;
             if !self.widens_val(*a, t, want) {
-                self.build.err(
+                self.compile.build.err(
                     self.at_any(a.any()),
                     format!(
                         "argument {} is `{}`, `{}` expected",
@@ -334,7 +318,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         dname: Option<IdentId>,
         struct_args: &[TypeId],
     ) -> Vec<(rut_ir::Name, TypeId)> {
-        match dname.and_then(|d| self.pkg_scope.foreign_generics_of().get(&d)) {
+        match dname.and_then(|d| self.compile.scope.foreign_generics_of().get(&d)) {
             Some(g) => g
                 .params
                 .iter()
@@ -374,7 +358,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             false,
         )?;
         if args.len() != proj.ptys.len() {
-            self.build.err(
+            self.compile.build.err(
                 sp,
                 format!(
                     "call arity: {} args for {} params",
@@ -420,9 +404,9 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
     ) -> TcResult<TypeId> {
         // the receiver IS params[0] (the one-signature law) — and the
         // static spelling passes it as the first argument
-        let takes_self = self.types.exported_method_takes_self(
-            self.pkg_scope.foreign_inherents()[ih].target,
-            &self.pkg_scope.foreign_inherents()[ih].methods[midx],
+        let takes_self = self.compile.types.exported_method_takes_self(
+            self.compile.scope.foreign_inherents()[ih].target,
+            &self.compile.scope.foreign_inherents()[ih].methods[midx],
         );
         let proj = self.project_foreign_member(
             ih,
@@ -435,7 +419,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             false,
         )?;
         if arg_tys.len() != proj.ptys.len() {
-            self.build.err(
+            self.compile.build.err(
                 sp,
                 format!(
                     "call arity: {} args for {} params",
@@ -447,7 +431,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         }
         for (i, t) in arg_tys.iter().enumerate() {
             if !self.widens(*t, proj.ptys[i]) {
-                self.build.err(
+                self.compile.build.err(
                     sp,
                     format!(
                         "argument {} is `{}`, `{}` expected",
@@ -461,10 +445,13 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         // the v36 intrinsic table: the static (type-qualified) member
         // lowers from the export row's linkage; `Weak::new` and
         // `StackTrace::capture` are the members that arrive here.
-        if self.pkg_scope.foreign_inherents()[ih].is_intrinsic {
-            let mname = self.pkg_scope.foreign_inherents()[ih].methods[midx].name.id;
+        if self.compile.scope.foreign_inherents()[ih].is_intrinsic {
+            let mname = self.compile.scope.foreign_inherents()[ih].methods[midx]
+                .name
+                .id;
             let owner = dname.unwrap_or_else(|| {
-                self.types
+                self.compile
+                    .types
                     .table()
                     .type_at(self_ty.unwrap_or(TY_NIL))
                     .name
@@ -490,7 +477,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             match self.lower_intrinsic_method(owner, mname, recv, &[], cptys, proj.ret, sp) {
                 Some(r) => return r,
                 None => {
-                    self.build.err(
+                    self.compile.build.err(
                         sp,
                         format!(
                             "`{}::{}` has no intrinsic lowering",
@@ -530,16 +517,19 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         takes_self: bool,
         native: Option<NativeId>,
     ) -> Option<MemberKey> {
-        let row = self.pkg_scope.foreign_inherents().get(ih)?;
+        let row = self.compile.scope.foreign_inherents().get(ih)?;
         let m = row.methods.get(midx)?;
         let owner = row.owner.clone()?;
         let member = row.method_keys.get(midx).and_then(|k| k.clone())?;
-        let type_args: Vec<TypeKey> = subst.iter().map(|(_, t)| self.types.key_of(*t)).collect();
+        let type_args: Vec<TypeKey> = subst
+            .iter()
+            .map(|(_, t)| self.compile.types.key_of(*t))
+            .collect();
         let sig = MemberSig {
             generics: m.generics.clone(),
             takes_self,
-            params: ptys.iter().map(|t| self.types.key_of(*t)).collect(),
-            ret: self.types.key_of(ret),
+            params: ptys.iter().map(|t| self.compile.types.key_of(*t)).collect(),
+            ret: self.compile.types.key_of(ret),
             marker: if m.marker == rut_ir::program::MARKER_DISPOSAL {
                 Some(rut_ir::Name::new(sym::DISPOSAL_MARKER, "disposal"))
             } else {
@@ -558,7 +548,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         Some(MemberKey {
             owner,
             member,
-            receiver: self.types.key_of(receiver),
+            receiver: self.compile.types.key_of(receiver),
             type_args,
             sig,
             body,
@@ -600,10 +590,10 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         takes_self: bool,
         sp: ModuleFileSpan,
     ) -> TcResult<Option<TypeId>> {
-        if !self.pkg_scope.foreign_inherents()[ih].is_intrinsic {
+        if !self.compile.scope.foreign_inherents()[ih].is_intrinsic {
             return Ok(None);
         }
-        let owner = dname.unwrap_or_else(|| self.types.table().type_at(rt).name.id);
+        let owner = dname.unwrap_or_else(|| self.compile.types.table().type_at(rt).name.id);
         let native = NativeTable::get()
             .lookup(Some(owner), name.id)
             .map(|e| e.id);
@@ -614,7 +604,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         {
             Some(r) => Ok(Some(r?)),
             None => {
-                self.build.err(
+                self.compile.build.err(
                     sp,
                     format!(
                         "`{}::{}` has no intrinsic lowering",

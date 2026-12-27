@@ -14,18 +14,19 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         sp: ModuleFileSpan,
     ) -> TcResult<TypeId> {
         let nid = name.ident;
-        let Some(fnode) = self.build.fn_in(self.pkg_scope, module, nid) else {
-            self.build
+        let Some(fnode) = self.compile.build.fn_in(&self.compile.scope, module, nid) else {
+            self.compile
+                .build
                 .err(sp, format!("unknown function `{}`", self.spelling(name)));
             return Err(());
         };
-        let fd = fnode.get(self.pkg_scope.files()).clone();
+        let fd = fnode.get(self.compile.scope.files()).clone();
         let callee_is_async = fd.is_async();
         if fd.linkage() == rut_ast::Linkage::Intrinsic {
             if let Some(r) = self.lower_intrinsic_free(fd.name.ident, &generics, &args, sp) {
                 return r;
             }
-            self.build.err(
+            self.compile.build.err(
                 sp,
                 format!("`{}` has no intrinsic lowering", self.spelling(name)),
             );
@@ -47,21 +48,21 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         let decl_generics: Vec<rut_ir::Name> = fd
             .generics
             .iter()
-            .map(|g| self.pkg_scope.ir_name(fnode.file, *g))
+            .map(|g| self.compile.scope.ir_name(fnode.file, *g))
             .collect();
         let bounds: Vec<(rut_ir::Name, InFile<TyRef>)> = fd
             .bounds
             .iter()
             .map(|(g, t)| {
                 (
-                    self.pkg_scope.ir_name(fnode.file, *g),
+                    self.compile.scope.ir_name(fnode.file, *g),
                     InFile::new(fnode.file, *t),
                 )
             })
             .collect();
         let (params, ret) = (fd.params, fd.ret);
         if generics.len() > decl_generics.len() {
-            self.build.err(
+            self.compile.build.err(
                 sp,
                 format!(
                     "`{}` takes {} type arguments, {} given",
@@ -91,13 +92,13 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         // the callee's param annotations are ITS file's nodes — read
         // through that file's tree (this runs before the callee's
         // windows open below)
-        let callee_ast = self.pkg_scope.files().ast(callee_file);
+        let callee_ast = self.compile.scope.files().ast(callee_file);
         let param_nodes: Vec<Option<TyRef>> = params
             .iter()
-            .map(|p| self.pkg_scope.param_ty_in(callee_ast, *p))
+            .map(|p| self.compile.scope.param_ty_in(callee_ast, *p))
             .collect();
         if args.len() != params.len() {
-            self.build.err(
+            self.compile.build.err(
                 sp,
                 format!(
                     "call arity: {} args for {} params",
@@ -118,16 +119,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                     // the annotation resolves in the CALLEE's module —
                     // the window names it, the restore is the door's tail
                     self.in_module(callee_file, |this| {
-                        Some(this.types.resolve(
-                            this.build,
-                            this.pkg_scope,
-                            this.names,
-                            &mut AskCtx::new(this.inputs, this.pkg_scope, this.hosts),
-                            callee_file,
-                            tn,
-                            &subst,
-                            None,
-                        ))
+                        Some(this.compile.resolve_type(callee_file, tn, &subst, None))
                     })
                 }
                 // the shape hint (the phase-2 placeholder env): a
@@ -174,7 +166,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         })?;
         for g in &decl_generics {
             if !subst.iter().any(|(n, _)| n == g) {
-                self.build.err(
+                self.compile.build.err(
                     sp,
                     format!(
                         "cannot infer generic parameter `{}` — annotate the call: `{}<..>(..)`",
@@ -190,29 +182,12 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         // and its final signature resolve in the CALLEE's module (the
         // declaration's own scope).
         let ptys: Vec<TypeId> = self.in_module(callee_file, |this| {
-            this.types.admit_bounds(
-                this.pkg_scope,
-                this.build,
-                this.names,
-                &mut AskCtx::new(this.inputs, this.pkg_scope, this.hosts),
-                &bounds,
-                &subst,
-                sp,
-            );
+            this.compile.admit_bounds(&bounds, &subst, sp);
             // final param types under the completed substitution
             params
                 .iter()
-                .map(|p| match this.pkg_scope.param_ty(callee_file, *p) {
-                    Some(t) => this.types.resolve(
-                        this.build,
-                        this.pkg_scope,
-                        this.names,
-                        &mut AskCtx::new(this.inputs, this.pkg_scope, this.hosts),
-                        callee_file,
-                        t,
-                        &subst,
-                        None,
-                    ),
+                .map(|p| match this.compile.scope.param_ty(callee_file, *p) {
+                    Some(t) => this.compile.resolve_type(callee_file, t, &subst, None),
                     None => TY_I32,
                 })
                 .collect()
@@ -223,7 +198,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             // tree, filed under the caller's file, even inside this
             // callee's window: law 5)
             if !self.widens_val_origins(arg_tys[i], ptys[i], arg_origins[i].clone()) {
-                self.build.err(
+                self.compile.build.err(
                     InFile::new(caller_file, a.span(outer_ast)),
                     format!(
                         "argument {} is `{}`, `{}` expected",
@@ -235,24 +210,15 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             }
         }
         let ret_ty = ret
-            .map(|r| {
-                self.types.resolve(
-                    self.build,
-                    self.pkg_scope,
-                    self.names,
-                    &mut AskCtx::new(self.inputs, self.pkg_scope, self.hosts),
-                    callee_file,
-                    r,
-                    &subst,
-                    None,
-                )
-            })
+            .map(|r| self.compile.resolve_type(callee_file, r, &subst, None))
             .unwrap_or(TY_NIL);
         let ret_ty = self.future_ret(callee_is_async, ret_ty);
-        let type_args: Vec<crate::keyed::TypeKey> =
-            subst.iter().map(|(_, t)| self.types.key_of(*t)).collect();
+        let type_args: Vec<crate::keyed::TypeKey> = subst
+            .iter()
+            .map(|(_, t)| self.compile.types.key_of(*t))
+            .collect();
         self.recorder.note_target(crate::keyed::CallTarget::Free {
-            decl: self.pkg_scope.node_key(fnode.file, fnode.value.any()),
+            decl: self.compile.scope.node_key(fnode.file, fnode.value.any()),
             type_args,
         });
         Ok(ret_ty)
@@ -276,7 +242,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         // the decl name may be a struct (generics substitute) or an
         // enum (concrete — the empty substitution)
         let struct_subst: Vec<(rut_ir::Name, TypeId)> =
-            match self.build.find_data(self.pkg_scope, dname) {
+            match self.compile.build.find_data(&self.compile.scope, dname) {
                 Some(d) => match &d.kind {
                     crate::keyed::DeclSpec::Struct { generics, .. } => generics
                         .iter()
@@ -294,11 +260,11 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             mnode,
             member_generics,
             sp,
-            mnode.span(self.pkg_scope.files()),
+            mnode.span(self.compile.scope.files()),
             false,
         )?;
         if args.len() != proj.ptys.len() {
-            self.build.err(
+            self.compile.build.err(
                 sp,
                 format!(
                     "call arity: {} args for {} params",
@@ -309,14 +275,14 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             return Err(());
         }
         let _takes_self = mnode
-            .get(self.pkg_scope.files())
+            .get(self.compile.scope.files())
             .params
             .first()
-            .is_some_and(|p| self.pkg_scope.is_self_param(*p));
+            .is_some_and(|p| self.compile.scope.is_self_param(*p));
         for (i, a) in args.iter().enumerate() {
             let t = self.compile_expr(*a, Some(proj.ptys[i]))?;
             if !self.widens_val(*a, t, proj.ptys[i]) {
-                self.build.err(
+                self.compile.build.err(
                     self.at_any(a.any()),
                     format!(
                         "argument {} is `{}`, `{}` expected",

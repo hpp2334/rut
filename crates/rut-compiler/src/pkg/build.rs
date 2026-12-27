@@ -37,7 +37,7 @@ pub(crate) struct Build<'a> {
     body_irs: Vec<(BodyKey, TypedIr)>,
     dispatch: DispatchRows,
     cycle_stack: std::rc::Rc<std::cell::RefCell<Vec<NodeKey>>>,
-    /// finalised rows read by `pkg::data::snapshot`
+    /// finalised rows read by `Compile::snapshot`
     final_bodies: Vec<BodyEntry>,
     final_consts: Vec<PoolConst>,
 }
@@ -94,10 +94,6 @@ impl<'a> Build<'a> {
 
     pub(crate) fn diags(&self) -> &[OwnedDiag] {
         &self.diags
-    }
-
-    pub(crate) fn append_diags(&mut self, rows: Vec<OwnedDiag>) {
-        self.diags.extend(rows);
     }
 
     pub(crate) fn extend_diags(&mut self, rows: impl IntoIterator<Item = Diag>) {
@@ -269,10 +265,8 @@ impl<'a> Build<'a> {
 
     pub(crate) fn intrinsic_fn_decl(
         &self,
-        scope: &PkgScope<'_>,
         id: IdentId,
     ) -> Option<InFile<rut_ast::Handle<rut_ast::FnNode>>> {
-        let _ = scope;
         for entry in &self.decls {
             if entry.name.id != id {
                 continue;

@@ -8,14 +8,14 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
     /// type with another defers to the instantiating compile, where the
     /// substitution is concrete.
     pub(crate) fn placeholder_mentions(&self, t: TypeId) -> bool {
-        self.types.mentions_placeholder(t)
+        self.compile.types.mentions_placeholder(t)
     }
 
     /// Is `t` ITSELF a `#<param>` placeholder row — its concrete kind
     /// unknown until an instantiating compile? A verdict that inspects
     /// the type's kind defers there.
     pub(crate) fn placeholder_head(&self, t: TypeId) -> bool {
-        self.types.is_placeholder(t)
+        self.compile.types.is_placeholder(t)
     }
 
     /// The quiet-audit + placeholder deferral of a type-agreement
@@ -23,8 +23,8 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
     /// placeholder-mentioning side (the instantiating compile settles
     /// it) skips the diagnostic.
     pub(crate) fn verdict_deferred(&self, a: TypeId, b: TypeId) -> bool {
-        self.types.is_err(a)
-            || self.types.is_err(b)
+        self.compile.types.is_err(a)
+            || self.compile.types.is_err(b)
             || self.placeholder_mentions(a)
             || self.placeholder_mentions(b)
     }
@@ -40,8 +40,8 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         // on the diag list — the poison widens from and to anything,
         // so the failure diagnoses once instead of cascading a false
         // mismatch at every boundary it touches
-        if matches!(self.types.table().kind(from), TyKind::Err)
-            || matches!(self.types.table().kind(to), TyKind::Err)
+        if matches!(self.compile.types.table().kind(from), TyKind::Err)
+            || matches!(self.compile.types.table().kind(to), TyKind::Err)
         {
             return true;
         }
@@ -53,13 +53,13 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         if self.placeholder_mentions(from) || self.placeholder_mentions(to) {
             return true;
         }
-        if let TyKind::IfaceObj { iface_id, .. } = self.types.table().kind(to).clone() {
+        if let TyKind::IfaceObj { iface_id, .. } = self.compile.types.table().kind(to).clone() {
             // a BOUND parameter implements its bound — the declaration's
             // own `requires` is the proof (the generic-body check
             // compiles the body against the `#<param>` rows, and the
             // concrete call sites re-prove the bound at their
             // admission)
-            if let TyKind::Param { name } = self.types.table().kind(from) {
+            if let TyKind::Param { name } = self.compile.types.table().kind(from) {
                 if self
                     .env
                     .ifaces_of(name.id)
@@ -68,24 +68,13 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                     return true;
                 }
             }
-            if self.types.declares_impl(
-                self.build,
-                self.pkg_scope,
-                self.names,
-                &mut AskCtx::new(self.inputs, self.pkg_scope, self.hosts),
-                from,
-                iface_id,
-            ) {
+            if self.compile.declares_impl(from, iface_id) {
                 return true;
             }
-            let msg = self.types.impl_refusal(
-                self.pkg_scope,
-                self.build,
-                from,
-                iface_id,
-                self.ty_name(from),
-            );
-            self.build.err(
+            let msg = self
+                .compile
+                .impl_refusal(from, iface_id, self.ty_name(from));
+            self.compile.build.err(
                 self.flow
                     .span()
                     .range(self.flow.span().value.lo, self.flow.span().value.lo),
@@ -136,8 +125,8 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         // the poison law (see `widens`): one honest failure, never a
         // cascade — checked before the boxed pass so a poison side
         // never runs a satisfaction check of its own
-        if matches!(self.types.table().kind(from), TyKind::Err)
-            || matches!(self.types.table().kind(to), TyKind::Err)
+        if matches!(self.compile.types.table().kind(from), TyKind::Err)
+            || matches!(self.compile.types.table().kind(to), TyKind::Err)
         {
             return true;
         }
@@ -147,15 +136,18 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         if self.placeholder_mentions(from) || self.placeholder_mentions(to) {
             return true;
         }
-        if matches!(self.types.table().kind(from), TyKind::IfaceObj { .. }) {
-            if matches!(self.types.table().kind(to), TyKind::IfaceObj { .. }) {
+        if matches!(
+            self.compile.types.table().kind(from),
+            TyKind::IfaceObj { .. }
+        ) {
+            if matches!(self.compile.types.table().kind(to), TyKind::IfaceObj { .. }) {
                 if let TyKind::IfaceObj {
                     iface_id: from_if, ..
-                } = self.types.table().kind(from).clone()
+                } = self.compile.types.table().kind(from).clone()
                 {
                     if let TyKind::IfaceObj {
                         iface_id: to_if, ..
-                    } = self.types.table().kind(to).clone()
+                    } = self.compile.types.table().kind(to).clone()
                     {
                         if from_if != to_if {
                             return self.widen_boxed(from, to_if, origins);
@@ -187,35 +179,24 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             .span()
             .range(self.flow.span().value.lo, self.flow.span().value.lo);
         if origins.is_empty() {
-            self.build.err(sp, format!(
+            self.compile.build.err(sp, format!(
                 "`{}` does not implement `{}` — the value's concrete origin is untracked (the origin law)",
                 self.ty_name(from),
-                self.types.iface_display(to_if),
+                self.compile.types.iface_display(to_if),
             ));
             return false;
         }
         let mut first_err: Option<String> = None;
         for &origin in &origins {
-            if !self.types.declares_impl(
-                self.build,
-                self.pkg_scope,
-                self.names,
-                &mut AskCtx::new(self.inputs, self.pkg_scope, self.hosts),
-                origin,
-                to_if,
-            ) && first_err.is_none()
-            {
-                first_err = Some(self.types.impl_refusal(
-                    self.pkg_scope,
-                    self.build,
-                    origin,
-                    to_if,
-                    self.ty_name(origin),
-                ));
+            if !self.compile.declares_impl(origin, to_if) && first_err.is_none() {
+                first_err = Some(
+                    self.compile
+                        .impl_refusal(origin, to_if, self.ty_name(origin)),
+                );
             }
         }
         if let Some(msg) = first_err {
-            self.build.err(sp, msg);
+            self.compile.build.err(sp, msg);
             return false;
         }
         // no fill demand here — the declared-fill table is complete at

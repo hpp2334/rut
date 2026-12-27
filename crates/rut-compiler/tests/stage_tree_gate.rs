@@ -20,7 +20,9 @@
 //!   here);
 //! - a file under `pkg/state/` imports a stage module or names a
 //!   stage function (ST5), or a `use crate::pkg::body::` line names
-//!   anything but the body records the law allows.
+//!   anything but the body records the law allows (`Compile` —
+//!   `pkg/mod.rs`'s primary type — is nameable from `state/` while
+//!   stage modules are not).
 
 use std::path::{Path, PathBuf};
 
@@ -31,13 +33,14 @@ const RETIRED: [&str; 3] = ["check", "lir", "compile"];
 /// The stage tree directly under `src/pkg/`: the pipeline's files
 /// and its five sub-directories. Adding a stage file is a law
 /// change: it adds a row here. (`uses.rs` moved to its producer —
-/// the graph's `graph/imports.rs` — with the records it carries; the
+/// the package's `pkg/imports.rs` — with the records it carries; the
 /// bind half of the old `imports.rs` is `bind.rs`, the roots'
 /// admission predicates are `roots.rs`, and `scope.rs` is the
 /// package's name world. `sink.rs` is the program's code — the
 /// state half the emit handle `build.rs` borrows, L1's
-/// `ProgramBuild`.)
-const PKG_FILES: [&str; 13] = [
+/// `ProgramBuild`. `imports.rs` and `inputs.rs` are the package's own
+/// import resolution and its compile inputs.)
+const PKG_FILES: [&str; 15] = [
     "mod.rs",
     "pipeline.rs",
     "build.rs",
@@ -51,6 +54,8 @@ const PKG_FILES: [&str; 13] = [
     "data.rs",
     "label.rs",
     "typecheck.rs",
+    "imports.rs",
+    "inputs.rs",
 ];
 const PKG_DIRS: [&str; 6] = ["state", "declare", "resolve", "body", "scope", "lower"];
 

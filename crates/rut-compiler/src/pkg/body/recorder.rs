@@ -339,7 +339,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             value: value_node,
             acc_parts,
         };
-        let key = self.types.key_of(TY_NIL);
+        let key = self.compile.types.key_of(TY_NIL);
         self.recorder.node(kind, key, m, sp);
         Ok(())
     }
@@ -366,8 +366,8 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                     let ty = self
                         .fn_scope
                         .lookup(segs[0].name.ident)
-                        .map(|(_, l)| self.types.key_of(l.ty()))
-                        .unwrap_or_else(|| self.types.key_of(TY_NIL));
+                        .map(|(_, l)| self.compile.types.key_of(l.ty()))
+                        .unwrap_or_else(|| self.compile.types.key_of(TY_NIL));
                     if accum == Some(true) {
                         if let ExprRef::FStr(fsh) = value_ast {
                             let parts = fsh.get(self.ast()).parts.clone();
@@ -417,7 +417,8 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                         if placeholder {
                             break;
                         }
-                        let TyKind::Struct { fields } = self.types.table().kind(cur_ty).clone()
+                        let TyKind::Struct { fields } =
+                            self.compile.types.table().kind(cur_ty).clone()
                         else {
                             ok = false;
                             break;
@@ -430,7 +431,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                         let fty = fields[fidx].ty;
                         hops.push(crate::typed::FieldHop {
                             index: fidx as u32,
-                            ty: self.types.key_of(fty),
+                            ty: self.compile.types.key_of(fty),
                         });
                         cur_ty = fty;
                         if self.placeholder_head(cur_ty) {
@@ -439,7 +440,9 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                     }
                     if ok && !placeholder {
                         let last_seg = segs.last().unwrap();
-                        if let TyKind::Struct { fields } = self.types.table().kind(cur_ty).clone() {
+                        if let TyKind::Struct { fields } =
+                            self.compile.types.table().kind(cur_ty).clone()
+                        {
                             if let Some(fidx) =
                                 fields.iter().position(|f| f.name.id == last_seg.name.ident)
                             {
@@ -450,7 +453,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                                         hops,
                                         last: crate::typed::FieldHop {
                                             index: fidx as u32,
-                                            ty: self.types.key_of(fty),
+                                            ty: self.compile.types.key_of(fty),
                                         },
                                     },
                                     ch.first().copied(),
@@ -465,19 +468,19 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         } else if let ExprRef::Field(fh) = target {
             let recv = ch[0];
             let recv_key = self.recorder.node_ty(recv);
-            let recv_ty = self.types.lookup_key(&recv_key).unwrap_or(TY_ERR);
+            let recv_ty = self.compile.types.lookup_key(&recv_key).unwrap_or(TY_ERR);
             let name = fh.get(self.ast()).name.ident;
             if self.placeholder_head(recv_ty) {
                 return (AssignTarget::Defer, ch.get(1).copied(), None);
             }
-            if let TyKind::Struct { fields } = self.types.table().kind(recv_ty).clone() {
+            if let TyKind::Struct { fields } = self.compile.types.table().kind(recv_ty).clone() {
                 if let Some(fidx) = fields.iter().position(|f| f.name.id == name) {
                     let fty = fields[fidx].ty;
                     return (
                         AssignTarget::Field {
                             recv,
                             index: fidx as u32,
-                            ty: self.types.key_of(fty),
+                            ty: self.compile.types.key_of(fty),
                         },
                         ch.get(1).copied(),
                         None,
@@ -489,19 +492,19 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             let recv = ch[0];
             let idx_node = ch.get(1).copied().unwrap_or(ch[0]);
             let recv_key = self.recorder.node_ty(recv);
-            let recv_ty = self.types.lookup_key(&recv_key).unwrap_or(TY_ERR);
+            let recv_ty = self.compile.types.lookup_key(&recv_key).unwrap_or(TY_ERR);
             let value_node = ch.get(2).copied();
             if self.placeholder_head(recv_ty) {
                 return (AssignTarget::Defer, value_node, None);
             }
-            match self.types.table().kind(recv_ty).clone() {
+            match self.compile.types.table().kind(recv_ty).clone() {
                 TyKind::Map { key, val } => {
                     return (
                         AssignTarget::IndexMap {
                             recv,
                             idx: idx_node,
-                            key: self.types.key_of(key),
-                            val: self.types.key_of(val),
+                            key: self.compile.types.key_of(key),
+                            val: self.compile.types.key_of(val),
                         },
                         value_node,
                         None,
@@ -512,7 +515,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                         AssignTarget::IndexSeq {
                             recv,
                             idx: idx_node,
-                            elem: self.types.key_of(elem),
+                            elem: self.compile.types.key_of(elem),
                             source: SliceKindIr::Array,
                         },
                         value_node,
@@ -524,7 +527,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                         AssignTarget::IndexSeq {
                             recv,
                             idx: idx_node,
-                            elem: self.types.key_of(TY_STR),
+                            elem: self.compile.types.key_of(TY_STR),
                             source: SliceKindIr::Str,
                         },
                         value_node,
@@ -536,7 +539,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                         AssignTarget::IndexSeq {
                             recv,
                             idx: idx_node,
-                            elem: self.types.key_of(TY_U8),
+                            elem: self.compile.types.key_of(TY_U8),
                             source: SliceKindIr::Bytes,
                         },
                         value_node,

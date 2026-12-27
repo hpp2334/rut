@@ -16,7 +16,7 @@ impl<'a, 'b> Lowerer<'a, 'b> {
         sp: ModuleFileSpan,
     ) -> TcResult<()> {
         use BinKind::*;
-        let prim = match self.types.table().kind(ty) {
+        let prim = match self.compile.types.table().kind(ty) {
             TyKind::Prim(p) => Some(*p),
             _ => None,
         };
@@ -162,7 +162,7 @@ impl<'a, 'b> Lowerer<'a, 'b> {
                             dst,
                             obj: cur,
                             field: hop.index,
-                            repr: self.types.table().repr_of(fty),
+                            repr: self.compile.types.table().repr_of(fty),
                         },
                         sp,
                     );
@@ -326,7 +326,7 @@ impl<'a, 'b> Lowerer<'a, 'b> {
                         obj,
                         field: fidx,
                         val: self.code.last_reg(),
-                        repr: self.types.table().repr_of(fty),
+                        repr: self.compile.types.table().repr_of(fty),
                     },
                     sp,
                 );
@@ -338,7 +338,7 @@ impl<'a, 'b> Lowerer<'a, 'b> {
                         dst: cur_v,
                         obj,
                         field: fidx,
-                        repr: self.types.table().repr_of(fty),
+                        repr: self.compile.types.table().repr_of(fty),
                     },
                     sp,
                 );
@@ -353,7 +353,7 @@ impl<'a, 'b> Lowerer<'a, 'b> {
                         obj,
                         field: fidx,
                         val: res,
-                        repr: self.types.table().repr_of(fty),
+                        repr: self.compile.types.table().repr_of(fty),
                     },
                     sp,
                 );

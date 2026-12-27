@@ -32,7 +32,8 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             })
             .collect();
         let kind = crate::typed::Kind::FStr { parts: ir_parts };
-        self.recorder.node(kind, self.types.key_of(ty), m, sp);
+        self.recorder
+            .node(kind, self.compile.types.key_of(ty), m, sp);
         Ok(ty)
     }
 
@@ -102,16 +103,16 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
     }
 
     pub(crate) fn check_formattable(&mut self, ty: TypeId, sp: ModuleFileSpan) -> TcResult<()> {
-        if self.types.is_err(ty) {
+        if self.compile.types.is_err(ty) {
             return Ok(());
         }
         if self.placeholder_mentions(ty) {
             return Ok(());
         }
-        match self.types.table().kind(ty) {
+        match self.compile.types.table().kind(ty) {
             TyKind::Prim(_) | TyKind::Str | TyKind::Enum { .. } => Ok(()),
             _ => {
-                self.build.err(sp, format!(
+                self.compile.build.err(sp, format!(
                     "`{}` is not formattable inside f\"...\" — use `debug.str(x)` or a `to_string()` method",
                     self.ty_name(ty)
                 ));
@@ -218,16 +219,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                 };
                 let m = self.module();
                 let subst = self.env.subst().to_vec();
-                let key_is_value = super::record::record_lit_key_is_value(
-                    self.pkg_scope,
-                    m,
-                    self.names,
-                    &mut AskCtx::new(self.inputs, self.pkg_scope, self.hosts),
-                    self.types,
-                    self.build,
-                    &subst,
-                    ty,
-                );
+                let key_is_value = self.compile.record_lit_key_is_value(m, &subst, ty);
                 fields.iter().any(|fi| {
                     ((key_is_value || fi.field.is_none()) && self.expr_mentions(fi.key, name))
                         || self.expr_mentions(fi.value, name)

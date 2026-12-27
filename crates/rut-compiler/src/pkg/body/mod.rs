@@ -2,19 +2,15 @@
 //! the typed IR; lowering is the other half (`pkg/lower`).
 
 use crate::filed::InFile;
-use crate::graph::CompileInputs;
-use crate::host::HostRows;
 use crate::module_tree::ModuleId;
-use crate::pkg::build::Build;
-use crate::pkg::lower::AskCtx;
 use crate::pkg::scope::PkgScope;
-use crate::pkg::state::{BodyNode, BodySpec, TcResult, Types};
+use crate::pkg::state::{BodyNode, BodySpec, TcResult};
+use crate::pkg::Compile;
 use crate::session::files::ModuleFileSpan;
 use rut_ast::*;
 use rut_ir::ops::*;
 use rut_ir::sym;
 use rut_ir::types::*;
-use rut_ir::Interner;
 use std::collections::HashMap;
 
 mod assign;
@@ -23,8 +19,6 @@ mod block;
 mod call;
 mod closure;
 mod compile;
-use self::compile as body_compile;
-pub(crate) use body_compile::field_init_ir;
 mod expr;
 pub(crate) mod flow;
 mod fn_value;
@@ -52,30 +46,11 @@ pub(crate) use recorder::Recorder;
 use tyenv::{TyEnv, TyEnvIn};
 
 pub(crate) struct FnCompiler<'a, 'b> {
+    /// the actor: the compile's tables and position
+    compile: &'b mut Compile<'a>,
     /// the binding table: the scope stack of locals — level 0 of the
     /// scope chain, sealed in `body/fn_scope.rs`
     fn_scope: FnScope,
-    /// the package's name world, levels 1–4 — a body READS it, by
-    /// shared borrow (an `import` is a root item, so level 1 is finished
-    /// before the first body — a body never binds; the borrow checker
-    /// is the proof). Every question takes the module it asks in —
-    /// the walk's own (Flow's), never a cursor on the scope.
-    pkg_scope: &'b PkgScope<'a>,
-    /// the type rows: identity, layout, instantiations — they grow
-    /// while bodies compile
-    types: &'b mut Types,
-    /// the compile sink: the diagnostics, the instantiation queue and
-    /// the check's scratch state — appended through `pkg::build`'s
-    /// doors onto the program it borrows (`pkg/build.rs`)
-    build: &'b mut Build<'a>,
-    /// the compile's table (a copy of the package's) — a parameter of
-    /// every door that interns or looks a name up (two compiles intern
-    /// at once)
-    names: &'b mut Interner,
-    /// the compile's inputs (dependencies' compiled data)
-    inputs: &'b CompileInputs,
-    /// the package's host rows (family synthesis)
-    hosts: &'b mut HostRows,
     /// the type environment: the body's frame — the return type, the
     /// `Self` type, the substitution, the owner struct and the two
     /// bound tables — sealed in `body/tyenv.rs`
@@ -91,21 +66,20 @@ pub(crate) struct FnCompiler<'a, 'b> {
 impl<'a, 'b> FnCompiler<'a, 'b> {
     /// The one type-name door over the keyed label law (K18).
     pub(crate) fn ty_name(&self, ty: TypeId) -> String {
-        crate::pkg::label::ty_name_of(self.pkg_scope, self.inputs, self.types, ty)
+        self.compile.ty_name(ty).text.to_string()
     }
     /// A declared type's base label through the one label law.
     pub(crate) fn type_label_text(&self, id: rut_ir::IdentId) -> String {
-        crate::pkg::label::type_text_of(self.pkg_scope, self.inputs, self.build, self.types, id)
-            .unwrap_or_default()
+        self.compile.type_text_of(id).unwrap_or_default()
     }
 
     /// A declared method's label on its struct (or a carried inherent /
     /// interface member's label).
     pub(crate) fn method_label_text(&self, data: rut_ir::IdentId, name: rut_ir::IdentId) -> String {
-        if let Some(d) = self.build.find_data(self.pkg_scope, data) {
+        if let Some(d) = self.compile.build.find_data(&self.compile.scope, data) {
             if let crate::keyed::DeclSpec::Struct { methods, .. } = &d.kind {
                 for mk in methods {
-                    if let Some(m) = self.build.decl(mk) {
+                    if let Some(m) = self.compile.build.decl(mk) {
                         if m.name.id == name {
                             return m.name.text.to_string();
                         }
@@ -113,7 +87,8 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                 }
             }
         }
-        self.pkg_scope
+        self.compile
+            .scope
             .foreign_inherents()
             .iter()
             .find_map(|ih| {
@@ -123,7 +98,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                     .map(|m| m.name.text.to_string())
             })
             .or_else(|| {
-                self.types.ifaces().iter().find_map(|f| {
+                self.compile.types.ifaces().iter().find_map(|f| {
                     f.methods
                         .iter()
                         .find(|m| m.name.id == name)
@@ -133,29 +108,18 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             .unwrap_or_default()
     }
 
-    /// A body compiler over the package scope, type rows and build sink:
-    /// the environment of the body about to compile, and the span the
-    /// walk starts at. The walk reads module `m` — its decl's own file.
-    #[allow(clippy::too_many_arguments)]
+    /// A body compiler over the package actor: the environment of the
+    /// body about to compile, and the span the walk starts at. The walk
+    /// reads module `m` — its decl's own file.
     pub(crate) fn new(
-        pkg_scope: &'b PkgScope<'a>,
-        types: &'b mut Types,
-        build: &'b mut Build<'a>,
-        names: &'b mut Interner,
-        inputs: &'b CompileInputs,
-        hosts: &'b mut HostRows,
+        compile: &'b mut Compile<'a>,
         env: TyEnv,
         at: ModuleFileSpan,
         m: ModuleId,
     ) -> FnCompiler<'a, 'b> {
         FnCompiler {
+            compile,
             fn_scope: FnScope::new(),
-            pkg_scope,
-            types,
-            build,
-            names,
-            inputs,
-            hosts,
             env,
             flow: Flow::at(at, m),
             recorder: Recorder::new(),
@@ -207,16 +171,19 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
     ) -> Option<crate::typed::TypedIr> {
         let params = recorder.take_params_ref();
         let body = recorder.last_node()?;
-        let ret_key = self.types.key_of(ret_ty);
-        Some(recorder.finish(params, ret_key, body, self.pkg_scope))
+        let ret_key = self.compile.types.key_of(ret_ty);
+        Some(recorder.finish(params, ret_key, body, &self.compile.scope))
     }
 
     /// Finish this compiler's recorder into a typed IR rooted at its last
     /// recorded node.
     pub(super) fn into_ir(self, ret_ty: TypeId) -> Option<crate::typed::TypedIr> {
-        let ret_key = self.types.key_of(ret_ty);
+        let ret_key = self.compile.types.key_of(ret_ty);
         let params = self.recorder.take_params_ref();
         let body = self.recorder.last_node()?;
-        Some(self.recorder.finish(params, ret_key, body, self.pkg_scope))
+        Some(
+            self.recorder
+                .finish(params, ret_key, body, &self.compile.scope),
+        )
     }
 }

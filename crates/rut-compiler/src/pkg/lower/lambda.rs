@@ -31,7 +31,7 @@ impl<'a, 'b> Lowerer<'a, 'b> {
                 is_const: false,
             }],
         };
-        self.types.intern_row(kind, key, cname)
+        self.compile.types.intern_row(kind, key, cname)
     }
 
     /// The binding's cell row iff its body's cell law promotes it.
@@ -90,7 +90,7 @@ impl<'a, 'b> Lowerer<'a, 'b> {
         let captures = frame::captures(&child.ir);
         let (cap_regs, cap_specs) = self.parent_capture_plan(sp, &captures)?;
         let key = self.lambda_key(child);
-        let fid = self.build.body_slot(key.clone()).0;
+        let fid = self.compile.build.body_slot(key.clone()).0;
         let dst = self.new_reg(fty);
         let (argv_off, argc) = self.pool_args(&cap_regs);
         self.emit(
@@ -102,18 +102,8 @@ impl<'a, 'b> Lowerer<'a, 'b> {
             },
             sp,
         );
-        lower_child_body(
-            self.scope,
-            self.names,
-            self.types,
-            self.build,
-            self.inputs,
-            self.hosts,
-            self.frames,
-            key,
-            &child.ir,
-            cap_specs,
-        )?;
+        self.compile
+            .lower_child_body(&mut *self.frames, key, &child.ir, cap_specs)?;
         Ok(fty)
     }
 }
@@ -128,120 +118,111 @@ impl<'a, 'b> Lowerer<'a, 'b> {
     }
 }
 
-#[allow(clippy::too_many_arguments)]
-pub(crate) fn lower_child_body<'a>(
-    scope: &PkgScope<'a>,
-    names: &mut Interner,
-    types: &mut Types,
-    build: &mut Build<'a>,
-    inputs: &crate::graph::CompileInputs,
-    hosts: &mut crate::host::HostRows,
-    frames: &mut Frames,
-    body_key: crate::keyed::BodyKey,
-    ir: &TypedIr,
-    cap_specs: Vec<(LocalRef, BindingPlace)>,
-) -> TcResult<()> {
-    let node = match &body_key {
-        BodyKey::Node { node, .. } => node.clone(),
-        BodyKey::EngineNative(_) => return Err(()),
-    };
-    let sp = ir.span(ir.body);
-    let at = sp.range(0, 0);
-    let mut child = Lowerer::new(
-        scope,
-        names,
-        types,
-        build,
-        inputs,
-        hosts,
-        super::positions_of(ir),
-        frames,
-        body_key.clone(),
-        at,
-        node.pkg.clone(),
-        node.module,
-    );
-    let n_caps = cap_specs.len() as u32;
-    let mut param_tys = Vec::new();
-    let mut param_places = Vec::new();
-    let mut param_entries = Vec::new();
-    for pb in &ir.params {
-        let ty = child.ty(&pb.ty)?;
-        let reg = child.new_reg(ty);
-        param_places.push((pb.binding, BindingPlace::Reg { reg, ty }));
-        param_entries.push((pb.binding, ty, reg));
-        param_tys.push(ty);
-    }
-    let mut capture_places = Vec::with_capacity(cap_specs.len());
-    for (lr, parent_place) in cap_specs {
-        let cap_ty = parent_place.cell().unwrap_or_else(|| parent_place.ty());
-        let reg = child.new_reg(cap_ty);
-        let place = match parent_place {
-            BindingPlace::Cell { cell, ty, .. } => BindingPlace::Cell { reg, cell, ty },
-            BindingPlace::Reg { ty, .. } => BindingPlace::Reg { reg, ty },
+impl Compile<'_> {
+    pub(crate) fn lower_child_body(
+        &mut self,
+        frames: &mut Frames,
+        body_key: crate::keyed::BodyKey,
+        ir: &TypedIr,
+        cap_specs: Vec<(LocalRef, BindingPlace)>,
+    ) -> TcResult<()> {
+        let node = match &body_key {
+            BodyKey::Node { node, .. } => node.clone(),
+            BodyKey::EngineNative(_) => return Err(()),
         };
-        capture_places.push((lr, place));
-        param_tys.push(cap_ty);
+        let sp = ir.span(ir.body);
+        let at = sp.range(0, 0);
+        let n_caps = cap_specs.len() as u32;
+        self.in_owner(
+            node.pkg.clone(),
+            node.module,
+            Some(body_key.clone()),
+            |this| {
+                let mut child =
+                    Lowerer::new(this, super::positions_of(ir), frames, body_key.clone(), at);
+                let mut param_tys = Vec::new();
+                let mut param_places = Vec::new();
+                let mut param_entries = Vec::new();
+                for pb in &ir.params {
+                    let ty = child.ty(&pb.ty)?;
+                    let reg = child.new_reg(ty);
+                    param_places.push((pb.binding, BindingPlace::Reg { reg, ty }));
+                    param_entries.push((pb.binding, ty, reg));
+                    param_tys.push(ty);
+                }
+                let mut capture_places = Vec::with_capacity(cap_specs.len());
+                for (lr, parent_place) in cap_specs {
+                    let cap_ty = parent_place.cell().unwrap_or_else(|| parent_place.ty());
+                    let reg = child.new_reg(cap_ty);
+                    let place = match parent_place {
+                        BindingPlace::Cell { cell, ty, .. } => BindingPlace::Cell { reg, cell, ty },
+                        BindingPlace::Reg { ty, .. } => BindingPlace::Reg { reg, ty },
+                    };
+                    capture_places.push((lr, place));
+                    param_tys.push(cap_ty);
+                }
+                let law: CellLaw = frame::law(ir, false);
+                let mark = child
+                    .frames
+                    .push_child(body_key.clone(), capture_places, law);
+                for (binding, place) in param_places {
+                    child.frames.bind(binding, place);
+                }
+                for (b, ty, old) in param_entries {
+                    let name = super::binding_name(ir, b);
+                    if let Some(cty) = child.cell_for(b, name, ty) {
+                        let crec = child.new_reg(cty);
+                        let (argv_off, argc) = child.pool_args(&[old]);
+                        child.emit(
+                            Op::MakeRecord {
+                                dst: crec,
+                                ty: cty,
+                                argv_off,
+                                argc,
+                            },
+                            at,
+                        );
+                        child.frames.bind(
+                            b,
+                            BindingPlace::Cell {
+                                reg: crec,
+                                cell: cty,
+                                ty,
+                            },
+                        );
+                    }
+                }
+                let ret_ty = child.ty(&ir.ret)?;
+                let name: Box<str> = match node.node.kind {
+                    rut_ast::NodeKindId::AsyncBlock | rut_ast::NodeKindId::Block => {
+                        format!("async@{}", node.node.idx).into()
+                    }
+                    _ => format!("lambda@{}", node.node.idx).into(),
+                };
+                let shape = FuncShape {
+                    name,
+                    params: param_tys,
+                    ret: ret_ty,
+                    n_captures: n_caps,
+                };
+                let is_block = matches!(ir.node(ir.body).kind, Kind::Block { value: true, .. });
+                if is_block {
+                    let tail_ty = child.lower_block_value(ir, ir.body)?;
+                    if let Some(t) = tail_ty {
+                        child.emit_body_tail(ir, ir.body, t)?;
+                    }
+                    child.emit(Op::Ret { val: None }, at);
+                } else {
+                    let _ = child.lower_expr(ir, ir.body)?;
+                    let reg = child.code.last_reg();
+                    child.emit(Op::Ret { val: Some(reg) }, at);
+                }
+                child.verify_bindings(ir)?;
+                let code = child.build_into(shape)?;
+                frames.pop(mark);
+                this.build.define_body(body_key, code);
+                Ok(())
+            },
+        )
     }
-    let law: CellLaw = frame::law(ir, false);
-    let mark = child
-        .frames
-        .push_child(body_key.clone(), capture_places, law);
-    for (binding, place) in param_places {
-        child.frames.bind(binding, place);
-    }
-    for (b, ty, old) in param_entries {
-        let name = super::binding_name(ir, b);
-        if let Some(cty) = child.cell_for(b, name, ty) {
-            let crec = child.new_reg(cty);
-            let (argv_off, argc) = child.pool_args(&[old]);
-            child.emit(
-                Op::MakeRecord {
-                    dst: crec,
-                    ty: cty,
-                    argv_off,
-                    argc,
-                },
-                at,
-            );
-            child.frames.bind(
-                b,
-                BindingPlace::Cell {
-                    reg: crec,
-                    cell: cty,
-                    ty,
-                },
-            );
-        }
-    }
-    let ret_ty = child.ty(&ir.ret)?;
-    let name: Box<str> = match node.node.kind {
-        rut_ast::NodeKindId::AsyncBlock | rut_ast::NodeKindId::Block => {
-            format!("async@{}", node.node.idx).into()
-        }
-        _ => format!("lambda@{}", node.node.idx).into(),
-    };
-    let shape = FuncShape {
-        name,
-        params: param_tys,
-        ret: ret_ty,
-        n_captures: n_caps,
-    };
-    let is_block = matches!(ir.node(ir.body).kind, Kind::Block { value: true, .. });
-    if is_block {
-        let tail_ty = child.lower_block_value(ir, ir.body)?;
-        if let Some(t) = tail_ty {
-            child.emit_body_tail(ir, ir.body, t, ret_ty)?;
-        }
-        child.emit(Op::Ret { val: None }, at);
-    } else {
-        let _ = child.lower_expr(ir, ir.body)?;
-        let reg = child.code.last_reg();
-        child.emit(Op::Ret { val: Some(reg) }, at);
-    }
-    child.verify_bindings(ir)?;
-    let code = child.build_into(shape)?;
-    frames.pop(mark);
-    build.define_body(body_key, code);
-    Ok(())
 }

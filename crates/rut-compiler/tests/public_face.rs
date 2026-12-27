@@ -100,8 +100,6 @@ fn internal_files() -> Vec<PathBuf> {
     for rel in [
         "graph/walk.rs",
         "graph/program.rs",
-        "graph/imports.rs",
-        "graph/inputs.rs",
         "keyed/data.rs",
         "keyed/key.rs",
         "keyed/label.rs",
@@ -113,6 +111,8 @@ fn internal_files() -> Vec<PathBuf> {
         "pkg/typecheck.rs",
         "pkg/templates.rs",
         "pkg/pipeline.rs",
+        "pkg/imports.rs",
+        "pkg/inputs.rs",
         "pkg/bind.rs",
         "pkg/roots.rs",
         "pkg/scope.rs",

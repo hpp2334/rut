@@ -228,7 +228,7 @@ pipeline lives in the `Doc`.
   declaration — `class` is an ordinary identifier, not a keyword, not
   a declaration, not a node. Field visibility is the seal on the
   literal: `C { .. }` is legal at a site iff every field of `C` is
-  visible there (the one home is `PkgScope::field_vis_err`), and the
+  visible there (the one home is `Compile::field_vis_err`), and the
   every-field-covered law still applies once it is legal.
   No struct has a call form: construction is a struct method
   (`C::new(..)`) or a record literal where every field is visible —
@@ -370,25 +370,27 @@ pipeline lives in the `Doc`.
   to render, or to cross into a text-keyed structure (the shared
   `ModuleTree`, the loader's rows).
 - **The scope-types-build law** (Law 2): a package compiles alone (K1).
-  Its compile owns the name world (`PkgScope` — the package's names,
-  levels 1–4 of one scope chain, asked from a module, complete after
-  `declare`), its local type table (`Types` — identity, layout,
+  Its compile owns its import resolution (`ImportResolver::resolve`) and
+  its inputs (`CompileInputs`); it receives a read-only `PackageTable`
+  and the graph's `CompiledDeps` — never another package's source or
+  tables. Its compile owns the name world (`PkgScope` — the package's
+  names, levels 1–4 of one scope chain, asked from a module, complete
+  after `declare`), its local type table (`Types` — identity, layout,
   placements and instantiations, keyed by `TypeKey` through `Keys`), the
   typed IR and templates, and the compile's diagnostics and emitted
   bodies (`Build`, which owns its own code sink `ProgramCode`); it
-  answers one `PkgCompiledData` through `data::snapshot`. No package
-  compile mints a program id. A stage is a function whose signature names
-  exactly the borrows it needs (`&Pkg`, `&PkgScope`, `&mut PkgScope`,
-  `&Types`, `&mut Types`, `&Build`, `&mut Build`, `&mut HostRows`, or a
-  consuming move) — no compiler object to take `&mut self` on; a stage's
-  working state is a local, and if a later stage needs it the stage
-  answers a named record (`CompileInputs`, `HostRows`, `Bound`,
-  `MintRows`, `RunOut`). The file is a parameter of a question: a resolver
+  answers one `PkgCompiledData` through `Compile::snapshot`. No package
+  compile mints a program id. `Compile` is the open actor every stage is
+  a method on — it owns the name world, the type table, the host rows,
+  the emit handle and the compile's name table (beside its inputs, the
+  walk position and the bound/surface answers); a stage is a method, and
+  its working state dies with it; a stage boundary passes a named record
+  (`CompileInputs`, `HostRows`, `Bound`, `GraphOutput`,
+  `PkgCompiledData`). The file is a parameter of a question: a resolver
   door takes the module it resolves in; the only current file is a walk's
-  own (`Flow`'s), and it never outlives the walk. `PlaceCtx` is the
-  crossing handle every stage reads through (`inputs`, `scope`, `types`,
-  `names`, `pkg`, `owner`, `owner_module`, `body`, `hosts`, `build`); it
-  is constructed by the stage, not stored as a capsule. Every compile
+  own (`Flow`'s), and it never outlives the walk. The actor's position
+  (`owner`, `owner_module`, `body`) lives on `Compile` alone; the one
+  save/restore door is `Compile::in_owner`. Every compile
   has its own tables (`PkgScope`, `Types`, `Build`); nothing is shared
   across packages. A name resolves where it is written: the body's
   `FnScope` chain of frames (a lambda or async block pushes a child
@@ -396,9 +398,10 @@ pipeline lives in the `Doc`.
   fallthrough to `PkgScope::lookup(in, id)` (levels 1–4, precedence the
   order of the levels); lowering reads the typed IR through the
   `Frames` chain (a root body's frame, with a child frame pushed for
-  each lambda / async block and popped on return). A body never binds in
-  the package scope (`FnCompiler` holds `&PkgScope`; an import edge is a
-  root item, so level 1 is complete before the first body). A scope maps
+  each lambda / async block and popped on return). `FnCompiler` holds
+  the actor and reads the package scope as `self.compile.scope`; a body
+  never binds in the package scope (an import edge is a root item, so
+  level 1 is complete before the first body). A scope maps
   names to declarations; the types map structure to identity;
   a field keyed by a name lives in `PkgScope` (`alias_targets`,
   `foreign_inherents`), one keyed by a type or structure lives in
@@ -406,15 +409,15 @@ pipeline lives in the `Doc`.
   `table()`/`type_name`/`iface`; find `find_inst`/`find_iface`; place;
   resolve; record/ask; predicate `is_err`/`mentions`) — the receiver
   already says *type*, so a door there does not: no `mk_*`, no `add_*`,
-  no `ty_is_*`, no `ensure_*`. `Types::place`/`place_iface` place keys
-  into a local table; `PlaceCtx::ty_name` and the Linker's `GraphLabels`
+  no `ty_is_*`, no `ensure_*`. `Compile::place`/`place_iface` place keys
+  into a local table; `Compile::ty_name` and the Linker's `GraphLabels`
   are the compile-side and link-side label doors (one label law in
   `keyed/label.rs`); `Types::name` does not exist. `Build` owns the
   compile's declarations (`put_decls`/`decls`), templates
   (`put_templates`/`templates`), specializations, body entries, consts,
-  `DispatchRows` and diagnostics; `typecheck::own` records typed IR and
-  `templates::typecheck` records the template closure. The one-word
-  clause is **the one-spelling law** below.
+  `DispatchRows` and diagnostics; `Compile::typecheck_own` records typed
+  IR and `Compile::typecheck_templates` records the template closure. The
+  one-word clause is **the one-spelling law** below.
 - **The one-module law** (Law 3): in the compiler a module is one row:
   `ModuleId(i)` is node `i` of `Pkg.modules` and row `i` of `Pkg.files`,
   whose items are `files.items(ModuleId(i))`; `ModuleFileId` and the doc
@@ -473,24 +476,25 @@ pipeline lives in the `Doc`.
   `GenericParamKey`, `MemberKey`, `NativeId`, `CapabilityKey`); local ids
   reference a package's own tables (`LocalTy`, `LocalBody`, `LocalIface`,
   `LocalConst`, `LocalSlot`) and no two packages' local ids are compared
-  (`Types::place` is the compile's own placement; `place_iface` lays a
-  descriptor by key; the `PlaceCtx` read doors answer a foreign owner
+  (`Compile::place` is the compile's own placement; `place_iface` lays a
+  descriptor by key; the `Compile` read doors answer a foreign owner
   from `deps ∪ closure`). A package compiles once into its **compiled
   data** `PkgCompiledData` (never "the record": `modules` with
   `ModuleRow.module_path`, `surfaces`, `decls`, `types`, `ifaces`,
   `bodies`, `consts`, `templates`, `specializations`, `offers`,
   `dispatch`, `host_rows`), `keyed/` and `link/` are source-free, and
   `ModuleEdges::name_segments` renders a registration string without a
-  `ModuleTree`. The stage table is `pkg::pipeline`'s one schedule: `host::lay`
-  → `bind::deps`/`bind::must_bind` → `declare::all` →
-  `typecheck::own` → `templates::typecheck` → `bodies::run(published)`
-  → `mono::build_vtables` → `mono::disposal_impls` →
-  `build.record_offers` → `exports::mint_rows` → `bodies::run(private)`
-  → `templates::enumerate_closed_unions` → `mono::build_vtables` →
-  `data::snapshot`; the two bands keep each package's body order, and
-  there is no instantiation queue (`mono` holds the dispatch-table
-  fills only; a specialization is lowered where it is asked through
-  `templates::specialize`). The Linker numbers every closed key and
+  `ModuleTree`. The stage table is `Compile::schedule`'s one schedule:
+  `Compile::lay_hosts` → `Compile::bind_deps`/`Compile::check_bound` →
+  `Compile::declare_all` → `Compile::typecheck_own` →
+  `Compile::typecheck_templates` → `Compile::lower_bodies(Published)` →
+  `Compile::build_vtables` → `Compile::disposal_impls` →
+  `build.record_offers` → `Compile::mint_rows` →
+  `Compile::lower_bodies(Private)` → `Compile::enumerate_closed_unions` →
+  `Compile::build_vtables` → `Compile::snapshot`; the two bands keep each
+  package's body order, and there is no instantiation queue (`mono` holds
+  the dispatch-table fills only; a specialization is lowered where it is
+  asked through `Compile::specialize`). The Linker numbers every closed key and
   renumbers every reference; template `params` are `GenericParamKey`
   rows; a `CaptureCell`/`Derived` row is the only stored label; host
   rows key by their declaration (`BodyKey::Node`), engine natives by
@@ -505,9 +509,10 @@ pipeline lives in the `Doc`.
   nothing writes it after the load; the compile builds its package
   table locally, `Compiler` is a builder of staged packages alone, and
   `Pkg::load`/`PackageTable::load` take no table (N1). A
-  compile owns its table — `pipeline::compile` copies the package's
-  (`pkg.names.clone()`, the one constructor site) and lends it to its
-  stages as `&mut`; it dies with the compile (N2). No two tables' ids
+  compile owns its table — `Compile::over` copies the package's
+  (`pkg.names.clone()`, the one constructor site); the ACTOR owns the
+  table and every stage borrows it as `&mut self.names`; it dies with
+  the compile (N2). No two tables' ids
   are compared, in any crate; the only universal ids are the well-known
   prefix (`sym::*`, `NativeTable`, the boot rows — N3). A name crosses
   a package boundary as a `Name` (its spelling beside the owner's local
@@ -516,11 +521,13 @@ pipeline lives in the `Doc`.
   (N4). The crossing is one door: `Name::in_names(&mut Interner)`
   interns the spelling, and over data `PkgCompiledData::in_names` (on
   the key and typed-IR walkers) re-mints each reached owner once through
-  `Reached::in_names` — called only from `pipeline::compile` before the
-  first stage (N5). `resolve_imports` is a graph stage with no compile
-  table: an import leaf finds its export row by the leaf's source
-  spelling, and the `ImportIndex` records keys and the consumer's own
-  alias ids, never a dep's name id (N6). The Linker owns one link-local
+  `Reached::in_names` — called only from `Compile::over` before the
+  first stage (N5). Import resolution runs in `Compile::compile` before
+  the crossing: `ImportResolver::resolve` — the package's own stage,
+  with no compile table — matches an import leaf against its own trees
+  and its dependencies' compiled data by the leaf's source spelling, and
+  the `ImportIndex` records keys and the consumer's own alias ids, never
+  a dep's name id (N6). The Linker owns one link-local
   table and re-mints every laid `Name` into it; well-known ids keep
   their ids, so the program's other names are program-unique per
   spelling (N7). Discovery parses intern nowhere:
@@ -538,20 +545,20 @@ pipeline lives in the `Doc`.
   code-shape question from the typed IR over the compile's tables
   (`Code`/`Lowerer`/`Frames`), once per body or specialization; the
   Linker only numbers and renumbers. Crossing has two operations
-  (`Types::place`/`place_iface`) and five read doors (`decl`, `template`,
+  (`Compile::place`/`place_iface`) and five read doors (`decl`, `template`,
   `decl_facts`, `registration`, `body_key`); no body reads another's
   source or IR.
 - **The generic law** (Law 4): the owner compiles once — a package is
   compiled exactly once, nothing is replayed or seeded into it, and its
   program is never replaced. A generic body is checked once, in its
-  owner, by `templates::typecheck` against its `#<param>` placeholder
+  owner, by `Compile::typecheck_templates` against its `#<param>` placeholder
   rows; the check records the package's diagnostics in `Build.diags`,
   records a `Template { decl, name, params, ir }` in the compile's
   template closure, and emits nothing (no bodies, no rows, no stubs). A
-  **specialization** is lowered where it is asked: `templates::specialize`
+  **specialization** is lowered where it is asked: `Compile::specialize`
   substitutes the template's `GenericParamKey` parameters with the
   concrete `type_args` over its typed IR, places the keys through
-  `Types::place`, lowers the body in the owner's compiled data and
+  `Compile::place`, lowers the body in the owner's compiled data and
   memoizes `Specialization { generic, type_args, body }` in `Build`. A
   same-key recursive call returns the reserved `LocalBody`; a
   different-args recursion on the active declaration is refused by name
@@ -560,8 +567,8 @@ pipeline lives in the `Doc`.
   copy and every consumer's reference renumbers to it. The compile's
   table (a copy of its package's) is a parameter of every door that
   interns (`&mut Interner`), never a field of `Types`. The vocabulary is
-  `Template`, `specialization`, `templates::typecheck`,
-  `templates::specialize`; *seed*, *request* and
+  `Template`, `specialization`, `Compile::typecheck_templates`,
+  `Compile::specialize`; *seed*, *request* and
   *carried* stay dead.
 - **The keyed Linker law** (Law 5): a package's tables speak local ids
   (`LocalTy`, `LocalBody`, `LocalIface`, `LocalConst`, `LocalSlot`) and
@@ -604,7 +611,7 @@ pipeline lives in the `Doc`.
   resolvers describe the node they are at and intern it. Leaves are ids;
   resolving a name to the first id stays in `resolve`/instantiate; a
   capture cell is a keyed `CaptureCell { body, binding }` row.
-- **The collected-program law** (Law 7):
+- **The collected-program law** (Law 7 — graph order, package imports):
   `ProgramGraph::of_manifests(table, entry_root, roots)` builds the
   package graph from the manifests — every `deps` row (and the entry
   root's `dev-deps`) is an edge to the package that answers that name,
@@ -613,32 +620,51 @@ pipeline lives in the `Doc`.
   manifest row) and C3 ride beside the graph; the graph gate reports
   them with each package's parse panel, the file-import cycle (C1), and
   the doubled module spellings (I4, `ModuleTree::doubled()` naming both
-  module paths) before any package compiles. A node is `Collected` (its
-  loaded `Pkg`, its manifest-declared `deps`, its resolved import index)
-  or `Compiled` (its `PkgCompiledData`), never replaced.
-  Import resolution is a per-node stage: `resolve_imports` runs after
-  all of the node's dependencies have compiled and before the node
-  compiles, reads the node's own loaded trees and each dependency's
-  compiled `surfaces`, and answers an `ImportIndex` of typed leaves
-  (`ImportTarget::{Own, OwnNamespace, Dep}`) — nothing later re-reads a
-  specifier or turns a module path into a row. It reports I1 (unresolved
-  head/leaf), I2 (unexported / wrong visibility / non-crossable const)
-  and I3 (cyclic re-export); a capability-gated I2 refusal happens in
-  `bind::deps` from compiled data. `CompileInputs` is then the node's one
-  view: `deps` (declared direct deps), `closure` (the reference closure
-  over already-compiled data's surfaces, templates and placed keys) and
-  `imports`. `WalkData` holds the graph as its one state (`graph`,
-  `diags`); `check_program` collects every loaded package as roots and
-  gates every root; `compile_pkgs` passes the entry root. A package with
-  an unclean parse panel never enters a compile — the graph gates every
-  package in the program's package set before any lane reads a tree for
-  meaning.
+  module paths) before any package compiles. A node is one record `{
+  pkg, deps: Vec<Spec>, compiled: Option<Box<PkgCompiledData>> }` — the
+  manifest `deps` by package key, the compiled data written once
+  (`store_compiled`, which asserts `"a package compiles once"`); no
+  graph import field and no positional node index. A graph read is keyed
+  by `Spec`: `packages`, `compiled`, `pkg_at`, `data_at`,
+  `compiled_deps_of`, `entry_root`; `CompiledDeps { deps, all }` carries
+  `ReachedDep { pkg, kind, data }` for the compile (deps excluding the
+  prelude, in order).
+  Import resolution is package-owned (`pkg/imports.rs`):
+  `ImportHeads::diagnose(pkg, table, entry_root)` is the program check's
+  head scan over one package's files; `ImportResolver::resolve` runs in
+  `Compile::compile` after all of the package's dependencies have
+  compiled and before `Compile::over`, reading the package's own loaded
+  trees and each dependency's compiled `surfaces`/`decls` through the
+  graph's `CompiledDeps`, and answers an `ImportIndex` of typed leaves
+  (`ImportTarget::{Own, OwnNamespace, Dep}`; a `Dep` names its owner by
+  `Spec`, never a graph index) — nothing later re-reads a specifier or
+  turns a module path into a row. It reports I1 (unresolved head/leaf),
+  I2 (unexported / wrong visibility / non-crossable const) and I3
+  (cyclic re-export); a capability-gated I2 refusal happens in
+  `Compile::bind_deps` from compiled data. `CompileInputs` is owned by
+  the `Compile` actor via `pkg/inputs.rs`: `Reached::from_compiled`
+  takes the graph's `CompiledDeps`, the root key and the `ImportIndex`
+  and derives `deps` (declared direct deps), `closure` (the reference
+  closure over already-compiled data's surfaces, templates and placed
+  keys) and `imports`; `Compile::over` crosses them (`Reached::in_names`).
+  `Walk` holds the graph as its one state (`table`, `graph`, `diags`);
+  `Walk::compile` is the door (`Walk::collect(..).run()`);
+  `Walk::program_check` collects every loaded package as roots and gates
+  every package's heads via `ImportHeads::diagnose`; `Walk::run`
+  compiles each package in topological order (`pkg_at` ->
+  `compiled_deps_of` -> `Compile::compile` -> `store_compiled`) and
+  links. A package with an unclean parse panel never enters a compile —
+  the graph gates every package in the program's package set before any
+  lane reads a tree for meaning.
 - **The stage-capsule law**: state lives with the stage that touches
   it. A stage is its own TYPE with private fields — the walk
-  (`graph::walk::WalkData`: `graph`, `diags`), the collected graph
-  (`graph::program::ProgramGraph`), the import index
-  (`graph::imports::ImportIndex`), the Linker (`link::Linker`), the
-  package name world (`pkg::scope::PkgScope`), the type rows
+  (`graph::walk::Walk`: `table`, `graph`, `diags`), the collected graph
+  (`graph::program::ProgramGraph`, with its `CompiledDeps`/`ReachedDep`
+  rows), the import index and its resolvers
+  (`pkg::imports::{ImportIndex, ImportResolver, ImportHeads}`), the
+  package compile's inputs (`pkg::inputs::{Reached, CompileInputs}`), the
+  Linker (`link::Linker`), the package name world
+  (`pkg::scope::PkgScope`), the type rows
   (`pkg::state::Types`), the type shaper
   (`pkg::state::composing::TypeComposing`), the key memo
   (`pkg::state::keys::Keys`), the emit handle (`pkg::build::Build`, with
@@ -646,26 +672,27 @@ pipeline lives in the `Doc`.
   capsules (`FnScope` in `pkg/body/fn_scope.rs`, `TyEnv`, `Flow`,
   `Recorder`) and the lowering's (`Code` in `pkg/lower/code.rs`,
   `Lowerer`, `Frames` in `pkg/lower/frame.rs`); a capsule's initial state
-  has one home, its constructor (`WalkData::run`,
-  `ProgramGraph::of_manifests`, `Linker::new`, `PkgScope::new`,
-  `Types::new`, `Build::over`, `ProgramCode::new`, `FnScope::new`,
-  `Flow::at`, `Lowerer::new`, `Frames::new`) — no outside struct literal,
+  has one home, its constructor (`Walk::collect`,
+  `ProgramGraph::of_manifests`, `ImportHeads::new`, `ImportResolver::new`,
+  `Linker::new`, `PkgScope::new`, `Types::new`, `Build::over`,
+  `Compile::over`, `ProgramCode::new`, `FnScope::new`, `Flow::at`,
+  `Lowerer::new`, `Frames::new`) — no outside struct literal,
   no input written after construction; a loop's own state is a local;
   maps written
   in lockstep are one map of one record; a stage boundary passes a named
-  record (`CompileInputs`, `BoundDep`, `Bound`, `HostRows`, `MintRows`,
+  record (`CompileInputs`, `CompiledDeps`, `BoundDep`, `Bound`, `HostRows`,
   `GraphOutput`, `PkgCompiledData`), and a borrowed resource is a borrow,
   never an owned field taken and handed back; nothing is write-only or
   constant and nothing carries `#[allow(dead_code)]`; a door's name says
-  what it does in plain words (`bind::deps`, `declare::all`,
-  `templates::typecheck` — never `ensure_*`). Plain input/output records
-  stay open. `FnCompiler` carries its ten fields — `fn_scope`,
-  `pkg_scope`, `types`, `build`, `names`, `inputs`, `hosts`, `env`,
-  `flow`, `recorder` — each capsule sealed in its own leaf file
-  (`fn_scope` / `env` / `flow` / `recorder`), with the borrows explicit;
-  `PlaceCtx` is an open handle every stage constructs, not a capsule.
-  The lowering's `Lowerer` owns `code` (in `pkg/lower/code.rs`) and
-  `flow`; a sibling reaches state through a door, never a field, and
+  what it does in plain words (`Compile::bind_deps`, `Compile::declare_all`,
+  `Compile::typecheck_templates` — never `ensure_*`). Plain input/output
+  records stay open. `Compile` is the open actor every stage is a method
+  on. `FnCompiler` carries five fields — `compile`, `fn_scope`, `env`,
+  `flow`, `recorder` — the actor borrowed explicitly and the four capsules
+  sealed in their own leaf files (`fn_scope` / `env` / `flow` /
+  `recorder`). The lowering's `Lowerer` holds the actor and owns
+  `positions`, `code` (in `pkg/lower/code.rs`), `flow`, `frames` and
+  `body_key`; a sibling reaches state through a door, never a field, and
   `capsule_gate.rs` pins the capsule list and `FnCompiler`'s field list.
   The gate `crates/rut-compiler/tests/capsule_gate.rs` names a drift.
 - **The body-home law**: under `pkg/body/` every concern has one home. A
@@ -780,41 +807,72 @@ pipeline lives in the `Doc`.
   `Bundle::into_walk`), and `Compiled` carries the `LoadedPackages`: a
   run is composed, never assembled.
 - **The package-pipeline law**: a package's compile is ONE ordered list
-  of named stages — `pipeline::compile`/`run` (`pkg/pipeline.rs`) is the
-  only place the order lives; no stage calls another, and there is no
-  `PkgCompiler`. The schedule is `host::lay` → `bind::deps` →
-  `bind::must_bind` → `declare::all` → `typecheck::own` →
-  `templates::typecheck` → `bodies::run(published)` →
-  `mono::build_vtables` → `mono::disposal_impls` → `build.record_offers`
-  → `exports::mint_rows` → `bodies::run(private)` →
-  `templates::enumerate_closed_unions` → `mono::build_vtables` →
-  `data::snapshot`; a stage reads only what
-  earlier stages handed it as a named record (`CompileInputs`, `HostRows`,
-  `Bound`, `MintRows`, `RunOut`) and answers what later stages read; its
-  working state dies with it. The compile owns its `PkgScope` and `Build`
+  of named stages — `Compile::compile`/`Compile::run`/`Compile::schedule`
+  (`pkg/pipeline.rs`) is the only place the order lives; no stage calls
+  another, and every stage is a method on `Compile` (the open actor —
+  there is no `PkgCompiler`). The schedule is `Compile::lay_hosts` →
+  `Compile::bind_deps` → `Compile::check_bound` → `Compile::declare_all`
+  → `Compile::typecheck_own` → `Compile::typecheck_templates` →
+  `Compile::lower_bodies(Published)` → `Compile::build_vtables` →
+  `Compile::disposal_impls` → `build.record_offers` → `Compile::mint_rows`
+  → `Compile::lower_bodies(Private)` → `Compile::enumerate_closed_unions`
+  → `Compile::build_vtables` → `Compile::snapshot`; a stage reads only
+  what earlier stages handed it as a named record (`CompileInputs`,
+  `HostRows`, `Bound`, `GraphOutput`, `PkgCompiledData`) and answers what
+  later stages read; its working state dies with it. `Compile::over` is
+  the actor's one constructor; it owns `PkgScope`, `Types`, `Build`
   (`pkg/build.rs`; `Build` absorbs the program code sink `ProgramCode`),
-  owning its `Interner` (a copy of the package's table) and re-minting
-  its reached owners through `Reached::in_names` — the crossing — before
-  the first stage, lending the table to its stages as `&mut` and
-  borrowing `Types`. Every stage is a
-  free function in its file taking the borrows it needs
-  (`host::lay`, `bind::deps`, `bind::must_bind`, `declare::all`,
-  `typecheck::own`, `templates::typecheck`, `bodies::run`,
-  `mono::build_vtables`, `mono::disposal_impls`, `build.record_offers`,
-  `exports::mint_rows`, `templates::enumerate_closed_unions`,
-  `templates::specialize`, `data::snapshot`). `exports::mint_rows` is the export seam's write half
-  (`MintRows`); `data::snapshot` is the compile's one read half
+  the `Interner` (a copy of the package's table) and re-mints its reached
+  owners through `Reached::in_names` — the crossing — before the first
+  stage. `Compile::compile` first resolves the package's own imports
+  (`ImportResolver::resolve`) and derives `Reached` from the graph's
+  `CompiledDeps` (`Reached::from_compiled`), then constructs the actor
+  through `Compile::over`; the schedule below is unchanged.
+  `Compile::mint_rows` is the export seam's write half (it writes
+  `Compile.surfaces`); `Compile::snapshot` is the compile's one read half
   (`PkgCompiledData`); `exports::finish` and the old export snapshot are
   gone. Bodies compile in two bands — published before the seam and
-  private after it — and `templates::enumerate_closed_unions` runs before
-  the last `mono::build_vtables` pass. `templates::typecheck` records the template
-  closure; a specialization is lowered where asked; no template row or
-  template body rides the program. The package's diagnostics are ONE list
-  (`build.diags`): a stage answers `TcResult`, the list stops the
-  pipeline, and a program leaves only with the list empty. `stop_on_diags`
-  runs after each fallible stage; no function in the pipeline's stage
-  files exceeds 300 lines. The gate
+  private after it — and `Compile::enumerate_closed_unions` runs before
+  the last `Compile::build_vtables` pass. `Compile::typecheck_templates`
+  records the template closure; a specialization is lowered where asked;
+  no template row or template body rides the program. The package's
+  diagnostics are ONE list (`build.diags`): a stage answers `TcResult`,
+  the list stops the pipeline, and a program leaves only with the list
+  empty. `Compile::stop_on_diags` runs after each fallible stage; no
+  function in the pipeline's stage files exceeds 300 lines. The gate
   `crates/rut-compiler/tests/pkg_pipeline_gate.rs` names a drift.
+- **The stage-actor law**: a verb lives on the actor that owns the state
+  it drives. `Walk` (`graph/walk.rs`) is the walk's actor:
+  `Walk::compile` is the door, `Walk::collect` the constructor, `run(self)`
+  the verb; `Compile<'a>` (`pkg/mod.rs`) is the package compile's open
+  actor — it owns `inputs`, `scope`, `types`, `names`, `hosts`, `build`,
+  the walk position (`owner`, `owner_module`, `body`; `Compile::in_owner`
+  is the one save/restore door) and the answers later stages read
+  (`bound`, `surfaces`) BY VALUE for the whole run; every stage verb is a
+  method on it (`Compile::lay_hosts`, `Compile::bind_deps`,
+  `Compile::check_bound`, `Compile::declare_all`, `Compile::typecheck_own`,
+  `Compile::typecheck_templates`, `Compile::lower_bodies`,
+  `Compile::build_vtables`, `Compile::disposal_impls`, `Compile::mint_rows`,
+  `Compile::enumerate_closed_unions`, `Compile::snapshot`,
+  `Compile::specialize`, `Compile::body_fid`, `Compile::lower_body`,
+  `Compile::place`). A stage is never a free function taking the tables as
+  a bundle; a free function is a pure helper taking no `Compile` and at
+  most one compile table. No `impl T` method takes the real subject as its
+  first parameter (`Types::place(ctx, ..)` is gone — `self` is the
+  subject). `Compile` itself is a parameter only on the six doors on
+  another type that store or drive it (`FnCompiler::new`/`compile`/
+  `field_init_ir`, `TyEnv::new`, `Lowerer::new`, `PlaceError::record`);
+  `Compile`'s fields are `pub(crate)` and the capsules it holds stay
+  sealed. The package's pre-actor work lives in `Compile::compile`:
+  `ImportResolver::resolve` (a capsule in `pkg/imports.rs`, never an
+  actor, taking no `Compile`) resolves the package's imports and
+  `Reached::from_compiled` derives its inputs before `Compile::over`
+  builds the actor. The name world is written only by its two writers
+  (`bind.rs` and `declare/**`); every other stage reads `&self.scope`.
+  The actor's retired shapes (`WalkData`, `PlaceCtx`, `AskCtx`,
+  `TypeAsker`, `RunOut`, `SnapshotInputs`, `MintRows`, `compile_pkgs`)
+  are gone with no alias or compatibility wrapper. The gate
+  `crates/rut-compiler/tests/actor_gate.rs` names a drift.
 - **The stage-tree law**: the source tree IS the pipeline. A directory
   is one stage or one state owner, named for what it does today — never
   for a retired phase; `mod.rs` is a surface (module decls, re-exports,
@@ -825,15 +883,16 @@ pipeline lives in the `Doc`.
   files; `build` is the emit handle and code sink (`ProgramCode`);
   `mono` holds the dispatch-table fills (`build_vtables`,
   `disposal_impls`; no instantiation queue — specializations lower where
-  they are asked through `templates::specialize`);
+  they are asked through `Compile::specialize`);
   `declare/` and `resolve/` are the declaration and resolution stages;
   `state/` keeps the checker's type tables, one owner per file (`mod.rs`,
   `types.rs`, `conformance.rs`, `composing.rs`, `keys.rs`); `body/` is
   the per-function compiler (its files, functions and capsules are the
   body-home law's; `body_home_gate.rs` owns its inventory); `lower/`
   holds lowering and placement (`place.rs` is the crossing and placement
-  door). The graph is `graph/` — `program.rs`, `imports.rs`, `inputs.rs`,
-  `walk.rs`; `session/` loads the packages; `keyed/` holds the key
+  door). The graph is `graph/` — `program.rs`, `walk.rs`; the package's
+  import resolution and compile inputs live in `pkg/imports.rs` and
+  `pkg/inputs.rs`; `session/` loads the packages; `keyed/` holds the key
   algebra, compiled data and label law; `link/` holds the Linker.
   `dump.rs` renders the program's IR pane. Nothing under `state/` imports
   a stage module or names a stage function — the body compiler lives in

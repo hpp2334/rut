@@ -3,13 +3,13 @@
 //! tails — one sealed file, the lowering's verbs beside them, and the
 //! body's one exit (`finish`).
 
+use crate::pkg::Compile;
 use rut_ir::ops::{Label, Op, Reg, NOREG};
 use rut_ir::program::FuncCode;
 use rut_ir::types::{TypeId, TypeTable};
 use std::collections::HashMap;
 
 use crate::keyed::{BodyKey, TypeKey};
-use crate::pkg::lower::place::PlaceCtx;
 use crate::pkg::state::TcResult;
 use crate::session::files::ModuleFileSpan;
 use crate::typed::TypedIr;
@@ -275,47 +275,44 @@ pub(crate) fn binding_name(ir: &TypedIr, binding: crate::keyed::BindingId) -> ru
         .unwrap_or_else(|| rut_ir::Name::new(rut_ir::sym::CELL, format!("binding@{}", binding.0)))
 }
 
-pub(crate) fn root_shape(
-    ctx: &PlaceCtx<'_, '_>,
-    key: &BodyKey,
-    ir: &TypedIr,
-) -> TcResult<FuncShape> {
-    let params = ir
-        .params
-        .iter()
-        .map(|p| {
-            if let TypeKey::Fixed(id) = p.ty {
-                Ok(id)
-            } else {
-                ctx.types.lookup_key(&p.ty).ok_or(())
-            }
+impl Compile<'_> {
+    fn name_from_key(&self, key: &BodyKey) -> Box<str> {
+        match key {
+            BodyKey::Node { node, .. } => self
+                .decl(node)
+                .map(|d| d.name.text.clone())
+                .unwrap_or_else(|| "body".into()),
+            BodyKey::EngineNative(id) => format!("native@{}", id.0).into(),
+        }
+    }
+    pub(crate) fn root_shape(&self, key: &BodyKey, ir: &TypedIr) -> TcResult<FuncShape> {
+        let params = ir
+            .params
+            .iter()
+            .map(|p| {
+                if let TypeKey::Fixed(id) = p.ty {
+                    Ok(id)
+                } else {
+                    self.types.lookup_key(&p.ty).ok_or(())
+                }
+            })
+            .collect::<TcResult<Vec<TypeId>>>()?;
+        let ret = match &ir.ret {
+            TypeKey::Fixed(id) => *id,
+            k => self.types.lookup_key(k).ok_or(())?,
+        };
+        let name: Box<str> = match key {
+            BodyKey::Node { node, .. } => self
+                .decl(node)
+                .map(|d| d.name.text.clone())
+                .unwrap_or_else(|| self.name_from_key(key)),
+            _ => self.name_from_key(key),
+        };
+        Ok(FuncShape {
+            name,
+            params,
+            ret,
+            n_captures: 0,
         })
-        .collect::<TcResult<Vec<TypeId>>>()?;
-    let ret = match &ir.ret {
-        TypeKey::Fixed(id) => *id,
-        k => ctx.types.lookup_key(k).ok_or(())?,
-    };
-    let name: Box<str> = match key {
-        BodyKey::Node { node, .. } => ctx
-            .decl(node)
-            .map(|d| d.name.text.clone())
-            .unwrap_or_else(|| name_from_key(ctx, key)),
-        _ => name_from_key(ctx, key),
-    };
-    Ok(FuncShape {
-        name,
-        params,
-        ret,
-        n_captures: 0,
-    })
-}
-
-fn name_from_key(ctx: &PlaceCtx<'_, '_>, key: &BodyKey) -> Box<str> {
-    match key {
-        BodyKey::Node { node, .. } => ctx
-            .decl(node)
-            .map(|d| d.name.text.clone())
-            .unwrap_or_else(|| "body".into()),
-        BodyKey::EngineNative(id) => format!("native@{}", id.0).into(),
     }
 }

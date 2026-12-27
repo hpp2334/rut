@@ -7,5 +7,3 @@ mod host;
 mod iface;
 mod intrinsic;
 mod method;
-
-pub(crate) use builtin::builtin_member_ty;

@@ -40,7 +40,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                 return Err(e);
             }
         };
-        let key = self.types.key_of(ty);
+        let key = self.compile.types.key_of(ty);
         self.recorder.node(
             crate::typed::Kind::Lit {
                 lit: crate::typed::LitVal::from(lit),
@@ -67,15 +67,16 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             }
         };
         let ch = self.recorder.peek_children(m);
-        let elem = match *self.types.table().kind(ty) {
+        let elem = match *self.compile.types.table().kind(ty) {
             TyKind::Array { elem } => elem,
             _ => ty,
         };
         let kind = crate::typed::Kind::ArrayLit {
             elems: ch,
-            elem: self.types.key_of(elem),
+            elem: self.compile.types.key_of(elem),
         };
-        self.recorder.node(kind, self.types.key_of(ty), m, sp);
+        self.recorder
+            .node(kind, self.compile.types.key_of(ty), m, sp);
         Ok(ty)
     }
 
@@ -87,7 +88,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
     ) -> TcResult<TypeId> {
         // `[e1, .., en] : [T]`; T from expected or the
         // first element; uncontextualized int elements default to i32
-        let elem_hint = match expected.map(|e| self.types.table().kind(e).clone()) {
+        let elem_hint = match expected.map(|e| self.compile.types.table().kind(e).clone()) {
             Some(TyKind::Array { elem }) => Some(elem),
             _ => None,
         };
@@ -105,7 +106,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                 if self.widens(u, t) {
                     ety = Some(t);
                 } else if !self.widens(t, u) {
-                    self.build.err(
+                    self.compile.build.err(
                         self.at_any(e.any()),
                         "array literal elements must agree on one type",
                     );
@@ -113,7 +114,8 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             }
         }
         let elem = ety.unwrap_or(TY_I32);
-        let aty = TypeComposing::array(elem).intern(self.types, self.names);
+        let aty =
+            TypeComposing::array(elem).intern(&mut self.compile.types, &mut self.compile.names);
         Ok(aty)
     }
 
@@ -138,17 +140,18 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             }
         };
         let ch = self.recorder.peek_children(m);
-        let elem = match *self.types.table().kind(ty) {
+        let elem = match *self.compile.types.table().kind(ty) {
             TyKind::Array { elem } => elem,
             _ => ty,
         };
         let kind = crate::typed::Kind::ArrayRepeat {
             value: ch[0],
             count: ch[1],
-            elem: self.types.key_of(elem),
+            elem: self.compile.types.key_of(elem),
             zero_fill,
         };
-        self.recorder.node(kind, self.types.key_of(ty), m, sp);
+        self.recorder
+            .node(kind, self.compile.types.key_of(ty), m, sp);
         Ok(ty)
     }
 
@@ -159,7 +162,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         expected: Option<TypeId>,
         sp: ModuleFileSpan,
     ) -> TcResult<TypeId> {
-        let elem_hint = match expected.map(|e| self.types.table().kind(e).clone()) {
+        let elem_hint = match expected.map(|e| self.compile.types.table().kind(e).clone()) {
             Some(TyKind::Array { elem }) => Some(elem),
             _ => None,
         };
@@ -172,7 +175,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         };
         let ct = self.compile_expr(count, Some(TY_I32))?;
         if ct != TY_I32 {
-            self.build.err(
+            self.compile.build.err(
                 sp,
                 format!(
                     "the repeat count must be `i32`, found `{}`",
@@ -180,7 +183,8 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                 ),
             );
         }
-        let aty = TypeComposing::array(elem).intern(self.types, self.names);
+        let aty =
+            TypeComposing::array(elem).intern(&mut self.compile.types, &mut self.compile.names);
         Ok(aty)
     }
 
@@ -189,9 +193,9 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
     /// adapts to `T`, and the funnel's `T → ?T` coercion boxes it.
     pub(crate) fn numeric_hint(&self, expected: Option<TypeId>) -> Option<TypeId> {
         match expected {
-            Some(e) => match self.types.table().kind(e).clone() {
+            Some(e) => match self.compile.types.table().kind(e).clone() {
                 TyKind::Opt { elem }
-                    if matches!(self.types.table().kind(elem), TyKind::Prim(_)) =>
+                    if matches!(self.compile.types.table().kind(elem), TyKind::Prim(_)) =>
                 {
                     Some(elem)
                 }
@@ -220,13 +224,15 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                         // or doubled digit can't masquerade as a value.
                         let over_default = v > i32::MAX as u64;
                         if over_default {
-                            let hint = match expected.map(|e| self.types.table().kind(e).clone()) {
+                            let hint = match expected
+                                .map(|e| self.compile.types.table().kind(e).clone())
+                            {
                                 Some(TyKind::Prim(p)) if p.is_float() => {
                                     format!(" — in a float position write `{v}.0`")
                                 }
                                 _ => String::new(),
                             };
-                            self.build.err(sp, format!(
+                            self.compile.build.err(sp, format!(
                                 "integer literal {v} exceeds the `i32` default — add an explicit suffix like `u64`{hint}"
                             ));
                         }
@@ -234,10 +240,10 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                             // bidirectional inference: an int
                             // literal adapts to the expected numeric type — int
                             // widths AND float positions (`x: f32 = 1`)
-                            Some(e) if matches!(self.types.table().kind(e), TyKind::Prim(p) if p.is_int()) => {
+                            Some(e) if matches!(self.compile.types.table().kind(e), TyKind::Prim(p) if p.is_int()) => {
                                 e
                             }
-                            Some(e) if matches!(self.types.table().kind(e), TyKind::Prim(p) if p.is_float()) =>
+                            Some(e) if matches!(self.compile.types.table().kind(e), TyKind::Prim(p) if p.is_float()) =>
                             {
                                 return Ok(e);
                             }
@@ -251,7 +257,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                     }
                 };
                 // range check
-                if let TyKind::Prim(p) = self.types.table().kind(ty) {
+                if let TyKind::Prim(p) = self.compile.types.table().kind(ty) {
                     let (min, max): (i128, i128) = match p {
                         PrimTy::U8 => (0, u8::MAX as i128),
                         PrimTy::U16 => (0, u16::MAX as i128),
@@ -264,7 +270,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                         _ => (i64::MIN as i128, i64::MAX as i128),
                     };
                     if (v as i128) < min || (v as i128) > max {
-                        self.build.err(
+                        self.compile.build.err(
                             sp,
                             format!("integer literal {v} does not fit `{}`", self.ty_name(ty)),
                         );
@@ -279,7 +285,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                 if sfx.is_none() {
                     let x = f64::from_bits(bits);
                     if !x.is_finite() || x.abs() > f32::MAX as f64 {
-                        self.build.err(sp, format!(
+                        self.compile.build.err(sp, format!(
                             "float literal {:e} exceeds the `f32` default — add an explicit `f64` suffix",
                             x
                         ));
@@ -288,7 +294,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                 let ty = match sfx {
                     Some(s) => float_suffix_ty(s),
                     None => match self.numeric_hint(expected) {
-                        Some(e) if matches!(self.types.table().kind(e), TyKind::Prim(p) if p.is_float()) => {
+                        Some(e) if matches!(self.compile.types.table().kind(e), TyKind::Prim(p) if p.is_float()) => {
                             e
                         }
                         _ => TY_F32,
@@ -313,7 +319,9 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                 // `let p: *T = nil`, `p == nil` — and otherwise the `nil`
                 // type's own value. The null slot IS zero bits (Slot::null).
                 let ty = match expected {
-                    Some(e) if matches!(self.types.table().kind(e), TyKind::Opt { .. }) => e,
+                    Some(e) if matches!(self.compile.types.table().kind(e), TyKind::Opt { .. }) => {
+                        e
+                    }
                     _ => TY_NIL,
                 };
                 Ok(ty)

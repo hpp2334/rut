@@ -23,7 +23,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             return None;
         }
         let from = self.module();
-        let Some(mut m) = self.pkg_scope.resolve_ns_head(from, segs[0].name) else {
+        let Some(mut m) = self.compile.scope.resolve_ns_head(from, segs[0].name) else {
             // the dep-namespace lane (`math::PI` after
             // `import * as math from "calc"`)
             return self.compile_dep_mod_value(segs, sp);
@@ -32,18 +32,20 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             // a namespace child extends the walk — the crossing
             // predicate gates each step
             if let Some((child, vis)) = self
-                .pkg_scope
+                .compile
+                .scope
                 .modules()
                 .namespace_child(m, self.spelling(seg.name))
             {
-                if !self.pkg_scope.vis_crosses(from, m, vis) {
-                    self.build.err(
+                if !self.compile.scope.vis_crosses(from, m, vis) {
+                    self.compile.build.err(
                         sp,
                         format!(
                             "`{}::{}(..)` — {}",
-                            self.pkg_scope.modules().name(m),
+                            self.compile.scope.modules().name(m),
                             self.spelling(seg.name),
-                            self.pkg_scope
+                            self.compile
+                                .scope
                                 .vis_hint(self.spelling(seg.name), from, m, vis)
                         ),
                     );
@@ -60,15 +62,19 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                     // the enum variant namespace keeps precedence: a
                     // variant is the enum's value; a miss falls through
                     // to the member lane below (`m::Color::red`).
-                    if let Some(e) = self.build.enum_in(self.pkg_scope, m, seg.name.ident) {
-                        if !self.pkg_scope.vis_crosses(from, m, e.vis) {
-                            self.build.err(
+                    if let Some(e) =
+                        self.compile
+                            .build
+                            .enum_in(&self.compile.scope, m, seg.name.ident)
+                    {
+                        if !self.compile.scope.vis_crosses(from, m, e.vis) {
+                            self.compile.build.err(
                                 sp,
                                 format!(
                                     "`{}::{}` — {}",
-                                    self.pkg_scope.modules().name(m),
+                                    self.compile.scope.modules().name(m),
                                     self.spelling(seg.name),
-                                    self.pkg_scope.vis_hint(
+                                    self.compile.scope.vis_hint(
                                         self.spelling(seg.name),
                                         from,
                                         m,
@@ -78,7 +84,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                             );
                             return Some(Err(()));
                         }
-                        let ety = self.types.decl_ty(e);
+                        let ety = self.compile.types.decl_ty(e);
                         let members: Vec<IdentId> = match &e.kind {
                             crate::keyed::DeclSpec::Enum { members, .. } => {
                                 members.iter().map(|(m, _)| m.id).collect()
@@ -87,7 +93,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                         };
                         if let Some(idx) = members.iter().position(|&mm| mm == member) {
                             self.recorder.note_path(crate::typed::PathPlan::EnumNew {
-                                ty: self.types.key_of(ety),
+                                ty: self.compile.types.key_of(ety),
                                 member: idx as u32,
                             });
                             return Some(Ok(ety));
@@ -96,15 +102,19 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                     // a type + member pair: `m::Bar::g` — the member value.
                     // The type's visibility gates the member exactly as on
                     // the call lane (an enum's was checked above).
-                    if let Some(d) = self.build.data_in(self.pkg_scope, m, seg.name.ident) {
-                        if !self.pkg_scope.vis_crosses(from, m, d.vis) {
-                            self.build.err(
+                    if let Some(d) =
+                        self.compile
+                            .build
+                            .data_in(&self.compile.scope, m, seg.name.ident)
+                    {
+                        if !self.compile.scope.vis_crosses(from, m, d.vis) {
+                            self.compile.build.err(
                                 sp,
                                 format!(
                                     "`{}::{}` — {}",
-                                    self.pkg_scope.modules().name(m),
+                                    self.compile.scope.modules().name(m),
                                     self.spelling(seg.name),
-                                    self.pkg_scope.vis_hint(
+                                    self.compile.scope.vis_hint(
                                         self.spelling(seg.name),
                                         from,
                                         m,
@@ -117,12 +127,14 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                     }
                     if seg.generics.is_empty()
                         && (self
+                            .compile
                             .build
-                            .data_in(self.pkg_scope, m, seg.name.ident)
+                            .data_in(&self.compile.scope, m, seg.name.ident)
                             .is_some()
                             || self
+                                .compile
                                 .build
-                                .enum_in(self.pkg_scope, m, seg.name.ident)
+                                .enum_in(&self.compile.scope, m, seg.name.ident)
                                 .is_some())
                     {
                         let proj =
@@ -134,12 +146,12 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                         return Some(self.make_fn_value(key, proj.ptys, proj.ret, sp));
                     }
                 }
-                self.build.err(
+                self.compile.build.err(
                     sp,
                     format!(
                         "`{}` is not a namespace under `{}` — only namespace re-exports extend a qualified path",
                         self.spelling(seg.name),
-                        self.pkg_scope.modules().name(m)
+                        self.compile.scope.modules().name(m)
                     ),
                 );
                 return Some(Err(()));
@@ -147,20 +159,22 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             // the leaf: a function value, a module const, or a type (not a value)
             let name = seg.name.ident;
             if !seg.generics.is_empty() {
-                self.build
+                self.compile
+                    .build
                     .err(sp, "type arguments are not valid in a value path");
                 return Some(Err(()));
             }
-            if let Some(fnode) = self.build.fn_in(self.pkg_scope, m, name) {
-                let vis = fnode.get(self.pkg_scope.files()).vis();
-                if !self.pkg_scope.vis_crosses(from, m, vis) {
-                    self.build.err(
+            if let Some(fnode) = self.compile.build.fn_in(&self.compile.scope, m, name) {
+                let vis = fnode.get(self.compile.scope.files()).vis();
+                if !self.compile.scope.vis_crosses(from, m, vis) {
+                    self.compile.build.err(
                         sp,
                         format!(
                             "`{}::{}` — {}",
-                            self.pkg_scope.modules().name(m),
+                            self.compile.scope.modules().name(m),
                             self.spelling(seg.name),
-                            self.pkg_scope
+                            self.compile
+                                .scope
                                 .vis_hint(self.spelling(seg.name), from, m, vis)
                         ),
                     );
@@ -168,48 +182,54 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                 }
                 return Some(self.fn_value_of_node(name, fnode, sp));
             }
-            if let Some(key) = self.build.const_key_in(self.pkg_scope, m, name) {
-                let Some(entry) = self.build.decl(&key).cloned() else {
+            if let Some(key) = self
+                .compile
+                .build
+                .const_key_in(&self.compile.scope, m, name)
+            {
+                let Some(entry) = self.compile.build.decl(&key).cloned() else {
                     return Some(Err(()));
                 };
                 let crate::keyed::DeclSpec::Const { ty: ty_key, value } = &entry.kind else {
                     return Some(Err(()));
                 };
                 let lvis = entry.vis;
-                if !self.pkg_scope.vis_crosses(from, m, lvis) {
-                    self.build.err(
+                if !self.compile.scope.vis_crosses(from, m, lvis) {
+                    self.compile.build.err(
                         sp,
                         format!(
                             "`{}::{}` — {}",
-                            self.pkg_scope.modules().name(m),
+                            self.compile.scope.modules().name(m),
                             self.spelling(seg.name),
-                            self.pkg_scope
+                            self.compile
+                                .scope
                                 .vis_hint(self.spelling(seg.name), from, m, lvis)
                         ),
                     );
                     return Some(Err(()));
                 }
-                let ty = self.types.lookup_key(ty_key).unwrap_or(TY_ERR);
+                let ty = self.compile.types.lookup_key(ty_key).unwrap_or(TY_ERR);
                 return match self.emit_const_path(ty, value, &key, sp) {
                     Ok(()) => Some(Ok(ty)),
                     Err(()) => Some(Err(())),
                 };
             }
-            if let Some(e) = self.build.enum_in(self.pkg_scope, m, name) {
-                if !self.pkg_scope.vis_crosses(from, m, e.vis) {
-                    self.build.err(
+            if let Some(e) = self.compile.build.enum_in(&self.compile.scope, m, name) {
+                if !self.compile.scope.vis_crosses(from, m, e.vis) {
+                    self.compile.build.err(
                         sp,
                         format!(
                             "`{}::{}` — {}",
-                            self.pkg_scope.modules().name(m),
+                            self.compile.scope.modules().name(m),
                             self.spelling(seg.name),
-                            self.pkg_scope
+                            self.compile
+                                .scope
                                 .vis_hint(self.spelling(seg.name), from, m, e.vis)
                         ),
                     );
                     return Some(Err(()));
                 }
-                self.build.err(
+                self.compile.build.err(
                     sp,
                     format!(
                         "`{}` is an enum — construct a member: `{}.Member`",
@@ -219,26 +239,31 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                 );
                 return Some(Err(()));
             }
-            if self.build.data_in(self.pkg_scope, m, name).is_some() {
-                self.build.err(sp, format!(
+            if self
+                .compile
+                .build
+                .data_in(&self.compile.scope, m, name)
+                .is_some()
+            {
+                self.compile.build.err(sp, format!(
                     "`{}` is a type — construct it (a record literal or a struct method call), never name it bare",
                     self.spelling(seg.name)
                 ));
                 return Some(Err(()));
             }
-            self.build.err(
+            self.compile.build.err(
                 sp,
                 format!(
                     "`{}` is not declared in `{}` ({})",
                     self.spelling(seg.name),
-                    self.pkg_scope.modules().name(m),
-                    self.pkg_scope.modules().module_path(m),
+                    self.compile.scope.modules().name(m),
+                    self.compile.scope.modules().module_path(m),
                 ),
             );
             return Some(Err(()));
         }
         // the receiver was ALL namespaces — a namespace is not a value
-        self.build.err(
+        self.compile.build.err(
             sp,
             format!(
                 "`{}` is a namespace — namespaces are not values",
@@ -259,11 +284,12 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         sp: ModuleFileSpan,
     ) -> Option<TcResult<TypeId>> {
         let mut m = self
-            .pkg_scope
+            .compile
+            .scope
             .find_foreign_mod(self.module(), segs[0].name.ident)?;
         // the gated tombstone on the head surface itself
         if let Some(key) = m.gated {
-            self.build.err(sp, crate::pkg::scope::gate_msg(key));
+            self.compile.build.err(sp, crate::pkg::scope::gate_msg(key));
             return Some(Err(()));
         }
         let walked = |up_to: usize| -> String {
@@ -290,14 +316,14 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                     // row names its capability, the gate message
                     // renders from the key
                     if let Some(key) = child.gated {
-                        self.build.err(sp, crate::pkg::scope::gate_msg(key));
+                        self.compile.build.err(sp, crate::pkg::scope::gate_msg(key));
                         return Some(Err(()));
                     }
                     m = child;
                 }
                 None if i == segs.len() - 2 => break,
                 None => {
-                    self.build.err(
+                    self.compile.build.err(
                         sp,
                         format!(
                             "`{}` is not a namespace of `{}` — only namespace re-exports extend a namespace path",
@@ -315,14 +341,14 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             let en = &segs[segs.len() - 2];
             let member = segs[segs.len() - 1].name.ident;
             if let Some(&t) = m.types.get(&en.name.ident) {
-                if let TyKind::Enum { members } = self.types.table().kind(t).clone() {
+                if let TyKind::Enum { members } = self.compile.types.table().kind(t).clone() {
                     if let Some((mi, _)) = members
                         .iter()
                         .enumerate()
                         .find(|(_, (n, _))| n.id == member)
                     {
                         self.recorder.note_path(crate::typed::PathPlan::EnumNew {
-                            ty: self.types.key_of(t),
+                            ty: self.compile.types.key_of(t),
                             member: mi as u32,
                         });
                         return Some(Ok(t));
@@ -333,10 +359,11 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         let path = walked(segs.len() - 1);
         let name = segs[segs.len() - 1].name.ident;
         if let Some(key) = m.decls.get(&name).cloned() {
-            let entry = if key.pkg == *self.pkg_scope.own_spec() {
-                self.build.decl(&key).cloned()
+            let entry = if key.pkg == *self.compile.scope.own_spec() {
+                self.compile.build.decl(&key).cloned()
             } else {
-                self.inputs
+                self.compile
+                    .inputs
                     .data(&key.pkg)
                     .and_then(|d| d.decl(&key))
                     .cloned()
@@ -355,14 +382,14 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                             bits,
                             decl: key.clone(),
                         });
-                        let ty = self.types.lookup_key(ty_key).unwrap_or(TY_ERR);
+                        let ty = self.compile.types.lookup_key(ty_key).unwrap_or(TY_ERR);
                         return Some(Ok(ty));
                     }
                 }
             }
         }
         if m.fns.contains_key(&name) || m.generic_fns.contains_key(&name) {
-            self.build.err(
+            self.compile.build.err(
                 sp,
                 format!(
                     "`{path}::{}` is a function — call it (`{path}::{}(..)`), never name it bare",
@@ -380,7 +407,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             .clone()
             .map(|f| f.to_string())
             .unwrap_or_else(|| ns.clone());
-        self.build.err(
+        self.compile.build.err(
             sp,
             format!("`{ns}.{leaf}` — `{leaf}` is not exported by `{file}`"),
         );
@@ -398,7 +425,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         fnode: InFile<Handle<FnNode>>,
         sp: ModuleFileSpan,
     ) -> TcResult<TypeId> {
-        let fd = fnode.get(self.pkg_scope.files()).clone();
+        let fd = fnode.get(self.compile.scope.files()).clone();
         // the compile law: a host row used as a value mints the SAME
         // thunk the call lane aims at — the bodyless `FuncCode`'s fid
         // over the row's value signature (the same lowering
@@ -409,23 +436,23 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             // (a call through a value prepends nothing), so the
             // generic refusal answers exactly like the plain lane's
             if !fd.generics.is_empty() {
-                self.build.err(sp, format!(
+                self.compile.build.err(sp, format!(
                     "`{}` is generic — call it (spelling the type arguments there); a bare function path has none to give",
-                    self.pkg_scope.fn_text(self.build, name)
+                    self.compile.scope.fn_text(&self.compile.build, name)
                 ));
                 return Err(());
             }
             let ef = self.local_host_as_foreign(name, fnode, sp)?;
             let key = crate::keyed::BodyKey::Node {
-                node: self.pkg_scope.node_key(fnode.file, fnode.value.any()),
+                node: self.compile.scope.node_key(fnode.file, fnode.value.any()),
                 type_args: Vec::new(),
             };
             return self.make_fn_value(key, ef.params, ef.ret, sp);
         }
         if !fd.generics.is_empty() {
-            self.build.err(sp, format!(
+            self.compile.build.err(sp, format!(
                 "`{}` is generic — call it (spelling the type arguments there); a bare function path has none to give",
-                self.pkg_scope.fn_text(self.build, name)
+                self.compile.scope.fn_text(&self.compile.build, name)
             ));
             return Err(());
         }
@@ -445,7 +472,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             (ptys, ret_ty)
         });
         let key = crate::keyed::BodyKey::Node {
-            node: self.pkg_scope.node_key(fnode.file, fnode.value.any()),
+            node: self.compile.scope.node_key(fnode.file, fnode.value.any()),
             type_args: Vec::new(),
         };
         self.make_fn_value(key, ptys, ret_ty, sp)
@@ -463,7 +490,8 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
     ) -> TcResult<TypeId> {
         self.recorder
             .note_path(crate::typed::PathPlan::FnValue { key });
-        let fty = TypeComposing::fn_(ptys, ret).intern(self.types, self.names);
+        let fty =
+            TypeComposing::fn_(ptys, ret).intern(&mut self.compile.types, &mut self.compile.names);
         Ok(fty)
     }
 
@@ -482,9 +510,9 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         // slot), so the generic refusal answers exactly like the
         // local lane's (`fn_value_of_node`'s host arm)
         if ef.type_params != 0 {
-            self.build.err(sp, format!(
+            self.compile.build.err(sp, format!(
                 "`{}` is generic — call it (spelling the type arguments there); a bare function path has none to give",
-                self.pkg_scope.fn_text(self.build, ef.name.id)
+                self.compile.scope.fn_text(&self.compile.build, ef.name.id)
             ));
             return Err(());
         }

@@ -1,142 +1,126 @@
 //! The package's ONE schedule: every stage in order, the only place the
-//! order lives.
+//! order lives. Import resolution (`ImportResolver::resolve`) runs in
+//! `Compile::compile` before the actor is constructed (`Compile::over`).
 
-use rut_ir::Interner;
-
-use crate::graph::{CompileInputs, OwnedDiag, Reached};
-use crate::host;
+use crate::graph::{CompiledDeps, OwnedDiag};
+use crate::host::HostRows;
+use crate::identity::Spec;
 use crate::keyed::PkgCompiledData;
-use crate::pkg::bind;
-use crate::pkg::bodies;
+use crate::module_tree::ModuleId;
+use crate::pkg::bind::Bound;
 use crate::pkg::build::Build;
-use crate::pkg::data::{self, SnapshotInputs};
-use crate::pkg::declare;
-use crate::pkg::exports::{self, MintRows};
-use crate::pkg::lower::place::PlaceCtx;
-use crate::pkg::lower::AskCtx;
-use crate::pkg::mono;
-use crate::pkg::roots;
+use crate::pkg::roots::Band;
 use crate::pkg::scope::PkgScope;
 use crate::pkg::state::{TcResult, Types};
-use crate::pkg::templates;
-use crate::pkg::typecheck;
-use crate::session::Pkg;
+use crate::pkg::{Compile, Reached};
+use crate::session::{PackageTable, Pkg};
 
-/// The schedule's named answer.
-pub(crate) struct RunOut {
-    pub(crate) hosts: host::HostRows,
-    pub(crate) bound: bind::Bound,
-    pub(crate) minted: MintRows,
-}
-
-/// Compile one package into its self-contained compiled data.
-#[allow(clippy::needless_lifetimes)] // the schedule spells the package lifetime explicitly
-pub(crate) fn compile<'a>(
-    pkg: &'a Pkg,
-    reached: Reached<'_>,
-) -> Result<PkgCompiledData, Vec<OwnedDiag>> {
-    // N2: the compile's table is the package's own table, by value; the
-    // crossing re-mints every reached owner into it once (N5)
-    let mut names = pkg.names.clone();
-    let inputs = reached.in_names(&mut names);
-    let mut scope = PkgScope::new(pkg, inputs.imports.clone());
-    let mut types = Types::new();
-    let mut build = Build::over(pkg);
-    let result = run(pkg, &mut names, &inputs, &mut scope, &mut types, &mut build);
-    let diags = build.take_diags();
-    match result {
-        Ok(out) if diags.is_empty() => Ok(data::snapshot(
-            pkg,
-            SnapshotInputs {
-                inputs: &inputs,
-                types: &types,
-                build: &build,
-                minted: &out.minted,
-                bound: &out.bound,
-                hosts: &out.hosts,
-            },
-        )),
-        _ => Err(diags),
+impl Compile<'_> {
+    /// The compile door the walk calls: one package in, its compiled
+    /// data — or the diagnostics that stopped it — out. Import resolution
+    /// is the package's own first act, before `over`; then the schedule.
+    /// (Its own block spelling, not `impl<'a> Compile<'a>`: the `pkg` it
+    /// is handed is not tied to an actor's `'a` — `over` names it.)
+    pub(crate) fn compile(
+        pkg: &Pkg,
+        table: &PackageTable,
+        entry_root: &Spec,
+        compiled: CompiledDeps<'_>,
+    ) -> Result<PkgCompiledData, Vec<OwnedDiag>> {
+        let imports = crate::pkg::ImportResolver::resolve(pkg, table, entry_root, &compiled)
+            .map_err(|diags| {
+                diags
+                    .into_iter()
+                    .map(|diag| OwnedDiag {
+                        pkg: pkg.spec.clone(),
+                        diag,
+                    })
+                    .collect::<Vec<_>>()
+            })?;
+        let reached = crate::pkg::Reached::from_compiled(compiled, &pkg.spec, imports);
+        Compile::over(pkg, reached).run()
     }
-}
 
-fn stop_on_diags(build: &Build<'_>) -> TcResult<()> {
-    if build.diags().is_empty() {
+    /// The actor's one constructor — the compile's first act: its own
+    /// table (a copy of the package's — N2), the crossing (N5), and the
+    /// tables the stages fill. (One `impl Compile<'_>` block holds the
+    /// whole file; `over` carries `'a` itself.)
+    pub(crate) fn over<'a>(pkg: &'a Pkg, reached: Reached<'_>) -> Compile<'a> {
+        let mut names = pkg.names.clone();
+        let inputs = reached.in_names(&mut names);
+        let scope = PkgScope::new(pkg, inputs.imports.clone()); // the index is cloned before `inputs` moves
+        Compile {
+            inputs,
+            scope,
+            types: Types::new(),
+            names,
+            hosts: HostRows::default(),
+            build: Build::over(pkg),
+            owner: pkg.spec.clone(),
+            owner_module: ModuleId(0),
+            body: None,
+            bound: Bound::default(),
+            surfaces: Vec::new(),
+        }
+    }
+
+    /// The run: the schedule, then the snapshot — or the diags that stopped it.
+    fn run(mut self) -> Result<PkgCompiledData, Vec<OwnedDiag>> {
+        let result = self.schedule();
+        let diags = self.build.take_diags();
+        match result {
+            Ok(()) if diags.is_empty() => Ok(self.snapshot()),
+            _ => Err(diags),
+        }
+    }
+
+    /// The ONE schedule.
+    fn schedule(&mut self) -> TcResult<()> {
+        self.lay_hosts()?;
+        self.bind_deps()?;
+        self.check_bound()?;
+        self.stop_on_diags()?;
+
+        // ── declare ──────────────────────────────────────────────────────
+        self.declare_all()?;
+        self.stop_on_diags()?;
+
+        // ── typecheck own roots + template closure ───────────────────────
+        self.typecheck_own()?;
+        self.stop_on_diags()?;
+        self.typecheck_templates()?;
+        self.stop_on_diags()?;
+
+        // ── published bodies ────────────────────────────────────────────
+        self.lower_bodies(Band::Published)?;
+        self.stop_on_diags()?;
+        self.build_vtables()?;
+        self.stop_on_diags()?;
+        self.disposal_impls()?;
+        self.stop_on_diags()?;
+        let offers = self.build.offers_table();
+        self.build.record_offers(offers);
+
+        // ── THE SNAPSHOT'S MINT HALF ─────────────────────────────────────
+        self.mint_rows();
+        self.stop_on_diags()?;
+
+        // ── below the seam: only what this compile alone knows ──────────
+        self.lower_bodies(Band::Private)?;
+        self.stop_on_diags()?;
+        self.enumerate_closed_unions()?;
+        self.stop_on_diags()?;
+        self.build_vtables()?; // pass 2 — the settled rows
+        self.stop_on_diags()?;
+        self.build.finalize(&self.types);
         Ok(())
-    } else {
-        Err(())
     }
-}
 
-fn run<'a>(
-    pkg: &'a Pkg,
-    names: &mut Interner,
-    inputs: &CompileInputs,
-    scope: &mut PkgScope<'a>,
-    types: &mut Types,
-    build: &mut Build<'a>,
-) -> TcResult<RunOut> {
-    // ── resolve: no own row exists yet ───────────────────────────────
-    let mut hosts = host::lay(pkg, names, types, build)?;
-    let bound = bind::deps(inputs, names, scope, types, build, &mut hosts)?;
-    bind::must_bind(scope, &bound, build)?;
-    stop_on_diags(build)?;
-
-    // ── declare ──────────────────────────────────────────────────────
-    {
-        let ask_scope = PkgScope::new(pkg, inputs.imports.clone());
-        let mut ask = AskCtx::new(inputs, &ask_scope, &mut hosts);
-        declare::all(pkg, names, &mut ask, scope, types, build)?;
+    fn stop_on_diags(&self) -> TcResult<()> {
+        if self.build.diags().is_empty() {
+            Ok(())
+        } else {
+            Err(())
+        }
     }
-    stop_on_diags(build)?;
-
-    let mut ctx = PlaceCtx::for_package(inputs, scope, types, names, &mut hosts, build);
-    // ── typecheck own roots + template closure ───────────────────────
-    typecheck::own(&mut ctx)?;
-    stop_on_diags(ctx.build)?;
-    let tpls = templates::typecheck(&mut ctx)?;
-    ctx.build.put_templates(tpls);
-    stop_on_diags(ctx.build)?;
-
-    // ── published bodies ────────────────────────────────────────────
-    let published = roots::published(ctx.scope, ctx.build);
-    bodies::run(
-        ctx.scope, ctx.names, ctx.inputs, ctx.types, ctx.build, ctx.hosts, published,
-    )?;
-    stop_on_diags(ctx.build)?;
-    mono::build_vtables(&mut ctx)?;
-    stop_on_diags(ctx.build)?;
-    mono::disposal_impls(&mut ctx)?;
-    stop_on_diags(ctx.build)?;
-    let offers = ctx.build.offers_table();
-    ctx.build.record_offers(offers);
-
-    // ── THE SNAPSHOT'S MINT HALF ─────────────────────────────────────
-    let minted = exports::mint_rows(
-        pkg,
-        inputs,
-        ctx.scope,
-        &mut *ctx.types,
-        &mut *ctx.build,
-        &mut *ctx.hosts,
-    );
-    stop_on_diags(ctx.build)?;
-
-    // ── below the seam: only what this compile alone knows ──────────
-    let private = roots::private(ctx.scope, ctx.build);
-    bodies::run(
-        ctx.scope, ctx.names, ctx.inputs, ctx.types, ctx.build, ctx.hosts, private,
-    )?;
-    stop_on_diags(ctx.build)?;
-    templates::enumerate_closed_unions(&mut ctx)?;
-    stop_on_diags(ctx.build)?;
-    mono::build_vtables(&mut ctx)?; // pass 2 — the settled rows
-    stop_on_diags(ctx.build)?;
-    ctx.build.finalize(ctx.types);
-    drop(ctx);
-    Ok(RunOut {
-        hosts,
-        bound,
-        minted,
-    })
 }

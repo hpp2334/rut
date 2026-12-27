@@ -23,7 +23,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             return Err(());
         }
         let node_start = self.recorder.nodes_len();
-        let expected_key = expected.map(|e| self.types.key_of(e));
+        let expected_key = expected.map(|e| self.compile.types.key_of(e));
         let mut r = self.compile_expr_inner(node, expected);
         self.ascend();
         self.recorder.set_expected(node_start, expected_key);
@@ -43,8 +43,8 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                     let sp = self.at_any(node.any());
                     while t != e {
                         let step = match (
-                            self.types.table().kind(t).clone(),
-                            self.types.table().kind(e).clone(),
+                            self.compile.types.table().kind(t).clone(),
+                            self.compile.types.table().kind(e).clone(),
                         ) {
                             (TyKind::Opt { elem }, _) if elem == e => {
                                 // the law: the implicit peel is dead —
@@ -230,10 +230,10 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                 // a broken tree never lowers — the compile lanes refuse
                 // on !ast.is_clean() first; unreachable in practice
                 let m = self.recorder.mark();
-                let key = self.types.key_of(TY_ERR);
+                let key = self.compile.types.key_of(TY_ERR);
                 self.recorder
                     .node(crate::typed::Kind::ErrorExpr, key, m, sp);
-                self.build.err(sp, "malformed expression");
+                self.compile.build.err(sp, "malformed expression");
                 Err(())
             }
         }
@@ -256,7 +256,8 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         };
         let ch = self.recorder.peek_children(m);
         let kind = crate::typed::Kind::Tuple { elems: ch };
-        self.recorder.node(kind, self.types.key_of(ty), m, sp);
+        self.recorder
+            .node(kind, self.compile.types.key_of(ty), m, sp);
         Ok(ty)
     }
 
@@ -279,7 +280,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         // null slot) — the same field-by-field shape the crossing
         // rule already speaks.
         let hints: Option<Vec<TypeId>> =
-            expected.and_then(|e| match self.types.table().kind(e).clone() {
+            expected.and_then(|e| match self.compile.types.table().kind(e).clone() {
                 TyKind::Struct { fields } if fields.len() == elems.len() => {
                     Some(fields.iter().map(|f| f.ty).collect())
                 }
@@ -290,7 +291,8 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             let t = self.compile_expr(*e, hints.as_ref().map(|h| h[i]))?;
             etys.push(t);
         }
-        let ty = TypeComposing::tuple(etys).intern(self.types, self.names);
+        let ty =
+            TypeComposing::tuple(etys).intern(&mut self.compile.types, &mut self.compile.names);
         Ok(ty)
     }
 
@@ -308,8 +310,8 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         let recv = ch[0];
         let idx = ch.get(1).copied().unwrap_or(ch[0]);
         let recv_key = self.recorder.node_ty(recv);
-        let recv_ty = self.types.lookup_key(&recv_key).unwrap_or(TY_ERR);
-        let (map, slice, elem) = match self.types.table().kind(recv_ty).clone() {
+        let recv_ty = self.compile.types.lookup_key(&recv_key).unwrap_or(TY_ERR);
+        let (map, slice, elem) = match self.compile.types.table().kind(recv_ty).clone() {
             TyKind::Map { key: _, val } => (true, None, val),
             TyKind::Array { elem } => (false, Some(crate::typed::SliceKindIr::Array), elem),
             TyKind::Str => (false, Some(crate::typed::SliceKindIr::Str), TY_STR),
@@ -322,9 +324,10 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             recv_ty: recv_key,
             map,
             slice,
-            elem: self.types.key_of(elem),
+            elem: self.compile.types.key_of(elem),
         };
-        self.recorder.node(kind, self.types.key_of(ty), m, sp);
+        self.recorder
+            .node(kind, self.compile.types.key_of(ty), m, sp);
         Ok(ty)
     }
 
@@ -343,7 +346,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         // law: a poison indexee already diagnosed at its own
         // failure — the sequence/index verdicts stay silent
         self.demand_assert(rt, sp)?;
-        if self.types.is_err(rt) {
+        if self.compile.types.is_err(rt) {
             return Err(());
         }
         // the check's placeholder world: indexing a `#<param>` value is
@@ -351,7 +354,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         // answer the placeholder type (unknown until instantiation)
         if self.placeholder_head(rt) {
             let _ = self.compile_expr(idx, Some(TY_I32))?;
-            self.build.err(
+            self.compile.build.err(
                 sp,
                 format!(
                     "`{}` has a bare type parameter for its element type — a template cannot index or iterate it",
@@ -363,15 +366,15 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         // a map receiver is the keyed table: the index is `K`
         // and the read answers the stored `?V` box (nil =
         // absent). The sequence/i32 lanes never answer for a map.
-        if let TyKind::Map { key, val } = *self.types.table().kind(rt) {
+        if let TyKind::Map { key, val } = *self.compile.types.table().kind(rt) {
             let it = self.compile_expr(idx, Some(key))?;
             if it != key
-                && !self.types.is_err(it)
-                && !self.types.is_err(key)
+                && !self.compile.types.is_err(it)
+                && !self.compile.types.is_err(key)
                 && !self.placeholder_mentions(it)
                 && !self.placeholder_mentions(key)
             {
-                self.build.err(
+                self.compile.build.err(
                     sp,
                     format!(
                         "map key is `{}`, found `{}`",
@@ -380,12 +383,13 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                     ),
                 );
             }
-            let answer = TypeComposing::opt(val).intern(self.types, self.names);
+            let answer =
+                TypeComposing::opt(val).intern(&mut self.compile.types, &mut self.compile.names);
             return Ok(answer);
         }
         let it = self.compile_expr(idx, Some(TY_I32))?;
-        if it != TY_I32 && !self.types.is_err(it) && !self.placeholder_mentions(it) {
-            self.build.err(
+        if it != TY_I32 && !self.compile.types.is_err(it) && !self.placeholder_mentions(it) {
+            self.compile.build.err(
                 sp,
                 format!("index must be `i32`, found `{}`", self.ty_name(it)),
             );
@@ -393,7 +397,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         if let Some(info) = self.slice_info(rt) {
             return Ok(info.elem);
         }
-        self.build.err(
+        self.compile.build.err(
             sp,
             format!(
                 "indexing needs a sequence ([T], str, or bytes) — found `{}`",
@@ -424,9 +428,10 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         let ch = self.recorder.peek_children(m);
         let kind = crate::typed::Kind::Assert {
             operand: ch[0],
-            inner_ty: self.types.key_of(ty),
+            inner_ty: self.compile.types.key_of(ty),
         };
-        self.recorder.node(kind, self.types.key_of(ty), m, sp);
+        self.recorder
+            .node(kind, self.compile.types.key_of(ty), m, sp);
         Ok(ty)
     }
 
@@ -436,16 +441,21 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         sp: ModuleFileSpan,
     ) -> TcResult<TypeId> {
         let m = self.recorder.mark();
-        if let Some(msg) = self.pkg_scope.builtin_spelling_err_id(sym::BUILTIN_TYPEOF) {
-            self.build.err(sp, msg);
+        if let Some(msg) = self
+            .compile
+            .scope
+            .builtin_spelling_err_id(sym::BUILTIN_TYPEOF)
+        {
+            self.compile.build.err(sp, msg);
             self.recorder.abort(m);
             return Err(());
         }
         let t = self.resolve_type_now(th.get(self.ast()).ty);
         let kind = crate::typed::Kind::Typeid {
-            ty: self.types.key_of(t),
+            ty: self.compile.types.key_of(t),
         };
-        self.recorder.node(kind, self.types.key_of(TY_U32), m, sp);
+        self.recorder
+            .node(kind, self.compile.types.key_of(TY_U32), m, sp);
         Ok(TY_U32)
     }
 
@@ -473,7 +483,8 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             },
             operand: ch[0],
         };
-        self.recorder.node(kind, self.types.key_of(ty), m, sp);
+        self.recorder
+            .node(kind, self.compile.types.key_of(ty), m, sp);
         Ok(ty)
     }
 
@@ -514,17 +525,17 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         // the quiet-audit law: a poison operand already
         // diagnosed at its own failure — the prim/bool verdicts
         // stay silent
-        let poison = self.types.is_err(t);
+        let poison = self.compile.types.is_err(t);
         match op {
             Neg => {
-                let prim = if let TyKind::Prim(p) = self.types.table().kind(t) {
+                let prim = if let TyKind::Prim(p) = self.compile.types.table().kind(t) {
                     Some(*p)
                 } else {
                     None
                 };
                 let Some(_prim) = prim else {
                     if !poison {
-                        self.build.err(sp, "negation needs a number");
+                        self.compile.build.err(sp, "negation needs a number");
                         return Err(());
                     }
                     return Ok(t);
@@ -533,7 +544,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             }
             Not => {
                 if t != TY_BOOL && !poison {
-                    self.build.err(sp, "`!` needs a bool");
+                    self.compile.build.err(sp, "`!` needs a bool");
                 }
                 Ok(TY_BOOL)
             }
@@ -555,9 +566,10 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         let kind = crate::typed::Kind::Cast {
             operand: kids[0],
             from,
-            to: self.types.key_of(ty),
+            to: self.compile.types.key_of(ty),
         };
-        self.recorder.node(kind, self.types.key_of(ty), m, sp);
+        self.recorder
+            .node(kind, self.compile.types.key_of(ty), m, sp);
         Ok(ty)
     }
 
@@ -578,7 +590,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         // diagnosed at its own failure — the numeric-prim
         // verdicts against `<err>` stay silent (the cast cannot
         // lower)
-        if self.types.is_err(want) || self.types.is_err(from) {
+        if self.compile.types.is_err(want) || self.compile.types.is_err(from) {
             return Err(());
         }
         // the generic-body check's placeholder world: a cast whose
@@ -588,12 +600,12 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         if self.placeholder_head(from) || self.placeholder_head(want) {
             return Ok(want);
         }
-        let Some(to) = (if let TyKind::Prim(p) = self.types.table().kind(want) {
+        let Some(to) = (if let TyKind::Prim(p) = self.compile.types.table().kind(want) {
             numeric_prim(*p).then_some(*p)
         } else {
             None
         }) else {
-            self.build.err(
+            self.compile.build.err(
                 sp,
                 format!(
                     "`as` converts between numeric primitives — `{}` is not one",
@@ -602,8 +614,8 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             );
             return Err(());
         };
-        let TyKind::Prim(from_prim) = self.types.table().kind(from).clone() else {
-            self.build.err(
+        let TyKind::Prim(from_prim) = self.compile.types.table().kind(from).clone() else {
+            self.compile.build.err(
                 sp,
                 format!(
                     "`as` converts between numeric primitives — found `{}`",

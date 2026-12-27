@@ -20,7 +20,7 @@ impl<'a, 'b> Lowerer<'a, 'b> {
         match lit {
             LitVal::Int(v, _) => {
                 let mut bits = *v;
-                if let TyKind::Prim(p) = self.types.table().kind(ty) {
+                if let TyKind::Prim(p) = self.compile.types.table().kind(ty) {
                     if p.is_float() {
                         let f = *v as f64;
                         bits = if ty == TY_F32 {
@@ -74,16 +74,13 @@ impl<'a, 'b> Lowerer<'a, 'b> {
         ir: &TypedIr,
         node: IrNode,
         plan: &PathPlan,
-        is_ty: bool,
     ) -> TcResult<TypeId> {
-        let _ = is_ty;
         let sp = ir.span(node);
         let node_ty = self.ty(&ir.node(node).ty)?;
         let _: TcResult<TypeId> = match plan {
             PathPlan::Local(local) => {
                 let place = self.place(*local)?;
-                let reg = self.read_local(place, sp)?;
-                let _ = reg;
+                let _ = self.read_local(place, sp)?;
                 Ok(place.ty())
             }
             PathPlan::ConstBits { ty, bits, .. } => {
@@ -134,14 +131,13 @@ impl<'a, 'b> Lowerer<'a, 'b> {
                             dst,
                             obj: cur,
                             field: hop.index,
-                            repr: self.types.table().repr_of(fty),
+                            repr: self.compile.types.table().repr_of(fty),
                         },
                         sp,
                     );
                     cur = dst;
                     cur_ty = fty;
                 }
-                let _ = cur;
                 Ok(cur_ty)
             }
             PathPlan::FnValue { key } => {
@@ -183,7 +179,7 @@ impl<'a, 'b> Lowerer<'a, 'b> {
         let rty = self.lower_expr(ir, recv)?;
         let rreg = self.code.last_reg();
         let idx = index.unwrap_or_else(|| {
-            let fields = match self.types.table().kind(rty) {
+            let fields = match self.compile.types.table().kind(rty) {
                 TyKind::Struct { fields } => fields,
                 _ => panic!("open field {name:?} on {recv_ty:?}"),
             };
@@ -199,7 +195,7 @@ impl<'a, 'b> Lowerer<'a, 'b> {
                 dst,
                 obj: rreg,
                 field: idx,
-                repr: self.types.table().repr_of(fty),
+                repr: self.compile.types.table().repr_of(fty),
             },
             sp,
         );
@@ -216,18 +212,16 @@ impl<'a, 'b> Lowerer<'a, 'b> {
         _recv_ty: &TypeKey,
         map: bool,
         slice: Option<SliceKindIr>,
-        _elem: &TypeKey,
     ) -> TcResult<TypeId> {
         let sp = ir.span(node);
         let rt = self.lower_expr(ir, recv)?;
         let rreg = self.code.last_reg();
         if map {
-            let TyKind::Map { key, val } = *self.types.table().kind(rt) else {
+            let TyKind::Map { val, .. } = *self.compile.types.table().kind(rt) else {
                 return Err(());
             };
             let _ = self.lower_expr(ir, idx)?;
             let kreg = self.code.last_reg();
-            let _ = key;
             let answer = self.ty(&TypeKey::Opt(Box::new(self.key(val))))?;
             let dst = self.new_reg(answer);
             let (argv_off, argc) = self.pool_args(&[kreg]);
@@ -249,7 +243,7 @@ impl<'a, 'b> Lowerer<'a, 'b> {
             return Err(());
         };
         let elem = match kind {
-            SliceKindIr::Array => match *self.types.table().kind(rt) {
+            SliceKindIr::Array => match *self.compile.types.table().kind(rt) {
                 TyKind::Array { elem } => elem,
                 _ => return Err(()),
             },
@@ -276,10 +270,10 @@ impl<'a, 'b> Lowerer<'a, 'b> {
         };
         let src = self.code.last_reg();
         let dst = self.new_reg(out);
-        let poison = self.types.is_err(t);
+        let poison = self.compile.types.is_err(t);
         match op {
             UnKind::Neg => {
-                let Some(prim) = (if let TyKind::Prim(p) = self.types.table().kind(t) {
+                let Some(prim) = (if let TyKind::Prim(p) = self.compile.types.table().kind(t) {
                     Some(*p)
                 } else {
                     None
@@ -307,10 +301,10 @@ impl<'a, 'b> Lowerer<'a, 'b> {
         b: u16,
         sp: ModuleFileSpan,
     ) -> TcResult<()> {
-        let TyKind::Opt { elem: u } = self.types.table().kind(opt_ty).clone() else {
+        let TyKind::Opt { elem: u } = self.compile.types.table().kind(opt_ty).clone() else {
             return Err(());
         };
-        let law = match self.types.table().eq_law_of(u) {
+        let law = match self.compile.types.table().eq_law_of(u) {
             EqLaw::Prim(p) => OptLaw::Prim(p),
             EqLaw::Str => OptLaw::Str,
             EqLaw::Bytes => OptLaw::Bytes,
@@ -384,7 +378,7 @@ impl<'a, 'b> Lowerer<'a, 'b> {
         );
         self.jmp(l_end);
         self.code.bind_lab(l_both);
-        let repr = self.types.table().repr_of(v);
+        let repr = self.compile.types.table().repr_of(v);
         let pa = self.new_reg(v);
         self.emit(
             Op::GetF {
@@ -422,8 +416,7 @@ impl<'a, 'b> Lowerer<'a, 'b> {
         use BinKind::*;
         let sp = ir.span(node);
         if matches!(op, And | Or) {
-            let lt = self.lower_expr(ir, lhs)?;
-            let _ = lt;
+            let _ = self.lower_expr(ir, lhs)?;
             let lreg = self.code.last_reg();
             let dst = self.new_reg(TY_BOOL);
             let l_short = self.code.new_lab();
@@ -471,7 +464,7 @@ impl<'a, 'b> Lowerer<'a, 'b> {
         let lhs_tid = self.code.typeid_tail();
         let lhs_mark = lhs_tid.filter(|(r, _)| *r == lhs_reg);
         // demand_assert: valid concrete operand is never Opt here
-        if let TyKind::Opt { .. } = self.types.table().kind(lt) {
+        if let TyKind::Opt { .. } = self.compile.types.table().kind(lt) {
             if !matches!(op, Eq | Ne) {
                 return Err(());
             }
@@ -479,15 +472,15 @@ impl<'a, 'b> Lowerer<'a, 'b> {
         let _rt = self.lower_expr(ir, rhs)?;
         let rhs_reg = self.code.last_reg();
         let rhs_mark = self.code.typeid_tail().filter(|(r, _)| *r == rhs_reg);
-        let _ = lhs_mark;
-        let _ = rhs_mark;
         let rhs_is_nil = matches!(ir.node(rhs).kind, Kind::Lit { lit: LitVal::Nil });
         let ty = lt;
         match op {
             Eq | Ne => {
                 let dst = self.new_reg(TY_BOOL);
                 if let (Some((_, a)), Some((_, b))) = (lhs_mark, rhs_mark) {
-                    if !self.types.is_own_placeholder(a) && !self.types.is_own_placeholder(b) {
+                    if !self.compile.types.is_own_placeholder(a)
+                        && !self.compile.types.is_own_placeholder(b)
+                    {
                         let bits = (a == b) == (op == Eq);
                         self.emit(
                             Op::ConstRaw {
@@ -500,7 +493,7 @@ impl<'a, 'b> Lowerer<'a, 'b> {
                         return Ok(TY_BOOL);
                     }
                 }
-                match self.types.table().eq_law_of(ty) {
+                match self.compile.types.table().eq_law_of(ty) {
                     EqLaw::Prim(p) => {
                         let cop = if op == Eq { CmpOp::Eq } else { CmpOp::Ne };
                         self.emit(cmpop(cop, p, dst, lhs_reg, rhs_reg), sp);
@@ -557,7 +550,7 @@ impl<'a, 'b> Lowerer<'a, 'b> {
                 Ok(TY_BOOL)
             }
             Lt | Gt | Le | Ge => {
-                let Some(prim) = (if let TyKind::Prim(p) = self.types.table().kind(ty) {
+                let Some(prim) = (if let TyKind::Prim(p) = self.compile.types.table().kind(ty) {
                     Some(*p)
                 } else {
                     None
@@ -575,7 +568,7 @@ impl<'a, 'b> Lowerer<'a, 'b> {
                 Ok(TY_BOOL)
             }
             Add | Sub | Mul | Div | Mod => {
-                let Some(prim) = (if let TyKind::Prim(p) = self.types.table().kind(ty) {
+                let Some(prim) = (if let TyKind::Prim(p) = self.compile.types.table().kind(ty) {
                     Some(*p)
                 } else {
                     None
@@ -595,7 +588,7 @@ impl<'a, 'b> Lowerer<'a, 'b> {
                 Ok(ty)
             }
             BitAnd | BitOr | BitXor | Shl | Shr => {
-                let Some(prim) = (if let TyKind::Prim(p) = self.types.table().kind(ty) {
+                let Some(prim) = (if let TyKind::Prim(p) = self.compile.types.table().kind(ty) {
                     Some(*p)
                 } else {
                     None
@@ -631,14 +624,14 @@ impl<'a, 'b> Lowerer<'a, 'b> {
         debug_assert_eq!(self.ty(from_key)?, from);
         let src = self.code.last_reg();
         let want = self.ty(to)?;
-        if self.types.is_err(want) || self.types.is_err(from) {
+        if self.compile.types.is_err(want) || self.compile.types.is_err(from) {
             return Err(());
         }
-        let to_prim = match self.types.table().kind(want) {
+        let to_prim = match self.compile.types.table().kind(want) {
             TyKind::Prim(p) if numeric_prim(*p) => *p,
             _ => return Err(()),
         };
-        let from_prim = match self.types.table().kind(from).clone() {
+        let from_prim = match self.compile.types.table().kind(from).clone() {
             TyKind::Prim(p) => p,
             _ => return Err(()),
         };
@@ -689,7 +682,7 @@ impl<'a, 'b> Lowerer<'a, 'b> {
     ) -> TcResult<u16> {
         match info.source {
             SliceKindIr::Array => {
-                let repr = self.types.table().elem_of(info.elem);
+                let repr = self.compile.types.table().elem_of(info.elem);
                 let dst = self.new_reg(info.elem);
                 self.emit(
                     Op::ArrGet {
@@ -727,7 +720,7 @@ impl<'a, 'b> Lowerer<'a, 'b> {
                 Ok(dst)
             }
             SliceKindIr::Bytes => {
-                let repr = self.types.table().elem_of(TY_U8);
+                let repr = self.compile.types.table().elem_of(TY_U8);
                 let dst = self.new_reg(TY_U8);
                 self.emit(
                     Op::ArrGet {
@@ -753,7 +746,7 @@ impl<'a, 'b> Lowerer<'a, 'b> {
     ) -> TcResult<()> {
         match info.source {
             SliceKindIr::Array => {
-                let repr = self.types.table().elem_of(info.elem);
+                let repr = self.compile.types.table().elem_of(info.elem);
                 self.emit(
                     Op::ArrSet {
                         arr: recv,

@@ -6,7 +6,7 @@
 //!
 //! - any source file spells `allow(dead_code)` (nothing is dead, and
 //!   no lint silence hides it — the stage-capsule law);
-//! - a named capsule (`GraphWalk`, `Emitter`, `Build`, `ImportIndex`,
+//! - a named capsule (`Walk`, `Emitter`, `Build`, `ImportIndex`,
 //!   `Code`, `Scope`, `TyEnv`, `Flow`) gives a
 //!   field a visibility qualifier —
 //!   a capsule's state is private to its own file; a question gets a
@@ -16,9 +16,12 @@ use std::path::{Path, PathBuf};
 
 /// the capsules whose fields must stay private: (file under `src/`,
 /// the type's name)
-const CAPSULES: [(&str, &str); 15] = [
+const CAPSULES: [(&str, &str); 18] = [
+    ("graph/walk.rs", "Walk"),
     ("graph/program.rs", "ProgramGraph"),
-    ("graph/imports.rs", "ImportIndex"),
+    ("pkg/imports.rs", "ImportIndex"),
+    ("pkg/imports.rs", "ImportResolver"),
+    ("pkg/imports.rs", "ImportHeads"),
     ("link/mod.rs", "Linker"),
     ("pkg/build.rs", "Build"),
     ("pkg/scope.rs", "PkgScope"),
@@ -313,18 +316,7 @@ fn the_named_capsules_expose_no_field() {
 }
 
 /// The body compiler's whole field list, in order (the body-home law, BH3).
-const FN_COMPILER_FIELDS: [&str; 10] = [
-    "fn_scope",
-    "pkg_scope",
-    "types",
-    "build",
-    "names",
-    "inputs",
-    "hosts",
-    "env",
-    "flow",
-    "recorder",
-];
+const FN_COMPILER_FIELDS: [&str; 5] = ["compile", "fn_scope", "env", "flow", "recorder"];
 
 #[test]
 fn fn_compiler_carries_only_its_capsules() {

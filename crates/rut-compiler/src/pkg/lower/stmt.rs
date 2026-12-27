@@ -107,7 +107,7 @@ impl<'a, 'b> Lowerer<'a, 'b> {
                 if *value_mode {
                     let _ = self.lower_if_value(ir, node)?;
                 } else {
-                    self.lower_if_stmt(ir, node, *cond, rest, *has_else)?;
+                    self.lower_if_stmt(ir, *cond, rest, *has_else)?;
                 }
                 Ok(())
             }
@@ -199,27 +199,26 @@ impl<'a, 'b> Lowerer<'a, 'b> {
                 let name = binding_name(ir, *b);
                 self.bind_local(*b, name, bty_id, src, sp);
             } else {
-                let ty_id = self.ty(ty)?;
-                let _ = ty_id;
+                let _ = self.ty(ty)?;
             }
         } else {
             let tuple_reg = self.code.last_reg();
             let tuple_ty = self.ty(ty)?;
-            let fields = match self.types.table().kind(tuple_ty).clone() {
-                TyKind::Struct { fields } => fields,
-                _ => return Err(()),
-            };
+            if !matches!(
+                self.compile.types.table().kind(tuple_ty),
+                TyKind::Struct { .. }
+            ) {
+                return Err(());
+            }
             for (i, (b, bty)) in bindings.iter().enumerate() {
-                let fty = fields.get(i).map(|f| f.ty).unwrap_or_else(|| TY_NIL);
                 let bty_id = self.ty(bty)?;
-                let _ = fty;
                 let reg = self.new_reg(bty_id);
                 self.emit(
                     Op::GetF {
                         dst: reg,
                         obj: tuple_reg,
                         field: i as u32,
-                        repr: self.types.table().repr_of(bty_id),
+                        repr: self.compile.types.table().repr_of(bty_id),
                     },
                     sp,
                 );
@@ -233,12 +232,10 @@ impl<'a, 'b> Lowerer<'a, 'b> {
     fn lower_if_stmt(
         &mut self,
         ir: &TypedIr,
-        node: IrNode,
         cond: IrNode,
         rest: &[IrNode],
         has_else: bool,
     ) -> TcResult<Option<TypeId>> {
-        let sp = ir.span(node);
         let saved = self.flow.terminated();
         self.flow.set_terminated(false);
         let _ = self.lower_expr(ir, cond)?;
@@ -289,7 +286,6 @@ impl<'a, 'b> Lowerer<'a, 'b> {
         }
         self.flow.set_terminated(saved || (then_term && else_term));
         self.code.bind_lab(l_end);
-        let _ = sp;
         Ok(None)
     }
 
@@ -597,15 +593,13 @@ impl<'a, 'b> Lowerer<'a, 'b> {
             PatternPlan::Lit {
                 lit,
                 ty,
-                scrut_ty: sty,
+                scrut_ty: _,
             } => {
-                let _ = sty;
-                let lty = self.ty(ty)?;
+                let _ = self.ty(ty)?;
                 let _ = self.lower_lit(lit, ty.clone(), sp)?;
                 let lreg = self.code.last_reg();
-                let _ = lty;
                 let r = self.new_reg(TY_BOOL);
-                match self.types.table().kind(scrut_ty).clone() {
+                match self.compile.types.table().kind(scrut_ty).clone() {
                     TyKind::Prim(p) => {
                         self.emit(cmpop(CmpOp::Eq, p, r, scrut_reg, lreg), sp);
                     }
@@ -690,14 +684,13 @@ impl<'a, 'b> Lowerer<'a, 'b> {
             self.code.bind_lab(l_arm);
             let arm_saved = self.flow.terminated();
             self.flow.set_terminated(false);
-            let bt = self.lower_expr(ir, arm.body)?;
-            let _ = bt;
+            let _ = self.lower_expr(ir, arm.body)?;
             all_terminate &= self.flow.terminated();
             self.flow.set_terminated(arm_saved);
             if result_ty != TY_NIL {
                 let rr = result_reg.unwrap();
                 let src = self.code.last_reg();
-                if self.types.table().is_ref(result_ty) {
+                if self.compile.types.table().is_ref(result_ty) {
                     self.emit(Op::MovRef { dst: rr, src }, sp);
                 } else {
                     self.emit(Op::Mov { dst: rr, src }, sp);
@@ -712,7 +705,7 @@ impl<'a, 'b> Lowerer<'a, 'b> {
         }
         if let Some(rr) = result_reg {
             let out = self.new_reg(result_ty);
-            if self.types.table().is_ref(result_ty) {
+            if self.compile.types.table().is_ref(result_ty) {
                 self.emit(Op::MovRef { dst: out, src: rr }, sp);
             } else {
                 self.emit(Op::Mov { dst: out, src: rr }, sp);

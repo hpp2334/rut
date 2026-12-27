@@ -17,7 +17,7 @@ impl<'a, 'b> Lowerer<'a, 'b> {
         let reg: Box<str> = format!("builtin::{}", e.host).into();
         let params_ids = self.resolve_wire_keys(&e.params, sp)?;
         let ret_id = self.resolve_wire_key(&e.ret, sp)?;
-        let slot = self.build.body_slot(key.clone()).0;
+        let slot = self.compile.build.body_slot(key.clone()).0;
         let code = rut_ir::program::FuncCode {
             name: reg.clone(),
             host: Some(reg),
@@ -31,7 +31,7 @@ impl<'a, 'b> Lowerer<'a, 'b> {
             spans: vec![],
             pos: vec![],
         };
-        self.build.define_body(key, code);
+        self.compile.build.define_body(key, code);
         Ok(slot)
     }
 
@@ -39,14 +39,13 @@ impl<'a, 'b> Lowerer<'a, 'b> {
         if let TypeKey::Fixed(id) = key {
             return Ok(*id);
         }
-        if let Some(id) = self.types.lookup_key(key) {
+        if let Some(id) = self.compile.types.lookup_key(key) {
             return Ok(id);
         }
-        let mut ctx = self.place_ctx();
-        match crate::pkg::state::Types::place(&mut ctx, key, sp) {
+        match self.compile.place(key, sp) {
             Ok(id) => Ok(id),
             Err(e) => {
-                let _ = e.record(&mut ctx, sp);
+                let _ = e.record(&mut *self.compile, sp);
                 Err(())
             }
         }
@@ -59,25 +58,18 @@ impl<'a, 'b> Lowerer<'a, 'b> {
     #[allow(clippy::too_many_arguments)]
     pub(crate) fn lower_host_call(
         &mut self,
-        ir: &TypedIr,
-        node: IrNode,
         call: &CallIr,
         decl: &NodeKey,
         args: &[u16],
         node_ty: &TypeKey,
         sp: ModuleFileSpan,
     ) -> TcResult<TypeId> {
-        let _ = (ir, node);
-        let (key, facts) = {
-            let ctx = self.place_ctx();
-            (ctx.body_key(decl), ctx.decl_facts(decl))
-        };
+        let (key, facts) = (self.compile.body_key(decl), self.compile.decl_facts(decl));
         if let Some(f) = &facts {
             debug_assert_eq!(f.linkage, rut_ir::program::Linkage::Host);
             if let crate::keyed::CallTarget::Host { type_args, .. } = &call.target {
                 debug_assert_eq!(f.type_params, type_args.len());
             }
-            let _ = (&f.params, &f.ret, &f.gated, &f.marker);
         }
         let fid = self.body_fid(&key, sp)?;
         let ret = self.ty(node_ty)?;

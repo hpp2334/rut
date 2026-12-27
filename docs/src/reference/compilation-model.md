@@ -16,8 +16,10 @@ equivalence, and no artifact wire to stay compatible with.
 ```text
 compile:     sources + manifests → one package graph (lex/parse, collect)
 check:       resolve + typecheck; every import resolves against the offered world
-package:     each package compiles alone to one PkgCompiledData
-             (declarations, keyed types, templates, bodies, dispatch)
+package:     each package resolves its own imports from its trees and its
+             dependencies' compiled data, then compiles alone to one
+             PkgCompiledData (declarations, keyed types, templates,
+             bodies, dispatch)
 templates:   a generic body is checked once in its owner as a template;
              each specialization is lowered where a call site asks for it
 link:        the Linker mints the program ids and lays the one Program;
@@ -29,7 +31,7 @@ run:         boot the VM and drive the offer function
 |---|---|---|
 | compile | the closure's sources become one package graph; every package is collected and gated once | [The frontend](frontend.md) |
 | check | resolve + typecheck every package; an import leaf, member, or type that does not bind is a compile diagnostic | [The compiler pipeline](compiler.md) |
-| package | one package compile owns its names, local type table, typed IR and emit handle; it reads dependency compiled data only and answers `PkgCompiledData` | [The compiler pipeline](compiler.md) |
+| package | one package compile owns its import resolution (`ImportResolver::resolve`), inputs, names, local type table, typed IR and emit handle; it reads its own trees and dependency compiled data only and answers `PkgCompiledData` | [The compiler pipeline](compiler.md) |
 | templates | exported generics, public generic methods, field initializers and reachable generics are checked once as templates; a specialization is lowered on demand with the owner's data | [The compiler pipeline](compiler.md) |
 | link | `Linker::link` assigns final ids, mints the program's name ids, maps local ids and slots, deduplicates body keys, maps dispatch rows and calls `Program::finish` | [The compiler pipeline](compiler.md) |
 | run | mount, install host rows, boot, drive | [Loading and the embed loop](loading.md) |
@@ -71,11 +73,11 @@ templates, specializations, dispatch rows and host rows. A key appears
 once per table, so two import paths to one declaration produce one row
 and one body.
 
-The owner compiles once. Its `templates::typecheck` stage checks every
+The owner compiles once. Its `Compile::typecheck_templates` stage checks every
 exported generic, public generic method and field initializer once
 against `#<param>` placeholder rows and records the template closure as
 typed IR; it emits nothing. When a call site meets an instantiation,
-`templates::specialize` substitutes the template's parameters, lowers the
+`Compile::specialize` substitutes the template's parameters, lowers the
 body in the owner's data and memoizes the result under
 `(declaration, type_args)`. A same-key recursive call returns the
 reserved body; a different-args recursion is an instantiation cycle
@@ -92,9 +94,10 @@ program.
 
 A dependency's exports — export surfaces, declarations, type rows,
 interface descriptors and bodies — are carried in that dependency's
-`PkgCompiledData`. A consumer's import leaves, member sets, and types
-validate at compile time against that compiled data; a missing member is
-a compile diagnostic, never a load surprise. There are no separately
+`PkgCompiledData`. A consumer's own compile resolves its import leaves
+(`ImportResolver::resolve`) and validates member sets and types at
+compile time against that compiled data; a missing member is a compile
+diagnostic, never a load surprise. There are no separately
 published exports to drift from what compiles: the source is the truth,
 and a source zip carries it.
 

@@ -127,8 +127,8 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         if self.placeholder_mentions(elem) {
             return Ok(());
         }
-        let TyKind::Struct { fields } = self.types.table().kind(elem).clone() else {
-            self.build.err(
+        let TyKind::Struct { fields } = self.compile.types.table().kind(elem).clone() else {
+            self.compile.build.err(
                 sp,
                 format!(
                     "for-of destructuring needs a tuple element — got `{}`",
@@ -138,7 +138,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             return Err(());
         };
         if fields.len() != names.len() {
-            self.build.err(
+            self.compile.build.err(
                 sp,
                 format!(
                     "the pattern binds {} names but the element tuple has {} fields",
@@ -173,7 +173,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             body: ch[1],
             never_falls,
         };
-        let key = self.types.key_of(TY_NIL);
+        let key = self.compile.types.key_of(TY_NIL);
         self.recorder.node(kind, key, m, sp);
         Ok(())
     }
@@ -208,8 +208,11 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         let locals = self.fn_scope.locals_since(start);
         let binding = locals
             .first()
-            .map(|(b, _, t)| (*b, self.types.key_of(*t)))
-            .unwrap_or((crate::keyed::BindingId(0), self.types.key_of(TY_NIL)));
+            .map(|(b, _, t)| (*b, self.compile.types.key_of(*t)))
+            .unwrap_or((
+                crate::keyed::BindingId(0),
+                self.compile.types.key_of(TY_NIL),
+            ));
         let kind = crate::typed::Kind::ForC {
             init: ch[0],
             cond: ch[1],
@@ -217,7 +220,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             body: ch[2],
             binding,
         };
-        let key = self.types.key_of(TY_NIL);
+        let key = self.compile.types.key_of(TY_NIL);
         self.recorder.node(kind, key, m, sp);
         Ok(())
     }
@@ -271,7 +274,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             destructure,
             map,
         };
-        let key = self.types.key_of(TY_NIL);
+        let key = self.compile.types.key_of(TY_NIL);
         self.recorder.node(kind, key, m, sp);
         Ok(())
     }
@@ -288,19 +291,21 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         let var_sp = var;
         let _var = var.ident;
         let mut it = self.compile_expr(iter, None)?;
-        let map_entry = matches!(self.types.table().kind(it), TyKind::Map { .. });
+        let map_entry = matches!(self.compile.types.table().kind(it), TyKind::Map { .. });
         self.demand_assert(it, sp)?;
-        if self.types.is_err(it) {
+        if self.compile.types.is_err(it) {
             return Err(());
         }
-        if let TyKind::Map { key, val } = *self.types.table().kind(it) {
-            let elem = TypeComposing::tuple(vec![key, val]).intern(self.types, self.names);
+        if let TyKind::Map { key, val } = *self.compile.types.table().kind(it) {
+            let elem = TypeComposing::tuple(vec![key, val])
+                .intern(&mut self.compile.types, &mut self.compile.names);
             self.check_for_of_destructure(destructure.as_deref(), elem, sp)?;
-            let entries_ty = TypeComposing::array(elem).intern(self.types, self.names);
+            let entries_ty =
+                TypeComposing::array(elem).intern(&mut self.compile.types, &mut self.compile.names);
             it = entries_ty;
         }
         if self.placeholder_head(it) {
-            self.build.err(
+            self.compile.build.err(
                 sp,
                 format!(
                     "`{}` has a bare type parameter for its element type — a template cannot index or iterate it",
@@ -312,7 +317,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         let info = match self.slice_info(it) {
             Some(info) => info,
             None => {
-                self.build.err(
+                self.compile.build.err(
                     sp,
                     format!(
                         "`for (let .. of ..)` needs a sequence — `{}` is not one",
@@ -334,11 +339,13 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                             .fn_scope
                             .bind(self.ir_name(*n), elem_ty, is_const, Vec::new());
                         self.recorder
-                            .bind(b, self.ir_name(*n), self.types.key_of(elem_ty));
+                            .bind(b, self.ir_name(*n), self.compile.types.key_of(elem_ty));
                         self.env.set_union_sym(n.ident, None);
                     }
                 } else {
-                    let TyKind::Struct { fields } = self.types.table().kind(elem_ty).clone() else {
+                    let TyKind::Struct { fields } =
+                        self.compile.types.table().kind(elem_ty).clone()
+                    else {
                         unreachable!("check_for_of_destructure admitted the tuple")
                     };
                     self.bind_tuple_fields(&fields, names, is_const);
@@ -350,7 +357,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                     .fn_scope
                     .bind(self.ir_name(var_sp), elem_ty, is_const, Vec::new());
                 self.recorder
-                    .bind(b, self.ir_name(var_sp), self.types.key_of(elem_ty));
+                    .bind(b, self.ir_name(var_sp), self.compile.types.key_of(elem_ty));
                 loop_var_binding = Some(b);
                 1
             }
@@ -359,11 +366,11 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             .fn_scope
             .locals_since(local_mark)
             .into_iter()
-            .map(|(b, _, t)| (b, self.types.key_of(t)))
+            .map(|(b, _, t)| (b, self.compile.types.key_of(t)))
             .collect();
         let loop_bindings = if loop_bindings.is_empty() {
             loop_var_binding
-                .map(|b| vec![(b, self.types.key_of(elem_ty))])
+                .map(|b| vec![(b, self.compile.types.key_of(elem_ty))])
                 .unwrap_or_default()
         } else {
             loop_bindings

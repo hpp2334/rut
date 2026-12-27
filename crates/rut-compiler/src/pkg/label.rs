@@ -1,8 +1,9 @@
 //! The compile-side label context.
 
-use crate::graph::CompileInputs;
 use crate::keyed::{label as type_label, IfaceKey, LabelNames, NodeKey, TypeKey};
 use crate::pkg::scope::PkgScope;
+use crate::pkg::Compile;
+use crate::pkg::CompileInputs;
 use rut_ir::types::TypeId;
 use rut_ir::Name;
 
@@ -56,66 +57,40 @@ impl LabelNames for CompileLabels<'_, '_> {
     }
 }
 
-/// The one label door for a type row id in a compile context (K18).
-pub(crate) fn ty_name_of(
-    scope: &PkgScope<'_>,
-    inputs: &CompileInputs,
-    types: &crate::pkg::state::Types,
-    ty: TypeId,
-) -> String {
-    let key = types.key_of(ty);
-    let stored = types.stored_labels();
-    type_label(
-        &key,
-        types.stored_label(ty),
-        &CompileLabels {
-            scope,
-            inputs,
-            stored: &stored,
-        },
-    )
-    .text
-    .into_string()
-}
-
-/// The base label of a declared type by its name id, through the one
-/// label law (used by diagnostics that hold only the declaration id).
-pub(crate) fn type_text_of(
-    scope: &PkgScope<'_>,
-    inputs: &CompileInputs,
-    build: &crate::pkg::build::Build<'_>,
-    types: &crate::pkg::state::Types,
-    id: rut_ir::IdentId,
-) -> Option<String> {
-    let entry = build.decls().iter().find(|d| {
-        d.name.id == id
-            && matches!(
-                d.kind,
-                crate::keyed::DeclSpec::Struct { .. }
-                    | crate::keyed::DeclSpec::Enum { .. }
-                    | crate::keyed::DeclSpec::Interface { .. }
-                    | crate::keyed::DeclSpec::Alias { .. }
+impl Compile<'_> {
+    /// The base label of a declared type by its name id, through the one
+    /// label law (used by diagnostics that hold only the declaration id).
+    pub(crate) fn type_text_of(&self, id: rut_ir::IdentId) -> Option<String> {
+        let entry = self.build.decls().iter().find(|d| {
+            d.name.id == id
+                && matches!(
+                    d.kind,
+                    crate::keyed::DeclSpec::Struct { .. }
+                        | crate::keyed::DeclSpec::Enum { .. }
+                        | crate::keyed::DeclSpec::Interface { .. }
+                        | crate::keyed::DeclSpec::Alias { .. }
+                )
+        })?;
+        let key = TypeKey::Decl {
+            decl: entry.key.clone(),
+            type_args: Vec::new(),
+        };
+        if let Some(ty) = self.types.lookup_key(&key) {
+            return Some(self.ty_name(ty).text.to_string());
+        }
+        let stored = self.types.stored_labels();
+        Some(
+            type_label(
+                &key,
+                None,
+                &CompileLabels {
+                    scope: &self.scope,
+                    inputs: &self.inputs,
+                    stored: &stored,
+                },
             )
-    })?;
-    let key = TypeKey::Decl {
-        decl: entry.key.clone(),
-        type_args: Vec::new(),
-    };
-    if let Some(ty) = types.lookup_key(&key) {
-        return Some(ty_name_of(scope, inputs, types, ty));
-    }
-    let stored = types.stored_labels();
-    Some(
-        type_label(
-            &key,
-            None,
-            &CompileLabels {
-                scope,
-                inputs,
-                stored: &stored,
-            },
+            .text
+            .to_string(),
         )
-        .text
-        .to_string(),
-    )
+    }
 }

@@ -101,11 +101,13 @@ impl<'a, 'b> Lowerer<'a, 'b> {
         let mut it = self.lower_expr(ir, iter)?;
         let mut iter_reg = self.code.last_reg();
         if map {
-            let TyKind::Map { key, val } = *self.types.table().kind(it) else {
+            let TyKind::Map { key, val } = *self.compile.types.table().kind(it) else {
                 return Err(());
             };
-            let elem = TypeComposing::tuple(vec![key, val]).intern(self.types, self.names);
-            let entries_ty = TypeComposing::array(elem).intern(self.types, self.names);
+            let elem = TypeComposing::tuple(vec![key, val])
+                .intern(&mut self.compile.types, &mut self.compile.names);
+            let entries_ty =
+                TypeComposing::array(elem).intern(&mut self.compile.types, &mut self.compile.names);
             let entries = self.new_reg(entries_ty);
             self.emit(
                 Op::MapEntries {
@@ -118,7 +120,7 @@ impl<'a, 'b> Lowerer<'a, 'b> {
             it = entries_ty;
             iter_reg = entries;
         }
-        let info = match *self.types.table().kind(it) {
+        let info = match *self.compile.types.table().kind(it) {
             TyKind::Array { elem } => SliceInfo {
                 source: SliceKindIr::Array,
                 elem,
@@ -185,8 +187,8 @@ impl<'a, 'b> Lowerer<'a, 'b> {
         self.br(cond_reg, l_body, l_end);
         self.code.bind_lab(l_body);
         let var_reg = self.emit_slice_get(iter_reg, idx, &info, sp)?;
-        let bound = if destructure {
-            let TyKind::Struct { fields } = self.types.table().kind(elem_ty).clone() else {
+        if destructure {
+            let TyKind::Struct { fields } = self.compile.types.table().kind(elem_ty).clone() else {
                 return Err(());
             };
             for (i, (b, bty)) in loop_bindings.iter().enumerate() {
@@ -197,7 +199,7 @@ impl<'a, 'b> Lowerer<'a, 'b> {
                         dst: reg,
                         obj: var_reg,
                         field: i as u32,
-                        repr: self.types.table().repr_of(fty),
+                        repr: self.compile.types.table().repr_of(fty),
                     },
                     sp,
                 );
@@ -205,10 +207,9 @@ impl<'a, 'b> Lowerer<'a, 'b> {
                 let name = binding_name(ir, *b);
                 self.bind_local(*b, name, bty_id, reg, sp);
             }
-            loop_bindings.len()
         } else {
             if let Some(_cty) = var_cell {
-                let repr = self.types.table().repr_of(elem_ty);
+                let repr = self.compile.types.table().repr_of(elem_ty);
                 self.emit(
                     Op::SetF {
                         obj: cell_reg,
@@ -227,9 +228,7 @@ impl<'a, 'b> Lowerer<'a, 'b> {
                     },
                 );
             }
-            1
-        };
-        let _ = bound;
+        }
         self.flow.push_loop(l_cont, l_end);
         self.lower_block(ir, body)?;
         self.flow.pop_loop();

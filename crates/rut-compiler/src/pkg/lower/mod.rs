@@ -5,18 +5,11 @@
 use rut_ir::ops::{Op, Reg, NOREG};
 use rut_ir::program::{ConstVal, FuncCode};
 use rut_ir::types::*;
-use rut_ir::Interner;
 use std::collections::HashMap;
 
-use crate::graph::CompileInputs;
-use crate::host::HostRows;
-use crate::identity::Spec;
-use crate::keyed::{BodyKey, DeclSpec, PlaceError, TypeKey};
-use crate::module_tree::ModuleId;
-use crate::pkg::build::Build;
-use crate::pkg::lower::place::PlaceCtx;
-use crate::pkg::scope::PkgScope;
-use crate::pkg::state::{TcResult, TypeAsker, Types};
+use crate::keyed::{BodyKey, TypeKey};
+use crate::pkg::state::TcResult;
+use crate::pkg::Compile;
 use crate::session::files::ModuleFileSpan;
 use crate::typed::*;
 use rut_ir::IdentId;
@@ -37,58 +30,36 @@ mod opt;
 pub(crate) mod place;
 mod stmt;
 
-pub(crate) use code::{binding_name, positions_of, root_shape};
+pub(crate) use code::{binding_name, positions_of};
 pub(crate) use frame::{BindingPlace, Frames};
 
 /// The lowering capsule: one body's private registers/flags and its
 /// frames, over the compile's shared type table, build sink and graph
 /// capability.
 pub(crate) struct Lowerer<'a, 'b> {
-    scope: &'b PkgScope<'a>,
-    types: &'b mut Types,
-    build: &'b mut Build<'a>,
-    names: &'b mut Interner,
-    inputs: &'b CompileInputs,
-    hosts: &'b mut HostRows,
+    compile: &'b mut Compile<'a>,
     positions: HashMap<(u32, u32), (u32, u32)>,
     code: Code,
     flow: Flow,
     frames: &'b mut Frames,
     body_key: BodyKey,
-    owner: crate::identity::Spec,
-    owner_module: ModuleId,
 }
 
 impl<'a, 'b> Lowerer<'a, 'b> {
-    #[allow(clippy::too_many_arguments)] // the lowerer's borrowed inputs
     fn new(
-        scope: &'b PkgScope<'a>,
-        names: &'b mut Interner,
-        types: &'b mut Types,
-        build: &'b mut Build<'a>,
-        inputs: &'b CompileInputs,
-        hosts: &'b mut HostRows,
+        compile: &'b mut Compile<'a>,
         positions: HashMap<(u32, u32), (u32, u32)>,
         frames: &'b mut Frames,
         body_key: BodyKey,
         at: ModuleFileSpan,
-        owner: crate::identity::Spec,
-        owner_module: ModuleId,
     ) -> Lowerer<'a, 'b> {
         Lowerer {
-            scope,
-            types,
-            build,
-            names,
-            inputs,
-            hosts,
+            compile,
             positions,
             code: Code::new(),
             flow: Flow::at(at),
             frames,
             body_key,
-            owner,
-            owner_module,
         }
     }
 
@@ -102,44 +73,29 @@ impl<'a, 'b> Lowerer<'a, 'b> {
     /// Resolve a body key to its local body id through the template
     /// specializer / keyed slot.
     pub(crate) fn body_fid(&mut self, key: &BodyKey, at: ModuleFileSpan) -> TcResult<u32> {
-        let mut ctx = self.place_ctx();
-        crate::pkg::templates::body_fid(&mut ctx, key, at)
-    }
-
-    pub(crate) fn place_ctx(&mut self) -> PlaceCtx<'a, '_> {
-        PlaceCtx {
-            inputs: self.inputs,
-            scope: self.scope,
-            types: self.types,
-            names: self.names,
-            pkg: self.scope.own_spec().clone(),
-            owner: self.owner.clone(),
-            owner_module: self.owner_module,
-            body: Some(self.body_key.clone()),
-            hosts: self.hosts,
-            build: self.build,
-        }
+        self.compile.body_fid(key, at)
     }
 
     fn ty(&mut self, key: &TypeKey) -> TcResult<TypeId> {
         if let TypeKey::Fixed(id) = key {
             return Ok(*id);
         }
-        if let Some(id) = self.types.lookup_key(key) {
+        if let Some(id) = self.compile.types.lookup_key(key) {
             return Ok(id);
         }
         if matches!(key, TypeKey::Member { .. }) {
-            let mut ctx = self.place_ctx();
-            return match crate::pkg::state::Types::place(&mut ctx, key, ModuleFileSpan::NONE) {
+            return match self.compile.place(key, ModuleFileSpan::NONE) {
                 Ok(id) => Ok(id),
-                Err(e) => e.record(&mut ctx, ModuleFileSpan::NONE).map(|_| TY_ERR),
+                Err(e) => e
+                    .record(&mut *self.compile, ModuleFileSpan::NONE)
+                    .map(|_| TY_ERR),
             };
         }
         Err(())
     }
 
     fn key(&self, ty: TypeId) -> TypeKey {
-        self.types.key_of(ty)
+        self.compile.types.key_of(ty)
     }
 
     fn new_reg(&mut self, ty: TypeId) -> u16 {
@@ -159,15 +115,15 @@ impl<'a, 'b> Lowerer<'a, 'b> {
     }
 
     fn konst(&mut self, v: ConstVal) -> u32 {
-        self.build.konst(v).0
+        self.compile.build.konst(v).0
     }
 
     fn konst_module(&mut self, decl: crate::keyed::NodeKey, v: ConstVal) -> u32 {
-        self.build.konst_module(decl, v).0
+        self.compile.build.konst_module(decl, v).0
     }
 
     fn mov_slot(&mut self, dst: u16, src: u16, ty: TypeId, sp: ModuleFileSpan) {
-        if self.types.table().is_ref(ty) {
+        if self.compile.types.table().is_ref(ty) {
             self.emit(Op::MovRef { dst, src }, sp);
         } else {
             self.emit(Op::Mov { dst, src }, sp);
@@ -176,7 +132,7 @@ impl<'a, 'b> Lowerer<'a, 'b> {
 
     fn coerce_to(&mut self, t: TypeId, to: TypeId, reg: u16, sp: ModuleFileSpan) -> u16 {
         if t != to {
-            if let TyKind::Opt { elem } = self.types.table().kind(to).clone() {
+            if let TyKind::Opt { elem } = self.compile.types.table().kind(to).clone() {
                 if elem == t {
                     let dst = self.new_reg(to);
                     self.emit(
@@ -202,7 +158,7 @@ impl<'a, 'b> Lowerer<'a, 'b> {
         match place {
             BindingPlace::Cell { reg, ty, .. } => {
                 let d = self.new_reg(ty);
-                let repr = self.types.table().repr_of(ty);
+                let repr = self.compile.types.table().repr_of(ty);
                 self.emit(
                     Op::GetF {
                         dst: d,
@@ -225,7 +181,7 @@ impl<'a, 'b> Lowerer<'a, 'b> {
     fn write_local(&mut self, place: BindingPlace, val: u16, sp: ModuleFileSpan) {
         match place {
             BindingPlace::Cell { reg, ty, .. } => {
-                let repr = self.types.table().repr_of(ty);
+                let repr = self.compile.types.table().repr_of(ty);
                 self.emit(
                     Op::SetF {
                         obj: reg,
@@ -282,10 +238,10 @@ impl<'a, 'b> Lowerer<'a, 'b> {
     }
 
     fn deref_one(&mut self, ty: TypeId, reg: u16, sp: ModuleFileSpan) -> TcResult<(TypeId, u16)> {
-        match self.types.table().kind(ty).clone() {
+        match self.compile.types.table().kind(ty).clone() {
             TyKind::Opt { elem } => {
                 let d = self.new_reg(elem);
-                let repr = self.types.table().repr_of(elem);
+                let repr = self.compile.types.table().repr_of(elem);
                 self.emit(
                     Op::GetF {
                         dst: d,
@@ -334,8 +290,8 @@ impl<'a, 'b> Lowerer<'a, 'b> {
             if e != t {
                 loop {
                     let step = match (
-                        self.types.table().kind(t).clone(),
-                        self.types.table().kind(e).clone(),
+                        self.compile.types.table().kind(t).clone(),
+                        self.compile.types.table().kind(e).clone(),
                     ) {
                         (TyKind::Opt { elem }, _) if elem == e => return Err(()),
                         (_, TyKind::Opt { elem }) if elem == t => {
@@ -360,13 +316,10 @@ impl<'a, 'b> Lowerer<'a, 'b> {
         match kind {
             Kind::Block { .. } => self.lower_block_expr(ir, node),
             Kind::Lit { lit } => self.lower_lit(lit, ir.node(node).ty.clone(), ir.span(node)),
-            Kind::Path { plan } => self.lower_path(ir, node, plan, false),
-            Kind::SelfExpr { plan, is_ty } => self.lower_path(ir, node, plan, *is_ty),
+            Kind::Path { plan } => self.lower_path(ir, node, plan),
+            Kind::SelfExpr { plan, .. } => self.lower_path(ir, node, plan),
             Kind::Call { call } => self.lower_call(ir, node, call, false),
-            Kind::Method { call, name } => {
-                let _ = name;
-                self.lower_call(ir, node, call, true)
-            }
+            Kind::Method { call, .. } => self.lower_call(ir, node, call, true),
             Kind::Field {
                 recv,
                 recv_ty,
@@ -380,10 +333,9 @@ impl<'a, 'b> Lowerer<'a, 'b> {
                 recv_ty,
                 map,
                 slice,
-                elem,
-            } => self.lower_index(ir, node, *recv, *idx, recv_ty, *map, *slice, elem),
-            Kind::Assert { operand, inner_ty } => {
-                let _ = inner_ty;
+                elem: _,
+            } => self.lower_index(ir, node, *recv, *idx, recv_ty, *map, *slice),
+            Kind::Assert { operand, .. } => {
                 let t = self.lower_expr(ir, *operand)?;
                 let (ty, _) = self.deref_one(t, self.code.last_reg(), ir.span(node))?;
                 Ok(ty)
@@ -408,7 +360,7 @@ impl<'a, 'b> Lowerer<'a, 'b> {
                 is_map,
             } => self.lower_record(ir, node, sty, fields, entries, *is_map),
             Kind::Tuple { elems } => self.lower_tuple(ir, node, elems),
-            Kind::ArrayLit { elems, elem } => self.lower_array_lit(ir, node, elems, elem),
+            Kind::ArrayLit { elems, .. } => self.lower_array_lit(ir, node, elems),
             Kind::ArrayRepeat {
                 value,
                 count,
@@ -454,12 +406,12 @@ impl<'a, 'b> Lowerer<'a, 'b> {
     fn build_into(self, shape: FuncShape) -> TcResult<FuncCode> {
         let disposal: std::collections::HashSet<TypeId> = {
             let mut set = std::collections::HashSet::new();
-            for entry in self.build.decls() {
+            for entry in self.compile.build.decls() {
                 let crate::keyed::DeclSpec::Struct { methods, .. } = &entry.kind else {
                     continue;
                 };
                 let has = methods.iter().any(|mk| {
-                    self.build.decl(mk).is_some_and(|m| {
+                    self.compile.build.decl(mk).is_some_and(|m| {
                         matches!(
                             &m.kind,
                             crate::keyed::DeclSpec::Method {
@@ -469,112 +421,90 @@ impl<'a, 'b> Lowerer<'a, 'b> {
                     })
                 });
                 if has {
-                    set.insert(self.types.decl_ty(entry));
+                    set.insert(self.compile.types.decl_ty(entry));
                 }
             }
             set
         };
-        let table = self.types.table();
+        let table = self.compile.types.table();
         let positions = self.positions;
         Ok(self.code.finish(shape, &disposal, table, &positions))
     }
 }
 
-pub(crate) fn body(
-    ctx: &mut PlaceCtx<'_, '_>,
-    key: BodyKey,
-    ir: &TypedIr,
-    shape: FuncShape,
-) -> TcResult<crate::keyed::LocalBody> {
-    let saved_owner = ctx.owner.clone();
-    let saved_module = ctx.owner_module;
-    let saved_body = ctx.body.clone();
-    if let BodyKey::Node { node, .. } = &key {
-        ctx.owner = node.pkg.clone();
-        ctx.owner_module = node.module;
+impl Compile<'_> {
+    pub(crate) fn lower_body(
+        &mut self,
+        key: BodyKey,
+        ir: &TypedIr,
+        shape: FuncShape,
+    ) -> TcResult<crate::keyed::LocalBody> {
+        let node = match &key {
+            BodyKey::Node { node, .. } => node.clone(),
+            BodyKey::EngineNative(_) => return Err(()),
+        };
+        let body_key = key.clone();
+        self.in_owner(node.pkg, node.module, Some(key), |this| {
+            this.lower_body_inner(body_key, ir, shape)
+        })
     }
-    ctx.body = Some(key.clone());
-    let result = body_inner(ctx, key, ir, shape);
-    ctx.owner = saved_owner;
-    ctx.owner_module = saved_module;
-    ctx.body = saved_body;
-    result
-}
 
-fn body_inner(
-    ctx: &mut PlaceCtx<'_, '_>,
-    key: BodyKey,
-    ir: &TypedIr,
-    shape: FuncShape,
-) -> TcResult<crate::keyed::LocalBody> {
-    let node = match &key {
-        BodyKey::Node { node, .. } => node.clone(),
-        BodyKey::EngineNative(_) => {
-            // an engine-native row has no IR
-            return Err(());
-        }
-    };
-    // Reserve the body's slot at its ask, before its body lowers: local
-    // body order is reservation order (roots before specializations).
-    let _ = ctx.build.body_slot(key.clone());
-    let sp = ir.span(ir.body);
-    let at = sp.range(0, 0);
-    let takes_self = match &key {
-        BodyKey::Node { node, .. } => {
-            if let Some(d) = ctx.decl(node) {
-                matches!(
-                    d.kind,
-                    crate::keyed::DeclSpec::Method {
-                        takes_self: true,
-                        ..
-                    }
-                )
-            } else {
-                false
+    fn lower_body_inner(
+        &mut self,
+        key: BodyKey,
+        ir: &TypedIr,
+        shape: FuncShape,
+    ) -> TcResult<crate::keyed::LocalBody> {
+        let node = match &key {
+            BodyKey::Node { node, .. } => node.clone(),
+            BodyKey::EngineNative(_) => return Err(()),
+        };
+        // Reserve the body's slot at its ask, before its body lowers: local
+        // body order is reservation order (roots before specializations).
+        let _ = self.build.body_slot(key.clone());
+        let sp = ir.span(ir.body);
+        let at = sp.range(0, 0);
+        let takes_self = match &key {
+            BodyKey::Node { node, .. } => {
+                if let Some(d) = self.decl(node) {
+                    matches!(
+                        d.kind,
+                        crate::keyed::DeclSpec::Method {
+                            takes_self: true,
+                            ..
+                        }
+                    )
+                } else {
+                    false
+                }
             }
+            _ => false,
+        };
+        let cell_law = frame::law(ir, takes_self);
+        let mut frames = Frames::new();
+        let root_mark = frames.push_root(key.clone(), cell_law);
+        let mut lower = Lowerer::new(self, positions_of(ir), &mut frames, key.clone(), at);
+        let is_field_init = matches!(node.node.kind, rut_ast::NodeKindId::FieldDecl);
+        if is_field_init {
+            let _ = lower.lower_expr(ir, ir.body)?;
+            let reg = lower.code.last_reg();
+            lower.emit(Op::Ret { val: Some(reg) }, at);
+            lower.verify_bindings(ir)?;
+            let code = lower.build_into(shape)?;
+            frames.pop(root_mark);
+            Ok(self.build.define_body(key, code))
+        } else {
+            lower.setup_params(ir, at)?;
+            let tail_ty = lower.lower_block_value(ir, ir.body)?;
+            if let Some(t) = tail_ty {
+                lower.emit_body_tail(ir, ir.body, t)?;
+            }
+            lower.emit(Op::Ret { val: None }, at);
+            lower.verify_bindings(ir)?;
+            let code = lower.build_into(shape)?;
+            frames.pop(root_mark);
+            Ok(self.build.define_body(key, code))
         }
-        _ => false,
-    };
-    let cell_law = frame::law(ir, takes_self);
-    let mut frames = Frames::new();
-    let root_mark = frames.push_root(key.clone(), cell_law);
-    let owner = ctx.owner.clone();
-    let owner_module = ctx.owner_module;
-    let mut lower = Lowerer::new(
-        ctx.scope,
-        ctx.names,
-        ctx.types,
-        ctx.build,
-        ctx.inputs,
-        ctx.hosts,
-        positions_of(ir),
-        &mut frames,
-        key.clone(),
-        at,
-        owner,
-        owner_module,
-    );
-    let is_field_init = matches!(node.node.kind, rut_ast::NodeKindId::FieldDecl);
-    if is_field_init {
-        let _ = lower.lower_expr(ir, ir.body)?;
-        let reg = lower.code.last_reg();
-        lower.emit(Op::Ret { val: Some(reg) }, at);
-        lower.verify_bindings(ir)?;
-        let code = lower.build_into(shape)?;
-        frames.pop(root_mark);
-        Ok(ctx.build.define_body(key, code))
-    } else {
-        lower.setup_params(ir, at)?;
-        let ret_ty = lower.ty(&ir.ret)?;
-        let tail_ty = lower.lower_block_value(ir, ir.body)?;
-        if let Some(t) = tail_ty {
-            lower.emit_body_tail(ir, ir.body, t, ret_ty)?;
-        }
-        lower.emit(Op::Ret { val: None }, at);
-        lower.verify_bindings(ir)?;
-        let code = lower.build_into(shape)?;
-        frames.pop(root_mark);
-        Ok(ctx.build.define_body(key, code))
     }
 }
 
@@ -636,14 +566,7 @@ impl<'a, 'b> Lowerer<'a, 'b> {
         Ok(())
     }
 
-    fn emit_body_tail(
-        &mut self,
-        ir: &TypedIr,
-        body: IrNode,
-        tail_ty: TypeId,
-        ret_ty: TypeId,
-    ) -> TcResult<()> {
-        let _ = ret_ty;
+    fn emit_body_tail(&mut self, ir: &TypedIr, body: IrNode, tail_ty: TypeId) -> TcResult<()> {
         if tail_ty == TY_NIL {
             self.flow.set_terminated(true);
             return Ok(());
@@ -664,100 +587,5 @@ impl<'a, 'b> Lowerer<'a, 'b> {
         self.emit(Op::Ret { val: Some(reg) }, sp_lo);
         self.flow.set_terminated(true);
         Ok(())
-    }
-}
-
-/// The transient type-ask context: borrows the package's inputs, scope
-/// and host rows beside the caller's mutable type/build/name tables.
-pub(crate) struct AskCtx<'a, 'g> {
-    pub(crate) inputs: &'g CompileInputs,
-    pub(crate) scope: &'g PkgScope<'a>,
-    pub(crate) hosts: &'g mut crate::host::HostRows,
-}
-
-impl<'a, 'g> AskCtx<'a, 'g> {
-    pub(crate) fn new(
-        inputs: &'g CompileInputs,
-        scope: &'g PkgScope<'a>,
-        hosts: &'g mut crate::host::HostRows,
-    ) -> AskCtx<'a, 'g> {
-        AskCtx {
-            inputs,
-            scope,
-            hosts,
-        }
-    }
-}
-
-impl TypeAsker for AskCtx<'_, '_> {
-    fn ty_label(&self, scope: &PkgScope<'_>, types: &Types, ty: TypeId) -> String {
-        crate::pkg::label::ty_name_of(scope, self.inputs, types, ty)
-    }
-    fn request_type(
-        &mut self,
-        names: &mut Interner,
-        types: &mut Types,
-        build: &mut Build<'_>,
-        owner: &Spec,
-        decl: IdentId,
-        args: Vec<TypeId>,
-    ) -> TcResult<TypeId> {
-        let node = self
-            .scope
-            .foreign_generic_decl(decl)
-            .or_else(|| {
-                self.inputs.data(owner).and_then(|d| {
-                    d.decls.iter().find_map(|e| {
-                        (e.name.id == decl
-                            && matches!(e.kind, DeclSpec::Struct { .. } | DeclSpec::Enum { .. }))
-                        .then(|| e.key.clone())
-                    })
-                })
-            })
-            .ok_or(())?;
-        let type_args: Vec<TypeKey> = args.iter().map(|&t| types.key_of(t)).collect();
-        let key = TypeKey::Decl {
-            decl: node,
-            type_args,
-        };
-        let mut local_build = Build::over(self.scope.pkg());
-        let mut ctx = PlaceCtx {
-            inputs: self.inputs,
-            scope: self.scope,
-            types,
-            names,
-            pkg: self.scope.own_spec().clone(),
-            owner: owner.clone(),
-            owner_module: ModuleId(0),
-            body: None,
-            hosts: self.hosts,
-            build: &mut local_build,
-        };
-        let result = match Types::place(&mut ctx, &key, ModuleFileSpan::NONE) {
-            Ok(t) => Ok(t),
-            Err(e) => {
-                let _ = e.record(&mut ctx, ModuleFileSpan::NONE);
-                Err(())
-            }
-        };
-        drop(ctx);
-        build.append_diags(local_build.take_diags());
-        result
-    }
-}
-
-impl PlaceError {
-    pub(crate) fn record(self, ctx: &mut PlaceCtx<'_, '_>, at: ModuleFileSpan) -> TcResult<()> {
-        match self {
-            PlaceError::NotPlaced => {
-                ctx.err(at, "the type is not placed in this compile");
-                Err(())
-            }
-            PlaceError::OpenKey(_) => {
-                ctx.err(at, "an open generic key cannot be placed");
-                Err(())
-            }
-            PlaceError::Diagnostic => Err(()),
-        }
     }
 }

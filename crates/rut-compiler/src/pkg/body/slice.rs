@@ -18,7 +18,7 @@ pub(crate) struct SliceInfo {
 
 impl<'a, 'b> FnCompiler<'a, 'b> {
     pub(crate) fn slice_info(&mut self, ty: TypeId) -> Option<SliceInfo> {
-        match self.types.table().kind(ty).clone() {
+        match self.compile.types.table().kind(ty).clone() {
             TyKind::Array { elem } => Some(SliceInfo {
                 source: SliceSource::Array,
                 elem,
@@ -74,18 +74,23 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                     SliceSource::Array => {
                         let ft = self.compile_expr(args[0], Some(TY_I32))?;
                         if ft != TY_I32 && !self.placeholder_mentions(ft) {
-                            self.build.err(sp, "slice(from, to) takes `i32` bounds");
+                            self.compile
+                                .build
+                                .err(sp, "slice(from, to) takes `i32` bounds");
                             return Err(());
                         }
                         let tt = self.compile_expr(args[1], Some(TY_I32))?;
                         if tt != TY_I32 && !self.placeholder_mentions(tt) {
-                            self.build.err(sp, "slice(from, to) takes `i32` bounds");
+                            self.compile
+                                .build
+                                .err(sp, "slice(from, to) takes `i32` bounds");
                             return Err(());
                         }
                         return Ok(Some(rt));
                     }
                     _ => {
-                        self.build
+                        self.compile
+                            .build
                             .err(sp, "`slice` on this sequence is not supported");
                         return Err(());
                     }
@@ -96,7 +101,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             if matches!(info.source, SliceSource::Array) {
                 if name == sym::PUSH {
                     if args.len() != 1 {
-                        self.build.err(
+                        self.compile.build.err(
                             sp,
                             format!(
                                 "`push` takes one argument — `a.push(v)` (got {})",
@@ -108,7 +113,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                     self.check_method_generics(name_text, 0, generics)?;
                     let at = self.compile_expr(args[0], Some(info.elem))?;
                     if !self.widens_val(args[0], at, info.elem) {
-                        self.build.err(
+                        self.compile.build.err(
                             self.at_any(args[0].any()),
                             format!(
                                 "argument 1 is `{}`, `{}` expected",
@@ -121,7 +126,8 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                 }
                 if name == sym::POP {
                     if !args.is_empty() {
-                        self.build
+                        self.compile
+                            .build
                             .err(sp, format!("`pop` takes no arguments (got {})", args.len()));
                         return Err(());
                     }

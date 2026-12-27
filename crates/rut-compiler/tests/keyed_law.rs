@@ -333,24 +333,78 @@ fn contract_names_are_present() {
 }
 
 #[test]
-fn program_graph_is_the_manifests_and_imports_are_a_stage() {
+fn program_graph_is_the_manifests_and_package_owns_imports() {
     let program = compiler_file("graph/program.rs");
     assert!(
         program.contains("fn of_manifests"),
         "of_manifests is the graph entry"
     );
+    for gone in [
+        "fn resolve_imports",
+        "set_imports",
+        "reached_of",
+        "node_of(",
+        "graph_node",
+        "Option<crate::graph::ImportIndex>",
+    ] {
+        assert!(
+            !program.contains(gone),
+            "ProgramGraph owns no import stage or positional node lookup: `{gone}`"
+        );
+    }
     assert!(
-        program.contains("fn resolve_imports"),
-        "resolve_imports is a ProgramGraph stage"
+        program.contains("deps: Vec<Spec>"),
+        "a node carries manifest deps by Spec"
     );
     assert!(
-        program.contains("pub(crate) imports: Option<crate::graph::ImportIndex>"),
-        "CollectedPkg carries pkg, deps and imports"
+        program.contains("CompiledDeps"),
+        "the graph hands a compile CompiledDeps"
+    );
+    assert!(
+        program.contains("compiled_deps_of("),
+        "the compiled deps read is keyed by Spec"
     );
     assert!(
         !program.contains("struct ImportSite") && !program.contains("enum Head"),
         "the import-site/site-less collection split is gone"
     );
+
+    let imports = compiler_file("pkg/imports.rs");
+    assert!(
+        imports.contains("struct ImportResolver"),
+        "the package owns import resolution"
+    );
+    assert!(
+        imports.contains("struct ImportHeads"),
+        "the package owns import head checking"
+    );
+    assert!(
+        imports.contains("fn diagnose("),
+        "ImportHeads::diagnose is the head-check door"
+    );
+    assert!(
+        imports.contains("fn resolve("),
+        "ImportResolver::resolve is the resolution door"
+    );
+    let inputs = compiler_file("pkg/inputs.rs");
+    assert!(
+        inputs.contains("fn from_compiled("),
+        "the package derives its reached inputs from CompiledDeps"
+    );
+    let pipeline = compiler_file("pkg/pipeline.rs");
+    assert!(
+        pipeline.contains("ImportResolver::resolve("),
+        "Compile::compile resolves the package's imports first"
+    );
+    assert!(
+        pipeline.contains("Reached::from_compiled("),
+        "Compile::compile derives Reached from the compiled deps"
+    );
+    assert!(
+        pipeline.contains("Compile::over("),
+        "Compile::over stays the actor's one constructor"
+    );
+
     let session = compiler_file("session/mod.rs");
     assert!(
         !session.contains("check_program") && !session.contains("ProgramError"),
@@ -358,13 +412,82 @@ fn program_graph_is_the_manifests_and_imports_are_a_stage() {
     );
     let walk = compiler_file("graph/walk.rs");
     assert!(
+        walk.contains("Walk::compile"),
+        "Walk::compile is the walk's door"
+    );
+    assert!(
         walk.contains("ProgramGraph::of_manifests"),
         "the compile's walk reads the manifest graph"
     );
     assert!(
-        walk.contains("import_head_diags"),
-        "the compile's walk gates every loaded root's import heads"
+        walk.contains("ImportHeads::diagnose("),
+        "the compile's walk gates every loaded package's import heads"
     );
+    assert!(
+        walk.contains("fn program_check("),
+        "the program check is a Walk method"
+    );
+    assert!(
+        walk.contains("crate::pkg::Compile::compile("),
+        "the walk calls the package's compile door"
+    );
+    assert!(
+        !walk.contains("resolve_imports(") && !walk.contains("import_head_diags("),
+        "the walk does not resolve imports or compute head diags itself"
+    );
+}
+
+#[test]
+fn graph_nodes_have_no_positional_index() {
+    const BANNED: [&str; 6] = [
+        "graph_node",
+        "node_of(",
+        "node_count(",
+        "collected_at(",
+        "compiled_at(",
+        "set_imports",
+    ];
+    for rel in [
+        "graph/program.rs",
+        "graph/walk.rs",
+        "pkg/imports.rs",
+        "pkg/inputs.rs",
+        "pkg/bind.rs",
+        "pkg/pipeline.rs",
+        "link/label.rs",
+    ] {
+        let src = compiler_file(rel);
+        for banned in BANNED {
+            assert!(
+                !src.contains(banned),
+                "{rel}: `{banned}` survives — graph nodes are keyed by Spec, never a position"
+            );
+        }
+    }
+    let graph_dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("src/graph");
+    for path in src_files(&graph_dir) {
+        let src = read(&path);
+        for banned in ["fn resolve_imports", "fn import_head_diags"] {
+            assert!(
+                !src.contains(banned),
+                "{}: `{banned}` is a graph stage — import resolution belongs to the package compile",
+                path.display()
+            );
+        }
+    }
+    for rel in ["pkg/imports.rs", "pkg/inputs.rs"] {
+        let src = compiler_file(rel);
+        for banned in [
+            "fn resolve_imports",
+            "fn import_head_diags",
+            "fn closure_from",
+        ] {
+            assert!(
+                !src.contains(banned),
+                "{rel}: free `{banned}` survives — the package's resolver methods own it"
+            );
+        }
+    }
 }
 
 #[test]
@@ -539,13 +662,10 @@ fn key_matches_are_exhaustive() {
     );
     let place = compiler_file("pkg/lower/place.rs");
     assert_variants(
-        fn_body(
-            &place,
-            "pub(crate) fn place(\n        ctx: &mut PlaceCtx<'_, '_>,\n        key: &TypeKey,",
-        ),
+        fn_body(&place, "pub(crate) fn place("),
         "TypeKey",
         &TYPE_KEY_VARIANTS,
-        "Types::place",
+        "Compile::place",
     );
 }
 

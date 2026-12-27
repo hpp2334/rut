@@ -21,7 +21,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         let ch = self.recorder.peek_children(m);
         let recv_node = ch[0];
         let recv_key = self.recorder.node_ty(recv_node);
-        let recv_ty = self.types.lookup_key(&recv_key).unwrap_or(TY_ERR);
+        let recv_ty = self.compile.types.lookup_key(&recv_key).unwrap_or(TY_ERR);
         let ir_name = self.ir_name(name);
         let (index, field_key, node_key) = if self.placeholder_head(recv_ty) {
             let member_key = crate::keyed::TypeKey::Member {
@@ -30,19 +30,27 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                 access: crate::keyed::MemberAccess::Field,
             };
             (None, member_key.clone(), member_key)
-        } else if let TyKind::Struct { fields } = self.types.table().kind(recv_ty).clone() {
+        } else if let TyKind::Struct { fields } = self.compile.types.table().kind(recv_ty).clone() {
             let pos = fields.iter().position(|f| f.name.id == name.ident);
             if let Some(i) = pos {
                 (
                     Some(i as u32),
-                    self.types.key_of(fields[i].ty),
-                    self.types.key_of(ty),
+                    self.compile.types.key_of(fields[i].ty),
+                    self.compile.types.key_of(ty),
                 )
             } else {
-                (None, self.types.key_of(ty), self.types.key_of(ty))
+                (
+                    None,
+                    self.compile.types.key_of(ty),
+                    self.compile.types.key_of(ty),
+                )
             }
         } else {
-            (None, self.types.key_of(ty), self.types.key_of(ty))
+            (
+                None,
+                self.compile.types.key_of(ty),
+                self.compile.types.key_of(ty),
+            )
         };
         self.recorder.node(
             crate::typed::Kind::Field {
@@ -77,7 +85,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         // poison row resolves NOTHING and diagnoses NOTHING — the
         // annotation failure already diagnosed, and `"<err>` has no
         // field ..." would read as a false error
-        if self.types.is_err(rt) {
+        if self.compile.types.is_err(rt) {
             return Err(());
         }
         // the check's placeholder world: a field read on a `#<param>`
@@ -86,21 +94,16 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         if self.placeholder_head(rt) {
             return Ok(rt);
         }
-        if let TyKind::Struct { fields } = self.types.table().kind(rt).clone() {
+        if let TyKind::Struct { fields } = self.compile.types.table().kind(rt).clone() {
             if let Some(fidx) = fields.iter().position(|f| f.name.id == nid) {
                 // the member-visibility law: a plain field is
                 // module-private — the read site's module must see the
                 // declaring module through the dial
-                if let Some(msg) = self.pkg_scope.field_vis_err(
-                    self.inputs,
-                    self.build,
-                    self.module(),
-                    self.types,
-                    rt,
-                    nid,
-                    self.spelling(name),
-                ) {
-                    self.build.err(sp, msg);
+                if let Some(msg) =
+                    self.compile
+                        .field_vis_err(self.module(), rt, nid, self.spelling(name))
+                {
+                    self.compile.build.err(sp, msg);
                     return Err(());
                 }
                 let fty = fields[fidx].ty;
@@ -111,31 +114,37 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             // names its decl through `inst_data`; a concrete one matches
             // `datas` by its own `ty`).
             let dname = self
+                .compile
                 .types
                 .inst_data()
                 .get(&rt)
                 .map(|(n, _)| *n)
                 .or_else(|| {
-                    self.build
+                    self.compile
+                        .build
                         .decls()
                         .iter()
                         .find(|d| {
                             matches!(&d.kind, crate::keyed::DeclSpec::Struct { .. })
-                                && self.types.decl_ty(d) == rt
+                                && self.compile.types.decl_ty(d) == rt
                         })
                         .map(|d| d.name.id)
                 });
             let is_a_member = dname
-                .and_then(|n| self.build.find_data(self.pkg_scope, n))
+                .and_then(|n| self.compile.build.find_data(&self.compile.scope, n))
                 .is_some_and(|d| match &d.kind {
-                    crate::keyed::DeclSpec::Struct { methods, .. } => methods
-                        .iter()
-                        .any(|mk| self.build.decl(mk).is_some_and(|m| m.name.id == nid)),
+                    crate::keyed::DeclSpec::Struct { methods, .. } => methods.iter().any(|mk| {
+                        self.compile
+                            .build
+                            .decl(mk)
+                            .is_some_and(|m| m.name.id == nid)
+                    }),
                     _ => false,
                 })
                 || self
+                    .compile
                     .types
-                    .find_foreign_method(self.pkg_scope, rt, nid)
+                    .find_foreign_method(&self.compile.scope, rt, nid)
                     .is_some();
             let msg = if is_a_member {
                 format!(
@@ -153,14 +162,14 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                     self.spelling(name)
                 )
             };
-            self.build.err(sp, msg);
+            self.compile.build.err(sp, msg);
             return Err(());
         }
-        if matches!(self.types.table().kind(rt), TyKind::IfaceObj { .. }) {
-            self.build.err(sp, "interface objects have no fields — `d.x` on an interface-typed value is a compile error");
+        if matches!(self.compile.types.table().kind(rt), TyKind::IfaceObj { .. }) {
+            self.compile.build.err(sp, "interface objects have no fields — `d.x` on an interface-typed value is a compile error");
             return Err(());
         }
-        self.build.err(
+        self.compile.build.err(
             sp,
             format!(
                 "`{}` has no field `{}`",
@@ -222,18 +231,18 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
     /// the instantiation's substitute types are concrete, but the
     /// capability gate spells the GENERIC through the original decl.
     fn declared_field_ty_node(&self, base_ty: TypeId, name: IdentId) -> Option<TyRef> {
-        let entry = match self.types.inst_data().get(&base_ty).cloned() {
-            Some((dname, _)) => self.build.find_data(self.pkg_scope, dname)?,
-            None => self.build.decls().iter().find(|d| {
+        let entry = match self.compile.types.inst_data().get(&base_ty).cloned() {
+            Some((dname, _)) => self.compile.build.find_data(&self.compile.scope, dname)?,
+            None => self.compile.build.decls().iter().find(|d| {
                 matches!(&d.kind, crate::keyed::DeclSpec::Struct { .. })
-                    && self.types.decl_ty(d) == base_ty
+                    && self.compile.types.decl_ty(d) == base_ty
             })?,
         };
         let any = rut_ast::AnyHandle {
             kind: entry.key.node.kind,
             idx: entry.key.node.idx,
         };
-        let decl_ast = self.pkg_scope.files().ast(entry.key.module);
+        let decl_ast = self.compile.scope.files().ast(entry.key.module);
         let fields = any
             .downcast::<rut_ast::StructNode>()?
             .get(decl_ast)
@@ -267,25 +276,15 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         let Some((g, bnode)) = self.union_provenance(recv) else {
             return;
         };
-        let members = self.types.resolve_bound_members(
-            self.pkg_scope,
-            self.build,
-            self.names,
-            &mut AskCtx::new(self.inputs, self.pkg_scope, self.hosts),
-            bnode,
-            self.env.subst(),
-        );
+        let members = self.compile.resolve_bound_members(bnode, self.env.subst());
         for m in members {
             let crate::pkg::resolve::BoundMember::Concrete(c) = m else {
                 continue;
             };
-            if !self
-                .types
-                .member_has_method(self.pkg_scope, self.build, c, nid)
-            {
+            if !self.compile.member_has_method(c, nid) {
                 let ty = self.ty_name(c).to_string();
                 let union =
-                    crate::pkg::resolve::bound_ty_str(self.pkg_scope, bnode.file, bnode.value);
+                    crate::pkg::resolve::bound_ty_str(&self.compile.scope, bnode.file, bnode.value);
                 let gtext = self
                     .env
                     .subst()
@@ -293,7 +292,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                     .find(|(n, _)| n.id == g)
                     .map(|(n, _)| n.text.to_string())
                     .unwrap_or_default();
-                self.build.err(sp, format!(
+                self.compile.build.err(sp, format!(
                     "`{ty}` does not provide `{}` — `{}` requires `{union}` and a call on `{}` needs every member of the union to provide it",
                     self.spelling(name), gtext, gtext
                 ));

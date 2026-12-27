@@ -13,10 +13,7 @@ pub(crate) struct GraphLabels<'a> {
 
 impl LabelNames for GraphLabels<'_> {
     fn decl_name(&self, key: &NodeKey) -> Name {
-        for i in 0..self.graph.node_count() {
-            let Some(d) = self.graph.data_at(i) else {
-                continue;
-            };
+        for (_, d) in self.graph.compiled() {
             if let Some(entry) = d.decl(key) {
                 return entry.name.clone();
             }
@@ -47,12 +44,10 @@ impl LabelNames for GraphLabels<'_> {
     }
 
     fn stored_label(&self, key: &TypeKey) -> Option<Name> {
-        for i in 0..self.graph.node_count() {
-            if let Some(d) = self.graph.data_at(i) {
-                if let Some(entry) = d.type_entry(key) {
-                    if let Some(label) = &entry.label {
-                        return Some(label.clone());
-                    }
+        for (_, d) in self.graph.compiled() {
+            if let Some(entry) = d.type_entry(key) {
+                if let Some(label) = &entry.label {
+                    return Some(label.clone());
                 }
             }
         }

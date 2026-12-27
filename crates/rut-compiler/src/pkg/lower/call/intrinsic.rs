@@ -42,7 +42,7 @@ impl<'a, 'b> Lowerer<'a, 'b> {
         rhs_reg: u16,
         sp: ModuleFileSpan,
     ) -> TcResult<TypeId> {
-        let prim = match self.types.table().kind(recv_ty) {
+        let prim = match self.compile.types.table().kind(recv_ty) {
             TyKind::Prim(p) if p.is_int() => *p,
             _ => return Err(()),
         };
@@ -385,7 +385,8 @@ impl<'a, 'b> Lowerer<'a, 'b> {
         let no = self.new_reg(TY_BOOL);
         self.emit(Op::ConstRaw { dst: no, bits: 0 }, sp);
         let ok = self.cmp(CmpOp::Eq, PrimTy::Bool, ovf, no, sp);
-        let tty = TypeComposing::tuple(vec![ty, TY_BOOL]).intern(self.types, self.names);
+        let tty = TypeComposing::tuple(vec![ty, TY_BOOL])
+            .intern(&mut self.compile.types, &mut self.compile.names);
         let dst = self.new_reg(tty);
         {
             let (argv_off, argc) = self.pool_args(&[r, ok]);
@@ -423,12 +424,12 @@ impl<'a, 'b> Lowerer<'a, 'b> {
                 hp.extend_from_slice(ptys);
                 let mut ha = vec![slot];
                 ha.extend_from_slice(args);
-                let out = self.intrinsic_host_call(fid, &hp, ret_ty, &ha, sp);
+                let out = self.intrinsic_host_call(fid, ret_ty, &ha, sp);
                 self.code.set_last_reg(out);
                 Ok(ret_ty)
             }
             NativeShape::Mint => {
-                let payload = self.intrinsic_host_call(fid, &[], TY_OPAQUE, &[], sp);
+                let payload = self.intrinsic_host_call(fid, TY_OPAQUE, &[], sp);
                 let dst = self.intrinsic_mint(ret_ty, payload, sp);
                 self.code.set_last_reg(dst);
                 Ok(ret_ty)
@@ -445,7 +446,7 @@ impl<'a, 'b> Lowerer<'a, 'b> {
                     },
                     sp,
                 );
-                let payload = self.intrinsic_host_call(fid, &[TY_OPAQUE], TY_OPAQUE, &[boxed], sp);
+                let payload = self.intrinsic_host_call(fid, TY_OPAQUE, &[boxed], sp);
                 let dst = self.intrinsic_mint(ret_ty, payload, sp);
                 let null = self.emit_null(sp);
                 self.emit(
@@ -468,8 +469,8 @@ impl<'a, 'b> Lowerer<'a, 'b> {
             NativeShape::SlotDowncast => {
                 let recv = recv_reg.ok_or(())?;
                 let slot = self.intrinsic_slot(recv, sp);
-                let opt = self.intrinsic_host_call(fid, &[TY_OPAQUE], TY_OPT_OPAQUE, &[slot], sp);
-                let elem = match *self.types.table().kind(ret_ty) {
+                let opt = self.intrinsic_host_call(fid, TY_OPT_OPAQUE, &[slot], sp);
+                let elem = match *self.compile.types.table().kind(ret_ty) {
                     TyKind::Opt { elem } => elem,
                     _ => TY_OPAQUE,
                 };
@@ -496,7 +497,7 @@ impl<'a, 'b> Lowerer<'a, 'b> {
                         dst: boxed,
                         obj: opt,
                         field: 0,
-                        repr: self.types.table().repr_of(TY_OPAQUE),
+                        repr: self.compile.types.table().repr_of(TY_OPAQUE),
                     },
                     sp,
                 );
@@ -529,12 +530,10 @@ impl<'a, 'b> Lowerer<'a, 'b> {
     fn intrinsic_host_call(
         &mut self,
         fid: u32,
-        params: &[TypeId],
         ret: TypeId,
         args: &[u16],
         sp: ModuleFileSpan,
     ) -> u16 {
-        let _ = params;
         let dst = self.new_reg(ret);
         let (argv_off, argc) = self.pool_args(args);
         self.emit(
@@ -571,7 +570,7 @@ impl<'a, 'b> Lowerer<'a, 'b> {
                 dst,
                 obj: recv,
                 field: 0,
-                repr: self.types.table().repr_of(TY_OPAQUE),
+                repr: self.compile.types.table().repr_of(TY_OPAQUE),
             },
             sp,
         );

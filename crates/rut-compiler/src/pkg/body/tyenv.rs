@@ -59,15 +59,7 @@ impl TyEnv {
     /// order (the decl's own bounds, then — for a method — the
     /// struct's `requires`); bound members resolve under the frame's
     /// substitution (a bound may name another generic parameter).
-    pub(crate) fn new(
-        scope: &PkgScope,
-        names: &mut Interner,
-        inputs: &CompileInputs,
-        hosts: &mut HostRows,
-        types: &mut Types,
-        build: &mut Build,
-        frame: TyEnvIn,
-    ) -> TyEnv {
+    pub(crate) fn new(compile: &mut Compile<'_>, frame: TyEnvIn) -> TyEnv {
         let mut env = TyEnv {
             ret_ty: TY_NIL,
             self_ty: frame.self_ty,
@@ -90,20 +82,13 @@ impl TyEnv {
             // union-SPELLED bounds register: a trait bound stays
             // admission-only, and its method calls keep resolving per
             // instantiation (the single-trait `K requires Trait` law)
-            if types.bound_is_union(scope, build, b.file, b.value) {
+            if compile.bound_is_union(b.file, b.value) {
                 union_bounds.insert(g.id, *b);
             }
             // a NON-union bound naming an interface arms param ident →
             // interface id, so a member call on a carried instantiation
             // binds through the bound's descriptor
-            let members = types.resolve_bound_members(
-                scope,
-                build,
-                names,
-                &mut AskCtx::new(inputs, scope, hosts),
-                *b,
-                subst.as_slice(),
-            );
+            let members = compile.resolve_bound_members(*b, subst.as_slice());
             for m in &members {
                 if let crate::pkg::resolve::BoundMember::Trait(tid) = m {
                     iface_bounds.entry(g.id).or_default().push(*tid);
@@ -283,8 +268,8 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
     /// This is the only door a `?T → T` peel may demand through: the
     /// assert (`e!`) is the ONE spelling, `deref_one` its ONE emission.
     pub(crate) fn demand_assert(&mut self, ty: TypeId, sp: ModuleFileSpan) -> TcResult<()> {
-        if let TyKind::Opt { .. } = self.types.table().kind(ty) {
-            self.build.err(
+        if let TyKind::Opt { .. } = self.compile.types.table().kind(ty) {
+            self.compile.build.err(
                 sp,
                 format!(
                     "`{}` derefs only through `!` — spell the assert (`v!`)",
@@ -301,7 +286,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
     /// `?T`). A non-Opt operand diagnoses (the type has no `?` to peel)
     /// and the poison row stays silent (the quiet-audit law).
     pub(crate) fn deref_ty(&mut self, ty: TypeId, sp: ModuleFileSpan) -> TcResult<TypeId> {
-        match self.types.table().kind(ty).clone() {
+        match self.compile.types.table().kind(ty).clone() {
             TyKind::Opt { elem } => Ok(elem),
             _ => {
                 // the check's placeholder world: peeling a `#<param>`
@@ -309,8 +294,8 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                 if self.placeholder_head(ty) {
                     return Ok(ty);
                 }
-                if !self.types.is_err(ty) {
-                    self.build.err(
+                if !self.compile.types.is_err(ty) {
+                    self.compile.build.err(
                         sp,
                         format!(
                             "`!` asserts non-nil — `{}` has no `?` to peel",
@@ -332,15 +317,6 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         let module = self.module();
         let subst = self.env.subst().to_vec();
         let self_ty = self.env.self_ty();
-        self.types.resolve(
-            self.build,
-            self.pkg_scope,
-            self.names,
-            &mut AskCtx::new(self.inputs, self.pkg_scope, self.hosts),
-            module,
-            node,
-            &subst,
-            self_ty,
-        )
+        self.compile.resolve_type(module, node, &subst, self_ty)
     }
 }

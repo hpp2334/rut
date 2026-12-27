@@ -8,10 +8,10 @@ use rut_ir::types::TypeId;
 use rut_ir::IdentId;
 
 use super::PkgScope;
-use crate::graph::ImportIndex;
 use crate::identity::Spec;
 use crate::keyed::{IfaceKey, NodeKey};
 use crate::module_tree::ModuleId;
+use crate::pkg::ImportIndex;
 
 impl<'a> PkgScope<'a> {
     /// the imported types, read (the conformance reader's foreign arm)
@@ -161,9 +161,9 @@ impl<'a> PkgScope<'a> {
                 return None;
             }
             match b.target {
-                crate::graph::ImportTarget::Own { target, .. }
-                | crate::graph::ImportTarget::OwnNamespace { target, .. } => Some(target),
-                crate::graph::ImportTarget::Dep { .. } => None,
+                crate::pkg::ImportTarget::Own { target, .. }
+                | crate::pkg::ImportTarget::OwnNamespace { target, .. } => Some(target),
+                crate::pkg::ImportTarget::Dep { .. } => None,
             }
         })
     }

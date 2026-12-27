@@ -44,10 +44,13 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             let (ptys, ret_ty, _) = self.iface_member_shape(rt, &ifaces, name, name_sp, sp)?;
             // the bound's member declares no binders — the gate
             let site_args = self.check_method_generics(name_text, 0, &generics)?;
-            let method_type_args: Vec<crate::keyed::TypeKey> =
-                site_args.iter().map(|t| self.types.key_of(*t)).collect();
+            let method_type_args: Vec<crate::keyed::TypeKey> = site_args
+                .iter()
+                .map(|t| self.compile.types.key_of(*t))
+                .collect();
             let bound = if ifaces.len() == 1 {
-                self.types
+                self.compile
+                    .types
                     .iface_key(ifaces[0])
                     .cloned()
                     .map(crate::keyed::BoundTarget::Iface)
@@ -56,7 +59,8 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                     ifaces
                         .iter()
                         .filter_map(|id| {
-                            self.types
+                            self.compile
+                                .types
                                 .iface_key(*id)
                                 .map(|k| crate::keyed::TypeKey::IfaceObj(k.clone()))
                         })
@@ -66,13 +70,13 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             self.record_open_target(
                 bound,
                 method_name.clone(),
-                self.types.key_of(rt),
+                self.compile.types.key_of(rt),
                 method_type_args,
             );
             // the receiver IS params[0]: the site's args exclude it,
             // the pool span does not
             if args.len() + 1 != ptys.len() {
-                self.build.err(
+                self.compile.build.err(
                     sp,
                     format!(
                         "call arity: {} args for {} params",
@@ -86,7 +90,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                 let want = ptys[i + 1];
                 let t = self.compile_expr(*a, Some(want))?;
                 if !self.widens_val(*a, t, want) {
-                    self.build.err(
+                    self.compile.build.err(
                         self.at_any(a.any()),
                         format!(
                             "argument {} is `{}`, `{}` expected",
@@ -104,22 +108,12 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             // the provision verdict, re-asked here so it rides the
             // check even when the gate above answered off a different
             // provenance
-            let members = self.types.resolve_bound_members(
-                self.pkg_scope,
-                self.build,
-                self.names,
-                &mut AskCtx::new(self.inputs, self.pkg_scope, self.hosts),
-                g,
-                self.env.subst(),
-            );
+            let members = self.compile.resolve_bound_members(g, self.env.subst());
             for m in &members {
                 let crate::pkg::resolve::BoundMember::Concrete(c) = m else {
                     continue;
                 };
-                if !self
-                    .types
-                    .member_has_method(self.pkg_scope, self.build, *c, name)
-                {
+                if !self.compile.member_has_method(*c, name) {
                     self.no_method_error(rt, name_text, sp);
                     return Err(());
                 }
@@ -134,18 +128,23 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             // is the union law's verdict).
             let bound = if let [crate::pkg::resolve::BoundMember::Concrete(c)] = members.as_slice()
             {
-                Some(crate::keyed::BoundTarget::Type(self.types.key_of(*c)))
+                Some(crate::keyed::BoundTarget::Type(
+                    self.compile.types.key_of(*c),
+                ))
             } else {
                 Some(crate::keyed::BoundTarget::Union(
                     members
                         .iter()
                         .map(|m| match m {
-                            crate::pkg::resolve::BoundMember::Concrete(c) => self.types.key_of(*c),
+                            crate::pkg::resolve::BoundMember::Concrete(c) => {
+                                self.compile.types.key_of(*c)
+                            }
                             crate::pkg::resolve::BoundMember::Trait(t) => self
+                                .compile
                                 .types
                                 .iface_key(*t)
                                 .map(|k| crate::keyed::TypeKey::IfaceObj(k.clone()))
-                                .unwrap_or_else(|| self.types.key_of(rt)),
+                                .unwrap_or_else(|| self.compile.types.key_of(rt)),
                         })
                         .collect(),
                 ))
@@ -153,52 +152,44 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             self.record_open_target(
                 bound,
                 method_name.clone(),
-                self.types.key_of(rt),
+                self.compile.types.key_of(rt),
                 Vec::new(),
             );
             let first_member = members.iter().find_map(|m| match m {
                 crate::pkg::resolve::BoundMember::Concrete(c) => Some(*c),
                 _ => None,
             });
-            let member_ret = first_member.and_then(|c| match self.types.table().kind(c) {
+            let member_ret = first_member.and_then(|c| match self.compile.types.table().kind(c) {
                 TyKind::Prim(_) => {
-                    let i = self.pkg_scope.builtin_impl(name, c)?;
+                    let i = self.compile.scope.builtin_impl(name, c)?;
                     Some(match i {
                         rut_ir::ops::Intrinsic::CheckedAdd
                         | rut_ir::ops::Intrinsic::CheckedSub
                         | rut_ir::ops::Intrinsic::CheckedMul => {
                             crate::pkg::state::TypeComposing::tuple(vec![c, TY_BOOL])
-                                .intern(self.types, self.names)
+                                .intern(&mut self.compile.types, &mut self.compile.names)
                         }
                         _ => c,
                     })
                 }
                 TyKind::Struct { .. } => {
                     let entry = self
+                        .compile
                         .build
                         .decls()
                         .iter()
                         .find(|d| {
                             matches!(&d.kind, crate::keyed::DeclSpec::Struct { .. })
-                                && self.types.decl_ty(d) == c
+                                && self.compile.types.decl_ty(d) == c
                         })?
                         .clone();
                     let methods = self.local_struct_methods(&entry);
                     let (_, mnode) = methods.into_iter().find(|(n, _)| *n == name)?;
-                    let md = mnode.get(self.pkg_scope.files());
+                    let md = mnode.get(self.compile.scope.files());
                     let is_async = md.is_async();
-                    let ret = md.ret.map(|r| {
-                        self.types.resolve(
-                            self.build,
-                            self.pkg_scope,
-                            self.names,
-                            &mut AskCtx::new(self.inputs, self.pkg_scope, self.hosts),
-                            mnode.file,
-                            r,
-                            &[],
-                            None,
-                        )
-                    });
+                    let ret = md
+                        .ret
+                        .map(|r| self.compile.resolve_type(mnode.file, r, &[], None));
                     ret.map(|t| self.future_ret(is_async, t))
                 }
                 _ => None,
@@ -217,7 +208,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         // the call defers there, answered by the site's expected type or
         // the placeholder type itself (unknown)
         let ret_ty = expected.unwrap_or(rt);
-        self.record_open_target(None, method_name, self.types.key_of(rt), Vec::new());
+        self.record_open_target(None, method_name, self.compile.types.key_of(rt), Vec::new());
         let mut arg_tys: Vec<TypeId> = Vec::new();
         for a in &args {
             let t = self.compile_expr(*a, None)?;

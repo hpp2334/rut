@@ -8,8 +8,6 @@ impl<'a, 'b> Lowerer<'a, 'b> {
     #[allow(clippy::too_many_arguments)]
     pub(crate) fn lower_interface_call(
         &mut self,
-        ir: &TypedIr,
-        node: IrNode,
         call: &CallIr,
         iface: &IfaceKey,
         method: u16,
@@ -18,18 +16,20 @@ impl<'a, 'b> Lowerer<'a, 'b> {
         node_ty: &TypeKey,
         sp: ModuleFileSpan,
     ) -> TcResult<TypeId> {
-        let _ = ir;
-        let _ = node;
         let rreg = recv_reg.unwrap_or(NOREG);
         let iface_ty = self.ty(&TypeKey::IfaceObj(iface.clone()))?;
-        let TyKind::IfaceObj { iface_id, .. } = *self.types.table().kind(iface_ty) else {
+        let TyKind::IfaceObj { iface_id, .. } = *self.compile.types.table().kind(iface_ty) else {
             return Err(());
         };
         let _ = (call, node_ty);
-        let desc = self.types.iface(iface_id).clone();
+        let desc = self.compile.types.iface(iface_id).clone();
         let m = desc.methods.get(method as usize).ok_or(())?;
         let ret_ty = m.ret;
-        let slot = self.types.iface_slot(iface_id, method as u32).ok_or(())?;
+        let slot = self
+            .compile
+            .types
+            .iface_slot(iface_id, method as u32)
+            .ok_or(())?;
         let dst = if ret_ty == TY_NIL {
             None
         } else {

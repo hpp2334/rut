@@ -3,17 +3,14 @@
 //! home, the resolvers ask. The binder kinds and the capability
 //! gate's message ride beside them.
 
+use crate::pkg::Compile;
 use rut_ast::*;
 use rut_ir::types::{FieldVis, TyKind, TypeId};
 use rut_ir::{sym, IdentId};
 
 use super::PkgScope;
-use crate::graph::CompileInputs;
 use crate::keyed::DeclSpec;
 use crate::module_tree::ModuleId;
-use crate::pkg::build::Build;
-use crate::pkg::label::ty_name_of;
-use crate::pkg::state::Types;
 use crate::session::files::ModuleFileSpan;
 
 impl<'a> PkgScope<'a> {
@@ -100,7 +97,7 @@ impl<'a> PkgScope<'a> {
             .find(|b| {
                 b.file == other
                     && b.name(self.files()).ident == name.ident
-                    && matches!(b.target, crate::graph::ImportTarget::Own { .. })
+                    && matches!(b.target, crate::pkg::ImportTarget::Own { .. })
             })
             .map(|b| {
                 format!(
@@ -125,7 +122,7 @@ impl<'a> PkgScope<'a> {
         &self,
         in_: ModuleId,
         name: rut_ast::Name,
-        inputs: &crate::graph::CompileInputs,
+        inputs: &crate::pkg::CompileInputs,
     ) -> Option<String> {
         (!inputs.dep_exports_named(name.ident).is_empty()).then(|| {
             format!(
@@ -261,153 +258,6 @@ impl<'a> PkgScope<'a> {
         ))
     }
 
-    /// The member-visibility law, the FIELD lanes (a `.field` read, a
-    /// field write, a literal naming the field): may the CURRENT module
-    /// see `ty`'s field `name`? Two halves, one door:
-    ///
-    /// - a record this unit holds a DECL for (own structs, their
-    ///   instantiations) answers from the AST — the decl's own member
-    ///   list is the dial (the generic template keeps no resolved field
-    ///   table; its instantiations re-read the decl). The field law has
-    ///   the field's own dial, so a private field is visible only inside
-    ///   its declaring module.
-    /// - a record with no decl here (a used foreign struct, a mirror
-    ///   instantiation — `find_data` misses) answers from the CARRIED
-    ///   rows: the exports carry each field's dial ([`FieldVis`],
-    ///   stamped at the exporter's collection, copied by every mirror
-    ///   rebuild, riding the wire). `Pub` passes and every other dial
-    ///   refuses cross-package (the strict check, never the module
-    ///   predicate: `pub(pkg)` names one package, and this is not it).
-    ///
-    /// `None` = visible; `Some` spells the crossing fix — the phase-1
-    /// wording family, the owner (the struct) prefixed.
-    #[allow(clippy::too_many_arguments)] // the field-visibility door's whole context
-    pub(crate) fn field_vis_err(
-        &self,
-        inputs: &CompileInputs,
-        build: &Build<'_>,
-        in_: ModuleId,
-        types: &Types,
-        ty: TypeId,
-        name: IdentId,
-        label: &str,
-    ) -> Option<String> {
-        let dname = types.inst_data().get(&ty).map(|(d, _)| *d).or_else(|| {
-            build
-                .decls()
-                .iter()
-                .find(|d| matches!(&d.kind, DeclSpec::Struct { .. }) && types.decl_ty(d) == ty)
-                .map(|d| d.name.id)
-        });
-        if let Some(dname) = dname {
-            if let Some(d) = build.find_data(self, dname) {
-                let decl_ast = self.files().ast(d.key.module);
-                let members: Vec<FieldRef> = {
-                    let any = rut_ast::AnyHandle {
-                        kind: d.key.node.kind,
-                        idx: d.key.node.idx,
-                    };
-                    any.downcast::<rut_ast::StructNode>()
-                        .map(|h| h.get(decl_ast).fields.clone())
-                        .unwrap_or_default()
-                };
-                let fvis = members
-                    .iter()
-                    .find_map(|&f| {
-                        let FieldRef::Field(fh) = f else {
-                            return None;
-                        };
-                        let fd = fh.get(decl_ast);
-                        (fd.name.ident == name).then_some(fd.vis())
-                    })
-                    .flatten();
-                let owner = d.name.text.as_ref();
-                let sp = {
-                    let any = rut_ast::AnyHandle {
-                        kind: d.key.node.kind,
-                        idx: d.key.node.idx,
-                    };
-                    self.at_any(d.key.module, any)
-                };
-                return self.member_vis_err(in_, owner, sp, label, fvis);
-            }
-        }
-        self.carried_field_vis_err(inputs, build, types, ty, name, label)
-    }
-
-    /// THE CONST FIELD LAW's write gate — `None` = writable. One source:
-    /// the field row (stamped from the declaring AST at collection,
-    /// carried on the wire for foreign rows). Constness is absolute,
-    /// never module-relative: no AST half, no origin ledger.
-    pub(crate) fn field_write_err(
-        &self,
-        inputs: &CompileInputs,
-        types: &Types,
-        ty: TypeId,
-        name: IdentId,
-    ) -> Option<String> {
-        let TyKind::Struct { fields } = types.table().kind(ty) else {
-            return None;
-        };
-        let f = fields.iter().find(|f| f.name.id == name)?;
-        f.is_const.then(|| {
-            format!(
-                "cannot reassign `{}.{}` — a `const` field is not reassignable",
-                crate::pkg::label::ty_name_of(self, inputs, types, ty),
-                f.name.text
-            )
-        })
-    }
-
-    /// The field gate's carried half: `ty`'s row answers from the
-    /// descriptor its exports carry (see [`PkgScope::field_vis_err']). A field
-    /// this unit never declared takes the declaring package from the
-    /// binding ledger (`foreign_origins`, the mirror's `owner_of_data`
-    /// fallback). `None` = visible.
-    pub(crate) fn carried_field_vis_err(
-        &self,
-        inputs: &CompileInputs,
-        build: &Build<'_>,
-        types: &Types,
-        ty: TypeId,
-        name: IdentId,
-        label: &str,
-    ) -> Option<String> {
-        let TyKind::Struct { fields } = types.table().kind(ty) else {
-            return None;
-        };
-        let fvis = fields.iter().find(|f| f.name.id == name)?.vis;
-        if fvis == FieldVis::Pub {
-            return None;
-        }
-        let dname = types
-            .inst_data()
-            .get(&ty)
-            .map(|(d, _)| *d)
-            .unwrap_or_else(|| types.table().type_at(ty).name.id);
-        // the origin ledger spells the package key (`name@hash` in the
-        // linked flows); the diagnostic names the package
-        let origin = self
-            .foreign_origins
-            .get(&dname)
-            .cloned()
-            .unwrap_or_else(|| self.owner_of_data(dname));
-        let owner = build
-            .find_data(self, dname)
-            .map(|d| d.name.text.to_string())
-            .or_else(|| {
-                types
-                    .table()
-                    .try_type_at(ty)
-                    .map(|_| ty_name_of(self, inputs, types, ty))
-            })
-            .unwrap_or_default();
-        Some(format!(
-            "`{owner}.{label}` — {}",
-            self.carried_vis_hint(label, origin.pkg(), fvis)
-        ))
-    }
-
     /// The crossing-fix hint for a CARRIED field's dial: each tier
     /// names the dial, the package that holds it, and the one widening
     /// that crosses — `public` (the [`PkgScope::vis_hint'] conventions,
@@ -466,4 +316,150 @@ impl NameKind {
 /// all spell it.
 pub(crate) fn gate_msg(key: &str) -> String {
     format!("`builtin`'s `{key}` is gated — declare `builtin: {{ {key}: true }}` in rut.jsonc")
+}
+
+impl Compile<'_> {
+    /// The field gate's carried half: `ty`'s row answers from the
+    /// descriptor its exports carry (see [`PkgScope::field_vis_err']). A field
+    /// this unit never declared takes the declaring package from the
+    /// binding ledger (`foreign_origins`, the mirror's `owner_of_data`
+    /// fallback). `None` = visible.
+    pub(crate) fn carried_field_vis_err(
+        &self,
+        ty: TypeId,
+        name: IdentId,
+        label: &str,
+    ) -> Option<String> {
+        let TyKind::Struct { fields } = self.types.table().kind(ty) else {
+            return None;
+        };
+        let fvis = fields.iter().find(|f| f.name.id == name)?.vis;
+        if fvis == FieldVis::Pub {
+            return None;
+        }
+        let dname = self
+            .types
+            .inst_data()
+            .get(&ty)
+            .map(|(d, _)| *d)
+            .unwrap_or_else(|| self.types.table().type_at(ty).name.id);
+        // the origin ledger spells the package key (`name@hash` in the
+        // linked flows); the diagnostic names the package
+        let origin = self
+            .scope
+            .foreign_origins
+            .get(&dname)
+            .cloned()
+            .unwrap_or_else(|| self.scope.owner_of_data(dname));
+        let owner = self
+            .build
+            .find_data(&self.scope, dname)
+            .map(|d| d.name.text.to_string())
+            .or_else(|| {
+                self.types
+                    .table()
+                    .try_type_at(ty)
+                    .map(|_| self.ty_name(ty).text.to_string())
+            })
+            .unwrap_or_default();
+        Some(format!(
+            "`{owner}.{label}` — {}",
+            self.scope.carried_vis_hint(label, origin.pkg(), fvis)
+        ))
+    }
+
+    /// THE CONST FIELD LAW's write gate — `None` = writable. One source:
+    /// the field row (stamped from the declaring AST at collection,
+    /// carried on the wire for foreign rows). Constness is absolute,
+    /// never module-relative: no AST half, no origin ledger.
+    pub(crate) fn field_write_err(&self, ty: TypeId, name: IdentId) -> Option<String> {
+        let TyKind::Struct { fields } = self.types.table().kind(ty) else {
+            return None;
+        };
+        let f = fields.iter().find(|f| f.name.id == name)?;
+        f.is_const.then(|| {
+            format!(
+                "cannot reassign `{}.{}` — a `const` field is not reassignable",
+                self.ty_name(ty).text,
+                f.name.text
+            )
+        })
+    }
+
+    /// The member-visibility law, the FIELD lanes (a `.field` read, a
+    /// field write, a literal naming the field): may the CURRENT module
+    /// see `ty`'s field `name`? Two halves, one door:
+    ///
+    /// - a record this unit holds a DECL for (own structs, their
+    ///   instantiations) answers from the AST — the decl's own member
+    ///   list is the dial (the generic template keeps no resolved field
+    ///   table; its instantiations re-read the decl). The field law has
+    ///   the field's own dial, so a private field is visible only inside
+    ///   its declaring module.
+    /// - a record with no decl here (a used foreign struct, a mirror
+    ///   instantiation — `find_data` misses) answers from the CARRIED
+    ///   rows: the exports carry each field's dial ([`FieldVis`],
+    ///   stamped at the exporter's collection, copied by every mirror
+    ///   rebuild, riding the wire). `Pub` passes and every other dial
+    ///   refuses cross-package (the strict check, never the module
+    ///   predicate: `pub(pkg)` names one package, and this is not it).
+    ///
+    /// `None` = visible; `Some` spells the crossing fix — the phase-1
+    /// wording family, the owner (the struct) prefixed.
+    pub(crate) fn field_vis_err(
+        &self,
+        in_: ModuleId,
+        ty: TypeId,
+        name: IdentId,
+        label: &str,
+    ) -> Option<String> {
+        let dname = self
+            .types
+            .inst_data()
+            .get(&ty)
+            .map(|(d, _)| *d)
+            .or_else(|| {
+                self.build
+                    .decls()
+                    .iter()
+                    .find(|d| {
+                        matches!(&d.kind, DeclSpec::Struct { .. }) && self.types.decl_ty(d) == ty
+                    })
+                    .map(|d| d.name.id)
+            });
+        if let Some(dname) = dname {
+            if let Some(d) = self.build.find_data(&self.scope, dname) {
+                let decl_ast = self.scope.files().ast(d.key.module);
+                let members: Vec<FieldRef> = {
+                    let any = rut_ast::AnyHandle {
+                        kind: d.key.node.kind,
+                        idx: d.key.node.idx,
+                    };
+                    any.downcast::<rut_ast::StructNode>()
+                        .map(|h| h.get(decl_ast).fields.clone())
+                        .unwrap_or_default()
+                };
+                let fvis = members
+                    .iter()
+                    .find_map(|&f| {
+                        let FieldRef::Field(fh) = f else {
+                            return None;
+                        };
+                        let fd = fh.get(decl_ast);
+                        (fd.name.ident == name).then_some(fd.vis())
+                    })
+                    .flatten();
+                let owner = d.name.text.as_ref();
+                let sp = {
+                    let any = rut_ast::AnyHandle {
+                        kind: d.key.node.kind,
+                        idx: d.key.node.idx,
+                    };
+                    self.scope.at_any(d.key.module, any)
+                };
+                return self.scope.member_vis_err(in_, owner, sp, label, fvis);
+            }
+        }
+        self.carried_field_vis_err(ty, name, label)
+    }
 }

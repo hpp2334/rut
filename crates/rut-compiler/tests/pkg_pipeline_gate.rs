@@ -1,6 +1,6 @@
 //! The package-pipeline gate: a package's compile is ONE ordered list of
-//! named stages — `pipeline::compile`/`run` (`pkg/pipeline.rs`) is the only
-//! place the order lives, no stage calls another, and the schedule
+//! named stages — `Compile::compile`/`run`/`schedule` (`pkg/pipeline.rs`) is the
+//! only place the order lives, no stage calls another, and the schedule
 //! never regrows into a body. Walks this crate's `src` (the same
 //! scanner stance as `capsule_gate.rs` — the gates carry their own
 //! copy) and fails naming file + line when:
@@ -265,11 +265,25 @@ fn the_package_compiles_as_one_schedule() {
     // the retired spellings, raw text (comments included)
     for file in src_files() {
         let text = std::fs::read_to_string(&file).expect("read src file");
-        for retired in ["compile_program_inner", "compile_program"] {
+        for retired in ["compile_program_inner", "compile_program", "pkg::compile("] {
             if text.contains(retired) {
                 hits.push(format!("{}: the retired `{retired}`", file.display()));
             }
         }
+    }
+    let pipeline = src.join("pkg").join("pipeline.rs");
+    let pipeline_text = std::fs::read_to_string(&pipeline).expect("read pkg/pipeline.rs");
+    if pipeline_text.contains("fn run<") {
+        hits.push(format!(
+            "{}: the retired free `fn run<`",
+            pipeline.display()
+        ));
+    }
+    if !pipeline_text.contains("fn schedule(&mut self)") {
+        hits.push(format!(
+            "{}: the schedule method is missing",
+            pipeline.display()
+        ));
     }
     // no lint silence and no second diagnostic list in a stage file
     for file in pipeline_files() {
@@ -293,6 +307,18 @@ fn the_package_compiles_as_one_schedule() {
             "crate::pkg::imports",
             "crate::pkg::exports",
             "crate::pkg::bodies",
+            "host::lay(",
+            "bind::deps(",
+            "bind::must_bind(",
+            "declare::all(",
+            "typecheck::own(",
+            "templates::typecheck(",
+            "bodies::run(",
+            "mono::build_vtables(",
+            "mono::disposal_impls(",
+            "exports::mint_rows(",
+            "templates::enumerate_closed_unions(",
+            "data::snapshot(",
         ] {
             if text.contains(stage) {
                 hits.push(format!("{}: `{stage}`", file.display()));

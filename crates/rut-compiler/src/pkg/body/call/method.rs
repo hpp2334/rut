@@ -38,7 +38,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                 let id = ph.get(self.ast()).segs[0].name.ident;
                 self.fn_scope
                     .lookup(id)
-                    .map(|(lr, l)| (lr, self.types.key_of(l.ty())))
+                    .map(|(lr, l)| (lr, self.compile.types.key_of(l.ty())))
             }
             _ => None,
         };
@@ -80,9 +80,10 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             args: args_nodes,
         };
         let is_open = self
+            .compile
             .types
             .lookup_key(&recv_ty)
-            .is_some_and(|t| self.types.is_placeholder(t));
+            .is_some_and(|t| self.compile.types.is_placeholder(t));
         let node_key = if is_open {
             crate::keyed::TypeKey::Member {
                 receiver: Box::new(recv_ty.clone()),
@@ -92,7 +93,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                 },
             }
         } else {
-            self.types.key_of(ty)
+            self.compile.types.key_of(ty)
         };
         let kind = crate::typed::Kind::Method { call, name };
         self.recorder.node(kind, node_key, m, sp);
@@ -136,7 +137,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         // their own decl.
         if !generics.is_empty()
             && matches!(
-                self.types.table().kind(rt),
+                self.compile.types.table().kind(rt),
                 TyKind::Prim(_) | TyKind::Str | TyKind::Bytes
             )
         {
@@ -147,9 +148,9 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         // primitive (no `import`), lowered inline off the receiver's width.
         // The receiver compiled once above; its register is reused, so a
         // side-effecting receiver still evaluates exactly once.
-        if let Some(i) = self.pkg_scope.builtin_impl(name, rt) {
+        if let Some(i) = self.compile.scope.builtin_impl(name, rt) {
             let [rhs, ..] = &args[..] else {
-                self.build.err(
+                self.compile.build.err(
                     sp,
                     format!(
                         "`{}.{}` takes one argument — `x.{}(y)`",
@@ -179,10 +180,10 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         // to the instantiating compile (its concrete struct-ness is known
         // there).
         if !generics.is_empty()
-            && !matches!(self.types.table().kind(rt), TyKind::Struct { .. })
+            && !matches!(self.compile.types.table().kind(rt), TyKind::Struct { .. })
             && !self.placeholder_head(rt)
         {
-            self.build.err(sp, "generic method calls are not supported on this receiver — only struct methods take type arguments (the `store.get<T>` family)");
+            self.compile.build.err(sp, "generic method calls are not supported on this receiver — only struct methods take type arguments (the `store.get<T>` family)");
             return Err(());
         }
         if let Some(ty) =
@@ -192,8 +193,8 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         }
         // builtin members: `opaque` rejects methods — its one member is
         // the engine's downcast static
-        if self.types.table().kind(rt).clone() == TyKind::Opaque {
-            self.build.err(
+        if self.compile.types.table().kind(rt).clone() == TyKind::Opaque {
+            self.compile.build.err(
                 sp,
                 "`opaque` has no methods in this build — recover with `opaque::downcast<T>(o)`",
             );
@@ -217,7 +218,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         // against the bound's descriptor (typecheck-only mode mints no
         // call target). A hint window's placeholder row is in no
         // body's substitution, so it never passes the gate.
-        if self.types.is_own_placeholder(rt) && self.env.binds(rt) {
+        if self.compile.types.is_own_placeholder(rt) && self.env.binds(rt) {
             return self.compile_placeholder_member_call(
                 rt, name, name_sp, &name_text, rreg, generics, args, expected, sp,
             );
@@ -225,7 +226,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         // primitives take no member surface beyond core's `builtin
         // impl` (checked above): capability on a primitive is
         // manufactured by spelling a wrapper struct
-        if matches!(self.types.table().kind(rt), TyKind::Prim(_)) {
+        if matches!(self.compile.types.table().kind(rt), TyKind::Prim(_)) {
             self.no_method_error(rt, &name_text, sp);
             return Err(());
         }
@@ -234,7 +235,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         )? {
             return Ok(ty);
         }
-        self.build.err(
+        self.compile.build.err(
             sp,
             format!(
                 "`{}` has no method `{}` in this build",
@@ -270,7 +271,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                 rt
             }
         };
-        if self.types.is_err(rt) {
+        if self.compile.types.is_err(rt) {
             return Err(());
         }
         Ok((rt, 0))
@@ -293,26 +294,31 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         // user types: inherent methods first (direct), then trait impls
         // — statically bound for this concrete receiver (nominal, RFC
         // 0012 §5: an impl is registered for exactly this (trait, type))
-        if let TyKind::Struct { .. } = self.types.table().kind(rt).clone() {
+        if let TyKind::Struct { .. } = self.compile.types.table().kind(rt).clone() {
             // the receiver is either an instantiated generic (decl + args in
             // `inst_data`) or a local non-generic record. An
             // owner-anchored body's first touch may race the carried-row
             // dedup (the instantiation arrived as a carried row) — force
             // the inst row so the unit's own struct answers.
-            let target = match self.types.inst_data().get(&rt).cloned() {
+            let target = match self.compile.types.inst_data().get(&rt).cloned() {
                 Some((dname, cargs)) => Some((dname, cargs)),
                 None => self
+                    .compile
                     .build
                     .decls()
                     .iter()
                     .find(|d| {
                         matches!(&d.kind, crate::keyed::DeclSpec::Struct { .. })
-                            && self.types.decl_ty(d) == rt
+                            && self.compile.types.decl_ty(d) == rt
                     })
                     .map(|d| (d.name.id, vec![])),
             };
             let found = target.and_then(|(dname, cargs)| {
-                let entry = self.build.find_data(self.pkg_scope, dname)?.clone();
+                let entry = self
+                    .compile
+                    .build
+                    .find_data(&self.compile.scope, dname)?
+                    .clone();
                 let methods = self.local_struct_methods(&entry);
                 methods
                     .iter()
@@ -323,15 +329,15 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                 // the member-visibility law: a plain method is
                 // module-private — the call site's module must see the
                 // declaring module through the dial
-                let mvis = mnode.get(self.pkg_scope.files()).vis();
-                if let Some(msg) = self.pkg_scope.member_vis_err(
+                let mvis = mnode.get(self.compile.scope.files()).vis();
+                if let Some(msg) = self.compile.scope.member_vis_err(
                     self.module(),
                     &self.type_label_text(dname),
-                    mnode.span(self.pkg_scope.files()),
+                    mnode.span(self.compile.scope.files()),
                     name_text,
                     mvis,
                 ) {
-                    self.build.err(sp, msg);
+                    self.compile.build.err(sp, msg);
                     return Err(());
                 }
                 return self
@@ -364,9 +370,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             // binds through the bound's descriptor — the mirror's
             // ledger row names the type's HOME unit, link unifies it
             // with the real body
-            if self.types.type_is_carried(self.pkg_scope, self.build, rt)
-                && !self.types.is_placeholder(rt)
-            {
+            if self.compile.type_is_carried(rt) && !self.compile.types.is_placeholder(rt) {
                 if let Some(ifaces) = self.env.subst().iter().find_map(|(n, t)| {
                     if *t == rt {
                         self.env.ifaces_of(n.id).map(<[u32]>::to_vec)
@@ -381,7 +385,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                     // the receiver IS params[0] (the one-signature law):
                     // the site's args exclude it, the pool span does not
                     if args.len() + 1 != ptys.len() {
-                        self.build.err(
+                        self.compile.build.err(
                             sp,
                             format!(
                                 "call arity: {} args for {} params",
@@ -395,7 +399,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                         let want = ptys[i + 1];
                         let t = self.compile_expr(*a, Some(want))?;
                         if !self.widens_val(*a, t, want) {
-                            self.build.err(
+                            self.compile.build.err(
                                 self.at_any(a.any()),
                                 format!(
                                     "argument {} is `{}`, `{}` expected",
@@ -408,11 +412,13 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                     }
                     let _fid = self.mirror_carried(rt, decl_iface, name);
                     if let Some((ih, midx, subst)) =
-                        self.types.find_foreign_method(self.pkg_scope, rt, name)
+                        self.compile
+                            .types
+                            .find_foreign_method(&self.compile.scope, rt, name)
                     {
-                        let takes_self = self.types.exported_method_takes_self(
-                            self.pkg_scope.foreign_inherents()[ih].target,
-                            &self.pkg_scope.foreign_inherents()[ih].methods[midx],
+                        let takes_self = self.compile.types.exported_method_takes_self(
+                            self.compile.scope.foreign_inherents()[ih].target,
+                            &self.compile.scope.foreign_inherents()[ih].methods[midx],
                         );
                         self.record_foreign_method_target(
                             ih, midx, rt, &subst, &ptys, ret_ty, takes_self, None,
@@ -449,7 +455,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             let last_sp = self.at_any(generics[generics.len() - 1].any());
             let lo = self.at_any(generics[0].any()).span().lo;
             let hi = last_sp.span().hi;
-            self.build.err(
+            self.compile.build.err(
                 last_sp.range(lo, hi),
                 format!(
                     "`{name}` takes {} type argument(s), {} given",
@@ -470,10 +476,11 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         // the quiet-audit law (receiver silence): the poison row never
         // reaches the residue — every caller lane is guarded upstream;
         // this is the belt to the suspenders
-        if self.types.is_err(rt) {
+        if self.compile.types.is_err(rt) {
             return;
         }
-        self.build
+        self.compile
+            .build
             .err(sp, format!("`{}` has no method `{name}`", self.ty_name(rt)));
     }
 
@@ -487,12 +494,12 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         rt: TypeId,
         name: IdentId,
     ) -> Option<ForeignInherentHit> {
-        let (dname, cargs) = match self.types.inst_data().get(&rt) {
+        let (dname, cargs) = match self.compile.types.inst_data().get(&rt) {
             Some((d, args)) => (Some(*d), args.clone()),
             None => (None, vec![]),
         };
-        for (i, ih) in self.pkg_scope.foreign_inherents().iter().enumerate() {
-            let generic = dname.and_then(|d| self.pkg_scope.foreign_generics_of().get(&d));
+        for (i, ih) in self.compile.scope.foreign_inherents().iter().enumerate() {
+            let generic = dname.and_then(|d| self.compile.scope.foreign_generics_of().get(&d));
             let hit = ih.target == rt || generic.is_some_and(|g| g.template == ih.target);
             if !hit {
                 continue;
@@ -547,11 +554,11 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         // the receiver IS params[0] (the one-signature law): an
         // interface member's receiver is its own object type; a static
         // contract member spells a plain parameter there
-        let takes_recv = param_tys
-            .first()
-            .is_some_and(|&t| matches!(self.types.table().kind(t), TyKind::IfaceObj { .. }));
+        let takes_recv = param_tys.first().is_some_and(|&t| {
+            matches!(self.compile.types.table().kind(t), TyKind::IfaceObj { .. })
+        });
         if args.len() + usize::from(takes_recv) != param_tys.len() {
-            self.build.err(
+            self.compile.build.err(
                 sp,
                 format!(
                     "call arity: {} args for {} params",
@@ -566,7 +573,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             let want = param_tys[i + skip];
             let t = self.compile_expr(*a, Some(want))?;
             if !self.widens_val(*a, t, want) {
-                self.build.err(
+                self.compile.build.err(
                     self.at_any(a.any()),
                     format!(
                         "argument {} is `{}`, `{}` expected",

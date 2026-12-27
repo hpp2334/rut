@@ -47,7 +47,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         } else {
             (None, None)
         };
-        let ty = self.types.key_of(res.unwrap_or(TY_NIL));
+        let ty = self.compile.types.key_of(res.unwrap_or(TY_NIL));
         let kind = crate::typed::Kind::Block {
             value: true,
             stmts,
@@ -134,9 +134,11 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                 else {
                     return None;
                 };
-                let ai = self.types.lookup_key(a)?;
-                let bi = self.types.lookup_key(b)?;
-                if self.types.is_own_placeholder(ai) || self.types.is_own_placeholder(bi) {
+                let ai = self.compile.types.lookup_key(a)?;
+                let bi = self.compile.types.lookup_key(b)?;
+                if self.compile.types.is_own_placeholder(ai)
+                    || self.compile.types.is_own_placeholder(bi)
+                {
                     return None;
                 }
                 Some(((ai == bi) == (*op == BinKind::Eq)) as u64)
@@ -171,7 +173,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             has_else,
             value_mode: true,
         };
-        let ty = self.types.key_of(res.unwrap_or(TY_NIL));
+        let ty = self.compile.types.key_of(res.unwrap_or(TY_NIL));
         self.recorder.node(kind, ty, m, self.at_any(node.any()));
         Ok(res)
     }
@@ -238,8 +240,8 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         match (t1, t2) {
             (Some(a), Some(b)) => {
                 if a != b
-                    && !self.types.is_err(a)
-                    && !self.types.is_err(b)
+                    && !self.compile.types.is_err(a)
+                    && !self.compile.types.is_err(b)
                     && !self.placeholder_mentions(a)
                     && !self.placeholder_mentions(b)
                 {
@@ -247,7 +249,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                         ElseBranch::Block(b) => self.at(b),
                         ElseBranch::If(h) => self.at(h),
                     };
-                    self.build.err(
+                    self.compile.build.err(
                         esp,
                         format!(
                             "`if` arms must agree: `{}` vs `{}`",
@@ -292,7 +294,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             rest: ch[1..].to_vec(),
             has_else,
         };
-        let ty = self.types.key_of(res.unwrap_or(TY_NIL));
+        let ty = self.compile.types.key_of(res.unwrap_or(TY_NIL));
         self.recorder.node(kind, ty, m, sp);
         Ok(res)
     }
@@ -365,8 +367,8 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         let value: Option<TypeId> = match (t1, t2) {
             (Some(a), Some(b)) => {
                 if a != b
-                    && !self.types.is_err(a)
-                    && !self.types.is_err(b)
+                    && !self.compile.types.is_err(a)
+                    && !self.compile.types.is_err(b)
                     && !self.placeholder_mentions(a)
                     && !self.placeholder_mentions(b)
                 {
@@ -375,7 +377,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                         Some(ElseBranch::If(h)) => self.at(h),
                         None => sp,
                     };
-                    self.build.err(
+                    self.compile.build.err(
                         esp,
                         format!(
                             "`if` arms must agree: `{}` vs `{}`",
@@ -416,7 +418,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             tail,
             tail_if: None,
         };
-        let ty = self.types.key_of(TY_NIL);
+        let ty = self.compile.types.key_of(TY_NIL);
         self.recorder.node(kind, ty, m, self.at(h));
         Ok(())
     }
@@ -512,8 +514,8 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             },
         };
         if tail_ty == TY_NIL {
-            if ret_ty != TY_NIL && !self.types.is_err(ret_ty) {
-                self.build.err(
+            if ret_ty != TY_NIL && !self.compile.types.is_err(ret_ty) {
+                self.compile.build.err(
                     sp_lo.range(sp_lo.value.lo, sp_lo.value.lo),
                     format!(
                         "tail type mismatch: `{}` expected, `nil` is the body's tail",
@@ -529,7 +531,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             None => self.widens(tail_ty, ret_ty),
         };
         if !ok {
-            self.build.err(
+            self.compile.build.err(
                 sp_lo.range(sp_lo.value.lo, sp_lo.value.lo),
                 format!(
                     "tail type mismatch: `{}` expected, `{}` is the body's tail",

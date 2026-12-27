@@ -32,7 +32,8 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         } else {
             crate::typed::Kind::Path { plan }
         };
-        self.recorder.node(kind, self.types.key_of(ty), m, sp);
+        self.recorder
+            .node(kind, self.compile.types.key_of(ty), m, sp);
         Ok(ty)
     }
 
@@ -72,14 +73,18 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         }
         // a package's name as the head: packages are imported, never
         // spelled as heads — the S7 refusal names the fix
-        if let Some(msg) = self.pkg_scope.pkg_head_refusal(self.module(), segs[0].name) {
-            self.build.err(sp, msg);
+        if let Some(msg) = self
+            .compile
+            .scope
+            .pkg_head_refusal(self.module(), segs[0].name)
+        {
+            self.compile.build.err(sp, msg);
             return Err(());
         }
         if self.fn_scope.is_poisoned(segs[0].name.ident) {
             return Err(()); // the failed `let` is already diagnosed
         }
-        self.build.err(
+        self.compile.build.err(
             sp,
             format!(
                 "unknown name `{}`",
@@ -116,11 +121,12 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             // form
             if name == sym::PANIC
                 && self
-                    .pkg_scope
+                    .compile
+                    .scope
                     .find_foreign_fn(self.module(), name)
                     .is_some_and(|ef| ef.is_intrinsic)
             {
-                self.build.err(
+                self.compile.build.err(
                     sp,
                     format!(
                         "`{}` is a function — call it: `{}(..)`",
@@ -131,7 +137,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                 return Err(());
             }
             // levels 1–4 — one question, the precedence in the levels
-            let binding = self.pkg_scope.lookup(self.module(), name);
+            let binding = self.compile.scope.lookup(self.module(), name);
             match binding {
                 // a `const` — an own-import binding (level 1), the module's
                 // own (level 2): the crossing predicate gates, the
@@ -140,7 +146,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                 // and load under that file's scope (the declaration's
                 // own scope)
                 Some(Binding::Const(home, key)) => {
-                    let Some(entry) = self.build.decl(&key).cloned() else {
+                    let Some(entry) = self.compile.build.decl(&key).cloned() else {
                         return Err(());
                     };
                     let crate::keyed::DeclSpec::Const { ty: ty_key, value } = &entry.kind else {
@@ -148,30 +154,35 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                     };
                     let lvis = entry.vis;
                     let from = self.module();
-                    if !self.pkg_scope.vis_crosses(from, home, lvis) {
-                        self.build.err(
+                    if !self.compile.scope.vis_crosses(from, home, lvis) {
+                        self.compile.build.err(
                             sp,
                             format!(
                                 "`{}::{}` — {}",
-                                self.pkg_scope.modules().name(home),
+                                self.compile.scope.modules().name(home),
                                 self.spelling(src_name),
-                                self.pkg_scope
-                                    .vis_hint(self.spelling(src_name), from, home, lvis)
+                                self.compile.scope.vis_hint(
+                                    self.spelling(src_name),
+                                    from,
+                                    home,
+                                    lvis
+                                )
                             ),
                         );
                         return Err(());
                     }
-                    let ty = self.types.lookup_key(ty_key).unwrap_or(TY_ERR);
+                    let ty = self.compile.types.lookup_key(ty_key).unwrap_or(TY_ERR);
                     self.emit_const_path(ty, value, &key, sp)?;
                     return Ok(Some(ty));
                 }
                 // an imported crossable constant: read its one
                 // `DeclSpec::Const` row from the declaring package
                 Some(Binding::ForeignConst(key)) => {
-                    let entry = if key.pkg == *self.pkg_scope.own_spec() {
-                        self.build.decl(&key).cloned()
+                    let entry = if key.pkg == *self.compile.scope.own_spec() {
+                        self.compile.build.decl(&key).cloned()
                     } else {
-                        self.inputs
+                        self.compile
+                            .inputs
                             .data(&key.pkg)
                             .and_then(|d| d.decl(&key))
                             .cloned()
@@ -182,7 +193,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                     let crate::keyed::DeclSpec::Const { ty: ty_key, value } = &entry.kind else {
                         return Err(());
                     };
-                    let ty = self.types.lookup_key(ty_key).unwrap_or(TY_ERR);
+                    let ty = self.compile.types.lookup_key(ty_key).unwrap_or(TY_ERR);
                     self.emit_const_path(ty, value, &key, sp)?;
                     return Ok(Some(ty));
                 }
@@ -192,16 +203,16 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                 // through its lane
                 Some(Binding::Fn(node)) => {
                     let from = self.module();
-                    let vis = node.get(self.pkg_scope.files()).vis();
-                    if !self.pkg_scope.vis_crosses(from, node.file, vis) {
-                        self.build.err(
+                    let vis = node.get(self.compile.scope.files()).vis();
+                    if !self.compile.scope.vis_crosses(from, node.file, vis) {
+                        self.compile.build.err(
                             sp,
                             format!(
                                 "`{}::{}` — {}",
-                                self.pkg_scope.modules().name(node.file),
-                                self.pkg_scope.fn_text(self.build, name),
-                                self.pkg_scope.vis_hint(
-                                    &self.pkg_scope.fn_text(self.build, name),
+                                self.compile.scope.modules().name(node.file),
+                                self.compile.scope.fn_text(&self.compile.build, name),
+                                self.compile.scope.vis_hint(
+                                    &self.compile.scope.fn_text(&self.compile.build, name),
                                     from,
                                     node.file,
                                     vis
@@ -225,25 +236,27 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             // an imported GENERIC function has no monomorphic value — diagnose at
             // the import site instead of the fallthrough's unknown-name
             if self
-                .pkg_scope
+                .compile
+                .scope
                 .find_foreign_generic_fn(self.module(), name)
                 .is_some()
             {
-                self.build.err(
+                self.compile.build.err(
                     sp,
                     format!(
                         "`{}` is generic — call it; generic functions have no value without type arguments",
-                        self.pkg_scope.fn_text(self.build, name)
+                        self.compile.scope.fn_text(&self.compile.build, name)
                     ),
                 );
                 return Err(());
             }
             // the terminal miss carries the binding hints, spelled once
             let msg = self
-                .pkg_scope
-                .miss_hint(self.module(), src_name, self.inputs)
+                .compile
+                .scope
+                .miss_hint(self.module(), src_name, &self.compile.inputs)
                 .unwrap_or_else(|| format!("unknown name `{}`", self.spelling(src_name)));
-            self.build.err(sp, msg);
+            self.compile.build.err(sp, msg);
             return Err(());
         }
         Ok(None)
@@ -264,7 +277,8 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                 let mut hops: Vec<crate::typed::FieldHop> = Vec::new();
                 for seg in &segs[1..] {
                     if !seg.generics.is_empty() {
-                        self.build
+                        self.compile
+                            .build
                             .err(sp, "type arguments are not valid on a field");
                         return Err(());
                     }
@@ -278,8 +292,9 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                         self.recorder.note_path(crate::typed::PathPlan::Defer);
                         return Ok(Some(cur_ty));
                     }
-                    let TyKind::Struct { fields } = self.types.table().kind(cur_ty).clone() else {
-                        self.build.err(
+                    let TyKind::Struct { fields } = self.compile.types.table().kind(cur_ty).clone()
+                    else {
+                        self.compile.build.err(
                             sp,
                             format!(
                                 "`{}` has no field `{}` — `{}` is not a record",
@@ -291,7 +306,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                         return Err(());
                     };
                     let Some(fidx) = fields.iter().position(|f| f.name.id == seg.name.ident) else {
-                        self.build.err(
+                        self.compile.build.err(
                             sp,
                             format!(
                                 "`{}` has no field `{}`",
@@ -303,22 +318,19 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                     };
                     // the member-visibility law rides each hop: a plain
                     // field is module-private
-                    if let Some(msg) = self.pkg_scope.field_vis_err(
-                        self.inputs,
-                        self.build,
+                    if let Some(msg) = self.compile.field_vis_err(
                         self.module(),
-                        self.types,
                         cur_ty,
                         seg.name.ident,
                         self.spelling(seg.name),
                     ) {
-                        self.build.err(sp, msg);
+                        self.compile.build.err(sp, msg);
                         return Err(());
                     }
                     let fty = fields[fidx].ty;
                     hops.push(crate::typed::FieldHop {
                         index: fidx as u32,
-                        ty: self.types.key_of(fty),
+                        ty: self.compile.types.key_of(fty),
                     });
                     cur_ty = fty;
                 }
@@ -348,11 +360,12 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             // the own-package import lane between: the name binds
             // through its target module, the crossing predicate gating
             let enum_hit: Option<(TypeId, Vec<(IdentId, i64)>)> = if let Some(e) = self
+                .compile
                 .build
-                .enum_in(self.pkg_scope, self.module(), base)
+                .enum_in(&self.compile.scope, self.module(), base)
                 .cloned()
             {
-                let ety = self.types.decl_ty(&e);
+                let ety = self.compile.types.decl_ty(&e);
                 let members = match &e.kind {
                     crate::keyed::DeclSpec::Enum { members, .. } => {
                         members.iter().map(|(m, _)| (m.id, 0)).collect()
@@ -360,18 +373,22 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                     _ => Vec::new(),
                 };
                 Some((ety, members))
-            } else if let Some(target) = self.pkg_scope.own_import_target(self.module(), base) {
-                match self.build.enum_in(self.pkg_scope, target, base) {
+            } else if let Some(target) = self.compile.scope.own_import_target(self.module(), base) {
+                match self
+                    .compile
+                    .build
+                    .enum_in(&self.compile.scope, target, base)
+                {
                     Some(e) => {
                         let from = self.module();
-                        if !self.pkg_scope.vis_crosses(from, target, e.vis) {
-                            self.build.err(
+                        if !self.compile.scope.vis_crosses(from, target, e.vis) {
+                            self.compile.build.err(
                                 sp,
                                 format!(
                                     "`{}::{}` — {}",
-                                    self.pkg_scope.modules().name(target),
+                                    self.compile.scope.modules().name(target),
                                     self.spelling(segs[0].name),
-                                    self.pkg_scope.vis_hint(
+                                    self.compile.scope.vis_hint(
                                         self.spelling(segs[0].name),
                                         from,
                                         target,
@@ -381,7 +398,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                             );
                             return Err(());
                         }
-                        let ety = self.types.decl_ty(e);
+                        let ety = self.compile.types.decl_ty(e);
                         let members = match &e.kind {
                             crate::keyed::DeclSpec::Enum { members, .. } => {
                                 members.iter().map(|(m, _)| (m.id, 0)).collect()
@@ -395,17 +412,18 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             } else {
                 // the per-file key IS the gate: only the files
                 // whose `use` bound the enum name resolve it
-                self.pkg_scope.find_foreign_enum(self.module(), base)
+                self.compile.scope.find_foreign_enum(self.module(), base)
             };
             if let Some((ty, members)) = enum_hit {
                 if let Some(i) = members.iter().position(|(m, _)| *m == member) {
                     if !segs[0].generics.is_empty() || !segs[1].generics.is_empty() {
-                        self.build
+                        self.compile
+                            .build
                             .err(sp, "generic paths are not supported in this build");
                         return Err(());
                     }
                     self.recorder.note_path(crate::typed::PathPlan::EnumNew {
-                        ty: self.types.key_of(ty),
+                        ty: self.compile.types.key_of(ty),
                         member: i as u32,
                     });
                     return Ok(Some(ty));
@@ -431,20 +449,20 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             // law 4 — the head is available exactly where the call
             // lane's is: a bare type name resolves in the CURRENT
             // module, another module's type names its qualified spelling.
-            if let Some(home) = self.pkg_scope.type_home(head.name.ident) {
+            if let Some(home) = self.compile.scope.type_home(head.name.ident) {
                 if home != self.module() {
-                    let home_key = self.pkg_scope.modules().name(home);
+                    let home_key = self.compile.scope.modules().name(home);
                     let spec = if home_key.is_empty() {
                         "@".to_string()
                     } else {
                         format!("@/{home_key}")
                     };
-                    self.build.err(
+                    self.compile.build.err(
                         sp,
                         format!(
                             "`{}` is declared in `{}` ({}) — import it: `import {{ {} }} from \"{spec}\"`",
                             self.spelling(head.name),
-                            self.pkg_scope.modules().module_path(home),
+                            self.compile.scope.modules().module_path(home),
                             home_key,
                             self.spelling(head.name),
                         ),
@@ -453,11 +471,12 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                 }
             }
             if self
+                .compile
                 .build
-                .find_iface(self.pkg_scope, head.name.ident)
+                .find_iface(&self.compile.scope, head.name.ident)
                 .is_some()
             {
-                self.build.err(
+                self.compile.build.err(
                     sp,
                     format!(
                         "`{}` is an interface — its members are signatures; call one on a value (`x.{}(..)`)",
@@ -502,7 +521,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         match value {
             ConstValue::Int(v) => {
                 self.recorder.note_path(crate::typed::PathPlan::ConstBits {
-                    ty: self.types.key_of(ty),
+                    ty: self.compile.types.key_of(ty),
                     bits: *v as u64,
                     decl: decl.clone(),
                 });
@@ -510,7 +529,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             }
             ConstValue::Float(bits) => {
                 self.recorder.note_path(crate::typed::PathPlan::ConstBits {
-                    ty: self.types.key_of(ty),
+                    ty: self.compile.types.key_of(ty),
                     bits: *bits,
                     decl: decl.clone(),
                 });
@@ -518,7 +537,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             }
             ConstValue::Bool(v) => {
                 self.recorder.note_path(crate::typed::PathPlan::ConstBits {
-                    ty: self.types.key_of(ty),
+                    ty: self.compile.types.key_of(ty),
                     bits: u64::from(*v),
                     decl: decl.clone(),
                 });
@@ -526,7 +545,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             }
             ConstValue::Str(s) => {
                 self.recorder.note_path(crate::typed::PathPlan::ConstStr {
-                    ty: self.types.key_of(TY_STR),
+                    ty: self.compile.types.key_of(TY_STR),
                     s: s.clone(),
                     decl: decl.clone(),
                 });

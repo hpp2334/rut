@@ -5,7 +5,7 @@ use crate::keyed::CallTarget;
 
 impl<'a, 'b> Lowerer<'a, 'b> {
     pub(crate) fn key_of(&self, ty: TypeId) -> TypeKey {
-        self.types.key_of(ty)
+        self.compile.types.key_of(ty)
     }
 
     #[allow(clippy::too_many_arguments)] // the call shape's resolved facts
@@ -94,8 +94,7 @@ impl<'a, 'b> Lowerer<'a, 'b> {
         }
         let mut fn_callee_reg: Option<u16> = None;
         if let CallTarget::FnValue { callee, .. } = &call.target {
-            let t = self.lower_expr(ir, *callee)?;
-            let _ = t;
+            let _ = self.lower_expr(ir, *callee)?;
             fn_callee_reg = Some(self.code.last_reg());
         }
         for a in &call.args {
@@ -105,11 +104,9 @@ impl<'a, 'b> Lowerer<'a, 'b> {
         }
         match &call.target {
             CallTarget::Free { decl, type_args } => {
-                self.lower_free_call(ir, node, call, decl, type_args, &args, &node_ty, sp)
+                self.lower_free_call(call, decl, type_args, &args, &node_ty, sp)
             }
-            CallTarget::Host { decl, .. } => {
-                self.lower_host_call(ir, node, call, decl, &args, &node_ty, sp)
-            }
+            CallTarget::Host { decl, .. } => self.lower_host_call(call, decl, &args, &node_ty, sp),
             CallTarget::Method(mk) => {
                 if let Some(BodyKey::EngineNative(id)) = &mk.body {
                     return self.lower_engine_native(*id, recv_reg, &args, &arg_tys, &node_ty, sp);
@@ -121,15 +118,13 @@ impl<'a, 'b> Lowerer<'a, 'b> {
                         .unwrap_or(rut_ir::Name::new(rut_ir::sym::ERR, "?"))
                 };
                 self.lower_member_call(
-                    ir, node, call, mk, &name, is_method, recv_reg, recv_ty, &args, &arg_tys,
-                    &node_ty, sp,
+                    call, mk, &name, is_method, recv_reg, recv_ty, &args, &arg_tys, &node_ty, sp,
                 )
             }
             CallTarget::FnValue { .. } => {
                 self.lower_fn_value_call(&node_ty, &args, fn_callee_reg, sp)
             }
             CallTarget::Builtin(op) => self.lower_builtin_call(
-                ir,
                 node,
                 &op.symbol,
                 recv_reg,
@@ -140,15 +135,8 @@ impl<'a, 'b> Lowerer<'a, 'b> {
                 &node_ty,
                 sp,
             ),
-            CallTarget::Interface {
-                iface,
-                method,
-                method_name,
-            } => {
-                let _ = method_name;
-                self.lower_interface_call(
-                    ir, node, call, iface, *method, recv_reg, &args, &node_ty, sp,
-                )
+            CallTarget::Interface { iface, method, .. } => {
+                self.lower_interface_call(call, iface, *method, recv_reg, &args, &node_ty, sp)
             }
             CallTarget::Intrinsic(id) => {
                 self.lower_intrinsic_free_id(*id, &call.facts.type_args, &args, &node_ty, sp)
@@ -160,18 +148,15 @@ impl<'a, 'b> Lowerer<'a, 'b> {
                 method_type_args,
             } => {
                 let rt = self.ty(receiver)?;
-                let mk = {
-                    let mut ctx = self.place_ctx();
-                    ctx.member(rt, method, method_type_args)
-                };
+                let mk = self.compile.member(rt, method, method_type_args);
                 if let Some(mk) = mk {
                     if let Some(BodyKey::EngineNative(id)) = &mk.body {
                         return self
                             .lower_engine_native(*id, recv_reg, &args, &arg_tys, &node_ty, sp);
                     }
                     return self.lower_member_call(
-                        ir, node, call, &mk, method, is_method, recv_reg, recv_ty, &args, &arg_tys,
-                        &node_ty, sp,
+                        call, &mk, method, is_method, recv_reg, recv_ty, &args, &arg_tys, &node_ty,
+                        sp,
                     );
                 }
                 // D9 builtin receivers (`i32.wrapping_mul`, `str.len`,
@@ -179,7 +164,7 @@ impl<'a, 'b> Lowerer<'a, 'b> {
                 // after substituting a bound parameter resolves through
                 // the same builtin ladder the concrete call lowers by.
                 if matches!(
-                    self.types.table().kind(rt),
+                    self.compile.types.table().kind(rt),
                     TyKind::Prim(_)
                         | TyKind::Str
                         | TyKind::Bytes
@@ -188,7 +173,6 @@ impl<'a, 'b> Lowerer<'a, 'b> {
                 ) && recv_reg.is_some()
                 {
                     return self.lower_builtin_call(
-                        ir,
                         node,
                         &method.id,
                         recv_reg,
@@ -200,13 +184,11 @@ impl<'a, 'b> Lowerer<'a, 'b> {
                         sp,
                     );
                 }
-                if let TyKind::IfaceObj { iface_id, .. } = *self.types.table().kind(rt) {
-                    let desc = self.types.iface(iface_id).clone();
+                if let TyKind::IfaceObj { iface_id, .. } = *self.compile.types.table().kind(rt) {
+                    let desc = self.compile.types.iface(iface_id).clone();
                     if let Some(midx) = desc.methods.iter().position(|m| m.name.id == method.id) {
-                        if let Some(iface) = self.types.iface_key(iface_id).cloned() {
+                        if let Some(iface) = self.compile.types.iface_key(iface_id).cloned() {
                             return self.lower_interface_call(
-                                ir,
-                                node,
                                 call,
                                 &iface,
                                 midx as u16,
@@ -224,10 +206,15 @@ impl<'a, 'b> Lowerer<'a, 'b> {
     }
 
     fn member_target_name(&self, member: &crate::keyed::NodeKey) -> TcResult<rut_ir::Name> {
-        if let Some(entry) = self.build.decl(member) {
+        if let Some(entry) = self.compile.build.decl(member) {
             return Ok(entry.name.clone());
         }
-        if let Some(d) = self.inputs.data(&member.pkg).and_then(|d| d.decl(member)) {
+        if let Some(d) = self
+            .compile
+            .inputs
+            .data(&member.pkg)
+            .and_then(|d| d.decl(member))
+        {
             return Ok(d.name.clone());
         }
         Err(())
@@ -236,8 +223,6 @@ impl<'a, 'b> Lowerer<'a, 'b> {
     #[allow(clippy::too_many_arguments)]
     fn lower_member_call(
         &mut self,
-        ir: &TypedIr,
-        node: IrNode,
         call: &CallIr,
         mk: &crate::keyed::MemberKey,
         _name: &rut_ir::Name,
@@ -249,12 +234,11 @@ impl<'a, 'b> Lowerer<'a, 'b> {
         node_ty: &TypeKey,
         sp: ModuleFileSpan,
     ) -> TcResult<TypeId> {
-        let _ = (ir, node);
         let Some(key) = &mk.body else {
             return Err(());
         };
-        let fid = self.body_fid(key, sp)?;
         let _ = call;
+        let fid = self.body_fid(key, sp)?;
         self.emit_resolved_call(
             fid,
             recv_reg,

@@ -21,15 +21,17 @@ graph beside the parsed `LoadedPackages`; there is no long-lived
 compiler session.
 
 A package is the unit of compilation, and **a package compiles alone**
-(K1): its compile reads only its own loaded files and the compiled data of
-the packages it reaches (`CompileInputs` — its declared `deps` plus the
-`closure` of transitively referenced owners, and its resolved import
-index). It answers one `PkgCompiledData`; no package compile mints a
-program id or touches another package's tables. The graph collects the
-program once, gates every package's parse panel and use heads together,
-compiles the nodes in topological order, and hands the compiled data to
-the **Linker** — the only place a program id is minted (`link::Linker`).
-The Linker lays the one `Program` and calls `Program::finish`.
+(K1): its compile resolves its own import leaves (`ImportResolver::resolve`)
+against its own loaded files and the graph's `CompiledDeps` (the compiled
+data of the packages it reaches), then owns its inputs (`CompileInputs` —
+its declared `deps` plus the `closure` of transitively referenced owners,
+and its resolved import index). It answers one `PkgCompiledData`; no
+package compile mints a program id or touches another package's tables.
+The graph collects the program once, gates every package's parse panel
+and use heads together, hands each package its `CompiledDeps`, compiles
+the packages in topological order, and hands the compiled data to the
+**Linker** — the only place a program id is minted (`link::Linker`). The
+Linker lays the one `Program` and calls `Program::finish`.
 
 A package's module files share that compile. Every module's ordinary
 bodies and host rows compile in its package: a `host function` row is a
@@ -72,50 +74,56 @@ references a body another package compiled; one key has one body
 program-wide (K5).
 
 Everything crossing data carries is a `Name` (its spelling beside the
-owner's local id), never a bare `IdentId`. The compile's first act
-copies the package's table and calls `Reached::in_names`, which re-mints
-each reached dependency's compiled data — each owner once — into that
-table; from then on every id the compile sees is its own. The one stage
-that runs before any table exists, the graph's `resolve_imports`, matches
-an import leaf's source spelling against a dependency's export rows and
-records keys, never a name id. The Linker re-mints every `Name` it lays
-into one link-local table, so the program's names are program-unique per
-spelling and the well-known ids survive.
+owner's local id), never a bare `IdentId`. The compile's first act —
+`Compile::over`, the actor's one constructor — copies the package's table
+and calls `Reached::in_names`, which re-mints each reached dependency's
+compiled data — each owner once — into that table; from then on every id
+the compile sees is its own. The stage that runs before any compile table
+exists — `ImportResolver::resolve`, called by `Compile::compile` before
+`Compile::over` — matches an import leaf's source spelling against a
+dependency's export rows and records keys, never a name id. The Linker
+re-mints every `Name` it lays into one link-local table, so the program's
+names are program-unique per spelling and the well-known ids survive.
 
 ## Stages
 
-The order below is the whole schedule (`pkg::pipeline`); no stage calls
-another, and the package's diagnostics are one list that stops the
-schedule.
+The order below is the whole schedule (`pkg/pipeline.rs`'s
+`Compile::schedule`); no stage calls another, and the package's
+diagnostics are one list that stops the schedule.
 
 | stage | crate | in → out | notes |
 |---|---|---|---|
 | lex + parse | `rut-ast` | source → `Doc` per module file + diags | one flat arena per file, no recursion |
-| collect the graph | `rut-compiler/graph` | `use` heads → `ProgramGraph` | collect once, gate every package, compile in topological order |
-| `host::lay` | `rut-compiler/host` | host/intrinsic declarations → `HostRows` | declared free rows (an async row answers `Future<T>`) |
-| `bind::deps` / `bind::must_bind` | `pkg/bind.rs` | compiled-data surfaces → `Bound` | binds imported declarations by key; checks every import leaf |
-| `declare::all` | `pkg/declare` | package files → `DeclEntry` rows in `Build` | names bind in `PkgScope`; declared types, fields, interfaces, const rows |
-| `typecheck::own` | `pkg/typecheck.rs` | every own body root → typed IR in `Build` | walks every root in order with continue-on-failure |
-| `templates::typecheck` | `pkg/templates.rs` | exported generics, public generic methods, initializers, reachable generics | records the template closure; emits nothing |
-| `bodies::run` (published) | `pkg/bodies.rs` | published bodies → `Build` body entries | specializations are lowered where they are asked |
-| `mono::build_vtables` | `pkg/mono.rs` | dispatch pairs → vtable fills | idempotent by key |
-| `mono::disposal_impls` | `pkg/mono.rs` | disposal bodies | fills disposal rows |
-| `build.record_offers` | `pkg/build.rs` | `offer function` rows → offer table | |
-| `exports::mint_rows` | `pkg/exports.rs` | surfaces → `MintRows` | the snapshot seam |
-| `bodies::run` (private) | `pkg/bodies.rs` | private bodies → `Build` body entries | |
-| `closed_unions` | `pkg/templates.rs` | closed-union instantiations → specializations | runs before the last fill pass |
-| `mono::build_vtables` | `pkg/mono.rs` | settled dispatch tables | fills pairs added by private bodies and closed unions |
-| `templates::specialize` | `pkg/templates.rs` | `(Template, type_args)` → `LocalBody` | asked at the call/member sites |
-| `data::snapshot` | `pkg/data.rs` | package state → `PkgCompiledData` | the compile's one read-half door |
+| collect the graph | `rut-compiler/graph` | manifests → `ProgramGraph` | collect once, gate every package, hand each compile its `CompiledDeps`, compile in topological order |
+| `ImportResolver::resolve` (in `Compile::compile`) | `rut-compiler/pkg` | package trees + `CompiledDeps` → `ImportIndex` | package-owned; runs before `Compile::over`; reports I1–I3 |
+| `Compile::over` | `Compile` | `Reached` → the actor's tables | the actor's one constructor: copies the package's name table (N2), re-mints reached owners (N5), makes `Types` |
+| `Compile::lay_hosts` | `Compile` | host/intrinsic declarations → `HostRows` | declared free rows (an async row answers `Future<T>`) |
+| `Compile::bind_deps` / `Compile::check_bound` | `Compile` | compiled-data surfaces → `Bound` | binds imported declarations by key; checks every import leaf |
+| `Compile::declare_all` | `Compile` | package files → `DeclEntry` rows in `Build` | names bind in `PkgScope`; declared types, fields, interfaces, const rows |
+| `Compile::typecheck_own` | `Compile` | every own body root → typed IR in `Build` | walks every root in order with continue-on-failure |
+| `Compile::typecheck_templates` | `Compile` | exported generics, public generic methods, initializers, reachable generics | records the template closure; emits nothing |
+| `Compile::lower_bodies` (published) | `Compile` | published bodies → `Build` body entries | specializations are lowered where they are asked |
+| `Compile::build_vtables` | `Compile` | dispatch pairs → vtable fills | idempotent by key |
+| `Compile::disposal_impls` | `Compile` | disposal bodies | fills disposal rows |
+| `build.record_offers` | `Compile` | `offer function` rows → offer table | |
+| `Compile::mint_rows` | `Compile` | surfaces → `Compile.surfaces` | the snapshot seam |
+| `Compile::lower_bodies` (private) | `Compile` | private bodies → `Build` body entries | |
+| `Compile::enumerate_closed_unions` | `Compile` | closed-union instantiations → specializations | runs before the last fill pass |
+| `Compile::build_vtables` | `Compile` | settled dispatch tables | fills pairs added by private bodies and closed unions |
+| `Compile::specialize` | `Compile` | `(Template, type_args)` → `LocalBody` | asked at the call/member sites |
+| `Compile::snapshot` | `Compile` | package state → `PkgCompiledData` | the compile's one read-half door |
 | `Linker::link` | `rut-compiler/link` | compiled data graph → `Program` | assigns final ids, lays rows, checks L1–L4, finishes |
 
-The middle stages are deliberately **one crate**: the package compile
-owns its name world (`PkgScope`), its type table (`Types`), its typed IR
-and its emit handle (`Build`); `PlaceCtx` is the crossing handle every
-stage reads through. A stage is a free function taking the borrows it
-needs, and its working state dies with it. Bodies compile in two bands —
-published before the exports seam, private after it — and the exported
-generic bodies are checked once as templates with them.
+The middle stages are deliberately **one crate**: `Compile` is the
+actor every stage is a method on — it owns the name world, the type
+table, the host rows, the emit handle and the compile's name table; a
+stage is a method, and its working state dies with it. Before the actor
+exists, `Compile::compile` resolves the package's own imports
+(`ImportResolver::resolve`) against its own trees and the graph's
+`CompiledDeps`, then derives `Reached` (`Reached::from_compiled`);
+`Compile::over` is the actor's one constructor. Bodies compile in two
+bands — published before the exports seam, private after it — and the
+exported generic bodies are checked once as templates with them.
 
 ## Resolve
 
@@ -196,7 +204,7 @@ bound reads that declaration, never a program-wide search.
 
 Generic functions and methods never reach the `Program` as generic code.
 A generic body is checked once, in its owner, when the package's
-`templates::typecheck` stage builds the **template closure**: every
+`Compile::typecheck_templates` stage builds the **template closure**: every
 exported generic function, every public bodied method of a generic struct
 (or generic method), every struct field initializer (a body of its
 struct), and every generic declaration reachable from an own body's
@@ -206,7 +214,7 @@ The check binds parameters to their placeholder rows and emits nothing —
 no rows, no stubs.
 
 A **specialization** is lowered where it is asked
-(`templates::specialize`): substitute `params` with the concrete
+(`Compile::specialize`): substitute `params` with the concrete
 `type_args`, place every key in the owner's compile tables, lower the
 typed IR, and answer a `LocalBody`. Its name is `<decl><args>` (for
 example `first<i64, str>`); a nested lambda or async block keeps its own
@@ -226,9 +234,10 @@ two bodies.
 
 `is_same_type<T, U>()` folds to a constant from the type table at this
 point — it never executes at runtime. Closed-union exported generics
-enumerate their parameter-closed instantiations in the `closed_unions`
-stage before the final vtable fill, so an implementor specialization
-receives its vtable fill from the last `mono::build_vtables` pass.
+enumerate their parameter-closed instantiations in
+`Compile::enumerate_closed_unions` before the final vtable fill, so an
+implementor specialization receives its vtable fill from the last
+`Compile::build_vtables` pass.
 
 Labels are derived, not stored: the one label law
 (`keyed/label.rs::label`) renders a `TypeKey` from its declaration names,
@@ -240,7 +249,7 @@ compile-side context (`CompileLabels`) and the Linker-side context
 ## Host rows and intrinsics
 
 A `host function` / `host async function` declaration is a free host row:
-`host::lay` resolves its wire signature once and records its
+`Compile::lay_hosts` resolves its wire signature once and records its
 `HostRowRecord`. A host async row's signature answers `Future<T>` (the
 `async` modifier wraps the ret shape/key); every host call lowers to
 `Call` of the thunk — one row, no synthesized family. A generic plain host row

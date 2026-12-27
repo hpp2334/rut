@@ -24,7 +24,8 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             return None;
         }
         if generics.len() != 2 {
-            self.build
+            self.compile
+                .build
                 .err(sp, "`is_same_type<T, U>()` takes two type arguments");
             return Some(Err(()));
         }
@@ -32,7 +33,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         let b = self.resolve_type_now(generics[1]);
         // a placeholder side keeps the runtime compare (the
         // generic-body check compiles once against `#<param>` rows)
-        if self.types.is_own_placeholder(a) || self.types.is_own_placeholder(b) {
+        if self.compile.types.is_own_placeholder(a) || self.compile.types.is_own_placeholder(b) {
             return None;
         }
         let bits = a == b;
@@ -70,11 +71,15 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             }
             // a package's name as the head: packages are imported,
             // never spelled as heads — the S7 refusal names the fix
-            if let Some(msg) = self.pkg_scope.pkg_head_refusal(self.module(), segs[0].name) {
-                self.build.err(sp, msg);
+            if let Some(msg) = self
+                .compile
+                .scope
+                .pkg_head_refusal(self.module(), segs[0].name)
+            {
+                self.compile.build.err(sp, msg);
                 return Err(());
             }
-            self.build.err(
+            self.compile.build.err(
                 sp,
                 format!(
                     "unknown call path `{}` — calls go through a namespace (`ns::function(..)`) or a type (`Type::member(..)`)",
@@ -96,15 +101,16 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         // (`assert`, `print`, `i32(x)`, …) are ordinary identifiers:
         // they fall to the resolution miss at the bottom and
         // diagnose as the unknown names they are.
-        if self.pkg_scope.fn_is_here(self.module(), name) {
+        if self.compile.scope.fn_is_here(self.module(), name) {
             // a local bodyless intrinsic fn (the engine package's own
             // source calling its engine rows, e.g. `builtin::reflect`)
             // lowers from the table/host lane — never the bodyless stub.
             let local_intrinsic = self
+                .compile
                 .build
-                .fn_in(self.pkg_scope, self.module(), name)
+                .fn_in(&self.compile.scope, self.module(), name)
                 .is_some_and(|h| {
-                    h.get(self.pkg_scope.files()).linkage() == rut_ast::Linkage::Intrinsic
+                    h.get(self.compile.scope.files()).linkage() == rut_ast::Linkage::Intrinsic
                 });
             if local_intrinsic {
                 if let Some(r) = self.lower_intrinsic_free(name, &generics, &args, sp) {
@@ -137,18 +143,19 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         // the name resolves through the TARGET module's function —
         // names are package-unique, so the ordinary free-function call
         // lowers it, the crossing predicate gating at the import site
-        if let Some(target) = self.pkg_scope.own_import_target(self.module(), name) {
-            if let Some(fnode) = self.build.fn_in(self.pkg_scope, target, name) {
+        if let Some(target) = self.compile.scope.own_import_target(self.module(), name) {
+            if let Some(fnode) = self.compile.build.fn_in(&self.compile.scope, target, name) {
                 let from = self.module();
-                let vis = fnode.get(self.pkg_scope.files()).vis();
-                if !self.pkg_scope.vis_crosses(from, target, vis) {
-                    self.build.err(
+                let vis = fnode.get(self.compile.scope.files()).vis();
+                if !self.compile.scope.vis_crosses(from, target, vis) {
+                    self.compile.build.err(
                         sp,
                         format!(
                             "`{}::{}` — {}",
-                            self.pkg_scope.modules().name(target),
+                            self.compile.scope.modules().name(target),
                             self.spelling(src_name),
-                            self.pkg_scope
+                            self.compile
+                                .scope
                                 .vis_hint(self.spelling(src_name), from, target, vis)
                         ),
                     );
@@ -164,7 +171,12 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         // prepended, `Call` at the thunk. A consumer call passes
         // the packed `(row_scope, local)`; the boot join binds it
         // through the thunk's `host`.
-        if let Some(ef) = self.pkg_scope.find_foreign_fn(self.module(), name).cloned() {
+        if let Some(ef) = self
+            .compile
+            .scope
+            .find_foreign_fn(self.module(), name)
+            .cloned()
+        {
             return self.compile_foreign_call(name, &ef, generics, args, expected, sp);
         }
         // an imported GENERIC function: the body
@@ -175,7 +187,8 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         // the compiler's table instead — the mirror lane below never
         // sees it.
         if let Some(gf) = self
-            .pkg_scope
+            .compile
+            .scope
             .find_foreign_generic_fn(self.module(), name)
             .cloned()
         {
@@ -190,7 +203,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         // compile_static_call carries the semantics). The loud,
         // actionable diagnostic names the fix.
         if name == sym::WEAK {
-            self.build.err(
+            self.compile.build.err(
                 sp,
                 "`Weak(v)` is not a function — construction is a struct method: `Weak::new(v)`",
             );
@@ -202,11 +215,12 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         // `[constructor]`); construction is a struct method or a visible
         // record literal.
         if self
+            .compile
             .build
-            .data_in(self.pkg_scope, self.module(), name)
+            .data_in(&self.compile.scope, self.module(), name)
             .is_some()
         {
-            self.build.err(sp, format!(
+            self.compile.build.err(sp, format!(
                 "`{0}` is not callable — construct through a struct method (`{0}::new(..)`) or a record literal (`{0} {{ .. }}`) where every field is visible",
                 self.spelling(src_name)
             ));
@@ -218,28 +232,39 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         // ordinary miss below.
         // Per-file key = the gate.
         if self
-            .pkg_scope
+            .compile
+            .scope
             .find_foreign_type(self.module(), name)
             .is_some()
         {
-            self.build.err(sp, format!(
+            self.compile.build.err(sp, format!(
                 "`{0}` is not callable — construct through a struct method (`{0}::new(..)`) or a record literal (`{0} {{ .. }}`) where every field is visible",
                 self.spelling(src_name)
             ));
             return Err(());
         }
         let msg = self
-            .pkg_scope
+            .compile
+            .scope
             .builtin_spelling_err(self.module(), src_name)
-            .or_else(|| self.pkg_scope.not_in_prelude_scope(self.module(), src_name))
-            .or_else(|| self.pkg_scope.use_elsewhere_hint(self.module(), src_name))
             .or_else(|| {
-                self.pkg_scope
-                    .unbound_hint(self.module(), src_name, self.inputs)
+                self.compile
+                    .scope
+                    .not_in_prelude_scope(self.module(), src_name)
             })
-            .or_else(|| self.pkg_scope.elsewhere_hint(self.module(), src_name))
+            .or_else(|| {
+                self.compile
+                    .scope
+                    .use_elsewhere_hint(self.module(), src_name)
+            })
+            .or_else(|| {
+                self.compile
+                    .scope
+                    .unbound_hint(self.module(), src_name, &self.compile.inputs)
+            })
+            .or_else(|| self.compile.scope.elsewhere_hint(self.module(), src_name))
             .unwrap_or_else(|| format!("unknown function `{}`", self.spelling(src_name)));
-        self.build.err(sp, msg);
+        self.compile.build.err(sp, msg);
         Err(())
     }
 
@@ -277,27 +302,31 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             let member = segs[1].name.ident;
             // a package's name as the head: packages are imported,
             // never spelled as heads — the S7 refusal names the fix
-            if let Some(msg) = self.pkg_scope.pkg_head_refusal(self.module(), segs[0].name) {
-                self.build.err(sp, msg);
+            if let Some(msg) = self
+                .compile
+                .scope
+                .pkg_head_refusal(self.module(), segs[0].name)
+            {
+                self.compile.build.err(sp, msg);
                 return Err(());
             }
             // the static head is a bare type name: it resolves in the
             // current file (phase 3). A type of another file names its
             // import fix.
-            if let Some(home) = self.pkg_scope.type_home(base) {
+            if let Some(home) = self.compile.scope.type_home(base) {
                 if home != self.module() {
-                    let home_key = self.pkg_scope.modules().name(home);
+                    let home_key = self.compile.scope.modules().name(home);
                     let spec = if home_key.is_empty() {
                         "@".to_string()
                     } else {
                         format!("@/{home_key}")
                     };
-                    self.build.err(
+                    self.compile.build.err(
                         sp,
                         format!(
                             "`{}` is declared in `{}` ({}) — import it: `import {{ {} }} from \"{spec}\"`",
                             self.spelling(segs[0].name),
-                            self.pkg_scope.modules().module_path(home),
+                            self.compile.scope.modules().module_path(home),
                             home_key,
                             self.spelling(segs[0].name),
                         ),
@@ -380,7 +409,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                 // type; the old compile-time refusal died with the
                 // retired async crossing it once guarded).
                 if args.len() != 1 {
-                    self.build.err(sp, "opaque(v) takes one value");
+                    self.compile.build.err(sp, "opaque(v) takes one value");
                     return Err(());
                 }
                 let _t = self.compile_expr(args[0], None)?;
@@ -403,12 +432,12 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                 let (want_node, args) = match generics {
                     [g] => (*g, args),
                     _ => {
-                        self.build.err(sp, "unopaque<T>(b) takes one explicit type argument and one `opaque` value");
+                        self.compile.build.err(sp, "unopaque<T>(b) takes one explicit type argument and one `opaque` value");
                         return Err(());
                     }
                 };
                 if args.len() != 1 {
-                    self.build.err(
+                    self.compile.build.err(
                         sp,
                         "unopaque<T>(b) takes one explicit type argument and one `opaque` value",
                     );
@@ -417,7 +446,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                 let want = self.resolve_type_now(want_node);
                 let t = self.compile_expr(args[0], Some(TY_OPAQUE))?;
                 if t != TY_OPAQUE && !self.placeholder_mentions(t) {
-                    self.build.err(sp, "unopaque takes an `opaque` box");
+                    self.compile.build.err(sp, "unopaque takes an `opaque` box");
                     return Err(());
                 }
                 self.note_builtin_target(sym::UNOPAQUE);
@@ -425,7 +454,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             }
             sym::STR => {
                 if args.len() != 1 {
-                    self.build.err(sp, "str(x) takes one argument");
+                    self.compile.build.err(sp, "str(x) takes one argument");
                     return Err(());
                 }
                 let _t = self.compile_expr(args[0], None)?;
@@ -456,9 +485,13 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         // the row's module is the declaring item's node's name segments
         // (`ModuleTree::name` split on `/` — empty at the root, the
         // unit lay's same attribution)
-        let module = self.pkg_scope.mod_of(node.span(self.pkg_scope.files()));
+        let module = self
+            .compile
+            .scope
+            .mod_of(node.span(self.compile.scope.files()));
         let segments: Vec<String> = self
-            .pkg_scope
+            .compile
+            .scope
             .modules()
             .name(module)
             .split('/')
@@ -466,52 +499,55 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             .map(str::to_string)
             .collect();
         let row = match crate::host::row_of(
-            self.pkg_scope.files(),
+            self.compile.scope.files(),
             node.file,
-            self.pkg_scope.files().ast(node.file),
+            self.compile.scope.files().ast(node.file),
             &segments,
             node.value,
         ) {
             Ok(r) => r,
             Err((rsp, msg)) => {
-                self.build.err(rsp, msg);
+                self.compile.build.err(rsp, msg);
                 return Err(());
             }
         };
         // the routed node IS the called name (the caller found it by
         // name) — the row's own name answers it
-        let node_name = node.get(self.pkg_scope.files()).name;
+        let node_name = node.get(self.compile.scope.files()).name;
         debug_assert_eq!(node_name.ident, name, "the routed node names the call");
         debug_assert_eq!(
             row.name,
             // the row's own name, spelled against ITS file's text
-            self.pkg_scope
+            self.compile
+                .scope
                 .files()
                 .text(InFile::new(node.file, node_name.span))
         );
         // the registration spelling: the bare half of this unit's
         // package key prefixes the row's own path-qualified name
-        let full = row.full_name(self.pkg_scope.own_spec().pkg());
-        let id = crate::pkg::state::intern(self.names, &full);
+        let full = row.full_name(self.compile.scope.own_spec().pkg());
+        let id = crate::pkg::state::intern(&mut self.compile.names, &full);
         // the row resolves ONCE per lane here too — idempotent
         // interning (L5c): the unit lay resolved the same shapes
         // already, so these land on the same rows
         let sig = self
+            .compile
             .build
             .host_sig(&full)
             .expect("the lay resolved every declared host row's shape");
         let _ = id;
         let key = crate::keyed::BodyKey::Node {
-            node: self.pkg_scope.node_key(node.file, node.value.any()),
+            node: self.compile.scope.node_key(node.file, node.value.any()),
             type_args: Vec::new(),
         };
-        let fid = self.build.body_slot(key).0;
+        let fid = self.compile.build.body_slot(key).0;
         Ok(crate::pkg::scope::ForeignFn {
             // the row's own name, spelled against ITS file's text (the
             // decl may live in another module than this call)
             name: rut_ir::Name::new(
                 node_name.ident,
-                self.pkg_scope
+                self.compile
+                    .scope
                     .files()
                     .text(InFile::new(node.file, node_name.span)),
             ),
@@ -524,7 +560,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             host: Some(full),
             type_params: row.type_params as u32,
             is_intrinsic: false,
-            decl: Some(self.pkg_scope.node_key(node.file, node.value.any())),
+            decl: Some(self.compile.scope.node_key(node.file, node.value.any())),
         })
     }
 }

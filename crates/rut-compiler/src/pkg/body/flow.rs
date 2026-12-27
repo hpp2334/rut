@@ -52,7 +52,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
     pub(crate) fn descend(&mut self) -> bool {
         self.flow.depth += 1;
         if self.flow.depth > NEST_MAX {
-            self.build.err(
+            self.compile.build.err(
                 self.flow
                     .span
                     .range(self.flow.span.value.lo, self.flow.span.value.lo + 1),
@@ -92,22 +92,22 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
     /// the tree of the module the walk is in — THE read door for a
     /// bare handle
     pub(crate) fn ast(&self) -> &'a Ast {
-        self.pkg_scope.ast(self.flow.module())
+        self.compile.scope.ast(self.flow.module())
     }
 
     /// a typed handle's own range, filed under the walk's module
     pub(crate) fn at<T: NodeStore>(&self, h: Handle<T>) -> ModuleFileSpan {
-        self.pkg_scope.at(self.flow.module(), h)
+        self.compile.scope.at(self.flow.module(), h)
     }
 
     /// a slot-enum value's own range, filed under the walk's module
     pub(crate) fn at_any(&self, h: AnyHandle) -> ModuleFileSpan {
-        self.pkg_scope.at_any(self.flow.module(), h)
+        self.compile.scope.at_any(self.flow.module(), h)
     }
 
     /// a tree name's own range, filed under the walk's module
     pub(crate) fn name_at(&self, n: rut_ast::Name) -> ModuleFileSpan {
-        self.pkg_scope.name_at(self.flow.module(), n)
+        self.compile.scope.name_at(self.flow.module(), n)
     }
 
     /// a source name's spelling, sliced from the walk's file — a
@@ -115,17 +115,17 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
     /// [`PkgScope::spelling`](crate::pkg::scope::PkgScope::spelling)
     /// with that file
     pub(crate) fn spelling(&self, n: rut_ast::Name) -> &str {
-        self.pkg_scope.spelling(self.flow.module(), n)
+        self.compile.scope.spelling(self.flow.module(), n)
     }
 
     /// a source name paired with its spelling as an IR row label
     pub(crate) fn ir_name(&self, n: rut_ast::Name) -> rut_ir::Name {
-        self.pkg_scope.ir_name(self.flow.module(), n)
+        self.compile.scope.ir_name(self.flow.module(), n)
     }
 
     /// a param slot's annotation, read through the walk's tree — a
     /// callee's param goes through [`FnCompiler::param_ty_in`]
     pub(crate) fn param_ty(&self, p: ParamRef) -> Option<TyRef> {
-        self.pkg_scope.param_ty(self.flow.module(), p)
+        self.compile.scope.param_ty(self.flow.module(), p)
     }
 }

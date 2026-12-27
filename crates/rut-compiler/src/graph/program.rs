@@ -2,56 +2,57 @@
 //! topological order, from the manifests' declared rows. Every `deps`
 //! row (and the root's `dev-deps`) is an edge to the package that
 //! answers that name, and the prelude is every non-prelude node's
-//! virtual dependency. The graph's `resolve_imports` resolves each
-//! node's leaves once, after its dependencies have compiled (Law 7).
+//! virtual dependency. A node IS its package: the manifest `deps`
+//! (by key) and, once compiled, its compiled data. Import resolution
+//! and compile inputs belong to the package compile; the graph only
+//! hands it `CompiledDeps`.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::HashSet;
 
 use rut_ast::lexer::diag::Diag;
 use rut_ast::lexer::span::Span;
 
 use crate::identity::Spec;
-use crate::manifest::Manifest;
+use crate::keyed::PkgCompiledData;
 use crate::session::{PackageTable, Pkg};
 
 /// The program as its manifests declare it: the nodes in topological
 /// order — everything a node declares precedes it.
 pub(crate) struct ProgramGraph<'a> {
-    nodes: Vec<Option<Node<'a>>>,
+    nodes: Vec<Node<'a>>,
     entry_root: Spec,
 }
 
-/// A package, before and after its compile — one state at a time; the
-/// second is never replaced.
-pub(crate) enum Node<'a> {
-    /// collected: its imports resolve before it compiles
-    Collected(CollectedPkg<'a>),
-    /// compiled once: its compiled data
-    Compiled(Box<CompiledNode<'a>>),
-}
-
-/// One compiled package: its compiled data (the name world is local to
-/// its compile and dies with it).
-pub(crate) struct CompiledNode<'a> {
-    pub(crate) pkg: &'a Pkg,
-    pub(crate) data: crate::keyed::PkgCompiledData,
-}
-
-impl<'a> Node<'a> {
-    pub(crate) fn pkg(&self) -> &'a Pkg {
-        match self {
-            Node::Collected(c) => c.pkg,
-            Node::Compiled(c) => c.pkg,
-        }
-    }
-}
-
 /// One package of the collected program: its loaded tree, its
-/// manifest-declared dependency edges and its resolved import index.
-pub(crate) struct CollectedPkg<'a> {
-    pub(crate) pkg: &'a Pkg,
-    pub(crate) deps: Vec<usize>,
-    pub(crate) imports: Option<crate::graph::ImportIndex>,
+/// manifest-declared dependency edges (by key) and, once compiled, its
+/// compiled data — written once, never replaced.
+struct Node<'a> {
+    pkg: &'a Pkg,
+    deps: Vec<Spec>,
+    compiled: Option<Box<PkgCompiledData>>,
+}
+
+/// One compiled dependency the graph hands a package compile: its
+/// compiled data and how the current unit may reference it.
+#[derive(Clone)]
+pub(crate) struct ReachedDep<'g> {
+    pub(crate) pkg: Spec,
+    pub(crate) kind: crate::session::DepKind,
+    pub(crate) data: &'g PkgCompiledData,
+}
+
+/// What one package compile reads from the graph: its direct
+/// manifest-declared dependency data and every compiled package's
+/// data in topological order.
+pub(crate) struct CompiledDeps<'g> {
+    pub(crate) deps: Vec<ReachedDep<'g>>,
+    pub(crate) all: Vec<ReachedDep<'g>>,
+}
+
+impl CompiledDeps<'_> {
+    pub(crate) fn data(&self, pkg: &Spec) -> Option<&PkgCompiledData> {
+        self.all.iter().find(|d| d.pkg == *pkg).map(|d| d.data)
+    }
 }
 
 impl<'a> ProgramGraph<'a> {
@@ -69,12 +70,12 @@ impl<'a> ProgramGraph<'a> {
             table,
             entry_root: entry_root.clone(),
             nodes: Vec::new(),
-            indices: HashMap::new(),
+            collected: HashSet::new(),
             visiting: HashSet::new(),
             diags: Vec::new(),
         };
         for spec in roots {
-            if collector.indices.contains_key(spec) {
+            if collector.collected.contains(spec) {
                 continue;
             }
             if let Err(e) = collector.table.resolve(spec) {
@@ -87,11 +88,7 @@ impl<'a> ProgramGraph<'a> {
         }
         let diags = collector.diags;
         let graph = ProgramGraph {
-            nodes: collector
-                .nodes
-                .into_iter()
-                .map(|c| Some(Node::Collected(c)))
-                .collect(),
+            nodes: collector.nodes,
             entry_root: entry_root.clone(),
         };
         (graph, diags)
@@ -103,136 +100,76 @@ impl<'a> ProgramGraph<'a> {
         &self.entry_root
     }
 
-    /// The collected nodes, in topological order.
-    pub(crate) fn nodes(&self) -> impl Iterator<Item = &CollectedPkg<'a>> {
-        self.nodes.iter().filter_map(|n| match n {
-            Some(Node::Collected(c)) => Some(c),
-            _ => None,
-        })
-    }
-
-    pub(crate) fn node_count(&self) -> usize {
-        self.nodes.len()
-    }
-
-    pub(crate) fn collected_at(&self, idx: usize) -> Option<&CollectedPkg<'a>> {
-        match self.nodes.get(idx)?.as_ref()? {
-            Node::Collected(c) => Some(c),
-            _ => None,
-        }
-    }
-
-    pub(crate) fn compiled_at(&self, idx: usize) -> Option<&CompiledNode<'a>> {
-        match self.nodes.get(idx)?.as_ref()? {
-            Node::Compiled(c) => Some(c.as_ref()),
-            _ => None,
-        }
-    }
-
-    pub(crate) fn data_at(&self, idx: usize) -> Option<&crate::keyed::PkgCompiledData> {
-        self.compiled_at(idx).map(|c| &c.data)
-    }
-
-    pub(crate) fn pkg_at(&self, idx: usize) -> Option<&'a Pkg> {
-        self.nodes.get(idx)?.as_ref().map(|n| n.pkg())
-    }
-
-    /// The node index whose package key is `spec`, any state.
-    pub(crate) fn node_of(&self, pkg: &Spec) -> usize {
-        self.nodes
-            .iter()
-            .position(|n| n.as_ref().is_some_and(|n| n.pkg().spec == *pkg))
-            .unwrap_or_else(|| panic!("package `{pkg}` is not a graph node"))
+    /// The packages of the graph, in topological order.
+    pub(crate) fn packages(&self) -> impl Iterator<Item = &'a Pkg> + '_ {
+        self.nodes.iter().map(|n| n.pkg)
     }
 
     /// The compiled packages, in topological order.
-    pub(crate) fn compiled(&self) -> impl Iterator<Item = (&Spec, &crate::keyed::PkgCompiledData)> {
-        self.nodes.iter().filter_map(|n| match n {
-            Some(Node::Compiled(c)) => Some((&c.pkg.spec, &c.data)),
-            _ => None,
+    pub(crate) fn compiled(&self) -> impl Iterator<Item = (&Spec, &PkgCompiledData)> {
+        self.nodes.iter().filter_map(|n| {
+            let data = n.compiled.as_deref()?;
+            Some((&n.pkg.spec, data))
         })
     }
 
-    fn set_imports(&mut self, idx: usize, imports: crate::graph::ImportIndex) {
-        if let Some(Node::Collected(c)) = self.nodes.get_mut(idx).and_then(|n| n.as_mut()) {
-            c.imports = Some(imports);
-        }
+    pub(crate) fn pkg_at(&self, pkg: &Spec) -> Option<&'a Pkg> {
+        self.nodes
+            .iter()
+            .find(|n| n.pkg.spec == *pkg)
+            .map(|n| n.pkg)
     }
 
-    /// Resolve one node's import leaves once, after all of its
-    /// dependencies have compiled and before the node compiles. Reads
-    /// the node's own loaded trees and every reached owner's compiled
-    /// data from the graph node directly.
-    pub(crate) fn resolve_imports(
-        &mut self,
-        node: usize,
-        table: &PackageTable,
-        _manifest: &Manifest,
-    ) -> Result<(), Vec<Diag>> {
-        let label = self
-            .pkg_at(node)
-            .map(|pkg| table.label(&pkg.spec).into_owned())
-            .expect("a graph node has a package");
-        let imports = super::imports::resolve_node(table, self, node, &label)?;
-        self.set_imports(node, imports);
-        Ok(())
+    pub(crate) fn data_at(&self, pkg: &Spec) -> Option<&PkgCompiledData> {
+        self.nodes
+            .iter()
+            .find(|n| n.pkg.spec == *pkg)
+            .and_then(|n| n.compiled.as_deref())
     }
 
-    /// Store a package's compiled data on its node.
-    pub(crate) fn store_compiled(&mut self, node: usize, data: crate::keyed::PkgCompiledData) {
-        let pkg = self
+    /// Store a package's compiled data on its node — once.
+    pub(crate) fn store_compiled(&mut self, pkg: &Spec, data: PkgCompiledData) {
+        let node = self
             .nodes
-            .get(node)
-            .and_then(|n| n.as_ref())
-            .map(|n| n.pkg())
-            .expect("compiled node exists");
-        self.nodes[node] = Some(Node::Compiled(Box::new(CompiledNode { pkg, data })));
+            .iter_mut()
+            .find(|n| n.pkg.spec == *pkg)
+            .expect("a graph node has a package");
+        assert!(node.compiled.is_none(), "a package compiles once");
+        node.compiled = Some(Box::new(data));
     }
 
-    /// What one graph node reaches: direct deps, the reference closure
-    /// over already-compiled data, and the resolved import index — all
-    /// borrowed from the graph, re-minted by the compile at the crossing
-    /// (`Reached::in_names`).
-    pub(crate) fn reached_of(&self, node: usize) -> crate::graph::Reached<'_> {
-        let collected = self.collected_at(node).expect("collected node");
-        let imports = collected
-            .imports
-            .clone()
-            .unwrap_or_else(crate::graph::ImportIndex::empty);
-        let mut all: Vec<super::inputs::ReachedDep<'_>> = self
+    /// What one package compile reads from the graph: its direct deps
+    /// (excluding the prelude) and every compiled package in topological
+    /// order.
+    pub(crate) fn compiled_deps_of(&self, spec: &Spec) -> CompiledDeps<'_> {
+        let node = self
             .nodes
             .iter()
-            .enumerate()
-            .filter_map(|(i, n)| match n {
-                Some(Node::Compiled(c)) => Some(super::inputs::ReachedDep {
-                    graph_node: i,
-                    pkg: c.pkg.spec.clone(),
-                    kind: if self.is_prelude(c.pkg) {
+            .find(|n| n.pkg.spec == *spec)
+            .expect("a graph node has a package");
+        let all: Vec<ReachedDep<'_>> = self
+            .nodes
+            .iter()
+            .filter_map(|n| {
+                let pkg = &n.pkg.spec;
+                self.data_at(pkg).map(|data| ReachedDep {
+                    pkg: pkg.clone(),
+                    kind: if self.is_prelude(n.pkg) {
                         crate::session::DepKind::Prelude
                     } else {
                         crate::session::DepKind::Declared
                     },
-                    data: &c.data,
-                }),
-                _ => None,
+                    data,
+                })
             })
             .collect();
-        all.sort_by_key(|d| d.graph_node);
-        let mut deps: Vec<super::inputs::ReachedDep<'_>> = Vec::new();
-        for &j in &collected.deps {
-            if let Some(d) = all.iter().find(|d| d.graph_node == j).cloned() {
-                if d.kind != crate::session::DepKind::Prelude {
-                    deps.push(d);
-                }
-            }
-        }
-        let root_spec = collected.pkg.spec.clone();
-        let closure = super::inputs::closure_from(&deps, &imports, &all, &root_spec);
-        crate::graph::Reached {
-            deps,
-            closure,
-            imports,
-        }
+        let deps: Vec<ReachedDep<'_>> = node
+            .deps
+            .iter()
+            .filter_map(|d| all.iter().find(|r| r.pkg == *d).cloned())
+            .filter(|d| d.kind != crate::session::DepKind::Prelude)
+            .collect();
+        CompiledDeps { deps, all }
     }
 
     fn is_prelude(&self, pkg: &Pkg) -> bool {
@@ -243,28 +180,28 @@ impl<'a> ProgramGraph<'a> {
 struct Collector<'a> {
     table: &'a PackageTable,
     entry_root: Spec,
-    nodes: Vec<CollectedPkg<'a>>,
-    indices: HashMap<Spec, usize>,
+    nodes: Vec<Node<'a>>,
+    collected: HashSet<Spec>,
     visiting: HashSet<Spec>,
     diags: Vec<Diag>,
 }
 
 impl<'a> Collector<'a> {
-    fn collect_spec(&mut self, spec: &Spec) -> Option<usize> {
-        if let Some(&idx) = self.indices.get(spec) {
-            return Some(idx);
+    fn collect_spec(&mut self, spec: &Spec) -> bool {
+        if self.collected.contains(spec) {
+            return true;
         }
         let Ok(pkg) = self.table.resolve(spec) else {
-            return None;
+            return false;
         };
         let spec = pkg.spec.clone();
-        if let Some(&idx) = self.indices.get(&spec) {
-            return Some(idx);
+        if self.collected.contains(&spec) {
+            return true;
         }
         let label = self.table.label(&spec).into_owned();
         self.visiting.insert(spec.clone());
 
-        let mut deps: Vec<usize> = Vec::new();
+        let mut deps: Vec<Spec> = Vec::new();
         let dep_names: Vec<String> = pkg.manifest.deps.keys().cloned().collect();
         for name in &dep_names {
             self.add_manifest_edge(&label, name, &mut deps);
@@ -282,18 +219,17 @@ impl<'a> Collector<'a> {
             }
         }
 
-        let idx = self.nodes.len();
-        self.nodes.push(CollectedPkg {
+        self.nodes.push(Node {
             pkg,
             deps,
-            imports: None,
+            compiled: None,
         });
-        self.indices.insert(spec.clone(), idx);
+        self.collected.insert(spec.clone());
         self.visiting.remove(&spec);
-        Some(idx)
+        true
     }
 
-    fn add_manifest_edge(&mut self, consumer_label: &str, name: &str, deps: &mut Vec<usize>) {
+    fn add_manifest_edge(&mut self, consumer_label: &str, name: &str, deps: &mut Vec<Spec>) {
         let target = match self.table.resolve_head(name) {
             Ok(pkg) => pkg.spec.clone(),
             Err(_) => {
@@ -309,7 +245,7 @@ impl<'a> Collector<'a> {
         self.add_edge_to_spec(&target, deps);
     }
 
-    fn add_edge_to_spec(&mut self, target: &Spec, deps: &mut Vec<usize>) {
+    fn add_edge_to_spec(&mut self, target: &Spec, deps: &mut Vec<Spec>) {
         if self.visiting.contains(target) {
             let dep_label = self.table.label(target).into_owned();
             self.diags.push(Diag::new(
@@ -318,14 +254,14 @@ impl<'a> Collector<'a> {
             ));
             return;
         }
-        if let Some(idx) = self.collect_spec(target) {
-            push_dep(deps, idx);
+        if self.collect_spec(target) {
+            push_dep(deps, target);
         }
     }
 }
 
-fn push_dep(deps: &mut Vec<usize>, idx: usize) {
-    if !deps.contains(&idx) {
-        deps.push(idx);
+fn push_dep(deps: &mut Vec<Spec>, spec: &Spec) {
+    if !deps.contains(spec) {
+        deps.push(spec.clone());
     }
 }

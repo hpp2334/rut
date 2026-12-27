@@ -36,14 +36,18 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         let explicit: Vec<TypeId> = generics.iter().map(|g| self.resolve_type_now(*g)).collect();
         self.recorder
             .note_target(crate::keyed::CallTarget::Intrinsic(e.id));
-        self.recorder
-            .note_type_args(explicit.iter().map(|t| self.types.key_of(*t)).collect());
+        self.recorder.note_type_args(
+            explicit
+                .iter()
+                .map(|t| self.compile.types.key_of(*t))
+                .collect(),
+        );
         if e.name != sym::COMPLETER && !explicit.is_empty() {
-            self.build.err(
+            self.compile.build.err(
                 sp,
                 format!(
                     "`{}` takes no explicit type arguments — the futures' types are read off the arguments",
-                    self.pkg_scope.fn_text(self.build, e.name)
+                    self.compile.scope.fn_text(&self.compile.build, e.name)
                 ),
             );
             return Err(());
@@ -59,38 +63,45 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             }
             id if id == sym::SLEEP => {
                 if args.len() != 1 {
-                    self.build.err(sp, "sleep(ms) takes one argument");
+                    self.compile.build.err(sp, "sleep(ms) takes one argument");
                     return Err(());
                 }
                 let t = self.compile_expr(args[0], Some(TY_U32))?;
-                if !self.widens(t, TY_U32) && !self.types.is_err(t) {
-                    self.build.err(
+                if !self.widens(t, TY_U32) && !self.compile.types.is_err(t) {
+                    self.compile.build.err(
                         sp,
                         format!("sleep takes a `u32` — found `{}`", self.ty_name(t)),
                     );
                     return Err(());
                 }
-                Ok(TypeComposing::future(TY_NIL).intern(self.types, self.names))
+                Ok(TypeComposing::future(TY_NIL)
+                    .intern(&mut self.compile.types, &mut self.compile.names))
             }
             id if id == sym::RACE2 => {
                 let _ = self.one_future_arg(args, 2, sp)?;
                 let _ = self.one_future_arg(&args[1..], 1, sp)?;
-                Ok(TypeComposing::future(TY_U32).intern(self.types, self.names))
+                Ok(TypeComposing::future(TY_U32)
+                    .intern(&mut self.compile.types, &mut self.compile.names))
             }
             id if id == sym::RACE_ALL => {
                 if args.len() != 1 {
-                    self.build.err(sp, "race_all(futs) takes one cohort");
+                    self.compile
+                        .build
+                        .err(sp, "race_all(futs) takes one cohort");
                     return Err(());
                 }
                 let t = self.compile_expr(args[0], None)?;
-                let elem_ok = match self.types.table().kind(t) {
+                let elem_ok = match self.compile.types.table().kind(t) {
                     TyKind::Array { elem } => {
-                        matches!(self.types.table().kind(*elem), TyKind::Future { .. })
+                        matches!(
+                            self.compile.types.table().kind(*elem),
+                            TyKind::Future { .. }
+                        )
                     }
                     _ => false,
                 };
-                if !elem_ok && !self.types.is_err(t) {
-                    self.build.err(
+                if !elem_ok && !self.compile.types.is_err(t) {
+                    self.compile.build.err(
                         sp,
                         format!(
                             "race_all takes a `[Future<T>]` cohort — found `{}`",
@@ -99,11 +110,12 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                     );
                     return Err(());
                 }
-                Ok(TypeComposing::future(TY_U32).intern(self.types, self.names))
+                Ok(TypeComposing::future(TY_U32)
+                    .intern(&mut self.compile.types, &mut self.compile.names))
             }
             id if id == sym::COMPLETER => {
                 if explicit.len() != 1 {
-                    self.build.err(
+                    self.compile.build.err(
                         sp,
                         format!(
                             "`completer<T>()` takes exactly one type argument — the minted future's element, {} given",
@@ -113,22 +125,24 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                     return Err(());
                 }
                 if !args.is_empty() {
-                    self.build.err(sp, "completer() takes no arguments");
+                    self.compile.build.err(sp, "completer() takes no arguments");
                     return Err(());
                 }
-                Ok(TypeComposing::future(explicit[0]).intern(self.types, self.names))
+                Ok(TypeComposing::future(explicit[0])
+                    .intern(&mut self.compile.types, &mut self.compile.names))
             }
             id if id == sym::RESOLVE => {
                 if args.len() != 2 {
-                    self.build
+                    self.compile
+                        .build
                         .err(sp, "resolve(f, v) takes the future and its answer");
                     return Err(());
                 }
                 let fty = self.one_future_arg(args, 2, sp)?;
-                let elem = self.types.future_elem(fty).unwrap_or(TY_NIL);
+                let elem = self.compile.types.future_elem(fty).unwrap_or(TY_NIL);
                 let t = self.compile_expr(args[1], Some(elem))?;
-                if !self.widens(t, elem) && !self.types.is_err(t) {
-                    self.build.err(
+                if !self.widens(t, elem) && !self.compile.types.is_err(t) {
+                    self.compile.build.err(
                         sp,
                         format!(
                             "resolve's answer is `{}` — found `{}`",
@@ -151,13 +165,16 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         sp: ModuleFileSpan,
     ) -> TcResult<TypeId> {
         if args.len() != n {
-            self.build
+            self.compile
+                .build
                 .err(sp, "call arity: the launcher row's signature is fixed");
             return Err(());
         }
         let t = self.compile_expr(args[0], None)?;
-        if !matches!(self.types.table().kind(t), TyKind::Future { .. }) && !self.types.is_err(t) {
-            self.build.err(
+        if !matches!(self.compile.types.table().kind(t), TyKind::Future { .. })
+            && !self.compile.types.is_err(t)
+        {
+            self.compile.build.err(
                 sp,
                 format!(
                     "the launcher takes a `Future<..>` — found `{}`",

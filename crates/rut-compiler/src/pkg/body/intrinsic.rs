@@ -49,7 +49,8 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         self.int_method_operands(recv_ty, rhs, sp, who)?;
         match i {
             Intrinsic::CheckedAdd | Intrinsic::CheckedSub | Intrinsic::CheckedMul => {
-                Ok(TypeComposing::tuple(vec![recv_ty, TY_BOOL]).intern(self.types, self.names))
+                Ok(TypeComposing::tuple(vec![recv_ty, TY_BOOL])
+                    .intern(&mut self.compile.types, &mut self.compile.names))
             }
             _ => Ok(recv_ty),
         }
@@ -62,13 +63,13 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         sp: ModuleFileSpan,
         who: &str,
     ) -> TcResult<()> {
-        if self.types.is_err(recv_ty) {
+        if self.compile.types.is_err(recv_ty) {
             return Err(());
         }
-        match self.types.table().kind(recv_ty) {
+        match self.compile.types.table().kind(recv_ty) {
             TyKind::Prim(p) if p.is_int() => {}
             _ => {
-                self.build.err(
+                self.compile.build.err(
                     sp,
                     format!(
                         "{who} needs an integer receiver — found `{}`",
@@ -79,8 +80,8 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             }
         }
         let t2 = self.compile_expr(rhs, Some(recv_ty))?;
-        if t2 != recv_ty && !self.types.is_err(t2) {
-            self.build.err(
+        if t2 != recv_ty && !self.compile.types.is_err(t2) {
+            self.compile.build.err(
                 sp,
                 format!(
                     "{who} operands must have the same type (`{}` vs `{}`)",

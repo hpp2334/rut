@@ -216,8 +216,8 @@ const FN_ALLOW: [(&str, &str, usize, &str); 0] = [];
 const FILE_ALLOW: [(&str, usize, &str); 1] = [
     (
         "call/static.rs",
-        962,
-        "the seven resolved-head lanes each carry their own signature, doc and house allow; every function inside is <= 197 (928 after the split's door plumbing, 935 after the per-file asks name their module, 941 after the placeholder-deferral guards — Law 4: a `#<param>` argument's kind verdict defers to the instantiating compile, 957 after the interner and emitter threading, 962 after the async member's mint arm — the parked-stack law's call shape)",
+        871,
+        "the seven resolved-head lanes each carry their own signature, doc and house allow; every function inside is <= 197 (928 after the split's door plumbing, 935 after the per-file asks name their module, 941 after the placeholder-deferral guards — Law 4: a `#<param>` argument's kind verdict defers to the instantiating compile, 957 after the interner and emitter threading, 962 after the async member's mint arm — the parked-stack law's call shape — the stage-actor law: 871)",
     ),
 ];
 
@@ -286,7 +286,7 @@ const LOWER_INVENTORY: [(&str, &str); 30] = [
     ("lambda.rs", "closures and their capture parameters (D13)"),
     (
         "mod.rs",
-        "the Lowerer capsule and `body` - the per-body driver",
+        "the Lowerer capsule over the compile, `Compile::lower_body` — the per-body lowering driver",
     ),
     (
         "stmt.rs",
@@ -334,7 +334,7 @@ const LOWER_INVENTORY: [(&str, &str); 30] = [
     ),
     (
         "place.rs",
-        "the crossing context PlaceCtx and key placement helpers",
+        "the compile's key-placement doors (`place`, `place_iface`, `place_decl`, …)",
     ),
 ];
 

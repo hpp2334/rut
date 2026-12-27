@@ -44,32 +44,32 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             }
             StmtRef::Break(_) => {
                 if !self.recorder.in_loop() {
-                    self.build.err(sp, "`break` outside a loop");
+                    self.compile.build.err(sp, "`break` outside a loop");
                     return Ok(());
                 }
                 self.recorder.set_terminated(true);
                 let m = self.recorder.mark();
-                let key = self.types.key_of(TY_NIL);
+                let key = self.compile.types.key_of(TY_NIL);
                 self.recorder.node(Kind::Break, key, m, sp);
                 Ok(())
             }
             StmtRef::Continue(_) => {
                 if !self.recorder.in_loop() {
-                    self.build.err(sp, "`continue` outside a loop");
+                    self.compile.build.err(sp, "`continue` outside a loop");
                     return Ok(());
                 }
                 self.recorder.set_terminated(true);
                 let m = self.recorder.mark();
-                let key = self.types.key_of(TY_NIL);
+                let key = self.compile.types.key_of(TY_NIL);
                 self.recorder.node(Kind::Continue, key, m, sp);
                 Ok(())
             }
             StmtRef::Expr(e) => self.compile_expr_stmt(e, sp),
             StmtRef::Error(_) => {
                 let m = self.recorder.mark();
-                let key = self.types.key_of(TY_NIL);
+                let key = self.compile.types.key_of(TY_NIL);
                 self.recorder.node(Kind::ErrorStmt, key, m, sp);
-                self.build.err(sp, "malformed statement");
+                self.compile.build.err(sp, "malformed statement");
                 Err(())
             }
         }
@@ -83,7 +83,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         }
         let ch = self.recorder.peek_children(m);
         let kind = Kind::ExprStmt { expr: ch[0] };
-        let key = self.types.key_of(TY_NIL);
+        let key = self.compile.types.key_of(TY_NIL);
         self.recorder.node(kind, key, m, sp);
         Ok(())
     }
@@ -100,18 +100,18 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         let locals = self.fn_scope.locals_since(start_locals);
         let bindings: Vec<(crate::keyed::BindingId, crate::keyed::TypeKey)> = locals
             .iter()
-            .map(|(b, _, t)| (*b, self.types.key_of(*t)))
+            .map(|(b, _, t)| (*b, self.compile.types.key_of(*t)))
             .collect();
         let ty = if destructure_flag {
             ch.first()
                 .copied()
                 .map(|c| self.recorder.node_ty(c))
-                .unwrap_or_else(|| self.types.key_of(TY_NIL))
+                .unwrap_or_else(|| self.compile.types.key_of(TY_NIL))
         } else {
             locals
                 .first()
-                .map(|(_, _, t)| self.types.key_of(*t))
-                .unwrap_or_else(|| self.types.key_of(TY_NIL))
+                .map(|(_, _, t)| self.compile.types.key_of(*t))
+                .unwrap_or_else(|| self.compile.types.key_of(TY_NIL))
         };
         let kind = Kind::Let {
             init: ch[0],
@@ -119,7 +119,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             bindings,
             destructure: destructure_flag,
         };
-        let key = self.types.key_of(TY_NIL);
+        let key = self.compile.types.key_of(TY_NIL);
         self.recorder.node(kind, key, m, sp);
         Ok(())
     }
@@ -140,7 +140,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         let t = self.compile_expr(init, expected)?;
         if let Some(e) = expected {
             if !self.widens_val(init, t, e) {
-                self.build.err(
+                self.compile.build.err(
                     sp,
                     format!(
                         "let `{}` is `{}` but the initializer is `{}`",
@@ -153,8 +153,10 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         }
         let mut ty = expected.unwrap_or(t);
         let mut origins: Vec<TypeId> = Vec::new();
-        if matches!(self.types.table().kind(ty), TyKind::IfaceObj { .. }) {
-            origins = if t != ty && !matches!(self.types.table().kind(t), TyKind::IfaceObj { .. }) {
+        if matches!(self.compile.types.table().kind(ty), TyKind::IfaceObj { .. }) {
+            origins = if t != ty
+                && !matches!(self.compile.types.table().kind(t), TyKind::IfaceObj { .. })
+            {
                 vec![t]
             } else if let ExprRef::Path(ph) = init {
                 let segs = &ph.get(self.ast()).segs;
@@ -172,7 +174,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                 self.bind_local(self.ir_name(name_sp), ty, is_const, origins);
                 if let Some(tn) = ty_node {
                     self.env
-                        .note_union_binding(self.pkg_scope, self.module(), name, Some(tn));
+                        .note_union_binding(&self.compile.scope, self.module(), name, Some(tn));
                 } else {
                     let copied = match init {
                         ExprRef::Path(ph) if ph.get(self.ast()).segs.len() == 1 => {
@@ -191,18 +193,18 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                 }
             }
             Some(names) => {
-                if self.types.is_err(ty) {
+                if self.compile.types.is_err(ty) {
                     ty = t;
                 }
-                let TyKind::Struct { fields } = self.types.table().kind(ty).clone() else {
-                    self.build.err(
+                let TyKind::Struct { fields } = self.compile.types.table().kind(ty).clone() else {
+                    self.compile.build.err(
                         sp,
                         format!("destructuring needs a tuple — got `{}`", self.ty_name(ty)),
                     );
                     return Err(());
                 };
                 if fields.len() != names.len() {
-                    self.build.err(
+                    self.compile.build.err(
                         sp,
                         format!(
                             "the pattern binds {} names but the tuple has {} fields",
@@ -233,7 +235,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             has_else,
             value_mode: false,
         };
-        let key = self.types.key_of(TY_NIL);
+        let key = self.compile.types.key_of(TY_NIL);
         self.recorder.node(kind, key, m, sp);
         Ok(())
     }
@@ -294,9 +296,11 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                 else {
                     return None;
                 };
-                let ai = self.types.lookup_key(a)?;
-                let bi = self.types.lookup_key(b)?;
-                if self.types.is_own_placeholder(ai) || self.types.is_own_placeholder(bi) {
+                let ai = self.compile.types.lookup_key(a)?;
+                let bi = self.compile.types.lookup_key(b)?;
+                if self.compile.types.is_own_placeholder(ai)
+                    || self.compile.types.is_own_placeholder(bi)
+                {
                     return None;
                 }
                 Some(((ai == bi) == (*op == BinKind::Eq)) as u64)
@@ -315,7 +319,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         let kind = Kind::Return {
             value: ch.first().copied(),
         };
-        let key = self.types.key_of(TY_NIL);
+        let key = self.compile.types.key_of(TY_NIL);
         self.recorder.node(kind, key, m, sp);
         Ok(())
     }
@@ -329,7 +333,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                 if self.env.block_infer() {
                     self.env.note_block_founded(t);
                 } else if !self.widens_val(v, t, self.env.ret_ty()) {
-                    self.build.err(
+                    self.compile.build.err(
                         sp,
                         format!(
                             "return type mismatch: `{}` ({:?}) expected, `{}` ({:?}) returned",
@@ -342,8 +346,8 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                 }
             }
             None => {
-                if self.env.ret_ty() != TY_NIL && !self.types.is_err(self.env.ret_ty()) {
-                    self.build.err(sp, "missing return value");
+                if self.env.ret_ty() != TY_NIL && !self.compile.types.is_err(self.env.ret_ty()) {
+                    self.compile.build.err(sp, "missing return value");
                 }
             }
         }

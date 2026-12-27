@@ -38,7 +38,6 @@ impl<'a, 'b> Lowerer<'a, 'b> {
         ir: &TypedIr,
         node: IrNode,
         elems: &[IrNode],
-        _elem: &TypeKey,
     ) -> TcResult<TypeId> {
         let sp = ir.span(node);
         let mut regs = Vec::new();
@@ -104,7 +103,7 @@ impl<'a, 'b> Lowerer<'a, 'b> {
         self.emit(cmpop(CmpOp::Lt, PrimTy::I32, more, idx, len), sp);
         self.br(more, l_body, l_end);
         self.code.bind_lab(l_body);
-        let repr = self.types.table().elem_of(elem_ty);
+        let repr = self.compile.types.table().elem_of(elem_ty);
         self.emit(
             Op::ArrSet {
                 arr: dst,
@@ -147,7 +146,7 @@ impl<'a, 'b> Lowerer<'a, 'b> {
                 }
                 FStrPart::Hole(e) => {
                     let t = self.lower_expr(ir, *e)?;
-                    if let TyKind::Opt { .. } = self.types.table().kind(t) {
+                    if let TyKind::Opt { .. } = self.compile.types.table().kind(t) {
                         return Err(());
                     }
                     let src = self.code.last_reg();
@@ -202,7 +201,7 @@ impl<'a, 'b> Lowerer<'a, 'b> {
         let sp = ir.span(node);
         let sty = self.ty(sty)?;
         if is_map {
-            let TyKind::Map { key: _, val } = *self.types.table().kind(sty) else {
+            let TyKind::Map { key: _, val } = *self.compile.types.table().kind(sty) else {
                 return Err(());
             };
             let cap = self.new_reg(TY_I32);

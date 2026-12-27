@@ -17,7 +17,6 @@ use crate::filed::{InFile, PkgFiled};
 use crate::identity::Spec;
 use crate::keyed::{GenericParamKey, IfaceKey, TypeKey};
 use crate::module_tree::ModuleId;
-use crate::pkg::build::Build;
 use crate::session::files::ModuleFileSpan;
 
 mod composing;
@@ -125,30 +124,6 @@ pub(crate) struct Types {
 /// never checked as a real type (`widens` accepts it unconditionally,
 /// the verdict lanes skip it).
 pub(crate) type TcResult<T> = Result<T, ()>;
-
-/// The one door a package compile holds on the graph, as the type side
-/// sees it: a type ask. The lowering's `AskCtx` implements it; naming the
-/// trait here keeps the state lanes from naming the graph module
-/// itself. The ask rides the ONE table (`types`) and the ONE program
-/// sink (`build.program`) — the emission borrows both and the row's id
-/// is final at its mint (L1).
-pub(crate) trait TypeAsker {
-    fn ty_label(
-        &self,
-        scope: &crate::pkg::scope::PkgScope<'_>,
-        types: &Types,
-        ty: TypeId,
-    ) -> String;
-    fn request_type(
-        &mut self,
-        names: &mut Interner,
-        types: &mut Types,
-        build: &mut Build<'_>,
-        owner: &Spec,
-        decl: IdentId,
-        args: Vec<TypeId>,
-    ) -> TcResult<TypeId>;
-}
 
 impl Types {
     /// The program's ONE type world, empty: the boot rows and nothing

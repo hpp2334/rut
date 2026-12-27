@@ -7,11 +7,14 @@ use crate::keyed::NodeKey;
 impl<'a, 'b> FnCompiler<'a, 'b> {
     /// The ONE call lane for a host row or any other imported function (the
     /// compile law): resolve the row's `(params, ret)`, the v36
-    /// intrinsic gate, the arity and type-parameter checks, one linked
-    /// type id per declared type parameter prepended to the argv, and
-    /// records the thunk call. A local call passes the unit-local fid;
-    /// a consumer call the packed `(row_scope, local)` — the boot join
-    /// binds both through the thunk's `host`.
+    /// intrinsic gate, the async splits (a host future's mint over the
+    /// `__start` cell; a crossed rut-owned export is an ordinary
+    /// `make_future` over the linked body), the arity and
+    /// type-parameter checks, one linked type id per declared type
+    /// parameter prepended to the argv, and records the thunk call.
+    /// A local call passes the unit-local fid; a consumer call the
+    /// packed `(row_scope, local)` — the boot join binds both through
+    /// the thunk's `host`.
     pub(crate) fn compile_foreign_call(
         &mut self,
         name: IdentId,
@@ -27,7 +30,8 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             if let Some(r) = self.lower_intrinsic_free(name, &generics, &args, sp) {
                 return r;
             }
-            self.build
+            self.compile
+                .build
                 .err(sp, format!("`{}` has no intrinsic lowering", ef.name.text));
             return Err(());
         }
@@ -38,7 +42,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             // linked type id per parameter — the wire row's
             // signature is unchanged (each id crosses as one u32).
             if generics.len() != ef.type_params as usize {
-                self.build.err(
+                self.compile.build.err(
                     sp,
                     format!(
                         "`{}` takes {} type argument{}, {} given",
@@ -51,7 +55,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                 return Err(());
             }
         } else if !generics.is_empty() {
-            self.build.err(
+            self.compile.build.err(
                 sp,
                 format!(
                     "`{}` is an imported function and takes no type arguments",
@@ -61,7 +65,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             return Err(());
         }
         if args.len() != ef.params.len() {
-            self.build.err(
+            self.compile.build.err(
                 sp,
                 format!(
                     "call arity: {} args for {} params",
@@ -77,13 +81,13 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         if ef.type_params > 0 {
             for g in &generics {
                 let t = self.resolve_type_now(*g);
-                type_args.push(self.types.key_of(t));
+                type_args.push(self.compile.types.key_of(t));
             }
         }
         for (i, a) in args.iter().enumerate() {
             let t = self.compile_expr(*a, Some(ef.params[i]))?;
             if !self.widens_val(*a, t, ef.params[i]) {
-                self.build.err(
+                self.compile.build.err(
                     self.at_any(a.any()),
                     format!(
                         "argument {} is `{}`, `{}` expected",
@@ -114,7 +118,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         match decl {
             Some(d) => Ok(d),
             None => {
-                self.build.err(
+                self.compile.build.err(
                     sp,
                     format!("foreign declaration `{what}` carries no node key"),
                 );

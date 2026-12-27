@@ -24,15 +24,15 @@ pub(crate) fn compile_await(
     let ch = c.recorder.peek_children(m);
     let kind = crate::typed::Kind::Await {
         operand: ch[0],
-        elem: c.types.key_of(ty),
+        elem: c.compile.types.key_of(ty),
     };
-    c.recorder.node(kind, c.types.key_of(ty), m, sp);
+    c.recorder.node(kind, c.compile.types.key_of(ty), m, sp);
     Ok(ty)
 }
 
 fn compile_await_inner(c: &mut FnCompiler, expr: ExprRef, sp: ModuleFileSpan) -> TcResult<TypeId> {
     if !c.env.in_async_body() {
-        c.build.err(
+        c.compile.build.err(
             sp,
             "`await` outside an async function — async/await is the Future-only vocabulary",
         );
@@ -43,17 +43,17 @@ fn compile_await_inner(c: &mut FnCompiler, expr: ExprRef, sp: ModuleFileSpan) ->
     // identity: the row is composed structurally, so `await` asks the
     // kind once — and nothing else is awaitable (the walls: a user type
     // cannot BE a Future).
-    let elem = match c.types.future_elem(t) {
+    let elem = match c.compile.types.future_elem(t) {
         Some(elem) => elem,
         // the quiet-audit law: a poison operand already diagnosed at
         // its own failure — the awaitable verdict on `<err>` stays
         // silent
-        None if c.types.is_err(t) => return Err(()),
+        None if c.compile.types.is_err(t) => return Err(()),
         None => {
-            if c.types.table().type_at(t).name.id == sym::LAUNCHED_FUTURE_HANDLE {
-                c.build.err(sp, "cannot `await` a LaunchedFutureHandle — the receipt is not a Future and cannot be re-launched");
+            if c.compile.types.table().type_at(t).name.id == sym::LAUNCHED_FUTURE_HANDLE {
+                c.compile.build.err(sp, "cannot `await` a LaunchedFutureHandle — the receipt is not a Future and cannot be re-launched");
             } else {
-                c.build.err(
+                c.compile.build.err(
                     sp,
                     format!("`await` needs a Future — `{}` is not one", c.ty_name(t)),
                 );

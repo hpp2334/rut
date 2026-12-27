@@ -39,7 +39,8 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             args: args_nodes,
         };
         let kind = crate::typed::Kind::Call { call };
-        self.recorder.node(kind, self.types.key_of(ty), m, sp);
+        self.recorder
+            .node(kind, self.compile.types.key_of(ty), m, sp);
         Ok(ty)
     }
 
@@ -71,11 +72,12 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                     }
                     return Ok(ft);
                 }
-                match self.types.table().kind(ft).clone() {
+                match self.compile.types.table().kind(ft).clone() {
                     TyKind::Fn { .. } => return self.finish_call_fn(ft, args, expected, sp),
-                    _ if self.types.is_err(ft) => return Err(()),
+                    _ if self.compile.types.is_err(ft) => return Err(()),
                     _ => {
-                        self.build
+                        self.compile
+                            .build
                             .err(sp, format!("`{}` is not callable", self.ty_name(ft)));
                         return Err(());
                     }
@@ -99,11 +101,12 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             }
             return Ok(ft);
         }
-        match self.types.table().kind(ft).clone() {
+        match self.compile.types.table().kind(ft).clone() {
             TyKind::Fn { .. } => self.finish_call_fn(ft, args, expected, sp),
-            _ if self.types.is_err(ft) => Err(()),
+            _ if self.compile.types.is_err(ft) => Err(()),
             _ => {
-                self.build
+                self.compile
+                    .build
                     .err(sp, format!("`{}` is not callable", self.ty_name(ft)));
                 Err(())
             }
@@ -117,17 +120,17 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         _expected: Option<TypeId>,
         sp: ModuleFileSpan,
     ) -> TcResult<TypeId> {
-        let (ptys, ret) = match self.types.table().kind(fn_ty).clone() {
+        let (ptys, ret) = match self.compile.types.table().kind(fn_ty).clone() {
             TyKind::Fn { params, ret } => (params, ret),
             TyKind::Err => return Err(()),
             _ => {
-                self.build.err(sp, "not a function value");
+                self.compile.build.err(sp, "not a function value");
                 return Err(());
             }
         };
         let declared = ptys.len();
         if args.len() != declared {
-            self.build.err(
+            self.compile.build.err(
                 sp,
                 format!("call arity: {} args for {} params", args.len(), declared),
             );
@@ -136,7 +139,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         for (i, a) in args.iter().enumerate() {
             let t = self.compile_expr(*a, Some(ptys[i]))?;
             if !self.widens_val(*a, t, ptys[i]) {
-                self.build.err(
+                self.compile.build.err(
                     self.at_any(a.any()),
                     format!(
                         "argument {} is `{}`, `{}` expected",

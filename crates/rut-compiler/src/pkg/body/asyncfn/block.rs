@@ -24,7 +24,7 @@ pub(crate) enum AsyncHome {
 impl<'a, 'b> FnCompiler<'a, 'b> {
     pub(crate) fn future_ret(&mut self, is_async: bool, elem: TypeId) -> TypeId {
         if is_async {
-            TypeComposing::future(elem).intern(self.types, self.names)
+            TypeComposing::future(elem).intern(&mut self.compile.types, &mut self.compile.names)
         } else {
             elem
         }
@@ -46,9 +46,9 @@ pub(crate) fn compile_async_block(
     sp: ModuleFileSpan,
 ) -> TcResult<TypeId> {
     let m = c.recorder.mark();
-    let body = node.get(c.pkg_scope.files()).body;
-    let expected_elem = expected.and_then(|e| c.types.future_elem(e));
-    let node_key = c.pkg_scope.node_key(node.file, node.value.any());
+    let body = node.get(c.compile.scope.files()).body;
+    let expected_elem = expected.and_then(|e| c.compile.types.future_elem(e));
+    let node_key = c.compile.scope.node_key(node.file, node.value.any());
     let elem = match compile_async_body(
         c,
         InFile::new(node.file, body),
@@ -69,7 +69,7 @@ pub(crate) fn compile_async_block(
         .unwrap_or_else(|| unreachable!("async block typecheck notes its child"));
     let fut_ty = c.future_ret(true, elem);
     let kind = crate::typed::Kind::AsyncBlock { child };
-    c.recorder.node(kind, c.types.key_of(fut_ty), m, sp);
+    c.recorder.node(kind, c.compile.types.key_of(fut_ty), m, sp);
     Ok(fut_ty)
 }
 
@@ -84,8 +84,8 @@ pub(crate) fn compile_async_body(
     home: AsyncHome,
     sp: ModuleFileSpan,
 ) -> TcResult<TypeId> {
-    let body_sp = body.span(c.pkg_scope.files());
-    let diags_before = c.build.diags().len();
+    let body_sp = body.span(c.compile.scope.files());
+    let diags_before = c.compile.build.diags().len();
     let elem = match expected_elem {
         Some(e) => {
             let env = c.env.child(true, false);
@@ -96,9 +96,9 @@ pub(crate) fn compile_async_body(
                 if let Some(t) = tail_ty {
                     c.check_body_tail(body.value, t, e);
                 }
-                if !c.recorder.terminated() && e != TY_NIL && !c.types.is_err(e) {
+                if !c.recorder.terminated() && e != TY_NIL && !c.compile.types.is_err(e) {
                     let (span, msg) = missing_return(c, &home, body_sp, e);
-                    c.build.err(span, msg);
+                    c.compile.build.err(span, msg);
                 }
                 Ok(())
             })();
@@ -123,7 +123,7 @@ pub(crate) fn compile_async_body(
             let founds = c.env.take_block_founds();
             let _ = c.leave_child(save);
             outcome?;
-            if c.build.diags().len() > diags_before {
+            if c.compile.build.diags().len() > diags_before {
                 return Err(());
             }
             let mut first: Option<TypeId> = None;
@@ -139,9 +139,9 @@ pub(crate) fn compile_async_body(
                 }
             }
             if let Some((a, b)) = bad {
-                if !c.types.is_err(a) && !c.types.is_err(b) {
+                if !c.compile.types.is_err(a) && !c.compile.types.is_err(b) {
                     let (err_sp, msg) = returns_disagree(c, &home, a, b, sp);
-                    c.build.err(err_sp, msg);
+                    c.compile.build.err(err_sp, msg);
                     return Err(());
                 }
             }
@@ -155,15 +155,15 @@ pub(crate) fn compile_async_body(
                 if let Some(t) = tail_ty {
                     c.check_body_tail(body.value, t, elem);
                 }
-                if !c.recorder.terminated() && elem != TY_NIL && !c.types.is_err(elem) {
+                if !c.recorder.terminated() && elem != TY_NIL && !c.compile.types.is_err(elem) {
                     let (span, msg) = missing_return(c, &home, body_sp, elem);
-                    c.build.err(span, msg);
+                    c.compile.build.err(span, msg);
                 }
                 Ok(())
             })();
             let recorder = c.leave_child(save);
             outcome?;
-            if c.build.diags().len() > diags_before {
+            if c.compile.build.diags().len() > diags_before {
                 return Err(());
             }
             let ir = c.finish_child_ir(recorder, elem).ok_or(())?;

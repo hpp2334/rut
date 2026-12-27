@@ -200,13 +200,12 @@ trait Visitor {
     fn local(&mut self, lr: LocalRef, depth: u32, inside: bool, assign: bool);
     fn forof(
         &mut self,
-        ir: &TypedIr,
-        loop_bindings: &[(BindingId, TypeKey)],
-        destructure: bool,
-        body: IrNode,
-        depth: u32,
+        _ir: &TypedIr,
+        _loop_bindings: &[(BindingId, TypeKey)],
+        _destructure: bool,
+        _body: IrNode,
+        _depth: u32,
     ) {
-        let _ = (ir, loop_bindings, destructure, body, depth);
     }
 }
 
