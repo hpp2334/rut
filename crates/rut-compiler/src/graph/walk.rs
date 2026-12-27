@@ -25,21 +25,38 @@ pub(super) struct WalkData<'a> {
 }
 
 impl<'a> WalkData<'a> {
-    /// Collect the program from the manifests, gate it, then compile
-    /// each node in topological order — each package over its own
-    /// local tables — and link the finished program.
+    /// The one terminal: check that `root` is offered and every loaded
+    /// package's `use` heads resolve, gate the manifest graph (per-node
+    /// parse panels, file cycles, doubled spellings), then compile each
+    /// node in topological order — each package over its own local
+    /// tables — and link the finished program. Every refusal rides the
+    /// one diagnostics list; nothing compiles unless it is empty.
     pub(super) fn run(
         table: &'a PackageTable,
         root: &Spec,
         names: &mut Interner,
     ) -> super::GraphOutput {
+        if table.resolve(root).is_err() {
+            return super::GraphOutput {
+                diags: vec![Diag::new(
+                    Span::new(0, 0),
+                    format!(
+                        "entrypoint `{}` is not offered — .pkg(..)/.load(..) it (or offer the walk's root) before .compile()",
+                        table.label(root)
+                    ),
+                )],
+                program: None,
+            };
+        }
         let roots = [root.clone()];
         let (graph, manifest_diags) = ProgramGraph::of_manifests(table, root, &roots);
         let mut walk = WalkData {
             graph,
             diags: manifest_diags,
         };
-        if walk.gate(table).is_err() {
+        walk.gate(table);
+        walk.diags.extend(program_check(table, root));
+        if !walk.diags.is_empty() {
             return super::GraphOutput {
                 diags: walk.diags,
                 program: None,
@@ -93,7 +110,7 @@ impl<'a> WalkData<'a> {
     /// Report the whole program's shape at once: each node's parse
     /// panel and file cycle, beside the manifest graph's C2/C3. Every
     /// package in order. Nothing compiles unless the list is empty.
-    fn gate(&mut self, table: &PackageTable) -> Result<(), ()> {
+    fn gate(&mut self, table: &PackageTable) {
         for node in self.graph.nodes() {
             let label = table.label(&node.pkg.spec).into_owned();
             if !node.pkg.files.is_clean() {
@@ -116,12 +133,28 @@ impl<'a> WalkData<'a> {
                 self.diags.extend(label_diags([diag], &label));
             }
         }
-        if self.diags.is_empty() {
-            Ok(())
-        } else {
-            Err(())
+    }
+}
+
+/// The compile's program-check half: every loaded package's import
+/// specifiers that resolve nowhere, in graph order, labelled by the
+/// consumer package and importing module name. The program root leads
+/// the roots list so its `dev-deps` stay nameable; every loaded package
+/// is a root so every loaded source's heads are checked.
+fn program_check(table: &PackageTable, root: &Spec) -> Vec<Diag> {
+    let mut specs = vec![root.clone()];
+    for (spec, _) in table.packages() {
+        if spec != root {
+            specs.push(spec.clone());
         }
     }
+    let (graph, _manifest_diags) = ProgramGraph::of_manifests(table, root, &specs);
+    let mut diags = Vec::new();
+    for (spec, diag) in super::import_head_diags(table, &graph) {
+        let label = table.label(&spec);
+        diags.extend(label_diags([diag], &label));
+    }
+    diags
 }
 
 /// ONE DFS over a package's resolved own-package IMPORT edges

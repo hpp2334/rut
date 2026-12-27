@@ -268,15 +268,12 @@ offer function main() -> i64 { return go(); }
 #[test]
 fn a_flat_packages_own_name_is_refused() {
     // a package with NO child module has no tree: the own name is no
-    // use head at all (mod_head's flat law), so the compiler refuses
-    // the whole use line with the mounted-but-undeclared message —
-    // the refusal the LSP walk mirrors (a refused head answers
-    // nothing). This refusal is the RUN closure gate's (the head is
-    // neither a declared dep nor an own module edge, so `compile()`
-    // returns the resolver's error before any unit compiles); it
-    // carries no span of its own, which is why this pin asserts the
-    // message alone. The graph compiler's own-use door is a separate
-    // site with the use's span.
+    // use head at all (mod_head's flat law), so the compile's program
+    // check refuses the whole use line with the mounted-but-undeclared
+    // message — the refusal the LSP walk mirrors (a refused head
+    // answers nothing). It is a `GraphOutput` diag filed on the root
+    // module and spanned at the use line, so `compile()` returns `Ok`
+    // with `program: None`.
     let flat = source_pkg(
         "flat",
         r#"import { x } from "flat";
@@ -288,6 +285,7 @@ offer function main() -> i32 { return x(); }
     );
     let g = graph_of(vec![flat.freeze()], "flat");
     assert_eq!(g.diags.len(), 1, "exactly one diagnostic: {:?}", msgs(&g));
+    assert_eq!(g.diags[0].file.as_deref(), Some("flat"));
     assert_eq!(
         g.diags[0].msg,
         "cannot resolve `flat` — `flat` is in this program (offered by the host) \

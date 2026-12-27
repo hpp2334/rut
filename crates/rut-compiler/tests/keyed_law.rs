@@ -353,12 +353,17 @@ fn program_graph_is_the_manifests_and_imports_are_a_stage() {
     );
     let session = compiler_file("session/mod.rs");
     assert!(
-        session.contains("ProgramGraph::of_manifests"),
-        "check_program reads the manifest graph"
+        !session.contains("check_program") && !session.contains("ProgramError"),
+        "the program check lives in the compile's walk, not a separate session door"
+    );
+    let walk = compiler_file("graph/walk.rs");
+    assert!(
+        walk.contains("ProgramGraph::of_manifests"),
+        "the compile's walk reads the manifest graph"
     );
     assert!(
-        session.contains("import_head_diags"),
-        "check_program gates every loaded root's import heads"
+        walk.contains("import_head_diags"),
+        "the compile's walk gates every loaded root's import heads"
     );
 }
 

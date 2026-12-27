@@ -545,9 +545,10 @@ pub(super) fn resolve_node(
     Ok(ImportIndex::new(rows))
 }
 
-/// The pre-compile program check's head half: every loaded node's
-/// import specifiers that resolve nowhere, in graph order. Labeled by
-/// the caller with the consumer's label and importing module name.
+/// The compile's program-check half: every loaded node's import
+/// specifiers that resolve nowhere, in graph order — the head check
+/// `Compiler::compile` runs beside the graph gate. Labeled by the
+/// caller with the consumer's label and importing module name.
 pub(crate) fn import_head_diags(
     table: &PackageTable,
     graph: &ProgramGraph<'_>,

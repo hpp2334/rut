@@ -90,4 +90,4 @@ pub use module_tree::{
 pub use pkg::CompileOutput;
 /// The staged row vocabulary and the compiler's capability class — the
 /// public input face the driver's load lane constructs and loads.
-pub use session::{Compiler, HostRow, ProgramError, StagedPkg};
+pub use session::{Compiler, HostRow, StagedPkg};

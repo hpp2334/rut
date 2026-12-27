@@ -9,6 +9,14 @@ fn key(name: &str) -> Spec {
     Spec::of(name, 0).expect("a package name")
 }
 
+fn rows_of(compiler: &Compiler, pkg: &str) -> Vec<rut_compiler::HostRow> {
+    compiler
+        .host_rows()
+        .find(|(spec, _)| spec.pkg() == pkg)
+        .map(|(_, rows)| rows)
+        .expect("the loaded package answers rows")
+}
+
 fn staged(name: &str, body: &str) -> StagedPkg {
     StagedPkg {
         spec: key(name),
@@ -43,7 +51,7 @@ fn staged_children(name: &str, root: &str, children: &[(&str, &str)]) -> StagedP
 fn host_rows_lower_the_loaded_rows() {
     let mut compiler = Compiler::new();
     compiler.load(staged("pkg", SRC));
-    let rows = compiler.host_rows(&key("pkg"));
+    let rows = rows_of(&compiler, "pkg");
     assert_eq!(rows.len(), 1, "one declared row: {rows:?}");
     let row = &rows[0];
     assert_eq!(row.rel_name(), "f");
@@ -129,7 +137,7 @@ fn a_non_crossing_signature_is_a_spanned_diag() {
         diag.span.hi > diag.span.lo,
         "the refusal names the row's region"
     );
-    let rows = compiler.host_rows(&key("pkg"));
+    let rows = rows_of(&compiler, "pkg");
     assert!(rows.is_empty(), "no row lands: {rows:?}");
 }
 
@@ -149,8 +157,7 @@ fn a_host_row_compiles_beside_ordinary_source() {
     );
     let prog = out.program.as_ref().expect("a program");
     // the row's declared surface, through the demand-side door
-    let row = compiler
-        .host_rows(&key("pkg"))
+    let row = rows_of(&compiler, "pkg")
         .into_iter()
         .next()
         .expect("the pub host row declares");

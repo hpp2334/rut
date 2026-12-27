@@ -55,18 +55,19 @@
 //!    package's bodies) installs against the
 //!    rows snapshot (the context is internal now — a wiring drift is
 //!    the loud panic, exactly as before);
-//! 6. the program check — every `use` name in every offered source
-//!    resolves AND is declared by its consumer (the D5 nameability
-//!    law: loaded-but-undeclared refuses, missing keeps NoModule);
-//!    a miss is [`RunError`], carrying the resolver's own diagnostic;
-//! 7. parse → check → LIR → instantiate → link. The graph walk
-//!    instantiates every consumer request against its owner (template
-//!    monomorphization, ledger lookups, repr refolds), then the merge
-//!    links — scope resolution, relocation, arithmetic only — and
-//!    finishes the program: its machine's tables are computed once; the
-//!    VM's builder is the load door. Shape/closure failures are
-//!    `Err(RunError)`; compile diagnostics ride INSIDE
-//!    [`Compiled::graph`] exactly as they always did.
+//! 6. compose → compile: the compile's program check — every loaded
+//!    source's `use` names resolve AND are declared by their consumer
+//!    (the D5 nameability law: loaded-but-undeclared refuses, missing
+//!    keeps NoModule) — beside the graph gate and parse → check → LIR →
+//!    instantiate → link. A use-head miss is a `GraphOutput` `Diag`
+//!    rendered by [`Compiled::render_diags`] with its file and span,
+//!    never a [`RunError`]. The graph walk instantiates every consumer
+//!    request against its owner (template monomorphization, ledger
+//!    lookups, repr refolds), then the merge links — scope resolution,
+//!    relocation, arithmetic only — and finishes the program: its
+//!    machine's tables are computed once; the VM's builder is the load
+//!    door. Shape/compose failures are `Err(RunError)`; every graph
+//!    diagnostic rides INSIDE [`Compiled::graph`] as always.
 
 use std::collections::BTreeMap;
 
@@ -90,12 +91,12 @@ pub(crate) struct Walk {
     pub root: Option<Spec>,
 }
 
-/// Why a run refused to compose or compile: a shape failure (a missing
-/// entrypoint) or a closure failure (a `use` name nothing offered
-/// resolves). The message IS the diagnostic —
-/// the resolver's and the manifest grammar's own texts ride inside.
-/// Compile diagnostics are NOT here: they live on
-/// [`Compiled::graph`] as always.
+/// Why a run refused to compose: a shape failure (a package or source
+/// zip that does not parse, a missing entrypoint, or the `builtin`
+/// reserved-name refusal). The message IS the diagnostic. Graph
+/// compile diagnostics — including unresolved or undeclared `use`
+/// heads — are NOT here: they live on [`Compiled::graph`]'s `diags`
+/// and render through [`Compiled::render_diags`].
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RunError {
     pub msg: String,
@@ -138,7 +139,7 @@ impl std::fmt::Debug for Compiled {
             .field("diags", &self.graph.diags.len())
             .field("program", &self.graph.program.is_some())
             .field("hosts", &true)
-            .field("pkgs", &self.session.specs().count())
+            .field("pkgs", &self.session.package_count())
             .finish()
     }
 }
@@ -217,11 +218,7 @@ fn offer_pkg(table: &mut BTreeMap<String, StagedPkg>, pkg: StagedPkg) {
 pub(crate) fn host_pkg_context(session: &Compiler) -> rut_vm::interp::HostPkgContext {
     use rut_ir::types::{Shape, TY_I32, TY_NIL, TY_OPAQUE};
     let mut ctx = rut_vm::interp::HostPkgContext::default();
-    for spec in session.specs() {
-        // the rows are DERIVED, not stored: each mounted pkg's doc
-        // lowers through the one row-lowering (`Compiler::host_rows`)
-        // at this door
-        let rows = session.host_rows(spec);
+    for (spec, rows) in session.host_rows() {
         if rows.is_empty() {
             continue;
         }
@@ -319,7 +316,7 @@ impl RutRun {
         self
     }
 
-    /// The terminal step: validate + compile (the law in the module
+    /// The terminal step: compose + compile (the law in the module
     /// docs). `Ok` always carries a [`Compiled`]; check
     /// `Compiled::graph.diags` for the compile's own diagnostics.
     pub(crate) fn compile(self) -> Result<Compiled, RunError> {
@@ -368,23 +365,17 @@ impl RutRun {
         for hp in host_pkgs {
             hosts.install_host_pkg(&ctx, hp);
         }
-        // 6. the program check — every `use` name resolves AND is
-        //    declared (the load-lane gate 7, now the run's law; the
-        //    nameability half is D5's). A source that does not parse
-        //    stays out of this check; the compile reports it. The
-        //    entrypoint read is hoisted above the check: the root spec
-        //    is the dev arm's key (only the ROOT may name its
-        //    `dev-deps`), so it must be known here.
         let root = entrypoint.ok_or_else(|| {
             RunError::law("no entrypoint — .bundle(..) a rooted program to name the root pkg")
         })?;
-        compiler
-            .check_program(&root)
-            .map_err(|e| RunError::law(e.to_string()))?;
-        // 7. parse → check → LIR → instantiate → link (link ends by
-        //    finishing the program — the machine's tables, once)
-        // the session rides the run: its mounted docs are the texts the
-        // diagnostics render against (Compiled::render_diags)
+        // 6. parse → check → LIR → instantiate → link (link ends by
+        //    finishing the program — the machine's tables, once). The
+        //    compile carries the whole program check — every loaded
+        //    source's `use` heads resolve AND are declared (the D5
+        //    nameability law) — and the graph gate; every diagnostic
+        //    lands in `GraphOutput::diags`, never a shape `RunError`.
+        //    The session rides the run: its mounted docs are the texts
+        //    the diagnostics render against (`Compiled::render_diags`).
         let graph = compiler.compile(&root);
         Ok(Compiled {
             graph,

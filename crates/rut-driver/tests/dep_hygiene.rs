@@ -100,8 +100,9 @@ fn load(dir: &Path) -> rut_driver::Bundle {
 }
 
 /// Compile the world's `app` root AS WRITTEN (tests overwrite
-/// `app/src/index.rut` before this) — the run chain's verdict.
-fn compile_root(dir: &Path, src: &str) -> Result<rut_compiler::GraphOutput, String> {
+/// `app/src/index.rut` before this) — the run chain's composed graph
+/// (a use-head miss rides `diags`, not a `RunError`).
+fn compile_root(dir: &Path, src: &str) -> rut_compiler::GraphOutput {
     write(&dir.join("app"), "src/index.rut", src);
     let loaded = load(&dir.join("app"));
     let program = loaded
@@ -118,19 +119,22 @@ fn compile_root(dir: &Path, src: &str) -> Result<rut_compiler::GraphOutput, Stri
         .bundle(program)
         .build()
         .compile()
-        .map(|c| c.graph)
-        .map_err(|e| e.msg)
+        .expect("the run composes; the miss is a compile diagnostic")
+        .graph
 }
 
-/// [`compile_root`], refusing unless the run refused — the Err leg.
+/// [`compile_root`], refusing unless the compile produced a diagnostic
+/// — the refusal leg (no program, first diag's message).
 fn refuse_root(dir: &Path, src: &str) -> String {
-    match compile_root(dir, src) {
-        Err(e) => e,
-        Ok(g) => panic!(
-            "expected a refusal, got diags: {:?}",
-            g.diags.iter().map(|d| d.msg.clone()).collect::<Vec<_>>()
-        ),
-    }
+    let g = compile_root(dir, src);
+    assert!(g.program.is_none(), "expected a refusal, got a program");
+    assert_eq!(
+        g.diags.len(),
+        1,
+        "expected one refusal diag: {:?}",
+        g.diags.iter().map(|d| d.msg.clone()).collect::<Vec<_>>()
+    );
+    g.diags[0].msg.clone()
 }
 
 // ---------------------------------------------------------------------
@@ -167,17 +171,8 @@ fn declaring_the_transitive_head_compiles() {
     let g = compile_root(
         &root,
         "import { x } from \"b\";\noffer function main() -> i32 { return x(); }\n",
-    )
-    .expect("the declared use compiles");
-    assert!(
-        g.diags.is_empty(),
-        "{}",
-        g.diags
-            .iter()
-            .map(|d| d.msg.clone())
-            .collect::<Vec<_>>()
-            .join("\n")
     );
+    assert!(g.diags.is_empty(), "the declared use compiles");
 }
 
 #[test]
@@ -233,17 +228,8 @@ fn root_dev_deps_are_usable_at_the_root() {
     let g = compile_root(
         &root,
         "import { x } from \"b\";\noffer function main() -> i32 { return x(); }\n",
-    )
-    .expect("the root's dev use compiles");
-    assert!(
-        g.diags.is_empty(),
-        "{}",
-        g.diags
-            .iter()
-            .map(|d| d.msg.clone())
-            .collect::<Vec<_>>()
-            .join("\n")
     );
+    assert!(g.diags.is_empty(), "the root's dev use compiles");
 }
 
 #[test]
@@ -376,13 +362,14 @@ fn bundle_group_with_the_row_stripped_is_d5() {
             |b, p| b.pkg(p),
         )
         .build();
-    let err = rut_driver::Session::builder()
+    let compiled = rut_driver::Session::builder()
         .bundle(program)
         .build()
         .compile()
-        .unwrap_err();
+        .expect("the run composes; the miss is a compile diagnostic");
+    assert!(compiled.graph.program.is_none());
     assert_eq!(
-        err.to_string(),
+        compiled.graph.diags[0].msg,
         "cannot resolve `u` — `u` is in this program (declared by `app`) but `g` does not declare it; add \"u\": { \"path\": \"..\" } to `g`'s `rut.jsonc` `deps`",
     );
 }
@@ -412,12 +399,13 @@ fn the_compile_door_refuses_through_the_same_resolver() {
     );
     let bytes = pack_zip(&root.join("app"), &empty()).expect("the source pack succeeds");
     let program = rut_driver::Bundle::parse(&bytes).expect("load");
-    let err = rut_driver::Session::builder()
+    let compiled = rut_driver::Session::builder()
         .bundle(program)
         .build()
         .compile()
-        .unwrap_err()
-        .to_string();
+        .expect("the run composes; the miss is a compile diagnostic");
+    assert!(compiled.graph.program.is_none());
+    let err = &compiled.graph.diags[0].msg;
     assert!(
         err.contains("cannot resolve `b`")
             && err.contains("is in this program (declared by `a`)")
@@ -438,7 +426,7 @@ fn hand_world_without_a_row_is_d5_host_clause() {
     // two hand offers, no manifest on the consumer: `b` is mounted
     // (offered by the host — no walk edge exists) and `c` never
     // declared it → D5's STRUCTURAL rendering
-    let err = rut_driver::Session::builder()
+    let compiled = rut_driver::Session::builder()
         .bundle(
             rut_driver::Bundle::builder()
                 .pkg(rut_driver::Pkg::builder("b", B_SRC).build())
@@ -448,10 +436,10 @@ fn hand_world_without_a_row_is_d5_host_clause() {
         )
         .build()
         .compile()
-        .unwrap_err()
-        .to_string();
+        .expect("the run composes; the miss is a compile diagnostic");
+    assert!(compiled.graph.program.is_none());
     assert_eq!(
-        err,
+        compiled.graph.diags[0].msg,
         "cannot resolve `b` — `b` is in this program (offered by the host) but `c` does not declare it; declare it in the pkg's manifest — `Manifest::lib(\"c\", &[\"b\"])` or a `\"deps\"` row through `parse_manifest(..)`",
     );
 }

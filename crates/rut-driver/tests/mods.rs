@@ -309,14 +309,15 @@ fn a_missing_target_names_the_specifier() {
         "import * as layout from \"@/layout\";\nimport { c } from \"@/layout/grid\";\noffer function main() -> i32 { return c() + layout::span(); }\n",
     );
     let program = load(&pkg);
-    let err = rut_driver::Session::builder()
+    let compiled = rut_driver::Session::builder()
         .bundle(program)
         .build()
         .compile()
-        .expect_err("the missing target refuses");
+        .expect("the run composes; the miss is a compile diagnostic");
+    assert!(compiled.graph.program.is_none());
+    let err = &compiled.graph.diags[0].msg;
     assert!(
-        err.to_string()
-            .contains("no `layout/grid.rut` or `layout/grid/index.rut` resolves `@/layout/grid`"),
+        err.contains("no `layout/grid.rut` or `layout/grid/index.rut` resolves `@/layout/grid`"),
         "{err}"
     );
 }
@@ -351,14 +352,15 @@ fn a_directory_without_an_index_rut_refuses() {
         "{:?}",
         missing
     );
-    let err = rut_driver::Session::builder()
+    let compiled = rut_driver::Session::builder()
         .bundle(_program)
         .build()
         .compile()
-        .expect_err("the missing grid refuses at the graph gate");
+        .expect("the run composes; the miss is a compile diagnostic");
+    assert!(compiled.graph.program.is_none());
+    let err = &compiled.graph.diags[0].msg;
     assert!(
-        err.to_string()
-            .contains("no `layout/grid.rut` or `layout/grid/index.rut`"),
+        err.contains("no `layout/grid.rut` or `layout/grid/index.rut`"),
         "{err}"
     );
 }
@@ -506,14 +508,17 @@ fn a_files_imports_join_the_closure_check() {
         "export * as grid from \"./grid\";\nimport { Thing } from \"nosuch\";\nexport function span() -> i32 { return 1; }\n",
     );
     let program = load(&pkg);
-    let err = rut_driver::Session::builder()
+    let compiled = rut_driver::Session::builder()
         .bundle(program)
         .build()
         .compile()
-        .unwrap_err()
-        .to_string();
-    assert!(err.contains("nosuch"), "{err}");
-    assert!(err.contains("layout"), "{err}");
+        .expect("the run composes; the miss is a compile diagnostic");
+    assert!(compiled.graph.program.is_none());
+    let d = &compiled.graph.diags[0];
+    assert!(d.msg.contains("nosuch"), "{}", d.msg);
+    assert_eq!(d.file.as_deref(), Some("pkg/layout"));
+    let rendered = compiled.render_diags();
+    assert!(rendered.contains("layout"), "{rendered}");
 }
 
 // ---------------------------------------------------------------------

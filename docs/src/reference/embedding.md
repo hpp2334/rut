@@ -155,19 +155,22 @@ the graph, the registration strings must spell the same tree.
    installer does not bind is the loud panic (the rut-decl ↔ host-implement
    contract); an unmounted scope's rows merge inert — an embedder
    wiring bug is never a rut diagnostic;
-5. **the closure check** — every `use` name in every offered source
-   resolves against the offered world AND its consumer's own manifest
-   (nameability is declaration-scoped: `deps` ∪ root
-   `dev-deps` ∪ `builtin`; a mounted-but-undeclared head is the dedicated
-   D5 diagnostic, its host clause naming the builder doors for a hand
-   offer); a miss is `Err(RunError)`, carrying the resolver's own
-   diagnostic;
-6. **parse → check → LIR → finish.**
+5. **compose → compile** — the compile's program check: every `use`
+   name in every offered source resolves against the offered world AND
+   its consumer's own manifest (nameability is declaration-scoped:
+   `deps` ∪ root `dev-deps` ∪ `builtin`; a mounted-but-undeclared head
+   is the dedicated D5 diagnostic, its host clause naming the builder
+   doors for a hand offer), beside the graph gate (parse panels, file
+   cycles, doubled spellings) and parse → check → LIR → link → finish.
+   A use-head miss is a `GraphOutput` `Diag` carrying its file and span
+   — rendered by `Compiled::render_diags()`, never a `RunError`.
 
-Shape/closure failures (a bad package name, a missing entrypoint, an
-unresolved use) are `Err(RunError)`. Compile diagnostics are NOT
-errors: they ride inside `Compiled::graph` exactly as they always did —
-check `compiled.graph.diags` before trusting `compiled.graph.program`.
+Shape/compose failures (a bad package/source zip, a missing
+entrypoint, the `builtin` reserved-name refusal) are `Err(RunError)`.
+Compile diagnostics — including unresolved and undeclared use heads —
+are NOT errors: they ride inside `Compiled::graph` exactly as they
+always did — check `compiled.graph.diags` before trusting
+`compiled.graph.program`.
 
 The registry is consumed by `.build()`: every host thunk the program
 declares is resolved against it once, at boot. A declared-but-unbound
@@ -359,7 +362,7 @@ run.
 | `Pkg::builder(name, src)` / `.children(rows)` / `.manifest(m)` / `.build()` | the open record — a source body (host rows included), its mounted mod tree, its declaration; the name parses at the door (a malformed one panics) |
 | `Pkg` reads | `spec()` (the mount key) · `name()` (the bare package name) · `src()` · `children()` · `manifest()`; `with_manifest(m)` restamps the declaration |
 | `program.expected_host_fns()` / `program.host_pkg_ctx()` | the declared rows, flattened (the raw lane's `verify_against` input) / partitioned by scope (hosts building registries OUTSIDE the chain) |
-| `RunError` | why a run refused to compose or compile — shape (a missing entrypoint) or closure (a `use` nothing offered resolves); the message IS the diagnostic |
+| `RunError` | why a run refused to compose — shape/compose failures only (a bad archive or name, a missing entrypoint, the `builtin` reserved-name law); the message IS the diagnostic. Compile diagnostics ride `Compiled::graph.diags` |
 | `bundle::{parse_manifest, read_srczip, write_srczip, rewrite_for_zip, fp16_of_tree, ..}` | the source-zip codec, the `rut.jsonc` grammar, the identity law, the entry helpers — pure, in-memory |
 | `pack::{Packed, Packer, PackerBuilder, PackError}` | the directory's one door: `Packer::builder(&fs, &depot)` takes the two seams, `pack(dir)` walks the closure and answers `Packed` (the source-zip bytes) |
 | `EntryMeta::of(name, url, artifact)` / `EntryMeta::sha256_of(bytes)` | the depot entry's record — the ONE hashing door (the pin arithmetic lives behind it) / the bare-hex read for a pin that names no entry yet |

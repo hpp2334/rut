@@ -520,16 +520,32 @@ fn a_cold_depot_records_the_url_dep_and_the_use_fails_at_compile() {
         "a recorded miss mounts nothing: {:?}",
         program.pkgs().iter().map(|p| p.name()).collect::<Vec<_>>()
     );
-    // the unbound `use` fails at compile — the run chain's closure
-    // check naming the missing dep and its manifest table
-    let err = rut_driver::Session::builder()
+    // the unbound `use` fails at compile — the compile's program check
+    // naming the missing dep and its manifest table
+    let compiled = rut_driver::Session::builder()
         .bundle(program)
         .build()
         .compile()
-        .unwrap_err()
-        .to_string();
-    assert!(err.contains("util"), "{err}");
-    assert!(err.contains("deps"), "{err}");
+        .expect("the run composes; the miss is a compile diagnostic");
+    assert!(compiled.graph.program.is_none());
+    let d = compiled
+        .graph
+        .diags
+        .iter()
+        .find(|d| d.msg.contains("util") && d.msg.contains("cannot resolve"))
+        .unwrap_or_else(|| {
+            panic!(
+                "the use head miss is diagnosed: {:?}",
+                compiled
+                    .graph
+                    .diags
+                    .iter()
+                    .map(|d| &d.msg)
+                    .collect::<Vec<_>>()
+            )
+        });
+    assert_eq!(d.file.as_deref(), Some("app"));
+    assert!(d.msg.contains("deps"), "{}", d.msg);
     assert!(
         !app.join(".rut").exists(),
         "the refusal never writes the project"
@@ -704,12 +720,14 @@ fn a_gutted_mod_child_is_a_ledger_row_and_the_compile_names_it() {
     );
     // the compile's program check names the missing module (the
     // ordinary unbound signal)
-    let err = rut_driver::Session::builder()
+    let compiled = rut_driver::Session::builder()
         .bundle(program)
         .build()
         .compile()
-        .expect_err("the chain answers the diagnostic");
-    assert!(err.to_string().contains("grid"), "{err}");
+        .expect("the run composes; the miss is a compile diagnostic");
+    assert!(compiled.graph.program.is_none());
+    let err = &compiled.graph.diags[0].msg;
+    assert!(err.contains("grid"), "{err}");
     assert!(
         !app.join(".rut").exists(),
         "the refusal never writes the project"

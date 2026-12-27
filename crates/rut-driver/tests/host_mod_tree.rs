@@ -155,12 +155,14 @@ fn a_declared_child_without_its_file_is_a_ledger_row() {
         vec!["layout/index.rut"],
         "the missed child mounts childless"
     );
-    let err = rut_driver::Session::builder()
+    let compiled = rut_driver::Session::builder()
         .bundle(program)
         .build()
         .compile()
-        .expect_err("the chain answers the diagnostic");
-    assert!(err.to_string().contains("./net"), "{err}");
+        .expect("the run composes; the miss is a compile diagnostic");
+    assert!(compiled.graph.program.is_none());
+    let err = &compiled.graph.diags[0].msg;
+    assert!(err.contains("./net"), "{err}");
 }
 
 #[test]
@@ -217,14 +219,15 @@ fn a_hand_off_whose_map_disagrees_names_the_use_line() {
         .pkg(app)
         .root("app")
         .build();
-    let err = rut_driver::Session::builder()
+    let compiled = rut_driver::Session::builder()
         .bundle(program)
         .build()
         .compile()
-        .expect_err("the chain answers the diagnostic");
+        .expect("the run composes; the miss is a compile diagnostic");
+    assert!(compiled.graph.program.is_none());
+    let err = &compiled.graph.diags[0].msg;
     assert!(
-        err.to_string()
-            .contains("no `net.rut` or `net/index.rut` resolves `./net`"),
+        err.contains("no `net.rut` or `net/index.rut` resolves `./net`"),
         "{err}"
     );
 }

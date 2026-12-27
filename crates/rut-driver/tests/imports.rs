@@ -35,8 +35,8 @@ fn dep_pkg() -> rut_driver::Pkg {
 }
 
 /// `app` over [`dep_pkg`]: the root DECLARES its dep (the structural
-/// manifest); the chain's graph diags come back (a closure refusal as
-/// one span-0 diagnostic).
+/// manifest); the chain's graph diags come back (a shape/compose
+/// refusal as one span-0 diagnostic).
 fn graph_of(app_src: &str) -> rut_compiler::GraphOutput {
     match rut_driver::Session::builder()
         .bundle(

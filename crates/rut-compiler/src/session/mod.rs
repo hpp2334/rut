@@ -63,25 +63,6 @@ use rut_ir::Interner;
 use crate::identity::Spec;
 use crate::GraphOutput;
 
-/// A program-check failure — the resolver's error text with the
-/// file-prefix shape the driver reports.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct ProgramError(String);
-
-impl std::fmt::Display for ProgramError {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.write_str(&self.0)
-    }
-}
-
-impl std::error::Error for ProgramError {}
-
-impl ProgramError {
-    pub(crate) fn new(msg: impl Into<String>) -> ProgramError {
-        ProgramError(msg.into())
-    }
-}
-
 /// The business-owned package table — THE SESSION. The host decides what
 /// exists; the resolver maps exact specifiers. The driver's run chain
 /// loads the offered pkgs here and walks the graph over them — the
@@ -315,33 +296,33 @@ impl Compiler {
         table.load(pkg, names);
     }
 
-    /// The loaded pkgs' specs, in spec order. (The parsed packages
-    /// themselves are the session's — rows are asked of the session:
-    /// [`Compiler::host_rows`].)
-    pub fn specs(&self) -> impl Iterator<Item = &Spec> + '_ {
-        self.table.rows.keys()
-    }
-
-    /// Compile `root` and its transitive uses. The walk borrows the
-    /// session's name table: it is lent to each stage as `&mut`, so a
-    /// later compile (or load) sees every id. The walk's answer is the
-    /// program — one table, ids final at their mint — or the
-    /// diagnostics that stopped it.
+    /// The one terminal: compile `root` and its transitive uses. It
+    /// carries the whole program check — `root` is offered, every
+    /// loaded package's `use` heads resolve, and the manifest graph
+    /// gates (parse panels, file cycles, doubled spellings) beside
+    /// per-node resolution — then compiles nodes in topological order
+    /// and links. Every diagnostic lands in [`GraphOutput::diags`];
+    /// `program` is present only when the list is empty. The walk
+    /// borrows the session's name table: it is lent to each stage as
+    /// `&mut`, so a later compile (or load) sees every id.
     pub fn compile(&mut self, root: &Spec) -> GraphOutput {
         let Self { table, names } = self;
         crate::graph::compile_pkgs(table, root, names)
     }
 
-    /// One loaded package's derived host rows (the demand side's
-    /// door): the `host fn` decls of the package the compile reads —
-    /// its module-file map — lowered through the one row-lowering. A
-    /// file that did not parse contributes no rows (the compile reports
-    /// the syntax).
-    pub fn host_rows(&self, spec: &Spec) -> Vec<HostRow> {
+    /// Every loaded package's derived host rows (the demand side's one
+    /// session read): the `host fn` decls lowered through the one
+    /// row-lowering, in spec order. A file that did not parse contributes
+    /// no rows (the compile reports the syntax).
+    pub fn host_rows(&self) -> impl Iterator<Item = (&Spec, Vec<HostRow>)> + '_ {
         self.table
-            .resolve(spec)
-            .map(|pkg| crate::host::rows_of(&pkg.files, &pkg.modules))
-            .unwrap_or_default()
+            .packages()
+            .map(|(spec, pkg)| (spec, crate::host::rows_of(&pkg.files, &pkg.modules)))
+    }
+
+    /// How many packages the session has loaded — the `Debug` read.
+    pub fn package_count(&self) -> usize {
+        self.table.rows.len()
     }
 
     /// Render diagnostics against the SESSION's own files: every
@@ -364,45 +345,5 @@ impl Compiler {
             }
         }
         rut_ast::lexer::diag::render_diags_grouped(diags, &sources, None)
-    }
-
-    /// Checks that `root` is loaded and every loaded package's import
-    /// specifiers resolve — the program is whole. Answers the first failure
-    /// as the error's Display text: the same collected graph and gate's
-    /// head half the compile rides.
-    pub fn check_program(&self, root: &Spec) -> Result<(), ProgramError> {
-        if self.table.resolve(root).is_err() {
-            return Err(ProgramError::new(format!(
-                "entrypoint `{}` is not offered — .pkg(..)/.load(..) it (or offer the walk's root) before .compile()",
-                self.table.label(root)
-            )));
-        }
-        // every loaded pkg's import specifiers, read off the collected
-        // manifest graph — the program root first so its `dev-deps`
-        // stay nameable; every loaded package is a root so every
-        // loaded source's heads are checked. A file that did not parse
-        // contributes no sites (the compile reports the syntax), and a
-        // miss names the file it was written in
-        let mut specs = vec![root.clone()];
-        for (spec, _) in self.table.packages() {
-            if spec != root {
-                specs.push(spec.clone());
-            }
-        }
-        let (graph, _manifest_diags) =
-            crate::graph::ProgramGraph::of_manifests(&self.table, root, &specs);
-        if let Some((spec, diag)) = crate::graph::import_head_diags(&self.table, &graph)
-            .into_iter()
-            .next()
-        {
-            let label = self.table.label(&spec);
-            let key = diag.file.as_deref().unwrap_or("");
-            return Err(ProgramError::new(if key.is_empty() {
-                diag.msg
-            } else {
-                format!("`{label}` ({key}): {}", diag.msg)
-            }));
-        }
-        Ok(())
     }
 }

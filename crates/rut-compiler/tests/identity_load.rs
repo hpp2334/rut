@@ -78,16 +78,20 @@ fn two_contents_of_one_name_are_the_loud_ambiguity() {
     );
     consumer.manifest = Manifest::lib("app", &["util"]);
     compiler.load(consumer);
-    let err = compiler
-        .check_program(&app)
-        .expect_err("two contents of one name cannot bind a bare head")
-        .to_string();
+    let out = compiler.compile(&app);
+    assert!(out.program.is_none());
+    let joined = out
+        .diags
+        .iter()
+        .map(|d| d.msg.clone())
+        .collect::<Vec<_>>()
+        .join("\n");
     assert!(
-        err.contains("2 identities of that name are loaded"),
-        "{err}"
+        joined.contains("2 identities of that name are loaded"),
+        "{joined}"
     );
-    assert!(err.contains("util@0000000000000001"), "{err}");
-    assert!(err.contains("util@0000000000000002"), "{err}");
+    assert!(joined.contains("util@0000000000000001"), "{joined}");
+    assert!(joined.contains("util@0000000000000002"), "{joined}");
 }
 
 #[test]

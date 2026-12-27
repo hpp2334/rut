@@ -4,8 +4,8 @@
 mod common;
 use common::empty;
 
-/// One source pkg over the auto core — the chain's graph. Closure and
-/// shape refusals come back as one span-0 diagnostic.
+/// One source pkg over the auto core — the chain's graph. Shape/compose
+/// refusals come back as one span-0 diagnostic.
 fn compiled(spec: &str, src: &str) -> rut_compiler::GraphOutput {
     graph_of(
         rut_driver::Session::builder()

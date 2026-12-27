@@ -161,15 +161,17 @@ fn host_rows_skip_only_the_broken_file() {
         ],
     ));
     let mut names: Vec<String> = compiler
-        .host_rows(&key("app"))
-        .iter()
+        .host_rows()
+        .filter(|(spec, _)| spec.pkg() == "app")
+        .flat_map(|(_, rows)| rows)
         .map(|r| r.rel_name())
         .collect();
     names.sort();
     assert_eq!(names, vec!["a::inner".to_string(), "top".to_string()]);
-    assert!(
-        compiler.host_rows(&key("nope")).is_empty(),
-        "an unloaded spec answers nothing"
+    assert_eq!(
+        compiler.host_rows().count(),
+        1,
+        "only the loaded spec answers rows"
     );
 }
 
@@ -190,8 +192,9 @@ fn a_second_compile_rides_the_same_table() {
     }
 }
 
-/// The program check reads the same module-file map: a `use` in a child naming an
-/// unloaded head refuses with the child-file message shape.
+/// The compile's program check reads the same module-file map: a `use`
+/// in a child naming an unloaded head refuses with the child-file label
+/// (`app/imp`), and a root-level miss carries the bare package label.
 #[test]
 fn program_check_names_the_importing_file() {
     let mut compiler = Compiler::new();
@@ -200,22 +203,31 @@ fn program_check_names_the_importing_file() {
         "\nexport function root_fn() {}\n",
         &[("imp.rut", "import { Thing } from \"missing\";\n")],
     ));
-    let err = compiler
-        .check_program(&key("app"))
-        .expect_err("the head is not offered")
-        .to_string();
-    assert!(err.starts_with("`app` (imp): "), "{err}");
-    // and a root-level use keeps the bare shape
+    let out = compiler.compile(&key("app"));
+    assert!(out.program.is_none(), "the head is not offered");
+    assert_eq!(out.diags.len(), 1, "{:?}", out.diags);
+    assert_eq!(out.diags[0].file.as_deref(), Some("app/imp"));
+    assert!(
+        out.diags[0].msg.contains("cannot resolve `missing`"),
+        "{}",
+        out.diags[0].msg
+    );
+    let rendered = compiler.render_diags(&out.diags);
+    assert!(rendered.contains("--> app/imp:"), "{rendered}");
+    // and a root-level use keeps the bare label shape
     let mut flat = Compiler::new();
     flat.load(pkg("app", "import { Thing } from \"missing\";\n", &[]));
-    let err = flat
-        .check_program(&key("app"))
-        .expect_err("not offered")
-        .to_string();
+    let out = flat.compile(&key("app"));
+    assert!(out.program.is_none(), "not offered");
+    assert_eq!(out.diags.len(), 1, "{:?}", out.diags);
+    assert_eq!(out.diags[0].file.as_deref(), Some("app"));
     assert!(
-        !err.starts_with("`app` ("),
-        "the root's miss carries no file prefix: {err}"
+        out.diags[0].msg.contains("cannot resolve `missing`"),
+        "{}",
+        out.diags[0].msg
     );
+    let rendered = flat.render_diags(&out.diags);
+    assert!(rendered.contains("--> app:"), "{rendered}");
 }
 
 /// A package's error panel is its files' panels in FILE ORDER: child
