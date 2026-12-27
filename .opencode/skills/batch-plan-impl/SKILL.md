@@ -1,6 +1,6 @@
 ---
 name: Batch Plan Implementation
-description: EXPLICIT USER REQUEST ONLY — run this skill solely when the user asks for it BY NAME (e.g. "use batch-plan-impl"); a bare "go"/"execute the plan", or the existence of an approved batch-format plan, does NOT authorize it (implement directly in the current session instead). Once explicitly invoked: execute a plan unattended — the orchestrator reads the plan and DERIVES ITS OWN SCHEDULE (step 1s): it splits the plan into independent tasks, assigns each a disjoint file scope (inspecting the repo when the plan does not state one), builds the dependency order, and packs independent tasks into parallel waves (phases), serializing only true dependencies. It then switches its own session's model (keeping build mode) to main.complex from models.jsonc, creates one headless OpenCode session per task of the current wave, each pinned to main.balance, and dispatches their prompts in parallel, while a small watch-only subagent on main.balance polls every 60s (all sessions of the wave), relays prepared context notes between tasks when triggered, verifies the commits+push, and reports; after each wave a plan-alignment review subagent — pinned to main.balance, like every dispatched session — reviews the landed diff against the plan, and any misalignment or high-priority issue is dispatched back to the task session as a fix round, the review→fix loop repeating until the review reports ALIGNED with no high-priority issues; after each green wave, if remote main advanced, the wave's worker session (never the reviewer) rebases the batch branch onto latest main and force-pushes; continue wave by wave until the plan is done. No user interaction once legitimately invoked: decide autonomously, retry once, never delete sessions.
+description: EXPLICIT USER REQUEST ONLY — run this skill solely when the user asks for it BY NAME (e.g. "use batch-plan-impl"); a bare "go"/"execute the plan", or the existence of an approved batch-format plan, does NOT authorize it (implement directly in the current session instead). Once explicitly invoked: execute a plan unattended — the orchestrator reads the plan and DERIVES ITS OWN SCHEDULE (step 1s): it splits the plan into independent tasks, assigns each a disjoint file scope (inspecting the repo when the plan does not state one), builds the dependency order, and packs independent tasks into parallel waves (phases), serializing only true dependencies. It determines the model group from models.jsonc (user-named, else inferred from the current orchestrator model: main.main → main, oc.main → oc, fallback main), switches its own session's model (keeping build mode) to that group's orchestrator ref, creates one headless OpenCode session per task of the current wave, each pinned to that group's balance ref, and dispatches their prompts in parallel, while a small watch-only subagent on the balance ref polls every 60s (all sessions of the wave), relays prepared context notes between tasks when triggered, verifies the commits+push, and reports; after each wave a plan-alignment review subagent — pinned to the balance ref, like every dispatched session — reviews the landed diff against the plan, and any misalignment or high-priority issue is dispatched back to the task session as a fix round, the review→fix loop repeating until the review reports ALIGNED with no high-priority issues; after each green wave, if remote main advanced, the wave's worker session (never the reviewer) rebases the batch branch onto latest main and force-pushes; continue wave by wave until the plan is done. No user interaction once legitimately invoked: decide autonomously, retry once, never delete sessions.
 ---
 
 # Batch Plan Implementation
@@ -49,7 +49,7 @@ task when the work is inherently serial, or SEVERAL tasks run in PARALLEL
 **watch-only subagent** monitors every session of the wave (60s polling
 each), relays context between tasks when triggered (4p), and verifies the
 results. When a wave's sessions are done and pushed, a
-**plan-alignment review subagent** — pinned to `main.balance`, like every
+**plan-alignment review subagent** — pinned to the chosen group's balance ref, like every
 dispatched session — reviews the landed code against the
 plan; misalignment or high-priority issues go back to the working session
 as a fix round, and the review→fix loop repeats until the review reports
@@ -104,20 +104,21 @@ across waves (a wave is the unit that lands and is reviewed as one).
   covers goes into the run log's NEW FINDINGS section, with its evidence.
   Findings are recorded, never fixed: a fix needs a plan, at the user's ask.
 - Poll status every **60 seconds**. Do not use blocking waits.
-- The batch's model GROUP is `main` — `models.jsonc` carries more than one group
+- The batch's model GROUP is resolved once at step 0 by the "Model group
+  determination" section — `models.jsonc` carries more than one group
   (`main` is the Z.AI pair: `main.complex` is the orchestrator's model, `main.balance`
   every dispatched session's; `oc` is the OpenCode Go pair, used while the Z.AI plan's
   limit is out, whose keys are `oc.main` and `oc.balance` — its orchestrator key is
-  `main`, not `complex`). To run later batches on another group, replace the group name
-  (`main.`) in this file.
+  `main`, not `complex`).
 - Models come from **`models.jsonc`** (repo root), never `opencode.jsonc`.
-  There is ONE pair, no window: `main.complex` and `main.balance`. Re-resolve
-  before EVERY session create or dispatch — `models.jsonc` can change
-  mid-batch (see step 0 / step 3).
+  Re-resolve the chosen group's orchestrator/balance refs before EVERY
+  session create or dispatch — `models.jsonc` can change mid-batch (see
+  step 0 / step 3).
 - Pin models explicitly on every dispatch: **the orchestrator (this
-  session) runs `main.complex`; every DISPATCHED session — workers,
-  plan-alignment reviewers, and watch subagents — pins `main.balance`**.
-  Re-resolve both refs before every dispatch.
+  session) runs the group's orchestrator ref (`<group>.complex` for `main`,
+  `<group>.main` for `oc`); every DISPATCHED session — workers,
+  plan-alignment reviewers, and watch subagents — pins the group's balance
+  ref (`<group>.balance`)**. Re-resolve both refs before every dispatch.
 - **Every phase is gated by the plan-alignment review loop (4d)**: after the
   phase's sessions land and push, the review subagent compares the diff to
   the phase's plan text. Misalignment or ANY high-priority issue loops back
@@ -128,9 +129,9 @@ across waves (a wave is the unit that lands and is reviewed as one).
   WORKER session rebases the branch onto it and force-pushes — never the
   review subagent (read-only), never the orchestrator itself — and the
   original workflow continues from the rebased tip.
-- **Switch your session's MODEL to `main.complex` first**, **keeping the
-  `build` agent/mode**, so all orchestration reasoning runs on it (see
-  step 0).
+- **Switch your session's MODEL to the selected group's orchestrator ref
+  first**, **keeping the `build` agent/mode**, so all orchestration reasoning
+  runs on it (see step 0).
 
 ## Autonomous decision policy
 
@@ -158,16 +159,34 @@ across waves (a wave is the unit that lands and is reviewed as one).
 | A phase surfaces a defect OUTSIDE every plan's scope | Record it as a finding at the phase's end (4f), with its evidence. Never fix it inside the batch; name its candidate home; continue. |
 | Anything else unexpected | Choose the least destructive option, record it, keep going if safe. |
 
+## Model group determination
+
+The batch runs on ONE model group from `models.jsonc` (`main` or `oc`),
+resolved before any session exists:
+
+1. If the user explicitly names a model group, use it.
+2. Otherwise infer from the current (orchestrator) session's model:
+   - current model is model group `main.main` (the `main` group's
+     orchestrator ref, `models.jsonc`'s `.main.complex`) → use group `main`;
+   - current model is model group `oc.main` (`models.jsonc`'s `.oc.main`)
+     → use group `oc`.
+3. Fallback: use model group `main`.
+
+Record the chosen group in the run log. Wherever this file writes a ref,
+substitute the chosen group: orchestrator ref = `main.complex` for `main`
+or `oc.main` for `oc`; balance ref = `<group>.balance`.
+
 ## Workflow
 
 ### 0. Resolve the model refs and switch this session's MODEL (keep build mode)
 
 Models live in **`models.jsonc`** at the repo root — never `opencode.jsonc`.
-There is one pair, no window: `main.complex` (the orchestrator — you) and
-`main.balance` (every dispatched session: workers, reviewers, watchers).
+First apply "Model group determination" to pick `$GROUP`. The group has one
+orchestrator ref (you) and one balance ref (every dispatched session:
+workers, reviewers, watchers).
 Before any batch work,
-switch **your own session's model** to `main.complex` so all orchestration
-reasoning runs on it.
+switch **your own session's model** to the group's orchestrator ref so all
+orchestration reasoning runs on it.
 
 **Model only — the session's agent/mode stays `build`.** Never switch the
 agent to `plan`: that is a different thing (the read-only plan mode) and would
@@ -185,8 +204,13 @@ opencode api get /api/session \
 
 # The model refs from models.jsonc (strip // comments, then parse):
 MODELS=$(sed 's://.*$::' models.jsonc)
-COMPLEX_REF=$(printf '%s' "$MODELS" | jq -r '.main.complex')    # the orchestrator (you)
-BALANCE_REF=$(printf '%s' "$MODELS" | jq -r '.main.balance')    # workers + reviews + watchers
+GROUP=main    # chosen by the "Model group determination" section
+if [ "$GROUP" = oc ]; then
+  COMPLEX_REF=$(printf '%s' "$MODELS" | jq -r '.oc.main')       # the orchestrator (you)
+else
+  COMPLEX_REF=$(printf '%s' "$MODELS" | jq -r '.main.complex')  # the orchestrator (you)
+fi
+BALANCE_REF=$(printf '%s' "$MODELS" | jq -r --arg g "$GROUP" '.[$g].balance')  # workers + reviews + watchers
 
 opencode api post /api/session/$SELF/model \
   --data "$(jq -n --arg ref "$COMPLEX_REF" \
@@ -341,7 +365,7 @@ opencode api post /api/session \
 ```
 
 Extract `$SID` via `jq '.data.id'`. `location.directory` is REQUIRED — without
-it the session lands in the wrong directory. `model` pins `main.balance`
+it the session lands in the wrong directory. `model` pins the chosen group's balance ref
 explicitly (re-resolved per dispatch); do not rely on inheritance.
 
 #### b. Dispatch the task prompt (you)
@@ -396,7 +420,7 @@ opencode api post /api/session/$SID/prompt \
 
 One subagent (subagent tool, `general` agent, foreground — phases are
 sequential), pinned to the balance model (`model: "$BALANCE_REF"` —
-`main.balance` — in the subagent tool call). Fill only these placeholders:
+the chosen group's balance ref — in the subagent tool call). Fill only these placeholders:
 `$PROJECT_DIR`, `$SID`, `$SINCE` (number), `$BASE`, `<n>`. Send exactly this
 small prompt:
 
@@ -446,11 +470,11 @@ SUMMARY: <final assistant text, max ~30 lines>
 NEW FINDINGS: <the worker's NEW FINDINGS lines, verbatim; or "none">
 ```
 
-#### d. Plan-alignment review loop (review subagent — main.balance)
+#### d. Plan-alignment review loop (review subagent — chosen group's balance ref)
 
 Once the watcher reports DONE and the mechanical gates hold (commit, pushed,
 clean tree), dispatch a **review subagent** (subagent tool, `general` agent,
-foreground) pinned to `$BALANCE_REF` — `main.balance`, like every dispatched
+foreground) pinned to `$BALANCE_REF` — the chosen group's balance ref, like every dispatched
 session. The reviewer is read-only over git state and
 the sessions: it may read files, run `git diff/log/show`, and run
 builds/tests, but never edits, commits, pushes, or messages any session.
@@ -710,12 +734,12 @@ says so.
 | Action | Actor | Command |
 | --- | --- | --- |
 | Switch own model to plan model | you | `opencode api post /api/session/$SELF/model --data '{"model":{"providerID":"<p>","id":"<m>"}}'` (agent stays `build`) |
-| Resolve model refs (step 0/3) | you | `sed 's://.*$::' models.jsonc \| jq -r '.main.complex, .main.balance'` |
+| Resolve model refs (step 0/3) | you | `sed 's://.*$::' models.jsonc \| jq -r --arg g "$GROUP" 'if $g=="oc" then .oc.main else .main.complex end, .[$g].balance'` |
 | Per-run scratch dir (step 2) | you | `SCRATCH=/tmp/opencode/rut-${OPENCODE_SESSION_ID:-batch-$(date +%Y%m%d-%H%M%S)-$$}; mkdir -p "$SCRATCH"` — run log + payloads, never a shared fixed path |
 | Create session (pinned model) | you | `opencode api post /api/session --data "$(jq -n --arg t "..." --arg d "$PROJECT_DIR" --arg m "$MODEL_JSON" '{title:$t,location:{directory:$d},model:($m\|fromjson)}')"` |
 | Dispatch prompt (phase, fix round, OR rebase round) | you | `opencode api post /api/session/$SID/prompt --data "$(cat payload.json)"` |
 | Check main drift (4g) | you | `git fetch origin main && git rev-list --count HEAD..origin/main` (0 = in sync) |
-| Review subagent model | you | pin `model: "$BALANCE_REF"` in the subagent tool call — `main.balance`, like every dispatched session |
+| Review subagent model | you | pin `model: "$BALANCE_REF"` in the subagent tool call — the chosen group's balance ref, like every dispatched session |
 | Poll newest message | subagent | `opencode api session.message.list --param sessionID=$SID --param order=desc --param limit=1` |
 | Done when | subagent | newest msg `type=="idle"` and `time.created > $SINCE` |
 | Verify | subagent | `git log --oneline $BASE..HEAD` + `status -sb` (no `[ahead`) + `status --porcelain` + idle `outcome` |
@@ -728,9 +752,10 @@ says so.
   (`"action": "*"` / `"effect": "allow"`), so phase sessions never pause on
   permission asks — no permission handling is needed anywhere in the batch.
 - Models come from `models.jsonc` at the repo root — one pair, no window:
-  the orchestrator (this session) runs `main.complex` (orchestration
-  reasoning); every dispatched session — workers, plan-alignment review
-  subagents (4d), and watch subagents — runs `main.balance`. Re-resolve
+  the orchestrator (this session) runs the chosen group's orchestrator ref
+  (orchestration reasoning); every dispatched session — workers,
+  plan-alignment review subagents (4d), and watch subagents — runs the
+  chosen group's balance ref (`<group>.balance`). Re-resolve
   before every dispatch (`models.jsonc` can change mid-batch).
 - Payload JSON must be built with `jq -n --rawfile` / `jq -n --arg` — never
   string-interpolated (phase text contains quotes and newlines).
