@@ -31,7 +31,7 @@
 - [The async model](core-concepts/async-model.md)
 - [Memory: the Rc heap, weak refs, and cycles](core-concepts/memory.md)
 - [The host boundary](core-concepts/host-boundary.md)
-- [The bytecode VM](core-concepts/the-vm.md)
+- [The execution engine](core-concepts/the-engine.md)
 
 # Examples
 
@@ -39,8 +39,6 @@
 - [00 — Todolist](examples/00-todolist.md)
 - [01 — Sort](examples/01-sort.md)
 - [02 — Digest](examples/02-digest.md)
-- [03 — Plugin](examples/03-plugin.md)
-- [05 — Todolist web](examples/05-todolist-web.md)
 - [06 — GitHub viewer CLI](examples/06-github-viewer-cli.md)
 - [The playground corpus](examples/playground-corpus.md)
 
@@ -72,20 +70,22 @@
 
 - [The Rc heap and destructors](reference/rc-heap.md)
 - [Weak references and the cycle collector](reference/weak-refs.md)
-- [The VM heap](reference/vm-heap.md)
+- [The runtime and core wasm](reference/engine.md)
 - [Resource limits and fuel](reference/resource-limits.md)
 
 ## Async and concurrency
 
 - [Async and await](reference/async.md)
 - [Launched futures](reference/launched-futures.md)
-- [The host futures bridge](reference/host-futures.md)
+- [Host futures and providers](reference/host-futures.md)
 
 ## Embedding and interop
 
 - [Embedding and native modules](reference/embedding.md)
 - [Value boundary and borrows](reference/value-boundary.md)
-- [Host functions](reference/host-fns.md)
+- [Host functions and providers](reference/host-fns.md)
+- [Providers — manifest, ABI, and build](reference/providers.md)
+- [The browser wasm engine](reference/browser.md)
 - [Native containers API surface](reference/native-containers.md)
 - [Templates — f"..." across the boundary](reference/templates.md)
 
@@ -98,8 +98,6 @@
 - [The compilation model](reference/compilation-model.md)
 - [The frontend](reference/frontend.md)
 - [The compiler pipeline](reference/compiler.md)
-- [Typed bytecode](reference/typed-bytecode.md)
-- [VM core](reference/vm-core.md)
 - [Loading and the embed loop](reference/loading.md)
 - [Diagnostics, traces, and symbolication](reference/diagnostics.md)
 - [Source packages and the source zip](reference/source-zip.md)

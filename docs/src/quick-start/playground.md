@@ -1,8 +1,10 @@
 # The playground
 
 The playground is the zero-install way to run rut: the whole engine —
-lexer, parser, compiler, VM — compiled to WebAssembly and served as a
-static page. It is deployed at
+frontend, compiler, core-wasm backend, the `rut-wasmi` engine, the
+`rut_runtime.wasm` artifact, and fixed provider-bearing package zips —
+compiled to WebAssembly inside one `rut-wasm` outer module and served as
+a static page. It is deployed at
 **<https://playground.rut.hpp2334.com>**.
 
 ## The layout
@@ -16,19 +18,27 @@ static page. It is deployed at
 - **Editor** — the case's source, live-editable. The cases are read
   from the same `.rut` files the repository's native test gate
   compiles and runs, so what you edit is the real corpus, not a copy.
-- **Output / AST / IR panes** — every run shows the program's real
-  output plus the two compile views: the parsed AST and the typed IR
-  the compiler lowers to. `rut dump <file>` prints the same structures
-  from the CLI.
-- **Budget control** — fuel is **off by default**: an explicit ▶ Run is
-  uncapped, and a non-terminating program freezes the tab — that is
-  what uncapped means. The checkbox arms the fuel box (seeded at
-  10,000,000; heap defaults to 4 MiB): a run that exhausts its fuel
-  parks on the out-of-fuel trap, and the Resume control adds fuel and
-  continues the *same* frame — structured-concurrency-grade
-  resumption, not a restart. Auto-runs (case selection, edits) keep an
-  internal 1M watchdog slice so a stray loop parks instead of freezing
-  the page.
+- **Output / AST / WASM panes** — every run shows the program's real
+  output plus the two compile views: the flattened AST JSON and the
+  structured wasm dump (functions, imports, exports, offers, demands,
+  table/static sizes — never an instruction listing). `rut dump <file>`
+  prints the same structures from the CLI.
+- **Budget control** — fuel is **off by default** (a run passes `0n`,
+  the ABI's uncapped encoding; an explicit run is uncapped, and a
+  non-terminating program freezes the tab — that is what uncapped
+  means). The checkbox arms the fuel box (checkpoint units; the heap
+  box defaults to 4 MiB): a run that exhausts its fuel returns a
+  terminal `OutOfFuel` trap and resets the session — there is no frame
+  to resume; press Run again for a fresh budget. Auto-runs (case
+  selection, edits) keep an internal watchdog slice so a stray loop
+  trips the trap instead of freezing the page.
+- **Pending work** — when a program waits on a timer or a browser
+  `fetch`, the result reports `pending: true` and a `nextDeadline`
+  (absolute `Date.now()` epoch milliseconds as a decimal string). The
+  page schedules a later `resume()` at that deadline and listens for
+  the engine's wake callback when a fetch promise resolves — never a
+  synchronous re-entry. Switching cases calls `abandon()` to cancel
+  pending work gracefully.
 
 ## No silent fallback
 
@@ -38,6 +48,15 @@ error naming the exact build command — the panes never mount in a
 degraded mode. On the deployed site this never happens; when you run a
 local build (below), the preflight exists so a stale artifact cannot
 masquerade as a working playground.
+
+Package story: the runnable offers (`ink`, `http`, `flow`, `json`) come
+from fixed provider-bearing zips embedded in `rut-wasm/build.rs`
+(`embed_zip` over `pkgs/*/rut`); the demo's LSP dependency pins
+(under `demo/src/lsp/`) feed only the editor's analysis store and
+never the `RutEngine` ([the browser wasm engine](../reference/browser.md)).
+Additional packages mount at runtime with `mount_package(zipBytes)`;
+source-only zips whose manifest declares host rows without provider
+artifacts are rejected loudly.
 
 ## Running it locally
 

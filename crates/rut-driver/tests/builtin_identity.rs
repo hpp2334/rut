@@ -9,6 +9,7 @@
 //! adopt pin rides the marker's reader, the `__builtin_*` spelling
 //! law: the engine tree may spell its intrinsics.
 
+mod common;
 use std::collections::BTreeMap;
 
 use rut_compiler::ModuleSource;
@@ -86,11 +87,18 @@ fn the_engine_bytes_adopt_the_marker_from_any_door() {
     let compiled = compile(staged_builtin(|_, text| text.to_string()), APP)
         .expect("the engine's own bytes compose from any door");
     assert!(
-        compiled.graph.diags.is_empty(),
+        common::GraphOutput::from_compiled(compiled.clone())
+            .diags
+            .is_empty(),
         "{}",
         compiled.render_diags()
     );
-    assert!(compiled.graph.program.is_some(), "the consumer links");
+    assert!(
+        common::GraphOutput::from_compiled(compiled.clone())
+            .program
+            .is_some(),
+        "the consumer links"
+    );
 }
 
 /// One line outside the engine tree — a trailing comment on a single

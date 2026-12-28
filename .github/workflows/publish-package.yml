@@ -21,9 +21,10 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - uses: dtolnay/rust-toolchain@nightly
+      - uses: dtolnay/rust-toolchain@stable
         with:
-          toolchain: nightly-2026-07-15
+          toolchain: 1.100.0
+          targets: wasm32-unknown-unknown, wasm32-wasip1
 
       - name: Resolve package directory
         id: package
@@ -42,9 +43,34 @@ jobs:
             exit 1
           fi
           echo "dir=$dir" >> "$GITHUB_OUTPUT"
+          echo "name=$name" >> "$GITHUB_OUTPUT"
 
       - name: Build rut CLI
-        run: cargo build --release -p rut-cli --bin rut
+        run: cargo build --release -p rut-cli --bin rut --locked
+
+      - name: Check provider artifacts
+        shell: bash
+        run: |
+          set -euo pipefail
+          ./target/release/rut provider build --check --root "$PWD" "pkgs/${{ steps.package.outputs.name }}/rut"
+
+      - name: Verify native provider artifacts in pinned container
+        shell: bash
+        run: |
+          set -euo pipefail
+          # shellcheck source=scripts/provider-builder.env
+          source scripts/provider-builder.env
+          echo "provider builder: ${RUT_PROVIDER_BUILDER_IMAGE} (${RUT_PROVIDER_BUILDER_DIGEST})"
+          pkg="pkgs/${{ steps.package.outputs.name }}/rut"
+          if [[ "${RUT_PROVIDER_BUILDER_IMAGE}" != *"@${RUT_PROVIDER_BUILDER_DIGEST}" ]]; then
+            echo "::error::provider builder image is not pinned to the recorded digest"
+            exit 1
+          fi
+          docker run --rm -v "$PWD:/src" -w /src "${RUT_PROVIDER_BUILDER_IMAGE}" \
+            bash -c "rustup target add wasm32-unknown-unknown wasm32-wasip1 && export CARGO_TARGET_DIR=/tmp/rut-target && cargo build --release -p rut-cli --bin rut --locked && /tmp/rut-target/release/rut provider build --root /src '$pkg'"
+          # the container rebuild must reproduce the committed artifacts and
+          # the provider.lock.json recipe/sha/spec rows byte-for-byte
+          git diff --exit-code -- "$pkg/host" provider.lock.json
 
       - name: Mint GitHub OIDC token
         id: oidc

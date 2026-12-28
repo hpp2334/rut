@@ -173,13 +173,14 @@ the row to *your* `rut.jsonc` `deps`):
 // greet/app/rut.jsonc
 {
   "name": "app",
+  "registry": "https://registry.example",
 
   "deps": {
     // your own package: a sibling directory
     "greet": { "path": "../pkg" },
-    // the toolchain's ink package, from jsDelivr — the pin lives in
-    // this app's rut.lock
-    "ink": { "url": "https://cdn.jsdelivr.net/gh/hpp2334/rut@std-v26/dist/std/ink.zip" }
+    // the toolchain's ink package, from the package registry — the pin
+    // lives in this app's rut.lock
+    "ink": { "version": "0.2.0" }
   }
 }
 ```

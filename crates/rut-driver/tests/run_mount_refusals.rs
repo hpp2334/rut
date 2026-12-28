@@ -11,6 +11,7 @@
 //! spec, first offer wins — is pinned by `intent_api.rs` and the
 //! run-chain tests).
 
+mod common;
 /// A bare world: one source module, nothing else offered.
 fn bare(src: &str) -> rut_driver::Bundle {
     rut_driver::BundleBuilder::module("app", src).build()
@@ -28,9 +29,11 @@ fn missing_module_names_the_manifest() {
         .build()
         .compile()
         .expect("shaping/composing is fine; the miss is a compile diagnostic");
-    assert!(compiled.graph.program.is_none());
-    let d = &compiled.graph.diags[0];
-    assert_eq!(d.file.as_deref(), Some("app"));
+    assert!(common::GraphOutput::from_compiled(compiled.clone())
+        .program
+        .is_none());
+    let d = &common::GraphOutput::from_compiled(compiled.clone()).diags[0];
+    assert_eq!(d.file, "app");
     assert!(
         d.msg.contains("no package of that name is loaded"),
         "{}",

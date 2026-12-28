@@ -1,0 +1,131 @@
+{
+  "artifacts": [
+    {
+      "artifact_path": "host/native/x86_64-unknown-linux-gnu/libasync_fixture_provider.so",
+      "kind": "native",
+      "package": "async_fixture",
+      "recipe": "rut-provider-build-v1;toolchain=1.100.0;target=x86_64-unknown-linux-gnu;cargo-build --release --locked;panic=unwind",
+      "sha256": "f997ae9fc873dcceda771385bbc1a895b9e5e528bc1b9ac2702a2cff46c6e164",
+      "spec_hash": "98ec5df27487a83b",
+      "target": "x86_64-unknown-linux-gnu"
+    },
+    {
+      "artifact_path": "host/native/x86_64-unknown-linux-gnu/libboxes_provider.so",
+      "kind": "native",
+      "package": "boxes",
+      "recipe": "rut-provider-build-v1;toolchain=1.100.0;target=x86_64-unknown-linux-gnu;cargo-build --release --locked;panic=unwind",
+      "sha256": "e0af8ac4f210f9596c21d3adcec5a01f0b0e2aff8c3d37c5300139c98066a1b9",
+      "spec_hash": "565e6f79b2623147",
+      "target": "x86_64-unknown-linux-gnu"
+    },
+    {
+      "artifact_path": "host/native/x86_64-unknown-linux-gnu/libconsole_fixture_provider.so",
+      "kind": "native",
+      "package": "console_fixture",
+      "recipe": "rut-provider-build-v1;toolchain=1.100.0;target=x86_64-unknown-linux-gnu;cargo-build --release --locked;panic=unwind",
+      "sha256": "dd7724b1a3175d3067970c74ec88c500bb0c6e72a5d37400401b90b84293c7a4",
+      "spec_hash": "19ab20833ce5b755",
+      "target": "x86_64-unknown-linux-gnu"
+    },
+    {
+      "artifact_path": "host/native/x86_64-unknown-linux-gnu/libfastlane_provider.so",
+      "kind": "native",
+      "package": "fastlane",
+      "recipe": "rut-provider-build-v1;toolchain=1.100.0;target=x86_64-unknown-linux-gnu;cargo-build --release --locked;panic=unwind",
+      "sha256": "e24190a68e6498292d8a146dae9848c7f38a4dfe9d3e8d82900b13a97ee65049",
+      "spec_hash": "e936840f55e305be",
+      "target": "x86_64-unknown-linux-gnu"
+    },
+    {
+      "artifact_path": "host/native/x86_64-unknown-linux-gnu/libfixture_provider.so",
+      "kind": "native",
+      "package": "fixture",
+      "recipe": "rut-provider-build-v1;toolchain=1.100.0;target=x86_64-unknown-linux-gnu;cargo-build --release --locked;panic=unwind",
+      "sha256": "5193c50095c4326c62500500c8f4114669f2084e8b5ccd3921510b31f27956f1",
+      "spec_hash": "f32808a94c08cbde",
+      "target": "x86_64-unknown-linux-gnu"
+    },
+    {
+      "artifact_path": "host/native/x86_64-unknown-linux-gnu/libhttp_provider.so",
+      "kind": "native",
+      "package": "http",
+      "recipe": "rut-provider-build-v1;toolchain=1.100.0;target=x86_64-unknown-linux-gnu;cargo-build --release --locked;panic=unwind",
+      "sha256": "8e8d4b7023637ad6333ee799bc1350897e6bd95a216ee64b251c85819879b1a3",
+      "spec_hash": "1e62748122ee7334",
+      "target": "x86_64-unknown-linux-gnu"
+    },
+    {
+      "artifact_path": "host/native/x86_64-unknown-linux-gnu/libhttp_fixture_provider.so",
+      "kind": "native",
+      "package": "http_fixture",
+      "recipe": "rut-provider-build-v1;toolchain=1.100.0;target=x86_64-unknown-linux-gnu;cargo-build --release --locked;panic=unwind",
+      "sha256": "f948761dd6f98ddf4dbbab5fa1293050adf351be99fc48e4b6c7c7a3763d5779",
+      "spec_hash": "8945c40b208a7f59",
+      "target": "x86_64-unknown-linux-gnu"
+    },
+    {
+      "artifact_path": "host/native/x86_64-unknown-linux-gnu/libmyhost_provider.so",
+      "kind": "native",
+      "package": "myhost",
+      "recipe": "rut-provider-build-v1;toolchain=1.100.0;target=x86_64-unknown-linux-gnu;cargo-build --release --locked;panic=unwind",
+      "sha256": "0541d39b2258a0feeb9eea979164adbde5e2b7f9a7f9172f904145ee7be4ce80",
+      "spec_hash": "c2786f041049eb88",
+      "target": "x86_64-unknown-linux-gnu"
+    },
+    {
+      "artifact_path": "host/native/x86_64-unknown-linux-gnu/libprint_provider.so",
+      "kind": "native",
+      "package": "print",
+      "recipe": "rut-provider-build-v1;toolchain=1.100.0;target=x86_64-unknown-linux-gnu;cargo-build --release --locked;panic=unwind",
+      "sha256": "1838b74c4831f056e61d7880b1a2634bb2b6e7621bd79a39d2d2d8e5b934cabe",
+      "spec_hash": "7f31effb0680d2e8",
+      "target": "x86_64-unknown-linux-gnu"
+    },
+    {
+      "artifact_path": "host/native/x86_64-unknown-linux-gnu/librets_provider.so",
+      "kind": "native",
+      "package": "rets",
+      "recipe": "rut-provider-build-v1;toolchain=1.100.0;target=x86_64-unknown-linux-gnu;cargo-build --release --locked;panic=unwind",
+      "sha256": "a2f0b396b919026ba2acfc0e5e5959cd548e9ffe6f93eef40bc42e5553a877e2",
+      "spec_hash": "ad4baa465176e74d",
+      "target": "x86_64-unknown-linux-gnu"
+    },
+    {
+      "artifact_path": "host/native/x86_64-unknown-linux-gnu/librgh_host_provider.so",
+      "kind": "native",
+      "package": "rgh_host",
+      "recipe": "rut-provider-build-v1;toolchain=1.100.0;target=x86_64-unknown-linux-gnu;cargo-build --release --locked;panic=unwind",
+      "sha256": "3eb776113ff1caaffcf8027aa1005b80492e86ab708e1b45181a8cb73538be19",
+      "spec_hash": "a4728a3f2dab67cb",
+      "target": "x86_64-unknown-linux-gnu"
+    },
+    {
+      "artifact_path": "host/native/x86_64-unknown-linux-gnu/libserver_provider.so",
+      "kind": "native",
+      "package": "server",
+      "recipe": "rut-provider-build-v1;toolchain=1.100.0;target=x86_64-unknown-linux-gnu;cargo-build --release --locked;panic=unwind",
+      "sha256": "6b2c7b4720ebafaf75ad3ae48dde6b87e447b0b882fcf01e3284f09185bc1d92",
+      "spec_hash": "c52fff9a6d7ad265",
+      "target": "x86_64-unknown-linux-gnu"
+    },
+    {
+      "artifact_path": "host/native/x86_64-unknown-linux-gnu/libsse_fixture_provider.so",
+      "kind": "native",
+      "package": "sse_fixture",
+      "recipe": "rut-provider-build-v1;toolchain=1.100.0;target=x86_64-unknown-linux-gnu;cargo-build --release --locked;panic=unwind",
+      "sha256": "790557518add57305eb9f3c254ac9a6938553a9b3523280039609c3a8a008ec7",
+      "spec_hash": "79530ee34a62b2aa",
+      "target": "x86_64-unknown-linux-gnu"
+    },
+    {
+      "artifact_path": "host/native/x86_64-unknown-linux-gnu/libweak_host_provider.so",
+      "kind": "native",
+      "package": "weak_host",
+      "recipe": "rut-provider-build-v1;toolchain=1.100.0;target=x86_64-unknown-linux-gnu;cargo-build --release --locked;panic=unwind",
+      "sha256": "ccdac43a29026b125271dbb393057afd93c38637eac6b0737f38f2f0bfa5800e",
+      "spec_hash": "ed001a8aa01ccaa0",
+      "target": "x86_64-unknown-linux-gnu"
+    }
+  ],
+  "version": 1
+}

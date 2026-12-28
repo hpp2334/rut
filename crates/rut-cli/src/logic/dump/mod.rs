@@ -80,11 +80,11 @@ pub fn execute(req: &Request<'_>) -> Result<Report, DumpError> {
             )));
         }
     };
-    if !compiled.graph.diags.is_empty() {
-        return Err(DumpError::Diags(render(&src, &compiled.graph.diags)));
+    if !compiled.diags().is_empty() {
+        return Err(DumpError::Diags(compiled.render_diags()));
     }
     Ok(Report {
-        text: format!("== AST ==\n{ast_dump}== IR ==\n{}", compiled.ir_dump()),
+        text: format!("== AST ==\n{ast_dump}== WASM ==\n{}", compiled.dump()),
     })
 }
 

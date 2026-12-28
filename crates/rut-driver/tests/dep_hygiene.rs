@@ -102,7 +102,7 @@ fn load(dir: &Path) -> rut_driver::Bundle {
 /// Compile the world's `app` root AS WRITTEN (tests overwrite
 /// `app/src/index.rut` before this) — the run chain's composed graph
 /// (a use-head miss rides `diags`, not a `RunError`).
-fn compile_root(dir: &Path, src: &str) -> rut_compiler::GraphOutput {
+fn compile_root(dir: &Path, src: &str) -> common::GraphOutput {
     write(&dir.join("app"), "src/index.rut", src);
     let loaded = load(&dir.join("app"));
     let program = loaded
@@ -119,8 +119,8 @@ fn compile_root(dir: &Path, src: &str) -> rut_compiler::GraphOutput {
         .bundle(program)
         .build()
         .compile()
+        .map(common::GraphOutput::from_compiled)
         .expect("the run composes; the miss is a compile diagnostic")
-        .graph
 }
 
 /// [`compile_root`], refusing unless the compile produced a diagnostic
@@ -319,9 +319,11 @@ fn bundle_group_names_its_declared_in_archive_dep() {
         .compile()
         .expect("the declared bundle compiles");
     assert!(
-        c.graph.diags.is_empty(),
+        common::GraphOutput::from_compiled(c.clone())
+            .diags
+            .is_empty(),
         "{}",
-        c.graph
+        common::GraphOutput::from_compiled(c.clone())
             .diags
             .iter()
             .map(|d| d.msg.clone())
@@ -367,9 +369,11 @@ fn bundle_group_with_the_row_stripped_is_d5() {
         .build()
         .compile()
         .expect("the run composes; the miss is a compile diagnostic");
-    assert!(compiled.graph.program.is_none());
+    assert!(common::GraphOutput::from_compiled(compiled.clone())
+        .program
+        .is_none());
     assert_eq!(
-        compiled.graph.diags[0].msg,
+        common::GraphOutput::from_compiled(compiled.clone()).diags[0].msg,
         "cannot resolve `u` — `u` is in this program (declared by `app`) but `g` does not declare it; add \"u\": { \"path\": \"..\" } to `g`'s `rut.jsonc` `deps`",
     );
 }
@@ -404,8 +408,10 @@ fn the_compile_door_refuses_through_the_same_resolver() {
         .build()
         .compile()
         .expect("the run composes; the miss is a compile diagnostic");
-    assert!(compiled.graph.program.is_none());
-    let err = &compiled.graph.diags[0].msg;
+    assert!(common::GraphOutput::from_compiled(compiled.clone())
+        .program
+        .is_none());
+    let err = &common::GraphOutput::from_compiled(compiled.clone()).diags[0].msg;
     assert!(
         err.contains("cannot resolve `b`")
             && err.contains("is in this program (declared by `a`)")
@@ -437,9 +443,11 @@ fn hand_world_without_a_row_is_d5_host_clause() {
         .build()
         .compile()
         .expect("the run composes; the miss is a compile diagnostic");
-    assert!(compiled.graph.program.is_none());
+    assert!(common::GraphOutput::from_compiled(compiled.clone())
+        .program
+        .is_none());
     assert_eq!(
-        compiled.graph.diags[0].msg,
+        common::GraphOutput::from_compiled(compiled.clone()).diags[0].msg,
         "cannot resolve `b` — `b` is in this program (offered by the host) but `c` does not declare it; declare it in the pkg's manifest — `Manifest::lib(\"c\", &[\"b\"])` or a `\"deps\"` row through `parse_manifest(..)`",
     );
 }
@@ -468,9 +476,11 @@ fn manifest_lib_fills_the_tables_structurally() {
         .compile()
         .expect("the declared hand world compiles");
     assert!(
-        compiled.graph.diags.is_empty(),
+        common::GraphOutput::from_compiled(compiled.clone())
+            .diags
+            .is_empty(),
         "{:?}",
-        compiled.graph.diags
+        common::GraphOutput::from_compiled(compiled.clone()).diags
     );
 }
 
@@ -493,9 +503,11 @@ fn parse_manifest_stamps_the_same_law() {
         .compile()
         .expect("the parsed declaration declares");
     assert!(
-        compiled.graph.diags.is_empty(),
+        common::GraphOutput::from_compiled(compiled.clone())
+            .diags
+            .is_empty(),
         "{:?}",
-        compiled.graph.diags
+        common::GraphOutput::from_compiled(compiled.clone()).diags
     );
 }
 
@@ -520,9 +532,11 @@ fn over_declaration_stays_legal() {
         .compile()
         .expect("declared-unused is legal");
     assert!(
-        compiled.graph.diags.is_empty(),
+        common::GraphOutput::from_compiled(compiled.clone())
+            .diags
+            .is_empty(),
         "{:?}",
-        compiled.graph.diags
+        common::GraphOutput::from_compiled(compiled.clone()).diags
     );
 }
 
@@ -547,8 +561,10 @@ fn core_names_no_row() {
         .compile()
         .expect("core is free");
     assert!(
-        compiled.graph.diags.is_empty(),
+        common::GraphOutput::from_compiled(compiled.clone())
+            .diags
+            .is_empty(),
         "{:?}",
-        compiled.graph.diags
+        common::GraphOutput::from_compiled(compiled.clone()).diags
     );
 }

@@ -1,9 +1,0 @@
-//! Call lowering lanes: free, method, intrinsic, host, interface and fn-value.
-
-mod builtin;
-mod fn_value;
-mod free;
-mod host;
-mod iface;
-mod intrinsic;
-mod method;

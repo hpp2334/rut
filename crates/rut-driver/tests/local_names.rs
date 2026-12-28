@@ -5,11 +5,13 @@
 //! exercised by `cross_traits::consumer_satisfies_a_foreign_interface_on_its_own_type`,
 //! so it is cited here and skipped.
 
+mod common;
+use common as rut_vm;
 use std::rc::Rc;
 
 use rut_driver::{Bundle, Manifest, Pkg};
 
-fn compile(pkgs: &[(&str, &str, &[&str])], root: &str) -> rut_compiler::GraphOutput {
+fn compile(pkgs: &[(&str, &str, &[&str])], root: &str) -> common::GraphOutput {
     let mut b = Bundle::builder().root(root);
     for (name, src, deps) in pkgs {
         b = b.pkg(
@@ -22,11 +24,11 @@ fn compile(pkgs: &[(&str, &str, &[&str])], root: &str) -> rut_compiler::GraphOut
         .bundle(b.build())
         .build()
         .compile()
+        .map(common::GraphOutput::from_compiled)
         .expect("compile")
-        .graph
 }
 
-fn vm(p: rut_ir::program::Program, fuel: u64) -> rut_vm::interp::Vm {
+fn vm(p: common::TestProgram, fuel: u64) -> rut_vm::interp::Vm {
     rut_vm::interp::Vm::builder()
         .program(Rc::new(p))
         .limits(rut_vm::interp::Limits {

@@ -11,12 +11,15 @@
 //! while std packages keep loading clean. The
 //! binding case runs against a LOCAL dep — no std drift.
 
+mod common;
+use common as rut_vm;
 use std::collections::BTreeMap;
 
 const DEP: &str = "util";
 
-/// The local dep: a flat source pkg with a pub fn, a private fn, and a
-/// mounted `pub mod sub` — the leaf gate's shapes in one package.
+/// The local dep: a flat source pkg with a public fn, a private fn, and
+/// a mounted child module (`export * as sub from "./sub"`) — the leaf
+/// gate's shapes in one package.
 fn dep_pkg() -> rut_driver::Pkg {
     rut_driver::Pkg::builder(
         DEP,
@@ -37,7 +40,7 @@ fn dep_pkg() -> rut_driver::Pkg {
 /// `app` over [`dep_pkg`]: the root DECLARES its dep (the structural
 /// manifest); the chain's graph diags come back (a shape/compose
 /// refusal as one span-0 diagnostic).
-fn graph_of(app_src: &str) -> rut_compiler::GraphOutput {
+fn graph_of(app_src: &str) -> common::GraphOutput {
     match rut_driver::Session::builder()
         .bundle(
             rut_driver::Bundle::builder()
@@ -53,29 +56,22 @@ fn graph_of(app_src: &str) -> rut_compiler::GraphOutput {
         .build()
         .compile()
     {
-        Ok(c) => c.graph,
-        Err(e) => rut_compiler::GraphOutput {
-            diags: vec![rut_ast::lexer::diag::Diag::new(
-                rut_ast::lexer::span::Span::new(0, 0),
-                e.msg,
-            )],
+        Ok(c) => common::GraphOutput::from_compiled(c.clone()),
+        Err(e) => common::GraphOutput {
+            diags: vec![common::test_diag(e.msg)],
             program: None,
         },
     }
 }
 
-fn msgs(g: &rut_compiler::GraphOutput) -> Vec<String> {
+fn msgs(g: &common::GraphOutput) -> Vec<String> {
     g.diags.iter().map(|d| d.msg.clone()).collect()
 }
 
 /// The rendered arrow for a root-file diag: the diag's file is the
 /// spec, the source under it is the app's own text.
-fn rendered(src: &str, g: &rut_compiler::GraphOutput) -> String {
-    rut_ast::lexer::diag::render_diags_grouped(
-        &g.diags,
-        &BTreeMap::from([("app".to_string(), src)]),
-        None,
-    )
+fn rendered(src: &str, g: &common::GraphOutput) -> String {
+    common::render_diags_grouped(&g.diags, &BTreeMap::from([("app".to_string(), src)]), None)
 }
 
 #[test]
@@ -94,7 +90,7 @@ fn unknown_flat_leaf_rejects_at_the_use_line() {
     );
     assert!(d.msg.contains("`util`"), "the dep is named: {}", d.msg);
     // the use statement is line 1, column 1 of the app's root file
-    assert_eq!(d.file.as_deref(), Some("app"));
+    assert_eq!(d.file, "app");
     assert!(
         rendered(src, &g).contains("--> app:1:1"),
         "the arrow names the use line:\n{}",
@@ -163,7 +159,7 @@ fn a_private_leaf_errors_at_the_use_line() {
         "got: {}",
         g.diags[0].msg
     );
-    assert_eq!(g.diags[0].file.as_deref(), Some("app"));
+    assert_eq!(g.diags[0].file, "app");
     assert!(
         rendered(src, &g).contains("--> app:1:1"),
         "the arrow names the use line:\n{}",
@@ -173,9 +169,9 @@ fn a_private_leaf_errors_at_the_use_line() {
 
 #[test]
 fn a_flat_leaf_binds_the_module_for_qualified_access() {
-    // `sub` is the dep's `pub mod` — the leaf binds the MODULE now
-    // (`use util::{ sub }` + `sub::top()`), and a PRIVATE mod leaf
-    // still refuses, naming the `pub mod` fix
+    // `sub` is the dep's exported child module — the leaf binds the
+    // MODULE (`import { sub }` + `sub::one()`), and an unexported
+    // child still refuses at the import edge
     let src = "import { sub } from \"util\";\n\
                offer function main() -> i32 { return sub::one(); }\n";
     let g = graph_of(src);
@@ -204,7 +200,7 @@ fn a_flat_leaf_binds_the_module_for_qualified_access() {
 /// The re-export chain: `util` (the source), `mid` (re-exports `util`'s
 /// `helper` — `pub use` or private, per `reexport`), and `app` (imports
 /// the name flat off `mid`). `mid`'s own manifest declares `util`.
-fn reexport_graph_of(reexport: bool, app_src: &str) -> rut_compiler::GraphOutput {
+fn reexport_graph_of(reexport: bool, app_src: &str) -> common::GraphOutput {
     let mid_root = if reexport {
         "export { helper } from \"util\";\n"
     } else {
@@ -236,12 +232,9 @@ fn reexport_graph_of(reexport: bool, app_src: &str) -> rut_compiler::GraphOutput
         .build()
         .compile()
     {
-        Ok(c) => c.graph,
-        Err(e) => rut_compiler::GraphOutput {
-            diags: vec![rut_ast::lexer::diag::Diag::new(
-                rut_ast::lexer::span::Span::new(0, 0),
-                e.msg,
-            )],
+        Ok(c) => common::GraphOutput::from_compiled(c.clone()),
+        Err(e) => common::GraphOutput {
+            diags: vec![common::test_diag(e.msg)],
             program: None,
         },
     }
@@ -314,12 +307,9 @@ fn a_qualified_leaf_reads_the_re_exported_row_of_the_walked_module() {
         .build()
         .compile()
     {
-        Ok(c) => c.graph,
-        Err(e) => rut_compiler::GraphOutput {
-            diags: vec![rut_ast::lexer::diag::Diag::new(
-                rut_ast::lexer::span::Span::new(0, 0),
-                e.msg,
-            )],
+        Ok(c) => common::GraphOutput::from_compiled(c.clone()),
+        Err(e) => common::GraphOutput {
+            diags: vec![common::test_diag(e.msg)],
             program: None,
         },
     };
@@ -331,8 +321,8 @@ fn a_qualified_leaf_reads_the_re_exported_row_of_the_walked_module() {
 
 /// One own-package program: the root consumer plus its mounted module
 /// files (`a` the declarations, `b`/`c` the re-export hops). Every
-/// module is a `pub mod` child, single-file form.
-fn own_graph_of(root_src: &str, modules: &[(&str, String)]) -> rut_compiler::GraphOutput {
+/// module is a single-file child reached by an exported module edge.
+fn own_graph_of(root_src: &str, modules: &[(&str, String)]) -> common::GraphOutput {
     let pkg = rut_driver::Pkg::builder("app", root_src)
         .children(
             modules
@@ -354,19 +344,16 @@ fn own_graph_of(root_src: &str, modules: &[(&str, String)]) -> rut_compiler::Gra
         .build()
         .compile()
     {
-        Ok(c) => c.graph,
-        Err(e) => rut_compiler::GraphOutput {
-            diags: vec![rut_ast::lexer::diag::Diag::new(
-                rut_ast::lexer::span::Span::new(0, 0),
-                e.msg,
-            )],
+        Ok(c) => common::GraphOutput::from_compiled(c.clone()),
+        Err(e) => common::GraphOutput {
+            diags: vec![common::test_diag(e.msg)],
             program: None,
         },
     }
 }
 
 /// Run a compiled own-package program's `main` and answer its `i32`.
-fn run_main_i32(g: &rut_compiler::GraphOutput) -> i32 {
+fn run_main_i32(g: &common::GraphOutput) -> i32 {
     let flat = g.program.clone().expect("linked program");
     let limits = rut_vm::interp::Limits {
         fuel: Some(2_000_000),
@@ -498,7 +485,7 @@ fn a_cyclic_re_export_refuses() {
         g.diags[0].msg,
         "cyclic re-export — `f` re-exports itself through `a` -> `b` -> `a`"
     );
-    assert_eq!(g.diags[0].file.as_deref(), Some("app"));
+    assert_eq!(g.diags[0].file, "app");
     assert!(
         rendered(&root, &g).contains("--> app:3:1"),
         "the arrow names the use line:\n{}",
@@ -571,12 +558,9 @@ fn a_pub_use_of_a_dependency_name_inside_the_own_lane_binds() {
         .build()
         .compile()
     {
-        Ok(c) => c.graph,
-        Err(e) => rut_compiler::GraphOutput {
-            diags: vec![rut_ast::lexer::diag::Diag::new(
-                rut_ast::lexer::span::Span::new(0, 0),
-                e.msg,
-            )],
+        Ok(c) => common::GraphOutput::from_compiled(c.clone()),
+        Err(e) => common::GraphOutput {
+            diags: vec![common::test_diag(e.msg)],
             program: None,
         },
     };
@@ -588,9 +572,9 @@ fn a_pub_use_of_a_dependency_name_inside_the_own_lane_binds() {
 
 /// The ink pkg through its crate's zip: only the root's
 /// closure compiles.
-fn std_graph_of(app_src: &str) -> rut_compiler::GraphOutput {
-    let mounted = rut_driver::Bundle::parse(rut_ink::ZIP)
-        .expect("a package crate's zip is the packer's own bytes");
+fn std_graph_of(app_src: &str) -> common::GraphOutput {
+    let mounted = rut_driver::Bundle::parse(&rut_testkit::package_zip("ink"))
+        .expect("the ink package zip parses");
     let program = mounted
         .pkgs()
         .iter()
@@ -607,12 +591,9 @@ fn std_graph_of(app_src: &str) -> rut_compiler::GraphOutput {
         .build()
         .compile()
     {
-        Ok(c) => c.graph,
-        Err(e) => rut_compiler::GraphOutput {
-            diags: vec![rut_ast::lexer::diag::Diag::new(
-                rut_ast::lexer::span::Span::new(0, 0),
-                e.msg,
-            )],
+        Ok(c) => common::GraphOutput::from_compiled(c.clone()),
+        Err(e) => common::GraphOutput {
+            diags: vec![common::test_diag(e.msg)],
             program: None,
         },
     }
@@ -631,7 +612,7 @@ fn an_unknown_std_leaf_rejects_at_the_use_line() {
         "got: {}",
         g.diags[0].msg
     );
-    assert_eq!(g.diags[0].file.as_deref(), Some("app"));
+    assert_eq!(g.diags[0].file, "app");
     assert!(
         rendered(src, &g).contains("--> app:1:1"),
         "the arrow names the use line:\n{}",
@@ -661,7 +642,7 @@ fn cross_chain_graph(
     midx_root: &str,
     midx_mods: &[(&str, String)],
     app: &str,
-) -> rut_compiler::GraphOutput {
+) -> common::GraphOutput {
     let midx = rut_driver::Pkg::builder("midx", midx_root)
         .manifest(rut_driver::Manifest::lib("midx", &["utilx"]))
         .children(
@@ -696,12 +677,9 @@ fn cross_chain_graph(
         .build()
         .compile()
     {
-        Ok(c) => c.graph,
-        Err(e) => rut_compiler::GraphOutput {
-            diags: vec![rut_ast::lexer::diag::Diag::new(
-                rut_ast::lexer::span::Span::new(0, 0),
-                e.msg,
-            )],
+        Ok(c) => common::GraphOutput::from_compiled(c.clone()),
+        Err(e) => common::GraphOutput {
+            diags: vec![common::test_diag(e.msg)],
             program: None,
         },
     }
@@ -896,11 +874,7 @@ fn a_use_inside_a_body_is_refused_once_at_its_head() {
         "`import` is a top-level declaration — imports and re-exports live at the top of a file, not inside a body"
     );
     assert!(g.program.is_none(), "a refused use compiles nothing");
-    assert_eq!(
-        g.diags[0].file.as_deref(),
-        Some("app"),
-        "the row names its file"
-    );
+    assert_eq!(g.diags[0].file, "app", "the row names its file");
     assert!(
         rendered(src, &g).contains("--> app:2:32"),
         "the arrow names the head inside the body:\n{}",

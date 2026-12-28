@@ -4,8 +4,8 @@
 
 use crate::pkg::Compile;
 use rut_ast::Vis;
-use rut_ir::program::Linkage;
 use rut_ir::types::TypeId;
+use rut_ir::Linkage;
 use rut_ir::{IdentId, Name};
 
 use crate::filed::InFile;
@@ -187,7 +187,7 @@ impl Compile<'_> {
                     .record_foreign_origin(entry.name.id, entry.key.pkg.clone());
                 self.scope
                     .record_decl_owner(entry.name.id, entry.key.pkg.clone());
-                let _ = self.bind_impls(TypeTarget { entry: &entry, ty });
+                let _ = self.bind_impls(TypeTarget { entry: &entry, ty }, None);
                 let _ = self.bind_struct_members(TypeTarget { entry: &entry, ty });
             }
         }
@@ -440,10 +440,13 @@ impl Compile<'_> {
                     self.scope
                         .record_foreign_generic_impl_params(ident, generics.clone());
                     self.scope.record_decl_owner(ident, entry.key.pkg.clone());
-                    let _ = self.bind_impls(TypeTarget {
-                        entry: &entry,
-                        ty: tpl,
-                    });
+                    let _ = self.bind_impls(
+                        TypeTarget {
+                            entry: &entry,
+                            ty: tpl,
+                        },
+                        Some(ident),
+                    );
                     let _ = self.bind_struct_members(TypeTarget {
                         entry: &entry,
                         ty: tpl,
@@ -750,7 +753,7 @@ impl Compile<'_> {
                 self.types.record_intrinsic(ty);
             }
             self.scope.record_foreign_type(site, target_name, ty);
-            self.bind_impls(TypeTarget { entry, ty })?;
+            self.bind_impls(TypeTarget { entry, ty }, None)?;
             self.bind_struct_members(TypeTarget { entry, ty })?;
             // enums reach the member-path registry from their own arm; a
             // struct's impl rows are placed by place_decl itself.
@@ -773,29 +776,48 @@ impl Compile<'_> {
                 .record_foreign_generic_impl_params(target_name, generics.clone());
             self.scope
                 .record_decl_owner(target_name, entry.key.pkg.clone());
-            self.bind_impls(TypeTarget { entry, ty: tpl })?;
+            self.bind_impls(TypeTarget { entry, ty: tpl }, Some(target_name))?;
             self.bind_struct_members(TypeTarget { entry, ty: tpl })?;
         }
         Ok(())
     }
 
-    fn bind_impls(&mut self, target: TypeTarget<'_>) -> TcResult<()> {
+    fn bind_impls(&mut self, target: TypeTarget<'_>, name: Option<IdentId>) -> TcResult<()> {
         let TypeTarget { entry, ty } = target;
         let DeclSpec::Struct {
-            crossable_impls, ..
+            generics,
+            crossable_impls,
+            ..
         } = &entry.kind
         else {
             return Ok(());
         };
         let mut ids = Vec::new();
+        let mut rows = Vec::new();
         for ik in crossable_impls {
             if let Ok(id) = self.place_dep_iface(ik) {
                 if !ids.contains(&id) {
                     ids.push(id);
                 }
             }
+            let obj_key = TypeKey::IfaceObj(ik.clone());
+            if let Ok(obj_ty) = self.place_dep_key(&obj_key) {
+                if !rows.contains(&obj_ty) {
+                    rows.push(obj_ty);
+                }
+            }
         }
         self.scope.record_foreign_impls(ty, ids);
+        if !generics.is_empty() {
+            if let Some(name) = name {
+                self.scope
+                    .record_foreign_generic_impl_params(name, generics.clone());
+                self.scope.record_foreign_generic_impls(name, rows.clone());
+            }
+            self.scope
+                .record_foreign_generic_impl_params(entry.name.id, generics.clone());
+            self.scope.record_foreign_generic_impls(entry.name.id, rows);
+        }
         Ok(())
     }
 

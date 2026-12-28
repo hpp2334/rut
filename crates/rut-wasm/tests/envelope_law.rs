@@ -1,47 +1,20 @@
-//! The envelope lane's nameability law (D5). Plain `compile`
-//! DEFAULTS `main`'s manifest host-side to the offered lib names — so
-//! every std head the page's programs name is declared, and the smoke's
-//! cases keep compiling. `compile_manifest(src, man)` is the page's
-//! own door: the manifest it passes IS main's declaration — a use of a
-//! mounted pkg outside that set is D5's fire (main is a hand offer, so
-//! the diagnostic renders the host clause).
-//!
-//! Driven through the SAME methods the wasm struct offers, natively —
-//! the crate builds as rlib beside the cdylib.
+//! The pinned wasm-bindgen envelope law: exact key sets, compile
+//! diagnostics/ast/dump/error, manifest lane, root-provider rejection,
+//! capability grants/invalidation, mount_package envelopes.
 
-/// One compile through the engine; the JSON envelope back as a String.
-fn compile_envelope(src: &str, man: Option<&str>) -> String {
-    let engine = rut_wasm::RutEngine::new();
-    match man {
-        None => engine.compile(src),
-        Some(m) => engine.compile_manifest(src, m),
-    }
-}
+mod common;
 
-/// The `diags` array's messages, scraped from the envelope (the shape is
-/// `{"diags":[{"start":N,"end":N,"msg":"..."},...],"ast":...}` — the
-/// ABI's own writer, no serde on this path).
-fn diag_msgs(envelope: &str) -> Vec<String> {
-    let start = envelope.find("\"diags\":[").expect("diags key") + "\"diags\":[".len();
-    let end = envelope[start..].find("],\"ast\"").expect("diags close") + start;
-    let body = &envelope[start..end];
-    let mut out = Vec::new();
-    let mut rest = body;
-    while let Some(i) = rest.find("\"msg\":\"") {
-        let after = &rest[i + "\"msg\":\"".len()..];
-        let close = after.find("\"}").expect("msg close");
-        out.push(after[..close].replace("\\\"", "\"").replace("\\\\", "\\"));
-        rest = &after[close..];
-    }
-    out
-}
+use common::top_level_keys;
+use rut_wasm::RutEngine;
 
-/// Does the source compile clean through the lane?
-fn compiles_clean(src: &str, man: Option<&str>) -> bool {
-    let env = compile_envelope(src, man);
-    let msgs = diag_msgs(&env);
-    msgs.is_empty()
+const HELLO: &str = r#"
+import { Logger } from "ink";
+
+offer function main() {
+    let log = Logger::new("case");
+    log.info("hello");
 }
+"#;
 
 const INK_JSON_SRC: &str = r#"
 import { Logger } from "ink";
@@ -55,44 +28,182 @@ offer function main() -> nil {
 }
 "#;
 
-#[test]
-fn the_default_manifest_declares_the_offered_lib_names() {
-    // plain compile: the host-side default names EVERY offered lib,
-    // so a use of ink + json (both std heads) compiles clean — the
-    // smoke's 26 programs ride exactly this lane
-    assert!(
-        compiles_clean(INK_JSON_SRC, None),
-        "the default lane declares the std uses: {}",
-        compile_envelope(INK_JSON_SRC, None)
-    );
+fn has_key_set(keys: &[String], want: &[&str]) -> bool {
+    keys.len() == want.len() && want.iter().all(|w| keys.iter().any(|k| k == w))
 }
 
 #[test]
-fn a_manifest_lane_use_outside_the_set_is_d5_host_clause() {
-    // the page's manifest names ONLY ink: json stays mounted (the
-    // world offers it) but undeclared by main → D5, and main is a hand
-    // offer, so the host clause renders
-    let env = compile_envelope(
-        INK_JSON_SRC,
-        Some(r#"{"name": "main", "deps": {"ink": {"path": "../ink"}}}"#),
-    );
-    let msgs = diag_msgs(&env);
+fn compile_result_has_exact_keys_and_fields() {
+    let engine = RutEngine::new();
+    let json = engine.compile(HELLO);
+    let keys = top_level_keys(&json);
     assert!(
-        msgs.iter().any(|m| m.contains("cannot resolve `json`")
-            && m.contains("`json` is in this program (offered by the host)")
-            && m.contains("`main` does not declare it")),
-        "{msgs:?}"
+        has_key_set(&keys, &["diags", "ast", "dump", "runnable", "error"]),
+        "keys={keys:?} json={json}"
     );
-}
+    assert!(json.contains("\"diags\":[],"), "{json}");
+    assert!(json.contains("\"runnable\":true"), "{json}");
+    assert!(json.contains("\"error\":null"), "{json}");
+    assert!(!json.contains("\"irDump\""), "{json}");
+    assert!(
+        !json.contains("\"ast\":null"),
+        "ast key present with tree: {json}"
+    );
+    assert!(
+        json.contains("\"dump\":\"wasm:"),
+        "dump is the structured wasm summary: {json}"
+    );
 
-#[test]
-fn a_manifest_lane_use_inside_the_set_compiles() {
-    // the same manifest naming BOTH heads: declared, green — the door
-    // never loosens beyond what the page spelled
-    assert!(compiles_clean(
-        INK_JSON_SRC,
-        Some(
-            r#"{"name": "main", "deps": {"ink": {"path": "../ink"}, "json": {"path": "../json"}}}"#
+    let run = engine.run(0, 0);
+    let run_keys = top_level_keys(&run);
+    assert!(
+        has_key_set(
+            &run_keys,
+            &[
+                "lines",
+                "trap",
+                "err",
+                "fuelUsed",
+                "heapBytes",
+                "pending",
+                "nextDeadline"
+            ]
         ),
-    ));
+        "run keys={run_keys:?} json={run}"
+    );
+    for legacy in ["\"output\"", "\"parked\"", "\"nextDeadline\":null}"] {
+        let _ = legacy;
+    }
+    assert!(!run.contains("\"output\""), "{run}");
+    assert!(!run.contains("\"parked\""), "{run}");
+    assert!(!run.contains("\"dropFrame\""), "{run}");
+}
+
+#[test]
+fn default_manifest_declares_the_offered_lib_names() {
+    let engine = RutEngine::new();
+    let json = engine.compile(INK_JSON_SRC);
+    assert!(json.contains("\"diags\":[],"), "{json}");
+    assert!(json.contains("\"runnable\":true"), "{json}");
+}
+
+#[test]
+fn manifest_lane_d5_outside_declaration_and_parse_refusal() {
+    let engine = RutEngine::new();
+    let env = engine.compile_manifest(
+        INK_JSON_SRC,
+        r#"{"name": "main", "deps": {"ink": {"path": "../ink"}}}"#,
+    );
+    assert!(env.contains("cannot resolve `json`"), "{env}");
+    assert!(env.contains("offered by the host"), "{env}");
+    assert!(env.contains("\"runnable\":false"), "{env}");
+
+    let env = engine.compile_manifest(HELLO, r#"{"name": "main", "#);
+    assert!(env.contains("\"runnable\":false"), "{env}");
+    assert!(env.contains("\"ast\":null"), "{env}");
+    assert!(env.contains("\"error\":"), "{env}");
+    assert!(env.contains("does not parse"), "{env}");
+    assert!(env.contains("\"start\":0,\"end\":0"), "{env}");
+    assert!(env.contains("\"file\":\"\""), "{env}");
+    assert!(env.contains("\"kind\":\"error\""), "{env}");
+}
+
+#[test]
+fn root_manifest_provider_rows_are_rejected_span_zero() {
+    let engine = RutEngine::new();
+    let man = r#"{"name":"main","host":{"providers":[{"kind":"web-wasm","target":"wasm32-unknown-unknown","artifact":"host/web-wasm/x.wasm","abi":1}]}}"#;
+    let env = engine.compile_manifest(HELLO, man);
+    assert!(env.contains("\"runnable\":false"), "{env}");
+    assert!(env.contains("\"error\":\""), "{env}");
+    assert!(env.contains("host.providers"), "{env}");
+    assert!(env.contains("\"start\":0,\"end\":0"), "{env}");
+    assert!(env.contains("\"kind\":\"error\""), "{env}");
+}
+
+#[test]
+fn capability_grants_validate_deny_invalidate_and_recompile() {
+    let engine = RutEngine::new();
+    let json = engine.compile(HELLO);
+    assert!(json.contains("\"runnable\":true"), "{json}");
+
+    let keys = top_level_keys(&engine.set_capabilities("not json"));
+    assert!(has_key_set(&keys, &["ok", "error"]), "{keys:?}");
+    assert!(engine.set_capabilities("not json").contains("\"ok\":false"));
+
+    let unknown = engine.set_capabilities("[\"browser:nope\"]");
+    assert!(unknown.contains("\"ok\":false"), "{unknown}");
+    assert!(unknown.contains("unknown capability"), "{unknown}");
+
+    let not_browser = engine.set_capabilities("[\"wasi:stdio\"]");
+    assert!(not_browser.contains("\"ok\":false"), "{not_browser}");
+    assert!(
+        not_browser.contains("not a browser capability"),
+        "{not_browser}"
+    );
+
+    let denied = engine.set_capabilities("[]");
+    assert!(denied.contains("\"ok\":true"), "{denied}");
+    assert!(denied.contains("\"error\":null"), "{denied}");
+    // set_capabilities invalidates the compiled state
+    let not_runnable = engine.run(0, 0);
+    assert!(
+        not_runnable.contains("\"trap\":\"NotRunnable\""),
+        "{not_runnable}"
+    );
+    assert!(not_runnable.contains("\"lines\":[]"), "{not_runnable}");
+    assert!(
+        not_runnable.contains("\"fuelUsed\":\"0\""),
+        "{not_runnable}"
+    );
+    assert!(not_runnable.contains("\"pending\":false"), "{not_runnable}");
+    assert!(
+        not_runnable.contains("\"nextDeadline\":null"),
+        "{not_runnable}"
+    );
+
+    // next compile validates under the new grants and reports the denial
+    let failed = engine.compile(HELLO);
+    assert!(failed.contains("\"runnable\":false"), "{failed}");
+    assert!(failed.contains("\"error\":\""), "{failed}");
+    assert!(failed.contains("denied by policy"), "{failed}");
+    assert!(failed.contains("\"start\":0,\"end\":0"), "{failed}");
+
+    let restored = engine.set_capabilities("[\"browser:console\",\"browser:fetch\"]");
+    assert!(restored.contains("\"ok\":true"), "{restored}");
+    let ok = engine.compile(HELLO);
+    assert!(ok.contains("\"runnable\":true"), "{ok}");
+}
+
+#[test]
+fn mount_package_invalid_and_idempotent_source_zip() {
+    let engine = RutEngine::new();
+    let bad = engine.mount_package(b"not a zip");
+    let keys = top_level_keys(&bad);
+    assert!(
+        has_key_set(&keys, &["ok", "package", "spec", "error"]),
+        "{keys:?} {bad}"
+    );
+    assert!(bad.contains("\"ok\":false"), "{bad}");
+    assert!(bad.contains("\"package\":null"), "{bad}");
+    assert!(bad.contains("\"spec\":null"), "{bad}");
+    assert!(bad.contains("\"error\":\""), "{bad}");
+
+    let zip = rut_testkit::package_zip("flow");
+    let first = engine.mount_package(&zip);
+    assert!(first.contains("\"ok\":true"), "{first}");
+    assert!(first.contains("\"package\":\"flow\""), "{first}");
+    assert!(first.contains("\"error\":null"), "{first}");
+    assert_eq!(first.matches("\"spec\":\"").count(), 1, "{first}");
+    let again = engine.mount_package(&zip);
+    assert!(again.contains("\"ok\":true"), "{again}");
+    assert!(again.contains("\"package\":\"flow\""), "{again}");
+    // mounting the same exact (name, Spec) is idempotent
+    assert_eq!(first, again);
+
+    // success invalidates compiled state
+    let json = engine.compile(HELLO);
+    assert!(json.contains("\"runnable\":true"), "{json}");
+    let _ = engine.mount_package(&zip);
+    let after = engine.run(0, 0);
+    assert!(after.contains("\"trap\":\"NotRunnable\""), "{after}");
 }

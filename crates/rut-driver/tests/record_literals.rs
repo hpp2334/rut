@@ -45,7 +45,7 @@ fn diags(pkgs: &[Pkg], entry: &str) -> Vec<String> {
         let heads: Vec<&str> = pkgs
             .iter()
             .map(|q| q.name())
-            .filter(|s| *s != p.name())
+            .filter(|s| *s != p.name() && p.src().contains(&format!("\"{s}\"")))
             .collect();
         program = program.pkg(
             p.clone()
@@ -57,10 +57,9 @@ fn diags(pkgs: &[Pkg], entry: &str) -> Vec<String> {
         .build()
         .compile()
         .expect("compile carries the diags")
-        .graph
-        .diags
-        .into_iter()
-        .map(|d| d.msg)
+        .diags()
+        .iter()
+        .map(|d| d.msg.clone())
         .collect()
 }
 

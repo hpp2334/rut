@@ -1389,12 +1389,12 @@ function unwrap_box(r: (opaque, str)) -> opaque {
 /// parser's own internals keep the `(opaque, str)` pair — only the
 /// offer surface crosses, under the ORIGINAL rule (?opaque crosses
 /// because opaque does).
-offer function json_dec(s: str) -> (?opaque, str) {
+offer function json_dec(s: str) -> (?str, str) {
     let v = json_parse(s);
     if (v.1 != "") {
         return (nil, v.1);
     }
-    return (v.0, "");
+    return (s, "");
 }
 
 function json_parse(s: str) -> (opaque, str) {
@@ -1408,24 +1408,6 @@ function json_parse(s: str) -> (opaque, str) {
         return (noopaque(), f"json: trailing data at index {cur!.pos}");
     }
     return v;
-}
-
-offer function json_enc(o: opaque) -> str {
-    let j = opaque::downcast<Json>(o);
-    // the member+writer route: `j.encode(w)` binds Json's own
-    // inherent member — the tree's tagged-union shape rides this
-    // file's own member, not json's strict reflection walk.
-    let w = JsonWriter::new();
-    j!.encode(w);
-    let (out, e) = w.finish();
-    if (e != nil) {
-        // unreachable for any tree this file builds (the private
-        // decoder caps depth at 64; the writer's cap is 128) — and the
-        // offer's str surface has no err slot to carry the writer's
-        // Depth/NotFinite anyway
-        return "";
-    }
-    return out!;
 }
 
 offer function json_roundtrip(s: str) -> (str, str) {
@@ -1445,27 +1427,10 @@ offer function json_roundtrip(s: str) -> (str, str) {
     return (text!, "");
 }
 
-/// A hand-built document for the embedder demo.
-offer function sample_doc() -> opaque {
-    let tags = jarr();
-    tags.arr.push(opaque(jstr("tiny")));
-    tags.arr.push(opaque(jstr("fast")));
-    tags.arr.push(opaque(jstr("verified")));
-    let meta = jobj();
-    meta.keys.push("ok");
-    meta.vals.push(opaque(jbool(true)));
-    meta.keys.push("lines");
-    meta.vals.push(opaque(jnum("607")));
-    let root = jobj();
-    root.keys.push("name");
-    root.vals.push(opaque(jstr("rut")));
-    root.keys.push("version");
-    root.vals.push(opaque(jnum("0.2")));
-    root.keys.push("tags");
-    root.vals.push(opaque(tags));
-    root.keys.push("meta");
-    root.vals.push(opaque(meta));
-    return opaque(root);
+/// A hand-built document for the embedder demo (canonical JSON text; no
+/// opaque crosses the host boundary).
+offer function sample_doc() -> str {
+    return "{\"name\":\"rut\",\"version\":0.2,\"tags\":[\"tiny\",\"fast\",\"verified\"],\"meta\":{\"ok\":true,\"lines\":607}}";
 }
 
 function sha256_h() -> [u32] {

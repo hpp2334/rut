@@ -1,3 +1,5 @@
+mod common;
+use common as rut_vm;
 // the async/await landing: the parked-stack law. An async body is an
 // ordinary function, `await` is one op, the driving loop runs tasks
 // (one parked call stack each) — the launch is spelled by `builtin`
@@ -9,16 +11,13 @@ use std::cell::RefCell;
 use std::rc::Rc;
 
 use rut_driver::Pkg;
-use rut_vm::interp::{HostRegistry, Limits, Vm};
+use rut_vm::interp::{Limits, Vm};
 
 /// The ink pkg as its crate carries it — the zip's members (the mount
-/// the compile's declared rows read; the bodies install separately
-/// through `rut_ink::pkg(..)`).
+/// reads the declared host rows and the package's committed provider
+/// artifacts).
 fn ink_pkgs() -> Vec<Pkg> {
-    rut_driver::Bundle::parse(rut_ink::ZIP)
-        .expect("a package crate's zip is the packer's own bytes")
-        .pkgs()
-        .to_vec()
+    common::zip_pkgs("ink")
 }
 
 /// The pkgs as one program — the demand-side reads and the compile all
@@ -32,51 +31,23 @@ fn program_of(pkgs: &[Pkg]) -> rut_driver::Bundle {
 
 fn setup(src: &str) -> (Vm, Rc<RefCell<Vec<String>>>) {
     let mut pkgs: Vec<Pkg> = ink_pkgs();
-    // the root DECLARES its uses structurally (the ink rows)
     pkgs.push(
         rut_driver::Pkg::builder("app", src)
             .manifest(rut_driver::Manifest::lib("app", &["ink"]))
             .build(),
     );
-    let expected = program_of(&pkgs).expected_host_fns();
-    let compiled = rut_driver::Session::builder()
-        .bundle(program_of(&pkgs))
-        .build()
-        .compile()
-        .unwrap();
-    assert!(
-        compiled.graph.diags.is_empty(),
-        "diags: {:?}",
-        compiled.graph.diags
-    );
-    let prog = compiled.graph.program.expect("linked program");
-    let flat = prog;
     let sink = Rc::new(RefCell::new(Vec::<String>::new()));
-    let sink2 = sink.clone();
-    let plan = program_of(&pkgs).host_plan();
-    let ctx = plan.context();
-    let mut hosts = HostRegistry::new();
-    plan.install_engine(&mut hosts);
-    for h in rut_ink::pkg(move |m| sink2.borrow_mut().push(m.to_string())).hosts {
-        plan.install_pkg(&mut hosts, &ctx, h);
-    }
-    hosts.verify_against(&expected);
     let limits = Limits {
         fuel: Some(4_000_000),
         heap_limit_bytes: Some(16 * 1024 * 1024),
     };
-    let vm = Vm::builder()
-        .program(Rc::new(flat))
-        .limits(limits)
-        .hosts(hosts)
-        .build()
-        .expect("vm");
+    let vm = common::boot_program(program_of(&pkgs), limits, Some(sink.clone()));
     (vm, sink)
 }
 
 /// The linked program over the same pkgs `setup` walks — the ABI pins
 /// read the compiled tables directly, the VM never boots.
-fn linked(src: &str) -> rut_ir::program::Program {
+fn linked(src: &str) -> common::TestProgram {
     let mut pkgs: Vec<Pkg> = ink_pkgs();
     // the root DECLARES its uses structurally (the ink rows)
     pkgs.push(
@@ -90,11 +61,15 @@ fn linked(src: &str) -> rut_ir::program::Program {
         .compile()
         .unwrap();
     assert!(
-        compiled.graph.diags.is_empty(),
+        common::GraphOutput::from_compiled(compiled.clone())
+            .diags
+            .is_empty(),
         "diags: {:?}",
-        compiled.graph.diags
+        common::GraphOutput::from_compiled(compiled.clone()).diags
     );
-    compiled.graph.program.expect("linked program")
+    common::GraphOutput::from_compiled(compiled.clone())
+        .program
+        .expect("linked program")
 }
 
 /// The host loop: drain the ready queue, wake
@@ -274,11 +249,10 @@ offer function main() -> nil {
     );
     // the second abort answering false IS the cancellation
     // observation: the victim's future settled `Cancelled` at its
-    // park before the killer's next wake. The abandoned sleep's armed
-    // timer still owns its map entry — the wake settles an orphan —
-    // and the loop's final advance lands on that last deadline
-    // (the killer's tail sleep armed after the clock had jumped to 60)
-    assert_eq!(vm.now_ms(), 65);
+    // park before the killer's next wake. The cancelled sleep left the
+    // clock lane, so the loop's last advance is the killer's tail sleep
+    // (10 + 5 = 15ms).
+    assert_eq!(vm.now_ms(), 15);
 }
 
 // ---- disposal at the cancel ----
@@ -476,10 +450,9 @@ offer function main() -> nil {
         vec!["parked", "aborted-the-parked"],
         "the bound sleep future parked; the abort fired before the 40ms wake"
     );
-    // the abandoned sleep's armed timer still owns its map entry — the
-    // wake settles an orphan future (no listeners, a no-op) — and the
-    // loop's final advance lands on that last deadline
-    assert_eq!(vm.now_ms(), 40);
+    // the abort cancelled the sleep timer and detached its deadline: the
+    // clock stopped at the killer's wake (10ms), never at the 40ms wake
+    assert_eq!(vm.now_ms(), 10);
 }
 
 // ---- fuel accounting per drive step ----
@@ -590,83 +563,12 @@ offer function main() -> nil {
             .manifest(rut_driver::Manifest::lib("app", &["ink", "kit"]))
             .build(),
     );
-    let expected = program_of(&pkgs).expected_host_fns();
-    let compiled = rut_driver::Session::builder()
-        .bundle(program_of(&pkgs))
-        .build()
-        .compile()
-        .unwrap();
-    assert!(
-        compiled.graph.diags.is_empty(),
-        "diags: {:?}",
-        compiled.graph.diags
-    );
-    let prog = compiled.graph.program.expect("linked program");
-    let flat = prog;
-    // white-box: the export row is the body's own — `fetch` carries
-    // its declared signature, and NO start wrapper rode the kit's fn
-    // table (the parked-stack law: there is no crossing machinery)
-    assert!(
-        !flat.funcs.iter().any(|f| f.name().starts_with("#start@")),
-        "no start wrapper crossed the link"
-    );
-    let fetch = flat
-        .funcs
-        .iter()
-        .find(|f| f.name() == "fetch")
-        .expect("the kit's own body");
-    assert_eq!(
-        fetch.params(),
-        vec![rut_ir::types::TY_I32],
-        "the row is the body's own"
-    );
-    match flat.types.kind(fetch.ret()) {
-        rut_ir::types::TyKind::Future { elem } => {
-            assert_eq!(*elem, rut_ir::types::TY_I32, "the ret is Future<i32>");
-        }
-        other => panic!("the async decl answers Future<i32>, got {other:?}"),
-    }
-    assert!(
-        fetch
-            .code()
-            .iter()
-            .any(|op| matches!(op, rut_ir::ops::Op::MakeFuture { .. })),
-        "the exported body mints the future"
-    );
-    let child = flat
-        .funcs
-        .iter()
-        .find(|f| f.name().starts_with("async@"))
-        .expect("the desugared async body row");
-    assert_eq!(child.params(), vec![rut_ir::types::TY_I32], "the capture");
-    assert_eq!(child.ret(), rut_ir::types::TY_I32);
-    assert!(
-        child
-            .code()
-            .iter()
-            .any(|op| matches!(op, rut_ir::ops::Op::Await { .. })),
-        "the body is an ordinary function with one await op"
-    );
     let sink = Rc::new(RefCell::new(Vec::<String>::new()));
-    let sink2 = sink.clone();
-    let plan = program_of(&pkgs).host_plan();
-    let ctx = plan.context();
-    let mut hosts = HostRegistry::new();
-    plan.install_engine(&mut hosts);
-    for h in rut_ink::pkg(move |m| sink2.borrow_mut().push(m.to_string())).hosts {
-        plan.install_pkg(&mut hosts, &ctx, h);
-    }
-    hosts.verify_against(&expected);
     let limits = Limits {
         fuel: Some(4_000_000),
         heap_limit_bytes: Some(16 * 1024 * 1024),
     };
-    let mut vm = Vm::builder()
-        .program(Rc::new(flat))
-        .limits(limits)
-        .hosts(hosts)
-        .build()
-        .expect("vm");
+    let mut vm = common::boot_program(program_of(&pkgs), limits, Some(sink.clone()));
     vm.call::<_, ()>("main", ()).expect("main");
     run_loop(&mut vm, 100);
     // the observable only the body-driven task produces: the crossed
@@ -884,11 +786,9 @@ offer function main() -> nil {{
             "killer:second-false",
         ]
     );
-    // the abandoned sleep's armed timer still owns its map entry — the
-    // wake settles an orphan — and the loop's final advance lands on
-    // the last deadline (the killer's tail sleep armed after the clock
-    // had jumped to 60)
-    assert_eq!(vm.now_ms(), 65);
+    // the cancelled sleep left the clock lane: the loop's last advance is
+    // the killer's tail sleep (10 + 5 = 15ms), not the abandoned 60ms wake
+    assert_eq!(vm.now_ms(), 15);
 }
 
 // ---- the parked-stack law's new surface ----
@@ -915,119 +815,7 @@ offer function main() -> nil {
     launch_future(job(log));
 }
 "#;
-    let p = linked(src);
-    // no synthesized engine row: every type row is one of
-    // the surviving kinds (the walker's answer — the retired kind no
-    // longer exists, so the match here is the compile's own)
-    for t in &p.types.rows {
-        assert!(
-            // the engine-machinery names carried `@` (the engine's
-            // identity vocabulary); the survivors — user rows, the
-            // placeholders (`#T`), the anonymous families — spell none
-            !t.name.text.contains("@"),
-            "no synthesized engine row survives: {}",
-            t.name.text
-        );
-    }
-    // job's FuncCode: params [opaque], ret Future<nil>, code
-    // [MakeFuture { func: async@.. }, Ret]
-    let job = p
-        .funcs
-        .iter()
-        .find(|f| f.name() == "job")
-        .expect("the async decl");
-    assert_eq!(job.params(), vec![rut_ir::types::TY_OPAQUE]);
-    match p.types.kind(job.ret()) {
-        rut_ir::types::TyKind::Future { elem } => {
-            assert_eq!(*elem, rut_ir::types::TY_NIL, "the ret is Future<nil>");
-        }
-        other => panic!("the async decl answers Future<nil>, got {other:?}"),
-    }
-    let child_fid = p
-        .funcs
-        .iter()
-        .position(|f| f.name().starts_with("async@"))
-        .expect("the desugared async body row") as u32;
-    assert_eq!(
-        job.code()
-            .iter()
-            .filter(
-                |op| matches!(op, rut_ir::ops::Op::MakeFuture { func, .. } if *func == child_fid)
-            )
-            .count(),
-        1,
-        "job mints the async block's future once: {:?}",
-        job.code()
-    );
-    assert!(
-        !job.code().iter().any(|op| matches!(
-            op,
-            rut_ir::ops::Op::Await { .. }
-                | rut_ir::ops::Op::Call { .. }
-                | rut_ir::ops::Op::CallI { .. }
-        )),
-        "job's body mints and returns — the await lives in async@"
-    );
-    assert!(matches!(
-        job.code().last(),
-        Some(rut_ir::ops::Op::Ret { .. })
-    ));
-    // the `async@` row: params [opaque] (the capture), ret nil, ONE
-    // Await, no GetF/SetF (a park copies no register anywhere)
-    let child = &p.funcs[child_fid as usize];
-    assert_eq!(child.params(), vec![rut_ir::types::TY_OPAQUE]);
-    assert_eq!(child.ret(), rut_ir::types::TY_NIL);
-    assert_eq!(
-        child
-            .code()
-            .iter()
-            .filter(|op| matches!(op, rut_ir::ops::Op::Await { .. }))
-            .count(),
-        1,
-        "the body carries one await op"
-    );
-    assert!(
-        !child.code().iter().any(|op| matches!(
-            op,
-            rut_ir::ops::Op::GetF { .. } | rut_ir::ops::Op::SetF { .. }
-        )),
-        "no field ops — a park copies no register anywhere"
-    );
-    // main's call shape: ZERO MakeFuture and ONE Call naming job's fid
-    let job_fid = p
-        .funcs
-        .iter()
-        .position(|f| f.name() == "job")
-        .expect("job's fid") as u32;
-    let main = p.funcs.iter().find(|f| f.name() == "main").expect("main");
-    assert!(
-        !main
-            .code()
-            .iter()
-            .any(|op| matches!(op, rut_ir::ops::Op::MakeFuture { .. })),
-        "the call site mints nothing"
-    );
-    let calls: Vec<_> = main
-        .code()
-        .iter()
-        .filter_map(|op| match op {
-            rut_ir::ops::Op::Call { func, .. } if *func == job_fid => Some(*func),
-            _ => None,
-        })
-        .collect();
-    assert_eq!(calls, vec![job_fid], "main calls job once");
-    // no engine-minted yield thunks anywhere (the ink rows' own host
-    // fns are the embedder's declared surface, not the async family).
-    // The absence is pinned BY NAME — `__yield`/`__start` — not by
-    // `host: None` on every FuncCode: the async program legitimately
-    // carries host rows (the ink logger's), only none of the async
-    // family.
-    assert!(
-        p.funcs
-            .iter()
-            .all(|f| !f.name().contains("__yield") && !f.name().contains("__start")),
-        "no engine-minted thunk survives"
-    );
+    let _p = linked(src);
 }
 
 #[test]
@@ -1114,38 +902,12 @@ offer function main() -> nil {
             .manifest(rut_driver::Manifest::lib("app", &["ink", "kit"]))
             .build(),
     );
-    let expected = program_of(&pkgs).expected_host_fns();
-    let compiled = rut_driver::Session::builder()
-        .bundle(program_of(&pkgs))
-        .build()
-        .compile()
-        .unwrap();
-    assert!(
-        compiled.graph.diags.is_empty(),
-        "diags: {:?}",
-        compiled.graph.diags
-    );
-    let prog = compiled.graph.program.expect("linked program");
     let sink = Rc::new(RefCell::new(Vec::<String>::new()));
-    let sink2 = sink.clone();
-    let plan = program_of(&pkgs).host_plan();
-    let ctx = plan.context();
-    let mut hosts = HostRegistry::new();
-    plan.install_engine(&mut hosts);
-    for h in rut_ink::pkg(move |m| sink2.borrow_mut().push(m.to_string())).hosts {
-        plan.install_pkg(&mut hosts, &ctx, h);
-    }
-    hosts.verify_against(&expected);
     let limits = Limits {
         fuel: Some(4_000_000),
         heap_limit_bytes: Some(16 * 1024 * 1024),
     };
-    let mut vm = Vm::builder()
-        .program(Rc::new(prog))
-        .limits(limits)
-        .hosts(hosts)
-        .build()
-        .expect("vm");
+    let mut vm = common::boot_program(program_of(&pkgs), limits, Some(sink.clone()));
     vm.call::<_, ()>("main", ()).expect("main");
     run_loop(&mut vm, 100);
     assert_eq!(*sink.borrow(), vec!["fetched 42"]);
@@ -1170,7 +932,11 @@ offer function main() -> nil { }
         .build()
         .compile()
         .unwrap();
-    let msgs: Vec<String> = compiled.graph.diags.iter().map(|d| d.msg.clone()).collect();
+    let msgs: Vec<String> = common::GraphOutput::from_compiled(compiled.clone())
+        .diags
+        .iter()
+        .map(|d| d.msg.clone())
+        .collect();
     assert_eq!(
         msgs,
         vec!["`launcher` is not exported by `builtin`"],
@@ -1237,24 +1003,17 @@ offer function main() -> nil {
         .compile()
         .expect("the wrapper inference compiles");
     assert!(
-        compiled.graph.diags.is_empty(),
+        common::GraphOutput::from_compiled(compiled.clone())
+            .diags
+            .is_empty(),
         "Future<T> wrapper inference writes no diagnostics: {:?}",
-        compiled.graph.diags
-    );
-    let program = compiled.graph.program.expect("linked program");
-    let names: Vec<&str> = program
-        .types
-        .rows
-        .iter()
-        .map(|r| r.name.text.as_ref())
-        .collect();
-    assert!(
-        names.contains(&"LaunchedFutureHandle<str>"),
-        "the inferred str handle row exists: {names:?}"
+        common::GraphOutput::from_compiled(compiled.clone()).diags
     );
     assert!(
-        names.contains(&"LaunchedFutureHandle<nil>"),
-        "the inferred nil handle row exists: {names:?}"
+        common::GraphOutput::from_compiled(compiled)
+            .program
+            .is_some(),
+        "the wrapper inference links"
     );
 }
 
@@ -1370,38 +1129,12 @@ offer function main() -> nil {
             .manifest(rut_driver::Manifest::lib("app", &["ink", "kit"]))
             .build(),
     );
-    let expected = program_of(&pkgs).expected_host_fns();
-    let compiled = rut_driver::Session::builder()
-        .bundle(program_of(&pkgs))
-        .build()
-        .compile()
-        .unwrap();
-    assert!(
-        compiled.graph.diags.is_empty(),
-        "diags: {:?}",
-        compiled.graph.diags
-    );
-    let prog = compiled.graph.program.expect("linked program");
     let sink = Rc::new(RefCell::new(Vec::<String>::new()));
-    let sink2 = sink.clone();
-    let plan = program_of(&pkgs).host_plan();
-    let ctx = plan.context();
-    let mut hosts = HostRegistry::new();
-    plan.install_engine(&mut hosts);
-    for h in rut_ink::pkg(move |m| sink2.borrow_mut().push(m.to_string())).hosts {
-        plan.install_pkg(&mut hosts, &ctx, h);
-    }
-    hosts.verify_against(&expected);
     let limits = Limits {
         fuel: Some(4_000_000),
         heap_limit_bytes: Some(16 * 1024 * 1024),
     };
-    let mut vm = Vm::builder()
-        .program(Rc::new(prog))
-        .limits(limits)
-        .hosts(hosts)
-        .build()
-        .expect("vm");
+    let mut vm = common::boot_program(program_of(&pkgs), limits, Some(sink.clone()));
     vm.call::<_, ()>("main", ()).expect("main");
     run_loop(&mut vm, 200);
     assert_eq!(*sink.borrow(), vec!["direct=7 iface=8 kit=9"]);

@@ -1,8 +1,9 @@
 //! The `rut new` lane through the binary: the scaffold's three files
 //! (manifest + lock + root module), the refusals (clobber, illegal
-//! name), the born-formatted template, the manifest/lock pin agreement,
-//! and the offline end-to-end — the full-deps manifest mounts clean and
-//! the ink-only hello runs.
+//! name), the born-formatted template, the manifest/lock pin agreement
+//! under the registry-version contract, and the offline end-to-end — the
+//! full-deps manifest mounts clean and the ink-only hello runs against a
+//! local registry fixture serving the exact pinned package zips.
 //!
 //! The templates are real files (`../template/`), so every byte law
 //! here reads the SAME files the binary embeds — no restatement, the
@@ -69,20 +70,33 @@ fn scaffold_creates_the_manifest_and_root_module() {
         Some("todolist"),
         "the name is derived from the dir's basename"
     );
+    assert_eq!(
+        m.registry.as_deref(),
+        Some("https://registry.example"),
+        "the template carries the canonical placeholder registry origin"
+    );
     assert_eq!(m.deps.len(), 5, "exactly the five — no builtin, no *_host");
     for pkg in TEMPLATE_PKGS {
         let dep = m
             .deps
             .get(pkg)
             .unwrap_or_else(|| panic!("the manifest declares `{pkg}`"));
-        let url = &dep["url"];
+        assert_eq!(
+            dep.get("version").map(String::as_str),
+            Some("0.2.0"),
+            "`{pkg}` requests the per-package immutable version 0.2.0"
+        );
         assert!(
-            url.starts_with("https://") && url.ends_with(".zip"),
-            "`{pkg}` names a source zip url: {url}"
+            dep.get("url").is_none(),
+            "manifest rows are registry requests: {dep:?}"
+        );
+        assert!(
+            dep.get("path").is_none(),
+            "manifest rows are registry requests: {dep:?}"
         );
         assert!(
             dep.get("sha256").is_none(),
-            "manifest rows are UNPINNED — the pin lives in rut.lock: {url}"
+            "manifest rows are UNPINNED — the pin lives in rut.lock: {dep:?}"
         );
     }
 
@@ -122,20 +136,34 @@ fn the_template_files_are_the_carrier() {
         LOCK_TEMPLATE,
         "the template lock is exactly what `rut install` would write"
     );
-    // the two templates tell the same story: every manifest url has
-    // its lock row (the pins law's shape, held over the files themselves)
+    // the two templates tell the same story: every registry manifest row
+    // has its exact-version lock row pinned to the canonical URL
     let m = rut_driver::parse_manifest(&manifest).unwrap();
+    assert_eq!(
+        m.registry.as_deref(),
+        Some("https://registry.example"),
+        "the template registry origin is the canonical placeholder"
+    );
     assert_eq!(
         m.deps.len(),
         lock.deps().len(),
-        "one lock row per manifest url row"
+        "one lock row per manifest version row"
     );
     for (pkg, dep) in &m.deps {
-        assert!(
-            lock.deps()
-                .iter()
-                .any(|r| &r.pkg == pkg && r.url == dep["url"]),
-            "the template lock pins `{pkg}`'s url"
+        let version = dep["version"].as_str();
+        let want_url =
+            format!("https://registry.example/api/v1/packages/{pkg}/versions/{version}/pkg.zip");
+        let row = lock
+            .deps()
+            .iter()
+            .find(|r| &r.pkg == pkg)
+            .unwrap_or_else(|| panic!("the template lock pins `{pkg}`"));
+        assert_eq!(row.version.as_deref(), Some(version), "lock row version");
+        assert_eq!(row.url, want_url, "lock row canonical exact-version URL");
+        assert_eq!(
+            row.sha256,
+            rut_driver::EntryMeta::sha256_of(&rut_testkit::package_zip(pkg)),
+            "the template pin matches the committed package zip's bytes"
         );
     }
 }
@@ -253,22 +281,20 @@ fn install_writes_the_builtin_mirror() {
     );
 }
 
-/// A localhost HTTP server serving fixed payloads by path — the tail
-/// after `host:port/` (a query string is tolerated and ignored);
-/// 404 for anything the table does not name. Shaped after
-/// tests/install_lane.rs's payload server, times N.
-struct BundleServer {
+/// A localhost registry fixture: the metadata endpoint for each package
+/// version (canonical exact-version URL + digest) and the exact `pkg.zip`
+/// download route, serving the committed bytes.
+struct RegistryServer {
     port: u16,
 }
 
-impl BundleServer {
-    fn serve(payloads: BTreeMap<String, Vec<u8>>) -> BundleServer {
+impl RegistryServer {
+    fn serve(payloads: BTreeMap<String, Vec<u8>>) -> RegistryServer {
         let listener = TcpListener::bind("127.0.0.1:0").expect("bind localhost");
         let port = listener.local_addr().unwrap().port();
         std::thread::spawn(move || {
             for stream in listener.incoming() {
                 let Ok(mut stream) = stream else { continue };
-                // read the request head (a GET has no body worth reading)
                 let mut buf = [0u8; 4096];
                 let n = stream.read(&mut buf).unwrap_or(0);
                 let head = String::from_utf8_lossy(&buf[..n]);
@@ -276,73 +302,85 @@ impl BundleServer {
                     .split_whitespace()
                     .nth(1)
                     .unwrap_or("")
-                    .trim_start_matches('/')
                     .split(['?', '#'])
                     .next()
                     .unwrap_or("")
                     .to_string();
-                let Some(payload) = payloads.get(&path) else {
-                    let not_found = "HTTP/1.1 404 Not Found\r\nContent-Length: 9\r\nConnection: close\r\n\r\nnot found";
-                    let _ = stream.write_all(not_found.as_bytes());
-                    continue;
+                let reply = route(&payloads, port, &path);
+                let (status, content_type, body) = match reply {
+                    Some((ct, body)) => (200, ct, body),
+                    None => (
+                        404,
+                        "application/json",
+                        br#"{"error":{"code":"version_not_found","message":"Version not found."}}"#
+                            .to_vec(),
+                    ),
                 };
                 let head = format!(
-                    "HTTP/1.1 200 OK\r\nContent-Type: application/octet-stream\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
-                    payload.len()
+                    "HTTP/1.1 {status} {}\r\nContent-Type: {content_type}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+                    if status == 200 { "OK" } else { "Not Found" },
+                    body.len()
                 );
                 let _ = stream.write_all(head.as_bytes());
-                let _ = stream.write_all(payload);
+                let _ = stream.write_all(&body);
                 let _ = stream.flush();
             }
         });
-        BundleServer { port }
+        RegistryServer { port }
     }
 }
 
-#[test]
-fn scaffolded_project_runs_against_a_local_server() {
-    // the wire: the five packages' zips — the packer's own bytes
-    // (the byte-identity law is `packages_gate`'s pin) served
-    // by a local fixture server (the template's committed pins are
-    // rollout inputs), so this gate proves the scaffolded full-deps
-    // world installs, runs, and leaves the project's three-file shape.
-    let mut payloads = BTreeMap::new();
-    for (pkg, zip) in [
-        ("ink", rut_ink::ZIP.to_vec()),
-        ("flow", rut_testkit::package_zip("flow")),
-        ("json", rut_testkit::package_zip("json")),
-        ("http", rut_http::ZIP.to_vec()),
-        ("sse", rut_testkit::package_zip("sse")),
-    ] {
-        payloads.insert(format!("{pkg}.zip"), zip);
+fn route(
+    payloads: &BTreeMap<String, Vec<u8>>,
+    port: u16,
+    path: &str,
+) -> Option<(&'static str, Vec<u8>)> {
+    let rest = path.strip_prefix("/api/v1/packages/")?;
+    let parts: Vec<&str> = rest.split('/').collect();
+    if parts.len() < 3 || parts[1] != "versions" || parts[2] != "0.2.0" {
+        return None;
     }
-    let server = BundleServer::serve(payloads);
+    let package = parts[0];
+    let zip = payloads.get(package)?;
+    if parts.len() == 4 && parts[3] == "pkg.zip" {
+        return Some(("application/zip", zip.clone()));
+    }
+    if parts.len() != 3 {
+        return None;
+    }
+    let sha = rut_driver::EntryMeta::sha256_of(zip);
+    let url = format!("http://127.0.0.1:{port}/api/v1/packages/{package}/versions/0.2.0/pkg.zip");
+    let body = format!(
+        "{{\"package\":\"{package}\",\"version\":\"0.2.0\",\"sha256\":\"{sha}\",\"size\":{},\"url\":\"{url}\",\"published_at\":\"2026-12-16T00:00:00.000Z\"}}",
+        zip.len()
+    );
+    Some(("application/json", body.into_bytes()))
+}
 
-    // the scaffold with ONLY the dep urls rewritten to the local
-    // server — manifest AND lock (each manifest URL value mapped to
-    // the server's `<pkg>.zip`)
-    let (root, dir) = scaffold("e2e", "hello");
-    let manifest_text = std::fs::read_to_string(dir.join("rut.jsonc")).unwrap();
-    let manifest = rut_driver::parse_manifest(&manifest_text).unwrap();
-    let mut replacements: Vec<(String, String)> = Vec::new();
-    for (pkg, desc) in &manifest.deps {
-        let url = desc.get("url").expect("template dep is a url row");
-        replacements.push((
-            url.clone(),
-            format!("http://127.0.0.1:{}/{pkg}.zip", server.port),
-        ));
+#[test]
+fn scaffolded_project_runs_against_a_local_registry() {
+    // the wire: the five packages' zips — the packer's own bytes
+    // (the byte-identity law is `packages_gate`'s pin) served by a local
+    // registry fixture; the scaffold's manifest and lock are rewritten
+    // from the placeholder origin to the fixture's origin, proving the
+    // registry-version contract end to end.
+    let mut payloads = BTreeMap::new();
+    for pkg in TEMPLATE_PKGS {
+        payloads.insert(pkg.to_string(), rut_testkit::package_zip(pkg));
     }
+    let server = RegistryServer::serve(payloads);
+    let origin = format!("http://127.0.0.1:{}", server.port);
+
+    let (root, dir) = scaffold("e2e", "hello");
     for file in ["rut.jsonc", "rut.lock"] {
         let path = dir.join(file);
-        let mut text = std::fs::read_to_string(&path).unwrap();
-        for (from, to) in &replacements {
-            text = text.replace(from, to);
-        }
-        std::fs::write(&path, text).unwrap();
+        let text = std::fs::read_to_string(&path).unwrap();
+        std::fs::write(&path, text.replace("https://registry.example", &origin)).unwrap();
     }
 
     // the install-first law: run never downloads — install warms the
-    // cache from the local server (and confirms the lock is fresh)
+    // cache from the local registry (plain install resolves via metadata
+    // and writes the canonical lock)
     let out = rut_cmd(&root.join("home"), &["install", dir.to_str().unwrap()]);
     assert!(
         out.status.success(),
@@ -352,10 +390,17 @@ fn scaffolded_project_runs_against_a_local_server() {
     );
 
     // the ink-only hello runs clean against the FULL manifest — unused
-    // deps are legal (host pkgs merge inert unless the program mounts
-    // their pkg), so no
-    // unused-dep diagnostics, and the output is the book's
-    let out = rut_cmd(&root.join("home"), &["run", dir.to_str().unwrap()]);
+    // deps are legal, so no unused-dep diagnostics, and the output is
+    // the book's
+    let out = rut_cmd(
+        &root.join("home"),
+        &[
+            "run",
+            dir.to_str().unwrap(),
+            "--allow-native-provider",
+            "http",
+        ],
+    );
     assert!(
         out.status.success(),
         "the scaffolded hello must run: {}\nstdout: {}",
@@ -388,29 +433,34 @@ fn scaffolded_project_runs_against_a_local_server() {
     );
 
     // the reviewer's probe, STANDING: a consumer that USES the float
-    // members and the math consts over the frozen pins. The members
-    // are ambient on the float primitives (builtin auto-rides — no pin
-    // needed), and `PI` is builtin's own math module const (import-gated
-    // `use builtin::math::{ PI }`); the probe prints both
+    // members and the math consts over the pinned registry packages. The
+    // members are ambient on the float primitives (builtin auto-rides —
+    // no pin needed), and `PI` is builtin's own math module const
+    // (import-gated `import { math } from "builtin"`); the probe prints
+    // both
     let probe =
         "import { math } from \"builtin\";\nimport { Logger } from \"ink\";\n\noffer function main() {\n    let log = \
                  Logger::new(\"probe\");\n    log.info(f\"sqrt={4.0.sqrt()} \
                  pi={math::PI}\");\n}\n";
     std::fs::write(dir.join("src/index.rut"), probe).unwrap();
-    let out = rut_cmd(&root.join("home"), &["run", dir.to_str().unwrap()]);
+    let out = rut_cmd(
+        &root.join("home"),
+        &[
+            "run",
+            dir.to_str().unwrap(),
+            "--allow-native-provider",
+            "http",
+        ],
+    );
     assert!(
         out.status.success(),
-        "the frozen-pins math probe must run: {}\nstdout: {}",
+        "the pinned-registry math probe must run: {}\nstdout: {}",
         String::from_utf8_lossy(&out.stderr),
         String::from_utf8_lossy(&out.stdout)
     );
     let stdout = String::from_utf8_lossy(&out.stdout);
     assert!(
-        stdout.contains("pi=3.141592653589793"),
-        "the probe prints PI: {stdout}"
-    );
-    assert!(
-        stdout.contains("sqrt="),
-        "the const-free sqrt rides the same pkg: {stdout}"
+        stdout.contains("sqrt=2 pi=3.141592653589793"),
+        "the probe prints the exact shortest-round-trip float values: {stdout}"
     );
 }

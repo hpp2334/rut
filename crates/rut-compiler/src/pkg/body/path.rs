@@ -551,7 +551,6 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                 });
                 Ok(())
             }
-            ConstValue::Type(_) => Err(()),
         }
     }
 }

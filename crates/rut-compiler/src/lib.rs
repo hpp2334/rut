@@ -8,25 +8,25 @@
 //! `mono` the instantiation-queue driver and the dispatch tables,
 //! `declare/` and `resolve/` its declaration and resolution stages,
 //! `state/` the checker's type tables, `body/` the per-function
-//! compiler (fused typecheck + emission — the M1 design); `dump.rs`
-//! renders the program's IR pane; `mods/` is the mod-tree law;
+//! compiler (the typed IR and its retained bodies);
+//! `wasm/` is the structured core-wasm backend; `mods/` is the mod-tree law;
 //! `host.rs` the one host-row lowering.
 //!
 //! PROVABLY PURE, and the dependency line IS the proof: this crate's
-//! `[dependencies]` are exactly `rut-ast` + `rut-ir` — no fs, no
-//! paths, no net, no env, no VM, no driver (the grep gate). The
-//! staging half lives one crate up: `rut-driver` reads the world (the
-//! source zip, the packer, the builtin tree), adds the rows to a
-//! [`Compiler`] builder through its `add_pkg` door, and calls
-//! [`Compiler::compile`] once; the VM consumes the program — it never
-//! names this crate. The
-//! row vocabulary the driver stages ([`StagedPkg`], the manifest data in
-//! [`Manifest`]) is this crate's public input face.
+//! `[dependencies]` are `rut-ast`, `rut-ir`, `rut-abi`, `rut-wasmcheck`
+//! and the pinned `wasm-encoder` — no fs, no paths, no net, no env, no
+//! engine, no host, no runtime (the grep gate). The staging half lives
+//! one crate up: `rut-driver` reads the world (the source zip, the
+//! packer, the builtin tree), adds the rows to a [`Compiler`] builder
+//! through its `add_pkg` door, and calls [`Compiler::compile`] once;
+//! [`Compilation::emit_wasm`] answers the guest core-wasm module plus
+//! its metadata; the engines consume that artifact — they never name
+//! this crate's internals. The row vocabulary the driver stages
+//! ([`StagedPkg`], the manifest data in [`Manifest`]) is this crate's
+//! public input face.
 
 // the stage-tree law — the source tree IS the pipeline: `pkg/` compiles
-// ONE package (every stage of that compile under one tree) and `dump.rs`
-// renders the program's IR pane
-mod dump;
+// ONE package (every stage of that compile under one tree)
 mod pkg;
 
 // the filed-node law's wrapper — every stored node rides `InFile`
@@ -63,8 +63,6 @@ mod module_tree;
 mod identity;
 mod manifest;
 
-/// A compiled module graph.
-pub use graph::GraphOutput;
 /// The identity string laws — the `name@fp16` shape, the typed package
 /// key, and the `deps/` directory group name.
 pub use identity::{identity, is_identity, parse_identity, BadSpec, Spec, DEPS_DIR};
@@ -72,7 +70,7 @@ pub use identity::{identity, is_identity, parse_identity, BadSpec, Spec, DEPS_DI
 /// bundle grammar reads and builds on.
 pub use manifest::{
     url_origin, valid_pkg_name, valid_registry_origin, valid_version, valid_version_request,
-    version_satisfies, Builtin, Manifest, ManifestError,
+    version_satisfies, Builtin, HostProviders, Manifest, ManifestError, ProviderDecl, ProviderKind,
 };
 /// The specifier law's staged record (the driver, the lsp, and the
 /// wasm spell it here — one home) and the pure resolver.
@@ -86,11 +84,13 @@ pub use mods::{
 pub use module_tree::{
     DoubledSpelling, ModuleId, ModuleTree, ModuleTreeBuilder, ReexportEdge, ReexportTarget,
 };
-/// The wasm envelope's compile record — `ir_dump` rides
-/// [`CompileOutput::ir_dump`]-shaped reads on the driver's `Compiled`.
-pub use pkg::CompileOutput;
 /// The staged row vocabulary and the compiler's one-shot face — the
 /// public input face the driver's load lane constructs and adds.
 pub use session::{
-    host_rows, Compilation, Compiler, HostBindings, HostKey, HostRow, LoadedPackages, StagedPkg,
+    host_rows, Compilation, Compiler, HostBindingId, HostBindings, HostKey, HostRow,
+    LoadedPackages, PackageDiag, StagedPkg,
 };
+/// The guest core-wasm emission face.
+pub use wasm::{EmitError, Emitted, HostDemandRow, OfferSig};
+/// The typed-IR module (compiler-private).
+mod wasm;

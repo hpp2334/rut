@@ -349,12 +349,11 @@ export const CASES: RutCase[] = [
     name: "fuel demo (infinite loop)",
     // the opt-in fuel story: fuel is OFF by default — ▶ Run on this
     // source uncapped is an infinite loop that freezes the tab. Enable
-    // the fuel box and the run parks on Trap::OutOfFuel (~10 ops per
-    // iteration, so zero tick lines fit before 10M bites); Resume
-    // re-fuels the SAME frame and the ticks continue. Selecting the
-    // case parks at the auto-run watchdog's 1M slice — the lesson
-    // without the freeze.
-    blurb: "fuel is opt-in: enable the fuel box and this loop parks on Trap::OutOfFuel — Resume adds fuel and the SAME frame continues (▶ Run with fuel off is uncapped: do not run this source that way)",
+    // the fuel box and the loop traps OutOfFuel at the next checkpoint;
+    // a fresh run retries with the new budget (no resumable frame).
+    // Selecting the case traps immediately at the auto-run watchdog
+    // slice — the lesson without the freeze.
+    blurb: "fuel is opt-in: enable the fuel box and this loop traps Trap::OutOfFuel — a fresh run retries with a new budget (▶ Run with fuel off is uncapped: do not run this source that way)",
     source: [
       "import { Logger } from \"ink\";",
       "",
@@ -371,78 +370,27 @@ export const CASES: RutCase[] = [
     ].join("\n"),
   },
   {
-    id: "net-fetch",
-    name: "net: fetch",
-    // the http lane over the browser's fetch (the wasm flavor of the
-    // std transport). BOTH read lanes: the drain — one `await body()`
-    // — and the chunk walk — `byte_stream()` + `await s.next()` per
-    // chunk, the chunk count the live pin that the ReadableStream
-    // reader actually chunks. `status == 0` is the OFFLINE branch:
-    // the transport degrade is part of the demo, never a trap. The
-    // run PARKS on the fetch (completers land from JS microtasks) and
-    // the page pumps it — the output streams in leg by leg.
-    blurb: "the http lane over the browser's fetch: the drain (one await) and the chunk walk (the stream reader, chunked) over CORS-open jsDelivr — status 0 is the offline branch (the degrade is the demo)",
+    id: "timer-pending",
+    name: "timer & pending",
+    // the stackless future lane: launch_future drives an async block;
+    // `await sleep(50)` parks the machine and the runner resumes it on
+    // nextDeadline via setTimeout + set_wake — no parked JS frame.
+    blurb: "async launch + timer: the session parks pending until the sleep deadline, then the runner resumes it — lines accumulate across run+resume",
     source: [
-      "import { HttpClient } from \"http\";",
-      "import { launch_future } from \"builtin\";",
+      "import { launch_future, sleep } from \"builtin\";",
       "import { Logger } from \"ink\";",
       "",
-      "// both lanes over CORS-open jsDelivr: the std zips themselves",
-      "// are the bytes on the wire.",
-      "async function drain(log: Logger, url: str) {",
-      "    let client = HttpClient::new();",
-      "    let (resp, err) = await client.get(url).build().send();",
-      "    if (err != nil) {",
-      "        let why: str = err!.reason;",
-      "        log.info(\"drain: transport failed (offline)\");",
-      "        log.info(why);",
-      "        return;",
-      "    }",
-      "    let st = resp!.status();",
-      "    let body = await resp!.body();   // the one-shot drain",
-      "    log.info(f\"drain: status={st} bytes={body.len()}\");",
-      "}",
-      "",
-      "async function walk(log: Logger, url: str) {",
-      "    let client = HttpClient::new();",
-      "    let (resp, err) = await client.get(url).build().send();",
-      "    if (err != nil) {",
-      "        let why: str = err!.reason;",
-      "        log.info(\"walk: transport failed (offline)\");",
-      "        log.info(why);",
-      "        return;",
-      "    }",
-      "    let st = resp!.status();",
-      "    let s = resp!.byte_stream();   // the stream lane takes over —",
-      "                                  // body() would now degrade to",
-      "                                  // empty (the one-shot law)",
-      "    let total: i32 = 0;",
-      "    let chunks: i32 = 0;",
-      "    while (true) {",
-      "        let c = await s.next();   // nil = EOF-or-failed",
-      "        if (c == nil) {",
-      "            let e = s.error();    // the sticky read failure —",
-      "            if (e != nil) {       // nil here means clean EOF",
-      "                let msg: str = e!;",
-      "                log.info(f\"walk: read error {msg}\");",
-      "            }",
-      "            break;",
-      "        }",
-      "        let chunk: bytes = c!;",
-      "        total += chunk.len();",
-      "        chunks += 1;",
-      "    }",
-      "    log.info(f\"walk: status={st} bytes={total} chunks={chunks}\");",
+      "async function countdown(log: Logger) {",
+      "    log.info(\"t-2\");",
+      "    await sleep(50);",
+      "    log.info(\"t-1\");",
+      "    await sleep(50);",
+      "    log.info(\"lift-off\");",
       "}",
       "",
       "offer function main() {",
-      "    let log = Logger::new(\"net\");",
-      "    launch_future(",
-      "        drain(log,",
-      "            \"https://cdn.jsdelivr.net/gh/hpp2334/rut@std-v26/dist/std/ink.zip\"));",
-      "    launch_future(",
-      "        walk(log,",
-      "            \"https://cdn.jsdelivr.net/gh/hpp2334/rut@std-v26/dist/std/json.zip\"));",
+      "    let log = Logger::new(\"timer\");",
+      "    launch_future(countdown(log));",
       "}",
     ].join("\n"),
   },
@@ -455,4 +403,4 @@ export const DEFAULT_BUDGET = { fuel: 0, heapBytes: 4 * 1024 * 1024 };
 
 /** the fuel box's seed the first time the user enables fuel — the
  * host's remembered enabled budget, not a default the run receives. */
-export const ENABLED_FUEL_DEFAULT = 10_000_000;
+export const ENABLED_FUEL_DEFAULT = 10_000;

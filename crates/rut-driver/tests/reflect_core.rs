@@ -21,7 +21,7 @@
 //! reflected by its consumer.
 
 mod common;
-
+use common as rut_vm;
 /// Compile one root pkg over the auto core with the reflect capability
 /// declared, flatten, verify, and hand back a live VM.
 fn vm_for(src: &str) -> rut_vm::interp::Vm {
@@ -38,9 +38,17 @@ fn vm_for(src: &str) -> rut_vm::interp::Vm {
         .build()
         .compile()
         .expect("compile");
-    assert!(out.graph.diags.is_empty(), "{:?}", out.graph.diags);
-    let prog = out.graph.program.expect("linked");
-    let hosts = common::engine_hosts(&prog);
+    assert!(
+        common::GraphOutput::from_compiled(out.clone())
+            .diags
+            .is_empty(),
+        "{:?}",
+        common::GraphOutput::from_compiled(out.clone()).diags
+    );
+    let prog = common::GraphOutput::from_compiled(out.clone())
+        .program
+        .expect("linked");
+    let hosts = common::HostRegistry::new();
     let limits = rut_vm::interp::Limits {
         fuel: Some(4_000_000),
         heap_limit_bytes: Some(16 * 1024 * 1024),
@@ -83,9 +91,17 @@ fn probe_world(root_src: &str, dep_src: &str, offer: &str) -> String {
         .build()
         .compile()
         .expect("compile");
-    assert!(out.graph.diags.is_empty(), "{:?}", out.graph.diags);
-    let prog = out.graph.program.expect("linked");
-    let hosts = common::engine_hosts(&prog);
+    assert!(
+        common::GraphOutput::from_compiled(out.clone())
+            .diags
+            .is_empty(),
+        "{:?}",
+        common::GraphOutput::from_compiled(out.clone()).diags
+    );
+    let prog = common::GraphOutput::from_compiled(out.clone())
+        .program
+        .expect("linked");
+    let hosts = common::HostRegistry::new();
     let limits = rut_vm::interp::Limits {
         fuel: Some(4_000_000),
         heap_limit_bytes: Some(16 * 1024 * 1024),

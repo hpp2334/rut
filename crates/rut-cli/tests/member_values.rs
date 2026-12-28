@@ -3,7 +3,7 @@
 //! parameter, never captured. The value form is a 0-capture closure over
 //! the same instantiation the direct call mints.
 
-use rut_vm::interp::{HostRegistry, Limits, Vm};
+mod common;
 
 /// The consumer world: ink mounted for the logger, the app package's own
 /// source. A `mod` child rides the same manifest (the file-form module).
@@ -13,11 +13,7 @@ fn bundle(src: &str) -> rut_driver::Bundle {
 
 fn bundle_with(src: &str, children: &[(&str, &str)]) -> rut_driver::Bundle {
     let mut program = rut_driver::Bundle::builder();
-    let ink = rut_driver::Bundle::parse(rut_ink::ZIP)
-        .expect("a package crate's zip is the packer's own bytes");
-    for p in ink.pkgs() {
-        program = program.pkg(p.clone());
-    }
+    program = common::mount_bundle(program, &common::ink_bundle());
     let mut map = std::collections::BTreeMap::new();
     for (name, text) in children {
         map.insert(
@@ -41,11 +37,7 @@ fn bundle_with(src: &str, children: &[(&str, &str)]) -> rut_driver::Bundle {
 /// head resolves as `foreign_types` — the arm phase 1 gates out.
 fn bundle_dep(app_src: &str) -> rut_driver::Bundle {
     let mut program = rut_driver::Bundle::builder();
-    let ink = rut_driver::Bundle::parse(rut_ink::ZIP)
-        .expect("a package crate's zip is the packer's own bytes");
-    for p in ink.pkgs() {
-        program = program.pkg(p.clone());
-    }
+    program = common::mount_bundle(program, &common::ink_bundle());
     program = program.pkg(
         rut_driver::Pkg::builder(
             "libx",
@@ -87,80 +79,32 @@ fn diags_dep(src: &str) -> Vec<String> {
         .build()
         .compile()
     {
-        Ok(c) => c.graph.diags.iter().map(|d| d.msg.clone()).collect(),
+        Ok(c) => c.diags().iter().map(|d| d.msg.clone()).collect(),
         Err(e) => vec![e.msg],
     }
 }
 
-fn setup_bundle(program: rut_driver::Bundle) -> (Vm, std::rc::Rc<std::cell::RefCell<Vec<String>>>) {
-    let compiled = rut_driver::Session::builder()
-        .bundle(program)
-        .build()
-        .compile()
-        .expect("the module composes");
-    assert!(
-        compiled.graph.diags.is_empty(),
-        "diags:\n{}",
-        compiled
-            .graph
-            .diags
-            .iter()
-            .map(|d| d.msg.clone())
-            .collect::<Vec<_>>()
-            .join("\n")
-    );
-    let plan = compiled.host_plan().clone();
-    let ctx = plan.context();
-    let prog = compiled.graph.program.expect("linked program");
-    let lines = std::rc::Rc::new(std::cell::RefCell::new(Vec::<String>::new()));
-    let sink = lines.clone();
-    let mut hosts = HostRegistry::new();
-    plan.install_engine(&mut hosts);
-    for h in rut_ink::pkg(move |m| sink.borrow_mut().push(m.to_string())).hosts {
-        let bound = plan.bind_pkg(h);
-        hosts.install_host_pkg(&ctx, bound);
-    }
-    hosts.verify_against(&ctx.flatten());
-    let limits = Limits {
-        fuel: Some(8_000_000),
-        heap_limit_bytes: Some(16 * 1024 * 1024),
-    };
-    let vm = Vm::builder()
-        .program(std::rc::Rc::new(prog))
-        .limits(limits)
-        .hosts(hosts)
-        .build()
-        .expect("vm");
-    (vm, lines)
-}
-
-fn setup(src: &str) -> (Vm, std::rc::Rc<std::cell::RefCell<Vec<String>>>) {
-    setup_bundle(bundle(src))
-}
-
-fn setup_dep(src: &str) -> (Vm, std::rc::Rc<std::cell::RefCell<Vec<String>>>) {
-    setup_bundle(bundle_dep(src))
+fn run_bundle(program: rut_driver::Bundle) -> Vec<String> {
+    common::run_program_main(
+        program,
+        rut_host::ProviderPolicy::new(),
+        8_000_000,
+        Some(16 * 1024 * 1024),
+    )
+    .unwrap_or_else(|(k, m)| panic!("member value case trapped: {} — {m}", k.name()))
+    .0
 }
 
 fn run(src: &str) -> Vec<String> {
-    let (mut vm, lines) = setup(src);
-    vm.call::<_, ()>("main", ()).expect("main");
-    let out = lines.borrow().clone();
-    out
+    run_bundle(bundle(src))
 }
 
 fn run_dep(src: &str) -> Vec<String> {
-    let (mut vm, lines) = setup_dep(src);
-    vm.call::<_, ()>("main", ()).expect("main");
-    let out = lines.borrow().clone();
-    out
+    run_bundle(bundle_dep(src))
 }
 
 fn run_with(src: &str, children: &[(&str, &str)]) -> Vec<String> {
-    let (mut vm, lines) = setup_bundle(bundle_with(src, children));
-    vm.call::<_, ()>("main", ()).expect("main");
-    let out = lines.borrow().clone();
-    out
+    run_bundle(bundle_with(src, children))
 }
 
 fn diags(src: &str) -> Vec<String> {
@@ -170,7 +114,7 @@ fn diags(src: &str) -> Vec<String> {
         .build()
         .compile()
     {
-        Ok(c) => c.graph.diags.iter().map(|d| d.msg.clone()).collect(),
+        Ok(c) => c.diags().iter().map(|d| d.msg.clone()).collect(),
         Err(e) => vec![e.msg],
     }
 }
@@ -182,7 +126,7 @@ fn diags_with(src: &str, children: &[(&str, &str)]) -> Vec<String> {
         .build()
         .compile()
     {
-        Ok(c) => c.graph.diags.iter().map(|d| d.msg.clone()).collect(),
+        Ok(c) => c.diags().iter().map(|d| d.msg.clone()).collect(),
         Err(e) => vec![e.msg],
     }
 }

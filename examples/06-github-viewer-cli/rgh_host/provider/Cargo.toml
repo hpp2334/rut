@@ -1,0 +1,16 @@
+[package]
+name = "rut-rgh-host-provider"
+version = "0.2.0"
+edition = "2021"
+
+[lib]
+name = "rut_rgh_host_provider"
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+rut-provider = { path = "../../../../crates/rut-provider" }
+rut-abi = { path = "../../../../crates/rut-abi" }
+rut-fixture-behavior = { path = "../../../../crates/rut-fixture-behavior" }
+
+[lints]
+workspace = true

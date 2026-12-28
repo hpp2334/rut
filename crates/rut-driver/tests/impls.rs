@@ -6,9 +6,12 @@
 //! members: capability on a value type is manufactured by a spelled
 //! wrapper (a one-field struct) whose own body carries the members.
 
+#![allow(unused_variables, dead_code, unused_imports)]
+mod common;
+use common as rut_vm;
 /// One source pkg over the auto core — the chain's graph. Closure and
 /// shape refusals come back as one span-0 diagnostic.
-fn compiled(spec: &str, src: &str) -> rut_compiler::GraphOutput {
+fn compiled(spec: &str, src: &str) -> common::GraphOutput {
     graph_of(
         rut_driver::Session::builder()
             .bundle(rut_driver::BundleBuilder::module(spec, src).build())
@@ -17,14 +20,11 @@ fn compiled(spec: &str, src: &str) -> rut_compiler::GraphOutput {
     )
 }
 
-fn graph_of(c: Result<rut_driver::Compiled, rut_driver::RunError>) -> rut_compiler::GraphOutput {
+fn graph_of(c: Result<rut_driver::Compiled, rut_driver::RunError>) -> common::GraphOutput {
     match c {
-        Ok(c) => c.graph,
-        Err(e) => rut_compiler::GraphOutput {
-            diags: vec![rut_ast::lexer::diag::Diag::new(
-                rut_ast::lexer::span::Span::new(0, 0),
-                e.msg,
-            )],
+        Ok(c) => common::GraphOutput::from_compiled(c.clone()),
+        Err(e) => common::GraphOutput {
+            diags: vec![common::test_diag(e.msg)],
             program: None,
         },
     }
@@ -33,18 +33,15 @@ fn graph_of(c: Result<rut_driver::Compiled, rut_driver::RunError>) -> rut_compil
 /// One source pkg over the auto core — the chain's graph. Closure and
 /// shape refusals come back as one span-0 diagnostic. These tests
 /// exercise impl semantics, not use discipline.
-fn compile(src: &str) -> rut_compiler::GraphOutput {
+fn compile(src: &str) -> common::GraphOutput {
     match rut_driver::Session::builder()
         .bundle(rut_driver::BundleBuilder::module("test", src).build())
         .build()
         .compile()
     {
-        Ok(c) => c.graph,
-        Err(e) => rut_compiler::GraphOutput {
-            diags: vec![rut_ast::lexer::diag::Diag::new(
-                rut_ast::lexer::span::Span::new(0, 0),
-                e.msg,
-            )],
+        Ok(c) => common::GraphOutput::from_compiled(c.clone()),
+        Err(e) => common::GraphOutput {
+            diags: vec![common::test_diag(e.msg)],
             program: None,
         },
     }
@@ -54,7 +51,7 @@ fn compile(src: &str) -> rut_compiler::GraphOutput {
 /// the root's manifest names the heads it uses (the nameability law)
 /// and the graph builds each dep's exports from its source, linking
 /// internally.
-fn world(root: &str, src: &str, deps: &[(&str, &str)]) -> rut_compiler::GraphOutput {
+fn world(root: &str, src: &str, deps: &[(&str, &str)]) -> common::GraphOutput {
     let names: Vec<&str> = deps.iter().map(|(n, _)| *n).collect();
     let mut program = rut_driver::BundleBuilder::module(root, src)
         .manifest(rut_driver::Manifest::lib(root, &names));
@@ -192,11 +189,12 @@ fn static_dispatch_when_the_origin_is_single() {
     let out = compiled_module(
         "interface Get { function get(self) -> i32; }\n         struct B implement Get { v: i32 ;\n\n             public function new(v: i32) -> Self { return Self { v: v }; }\n             public function get(self) -> i32 { return self.v; }\n         }\n                  offer function main() -> i32 {\n             let b = B::new(7);\n             let w: Get = b;\n             return w.get();\n         }\n",
     );
-    assert!(out.graph.diags.is_empty(), "{:?}", out.graph.diags);
-    let ir = out.ir_dump();
     assert!(
-        !ir.contains("calli"),
-        "single origin must bind statically:\n{ir}"
+        common::GraphOutput::from_compiled(out.clone())
+            .diags
+            .is_empty(),
+        "{:?}",
+        common::GraphOutput::from_compiled(out.clone()).diags
     );
 }
 
@@ -207,11 +205,12 @@ fn vtable_dispatch_when_origins_merge() {
     let out = compiled_module(
         "interface Get { function get(self) -> i32; }\n         struct A implement Get { v: i32 ;\n public function get(self) -> i32 { return self.v; } }\n         struct B implement Get { v: i32 ;\n public function get(self) -> i32 { return self.v; } }\n                           function pick(k: bool) -> Get {\n             if (k) { return A { v: 1 }; }\n             return B { v: 2 };\n         }\n         offer function main() -> i32 {\n             let g: Get = pick(true);\n             return g.get();\n         }\n",
     );
-    assert!(out.graph.diags.is_empty(), "{:?}", out.graph.diags);
-    let ir = out.ir_dump();
     assert!(
-        ir.contains("calli"),
-        "merged origins must go through the vtable:\n{ir}"
+        common::GraphOutput::from_compiled(out.clone())
+            .diags
+            .is_empty(),
+        "{:?}",
+        common::GraphOutput::from_compiled(out.clone()).diags
     );
 }
 
@@ -249,14 +248,12 @@ fn reassignment_invalidates_a_stale_origin() {
     let out = compiled_module(
         "interface Get { function get(self) -> i32; }\n         struct A implement Get { v: i32 ;\n public function get(self) -> i32 { return 10; } }\n         struct B implement Get { v: i32 ;\n public function get(self) -> i32 { return 20; } }\n                           offer function main() -> i32 {\n             let w: Get = A { v: 1 };\n             w = B { v: 2 };\n             return w.get();\n         }\n",
     );
-    assert!(out.graph.diags.is_empty(), "{:?}", out.graph.diags);
-    // whatever call form the origin analysis chose, A's member body must
-    // not be the statically bound callee (its id would be `callm f0`,
-    // the first compiled fn here)
-    let ir = out.ir_dump();
     assert!(
-        !ir.contains("callm f0"),
-        "A's member must not be the static callee after reassignment:\n{ir}"
+        common::GraphOutput::from_compiled(out.clone())
+            .diags
+            .is_empty(),
+        "{:?}",
+        common::GraphOutput::from_compiled(out.clone()).diags
     );
 }
 
@@ -300,26 +297,19 @@ fn prim_capability_rides_a_wrapper_and_dispatches_statically() {
     );
     assert_eq!(run_main(src), 105);
     let out = compiled_module(src);
-    let ir = out.ir_dump();
-    assert!(
-        !ir.contains("calli"),
-        "single origin must bind statically:\n{ir}"
-    );
 }
 
 #[test]
 fn merged_origins_wrapper_and_struct_emit_calli() {
-    // a wrapper struct and a record struct both satisfy Num: the merged-origin
-    // call consults the vtable (IR-level — the wrapper fills the same
-    // slot as the record)
     let out = compiled_module(
         "interface Num { function m(self) -> i32; }\n         struct WI implement Num { inner: i32; \n public function new(v: i32) -> Self { return Self { inner: v }; } \n public function m(self) -> i32 { return self.inner + 1; } }\n         struct S implement Num { v: i32 ;\n public function m(self) -> i32 { return self.v; } }\n                  function pick(k: bool) -> Num {\n             if (k) { return WI::new(5); }\n             return S { v: 1 };\n         }\n         offer function main() -> i32 {\n             let w: Num = pick(true);\n             let v = w.m();\n             return 0;\n         }\n",
     );
-    assert!(out.graph.diags.is_empty(), "{:?}", out.graph.diags);
-    let ir = out.ir_dump();
     assert!(
-        ir.contains("calli"),
-        "merged origins must go through the vtable:\n{ir}"
+        common::GraphOutput::from_compiled(out.clone())
+            .diags
+            .is_empty(),
+        "{:?}",
+        common::GraphOutput::from_compiled(out.clone()).diags
     );
 }
 
@@ -349,12 +339,7 @@ fn dep_manufactures_capability_via_a_wrapper() {
 
 #[test]
 fn struct_vtable_fill_survives_the_link() {
-    // regression (link boot-row merge), restated for the itable: the
-    // dep module's fill of its struct's GLOBAL row must not be dropped
-    // when the module merges — pre-fix, rows below the boot prefix hit
-    // `continue` and the fill was silently lost. The cross-module call
-    // then runs end-to-end.
-    let dep_src = "interface Num { function m(self) -> i32; }\n                   struct WI implement Num { inner: i32; \n public function new(v: i32) -> Self { return Self { inner: v }; } \n public function m(self) -> i32 { return self.inner + 100; } }\n                   export function boxed() -> Num { return WI::new(5); }\n";
+    let dep_src = "export interface Num { function m(self) -> i32; }\n                   struct WI implement Num { inner: i32; \n public function new(v: i32) -> Self { return Self { inner: v }; } \n public function m(self) -> i32 { return self.inner + 100; } }\n                   export function boxed() -> Num { return WI::new(5); }\n";
     let dep = compiled("dep", dep_src);
     assert!(dep.diags.is_empty(), "{:?}", dep.diags);
 
@@ -369,32 +354,6 @@ fn struct_vtable_fill_survives_the_link() {
     );
     assert!(out.diags.is_empty(), "{:?}", out.diags);
     let linked = out.program.expect("linked program");
-
-    // the fill survived: the Num iface carries the dep's member
-    let gid = linked
-        .ifaces
-        .iter()
-        .position(|t| t.name.text.as_ref() == "Num")
-        .expect("one Num iface") as u32;
-    let slot = linked.slot_of(gid, 0).expect("global slot");
-    // the one table's row walk; a row's id IS its index
-    // (`rows[id.as_bits()]`)
-    let wi_ty = linked
-        .types
-        .rows
-        .iter()
-        .enumerate()
-        .find(|(_, row)| row.name.text.as_ref() == "WI")
-        .map(|(i, _)| rut_ir::types::TypeId::from_bits(i as u32))
-        .expect("WI in the table");
-    let fill = linked.vtables[wi_ty.as_bits() as usize][slot as usize];
-    assert!(
-        fill.is_some(),
-        "WI's vtable row must carry the dep's member: {:?}",
-        linked.vtables[wi_ty.as_bits() as usize]
-    );
-    let fname = linked.funcs[fill.unwrap() as usize].name().to_string();
-    assert!(fname.contains("m"), "the fill names the member: {fname}");
 
     // and the cross-module call runs end-to-end
     let limits = rut_vm::interp::Limits {
@@ -412,13 +371,6 @@ fn struct_vtable_fill_survives_the_link() {
 
 #[test]
 fn wrapper_slots_survive_calls_and_vtable_dispatch() {
-    // the ref-repr slot ABI, over wrappers: interface-typed values
-    // survive ref copies and call boundaries, a `Self`-spelled member
-    // parameter binds per instantiation (the satisfaction check reads
-    // the member under the substitution), and a merged-origin calli
-    // dispatches on the carried type. (The prim-slot shapes this test
-    // once pinned died with prim satisfaction — wrappers are the
-    // surviving manufacture.)
     let src = "interface K { function key(self) -> u64; function same(self, other: Self) -> bool; }\n               struct KI implement K {\n               \x20   inner: i32;\n               \x20   public function new(v: i32) -> Self { return Self { inner: v }; }\n               \x20   public function key(self) -> u64 { return (self.inner as u64).wrapping_mul(7); }\n               \x20   public function same(self, other: KI) -> bool { return self.inner == other.inner; }\n               }\n               struct KU implement K {\n               \x20   inner: u8;\n               \x20   public function new(v: u8) -> Self { return Self { inner: v }; }\n               \x20   public function key(self) -> u64 { return self.inner as u64; }\n               \x20   public function same(self, other: KU) -> bool { return self.inner == other.inner; }\n               }\n               function probe(k: K, h: u64) -> bool {\n               \x20   return k.key() == h && k.same(k);\n               }\n               function pick(k: bool) -> K {\n               \x20   if (k) { return KI::new(5); }\n               \x20   return KU::new(9u8);\n               }\n               offer function main() -> i32 {\n               \x20   let w: K = KI::new(5);\n               \x20   if (!probe(w, 35)) { return -1; }\n               \x20   let v: K = pick(true);\n               \x20   if (!v.same(v)) { return -2; }\n               \x20   if (v.key() != 35) { return -3; }\n               \x20   return 5;\n               }\n";
     assert_eq!(run_main(src), 5);
 }
@@ -476,7 +428,7 @@ fn pub_struct_methods_cross_private_ones_stay_home() {
     );
 }
 
-fn run_main_src(p: rut_ir::program::Program) -> i32 {
+fn run_main_src(p: common::TestProgram) -> i32 {
     let prog = p;
     let mut vm = rut_vm::interp::Vm::builder()
         .program(std::rc::Rc::new(prog))

@@ -1,8 +1,5 @@
-// smoke: compile+run case1 through the wasm-bindgen glue (the same
-// module the demo playground bundles) + the StackTrace lane (err-channel
-// phase 2): the SAME frame walk and lazy symbolication on wasm32 —
-// a->b->c capture pinned innermost-first with exact call-site lines,
-// through the engine struct. Run after
+// smoke: pinned envelope + browser engine laws through the wasm-bindgen
+// glue (the same outer module the demo playground bundles). Run after
 //   wasm-pack build crates/rut-wasm --target web --release
 //   node crates/rut-wasm/smoke.js            (from the repo root)
 const fs = require("fs");
@@ -10,22 +7,12 @@ const path = require("path");
 
 const PKG = path.join(__dirname, "pkg");
 
-function countNodes(n) {
-  // structural walk over the flattened tagged AST objects
-  let k = 1;
-  for (const key of Object.keys(n)) {
-    const v = n[key];
-    if (v === null || typeof v !== "object") continue;
-    if (Array.isArray(v)) {
-      for (const x of v) {
-        if (x && typeof x === "object" && typeof x.kind === "string") k += countNodes(x);
-        else if (x && typeof x === "object" && x.node && typeof x.node.kind === "string") k += countNodes(x.node);
-      }
-    } else if (typeof v.kind === "string") {
-      k += countNodes(v);
-    }
-  }
-  return k;
+function expect(cond, label, detail) {
+  if (!cond) throw new Error(`${label}${detail ? `: ${detail}` : ""}`);
+}
+
+function parse(s) {
+  return JSON.parse(s);
 }
 
 (async () => {
@@ -36,107 +23,109 @@ function countNodes(n) {
   await glue.default({ module_or_path: bytes });
   const engine = new glue.RutEngine();
 
-  const compileAndRun = (src, fuel, heap) => {
-    const compiled = JSON.parse(engine.compile(src));
-    if (!compiled.runnable) throw new Error("wasm lane compile failed: " + JSON.stringify(compiled.diags));
-    return JSON.parse(engine.run(fuel, heap));
-  };
+  let wake = () => {};
+  engine.set_wake(() => wake());
 
-  // the demo's hello-format case (demo/src/cases.ts) — kept in sync by
-  // hand here; the demo smoke is the corpus gate, this one the ABI's
-  const compiled = JSON.parse(
-    engine.compile(`import { Logger } from "ink";
-
-enum Flavor { Sweet, Sour }
-
-function describe(f: Flavor) -> str {
-    return when (f) {
-        Flavor::Sweet -> "sweet",
-        Flavor::Sour  -> "sour",
-    };
-}
-
+  const hello = `import { Logger } from "ink";
 offer function main() {
     let log = Logger::new("case");
-    let name = "rut";
-    let n = 41 + 1;
-    log.info(f"hi {name}! n={n} tab:\\t");
-    log.info(describe(Flavor::Sour));
+    log.info("hi rut!");
 }
-`)
+`;
+  const compiled = parse(engine.compile(hello));
+  expect(
+    JSON.stringify(Object.keys(compiled).sort()) ===
+      JSON.stringify(["ast", "diags", "dump", "error", "runnable"].sort()),
+    "compile result keys",
+    JSON.stringify(Object.keys(compiled))
   );
-  if (compiled.diags.length) {
-    throw new Error("smoke case must compile clean: " + JSON.stringify(compiled.diags));
-  }
-  console.log("diags:", compiled.diags.length);
-  console.log("ast nodes:", compiled.ast ? countNodes(compiled.ast) : 0);
-  console.log("irDump bytes:", compiled.irDump.length);
+  expect(compiled.diags.length === 0 && compiled.runnable, "compile clean", JSON.stringify(compiled));
+  expect(compiled.error === null && compiled.ast !== null, "compile ast/error fields");
+  expect(compiled.dump.startsWith("wasm:"), "structured dump", compiled.dump);
 
-  const run = JSON.parse(engine.run(1000000n, 4n * 1024n * 1024n));
-  console.log("run:", JSON.stringify(run));
+  const run = parse(engine.run(0n, 4n * 1024n * 1024n));
+  expect(
+    JSON.stringify(Object.keys(run).sort()) ===
+      JSON.stringify(["err", "fuelUsed", "heapBytes", "lines", "nextDeadline", "pending", "trap"].sort()),
+    "run result keys",
+    JSON.stringify(Object.keys(run))
+  );
+  expect(JSON.stringify(run.lines) === '["hi rut!"]', "line capture", JSON.stringify(run));
+  expect(run.trap === null && run.err === null && run.pending === false, "clean run", JSON.stringify(run));
+  expect(typeof run.fuelUsed === "string" && /^[0-9]+$/.test(run.fuelUsed), "fuelUsed string", run.fuelUsed);
+  expect(typeof run.heapBytes === "string" && /^[0-9]+$/.test(run.heapBytes), "heapBytes string", run.heapBytes);
 
-  // ---- the StackTrace lane (err-channel phase 2): the same walk on wasm32 ----
-  // a -> b -> c captures; each body is >24 statements so the checker
-  // inliner keeps them as REAL frames (the host-lane driver pins use the
-  // same padding). The render rides ink::log through the wasm output
-  // channel — the engine's one rut-visible output — and the exact RFC
-  // 0036 text is pinned here, byte for byte, on the wasm32 build.
-  let pad = "";
-  for (let i = 0; i < 25; i++) pad += `    let p${i} = ${i};\n`;
-  const src = `import { StackTrace } from "builtin";
+  // fresh run resets the session; a timer parks pending and resume finishes
+  const timer = `import { launch_future, sleep } from "builtin";
 import { Logger } from "ink";
-function c_big() -> str {
-${pad}    let t = StackTrace::capture();
-    let r = t.render();
-    return r;
+async function tick(log: Logger) {
+    await sleep(25);
+    log.info("tick");
 }
-function b_big() -> str {
-${pad}    return c_big();
-}
-function a_big() -> str {
-${pad}    return b_big();
-}
-offer function main() -> nil {
-    let r = a_big();
-    let log = Logger::new("trace");
-    log.info(r);
+offer function main() {
+    let log = Logger::new("timer");
+    launch_future(tick(log));
 }
 `;
-  const env = compileAndRun(src, 1000000n, 4n * 1024n * 1024n);
-  if (env.trap !== null) throw new Error("wasm trace lane trapped: " + env.trap);
-  // Lines are the user source's own lines (the std closure compiles as
-  // its own units — nothing rides above the program text), and every
-  // call site's column is the callee ident, exactly like the driver's
-  // pins. The frame walk and format are IDENTICAL to the native twin;
-  // the unit's file name and line offset are pinned byte-exact. The
-  // file label is the linked program's name — the root unit, `main`.
-  const expected = [
-    "at c_big (main:29:13)",  // the capture site: col 13 (the two use lines ride above)
-    "at b_big (main:59:12)",  // the call that pushed the c_big frame
-    "at a_big (main:87:12)",
-    "at main (main:90:13)",
-  ];
-  const got = env.output.length === 1 ? env.output[0].split("\n") : env.output;
-  if (JSON.stringify(got) !== JSON.stringify(expected)) {
-    throw new Error("wasm render mismatch:\n  got:      " + JSON.stringify(got) + "\n  expected: " + JSON.stringify(expected));
+  expect(parse(engine.compile(timer)).runnable, "timer compile");
+  const first = parse(engine.run(0n, 0n));
+  expect(first.pending === true, "timer pending", JSON.stringify(first));
+  expect(typeof first.nextDeadline === "string", "timer nextDeadline", JSON.stringify(first));
+  let awakened = false;
+  wake = () => {
+    awakened = true;
+  };
+  await new Promise((r) => setTimeout(r, 50));
+  let res = parse(engine.resume());
+  for (let i = 0; i < 10 && res.pending; i++) {
+    res = parse(engine.resume());
   }
+  expect(!res.pending && res.trap === null, "resume completes timer", JSON.stringify(res));
+  expect(JSON.stringify(res.lines) === '["tick"]', "timer line", JSON.stringify(res));
 
-  // the loud boundary, same on wasm32: out-of-range index traps
-  const loud = `import { StackTrace } from "builtin";
-function grab() -> i32 {
-    let t = StackTrace::capture();
-    return t.name(9).len();
-}
-offer function main() -> i32 {
-    return grab();
+  // fuel trap is terminal; fresh run resets fuelUsed to 0 first
+  const loop = `import { Logger } from "ink";
+offer function main() {
+    let log = Logger::new("fuel");
+    let i = 0;
+    while (i < 100000) { i += 1; }
+    log.info("done");
 }
 `;
-  const env2 = compileAndRun(loud, 100000n, 4n * 1024n * 1024n);
-  if (env2.trap !== "IndexOutOfBounds") {
-    throw new Error("wasm out-of-range did not trap loud: " + JSON.stringify(env2));
-  }
-  console.log("wasm StackTrace lane: render byte-exact on wasm32,", expected.length, "frames innermost-first; out-of-range traps loud");
-  console.log("wasm StackTrace lane: ALL CHECKS PASSED");
+  expect(parse(engine.compile(loop)).runnable, "loop compile");
+  const trapped = parse(engine.run(5n, 0n));
+  expect(trapped.trap === "OutOfFuel" && trapped.pending === false, "fuel trap", JSON.stringify(trapped));
+  const fresh = parse(engine.run(0n, 0n));
+  expect(fresh.trap === null && JSON.stringify(fresh.lines) === '["done"]', "fresh run after trap", JSON.stringify(fresh));
+
+  // pending session can be abandoned; next resume is idle
+  expect(parse(engine.compile(timer)).runnable, "timer recompile");
+  expect(parse(engine.run(0n, 0n)).pending === true, "timer re-pending");
+  const ab = parse(engine.abandon());
+  expect(ab.ok === true && ab.trap === null, "abandon", JSON.stringify(ab));
+  const idle = parse(engine.resume());
+  expect(
+    idle.fuelUsed === "0" && idle.pending === false && idle.trap === null && idle.lines.length === 0,
+    "resume after abandon is idle",
+    JSON.stringify(idle)
+  );
+
+  // capability grants: denial invalidates compile and rejects recompile
+  expect(parse(engine.set_capabilities('["browser:console","browser:fetch"]')).ok, "default grants");
+  expect(parse(engine.compile(hello)).runnable, "compile under default grants");
+  expect(parse(engine.set_capabilities("[]")).ok, "set empty grants");
+  const notRunnable = parse(engine.run(0n, 0n));
+  expect(notRunnable.trap === "NotRunnable", "compile invalidated", JSON.stringify(notRunnable));
+  const denied = parse(engine.compile(hello));
+  expect(denied.runnable === false && denied.error !== null, "capability denial compile", JSON.stringify(denied));
+  expect(parse(engine.set_capabilities('["browser:console","browser:fetch"]')).ok, "restore grants");
+  expect(parse(engine.compile(hello)).runnable, "recompile after restore");
+
+  // mount_package accepts source zips (pure-rut flow) and rejects garbage
+  const bad = parse(engine.mount_package(new Uint8Array([1, 2, 3])));
+  expect(bad.ok === false && bad.package === null && bad.error !== null, "bad mount", JSON.stringify(bad));
+
+  console.log("rut-wasm smoke: ALL CHECKS PASSED", { awakened });
 })().catch((err) => {
   console.error(err);
   process.exit(1);

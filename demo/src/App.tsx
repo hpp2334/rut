@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { CASES, DEFAULT_BUDGET, ENABLED_FUEL_DEFAULT, type RutCase } from "./cases";
 import { EXAMPLES } from "./examples";
-import { BUILD_WASM_COMMAND, Runner, pumpNet } from "./runner";
+import { BUILD_WASM_COMMAND, Runner } from "./runner";
 import { CaseList, type CaseGroup } from "./components/CaseList";
 import { DepsPanel, type DepRowView } from "./components/DepsPanel";
 import { Editor, type Highlight } from "./components/Editor";
@@ -23,7 +23,7 @@ import { STD_PINS } from "./lsp/std-pins";
 import { buildOverlayCached, type OverlayCache } from "./lsp/overlay";
 import type { CompileResult, Diag, RunResult } from "./wasm/rut-api";
 
-const EMPTY_PANES: PaneData = { output: [], irDump: "" };
+const EMPTY_PANES: PaneData = { lines: [], dump: "" };
 /** the while-typing lane (survey D3, tuned by the audit's M-1): ONE
  * debounced timer, two consumers — the overlay rebuild and the D-1
  * auto-run. 120 ms: the analyze is 0.1 ms at case sizes, the budget is
@@ -32,10 +32,11 @@ const ANALYZE_DEBOUNCE_MS = 120;
 /** the D-1 auto-run stance: case switches and the edit lane run at the
  * host's explicit WATCHDOG slice — the mechanism default is OFF, but
  * `run` is a synchronous main-thread wasm call, so an uncapped
- * auto-run on a stray long loop is a hard tab freeze. This slice is
- * the host's deliberate self-protection, NOT a user-facing default:
- * the user's own ▶ Run is uncapped unless they enable the fuel box. */
-const AUTO_FUEL = 1_000_000;
+ * auto-run on a stray long loop is a hard tab freeze. This slice is in
+ * compiler/runtime FuelTick checkpoint units (not old op counts), the
+ * host's deliberate self-protection, NOT a user-facing default: the
+ * user's own ▶ Run is uncapped unless they enable the fuel box. */
+const AUTO_FUEL = 10_000;
 
 /** the full-page boot-error panel — THE RUNNER LAW (survey D1):
  * wasm-or-error, the panes never mount without the artifact */
@@ -119,9 +120,9 @@ export function App(): JSX.Element {
     ...DEFAULT_BUDGET,
     fuel: ENABLED_FUEL_DEFAULT,
   });
-  const [fuelUsed, setFuelUsed] = useState(0);
-  const [heapUsed, setHeapUsed] = useState(0);
-  const [parked, setParked] = useState(false);
+  const [fuelUsed, setFuelUsed] = useState("0");
+  const [heapBytes, setHeapBytes] = useState("0");
+  const [pending, setPending] = useState(false);
   const [running, setRunning] = useState(false);
   const runToken = useRef(0);
   /** the last successful compile — a Resume re-renders its AST/IR too */
@@ -363,11 +364,15 @@ export function App(): JSX.Element {
     if (walkReady.current) void walkWorld();
   }, [source, env, walkWorld]);
 
-  const applyCompileFailure = useCallback((diags: Diag[]) => {
-    setPanes({ output: [], irDump: "", diags });
-    setFuelUsed(0);
-    setHeapUsed(0);
-    setParked(false);
+  const applyCompileFailure = useCallback((diags: Diag[], error: string | null) => {
+    setPanes({
+      lines: error ? [error] : [],
+      dump: "",
+      diags,
+    });
+    setFuelUsed("0");
+    setHeapBytes("0");
+    setPending(false);
   }, []);
 
   const applyRun = useCallback(
@@ -378,16 +383,18 @@ export function App(): JSX.Element {
       }
       const shown = compiled ?? lastCompiled.current;
       setPanes({
-        output: res.output,
-        ast: shown?.ast,
+        lines: res.lines,
+        ast: shown?.ast ?? undefined,
         astSrc: shown ? lastCompiledSrc.current : "",
-        irDump: shown?.irDump ?? "",
-        trap: res.trap,
-        err: res.err,
+        dump: shown?.dump ?? "",
+        trap: res.trap ?? undefined,
+        err: res.err ?? undefined,
+        pending: res.pending,
+        nextDeadline: res.nextDeadline,
       });
       setFuelUsed(res.fuelUsed);
-      setHeapUsed(res.heapBytes);
-      setParked(res.parked === true);
+      setHeapBytes(res.heapBytes);
+      setPending(res.pending);
     },
     [],
   );
@@ -411,30 +418,27 @@ export function App(): JSX.Element {
         } catch (err) {
           if (token !== runToken.current) return;
           setPanes({
-            output: [`compile failed: ${String(err)}`],
-            irDump: "",
+            lines: [`compile failed: ${String(err)}`],
+            dump: "",
           });
           setRunning(false);
           return;
         }
         if (token !== runToken.current) return;
         if (!compiled.runnable) {
-          applyCompileFailure(compiled.diags);
+          applyCompileFailure(compiled.diags, compiled.error);
           return;
         }
-        let res = runner.run({
+        const res = runner.run({
           fuel: fuelBudget,
           heapBytes: budget.heapBytes,
         });
         if (token !== runToken.current) return; // stale
         applyRun(res, compiled, src);
-        // THE NET PUMP: a parked envelope without a fuel trap is a
-        // network wait — the engine parked and this lane re-drives it
-        // one macrotask per leg until idle, each leg's lines landing
-        // live (a fetch completer cannot settle inside the sync call)
-        await pumpNet(
+        // Pending timer/host work: schedule later resumes by
+        // nextDeadline / set_wake; each leg's cumulative lines land live.
+        await runner.drivePending(
           res,
-          () => runner.resume(0),
           (legResult) => {
             if (token === runToken.current) applyRun(legResult, null, "");
           },
@@ -453,13 +457,12 @@ export function App(): JSX.Element {
     executeRun(sourceRef.current, fuelEnabled ? budget.fuel : 0);
   }, [executeRun, budget, fuelEnabled]);
 
-  /** the D-1 auto-run: parked frames are DROPPED first (a Resume
-   * pointing at a frame from a different source is a correctness trap —
-   * the law selectCase already follows), then the reduced auto budget. */
+  /** the D-1 auto-run: a fresh compile abandons any pending session
+   * first (compile replacement), then runs at the reduced checkpoint
+   * watchdog slice. */
   const runAuto = useCallback(
     (src: string) => {
-      runner?.dropFrame();
-      setParked(false);
+      setPending(false);
       executeRun(src, AUTO_FUEL);
     },
     [runner, executeRun],
@@ -521,19 +524,19 @@ export function App(): JSX.Element {
 
   const selectCase = useCallback(
     (c: RutCase) => {
-      // a case switch must not inherit the previous case's machine —
-      // and the fresh case's run starts with no frame at all
-      runner?.dropFrame();
+      // a case switch abandons any pending session — the fresh case's
+      // run starts with no session at all
+      runner?.abandon();
       lastCompiled.current = null;
       lastCompiledSrc.current = "";
       setCurrentCase(c);
       setSource(c.source);
       setPanes(EMPTY_PANES);
-      setFuelUsed(0);
-      setHeapUsed(0);
-      setParked(false);
+      setFuelUsed("0");
+      setHeapBytes("0");
+      setPending(false);
       // the D-1 design, pinned: the case switch runs IMMEDIATELY (the
-      // panes populate the moment a case opens; the fuel demo parks at
+      // panes populate the moment a case opens; the fuel demo traps at
       // once and teaches the trap on selection) — and the debounced
       // lane skips this exact source so it never runs twice.
       immediateRunSrc.current = c.source;
@@ -548,36 +551,6 @@ export function App(): JSX.Element {
     // the case switch's debounced fire, the auto-run must go out
     immediateRunSrc.current = null;
   }, []);
-
-  const resume = useCallback(
-    async () => {
-      if (!runner) return;
-      const token = ++runToken.current;
-      setRunning(true);
-      try {
-        // REAL resume (survey D5): the parked frame continues — never a
-        // re-run. +10M ops, same as the button names.
-        const extra = 10_000_000;
-        let res = runner.resume(extra);
-        if (token !== runToken.current) return;
-        setBudget((b) => ({ ...b, fuel: b.fuel + extra }));
-        applyRun(res, null, "");
-        // a resumed frame can retire into net waits (the frame
-        // finished, a launched fetch still runs) — pump them too
-        await pumpNet(
-          res,
-          () => runner.resume(0),
-          (legResult) => {
-            if (token === runToken.current) applyRun(legResult, null, "");
-          },
-          () => token === runToken.current,
-        );
-      } finally {
-        if (token === runToken.current) setRunning(false);
-      }
-    },
-    [runner, budget, applyRun],
-  );
 
   /** the editor popup's query — the mounted world answers through the
    * binding's `complete` (the doc-sync law: the live text rides) */
@@ -679,10 +652,9 @@ export function App(): JSX.Element {
         fuelEnabled={fuelEnabled}
         onFuelEnabledChange={setFuelEnabled}
         onRun={run}
-        onResume={resume}
-        canResume={parked && panes.trap === "OutOfFuel"}
         fuelUsed={fuelUsed}
-        heapUsed={heapUsed}
+        heapBytes={heapBytes}
+        pending={pending}
         trap={panes.trap}
       />
     </div>

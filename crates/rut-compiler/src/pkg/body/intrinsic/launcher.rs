@@ -1,28 +1,17 @@
-//! The launcher rows: typecheck and target recording (lowering emits
-//! their `CallNat` ops).
+//! The launcher rows: typecheck and target recording (the wasm backend
+//! lowers them to the runtime launcher exports).
 
 use super::*;
 use crate::keyed::NativeEntry;
 
-pub(super) fn launcher_native(name: IdentId) -> Option<rut_ir::ops::Nat> {
-    let nat = if name == sym::LAUNCH {
-        rut_ir::ops::Nat::FutureLaunch
-    } else if name == sym::ABORT {
-        rut_ir::ops::Nat::FutureAbort
-    } else if name == sym::SLEEP {
-        rut_ir::ops::Nat::Sleep
-    } else if name == sym::RACE2 {
-        rut_ir::ops::Nat::Race2
-    } else if name == sym::RACE_ALL {
-        rut_ir::ops::Nat::RaceAll
-    } else if name == sym::COMPLETER {
-        rut_ir::ops::Nat::CompleterNew
-    } else if name == sym::RESOLVE {
-        rut_ir::ops::Nat::CompleterResolve
-    } else {
-        return None;
-    };
-    Some(nat)
+pub(super) fn is_launcher(name: IdentId) -> bool {
+    name == sym::LAUNCH
+        || name == sym::ABORT
+        || name == sym::SLEEP
+        || name == sym::RACE2
+        || name == sym::RACE_ALL
+        || name == sym::COMPLETER
+        || name == sym::RESOLVE
 }
 
 impl<'a, 'b> FnCompiler<'a, 'b> {

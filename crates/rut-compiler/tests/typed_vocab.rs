@@ -173,8 +173,9 @@ fn typed_inventory_is_the_ast_inventory() {
         expected.insert(mapped);
     }
     assert!(kind.contains("Assert"), "the Assert row is present");
+    expected.insert("RuntimeIntrinsic".to_string());
     assert_eq!(
         kind, expected,
-        "the typed-IR Kind variants must be exactly the AST's expression and statement inventory"
+        "the typed-IR Kind variants must be exactly the AST's inventory plus the compiler-inserted RuntimeIntrinsic node"
     );
 }

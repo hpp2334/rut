@@ -42,6 +42,36 @@
 
 use std::collections::BTreeMap;
 
+pub use rut_abi::provider::ProviderKind;
+
+/// One manifest-declared provider artifact row (`host.providers[]`).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ProviderDecl {
+    pub kind: ProviderKind,
+    pub target: String,
+    pub artifact: String,
+    pub abi: u32,
+    pub imports: Vec<String>,
+}
+
+impl Default for ProviderDecl {
+    fn default() -> Self {
+        ProviderDecl {
+            kind: ProviderKind::Wasi,
+            target: String::new(),
+            artifact: String::new(),
+            abi: 1,
+            imports: Vec::new(),
+        }
+    }
+}
+
+/// The manifest `host` table — only `providers` is defined.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct HostProviders {
+    pub providers: Vec<ProviderDecl>,
+}
+
 /// The `builtin` table — the engine capabilities' participation
 /// contract, two ends and ONE spelling: `builtin: { reflect: true }`
 /// means "this pkg participates in the `reflect` capability". For the
@@ -127,6 +157,8 @@ pub struct Manifest {
     /// `builtin` — the manifest-declared engine capabilities
     /// ([`Builtin`]; absent table ⇒ every flag false)
     pub builtin: Builtin,
+    /// `host` — package-local provider artifact declarations.
+    pub host: HostProviders,
 }
 
 impl Manifest {

@@ -1,25 +1,13 @@
 [workspace]
 resolver = "2"
 members = [
-    "crates/rut-ir",
-    "crates/rut-vm",
-    "crates/rut-vm-threaded",
+    "crates/*",
     "pkgs/*/host",
-    "crates/rut-ast",
-    "crates/rut-compiler",
-    "crates/rut-driver",
-    "crates/rut-native",
-    "crates/rut-fmt",
-    "crates/rut-wasm",
-    "crates/rut-lsp",
-    "crates/rut-lsp-wasm",
-    "crates/rut-cli",
-    "crates/rut-testkit",
+    "examples/*/*/provider",
+    "crates/rut-testkit/tests/data/provider-fixtures/*/provider",
     "examples/00-todolist",
     "examples/01-sort",
     "examples/02-digest",
-    "examples/03-plugin",
-    "examples/05-todolist-web",
     "examples/06-github-viewer-cli",
     "benches/probe",
 ]
@@ -43,6 +31,13 @@ zip = { version = "8", default-features = false, features = ["deflate"] }
 thiserror = "2"
 # dev-only test support: a scratch directory that dies with the test
 rut-testkit = { path = "crates/rut-testkit" }
+# Phase 1 platform engines (Task 1B consumers)
+wasmi = "2.0.6"
+# pinned locked helper crates for the runtime/provider wasm build lane
+# (WAT assembly + validation + stack-guard transform; no wasm-tools CLI)
+wasmparser = "=0.240.0"
+wat = "=1.240.0"
+wasm-encoder = { version = "=0.240.0", default-features = false, features = ["std", "wasmparser"] }
 
 [profile.release]
 opt-level = 3

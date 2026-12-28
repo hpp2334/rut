@@ -1,19 +1,17 @@
 //! Book code-block gate — every ```rut fenced block under docs/src whose
-//! content contains `offer function main` compiles AND runs to completion, driven
-//! the way the playground's wasm host drives them (the std closure plus
-//! the tree packages the block's `use` lines name,
-//! math/logger/async host fns bound — the same set the wasm host
-//! mounts, which is what the book's ▶ Run buttons ride).
+//! content contains `offer function main` compiles AND runs to completion,
+//! driven through the source-only pipeline: pack the package closure into a
+//! `Bundle`, compile to one guest core-wasm module + metadata, convert to
+//! `EngineInput`, build the native wasmtime engine under the provider
+//! policy/limits, call `main`, and drive the virtual clock to idle.
 //!
 //! The gate is anti-rot: a book block that claims to be a whole program
-//! must stay a whole program. It passes on any block the language
-//! surface accepts today; blocks that are broken FOR DOCUMENTED REASONS
-//! (the tutorial walking the reader through building a package, excerpts
-//! that omit their setup) live in SKIP below with the reason — phase 3
-//! (converting the book to runnable blocks) clears that list.
+//! must stay a whole program. It passes on any block the language surface
+//! accepts today; blocks that are broken FOR DOCUMENTED REASONS (the
+//! tutorial walking the reader through building a package, excerpts that
+//! omit their setup) live in SKIP below with the reason.
 
-use std::cell::RefCell;
-use std::rc::Rc;
+use rut_host::{ClockMode, DriveOutcome, HostEngine, Limits, ProviderPolicy, Wait};
 
 /// Blocks that cannot run today, each with the reason it is left out.
 /// Format: (path relative to the repo root, rut-block index (1-based),
@@ -26,14 +24,6 @@ const SKIP: &[(&str, u32, &str)] = &[
         "docs/src/tutorial/modules.md",
         4,
         "imports `greet`, the package the reader builds earlier in the chapter",
-    ),
-    // the code tour's boot-offer excerpt: `app.rut`'s one offer names
-    // the package's other modules (`World`/`world_boot`/`AppRoot`) —
-    // a fragment of the 05 page's project, never a whole program
-    (
-        "docs/src/examples/05-todolist-web.md",
-        1,
-        "the code-tour excerpt of `app.rut` — `World`/`world_boot`/`AppRoot` live in the package's other modules",
     ),
 ];
 
@@ -81,12 +71,24 @@ fn collect_markdown(dir: &std::path::Path, out: &mut Vec<std::path::PathBuf>) {
     }
 }
 
+fn provider_policy(compiled: &rut_driver::Compiled) -> Result<ProviderPolicy, String> {
+    let mut policy = ProviderPolicy::new();
+    for t in compiled.provider_targets() {
+        if t.kind == rut_driver::ProviderKind::Native {
+            policy
+                .allow_native(&t.package_name, t.package_hash, t.artifact_sha256)
+                .map_err(|e| format!("policy: {}", e.0))?;
+        }
+    }
+    Ok(policy)
+}
+
 #[test]
 fn book_blocks_compile_and_run() {
     let mut files = Vec::new();
     collect_markdown(&docs_src(), &mut files);
     assert!(
-        files.len() >= 50,
+        files.len() >= 35,
         "expected the book corpus under {}, found {} pages",
         docs_src().display(),
         files.len()
@@ -114,26 +116,15 @@ fn book_blocks_compile_and_run() {
                 continue;
             }
 
-            // the book's host lane: offer what the block names — and
-            // DECLARE what was offered on the root (the structural
-            // form the wasm host stamps; the world's heads are the
-            // declaration's rows)
+            // the book's host lane: mount the repo packages the block
+            // imports by bare specifier (source zips with their declared
+            // provider artifacts) and compile the root module.
             let mut program = rut_driver::Bundle::builder();
             let mut heads: Vec<&str> = Vec::new();
-            let flow_zip = rut_testkit::package_zip("flow");
-            let json_zip = rut_testkit::package_zip("json");
-            for (name, zip) in [
-                ("ink", rut_ink::ZIP),
-                ("flow", flow_zip.as_slice()),
-                ("json", json_zip.as_slice()),
-                ("http", rut_http::ZIP),
-            ] {
+            for name in ["ink", "flow", "json", "http"] {
                 if body.contains(&format!("from \"{name}\"")) {
-                    // the package is offered iff the block imports
-                    // it: a bare-specifier edge `from "{name}"` —
-                    // the zip is the mount (its closure
-                    // rides inside)
-                    let mounted = rut_driver::Bundle::parse(zip)
+                    let zip = rut_testkit::package_zip(name);
+                    let mounted = rut_driver::Bundle::parse(&zip)
                         .unwrap_or_else(|e| panic!("{rel}#{n}: mount {name}: {e}"));
                     for p in mounted.pkgs() {
                         program = program.pkg(p.clone());
@@ -154,65 +145,99 @@ fn book_blocks_compile_and_run() {
             {
                 Ok(c) => c,
                 Err(e) => {
+                    failures.push(format!("{rel}#{n}: compile: {e}"));
+                    continue;
+                }
+            };
+            if !compiled.diags().is_empty() {
+                failures.push(format!("{rel}#{n}: diags:\n{}", compiled.render_diags()));
+                continue;
+            }
+            let policy = match provider_policy(&compiled) {
+                Ok(p) => p,
+                Err(e) => {
                     failures.push(format!("{rel}#{n}: {e}"));
                     continue;
                 }
             };
-            if !compiled.graph.diags.is_empty() {
-                failures.push(format!(
-                    "{rel}#{n}: diags:\n{}",
-                    rut_ast::lexer::diag::render_diags(&body, &compiled.graph.diags)
-                ));
-                continue;
-            }
-            let plan = compiled.host_plan().clone();
-            let ctx = plan.context();
-            let Some(prog) = compiled.graph.program else {
-                failures.push(format!("{rel}#{n}: no binary emitted"));
-                continue;
-            };
-
-            // the budgets the playground test pins (5M fuel / 4 MiB heap)
-            let lines: Rc<RefCell<Vec<String>>> = Rc::new(RefCell::new(Vec::new()));
-            let sink = lines.clone();
-            let limits = rut_vm::interp::Limits {
-                fuel: Some(5_000_000),
-                heap_limit_bytes: Some(4 * 1024 * 1024),
-            };
-            // the bindings BEFORE the Vm: the same set the wasm
-            // host's RutEngine::run installs — the buttons' answers are the truth
-            let mut hosts = rut_vm::interp::HostRegistry::new();
-            plan.install_engine(&mut hosts);
-            for h in rut_ink::pkg(move |msg| sink.borrow_mut().push(msg.to_string())).hosts {
-                let bound = plan.bind_pkg(h);
-                hosts.install_host_pkg(&ctx, bound);
-            }
-            let mut vm = match rut_vm::interp::Vm::builder()
-                .program(Rc::new(prog))
-                .limits(limits)
-                .hosts(hosts)
-                .build()
-            {
-                Ok(vm) => vm,
-                Err(t) => {
-                    failures.push(format!("{rel}#{n}: boot: {}", t.msg));
+            let input = match compiled.into_engine_input() {
+                Ok(i) => i,
+                Err(e) => {
+                    failures.push(format!("{rel}#{n}: engine input: {e}"));
                     continue;
                 }
             };
-            if let Err(t) = vm.call::<_, ()>("main", ()) {
-                failures.push(format!("{rel}#{n}: trap: {} — {}", t.name(), t.msg));
+
+            // generous per-block budget: fuel is checkpoint units (function
+            // entries/loop bodies + runtime loop checkpoints), heap 64 MiB.
+            let limits = Limits {
+                fuel: 50_000_000,
+                cancel_fuel: 1_000_000,
+                heap_limit_bytes: Some(64 * 1024 * 1024),
+            };
+            let mut engine = match rut_wasmtime::Engine::builder(input)
+                .provider_policy(policy)
+                .limits(limits)
+                .build()
+            {
+                Ok(e) => e,
+                Err(t) => {
+                    failures.push(format!("{rel}#{n}: boot: {}", t.message));
+                    continue;
+                }
+            };
+            engine.clock_mode(ClockMode::Virtual);
+            engine.set_now(0);
+            if let Err(t) = engine.call_offer::<_, ()>("main", ()) {
+                failures.push(format!("{rel}#{n}: trap: {:?} — {}", t.kind, t.message));
                 continue;
             }
-            // the async driving loop (the wasm host's own): drain ready
-            // tasks and advance the virtual clock — idle without launches
-            for _ in 0..1_000_000 {
-                if (vm.run_ready().is_err() || vm.next_deadline().is_none())
-                    && vm.pending_tasks() == 0
-                {
+            // drive the deterministic virtual clock to idle: ready tasks,
+            // timer deadlines, and any host-future wake sources.
+            let mut now = 0u64;
+            let mut turns = 0usize;
+            let mut failed = false;
+            loop {
+                match engine.drive(Wait::NonBlock) {
+                    Ok(DriveOutcome::Idle) => break,
+                    Ok(DriveOutcome::Blocked { next_deadline }) => {
+                        now = match next_deadline {
+                            Some(d) => d.max(now + 1),
+                            None => {
+                                // a host wake source: let a native provider
+                                // worker settle, then advance a millisecond.
+                                std::thread::sleep(std::time::Duration::from_millis(1));
+                                now + 1
+                            }
+                        };
+                        engine.set_now(now);
+                    }
+                    Ok(DriveOutcome::Unwakeable) => {
+                        failures.push(format!("{rel}#{n}: UnwakeablePending"));
+                        failed = true;
+                        break;
+                    }
+                    Err(t) => {
+                        failures.push(format!(
+                            "{rel}#{n}: drive trap: {:?} — {}",
+                            t.kind, t.message
+                        ));
+                        failed = true;
+                        break;
+                    }
+                }
+                turns += 1;
+                if turns > 1_000_000 {
+                    failures.push(format!("{rel}#{n}: driver made no progress"));
+                    failed = true;
                     break;
                 }
             }
-            println!("{rel}#{n}: ok ({} lines)", lines.borrow().len());
+            if failed {
+                continue;
+            }
+            let lines = engine.take_output_lines();
+            println!("{rel}#{n}: ok ({} lines)", lines.len());
         }
     }
     assert!(

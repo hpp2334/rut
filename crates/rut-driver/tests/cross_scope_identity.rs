@@ -20,14 +20,21 @@
 //!    typed in one package and downcast in another compares two ids for
 //!    one structure and answers `nil`.
 
-fn graph(modules: &[(&str, &str)]) -> rut_compiler::GraphOutput {
+mod common;
+use common as rut_vm;
+fn graph(modules: &[(&str, &str)]) -> common::GraphOutput {
     let mut program = rut_driver::Bundle::builder();
     for (spec, src) in modules {
-        let heads: Vec<&str> = modules
-            .iter()
-            .map(|(s, _)| *s)
-            .filter(|s| *s != *spec)
-            .collect();
+        let is_root = modules.last().map(|(s, _)| *s) == Some(*spec);
+        let heads: Vec<&str> = if is_root {
+            modules
+                .iter()
+                .map(|(s, _)| *s)
+                .filter(|s| *s != *spec)
+                .collect()
+        } else {
+            Vec::new()
+        };
         program = program.pkg(
             rut_driver::Pkg::builder(spec, src)
                 .manifest(rut_driver::Manifest::lib(spec, &heads))
@@ -41,12 +48,9 @@ fn graph(modules: &[(&str, &str)]) -> rut_compiler::GraphOutput {
         .build()
         .compile()
     {
-        Ok(c) => c.graph,
-        Err(e) => rut_compiler::GraphOutput {
-            diags: vec![rut_ast::lexer::diag::Diag::new(
-                rut_ast::lexer::span::Span::new(0, 0),
-                e.msg,
-            )],
+        Ok(c) => common::GraphOutput::from_compiled(c.clone()),
+        Err(e) => common::GraphOutput {
+            diags: vec![common::test_diag(e.msg)],
             program: None,
         },
     }

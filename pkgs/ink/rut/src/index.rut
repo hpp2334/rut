@@ -1,11 +1,11 @@
 // ink/src/index.rut — the logger.
 //
 // The primitives are this package's own host rows (`create_logger`/
-// `logger_log`, registered under the package name — the embedding Rust
-// binds the bodies through `rut_ink::pkg()`): the host owns the
-// logger's layout, so rut only ever holds an `opaque` handle. `Logger`
-// is an ordinary rut struct over that handle; a host or user may mount
-// their own `ink` in its place.
+// `logger_log`), answered by the package-local provider artifacts
+// declared in `rut.jsonc` (`pkgs/ink/host`, the `wasi` and `web-wasm`
+// channels): the provider owns the logger's layout, so rut only ever
+// holds an `opaque` handle. `Logger` is an ordinary rut struct over
+// that handle; a host or user may mount their own `ink` in its place.
 
 export host function create_logger(name: str) -> opaque;
 

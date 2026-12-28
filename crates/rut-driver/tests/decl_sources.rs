@@ -10,26 +10,40 @@ mod common;
 use common::{empty, load, pack_zip, pkg_named, write_lock};
 use rut_driver::bundle::Spec;
 
-use rut_ir::types::{Shape, TY_NIL, TY_OPAQUE, TY_STR};
+use rut_abi::shape::{Shape, TY_NIL, TY_OPAQUE, TY_STR};
 
-/// The demand-side plan of one loaded pkg — the read the host-row
-/// pins go through.
-fn host_ctx(pkg: &rut_driver::Pkg) -> rut_driver::HostPlan {
-    rut_driver::Bundle::builder()
-        .pkg(pkg.clone())
-        .build()
-        .host_plan()
-}
-
-fn demand_rows(
-    plan: &rut_driver::HostPlan,
+/// The emitted host demand rows of a declared host pkg, exercised by an
+/// app that calls the rows.
+fn demands_of(
+    pkg: &rut_driver::Pkg,
     package: &str,
+    app_src: &str,
 ) -> BTreeMap<String, (Vec<Shape>, Shape)> {
-    plan.demand()
-        .rows()
+    let program = rut_driver::Bundle::builder()
+        .pkg(pkg.clone())
+        .pkg(
+            rut_driver::Pkg::builder("app", app_src)
+                .manifest(rut_driver::Manifest::lib("app", &[package]))
+                .build(),
+        )
+        .root("app")
+        .build();
+    let compiled = rut_driver::Session::builder()
+        .bundle(program)
+        .build()
+        .compile()
+        .expect("composes");
+    assert!(
+        compiled.diags().is_empty(),
+        "demands compile: {:?}",
+        compiled.diags()
+    );
+    compiled
+        .emitted()
+        .expect("emitted")
+        .host_demands
         .iter()
-        .filter(|r| r.package.as_ref() == package)
-        .map(|r| (r.leaf.to_string(), (r.params.clone(), r.ret)))
+        .map(|r| (r.leaf.clone(), (r.params.clone(), r.ret)))
         .collect()
 }
 
@@ -100,8 +114,11 @@ fn host_row_pkg_packs_and_loads_back() {
     // load: the root's host rows derive from its own source
     let session = rut_driver::Bundle::parse(&bytes).expect("load");
     assert_eq!(session.root_spec().map(Spec::pkg), Some("logger"));
-    let plan = host_ctx(pkg_named(&session, "logger"));
-    let rows = demand_rows(&plan, "logger");
+    let rows = demands_of(
+        pkg_named(&session, "logger"),
+        "logger",
+        "import { make_logger, log } from \"logger\";\noffer function main() { let l = make_logger(\"t\"); log(\"x\"); }\n",
+    );
     let mut want = BTreeMap::new();
     want.insert(
         "make_logger".to_string(),
@@ -145,48 +162,65 @@ fn consumer_compiles_against_a_host_row_source_zip_url_dep() {
     write_lock(&app, &table);
     let session = load(&app, &common::Table::from(table).depot()).expect("url load");
     assert_eq!(session.root_spec().map(Spec::pkg), Some("app"));
-    assert!(
-        !demand_rows(&host_ctx(pkg_named(&session, "logger")), "logger").is_empty(),
-        "the dep's rows derive from its own source"
-    );
     let units = rut_driver::Session::builder()
         .bundle(session)
         .build()
         .compile()
         .expect("compile the walk");
     assert!(
-        units.graph.diags.is_empty(),
+        !units
+            .emitted()
+            .map(|e| e.host_demands.is_empty())
+            .unwrap_or(true),
+        "the dep's rows derive from its own source"
+    );
+    assert!(
+        common::GraphOutput::from_compiled(units.clone())
+            .diags
+            .is_empty(),
         "{}",
         units
-            .graph
-            .diags
+            .diags()
             .iter()
             .map(|d| d.msg.clone())
             .collect::<Vec<_>>()
             .join("; ")
     );
-    assert!(units.graph.program.is_some(), "the consumer links");
+    assert!(
+        common::GraphOutput::from_compiled(units.clone())
+            .program
+            .is_some(),
+        "the consumer links"
+    );
 }
 
 /// The real package roots, shim-packed: the manifests ride
 /// byte-for-byte, and the root module rides under `src/`. `ink` and
 /// `flow` are ordinary single-file source pkgs (`ink`'s own module
-/// declares the `pub host fn` rows; `flow` declares none — the pairs
+/// declares the `export host function` rows; `flow` declares none — the pairs
 /// merged, there is no `*_host` pkg). `flow` is a single-file pure
 /// package with no path dep, so the root shim copies it whole.
+fn copy_tree(from: &Path, to: &Path) {
+    std::fs::create_dir_all(to).unwrap();
+    for entry in std::fs::read_dir(from).unwrap() {
+        let entry = entry.unwrap();
+        let src = entry.path();
+        let dst = to.join(entry.file_name());
+        if src.is_dir() {
+            copy_tree(&src, &dst);
+        } else {
+            std::fs::copy(&src, &dst).unwrap();
+        }
+    }
+}
+
 fn shim_pkg_root(tag: &str, name: &str) -> (rut_testkit::Scratch, PathBuf) {
     let tree = PathBuf::from(concat!(env!("CARGO_MANIFEST_DIR"), "/../../pkgs"))
         .join(name)
         .join("rut");
     let root = scratch(tag);
     let dir = root.join(name);
-    let toml = std::fs::read_to_string(tree.join("rut.jsonc")).unwrap();
-    write(&dir, "rut.jsonc", &toml);
-    write(
-        &dir,
-        "src/index.rut",
-        &std::fs::read_to_string(tree.join("src").join("index.rut")).unwrap(),
-    );
+    copy_tree(&tree, &dir);
     (root, dir)
 }
 
@@ -200,19 +234,33 @@ fn the_real_package_roots_pack_and_load() {
             pack_zip(&dir, &empty()).unwrap_or_else(|e| panic!("pack pkgs/{name}/rut: {e}"));
         let entries = rut_driver::bundle::read_srczip(&bytes).expect("read the zip");
         let names: Vec<String> = entries.iter().map(|(n, _)| n.clone()).collect();
-        assert_eq!(
-            names,
-            vec!["rut.jsonc".to_string(), "src/index.rut".to_string()],
-            "pkgs/{name}/rut: the root module rides under src/: {names:?}"
-        );
+        if has_host_rows {
+            assert_eq!(
+                names,
+                vec![
+                    "rut.jsonc".to_string(),
+                    "host/wasi/wasm32-wasip1/ink.wasi.wasm".to_string(),
+                    "host/web-wasm/ink.web.wasm".to_string(),
+                    "src/index.rut".to_string(),
+                ],
+                "pkgs/{name}/rut: manifest + src + declared provider artifacts: {names:?}"
+            );
+        } else {
+            assert_eq!(
+                names,
+                vec!["rut.jsonc".to_string(), "src/index.rut".to_string()],
+                "pkgs/{name}/rut: the root module rides under src/: {names:?}"
+            );
+        }
         let session = rut_driver::Bundle::parse(&bytes)
             .unwrap_or_else(|e| panic!("load pkgs/{name}/rut: {e}"));
         assert_eq!(session.root_spec().map(Spec::pkg), Some(name));
-        // a real std pkg with host rows mounts them under the bare-name
-        // scope (the rows are its own)
-        let mounted = !demand_rows(&host_ctx(pkg_named(&session, name)), name).is_empty();
+        let has_decl = session
+            .pkgs()
+            .iter()
+            .any(|p| p.src().contains("host function"));
         assert_eq!(
-            mounted, has_host_rows,
+            has_decl, has_host_rows,
             "pkgs/{name}/rut: the host-row mount answers the package's own rows"
         );
     }
@@ -293,7 +341,9 @@ fn a_url_source_zip_is_a_leaf_no_fetch_walk() {
     write_lock(&app, &table);
     let session = load(&app, &common::Table::from(table).depot()).expect("load");
     assert!(
-        !demand_rows(&host_ctx(pkg_named(&session, "logger")), "logger").is_empty(),
+        pkg_named(&session, "logger")
+            .src()
+            .contains("export host function log"),
         "the leaf's rows mount"
     );
     // the leaf mounted; the dir dep mounted beside it — one fetch shape,
@@ -343,14 +393,18 @@ fn std_then_a_host_row_source_zip_consumer_runs_the_pattern() {
         .compile()
         .expect("compile the walk");
     assert!(
-        g.graph.diags.is_empty(),
+        common::GraphOutput::from_compiled(g.clone())
+            .diags
+            .is_empty(),
         "{}",
-        g.graph
+        common::GraphOutput::from_compiled(g.clone())
             .diags
             .iter()
             .map(|d| d.msg.clone())
             .collect::<Vec<_>>()
             .join("; ")
     );
-    assert!(g.graph.program.is_some());
+    assert!(common::GraphOutput::from_compiled(g.clone())
+        .program
+        .is_some());
 }

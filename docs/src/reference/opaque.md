@@ -156,15 +156,18 @@ offer function main() {
 ```
 
 - The rut-side box is one small cell: the erased value rides inline in
-  the box, and cell churn is recycled by the heap arena. Heap accounting
-  charges the box's cell, as always (see
-  [Reified types and layout](reified-types.md)).
-- The host side of the same surface: an embedder can mint the box over
-  host data with no static rut shape. rut sees only the box —
-  `opaque::downcast<T>` answers `nil` for every `T`, `opaque` included:
-  rut cannot know a host payload's type (the miss is checked, never a
-  trap). The host borrows the payload back typed, call-scoped and
-  borrow-guarded.
+  the box, and cell churn is recycled by the runtime heap. Heap
+  accounting charges the box's cell, as always (see [Reified types and
+  layout](reified-types.md)).
+- The host side of the same surface is separate — **provider handles**.
+  A provider row takes/returns `opaque` as a provider-local `u32` handle
+  (0 = null); the host's `OpaqueTable` maps it to a global refcounted
+  handle (`HostOpaque`) with a generation fence. A rut erasure box that
+  holds a provider handle round-trips identity/dedupe; `opaque(nil)` is
+  provider null handle 0; a non-nil rut erasure box without a provider
+  handle crossing a provider row faults `Invalid`; a box's proper
+  `downcast` on the rut side checks the stored rut value's type. See
+  [providers — opaque handoff](providers.md) and [the value boundary](value-boundary.md).
 - An `opaque` box can do nothing until it is recovered — no methods, no
   fields, no format-string rendering. That is the difference from
   gradual typing: the erased-storage type for a hot loop is a smell;

@@ -17,12 +17,11 @@
 use std::path::{Path, PathBuf};
 
 /// The six doors on another type that store or drive the actor.
-const ACTOR_BORROWS: [(&str, &str); 6] = [
+const ACTOR_BORROWS: [(&str, &str); 5] = [
     ("pkg/body/mod.rs", "new"),
     ("pkg/body/compile.rs", "compile"),
     ("pkg/body/compile.rs", "field_init_ir"),
     ("pkg/body/tyenv.rs", "new"),
-    ("pkg/lower/mod.rs", "new"),
     ("pkg/lower/place.rs", "record"),
 ];
 

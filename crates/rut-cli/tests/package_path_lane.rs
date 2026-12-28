@@ -60,6 +60,15 @@ fn repo_pkg(pkg: &str) -> String {
 /// `rut install`ed into a scratch store, then `rut run` (the source
 /// closure packs with its deps embedded and drives).
 fn dep_lane_run(tag: &str, deps: &[&str], src: &str) -> (i32, String, String) {
+    dep_lane_run_allow(tag, deps, src, &[])
+}
+
+fn dep_lane_run_allow(
+    tag: &str,
+    deps: &[&str],
+    src: &str,
+    allow_native: &[&str],
+) -> (i32, String, String) {
     let root = scratch(tag);
     let dir = root.join("app");
     let rows: Vec<String> = deps
@@ -75,13 +84,26 @@ fn dep_lane_run(tag: &str, deps: &[&str], src: &str) -> (i32, String, String) {
     let home = root.join("home");
     let (code, _out, err) = rut_run(&home, &["install", dir.to_str().unwrap()]);
     assert_eq!(code, 0, "install: {err}");
-    rut_run(&home, &["run", dir.to_str().unwrap()])
+    let mut args = vec!["run".to_string(), dir.to_string_lossy().into_owned()];
+    for pkg in allow_native {
+        args.push("--allow-native-provider".to_string());
+        args.push((*pkg).to_string());
+    }
+    let arg_refs: Vec<&str> = args.iter().map(String::as_str).collect();
+    rut_run(&home, &arg_refs)
 }
 
 /// The consumer's stdout equals these lines, exit 0 — the logger
 /// prints each `info` raw, so the answer rides stdout verbatim.
 fn expect_lines(tag: &str, deps: &[&str], src: &str, want: &[&str]) {
     let (code, out, err) = dep_lane_run(tag, deps, src);
+    assert_eq!(code, 0, "run: {err}");
+    let got: Vec<&str> = out.lines().collect();
+    assert_eq!(got, want, "the consumer's answer rides stdout");
+}
+
+fn expect_lines_allow(tag: &str, deps: &[&str], src: &str, allow_native: &[&str], want: &[&str]) {
+    let (code, out, err) = dep_lane_run_allow(tag, deps, src, allow_native);
     assert_eq!(code, 0, "run: {err}");
     let got: Vec<&str> = out.lines().collect();
     assert_eq!(got, want, "the consumer's answer rides stdout");
@@ -257,13 +279,11 @@ fn an_async_consumer_runs_through_the_dependency_lane() {
 }
 
 // ---------------------------------------------------------------------
-// http — the http package's rut face. The package embeds a host (the
-// run chain installs `rut_http::pkg()`, the real reqwest lane),
-// so the consumer is the embedding shape the package's own tests use
-// (`pkgs/http/host/tests/http.rs`,
-// `a_worker_thread_streams_through_the_reqwest_lane`): a local TCP
-// server in the test, the client's async chain driven by the CLI's
-// driving loop, `send` resolving at headers, the drain taking the body.
+// http — the http package's rut face. The package carries a native
+// provider (the real reqwest lane), so the consumer passes
+// `--allow-native-provider http`: a local TCP server in the test, the
+// client's async chain driven by the CLI's driving loop, `send`
+// resolving at headers, the drain taking the body.
 // ---------------------------------------------------------------------
 
 const HTTP_CONSUMER_TEMPLATE: &str = r#"
@@ -312,10 +332,11 @@ fn serve_one_hello() -> (u16, std::thread::JoinHandle<()>) {
 fn a_http_consumer_runs_through_the_dependency_lane() {
     let (port, server) = serve_one_hello();
     let src = HTTP_CONSUMER_TEMPLATE.replace("@PORT@", &port.to_string());
-    expect_lines(
+    expect_lines_allow(
         "http",
         &["http", "ink"],
         &src,
+        &["http"],
         &["status=200", "body=9", "text=hello rut"],
     );
     server.join().expect("the server thread");

@@ -2,13 +2,15 @@
 //! embedder door is the RUN CHAIN — the only compile door: compose a
 //! frozen program ([`Bundle::parse`] over packed bytes, or
 //! [`Bundle::builder`]), hand it to
-//! `Session::builder()..bundle(..)..host(..)..build()`, and `.compile()`
-//! it; read the answer through [`Compiled`] (the graph's diagnostics
-//! and the dump via [`Compiled::ir_dump`]). The engine itself — the
-//! fused check and LIR, the graph compiler, the mount table, the link
-//! pass — lives
-//! in `rut-compiler` (its dependency line is exactly `rut-ast` +
-//! `rut-ir`); this crate stages the world: the source-zip format
+//! `Session::builder()..bundle(..)..build()`, and `.compile()` it; read
+//! the answer through [`Compiled`] (the diagnostics via
+//! [`Compiled::diags`]/[`Compiled::render_diags`], the wasm summary via
+//! [`Compiled::dump`], and the engine-neutral input via
+//! [`Compiled::into_engine_input`]). The engine itself — the typed-IR
+//! compiler, Linker and structured core-wasm backend — lives in
+//! `rut-compiler` (its dependency line is exactly `rut-ast`, `rut-ir`,
+//! `rut-abi`, `rut-wasmcheck` and `wasm-encoder`); this crate stages the
+//! world: the source-zip format
 //! ([`bundle`]), the packer ([`Packer`]), the embedded builtin tree
 //! ([`BUILTIN_FILES`]), the package door ([`Package`]), and the mount
 //! act that turns staged rows into a compile. PROVABLY PURE: no fs, no
@@ -26,9 +28,9 @@ pub(crate) mod depot;
 pub(crate) mod fs;
 
 // the value
-mod host;
 mod package;
 mod program;
+mod provider;
 
 // the flow — the packer (the directory's one door)
 pub mod pack;
@@ -48,16 +50,13 @@ mod lock;
 /// mirror directory. The compiler mounts it, `rut install` mirrors it,
 /// the editor mounts the same bytes.
 pub use builtin::{BUILTIN_FILES, BUILTIN_MIRROR, BUILTIN_PKG};
-pub use bundle::{parse_manifest, Builtin, Manifest};
+pub use bundle::{parse_manifest, Builtin, HostProviders, Manifest, ProviderDecl, ProviderKind};
 /// The dep depot contract — where deps are put and read back with
 /// their metadata: [`FileDepot`] over an [`Fs`] seam (the layout's
 /// one home, keys private), [`EntryMeta`] (the vouching record), and
 /// the CRUD face every dep crossing spells. One body: the source tree.
 pub use depot::{DepEntry, Depot, DepotError, EntryMeta, FileDepot};
 pub use fs::{Fs, FsError, Stat};
-/// The driver's host binding lane: pre-compile demand records, the
-/// post-compile `HostKey -> HostBindingId` plan, and explicit offers.
-pub use host::{HostDemand, HostDemandRow, HostOffer, HostPlan};
 /// The pin ledger: `rut.lock` parses and renders through here —
 /// one lock per walk root, beside the root `rut.jsonc`.
 pub use lock::{parse_lock, render_lock, LockError, LockFile, LockRow};
@@ -68,19 +67,21 @@ pub use pack::PackError;
 /// the two seams and `pack(dir)` answers [`Packed`] (the source-zip
 /// bytes — parse them back with [`Bundle::parse`]).
 pub use pack::{Packed, Packer, PackerBuilder};
-/// THE PACKAGE — a package crate's door: BOTH halves (the source zip +
-/// the bodies of its own host rows) as one open record; a run folds it
-/// with `SessionBuilder::package`.
+/// THE PACKAGE — a source package as a library member folded with
+/// `SessionBuilder::package`.
 pub use package::Package;
 /// THE PROGRAM VALUE — the frozen program closure: [`Bundle`]
 /// (parse/builder + the reads), [`BundleBuilder`] (the compose lane),
 /// [`Pkg`] (+ [`PkgBuilder`]) and [`MissingDep`] (the recorded-miss
 /// record).
 pub use program::{Bundle, BundleBuilder, MissWhy, MissingDep, Pkg, PkgBuilder};
+/// Driver-side provider artifact records keyed by exact package `Spec`.
+pub use provider::{ProviderFileRecord, ProviderTarget};
 /// The run chain's public face: [`Session`] (`Session::builder()` —
 /// the compose door), [`Compiled`] — the yield, [`RunError`]. The
 /// staged vocabulary ([`rut_compiler::StagedPkg`], the walk's rows) and
 /// the engine's faces (the graph, the link pass) answer at
 /// `rut_compiler`'s root — every program composes through the frozen
 /// [`Bundle`] door.
-pub use run::{Compiled, RunError, Session, SessionBuilder};
+pub use run::{Compiled, Diag, RunError, Session, SessionBuilder};
+pub use rut_compiler::{Emitted, HostDemandRow, OfferSig};

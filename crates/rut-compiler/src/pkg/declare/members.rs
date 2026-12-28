@@ -494,9 +494,9 @@ impl Compile<'_> {
         };
         let generics = generics.clone();
         let linkage = match linkage {
-            rut_ir::program::Linkage::Plain => Linkage::Plain,
-            rut_ir::program::Linkage::Host => Linkage::Host,
-            rut_ir::program::Linkage::Intrinsic => Linkage::Intrinsic,
+            rut_ir::Linkage::Plain => Linkage::Plain,
+            rut_ir::Linkage::Host => Linkage::Host,
+            rut_ir::Linkage::Intrinsic => Linkage::Intrinsic,
         };
         let struct_node = {
             let any = rut_ast::AnyHandle {

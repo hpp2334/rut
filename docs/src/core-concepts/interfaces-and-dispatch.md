@@ -255,13 +255,11 @@ The `flow` package's `Flow<E>` packages the shape with the adapters chained on �
 The engine's own contracts stand alone — no polymorphism machinery,
 no member-set checks: the one bracket marker `[disposal]` designates a
 body method (one per struct, the signature checked against the
-contract — dispatched through a designated slot, never an itable
-lookup), and the async protocol
-lives on the engine's own type in `builtin`, `Future<T>` — one cell
-the engine mints (`Op::MakeFuture` in the body that spells the async
-block — a spelled `async { }` or an `async function`'s desugared body —
-and the launcher natives) and `Op::Await` consumes. Its source declares no field and no
-constructor, so a user type cannot BE one. See
+contract — dispatched through a designated descriptor slot, never an
+itable lookup), and the async protocol lives on the engine's own type in
+`builtin`, `Future<T>` — one cell the compiler/runtime mints when an
+async body runs and the await intrinsics operate on. Its source declares
+no field and no constructor, so a user type cannot BE one. See
 [the async model](async-model.md),
 [interfaces](../reference/interfaces.md),
 and [the Rc heap](../reference/rc-heap.md).

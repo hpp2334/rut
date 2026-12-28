@@ -11,8 +11,7 @@
 //! the arm holds (`no member \`m\` on struct \`S\``). The old
 //! whole-path spellings (`unknown name \`A::b\``) are dead.
 
-use rut_ast::lexer::diag::Diag;
-use rut_ast::lexer::span::Span;
+use rut_driver::Diag;
 
 fn compile(src: &str) -> rut_driver::Compiled {
     rut_driver::Session::builder()
@@ -33,14 +32,14 @@ fn msgs(ds: &[Diag]) -> Vec<String> {
 #[test]
 fn an_unbound_head_names_the_type_at_the_head_segment() {
     let src = "offer function main() {\n    let r = JsonReader::of(\"x\");\n}\n";
-    let ds = compile(src).graph.diags;
+    let ds = compile(src).diags().to_vec();
     let ms = msgs(&ds);
     assert_eq!(ds.len(), 1, "one head miss, and nothing else: {ms:?}");
     assert_eq!(ms[0], "unknown type `JsonReader`", "{ms:?}");
     let lo = src.find("JsonReader").expect("the head segment") as u32;
     assert_eq!(
-        ds[0].span,
-        Span::new(lo, lo + 10),
+        (ds[0].start, ds[0].end),
+        (lo, lo + 10),
         "the diag squiggles the head's name, not the whole callee: {ds:?}"
     );
 }
@@ -53,14 +52,14 @@ fn an_enum_heads_member_miss_names_the_enum_at_the_member_segment() {
                offer function main() {\n\
                \x20   let x = Dial::hidden();\n\
                }\n";
-    let ds = compile(src).graph.diags;
+    let ds = compile(src).diags().to_vec();
     let ms = msgs(&ds);
     assert_eq!(ds.len(), 1, "one member miss, and nothing else: {ms:?}");
     assert_eq!(ms[0], "no member `hidden` on enum `Dial`", "{ms:?}");
     let lo = src.find("hidden").expect("the member segment") as u32;
     assert_eq!(
-        ds[0].span,
-        Span::new(lo, lo + 6),
+        (ds[0].start, ds[0].end),
+        (lo, lo + 6),
         "the diag squiggles the member segment: {ds:?}"
     );
 }
@@ -70,14 +69,14 @@ fn an_enum_heads_member_miss_names_the_enum_at_the_member_segment() {
 #[test]
 fn a_struct_heads_member_miss_names_the_struct_at_the_member_segment() {
     let src = "struct C { x: i32 ;\n\n               \x20   public function present() -> i32 { return 1; }\n               }\n                              offer function main() {\n               \x20   let v = C::missing();\n               }\n";
-    let ds = compile(src).graph.diags;
+    let ds = compile(src).diags().to_vec();
     let ms = msgs(&ds);
     assert_eq!(ds.len(), 1, "one member miss, and nothing else: {ms:?}");
     assert_eq!(ms[0], "no member `missing` on struct `C`", "{ms:?}");
     let lo = src.find("missing").expect("the member segment") as u32;
     assert_eq!(
-        ds[0].span,
-        Span::new(lo, lo + 7),
+        (ds[0].start, ds[0].end),
+        (lo, lo + 7),
         "the diag squiggles the member segment: {ds:?}"
     );
 }
@@ -88,7 +87,7 @@ fn a_struct_heads_member_miss_names_the_struct_at_the_member_segment() {
 #[test]
 fn a_builtin_heads_member_miss_names_the_builtin_type_at_the_member_segment() {
     let src = "offer function main() {\n    let b = bytes::nonsense();\n}\n";
-    let ds = compile(src).graph.diags;
+    let ds = compile(src).diags().to_vec();
     let ms = msgs(&ds);
     assert_eq!(ds.len(), 1, "one member miss, and nothing else: {ms:?}");
     assert_eq!(
@@ -97,8 +96,8 @@ fn a_builtin_heads_member_miss_names_the_builtin_type_at_the_member_segment() {
     );
     let lo = src.find("nonsense").expect("the member segment") as u32;
     assert_eq!(
-        ds[0].span,
-        Span::new(lo, lo + 8),
+        (ds[0].start, ds[0].end),
+        (lo, lo + 8),
         "the diag squiggles the member segment: {ds:?}"
     );
 }
@@ -112,7 +111,7 @@ fn a_builtin_heads_member_miss_names_the_builtin_type_at_the_member_segment() {
 #[test]
 fn a_core_name_head_keeps_the_not_in_scope_fix_at_the_head_segment() {
     let src = "offer function main() {\n    let p = panic::nope();\n}\n";
-    let ds = compile(src).graph.diags;
+    let ds = compile(src).diags().to_vec();
     let ms = msgs(&ds);
     assert_eq!(ds.len(), 1, "one head miss, and nothing else: {ms:?}");
     assert_eq!(
@@ -121,8 +120,8 @@ fn a_core_name_head_keeps_the_not_in_scope_fix_at_the_head_segment() {
     );
     let lo = src.find("panic").expect("the head segment") as u32;
     assert_eq!(
-        ds[0].span,
-        Span::new(lo, lo + 5),
+        (ds[0].start, ds[0].end),
+        (lo, lo + 5),
         "the diag squiggles the head's name: {ds:?}"
     );
 }

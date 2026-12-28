@@ -6,7 +6,9 @@
 //! modules, consumer-side declared conformance on its own type, and
 //! foreign generic interfaces in type position.
 
-use std::rc::Rc;
+mod common;
+
+use rut_host::HostEngine as _;
 
 /// Compile a module graph and run its `main`, returning the exit code.
 fn run_graph(modules: &[(&str, &str)]) -> i32 {
@@ -16,36 +18,25 @@ fn run_graph(modules: &[(&str, &str)]) -> i32 {
     // uses — the suites' negative shapes are satisfaction/closure
     // lanes, not nameability)
     for (spec, src) in modules {
-        let heads: Vec<&str> = modules
-            .iter()
-            .map(|(s, _)| *s)
-            .filter(|s| *s != *spec)
-            .collect();
+        let heads = common::imported_heads(src);
+        let head_refs: Vec<&str> = heads.iter().map(String::as_str).collect();
         program = program.pkg(
             rut_driver::Pkg::builder(spec, src)
-                .manifest(rut_driver::Manifest::lib(spec, &heads))
+                .manifest(rut_driver::Manifest::lib(spec, &head_refs))
                 .build(),
         );
     }
     let (root, _) = modules.last().expect("root");
     program = program.root(root);
-    let g = rut_driver::Session::builder()
-        .bundle(program.build())
-        .build()
-        .compile()
-        .expect("compile the graph");
-    assert!(g.graph.diags.is_empty(), "{:?}", g.graph.diags);
-    let limits = rut_vm::interp::Limits {
-        fuel: Some(1_000_000),
-        heap_limit_bytes: Some(4 * 1024 * 1024),
-    };
-    let mut vm = rut_vm::interp::Vm::builder()
-        .program(Rc::new(g.graph.program.expect("program")))
-        .limits(limits)
-        .hosts(rut_vm::interp::HostRegistry::new())
-        .build()
-        .expect("vm");
-    let n: i32 = vm.call("main", ()).expect("main runs");
+    let compiled = common::compile_clean(program.build());
+    let mut engine = common::build_engine(
+        compiled,
+        rut_host::ProviderPolicy::new(),
+        1_000_000,
+        Some(4 * 1024 * 1024),
+    );
+    let n: i32 = engine.call_offer("main", ()).expect("main runs");
+    common::drive_idle(&mut engine).expect("drive to idle");
     n
 }
 
@@ -54,14 +45,11 @@ fn compile_expect_err(modules: &[(&str, &str)]) -> Vec<String> {
     let mut program = rut_driver::Bundle::builder();
     // the same loose table as [`run_graph`]: every pkg names every other
     for (spec, src) in modules {
-        let heads: Vec<&str> = modules
-            .iter()
-            .map(|(s, _)| *s)
-            .filter(|s| *s != *spec)
-            .collect();
+        let heads = common::imported_heads(src);
+        let head_refs: Vec<&str> = heads.iter().map(String::as_str).collect();
         program = program.pkg(
             rut_driver::Pkg::builder(spec, src)
-                .manifest(rut_driver::Manifest::lib(spec, &heads))
+                .manifest(rut_driver::Manifest::lib(spec, &head_refs))
                 .build(),
         );
     }
@@ -72,7 +60,7 @@ fn compile_expect_err(modules: &[(&str, &str)]) -> Vec<String> {
         .build()
         .compile()
         .expect("compile the graph");
-    g.graph.diags.iter().map(|d| d.msg.clone()).collect()
+    g.diags().iter().map(|d| d.msg.clone()).collect()
 }
 
 const SHAPES: &str = "export interface Shape { function area(self) -> f64; }\nexport function describe(s: Shape) -> f64 { return s.area(); }\nexport function pick(k: bool) -> Shape {\n    if (k) { return Point { x: 1.0 }; }\n    return Circle { r: 2.0 };\n}\nexport struct Point implement Shape { public x: f64;\n    public function area(self) -> f64 { return self.x; }\n}\nexport struct Circle implement Shape { public r: f64;\n    public function area(self) -> f64 { return self.r; }\n}\n";
@@ -220,7 +208,7 @@ fn generic_foreign_interface_satisfied_by_local_type_static_dispatch() {
     // dispatches statically through the monomorphized member, and the
     // foreign generic interface spells in TYPE POSITION (`Wrap<i32>`)
     // exactly like a local one.
-    let extras = "import { Wrap } from \"traits\";\nstruct Box2<T> implement Wrap<T> { public v: T; \n    public function unwrap_or(self, d: T) -> T { return self.v; }\n}\nexport function make() -> Box2<i32> { return Box2 { v: 7 }; }\nexport function try_get(b: Box2<i32>) -> i32 { return b.unwrap_or(-1); }\n";
+    let extras = "import { Wrap } from \"traits\";\nexport struct Box2<T> implement Wrap<T> { public v: T; \n    public function unwrap_or(self, d: T) -> T { return self.v; }\n}\nexport function make() -> Box2<i32> { return Box2 { v: 7 }; }\nexport function try_get(b: Box2<i32>) -> i32 { return b.unwrap_or(-1); }\n";
     let out = run_graph(&[
         ("traits", WRAP),
         ("extras", extras),

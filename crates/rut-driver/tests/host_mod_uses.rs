@@ -3,9 +3,10 @@
 //! `myhost::net::tls::handshake`) and the leaf binds through the
 //! foreigns gate against the dep exports' path-qualified row; calling
 //! it executes the embedder-registered body end to end. The same
-//! visibility law as lib deps holds: `pub mod` edges (a bare `mod` is
-//! invisible from outside), `pub host fn` leaves (a bare `host fn` is
-//! private), and each leaf must be declared in the walked module.
+//! visibility law as lib deps holds: exported module edges
+//! (`export * as net from "./net"`), exported `export host function`
+//! leaves (an unannotated `host function` is file-private), and each
+//! leaf must be declared in the walked module.
 //!
 //! The brace law (the residue plan's L3): a braced leaf binds exactly
 //! as its unbraced kin — the grammar pops the single-name leaf into
@@ -19,10 +20,9 @@
 //! binds the root row exactly as before, and flat host pkgs are
 //! byte-identical.
 
+mod common;
+use common as rut_vm;
 use std::collections::BTreeMap;
-
-use rut_vm::interp::Vm;
-use rut_vm::HostPkg;
 
 fn mod_source(file: &str, text: &str) -> rut_compiler::ModuleSource {
     rut_compiler::ModuleSource {
@@ -54,20 +54,17 @@ fn myhost() -> rut_driver::Pkg {
         .build()
 }
 
-fn graph_of(c: Result<rut_driver::Compiled, rut_driver::RunError>) -> rut_compiler::GraphOutput {
+fn graph_of(c: Result<rut_driver::Compiled, rut_driver::RunError>) -> common::GraphOutput {
     match c {
-        Ok(c) => c.graph,
-        Err(e) => rut_compiler::GraphOutput {
-            diags: vec![rut_ast::lexer::diag::Diag::new(
-                rut_ast::lexer::span::Span::new(0, 0),
-                e.msg,
-            )],
+        Ok(c) => common::GraphOutput::from_compiled(c.clone()),
+        Err(e) => common::GraphOutput {
+            diags: vec![common::test_diag(e.msg)],
             program: None,
         },
     }
 }
 
-fn compile(host: rut_driver::Pkg, src: &str) -> rut_compiler::GraphOutput {
+fn compile(host: rut_driver::Pkg, src: &str) -> common::GraphOutput {
     let head = host.name().to_string();
     let program = rut_driver::Bundle::builder()
         .pkg(host)
@@ -272,51 +269,24 @@ fn a_bare_mod_edge_is_invisible_from_outside() {
 
 #[test]
 fn a_qualified_host_call_runs_the_registered_body() {
-    // the e2e: a rut unit imports `myhost::net::{ connect }` and CALLS
-    // it; the mock row (`net::connect`) executes — the registered
-    // body's answer comes back through the bound leaf
-    let mut pkg = HostPkg::new("myhost");
-    pkg.register::<_, (), bool, _>(("index.rut", "legacy_ping"), |_vm: &mut Vm| true);
-    pkg.register::<_, (&str,), i64, _>(("net.rut", "connect"), |_vm: &mut Vm, url: &str| {
-        url.len() as i64
-    });
-    pkg.register::<_, (i64,), i64, _>(("net/tls.rut", "handshake"), |_vm: &mut Vm, c: i64| c * 2);
-    let program = rut_driver::Bundle::builder()
-        .pkg(myhost())
+    // the e2e: a rut unit imports the myhost fixture's rows and CALLS
+    // them through the provider policy
+    let src = "import { legacy_ping, net } from \"myhost\";\n\noffer function main() -> i64 {\n    if (!legacy_ping()) { return 1; }\n    let o = net::connect(\"abc\");\n    let _p = net::tls::handshake(o);\n    return 6;\n}\n";
+    let mut b = rut_driver::Bundle::builder().root("app");
+    for p in common::fixture_pkgs("myhost") {
+        b = b.pkg(p.clone());
+    }
+    let program = b
         .pkg(
-            // the app DECLARES its use (the myhost host surface)
-            rut_driver::Pkg::builder(
-                "app",
-                "import { connect } from \"myhost\";\nimport { handshake } from \"myhost\";\nimport { legacy_ping } from \"myhost\";\n\noffer function main() -> i64 {\n    let _ = legacy_ping();\n    return handshake(connect(\"abc\"));\n}\n",
-            )
-            .manifest(rut_driver::Manifest::lib("app", &["myhost"]))
-            .build(),
+            rut_driver::Pkg::builder("app", src)
+                .manifest(rut_driver::Manifest::lib("app", &["myhost"]))
+                .build(),
         )
-        .root("app")
         .build();
-    let compiled = rut_driver::Session::builder()
-        .bundle(program)
-        .host(pkg.build())
-        .build()
-        .compile()
-        .expect("compiles");
-    assert!(
-        compiled.graph.diags.is_empty(),
-        "{:?}",
-        compiled.graph.diags
-    );
-    let prog = std::rc::Rc::new(compiled.graph.program.expect("linked"));
-    let mut vm = rut_vm::interp::Vm::builder()
-        .program(prog)
-        .limits(rut_vm::interp::Limits::default())
-        .hosts(compiled.hosts)
-        .build()
-        .expect("boots");
+    let limits = rut_vm::interp::Limits::default();
+    let mut vm = common::boot_program(program, limits, None);
     let n: i64 = vm.call("main", ()).expect("runs");
-    assert_eq!(
-        n, 6,
-        "connect(\"abc\") = 3, handshake(3) = 6 — the mock bodies ran"
-    );
+    assert_eq!(n, 6, "the fixture bodies ran");
 }
 
 #[test]

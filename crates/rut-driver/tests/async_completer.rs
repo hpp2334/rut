@@ -9,6 +9,8 @@
 //! `Future<str> was not minted` at the mint call. This pins the lane
 //! end to end: `completer<?str>()` mints, resolves, and drains.
 
+mod common;
+use common as rut_vm;
 use rut_vm::interp::{Limits, Vm};
 
 /// Compile `src`, run `main`, and drain the driving loop.
@@ -26,12 +28,15 @@ fn run_main(src: &str) -> Result<(), String> {
         .build()
         .compile()
         .map_err(|e| e.msg)?;
-    if !compiled.graph.diags.is_empty() {
-        return Err(format!("{:?}", compiled.graph.diags));
+    if !common::GraphOutput::from_compiled(compiled.clone())
+        .diags
+        .is_empty()
+    {
+        return Err(format!(
+            "{:?}",
+            common::GraphOutput::from_compiled(compiled.clone()).diags
+        ));
     }
-    compiled
-        .hosts
-        .verify_against(&compiled.host_plan().expected());
     let limits = Limits {
         fuel: Some(2_000_000),
         heap_limit_bytes: Some(16 * 1024 * 1024),

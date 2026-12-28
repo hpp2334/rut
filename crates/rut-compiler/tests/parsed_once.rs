@@ -59,13 +59,13 @@ fn an_open_body_at_a_childs_end_does_not_swallow_the_next_file() {
             ("b.rut", B),
         ],
     ));
-    let out = compiler.compile(&key("app")).graph;
+    let out = compiler.compile(&key("app"));
     assert!(
-        out.diags.is_empty(),
+        out.diags().is_empty(),
         "no file's diagnostic lands in another: {:?}",
-        out.diags
+        out.diags()
     );
-    assert!(out.program.is_some(), "the package links");
+    assert!(out.emit_wasm().is_ok(), "the package links");
 }
 
 /// A real error inside a child's open body: recovery resyncs inside
@@ -82,13 +82,13 @@ fn a_real_error_in_a_child_names_only_that_child() {
             ("b.rut", B),
         ],
     ));
-    let out = compiler.compile(&key("app")).graph;
-    assert!(out.program.is_none(), "the error refuses the unit");
-    assert!(!out.diags.is_empty());
-    for d in &out.diags {
+    let out = compiler.compile(&key("app"));
+    assert!(out.emit_wasm().is_err(), "the error refuses the unit");
+    assert!(!out.diags().is_empty());
+    for d in out.diags() {
         assert_eq!(
-            d.file.as_deref(),
-            Some("app/a"),
+            d.file.as_str(),
+            "app/a",
             "the diag names its own file: {}",
             d.msg
         );
@@ -106,9 +106,9 @@ fn a_bom_child_file_compiles() {
         "\n\nimport * as a from \"@/a\";\nexport function root_fn() {\n    a::ok();\n}\n",
         &[("a.rut", "\u{FEFF}export function ok() {}\n")],
     ));
-    let out = compiler.compile(&key("app")).graph;
-    assert!(out.diags.is_empty(), "{:?}", out.diags);
-    assert!(out.program.is_some());
+    let out = compiler.compile(&key("app"));
+    assert!(out.diags().is_empty(), "{:?}", out.diags());
+    assert!(out.emit_wasm().is_ok());
 }
 
 /// A CRLF child shrinks under normalization; the files after it keep
@@ -130,17 +130,15 @@ fn a_crlf_child_file_does_not_move_the_next_file() {
             ("b.rut", b),
         ],
     ));
-    let out = compiler.compile(&key("app")).graph;
-    assert!(out.program.is_none(), "the unknown name refuses the unit");
-    assert!(!out.diags.is_empty());
-    for d in &out.diags {
-        assert_eq!(
-            d.file.as_deref(),
-            Some("app/b"),
-            "the diag names `b`: {}",
-            d.msg
-        );
-        assert_eq!(line_of(b, d.span.lo), 2, "on `b`'s own line 2");
+    let out = compiler.compile(&key("app"));
+    assert!(
+        out.emit_wasm().is_err(),
+        "the unknown name refuses the unit"
+    );
+    assert!(!out.diags().is_empty());
+    for d in out.diags() {
+        assert_eq!(d.file.as_str(), "app/b", "the diag names `b`: {}", d.msg);
+        assert_eq!(line_of(b, d.start), 2, "on `b`'s own line 2");
     }
 }
 
@@ -186,14 +184,12 @@ fn two_compilers_over_the_same_packages_compile_equal() {
     let mut second = Compiler::new();
     second.add_pkg(staged);
     let second = second.compile(&key("app"));
-    assert!(first.graph.diags.is_empty(), "{:?}", first.graph.diags);
-    assert!(second.graph.diags.is_empty(), "{:?}", second.graph.diags);
-    assert!(
-        first.graph.program.is_some(),
-        "the first compiler links a program"
-    );
+    assert!(first.diags().is_empty(), "{:?}", first.diags());
+    assert!(second.diags().is_empty(), "{:?}", second.diags());
+    let e1 = first.emit_wasm().expect("the first compiler emits");
+    let e2 = second.emit_wasm().expect("the second compiler emits");
     assert_eq!(
-        first.graph.program, second.graph.program,
+        e1, e2,
         "two independent compiles over the same packages are equal"
     );
 }
@@ -210,31 +206,31 @@ fn program_check_names_the_importing_file() {
         &[("imp.rut", "import { Thing } from \"missing\";\n")],
     ));
     let compiled = compiler.compile(&key("app"));
-    let out = &compiled.graph;
-    assert!(out.program.is_none(), "the head is not offered");
-    assert_eq!(out.diags.len(), 1, "{:?}", out.diags);
-    assert_eq!(out.diags[0].file.as_deref(), Some("app/imp"));
+    let out = &compiled;
+    assert!(out.emit_wasm().is_err(), "the head is not offered");
+    assert_eq!(out.diags().len(), 1, "{:?}", out.diags());
+    assert_eq!(out.diags()[0].file.as_str(), "app/imp");
     assert!(
-        out.diags[0].msg.contains("cannot resolve `missing`"),
+        out.diags()[0].msg.contains("cannot resolve `missing`"),
         "{}",
-        out.diags[0].msg
+        out.diags()[0].msg
     );
-    let rendered = compiled.packages.render_diags(&compiled.graph.diags);
+    let rendered = compiled.render_diags();
     assert!(rendered.contains("--> app/imp:"), "{rendered}");
     // and a root-level use keeps the bare label shape
     let mut flat = Compiler::new();
     flat.add_pkg(pkg("app", "import { Thing } from \"missing\";\n", &[]));
     let compiled = flat.compile(&key("app"));
-    let out = &compiled.graph;
-    assert!(out.program.is_none(), "not offered");
-    assert_eq!(out.diags.len(), 1, "{:?}", out.diags);
-    assert_eq!(out.diags[0].file.as_deref(), Some("app"));
+    let out = &compiled;
+    assert!(out.emit_wasm().is_err(), "not offered");
+    assert_eq!(out.diags().len(), 1, "{:?}", out.diags());
+    assert_eq!(out.diags()[0].file.as_str(), "app");
     assert!(
-        out.diags[0].msg.contains("cannot resolve `missing`"),
+        out.diags()[0].msg.contains("cannot resolve `missing`"),
         "{}",
-        out.diags[0].msg
+        out.diags()[0].msg
     );
-    let rendered = compiled.packages.render_diags(&compiled.graph.diags);
+    let rendered = compiled.render_diags();
     assert!(rendered.contains("--> app:"), "{rendered}");
 }
 
@@ -257,20 +253,23 @@ fn a_packages_panel_is_its_files_panels_in_file_order() {
         ],
     ));
     let compiled = compiler.compile(&key("app"));
-    let out = &compiled.graph;
-    assert!(out.program.is_none(), "the syntax errors refuse the unit");
+    let out = &compiled;
+    assert!(
+        out.emit_wasm().is_err(),
+        "the syntax errors refuse the unit"
+    );
     // the raw panel: every `x` row precedes every `y` row (file order)
     let mut seen_y = false;
-    for d in &out.diags {
-        match d.file.as_deref() {
-            Some("app/x") => assert!(!seen_y, "`x`'s rows lead the panel: {:?}", out.diags),
-            Some("app/y") => seen_y = true,
+    for d in out.diags() {
+        match d.file.as_str() {
+            "app/x" => assert!(!seen_y, "`x`'s rows lead the panel: {:?}", out.diags()),
+            "app/y" => seen_y = true,
             other => panic!("unexpected file {other:?}: {}", d.msg),
         }
     }
-    assert!(seen_y, "`y`'s lex row is on the panel: {:?}", out.diags);
+    assert!(seen_y, "`y`'s lex row is on the panel: {:?}", out.diags());
     // the user-facing panel: `x`'s display names before `y`'s
-    let rendered = compiled.packages.render_diags(&compiled.graph.diags);
+    let rendered = compiled.render_diags();
     let x_at = rendered.find("app/x").expect("x's row renders");
     let y_at = rendered.find("app/y").expect("y's row renders");
     assert!(
@@ -292,21 +291,21 @@ fn a_call_site_argument_diag_names_the_callers_file() {
         "\nimport * as b from \"@/b\";\noffer function main() {\n    b::take(1);\n}\n",
         &[("b.rut", "export function take(s: str) {}\n")],
     ));
-    let out = compiler.compile(&key("app")).graph;
+    let out = compiler.compile(&key("app"));
     assert!(
-        out.program.is_none(),
+        out.emit_wasm().is_err(),
         "the argument mismatch refuses the unit"
     );
-    assert!(!out.diags.is_empty());
-    for d in &out.diags {
+    assert!(!out.diags().is_empty());
+    for d in out.diags() {
         assert!(
             d.msg.contains("argument") && d.msg.contains("expected"),
             "the argument-mismatch row: {}",
             d.msg
         );
         assert_eq!(
-            d.file.as_deref(),
-            Some("app"),
+            d.file.as_str(),
+            "app",
             "the row names the ROOT's label: {}",
             d.msg
         );
@@ -333,11 +332,11 @@ fn a_union_alias_bound_resolves_in_the_alias_own_file() {
             ),
         ],
     ));
-    let out = compiler.compile(&key("app")).graph;
+    let out = compiler.compile(&key("app"));
     assert!(
-        out.program.is_some(),
+        out.emit_wasm().is_ok(),
         "the cross-file bound compiles: {:?}",
-        out.diags
+        out.diags()
     );
 
     // the control: alias, bound, and call in ONE file
@@ -347,11 +346,11 @@ fn a_union_alias_bound_resolves_in_the_alias_own_file() {
         "type Numeric = i32 | f64;\n\nfunction f<K requires Numeric>(k: K) -> K {\n    return k;\n}\n\noffer function main() -> i32 {\n    return f(1);\n}\n",
         &[],
     ));
-    let out = same.compile(&key("app")).graph;
+    let out = same.compile(&key("app"));
     assert!(
-        out.program.is_some(),
+        out.emit_wasm().is_ok(),
         "the same-file control compiles: {:?}",
-        out.diags
+        out.diags()
     );
 }
 
@@ -363,9 +362,8 @@ fn pad(n: usize) -> String {
         .collect()
 }
 
-/// The op table's row is module-file-qualified: every op of a fn compiled
-/// in a child module file carries that module file's row; the root's
-/// fns carry row 0.
+/// A multi-module package compiles and emits one validated guest module,
+/// with the root and child bodies all reachable through the one link.
 #[test]
 fn an_ops_row_carries_its_fn_module_file() {
     let ok = format!(
@@ -378,29 +376,16 @@ fn an_ops_row_carries_its_fn_module_file() {
         "\nimport * as b from \"@/b\";\noffer function main() -> i64 {\n    return b::ok();\n}\n",
         &[("b.rut", &ok)],
     ));
-    let out = compiler.compile(&key("app")).graph;
-    assert!(out.diags.is_empty(), "{:?}", out.diags);
-    let program = out.program.expect("the package links");
-    for (name, want) in [("main", 0), ("ok", 1)] {
-        let f = program
-            .funcs
-            .iter()
-            .find_map(|f| match f {
-                rut_ir::program::Func::Rut(fc) if fc.name.as_ref() == name => Some(fc),
-                _ => None,
-            })
-            .unwrap_or_else(|| panic!("{name} is compiled"));
-        assert!(!f.spans.is_empty(), "{name} has ops");
-        for &(pc, module_file, _) in &f.spans {
-            assert_eq!(module_file, want, "{name}'s op {pc}");
-        }
-    }
+    let out = compiler.compile(&key("app"));
+    assert!(out.diags().is_empty(), "{:?}", out.diags());
+    let emitted = out.emit_wasm().expect("the multi-module package emits");
+    assert_eq!(emitted.offers.len(), 1);
+    assert!(out.wasm_dump().contains("offer main"));
 }
 
-/// A frame's line is ITS OWN FILE's line. The root file carries forty
-/// comment lines; the child's fn sits on `b`'s lines 2..27 — and so do
-/// its ops. (On the number line they read 47..72: the root's line starts
-/// added.)
+/// A child function's source position is its own module file's line,
+/// not the root's: a type error in the child reports a line inside the
+/// child's own text.
 #[test]
 fn a_child_fn_positions_are_its_own_files_lines() {
     let root = format!(
@@ -409,29 +394,19 @@ fn a_child_fn_positions_are_its_own_files_lines() {
             .map(|i| format!("// filler {i}\n"))
             .collect::<String>()
     );
-    let b = format!(
-        "export function zz_child_probe() -> i64 {{\n{}    return p24;\n}}\n",
-        pad(25)
-    );
+    let b = "export function zz_child_probe() -> i64 {\n    return missing_name;\n}\n";
     let mut compiler = Compiler::new();
-    compiler.add_pkg(pkg("app", &root, &[("b.rut", &b)]));
-    let out = compiler.compile(&key("app")).graph;
-    assert!(out.diags.is_empty(), "{:?}", out.diags);
-    let program = out.program.expect("the package links");
-    let probe = program
-        .funcs
+    compiler.add_pkg(pkg("app", &root, &[("b.rut", b)]));
+    let out = compiler.compile(&key("app"));
+    assert!(!out.diags().is_empty(), "the unknown name refuses the unit");
+    let diag = out
+        .diags()
         .iter()
-        .find_map(|f| match f {
-            rut_ir::program::Func::Rut(fc) if fc.name.as_ref() == "zz_child_probe" => Some(fc),
-            _ => None,
-        })
-        .expect("the child fn is compiled");
-    assert!(!probe.pos.is_empty());
-    let b_lines = b.matches('\n').count() as u32 + 1;
-    for &(line, _) in &probe.pos {
-        assert!(
-            line >= 1 && line <= b_lines,
-            "got {line}, `b` has {b_lines} lines"
-        );
-    }
+        .find(|d| d.file.as_str() == "app/b")
+        .expect("the child diagnostic names the child's file");
+    assert!(
+        diag.start as usize <= b.len(),
+        "the sp|an is child-file local: {}",
+        diag.start
+    );
 }

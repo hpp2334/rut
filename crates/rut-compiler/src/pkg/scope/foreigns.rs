@@ -36,6 +36,13 @@ impl<'a> PkgScope<'a> {
         self.foreign_generic_impls.get(&name).cloned()
     }
 
+    /// Record an imported generic template's declared impl rows — the
+    /// iface-object rows (placeholder arguments) the per-instantiation
+    /// substitution reads.
+    pub(crate) fn record_foreign_generic_impls(&mut self, name: IdentId, rows: Vec<TypeId>) {
+        self.foreign_generic_impls.insert(name, rows);
+    }
+
     /// The pairs that cross INTO this consumer, by the type's row — the
     /// export row's crossable list, recorded at bind. `None` = the row
     /// arrived with no export record (its declaring package laid no

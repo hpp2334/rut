@@ -12,6 +12,7 @@
 //! files through the Pkg builder (and the source-zip host tests in
 //! `decl_sources.rs`/`host_mod_tree.rs`).
 
+mod common;
 use std::collections::BTreeMap;
 
 use rut_compiler::ModuleSource;
@@ -20,7 +21,7 @@ use rut_driver::Pkg;
 /// The consumer compile: the dep world mounted beside an `app` that
 /// declares the LAST dep (its own head), the standard harness fold (a
 /// chain refusal becomes the span-0 diag the graph lanes carry).
-fn compiled_with(deps: &[Pkg], consumer_src: &str) -> rut_compiler::GraphOutput {
+fn compiled_with(deps: &[Pkg], consumer_src: &str) -> common::GraphOutput {
     let head = deps.last().expect("a dep world").name().to_string();
     let mut program = rut_driver::Bundle::builder();
     for dep in deps {
@@ -39,12 +40,9 @@ fn compiled_with(deps: &[Pkg], consumer_src: &str) -> rut_compiler::GraphOutput 
         .build()
         .compile()
     {
-        Ok(c) => c.graph,
-        Err(e) => rut_compiler::GraphOutput {
-            diags: vec![rut_ast::lexer::diag::Diag::new(
-                rut_ast::lexer::span::Span::new(0, 0),
-                e.msg,
-            )],
+        Ok(c) => common::GraphOutput::from_compiled(c.clone()),
+        Err(e) => common::GraphOutput {
+            diags: vec![common::test_diag(e.msg)],
             program: None,
         },
     }
@@ -170,11 +168,15 @@ fn a_source_tree_collects_exactly_as_before() {
         .compile()
         .expect("the source tree compiles");
     assert!(
-        compiled.graph.diags.is_empty(),
+        common::GraphOutput::from_compiled(compiled.clone())
+            .diags
+            .is_empty(),
         "{:?}",
-        compiled.graph.diags
+        common::GraphOutput::from_compiled(compiled.clone()).diags
     );
-    assert!(compiled.graph.program.is_some());
+    assert!(common::GraphOutput::from_compiled(compiled.clone())
+        .program
+        .is_some());
 }
 
 #[test]

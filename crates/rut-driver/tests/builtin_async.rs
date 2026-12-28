@@ -2,6 +2,8 @@
 //! deps and no host offers imports `Future`, `launch_future`, `sleep`, and
 //! `completer`/`Completer` straight from `builtin` and runs.
 
+mod common;
+use common as rut_vm;
 use rut_vm::interp::{Vm, Wait};
 
 const PROBE_BODY: &str = r#"
@@ -39,18 +41,27 @@ fn run(src: &str) -> (String, u64) {
         .compile()
         .expect("compose");
     assert!(
-        compiled.graph.diags.is_empty(),
+        common::GraphOutput::from_compiled(compiled.clone())
+            .diags
+            .is_empty(),
         "diags: {:?}",
-        compiled.graph.diags
+        common::GraphOutput::from_compiled(compiled.clone()).diags
     );
     let mut vm = Vm::new_from_compiled(compiled)
         .expect("compiled parts")
         .build()
         .expect("vm");
     let answer: String = vm.call::<_, String>("main", ()).expect("main");
-    vm.run_until_idle(Wait::NonBlock).expect("drive tasks");
-    assert_eq!(vm.pending_tasks(), 0, "tasks drained");
-    (answer, vm.now_ms())
+    for _ in 0..100 {
+        vm.run_until_idle(Wait::NonBlock).expect("drive tasks");
+        if vm.pending_tasks() == 0 {
+            return (answer, vm.now_ms());
+        }
+        if let Some(d) = vm.next_deadline() {
+            vm.set_now(d);
+        }
+    }
+    panic!("tasks did not drain: {} pending", vm.pending_tasks());
 }
 
 #[test]

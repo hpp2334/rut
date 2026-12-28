@@ -255,7 +255,7 @@ fn linker_skips_open_rows_and_lays_closed_ones() {
 
 #[test]
 fn contract_names_are_present() {
-    const NAMES: [&str; 60] = [
+    const NAMES: [&str; 53] = [
         "NodeId",
         "NodeKey",
         "GenericParamKey",
@@ -285,7 +285,6 @@ fn contract_names_are_present() {
         "LocalTy",
         "LocalBody",
         "LocalIface",
-        "LocalConst",
         "LocalSlot",
         "ModuleRow",
         "ModuleSurface",
@@ -302,8 +301,6 @@ fn contract_names_are_present() {
         "IfaceMethodKeys",
         "BodyEntry",
         "Specialization",
-        "ConstKey",
-        "PoolConst",
         "Template",
         "DispatchRows",
         "HostRowRecord",
@@ -312,10 +309,6 @@ fn contract_names_are_present() {
         "PkgCompiledData",
         "Numbering",
         "Linker",
-        "Unsettled",
-        "for_each_type_id",
-        "unsettled_ref",
-        "map_refs",
     ];
     const DEF_KEYWORDS: [&str; 7] = ["struct", "enum", "trait", "type", "fn", "const", "mod"];
     let srcs = all_workspace_src();
@@ -492,7 +485,7 @@ fn graph_nodes_have_no_positional_index() {
 
 #[test]
 fn public_labels_spell_the_key() {
-    use rut_driver::{Bundle, Manifest, Pkg};
+    use rut_compiler::{Compiler, Manifest, ModuleSource, Spec, StagedPkg};
     let src = r#"
 struct Pair<A, B> { public a: A; public b: B; }
 function cap(x: i32) -> i32 { let f = function() -> i32 { return x; }; return f(); }
@@ -503,25 +496,27 @@ offer function main() -> i32 {
     return cap(3);
 }
 "#;
-    let pkg = Pkg::builder("app", src)
-        .manifest(Manifest::lib("app", &[]))
-        .build();
-    let g = rut_driver::Session::builder()
-        .bundle(Bundle::builder().pkg(pkg).root("app").build())
-        .build()
-        .compile()
-        .expect("compile")
-        .graph;
-    assert!(g.diags.is_empty(), "{:?}", g.diags);
-    let p = g.program.unwrap();
-    let names: Vec<&str> = p.types.rows.iter().map(|r| r.name.text.as_ref()).collect();
-    assert!(names.contains(&"Pair<i64, str>"), "{names:?}");
-    assert!(names.contains(&"Array<i32>"), "{names:?}");
-    assert!(names.contains(&"?i32"), "{names:?}");
-    assert!(
-        names.iter().any(|n| n.contains("function() -> i32")),
-        "{names:?}"
-    );
+    let spec = Spec::of("app", 1).expect("a package name");
+    let mut compiler = Compiler::new();
+    compiler.add_pkg(StagedPkg {
+        spec: spec.clone(),
+        files: vec![ModuleSource::root(src.to_string())],
+        manifest: Manifest::lib("app", &[]),
+        declared_by: None,
+        engine_builtin: false,
+    });
+    let out = compiler.compile(&spec);
+    assert!(out.diags().is_empty(), "{:?}", out.diags());
+    let emitted = out.emit_wasm().expect("the program emits");
+    let has = |label: &str| {
+        emitted
+            .module
+            .windows(label.len())
+            .any(|w| w == label.as_bytes())
+    };
+    for label in ["Pair<i64, str>", "Array<i32>", "?i32", "function() -> i32"] {
+        assert!(has(label), "the static type table spells `{label}`");
+    }
 }
 
 /// The function body of `signature` in `src` (brace-balanced; these
@@ -678,7 +673,6 @@ fn local_id_indexes_and_boot_key_of() {
         "pub(crate) bodies: Vec<u32>",
         "pub(crate) ifaces: Vec<Option<u32>>",
         "pub(crate) slots: Vec<u32>",
-        "pub(crate) consts: Vec<u32>",
     ] {
         assert!(
             numbering.contains(field),
@@ -691,7 +685,6 @@ fn local_id_indexes_and_boot_key_of() {
         "types: vec![None; data.types.len()]",
         "bodies: vec![u32::MAX; data.bodies.len()]",
         "ifaces: vec![None; data.ifaces.len()]",
-        "consts: vec![u32::MAX; data.consts.len()]",
     ] {
         assert!(
             run.contains(needle),
@@ -770,7 +763,7 @@ fn structural_opt_and_entry_label_cases() {
 
 #[test]
 fn public_labels_cover_nested_opt_and_capture_cell() {
-    use rut_driver::{Bundle, Manifest, Pkg};
+    use rut_compiler::{Compiler, Manifest, ModuleSource, Spec, StagedPkg};
     let src = r#"
 offer function main() -> i32 {
     let x: ??i32 = nil;
@@ -778,20 +771,25 @@ offer function main() -> i32 {
     return 0;
 }
 "#;
-    let pkg = Pkg::builder("app", src)
-        .manifest(Manifest::lib("app", &[]))
-        .build();
-    let g = rut_driver::Session::builder()
-        .bundle(Bundle::builder().pkg(pkg).root("app").build())
-        .build()
-        .compile()
-        .expect("compile")
-        .graph;
-    assert!(g.diags.is_empty(), "{:?}", g.diags);
-    let p = g.program.unwrap();
-    let names: Vec<&str> = p.types.rows.iter().map(|r| r.name.text.as_ref()).collect();
+    let spec = Spec::of("app", 1).expect("a package name");
+    let mut compiler = Compiler::new();
+    compiler.add_pkg(StagedPkg {
+        spec: spec.clone(),
+        files: vec![ModuleSource::root(src.to_string())],
+        manifest: Manifest::lib("app", &[]),
+        declared_by: None,
+        engine_builtin: false,
+    });
+    let out = compiler.compile(&spec);
+    assert!(out.diags().is_empty(), "{:?}", out.diags());
+    let emitted = out.emit_wasm().expect("the program emits");
     assert!(
-        names.contains(&"??i32"),
-        "nested structural opts spell structurally: {names:?}"
+        emitted.module.windows("??i32".len()).any(|w| w == b"??i32"),
+        "nested structural opts spell structurally"
+    );
+    let capture = b"#cell@";
+    assert!(
+        emitted.module.windows(capture.len()).any(|w| w == capture),
+        "binding capture cell rows carry their stored keyed labels"
     );
 }

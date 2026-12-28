@@ -2,6 +2,7 @@
 //! vocabulary, so a field or signature that merely SPELLS it compiles
 //! (the literal/index/call lowerings are later phases).
 
+mod common;
 #[test]
 fn map_in_a_field_and_signature_compiles() {
     let src = r#"
@@ -19,9 +20,11 @@ function keep(m: map<str, i32>) -> map<str, i32> {
         .compile()
         .expect("map in a field/signature compiles");
     assert!(
-        compiled.graph.diags.is_empty(),
+        common::GraphOutput::from_compiled(compiled.clone())
+            .diags
+            .is_empty(),
         "unexpected diags: {:?}",
-        compiled.graph.diags
+        common::GraphOutput::from_compiled(compiled.clone()).diags
     );
 }
 
@@ -33,12 +36,7 @@ fn map_needs_two_type_arguments() {
         .build()
         .compile()
         .expect("compile reports");
-    let msgs: Vec<&str> = compiled
-        .graph
-        .diags
-        .iter()
-        .map(|d| d.msg.as_str())
-        .collect();
+    let msgs: Vec<&str> = compiled.diags().iter().map(|d| d.msg.as_str()).collect();
     assert!(
         msgs.iter().any(|m| m.contains("two type arguments")),
         "the arity message names the shape: {msgs:?}"

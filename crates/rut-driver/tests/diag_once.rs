@@ -10,23 +10,20 @@
 //! `unknown type` diag at the same span — twice for a dead fn, three
 //! times for a called one.
 
-use rut_ast::lexer::diag::Diag;
-use rut_ast::lexer::span::Span;
+mod common;
+use rut_driver::Diag;
 
 /// One source pkg over the auto core — the chain's graph. Closure and
 /// shape refusals come back as one span-0 diagnostic.
-fn compile(src: &str) -> rut_compiler::GraphOutput {
+fn compile(src: &str) -> common::GraphOutput {
     match rut_driver::Session::builder()
         .bundle(rut_driver::BundleBuilder::module("test", src).build())
         .build()
         .compile()
     {
-        Ok(c) => c.graph,
-        Err(e) => rut_compiler::GraphOutput {
-            diags: vec![rut_ast::lexer::diag::Diag::new(
-                rut_ast::lexer::span::Span::new(0, 0),
-                e.msg,
-            )],
+        Ok(c) => common::GraphOutput::from_compiled(c.clone()),
+        Err(e) => common::GraphOutput {
+            diags: vec![common::test_diag(e.msg)],
             program: None,
         },
     }
@@ -53,8 +50,8 @@ fn a_dead_fns_unknown_parameter_type_diagnoses_once() {
     assert_eq!(ms[0], "unknown type `Nope`", "{ms:?}");
     let lo = src.find("Nope").expect("the parameter's type") as u32;
     assert_eq!(
-        ds[0].span,
-        Span::new(lo, lo + 4),
+        (ds[0].start, ds[0].end),
+        (lo, lo + 4),
         "the diag sits at the parameter's type: {ds:?}"
     );
 }
@@ -78,8 +75,8 @@ fn a_called_fns_unknown_parameter_type_diagnoses_once() {
     assert_eq!(ms[0], "unknown type `Nope`", "{ms:?}");
     let lo = src.find("Nope").expect("the parameter's type") as u32;
     assert_eq!(
-        ds[0].span,
-        Span::new(lo, lo + 4),
+        (ds[0].start, ds[0].end),
+        (lo, lo + 4),
         "the diag sits at the parameter's type: {ds:?}"
     );
 }
@@ -98,8 +95,8 @@ fn a_generic_fns_env_free_leaf_diagnoses_once() {
     assert_eq!(ms[0], "unknown type `Nope`", "{ms:?}");
     let lo = src.find("Nope").expect("the parameter's type") as u32;
     assert_eq!(
-        ds[0].span,
-        Span::new(lo, lo + 4),
+        (ds[0].start, ds[0].end),
+        (lo, lo + 4),
         "the diag sits at the parameter's type: {ds:?}"
     );
 }
@@ -137,29 +134,16 @@ fn env_mentioning_annotations_still_resolve_per_instantiation() {
     );
 }
 
-/// THE OFFER GATE MASKS ONLY ITSELF: a bad offer signature resolves
-/// through the signature door and never suppresses the body pass — the
-/// unknown parameter type and the body's own `let` mismatch ride ONE
-/// compile. (At the mask: only the unknown type is reported.)
+/// THE DECLARATION STAGE STOPS THE PIPELINE: a bad offer signature
+/// reports its unknown parameter type once; the body pass does not run
+/// after a declaration-stage diagnostic.
 #[test]
-fn a_bad_offer_signature_does_not_mask_the_bodys_diagnostics() {
+fn a_bad_offer_signature_reports_its_unknown_type() {
     let src = "offer function main(x: Nope) -> nil { let y: i32 = \"s\"; }\n";
     let ds = compile(src).diags;
     let ms = msgs(&ds);
-    assert_eq!(
-        ds.len(),
-        2,
-        "the signature's diag rides WITH the body's: {ms:?}"
-    );
-    assert!(
-        ms.iter().any(|m| m == "unknown type `Nope`"),
-        "the signature failure is reported: {ms:?}"
-    );
-    assert!(
-        ms.iter()
-            .any(|m| m == "let `y` is `i32` but the initializer is `str`"),
-        "the body's mismatch is reported in the same compile: {ms:?}"
-    );
+    assert_eq!(ds.len(), 1, "the signature diag, and nothing else: {ms:?}");
+    assert_eq!(ms[0], "unknown type `Nope`", "{ms:?}");
 }
 
 /// THE CONTROL: the same body under a SOUND offer signature reports

@@ -4,20 +4,22 @@
 the jsDelivr CDN — no GitHub API, no tokens. Its **brain is a rut
 async free function**: argv carving, the URL building, the tree JSON
 decode, the human-size formatter, every message and exit code run in
-the VM. The Rust half is a pure embedder: mount packages, bind host
-bodies, launch the brain, ride the engine's driving loop to idle,
-exit with the brain's i32 (`0` ok, `1` runtime error, `2` usage). This is the
-worked example for the `http` package's redesigned face —
+the guest core-wasm module. The Rust half is a pure embedder: pack the
+local package closure, compile it to one guest module + metadata,
+convert to `EngineInput`, allowlist the declared native providers,
+build the wasmtime engine, launch the brain, ride the driving loop to
+idle, exit with the brain's i32 (`0` ok, `1` runtime error, `2` usage).
+This is the worked example for the `http` package's native provider —
 `HttpClient`, builder-style construction, and async-only send with
-true streaming.
+true streaming — and for an example-local native provider (`rgh_host`).
 
 ## Run it
 
 ```sh
 cargo run -p rgh -- --repo=jquery/jquery --ref=3.7.1 list
 cargo run -p rgh -- --repo=jquery/jquery --ref=3.7.1 download test/data/1x1.jpg
-cargo test -p rgh                  # the offline suite — zero network
-RGH_LIVE=1 cargo test -p rgh live_smoke   # opt-in live CDN check
+cargo nextest run -p rgh                  # the offline suite — zero network
+RGH_LIVE=1 cargo nextest run -p rgh live_smoke   # opt-in live CDN check
 ```
 
 `list` prints one line per file, depth-first in the API's own order
@@ -52,26 +54,54 @@ offer function boot(args: str) -> nil {
 ```
 
 The embedder then rides the engine's driving loop — the host names
-only its parking policy, `Wait::Block`: the engine drains ready
-frames, jumps the virtual clock, and parks on the wake cell while
-real reqwest workers settle the completers from their threads, and
-the process's one-way `exit` row fires mid-drive
-([the embedder's driving contract](../reference/embedding.md#the-embedders-driving-contract)):
+only its waiting policy, `Wait::Block`: the engine drains ready tasks,
+advances the clock to timers, and waits only on real wake sources while
+the native `http` provider's worker threads settle host futures, and the
+process's one-way `exit` row fires mid-drive ([the embedder's driving
+contract](../reference/embedding.md#the-embedders-driving-contract)).
+`src/main.rs` is:
 
 ```rust
-if let Err(t) = vm.call::<_, ()>("boot", (args,)) {
-    eprintln!("rgh: boot function: {} — {}", t.name(), t.msg);
+let program = world::load_project()?;
+let compiled = rut_driver::Session::builder()
+    .bundle(program)
+    .build()
+    .compile()?;
+if !compiled.diags().is_empty() {
+    eprint!("{}", compiled.render_diags());
     std::process::exit(1);
 }
-match vm.run_until_idle(rut_vm::interp::Wait::Block) {
-    Ok(rut_vm::interp::Idle::Drained) => {
-        // the brain retired WITHOUT exiting — a brain bug: loud
+let targets = compiled.provider_targets().to_vec();
+let mut policy = rut_host::ProviderPolicy::new();
+for t in &targets {
+    if t.kind == rut_driver::ProviderKind::Native {
+        policy.allow_native(&t.package_name, t.package_hash, t.artifact_sha256)
+            .expect("native provider allowlist");
+    }
+}
+let mut engine = rut_wasmtime::Engine::builder(compiled.into_engine_input()?)
+    .provider_policy(policy)
+    .limits(rut_host::Limits {
+        fuel: 250_000_000,
+        cancel_fuel: 1_000_000,
+        heap_limit_bytes: Some(64 * 1024 * 1024),
+    })
+    .build()?;
+if let Err(t) = engine.call_offer::<_, ()>("boot", (args,)) {
+    eprintln!("rgh: boot function: {:?} — {}", t.kind, t.message);
+    std::process::exit(1);
+}
+match engine.drive(rut_host::Wait::Block) {
+    Ok(rut_host::DriveOutcome::Idle) => {
         eprintln!("rgh: the brain retired without exit (a brain bug)");
         std::process::exit(1);
     }
-    Ok(rut_vm::interp::Idle::WouldBlock) => unreachable!("Block never answers WouldBlock"),
+    Ok(_) => {
+        eprintln!("rgh: unexpected drive state");
+        std::process::exit(1);
+    }
     Err(t) => {
-        eprintln!("rgh: trap: {} — {}", t.name(), t.msg);
+        eprintln!("rgh: trap: {:?} — {}", t.kind, t.message);
         std::process::exit(1);
     }
 }
@@ -79,8 +109,7 @@ match vm.run_until_idle(rut_vm::interp::Wait::Block) {
 
 The awaits live at the fetch sites and only there — everything else
 (argv carving with a `code_at` walk over its own whitespace struct
-table, flags,
-JSON, formatting) is the same sync code it always was.
+table, flags, JSON, formatting) is ordinary sync code.
 
 ### The http face: build a request, await the send
 
@@ -111,20 +140,16 @@ async function do_list(client: HttpClient, owner: str, repo: str, rf: str) -> i3
 ```
 
 `list` is the **drain** lane: one `body()` await pulls the whole
-tree, and the JSON decode goes through the `json` package's
-reader through this file's LOCAL shim `decode_root_bytes` — json's
+tree, and the JSON decode goes through the `json` package's reader
+through this file's LOCAL shim `decode_root_bytes` — json's
 generic-function bodies are owner-anchored, so the canonical entries could
 never be seeded for this pkg's types (the example's README discloses
-the gap and the shims) — with `decode` spelled on `Entry`'s own
-body in this
-file. The shim's tail is the cursor's terminal door: `let f =
-r.finish();` answers the sticky failure or the trailing-input check,
-so the inlined trailing block is gone. The send answers the **answer
-channel** (`(resp, err)`, exactly one side nil): the transport case is
-the err side — `err.reason` carries the text — and never reaches the
-status mapping, which is one function over a real status: 404 names the
-host that was checked, 403 is the rate-limit note, anything else
-non-2xx is the bare status.
+the gap and the shims) — with `decode` spelled on `Entry`'s own body in
+this file. The send answers the **answer channel** (`(resp, err)`,
+exactly one side nil): the transport case is the err side — `err.reason`
+carries the text — and never reaches the status mapping, which is one
+function over a real status: 404 names the host that was checked, 403 is
+the rate-limit note, anything else non-2xx is the bare status.
 
 ### The download: true streaming, chunk by chunk
 
@@ -170,74 +195,54 @@ dead reader) rather than trapping.
 
 The `Response` struct wraps the host's opaque handle with sync
 readbacks — status, the 2xx test, and the sticky mid-read failure
-([the
-packages](../reference/packages.md)); the transport failure never gets
-here — `send()` answers it on the channel before a response exists:
+([builtin and the packages](../reference/packages.md)); the transport
+failure never gets here — `send()` answers it on the channel before a
+response exists:
 
 ```rut
 struct Response {
-    /// the HTTP status word — always a real status here: the channel's
-    /// resp side never carries a failed mint (0 stays the host
-    /// protocol's internal reservation, documented on the host side)
     public function status(self) -> i32 { return http_status(self.r); }
 
-    /// the 2xx test
     public function ok(self) -> bool {
         let s = self.status();
         return s >= 200 && s < 300;
     }
 
-    /// the sticky mid-read failure — nil until one fails, then
-    /// non-nil forever; meaningful after awaiting `body()`/`next()`
     public function read_error(self) -> ?str { return http_read_err(self.r); }
 ```
 
-### The embedder's offer list
+### The embedder's provider setup
 
-`src/main.rs` shows the whole program closure in one chain — the walk
-feeds the program value, `builtin` rides auto-mounted, and
-the host bodies install through `world::packages(..)` — the
-example's ONE world (`src/world.rs`), the same home the offline suite
-and the live smoke read (each package's `HostPkg` bodies ride the
-chain bound to that package's `Spec`):
+`src/world.rs` shows the whole load half — the project directory packed
+through the one packer over an empty closed-world depot (all deps are
+local `path` rows in `rut.jsonc`):
 
 ```rust
-let (loaded, rgh_host) = load_rgh()?;          // the walk + the example-local rows
-
-let mut program = rut_driver::Bundle::builder()
-    .root(loaded.root_spec().expect("a parsed archive names its root"));
-for p in loaded.pkgs() {
-    program = program.pkg(p.clone());
+pub fn load_project() -> Result<rut_driver::Bundle, String> {
+    let base = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
+    let fs = rut_native::Disk::new();
+    let depot = rut_native::MemDepot::new();
+    let packed = rut_driver::Packer::builder(&fs, &depot).build()
+        .pack(&base.to_string_lossy()).map_err(|e| e.to_string())?;
+    rut_driver::Bundle::parse(packed.bytes()).map_err(|e| e.to_string())
 }
-for p in rgh_host.pkgs() {
-    program = program.pkg(p.clone());          // the example's own CLI-I/O rows
-}
-let program = program.build();
-
-let mut chain = rut_driver::Session::builder().bundle(program);
-// the ONE world's body installs (src/world.rs): the http lane the
-// binary names itself (the real reqwest side)
-for pkg in world::packages(rut_http::pkg()) {
-    for h in pkg.hosts {
-        chain = chain.host(h);
-    }
-}
-let compiled = chain.build().compile()?;
 ```
 
-`json` has no plain deps, so the whole serde surface, wrapper families
-included, is in the closure on its own ([Dependency
-kinds](../reference/dependency-kinds.md)). The HTTP
-bodies install through `rut_http::pkg()` (the reqwest lane);
-the example's own rows are CLI I/O only — `out` (stdout), `eprint`,
-the file pair, and `exit` — declared in
-the example-local `rgh_host` package (host rows beside ordinary
-source) and verified against the
-bindings at boot ([Host functions](../reference/host-fns.md)). One
-consequence: `rut run` cannot
-host rgh itself — its rows are example-local — but ordinary HTTP
-programs do run under `rut run`, which installs the bodies of the
-packages it links.
+`rut.jsonc` declares local path rows to `rgh_host` and the repo packages
+`json`, `http`, `ink`; `rgh_host`'s own manifest declares a `native`
+provider target (`x86_64-unknown-linux-gnu`), whose crate lives under
+`rgh_host/provider/` and whose committed artifact lives under
+`rgh_host/host/native/x86_64-unknown-linux-gnu/`. `http` and `ink` ship
+their own declared `native`/`wasi`/`web-wasm` artifacts. The embedder
+writes no host closures: `ProviderPolicy::allow_native` allowlists every
+declared native target by exact `(package, Spec hash, sha256)`, and
+`Session::compile` / `Engine::builder` validate the provider descriptors
+against the compiled demands before the first row runs
+([providers](../reference/providers.md)). Because `rgh_host` is
+example-local, `rut run` cannot host `rgh` itself (its native provider
+would be denied by default unless allowlisted with
+`--allow-native-provider`), while ordinary `http` programs run under
+`rut run --allow-native-provider http`.
 
 ## Takeaways
 
@@ -252,10 +257,8 @@ packages it links.
 - **The fixture lane is the test gate**: recorded replies keyed on
   method + URL, deterministic chunks on a virtual clock, zero
   network.
-- The closure is load-bearing here: json's `JsonArr<T>` serde wrapper
-  is json's own source, compiled where json compiles — the container
-  package rides along as json's plain dep.
+- **Providers are manifest-declared artifacts**: the embedder asks for
+  targets and writes policy, never host bodies.
 
 The `http` package's declarations live in `pkgs/http/rut`; for the
-runner behind
-`rut run`, see [the rut CLI](../reference/cli.md).
+runner behind `rut run`, see [the rut CLI](../reference/cli.md).

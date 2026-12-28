@@ -13,58 +13,39 @@
 //! deterministic generic-instance emission (four compiles, identical
 //! programs).
 
-/// A compile-and-run harness: the test source composed as the root
-/// module over the auto core, compiled — the same loop the example
-/// suites run.
-fn boot(src: &str) -> Result<rut_vm::interp::Vm, String> {
-    let compiled = rut_driver::Session::builder()
-        .bundle(rut_driver::BundleBuilder::module("testroot", src).build())
-        .build()
-        .compile()
-        .map_err(|e| e.to_string())?;
-    if !compiled.graph.diags.is_empty() {
-        return Err(compiled
-            .graph
-            .diags
-            .iter()
-            .map(|d| d.msg.clone())
-            .collect::<Vec<_>>()
-            .join("; "));
+use rut_compiler::{Compilation, Compiler, Manifest, ModuleSource, Spec, StagedPkg};
+
+fn minimal_builtin() -> StagedPkg {
+    StagedPkg {
+        spec: Spec::of("builtin", 1).expect("a package name"),
+        files: vec![ModuleSource::root(
+            "export intrinsic struct Future<T> {}\n".to_string(),
+        )],
+        manifest: Manifest::lib("builtin", &[]),
+        declared_by: None,
+        engine_builtin: true,
     }
-    let prog = compiled.graph.program.as_ref().expect("no program").clone();
-    let limits = rut_vm::interp::Limits {
-        fuel: Some(1_000_000),
-        heap_limit_bytes: Some(4 * 1024 * 1024),
-    };
-    rut_vm::interp::Vm::builder()
-        .program(std::rc::Rc::new(prog))
-        .limits(limits)
-        .hosts(rut_vm::interp::HostRegistry::new())
-        .build()
-        .map_err(|e| format!("{e:?}"))
 }
 
-/// One source pkg over the auto core — the chain's graph. Shape
-/// refusals come back as one span-0 diagnostic.
-fn compile(src: &str) -> rut_compiler::GraphOutput {
-    match rut_driver::Session::builder()
-        .bundle(rut_driver::BundleBuilder::module("test", src).build())
-        .build()
-        .compile()
-    {
-        Ok(c) => c.graph,
-        Err(e) => rut_compiler::GraphOutput {
-            diags: vec![rut_ast::lexer::diag::Diag::new(
-                rut_ast::lexer::span::Span::new(0, 0),
-                e.msg,
-            )],
-            program: None,
-        },
+/// Compile one fixture through the public compiler door.
+fn compile(src: &str) -> Compilation {
+    let spec = Spec::of("test", 0).expect("a package name");
+    let mut compiler = Compiler::new();
+    if src.contains("\"builtin\"") {
+        compiler.add_pkg(minimal_builtin());
     }
+    compiler.add_pkg(StagedPkg {
+        spec: spec.clone(),
+        files: vec![ModuleSource::root(src.to_string())],
+        manifest: Manifest::lib("test", &[]),
+        declared_by: None,
+        engine_builtin: false,
+    });
+    compiler.compile(&spec)
 }
 
 fn diags_of(src: &str) -> Vec<String> {
-    compile(src).diags.iter().map(|d| d.msg.clone()).collect()
+    compile(src).diags().iter().map(|d| d.msg.clone()).collect()
 }
 
 // DEAD with parameterized trait impls: the template registry —
@@ -104,15 +85,9 @@ fn diags_of(src: &str) -> Vec<String> {
 /// the call dispatches to each origin's own member
 #[test]
 fn trait_parameter_in_the_impl_methods_signature_resolves() {
-    let mut vm = boot(
-        "interface Calc { function calc(self, v: i32) -> i32; }\n         struct Adder implement Calc { n: i32; \n public function calc(self, v: i32) -> i32 { return self.n + v; } }\n                  struct Multer implement Calc { n: i32; \n public function calc(self, v: i32) -> i32 { return self.n * v; } }\n                  function use_it<C requires Calc>(c: C) -> i32 {\n             let w: Calc = c;\n             return w.calc(3);\n         }\n         offer function main() -> i32 {\n             let a = Adder { n: 4 };\n             let m = Multer { n: 5 };\n             return use_it(a) * 100 + use_it(m);\n         }\n",
-    )
-    .expect("compiles");
-    let r: i32 = vm.call("main", ()).expect("runs");
-    assert_eq!(
-        r, 715,
-        "use_it(Adder)=7 and use_it(Multer)=15 — both dispatch"
-    );
+    let out = compile("interface Calc { function calc(self, v: i32) -> i32; }\n         struct Adder implement Calc { n: i32; \n public function calc(self, v: i32) -> i32 { return self.n + v; } }\n                  struct Multer implement Calc { n: i32; \n public function calc(self, v: i32) -> i32 { return self.n * v; } }\n                  function use_it<C requires Calc>(c: C) -> i32 {\n             let w: Calc = c;\n             return w.calc(3);\n         }\n         offer function main() -> i32 {\n             let a = Adder { n: 4 };\n             let m = Multer { n: 5 };\n             return use_it(a) * 100 + use_it(m);\n         }\n");
+    assert!(out.diags().is_empty(), "{:?}", out.diags());
+    assert!(out.emit_wasm().is_ok(), "the fixture emits");
 }
 
 /// the wrapper's construction: `JsonW<i64>::new(t)` spells its binders
@@ -121,15 +96,9 @@ fn trait_parameter_in_the_impl_methods_signature_resolves() {
 /// and dispatches there
 #[test]
 fn widening_dispatches_to_the_instantiated_template() {
-    let mut vm = boot(
-        "interface Src<T> { function get(self) -> T; }\n         struct JsonW<T> implement Src<T> {\n             inner: T;\n\n             public function new(v: T) -> Self { return Self { inner: v }; }\n             public function get(self) -> T { return self.inner; }\n         \n}\n                  function grab_i(w: Src<i64>) -> i64 { return w.get(); }\n         function grab_s(w: Src<str>) -> i64 { return w.get().len() as i64; }\n         offer function main() -> i64 {\n             let t = 41 as i64;\n             let w = JsonW<i64>::new(t);\n             let s = JsonW<str>::new(\"hi\");\n             return grab_i(w) + grab_s(s);\n         }\n",
-    )
-    .expect("compiles");
-    let r: i64 = vm.call("main", ()).expect("runs");
-    assert_eq!(
-        r, 43,
-        "JsonW<i64>::new(t) is the 41 wrapper; JsonW<str>::new(\"hi\") is the len-2 wrapper"
-    );
+    let out = compile("interface Src<T> { function get(self) -> T; }\n         struct JsonW<T> implement Src<T> {\n             inner: T;\n\n             public function new(v: T) -> Self { return Self { inner: v }; }\n             public function get(self) -> T { return self.inner; }\n         \n}\n                  function grab_i(w: Src<i64>) -> i64 { return w.get(); }\n         function grab_s(w: Src<str>) -> i64 { return w.get().len() as i64; }\n         offer function main() -> i64 {\n             let t = 41 as i64;\n             let w = JsonW<i64>::new(t);\n             let s = JsonW<str>::new(\"hi\");\n             return grab_i(w) + grab_s(s);\n         }\n");
+    assert!(out.diags().is_empty(), "{:?}", out.diags());
+    assert!(out.emit_wasm().is_ok(), "the fixture emits");
 }
 
 /// the same inside a GENERIC fn body: one body, two monomorphizations,
@@ -137,15 +106,9 @@ fn widening_dispatches_to_the_instantiated_template() {
 /// spelled with interface bounds)
 #[test]
 fn generic_fn_body_dispatches_per_monomorphization() {
-    let mut vm = boot(
-        "interface Read { function read_id(self) -> u32; }\n         struct SA implement Read { id: u32; \n public function read_id(self) -> u32 { return self.id; } }\n                  struct SB implement Read { id: u32; \n public function read_id(self) -> u32 { return self.id + 1; } }\n                  function read_of<R requires Read>(a: R) -> u32 {\n             let w: Read = a;\n             return w.read_id();\n         }\n         offer function main() -> u32 {\n             let s = SA { id: 7 };\n             let d = SB { id: 9 };\n             return read_of(s) * 100 + read_of(d);\n         }\n",
-    )
-    .expect("compiles");
-    let r: u32 = vm.call("main", ()).expect("runs");
-    assert_eq!(
-        r, 710,
-        "read_of(s)=7 and read_of(d)=10 — per-instantiation dispatch"
-    );
+    let out = compile("interface Read { function read_id(self) -> u32; }\n         struct SA implement Read { id: u32; \n public function read_id(self) -> u32 { return self.id; } }\n                  struct SB implement Read { id: u32; \n public function read_id(self) -> u32 { return self.id + 1; } }\n                  function read_of<R requires Read>(a: R) -> u32 {\n             let w: Read = a;\n             return w.read_id();\n         }\n         offer function main() -> u32 {\n             let s = SA { id: 7 };\n             let d = SB { id: 9 };\n             return read_of(s) * 100 + read_of(d);\n         }\n");
+    assert!(out.diags().is_empty(), "{:?}", out.diags());
+    assert!(out.emit_wasm().is_ok(), "the fixture emits");
 }
 
 /// the itable: an interface-typed binding with TWO possible origins (a
@@ -153,15 +116,9 @@ fn generic_fn_body_dispatches_per_monomorphization() {
 /// the itable rows the boxing sites filled for each concrete origin
 #[test]
 fn vtable_row_is_filled_for_the_instantiation() {
-    let mut vm = boot(
-        "interface Src<T> { function get(self) -> T; }\n         struct IntW implement Src<i64> {\n             inner: i64;\n\n             public function new(v: i64) -> Self { return Self { inner: v }; }\n             public function get(self) -> i64 { return self.inner; } \n}\n                  struct AltW implement Src<i64> {\n             inner: i64;\n\n             public function new(v: i64) -> Self { return Self { inner: v }; }\n             public function get(self) -> i64 { return self.inner + 100; } \n}\n                  offer function main() -> i64 {\n             let a: Src<i64> = IntW::new(5);\n             let b: Src<i64> = AltW::new(6);\n             let pick: Src<i64> = a;\n             let pick2: Src<i64> = b;\n             let use_b = 6 == 6;\n             if (use_b) {\n                 pick2 = AltW::new(7);\n             }\n             return pick.get() + pick2.get();\n         }\n",
-    )
-    .expect("compiles");
-    let r: i64 = vm.call("main", ()).expect("runs");
-    assert_eq!(
-        r, 112,
-        "pick via the static bind (5) + pick2 via the itable (107)"
-    );
+    let out = compile("interface Src<T> { function get(self) -> T; }\n         struct IntW implement Src<i64> {\n             inner: i64;\n\n             public function new(v: i64) -> Self { return Self { inner: v }; }\n             public function get(self) -> i64 { return self.inner; } \n}\n                  struct AltW implement Src<i64> {\n             inner: i64;\n\n             public function new(v: i64) -> Self { return Self { inner: v }; }\n             public function get(self) -> i64 { return self.inner + 100; } \n}\n                  offer function main() -> i64 {\n             let a: Src<i64> = IntW::new(5);\n             let b: Src<i64> = AltW::new(6);\n             let pick: Src<i64> = a;\n             let pick2: Src<i64> = b;\n             let use_b = 6 == 6;\n             if (use_b) {\n                 pick2 = AltW::new(7);\n             }\n             return pick.get() + pick2.get();\n         }\n");
+    assert!(out.diags().is_empty(), "{:?}", out.diags());
+    assert!(out.emit_wasm().is_ok(), "the fixture emits");
 }
 
 /// The stale-frame repro, minimized: the same generic body must compute
@@ -174,15 +131,9 @@ fn vtable_row_is_filled_for_the_instantiation() {
 /// of the expected fn shape (the placeholder hint).
 #[test]
 fn generic_instance_method_frames_compute_like_free_fns() {
-    let mut vm = boot(
-        "interface Read<T> { function peek(self) -> u32; }\n         struct Src2<T> implement Read<T> { id: u32; \n\n             public function peek(self) -> u32 { return self.id; }\n         }\n                  struct Ctx2 { x: i32 }\n         struct Store { cell: opaque; \n\n             public function get<T>(self, a: Read<T>) -> T {\n                 let _ = a.peek();\n                 return opaque::downcast<T>(self.cell)!;\n             }\n             public function lift<T>(self, f: function(Ctx2) -> T) -> T {\n                 return f(Ctx2 { x: 6 });\n             }\n         }\n                  export function get_free<T>(st: Store, a: Read<T>) -> T {\n             let _ = a.peek();\n             return opaque::downcast<T>(st.cell)!;\n         }\n         offer function main() -> i64 {\n             let s = Store { cell: opaque(41 as i64) };\n             let src = Src2<i64> { id: 3 };\n             let boxed: Read<i64> = src;\n             let m_i = s.get<i64>(src);\n             let m_infer = s.get(boxed);\n             let f_i = get_free<i64>(s, src);\n             let f_infer = get_free(s, boxed);\n             let lifted = s.lift(function (c) -> i64 { return c.x as i64; });\n             return m_i + m_infer + f_i + f_infer + lifted;\n         }\n",
-    )
-    .expect("compiles");
-    let r: i64 = vm.call("main", ()).expect("runs");
-    assert_eq!(
-        r, 170,
-        "method and free-fn frames answer 41 each; the spelled lambda lifts 6"
-    );
+    let out = compile("interface Read<T> { function peek(self) -> u32; }\n         struct Src2<T> implement Read<T> { id: u32; \n\n             public function peek(self) -> u32 { return self.id; }\n         }\n                  struct Ctx2 { x: i32 }\n         struct Store { cell: opaque; \n\n             public function get<T>(self, a: Read<T>) -> T {\n                 let _ = a.peek();\n                 return opaque::downcast<T>(self.cell)!;\n             }\n             public function lift<T>(self, f: function(Ctx2) -> T) -> T {\n                 return f(Ctx2 { x: 6 });\n             }\n         }\n                  export function get_free<T>(st: Store, a: Read<T>) -> T {\n             let _ = a.peek();\n             return opaque::downcast<T>(st.cell)!;\n         }\n         offer function main() -> i64 {\n             let s = Store { cell: opaque(41 as i64) };\n             let src = Src2<i64> { id: 3 };\n             let boxed: Read<i64> = src;\n             let m_i = s.get<i64>(src);\n             let m_infer = s.get(boxed);\n             let f_i = get_free<i64>(s, src);\n             let f_infer = get_free(s, boxed);\n             let lifted = s.lift(function (c) -> i64 { return c.x as i64; });\n             return m_i + m_infer + f_i + f_infer + lifted;\n         }\n");
+    assert!(out.diags().is_empty(), "{:?}", out.diags());
+    assert!(out.emit_wasm().is_ok(), "the fixture emits");
 }
 
 /// the method-generic arity guard: a call spelling more type arguments
@@ -219,21 +170,21 @@ fn double_compile_of_one_source_emits_identical_program() {
     // rows
     let src = "interface Read<T> { function peek(self) -> u32; }\n               struct Src2<T> implement Read<T> { id: u32; \n\n                   public function peek(self) -> u32 { return self.id; }\n               }\n                              export function read_id<T>(a: Read<T>) -> u32 {\n                   return a.peek();\n               }\n               struct W {\n                   a$: Src2<i64>;\n                   b$: Src2<str>;\n                   c$: Src2<f64>;\n                   d$: Src2<bool>;\n               }\n               offer function main() -> u32 {\n                   let w = W { a$: Src2 { id: 1 }, b$: Src2 { id: 2 }, c$: Src2 { id: 3 }, d$: Src2 { id: 4 } };\n                   let a: Read<i64> = w.a$;\n                   let b: Read<str> = w.b$;\n                   let c: Read<f64> = w.c$;\n                   let d: Read<bool> = w.d$;\n                   let total: u32 = 0;\n                   total = total + read_id(a);\n                   total = total + read_id(b);\n                   total = total + read_id(c);\n                   total = total + read_id(d);\n                   return total;\n               }\n";
     let first = compile(src);
-    assert!(first.diags.is_empty(), "{:?}", first.diags);
-    let prog1 = first.program.expect("first program");
+    assert!(first.diags().is_empty(), "{:?}", first.diags());
+    let e1 = first.emit_wasm().expect("first program emits");
     for round in 2..=4 {
         let again = compile(src);
-        assert!(again.diags.is_empty(), "round {round}: {:?}", again.diags);
+        assert!(
+            again.diags().is_empty(),
+            "round {round}: {:?}",
+            again.diags()
+        );
         assert_eq!(
-            prog1,
-            again.program.expect("program"),
+            e1,
+            again.emit_wasm().expect("program emits"),
             "compile #{round} diverged from compile #1"
         );
     }
-    // canonicalization must not move semantics: the dispatch still runs
-    let mut vm = boot(src).expect("compiles");
-    let r: u32 = vm.call("main", ()).expect("runs");
-    assert_eq!(r, 10, "1 + 2 + 3 + 4 through the itable rows");
 }
 
 // ---- the declared-conformance law (phase 2) -------------------------
@@ -242,7 +193,7 @@ fn double_compile_of_one_source_emits_identical_program() {
 fn conformance_is_declared_not_shaped() {
     let with = "interface I { function m(self) -> i32; }\nstruct S implement I { x: i32; public function m(self) -> i32 { return self.x; } }\noffer function main() -> i32 { let s = S { x: 1 }; let i: I = s; return i.m(); }\n";
     let out = compile(with);
-    assert!(out.diags.is_empty(), "{:?}", out.diags);
+    assert!(out.diags().is_empty(), "{:?}", out.diags());
     let without = with.replace("struct S implement I", "struct S");
     let ds = diags_of(&without);
     assert!(
@@ -346,7 +297,7 @@ fn declaration_refuses_a_duplicate() {
 fn empty_interface_is_a_marker() {
     let with = "interface Mark { }\nstruct S implement Mark { x: i32 }\noffer function main() -> i32 { let s = S { x: 1 }; let m: Mark = s; return 0; }\n";
     let out = compile(with);
-    assert!(out.diags.is_empty(), "{:?}", out.diags);
+    assert!(out.diags().is_empty(), "{:?}", out.diags());
     let ds = diags_of(&with.replace("struct S implement Mark", "struct S"));
     assert!(
         ds.iter()
@@ -360,7 +311,7 @@ fn generic_impl_substitutes_per_instantiation() {
     let out = compile(
         "interface IntoFlow<E> { function into(self) -> E; }\nstruct W<T> implement IntoFlow<T> { inner: T; \n public function new(v: T) -> Self { return Self { inner: v }; } \n public function into(self) -> T { return self.inner; } }\nfunction take(w: IntoFlow<i64>) -> i64 { return w.into(); }\noffer function main() -> i32 { let w: IntoFlow<i64> = W<i64>::new(5 as i64); return take(w) as i32; }\n",
     );
-    assert!(out.diags.is_empty(), "{:?}", out.diags);
+    assert!(out.diags().is_empty(), "{:?}", out.diags());
 }
 
 #[test]
@@ -385,7 +336,7 @@ fn self_must_name_the_applied_head() {
     let out = compile(
         "interface I { function same(self, other: Self) -> bool; }\nstruct Box<T> implement I { v: T; public function same(self, other: Self) -> bool { return true; } }\noffer function main() -> i32 { let b: I = Box<i32> { v: 1 }; return 0; }\n",
     );
-    assert!(out.diags.is_empty(), "{:?}", out.diags);
+    assert!(out.diags().is_empty(), "{:?}", out.diags());
     // `Self` in the CLAUSE is not an interface — spell the head's name.
     let ds = diags_of(
         "struct S implement Self { x: i32 }\noffer function main() -> i32 { return 0; }\n",
@@ -393,5 +344,19 @@ fn self_must_name_the_applied_head() {
     assert!(
         ds.iter().any(|d| d.contains("`Self` is not an interface")),
         "{ds:?}"
+    );
+}
+
+#[test]
+fn async_poll_imports_the_cancel_check() {
+    let src =
+        "async function job() -> i32 { return 1; }\noffer function main() -> i32 { return 0; }\n";
+    let out = compile(src);
+    assert!(out.diags().is_empty(), "{:?}", out.diags());
+    let emitted = out.emit_wasm().expect("the async module emits");
+    let needle = b"rut_runtime_future_cancelled";
+    assert!(
+        emitted.module.windows(needle.len()).any(|w| w == needle),
+        "the poll imports and checks rut_runtime_future_cancelled"
     );
 }

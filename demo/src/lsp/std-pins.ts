@@ -1,19 +1,15 @@
 /**
- * The playground's std pin table — the same pins `rut new` scaffolds
- * (`crates/rut-cli/template/rut.lock`) MINUS `sse`, baked here because
- * the browser never reads the repo: the shas are the committed
- * `dist/std/*.zip` bytes the lock vouches, and the urls pin the
- * PUBLISHED `std-v26` tag on jsDelivr's gh lane (publishing ADVANCES,
- * never rewrites — an existing tag is refused — so the tag names
- * committed bytes immutably; the sha values still verify every fetch,
- * so a drifted CDN answer refuses the dep, never mounts quiet bytes).
- *
- * A package release publishes its version through the GitHub Release
- * workflow (`rut publish`, `.github/workflows/publish-package.yml`);
- * this committed `std-v26` pin table stays the playground snapshot.
+ * The playground's LSP-analysis-only std pin table — these source zips
+ * feed the LSP dep walk (the virtual `$RUT_HOME` store behind the
+ * deps panel), never `RutEngine`. Runnable programs use the fixed
+ * provider-bearing package zips embedded in `crates/rut-wasm/build.rs`
+ * (`ink`, `http`, `flow`, `json`); optional extra packages mount through
+ * `mount_package` with locally built provider-bearing zips. The shas
+ * verify every LSP fetch, so a drifted CDN answer refuses the dep, never
+ * mounts quiet bytes.
  */
 
-/** the std cut whose source zips the fetches pin (published by the human act) */
+/** the std cut whose source zips the LSP fetch pins (published by the human act) */
 export const PIN_TAG = "std-v26";
 
 /** the jsDelivr gh-lane url one std zip serves at (the published tag) */

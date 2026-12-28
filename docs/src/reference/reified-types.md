@@ -1,9 +1,10 @@
 # Reified types and layout
 
-Every value's type is available at runtime as a type descriptor. Slots
-are untagged 8-byte values; bytecode is typed, so hot paths carry no
-tags. This page is the language-facing contract; the descriptor itself
-is VM data, not a script value.
+Every value's type is available at runtime as a type descriptor. Cell
+payloads are untagged 8-byte slots in the emitted statically typed
+core wasm; hot paths carry no runtime tags. This page is the
+language-facing contract; the descriptor itself is guest static data
+([static data](engine.md#static-data)), not a script value.
 
 ## Where reification is language-facing
 
@@ -34,7 +35,7 @@ same=true other=false
 
 - `is_same_type<T, U>() -> bool` is the static type question's one
   public spelling. The answer is the **identity of the instantiated
-  type**: unique per VM run, stable across modules, comparable only.
+  type**: unique per compiled program, stable across modules, comparable only.
   `[f32]` ≠ `[f64]`; `Point` = `Point` wherever declared. Every
   instantiation is its own identity: `is_same_type<map<str, i32>,
   map<str, bool>>()` is false.
@@ -106,13 +107,14 @@ VTable := { exact type id, dispose trampoline, interface member slots }
   vtable**: the interface-typed value is the handle plus the vtable
   pointer — no allocation, no copy. The vtable reserves no
   base-prefix room: there is no inheritance.
-- A call through an interface object is two loads and an indirect jump
-  (the receiver's vtable, the member slot). Interface members never
-  devirtualize; inherent calls bind directly:
+- A call through an interface object loads the receiver's member-slot
+  table index and does a wasm `call_indirect` through the shared funcref
+  table. Interface members dispatch through the descriptor table;
+  inherent calls bind directly as ordinary wasm calls:
 
 ```text
-Op::CallI { recv, slot: 3, args }   // s.area() — itable slot 3
-Op::Call     { func: "Circle$area", recv, args }   // c.area() — inherent
+descriptor slot 3 -> funcref table index -> call_indirect   // s.area()
+call $Circle_area                                            // c.area()
 ```
 
 ## The type question's three homes

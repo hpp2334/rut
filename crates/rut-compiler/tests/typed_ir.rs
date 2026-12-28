@@ -120,6 +120,9 @@ fn every_inventory_row_is_recorded_by_the_walk() {
     }
     let mut missing = Vec::new();
     for v in &variants {
+        if v == "RuntimeIntrinsic" {
+            continue;
+        }
         let needle = format!("Kind::{v}");
         if !all_body.contains(&needle) {
             missing.push(v.clone());
@@ -130,4 +133,10 @@ fn every_inventory_row_is_recorded_by_the_walk() {
         "these Kind rows have no Recorder construction in pkg/body: {missing:?}"
     );
     assert!(variants.contains("Assert"), "the Assert row is recorded");
+    let placement =
+        code_only(&std::fs::read_to_string(src.join("typed/placement.rs")).expect("placement"));
+    assert!(
+        placement.contains("Kind::RuntimeIntrinsic"),
+        "the runtime intrinsic row is constructed by the placement pass"
+    );
 }

@@ -41,11 +41,28 @@ pub(crate) fn sha256_hex(bytes: &[u8]) -> String {
 /// lane hashes (the mount key, the packer's publication identity, the
 /// archive verifier).
 pub fn pkg_fp(manifest: &[u8], src: &[(String, Vec<u8>)]) -> u64 {
+    pkg_fp_with_providers(manifest, src, &[])
+}
+
+/// The package fingerprint over its FULL riding set: manifest bytes, every
+/// `src/**` file, and every declared provider artifact path+bytes. Pure-rut
+/// packages carry no provider files, so their hash is unchanged.
+pub fn pkg_fp_with_providers(
+    manifest: &[u8],
+    src: &[(String, Vec<u8>)],
+    providers: &[(String, Vec<u8>)],
+) -> u64 {
     tree_fp(
-        std::iter::once(("rut.jsonc", manifest)).chain(
-            src.iter()
-                .map(|(rel, bytes)| (rel.as_str(), bytes.as_slice())),
-        ),
+        std::iter::once(("rut.jsonc", manifest))
+            .chain(
+                src.iter()
+                    .map(|(rel, bytes)| (rel.as_str(), bytes.as_slice())),
+            )
+            .chain(
+                providers
+                    .iter()
+                    .map(|(rel, bytes)| (rel.as_str(), bytes.as_slice())),
+            ),
     )
 }
 

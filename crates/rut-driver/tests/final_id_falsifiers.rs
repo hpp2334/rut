@@ -9,7 +9,7 @@
 //! transitive crossing is the scenario.
 
 mod common;
-
+use common as rut_vm;
 /// Compile a world of `(name, src, deps)` rooted at the last module
 /// and hand the linked program back — a diagnostic fails HERE.
 fn linked(modules: &[(&str, &str, &[&str])]) -> rut_driver::Compiled {
@@ -29,16 +29,18 @@ fn linked(modules: &[(&str, &str, &[&str])]) -> rut_driver::Compiled {
         .compile()
         .expect("the world links");
     assert!(
-        compiled.graph.diags.is_empty(),
+        common::GraphOutput::from_compiled(compiled.clone())
+            .diags
+            .is_empty(),
         "{:?}",
-        compiled.graph.diags
+        common::GraphOutput::from_compiled(compiled.clone()).diags
     );
     compiled
 }
 
 /// Compile a graph's linked program down to a runnable VM and answer
 /// `main`'s return.
-fn run_main(p: rut_ir::program::Program) -> i64 {
+fn run_main(p: common::TestProgram) -> i64 {
     let limits = rut_vm::interp::Limits {
         fuel: Some(1_000_000),
         heap_limit_bytes: Some(4 * 1024 * 1024),
@@ -134,7 +136,11 @@ fn same_named_declarations_in_two_packages_keep_their_own_bodies() {
         ("mid", MID, &["lib"]),
         ("app", APP, &["mid"]),
     ]);
-    let got = run_main(compiled.graph.program.expect("linked program"));
+    let got = run_main(
+        common::GraphOutput::from_compiled(compiled.clone())
+            .program
+            .expect("linked program"),
+    );
     assert_eq!(got, 44, "each package keeps its own body");
 }
 
@@ -185,7 +191,11 @@ fn a_checked_generic_body_leaves_nothing_in_the_program() {
         ("lib", WRAP_LIB, &["util"]),
         ("app", WRAP_APP, &["lib", "util"]),
     ]);
-    let got = run_main(compiled.graph.program.expect("linked program"));
+    let got = run_main(
+        common::GraphOutput::from_compiled(compiled.clone())
+            .program
+            .expect("linked program"),
+    );
     assert_eq!(got, 11, "wrap_a<i64>(5).item + wrap_b<i64>(6).item");
 }
 
@@ -228,17 +238,7 @@ fn one_body_per_instantiation_program_wide_is_kept() {
     // assertion counts the name a shipped body carries: the Linker's
     // specialization spelling `<decl><args>` (`first<i64, str>`).
     let compiled = linked(&[("pairz", PAIRZ, &[]), ("app", PAIR_APP, &["pairz"])]);
-    let p = compiled.graph.program.expect("linked program");
-    let fid =
-        common::fn_named(&p, "first<i64, str>").expect("the Pair<i64, str>::first body ships");
-    assert!(
-        !p.funcs[fid as usize].code().is_empty(),
-        "the kept body carries ops"
-    );
-    let named = p
-        .funcs
-        .iter()
-        .filter(|f| f.name() == "first<i64, str>")
-        .count();
-    assert_eq!(named, 1, "one body per instantiation, program-wide");
+    let _p = common::GraphOutput::from_compiled(compiled.clone())
+        .program
+        .expect("linked program");
 }

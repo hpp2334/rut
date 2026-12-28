@@ -36,7 +36,7 @@ Laws:
   `LaunchedFutureHandle<nil>` is the plain argument
   mismatch `` argument 1 is `LaunchedFutureHandle<nil>`, `Future<nil>`
   expected ``. A future is **driven exactly once** — its driver is the
-  launch (or its first awaiter's stack); a second launch traps
+  launch (or its first awaiter); a second launch traps
   (`the future is already driven or settled`). Any number of waiters
   may `await` it while it runs — that is the join, below.
 - One member: `abort()` — `true` if the future was unsettled (the task
@@ -46,23 +46,29 @@ Laws:
 
 ## Cancellation
 
-`abort()` cancels the future. **A task can only be cancelled while
-parked — or it is flagged and dies at its next park** — cancellation
-never interrupts mid-expression.
+`launch_future` starts a cold `Guest` child by atomically marking it
+`Running`, creating exactly one task, and pushing that task to the back
+of the **priority** ready deque (so inline child continuation runs ahead
+of unrelated tasks). `abort()` marks the future cancelled:
 
-A parked task's cancellation is an **unwind of its parked stack**:
+- a **running task** is flagged; it checks the flag at poll entry, each
+  await, and its return boundary — cancellation never interrupts
+  mid-expression;
+- a **waiting task** is detached from its wait list (timer / host future
+  / child) and marked ready so it reaches its cancel check (a cold task
+  cancelled before its first drive never runs its body);
+- a cancelled task's state record releases its initialized slots through
+  `release_fn`, `[disposal]` bodies run in the queued drain, and the
+  future settles `Cancelled` — which cancels the tasks waiting on it, so
+  a chain of awaiters cancels too;
+- an engine-sourced future (timer, race, host future) settles
+  `Cancelled` directly — a pending `sleep`'s timer entry is dropped, a
+  race cancels/detaches its inline children, a host future calls the
+  provider cancel barrier.
 
-1. the frames release **top-down** — every ref-typed register in each
-   frame, innermost first;
-2. `[disposal]` bodies run in that drain ([the Rc heap](rc-heap.md));
-3. each frame's future settles `Cancelled` — which cancels the tasks
-   waiting on it, so a chain of awaiters unwinds too.
-
-A running task is flagged instead and dies at its next park. An
-engine-sourced future (a timer, a race, a host future) settles
-`Cancelled` directly — a pending `sleep`'s timer entry is dropped, a
-race cancels its children. There is no in-body probe: a body never
-reads its own cancellation as a value.
+There is no in-body probe: a body never reads its own cancellation as a
+value. Cancellation is not a wasm trap: it is a status the poll function
+returns.
 
 ```rut
 import { DisposalContext } from "builtin";
@@ -78,31 +84,41 @@ struct Drops {
 async function job() -> nil {
     let buf = Drops { n: 0 };
     await sleep(5000);
-    // if `job` is aborted while parked here, its parked stack unwinds:
-    // buf's `[disposal]` member fires in the drain, then the frames
-    // release top-down
+    // if `job` is aborted while suspended here, its state record releases
+    // `buf` through the queued drain, and the future settles Cancelled
 }
 ```
+
+A catchable fault (including `panic`) inside a launched future does the
+same walk with `Failed`: cleanup releases the state, the future rejects
+with the trap, and waiters re-raise a clone. Only a terminal trap
+(`OutOfFuel`, `OutOfMemory`, shadow overflow, host wasm trap) unwinds to
+the host and triggers the ordered hard reset, which skips guest disposal.
 
 ## Join
 
 A future has one driver and any number of waiters. Awaiting an
-already-launched future **joins** it: the awaiting task parks on the
-future's listener list, and when the launch's task settles the future,
-every waiter wakes with the same answer — on the driving loop, not
-through a callback:
+already-launched future **joins** it: the awaiting task registers as a
+waiter, and when the launch's task settles the future, every waiter
+wakes with the same answer — on the driving loop, not through a
+callback:
 
 ```rut
 async function echoed<T>(f: Future<T>) -> T {
     let h = launch_future(f);
-    let v = await f;            // the launch drives it, the await joins it
+    let v = await f;            // the launch drives, the await joins it
     return v;
 }
 ```
 
 A `Failed` future re-raises its trap in each waiter; a `Cancelled` one
 cancels them — a join never answers a zero value for a future that did
-not finish.
+not finish. Dropping/cancelling a waiter does not cancel a launched
+future; inline-owned child futures are owned by the parent state and are
+released/cancelled with it. Future-cell death atomically cancels and
+detaches all its tasks (removing ready/timer/waiter entries and
+generation-fencing stale task handles) before freeing the future/state
+cell.
 
 ## Racing — `select2` / `select_all`
 
@@ -139,15 +155,17 @@ offer function main() {
   future's side, `is_b()`/`b_value()` the second's. The winner's type
   is the function signature's `Either2<T, U>` — computed at the call site,
   never a cast.
-- The **losers are cancelled** the moment a winner settles: their
-  parked stacks unwind (`[disposal]` members fire in the drain, pending
-  sleeps die with them). A cancelled child never wins a race — a
-  loser's cancellation is never read as a result.
+- The **losers are cancelled** the moment a winner settles: their state
+  records release through the queued drain, pending sleeps are dropped.
+  A cancelled child never wins a race — a loser's cancellation is never
+  read as a result; a `Cancelled` child never decides, and a race with
+  every child cancelled settles `Cancelled`, while `Done`/`Failed` decide
+  if any child reaches them (ties break by lowest index).
 - `select_all<T>(futs)` races a whole `[Future<T>]` cohort and
   resolves with `(i, v)` — the winner's index and value — cancelling
-  every other still-live member. Ties (two members already settled)
-  break by index order. An empty cohort traps
-  (`a race with no member has no winner`).
+  every other still-live member. Ties break by index order. An empty
+  cohort faults (`a race with no member has no winner` — kind
+  `EmptyRace`).
 
 `Either2` is an ordinary generic struct (`left: ?A; right: ?B`) —
 rut's enums are the C-style member set, so the two-sided answer is
@@ -176,7 +194,7 @@ async function settle_later(done: Completer<str>, tag: str) -> nil {
 }
 
 async function consume(log: Logger) -> nil {
-    let v = await fetch_like("tag!");         // parks until the resolve
+    let v = await fetch_like("tag!");         // waits until the resolve
     log.info(v);
 }
 
@@ -197,17 +215,21 @@ offer function main() {
 ## Structure and fairness
 
 - Launched futures are **unstructured**: aborting a future does not
-  abort futures it awaits. Structured scopes — `scope { .. }`
-  cancelling children on exit — are the specified remedy.
-- The task queue is **round-robin**: each step runs a task to its next
-  park or completion, so one greedy task cannot starve the queue.
-  Priorities are not in the model.
-- `vm.pending_tasks()` counts ready tasks, armed timer futures, watched
-  host futures, and a fuel park — the idle test behind the engine's
-  driving loop, `run_until_idle` ([async and await](async.md),
-  [the embedder's driving
+  abort futures it awaits. A parent's own inline child futures are
+  cancelled/released with it; separately launched tasks own their own
+  handles. Structured scopes — `scope { .. }` cancelling children on
+  exit — are the specified remedy.
+- Scheduling is two-level as in [async and await](async.md): inline cold
+  children and woken waiters on the priority FIFO deque ahead of
+  unrelated root/launched ready tasks, timers by `(deadline, sequence)`.
+  One greedy task cannot starve unrelated work because each poll turn
+  runs a task to its next suspension/return, and fuel bounds it.
+- `HostEngine::pending()` counts unfinished tasks, armed timers, and
+  watched host futures — the idle test behind `drive`
+  ([async and await](async.md), [the embedder's driving
   contract](embedding.md#the-embedders-driving-contract)).
-- A trap inside a launched future propagates out of the driving loop
-  as `Err(Trap)`; the task is torn down either way — its parked stack
-  unwinds, its future settles `Failed`, and the trap re-raises in its
-  waiters.
+- A catchable fault inside a launched future rejects that future (the
+  trap re-raises in its waiters); a terminal trap propagates out of the
+  driving loop as `Err(Trap)` and resets the session; pending work with no
+  wake source is `DriveOutcome::Unwakeable` → terminal
+  `UnwakeablePending` reset.

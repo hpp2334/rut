@@ -13,6 +13,7 @@
 //! and the graph's collection exists to name (a hand-offered pkg that
 //! disagrees is named, never guessed around).
 
+mod common;
 use std::collections::BTreeMap;
 
 use rut_compiler::ModuleSource;
@@ -46,8 +47,10 @@ fn an_unreached_hand_built_child_is_inert() {
         .compile()
         .expect("the compile carries the diags, it does not fail them away");
     assert!(
-        compiled.graph.diags.is_empty(),
+        common::GraphOutput::from_compiled(compiled.clone())
+            .diags
+            .is_empty(),
         "{:?}",
-        compiled.graph.diags
+        common::GraphOutput::from_compiled(compiled.clone()).diags
     );
 }

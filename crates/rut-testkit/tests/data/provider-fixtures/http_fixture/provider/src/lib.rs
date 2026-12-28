@@ -1,0 +1,634 @@
+//! Canned HTTP fixture provider: scripted responses keyed by URL and
+//! request count, sharing the real `http` package's seven-row facade.
+//! Tests observe requests through the two fixture control rows.
+
+use std::collections::BTreeMap;
+use std::sync::{Mutex, OnceLock};
+
+use rut_abi::shape::TY_I32;
+use rut_provider::{
+    encode_outcome, opaque, provider, sync_row, Cursor, Opaque, RowDef, RowOutcome, Shape, Trap,
+    TrapKind, Wire, TY_BYTES, TY_OPAQUE, TY_STR,
+};
+
+#[derive(Clone, Default)]
+struct Resp {
+    status: i32,
+    err: Option<String>,
+    read_err: Option<String>,
+    parts: Vec<Vec<u8>>,
+    fail_after: Option<usize>,
+    body_taken: bool,
+    stream_minted: bool,
+}
+
+#[derive(Clone)]
+struct Stream {
+    resp: u32,
+    idx: usize,
+    done: bool,
+}
+
+fn responses() -> &'static Mutex<BTreeMap<u32, Resp>> {
+    static M: OnceLock<Mutex<BTreeMap<u32, Resp>>> = OnceLock::new();
+    M.get_or_init(|| Mutex::new(BTreeMap::new()))
+}
+fn streams() -> &'static Mutex<BTreeMap<u32, Stream>> {
+    static M: OnceLock<Mutex<BTreeMap<u32, Stream>>> = OnceLock::new();
+    M.get_or_init(|| Mutex::new(BTreeMap::new()))
+}
+fn calls() -> &'static Mutex<BTreeMap<String, i32>> {
+    static M: OnceLock<Mutex<BTreeMap<String, i32>>> = OnceLock::new();
+    M.get_or_init(|| Mutex::new(BTreeMap::new()))
+}
+fn requests() -> &'static Mutex<BTreeMap<String, String>> {
+    static M: OnceLock<Mutex<BTreeMap<String, String>>> = OnceLock::new();
+    M.get_or_init(|| Mutex::new(BTreeMap::new()))
+}
+
+fn clear_state() {
+    responses().lock().unwrap().clear();
+    streams().lock().unwrap().clear();
+    calls().lock().unwrap().clear();
+    requests().lock().unwrap().clear();
+}
+
+fn ensure_reset_hook() {
+    static HOOKED: OnceLock<()> = OnceLock::new();
+    HOOKED.get_or_init(|| rut_provider::on_reset(clear_state));
+}
+
+fn insert_resp(status: i32, err: Option<String>, mut spec: Resp) -> Opaque {
+    spec.status = status;
+    spec.err = err;
+    let h = opaque();
+    responses().lock().unwrap().insert(h.local(), spec);
+    h
+}
+
+struct Scripted {
+    status: i32,
+    err: Option<String>,
+    parts: Vec<Vec<u8>>,
+    fail_after: Option<usize>,
+    read_err: Option<String>,
+}
+
+fn text(parts: &[&[u8]]) -> Vec<Vec<u8>> {
+    parts.iter().map(|p| p.to_vec()).collect()
+}
+
+fn has_header(headers: &str, line: &str) -> bool {
+    headers.split('\n').any(|l| l.trim() == line)
+}
+
+fn script(url: &str, count: i32, headers: &str) -> Scripted {
+    let ok_chunks = |parts: Vec<Vec<u8>>| Scripted {
+        status: 200,
+        err: None,
+        parts,
+        fail_after: None,
+        read_err: None,
+    };
+    let stop = || Scripted {
+        status: 204,
+        err: None,
+        parts: Vec::new(),
+        fail_after: None,
+        read_err: None,
+    };
+    match url {
+        "fixture://ok" => ok_chunks(text(&[b"hello rut"])),
+        "fixture://bad" => Scripted {
+            status: 0,
+            err: Some(format!("boom: {url} failed")),
+            parts: Vec::new(),
+            fail_after: None,
+            read_err: None,
+        },
+        "fixture://404" => Scripted {
+            status: 404,
+            err: None,
+            parts: text(&[b"nope"]),
+            fail_after: None,
+            read_err: None,
+        },
+        "fixture://chunks" => ok_chunks(text(&[b"ab", b"cde", b"f"])),
+        "fixture://die" => Scripted {
+            status: 200,
+            err: None,
+            parts: text(&[b"ab", b"cd", b"ef"]),
+            fail_after: Some(2),
+            read_err: Some("connection reset by peer".into()),
+        },
+        "fixture://short" => Scripted {
+            status: 200,
+            err: None,
+            parts: text(&[b"xy", b"zw"]),
+            fail_after: Some(1),
+            read_err: Some("eof in chunk".into()),
+        },
+        "fixture://oneshot" => ok_chunks(text(&[b"ab", b"cd"])),
+        // ---- SSE scripted scenarios -----------------------------------
+        "fixture://sse/chunks" => {
+            if count == 1 {
+                ok_chunks(text(&[b"data: he", b"llo\n\n"]))
+            } else {
+                stop()
+            }
+        }
+        "fixture://sse/multibyte" => {
+            if count == 1 {
+                ok_chunks(vec![b"data: \xe4\xb8".to_vec(), b"\xad\n\n".to_vec()])
+            } else {
+                stop()
+            }
+        }
+        "fixture://sse/reconnect" => {
+            if count == 1 {
+                ok_chunks(text(&[b"id: 7\ndata: first\n\n"]))
+            } else if count == 2 {
+                if has_header(headers, "Last-Event-ID: 7") {
+                    ok_chunks(text(&[b"data: after\n\n"]))
+                } else {
+                    Scripted {
+                        status: 400,
+                        err: None,
+                        parts: Vec::new(),
+                        fail_after: None,
+                        read_err: None,
+                    }
+                }
+            } else {
+                stop()
+            }
+        }
+        "fixture://sse/retry" => {
+            if count == 1 {
+                ok_chunks(text(&[b"retry: 250\nid: 9\ndata: a\n\n"]))
+            } else if count == 2 {
+                if has_header(headers, "Last-Event-ID: 9") {
+                    stop()
+                } else {
+                    Scripted {
+                        status: 400,
+                        err: None,
+                        parts: Vec::new(),
+                        fail_after: None,
+                        read_err: None,
+                    }
+                }
+            } else {
+                stop()
+            }
+        }
+        "fixture://sse/cut" => {
+            if count == 1 {
+                Scripted {
+                    status: 200,
+                    err: None,
+                    parts: text(&[b"id: 5\ndata: cut\n\n"]),
+                    fail_after: Some(1),
+                    read_err: Some("connection reset by peer".into()),
+                }
+            } else if count == 2 {
+                if has_header(headers, "Last-Event-ID: 5") {
+                    ok_chunks(text(&[b"data: resumed\n\n"]))
+                } else {
+                    Scripted {
+                        status: 400,
+                        err: None,
+                        parts: Vec::new(),
+                        fail_after: None,
+                        read_err: None,
+                    }
+                }
+            } else {
+                stop()
+            }
+        }
+        "fixture://sse/transport" => match count {
+            1 => ok_chunks(text(&[b"data: one\n\n"])),
+            2 => Scripted {
+                status: 0,
+                err: Some("fixture: network unreachable".into()),
+                parts: Vec::new(),
+                fail_after: None,
+                read_err: None,
+            },
+            3 => ok_chunks(text(&[b"data: two\n\n"])),
+            _ => stop(),
+        },
+        "fixture://sse/403" => Scripted {
+            status: 403,
+            err: None,
+            parts: Vec::new(),
+            fail_after: None,
+            read_err: None,
+        },
+        "fixture://sse/close" => ok_chunks(vec![format!("data: k{count}\n\n").into_bytes()]),
+        "fixture://sse/facts" => {
+            if count == 1 {
+                ok_chunks(text(&[b"id: 3\nretry: 1200\ndata: f\n\n"]))
+            } else if count == 2 {
+                if has_header(headers, "Last-Event-ID: 3") {
+                    stop()
+                } else {
+                    Scripted {
+                        status: 400,
+                        err: None,
+                        parts: Vec::new(),
+                        fail_after: None,
+                        read_err: None,
+                    }
+                }
+            } else {
+                stop()
+            }
+        }
+        _ => ok_chunks(Vec::new()),
+    }
+}
+
+fn send(method: String, url: String, headers: String, body: Vec<u8>) -> RowOutcome<Opaque> {
+    ensure_reset_hook();
+    let count = {
+        let mut map = calls().lock().unwrap();
+        let slot = map.entry(url.clone()).or_insert(0);
+        *slot += 1;
+        *slot
+    };
+    requests().lock().unwrap().insert(
+        url.clone(),
+        format!(
+            "{method} {url} headers=[{headers}] body={}",
+            String::from_utf8_lossy(&body)
+        ),
+    );
+    let sc = script(&url, count, &headers);
+    let resp = Resp {
+        parts: sc.parts,
+        fail_after: sc.fail_after,
+        read_err: sc.read_err,
+        ..Resp::default()
+    };
+    RowOutcome::Ok(insert_resp(sc.status, sc.err, resp))
+}
+
+fn status_of(r: Opaque) -> i32 {
+    responses()
+        .lock()
+        .unwrap()
+        .get(&r.local())
+        .map(|s| s.status)
+        .unwrap_or(0)
+}
+fn err_of(r: Opaque) -> Option<String> {
+    responses()
+        .lock()
+        .unwrap()
+        .get(&r.local())
+        .and_then(|s| s.err.clone())
+}
+fn read_err_of(r: Opaque) -> Option<String> {
+    responses()
+        .lock()
+        .unwrap()
+        .get(&r.local())
+        .and_then(|s| s.read_err.clone())
+}
+fn mint_stream(r: Opaque) -> Opaque {
+    let dead = {
+        let mut map = responses().lock().unwrap();
+        match map.get_mut(&r.local()) {
+            Some(st) if !st.body_taken && !st.stream_minted => {
+                st.stream_minted = true;
+                false
+            }
+            _ => true,
+        }
+    };
+    let h = opaque();
+    streams().lock().unwrap().insert(
+        h.local(),
+        Stream {
+            resp: r.local(),
+            idx: 0,
+            done: dead,
+        },
+    );
+    h
+}
+fn take_body(r: Opaque) -> Vec<u8> {
+    let mut map = responses().lock().unwrap();
+    let Some(st) = map.get_mut(&r.local()) else {
+        return Vec::new();
+    };
+    if st.err.is_some() || st.body_taken || st.stream_minted {
+        st.body_taken = true;
+        return Vec::new();
+    }
+    st.body_taken = true;
+    let avail = st
+        .fail_after
+        .map(|n| n.min(st.parts.len()))
+        .unwrap_or(st.parts.len());
+    if st.fail_after.is_some_and(|n| n < st.parts.len()) && st.read_err.is_none() {
+        st.read_err = Some("connection failed".into());
+    }
+    let mut out = Vec::new();
+    for p in st.parts.iter().take(avail) {
+        out.extend_from_slice(p);
+    }
+    out
+}
+fn next_chunk(s: Opaque) -> Option<Vec<u8>> {
+    let mut streams_map = streams().lock().unwrap();
+    let stream = streams_map.get_mut(&s.local())?;
+    if stream.done {
+        return None;
+    }
+    let resp = stream.resp;
+    let idx = stream.idx;
+    drop(streams_map);
+    let mut map = responses().lock().unwrap();
+    let st = map.get_mut(&resp)?;
+    if st.err.is_some() {
+        streams_map = streams().lock().unwrap();
+        if let Some(sm) = streams_map.get_mut(&s.local()) {
+            sm.done = true;
+        }
+        return None;
+    }
+    if st.fail_after.is_some_and(|n| idx >= n) {
+        if st.read_err.is_none() {
+            st.read_err = Some("connection failed".into());
+        }
+        drop(map);
+        let mut streams_map = streams().lock().unwrap();
+        if let Some(sm) = streams_map.get_mut(&s.local()) {
+            sm.done = true;
+        }
+        return None;
+    }
+    if idx >= st.parts.len() {
+        drop(map);
+        let mut streams_map = streams().lock().unwrap();
+        if let Some(sm) = streams_map.get_mut(&s.local()) {
+            sm.done = true;
+        }
+        return None;
+    }
+    let chunk = st.parts[idx].clone();
+    let last = idx + 1 >= st.parts.len() || st.fail_after.is_some_and(|n| idx + 1 >= n);
+    drop(map);
+    let mut streams_map = streams().lock().unwrap();
+    if let Some(sm) = streams_map.get_mut(&s.local()) {
+        sm.idx = idx + 1;
+        if last {
+            sm.done = true;
+        }
+    }
+    Some(chunk)
+}
+
+pub fn http_send(
+    _c: Opaque,
+    method: String,
+    url: String,
+    headers: String,
+    body: Vec<u8>,
+) -> RowOutcome<Opaque> {
+    send(method, url, headers, body)
+}
+pub fn http_body(r: Opaque) -> RowOutcome<Vec<u8>> {
+    RowOutcome::Ok(take_body(r))
+}
+pub fn http_stream_next(s: Opaque) -> RowOutcome<Option<Vec<u8>>> {
+    RowOutcome::Ok(next_chunk(s))
+}
+pub fn http_status(r: Opaque) -> RowOutcome<i32> {
+    RowOutcome::Ok(status_of(r))
+}
+pub fn http_err(r: Opaque) -> RowOutcome<Option<String>> {
+    RowOutcome::Ok(err_of(r))
+}
+pub fn http_read_err(r: Opaque) -> RowOutcome<Option<String>> {
+    RowOutcome::Ok(read_err_of(r))
+}
+pub fn http_resp_stream(r: Opaque) -> RowOutcome<Opaque> {
+    RowOutcome::Ok(mint_stream(r))
+}
+pub fn fixture_request(url: String) -> RowOutcome<String> {
+    RowOutcome::Ok(
+        requests()
+            .lock()
+            .unwrap()
+            .get(&url)
+            .cloned()
+            .unwrap_or_default(),
+    )
+}
+pub fn fixture_calls(url: String) -> RowOutcome<i32> {
+    RowOutcome::Ok(calls().lock().unwrap().get(&url).copied().unwrap_or(0))
+}
+
+fn decode_opaque(cur: &mut Cursor<'_>) -> Result<Opaque, Trap> {
+    <Opaque as Wire>::decode(cur)
+}
+fn decode_trailing(cur: &Cursor<'_>) -> Result<(), Trap> {
+    cur.finish()
+}
+fn call_sync_opt(
+    bytes: &[u8],
+    f: fn(Opaque) -> RowOutcome<Option<String>>,
+) -> rut_provider::RowCallResult {
+    let mut cur = Cursor::new(bytes);
+    let Ok(r) = decode_opaque(&mut cur) else {
+        return encode_outcome::<Option<String>>(RowOutcome::Failed(Trap::new(
+            TrapKind::Invalid,
+            "bad args",
+        )));
+    };
+    if decode_trailing(&cur).is_err() {
+        return encode_outcome::<Option<String>>(RowOutcome::Failed(Trap::new(
+            TrapKind::Invalid,
+            "trailing row args",
+        )));
+    }
+    encode_outcome::<Option<String>>(f(r))
+}
+fn call_status(bytes: &[u8]) -> rut_provider::RowCallResult {
+    let mut cur = Cursor::new(bytes);
+    let Ok(r) = decode_opaque(&mut cur) else {
+        return encode_outcome::<i32>(RowOutcome::Failed(Trap::new(TrapKind::Invalid, "bad args")));
+    };
+    if decode_trailing(&cur).is_err() {
+        return encode_outcome::<i32>(RowOutcome::Failed(Trap::new(
+            TrapKind::Invalid,
+            "trailing row args",
+        )));
+    }
+    encode_outcome::<i32>(http_status(r))
+}
+fn call_resp_stream(bytes: &[u8]) -> rut_provider::RowCallResult {
+    let mut cur = Cursor::new(bytes);
+    let Ok(r) = decode_opaque(&mut cur) else {
+        return encode_outcome::<Opaque>(RowOutcome::Failed(Trap::new(
+            TrapKind::Invalid,
+            "bad args",
+        )));
+    };
+    if decode_trailing(&cur).is_err() {
+        return encode_outcome::<Opaque>(RowOutcome::Failed(Trap::new(
+            TrapKind::Invalid,
+            "trailing row args",
+        )));
+    }
+    encode_outcome::<Opaque>(http_resp_stream(r))
+}
+fn call_send_sync(_bytes: &[u8]) -> rut_provider::RowCallResult {
+    encode_outcome::<Opaque>(RowOutcome::Failed(Trap::new(
+        TrapKind::Invalid,
+        "async row called sync",
+    )))
+}
+fn call_send_async(fut: u32, bytes: &[u8]) -> Result<(), Trap> {
+    let mut cur = Cursor::new(bytes);
+    let c = decode_opaque(&mut cur)?;
+    let method = <String as Wire>::decode(&mut cur)?;
+    let url = <String as Wire>::decode(&mut cur)?;
+    let headers = <String as Wire>::decode(&mut cur)?;
+    let body = <Vec<u8> as Wire>::decode(&mut cur)?;
+    if decode_trailing(&cur).is_err() {
+        return Err(Trap::new(TrapKind::Invalid, "trailing row args"));
+    }
+    rut_provider::async_ready(
+        fut,
+        encode_outcome::<Opaque>(http_send(c, method, url, headers, body)),
+    );
+    Ok(())
+}
+fn call_body_sync(_bytes: &[u8]) -> rut_provider::RowCallResult {
+    encode_outcome::<Vec<u8>>(RowOutcome::Failed(Trap::new(
+        TrapKind::Invalid,
+        "async row called sync",
+    )))
+}
+fn call_body_async(fut: u32, bytes: &[u8]) -> Result<(), Trap> {
+    let mut cur = Cursor::new(bytes);
+    let r = decode_opaque(&mut cur)?;
+    if decode_trailing(&cur).is_err() {
+        return Err(Trap::new(TrapKind::Invalid, "trailing row args"));
+    }
+    rut_provider::async_ready(fut, encode_outcome::<Vec<u8>>(http_body(r)));
+    Ok(())
+}
+fn call_stream_sync(_bytes: &[u8]) -> rut_provider::RowCallResult {
+    encode_outcome::<Option<Vec<u8>>>(RowOutcome::Failed(Trap::new(
+        TrapKind::Invalid,
+        "async row called sync",
+    )))
+}
+fn call_stream_async(fut: u32, bytes: &[u8]) -> Result<(), Trap> {
+    let mut cur = Cursor::new(bytes);
+    let s = decode_opaque(&mut cur)?;
+    if decode_trailing(&cur).is_err() {
+        return Err(Trap::new(TrapKind::Invalid, "trailing row args"));
+    }
+    rut_provider::async_ready(fut, encode_outcome::<Option<Vec<u8>>>(http_stream_next(s)));
+    Ok(())
+}
+fn sync_only(_fut: u32, _bytes: &[u8]) -> Result<(), Trap> {
+    Err(Trap::new(TrapKind::Invalid, "sync row called async"))
+}
+fn opt_bytes_shape() -> Shape {
+    Shape::opt(Shape::elem(TY_BYTES))
+}
+fn opt_str_shape() -> Shape {
+    Shape::opt(Shape::elem(TY_STR))
+}
+
+provider!(
+    package = "http_fixture",
+    rows = [
+        RowDef {
+            module: "net/index.rut",
+            leaf: "http_send",
+            type_params: 0,
+            is_async: true,
+            params_shape: || vec![
+                Shape::elem(TY_OPAQUE),
+                Shape::elem(TY_STR),
+                Shape::elem(TY_STR),
+                Shape::elem(TY_STR),
+                Shape::elem(TY_BYTES),
+            ],
+            ret_shape: || Shape::elem(TY_OPAQUE),
+            call_sync: call_send_sync,
+            call_async: call_send_async,
+        },
+        RowDef {
+            module: "net/index.rut",
+            leaf: "http_status",
+            type_params: 0,
+            is_async: false,
+            params_shape: || vec![Shape::elem(TY_OPAQUE)],
+            ret_shape: || Shape::elem(TY_I32),
+            call_sync: call_status,
+            call_async: sync_only,
+        },
+        RowDef {
+            module: "net/index.rut",
+            leaf: "http_err",
+            type_params: 0,
+            is_async: false,
+            params_shape: || vec![Shape::elem(TY_OPAQUE)],
+            ret_shape: opt_str_shape,
+            call_sync: |b| call_sync_opt(b, http_err),
+            call_async: sync_only,
+        },
+        RowDef {
+            module: "net/index.rut",
+            leaf: "http_read_err",
+            type_params: 0,
+            is_async: false,
+            params_shape: || vec![Shape::elem(TY_OPAQUE)],
+            ret_shape: opt_str_shape,
+            call_sync: |b| call_sync_opt(b, http_read_err),
+            call_async: sync_only,
+        },
+        RowDef {
+            module: "net/index.rut",
+            leaf: "http_resp_stream",
+            type_params: 0,
+            is_async: false,
+            params_shape: || vec![Shape::elem(TY_OPAQUE)],
+            ret_shape: || Shape::elem(TY_OPAQUE),
+            call_sync: call_resp_stream,
+            call_async: sync_only,
+        },
+        RowDef {
+            module: "stream/index.rut",
+            leaf: "http_body",
+            type_params: 0,
+            is_async: true,
+            params_shape: || vec![Shape::elem(TY_OPAQUE)],
+            ret_shape: || Shape::elem(TY_BYTES),
+            call_sync: call_body_sync,
+            call_async: call_body_async,
+        },
+        RowDef {
+            module: "stream/index.rut",
+            leaf: "http_stream_next",
+            type_params: 0,
+            is_async: true,
+            params_shape: || vec![Shape::elem(TY_OPAQUE)],
+            ret_shape: opt_bytes_shape,
+            call_sync: call_stream_sync,
+            call_async: call_stream_async,
+        },
+        sync_row!(module = "index.rut", fixture_request: (str) -> str),
+        sync_row!(module = "index.rut", fixture_calls: (str) -> i32),
+    ]
+);

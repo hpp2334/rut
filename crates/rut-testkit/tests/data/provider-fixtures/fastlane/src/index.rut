@@ -1,0 +1,10 @@
+export host function id_i8(x: i8) -> i8;
+export host function id_i64(x: i64) -> i64;
+export host function id_u64(x: u64) -> u64;
+export host function id_f64(x: f64) -> f64;
+export host function id_bool(b: bool) -> bool;
+export host function len_str(s: str) -> i64;
+export host function sum_bytes(b: bytes) -> i64;
+export host function keep_str(s: str) -> i64;
+export host function keep_bytes(b: bytes) -> i64;
+export host function make_ref() -> opaque;

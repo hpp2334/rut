@@ -15,7 +15,8 @@ rut-ast = { path = "../rut-ast" }
 # the pure engine — check + LIR, the graph compiler, the mount table,
 # the link pass; this crate stages the world and calls it
 rut-compiler = { path = "../rut-compiler" }
-rut-vm = { path = "../rut-vm" }
+rut-abi = { path = "../rut-abi" }
+rut-host = { path = "../rut-host" }
 # the source-zip format — a module of this crate (`bundle/`), not a
 # separate crate: serde_json parses the manifest grammar, zip carries the
 # deterministic source-zip subset
@@ -34,12 +35,11 @@ sha2 = "0.10"
 # dev-cycle driver↔compiler is legal Cargo
 rut-compiler = { path = "../rut-compiler" }
 # the walk moved out — its gates load real directories through it
-rut-native = { path = "../rut-native" }
-# the packages whose BODIES the tests install (sources ride their
-# `ZIP`; a pure-rut package's source comes through `rut_testkit::package_zip`)
-rut-http = { path = "../../pkgs/http/host" }
-rut-ink = { path = "../../pkgs/ink/host" }
+rut-native = { path = "../rut-native", default-features = false }
 rut-testkit = { workspace = true }
+rut-wasmtime = { path = "../rut-wasmtime" }
+rut-wasmi = { path = "../rut-wasmi" }
+rut-provider = { path = "../rut-provider" }
 
 # opt into the workspace lint gate (warnings = deny)
 [lints]

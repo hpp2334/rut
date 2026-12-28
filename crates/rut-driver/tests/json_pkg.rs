@@ -14,6 +14,7 @@
 //!                  `ERR:<Kind>@<at>:<path>`             (encode)
 
 mod common;
+use common as rut_vm;
 use common::empty;
 
 use std::path::Path;
@@ -42,17 +43,20 @@ fn vm_at(dir: &str) -> Vm {
         .compile()
         .expect("compile the walk");
     assert!(
-        compiled.graph.diags.is_empty(),
+        common::GraphOutput::from_compiled(compiled.clone())
+            .diags
+            .is_empty(),
         "diags: {}",
         compiled
-            .graph
-            .diags
+            .diags()
             .iter()
             .map(|d| d.msg.clone())
             .collect::<Vec<_>>()
             .join("\n")
     );
-    let flat = compiled.graph.program.expect("linked program");
+    let flat = common::GraphOutput::from_compiled(compiled.clone())
+        .program
+        .expect("linked program");
     let limits = rut_vm::interp::Limits {
         fuel: Some(400_000_000),
         heap_limit_bytes: Some(256 * 1024 * 1024),
@@ -60,7 +64,7 @@ fn vm_at(dir: &str) -> Vm {
     rut_vm::interp::Vm::builder()
         .program(Rc::new(flat))
         .limits(limits)
-        .hosts(compiled.hosts)
+        .hosts(common::HostRegistry::new())
         .build()
         .expect("vm")
 }

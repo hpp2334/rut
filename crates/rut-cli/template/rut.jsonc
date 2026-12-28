@@ -1,23 +1,17 @@
 {
-  // __NAME__ — scaffolded by `rut new`: a runnable hello-world module
-  // dir — the manifest carries the deps, and `src/index.rut` is the root
-  // module the loader mounts.
-  //
-  // THE PACKAGES: the five repo packages as source-zip url rows
-  // — source compiles with YOUR toolchain, so the zip never goes stale:
-  // there is no compiled artifact to fall out of date.
-  // The pins live in `rut.lock` beside this file (machine-generated:
-  // the scaffold wrote them; `rut install` re-pins after a dep edit —
-  // the sha256 key is retired from manifest rows). Unused deps are
-  // legal: a source pkg compiles only as part of the closure — there
-  // is no separate binary to carry a dead dep — so this hello (ink
-  // only) runs clean with the full set declared.
+  // __NAME__ — scaffolded by `rut new`: a runnable hello-world module dir.
+  // The five repo packages are declared as per-package immutable registry
+  // version rows (0.2.0, lockstep with the workspace); the template's
+  // canonical registry origin is a placeholder a release/bake substitutes
+  // with the deployed REGISTRY_ORIGIN. Pins live in `rut.lock` beside this
+  // manifest (`rut install` writes/pins them; run and pack are offline).
   "name": "__NAME__",
+  "registry": "https://registry.example",
   "deps": {
-    "ink": { "url": "https://cdn.jsdelivr.net/gh/hpp2334/rut@std-v26/dist/std/ink.zip" },
-    "flow": { "url": "https://cdn.jsdelivr.net/gh/hpp2334/rut@std-v26/dist/std/flow.zip" },
-    "json": { "url": "https://cdn.jsdelivr.net/gh/hpp2334/rut@std-v26/dist/std/json.zip" },
-    "http": { "url": "https://cdn.jsdelivr.net/gh/hpp2334/rut@std-v26/dist/std/http.zip" },
-    "sse": { "url": "https://cdn.jsdelivr.net/gh/hpp2334/rut@std-v26/dist/std/sse.zip" }
+    "ink": { "version": "0.2.0" },
+    "flow": { "version": "0.2.0" },
+    "json": { "version": "0.2.0" },
+    "http": { "version": "0.2.0" },
+    "sse": { "version": "0.2.0" }
   }
 }

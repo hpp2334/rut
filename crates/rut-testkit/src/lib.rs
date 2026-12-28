@@ -1,5 +1,6 @@
-//! Dev-only test support: a scratch directory that dies with the test,
-//! and a repo package's source zip through the ONE packer.
+//! Dev-only test support: a scratch directory that dies with the test, the
+//! one-packer source-zip door, and the committed fixture-package/provider
+//! seam (`tests/data/provider-fixtures/<pkg>/`).
 
 use std::path::{Path, PathBuf};
 
@@ -51,10 +52,7 @@ pub fn temp_root() -> PathBuf {
 
 /// A repo package's source zip — the ONE packer (`rut_native::pack_dir`)
 /// over `pkgs/<name>/rut`: the bytes `rut pack` answers, what `rut
-/// publish` uploads, and exactly what a package crate embeds (a
-/// pure-rut package has no crate — the bytes are the same either way;
-/// `packages_gate` pins the identity). THE test lane for a package's
-/// zip: a test never packs or walks `pkgs/` by its own path.
+/// publish` uploads, and exactly what a package crate embeds.
 pub fn package_zip(name: &str) -> Vec<u8> {
     let dir = Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("../../pkgs")
@@ -62,4 +60,45 @@ pub fn package_zip(name: &str) -> Vec<u8> {
         .join("rut");
     rut_native::pack_dir(&dir)
         .unwrap_or_else(|e| panic!("rut-testkit: pack {}: {e}", dir.display()))
+}
+
+/// The fixture-provider seam root: `tests/data/provider-fixtures/<pkg>/`.
+pub fn fixture_package_dir(pkg: &str) -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("tests/data/provider-fixtures")
+        .join(pkg)
+}
+
+/// One committed fixture package as a `Bundle` (manifest + `src/**` +
+/// declared provider artifacts), through the one packer/reader.
+pub fn fixture_package(pkg: &str) -> rut_driver::Bundle {
+    let dir = fixture_package_dir(pkg);
+    let bytes = rut_native::pack_dir(&dir)
+        .unwrap_or_else(|e| panic!("rut-testkit: pack fixture {}: {e}", dir.display()));
+    rut_driver::Bundle::parse(&bytes)
+        .unwrap_or_else(|e| panic!("rut-testkit: parse fixture {pkg}: {e}"))
+}
+
+/// A host `ProviderPolicy` allowing every native provider target declared
+/// by the named fixture package (WASI-default grants stay in `new()`). The
+/// exact package `Spec` hash and artifact sha256 are derived from the
+/// committed fixture package bytes.
+pub fn fixture_policy(pkg: &str) -> rut_host::ProviderPolicy {
+    let bundle = fixture_package(pkg);
+    let mut policy = rut_host::ProviderPolicy::new();
+    for entry in bundle.pkgs() {
+        for decl in &entry.manifest().host.providers {
+            if decl.kind != rut_driver::ProviderKind::Native {
+                continue;
+            }
+            let Some(file) = entry.providers().iter().find(|f| f.path == decl.artifact) else {
+                continue;
+            };
+            let sha = rut_host::sha256(&file.bytes);
+            policy
+                .allow_native(entry.name(), entry.spec().hash(), sha)
+                .unwrap_or_else(|e| panic!("rut-testkit: fixture_policy({pkg}): {e}"));
+        }
+    }
+    policy
 }

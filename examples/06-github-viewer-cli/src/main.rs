@@ -1,202 +1,83 @@
-//! 06-github-viewer-cli — the Rust half of `rgh`: mount, bind, launch,
-//! drive, exit. The BRAIN is `index.rut` (an async free fn over the
-//! redesigned pkgs/http/rut lane); this file owns only I/O:
-//!
-//! - argv crosses in as ONE `\n`-joined `str` (the crossing
-//!   set admits prims/str/bytes/opaque only — no arg lists);
-//! - the http package is bound reqwest-side (`rut_http::pkg()`
-//!   installed — the
-//!   feature is native-only by law; rgh never builds for wasm32);
-//! - the example-local `rgh_host` rows carry the CLI I/O: two line
-//!   writers, the file pair (`write_file` truncates, `append_file`
-//!   grows — the streaming download's two halves), and the `exit` row
-//!   (the process exits with the brain's i32);
-//! - `boot` launches the brain (`launch_future` — the builtin
-//!   launcher); this file then rides the engine's driving
-//!   loop (the run lane): `run_until_idle(Wait::Block)` — the engine
-//!   drains ready frames, jumps the virtual clock, and parks on the
-//!   wake cell while real reqwest workers settle the completers; no
-//!   pump is written here (the engine owns the loop). The `exit` row
-//!   fires INSIDE the drive and never returns. A trap surfaces as
-//!   exit 1 with the trap name; a brain that goes idle without
-//!   `exit` is a brain bug (exit 1, loud).
-//!
-//! The offline suite (tests/session.rs) builds its own VM over the
-//! fixture lane (`http::pkg_with`) and a recording `exit` body —
-//! this file never branches on test env, and nothing here touches the
-//! network at test time.
+//! 06-github-viewer-cli — the Rust half of `rgh`: load, compile, drive.
+//! The brain is `index.rut`; HTTP is the repo `http` package's native
+//! provider, CLI I/O is the example-local `rgh_host` native provider.
 
-use std::io::Write as _;
-
-use rut_vm::interp::Vm;
-use rut_vm::Trap;
+use rut_driver::ProviderKind;
+use rut_host::{HostEngine, Limits, ProviderPolicy, Wait};
 
 mod world;
 
-/// The manifest lane's walk: the project root through the DEPOT (the
-/// conventional embedder depot, `FileDepot::at(&mut fs, &rut_home())` —
-/// install-first: `rut install` in this directory fills it; a miss is
-/// the walk's loud install recipe, never a network call), then the
-/// embedder half every lane owns (rgh_host's rows, offered beside the
-/// closure).
-fn load_rgh() -> Result<(rut_driver::Bundle, rut_driver::Bundle), String> {
-    let base = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
-    let loaded = world::load_project()?;
-    // the example's own CLI-I/O pkg (nothing fetches — the embedder
-    // binds the bodies)
-    let rgh_host = world::walk_pkgs(&base.join("rgh_host"))?;
-    Ok((loaded, rgh_host))
-}
-
 fn main() {
     let args = std::env::args().skip(1).collect::<Vec<_>>().join("\n");
-
-    // the packages' closure walks through the manifest lane (rut.jsonc is
-    // the url carrier; the committed artifact seeds the fetcher) — the
-    // brain's source IS the walk's root, riding the manifest it read —
-    // and the walked rgh_host rides beside it (the app's own zip
-    // already carries json through its manifest's path row). The
-    // passes run for real, peer gate included
-    let (loaded, rgh_host) = match load_rgh() {
-        Ok(x) => x,
+    let program = match world::load_project() {
+        Ok(p) => p,
         Err(e) => {
             eprintln!("{e}");
             std::process::exit(2);
         }
     };
-    let mut program = rut_driver::Bundle::builder()
-        .root(loaded.root_spec().expect("a parsed archive names its root"));
-    for p in loaded.pkgs() {
-        program = program.pkg(p.clone());
-    }
-    for p in rgh_host.pkgs() {
-        program = program.pkg(p.clone());
-    }
-    let program = program.build();
-    // the body installs are the ONE world's (src/world.rs — the suite
-    // reads the same home); only the http lane is the binary's own
-    // choice — the real reqwest side, UA + redirects live in rut-http
-    let mut chain = rut_driver::Session::builder().bundle(program);
-    for pkg in world::packages(rut_http::pkg()) {
-        for h in pkg.hosts {
-            chain = chain.host(h);
-        }
-    }
-    let compiled = match chain.build().compile() {
+    let compiled = match rut_driver::Session::builder()
+        .bundle(program)
+        .build()
+        .compile()
+    {
         Ok(c) => c,
         Err(e) => {
             eprintln!("rgh: {e}");
             std::process::exit(1);
         }
     };
-    if !compiled.graph.diags.is_empty() {
-        let src = std::fs::read_to_string(
-            std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src/index.rut"),
-        )
-        .unwrap_or_default();
-        eprint!(
-            "{}",
-            rut_ast::lexer::diag::render_diags(&src, &compiled.graph.diags)
-        );
+    if !compiled.diags().is_empty() {
+        eprint!("{}", compiled.render_diags());
         std::process::exit(1);
     }
-    if compiled.graph.program.is_none() {
-        eprintln!("rgh: no binary emitted");
-        std::process::exit(1);
+    let targets = compiled.provider_targets().to_vec();
+    let mut policy = ProviderPolicy::new();
+    for t in &targets {
+        if t.kind == ProviderKind::Native {
+            policy
+                .allow_native(&t.package_name, t.package_hash, t.artifact_sha256)
+                .expect("native provider allowlist");
+        }
     }
-
-    // 02-digest's limits, one notch up on fuel: the real CDN tree
-    // (351 entries of JSON) decodes well inside it — the fixture suite
-    // measures the actual spend.
-    let limits = rut_vm::interp::Limits {
-        fuel: Some(250_000_000),
+    let limits = Limits {
+        fuel: 250_000_000,
+        cancel_fuel: 1_000_000,
         heap_limit_bytes: Some(64 * 1024 * 1024),
     };
-
-    // the installs rode the chain (the ONE world's body set —
-    // src/world.rs, the home the suite reads too); the compiled
-    // registry takes the example's own raw CLI-I/O rows (registered
-    // under their full `rgh_host::` names — this host's own pkg,
-    // bound by hand)
-    // the decl ↔ the bodies, loudly: every mounted pkg's host rows
-    // must have a binding with the declared signature — the expected
-    // table reads the SAME home the suite reads (src/world.rs), so
-    // the binary and its tests cannot drift apart again
-    let expected = world::expected();
-    let mut compiled2 = compiled;
-    let plan = compiled2.host_plan().clone();
-    let hosts = &mut compiled2.hosts;
-    rut_vm::register!(hosts, plan.binding_id("rgh_host", "index.rut", "out").expect("rgh_host row"), (&str,) -> (),
-    |_vm: &mut Vm, s: &str| -> Result<(), Trap> {
-        let mut o = std::io::stdout().lock();
-        let _ = o.write_all(s.as_bytes());
-        let _ = o.write_all(b"\n");
-        let _ = o.flush();
-        Ok(())
-    });
-    rut_vm::register!(hosts, plan.binding_id("rgh_host", "index.rut", "eprint").expect("rgh_host row"), (&str,) -> (),
-    |_vm: &mut Vm, s: &str| -> Result<(), Trap> {
-        let mut o = std::io::stderr().lock();
-        let _ = o.write_all(s.as_bytes());
-        let _ = o.write_all(b"\n");
-        let _ = o.flush();
-        Ok(())
-    });
-    rut_vm::register!(hosts, plan.binding_id("rgh_host", "index.rut", "write_file").expect("rgh_host row"), (&str, Vec<u8>) -> Option<String>,
-    |_vm: &mut Vm, path: &str, data: Vec<u8>| -> Result<Option<String>, Trap> {
-        match std::fs::write(path, &data) {
-            Ok(()) => Ok(None), // the flat nil — written
-            Err(e) => Ok(Some(e.to_string())), // the io error's text
-        }
-    });
-    rut_vm::register!(hosts, plan.binding_id("rgh_host", "index.rut", "append_file").expect("rgh_host row"), (&str, Vec<u8>) -> Option<String>,
-    |_vm: &mut Vm, path: &str, data: Vec<u8>| -> Result<Option<String>, Trap> {
-        use std::io::Write as _;
-        let mut f = match std::fs::OpenOptions::new().create(true).append(true).open(path) {
-            Ok(f) => f,
-            Err(e) => return Ok(Some(e.to_string())),
-        };
-        match f.write_all(&data).and_then(|_| f.flush()) {
-            Ok(()) => Ok(None),
-            Err(e) => Ok(Some(e.to_string())),
-        }
-    });
-    rut_vm::register!(hosts, plan.binding_id("rgh_host", "index.rut", "exit").expect("rgh_host row"), (i32,) -> (),
-    |_vm: &mut Vm, code: i32| -> Result<(), Trap> {
-        // the brain's one-way door: the drive dies here with the
-        // code it carried
-        std::process::exit(code);
-    });
-    // the decl ↔ the bodies, loudly: every mounted pkg's
-    // host rows must have a binding with the declared signature
-    compiled2.hosts.verify_against(&expected);
-
-    let mut vm = match rut_vm::interp::Vm::new_from_compiled(compiled2)
-        .and_then(|b| b.limits(limits).build())
-    {
-        Ok(vm) => vm,
+    let input = match compiled.into_engine_input() {
+        Ok(i) => i,
         Err(e) => {
-            eprintln!("rgh: boot: {}", e.msg);
+            eprintln!("rgh: {e}");
             std::process::exit(1);
         }
     };
-    // launch the brain, then ride the engine's driving loop: real
-    // reqwest workers settle the completers from their threads (the
-    // parked wake is the protocol's whole point), `exit` fires
-    // mid-drive and never returns
-    if let Err(t) = vm.call::<_, ()>("boot", (args,)) {
-        eprintln!("rgh: boot function: {} — {}", t.name(), t.msg);
+    let mut engine = match rut_wasmtime::Engine::builder(input)
+        .provider_policy(policy)
+        .limits(limits)
+        .build()
+    {
+        Ok(e) => e,
+        Err(t) => {
+            eprintln!("rgh: boot: {}", t.message);
+            std::process::exit(1);
+        }
+    };
+    if let Err(t) = engine.call_offer::<_, ()>("boot", (args,)) {
+        eprintln!("rgh: boot function: {:?} — {}", t.kind, t.message);
         std::process::exit(1);
     }
-    match vm.run_until_idle(rut_vm::interp::Wait::Block) {
-        Ok(rut_vm::interp::Idle::Drained) => {
-            // the brain retired WITHOUT exiting — a brain bug: loud
+    match engine.drive(Wait::Block) {
+        Ok(rut_host::DriveOutcome::Idle) => {
             eprintln!("rgh: the brain retired without exit (a brain bug)");
             std::process::exit(1);
         }
-        Ok(rut_vm::interp::Idle::WouldBlock) => unreachable!("Block never answers WouldBlock"),
+        Ok(_) => {
+            eprintln!("rgh: unexpected drive state");
+            std::process::exit(1);
+        }
         Err(t) => {
-            eprintln!("rgh: trap: {} — {}", t.name(), t.msg);
+            eprintln!("rgh: trap: {:?} — {}", t.kind, t.message);
             std::process::exit(1);
         }
     }

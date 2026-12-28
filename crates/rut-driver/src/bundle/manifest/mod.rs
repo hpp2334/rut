@@ -77,6 +77,7 @@
 
 mod descriptor;
 mod expect;
+mod providers;
 // crate-visible: the lock file parses through the same JSONC front
 // stage (strip) and keeps the same syntax-error shape (syntax_error)
 pub(crate) mod jsonc;
@@ -92,8 +93,10 @@ use walk::{syntax_error, underscore_refused, walk_top_lane};
 pub use render::render_manifest;
 pub use rut_compiler::{
     url_origin, valid_pkg_name, valid_registry_origin, valid_version, valid_version_request,
-    version_satisfies, Builtin, Manifest, ManifestError,
+    version_satisfies, Builtin, HostProviders, Manifest, ManifestError, ProviderDecl, ProviderKind,
 };
+
+pub(crate) use providers::{provider_files_from_entries, validate_provider_files};
 
 /// Parse the manifest: **JSONC** syntax (comments + trailing commas,
 /// stripped by `jsonc::strip` before the parser sees them — the

@@ -29,7 +29,10 @@ const isChannelServe = process.env.npm_lifecycle_event === "dev:channel";
 
 const config: RspackOptions = {
   context: __dirname,
-  entry: "./src/main.tsx",
+  entry: {
+    main: "./src/main.tsx",
+    e2e: "./src/e2e/harness.ts",
+  },
   mode: isDevServe ? "development" : "production",
   devtool: isDevServe ? "source-map" : false,
   output: {
@@ -83,7 +86,16 @@ const config: RspackOptions = {
   },
   plugins: [
     ...(isDevServe ? [new ReactRefreshRspackPlugin()] : []),
-    new HtmlRspackPlugin({ template: "./src/index.html" }),
+    new HtmlRspackPlugin({
+      template: "./src/index.html",
+      filename: "index.html",
+      chunks: ["main"],
+    }),
+    new HtmlRspackPlugin({
+      template: "./e2e.html",
+      filename: "e2e.html",
+      chunks: ["e2e"],
+    }),
     // ship rut.wasm with the bundle (the runner probes it)
     new CopyRspackPlugin({
       patterns: [{ from: "public", to: "." }],

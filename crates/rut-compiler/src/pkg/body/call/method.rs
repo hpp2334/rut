@@ -533,7 +533,6 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
     /// interface's declared signature. The receiver IS the signature's
     /// `params[0]` — the interface's own object type — so the site's
     /// args exclude it and the pool span supplies it.
-    #[allow(clippy::too_many_arguments)] // the arity IS the pass's shape — plumbing, not an API to nest
     /// The itable-slot call's emit — the receiver law's door: an ordinary
     /// `CallI` (the descriptor's ret is already `Future<T>` for an async
     /// member).

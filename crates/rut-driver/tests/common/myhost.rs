@@ -1,47 +1,27 @@
-//! The `myhost` test fixture's harness: the source zip (packed from
-//! `tests/data/myhost` through the one packer) and the bodies of its
-//! host rows.
+//! The `myhost` fixture's test helper: the fixture package now lives
+//! under `crates/rut-testkit/tests/data/provider-fixtures/myhost/` and
+//! its rows are provider artifacts (no static host bodies).
 
 use std::sync::OnceLock;
 
-use rut_vm::interp::{HostPkg, Vm};
-use rut_vm::OpaqueRef;
-
-/// The fixture's SOURCE ZIP bytes — `tests/data/myhost` through the
-/// one packer ([`rut_native::pack_dir`]), parked in a static and
-/// borrowed `&'static` ([`rut_driver::Package::zip`]'s lifetime).
+/// The fixture's SOURCE ZIP bytes through the one packer, parked in a
+/// static and borrowed `&'static` for `Package::source`.
 pub fn zip() -> &'static [u8] {
     static ZIP: OnceLock<Vec<u8>> = OnceLock::new();
     ZIP.get_or_init(|| {
-        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/data/myhost");
+        let dir = rut_testkit::fixture_package_dir("myhost");
         rut_native::pack_dir(&dir).expect("pack the myhost fixture")
     })
     .as_slice()
 }
 
-/// Build `myhost`'s host pkg: `legacy_ping() -> bool` (answers `true`),
-/// `net::connect(url: str) -> opaque` (answers the url as a host
-/// string) and `net::tls::handshake(c: opaque) -> opaque` (answers its
-/// argument — the handshake is the identity).
-fn host_pkg() -> HostPkg {
-    let mut pkg = HostPkg::new("myhost");
-    // the root's own flat row
-    pkg.register::<_, (), bool, _>(("index.rut", "legacy_ping"), |_vm: &mut Vm| true);
-    // the tree's first level
-    pkg.register::<_, (&str,), OpaqueRef, _>(
-        ("net/index.rut", "connect"),
-        |vm: &mut Vm, url: &str| vm.alloc_opaque_str(url.to_string()),
-    );
-    // the tree's second level
-    pkg.register::<_, (OpaqueRef,), OpaqueRef, _>(
-        ("net/tls/index.rut", "handshake"),
-        |_vm: &mut Vm, c: OpaqueRef| c,
-    );
-    pkg.build()
+/// The fixture package as a library member: its source zip (provider
+/// artifacts ride inside the zip).
+pub fn pkg() -> rut_driver::Package {
+    rut_driver::Package::source(zip())
 }
 
-/// The package as the harness hands it over — BOTH halves: the zip and
-/// the three rows' bodies.
-pub fn pkg() -> rut_driver::Package {
-    rut_driver::Package::with_hosts(zip(), vec![host_pkg()])
+/// The fixture's `Bundle` directly (manifest + sources + provider files).
+pub fn bundle() -> rut_driver::Bundle {
+    rut_driver::Bundle::parse(zip()).expect("the myhost fixture zip parses")
 }

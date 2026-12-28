@@ -27,7 +27,7 @@ Anything else — calls, any statement — is a compile error:
 declarations only*.
 
 `host function` / `host async function` declarations are bodiless
-signature rows the embedding Rust binds: any file of any package may
+signature rows a package-local provider artifact implements: any file of any package may
 declare them beside ordinary source; `host` is the embedder's linkage,
 never a second language mode. The engine's own surface is `builtin`,
 whose `intrinsic` declarations the compiler implements. `intrinsic
@@ -246,7 +246,7 @@ at the package line, and a plain `import` re-exports nothing
 function exports like any exported function: the export row IS the
 body — its function id and its declared `Future<T>` type. The
 consumer's `import` binds the name, a call is an ordinary
-cross-package `Op::Call` whose answer is `Future<T>` (the exported
+cross-package direct wasm call whose answer is `Future<T>` (the exported
 body mints the future), and `await` drives it like any future. Generic
 async functions cross too — the owner's template is typechecked once,
 and a consumer's specialization is lowered from that template where the

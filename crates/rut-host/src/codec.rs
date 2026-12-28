@@ -1,0 +1,553 @@
+//! Shape-driven packet and payload codec on the host side: normalized
+//! `PacketHeader` packets (opaque handles listed in `opaque_refs`) and raw
+//! provider payloads (opaque local handles inline little-endian u32).
+
+use rut_abi::packet::{
+    encode_trap_packet, PacketHeader, RutPacketStatus, TrapKind, TrapPacket,
+    MAX_ENCODED_TRAP_PACKET_BYTES, PACKET_HEADER_BYTES,
+};
+use rut_abi::shape::{
+    Node, Shape, TY_BOOL, TY_BYTES, TY_F32, TY_F64, TY_I16, TY_I32, TY_I64, TY_I8, TY_NIL,
+    TY_OPAQUE, TY_STR, TY_U16, TY_U32, TY_U64, TY_U8,
+};
+
+use crate::{HostOpaque, HostValue, Trap};
+
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) enum Ty {
+    Nil,
+    Bool,
+    I8,
+    I16,
+    I32,
+    I64,
+    U8,
+    U16,
+    U32,
+    U64,
+    F32,
+    F64,
+    Str,
+    Bytes,
+    Opaque,
+    Opt(Box<Ty>),
+    Tuple(Vec<Ty>),
+}
+
+pub(crate) fn parse_shape(shape: &Shape) -> Result<Ty, Trap> {
+    let nodes = shape.nodes();
+    let mut at = 0usize;
+    let ty = parse_ty(nodes, &mut at)?;
+    if at != nodes.len() {
+        return Err(Trap::new(TrapKind::Invalid, "trailing nodes in host shape"));
+    }
+    Ok(ty)
+}
+
+fn parse_ty(nodes: &[Node], at: &mut usize) -> Result<Ty, Trap> {
+    let node = nodes
+        .get(*at)
+        .ok_or_else(|| Trap::new(TrapKind::Invalid, "truncated host shape"))?;
+    *at += 1;
+    match node {
+        Node::Elem(id) => Ok(match *id {
+            TY_NIL => Ty::Nil,
+            TY_BOOL => Ty::Bool,
+            TY_I8 => Ty::I8,
+            TY_I16 => Ty::I16,
+            TY_I32 => Ty::I32,
+            TY_I64 => Ty::I64,
+            TY_U8 => Ty::U8,
+            TY_U16 => Ty::U16,
+            TY_U32 => Ty::U32,
+            TY_U64 => Ty::U64,
+            TY_F32 => Ty::F32,
+            TY_F64 => Ty::F64,
+            TY_STR => Ty::Str,
+            TY_BYTES => Ty::Bytes,
+            TY_OPAQUE => Ty::Opaque,
+            _ => return Err(Trap::new(TrapKind::Invalid, "unsupported host shape leaf")),
+        }),
+        Node::Opt => Ok(Ty::Opt(Box::new(parse_ty(nodes, at)?))),
+        Node::Tuple(n) => {
+            let mut parts = Vec::with_capacity(*n as usize);
+            for _ in 0..*n {
+                parts.push(parse_ty(nodes, at)?);
+            }
+            Ok(Ty::Tuple(parts))
+        }
+        Node::Future => Err(Trap::new(
+            TrapKind::Invalid,
+            "Future is answer-only and not a payload shape",
+        )),
+    }
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) enum PVal {
+    Nil,
+    Bool(bool),
+    I8(i8),
+    I16(i16),
+    I32(i32),
+    I64(i64),
+    U8(u8),
+    U16(u16),
+    U32(u32),
+    U64(u64),
+    F32(f32),
+    F64(f64),
+    Str(String),
+    Bytes(Vec<u8>),
+    Opaque(u32),
+    Opt(Option<Box<PVal>>),
+    Tuple(Vec<PVal>),
+}
+
+fn bad(msg: &str) -> Trap {
+    Trap::new(TrapKind::Invalid, msg)
+}
+
+// ---- HostValue <-> PVal ----
+
+fn int_to_i128(v: &HostValue) -> Option<i128> {
+    Some(match v {
+        HostValue::I8(x) => *x as i128,
+        HostValue::I16(x) => *x as i128,
+        HostValue::I32(x) => *x as i128,
+        HostValue::I64(x) => *x as i128,
+        HostValue::U8(x) => *x as i128,
+        HostValue::U16(x) => *x as i128,
+        HostValue::U32(x) => *x as i128,
+        HostValue::U64(x) => *x as i128,
+        _ => return None,
+    })
+}
+
+fn convert_int<T>(v: &HostValue, lo: i128, hi: i128, f: impl Fn(i128) -> T) -> Result<T, Trap> {
+    let x = int_to_i128(v).ok_or_else(|| bad("expected integer argument"))?;
+    if x < lo || x > hi {
+        return Err(bad("integer argument out of range"));
+    }
+    Ok(f(x))
+}
+
+pub(crate) fn host_value_to_pval(ty: &Ty, v: &HostValue) -> Result<PVal, Trap> {
+    Ok(match (ty, v) {
+        (Ty::Nil, HostValue::Nil) => PVal::Nil,
+        (Ty::Bool, HostValue::Bool(b)) => PVal::Bool(*b),
+        (Ty::I8, _) => PVal::I8(convert_int(v, i8::MIN as i128, i8::MAX as i128, |x| {
+            x as i8
+        })?),
+        (Ty::I16, _) => PVal::I16(convert_int(v, i16::MIN as i128, i16::MAX as i128, |x| {
+            x as i16
+        })?),
+        (Ty::I32, _) => PVal::I32(convert_int(v, i32::MIN as i128, i32::MAX as i128, |x| {
+            x as i32
+        })?),
+        (Ty::I64, _) => PVal::I64(convert_int(v, i64::MIN as i128, i64::MAX as i128, |x| {
+            x as i64
+        })?),
+        (Ty::U8, _) => PVal::U8(convert_int(v, 0, u8::MAX as i128, |x| x as u8)?),
+        (Ty::U16, _) => PVal::U16(convert_int(v, 0, u16::MAX as i128, |x| x as u16)?),
+        (Ty::U32, _) => PVal::U32(convert_int(v, 0, u32::MAX as i128, |x| x as u32)?),
+        (Ty::U64, _) => PVal::U64(convert_int(v, 0, u64::MAX as i128, |x| x as u64)?),
+        (Ty::F32, HostValue::F32(x)) => PVal::F32(*x),
+        (Ty::F32, HostValue::F64(x)) => PVal::F32(*x as f32),
+        (Ty::F64, HostValue::F64(x)) => PVal::F64(*x),
+        (Ty::F64, HostValue::F32(x)) => PVal::F64(*x as f64),
+        (Ty::Str, HostValue::Str(s)) => PVal::Str(s.clone()),
+        (Ty::Bytes, HostValue::Bytes(b)) => PVal::Bytes(b.clone()),
+        (Ty::Opaque, HostValue::Opaque(o)) => PVal::Opaque(o.raw_handle()),
+        (Ty::Opt(_inner), HostValue::Option(None)) => PVal::Opt(None),
+        (Ty::Opt(inner), HostValue::Option(Some(v))) => {
+            PVal::Opt(Some(Box::new(host_value_to_pval(inner, v)?)))
+        }
+        (Ty::Tuple(parts), HostValue::Tuple(items))
+        | (Ty::Tuple(parts), HostValue::Array(items)) => {
+            if parts.len() != items.len() {
+                return Err(bad("tuple argument arity mismatch"));
+            }
+            let mut out = Vec::with_capacity(items.len());
+            for (p, item) in parts.iter().zip(items.iter()) {
+                out.push(host_value_to_pval(p, item)?);
+            }
+            PVal::Tuple(out)
+        }
+        _ => return Err(bad("host value does not match row shape")),
+    })
+}
+
+pub(crate) fn host_values_to_pvals(
+    shapes: &[Shape],
+    values: &[HostValue],
+) -> Result<Vec<PVal>, Trap> {
+    if shapes.len() != values.len() {
+        return Err(bad("argument count does not match row signature"));
+    }
+    let mut out = Vec::with_capacity(shapes.len());
+    for (s, v) in shapes.iter().zip(values.iter()) {
+        let ty = parse_shape(s)?;
+        out.push(host_value_to_pval(&ty, v)?);
+    }
+    Ok(out)
+}
+
+pub(crate) fn pval_single_to_host_value(
+    shape: &Shape,
+    val: &PVal,
+    adopt: &mut dyn FnMut(u32) -> Result<HostOpaque, Trap>,
+) -> Result<HostValue, Trap> {
+    let ty = parse_shape(shape)?;
+    pval_one(&ty, val, adopt)
+}
+
+fn pval_one(
+    ty: &Ty,
+    v: &PVal,
+    adopt: &mut dyn FnMut(u32) -> Result<HostOpaque, Trap>,
+) -> Result<HostValue, Trap> {
+    Ok(match (ty, v) {
+        (Ty::Nil, PVal::Nil) => HostValue::Nil,
+        (Ty::Bool, PVal::Bool(b)) => HostValue::Bool(*b),
+        (Ty::I8, PVal::I8(x)) => HostValue::I8(*x),
+        (Ty::I16, PVal::I16(x)) => HostValue::I16(*x),
+        (Ty::I32, PVal::I32(x)) => HostValue::I32(*x),
+        (Ty::I64, PVal::I64(x)) => HostValue::I64(*x),
+        (Ty::U8, PVal::U8(x)) => HostValue::U8(*x),
+        (Ty::U16, PVal::U16(x)) => HostValue::U16(*x),
+        (Ty::U32, PVal::U32(x)) => HostValue::U32(*x),
+        (Ty::U64, PVal::U64(x)) => HostValue::U64(*x),
+        (Ty::F32, PVal::F32(x)) => HostValue::F32(*x),
+        (Ty::F64, PVal::F64(x)) => HostValue::F64(*x),
+        (Ty::Str, PVal::Str(s)) => HostValue::Str(s.clone()),
+        (Ty::Bytes, PVal::Bytes(b)) => HostValue::Bytes(b.clone()),
+        (Ty::Opaque, PVal::Opaque(h)) => HostValue::Opaque(adopt(*h)?),
+        (Ty::Opt(_inner), PVal::Opt(None)) => HostValue::Option(None),
+        (Ty::Opt(inner), PVal::Opt(Some(x))) => {
+            HostValue::Option(Some(Box::new(pval_one(inner, x, adopt)?)))
+        }
+        (Ty::Tuple(parts), PVal::Tuple(items)) => {
+            if parts.len() != items.len() {
+                return Err(bad("tuple result arity mismatch"));
+            }
+            let mut out = Vec::with_capacity(items.len());
+            for (p, item) in parts.iter().zip(items.iter()) {
+                out.push(pval_one(p, item, adopt)?);
+            }
+            HostValue::Tuple(out)
+        }
+        _ => return Err(bad("decoded value does not match row shape")),
+    })
+}
+
+// ---- payload encoding/decoding ----
+
+struct Enc<'a> {
+    out: Vec<u8>,
+    refs: &'a mut Vec<u32>,
+    normalized: bool,
+    opaque: &'a mut dyn FnMut(u32) -> Result<u32, Trap>,
+}
+
+fn enc_ty(ty: &Ty, v: &PVal, e: &mut Enc<'_>) -> Result<(), Trap> {
+    match (ty, v) {
+        (Ty::Nil, PVal::Nil) => {}
+        (Ty::Bool, PVal::Bool(b)) => e.out.push(if *b { 1 } else { 0 }),
+        (Ty::I8, PVal::I8(x)) => e.out.extend_from_slice(&x.to_le_bytes()),
+        (Ty::I16, PVal::I16(x)) => e.out.extend_from_slice(&x.to_le_bytes()),
+        (Ty::I32, PVal::I32(x)) => e.out.extend_from_slice(&x.to_le_bytes()),
+        (Ty::I64, PVal::I64(x)) => e.out.extend_from_slice(&x.to_le_bytes()),
+        (Ty::U8, PVal::U8(x)) => e.out.push(*x),
+        (Ty::U16, PVal::U16(x)) => e.out.extend_from_slice(&x.to_le_bytes()),
+        (Ty::U32, PVal::U32(x)) => e.out.extend_from_slice(&x.to_le_bytes()),
+        (Ty::U64, PVal::U64(x)) => e.out.extend_from_slice(&x.to_le_bytes()),
+        (Ty::F32, PVal::F32(x)) => e.out.extend_from_slice(&x.to_le_bytes()),
+        (Ty::F64, PVal::F64(x)) => e.out.extend_from_slice(&x.to_le_bytes()),
+        (Ty::Str, PVal::Str(s)) => {
+            e.out.extend_from_slice(&(s.len() as u32).to_le_bytes());
+            e.out.extend_from_slice(s.as_bytes());
+        }
+        (Ty::Bytes, PVal::Bytes(b)) => {
+            e.out.extend_from_slice(&(b.len() as u32).to_le_bytes());
+            e.out.extend_from_slice(b);
+        }
+        (Ty::Opaque, PVal::Opaque(h)) => {
+            if e.normalized {
+                let global = (e.opaque)(*h)?;
+                e.refs.push(global);
+            } else {
+                e.out.extend_from_slice(&h.to_le_bytes());
+            }
+        }
+        (Ty::Opt(_inner), PVal::Opt(None)) => e.out.push(0),
+        (Ty::Opt(inner), PVal::Opt(Some(x))) => {
+            e.out.push(1);
+            enc_ty(inner, x, e)?;
+        }
+        (Ty::Tuple(parts), PVal::Tuple(items)) => {
+            if parts.len() != items.len() {
+                return Err(bad("tuple encode arity mismatch"));
+            }
+            e.out.extend_from_slice(&(items.len() as u32).to_le_bytes());
+            for (p, item) in parts.iter().zip(items.iter()) {
+                enc_ty(p, item, e)?;
+            }
+        }
+        _ => return Err(bad("payload value does not match shape")),
+    }
+    Ok(())
+}
+
+pub(crate) fn encode_normalized_payload(
+    shapes: &[Shape],
+    vals: &[PVal],
+    opaque: &mut dyn FnMut(u32) -> Result<u32, Trap>,
+) -> Result<(Vec<u8>, Vec<u32>), Trap> {
+    if shapes.len() != vals.len() {
+        return Err(bad("value count does not match shape count"));
+    }
+    let mut refs = Vec::new();
+    let mut e = Enc {
+        out: Vec::new(),
+        refs: &mut refs,
+        normalized: true,
+        opaque,
+    };
+    for (s, v) in shapes.iter().zip(vals.iter()) {
+        let ty = parse_shape(s)?;
+        enc_ty(&ty, v, &mut e)?;
+    }
+    Ok((std::mem::take(&mut e.out), refs))
+}
+
+pub(crate) fn encode_provider_payload(shapes: &[Shape], vals: &[PVal]) -> Result<Vec<u8>, Trap> {
+    if shapes.len() != vals.len() {
+        return Err(bad("value count does not match shape count"));
+    }
+    let mut refs = Vec::new();
+    let mut noop = |h: u32| Ok(h);
+    let mut e = Enc {
+        out: Vec::new(),
+        refs: &mut refs,
+        normalized: false,
+        opaque: &mut noop,
+    };
+    for (s, v) in shapes.iter().zip(vals.iter()) {
+        let ty = parse_shape(s)?;
+        enc_ty(&ty, v, &mut e)?;
+    }
+    Ok(std::mem::take(&mut e.out))
+}
+
+struct Dec<'a> {
+    bytes: &'a [u8],
+    pos: usize,
+    refs: &'a [u32],
+    ref_idx: usize,
+    normalized: bool,
+}
+
+impl<'a> Dec<'a> {
+    fn take(&mut self, n: usize) -> Result<&'a [u8], Trap> {
+        let end = self
+            .pos
+            .checked_add(n)
+            .ok_or_else(|| bad("payload length overflow"))?;
+        let s = self
+            .bytes
+            .get(self.pos..end)
+            .ok_or_else(|| bad("truncated payload"))?;
+        self.pos = end;
+        Ok(s)
+    }
+    fn u8(&mut self) -> Result<u8, Trap> {
+        Ok(self.take(1)?[0])
+    }
+    fn u16(&mut self) -> Result<u16, Trap> {
+        let s = self.take(2)?;
+        Ok(u16::from_le_bytes([s[0], s[1]]))
+    }
+    fn u32(&mut self) -> Result<u32, Trap> {
+        let s = self.take(4)?;
+        Ok(u32::from_le_bytes([s[0], s[1], s[2], s[3]]))
+    }
+    fn u64(&mut self) -> Result<u64, Trap> {
+        let s = self.take(8)?;
+        Ok(u64::from_le_bytes([
+            s[0], s[1], s[2], s[3], s[4], s[5], s[6], s[7],
+        ]))
+    }
+    fn next_ref(&mut self) -> Result<u32, Trap> {
+        let r = self
+            .refs
+            .get(self.ref_idx)
+            .copied()
+            .ok_or_else(|| bad("normalized packet missing opaque ref"))?;
+        self.ref_idx += 1;
+        Ok(r)
+    }
+}
+
+fn dec_ty(ty: &Ty, d: &mut Dec<'_>) -> Result<PVal, Trap> {
+    Ok(match ty {
+        Ty::Nil => PVal::Nil,
+        Ty::Bool => match d.u8()? {
+            0 => PVal::Bool(false),
+            1 => PVal::Bool(true),
+            _ => return Err(bad("invalid bool byte")),
+        },
+        Ty::I8 => {
+            let b = d.u8()?;
+            PVal::I8(b as i8)
+        }
+        Ty::I16 => PVal::I16(d.u16()? as i16),
+        Ty::I32 => PVal::I32(d.u32()? as i32),
+        Ty::I64 => PVal::I64(d.u64()? as i64),
+        Ty::U8 => PVal::U8(d.u8()?),
+        Ty::U16 => PVal::U16(d.u16()?),
+        Ty::U32 => PVal::U32(d.u32()?),
+        Ty::U64 => PVal::U64(d.u64()?),
+        Ty::F32 => PVal::F32(f32::from_bits(d.u32()?)),
+        Ty::F64 => PVal::F64(f64::from_bits(d.u64()?)),
+        Ty::Str => {
+            let n = d.u32()? as usize;
+            let b = d.take(n)?;
+            PVal::Str(String::from_utf8(b.to_vec()).map_err(|_| bad("invalid utf-8 string"))?)
+        }
+        Ty::Bytes => {
+            let n = d.u32()? as usize;
+            if n > 256 * 1024 * 1024 {
+                return Err(bad("bytes length exceeds cap"));
+            }
+            PVal::Bytes(d.take(n)?.to_vec())
+        }
+        Ty::Opaque => {
+            let h = if d.normalized {
+                d.next_ref()?
+            } else {
+                d.u32()?
+            };
+            PVal::Opaque(h)
+        }
+        Ty::Opt(inner) => match d.u8()? {
+            0 => PVal::Opt(None),
+            1 => PVal::Opt(Some(Box::new(dec_ty(inner, d)?))),
+            _ => return Err(bad("invalid option tag")),
+        },
+        Ty::Tuple(parts) => {
+            let n = d.u32()? as usize;
+            if n != parts.len() {
+                return Err(bad("tuple arity mismatch"));
+            }
+            let mut items = Vec::with_capacity(n);
+            for p in parts {
+                items.push(dec_ty(p, d)?);
+            }
+            PVal::Tuple(items)
+        }
+    })
+}
+
+pub(crate) fn decode_normalized_payload(
+    shapes: &[Shape],
+    payload: &[u8],
+    refs: &[u32],
+) -> Result<(Vec<PVal>, usize), Trap> {
+    let mut d = Dec {
+        bytes: payload,
+        pos: 0,
+        refs,
+        ref_idx: 0,
+        normalized: true,
+    };
+    let mut out = Vec::with_capacity(shapes.len());
+    for s in shapes {
+        let ty = parse_shape(s)?;
+        out.push(dec_ty(&ty, &mut d)?);
+    }
+    if d.pos != payload.len() {
+        return Err(bad("trailing payload bytes"));
+    }
+    Ok((out, d.ref_idx))
+}
+
+pub(crate) fn decode_provider_payload(shapes: &[Shape], payload: &[u8]) -> Result<Vec<PVal>, Trap> {
+    let mut d = Dec {
+        bytes: payload,
+        pos: 0,
+        refs: &[],
+        ref_idx: 0,
+        normalized: false,
+    };
+    let mut out = Vec::with_capacity(shapes.len());
+    for s in shapes {
+        let ty = parse_shape(s)?;
+        out.push(dec_ty(&ty, &mut d)?);
+    }
+    if d.pos != payload.len() {
+        return Err(bad("trailing provider payload bytes"));
+    }
+    Ok(out)
+}
+
+// ---- normalized packet framing ----
+
+pub(crate) fn parse_packet(bytes: &[u8]) -> Result<(PacketHeader, Vec<u32>, &[u8]), Trap> {
+    let hdr = PacketHeader::decode(bytes).ok_or_else(|| bad("invalid normalized packet header"))?;
+    let total = hdr
+        .total_len()
+        .ok_or_else(|| bad("packet length overflow"))?;
+    if total != bytes.len() {
+        return Err(bad("packet length mismatch"));
+    }
+    let refs_end = PACKET_HEADER_BYTES + hdr.opaque_ref_count as usize * 4;
+    let mut refs = Vec::with_capacity(hdr.opaque_ref_count as usize);
+    let mut at = PACKET_HEADER_BYTES;
+    while at < refs_end {
+        let s = &bytes[at..at + 4];
+        refs.push(u32::from_le_bytes([s[0], s[1], s[2], s[3]]));
+        at += 4;
+    }
+    Ok((hdr, refs, &bytes[refs_end..]))
+}
+
+pub(crate) fn build_packet(status: RutPacketStatus, refs: &[u32], payload: &[u8]) -> Vec<u8> {
+    let hdr = PacketHeader::new(status, payload.len() as u32, refs.len() as u32);
+    let mut out = vec![0u8; PACKET_HEADER_BYTES + refs.len() * 4 + payload.len()];
+    hdr.encode(&mut out);
+    let mut at = PACKET_HEADER_BYTES;
+    for r in refs {
+        out[at..at + 4].copy_from_slice(&r.to_le_bytes());
+        at += 4;
+    }
+    out[at..].copy_from_slice(payload);
+    out
+}
+
+pub(crate) fn trap_from_packet_bytes(bytes: &[u8]) -> Result<Trap, Trap> {
+    let tp = TrapPacket::decode(bytes).ok_or_else(|| bad("invalid trap packet"))?;
+    let message = String::from_utf8_lossy(tp.message).into_owned();
+    let mut trace = Vec::with_capacity(tp.frame_count());
+    for i in 0..tp.frame_count() {
+        if let Some((line, col)) = tp.frame(i) {
+            trace.push(format!("{line}:{col}"));
+        }
+    }
+    Ok(Trap {
+        kind: tp.kind,
+        message,
+        span_start: tp.span_start,
+        span_end: tp.span_end,
+        trace,
+        truncated: tp.truncated(),
+    })
+}
+
+pub(crate) fn trap_packet_bytes(kind: TrapKind, message: &str) -> Vec<u8> {
+    let mut buf = vec![0u8; MAX_ENCODED_TRAP_PACKET_BYTES];
+    let (n, _) = encode_trap_packet(kind.as_u32(), 0, 0, message.as_bytes(), &[], &mut buf)
+        .unwrap_or((0, false));
+    buf.truncate(n);
+    buf
+}

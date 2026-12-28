@@ -170,6 +170,12 @@ fn check_entry(name: &str) -> Result<(), SrcZipError> {
             // code's ONE home
             return Ok(());
         }
+        if c == "host" && !last && at_pkg_root {
+            // package-local provider artifact channel tree: the manifest
+            // grammar and the bundle/pack validators enforce the exact
+            // declared placement; the transport only admits the subtree.
+            return Ok(());
+        }
         if c == DEPS_DIR && !last && at_pkg_root {
             let ident = comps[i + 1];
             if ident.is_empty() || !is_identity(ident) {

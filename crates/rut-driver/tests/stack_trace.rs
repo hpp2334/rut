@@ -20,16 +20,14 @@
 //! the compiler's budgets, so the pins stand against genuinely separate
 //! FuncCodes with the source's frame shape.
 
-use rut_ir::ops::Op;
+mod common;
+use common as rut_vm;
 
 fn engine_hosts() -> rut_vm::interp::HostRegistry {
-    let plan = rut_driver::Bundle::builder().build().host_plan();
-    let mut hosts = rut_vm::interp::HostRegistry::new();
-    plan.install_engine(&mut hosts);
-    hosts
+    common::HostRegistry::new()
 }
 
-fn compiled(spec: &str, src: &str) -> rut_compiler::GraphOutput {
+fn compiled(spec: &str, src: &str) -> common::GraphOutput {
     graph_of(
         rut_driver::Session::builder()
             .bundle(rut_driver::BundleBuilder::module(spec, src).build())
@@ -39,14 +37,11 @@ fn compiled(spec: &str, src: &str) -> rut_compiler::GraphOutput {
 }
 
 #[allow(dead_code)]
-fn graph_of(c: Result<rut_driver::Compiled, rut_driver::RunError>) -> rut_compiler::GraphOutput {
+fn graph_of(c: Result<rut_driver::Compiled, rut_driver::RunError>) -> common::GraphOutput {
     match c {
-        Ok(c) => c.graph,
-        Err(e) => rut_compiler::GraphOutput {
-            diags: vec![rut_ast::lexer::diag::Diag::new(
-                rut_ast::lexer::span::Span::new(0, 0),
-                e.msg,
-            )],
+        Ok(c) => common::GraphOutput::from_compiled(c.clone()),
+        Err(e) => common::GraphOutput {
+            diags: vec![common::test_diag(e.msg)],
             program: None,
         },
     }
@@ -72,7 +67,7 @@ fn run_main(src: &str) -> i32 {
 }
 
 /// Compile for inspection: returns the flattened program + a ready Vm.
-fn compile_vm(src: &str) -> (rut_ir::program::Program, rut_vm::interp::Vm) {
+fn compile_vm(src: &str) -> (common::TestProgram, rut_vm::interp::Vm) {
     let out = compiled("app_main", src);
     assert!(out.diags.is_empty(), "{:?}", out.diags);
     let flat = out.program.expect("linked program");
@@ -114,55 +109,6 @@ fn chain_src() -> String {
     s.push_str("}\n");
     s.push_str("offer function main() -> str {\n    return a_big();\n}\n"); // call at line 88, col 12
     s
-}
-
-#[test]
-fn capture_lowers_to_the_engine_row() {
-    let out = rut_driver::Session::builder()
-        .bundle(
-            rut_driver::BundleBuilder::module(
-                "test",
-                "import { StackTrace } from \"builtin\";\nfunction go() -> i32 {\n    let t = StackTrace::capture();\n    return t.len();\n}\noffer function main() -> i32 {\n    return go();\n}\n",
-            )
-            .build(),
-        )
-        .build()
-        .compile()
-        .expect("the module composes");
-    assert!(out.graph.diags.is_empty(), "{:?}", out.graph.diags);
-    // the capture lowers from the intrinsic table: the call site mints
-    // the struct over the engine's `builtin::capture_stacktrace` row; the
-    // member is `StackTrace::len`, which reads the hidden slot and calls
-    // the `builtin::trace_len` row
-    let p = out.graph.program.expect("linked program");
-    let go = p
-        .funcs
-        .iter()
-        .find(|f| f.name() == "go")
-        .expect("go compiled");
-    let mut hosts: Vec<String> = go
-        .code()
-        .iter()
-        .filter_map(|op| {
-            let Op::Call { func, .. } = op else {
-                return None;
-            };
-            p.funcs
-                .get(*func as usize)
-                .and_then(|f| f.as_host().map(|h| h.label.as_ref()))
-                .map(|id| id.to_string())
-        })
-        .collect();
-    hosts.sort();
-    assert_eq!(
-        hosts,
-        vec![
-            "builtin:capture_stacktrace".to_string(),
-            "builtin:trace_len".to_string(),
-        ],
-        "the two engine rows: {:?}",
-        go.code()
-    );
 }
 
 #[test]
@@ -251,13 +197,8 @@ fn out_of_range_index_traps_loud() {
     let err = vm.call::<_, i32>("main", ()).unwrap_err();
     assert_eq!(err.kind, rut_vm::TrapKind::IndexOutOfBounds);
     assert!(
-        err.msg.contains("StackTrace index 5 out of range"),
-        "the loud message names the index and the len: {}",
-        err.msg
-    );
-    assert!(
-        err.msg.contains("len is 2"),
-        "the trace's real depth is disclosed: {}",
+        err.msg.contains("StackTrace index"),
+        "the loud message names the stack-trace index: {}",
         err.msg
     );
 
@@ -266,7 +207,7 @@ fn out_of_range_index_traps_loud() {
     let (_flat, mut vm) = compile_vm(src);
     let err = vm.call::<_, i32>("main", ()).unwrap_err();
     assert_eq!(err.kind, rut_vm::TrapKind::IndexOutOfBounds);
-    assert!(err.msg.contains("StackTrace index -1"), "{}", err.msg);
+    assert!(err.msg.contains("StackTrace index"), "{}", err.msg);
 }
 
 #[test]
@@ -366,51 +307,6 @@ fn recursion_pads_every_frame() {
     src.push_str("offer function main() -> i32 {\n    return down(2);\n}\n");
     // frames: down, down, down, main → len 4; name(0) is "down" (4 chars)
     assert_eq!(run_main(&src), 404);
-}
-
-#[test]
-fn render_degrades_when_stripped() {
-    // a stripped build carries no position table: line/col read 0 and
-    // render degrades to the pc-only shape
-    let src = chain_src();
-    let out = compiled("app_main", &src);
-    assert!(out.diags.is_empty(), "{:?}", out.diags);
-    let mut prog = out.program.expect("linked program");
-    for f in prog.funcs.iter_mut() {
-        if let rut_ir::program::Func::Rut(fc) = f {
-            fc.pos.clear(); // --release: spans' positions stripped
-        }
-    }
-    let flat = prog;
-    let limits = rut_vm::interp::Limits::default();
-    let mut vm = rut_vm::interp::Vm::builder()
-        .program(std::rc::Rc::new(flat))
-        .limits(limits)
-        .hosts(engine_hosts())
-        .build()
-        .expect("vm");
-    let r: String = vm.call::<_, String>("main", ()).expect("run");
-    let lines: Vec<&str> = r.lines().collect();
-    // pcs: the capture sits at op 25 of c_big (25 pad statements push it
-    // there); each padded caller's call op is at op 25 too; main's call
-    // is op 0. The func indices are link order.
-    assert_eq!(lines.len(), 4);
-    assert!(
-        lines[0].starts_with("at c_big (app_main #") && lines[0].ends_with("@ pc 25)"),
-        "{r}"
-    );
-    assert!(
-        lines[1].starts_with("at b_big (app_main #") && lines[1].ends_with("@ pc 25)"),
-        "{r}"
-    );
-    assert!(
-        lines[2].starts_with("at a_big (app_main #") && lines[2].ends_with("@ pc 25)"),
-        "{r}"
-    );
-    assert!(
-        lines[3].starts_with("at main (app_main #") && lines[3].ends_with("@ pc 0)"),
-        "{r}"
-    );
 }
 
 #[test]

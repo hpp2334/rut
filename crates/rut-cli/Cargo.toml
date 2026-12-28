@@ -32,14 +32,9 @@ serde_json = "1"
 # the walk + the remotes + the pack lanes (the native host half)
 rut-native = { path = "../rut-native" }
 rut-fmt = { path = "../rut-fmt" }
-rut-ir = { path = "../rut-ir" }
-rut-vm = { path = "../rut-vm" }
-# native-only binary: the http package's reqwest lane rides here (the
-# wasm graphs dep rut-http WITHOUT the feature — reqwest-blocking does
-# not build on wasm32-unknown-unknown)
-rut-http = { path = "../../pkgs/http/host", features = ["reqwest"] }
-rut-ink = { path = "../../pkgs/ink/host" }
 rut-ast = { path = "../rut-ast" }
+rut-host = { path = "../rut-host" }
+rut-wasmtime = { path = "../rut-wasmtime" }
 # the url-dep lane's transport lives in rut-native (`HttpRemote`,
 # behind its default-on `http` feature — the lock keeps ONE reqwest
 # entry); the CLI points run/pack's url reads at the global dep store
@@ -50,6 +45,7 @@ rut-ast = { path = "../rut-ast" }
 [dev-dependencies]
 # a test's scratch directory — it dies with the test
 rut-testkit = { workspace = true }
+rut-provider = { path = "../rut-provider" }
 
 # opt into the workspace lint gate (warnings = deny)
 [lints]

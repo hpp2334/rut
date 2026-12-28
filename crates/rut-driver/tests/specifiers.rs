@@ -87,7 +87,12 @@ fn world_diags(root: &str, files: &[(&str, &str)]) -> Vec<String> {
                 .build()
                 .compile()
             {
-                Ok(c) => out.extend(c.graph.diags.iter().map(|d| d.msg.clone())),
+                Ok(c) => out.extend(
+                    common::GraphOutput::from_compiled(c.clone())
+                        .diags
+                        .iter()
+                        .map(|d| d.msg.clone()),
+                ),
                 Err(e) => out.push(e.to_string()),
             }
             out
@@ -115,8 +120,7 @@ fn compile_source(src: &str) -> String {
         .compile()
     {
         Ok(c) => c
-            .graph
-            .diags
+            .diags()
             .iter()
             .map(|d| d.msg.clone())
             .collect::<Vec<_>>()
@@ -127,7 +131,7 @@ fn compile_source(src: &str) -> String {
 
 /// A multi-file package compile: children keyed by their own records,
 /// returning the graph's checked output (or one span-0 error diag).
-fn compile_pkg(root: &str, files: &[(&str, &str)], deps: &[&str]) -> rut_compiler::GraphOutput {
+fn compile_pkg(root: &str, files: &[(&str, &str)], deps: &[&str]) -> common::GraphOutput {
     let children: std::collections::BTreeMap<String, rut_compiler::ModuleSource> = files
         .iter()
         .map(|(file, text)| {
@@ -155,12 +159,9 @@ fn compile_pkg(root: &str, files: &[(&str, &str)], deps: &[&str]) -> rut_compile
         .build()
         .compile()
     {
-        Ok(c) => c.graph,
-        Err(e) => rut_compiler::GraphOutput {
-            diags: vec![rut_ast::lexer::diag::Diag::new(
-                rut_ast::lexer::span::Span::new(0, 0),
-                e.msg,
-            )],
+        Ok(c) => common::GraphOutput::from_compiled(c.clone()),
+        Err(e) => common::GraphOutput {
+            diags: vec![common::test_diag(e.msg)],
             program: None,
         },
     }
@@ -366,8 +367,7 @@ fn a_staged_doubled_module_spelling_is_the_i4_diagnostic() {
         g.diags
     );
     assert_eq!(
-        g.diags[0].file.as_deref(),
-        Some("app/layout"),
+        g.diags[0].file, "app/layout",
         "the gate labels the diagnostic with the module name"
     );
     assert!(g.program.is_none(), "a doubled spelling links nothing");
@@ -476,9 +476,9 @@ fn an_import_cycle_between_files_refuses() {
         g.diags[0].msg,
         "cyclic import: `a.rut` is already being resolved"
     );
-    assert_eq!(g.diags[0].file.as_deref(), Some("app/b"));
-    assert_eq!(g.diags[0].span.lo, 22);
-    assert_eq!(g.diags[0].span.hi, 27);
+    assert_eq!(g.diags[0].file, "app/b");
+    assert_eq!(g.diags[0].start, 22);
+    assert_eq!(g.diags[0].end, 27);
     assert!(g.program.is_none(), "the cyclic files link nothing");
 }
 
@@ -523,7 +523,7 @@ fn a_root_cycle_names_the_root_record() {
         g.diags[0].msg,
         "cyclic import: `index.rut` is already being resolved"
     );
-    assert_eq!(g.diags[0].file.as_deref(), Some("app/a"));
+    assert_eq!(g.diags[0].file, "app/a");
     assert!(g.program.is_none(), "the root cycle links nothing");
 }
 

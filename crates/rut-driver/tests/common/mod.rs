@@ -12,7 +12,7 @@
 
 // Each test binary compiles this module separately — a helper another
 // binary uses looks dead here.
-#![allow(dead_code)]
+#![allow(dead_code, unused_imports)]
 
 pub mod memfs;
 pub mod myhost;
@@ -21,37 +21,6 @@ use std::collections::BTreeMap;
 use std::path::Path;
 
 use rut_driver::{Depot, PackError};
-
-/// A `HostRegistry` carrying the engine's own `builtin` rows under the
-/// binding ids a finished program's `Func::Host` rows carry. For fixtures
-/// that compile to a bare `Program`/`GraphOutput` and boot a raw `Vm`
-/// without the driver's `Compiled` plan at hand.
-pub fn engine_hosts(prog: &rut_ir::program::Program) -> rut_vm::interp::HostRegistry {
-    let mut hosts = rut_vm::interp::HostRegistry::new();
-    hosts.install_engine(|leaf| {
-        prog.funcs.iter().find_map(|f| match f {
-            rut_ir::program::Func::Host(h) => h
-                .label
-                .strip_prefix("builtin:")
-                .filter(|l| *l == leaf)
-                .map(|_| h.binding),
-            rut_ir::program::Func::Rut(_) => None,
-        })
-    });
-    hosts
-}
-
-/// The fn whose machine label spells `name` — the tests' func scan
-/// (the label rides `FuncCode.name`; no lookup context).
-pub fn fn_named(prog: &rut_ir::program::Program, name: &str) -> Option<u32> {
-    prog.funcs
-        .iter()
-        .position(|f| match f {
-            rut_ir::program::Func::Rut(fc) => fc.name.as_ref() == name,
-            rut_ir::program::Func::Host(_) => false,
-        })
-        .map(|i| i as u32)
-}
 
 /// Write `<dir>/rut.lock` pinning every url in the table to the
 /// sha256 of its fixture bytes — the realistic fixture: the walk
@@ -252,4 +221,487 @@ pub fn pkg_named<'a>(program: &'a rut_driver::Bundle, name: &str) -> &'a rut_dri
                 program.pkgs().iter().map(|p| p.name()).collect::<Vec<_>>()
             )
         })
+}
+
+// ---- the test harness facade ------------------------------------------
+/// The `rut_vm`-shaped facade for the migrated suites:
+/// `use common as rut_vm;` makes `rut_vm::interp::{Vm, Limits, ...}`
+/// resolve to the new engine harness below.
+pub mod interp {
+    pub use super::{HostRegistry, Idle, Limits, TestTrap as Trap, TestVm as Vm, Wait};
+    pub use rut_host::HostRet as Ret;
+}
+
+pub use rut_host::HostOpaque as OpaqueRef;
+pub use rut_host::TrapKind;
+pub use rut_host::Wait;
+pub use TestTrap as Trap;
+
+/// The committed repo package's pkgs from its source zip.
+pub fn zip_pkgs(name: &str) -> Vec<rut_driver::Pkg> {
+    let bytes = rut_testkit::package_zip(name);
+    rut_driver::Bundle::parse(&bytes)
+        .unwrap_or_else(|e| panic!("parse package zip {name}: {e}"))
+        .pkgs()
+        .to_vec()
+}
+
+/// A policy allowing every native provider declared by the given pkgs.
+pub fn policy_for_pkgs(pkgs: &[rut_driver::Pkg]) -> ProviderPolicy {
+    let mut policy = ProviderPolicy::new();
+    for pkg in pkgs {
+        for decl in &pkg.manifest().host.providers {
+            if decl.kind != rut_driver::ProviderKind::Native {
+                continue;
+            }
+            let Some(file) = pkg.providers().iter().find(|f| f.path == decl.artifact) else {
+                continue;
+            };
+            let sha = rut_host::sha256(&file.bytes);
+            policy
+                .allow_native(pkg.name(), pkg.spec().hash(), sha)
+                .unwrap_or_else(|e| panic!("policy_for_pkgs({}): {e}", pkg.name()));
+        }
+    }
+    policy
+}
+
+pub fn policy_for_bundle(bundle: &rut_driver::Bundle) -> ProviderPolicy {
+    policy_for_pkgs(bundle.pkgs())
+}
+
+fn to_ast_diag(d: &rut_driver::Diag) -> rut_ast::lexer::diag::Diag {
+    let mut out = rut_ast::lexer::diag::Diag::new(
+        rut_ast::lexer::span::Span::new(d.start, d.end),
+        d.msg.clone(),
+    );
+    if !d.file.is_empty() {
+        out.file = Some(d.file.clone());
+    }
+    out
+}
+
+pub fn render_diags(src: &str, diags: &[rut_driver::Diag]) -> String {
+    let old: Vec<_> = diags.iter().map(to_ast_diag).collect();
+    rut_ast::lexer::diag::render_diags(src, &old)
+}
+
+pub fn render_diags_grouped(
+    diags: &[rut_driver::Diag],
+    sources: &BTreeMap<String, &str>,
+    default_label: Option<&str>,
+) -> String {
+    let old: Vec<_> = diags.iter().map(to_ast_diag).collect();
+    rut_ast::lexer::diag::render_diags_grouped(&old, sources, default_label)
+}
+
+/// A committed fixture package with only its native provider rows kept
+/// (the native engine selects a declared wasi row first even when it is
+/// sync-only; the fixture policy allowlists native).
+pub fn fixture_pkgs(name: &str) -> Vec<rut_driver::Pkg> {
+    let bundle = rut_testkit::fixture_package(name);
+    bundle
+        .pkgs()
+        .iter()
+        .map(|p| {
+            let mut manifest = p.manifest().clone();
+            manifest
+                .host
+                .providers
+                .retain(|d| d.kind == rut_driver::ProviderKind::Native);
+            let files: Vec<rut_driver::ProviderFileRecord> = p
+                .providers()
+                .iter()
+                .filter(|f| manifest.host.providers.iter().any(|d| d.artifact == f.path))
+                .cloned()
+                .collect();
+            rut_driver::Pkg::builder(p.name(), p.src())
+                .children(p.children())
+                .manifest(manifest)
+                .provider_files(files)
+                .build()
+        })
+        .collect()
+}
+
+pub fn fixture_policy(name: &str) -> ProviderPolicy {
+    policy_for_pkgs(&fixture_pkgs(name))
+}
+
+/// The demand rows of a bundle compiled as its own rooted program.
+/// Compile and boot a whole bundle with the provider policy its native
+/// provider rows require.
+pub fn boot_program(
+    program: rut_driver::Bundle,
+    limits: Limits,
+    sink: Option<Rc<RefCell<Vec<String>>>>,
+) -> TestVm {
+    let policy = policy_for_bundle(&program);
+    let compiled = rut_driver::Session::builder()
+        .bundle(program)
+        .build()
+        .compile()
+        .expect("the program composes");
+    assert!(
+        compiled.diags().is_empty(),
+        "unexpected diags: {}",
+        compiled.render_diags()
+    );
+    let mut builder = TestVm::builder()
+        .program(TestProgram::from_compiled(compiled).expect("emitted"))
+        .limits(limits)
+        .policy(policy);
+    if let Some(sink) = sink {
+        builder = builder.sink(sink);
+    }
+    builder.build().expect("vm")
+}
+
+pub fn host_demands(bundle: &rut_driver::Bundle) -> Vec<rut_driver::HostDemandRow> {
+    let compiled = rut_driver::Session::builder()
+        .bundle(bundle.clone())
+        .build()
+        .compile()
+        .expect("the bundle composes");
+    compiled
+        .emitted()
+        .map(|e| e.host_demands.clone())
+        .unwrap_or_default()
+}
+
+use rut_host::{HostArgs, HostEngine, HostRet, ProviderPolicy};
+use std::cell::RefCell;
+use std::rc::Rc;
+
+/// Test-facing limits shape used by the migrated behavior tests.
+#[derive(Clone, Debug, Default)]
+pub struct Limits {
+    pub fuel: Option<u64>,
+    pub heap_limit_bytes: Option<u64>,
+}
+
+impl Limits {
+    pub fn to_new(&self) -> rut_host::Limits {
+        rut_host::Limits {
+            fuel: self.fuel.unwrap_or(0),
+            cancel_fuel: 1_000_000,
+            heap_limit_bytes: self.heap_limit_bytes,
+        }
+    }
+}
+
+/// Trap in the test-facing shape.
+#[derive(Debug, Clone)]
+pub struct TestTrap {
+    pub kind: rut_host::TrapKind,
+    pub msg: String,
+}
+
+impl TestTrap {
+    pub fn name(&self) -> String {
+        format!("{:?}", self.kind)
+    }
+}
+
+impl std::fmt::Display for TestTrap {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "{:?}: {}", self.kind, self.msg)
+    }
+}
+
+fn map_trap(t: rut_host::Trap) -> TestTrap {
+    TestTrap {
+        kind: t.kind,
+        msg: t.message,
+    }
+}
+
+pub fn test_diag(msg: impl Into<String>) -> rut_driver::Diag {
+    rut_driver::Diag {
+        file: String::new(),
+        start: 0,
+        end: 0,
+        kind: "error".into(),
+        msg: msg.into(),
+    }
+}
+pub use test_diag as TestDiagFromMessage;
+
+#[derive(Clone, Debug)]
+pub struct TestProgram {
+    compiled: rut_driver::Compiled,
+}
+
+impl TestProgram {
+    pub fn from_compiled(compiled: rut_driver::Compiled) -> Option<TestProgram> {
+        compiled.emitted()?;
+        Some(TestProgram { compiled })
+    }
+    pub fn compiled(&self) -> &rut_driver::Compiled {
+        &self.compiled
+    }
+}
+
+impl PartialEq for TestProgram {
+    fn eq(&self, other: &Self) -> bool {
+        self.compiled.dump() == other.compiled.dump()
+            && self.compiled.emitted() == other.compiled.emitted()
+    }
+}
+
+#[derive(Clone)]
+pub struct GraphOutput {
+    pub diags: Vec<rut_driver::Diag>,
+    pub program: Option<TestProgram>,
+}
+
+impl GraphOutput {
+    pub fn from_compiled(compiled: rut_driver::Compiled) -> GraphOutput {
+        let mut diags = compiled.diags().to_vec();
+        let mut program = if diags.is_empty() {
+            TestProgram::from_compiled(compiled.clone())
+        } else {
+            None
+        };
+        if diags.is_empty() && program.is_none() {
+            let msg = compiled
+                .clone()
+                .into_engine_input()
+                .err()
+                .map(|e| e.msg)
+                .unwrap_or_else(|| "no emitted artifact".to_string());
+            diags.push(test_diag(format!("emit: {msg}")));
+            program = None;
+        }
+        GraphOutput { diags, program }
+    }
+    pub fn from_err(e: rut_driver::RunError) -> GraphOutput {
+        GraphOutput {
+            diags: vec![test_diag(e.msg)],
+            program: None,
+        }
+    }
+}
+
+/// Dummy host registry (the migrated pure-rut suite registers no callbacks).
+pub struct HostRegistry;
+
+impl HostRegistry {
+    pub fn new() -> HostRegistry {
+        HostRegistry
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Idle {
+    Drained,
+    WouldBlock,
+}
+
+pub trait ProgramArg {
+    fn into_program(self) -> TestProgram;
+}
+
+impl ProgramArg for TestProgram {
+    fn into_program(self) -> TestProgram {
+        self
+    }
+}
+impl ProgramArg for std::rc::Rc<TestProgram> {
+    fn into_program(self) -> TestProgram {
+        (*self).clone()
+    }
+}
+
+pub struct VmBuilder {
+    compiled: Option<rut_driver::Compiled>,
+    program: Option<TestProgram>,
+    limits: Limits,
+    policy: Option<ProviderPolicy>,
+    sink: Option<Rc<RefCell<Vec<String>>>>,
+    init_err: Option<TestTrap>,
+}
+
+pub struct TestVm {
+    engine: rut_wasmtime::Engine,
+    lines: Rc<RefCell<Vec<String>>>,
+}
+
+impl TestVm {
+    pub fn builder() -> VmBuilder {
+        VmBuilder {
+            compiled: None,
+            program: None,
+            limits: Limits::default(),
+            policy: None,
+            sink: None,
+            init_err: None,
+        }
+    }
+
+    pub fn new_from_compiled(compiled: rut_driver::Compiled) -> Result<VmBuilder, TestTrap> {
+        Ok(VmBuilder {
+            compiled: Some(compiled),
+            program: None,
+            limits: Limits::default(),
+            policy: None,
+            sink: None,
+            init_err: None,
+        })
+    }
+
+    fn drain_lines(&mut self) {
+        let mut lines = self.lines.borrow_mut();
+        lines.extend(self.engine.take_output_lines());
+    }
+
+    pub fn output_lines(&self) -> Vec<String> {
+        self.lines.borrow().clone()
+    }
+
+    pub fn take_output_lines(&mut self) -> Vec<String> {
+        self.drain_lines();
+        self.lines.borrow_mut().clone()
+    }
+
+    pub fn call<A: HostArgs, R: HostRet>(&mut self, offer: &str, args: A) -> Result<R, TestTrap> {
+        let r = self.engine.call_offer(offer, args).map_err(map_trap);
+        self.drain_lines();
+        r
+    }
+
+    pub fn call_value(
+        &mut self,
+        offer: &str,
+        args: &[rut_host::HostValue],
+    ) -> Result<rut_host::HostValue, TestTrap> {
+        let r = self.engine.call_offer_value(offer, args).map_err(map_trap);
+        self.drain_lines();
+        r
+    }
+
+    pub fn fuel_used(&mut self) -> u64 {
+        self.engine.fuel_used()
+    }
+
+    pub fn heap_usage(&mut self) -> u64 {
+        self.engine.heap_used()
+    }
+
+    pub fn heap_peak(&mut self) -> u64 {
+        self.engine.heap_used()
+    }
+
+    pub fn run_until_idle(&mut self, wait: Wait) -> Result<Idle, TestTrap> {
+        let outcome = self.engine.drive(wait).map_err(map_trap)?;
+        self.drain_lines();
+        match outcome {
+            rut_host::DriveOutcome::Idle => Ok(Idle::Drained),
+            rut_host::DriveOutcome::Blocked { .. } => Ok(Idle::WouldBlock),
+            rut_host::DriveOutcome::Unwakeable => Err(TestTrap {
+                kind: rut_host::TrapKind::UnwakeablePending,
+                msg: "unwakeable pending".into(),
+            }),
+        }
+    }
+
+    pub fn run_ready(&mut self) -> Result<(), TestTrap> {
+        let r = self
+            .engine
+            .drive(Wait::NonBlock)
+            .map(|_| ())
+            .map_err(map_trap);
+        self.drain_lines();
+        r
+    }
+
+    pub fn pending_tasks(&self) -> u32 {
+        self.engine.pending()
+    }
+
+    pub fn next_deadline(&self) -> Option<u64> {
+        self.engine.next_deadline()
+    }
+
+    pub fn set_fuel(&mut self, fuel: u64) -> Result<(), rut_host::FuelError> {
+        self.engine.set_fuel(fuel)
+    }
+
+    pub fn now_ms(&self) -> u64 {
+        self.engine.now_ms()
+    }
+
+    pub fn set_now(&mut self, now_ms: u64) {
+        self.engine.set_now(now_ms);
+    }
+}
+
+impl VmBuilder {
+    pub fn program<P: ProgramArg>(mut self, program: P) -> VmBuilder {
+        self.program = Some(program.into_program());
+        self
+    }
+
+    pub fn limits(mut self, limits: Limits) -> VmBuilder {
+        self.limits = limits;
+        self
+    }
+
+    pub fn hosts(self, _hosts: HostRegistry) -> VmBuilder {
+        self
+    }
+
+    pub fn policy(mut self, policy: ProviderPolicy) -> VmBuilder {
+        self.policy = Some(policy);
+        self
+    }
+
+    pub fn sink(mut self, sink: Rc<RefCell<Vec<String>>>) -> VmBuilder {
+        self.sink = Some(sink);
+        self
+    }
+
+    pub fn build(mut self) -> Result<TestVm, TestTrap> {
+        if let Some(e) = self.init_err.take() {
+            return Err(e);
+        }
+        let compiled = if let Some(c) = self.compiled.take() {
+            c
+        } else if let Some(p) = self.program.take() {
+            p.compiled
+        } else {
+            return Err(TestTrap {
+                kind: rut_host::TrapKind::Invalid,
+                msg: "no program".into(),
+            });
+        };
+        if !compiled.diags().is_empty() {
+            return Err(TestTrap {
+                kind: rut_host::TrapKind::Invalid,
+                msg: compiled.render_diags(),
+            });
+        }
+        let input = compiled.into_engine_input().map_err(|e| TestTrap {
+            kind: rut_host::TrapKind::Invalid,
+            msg: e.msg,
+        })?;
+        let mut engine = rut_wasmtime::Engine::builder(input)
+            .provider_policy(self.policy.unwrap_or_default())
+            .limits(self.limits.to_new())
+            .build()
+            .map_err(map_trap)?;
+        engine.clock_mode(rut_host::ClockMode::Virtual);
+        Ok(TestVm {
+            engine,
+            lines: self
+                .sink
+                .unwrap_or_else(|| Rc::new(RefCell::new(Vec::new()))),
+        })
+    }
+}
+
+impl TestVm {
+    pub fn from_compiled_build(compiled: rut_driver::Compiled) -> Result<TestVm, TestTrap> {
+        TestVm::new_from_compiled(compiled)?.build()
+    }
 }

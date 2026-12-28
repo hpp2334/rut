@@ -16,7 +16,7 @@ use std::path::{Path, PathBuf};
 
 /// the capsules whose fields must stay private: (file under `src/`,
 /// the type's name)
-const CAPSULES: [(&str, &str); 18] = [
+const CAPSULES: [(&str, &str); 15] = [
     ("graph/walk.rs", "Walk"),
     ("graph/program.rs", "ProgramGraph"),
     ("pkg/imports.rs", "ImportIndex"),
@@ -28,13 +28,10 @@ const CAPSULES: [(&str, &str); 18] = [
     ("pkg/state/mod.rs", "Types"),
     ("pkg/state/composing.rs", "TypeComposing"),
     ("pkg/state/keys.rs", "Keys"),
-    ("pkg/lower/code.rs", "Code"),
     ("pkg/body/fn_scope.rs", "FnScope"),
     ("pkg/body/tyenv.rs", "TyEnv"),
     ("pkg/body/flow.rs", "Flow"),
     ("pkg/body/recorder.rs", "Recorder"),
-    ("pkg/lower/mod.rs", "Lowerer"),
-    ("pkg/lower/frame.rs", "Frames"),
 ];
 
 /// Every `.rs` file under `crates/rut-compiler/src`.

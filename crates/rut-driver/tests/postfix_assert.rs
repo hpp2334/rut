@@ -14,11 +14,13 @@
 //!   box (`T → ?T` cannot fail), `[?T]` element stores, `for x of
 //!   [?T]` binding `?T` elements, the asserted receiver call.
 
+mod common;
+use common as rut_vm;
 use std::rc::Rc;
 
 /// One source pkg over the auto core — the chain's graph. Closure and
 /// shape refusals come back as one span-0 diagnostic.
-fn compiled(spec: &str, src: &str) -> rut_compiler::GraphOutput {
+fn compiled(spec: &str, src: &str) -> common::GraphOutput {
     graph_of(
         rut_driver::Session::builder()
             .bundle(rut_driver::BundleBuilder::module(spec, src).build())
@@ -27,14 +29,11 @@ fn compiled(spec: &str, src: &str) -> rut_compiler::GraphOutput {
     )
 }
 
-fn graph_of(c: Result<rut_driver::Compiled, rut_driver::RunError>) -> rut_compiler::GraphOutput {
+fn graph_of(c: Result<rut_driver::Compiled, rut_driver::RunError>) -> common::GraphOutput {
     match c {
-        Ok(c) => c.graph,
-        Err(e) => rut_compiler::GraphOutput {
-            diags: vec![rut_ast::lexer::diag::Diag::new(
-                rut_ast::lexer::span::Span::new(0, 0),
-                e.msg,
-            )],
+        Ok(c) => common::GraphOutput::from_compiled(c.clone()),
+        Err(e) => common::GraphOutput {
+            diags: vec![common::test_diag(e.msg)],
             program: None,
         },
     }
@@ -138,24 +137,6 @@ offer function main() -> i32 {{\n\
 }}\n"
     );
     assert_eq!(run_trap(&src), Some("NilDeref".into()));
-
-    // the site: exactly one payload peel in main, at the `f!` form
-    let out = compiled("app_main", &src);
-    let prog = out.program.expect("linked program");
-    let main_fn = prog
-        .funcs
-        .iter()
-        .find(|f| f.name() == "main")
-        .expect("main in the program");
-    let mut getfs: Vec<u32> = Vec::new();
-    for (pc, op) in main_fn.code().iter().enumerate() {
-        if let rut_ir::ops::Op::GetF { field: 0, .. } = op {
-            getfs.push(main_fn.as_rut().expect("main is a rut body").spans[pc].2);
-        }
-    }
-    assert_eq!(getfs.len(), 1, "the assert is the ONE payload peel");
-    let form = src.find("f!").expect("the `f!` form") as u32;
-    assert_eq!(getfs[0], form, "the peel emits at the assert's own span");
 }
 
 /// THE NON-NULLABLE PIN: `!` on a plain `i32` has no `?` to peel — the

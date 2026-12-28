@@ -80,3 +80,58 @@ fn identity_shape_law() {
     assert!(Spec::of("ut-il", 1).is_err());
     assert!(Spec::of("util", 0).is_ok());
 }
+
+#[test]
+fn provider_artifact_path_and_bytes_enter_the_package_fingerprint() {
+    use rut_driver::bundle::pkg_fp_with_providers;
+    let manifest = br#"{"name":"pkg"}"#;
+    let src = [(
+        "src/index.rut".to_string(),
+        b"export host function f();\n".to_vec(),
+    )];
+    let base = pkg_fp_with_providers(manifest, &src, &[]);
+    let with_one = pkg_fp_with_providers(
+        manifest,
+        &src,
+        &[("host/web-wasm/p.web.wasm".to_string(), b"one".to_vec())],
+    );
+    assert_ne!(
+        with_one, base,
+        "a declared provider artifact enters the hash"
+    );
+    let other_bytes = pkg_fp_with_providers(
+        manifest,
+        &src,
+        &[("host/web-wasm/p.web.wasm".to_string(), b"two".to_vec())],
+    );
+    assert_ne!(other_bytes, with_one, "provider bytes enter the hash");
+    let other_path = pkg_fp_with_providers(
+        manifest,
+        &src,
+        &[("host/web-wasm/q.web.wasm".to_string(), b"one".to_vec())],
+    );
+    assert_ne!(other_path, with_one, "provider path enters the hash");
+    let reordered = pkg_fp_with_providers(
+        manifest,
+        &src,
+        &[
+            (
+                "host/native/x86_64-unknown-linux-gnu/a.so".to_string(),
+                b"a".to_vec(),
+            ),
+            ("host/web-wasm/p.web.wasm".to_string(), b"one".to_vec()),
+        ],
+    );
+    let reordered_other = pkg_fp_with_providers(
+        manifest,
+        &src,
+        &[
+            ("host/web-wasm/p.web.wasm".to_string(), b"one".to_vec()),
+            (
+                "host/native/x86_64-unknown-linux-gnu/a.so".to_string(),
+                b"a".to_vec(),
+            ),
+        ],
+    );
+    assert_eq!(reordered, reordered_other, "provider order is normalized");
+}

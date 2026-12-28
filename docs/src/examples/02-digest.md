@@ -11,7 +11,8 @@ a byte-level library written in pure rut:
   `when`-on-string dispatcher
 - **hashmap hash keys** — CRC-32, FNV-1a 32/64, djb2, sdbm
 - **JSON** — decode to an `opaque` tree, encode back, round-trip,
-  with numbers stored as verbatim lexemes so round-trips are exact
+  with numbers stored as verbatim lexemes so round-trips are exact;
+  the encode half rides the pure-rut `json` package's writer
 
 Nothing in the rut file trusts itself: the Rust host cross-checks
 every algorithm against independent crates (the RustCrypto hash
@@ -33,9 +34,9 @@ The run prints one verified row per check — abridged:
 hex([114, 117, 116, 33]) = 72757421
 b64([102, 111, 111, 98, 97, 114], url=false) = Zm9vYmFy  OK
 digests, rut vs crates:
-  md5     empty         fuel    8419  d41d8cd98f00b204e9800998ecf8427e  OK
-  sha256  "abc"         fuel   18866  ba7816bf...f20015ad  OK
-  md5     1 KiB lcg(42) fuel  113117  d6c1961991b0106647e36ca4ba12d345  OK
+  md5     empty         fuel    <n>  d41d8cd98f00b204e9800998ecf8427e  OK
+  sha256  "abc"         fuel    <n>  ba7816bf...f20015ad  OK
+  md5     1 KiB lcg(42) fuel   <n>  d6c1961991b0106647e36ca4ba12d345  OK
 sample_doc -> {"name":"rut","version":0.2,"tags":["tiny","fast","verified"],...}
 serde_json parses it: OK
 hash keys over that JSON text:
@@ -45,7 +46,7 @@ hex_dec("zz")   = "hex: invalid character at index 0"
 json_dec("{,}") = "json: expected a key string at index 1"
 digest("md4")   = "unknown algorithm: md4"
 every row agrees: OK
-fuel used: 1014105 of Some(50000000)
+fuel used: <n> of 50000000
 ```
 
 ## Code tour
@@ -110,7 +111,7 @@ is the example's choice, not a recursion requirement
 ```rut
 enum JTag { Null, False, True, Num, Str, Arr, Obj }
 
-struct Json implement JsonSerialize {
+struct Json {
     tag:  JTag;
     num: str;          // verbatim lexeme — exact round-trips, no
     str: str;          // float formatting anywhere in this file
@@ -164,7 +165,7 @@ struct Json implement JsonSerialize {
 }
 ```
 
-The offer surface then hands the tree to `encode_json` and flattens
+The offer surface then hands the tree to the writer and flattens
 the `(str, err)` pair it answers. The decode half stays a private
 cursor parser (strings iterate as codepoints, so the source is split
 once into single-char strings and walked by index) — and every decode
@@ -194,9 +195,11 @@ fn fnv1a32(b: &[u8]) -> u32 {
 }
 ```
 
-The same run executes under 50 M fuel for the demos and raises to
-500 M for the 64 KiB stress blob — budgets are the host's call, per
-call.
+The same run executes under 50 M checkpoint units for the demos and
+raises to 500 M for the 64 KiB stress blob — budgets are the host's
+call, per engine/session. The example's manifest declares `ink` and the
+pure-rut `json` package as local path rows (`../../pkgs/...`); `json`
+carries no provider artifacts because it has no host rows.
 
 ## Takeaways
 
@@ -206,9 +209,9 @@ call.
 - `bytes` crosses the boundary directly; `opaque` is this example's
   chosen erasure for the JSON tree's child slots — checked at the
   downcast, not a recursion requirement.
-- The `json` package is usable from day one: spell its
-  serialize interface's member on your own type and its writer does
-  the byte work ([builtin and the packages](../reference/packages.md)).
+- The `json` package is usable from day one: spell its serialize
+  interface's member on your own type and its writer does the byte work
+  ([builtin and the packages](../reference/packages.md)).
 - Errors are values, and the host-as-oracle pattern is the strongest
   test shape in this chapter.
 

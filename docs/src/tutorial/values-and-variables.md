@@ -331,10 +331,11 @@ the package the program uses, and the program is
 // literals/rut.jsonc
 {
   "name": "literals",
+  "registry": "https://registry.example",
 
   "deps": {
     // the pins live in literals/rut.lock — `rut install` writes it
-    "ink": { "url": "https://cdn.jsdelivr.net/gh/hpp2334/rut@std-v26/dist/std/ink.zip" }
+    "ink": { "version": "0.2.0" }
   }
 }
 ```

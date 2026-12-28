@@ -283,11 +283,8 @@ fn collect_decl_entry_keys(kind: &DeclSpec, keys: &mut Vec<TypeKey>) {
                 collect_bound_keys(&r.bound, keys);
             }
         }
-        DeclSpec::Const { ty, value } => {
+        DeclSpec::Const { ty, value: _ } => {
             keys.push(ty.clone());
-            if let crate::keyed::ConstValue::Type(k) = value {
-                keys.push(k.clone());
-            }
         }
         DeclSpec::Alias { target } => match target {
             crate::keyed::AliasTarget::Type(k) => keys.push(k.clone()),
@@ -529,7 +526,7 @@ impl Compile<'_> {
                                 is_const: f.is_const,
                             });
                         }
-                        if *linkage == rut_ir::program::Linkage::Intrinsic {
+                        if *linkage == rut_ir::Linkage::Intrinsic {
                             out.push(self.types.intrinsic_hidden_field(&mut self.names));
                         }
                         self.types.row_mut(reserved).kind = TyKind::Struct { fields: out };
@@ -1062,7 +1059,6 @@ impl Compile<'_> {
                 }
                 match self.place(key, at) {
                     Ok(_) => Ok(()),
-                    Err(PlaceError::NotPlaced) => Ok(()),
                     Err(e) => e.record(self, at),
                 }
             }

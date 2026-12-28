@@ -3,19 +3,18 @@
 //! capture, for-of, when, f-string, a generic body with open dispatch
 //! and `postfix e!` / Assert).
 
+mod common;
+use common as rut_vm;
 use std::rc::Rc;
 
-fn compiled(spec: &str, src: &str) -> rut_compiler::GraphOutput {
+fn compiled(spec: &str, src: &str) -> common::GraphOutput {
     rut_driver::Session::builder()
         .bundle(rut_driver::BundleBuilder::module(spec, src).build())
         .build()
         .compile()
-        .map(|c| c.graph)
-        .unwrap_or_else(|e| rut_compiler::GraphOutput {
-            diags: vec![rut_ast::lexer::diag::Diag::new(
-                rut_ast::lexer::span::Span::new(0, 0),
-                e.msg,
-            )],
+        .map(|c| common::GraphOutput::from_compiled(c.clone()))
+        .unwrap_or_else(|e| common::GraphOutput {
+            diags: vec![common::test_diag(e.msg)],
             program: None,
         })
 }

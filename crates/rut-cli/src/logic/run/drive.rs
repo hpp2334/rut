@@ -1,46 +1,90 @@
-//! the VM drive: boot on the compiled run, call the offer, drive to
-//! idle through the engine's protocol.
+//! The engine drive: convert the compiled artifact to neutral `EngineInput`,
+//! build a native wasmtime engine under the host policy/limits, call the
+//! designated offer, and drive pending work to idle.
+
+use rut_driver::ProviderKind;
+use rut_host::{DriveOutcome, HostEngine, Limits, ProviderPolicy, Wait};
 
 use super::RunError;
 
-/// Boot the VM, call the designated offer function, then run the engine's
-/// driving protocol ([`rut_vm::interp::Vm::run_until_idle`]) to idle.
+fn trap_err(t: rut_host::Trap) -> RunError {
+    RunError::Trap {
+        name: format!("{:?}", t.kind),
+        msg: t.message,
+    }
+}
+
+/// Boot the native engine, call the offer, drive to idle, and forward the
+/// captured provider output lines to `log`.
 pub fn run_offer(
     compiled: rut_driver::Compiled,
     offer: &str,
     fuel: Option<u64>,
+    allow_native: &[String],
+    log: &mut dyn FnMut(&str),
 ) -> Result<(), RunError> {
-    let limits = rut_vm::interp::Limits {
-        fuel,
+    let targets = compiled.provider_targets().to_vec();
+    let mut policy = ProviderPolicy::new();
+    for name in allow_native {
+        let mut found = false;
+        for t in &targets {
+            if &t.package_name == name && t.kind == ProviderKind::Native {
+                policy
+                    .allow_native(&t.package_name, t.package_hash, t.artifact_sha256)
+                    .map_err(|e| RunError::Policy(e.0))?;
+                found = true;
+            }
+        }
+        if !found {
+            return Err(RunError::Policy(format!(
+                "package `{name}` declares no native provider target in this bundle"
+            )));
+        }
+    }
+    let input = compiled
+        .into_engine_input()
+        .map_err(|e| RunError::Compile(e.msg))?;
+    let limits = Limits {
+        fuel: fuel.unwrap_or(0),
+        cancel_fuel: 1_000_000,
         heap_limit_bytes: Some(64 * 1024 * 1024),
     };
-    // the installs rode the chain (`.pkg(..)`); the compiled run
-    // carries the joined registry — the builder door takes it whole and
-    // joins the hosts before any `Vm` exists
-    let mut vm = rut_vm::interp::Vm::new_from_compiled(compiled)
-        .map_err(|e| RunError::Boot(e.msg))?
+    let mut engine = rut_wasmtime::Engine::builder(input)
+        .provider_policy(policy)
         .limits(limits)
         .build()
-        .map_err(|e| RunError::Boot(e.msg))?;
-    // (the host bindings were installed against the rows snapshot at
-    // `.compile()`; the registry came back on `Compiled`)
-    vm.call::<_, ()>(offer, ()).map_err(|t| RunError::Trap {
-        name: t.name().to_string(),
-        msg: t.msg,
-    })?;
-    // the async driving loop, the engine's protocol at the
-    // [`rut_vm::interp::Wait::Block`] policy — the native embedder's
-    // lane: drain the ready queue, advance the virtual clock to the
-    // next sleep deadline, and park on the wake cell while host
-    // futures settle on their workers. Idle is the honest return;
-    // under Block the only exits are idle or trap: a host future
-    // that never completes hangs the run by law (the wait-forever
-    // law — no budget, no hang guard; best-effort cancellation is
-    // the disclosed contract).
-    vm.run_until_idle(rut_vm::interp::Wait::Block)
-        .map_err(|t| RunError::Trap {
-            name: t.name().to_string(),
-            msg: t.msg,
-        })?;
+        .map_err(|t| RunError::Boot(t.message))?;
+    let call_res = engine
+        .call_offer_value(offer, &[])
+        .map(|_| ())
+        .map_err(trap_err);
+    for line in engine.take_output_lines() {
+        log(&line);
+    }
+    call_res?;
+    let mut turns = 0usize;
+    loop {
+        match engine.drive(Wait::Block).map_err(trap_err)? {
+            DriveOutcome::Idle => break,
+            DriveOutcome::Blocked { .. } => {
+                turns += 1;
+                if turns > 1_000_000 {
+                    return Err(RunError::Trap {
+                        name: "Busy".into(),
+                        msg: "driver made no progress".into(),
+                    });
+                }
+            }
+            DriveOutcome::Unwakeable => {
+                return Err(RunError::Trap {
+                    name: "UnwakeablePending".into(),
+                    msg: "pending work has no wake source".into(),
+                });
+            }
+        }
+    }
+    for line in engine.take_output_lines() {
+        log(&line);
+    }
     Ok(())
 }

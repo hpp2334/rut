@@ -1,15 +1,37 @@
-//! The `ink` package's crate — the package's one door to a Rust host:
-//! the source zip ([`ZIP`]) and the fold door ([`pkg`]), carrying the
-//! logger's two bodies. A body that needs embedder state takes it as
-//! [`pkg`]'s argument (the message sink).
+//! The `ink` provider: package-local implementation of the `ink` host rows.
+//! Two target rows ship from one crate: `wasi` (stdout log lines through
+//! wasi:stdio/wasi:proc) and `web-wasm` (`rut:console.log` through
+//! browser:console). No static host-injection door exists.
 
-mod ink;
+use rut_provider::{opaque, provider, sync_row, Opaque, RowOutcome};
 
-/// The package's source zip — byte-identical to `rut pack pkgs/ink/rut`.
-pub const ZIP: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/pkg.zip"));
-
-/// The package as its crate hands it over — BOTH halves: the zip and
-/// the logger's bodies, routed to `sink`.
-pub fn pkg<F: FnMut(&str) + 'static>(sink: F) -> rut_driver::Package {
-    rut_driver::Package::with_hosts(ZIP, vec![ink::host_pkg(sink)])
+pub fn create_logger(_name: String) -> RowOutcome<Opaque> {
+    RowOutcome::Ok(opaque())
 }
+
+pub fn logger_log(_log: Opaque, _level: i32, msg: String) -> RowOutcome<()> {
+    #[cfg(target_os = "wasi")]
+    {
+        use std::io::Write as _;
+        let mut out = std::io::stdout();
+        let _ = writeln!(out, "{msg}");
+        let _ = out.flush();
+    }
+    #[cfg(all(target_arch = "wasm32", not(target_os = "wasi")))]
+    {
+        rut_provider::console::log(&msg);
+    }
+    #[cfg(not(target_arch = "wasm32"))]
+    {
+        let _ = &msg;
+    }
+    RowOutcome::Ok(())
+}
+
+provider!(
+    package = "ink",
+    rows = [
+        sync_row!(module = "index.rut", create_logger: (str) -> opaque),
+        sync_row!(module = "index.rut", logger_log: (opaque, i32, str) -> ()),
+    ]
+);

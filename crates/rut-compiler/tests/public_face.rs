@@ -13,12 +13,19 @@ use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 
 /// The exact root `pub use` identifier set of the compiler class face.
-const EXPECTED_ROOT_PUB_USE: [&str; 38] = [
-    "CompileOutput",
+const EXPECTED_ROOT_PUB_USE: [&str; 45] = [
     "Compilation",
     "DoubledSpelling",
-    "GraphOutput",
     "BadSpec",
+    "EmitError",
+    "Emitted",
+    "HostBindingId",
+    "HostDemandRow",
+    "HostProviders",
+    "OfferSig",
+    "PackageDiag",
+    "ProviderDecl",
+    "ProviderKind",
     "Spec",
     "identity",
     "is_identity",
@@ -121,9 +128,13 @@ fn internal_files() -> Vec<PathBuf> {
         "pkg/exports.rs",
         "pkg/bodies.rs",
         "pkg/mono.rs",
-        "dump.rs",
         "host.rs",
         "session/error.rs",
+        "wasm/captures.rs",
+        "wasm/ctx.rs",
+        "wasm/emit.rs",
+        "wasm/lower.rs",
+        "wasm/plan.rs",
     ] {
         let path = src.join(rel);
         assert!(path.is_file(), "internal file exists: {}", path.display());

@@ -39,18 +39,18 @@ fn an_unmarked_tree_named_builtin_may_not_spell_intrinsic() {
         "export intrinsic function probe() -> i64;\n",
         false,
     ));
-    let out = compiler.compile(&spec).graph;
-    assert!(out.program.is_none(), "the unit fails");
+    let out = compiler.compile(&spec);
+    assert!(out.emit_wasm().is_err(), "the unit fails");
     let diag = out
-        .diags
+        .diags()
         .iter()
         .find(|d| d.msg.contains("may spell it"))
-        .unwrap_or_else(|| panic!("the intrinsic gate fires: {:?}", out.diags));
+        .unwrap_or_else(|| panic!("the intrinsic gate fires: {:?}", out.diags()));
     assert_eq!(
         diag.msg,
         "`intrinsic` is the engine package's linkage — only `builtin` may spell it"
     );
-    assert_eq!(diag.file.as_deref(), Some("builtin"));
+    assert_eq!(diag.file.as_str(), "builtin");
 }
 
 #[test]
@@ -63,11 +63,11 @@ fn the_marked_tree_spells_intrinsic() {
         "export intrinsic function probe() -> i64;\n",
         true,
     ));
-    let out = compiler.compile(&spec).graph;
+    let out = compiler.compile(&spec);
     assert!(
-        !out.diags.iter().any(|d| d.msg.contains("may spell it")),
+        !out.diags().iter().any(|d| d.msg.contains("may spell it")),
         "the marker grants the linkage: {:?}",
-        out.diags.iter().map(|d| &d.msg).collect::<Vec<_>>()
+        out.diags().iter().map(|d| &d.msg).collect::<Vec<_>>()
     );
 }
 
@@ -81,11 +81,11 @@ fn an_unmarked_tree_named_builtin_registers_no_row_under_the_engine_scope() {
         "export host function probe() -> i64;\n",
         false,
     ));
-    let out = compiler.compile(&spec).graph;
+    let out = compiler.compile(&spec);
     assert!(
-        out.diags.iter().any(|d| d.msg == ENGINE_SCOPE_MSG),
+        out.diags().iter().any(|d| d.msg == ENGINE_SCOPE_MSG),
         "the engine-scope gate fires: {:?}",
-        out.diags.iter().map(|d| &d.msg).collect::<Vec<_>>()
+        out.diags().iter().map(|d| &d.msg).collect::<Vec<_>>()
     );
 }
 
@@ -99,11 +99,11 @@ fn an_ordinary_package_registers_its_rows() {
         "export host function probe() -> i64;\n",
         false,
     ));
-    let out = compiler.compile(&spec).graph;
+    let out = compiler.compile(&spec);
     assert!(
-        out.diags.iter().all(|d| d.msg != ENGINE_SCOPE_MSG),
+        out.diags().iter().all(|d| d.msg != ENGINE_SCOPE_MSG),
         "an ordinary name registers under its own: {:?}",
-        out.diags.iter().map(|d| &d.msg).collect::<Vec<_>>()
+        out.diags().iter().map(|d| &d.msg).collect::<Vec<_>>()
     );
 }
 
@@ -117,10 +117,10 @@ fn the_marked_tree_may_register_under_the_engine_scope() {
         "export host function probe() -> i64;\n",
         true,
     ));
-    let out = compiler.compile(&spec).graph;
+    let out = compiler.compile(&spec);
     assert!(
-        out.diags.iter().all(|d| d.msg != ENGINE_SCOPE_MSG),
+        out.diags().iter().all(|d| d.msg != ENGINE_SCOPE_MSG),
         "the marker grants the scope: {:?}",
-        out.diags.iter().map(|d| &d.msg).collect::<Vec<_>>()
+        out.diags().iter().map(|d| &d.msg).collect::<Vec<_>>()
     );
 }

@@ -25,40 +25,6 @@ pub(crate) struct NodeKey {
     pub(crate) node: NodeId,
 }
 
-impl TypeKey {
-    /// The slot-class rule (`repr_of`'s `is_ref` half): primitives, `nil`
-    /// and function values are immediate slots; every other key is a
-    /// retained cell handle.
-    pub(crate) fn is_ref(&self) -> bool {
-        match self {
-            TypeKey::Fixed(id) => {
-                use rut_ir::types::{
-                    TY_BOOL, TY_ERR, TY_F32, TY_F64, TY_I16, TY_I32, TY_I64, TY_I8, TY_NIL, TY_U16,
-                    TY_U32, TY_U64, TY_U8,
-                };
-                !matches!(
-                    *id,
-                    TY_NIL
-                        | TY_U8
-                        | TY_U16
-                        | TY_U32
-                        | TY_U64
-                        | TY_I8
-                        | TY_I16
-                        | TY_I32
-                        | TY_I64
-                        | TY_F32
-                        | TY_F64
-                        | TY_BOOL
-                        | TY_ERR
-                )
-            }
-            TypeKey::Fn { .. } => false,
-            _ => true,
-        }
-    }
-}
-
 /// A package-qualified module reference where no declaration is named.
 #[derive(Clone, PartialEq, Eq, Hash, Debug)]
 pub(crate) struct ModuleRef {
@@ -302,7 +268,6 @@ pub(crate) enum ConstValue {
     Float(u64),
     Bool(bool),
     Str(Box<str>),
-    Type(TypeKey),
 }
 
 /// A crossing/placement failure.
@@ -498,10 +463,7 @@ impl CallTarget {
 }
 
 impl ConstValue {
-    pub(crate) fn in_names(&self, names: &mut Interner) -> ConstValue {
-        match self {
-            ConstValue::Type(t) => ConstValue::Type(t.in_names(names)),
-            other => other.clone(),
-        }
+    pub(crate) fn in_names(&self, _names: &mut Interner) -> ConstValue {
+        self.clone()
     }
 }

@@ -43,6 +43,34 @@ pub fn render_manifest(m: &Manifest) -> String {
         out.push('}');
         fields.push(("builtin", out));
     }
+    if !m.host.providers.is_empty() {
+        let mut rows = String::from("[");
+        for (i, p) in m.host.providers.iter().enumerate() {
+            if i > 0 {
+                rows.push(',');
+            }
+            rows.push_str(&format!(
+                "{{\"kind\":{},\"target\":{},\"artifact\":{},\"abi\":{}",
+                json_string(p.kind.name()),
+                json_string(&p.target),
+                json_string(&p.artifact),
+                p.abi
+            ));
+            if !p.imports.is_empty() {
+                rows.push_str(",\"imports\":[");
+                for (j, imp) in p.imports.iter().enumerate() {
+                    if j > 0 {
+                        rows.push(',');
+                    }
+                    rows.push_str(&json_string(imp));
+                }
+                rows.push(']');
+            }
+            rows.push('}');
+        }
+        rows.push(']');
+        fields.push(("host", format!("{{\"providers\":{rows}}}")));
+    }
     let mut out = String::from("{");
     for (i, (key, value)) in fields.iter().enumerate() {
         if i > 0 {

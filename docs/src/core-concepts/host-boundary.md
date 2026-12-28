@@ -1,61 +1,60 @@
 # The host boundary
 
-rut exists to be embedded. The host — a Rust program — owns a VM,
-declares its API once in rut source, binds the implementations with
-typed Rust closures, and drives everything. The design rule for the
-whole boundary: **the type system does the checking, not your bridge
-code.** There is no argument re-parsing, no `as number`, no
-"trust-me" coercion — a value crossing either direction is checked
-against a reified runtime type, and a mismatch is a loud error naming
-both sides.
+rut exists to be embedded. The host — a Rust program — composes and
+compiles the program to one guest core-wasm module plus metadata,
+converts that into the engine-neutral `EngineInput`, builds an engine
+(wasmtime natively, wasmi in the browser) under a provider policy and
+limits, and drives rut offer functions. The design rule for the whole
+boundary: **the type system does the checking, not your bridge code.**
+There is no argument re-parsing, no `as number`, no "trust-me"
+coercion — a value crossing either direction is checked against a
+reified shape, and a mismatch is a loud error naming both sides.
 
 ## The embedding model
 
 ```rust
-// the rows offer as an ordinary pkg — source composed through the
-// builder (host rows are source rows)
-let gfx = rut_driver::Pkg::builder("gfx", GFX_SRC).build();
-
-// the bodies register at structured source locators: (module_path, leaf)
-// with the exact module path under src/ — never a "pkg::name" string
-let mut pkg = rut_vm::HostPkg::new("gfx");
-rut_vm::pkg_fn!(pkg, ("index.rut", "newCanvas"), (i32, i32) -> Opaque<Canvas>,
-    |_vm, w: i32, h: i32| Ok(Canvas::new(w, h)));
-
-// one chain composes and compiles; .compile() builds the HostPlan,
-// resolves the locators against the mounted package's Spec/ModuleTree,
-// and installs the bodies; the boot join (at .build()) proves every
-// declared row has a bound HostBindingId — BEFORE any script runs
-let world = rut_driver::Bundle::builder()
-    .root("app")                    // the entry package's name
-    .pkg(app)                       // the program pkg (source elided)
-    .pkg(gfx.clone())               // the host-row pkg it mounts
-    .build();
-
+// 1. compose + compile the program to one core-wasm module + metadata
+let program = rut_driver::BundleBuilder::module("app", APP_SRC).build();
 let compiled = rut_driver::Session::builder()
-    .bundle(world)
-    .host(pkg.build())
+    .bundle(program)
     .build()
     .compile()?;
+if !compiled.diags().is_empty() {
+    eprint!("{}", compiled.render_diags());
+    std::process::exit(1);
+}
 
-let mut vm = Vm::new_from_compiled(compiled)?.limits(limits).build()?;
-vm.call::<_, ()>("main", ())?;      // an offer function
-vm.run_until_idle(rut_vm::interp::Wait::Block)?;   // idle or trap
+// 2. read provider targets and author the host policy (native providers
+//    are default-denied; WASI defaults grant stdio/proc/clocks/random)
+let mut policy = rut_host::ProviderPolicy::new();
+for t in compiled.provider_targets() {
+    if t.kind == rut_driver::ProviderKind::Native {
+        policy.allow_native(&t.package_name, t.package_hash, t.artifact_sha256)?;
+    }
+}
+
+// 3. convert to EngineInput, build the engine, call offers, drive
+let input = compiled.into_engine_input()?;
+let mut engine = rut_wasmtime::Engine::builder(input)
+    .provider_policy(policy)
+    .limits(rut_host::Limits {
+        fuel: 1_000_000,
+        cancel_fuel: 1_000_000,
+        heap_limit_bytes: Some(64 << 20),
+    })
+    .build()?;
+let answer: i64 = engine.call_offer("compute", (41,))?;
+engine.drive(rut_host::Wait::Block)?;
 ```
-
-The driver's `HostPlan` carries the compiler's `HostKey { spec, module,
-name } → HostBindingId` map plus the locator index; a host binding can
-also target an explicit package key with `.host_for(HostOffer::new(spec,
-pkg))`, and a raw registry lane takes the dense `HostBindingId` from
-the plan (`plan.binding_id("gfx", "index.rut", "newCanvas")`).
 
 The program value is always source — composed in code, or parsed from a
 packed source zip through the one wire door,
 `rut_driver::Bundle::parse`
 ([the source zip](../reference/source-zip.md)).
 
-The package's source spells the rows in rut — the same tree any
-package has:
+## Host rows are declared in rut source, implemented by providers
+
+A package's source spells its host rows like any other declaration:
 
 ```rut
 // gfx/src/index.rut
@@ -63,13 +62,69 @@ export host function newCanvas(w: i32, h: i32) -> opaque;
 export host function circle(h: opaque, x: f32, y: f32, r: f32) -> nil;
 ```
 
-and the load-time contract rejects three wiring bugs as panics — an
-embedder mistake, never a script diagnostic: a declared row with no
-binding, a binding with no declaration, and signature drift. A locator
-that matches no mounted row (or a package whose bodies never mounted)
-stays in an inert table, never silently binding to another package.
-"Offer what you bind": an embedder that offers a package declares its
-rows and must bind them.
+The package manifest declares **provider artifacts** — package-local
+files under exact channel directories, selected by kind and target:
+
+```jsonc
+// gfx/rut.jsonc
+{
+  "name": "gfx",
+  "version": "0.2.0",
+  "host": {
+    "providers": [
+      { "kind": "native", "target": "x86_64-unknown-linux-gnu",
+        "artifact": "host/native/x86_64-unknown-linux-gnu/libgfx_provider.so",
+        "abi": 1 },
+      { "kind": "web-wasm", "target": "wasm32-unknown-unknown",
+        "artifact": "host/web-wasm/gfx.web.wasm", "abi": 1,
+        "imports": ["browser:console"] }
+    ]
+  }
+}
+```
+
+A provider's Rust crate depends on `rut-provider` (explicit imports, no
+prelude) and declares its rows with the SDK:
+
+```rust
+use rut_provider::{provider, sync_row, opaque, Ret, RowOutcome};
+
+provider!(package = "gfx", rows = [
+    sync_row!(module = "index.rut", new_canvas: (i32, i32) -> opaque),
+    sync_row!(module = "index.rut", circle: (opaque, f32, f32, f32) -> ()),
+]);
+```
+
+The macro expands the fixed ABI v1 exports (`rut_host_abi_v1`/`describe`/
+`init`/`reset`/`alloc`/`free`/`result_free`/`call`/`call_async`/
+`poll_async`/`cancel_async`/`opaque_drop`, plus exported `memory` for
+wasm). Provider descriptors are spec-independent (package name + row
+hashes + shapes); **exact-`Spec` binding** lives in the loader's demand
+records — the compiler emits `HostDemandRow { package: Spec, … }` whose
+binding id hashes `(Spec, RowHash)`, and the guest imports the uniform
+host row `h{:08x}(args_ptr, args_len) -> i32`.
+
+The load-time contract is loud and exact: a declared demand with no
+matching selected provider (missing artifact, wrong target/ABI,
+descriptor package name/row-hash/shape/async mismatch, missing exports or
+memory, undeclared/denied capability import, duplicate provider) fails
+boot naming the package `Spec`, target, kind, and row. An undeclared
+extra row in a provider descriptor is refused too. There is no static
+host injection API and no entry symbol field: fixed ABI v1 symbols own
+loading.
+
+## Selection, policy, and isolation
+
+| host | selected kinds | policy |
+|---|---|---|
+| native (`rut-wasmtime`) | `wasi` preferred; `native` only by exact allowlist; never `web-wasm` | `ProviderPolicy::new()` grants manifest-declared `wasi:stdio`/`proc`/`clocks`/`random`, denies `wasi:fs` until preopen grants, denies all `native` until `allow_native(package, spec_hash, artifact_sha256)` |
+| browser (`rut-wasmi`/`rut-wasm`) | only `web-wasm`; `wasi`/`native` rows are validated but never loaded | default grants catalog v1 capabilities declared by manifests (`browser:console`, `browser:fetch`); `set_capabilities` replaces the allowed set while idle |
+
+Every `wasi`/`web-wasm` provider instantiates in its **own** Store and
+Memory, separate from the runtime+guest Store, and the `ProviderDriver`
+never holds a guest-Store borrow across a provider call. Native
+providers are loaded libraries invoked through fixed C signatures with a
+host vtable (wake callback pointer) and exact result-block validation.
 
 ## The crossing set
 
@@ -79,40 +134,59 @@ runtime negotiation:
 - **Parameters and returns**: every leaf a crossing element — the
   primitives, `str`, `bytes`, and `opaque` — with `?` one level deep
   over an element or a whole tuple, and tuples of 1..=8 elements.
-  `Option<i32>`, `Option<String>`, `Option<(i32, str)>`, `(f64, f64)`
-  — the Rust shape IS the contract, both directions.
+  `HostValue`, `HostArgs`, and `HostRet` in `rut-host` are the typed
+  Rust currency (plus `HostOpaque` for opaque handles; `HostValue` also
+  carries `Record`, `Array`, and `Option` for generic tooling).
 - **Tuples** cross field by field, which makes the error convention —
   `(value, err)` — a first-struct offer answer. The two channels stay
   distinct by law: a *returned* `err` is data the host reads and acts
-  on; a *panic* is drift and arrives on the trap channel, never filling
-  an err field.
+  on; a *trap* (fault) arrives on the trap channel, never filling an err
+  field.
 
 Everything else — user structs, arrays, interface-typed values,
-closures — stays inside the VM. A declaration that violates the set is
+closures — stays inside the guest. A declaration that violates the set is
 a compile error at the declaration, not a failed call at 2 a.m. A
 polymorphic crossing seals its value in an erasure box
 (`opaque(v)` at the call, `opaque::downcast<T>` after), checked, never
 silent — see [reified types](reified-types.md).
 
-## The currency is typed Rust
+## The currency is checked records and opaque handles
 
-On the Rust side the boundary speaks ordinary Rust types. Each type
-declares the rut type it binds against and converts checked:
+On the Rust side the boundary speaks owned `HostValue`s in both
+directions (offers and host rows alike). The wire form is the
+self-describing normalized packet from `rut-abi::packet`
+(`PacketHeader { magic, version, status, payload_len, opaque_ref_count,
+reserved, opaque_refs, payload }`): little-endian, alignment 4,
+`status` = `OK=0`/`FAILED=1`/`CANCELLED=2`. Values encode scalars,
+`str`/`bytes` as `len:u32 + bytes`, option as `present:u8 + payload`,
+tuple/record/array as `len:u32 + elements`, and opaque as a global
+handle listed in `opaque_refs` (one pinned ref per entry).
 
-- **Borrow, don't copy.** `&str` and `&[u8]` parameters read the VM's
-  buffers zero-copy. The borrow is call-scoped — the type system makes
-  smuggling it past the return a compile error.
-- **Copy on purpose.** Owned `String`/`Vec<u8>` parameters are the
-  explicit "I keep this data" choice.
-- **`Opaque<T>`** is the typed view of a host handle: an 8-byte store
-  handle the host holds and passes back; the payload stays host-owned
-  (`Box<dyn Any>` plus an optional finalize hook).
-
-**Borrow guards** make the zero-copy views safe while script runs: a
-borrowed object is flagged, and script-side mutation through a
-re-entrant call traps with `borrowed by host` instead of racing. Guards
-clear on return. This is sound forever because the heap never moves
-objects (see [memory](memory.md)).
+- **`HostOpaque`** is the one host-held opaque token: a global handle in
+  the host's `OpaqueTable` with a generation fence and a private payload.
+  Cloning retains; the last drop queues a release flushed at the engine
+  boundary; a token used after reset returns `Err(Trap)`. Guest cells
+  hold the same table's refcount through the runtime's `opaque_retain`/
+  `opaque_drop` wrappers.
+- **Provider opaque handles** are a separate layer: a provider-local
+  `u32` (0 = null) translated by `ProviderDriver` into the global table
+  with dedupe/refcount and pinned through packet/async lifetimes.
+- **Result blocks**: a provider result-producing export returns a
+  pointer to a **self-contained** block in provider memory: a 16-byte
+  little-endian header `{status:u32, reserved:u32, payload_len:u64}`
+  followed by the raw payload (`OK` row-shape bytes, `FAILED` a bounded
+  `TrapPacket`, `CANCELLED` empty). The host validates the pointer
+  (nonzero, 8-aligned, in-bounds, payload ≤ 256 MiB), copies the block,
+  normalizes its local opaque handles into a `PacketHeader` packet, and
+  frees the block with `rut_host_result_free_v1` exactly once for a
+  validated block. Payloads are self-contained — there is no
+  NEED_MORE/out-cap replay.
+- **`TrapPacket`**: fixed 24-byte header `{kind, flags, span_start,
+  span_end, message_len, trace_count}` + message (≤ 16 KiB UTF-8-boundary
+  truncated) + frames (≤ 64 `{line,col}` pairs); bounded to 16 920 bytes
+  (TRUNCATED flag on truncation), always below 64 KiB. Faults, result
+  blocks, and fetch errors all share this one schema; no source text or
+  name pool rides in it.
 
 ## Wrapping host state: wrapper structs
 
@@ -132,84 +206,35 @@ struct Canvas {
 
 Every method is exactly one host call — the same crossing any direct
 row would have paid — but the wrapper can also carry body methods,
-validation, and convenience the native side never needed to know about.
-The payoff for keeping the boundary this small: host resources die
-deterministically. When the wrapper's last reference goes, the handle's
-refcount hits zero and the payload's Rust `Drop` runs *at that point* —
-sockets and textures close on script schedule, not at some future
-collection.
+validation, and convenience the provider never needed to know about.
+Host resources die deterministically: the guest box's refcount drop
+queues the opaque release, and the provider drops its local resource at
+the host boundary / provider reset.
 
-## Host functions are rows, bound by dense id
+## No re-entrancy
 
-The linked program's function table is one dense `Vec<Func>`:
-`Func::Rut(FuncCode)` for rut bytecode and `Func::Host(HostFuncCode {
-binding, label, params, ret })` for every host row. The compiler
-identifies a host row by its structured `HostKey { spec, module, name }`
-(kept compiler-side, never in the IR/VM); the Linker maps it once to a
-dense `HostBindingId` in `Func::Host.binding`, and `label` is
-display-only (`pkg:leaf`, `pkg:module:leaf`, `builtin:leaf`). Calls
-compile to ordinary `Op::Call` of the row's dense function id; at boot
-the join resolves each `HostBindingId` against the embedder's
-`HostRegistry` once. There is no `FuncCode.host` string, no registration
-key, and no `::` key formatting or splitting — a renamed Rust locator
-fails the install contract, never silently rebinds. The surface grammar
-is small:
-
-```rut
-host function name(params) -> T;        // crossing value types; type params
-                                  // cross as prepended u32 type ids
-host async function name(params) -> T;  // the async twin — one row answering Future<T>
-```
-
-The engine's own surface does not sit outside that law: `builtin` is
-one package of `intrinsic` declarations the compiler/engine implements.
-Its host-backed rows — free `reflect_*` declarations and the
-`StackTrace`/`Weak` members (`StackTrace::capture`, `Weak::new`,
-`Weak::upgrade`, …) — lower as ordinary host rows under the one special
-flat host pkg: `HostKey::builtin(spec, leaf)` = `(builtin Spec,
-ModuleId(0), leaf)` with flat leaves (`reflect_type_name`,
-`capture_stacktrace`, `trace_len`, `weak_new`, …), installed by
-`HostPlan::install_engine` and marked as engine bindings. Compiler
-inline/launcher rows (`panic`, codec, launcher) lower to inline ops /
-`Op::CallNat` and mint no host row. Each of the structs (`StackTrace`,
-`Weak<T>`, `DisposalContext`) declares no field: the compiler
-synthesizes exactly one private `opaque` slot (field 0) into the
-compiled type and the descriptor its exports carry, and the engine mints
-the struct by its type name + slot 0. `Future<T>` is the engine's own
-type kind instead — one cell the engine mints (`Op::MakeFuture` in the
-body that spells the async block — a spelled `async { }` or an `async
-function`'s desugared body — and the launcher natives) and `Op::Await`
-consumes; its source declares no field and no constructor too. The
-crossing set is the host row's law, and a struct never crosses. Builtin's
-contracts are spellings on those source types — the `[disposal]` marker
-and the intrinsic members — with no interface machinery behind them.
-Async rows (`export host async function`) are declared like any row and
-answer `Future<T>` (their `HostRow.ret` shape is `Shape::future(answer)`):
-async is a type fact, not a row family — no async flag, no suffix rows —
-and the embedder binds each with one `async` handler the engine drives;
-see [the async model](async-model.md).
-
-## Re-entrancy, traps, budgets
-
-- A native function receives a context that may call **back into rut**
-  (`vm.call`) — nested calls run under the same budget on the same
-  call stack, stacked directly above the host frame.
-- Native code runs **outside the op budget**: the host is trusted to be
-  fast, or to hand back a future instead of blocking. A trap raised
-  inside a native function propagates to the host as an `Err(Trap)` with the
-  native frame visible in the backtrace.
-- Traps are catchable **only at the boundary** — script never catches
-  one. That is what keeps panics loud and state uncorrupted.
+A host row never calls back into the guest. The `ProviderDriver` reads
+the packed args packet via the engine's `GuestMemory` adapter during the
+host call, validates shapes, copies `str`/`bytes`/opaque into the
+provider's args buffer synchronously, invokes the provider export, and
+returns a token (sync) or host-future handle (async). A provider that
+returns `Future<T>` delivers completion through the host-future table
+and a later engine poll turn; it never re-enters the guest call stack.
+A trap/fault raised by a provider is a result block the guest adopts as
+an ordinary language fault (or a terminal host trap for protocol
+violations), preserving the guest's backtrace.
 
 ## What was deliberately left out
 
-No C ABI. There is no `register_struct`, no `size_of`, no pointer
-mirroring of record layouts: records are slot arrays internal to the
-VM, and a host sees them only through the checked crossing. The few
-bytes you give up to the checked boundary buy the property that makes
-embedding pleasant — every mismatch is a named, typed, load-time
-diagnostic instead of a runtime mystery.
+No C ABI mirror of rut records. There is no `register_struct`, no
+`size_of`, no pointer mirroring of record layouts: records are slot
+arrays internal to the guest, and a host sees them only through the
+checked crossing and the JSON-style codec surface. The few bytes you
+give up to the checked boundary buy the property that makes embedding
+pleasant — every mismatch is a named, typed, load-time diagnostic
+instead of a runtime mystery.
 
 The full details live in the reference: [embedding and native
 modules](../reference/embedding.md), [the value boundary and
-borrows](../reference/value-boundary.md), and [host functions](../reference/host-fns.md).
+borrows](../reference/value-boundary.md), [host functions](../reference/host-fns.md),
+and [providers — manifest, ABI, and build](../reference/providers.md).

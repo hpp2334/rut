@@ -11,12 +11,12 @@ scope in every package compile, no `use` needed. Everything a program
 **import-gated**: it resolves only through `import { .. } from "builtin"`.
 Everything else is one of the repo's **packages** — one directory in
 `pkgs/` whose `rut/` is the rut source (an ordinary package directory;
-a package with host rows carries its embedder crate `rut-<name>` in
-`host/` beside it) —
-and a program that wants one says so: a `use` line in the
+a package with host rows declares its package-local provider artifacts
+in `host.providers`, with the provider source crate beside the package)
+— and a program that wants one says so: a `use` line in the
 source and the package's `deps` row in its `rut.jsonc` ([project
-structure](../reference/project-structure.md)). Any of them can be
-replaced wholesale; the engine knows none of their names.
+structure](../reference/project-structure.md), [providers](../reference/providers.md)). Any of them can be replaced wholesale; the
+engine knows none of their names.
 
 The reference page is [builtin and the packages](../reference/packages.md).
 
@@ -468,11 +468,12 @@ started with 3 items
 ```
 
 `Logger` is a plain rut struct over a host-provided handle; the
-embedder chooses the sink (the `rut` CLI prints to stdout). The same
-pattern — declare host rows in a package's source, wrap the `opaque`
-handle in a rut struct —
-is how *any* embedder package reaches rut code; see
-[embedding and native modules](../reference/embedding.md).
+`ink` package's declared provider artifacts implement the logger rows
+(`wasi` stdio in the `rut` CLI / native host, `web-wasm` console in the
+browser). The same pattern — declare host rows in a package's source,
+declare its provider artifacts, wrap the `opaque` handle in a rut struct
+— is how *any* embedder package reaches rut code; see [providers](../reference/providers.md) and [embedding and native
+modules](../reference/embedding.md).
 
 ## `http`
 

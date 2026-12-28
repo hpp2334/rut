@@ -5,23 +5,22 @@
 //! paid on first write), and `for (x of a)` snapshots the length at loop
 //! entry.
 
+mod common;
+use common as rut_vm;
 use std::cell::RefCell;
 use std::rc::Rc;
 
 /// One source pkg over the auto core — the chain's graph. Parse/check
 /// refusals come back as one span-0 diagnostic.
-fn compile(src: &str) -> rut_compiler::GraphOutput {
+fn compile(src: &str) -> common::GraphOutput {
     match rut_driver::Session::builder()
         .bundle(rut_driver::BundleBuilder::module("test", src).build())
         .build()
         .compile()
     {
-        Ok(c) => c.graph,
-        Err(e) => rut_compiler::GraphOutput {
-            diags: vec![rut_ast::lexer::diag::Diag::new(
-                rut_ast::lexer::span::Span::new(0, 0),
-                e.msg,
-            )],
+        Ok(c) => common::GraphOutput::from_compiled(c.clone()),
+        Err(e) => common::GraphOutput {
+            diags: vec![common::test_diag(e.msg)],
             program: None,
         },
     }
@@ -189,9 +188,7 @@ offer function main() -> i32 {
 /// it out, and each value disposes exactly once at the frame end.
 fn run_logged(src: &str) -> (rut_vm::interp::Vm, Vec<String>) {
     let combined = format!("{src}\nimport {{Logger}} from \"ink\";\n");
-    let ink = rut_driver::Bundle::parse(rut_ink::ZIP)
-        .expect("a package crate's zip is the packer's own bytes");
-    let world: Vec<rut_driver::Pkg> = ink.pkgs().to_vec();
+    let world: Vec<rut_driver::Pkg> = common::zip_pkgs("ink");
     let program = world
         .iter()
         .cloned()
@@ -203,46 +200,12 @@ fn run_logged(src: &str) -> (rut_vm::interp::Vm, Vec<String>) {
         )
         .root("app_main")
         .build();
-    let compiled = rut_driver::Session::builder()
-        .bundle(program)
-        .build()
-        .compile()
-        .unwrap();
-    assert!(
-        compiled.graph.diags.is_empty(),
-        "diags: {:?}",
-        compiled.graph.diags
-    );
-    let prog = compiled.graph.program.expect("linked program");
     let lines: Rc<RefCell<Vec<String>>> = Rc::new(RefCell::new(Vec::new()));
-    let sink = lines.clone();
-    let plan = world
-        .iter()
-        .cloned()
-        .fold(rut_driver::Bundle::builder(), |b, p| b.pkg(p))
-        .build()
-        .host_plan();
-    let ctx = plan.context();
-    let mut hosts = rut_vm::interp::HostRegistry::new();
-    plan.install_engine(&mut hosts);
-    for h in rut_ink::pkg(move |msg| {
-        sink.borrow_mut().push(msg.to_string());
-    })
-    .hosts
-    {
-        plan.install_pkg(&mut hosts, &ctx, h);
-    }
-    hosts.verify_against(&ctx.flatten());
     let limits = rut_vm::interp::Limits {
         fuel: Some(2_000_000),
         heap_limit_bytes: Some(16 * 1024 * 1024),
     };
-    let mut vm = rut_vm::interp::Vm::builder()
-        .program(Rc::new(prog))
-        .limits(limits)
-        .hosts(hosts)
-        .build()
-        .expect("vm");
+    let mut vm = common::boot_program(program, limits, Some(lines.clone()));
     vm.call::<_, i32>("main", ()).expect("run");
     let out_lines = lines.borrow().clone();
     (vm, out_lines)

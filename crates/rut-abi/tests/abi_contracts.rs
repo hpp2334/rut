@@ -1,0 +1,611 @@
+use rut_abi::capabilities::*;
+use rut_abi::features::*;
+use rut_abi::hash::*;
+use rut_abi::layout::*;
+use rut_abi::packet::*;
+use rut_abi::provider::*;
+use rut_abi::runtime::builtins::{builtin_row, is_builtin_row, BUILTINS};
+use rut_abi::runtime::launchers::{launcher, LAUNCHERS};
+use rut_abi::runtime::values::{nat_lowering, FLOAT_EXPORTS, NAT_LOWERING, VALUES};
+use rut_abi::runtime::*;
+use rut_abi::shape::*;
+use rut_abi::static_data::*;
+use rut_abi::thunks::*;
+use rut_abi::{Sig, Val};
+
+#[test]
+fn booleans_and_leaf_ids_match_boot_rows() {
+    assert_eq!(BOOT_LEN, 30);
+    assert_eq!(LEAF_TABLE.len(), 30);
+    for (i, leaf) in LEAF_TABLE.iter().enumerate() {
+        assert_eq!(leaf.id().as_bits(), i as u32);
+        assert_eq!(LeafId::from_id(TypeId::from_bits(i as u32)), Some(*leaf));
+    }
+    assert_eq!(TY_I32.as_bits(), 7);
+    assert_eq!(TY_U32.as_bits(), 3);
+    assert_eq!(TY_STR.as_bits(), 12);
+    assert_eq!(TY_BYTES.as_bits(), 14);
+    assert_eq!(TY_OPAQUE.as_bits(), 13);
+    assert_eq!(opt_row(TY_I32), Some(TY_OPT_I32));
+    assert_eq!(opt_row(TY_OPAQUE), Some(TY_OPT_OPAQUE));
+    assert_eq!(opt_row(TY_NIL), None);
+    assert_eq!(CROSSING_ELEMS.len(), 14);
+    assert_eq!(OPT_ROWS.len(), 14);
+    assert!(LeafId::I32.is_crossing());
+    assert!(!LeafId::OptI32.is_crossing());
+}
+
+#[test]
+fn shape_constructors_wire_and_roundtrip() {
+    let s = Shape::tuple(&[Shape::elem(TY_I32), Shape::opt(Shape::elem(TY_I64))]);
+    assert_eq!(
+        s.nodes(),
+        &[
+            Node::Tuple(2),
+            Node::Elem(TY_I32),
+            Node::Opt,
+            Node::Elem(TY_I64)
+        ]
+    );
+    assert_eq!(s.len(), 4);
+    let (buf, n) = s.to_bytes();
+    assert_eq!(Shape::from_bytes(&buf[..n]), Some(s));
+    assert_eq!(Shape::elem(TY_STR).nodes(), &[Node::Elem(TY_STR)]);
+    let f = Shape::future(Shape::elem(TY_BOOL));
+    assert!(f.is_future());
+    assert_eq!(f.nodes()[0], Node::Future);
+    // Opt is one level deep / no ?nil (const-eval panics are covered by
+    // compile-time rules; valid shapes stay constructible).
+    let inner = Shape::opt(Shape::elem(TY_I32));
+    assert_eq!(inner.nodes().len(), 2);
+}
+
+#[test]
+fn trap_kinds_have_exact_discriminants() {
+    let expected = [
+        (0, TrapKind::OutOfFuel, "OutOfFuel"),
+        (1, TrapKind::OutOfMemory, "OutOfMemory"),
+        (2, TrapKind::Interrupted, "Interrupted"),
+        (3, TrapKind::Overflow, "Overflow"),
+        (4, TrapKind::DivByZero, "DivByZero"),
+        (5, TrapKind::IndexOutOfBounds, "IndexOutOfBounds"),
+        (6, TrapKind::Panic, "Panic"),
+        (7, TrapKind::BadUnbox, "BadUnbox"),
+        (8, TrapKind::Invalid, "Invalid"),
+        (9, TrapKind::NilDeref, "NilDeref"),
+        (10, TrapKind::UnwakeablePending, "UnwakeablePending"),
+        (11, TrapKind::Busy, "Busy"),
+        (12, TrapKind::Cancelled, "Cancelled"),
+        (13, TrapKind::InvalidPacket, "InvalidPacket"),
+        (14, TrapKind::ProviderProtocol, "ProviderProtocol"),
+        (15, TrapKind::ProviderResetRequired, "ProviderResetRequired"),
+        (16, TrapKind::ShadowStackOverflow, "ShadowStackOverflow"),
+        (17, TrapKind::EmptyRace, "EmptyRace"),
+    ];
+    for (raw, kind, name) in expected {
+        assert_eq!(kind.as_u32(), raw);
+        assert_eq!(TrapKind::from_u32(raw), kind);
+        assert_eq!(kind.name(), name);
+    }
+    assert_eq!(TrapKind::from_u32(999), TrapKind::Invalid);
+}
+
+#[test]
+fn trap_packet_layout_and_bounds() {
+    assert_eq!(TRAP_PACKET_HEADER_BYTES, 24);
+    assert_eq!(MAX_TRAP_MESSAGE_BYTES, 16384);
+    assert_eq!(MAX_TRAP_FRAMES, 64);
+    assert_eq!(MAX_ENCODED_TRAP_PACKET_BYTES, 16920);
+    const { assert!(MAX_ENCODED_TRAP_PACKET_BYTES < MAX_TRAP_PACKET_BYTES) };
+
+    let mut out = vec![0u8; MAX_ENCODED_TRAP_PACKET_BYTES];
+    let msg = "héllo";
+    let frames: Vec<(u32, u32)> = (0..80).map(|i| (i, i + 1)).collect();
+    let (n, trunc) = encode_trap_packet(
+        TrapKind::Invalid as u32,
+        10,
+        20,
+        msg.as_bytes(),
+        &frames,
+        &mut out,
+    )
+    .unwrap();
+    assert!(trunc);
+    assert_eq!(n, 24 + msg.len() + 64 * 8);
+    let decoded = TrapPacket::decode(&out[..n]).unwrap();
+    assert_eq!(decoded.kind, TrapKind::Invalid);
+    assert!(decoded.truncated());
+    assert_eq!(decoded.span_start, 10);
+    assert_eq!(decoded.message, msg.as_bytes());
+    assert_eq!(decoded.frame_count(), 64);
+    assert_eq!(decoded.frame(0), Some((0, 1)));
+
+    // Long UTF-8 message truncates on a codepoint boundary.
+    let long = "😀".repeat(5000);
+    let (n, trunc) =
+        encode_trap_packet(TrapKind::Panic as u32, 0, 0, long.as_bytes(), &[], &mut out).unwrap();
+    assert!(trunc);
+    let decoded = TrapPacket::decode(&out[..n]).unwrap();
+    assert!(decoded.message.len() <= 16384);
+    assert!(std::str::from_utf8(decoded.message).is_ok());
+    // unknown kind decodes as Invalid (layout preserves raw)
+    let mut raw = [0u8; 24];
+    raw[0..4].copy_from_slice(&99u32.to_le_bytes());
+    let d2 = TrapPacket::decode(&raw[..]).unwrap();
+    assert_eq!(d2.kind_raw, 99);
+    assert_eq!(d2.kind, TrapKind::Invalid);
+}
+
+#[test]
+fn packet_header_and_result_block_framing() {
+    let h = PacketHeader::new(RutPacketStatus::Ok, 12, 2);
+    let mut buf = vec![0u8; PACKET_HEADER_BYTES + 2 * 4 + 12];
+    h.encode(&mut buf).unwrap();
+    let d = PacketHeader::decode(&buf).unwrap();
+    assert_eq!(d, h);
+    assert_eq!(d.total_len(), Some(buf.len()));
+    assert!(d.matches_len(buf.len()));
+    // reserved must be zero, magic/version/status checked
+    let mut bad = buf.clone();
+    bad[20] = 1;
+    assert!(PacketHeader::decode(&bad).is_none());
+    let mut bad_status = buf.clone();
+    bad_status[8] = 7;
+    assert!(PacketHeader::decode(&bad_status).is_none());
+
+    let r = ResultBlockHeader::new(ProviderResultStatus::Failed, 64);
+    let mut rb = vec![0u8; 16];
+    r.encode(&mut rb).unwrap();
+    assert_eq!(ResultBlockHeader::decode(&rb), Some(r));
+    assert_eq!(r.total_len(), Some(80));
+    assert!(validate_result_block_bytes(&rb, 64).is_ok());
+    assert!(validate_result_block_bytes(&rb, 63).is_err());
+    let mut bad = rb.clone();
+    bad[4] = 1;
+    assert!(ResultBlockHeader::decode(&bad).is_none());
+    assert_eq!(ProviderResultStatus::from_u32(3), None);
+}
+
+#[test]
+fn provider_binding_and_row_hash_contract() {
+    let params = [
+        Shape::elem(TY_U32), // leading generic type-id leaf
+        Shape::elem(TY_I32),
+    ];
+    let spec = RowSpec {
+        package_name: "myhost",
+        module_path: "net/tls/index.rut",
+        leaf: "pick",
+        type_params: 1,
+        params: &params,
+        ret: Shape::elem(TY_I32),
+        is_async: false,
+    };
+    let h1 = spec.row_hash();
+    let h2 = row_hash(&spec);
+    assert_eq!(h1, h2);
+    assert_ne!(h1, 0);
+    let other_module = RowSpec {
+        module_path: "index.rut",
+        ..spec
+    };
+    assert_ne!(h1, other_module.row_hash());
+    let other_async = RowSpec {
+        is_async: true,
+        ..spec
+    };
+    assert_ne!(h1, other_async.row_hash());
+
+    let id = host_binding_id(0x1234_5678_9abc_def0, h1);
+    let mut field = [0u8; 9];
+    let text = write_binding_field(id, &mut field);
+    assert!(text.starts_with('h'));
+    assert_eq!(text.len(), 9);
+    assert!(is_binding_field(text));
+    assert_eq!(parse_binding_field(text), Some(id));
+    assert!(!is_binding_field("h0001A2B3"));
+    assert!(!is_binding_field("h0001a2b"));
+    // descriptor row framing
+    let mut dbuf = [0u8; 256];
+    let n = encode_descriptor_row(h1, 1, &params, Shape::elem(TY_I32), false, &mut dbuf).unwrap();
+    assert_eq!(&dbuf[0..8], &h1.to_le_bytes());
+    assert_eq!(&dbuf[8..12], &1u32.to_le_bytes());
+    assert_eq!(n, 8 + 4 + 4 + 10 + 4 + 5 + 1);
+    let mut hbuf = [0u8; 64];
+    let hn = encode_descriptor_header("myhost", 1, &mut hbuf).unwrap();
+    assert_eq!(&hbuf[0..4], &1u32.to_le_bytes());
+    assert_eq!(&hbuf[8..14], b"myhost");
+    assert_eq!(hn, 8 + 6 + 4);
+    let row = DescriptorRow {
+        row_hash: h1,
+        type_params: 1,
+        params: &params,
+        ret: Shape::elem(TY_I32),
+        is_async: false,
+    };
+    let mut full = [0u8; 512];
+    let fn_len = encode_descriptor("myhost", &[row], &mut full).unwrap();
+    assert_eq!(fn_len, hn + n);
+    assert_eq!(&full[0..hn], &hbuf[..hn]);
+    assert_eq!(&full[hn..fn_len], &dbuf[..n]);
+    let _: Option<native_abi::CallV1> = None;
+    let _: Option<native_abi::InitV1> = None;
+
+    // provider export table exact set + init wasm/native forms
+    assert_eq!(PROVIDER_EXPORTS.len(), 12);
+    let init = provider_export("rut_host_init_v1").unwrap();
+    assert_eq!(init.wasm, Sig::new(&[], Some(Val::I32)));
+    assert!(init.native.contains("*const RutHostApiV1"));
+    let call = provider_export("rut_host_call_v1").unwrap();
+    assert_eq!(
+        call.wasm,
+        Sig::new(&[Val::I64, Val::I32, Val::I32], Some(Val::I32))
+    );
+    assert!(provider_export("nope").is_none());
+    assert!(ProviderKind::Wasi.accepts_target("wasm32-wasip1"));
+    assert!(!ProviderKind::Wasi.accepts_target("wasm32-unknown-unknown"));
+    assert!(ProviderKind::WebWasm.accepts_target("wasm32-unknown-unknown"));
+    assert!(ProviderKind::Native.accepts_target("x86_64-unknown-linux-gnu"));
+    assert!(!ProviderKind::Native.accepts_target("../bad"));
+}
+
+#[test]
+fn capability_catalog_v1_is_exact_and_has_no_sockets() {
+    assert_eq!(Capability::from_name("wasi:sockets"), None);
+    assert_eq!(Capability::from_name("browser:dom"), None);
+    assert_eq!(Capability::from_name("browser:webgpu"), None);
+    for name in [
+        "wasi:stdio",
+        "wasi:proc",
+        "wasi:clocks",
+        "wasi:random",
+        "wasi:fs",
+        "browser:console",
+        "browser:fetch",
+    ] {
+        let c = Capability::from_name(name).unwrap();
+        assert_eq!(c.name(), name);
+    }
+    let stdio = Capability::WasiStdio.wasi_symbols();
+    assert_eq!(
+        stdio,
+        &[
+            "fd_read",
+            "fd_write",
+            "fd_close",
+            "fd_fdstat_get",
+            "fd_fdstat_set_flags",
+            "fd_seek",
+            "fd_tell"
+        ]
+    );
+    assert_eq!(
+        Capability::WasiProc.wasi_symbols(),
+        &[
+            "proc_exit",
+            "args_get",
+            "args_sizes_get",
+            "environ_get",
+            "environ_sizes_get"
+        ]
+    );
+    assert_eq!(
+        Capability::WasiClocks.wasi_symbols(),
+        &["clock_res_get", "clock_time_get", "poll_oneoff"]
+    );
+    assert_eq!(Capability::WasiRandom.wasi_symbols(), &["random_get"]);
+    assert_eq!(Capability::WasiFs.wasi_symbols().len(), 14);
+    assert_eq!(WASI_CATALOG_SYMBOLS.len(), 30);
+    // every catalog symbol is in the real preview1 set; sockets are absent
+    for sym in WASI_CATALOG_SYMBOLS {
+        assert!(
+            WASI_PREVIEW1_SYMBOLS.contains(sym),
+            "unknown preview1 {sym}"
+        );
+        assert!(!sym.contains("sock"), "socket symbol {sym} leaked into v1");
+    }
+    for group in [WASI_STDIO, WASI_PROC, WASI_CLOCKS, WASI_RANDOM, WASI_FS] {
+        for sym in group {
+            assert!(WASI_PREVIEW1_SYMBOLS.contains(sym));
+        }
+    }
+    assert!(is_catalog_wasi_symbol("fd_write"));
+    assert!(!is_catalog_wasi_symbol("sock_accept"));
+    // browser imports exact signatures
+    assert_eq!(
+        BROWSER_CONSOLE_IMPORTS,
+        &[
+            ("rut:console", "log", CONSOLE_SIG),
+            ("rut:console", "error", CONSOLE_SIG)
+        ]
+    );
+    assert_eq!(CONSOLE_SIG, Sig::void(&[Val::I32, Val::I32]));
+    assert_eq!(
+        FETCH_START_SIG,
+        Sig::new(
+            &[
+                Val::I32,
+                Val::I32,
+                Val::I32,
+                Val::I32,
+                Val::I32,
+                Val::I32,
+                Val::I32,
+                Val::I32
+            ],
+            Some(Val::I32)
+        )
+    );
+    assert_eq!(FETCH_RESULT_LEN_SIG, Sig::new(&[Val::I32], Some(Val::I64)));
+    assert_eq!(RutFetchStatus::Pending.as_i32(), 0);
+    assert_eq!(RutFetchStatus::Ready.as_i32(), 1);
+    assert_eq!(RutFetchStatus::Failed.as_i32(), 2);
+    assert_eq!(RutFetchStatus::Cancelled.as_i32(), 3);
+    assert_eq!(RutFetchStatus::from_i32(99), RutFetchStatus::Invalid);
+    assert_eq!(RutFetchTakeStatus::Ok.as_i32(), 0);
+    assert_eq!(RutFetchTakeStatus::NeedMore.as_i32(), 1);
+    assert_eq!(RutFetchTakeStatus::Failed.as_i32(), 2);
+    assert_eq!(RutFetchTakeStatus::Pending.as_i32(), 3);
+    assert_eq!(RutFetchTakeStatus::Invalid.as_i32(), -1);
+    // headers packet: count=1, name "a" value "bc"
+    let pkt = [1, 0, 0, 0, 1, 0, 0, 0, b'a', 2, 0, 0, 0, b'b', b'c'];
+    assert_eq!(headers_packet_len(&pkt), Some((15, 1)));
+    // response packet: status 200, 0 headers, body "hi"
+    let resp = [200, 0, 0, 0, 0, 0, 0, 0, 2, 0, 0, 0, b'h', b'i'];
+    assert_eq!(fetch_response_packet_len(&resp), Some((14, 4)));
+
+    // single-home encoders produce the exact same wire bytes
+    let headers = [("a", "bc")];
+    assert_eq!(headers_packet_size(&headers), Some(15));
+    let mut hbuf = [0u8; 32];
+    assert_eq!(encode_headers(&headers, &mut hbuf), Some(15));
+    assert_eq!(&hbuf[..15], &pkt);
+    assert_eq!(encode_headers(&headers, &mut hbuf[..14]), None);
+    let mut decoded = decode_headers(&hbuf[..15]).unwrap();
+    assert_eq!(decoded.next(), Some(("a", "bc")));
+    assert_eq!(decoded.next(), None);
+    assert!(decoded.is_done());
+    assert_eq!(decoded.consumed(), 15);
+
+    assert_eq!(response_packet_size(&[], 2), Some(14));
+    let mut rbuf = [0u8; 32];
+    assert_eq!(encode_response(200, &[], b"hi", &mut rbuf), Some(14));
+    assert_eq!(&rbuf[..14], &resp);
+    assert_eq!(encode_response(200, &[], b"hi", &mut rbuf[..13]), None);
+    let parsed = decode_response(&rbuf[..14]).unwrap();
+    assert_eq!(parsed.status, 200);
+    assert_eq!(parsed.body, b"hi");
+    assert_eq!(parsed.len, 14);
+    assert!(parsed.headers.is_done());
+
+    // multi-header response roundtrip (UTF-8 bytes preserved as-is)
+    let multi = [("content-type", "text/plain"), ("x-note", "héllo")];
+    let size = response_packet_size(&multi, 3).unwrap();
+    let mut mbuf = vec![0u8; size];
+    assert_eq!(encode_response(201, &multi, b"ok!", &mut mbuf), Some(size));
+    assert_eq!(fetch_response_packet_len(&mbuf), Some((size, size - 11)));
+    let parsed = decode_response(&mbuf).unwrap();
+    assert_eq!(parsed.status, 201);
+    assert_eq!(parsed.body, b"ok!");
+    assert_eq!(parsed.len, size);
+    let mut headers = parsed.headers;
+    let got: Vec<(&str, &str)> = headers.by_ref().collect();
+    assert!(headers.is_done());
+    assert_eq!(got, multi.to_vec());
+    assert_eq!(headers_packet_size(&multi), Some(size - 11));
+    // malformed decode fails loudly
+    assert!(decode_headers(&[1, 0, 0, 0, 5, 0, 0, 0, b'a']).is_none());
+    assert!(decode_response(&mbuf[..size - 1]).is_none());
+}
+
+#[test]
+fn layout_regions_do_not_overlap_and_page_formulas_hold() {
+    for w in REGIONS.windows(2) {
+        let (n1, b1, l1) = w[0];
+        let (n2, b2, _) = w[1];
+        assert_eq!(b1 + l1, b2, "{n1} does not abut {n2}");
+    }
+    let (_, last_b, last_l) = REGIONS[REGIONS.len() - 1];
+    assert_eq!(last_b + last_l, TRAP_SLOT_END);
+    assert_eq!(TRAP_SLOT_END, 0xD4010);
+    const { assert!(TRAP_SLOT_END < STATIC_BASE) };
+    assert_eq!(RUNTIME_STACK_TOP, 0x80000);
+    assert_eq!(RUNTIME_DATA_BASE, 0x80000);
+    assert_eq!(RUNTIME_DATA_END, 0xC0000);
+    assert_eq!(SHADOW_STACK_BYTES, 0x4000);
+    assert_eq!(TRAP_SCRATCH_END, 0xD4000);
+    assert_eq!(TRAP_SLOT_BASE, 0xD4000);
+    assert_eq!(TRAP_SLOT_LEN_OFFSET, 0);
+    assert_eq!(TRAP_SLOT_SCRATCH_OFFSET, 4);
+    assert_eq!(TRAP_SLOT_SHADOW_DEPTH_OFFSET, 8);
+    assert_eq!(TRAP_SLOT_SHADOW_OVERFLOW_OFFSET, 12);
+    assert_eq!(STATIC_BASE, 0x400000);
+    assert_eq!(align_up(0, 16), 0);
+    assert_eq!(align_up(1, 16), 16);
+    assert_eq!(align_up(16, 16), 16);
+    assert_eq!(heap_start(STATIC_BASE + 1), STATIC_BASE + 16);
+    let hs = STATIC_BASE;
+    assert_eq!(
+        initial_pages(hs),
+        (hs as u64 + INITIAL_HEAP_BYTES).div_ceil(PAGE_SIZE as u64) as u32
+    );
+    assert_eq!(max_pages(hs, None), MAX_MEMORY_PAGES);
+    assert_eq!(max_pages(hs, Some(0)), initial_pages(hs));
+    assert_eq!(max_pages(hs, Some(u64::MAX)), MAX_MEMORY_PAGES);
+    assert_eq!(
+        max_pages(hs, Some(64 * 1024 * 1024)),
+        ((hs as u64 + 64 * 1024 * 1024).div_ceil(PAGE_SIZE as u64) as u32)
+    );
+    assert_eq!(clamp_heap_limit_i64(u64::MAX), i64::MAX);
+    assert_eq!(clamp_heap_limit_i64(1 << 20), 1 << 20);
+}
+
+#[test]
+fn static_data_header_and_cell_constants() {
+    let mut buf = vec![0u8; STATIC_DATA_HEADER_BYTES];
+    // magic/version
+    buf[0..4].copy_from_slice(&STATIC_DATA_MAGIC.to_le_bytes());
+    buf[4..8].copy_from_slice(&STATIC_DATA_VERSION.to_le_bytes());
+    let end = STATIC_BASE + 0x1000;
+    assert_eq!(validate_static_header(&buf, end), Ok(()));
+    buf[0] ^= 1;
+    assert!(validate_static_header(&buf, end).is_err());
+    buf[0] ^= 1;
+    // a declared type table outside static_end is refused
+    buf[8..12].copy_from_slice(&1u32.to_le_bytes());
+    buf[12..16].copy_from_slice(&(end - 4).to_le_bytes());
+    assert!(validate_static_header(&buf, end).is_err());
+    assert_eq!(CELL_HEADER_BYTES, 32);
+    assert_eq!(CELL_MAGIC, 0x4345_4c4c);
+    assert_eq!(STATIC_DATA_HEADER_BYTES, 96);
+    assert_eq!(TYPE_DESC_BYTES, 64);
+    assert_eq!(FIELD_DESC_BYTES, 16);
+    assert_eq!(MEMBER_DESC_BYTES, 16);
+    assert_eq!(VTABLE_DESC_BYTES, 16);
+    assert_eq!(VTABLE_ENTRY_BYTES, 16);
+    assert_eq!(header_offset::VTABLE_ENTRY_COUNT, 84);
+    assert_eq!(header_offset::VTABLE_ENTRIES_OFF, 88);
+    assert_eq!(TRACE_FN_DESC_BYTES, 16);
+    assert_eq!(TRACE_SITE_DESC_BYTES, 16);
+    assert_eq!(CellKind::from_u32(8), Some(CellKind::Future));
+    assert_eq!(TypeKind::from_u32(18), Some(TypeKind::Struct));
+    assert!(TypeKind::Str.is_ref());
+    assert!(!TypeKind::I32.is_ref());
+}
+
+#[test]
+fn runtime_statuses_imports_exports_and_lowering_tables() {
+    assert_eq!(PollStatus::Pending as i32, 0);
+    assert_eq!(PollStatus::Done as i32, 1);
+    assert_eq!(PollStatus::Failed as i32, 2);
+    assert_eq!(PollStatus::Cancelled as i32, 3);
+    assert_eq!(HostFutureStatus::Running as i32, 0);
+    assert_eq!(HostFutureStatus::Done as i32, 1);
+    assert_eq!(HostFutureStatus::Failed as i32, 2);
+    assert_eq!(HostFutureStatus::Cancelled as i32, 3);
+    assert_eq!(SettleStatus::Ok as u32, 0);
+    assert_eq!(SettleStatus::Failed as u32, 1);
+    assert_eq!(SettleStatus::Cancelled as u32, 2);
+    assert_eq!(FutureAwaitStatus::Ready as i32, 0);
+    assert_eq!(FutureAwaitStatus::Pending as i32, 1);
+    assert_eq!(FutureAwaitStatus::Failed as i32, 2);
+    assert_eq!(FutureAwaitStatus::Cancelled as i32, 3);
+    assert_eq!(FutureAwaitStatus::ColdStarted as i32, 4);
+    assert_eq!(FUEL_GLOBAL, "__fuel");
+    assert_eq!(FUEL_USED_GLOBAL, "__fuel_used");
+    assert_eq!(FUEL_INIT, -1);
+    assert_eq!(FUEL_USED_INIT, 0);
+    assert_eq!(RUNTIME_GLOBALS.len(), 2);
+    assert_eq!(ENGINE_IMPORTS.len(), 13);
+    assert_eq!(
+        engine_import("fatal_trap").unwrap().sig,
+        Sig::void(&[Val::I32])
+    );
+    assert_eq!(
+        engine_import("host_future_len").unwrap().sig,
+        Sig::new(&[Val::I32], Some(Val::I64))
+    );
+    assert_eq!(
+        engine_import("host_result_read").unwrap().sig,
+        Sig::new(&[Val::I32, Val::I32, Val::I32], Some(Val::I32))
+    );
+    assert!(engine_import("none").is_none());
+    // all runtime export names unique
+    let mut names = std::collections::BTreeSet::new();
+    for e in RUNTIME_EXPORTS.iter().chain(VALUES).chain(FLOAT_EXPORTS) {
+        assert!(names.insert(e.name), "duplicate export {}", e.name);
+    }
+    let mut builtin_names = std::collections::BTreeSet::new();
+    for b in BUILTINS {
+        assert!(
+            builtin_names.insert(b.entry.name),
+            "duplicate builtin {}",
+            b.entry.name
+        );
+    }
+    for l in LAUNCHERS {
+        assert!(
+            builtin_names.contains(l.entry.name),
+            "launcher {} missing from builtins table",
+            l.entry.name
+        );
+    }
+    assert_eq!(
+        runtime_export("rut_runtime_init").unwrap().sig,
+        S_I32_I64_VOID
+    );
+    assert_eq!(
+        runtime_export("rut_runtime_host_future_settle")
+            .unwrap()
+            .sig,
+        S_I32X3_I32
+    );
+    assert_eq!(FLOAT_EXPORTS.len(), 54);
+    assert_eq!(VALUES.len(), 50);
+    assert_eq!(rut_abi::runtime::values::ACCESSORS.len(), 7);
+    for a in rut_abi::runtime::values::ACCESSORS {
+        assert!(
+            runtime_export(a.name).is_some(),
+            "accessor {} missing",
+            a.name
+        );
+    }
+    // every non-future Nat lowering names an implemented runtime export or
+    // an inline wasm instruction.
+    let mut nats = std::collections::BTreeSet::new();
+    for row in NAT_LOWERING {
+        assert!(nats.insert(row.nat), "duplicate nat {}", row.nat);
+        match row.lowering {
+            values::Lowering::Runtime(name) => {
+                assert!(
+                    runtime_export(name).is_some(),
+                    "nat {} lowers to missing export {name}",
+                    row.nat
+                );
+            }
+            values::Lowering::Inline(ins) => assert!(ins.contains('.')),
+        }
+    }
+    assert_eq!(NAT_LOWERING.len(), 78);
+    assert_eq!(nat_lowering("Concat").unwrap().nat, "Concat");
+    // builtins + launchers table pins every row and owner/signature
+    assert_eq!(BUILTINS.len(), 54);
+    assert_eq!(LAUNCHERS.len(), 7);
+    assert!(builtin_row("rut_runtime_reflect_value_ty").is_some());
+    assert!(launcher("rut_runtime_launch").is_some());
+    assert!(is_builtin_row("reflect.rut", "reflect_value_ty"));
+    assert!(is_builtin_row("launcher.rut", "launch"));
+    assert!(!is_builtin_row("index.rut", "not_a_builtin"));
+    for b in BUILTINS {
+        assert_eq!(b.owner, "builtin");
+        assert!(runtime_export(b.entry.name).is_some());
+    }
+    // feature allowlist exact
+    assert_eq!(
+        ALLOWED_FEATURES,
+        &["mutable-globals", "sign-ext", "bulk-memory", "multi-value"]
+    );
+    assert!(WASM_TARGET_FEATURES.contains("+bulk-memory"));
+    assert!(WASM_TARGET_FEATURES.contains("-reference-types"));
+    assert!(FORBIDDEN_FEATURES.contains(&"reference-types"));
+    // thunk signatures
+    assert_eq!(
+        OFFER_ADAPTER,
+        Sig::new(&[Val::I32, Val::I32], Some(Val::I32))
+    );
+    assert_eq!(RELEASE, Sig::void(&[Val::I32]));
+    assert_eq!(DISPOSAL, Sig::void(&[Val::I32]));
+    assert_eq!(
+        POLL_SELECTOR,
+        Sig::new(&[Val::I32, Val::I32, Val::I32], Some(Val::I32))
+    );
+    assert_eq!(THUNK_SIGS.len(), 6);
+    assert_eq!(rut_abi::thunks::THUNK_INDEX_NONE, 0);
+    // hash helpers deterministic
+    assert_eq!(fnv1a64(b"rut"), fnv1a64_str(FNV_OFFSET_BASIS, "rut"));
+    assert_ne!(fnv1a64(b"a"), fnv1a64(b"b"));
+    assert_eq!(
+        hash_bytes(FNV_OFFSET_BASIS, b"x"),
+        fnv1a64_extend(fnv1a64_u32(FNV_OFFSET_BASIS, 1), b"x")
+    );
+}

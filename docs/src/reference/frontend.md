@@ -26,7 +26,7 @@ Four invariants hold for any input, hostile included:
 
 The lexer and parser are pure functions —
 `lex(src) -> (Vec<Token>, Vec<Diag>)` and `parse(src, mode) -> (Ast, Vec<Diag>)` —
-so they are fuzzable and reusable in an LSP or formatter with no VM present.
+so they are fuzzable and reusable in an LSP or formatter with no compiler/engine present.
 
 ## The lexer
 
@@ -179,10 +179,10 @@ There is one parse mode — every file parses the same grammar, and
 `host async function` row is a bodiless function declaration the AST keeps as an
 ordinary function node whose linkage is `Host` (`SurfaceFn` in the node
 kind list below — the linkage-spelled function); the compiler lowers
-each row as an ordinary host row (`Func::Host`) and an `export` row joins
+each row as an ordinary host demand/row and an `export` row joins
 the exports. `intrinsic
 primitive` rows are builtin's boot vocabulary, legal only in
-`builtin`'s source. The full surface and how bodies bind at boot live
+`builtin`'s source. The full surface and how providers bind at boot live
 in [Host functions](host-fns.md).
 
 Declarations-only module scope is enforced by the parser itself: a
@@ -277,7 +277,7 @@ field visible (construct through `Circle`'s struct methods)* for a record
 literal whose site cannot see every field.
 
 The compile stops before IR if any diagnostic exists — a module with
-diagnostics never produces bytecode. See
+diagnostics never produces emitted wasm. See
 [Diagnostics, traces, and symbolication](diagnostics.md) for the runtime
 half of the story.
 

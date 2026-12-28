@@ -23,11 +23,11 @@ use crate::pkg::state::*;
 
 // ---- the keyed declaration rows (`DeclEntry`/`DeclSpec`) ----
 
-fn ir_linkage(l: rut_ast::Linkage) -> rut_ir::program::Linkage {
+fn ir_linkage(l: rut_ast::Linkage) -> rut_ir::Linkage {
     match l {
-        rut_ast::Linkage::Plain => rut_ir::program::Linkage::Plain,
-        rut_ast::Linkage::Host => rut_ir::program::Linkage::Host,
-        rut_ast::Linkage::Intrinsic => rut_ir::program::Linkage::Intrinsic,
+        rut_ast::Linkage::Plain => rut_ir::Linkage::Plain,
+        rut_ast::Linkage::Host => rut_ir::Linkage::Host,
+        rut_ast::Linkage::Intrinsic => rut_ir::Linkage::Intrinsic,
     }
 }
 
@@ -239,7 +239,7 @@ impl Compile<'_> {
                             ret
                         };
                         let mreq = self.bound_rows(&mkey, mm, &env, &md.bounds);
-                        let native = if linkage == rut_ir::program::Linkage::Intrinsic {
+                        let native = if linkage == rut_ir::Linkage::Intrinsic {
                             crate::keyed::NativeTable::get()
                                 .lookup(Some(entry.name.id), md.name.ident)
                                 .map(|e| e.id)
@@ -557,6 +557,18 @@ impl Compile<'_> {
         self.check_offers();
         let consts = self.compile_module_consts();
         self.build_methods();
+        let mut struct_names = Vec::new();
+        for m in self.scope.files().modules() {
+            let ast = self.scope.ast(m);
+            for &it in self.scope.files().items(m) {
+                if let ItemRef::Struct(h) = it {
+                    struct_names.push((m, h.get(ast).name.ident));
+                }
+            }
+        }
+        for (m, name) in struct_names {
+            self.validate_data_members(m, name);
+        }
         self.build_consts(consts);
         self.order_decls();
         Ok(())

@@ -3,7 +3,6 @@
 //! dispatch rows. Private fields; every question and write is a door.
 
 use rut_ast::lexer::diag::Diag;
-use rut_ir::program::ConstVal;
 use rut_ir::types::TypeId;
 use rut_ir::IdentId;
 use std::collections::HashMap;
@@ -12,9 +11,8 @@ use crate::filed::InFile;
 use crate::graph::OwnedDiag;
 use crate::identity::Spec;
 use crate::keyed::{
-    BodyCode, BodyEntry, BodyKey, ConstKey, ConstValue, DeclEntry, DeclSpec, DispatchRows,
-    LocalBody, LocalConst, LocalIface, LocalSlot, LocalTy, NodeKey, PoolConst, Specialization,
-    Template, TypeKey,
+    BodyCode, BodyEntry, BodyKey, DeclEntry, DeclSpec, DispatchRows, LocalBody, LocalIface,
+    LocalSlot, LocalTy, NodeKey, Specialization, Template, TypeKey,
 };
 use crate::module_tree::ModuleId;
 use crate::pkg::scope::{DeclKind, PkgScope};
@@ -39,7 +37,6 @@ pub(crate) struct Build<'a> {
     cycle_stack: std::rc::Rc<std::cell::RefCell<Vec<NodeKey>>>,
     /// finalised rows read by `Compile::snapshot`
     final_bodies: Vec<BodyEntry>,
-    final_consts: Vec<PoolConst>,
 }
 
 impl<'a> Build<'a> {
@@ -57,7 +54,6 @@ impl<'a> Build<'a> {
             dispatch: DispatchRows::default(),
             cycle_stack: std::rc::Rc::new(std::cell::RefCell::new(Vec::new())),
             final_bodies: Vec::new(),
-            final_consts: Vec::new(),
         }
     }
 
@@ -124,12 +120,11 @@ impl<'a> Build<'a> {
         self.program.key_slot(key).map(LocalBody)
     }
 
-    pub(crate) fn konst(&mut self, v: ConstVal) -> LocalConst {
-        self.program.konst(v)
-    }
-
-    pub(crate) fn konst_module(&mut self, decl: NodeKey, v: ConstVal) -> LocalConst {
-        self.program.konst_module(decl, v)
+    pub(crate) fn body_defined(&self, key: &BodyKey) -> bool {
+        self.program
+            .key_slot(key)
+            .and_then(|slot| self.program.bodies().get(slot as usize))
+            .is_some_and(|code| code.is_some())
     }
 
     // ---- declarations / templates / dispatch / body IR ----
@@ -265,7 +260,7 @@ impl<'a> Build<'a> {
             if !matches!(
                 &entry.kind,
                 DeclSpec::Function {
-                    linkage: rut_ir::program::Linkage::Intrinsic,
+                    linkage: rut_ir::Linkage::Intrinsic,
                     ..
                 }
             ) {
@@ -440,13 +435,9 @@ impl<'a> Build<'a> {
         &self.final_bodies
     }
 
-    pub(crate) fn consts(&self) -> &[PoolConst] {
-        &self.final_consts
-    }
-
     /// Turn the keyed code slots into the contract's `BodyEntry` rows,
     /// and the code's const pool into keyed `PoolConst` rows.
-    pub(crate) fn finalize(&mut self, types: &Types) {
+    pub(crate) fn finalize(&mut self, _types: &Types) {
         let slots = self.program.bodies().to_vec();
         let keys = self.program.slot_listing();
         let mut bodies = Vec::with_capacity(slots.len());
@@ -461,22 +452,6 @@ impl<'a> Build<'a> {
             });
         }
         self.final_bodies = bodies;
-        let mut consts = Vec::new();
-        for (key, c) in self.program.const_list() {
-            let value = match c {
-                ConstVal::I64(v) => ConstValue::Int(*v),
-                ConstVal::F64(f) => ConstValue::Float(f.to_bits()),
-                ConstVal::Bool(b) => ConstValue::Bool(*b),
-                ConstVal::Str(s) => ConstValue::Str(s.clone().into()),
-                ConstVal::TypeId(t) => ConstValue::Type(types.key_of(*t)),
-            };
-            let key = match key {
-                Some(k) => k.clone(),
-                None => ConstKey::Value(value.clone()),
-            };
-            consts.push(PoolConst { key, value });
-        }
-        self.final_consts = consts;
     }
 }
 
@@ -498,7 +473,6 @@ impl Drop for CycleGuard {
 /// The package's code sink: local body/const numbering.
 pub(crate) struct ProgramCode {
     bodies: Vec<Option<BodyCode>>,
-    consts: Vec<(Option<ConstKey>, ConstVal)>,
     offers: Vec<(rut_ir::Name, LocalBody)>,
     key_slots: HashMap<BodyKey, u32>,
     slot_keys: Vec<Option<BodyKey>>,
@@ -508,7 +482,6 @@ impl ProgramCode {
     pub(crate) fn new() -> ProgramCode {
         ProgramCode {
             bodies: Vec::new(),
-            consts: Vec::new(),
             offers: Vec::new(),
             key_slots: HashMap::new(),
             slot_keys: Vec::new(),
@@ -521,31 +494,6 @@ impl ProgramCode {
 
     pub(crate) fn write_body(&mut self, fid: u32, code: BodyCode) {
         self.bodies[fid as usize] = Some(code);
-    }
-
-    pub(crate) fn konst(&mut self, v: ConstVal) -> LocalConst {
-        if let Some(i) = self.consts.iter().position(|(k, c)| k.is_none() && *c == v) {
-            return LocalConst(i as u32);
-        }
-        self.consts.push((None, v));
-        LocalConst(self.consts.len() as u32 - 1)
-    }
-
-    pub(crate) fn konst_module(&mut self, decl: NodeKey, v: ConstVal) -> LocalConst {
-        let key = ConstKey::Module(decl);
-        if let Some(i) = self
-            .consts
-            .iter()
-            .position(|(k, _)| k.as_ref() == Some(&key))
-        {
-            return LocalConst(i as u32);
-        }
-        self.consts.push((Some(key), v));
-        LocalConst(self.consts.len() as u32 - 1)
-    }
-
-    pub(crate) fn const_list(&self) -> &[(Option<ConstKey>, ConstVal)] {
-        &self.consts
     }
 
     pub(crate) fn set_offers(&mut self, offers: Vec<(rut_ir::Name, LocalBody)>) {

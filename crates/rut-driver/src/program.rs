@@ -10,7 +10,11 @@
 //! door folds.)
 
 use super::RunError;
-use crate::bundle::{pkg_fp, render_manifest, valid_pkg_name, BadSpec, Manifest};
+use crate::bundle::{
+    manifest::validate_provider_files, pkg_fp_with_providers, render_manifest, valid_pkg_name,
+    BadSpec, Manifest,
+};
+use crate::provider::ProviderFileRecord;
 use crate::run::Walk;
 use rut_compiler::{Spec, StagedPkg};
 use std::collections::BTreeMap;
@@ -125,13 +129,19 @@ impl Bundle {
         let entries =
             crate::bundle::read_srczip(bytes).map_err(|e| RunError::law(format!("srczip: {e}")))?;
         let mut staged = Vec::new();
-        let root = crate::run::stage_srczip(&entries, "", None, None, &mut staged)
+        let (root, providers) = crate::run::stage_srczip(&entries, "", None, None, &mut staged)
             .map_err(RunError::law)?;
         let manifest = staged
             .first()
             .map(|p| p.manifest.clone())
             .unwrap_or_default();
-        let pkgs = staged.into_iter().map(Pkg::from_staged).collect();
+        let pkgs = staged
+            .into_iter()
+            .map(|p| {
+                let files = providers.get(&p.spec).cloned().unwrap_or_default();
+                Pkg::from_staged(p, files)
+            })
+            .collect();
         Ok(Bundle {
             manifest,
             root: Some(root),
@@ -168,51 +178,24 @@ impl Bundle {
         &self.manifest
     }
 
-    /// The binding contract's DEMAND side — the host fns this
-    /// program DECLARES it needs (VM-shaped; derived from each
-    /// mounted pkg's source, the rows the embedding Rust binds).
-    /// The embedder reads this, provides them via
-    /// `SessionBuilder::host`/`host_for`, and `compile()` verifies the match.
-    pub fn expected_host_fns(&self) -> rut_vm::interp::ExpectedHostFns {
-        self.host_plan().expected()
-    }
-
-    /// The pre-compile host plan over this program's package closure
-    /// (the auto-offered `builtin` tree included so the dense binding
-    /// ids match the compile's world).
-    pub fn host_plan(&self) -> crate::HostPlan {
-        let inners: Vec<StagedPkg> = self.pkgs.iter().map(|p| p.inner.clone()).collect();
-        let loaded =
-            rut_compiler::LoadedPackages::from_staged(crate::host::with_auto_builtin(inners));
-        crate::HostPlan::from_packages(&loaded)
-    }
-
-    /// The demand side's UN-FLATTENED form — the mounted pkgs'
-    /// declared host rows keyed by dense binding id.
-    pub fn host_pkg_ctx(&self) -> rut_vm::interp::HostPkgContext {
-        self.host_plan().context()
-    }
-
-    /// The binding id of one source locator `(package, module_path, leaf)`
-    /// in this program's pre-compile host plan.
-    pub fn host_binding_id(
-        &self,
-        package: &str,
-        module_path: &str,
-        leaf: &str,
-    ) -> Option<rut_ir::program::HostBindingId> {
-        self.host_plan().binding_id(package, module_path, leaf)
-    }
-
     /// The staged yield behind the compose door, the program CONSUMED —
     /// `Session::builder().bundle(..)` folds it: every pkg's staged row
     /// moves into the walk (a bundle is offered by value; nothing copies
     /// a package's text). Crate-internal machinery.
     pub(crate) fn into_walk(self) -> Walk {
         let Bundle { root, pkgs, .. } = self;
+        let mut providers = BTreeMap::new();
+        let mut staged = Vec::with_capacity(pkgs.len());
+        for p in pkgs {
+            if !p.providers.is_empty() {
+                providers.insert(p.inner.spec.clone(), p.providers.clone());
+            }
+            staged.push(p.inner);
+        }
         Walk {
-            pkgs: pkgs.into_iter().map(|p| p.inner).collect(),
+            pkgs: staged,
             root,
+            providers,
         }
     }
 }
@@ -279,6 +262,31 @@ impl BundleBuilder {
             "BundleBuilder::manifest(..) before module(..) — the manifest stamps the ROOT pkg; \
              call module(..) first"
         );
+    }
+
+    /// Supply the explicit provider file records for one package's
+    /// manifest-declared `host.providers` rows. Bound to the matching
+    /// package (by bare name or mount key); the records are validated
+    /// against the manifest and included in the package's `Spec`.
+    pub fn provider_files(
+        mut self,
+        package_name: &str,
+        files: Vec<ProviderFileRecord>,
+    ) -> BundleBuilder {
+        let mut found = None;
+        for (i, p) in self.pkgs.iter().enumerate() {
+            if p.name() == package_name || p.spec().to_string() == package_name {
+                found = Some(i);
+                break;
+            }
+        }
+        let Some(idx) = found else {
+            panic!("BundleBuilder::provider_files: package `{package_name}` is not an added pkg");
+        };
+        let mut pkg = self.pkgs.remove(idx);
+        pkg.set_provider_files(files);
+        self.pkgs.insert(idx, pkg);
+        self
     }
 
     /// Compose: add one pkg (first-add wins on the name; the root is
@@ -360,6 +368,7 @@ fn root_match_index(pkgs: &[Pkg], text: &str) -> Option<usize> {
 #[derive(Clone, Debug)]
 pub struct Pkg {
     inner: StagedPkg,
+    providers: Vec<ProviderFileRecord>,
 }
 
 impl Pkg {
@@ -371,8 +380,14 @@ impl Pkg {
 
     /// The walk-facing constructor — every loaded pkg (the staging
     /// assembly's yield) crosses as this capsule.
-    pub(crate) fn from_staged(inner: StagedPkg) -> Pkg {
-        Pkg { inner }
+    pub(crate) fn from_staged(inner: StagedPkg, providers: Vec<ProviderFileRecord>) -> Pkg {
+        Pkg { inner, providers }
+    }
+
+    /// The package's declared provider artifact files (path + bytes),
+    /// keyed by the owning exact package `Spec` at the session layer.
+    pub fn providers(&self) -> &[ProviderFileRecord] {
+        &self.providers
     }
 
     /// the pkg's package key
@@ -408,10 +423,22 @@ impl Pkg {
     /// Recompute the package key after a structural manifest restamp —
     /// the manifest is content and rides the fingerprint.
     fn restamp(&mut self, m: crate::bundle::Manifest) {
-        let fp = hand_fp(&m, &self.inner.files);
         let name = self.inner.spec.pkg().to_string();
+        validate_provider_files(&name, &m.host.providers, &provider_rows(&self.providers))
+            .unwrap_or_else(|e| panic!("Pkg::with_manifest: {e}"));
+        let fp = hand_fp(&m, &self.inner.files, &self.providers);
         self.inner.spec = Spec::of(&name, fp).expect("a staged package names a valid package");
         self.inner.manifest = m;
+    }
+
+    fn set_provider_files(&mut self, files: Vec<ProviderFileRecord>) {
+        let name = self.inner.spec.pkg().to_string();
+        let manifest = self.inner.manifest.clone();
+        validate_provider_files(&name, &manifest.host.providers, &provider_rows(&files))
+            .unwrap_or_else(|e| panic!("provider_files(`{name}`): {e}"));
+        self.providers = files;
+        let fp = hand_fp(&manifest, &self.inner.files, &self.providers);
+        self.inner.spec = Spec::of(&name, fp).expect("a staged package names a valid package");
     }
 }
 
@@ -420,7 +447,18 @@ impl Pkg {
 /// (`src/<module_path>`). The files arrive root first, then the children
 /// in module-path order — the same sequence the staged list always
 /// carried.
-fn hand_fp(manifest: &Manifest, files: &[rut_compiler::ModuleSource]) -> u64 {
+fn provider_rows(files: &[ProviderFileRecord]) -> Vec<(String, Vec<u8>)> {
+    files
+        .iter()
+        .map(|f| (f.path.clone(), f.bytes.clone()))
+        .collect()
+}
+
+fn hand_fp(
+    manifest: &Manifest,
+    files: &[rut_compiler::ModuleSource],
+    providers: &[ProviderFileRecord],
+) -> u64 {
     // The canonical riding set (amendment A1): a path descriptor's
     // spelling is build metadata — the archive lane rewrites it to
     // `deps/<identity>`, a source manifest spells `../x`. Normalize
@@ -448,7 +486,11 @@ fn hand_fp(manifest: &Manifest, files: &[rut_compiler::ModuleSource]) -> u64 {
         // archive and directory lanes carry)
         rows.push((format!("src/{}", m.module_path), m.text.as_bytes().to_vec()));
     }
-    pkg_fp(rendered.as_bytes(), &rows)
+    let provider_rows: Vec<(String, Vec<u8>)> = providers
+        .iter()
+        .map(|f| (f.path.clone(), f.bytes.clone()))
+        .collect();
+    pkg_fp_with_providers(rendered.as_bytes(), &rows, &provider_rows)
 }
 
 /// The pkg's compose lane — children, manifest, freeze. The state is
@@ -459,6 +501,7 @@ pub struct PkgBuilder {
     body: String,
     mods: BTreeMap<String, rut_compiler::ModuleSource>,
     manifest: Manifest,
+    providers: Vec<ProviderFileRecord>,
 }
 
 impl PkgBuilder {
@@ -471,6 +514,7 @@ impl PkgBuilder {
             body: src.to_string(),
             mods: BTreeMap::new(),
             manifest: Manifest::lib(name, &[]),
+            providers: Vec::new(),
         }
     }
 
@@ -489,6 +533,14 @@ impl PkgBuilder {
         self
     }
 
+    /// The pkg's explicit provider artifact file records; validated
+    /// against the manifest's `host.providers` rows and included in the
+    /// package `Spec`.
+    pub fn provider_files(mut self, files: Vec<ProviderFileRecord>) -> PkgBuilder {
+        self.providers = files;
+        self
+    }
+
     /// Freeze — the fixed pkg, ready for [`BundleBuilder::pkg`]. The
     /// staged list is laid here: the root row first
     /// ([`rut_compiler::ModuleSource::root`]), then the children in key order.
@@ -498,11 +550,14 @@ impl PkgBuilder {
             body,
             mods,
             manifest,
+            providers,
         } = self;
+        validate_provider_files(&name, &manifest.host.providers, &provider_rows(&providers))
+            .unwrap_or_else(|e| panic!("PkgBuilder::build(`{name}`): {e}"));
         let mut files = Vec::with_capacity(1 + mods.len());
         files.push(rut_compiler::ModuleSource::root(body));
         files.extend(mods.into_values());
-        let fp = hand_fp(&manifest, &files);
+        let fp = hand_fp(&manifest, &files, &providers);
         let spec = Spec::of(&name, fp).expect("the builder door validated the package name");
         Pkg {
             inner: StagedPkg {
@@ -512,6 +567,7 @@ impl PkgBuilder {
                 declared_by: None,
                 engine_builtin: false,
             },
+            providers,
         }
     }
 }

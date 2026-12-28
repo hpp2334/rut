@@ -36,7 +36,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use crate::bundle::{
-    is_identity, parse_identity, parse_manifest, pkg_fp, url_origin, version_satisfies, Manifest,
+    is_identity, parse_identity, parse_manifest, url_origin, version_satisfies, Manifest,
     MANIFEST_NAME,
 };
 use crate::lock::LockRow;
@@ -261,6 +261,138 @@ fn collect_src_files_under(
     Ok(())
 }
 
+/// Refuse a symbolic link in any component of a provider path beneath
+/// the package root — a symlinked channel directory or ancestor would
+/// let a provider artifact escape the owning package tree.
+fn refuse_provider_symlink_components(
+    fs: &dyn Fs,
+    dir: &str,
+    rel: &str,
+    package: &str,
+    what: &str,
+) -> Result<(), LoadError> {
+    let mut parent = dir.to_string();
+    for comp in rel.split('/') {
+        let key = join(&parent, comp);
+        let entries = match fs.list(&parent) {
+            Ok(entries) => entries,
+            Err(FsError::Io(e)) if e.kind() == std::io::ErrorKind::NotFound => return Ok(()),
+            Err(FsError::Other(t)) if t.contains("not found") => return Ok(()),
+            Err(e) => return Err(LoadError::law(read_err(&parent, e))),
+        };
+        match entries.into_iter().find(|st| st.name() == comp) {
+            Some(st) if st.is_symlink() => {
+                return Err(LoadError::law(format!(
+                    "package `{package}`: {what} '{rel}' crosses symbolic link component '{key}' — provider files must be regular files inside the package tree"
+                )));
+            }
+            Some(_) => {}
+            None => return Ok(()),
+        }
+        parent = key;
+    }
+    Ok(())
+}
+
+/// Collect and validate one directory package's declared provider files
+/// (channel paths already validated by the manifest grammar): each declared
+/// artifact must be a regular file; undeclared files under provider channel
+/// directories are refused (inert root files stay legal).
+pub(crate) fn provider_files_of(
+    fs: &dyn Fs,
+    dir: &str,
+    manifest: &Manifest,
+) -> Result<Vec<(String, Vec<u8>)>, LoadError> {
+    let package = manifest.name.as_deref().unwrap_or("<unnamed>");
+    let mut files: Vec<(String, Vec<u8>)> = Vec::new();
+    let declared: Vec<&str> = manifest
+        .host
+        .providers
+        .iter()
+        .map(|d| d.artifact.as_str())
+        .collect();
+    for decl in &manifest.host.providers {
+        if let Some((ancestors, _)) = decl.artifact.rsplit_once('/') {
+            refuse_provider_symlink_components(fs, dir, ancestors, package, "provider artifact")?;
+        }
+        let key = join(dir, &decl.artifact);
+        let (parent, name) = match key.rsplit_once('/') {
+            Some((d, n)) => (d, n),
+            None => ("", key.as_str()),
+        };
+        let stat = fs
+            .list(parent)
+            .ok()
+            .and_then(|stats| stats.into_iter().find(|st| st.name() == name));
+        match stat {
+            Some(st) if st.is_dir() => {
+                return Err(LoadError::law(format!(
+                    "package `{package}`: provider artifact '{}' is a directory, expected a regular file",
+                    decl.artifact
+                )));
+            }
+            Some(st) if st.is_symlink() => {
+                return Err(LoadError::law(format!(
+                    "package `{package}`: provider artifact '{}' is a symbolic link — provider files must be regular files inside the package tree",
+                    decl.artifact
+                )));
+            }
+            Some(_) => {}
+            None => {
+                return Err(LoadError::law(format!(
+                    "package `{package}`: manifest declares provider artifact '{}' but {} does not exist",
+                    decl.artifact, key
+                )));
+            }
+        }
+        let bytes = fs
+            .read(&key)
+            .map_err(|e| LoadError::law(read_err(&key, e)))?;
+        files.push((decl.artifact.clone(), bytes));
+    }
+    // scan the three channel directory roots for undeclared files
+    let mut found: Vec<String> = Vec::new();
+    for channel in ["host/wasi/wasm32-wasip1", "host/web-wasm", "host/native"] {
+        refuse_provider_symlink_components(fs, dir, channel, package, "provider channel")?;
+        let root = join(dir, channel);
+        collect_provider_channel_files(fs, &root, channel, &mut found)?;
+    }
+    for rel in found {
+        if !declared.contains(&rel.as_str()) {
+            return Err(LoadError::law(format!(
+                "package `{package}`: undeclared provider file '{rel}' under a provider channel directory (declare it in manifest host.providers or delete it)"
+            )));
+        }
+    }
+    crate::bundle::manifest::validate_provider_files(package, &manifest.host.providers, &files)
+        .map_err(LoadError::law)?;
+    Ok(files)
+}
+
+fn collect_provider_channel_files(
+    fs: &dyn Fs,
+    at: &str,
+    rel: &str,
+    out: &mut Vec<String>,
+) -> Result<(), LoadError> {
+    let entries = match fs.list(at) {
+        Ok(entries) => entries,
+        Err(FsError::Io(e)) if e.kind() == std::io::ErrorKind::NotFound => return Ok(()),
+        Err(FsError::Other(t)) if t.contains("not found") => return Ok(()),
+        Err(e) => return Err(LoadError::law(read_err(at, e))),
+    };
+    for stat in entries {
+        let child = join(at, stat.name());
+        let child_rel = format!("{rel}/{}", stat.name());
+        if stat.is_dir() {
+            collect_provider_channel_files(fs, &child, &child_rel, out)?;
+        } else {
+            out.push(child_rel);
+        }
+    }
+    Ok(())
+}
+
 /// A directory package's mount key: its manifest bytes plus every file
 /// under `src/` through [`pkg_fp`] — the one fingerprint every lane
 /// hashes.
@@ -273,7 +405,9 @@ pub(crate) fn dir_spec(fs: &dyn Fs, dir: &str, dm: &Manifest) -> Result<Spec, Lo
         LoadError::law(format!("{}{MANIFEST_NAME} has no `name`", dir_key_dir(dir)))
     })?;
     let src_files = collect_src_files(fs, dir)?;
-    let fp = pkg_fp(&manifest_bytes, &src_files);
+    let provider_files = provider_files_of(fs, dir, dm)?;
+    let provider_rows: Vec<(String, Vec<u8>)> = provider_files;
+    let fp = crate::bundle::pkg_fp_with_providers(&manifest_bytes, &src_files, &provider_rows);
     Spec::of(name, fp).map_err(|e| LoadError::law(e.to_string()))
 }
 
@@ -840,17 +974,26 @@ fn resolve_table(
 /// identity and the diagnostic texts name the dep, never a scratch
 /// path, and no key a real project tree could spell can collide.
 fn entries_spec(entries: &[(String, Vec<u8>)], name: &str) -> Result<Spec, LoadError> {
-    let manifest = entries
+    let manifest_bytes = entries
         .iter()
         .find(|(n, _)| n == MANIFEST_NAME)
         .map(|(_, b)| b.as_slice())
         .ok_or_else(|| LoadError::law(format!("no `{MANIFEST_NAME}` at the source-zip root")))?;
+    let manifest =
+        parse_manifest(&String::from_utf8_lossy(manifest_bytes)).map_err(LoadError::from)?;
     let src_rows: Vec<(String, Vec<u8>)> = entries
         .iter()
         .filter(|(n, _)| n.starts_with("src/"))
         .cloned()
         .collect();
-    let fp = pkg_fp(manifest, &src_rows);
+    let provider_files =
+        crate::bundle::manifest::provider_files_from_entries(entries, "", name, &manifest)
+            .map_err(LoadError::law)?;
+    let provider_rows: Vec<(String, Vec<u8>)> = provider_files
+        .into_iter()
+        .map(|p| (p.path, p.bytes))
+        .collect();
+    let fp = crate::bundle::pkg_fp_with_providers(manifest_bytes, &src_rows, &provider_rows);
     Spec::of(name, fp).map_err(|e| LoadError::law(e.to_string()))
 }
 

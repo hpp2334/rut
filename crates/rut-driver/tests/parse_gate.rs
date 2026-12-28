@@ -4,7 +4,29 @@
 //! package is reported in one pass, and every bad `use` head is
 //! reported beside the panels — dependencies first.
 
-use rut_compiler::{Compiler, GraphOutput, Manifest, ModuleSource, Spec, StagedPkg};
+use rut_compiler::{Compiler, Manifest, ModuleSource, Spec, StagedPkg};
+use rut_driver::Diag;
+
+struct GraphOutput {
+    diags: Vec<Diag>,
+    program: Option<()>,
+}
+
+fn graph_of(comp: rut_compiler::Compilation) -> GraphOutput {
+    let diags: Vec<Diag> = comp
+        .diags()
+        .iter()
+        .map(|d| Diag {
+            file: d.file.clone(),
+            start: d.start,
+            end: d.end,
+            kind: d.kind.clone(),
+            msg: d.msg.clone(),
+        })
+        .collect();
+    let program = if diags.is_empty() { Some(()) } else { None };
+    GraphOutput { diags, program }
+}
 
 fn spec(name: &str, hash: u64) -> Spec {
     Spec::of(name, hash).expect("a package name")
@@ -36,7 +58,7 @@ fn compile(pkgs: Vec<StagedPkg>, root: &Spec) -> GraphOutput {
     for pkg in pkgs {
         compiler.add_pkg(pkg);
     }
-    compiler.compile(root).graph
+    graph_of(compiler.compile(root))
 }
 
 fn msgs(g: &GraphOutput) -> Vec<String> {
@@ -73,9 +95,7 @@ fn a_dependency_with_a_syntax_error_reports_its_own_parse_errors() {
         msgs(&out)
     );
     assert!(
-        out.diags
-            .iter()
-            .all(|d| d.file.as_deref() == Some("widget")),
+        out.diags.iter().all(|d| d.file == ("widget")),
         "every diagnostic is labelled with the dependency: {:?}",
         out.diags
     );
@@ -96,12 +116,12 @@ fn every_broken_package_is_reported_at_once() {
     let dep_at = out
         .diags
         .iter()
-        .position(|d| d.file.as_deref() == Some("widget"))
+        .position(|d| d.file == ("widget"))
         .unwrap_or_else(|| panic!("the dependency's panel is reported: {:?}", out.diags));
     let consumer_at = out
         .diags
         .iter()
-        .position(|d| d.file.as_deref() == Some("app/broken"))
+        .position(|d| d.file == ("app/broken"))
         .unwrap_or_else(|| panic!("the consumer's panel is reported: {:?}", out.diags));
     assert!(
         dep_at < consumer_at,
@@ -132,7 +152,7 @@ fn a_bad_use_head_is_reported_with_the_broken_packages() {
     let panel_at = out
         .diags
         .iter()
-        .position(|d| d.file.as_deref() == Some("widget"))
+        .position(|d| d.file == ("widget"))
         .unwrap_or_else(|| panic!("the dependency's panel is reported: {:?}", out.diags));
     let head_at = out
         .diags
@@ -176,6 +196,6 @@ fn every_bad_use_head_is_reported_at_once() {
         .position(|d| d.msg.contains("cannot resolve `nope`"))
         .unwrap_or_else(|| panic!("the consumer's bad head is reported: {:?}", msgs(&out)));
     assert!(dep_at < consumer_at, "dependencies first: {:?}", out.diags);
-    assert_eq!(out.diags[dep_at].file.as_deref(), Some("widget"));
-    assert_eq!(out.diags[consumer_at].file.as_deref(), Some("app"));
+    assert_eq!(out.diags[dep_at].file, "widget");
+    assert_eq!(out.diags[consumer_at].file, "app");
 }

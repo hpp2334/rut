@@ -3,7 +3,9 @@
 //! same sources raw, so what the page offers to run is exactly what the
 //! native engine accepts and executes — never a hand-written guess.
 
-use std::rc::Rc;
+mod common;
+
+use rut_host::HostEngine as _;
 
 fn examples_dir() -> std::path::PathBuf {
     std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../demo/src/examples")
@@ -37,14 +39,11 @@ fn classics_run_clean() {
         let name = pkg.file_name().unwrap().to_string_lossy().into_owned();
         let src = std::fs::read_to_string(path).unwrap();
 
-        // the classics use the libraries (`ink`) —
-        // packages mounted through the package crate (the driver
-        // doesn't know them)
         // the classics use the libraries offered beside the engine;
-        // the core prelude auto-offers. The root
-        // DECLARES its uses structurally — the classic's own rut.jsonc
-        // is the manifest (the same file the page's manifest-honoring
-        // lane reads), parsed at the door.
+        // the core prelude auto-offers. The root DECLARES its uses
+        // structurally — the classic's own rut.jsonc is the manifest
+        // (the same file the page's manifest-honoring lane reads),
+        // parsed at the door.
         let manifest = rut_driver::parse_manifest(
             &std::fs::read_to_string(pkg.join("rut.jsonc"))
                 .unwrap_or_else(|e| panic!("{name}: read its rut.jsonc: {e}")),
@@ -55,14 +54,10 @@ fn classics_run_clean() {
                 .manifest(manifest)
                 .build(),
         );
-        let mounted = rut_driver::Bundle::parse(rut_ink::ZIP)
-            .expect("a package crate's zip is the packer's own bytes");
-        for p in mounted.pkgs() {
-            program = program.pkg(p.clone());
-        }
-        program = program.root("main");
-        let out = match rut_driver::Session::builder()
-            .bundle(program.build())
+        program = common::mount_bundle(program, &common::ink_bundle());
+        let program = program.root("main").build();
+        let compiled = match rut_driver::Session::builder()
+            .bundle(program)
             .build()
             .compile()
         {
@@ -72,47 +67,30 @@ fn classics_run_clean() {
                 continue;
             }
         };
-        if !out.graph.diags.is_empty() {
-            failures.push(format!(
-                "{name}: diags:\n{}",
-                rut_ast::lexer::diag::render_diags(&src, &out.graph.diags)
-            ));
+        if !compiled.diags().is_empty() {
+            failures.push(format!("{name}: diags:\n{}", compiled.render_diags()));
             continue;
         }
-        let plan = out.host_plan().clone();
-        let ctx = plan.context();
-        let Some(prog) = out.graph.program else {
+        if compiled.emitted().is_none() {
             failures.push(format!("{name}: no binary emitted"));
             continue;
-        };
-        let limits = rut_vm::interp::Limits {
-            fuel: Some(5_000_000),
-            heap_limit_bytes: Some(4 * 1024 * 1024),
-        };
-        // the bindings BEFORE the Vm: the compiled program
-        // carries ink's thunks (mount = declare =
-        // install). The log sink discards: the run's truth here is the
-        // trap channel, not the bytes.
-        let mut hosts = rut_vm::interp::HostRegistry::new();
-        plan.install_engine(&mut hosts);
-        for h in rut_ink::pkg(|_| {}).hosts {
-            let bound = plan.bind_pkg(h);
-            hosts.install_host_pkg(&ctx, bound);
         }
-        let mut vm = match rut_vm::interp::Vm::builder()
-            .program(Rc::new(prog))
-            .limits(limits)
-            .hosts(hosts)
-            .build()
-        {
-            Ok(vm) => vm,
-            Err(t) => {
-                failures.push(format!("{name}: boot: {}", t.msg));
-                continue;
-            }
-        };
-        if let Err(t) = vm.call::<_, ()>("main", ()) {
-            failures.push(format!("{name}: trap: {} — {}", t.name(), t.msg));
+        let mut engine = common::build_engine(
+            compiled,
+            rut_host::ProviderPolicy::new(),
+            5_000_000,
+            Some(4 * 1024 * 1024),
+        );
+        if let Err(t) = engine.call_offer::<_, ()>("main", ()) {
+            failures.push(format!("{name}: trap: {} — {}", t.kind.name(), t.message));
+            continue;
+        }
+        if let Err(t) = common::drive_idle(&mut engine) {
+            failures.push(format!(
+                "{name}: drive trap: {} — {}",
+                t.kind.name(),
+                t.message
+            ));
         }
     }
     assert!(failures.is_empty(), "{}", failures.join("\n\n"));

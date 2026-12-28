@@ -6,7 +6,6 @@
 use std::path::{Path, PathBuf};
 
 use rut_compiler::{Compiler, Manifest, ModuleSource, Spec, StagedPkg};
-use rut_ir::types::{TyKind, TY_I32, TY_OPT_I32};
 
 fn workspace_root() -> PathBuf {
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
@@ -314,32 +313,19 @@ offer function main() -> i64 {
         declared_by: None,
         engine_builtin: false,
     });
-    let out = compiler.compile(&spec).graph;
+    let out = compiler.compile(&spec);
     assert!(
-        out.diags.is_empty(),
+        out.diags().is_empty(),
         "the fixture compiles: {:?}",
-        out.diags.iter().map(|d| &d.msg).collect::<Vec<_>>()
+        out.diags().iter().map(|d| &d.msg).collect::<Vec<_>>()
     );
-    let program = out.program.expect("a linked program");
-    assert_eq!(program.type_name(TY_OPT_I32), "?i32");
-    match program.types.kind(TY_OPT_I32) {
-        TyKind::Opt { elem } => assert_eq!(*elem, TY_I32),
-        other => panic!("?i32 must be the boot Opt row, got {other:?}"),
-    }
-    let maybe = program
-        .funcs
-        .iter()
-        .find_map(|f| match f {
-            rut_ir::program::Func::Rut(fc) if fc.name.as_ref() == "maybe" => Some(fc),
-            _ => None,
-        })
-        .expect("`maybe` compiles");
-    assert_eq!(maybe.ret, TY_OPT_I32);
-    let named = program
-        .types
-        .rows
-        .iter()
-        .filter(|r| r.name.text.as_ref() == "?i32")
-        .count();
-    assert_eq!(named, 1, "the boot row is the one ?i32 row");
+    let emitted = out.emit_wasm().expect("the fixture emits");
+    assert_eq!(emitted.offers.len(), 1);
+    assert_eq!(emitted.offers[0].name, "main");
+    // The boot `?i32` row's shape crosses unchanged on an offer boundary.
+    assert!(
+        emitted.offers[0].params.is_empty()
+            && emitted.offers[0].ret == rut_abi::shape::Shape::elem(rut_abi::shape::TY_I64),
+        "offer main crosses as () -> i64"
+    );
 }

@@ -78,9 +78,10 @@ fn order_is_by_name_then_fingerprint() {
 fn equal_keys_hash_equal() {
     fn hash_of(s: &Spec) -> u64 {
         let mut h = DefaultHasher::new();
-        s.hash(&mut h);
+        Hash::hash(s, &mut h);
         h.finish()
     }
     assert_eq!(hash_of(&spec("flow", 42)), hash_of(&spec("flow", 42)));
     assert_eq!(spec("flow", 42), spec("flow", 42));
+    assert_eq!(spec("flow", 0x0f1e2d3c4b5a6978).hash(), 0x0f1e2d3c4b5a6978);
 }

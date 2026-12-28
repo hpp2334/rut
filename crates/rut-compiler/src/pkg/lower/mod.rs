@@ -1,437 +1,62 @@
-//! Lowering: typed IR in, code out (K8) — the one emitter. The walk
-//! typechecks and records typed IR; `lower::body` lowers a body to its
-//! `FuncCode`.
+//! Body collection and placement: typed IR is retained as the canonical
+//! emit source (no bytecode lowering here). The collector walks each
+//! body's typed IR to discover its nested lambda/async child bodies,
+//! field-initializer specializations and referenced body keys, laying a
+//! keyed body slot for every one. Placement (`place`) is the crossing
+//! and key-placement door beside it.
 
-use rut_ir::ops::{Op, Reg, NOREG};
-use rut_ir::program::{ConstVal, FuncCode};
-use rut_ir::types::*;
-use std::collections::HashMap;
+mod place;
 
-use crate::keyed::{BodyCode, BodyKey, TypeKey};
+use rut_ir::types::{FieldInfo, FieldVis, TyKind, TypeId};
+
+use crate::keyed::{BodyCode, BodyKey, CallTarget, HostBodyCode, NativeTable, NodeKey, TypeKey};
 use crate::pkg::state::TcResult;
 use crate::pkg::Compile;
 use crate::session::files::ModuleFileSpan;
-use crate::typed::*;
-use rut_ir::IdentId;
+use crate::typed::{AssignTarget, CallIr, ChildIr, IrNode, Kind, PathPlan, RecvIr, TypedIr};
 
-pub(crate) use code::FuncShape;
-use code::{Code, Pools};
-use flow::Flow;
-
-#[path = "async/mod.rs"]
-mod async_ops;
-mod call;
-mod code;
-mod expr;
-mod flow;
-mod frame;
-mod lambda;
-mod opt;
-pub(crate) mod place;
-mod stmt;
-
-pub(crate) use code::{binding_name, positions_of};
-pub(crate) use frame::{BindingPlace, Frames};
-
-/// The lowering capsule: one body's private registers/flags and its
-/// frames, over the compile's shared type table, build sink and graph
-/// capability.
-pub(crate) struct Lowerer<'a, 'b> {
-    compile: &'b mut Compile<'a>,
-    positions: HashMap<(u32, u32), (u32, u32)>,
-    code: Code,
-    flow: Flow,
-    frames: &'b mut Frames,
-    body_key: BodyKey,
-}
-
-impl<'a, 'b> Lowerer<'a, 'b> {
-    fn new(
-        compile: &'b mut Compile<'a>,
-        positions: HashMap<(u32, u32), (u32, u32)>,
-        frames: &'b mut Frames,
-        body_key: BodyKey,
-        at: ModuleFileSpan,
-    ) -> Lowerer<'a, 'b> {
-        Lowerer {
-            compile,
-            positions,
-            code: Code::new(),
-            flow: Flow::at(at),
-            frames,
-            body_key,
-        }
-    }
-
-    fn current_type_args(&self) -> Vec<TypeKey> {
-        match &self.body_key {
-            BodyKey::Node { type_args, .. } => type_args.clone(),
-        }
-    }
-
-    /// Resolve a body key to its local body id through the template
-    /// specializer / keyed slot.
-    pub(crate) fn body_fid(&mut self, key: &BodyKey, at: ModuleFileSpan) -> TcResult<u32> {
-        self.compile.body_fid(key, at)
-    }
-
-    fn ty(&mut self, key: &TypeKey) -> TcResult<TypeId> {
-        if let TypeKey::Fixed(id) = key {
-            return Ok(*id);
-        }
-        if let Some(id) = self.compile.types.lookup_key(key) {
-            return Ok(id);
-        }
-        if matches!(key, TypeKey::Member { .. }) {
-            return match self.compile.place(key, ModuleFileSpan::NONE) {
-                Ok(id) => Ok(id),
-                Err(e) => e
-                    .record(&mut *self.compile, ModuleFileSpan::NONE)
-                    .map(|_| TY_ERR),
-            };
-        }
-        Err(())
-    }
-
-    fn key(&self, ty: TypeId) -> TypeKey {
-        self.compile.types.key_of(ty)
-    }
-
-    fn new_reg(&mut self, ty: TypeId) -> u16 {
-        self.code.alloc_reg(ty)
-    }
-
-    fn emit(&mut self, op: Op, sp: ModuleFileSpan) {
-        self.code.push_op(op, sp);
-    }
-
-    fn pool_args(&mut self, a: &[u16]) -> (u32, u16) {
-        self.code.intern_args(a)
-    }
-
-    fn pool_recv_args(&mut self, recv: u16, a: &[u16]) -> (u32, u16) {
-        self.code.intern_recv_args(recv, a)
-    }
-
-    fn konst(&mut self, v: ConstVal) -> u32 {
-        self.compile.build.konst(v).0
-    }
-
-    fn konst_module(&mut self, decl: crate::keyed::NodeKey, v: ConstVal) -> u32 {
-        self.compile.build.konst_module(decl, v).0
-    }
-
-    fn mov_slot(&mut self, dst: u16, src: u16, ty: TypeId, sp: ModuleFileSpan) {
-        if self.compile.types.table().is_ref(ty) {
-            self.emit(Op::MovRef { dst, src }, sp);
-        } else {
-            self.emit(Op::Mov { dst, src }, sp);
-        }
-    }
-
-    fn coerce_to(&mut self, t: TypeId, to: TypeId, reg: u16, sp: ModuleFileSpan) -> u16 {
-        if t != to {
-            if let TyKind::Opt { elem } = self.compile.types.table().kind(to).clone() {
-                if elem == t {
-                    let dst = self.new_reg(to);
-                    self.emit(
-                        Op::MakeOpt {
-                            dst,
-                            src: reg,
-                            ty: to,
-                        },
-                        sp,
-                    );
-                    return dst;
-                }
-            }
-        }
-        reg
-    }
-
-    fn place(&self, local: LocalRef) -> TcResult<BindingPlace> {
-        self.frames.try_place(local).copied().ok_or(())
-    }
-
-    fn read_local(&mut self, place: BindingPlace, sp: ModuleFileSpan) -> TcResult<u16> {
-        match place {
-            BindingPlace::Cell { reg, ty, .. } => {
-                let d = self.new_reg(ty);
-                let repr = self.compile.types.table().repr_of(ty);
-                self.emit(
-                    Op::GetF {
-                        dst: d,
-                        obj: reg,
-                        field: 0,
-                        repr,
-                    },
-                    sp,
-                );
-                Ok(d)
-            }
-            BindingPlace::Reg { reg, ty } => {
-                let d = self.new_reg(ty);
-                self.mov_slot(d, reg, ty, sp);
-                Ok(d)
-            }
-        }
-    }
-
-    fn write_local(&mut self, place: BindingPlace, val: u16, sp: ModuleFileSpan) {
-        match place {
-            BindingPlace::Cell { reg, ty, .. } => {
-                let repr = self.compile.types.table().repr_of(ty);
-                self.emit(
-                    Op::SetF {
-                        obj: reg,
-                        field: 0,
-                        val,
-                        repr,
-                    },
-                    sp,
-                );
-            }
-            BindingPlace::Reg { reg, ty } => {
-                self.mov_slot(reg, val, ty, sp);
-            }
-        }
-    }
-
-    fn bind_local(
-        &mut self,
-        binding: crate::keyed::BindingId,
-        name: rut_ir::Name,
-        ty: TypeId,
-        reg: u16,
-        sp: ModuleFileSpan,
-    ) {
-        if let Some(cty) = self.cell_for(binding, name, ty) {
-            let crec = self.new_reg(cty);
-            let (argv_off, argc) = self.pool_args(&[reg]);
-            self.emit(
-                Op::MakeRecord {
-                    dst: crec,
-                    ty: cty,
-                    argv_off,
-                    argc,
-                },
-                sp,
-            );
-            self.frames.bind(
-                binding,
-                BindingPlace::Cell {
-                    reg: crec,
-                    cell: cty,
-                    ty,
-                },
-            );
-        } else {
-            self.frames.bind(binding, BindingPlace::Reg { reg, ty });
-        }
-    }
-
-    fn emit_null(&mut self, sp: ModuleFileSpan) -> u16 {
-        let dst = self.new_reg(TY_OPAQUE);
-        self.emit(Op::ConstRaw { dst, bits: 0 }, sp);
-        dst
-    }
-
-    fn deref_one(&mut self, ty: TypeId, reg: u16, sp: ModuleFileSpan) -> TcResult<(TypeId, u16)> {
-        match self.compile.types.table().kind(ty).clone() {
-            TyKind::Opt { elem } => {
-                let d = self.new_reg(elem);
-                let repr = self.compile.types.table().repr_of(elem);
-                self.emit(
-                    Op::GetF {
-                        dst: d,
-                        obj: reg,
-                        field: 0,
-                        repr,
-                    },
-                    sp,
-                );
-                Ok((elem, d))
-            }
-            _ => Err(()),
-        }
-    }
-
-    fn new_label(&mut self) -> u32 {
-        self.code.new_lab()
-    }
-
-    fn bind(&mut self, l: u32) {
-        self.code.bind_lab(l);
-    }
-
-    fn jmp(&mut self, l: u32) {
-        self.code.emit_jmp(l, self.flow.span());
-    }
-
-    fn br(&mut self, cond: u16, then_l: u32, else_l: u32) {
-        let sp = self.flow.span();
-        self.code.emit_br(cond, then_l, else_l, sp);
-    }
-
-    fn folded_cond(&self, cond_reg: u16) -> Option<u64> {
-        self.code.folded_cond(cond_reg)
-    }
-
-    fn lower_expr(&mut self, ir: &TypedIr, node: IrNode) -> TcResult<TypeId> {
-        let data = ir.node(node);
-        let kind = data.kind.clone();
-        let expected_key = data.expected.clone();
-        let sp = ir.span(node);
-        self.flow.set_span(sp);
-        let mut t = self.lower_form(ir, node, &kind)?;
-        if let Some(e_key) = expected_key {
-            let e = self.ty(&e_key)?;
-            if e != t {
-                loop {
-                    let step = match (
-                        self.compile.types.table().kind(t).clone(),
-                        self.compile.types.table().kind(e).clone(),
-                    ) {
-                        (TyKind::Opt { elem }, _) if elem == e => return Err(()),
-                        (_, TyKind::Opt { elem }) if elem == t => {
-                            let src = self.code.last_reg();
-                            let dst = self.new_reg(e);
-                            self.emit(Op::MakeOpt { dst, src, ty: e }, sp);
-                            Some(e)
-                        }
-                        _ => None,
-                    };
-                    match step {
-                        Some(nt) => t = nt,
-                        None => break,
-                    }
-                }
-            }
-        }
-        Ok(t)
-    }
-
-    fn lower_form(&mut self, ir: &TypedIr, node: IrNode, kind: &Kind) -> TcResult<TypeId> {
-        match kind {
-            Kind::Block { .. } => self.lower_block_expr(ir, node),
-            Kind::Lit { lit } => self.lower_lit(lit, ir.node(node).ty.clone(), ir.span(node)),
-            Kind::Path { plan } => self.lower_path(ir, node, plan),
-            Kind::SelfExpr { plan, .. } => self.lower_path(ir, node, plan),
-            Kind::Call { call } => self.lower_call(ir, node, call, false),
-            Kind::Method { call, .. } => self.lower_call(ir, node, call, true),
-            Kind::Field {
-                recv,
-                recv_ty,
-                name,
-                index,
-                field_ty,
-            } => self.lower_field(ir, node, *recv, *index, field_ty, recv_ty, name),
-            Kind::Index {
-                recv,
-                idx,
-                recv_ty,
-                map,
-                slice,
-                elem: _,
-            } => self.lower_index(ir, node, *recv, *idx, recv_ty, *map, *slice),
-            Kind::Assert { operand, .. } => {
-                let t = self.lower_expr(ir, *operand)?;
-                let (ty, _) = self.deref_one(t, self.code.last_reg(), ir.span(node))?;
-                Ok(ty)
-            }
-            Kind::Unary { op, operand } => self.lower_unary(ir, node, *op, *operand),
-            Kind::Binary { op, lhs, rhs } => self.lower_binary(ir, node, *op, *lhs, *rhs),
-            Kind::Assign {
-                op,
-                target,
-                value,
-                acc_parts: _,
-            } => {
-                self.lower_assign(ir, node, *op, target, *value)?;
-                Ok(TY_NIL)
-            }
-            Kind::Lambda { child } => self.lower_lambda(ir, node, child),
-            Kind::FStr { parts } => self.lower_fstr(ir, node, parts),
-            Kind::Record {
-                sty,
-                fields,
-                entries,
-                is_map,
-            } => self.lower_record(ir, node, sty, fields, entries, *is_map),
-            Kind::Tuple { elems } => self.lower_tuple(ir, node, elems),
-            Kind::ArrayLit { elems, .. } => self.lower_array_lit(ir, node, elems),
-            Kind::ArrayRepeat {
-                value,
-                count,
-                elem,
-                zero_fill,
-            } => self.lower_array_repeat(ir, node, *value, *count, elem, *zero_fill),
-            Kind::WhenExpr {
-                scrut,
-                result_ty,
-                arms,
-            } => self.lower_when(ir, node, *scrut, result_ty.as_ref(), arms, false),
-            Kind::IfExpr {
-                cond,
-                rest,
-                has_else,
-            } => self.lower_if_expr(ir, node, *cond, rest, *has_else),
-            Kind::Await { operand, elem } => self.lower_await(ir, node, *operand, elem),
-            Kind::AsyncBlock { child, .. } => self.lower_async_block(ir, node, child),
-            Kind::Typeid { ty } => {
-                let t = self.ty(ty)?;
-                let dst = self.new_reg(TY_U32);
-                let k = self.konst(ConstVal::TypeId(t));
-                self.emit(Op::Const { dst, k }, ir.span(node));
-                self.code.mark_typeid_tail(dst, t);
-                Ok(TY_U32)
-            }
-            Kind::Cast { operand, from, to } => self.lower_cast(ir, node, *operand, from, to),
-            Kind::ErrorExpr
-            | Kind::Let { .. }
-            | Kind::IfStmt { .. }
-            | Kind::While { .. }
-            | Kind::ForOf { .. }
-            | Kind::ForC { .. }
-            | Kind::Return { .. }
-            | Kind::When { .. }
-            | Kind::Break
-            | Kind::Continue
-            | Kind::ExprStmt { .. }
-            | Kind::ErrorStmt => Err(()),
-        }
-    }
-
-    fn build_into(self, shape: FuncShape) -> TcResult<FuncCode> {
-        let disposal: std::collections::HashSet<TypeId> = {
-            let mut set = std::collections::HashSet::new();
-            for entry in self.compile.build.decls() {
-                let crate::keyed::DeclSpec::Struct { methods, .. } = &entry.kind else {
-                    continue;
-                };
-                let has = methods.iter().any(|mk| {
-                    self.compile.build.decl(mk).is_some_and(|m| {
-                        matches!(
-                            &m.kind,
-                            crate::keyed::DeclSpec::Method {
-                                marker: Some(w), ..
-                            } if w.id == rut_ir::sym::DISPOSAL_MARKER
-                        )
-                    })
-                });
-                if has {
-                    set.insert(self.compile.types.decl_ty(entry));
-                }
-            }
-            set
-        };
-        let table = self.compile.types.table();
-        let positions = self.positions;
-        Ok(self.code.finish(shape, &disposal, table, &positions))
-    }
+/// The local body signature used by the pipeline/collector.
+pub(crate) struct FuncShape {
+    pub(crate) name: Box<str>,
+    pub(crate) params: Vec<TypeId>,
+    pub(crate) ret: TypeId,
+    pub(crate) n_captures: u32,
 }
 
 impl Compile<'_> {
+    /// Build the local shape of a root body from its typed IR.
+    pub(crate) fn root_shape(&self, key: &BodyKey, ir: &TypedIr) -> TcResult<FuncShape> {
+        let params = ir
+            .params
+            .iter()
+            .map(|p| {
+                if let TypeKey::Fixed(id) = p.ty {
+                    Ok(id)
+                } else {
+                    self.types.lookup_key(&p.ty).ok_or(())
+                }
+            })
+            .collect::<TcResult<Vec<TypeId>>>()?;
+        let ret = match &ir.ret {
+            TypeKey::Fixed(id) => *id,
+            k => self.types.lookup_key(k).ok_or(())?,
+        };
+        let name: Box<str> = match key {
+            BodyKey::Node { node, .. } => self
+                .decl(node)
+                .map(|d| d.name.text.clone())
+                .unwrap_or_else(|| "body".into()),
+        };
+        Ok(FuncShape {
+            name,
+            params,
+            ret,
+            n_captures: 0,
+        })
+    }
+
+    /// Retain one body's typed IR in its keyed body slot, then discover
+    /// every nested body it references.
     pub(crate) fn lower_body(
         &mut self,
         key: BodyKey,
@@ -441,144 +66,455 @@ impl Compile<'_> {
         let BodyKey::Node { node, .. } = &key;
         let node = node.clone();
         let body_key = key.clone();
+        let mut ir = ir.clone();
+        self.resolve_open_calls(&mut ir);
+        let mut norm = |k: TypeKey| self.resolve_closed_member_key(&k);
+        ir.map_type_keys(&mut norm);
+        let body_span = ir.span(ir.body);
+        let bindings = ir.bindings.clone();
         self.in_owner(node.pkg, node.module, Some(key), |this| {
-            this.lower_body_inner(body_key, ir, shape)
+            for b in &bindings {
+                let key = TypeKey::CaptureCell {
+                    body: body_key.clone(),
+                    binding: b.binding,
+                };
+                if this.types.lookup_key(&key).is_some() {
+                    continue;
+                }
+                let ty = this.ty_of_key(&b.ty, body_span)?;
+                let kind = TyKind::Struct {
+                    fields: vec![FieldInfo {
+                        name: b.name.clone(),
+                        ty,
+                        vis: FieldVis::Pub,
+                        is_const: false,
+                    }],
+                };
+                let cname = rut_ir::Name::new(
+                    rut_ir::sym::CELL,
+                    format!("#cell@{}@{}", b.name.text, b.binding.0),
+                );
+                this.types.intern_row(kind, key, cname);
+            }
+            let slot = this.build.define_body(
+                body_key.clone(),
+                BodyCode::Rut(crate::keyed::RutBody {
+                    name: shape.name,
+                    ir: ir.clone(),
+                    params: shape.params,
+                    ret: shape.ret,
+                    n_captures: shape.n_captures,
+                }),
+            );
+            let mut scan = Scan { compile: this };
+            scan.ir(&ir, ir.body)?;
+            Ok(slot)
         })
     }
 
-    fn lower_body_inner(
-        &mut self,
-        key: BodyKey,
-        ir: &TypedIr,
-        shape: FuncShape,
-    ) -> TcResult<crate::keyed::LocalBody> {
-        let BodyKey::Node { node, .. } = &key;
-        let node = node.clone();
-        // Reserve the body's slot at its ask, before its body lowers: local
-        // body order is reservation order (roots before specializations).
-        let _ = self.build.body_slot(key.clone());
-        let sp = ir.span(ir.body);
-        let at = sp.range(0, 0);
-        let takes_self = {
-            let BodyKey::Node { node, .. } = &key;
-            if let Some(d) = self.decl(node) {
-                matches!(
-                    d.kind,
-                    crate::keyed::DeclSpec::Method {
-                        takes_self: true,
-                        ..
-                    }
-                )
-            } else {
-                false
-            }
+    fn ensure_child_body(&mut self, child: &ChildIr) -> TcResult<()> {
+        let child_key = match &self.body {
+            Some(BodyKey::Node { type_args, .. }) => BodyKey::Node {
+                node: child.node.clone(),
+                type_args: type_args.clone(),
+            },
+            None => BodyKey::Node {
+                node: child.node.clone(),
+                type_args: Vec::new(),
+            },
         };
-        let cell_law = frame::law(ir, takes_self);
-        let mut frames = Frames::new();
-        let root_mark = frames.push_root(key.clone(), cell_law);
-        let mut lower = Lowerer::new(self, positions_of(ir), &mut frames, key.clone(), at);
-        let is_field_init = matches!(node.node.kind, rut_ast::NodeKindId::FieldDecl);
-        if is_field_init {
-            let _ = lower.lower_expr(ir, ir.body)?;
-            let reg = lower.code.last_reg();
-            lower.emit(Op::Ret { val: Some(reg) }, at);
-            lower.verify_bindings(ir)?;
-            let code = lower.build_into(shape)?;
-            frames.pop(root_mark);
-            Ok(self.build.define_body(key, BodyCode::Rut(code)))
-        } else {
-            lower.setup_params(ir, at)?;
-            let tail_ty = lower.lower_block_value(ir, ir.body)?;
-            if let Some(t) = tail_ty {
-                lower.emit_body_tail(ir, ir.body, t)?;
+        if self.build.body_defined(&child_key) {
+            return Ok(());
+        }
+        let name: Box<str> = match child.node.node.kind {
+            rut_ast::NodeKindId::AsyncBlock | rut_ast::NodeKindId::Block => {
+                format!("async@{}", child.node.node.idx).into()
             }
-            lower.emit(Op::Ret { val: None }, at);
-            lower.verify_bindings(ir)?;
-            let code = lower.build_into(shape)?;
-            frames.pop(root_mark);
-            Ok(self.build.define_body(key, BodyCode::Rut(code)))
+            _ => format!("lambda@{}", child.node.node.idx).into(),
+        };
+        let params = child
+            .ir
+            .params
+            .iter()
+            .map(|p| match &p.ty {
+                TypeKey::Fixed(id) => Ok(*id),
+                k => self.types.lookup_key(k).ok_or(()),
+            })
+            .collect::<TcResult<Vec<TypeId>>>()?;
+        let ret = match &child.ir.ret {
+            TypeKey::Fixed(id) => *id,
+            k => self.types.lookup_key(k).ok_or(())?,
+        };
+        self.lower_body(
+            child_key,
+            &child.ir,
+            FuncShape {
+                name,
+                params,
+                ret,
+                n_captures: 0,
+            },
+        )?;
+        Ok(())
+    }
+
+    /// Resolve `CallTarget::Open` calls after template substitution and
+    /// before the typed IR is retained for linking: concrete struct methods
+    /// become `Method`, interface-object receivers become `Interface`, and
+    /// builtin receivers stay `Open` for the backend's builtin ladder.
+    fn resolve_open_calls(&mut self, ir: &mut TypedIr) {
+        for n in &mut ir.nodes {
+            match &mut n.kind {
+                Kind::Call { call } | Kind::Method { call, .. } => {
+                    let replacement = match &call.target {
+                        CallTarget::Open {
+                            method,
+                            receiver,
+                            method_type_args,
+                            ..
+                        } => {
+                            let method = method.clone();
+                            let receiver = receiver.clone();
+                            let mta = method_type_args.clone();
+                            self.resolve_open_target(&receiver, &method, &mta)
+                        }
+                        _ => None,
+                    };
+                    if let Some(t) = replacement {
+                        call.target = t;
+                    }
+                }
+                Kind::Lambda { child } | Kind::AsyncBlock { child } => {
+                    self.resolve_open_calls(&mut child.ir);
+                }
+                _ => {}
+            }
+        }
+    }
+
+    fn resolve_open_target(
+        &mut self,
+        receiver: &TypeKey,
+        method: &rut_ir::Name,
+        method_type_args: &[TypeKey],
+    ) -> Option<CallTarget> {
+        let rt = self.types.lookup_key(receiver)?;
+        if let Some(mk) = self.member(rt, method, method_type_args) {
+            return Some(CallTarget::Method(mk));
+        }
+        let kind = self.types.table().kind(rt).clone();
+        match kind {
+            TyKind::Prim(_)
+            | TyKind::Str
+            | TyKind::Bytes
+            | TyKind::Array { .. }
+            | TyKind::Map { .. } => None,
+            TyKind::IfaceObj { iface_id, .. } => {
+                let desc = self.types.iface(iface_id).clone();
+                let midx = desc.methods.iter().position(|m| m.name.id == method.id)?;
+                let iface = self.types.iface_key(iface_id)?.clone();
+                Some(CallTarget::Interface {
+                    iface,
+                    method: midx as u16,
+                    method_name: desc.methods[midx].name.clone(),
+                })
+            }
+            _ => None,
+        }
+    }
+
+    fn native_id_of_member(&self, mk: &crate::keyed::MemberKey) -> Option<crate::keyed::NativeId> {
+        let entry = self.build.decl(&mk.member).or_else(|| {
+            self.inputs
+                .data(&mk.member.pkg)
+                .and_then(|d| d.decl(&mk.member))
+        })?;
+        match &entry.kind {
+            crate::keyed::DeclSpec::Method {
+                native: Some(id), ..
+            } => Some(*id),
+            _ => None,
+        }
+    }
+
+    fn synth_engine_native(
+        &mut self,
+        id: crate::keyed::NativeId,
+        member: &NodeKey,
+        sp: ModuleFileSpan,
+    ) -> TcResult<u32> {
+        let e = NativeTable::get().entry(id).ok_or(())?;
+        let key = BodyKey::Node {
+            node: member.clone(),
+            type_args: Vec::new(),
+        };
+        if self.build.body_defined(&key) {
+            return Ok(self.build.body_slot(key).0);
+        }
+        let params_ids = e
+            .params
+            .iter()
+            .map(|k| self.resolve_wire_key(k, sp))
+            .collect::<TcResult<Vec<TypeId>>>()?;
+        let ret_id = self.resolve_wire_key(&e.ret, sp)?;
+        let host_key = crate::session::HostKey::builtin(&member.pkg, e.host);
+        let slot = self.build.body_slot(key.clone()).0;
+        self.build.define_body(
+            key,
+            BodyCode::Host(HostBodyCode {
+                host_key,
+                params: params_ids,
+                ret: ret_id,
+            }),
+        );
+        Ok(slot)
+    }
+
+    fn resolve_wire_key(&mut self, key: &TypeKey, sp: ModuleFileSpan) -> TcResult<TypeId> {
+        if let TypeKey::Fixed(id) = key {
+            return Ok(*id);
+        }
+        if let Some(id) = self.types.lookup_key(key) {
+            return Ok(id);
+        }
+        match self.place(key, sp) {
+            Ok(id) => Ok(id),
+            Err(e) => {
+                let _ = e.record(self, sp);
+                Err(())
+            }
+        }
+    }
+
+    fn ty_of_key(&mut self, key: &TypeKey, sp: ModuleFileSpan) -> TcResult<TypeId> {
+        if let TypeKey::Fixed(id) = key {
+            return Ok(*id);
+        }
+        if let Some(id) = self.types.lookup_key(key) {
+            return Ok(id);
+        }
+        match self.place(key, sp) {
+            Ok(id) => Ok(id),
+            Err(e) => {
+                let _ = e.record(self, sp);
+                Err(())
+            }
         }
     }
 }
 
-impl<'a, 'b> Lowerer<'a, 'b> {
-    fn verify_bindings(&mut self, ir: &TypedIr) -> TcResult<()> {
-        for b in &ir.bindings {
-            let Some(place) = self.frames.try_place(LocalRef {
-                up: 0,
-                binding: b.binding,
-            }) else {
-                continue;
-            };
-            let place = *place;
-            let recorded = self.ty(&b.ty)?;
-            if place.ty() != recorded {
-                debug_assert!(
-                    false,
-                    "binding `{}` lowered with a different type",
-                    b.name.text
-                );
-                return Err(());
-            }
-        }
-        Ok(())
+struct Scan<'a, 'b> {
+    compile: &'b mut Compile<'a>,
+}
+
+impl Scan<'_, '_> {
+    fn ir(&mut self, ir: &TypedIr, node: IrNode) -> TcResult<()> {
+        let data = ir.node(node);
+        let sp = ir.span(node);
+        self.kind(ir, &data.kind, sp)
     }
 
-    fn setup_params(&mut self, ir: &TypedIr, at: ModuleFileSpan) -> TcResult<()> {
-        let mut entries = Vec::new();
-        for pb in &ir.params {
-            let ty = self.ty(&pb.ty)?;
-            let reg = self.new_reg(ty);
-            self.frames.bind(pb.binding, BindingPlace::Reg { reg, ty });
-            entries.push((pb.binding, ty, reg));
-        }
-        for (b, ty, old) in entries {
-            let name = binding_name(ir, b);
-            if let Some(cty) = self.cell_for(b, name, ty) {
-                let crec = self.new_reg(cty);
-                let (argv_off, argc) = self.pool_args(&[old]);
-                self.emit(
-                    Op::MakeRecord {
-                        dst: crec,
-                        ty: cty,
-                        argv_off,
-                        argc,
-                    },
-                    at,
-                );
-                self.frames.bind(
-                    b,
-                    BindingPlace::Cell {
-                        reg: crec,
-                        cell: cty,
-                        ty,
-                    },
-                );
-            }
-        }
-        Ok(())
-    }
-
-    fn emit_body_tail(&mut self, ir: &TypedIr, body: IrNode, tail_ty: TypeId) -> TcResult<()> {
-        if tail_ty == TY_NIL {
-            self.flow.set_terminated(true);
-            return Ok(());
-        }
-        let sp_lo = match &ir.node(body).kind {
-            Kind::Block { tail, tail_if, .. } => {
-                if let Some(e) = tail {
-                    ir.span(*e)
-                } else if let Some(i) = tail_if {
-                    ir.span(*i)
-                } else {
-                    ir.span(body)
+    fn kind(&mut self, ir: &TypedIr, kind: &Kind, sp: ModuleFileSpan) -> TcResult<()> {
+        use Kind::*;
+        match kind {
+            Block {
+                stmts,
+                tail,
+                tail_if,
+                ..
+            } => {
+                for s in stmts {
+                    self.ir(ir, *s)?;
+                }
+                if let Some(t) = tail {
+                    self.ir(ir, *t)?;
+                }
+                if let Some(t) = tail_if {
+                    self.ir(ir, *t)?;
                 }
             }
-            _ => ir.span(body),
-        };
-        let reg = self.code.last_reg();
-        self.emit(Op::Ret { val: Some(reg) }, sp_lo);
-        self.flow.set_terminated(true);
+            Lit { .. } | Typeid { .. } | Break | Continue | ErrorExpr | ErrorStmt => {}
+            RuntimeIntrinsic { .. } => {}
+            Path { plan } | SelfExpr { plan, .. } => self.plan(plan, sp)?,
+            Call { call } => self.call(ir, call, sp)?,
+            Method { call, .. } => self.call(ir, call, sp)?,
+            Field { recv, .. } => self.ir(ir, *recv)?,
+            Index { recv, idx, .. } => {
+                self.ir(ir, *recv)?;
+                self.ir(ir, *idx)?;
+            }
+            Assert { operand, .. } | Unary { operand, .. } | Cast { operand, .. } => {
+                self.ir(ir, *operand)?;
+            }
+            Binary { lhs, rhs, .. } => {
+                self.ir(ir, *lhs)?;
+                self.ir(ir, *rhs)?;
+            }
+            Assign { target, value, .. } => {
+                match target {
+                    AssignTarget::Local { .. }
+                    | AssignTarget::Chain { .. }
+                    | AssignTarget::Defer => {}
+                    AssignTarget::Field { recv, .. } => self.ir(ir, *recv)?,
+                    AssignTarget::IndexMap { recv, idx, .. }
+                    | AssignTarget::IndexSeq { recv, idx, .. } => {
+                        self.ir(ir, *recv)?;
+                        self.ir(ir, *idx)?;
+                    }
+                }
+                if let Some(v) = value {
+                    self.ir(ir, *v)?;
+                }
+            }
+            Lambda { child } | AsyncBlock { child } => {
+                self.compile.ensure_child_body(child)?;
+            }
+            FStr { parts } => {
+                for p in parts {
+                    if let crate::typed::FStrPart::Hole(n) = p {
+                        self.ir(ir, *n)?;
+                    }
+                }
+            }
+            Record {
+                fields, entries, ..
+            } => {
+                for f in fields {
+                    if let Some(v) = f.value {
+                        self.ir(ir, v)?;
+                    }
+                    if let Some(init) = &f.init {
+                        let key = BodyKey::Node {
+                            node: init.field.clone(),
+                            type_args: init.type_args.clone(),
+                        };
+                        self.compile.body_fid(&key, sp)?;
+                    }
+                }
+                for e in entries {
+                    self.ir(ir, e.key)?;
+                    self.ir(ir, e.val)?;
+                }
+            }
+            Tuple { elems } | ArrayLit { elems, .. } => {
+                for e in elems {
+                    self.ir(ir, *e)?;
+                }
+            }
+            ArrayRepeat { value, count, .. } => {
+                self.ir(ir, *value)?;
+                self.ir(ir, *count)?;
+            }
+            WhenExpr { scrut, arms, .. } | When { scrut, arms, .. } => {
+                self.ir(ir, *scrut)?;
+                for a in arms {
+                    self.ir(ir, a.body)?;
+                }
+            }
+            IfExpr { cond, rest, .. } | IfStmt { cond, rest, .. } => {
+                self.ir(ir, *cond)?;
+                for n in rest {
+                    self.ir(ir, *n)?;
+                }
+            }
+            Await { operand, .. } => self.ir(ir, *operand)?,
+            Let { init, .. } => self.ir(ir, *init)?,
+            While { cond, body, .. } => {
+                self.ir(ir, *cond)?;
+                self.ir(ir, *body)?;
+            }
+            ForOf { iter, body, .. } => {
+                self.ir(ir, *iter)?;
+                self.ir(ir, *body)?;
+            }
+            ForC {
+                init,
+                cond,
+                update,
+                body,
+                ..
+            } => {
+                self.ir(ir, *init)?;
+                self.ir(ir, *cond)?;
+                self.ir(ir, *update)?;
+                self.ir(ir, *body)?;
+            }
+            Return { value } => {
+                if let Some(v) = value {
+                    self.ir(ir, *v)?;
+                }
+            }
+            ExprStmt { expr } => self.ir(ir, *expr)?,
+        }
+        Ok(())
+    }
+
+    fn plan(&mut self, plan: &PathPlan, sp: ModuleFileSpan) -> TcResult<()> {
+        if let PathPlan::FnValue { key } = plan {
+            self.compile.body_fid(key, sp)?;
+        }
+        Ok(())
+    }
+
+    fn call(&mut self, ir: &TypedIr, call: &CallIr, sp: ModuleFileSpan) -> TcResult<()> {
+        if let Some(recv) = &call.recv {
+            match recv {
+                RecvIr::Local(_) => {}
+                RecvIr::Expr(n) => self.ir(ir, *n)?,
+            }
+        }
+        if let crate::keyed::CallTarget::FnValue { callee, .. } = &call.target {
+            self.ir(ir, *callee)?;
+        }
+        for n in &call.pre_args {
+            self.ir(ir, *n)?;
+        }
+        for n in &call.args {
+            self.ir(ir, *n)?;
+        }
+        use crate::keyed::CallTarget;
+        match &call.target {
+            CallTarget::Free { decl, type_args } => {
+                let key = BodyKey::Node {
+                    node: decl.clone(),
+                    type_args: type_args.clone(),
+                };
+                self.compile.body_fid(&key, sp)?;
+            }
+            CallTarget::Host { decl, .. } => {
+                let key = BodyKey::Node {
+                    node: decl.clone(),
+                    type_args: Vec::new(),
+                };
+                self.compile.body_fid(&key, sp)?;
+            }
+            CallTarget::Method(mk) => {
+                if let Some(id) = self.compile.native_id_of_member(mk) {
+                    self.compile.synth_engine_native(id, &mk.member, sp)?;
+                } else if let Some(key) = &mk.body {
+                    self.compile.body_fid(key, sp)?;
+                }
+            }
+            CallTarget::Open {
+                method,
+                receiver,
+                method_type_args,
+                ..
+            } => {
+                let rt = self.compile.ty_of_key(receiver, sp)?;
+                if let Some(mk) = self.compile.member(rt, method, method_type_args) {
+                    if let Some(id) = self.compile.native_id_of_member(&mk) {
+                        self.compile.synth_engine_native(id, &mk.member, sp)?;
+                    } else if let Some(key) = &mk.body {
+                        self.compile.body_fid(key, sp)?;
+                    }
+                }
+            }
+            CallTarget::FnValue { .. }
+            | CallTarget::Interface { .. }
+            | CallTarget::Builtin(_)
+            | CallTarget::Intrinsic(_) => {}
+        }
         Ok(())
     }
 }

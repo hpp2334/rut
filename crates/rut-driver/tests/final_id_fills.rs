@@ -8,6 +8,7 @@
 //! ``declared `Box<str>` as `Has`, but the fill for member `id`
 //! (slot 0) is missing — the fill and the declaration must agree``.
 
+mod common;
 use std::collections::BTreeMap;
 
 use rut_compiler::ModuleSource;
@@ -88,9 +89,16 @@ fn an_ask_laid_generic_row_fills_its_declared_pairs() {
         .compile()
         .expect("the world composes");
     assert!(
-        c.graph.diags.is_empty(),
+        common::GraphOutput::from_compiled(c.clone())
+            .diags
+            .is_empty(),
         "the ask-laid row fills Has: {:?}",
-        c.graph.diags
+        common::GraphOutput::from_compiled(c.clone()).diags
     );
-    assert!(c.graph.program.is_some(), "the crossing links");
+    assert!(
+        common::GraphOutput::from_compiled(c.clone())
+            .program
+            .is_some(),
+        "the crossing links"
+    );
 }

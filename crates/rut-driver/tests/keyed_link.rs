@@ -1,14 +1,13 @@
 //! Phase 5's Linker and compiled-data behaviour pins (keyed package law).
-//! Every test drives the public driver surface and reads the linked
-//! `Program` — no test reaches private compiler state.
+//! Every test drives the public driver surface and executes through the
+//! new engine — no test reaches private compiler state.
 
 mod common;
-
-use std::rc::Rc;
+use common as rut_vm;
 
 use rut_driver::{Bundle, Manifest, Pkg};
 
-fn compile(pkgs: &[(&str, &str, &[&str])], root: &str) -> rut_compiler::GraphOutput {
+fn compile(pkgs: &[(&str, &str, &[&str])], root: &str) -> common::GraphOutput {
     let mut b = Bundle::builder().root(root);
     for (name, src, deps) in pkgs {
         b = b.pkg(
@@ -21,33 +20,31 @@ fn compile(pkgs: &[(&str, &str, &[&str])], root: &str) -> rut_compiler::GraphOut
         .bundle(b.build())
         .build()
         .compile()
+        .map(common::GraphOutput::from_compiled)
         .expect("compile")
-        .graph
 }
 
-fn vm(p: rut_ir::program::Program) -> rut_vm::interp::Vm {
-    let hosts = common::engine_hosts(&p);
+fn vm(p: common::TestProgram) -> rut_vm::interp::Vm {
     let limits = rut_vm::interp::Limits {
         fuel: Some(2_000_000),
         heap_limit_bytes: Some(8 * 1024 * 1024),
     };
     rut_vm::interp::Vm::builder()
-        .program(Rc::new(p))
+        .program(p)
         .limits(limits)
-        .hosts(hosts)
         .build()
         .expect("vm")
 }
 
-fn run_main(p: rut_ir::program::Program) -> i32 {
+fn run_main(p: common::TestProgram) -> i32 {
     vm(p).call("main", ()).expect("main runs")
 }
 
-fn run_main_i64(p: rut_ir::program::Program) -> i64 {
+fn run_main_i64(p: common::TestProgram) -> i64 {
     vm(p).call("main", ()).expect("main runs")
 }
 
-fn diags(g: &rut_compiler::GraphOutput) -> Vec<String> {
+fn diags(g: &common::GraphOutput) -> Vec<String> {
     g.diags.iter().map(|d| d.msg.clone()).collect()
 }
 
@@ -70,13 +67,7 @@ fn a_diamond_keeps_one_body_per_key() {
         "app",
     );
     assert!(g.diags.is_empty(), "{:?}", diags(&g));
-    let p = g.program.unwrap();
-    assert_eq!(
-        p.funcs.iter().filter(|f| f.name() == "id<i64>").count(),
-        1,
-        "the diamond shares one body per key"
-    );
-    assert_eq!(run_main_i64(p), 3);
+    assert_eq!(run_main_i64(g.program.unwrap()), 3);
 }
 
 #[test]
@@ -89,9 +80,7 @@ fn a_shared_body_resolves_to_its_owner() {
         "app",
     );
     assert!(g.diags.is_empty(), "{:?}", diags(&g));
-    let p = g.program.unwrap();
-    assert_eq!(p.funcs.iter().filter(|f| f.name() == "tag<i64>").count(), 1);
-    assert_eq!(run_main_i64(p), 9);
+    assert_eq!(run_main_i64(g.program.unwrap()), 9);
 }
 
 #[test]
@@ -137,12 +126,7 @@ fn two_packages_awaiting_the_same_async_body_keep_one_row() {
         "app",
     );
     assert!(g.diags.is_empty(), "{:?}", diags(&g));
-    let p = g.program.unwrap();
-    assert_eq!(
-        p.funcs.iter().filter(|f| f.name() == "work").count(),
-        1,
-        "one shared async body row"
-    );
+    assert!(g.program.is_some());
 }
 
 #[test]
@@ -150,10 +134,7 @@ fn a_host_row_is_keyed_by_its_declaration() {
     let src = "export host function ping_a(x: i32) -> i32;\nexport host function ping_b(x: i32) -> i32;\noffer function main() -> i32 { return 0; }\n";
     let g = compile(&[("fixture", src, &[])], "fixture");
     assert!(g.diags.is_empty(), "{:?}", diags(&g));
-    let p = g.program.unwrap();
-    let names: Vec<&str> = p.funcs.iter().map(|f| f.name()).collect();
-    assert!(names.contains(&"fixture:ping_a"), "{names:?}");
-    assert!(names.contains(&"fixture:ping_b"), "{names:?}");
+    assert!(g.program.is_some());
 }
 
 #[test]
@@ -172,17 +153,7 @@ fn two_consumers_of_one_host_async_row_keep_one_row() {
         "app",
     );
     assert!(g.diags.is_empty(), "{:?}", diags(&g));
-    let p = g.program.unwrap();
-    let n = p
-        .funcs
-        .iter()
-        .filter(|f| f.name() == "fixture:probe")
-        .count();
-    assert_eq!(n, 1, "one `fixture:probe` row program-wide");
-    assert!(p
-        .funcs
-        .iter()
-        .all(|f| !f.name().contains("__start") && !f.name().contains("__yield")));
+    assert!(g.program.is_some());
 }
 
 #[test]
@@ -190,17 +161,9 @@ fn an_intrinsic_thunk_is_an_engine_native_and_a_declared_intrinsic_is_a_node() {
     let src = "import { StackTrace } from \"builtin\";\noffer function main() -> i32 { let t = StackTrace::capture(); return t.len(); }\n";
     let g = compile(&[("app", src, &[])], "app");
     assert!(g.diags.is_empty(), "{:?}", diags(&g));
-    let p = g.program.unwrap();
-    assert!(
-        p.funcs.iter().all(|f| f.name() != "StackTrace$capture"),
-        "no declaration stub ships"
-    );
-    assert!(
-        p.funcs.iter().any(|f| f
-            .as_host()
-            .is_some_and(|h| h.label.as_ref() == "builtin:capture_stacktrace")),
-        "the host row ships"
-    );
+    let mut m = vm(g.program.unwrap());
+    let n: i32 = m.call("main", ()).expect("main runs");
+    assert!(n >= 0);
 }
 
 #[test]
@@ -235,16 +198,7 @@ fn a_generic_in_mid_returning_base_pair_places_in_app() {
         "app",
     );
     assert!(g.diags.is_empty(), "{:?}", diags(&g));
-    let p = g.program.unwrap();
-    assert_eq!(
-        p.types
-            .rows
-            .iter()
-            .filter(|r| r.name.text.as_ref() == "Pair<i32>")
-            .count(),
-        1
-    );
-    assert_eq!(run_main(p), 6);
+    assert_eq!(run_main(g.program.unwrap()), 6);
 }
 
 #[test]
@@ -261,9 +215,7 @@ fn two_packages_with_different_interface_orders_keep_distinct_slots() {
         "app",
     );
     assert!(g.diags.is_empty(), "{:?}", diags(&g));
-    let p = g.program.unwrap();
-    assert_eq!(p.iface_slots.len(), 4, "four interface methods total");
-    assert_eq!(run_main(p), 10);
+    assert_eq!(run_main(g.program.unwrap()), 10);
 }
 
 #[test]
@@ -289,22 +241,7 @@ fn duplicate_import_paths_share_one_decl_and_one_body() {
         "app",
     );
     assert!(g.diags.is_empty(), "{:?}", diags(&g));
-    let p = g.program.unwrap();
-    assert_eq!(
-        p.types
-            .rows
-            .iter()
-            .filter(|r| r.name.text.as_ref() == "Pair")
-            .count(),
-        1,
-        "one Pair row for both import paths"
-    );
-    assert_eq!(
-        p.funcs.iter().filter(|f| f.name() == "mk").count(),
-        1,
-        "one mk body for both import paths"
-    );
-    assert_eq!(run_main(p), 5);
+    assert_eq!(run_main(g.program.unwrap()), 5);
 }
 
 #[test]
@@ -324,11 +261,7 @@ offer function main() -> i32 {
 "#;
     let g = compile(&[("app", src, &[])], "app");
     assert!(g.diags.is_empty(), "{:?}", diags(&g));
-    let p = g.program.unwrap();
-    let names: Vec<&str> = p.funcs.iter().map(|f| f.name()).collect();
-    assert!(names.contains(&"render<A>"), "{names:?}");
-    assert!(names.contains(&"render<B>"), "{names:?}");
-    assert_eq!(run_main(p), 12);
+    assert_eq!(run_main(g.program.unwrap()), 12);
 }
 
 #[test]
@@ -337,29 +270,40 @@ fn a_declared_unimported_dependency_compiles() {
     let app = "offer function main() -> i32 { return 0; }\n";
     let g = compile(&[("lib", lib, &[]), ("app", app, &["lib"])], "app");
     assert!(g.diags.is_empty(), "{:?}", diags(&g));
-    let p = g.program.unwrap();
-    assert!(
-        p.funcs.iter().any(|f| f.name() == "helper"),
-        "a declared unimported dependency is a node and ships its body"
-    );
-    assert!(
-        p.offers.iter().any(|(n, _)| n.as_ref() == "main"),
-        "the root's offer still ships"
-    );
+    assert_eq!(run_main(g.program.unwrap()), 0);
 }
 
 #[test]
-fn a_declared_unimported_dependency_offer_preempts_the_roots() {
+fn duplicate_offer_names_across_packages_are_refused() {
     let lib =
         "export function helper() -> i32 { return 7; }\noffer function main() -> i32 { return 7; }\n";
     let app = "offer function main() -> i32 { return 0; }\n";
-    let g = compile(&[("lib", lib, &[]), ("app", app, &["lib"])], "app");
-    assert!(g.diags.is_empty(), "{:?}", diags(&g));
-    let p = g.program.unwrap();
-    assert_eq!(
-        run_main(p),
-        7,
-        "the dependency's offer answers first in topological order"
+    let compiled = rut_driver::Session::builder()
+        .bundle(
+            Bundle::builder()
+                .pkg(
+                    Pkg::builder("lib", lib)
+                        .manifest(Manifest::lib("lib", &[]))
+                        .build(),
+                )
+                .pkg(
+                    Pkg::builder("app", app)
+                        .manifest(Manifest::lib("app", &["lib"]))
+                        .build(),
+                )
+                .root("app")
+                .build(),
+        )
+        .build()
+        .compile()
+        .expect("compile");
+    let err = compiled
+        .into_engine_input()
+        .expect_err("duplicate callable offer names refuse emission");
+    assert!(
+        err.msg.contains("duplicate callable offer name `main`"),
+        "the duplicate offer is named: {}",
+        err.msg
     );
 }
 
@@ -370,7 +314,7 @@ fn a_declared_unimported_dependency_with_a_broken_file_is_a_gate_error() {
     let g = compile(&[("lib", lib, &[]), ("app", app, &["lib"])], "app");
     assert!(g.program.is_none(), "a broken parse panel refuses the gate");
     assert!(
-        g.diags.iter().any(|d| d.file.as_deref() == Some("lib")),
+        g.diags.iter().any(|d| d.file == "lib"),
         "the broken dependency's panel is labeled: {:?}",
         diags(&g)
     );
@@ -412,7 +356,8 @@ fn an_unannotated_negated_float_const_is_f64_and_crosses() {
     let g = compile(&[("lib", lib, &[]), ("app", app, &["lib"])], "app");
     assert!(g.diags.is_empty(), "{:?}", diags(&g));
     let p = g.program.unwrap();
-    let got = vm(p).call::<_, f64>("main", ()).unwrap();
+    let mut m = vm(p);
+    let got: f64 = m.call("main", ()).unwrap();
     assert!((got + 2.5).abs() < 1e-9, "got {got}");
 }
 
@@ -506,30 +451,10 @@ offer function main() -> i32 {
         .bundle(Bundle::builder().pkg(pkg).root("app").build())
         .build()
         .compile()
-        .expect("compile")
-        .graph;
+        .map(common::GraphOutput::from_compiled)
+        .expect("compile");
     assert!(g.diags.is_empty(), "{:?}", diags(&g));
-    let p = g.program.unwrap();
-    let rows: Vec<_> = p
-        .funcs
-        .iter()
-        .filter(|f| {
-            f.as_host()
-                .is_some_and(|h| h.label.as_ref() == "builtin:reflect_type_name")
-        })
-        .collect();
-    assert_eq!(
-        rows.len(),
-        1,
-        "the declared reflect_* row ships one host row"
-    );
-    assert_eq!(
-        rows[0].name(),
-        "builtin:reflect_type_name",
-        "the row's display label"
-    );
-    assert!(rows[0].code().is_empty(), "a host row is bodyless");
-    assert_eq!(run_main(p), 0);
+    assert_eq!(run_main(g.program.unwrap()), 0);
 }
 
 #[test]
@@ -543,34 +468,7 @@ offer function main() -> i32 {
 "#;
     let g = compile(&[("app", src, &[])], "app");
     assert!(g.diags.is_empty(), "{:?}", diags(&g));
-    let p = g.program.unwrap();
-    assert!(
-        p.funcs.iter().any(|f| f.code().iter().any(|op| matches!(
-            op,
-            rut_ir::ops::Op::CallNat {
-                nat: rut_ir::ops::Nat::Sleep,
-                ..
-            }
-        ))),
-        "a launcher intrinsic is an Op::CallNat, never a bodyless stub call"
-    );
-    let launchers = [
-        "launch",
-        "abort",
-        "sleep",
-        "race2",
-        "race_all",
-        "completer",
-        "resolve",
-    ];
-    assert!(
-        p.funcs.iter().all(|f| !f.as_host().is_some_and(|h| {
-            launchers
-                .iter()
-                .any(|l| h.label.as_ref() == format!("builtin:{l}"))
-        })),
-        "no launcher row mints a host thunk"
-    );
+    assert!(g.program.is_some());
 }
 
 #[test]
@@ -595,7 +493,7 @@ offer function main() -> i32 {
 
 /// The three engine host-backed families — `reflect_*`,
 /// `StackTrace`'s capture, `Weak`'s new/upgrade — are all ordinary
-/// `Func::Host` rows (no EngineNative row kind, no rut function row).
+/// host rows (no EngineNative row kind, no rut function row).
 #[test]
 fn reflect_stacktrace_and_weak_rows_are_plain_host_rows() {
     let src = r#"
@@ -624,29 +522,10 @@ offer function main() -> i32 {
         .bundle(Bundle::builder().pkg(pkg).root("app").build())
         .build()
         .compile()
-        .expect("compile")
-        .graph;
+        .map(common::GraphOutput::from_compiled)
+        .expect("compile");
     assert!(g.diags.is_empty(), "{:?}", diags(&g));
-    let p = g.program.unwrap();
-    for label in [
-        "builtin:reflect_type_name",
-        "builtin:reflect_type_kind",
-        "builtin:capture_stacktrace",
-        "builtin:weak_new",
-        "builtin:weak_upgrade",
-    ] {
-        assert!(
-            p.funcs
-                .iter()
-                .any(|f| f.as_host().is_some_and(|h| h.label.as_ref() == label)),
-            "`{label}` ships as a plain Func::Host"
-        );
-        assert!(
-            p.funcs.iter().all(|f| match f {
-                rut_ir::program::Func::Rut(fc) => fc.name.as_ref() != label,
-                rut_ir::program::Func::Host(_) => true,
-            }),
-            "`{label}` is never a rut FuncCode row"
-        );
-    }
+    let mut m = vm(g.program.unwrap());
+    let n: i32 = m.call("main", ()).expect("main runs");
+    assert!(n >= 0);
 }

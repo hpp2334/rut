@@ -1,16 +1,15 @@
-//! rut-ir — what a program IS: the name table ([`sym`]), the
-//! [`types`] table, typed bytecode [`ops`], the program IR
-//! ([`program`]) and the primitive-member lowering tables
-//! ([`primitives`]).
-//! rut-compiler / rut-driver emit these; rut-vm runs them; names are
-//! the one vocabulary every stage shares.
+//! rut-ir — the shared semantic vocabulary: the name table ([`sym`]),
+//! the [`types`] table, non-executable [`ops`] vocabulary and the `vocab`
+//! module's linkage/constant/disposal marker re-exports. Typed IR is the only semantic
+//! IR; executable lowering lives in `rut-compiler`'s wasm backend.
 
 pub mod id;
 pub mod ops;
 pub mod primitives;
-pub mod program;
 pub mod sym;
 pub mod types;
+mod vocab;
 
 pub use sym::{IdentId, Interner, Name};
 pub use types::TypeId;
+pub use vocab::{Linkage, MARKER_DISPOSAL};

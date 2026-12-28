@@ -10,11 +10,13 @@
 //! after a `return` — no false positive). The accepts also RUN: the
 //! diagnostics are the only guard, so the clean shapes must execute.
 
+mod common;
+use common as rut_vm;
 use rut_vm::interp::Vm;
 
 /// One source pkg over the auto core — the chain's graph. Closure and
 /// shape refusals come back as one span-0 diagnostic.
-fn compiled(spec: &str, src: &str) -> rut_compiler::GraphOutput {
+fn compiled(spec: &str, src: &str) -> common::GraphOutput {
     graph_of(
         rut_driver::Session::builder()
             .bundle(rut_driver::BundleBuilder::module(spec, src).build())
@@ -23,14 +25,11 @@ fn compiled(spec: &str, src: &str) -> rut_compiler::GraphOutput {
     )
 }
 
-fn graph_of(c: Result<rut_driver::Compiled, rut_driver::RunError>) -> rut_compiler::GraphOutput {
+fn graph_of(c: Result<rut_driver::Compiled, rut_driver::RunError>) -> common::GraphOutput {
     match c {
-        Ok(c) => c.graph,
-        Err(e) => rut_compiler::GraphOutput {
-            diags: vec![rut_ast::lexer::diag::Diag::new(
-                rut_ast::lexer::span::Span::new(0, 0),
-                e.msg,
-            )],
+        Ok(c) => common::GraphOutput::from_compiled(c.clone()),
+        Err(e) => common::GraphOutput {
+            diags: vec![common::test_diag(e.msg)],
             program: None,
         },
     }
@@ -57,9 +56,11 @@ fn run_ok(src: &str) {
         .compile()
         .expect("compile");
     assert!(
-        compiled.graph.diags.is_empty(),
+        common::GraphOutput::from_compiled(compiled.clone())
+            .diags
+            .is_empty(),
         "diags: {:?}",
-        compiled.graph.diags
+        common::GraphOutput::from_compiled(compiled.clone()).diags
     );
     let mut vm = Vm::new_from_compiled(compiled)
         .expect("compiled parts")

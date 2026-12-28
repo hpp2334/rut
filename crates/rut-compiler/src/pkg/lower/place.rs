@@ -144,7 +144,7 @@ impl Compile<'_> {
                         is_const: f.is_const,
                     });
                 }
-                if *linkage == rut_ir::program::Linkage::Intrinsic {
+                if *linkage == rut_ir::Linkage::Intrinsic {
                     out.push(self.types.intrinsic_hidden_field(&mut self.names));
                 }
                 self.types.row_mut(reserved).kind = TyKind::Struct { fields: out };
@@ -281,7 +281,7 @@ impl Compile<'_> {
             .iter()
             .map(|k| place_arg(self, k))
             .collect::<Result<Vec<_>, _>>()?;
-        let id = self.types.push_iface(rut_ir::program::IfaceDesc {
+        let id = self.types.push_iface(crate::keyed::IfaceDesc {
             name: Name::new(entry.name.id, entry.name.text.clone()),
             base: match base {
                 IfaceBase::Ident(n) => n.clone(),
@@ -293,6 +293,8 @@ impl Compile<'_> {
         self.types.record_iface_key(id, key.clone());
         if !key.mentions_generic_param() {
             self.types.record_iface_inst_key(key.clone(), id);
+        } else {
+            self.types.record_iface_inst(id, args.clone(), id);
         }
         let subst = Substitution::new(decl, generics, type_args);
         let methods = match &entry.kind {
@@ -323,7 +325,7 @@ impl Compile<'_> {
             }
             let rk = ms.key(ret);
             let rt = place_arg(self, &rk)?;
-            desc_methods.push(rut_ir::program::IfaceMethod {
+            desc_methods.push(crate::keyed::IfaceMethod {
                 name: m.name.clone(),
                 params: ps,
                 ret: rt,
@@ -428,6 +430,124 @@ impl Compile<'_> {
             d
         } else {
             d.in_file(key)
+        }
+    }
+    /// Normalize a closed `TypeKey::Member` to the member's concrete
+    /// result key (template IR carries member keys until substitution
+    /// closes their receivers). Open member keys stay as written.
+    pub(crate) fn resolve_closed_member_key(&mut self, key: &TypeKey) -> TypeKey {
+        match key {
+            TypeKey::Fixed(id) => TypeKey::Fixed(*id),
+            TypeKey::GenericParam(g) => TypeKey::GenericParam(g.clone()),
+            TypeKey::Decl { decl, type_args } => TypeKey::Decl {
+                decl: decl.clone(),
+                type_args: type_args
+                    .iter()
+                    .map(|k| self.resolve_closed_member_key(k))
+                    .collect(),
+            },
+            TypeKey::Array(e) => TypeKey::Array(Box::new(self.resolve_closed_member_key(e))),
+            TypeKey::Opt(e) => TypeKey::Opt(Box::new(self.resolve_closed_member_key(e))),
+            TypeKey::Future(e) => TypeKey::Future(Box::new(self.resolve_closed_member_key(e))),
+            TypeKey::Map(k, v) => TypeKey::Map(
+                Box::new(self.resolve_closed_member_key(k)),
+                Box::new(self.resolve_closed_member_key(v)),
+            ),
+            TypeKey::Tuple(ts) => TypeKey::Tuple(
+                ts.iter()
+                    .map(|k| self.resolve_closed_member_key(k))
+                    .collect(),
+            ),
+            TypeKey::Fn { params, ret } => TypeKey::Fn {
+                params: params
+                    .iter()
+                    .map(|k| self.resolve_closed_member_key(k))
+                    .collect(),
+                ret: Box::new(self.resolve_closed_member_key(ret)),
+            },
+            TypeKey::IfaceObj(i) => {
+                let crate::keyed::IfaceKey::Decl { decl, type_args } = i;
+                TypeKey::IfaceObj(crate::keyed::IfaceKey::Decl {
+                    decl: decl.clone(),
+                    type_args: type_args
+                        .iter()
+                        .map(|k| self.resolve_closed_member_key(k))
+                        .collect(),
+                })
+            }
+            TypeKey::CaptureCell { body, binding } => {
+                let crate::keyed::BodyKey::Node { node, type_args } = body;
+                TypeKey::CaptureCell {
+                    body: crate::keyed::BodyKey::Node {
+                        node: node.clone(),
+                        type_args: type_args
+                            .iter()
+                            .map(|k| self.resolve_closed_member_key(k))
+                            .collect(),
+                    },
+                    binding: *binding,
+                }
+            }
+            TypeKey::Derived {
+                source,
+                iface,
+                concrete,
+            } => {
+                let crate::keyed::IfaceKey::Decl { decl, type_args } = iface;
+                TypeKey::Derived {
+                    source: Box::new(self.resolve_closed_member_key(source)),
+                    iface: crate::keyed::IfaceKey::Decl {
+                        decl: decl.clone(),
+                        type_args: type_args
+                            .iter()
+                            .map(|k| self.resolve_closed_member_key(k))
+                            .collect(),
+                    },
+                    concrete: Box::new(self.resolve_closed_member_key(concrete)),
+                }
+            }
+            TypeKey::Member {
+                receiver,
+                name,
+                access,
+            } => {
+                let receiver = self.resolve_closed_member_key(receiver);
+                let access = match access {
+                    MemberAccess::Field => MemberAccess::Field,
+                    MemberAccess::Method { type_args } => MemberAccess::Method {
+                        type_args: type_args
+                            .iter()
+                            .map(|k| self.resolve_closed_member_key(k))
+                            .collect(),
+                    },
+                };
+                if receiver.mentions_generic_param() {
+                    return TypeKey::Member {
+                        receiver: Box::new(receiver),
+                        name: name.clone(),
+                        access,
+                    };
+                }
+                let rt = match &receiver {
+                    TypeKey::Fixed(id) => Some(*id),
+                    other => self.types.lookup_key(other),
+                };
+                let Some(rt) = rt else {
+                    return TypeKey::Member {
+                        receiver: Box::new(receiver),
+                        name: name.clone(),
+                        access,
+                    };
+                };
+                match self.member_ty(rt, name, &access) {
+                    Some(key) => self.resolve_closed_member_key(&key),
+                    None => TypeKey::Member {
+                        receiver: Box::new(receiver),
+                        name: name.clone(),
+                        access,
+                    },
+                }
+            }
         }
     }
     pub(crate) fn member_ty(
@@ -555,33 +675,6 @@ impl Compile<'_> {
         }
         None
     }
-    pub(crate) fn body_key(&self, decl: &NodeKey) -> BodyKey {
-        BodyKey::Node {
-            node: decl.clone(),
-            type_args: Vec::new(),
-        }
-    }
-
-    pub(crate) fn decl_facts(&self, key: &NodeKey) -> Option<crate::pkg::DeclFacts> {
-        let d = self.decl(key)?;
-        match &d.kind {
-            DeclSpec::Function {
-                linkage, generics, ..
-            } => Some(crate::pkg::DeclFacts {
-                linkage: *linkage,
-                type_params: generics.len(),
-            }),
-            DeclSpec::Method { generics, .. } => Some(crate::pkg::DeclFacts {
-                linkage: rut_ir::program::Linkage::Plain,
-                type_params: generics.len(),
-            }),
-            DeclSpec::Const { .. } => Some(crate::pkg::DeclFacts {
-                linkage: rut_ir::program::Linkage::Plain,
-                type_params: 0,
-            }),
-            _ => None,
-        }
-    }
     pub(crate) fn template(&self, key: &NodeKey) -> Option<&Template> {
         if key.pkg == *self.own() {
             self.build.templates().iter().find(|t| &t.decl == key)
@@ -610,6 +703,70 @@ impl PlaceError {
                 Err(())
             }
             PlaceError::Diagnostic => Err(()),
+        }
+    }
+}
+
+/// The builtin member type ladder: the result key of a method on a
+/// builtin receiver (`prim`, `str`, `bytes`, `[T]`, `map<K, V>`), from
+/// the placed `TyKind` — the same table lowering's builtin member
+/// lowering follows.
+impl Compile<'_> {
+    pub(crate) fn builtin_member_ty(&self, recv: TypeId, name: rut_ir::IdentId) -> Option<TypeKey> {
+        use rut_ir::types::{PrimTy, TY_BOOL, TY_I32, TY_STR, TY_U32};
+        let kind = self.types.table().kind(recv).clone();
+        match kind {
+            TyKind::Prim(p) => {
+                if let Some(i) = self.scope.builtin_impl(name, recv) {
+                    return Some(match i {
+                        rut_ir::ops::Intrinsic::CheckedAdd
+                        | rut_ir::ops::Intrinsic::CheckedSub
+                        | rut_ir::ops::Intrinsic::CheckedMul => {
+                            TypeKey::Tuple(vec![self.types.key_of(recv), TypeKey::Fixed(TY_BOOL)])
+                        }
+                        _ => self.types.key_of(recv),
+                    });
+                }
+                if matches!(p, PrimTy::F32 | PrimTy::F64) {
+                    let prim_id = if matches!(p, PrimTy::F32) {
+                        rut_ir::sym::F32
+                    } else {
+                        rut_ir::sym::F64
+                    };
+                    if rut_ir::primitives::float_member(prim_id, name).is_some() {
+                        return Some(self.types.key_of(recv));
+                    }
+                }
+                None
+            }
+            TyKind::Array { elem } => match name {
+                n if n == rut_ir::sym::LEN => Some(TypeKey::Fixed(TY_I32)),
+                n if n == rut_ir::sym::SLICE => Some(self.types.key_of(recv)),
+                n if n == rut_ir::sym::PUSH => Some(TypeKey::Fixed(rut_ir::types::TY_NIL)),
+                n if n == rut_ir::sym::POP => Some(self.types.key_of(elem)),
+                _ => None,
+            },
+            TyKind::Str => match name {
+                n if n == rut_ir::sym::LEN => Some(TypeKey::Fixed(TY_I32)),
+                n if n == rut_ir::sym::SLICE => Some(TypeKey::Fixed(TY_STR)),
+                n if n == rut_ir::sym::CODE_AT => Some(TypeKey::Fixed(TY_U32)),
+                n if n == rut_ir::sym::STARTS_WITH => Some(TypeKey::Fixed(TY_BOOL)),
+                _ => None,
+            },
+            TyKind::Bytes => match name {
+                n if n == rut_ir::sym::LEN => Some(TypeKey::Fixed(TY_I32)),
+                n if n == rut_ir::sym::SLICE => Some(TypeKey::Fixed(rut_ir::types::TY_BYTES)),
+                _ => None,
+            },
+            TyKind::Map { val, .. } => match name {
+                n if n == rut_ir::sym::LEN => Some(TypeKey::Fixed(TY_I32)),
+                n if n == rut_ir::sym::GET => Some(TypeKey::Opt(Box::new(self.types.key_of(val)))),
+                n if n == rut_ir::sym::PUT || n == rut_ir::sym::HAS || n == rut_ir::sym::REMOVE => {
+                    Some(TypeKey::Fixed(TY_BOOL))
+                }
+                _ => None,
+            },
+            _ => None,
         }
     }
 }

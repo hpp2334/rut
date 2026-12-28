@@ -31,9 +31,6 @@ const PACKAGES: [&str; 5] = ["flow", "http", "ink", "json", "sse"];
 /// from the sources and pins it here).
 const CRATED: [&str; 2] = ["http", "ink"];
 
-/// Each crate's embedded zip, by package.
-const CRATE_ZIPS: &[(&str, &[u8])] = &[("http", rut_http::ZIP), ("ink", rut_ink::ZIP)];
-
 /// This file — the raw-text checks skip it, it spells the words it
 /// refuses.
 const GATE_FILE: &str = "crates/rut-testkit/tests/packages_gate.rs";
@@ -462,33 +459,44 @@ fn a_row_carries_a_crate_iff_it_declares_host_rows() {
         let lib = std::fs::read_to_string(host.join("src").join("lib.rs"))
             .unwrap_or_else(|e| panic!("read {}/src/lib.rs: {e}", host.display()));
         assert!(
-            lib.contains(
-                "pub const ZIP: &[u8] = include_bytes!(concat!(env!(\"OUT_DIR\"), \"/pkg.zip\"))"
-            ),
-            "{}/src/lib.rs: the crate's artifact is the embedded zip",
+            lib.contains("provider!("),
+            "{}/src/lib.rs: the crate is a provider! ABI-v1 crate",
             host.display()
         );
         assert!(
-            has_pkg_door(&lib),
-            "{}/src/lib.rs: the crate's door is `pub fn pkg(..)`",
+            !lib.contains("pub const ZIP") && !has_pkg_door(&lib),
+            "{}/src/lib.rs: no static ZIP/pkg door exists",
             host.display()
         );
-        let build = std::fs::read_to_string(host.join("build.rs"))
-            .unwrap_or_else(|e| panic!("read {}/build.rs: {e}", host.display()));
         assert!(
-            build.contains("rut_native::embed_zip(") && build.contains("\"../rut\""),
-            "{}/build.rs: the build embeds ../rut through the ONE packer's build door",
+            !host.join("build.rs").exists(),
+            "{}/build.rs: provider crates do not build-time embed package zips",
             host.display()
         );
+        let pkg_manifest =
+            std::fs::read_to_string(root.join("pkgs").join(name).join("rut").join("rut.jsonc"))
+                .unwrap_or_else(|e| panic!("read {name} manifest: {e}"));
+        let parsed = rut_driver::parse_manifest(&pkg_manifest).expect("package manifest parses");
+        assert!(
+            !parsed.host.providers.is_empty(),
+            "pkgs/{name}/rut/rut.jsonc declares host.providers rows"
+        );
+        for decl in &parsed.host.providers {
+            let art = root
+                .join("pkgs")
+                .join(name)
+                .join("rut")
+                .join(&decl.artifact);
+            assert!(
+                art.is_file(),
+                "pkgs/{name}: declared provider artifact {} is committed",
+                decl.artifact
+            );
+        }
     }
     assert_eq!(
         crated, CRATED,
         "the rows that declare host rows are exactly these"
-    );
-    assert_eq!(
-        CRATE_ZIPS.iter().map(|(n, _)| *n).collect::<Vec<_>>(),
-        CRATED,
-        "every crate's zip is pinned"
     );
     // no manifest anywhere names a crate for a pure-rut row
     let mut manifests = Vec::new();
@@ -518,6 +526,15 @@ fn a_row_carries_a_crate_iff_it_declares_host_rows() {
                 manifest.display()
             );
         }
+    }
+    // the test kit no longer dev-deps the old host crates
+    let testkit = std::fs::read_to_string(root.join("crates/rut-testkit/Cargo.toml"))
+        .expect("read testkit manifest");
+    for banned in ["rut-http", "rut-ink"] {
+        assert!(
+            !testkit.contains(banned),
+            "crates/rut-testkit/Cargo.toml: retired static host dep `{banned}`"
+        );
     }
 }
 
@@ -552,13 +569,7 @@ fn a_build_script_reaches_a_package_through_the_embed_door() {
             }
         }
     }
-    for want in [
-        "crates/rut-wasm/build.rs",
-        "pkgs/http/host/build.rs",
-        "pkgs/ink/host/build.rs",
-        "benches/probe/build.rs",
-        "examples/06-github-viewer-cli/build.rs",
-    ] {
+    for want in ["crates/rut-wasm/build.rs", "benches/probe/build.rs"] {
         assert!(
             seen.iter().any(|s| s == want),
             "the walk found {want}: {seen:?}"
@@ -606,24 +617,7 @@ fn the_engine_surface_lives_with_its_carrier() {
 #[test]
 fn the_embedded_zip_is_the_packers_bytes() {
     let root = workspace_root();
-    for &(name, zip) in CRATE_ZIPS {
-        let dir = root.join("pkgs").join(name).join("rut");
-        let packed =
-            rut_native::pack_dir(&dir).unwrap_or_else(|e| panic!("pack {}: {e}", dir.display()));
-        assert_eq!(
-            packed, zip,
-            "pkgs/{name}/host's ZIP is byte-identical to `rut pack pkgs/{name}/rut`"
-        );
-        let bundle =
-            rut_driver::Bundle::parse(zip).unwrap_or_else(|e| panic!("parse the {name} zip: {e}"));
-        let root_pkg = bundle.pkgs().first().expect("the zip's root package");
-        assert_eq!(
-            root_pkg.name(),
-            name,
-            "the {name} zip's first package is the package itself"
-        );
-    }
-    for name in PACKAGES.into_iter().filter(|n| !CRATED.contains(n)) {
+    for name in PACKAGES {
         let dir = root.join("pkgs").join(name).join("rut");
         let packed =
             rut_native::pack_dir(&dir).unwrap_or_else(|e| panic!("pack {}: {e}", dir.display()));
@@ -634,14 +628,50 @@ fn the_embedded_zip_is_the_packers_bytes() {
         );
         let bundle = rut_driver::Bundle::parse(&packed)
             .unwrap_or_else(|e| panic!("parse the {name} zip: {e}"));
-        assert_eq!(
-            bundle
-                .pkgs()
-                .first()
-                .expect("the zip's root package")
-                .name(),
-            name
+        let root_pkg = bundle.pkgs().first().expect("the zip's root package");
+        assert_eq!(root_pkg.name(), name);
+        if CRATED.contains(&name) {
+            assert!(
+                !root_pkg.manifest().host.providers.is_empty(),
+                "the {name} package zip carries its declared provider artifacts"
+            );
+            assert!(
+                !root_pkg.providers().is_empty(),
+                "the {name} bundle carries the exact provider file records"
+            );
+        } else {
+            assert!(root_pkg.manifest().host.providers.is_empty());
+        }
+    }
+    // every committed fixture package packs and parses cleanly
+    let fixtures = root.join("crates/rut-testkit/tests/data/provider-fixtures");
+    let mut ids: Vec<String> = std::fs::read_dir(&fixtures)
+        .expect("read fixture root")
+        .filter_map(|e| {
+            let p = e.ok()?.path();
+            if p.is_dir() {
+                Some(p.file_name()?.to_string_lossy().into_owned())
+            } else {
+                None
+            }
+        })
+        .collect();
+    ids.sort();
+    assert!(!ids.is_empty());
+    for id in ids {
+        let bundle = rut_testkit::fixture_package(&id);
+        let root_pkg = bundle.pkgs().first().expect("fixture root pkg");
+        assert_eq!(root_pkg.name(), id);
+        assert!(
+            !root_pkg.manifest().host.providers.is_empty(),
+            "fixture {id} declares its provider rows"
         );
+        assert!(
+            !root_pkg.providers().is_empty(),
+            "fixture {id} carries its provider file records"
+        );
+        let policy = rut_testkit::fixture_policy(&id);
+        drop(policy);
     }
 }
 

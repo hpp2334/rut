@@ -12,6 +12,7 @@
 //! prefix arm.
 
 mod common;
+use common as rut_vm;
 use common::{empty, pack_zip};
 
 use std::path::Path;
@@ -95,15 +96,19 @@ fn run(program: rut_driver::Bundle) -> i32 {
         .compile()
         .expect("compile the walk");
     assert!(
-        c.graph.diags.is_empty(),
+        common::GraphOutput::from_compiled(c.clone())
+            .diags
+            .is_empty(),
         "{:?}",
-        c.graph
+        common::GraphOutput::from_compiled(c.clone())
             .diags
             .iter()
             .map(|d| d.msg.clone())
             .collect::<Vec<_>>()
     );
-    let flat = c.graph.program.expect("linked program");
+    let flat = common::GraphOutput::from_compiled(c.clone())
+        .program
+        .expect("linked program");
     let mut vm = rut_vm::interp::Vm::builder()
         .program(std::rc::Rc::new(flat))
         .limits(rut_vm::interp::Limits {

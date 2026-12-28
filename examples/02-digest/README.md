@@ -16,14 +16,16 @@ the shapes the [value boundary](../../docs/src/reference/value-boundary.md) lets
   FNV-1a 32/64, djb2, sdbm
 - **JSON** — decode to an `opaque` tree, encode back, round-trip;
   numbers are stored as verbatim lexemes so round-trips are exact.
-  Since the rut-json batch the **encode half rides the `json` package**
+  The **encode half rides the `json` package**
   (`pkgs/json/rut`): `Json`'s own `public function encode` drives the pkg's
   `JsonWriter` (the member is this file's law — json's reflection
   walker is strict over `public` fields, and this tagged-union tree has
   none to reflect; the writer's RFC 8259 escape policy and depth cap
-  are the pkg's).
-  The decode half stays the private cursor parser until json's
-  schema-less `JsonValue` lands
+  are the pkg's). The decode half stays the private cursor parser until
+  json's schema-less `JsonValue` lands. The manifest declares `json`
+  and `ink` as local `path` rows to the repo's pure-rut packages
+  (`json` carries no provider artifacts; `ink` ships its declared
+  provider artifacts with its package).
 
 The host verifies everything two independent ways:
 
@@ -43,18 +45,10 @@ The host verifies everything two independent ways:
 $ cargo run -q -p digests
 hex([114, 117, 116, 33]) = 72757421
 b64([102, 111, 111, 98, 97, 114], url=false) = Zm9vYmFy  OK
-b64([102, 111, 111, 98, 97, 114], url=true) = Zm9vYmFy  OK
-b64([114, 117], url=false) = cnU=  OK
 digests, rut vs crates:
-  md5     empty         fuel    8419  d41d8cd98f00b204e9800998ecf8427e  OK
-  sha1    empty         fuel   12600  da39a3ee5e6b4b0d3255bfef95601890afd80709  OK
-  sha256  empty         fuel   18878  e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855  OK
-  sha512  empty         fuel   27766  cf83e135...7af927da3e  OK
-  md5     "abc"         fuel    8413  900150983cd24fb0d6963f7d28e17f72  OK
-  sha1    "abc"         fuel   12588  a9993e364706816aba3e25717850c26c9cd0d89d  OK
-  sha256  "abc"         fuel   18866  ba7816bf...f20015ad  OK
-  sha512  "abc"         fuel   27760  ddaf35a1...4ca49f  OK
-  md5     1 KiB lcg(42) fuel  113117  d6c1961991b0106647e36ca4ba12d345  OK
+  md5     empty         fuel    <n>  d41d8cd98f00b204e9800998ecf8427e  OK
+  sha1    empty         fuel    <n>  da39a3ee5e6b4b0d3255bfef95601890afd80709  OK
+  sha256  empty         fuel    <n>  e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855  OK
   ...
 sample_doc -> {"name":"rut","version":0.2,"tags":["tiny","fast","verified"],"meta":{"ok":true,"lines":607}}
 serde_json parses it: OK
@@ -64,15 +58,12 @@ hash keys over that JSON text:
   fnv1a64 8ba697141da02e83  OK
   djb2    9a7c023bbbc1aa33  OK
   sdbm    0b6bf47d919e2bb0  OK
-json_roundtrip(tricky) = {"a":[1,2.5,-3e2],...}
-  semantically equal to serde_json: OK
 hex_dec("zz")   = "hex: invalid character at index 0"
 b64_dec("!*")   = "base64: invalid character `!`"
 json_dec("{,}") = "json: expected a key string at index 1"
-json_dec("{\"a\":1}") = ok (true)
 digest("md4")   = "unknown algorithm: md4"
 every row agrees: OK
-fuel used: 1014105 of Some(50000000)
+fuel used: <checkpoints> of 50000000
 ```
 
 ## What it demonstrates
@@ -81,9 +72,8 @@ fuel used: 1014105 of Some(50000000)
   `u32`/`u64`, the wrapping family `&+ &* &<<`
   ([primitive types](../../docs/src/reference/primitive-types.md)), and
   signedness-correct `>>`. SHA-512 is the showcase: its 64-bit
-  rotations need `>>` to be a *logical* shift on `u64` (a bug fixed in
-  this repo right before this example) and `&<<` to truncate to the
-  operand width
+  rotations need `>>` to be a *logical* shift on `u64` and `&<<` to
+  truncate to the operand width
 - **`bytes` crosses directly** (the
   [value boundary](../../docs/src/reference/value-boundary.md) and
   [primitive types](../../docs/src/reference/primitive-types.md)) — no opaque
@@ -96,8 +86,9 @@ fuel used: 1014105 of Some(50000000)
 - **errors are values** — malformed hex/base64/JSON and unknown
   algorithm names come back as `Result.err` strings, not traps
 - **budgets are the host's call**
-  ([resource limits](../../docs/src/reference/resource-limits.md)) — the demo runs under
-  50 M fuel; the 64 KiB stress test raises the same run to 500 M
+  ([resource limits and fuel](../../docs/src/reference/resource-limits.md)) — the demo runs under
+  50 M checkpoint units; the 64 KiB stress test raises the same run to
+  500 M
 - **the FNV/djb2/sdbm trio never shifts 64-bit words** — a deliberate
   demonstration that `&*`/`&+`/`^` alone carry the classic hash keys
 - **the json writer, lived in** (the rut-json batch): a user type

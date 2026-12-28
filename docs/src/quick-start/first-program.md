@@ -8,7 +8,9 @@ the workflow.
 ## Write and run
 
 This chapter drives everything through the temporary-run `rut` CLI —
-the fastest lane for learning the language ([installation](installation.md)).
+the fastest lane for learning the language ([installation](installation.md),
+which also lists the stable `1.100.0` toolchain, wasm targets, and
+`scripts/preflight-toolchains.sh` preflight).
 A real project embeds the engine instead and calls it from Rust
 ([embedding and native modules](../reference/embedding.md)); the
 language, the types, and the workflow below are the same either way.
@@ -26,7 +28,7 @@ offer function main() {
 Every rut program is a **module directory**: a `rut.jsonc` naming the
 package and its dependencies, plus the module tree under `src/` — the
 root module `src/index.rut` — the barrel — the file the loader mounts. Create it,
-install the deps, run the directory:
+then run the directory:
 
 ```sh
 mkdir -p hello/src
@@ -35,9 +37,10 @@ cat > hello/rut.jsonc <<'EOF'
 {
   "name": "hello",
   "deps": {
-    // ink — the toolchain's logger package, served by jsDelivr at the
-    // std-v26 tag; the pin lives in rut.lock, one install below
-    "ink": { "url": "https://cdn.jsdelivr.net/gh/hpp2334/rut@std-v26/dist/std/ink.zip" }
+    // from a checkout of this repo: the local provider-bearing package
+    // (a published consumer instead uses "registry": "https://…" plus
+    // "ink": { "version": "0.2.0" } rows, pinned in rut.lock)
+    "ink": { "path": "../pkgs/ink/rut" }
   }
 }
 EOF
@@ -49,37 +52,29 @@ offer function main() {
     log.info(f"hello, rut!");
 }
 EOF
-rut install hello   # fetch ink, pin it, write hello/rut.lock
 rut run hello
 ```
 
 ```text
-install: ink — downloading https://cdn.jsdelivr.net/gh/hpp2334/rut@std-v26/dist/std/ink.zip
-install: ink — downloaded (2883 bytes)
-install: 1 url deps resolved — 1 downloaded, 0 cache hits (2883 bytes total)
-rut.lock written: 1 rows (1 added, 0 changed, 0 dropped)
 hello, rut!
 ```
 
 The run works from ANY directory — nothing about it assumes a clone of
-the toolchain's repo. The url row names the package on jsDelivr;
-`rut install` fetched it once into the **global dep store** and pinned
-its sha256 in `hello/rut.lock` — the lock rides beside the manifest,
-committed, and every load verifies the fetched bytes against it (an
-unpinned url refuses at the door: `run `rut install``). The store is
+the toolchain's repo once the deps are in the store (a `path` row
+resolves beside the manifest; a `url`/`version` row resolves from the
+global dep store, pinned by `rut.lock`). The store is
 content-addressed under `$RUT_HOME` (`~/.rut` by default), one
 `deps/<name>@<sha256[:16]>/` dir per pinned dep, shared by every
-project — no dep cache lands beside the project: the run mounts the
-store's extracted trees directly, and `hello/` stays exactly the three
-files the scaffold wrote ([loading](../reference/loading.md)). Every
-later run is a pure store hit, and `rut install hello --locked`
+project — no dep cache lands beside the project. `rut install` fills
+the store and writes `hello/rut.lock`; `rut install hello --locked`
 re-verifies the lock without writing, re-warming the store on a miss
-(the CI lane).
+(the CI lane). `rut run` and `rut pack` never download
+([the rut CLI](../reference/cli.md)).
 
 Three things to notice:
 
 - **One directory with a `rut.jsonc` is one program.** The manifest is
-  the runnable unit — `rut run <dir>` (or a packed artifact) is the
+  the runnable unit — `rut run <dir>` (or a packed source zip) is the
   only run lane. Inside the package, one file is one module; cross-file
   code is reached through import edges (see the
   [modules tutorial](../tutorial/modules.md)).
@@ -97,15 +92,15 @@ Three things to notice:
 Typing the directory by hand is the lesson — the manifest IS the
 program's door, and now you have written one. For the next directory,
 the CLI scaffolds it in one step: `rut new <dir>` writes exactly those
-three files — the manifest with the derived name (and, unlike the
-walkthrough above, the five repo packages as url deps), the
-matching `rut.lock` (the packages' pins), and the same `src/index.rut`.
-`rut install <dir>` fills the store once (run never downloads —
-[the rut CLI](../reference/cli.md)), then `rut run <dir>` runs it:
+three files — the manifest (the derived name, `registry:
+"https://registry.example"`, and the five repo packages as registry
+`version: "0.2.0"` rows), the matching `rut.lock` (lock-v2 pins for the
+packages), and the same `src/index.rut`. Against a live registry origin,
+`rut install <dir>` fills the store once, then `rut run <dir>` runs it:
 
 ```sh
 rut new hello      # hello/rut.jsonc (the five packages) + hello/rut.lock + hello/src/index.rut
-rut install hello  # fetch the packages into the global dep store (with progress)
+rut install hello  # fetch the packages into the global dep store
 rut run hello
 ```
 
@@ -157,7 +152,10 @@ rut fmt .                     # walk a directory tree, every *.rut file
 
 `--check` prints `unformatted: <file>` and exits `1` when a file needs
 changes, which makes it a clean CI gate. A file that does not parse is
-refused loudly rather than half-formatted.
+refused loudly rather than half-formatted. Style comes from the nearest
+ancestor `rut.jsonc`'s `style` block when present; no manifest means
+the house defaults. Like every file in the tree, the provider-bearing
+packages format the same way.
 
 ## Inspect
 
@@ -168,10 +166,13 @@ a snippet behaves differently than you expect:
 rut dump hello/src/index.rut
 ```
 
-`dump` runs the lone module through the frontend *without* mounting the
-packages, so it is the tool for surface questions ("what does this lower
-to?") rather than whole-program runs. The playground's **AST** and
-**IR** panes show the same two views live — see
+`dump` prints the `== AST ==` section followed by the `== WASM ==`
+section — a structured summary of the emitted guest core-wasm module
+(functions, imports, exports, offers, host demands, table and static
+sizes), never an instruction listing. `dump` runs the module through the
+frontend and the compiler without mounting packages, so it is the tool
+for surface questions rather than whole-program runs. The playground's
+**AST** and **WASM** views show the same two readbacks live — see
 [the playground](playground.md).
 
 ## Budget it
@@ -182,16 +183,19 @@ Every `rut run` is uncapped by default — fuel is opt-in via `--fuel N`:
 rut run hello --fuel 1000
 ```
 
-A program that exhausts its fuel halts with a diagnostic naming the
-budget — the same contract the VM enforces for embedded hosts, along
-with heap ceilings and depth limits
+Fuel is a count of **checkpoint units** (compiler-inserted ticks at
+function entries and loop bodies, plus the runtime's own loops), not an
+op count. A program that exhausts its fuel takes a terminal `OutOfFuel`
+trap and the engine resets the session — there is no frame to
+resume; a fresh run starts with a fresh budget. The CLI's heap limit is
+fixed at 64 MiB. The same contract holds for embedded hosts
 ([resource limits](../reference/resource-limits.md)).
 
 ## Where next
 
 - The [tutorial](../tutorial/values-and-variables.md) teaches the
   language hands-on, one concept per chapter.
-- The [examples](../examples/index.md) are six complete projects you
+- The [examples](../examples/index.md) are four complete projects you
   can run today.
 - [Core concepts](../core-concepts/design-goals.md) explains *why* the
   language is shaped the way it is.

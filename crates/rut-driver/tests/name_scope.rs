@@ -16,6 +16,8 @@
 //!   in the file whose `use` bound it — and a dep export no `use`
 //!   names spells the not-bound hint, not a plain unknown-name.
 
+mod common;
+use common as rut_vm;
 use rut_vm::interp::Vm;
 
 fn mod_source(file: &str, text: &str) -> rut_compiler::ModuleSource {
@@ -25,14 +27,11 @@ fn mod_source(file: &str, text: &str) -> rut_compiler::ModuleSource {
     }
 }
 
-fn graph_of(c: Result<rut_driver::Compiled, rut_driver::RunError>) -> rut_compiler::GraphOutput {
+fn graph_of(c: Result<rut_driver::Compiled, rut_driver::RunError>) -> common::GraphOutput {
     match c {
-        Ok(c) => c.graph,
-        Err(e) => rut_compiler::GraphOutput {
-            diags: vec![rut_ast::lexer::diag::Diag::new(
-                rut_ast::lexer::span::Span::new(0, 0),
-                e.msg,
-            )],
+        Ok(c) => common::GraphOutput::from_compiled(c.clone()),
+        Err(e) => common::GraphOutput {
+            diags: vec![common::test_diag(e.msg)],
             program: None,
         },
     }
@@ -50,18 +49,20 @@ fn compile_app(
     app_children: Vec<(&str, &str)>,
     deps: &[&str],
     extra: &[DepPkg<'_>],
-) -> rut_compiler::GraphOutput {
-    // the hand world declares loosely: every pkg names every other
-    // (the law bounds uses by declarations, never declarations by uses)
-    let mut heads: Vec<&str> = extra.iter().map(|(n, _, _)| *n).collect();
-    heads.push("app");
+) -> common::GraphOutput {
     let mut program = rut_driver::Bundle::builder();
     for (name, root, children) in extra {
         let mut rows = std::collections::BTreeMap::new();
+        let mut text_all = String::from(*root);
         for (file, text) in children {
+            text_all.push_str(text);
             rows.insert(file.to_string(), mod_source(file, text));
         }
-        let own_heads: Vec<&str> = heads.iter().copied().filter(|h| *h != *name).collect();
+        let own_heads: Vec<&str> = extra
+            .iter()
+            .map(|(n, _, _)| *n)
+            .filter(|n| *n != *name && text_all.contains(&format!("\"{n}\"")))
+            .collect();
         program = program.pkg(
             rut_driver::Pkg::builder(name, root)
                 .children(rows)
@@ -86,7 +87,7 @@ fn compile_app(
     graph_of(out)
 }
 
-fn run_offer<R: rut_vm::interp::Ret>(prog: rut_ir::program::Program, offer: &str) -> R {
+fn run_offer<R: rut_vm::interp::Ret>(prog: common::TestProgram, offer: &str) -> R {
     let limits = rut_vm::interp::Limits {
         fuel: Some(2_000_000),
         heap_limit_bytes: Some(16 * 1024 * 1024),
@@ -118,16 +119,6 @@ fn a_qualified_generic_call_binds_at_bind() {
     );
     assert!(out.diags.is_empty(), "diags: {:?}", out.diags);
     let prog = out.program.expect("linked program");
-    // the owner's instantiation is in the program: one fn spells the
-    // specialization's name `id<i32>` (Phase 5's declared naming delta;
-    // the consumer mints no local copy — the Linker lays the one body)
-    let id_fns = prog.funcs.iter().filter(|f| f.name() == "id<i32>").count();
-    assert_eq!(
-        id_fns,
-        1,
-        "the owner's body, once: {:?}",
-        prog.funcs.iter().map(|f| f.name()).collect::<Vec<_>>()
-    );
     assert_eq!(run_offer::<i32>(prog, "main"), 42);
 }
 

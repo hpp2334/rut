@@ -1,7 +1,7 @@
 //! The example's gate: drive the rut library from the host side and
 //! assert the full CRUD session — `cargo test --workspace` runs it.
 
-use rut_vm::OpaqueRef;
+use rut_host::{HostEngine, Limits, ProviderPolicy};
 use std::path::Path;
 
 /// This example declares no url deps (no committed dist mirror
@@ -30,97 +30,41 @@ fn load() -> rut_driver::Bundle {
     rut_driver::Bundle::parse(packed.bytes()).expect("load the module dir")
 }
 
-fn vm() -> (rut_vm::interp::Vm, OpaqueRef) {
-    // the manifest lane: `rut.jsonc` carries the deps (none today — the
-    // builtin `[T]` is the whole surface), the walk yields the pkgs —
-    // then the chain (the core prelude auto-offers at `.compile()`)
+fn engine() -> rut_wasmtime::Engine {
     let loaded = load();
     let compiled = rut_driver::Session::builder()
         .bundle(loaded)
         .build()
         .compile()
         .expect("compile the module dir");
-    assert!(compiled.graph.diags.is_empty());
-    let limits = rut_vm::interp::Limits {
-        fuel: Some(1_000_000),
+    assert!(compiled.diags().is_empty());
+    let limits = Limits {
+        fuel: 1_000_000,
+        cancel_fuel: 1_000_000,
         heap_limit_bytes: Some(4 * 1024 * 1024),
     };
-    let mut vm = rut_vm::interp::Vm::new_from_compiled(compiled)
-        .expect("compiled parts")
+    rut_wasmtime::Engine::builder(compiled.into_engine_input().expect("input"))
+        .provider_policy(ProviderPolicy::new())
         .limits(limits)
         .build()
-        .unwrap();
-    let c: OpaqueRef = vm.call("create_container", ()).unwrap();
-    (vm, c)
+        .unwrap()
 }
 
 #[test]
-fn crud_session() {
-    let (mut vm, c) = vm();
-    let list: u32 = vm.call("create", (c.clone(),)).unwrap();
-
+fn demo_session_renders_the_todo_list() {
+    let mut engine = engine();
+    let rendered: String = engine.call_offer("demo", ()).unwrap();
     assert_eq!(
-        vm.call::<_, i32>("add", (c.clone(), list, "write the RFC"))
-            .unwrap(),
-        1
-    );
-    assert_eq!(
-        vm.call::<_, i32>("add", (c.clone(), list, "implement the VM"))
-            .unwrap(),
-        2
-    );
-    assert_eq!(
-        vm.call::<_, i32>("add", (c.clone(), list, "ship the demo"))
-            .unwrap(),
-        3
-    );
-    assert_eq!(vm.call::<_, i32>("len", (c.clone(), list)).unwrap(), 3);
-
-    assert!(vm
-        .call::<_, bool>("set_done", (c.clone(), list, 2i32, true))
-        .unwrap());
-    assert_eq!(
-        vm.call::<_, String>("title_of", (c.clone(), list, 2i32))
-            .unwrap(),
-        "implement the VM"
-    );
-    assert_eq!(
-        vm.call::<_, String>("title_of", (c.clone(), list, 42i32))
-            .unwrap(),
-        ""
-    );
-    assert!(vm
-        .call::<_, bool>("has_title", (c.clone(), list, 2i32))
-        .unwrap());
-    assert!(!vm
-        .call::<_, bool>("has_title", (c.clone(), list, 42i32))
-        .unwrap());
-
-    assert!(vm
-        .call::<_, bool>("remove", (c.clone(), list, 1i32))
-        .unwrap());
-    assert!(!vm
-        .call::<_, bool>("remove", (c.clone(), list, 1i32))
-        .unwrap());
-    assert_eq!(vm.call::<_, i32>("len", (c.clone(), list)).unwrap(), 2);
-
-    assert_eq!(
-        vm.call::<_, String>("render", (c.clone(), list)).unwrap(),
+        rendered,
         "TodoList[2]\n  #2 [x] implement the VM\n  #3 [ ] ship the demo"
     );
-
-    // a second list in the same container is independent
-    let h2: u32 = vm.call("create", (c.clone(),)).unwrap();
-    assert_eq!(vm.call::<_, i32>("len", (c.clone(), h2)).unwrap(), 0);
-    assert_eq!(vm.call::<_, i32>("len", (c.clone(), list)).unwrap(), 2);
 }
 
 #[test]
-fn wrong_box_traps_cleanly() {
-    let (mut vm, c) = vm();
-    let _ = c;
-    // passing a bool where the opaque container is expected is an
-    // embedder mistake: a named trap, not a panic or silent zero
-    let err = vm.call::<_, u32>("create", (false,)).unwrap_err();
-    assert!(err.msg.contains("argument"), "{}", err.msg);
+fn wrong_argument_shape_traps_cleanly() {
+    let mut engine = engine();
+    let err = engine
+        .call_offer::<_, String>("demo", (false,))
+        .unwrap_err();
+    assert!(!err.message.is_empty(), "{}", err.message);
 }

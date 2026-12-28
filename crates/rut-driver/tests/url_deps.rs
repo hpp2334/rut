@@ -16,6 +16,7 @@ use std::collections::BTreeMap;
 use std::path::Path;
 
 mod common;
+use common as rut_vm;
 use common::{
     dep_dir, empty, load, load_packed, pack_zip, pack_zip_primed, packer, write_lock, Table,
 };
@@ -115,7 +116,7 @@ fn resealed(bytes: &[u8], key: &str, text: &str) -> Vec<u8> {
     rut_driver::bundle::write_srczip(&entries).unwrap()
 }
 
-fn linked_program(loaded: &rut_driver::Bundle) -> rut_ir::program::Program {
+fn linked_program(loaded: &rut_driver::Bundle) -> common::TestProgram {
     let mut program = rut_driver::Bundle::builder()
         .root(loaded.root_spec().expect("a parsed archive names its root"));
     for p in loaded.pkgs().iter().cloned() {
@@ -127,16 +128,20 @@ fn linked_program(loaded: &rut_driver::Bundle) -> rut_ir::program::Program {
         .compile()
         .expect("compile the walk");
     assert!(
-        g.graph.diags.is_empty(),
+        common::GraphOutput::from_compiled(g.clone())
+            .diags
+            .is_empty(),
         "{:?}",
-        g.graph
+        common::GraphOutput::from_compiled(g.clone())
             .diags
             .iter()
             .map(|d| d.msg.clone())
             .collect::<Vec<_>>()
             .join("\n")
     );
-    g.graph.program.expect("linked program")
+    common::GraphOutput::from_compiled(g.clone())
+        .program
+        .expect("linked program")
 }
 
 /// Compile + flatten + run one offer.
@@ -152,16 +157,20 @@ fn run_offer<R: rut_vm::interp::Ret>(loaded: rut_driver::Bundle, offer: &str) ->
         .compile()
         .expect("compile the walk");
     assert!(
-        g.graph.diags.is_empty(),
+        common::GraphOutput::from_compiled(g.clone())
+            .diags
+            .is_empty(),
         "{:?}",
-        g.graph
+        common::GraphOutput::from_compiled(g.clone())
             .diags
             .iter()
             .map(|d| d.msg.clone())
             .collect::<Vec<_>>()
             .join("\n")
     );
-    let flat = g.graph.program.expect("linked program");
+    let flat = common::GraphOutput::from_compiled(g.clone())
+        .program
+        .expect("linked program");
     let limits = rut_vm::interp::Limits {
         fuel: Some(2_000_000),
         heap_limit_bytes: Some(16 * 1024 * 1024),
@@ -385,7 +394,13 @@ fn embedder_mount_outranks_the_url_dep() {
         .build()
         .compile()
         .expect("compile the offered world");
-    assert!(g.graph.program.is_some(), "{:?}", g.graph.diags);
+    assert!(
+        common::GraphOutput::from_compiled(g.clone())
+            .program
+            .is_some(),
+        "{:?}",
+        common::GraphOutput::from_compiled(g.clone()).diags
+    );
 }
 
 #[test]
@@ -527,24 +542,20 @@ fn a_cold_depot_records_the_url_dep_and_the_use_fails_at_compile() {
         .build()
         .compile()
         .expect("the run composes; the miss is a compile diagnostic");
-    assert!(compiled.graph.program.is_none());
+    assert!(common::GraphOutput::from_compiled(compiled.clone())
+        .program
+        .is_none());
     let d = compiled
-        .graph
-        .diags
+        .diags()
         .iter()
         .find(|d| d.msg.contains("util") && d.msg.contains("cannot resolve"))
         .unwrap_or_else(|| {
             panic!(
                 "the use head miss is diagnosed: {:?}",
-                compiled
-                    .graph
-                    .diags
-                    .iter()
-                    .map(|d| &d.msg)
-                    .collect::<Vec<_>>()
+                compiled.diags().iter().map(|d| &d.msg).collect::<Vec<_>>()
             )
         });
-    assert_eq!(d.file.as_deref(), Some("app"));
+    assert_eq!(d.file, "app");
     assert!(d.msg.contains("deps"), "{}", d.msg);
     assert!(
         !app.join(".rut").exists(),
@@ -725,8 +736,10 @@ fn a_gutted_mod_child_is_a_ledger_row_and_the_compile_names_it() {
         .build()
         .compile()
         .expect("the run composes; the miss is a compile diagnostic");
-    assert!(compiled.graph.program.is_none());
-    let err = &compiled.graph.diags[0].msg;
+    assert!(common::GraphOutput::from_compiled(compiled.clone())
+        .program
+        .is_none());
+    let err = &common::GraphOutput::from_compiled(compiled.clone()).diags[0].msg;
     assert!(err.contains("grid"), "{err}");
     assert!(
         !app.join(".rut").exists(),

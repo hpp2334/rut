@@ -145,50 +145,55 @@ function merge_sort(xs: [i32]) {
 
 // ---- the container ----
 
-/// The host-held bank: one opaque box around the data being sorted.
-/// `create` boxes it; every offer function takes it back as its first argument
-/// and recovers it with `opaque::downcast<T>` (a wrong box is `nil`).
-struct Bank {
-    data: [i32];
-}
-
 // ---- the host surface (offer function = callable by the embedder) ----
-
-offer function create() -> opaque {
-    let b: ?Bank = Bank { data: [] };
-    return opaque(b);
+//
+// State crosses as a comma-separated i32 list — no opaque handle crosses
+// the host boundary (opaque erasure boxes stay package-internal).
+function parse_ints(s: str) -> [i32] {
+    let out: [i32] = [];
+    let n = s.len();
+    let i: i32 = 0;
+    while (i < n) {
+        let neg = false;
+        if (s.code_at(i) == 45) {
+            neg = true;
+            i += 1;
+        }
+        let v: i64 = 0;
+        while (i < n) {
+            let c = s.code_at(i);
+            if (c < 48 || c > 57) { break; }
+            v = v * 10 + ((c - 48) as i64);
+            i += 1;
+        }
+        let x: i32 = when (neg) { true -> -(v as i32), else -> v as i32 };
+        out.push(x);
+        if (i < n && s.code_at(i) == 44) { i += 1; }
+    }
+    return out;
 }
 
-/// Host-supplied data, one element per call — exact inputs.
-offer function push(c: opaque, x: i32) {
-    let b = opaque::downcast<?Bank>(c);
-    let xs: [i32] = b!!.data;
-    xs.push(x);
+function encode_ints(xs: [i32]) -> str {
+    let out = "";
+    for (let i = 0; i < xs.len(); i += 1) {
+        if (i > 0) { out = f"{out},{xs[i]}"; }
+        else { out = f"{xs[i]}"; }
+    }
+    return out;
 }
 
-/// Replace the bank with `n` deterministic pseudo-random values — a
-/// Numerical-Recipes LCG over `seed`, folded into 0..1000 — so one call
-/// sizes the whole input; no host round-trip per element. The wrapping
-/// `x.wrapping_mul(y)`/`wrapping_add` methods keep the u32 math in range
-/// (plain `*`
-/// traps; plain `<<` would too — xorshift is out).
-offer function fill(c: opaque, n: u32, seed: u32) {
-    let b = opaque::downcast<?Bank>(c);
+offer function fill(n: u32, seed: u32) -> str {
     let fresh: [i32] = [];
-    let x = seed | 1;         // the LCG needs an odd state
+    let x = seed | 1;
     for (let i = 0; i < n as i32; i += 1) {
         x = (x.wrapping_mul(1664525)).wrapping_add(1013904223);
         fresh.push((x % 1000) as i32);
     }
-    b!!.data = fresh;
+    return encode_ints(fresh);
 }
 
-/// Sort the bank in place. The `str` return is the error channel:
-/// `""` means success; an unknown name answers its message —
-/// an ordinary value, not a trap.
-offer function sort(c: opaque, algo: str) -> str {
-    let b = opaque::downcast<?Bank>(c);
-    let xs: [i32] = b!!.data;
+offer function sort(state: str, algo: str) -> (str, str) {
+    let xs = parse_ints(state);
     let unknown = false;
     when (algo) {
         "insertion" -> { insertion_sort(xs); },
@@ -199,61 +204,36 @@ offer function sort(c: opaque, algo: str) -> str {
         else        -> { unknown = true; },
     }
     if (unknown) {
-        return f"unknown algorithm: {algo}";
+        return ("", f"unknown algorithm: {algo}");
     }
-    return "";
+    return (encode_ints(xs), "");
 }
 
-offer function len(c: opaque) -> i32 {
-    let b = opaque::downcast<?Bank>(c);
-    let xs: [i32] = b!!.data;
-    return xs.len();
+offer function len(state: str) -> i32 {
+    return parse_ints(state).len();
 }
 
-/// Element `i`, or `0` past the end — pair with `has`.
-offer function get(c: opaque, i: i32) -> i32 {
-    let b = opaque::downcast<?Bank>(c);
-    let xs: [i32] = b!!.data;
-    if (i < 0 || i >= xs.len()) {
-        return 0;
-    }
+offer function get(state: str, i: i32) -> i32 {
+    let xs = parse_ints(state);
+    if (i < 0 || i >= xs.len()) { return 0; }
     return xs[i];
 }
 
-offer function has(c: opaque, i: i32) -> bool {
-    let b = opaque::downcast<?Bank>(c);
-    let xs: [i32] = b!!.data;
+offer function has(state: str, i: i32) -> bool {
+    let xs = parse_ints(state);
     return i >= 0 && i < xs.len();
 }
 
-/// The machine-checkable form: a JSON array — `[1, 2, 3]`. One string
-/// crosses, so the host can assert a whole result in one compare.
-offer function serialize(c: opaque) -> str {
-    let b = opaque::downcast<?Bank>(c);
-    let xs: [i32] = b!!.data;
+offer function serialize(state: str) -> str {
+    let xs = parse_ints(state);
     let out = "[";
     for (let i = 0; i < xs.len(); i += 1) {
-        if (i > 0) {
-            out = f"{out}, ";
-        }
+        if (i > 0) { out = f"{out}, "; }
         out = f"{out}{xs[i]}";
     }
     return f"{out}]";
 }
 
-/// The human listing the embedder prints.
-offer function render(c: opaque) -> str {
-    let b = opaque::downcast<?Bank>(c);
-    let xs: [i32] = b!!.data;
-    let out = f"Bank[{xs.len()}]";
-    for (let v of xs) {
-        out = f"{out} {v}";
-    }
-    return out;
-}
-
-offer function is_sorted(c: opaque) -> bool {
-    let b = opaque::downcast<?Bank>(c);
-    let xs: [i32] = b!!.data;
-    return sorted_up(xs);
+offer function is_sorted(state: str) -> bool {
+    return sorted_up(parse_ints(state));
 }

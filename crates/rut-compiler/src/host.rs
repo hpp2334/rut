@@ -15,34 +15,34 @@
 //! An async row is one row whose return shape is `Shape::future(answer)`
 //! (`host async function` is sugar over a signature returning
 //! `Future<T>`): the call site is an ordinary host call, the laid
-//! thunk answers `Future<T>`, and the embedder registers one `async`
-//! handler with `rut_vm::register_async!`.
+//! thunk answers `Future<T>`, and the embedder registers one async host
+//! row under its planned `HostBindingId` through the host-binding driver.
 
 use crate::filed::InFile;
 use crate::pkg::Compile;
 
 use crate::keyed::{BodyCode, HostBodyCode};
-use crate::keyed::NativeTable;
 use crate::pkg::state::TcResult;
 use crate::session::files::{ModuleFileSpan, PkgFiles};
+use rut_abi::shape::{self, Node, Shape};
 use rut_ast::lexer::diag::Diag;
-use rut_ast::{Ast, Handle, ItemRef, Linkage, MethodRef, ParamRef, TyRef, Vis};
-use rut_ir::types::{Shape, TypeId, TY_NIL, TY_OPAQUE, TY_U32};
+use rut_ast::{Ast, Handle, ItemRef, Linkage, ParamRef, TyRef, Vis};
+use rut_ir::types::TypeId;
 
 use crate::identity::Spec;
 use crate::keyed::{BodyKey, HostRowRecord, NodeId, NodeKey, TypeKey};
 use crate::module_tree::ModuleId;
-use crate::session::{HostBindings, HostKey, HostRow, PackageTable};
+use crate::session::{HostBindingId, HostBindings, HostKey, HostRow, PackageTable};
 
 /// A crossing-set type annotation's resolved id → its boot `TypeId`:
 /// the primitives, `str`/`bytes`, and `opaque`. A qualified/generic
 /// name is `None` — everything else a host signature may spell as a
 /// leaf is a row error.
-fn crossing_ty_id(id: rut_ir::sym::IdentId) -> Option<TypeId> {
+fn crossing_ty_id(id: rut_ir::sym::IdentId) -> Option<shape::TypeId> {
     if id == rut_ir::sym::OPAQUE {
-        Some(TY_OPAQUE)
+        Some(shape::TY_OPAQUE)
     } else {
-        rut_ir::sym::primitive_ty(id)
+        rut_ir::sym::primitive_ty(id).map(|t| shape::TypeId::from_bits(t.as_bits()))
     }
 }
 
@@ -81,7 +81,7 @@ fn annotation_shape(fname: &str, tyname: &str, ast: &Ast, t: TyRef) -> Result<Sh
     // checked below; `Shape::opt`/`tuple`'s const panics are the
     // binding-side mirror). Nested tuples are spellable, so the cap is
     // reachable from source.
-    if shape_nodes(ast, t) > rut_ir::types::SHAPE_CAP {
+    if shape_nodes(ast, t) > shape::SHAPE_CAP {
         return Err(format!(
             "host function `{fname}`: `{tyname}` — a host signature's shape is at most 16 nodes"
         ));
@@ -239,11 +239,7 @@ pub(crate) fn row_of(
                 // a host future answers one crossing shape, never a
                 // tuple — refuse at the row's span before Shape::future
                 // would panic in const evaluation
-                if shape
-                    .nodes()
-                    .iter()
-                    .any(|n| matches!(n, rut_ir::types::Node::Tuple(_)))
-                {
+                if shape.nodes().iter().any(|n| matches!(n, Node::Tuple(_))) {
                     return Err((
                         sp,
                         format!(
@@ -251,7 +247,7 @@ pub(crate) fn row_of(
                         ),
                     ));
                 }
-                if shape.nodes().len() >= rut_ir::types::SHAPE_CAP {
+                if shape.nodes().len() >= shape::SHAPE_CAP {
                     return Err((
                         sp,
                         format!(
@@ -262,7 +258,7 @@ pub(crate) fn row_of(
             }
             shape
         }
-        None => Shape::elem(TY_NIL),
+        None => Shape::elem(shape::TY_NIL),
     };
     // `async` is sugar over `Future<T>`: the row's ret shape carries the
     // future wrapper, exactly as its declared `DeclSpec` ret key does
@@ -278,7 +274,7 @@ pub(crate) fn row_of(
     // unchanged). A type parameter named in the value signature is
     // the ordinary non-crossing refusal above.
     let type_params = sf.generics.len();
-    let mut ptys = vec![Shape::elem(TY_U32); type_params];
+    let mut ptys = vec![Shape::elem(shape::TY_U32); type_params];
     ptys.extend(ptys_value);
     Ok(HostRow {
         key: HostKey::for_decl(spec, file, &fname, engine_builtin),
@@ -287,6 +283,43 @@ pub(crate) fn row_of(
         type_params,
         is_pub: sf.vis() == Vis::Pub,
     })
+}
+
+/// Rebuild a shape from prefix nodes starting at `at`.
+fn shape_from_nodes(nodes: &[Node], at: &mut usize) -> Shape {
+    let node = nodes[*at];
+    *at += 1;
+    match node {
+        Node::Elem(id) => Shape::elem(id),
+        Node::Opt => {
+            let inner = shape_from_nodes(nodes, at);
+            Shape::opt(inner)
+        }
+        Node::Future => {
+            let inner = shape_from_nodes(nodes, at);
+            Shape::future(inner)
+        }
+        Node::Tuple(n) => {
+            let mut parts = Vec::with_capacity(n as usize);
+            for _ in 0..n {
+                parts.push(shape_from_nodes(nodes, at));
+            }
+            Shape::tuple(&parts)
+        }
+    }
+}
+
+/// The answer-only inner shape of a host row return (strips one leading
+/// `Future` wrapper).
+pub(crate) fn answer_shape(ret: Shape) -> (Shape, bool) {
+    let nodes = ret.nodes();
+    if matches!(nodes.first(), Some(Node::Future)) {
+        let mut at = 1usize;
+        let inner = shape_from_nodes(nodes, &mut at);
+        (inner, true)
+    } else {
+        (ret, false)
+    }
 }
 
 /// One declared host row before `lay` resolves its shapes: its demand
@@ -367,62 +400,60 @@ pub(crate) fn rows_of(files: &PkgFiles, spec: &Spec, engine_builtin: bool) -> Ve
         .collect()
 }
 
-/// The pure compiler binding pass: every distinct host identity the
-/// loaded packages can declare — `Linkage::Host` rows plus the
-/// host-backed intrinsic rows (`reflect_*` free declarations,
-/// `StackTrace`/`Weak` member rows) — mapped to dense binding ids in
-/// sorted key order.
+/// The one shared demand identity law: a declared host row's `RowHash`
+/// and program-wide `HostBindingId = u32(hash(Spec, RowHash))`, computed
+/// through `rut-abi::provider::{RowSpec, row_hash, host_binding_id}`.
+/// `bindings_of` and the Linker both call this helper so the public
+/// mapping, the emitted demand and the guest import field cannot drift.
+#[allow(clippy::too_many_arguments)] // the RowSpec fields are the shared demand identity inputs
+pub(crate) fn demand_ids(
+    spec: &Spec,
+    package_name: &str,
+    module_path: &str,
+    leaf: &str,
+    type_params: u32,
+    params: &[rut_abi::shape::Shape],
+    ret: rut_abi::shape::Shape,
+    is_async: bool,
+) -> (u64, u32) {
+    let row_hash = rut_abi::provider::row_hash(&rut_abi::provider::RowSpec {
+        package_name,
+        module_path,
+        leaf,
+        type_params,
+        params,
+        ret,
+        is_async,
+    });
+    let binding_id = rut_abi::provider::host_binding_id(spec.hash(), row_hash);
+    (row_hash, binding_id)
+}
+
+/// The pure compiler binding pass: every declared host row in the loaded
+/// packages mapped by `HostKey` to its computed `HostBindingId` (the
+/// shared `demand_ids` law). Intrinsic/builtin rows are lowered to
+/// `rut:runtime` calls and carry no provider demand binding.
 pub(crate) fn bindings_of(table: &PackageTable) -> HostBindings {
-    let mut keys: Vec<HostKey> = Vec::new();
+    let mut entries: Vec<(HostKey, HostBindingId)> = Vec::new();
     for (spec, pkg) in table.packages() {
         for r in collect(&pkg.files, spec, pkg.engine_builtin).0 {
-            keys.push(r.row.key);
-        }
-        for m in pkg.files.modules() {
-            if pkg.files.is_broken(m) {
-                continue;
-            }
-            let ast = pkg.files.ast(m);
-            for it in pkg.files.items(m) {
-                match it {
-                    ItemRef::Fn(fh) => {
-                        let fd = fh.get(ast);
-                        if !matches!(fd.linkage(), Linkage::Intrinsic) {
-                            continue;
-                        }
-                        if NativeTable::get().lookup(None, fd.name.ident).is_some() {
-                            continue;
-                        }
-                        let leaf = pkg.files.text(InFile::new(m, fd.name.span));
-                        keys.push(HostKey::for_decl(spec, m, leaf, pkg.engine_builtin));
-                    }
-                    ItemRef::Struct(sh) => {
-                        let sd = sh.get(ast);
-                        if !matches!(sd.linkage(), Linkage::Intrinsic) {
-                            continue;
-                        }
-                        for mr in &sd.methods {
-                            let MethodRef::Method(mh) = mr else {
-                                continue;
-                            };
-                            let md = mh.get(ast);
-                            let Some(e) =
-                                NativeTable::get().lookup(Some(sd.name.ident), md.name.ident)
-                            else {
-                                continue;
-                            };
-                            if e.class != crate::keyed::IntrinsicClass::HostBacked {
-                                continue;
-                            }
-                            keys.push(HostKey::for_decl(spec, m, e.host, pkg.engine_builtin));
-                        }
-                    }
-                    _ => {}
-                }
-            }
+            let module_path = pkg.modules.module_path(r.module);
+            let row = r.row;
+            let (ret_shape, is_async) = answer_shape(row.ret);
+            let (_row_hash, binding_id) = demand_ids(
+                spec,
+                spec.pkg(),
+                module_path,
+                row.name(),
+                row.type_params as u32,
+                row.params(),
+                ret_shape,
+                is_async,
+            );
+            entries.push((row.key, HostBindingId::from_bits(binding_id)));
         }
     }
-    HostBindings::from_keys(keys)
+    HostBindings::from_entries(entries)
 }
 
 /// The unit's own host rows, laid.
@@ -502,6 +533,9 @@ impl Compile<'_> {
             let params_keys: Vec<TypeKey> =
                 params_ids.iter().map(|t| self.types.key_of(*t)).collect();
             let ret_key = self.types.key_of(ret_id);
+            let (ret_shape, is_async) = answer_shape(row.ret);
+            let module_path: Box<str> = pkg.modules.module_path(module).into();
+            let leaf_text: Box<str> = leaf.text.clone();
             let record = HostRowRecord {
                 key: body_key.clone(),
                 decl,
@@ -509,6 +543,11 @@ impl Compile<'_> {
                 params: params_keys,
                 ret: ret_key,
                 type_params: row.type_params,
+                params_shapes: row.params.clone(),
+                ret_shape,
+                is_async,
+                module_path,
+                leaf: leaf_text,
             };
             self.build.define_body(
                 body_key,

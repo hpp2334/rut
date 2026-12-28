@@ -4,18 +4,19 @@ rut's memory management is **reference counting with deterministic
 destructors and no collector**. An object is destroyed the moment its
 last strong reference goes away — at a knowable statement, not "at some
 future GC". The cost is honesty about cycles: a strong cycle never
-reaches zero, so it lives until the VM is torn down. rut makes that a
-stated rule and ships `Weak<T>` as the first-struct answer, instead of
-hiding it behind a collector.
+reaches zero, so it lives until the engine session is torn down. rut
+makes that a stated rule and ships `Weak<T>` as the first-struct answer,
+instead of hiding it behind a collector.
 
 ## Everything is a cell
 
 Every non-primitive value — strings, byte buffers, arrays, records,
-enums, interface objects, erasure boxes, nullable boxes, coroutine frames —
-is a heap cell. Each cell starts with a header: a refcount, a type id,
-and a few flags. The counts are plain integers: a VM runs on one thread
-with one heap and nothing is ever shared, so there are no atomics
-anywhere in the heap.
+enums, interface objects, erasure boxes, nullable boxes, future cells
+and async state records — is a heap cell. The heap lives in the guest's
+shared linear memory under the `rut-runtime` allocator: each cell starts
+with a header (a refcount, a type descriptor reference, flags). One rut
+program runs on one guest execution with one runtime heap and no
+atomics, so the counts are plain integers.
 
 Because assignments and passes copy *handles*, not payloads, the
 refcount traffic is exactly the aliasing the program performs:
@@ -37,29 +38,34 @@ offer function main() {
 a == b: true
 ```
 
-The compiler knows every register's static type, so it emits
-ref-aware moves only where references flow; scalar code pays nothing.
-Function boundaries do the paired inc/dec; a flat primitive buffer's
-element traffic is plain slot moves.
+The compiler knows every binding's static type, so it emits ref-aware
+moves only where references flow; scalar code pays nothing. Function
+boundaries do the paired inc/dec; a flat primitive buffer's element
+traffic is plain slot moves.
 
-## Deterministic destruction
+## Deterministic destruction — queued disposal
 
 When a count reaches zero, destruction runs in a fixed order:
 
-1. **Weak boxes null first, then the `[disposal]` member.** A type
-   carrying a `[disposal]`-marked member gets it called —
-   `(self, cx: DisposalContext)`, the engine minting the cx — the
-   engine pins the dying cell, queues the call, and the interpreter
-   drains the queue at call boundaries. One marked member per struct;
-   `import { DisposalContext } from "builtin"` brings the cx type in. Fields
-   release after the body returns.
-2. **Fields release in declaration order**, recursively — a dying
-   record's strings, arrays, and boxes release their own references, so
-   nothing is pinned until VM shutdown just because its owner died.
-3. **Host opaques run their Rust `Drop` at the same point.** A host
-   handle registered by the embedder releases its socket, texture, or
-   thread when the last script reference disappears — never "someday at
-   GC" (see [the host boundary](host-boundary.md)).
+1. **Weak boxes null first, then the cell is pinned and queued.** A type
+   carrying a `[disposal]` member gets it called — the signature is
+   `(self, cx: DisposalContext)`, the engine minting the cx. Cell death
+   does not re-enter user code inline: the dying cell is pinned, every
+   weak watching it is nulled *before any user code runs*, and the cell
+   is queued. The runtime drains the disposal queue at call and drive
+   boundaries (`rut_runtime_drain`), LIFO, looping until it is empty; the
+   dispose body runs with the pinned cell, then fields release in
+   declaration / sum / array / opaque / closure order.
+2. **Fields release**, recursively — a dying record's strings, arrays,
+   and boxes release their own references, so nothing is pinned until
+   session teardown just because its owner died.
+3. **Provider opaque handles are host-table handles.** A provider
+   handle's translation/refcount table lives in `rut-host`
+   (`OpaqueTable`); the last guest drop decrements the global refcount,
+   and a queued normal last-drop release is flushed at the same ordered
+   boundary (or by the terminal reset transaction). Provider-local
+   handles are dropped through the provider ABI; provider resources
+   release deterministically at reset/drop.
 
 ```rut
 import { DisposalContext } from "builtin";
@@ -97,11 +103,14 @@ time you cannot point at in your own code.
 Two edge rules worth knowing:
 
 - **Refcount overflow pins.** If a counter would exceed its maximum,
-  the object is deliberately immortalized (and logged) rather than
-  wrapping — the same rule Swift uses.
-- **Weak boxes null first.** When a cell with weak watchers dies, every
-  `Weak` box to it is nulled *before* any user code runs — a dispose
-  body that calls `upgrade()` sees `nil`, deterministically.
+  the object is deliberately immortalized rather than wrapping.
+- **Static data is immortal.** The static pool holds only immutable
+  language data — `str` literal cells/buffers — plus metadata,
+  descriptors, vtables, trace/release/disposal table indices. Static
+  addresses carry the rc sentinel: clone and drop are no-ops, a weak
+  watching static yields `nil`, and static data is never written or
+  freed. `bytes` and composites allocate fresh heap cells at their
+  literal sites.
 
 ## Weak references
 
@@ -150,58 +159,50 @@ does not close a strong cycle.
 ## The cycle policy
 
 **A strong cycle is a leak — deterministically.** Its members live
-until the VM is dropped; no collector ever runs, no pass interrupts
-execution, and destructor ordering never surprises you. Guidance is
-lint-level, not runtime:
+until the engine session is dropped; no collector ever runs, no pass
+interrupts execution, and destructor ordering never surprises you.
+Guidance is lint-level, not runtime:
 
-- resource-holding types (types with `[disposal]` members or host
+- resource-holding types (types with `[disposal]` members or provider
   handles) must not participate in strong cycles;
 - parent/child and observer shapes take `Weak` back-pointers;
 - pure-data cycles are harmless — they cost only memory.
 
-You are not left alone with the rule: debug builds assert refcount
-discipline (retain/release pairing, no underflow, no double free), and
-at teardown the VM emits a **leak report** — surviving objects grouped
-by type with allocation sites — which is the primary tool for hunting
-accidental cycles. Behavior is fully deterministic, so a leak
-reproduces exactly.
-
 ## The self-managed heap
 
-Host code may use `std` freely, but every byte backing a rut value is
-allocated through the VM's own heap manager. The discipline is the
-point, not the allocator:
+Every byte backing a rut value is allocated through the `rut-runtime`
+heap allocator inside the guest's shared linear memory. The discipline
+is the point, not the allocator:
 
-- **Cells** come from fixed-size arena chunks with freelists; a dead
-  slot is reused by the next mint.
+- **Cell allocation** draws from the runtime heap and clears new state
+  records; freed slots are reused.
 - **Variable-size payloads** (string octets, array element runs) live
-  in size-classed blocks that never move; in-place geometric growth
-  keeps append loops linear, and freelists recycle the common sizes.
-- **Immortal singletons** — interned string literals, enum variants —
-  live in a slab freed only at VM drop, carrying the "no refcount"
-  sentinel.
-- **Nothing compacts.** The heap never moves cells, which is precisely
-  what lets the boundary hand Rust zero-copy views into buffers
-  (see [the host boundary](host-boundary.md)).
+  in refcounted blocks; a slice shares the block (O(1)), and a write
+  requires sole ownership — a shared block is copied before the first
+  append.
+- **Static data** lives between `STATIC_BASE` and `static_end` in the
+  linear memory and is immutable/immortal as above.
+- **The heap limit** is a recorded byte cap (`rut_runtime_init`), not
+  the OS: allocations check it before any write, and exceeding it takes a
+  terminal `OutOfMemory` trap → ordered hard reset. `sizeof` is not a
+  C-ABI surface; the runtime's live/peak counters (`heap_used`/
+  `heap_peak`) report exact accounted bytes.
 
 Why self-manage instead of using the host's allocator?
 
-1. **Budgets.** An embedder can say "this script gets N bytes" and get
-   a clean, resumable out-of-memory trap instead of an OS abort.
-   `vm.heap_usage()` is exact because every allocation is accounted.
-2. **Teardown.** `Vm::drop` frees the whole heap in slab units after
-   the leak report; nothing per-object leaks past the VM — important
-   for wasm pages and plugin hosts that spawn and kill scripts.
-3. **Leak reporting** walks the VM's own headers, which requires the
-   VM's own headers everywhere.
+1. **Budgets.** An embedder can say "this session gets N bytes" and get
+   a loud terminal `OutOfMemory` reset instead of an OS abort.
+   `heap_used()` is exact because every allocation is accounted.
+2. **Teardown.** A terminal reset drops and recreates the Store, memory,
+   and table (and resets providers) — nothing per-object leaks past the
+   session — important for wasm pages and plugin hosts that spawn and
+   kill scripts.
+3. **Static/weak/disposal discipline** needs the runtime's own headers
+   everywhere.
 
-The budget check runs *before* any write — a failed allocation leaves
-the heap byte-identical — and traps resumably: drop references until
-the retry fits and resume; a larger budget means a rebuilt VM, since
-the limit is construct-time and the runtime budget is read-only. See
-the reference on [resource limits](../reference/resource-limits.md) for
-the full knob set, and [the bytecode VM](the-vm.md) for how budgets
-interleave with execution.
+See the reference on [resource limits](../reference/resource-limits.md)
+for the full knob set and [the execution engine](the-engine.md) for the
+runtime/layout contract.
 
 ## What this buys you
 
@@ -209,7 +210,7 @@ interleave with execution.
   is organized around. If your script opened something, the closing
   statement is knowable.
 - **No pauses.** There is no collection pass; destruction happens
-  inline at release-to-zero, so nothing ever interrupts a frame.
+  through a boundary drain, so nothing ever interrupts a frame.
 - **A small, honest mental model.** Sharing is by reference, copies are
   built explicitly (see [everything is a value](everything-is-a-value.md)),
   lifetimes are refcounts, and the one thing refcounts cannot do —

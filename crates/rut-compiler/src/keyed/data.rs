@@ -9,8 +9,35 @@ use crate::module_tree::ModuleId;
 
 use super::key::{BodyKey, BoundRow, ConstValue, IfaceKey, NativeId, NodeKey, TypeKey};
 use crate::session::HostKey;
-use rut_ir::program::Linkage;
 use rut_ir::types::TypeId;
+use rut_ir::Linkage;
+
+/// One interface method descriptor (semantic vocabulary carried by the
+/// compiler's type table and the private Linker).
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct IfaceMethod {
+    pub(crate) name: Name,
+    /// the full signature — a receiver member's `params[0]` IS the
+    /// receiver (the interface's own object type); a static member
+    /// spells plain parameters only
+    pub(crate) params: Vec<TypeId>,
+    pub(crate) ret: TypeId,
+}
+
+/// One interface descriptor (semantic vocabulary for vtables/dispatch).
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct IfaceDesc {
+    pub(crate) name: Name,
+    /// the interface declaration's own name — the base every
+    /// instantiation of it keys by
+    pub(crate) base: Name,
+    /// the applied type arguments (placeholder rows for a generic trait's
+    /// declaration descriptor; empty for a non-generic declaration)
+    pub(crate) args: Vec<TypeId>,
+    /// the trait's declared generic parameter count (0 for inst descriptors)
+    pub(crate) generics: usize,
+    pub(crate) methods: Vec<IfaceMethod>,
+}
 
 #[derive(Clone, PartialEq, Eq, Hash, Debug)]
 pub(crate) struct CapabilityKey(pub(crate) Box<str>);
@@ -21,8 +48,6 @@ pub(crate) struct LocalTy(pub(crate) u32);
 pub(crate) struct LocalBody(pub(crate) u32);
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub(crate) struct LocalIface(pub(crate) u32);
-#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
-pub(crate) struct LocalConst(pub(crate) u32);
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub(crate) struct LocalSlot(pub(crate) u32);
 
@@ -168,8 +193,8 @@ pub(crate) struct IfaceMethodKeys {
 }
 
 /// A host body before the Linker runs: its compiler key and the local
-/// type ids of its crossing signature. The Linker resolves the key to a
-/// dense `HostBindingId` and emits `HostFuncCode`.
+/// type ids of its crossing signature. The Linker resolves the key to the
+/// computed `HostBindingId` and emits one host demand / host body row.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct HostBodyCode {
     pub(crate) host_key: HostKey,
@@ -177,14 +202,24 @@ pub(crate) struct HostBodyCode {
     pub(crate) ret: TypeId,
 }
 
-/// One compiled body's code: a rut bytecode body or a host row.
-#[derive(Clone, Debug, PartialEq)]
+/// One retained rut body: typed IR is the canonical emit source.
+#[derive(Clone, Debug)]
+pub(crate) struct RutBody {
+    pub(crate) name: Box<str>,
+    pub(crate) ir: crate::typed::TypedIr,
+    pub(crate) params: Vec<TypeId>,
+    pub(crate) ret: TypeId,
+    pub(crate) n_captures: u32,
+}
+
+/// One compiled body's code: a retained typed body or a host row.
+#[derive(Clone, Debug)]
 pub(crate) enum BodyCode {
-    Rut(rut_ir::program::FuncCode),
+    Rut(RutBody),
     Host(HostBodyCode),
 }
 
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug)]
 pub(crate) struct BodyEntry {
     pub(crate) key: BodyKey,
     pub(crate) code: Option<BodyCode>,
@@ -201,18 +236,6 @@ pub(crate) struct Specialization {
     pub(crate) generic: NodeKey,
     pub(crate) type_args: Vec<TypeKey>,
     pub(crate) body: LocalBody,
-}
-
-#[derive(Clone, PartialEq, Eq, Hash, Debug)]
-pub(crate) enum ConstKey {
-    Module(NodeKey),
-    Value(ConstValue),
-}
-
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub(crate) struct PoolConst {
-    pub(crate) key: ConstKey,
-    pub(crate) value: ConstValue,
 }
 
 #[derive(Clone, Debug)]
@@ -239,6 +262,13 @@ pub(crate) struct HostRowRecord {
     pub(crate) params: Vec<TypeKey>,
     pub(crate) ret: TypeKey,
     pub(crate) type_params: usize,
+    /// the declared cross-boundary shapes (leading type-id leaves included)
+    pub(crate) params_shapes: Vec<rut_abi::shape::Shape>,
+    /// the answer-only inner `T` shape (never a `Future` node)
+    pub(crate) ret_shape: rut_abi::shape::Shape,
+    pub(crate) is_async: bool,
+    pub(crate) module_path: Box<str>,
+    pub(crate) leaf: Box<str>,
 }
 
 #[derive(Clone, Debug)]
@@ -251,7 +281,6 @@ pub(crate) struct PkgCompiledData {
     pub(crate) types: Vec<TypeEntry>,
     pub(crate) ifaces: Vec<IfaceEntry>,
     pub(crate) bodies: Vec<BodyEntry>,
-    pub(crate) consts: Vec<PoolConst>,
     pub(crate) specializations: Vec<Specialization>,
     pub(crate) templates: Vec<Template>,
     pub(crate) offers: Vec<(Name, LocalBody)>,
@@ -364,24 +393,19 @@ impl PkgCompiledData {
                 .map(|b| BodyEntry {
                     key: b.key.in_names(names),
                     code: b.code.as_ref().map(|code| match code {
-                        BodyCode::Rut(fc) => BodyCode::Rut(fc.clone()),
+                        BodyCode::Rut(rb) => BodyCode::Rut(RutBody {
+                            name: rb.name.clone(),
+                            ir: rb.ir.in_names(names),
+                            params: rb.params.clone(),
+                            ret: rb.ret,
+                            n_captures: rb.n_captures,
+                        }),
                         BodyCode::Host(hb) => BodyCode::Host(HostBodyCode {
                             host_key: hb.host_key.clone(),
                             params: hb.params.clone(),
                             ret: hb.ret,
                         }),
                     }),
-                })
-                .collect(),
-            consts: self
-                .consts
-                .iter()
-                .map(|c| PoolConst {
-                    key: match &c.key {
-                        ConstKey::Module(n) => ConstKey::Module(n.clone()),
-                        ConstKey::Value(v) => ConstKey::Value(v.in_names(names)),
-                    },
-                    value: c.value.in_names(names),
                 })
                 .collect(),
             specializations: self
@@ -419,6 +443,11 @@ impl PkgCompiledData {
                     params: h.params.iter().map(|t| t.in_names(names)).collect(),
                     ret: h.ret.in_names(names),
                     type_params: h.type_params,
+                    params_shapes: h.params_shapes.clone(),
+                    ret_shape: h.ret_shape,
+                    is_async: h.is_async,
+                    module_path: h.module_path.clone(),
+                    leaf: h.leaf.clone(),
                 })
                 .collect(),
         }

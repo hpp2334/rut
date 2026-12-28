@@ -7,11 +7,11 @@
 //! the rows are the linked program's own tables, read-only.
 
 mod common;
-
+use common as rut_vm;
 /// One source pkg over the auto core, optionally declaring the
 /// reflect capability. Closure and shape refusals come back as one
 /// span-0 diagnostic.
-fn graph_of(src: &str, reflect: bool) -> rut_compiler::GraphOutput {
+fn graph_of(src: &str, reflect: bool) -> common::GraphOutput {
     let manifest = rut_driver::Manifest {
         builtin: rut_driver::Builtin { reflect },
         ..rut_driver::Manifest::lib("app", &[])
@@ -25,12 +25,9 @@ fn graph_of(src: &str, reflect: bool) -> rut_compiler::GraphOutput {
         .build()
         .compile()
     {
-        Ok(c) => c.graph,
-        Err(e) => rut_compiler::GraphOutput {
-            diags: vec![rut_ast::lexer::diag::Diag::new(
-                rut_ast::lexer::span::Span::new(0, 0),
-                e.msg,
-            )],
+        Ok(c) => common::GraphOutput::from_compiled(c.clone()),
+        Err(e) => common::GraphOutput {
+            diags: vec![common::test_diag(e.msg)],
             program: None,
         },
     }
@@ -40,7 +37,7 @@ fn vm_for(src: &str) -> rut_vm::interp::Vm {
     let out = graph_of(src, true);
     assert!(out.diags.is_empty(), "{:?}", out.diags);
     let prog = out.program.expect("linked program");
-    let hosts = common::engine_hosts(&prog);
+    let hosts = common::HostRegistry::new();
     let limits = rut_vm::interp::Limits {
         fuel: Some(1_000_000),
         heap_limit_bytes: Some(16 * 1024 * 1024),
@@ -133,7 +130,7 @@ offer function main() -> i32 { return 0; }
         out.diags
     );
     assert!(
-        out.diags[0].span.lo > 0,
+        out.diags[0].start > 0,
         "attributed at the use line, not span 0: {:?}",
         out.diags[0]
     );
@@ -455,18 +452,15 @@ fn reexport_world(
         .build()
 }
 
-fn graph_of_world(world: rut_driver::Bundle) -> rut_compiler::GraphOutput {
+fn graph_of_world(world: rut_driver::Bundle) -> common::GraphOutput {
     match rut_driver::Session::builder()
         .bundle(world)
         .build()
         .compile()
     {
-        Ok(c) => c.graph,
-        Err(e) => rut_compiler::GraphOutput {
-            diags: vec![rut_ast::lexer::diag::Diag::new(
-                rut_ast::lexer::span::Span::new(0, 0),
-                e.msg,
-            )],
+        Ok(c) => common::GraphOutput::from_compiled(c.clone()),
+        Err(e) => common::GraphOutput {
+            diags: vec![common::test_diag(e.msg)],
             program: None,
         },
     }
@@ -505,7 +499,7 @@ fn reexport_imports_answer_when_the_importer_declares() {
     ));
     assert!(out.diags.is_empty(), "{:?}", out.diags);
     let prog = out.program.expect("linked program");
-    let hosts = common::engine_hosts(&prog);
+    let hosts = common::HostRegistry::new();
     let limits = rut_vm::interp::Limits {
         fuel: Some(1_000_000),
         heap_limit_bytes: Some(16 * 1024 * 1024),
@@ -575,9 +569,17 @@ fn the_chained_reexport_refuses_once_at_the_use_line() {
         .build()
         .compile()
         .expect("compile");
-    assert!(c.graph.diags.is_empty(), "{:?}", c.graph.diags);
-    let flat = c.graph.program.expect("linked");
-    let hosts = common::engine_hosts(&flat);
+    assert!(
+        common::GraphOutput::from_compiled(c.clone())
+            .diags
+            .is_empty(),
+        "{:?}",
+        common::GraphOutput::from_compiled(c.clone()).diags
+    );
+    let flat = common::GraphOutput::from_compiled(c.clone())
+        .program
+        .expect("linked");
+    let hosts = common::HostRegistry::new();
     let limits = rut_vm::interp::Limits {
         fuel: Some(1_000_000),
         heap_limit_bytes: Some(16 * 1024 * 1024),
@@ -659,7 +661,13 @@ fn the_ambient_qualified_spelling_refuses_through_the_tombstone() {
         .build()
         .compile()
         .expect("compile");
-    assert!(c.graph.diags.is_empty(), "{:?}", c.graph.diags);
+    assert!(
+        common::GraphOutput::from_compiled(c.clone())
+            .diags
+            .is_empty(),
+        "{:?}",
+        common::GraphOutput::from_compiled(c.clone()).diags
+    );
 }
 
 /// The compiled-lane pin (the CLI probe's shape): the packed compiled
@@ -718,11 +726,8 @@ fn the_compiled_dep_lane_gates_the_reexport_origin() {
         .build()
         .compile();
     let diags = match g {
-        Ok(c) => c.graph.diags,
-        Err(e) => vec![rut_ast::lexer::diag::Diag::new(
-            rut_ast::lexer::span::Span::new(0, 0),
-            e.msg,
-        )],
+        Ok(c) => common::GraphOutput::from_compiled(c.clone()).diags,
+        Err(e) => vec![common::test_diag(e.msg)],
     };
     assert_eq!(
         diags.len(),
@@ -768,9 +773,17 @@ fn the_compiled_dep_lane_gates_the_reexport_origin() {
         .build()
         .compile()
         .expect("compile");
-    assert!(g.graph.diags.is_empty(), "{:?}", g.graph.diags);
-    let flat = g.graph.program.expect("linked");
-    let hosts = common::engine_hosts(&flat);
+    assert!(
+        common::GraphOutput::from_compiled(g.clone())
+            .diags
+            .is_empty(),
+        "{:?}",
+        common::GraphOutput::from_compiled(g.clone()).diags
+    );
+    let flat = common::GraphOutput::from_compiled(g.clone())
+        .program
+        .expect("linked");
+    let hosts = common::HostRegistry::new();
     let limits = rut_vm::interp::Limits {
         fuel: Some(1_000_000),
         heap_limit_bytes: Some(16 * 1024 * 1024),

@@ -89,6 +89,11 @@ impl Spec {
     pub fn pkg(&self) -> &str {
         &self.pkg
     }
+
+    /// The package fingerprint (the numeric half of the key).
+    pub fn hash(&self) -> u64 {
+        self.hash
+    }
 }
 
 impl std::fmt::Display for Spec {

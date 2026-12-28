@@ -32,19 +32,47 @@
 use crate::filed::InFile;
 use crate::session::files::PkgFiles;
 use rut_ast::{ItemRef, Vis};
-use rut_ir::program::HostBindingId;
 use rut_ir::{IdentId, Interner};
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 
 use crate::identity::Spec;
 use crate::manifest::Manifest;
 use crate::mods::{ModuleEdges, ModuleSource};
 use crate::module_tree::{ModuleId, ModuleTree, ModuleTreeBuilder, ReexportTarget};
 
+/// The computed runtime id of one host binding (`u32(hash(Spec, RowHash))`).
+/// Every declared host function row carries one; the engine never sees the
+/// compiler's `HostKey`.
+#[repr(transparent)]
+#[derive(Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Debug, Default)]
+pub struct HostBindingId(pub(crate) u32);
+
+impl HostBindingId {
+    /// The id for raw bits (the decode direction — fixtures, the driver's
+    /// mapping pass). No validation: the shared binding-id law assigns
+    /// every id.
+    #[inline]
+    pub const fn from_bits(bits: u32) -> HostBindingId {
+        HostBindingId(bits)
+    }
+
+    /// The raw bits (the encode direction — indexing doors).
+    #[inline]
+    pub const fn as_bits(self) -> u32 {
+        self.0
+    }
+}
+
+impl std::fmt::Display for HostBindingId {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "{}", self.0)
+    }
+}
+
 /// The compiler-side identity of one host row: its package, its module
-/// row and its leaf name. The VM never sees this value; the Linker maps
-/// it to a dense `HostBindingId` and emits only that plus a display
-/// label.
+/// row and its leaf name. The engine never sees this value; the Linker
+/// resolves it to the computed `HostBindingId` and emits only that plus a
+/// display label.
 #[derive(Clone, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub struct HostKey {
     /// the owning package's identity
@@ -133,8 +161,8 @@ pub struct HostRow {
     /// compile lane resolves them to type ids ONCE per row through
     /// `Types::shape_ty`; the demand side carries them verbatim to the
     /// embedder's contract check.
-    pub(crate) params: Vec<rut_ir::types::Shape>,
-    pub(crate) ret: rut_ir::types::Shape,
+    pub(crate) params: Vec<rut_abi::shape::Shape>,
+    pub(crate) ret: rut_abi::shape::Shape,
     /// the row's declared TYPE parameters (`pub host fn f<T>()`) —
     /// the compiler's own lane. The wire `params` lead with one `u32`
     /// per type parameter (the linked type id crosses prepended), so
@@ -156,12 +184,12 @@ impl HostRow {
 
     /// The row's value-signature parameter shapes (the type-parameter
     /// prefixes included).
-    pub fn params(&self) -> &[rut_ir::types::Shape] {
+    pub fn params(&self) -> &[rut_abi::shape::Shape] {
         &self.params
     }
 
     /// The row's return shape.
-    pub fn ret(&self) -> rut_ir::types::Shape {
+    pub fn ret(&self) -> rut_abi::shape::Shape {
         self.ret
     }
 
@@ -181,61 +209,59 @@ impl HostRow {
     }
 }
 
-/// The pure compiler binding pass's answer: every distinct compiler
-/// `HostKey` mapped to a dense `HostBindingId`, assigned in sorted key
-/// order so the mapping is deterministic for a given package set. The
-/// same map feeds the Linker's `HostFuncCode.binding` and the driver's
-/// post-compile plan.
+/// The pure compiler binding pass's answer: every declared host row's
+/// `HostKey` mapped to the one computed `HostBindingId` law —
+/// `u32(hash(Spec, RowHash))` over the shared `rut-abi::provider` row
+/// descriptor — so the public mapping, the emitted demand and the guest
+/// import field all spell the same id. No dense counter exists.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct HostBindings {
     ids: BTreeMap<HostKey, HostBindingId>,
-    keys: Vec<HostKey>,
+    by_id: BTreeMap<HostBindingId, HostKey>,
 }
 
 impl HostBindings {
-    pub(crate) fn from_keys(keys: impl IntoIterator<Item = HostKey>) -> HostBindings {
-        let set: BTreeSet<HostKey> = keys.into_iter().collect();
+    pub(crate) fn from_entries(
+        entries: impl IntoIterator<Item = (HostKey, HostBindingId)>,
+    ) -> HostBindings {
         let mut ids = BTreeMap::new();
-        let mut ordered = Vec::with_capacity(set.len());
-        for (i, key) in set.into_iter().enumerate() {
-            let id = HostBindingId::from_bits(i as u32);
+        let mut by_id = BTreeMap::new();
+        for (key, id) in entries {
             ids.insert(key.clone(), id);
-            ordered.push(key);
+            by_id.insert(id, key);
         }
-        HostBindings { ids, keys: ordered }
+        HostBindings { ids, by_id }
     }
 
-    /// The dense id of one host key, if the loaded packages declare it.
+    /// The computed binding id of one host key, if the loaded packages
+    /// declare that row.
     pub fn id(&self, key: &HostKey) -> Option<HostBindingId> {
         self.ids.get(key).copied()
     }
 
-    /// The host key a dense id names.
+    /// The host key a computed binding id names.
     pub fn key(&self, id: HostBindingId) -> Option<&HostKey> {
-        self.keys.get(id.as_bits() as usize)
+        self.by_id.get(&id)
     }
 
-    /// Every `(key, id)` pair in dense id order.
+    /// Every `(key, id)` pair in binding-id order.
     pub fn iter(&self) -> impl Iterator<Item = (&HostKey, HostBindingId)> + '_ {
-        self.keys
-            .iter()
-            .enumerate()
-            .map(|(i, k)| (k, HostBindingId::from_bits(i as u32)))
+        self.by_id.iter().map(|(id, key)| (key, *id))
     }
 
-    /// Every host key in dense id order.
+    /// Every host key in binding-id order.
     pub fn keys(&self) -> impl Iterator<Item = &HostKey> + '_ {
-        self.keys.iter()
+        self.by_id.values()
     }
 
     /// The number of distinct host bindings.
     pub fn len(&self) -> usize {
-        self.keys.len()
+        self.by_id.len()
     }
 
     /// Are there no host bindings?
     pub fn is_empty(&self) -> bool {
-        self.keys.is_empty()
+        self.by_id.is_empty()
     }
 }
 

@@ -53,6 +53,31 @@ fn workspace_files() -> (Vec<PathBuf>, Vec<PathBuf>, Vec<String>) {
             }
         }
     }
+    // provider source crates: fixture seam + example-local provider crates
+    let fixtures = root.join("crates/rut-testkit/tests/data/provider-fixtures");
+    if fixtures.is_dir() {
+        for entry in std::fs::read_dir(&fixtures).expect("read provider-fixtures") {
+            let provider = entry.expect("fixture entry").path().join("provider");
+            if provider.join("Cargo.toml").is_file() {
+                crates.push(provider);
+            }
+        }
+    }
+    let examples = root.join("examples");
+    if examples.is_dir() {
+        for entry in std::fs::read_dir(&examples).expect("read examples") {
+            let ex = entry.expect("example entry").path();
+            if !ex.is_dir() {
+                continue;
+            }
+            for sub in std::fs::read_dir(&ex).into_iter().flatten().flatten() {
+                let provider = sub.path().join("provider");
+                if provider.join("Cargo.toml").is_file() {
+                    crates.push(provider);
+                }
+            }
+        }
+    }
     crates.sort();
     assert!(
         crates.len() > 5,

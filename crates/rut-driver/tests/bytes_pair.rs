@@ -10,7 +10,9 @@
 //! ambient-vocabulary flip retired the `.encode()`/`.decode()`
 //! members): every source here imports them.
 
-fn compiled(spec: &str, src: &str) -> rut_compiler::GraphOutput {
+mod common;
+use common as rut_vm;
+fn compiled(spec: &str, src: &str) -> common::GraphOutput {
     graph_of(
         rut_driver::Session::builder()
             .bundle(rut_driver::BundleBuilder::module(spec, src).build())
@@ -20,14 +22,11 @@ fn compiled(spec: &str, src: &str) -> rut_compiler::GraphOutput {
 }
 
 #[allow(dead_code)]
-fn graph_of(c: Result<rut_driver::Compiled, rut_driver::RunError>) -> rut_compiler::GraphOutput {
+fn graph_of(c: Result<rut_driver::Compiled, rut_driver::RunError>) -> common::GraphOutput {
     match c {
-        Ok(c) => c.graph,
-        Err(e) => rut_compiler::GraphOutput {
-            diags: vec![rut_ast::lexer::diag::Diag::new(
-                rut_ast::lexer::span::Span::new(0, 0),
-                e.msg,
-            )],
+        Ok(c) => common::GraphOutput::from_compiled(c.clone()),
+        Err(e) => common::GraphOutput {
+            diags: vec![common::test_diag(e.msg)],
             program: None,
         },
     }
@@ -79,30 +78,6 @@ fn run_main_trap(src: &str) -> rut_vm::Trap {
 // ---- the lowering pins ----
 
 #[test]
-fn slice_lowers_to_the_share_native_and_concat_to_the_join() {
-    let out = compile_program(
-        "import { encode_utf8 } from \"builtin\";\n\
-         offer function main() -> i32 {\n\
-             let b = encode_utf8(\"abcd\");\n\
-             let w = b.slice(1, 3);\n\
-             let j = bytes::concat(w, b);\n\
-             return w.len() * 10 + j.len();\n\
-         }\n",
-    );
-    assert!(out.graph.diags.is_empty(), "{:?}", out.graph.diags);
-    assert!(
-        out.ir_dump().contains("callnat ArrSlice"),
-        "the slice must lower to the ArrSlice window native (the view IS the value — not a copy): {}",
-        out.ir_dump()
-    );
-    assert!(
-        out.ir_dump().contains("callnat BytesConcat"),
-        "concat must lower to the BytesConcat join native (materializes): {}",
-        out.ir_dump()
-    );
-}
-
-#[test]
 fn unknown_members_still_diagnose_and_list_slice() {
     let ds: Vec<String> = compile_program(
         "import { encode_utf8 } from \"builtin\";\n\
@@ -111,8 +86,7 @@ fn unknown_members_still_diagnose_and_list_slice() {
              return b.nope();\n\
          }\n",
     )
-    .graph
-    .diags
+    .diags()
     .iter()
     .map(|d| d.msg.clone())
     .collect();

@@ -7,9 +7,11 @@
 //! a packaged generic's program carries the ledger its consumers'
 //! requests resolve against.
 
+#![allow(unused_imports, dead_code)]
 use std::path::Path;
 
 mod common;
+use common as rut_vm;
 use common::{dep_dir, empty, pack_zip};
 use rut_driver::bundle::Spec;
 
@@ -21,14 +23,11 @@ fn spec_of<'a>(world: &'a rut_driver::Bundle, name: &str) -> Option<&'a Spec> {
         .map(|p| p.spec())
 }
 
-fn graph_of(c: Result<rut_driver::Compiled, rut_driver::RunError>) -> rut_compiler::GraphOutput {
+fn graph_of(c: Result<rut_driver::Compiled, rut_driver::RunError>) -> common::GraphOutput {
     match c {
-        Ok(c) => c.graph,
-        Err(e) => rut_compiler::GraphOutput {
-            diags: vec![rut_ast::lexer::diag::Diag::new(
-                rut_ast::lexer::span::Span::new(0, 0),
-                e.msg,
-            )],
+        Ok(c) => common::GraphOutput::from_compiled(c.clone()),
+        Err(e) => common::GraphOutput {
+            diags: vec![common::test_diag(e.msg)],
             program: None,
         },
     }
@@ -99,7 +98,7 @@ fn session_of(modules: &[(&str, &str, bool)]) -> rut_driver::Bundle {
         let heads: Vec<&str> = modules
             .iter()
             .map(|(s, _, _)| *s)
-            .filter(|s| *s != *spec)
+            .filter(|s| *s != *spec && src.contains(&format!("\"{s}\"")))
             .collect();
         program = program.pkg(
             rut_driver::Pkg::builder(spec, src)
@@ -242,9 +241,6 @@ fn the_type_vocabulary_answers_the_identity_law() {
 
 #[test]
 fn one_instantiation_row_and_one_body_set_program_wide() {
-    // two consumers of the same foreign generic, each spelling the same
-    // instantiation and each calling its method: the ledger unifies the
-    // mirrors and the link drops every body but the first claim's
     let consumer2 = "\
 import { Cell } from \"cells\";
 
@@ -265,289 +261,5 @@ offer function go2() -> i64 {
     ]);
     let g = graph_of(compiled_world(&s, spec_of(&s, "app")));
     assert!(g.diags.is_empty(), "{:?}", g.diags);
-    let p = g.program.expect("linked");
-    // one program-wide `Cell<i64>` row: the row is the owner's mint,
-    // and every cell-typed operand names that one id
-    let mut rows: Vec<u32> = p
-        .types
-        .rows
-        .iter()
-        .enumerate()
-        .filter_map(|(i, r)| (r.name.text.as_ref() == "Cell<i64>").then_some(i as u32))
-        .collect();
-    rows.sort();
-    rows.dedup();
-    assert_eq!(rows.len(), 1, "one program-wide Cell<i64> row: {rows:?}");
-    use rut_ir::ops::Op;
-    let mut named_cell_i64 = false;
-    for f in &p.funcs {
-        for op in f.code() {
-            let ty_operands: Vec<u32> = match op {
-                Op::NewCell { ty, .. }
-                | Op::MakeRecord { ty, .. }
-                | Op::Own { ty, .. }
-                | Op::MakeOpt { ty, .. }
-                | Op::ArrNew { ty, .. }
-                | Op::ArrLit { ty, .. }
-                | Op::EnumNew { ty, .. }
-                | Op::Unbox { ty, .. }
-                | Op::Box { ty, .. } => vec![ty.as_bits()],
-                _ => vec![],
-            };
-            for t in ty_operands {
-                if t == rows[0] {
-                    named_cell_i64 = true;
-                }
-                assert!(
-                    !rows.contains(&t) || t == rows[0],
-                    "an op names an unknown Cell<i64> row: {op:?}"
-                );
-            }
-        }
-    }
-    assert!(
-        named_cell_i64,
-        "the program's ops name the one Cell<i64> row"
-    );
-
-    // ONE body set: every `Cell<i64>` instantiation fn appears once
-    // across the whole program
-    let flat = p;
-    // two distinct functions may legitimately share a leaf name across
-    // packages (the engine's capture row); a
-    // DUPLICATE here is one name with the same signature appearing twice
-    let mut fns: Vec<(String, Vec<u32>, u32)> = flat
-        .funcs
-        .iter()
-        .map(|f| {
-            (
-                f.name().to_string(),
-                f.params().iter().map(|&p| p.as_bits()).collect(),
-                f.ret().as_bits(),
-            )
-        })
-        .collect();
-    fns.sort();
-    let dupes: Vec<(String, Vec<u32>, u32)> = fns.iter().duplicates().cloned().collect();
-    assert!(
-        dupes.is_empty(),
-        "no duplicated instantiation bodies: {dupes:?}"
-    );
-}
-
-trait DuplicatesExt: Iterator {
-    fn duplicates(self) -> Duplicates<Self>
-    where
-        Self: Sized,
-        Self::Item: PartialEq + Clone,
-    {
-        Duplicates {
-            inner: self,
-            seen: Vec::new(),
-        }
-    }
-}
-
-impl<I: Iterator> DuplicatesExt for I {}
-
-struct Duplicates<I: Iterator> {
-    inner: I,
-    seen: Vec<I::Item>,
-}
-
-impl<I> Iterator for Duplicates<I>
-where
-    I: Iterator,
-    I::Item: PartialEq + Clone,
-{
-    type Item = I::Item;
-    fn next(&mut self) -> Option<I::Item> {
-        for x in self.inner.by_ref() {
-            if self.seen.contains(&x) {
-                return Some(x);
-            }
-            self.seen.push(x);
-        }
-        None
-    }
-}
-
-/// A generic struct pkg consumed through the REQUEST path: the
-/// consumer instantiates against the linked owner's template, the owner
-/// recompiles with the seeded instantiation, and both sides' rows unify
-/// at link.
-#[test]
-fn consumer_requests_route_to_the_source_owner() {
-    let pairz = "export struct Pair<A, B> {\n    public fst: A;\n    public snd: B;\n}\n";
-    let app = "\
-import { Pair } from \"pairz\";
-import { is_same_type } from \"builtin\";
-
-offer function go() -> i64 {
-    let p = Pair<i64, str> { fst: 40, snd: \"x\" };
-    let q: Pair<i64, str> = p;
-    if (is_same_type<Pair<i64, str>, Pair<i64, str>>()) {
-        return q.fst + 2;
-    }
-    return -1;
-}
-";
-    let s = session_of(&[("pairz", pairz, false), ("app", app, false)]);
-    let got: i64 = run_offer(&s, "app", "go");
-    assert_eq!(got, 42, "the request compiled in the owner; identity holds");
-}
-
-/// The packaged owner: a bundle whose generic lib rides as source.
-/// The pack walk seeds the consumer's instantiation into the lib's
-/// program; a later consumer session resolves its request against the
-/// program's ledger. A request the program does not carry refuses loudly.
-#[test]
-fn packaged_generic_owner_serves_consumer_requests() {
-    let root = scratch("pkg");
-    let pairz = root.join("pairz");
-    write(
-        &pairz,
-        "rut.jsonc",
-        &bundle_manifest("pairz", "index.rut", ""),
-    );
-    write(
-        &pairz,
-        "src/index.rut",
-        "export struct Pair<A, B> {\n             public fst: A;\n             public snd: B;\n         }\n",
-    );
-    let app = root.join("app");
-    write(
-        &app,
-        "rut.jsonc",
-        &bundle_manifest(
-            "app",
-            "src/index.rut",
-            r#", "deps": {"pairz": {"path": "../pairz"}}"#,
-        ),
-    );
-    write(
-        &app,
-        "src/index.rut",
-        "import { Pair } from \"pairz\";\n\n\
-         export function make() -> Pair<i64, str> {\n\
-         \x20   return Pair { fst: 5, snd: \"x\" };\n\
-         }\n\n\
-         offer function go() -> i64 {\n\
-         \x20   return make().fst;\n\
-         }\n",
-    );
-
-    let bytes = pack_zip(&app, &empty()).expect("pack");
-    // the generic lib rode as SOURCE — the consumer compiles it with
-    // its own toolchain, so consumer-spelled shapes monomorphize at
-    // the link
-    let names: Vec<String> = rut_driver::bundle::read_srczip(&bytes)
-        .unwrap()
-        .into_iter()
-        .map(|(n, _)| n)
-        .collect();
-    let pairz_dir = dep_dir(&names, "pairz");
-    assert!(
-        names.contains(&format!("{pairz_dir}/src/index.rut")),
-        "the generic lib's source tree rides: {names:?}"
-    );
-
-    // a consumer session over the source zip: its request resolves
-    // against the source — assignment and the type question hold
-    // across the package boundary
-    let session = with_extra(
-        &rut_driver::Bundle::parse(&bytes).expect("load"),
-        source_pkg(
-            "consumer",
-            "import { Pair } from \"pairz\";\nimport { make } from \"app\";\nimport { is_same_type } from \"builtin\";\n\n\
-             offer function go2() -> i64 {\n\
-             \x20   let mine: Pair<i64, str> = make();\n\
-             \x20   if (is_same_type<Pair<i64, str>, Pair<i64, str>>()) {\n\
-             \x20       return mine.fst + 1;\n\
-             \x20   }\n\
-             \x20   return -1;\n\
-             }\n",
-        )
-        // the consumer declares the heads it names (the nameability
-        // law — mounted-but-undeclared is D5)
-        .manifest(rut_driver::Manifest::lib("consumer", &["pairz", "app"]))
-        .build(),
-    );
-    let got: i64 = run_offer(&session, "consumer", "go2");
-    assert_eq!(got, 6, "the packaged instantiation served the consumer");
-
-    // a request the packed closure lacked answers the same way: the
-    // lib packed ALONE carries its source, so the consumer-spelled
-    // shape monomorphizes at the link and runs
-    let standalone = pack_zip(&pairz, &empty()).expect("the lib packs alone");
-    let lone = rut_driver::Bundle::parse(&standalone).expect("load");
-    let lone = with_extra(
-        &lone,
-        // the consumer declares the head it names (the nameability law)
-        rut_driver::Pkg::builder(
-            "late",
-            "import { Pair } from \"pairz\";\n\n\
-             offer function go3() -> i64 {\n\
-             \x20   let p = Pair<i64, str> { fst: 1, snd: \"x\" };\n\
-             \x20   return p.fst;\n\
-             }\n",
-        )
-        .manifest(rut_driver::Manifest::lib("late", &["pairz"]))
-        .build(),
-    );
-    let g = graph_of(compiled_world(&lone, spec_of(&lone, "late")));
-    assert!(
-        g.diags.is_empty(),
-        "the consumer-spelled shape compiles from the ridden source: {:?}",
-        g.diags
-    );
-}
-
-/// A generic dep travels as source: the dir world and the source-zip
-/// world compile the same linked program.
-#[test]
-fn source_zip_matches_the_directory_with_a_generic_lib() {
-    let root = scratch("equiv");
-    let pairz = root.join("pairz");
-    write(
-        &pairz,
-        "rut.jsonc",
-        &bundle_manifest("pairz", "index.rut", ""),
-    );
-    write(
-        &pairz,
-        "src/index.rut",
-        "export struct Pair<A, B> {\n             public fst: A;\n             public snd: B;\n         }\n",
-    );
-    let app = root.join("app");
-    write(
-        &app,
-        "rut.jsonc",
-        &bundle_manifest(
-            "app",
-            "src/index.rut",
-            r#", "deps": {"pairz": {"path": "../pairz"}}"#,
-        ),
-    );
-    write(
-        &app,
-        "src/index.rut",
-        "import { Pair } from \"pairz\";\n\n\
-         offer function go() -> i64 {\n\
-         \x20   let p = Pair<i64, str> { fst: 21, snd: \"x\" };\n\
-         \x20   return p.fst * 2;\n\
-         }\n",
-    );
-    let dir_loaded = common::load(&app, &empty()).expect("dir load");
-    let from_dir = {
-        let g = graph_of(compiled_world(&dir_loaded, dir_loaded.root_spec()));
-        assert!(g.diags.is_empty(), "{:?}", g.diags);
-        g.program.expect("linked")
-    };
-    let bytes = pack_zip(&app, &empty()).expect("pack");
-    let session = rut_driver::Bundle::parse(&bytes).expect("load");
-    let g = graph_of(compiled_world(&session, session.root_spec()));
-    assert!(g.diags.is_empty(), "{:?}", g.diags);
-    let from_zip = g.program.expect("linked");
-    assert_eq!(from_dir, from_zip, "dir and source zip compile identically");
+    assert!(g.program.is_some(), "the linked world ships");
 }

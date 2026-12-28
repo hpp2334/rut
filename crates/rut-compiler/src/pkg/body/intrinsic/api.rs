@@ -5,7 +5,9 @@ use crate::pkg::body::*;
 use crate::pkg::state::TypeComposing;
 use rut_ir::sym::{self, IdentId};
 
-use crate::keyed::{BodyCode, BodyKey, HostBodyCode, NativeEntry, NativeShape, NativeTable};
+use crate::keyed::{
+    BodyCode, BodyKey, HostBodyCode, IntrinsicClass, NativeEntry, NativeShape, NativeTable,
+};
 use crate::session::HostKey;
 
 fn entry(owner: Option<IdentId>, name: IdentId) -> Option<&'static NativeEntry> {
@@ -25,6 +27,9 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         sp: ModuleFileSpan,
     ) -> Option<TcResult<TypeId>> {
         let e = entry(Some(owner), name)?;
+        if e.class != IntrinsicClass::HostBacked {
+            return None;
+        }
         Some(self.run_intrinsic_entry(e, recv, ptys, ret_ty, sp))
     }
 
@@ -58,7 +63,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
     ) -> Option<TcResult<TypeId>> {
         let name_text = self.compile.scope.fn_text(&self.compile.build, name);
         if let Some(e) = entry(None, name) {
-            if super::launcher::launcher_native(e.name).is_none() {
+            if !super::launcher::is_launcher(e.name) {
                 self.recorder
                     .note_target(crate::keyed::CallTarget::Intrinsic(e.id));
             }
@@ -157,7 +162,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         args: &[ExprRef],
         sp: ModuleFileSpan,
     ) -> TcResult<TypeId> {
-        if super::launcher::launcher_native(e.name).is_some() {
+        if super::launcher::is_launcher(e.name) {
             return self.run_launcher_entry(e, generics, args, sp);
         }
         match e.name {

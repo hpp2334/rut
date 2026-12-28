@@ -219,22 +219,22 @@ fn mk_tuple_row(types: &mut Types, names: &mut Interner, elems: Vec<TypeId>) -> 
 /// walk that cannot read its node is a miscompile, never a
 /// diagnostic. `i` walks the prefix array; [`Types::shape_ty`] is
 /// `shape(s, &mut 0)`.
-pub(crate) fn shape(s: &rut_ir::types::Shape, i: &mut usize) -> TypeComposing {
+pub(crate) fn shape(s: &rut_abi::shape::Shape, i: &mut usize) -> TypeComposing {
     let node = *s.nodes().get(*i).unwrap_or_else(|| {
         unreachable!("a host row shape ends mid-node (the lowering refused malformed shapes)")
     });
     *i += 1;
     match node {
-        rut_ir::types::Node::Elem(ty) => TypeComposing::from(ty),
-        rut_ir::types::Node::Opt => {
+        rut_abi::shape::Node::Elem(ty) => TypeComposing::from(TypeId::from_bits(ty.as_bits())),
+        rut_abi::shape::Node::Opt => {
             let child = shape(s, i);
             TypeComposing::opt(child)
         }
-        rut_ir::types::Node::Future => {
+        rut_abi::shape::Node::Future => {
             let child = shape(s, i);
             TypeComposing::future(child)
         }
-        rut_ir::types::Node::Tuple(n) => {
+        rut_abi::shape::Node::Tuple(n) => {
             let mut elems = Vec::with_capacity(n as usize);
             for _ in 0..n {
                 elems.push(shape(s, i));

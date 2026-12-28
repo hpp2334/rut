@@ -10,20 +10,18 @@
 //! async body and a trait-object-parameter body included — is a plain
 //! root and checks like any other.
 
+mod common;
 /// One source pkg over the auto core — the chain's graph. Closure and
 /// shape refusals come back as one span-0 diagnostic.
-fn compile(src: &str) -> rut_compiler::GraphOutput {
+fn compile(src: &str) -> common::GraphOutput {
     match rut_driver::Session::builder()
         .bundle(rut_driver::BundleBuilder::module("test", src).build())
         .build()
         .compile()
     {
-        Ok(c) => c.graph,
-        Err(e) => rut_compiler::GraphOutput {
-            diags: vec![rut_ast::lexer::diag::Diag::new(
-                rut_ast::lexer::span::Span::new(0, 0),
-                e.msg,
-            )],
+        Ok(c) => common::GraphOutput::from_compiled(c.clone()),
+        Err(e) => common::GraphOutput {
+            diags: vec![common::test_diag(e.msg)],
             program: None,
         },
     }
@@ -104,12 +102,8 @@ fn a_dead_async_fn_body_is_checked() {
     let boxed_fn = src.find("function dead_boxed").expect("the boxed fn");
     let boxed_lo = (boxed_fn + src[boxed_fn..].find("return w.add2(1);").unwrap()) as u32;
     let boxed_hi = boxed_lo + "return w.add2(1);".len() as u32;
-    let at_async = ds
-        .iter()
-        .any(|d| d.span.lo >= async_lo && d.span.hi <= async_hi);
-    let at_boxed = ds
-        .iter()
-        .any(|d| d.span.lo >= boxed_lo && d.span.hi <= boxed_hi);
+    let at_async = ds.iter().any(|d| d.start >= async_lo && d.end <= async_hi);
+    let at_boxed = ds.iter().any(|d| d.start >= boxed_lo && d.end <= boxed_hi);
     assert!(at_async, "one diagnostic sits at the async call: {ds:?}");
     assert!(at_boxed, "one diagnostic sits at the boxed call: {ds:?}");
 }

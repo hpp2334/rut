@@ -21,7 +21,7 @@ async function countdown(log: Logger, n: u32) {
     let i = n;
     while (i > 0) {
         log.info(f"t-{i}");
-        await sleep(500);       // park here; the loop resumes the task's stack
+        await sleep(500);       // await here; the state record saves the continuation
         i -= 1;
     }
     log.info("lift-off");
@@ -44,18 +44,21 @@ Two consume paths:
 - **`await fut`** — drive it from this async body, or **join** a future
   something else already drives. Legal only inside
   an async function or async block, and only for `Future<..>` values (which
-  is every producer). A future is driven exactly once — its first
-  awaiter's stack, or its own task once launched; everyone else who
-  awaits it is a waiter that wakes with the same answer.
+  is every producer). A future is driven exactly once — started by its
+  first awaiter, or by its own task once launched; everyone else who
+  awaits it is a waiter that wakes with the same answer. The async body
+  is compiled to a heap state record + poll function; `await` saves the
+  live state and returns `PENDING`, never parking a wasm stack.
 - **`launch_future(fut)`** — hand it to the driving loop and keep a
   receipt. Returns a `LaunchedFutureHandle<T>`, which is *not* a future:
-  it cannot be awaited or re-launched. Its `abort()` flags
-  cancellation: a parked task's stack unwinds at once (locals release,
-  `[disposal]` bodies run), a running one dies at its next park.
+  it cannot be awaited or re-launched. Its `abort()` marks
+  cancellation: a running task is flagged and dies at its next cancel
+  check, a waiting task is detached and marked ready to reach one, and
+  state release + `[disposal]` bodies run in the queued drain.
 
-`sleep(ms)` is the one built-in pender — a `Future<nil>` that parks its
-awaiter's task until the VM's clock reaches the deadline. `sleep(0)`
-still parks one tick — a real yield.
+`sleep(ms)` is the one built-in pender — a `Future<nil>` armed on the
+runtime's clock at `now + max(ms, 1)`. `sleep(0)` is `sleep(1)` — a real
+yield.
 
 Both `launch_future` and `sleep` come from `builtin` (auto-mounted — no
 package offer and no `deps` row):
@@ -67,10 +70,10 @@ import { launch_future, sleep } from "builtin";
 ## Who drives?
 
 You never write a driving loop — and neither does the embedder: the
-*engine* owns it. The `rut run` CLI boots the program and calls
-`run_until_idle(Wait::Block)`: the engine drains due tasks, jumps
-the virtual clock to the next timer deadline, and parks on the wake
-cell for host futures, until nothing is pending
+*engine* owns it. The `rut run` CLI boots the program, calls the offer,
+and `drive(Wait::Block)`: the engine drains ready tasks, advances the
+clock to timer deadlines, polls host futures, and waits only on real
+wake sources, until nothing is pending
 ([the embedder's driving
 contract](../reference/embedding.md#the-embedders-driving-contract)).
 So a program launches work from `main` and the output simply appears:
@@ -89,14 +92,15 @@ lift-off
 Launched work outlives `main`: `rut run` drives every launched future
 to completion before exiting — **host-backed included**. A launched
 host async function ([the host futures
-bridge](../reference/host-futures.md)) parks its task on a host future
-backed by a completer
-that a worker thread settles; the CLI parks on the engine's wake cell
-until those answers land, so the run ends only at idle or trap. The
-flip side is law, not a bug: a host worker that never completes hangs
-the run — no wall-clock budget, no hang guard. Cancellation stays
-best-effort: `abort()` flags the task, the worker runs to its
-blocking completion, and the late answer is simply discarded.
+bridge](../reference/host-futures.md)) waits on a host-future record
+whose provider worker signals wake through the provider vtable; the CLI
+waits on the engine's wake sources until those answers land, so the run
+ends only at idle or trap. The flip side is law, not a bug: pending work
+with no wake source is `Unwakeable` and becomes a terminal
+`UnwakeablePending` trap + reset — never an unbounded hang. Cancellation
+stays best-effort: `abort()` reaches the provider's cancel barrier; a
+worker that already started its blocking call runs to completion and the
+late answer is simply discarded.
 
 Calling an async function and awaiting it in the same body is the
 straight-line case; launching is for concurrency — independent work
@@ -192,11 +196,11 @@ while (true) {
 
 `select2(a, b)` races two futures and answers the first-ready side as
 an `Either2` (`is_a()`/`a_value()` or `is_b()`/`b_value()`); the losers
-are cancelled — their parked stacks unwind. A cancelled child never
+are cancelled through the flag + queued drain. A cancelled child never
 wins a race.
 `select_all(futs)` extends the race to a cohort, answering `(i, v)`.
 Joining a launched future's value is live: `await f` on a future
-another task drives **joins** it — the awaiting task parks and wakes
+another task drives **joins** it — the awaiting task registers and wakes
 with the same answer. What stays refused is `await` on the *receipt*:
 `await h` on a `LaunchedFutureHandle` diagnoses — the receipt is not a
 Future and cannot be re-launched. See
@@ -205,10 +209,12 @@ completer surfaces.
 
 ## Parallelism
 
-The language has none: a VM is single-threaded by construction (`!Send`,
-one heap — [the VM](../core-concepts/the-vm.md)); async is the whole
-concurrency story. A host that wants parallelism runs separate VMs —
-rut defines no surface for sharing between them.
+The language has none: one guest execution runs single-threaded with one
+shared linear memory and one runtime heap ([the execution
+engine](../core-concepts/the-engine.md)); async is the whole concurrency
+story. A host that wants parallelism runs separate engine sessions or
+provider worker threads — rut defines no surface for sharing guest cells
+between them.
 
 ## Put it together
 

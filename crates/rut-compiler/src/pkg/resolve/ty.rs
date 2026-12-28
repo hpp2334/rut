@@ -102,7 +102,7 @@ impl Compile<'_> {
                 .map(|&p| self.subst_carried_sig(p, base_ident, id, &env))
                 .collect();
             let ret = self.subst_carried_sig(tm.ret, base_ident, id, &env);
-            methods.push(rut_ir::program::IfaceMethod {
+            methods.push(crate::keyed::IfaceMethod {
                 name: tm.name.clone(),
                 params,
                 ret,

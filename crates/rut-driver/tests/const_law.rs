@@ -9,6 +9,8 @@
 //! A const binding reassigned inside a closure hits the same error
 //! through the shared compiler lane (the capture law is untouched).
 
+mod common;
+use common as rut_vm;
 use std::cell::RefCell;
 use std::rc::Rc;
 
@@ -18,10 +20,7 @@ use rut_driver::Pkg;
 /// mounted through the package crate as a real package. The generic
 /// fixture stays out: these cases need only plain arrays.
 fn world() -> Vec<Pkg> {
-    rut_driver::Bundle::parse(rut_ink::ZIP)
-        .expect("a package crate's zip is the packer's own bytes")
-        .pkgs()
-        .to_vec()
+    common::zip_pkgs("ink")
 }
 
 /// The case chain — the fixed program: the walked ink pkg, `test`
@@ -47,14 +46,11 @@ fn compile(src: &str) -> Result<rut_driver::Compiled, rut_driver::RunError> {
         .compile()
 }
 
-fn graph_of(c: Result<rut_driver::Compiled, rut_driver::RunError>) -> rut_compiler::GraphOutput {
+fn graph_of(c: Result<rut_driver::Compiled, rut_driver::RunError>) -> common::GraphOutput {
     match c {
-        Ok(c) => c.graph,
-        Err(e) => rut_compiler::GraphOutput {
-            diags: vec![rut_ast::lexer::diag::Diag::new(
-                rut_ast::lexer::span::Span::new(0, 0),
-                e.msg,
-            )],
+        Ok(c) => common::GraphOutput::from_compiled(c.clone()),
+        Err(e) => common::GraphOutput {
+            diags: vec![common::test_diag(e.msg)],
             program: None,
         },
     }
@@ -72,33 +68,18 @@ fn diags_of(src: &str) -> Vec<String> {
 fn run_lines(src: &str) -> Vec<String> {
     let compiled = compile(src).expect("compile the case");
     assert!(
-        compiled.graph.diags.is_empty(),
-        "unexpected diags:\n{:?}",
-        compiled.graph.diags
+        compiled.diags().is_empty(),
+        "unexpected diags: {:?}",
+        compiled.diags()
     );
-    let prog = compiled.graph.program.expect("program");
     let lines = Rc::new(RefCell::new(Vec::<String>::new()));
-    let sink = lines.clone();
-    let plan = world()
-        .into_iter()
-        .fold(rut_driver::Bundle::builder(), |b, p| b.pkg(p))
-        .build()
-        .host_plan();
-    let ctx = plan.context();
-    let mut hosts = rut_vm::interp::HostRegistry::new();
-    plan.install_engine(&mut hosts);
-    for h in rut_ink::pkg(move |msg| sink.borrow_mut().push(msg.to_string())).hosts {
-        plan.install_pkg(&mut hosts, &ctx, h);
-    }
-    hosts.verify_against(&ctx.flatten());
-    let limits = rut_vm::interp::Limits {
-        fuel: Some(1_000_000),
-        heap_limit_bytes: Some(4 * 1024 * 1024),
-    };
-    let mut vm = rut_vm::interp::Vm::builder()
-        .program(Rc::new(prog))
-        .limits(limits)
-        .hosts(hosts)
+    let mut vm = rut_vm::interp::Vm::new_from_compiled(compiled)
+        .expect("compiled")
+        .limits(rut_vm::interp::Limits {
+            fuel: Some(1_000_000),
+            heap_limit_bytes: Some(4 * 1024 * 1024),
+        })
+        .sink(lines.clone())
         .build()
         .expect("vm");
     vm.call::<_, ()>("main", ()).expect("run");
@@ -483,9 +464,7 @@ offer function main() -> nil {
 }
 
 fn async_pkgs(src: &str) -> Vec<Pkg> {
-    let ink = rut_driver::Bundle::parse(rut_ink::ZIP)
-        .expect("a package crate's zip is the packer's own bytes");
-    let mut pkgs: Vec<Pkg> = ink.pkgs().to_vec();
+    let mut pkgs: Vec<Pkg> = common::zip_pkgs("ink");
     pkgs.push(
         rut_driver::Pkg::builder("app", src)
             .manifest(rut_driver::Manifest::lib("app", &["ink"]))
@@ -503,39 +482,13 @@ fn async_program(pkgs: &[Pkg]) -> rut_driver::Bundle {
 
 fn async_setup(src: &str) -> (rut_vm::interp::Vm, Rc<RefCell<Vec<String>>>) {
     let pkgs = async_pkgs(src);
-    let expected = async_program(&pkgs).expected_host_fns();
-    let compiled = rut_driver::Session::builder()
-        .bundle(async_program(&pkgs))
-        .build()
-        .compile()
-        .unwrap();
-    assert!(
-        compiled.graph.diags.is_empty(),
-        "diags: {:?}",
-        compiled.graph.diags
-    );
-    let prog = compiled.graph.program.expect("linked program");
-    let flat = prog;
+    let program = async_program(&pkgs);
     let sink = Rc::new(RefCell::new(Vec::<String>::new()));
-    let sink2 = sink.clone();
-    let plan = async_program(&pkgs).host_plan();
-    let ctx = plan.context();
-    let mut hosts = rut_vm::interp::HostRegistry::new();
-    plan.install_engine(&mut hosts);
-    for h in rut_ink::pkg(move |m| sink2.borrow_mut().push(m.to_string())).hosts {
-        plan.install_pkg(&mut hosts, &ctx, h);
-    }
-    hosts.verify_against(&expected);
     let limits = rut_vm::interp::Limits {
         fuel: Some(4_000_000),
         heap_limit_bytes: Some(16 * 1024 * 1024),
     };
-    let vm = rut_vm::interp::Vm::builder()
-        .program(Rc::new(flat))
-        .limits(limits)
-        .hosts(hosts)
-        .build()
-        .expect("vm");
+    let vm = common::boot_program(program, limits, Some(sink.clone()));
     (vm, sink)
 }
 
@@ -546,8 +499,7 @@ fn async_diags_of(src: &str) -> Vec<String> {
         .build()
         .compile()
         .unwrap()
-        .graph
-        .diags
+        .diags()
         .iter()
         .map(|d| d.msg.clone())
         .collect()

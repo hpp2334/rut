@@ -1,30 +1,15 @@
 //! rut-bench-probe — the in-process half of `benches/` (see
 //! `benches/README.md`).
 //!
-//! The cross-runtime runner (`benches/run.mjs`) treats rut like any other
-//! runtime: it spawns `rut run <file>` and measures process wall time and
-//! peak RSS. This probe adds what a subprocess cannot see — the compile /
-//! execute split, fuel used (RFC 0040), and the VM-heap high-water mark
-//! (RFC 0039). It compiles the workload ONCE, then runs `main` on a fresh
-//! `Vm` per iteration and reports min/median exec time. (The load gate
-//! rides every build — there is no separate verify stage to time.)
-//!
-//! Output is a single JSON object on stdout:
-//!
-//! ```json
-//! {"workload":"sieve","checksum":"12345","iters":5,"compile_ms":1.2,
-//!  "exec_ms":[3.1,2.9,...],"exec_min_ms":2.9,
-//!  "exec_median_ms":3.0,"fuel":123456,"heap_peak_bytes":4096,"trapped":null}
-//! ```
-//!
-//! Usage: `rut-bench-probe --workload <file.rut | module-dir> [--iters N]
-//! [--fuel N] [--heap-bytes N]`.
+//! Output is a single JSON object on stdout with the same shape as before:
+//! `{"workload","checksum","iters","compile_ms","exec_ms":[...],
+//!   "exec_min_ms","exec_median_ms","fuel","heap_peak_bytes","trapped"}`.
 
-use std::cell::RefCell;
-use std::rc::Rc;
+use rut_host::HostEngine;
 use std::time::Instant;
 
-use rut_vm::interp::{Limits, Vm};
+const INK_ZIP: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/ink.zip"));
+const JSON_ZIP: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/json.zip"));
 
 struct Args {
     workload: String,
@@ -77,7 +62,6 @@ fn parse_args() -> Args {
     }
 }
 
-/// Minimal JSON string escape (workload paths are the only strings out).
 fn json_escape(s: &str) -> String {
     let mut out = String::with_capacity(s.len() + 2);
     for c in s.chars() {
@@ -112,169 +96,107 @@ fn fail(msg: impl std::fmt::Display) -> ! {
     std::process::exit(1);
 }
 
-/// One workload directory, offered as a program — the consumer's own
-/// manifest lane ([`rut_native::dir_pkgs`]; the empty depot answers any
-/// url row with the loud install-first refusal — the bench workloads
-/// carry none).
-fn offer_pkgs(dir: &std::path::Path) -> Result<rut_driver::Bundle, rut_driver::RunError> {
-    rut_native::dir_pkgs(dir)
+fn mount_zip(
+    program: rut_driver::BundleBuilder,
+    zip: &[u8],
+    name: &str,
+) -> rut_driver::BundleBuilder {
+    let mounted =
+        rut_driver::Bundle::parse(zip).unwrap_or_else(|e| fail(format!("mount {name}: {e}")));
+    let mut program = program;
+    for p in mounted.pkgs() {
+        program = program.pkg(p.clone());
+    }
+    program
 }
 
-/// json's source zip — a pure-rut package has no crate; the probe's
-/// build script packs it through the ONE packer's build door.
-const JSON_ZIP: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/json.zip"));
+fn compile_program(program: rut_driver::Bundle) -> rut_driver::Compiled {
+    let compiled = rut_driver::Session::builder()
+        .bundle(program)
+        .build()
+        .compile()
+        .unwrap_or_else(|e| fail(format!("compile: {e}")));
+    if !compiled.diags().is_empty() {
+        eprint!("{}", compiled.render_diags());
+        fail("compile failed");
+    }
+    compiled
+}
 
 fn main() {
     let args = parse_args();
-
     let path = std::path::Path::new(&args.workload);
 
-    // ---- compile (frontend + LIR + binary emit) ----
-    // A loose `.rut` workload uses the libraries — the `ink` package
-    // through its crate, `json` through the zip this probe's build
-    // script embeds (a pure-rut package has no crate). A
-    // module-DIR workload (`rut.jsonc`, every dir under
-    // `benches/workloads/`) walks its own `[deps]` graph instead —
-    // exactly the declared closure mounts. The rows snapshot (the ctx)
-    // comes from the offered pkgs — the per-iteration registries below
-    // install against it, exactly the snapshot a `.host_pkg` install
-    // would.
     let t0 = Instant::now();
-    let (plan, prog) = if path.is_dir() {
-        // the offer lane over the moved walk: the workload's own
-        // `[deps]` graph (path rows into the tree), an empty closed
-        // world (a bench workload carries no url rows)
-        let loaded =
-            offer_pkgs(path).unwrap_or_else(|e| fail(format!("load {}: {e}", path.display())));
-        let mut program = rut_driver::Bundle::builder();
+    let compiled = if path.is_dir() {
+        let loaded = rut_native::dir_pkgs(path)
+            .unwrap_or_else(|e| fail(format!("load {}: {e}", path.display())));
+        let mut program = rut_driver::Bundle::builder()
+            .root(loaded.root_spec().expect("a parsed archive names its root"));
         for p in loaded.pkgs() {
             program = program.pkg(p.clone());
         }
-        let program = program
-            .root(loaded.root_spec().expect("a parsed archive names its root"))
-            .build();
-        let compiled = rut_driver::Session::builder()
-            .bundle(program)
-            .build()
-            .compile()
-            .unwrap_or_else(|e| fail(format!("compile: {e}")));
-        if !compiled.graph.diags.is_empty() {
-            for d in &compiled.graph.diags {
-                eprintln!("{}", d.msg);
-            }
-            fail("compile failed");
-        }
-        let plan = compiled.host_plan().clone();
-        let prog = compiled
-            .graph
-            .program
-            .unwrap_or_else(|| fail("no program emitted"));
-        (plan, prog)
+        compile_program(program.build())
     } else {
         let src = std::fs::read_to_string(path)
             .unwrap_or_else(|e| fail(format!("cannot read {}: {e}", path.display())));
-        // the offer order: the workloads' std needs
-        let mut program = rut_driver::Bundle::builder();
-        for (d, zip) in [("ink", rut_ink::ZIP), ("json", JSON_ZIP)] {
-            let loaded =
-                rut_driver::Bundle::parse(zip).unwrap_or_else(|e| fail(format!("mount {d}: {e}")));
-            for p in loaded.pkgs() {
-                program = program.pkg(p.clone());
-            }
-        }
-        // the bench root rides a STRUCTURAL manifest: a loose file has
-        // no rut.jsonc of its own, so `Manifest::lib` declares exactly
-        // the heads this embedder's fixed offer carries — the workload
-        // may `use` any subset (declarations bound uses, never the
-        // reverse). A bench harness's root is not the law's gate; the
-        // dir-workload lane (rut run / the walked closure) is.
-        let program = program
-            .pkg(
-                rut_driver::Pkg::builder("bench", &src)
-                    .manifest(rut_driver::Manifest::lib("bench", &["ink", "json"]))
-                    .build(),
-            )
-            .root("bench")
-            .build();
-        let compiled = rut_driver::Session::builder()
-            .bundle(program)
-            .build()
-            .compile()
-            .unwrap_or_else(|e| fail(format!("compile: {e}")));
-        if !compiled.graph.diags.is_empty() {
-            print!(
-                "{}",
-                rut_ast::lexer::diag::render_diags(&src, &compiled.graph.diags)
-            );
-            fail("compile failed");
-        }
-        let plan = compiled.host_plan().clone();
-        let prog = compiled
-            .graph
-            .program
-            .unwrap_or_else(|| fail("no binary emitted"));
-        (plan, prog)
+        let program = mount_zip(
+            mount_zip(rut_driver::Bundle::builder(), INK_ZIP, "ink"),
+            JSON_ZIP,
+            "json",
+        )
+        .pkg(
+            rut_driver::Pkg::builder("bench", &src)
+                .manifest(rut_driver::Manifest::lib("bench", &["ink", "json"]))
+                .build(),
+        )
+        .root("bench")
+        .build();
+        compile_program(program)
     };
     let compile_ms = t0.elapsed().as_secs_f64() * 1e3;
 
-    // ---- execute `main` on a fresh VM per iteration ----
-    let limits = Limits {
-        fuel: args.fuel,
+    let targets = compiled.provider_targets().to_vec();
+    let mut policy = rut_host::ProviderPolicy::new();
+    for t in &targets {
+        if t.kind == rut_driver::ProviderKind::Native {
+            let _ = policy.allow_native(&t.package_name, t.package_hash, t.artifact_sha256);
+        }
+    }
+    let input = compiled
+        .into_engine_input()
+        .unwrap_or_else(|e| fail(format!("engine input: {e}")));
+    let limits = rut_host::Limits {
+        fuel: args.fuel.unwrap_or(0),
+        cancel_fuel: 1_000_000,
         heap_limit_bytes: args.heap_bytes,
     };
-    let prog = Rc::new(prog);
+
     let mut exec_ms: Vec<f64> = Vec::with_capacity(args.iters);
     let mut fuel: u64 = 0;
     let mut heap_peak_bytes: u64 = 0;
     let mut trapped: Option<String> = None;
-    // the workloads log their final `CHECKSUM <value>` through `ink`;
-    // capture it so the runner can pin this lane like any runtime's stdout
-    let logs: Rc<RefCell<Vec<String>>> = Rc::new(RefCell::new(Vec::new()));
-
-    let ctx = plan.context();
+    let mut logs: Vec<String> = Vec::new();
     for _ in 0..args.iters {
-        let mut hosts = rut_vm::interp::HostRegistry::new();
-        plan.install_engine(&mut hosts);
-        // the logger's bodies (the `ink` rows) — mounted only when the
-        // workload's dep graph declares `ink` (a dir workload that logs
-        // must); the strict `verify_against` below trips on an install
-        // whose surface no mounted package declares (the `empty` dir
-        // mounts nothing)
-        if plan
-            .binding_id("ink", "index.rut", "create_logger")
-            .is_some()
-        {
-            let logs = Rc::clone(&logs);
-            for h in rut_ink::pkg(move |msg| logs.borrow_mut().push(msg.to_string())).hosts {
-                let bound = plan.bind_pkg(h);
-                hosts.install_host_pkg(&ctx, bound);
-            }
-        }
-        hosts.verify_against(&ctx.flatten());
-        let mut vm = Vm::builder()
-            .program(Rc::clone(&prog))
-            .limits(limits.clone())
-            .hosts(hosts)
+        let mut engine = rut_wasmtime::Engine::builder(input.clone())
+            .provider_policy(policy.clone())
+            .limits(limits)
             .build()
-            .unwrap_or_else(|e| fail(format!("boot: {}", e.msg)));
-        // the workloads log their final checksum through `ink`; the
-        // sink above captures it for the JSON `checksum` field, so stdout
-        // stays a single JSON object. Bindings + contract happened
-        // pre-Vm above.
+            .unwrap_or_else(|e| fail(format!("boot: {}", e.message)));
         let t = Instant::now();
-        let res = vm.call::<_, ()>("main", ());
+        let res = engine.call_offer::<_, ()>("main", ());
+        let _ = engine.drive(rut_host::Wait::Block);
         exec_ms.push(t.elapsed().as_secs_f64() * 1e3);
-        fuel = fuel.max(vm.fuel_used());
-        heap_peak_bytes = heap_peak_bytes.max(vm.heap_peak());
+        logs.extend(engine.take_output_lines());
+        fuel = fuel.max(engine.fuel_used());
+        heap_peak_bytes = heap_peak_bytes.max(engine.heap_used());
         if let Err(trap) = res {
-            trapped = Some(format!("{}: {}", trap.name(), trap.msg));
+            trapped = Some(format!("{:?}: {}", trap.kind, trap.message));
             break;
         }
     }
 
-    // the last captured line is the final iteration's checksum (the
-    // workloads log `CHECKSUM <value>` once per run)
-    let checksum = logs.borrow().iter().rev().find_map(|line| {
+    let checksum = logs.iter().rev().find_map(|line| {
         line.split_once("CHECKSUM ")
             .map(|(_, v)| v.trim().to_string())
     });

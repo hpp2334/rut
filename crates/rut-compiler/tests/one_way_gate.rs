@@ -32,7 +32,7 @@ fn src_files() -> Vec<PathBuf> {
         .expect("workspace root")
         .to_path_buf();
     let mut out = Vec::new();
-    for crate_name in ["rut-compiler", "rut-vm", "rut-ir", "rut-lsp"] {
+    for crate_name in ["rut-compiler", "rut-ir", "rut-lsp"] {
         let start = root.join("crates").join(crate_name).join("src");
         let mut stack = vec![start];
         while let Some(dir) = stack.pop() {

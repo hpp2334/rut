@@ -3,14 +3,12 @@
 mod cmd;
 
 use clap::Parser;
-use rut_cli::logic;
-
 /// the rut toolchain's temporary-run lane: run, scaffold, install,
 /// publish, format, pack, inspect.
 #[derive(Parser)]
 #[command(
     name = "rut",
-    version = logic::new::full_version(),
+    version = env!("CARGO_PKG_VERSION"),
     subcommand_required = true,
     arg_required_else_help = true
 )]
@@ -28,6 +26,8 @@ enum Cli {
     /// pack a package directory into a deterministic source zip
     /// (`<dir>.zip`)
     Pack(cmd::pack::PackArgs),
+    /// build/check package-local provider artifacts (wasm/native)
+    Provider(cmd::provider::ProviderArgs),
     /// the AST + IR readbacks for one file
     Dump(cmd::dump::DumpArgs),
 }
@@ -40,6 +40,7 @@ fn main() {
         Cli::Publish(a) => cmd::publish::publish(&a),
         Cli::Fmt(a) => cmd::fmt::fmt(&a),
         Cli::Pack(a) => cmd::pack::pack(&a),
+        Cli::Provider(a) => cmd::provider::provider(&a),
         Cli::Dump(a) => cmd::dump::dump(&a),
     }
 }

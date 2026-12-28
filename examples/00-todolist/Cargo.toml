@@ -8,7 +8,8 @@ description = "00-todolist — a Rust app embedding rut: the rut side is a todo-
 [dependencies]
 rut-driver = { path = "../../crates/rut-driver" }
 rut-native = { path = "../../crates/rut-native" }
-rut-vm = { path = "../../crates/rut-vm" }
+rut-host = { path = "../../crates/rut-host" }
+rut-wasmtime = { path = "../../crates/rut-wasmtime" }
 
 [[bin]]
 name = "todolist"

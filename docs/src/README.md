@@ -1,19 +1,22 @@
 # rut
 
 **rut** is a small, statically typed, embeddable scripting language with
-Rust-flavored syntax, implemented in Rust. It is designed to be the
+Rust-flavored syntax, implemented in Rust. It is designed as the
 scripting layer of host applications — typically UI apps — replacing
 JavaScript engines with a language whose type system is *not erased*:
-types exist at runtime, drive bytecode specialization, and make the host
-boundary fully checked.
+types exist at runtime, drive specialization and layout, and make the
+host boundary fully checked.
 
-Syntax feels like TypeScript (simple `enum`, the `struct` shape, anonymous
-functions), with Go-flavored interfaces (`interface` +
+Syntax feels like TypeScript (simple `enum`, the `struct` shape,
+anonymous functions), with Go-flavored interfaces (`interface` +
 declared conformance — a type names its contracts on its own head) and
-Kotlin-style structured
-concurrency (`async`/`await` over poll-based futures). The runtime is a
-bytecode VM with **no JIT** — deterministic, fuel-metered, and small
-enough to embed everywhere a wasm binary fits.
+Kotlin-style structured concurrency (`async`/`await` over pull-based
+futures). The compiler emits one **structured core wasm** guest module
+plus metadata per program: native execution runs it under **wasmtime JIT**
+with WASI preview1, and browser execution runs it under **wasmi** inside
+one `rut-wasm` outer module. Host rows are backed by manifest-declared,
+package-local, exact-`Spec` **provider artifacts** (WASI, native, or
+`web-wasm`) loaded under host policy.
 
 ```rut
 import { Logger } from "ink";
@@ -58,12 +61,15 @@ lives at **<https://playground.rut.hpp2334.com>**.
 ## The repo
 
 ```
-crates/     the implementation: lexer, parser, compiler, VM, CLI, wasm
+crates/     the implementation: ast, compiler, IR vocabulary, ABI,
+            runtime, host, engines (wasmtime/wasmi), provider SDK,
+            driver, native CLI support, CLI, fmt, LSP, wasm faces
 pkgs/       the user packages (flow, http, ink, json, sse —
-            each one directory with its `rut/` source; a `host/`
-            crate rides only beside host rows)
-examples/   six runnable end-to-end projects
-demo/       the wasm playground
+            each one directory with its `rut/` source and, when it
+            declares host rows, its package-local provider artifacts
+            and source crate)
+examples/   four runnable end-to-end projects (00, 01, 02, 06)
+demo/       the wasm playground (React + rspack over `rut-wasm`)
 docs/       this book (built with mdbook)
 ```
 
@@ -73,13 +79,13 @@ Build the CLI binary from a checkout:
 cargo build --release -p rut-cli   # the `rut` binary: run / fmt / pack / dump
 ```
 
-No checkout? `cargo +nightly-2026-07-15 install --git https://github.com/hpp2334/rut.git --locked rut-cli` puts the same binary on your
+No checkout? `cargo install --git https://github.com/hpp2334/rut.git --locked rut-cli` puts the same binary on your
 `PATH` ([Quick Start](quick-start/installation.md)).
 
 That binary is the **temporary-run** lane — running package
-directories and source zips, `fmt`, `dump`, `pack`. To *use* rut in your
-own project, depend on the engine crates as a git dependency — the
-crates are not on crates.io
+directories and source zips, `fmt`, `dump`, `pack`, `provider build`.
+To *use* rut in your own project, depend on the engine crates as a git
+dependency — the crates are not on crates.io
 ([Quick Start](quick-start/installation.md)).
 
 ## License

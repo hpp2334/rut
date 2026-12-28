@@ -71,15 +71,12 @@ fn the_eleven_crossing_lanes_are_boot_rows_of_their_elems() {
     }
 }
 
-/// The poison name renders through the program's own tables — the
-/// row name is the vocabulary, `type_name` is the join.
+/// The poison name is the boot row's own label — the vocabulary row
+/// spells `<err>`.
 #[test]
 fn type_name_renders_the_err_row() {
-    let p = rut_ir::program::Program {
-        types: TypeTable::boot(),
-        ..rut_ir::program::Program::default()
-    };
-    assert_eq!(p.type_name(TY_ERR), "<err>");
+    let t = TypeTable::boot();
+    assert_eq!(t.type_at(TY_ERR).name.text.as_ref(), "<err>");
 }
 
 /// Every rut-ir door answers the poison row without panicking —

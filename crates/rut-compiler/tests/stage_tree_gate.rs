@@ -439,10 +439,6 @@ fn the_tree_is_the_pipeline() {
         "pkg/body/mod.rs — the body compiler's surface — is missing"
     );
     assert!(
-        src.join("dump.rs").is_file(),
-        "src/dump.rs — the linked program's IR pane — is missing"
-    );
-    assert!(
         failures.is_empty(),
         "the tree is the pipeline (ST4 — one package's compile is one tree):\n{}",
         failures.join("\n")

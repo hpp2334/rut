@@ -17,48 +17,48 @@ The packages split in two:
   directory (`rut.jsonc` naming itself + `src/`) that a module
   declares in its manifest `deps` ([project
   structure](project-structure.md)). A package that declares `host
-  function` rows carries a second half beside it: `host/`, the crate
-  `rut-<name>` whose `build.rs` embeds `../rut` as its source zip and
-  whose `ZIP` + `pkg()` hand both halves to a Rust embedder
-  ([embedding and native modules](embedding.md)). A pure-rut package
-  declares no row and carries no crate — it is source, mounted the way
-  every source package is: through a manifest row and the walk. Each
-  one is replaceable wholesale; nothing in the engine knows their names.
+  function` rows declares its implementations as **package-local
+  provider artifacts** in `host.providers` (committed under
+  `rut/host/<channel>/…`) and carries the provider source crate beside
+  it (`pkgs/<name>/host/`; any other package directory uses
+  `<dir>/provider/`): a `rut-provider` crate built by `rut provider
+  build` against fixed ABI v1 ([providers](providers.md)). A pure-rut
+  package declares no row and carries no crate — it is source, mounted
+  the way every source package is: through a manifest row and the walk.
+  Each one is replaceable wholesale; nothing in the engine knows their
+  names.
 
   ```
   pkgs/
-  ├── ink/         ├── host/   # the crate rut-ink — ZIP + pkg(sink)
-  │                └── rut/     # rut.jsonc ("name": "ink") + src/
-  ├── json/        └── rut/     # rut.jsonc ("name": "json") + src/
-  └── …                        # a host/ half rides only beside host rows
+  ├── ink/
+  │   ├── host/                  # provider source crate (rut-ink)
+  │   └── rut/                   # rut.jsonc (host.providers) + src/
+  │       └── host/wasi/… + host/web-wasm/…   # committed artifacts
+  ├── json/        └── rut/      # pure rut: rut.jsonc ("name": "json") + src/
+  └── …
   ```
 
-  The door — a package crate's whole surface is `ZIP` + `pkg()`
-  (plus `http`'s transport variants), answering a
-  `rut_driver::Package`; the run chain folds it with
-  `Session::builder().package(..)` (the source mounts as a library,
-  the bodies install beside the `.host(..)` offers):
+  There is no package-crate `ZIP`/`pkg()` door and no static host
+  injection: a package is source + (when it has host rows) its declared
+  provider artifacts. The run chain composes the manifest and compiles
+  it; the engine selects and binds the provider artifacts by exact
+  `Spec` under `ProviderPolicy`.
 
-  | package | crate | the door | bodies |
-  |---|---|---|---|
-  | `ink` | `rut-ink` | `rut_ink::pkg(sink)` | ink's two rows, routed to your sink |
-  | `http` | `rut-http` | `rut_http::pkg()` / `pkg_over(backend)` / `pkg_with(f)` / `pkg_fetch()` | the `net/` + `stream/` rows over the transport you pick |
-  | `flow`, `json`, `sse` | none — pure rut | — | none |
-
-  The halves stay separately reachable: a host that must not mount
-  sources (the CLI) installs `pkg.hosts` through `.host(..)`; a host
-  that compiles without a chain (the playground) reads `ZIP`. A
-  pure-rut package has neither door: an embedder names it in a
-  manifest and walks it, or packs its directory with the one packer
-  ([embedding](embedding.md)).
+  | package | provider artifacts | bodies |
+  |---|---|---|
+  | `ink` | `wasi` + `web-wasm` | logger rows (`create_logger`/`logger_log`) over stdio / browser console |
+  | `http` | `native` + `web-wasm` | the `net/` + `stream/` rows over reqwest / browser fetch |
+  | `flow`, `json`, `sse` | none — pure rut | — |
 
   `pkgs/` holds production packages only; a test-only package is a
-  fixture under `crates/<crate>/tests/data/`.
+  fixture under `crates/<crate>/tests/data/` (or the shared
+  `crates/rut-testkit/tests/data/provider-fixtures/<pkg>/` seam with its
+  provider crate).
 
 Anything else — `gfx`, `imaging`, your own `my_map` — is an **embedder
-package**: an ordinary package whose `host function` rows the Rust bodies
-bind, registered the same way
-([embedding and native modules](embedding.md)).
+package**: an ordinary package whose `host function` rows a package-local
+provider artifact implements through manifest `host.providers`
+([providers](providers.md), [embedding and native modules](embedding.md)).
 
 ## builtin — the primitive set and its source
 
@@ -177,7 +177,7 @@ interface machinery behind them:
 | contract | spelling | notes |
 |---|---|---|
 | `[disposal]` | `function <free>(self, cx: DisposalContext)` in the type's body | the cell-death contract: the engine calls it at refcount zero ([the Rc heap](rc-heap.md)); `DisposalContext` is **import-gated** — `import { DisposalContext } from "builtin"`. The one marker — every other bracket word refuses: "`[fragile]` is not a designated surface — the only marker is `[disposal]`" |
-| `Future<T>` | the engine's own type kind — one cell: a body and its arguments while cold, its settled answer, its listener list | every async producer's answer ([async and await](async.md)); **import-gated** — `import { Future } from "builtin"`. The typed async names (`launch_future`, `sleep`, `select2`, `select_all`, `completer`, `Completer`, `Either2`, `LaunchedFutureHandle`) ride the same `builtin` exports. No source field, no source constructor — the engine mints the cell |
+| `Future<T>` | the engine's own type kind — one cell: a source (guest poll function/state record, host future, timer, race, completer), its settled answer or trap, its waiter registrations | every async producer's answer ([async and await](async.md)); **import-gated** — `import { Future } from "builtin"`. The typed async names (`launch_future`, `sleep`, `select2`, `select_all`, `completer`, `Completer`, `Either2`, `LaunchedFutureHandle`) ride the same `builtin` exports. No source field, no source constructor — the engine mints the cell |
 
 The ENGINE runs without any of them — async tasks and the fused
 `for..of` loops never consult user scope: a module that
@@ -210,8 +210,8 @@ The family is f64-only: the width falls out of the float members
 Every package below is an ordinary source package — every module
 compiles into the one program ([the compiler pipeline](compiler.md)). A package may carry
 `host function` rows beside its structs: the rows are part of the package's
-own module tree, and the embedding Rust binds their bodies
-([host functions](host-fns.md)).
+own module tree, and the package's declared provider artifacts implement
+them ([providers](providers.md), [host functions](host-fns.md)).
 
 | package | surface |
 |---|---|
@@ -266,8 +266,12 @@ method — construction is a method call.
 | `warn(msg)` | 2 |
 | `error(msg)` | 3 |
 
-Embedder side: `.package(rut_ink::pkg(|s| println!("{s}")))` on the
-run chain ([embedding](embedding.md)).
+Embedder side: nothing to code — `ink` declares its `wasi` (stdio) and
+`web-wasm` (console) provider artifacts in its manifest; the native
+engine's `ProviderPolicy::new()` grants the declared WASI stdio/proc
+capabilities, and output lines arrive through
+`HostEngine::take_output_lines` (the browser's console capability appends
+to `RunResult.lines`). See [providers](providers.md).
 
 ### `[T]` — the builtin sequence
 
@@ -378,10 +382,10 @@ offer function main() {
 ```
 
 Float math is the float primitives' own ambient member surface — there
-is no package, no `use`, and no host binding anywhere. The members are
+is no package, no `use`, and no host row anywhere. The members are
 declared on `intrinsic primitive f32` / `intrinsic primitive f64` in
 builtin's own source, the compiler lowers every call to a per-width
-native (`CallNat`) — the
+runtime helper — the
 width is the RECEIVER's, so `2.0f64.sqrt()` is the f64 row and
 `2.0.sqrt()` the f32 row (unsuffixed literals default f32) — and the
 engine executes the row exactly like every other native member
@@ -403,7 +407,7 @@ primitive's members live on the primitive's own body.
 ### `json` — the serde package
 
 Pure rut, zero host functions and zero deps — offering json adds no
-host bindings. Its container wrapper families are json's OWN source
+host rows or provider artifacts. Its container wrapper families are json's OWN source
 ([dependency kinds](dependency-kinds.md)).
 
 ```rut
@@ -554,32 +558,28 @@ out=count: 1 2 3 joined=rutruns
   ahead. The drain is exempt by law — its answer IS the whole body,
   gating buys nothing.
 
-  **Cancel is the wire-abort.** Cancelling the task parked on a row
+  **Cancel is the wire-abort.** Cancelling the future waiting on a row
   future — a `select2`/`select_all` loser, or
-  `LaunchedFutureHandle::abort()`
-  ([launched futures](launched-futures.md)) — marks the response's
-  chunk source: the budget-parked pump releases and stops between
-  chunks, the connection closes, and remaining readers degrade to
-  `nil` with `read_error() == "cancelled"` — never a trap. Disclosed
-  edges:
+  `LaunchedFutureHandle::abort()` ([launched futures](launched-futures.md)) — calls the host-future cancel hook, which
+  reaches the provider's cancel barrier: the response's chunk source is
+  marked, the pump stops between chunks, the connection closes, and
+  remaining readers degrade to `nil` with `read_error() == "cancelled"`
+  — never a trap. Disclosed edges:
 
   - cancel lands BETWEEN chunks — a blocking read already in flight
     still completes, and its bytes arrive as data;
-  - a cancel before the headers (`send` still waiting) is
-    best-effort: the worker runs to its blocking completion and the
-    late response is simply never taken;
-  - only the task parked directly on the row future carries the
-    abort — a user wrapper cancelled above its `await` is unwound
-    (only its own task) and its host child runs to completion: the
-    wire-abort NEVER fires for it. The abort reaches the wire only
-    when the HOST future itself is cancelled — a
-    `select2`/`select_all` loser, or `abort()` over the launched row
-    future ([the host futures bridge](host-futures.md));
-  - an abandoned stream — minted, never drained, never cancelled —
-    parks its pump at the budget plateau: the connection and the
-    ~1 MiB queue stay until the reading task is cancelled or the
-    session ends. Bounded, but not free: cancel what you stop
-    reading.
+  - a cancel before the headers (`send` still waiting) is best-effort:
+    the worker runs to its blocking completion and the late response is
+    simply never taken;
+  - the abort reaches the wire only when the HOST future itself is
+    cancelled (a `select2`/`select_all` loser, or `abort()` over the
+    launched row future — [the host futures bridge](host-futures.md));
+    a user wrapper cancelled above its `await` only cancels its own
+    state record, so its host child runs to completion;
+  - an abandoned stream — minted, never drained, never cancelled — holds
+    its pump at the budget plateau: the connection and the ~1 MiB queue
+    stay until the reading task is cancelled or the session ends.
+    Bounded, but not free: cancel what you stop reading.
 - `sse` is pure rut over the bytes pair — no host rows of its own —
   with one dep: `http` (the client, for `EventSource`'s reconnects); its
   delay uses `sleep` from auto-mounted `builtin`. It owns the WHATWG
@@ -614,8 +614,8 @@ out=count: 1 2 3 joined=rutruns
   200 ENDS the source (a 204 is the server's stop), one that fails at
   transport waits and retries; the re-sends carry `Last-Event-ID`
   from the carried buffer (no header when nil); `close()` is
-  best-effort — a parked `next()` applies it when its task
-  resumes at the park.
+  best-effort — a waiting `next()` task reaches its cancel check and
+  unwinds through the queued disposal drain.
   `last_event_id()`/`retry_hint()` are observability readbacks of the
   spec's buffer and reconnection time. For non-http byte sources,
   `SseParser` is the sync engine — `feed(chunk)` / `next()` — the
@@ -636,17 +636,17 @@ out=count: 1 2 3 joined=rutruns
   The `rut` CLI installs the bodies of the packages it links; a
   program's sources come from its manifest's own rows
   ([the rut CLI](cli.md)).
-- The packages over host rows (`ink`,
-  `http`) carry their rows in their own module trees — one
-  door answers both halves: `.package(rut_ink::pkg(..))` mounts the
-  source AND installs the bodies, exactly ink + `ink::pkg`. The
-  halves stay separately reachable — a host that must not mount
-  sources installs `pkg.hosts` through `.host(..)` alone.
+- The packages over host rows (`ink`, `http`) carry their rows in
+  their own module trees and their implementations in manifest-declared
+  provider artifacts (`wasi`/`native`/`web-wasm`, committed under
+  `rut/host/<channel>/…`). Mounting the source zip (through a manifest
+  row or `mount_package`) brings the artifacts too; the engine selects
+  and binds them under `ProviderPolicy` ([providers](providers.md)).
   `flow` and `json` are pure rut with no plain deps; `sse` is pure rut
-  over its `http` dep (its delay uses `builtin`'s `sleep`) — no crate
-  and no door: they are source, mounted through a manifest row; there
-  is no special compilation lane — every module compiles into the one
-  program ([the compiler pipeline](compiler.md)).
+  over its `http` dep (its delay uses `builtin`'s `sleep`) — no
+  artifacts and no crate: they are source, mounted through a manifest
+  row; there is no special compilation lane — every module compiles into
+  the one program ([the compiler pipeline](compiler.md)).
 - Generic exports instantiate on their own: instantiation happens where
   the body lives, consumers request it, and `[i64]` is one type
   program-wide ([the compiler pipeline](compiler.md)).

@@ -6,6 +6,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
+use crate::provider::ProviderFileRecord;
 use rut_compiler::StagedPkg;
 use rut_compiler::{ModuleEdges, ModuleSource, Spec, SpecLookup};
 
@@ -137,7 +138,8 @@ pub(crate) fn stage_srczip(
     key: Option<String>,
     declared_by: Option<Spec>,
     pkgs: &mut Vec<StagedPkg>,
-) -> Result<Spec, String> {
+) -> Result<(Spec, BTreeMap<Spec, Vec<ProviderFileRecord>>), String> {
+    let mut providers: BTreeMap<Spec, Vec<ProviderFileRecord>> = BTreeMap::new();
     let mut queue = vec![Queued {
         prefix: prefix.to_string(),
         row_key: key,
@@ -165,7 +167,11 @@ pub(crate) fn stage_srczip(
                 continue;
             }
         }
-        let (spec, groups) = stage_package(entries, &at, declared_by, expect, pkgs)?;
+        let (spec, groups, provider_files) =
+            stage_package(entries, &at, declared_by, expect, pkgs)?;
+        if !provider_files.is_empty() {
+            providers.insert(spec.clone(), provider_files);
+        }
         if let Some(key) = row_key {
             mounted_row_keys.insert(key);
         }
@@ -181,7 +187,8 @@ pub(crate) fn stage_srczip(
             });
         }
     }
-    root.ok_or_else(|| format!("{prefix}: the archive mounted no package"))
+    let root = root.ok_or_else(|| format!("{prefix}: the archive mounted no package"))?;
+    Ok((root, providers))
 }
 
 /// Mount one package's own pkg at `prefix` and answer its key plus its
@@ -193,7 +200,7 @@ fn stage_package(
     declared_by: Option<Spec>,
     expect: Option<GroupExpect>,
     pkgs: &mut Vec<StagedPkg>,
-) -> Result<(Spec, Vec<PendingGroup>), String> {
+) -> Result<(Spec, Vec<PendingGroup>, Vec<ProviderFileRecord>), String> {
     let manifest_key = format!("{prefix}rut.jsonc");
     let manifest_bytes = entries
         .iter()
@@ -229,7 +236,15 @@ fn stage_package(
                 .map(|rel| (rel.to_string(), b.clone()))
         })
         .collect();
-    let fp = crate::bundle::identity::pkg_fp(manifest_bytes, &src_rows);
+    let provider_files =
+        crate::bundle::manifest::provider_files_from_entries(entries, prefix, &name, &manifest)
+            .map_err(|e| format!("{prefix}rut.jsonc: {e}"))?;
+    let provider_rows: Vec<(String, Vec<u8>)> = provider_files
+        .iter()
+        .map(|p| (p.path.clone(), p.bytes.clone()))
+        .collect();
+    let fp =
+        crate::bundle::identity::pkg_fp_with_providers(manifest_bytes, &src_rows, &provider_rows);
     if let Some(ex) = &expect {
         let computed = format!("{fp:016x}");
         if computed != ex.fp {
@@ -295,5 +310,5 @@ fn stage_package(
             expect,
         });
     }
-    Ok((spec, staged))
+    Ok((spec, staged, provider_files))
 }

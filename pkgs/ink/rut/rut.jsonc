@@ -1,12 +1,21 @@
 {
   // ink/ — the logger package: the host rows (`create_logger`/
-  // `logger_log`, registered under the package name — the embedding
-  // Rust binds them via `rut_ink::pkg()`) beside the `Logger`
-  // struct that wraps the returned `opaque` handle. Publishes SOURCE
-  // (the source zip is the only package artifact — there is no
-  // compiled wire): every consumer compiles this pkg's rut as part of
-  // its own closure, so `Logger()` and `logger.log(..)` bind from the
-  // source at the consumer's compile.
+  // `logger_log`) ride the package-local provider artifacts declared
+  // beside the `Logger` struct that wraps the returned `opaque` handle.
+  // Publishes SOURCE (the source zip is the only package artifact):
+  // every consumer compiles this pkg's rut as part of its own closure,
+  // so `Logger()` and `logger.log(..)` bind from the source at the
+  // consumer's compile.
   "name": "ink",
-  "version": "0.2.0"
+  "version": "0.2.0",
+  "host": {
+    "providers": [
+      { "kind": "wasi", "target": "wasm32-wasip1",
+        "artifact": "host/wasi/wasm32-wasip1/ink.wasi.wasm", "abi": 1,
+        "imports": ["wasi:stdio", "wasi:proc", "wasi:clocks", "wasi:random"] },
+      { "kind": "web-wasm", "target": "wasm32-unknown-unknown",
+        "artifact": "host/web-wasm/ink.web.wasm", "abi": 1,
+        "imports": ["browser:console"] }
+    ]
+  }
 }

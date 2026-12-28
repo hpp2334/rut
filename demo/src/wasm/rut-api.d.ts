@@ -7,9 +7,11 @@
  */
 
 export interface Diag {
-  /** byte/char span in the source, if known */
-  start?: number;
-  end?: number;
+  /** file label (empty for a root/span-0 refusal) */
+  file: string;
+  start: number;
+  end: number;
+  kind: string;
   msg: string;
 }
 
@@ -130,60 +132,70 @@ export type AstNode =
 
 export interface CompileResult {
   diags: Diag[];
-  /** structured AST tree (source of truth — display strings are derived) */
-  ast?: AstNode;
-  /** pretty-printed LIR / bytecode */
-  irDump: string;
-  /** true when the compile produced a linked program */
+  /** structured AST tree; always present, null for multi-module/refused roots */
+  ast: AstNode | null;
+  /** structured wasm/text summary (functions/imports/exports/offers/demands) */
+  dump: string;
+  /** true when compile + provider validation succeeded and `main` exists */
   runnable: boolean;
+  /** provider/capability/boot/root refusal message, else null */
+  error: string | null;
 }
 
 export interface Budget {
-  /** ops the run may execute; 0 = uncapped (fuel disabled — the
-   * mechanism default) */
+  /** checkpoint units the run may execute; 0 = uncapped */
   fuel: number;
-  /** bytes the self-managed heap may carve */
+  /** bytes the runtime heap may grow; 0 = uncapped */
   heapBytes: number;
 }
 
 export interface RunResult {
-  /** lines captured from the guest's print() calls */
-  output: string[];
-  /** "OutOfFuel" | "OutOfMemory" | "Interrupted" | trap kind, if any */
-  trap?: string;
-  /**
-   * a RETURNED failure (err-channel phase 3): a `main` that returned
-   * the `(?T, err)` pair shape has its non-empty err surfaced here.
-   * Distinct from `trap` by law — trap carries panics and budget
-   * failures (bugs, drift); err carries data the page reads and acts on
-   */
-  err?: string;
-  fuelUsed: number;
-  heapBytes: number;
-  /**
-   * true when the session needs the page to continue it, in one of two
-   * shapes named by `trap`: the FUEL park (trap "OutOfFuel", a live
-   * frame — `resume(extraFuel)` continues it) and the NET park (trap
-   * null, only host completers pending — a fetch completer lands from
-   * a JS microtask that cannot settle inside the synchronous run call;
-   * re-drive with `resume` one macrotask per leg until parked is
-   * false). A fresh `run` supersedes either (`dropFrame` retires it
-   * explicitly)
-   */
-  parked?: boolean;
+  /** cumulative lines captured since `run` start (run + resume) */
+  lines: string[];
+  /** "OutOfFuel" | "OutOfMemory" | trap kind | "NotRunnable", else null */
+  trap: string | null;
+  /** a RETURNED (?T, err) non-empty error string, distinct from trap */
+  err: string | null;
+  /** cumulative u64 decimal string */
+  fuelUsed: string;
+  /** current live runtime heap bytes, u64 decimal string */
+  heapBytes: string;
+  /** true when timer/host work remains for `resume()` */
+  pending: boolean;
+  /** absolute Date.now() epoch ms u64 decimal string, else null */
+  nextDeadline: string | null;
+}
+
+export interface MountResult {
+  ok: boolean;
+  package: string | null;
+  spec: string | null;
+  error: string | null;
+}
+
+export interface CapabilityResult {
+  ok: boolean;
+  error: string | null;
+}
+
+export interface AbandonResult {
+  ok: boolean;
+  trap: string | null;
 }
 
 export interface RutApi {
   compile(src: string): CompileResult;
-  /** boots the engine's last compiled program at the given budgets */
+  compileManifest(src: string, manifest: string): CompileResult;
+  /** mount a source zip (source + manifest + declared provider artifacts) */
+  mountPackage(zip: Uint8Array): MountResult;
+  /** replace the browser capability grant set (idle-only; invalidates compile) */
+  setCapabilities(grantsJson: string): CapabilityResult;
+  /** store the wake callback invoked when async host work completes */
+  setWake(callback: (() => void) | null): void;
+  /** boot the last compiled program with fresh budgets (0 = uncapped) */
   run(budget: Budget): RunResult;
-  /**
-   * Continue the parked frame with `extraFuel` more ops — the engine's
-   * own park/resume (survey D5), NOT a re-run: locals and pc ride in
-   * the machine, output ACCUMULATES across run+resumes, fuelUsed is
-   * cumulative. Without a parked frame the trap names it (loud).
-   */
-  resume(extraFuel: number): RunResult;
-  /** retire the parked frame (case switch); returns 1 if one was dropped */
-  dropFrame(): number;
+  /** drive one pending host/timer leg (never adds fuel) */
+  resume(): RunResult;
+  /** gracefully cancel any pending session and discard it */
+  abandon(): AbandonResult;
 }

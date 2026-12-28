@@ -1,107 +1,39 @@
-//! The run chain — the fluent composition of ONE run:
-//! **`Session::builder()` → `Compiled` → `Vm`**.
+//! The run chain — `Session::builder()` → `Compiled` → neutral `EngineInput`.
 //!
-//! The composed world is bundles + packages + host bodies (L6 — the
-//! pipeline stages stay internal). Bundles ride the compose door,
-//! [`SessionBuilder::bundle`] — the frozen program ([`Bundle::parse`]
-//! over packed source-zip bytes, or `Bundle::builder()`) mounts whole,
-//! its root claiming the entrypoint; packages ride
-//! [`SessionBuilder::package`] (a [`Package`] — BOTH halves: the zip
-//! mounts as a LIBRARY, its bodies install beside the `.host(..)`
-//! offers); host bodies ride [`SessionBuilder::host`]
-//! (`rut_vm::HostPkg`), the ONE non-bundle door because functions are
-//! not program data.
-//!
-//! ```ignore
-//! let bundle = rut_driver::Bundle::parse(&bytes)?;   // the source zip
-//! let compiled = rut_driver::Session::builder()
-//!     .bundle(bundle)                                // the whole program mounts
-//!     .package(rut_math::pkg())                      // a linked package: both halves
-//!     .host(bodies)                                  // the host bodies
-//!     .build()
-//!     .compile()?;
-//! let mut vm = Vm::new_from_compiled(compiled)?.build()?;
-//! ```
-//!
-//! Ephemeral source rides a source bundle: `Bundle::builder()`
-//! composes one — assembly only, never compiles; the run compiles the
-//! member when it is offered. First offer wins: a pkg whose name is
-//! already offered is ignored.
-//!
-//! The `.compile()` law, in order:
-//! 1. any deferred offer refusal surfaces (an archive that decoded at
-//!    `Bundle::parse` but failed its per-world mount — a scope-ledger
-//!    mismatch, an ambiguous identity rebind);
-//! 2. auto-offer the toolchain's builtin tree (`builtin`) UNLESS a pkg of that
-//!    name was offered (first-pkg-wins override; the §0.14 law made
-//!    literal);
-//! 3. fold every offered package ([`SessionBuilder::package`]): its
-//!    zip goes through [`Bundle::parse`] (bytes that do not parse are
-//!    the loud [`RunError`]), each member mounts name-keyed
-//!    first-wins — the SAME expression as the bundle mounts
-//!    ([`offer_pkg`]; the law is never re-spelled) — and its bodies
-//!    queue beside the `.host(..)` offers. The package's root is
-//!    DROPPED — a package is a LIBRARY and never claims the
-//!    entrypoint. Precedence follows the call order the builder
-//!    already has: bundles mount when `.bundle(..)` runs, packages
-//!    when `.compile()` runs, so the program's own closure outranks
-//!    the host's linked packages;
-//! 4. close the world, mount rows — the reserved name is verified
-//!    here: a pkg named `builtin` adopts the engine marker when its
-//!    bytes are the embedded tree's, and any other tree of that name
-//!    is refused ([`RunError`]) — then the offered pkgs are added to
-//!    the engine's compiler builder (`rut_compiler::Compiler`);
-//! 5. compose → compile: the one-shot `Compiler::compile` parses each
-//!    added package once into a local package table + name table and
-//!    runs the compile's program check — every loaded source's `use`
-//!    names resolve AND are declared by their consumer (the D5
-//!    nameability law: loaded-but-undeclared refuses, missing keeps
-//!    NoModule) — beside the graph gate and parse → check → LIR →
-//!    instantiate → link. A use-head miss is a `GraphOutput` `Diag`
-//!    rendered by [`Compiled::render_diags`] with its file and span,
-//!    never a [`RunError`]. The graph walk instantiates every consumer
-//!    request against its owner (template monomorphization, ledger
-//!    lookups, repr refolds), then the merge links — scope resolution,
-//!    relocation, arithmetic only — and finishes the program: its
-//!    machine's tables are computed once; the VM's builder is the load
-//!    door. Shape/compose failures are `Err(RunError)`; every graph
-//!    diagnostic rides INSIDE [`Compiled::graph`] as always. The
-//!    compile answers a `Compilation` whose `LoadedPackages` owns the
-//!    parsed sources;
-//! 6. the host registry: every `.host(..)` pkg (and every folded
-//!    package's bodies) installs against the rows snapshot read off
-//!    the compilation's `LoadedPackages` (the context is internal now
-//!    — a wiring drift is the loud panic, exactly as before).
+//! `Session` stages a frozen program (`Bundle`: source zips / hand-built pkg
+//! rows, provider artifacts keyed by exact package `Spec`) and calls the pure
+//! compiler once. `Compiled` carries the compiler's `Emitted` artifact plus
+//! the diagnostics and parsed-doc doors, and converts into the engine-neutral
+//! `rut_host::EngineInput` through `Compiled::into_engine_input()`. No host
+//! bodies are statically injected: host rows call manifest-declared provider
+//! artifacts loaded by the engines under policy.
 
 use std::collections::BTreeMap;
 
-use crate::host::{HostOffer, HostPlan};
 use crate::package::Package;
-pub use crate::program::Bundle;
-use rut_compiler::{Compilation, Compiler, GraphOutput, Spec, StagedPkg};
+use crate::program::Bundle;
+use crate::provider::{ProviderFileRecord, ProviderTarget};
+use rut_compiler::{Compilation, Compiler, Emitted, Manifest, ProviderDecl, Spec, StagedPkg};
+use rut_host::{EngineDemand, EngineInput, EngineOffer, ProviderRecord};
 
-// the mount act's staging half — source-zip bytes in, the engine's
-// staged rows out ([`stage_srczip`; the row vocabulary is
-// `rut_compiler`'s public input face)
+// the mount act's staging half — source-zip bytes in, the engine's staged
+// rows out
 pub(crate) mod mount;
 pub(crate) use mount::stage_srczip;
 
-/// A walk's yield: the pkgs in the closure (root included) and the
-/// root package's name — [`Bundle::into_walk`] moves a program's rows
-/// into it, and [`SessionBuilder::bundle`] mounts them into a run, one
-/// pkg at a time. Moved, never cloned: the rows ARE the program's texts.
+/// A walk's yield: the pkgs in the closure (root included), the root package
+/// key, and the driver-side provider files keyed by exact `Spec`.
 #[derive(Debug)]
 pub(crate) struct Walk {
     pub pkgs: Vec<StagedPkg>,
     pub root: Option<Spec>,
+    pub providers: BTreeMap<Spec, Vec<ProviderFileRecord>>,
 }
 
-/// Why a run refused to compose: a shape failure (a package or source
-/// zip that does not parse, a missing entrypoint, or the `builtin`
-/// reserved-name refusal). The message IS the diagnostic. Graph
-/// compile diagnostics — including unresolved or undeclared `use`
-/// heads — are NOT here: they live on [`Compiled::graph`]'s `diags`
-/// and render through [`Compiled::render_diags`].
+/// Why a run refused to compose: a shape failure (a package or source zip
+/// that does not parse, a missing entrypoint, the `builtin` reserved-name
+/// refusal, or a provider manifest/file mismatch). Graph compile diagnostics
+/// are NOT here: they live on [`Compiled::diags`].
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RunError {
     pub msg: String,
@@ -121,272 +53,329 @@ impl std::fmt::Display for RunError {
 
 impl std::error::Error for RunError {}
 
-/// A composed, compiled run: the linked graph (diags inside — check
-/// [`GraphOutput::diags`] before trusting [`GraphOutput::program`]) and
-/// the host registry every `.host(..)` pkg installed — plus the parsed
-/// package view the run compiled over, whose mounted files the
-/// diagnostics render against ([`Compiled::render_diags`]; they live as
-/// long as the run and die with it). Feeds the VM:
-/// `Vm::new_from_compiled(compiled)?.build()`.
+/// One compiler diagnostic in the public driver shape.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Diag {
+    pub file: String,
+    pub start: u32,
+    pub end: u32,
+    pub kind: String,
+    pub msg: String,
+}
+
+#[derive(Clone)]
+struct CompiledProvider {
+    spec: Spec,
+    decl: ProviderDecl,
+    bytes: Vec<u8>,
+    sha256: [u8; 32],
+}
+
+/// A composed, compiled run: the emitted core-wasm artifact + metadata, the
+/// diagnostics and parsed-doc doors delegated from the compiler, and the
+/// driver-side provider records. Feeds an engine through
+/// [`Compiled::into_engine_input`].
+#[derive(Clone)]
 pub struct Compiled {
-    pub graph: GraphOutput,
-    pub hosts: rut_vm::interp::HostRegistry,
-    /// the parsed package view the run compiled over — its docs are
-    /// the diag renderer's texts (private: a run is composed, never
-    /// assembled)
-    packages: rut_compiler::LoadedPackages,
-    /// the post-compile host plan (`HostKey -> HostBindingId` + locators)
-    plan: HostPlan,
+    emitted: Result<Emitted, RunError>,
+    diags: Vec<Diag>,
+    rendered_diags: String,
+    ast_json: Option<String>,
+    dump: String,
+    providers: Vec<CompiledProvider>,
+    targets: Vec<ProviderTarget>,
 }
 
 impl std::fmt::Debug for Compiled {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        // the registry's rows are raw code pointers — Debug spells the
-        // shape, never the bytes
         f.debug_struct("Compiled")
-            .field("diags", &self.graph.diags.len())
-            .field("program", &self.graph.program.is_some())
-            .field("hosts", &true)
-            .field("pkgs", &self.packages.package_count())
+            .field("diags", &self.diags.len())
+            .field("has_emitted", &self.emitted.is_ok())
+            .field("providers", &self.providers.len())
             .finish()
     }
 }
 
 impl Compiled {
-    /// The compile's diagnostics rendered against the parsed view's own
-    /// mounted files — the block a caller prints when
-    /// [`GraphOutput::diags`] is non-empty (empty for none). No caller
-    /// keeps a copy of the sources to label a diag.
+    /// Package-keyed diagnostics in the public driver shape.
+    pub fn diags(&self) -> &[Diag] {
+        &self.diags
+    }
+
+    /// The diagnostics rendered against the compile's own parsed mounted
+    /// files (empty for none).
     pub fn render_diags(&self) -> String {
-        self.packages.render_diags(&self.graph.diags)
+        self.rendered_diags.clone()
     }
 
-    /// The IR dump — the record's own door (callers reached into
-    /// `graph.program` themselves). Empty when the compile produced no
-    /// linked program (the diags say why).
-    pub fn ir_dump(&self) -> String {
-        self.graph.ir_dump()
+    /// Root package flattened tagged AST JSON (`None` only when the root
+    /// package itself has more than one module or the compile refused).
+    pub fn ast_json(&self) -> Option<&str> {
+        self.ast_json.as_deref()
     }
 
-    /// The compiler's pure `HostKey -> HostBindingId` mapping.
-    pub fn host_bindings(&self) -> &rut_compiler::HostBindings {
-        self.plan.host_bindings()
+    /// Structured wasm/text summary of the emitted artifact (functions/
+    /// imports/exports/offers/demands/table/static sizes); never old Op
+    /// bytecode.
+    pub fn dump(&self) -> &str {
+        &self.dump
     }
 
-    /// The post-compile host plan (the driver's own binding record).
-    pub fn host_plan(&self) -> &HostPlan {
-        &self.plan
+    /// Each declared provider target `{package_name, package_hash, kind,
+    /// target, artifact_path, artifact_sha256}` for host policy authoring.
+    pub fn provider_targets(&self) -> &[ProviderTarget] {
+        &self.targets
     }
 
-    /// The binding id of one source locator `(package, module_path, leaf)`.
-    pub fn host_binding_id(
-        &self,
-        package: &str,
-        module_path: &str,
-        leaf: &str,
-    ) -> Option<rut_ir::program::HostBindingId> {
-        self.plan.binding_id(package, module_path, leaf)
+    /// The emitted compiler artifact (the offer names/signatures live here);
+    /// `None` when the compile refused.
+    pub fn emitted(&self) -> Option<&Emitted> {
+        self.emitted.as_ref().ok()
     }
-}
 
-/// The seam: a compiled run hands its parts to the VM. Unset limits on
-/// the builder side mean `Limits::default()` — uncapped, the mechanism
-/// law — so a compiled run carries no budget opinion of its own.
-impl rut_vm::IntoVmParts for Compiled {
-    fn into_vm_parts(self) -> Result<rut_vm::VmParts, rut_vm::VmError> {
-        let program = self.graph.program.ok_or_else(|| {
-            rut_vm::VmError::new(
-                "no program — the compile failed; the diagnostics are on Compiled::graph",
-            )
-        })?;
-        Ok(rut_vm::VmParts {
-            program: std::rc::Rc::new(program),
-            limits: rut_vm::interp::Limits::default(),
-            hosts: self.hosts,
+    /// Convert the compiler artifact + exact-Spec driver provider records
+    /// into the engine-neutral `EngineInput`.
+    pub fn into_engine_input(self) -> Result<EngineInput, RunError> {
+        let emitted = self.emitted?;
+        let offers = emitted
+            .offers
+            .into_iter()
+            .map(|o| EngineOffer {
+                name: o.name,
+                export_symbol: o.export_symbol,
+                params: o.params,
+                ret: o.ret,
+            })
+            .collect();
+        let demands = emitted
+            .host_demands
+            .into_iter()
+            .map(|d| EngineDemand {
+                package_name: d.package_name,
+                package_hash: d.package.hash(),
+                module_path: d.module_path,
+                leaf: d.leaf,
+                row_hash: d.row_hash,
+                binding_id: d.binding_id,
+                type_params: d.type_params,
+                params: d.params,
+                ret: d.ret,
+                is_async: d.is_async,
+            })
+            .collect();
+        let providers = self
+            .providers
+            .into_iter()
+            .map(|p| ProviderRecord {
+                package_name: p.spec.pkg().to_string(),
+                package_hash: p.spec.hash(),
+                kind: p.decl.kind,
+                target: p.decl.target,
+                artifact_path: p.decl.artifact,
+                abi: p.decl.abi,
+                imports: p.decl.imports,
+                artifact_sha256: p.sha256,
+                artifact_bytes: p.bytes,
+            })
+            .collect();
+        Ok(EngineInput {
+            module: emitted.module,
+            static_end: emitted.static_end,
+            table_size: emitted.table_size,
+            offers,
+            demands,
+            providers,
         })
     }
 }
 
-/// The fluent run builder — `RutRun::new()`. Crate-internal since the
-/// seal: the compose door is `Session::builder()`, the program value
-/// is `Bundle` — this chain is the door's own machinery.
+/// The fluent run builder — private to `Session::builder()`.
 #[derive(Default)]
 pub(crate) struct RutRun {
     pkgs: BTreeMap<String, StagedPkg>,
     packages: Vec<Package>,
-    host_pkgs: Vec<rut_vm::HostPkg>,
-    explicit_offers: Vec<PendingOffer>,
+    providers: BTreeMap<Spec, Vec<ProviderFileRecord>>,
     entrypoint: Option<Spec>,
 }
 
-/// One explicit package-host offer: the exact package key it binds to
-/// and the locator-keyed bodies.
-pub(crate) struct PendingOffer {
-    pub(crate) spec: Spec,
-    pub(crate) pkg: rut_vm::HostPkg,
+/// The one first-mount-wins mount: a pkg whose name is already in the table
+/// is ignored. Spelled here and nowhere else.
+fn offer_pkg(table: &mut BTreeMap<String, StagedPkg>, pkg: StagedPkg) -> bool {
+    let name = pkg.spec.pkg().to_string();
+    match table.entry(name) {
+        std::collections::btree_map::Entry::Vacant(slot) => {
+            slot.insert(pkg);
+            true
+        }
+        std::collections::btree_map::Entry::Occupied(_) => false,
+    }
 }
 
-/// The one first-mount-wins mount — the bundle mounts' and the package
-/// fold's shared expression: a pkg whose name is already in the table
-/// is ignored (first offer wins). The law is spelled HERE and nowhere
-/// else.
-fn offer_pkg(table: &mut BTreeMap<String, StagedPkg>, pkg: StagedPkg) {
-    table.entry(pkg.spec.pkg().to_string()).or_insert(pkg);
-}
-
-/// The demand-side snapshot over a staged pkg list — the parsed rows
-/// keyed by dense binding id (the `Bundle::host_pkg_ctx` lane lives
-/// through `Bundle::host_plan`; this helper remains the raw staged form).
-#[allow(dead_code)]
-pub(crate) fn host_pkg_ctx(pkgs: Vec<StagedPkg>) -> rut_vm::interp::HostPkgContext {
-    let loaded = rut_compiler::LoadedPackages::from_staged(crate::host::with_auto_builtin(pkgs));
-    HostPlan::from_packages(&loaded).context()
+fn offer_providers(
+    map: &mut BTreeMap<Spec, Vec<ProviderFileRecord>>,
+    spec: &Spec,
+    files: Vec<ProviderFileRecord>,
+) {
+    if files.is_empty() || map.contains_key(spec) {
+        return;
+    }
+    map.insert(spec.clone(), files);
 }
 
 impl RutRun {
-    /// The chain's head — the compose door's own machinery.
     pub(crate) fn new() -> RutRun {
         RutRun::default()
     }
 
-    /// Offer the embedding Rust's own host bodies — the one non-bundle
-    /// offer, because functions are not program data: a wire-parsed
-    /// [`Bundle`] cannot carry them. A whole program rides
-    /// [`SessionBuilder::bundle`], which moves its pkgs in through the
-    /// data door, [`RutRun::mount`].
-    pub(crate) fn host(mut self, pkg: rut_vm::HostPkg) -> Self {
-        self.host_pkgs.push(pkg);
-        self
-    }
-
-    pub(crate) fn host_for(mut self, offer: HostOffer) -> Self {
-        self.explicit_offers.push(PendingOffer {
-            spec: offer.spec,
-            pkg: offer.pkg,
-        });
-        self
-    }
-
-    /// Mount one walked pkg — the DATA door: the walks' yield (the pack
-    /// flow's discovery engine, [`crate::run::Walk`]) and the hand
-    /// mounts' builder shape ([`rut_compiler::StagedPkg`] over
-    /// `Pkg::builder(..)`) enter the run here — whole program values
-    /// (a parsed [`Bundle`], an assembled source member) ride
-    /// [`SessionBuilder::bundle`] instead, which folds into this door.
-    /// First offer wins, exactly like the compose lane — the shared
-    /// expression ([`offer_pkg`]).
     pub(crate) fn mount(mut self, pkg: StagedPkg) -> Self {
         offer_pkg(&mut self.pkgs, pkg);
         self
     }
 
-    /// The root pkg — the graph compiles it and its transitive uses.
     pub(crate) fn entrypoint(mut self, spec: Spec) -> Self {
         self.entrypoint = Some(spec);
         self
     }
 
-    /// The terminal step: compose + compile (the law in the module
-    /// docs). `Ok` always carries a [`Compiled`]; check
-    /// `Compiled::graph.diags` for the compile's own diagnostics.
     pub(crate) fn compile(self) -> Result<Compiled, RunError> {
         let RutRun {
             mut pkgs,
             packages,
-            host_pkgs,
-            explicit_offers,
+            mut providers,
             entrypoint,
         } = self;
-        // 2. auto-offer the toolchain's builtin tree unless the embedder
-        //    offered the same name (first-pkg-wins override): `builtin` is
-        //    the one engine surface compiled once per session
+        // auto-offer the toolchain's builtin tree unless the program offered
+        // one under that name (first-pkg-wins override)
         if !pkgs.contains_key(crate::builtin::BUILTIN_PKG) {
             pkgs.insert(
                 crate::builtin::BUILTIN_PKG.to_string(),
                 crate::builtin::builtin_pkg(),
             );
         }
-        // 3. fold every offered package — the source closure mounts as a
-        //    LIBRARY through the one load door (bytes that do not parse
-        //    are the loud error), each member name-keyed first-wins by
-        //    the shared expression (`offer_pkg`; the ROOT is dropped — a
-        //    package never claims the entrypoint). Its bodies bind to the
-        //    zip root `Spec` only when that exact spec survives the mount.
-        let mut package_offers: Vec<PendingOffer> = explicit_offers;
+        // fold every offered source package as a LIBRARY (root dropped)
         for pkg in packages {
             let bundle = pkg.bundle()?;
-            let root_spec = bundle.root_spec().cloned();
-            for member in bundle.into_walk().pkgs {
+            let walk = bundle.into_walk();
+            for member in walk.pkgs {
                 offer_pkg(&mut pkgs, member);
             }
-            if let Some(spec) = root_spec {
-                for h in pkg.hosts {
-                    package_offers.push(PendingOffer {
-                        spec: spec.clone(),
-                        pkg: h,
-                    });
-                }
+            for (spec, files) in walk.providers {
+                offer_providers(&mut providers, &spec, files);
             }
         }
-        // 4. close the world, mount rows — the reserved name's door
-        //    runs at this lane (the byte-identity law lives beside the
-        //    embedded tree: a pkg named `builtin` adopts the engine
-        //    marker or is refused), then the builder holds the rows
         let mut compiler = Compiler::new();
+        let mut loaded: Vec<(Spec, Manifest)> = Vec::with_capacity(pkgs.len());
         for (_name, mut pkg) in pkgs {
             crate::builtin::admit(&mut pkg).map_err(RunError::law)?;
+            let spec = pkg.spec.clone();
+            let manifest = pkg.manifest.clone();
+            loaded.push((spec, manifest));
             compiler.add_pkg(pkg);
         }
         let root = entrypoint.ok_or_else(|| {
             RunError::law("no entrypoint — .bundle(..) a rooted program to name the root pkg")
         })?;
-        // 5. parse → check → LIR → instantiate → link (link ends by
-        //    finishing the program — the machine's tables, once).
-        let Compilation { graph, packages } = compiler.compile(&root);
-        let plan = HostPlan::from_packages(&packages);
-        // 6. HostRegistry: install the engine rows under their planned
-        //    binding ids, then every offered pkg through the plan. A
-        //    wiring drift panics — the contract, unchanged.
-        let ctx = plan.context();
-        let mut hosts = rut_vm::interp::HostRegistry::new();
-        plan.install_engine(&mut hosts);
-        for offer in package_offers {
-            let bound = if plan.has_spec(&offer.spec) {
-                plan.bind_pkg_in(&offer.spec, offer.pkg)
-            } else {
-                // first-win kept a different spec with the same name:
-                // this package's bodies stay inert, never attached to
-                // the other package's declarations
-                offer.pkg.bind(|_, _, _| None)
-            };
-            hosts.install_host_pkg(&ctx, bound);
+        // driver-side provider records: key by exact Spec, validate the file
+        // set against the manifest rows, sha256 each artifact once
+        let mut compiled_providers: Vec<CompiledProvider> = Vec::new();
+        let mut targets: Vec<ProviderTarget> = Vec::new();
+        for (spec, manifest) in &loaded {
+            if manifest.host.providers.is_empty() {
+                continue;
+            }
+            let files = providers.get(spec).cloned().unwrap_or_default();
+            let rows: Vec<(String, Vec<u8>)> = files
+                .iter()
+                .map(|f| (f.path.clone(), f.bytes.clone()))
+                .collect();
+            crate::bundle::manifest::validate_provider_files(
+                spec.pkg(),
+                &manifest.host.providers,
+                &rows,
+            )
+            .map_err(RunError::law)?;
+            for decl in &manifest.host.providers {
+                let file = files
+                    .iter()
+                    .find(|f| f.path == decl.artifact)
+                    .ok_or_else(|| {
+                        RunError::law(format!(
+                            "package `{}`: missing provider file `{}`",
+                            spec.pkg(),
+                            decl.artifact
+                        ))
+                    })?;
+                let sha256 = rut_host::sha256(&file.bytes);
+                compiled_providers.push(CompiledProvider {
+                    spec: spec.clone(),
+                    decl: decl.clone(),
+                    bytes: file.bytes.clone(),
+                    sha256,
+                });
+                targets.push(ProviderTarget {
+                    package_name: spec.pkg().to_string(),
+                    package_hash: spec.hash(),
+                    kind: decl.kind,
+                    target: decl.target.clone(),
+                    artifact_path: decl.artifact.clone(),
+                    artifact_sha256: sha256,
+                });
+            }
         }
-        for hp in host_pkgs {
-            let bound = plan.bind_pkg(hp);
-            hosts.install_host_pkg(&ctx, bound);
-        }
+        let compilation: Compilation = compiler.compile(&root);
+        let mut diags: Vec<Diag> = compilation
+            .diags()
+            .iter()
+            .map(|d| Diag {
+                file: d.file.clone(),
+                start: d.start,
+                end: d.end,
+                kind: d.kind.clone(),
+                msg: d.msg.clone(),
+            })
+            .collect();
+        let mut rendered_diags = compilation.render_diags();
+        let ast_json = compilation.root_ast_json();
+        let dump = compilation.wasm_dump();
+        let emitted = match compilation.emit_wasm() {
+            Ok(emitted) => Ok(emitted),
+            Err(e) => {
+                let msg = e.to_string();
+                if diags.is_empty() {
+                    diags.push(Diag {
+                        file: String::new(),
+                        start: 0,
+                        end: 0,
+                        kind: "emit".into(),
+                        msg: msg.clone(),
+                    });
+                    if !rendered_diags.is_empty() && !rendered_diags.ends_with('\n') {
+                        rendered_diags.push('\n');
+                    }
+                    rendered_diags.push_str(&format!("error: emit: {msg}\n"));
+                }
+                Err(RunError::law(msg))
+            }
+        };
         Ok(Compiled {
-            graph,
-            hosts,
-            packages,
-            plan,
+            emitted,
+            diags,
+            rendered_diags,
+            ast_json,
+            dump,
+            providers: compiled_providers,
+            targets,
         })
     }
 }
 
 /// The run — the FIXED, compiled-from world. Composed ONLY through
-/// [`Session::builder()`]; `compile` is its one act. The mounted pkgs
-/// and the entrypoint are private — the same capsule law as
-/// [`Bundle`].
-///
-/// The composed state rides `RutRun` — this door is the compose
-/// spelling the contract pins.
+/// [`Session::builder()`]; `compile` is its one act.
 pub struct Session {
     run: RutRun,
 }
 
 impl Session {
-    /// The compose lane's entry — the standard builder door.
     pub fn builder() -> SessionBuilder {
         SessionBuilder { run: RutRun::new() }
     }
@@ -397,24 +386,22 @@ impl Session {
     }
 }
 
-/// The run's compose lane — mount bundles, fold packages, offer
-/// hosts, freeze. The entrypoint is the BUNDLE's root
-/// (`Bundle::root_spec`); there is no session-level override.
+/// The run's compose lane — mount bundles, fold source packages, freeze.
 pub struct SessionBuilder {
     run: RutRun,
 }
 
 impl SessionBuilder {
-    /// Mount a whole program's pkgs (first-mount wins; a rooted
-    /// bundle's root claims the entrypoint — with several, the last
-    /// rooted bundle wins). An unrooted compose (rows-only worlds the
-    /// embedder inspects) mounts without claiming an entrypoint. The
-    /// bundle is consumed: its pkgs MOVE into the run (the
-    /// mounted-doc law — a file's text is never copied to be mounted).
+    /// Mount a whole program's pkgs (first-mount wins; a rooted bundle's
+    /// root claims the entrypoint — with several, the last rooted bundle
+    /// wins). Provider records ride the bundle's exact package keys.
     pub fn bundle(mut self, bundle: Bundle) -> SessionBuilder {
         let walk = bundle.into_walk();
         for p in walk.pkgs {
             self.run = self.run.mount(p);
+        }
+        for (spec, files) in walk.providers {
+            offer_providers(&mut self.run.providers, &spec, files);
         }
         if let Some(root) = walk.root {
             self.run = self.run.entrypoint(root);
@@ -422,28 +409,9 @@ impl SessionBuilder {
         self
     }
 
-    /// The binding lane — the embedder's own Rust fns as a pkg. The
-    /// ONE non-bundle door, because functions are not program data: a
-    /// wire-parsed [`Bundle`] cannot carry them. The package name is
-    /// resolved against the loaded world (ambiguous → panic); use
-    /// [`SessionBuilder::host_for`] to bind an explicit package key.
-    pub fn host(mut self, pkg: rut_vm::HostPkg) -> SessionBuilder {
-        self.run = self.run.host(pkg);
-        self
-    }
-
-    /// Bind a host pkg to one exact package key (the explicit offer).
-    pub fn host_for(mut self, offer: HostOffer) -> SessionBuilder {
-        self.run = self.run.host_for(offer);
-        self
-    }
-
-    /// Fold one package into the run: its source closure mounts as a
-    /// LIBRARY (the zip through the one load door; it never claims the
-    /// entrypoint; a name the bundles already mounted wins) and its
-    /// bodies install beside the `.host(..)` offers. The fold runs at
-    /// `.compile()` — after the bundles mounted — so the program's own
-    /// closure outranks the host's linked packages.
+    /// Fold one source package into the run: its closure mounts as a
+    /// LIBRARY (it never claims the entrypoint; a name the bundles already
+    /// mounted wins).
     pub fn package(mut self, pkg: Package) -> SessionBuilder {
         self.run.packages.push(pkg);
         self

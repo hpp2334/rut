@@ -163,6 +163,7 @@ pub(super) fn walk_top_lane(
         "dev-deps" => walk_dev_table(value, m)?,
         "style" => walk_style(value, m)?,
         "builtin" => walk_builtin(value, m)?,
+        "host" => super::providers::walk_host(value, &mut m.host)?,
         other => {
             // the strict-keys law: the manifest grammar carries no
             // unknown keys — an old or mistyped key refuses LOUDLY,

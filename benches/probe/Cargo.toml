@@ -3,23 +3,21 @@ name = "rut-bench-probe"
 version.workspace = true
 edition.workspace = true
 license-file.workspace = true
-description = "in-process benchmark probe for the rut VM — compile/verify/exec times, fuel and VM-heap high-water accounting"
+description = "in-process benchmark probe — compile/exec times, checkpoint fuel and runtime heap accounting"
 
 [[bin]]
 name = "rut-bench-probe"
 path = "src/main.rs"
 
 [dependencies]
-rut-vm = { path = "../../crates/rut-vm" }
 rut-ast = { path = "../../crates/rut-ast" }
 rut-driver = { path = "../../crates/rut-driver" }
-rut-native = { path = "../../crates/rut-native" }
-rut-ink = { path = "../../pkgs/ink/host" }
+rut-native = { path = "../../crates/rut-native", default-features = false }
+rut-host = { path = "../../crates/rut-host" }
+rut-wasmtime = { path = "../../crates/rut-wasmtime" }
 
 [build-dependencies]
-# the ONE packer's build door: the build embeds json's zip (a pure-rut package has no crate)
 rut-native = { path = "../../crates/rut-native", default-features = false }
 
-# opt into the workspace lint gate (warnings = deny)
 [lints]
 workspace = true

@@ -9,13 +9,12 @@
 
 use rut_ast::lexer::token::{FloatSuffix, IntSuffix};
 use rut_ast::*;
-use rut_ir::program::IfaceDesc;
 use rut_ir::types::*;
 use rut_ir::{sym, IdentId, Interner};
 
 use crate::filed::{InFile, PkgFiled};
 use crate::identity::Spec;
-use crate::keyed::{GenericParamKey, IfaceKey, TypeKey};
+use crate::keyed::{GenericParamKey, IfaceDesc, IfaceKey, TypeKey};
 use crate::module_tree::ModuleId;
 use crate::session::files::ModuleFileSpan;
 
@@ -224,11 +223,7 @@ impl Types {
     }
 
     /// Fill a reserved descriptor's methods (the substitution halves).
-    pub(crate) fn set_iface_methods(
-        &mut self,
-        id: u32,
-        methods: Vec<rut_ir::program::IfaceMethod>,
-    ) {
+    pub(crate) fn set_iface_methods(&mut self, id: u32, methods: Vec<crate::keyed::IfaceMethod>) {
         self.ifaces[id as usize].methods = methods;
     }
 

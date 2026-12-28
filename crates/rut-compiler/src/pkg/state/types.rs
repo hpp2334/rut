@@ -8,6 +8,7 @@ use crate::keyed::{DeclSpec, GenericParamKey, NodeId, NodeKey, TypeKey};
 use crate::pkg::scope::PkgScope;
 use crate::pkg::state::TypeComposing;
 use crate::pkg::Compile;
+use rut_abi::shape::Shape;
 
 /// A signature-resolution memo key: the annotation node FILED under its
 /// module file (two files can mint the same arena index), its
@@ -720,7 +721,7 @@ impl Compile<'_> {
                 &d.kind,
                 DeclSpec::Struct {
                     generics,
-                    linkage: rut_ir::program::Linkage::Intrinsic,
+                    linkage: rut_ir::Linkage::Intrinsic,
                     ..
                 } if !generics.is_empty()
             )
@@ -750,7 +751,7 @@ impl Compile<'_> {
                 if matches!(
                     &entry.kind,
                     DeclSpec::Struct {
-                        linkage: rut_ir::program::Linkage::Intrinsic,
+                        linkage: rut_ir::Linkage::Intrinsic,
                         ..
                     }
                 ) {
@@ -762,7 +763,7 @@ impl Compile<'_> {
             matches!(
                 &d.kind,
                 DeclSpec::Struct {
-                    linkage: rut_ir::program::Linkage::Intrinsic,
+                    linkage: rut_ir::Linkage::Intrinsic,
                     ..
                 }
             ) && self.types.decl_ty(d) == ty

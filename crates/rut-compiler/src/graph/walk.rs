@@ -33,9 +33,9 @@ impl<'a> Walk<'a> {
         table: &'a PackageTable,
         root: &Spec,
         bindings: &crate::session::HostBindings,
-    ) -> super::GraphOutput {
+    ) -> super::CompileOutcome {
         if table.resolve(root).is_err() {
-            return super::GraphOutput {
+            return super::CompileOutcome {
                 diags: vec![Diag::new(
                     Span::new(0, 0),
                     format!(
@@ -43,7 +43,7 @@ impl<'a> Walk<'a> {
                         table.label(root)
                     ),
                 )],
-                program: None,
+                linked: None,
             };
         }
         Walk::collect(table, root).run(bindings)
@@ -59,7 +59,7 @@ impl<'a> Walk<'a> {
         }
     }
 
-    fn run(mut self, bindings: &crate::session::HostBindings) -> super::GraphOutput {
+    fn run(mut self, bindings: &crate::session::HostBindings) -> super::CompileOutcome {
         self.gate();
         let check = self.program_check();
         self.diags.extend(check);
@@ -73,27 +73,22 @@ impl<'a> Walk<'a> {
                 return self.stopped();
             }
         }
-        match crate::link::Linker::link(
-            &self.graph,
-            self.graph.entry_root(),
-            &labels,
-            bindings,
-        ) {
-            Ok(program) => super::GraphOutput {
+        match crate::link::Linker::link(&self.graph, self.graph.entry_root(), &labels, bindings) {
+            Ok(program) => super::CompileOutcome {
                 diags: Vec::new(),
-                program: Some(program),
+                linked: Some(program),
             },
-            Err(diags) => super::GraphOutput {
+            Err(diags) => super::CompileOutcome {
                 diags,
-                program: None,
+                linked: None,
             },
         }
     }
 
-    fn stopped(self) -> super::GraphOutput {
-        super::GraphOutput {
+    fn stopped(self) -> super::CompileOutcome {
+        super::CompileOutcome {
             diags: self.diags,
-            program: None,
+            linked: None,
         }
     }
 

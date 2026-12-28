@@ -382,11 +382,16 @@ async function main() {
         );
         const pins = {};
         for (const name of ['flow', 'ink']) {
-            const url = manifestText.match(
-                new RegExp(`"${name}"\\s*:\\s*\\{\\s*"url"\\s*:\\s*"([^"]+)"`),
+            const version = manifestText.match(
+                new RegExp(`"${name}"\\s*:\\s*\\{\\s*"version"\\s*:\\s*"([^"]+)"`),
             )[1];
             const row = lockText.match(new RegExp(`\\{[^{}]*"pkg"\\s*:\\s*"${name}"[^{}]*\\}`))[0];
-            pins[name] = { url, sha256: row.match(/"sha256"\s*:\s*"([0-9a-f]{64})"/)[1] };
+            const url = row.match(/"url"\s*:\s*"([^"]+)"/)[1];
+            pins[name] = {
+                version,
+                url,
+                sha256: row.match(/"sha256"\s*:\s*"([0-9a-f]{64})"/)[1],
+            };
         }
         return pins;
     })();
@@ -399,8 +404,9 @@ async function main() {
                 {
                     format: 'rutlock',
                     format_version: 2,
-                    deps: Object.entries(stdPins).map(([pkg, { url, sha256 }]) => ({
+                    deps: Object.entries(stdPins).map(([pkg, { version, url, sha256 }]) => ({
                         pkg,
+                        version,
                         url,
                         sha256,
                     })),
@@ -413,8 +419,9 @@ async function main() {
             '/ws/stdproj/rut.jsonc',
             JSON.stringify({
                 name: 'stdproj',
+                registry: 'https://registry.example',
                 deps: Object.fromEntries(
-                    Object.entries(stdPins).map(([n, { url }]) => [n, { url }]),
+                    Object.entries(stdPins).map(([n, { version }]) => [n, { version }]),
                 ),
             }),
         );
@@ -586,6 +593,7 @@ async function main() {
         // request cursor sits right after the dot (prefix empty — the full
         // member list), exactly the keystroke moment in the editor
         const src = [
+            'import { Logger } from "ink";',
             'function go() -> nil {',
             '    let log = Logger::new("h");',
             '    log.info;',
@@ -1769,9 +1777,8 @@ async function main() {
             `the dep-lane std store mounts: ${JSON.stringify(depWalk)}`,
         );
 
-        // the manifest: the repo's own path+url fixture (03-plugin) — the
-        // same bytes rut-lsp's dep_table unit test pins
-        const manifestPath = path.join(REPO, 'examples', '03-plugin', 'plugin', 'rut.jsonc');
+        // the manifest: a local path+url test fixture package
+        const manifestPath = path.join(__dirname, 'fixtures', 'dep-manifest', 'rut.jsonc');
         const manifest = fs.readFileSync(manifestPath, 'utf8');
         const table = await dep.parseManifest(manifest);
         assert.strictEqual(table.name, 'plugin', `manifest name: ${JSON.stringify(table)}`);
@@ -1789,30 +1796,26 @@ async function main() {
             },
             `path row: ${JSON.stringify(row('server'))}`,
         );
-        // the URL pin law is probed through the stdproj fixture the walked
-        // world carries (03-plugin's url rows are phase-4-owned): parse
-        // the fixture's manifest and lock, then assert the parsed row
-        // answers the lock-sourced pin
-        const stdprojManifest = stdStoreFiles.get('/ws/stdproj/rut.jsonc');
-        const pinTable = await dep.parseManifest(stdprojManifest);
+        // the registry/version pin law is probed through the stdproj
+        // fixture the walked world carries: parse the fixture's manifest
+        // and lock, then assert the parsed row answers the lock-sourced
+        // pin.
+        const stdprojManifest = JSON.parse(stdStoreFiles.get('/ws/stdproj/rut.jsonc'));
+        const pinTable = await dep.parseManifest(JSON.stringify(stdprojManifest));
+        assert.strictEqual(stdprojManifest.registry, 'https://registry.example');
         const urlRow = pinTable.deps.find((r) => r.source.kind === 'url');
-        assert.ok(urlRow, 'the stdproj fixture carries a url dep');
-        // the expected URL comes from the FIXTURE's own bytes, never a
-        // hardcoded tag here — a std-tag sweep edits the fixture and this
-        // gate follows it, so the two can never drift again (a pinned
-        // std-v8 URL once failed this lane BEFORE the corpus lock ran and
-        // masked the alignment verdict entirely)
-        const url = JSON.parse(stdprojManifest).deps[urlRow.name].url;
-        assert.ok(url, `the stdproj fixture carries a ${urlRow.name} url dep`);
-        assert.strictEqual(urlRow.source.url, url);
-        // the manifest grammar retires `sha256` ({ "url": ... } only) —
-        // the parsed row's pin is LOCK-SOURCED (the pin is law at the
-        // mount door): the walk remembered the pins, and every url row
-        // they cover answers the pin
+        assert.ok(urlRow, 'the stdproj fixture carries a resolved version dep');
+        const entry = stdprojManifest.deps[urlRow.name];
+        assert.strictEqual(entry.version, '0.2.0');
         const lockRow = JSON.parse(stdStoreFiles.get('/ws/stdproj/rut.lock')).deps.find(
             (d) => d.pkg === urlRow.name,
         );
-        assert.strictEqual(lockRow.url, url, 'the lock row rides the manifest url');
+        assert.strictEqual(lockRow.version, '0.2.0');
+        assert.strictEqual(
+            lockRow.url,
+            `https://registry.example/api/v1/packages/${urlRow.name}/versions/0.2.0/pkg.zip`,
+        );
+        assert.strictEqual(urlRow.source.url, lockRow.url);
         const pin = lockRow.sha256;
         assert.ok(
             /^[0-9a-f]{64}$/.test(pin),
@@ -1823,11 +1826,6 @@ async function main() {
             pin,
             'the parsed row answers the lock-sourced pin',
         );
-        // the lock pin is the manifest url's hex64 commitment; the
-        // committed dist mirror is gone (per-package releases serve the
-        // source zip) — the template pins stay until the rollout input
-        // cuts them over
-        assert.ok(pin.length === 64 && /^[0-9a-f]+$/.test(pin), `the lock pin is hex64: ${pin}`);
         assert.deepStrictEqual(table.dev_deps, []);
         // the peer row set is gone from the wire (the retired `[peer-deps]`
         // table's client-visible removal) — the envelope spells no
@@ -2240,10 +2238,12 @@ async function main() {
             'doc-sync completion missing from the binding — rebuild (npm run build:wasm)',
         );
         const syncUri = 'file:///ws/e2e-sync.rut';
-        const staleDoc = 'function go() -> nil {\n    let log = Logger::new("h");\n    log\n}\n';
-        const freshDoc = 'function go() -> nil {\n    let log = Logger::new("h");\n    log.\n}\n';
+        const staleDoc =
+            'import { Logger } from "ink";\nfunction go() -> nil {\n    let log = Logger::new("h");\n    log\n}\n';
+        const freshDoc =
+            'import { Logger } from "ink";\nfunction go() -> nil {\n    let log = Logger::new("h");\n    log.\n}\n';
         await dep.analyze(syncUri, staleDoc);
-        const synced = await dep.complete(syncUri, 2, 8, freshDoc);
+        const synced = await dep.complete(syncUri, 3, 8, freshDoc);
         const syncedLabels = synced.map((i) => i.label);
         for (const want of ['new', 'debug', 'info', 'warn', 'error']) {
             assert.ok(
@@ -2256,8 +2256,9 @@ async function main() {
             `doc-sync completion leaked the host fn 'abs' (got ${syncedLabels.join(', ')})`,
         );
         // the dot guard through the raw entry: `probe().` — [] exactly
-        const guardDoc = 'function go() -> nil {\n    let x = probe().\n}\n';
-        const guarded = await dep.complete(syncUri, 1, 20, guardDoc);
+        const guardDoc =
+            'import { Logger } from "ink";\nfunction go() -> nil {\n    let x = probe().\n}\n';
+        const guarded = await dep.complete(syncUri, 2, 20, guardDoc);
         assert.deepStrictEqual(
             guarded,
             [],
@@ -2738,7 +2739,7 @@ async function main() {
         );
 
         // the dep face — the crate's own envelopes, exactly
-        const manifestPath = path.join(REPO, 'examples', '03-plugin', 'plugin', 'rut.jsonc');
+        const manifestPath = path.join(__dirname, 'fixtures', 'dep-manifest', 'rut.jsonc');
         const table = await core.parseManifest(fs.readFileSync(manifestPath, 'utf8'));
         assert.ok(!table.error, `manifest parse: ${JSON.stringify(table)}`);
         eqKeys(table, ['name', 'deps', 'dev_deps'], 'dep table');

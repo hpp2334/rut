@@ -1,21 +1,27 @@
 /**
- * RutApi resolution — THE RUNNER LAW (survey D1): the page
- * runs REAL wasm or it shows the error. There is no preview fallback.
- * A missing/failing `rut.wasm` (404, network error, init throw,
- * a glue surface that doesn't match this contract) boots the page
- * into `mode: "error"` — a full-page panel naming the exact
- * `npm run build:wasm` command — and the panes never mount.
+ * RutApi resolution — THE RUNNER LAW: the page runs REAL wasm or it shows
+ * the error. There is no preview fallback. A missing/failing `rut.wasm`
+ * boots the page into `mode: "error"` naming `npm run build:wasm`.
  *
  * The wasm module is the rut-wasm crate's `RutEngine` class over
- * wasm-bindgen: the glue (crates/rut-wasm/pkg/rut_wasm.js, gitignored
- * build output) is bundled here; `boot` fetches the artifact bytes and
- * hands them to the glue's `init`. `compile` answers the JSON envelope
- * as a string; `run`/`resume` drive the engine's last compiled program
- * at the fuel/heap budgets (u64 = BigInt at the boundary).
+ * wasm-bindgen: the glue is bundled here, the exported wasm bytes are
+ * fetched and handed to the glue's init. The engine methods are
+ * synchronous JSON-envelope calls (`compile`, `run(fuel, heapBytes)`,
+ * `resume()`, `abandon()`, `mount_package`, `set_capabilities`,
+ * `set_wake`). Pending timer/host work is driven asynchronously by this
+ * runner via `nextDeadline` + `set_wake` (never synchronous reentry).
  */
 
 import init, { RutEngine } from "../../crates/rut-wasm/pkg/rut_wasm.js";
-import type { CompileResult, RutApi, RunResult, Budget } from "./wasm/rut-api";
+import type {
+  AbandonResult,
+  Budget,
+  CapabilityResult,
+  CompileResult,
+  MountResult,
+  RutApi,
+  RunResult,
+} from "./wasm/rut-api";
 
 export interface RunnerState {
   mode: "wasm" | "error";
@@ -25,30 +31,52 @@ export interface RunnerState {
 /** the exact command the error panel and every loud failure name */
 export const BUILD_WASM_COMMAND = "npm run build:wasm";
 
-/**
- * THE NET-PARK PUMP (the fetch era): a fetch completer lands from a
- * JS microtask, so the engine's synchronous run envelope can never
- * see it settle — the engine PARKS the machine instead (`parked:true`
- * beside a null trap; the fuel park is the OutOfFuel pair) and this
- * loop re-drives it, one leg per macrotask, until the session is
- * idle. Each leg's envelope lands through `apply` (the output
- * accumulates live); the idle envelope is the answer. `alive` stops
- * the pump the moment a newer run supersedes this one — a stale leg
- * must never touch the newer run's machine.
- */
-export async function pumpNet(
-  first: RunResult,
-  leg: () => RunResult,
-  apply: (res: RunResult) => void,
-  alive: () => boolean = () => true,
-): Promise<RunResult> {
-  let res = first;
-  while (res.parked && res.trap === undefined && alive()) {
-    await new Promise((resolve) => setTimeout(resolve, 0));
-    res = leg();
-    apply(res);
+function toBigUint(n: number): bigint {
+  return BigInt(Math.max(0, Math.floor(n)));
+}
+
+function sleep(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+/** JS wake + timer scheduling channel: the engine's wake callback only
+ * flips this channel; the async loop schedules a later `resume`. */
+class WakeChannel {
+  private notified = false;
+  private resolvers = new Set<(notified: boolean) => void>();
+
+  notify(): void {
+    this.notified = true;
+    const all = [...this.resolvers];
+    this.resolvers.clear();
+    for (const resolve of all) resolve(true);
   }
-  return res;
+
+  reset(): void {
+    this.notified = false;
+    this.resolvers.clear();
+  }
+
+  /** Wait until notified (true) or the timeout elapses (false). */
+  wait(ms?: number): Promise<boolean> {
+    if (this.notified) {
+      this.notified = false;
+      return Promise.resolve(true);
+    }
+    return new Promise((resolve) => {
+      let timer: ReturnType<typeof setTimeout> | null = null;
+      const done = (notified: boolean) => {
+        if (timer !== null) clearTimeout(timer);
+        this.resolvers.delete(done);
+        if (notified) this.notified = false;
+        resolve(notified);
+      };
+      this.resolvers.add(done);
+      if (ms !== undefined) {
+        timer = setTimeout(() => done(false), Math.max(0, ms));
+      }
+    });
+  }
 }
 
 class WasmApi implements RutApi {
@@ -59,48 +87,37 @@ class WasmApi implements RutApi {
   }
 
   compile(src: string): CompileResult {
-    const parsed = JSON.parse(this.engine.compile(src)) as CompileResult;
-    return {
-      diags: parsed.diags ?? [],
-      ast: parsed.ast,
-      irDump: parsed.irDump ?? "",
-      runnable: parsed.runnable ?? false,
-    };
+    return JSON.parse(this.engine.compile(src)) as CompileResult;
+  }
+
+  compileManifest(src: string, manifest: string): CompileResult {
+    return JSON.parse(this.engine.compile_manifest(src, manifest)) as CompileResult;
+  }
+
+  mountPackage(zip: Uint8Array): MountResult {
+    return JSON.parse(this.engine.mount_package(zip)) as MountResult;
+  }
+
+  setCapabilities(grantsJson: string): CapabilityResult {
+    return JSON.parse(this.engine.set_capabilities(grantsJson)) as CapabilityResult;
+  }
+
+  setWake(callback: (() => void) | null): void {
+    this.engine.set_wake(callback);
   }
 
   run(budget: Budget): RunResult {
-    const parsed = JSON.parse(
-      this.engine.run(
-        BigInt(Math.max(0, Math.floor(budget.fuel))),
-        BigInt(Math.max(0, Math.floor(budget.heapBytes))),
-      ),
+    return JSON.parse(
+      this.engine.run(toBigUint(budget.fuel), toBigUint(budget.heapBytes)),
     ) as RunResult;
-    return {
-      output: parsed.output ?? [],
-      trap: parsed.trap ?? undefined,
-      err: parsed.err ?? undefined,
-      fuelUsed: parsed.fuelUsed ?? 0,
-      heapBytes: parsed.heapBytes ?? 0,
-      parked: parsed.parked ?? false,
-    };
   }
 
-  resume(extraFuel: number): RunResult {
-    const parsed = JSON.parse(
-      this.engine.resume(BigInt(Math.max(0, Math.floor(extraFuel)))),
-    ) as RunResult;
-    return {
-      output: parsed.output ?? [],
-      trap: parsed.trap ?? undefined,
-      err: parsed.err ?? undefined,
-      fuelUsed: parsed.fuelUsed ?? 0,
-      heapBytes: parsed.heapBytes ?? 0,
-      parked: parsed.parked ?? false,
-    };
+  resume(): RunResult {
+    return JSON.parse(this.engine.resume()) as RunResult;
   }
 
-  dropFrame(): number {
-    return this.engine.drop_frame();
+  abandon(): AbandonResult {
+    return JSON.parse(this.engine.abandon()) as AbandonResult;
   }
 }
 
@@ -114,6 +131,7 @@ async function fetchBytes(url: string): Promise<ArrayBuffer> {
 export class Runner {
   readonly state: RunnerState;
   private api: RutApi | null = null;
+  private wake = new WakeChannel();
 
   private constructor(state: RunnerState, api: RutApi | null) {
     this.state = state;
@@ -130,18 +148,21 @@ export class Runner {
   ): Promise<Runner> {
     try {
       const bytes = await (load ?? fetchBytes)("rut.wasm");
-      // the glue is bundled into this module; the bytes are the shipped
-      // artifact — an invalid/missing file fails init LOUDLY here
       await init({ module_or_path: new Uint8Array(bytes) });
-      const api = new WasmApi(new RutEngine());
-      return new Runner(
+      const engine = new RutEngine();
+      const api = new WasmApi(engine);
+      const runner = new Runner(
         {
           mode: "wasm",
           banner:
-            "live — rut.wasm · the playground slice: ink, flow, json, http (the fetch lane) mounted; the builtin prelude rides free — float math (`x.sqrt()`, the `builtin::math` consts) is the engine's own",
+            "live — rut.wasm · embedded compiler + wasmi engine · fixed provider-bearing offers: ink, flow, json, http · browser capabilities: console, fetch",
         },
         api,
       );
+      // The JS wake callback only nudges the async pump to schedule a
+      // later resume; the engine suppresses stale-generation callbacks.
+      api.setWake(() => runner.wake.notify());
+      return runner;
     } catch (err) {
       const detail = err instanceof Error ? err.message : String(err);
       return new Runner(
@@ -168,21 +189,88 @@ export class Runner {
     return this.api;
   }
 
+  /** Replace the compiled program; abandons any pending session first. */
   compile(src: string): CompileResult {
+    this.wake.reset();
+    this.live().abandon();
     return this.live().compile(src);
   }
 
+  compileManifest(src: string, manifest: string): CompileResult {
+    this.wake.reset();
+    this.live().abandon();
+    return this.live().compileManifest(src, manifest);
+  }
+
+  mountPackage(zip: Uint8Array): MountResult {
+    this.wake.reset();
+    return this.live().mountPackage(zip);
+  }
+
+  setCapabilities(grants: string[] | string): CapabilityResult {
+    const json = typeof grants === "string" ? grants : JSON.stringify(grants);
+    this.wake.reset();
+    return this.live().setCapabilities(json);
+  }
+
+  setWake(callback: (() => void) | null): void {
+    this.live().setWake(callback);
+  }
+
+  /** Fresh session at the given budgets; `pending` drives `drivePending`. */
   run(budget: Budget): RunResult {
+    this.wake.reset();
     return this.live().run(budget);
   }
 
-  /** continue the parked frame (survey D5) — accumulates output */
-  resume(extraFuel: number): RunResult {
-    return this.live().resume(extraFuel);
+  /** One pending leg; never adds fuel. */
+  resume(): RunResult {
+    return this.live().resume();
   }
 
-  /** retire a parked frame (case switches must not inherit machines) */
-  dropFrame(): void {
-    this.api?.dropFrame();
+  /** Graceful cancel + discard; the next resume is idle. */
+  abandon(): AbandonResult {
+    const result = this.live().abandon();
+    this.wake.reset();
+    return result;
+  }
+
+  /**
+   * Pump a pending session: waits for the absolute `nextDeadline` timer
+   * or the engine wake callback, then calls `resume()` until idle. A
+   * fresh compile/abandon/new run supersedes via the `alive` token.
+   */
+  async drivePending(
+    first: RunResult,
+    onUpdate?: (res: RunResult) => void,
+    alive: () => boolean = () => true,
+  ): Promise<RunResult> {
+    let res = first;
+    while (res.pending && alive()) {
+      await this.waitForPending(res, alive);
+      if (!alive()) break;
+      res = this.resume();
+      onUpdate?.(res);
+    }
+    return res;
+  }
+
+  private async waitForPending(
+    res: RunResult,
+    alive: () => boolean,
+  ): Promise<void> {
+    if (res.nextDeadline === null) {
+      // host-future wake path; bounded macrotask fallback without a wake
+      await Promise.race([this.wake.wait(), sleep(50)]);
+      return;
+    }
+    const target = BigInt(res.nextDeadline);
+    while (alive()) {
+      const remaining = target - BigInt(Math.floor(Date.now()));
+      if (remaining <= 0n) return;
+      const slice = remaining > 50n ? 50 : Number(remaining);
+      const woke = await this.wake.wait(slice);
+      if (woke) return;
+    }
   }
 }

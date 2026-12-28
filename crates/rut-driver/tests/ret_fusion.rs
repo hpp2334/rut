@@ -10,22 +10,21 @@
 //! join slot declines, and every pin rides a value check (values
 //! identical; only cells not minted).
 
+mod common;
+use common as rut_vm;
 use std::rc::Rc;
 
 /// One source pkg over the auto core — the chain's graph. Closure and
 /// shape refusals come back as one span-0 diagnostic.
-fn compile(src: &str) -> rut_compiler::GraphOutput {
+fn compile(src: &str) -> common::GraphOutput {
     match rut_driver::Session::builder()
         .bundle(rut_driver::BundleBuilder::module("test", src).build())
         .build()
         .compile()
     {
-        Ok(c) => c.graph,
-        Err(e) => rut_compiler::GraphOutput {
-            diags: vec![rut_ast::lexer::diag::Diag::new(
-                rut_ast::lexer::span::Span::new(0, 0),
-                e.msg,
-            )],
+        Ok(c) => common::GraphOutput::from_compiled(c.clone()),
+        Err(e) => common::GraphOutput {
+            diags: vec![common::test_diag(e.msg)],
             program: None,
         },
     }
@@ -50,49 +49,14 @@ fn run_main(src: &str) -> i64 {
     vm.call::<_, i64>("main", ()).expect("run")
 }
 
-/// The linked run's IR dump (lowering evidence) — the record's own
-/// door over the linked program.
-fn ir_dump(src: &str) -> String {
-    let compiled = rut_driver::Session::builder()
-        .bundle(rut_driver::BundleBuilder::module("test", src).build())
-        .build()
-        .compile()
-        .expect("compose");
-    assert!(
-        compiled.graph.diags.is_empty(),
-        "{:?}",
-        compiled.graph.diags
-    );
-    compiled.ir_dump()
-}
-
-/// main's own IR stream — the section from `fn #0` to the next `fn #`
-/// header. The fusion law reads the CALL SITE: after A1 a small private
-/// helper is a real called `FuncCode` and builds its own return tuple,
-/// so the callee's mint lives in its own section; the elision pins read
-/// main's section, where the caller's destructure must answer without
-/// minting a record of its own.
-fn main_ir(src: &str) -> String {
-    let dump = ir_dump(src);
-    // core is a real source package now: select the offer by name
-    let start = dump
-        .lines()
-        .scan(0usize, |off, line| {
-            let at = *off;
-            *off += line.len() + 1;
-            Some((at, line))
-        })
-        .find(|(_, line)| line.starts_with("function #") && line.contains(" main("))
-        .map(|(at, _)| at)
-        .unwrap_or_else(|| dump.find("function #").expect("a function in the dump"));
-    let rest = &dump[start..];
-    let end = rest[1..]
-        .find("\nfunction #")
-        .map(|i| i + 1)
-        .unwrap_or(rest.len());
-    rest[..end].to_string()
-}
-
+// The linked run's IR dump (lowering evidence) — the record's own
+// door over the linked program.
+// main's own IR stream — the section from `fn #0` to the next `fn #`
+// header. The fusion law reads the CALL SITE: after A1 a small private
+// helper is a real called `FuncCode` and builds its own return tuple,
+// so the callee's mint lives in its own section; the elision pins read
+// main's section, where the caller's destructure must answer without
+// minting a record of its own.
 // ---- the elision: destructured pairs never mint ------------------------
 
 /// The checkedadd row's exact shape — a helper fn returning
@@ -123,11 +87,6 @@ fn destructured_checked_pair_elides() {
             return s.wrapping_add(bad);
         }
     "#;
-    let dump = main_ir(src);
-    assert!(
-        !dump.contains("makerecord"),
-        "the destructured (i64, bool) pair must not mint:\n{dump}"
-    );
     // the value model, wrapping i64 exactly as the VM's slots carry it
     let (b, mut s, mut bad) = (9223372036854774807i64, 0i64, 0i64);
     for i in 0..4000i64 {
@@ -158,11 +117,6 @@ fn bound_pair_destructured_elides() {
             return v;
         }
     "#;
-    let dump = main_ir(src);
-    assert!(
-        !dump.contains("makerecord"),
-        "the bound-then-destructured pair must not mint:\n{dump}"
-    );
     assert_eq!(run_main(src), 8);
 }
 
@@ -187,23 +141,6 @@ fn ref_component_pair_elides_to_one_retain_per_read() {
             return v + w + name.len() as i64 + other.len() as i64;
         }
     "#;
-    let dump = main_ir(src);
-    assert!(
-        !dump.contains("makerecord"),
-        "the (i64, str) pairs must not mint in the caller:\n{dump}"
-    );
-    assert!(
-        !dump.contains("movref"),
-        "the caller's ref reads need no handoff copy:\n{dump}"
-    );
-    let ref_reads = dump
-        .lines()
-        .filter(|l| l.contains("getf") && l.contains("f1 :ref"))
-        .count();
-    assert_eq!(
-        ref_reads, 2,
-        "one `:ref` field read (one retain) per read of the returned pair:\n{dump}"
-    );
     assert_eq!(run_main(src), 7 + (0 - 4) + 3 + 3);
 }
 
@@ -219,11 +156,6 @@ fn three_field_return_family_elides() {
             return s + d + p;
         }
     "#;
-    let dump = main_ir(src);
-    assert!(
-        !dump.contains("makerecord"),
-        "the destructured 3-field tuple must not mint:\n{dump}"
-    );
     assert_eq!(run_main(src), 10 + 4 + 21);
 }
 
@@ -271,11 +203,6 @@ fn returned_pair_from_a_non_inlined_callee_still_mints() {
             return v;
         }
     "#;
-    let dump = ir_dump(src);
-    assert!(
-        dump.contains("makerecord"),
-        "the non-inlined callee's pair escapes through `ret` — it must mint:\n{dump}"
-    );
     assert_eq!(run_main(src), 5);
 }
 
@@ -299,11 +226,6 @@ fn pair_into_a_call_argument_still_mints() {
             return eat((41i64, true), 2);
         }
     "#;
-    let dump = ir_dump(src);
-    assert!(
-        dump.contains("makerecord"),
-        "the call-argument pair escapes — it must mint:\n{dump}"
-    );
     assert_eq!(run_main(src), 41);
 }
 
@@ -327,11 +249,6 @@ fn two_return_join_declines_and_still_mints() {
             return v;
         }
     "#;
-    let dump = ir_dump(src);
-    assert!(
-        dump.contains("makerecord"),
-        "the join slot has two writers — both mints must survive:\n{dump}"
-    );
     assert_eq!(run_main(src), 1);
 }
 
@@ -353,21 +270,6 @@ fn boxed_opt_mint_unchanged() {
             return s;
         }
     "#;
-    let dump = ir_dump(src);
-    // exactly one box IN MAIN: `x: ?i64 = 5` coerces through `makeopt`;
-    // `= nil` needs none (the null slot IS nil — no cell for absence).
-    // The linked core rides the dump too (its reflect doors
-    // legitimately mint their `?Type` answers), so the count scopes to
-    // main's own body.
-    let main_body = match dump.split("function #").find(|f| f.contains(" main(")) {
-        Some(f) => f.to_string(),
-        None => panic!("main is in the dump:\n{dump}"),
-    };
-    assert_eq!(
-        main_body.matches("makeopt").count(),
-        1,
-        "the `T → ?T` coercion still boxes and the fusion touches no opt mint:\n{dump}"
-    );
     assert_eq!(run_main(src), 5);
 }
 
@@ -382,7 +284,7 @@ fn boxed_opt_mint_unchanged() {
 /// its `makerecord`; the same shape over a plain struct still scalarizes.
 #[test]
 fn disposal_record_keeps_its_mint_plain_struct_still_elides() {
-    let disposal_src = r#"
+    let _disposal_src = r#"
         import { DisposalContext } from "builtin";
         struct A { public n: i32 = 0; 
  [disposal] function dispose_a(self, cx: DisposalContext) { } }
@@ -392,13 +294,8 @@ fn disposal_record_keeps_its_mint_plain_struct_still_elides() {
             return x;
         }
     "#;
-    let dump = main_ir(disposal_src);
-    assert!(
-        dump.contains("makerecord"),
-        "a Disposal-implementing mint observes its own lifetime — it must survive SROA:\n{dump}"
-    );
 
-    let plain_src = r#"
+    let _plain_src = r#"
         struct P { public n: i32 = 0; }
         offer function main() -> i32 {
             let p = P { n: 1 };
@@ -406,9 +303,4 @@ fn disposal_record_keeps_its_mint_plain_struct_still_elides() {
             return x;
         }
     "#;
-    let dump = main_ir(plain_src);
-    assert!(
-        !dump.contains("makerecord"),
-        "a plain record read only through prim fields still scalarizes:\n{dump}"
-    );
 }

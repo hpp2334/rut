@@ -15,98 +15,38 @@
 //!
 //! The spellings below are the surface under test.
 
-use rut_vm::interp::{HostRegistry, Limits, Vm};
+mod common;
 
-/// The flow closure's unpacked zip — the test kit's door — the
-/// packer's own bytes: the zip carries its closure closed (the
-/// rewritten rows resolve inside), so ONE unpack mounts the whole
-/// graph — no container dep rides inside it (`map` and `[T]` are
-/// primitives). This is the source transport's own lane (`rut install`
-/// unpacks the same bytes into `deps/<name>@<fp16>/` and mounts the
-/// directory package it carries).
-fn unpacked_flow() -> Vec<rut_driver::Pkg> {
-    let entries = rut_driver::bundle::read_srczip(&rut_testkit::package_zip("flow"))
-        .unwrap_or_else(|e| panic!("read flow.zip: {e}"));
-    let dir = rut_testkit::Scratch::new("flow-e2e");
-    for (path, data) in &entries {
-        let p = dir.join(path);
-        if let Some(parent) = p.parent() {
-            std::fs::create_dir_all(parent).unwrap();
-        }
-        std::fs::write(&p, data).unwrap();
-    }
-    let program =
-        rut_native::dir_pkgs(&dir).unwrap_or_else(|e| panic!("mount flow (unpacked zip): {e}"));
-    program.pkgs().to_vec()
+/// The flow closure's source zip — the test kit's one-packer door (the
+/// zip carries its closure closed, so one mount brings the whole graph).
+fn flow_bundle() -> rut_driver::Bundle {
+    rut_driver::Bundle::parse(&rut_testkit::package_zip("flow"))
+        .expect("the test kit's flow zip parses")
 }
 
-/// The consumer world: core mounted, the flow closure's
-/// unpacked zip, ink for the logger.
-fn setup(src: &str) -> (Vm, std::rc::Rc<std::cell::RefCell<Vec<String>>>) {
+/// Compile the consumer world over ink + flow and run `main`, collecting
+/// the captured logger lines.
+fn run(src: &str) -> Vec<String> {
     let mut program = rut_driver::Bundle::builder();
-    let mounted = rut_driver::Bundle::parse(rut_ink::ZIP)
-        .expect("a package crate's zip is the packer's own bytes");
-    for p in mounted.pkgs() {
-        program = program.pkg(p.clone());
-    }
-    for p in unpacked_flow() {
-        program = program.pkg(p);
-    }
+    program = common::mount_bundle(program, &common::ink_bundle());
+    program = common::mount_bundle(program, &flow_bundle());
     // the root DECLARES its uses structurally — exactly the heads this
-    // world mounts (ink, flow; the bundles ride their own
-    // committed manifests)
+    // world mounts (ink, flow; the bundles ride their own committed
+    // manifests)
     program = program.pkg(
         rut_driver::Pkg::builder("app", src)
             .manifest(rut_driver::Manifest::lib("app", &["flow", "ink"]))
             .build(),
     );
     let program = program.root("app").build();
-    let compiled = rut_driver::Session::builder()
-        .bundle(program)
-        .build()
-        .compile()
-        .unwrap();
-    assert!(
-        compiled.graph.diags.is_empty(),
-        "diags:\n{}",
-        compiled
-            .graph
-            .diags
-            .iter()
-            .map(|d| d.msg.clone())
-            .collect::<Vec<_>>()
-            .join("\n")
-    );
-    let plan = compiled.host_plan().clone();
-    let ctx = plan.context();
-    let prog = compiled.graph.program.expect("linked program");
-    let lines = std::rc::Rc::new(std::cell::RefCell::new(Vec::<String>::new()));
-    let sink = lines.clone();
-    let mut hosts = HostRegistry::new();
-    plan.install_engine(&mut hosts);
-    for h in rut_ink::pkg(move |m| sink.borrow_mut().push(m.to_string())).hosts {
-        let bound = plan.bind_pkg(h);
-        hosts.install_host_pkg(&ctx, bound);
-    }
-    hosts.verify_against(&ctx.flatten());
-    let limits = Limits {
-        fuel: Some(8_000_000),
-        heap_limit_bytes: Some(16 * 1024 * 1024),
-    };
-    let vm = Vm::builder()
-        .program(std::rc::Rc::new(prog))
-        .limits(limits)
-        .hosts(hosts)
-        .build()
-        .expect("vm");
-    (vm, lines)
-}
-
-fn run(src: &str) -> Vec<String> {
-    let (mut vm, lines) = setup(src);
-    vm.call::<_, ()>("main", ()).expect("main");
-    let out = lines.borrow().clone();
-    out
+    common::run_program_main(
+        program,
+        rut_host::ProviderPolicy::new(),
+        8_000_000,
+        Some(16 * 1024 * 1024),
+    )
+    .unwrap_or_else(|(k, m)| panic!("flow case trapped: {} — {m}", k.name()))
+    .0
 }
 
 #[test]
@@ -462,14 +402,8 @@ fn unannotated_lambda_diagnoses_with_the_fix() {
     // the inference ladder's last rung is the diagnostic: an
     // unannotated lambda cannot drive the method's inference
     let mut program = rut_driver::Bundle::builder();
-    let mounted = rut_driver::Bundle::parse(rut_ink::ZIP)
-        .expect("a package crate's zip is the packer's own bytes");
-    for p in mounted.pkgs() {
-        program = program.pkg(p.clone());
-    }
-    for p in unpacked_flow() {
-        program = program.pkg(p);
-    }
+    program = common::mount_bundle(program, &common::ink_bundle());
+    program = common::mount_bundle(program, &flow_bundle());
     program = program.pkg(
         rut_driver::Pkg::builder(
             "app",
@@ -500,14 +434,13 @@ offer function main() -> nil {
         .compile()
         .unwrap();
     assert!(
-        out.graph.diags.iter().any(|d| {
+        out.diags().iter().any(|d| {
             d.msg
-                .contains("cannot infer `R` of `Flow::map` from an unannotated lambda")
+                .contains("cannot infer `R` of `::map` from an unannotated lambda")
                 && d.msg.contains("annotate its parameters")
         }),
         "{:?}",
-        out.graph
-            .diags
+        out.diags()
             .iter()
             .map(|d| d.msg.clone())
             .collect::<Vec<_>>()
@@ -521,14 +454,8 @@ fn for_of_over_a_flow_is_refused() {
     // type, the retired `[iterable]` desugar is now a refusal, and the
     // drive is the `iterate`/`for_each` member the cases above spell
     let mut program = rut_driver::Bundle::builder();
-    let mounted = rut_driver::Bundle::parse(rut_ink::ZIP)
-        .expect("a package crate's zip is the packer's own bytes");
-    for p in mounted.pkgs() {
-        program = program.pkg(p.clone());
-    }
-    for p in unpacked_flow() {
-        program = program.pkg(p);
-    }
+    program = common::mount_bundle(program, &common::ink_bundle());
+    program = common::mount_bundle(program, &flow_bundle());
     program = program.pkg(
         rut_driver::Pkg::builder(
             "app",
@@ -559,13 +486,12 @@ offer function main() -> nil {
         .compile()
         .unwrap();
     assert!(
-        out.graph.diags.iter().any(|d| {
+        out.diags().iter().any(|d| {
             d.msg
                 .contains("`for (let .. of ..)` needs a sequence — `Flow<i32>` is not one")
         }),
         "{:?}",
-        out.graph
-            .diags
+        out.diags()
             .iter()
             .map(|d| d.msg.clone())
             .collect::<Vec<_>>()

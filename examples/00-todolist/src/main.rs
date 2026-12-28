@@ -6,6 +6,7 @@
 //! opaque container and the list handles, and every call crosses with
 //! plain values only.
 
+use rut_host::{HostEngine, Limits, ProviderPolicy};
 use std::path::Path;
 
 /// The embedder's ENTIRE load half — the pack+parse door over the two
@@ -30,9 +31,6 @@ fn load(base: &Path) -> Result<rut_driver::Bundle, rut_driver::RunError> {
 }
 
 fn main() {
-    // the manifest lane: this dir's `rut.jsonc` carries the deps, the
-    // walk runs its passes and yields the pkgs — then the chain (the
-    // core prelude auto-offers at `.compile()`), verify, drive
     let program =
         load(std::path::Path::new(env!("CARGO_MANIFEST_DIR"))).expect("load the module dir");
     let compiled = rut_driver::Session::builder()
@@ -40,71 +38,23 @@ fn main() {
         .build()
         .compile()
         .expect("compile the module dir");
-    assert!(
-        compiled.graph.diags.is_empty(),
-        "{}",
-        compiled
-            .graph
-            .diags
-            .iter()
-            .map(|d| d.msg.clone())
-            .collect::<Vec<_>>()
-            .join("; ")
-    );
-    let limits = rut_vm::interp::Limits {
-        fuel: Some(1_000_000),
+    if !compiled.diags().is_empty() {
+        eprint!("{}", compiled.render_diags());
+        std::process::exit(1);
+    }
+    let limits = Limits {
+        fuel: 1_000_000,
+        cancel_fuel: 1_000_000,
         heap_limit_bytes: Some(4 * 1024 * 1024),
     };
-    let mut vm = rut_vm::interp::Vm::new_from_compiled(compiled)
-        .expect("compiled parts")
+    let input = compiled.into_engine_input().expect("engine input");
+    let mut engine = rut_wasmtime::Engine::builder(input)
+        .provider_policy(ProviderPolicy::new())
         .limits(limits)
         .build()
-        .unwrap();
-
-    // the session: container in, handles out, values back — typed
-    let c: rut_vm::OpaqueRef = vm.call("create_container", ()).unwrap();
-    let list: u32 = vm.call("create", (c.clone(),)).unwrap();
-
-    let mut add =
-        |title: &str| -> i32 { vm.call::<_, i32>("add", (c.clone(), list, title)).unwrap() };
-    let rfc = add("write the RFC");
-    let vmf = add("implement the VM");
-    let demo = add("ship the demo");
-    println!("added: #{rfc}, #{vmf}, #{demo}");
-
-    vm.call::<_, bool>("set_done", (c.clone(), list, vmf, true))
-        .unwrap();
-    println!("set_done(#{vmf}, true)");
-
-    println!(
-        "title_of(#{vmf}) = {:?}",
-        vm.call::<_, String>("title_of", (c.clone(), list, vmf))
-            .unwrap()
-    );
-    println!(
-        "title_of(42) = {:?}",
-        vm.call::<_, String>("title_of", (c.clone(), list, 42))
-            .unwrap()
-    );
-
-    println!(
-        "remove(#{rfc}) = {:?}",
-        vm.call::<_, bool>("remove", (c.clone(), list, rfc))
-            .unwrap()
-    );
-    println!(
-        "remove(#{rfc}) again = {:?}",
-        vm.call::<_, bool>("remove", (c.clone(), list, rfc))
-            .unwrap()
-    );
-
-    let text: String = vm.call("render", (c.clone(), list)).unwrap();
-    println!("{text}");
-
-    // a second list in the same container — handles are independent
-    let other: u32 = vm.call("create", (c.clone(),)).unwrap();
-    let n: i32 = vm.call("len", (c.clone(), other)).unwrap();
-    println!("second list #{other}: {n} todos");
-
-    println!("fuel used: {} of {:?}", vm.fuel_used(), Some(1_000_000u64));
+        .expect("build engine");
+    let rendered: String = engine.call_offer("demo", ()).expect("demo");
+    println!("{rendered}");
+    let fuel: u64 = engine.fuel_used();
+    println!("fuel used: {fuel} of 1000000");
 }

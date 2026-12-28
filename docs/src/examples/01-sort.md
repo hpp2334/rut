@@ -15,48 +15,38 @@ cargo run -p sort          # from the repo root
 cargo test -p sort         # every algorithm, edge cases, cross-agreement
 ```
 
-The run sorts a hand-picked input, then fills the bank with a
-deterministic pseudo-random vector and runs the full sweep, printing
-fuel per algorithm (abridged — the real rows carry all sixteen values):
+The run sorts a deterministic pseudo-random bank with every algorithm
+and prints the result plus the fuel delta per algorithm:
 
 ```text
-pushed: [5, 2, 9, 2]
-after insertion: [2, 2, 5, 9]
-fill(16, seed=42), each algorithm:
-  insertion true  fuel   2043  [208, 320, 353, ..., 854, 893]
-  bubble    true  fuel   3155  [208, 320, 353, ..., 854, 893]
-  selection true  fuel   2830  [208, 320, 353, ..., 854, 893]
-  quick     true  fuel   1803  [208, 320, 353, ..., 854, 893]
-  merge     true  fuel   5595  [208, 320, 353, ..., 854, 893]
+fill(16, seed=42): [798, 893, 208, 375, 746, 353, 452, 555, ...]
+  insertion true  fuel   <n>  [...]
+  bubble    true  fuel   <n>  [...]
+  selection true  fuel   <n>  [...]
+  quick     true  fuel   <n>  [...]
+  merge     true  fuel   <n>  [...]
 sort(bogus) = "unknown algorithm: bogus"
-fuel used: 21367 of Some(5000000)
+fuel used: <n> of 500000000
 ```
 
 The fuel column is the demo's quiet joke: quick < insertion <
-selection < bubble, exactly as the textbooks promise — and the VM
-counts it for you.
+selection < bubble, exactly as the textbooks promise — and the engine
+counts checkpoints for you.
 
 ## Code tour
 
-### One opaque bank; the data never leaves rut
+### State crosses as plain text; `[i32]` never leaves rut
 
-`[i32]` cannot cross the host boundary, so `create()` boxes a
-`Bank` in an `opaque` and the host holds the handle — the
-[00 — Todolist](00-todolist.md) pattern again. Results come back
-three ways, all crossing-shaped. `serialize` below is verbatim, plus
-a `main` that boxes a small bank the way `create()` does, so the
-block runs on its own:
+`[i32]` cannot cross the host boundary, so the bank is encoded as a
+comma-separated `i32` list in a `str` — or summed with `serialize` into
+one JSON array string, so the host asserts an entire sort in one
+compare. `serialize` is verbatim, plus a `main` that renders a small
+bank the way `serialize` does, so the block runs on its own:
 
 ```rut
 import { Logger } from "ink";
 
-struct Bank {
-    data: ?[i32];
-}
-
-offer function serialize(c: opaque) -> str {
-    let b = opaque::downcast<?Bank>(c);
-    let xs: [i32] = b!!.data!;
+function render_ints(xs: [i32]) -> str {
     let out = "[";
     for (let i = 0; i < xs.len(); i += 1) {
         if (i > 0) {
@@ -69,9 +59,7 @@ offer function serialize(c: opaque) -> str {
 
 offer function main() {
     let log = Logger::new("sort");
-    let bank: ?Bank = Bank { data: [5, 2, 9, 2] };
-    let c = opaque(bank);
-    log.info(f"serialized: {serialize(c)}");
+    log.info(f"serialized: {render_ints([5, 2, 9, 2])}");
 }
 ```
 
@@ -79,10 +67,8 @@ offer function main() {
 serialized: [5, 2, 9, 2]
 ```
 
-`serialize` is the workhorse: a whole result crosses as **one JSON
-array string**, so the host asserts an entire sort in one compare.
-`get(c, i)` / `has(c, i)` read element-by-element, and
-`is_sorted(c)` returns the verdict.
+`get(state, i)` / `has(state, i)` read element-by-element, `len(state)`
+is the element count, and `is_sorted(state)` returns the verdict.
 
 ### The dispatcher: `when` on strings, errors as values
 
@@ -90,69 +76,66 @@ Every algorithm sits behind a single string-keyed offer function. Unknown names
 are an ordinary value, not a trap — the empty string means success:
 
 ```rut
-offer function sort(c: opaque, algo: str) -> str {
-    let b = opaque::downcast<?Bank>(c);
+offer function sort(state: str, algo: str) -> (str, str) {
+    let xs = parse_ints(state);
     let unknown = false;
     when (algo) {
-        "insertion" -> { insertion_sort(b!!.data); },
-        "bubble"    -> { bubble_sort(b!!.data); },
-        "selection" -> { selection_sort(b!!.data); },
-        "quick"     -> { quicksort(b!!.data, 0, b!!.data!.len() - 1); },
-        "merge"     -> { merge_sort(b!!.data); },
+        "insertion" -> { insertion_sort(xs); },
+        "bubble"    -> { bubble_sort(xs); },
+        "selection" -> { selection_sort(xs); },
+        "quick"     -> { quicksort(xs, 0, xs.len() - 1); },
+        "merge"     -> { merge_sort(xs); },
         else        -> { unknown = true; },
     }
     if (unknown) {
-        return f"unknown algorithm: {algo}";
+        return ("", f"unknown algorithm: {algo}");
     }
-    return "";
+    return (encode_ints(xs), "");
 }
 ```
 
 `when` with string-literal arms is the general dispatch idiom — see
-[Control flow and when](../reference/control-flow.md).
+[Control flow and when](../reference/control-flow.md). The `(T, err)`
+pair crosses typed field by field.
 
 ### Deterministic input in one call
 
-`fill` replaces the bank with `n` pseudo-random values from a
-linear-congruential generator, so sizing a benchmark input is one
-host round-trip, not one per element. The u32 math must **wrap**, and
+`fill(n, seed)` builds `n` pseudo-random values from a linear-congruential
+generator and returns the encoded state, so sizing a benchmark input is
+one host round-trip, not one per element. The u32 math must **wrap**, and
 rut makes that explicit — plain `*` traps on overflow. The offer function is
-verbatim (the `Bank` inlined so the block compiles alone), with a
-`main` that fills and prints what one call produces:
+verbatim, with a `main` that fills and prints what one call produces:
 
 ```rut
 import { Logger } from "ink";
 
-struct Bank { data: ?[i32]; }   // inlined from above — the block runs alone
+function encode_ints(xs: [i32]) -> str {
+    let out = "";
+    for (let i = 0; i < xs.len(); i += 1) {
+        if (i > 0) { out = f"{out},{xs[i]}"; }
+        else { out = f"{xs[i]}"; }
+    }
+    return out;
+}
 
-offer function fill(c: opaque, n: u32, seed: u32) {
-    let b = opaque::downcast<?Bank>(c);
+offer function fill(n: u32, seed: u32) -> str {
     let fresh: [i32] = [];
     let x = seed | 1;         // the LCG needs an odd state
     for (let i = 0; i < n as i32; i += 1) {
         x = (x.wrapping_mul(1664525)).wrapping_add(1013904223);
         fresh.push((x % 1000) as i32);
     }
-    b!!.data = fresh;
+    return encode_ints(fresh);
 }
 
 offer function main() {
     let log = Logger::new("sort");
-    let bank: ?Bank = Bank { data: nil };
-    let c = opaque(bank);
-    fill(c, 8, 42);
-    let b = opaque::downcast<?Bank>(c);
-    let xs = b!!.data;
-    let out = "";
-    for (let x of xs!) {
-        out = f"{out} {x}";
-    }
-    log.info(f"fill(8, seed=42):{out}");
+    log.info(f"fill(8, seed=42): {fill(8, 42)}");
 }
 ```
 
 ```text
-fill(8, seed=42): 798 893 208 375 746 353 452 555
+fill(8, seed=42): 798,893,208,375,746,353,452,555
 ```
 
 The wrapping family (`wrapping_mul`, `wrapping_add`, `wrapping_shl`)
@@ -164,8 +147,8 @@ case on the contrast.
 
 Quicksort partitions in place; merge sort builds out-of-place halves
 and merges back through the shared handle. Both are plain recursive
-functions — the call-frame stack is the VM's, counted by the same fuel
-budget ([the bytecode VM](../core-concepts/the-vm.md)):
+functions — recursion costs fuel at function-entry checkpoints
+([the execution engine](../core-concepts/the-engine.md)):
 
 ```rut
 function quicksort(xs: ?[i32], lo: i32, hi: i32) {
@@ -189,17 +172,19 @@ algorithm in this file rides it
 
 ### The embedder's sweep
 
-`src/main.rs` drives the sweep and prints the fuel deltas, which is
-how the table above gets its numbers:
+`src/main.rs` drives the sweep over one wasmtime engine and prints the
+fuel deltas, which is how the table above gets its numbers:
 
 ```rust
-println!("fill(16, seed=42), each algorithm:");
+let state: String = engine.call_offer("fill", (16u32, 42u32)).unwrap();
+println!("fill(16, seed=42): {}", engine.call_offer::<_, String>("serialize", (state.clone(),)).unwrap());
 for algo in ["insertion", "bubble", "selection", "quick", "merge"] {
-    vm.call::<_, ()>("fill", (c.clone(), 16u32, 42u32)).unwrap();
-    let before = vm.fuel_used();
-    vm.call::<_, String>("sort", (c.clone(), algo)).unwrap();
-    let sorted: bool = vm.call("is_sorted", (c.clone(),)).unwrap();
-    println!("  {algo:<9} {sorted}  fuel {:>6}  {}", vm.fuel_used() - before, ser(&mut vm));
+    let (sorted, err): (String, String) = engine.call_offer("sort", (state.clone(), algo.to_string())).unwrap();
+    assert!(err.is_empty());
+    let ok: bool = engine.call_offer("is_sorted", (sorted.clone(),)).unwrap();
+    let rendered: String = engine.call_offer("serialize", (sorted,)).unwrap();
+    println!("  {algo:<9} {ok}  {rendered}");
+    println!("  fuel used: {}", engine.fuel_used());
 }
 ```
 
@@ -217,6 +202,6 @@ for algo in ["insertion", "bubble", "selection", "quick", "merge"] {
 - Fuel budgets make algorithmic differences visible from the host,
   for free.
 
-Deep-dives: [the bytecode VM](../core-concepts/the-vm.md) explains
-what a unit of fuel counts; [02 — Digest](02-digest.md) takes the
+Deep-dives: [the execution engine](../core-concepts/the-engine.md)
+explains what a checkpoint counts; [02 — Digest](02-digest.md) takes the
 same run shape to the byte level.

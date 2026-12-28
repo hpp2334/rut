@@ -8,8 +8,8 @@
 use std::collections::BTreeMap;
 
 use crate::bundle::{
-    identity, is_identity, parse_manifest, pkg_fp, rewrite_for_zip, write_srczip, Manifest,
-    MANIFEST_NAME,
+    identity, is_identity, parse_manifest, pkg_fp_with_providers, rewrite_for_zip, write_srczip,
+    Manifest, MANIFEST_NAME,
 };
 use crate::depot::Depot;
 use crate::fs::{join, normalize, Fs, FsError};
@@ -321,6 +321,11 @@ fn collect_tree(
     // the tree files: everything under `src/`, dot entries skipped
     let src_files =
         collect_src_files(fs, dir_key).map_err(|e| PackError::law(format!("pack: {e}")))?;
+    // the declared provider artifacts (channel placement validated at the
+    // manifest grammar; existence/regular-file/undeclared-channel files
+    // validated here)
+    let provider_files = crate::pack::walk::provider_files_of(fs, dir_key, manifest)
+        .map_err(|e| PackError::law(format!("pack: {e}")))?;
     // the validation gates: no `.rut` outside `src/`; nothing under
     // `src/` the mount never reads
     let mounted = mounted_of(world, mount_key)?;
@@ -332,8 +337,8 @@ fn collect_tree(
     let rewritten = rewrite_for_zip(manifest_text, &rows, &missed)
         .map_err(|e| PackError::law(format!("pack: {e}")))?;
     // the publication identity: the rewritten manifest + every `src/`
-    // file — the one fingerprint definition (`pkg_fp`)
-    let fp = pkg_fp(rewritten.as_bytes(), &src_files);
+    // file + every declared provider artifact path+bytes
+    let fp = pkg_fp_with_providers(rewritten.as_bytes(), &src_files, &provider_files);
     // the staged dir's spelling: the mount key, content-fingerprinted
     // — UNLESS the row already spells an identity (a committed tree's
     // rewritten rows): the identity IS the content-derived pointer, so
@@ -346,6 +351,7 @@ fn collect_tree(
     };
     let mut entries = vec![(MANIFEST_NAME.to_string(), rewritten.into_bytes())];
     entries.extend(src_files);
+    entries.extend(provider_files);
     entries.extend(embedded);
     let node = StagedNode { entries, ident };
     memo.insert(canon, node.clone());
@@ -384,13 +390,21 @@ fn collect_url_node(
     let dm = parse_manifest(&manifest_text)?;
     let pkg_name = dm
         .name
+        .clone()
         .ok_or_else(|| PackError::law(format!("pack: {url}: rut.jsonc has no `name`")))?;
     let src_rows: Vec<(String, Vec<u8>)> = entries
         .iter()
         .filter(|(n, _)| n.starts_with("src/"))
         .cloned()
         .collect();
-    let fp = pkg_fp(manifest_bytes, &src_rows);
+    let provider_files =
+        crate::bundle::manifest::provider_files_from_entries(entries, "", &pkg_name, &dm)
+            .map_err(|e| PackError::law(format!("pack: {url}: {e}")))?;
+    let provider_rows: Vec<(String, Vec<u8>)> = provider_files
+        .into_iter()
+        .map(|p| (p.path, p.bytes))
+        .collect();
+    let fp = pkg_fp_with_providers(manifest_bytes, &src_rows, &provider_rows);
     Ok(StagedNode {
         entries: entries.to_vec(),
         ident: identity(&pkg_name, &format!("{fp:016x}")),

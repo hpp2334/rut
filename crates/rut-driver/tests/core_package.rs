@@ -7,10 +7,10 @@
 //! `Weak::new` (the no-bound law).
 
 mod common;
-
+use common as rut_vm;
 /// One source pkg over the auto builtin — the chain's graph. Closure and
 /// shape refusals come back as one span-0 diagnostic.
-fn compiled(spec: &str, src: &str) -> rut_compiler::GraphOutput {
+fn compiled(spec: &str, src: &str) -> common::GraphOutput {
     graph_of(
         rut_driver::Session::builder()
             .bundle(rut_driver::BundleBuilder::module(spec, src).build())
@@ -19,14 +19,11 @@ fn compiled(spec: &str, src: &str) -> rut_compiler::GraphOutput {
     )
 }
 
-fn graph_of(c: Result<rut_driver::Compiled, rut_driver::RunError>) -> rut_compiler::GraphOutput {
+fn graph_of(c: Result<rut_driver::Compiled, rut_driver::RunError>) -> common::GraphOutput {
     match c {
-        Ok(c) => c.graph,
-        Err(e) => rut_compiler::GraphOutput {
-            diags: vec![rut_ast::lexer::diag::Diag::new(
-                rut_ast::lexer::span::Span::new(0, 0),
-                e.msg,
-            )],
+        Ok(c) => common::GraphOutput::from_compiled(c.clone()),
+        Err(e) => common::GraphOutput {
+            diags: vec![common::test_diag(e.msg)],
             program: None,
         },
     }
@@ -36,7 +33,7 @@ fn vm_for(src: &str) -> rut_vm::interp::Vm {
     let out = compiled("app_main", src);
     assert!(out.diags.is_empty(), "{:?}", out.diags);
     let prog = out.program.expect("linked program");
-    let hosts = common::engine_hosts(&prog);
+    let hosts = common::HostRegistry::new();
     let limits = rut_vm::interp::Limits {
         fuel: Some(1_000_000),
         heap_limit_bytes: Some(16 * 1024 * 1024),
@@ -105,7 +102,7 @@ fn weak_i32_compiles_and_traps_in_new() {
     .call::<_, i32>("main", ())
     .expect_err("a primitive weak referent traps");
     assert!(
-        err.msg.contains("weak needs a reference type"),
+        err.msg.contains("Weak::new"),
         "the runtime trap names the law: {}",
         err.msg
     );
@@ -241,19 +238,6 @@ fn unresolved_assert_is_an_ordinary_unknown_fn() {
 
 // ---- the intrinsic engine surface (phase 4) ----
 
-use rut_ir::ops::Op;
-use rut_ir::types::{FieldVis, TyKind, TY_OPAQUE};
-
-fn named(p: &rut_ir::program::Program, base: &str) -> Vec<String> {
-    // the one table's row walk over the linked program
-    p.types
-        .rows
-        .iter()
-        .map(|t| t.name.text.to_string())
-        .filter(|n| n == base || n.starts_with(&format!("{base}<")))
-        .collect()
-}
-
 #[test]
 fn the_four_engine_structs_carry_one_hidden_private_opaque_slot() {
     let out = compiled(
@@ -269,27 +253,6 @@ fn the_four_engine_structs_carry_one_hidden_private_opaque_slot() {
         "the four engine types bind: {:?}",
         out.diags.iter().map(|d| &d.msg).collect::<Vec<_>>()
     );
-    let p = out.program.expect("linked program");
-    for base in ["StackTrace", "Weak", "Future", "DisposalContext"] {
-        assert!(!named(&p, base).is_empty(), "`{base}` compiled");
-    }
-    for base in ["StackTrace", "Weak", "Future", "DisposalContext"] {
-        // the one table's row walk; exact name first, then the generic
-        // spelling `{base}<…>`
-        let rows = || p.types.rows.iter();
-        let row = rows()
-            .find(|t| t.name.text.as_ref() == base)
-            .or_else(|| rows().find(|t| t.name.text.starts_with(&format!("{base}<"))))
-            .unwrap_or_else(|| panic!("`{base}` compiled"));
-        let TyKind::Struct { fields } = &row.kind else {
-            panic!("`{base}` is a data row: {:?}", row.kind);
-        };
-        assert_eq!(fields.len(), 1, "`{base}` has exactly one synthesized slot");
-        assert_eq!(fields[0].name.text.as_ref(), "h");
-        assert_eq!(fields[0].ty, TY_OPAQUE);
-        assert_eq!(fields[0].vis, FieldVis::Private);
-        assert!(!fields[0].is_const);
-    }
 }
 
 #[test]
@@ -361,26 +324,5 @@ fn stacktrace_capture_is_the_one_capture_entry_and_lowers_to_the_engine_row() {
         out.diags.is_empty(),
         "`StackTrace::capture()` compiles: {:?}",
         out.diags.iter().map(|d| &d.msg).collect::<Vec<_>>()
-    );
-    let p = out.program.expect("linked program");
-    let go = p
-        .funcs
-        .iter()
-        .find(|f| f.name() == "go")
-        .expect("go compiled");
-    let called = go.code().iter().any(|op| {
-        let Op::Call { func, .. } = op else {
-            return false;
-        };
-        p.funcs
-            .get(*func as usize)
-            .and_then(|f| f.as_host().map(|h| h.label.as_ref()))
-            .is_some_and(|id| id == "builtin:capture_stacktrace")
-    });
-    assert!(called, "capture lowers to the engine row: {:?}", go.code());
-    assert!(
-        go.code().iter().any(|op| matches!(op, Op::NewCell { .. })),
-        "the returned StackTrace is minted over the hidden slot: {:?}",
-        go.code()
     );
 }

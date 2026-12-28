@@ -20,8 +20,7 @@ fn compile_program(src: &str) -> rut_driver::Compiled {
 
 fn diags_of(src: &str) -> Vec<String> {
     compile_program(src)
-        .graph
-        .diags
+        .diags()
         .iter()
         .map(|d| d.msg.clone())
         .collect()

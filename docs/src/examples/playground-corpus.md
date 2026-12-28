@@ -22,22 +22,22 @@ run in the book too, on their ▶ buttons. The gates that keep the
 corpus honest:
 
 ```sh
-cargo test -p rut-cli --test playground   # from the repo root — the native gate
-cd demo && npm run smoke                  # the wasm gate, headless
+cargo nextest run -p rut-cli --test playground   # from the repo root — the native gate
+cd demo && npm run smoke                         # the wasm gate, headless
 ```
 
 Concretely:
 
-- `cargo test -p rut-cli --test playground` compiles **and runs**
-  every classic through the full pipeline natively — a compile failure
-  or a trap fails the gate.
+- `cargo nextest run -p rut-cli --test playground` compiles **and runs**
+  every classic through the full pipeline natively (wasmtime engine) — a
+  compile failure or a trap fails the gate.
 - `cd demo && npm run smoke` builds the demo bundle (wasm included)
-  and drives every case through it, headless — the same run through
-  the wasm engine.
+  and drives every case through the same outer wasm module and wasmi
+  engine, headless.
 
-Both gates drive the same sources through the same engine — native
-and wasm — so a classic that stops running cleanly fails in CI, not
-in front of a reader.
+Both gates drive the same sources through the same emitted guest module —
+native wasmtime and browser wasmi — so a classic that stops running
+cleanly fails in CI, not in front of a reader.
 
 ## The eighteen cases
 

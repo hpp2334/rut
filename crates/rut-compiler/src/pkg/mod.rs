@@ -1,6 +1,6 @@
 //! The package pipeline — the engine room: every package compiles
-//! here, and the crate's `dump.rs` renders the program's IR
-//! pane. A package compiles as one actor, [`Compile`], whose schedule —
+//! here, and the wasm backend's [`crate::Compilation::wasm_dump`]
+//! renders the emitted program summary. A package compiles as one actor, [`Compile`], whose schedule —
 //! [`Compile::compile`]/[`Compile::run`] — is the only place the
 //! package's stage order lives: the package owns its import resolution
 //! (`imports`) and its compile inputs (`inputs`) before the actor
@@ -12,7 +12,7 @@
 //! `pipeline` spells the order); `scope` is the package's name world and
 //! `state` its type rows. All of it sits behind the run chain one crate
 //! up — [`crate::Compiler::compile`] is the one compile entry, and
-//! [`crate::GraphOutput::ir_dump`] the one dump read; no free compile
+//! the one summary read; no free compile
 //! door and no free dump fn are public.
 
 use rut_ir::Interner;
@@ -49,7 +49,7 @@ pub(crate) mod typecheck;
 pub(crate) use imports::{
     ImportHeads, ImportIndex, ImportLeaf, ImportResolver, ImportTarget, LeafKind,
 };
-pub(crate) use inputs::{CompileInputs, DeclFacts, Reached};
+pub(crate) use inputs::{CompileInputs, Reached};
 
 /// The engine-scope gate's message — a package bearing the reserved name
 /// but no marker lays no host row under it (the registration scope is
@@ -106,11 +106,4 @@ impl Compile<'_> {
         (self.owner, self.owner_module, self.body) = saved;
         out
     }
-}
-
-pub struct CompileOutput {
-    pub diags: Vec<rut_ast::lexer::diag::Diag>,
-    /// the demo tree UI's structured AST (flattened tagged JSON)
-    pub ast_json: String,
-    pub ir_dump: String,
 }

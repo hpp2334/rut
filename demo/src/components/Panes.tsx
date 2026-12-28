@@ -3,22 +3,28 @@ import type { AstNode, Diag } from "../wasm/rut-api";
 import { AstTree } from "./AstTree";
 
 export interface PaneData {
-  output: string[];
+  /** cumulative lines captured since the run started (run + resumes) */
+  lines: string[];
   ast?: AstNode;
   /** the source the AST was compiled from — the tree and its literal
    * slices are one version (both set together by a run), so the panes
    * hold ONE identity across typing keystrokes (the M-1 memo boundary:
    * a source keystroke re-renders the editor only) */
   astSrc?: string;
-  irDump: string;
+  /** structured wasm/text summary from the compiler's Emitted metadata */
+  dump: string;
   trap?: string;
-  /** a RETURNED failure (err-channel phase 3) — beside trap, never mixed with it */
+  /** a RETURNED failure — beside trap, never mixed with it */
   err?: string;
+  /** true when timer/host work remains for the async resume pump */
+  pending?: boolean;
+  /** absolute Date.now epoch-ms decimal string when a timer is pending */
+  nextDeadline?: string | null;
   /** fatal compile diagnostics — rendered LOUD, never dropped silently */
   diags?: Diag[];
 }
 
-const TABS = ["Output", "AST", "IR"] as const;
+const TABS = ["Output", "AST", "Wasm"] as const;
 type TabName = (typeof TABS)[number];
 
 export const Panes = memo(function Panes(props: {
@@ -26,7 +32,7 @@ export const Panes = memo(function Panes(props: {
 }): JSX.Element {
   const [active, setActive] = useState<TabName>("Output");
 
-  const output = [...props.data.output];
+  const output = [...props.data.lines];
   if (props.data.err) output.push(`Err::${props.data.err}`);
   if (props.data.trap) output.push(`Trap::${props.data.trap}`);
 
@@ -52,7 +58,10 @@ export const Panes = memo(function Panes(props: {
               {"compile diagnostics:"}
               {"\n"}
               {props.data.diags
-                .map((d) => `  ✗ ${d.msg}${d.start != null ? ` (at ${d.start}..${d.end ?? d.start})` : ""}`)
+                .map(
+                  (d) =>
+                    `  ✗ ${d.file ? `${d.file}: ` : ""}${d.msg} (at ${d.start}..${d.end})`,
+                )
                 .join("\n")}
             </pre>
           )}
@@ -60,6 +69,14 @@ export const Panes = memo(function Panes(props: {
             <pre>{output.join("\n")}</pre>
           ) : (
             !props.data.diags && <pre>(no output)</pre>
+          )}
+          {props.data.pending && (
+            <pre className="run-pending">
+              pending
+              {props.data.nextDeadline
+                ? ` — next timer at ${props.data.nextDeadline}`
+                : " — waiting on host work"}
+            </pre>
           )}
         </div>
         <div className={cls("pane-body ast-pane", active === "AST")}>
@@ -69,8 +86,8 @@ export const Panes = memo(function Panes(props: {
             <pre>(compile to see the AST tree)</pre>
           )}
         </div>
-        <pre className={cls("pane-body", active === "IR")}>
-          {props.data.irDump || "(compile to see the IR dump)"}
+        <pre className={cls("pane-body", active === "Wasm")}>
+          {props.data.dump || "(compile to see the wasm summary)"}
         </pre>
       </div>
     </div>

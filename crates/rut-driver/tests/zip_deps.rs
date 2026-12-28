@@ -6,7 +6,7 @@
 //! rides a source zip.
 
 mod common;
-
+use common as rut_vm;
 use std::collections::BTreeMap;
 use std::path::Path;
 
@@ -63,16 +63,20 @@ fn run_offer<R: rut_vm::interp::Ret>(loaded: rut_driver::Bundle, offer: &str) ->
         .compile()
         .expect("compile the walk");
     assert!(
-        g.graph.diags.is_empty(),
+        common::GraphOutput::from_compiled(g.clone())
+            .diags
+            .is_empty(),
         "{:?}",
-        g.graph
+        common::GraphOutput::from_compiled(g.clone())
             .diags
             .iter()
             .map(|d| d.msg.clone())
             .collect::<Vec<_>>()
             .join("\n")
     );
-    let flat = g.graph.program.expect("linked program");
+    let flat = common::GraphOutput::from_compiled(g.clone())
+        .program
+        .expect("linked program");
     let limits = rut_vm::interp::Limits {
         fuel: Some(2_000_000),
         heap_limit_bytes: Some(16 * 1024 * 1024),

@@ -127,8 +127,11 @@ fn the_retired_spelling_names_nothing() {
         let pinned = WORD_PINS.contains(&rel.as_str());
         for at in retired_offsets(&text) {
             // Rust's ABI keyword: the token opens a string literal
-            let abi = text[at + "extern".len()..].trim_start().starts_with('"');
-            if pinned || abi {
+            let rest = text[at + "extern".len()..].trim_start();
+            let abi = rest.starts_with('"');
+            let rust_crate = rest.starts_with("crate");
+            let rust_type = text[at..].starts_with("Extern");
+            if pinned || abi || rust_crate || rust_type {
                 continue;
             }
             failures.push(format!(

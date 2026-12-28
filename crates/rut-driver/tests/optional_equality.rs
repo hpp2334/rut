@@ -5,11 +5,13 @@
 //! binding, and the nil matrix hold before and after; the lift's rows
 //! flip to the law, and the dump spells `optcmp` instead of `refeq`.
 
+mod common;
+use common as rut_vm;
 use std::rc::Rc;
 
 /// One source pkg over the auto core — the chain's graph. Closure and
 /// shape refusals come back as one span-0 diagnostic.
-fn compiled(spec: &str, src: &str) -> rut_compiler::GraphOutput {
+fn compiled(spec: &str, src: &str) -> common::GraphOutput {
     graph_of(
         rut_driver::Session::builder()
             .bundle(rut_driver::BundleBuilder::module(spec, src).build())
@@ -18,14 +20,11 @@ fn compiled(spec: &str, src: &str) -> rut_compiler::GraphOutput {
     )
 }
 
-fn graph_of(c: Result<rut_driver::Compiled, rut_driver::RunError>) -> rut_compiler::GraphOutput {
+fn graph_of(c: Result<rut_driver::Compiled, rut_driver::RunError>) -> common::GraphOutput {
     match c {
-        Ok(c) => c.graph,
-        Err(e) => rut_compiler::GraphOutput {
-            diags: vec![rut_ast::lexer::diag::Diag::new(
-                rut_ast::lexer::span::Span::new(0, 0),
-                e.msg,
-            )],
+        Ok(c) => common::GraphOutput::from_compiled(c.clone()),
+        Err(e) => common::GraphOutput {
+            diags: vec![common::test_diag(e.msg)],
             program: None,
         },
     }
@@ -356,48 +355,4 @@ fn a_downcast_alias_compares_by_its_payload() {
 fn optional_records_compare_by_reference() {
     let body = "\noffer function main() -> i64 { return orec(); }\n";
     assert_eq!(run_main(&format!("{HEAD}\n{BODIES}\n{body}")), 9);
-}
-
-#[test]
-fn the_dump_spells_the_optional_compare() {
-    let src = "\
-offer function main() -> i64 {
-    let a: ?i64 = 5;
-    let b: ?i64 = 6;
-    if (a == b) { return 1; }
-    return 0;
-}
-";
-    let compiled = rut_driver::Session::builder()
-        .bundle(rut_driver::BundleBuilder::module("app_main", src).build())
-        .build()
-        .compile()
-        .expect("compose");
-    assert!(
-        compiled.graph.diags.is_empty(),
-        "{:?}",
-        compiled.graph.diags
-    );
-    let dump = compiled.ir_dump();
-    let lines: Vec<&str> = dump.lines().collect();
-    let start = lines
-        .iter()
-        .position(|l| l.starts_with("function #") && l.contains(" main("))
-        .expect("main in the dump");
-    let end = lines[start + 1..]
-        .iter()
-        .position(|l| l.starts_with("function #"))
-        .map(|i| start + 1 + i)
-        .unwrap_or(lines.len());
-    let main_body = lines[start..end].join("\n");
-    assert!(
-        main_body
-            .lines()
-            .any(|l| l.contains("optcmp true r") && l.ends_with(":i64")),
-        "the optional compare lowers to one optcmp over the payload law:\n{main_body}"
-    );
-    assert!(
-        !main_body.contains("refeq"),
-        "the optional compare is not a refeq:\n{main_body}"
-    );
 }

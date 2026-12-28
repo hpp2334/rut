@@ -613,3 +613,158 @@ fn registry_and_version_descriptors_parse_with_the_manifest_origin() {
     .unwrap_err();
     assert_eq!(err.to_string(), "dev-deps.flow: unknown key 'version'");
 }
+
+// ---- host.providers grammar acceptance matrix -------------------------
+
+const VALID_PROVIDERS: &str = r#"{
+  "name": "pkg",
+  "host": {
+    "providers": [
+      { "kind": "native", "target": "x86_64-unknown-linux-gnu",
+        "artifact": "host/native/x86_64-unknown-linux-gnu/libp_provider.so", "abi": 1 },
+      { "kind": "wasi", "target": "wasm32-wasip1",
+        "artifact": "host/wasi/wasm32-wasip1/p.wasi.wasm", "abi": 1,
+        "imports": ["wasi:stdio", "wasi:clocks"] },
+      { "kind": "web-wasm", "target": "wasm32-unknown-unknown",
+        "artifact": "host/web-wasm/p.web.wasm", "abi": 1,
+        "imports": ["browser:console", "browser:fetch"] }
+    ]
+  }
+}"#;
+
+#[test]
+fn host_providers_rows_parse_in_declaration_order() {
+    let m = parse_manifest(VALID_PROVIDERS).expect("provider manifest");
+    let rows = &m.host.providers;
+    assert_eq!(rows.len(), 3);
+    assert_eq!(rows[0].kind.name(), "native");
+    assert_eq!(rows[0].target, "x86_64-unknown-linux-gnu");
+    assert_eq!(
+        rows[0].artifact,
+        "host/native/x86_64-unknown-linux-gnu/libp_provider.so"
+    );
+    assert_eq!(rows[0].abi, 1);
+    assert!(rows[0].imports.is_empty());
+    assert_eq!(rows[1].kind.name(), "wasi");
+    assert_eq!(rows[1].imports, vec!["wasi:stdio", "wasi:clocks"]);
+    assert_eq!(rows[2].kind.name(), "web-wasm");
+    assert_eq!(rows[2].imports, vec!["browser:console", "browser:fetch"]);
+}
+
+#[test]
+fn host_providers_refuse_bad_kind_target_channel_imports_and_duplicates() {
+    let one = |body: &str| format!(r#"{{"name": "pkg", "host": {{"providers": [{body}]}}}}"#);
+    let cases: Vec<(String, &str)> = vec![
+        (
+            one(r#"{"kind": "gpu", "target": "x86_64-unknown-linux-gnu", "artifact": "host/native/x86_64-unknown-linux-gnu/p.so", "abi": 1}"#),
+            "kind must be \"wasi\", \"native\", or \"web-wasm\", found 'gpu'",
+        ),
+        (
+            one(r#"{"kind": "native", "artifact": "host/native/x86_64-unknown-linux-gnu/p.so", "abi": 1}"#),
+            "missing required key 'target'",
+        ),
+        (
+            one(r#"{"kind": "native", "target": "x86_64-unknown-linux-gnu", "artifact": "host/native/x86_64-unknown-linux-gnu/p.so"}"#),
+            "missing required key 'abi'",
+        ),
+        (
+            one(r#"{"kind": "native", "target": "x86_64", "artifact": "host/native/x86_64/p.so", "abi": 1}"#),
+            "target 'x86_64' is not accepted for kind 'native'",
+        ),
+        (
+            one(r#"{"kind": "native", "target": "X86_64-unknown-linux-gnu", "artifact": "host/native/X86_64-unknown-linux-gnu/p.so", "abi": 1}"#),
+            "target 'X86_64-unknown-linux-gnu' is not accepted for kind 'native'",
+        ),
+        (
+            one(r#"{"kind": "wasi", "target": "wasm32-unknown-unknown", "artifact": "host/wasi/wasm32-wasip1/p.wasm", "abi": 1}"#),
+            "target 'wasm32-unknown-unknown' is not accepted for kind 'wasi' — expected wasm32-wasip1",
+        ),
+        (
+            one(r#"{"kind": "web-wasm", "target": "wasm32-wasip1", "artifact": "host/web-wasm/p.wasm", "abi": 1}"#),
+            "target 'wasm32-wasip1' is not accepted for kind 'web-wasm'",
+        ),
+        (
+            one(r#"{"kind": "native", "target": "x86_64-unknown-linux-gnu", "artifact": "host/web-wasm/p.so", "abi": 1}"#),
+            "artifact 'host/web-wasm/p.so' is not a canonical channel path",
+        ),
+        (
+            one(r#"{"kind": "native", "target": "x86_64-unknown-linux-gnu", "artifact": "host/native/x86_64-unknown-linux-gnu/../p.so", "abi": 1}"#),
+            "no empty, dot, or `..` components are allowed",
+        ),
+        (
+            one(r#"{"kind": "native", "target": "x86_64-unknown-linux-gnu", "artifact": "/host/native/x86_64-unknown-linux-gnu/p.so", "abi": 1}"#),
+            "must be a package-relative path with `/` separators",
+        ),
+        (
+            one(r#"{"kind": "native", "target": "x86_64-unknown-linux-gnu", "artifact": "host/native/x86_64-unknown-linux-gnu", "abi": 1}"#),
+            "is not a canonical channel path",
+        ),
+        (
+            one(r#"{"kind": "native", "target": "x86_64-unknown-linux-gnu", "artifact": "host/native/x86_64-unknown-linux-gnu/p.so", "abi": 2}"#),
+            "abi must be 1 (the only provider ABI version), found 2",
+        ),
+        (
+            one(r#"{"kind": "native", "target": "x86_64-unknown-linux-gnu", "artifact": "host/native/x86_64-unknown-linux-gnu/p.so", "abi": "1"}"#),
+            "abi must be the integer 1",
+        ),
+        (
+            one(r#"{"kind": "wasi", "target": "wasm32-wasip1", "artifact": "host/wasi/wasm32-wasip1/p.wasm", "abi": 1, "imports": ["browser:console"]}"#),
+            "a wasi provider declares wasi capabilities only",
+        ),
+        (
+            one(r#"{"kind": "web-wasm", "target": "wasm32-unknown-unknown", "artifact": "host/web-wasm/p.wasm", "abi": 1, "imports": ["wasi:stdio"]}"#),
+            "a web-wasm provider declares browser capabilities only",
+        ),
+        (
+            one(r#"{"kind": "native", "target": "x86_64-unknown-linux-gnu", "artifact": "host/native/x86_64-unknown-linux-gnu/p.so", "abi": 1, "imports": ["browser:console"]}"#),
+            "native providers must not declare imports",
+        ),
+        (
+            one(r#"{"kind": "wasi", "target": "wasm32-wasip1", "artifact": "host/wasi/wasm32-wasip1/p.wasm", "abi": 1, "imports": ["browser:gpu"]}"#),
+            "unknown capability 'browser:gpu' (catalog v1)",
+        ),
+        (
+            one(r#"{"kind": "wasi", "target": "wasm32-wasip1", "artifact": "host/wasi/wasm32-wasip1/p.wasm", "abi": 1, "imports": ["wasi:stdio", "wasi:stdio"]}"#),
+            "duplicate capability 'wasi:stdio'",
+        ),
+        (
+            one(r#"{"kind": "wasi", "target": "wasm32-wasip1", "artifact": "host/wasi/wasm32-wasip1/p.wasm", "abi": 1, "imports": "wasi:stdio"}"#),
+            "imports must be an array of capability names",
+        ),
+        (
+            one(r#"{"kind": "native", "target": "x86_64-unknown-linux-gnu", "artifact": "host/native/x86_64-unknown-linux-gnu/p.so", "abi": 1, "entry": "p"}"#),
+            "unknown key 'entry'",
+        ),
+        (
+            format!(
+                r#"{{"name": "pkg", "host": {{"providers": [{}, {}]}}}}"#,
+                r#"{"kind": "native", "target": "x86_64-unknown-linux-gnu", "artifact": "host/native/x86_64-unknown-linux-gnu/a.so", "abi": 1}"#,
+                r#"{"kind": "native", "target": "x86_64-unknown-linux-gnu", "artifact": "host/native/x86_64-unknown-linux-gnu/b.so", "abi": 1}"#
+            ),
+            "duplicate row for kind 'native' target 'x86_64-unknown-linux-gnu'",
+        ),
+        (
+            r#"{"name": "pkg", "host": {"providers": [], "other": 1}}"#.to_string(),
+            "host: unknown key 'other'",
+        ),
+        (
+            r#"{"name": "pkg", "host": []}"#.to_string(),
+            "host: expected an object, found []",
+        ),
+        (
+            r#"{"name": "pkg", "host": {"providers": {}}}"#.to_string(),
+            "host.providers: expected an array, found {}",
+        ),
+    ];
+    for (text, needle) in cases {
+        let err = match parse_manifest(&text) {
+            Ok(_) => panic!("expected refusal {needle:?} for {text}"),
+            Err(e) => e,
+        };
+        let msg = err.to_string();
+        assert!(
+            msg.contains(needle),
+            "{text}\n  got: {msg}\n want: {needle}"
+        );
+    }
+}

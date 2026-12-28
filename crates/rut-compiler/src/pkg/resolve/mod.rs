@@ -6,8 +6,8 @@ mod bounds;
 mod inst;
 mod ty;
 
+use crate::keyed::IfaceDesc;
 use rut_ast::*;
-use rut_ir::program::IfaceDesc;
 use rut_ir::sym;
 use rut_ir::types::*;
 

@@ -50,3 +50,28 @@ fn keys_render_in_order_and_absent_keys_are_omitted() {
     let empty = Manifest::default();
     assert_eq!(render_manifest(&empty), "{}");
 }
+
+#[test]
+fn host_providers_render_canonically_in_declaration_order() {
+    let m = parse_manifest(
+        r#"{
+            "host": {
+                "providers": [
+                    { "kind": "native", "target": "x86_64-unknown-linux-gnu",
+                      "artifact": "host/native/x86_64-unknown-linux-gnu/libp.so", "abi": 1 },
+                    { "kind": "wasi", "target": "wasm32-wasip1",
+                      "artifact": "host/wasi/wasm32-wasip1/p.wasm", "abi": 1,
+                      "imports": ["wasi:stdio", "wasi:clocks"] }
+                ]
+            },
+            "name": "pkg"
+        }"#,
+    )
+    .expect("provider manifest parses");
+    assert_eq!(
+        render_manifest(&m),
+        r#"{"name":"pkg","host":{"providers":[{"kind":"native","target":"x86_64-unknown-linux-gnu","artifact":"host/native/x86_64-unknown-linux-gnu/libp.so","abi":1},{"kind":"wasi","target":"wasm32-wasip1","artifact":"host/wasi/wasm32-wasip1/p.wasm","abi":1,"imports":["wasi:stdio","wasi:clocks"]}]}}"#
+    );
+    let round = parse_manifest(&render_manifest(&m)).expect("rendered canonical text parses");
+    assert_eq!(round, m);
+}

@@ -1,0 +1,17 @@
+[package]
+name = "rut-host"
+version.workspace = true
+edition.workspace = true
+license-file.workspace = true
+description = "the engine-agnostic rut host contract: values, policy, provider driver, turn driver and capability host"
+
+[lib]
+name = "rut_host"
+path = "src/lib.rs"
+
+[dependencies]
+rut-abi = { path = "../rut-abi" }
+rut-wasmcheck = { path = "../rut-wasmcheck" }
+
+[lints]
+workspace = true

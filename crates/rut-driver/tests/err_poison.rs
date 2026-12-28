@@ -29,23 +29,19 @@
 mod common;
 use common::{empty, pack_zip};
 
-use rut_ast::lexer::diag::Diag;
-use rut_ast::lexer::span::Span;
+use rut_driver::Diag;
 
 /// One source pkg over the auto core — the chain's graph. Closure and
 /// shape refusals come back as one span-0 diagnostic.
-fn compile(src: &str) -> rut_compiler::GraphOutput {
+fn compile(src: &str) -> common::GraphOutput {
     match rut_driver::Session::builder()
         .bundle(rut_driver::BundleBuilder::module("test", src).build())
         .build()
         .compile()
     {
-        Ok(c) => c.graph,
-        Err(e) => rut_compiler::GraphOutput {
-            diags: vec![rut_ast::lexer::diag::Diag::new(
-                rut_ast::lexer::span::Span::new(0, 0),
-                e.msg,
-            )],
+        Ok(c) => common::GraphOutput::from_compiled(c.clone()),
+        Err(e) => common::GraphOutput {
+            diags: vec![common::test_diag(e.msg)],
             program: None,
         },
     }
@@ -83,7 +79,7 @@ fn failing_annotation_mints_the_poison_not_the_i32_lie() {
     // (a remaining follow-on would be the audit phase's tightening).
     assert_eq!(ds.len(), 1, "one diagnostic, not a cascade: {ms:?}");
     let lo = src.find("Bogus").expect("annotation") as u32;
-    assert_eq!(ds[0].span, Span::new(lo, lo + 5), "{ds:?}");
+    assert_eq!((ds[0].start, ds[0].end), (lo, lo + 5), "{ds:?}");
 }
 
 /// A genuine mismatch still fires — the poison never silences a real
@@ -519,11 +515,15 @@ fn compile_reports_a_diag_carrying_unit() {
         .compile()
         .expect("the compile carries the diags");
     assert!(
-        out.graph
+        common::GraphOutput::from_compiled(out.clone())
             .diags
             .iter()
             .any(|d| d.msg.contains("unknown type `Bogus`")),
         "the compile names the unit's diag: {:?}",
-        out.graph.diags.iter().map(|d| &d.msg).collect::<Vec<_>>()
+        common::GraphOutput::from_compiled(out.clone())
+            .diags
+            .iter()
+            .map(|d| &d.msg)
+            .collect::<Vec<_>>()
     );
 }

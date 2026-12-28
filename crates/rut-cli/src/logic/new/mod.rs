@@ -7,8 +7,8 @@
 //!
 //! - `template/rut.jsonc` — the manifest; `__NAME__` is the target's
 //!   basename, substituted twice (the header comment and the `name`
-//!   row). The dep rows are spelled out literally — unpinned url rows,
-//!   `{ "url": … }` only (the registry cutover is a rollout input).
+//!   row). The dep rows are registry `version` descriptors against the
+//!   canonical placeholder origin `https://registry.example`.
 //! - `template/rut.lock` — the pins, written verbatim: byte-identical
 //!   to what `rut install` writes for that manifest (canonical — rows
 //!   sorted by url, columns aligned; `render_lock` is the normalizer),
@@ -69,42 +69,9 @@ pub struct Report {
     pub dir: String,
 }
 
-/// The `--version` string — the CLI's semver beside the std pin baked
-/// into the lock template: `rut 0.2.0 (std-vNN)`. The number is always
-/// derived from the template's own `@std-v` tokens, never hard-coded
-/// here — the cut re-pins the template and the prose follows; the lock
-/// is the carrier, no second pin table anywhere. The answer is `&'static str`
-/// because clap's `version` door wants a `Str`: the string is a pure
-/// function of compile-time-baked inputs (`CARGO_PKG_VERSION` + the
-/// `include_str!`d template), computed once into a static — that
-/// static IS the lifetime, no leak call.
+/// The `--version` string: the binary's own Cargo version, nothing else.
 pub fn full_version() -> &'static str {
-    static FULL_VERSION: std::sync::OnceLock<String> = std::sync::OnceLock::new();
-    FULL_VERSION
-        .get_or_init(|| format!("{} ({})", env!("CARGO_PKG_VERSION"), pin_tag()))
-        .as_str()
-}
-
-/// The baked pin tag — the numeric MAX of the `@std-vNN` tokens in the
-/// lock template (numeric, not lexicographic — `std-v10` beats
-/// `std-v9`; defensive against any mixed-tag lock). The template always
-/// carries pins (`tests/new_lane.rs` holds the law); the `0` fallback
-/// answers `std-v0` only if a template ever drains.
-fn pin_tag() -> String {
-    const TAG: &str = "@std-v";
-    let mut rest = LOCK_TEMPLATE;
-    let mut max = 0u64;
-    while let Some(at) = rest.find(TAG) {
-        let tail = &rest[at + TAG.len()..];
-        let end = tail
-            .find(|c: char| !c.is_ascii_digit())
-            .unwrap_or(tail.len());
-        if let Ok(n) = tail[..end].parse::<u64>() {
-            max = max.max(n);
-        }
-        rest = tail;
-    }
-    format!("std-v{max}")
+    env!("CARGO_PKG_VERSION")
 }
 
 /// `rut new <dir>` — scaffold a hello-world module directory: a

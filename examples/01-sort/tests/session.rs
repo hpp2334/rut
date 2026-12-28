@@ -1,27 +1,12 @@
-//! The example's gate: drive the sorting library from the host side —
-//! `cargo test --workspace` runs it.
+//! The example's gate over the stateless host-facing sort offers.
 
-use rut_vm::OpaqueRef;
+use rut_host::{HostEngine, Limits, ProviderPolicy};
 use std::path::Path;
-
-/// This example declares no url deps (no committed dist mirror
-/// exists), so its offline closed-world depot is empty and the gate
-/// cannot network by construction — no env, no set_var races.
-fn warm(base: &Path) -> rut_native::MemDepot {
-    let manifest_text = std::fs::read_to_string(base.join("rut.jsonc")).expect("rut.jsonc");
-    let manifest = rut_driver::bundle::parse_manifest(&manifest_text).expect("parse rut.jsonc");
-    assert!(
-        manifest.deps.values().all(|d| d.get("url").is_none()),
-        "{} has no url deps to prime (no committed dist mirror)",
-        manifest.name.as_deref().unwrap_or("example")
-    );
-    rut_native::MemDepot::new()
-}
 
 fn load() -> rut_driver::Bundle {
     let base = Path::new(env!("CARGO_MANIFEST_DIR"));
-    let depot = warm(base);
     let fs = rut_native::Disk::new();
+    let depot = rut_native::MemDepot::new();
     let key = base.to_string_lossy().into_owned();
     let packed = rut_driver::Packer::builder(&fs, &depot)
         .build()
@@ -30,169 +15,111 @@ fn load() -> rut_driver::Bundle {
     rut_driver::Bundle::parse(packed.bytes()).expect("parse the packed program")
 }
 
-fn vm() -> (rut_vm::interp::Vm, OpaqueRef) {
-    // the manifest lane: `rut.jsonc` carries the deps (none today — the
-    // builtin `[T]` is the whole surface), the packer mounts exactly the
-    // declared closure — then the run chain (the core prelude auto-rides)
+fn engine() -> rut_wasmtime::Engine {
     let program = load();
     let compiled = rut_driver::Session::builder()
         .bundle(program)
         .build()
         .compile()
         .expect("compile the module dir");
-    assert!(
-        compiled.graph.diags.is_empty(),
-        "{}",
-        compiled
-            .graph
-            .diags
-            .iter()
-            .map(|d| d.msg.clone())
-            .collect::<Vec<_>>()
-            .join("\n")
-    );
-    let limits = rut_vm::interp::Limits {
-        fuel: Some(5_000_000),
-        heap_limit_bytes: Some(8 * 1024 * 1024),
+    assert!(compiled.diags().is_empty(), "{}", compiled.render_diags());
+    let limits = Limits {
+        fuel: 500_000_000,
+        cancel_fuel: 1_000_000,
+        heap_limit_bytes: Some(64 * 1024 * 1024),
     };
-    let mut vm = rut_vm::interp::Vm::new_from_compiled(compiled)
-        .expect("compiled parts")
+    rut_wasmtime::Engine::builder(compiled.into_engine_input().expect("input"))
+        .provider_policy(ProviderPolicy::new())
         .limits(limits)
         .build()
-        .unwrap();
-
-    let c: OpaqueRef = vm.call("create", ()).unwrap();
-    (vm, c)
+        .unwrap()
 }
 
 const ALGOS: [&str; 5] = ["insertion", "bubble", "selection", "quick", "merge"];
+const INPUT: &str = "9,-3,5,5,0,42,-7,3";
+const WANT: &str = "[-7, -3, 0, 3, 5, 5, 9, 42]";
 
-fn push_all(vm: &mut rut_vm::interp::Vm, c: &OpaqueRef, xs: &[i32]) {
-    for x in xs {
-        vm.call::<_, ()>("push", (c.clone(), *x)).unwrap();
-    }
-}
-
-fn serialize(vm: &mut rut_vm::interp::Vm, c: &OpaqueRef) -> String {
-    vm.call("serialize", (c.clone(),)).unwrap()
-}
-
-fn is_sorted(vm: &mut rut_vm::interp::Vm, c: &OpaqueRef) -> bool {
-    vm.call("is_sorted", (c.clone(),)).unwrap()
-}
-
-fn has(vm: &mut rut_vm::interp::Vm, c: &OpaqueRef, i: i32) -> bool {
-    vm.call("has", (c.clone(), i)).unwrap()
-}
-
-fn get(vm: &mut rut_vm::interp::Vm, c: &OpaqueRef, i: i32) -> i32 {
-    vm.call("get", (c.clone(), i)).unwrap()
-}
-
-fn sort(vm: &mut rut_vm::interp::Vm, c: &OpaqueRef, algo: &str) -> String {
-    vm.call("sort", (c.clone(), algo)).unwrap()
-}
-
-fn json(xs: &[i32]) -> String {
-    format!(
-        "[{}]",
-        xs.iter()
-            .map(|x| x.to_string())
-            .collect::<Vec<_>>()
-            .join(", ")
-    )
+fn sorted_by(vm: &mut rut_wasmtime::Engine, state: &str, algo: &str) -> String {
+    let (sorted, err): (String, String) = vm
+        .call_offer("sort", (state.to_string(), algo.to_string()))
+        .unwrap();
+    assert!(err.is_empty(), "{algo}: {err}");
+    assert!(vm
+        .call_offer::<_, bool>("is_sorted", (sorted.clone(),))
+        .unwrap());
+    vm.call_offer("serialize", (sorted,)).unwrap()
 }
 
 #[test]
 fn every_algorithm_sorts_a_known_input() {
+    let mut vm = engine();
     for algo in ALGOS {
-        let (mut vm, c) = vm();
-        push_all(&mut vm, &c, &[9, -3, 5, 5, 0, 42, -7, 3]);
-        assert_eq!(sort(&mut vm, &c, algo), "", "{algo}");
-        assert_eq!(
-            serialize(&mut vm, &c),
-            "[-7, -3, 0, 3, 5, 5, 9, 42]",
-            "{algo}",
-        );
-        assert!(is_sorted(&mut vm, &c), "{algo}");
+        assert_eq!(sorted_by(&mut vm, INPUT, algo), WANT, "{algo}");
     }
 }
 
 #[test]
-fn edge_cases_for_every_algorithm() {
-    let cases: &[(&str, &[i32])] = &[
-        ("empty", &[]),
-        ("single", &[7]),
-        ("duplicates", &[4, 4, 4, 1, 1]),
-        ("already sorted", &[1, 2, 3, 4, 5]),
-        ("reverse", &[5, 4, 3, 2, 1]),
-        ("negatives", &[-5, 3, -1, 0, -9, 2]),
-    ];
-    for algo in ALGOS {
-        for (name, input) in cases {
-            let (mut vm, c) = vm();
-            push_all(&mut vm, &c, input);
-            sort(&mut vm, &c, algo);
-            let mut want = input.to_vec();
-            want.sort_unstable();
-            assert_eq!(serialize(&mut vm, &c), json(&want), "{algo} / {name}",);
-            assert!(is_sorted(&mut vm, &c), "{algo} / {name}");
+fn empty_single_and_reverse_cases() {
+    let mut vm = engine();
+    for (state, want) in [
+        ("", "[]"),
+        ("7", "[7]"),
+        ("4,4,4,1,1", "[1, 1, 4, 4, 4]"),
+        ("1,2,3,4,5", "[1, 2, 3, 4, 5]"),
+        ("5,4,3,2,1", "[1, 2, 3, 4, 5]"),
+        ("-5,3,-1,0,-9,2", "[-9, -5, -1, 0, 2, 3]"),
+    ] {
+        for algo in ALGOS {
+            assert_eq!(sorted_by(&mut vm, state, algo), want, "{algo} / {state}");
         }
     }
 }
 
 #[test]
-fn all_algorithms_agree_on_pseudo_random_input() {
-    // same deterministic fill, every algorithm — one answer
+fn fill_and_random_agreement() {
+    let mut vm = engine();
+    let state: String = vm.call_offer("fill", (500u32, 7u32)).unwrap();
+    assert_eq!(
+        vm.call_offer::<_, i32>("len", (state.clone(),)).unwrap(),
+        500
+    );
     let mut expected: Option<String> = None;
     for algo in ALGOS {
-        let (mut vm, c) = vm();
-        vm.call::<_, ()>("fill", (c.clone(), 500u32, 7u32)).unwrap();
-        assert_eq!(vm.call::<_, i32>("len", (c.clone(),)).unwrap(), 500);
-        sort(&mut vm, &c, algo);
-        assert!(is_sorted(&mut vm, &c), "{algo}");
-        let got = serialize(&mut vm, &c);
+        let got = sorted_by(&mut vm, &state, algo);
         match &expected {
             None => expected = Some(got),
-            Some(want) => assert_eq!(&got, want, "{algo} disagrees with the others"),
+            Some(want) => assert_eq!(&got, want, "{algo} disagrees"),
         }
     }
 }
 
 #[test]
-fn large_input_is_monotonic_through_get() {
-    let (mut vm, c) = vm();
-    vm.call::<_, ()>("fill", (c.clone(), 500u32, 1234u32))
-        .unwrap();
-    sort(&mut vm, &c, "quick");
+fn get_has_and_unknown_algorithm() {
+    let mut vm = engine();
+    let state: String = vm.call_offer("fill", (500u32, 1234u32)).unwrap();
+    let (sorted, _): (String, String) =
+        vm.call_offer("sort", (state, "quick".to_string())).unwrap();
     let mut prev = i32::MIN;
     for i in 0..500 {
-        assert!(has(&mut vm, &c, i), "has({i})");
-        let x: i32 = get(&mut vm, &c, i);
+        assert!(vm
+            .call_offer::<_, bool>("has", (sorted.clone(), i))
+            .unwrap());
+        let x: i32 = vm.call_offer("get", (sorted.clone(), i)).unwrap();
         assert!(x >= prev, "not monotonic at {i}: {x} < {prev}");
         prev = x;
     }
-    // out of range reads 0, and `has` says false — no trap
-    assert_eq!(vm.call::<_, i32>("get", (c.clone(), 500i32)).unwrap(), 0);
-    assert!(!vm.call::<_, bool>("has", (c.clone(), 500i32)).unwrap());
-    assert!(!vm.call::<_, bool>("has", (c.clone(), -1i32)).unwrap());
-}
-
-#[test]
-fn unknown_algorithm_is_an_error_string() {
-    let (mut vm, c) = vm();
-    push_all(&mut vm, &c, &[1]);
-    assert_eq!(sort(&mut vm, &c, "bogus"), "unknown algorithm: bogus");
-    // a failed dispatch leaves the data untouched
-    assert_eq!(serialize(&mut vm, &c), "[1]");
-}
-
-#[test]
-fn wrong_container_traps_cleanly() {
-    let (mut vm, c) = vm();
-    drop(c);
-    // passing an integer where the opaque bank is expected is an embedder
-    // mistake: a named trap, not a panic or silent zero
-    let err = vm.call::<_, String>("sort", (0i64, "quick")).unwrap_err();
-    assert!(err.msg.contains("argument"), "{}", err.msg);
+    assert_eq!(
+        vm.call_offer::<_, i32>("get", (sorted.clone(), 500i32))
+            .unwrap(),
+        0
+    );
+    assert!(!vm.call_offer::<_, bool>("has", (sorted, 500i32)).unwrap());
+    let (_, err): (String, String) = vm
+        .call_offer("sort", ("1".to_string(), "bogus".to_string()))
+        .unwrap();
+    assert_eq!(err, "unknown algorithm: bogus");
+    let err = vm
+        .call_offer::<_, String>("sort", (0i64, "quick".to_string()))
+        .unwrap_err();
+    assert!(!err.message.is_empty());
 }

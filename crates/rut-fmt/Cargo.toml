@@ -9,10 +9,11 @@ description = "the rut source formatter: `rut fmt`"
 rut-ast = { path = "../rut-ast" }
 
 [dev-dependencies]
-rut-native = { path = "../rut-native" }
+rut-native = { path = "../rut-native", default-features = false }
 rut-driver = { path = "../rut-driver" }
-rut-vm = { path = "../rut-vm" }
-rut-ink = { path = "../../pkgs/ink/host" }
+rut-host = { path = "../rut-host" }
+rut-wasmtime = { path = "../rut-wasmtime" }
+rut-testkit = { workspace = true }
 
 # opt into the workspace lint gate (warnings = deny)
 [lints]

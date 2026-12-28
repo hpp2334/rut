@@ -4,10 +4,10 @@
   "format": "rutlock",
   "format_version": 2,
   "deps": [
-    { "pkg": "flow", "url": "https://cdn.jsdelivr.net/gh/hpp2334/rut@std-v26/dist/std/flow.zip", "sha256": "7fd2d47421e17df567606ca816b9352495fed28571277d359771c84416aba587" },
-    { "pkg": "http", "url": "https://cdn.jsdelivr.net/gh/hpp2334/rut@std-v26/dist/std/http.zip", "sha256": "75684cdeba176cd9a3cea9c5e46839a51e5300a5abf9de04ece3873b6d2a59ff" },
-    { "pkg": "ink",  "url": "https://cdn.jsdelivr.net/gh/hpp2334/rut@std-v26/dist/std/ink.zip",  "sha256": "a62a6b6d6adbecfcfef5149480391549a5b0e34a7d2606125bd09067e1ac3796" },
-    { "pkg": "json", "url": "https://cdn.jsdelivr.net/gh/hpp2334/rut@std-v26/dist/std/json.zip", "sha256": "c8d6a88dce38003d9de590366313068fa1b35ea3a21ad7dd50318b7394fc7eb7" },
-    { "pkg": "sse",  "url": "https://cdn.jsdelivr.net/gh/hpp2334/rut@std-v26/dist/std/sse.zip",  "sha256": "0ee07baacb8d76e9cf6c8f18d2850ffa1fd50ef14944382c167db628871dcd14" }
+    { "pkg": "flow", "version": "0.2.0", "url": "https://registry.example/api/v1/packages/flow/versions/0.2.0/pkg.zip", "sha256": "f7ef04672b853bbbac812f1da16c2216414e280955d1da0f19bfa31c24745c4d" },
+    { "pkg": "http", "version": "0.2.0", "url": "https://registry.example/api/v1/packages/http/versions/0.2.0/pkg.zip", "sha256": "36d3af5186883da764705219c2fe1a36a129b47ecac7629f3299d84009ae9b7c" },
+    { "pkg": "ink",  "version": "0.2.0", "url": "https://registry.example/api/v1/packages/ink/versions/0.2.0/pkg.zip",  "sha256": "68bda1e378015c08f61aa28272ca9af89221a2dc748b8f765ccd546f8c0304f9" },
+    { "pkg": "json", "version": "0.2.0", "url": "https://registry.example/api/v1/packages/json/versions/0.2.0/pkg.zip", "sha256": "611165819022004d7cba3da1a3c0faa53aa33373affb85c50b65bf8d46717e5f" },
+    { "pkg": "sse",  "version": "0.2.0", "url": "https://registry.example/api/v1/packages/sse/versions/0.2.0/pkg.zip",  "sha256": "94e7e4334189c9b499116b8ae06f7cae636b8ed03332be2824420c61ea4eef26" }
   ]
 }

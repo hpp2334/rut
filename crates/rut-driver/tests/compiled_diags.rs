@@ -4,6 +4,7 @@
 //! error is reported in THAT child, on the child's own line, and an
 //! earlier sibling's CRLF endings no longer move it.
 
+mod common;
 use rut_compiler::ModuleSource;
 use rut_driver::{Bundle, Manifest, Pkg, Session};
 
@@ -52,7 +53,12 @@ fn compile(bundle: Bundle) -> rut_driver::Compiled {
 #[test]
 fn a_child_diag_renders_in_its_own_file() {
     let compiled = compile(world(&[("a", A), ("b", BAD_B)]));
-    assert!(compiled.graph.program.is_none(), "the unknown name refuses");
+    assert!(
+        common::GraphOutput::from_compiled(compiled.clone())
+            .program
+            .is_none(),
+        "the unknown name refuses"
+    );
     let text = compiled.render_diags();
     assert!(text.contains("--> app/b:2:13\n"), "{text}");
     assert!(text.contains("let q = undefined_name;"), "{text}");
@@ -88,7 +94,12 @@ fn a_root_diag_renders_under_its_spec() {
 fn a_crlf_sibling_does_not_move_the_rendered_line() {
     let crlf_a = "export function ok() -> i64 {\r\n    let x: i64 = 1;\r\n    return x;\r\n}\r\n";
     let compiled = compile(world(&[("a", crlf_a), ("b", BAD_B)]));
-    assert!(compiled.graph.program.is_none(), "the unknown name refuses");
+    assert!(
+        common::GraphOutput::from_compiled(compiled.clone())
+            .program
+            .is_none(),
+        "the unknown name refuses"
+    );
     let text = compiled.render_diags();
     assert!(text.contains("--> app/b:2:13\n"), "{text}");
     assert!(text.contains("let q = undefined_name;"), "{text}");
@@ -117,10 +128,17 @@ fn an_owned_bundle_still_composes() {
     let bundle = Bundle::builder().pkg(lib).pkg(app).root("app").build();
     let compiled = compile(bundle);
     assert!(
-        compiled.graph.diags.is_empty(),
+        common::GraphOutput::from_compiled(compiled.clone())
+            .diags
+            .is_empty(),
         "{}",
         compiled.render_diags()
     );
-    assert!(compiled.graph.program.is_some(), "the two pkgs link");
+    assert!(
+        common::GraphOutput::from_compiled(compiled.clone())
+            .program
+            .is_some(),
+        "the two pkgs link"
+    );
     assert_eq!(compiled.render_diags(), "", "no diags, no block");
 }

@@ -1,0 +1,23 @@
+[package]
+name = "rut-wasmi"
+version.workspace = true
+edition.workspace = true
+license-file.workspace = true
+description = "the browser wasmi engine adapter for rut runtime/guest core wasm and web-wasm providers"
+
+[lib]
+name = "rut_wasmi"
+path = "src/lib.rs"
+
+[dependencies]
+rut-abi = { path = "../rut-abi" }
+rut-host = { path = "../rut-host" }
+rut-runtime = { path = "../rut-runtime", features = ["embed"] }
+rut-wasmcheck = { path = "../rut-wasmcheck" }
+wasmi = { workspace = true }
+
+[dev-dependencies]
+wat = { workspace = true }
+
+[lints]
+workspace = true

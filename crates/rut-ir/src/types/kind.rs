@@ -119,3 +119,43 @@ pub struct RutType {
     pub name: Name,
     pub kind: TyKind,
 }
+
+impl TyKind {
+    /// Map every embedded type id and interface id through the closures.
+    pub fn map_ids(&mut self, ty: &dyn Fn(TypeId) -> TypeId, iface: &dyn Fn(u32) -> u32) {
+        match self {
+            TyKind::Nil
+            | TyKind::Prim(_)
+            | TyKind::Str
+            | TyKind::Bytes
+            | TyKind::Opaque
+            | TyKind::Enum { .. }
+            | TyKind::Param { .. }
+            | TyKind::Err => {}
+            TyKind::Array { elem } => *elem = ty(*elem),
+            TyKind::Map { key, val } => {
+                *key = ty(*key);
+                *val = ty(*val);
+            }
+            TyKind::Opt { elem } => *elem = ty(*elem),
+            TyKind::Future { elem } => *elem = ty(*elem),
+            TyKind::Struct { fields } => {
+                for field in fields {
+                    field.ty = ty(field.ty);
+                }
+            }
+            TyKind::IfaceObj { iface_id, args, .. } => {
+                *iface_id = iface(*iface_id);
+                for a in args {
+                    *a = ty(*a);
+                }
+            }
+            TyKind::Fn { params, ret } => {
+                for p in params {
+                    *p = ty(*p);
+                }
+                *ret = ty(*ret);
+            }
+        }
+    }
+}

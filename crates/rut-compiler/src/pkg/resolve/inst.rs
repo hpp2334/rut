@@ -291,7 +291,7 @@ impl Compile<'_> {
                 .map(|&p| self.subst_carried_sig(p, base_ident, id, env))
                 .collect();
             let ret = self.subst_carried_sig(tm.ret, base_ident, id, env);
-            methods.push(rut_ir::program::IfaceMethod {
+            methods.push(crate::keyed::IfaceMethod {
                 name: tm.name.clone(),
                 params,
                 ret,
@@ -410,7 +410,7 @@ impl Compile<'_> {
                 is_const: fd.is_const(),
             });
         }
-        if *linkage == rut_ir::program::Linkage::Intrinsic {
+        if *linkage == rut_ir::Linkage::Intrinsic {
             resolved.push(self.types.intrinsic_hidden_field(&mut self.names));
         }
         self.types.restore_map_key_instantiation(saved_map_key);
@@ -696,7 +696,7 @@ impl Compile<'_> {
             } else {
                 rty
             };
-            desc.methods.push(rut_ir::program::IfaceMethod {
+            desc.methods.push(crate::keyed::IfaceMethod {
                 name: rut_ir::Name::new(md.name.ident, self.scope.spelling(m, md.name)),
                 params: ptys,
                 ret: rty,

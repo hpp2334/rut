@@ -1,16 +1,16 @@
 # 00-todolist — a Rust app that embeds rut
 
-The smallest **runnable** host example: all six `examples/` projects
-run end to end today, and this is the shortest walk through the embed
-loop.
+The smallest **runnable** host example: all the examples in this
+directory run end to end today, and this is the shortest walk through
+the embed loop.
 
 The split:
 
 | file | role |
 |---|---|
-| `src/index.rut` | **the rut part** — `TodoList` struct with full CRUD (`add` / `len` / `title_of` / `render` / `set_done` / `remove`) + the `offer function` surface the host calls. No `main` — it's a library |
-| `src/main.rs` | **the Rust part** — the embedder: compile → verify → drive the run through `vm.call` |
-| `tests/session.rs` | asserts the whole CRUD run; runs under `cargo test --workspace` |
+| `src/index.rut` | **the rut part** — `TodoList` struct with full CRUD (`add` / `len` / `title_of` / `render` / `set_done` / `remove`) plus the `offer function demo() -> str` the host calls. No `main` — it's a library |
+| `src/main.rs` | **the Rust part** — the embedder: pack the directory, compile it to one guest core-wasm module + metadata, convert to `EngineInput`, build the native wasmtime engine, call `demo` |
+| `tests/session.rs` | asserts the whole CRUD run and a wrong-shape trap; runs with `cargo nextest run -p todolist` |
 
 ## Run it
 
@@ -21,53 +21,46 @@ cargo run -p todolist            # from the repo root
 Output (abridged):
 
 ```
-added: #1, #2, #3
-set_done(#2, true)
-title_of(#2) = "implement the VM"
-title_of(42) = ""
-remove(#1) = true
-remove(#1) again = false
 TodoList[2]
   #2 [x] implement the VM
   #3 [ ] ship the demo
-second list #1: 0 todos
-fuel used: 978 of Some(1000000)
+fuel used: <checkpoints> of 1000000
 ```
 
 ## The design
 
 **The host owns the run; rut owns the data.**
 
-1. `create_container()` → `opaque` — rut boxes a fresh container and the
-   host holds the handle (`Value::Opaque`, the Rust-side handle —
-   internal names keep theirs). `opaque` is the one cell an
-   embedder may keep ([opaque](../../docs/src/reference/opaque.md)).
-2. `create(container)` → `u32` — a new list inside the container; the
-   host keeps the handle and passes it (plus the container) to every
-   later call.
-3. CRUD calls cross with **plain values only**: `str`/`i32`/`bool` in,
-   `u32`/`i32`/`bool`/`str` out (the
-   [value boundary](../../docs/src/reference/value-boundary.md)) —
-   plus the `opaque` container handle itself. `TodoList`
-   instances never leave the VM.
+1. The embedder packs the module directory with the one packer over the
+   two seams (`Packer::builder(&fs, &depot)`), parses the source zip back
+   into a `rut_driver::Bundle`, and compiles through
+   `Session::builder().bundle(program).build().compile()`.
+2. `compiled.into_engine_input()` maps the compiler artifact
+   (`Emitted`) into the engine-neutral `EngineInput`; the native
+   `rut_wasmtime::Engine::builder(input)` pairs it with
+   `ProviderPolicy::new()` and explicit `Limits` (`fuel`,
+   `cancel_fuel`, `heap_limit_bytes`).
+3. `engine.call_offer("demo", ())` crosses plain values only —
+   `str`/`i32`/`bool` — no `opaque` handle and no `TodoList` instance
+   ever leaves the guest. The `offer function` surface is checked
+   against the crossing rule at compile time.
 
 ## What it demonstrates
 
-- **`offer function`** — the host-callable surface ([loading](../../docs/src/reference/loading.md)),
-  distinct from
-  `public` (rut member visibility,
-  [modules and visibility](../../docs/src/reference/modules-and-visibility.md) — no type
-  limits there). An offer's signature is checked against the crossing
-  rule **at compile time**: a `TodoList` parameter on an offer function is a
+- **`offer function`** — the host-callable surface ([loading and the
+  embed loop](../../docs/src/reference/loading.md)), distinct from
+  `export` / `public` (rut visibility, [modules and
+  visibility](../../docs/src/reference/modules-and-visibility.md) — no
+  type limits there). A `TodoList` parameter on an offer function is a
   source diagnostic, never a call-time failure.
-- **module shape** — offer functions are compilation roots, so a library module
-  with no offer function still emits every offer function it declares (`offer function main`
-  stays the ordinary script name)
-- **budgets** ([resource limits](../../docs/src/reference/resource-limits.md)) — the
-  run executes under fuel + heap limits;
-  embedder mistakes (wrong value shape) come back as named traps, never
-  silent zeros
-- the executable surface — structs (`Self {}` construction,
-  zero-param `new`, `-> Self`), structs with field initializers,
-  `[T]`/`?T` optionals, `if/else`, `&&`/`||`, `when` with
-  block arms, f-strings, `opaque(v)`/`opaque::downcast<T>`
+- **module shape** — offer functions are compilation roots, so a library
+  module with no `main` still emits every offer function.
+- **source-only pipeline** — no compiled artifact is stored or fetched;
+  the module directory is packed, parsed, and compiled in-process.
+- **budgets** ([resource limits and fuel](../../docs/src/reference/resource-limits.md)) —
+  the run executes under fuel + heap limits; embedder mistakes (wrong
+  value shape) come back as named traps, never silent zeros.
+- the executable surface — structs (`Self {}` construction, zero-param
+  `new`), structs with field initializers, `[T]`/`?T` optionals,
+  `if/else`, `&&`/`||`, `when` with block arms, f-strings,
+  `opaque(v)`/`opaque::downcast<T>` inside the package.

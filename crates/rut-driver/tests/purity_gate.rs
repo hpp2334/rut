@@ -164,8 +164,10 @@ fn the_packer_runs_over_a_fake_fs() {
         .compile()
         .expect("the packed program compiles");
     assert!(
-        compiled.graph.diags.is_empty(),
+        common::GraphOutput::from_compiled(compiled.clone())
+            .diags
+            .is_empty(),
         "{:?}",
-        compiled.graph.diags
+        common::GraphOutput::from_compiled(compiled.clone()).diags
     );
 }

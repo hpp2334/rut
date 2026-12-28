@@ -12,6 +12,7 @@ use rut_driver::bundle::{entry_key, Spec};
 use rut_native::default_out_path;
 
 mod common;
+use common as rut_vm;
 use common::{dep_dir, empty, load_path, pack_zip, pkg_named};
 
 fn scratch(tag: &str) -> rut_testkit::Scratch {
@@ -50,7 +51,7 @@ fn make_dir(base: &Path) -> PathBuf {
     dir
 }
 
-fn linked_program(loaded: &rut_driver::Bundle) -> rut_ir::program::Program {
+fn linked_program(loaded: &rut_driver::Bundle) -> common::TestProgram {
     let mut program = rut_driver::Bundle::builder()
         .root(loaded.root_spec().expect("a parsed archive names its root"));
     for p in loaded.pkgs().iter().cloned() {
@@ -61,8 +62,16 @@ fn linked_program(loaded: &rut_driver::Bundle) -> rut_ir::program::Program {
         .build()
         .compile()
         .expect("compile the walk");
-    assert!(g.graph.diags.is_empty(), "{:?}", g.graph.diags);
-    g.graph.program.expect("linked program")
+    assert!(
+        common::GraphOutput::from_compiled(g.clone())
+            .diags
+            .is_empty(),
+        "{:?}",
+        common::GraphOutput::from_compiled(g.clone()).diags
+    );
+    common::GraphOutput::from_compiled(g.clone())
+        .program
+        .expect("linked program")
 }
 
 #[test]
@@ -350,15 +359,10 @@ fn packs_the_dep_graph_and_loads_it_by_name() {
         "the root mounts as source"
     );
     let sf = pkg_named(&session, "s");
-    // the host pkg rode along as a host body — its rows mount under
-    // the pkg's bare-name scope
+    // the host pkg rode along as a host body — its declared row is in
+    // the source
     assert!(
-        rut_driver::Bundle::builder()
-            .pkg(sf.clone())
-            .build()
-            .host_plan()
-            .binding_id("s", "index.rut", "ping")
-            .is_some(),
+        sf.src().contains("export host function ping"),
         "the dep's host rows ride under its bare-name scope"
     );
     let mf = pkg_named(&session, "m");
@@ -372,8 +376,16 @@ fn packs_the_dep_graph_and_loads_it_by_name() {
         .build()
         .compile()
         .unwrap();
-    assert!(g.graph.diags.is_empty(), "{:?}", g.graph.diags);
-    assert!(g.graph.program.is_some());
+    assert!(
+        common::GraphOutput::from_compiled(g.clone())
+            .diags
+            .is_empty(),
+        "{:?}",
+        common::GraphOutput::from_compiled(g.clone()).diags
+    );
+    assert!(common::GraphOutput::from_compiled(g.clone())
+        .program
+        .is_some());
 
     // a source zip missing a declared dep group refuses at the load
     // door, naming the group
@@ -464,8 +476,16 @@ fn a_packed_re_export_loads_when_the_re_exporter_owns_no_fn() {
         .build()
         .compile()
         .expect("compile the loaded walk");
-    assert!(g.graph.diags.is_empty(), "{:?}", g.graph.diags);
-    let flat = g.graph.program.expect("linked program");
+    assert!(
+        common::GraphOutput::from_compiled(g.clone())
+            .diags
+            .is_empty(),
+        "{:?}",
+        common::GraphOutput::from_compiled(g.clone()).diags
+    );
+    let flat = common::GraphOutput::from_compiled(g.clone())
+        .program
+        .expect("linked program");
     let limits = rut_vm::interp::Limits {
         fuel: Some(2_000_000),
         heap_limit_bytes: Some(16 * 1024 * 1024),
@@ -527,10 +547,159 @@ fn the_source_zip_carries_the_src_tree_and_the_child_miss_ledger() {
         .compile()
         .expect("the chain answers the diagnostic");
     assert!(
-        out.graph.diags.iter().any(|d| d.msg.contains("NoModule")
-            || d.msg.contains("`gone`")
-            || d.msg.contains("no module")),
+        common::GraphOutput::from_compiled(out.clone())
+            .diags
+            .iter()
+            .any(|d| d.msg.contains("@/gone")
+                || d.msg.contains("gone.rut")
+                || d.msg.contains("NoModule")),
         "{:?}",
-        out.graph.diags.iter().map(|d| &d.msg).collect::<Vec<_>>()
+        common::GraphOutput::from_compiled(out.clone())
+            .diags
+            .iter()
+            .map(|d| &d.msg)
+            .collect::<Vec<_>>()
+    );
+}
+
+// ---- provider artifact files in the directory/zip pack lanes ----------
+
+const ONE_PROVIDER_MANIFEST: &str = r#"{
+  "name": "pkg",
+  "host": {
+    "providers": [
+      { "kind": "web-wasm", "target": "wasm32-unknown-unknown",
+        "artifact": "host/web-wasm/p.web.wasm", "abi": 1 }
+    ]
+  }
+}"#;
+
+fn provider_pkg(base: &Path, tag: &str, manifest: &str) -> PathBuf {
+    let dir = base.join(tag);
+    write(&dir, "rut.jsonc", manifest);
+    write(&dir, "src/index.rut", "export host function f() -> i32;\n");
+    dir
+}
+
+#[test]
+fn provider_artifacts_pack_and_load_by_declared_path() {
+    let root = scratch("provider-pack");
+    let dir = provider_pkg(&root, "pkg", ONE_PROVIDER_MANIFEST);
+    std::fs::create_dir_all(dir.join("host/web-wasm")).unwrap();
+    std::fs::write(dir.join("host/web-wasm/p.web.wasm"), b"wasm-bytes").unwrap();
+    // an inert root file is legal
+    write(&dir, "README.md", "not a provider");
+    let bytes = pack_zip(&dir, &empty()).expect("provider package packs");
+    let names = names_of(&bytes);
+    assert!(
+        names.contains(&"host/web-wasm/p.web.wasm".to_string()),
+        "{names:?}"
+    );
+    let bundle = rut_driver::Bundle::parse(&bytes).expect("packed source loads");
+    let pkg = bundle.pkgs().first().expect("root pkg");
+    assert_eq!(pkg.manifest().host.providers.len(), 1);
+    assert_eq!(pkg.providers().len(), 1);
+    assert_eq!(pkg.providers()[0].path, "host/web-wasm/p.web.wasm");
+    assert_eq!(pkg.providers()[0].bytes, b"wasm-bytes");
+}
+
+#[test]
+fn pack_refuses_a_missing_declared_provider_artifact() {
+    let root = scratch("provider-missing");
+    let dir = provider_pkg(&root, "pkg", ONE_PROVIDER_MANIFEST);
+    let err = pack_zip(&dir, &empty()).expect_err("missing artifact refuses");
+    let msg = err.to_string();
+    assert!(
+        msg.contains("manifest declares provider artifact 'host/web-wasm/p.web.wasm'")
+            && msg.contains("does not exist"),
+        "{msg}"
+    );
+}
+
+#[test]
+fn pack_refuses_an_undeclared_file_under_a_provider_channel() {
+    let root = scratch("provider-undeclared");
+    let dir = provider_pkg(&root, "pkg", r#"{"name": "pkg"}"#);
+    std::fs::create_dir_all(dir.join("host/web-wasm")).unwrap();
+    std::fs::write(dir.join("host/web-wasm/stray.wasm"), b"x").unwrap();
+    let err = pack_zip(&dir, &empty()).expect_err("undeclared channel file refuses");
+    let msg = err.to_string();
+    assert!(
+        msg.contains("undeclared provider file 'host/web-wasm/stray.wasm'"),
+        "{msg}"
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn pack_refuses_a_symlinked_provider_artifact() {
+    let root = scratch("provider-symlink");
+    let dir = provider_pkg(&root, "pkg", ONE_PROVIDER_MANIFEST);
+    std::fs::create_dir_all(dir.join("host/web-wasm")).unwrap();
+    std::fs::write(dir.join("stray.bin"), b"target").unwrap();
+    std::os::unix::fs::symlink("../../stray.bin", dir.join("host/web-wasm/p.web.wasm")).unwrap();
+    let err = pack_zip(&dir, &empty()).expect_err("symlink artifact refuses");
+    let msg = err.to_string();
+    assert!(msg.contains("is a symbolic link"), "{msg}");
+}
+
+#[cfg(unix)]
+#[test]
+fn pack_refuses_a_symlinked_provider_channel_or_ancestor() {
+    let root = scratch("provider-symlink-ancestor");
+    let dir = provider_pkg(&root, "pkg", ONE_PROVIDER_MANIFEST);
+    let outside = root.join("outside-channel");
+    std::fs::create_dir_all(&outside).unwrap();
+    std::fs::write(outside.join("p.web.wasm"), b"escaped").unwrap();
+    std::fs::create_dir_all(dir.join("host")).unwrap();
+    std::os::unix::fs::symlink(&outside, dir.join("host/web-wasm")).unwrap();
+    let err = pack_zip(&dir, &empty()).expect_err("symlinked channel refuses");
+    let msg = err.to_string();
+    assert!(
+        msg.contains("provider artifact 'host/web-wasm'")
+            && msg.contains("crosses symbolic link component"),
+        "{msg}"
+    );
+
+    let root = scratch("provider-symlink-host");
+    let dir = provider_pkg(&root, "pkg", r#"{"name": "pkg"}"#);
+    std::fs::create_dir_all(&outside).unwrap();
+    std::os::unix::fs::symlink(&outside, dir.join("host")).unwrap();
+    let err = pack_zip(&dir, &empty()).expect_err("symlinked channel ancestor refuses");
+    let msg = err.to_string();
+    assert!(
+        msg.contains("provider channel") && msg.contains("crosses symbolic link component"),
+        "{msg}"
+    );
+}
+
+#[test]
+fn source_zip_parse_refuses_missing_and_undeclared_provider_entries() {
+    let manifest = ONE_PROVIDER_MANIFEST.as_bytes().to_vec();
+    let src = b"export host function f() -> i32;\n".to_vec();
+    let zip = rut_driver::bundle::write_srczip(&[
+        ("rut.jsonc".to_string(), manifest.clone()),
+        ("src/index.rut".to_string(), src.clone()),
+    ])
+    .expect("zip writes");
+    let err = rut_driver::Bundle::parse(&zip).expect_err("missing provider entry refuses");
+    let msg = err.to_string();
+    assert!(
+        msg.contains("declares provider artifact 'host/web-wasm/p.web.wasm'")
+            && msg.contains("carries no such file"),
+        "{msg}"
+    );
+    let zip = rut_driver::bundle::write_srczip(&[
+        ("rut.jsonc".to_string(), manifest),
+        ("src/index.rut".to_string(), src),
+        ("host/web-wasm/p.web.wasm".to_string(), b"ok".to_vec()),
+        ("host/web-wasm/extra.wasm".to_string(), b"extra".to_vec()),
+    ])
+    .expect("zip writes");
+    let err = rut_driver::Bundle::parse(&zip).expect_err("undeclared provider entry refuses");
+    let msg = err.to_string();
+    assert!(
+        msg.contains("undeclared provider file 'host/web-wasm/extra.wasm'"),
+        "{msg}"
     );
 }

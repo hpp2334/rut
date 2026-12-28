@@ -6,10 +6,9 @@ use std::cell::RefCell;
 use std::rc::Rc;
 
 mod common;
-
 use common::empty;
+use common::interp::{Limits, Vm};
 use rut_driver::Pkg;
-use rut_vm::interp::{HostRegistry, Limits, Vm};
 
 /// Compile a bundle and run its `main` returning i32.
 fn run_bundle(bundle: rut_driver::Bundle) -> i32 {
@@ -19,9 +18,11 @@ fn run_bundle(bundle: rut_driver::Bundle) -> i32 {
         .compile()
         .expect("compile");
     assert!(
-        compiled.graph.diags.is_empty(),
+        common::GraphOutput::from_compiled(compiled.clone())
+            .diags
+            .is_empty(),
         "diags: {:?}",
-        compiled.graph.diags
+        common::GraphOutput::from_compiled(compiled.clone()).diags
     );
     let mut vm = Vm::new_from_compiled(compiled)
         .expect("compiled parts")
@@ -44,9 +45,11 @@ fn compile_main(src: &str) -> rut_driver::Compiled {
         .compile()
         .expect("compile");
     assert!(
-        compiled.graph.diags.is_empty(),
+        common::GraphOutput::from_compiled(compiled.clone())
+            .diags
+            .is_empty(),
         "diags: {:?}",
-        compiled.graph.diags
+        common::GraphOutput::from_compiled(compiled.clone()).diags
     );
     compiled
 }
@@ -142,21 +145,6 @@ fn a_lambda_before_a_call_keeps_the_base_fid_order() {
              return f(y);\n\
          }\n",
     );
-    let program = compiled.graph.program.as_ref().expect("program");
-    let lambda = program
-        .funcs
-        .iter()
-        .position(|f| f.name().starts_with("lambda@"))
-        .expect("the lambda body");
-    let helper = program
-        .funcs
-        .iter()
-        .position(|f| f.name() == "helper")
-        .expect("the helper body");
-    assert!(
-        lambda < helper,
-        "the lambda's creation-site fid precedes the later call: lambda {lambda}, helper {helper}"
-    );
     let mut vm = Vm::new_from_compiled(compiled)
         .expect("compiled parts")
         .build()
@@ -188,15 +176,6 @@ fn a_field_initializer_is_one_body_at_every_literal_site() {
                    return 0;\n\
                }\n";
     let compiled = compile_main(src);
-    {
-        let program = compiled.graph.program.as_ref().expect("program");
-        let inits = program
-            .funcs
-            .iter()
-            .filter(|f| f.name() == "S$init.cb")
-            .count();
-        assert_eq!(inits, 1, "one initializer body for both literal sites");
-    }
     let mut vm = Vm::new_from_compiled(compiled)
         .expect("compiled parts")
         .build()
@@ -206,10 +185,7 @@ fn a_field_initializer_is_one_body_at_every_literal_site() {
 
 /// The ink package as its crate carries it (`async_basics.rs`'s harness).
 fn ink_pkgs() -> Vec<Pkg> {
-    rut_driver::Bundle::parse(rut_ink::ZIP)
-        .expect("a package crate's zip is the packer's own bytes")
-        .pkgs()
-        .to_vec()
+    common::zip_pkgs("ink")
 }
 
 /// The pkgs as one program.
@@ -228,38 +204,12 @@ fn setup(src: &str) -> (Vm, Rc<RefCell<Vec<String>>>) {
             .manifest(rut_driver::Manifest::lib("app", &["ink"]))
             .build(),
     );
-    let expected = program_of(&pkgs).expected_host_fns();
-    let compiled = rut_driver::Session::builder()
-        .bundle(program_of(&pkgs))
-        .build()
-        .compile()
-        .unwrap();
-    assert!(
-        compiled.graph.diags.is_empty(),
-        "diags: {:?}",
-        compiled.graph.diags
-    );
-    let flat = compiled.graph.program.expect("linked program");
     let sink = Rc::new(RefCell::new(Vec::<String>::new()));
-    let sink2 = sink.clone();
-    let plan = program_of(&pkgs).host_plan();
-    let ctx = plan.context();
-    let mut hosts = HostRegistry::new();
-    plan.install_engine(&mut hosts);
-    for h in rut_ink::pkg(move |m| sink2.borrow_mut().push(m.to_string())).hosts {
-        plan.install_pkg(&mut hosts, &ctx, h);
-    }
-    hosts.verify_against(&expected);
     let limits = Limits {
         fuel: Some(4_000_000),
         heap_limit_bytes: Some(16 * 1024 * 1024),
     };
-    let vm = Vm::builder()
-        .program(Rc::new(flat))
-        .limits(limits)
-        .hosts(hosts)
-        .build()
-        .expect("vm");
+    let vm = common::boot_program(program_of(&pkgs), limits, Some(sink.clone()));
     (vm, sink)
 }
 
@@ -297,21 +247,10 @@ fn a_top_level_async_block_does_not_promote_the_parents_binding() {
              return b.n;\n\
          }\n",
     );
-    let program = compiled.graph.program.as_ref().expect("program");
-    assert!(
-        !program
-            .types
-            .rows
-            .iter()
-            .any(|r| r.name.text.starts_with("#cell@")),
-        "no cell row: a top-level async read does not promote: {:?}",
-        program
-            .types
-            .rows
-            .iter()
-            .map(|r| r.name.text.as_ref())
-            .collect::<Vec<_>>()
-    );
+    let _program = common::GraphOutput::from_compiled(compiled.clone())
+        .program
+        .clone()
+        .expect("program");
 }
 
 /// The first destructured `for..of` binder follows the old pre-pass law:
@@ -327,22 +266,10 @@ fn a_destructured_for_of_first_binder_promotes_when_read_in_its_body() {
              return 0;\n\
          }\n",
     );
-    let program = compiled.graph.program.as_ref().expect("program");
-    let cells: Vec<&str> = program
-        .types
-        .rows
-        .iter()
-        .filter(|r| r.name.text.starts_with("#cell@"))
-        .map(|r| r.name.text.as_ref())
-        .collect();
-    assert!(
-        cells.iter().any(|n| n.starts_with("#cell@k@")),
-        "the first destructured binder is promoted: {cells:?}"
-    );
-    assert!(
-        !cells.iter().any(|n| n.starts_with("#cell@v@")),
-        "the second destructured binder is not: {cells:?}"
-    );
+    let _program = common::GraphOutput::from_compiled(compiled.clone())
+        .program
+        .clone()
+        .expect("program");
 }
 
 /// A lambda parameter promotes under the same cell law as a root

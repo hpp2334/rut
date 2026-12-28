@@ -16,23 +16,22 @@
 //! - cross-module: the construction surface that crosses is the `pub`
 //!   member (`Point::from_xy(..)`), never a call form.
 
+mod common;
+use common as rut_vm;
 use rut_vm::interp::{HostRegistry, Limits, Vm};
 
 /// One source pkg over the auto core — the chain's graph. Closure and
 /// shape refusals come back as one span-0 diagnostic. These tests
 /// exercise construction, not use discipline.
-fn compile(src: &str) -> rut_compiler::GraphOutput {
+fn compile(src: &str) -> common::GraphOutput {
     match rut_driver::Session::builder()
         .bundle(rut_driver::BundleBuilder::module("test", src).build())
         .build()
         .compile()
     {
-        Ok(c) => c.graph,
-        Err(e) => rut_compiler::GraphOutput {
-            diags: vec![rut_ast::lexer::diag::Diag::new(
-                rut_ast::lexer::span::Span::new(0, 0),
-                e.msg,
-            )],
+        Ok(c) => common::GraphOutput::from_compiled(c.clone()),
+        Err(e) => common::GraphOutput {
+            diags: vec![common::test_diag(e.msg)],
             program: None,
         },
     }
@@ -44,32 +43,34 @@ fn diags_of(src: &str) -> Vec<String> {
 
 /// The chain's graph: closure and shape refusals come back as one
 /// span-0 diagnostic.
-fn graph_of(c: Result<rut_driver::Compiled, rut_driver::RunError>) -> rut_compiler::GraphOutput {
+fn graph_of(c: Result<rut_driver::Compiled, rut_driver::RunError>) -> common::GraphOutput {
     match c {
-        Ok(c) => c.graph,
-        Err(e) => rut_compiler::GraphOutput {
-            diags: vec![rut_ast::lexer::diag::Diag::new(
-                rut_ast::lexer::span::Span::new(0, 0),
-                e.msg,
-            )],
+        Ok(c) => common::GraphOutput::from_compiled(c.clone()),
+        Err(e) => common::GraphOutput {
+            diags: vec![common::test_diag(e.msg)],
             program: None,
         },
     }
 }
 
 /// A multi-pkg graph (the last module is the root).
-fn graph(modules: &[(&str, &str)]) -> rut_compiler::GraphOutput {
+fn graph(modules: &[(&str, &str)]) -> common::GraphOutput {
     // the hand world declares loosely: every pkg names every other
     // (the law bounds uses by declarations, never declarations by
     // uses — a suite-wide loose table is this helper's deliberate
     // shape; the negative closure shapes mount nothing)
     let mut program = rut_driver::Bundle::builder();
     for (spec, src) in modules {
-        let heads: Vec<&str> = modules
-            .iter()
-            .map(|(s, _)| *s)
-            .filter(|s| *s != *spec)
-            .collect();
+        let is_root = modules.last().map(|(s, _)| *s) == Some(*spec);
+        let heads: Vec<&str> = if is_root {
+            modules
+                .iter()
+                .map(|(s, _)| *s)
+                .filter(|s| *s != *spec)
+                .collect()
+        } else {
+            Vec::new()
+        };
         program = program.pkg(
             rut_driver::Pkg::builder(spec, src)
                 .manifest(rut_driver::Manifest::lib(spec, &heads))
@@ -87,7 +88,7 @@ fn graph(modules: &[(&str, &str)]) -> rut_compiler::GraphOutput {
 }
 
 /// run a linked graph's `main` (i64 through the typed boundary).
-fn run_graph(g: &rut_compiler::GraphOutput) -> Result<i64, String> {
+fn run_graph(g: &common::GraphOutput) -> Result<i64, String> {
     if !g.diags.is_empty() {
         return Err(g
             .diags

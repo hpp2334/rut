@@ -43,9 +43,6 @@ pub enum RunError {
     /// the compile carried diagnostics (the rendered block)
     #[error("{0}")]
     Diags(String),
-    /// the compile emitted no binary
-    #[error("no program emitted")]
-    NoProgram,
     /// `--offer` named a function the program does not declare (no offer functions)
     #[error("run: no `offer function {name}` — this program declares no offer functions at all")]
     NoSuchOfferEmpty { name: String },
@@ -60,10 +57,13 @@ pub enum RunError {
     /// several offer functions and no designation
     #[error("{count} offer functions ({names}) — name one with `--offer <function>`")]
     ManyOffers { count: usize, names: String },
-    /// the VM refused to boot
+    /// provider policy refusal
+    #[error("provider policy: {0}")]
+    Policy(String),
+    /// the engine refused to boot
     #[error("boot: {0}")]
     Boot(String),
-    /// the VM trapped
+    /// the engine trapped
     #[error("trap: {name} — {msg}")]
     Trap { name: String, msg: String },
 }
@@ -89,6 +89,7 @@ pub struct Request<'a> {
     pub path: &'a str,
     pub offer: Option<String>,
     pub fuel: Option<u64>,
+    pub allow_native_provider: Vec<String>,
 }
 
 /// `rut run <path>` — a directory packs a source zip in memory (the
@@ -135,7 +136,13 @@ pub fn execute(
         path: path.to_string(),
         why: e.to_string(),
     })?;
-    run_program(archive, req.offer.clone(), req.fuel, log)
+    run_program(
+        archive,
+        req.offer.clone(),
+        req.fuel,
+        &req.allow_native_provider,
+        log,
+    )
 }
 
 /// The one program lane: a decoded source program compiles through the
@@ -146,32 +153,21 @@ fn run_program(
     archive: rut_driver::Bundle,
     offer: Option<String>,
     fuel: Option<u64>,
-    log: impl FnMut(&str) + 'static,
+    allow_native: &[String],
+    mut log: impl FnMut(&str) + 'static,
 ) -> Result<(), RunError> {
-    let mut chain = rut_driver::Session::builder().bundle(archive);
-    // a blanket install of the linked packages' bodies — a scope the program
-    // does not mount merges inert; a package crate's zip is NEVER mounted here
-    for host in rut_http::pkg().hosts {
-        chain = chain.host(host);
-    }
-    for host in rut_ink::pkg(log).hosts {
-        chain = chain.host(host);
-    }
-    let compiled = chain
+    let compiled = rut_driver::Session::builder()
+        .bundle(archive)
         .build()
         .compile()
         .map_err(|e| RunError::Compile(e.to_string()))?;
-    if !compiled.graph.diags.is_empty() {
+    if !compiled.diags().is_empty() {
         return Err(RunError::Diags(compiled.render_diags()));
     }
-    if compiled.graph.program.is_none() {
-        return Err(RunError::NoProgram);
-    }
-    let prog = compiled
-        .graph
-        .program
-        .clone()
-        .expect("a verified run carries its program");
-    let offer_name = offer::designate(offer, &prog)?;
-    drive::run_offer(compiled, &offer_name, fuel)
+    let Some(emitted) = compiled.emitted() else {
+        return Err(RunError::Compile("compile emitted no program".into()));
+    };
+    let offers: Vec<String> = emitted.offers.iter().map(|o| o.name.clone()).collect();
+    let offer_name = offer::designate(offer, &offers)?;
+    drive::run_offer(compiled, &offer_name, fuel, allow_native, &mut log)
 }

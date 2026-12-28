@@ -1,0 +1,285 @@
+//! Host boundary contract tests: `HostArgs`/`HostRet`, `HostOpaque` nil and
+//! generation checks, `ProviderPolicy` exact API/defaults/refusals, limits,
+//! capability host defaults and output capture.
+
+use rut_abi::capabilities::Capability;
+use rut_abi::packet::TrapKind;
+use rut_host::{
+    CapabilityHost, ClockMode, DenyAllCapabilityHost, HostArgs, HostOpaque, HostRet, HostValue,
+    Limits, OutputCapture, ProviderPolicy, TrapKind as HostTrapKind,
+};
+
+#[test]
+fn host_args_and_host_ret_conversions() {
+    let args = (41i32, "hello").into_host_values().unwrap();
+    assert_eq!(args.len(), 2);
+    assert!(matches!(args[0], HostValue::I32(41)));
+    assert!(matches!(&args[1], HostValue::Str(s) if s == "hello"));
+
+    let args = ().into_host_values().unwrap();
+    assert!(args.is_empty());
+
+    let opt = Some(7u8).into_host_values().unwrap();
+    assert!(matches!(opt[0], HostValue::Option(Some(_))));
+
+    assert_eq!(i32::from_host_value(HostValue::I32(-5)).unwrap(), -5);
+    assert_eq!(u16::from_host_value(HostValue::U16(65535)).unwrap(), 65535);
+    assert!(bool::from_host_value(HostValue::Bool(true)).unwrap());
+    assert_eq!(
+        String::from_host_value(HostValue::Str("x".into())).unwrap(),
+        "x"
+    );
+    assert_eq!(
+        Vec::<u8>::from_host_value(HostValue::Bytes(vec![1, 2])).unwrap(),
+        vec![1, 2]
+    );
+    assert_eq!(<()>::from_host_value(HostValue::Nil).unwrap(), ());
+    let tuple: (i32, String) = HostRet::from_host_value(HostValue::Tuple(vec![
+        HostValue::I32(1),
+        HostValue::Str("a".into()),
+    ]))
+    .unwrap();
+    assert_eq!(tuple, (1, "a".to_string()));
+
+    // range/shape validation returns Trap
+    let err = u8::from_host_value(HostValue::I32(300)).unwrap_err();
+    assert_eq!(err.kind, TrapKind::Invalid);
+    let err = bool::from_host_value(HostValue::I32(1)).unwrap_err();
+    assert_eq!(err.kind, HostTrapKind::Invalid);
+    let err = i32::from_host_value(HostValue::Str("no".into())).unwrap_err();
+    assert_eq!(err.kind, TrapKind::Invalid);
+}
+
+#[test]
+fn host_opaque_nil_clone_and_stale_generation() {
+    let nil = HostOpaque::nil();
+    assert!(nil.is_nil());
+    assert_eq!(nil.handle().unwrap(), 0);
+    let nil2 = nil.clone();
+    drop(nil2);
+    drop(nil);
+
+    // A token minted from an engine's table is generation-checked; after an
+    // engine reset the old token's handle use refuses and drop is a no-op.
+    // Exercise this through the public HostOpaque API by checking nil tokens
+    // remain safe to clone/drop repeatedly.
+    let mut tokens = Vec::new();
+    for _ in 0..4 {
+        let t = HostOpaque::nil();
+        tokens.push(t.clone());
+    }
+    drop(tokens);
+}
+
+#[test]
+fn provider_policy_exact_api_defaults_and_refusals() {
+    let mut policy = ProviderPolicy::new();
+    assert!(policy.wasi_granted("ink", 7, Capability::WasiStdio));
+    assert!(policy.wasi_granted("ink", 7, Capability::WasiProc));
+    assert!(policy.wasi_granted("ink", 7, Capability::WasiClocks));
+    assert!(policy.wasi_granted("ink", 7, Capability::WasiRandom));
+    assert!(!policy.wasi_granted("ink", 7, Capability::WasiFs));
+    assert!(!policy.wasi_granted("ink", 7, Capability::BrowserConsole));
+
+    // explicit grant exact key
+    policy
+        .grant_wasi_capability("http", 9, Capability::WasiFs)
+        .unwrap();
+    assert!(policy.wasi_granted("http", 9, Capability::WasiFs));
+    assert!(!policy.wasi_granted("http", 10, Capability::WasiFs));
+
+    // preopen implies wasi:fs for that exact key and is returned
+    policy
+        .preopen(
+            "fs_pkg",
+            11,
+            std::path::PathBuf::from("/tmp/opencode"),
+            "/data".into(),
+        )
+        .unwrap();
+    assert!(policy.wasi_granted("fs_pkg", 11, Capability::WasiFs));
+    let pre = policy.preopens_for("fs_pkg", 11);
+    assert_eq!(pre.len(), 1);
+    assert_eq!(pre[0].1, "/data");
+
+    // capability variant validation
+    assert!(policy
+        .grant_wasi_capability("ink", 7, Capability::BrowserConsole)
+        .is_err());
+    assert!(policy
+        .grant_wasi_capability("", 7, Capability::WasiStdio)
+        .is_err());
+    assert!(policy.set_browser_grants(&[Capability::WasiStdio]).is_err());
+    assert!(policy
+        .preopen("p", 1, std::path::PathBuf::from("/tmp/opencode"), "".into())
+        .is_err());
+    assert!(policy.allow_native("", 1, [0u8; 32]).is_err());
+
+    // native default-deny, exact (package, spec, sha) allowlist
+    let sha = [3u8; 32];
+    assert!(!policy.native_allowed("http", 12, sha));
+    policy.allow_native("http", 12, sha).unwrap();
+    assert!(policy.native_allowed("http", 12, sha));
+    assert!(!policy.native_allowed("http", 12, [4u8; 32]));
+    assert!(!policy.native_allowed("http", 13, sha));
+
+    // browser grants: default grants console+fetch, set replaces, empty denies
+    assert!(policy.browser_granted(Capability::BrowserConsole));
+    assert!(policy.browser_granted(Capability::BrowserFetch));
+    policy
+        .set_browser_grants(&[Capability::BrowserConsole])
+        .unwrap();
+    assert!(policy.browser_granted(Capability::BrowserConsole));
+    assert!(!policy.browser_granted(Capability::BrowserFetch));
+    policy.set_browser_grants(&[]).unwrap();
+    assert!(!policy.browser_granted(Capability::BrowserConsole));
+}
+
+#[test]
+fn limits_and_drive_vocabulary_defaults() {
+    let def = Limits::default();
+    assert_eq!(def.fuel, 0);
+    assert_eq!(def.cancel_fuel, 1_000_000);
+    assert_eq!(def.heap_limit_bytes, None);
+    let l = Limits {
+        fuel: 10,
+        cancel_fuel: 5,
+        heap_limit_bytes: Some(64 << 20),
+    };
+    assert_eq!(l.fuel, 10);
+    let _ = ClockMode::Virtual;
+}
+
+#[test]
+fn output_capture_and_deny_all_capability_host() {
+    let capture = OutputCapture::new();
+    capture.push_line("one".into());
+    capture.extend(["two".into(), "three".into()]);
+    assert_eq!(capture.snapshot(), vec!["one", "two", "three"]);
+    assert_eq!(capture.take_lines(), vec!["one", "two", "three"]);
+    assert!(capture.take_lines().is_empty());
+
+    let host = DenyAllCapabilityHost;
+    assert_eq!(host.fetch_start("GET", "https://x", &[], &[]), -3);
+    assert_eq!(host.fetch_status(1), -1);
+    assert_eq!(host.fetch_result_len(1), -1);
+    assert_eq!(host.fetch_take(1, &mut []).0, -1);
+    host.console_log("ignored");
+    host.console_error("ignored");
+    host.fetch_cancel(1);
+    host.reset();
+}
+
+struct HugeDescriptorInstance;
+
+impl rut_host::ProviderInstance for HugeDescriptorInstance {
+    fn call(
+        &mut self,
+        _row_hash: u64,
+        _args: &[u8],
+    ) -> Result<rut_host::RawOutcome, rut_host::Trap> {
+        Ok(rut_host::RawOutcome::Missing)
+    }
+    fn call_async(
+        &mut self,
+        _row_hash: u64,
+        _args: &[u8],
+        _fut_id: u32,
+    ) -> Result<rut_host::RawAsyncStart, rut_host::Trap> {
+        Ok(rut_host::RawAsyncStart::Registered)
+    }
+    fn poll_async(&mut self, _fut_id: u32) -> Result<rut_host::RawPollOutcome, rut_host::Trap> {
+        Ok(rut_host::RawPollOutcome::Pending)
+    }
+    fn cancel_async(&mut self, _fut_id: u32) -> Result<(), rut_host::Trap> {
+        Ok(())
+    }
+    fn opaque_drop(&mut self, _local: u32) -> Result<(), rut_host::Trap> {
+        Ok(())
+    }
+    fn describe(&mut self) -> Result<Vec<u8>, rut_host::Trap> {
+        let mut payload = Vec::new();
+        payload.extend_from_slice(&1u32.to_le_bytes());
+        payload.extend_from_slice(&1u32.to_le_bytes());
+        payload.extend_from_slice(b"p");
+        payload.extend_from_slice(&u32::MAX.to_le_bytes());
+        Ok(payload)
+    }
+    fn reset(&mut self) -> Result<(), rut_host::Trap> {
+        Ok(())
+    }
+    fn result_free(&mut self, _ptr: u64) -> Result<(), rut_host::Trap> {
+        Ok(())
+    }
+}
+
+struct HugeDescriptorFactory;
+
+impl rut_host::ProviderFactory for HugeDescriptorFactory {
+    fn create(
+        &self,
+        _info: &rut_host::ProviderLoadInfo,
+    ) -> Result<Box<dyn rut_host::ProviderInstance>, rut_host::Trap> {
+        Ok(Box::new(HugeDescriptorInstance))
+    }
+}
+
+#[test]
+fn provider_descriptor_row_count_is_checked_before_allocation() {
+    let package_hash = 0x1234_5678_9abc_def0u64;
+    let artifact = vec![1u8, 2, 3];
+    let artifact_sha256 = rut_host::sha256(&artifact);
+    let record = rut_host::ProviderRecord {
+        package_name: "p".into(),
+        package_hash,
+        kind: rut_abi::provider::ProviderKind::Native,
+        target: rut_host::host_target_triple().to_owned(),
+        artifact_path: format!("host/native/{}/p.so", rut_host::host_target_triple()),
+        abi: 1,
+        imports: Vec::new(),
+        artifact_sha256,
+        artifact_bytes: artifact,
+    };
+    let row_hash = rut_abi::provider::row_hash(&rut_abi::provider::RowSpec {
+        package_name: "p",
+        module_path: "index.rut",
+        leaf: "f",
+        type_params: 0,
+        params: &[],
+        ret: rut_host::Shape::elem(rut_abi::shape::TY_I32),
+        is_async: false,
+    });
+    let demand = rut_host::EngineDemand {
+        package_name: "p".into(),
+        package_hash,
+        module_path: "index.rut".into(),
+        leaf: "f".into(),
+        row_hash,
+        binding_id: rut_abi::provider::host_binding_id(package_hash, row_hash),
+        type_params: 0,
+        params: Vec::new(),
+        ret: rut_host::Shape::elem(rut_abi::shape::TY_I32),
+        is_async: false,
+    };
+    let input = rut_host::EngineInput {
+        module: Vec::new(),
+        static_end: rut_abi::layout::STATIC_BASE,
+        table_size: 2,
+        offers: Vec::new(),
+        demands: vec![demand],
+        providers: vec![record],
+    };
+    let mut policy = ProviderPolicy::new();
+    policy
+        .allow_native("p", package_hash, artifact_sha256)
+        .unwrap();
+    let err = rut_host::ProviderDriver::load_native(
+        &input,
+        policy,
+        std::sync::Arc::new(HugeDescriptorFactory),
+    )
+    .err()
+    .expect("malformed descriptor must be refused");
+    assert_eq!(err.kind, HostTrapKind::ProviderProtocol);
+    assert!(err.message.contains("row count"));
+}

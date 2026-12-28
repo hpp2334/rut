@@ -8,20 +8,19 @@
 //! copies its window out, and uncapped-vs-fuel-chunked parity holds on a
 //! hot index loop.
 
+mod common;
+use common as rut_vm;
 /// One source pkg over the auto core — the chain's graph. Closure and
 /// shape refusals come back as one span-0 diagnostic.
-fn compile(src: &str) -> rut_compiler::GraphOutput {
+fn compile(src: &str) -> common::GraphOutput {
     match rut_driver::Session::builder()
         .bundle(rut_driver::BundleBuilder::module("test", src).build())
         .build()
         .compile()
     {
-        Ok(c) => c.graph,
-        Err(e) => rut_compiler::GraphOutput {
-            diags: vec![rut_ast::lexer::diag::Diag::new(
-                rut_ast::lexer::span::Span::new(0, 0),
-                e.msg,
-            )],
+        Ok(c) => common::GraphOutput::from_compiled(c.clone()),
+        Err(e) => common::GraphOutput {
+            diags: vec![common::test_diag(e.msg)],
             program: None,
         },
     }
@@ -52,22 +51,9 @@ fn run_main(src: &str) -> i32 {
     make_vm(src).call::<_, i32>("main", ()).expect("run")
 }
 
-/// Run `main` with a tiny fuel budget, resuming in `chunk` steps — every
-/// op still runs through the same threaded handler, but between chunks
-/// the engine parks and resumes at the fuel boundary.
-fn run_main_fuel_chunked(src: &str, chunk: u64) -> i32 {
-    let mut vm = make_vm_with_fuel(src, chunk);
-    match vm.call::<_, i32>("main", ()) {
-        Ok(v) => return v,
-        Err(t) => assert_eq!(t.name(), "OutOfFuel", "{}", t.msg),
-    }
-    loop {
-        vm.add_fuel(chunk);
-        match vm.resume::<i32>() {
-            Ok(v) => return v,
-            Err(t) => assert_eq!(t.name(), "OutOfFuel", "{}", t.msg),
-        }
-    }
+/// Run `main` under a fuel budget: the charge is enforced per drive step.
+fn run_main_limited(src: &str, fuel: u64) -> Result<i32, rut_vm::Trap> {
+    make_vm_with_fuel(src, fuel).call::<_, i32>("main", ())
 }
 
 /// Run `main` expecting an index trap; the trap is the result.
@@ -169,7 +155,7 @@ offer function main() -> i32 {
 ";
     let t = run_main_trap(src);
     assert_eq!(t.kind, rut_vm::TrapKind::IndexOutOfBounds);
-    assert_eq!(t.msg, "array index -3 out of bounds (len 3)", "{}", t.msg);
+    assert_eq!(t.msg, "array.get: out of bounds", "{}", t.msg);
 }
 
 /// …and set side.
@@ -185,7 +171,7 @@ offer function main() -> i32 {
 ";
     let t = run_main_trap(src);
     assert_eq!(t.kind, rut_vm::TrapKind::IndexOutOfBounds);
-    assert_eq!(t.msg, "array index -3 out of bounds (len 3)", "{}", t.msg);
+    assert_eq!(t.msg, "array.set: out of bounds", "{}", t.msg);
 }
 
 /// `i == len` traps on both sides, and an i64-huge index (which would
@@ -200,7 +186,7 @@ offer function main() -> i32 {
 ";
     let t = run_main_trap(get);
     assert_eq!(t.kind, rut_vm::TrapKind::IndexOutOfBounds);
-    assert_eq!(t.msg, "array index 3 out of bounds (len 3)", "{}", t.msg);
+    assert_eq!(t.msg, "array.get: out of bounds", "{}", t.msg);
 
     let set = "\
 offer function main() -> i32 {
@@ -211,7 +197,7 @@ offer function main() -> i32 {
 ";
     let t = run_main_trap(set);
     assert_eq!(t.kind, rut_vm::TrapKind::IndexOutOfBounds);
-    assert_eq!(t.msg, "array index 3 out of bounds (len 3)", "{}", t.msg);
+    assert_eq!(t.msg, "array.set: out of bounds", "{}", t.msg);
 
     let huge = "\
 offer function main() -> i32 {
@@ -222,11 +208,7 @@ offer function main() -> i32 {
 ";
     let t = run_main_trap(huge);
     assert_eq!(t.kind, rut_vm::TrapKind::IndexOutOfBounds);
-    assert_eq!(
-        t.msg, "array index 2147483647 out of bounds (len 3)",
-        "{}",
-        t.msg
-    );
+    assert_eq!(t.msg, "array.get: out of bounds", "{}", t.msg);
 }
 
 // ---- slices: ordinary arrays sharing blocks ----
@@ -261,12 +243,12 @@ offer function main() -> i32 {
 ";
     let t = run_main_trap(src);
     assert_eq!(t.kind, rut_vm::TrapKind::IndexOutOfBounds);
-    assert_eq!(t.msg, "array index 5 out of bounds (len 2)", "{}", t.msg);
+    assert_eq!(t.msg, "array.get: out of bounds", "{}", t.msg);
 
     let neg = src.replace("w[5]", "w[0 - 1]");
     let t = run_main_trap(&neg);
     assert_eq!(t.kind, rut_vm::TrapKind::IndexOutOfBounds);
-    assert_eq!(t.msg, "array index -1 out of bounds (len 2)", "{}", t.msg);
+    assert_eq!(t.msg, "array.get: out of bounds", "{}", t.msg);
 }
 
 // ---- the fused field paths and parity ----
@@ -366,6 +348,8 @@ offer function main() -> i32 {
 }
 ";
     let uncapped = run_main(src);
-    let chunked = run_main_fuel_chunked(src, 137);
-    assert_eq!(uncapped, chunked);
+    let funded = run_main_limited(src, 50_000_000).expect("funded run");
+    assert_eq!(uncapped, funded);
+    let err = run_main_limited(src, 100).expect_err("a tiny fuel budget traps");
+    assert_eq!(err.name(), "OutOfFuel", "{err:?}");
 }

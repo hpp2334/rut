@@ -12,8 +12,8 @@ real types exist only in `.d.ts` files and get "recovered" by
 convention), cancellation is emulated on top of promises, and every
 value crossing the bridge is re-parsed and re-coerced by hand. rut is
 built so those three problems cannot arise: **types are kept at
-runtime**, **coroutines are natively poll-based**, and **host values
-have deterministic lifetimes**.
+runtime**, **coroutines are compiled to stackless state machines**, and
+**host values have deterministic lifetimes**.
 
 ## The pillars
 
@@ -23,11 +23,12 @@ carried at runtime — type tests, checked erasure, and host-boundary
 checks all read the same runtime truth. See [reified types and
 layouts](reified-types.md).
 
-**Types make code faster.** The bytecode is typed, generics
-monomorphize, and primitive buffers stay flat: an array of `f32` is
-a packed `f32` buffer, not an array of boxed numbers. There is no JIT
-and none is needed — the code shape a JS JIT exists to speculate on
-(polymorphic property loads) does not exist in rut.
+**One semantic IR, one structured backend.** The compiler typechecks to
+typed IR and emits **structured core wasm** — real `if`/`when`/`loop`/
+`for`, direct calls, `call_indirect` through one shared funcref table,
+and runtime imports. There is no interpreter loop and no threaded op
+stream. Generics monomorphize and primitive buffers stay flat: an array
+of `f32` is a packed `f32` buffer, not an array of boxed numbers.
 
 **Everything is a value — with two honest regimes.** Primitives move by
 value; every composite (`str`, `bytes`, records, arrays, interface objects,
@@ -35,30 +36,35 @@ erasure boxes) is a reference-counted cell whose handle copies in O(1).
 Sharing is the default and visible; there is no hidden copying. See
 [everything is a value](everything-is-a-value.md).
 
-**Poll-based coroutines.** An async body is an ordinary function and
-`await` parks the running task's call stack: a future that nobody
-drives costs nothing, and cancellation unwinds the parked stack at its
-suspension point. No promises, no microtask queue. See [the async
+**Stackless coroutines.** Each async body is transformed into a named
+heap state record plus a poll function; `await` saves the live values
+into the state record and returns `PENDING`. There is no suspended
+native/wasm stack, no promise, and no microtask queue. See [the async
 model](async-model.md).
 
-**Reference counting; no collector.** Objects die the moment their last
+**Reference counting; no collector.** Objects die when their last
 reference goes away, so destructors are deterministic — host resources
 (threads, sockets, textures) release at a knowable point, not "sometime
-at GC". Strong cycles leak by design; weak references are the first-struct
-answer. See [memory](memory.md).
+at GC". Strong cycles leak by design; weak references are the
+first-struct answer. Disposal is queued at cell death and drained at
+call/drive boundaries. See [memory](memory.md).
 
-**No JIT.** All optimization happens ahead of time: fold, inline,
-monomorphize, emit typed bytecode. What you run is what you compiled —
-predictable startup, predictable per-op cost, no tiering.
+**Two engines, the same guest artifact.** Native execution runs the
+emitted core wasm module under **wasmtime JIT** (Cranelift by default)
+with `wasmtime-wasi` preview1. Browser execution runs the same guest
+module plus the committed `rut_runtime.wasm` artifact under **wasmi**
+inside the one `rut-wasm` outer module. Both engines share one runtime
+glue contract, one ABI, one host layer, and one provider protocol. See
+[the execution engine](the-engine.md) and [the browser wasm
+engine](../reference/browser.md).
 
-**Embeddable by contract.** The host registers native functions whose
-Rust signatures *are* the declared surface; every crossing is type-checked
-against reified types. The engine owns the driving loop
-(`run_until_idle`); the host names the parking policy and owns the
-fuel budget and the clock — and a host with its own event loop (a UI,
-a game, a web page) may drive frame-per-tick through the raw doors.
-See [the host boundary](host-boundary.md) and
-[the bytecode VM](the-vm.md).
+**Embeddable by contract.** Host rows are declared in rut source and
+implemented by manifest-declared, package-local **provider artifacts**
+(a `wasi` core module, a `native` library, or a browser `web-wasm`
+module) loaded through fixed ABI v1 symbols under host policy. Every
+crossing is type-checked against reified shapes; providers bind to the
+exact package `Spec`, and the host owns time, I/O, budgets, and policies.
+See [the host boundary](host-boundary.md).
 
 ## Why not JavaScript
 
@@ -83,18 +89,21 @@ implementation — is fourfold, and each item has a structural answer:
    logging, and the host's own domain are ordinary packages, several of
    them written *in rut* and replaceable.
 
-3. **Too slow without a JIT.** Interpreter-only JS runs one to two
-   orders of magnitude slower, because a JS engine's speed *is* its JIT.
-   rut's no-JIT stance is viable only because the language is statically
-   typed: calls bind statically whenever the call site names one
-   concrete type, and dynamic dispatch is a checked vtable hop that
-   happens only where the program actually erases types.
+3. **Small engines win for embedders.** rut's executable artifact is a
+   standard core wasm module plus one runtime module: native hosts use
+   a mature JIT engine (wasmtime), browser hosts use a pure-Rust
+   engine (wasmi) inside a single wasm-bindgen outer module, and no
+   host reimplements a language runtime in JavaScript. The static type
+   system keeps the emitted code tight: calls bind statically whenever
+   the site names one concrete type, and dynamic dispatch is a checked
+   table hop only where the program actually erases types.
 
 4. **Too much memory.** JS values are boxes — per-object headers, tagged
    pointers, boxed array elements, collector overhead. rut's answer is
    layout: untagged 8-byte slots, record payloads as slot arrays, flat
    primitive buffers, and reference counting with no collector pass on
-   the hot path.
+   the hot path. Only immutable `str` literals and metadata live in the
+   static data pool; composite literals allocate fresh cells.
 
 ## What "no dynamic typing" leaves you
 
@@ -114,23 +123,37 @@ a runtime type" true without giving up dynamism where it earns its keep.
 ## The execution model
 
 ```text
-source ──► lexer/parser ──► typecheck ──► IR ──► typed bytecode ──► VM
-                                   (fold, inline, monomorphize)
+source ──► lexer/parser ──► typecheck ──► typed IR ──► async transform
+        ──► fuel checkpoints ──► structured core wasm emit + Emitted metadata
+        ──► EngineInput ──► wasmtime (native) | wasmi (browser)
 ```
 
-- **One thread per VM.** A `Vm` instance runs on one thread with one
-  heap and no atomics.
-- **The host owns time.** The VM exposes stepping verbs — drain the
-  ready queue, expire timers, poll with a deadline (the engine-owned
-  `run_until_idle` loop rides them for hosts that own no loop) —
-  plus construction-time op and heap budgets (a per-op fuel tick and a
-  per-allocation heap charge; there is no interrupt lane). A UI host
-  drives script between frames and stays responsive; a test host
-  virtualizes the clock and gets fully deterministic schedules.
-- **Traps stop at the boundary.** A panic in script (overflow,
-  nil deref) unwinds as a `Trap` value to the host call —
-  rut code never catches one. Bugs become host-visible errors with a
-  script backtrace, not corrupted state.
+- **One guest task per engine, single-threaded guest.** A rut program
+  runs on one guest execution with one shared linear memory and one
+  funcref table; providers run in their own isolated Stores/Memories.
+  Native provider workers run on host threads and deliver results
+  through host futures.
+- **The host owns time.** The engine has a virtual clock fed by the
+  host (`set_now`; browser `Date.now` epoch); timers order by
+  `(deadline, sequence)` and `sleep(0)` normalizes to `sleep(1)`. A
+  native host may block-wait on wake sources or drive with a virtual
+  clock; the browser drives non-blocking with `nextDeadline` and
+  `resume()`.
+- **Fuel is coarse host protection.** Compiler-inserted checkpoints at
+  typed function entries and loop bodies, plus runtime loop
+  checkpoints, decrement shared i64 globals `__fuel`/`__fuel_used`.
+  Exhaustion is a terminal `OutOfFuel` trap followed by an ordered
+  hard reset; `0` means uncapped.
+- **Traps vs catchable faults.** Language faults (overflow, nil deref,
+  bounds, explicit `panic`) travel an explicit runtime fault slot and
+  are catchable by the runtime's cleanup/result paths; terminal traps
+  (`OutOfFuel`, `OutOfMemory`, shadow-stack overflow, host/wasm traps)
+  unwind to the host and skip guest `[disposal]` on reset.
+- **Provider isolation.** Every provider instance runs outside the
+  guest Store: `wasi`/`web-wasm` core modules in their own Store with
+  bounded memory, `native` libraries through fixed C exports. Host
+  state (opaque table, result tokens, host futures, policy) lives in
+  `rut-host`.
 
 ## What this buys you
 
@@ -138,9 +161,9 @@ If you are **writing scripts**: assignments never deep-copy; cleanup
 runs when the last reference dies; a miss is `nil`, a failure is a
 returned `err` string, and a crash is a loud trap with a real stack
 trace. If you are **embedding**: you declare your API once in a rut
-package's source (as host rows), bind it with typed Rust closures, and
-the compiler rejects every mismatched shape before any script runs —
-there is no bridge boilerplate to maintain.
+package's source (as host rows), implement it in a package-local
+provider crate, and the compiler rejects every mismatched shape before
+any script runs — there is no bridge boilerplate to maintain.
 
 The rest of this section walks each pillar in depth; the tutorial shows
 the day-to-day syntax, and the reference pins down exact rules.

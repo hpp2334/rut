@@ -18,8 +18,7 @@ use std::path::{Path, PathBuf};
 /// `rut_testkit::Scratch` / `rut_testkit::temp_root()`.
 const PRODUCT: &[&str] = &[
     "crates/rut-testkit/src/lib.rs",
-    "examples/03-plugin/src/lib.rs",
-    "examples/03-plugin/src/main.rs",
+    "crates/rut-wasmtime/src/native.rs",
 ];
 
 /// Collect every `.rs` file under `dir` (recursive, order-agnostic).

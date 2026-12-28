@@ -28,6 +28,7 @@ use std::path::{Path, PathBuf};
 use std::rc::Rc;
 
 mod common;
+use common as rut_vm;
 use common::{empty, load, pack_zip, write_lock, Table};
 
 /// The std set: (deps key, the package's source zip) — every pkg the
@@ -39,8 +40,8 @@ fn pkg_zips() -> Vec<(&'static str, Vec<u8>)> {
         ("flow", rut_testkit::package_zip("flow")),
         ("sse", rut_testkit::package_zip("sse")),
         ("json", rut_testkit::package_zip("json")),
-        ("ink", rut_ink::ZIP.to_vec()),
-        ("http", rut_http::ZIP.to_vec()),
+        ("ink", rut_testkit::package_zip("ink")),
+        ("http", rut_testkit::package_zip("http")),
     ]
     .into()
 }
@@ -88,14 +89,7 @@ fn load_compile_run(
     rows: &str,
     table: BTreeMap<String, Vec<u8>>,
     src: &str,
-) -> Result<
-    (
-        Vec<String>,
-        Option<rut_ir::program::Program>,
-        rut_driver::Bundle,
-    ),
-    String,
-> {
+) -> Result<(Vec<String>, Option<common::TestProgram>, rut_driver::Bundle), String> {
     let app = dir.join("app");
     std::fs::create_dir_all(&app).unwrap();
     std::fs::write(
@@ -120,8 +114,16 @@ fn load_compile_run(
         .build()
         .compile()
         .map_err(|e| e.to_string())?;
-    let diags: Vec<String> = g.graph.diags.iter().map(|d| d.msg.clone()).collect();
-    Ok((diags, g.graph.program, loaded))
+    let diags: Vec<String> = common::GraphOutput::from_compiled(g.clone())
+        .diags
+        .iter()
+        .map(|d| d.msg.clone())
+        .collect();
+    Ok((
+        diags,
+        common::GraphOutput::from_compiled(g.clone()).program,
+        loaded,
+    ))
 }
 
 /// The consumer-spelled shape served by the hermetic generic fixture.
@@ -219,7 +221,7 @@ fn a_consumer_spelled_shape_compiles_from_a_source_zip_gen() {
     .expect("the CDN-gen world loads");
     assert!(diags.is_empty(), "{}", diags.join("; "));
     let prog = program.expect("linked");
-    let hosts = common::engine_hosts(&prog);
+    let hosts = common::HostRegistry::new();
     let limits = rut_vm::interp::Limits {
         fuel: Some(1_000_000),
         heap_limit_bytes: Some(4 * 1024 * 1024),
@@ -291,7 +293,7 @@ fn the_packed_gen_compiles_deterministically() {
     // iteration-order hazards
     let (url, bytes) = gen_artifact();
     let src = BOX_APP;
-    let mut outs: Vec<rut_ir::program::Program> = Vec::new();
+    let mut outs: Vec<common::TestProgram> = Vec::new();
     for run in 0..2 {
         let base = rut_testkit::Scratch::new(&format!("std-cdn-det-{run}"));
         let mut table = BTreeMap::new();
@@ -350,54 +352,19 @@ fn a_concrete_struct_lib_serves_from_the_source_zip() {
         |b, p| b.pkg(p),
     );
     let world = world.build();
-    let plan = world.host_plan();
-    let ctx = plan.context();
     let lines: Rc<RefCell<Vec<String>>> = Rc::new(RefCell::new(Vec::new()));
-    let sink = lines.clone();
-    let mut hosts = rut_vm::interp::HostRegistry::new();
-    plan.install_engine(&mut hosts);
-    for h in rut_ink::pkg(move |m| sink.borrow_mut().push(m.to_string())).hosts {
-        plan.install_pkg(&mut hosts, &ctx, h);
-    }
-    hosts.verify_against(&ctx.flatten());
-    let g = rut_driver::Session::builder()
-        .bundle(world)
-        .build()
-        .compile()
-        .expect("compile the walk");
-    assert!(
-        g.graph.diags.is_empty(),
-        "{}",
-        g.graph
-            .diags
-            .iter()
-            .map(|d| d.msg.clone())
-            .collect::<Vec<_>>()
-            .join("; ")
-    );
-    let prog = g.graph.program.expect("linked");
     let limits = rut_vm::interp::Limits {
         fuel: Some(1_000_000),
         heap_limit_bytes: Some(4 * 1024 * 1024),
     };
-    let mut vm = rut_vm::interp::Vm::builder()
-        .program(std::rc::Rc::new(prog))
-        .limits(limits)
-        .hosts(hosts)
-        .build()
-        .expect("vm");
+    let mut vm = common::boot_program(world, limits, Some(lines.clone()));
     vm.call::<_, ()>("main", ()).expect("run");
     assert_eq!(lines.borrow().as_slice(), ["hello, cdn"]);
     // and ink rode the zip as a source group, mounted under its
     // row key, its own rows registered under the pkg's bare name
     let ink = common::pkg_named(&session, "ink");
     assert!(
-        rut_driver::Bundle::builder()
-            .pkg(ink.clone())
-            .build()
-            .host_plan()
-            .binding_id("ink", "index.rut", "create_logger")
-            .is_some(),
+        ink.src().contains("export host function create_logger"),
         "ink's rows mount under its bare-name scope"
     );
 }

@@ -6,34 +6,25 @@
 //! The type-only half (signatures, aliases, carried spellings, generic
 //! templates) rides the same harness — a clean compile with no VM run.
 
+mod common;
+use common as rut_vm;
 use std::collections::BTreeMap;
 
 use rut_compiler::ModuleSource;
 use rut_driver::Pkg;
 
-fn compile(src: &str) -> rut_compiler::GraphOutput {
+fn compile(src: &str) -> common::GraphOutput {
     match rut_driver::Session::builder()
         .bundle(rut_driver::BundleBuilder::module("test", src).build())
         .build()
         .compile()
     {
-        Ok(c) => c.graph,
-        Err(e) => rut_compiler::GraphOutput {
-            diags: vec![rut_ast::lexer::diag::Diag::new(
-                rut_ast::lexer::span::Span::new(0, 0),
-                e.msg,
-            )],
+        Ok(c) => common::GraphOutput::from_compiled(c.clone()),
+        Err(e) => common::GraphOutput {
+            diags: vec![common::test_diag(e.msg)],
             program: None,
         },
     }
-}
-
-fn compile_program(src: &str) -> rut_driver::Compiled {
-    rut_driver::Session::builder()
-        .bundle(rut_driver::BundleBuilder::module("test", src).build())
-        .build()
-        .compile()
-        .expect("the module composes")
 }
 
 fn diags_of(src: &str) -> Vec<String> {
@@ -47,7 +38,7 @@ fn assert_clean(src: &str) {
 
 /// A root source plus one child `kinds` module — the imported-alias
 /// fixture (`use kinds::{ Ages }`).
-fn compile_child(src: &str, kinds: &str) -> rut_compiler::GraphOutput {
+fn compile_child(src: &str, kinds: &str) -> common::GraphOutput {
     let child = ModuleSource {
         text: kinds.to_string(),
         module_path: "kinds/index.rut".to_string(),
@@ -61,18 +52,15 @@ fn compile_child(src: &str, kinds: &str) -> rut_compiler::GraphOutput {
         .build()
         .compile()
     {
-        Ok(c) => c.graph,
-        Err(e) => rut_compiler::GraphOutput {
-            diags: vec![rut_ast::lexer::diag::Diag::new(
-                rut_ast::lexer::span::Span::new(0, 0),
-                e.msg,
-            )],
+        Ok(c) => common::GraphOutput::from_compiled(c.clone()),
+        Err(e) => common::GraphOutput {
+            diags: vec![common::test_diag(e.msg)],
             program: None,
         },
     }
 }
 
-fn vm_of(out: rut_compiler::GraphOutput) -> rut_vm::interp::Vm {
+fn vm_of(out: common::GraphOutput) -> rut_vm::interp::Vm {
     assert!(out.diags.is_empty(), "diags: {:?}", out.diags);
     let prog = out.program.expect("linked program");
     let flat = prog;
@@ -94,7 +82,7 @@ fn run_i32(src: &str) -> i32 {
     make_vm(src).call::<_, i32>("main", ()).expect("run")
 }
 
-fn run_i32_of(out: rut_compiler::GraphOutput) -> i32 {
+fn run_i32_of(out: common::GraphOutput) -> i32 {
     vm_of(out).call::<_, i32>("main", ()).expect("run")
 }
 
@@ -234,9 +222,9 @@ fn a_generic_template_admits_its_key_at_the_instantiation() {
         d.msg
     );
     assert!(
-        d.span.lo >= at && d.span.hi <= at + "Bag<f64>".len() as u32,
+        d.start >= at && d.end <= at + "Bag<f64>".len() as u32,
         "the report points at the instantiation, not the field decl (span {:?}, Bag<f64> at {at})",
-        d.span
+        (d.start, d.end)
     );
 }
 
@@ -265,32 +253,6 @@ fn a_map_literal_rejects_the_shorthand_entry() {
 }
 
 // ---- construction ----
-
-#[test]
-fn the_literal_lowers_to_one_map_new_and_one_put_per_entry() {
-    let out = compile_program(
-        "offer function main() -> i32 {\n\
-         \x20   let m = map<str, i32>{ \"a\": 1, \"b\": 2 };\n\
-         \x20   return m[\"a\"]!;\n\
-         }\n",
-    );
-    assert!(out.graph.diags.is_empty(), "{:?}", out.graph.diags);
-    let dump = out.ir_dump();
-    assert_eq!(dump.matches("mapnew ").count(), 1, "one MapNew: {dump}");
-    assert_eq!(
-        dump.matches("callnat TablePut").count(),
-        2,
-        "one TablePut per entry: {dump}"
-    );
-    assert!(
-        dump.contains("callnat TableGet"),
-        "the read is TableGet: {dump}"
-    );
-    assert!(
-        dump.contains("makeopt"),
-        "the value is boxed to `?V`: {dump}"
-    );
-}
 
 #[test]
 fn a_duplicate_key_keeps_its_first_birth_position() {

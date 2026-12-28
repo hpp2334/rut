@@ -8,10 +8,11 @@ export const StatusBar = memo(function StatusBar(props: {
   fuelEnabled: boolean;
   onFuelEnabledChange: (on: boolean) => void;
   onRun: () => void;
-  onResume: () => void;
-  canResume: boolean;
-  fuelUsed: number;
-  heapUsed: number;
+  /** cumulative u64 decimal string from RunResult */
+  fuelUsed: string;
+  /** current live heap bytes u64 decimal string from RunResult */
+  heapBytes: string;
+  pending: boolean;
   trap?: string;
 }): JSX.Element {
   return (
@@ -23,12 +24,10 @@ export const StatusBar = memo(function StatusBar(props: {
       >
         ▶ Run
       </button>
-      <button disabled={!props.canResume || props.running} onClick={props.onResume}>
-        ↻ Resume (+10M fuel)
-      </button>
 
       {/* fuel is opt-in: the checkbox arms the remembered budget; while
-          off, runs are uncapped and the number sits greyed */}
+          off, runs are uncapped and the number sits greyed. Fuel counts
+          compiler/runtime checkpoints (tunable units), not old ops. */}
       <label className="budget">
         <input
           type="checkbox"
@@ -39,7 +38,7 @@ export const StatusBar = memo(function StatusBar(props: {
         <input
           type="number"
           min={1}
-          step={1_000_000}
+          step={1000}
           disabled={!props.fuelEnabled}
           value={props.budget.fuel}
           onChange={(e) =>
@@ -66,17 +65,12 @@ export const StatusBar = memo(function StatusBar(props: {
         />
       </label>
 
-      <span className="stat">fuel used: {props.fuelUsed.toLocaleString()}</span>
-      <span className="stat">heap: {fmtBytes(props.heapUsed)}</span>
+      <span className="stat">fuel used: {props.fuelUsed}</span>
+      <span className="stat">heap: {props.heapBytes} B</span>
+      {props.pending && <span className="stat">pending…</span>}
       <span className={"stat" + (props.trap ? " trap" : "")}>
         {props.trap ? `Trap::${props.trap}` : "—"}
       </span>
     </footer>
   );
 });
-
-function fmtBytes(n: number): string {
-  if (n < 1024) return `${n} B`;
-  if (n < 1024 * 1024) return `${(n / 1024).toFixed(1)} KiB`;
-  return `${(n / (1024 * 1024)).toFixed(2)} MiB`;
-}

@@ -9,24 +9,22 @@
 //! `log.warn<T>("hi")` on the tree ink pkg's non-generic `Logger`
 //! method — used to run clean through the foreign-struct lane.
 
-use rut_ast::lexer::diag::Diag;
-use rut_ast::lexer::span::Span;
+mod common;
+use common as rut_vm;
+use rut_driver::Diag;
 use rut_vm::interp::{HostRegistry, Limits, Vm};
 
 /// One source pkg over the auto core — the chain's graph. Closure and
 /// shape refusals come back as one span-0 diagnostic.
-fn compile(src: &str) -> rut_compiler::GraphOutput {
+fn compile(src: &str) -> common::GraphOutput {
     match rut_driver::Session::builder()
         .bundle(rut_driver::BundleBuilder::module("test", src).build())
         .build()
         .compile()
     {
-        Ok(c) => c.graph,
-        Err(e) => rut_compiler::GraphOutput {
-            diags: vec![rut_ast::lexer::diag::Diag::new(
-                rut_ast::lexer::span::Span::new(0, 0),
-                e.msg,
-            )],
+        Ok(c) => common::GraphOutput::from_compiled(c.clone()),
+        Err(e) => common::GraphOutput {
+            diags: vec![common::test_diag(e.msg)],
             program: None,
         },
     }
@@ -35,8 +33,8 @@ fn compile(src: &str) -> rut_compiler::GraphOutput {
 /// The app compiled over the crate's ink pkg: diags only — the arity
 /// refusal needs no host.
 fn ink_diags(app_src: &str) -> Vec<Diag> {
-    let mounted = rut_driver::Bundle::parse(rut_ink::ZIP)
-        .expect("a package crate's zip is the packer's own bytes");
+    let mounted = rut_driver::Bundle::parse(&rut_testkit::package_zip("ink"))
+        .expect("the ink package zip parses");
     let program = mounted
         .pkgs()
         .iter()
@@ -54,8 +52,8 @@ fn ink_diags(app_src: &str) -> Vec<Diag> {
         .build()
         .compile()
     {
-        Ok(c) => c.graph.diags,
-        Err(e) => vec![Diag::new(Span::new(0, 0), e.msg)],
+        Ok(c) => common::GraphOutput::from_compiled(c.clone()).diags,
+        Err(e) => vec![common::test_diag(e.msg)],
     }
 }
 
@@ -99,7 +97,7 @@ fn non_generic_method_type_args_are_the_arity_error() {
     );
     // the list's own span: the spelled arg (`i64` inside `b.bump<i64>()`)
     let lo = src.find("bump<i64>").expect("spelled list") as u32 + 5;
-    assert_eq!(ds[0].span, Span::new(lo, lo + 3), "{ds:?}");
+    assert_eq!((ds[0].start, ds[0].end), (lo, lo + 3), "{ds:?}");
 }
 
 /// THE NAMED REGRESSION (the foreign-struct lane): `log.warn<T>("hi")`
@@ -121,7 +119,7 @@ fn foreign_method_type_args_are_the_arity_error() {
         "{ds:?}"
     );
     let lo = src.find("warn<T>").expect("spelled list") as u32 + 5;
-    assert_eq!(ds[0].span, Span::new(lo, lo + 1), "{ds:?}");
+    assert_eq!((ds[0].start, ds[0].end), (lo, lo + 1), "{ds:?}");
 }
 
 /// A genuinely generic method called with an unresolvable arg: the
@@ -134,7 +132,7 @@ fn unknown_type_argument_errs_at_the_arg_span() {
     assert_eq!(ds.len(), 1, "one diagnostic, not a cascade: {ds:?}");
     assert_eq!(ds[0].msg, "unknown type `Bogus`", "{ds:?}");
     let lo = src.find("get<Bogus>").expect("spelled arg") as u32 + 4;
-    assert_eq!(ds[0].span, Span::new(lo, lo + 5), "{ds:?}");
+    assert_eq!((ds[0].start, ds[0].end), (lo, lo + 5), "{ds:?}");
 }
 
 /// The LEGAL shapes stay legal and run: the exact spelling on a

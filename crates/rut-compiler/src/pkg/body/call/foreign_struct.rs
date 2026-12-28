@@ -530,7 +530,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             takes_self,
             params: ptys.iter().map(|t| self.compile.types.key_of(*t)).collect(),
             ret: self.compile.types.key_of(ret),
-            marker: if m.marker == rut_ir::program::MARKER_DISPOSAL {
+            marker: if m.marker == rut_ir::MARKER_DISPOSAL {
                 Some(rut_ir::Name::new(sym::DISPOSAL_MARKER, "disposal"))
             } else {
                 None

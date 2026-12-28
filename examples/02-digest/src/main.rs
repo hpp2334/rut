@@ -15,6 +15,7 @@
 
 use base64::Engine as _;
 use md5::Digest as _;
+use rut_host::{HostEngine, Limits, ProviderPolicy};
 
 fn hex(b: &[u8]) -> String {
     b.iter().map(|x| format!("{x:02x}")).collect()
@@ -65,32 +66,32 @@ fn sdbm(b: &[u8]) -> u64 {
 }
 
 // offer shorthands (the session pattern from 00-todolist / 01-sort)
-fn rut_hex_enc(vm: &mut rut_vm::interp::Vm, data: &[u8]) -> String {
-    vm.call("hex_enc", (data.to_vec(),)).unwrap()
+fn rut_hex_enc(vm: &mut rut_wasmtime::Engine, data: &[u8]) -> String {
+    vm.call_offer("hex_enc", (data.to_vec(),)).unwrap()
 }
 
-fn rut_b64_enc(vm: &mut rut_vm::interp::Vm, data: &[u8], url: bool) -> String {
-    vm.call("b64_enc", (data.to_vec(), url)).unwrap()
+fn rut_b64_enc(vm: &mut rut_wasmtime::Engine, data: &[u8], url: bool) -> String {
+    vm.call_offer("b64_enc", (data.to_vec(), url)).unwrap()
 }
 
-fn rut_crc32(vm: &mut rut_vm::interp::Vm, data: &[u8]) -> u32 {
-    vm.call("crc32", (data.to_vec(),)).unwrap()
+fn rut_crc32(vm: &mut rut_wasmtime::Engine, data: &[u8]) -> u32 {
+    vm.call_offer("crc32", (data.to_vec(),)).unwrap()
 }
 
-fn rut_fnv1a32(vm: &mut rut_vm::interp::Vm, data: &[u8]) -> u32 {
-    vm.call("fnv1a32", (data.to_vec(),)).unwrap()
+fn rut_fnv1a32(vm: &mut rut_wasmtime::Engine, data: &[u8]) -> u32 {
+    vm.call_offer("fnv1a32", (data.to_vec(),)).unwrap()
 }
 
-fn rut_fnv1a64(vm: &mut rut_vm::interp::Vm, data: &[u8]) -> u64 {
-    vm.call("fnv1a64", (data.to_vec(),)).unwrap()
+fn rut_fnv1a64(vm: &mut rut_wasmtime::Engine, data: &[u8]) -> u64 {
+    vm.call_offer("fnv1a64", (data.to_vec(),)).unwrap()
 }
 
-fn rut_djb2(vm: &mut rut_vm::interp::Vm, data: &[u8]) -> u64 {
-    vm.call("djb2", (data.to_vec(),)).unwrap()
+fn rut_djb2(vm: &mut rut_wasmtime::Engine, data: &[u8]) -> u64 {
+    vm.call_offer("djb2", (data.to_vec(),)).unwrap()
 }
 
-fn rut_sdbm(vm: &mut rut_vm::interp::Vm, data: &[u8]) -> u64 {
-    vm.call("sdbm", (data.to_vec(),)).unwrap()
+fn rut_sdbm(vm: &mut rut_wasmtime::Engine, data: &[u8]) -> u64 {
+    vm.call_offer("sdbm", (data.to_vec(),)).unwrap()
 }
 
 /// The embedder's ENTIRE load half — the packer's one door: pack the
@@ -121,13 +122,17 @@ fn main() {
         load(std::path::Path::new(env!("CARGO_MANIFEST_DIR"))).expect("load the module dir");
     let chain = rut_driver::Session::builder().bundle(program);
     let compiled = chain.build().compile().expect("compile the module dir");
-    assert!(compiled.graph.diags.is_empty());
-    let limits = rut_vm::interp::Limits {
-        fuel: Some(50_000_000),
+    if !compiled.diags().is_empty() {
+        eprint!("{}", compiled.render_diags());
+        std::process::exit(1);
+    }
+    let limits = Limits {
+        fuel: 50_000_000,
+        cancel_fuel: 1_000_000,
         heap_limit_bytes: Some(64 * 1024 * 1024),
     };
-    let mut vm = rut_vm::interp::Vm::new_from_compiled(compiled)
-        .expect("compiled parts")
+    let mut vm = rut_wasmtime::Engine::builder(compiled.into_engine_input().expect("input"))
+        .provider_policy(ProviderPolicy::new())
         .limits(limits)
         .build()
         .unwrap();
@@ -167,7 +172,8 @@ fn main() {
         ] {
             let before = vm.fuel_used();
             // v1.1 error convention: `(T, err)` — the tuple crosses typed
-            let (got, _err): (Vec<u8>, String) = vm.call("digest", (algo, data.clone())).unwrap();
+            let (got, _err): (Vec<u8>, String) =
+                vm.call_offer("digest", (algo, data.clone())).unwrap();
             let ok = hex(&got) == want;
             all_ok &= ok;
             println!(
@@ -180,8 +186,7 @@ fn main() {
     }
 
     // ---- hash keys over real data: a JSON document ------------------
-    let doc: rut_vm::OpaqueRef = vm.call("sample_doc", ()).unwrap();
-    let json_text: String = vm.call("json_enc", (doc,)).unwrap();
+    let json_text: String = vm.call_offer("sample_doc", ()).unwrap();
     println!("sample_doc -> {json_text}");
     println!(
         "serde_json parses it: {}",
@@ -221,7 +226,7 @@ fn main() {
 
     // ---- JSON round-trip --------------------------------------------
     let tricky = r#"{"a":[1,2.5,-3e2],"s":"quote \" back \\ nl \n end","n":null,"t":true,"f":false,"o":{"x":[]}}"#;
-    let (rt, _err): (String, String) = vm.call("json_roundtrip", (tricky,)).unwrap();
+    let (rt, _err): (String, String) = vm.call_offer("json_roundtrip", (tricky,)).unwrap();
     let equal = serde_json::from_str::<serde_json::Value>(&rt).unwrap()
         == serde_json::from_str::<serde_json::Value>(tricky).unwrap();
     all_ok &= equal;
@@ -229,28 +234,27 @@ fn main() {
     println!("  semantically equal to serde_json: {}", verdict(equal));
 
     // ---- error paths are values, not traps --------------------------
-    let (_v, err): (Vec<u8>, String) = vm.call("hex_dec", ("zz",)).unwrap();
+    let (_v, err): (Vec<u8>, String) = vm.call_offer("hex_dec", ("zz",)).unwrap();
     println!("hex_dec(\"zz\")   = {err:?}");
-    let (_v, err): (Vec<u8>, String) = vm.call("b64_dec", ("!*", false)).unwrap();
+    let (_v, err): (Vec<u8>, String) = vm.call_offer("b64_dec", ("!*", false)).unwrap();
     println!("b64_dec(\"!*\")   = {err:?}");
-    // the offer-err shape: json_dec crosses as `(?opaque, str)` — the
-    // failure leg is (None, why), the success leg (Some(doc), "") — the
+    // the offer-err shape: json_dec crosses as `(?str, str)` — the
+    // failure leg is (None, why), the success leg (Some(text), "") — the
     // nil-flattened decode, pinned by this demo
-    let (o, err): (Option<rut_vm::OpaqueRef>, String) = vm.call("json_dec", ("{,}",)).unwrap();
+    let (o, err): (Option<String>, String) = vm.call_offer("json_dec", ("{,}",)).unwrap();
     assert!(
         o.is_none() && !err.is_empty(),
         "a failed json_dec is (nil, why)"
     );
     println!("json_dec(\"{{,}}\") = {err:?}");
-    let (o, err): (Option<rut_vm::OpaqueRef>, String) =
-        vm.call("json_dec", (r#"{"a":1}"#,)).unwrap();
+    let (o, err): (Option<String>, String) = vm.call_offer("json_dec", (r#"{"a":1}"#,)).unwrap();
     assert!(
         o.is_some() && err.is_empty(),
         "a good json_dec is (Some, \"\") — exactly-one-non-nil"
     );
     println!("json_dec(\"{{\\\"a\\\":1}}\") = ok ({})", err.is_empty());
 
-    println!("fuel used: {} of {:?}", vm.fuel_used(), Some(50_000_000u64));
+    println!("fuel used: {} of 50000000", vm.fuel_used());
     println!("all cross-checks: {}", verdict(all_ok));
 }
 

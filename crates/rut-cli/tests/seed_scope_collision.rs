@@ -16,22 +16,21 @@
 //! both directions land on the right rows after the reseed, twice (the
 //! repeat-load shape: two independent compiles, two VM instances).
 
-use std::rc::Rc;
+mod common;
 
-fn compile_graph(modules: &[(&str, &str)]) -> rut_ir::program::Program {
+use rut_host::HostEngine as _;
+
+fn compile_graph(modules: &[(&str, &str)]) -> rut_driver::Compiled {
     let mut program = rut_driver::Bundle::builder();
     // the hand world declares loosely: every pkg names every other
     // (the law bounds uses by declarations, never declarations by
     // uses — this suite's subject is scope collisions, not nameability)
     for (spec, src) in modules {
-        let heads: Vec<&str> = modules
-            .iter()
-            .map(|(s, _)| *s)
-            .filter(|s| *s != *spec)
-            .collect();
+        let heads = common::imported_heads(src);
+        let head_refs: Vec<&str> = heads.iter().map(String::as_str).collect();
         program = program.pkg(
             rut_driver::Pkg::builder(spec, src)
-                .manifest(rut_driver::Manifest::lib(spec, &heads))
+                .manifest(rut_driver::Manifest::lib(spec, &head_refs))
                 .build(),
         );
     }
@@ -42,26 +41,20 @@ fn compile_graph(modules: &[(&str, &str)]) -> rut_ir::program::Program {
         .build()
         .compile()
         .expect("compile the graph");
-    assert!(
-        g.graph.diags.is_empty(),
-        "{}",
-        g.graph
-            .diags
-            .iter()
-            .map(|d| d.msg.clone())
-            .collect::<Vec<_>>()
-            .join("\n")
-    );
-    g.graph.program.expect("program")
+    assert!(g.diags().is_empty(), "{}", g.render_diags());
+    g
 }
 
-fn run_offer(prog: rut_ir::program::Program, offer: &str) -> i32 {
-    let mut vm = rut_vm::interp::Vm::builder()
-        .program(Rc::new(prog))
-        .hosts(rut_vm::interp::HostRegistry::new())
-        .build()
-        .expect("vm");
-    vm.call(offer, ()).expect("the offer runs")
+fn run_offer(compiled: rut_driver::Compiled, offer: &str) -> i32 {
+    let mut engine = common::build_engine(
+        compiled,
+        rut_host::ProviderPolicy::new(),
+        1_000_000,
+        Some(4 * 1024 * 1024),
+    );
+    let out: i32 = engine.call_offer(offer, ()).expect("the offer runs");
+    common::drive_idle(&mut engine).expect("drive to idle");
+    out
 }
 
 const FUT: &str = "\

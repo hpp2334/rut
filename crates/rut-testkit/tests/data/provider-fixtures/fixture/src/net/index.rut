@@ -1,0 +1,2 @@
+export host function net_ping(x: i32) -> i32;
+export host function pick<T>(x: i32) -> i32;

@@ -1,0 +1,16 @@
+[package]
+name = "rut-fastlane-provider"
+version = "0.2.0"
+edition = "2021"
+
+[lib]
+name = "rut_fastlane_provider"
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+rut-provider = { path = "../../../../../../rut-provider" }
+rut-abi = { path = "../../../../../../rut-abi" }
+rut-fixture-behavior = { path = "../../../../../../rut-fixture-behavior" }
+
+[lints]
+workspace = true

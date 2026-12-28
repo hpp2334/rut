@@ -9,10 +9,11 @@
 //! flat root re-export.
 
 mod common;
-
+use common as rut_vm;
+use common::GraphOutput;
 use std::collections::BTreeMap;
 
-use rut_compiler::{GraphOutput, ModuleSource};
+use rut_compiler::ModuleSource;
 use rut_driver::{Builtin, Bundle, Manifest, Pkg};
 use rut_vm::interp::Vm;
 
@@ -42,12 +43,9 @@ fn pkg(name: &str, root: &str, children: &[(&str, &str)], deps: &[&str], reflect
 
 fn graph_of(c: Result<rut_driver::Compiled, rut_driver::RunError>) -> GraphOutput {
     match c {
-        Ok(c) => c.graph,
+        Ok(c) => common::GraphOutput::from_compiled(c.clone()),
         Err(e) => GraphOutput {
-            diags: vec![rut_ast::lexer::diag::Diag::new(
-                rut_ast::lexer::span::Span::new(0, 0),
-                e.msg,
-            )],
+            diags: vec![common::test_diag(e.msg)],
             program: None,
         },
     }
@@ -73,8 +71,8 @@ fn compile_app(src: &str, children: &[(&str, &str)], deps: &[&str]) -> GraphOutp
     compile(vec![pkg("app", src, children, deps, false)], "app")
 }
 
-fn run_offer<R: rut_vm::interp::Ret>(prog: rut_ir::program::Program, offer: &str) -> R {
-    let hosts = common::engine_hosts(&prog);
+fn run_offer<R: rut_vm::interp::Ret>(prog: common::TestProgram, offer: &str) -> R {
+    let hosts = common::HostRegistry::new();
     let limits = rut_vm::interp::Limits {
         fuel: Some(2_000_000),
         heap_limit_bytes: Some(16 * 1024 * 1024),
@@ -88,7 +86,7 @@ fn run_offer<R: rut_vm::interp::Ret>(prog: rut_ir::program::Program, offer: &str
     vm.call::<_, R>(offer, ()).expect("run")
 }
 
-fn msgs(g: &GraphOutput) -> Vec<String> {
+fn msgs(g: &common::GraphOutput) -> Vec<String> {
     g.diags.iter().map(|d| d.msg.clone()).collect()
 }
 

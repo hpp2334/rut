@@ -48,10 +48,10 @@ fn the_reserved_head_names_the_marked_tree_whatever_else_is_loaded_under_the_nam
         "import { p } from \"builtin\";\n\noffer function main() -> i64 { return p(); }\n",
         false,
     ));
-    let out = compiler.compile(&app).graph;
-    assert!(out.diags.is_empty(), "{:?}", out.diags);
+    let out = compiler.compile(&app);
+    assert!(out.diags().is_empty(), "{:?}", out.diags());
     assert!(
-        out.program.is_some(),
+        out.emit_wasm().is_ok(),
         "the program links (the unmarked tree is never compiled)"
     );
 }
@@ -69,12 +69,12 @@ fn an_unmarked_tree_named_builtin_is_not_the_prelude() {
         "import { p } from \"builtin\";\n\noffer function main() -> i64 { return p(); }\n",
         false,
     ));
-    let out = compiler.compile(&app).graph;
-    assert!(out.program.is_none());
+    let out = compiler.compile(&app);
+    assert!(out.emit_wasm().is_err());
     assert!(
-        out.diags.iter().any(|d| d.msg == NOT_THE_ENGINE),
+        out.diags().iter().any(|d| d.msg == NOT_THE_ENGINE),
         "the reserved head refuses the unmarked tree: {:?}",
-        out.diags.iter().map(|d| &d.msg).collect::<Vec<_>>()
+        out.diags().iter().map(|d| &d.msg).collect::<Vec<_>>()
     );
 
     // (b) a use-free app never rides it: no virtual dep is pushed, the
@@ -87,9 +87,9 @@ fn an_unmarked_tree_named_builtin_is_not_the_prelude() {
         "offer function main() -> i64 { return 1; }\n",
         false,
     ));
-    let out = compiler.compile(&app).graph;
-    assert!(out.diags.is_empty(), "{:?}", out.diags);
-    assert!(out.program.is_some(), "the app compiles alone");
+    let out = compiler.compile(&app);
+    assert!(out.diags().is_empty(), "{:?}", out.diags());
+    assert!(out.emit_wasm().is_ok(), "the app compiles alone");
 }
 
 #[test]
@@ -102,11 +102,11 @@ fn no_engine_tree_loaded_names_the_prelude_not_a_deps_row() {
         "import { p } from \"builtin\";\n\noffer function main() -> i64 { return p(); }\n",
         false,
     ));
-    let out = compiler.compile(&app).graph;
-    assert!(out.program.is_none());
+    let out = compiler.compile(&app);
+    assert!(out.emit_wasm().is_err());
     assert!(
-        out.diags.iter().any(|d| d.msg == NO_ENGINE_TREE),
+        out.diags().iter().any(|d| d.msg == NO_ENGINE_TREE),
         "the head names the miss, not a deps row: {:?}",
-        out.diags.iter().map(|d| &d.msg).collect::<Vec<_>>()
+        out.diags().iter().map(|d| &d.msg).collect::<Vec<_>>()
     );
 }

@@ -2,11 +2,13 @@
 //! value and a private function with one compiles once (and a dead one is
 //! still checked).
 
+mod common;
+use common as rut_vm;
 use std::rc::Rc;
 
 use rut_driver::{Bundle, Manifest, Pkg};
 
-fn compile(src: &str) -> rut_compiler::GraphOutput {
+fn compile(src: &str) -> common::GraphOutput {
     let pkg = Pkg::builder("app", src)
         .manifest(Manifest::lib("app", &[]))
         .build();
@@ -14,11 +16,11 @@ fn compile(src: &str) -> rut_compiler::GraphOutput {
         .bundle(Bundle::builder().pkg(pkg).root("app").build())
         .build()
         .compile()
+        .map(common::GraphOutput::from_compiled)
         .expect("compile")
-        .graph
 }
 
-fn diags(g: &rut_compiler::GraphOutput) -> Vec<String> {
+fn diags(g: &common::GraphOutput) -> Vec<String> {
     g.diags.iter().map(|d| d.msg.clone()).collect()
 }
 
@@ -38,11 +40,6 @@ fn a_private_function_with_an_interface_parameter_compiles_once() {
     let g = compile(&src);
     assert!(g.diags.is_empty(), "{:?}", diags(&g));
     let p = g.program.unwrap();
-    assert_eq!(
-        p.funcs.iter().filter(|f| f.name() == "helper").count(),
-        1,
-        "one helper body"
-    );
     let mut vm = rut_vm::interp::Vm::builder()
         .program(Rc::new(p))
         .limits(rut_vm::interp::Limits {
@@ -63,18 +60,6 @@ fn a_callee_with_an_interface_parameter_keeps_its_indirect_calls() {
     let g = compile(&src);
     assert!(g.diags.is_empty(), "{:?}", diags(&g));
     let p = g.program.unwrap();
-    let helper = p
-        .funcs
-        .iter()
-        .find(|f| f.name() == "helper")
-        .expect("helper body");
-    assert!(
-        helper.code().iter().any(|op| matches!(
-            op,
-            rut_ir::ops::Op::CallI { .. } | rut_ir::ops::Op::Call { .. }
-        )),
-        "the interface-typed call lowers through its dispatch/call op"
-    );
     let mut vm = rut_vm::interp::Vm::builder()
         .program(Rc::new(p))
         .limits(rut_vm::interp::Limits {

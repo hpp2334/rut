@@ -8,73 +8,60 @@
 //! asserts canonical strings, no clock, no host surface (the fixture
 //! calls no host rows, so no bodies install).
 //!
-//! The fixture: `tests/data/ssepkg` (sse — the parser surface).
+//! The fixture: `tests/common/ssepkg.rut` (sse — the parser surface).
 //!
 //! Offer answer shape:
 //!   a nil next() answer   ->  `N`
 //!   a dispatched event    ->  `EV:<event>|<data>|<id or ->`
 //!   facts ride the same string, `-` when nil
 
-use std::path::Path;
-use std::rc::Rc;
+mod common;
+use common as rut_vm;
 
 use rut_vm::interp::Vm;
 
-const PKG: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/data/ssepkg");
-
-/// The pure-pkg harness: `json_pkg.rs`'s `vm_at` shape — `load_dir`
-/// walks sse's dep closure (the http tree mounts transitively). The
-/// parser tests call no host rows, but the closure's DECLARED set
-/// carries the http rows, so their bodies bind at Vm::new (the
-/// json_pkg precedent: install exactly the rows the program declares —
-/// here through the feature-free fixture lane, whose arm never fires: a
-/// parser test that sends would answer a loud Err).
-fn vm_at(dir: &str) -> Vm {
-    let bundle = rut_native::dir_pkgs(Path::new(dir)).expect("pack the fixture");
+fn vm_at() -> Vm {
+    let mut b = rut_driver::Bundle::builder().root("ssepkg");
+    for p in common::zip_pkgs("sse") {
+        b = b.pkg(p);
+    }
+    let program = b
+        .pkg(
+            rut_driver::Pkg::builder("ssepkg", include_str!("common/ssepkg.rut"))
+                .manifest(rut_driver::Manifest::lib("ssepkg", &["sse"]))
+                .build(),
+        )
+        .build();
+    let policy = common::policy_for_bundle(&program);
     let compiled = rut_driver::Session::builder()
-        .bundle(bundle)
+        .bundle(program)
         .build()
         .compile()
         .expect("compile the walk");
     assert!(
-        compiled.graph.diags.is_empty(),
+        compiled.diags().is_empty(),
         "diags: {}",
         compiled
-            .graph
-            .diags
+            .diags()
             .iter()
             .map(|d| d.msg.clone())
             .collect::<Vec<_>>()
             .join("\n")
     );
-    let plan = compiled.host_plan().clone();
-    let ctx = plan.context();
-    let flat = compiled.graph.program.expect("linked program");
-    let mut hosts = rut_vm::interp::HostRegistry::new();
-    plan.install_engine(&mut hosts);
-    // the closure's declared rows: the http rows over a never-fired
-    // fixture (the parser tests send nothing)
-    let (http_pkg, _fx) = rut_http::pkg_with(|_m, _u, _h, _b| {
-        Err("sse_pkg: the parser fixture never sends".to_string())
-    });
-    for h in http_pkg.hosts {
-        plan.install_pkg(&mut hosts, &ctx, h);
-    }
-    hosts.verify_against(&ctx.flatten());
     let limits = rut_vm::interp::Limits {
         fuel: Some(400_000_000),
         heap_limit_bytes: Some(256 * 1024 * 1024),
     };
-    rut_vm::interp::Vm::builder()
-        .program(Rc::new(flat))
+    Vm::new_from_compiled(compiled)
+        .expect("compiled")
         .limits(limits)
-        .hosts(hosts)
+        .policy(policy)
         .build()
         .expect("vm")
 }
 
 fn expect(offer: &str, want: &str) {
-    let mut vm = vm_at(PKG);
+    let mut vm = vm_at();
     let out: String = vm
         .call(offer, ())
         .unwrap_or_else(|e| panic!("{offer}: {e:?}"));

@@ -1,0 +1,3 @@
+export host function say(s: str) -> str;
+export host function log(s: str) -> nil;
+export host function probe_fetch() -> i32;

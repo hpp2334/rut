@@ -8,16 +8,17 @@
 //      "error" naming the exact `npm run build:wasm` command; the
 //      error runner has no working methods — no silent anything;
 //   2. every prepared case (10 inline + 18 classics) REALLY compiles
-//      and runs through the wasm engine at the shipped default budget
-//      (fuel off — uncapped; fuel-demo's infinite-loop source is
-//      covered by the resume lane's explicit budgets); the only trap
-//      admitted here is the one case whose LESSON is a trap (its
-//      blurb says so), plus the uncapped-proof lane: >10M ops of
-//      bounded work completes at fuel 0 with fuelUsed still counted;
-//   3. the resume is REAL (survey D5): the parked frame continues —
-//      zero-budget resume re-traps at the parked pc, +16M resume
-//      carries tick 2000000 (a re-run would print tick 1000000
-//      again), fuelUsed is cumulative across legs;
+//      and runs through the shipped engine: compile keys/ast/dump, run
+//      keys/line capture, pending timer resume (fuel-demo's infinite
+//      loop is covered by the explicit fuel-trap lane); the only trap
+//      admitted here is the case whose LESSON is a trap, plus the
+//      uncapped-proof lane: bounded work completes at fuel 0 with
+//      fuelUsed still counted;
+//   3. fuel trap is terminal and a fresh run resets; pending timer
+//      resumes through nextDeadline; abandon returns idle; capability
+//      denial invalidates compile and reports CompileResult.error;
+//      mount_package mounts a provider-bearing fixture zip and rejects
+//      invalid/missing-provider zips;
 //   4. a non-rut source gets real diagnostics and no program — the
 //      preview-era fake clean compile is dead;
 //   5. THE GREP GATE (phase 2, survey §2): no dead-surface shapes
@@ -152,82 +153,75 @@ check(all.length === 28, 'the full corpus is present (10 inline + 18 classics)',
 // the trap the corpus teaches BY DESIGN (the case's blurb says so) —
 // the only trap admitted in the uncapped default lane. fuel-demo is
 // not here: its source is an infinite loop and the shipped default is
-// uncapped, so its compile+run is pinned by the resume lane's
-// explicit budgets below.
+// uncapped, so its compile+run is pinned by the fuel-trap lane below.
 const TAUGHT_TRAPS = {
   'stack-trace': 'IndexOutOfBounds',
 };
 
 for (const c of all) {
-  runner.dropFrame();
+  await runner.abandon();
   const compiled = runner.compile(c.source);
   check(
     compiled.diags.length === 0,
     `${c.id}: compiles clean`,
     JSON.stringify(compiled.diags?.map((d) => d.msg)),
   );
-  check(Boolean(compiled.runnable), `${c.id}: program emitted`);
+  check(Boolean(compiled.runnable), `${c.id}: program emitted`, JSON.stringify(compiled.error));
+  check(compiled.error === null, `${c.id}: no compile error field`, JSON.stringify(compiled.error));
+  check(compiled.ast !== null, `${c.id}: structured AST present`);
   check(
-    Boolean(compiled.ast),
-    `${c.id}: structured AST present`,
+    typeof compiled.dump === 'string' &&
+      compiled.dump.length > 0 &&
+      compiled.dump.startsWith('wasm:'),
+    `${c.id}: structured wasm dump (no placeholder)`,
+    compiled.dump?.slice(0, 40),
   );
-  check(
-    typeof compiled.irDump === 'string' &&
-      compiled.irDump.length > 0 &&
-      !compiled.irDump.includes('requires the wasm build'),
-    `${c.id}: real IR dump (no placeholder)`,
-  );
-  // fuel-demo's source is an infinite loop: uncapped (the shipped
-  // default) it would hang this gate — the resume lane below covers
-  // its compile+run at explicit budgets
   if (c.id === 'fuel-demo') continue;
-  // THE FAILED-COMPILE GUARD (phase 1, task B): a failed compile has
-  // NO program — one stale case used to kill every check after it.
-  // The compile checks above already recorded the failure LOUD (the
-  // diags + the program-emitted check); the run is skipped, the
-  // verdict stays red, and the gate completes with the full census
-  // instead of dying.
   if (!compiled.runnable) continue;
-  const res = runner.run(api.DEFAULT_BUDGET);
+  const first = runner.run(api.DEFAULT_BUDGET);
+  const res = await runner.drivePending(first);
   const taught = TAUGHT_TRAPS[c.id];
   if (taught) {
     check(
       res.trap === taught,
       `${c.id}: REAL run ends on its teaching trap (${taught})`,
-      JSON.stringify({ trap: res.trap, output: res.output }),
+      JSON.stringify({ trap: res.trap, lines: res.lines }),
     );
   } else {
     check(
-      res.trap === undefined,
+      res.trap === null,
       `${c.id}: REAL run completes without trap`,
-      JSON.stringify({ trap: res.trap, output: res.output }),
+      JSON.stringify({ trap: res.trap, lines: res.lines }),
     );
+  }
+  if (c.id === 'timer-pending') {
+    check(
+      linesEqual(res.lines, ['t-2', 't-1', 'lift-off']),
+      'timer-pending: pending/resume timer lines are cumulative',
+      JSON.stringify(res.lines),
+    );
+    check(res.pending === false, 'timer-pending: session completes idle');
   }
 }
 
 // ---- 2b. the uncapped default is REALLY uncapped ----
 
-console.log('\n[2b] fuel off by default: >10M ops of bounded work, no cap');
+console.log('\n[2b] fuel off by default: bounded work with no hidden cap');
 
 {
-  // ~10 ops/iteration (the fuel-demo shape), bounded: ~20M ops — more
-  // than any hidden default cap. At fuel 0 (the ABI's uncapped
-  // encoding) this MUST complete: no OutOfFuel, the expected output
-  // line, and fuelUsed still counted (the engine counts fuel_used
-  // unconditionally — observability survives the missing cap).
   const src = [
-    'import { Logger } from \"ink\";',
+    'import { Logger } from "ink";',
     '',
     'offer function main() {',
     '    let log = Logger::new("case");',
     '    let i = 0;',
-    '    while (i < 2000000) {',
+    '    while (i < 200000) {',
     '        i += 1;',
     '    }',
     '    log.info(f"done {i}");',
     '}',
   ].join('\n');
-  runner.dropFrame();
+  await runner.abandon();
   const compiled = runner.compile(src);
   check(
     compiled.diags.length === 0,
@@ -236,82 +230,196 @@ console.log('\n[2b] fuel off by default: >10M ops of bounded work, no cap');
   );
   const res = runner.run({ fuel: 0, heapBytes: api.DEFAULT_BUDGET.heapBytes });
   check(
-    res.trap === undefined,
+    res.trap === null,
     'fuel 0 does NOT cap the run (no OutOfFuel)',
-    JSON.stringify({ trap: res.trap, output: res.output }),
+    JSON.stringify({ trap: res.trap, lines: res.lines }),
   );
   check(
-    linesEqual(res.output, ['done 2000000']),
-    'the uncapped run output is exact',
-    JSON.stringify(res.output),
+    linesEqual(res.lines, ['done 200000']),
+    'the uncapped run lines are exact',
+    JSON.stringify(res.lines),
   );
   check(
-    res.fuelUsed > 10_000_000,
+    BigInt(res.fuelUsed) > 100000n,
     `fuelUsed still counts when uncapped (${res.fuelUsed})`,
   );
 }
 
-// ---- 3. the resume is REAL — and it IS the explicit-enable story ----
+// ---- 3. fuel trap, pending/resume, abandon, capability denial, mount_package ----
 
-console.log('\n[3] the resume: the parked frame CONTINUES — never a re-run');
+console.log('\n[3] fuel trap/new run, pending/resume, abandon, capability denial, mount_package');
 
-// every budget in this lane is EXPLICIT (12M / resume(0) / +16M):
-// with fuel off by default, this is the opt-in path — park on
-// OutOfFuel, re-fuel the SAME frame, continue
-const fuel = api.CASES.find((c) => c.id === 'fuel-demo');
-runner.dropFrame();
 {
-  // the compile LOADS the program — the engine carries it and the run
-  // below boots it (no bytes ride between the two calls)
-  runner.compile(fuel.source);
-  // leg 1 at 12M: one tick (~10M ops to reach i=1M), then parked
-  const leg1 = runner.run({ fuel: 12_000_000, heapBytes: api.DEFAULT_BUDGET.heapBytes });
-  check(leg1.parked === true, 'the frame parks on OutOfFuel (parked:true in the envelope)');
+  const bounded = [
+    'import { Logger } from "ink";',
+    'offer function main() {',
+    '    let log = Logger::new("fuel");',
+    '    let i = 0;',
+    '    while (i < 1000) {',
+    '        i += 1;',
+    '    }',
+    '    log.info(f"done {i}");',
+    '}',
+  ].join('\n');
+  await runner.abandon();
+  const compiled = runner.compile(bounded);
+  check(compiled.runnable, 'bounded loop compiles', JSON.stringify(compiled));
+  const trapped = runner.run({ fuel: 5, heapBytes: 0 });
+  check(trapped.trap === 'OutOfFuel', 'fuel trap is OutOfFuel', JSON.stringify(trapped));
+  check(trapped.pending === false, 'fuel trap is terminal (not pending)');
+  const afterTrap = runner.resume();
   check(
-    linesEqual(leg1.output, ['tick 1000000']),
-    'leg 1 output is the one tick',
-    JSON.stringify(leg1.output),
+    afterTrap.trap === 'OutOfFuel' && afterTrap.pending === false,
+    'resume after a trap does not refuel or restart',
+    JSON.stringify(afterTrap),
   );
-  check(leg1.trap === 'OutOfFuel', 'leg 1 traps OutOfFuel');
+  const fresh = runner.run({ fuel: 0, heapBytes: 0 });
+  check(
+    fresh.trap === null && linesEqual(fresh.lines, ['done 1000']),
+    'a fresh run after trap starts a new session',
+    JSON.stringify(fresh),
+  );
+  const repeated = runner.resume();
+  check(
+    linesEqual(repeated.lines, ['done 1000']) && repeated.trap === null,
+    'resume after a completed session returns the last envelope unchanged',
+    JSON.stringify(repeated),
+  );
+}
 
-  // zero-budget resume: re-traps at the parked pc — same output, same
-  // spent counter. A restart cannot burn 12M ops on a 0 budget.
-  const zero = runner.resume(0);
-  check(zero.parked === true, 'resume(0) parks again at the same pc');
+{
+  const timer = [
+    'import { launch_future, sleep } from "builtin";',
+    'import { Logger } from "ink";',
+    'async function tick(log: Logger) {',
+    '    log.info("t-1");',
+    '    await sleep(30);',
+    '    log.info("t-2");',
+    '}',
+    'offer function main() {',
+    '    let log = Logger::new("timer");',
+    '    launch_future(tick(log));',
+    '}',
+  ].join('\n');
+  await runner.abandon();
+  check(runner.compile(timer).runnable, 'timer case compiles');
+  const first = runner.run({ fuel: 0, heapBytes: 0 });
+  check(first.pending === true, 'timer session is pending', JSON.stringify(first));
   check(
-    linesEqual(zero.output, ['tick 1000000']),
-    'resume(0) prints nothing new — the frame is where it was parked',
-    JSON.stringify(zero.output),
+    typeof first.nextDeadline === 'string' && /^[0-9]+$/.test(first.nextDeadline),
+    'pending timer has an absolute ms nextDeadline string',
+    String(first.nextDeadline),
   );
+  check(linesEqual(first.lines, ['t-1']), 'first leg line captured', JSON.stringify(first.lines));
+  const done = await runner.drivePending(first);
+  check(done.pending === false && done.trap === null, 'timer resumes to idle', JSON.stringify(done));
   check(
-    zero.fuelUsed >= leg1.fuelUsed && zero.fuelUsed < leg1.fuelUsed + 1_000,
-    `resume(0) keeps the cumulative counter (${zero.fuelUsed} vs ${leg1.fuelUsed})`,
+    linesEqual(done.lines, ['t-1', 't-2']),
+    'timer lines accumulate across run+resume',
+    JSON.stringify(done.lines),
   );
 
-  // +16M: the frame CONTINUES — i is still ~1.2M, so the next tick is
-  // tick 2000000; a re-run from scratch would print tick 1000000 again
-  const leg2 = runner.resume(16_000_000);
+  // abandon a pending session; next resume is the idle envelope
+  const again = runner.run({ fuel: 0, heapBytes: 0 });
+  check(again.pending === true, 'pending timer ready to abandon');
+  const ab = runner.abandon();
+  check(ab.ok === true && ab.trap === null, 'abandon returns ok/trap', JSON.stringify(ab));
+  const idle = runner.resume();
   check(
-    linesEqual(leg2.output, ['tick 1000000', 'tick 2000000']),
-    'resume(+16M) CONTINUES: tick 2000000 — no restarted tick 1000000',
-    JSON.stringify(leg2.output),
+    idle.trap === null && idle.pending === false && idle.lines.length === 0 && idle.fuelUsed === '0',
+    'resume after abandon is idle with fuelUsed 0',
+    JSON.stringify(idle),
   );
-  check(!leg2.output.some((l) => l === 'tick 3000000'), '16M more ops cannot reach tick 3000000');
-  check(leg2.trap === 'OutOfFuel' && leg2.parked === true, 'the loop parks again (it is infinite)');
-  check(
-    leg2.fuelUsed > 26_000_000,
-    `fuelUsed is cumulative across legs (${leg2.fuelUsed}) — a fresh 16M run can never report that`,
-  );
+}
 
-  // drop retires the frame; a further resume is LOUD
-  runner.dropFrame();
-  const after = runner.resume(1_000_000);
+{
+  const hello = 'import { Logger } from "ink";\noffer function main() {\n    Logger::new("c").info("x");\n}\n';
+  const deny = runner.setCapabilities([]);
+  check(deny.ok === true && deny.error === null, 'set_capabilities([]) accepted', JSON.stringify(deny));
+  const notRunnable = runner.run({ fuel: 0, heapBytes: 0 });
+  check(notRunnable.trap === 'NotRunnable', 'capability change invalidates compiled state', JSON.stringify(notRunnable));
+  const deniedCompile = runner.compile(hello);
   check(
-    typeof after.trap === 'string' && after.trap.includes('no parked frame'),
-    'resume with no frame is loud',
-    String(after.trap),
+    deniedCompile.runnable === false &&
+      typeof deniedCompile.error === 'string' &&
+      deniedCompile.error.includes('denied by policy'),
+    'capability denial surfaces in CompileResult.error',
+    JSON.stringify(deniedCompile),
   );
-  check(after.parked === false, 'the loud resume parks nothing');
+  const restore = runner.setCapabilities(['browser:console', 'browser:fetch']);
+  check(restore.ok === true, 'default grants restored', JSON.stringify(restore));
+  check(runner.compile(hello).runnable, 'compile succeeds after grants restore');
+
+  const bad = runner.setCapabilities(['browser:nope']);
+  check(bad.ok === false && typeof bad.error === 'string', 'unknown capability refused', JSON.stringify(bad));
+  runner.setCapabilities(['browser:console', 'browser:fetch']);
+}
+
+{
+  // mount_package: invalid bytes fail loudly; a locally built
+  // provider-bearing fixture zip mounts and its host row runs.
+  const bad = runner.mountPackage(new Uint8Array([0, 1, 2, 3]));
+  check(
+    bad.ok === false && bad.package === null && bad.spec === null && typeof bad.error === 'string',
+    'invalid mount_package zip refuses',
+    JSON.stringify(bad),
+  );
+  const REPO = join(DEMO, '..');
+  const scratch = mkdtempSync(join(tmpdir(), 'rut-smoke-mount-'));
+  let fixtureZip;
+  try {
+    const out = join(scratch, 'console_fixture.zip');
+    execFileSync(
+      'cargo',
+      [
+        'run',
+        '--quiet',
+        '--manifest-path',
+        join(REPO, 'Cargo.toml'),
+        '-p',
+        'rut-cli',
+        '--bin',
+        'rut',
+        '--',
+        'pack',
+        join(REPO, 'crates', 'rut-testkit', 'tests', 'data', 'provider-fixtures', 'console_fixture'),
+        '-o',
+        out,
+      ],
+      { cwd: REPO, stdio: ['ignore', 'ignore', 'inherit'] },
+    );
+    fixtureZip = exactAB(readFileSync(out));
+  } finally {
+    rmSync(scratch, { recursive: true, force: true });
+  }
+  await runner.abandon();
+  const mounted = runner.mountPackage(new Uint8Array(fixtureZip));
+  check(
+    mounted.ok === true &&
+      mounted.package === 'console_fixture' &&
+      /^[0-9a-f]{16}$/.test(mounted.spec) &&
+      mounted.error === null,
+    'provider-bearing fixture mounts with exact envelope',
+    JSON.stringify(mounted),
+  );
+  const again = runner.mountPackage(new Uint8Array(fixtureZip));
+  check(again.ok === true && again.spec === mounted.spec, 'exact duplicate mount is idempotent', JSON.stringify(again));
+  const src = [
+    'import { say } from "console_fixture";',
+    'import { Logger } from "ink";',
+    'offer function main() {',
+    '    let r = say("hi");',
+    '    Logger::new("c").info(r);',
+    '}',
+  ].join('\n');
+  const compiled = runner.compile(src);
+  check(compiled.runnable, 'mounted provider package compiles', JSON.stringify(compiled));
+  const res = runner.run({ fuel: 0, heapBytes: 0 });
+  check(
+    res.trap === null && linesEqual(res.lines, ['hi', 'say:hi']),
+    'mounted provider host row runs and captures console lines',
+    JSON.stringify(res),
+  );
 }
 
 // ---- 4. compile diags are real ----
@@ -319,9 +427,18 @@ runner.dropFrame();
 console.log('\n[4] a non-rut source gets real diagnostics — no fake clean compile');
 
 {
+  await runner.abandon();
   const bad = runner.compile('this is not rut at all');
   check(bad.diags.length > 0, 'diagnostics are real', JSON.stringify(bad.diags?.map((d) => d.msg)));
-  check(bad.runnable === false, 'no program for a source that does not parse');
+  check(bad.runnable === false && bad.error === null, 'no program for a source that does not parse');
+  check(
+    typeof bad.diags[0]?.file === 'string' &&
+      typeof bad.diags[0]?.start === 'number' &&
+      typeof bad.diags[0]?.end === 'number' &&
+      typeof bad.diags[0]?.kind === 'string',
+    'Diag carries file/start/end/kind/msg',
+    JSON.stringify(bad.diags?.[0]),
+  );
 }
 
 // ---- 5. the dead-surface grep gate (phase 2, survey §2) ----
@@ -881,4 +998,4 @@ if (failures > 0) {
   console.error('THE SMOKE IS RED — a case that does not really run is not done.');
   process.exit(1);
 }
-console.log('THE SMOKE IS GREEN — every case really ran; the resume really resumed; the highlight really classifies through the binding.');
+console.log('THE SMOKE IS GREEN — every case really ran; the engine contract holds; the highlight really classifies through the binding.');

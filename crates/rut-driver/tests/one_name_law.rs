@@ -27,6 +27,8 @@
 //!   is legal AND wins the call — ambient names sit below the file
 //!   scope (local → file scope → ambient, inner wins).
 
+mod common;
+use common as rut_vm;
 use rut_compiler::ModuleSource;
 use rut_driver::Pkg;
 
@@ -36,18 +38,15 @@ use rut_driver::Pkg;
 /// shape refusals come back as one span-0 diagnostic. The law tests
 /// exercise name binding, and the ambient-shadow test needs the engine
 /// name present.
-fn compile(src: &str) -> rut_compiler::GraphOutput {
+fn compile(src: &str) -> common::GraphOutput {
     match rut_driver::Session::builder()
         .bundle(rut_driver::BundleBuilder::module("test", src).build())
         .build()
         .compile()
     {
-        Ok(c) => c.graph,
-        Err(e) => rut_compiler::GraphOutput {
-            diags: vec![rut_ast::lexer::diag::Diag::new(
-                rut_ast::lexer::span::Span::new(0, 0),
-                e.msg,
-            )],
+        Ok(c) => common::GraphOutput::from_compiled(c.clone()),
+        Err(e) => common::GraphOutput {
+            diags: vec![common::test_diag(e.msg)],
             program: None,
         },
     }
@@ -114,11 +113,14 @@ fn compile_with_diags(pkgs: &[Pkg], entry: &str) -> Vec<String> {
     let program = pkgs
         .iter()
         .map(|p| {
-            let heads: Vec<&str> = pkgs
-                .iter()
-                .map(|q| q.name())
-                .filter(|s| *s != p.name())
-                .collect();
+            let heads: Vec<&str> = if p.name() == entry {
+                pkgs.iter()
+                    .map(|q| q.name())
+                    .filter(|s| *s != p.name())
+                    .collect()
+            } else {
+                Vec::new()
+            };
             p.clone()
                 .with_manifest(rut_driver::Manifest::lib(p.name(), &heads))
         })
@@ -129,18 +131,21 @@ fn compile_with_diags(pkgs: &[Pkg], entry: &str) -> Vec<String> {
         .build()
         .compile()
         .expect("compile carries the diags");
-    c.graph.diags.iter().map(|d| d.msg.clone()).collect()
+    c.diags().iter().map(|d| d.msg.clone()).collect()
 }
 
 fn run_main_pkgs(pkgs: &[Pkg], entry: &str) -> i64 {
     let program = pkgs
         .iter()
         .map(|p| {
-            let heads: Vec<&str> = pkgs
-                .iter()
-                .map(|q| q.name())
-                .filter(|s| *s != p.name())
-                .collect();
+            let heads: Vec<&str> = if p.name() == entry {
+                pkgs.iter()
+                    .map(|q| q.name())
+                    .filter(|s| *s != p.name())
+                    .collect()
+            } else {
+                Vec::new()
+            };
             p.clone()
                 .with_manifest(rut_driver::Manifest::lib(p.name(), &heads))
         })
@@ -151,8 +156,16 @@ fn run_main_pkgs(pkgs: &[Pkg], entry: &str) -> i64 {
         .build()
         .compile()
         .expect("compile the walk");
-    assert!(c.graph.diags.is_empty(), "{:?}", c.graph.diags);
-    let flat = c.graph.program.expect("linked program");
+    assert!(
+        common::GraphOutput::from_compiled(c.clone())
+            .diags
+            .is_empty(),
+        "{:?}",
+        common::GraphOutput::from_compiled(c.clone()).diags
+    );
+    let flat = common::GraphOutput::from_compiled(c.clone())
+        .program
+        .expect("linked program");
     let mut vm = rut_vm::interp::Vm::builder()
         .program(std::rc::Rc::new(flat))
         .limits(rut_vm::interp::Limits {
@@ -347,7 +360,7 @@ fn fn_vs_type_in_sibling_modules_is_legal_each_file_resolves_its_own() {
     // a's `Config` is the struct, b's `Config` is the fn — the
     // file scopes never meet, and every file resolves its own
     let pkgs = vec![
-        modpkg("dep", "offer function main() -> i32 { return 0; }\n", vec![]),
+        modpkg("dep", "export function dep_ok() -> i32 { return 0; }\n", vec![]),
         modpkg(
             "pkg",
             "\nimport * as a from \"@/a\";\nimport * as b from \"@/b\";\noffer function main() -> i32 {\n    let c: a::Config = a::mk(20);\n    return c.n + b::Config(1);\n}\n",
@@ -367,7 +380,7 @@ fn consts_share_names_across_siblings() {
     // a's `LIMIT` is 3, b's is 5 — the value lane resolves per file
     // (const_in), the qualified spellings never blur
     let pkgs = vec![
-        modpkg("dep", "offer function main() -> i32 { return 0; }\n", vec![]),
+        modpkg("dep", "export function dep_ok() -> i32 { return 0; }\n", vec![]),
         modpkg(
             "pkg",
             "\nimport * as a from \"@/a\";\nimport * as b from \"@/b\";\noffer function main() -> i32 { return a::LIMIT + b::LIMIT; }\n",
@@ -413,7 +426,7 @@ fn fn_fn_across_siblings_still_refuses_conservatively() {
     let pkgs = vec![
         modpkg(
             "dep",
-            "offer function main() -> i32 { return 0; }\n",
+            "export function dep_ok() -> i32 { return 0; }\n",
             vec![],
         ),
         modpkg(
@@ -445,7 +458,7 @@ fn offer_fn_twice_in_sibling_modules_refuses() {
     let pkgs = vec![
         modpkg(
             "dep",
-            "offer function main() -> i32 { return 0; }\n",
+            "export function dep_ok() -> i32 { return 0; }\n",
             vec![],
         ),
         modpkg(
@@ -471,7 +484,7 @@ fn offer_fn_twice_in_sibling_modules_refuses() {
     let ok = vec![
         modpkg(
             "dep",
-            "offer function main() -> i32 { return 0; }\n",
+            "export function dep_ok() -> i32 { return 0; }\n",
             vec![],
         ),
         modpkg(

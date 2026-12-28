@@ -14,6 +14,8 @@
 //! the single-file form (`imp.rut`) — the diagnostics spell the
 //! physical name the loader mounted.
 
+mod common;
+use common as rut_vm;
 use std::collections::BTreeMap;
 
 use rut_compiler::ModuleSource;
@@ -112,7 +114,7 @@ impl PkgComp {
     }
 }
 
-fn graph_of(pkgs: Vec<rut_driver::Pkg>, root: &str) -> rut_compiler::GraphOutput {
+fn graph_of(pkgs: Vec<rut_driver::Pkg>, root: &str) -> common::GraphOutput {
     let mut program = rut_driver::Bundle::builder().root(root);
     for p in pkgs {
         program = program.pkg(p);
@@ -122,33 +124,26 @@ fn graph_of(pkgs: Vec<rut_driver::Pkg>, root: &str) -> rut_compiler::GraphOutput
         .build()
         .compile()
     {
-        Ok(c) => c.graph,
-        Err(e) => rut_compiler::GraphOutput {
-            diags: vec![rut_ast::lexer::diag::Diag::new(
-                rut_ast::lexer::span::Span::new(0, 0),
-                e.msg,
-            )],
+        Ok(c) => common::GraphOutput::from_compiled(c.clone()),
+        Err(e) => common::GraphOutput {
+            diags: vec![common::test_diag(e.msg)],
             program: None,
         },
     }
 }
 
-fn msgs(g: &rut_compiler::GraphOutput) -> Vec<String> {
+fn msgs(g: &common::GraphOutput) -> Vec<String> {
     g.diags.iter().map(|d| d.msg.clone()).collect()
 }
 
 /// The rendered arrow for a root-file diag: the diag's file is the
 /// spec, the source under it is the app's own text.
-fn rendered(src: &str, g: &rut_compiler::GraphOutput) -> String {
-    rut_ast::lexer::diag::render_diags_grouped(
-        &g.diags,
-        &BTreeMap::from([("app".to_string(), src)]),
-        None,
-    )
+fn rendered(src: &str, g: &common::GraphOutput) -> String {
+    common::render_diags_grouped(&g.diags, &BTreeMap::from([("app".to_string(), src)]), None)
 }
 
 /// Compile, link, verify, and run `main` — the answer back.
-fn run_main(g: rut_compiler::GraphOutput, expected: i64) {
+fn run_main(g: common::GraphOutput, expected: i64) {
     assert!(g.diags.is_empty(), "zero diagnostics: {:?}", msgs(&g));
     let flat = g.program.expect("linked program");
     let limits = rut_vm::interp::Limits {
@@ -211,7 +206,7 @@ export function use_helper() -> i64 { return helper() + 1; }
         g.diags[0].msg,
         "cyclic import: `index.rut` is already being resolved"
     );
-    assert_eq!(g.diags[0].file.as_deref(), Some("app/sub"));
+    assert_eq!(g.diags[0].file, "app/sub");
     assert!(g.program.is_none(), "the root cycle links nothing");
 }
 
@@ -285,7 +280,7 @@ offer function main() -> i32 { return x(); }
     );
     let g = graph_of(vec![flat.freeze()], "flat");
     assert_eq!(g.diags.len(), 1, "exactly one diagnostic: {:?}", msgs(&g));
-    assert_eq!(g.diags[0].file.as_deref(), Some("flat"));
+    assert_eq!(g.diags[0].file, "flat");
     assert_eq!(
         g.diags[0].msg,
         "cannot resolve `flat` — `flat` is in this program (offered by the host) \
@@ -320,7 +315,7 @@ fn a_private_leaf_is_not_importable() {
         d.msg,
         "`Task` is not exported by `imp.rut` — mark it `export(pkg)` there"
     );
-    assert_eq!(d.file.as_deref(), Some("app"));
+    assert_eq!(d.file, "app");
     assert!(
         rendered(src, &g).contains("--> app:1:1"),
         "the arrow names the use line:\n{}",

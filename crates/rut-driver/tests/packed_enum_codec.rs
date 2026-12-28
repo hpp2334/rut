@@ -17,7 +17,7 @@ use std::path::Path;
 use std::rc::Rc;
 
 mod common;
-
+use common as rut_vm;
 use common::empty;
 
 /// The repo's package directories (the `path` rows a consumer
@@ -63,35 +63,8 @@ fn packed_run(dir: &Path) -> Vec<String> {
     let archive = rut_driver::Bundle::parse(&bytes).expect("remount");
     let lines: Rc<RefCell<Vec<String>>> = Rc::new(RefCell::new(Vec::new()));
     let sink = lines.clone();
-    let mut chain = rut_driver::Session::builder().bundle(archive);
-    for h in rut_ink::pkg(move |m| {
-        sink.borrow_mut().push(m.to_string());
-    })
-    .hosts
-    {
-        chain = chain.host(h);
-    }
-    let compiled = chain
-        .build()
-        .compile()
-        .expect("compile the remounted archive");
-    assert!(
-        compiled.graph.diags.is_empty(),
-        "diags: {}",
-        compiled
-            .graph
-            .diags
-            .iter()
-            .map(|d| d.msg.clone())
-            .collect::<Vec<_>>()
-            .join("\n")
-    );
-    let prog = compiled.graph.program.expect("linked program");
-    let mut vm = rut_vm::interp::Vm::builder()
-        .program(Rc::new(prog))
-        .hosts(compiled.hosts)
-        .build()
-        .expect("vm");
+    let limits = rut_vm::interp::Limits::default();
+    let mut vm = common::boot_program(archive, limits, Some(sink));
     vm.call::<_, ()>("main", ())
         .unwrap_or_else(|e| panic!("run: {} — {}", e.name(), e.msg));
     let out = lines.borrow().clone();

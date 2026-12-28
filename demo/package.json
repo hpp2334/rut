@@ -11,6 +11,7 @@
     "build:lsp": "wasm-pack build ../crates/rut-lsp-wasm --target web --release && node ../crates/rut-lsp-wasm/scripts/build-lsp-pkg.mjs && node scripts/copy-wasm.mjs --lsp",
     "build:smoke": "rspack build --config rspack.smoke.config.ts",
     "smoke": "npm run build:wasm && npm run build:smoke && node scripts/smoke.mjs",
+    "e2e": "node scripts/e2e-browser.mjs",
     "deploy": "node ../scripts/deploy.cjs",
     "typecheck": "tsc --noEmit"
   },

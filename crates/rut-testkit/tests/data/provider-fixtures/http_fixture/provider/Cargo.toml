@@ -1,0 +1,15 @@
+[package]
+name = "rut-http-fixture-provider"
+version = "0.2.0"
+edition = "2021"
+
+[lib]
+name = "rut_http_fixture_provider"
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+rut-provider = { path = "../../../../../../rut-provider" }
+rut-abi = { path = "../../../../../../rut-abi" }
+
+[lints]
+workspace = true

@@ -2,20 +2,19 @@
 //! impls ride the exports, and a package-local conformance does not
 //! cross.
 
-fn graph_of(c: Result<rut_driver::Compiled, rut_driver::RunError>) -> rut_compiler::GraphOutput {
+mod common;
+use common as rut_vm;
+fn graph_of(c: Result<rut_driver::Compiled, rut_driver::RunError>) -> common::GraphOutput {
     match c {
-        Ok(c) => c.graph,
-        Err(e) => rut_compiler::GraphOutput {
-            diags: vec![rut_ast::lexer::diag::Diag::new(
-                rut_ast::lexer::span::Span::new(0, 0),
-                e.msg,
-            )],
+        Ok(c) => common::GraphOutput::from_compiled(c.clone()),
+        Err(e) => common::GraphOutput {
+            diags: vec![common::test_diag(e.msg)],
             program: None,
         },
     }
 }
 
-fn world(root: &str, src: &str, deps: &[(&str, &str)]) -> rut_compiler::GraphOutput {
+fn world(root: &str, src: &str, deps: &[(&str, &str)]) -> common::GraphOutput {
     let names: Vec<&str> = deps.iter().map(|(n, _)| *n).collect();
     let mut program = rut_driver::BundleBuilder::module(root, src)
         .manifest(rut_driver::Manifest::lib(root, &names));
@@ -30,7 +29,7 @@ fn world(root: &str, src: &str, deps: &[(&str, &str)]) -> rut_compiler::GraphOut
     )
 }
 
-fn run(p: rut_ir::program::Program, offer: &str) -> i32 {
+fn run(p: common::TestProgram, offer: &str) -> i32 {
     let prog = p;
     let mut vm = rut_vm::interp::Vm::builder()
         .program(std::rc::Rc::new(prog))

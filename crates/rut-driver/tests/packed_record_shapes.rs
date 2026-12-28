@@ -12,6 +12,7 @@
 use std::path::Path;
 
 mod common;
+use common as rut_vm;
 use common::{empty, pack_zip};
 
 /// The consumer-local record shape: `Todo` is the app's own struct and
@@ -62,7 +63,7 @@ fn app_dir(tag: &str) -> rut_testkit::Scratch {
 }
 
 /// The dir lane: the app compiles as source.
-fn dir_lane() -> rut_compiler::GraphOutput {
+fn dir_lane() -> common::GraphOutput {
     let program = rut_driver::Bundle::builder()
         .pkg(
             rut_driver::Pkg::builder("app", TODO_APP)
@@ -76,33 +77,35 @@ fn dir_lane() -> rut_compiler::GraphOutput {
 
 /// The source-zip lane: the whole closure packed, parsed back,
 /// compiled, run.
-fn packed_lane(tag: &str) -> rut_compiler::GraphOutput {
+fn packed_lane(tag: &str) -> common::GraphOutput {
     let app = app_dir(tag);
     let bytes = pack_zip(&app, &empty()).expect("pack the app closure");
     let program = rut_driver::Bundle::parse(&bytes).expect("parse the packed closure");
     compile(program)
 }
 
-fn compile(program: rut_driver::Bundle) -> rut_compiler::GraphOutput {
+fn compile(program: rut_driver::Bundle) -> common::GraphOutput {
     let c = rut_driver::Session::builder()
         .bundle(program)
         .build()
         .compile()
         .expect("the consumer compiles");
     assert!(
-        c.graph.diags.is_empty(),
+        common::GraphOutput::from_compiled(c.clone())
+            .diags
+            .is_empty(),
         "diags:\n{}",
-        c.graph
+        common::GraphOutput::from_compiled(c.clone())
             .diags
             .iter()
             .map(|d| d.msg.clone())
             .collect::<Vec<_>>()
             .join("\n")
     );
-    c.graph
+    common::GraphOutput::from_compiled(c.clone())
 }
 
-fn run(graph: &rut_compiler::GraphOutput, tag: &str) -> i32 {
+fn run(graph: &common::GraphOutput, tag: &str) -> i32 {
     let prog = graph.program.clone().expect("linked");
     let flat = prog;
     let mut vm = rut_vm::interp::Vm::builder()

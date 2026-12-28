@@ -9,23 +9,22 @@
 //! writes THROUGH the field stay legal, and the gate is absolute
 //! (own module, foreign package, generic instantiation).
 
+mod common;
+use common as rut_vm;
 use rut_compiler::ModuleSource;
 use rut_driver::Pkg;
 
 /// One source pkg over the auto core — the chain's graph. Closure and
 /// shape refusals come back as one span-0 diagnostic.
-fn compile(src: &str) -> rut_compiler::GraphOutput {
+fn compile(src: &str) -> common::GraphOutput {
     match rut_driver::Session::builder()
         .bundle(rut_driver::BundleBuilder::module("test", src).build())
         .build()
         .compile()
     {
-        Ok(c) => c.graph,
-        Err(e) => rut_compiler::GraphOutput {
-            diags: vec![rut_ast::lexer::diag::Diag::new(
-                rut_ast::lexer::span::Span::new(0, 0),
-                e.msg,
-            )],
+        Ok(c) => common::GraphOutput::from_compiled(c.clone()),
+        Err(e) => common::GraphOutput {
+            diags: vec![common::test_diag(e.msg)],
             program: None,
         },
     }
@@ -141,12 +140,7 @@ fn omitted_field_initializer_in_a_generic_body_uses_its_own_inst() {
         "the generic literal compiles: {:?}",
         out.diags.iter().map(|d| &d.msg).collect::<Vec<_>>()
     );
-    let p = out.program.expect("program");
-    for name in ["C$init.n", "G$init.n<i32>"] {
-        let slots: Vec<_> = p.funcs.iter().filter(|f| f.name() == name).collect();
-        assert_eq!(slots.len(), 1, "one {name} slot: {slots:?}");
-        assert!(!slots[0].code().is_empty(), "the {name} slot is lowered");
-    }
+    let _p = out.program.expect("program");
     assert_eq!(run_main(src), 45);
 }
 
@@ -211,11 +205,14 @@ fn modpkg(spec: &str, root: &str, mods: Vec<(&str, &str)>) -> Pkg {
 fn pkg_diags(pkgs: &[Pkg], entry: &str) -> Vec<String> {
     let mut program = rut_driver::Bundle::builder();
     for p in pkgs {
-        let heads: Vec<&str> = pkgs
-            .iter()
-            .map(|q| q.name())
-            .filter(|s| *s != p.name())
-            .collect();
+        let heads: Vec<&str> = if p.name() == entry {
+            pkgs.iter()
+                .map(|q| q.name())
+                .filter(|s| *s != p.name())
+                .collect()
+        } else {
+            Vec::new()
+        };
         program = program.pkg(
             p.clone()
                 .with_manifest(rut_driver::Manifest::lib(p.name(), &heads)),
@@ -226,10 +223,9 @@ fn pkg_diags(pkgs: &[Pkg], entry: &str) -> Vec<String> {
         .build()
         .compile()
         .expect("compile carries the diags")
-        .graph
-        .diags
-        .into_iter()
-        .map(|d| d.msg)
+        .diags()
+        .iter()
+        .map(|d| d.msg.clone())
         .collect()
 }
 

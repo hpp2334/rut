@@ -18,7 +18,7 @@ fn take(json: String) -> serde_json::Value {
 }
 
 /// The plugin manifest's dep shape, INLINE and unpinned: the real
-/// `examples/03-plugin/plugin/rut.jsonc` — the directory grammar's
+/// the extension test fixture manifest `integrations/vscode-extension/test/fixtures/dep-manifest/rut.jsonc` — the directory grammar's
 /// spelling (the pin lives in rut.lock, never the manifest).
 const PLUGIN_SHAPE: &str = r#"{
   "name": "plugin",

@@ -51,7 +51,7 @@ mod load;
 
 pub(crate) use error::ResolveError;
 pub(crate) use load::Pkg;
-pub use load::{HostBindings, HostKey, HostRow, StagedPkg};
+pub use load::{HostBindingId, HostBindings, HostKey, HostRow, StagedPkg};
 
 use std::borrow::Cow;
 use std::collections::BTreeMap;
@@ -60,8 +60,8 @@ use rut_ast::lexer::diag::Diag;
 use rut_ir::sym;
 
 use crate::identity::Spec;
+use crate::link::Linked;
 use crate::module_tree::ModuleId;
-use crate::GraphOutput;
 
 /// The builder of added staged packages — the one-shot compile face.
 /// The host decides what exists; the resolver maps exact specifiers.
@@ -79,17 +79,65 @@ pub struct Compiler {
     staged: Vec<StagedPkg>,
 }
 
-/// The one-shot compile's result: the linked graph beside the parsed
-/// package view the compile consumed.
+/// One compile diagnostic with its package key and source position.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct PackageDiag {
+    pub pkg: Spec,
+    pub file: String,
+    pub start: u32,
+    pub end: u32,
+    pub kind: String,
+    pub msg: String,
+}
+
+/// The one-shot compile's result: the retained typed bodies/linked
+/// dispatch tables beside the parsed package view the compile consumed.
 pub struct Compilation {
-    pub graph: GraphOutput,
-    pub packages: LoadedPackages,
+    pub(crate) diags: Vec<crate::session::PackageDiag>,
+    pub(crate) raw_diags: Vec<Diag>,
+    pub(crate) root: Spec,
+    pub(crate) packages: LoadedPackages,
+    pub(crate) linked: Option<Linked>,
+    pub(crate) emitted: std::sync::OnceLock<Result<crate::Emitted, crate::EmitError>>,
 }
 
 impl Compilation {
     /// The compile's pure `HostKey -> HostBindingId` mapping.
     pub fn host_bindings(&self) -> &HostBindings {
         self.packages.host_bindings()
+    }
+
+    /// Package-keyed structured diagnostics (empty on a clean compile).
+    pub fn diags(&self) -> &[PackageDiag] {
+        &self.diags
+    }
+
+    /// Render the compile diagnostics against the parsed package files.
+    pub fn render_diags(&self) -> String {
+        self.packages.render_diags(&self.raw_diags)
+    }
+
+    /// The root package's flattened tagged AST JSON; `None` when the root
+    /// package itself has more than one module or the compile failed.
+    pub fn root_ast_json(&self) -> Option<String> {
+        self.packages.root_ast_json(&self.root)
+    }
+
+    /// Structured wasm/text summary derived from `Emitted` metadata
+    /// (never reparses wasm bytes).
+    pub fn wasm_dump(&self) -> String {
+        match self.emit_wasm() {
+            Ok(emitted) => crate::wasm::dump_of(&emitted),
+            Err(_) => String::new(),
+        }
+    }
+
+    /// Emit the one guest core wasm module + its metadata (the result
+    /// is computed once and retained on the compilation).
+    pub fn emit_wasm(&self) -> Result<crate::Emitted, crate::EmitError> {
+        self.emitted
+            .get_or_init(|| crate::wasm::emit_wasm(self))
+            .clone()
     }
 }
 
@@ -321,23 +369,55 @@ impl Compiler {
     /// gates (parse panels, file cycles, doubled spellings) — then
     /// compiles packages in topological order, each resolving its own
     /// imports over its own trees and its dependencies' compiled data,
-    /// and links. Every diagnostic lands in [`GraphOutput::diags`];
-    /// `program` is present only when the list is empty. Each package
-    /// compile copies its own package's name table (N2) — nothing
-    /// accumulates across compiles.
+    /// and links. Every diagnostic lands in [`Compilation::diags`];
+    /// the linked program is present only when the list is empty. Each
+    /// package compile copies its own package's name table (N2) —
+    /// nothing accumulates across compiles.
     pub fn compile(self, root: &Spec) -> Compilation {
         let mut table = PackageTable::default();
         for pkg in self.staged {
             table.load(pkg);
         }
         let host_bindings = crate::host::bindings_of(&table);
-        let graph = crate::graph::Walk::compile(&table, root, &host_bindings);
+        let outcome = crate::graph::Walk::compile(&table, root, &host_bindings);
+        let package_diags: Vec<PackageDiag> = outcome
+            .diags
+            .iter()
+            .map(|d| {
+                let pkg = d
+                    .file
+                    .as_deref()
+                    .and_then(|file| {
+                        table
+                            .rows
+                            .iter()
+                            .find(|(spec, _)| {
+                                let label = table.label(spec);
+                                file == label.as_ref() || file.starts_with(&format!("{label}/"))
+                            })
+                            .map(|(spec, _)| spec.clone())
+                    })
+                    .unwrap_or_else(|| root.clone());
+                PackageDiag {
+                    pkg,
+                    file: d.file.clone().unwrap_or_default(),
+                    start: d.span.lo,
+                    end: d.span.hi,
+                    kind: "error".to_string(),
+                    msg: d.msg.clone(),
+                }
+            })
+            .collect();
         Compilation {
-            graph,
+            diags: package_diags,
+            raw_diags: outcome.diags,
+            root: root.clone(),
             packages: LoadedPackages {
                 table,
                 host_bindings,
             },
+            linked: outcome.linked,
+            emitted: std::sync::OnceLock::new(),
         }
     }
 }
@@ -433,6 +513,13 @@ impl LoadedPackages {
     /// How many packages the view holds — the `Debug` read.
     pub fn package_count(&self) -> usize {
         self.table.rows.len()
+    }
+
+    /// The root package's flattened AST JSON when that package is a
+    /// single module file; `None` for a multi-module root or missing pkg.
+    pub(crate) fn root_ast_json(&self, root: &Spec) -> Option<String> {
+        let pkg = self.table.resolve(root).ok()?;
+        pkg.files.root_ast_json()
     }
 
     /// Render diagnostics against this view's own files: every

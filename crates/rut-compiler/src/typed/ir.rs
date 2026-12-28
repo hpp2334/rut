@@ -290,6 +290,18 @@ pub(crate) struct ChildIr {
     pub(crate) ir: Box<TypedIr>,
 }
 
+/// A compiler-inserted runtime intrinsic typed node: the emitted-copy
+/// placement pass inserts these before wasm codegen (the nodes survive
+/// the async transform); the backend lowers each one explicitly.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum RuntimeIntrinsic {
+    /// a fuel checkpoint against the runtime's `__fuel`/`__fuel_used`
+    /// globals (the inline render's cost units).
+    FuelTick { cost: u64 },
+    /// a self-cancellation checkpoint on the polling future.
+    CancelCheck,
+}
+
 /// The typed IR's one variant per inventory row.
 #[derive(Clone, Debug)]
 pub(crate) enum Kind {
@@ -446,6 +458,233 @@ pub(crate) enum Kind {
         expr: IrNode,
     },
     ErrorStmt,
+    /// a compiler-inserted runtime intrinsic node (never recorded by
+    /// the body walk; the emitted-copy placement pass inserts it).
+    RuntimeIntrinsic {
+        intrinsic: RuntimeIntrinsic,
+    },
+}
+
+impl TypedIr {
+    /// Rewrite every `TypeKey` the typed IR carries through `f` (the
+    /// closed-member normalization pass). Child IRs are rewritten too.
+    pub(crate) fn map_type_keys(&mut self, f: &mut dyn FnMut(TypeKey) -> TypeKey) {
+        self.ret = f(self.ret.clone());
+        for p in &mut self.params {
+            p.ty = f(p.ty.clone());
+        }
+        for b in &mut self.bindings {
+            b.ty = f(b.ty.clone());
+        }
+        for n in &mut self.nodes {
+            n.ty = f(n.ty.clone());
+            if let Some(e) = &mut n.expected {
+                *e = f(e.clone());
+            }
+            map_kind_keys(&mut n.kind, f);
+        }
+    }
+}
+
+fn map_key(k: &mut TypeKey, f: &mut dyn FnMut(TypeKey) -> TypeKey) {
+    *k = f(k.clone());
+}
+
+fn map_iface_key(k: &mut crate::keyed::IfaceKey, f: &mut dyn FnMut(TypeKey) -> TypeKey) {
+    let crate::keyed::IfaceKey::Decl { type_args, .. } = k;
+    for t in type_args {
+        map_key(t, f);
+    }
+}
+
+fn map_body_key(k: &mut crate::keyed::BodyKey, f: &mut dyn FnMut(TypeKey) -> TypeKey) {
+    let crate::keyed::BodyKey::Node { type_args, .. } = k;
+    for t in type_args {
+        map_key(t, f);
+    }
+}
+
+fn map_bound_target(b: &mut crate::keyed::BoundTarget, f: &mut dyn FnMut(TypeKey) -> TypeKey) {
+    match b {
+        crate::keyed::BoundTarget::Iface(i) => map_iface_key(i, f),
+        crate::keyed::BoundTarget::Type(t) => map_key(t, f),
+        crate::keyed::BoundTarget::Union(ts) => {
+            for t in ts {
+                map_key(t, f);
+            }
+        }
+    }
+}
+
+fn map_member_key(k: &mut crate::keyed::MemberKey, f: &mut dyn FnMut(TypeKey) -> TypeKey) {
+    map_key(&mut k.receiver, f);
+    for t in &mut k.type_args {
+        map_key(t, f);
+    }
+    for t in &mut k.sig.params {
+        map_key(t, f);
+    }
+    map_key(&mut k.sig.ret, f);
+    for b in &mut k.sig.requires {
+        map_bound_target(&mut b.bound, f);
+    }
+    if let Some(b) = &mut k.body {
+        map_body_key(b, f);
+    }
+}
+
+fn map_call_keys(call: &mut CallIr, f: &mut dyn FnMut(TypeKey) -> TypeKey) {
+    for t in &mut call.facts.type_args {
+        map_key(t, f);
+    }
+    match &mut call.target {
+        crate::keyed::CallTarget::Free { type_args, .. }
+        | crate::keyed::CallTarget::Host { type_args, .. } => {
+            for t in type_args {
+                map_key(t, f);
+            }
+        }
+        crate::keyed::CallTarget::Method(mk) => map_member_key(mk, f),
+        crate::keyed::CallTarget::FnValue { fn_ty, .. } => map_key(fn_ty, f),
+        crate::keyed::CallTarget::Builtin(_) | crate::keyed::CallTarget::Intrinsic(_) => {}
+        crate::keyed::CallTarget::Interface { iface, .. } => map_iface_key(iface, f),
+        crate::keyed::CallTarget::Open {
+            bound,
+            receiver,
+            method_type_args,
+            ..
+        } => {
+            if let Some(b) = bound {
+                map_bound_target(b, f);
+            }
+            map_key(receiver, f);
+            for t in method_type_args {
+                map_key(t, f);
+            }
+        }
+    }
+}
+
+fn map_plan_keys(plan: &mut PathPlan, f: &mut dyn FnMut(TypeKey) -> TypeKey) {
+    match plan {
+        PathPlan::Local(_) | PathPlan::Defer => {}
+        PathPlan::ConstBits { ty, .. }
+        | PathPlan::ConstStr { ty, .. }
+        | PathPlan::EnumNew { ty, .. } => map_key(ty, f),
+        PathPlan::FieldChain { hops, .. } => {
+            for h in hops {
+                map_key(&mut h.ty, f);
+            }
+        }
+        PathPlan::FnValue { key } => map_body_key(key, f),
+    }
+}
+
+fn map_assign_target(t: &mut AssignTarget, f: &mut dyn FnMut(TypeKey) -> TypeKey) {
+    match t {
+        AssignTarget::Local { ty, .. } => map_key(ty, f),
+        AssignTarget::Chain { hops, last, .. } => {
+            for h in hops {
+                map_key(&mut h.ty, f);
+            }
+            map_key(&mut last.ty, f);
+        }
+        AssignTarget::Field { ty, .. } => map_key(ty, f),
+        AssignTarget::IndexMap { key, val, .. } => {
+            map_key(key, f);
+            map_key(val, f);
+        }
+        AssignTarget::IndexSeq { elem, .. } => map_key(elem, f),
+        AssignTarget::Defer => {}
+    }
+}
+
+fn map_pattern(p: &mut PatternPlan, f: &mut dyn FnMut(TypeKey) -> TypeKey) {
+    match p {
+        PatternPlan::Always | PatternPlan::Never => {}
+        PatternPlan::Lit { ty, scrut_ty, .. } => {
+            map_key(ty, f);
+            map_key(scrut_ty, f);
+        }
+        PatternPlan::Enum { enum_ty, .. } => map_key(enum_ty, f),
+    }
+}
+
+fn map_kind_keys(kind: &mut Kind, f: &mut dyn FnMut(TypeKey) -> TypeKey) {
+    use Kind::*;
+    match kind {
+        Block { .. } | Lit { .. } | Tuple { .. } | FStr { .. } | Unary { .. } | Binary { .. } => {}
+        Path { plan } | SelfExpr { plan, .. } => map_plan_keys(plan, f),
+        Call { call } | Method { call, .. } => map_call_keys(call, f),
+        Field {
+            recv_ty, field_ty, ..
+        } => {
+            map_key(recv_ty, f);
+            map_key(field_ty, f);
+        }
+        Index { recv_ty, elem, .. } => {
+            map_key(recv_ty, f);
+            map_key(elem, f);
+        }
+        Assert { inner_ty, .. } => map_key(inner_ty, f),
+        Assign { target, .. } => map_assign_target(target, f),
+        Lambda { child } | AsyncBlock { child } => child.ir.map_type_keys(f),
+        Record { sty, fields, .. } => {
+            map_key(sty, f);
+            for field in fields {
+                map_key(&mut field.ty, f);
+                if let Some(init) = &mut field.init {
+                    for t in &mut init.type_args {
+                        map_key(t, f);
+                    }
+                }
+            }
+        }
+        ArrayLit { elem, .. } | ArrayRepeat { elem, .. } => map_key(elem, f),
+        WhenExpr {
+            result_ty, arms, ..
+        }
+        | When {
+            result_ty, arms, ..
+        } => {
+            if let Some(t) = result_ty {
+                map_key(t, f);
+            }
+            for a in arms {
+                for p in &mut a.pats {
+                    map_pattern(p, f);
+                }
+            }
+        }
+        Await { elem, .. } => map_key(elem, f),
+        Typeid { ty } => map_key(ty, f),
+        Cast { from, to, .. } => {
+            map_key(from, f);
+            map_key(to, f);
+        }
+        Let { ty, bindings, .. } => {
+            map_key(ty, f);
+            for (_, t) in bindings {
+                map_key(t, f);
+            }
+        }
+        ForOf { loop_bindings, .. } => {
+            for (_, t) in loop_bindings {
+                map_key(t, f);
+            }
+        }
+        ForC { binding, .. } => map_key(&mut binding.1, f),
+        IfExpr { .. }
+        | IfStmt { .. }
+        | While { .. }
+        | Return { .. }
+        | Break
+        | Continue
+        | ExprStmt { .. }
+        | ErrorExpr
+        | ErrorStmt
+        | RuntimeIntrinsic { .. } => {}
+    }
 }
 
 struct Subst<'a> {
@@ -477,10 +716,7 @@ impl Subst<'_> {
             },
             TypeKey::Future(e) => TypeKey::Future(Box::new(self.key(e))),
             TypeKey::IfaceObj(i) => TypeKey::IfaceObj(self.iface(i)),
-            TypeKey::CaptureCell { body, binding } => TypeKey::CaptureCell {
-                body: self.body(body),
-                binding: *binding,
-            },
+            TypeKey::CaptureCell { .. } => k.clone(),
             TypeKey::Derived {
                 source,
                 iface,
@@ -972,6 +1208,9 @@ impl Subst<'_> {
             Continue => Continue,
             ExprStmt { expr } => ExprStmt { expr: *expr },
             ErrorStmt => ErrorStmt,
+            RuntimeIntrinsic { intrinsic } => RuntimeIntrinsic {
+                intrinsic: *intrinsic,
+            },
         }
     }
     fn ir(&self, ir: &TypedIr) -> TypedIr {
@@ -1394,6 +1633,9 @@ impl ReMint<'_> {
             Continue => Continue,
             ExprStmt { expr } => ExprStmt { expr: *expr },
             ErrorStmt => ErrorStmt,
+            RuntimeIntrinsic { intrinsic } => RuntimeIntrinsic {
+                intrinsic: *intrinsic,
+            },
         }
     }
     fn ir(&mut self, ir: &TypedIr) -> TypedIr {

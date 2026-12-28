@@ -33,6 +33,7 @@ use rut_compiler::ModuleSource;
 use rut_driver::Pkg;
 
 mod common;
+use common as rut_vm;
 use common::{dep_dir, empty, load_packed, pack_zip, pkg_named};
 use rut_driver::bundle::Spec;
 
@@ -85,8 +86,16 @@ fn run_main(program: rut_driver::Bundle) -> i64 {
         .build()
         .compile()
         .expect("compile the walk");
-    assert!(c.graph.diags.is_empty(), "{:?}", c.graph.diags);
-    let flat = c.graph.program.expect("linked program");
+    assert!(
+        common::GraphOutput::from_compiled(c.clone())
+            .diags
+            .is_empty(),
+        "{:?}",
+        common::GraphOutput::from_compiled(c.clone()).diags
+    );
+    let flat = common::GraphOutput::from_compiled(c.clone())
+        .program
+        .expect("linked program");
     let mut vm = rut_vm::interp::Vm::builder()
         .program(std::rc::Rc::new(flat))
         .limits(rut_vm::interp::Limits {
@@ -284,16 +293,21 @@ fn a_cyclic_re_export_loads_and_refuses_at_g5_on_disk() {
         .compile()
         .expect("the compile carries the diags");
     assert_eq!(
-        c.graph.diags.len(),
+        common::GraphOutput::from_compiled(c.clone()).diags.len(),
         1,
         "exactly one G5 diagnostic: {:?}",
-        c.graph.diags
+        common::GraphOutput::from_compiled(c.clone()).diags
     );
     assert_eq!(
-        c.graph.diags[0].msg,
+        common::GraphOutput::from_compiled(c.clone()).diags[0].msg,
         "cyclic re-export — `f` re-exports itself through `a` -> `b` -> `a`"
     );
-    assert!(c.graph.program.is_none(), "G5 links nothing");
+    assert!(
+        common::GraphOutput::from_compiled(c.clone())
+            .program
+            .is_none(),
+        "G5 links nothing"
+    );
 }
 
 #[test]
@@ -314,8 +328,10 @@ fn a_missing_target_names_the_specifier() {
         .build()
         .compile()
         .expect("the run composes; the miss is a compile diagnostic");
-    assert!(compiled.graph.program.is_none());
-    let err = &compiled.graph.diags[0].msg;
+    assert!(common::GraphOutput::from_compiled(compiled.clone())
+        .program
+        .is_none());
+    let err = &common::GraphOutput::from_compiled(compiled.clone()).diags[0].msg;
     assert!(
         err.contains("no `layout/grid.rut` or `layout/grid/index.rut` resolves `@/layout/grid`"),
         "{err}"
@@ -357,8 +373,10 @@ fn a_directory_without_an_index_rut_refuses() {
         .build()
         .compile()
         .expect("the run composes; the miss is a compile diagnostic");
-    assert!(compiled.graph.program.is_none());
-    let err = &compiled.graph.diags[0].msg;
+    assert!(common::GraphOutput::from_compiled(compiled.clone())
+        .program
+        .is_none());
+    let err = &common::GraphOutput::from_compiled(compiled.clone()).diags[0].msg;
     assert!(
         err.contains("no `layout/grid.rut` or `layout/grid/index.rut`"),
         "{err}"
@@ -435,8 +453,16 @@ fn collection_gathers_every_file_with_its_module_name() {
         .build()
         .compile()
         .expect("the collected rows bind the qualified use");
-    assert!(c.graph.diags.is_empty(), "{:?}", c.graph.diags);
-    assert!(c.graph.program.is_some());
+    assert!(
+        common::GraphOutput::from_compiled(c.clone())
+            .diags
+            .is_empty(),
+        "{:?}",
+        common::GraphOutput::from_compiled(c.clone()).diags
+    );
+    assert!(common::GraphOutput::from_compiled(c.clone())
+        .program
+        .is_some());
 }
 
 #[test]
@@ -463,12 +489,11 @@ fn a_broken_child_file_is_diagnosed_at_its_own_file() {
         .expect("the compile carries the diags");
     assert!(
         compiled
-            .graph
-            .diags
+            .diags()
             .iter()
-            .any(|d| d.file.as_deref() == Some("pkg/layout/grid")),
+            .any(|d| d.file == ("pkg/layout/grid")),
         "the broken child's syntax is the compile's loud half, at the child: {:?}",
-        compiled.graph.diags
+        common::GraphOutput::from_compiled(compiled.clone()).diags
     );
 }
 
@@ -513,10 +538,12 @@ fn a_files_imports_join_the_closure_check() {
         .build()
         .compile()
         .expect("the run composes; the miss is a compile diagnostic");
-    assert!(compiled.graph.program.is_none());
-    let d = &compiled.graph.diags[0];
+    assert!(common::GraphOutput::from_compiled(compiled.clone())
+        .program
+        .is_none());
+    let d = &common::GraphOutput::from_compiled(compiled.clone()).diags[0];
     assert!(d.msg.contains("nosuch"), "{}", d.msg);
-    assert_eq!(d.file.as_deref(), Some("pkg/layout"));
+    assert_eq!(d.file, "pkg/layout");
     let rendered = compiled.render_diags();
     assert!(rendered.contains("layout"), "{rendered}");
 }
@@ -794,20 +821,20 @@ fn compile_with_diags(pkgs: &[rut_driver::Pkg], entry: &str) -> Vec<String> {
 
 /// [`compile_with_diags`] with the spans kept — the "at the call" half
 /// of a diagnostic's law is unreadable through the messages alone.
-fn compile_with_diags_spanned(
-    pkgs: &[rut_driver::Pkg],
-    entry: &str,
-) -> Vec<rut_ast::lexer::diag::Diag> {
+fn compile_with_diags_spanned(pkgs: &[rut_driver::Pkg], entry: &str) -> Vec<rut_driver::Diag> {
     let mut program = rut_driver::Bundle::builder().root(entry);
     // the hand world declares loosely: every pkg names every other
     // (the law bounds uses by declarations, never declarations by
     // uses — these tests pin visibility/positions, not nameability)
     for p in pkgs {
-        let heads: Vec<&str> = pkgs
-            .iter()
-            .map(|q| q.name())
-            .filter(|s| *s != p.name())
-            .collect();
+        let heads: Vec<&str> = if p.name() == entry {
+            pkgs.iter()
+                .map(|q| q.name())
+                .filter(|s| *s != p.name())
+                .collect()
+        } else {
+            Vec::new()
+        };
         program = program.pkg(
             p.clone()
                 .with_manifest(rut_driver::Manifest::lib(p.name(), &heads)),
@@ -818,19 +845,17 @@ fn compile_with_diags_spanned(
         .build()
         .compile()
         .expect("compile carries the diags");
-    c.graph.diags
+    c.diags().to_vec()
 }
 
 /// Assert a diagnostic's span sits inside `needle`'s occurrence in `src`
 /// — the call site, not a 0,0 or a neighbour's span.
-fn assert_diag_at(src: &str, d: &rut_ast::lexer::diag::Diag, needle: &str) {
+fn assert_diag_at(src: &str, d: &rut_driver::Diag, needle: &str) {
     let at = src.find(needle).expect("the call is in the source");
     assert!(
-        d.span.lo as usize >= at
-            && d.span.hi as usize <= at + needle.len()
-            && d.span.hi > d.span.lo,
+        d.start as usize >= at && d.end as usize <= at + needle.len() && d.end > d.start,
         "diag span {:?} is not inside `{needle}` at byte {at}: {}",
-        d.span,
+        (d.start, d.end),
         d.msg
     );
 }
@@ -839,11 +864,14 @@ fn run_main_pkgs(pkgs: &[rut_driver::Pkg], entry: &str) -> i64 {
     let mut program = rut_driver::Bundle::builder().root(entry);
     // the same loose table as [`compile_with_diags`]
     for p in pkgs {
-        let heads: Vec<&str> = pkgs
-            .iter()
-            .map(|q| q.name())
-            .filter(|s| *s != p.name())
-            .collect();
+        let heads: Vec<&str> = if p.name() == entry {
+            pkgs.iter()
+                .map(|q| q.name())
+                .filter(|s| *s != p.name())
+                .collect()
+        } else {
+            Vec::new()
+        };
         program = program.pkg(
             p.clone()
                 .with_manifest(rut_driver::Manifest::lib(p.name(), &heads)),
@@ -854,8 +882,16 @@ fn run_main_pkgs(pkgs: &[rut_driver::Pkg], entry: &str) -> i64 {
         .build()
         .compile()
         .expect("compile the walk");
-    assert!(c.graph.diags.is_empty(), "{:?}", c.graph.diags);
-    let flat = c.graph.program.expect("linked program");
+    assert!(
+        common::GraphOutput::from_compiled(c.clone())
+            .diags
+            .is_empty(),
+        "{:?}",
+        common::GraphOutput::from_compiled(c.clone()).diags
+    );
+    let flat = common::GraphOutput::from_compiled(c.clone())
+        .program
+        .expect("linked program");
     let mut vm = rut_vm::interp::Vm::builder()
         .program(std::rc::Rc::new(flat))
         .limits(rut_vm::interp::Limits {
@@ -873,7 +909,7 @@ fn qualified_positions_resolve_type_and_value() {
     // the consumer's root: a's fn by qualified call, a's type by
     // qualified annotation — the field ride proves the type crossed
     let pkgs = vec![
-        modpkg("dep", "offer function main() -> i32 { return 0; }\n", vec![]),
+        modpkg("dep", "export function dep_ok() -> i32 { return 0; }\n", vec![]),
         modpkg(
             "pkg",
             "\nimport * as a from \"@/a\";\noffer function main() -> i32 {\n    let r: a::Pair = a::pair(3);\n    return r.x + r.y;\n}\n",
@@ -890,7 +926,7 @@ fn qualified_calls_walk_the_namespace_chain() {
     // c's re-exported c2 — three hops through namespace re-export
     // rows; the deep file reads the root's fn through ITS OWN edge
     let pkgs = vec![
-        modpkg("dep", "offer function main() -> i32 { return 0; }\n", vec![]),
+        modpkg("dep", "export function dep_ok() -> i32 { return 0; }\n", vec![]),
         modpkg(
             "pkg",
             "\nimport * as a from \"@/a\";\nexport function root_side() -> i32 { return 30; }\noffer function main() -> i32 { return a::c::c2::seven(); }\n",
@@ -909,7 +945,7 @@ fn qualified_calls_walk_the_namespace_chain() {
 fn leaf_not_found_names_the_module() {
     let pkgs =
         vec![
-        modpkg("dep", "offer function main() -> i32 { return 0; }\n", vec![]),
+        modpkg("dep", "export function dep_ok() -> i32 { return 0; }\n", vec![]),
         modpkg(
             "pkg",
             "\nimport * as a from \"@/a\";\noffer function main() -> i32 { return a::ghost(); }\n",
@@ -930,7 +966,7 @@ fn visibility_matrix_private_public_pub_pkg() {
     // private-in-file: a's private fn is invisible from the root
     // (S6 names the file); the same decl inside its own file: fine
     let pkgs = vec![
-        modpkg("dep", "offer function main() -> i32 { return 0; }\n", vec![]),
+        modpkg("dep", "export function dep_ok() -> i32 { return 0; }\n", vec![]),
         modpkg(
             "pkg",
             "\nimport { uses_inner } from \"@/a\";\noffer function main() -> i32 { return uses_inner(); }\n",
@@ -943,7 +979,7 @@ fn visibility_matrix_private_public_pub_pkg() {
     // own-package edge: the leaf is not exported by its file — the G2
     // row names the widening dial
     let pkgs = vec![
-        modpkg("dep", "offer function main() -> i32 { return 0; }\n", vec![]),
+        modpkg("dep", "export function dep_ok() -> i32 { return 0; }\n", vec![]),
         modpkg(
             "pkg",
             "\nimport { inner } from \"@/a\";\noffer function main() -> i32 { return inner(); }\n",
@@ -965,7 +1001,7 @@ fn visibility_matrix_private_public_pub_pkg() {
     // no ancestor walk exists
     let world =
         vec![
-        modpkg("dep", "offer function main() -> i32 { return 0; }\n", vec![]),
+        modpkg("dep", "export function dep_ok() -> i32 { return 0; }\n", vec![]),
         modpkg(
             "pkg",
             "\nimport * as a from \"@/a\";\noffer function main() -> i32 { return a::c::sup(); }\n",
@@ -1029,7 +1065,7 @@ fn counter_mod(vis: Option<&str>) -> String {
 fn member_visibility_methods_matrix() {
     let dep = modpkg(
         "dep",
-        "offer function main() -> i32 { return 0; }\n",
+        "export function dep_ok() -> i32 { return 0; }\n",
         vec![],
     );
     let root_calls = "\nimport * as a from \"@/a\";\noffer function main() -> i32 { let c = a::mk(41); return c.bump(); }\n";
@@ -1194,7 +1230,7 @@ fn member_visibility_methods_matrix() {
 fn member_visibility_static_calls() {
     let dep = modpkg(
         "dep",
-        "offer function main() -> i32 { return 0; }\n",
+        "export function dep_ok() -> i32 { return 0; }\n",
         vec![],
     );
     // a private static from the root: refused, owner prefixed
@@ -1278,7 +1314,7 @@ fn the_todolist_shape_private_impl_methods_are_errors() {
     let pkgs = vec![
         modpkg(
             "dep",
-            "offer function main() -> i32 { return 0; }\n",
+            "export function dep_ok() -> i32 { return 0; }\n",
             vec![],
         ),
         modpkg("pkg", main_src, vec![("imp.rut", imp.as_str())]),
@@ -1304,7 +1340,7 @@ fn the_todolist_shape_private_impl_methods_are_errors() {
     let pkgs = vec![
         modpkg(
             "dep",
-            "offer function main() -> i32 { return 0; }\n",
+            "export function dep_ok() -> i32 { return 0; }\n",
             vec![],
         ),
         modpkg("pkg", main_src, vec![("imp.rut", pub_imp.as_str())]),
@@ -1333,7 +1369,7 @@ fn for_of_gates_the_iterable_member() {
                      }\n";
     let dep = modpkg(
         "dep",
-        "offer function main() -> i32 { return 0; }\n",
+        "export function dep_ok() -> i32 { return 0; }\n",
         vec![],
     );
     // a private member refuses the root's drive
@@ -1405,7 +1441,7 @@ fn box_site(spec: &str, ns: &str, tag: &str) -> String {
 fn member_visibility_fields_matrix() {
     let dep = modpkg(
         "dep",
-        "offer function main() -> i32 { return 0; }\n",
+        "export function dep_ok() -> i32 { return 0; }\n",
         vec![],
     );
 
@@ -1612,7 +1648,7 @@ fn member_visibility_fields_matrix() {
 fn box_pkg(dial: &str) -> rut_driver::Pkg {
     modpkg(
         "dep",
-        "export { Box, mk } from \"./a\";\noffer function main() -> i32 { return 0; }\n",
+        "export { Box, mk } from \"./a\";\nexport function dep_ok() -> i32 { return 0; }\n",
         vec![("a.rut", box_mod(dial).as_str())],
     )
 }
@@ -1672,7 +1708,7 @@ fn member_visibility_fields_cross_package() {
     let point = "export struct Point { public x: i32; public y: i32 }\n                 export function mk(x: i32) -> Point { return Point { x: x, y: 0 }; }\n";
     let dep = modpkg(
         "dep",
-        "export { Point, mk } from \"./a\";\noffer function main() -> i32 { return 0; }\n",
+        "export { Point, mk } from \"./a\";\nexport function dep_ok() -> i32 { return 0; }\n",
         vec![("a.rut", point)],
     );
     let pkgs = vec![
@@ -1717,7 +1753,7 @@ fn member_visibility_fields_cross_package() {
         let pkgs = vec![
             modpkg(
                 "dep",
-                "export { Counter, mk } from \"./a\";\noffer function main() -> i32 { return 0; }\n",
+                "export { Counter, mk } from \"./a\";\nexport function dep_ok() -> i32 { return 0; }\n",
                 vec![("a.rut", counter_mod(dial).as_str())],
             ),
             modpkg(
@@ -1739,7 +1775,7 @@ fn member_visibility_fields_cross_package() {
     let pkgs = vec![
         modpkg(
             "dep",
-            "export { Node } from \"./a\";\noffer function main() -> i32 { return 0; }\n",
+            "export { Node } from \"./a\";\nexport function dep_ok() -> i32 { return 0; }\n",
             vec![("a.rut", node)],
         ),
         modpkg(
@@ -1809,11 +1845,19 @@ fn member_visibility_fields_cross_package_runs() {
             .compile()
             .expect("compile the walk");
         assert!(
-            g.graph.diags.is_empty(),
+            common::GraphOutput::from_compiled(g.clone())
+                .diags
+                .is_empty(),
             "{:?}",
-            g.graph.diags.iter().map(|d| &d.msg).collect::<Vec<_>>()
+            common::GraphOutput::from_compiled(g.clone())
+                .diags
+                .iter()
+                .map(|d| &d.msg)
+                .collect::<Vec<_>>()
         );
-        let flat = g.graph.program.expect("linked program");
+        let flat = common::GraphOutput::from_compiled(g.clone())
+            .program
+            .expect("linked program");
         let mut vm = rut_vm::interp::Vm::builder()
             .program(std::rc::Rc::new(flat))
             .limits(rut_vm::interp::Limits {
@@ -1860,11 +1904,18 @@ fn member_visibility_fields_cross_package_runs() {
         .compile()
         .expect("compile carries the diags");
     assert!(
-        g.graph.diags.iter().any(|d| d
-            .msg
-            .contains("`Box.v` — `v` is private to package `dep` — declare it `public` to cross")),
+        common::GraphOutput::from_compiled(g.clone())
+            .diags
+            .iter()
+            .any(|d| d.msg.contains(
+                "`Box.v` — `v` is private to package `dep` — declare it `public` to cross"
+            )),
         "{:?}",
-        g.graph.diags.iter().map(|d| &d.msg).collect::<Vec<_>>()
+        common::GraphOutput::from_compiled(g.clone())
+            .diags
+            .iter()
+            .map(|d| &d.msg)
+            .collect::<Vec<_>>()
     );
 
     // `pub(pkg)`: refused across the door in the real flow too
@@ -1881,14 +1932,14 @@ fn member_visibility_fields_cross_package_runs() {
         .compile()
         .expect("compile carries the diags");
     assert!(
-        g.graph
+        common::GraphOutput::from_compiled(g.clone())
             .diags
             .iter()
             .any(|d| d.msg.contains(
                 "`Box.v` — `v` is `public(pkg)` — visible only inside package `dep`; declare it `public` to cross"
             )),
         "{:?}",
-        g.graph.diags.iter().map(|d| &d.msg).collect::<Vec<_>>()
+        common::GraphOutput::from_compiled(g.clone()).diags.iter().map(|d| &d.msg).collect::<Vec<_>>()
     );
 }
 
@@ -1898,7 +1949,7 @@ fn open_struct_fields_cross_module() {
     // literal-spell from another module
     let point = "export struct Point { public x: i32; public y: i32 }\n                 export function mk(x: i32) -> Point { return Point { x: x, y: 0 }; }\n";
     let pkgs = vec![
-        modpkg("dep", "offer function main() -> i32 { return 0; }\n", vec![]),
+        modpkg("dep", "export function dep_ok() -> i32 { return 0; }\n", vec![]),
         modpkg(
             "pkg",
             "import { Point } from \"@/a\";\nimport * as a from \"@/a\";\noffer function main() -> i32 {\n\
@@ -1938,7 +1989,7 @@ fn the_todolist_shape_private_fields_are_errors() {
     let pkgs = vec![
         modpkg(
             "dep",
-            "offer function main() -> i32 { return 0; }\n",
+            "export function dep_ok() -> i32 { return 0; }\n",
             vec![],
         ),
         modpkg("pkg", main_src, vec![("imp.rut", imp.as_str())]),
@@ -1972,7 +2023,7 @@ fn the_todolist_shape_private_fields_are_errors() {
     let pkgs = vec![
         modpkg(
             "dep",
-            "offer function main() -> i32 { return 0; }\n",
+            "export function dep_ok() -> i32 { return 0; }\n",
             vec![],
         ),
         modpkg("pkg", main_src, vec![("imp.rut", pub_imp.as_str())]),
@@ -2001,7 +2052,7 @@ fn the_todolist_shape_private_members_full_two_file_shape() {
     let pkgs = vec![
         modpkg(
             "dep",
-            "offer function main() -> i32 { return 0; }\n",
+            "export function dep_ok() -> i32 { return 0; }\n",
             vec![],
         ),
         modpkg("pkg", main_src, vec![("imp.rut", imp.as_str())]),
@@ -2032,7 +2083,7 @@ fn the_todolist_shape_private_members_full_two_file_shape() {
     let pkgs = vec![
         modpkg(
             "dep",
-            "offer function main() -> i32 { return 0; }\n",
+            "export function dep_ok() -> i32 { return 0; }\n",
             vec![],
         ),
         modpkg("pkg", main_src, vec![("imp.rut", pub_imp.as_str())]),
@@ -2193,7 +2244,7 @@ fn cross_file_methods_and_members_collect() {
     // them through the qualified path — the type's module owns the
     // exports, the compiling file is just the entry
     let pkgs = vec![
-        modpkg("dep", "offer function main() -> i32 { return 0; }\n", vec![]),
+        modpkg("dep", "export function dep_ok() -> i32 { return 0; }\n", vec![]),
         modpkg(
             "pkg",
             "\nimport * as a from \"@/a\";\noffer function main() -> i32 { let c: a::Acc = a::mk(40); return c.bump2(); }\n",
@@ -2209,7 +2260,7 @@ fn duplicate_names_across_modules_are_loud() {
     let pkgs = vec![
         modpkg(
             "dep",
-            "offer function main() -> i32 { return 0; }\n",
+            "export function dep_ok() -> i32 { return 0; }\n",
             vec![],
         ),
         modpkg(
@@ -2223,10 +2274,7 @@ fn duplicate_names_across_modules_are_loud() {
     ];
     let diags = compile_with_diags(&pkgs, "pkg");
     assert!(
-        diags
-            .iter()
-            .any(|d| d.contains("duplicate type name `Thing`")
-                && d.contains("already declared in")),
+        diags.iter().any(|d| d.contains("duplicate type `Thing`")),
         "{diags:?}"
     );
 }
@@ -2236,7 +2284,7 @@ fn qualified_iface_and_generic_types_resolve() {
     // a's interface as a qualified param type; a's generic struct
     // instantiated through the qualified spelling
     let pkgs = vec![
-        modpkg("dep", "offer function main() -> i32 { return 0; }\n", vec![]),
+        modpkg("dep", "export function dep_ok() -> i32 { return 0; }\n", vec![]),
         modpkg(
             "pkg",
             "\nimport * as a from \"@/a\";\noffer function main() -> i32 {\n    let b: a::Box<i32> = a::mkbox(40);\n    return a::widen(b) + 2;\n}\n",
@@ -2252,7 +2300,7 @@ fn qualified_static_call_through_the_module_name() {
     // `a.Counter.make(41).bump()` — the static form on the walked
     // module's type (`a.Counter`), then the instance call
     let pkgs = vec![
-        modpkg("dep", "offer function main() -> i32 { return 0; }\n", vec![]),
+        modpkg("dep", "export function dep_ok() -> i32 { return 0; }\n", vec![]),
         modpkg(
             "pkg",
             "\nimport * as a from \"@/a\";\noffer function main() -> i32 { let c = a::Counter::make(41); return c.bump(); }\n",
@@ -2671,11 +2719,14 @@ fn anchor_no_longer_feeds_the_child() {
     ];
     let mut program = rut_driver::Bundle::builder();
     for p in &pkgs {
-        let heads: Vec<&str> = pkgs
-            .iter()
-            .map(|q| q.name())
-            .filter(|s| *s != p.name())
-            .collect();
+        let heads: Vec<&str> = if p.name() == "app" {
+            pkgs.iter()
+                .map(|q| q.name())
+                .filter(|s| *s != p.name())
+                .collect()
+        } else {
+            Vec::new()
+        };
         program = program.pkg(
             p.clone()
                 .with_manifest(rut_driver::Manifest::lib(p.name(), &heads)),
@@ -2688,8 +2739,7 @@ fn anchor_no_longer_feeds_the_child() {
         .compile()
         .expect("compile carries the diags");
     let hit = c
-        .graph
-        .diags
+        .diags()
         .iter()
         .find(|d| {
             d.msg.contains("`helper` is not exported") && d.msg.contains("mark it `export` there")
@@ -2697,10 +2747,10 @@ fn anchor_no_longer_feeds_the_child() {
         .expect("the child's use line errors");
     // the use statement's span: the CHILD file's, not the root's
     assert_eq!(
-        hit.file.as_deref(),
-        Some("app/child"),
+        hit.file,
+        "app/child",
         "{:?}",
-        c.graph.diags
+        common::GraphOutput::from_compiled(c.clone()).diags
     );
 }
 

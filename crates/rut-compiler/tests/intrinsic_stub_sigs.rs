@@ -1,42 +1,54 @@
-//! The stub-signature law's pin: a bodiless member's signature resolves
-//! under its instantiation's substitution. Before the law, every compile
-//! recorded three `unknown type `T`` diagnostics for builtin's `Weak<T>`
-//! and dropped them at the unit door, and every linked program shipped two
-//! junk rows (`?<err>`, `Weak<<err>>`) at the tail of builtin's block.
+//! The stub-signature law's pin: a bodiless intrinsic member's signature
+//! resolves under its instantiation's substitution, lowers to the runtime's
+//! builtin exports, and mints no host demand row.
 
-use rut_compiler::GraphOutput;
+use rut_compiler::{Compilation, Compiler, Manifest, ModuleSource, Spec, StagedPkg};
 
-/// One source pkg over the auto core — the linked graph (the load
-/// `tests/param_trait_impls.rs` spells).
-fn compile(src: &str) -> GraphOutput {
-    match rut_driver::Session::builder()
-        .bundle(rut_driver::BundleBuilder::module("test", src).build())
-        .build()
-        .compile()
-    {
-        Ok(c) => c.graph,
-        Err(e) => GraphOutput {
-            diags: vec![rut_ast::lexer::diag::Diag::new(
-                rut_ast::lexer::span::Span::new(0, 0),
-                e.msg,
-            )],
-            program: None,
-        },
+fn spec(name: &str, hash: u64) -> Spec {
+    Spec::of(name, hash).expect("a package name")
+}
+
+fn minimal_builtin() -> StagedPkg {
+    StagedPkg {
+        spec: spec("builtin", 1),
+        files: vec![ModuleSource::root(
+            "export intrinsic struct Future<T> {}\n\
+             export intrinsic struct Weak<T> {\n\
+             \x20   public function new(v: T) -> Weak<T>;\n\
+             \x20   public function upgrade(self) -> ?T;\n\
+             }\n\
+             export intrinsic struct StackTrace {\n\
+             \x20   public function capture() -> StackTrace;\n\
+             \x20   public function len(self) -> i32;\n\
+             \x20   public function name(self, i: i32) -> str;\n\
+             \x20   public function line(self, i: i32) -> i32;\n\
+             \x20   public function col(self, i: i32) -> i32;\n\
+             \x20   public function render(self) -> str;\n\
+             }\n"
+            .to_string(),
+        )],
+        manifest: Manifest::lib("builtin", &[]),
+        declared_by: None,
+        engine_builtin: true,
     }
 }
 
-/// Every row of the table past the boot rows, spelled `row: name` —
-/// the boot rows carry the one legitimate `<err>` poison row.
-fn err_rows_outside_boot(program: &rut_ir::program::Program) -> Vec<String> {
-    program
-        .types
-        .rows
-        .iter()
-        .enumerate()
-        .skip(rut_ir::types::BOOT_LEN as usize)
-        .filter(|(_, row)| row.name.text.contains("<err>"))
-        .map(|(i, row)| format!("row {i}: {}", row.name.text))
-        .collect()
+fn compile(src: &str) -> Compilation {
+    let app = spec("test", 0);
+    let mut compiler = Compiler::new();
+    compiler.add_pkg(minimal_builtin());
+    compiler.add_pkg(StagedPkg {
+        spec: app.clone(),
+        files: vec![ModuleSource::root(src.to_string())],
+        manifest: Manifest::lib("test", &[]),
+        declared_by: None,
+        engine_builtin: false,
+    });
+    compiler.compile(&app)
+}
+
+fn wasm_contains(module: &[u8], needle: &str) -> bool {
+    module.windows(needle.len()).any(|w| w == needle.as_bytes())
 }
 
 const TILE: &str = "struct Tile { public n: i32 = 0; }\n";
@@ -44,13 +56,10 @@ const TILE: &str = "struct Tile { public n: i32 = 0; }\n";
 #[test]
 fn a_generic_intrinsic_members_stub_resolves_under_its_substitution() {
     let out = compile("offer function main() -> i32 {\n    return 0;\n}\n");
-    assert!(out.diags.is_empty(), "{:?}", out.diags);
-    let program = out.program.expect("a linked program");
-    assert_eq!(
-        err_rows_outside_boot(&program),
-        Vec::<String>::new(),
-        "no junk <err> rows outside the boot block"
-    );
+    assert!(out.diags().is_empty(), "{:?}", out.diags());
+    let emitted = out.emit_wasm().expect("the linked program emits");
+    assert!(out.wasm_dump().contains("offer main"));
+    assert!(emitted.host_demands.is_empty());
 }
 
 #[test]
@@ -69,24 +78,22 @@ fn the_generic_path_instantiates_the_stub_per_concrete_type() {
          }}\n"
     );
     let out = compile(&src);
-    assert!(out.diags.is_empty(), "{:?}", out.diags);
-    let program = out.program.expect("a linked program");
-    assert_eq!(
-        err_rows_outside_boot(&program),
-        Vec::<String>::new(),
-        "the generic member's carried signature resolves without a junk row",
+    assert!(out.diags().is_empty(), "{:?}", out.diags());
+    let emitted = out.emit_wasm().expect("generic Weak specializes and emits");
+    assert!(
+        wasm_contains(&emitted.module, "rut_runtime_weak_new")
+            && wasm_contains(&emitted.module, "rut_runtime_weak_upgrade"),
+        "Weak rows lower to runtime builtin exports"
     );
-    for host in ["builtin:weak_new", "builtin:weak_upgrade"] {
-        let f = program
-            .funcs
-            .iter()
-            .find_map(|f| match f {
-                rut_ir::program::Func::Host(h) if h.label.as_ref() == host => Some(h),
-                _ => None,
-            })
-            .unwrap_or_else(|| panic!("the host row `{host}` ships"));
-        assert!(f.params.len() <= 2, "`{host}` is a plain host row");
-    }
+    assert!(
+        !wasm_contains(&emitted.module, "builtin:weak_new")
+            && !wasm_contains(&emitted.module, "Weak$"),
+        "no declaration-stub host label or row ships"
+    );
+    assert!(
+        emitted.host_demands.is_empty(),
+        "builtin intrinsic rows are excluded from host demands"
+    );
 }
 
 #[test]
@@ -98,41 +105,16 @@ fn the_plain_intrinsic_member_lowers_to_its_engine_native_row() {
          \x20   return t.len();\n\
          }\n",
     );
-    assert!(out.diags.is_empty(), "{:?}", out.diags);
-    let program = out.program.expect("a linked program");
-    // The declaration-stub model is gone: every StackTrace member lowers
-    // through the NativeEntry table (`capture` is Mint, `len` is
-    // SlotHost), and the synthesized EngineNative rows carry the table's
-    // wire signature with no stub body.
+    assert!(out.diags().is_empty(), "{:?}", out.diags());
+    let emitted = out.emit_wasm().expect("StackTrace lowers and emits");
     assert!(
-        program.funcs.iter().all(|f| match f {
-            rut_ir::program::Func::Rut(fc) => !fc.name.starts_with("StackTrace$"),
-            rut_ir::program::Func::Host(_) => true,
-        }),
+        wasm_contains(&emitted.module, "rut_runtime_stack_trace_capture")
+            && wasm_contains(&emitted.module, "rut_runtime_stack_trace_len"),
+        "StackTrace members lower to runtime builtin exports"
+    );
+    assert!(
+        !wasm_contains(&emitted.module, "StackTrace$"),
         "no declaration-stub row ships"
     );
-    let capture = program
-        .funcs
-        .iter()
-        .find_map(|f| match f {
-            rut_ir::program::Func::Host(h) if h.label.as_ref() == "builtin:capture_stacktrace" => {
-                Some(h)
-            }
-            _ => None,
-        })
-        .expect("the capture Mint host row ships under its label");
-    assert_eq!(capture.label.as_ref(), "builtin:capture_stacktrace");
-    assert!(capture.params.is_empty(), "{:?}", capture.params);
-    assert_eq!(capture.ret, rut_ir::types::TY_OPAQUE);
-    let len = program
-        .funcs
-        .iter()
-        .find_map(|f| match f {
-            rut_ir::program::Func::Host(h) if h.label.as_ref() == "builtin:trace_len" => Some(h),
-            _ => None,
-        })
-        .expect("the len SlotHost host row ships under its label");
-    assert_eq!(len.label.as_ref(), "builtin:trace_len");
-    assert_eq!(len.params, vec![rut_ir::types::TY_OPAQUE]);
-    assert_eq!(len.ret, rut_ir::types::TY_I32);
+    assert!(emitted.host_demands.is_empty());
 }

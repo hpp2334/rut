@@ -2,11 +2,11 @@
 
 Reference counting frees an object when its strong count reaches zero
 ([the Rc heap](rc-heap.md)). A strong cycle never reaches zero — so
-**strong cycles leak until the `Vm` is dropped**. rut states this as a
-rule instead of hiding it behind a collector: the heap stays trivially
-simple, destructors stay exactly deterministic, and `Weak<T>` gives the
-two shapes that cause accidental cycles — back-pointers and caches — a
-first-struct answer.
+**strong cycles leak until the engine session is torn down**. rut states
+this as a rule instead of hiding it behind a collector: the heap stays
+trivially simple, destructors stay exactly deterministic, and `Weak<T>`
+gives the two shapes that cause accidental cycles — back-pointers and
+caches — a first-struct answer.
 
 ## Cycle policy
 
@@ -145,17 +145,18 @@ code. They exist for caches, observers, and back-pointers.
 
 - **rc discipline** is asserted in debug builds: retain/release pairing,
   no underflow, no double destruction.
-- **Shutdown leak report**: at `Vm::drop`, surviving non-immortal
-  objects are reported grouped by type, with allocation sites in debug
-  builds — the primary tool for finding leaked cycles. Deterministic
-  execution means a leak reproduces exactly.
-- The host can read live usage at any time
-  (`vm.heap_usage()`, [resource limits](resource-limits.md)).
-- Fuzz targets assert no crash and that destructor counts match
-  allocations minus reported survivors.
+- **Static data is immortal and unweakable**: a `Weak` observing a static
+  address (a `str` literal cell) yields `nil`. Composite/bytes literals
+  allocate fresh heap cells and behave like any other cell.
+- **Session teardown**: a terminal reset drops and recreates the guest
+  Store/Memory/Table, so the whole runtime heap — cycles included — dies
+  with the memory. There is no per-object shutdown sweep in the shipped
+  surface.
+- The host can read live heap usage at any time
+  (`HostEngine::heap_used()`, [resource limits](resource-limits.md)).
 
-Status: the `Weak<T>` surface above is shipped; the shutdown report and
-per-type live counts are the specified diagnostics tier.
+Status: the `Weak<T>` surface above is shipped; a per-type shutdown leak
+report is a future diagnostics tier, not a current API.
 
 If real code ever demands more, a collector could return only as a
 separate, opt-in module — the heap assumes nothing of it today.

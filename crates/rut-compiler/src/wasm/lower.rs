@@ -1,0 +1,4229 @@
+//! Typed IR → backend plan lowering. Sync bodies lower to structured
+//! statements; async bodies lower to a state-record poll machine.
+
+use std::collections::HashMap;
+
+use rut_ir::types::{PrimTy, TyKind, TypeId, TY_BOOL, TY_I32, TY_NIL, TY_U32};
+use rut_ir::{sym, IdentId};
+
+use crate::keyed::{BindingId, BodyKey, BuiltinOp, CallTarget, NativeTable, TypeKey};
+use crate::link::{Linked, LinkedBodyCode};
+use crate::typed::{
+    AssignTarget, BinKind, CallIr, ChildIr, FStrPart, IrNode, Kind, LitVal, LocalRef, PathPlan,
+    PatternPlan, RecvIr, RuntimeIntrinsic, SliceKindIr, TypedIr, UnKind,
+};
+use crate::wasm::captures;
+use crate::wasm::ctx::Ctx;
+use crate::wasm::plan::*;
+use crate::wasm::{builtin_export, EmitError};
+
+pub(crate) struct ProgramBuilder {
+    pub(crate) funcs: Vec<Option<FuncPlan>>,
+    pub(crate) tables: Vec<TableTarget>,
+    table_map: HashMap<TableTarget, u32>,
+    pub(crate) offers: Vec<OfferPlan>,
+    pub(crate) direct_funcs: HashMap<BodyKey, usize>,
+    pub(crate) lambda_funcs: HashMap<BodyKey, usize>,
+    pub(crate) release_funcs: HashMap<BodyKey, usize>,
+    pub(crate) poll_funcs: Vec<(u32, usize)>,
+    lowered: HashMap<BodyKey, LoweredInfo>,
+}
+
+#[derive(Clone, Debug)]
+enum LoweredInfo {
+    Direct,
+    Lambda,
+    Async(AsyncInfo),
+}
+
+#[derive(Clone, Debug)]
+pub(crate) struct AsyncInfo {
+    pub(crate) state_desc: TypeId,
+    pub(crate) poll_id: u32,
+    pub(crate) release_table: u32,
+    pub(crate) capture_offsets: Vec<u32>,
+}
+
+impl ProgramBuilder {
+    fn new() -> ProgramBuilder {
+        ProgramBuilder {
+            funcs: Vec::new(),
+            tables: Vec::new(),
+            table_map: HashMap::new(),
+            offers: Vec::new(),
+            direct_funcs: HashMap::new(),
+            lambda_funcs: HashMap::new(),
+            release_funcs: HashMap::new(),
+            poll_funcs: Vec::new(),
+            lowered: HashMap::new(),
+        }
+    }
+
+    fn reserve_func(&mut self) -> usize {
+        self.funcs.push(None);
+        self.funcs.len() - 1
+    }
+
+    pub(crate) fn table_slot(&mut self, target: TableTarget) -> Result<u32, EmitError> {
+        if let Some(&idx) = self.table_map.get(&target) {
+            return Ok(idx);
+        }
+        let idx = self.tables.len() as u32 + 1;
+        self.tables.push(target.clone());
+        self.table_map.insert(target, idx);
+        Ok(idx)
+    }
+}
+
+pub(crate) fn lower_program(
+    ctx: &mut Ctx<'_>,
+    linked: &Linked,
+) -> Result<LoweredProgram, EmitError> {
+    let mut builder = ProgramBuilder::new();
+    // lower every root body first
+    for (row_idx, body) in linked.bodies.iter().enumerate() {
+        let LinkedBodyCode::Rut { ir, .. } = &body.code else {
+            continue;
+        };
+        let is_child = matches!(
+            body.key,
+            BodyKey::Node { ref node, .. }
+                if matches!(
+                    node.node.kind,
+                    rut_ast::NodeKindId::Lambda
+                        | rut_ast::NodeKindId::Block
+                        | rut_ast::NodeKindId::AsyncBlock
+                )
+        );
+        if is_child {
+            continue;
+        }
+        let _ = row_idx;
+        lower_body_impl(ctx, &mut builder, body.key.clone(), ir, Role::Direct, &[])?;
+    }
+    // any child bodies reachable only through previously lowered roots are
+    // already lowered recursively; a remaining child has no owner path
+    for body in &linked.bodies {
+        let LinkedBodyCode::Rut { ir, .. } = &body.code else {
+            continue;
+        };
+        if !builder.lowered.contains_key(&body.key) {
+            let role = match body.key {
+                BodyKey::Node { ref node, .. } if node.node.kind == rut_ast::NodeKindId::Lambda => {
+                    Role::Lambda
+                }
+                _ => {
+                    return Err(EmitError::new(format!(
+                        "linked body `{}` was not reachable from a root body",
+                        body.key.key_desc()
+                    )))
+                }
+            };
+            // Lambda with no parent capture information: derive from its own use types is
+            // not possible; lower with empty captures only if it truly captures none.
+            let caps = captures::captures(ir);
+            if caps.is_empty() {
+                lower_body_impl(ctx, &mut builder, body.key.clone(), ir, role, &[])?;
+            } else {
+                return Err(EmitError::new(format!(
+                    "lambda body `{}` has captures but no lowering parent",
+                    body.key.key_desc()
+                )));
+            }
+        }
+    }
+    // runtime table targets: every disposal thunk and every filled
+    // interface method body gets a guest funcref table slot.
+    for d in connected_disposal_bodies(linked) {
+        builder.table_slot(TableTarget::Disposal(d))?;
+    }
+    for b in connected_interface_bodies(linked) {
+        builder.table_slot(TableTarget::Interface(b))?;
+    }
+    // offers: unique names + unique export symbols
+    let mut offer_names: HashMap<String, ()> = HashMap::new();
+    let mut offered: Vec<(String, BodyKey)> = Vec::new();
+    for (name, body_fid) in &linked.offers {
+        if offer_names.insert(name.clone(), ()).is_some() {
+            return Err(EmitError::new(format!(
+                "duplicate callable offer name `{name}`"
+            )));
+        }
+        let body = linked
+            .bodies
+            .get(*body_fid as usize)
+            .ok_or_else(|| EmitError::new(format!("offer `{name}` names no body")))?;
+        offered.push((name.clone(), body.key.clone()));
+    }
+    for (i, (name, key)) in offered.into_iter().enumerate() {
+        let direct = *builder
+            .direct_funcs
+            .get(&key)
+            .ok_or_else(|| EmitError::new(format!("offer `{name}` has no direct body")))?;
+        builder.offers.push(OfferPlan {
+            name,
+            export_symbol: format!("rut_offer_{i}"),
+            body: key.clone(),
+            direct_fn: direct,
+            params: Vec::new(),
+            ret: TY_NIL,
+        });
+    }
+    // fix offer metadata from linked body rows
+    for offer in &mut builder.offers {
+        let body = linked
+            .bodies
+            .iter()
+            .find(|b| b.key == offer.body)
+            .ok_or_else(|| EmitError::new("offer body vanished"))?;
+        if let LinkedBodyCode::Rut { params, ret, .. } = &body.code {
+            offer.params = params.clone();
+            offer.ret = *ret;
+        }
+    }
+    Ok(LoweredProgram {
+        funcs: builder
+            .funcs
+            .into_iter()
+            .map(|f| f.ok_or_else(|| EmitError::new("reserved function slot was never filled")))
+            .collect::<Result<Vec<_>, _>>()?,
+        tables: builder.tables,
+        offers: builder.offers,
+        direct_funcs: builder.direct_funcs,
+        lambda_funcs: builder.lambda_funcs,
+        release_funcs: builder.release_funcs,
+        poll_funcs: builder.poll_funcs,
+    })
+}
+
+trait KeyDesc {
+    fn key_desc(&self) -> String;
+}
+impl KeyDesc for BodyKey {
+    fn key_desc(&self) -> String {
+        match self {
+            BodyKey::Node { node, type_args } => format!(
+                "node@{:?}:{}[{}]",
+                node.pkg.pkg(),
+                node.node.idx,
+                type_args.len()
+            ),
+        }
+    }
+}
+
+fn connected_disposal_bodies(linked: &Linked) -> Vec<u32> {
+    linked.disposal_impls.iter().flatten().copied().collect()
+}
+
+fn connected_interface_bodies(linked: &Linked) -> Vec<u32> {
+    let mut out = Vec::new();
+    for row in &linked.vtables {
+        for b in row.iter().flatten().copied() {
+            if !out.contains(&b) {
+                out.push(b);
+            }
+        }
+    }
+    out
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Role {
+    Direct,
+    Lambda,
+    Async,
+}
+
+fn lower_body_impl(
+    ctx: &mut Ctx<'_>,
+    builder: &mut ProgramBuilder,
+    key: BodyKey,
+    ir: &TypedIr,
+    role: Role,
+    cap_tys: &[TypeId],
+) -> Result<(), EmitError> {
+    if builder.lowered.contains_key(&key) {
+        return Ok(());
+    }
+    let BodyKey::Node { ref node, .. } = key;
+    let key_for_map = key.clone();
+    let body_id = *ctx
+        .body_ids
+        .get(&key)
+        .ok_or_else(|| EmitError::new("lowering a body not present in link"))?;
+    let trace_fn = body_id;
+    match role {
+        Role::Direct => {
+            let fn_idx = builder.reserve_func();
+            let plan = lower_sync_body(ctx, builder, &key, ir, None, trace_fn)?;
+            builder.funcs[fn_idx] = Some(plan);
+            builder.direct_funcs.insert(key.clone(), fn_idx);
+            builder.lowered.insert(key_for_map, LoweredInfo::Direct);
+        }
+        Role::Lambda => {
+            let fn_idx = builder.reserve_func();
+            let plan = lower_sync_body(ctx, builder, &key, ir, Some(cap_tys), trace_fn)?;
+            builder.funcs[fn_idx] = Some(plan);
+            builder.lambda_funcs.insert(key.clone(), fn_idx);
+            builder.lowered.insert(key_for_map, LoweredInfo::Lambda);
+            let _ = node;
+        }
+        Role::Async => {
+            let poll_idx = builder.reserve_func();
+            let release_idx = builder.reserve_func();
+            let info = lower_async_body(
+                ctx,
+                builder,
+                &key,
+                ir,
+                cap_tys,
+                trace_fn,
+                poll_idx,
+                release_idx,
+            )?;
+            builder.release_funcs.insert(key.clone(), release_idx);
+            builder.poll_funcs.push((info.poll_id, poll_idx));
+            builder
+                .lowered
+                .insert(key_for_map, LoweredInfo::Async(info));
+        }
+    }
+    Ok(())
+}
+
+#[derive(Clone, Copy, Debug)]
+struct BindingCell {
+    slot: Slot,
+    inner_ty: TypeId,
+}
+
+struct Lowerer<'a, 'b, 'c> {
+    ctx: &'b mut Ctx<'a>,
+    builder: &'b mut ProgramBuilder,
+    ir: &'c TypedIr,
+    key: BodyKey,
+    trace_fn: u32,
+    slots: Vec<SlotInfo>,
+    /// per-slot explicit backing offset for async state (None for local)
+    offsets: Vec<Option<u32>>,
+    bindings: HashMap<LocalRef, BindingCell>,
+    out: Vec<Vec<Stmt>>,
+    params: Vec<Slot>,
+    last_site_meta: u32,
+    guard_span_start: u32,
+    guard_span_end: u32,
+    guard_trace_meta: u32,
+}
+
+fn lower_sync_body(
+    ctx: &mut Ctx<'_>,
+    builder: &mut ProgramBuilder,
+    key: &BodyKey,
+    ir: &TypedIr,
+    cap_tys: Option<&[TypeId]>,
+    trace_fn: u32,
+) -> Result<FuncPlan, EmitError> {
+    lower_sync_body_inner(ctx, builder, key, ir, cap_tys, trace_fn)
+}
+
+fn resolve_key(ctx: &Ctx<'_>, key: &TypeKey) -> Result<TypeId, EmitError> {
+    ctx.resolve_key(key)
+        .ok_or_else(|| EmitError::new(format!("unresolved type key in lowering: {key:?}")))
+}
+
+fn lower_sync_body_inner(
+    ctx: &mut Ctx<'_>,
+    builder: &mut ProgramBuilder,
+    key: &BodyKey,
+    ir: &TypedIr,
+    cap_tys: Option<&[TypeId]>,
+    trace_fn: u32,
+) -> Result<FuncPlan, EmitError> {
+    let ret_ty = resolve_key(ctx, &ir.ret)?;
+    let ret_wasm = WasmTy::of_type(ctx, ret_ty);
+    let mut l = Lowerer {
+        ctx,
+        builder,
+        ir,
+        key: key.clone(),
+        trace_fn,
+        slots: Vec::new(),
+        offsets: Vec::new(),
+        bindings: HashMap::new(),
+        out: vec![Vec::new()],
+        params: Vec::new(),
+        last_site_meta: 0,
+        guard_span_start: 0,
+        guard_span_end: 0,
+        guard_trace_meta: 0,
+    };
+    let mut kind = FuncKind::Direct;
+    if let Some(cap_tys) = cap_tys {
+        let closure_ty = TypeId::from_bits(13); // i32 ref slot for the hidden closure handle
+        let closure_slot = l.alloc_slot(closure_ty, false, false);
+        l.params.push(closure_slot);
+        kind = FuncKind::Lambda { closure_slot };
+        let cap_refs = captures::captures(ir);
+        if cap_refs.len() != cap_tys.len() {
+            return Err(EmitError::new(format!(
+                "lambda capture arity drift: {} refs vs {} types",
+                cap_refs.len(),
+                cap_tys.len()
+            )));
+        }
+        for (i, (lr, cty)) in cap_refs.iter().zip(cap_tys.iter()).enumerate() {
+            let cty = *cty;
+            let inner_ty = l
+                .ctx
+                .cell_inner(cty)
+                .ok_or_else(|| EmitError::new("lambda capture type is not a capture cell"))?;
+            let slot = l.alloc_slot(cty, false, false);
+            l.emit(Stmt::Runtime(RuntimeCall {
+                dst: Some((slot, RetKind::Bits(cty))),
+                name: "rut_runtime_value_field_get",
+                args: vec![RArg::Raw(closure_slot), RArg::I32((i + 1) as i32)],
+            }));
+            let slot = if l.ctx.is_ref(inner_ty) {
+                slot
+            } else {
+                // primitive captures copy by value: each invocation gets
+                // its own cell seeded from the closure snapshot.
+                let val = l.read_cell(BindingCell { slot, inner_ty });
+                let fresh = l.alloc_owned(cty);
+                l.rt(
+                    Some((fresh, RetKind::OwnedHandle)),
+                    "rut_runtime_value_new",
+                    vec![RArg::Desc(cty)],
+                );
+                l.store_cell_field(
+                    BindingCell {
+                        slot: fresh,
+                        inner_ty,
+                    },
+                    val,
+                );
+                fresh
+            };
+            l.bindings.insert(*lr, BindingCell { slot, inner_ty });
+        }
+    }
+    for pb in &ir.params {
+        let ty = l.ty(&pb.ty)?;
+        let slot = l.alloc_slot(ty, true, false);
+        l.params.push(slot);
+        l.bind_value_cell(
+            LocalRef {
+                up: 0,
+                binding: pb.binding,
+            },
+            ty,
+            slot,
+            true,
+        )?;
+    }
+    let is_field_init = matches!(
+        key,
+        BodyKey::Node { node, .. } if node.node.kind == rut_ast::NodeKindId::FieldDecl
+    );
+    if is_field_init {
+        let val = l.expr(ir.body)?;
+        l.emit(Stmt::Ret { val: Some(val) });
+    } else if let Kind::Block {
+        stmts,
+        tail,
+        tail_if,
+        ..
+    } = &ir.node(ir.body).kind
+    {
+        for s in stmts {
+            l.stmt(*s)?;
+        }
+        if let Some(t) = tail {
+            let v = l.expr(*t)?;
+            l.emit(Stmt::Ret { val: Some(v) });
+        } else if let Some(ti) = tail_if {
+            match l.if_stmt_value(*ti)? {
+                Some(v) => l.emit(Stmt::Ret { val: Some(v) }),
+                None => l.emit(Stmt::Ret { val: None }),
+            }
+        } else {
+            l.emit(Stmt::Ret { val: None });
+        }
+    } else {
+        let v = l.expr(ir.body)?;
+        l.emit(Stmt::Ret { val: Some(v) });
+    }
+    let body = l.out.pop().unwrap();
+    let slots = l.slots;
+    let params = l.params;
+    Ok(FuncPlan {
+        kind,
+        params,
+        slots,
+        body,
+        ret_ty,
+        ret_wasm,
+        trace_fn: Some(trace_fn),
+        state: None,
+        release_offsets: Vec::new(),
+    })
+}
+
+#[allow(clippy::too_many_arguments)] // ctx + builder + key + IR + caps + trace + reserved slots
+fn lower_async_body(
+    ctx: &mut Ctx<'_>,
+    builder: &mut ProgramBuilder,
+    key: &BodyKey,
+    ir: &TypedIr,
+    cap_tys: &[TypeId],
+    trace_fn: u32,
+    poll_idx: usize,
+    release_idx: usize,
+) -> Result<AsyncInfo, EmitError> {
+    let ret_ty = resolve_key(ctx, &ir.ret)?;
+    let ret_wasm = WasmTy::of_type(ctx, ret_ty);
+    let mut l = Lowerer {
+        ctx,
+        builder,
+        ir,
+        key: key.clone(),
+        trace_fn,
+        slots: Vec::new(),
+        offsets: Vec::new(),
+        bindings: HashMap::new(),
+        out: vec![Vec::new()],
+        params: Vec::new(),
+        last_site_meta: 0,
+        guard_span_start: 0,
+        guard_span_end: 0,
+        guard_trace_meta: 0,
+    };
+    let cap_refs = captures::captures(ir);
+    if cap_refs.len() != cap_tys.len() {
+        return Err(EmitError::new(format!(
+            "async capture arity drift: {} refs vs {} types",
+            cap_refs.len(),
+            cap_tys.len()
+        )));
+    }
+    if !ir.params.is_empty() {
+        return Err(EmitError::new(
+            "async child body with explicit params is unsupported",
+        ));
+    }
+    let mut cap_slot_indices = Vec::new();
+    for (lr, cty) in cap_refs.iter().zip(cap_tys.iter()) {
+        let cty = *cty;
+        let inner_ty = l
+            .ctx
+            .cell_inner(cty)
+            .ok_or_else(|| EmitError::new("async capture type is not a capture cell"))?;
+        let slot = l.alloc_slot(cty, true, false);
+        cap_slot_indices.push(slot);
+        l.bindings.insert(*lr, BindingCell { slot, inner_ty });
+    }
+    // body
+    if let Kind::Block {
+        stmts,
+        tail,
+        tail_if,
+        ..
+    } = &ir.node(ir.body).kind
+    {
+        for st in stmts {
+            l.stmt(*st)?;
+        }
+        if let Some(t) = tail {
+            let v = l.expr(*t)?;
+            l.emit(Stmt::Ret { val: Some(v) });
+        } else if let Some(ti) = tail_if {
+            match l.if_stmt_value(*ti)? {
+                Some(v) => l.emit(Stmt::Ret { val: Some(v) }),
+                None => l.emit(Stmt::Ret { val: None }),
+            }
+        } else {
+            l.emit(Stmt::Ret { val: None });
+        }
+    } else {
+        let v = l.expr(ir.body)?;
+        l.emit(Stmt::Ret { val: Some(v) });
+    }
+    let sync_body = l.out.pop().unwrap();
+    let base_slots = l.slots.clone();
+    let n = base_slots.len();
+    // append poll params slots
+    let fut_slot = n as Slot;
+    let state_slot = (n + 1) as Slot;
+    let mut slots = base_slots.clone();
+    slots.push(SlotInfo {
+        ty: TY_I32,
+        wasm: WasmTy::I32,
+        owned: false,
+    });
+    slots.push(SlotInfo {
+        ty: TY_I32,
+        wasm: WasmTy::I32,
+        owned: false,
+    });
+    let mut offsets: Vec<Option<u32>> = Vec::with_capacity(n + 2);
+    let mut ref_slots = Vec::new();
+    for (i, s) in base_slots.iter().enumerate() {
+        let off = 8u32 + (i as u32) * 8;
+        offsets.push(Some(off));
+        if l.ctx.is_ref(s.ty) {
+            ref_slots.push(off);
+        }
+    }
+    offsets.push(None);
+    offsets.push(None);
+    let size = 8 + 8 * (n as u32);
+    let state_desc = l.ctx.state_type(size);
+    let poll_id = l.ctx.poll_id(key);
+    let release_table = l.builder.table_slot(TableTarget::Release(key.clone()))?;
+    let capture_offsets: Vec<u32> = cap_slot_indices.iter().map(|&s| 8 + 8 * s).collect();
+    let async_state = AsyncState {
+        offsets: offsets.clone(),
+        release_table,
+        fut_slot,
+        state_slot,
+    };
+    // transform structured plan into CFG state blocks
+    let ref_flags: Vec<bool> = slots.iter().map(|s| l.ctx.is_ref(s.ty)).collect();
+    let blocks = transform_async_body(sync_body, &slots, &async_state, ret_ty, ref_flags)?;
+    let _ = ret_wasm;
+    let max_state = blocks.len();
+    if max_state > u16::MAX as usize {
+        return Err(EmitError::new("async state machine has too many states"));
+    }
+    let poll_plan = FuncPlan {
+        kind: FuncKind::Poll,
+        params: vec![fut_slot, state_slot],
+        slots,
+        body: vec![Stmt::PollDispatch { blocks }],
+        ret_ty: TY_I32,
+        ret_wasm: WasmTy::I32,
+        trace_fn: Some(trace_fn),
+        state: Some(async_state),
+        release_offsets: Vec::new(),
+    };
+    let release_plan = FuncPlan {
+        kind: FuncKind::Release,
+        params: Vec::new(),
+        slots: Vec::new(),
+        body: Vec::new(),
+        ret_ty: TY_NIL,
+        ret_wasm: WasmTy::I32,
+        trace_fn: None,
+        state: None,
+        release_offsets: ref_slots,
+    };
+    builder.funcs[poll_idx] = Some(poll_plan);
+    builder.funcs[release_idx] = Some(release_plan);
+    Ok(AsyncInfo {
+        state_desc,
+        poll_id,
+        release_table,
+        capture_offsets,
+    })
+}
+
+struct AsyncTransform<'a> {
+    state: &'a AsyncState,
+    ret_ty: TypeId,
+    slot_is_ref: Vec<bool>,
+    blocks: Vec<Vec<Stmt>>,
+    loops: Vec<(usize, usize)>,
+}
+
+fn transform_async_body(
+    body: Vec<Stmt>,
+    slots: &[SlotInfo],
+    state: &AsyncState,
+    ret_ty: TypeId,
+    ref_flags: Vec<bool>,
+) -> Result<Vec<Vec<Stmt>>, EmitError> {
+    let _ = slots;
+    let mut t = AsyncTransform {
+        state,
+        ret_ty,
+        slot_is_ref: ref_flags,
+        blocks: Vec::new(),
+        loops: Vec::new(),
+    };
+    // block 0 is the function entry; block 1 is the unreachable fallthrough
+    let entry = t.new_block();
+    debug_assert_eq!(entry, 0);
+    let fallthrough = t.new_block();
+    let _ = t.compile_into(entry, &body, fallthrough)?;
+    t.blocks[fallthrough].push(Stmt::PollReturn { status: 0 });
+    Ok(t.blocks)
+}
+
+impl AsyncTransform<'_> {
+    fn new_block(&mut self) -> usize {
+        self.blocks.push(Vec::new());
+        self.blocks.len() - 1
+    }
+    fn push_stmt(&mut self, block: usize, stmt: Stmt) {
+        self.blocks[block].push(stmt);
+    }
+    fn transition(&mut self, block: usize, target: usize) {
+        self.push_stmt(
+            block,
+            Stmt::SetState {
+                state: target as u16,
+            },
+        );
+        self.push_stmt(block, Stmt::Continue);
+    }
+    fn completion(&mut self, block: usize, val: Option<Slot>) {
+        if !matches!(self.blocks[block].last(), Some(Stmt::CancelCheck)) {
+            self.push_stmt(block, Stmt::CancelCheck);
+        }
+        let st = self.state;
+        let mut args = vec![RArg::Raw(st.fut_slot)];
+        match val {
+            Some(v) => {
+                args.push(RArg::Bits(v, self.ret_ty));
+                args.push(RArg::Desc(self.ret_ty));
+                self.push_stmt(
+                    block,
+                    Stmt::Runtime(RuntimeCall {
+                        dst: None,
+                        name: "rut_runtime_future_resolve",
+                        args,
+                    }),
+                );
+                if self.slot_is_ref.get(v as usize).copied().unwrap_or(false) {
+                    self.push_stmt(block, Stmt::Clear { dst: v });
+                }
+            }
+            None => {
+                args.push(RArg::I64(0));
+                args.push(RArg::Desc(self.ret_ty));
+                self.push_stmt(
+                    block,
+                    Stmt::Runtime(RuntimeCall {
+                        dst: None,
+                        name: "rut_runtime_future_resolve",
+                        args,
+                    }),
+                );
+            }
+        }
+        self.push_stmt(
+            block,
+            Stmt::Runtime(RuntimeCall {
+                dst: None,
+                name: "rut_runtime_release_state",
+                args: vec![RArg::I32(st.release_table as i32), RArg::Raw(st.state_slot)],
+            }),
+        );
+        self.push_stmt(block, Stmt::PollReturn { status: 1 });
+    }
+    /// Compile a statement sequence starting in `cur`; on normal completion
+    /// transition to `next`. Returns false when the block ended in an
+    /// unconditional terminator (return/poll-return/break/continue).
+    fn compile_into(
+        &mut self,
+        mut cur: usize,
+        seq: &[Stmt],
+        next: usize,
+    ) -> Result<bool, EmitError> {
+        for s in seq {
+            match s {
+                Stmt::Ret { val } => {
+                    self.completion(cur, *val);
+                    return Ok(false);
+                }
+                Stmt::PollReturn { status } => {
+                    self.push_stmt(cur, Stmt::PollReturn { status: *status });
+                    return Ok(false);
+                }
+                Stmt::Break => {
+                    let target =
+                        self.loops.last().map(|&(b, _)| b).ok_or_else(|| {
+                            EmitError::new("break outside loop in async lowering")
+                        })?;
+                    self.transition(cur, target);
+                    return Ok(false);
+                }
+                Stmt::Continue => {
+                    let target =
+                        self.loops.last().map(|&(_, c)| c).ok_or_else(|| {
+                            EmitError::new("continue outside loop in async lowering")
+                        })?;
+                    self.transition(cur, target);
+                    return Ok(false);
+                }
+                Stmt::Await { dst, fut, elem_ty } => {
+                    let cont = self.new_block();
+                    let await_block = self.new_block();
+                    let mut moved = Vec::new();
+                    while matches!(self.blocks[cur].last(), Some(Stmt::GuardSite { .. })) {
+                        if let Some(s) = self.blocks[cur].pop() {
+                            moved.push(s);
+                        }
+                    }
+                    for s in moved.into_iter().rev() {
+                        self.push_stmt(await_block, s);
+                    }
+                    self.transition(cur, await_block);
+                    self.push_stmt(
+                        await_block,
+                        Stmt::Await {
+                            dst: *dst,
+                            fut: *fut,
+                            elem_ty: *elem_ty,
+                        },
+                    );
+                    self.transition(await_block, cont);
+                    cur = cont;
+                }
+                Stmt::If {
+                    cond,
+                    then_body,
+                    else_body,
+                } => {
+                    let join = self.new_block();
+                    let then_entry = self.compile_seq(then_body, join)?;
+                    let else_entry = if else_body.is_empty() {
+                        join
+                    } else {
+                        self.compile_seq(else_body, join)?
+                    };
+                    let mut then_b = vec![
+                        Stmt::SetState {
+                            state: then_entry as u16,
+                        },
+                        Stmt::Continue,
+                    ];
+                    let mut else_b = vec![
+                        Stmt::SetState {
+                            state: else_entry as u16,
+                        },
+                        Stmt::Continue,
+                    ];
+                    if then_b.is_empty() {
+                        then_b = Vec::new();
+                    }
+                    if else_b.is_empty() {
+                        else_b = Vec::new();
+                    }
+                    self.push_stmt(
+                        cur,
+                        Stmt::If {
+                            cond: *cond,
+                            then_body: then_b,
+                            else_body: else_b,
+                        },
+                    );
+                    cur = join;
+                }
+                Stmt::Loop {
+                    cond,
+                    cond_slot,
+                    body,
+                    update,
+                } => {
+                    let exit = self.new_block();
+                    let check = self.new_block();
+                    let cond_entry = self.compile_seq(cond, check)?;
+                    let update_entry = if update.is_empty() {
+                        cond_entry
+                    } else {
+                        self.compile_seq(update, cond_entry)?
+                    };
+                    self.loops.push((exit, update_entry));
+                    let body_entry = self.compile_seq(body, update_entry)?;
+                    self.loops.pop();
+                    self.push_stmt(
+                        check,
+                        Stmt::If {
+                            cond: *cond_slot,
+                            then_body: vec![
+                                Stmt::SetState {
+                                    state: body_entry as u16,
+                                },
+                                Stmt::Continue,
+                            ],
+                            else_body: vec![Stmt::SetState { state: exit as u16 }, Stmt::Continue],
+                        },
+                    );
+                    self.transition(cur, cond_entry);
+                    cur = exit;
+                }
+                Stmt::PollDispatch { .. } | Stmt::AsyncStart { .. } => {
+                    self.push_stmt(cur, s.clone());
+                }
+                other => self.push_stmt(cur, other.clone()),
+            }
+        }
+        self.transition(cur, next);
+        Ok(true)
+    }
+    fn compile_seq(&mut self, seq: &[Stmt], next: usize) -> Result<usize, EmitError> {
+        let entry = self.new_block();
+        self.compile_into(entry, seq, next)?;
+        Ok(entry)
+    }
+}
+
+impl<'a, 'b, 'c> Lowerer<'a, 'b, 'c> {
+    fn ty(&self, key: &TypeKey) -> Result<TypeId, EmitError> {
+        self.ctx
+            .resolve_key(key)
+            .ok_or_else(|| EmitError::new(format!("unresolved type key in lowering: {key:?}")))
+    }
+
+    fn node_ty(&self, node: IrNode) -> Result<TypeId, EmitError> {
+        self.ty(&self.ir.node(node).ty)
+    }
+
+    fn alloc_slot(&mut self, ty: TypeId, owned: bool, _transient: bool) -> Slot {
+        let wasm = WasmTy::of_type(self.ctx, ty);
+        let owned = owned && self.ctx.is_ref(ty);
+        let s = self.slots.len() as Slot;
+        self.slots.push(SlotInfo { ty, wasm, owned });
+        self.offsets.push(None);
+        self.out.push(Vec::new());
+        let _ = self.out.pop();
+        s
+    }
+
+    fn alloc_owned(&mut self, ty: TypeId) -> Slot {
+        self.alloc_slot(ty, true, false)
+    }
+
+    fn alloc_i32(&mut self) -> Slot {
+        self.alloc_slot(TY_I32, false, true)
+    }
+
+    fn alloc_bool(&mut self) -> Slot {
+        self.alloc_slot(TY_BOOL, false, true)
+    }
+
+    fn emit(&mut self, stmt: Stmt) {
+        self.out.last_mut().unwrap().push(stmt);
+    }
+
+    fn runtime_intrinsic(&mut self, intrinsic: RuntimeIntrinsic) {
+        match intrinsic {
+            RuntimeIntrinsic::FuelTick { cost } => self.emit(Stmt::FuelTick { cost: cost as i64 }),
+            RuntimeIntrinsic::CancelCheck => self.emit(Stmt::CancelCheck),
+        }
+    }
+
+    fn push(&mut self) {
+        self.out.push(Vec::new());
+    }
+
+    fn pop(&mut self) -> Vec<Stmt> {
+        self.out.pop().unwrap()
+    }
+
+    fn bool_ty(&self) -> TypeId {
+        TypeId::from_bits(11)
+    }
+
+    fn rt(&mut self, dst: Option<(Slot, RetKind)>, name: &'static str, args: Vec<RArg>) {
+        self.emit(Stmt::Runtime(RuntimeCall { dst, name, args }));
+        if dst.is_some() || true {
+            // every runtime call may set the catchable fault slot; the
+            // check is cheap and keeps propagation uniform.
+            let skip = name == "rut_runtime_fault_pending"
+                || name == "rut_runtime_fault_take"
+                || name == "rut_runtime_fault_raise"
+                || name == "rut_runtime_fault_new"
+                || name == "rut_runtime_trace_push"
+                || name == "rut_runtime_trace_site"
+                || name == "rut_runtime_trace_pop"
+                || name == "rut_runtime_value_retain"
+                || name == "rut_runtime_value_release"
+                || name == "rut_runtime_temp_free"
+                || name == "rut_runtime_str_ptr"
+                || name == "rut_runtime_str_byte_len"
+                || name == "rut_runtime_bytes_ptr"
+                || name == "rut_runtime_bytes_len"
+                || name == "rut_runtime_value_str_ptr"
+                || name == "rut_runtime_value_str_byte_len"
+                || name == "rut_runtime_value_bytes_ptr"
+                || name == "rut_runtime_value_bytes_len"
+                || name == "rut_runtime_opaque_retain"
+                || name == "rut_runtime_opaque_drop";
+            if !skip {
+                self.emit(Stmt::CheckFault);
+            }
+        }
+    }
+
+    fn const_i32(&mut self, ty: TypeId, val: i32) -> Slot {
+        let dst = self.alloc_owned(ty);
+        self.emit(Stmt::ConstI32 { dst, val });
+        dst
+    }
+
+    fn const_bool(&mut self, b: bool) -> Slot {
+        let dst = self.alloc_bool();
+        self.emit(Stmt::ConstI32 { dst, val: b as i32 });
+        dst
+    }
+
+    fn const_str(&mut self, s: &str) -> Slot {
+        let dst = self.alloc_owned(TypeId::from_bits(12));
+        self.ctx.ensure_string(s);
+        self.emit(Stmt::ConstStr {
+            dst,
+            val: s.to_string(),
+        });
+        dst
+    }
+
+    fn zero_slot(&mut self, ty: TypeId) -> Slot {
+        let dst = self.alloc_owned(ty);
+        self.emit(Stmt::Zero { dst });
+        dst
+    }
+
+    fn capture_cell_type(&self, binding: BindingId, inner_ty: TypeId) -> Result<TypeId, EmitError> {
+        let key = TypeKey::CaptureCell {
+            body: self.key.clone(),
+            binding,
+        };
+        let ty = self.ctx.resolve_key(&key).ok_or_else(|| {
+            EmitError::new(format!(
+                "capture cell row missing for binding {} in {}",
+                binding.0,
+                self.key.key_desc()
+            ))
+        })?;
+        let got = self
+            .ctx
+            .cell_inner(ty)
+            .ok_or_else(|| EmitError::new("capture cell row is not a one-field record"))?;
+        if got != inner_ty {
+            return Err(EmitError::new(format!(
+                "capture cell field type mismatch: `{}` vs `{}`",
+                self.ctx.type_name(got),
+                self.ctx.type_name(inner_ty)
+            )));
+        }
+        Ok(ty)
+    }
+
+    fn copy_capture_cell(&mut self, parent: BindingCell) -> Result<Slot, EmitError> {
+        let cty = self.slots[parent.slot as usize].ty;
+        let val = self.read_cell(parent);
+        let fresh = self.alloc_owned(cty);
+        self.rt(
+            Some((fresh, RetKind::OwnedHandle)),
+            "rut_runtime_value_new",
+            vec![RArg::Desc(cty)],
+        );
+        self.store_cell_field(
+            BindingCell {
+                slot: fresh,
+                inner_ty: parent.inner_ty,
+            },
+            val,
+        );
+        Ok(fresh)
+    }
+
+    fn bind_value_cell(
+        &mut self,
+        lr: LocalRef,
+        inner_ty: TypeId,
+        val: Slot,
+        consume_val: bool,
+    ) -> Result<BindingCell, EmitError> {
+        if let Some(bc) = self.bindings.get(&lr).copied() {
+            if consume_val {
+                self.store_cell_field(bc, val);
+            } else {
+                let tmp = self.retain_slot(val, inner_ty);
+                self.store_cell_field(bc, tmp);
+            }
+            return Ok(bc);
+        }
+        let cell_ty = self.capture_cell_type(lr.binding, inner_ty)?;
+        let cell_slot = self.alloc_owned(cell_ty);
+        self.rt(
+            Some((cell_slot, RetKind::OwnedHandle)),
+            "rut_runtime_value_new",
+            vec![RArg::Desc(cell_ty)],
+        );
+        let bc = BindingCell {
+            slot: cell_slot,
+            inner_ty,
+        };
+        self.bindings.insert(lr, bc);
+        if consume_val {
+            self.store_cell_field(bc, val);
+        } else {
+            let tmp = self.retain_slot(val, inner_ty);
+            self.store_cell_field(bc, tmp);
+        }
+        Ok(bc)
+    }
+
+    fn retain_slot(&mut self, src: Slot, ty: TypeId) -> Slot {
+        if self.ctx.is_ref(ty) {
+            let dst = self.alloc_owned(ty);
+            self.emit(Stmt::RetainCopy { dst, src });
+            dst
+        } else {
+            let dst = self.alloc_owned(ty);
+            self.emit(Stmt::Move { dst, src });
+            dst
+        }
+    }
+
+    fn store_cell_field(&mut self, bc: BindingCell, val: Slot) {
+        let tmp_i = self.alloc_i32();
+        self.rt(
+            Some((tmp_i, RetKind::Raw)),
+            "rut_runtime_value_field_set",
+            vec![
+                RArg::Raw(bc.slot),
+                RArg::I32(0),
+                RArg::Bits(val, bc.inner_ty),
+                RArg::Desc(bc.inner_ty),
+            ],
+        );
+        if self.ctx.is_ref(bc.inner_ty) {
+            self.emit(Stmt::Clear { dst: val });
+        }
+    }
+
+    fn read_cell(&mut self, bc: BindingCell) -> Slot {
+        let dst = self.alloc_owned(bc.inner_ty);
+        self.rt(
+            Some((dst, RetKind::BorrowedBits(bc.inner_ty))),
+            "rut_runtime_value_field_get",
+            vec![RArg::Raw(bc.slot), RArg::I32(0)],
+        );
+        dst
+    }
+
+    fn place(&self, lr: LocalRef) -> Result<BindingCell, EmitError> {
+        self.bindings.get(&lr).copied().ok_or_else(|| {
+            EmitError::new(format!(
+                "unplaced local {lr:?} in {} (bound: {:?})",
+                self.key.key_desc(),
+                self.bindings.keys().collect::<Vec<_>>()
+            ))
+        })
+    }
+
+    fn current_type_args(&self) -> Vec<TypeKey> {
+        match &self.key {
+            BodyKey::Node { type_args, .. } => type_args.clone(),
+        }
+    }
+
+    fn is_nil_lit(&self, node: IrNode) -> bool {
+        matches!(self.ir.node(node).kind, Kind::Lit { lit: LitVal::Nil })
+    }
+
+    fn emit_guard_site(&mut self, span_start: u32, span_end: u32, trace_meta: u32) {
+        if self.guard_span_start == span_start
+            && self.guard_span_end == span_end
+            && self.guard_trace_meta == trace_meta
+        {
+            return;
+        }
+        self.guard_span_start = span_start;
+        self.guard_span_end = span_end;
+        self.guard_trace_meta = trace_meta;
+        self.emit(Stmt::GuardSite {
+            span_start,
+            span_end,
+            trace_meta,
+        });
+    }
+
+    fn enter_node_site(&mut self, node: IrNode) -> (u32, u32, u32) {
+        let saved = (
+            self.guard_span_start,
+            self.guard_span_end,
+            self.guard_trace_meta,
+        );
+        let sp = self.ir.span(node).span();
+        let (line, col) = self.ir.pos.get(node.0 as usize).copied().unwrap_or((0, 0));
+        let trace_meta = if line != 0 || col != 0 {
+            self.ctx.next_site(self.trace_fn, line, col)
+        } else {
+            0
+        };
+        self.emit_guard_site(sp.lo, sp.hi, trace_meta);
+        saved
+    }
+
+    fn leave_node_site(&mut self, saved: (u32, u32, u32)) {
+        self.emit_guard_site(saved.0, saved.1, saved.2);
+    }
+
+    fn expr(&mut self, node: IrNode) -> Result<Slot, EmitError> {
+        let saved = self.enter_node_site(node);
+        let result = self.expr_inner(node);
+        self.leave_node_site(saved);
+        result
+    }
+
+    fn expr_inner(&mut self, node: IrNode) -> Result<Slot, EmitError> {
+        let data = self.ir.node(node).clone();
+        let mut slot = self.form(node, &data.kind)?;
+        if let Some(ek) = data.expected {
+            // Argument nodes at a generic call site may carry the
+            // callee's open `#T` placeholder as their expected type;
+            // an open key has no coercion row here and is skipped.
+            let Some(e) = self.ctx.resolve_key(&ek) else {
+                return Ok(slot);
+            };
+            let mut t = self.slots[slot as usize].ty;
+            while t != e {
+                if let Some(elem) = self.ctx.opt_elem(e) {
+                    if elem == t {
+                        let dst = self.alloc_owned(e);
+                        self.emit(Stmt::MakeOpt {
+                            dst,
+                            opt_ty: e,
+                            src: slot,
+                        });
+                        slot = dst;
+                        t = e;
+                        continue;
+                    }
+                }
+                break;
+            }
+        }
+        Ok(slot)
+    }
+
+    fn form(&mut self, node: IrNode, kind: &Kind) -> Result<Slot, EmitError> {
+        match kind {
+            Kind::Block { value, .. } => {
+                if *value {
+                    match self.lower_block_value(node)? {
+                        Some(s) => Ok(s),
+                        None => Ok(self.zero_slot(TY_NIL)),
+                    }
+                } else {
+                    self.lower_block_stmt(node)?;
+                    Ok(self.zero_slot(TY_NIL))
+                }
+            }
+            Kind::Lit { lit } => {
+                let ty = self.node_ty(node)?;
+                self.lit(lit, ty)
+            }
+            Kind::Path { plan } | Kind::SelfExpr { plan, .. } => self.path(node, plan),
+            Kind::Call { call } | Kind::Method { call, .. } => self.call(node, call),
+            Kind::Field {
+                recv,
+                name,
+                index,
+                field_ty,
+                recv_ty,
+            } => {
+                let r = self.expr(*recv)?;
+                let rt = self.slots[r as usize].ty;
+                let idx = match index {
+                    Some(i) => *i,
+                    None => {
+                        let fields = self
+                            .ctx
+                            .kind(rt)
+                            .cloned()
+                            .and_then(|k| match k {
+                                TyKind::Struct { fields } => Some(fields),
+                                _ => None,
+                            })
+                            .ok_or_else(|| {
+                                EmitError::new(format!(
+                                    "open field `{}` on `{}`",
+                                    name.text,
+                                    self.ctx.type_name(rt)
+                                ))
+                            })?;
+                        fields
+                            .iter()
+                            .position(|f| f.name.id == name.id)
+                            .ok_or_else(|| {
+                                EmitError::new(format!(
+                                    "field `{}` not found on `{}`",
+                                    name.text,
+                                    self.ctx.type_name(rt)
+                                ))
+                            })? as u32
+                    }
+                };
+                let fty = self.ty(field_ty)?;
+                let _ = recv_ty;
+                let dst = self.alloc_owned(fty);
+                self.rt(
+                    Some((dst, RetKind::BorrowedBits(fty))),
+                    "rut_runtime_value_field_get",
+                    vec![RArg::Raw(r), RArg::I32(idx as i32)],
+                );
+                Ok(dst)
+            }
+            Kind::Index {
+                recv,
+                idx,
+                map,
+                slice,
+                elem,
+                ..
+            } => self.index(node, *recv, *idx, *map, *slice, elem),
+            Kind::Assert { operand, .. } => {
+                let s = self.expr(*operand)?;
+                let opt_ty = self.slots[s as usize].ty;
+                let inner = self
+                    .ctx
+                    .opt_elem(opt_ty)
+                    .ok_or_else(|| EmitError::new("assert on non-opt"))?;
+                let dst = self.alloc_owned(inner);
+                self.emit(Stmt::DerefOpt {
+                    dst,
+                    opt_ty,
+                    src: s,
+                });
+                Ok(dst)
+            }
+            Kind::Unary { op, operand } => {
+                let src = self.expr(*operand)?;
+                let ty = if matches!(op, UnKind::Not) {
+                    self.bool_ty()
+                } else {
+                    self.slots[src as usize].ty
+                };
+                let dst = self.alloc_owned(ty);
+                self.emit(Stmt::Unary {
+                    dst,
+                    op: match op {
+                        UnKind::Neg => UnOp::Neg,
+                        UnKind::Not => UnOp::Not,
+                    },
+                    src,
+                    ty,
+                });
+                Ok(dst)
+            }
+            Kind::Binary { op, lhs, rhs } => self.binary(node, *op, *lhs, *rhs),
+            Kind::Assign {
+                op,
+                target,
+                value,
+                acc_parts,
+            } => {
+                self.assign(*op, target, *value, acc_parts.as_deref())?;
+                Ok(self.zero_slot(TY_NIL))
+            }
+            Kind::Lambda { child } => self.lambda(node, child),
+            Kind::AsyncBlock { child } => self.async_start(node, child),
+            Kind::FStr { parts } => self.fstr(parts),
+            Kind::Record {
+                sty,
+                fields,
+                entries,
+                is_map,
+            } => self.record(node, sty, fields, entries, *is_map),
+            Kind::Tuple { elems } => {
+                let ty = self.node_ty(node)?;
+                let mut vals = Vec::with_capacity(elems.len());
+                for e in elems {
+                    vals.push(self.expr(*e)?);
+                }
+                let dst = self.alloc_owned(ty);
+                self.emit(Stmt::MakeRecord {
+                    dst,
+                    ty,
+                    fields: vals,
+                });
+                Ok(dst)
+            }
+            Kind::ArrayLit { elems, elem } => {
+                let ty = self.node_ty(node)?;
+                let elem_ty = self.ty(elem)?;
+                let cap = self.const_i32(TY_I32, elems.len() as i32);
+                let dst = self.alloc_owned(ty);
+                self.emit(Stmt::ArrayNew {
+                    dst,
+                    ty,
+                    cap: Some(cap),
+                });
+                for e in elems {
+                    let v = self.expr(*e)?;
+                    self.emit(Stmt::ArrayPush {
+                        arr: dst,
+                        val: v,
+                        elem_ty,
+                    });
+                }
+                Ok(dst)
+            }
+            Kind::ArrayRepeat {
+                value,
+                count,
+                elem,
+                zero_fill,
+            } => self.array_repeat(node, *value, *count, elem, *zero_fill),
+            Kind::WhenExpr {
+                scrut,
+                result_ty,
+                arms,
+            } => self.when(node, *scrut, result_ty.as_ref(), arms, false),
+            Kind::When {
+                scrut,
+                result_ty,
+                arms,
+            } => self.when(node, *scrut, result_ty.as_ref(), arms, true),
+            Kind::IfExpr {
+                cond,
+                rest,
+                has_else,
+            } => self.if_expr(node, *cond, rest, *has_else),
+            Kind::IfStmt { .. } => match self.if_stmt_value(node)? {
+                Some(s) => Ok(s),
+                None => Ok(self.zero_slot(TY_NIL)),
+            },
+            Kind::Await { operand, elem } => {
+                let fut = self.expr(*operand)?;
+                let elem_ty = self.ty(elem)?;
+                let dst = self.alloc_owned(elem_ty);
+                self.emit(Stmt::Await { dst, fut, elem_ty });
+                Ok(dst)
+            }
+            Kind::Typeid { ty } => {
+                let t = self.ty(ty)?;
+                let dst = self.alloc_owned(TypeId::from_bits(3));
+                self.emit(Stmt::TypeId { dst, ty: t });
+                Ok(dst)
+            }
+            Kind::Cast { operand, from, to } => {
+                let src = self.expr(*operand)?;
+                let from = self.ty(from)?;
+                let to = self.ty(to)?;
+                let dst = self.alloc_owned(to);
+                self.emit(Stmt::Cast { dst, from, to, src });
+                Ok(dst)
+            }
+            Kind::RuntimeIntrinsic { intrinsic } => {
+                self.runtime_intrinsic(*intrinsic);
+                Ok(self.zero_slot(TY_NIL))
+            }
+            Kind::ErrorExpr
+            | Kind::Let { .. }
+            | Kind::While { .. }
+            | Kind::ForOf { .. }
+            | Kind::ForC { .. }
+            | Kind::Return { .. }
+            | Kind::Break
+            | Kind::Continue
+            | Kind::ExprStmt { .. }
+            | Kind::ErrorStmt => Err(EmitError::new("statement in expression position")),
+        }
+    }
+
+    fn lit(&mut self, lit: &LitVal, ty: TypeId) -> Result<Slot, EmitError> {
+        let dst = self.alloc_owned(ty);
+        match lit {
+            LitVal::Int(v, _) => match self.ctx.kind(ty) {
+                Some(TyKind::Prim(PrimTy::F32)) => {
+                    let f = (*v as f64) as f32;
+                    self.emit(Stmt::ConstF32 { dst, val: f });
+                }
+                Some(TyKind::Prim(PrimTy::F64)) => {
+                    self.emit(Stmt::ConstF64 {
+                        dst,
+                        val: *v as f64,
+                    });
+                }
+                Some(TyKind::Prim(PrimTy::I64)) | Some(TyKind::Prim(PrimTy::U64)) => {
+                    self.emit(Stmt::ConstI64 {
+                        dst,
+                        val: *v as i64,
+                    });
+                }
+                Some(TyKind::Prim(PrimTy::Bool)) => {
+                    self.emit(Stmt::ConstI32 {
+                        dst,
+                        val: (*v != 0) as i32,
+                    });
+                }
+                Some(TyKind::Prim(p)) if p.is_int() => {
+                    self.emit(Stmt::ConstI32 {
+                        dst,
+                        val: norm_i32(*v as i64, *p),
+                    });
+                }
+                _ => self.emit(Stmt::Zero { dst }),
+            },
+            LitVal::Float(bits, _) => {
+                let f = f64::from_bits(*bits);
+                if matches!(self.ctx.kind(ty), Some(TyKind::Prim(PrimTy::F32))) {
+                    self.emit(Stmt::ConstF32 { dst, val: f as f32 });
+                } else {
+                    self.emit(Stmt::ConstF64 { dst, val: f });
+                }
+            }
+            LitVal::Str(s) | LitVal::RawStr(s) => {
+                self.ctx.ensure_string(s);
+                self.emit(Stmt::ConstStr {
+                    dst,
+                    val: s.to_string(),
+                });
+            }
+            LitVal::Bool(b) => self.emit(Stmt::ConstI32 {
+                dst,
+                val: *b as i32,
+            }),
+            LitVal::Nil => self.emit(Stmt::Zero { dst }),
+        }
+        Ok(dst)
+    }
+
+    fn path(&mut self, node: IrNode, plan: &PathPlan) -> Result<Slot, EmitError> {
+        match plan {
+            PathPlan::Local(lr) => {
+                let bc = self.place(*lr)?;
+                Ok(self.read_cell(bc))
+            }
+            PathPlan::ConstBits { ty, bits, .. } => {
+                let t = self.ty(ty)?;
+                let dst = self.alloc_owned(t);
+                match self.ctx.kind(t).cloned() {
+                    Some(TyKind::Prim(PrimTy::F64)) => {
+                        self.emit(Stmt::ConstF64 {
+                            dst,
+                            val: f64::from_bits(*bits),
+                        });
+                    }
+                    Some(TyKind::Prim(PrimTy::F32)) => {
+                        self.emit(Stmt::ConstF32 {
+                            dst,
+                            val: f32::from_bits(*bits as u32),
+                        });
+                    }
+                    Some(TyKind::Prim(PrimTy::I64)) | Some(TyKind::Prim(PrimTy::U64)) => {
+                        self.emit(Stmt::ConstI64 {
+                            dst,
+                            val: *bits as i64,
+                        });
+                    }
+                    Some(TyKind::Prim(PrimTy::Bool)) => {
+                        self.emit(Stmt::ConstI32 {
+                            dst,
+                            val: (*bits != 0) as i32,
+                        });
+                    }
+                    Some(TyKind::Prim(p)) if p.is_int() => {
+                        self.emit(Stmt::ConstI32 {
+                            dst,
+                            val: norm_i32(*bits as i64, p),
+                        });
+                    }
+                    _ => self.emit(Stmt::Zero { dst }),
+                }
+                Ok(dst)
+            }
+            PathPlan::ConstStr { s, .. } => Ok(self.const_str(s)),
+            PathPlan::EnumNew { ty, member } => {
+                let t = self.ty(ty)?;
+                let dst = self.alloc_owned(t);
+                self.rt(
+                    Some((dst, RetKind::OwnedHandle)),
+                    "rut_runtime_value_new_enum",
+                    vec![RArg::Desc(t), RArg::I32(*member as i32)],
+                );
+                Ok(dst)
+            }
+            PathPlan::FieldChain { head, hops } => {
+                let bc = self.place(*head)?;
+                let mut cur = self.read_cell(bc);
+                for hop in hops {
+                    let fty = self.ty(&hop.ty)?;
+                    let dst = self.alloc_owned(fty);
+                    self.rt(
+                        Some((dst, RetKind::BorrowedBits(fty))),
+                        "rut_runtime_value_field_get",
+                        vec![RArg::Raw(cur), RArg::I32(hop.index as i32)],
+                    );
+                    cur = dst;
+                }
+                Ok(cur)
+            }
+            PathPlan::FnValue { key } => {
+                let fn_ty = self.node_ty(node)?;
+                let table_index = self.builder.table_slot(TableTarget::FnValue(key.clone()))?;
+                let closure_ty = self.ctx.closure_type(key, &[]).0;
+                let dst = self.alloc_owned(fn_ty);
+                self.emit(Stmt::MakeClosure {
+                    dst,
+                    table_index,
+                    captures: Vec::new(),
+                    capture_tys: Vec::new(),
+                    closure_ty,
+                });
+                Ok(dst)
+            }
+            PathPlan::Defer => Err(EmitError::new("deferred path reached wasm lowering")),
+        }
+    }
+
+    fn index(
+        &mut self,
+        node: IrNode,
+        recv: IrNode,
+        idx: IrNode,
+        map: bool,
+        slice: Option<SliceKindIr>,
+        elem: &TypeKey,
+    ) -> Result<Slot, EmitError> {
+        let r = self.expr(recv)?;
+        let rt = self.slots[r as usize].ty;
+        let i = self.expr(idx)?;
+        if map {
+            let (_, val_ty) = self
+                .ctx
+                .map_kv(rt)
+                .ok_or_else(|| EmitError::new("map index on non-map"))?;
+            let opt_ty = self.node_ty(node)?;
+            let dst = self.alloc_owned(opt_ty);
+            self.emit(Stmt::MapGet {
+                dst,
+                map: r,
+                key: i,
+                val_ty,
+                opt_ty,
+            });
+            return Ok(dst);
+        }
+        let elem_ty = self.ty(elem)?;
+        let dst = self.alloc_owned(elem_ty);
+        match slice.ok_or_else(|| EmitError::new("index without slice kind"))? {
+            SliceKindIr::Array => {
+                self.emit(Stmt::ArrayGet {
+                    dst,
+                    arr: r,
+                    idx: i,
+                    elem_ty,
+                });
+            }
+            SliceKindIr::Str => {
+                let cp = self.alloc_owned(TY_U32);
+                self.rt(
+                    Some((cp, RetKind::Raw)),
+                    "rut_runtime_value_str_code_at",
+                    vec![RArg::Raw(r), RArg::Raw(i)],
+                );
+                self.rt(
+                    Some((dst, RetKind::OwnedHandle)),
+                    "rut_runtime_value_str_from_code",
+                    vec![RArg::Raw(cp)],
+                );
+            }
+            SliceKindIr::Bytes => {
+                let out = self.alloc_owned(elem_ty);
+                self.emit(Stmt::BytesIndex {
+                    dst: out,
+                    bytes: r,
+                    idx: i,
+                    elem_ty,
+                });
+                return Ok(out);
+            }
+        }
+        Ok(dst)
+    }
+
+    fn binary(
+        &mut self,
+        node: IrNode,
+        op: BinKind,
+        lhs: IrNode,
+        rhs: IrNode,
+    ) -> Result<Slot, EmitError> {
+        use BinKind::*;
+        if matches!(op, And | Or) {
+            let l = self.expr(lhs)?;
+            let dst = self.alloc_bool();
+            self.push();
+            let r = self.expr(rhs)?;
+            self.emit(Stmt::Move { dst, src: r });
+            let rhs_b = self.pop();
+            let const_b = if op == And {
+                vec![Stmt::ConstI32 { dst, val: 0 }]
+            } else {
+                vec![Stmt::ConstI32 { dst, val: 1 }]
+            };
+            let (then_body, else_body) = if op == And {
+                // cond true -> eval rhs; false -> false
+                (rhs_b, const_b)
+            } else {
+                // cond true -> true; false -> eval rhs
+                (const_b, rhs_b)
+            };
+            self.emit(Stmt::If {
+                cond: l,
+                then_body,
+                else_body,
+            });
+            return Ok(dst);
+        }
+        if matches!(op, Eq | Ne) {
+            let lhs_is_nil = self.is_nil_lit(lhs);
+            let rhs_is_nil = self.is_nil_lit(rhs);
+            if lhs_is_nil || rhs_is_nil {
+                let other = if lhs_is_nil { rhs } else { lhs };
+                let s = self.expr(other)?;
+                let ty = self.slots[s as usize].ty;
+                let dst = self.alloc_bool();
+                if self.ctx.is_ref(ty) || ty == TY_NIL {
+                    self.emit(Stmt::IsZero {
+                        dst,
+                        src: s,
+                        invert: op == Ne,
+                    });
+                } else {
+                    let zero = self.const_i32(ty, 0);
+                    self.emit(Stmt::Eq {
+                        dst,
+                        mode: if op == Eq { EqMode::Eq } else { EqMode::Ne },
+                        a: s,
+                        b: zero,
+                        ty,
+                    });
+                }
+                return Ok(dst);
+            }
+            let a = self.expr(lhs)?;
+            let b = self.expr(rhs)?;
+            let ty = self.slots[a as usize].ty;
+            let dst = self.alloc_bool();
+            self.emit(Stmt::Eq {
+                dst,
+                mode: if op == Eq { EqMode::Eq } else { EqMode::Ne },
+                a,
+                b,
+                ty,
+            });
+            return Ok(dst);
+        }
+        let a = self.expr(lhs)?;
+        let b = self.expr(rhs)?;
+        let ty = self.slots[a as usize].ty;
+        let dst = {
+            let rty = self.node_ty(node)?;
+            self.alloc_owned(rty)
+        };
+        let bop = match op {
+            Add => BinOp::Add,
+            Sub => BinOp::Sub,
+            Mul => BinOp::Mul,
+            Div => BinOp::Div,
+            Mod => BinOp::Mod,
+            BitAnd => BinOp::And,
+            BitOr => BinOp::Or,
+            BitXor => BinOp::Xor,
+            Shl => BinOp::Shl,
+            Shr => BinOp::Shr,
+            Lt => BinOp::Lt,
+            Gt => BinOp::Gt,
+            Le => BinOp::Le,
+            Ge => BinOp::Ge,
+            _ => return Err(EmitError::new("bad binary op")),
+        };
+        self.emit(Stmt::Binary {
+            dst,
+            op: bop,
+            a,
+            b,
+            ty,
+        });
+        Ok(dst)
+    }
+
+    fn read_local(&mut self, lr: LocalRef) -> Result<Slot, EmitError> {
+        let bc = self.place(lr)?;
+        Ok(self.read_cell(bc))
+    }
+
+    fn write_local(&mut self, lr: LocalRef, val: Slot) -> Result<(), EmitError> {
+        let bc = self.place(lr)?;
+        self.store_cell_field(bc, val);
+        Ok(())
+    }
+
+    fn compound(&mut self, bin: BinKind, ty: TypeId, a: Slot, b: Slot) -> Result<Slot, EmitError> {
+        let dst = self.alloc_owned(ty);
+        let bop = match bin {
+            BinKind::Add => BinOp::Add,
+            BinKind::Sub => BinOp::Sub,
+            BinKind::Mul => BinOp::Mul,
+            BinKind::Div => BinOp::Div,
+            BinKind::Mod => BinOp::Mod,
+            BinKind::BitAnd => BinOp::And,
+            BinKind::BitOr => BinOp::Or,
+            BinKind::BitXor => BinOp::Xor,
+            BinKind::Shl => BinOp::Shl,
+            BinKind::Shr => BinOp::Shr,
+            _ => return Err(EmitError::new("bad compound assign op")),
+        };
+        self.emit(Stmt::Binary {
+            dst,
+            op: bop,
+            a,
+            b,
+            ty,
+        });
+        Ok(dst)
+    }
+
+    fn store_field_slot(&mut self, obj: Slot, index: u32, field_ty: TypeId, val: Slot) {
+        let dummy = self.alloc_i32();
+        self.rt(
+            Some((dummy, RetKind::Raw)),
+            "rut_runtime_value_field_set",
+            vec![
+                RArg::Raw(obj),
+                RArg::I32(index as i32),
+                RArg::Bits(val, field_ty),
+                RArg::Desc(field_ty),
+            ],
+        );
+        if self.ctx.is_ref(field_ty) {
+            self.emit(Stmt::Clear { dst: val });
+        }
+    }
+
+    fn assign(
+        &mut self,
+        op: Option<BinKind>,
+        target: &AssignTarget,
+        value: Option<IrNode>,
+        acc_parts: Option<&[FStrPart]>,
+    ) -> Result<(), EmitError> {
+        match target {
+            AssignTarget::Local {
+                local,
+                ty,
+                accumulate_fstr,
+            } => {
+                let ty_id = self.ty(ty)?;
+                if *accumulate_fstr {
+                    let cur = self.read_local(*local)?;
+                    let mut parts = vec![cur];
+                    if let Some(ps) = acc_parts {
+                        for p in ps {
+                            match p {
+                                FStrPart::Lit(s) => parts.push(self.const_str(s)),
+                                FStrPart::Hole(e) => {
+                                    let v = self.expr(*e)?;
+                                    let vt = self.slots[v as usize].ty;
+                                    if vt == TypeId::from_bits(12) {
+                                        parts.push(v);
+                                    } else {
+                                        let dst = self.alloc_owned(TypeId::from_bits(12));
+                                        self.emit(Stmt::Str {
+                                            dst,
+                                            op: StrOp::FromVal,
+                                            recv: None,
+                                            args: vec![v],
+                                            arg_ty: Some(vt),
+                                        });
+                                        parts.push(dst);
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    let dst = self.alloc_owned(TypeId::from_bits(12));
+                    self.emit(Stmt::Str {
+                        dst,
+                        op: StrOp::ConcatAccum,
+                        recv: None,
+                        args: parts,
+                        arg_ty: None,
+                    });
+                    self.write_local(*local, dst)?;
+                    return Ok(());
+                }
+                match op {
+                    None => {
+                        let v = self
+                            .expr(value.ok_or_else(|| EmitError::new("assign without value"))?)?;
+                        self.write_local(*local, v)?;
+                    }
+                    Some(bin) => {
+                        let cur = self.read_local(*local)?;
+                        let v = self.expr(
+                            value.ok_or_else(|| EmitError::new("compound assign without value"))?,
+                        )?;
+                        let res = self.compound(bin, ty_id, cur, v)?;
+                        self.write_local(*local, res)?;
+                    }
+                }
+                Ok(())
+            }
+            AssignTarget::Chain { head, hops, last } => {
+                let bc = self.place(*head)?;
+                let mut cur = self.read_cell(bc);
+                for hop in hops {
+                    let fty = self.ty(&hop.ty)?;
+                    let dst = self.alloc_owned(fty);
+                    self.rt(
+                        Some((dst, RetKind::BorrowedBits(fty))),
+                        "rut_runtime_value_field_get",
+                        vec![RArg::Raw(cur), RArg::I32(hop.index as i32)],
+                    );
+                    cur = dst;
+                }
+                let fty = self.ty(&last.ty)?;
+                self.assign_field(cur, last.index, fty, op, value)
+            }
+            AssignTarget::Field { recv, index, ty } => {
+                let r = self.expr(*recv)?;
+                let fty = self.ty(ty)?;
+                self.assign_field(r, *index, fty, op, value)
+            }
+            AssignTarget::IndexMap {
+                recv,
+                idx,
+                key,
+                val: _,
+            } => {
+                let map = self.expr(*recv)?;
+                let mt = self.slots[map as usize].ty;
+                let (key_ty, val_ty) = self
+                    .ctx
+                    .map_kv(mt)
+                    .ok_or_else(|| EmitError::new("map assignment on non-map"))?;
+                let k = self.expr(*idx)?;
+                let _ = key;
+                match op {
+                    None => {
+                        let v = match value {
+                            Some(n) => Some(self.expr(n)?),
+                            None => None,
+                        };
+                        self.emit(Stmt::MapPut {
+                            dst: None,
+                            map,
+                            key: k,
+                            val: if val_ty == TY_NIL { None } else { v },
+                            key_ty,
+                            val_ty,
+                        });
+                    }
+                    Some(bin) => {
+                        let opt_ty_key = TypeKey::Opt(Box::new(self.type_key_of(val_ty)?));
+                        let opt_ty = self
+                            .ctx
+                            .resolve_key(&opt_ty_key)
+                            .ok_or_else(|| EmitError::new("missing opt row for map val"))?;
+                        let got = self.alloc_owned(opt_ty);
+                        self.emit(Stmt::MapGet {
+                            dst: got,
+                            map,
+                            key: k,
+                            val_ty,
+                            opt_ty,
+                        });
+                        let cur = self.alloc_owned(val_ty);
+                        self.emit(Stmt::DerefOpt {
+                            dst: cur,
+                            opt_ty,
+                            src: got,
+                        });
+                        let v = self.expr(
+                            value.ok_or_else(|| EmitError::new("map compound without value"))?,
+                        )?;
+                        let res = self.compound(bin, val_ty, cur, v)?;
+                        self.emit(Stmt::MapPut {
+                            dst: None,
+                            map,
+                            key: k,
+                            val: Some(res),
+                            key_ty,
+                            val_ty,
+                        });
+                    }
+                }
+                Ok(())
+            }
+            AssignTarget::IndexSeq {
+                recv,
+                idx,
+                elem,
+                source,
+            } => {
+                let r = self.expr(*recv)?;
+                let _rt = self.slots[r as usize].ty;
+                let i = self.expr(*idx)?;
+                let elem_ty = self.ty(elem)?;
+                let kind = match source {
+                    SliceKindIr::Array => IndexKind::Array,
+                    SliceKindIr::Str => IndexKind::Str,
+                    SliceKindIr::Bytes => IndexKind::Bytes,
+                };
+                let _ = kind;
+                if !matches!(source, SliceKindIr::Array) {
+                    return Err(EmitError::new(
+                        "index assignment to immutable str/bytes is not supported",
+                    ));
+                }
+                match op {
+                    None => {
+                        let v = self.expr(
+                            value.ok_or_else(|| EmitError::new("index assign without value"))?,
+                        )?;
+                        self.emit(Stmt::ArraySet {
+                            arr: r,
+                            idx: i,
+                            val: v,
+                            elem_ty,
+                        });
+                    }
+                    Some(bin) => {
+                        let cur = self.alloc_owned(elem_ty);
+                        self.emit(Stmt::ArrayGet {
+                            dst: cur,
+                            arr: r,
+                            idx: i,
+                            elem_ty,
+                        });
+                        let v = self.expr(
+                            value.ok_or_else(|| EmitError::new("index compound without value"))?,
+                        )?;
+                        let res = self.compound(bin, elem_ty, cur, v)?;
+                        self.emit(Stmt::ArraySet {
+                            arr: r,
+                            idx: i,
+                            val: res,
+                            elem_ty,
+                        });
+                    }
+                }
+                Ok(())
+            }
+            AssignTarget::Defer => Err(EmitError::new("deferred assign target")),
+        }
+    }
+
+    fn type_key_of(&self, ty: TypeId) -> Result<TypeKey, EmitError> {
+        if (ty.as_bits() as usize) < self.ctx.linked.types.rows.len() {
+            // reverse map via linked.type_ids
+            for (k, &id) in &self.ctx.linked.type_ids {
+                if id == ty {
+                    return Ok(k.clone());
+                }
+            }
+            return Ok(TypeKey::Fixed(ty));
+        }
+        Err(EmitError::new(format!(
+            "no key for synthetic type {}",
+            self.ctx.type_name(ty)
+        )))
+    }
+
+    fn assign_field(
+        &mut self,
+        obj: Slot,
+        index: u32,
+        field_ty: TypeId,
+        op: Option<BinKind>,
+        value: Option<IrNode>,
+    ) -> Result<(), EmitError> {
+        let v = self.expr(value.ok_or_else(|| EmitError::new("field assign without value"))?)?;
+        match op {
+            None => self.store_field_slot(obj, index, field_ty, v),
+            Some(bin) => {
+                let cur = self.alloc_owned(field_ty);
+                self.rt(
+                    Some((cur, RetKind::BorrowedBits(field_ty))),
+                    "rut_runtime_value_field_get",
+                    vec![RArg::Raw(obj), RArg::I32(index as i32)],
+                );
+                let res = self.compound(bin, field_ty, cur, v)?;
+                self.store_field_slot(obj, index, field_ty, res);
+            }
+        }
+        Ok(())
+    }
+
+    fn lambda(&mut self, node: IrNode, child: &ChildIr) -> Result<Slot, EmitError> {
+        let child_key = BodyKey::Node {
+            node: child.node.clone(),
+            type_args: self.current_type_args(),
+        };
+        let cap_refs = captures::captures(&child.ir);
+        let mut cap_tys = Vec::with_capacity(cap_refs.len());
+        let mut cap_slots = Vec::with_capacity(cap_refs.len());
+        for cap in &cap_refs {
+            let parent_ref = LocalRef {
+                up: cap
+                    .up
+                    .checked_sub(1)
+                    .ok_or_else(|| EmitError::new("capture LocalRef with up==0 in lambda child"))?,
+                binding: cap.binding,
+            };
+            let bc = self.place(parent_ref)?;
+            let cty = self.slots[bc.slot as usize].ty;
+            cap_tys.push(cty);
+            let slot = if self.ctx.is_ref(bc.inner_ty) {
+                bc.slot
+            } else {
+                self.copy_capture_cell(bc)?
+            };
+            cap_slots.push(slot);
+        }
+        lower_body_impl(
+            self.ctx,
+            self.builder,
+            child_key.clone(),
+            &child.ir,
+            Role::Lambda,
+            &cap_tys,
+        )?;
+        let closure_ty = self.ctx.closure_type(&child_key, &cap_tys).0;
+        let table_index = self
+            .builder
+            .table_slot(TableTarget::Lambda(child_key.clone()))?;
+        let node_ty = self.node_ty(node)?;
+        let dst = self.alloc_owned(node_ty);
+        self.emit(Stmt::MakeClosure {
+            dst,
+            table_index,
+            captures: cap_slots,
+            capture_tys: cap_tys,
+            closure_ty,
+        });
+        Ok(dst)
+    }
+
+    fn async_start(&mut self, node: IrNode, child: &ChildIr) -> Result<Slot, EmitError> {
+        let child_key = BodyKey::Node {
+            node: child.node.clone(),
+            type_args: self.current_type_args(),
+        };
+        let cap_refs = captures::captures(&child.ir);
+        let mut cap_tys = Vec::with_capacity(cap_refs.len());
+        let mut cap_slots = Vec::with_capacity(cap_refs.len());
+        for cap in &cap_refs {
+            let parent_ref = LocalRef {
+                up: cap
+                    .up
+                    .checked_sub(1)
+                    .ok_or_else(|| EmitError::new("capture LocalRef with up==0 in async child"))?,
+                binding: cap.binding,
+            };
+            let bc = self.place(parent_ref)?;
+            let cty = self.slots[bc.slot as usize].ty;
+            cap_tys.push(cty);
+            let slot = if self.ctx.is_ref(bc.inner_ty) {
+                bc.slot
+            } else {
+                self.copy_capture_cell(bc)?
+            };
+            cap_slots.push(slot);
+        }
+        lower_body_impl(
+            self.ctx,
+            self.builder,
+            child_key.clone(),
+            &child.ir,
+            Role::Async,
+            &cap_tys,
+        )?;
+        let info = match self.builder.lowered.get(&child_key) {
+            Some(LoweredInfo::Async(info)) => info.clone(),
+            _ => return Err(EmitError::new("async child lowering produced no info")),
+        };
+        let fut_ty = self.node_ty(node)?;
+        let dst = self.alloc_owned(fut_ty);
+        self.emit(Stmt::AsyncStart {
+            dst,
+            state_desc: info.state_desc,
+            poll_id: info.poll_id,
+            release_table: info.release_table,
+            capture_offsets: info.capture_offsets,
+            captures: cap_slots,
+        });
+        Ok(dst)
+    }
+
+    fn fstr(&mut self, parts: &[FStrPart]) -> Result<Slot, EmitError> {
+        let mut slots = Vec::new();
+        for p in parts {
+            match p {
+                FStrPart::Lit(s) => slots.push(self.const_str(s)),
+                FStrPart::Hole(e) => {
+                    let v = self.expr(*e)?;
+                    let vt = self.slots[v as usize].ty;
+                    if vt == TypeId::from_bits(12) {
+                        slots.push(v);
+                    } else {
+                        let dst = self.alloc_owned(TypeId::from_bits(12));
+                        self.emit(Stmt::Str {
+                            dst,
+                            op: StrOp::FromVal,
+                            recv: None,
+                            args: vec![v],
+                            arg_ty: Some(vt),
+                        });
+                        slots.push(dst);
+                    }
+                }
+            }
+        }
+        if slots.len() == 1 {
+            return Ok(slots[0]);
+        }
+        let dst = self.alloc_owned(TypeId::from_bits(12));
+        self.emit(Stmt::Str {
+            dst,
+            op: StrOp::Concat,
+            recv: None,
+            args: slots,
+            arg_ty: None,
+        });
+        Ok(dst)
+    }
+
+    fn record(
+        &mut self,
+        _node: IrNode,
+        sty: &TypeKey,
+        fields: &[crate::typed::RecordFieldIr],
+        entries: &[crate::typed::MapEntryIr],
+        is_map: bool,
+    ) -> Result<Slot, EmitError> {
+        let ty = self.ty(sty)?;
+        if is_map {
+            let (key_ty, val_ty) = self
+                .ctx
+                .map_kv(ty)
+                .ok_or_else(|| EmitError::new("map literal not map type"))?;
+            let dst = self.alloc_owned(ty);
+            self.emit(Stmt::MapNew { dst, ty });
+            for e in entries {
+                let k = self.expr(e.key)?;
+                let v = self.expr(e.val)?;
+                self.emit(Stmt::MapPut {
+                    dst: None,
+                    map: dst,
+                    key: k,
+                    val: if val_ty == TY_NIL { None } else { Some(v) },
+                    key_ty,
+                    val_ty,
+                });
+            }
+            return Ok(dst);
+        }
+        let mut vals: Vec<Option<Slot>> = vec![None; fields.len()];
+        let mut explicit: Vec<(usize, IrNode)> = Vec::new();
+        for (i, f) in fields.iter().enumerate() {
+            if let Some(v) = f.value {
+                explicit.push((i, v));
+            }
+        }
+        explicit.sort_by_key(|(_, n)| n.0);
+        for (i, v) in explicit {
+            vals[i] = Some(self.expr(v)?);
+        }
+        for (i, f) in fields.iter().enumerate() {
+            if vals[i].is_some() {
+                continue;
+            }
+            let init = f
+                .init
+                .as_deref()
+                .ok_or_else(|| EmitError::new("record field without value or initializer"))?;
+            let key = BodyKey::Node {
+                node: init.field.clone(),
+                type_args: init.type_args.clone(),
+            };
+            let fty = self.ty(&f.ty)?;
+            let dst = self.alloc_owned(fty);
+            self.emit(Stmt::Call {
+                dst: Some(dst),
+                body: key,
+                args: Vec::new(),
+                ret_ty: fty,
+            });
+            vals[i] = Some(dst);
+        }
+        let fields_vals: Vec<Slot> = vals
+            .into_iter()
+            .map(|v| v.ok_or_else(|| EmitError::new("record field missing")))
+            .collect::<Result<_, _>>()?;
+        let dst = self.alloc_owned(ty);
+        self.emit(Stmt::MakeRecord {
+            dst,
+            ty,
+            fields: fields_vals,
+        });
+        Ok(dst)
+    }
+
+    fn array_repeat(
+        &mut self,
+        node: IrNode,
+        value: IrNode,
+        count: IrNode,
+        elem: &TypeKey,
+        zero_fill: bool,
+    ) -> Result<Slot, EmitError> {
+        let ty = self.node_ty(node)?;
+        let elem_ty = self.ty(elem)?;
+        let val = if zero_fill {
+            self.zero_slot(elem_ty)
+        } else {
+            self.expr(value)?
+        };
+        let count_slot = self.expr(count)?;
+        let dst = self.alloc_owned(ty);
+        self.emit(Stmt::ArrayNew {
+            dst,
+            ty,
+            cap: Some(count_slot),
+        });
+        let idx = self.const_i32(TY_I32, 0);
+        let cond = self.alloc_bool();
+        let one = self.const_i32(TY_I32, 1);
+        let cond_instrs = vec![Stmt::Binary {
+            dst: cond,
+            op: BinOp::Lt,
+            a: idx,
+            b: count_slot,
+            ty: TY_I32,
+        }];
+        let body = vec![
+            Stmt::FuelTick { cost: 1 },
+            Stmt::ArrayPush {
+                arr: dst,
+                val,
+                elem_ty,
+            },
+        ];
+        let update = vec![Stmt::Binary {
+            dst: idx,
+            op: BinOp::Add,
+            a: idx,
+            b: one,
+            ty: TY_I32,
+        }];
+        self.emit(Stmt::Loop {
+            cond: cond_instrs,
+            cond_slot: cond,
+            body,
+            update,
+        });
+        // release the repeated value? val slot is owned; cleanup handles it.
+        Ok(dst)
+    }
+
+    fn pattern_cond(
+        &mut self,
+        plan: &PatternPlan,
+        scrut: Slot,
+        scrut_ty: TypeId,
+    ) -> Result<Slot, EmitError> {
+        match plan {
+            PatternPlan::Always => Ok(self.const_bool(true)),
+            PatternPlan::Never => Ok(self.const_bool(false)),
+            PatternPlan::Lit { lit, ty, .. } => {
+                let t = self.ty(ty)?;
+                let l = self.lit(lit, t)?;
+                let dst = self.alloc_bool();
+                self.emit(Stmt::Eq {
+                    dst,
+                    mode: EqMode::Eq,
+                    a: scrut,
+                    b: l,
+                    ty: scrut_ty,
+                });
+                Ok(dst)
+            }
+            PatternPlan::Enum { enum_ty: _, member } => {
+                let m = self.alloc_owned(TY_U32);
+                self.rt(
+                    Some((m, RetKind::Raw)),
+                    "rut_runtime_value_enum_member",
+                    vec![RArg::Raw(scrut)],
+                );
+                let want = self.const_i32(TY_U32, *member as i32);
+                let dst = self.alloc_bool();
+                self.emit(Stmt::Eq {
+                    dst,
+                    mode: EqMode::Eq,
+                    a: m,
+                    b: want,
+                    ty: TY_U32,
+                });
+                Ok(dst)
+            }
+        }
+    }
+
+    fn when(
+        &mut self,
+        _node: IrNode,
+        scrut: IrNode,
+        result_ty: Option<&TypeKey>,
+        arms: &[crate::typed::WhenArmIr],
+        as_stmt: bool,
+    ) -> Result<Slot, EmitError> {
+        let s = self.expr(scrut)?;
+        let st = self.slots[s as usize].ty;
+        let rty = match result_ty {
+            Some(k) => self.ty(k)?,
+            None => TY_NIL,
+        };
+        let result_slot = if !as_stmt && rty != TY_NIL {
+            Some(self.alloc_owned(rty))
+        } else {
+            None
+        };
+        self.when_arms(arms, 0, s, st, result_slot)?;
+        match result_slot {
+            Some(r) => Ok(r),
+            None => Ok(self.zero_slot(TY_NIL)),
+        }
+    }
+
+    fn when_arms(
+        &mut self,
+        arms: &[crate::typed::WhenArmIr],
+        idx: usize,
+        scrut: Slot,
+        scrut_ty: TypeId,
+        result_slot: Option<Slot>,
+    ) -> Result<(), EmitError> {
+        if idx >= arms.len() {
+            return Ok(());
+        }
+        let arm = &arms[idx];
+        let cond = if arm.pats.is_empty() {
+            self.const_bool(true)
+        } else if arm.pats.len() == 1 {
+            self.pattern_cond(&arm.pats[0], scrut, scrut_ty)?
+        } else {
+            let cond = self.alloc_bool();
+            self.emit(Stmt::ConstI32 { dst: cond, val: 0 });
+            for p in &arm.pats {
+                let t = self.pattern_cond(p, scrut, scrut_ty)?;
+                self.push();
+                self.emit(Stmt::ConstI32 { dst: cond, val: 1 });
+                let then_b = self.pop();
+                self.emit(Stmt::If {
+                    cond: t,
+                    then_body: then_b,
+                    else_body: Vec::new(),
+                });
+            }
+            cond
+        };
+        self.push();
+        let body_slot = self.expr(arm.body)?;
+        if let Some(r) = result_slot {
+            self.emit(Stmt::Move {
+                dst: r,
+                src: body_slot,
+            });
+        }
+        let then_b = self.pop();
+        // avoid unreachable empty else generating weird if; still valid
+        self.push();
+        self.when_arms(arms, idx + 1, scrut, scrut_ty, result_slot)?;
+        let else_b = self.pop();
+        if then_b.is_empty() {
+            // keep
+        }
+        self.emit(Stmt::If {
+            cond,
+            then_body: then_b,
+            else_body: else_b,
+        });
+        Ok(())
+    }
+
+    fn if_expr(
+        &mut self,
+        node: IrNode,
+        cond: IrNode,
+        rest: &[IrNode],
+        has_else: bool,
+    ) -> Result<Slot, EmitError> {
+        let c = self.expr(cond)?;
+        let ty = self.node_ty(node)?;
+        let dst = self.alloc_owned(ty);
+        let then_b = {
+            self.push();
+            if let Some(then) = rest.first() {
+                if let Some(s) = self.branch_expr(*then)? {
+                    self.emit(Stmt::Move { dst, src: s });
+                } else {
+                    self.emit(Stmt::Zero { dst });
+                }
+            } else {
+                self.emit(Stmt::Zero { dst });
+            }
+            self.pop()
+        };
+        let mut else_b = Vec::new();
+        if has_else {
+            self.push();
+            if let Some(els) = rest.get(1) {
+                if let Some(s) = self.branch_expr(*els)? {
+                    self.emit(Stmt::Move { dst, src: s });
+                } else {
+                    self.emit(Stmt::Zero { dst });
+                }
+            } else {
+                self.emit(Stmt::Zero { dst });
+            }
+            else_b = self.pop();
+        }
+        if !has_else {
+            // wasm else missing leaves dst updated in then only; initialize 0 before if
+            self.emit(Stmt::Zero { dst });
+        }
+        self.emit(Stmt::If {
+            cond: c,
+            then_body: then_b,
+            else_body: else_b,
+        });
+        Ok(dst)
+    }
+
+    fn branch_expr(&mut self, node: IrNode) -> Result<Option<Slot>, EmitError> {
+        match &self.ir.node(node).kind.clone() {
+            Kind::Block { .. } => self.lower_block_value(node),
+            Kind::IfStmt { .. } => self.if_stmt_value(node),
+            _ => Ok(Some(self.expr(node)?)),
+        }
+    }
+
+    fn if_stmt_value(&mut self, node: IrNode) -> Result<Option<Slot>, EmitError> {
+        let Kind::IfStmt {
+            cond,
+            rest,
+            has_else,
+            value_mode,
+        } = self.ir.node(node).kind.clone()
+        else {
+            return Err(EmitError::new("expected if statement"));
+        };
+        let c = self.expr(cond)?;
+        let ty = self.node_ty(node)?;
+        let dst = if value_mode && ty != TY_NIL {
+            Some(self.alloc_owned(ty))
+        } else {
+            None
+        };
+        self.push();
+        if let Some(then) = rest.first() {
+            match self.branch_expr(*then)? {
+                Some(s) => {
+                    if let Some(d) = dst {
+                        self.emit(Stmt::Move { dst: d, src: s });
+                    }
+                }
+                None => {
+                    if let Some(d) = dst {
+                        self.emit(Stmt::Zero { dst: d });
+                    }
+                }
+            }
+        } else if let Some(d) = dst {
+            self.emit(Stmt::Zero { dst: d });
+        }
+        let then_b = self.pop();
+        let mut else_b = Vec::new();
+        if has_else {
+            self.push();
+            if let Some(els) = rest.get(1) {
+                match self.branch_expr(*els)? {
+                    Some(s) => {
+                        if let Some(d) = dst {
+                            self.emit(Stmt::Move { dst: d, src: s });
+                        }
+                    }
+                    None => {
+                        if let Some(d) = dst {
+                            self.emit(Stmt::Zero { dst: d });
+                        }
+                    }
+                }
+            } else if let Some(d) = dst {
+                self.emit(Stmt::Zero { dst: d });
+            }
+            else_b = self.pop();
+        }
+        self.emit(Stmt::If {
+            cond: c,
+            then_body: then_b,
+            else_body: else_b,
+        });
+        Ok(dst)
+    }
+
+    fn lower_block_stmt(&mut self, node: IrNode) -> Result<(), EmitError> {
+        let Kind::Block {
+            stmts,
+            tail,
+            tail_if,
+            ..
+        } = self.ir.node(node).kind.clone()
+        else {
+            return Err(EmitError::new("expected block"));
+        };
+        for s in stmts {
+            self.stmt(s)?;
+        }
+        if let Some(t) = tail {
+            let _ = self.expr(t)?;
+        }
+        if let Some(t) = tail_if {
+            let _ = self.if_stmt_value(t)?;
+        }
+        Ok(())
+    }
+
+    fn lower_block_value(&mut self, node: IrNode) -> Result<Option<Slot>, EmitError> {
+        let Kind::Block {
+            stmts,
+            tail,
+            tail_if,
+            ..
+        } = self.ir.node(node).kind.clone()
+        else {
+            return Ok(Some(self.expr(node)?));
+        };
+        for s in stmts {
+            self.stmt(s)?;
+        }
+        if let Some(t) = tail {
+            return Ok(Some(self.expr(t)?));
+        }
+        if let Some(t) = tail_if {
+            return self.if_stmt_value(t);
+        }
+        Ok(None)
+    }
+
+    fn stmt(&mut self, node: IrNode) -> Result<(), EmitError> {
+        let saved = self.enter_node_site(node);
+        let result = self.stmt_inner(node);
+        self.leave_node_site(saved);
+        result
+    }
+
+    fn stmt_inner(&mut self, node: IrNode) -> Result<(), EmitError> {
+        let kind = self.ir.node(node).kind.clone();
+        match kind {
+            Kind::Block { .. } => self.lower_block_stmt(node),
+            Kind::Let {
+                init,
+                ty,
+                bindings,
+                destructure,
+            } => self.let_stmt(init, &ty, &bindings, destructure),
+            Kind::IfStmt {
+                cond,
+                rest,
+                has_else,
+                value_mode,
+            } => {
+                if value_mode {
+                    let _ = self.if_stmt_value(node)?;
+                } else {
+                    let c = self.expr(cond)?;
+                    self.push();
+                    if let Some(t) = rest.first() {
+                        self.branch_stmt(*t)?;
+                    }
+                    let then_b = self.pop();
+                    let mut else_b = Vec::new();
+                    if has_else {
+                        self.push();
+                        if let Some(e) = rest.get(1) {
+                            self.branch_stmt(*e)?;
+                        }
+                        else_b = self.pop();
+                    }
+                    self.emit(Stmt::If {
+                        cond: c,
+                        then_body: then_b,
+                        else_body: else_b,
+                    });
+                }
+                Ok(())
+            }
+            Kind::While { cond, body, .. } => {
+                self.push();
+                let c = self.expr(cond)?;
+                let cond_b = self.pop();
+                self.push();
+                self.lower_block_stmt(body)?;
+                let body_b = self.pop();
+                self.emit(Stmt::Loop {
+                    cond: cond_b,
+                    cond_slot: c,
+                    body: body_b,
+                    update: Vec::new(),
+                });
+                Ok(())
+            }
+            Kind::ForOf {
+                iter,
+                body,
+                loop_bindings,
+                destructure,
+                map,
+            } => self.for_of(iter, &body, &loop_bindings, destructure, map),
+            Kind::ForC {
+                init,
+                cond,
+                update,
+                body,
+                binding,
+            } => self.for_c(init, &cond, &update, &body, &binding),
+            Kind::Return { value } => {
+                let v = match value {
+                    Some(n) => Some(self.expr(n)?),
+                    None => None,
+                };
+                self.emit(Stmt::Ret { val: v });
+                Ok(())
+            }
+            Kind::When {
+                scrut,
+                result_ty,
+                arms,
+            } => {
+                let _ = self.when(node, scrut, result_ty.as_ref(), &arms, true)?;
+                Ok(())
+            }
+            Kind::Break => {
+                self.emit(Stmt::Break);
+                Ok(())
+            }
+            Kind::Continue => {
+                self.emit(Stmt::Continue);
+                Ok(())
+            }
+            Kind::ExprStmt { expr } => {
+                let _ = self.expr(expr)?;
+                Ok(())
+            }
+            Kind::RuntimeIntrinsic { intrinsic } => {
+                self.runtime_intrinsic(intrinsic);
+                Ok(())
+            }
+            Kind::ErrorStmt => Err(EmitError::new("error statement lowered")),
+            _ => Err(EmitError::new("expression in statement position")),
+        }
+    }
+
+    fn branch_stmt(&mut self, node: IrNode) -> Result<(), EmitError> {
+        match &self.ir.node(node).kind {
+            Kind::Block { .. } => self.lower_block_stmt(node),
+            Kind::IfStmt { .. } => self.stmt(node),
+            _ => {
+                let _ = self.expr(node)?;
+                Ok(())
+            }
+        }
+    }
+
+    fn let_stmt(
+        &mut self,
+        init: IrNode,
+        _ty: &TypeKey,
+        bindings: &[(crate::keyed::BindingId, TypeKey)],
+        destructure: bool,
+    ) -> Result<(), EmitError> {
+        let v = self.expr(init)?;
+        if !destructure {
+            if let Some((b, bty)) = bindings.first() {
+                let t = self.ty(bty)?;
+                self.bind_value_cell(LocalRef { up: 0, binding: *b }, t, v, true)?;
+            }
+            Ok(())
+        } else {
+            let tuple_ty = self.slots[v as usize].ty;
+            let fields = self
+                .ctx
+                .struct_fields(tuple_ty)
+                .ok_or_else(|| EmitError::new("destructure on non-record"))?;
+            for (i, (b, bty)) in bindings.iter().enumerate() {
+                let fty = fields.get(i).copied().unwrap_or(TY_NIL);
+                let field = self.alloc_owned(fty);
+                self.rt(
+                    Some((field, RetKind::BorrowedBits(fty))),
+                    "rut_runtime_value_field_get",
+                    vec![RArg::Raw(v), RArg::I32(i as i32)],
+                );
+                let t = self.ty(bty)?;
+                self.bind_value_cell(LocalRef { up: 0, binding: *b }, t, field, true)?;
+            }
+            Ok(())
+        }
+    }
+
+    fn for_c(
+        &mut self,
+        init: IrNode,
+        cond: &IrNode,
+        update: &IrNode,
+        body: &IrNode,
+        binding: &(crate::keyed::BindingId, TypeKey),
+    ) -> Result<(), EmitError> {
+        let v = self.expr(init)?;
+        let bty = self.ty(&binding.1)?;
+        self.bind_value_cell(
+            LocalRef {
+                up: 0,
+                binding: binding.0,
+            },
+            bty,
+            v,
+            true,
+        )?;
+        self.push();
+        let c = self.expr(*cond)?;
+        let cond_b = self.pop();
+        self.push();
+        self.lower_block_stmt(*body)?;
+        let body_b = self.pop();
+        self.push();
+        let _ = self.expr(*update)?;
+        let update_b = self.pop();
+        self.emit(Stmt::Loop {
+            cond: cond_b,
+            cond_slot: c,
+            body: body_b,
+            update: update_b,
+        });
+        Ok(())
+    }
+
+    fn predeclare_loop_bindings(
+        &mut self,
+        loop_bindings: &[(crate::keyed::BindingId, TypeKey)],
+    ) -> Result<(), EmitError> {
+        for (b, bty) in loop_bindings {
+            let t = self.ty(bty)?;
+            let zero = self.zero_slot(t);
+            self.bind_value_cell(LocalRef { up: 0, binding: *b }, t, zero, true)?;
+        }
+        Ok(())
+    }
+
+    fn for_of(
+        &mut self,
+        iter: IrNode,
+        body: &IrNode,
+        loop_bindings: &[(crate::keyed::BindingId, TypeKey)],
+        destructure: bool,
+        map: bool,
+    ) -> Result<(), EmitError> {
+        if map {
+            return self.for_of_map(iter, body, loop_bindings, destructure);
+        }
+        let it = self.expr(iter)?;
+        let iter_ty = self.slots[it as usize].ty;
+        let (elem_ty, len_slot) = match self.ctx.kind(iter_ty).cloned() {
+            Some(TyKind::Array { elem }) => {
+                let len = self.alloc_i32();
+                self.rt(
+                    Some((len, RetKind::Raw)),
+                    "rut_runtime_value_array_len",
+                    vec![RArg::Raw(it)],
+                );
+                (elem, len)
+            }
+            Some(TyKind::Str) => {
+                let len = self.alloc_i32();
+                let _ = len;
+                let len2 = self.alloc_i32();
+                self.rt(
+                    Some((len2, RetKind::Raw)),
+                    "rut_runtime_value_str_len",
+                    vec![RArg::Raw(it)],
+                );
+                (TypeId::from_bits(12), len2)
+            }
+            Some(TyKind::Bytes) => {
+                let len = self.alloc_i32();
+                self.rt(
+                    Some((len, RetKind::Raw)),
+                    "rut_runtime_value_bytes_len",
+                    vec![RArg::Raw(it)],
+                );
+                (TypeId::from_bits(1), len)
+            }
+            _ => return Err(EmitError::new("for-of iterable type unsupported")),
+        };
+        let idx = self.const_i32(TY_I32, 0);
+        let one = self.const_i32(TY_I32, 1);
+        // predeclare bindings as initialized binding cells
+        self.predeclare_loop_bindings(loop_bindings)?;
+        let cond = self.alloc_bool();
+        let cond_b = vec![Stmt::Binary {
+            dst: cond,
+            op: BinOp::Lt,
+            a: idx,
+            b: len_slot,
+            ty: TY_I32,
+        }];
+        self.push();
+        let elem_slot = self.alloc_owned(elem_ty);
+        match self.ctx.kind(iter_ty).cloned() {
+            Some(TyKind::Array { .. }) => {
+                self.emit(Stmt::ArrayGet {
+                    dst: elem_slot,
+                    arr: it,
+                    idx,
+                    elem_ty,
+                });
+            }
+            Some(TyKind::Str) => {
+                let cp = self.alloc_owned(TY_U32);
+                self.rt(
+                    Some((cp, RetKind::Raw)),
+                    "rut_runtime_value_str_code_at",
+                    vec![RArg::Raw(it), RArg::Raw(idx)],
+                );
+                self.rt(
+                    Some((elem_slot, RetKind::OwnedHandle)),
+                    "rut_runtime_value_str_from_code",
+                    vec![RArg::Raw(cp)],
+                );
+            }
+            Some(TyKind::Bytes) => {
+                self.emit(Stmt::BytesIndex {
+                    dst: elem_slot,
+                    bytes: it,
+                    idx,
+                    elem_ty,
+                });
+            }
+            _ => unreachable!(),
+        }
+        if destructure {
+            let fields = self
+                .ctx
+                .struct_fields(elem_ty)
+                .ok_or_else(|| EmitError::new("destructured for binding not tuple"))?;
+            for (i, (b, bty)) in loop_bindings.iter().enumerate() {
+                let fty = fields.get(i).copied().unwrap_or(TY_NIL);
+                let f = self.alloc_owned(fty);
+                self.rt(
+                    Some((f, RetKind::BorrowedBits(fty))),
+                    "rut_runtime_value_field_get",
+                    vec![RArg::Raw(elem_slot), RArg::I32(i as i32)],
+                );
+                let t = self.ty(bty)?;
+                let bc = self.place(LocalRef { up: 0, binding: *b })?;
+                self.store_cell_field(bc, f);
+                let _ = t;
+            }
+        } else if let Some((b, _)) = loop_bindings.first() {
+            let bc = self.place(LocalRef { up: 0, binding: *b })?;
+            self.store_cell_field(bc, elem_slot);
+        }
+        self.lower_block_stmt(*body)?;
+        let body_b = self.pop();
+        let update = vec![Stmt::Binary {
+            dst: idx,
+            op: BinOp::Add,
+            a: idx,
+            b: one,
+            ty: TY_I32,
+        }];
+        self.emit(Stmt::Loop {
+            cond: cond_b,
+            cond_slot: cond,
+            body: body_b,
+            update,
+        });
+        self.emit(Stmt::Zero { dst: elem_slot });
+        Ok(())
+    }
+
+    fn for_of_map(
+        &mut self,
+        iter: IrNode,
+        body: &IrNode,
+        loop_bindings: &[(crate::keyed::BindingId, TypeKey)],
+        destructure: bool,
+    ) -> Result<(), EmitError> {
+        let it = self.expr(iter)?;
+        let iter_ty = self.slots[it as usize].ty;
+        let (key_ty, val_ty) = self
+            .ctx
+            .map_kv(iter_ty)
+            .ok_or_else(|| EmitError::new("map for-of on non-map"))?;
+        let (pair_ty, arr_ty) = self.ctx.map_entry_tys();
+        let arr_slot = self.alloc_owned(arr_ty);
+        self.emit(Stmt::MapEntries {
+            dst: arr_slot,
+            map: it,
+            map_ty: iter_ty,
+            arr_ty,
+        });
+        let len_slot = self.alloc_i32();
+        self.emit(Stmt::ArrayLen {
+            dst: len_slot,
+            arr: arr_slot,
+            recv_ty: arr_ty,
+        });
+        let idx = self.const_i32(TY_I32, 0);
+        let one = self.const_i32(TY_I32, 1);
+        self.predeclare_loop_bindings(loop_bindings)?;
+        let cond = self.alloc_bool();
+        let cond_b = vec![Stmt::Binary {
+            dst: cond,
+            op: BinOp::Lt,
+            a: idx,
+            b: len_slot,
+            ty: TY_I32,
+        }];
+        self.push();
+        let pair_slot = self.alloc_owned(pair_ty);
+        self.emit(Stmt::ArrayGet {
+            dst: pair_slot,
+            arr: arr_slot,
+            idx,
+            elem_ty: pair_ty,
+        });
+        let kslot = self.alloc_owned(key_ty);
+        self.emit(Stmt::MapEntryField {
+            dst: kslot,
+            pair: pair_slot,
+            field: 0,
+            ty: key_ty,
+        });
+        let vslot = self.alloc_owned(val_ty);
+        self.emit(Stmt::MapEntryField {
+            dst: vslot,
+            pair: pair_slot,
+            field: 1,
+            ty: val_ty,
+        });
+        if destructure {
+            for (i, (b, bty)) in loop_bindings.iter().enumerate() {
+                let t = self.ty(bty)?;
+                let src = match i {
+                    0 => kslot,
+                    1 => vslot,
+                    _ => return Err(EmitError::new("map for-of destructure arity")),
+                };
+                let bc = self.place(LocalRef { up: 0, binding: *b })?;
+                if self.slots[src as usize].ty != t {
+                    return Err(EmitError::new("map destructure binding type mismatch"));
+                }
+                self.store_cell_field(bc, src);
+            }
+        } else if let Some((b, bty)) = loop_bindings.first() {
+            let t = self.ty(bty)?;
+            let tuple_slot = self.alloc_owned(t);
+            self.emit(Stmt::MakeRecord {
+                dst: tuple_slot,
+                ty: t,
+                fields: vec![kslot, vslot],
+            });
+            let bc = self.place(LocalRef { up: 0, binding: *b })?;
+            self.store_cell_field(bc, tuple_slot);
+        }
+        self.lower_block_stmt(*body)?;
+        let body_b = self.pop();
+        let update = vec![Stmt::Binary {
+            dst: idx,
+            op: BinOp::Add,
+            a: idx,
+            b: one,
+            ty: TY_I32,
+        }];
+        self.emit(Stmt::Loop {
+            cond: cond_b,
+            cond_slot: cond,
+            body: body_b,
+            update,
+        });
+        self.emit(Stmt::Zero { dst: pair_slot });
+        self.emit(Stmt::Zero { dst: arr_slot });
+        Ok(())
+    }
+
+    fn mark_site(&mut self, _node: IrNode) {
+        if self.guard_trace_meta != 0 {
+            let site = self.guard_trace_meta;
+            self.last_site_meta = site;
+            self.emit(Stmt::TraceSite { site });
+        }
+    }
+
+    fn body_code(&self, key: &BodyKey) -> Result<(&LinkedBodyCode, u32), EmitError> {
+        let id = *self.ctx.body_ids.get(key).ok_or_else(|| {
+            EmitError::new(format!("call target body not linked: {}", key.key_desc()))
+        })?;
+        let linked = self.ctx.linked;
+        let body = linked
+            .bodies
+            .get(id as usize)
+            .ok_or_else(|| EmitError::new("body id out of range"))?;
+        Ok((&body.code, id))
+    }
+
+    fn call(&mut self, node: IrNode, call: &CallIr) -> Result<Slot, EmitError> {
+        let node_ty = self.node_ty(node)?;
+        let mut recv_slot: Option<Slot> = None;
+        let mut recv_ty: Option<TypeId> = None;
+        if let Some(recv) = &call.recv {
+            match recv {
+                RecvIr::Local(lr) => {
+                    let bc = self.place(*lr)?;
+                    recv_slot = Some(self.read_cell(bc));
+                    recv_ty = Some(bc.inner_ty);
+                }
+                RecvIr::Expr(n) => {
+                    let s = self.expr(*n)?;
+                    recv_slot = Some(s);
+                    recv_ty = Some(self.slots[s as usize].ty);
+                }
+            }
+        }
+        for p in &call.pre_args {
+            let _ = self.expr(*p)?;
+        }
+        let mut args: Vec<Slot> = Vec::new();
+        let mut arg_tys: Vec<TypeId> = Vec::new();
+        if let CallTarget::Host { type_args, .. } = &call.target {
+            for ta in type_args {
+                let t = self.ty(ta)?;
+                let dst = self.alloc_owned(TypeId::from_bits(3));
+                self.emit(Stmt::TypeId { dst, ty: t });
+                args.push(dst);
+                arg_tys.push(TypeId::from_bits(3));
+            }
+        }
+        let mut callee_slot: Option<Slot> = None;
+        if let CallTarget::FnValue { callee, .. } = &call.target {
+            let s = self.expr(*callee)?;
+            callee_slot = Some(s);
+        }
+        for a in &call.args {
+            let s = self.expr(*a)?;
+            args.push(s);
+            arg_tys.push(self.slots[s as usize].ty);
+        }
+        self.mark_site(node);
+        match &call.target {
+            CallTarget::Free { decl, type_args } => {
+                let key = BodyKey::Node {
+                    node: decl.clone(),
+                    type_args: type_args.clone(),
+                };
+                let code = self.body_code(&key)?.0.clone();
+                let _ = &code;
+                match &code {
+                    LinkedBodyCode::Rut { .. } => {
+                        let dst = self.alloc_owned(node_ty);
+                        self.emit(Stmt::Call {
+                            dst: Some(dst),
+                            body: key.clone(),
+                            args,
+                            ret_ty: node_ty,
+                        });
+                        Ok(dst)
+                    }
+                    LinkedBodyCode::Host { .. } => {
+                        if let Some(&idx) = self.ctx.host_by_body.get(&key) {
+                            let info = self.ctx.host_imports[idx].clone();
+                            let dst = if self.ctx.is_ref(node_ty) || node_ty != TY_NIL {
+                                Some(self.alloc_owned(node_ty))
+                            } else {
+                                None
+                            };
+                            self.emit(Stmt::HostCall {
+                                dst,
+                                binding_id: info.demand.binding_id,
+                                args,
+                                inner_ret_ty: info.inner_ret,
+                                is_async: info.is_async,
+                                ret_ty: node_ty,
+                            });
+                            Ok(dst.unwrap_or_else(|| self.zero_slot(TY_NIL)))
+                        } else {
+                            let host_key = match &code {
+                                LinkedBodyCode::Host { host_key, .. } => host_key.clone(),
+                                _ => unreachable!(),
+                            };
+                            self.lower_builtin_host_call(&host_key.name, node_ty, args)
+                        }
+                    }
+                }
+            }
+            CallTarget::Host { decl, .. } => {
+                let key = BodyKey::Node {
+                    node: decl.clone(),
+                    type_args: Vec::new(),
+                };
+                let code = self.body_code(&key)?.0.clone();
+                if let Some(&idx) = self.ctx.host_by_body.get(&key) {
+                    let info = self.ctx.host_imports[idx].clone();
+                    let dst = self.alloc_owned(node_ty);
+                    self.emit(Stmt::HostCall {
+                        dst: Some(dst),
+                        binding_id: info.demand.binding_id,
+                        args,
+                        inner_ret_ty: info.inner_ret,
+                        is_async: info.is_async,
+                        ret_ty: node_ty,
+                    });
+                    Ok(dst)
+                } else if let LinkedBodyCode::Host { host_key, .. } = &code {
+                    self.lower_builtin_host_call(&host_key.name, node_ty, args)
+                } else {
+                    Err(EmitError::new("Host target is not a host body"))
+                }
+            }
+            CallTarget::Method(mk) => {
+                let Some(key) = &mk.body else {
+                    return Err(EmitError::new("method call target has no body"));
+                };
+                let code = self.body_code(key)?.0.clone();
+                let is_host = matches!(code, LinkedBodyCode::Host { .. });
+                if is_host {
+                    if let Some(&idx) = self.ctx.host_by_body.get(key) {
+                        let info = self.ctx.host_imports[idx].clone();
+                        let mut all = args;
+                        if mk.sig.takes_self {
+                            if let Some(r) = recv_slot {
+                                all.insert(0, r);
+                            }
+                        }
+                        let dst = self.alloc_owned(node_ty);
+                        self.emit(Stmt::HostCall {
+                            dst: Some(dst),
+                            binding_id: info.demand.binding_id,
+                            args: all,
+                            inner_ret_ty: info.inner_ret,
+                            is_async: info.is_async,
+                            ret_ty: node_ty,
+                        });
+                        return Ok(dst);
+                    }
+                    let host_name = match &code {
+                        LinkedBodyCode::Host { host_key, .. } => host_key.name.to_string(),
+                        _ => unreachable!(),
+                    };
+                    return self.lower_native_method(&host_name, node_ty, recv_slot, &args);
+                }
+                // normal method body — receiver inserted when it takes self
+                let mut all = args;
+                if mk.sig.takes_self {
+                    if let Some(r) = recv_slot {
+                        all.insert(0, r);
+                    }
+                }
+                let dst = self.alloc_owned(node_ty);
+                self.emit(Stmt::Call {
+                    dst: Some(dst),
+                    body: key.clone(),
+                    args: all,
+                    ret_ty: node_ty,
+                });
+                Ok(dst)
+            }
+            CallTarget::FnValue { fn_ty, .. } => {
+                let fty = self.ty(fn_ty)?;
+                let callee = callee_slot
+                    .ok_or_else(|| EmitError::new("fn value without evaluated callee"))?;
+                let dst = self.alloc_owned(node_ty);
+                self.emit(Stmt::CallClosure {
+                    dst: Some(dst),
+                    callee,
+                    args,
+                    fn_ty: fty,
+                });
+                Ok(dst)
+            }
+            CallTarget::Builtin(BuiltinOp { symbol }) => {
+                let owned_sym = *symbol;
+                self.lower_builtin(
+                    node_ty,
+                    owned_sym,
+                    recv_slot,
+                    recv_ty,
+                    args,
+                    arg_tys,
+                    &call.facts,
+                )
+            }
+            CallTarget::Interface { iface, method, .. } => {
+                let global_iface = *self
+                    .ctx
+                    .linked
+                    .iface_ids
+                    .get(iface)
+                    .ok_or_else(|| EmitError::new("interface id missing from link"))?;
+                let slot = self
+                    .ctx
+                    .linked
+                    .iface_slots
+                    .iter()
+                    .position(|&(i, m)| i == global_iface && m == *method as u32)
+                    .ok_or_else(|| EmitError::new("interface slot missing from link"))?
+                    as u32;
+                let recv = recv_slot.unwrap_or_else(|| self.zero_slot(TY_NIL));
+                let dst = self.alloc_owned(node_ty);
+                self.emit(Stmt::CallInterface {
+                    dst: Some(dst),
+                    slot,
+                    recv,
+                    args,
+                    ret_ty: node_ty,
+                });
+                Ok(dst)
+            }
+            CallTarget::Open {
+                method, receiver, ..
+            } => {
+                let rt = self.ty(receiver)?;
+                // builtin receiver fallback
+                if let Some(rs) = recv_slot {
+                    match self.ctx.kind(rt).cloned() {
+                        Some(TyKind::Prim(_))
+                        | Some(TyKind::Str)
+                        | Some(TyKind::Bytes)
+                        | Some(TyKind::Array { .. })
+                        | Some(TyKind::Map { .. }) => {
+                            return self.lower_builtin(
+                                node_ty,
+                                method.id,
+                                Some(rs),
+                                Some(rt),
+                                args,
+                                arg_tys,
+                                &call.facts,
+                            );
+                        }
+                        Some(TyKind::IfaceObj { iface_id, .. }) => {
+                            // find iface key by descriptor id
+                            let desc = self
+                                .ctx
+                                .linked
+                                .ifaces
+                                .get(iface_id as usize)
+                                .cloned()
+                                .ok_or_else(|| EmitError::new("open iface descriptor missing"))?;
+                            if let Some((m, _)) = desc
+                                .methods
+                                .iter()
+                                .enumerate()
+                                .find(|(_, mm)| mm.name.id == method.id)
+                            {
+                                let slot = self
+                                    .ctx
+                                    .linked
+                                    .iface_slots
+                                    .iter()
+                                    .position(|&(i, mi)| i == iface_id && mi == m as u32)
+                                    .ok_or_else(|| EmitError::new("open iface slot missing"))?
+                                    as u32;
+                                let recv = rs;
+                                let dst = self.alloc_owned(node_ty);
+                                self.emit(Stmt::CallInterface {
+                                    dst: Some(dst),
+                                    slot,
+                                    recv,
+                                    args,
+                                    ret_ty: node_ty,
+                                });
+                                return Ok(dst);
+                            }
+                        }
+                        _ => {}
+                    }
+                }
+                Err(EmitError::new(format!(
+                    "unresolved open method `{}` in wasm lowering",
+                    method.text
+                )))
+            }
+            CallTarget::Intrinsic(id) => {
+                self.lower_intrinsic(*id, node_ty, recv_slot, &args, &arg_tys, &call.facts)
+            }
+        }
+    }
+
+    fn lower_builtin_host_call(
+        &mut self,
+        leaf: &str,
+        ret_ty: TypeId,
+        args: Vec<Slot>,
+    ) -> Result<Slot, EmitError> {
+        let export = builtin_export(leaf).ok_or_else(|| {
+            EmitError::new(format!("builtin host row `{leaf}` has no runtime export"))
+        })?;
+        let dst = self.alloc_owned(ret_ty);
+        let ret_kind = runtime_ret_kind(self.ctx, ret_ty, export)?;
+        let rargs: Vec<RArg> = args.iter().map(|&s| RArg::Raw(s)).collect();
+        self.rt(Some((dst, ret_kind)), export, rargs);
+        Ok(dst)
+    }
+
+    fn lower_native_method(
+        &mut self,
+        host: &str,
+        node_ty: TypeId,
+        recv_slot: Option<Slot>,
+        args: &[Slot],
+    ) -> Result<Slot, EmitError> {
+        match host {
+            "capture_stacktrace" => {
+                let hidden = self.field0_ty(node_ty)?;
+                let hidden_slot = self.alloc_owned(hidden);
+                self.rt(
+                    Some((hidden_slot, RetKind::OwnedHandle)),
+                    "rut_runtime_stack_trace_capture",
+                    Vec::new(),
+                );
+                let dst = self.alloc_owned(node_ty);
+                self.emit(Stmt::MakeRecord {
+                    dst,
+                    ty: node_ty,
+                    fields: vec![hidden_slot],
+                });
+                Ok(dst)
+            }
+            "trace_len" | "trace_name" | "trace_line" | "trace_col" | "trace_render" => {
+                let recv = recv_slot.ok_or_else(|| {
+                    EmitError::new(format!("`{host}` needs a StackTrace receiver"))
+                })?;
+                let hidden = self.field0_ty(self.slots[recv as usize].ty)?;
+                let hidden_slot = self.alloc_owned(hidden);
+                self.rt(
+                    Some((hidden_slot, RetKind::BorrowedBits(hidden))),
+                    "rut_runtime_value_field_get",
+                    vec![RArg::Raw(recv), RArg::I32(0)],
+                );
+                let export =
+                    builtin_export(host).ok_or_else(|| EmitError::new("missing trace export"))?;
+                let dst = self.alloc_owned(node_ty);
+                let rk = runtime_ret_kind(self.ctx, node_ty, export)?;
+                let mut rargs = vec![RArg::Raw(hidden_slot)];
+                for &a in args {
+                    rargs.push(RArg::Raw(a));
+                }
+                self.rt(Some((dst, rk)), export, rargs);
+                Ok(dst)
+            }
+            "weak_new" => {
+                let recv_ty = node_ty;
+                let hidden = self.field0_ty(recv_ty)?;
+                let val = args
+                    .first()
+                    .copied()
+                    .ok_or_else(|| EmitError::new("`Weak::new` needs one argument"))?;
+                let val_ty = self.slots[val as usize].ty;
+                let first = if self.ctx.is_ref(val_ty) {
+                    RArg::Raw(val)
+                } else {
+                    RArg::I32(0)
+                };
+                let hidden_slot = self.alloc_owned(hidden);
+                self.rt(
+                    Some((hidden_slot, RetKind::OwnedHandle)),
+                    "rut_runtime_weak_new",
+                    vec![first, RArg::Desc(val_ty)],
+                );
+                if self.slots[val as usize].owned {
+                    self.rt(None, "rut_runtime_value_release", vec![RArg::Raw(val)]);
+                    self.emit(Stmt::Clear { dst: val });
+                }
+                let dst = self.alloc_owned(recv_ty);
+                self.emit(Stmt::MakeRecord {
+                    dst,
+                    ty: recv_ty,
+                    fields: vec![hidden_slot],
+                });
+                Ok(dst)
+            }
+            "weak_upgrade" => {
+                let recv =
+                    recv_slot.ok_or_else(|| EmitError::new("weak_upgrade needs a receiver"))?;
+                let hidden = self.field0_ty(self.slots[recv as usize].ty)?;
+                let hidden_slot = self.alloc_owned(hidden);
+                self.rt(
+                    Some((hidden_slot, RetKind::BorrowedBits(hidden))),
+                    "rut_runtime_value_field_get",
+                    vec![RArg::Raw(recv), RArg::I32(0)],
+                );
+                let weak_cell = self.alloc_owned(node_ty);
+                // weak_upgrade returns the referent handle or 0
+                let referent = self.alloc_i32();
+                self.rt(
+                    Some((referent, RetKind::Raw)),
+                    "rut_runtime_weak_upgrade",
+                    vec![RArg::Raw(hidden_slot)],
+                );
+                let elem = self
+                    .ctx
+                    .opt_elem(node_ty)
+                    .ok_or_else(|| EmitError::new("weak_upgrade result not optional"))?;
+                let is_some = self.alloc_bool();
+                self.emit(Stmt::IsZero {
+                    dst: is_some,
+                    src: referent,
+                    invert: true,
+                });
+                self.push();
+                let opt = self.alloc_owned(node_ty);
+                self.rt(
+                    Some((opt, RetKind::OwnedHandle)),
+                    "rut_runtime_value_new_opt",
+                    vec![RArg::Desc(node_ty), RArg::BitsFromI32(referent, elem)],
+                );
+                self.emit(Stmt::Move {
+                    dst: weak_cell,
+                    src: opt,
+                });
+                let then_b = self.pop();
+                self.push();
+                self.emit(Stmt::Zero { dst: weak_cell });
+                let else_b = self.pop();
+                self.emit(Stmt::If {
+                    cond: is_some,
+                    then_body: then_b,
+                    else_body: else_b,
+                });
+                Ok(weak_cell)
+            }
+            other => Err(EmitError::new(format!(
+                "unknown native method `{other}` in lowering"
+            ))),
+        }
+    }
+
+    fn field0_ty(&self, ty: TypeId) -> Result<TypeId, EmitError> {
+        self.ctx
+            .struct_fields(ty)
+            .and_then(|f| f.first().copied())
+            .ok_or_else(|| {
+                EmitError::new(format!(
+                    "intrinsic struct `{}` has no hidden slot",
+                    self.ctx.type_name(ty)
+                ))
+            })
+    }
+
+    fn lower_intrinsic(
+        &mut self,
+        id: crate::keyed::NativeId,
+        node_ty: TypeId,
+        _recv: Option<Slot>,
+        args: &[Slot],
+        _arg_tys: &[TypeId],
+        _facts: &crate::typed::CallFacts,
+    ) -> Result<Slot, EmitError> {
+        let e = NativeTable::get()
+            .entry(id)
+            .ok_or_else(|| EmitError::new("unknown native intrinsic"))?;
+        let name = e.name;
+        if name == sym::LAUNCH {
+            let fut = *args.first().ok_or_else(|| EmitError::new("launch arity"))?;
+            let dummy = self.alloc_i32();
+            self.rt(
+                Some((dummy, RetKind::Raw)),
+                "rut_runtime_launch",
+                vec![RArg::Raw(fut)],
+            );
+            return Ok(self.zero_slot(TY_NIL));
+        }
+        if name == sym::ABORT {
+            let fut = *args.first().ok_or_else(|| EmitError::new("abort arity"))?;
+            let dst = self.alloc_owned(node_ty);
+            self.rt(
+                Some((dst, RetKind::Scalar(node_ty))),
+                "rut_runtime_abort",
+                vec![RArg::Raw(fut)],
+            );
+            return Ok(dst);
+        }
+        if name == sym::SLEEP {
+            let ms = *args.first().ok_or_else(|| EmitError::new("sleep arity"))?;
+            let mty = self.slots[ms as usize].ty;
+            let dst = self.alloc_owned(node_ty);
+            self.rt(
+                Some((dst, RetKind::OwnedHandle)),
+                "rut_runtime_sleep",
+                vec![RArg::Bits(ms, mty)],
+            );
+            return Ok(dst);
+        }
+        if name == sym::RACE2 {
+            let a = *args.first().ok_or_else(|| EmitError::new("race2 arity"))?;
+            let b = *args.get(1).ok_or_else(|| EmitError::new("race2 arity"))?;
+            let dst = self.alloc_owned(node_ty);
+            self.rt(
+                Some((dst, RetKind::OwnedHandle)),
+                "rut_runtime_race2",
+                vec![RArg::Raw(a), RArg::Raw(b)],
+            );
+            return Ok(dst);
+        }
+        if name == sym::RACE_ALL {
+            let a = *args
+                .first()
+                .ok_or_else(|| EmitError::new("race_all arity"))?;
+            let dst = self.alloc_owned(node_ty);
+            self.rt(
+                Some((dst, RetKind::OwnedHandle)),
+                "rut_runtime_race_all",
+                vec![RArg::Raw(a)],
+            );
+            return Ok(dst);
+        }
+        if name == sym::COMPLETER {
+            let dst = self.alloc_owned(node_ty);
+            self.rt(
+                Some((dst, RetKind::OwnedHandle)),
+                "rut_runtime_completer",
+                Vec::new(),
+            );
+            return Ok(dst);
+        }
+        if name == sym::RESOLVE {
+            let fut = *args
+                .first()
+                .ok_or_else(|| EmitError::new("resolve arity"))?;
+            let v = *args.get(1).ok_or_else(|| EmitError::new("resolve arity"))?;
+            let vty = self.slots[v as usize].ty;
+            let dst = self.alloc_owned(node_ty);
+            self.rt(
+                Some((dst, RetKind::Scalar(node_ty))),
+                "rut_runtime_resolve",
+                vec![RArg::Raw(fut), RArg::Bits(v, vty), RArg::Desc(vty)],
+            );
+            return Ok(dst);
+        }
+        if name == sym::PANIC {
+            let msg = *args.first().ok_or_else(|| EmitError::new("panic arity"))?;
+            let meta = self.current_site_meta();
+            self.emit(Stmt::Panic {
+                msg,
+                trace_meta: meta,
+            });
+            self.emit(Stmt::CheckFault);
+            return Ok(self.zero_slot(TY_NIL));
+        }
+        if name == sym::ENCODE_UTF8 {
+            let s = *args
+                .first()
+                .ok_or_else(|| EmitError::new("encode_utf8 arity"))?;
+            let dst = self.alloc_owned(node_ty);
+            self.rt(
+                Some((dst, RetKind::OwnedHandle)),
+                "rut_runtime_codec_encode_utf8",
+                vec![RArg::Raw(s)],
+            );
+            return Ok(dst);
+        }
+        if name == sym::DECODE_UTF8 {
+            let b = *args
+                .first()
+                .ok_or_else(|| EmitError::new("decode_utf8 arity"))?;
+            let raw = self.alloc_owned(TypeId::from_bits(8)); // i64
+            self.rt(
+                Some((raw, RetKind::Raw)),
+                "rut_runtime_codec_decode_utf8",
+                vec![RArg::Raw(b)],
+            );
+            let dst = self.alloc_owned(node_ty);
+            self.lower_decode_tuple(dst, node_ty, raw)?;
+            return Ok(dst);
+        }
+        if name == sym::DECODE_UTF8_LOSSY {
+            let b = *args
+                .first()
+                .ok_or_else(|| EmitError::new("decode_utf8_lossy arity"))?;
+            let dst = self.alloc_owned(node_ty);
+            self.rt(
+                Some((dst, RetKind::OwnedHandle)),
+                "rut_runtime_codec_decode_utf8_lossy",
+                vec![RArg::Raw(b)],
+            );
+            return Ok(dst);
+        }
+        Err(EmitError::new(format!(
+            "native intrinsic `{}` has no wasm lowering",
+            self.ctx.type_name(node_ty)
+        )))
+    }
+
+    fn current_site_meta(&mut self) -> u32 {
+        // recompute the site id of the most recent call site if possible;
+        // fallback 0
+        self.last_site_meta
+    }
+
+    fn lower_decode_tuple(
+        &mut self,
+        dst: Slot,
+        tuple_ty: TypeId,
+        raw: Slot,
+    ) -> Result<(), EmitError> {
+        let fields = self
+            .ctx
+            .struct_fields(tuple_ty)
+            .ok_or_else(|| EmitError::new("decode tuple is not a record"))?;
+        let ok_ty = fields[0];
+        let err_ty = fields[1];
+        let ok_elem = self.ctx.opt_elem(ok_ty).unwrap_or(TypeId::from_bits(12));
+        let err_elem = self.ctx.opt_elem(err_ty).unwrap_or(TypeId::from_bits(12));
+        let low = self.alloc_i32();
+        self.emit(Stmt::CastI64Low { dst: low, src: raw });
+        let high = self.alloc_i32();
+        self.emit(Stmt::CastI64High {
+            dst: high,
+            src: raw,
+        });
+        let ok_slot = self.alloc_owned(ok_ty);
+        let err_slot = self.alloc_owned(err_ty);
+        let is_ok = self.alloc_bool();
+        self.emit(Stmt::IsZero {
+            dst: is_ok,
+            src: low,
+            invert: true,
+        });
+        self.push();
+        self.rt(
+            Some((ok_slot, RetKind::OwnedHandle)),
+            "rut_runtime_value_new_opt",
+            vec![RArg::Desc(ok_ty), RArg::BitsFromI32(low, ok_elem)],
+        );
+        self.emit(Stmt::Zero { dst: err_slot });
+        let then_b = self.pop();
+        self.push();
+        self.emit(Stmt::Zero { dst: ok_slot });
+        self.rt(
+            Some((err_slot, RetKind::OwnedHandle)),
+            "rut_runtime_value_new_opt",
+            vec![RArg::Desc(err_ty), RArg::BitsFromI32(high, err_elem)],
+        );
+        let else_b = self.pop();
+        self.emit(Stmt::If {
+            cond: is_ok,
+            then_body: then_b,
+            else_body: else_b,
+        });
+        self.emit(Stmt::MakeRecord {
+            dst,
+            ty: tuple_ty,
+            fields: vec![ok_slot, err_slot],
+        });
+        Ok(())
+    }
+
+    #[allow(clippy::too_many_arguments)] // the call shape carries recv, args and facts as separate pass inputs
+    fn lower_builtin(
+        &mut self,
+        node_ty: TypeId,
+        symbol: IdentId,
+        recv: Option<Slot>,
+        recv_ty: Option<TypeId>,
+        args: Vec<Slot>,
+        arg_tys: Vec<TypeId>,
+        facts: &crate::typed::CallFacts,
+    ) -> Result<Slot, EmitError> {
+        if let Some(r) = recv {
+            if let Some(rt) = recv_ty {
+                if let Some(p) = self.ctx.prim(rt) {
+                    if p.is_int() {
+                        if let Some(m) = int_method(rt, symbol) {
+                            let b = *args
+                                .first()
+                                .ok_or_else(|| EmitError::new("int method arity"))?;
+                            let dst = self.alloc_owned(node_ty);
+                            let tuple_ty = matches!(
+                                m,
+                                IntMethod::CheckedAdd
+                                    | IntMethod::CheckedSub
+                                    | IntMethod::CheckedMul
+                            )
+                            .then_some(node_ty);
+                            self.emit(Stmt::IntMethod {
+                                dst,
+                                method: m,
+                                ty: rt,
+                                a: r,
+                                b,
+                                tuple_ty,
+                            });
+                            return Ok(dst);
+                        }
+                    }
+                    if p.is_float() {
+                        if let Some(name) = float_export_name(p, symbol) {
+                            let dst = self.alloc_owned(node_ty);
+                            let mut all = vec![r];
+                            all.extend_from_slice(&args);
+                            self.emit(Stmt::FloatMath {
+                                dst,
+                                name,
+                                args: all,
+                                prim_ty: rt,
+                            });
+                            return Ok(dst);
+                        }
+                    }
+                }
+                match self.ctx.kind(rt).cloned() {
+                    Some(TyKind::Str) => {
+                        return self.lower_str_builtin(symbol, r, &args, node_ty);
+                    }
+                    Some(TyKind::Bytes) => {
+                        let dst = self.alloc_owned(node_ty);
+                        if symbol == sym::LEN {
+                            self.rt(
+                                Some((dst, RetKind::Raw)),
+                                "rut_runtime_value_bytes_len",
+                                vec![RArg::Raw(r)],
+                            );
+                            return Ok(dst);
+                        }
+                        if symbol == sym::SLICE {
+                            let from = *args
+                                .first()
+                                .ok_or_else(|| EmitError::new("bytes slice arity"))?;
+                            let to = *args
+                                .get(1)
+                                .ok_or_else(|| EmitError::new("bytes slice arity"))?;
+                            self.rt(
+                                Some((dst, RetKind::OwnedHandle)),
+                                "rut_runtime_value_bytes_slice",
+                                vec![RArg::Raw(r), RArg::Raw(from), RArg::Raw(to)],
+                            );
+                            return Ok(dst);
+                        }
+                    }
+                    Some(TyKind::Array { elem }) => {
+                        let dst = self.alloc_owned(node_ty);
+                        if symbol == sym::LEN {
+                            self.rt(
+                                Some((dst, RetKind::Raw)),
+                                "rut_runtime_value_array_len",
+                                vec![RArg::Raw(r)],
+                            );
+                            return Ok(dst);
+                        }
+                        if symbol == sym::PUSH {
+                            let v = *args.first().ok_or_else(|| EmitError::new("push arity"))?;
+                            self.emit(Stmt::ArrayPush {
+                                arr: r,
+                                val: v,
+                                elem_ty: elem,
+                            });
+                            self.emit(Stmt::Zero { dst });
+                            return Ok(dst);
+                        }
+                        if symbol == sym::POP {
+                            self.emit(Stmt::ArrayPop {
+                                dst,
+                                arr: r,
+                                elem_ty: elem,
+                            });
+                            return Ok(dst);
+                        }
+                        if symbol == sym::SLICE {
+                            let from =
+                                *args.first().ok_or_else(|| EmitError::new("slice arity"))?;
+                            let to = *args.get(1).ok_or_else(|| EmitError::new("slice arity"))?;
+                            self.emit(Stmt::ArraySlice {
+                                dst,
+                                arr: r,
+                                from,
+                                to,
+                            });
+                            return Ok(dst);
+                        }
+                    }
+                    Some(TyKind::Map {
+                        key: key_ty,
+                        val: val_ty,
+                    }) => {
+                        if symbol == sym::LEN {
+                            let dst = self.alloc_owned(node_ty);
+                            self.rt(
+                                Some((dst, RetKind::Raw)),
+                                "rut_runtime_value_map_len",
+                                vec![RArg::Raw(r)],
+                            );
+                            return Ok(dst);
+                        }
+                        let key = *args.first().ok_or_else(|| EmitError::new("map arity"))?;
+                        if symbol == sym::GET {
+                            let dst = self.alloc_owned(node_ty);
+                            self.emit(Stmt::MapGet {
+                                dst,
+                                map: r,
+                                key,
+                                val_ty,
+                                opt_ty: node_ty,
+                            });
+                            return Ok(dst);
+                        }
+                        if symbol == sym::PUT {
+                            let dst = self.alloc_owned(node_ty);
+                            let v = *args.get(1).ok_or_else(|| EmitError::new("map put arity"))?;
+                            self.emit(Stmt::MapPut {
+                                dst: Some(dst),
+                                map: r,
+                                key,
+                                val: Some(v),
+                                key_ty,
+                                val_ty,
+                            });
+                            return Ok(dst);
+                        }
+                        if symbol == sym::HAS {
+                            let dst = self.alloc_bool();
+                            self.emit(Stmt::MapHas { dst, map: r, key });
+                            return Ok(dst);
+                        }
+                        if symbol == sym::REMOVE {
+                            let dst = self.alloc_bool();
+                            self.emit(Stmt::MapRemove { dst, map: r, key });
+                            return Ok(dst);
+                        }
+                    }
+                    _ => {}
+                }
+            }
+        }
+        if symbol == sym::IS_SAME_TYPE {
+            let dst = self.const_bool(facts.folded_bool.unwrap_or(false));
+            return Ok(dst);
+        }
+        if symbol == sym::OPAQUE {
+            let v = *args.first().ok_or_else(|| EmitError::new("opaque arity"))?;
+            let inner_ty = *arg_tys
+                .first()
+                .ok_or_else(|| EmitError::new("opaque arg type"))?;
+            let dst = self.alloc_owned(node_ty);
+            self.emit(Stmt::OpaqueBox {
+                dst,
+                src: v,
+                inner_ty,
+            });
+            return Ok(dst);
+        }
+        if symbol == sym::UNOPAQUE {
+            let h = *args
+                .first()
+                .ok_or_else(|| EmitError::new("unopaque arity"))?;
+            let want = self.ctx.opt_elem(node_ty).unwrap_or(node_ty);
+            let dst = self.alloc_owned(node_ty);
+            self.emit(Stmt::OpaqueUnwrap {
+                dst,
+                src: h,
+                want_ty: want,
+            });
+            return Ok(dst);
+        }
+        if symbol == sym::STR {
+            let v = *args.first().ok_or_else(|| EmitError::new("str() arity"))?;
+            let vt = *arg_tys
+                .first()
+                .ok_or_else(|| EmitError::new("str() arg type"))?;
+            let dst = self.alloc_owned(node_ty);
+            self.emit(Stmt::Str {
+                dst,
+                op: StrOp::FromVal,
+                recv: None,
+                args: vec![v],
+                arg_ty: Some(vt),
+            });
+            return Ok(dst);
+        }
+        if symbol == sym::BYTES {
+            let dst = self.alloc_owned(node_ty);
+            let len = if let Some(&a) = args.first() {
+                a
+            } else {
+                self.const_i32(TY_I32, 0)
+            };
+            self.emit(Stmt::Bytes {
+                dst,
+                op: BytesOp::NewZeroed,
+                recv: None,
+                args: vec![len],
+                arr_ty: None,
+                tuple_ty: None,
+            });
+            return Ok(dst);
+        }
+        if symbol == sym::NEW || symbol == sym::WITH_CAPACITY {
+            let dst = self.alloc_owned(node_ty);
+            self.rt(
+                Some((dst, RetKind::OwnedHandle)),
+                "rut_runtime_value_map_new",
+                vec![RArg::Desc(node_ty)],
+            );
+            return Ok(dst);
+        }
+        if symbol == sym::FROM {
+            let arr = *args
+                .first()
+                .ok_or_else(|| EmitError::new("bytes::from arity"))?;
+            let _arr_ty = *arg_tys
+                .first()
+                .ok_or_else(|| EmitError::new("bytes::from arg type"))?;
+            let dst = self.alloc_owned(node_ty);
+            self.emit(Stmt::Bytes {
+                dst,
+                op: BytesOp::FromArray,
+                recv: Some(arr),
+                args: Vec::new(),
+                arr_ty: None,
+                tuple_ty: None,
+            });
+            return Ok(dst);
+        }
+        if symbol == sym::ZEROED {
+            let len = *args
+                .first()
+                .ok_or_else(|| EmitError::new("bytes::zeroed arity"))?;
+            let dst = self.alloc_owned(node_ty);
+            self.emit(Stmt::Bytes {
+                dst,
+                op: BytesOp::NewZeroed,
+                recv: None,
+                args: vec![len],
+                arr_ty: None,
+                tuple_ty: None,
+            });
+            return Ok(dst);
+        }
+        if symbol == sym::CONCAT {
+            let a = *args.first().ok_or_else(|| EmitError::new("concat arity"))?;
+            let b = *args.get(1).ok_or_else(|| EmitError::new("concat arity"))?;
+            let dst = self.alloc_owned(node_ty);
+            self.emit(Stmt::Bytes {
+                dst,
+                op: BytesOp::Concat,
+                recv: None,
+                args: vec![a, b],
+                arr_ty: None,
+                tuple_ty: None,
+            });
+            return Ok(dst);
+        }
+        if symbol == sym::JOIN {
+            let arr = *args
+                .first()
+                .ok_or_else(|| EmitError::new("str::join arity"))?;
+            let dst = self.alloc_owned(node_ty);
+            self.emit(Stmt::Str {
+                dst,
+                op: StrOp::Join,
+                recv: None,
+                args: vec![arr],
+                arg_ty: None,
+            });
+            return Ok(dst);
+        }
+        if symbol == sym::FROM_CODE {
+            let cp = *args
+                .first()
+                .ok_or_else(|| EmitError::new("str::from_code arity"))?;
+            let dst = self.alloc_owned(node_ty);
+            self.emit(Stmt::Str {
+                dst,
+                op: StrOp::FromCode,
+                recv: None,
+                args: vec![cp],
+                arg_ty: None,
+            });
+            return Ok(dst);
+        }
+        if symbol == sym::DOWNCAST {
+            let h = *args
+                .first()
+                .ok_or_else(|| EmitError::new("downcast arity"))?;
+            let want_ty = self
+                .ctx
+                .opt_elem(node_ty)
+                .ok_or_else(|| EmitError::new("downcast result not optional"))?;
+            let dst = self.alloc_owned(node_ty);
+            self.emit(Stmt::OpaqueDowncast {
+                dst,
+                src: h,
+                want_ty,
+            });
+            return Ok(dst);
+        }
+        Err(EmitError::new(format!(
+            "builtin lowering missing for symbol {:?}",
+            symbol
+        )))
+    }
+
+    fn lower_str_builtin(
+        &mut self,
+        symbol: IdentId,
+        recv: Slot,
+        args: &[Slot],
+        node_ty: TypeId,
+    ) -> Result<Slot, EmitError> {
+        let dst = self.alloc_owned(node_ty);
+        if symbol == sym::LEN {
+            self.emit(Stmt::Str {
+                dst,
+                op: StrOp::Len,
+                recv: Some(recv),
+                args: Vec::new(),
+                arg_ty: None,
+            });
+            return Ok(dst);
+        }
+        if symbol == sym::SLICE {
+            let from = *args
+                .first()
+                .ok_or_else(|| EmitError::new("str slice arity"))?;
+            let to = *args
+                .get(1)
+                .ok_or_else(|| EmitError::new("str slice arity"))?;
+            self.emit(Stmt::Str {
+                dst,
+                op: StrOp::Slice,
+                recv: Some(recv),
+                args: vec![from, to],
+                arg_ty: None,
+            });
+            return Ok(dst);
+        }
+        if symbol == sym::CODE_AT {
+            let idx = *args
+                .first()
+                .ok_or_else(|| EmitError::new("code_at arity"))?;
+            self.emit(Stmt::Str {
+                dst,
+                op: StrOp::CodeAt,
+                recv: Some(recv),
+                args: vec![idx],
+                arg_ty: None,
+            });
+            return Ok(dst);
+        }
+        if symbol == sym::STARTS_WITH {
+            let head = *args
+                .first()
+                .ok_or_else(|| EmitError::new("starts_with arity"))?;
+            self.emit(Stmt::Str {
+                dst,
+                op: StrOp::StartsWith,
+                recv: Some(recv),
+                args: vec![head],
+                arg_ty: None,
+            });
+            return Ok(dst);
+        }
+        Err(EmitError::new("unhandled str builtin"))
+    }
+}
+
+fn runtime_ret_kind(ctx: &Ctx<'_>, ret_ty: TypeId, _export: &str) -> Result<RetKind, EmitError> {
+    if ctx.is_ref(ret_ty) {
+        Ok(RetKind::OwnedHandle)
+    } else {
+        Ok(RetKind::Scalar(ret_ty))
+    }
+}
+
+fn norm_i32(v: i64, p: PrimTy) -> i32 {
+    match p {
+        PrimTy::U8 => (v as u8) as i32,
+        PrimTy::U16 => (v as u16) as i32,
+        PrimTy::U32 => (v as u32) as i32,
+        PrimTy::I8 => (v as i8) as i32,
+        PrimTy::I16 => (v as i16) as i32,
+        _ => v as i32,
+    }
+}
+
+fn int_method(ty: TypeId, symbol: IdentId) -> Option<IntMethod> {
+    use rut_ir::ops::Intrinsic as I;
+    let (_, _, i) = rut_ir::primitives::prim_methods()
+        .into_iter()
+        .find(|(t, n, _)| *t == ty && *n == symbol)?;
+    Some(match i {
+        I::WrappingAdd => IntMethod::WrappingAdd,
+        I::WrappingSub => IntMethod::WrappingSub,
+        I::WrappingMul => IntMethod::WrappingMul,
+        I::WrappingShl => IntMethod::WrappingShl,
+        I::SaturatingAdd => IntMethod::SaturatingAdd,
+        I::SaturatingSub => IntMethod::SaturatingSub,
+        I::SaturatingMul => IntMethod::SaturatingMul,
+        I::CheckedAdd => IntMethod::CheckedAdd,
+        I::CheckedSub => IntMethod::CheckedSub,
+        I::CheckedMul => IntMethod::CheckedMul,
+    })
+}
+
+fn float_export_name(p: PrimTy, symbol: IdentId) -> Option<&'static str> {
+    use rut_abi::runtime::values::{FLOAT_F32_NAMES, FLOAT_F64_NAMES};
+    use rut_ir::ops::Nat;
+    let prim_id = if matches!(p, PrimTy::F32) {
+        sym::F32
+    } else {
+        sym::F64
+    };
+    let nat = rut_ir::primitives::float_member(prim_id, symbol)?;
+    let idx = match nat {
+        Nat::F64Sqrt | Nat::F32Sqrt => 0,
+        Nat::F64Floor | Nat::F32Floor => 1,
+        Nat::F64Ceil | Nat::F32Ceil => 2,
+        Nat::F64Round | Nat::F32Round => 3,
+        Nat::F64Trunc | Nat::F32Trunc => 4,
+        Nat::F64Exp | Nat::F32Exp => 5,
+        Nat::F64Ln | Nat::F32Ln => 6,
+        Nat::F64Log2 | Nat::F32Log2 => 7,
+        Nat::F64Log10 | Nat::F32Log10 => 8,
+        Nat::F64Sin | Nat::F32Sin => 9,
+        Nat::F64Cos | Nat::F32Cos => 10,
+        Nat::F64Tan | Nat::F32Tan => 11,
+        Nat::F64Asin | Nat::F32Asin => 12,
+        Nat::F64Acos | Nat::F32Acos => 13,
+        Nat::F64Atan | Nat::F32Atan => 14,
+        Nat::F64Sinh | Nat::F32Sinh => 15,
+        Nat::F64Cosh | Nat::F32Cosh => 16,
+        Nat::F64Tanh | Nat::F32Tanh => 17,
+        Nat::F64Pow | Nat::F32Pow => 18,
+        Nat::F64Atan2 | Nat::F32Atan2 => 19,
+        Nat::F64Hypot | Nat::F32Hypot => 20,
+        Nat::F64Copysign | Nat::F32Copysign => 21,
+        Nat::F64Fma | Nat::F32Fma => 22,
+        Nat::F64Abs | Nat::F32Abs => 23,
+        Nat::F64Min | Nat::F32Min => 24,
+        Nat::F64Max | Nat::F32Max => 25,
+        Nat::F64Signum | Nat::F32Signum => 26,
+        _ => return None,
+    };
+    Some(if matches!(p, PrimTy::F32) {
+        FLOAT_F32_NAMES[idx]
+    } else {
+        FLOAT_F64_NAMES[idx]
+    })
+}

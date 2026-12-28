@@ -1,7 +1,7 @@
 {
   "$schema": "http://json-schema.org/draft-07/schema#",
   "title": "rut manifest (rut.jsonc)",
-  "description": "A rut package manifest: the package's identity, its dependency rows, and its style knobs. The file is JSONC — `//` and `/* */` comments and trailing commas are legal. One directory is one package. There is ONE package kind: the root module is `src/index.rut` (the package's `src/` shell; the module set is what its own-package import edges reach — `import { A } from \"./name\";` stages `src/name.rut` or `src/name/index.rut`), and ANY module of ANY package may declare `host function` / `host async function` rows beside ordinary source. The retired `type`/`entry` keys are refused loudly at parse — there is no package kind and no entry override; the retired `consts`/`namespace`/`host_scope` tables are refused the same way.",
+  "description": "A rut package manifest: the package's identity, its dependency rows, its style knobs, and package-local host providers. The file is JSONC — `//` and `/* */` comments and trailing commas are legal. One directory is one package. There is ONE package kind: the root module is `src/index.rut` (the package's `src/` shell; the module set is what its own-package import edges reach — `import { A } from \"./name\";` stages `src/name.rut` or `src/name/index.rut`), and ANY module of ANY package may declare `host function` / `host async function` rows beside ordinary source. The retired `type`/`entry` keys are refused loudly at parse — there is no package kind and no entry override; the retired `consts`/`namespace`/`host_scope` tables are refused the same way.",
   "type": "object",
   "additionalProperties": false,
   "properties": {
@@ -12,7 +12,7 @@
     },
     "deps": {
       "$ref": "#/definitions/depTable",
-      "description": "Transitively mounted dependencies: exact specifier → descriptor. Each descriptor names exactly ONE source — `path` (a package directory) or `url` (a remote http(s) source zip ending `.zip`); url rows are `{ \"url\": ... }` only, the `sha256` key is retired (pins live in the sibling `rut.lock` — the pin is law at the mount door).",
+      "description": "Transitively mounted dependencies: exact specifier -> descriptor. Each descriptor names exactly ONE source: path (local directory), url (http(s) source zip), or version (registry release request requiring top-level registry). Pins live in rut.lock.",
       "propertyNames": {
         "pattern": "^[a-zA-Z0-9_]+$",
         "description": "A bare package name — the specifier an import edge spells."
@@ -33,9 +33,79 @@
       "type": "object",
       "description": "The engine-package capabilities — strict keys (a typo refuses loudly, naming the key), boolean values; an absent table spells the all-false default.",
       "properties": {
-        "reflect": { "type": "boolean" }
+        "reflect": {
+          "type": "boolean"
+        }
       },
       "additionalProperties": false
+    },
+    "version": {
+      "type": "string",
+      "pattern": "^[0-9]+\\.[0-9]+\\.[0-9]+$",
+      "description": "Canonical package release version x.y.z (required by rut publish)."
+    },
+    "registry": {
+      "type": "string",
+      "description": "Canonical http(s) registry origin: scheme://host[:port] with no path/query/fragment/trailing slash. Required when a deps row carries a version descriptor."
+    },
+    "host": {
+      "type": "object",
+      "description": "Package-local provider artifact declarations (the only key inside host is providers).",
+      "additionalProperties": false,
+      "properties": {
+        "providers": {
+          "type": "array",
+          "description": "Declared provider artifact rows: exact (kind, target) uniqueness, canonical channel artifact paths, abi 1, optional catalog-v1 imports.",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "kind",
+              "target",
+              "artifact",
+              "abi"
+            ],
+            "properties": {
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "wasi",
+                  "native",
+                  "web-wasm"
+                ]
+              },
+              "target": {
+                "type": "string",
+                "description": "wasm32-wasip1 for wasi, wasm32-unknown-unknown for web-wasm, or a canonical rustc target triple for native."
+              },
+              "artifact": {
+                "type": "string",
+                "description": "Package-relative regular file under host/wasi/wasm32-wasip1/, host/web-wasm/, or host/native/<target>/."
+              },
+              "abi": {
+                "type": "integer",
+                "const": 1
+              },
+              "imports": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "enum": [
+                    "wasi:stdio",
+                    "wasi:proc",
+                    "wasi:clocks",
+                    "wasi:random",
+                    "wasi:fs",
+                    "browser:console",
+                    "browser:fetch"
+                  ]
+                },
+                "description": "Catalog v1 capability names; native rows must omit imports."
+              }
+            }
+          }
+        }
+      }
     }
   },
   "definitions": {
@@ -52,14 +122,13 @@
       }
     },
     "depDescriptor": {
-      "description": "Exactly one source: a `path` directory or a `url` remote http(s) source zip ending `.zip` — never both, never neither. Url rows are `{ \"url\": ... }` only — the `sha256` key is retired from the manifest grammar; pins live in the sibling `rut.lock` (run `rut install`).",
+      "description": "Exactly one source: path directory, url remote source zip, or registry version request (requires top-level registry); never two, never none.",
       "oneOf": [
         {
           "type": "object",
           "properties": {
             "path": {
-              "type": "string",
-              "description": "The dependency's package directory, relative to this manifest's directory (may reach outside the workspace folder)."
+              "type": "string"
             }
           },
           "required": [
@@ -71,12 +140,24 @@
           "type": "object",
           "properties": {
             "url": {
-              "type": "string",
-              "description": "The remote http(s) source zip url — its path (before any `?`/`#`) must end `.zip`; anything else refuses at parse. The pin is law at the mount door and lives in the sibling `rut.lock` — the manifest's `sha256` key is retired ('sha256' retired — pins live in rut.lock)."
+              "type": "string"
             }
           },
           "required": [
             "url"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "version": {
+              "type": "string",
+              "pattern": "^(?:latest|[0-9]+(?:\\.[0-9]+){0,2})$"
+            }
+          },
+          "required": [
+            "version"
           ],
           "additionalProperties": false
         }

@@ -155,3 +155,159 @@ pub fn publish(
 ) -> Result<EntryMeta, String> {
     store::publish(depot, spec, url, bytes)
 }
+
+// ---- the new-engine harness shared by the compile-and-run suites ----
+
+/// The `ink` logger package as a parsed source bundle (the packer's
+/// own bytes through the test kit's one door).
+pub fn ink_bundle() -> rut_driver::Bundle {
+    rut_driver::Bundle::parse(&rut_testkit::package_zip("ink")).expect("the ink package zip parses")
+}
+
+/// Add every package of `bundle` to the compose builder (the bundle's
+/// root package included as a library row).
+pub fn mount_bundle(
+    mut program: rut_driver::BundleBuilder,
+    bundle: &rut_driver::Bundle,
+) -> rut_driver::BundleBuilder {
+    for p in bundle.pkgs() {
+        program = program.pkg(p.clone());
+    }
+    program
+}
+
+/// The bare package heads a source imports (`from "name"` and
+/// `import "name"`), skipping relative/own-package paths and `builtin`.
+/// Test worlds declare manifest edges from their real imports so the
+/// compiler's package-cycle law never sees a synthetic cycle.
+pub fn imported_heads(src: &str) -> Vec<String> {
+    let mut out: Vec<String> = Vec::new();
+    let mut rest = src;
+    while let Some(pos) = rest.find("from \"") {
+        let after = &rest[pos + 6..];
+        let Some(end) = after.find('"') else { break };
+        let name = &after[..end];
+        if !name.starts_with('.') && !name.starts_with('@') && name != "builtin" {
+            let name = name.to_string();
+            if !out.contains(&name) {
+                out.push(name);
+            }
+        }
+        rest = &after[end + 1..];
+    }
+    let mut rest = src;
+    while let Some(pos) = rest.find("import \"") {
+        let after = &rest[pos + 8..];
+        let Some(end) = after.find('"') else { break };
+        let name = &after[..end];
+        if !name.starts_with('.') && !name.starts_with('@') && name != "builtin" {
+            let name = name.to_string();
+            if !out.contains(&name) {
+                out.push(name);
+            }
+        }
+        rest = &after[end + 1..];
+    }
+    out
+}
+
+/// Compile a composed bundle and require a clean diagnostic panel —
+/// panicking with the rendered diagnostics on refusal.
+pub fn compile_clean(program: rut_driver::Bundle) -> rut_driver::Compiled {
+    let compiled = rut_driver::Session::builder()
+        .bundle(program)
+        .build()
+        .compile()
+        .expect("the program composes");
+    assert!(
+        compiled.diags().is_empty(),
+        "unexpected diags:\n{}",
+        compiled.render_diags()
+    );
+    compiled
+}
+
+/// Build the native wasmtime engine from a compiled program under a
+/// provider policy and limits.
+pub fn build_engine(
+    compiled: rut_driver::Compiled,
+    policy: rut_host::ProviderPolicy,
+    fuel: u64,
+    heap_limit_bytes: Option<u64>,
+) -> rut_wasmtime::Engine {
+    let input = compiled
+        .into_engine_input()
+        .expect("the compile emitted an engine input");
+    let limits = rut_host::Limits {
+        fuel,
+        cancel_fuel: 1_000_000,
+        heap_limit_bytes,
+    };
+    rut_wasmtime::Engine::builder(input)
+        .provider_policy(policy)
+        .limits(limits)
+        .build()
+        .expect("the engine boots")
+}
+
+/// Drive pending work to idle (the CLI drive lane's loop, bounded).
+pub fn drive_idle(engine: &mut rut_wasmtime::Engine) -> Result<(), rut_host::Trap> {
+    use rut_host::HostEngine as _;
+    let mut turns = 0usize;
+    loop {
+        match engine.drive(rut_host::Wait::Block)? {
+            rut_host::DriveOutcome::Idle => return Ok(()),
+            rut_host::DriveOutcome::Blocked { .. } => {
+                turns += 1;
+                if turns > 1_000_000 {
+                    return Err(rut_host::Trap::new(
+                        rut_host::TrapKind::Busy,
+                        "driver made no progress",
+                    ));
+                }
+            }
+            rut_host::DriveOutcome::Unwakeable => {
+                return Err(rut_host::Trap::new(
+                    rut_host::TrapKind::UnwakeablePending,
+                    "pending work has no wake source",
+                ));
+            }
+        }
+    }
+}
+
+/// Compile a program with the ink logger mounted and an extra package
+/// closure, then a helper to call an offer with no args and collect
+/// stdout lines. Used by the flow/member suites.
+pub fn run_program_main(
+    program: rut_driver::Bundle,
+    policy: rut_host::ProviderPolicy,
+    fuel: u64,
+    heap_limit_bytes: Option<u64>,
+) -> Result<(Vec<String>, u64), (rut_host::TrapKind, String)> {
+    use rut_host::HostEngine as _;
+    let compiled = rut_driver::Session::builder()
+        .bundle(program)
+        .build()
+        .compile()
+        .map_err(|e| (rut_host::TrapKind::Invalid, e.msg))?;
+    if !compiled.diags().is_empty() {
+        return Err((
+            rut_host::TrapKind::Invalid,
+            format!("compile diags:\n{}", compiled.render_diags()),
+        ));
+    }
+    let mut engine = build_engine(compiled, policy, fuel, heap_limit_bytes);
+    let res = engine
+        .call_offer::<_, ()>("main", ())
+        .map_err(|t| (t.kind, t.message));
+    let lines = engine.take_output_lines();
+    if res.is_ok() {
+        if let Err(t) = drive_idle(&mut engine) {
+            return Err((t.kind, t.message));
+        }
+    }
+    let mut all = lines;
+    all.extend(engine.take_output_lines());
+    res.map(|()| (all, engine.fuel_used()))
+}

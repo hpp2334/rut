@@ -1,0 +1,13 @@
+[package]
+name = "rut-fixture-behavior"
+version.workspace = true
+edition.workspace = true
+license-file.workspace = true
+description = "shared effect-observation helpers for rut fixture provider crates"
+
+[lib]
+name = "rut_fixture_behavior"
+path = "src/lib.rs"
+
+[lints]
+workspace = true

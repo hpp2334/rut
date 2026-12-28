@@ -16,28 +16,16 @@ pub(crate) use walk::diag_file;
 pub(crate) use walk::Walk;
 
 use rut_ast::lexer::diag::Diag;
-use rut_ir::program::Program;
 
 use crate::identity::Spec;
+use crate::link::Linked;
 use crate::session::PackageTable;
 
-/// A compiled module graph.
-pub struct GraphOutput {
-    pub diags: Vec<Diag>,
-    /// the program — one table, ids final at their mint — ready for
-    /// `encode` and the VM
-    pub program: Option<Program>,
-}
-
-impl GraphOutput {
-    /// The IR dump — the program's rendered IR pane. Empty when the
-    /// compile produced no program (the diags say why).
-    pub fn ir_dump(&self) -> String {
-        self.program
-            .as_ref()
-            .map(|p| crate::dump::ir_dump_of(&p.funcs))
-            .unwrap_or_default()
-    }
+/// The compiler-internal result of a graph walk: diagnostics beside the
+/// private linked program (present only when the diagnostic list is empty).
+pub(crate) struct CompileOutcome {
+    pub(crate) diags: Vec<Diag>,
+    pub(crate) linked: Option<Linked>,
 }
 
 /// One compile diagnostic beside the package key it belongs to.

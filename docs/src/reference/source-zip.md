@@ -15,18 +15,27 @@ A source zip is a package directory with every dep embedded:
 ```text
 rut.jsonc                the manifest, REWRITTEN for publication (below)
 src/…                    the module tree, exactly as authored
+host/…                   declared provider artifacts, at the exact channel
+                           paths the manifest's host.providers names
+                           (present only for packages with host rows)
 deps/<name>@<fp16>/      every dep embedded as its own source tree
-                           (rut.jsonc + src/…), recursively closed
+                           (rut.jsonc + src/… + its declared host/… files),
+                           recursively closed
 README, LICENSE, …       inert files at a package root — nothing reads
                            them; hand-made zips may carry them
 ```
 
 The root's `rut.jsonc` is the only manifest at the zip root, and
-`src/` is the only place `.rut` code rides. Every dep sits one level down
-under `deps/<name>@<fp16>/`, where the dirname is the dep's **content
-identity**. A dep tree may itself carry `deps/` (the closure is embedded
-whole), so the zip is closed: it compiles from its own bytes alone,
-and loading it never fetches.
+`src/` is the only place `.rut` code rides. A package that declares
+`host function` rows declares its provider artifacts under
+`host/<channel>/…` in its manifest and its zip carries those commit
+bytes; the artifacts are opaque provider binaries (WASI/web-wasm core
+wasm or a native library), never compiled guest output and never package
+JS glue. Every dep sits one level down under `deps/<name>@<fp16>/`
+(including its own provider files), where the dirname is the dep's
+**content identity**. A dep tree may itself carry `deps/` (the closure is
+embedded whole), so the zip is closed: it compiles from its own bytes
+alone, and loading it never fetches.
 
 ### The published manifest
 
@@ -61,15 +70,16 @@ that pack over a depot seam without that gate (an embedder, a test).
 ### The tree flavor of the identity
 
 A dep dirname's `name@<fp16>` is the first 16 lowercase hex of sha256
-over that package's own **rewritten** manifest and its `src/**.rut`
-sources — each entry length-framed (path, then bytes) and sorted by
-path, so boundary ambiguity cannot change the hash. This is the tree
-flavor: there is no other flavor and nothing to cross-compare. Same
-source ⇒ same dirname, so a repack of an unchanged group lands at the
-same directory, while two identities of one name coexist side by side
-(different versions of one package travel in one closure). `@` is not in
-the bare-name alphabet, so an identity can never collide with a package
-name.
+over that package's own **rewritten** manifest, its `src/**.rut`
+sources, and (when declared) its provider artifact file paths and bytes
+— each entry length-framed (path, then bytes) and sorted by path, so
+boundary ambiguity cannot change the hash. Provider bytes thereby change
+the package `Spec`/identity and the registry zip digest; pure-rut
+packages hash exactly as before. Same source ⇒ same dirname, so a repack
+of an unchanged group lands at the same directory, while two identities
+of one name coexist side by side (different versions of one package
+travel in one closure). `@` is not in the bare-name alphabet, so an
+identity can never collide with a package name.
 
 ### Deterministic
 
@@ -87,8 +97,10 @@ reader would refuse:
   zip root or `deps/<identity>/`);
 - **`.rut` code only under a `src/` shell** — a `.rut` entry outside one
   refuses (``rut code rides only under a `src/` shell``);
-- **a `.rutbundle` entry is never a source-zip payload**, at any depth —
-  deps ride as source trees;
+- **declared provider artifacts live only under their channel dirs** —
+  `host/wasi/wasm32-wasip1/…`, `host/web-wasm/…`,
+  `host/native/<target-triple>/…` — and must match the manifest's
+  `host.providers` rows; missing/undeclared/extra files there refuse;
 - **dep directories are identity-shaped** — `deps/<name>@<16 lowercase
   hex>/`;
 - **inert files ride only at a package root** — any file name is fine
@@ -199,12 +211,13 @@ registry Worker is the immutability authority (`201` published, `200`
 unchanged, `409 version_exists` for different bytes, `403
 no_trusted_publisher`, `404 package_not_found`).
 
-The historical `std-vNN` jsDelivr lane and its committed `dist/std/`
-mirror are gone from the tree (old tags still serve their own immutable
-commits); the global cut/publish scripts are gone. Per-package releases
-publish through the registry; consumers use the manifest `registry` +
-`version` descriptors and the lock-v2 pins ([the package registry and
-consumption](registry.md)).
+The old repo-wide release-tag/CDN mirror lane and its global cut/publish
+scripts are gone from the tree; per-package releases publish through the
+registry and consumers use the manifest `registry` + `version`
+descriptors and the lock-v2 pins ([the package registry and
+consumption](registry.md)). The release workflow builds `rut` first,
+runs `rut provider build --check` for the package, and verifies native
+artifacts in the pinned builder container before publishing.
 
 The laws:
 

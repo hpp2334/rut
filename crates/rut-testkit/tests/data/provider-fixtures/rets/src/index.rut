@@ -1,0 +1,9 @@
+export host function qstr_pick() -> ?str;
+export host function qbytes_pick() -> ?bytes;
+export host function qopaque_pick() -> ?opaque;
+export host function bytes_give() -> bytes;
+export host function qi32_pick() -> ?i32;
+export host function qi32_give(v: ?i32) -> i64;
+export host function pair_give() -> (i32, i64);
+export host function qpair_pick() -> ?(i32, i64);
+export host function pair_take(p: (i32, i64)) -> i64;

@@ -1,0 +1,8 @@
+{
+    // test fixture package manifest: one path row + one url row
+    "name": "plugin",
+    "deps": {
+        "server": { "path": "../server" },
+        "flow": { "url": "https://fixtures.test/flow.zip" }
+    }
+}

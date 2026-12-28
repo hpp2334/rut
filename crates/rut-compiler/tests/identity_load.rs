@@ -37,19 +37,19 @@ fn a_child_back_edge_onto_the_root_refuses_g7() {
     let app = spec("app", 7);
     let mut compiler = Compiler::new();
     compiler.add_pkg(staged("app", 7, ROOT, &[("sub.rut", CHILD)]));
-    let out = compiler.compile(&app).graph;
+    let out = compiler.compile(&app);
     assert_eq!(
-        out.diags.len(),
+        out.diags().len(),
         1,
         "exactly one G7 diagnostic: {:?}",
-        out.diags
+        out.diags()
     );
     assert_eq!(
-        out.diags[0].msg,
+        out.diags()[0].msg,
         "cyclic import: `index.rut` is already being resolved"
     );
-    assert_eq!(out.diags[0].file.as_deref(), Some("app/sub"));
-    assert!(out.program.is_none(), "the root cycle links nothing");
+    assert_eq!(out.diags()[0].file.as_str(), "app/sub");
+    assert!(out.emit_wasm().is_err(), "the root cycle links nothing");
 }
 
 #[test]
@@ -78,10 +78,10 @@ fn two_contents_of_one_name_are_the_loud_ambiguity() {
     );
     consumer.manifest = Manifest::lib("app", &["util"]);
     compiler.add_pkg(consumer);
-    let out = compiler.compile(&app).graph;
-    assert!(out.program.is_none());
+    let out = compiler.compile(&app);
+    assert!(out.emit_wasm().is_err());
     let joined = out
-        .diags
+        .diags()
         .iter()
         .map(|d| d.msg.clone())
         .collect::<Vec<_>>()
@@ -113,20 +113,20 @@ fn a_unique_package_is_labelled_by_its_name() {
     consumer.manifest = Manifest::lib("app", &["util"]);
     compiler.add_pkg(util);
     compiler.add_pkg(consumer);
-    let out = compiler.compile(&app).graph;
-    assert!(out.program.is_none());
+    let out = compiler.compile(&app);
+    assert!(out.emit_wasm().is_err());
     let diag = out
-        .diags
+        .diags()
         .iter()
         .find(|d| d.msg.contains("`nope`"))
-        .unwrap_or_else(|| panic!("the missing leaf is diagnosed: {:?}", out.diags));
-    assert_eq!(diag.file.as_deref(), Some("app"), "the NAME, never the key");
+        .unwrap_or_else(|| panic!("the missing leaf is diagnosed: {:?}", out.diags()));
+    assert_eq!(diag.file.as_str(), "app", "the NAME, never the key");
     assert!(
-        out.diags
+        out.diags()
             .iter()
-            .all(|d| d.file.as_deref() != Some("app@0000000000000007")),
+            .all(|d| d.file.as_str() != "app@0000000000000007"),
         "no diag spells the key: {:?}",
-        out.diags
+        out.diags()
     );
 }
 
@@ -137,24 +137,24 @@ fn the_root_module_hint_spells_the_bare_name() {
     let child = "export function go() -> i64 { return helper(); }\n";
     let mut compiler = Compiler::new();
     compiler.add_pkg(staged("app", 7, root, &[("sub.rut", child)]));
-    let out = compiler.compile(&app).graph;
+    let out = compiler.compile(&app);
     assert!(
-        out.program.is_none(),
+        out.emit_wasm().is_err(),
         "the bare name misses: {:?}",
-        out.diags
+        out.diags()
     );
     assert!(
-        out.diags
+        out.diags()
             .iter()
             .any(|d| d.msg.contains("import it: `import { helper } from")),
         "the root-module hint spells the bare name: {:?}",
-        out.diags.iter().map(|d| &d.msg).collect::<Vec<_>>()
+        out.diags().iter().map(|d| &d.msg).collect::<Vec<_>>()
     );
     assert!(
-        out.diags
+        out.diags()
             .iter()
             .all(|d| !d.msg.contains("app@0000000000000007")),
         "the hint never spells the package key: {:?}",
-        out.diags.iter().map(|d| &d.msg).collect::<Vec<_>>()
+        out.diags().iter().map(|d| &d.msg).collect::<Vec<_>>()
     );
 }

@@ -224,117 +224,14 @@ const FILE_ALLOW: [(&str, usize, &str); 1] = [
 /// The lowering tree's file inventory: (path relative to `pkg/lower/`,
 /// one-line concern), in path order. Adding a file is a law change: it
 /// adds a row here.
-const LOWER_INVENTORY: [(&str, &str); 30] = [
-    (
-        "async/await.rs",
-        "await lowering (D18): the park op over the future cell",
-    ),
-    (
-        "async/block.rs",
-        "async-block lowering (D18): the cold future cell and its captured child",
-    ),
-    (
-        "async/mod.rs",
-        "the async lowering surface: await and block",
-    ),
-    (
-        "call/builtin.rs",
-        "builtin receivers, static and ambient calls: the builtin lowering lane",
-    ),
-    ("call/fn_value.rs", "function-value calls: the CallFn shape"),
-    (
-        "call/free.rs",
-        "free-function calls (D8): direct, generic and host-backed targets",
-    ),
-    (
-        "call/host.rs",
-        "host-row calls (D8): declared host rows (one row answering Future<T> for an async row)",
-    ),
-    (
-        "call/iface.rs",
-        "interface method calls (D9/D10): the vtable slot form",
-    ),
-    (
-        "call/intrinsic.rs",
-        "intrinsic calls (D5): numeric primitives, engine natives and free rows",
-    ),
-    (
-        "call/intrinsic/utf8.rs",
-        "the UTF-8 encode intrinsic walker (D5)",
-    ),
-    (
-        "call/method.rs",
-        "the call dispatch and the member-method ladder (D8/D9/D10)",
-    ),
-    ("call/mod.rs", "the call-lowering surface: its lane modules"),
-    (
-        "expr.rs",
-        "expression lowering: literals, paths, operators, casts, index, field and aggregates",
-    ),
-    (
-        "expr/aggregate.rs",
-        "tuple, array, f-string and record/map literal lowering",
-    ),
-    (
-        "flow.rs",
-        "the lowering flow capsule: emitted span, loop-label stack and definite-return flag",
-    ),
-    (
-        "frame.rs",
-        "the frame stack: a binding resolves to a register or a cell",
-    ),
-    ("lambda.rs", "closures and their capture parameters (D13)"),
+const LOWER_INVENTORY: [(&str, &str); 2] = [
     (
         "mod.rs",
-        "the Lowerer capsule over the compile, `Compile::lower_body` — the per-body lowering driver",
-    ),
-    (
-        "stmt.rs",
-        "statement lowering: let, if, when, return and the statement core",
-    ),
-    (
-        "stmt/assign.rs",
-        "assignment lowering: target places and compound operators",
-    ),
-    (
-        "stmt/loops.rs",
-        "loop lowering: while, C-style and sequence loops",
-    ),
-    (
-        "code.rs",
-        "the emitter capsule: register file, op buffer, span table, pools, labels, fixup/peephole tails and `finish`",
-    ),
-    (
-        "opt/copy_fwd.rs",
-        "producer forwarding: a single-use temp copy becomes a direct destination op",
-    ),
-    (
-        "opt/def_use.rs",
-        "the op-shape readers: jump-target marking, destination-slot lens, def/use read and read-operand rewrite",
-    ),
-    (
-        "opt/fuse.rs",
-        "field-array fusion: `getf` feeding `arrget`/`arrset` becomes one fused op",
-    ),
-    (
-        "opt/mod.rs",
-        "the post-passes surface: `sroa` and `peephole` over `def_use`'s op-shape readers",
-    ),
-    (
-        "opt/peephole.rs",
-        "the peephole driver: copy follow-through, field-array fusion and the primitive-optional fold",
-    ),
-    (
-        "opt/prim.rs",
-        "the primitive-optional element fold: boxed elements elided and deref-folded on optional backing stores",
-    ),
-    (
-        "opt/sroa.rs",
-        "SROA: scalar replacement of non-escaping record literals",
+        "body collection and placement surface: typed-IR retention, the nested-body collector and the shape helper",
     ),
     (
         "place.rs",
-        "the compile's key-placement doors (`place`, `place_iface`, `place_decl`, …)",
+        "the compile's key-placement, type-name label, member resolution and crossing context",
     ),
 ];
 

@@ -1,14 +1,10 @@
-//! The typed host boundary: `Vm::call` in Rust
-//! types — `Value`/`Slot` never leave the crate. Mirrors e2e's
-//! offer-driven shape but through the typed API.
+//! The typed host boundary: `HostEngine::call_offer` in Rust types —
+//! the neutral `HostValue` never leaks into the language and the typed
+//! `HostArgs`/`HostRet` conversions cross values checked.
 
-/// The libraries a single-file case declares by use (`ink`) —
-/// mounted through the package crate as real packages.
-fn case_world() -> Vec<rut_driver::Pkg> {
-    let mounted = rut_driver::Bundle::parse(rut_ink::ZIP)
-        .expect("a package crate's zip is the packer's own bytes");
-    mounted.pkgs().to_vec()
-}
+mod common;
+
+use rut_host::{HostEngine as _, HostOpaque, HostValue, ProviderPolicy};
 
 /// The logger use line the harness appends so the original spans of
 /// `src` stay put. Appended only when `src` does not already spell it —
@@ -23,48 +19,28 @@ fn with_logger_use(src: &str) -> String {
 
 fn compile(src: &str, module: &str) -> rut_driver::Compiled {
     let combined = with_logger_use(src);
-    let world = case_world();
-    let mut program = rut_driver::Bundle::builder();
-    for p in &world {
-        program = program.pkg(p.clone());
-    }
-    program = program.pkg(
+    let mut program = rut_driver::Bundle::builder().pkg(
         rut_driver::Pkg::builder(module, &combined)
             .manifest(rut_driver::Manifest::lib(module, &["ink"]))
             .build(),
     );
+    program = common::mount_bundle(program, &common::ink_bundle());
     program = program.root(module);
-    // a world that does not compose is the test's own failure, and the
-    // error is the panic's text (a run is composed, never assembled)
-    let mut chain = rut_driver::Session::builder().bundle(program.build());
-    for h in rut_ink::pkg(|_msg| {}).hosts {
-        chain = chain.host(h);
-    }
-    chain
+    rut_driver::Session::builder()
+        .bundle(program.build())
         .build()
         .compile()
         .unwrap_or_else(|e| panic!("the boundary world did not compose: {e}"))
 }
 
-fn offer_vm(src: &str) -> rut_vm::interp::Vm {
+fn offer_engine(src: &str) -> rut_wasmtime::Engine {
     let out = compile(src, "m");
     assert!(
-        out.graph.diags.is_empty(),
+        out.diags().is_empty(),
         "unexpected diags:\n{}",
-        rut_ast::lexer::diag::render_diags(&with_logger_use(src), &out.graph.diags)
+        out.render_diags()
     );
-    let limits = rut_vm::interp::Limits {
-        fuel: Some(1_000_000),
-        heap_limit_bytes: Some(4 * 1024 * 1024),
-    };
-    // the bindings, BEFORE the Vm — offer = declare, the install rides
-    // the chain's registry
-
-    rut_vm::interp::Vm::new_from_compiled(out)
-        .expect("compiled parts")
-        .limits(limits)
-        .build()
-        .expect("vm")
+    common::build_engine(out, ProviderPolicy::new(), 1_000_000, Some(4 * 1024 * 1024))
 }
 
 const SRC: &str = r#"
@@ -81,80 +57,101 @@ offer function pair(v: i32) -> (i32, bool) {
 }
 offer function triple() -> (i64, f64, str) { let a: i64 = 1; let b: f64 = 2.5; return (a, b, "three"); }
 offer function nothing() -> nil { return; }
-offer function make() -> opaque { let b: ?Box = Box { rows: [] }; return opaque(b); }
-offer function put(c: opaque) -> u32 {
-    let b = opaque::downcast<?Box>(c);
-    b!!.rows.push(Row { id: 1 });
-    return b!!.rows.len() as u32;
-}
 "#;
 
 #[test]
 fn typed_prims_and_tuples() {
-    let mut vm = offer_vm(SRC);
-    assert_eq!(vm.call::<_, i64>("num", ()).unwrap(), 42);
-    assert_eq!(vm.call::<_, f64>("half", ()).unwrap(), 1.5);
-    assert!(vm.call::<_, bool>("flag", ()).unwrap());
-    assert_eq!(vm.call::<_, ()>("nothing", ()).unwrap(), ());
+    let mut engine = offer_engine(SRC);
+    assert_eq!(engine.call_offer::<_, i64>("num", ()).unwrap(), 42);
+    assert_eq!(engine.call_offer::<_, f64>("half", ()).unwrap(), 1.5);
+    assert!(engine.call_offer::<_, bool>("flag", ()).unwrap());
+    assert_eq!(engine.call_offer::<_, ()>("nothing", ()).unwrap(), ());
     assert_eq!(
-        vm.call::<_, (i32, bool)>("pair", (7i32,)).unwrap(),
+        engine
+            .call_offer::<_, (i32, bool)>("pair", (7i32,))
+            .unwrap(),
         (7, true)
     );
     assert_eq!(
-        vm.call::<_, (i32, bool)>("pair", (-1i32,)).unwrap(),
+        engine
+            .call_offer::<_, (i32, bool)>("pair", (-1i32,))
+            .unwrap(),
         (0, false)
     );
-    let (a, b, c) = vm.call::<_, (i64, f64, String)>("triple", ()).unwrap();
+    let (a, b, c) = engine
+        .call_offer::<_, (i64, f64, String)>("triple", ())
+        .unwrap();
     assert_eq!((a, b, c.as_str()), (1, 2.5, "three"));
 }
 
 #[test]
 fn typed_str_and_bytes() {
-    let mut vm = offer_vm(SRC);
+    let mut engine = offer_engine(SRC);
     // an owned copy — the explicit "I keep this data" shape
-    assert_eq!(vm.call::<_, String>("greet", ()).unwrap(), "hey");
-    let back = vm
-        .call::<_, Vec<u8>>("echo_bytes", (vec![1u8, 2, 250],))
+    assert_eq!(engine.call_offer::<_, String>("greet", ()).unwrap(), "hey");
+    let back = engine
+        .call_offer::<_, Vec<u8>>("echo_bytes", (vec![1u8, 2, 250],))
         .unwrap();
     assert_eq!(back, vec![1, 2, 250]);
 }
 
 #[test]
 fn typed_opaque_roundtrip() {
-    let mut vm = offer_vm(SRC);
-    let c: rut_vm::OpaqueRef = vm.call::<_, rut_vm::OpaqueRef>("make", ()).unwrap();
-    let n: u32 = vm.call("put", (c.clone(),)).unwrap();
+    let src = r#"
+import { store_new, store_set, store_get } from "boxes";
+
+offer function make() -> opaque { return store_new(); }
+offer function put(c: opaque) -> u32 {
+    let n = store_get(c, "n") + 1;
+    store_set(c, "n", n);
+    return n as u32;
+}
+"#;
+    let mut program = rut_driver::Bundle::builder().pkg(
+        rut_driver::Pkg::builder("m", src)
+            .manifest(rut_driver::Manifest::lib("m", &["boxes"]))
+            .build(),
+    );
+    program = common::mount_bundle(program, &rut_testkit::fixture_package("boxes"));
+    let program = program.root("m").build();
+    let compiled = common::compile_clean(program);
+    let mut engine = common::build_engine(
+        compiled,
+        rut_testkit::fixture_policy("boxes"),
+        1_000_000,
+        Some(4 * 1024 * 1024),
+    );
+    let c: HostOpaque = engine.call_offer("make", ()).unwrap();
+    let n: u32 = engine.call_offer("put", (c.clone(),)).unwrap();
     assert_eq!(n, 1);
-    let n: u32 = vm.call("put", (c,)).unwrap();
+    let n: u32 = engine.call_offer("put", (c,)).unwrap();
     assert_eq!(n, 2); // the same box, mutated through the boundary
 }
 
 #[test]
 fn typed_wrong_shape_is_a_named_trap() {
-    let mut vm = offer_vm(SRC);
-    // rut says `str`, the embedder asked for i64 — the trap names both
-    let err = vm.call::<_, i64>("greet", ()).unwrap_err();
-    assert!(err.msg.contains("boundary:"), "{}", err.msg);
+    let mut engine = offer_engine(SRC);
+    // rut says `str`, the embedder asked for i64 — the typed return read
+    // refuses the mismatched shape
+    let err = engine.call_offer::<_, i64>("greet", ()).unwrap_err();
     assert!(
-        err.msg.contains("`str`") && err.msg.contains("`i64`"),
+        err.message.contains("expected integer result"),
         "{}",
-        err.msg
+        err.message
     );
-    // arity: the raw call's check still guards the typed wrapper —
-    // the full door message, not a keyword probe
-    let err = vm.call::<_, (i32, bool)>("pair", ()).unwrap_err();
+    // arity: zero args for the one-param `pair` is refused at argument
+    // encoding with the count message
+    let err = engine.call_offer::<_, (i32, bool)>("pair", ()).unwrap_err();
     assert_eq!(
-        err.msg, "`pair` takes 1 params, 0 given",
-        "the raw door's arity refusal: {}",
-        err.msg
+        err.message, "argument count does not match row signature",
+        "the arg-count refusal: {}",
+        err.message
     );
 }
 
-// ---- the offer-err shape (err-channel phase 3): `(?T, err)` crosses
-// under the ORIGINAL offer rule — the nullable's element answers it, no
-// err carve-out — and decodes NIL-FLATTENED: the null slot is `None` /
-// `Value::Nil`, a some-slot is the payload. The exactly-one-non-nil
-// channel convention is the CALLER's, documented, not the boundary's. ----
+// ---- the offer-err shape: `(?T, err)` crosses under the ORIGINAL offer rule
+// — the nullable's element answers it, no err carve-out — and the null
+// channel is `Option::None`. ----
 
 const OPT_ERR: &str = r#"
 offer function find(b: bool) -> (?i64, str) {
@@ -169,32 +166,40 @@ offer function give_str(b: bool) -> (?str, str) {
 
 #[test]
 fn opt_err_pairs_cross_and_decode_nil_flattened() {
-    let mut vm = offer_vm(OPT_ERR);
+    let mut engine = offer_engine(OPT_ERR);
     // the value channel live: (payload, "") — exactly-one-non-nil
-    let (v, e): (Option<i64>, String) = vm.call("find", (true,)).unwrap();
+    let (v, e): (Option<i64>, String) = engine.call_offer("find", (true,)).unwrap();
     assert_eq!((v, e.as_str()), (Some(7), ""));
     // the err channel live: (nil, why) — the value component is nil and
-    // reads back as `None`, rut-nil and VM-nil indistinguishable
-    let (v, e): (Option<i64>, String) = vm.call("find", (false,)).unwrap();
+    // reads back as `None`, rut-nil and host-opt-None indistinguishable
+    let (v, e): (Option<i64>, String) = engine.call_offer("find", (false,)).unwrap();
     assert_eq!((v, e.as_str()), (None, "not found"));
     // a ref-repr element (`?str`) boxes and unboxes the same way
-    let (s, e): (Option<String>, String) = vm.call("give_str", (true,)).unwrap();
+    let (s, e): (Option<String>, String) = engine.call_offer("give_str", (true,)).unwrap();
     assert_eq!((s.as_deref(), e.as_str()), (Some("payload"), ""));
-    let (s, e): (Option<String>, String) = vm.call("give_str", (false,)).unwrap();
+    let (s, e): (Option<String>, String) = engine.call_offer("give_str", (false,)).unwrap();
     assert_eq!((s.as_deref(), e.as_str()), (None, "boom"));
 }
 
 #[test]
 fn the_driver_result_decodes_positionally() {
-    let mut vm = offer_vm(OPT_ERR);
-    // `Ret for Value`: the whole crossing as one tagged value — the raw
-    // shape envelope-style decoders read, `?T` already flattened
-    let v: rut_vm::Value = vm.call("find", (false,)).unwrap();
+    let mut engine = offer_engine(OPT_ERR);
+    // the whole crossing as one tagged HostValue — the raw shape the
+    // envelope-style decoders read
+    let v: HostValue = engine.call_offer("find", (false,)).unwrap();
     match v {
-        rut_vm::Value::Tuple(parts) => {
+        HostValue::Tuple(parts) => {
             assert_eq!(parts.len(), 2);
-            assert_eq!(parts[0], rut_vm::Value::Nil);
-            assert_eq!(parts[1], rut_vm::Value::Str("not found".into()));
+            assert!(
+                matches!(parts[0], HostValue::Option(None) | HostValue::Nil),
+                "nil slot: {:?}",
+                parts[0]
+            );
+            assert!(
+                matches!(&parts[1], HostValue::Str(s) if s == "not found"),
+                "why slot: {:?}",
+                parts[1]
+            );
         }
         other => panic!("expected the pair shape, got {other:?}"),
     }
@@ -208,33 +213,60 @@ fn a_non_crossable_nullable_still_rejects() {
     let src = "struct Bag { f: function(i64) -> i64; }\noffer function bad() -> (?Bag, str) { return (nil, \"x\"); }\n";
     let out = compile(src, "m");
     assert!(
-        out.graph
-            .diags
+        out.diags()
             .iter()
             .any(|d| d.msg.contains("only primitives")),
         "expected the crossing diagnostic, got {:?}",
-        out.graph.diags.iter().map(|d| &d.msg).collect::<Vec<_>>()
+        out.diags().iter().map(|d| &d.msg).collect::<Vec<_>>()
     );
 }
 
-// ---- host-fn payload boxes through the typed boundary ----
+// ---- host-box tokens through the typed boundary ----
 
 #[test]
 fn typed_host_box_roundtrip() {
-    // the host boxes a Rust payload, hands it in as `opaque`, reads the
-    // SAME box back — the payload never crosses as data
+    // a provider mints an opaque box, the app hands the token out, the
+    // host echoes it back — the token keeps identity and still drives
+    // the same provider-side store through the returned handle
     let src = r#"
+import { store_new, store_set, store_get } from "boxes";
+
+offer function make() -> opaque { return store_new(); }
 offer function ident(o: opaque) -> opaque { return o; }
+offer function put(o: opaque, k: str, v: i64) -> nil { store_set(o, k, v); }
+offer function get(o: opaque, k: str) -> i64 { return store_get(o, k); }
 "#;
-    let mut vm = offer_vm(src);
-    let boxed = rut_vm::Opaque::alloc(&mut vm, vec!["a".to_string(), "b".to_string()])
-        .expect("alloc host box");
-    let back: rut_vm::Opaque<Vec<String>> = vm.call("ident", (boxed,)).expect("typed crossing");
-    assert_eq!(
-        back.with(|v| v.clone()).unwrap(),
-        vec!["a".to_string(), "b".to_string()]
+    let combined = with_logger_use(src);
+    let mut program = rut_driver::Bundle::builder().pkg(
+        rut_driver::Pkg::builder("m", &combined)
+            .manifest(rut_driver::Manifest::lib("m", &["ink", "boxes"]))
+            .build(),
     );
-    // the payload type token is checked, never UB
-    let wrong: Result<rut_vm::Opaque<u64>, _> = vm.call("ident", (back,));
-    assert!(wrong.is_err(), "a `Vec<String>` box must not read as `u64`");
+    program = common::mount_bundle(program, &common::ink_bundle());
+    program = common::mount_bundle(program, &rut_testkit::fixture_package("boxes"));
+    let program = program.root("m").build();
+    let compiled = common::compile_clean(program);
+    let mut engine = common::build_engine(
+        compiled,
+        rut_testkit::fixture_policy("boxes"),
+        1_000_000,
+        Some(4 * 1024 * 1024),
+    );
+
+    let boxed: HostOpaque = engine.call_offer("make", ()).expect("make host box");
+    let back: HostOpaque = engine
+        .call_offer("ident", (boxed.clone(),))
+        .expect("typed crossing");
+    assert_eq!(
+        back.handle().unwrap(),
+        boxed.handle().unwrap(),
+        "the same host box token comes back"
+    );
+    engine
+        .call_offer::<_, ()>("put", (boxed.clone(), "k".to_string(), 11i64))
+        .expect("put");
+    let got: i64 = engine
+        .call_offer("get", (back, "k".to_string()))
+        .expect("read through the returned handle");
+    assert_eq!(got, 11, "the returned token sees the same provider box");
 }

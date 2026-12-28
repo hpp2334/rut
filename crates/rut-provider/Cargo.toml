@@ -1,0 +1,16 @@
+[package]
+name = "rut-provider"
+version.workspace = true
+edition.workspace = true
+license-file.workspace = true
+description = "the provider-author SDK: ABI v1 exports, row macros, result-block adapter and wire codec"
+
+[lib]
+name = "rut_provider"
+path = "src/lib.rs"
+
+[dependencies]
+rut-abi = { path = "../rut-abi" }
+
+[lints]
+workspace = true

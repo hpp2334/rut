@@ -1,7 +1,7 @@
 /**
- * The smoke bundle's entry (survey D5 + the runner law): exports the
- * EXACT surface the React app uses — the same Runner (boot, compile,
- * run, resume, dropFrame), the same RutLsp binding (boot, analyze,
+ * The smoke bundle's entry: exports the EXACT surface the React app uses
+ * — the same Runner (boot, compile, run, pending pump, abandon),
+ * the same RutLsp binding (boot, analyze,
  * complete, signatureHelp, legend, decodeTokens), the same dep-lane
  * pieces the deps panel drives (the virtual store env + the std pin
  * table), the same CASES/EXAMPLES. rspack bundles it for node (CJS) so

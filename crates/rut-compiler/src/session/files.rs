@@ -69,6 +69,15 @@ impl PkgFiles {
         self.rows.len()
     }
 
+    /// The root file's flattened tagged AST JSON when the package is
+    /// single-module; `None` otherwise.
+    pub(crate) fn root_ast_json(&self) -> Option<String> {
+        if self.rows.len() != 1 {
+            return None;
+        }
+        Some(rut_ast::AstPrinter::json_of(&self.rows[0].doc))
+    }
+
     /// the module's name — the stem of its module path (`""` at the root)
     pub(crate) fn name(&self, m: ModuleId) -> &str {
         &self.rows[m.0 as usize].name

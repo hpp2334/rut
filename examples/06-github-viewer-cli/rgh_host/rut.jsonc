@@ -1,8 +1,12 @@
 {
-  // rgh_host/ — 06-github-viewer-cli's own CLI-I/O pkg (the `http`
-  // package's shape: host rows beside ordinary source, bodies in the
-  // embedding Rust). The registration scope IS the package name
-  // (`rgh_host::*`); the use path spells it too
-  // (`use rgh_host::{ out, eprint }`).
-  "name": "rgh_host"
+  // rgh_host/ — example 06's CLI-I/O package: out/eprint/write_file/
+  // append_file/exit rows with a package-local native provider artifact.
+  "name": "rgh_host",
+  "version": "0.2.0",
+  "host": {
+    "providers": [
+      { "kind": "native", "target": "x86_64-unknown-linux-gnu",
+        "artifact": "host/native/x86_64-unknown-linux-gnu/librgh_host_provider.so", "abi": 1 }
+    ]
+  }
 }

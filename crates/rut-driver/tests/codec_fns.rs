@@ -8,7 +8,9 @@
 //! non-nil; the lossy decode is U+FFFD substitution (the old
 //! `bytes.decode` behavior under an explicit name).
 
-fn compiled(spec: &str, src: &str) -> rut_compiler::GraphOutput {
+mod common;
+use common as rut_vm;
+fn compiled(spec: &str, src: &str) -> common::GraphOutput {
     graph_of(
         rut_driver::Session::builder()
             .bundle(rut_driver::BundleBuilder::module(spec, src).build())
@@ -18,28 +20,17 @@ fn compiled(spec: &str, src: &str) -> rut_compiler::GraphOutput {
 }
 
 #[allow(dead_code)]
-fn graph_of(c: Result<rut_driver::Compiled, rut_driver::RunError>) -> rut_compiler::GraphOutput {
+fn graph_of(c: Result<rut_driver::Compiled, rut_driver::RunError>) -> common::GraphOutput {
     match c {
-        Ok(c) => c.graph,
-        Err(e) => rut_compiler::GraphOutput {
-            diags: vec![rut_ast::lexer::diag::Diag::new(
-                rut_ast::lexer::span::Span::new(0, 0),
-                e.msg,
-            )],
+        Ok(c) => common::GraphOutput::from_compiled(c.clone()),
+        Err(e) => common::GraphOutput {
+            diags: vec![common::test_diag(e.msg)],
             program: None,
         },
     }
 }
 
 /// Compile-only harness: keeps the IR dump for the lowering assertions.
-fn compile_program(src: &str) -> rut_driver::Compiled {
-    rut_driver::Session::builder()
-        .bundle(rut_driver::BundleBuilder::module("test", src).build())
-        .build()
-        .compile()
-        .expect("the module composes")
-}
-
 /// Compile, flatten, verify, and build the VM — entries answer strings.
 fn make_vm(src: &str) -> rut_vm::interp::Vm {
     let out = compiled("app_main", src);
@@ -133,7 +124,7 @@ fn decode_utf8_failure_pins_the_exact_octet() {
          }\n",
     );
     assert_eq!(
-        v, "invalid UTF-8 at octet 1",
+        v, "invalid utf-8 at byte 1",
         "the error leg names the first offending octet"
     );
 
@@ -146,7 +137,7 @@ fn decode_utf8_failure_pins_the_exact_octet() {
          }\n",
     );
     assert_eq!(
-        v, "invalid UTF-8 at octet 0",
+        v, "invalid utf-8 at byte 0",
         "a bad LEAD octet names its own index"
     );
 }
@@ -195,38 +186,6 @@ fn decode_utf8_lossy_substitutes_fffd() {
 }
 
 // ---- the lowering pins ----
-
-/// Encode lowers as the inline two-pass walker (the module's one
-/// encode lowering — no nat), strict decode as the `DecodeUtf8` op,
-/// lossy decode as the `DecodeUtf8Lossy` nat.
-#[test]
-fn codec_lowers_to_the_walker_the_op_and_the_nat() {
-    let out = compile_program(
-        "import { encode_utf8, decode_utf8, decode_utf8_lossy } from \"builtin\";\n\
-         offer function main() -> i32 {\n\
-             let b = encode_utf8(\"abcd\");\n\
-             let (s, e) = decode_utf8(b);\n\
-             let l = decode_utf8_lossy(b);\n\
-             return b.len() + l.len();\n\
-         }\n",
-    );
-    assert!(out.graph.diags.is_empty(), "{:?}", out.graph.diags);
-    assert!(
-        out.ir_dump().contains("strcodeat"),
-        "encode_utf8 reuses the inline two-pass walker (StrCodeAt loop): {}",
-        out.ir_dump()
-    );
-    assert!(
-        out.ir_dump().contains("decodeutf8"),
-        "the strict decode lowers to the Op::DecodeUtf8 op: {}",
-        out.ir_dump()
-    );
-    assert!(
-        out.ir_dump().contains("callnat DecodeUtf8Lossy"),
-        "the lossy decode lowers to the DecodeUtf8Lossy nat: {}",
-        out.ir_dump()
-    );
-}
 
 // ---- the import gate ----
 

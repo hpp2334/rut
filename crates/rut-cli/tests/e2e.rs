@@ -1,25 +1,10 @@
 //! End-to-end — the demo page's 8 cases (demo/src/cases.ts)
-//! compiled AND executed through the full pipeline: parse → check → LIR →
-//! binary → decode → verify → interpret with budgets.
+//! compiled AND executed through the full pipeline: parse → check → wasm →
+//! engine → drive with budgets.
 
-use std::cell::RefCell;
-use std::rc::Rc;
+mod common;
 
-use rut_ir::ops::{Nat, Op};
-
-/// The libraries a single-file case declares by use (`ink`) —
-/// mounted from the package crate as real packages (the driver does
-/// not know their names): mounting `ink` brings its host rows along.
-/// The mount snapshot for a case session (core+libs) — what the
-/// installs answer to (`install_host_pkg`'s declared-side check) and
-/// what `verify_against` re-checks at boot.
-/// The case world: the libraries a case declares by use (`ink`)
-/// — mounted through the package crate as real packages.
-fn case_world() -> Vec<rut_driver::Pkg> {
-    let mounted = rut_driver::Bundle::parse(rut_ink::ZIP)
-        .expect("a package crate's zip is the packer's own bytes");
-    mounted.pkgs().to_vec()
-}
+use rut_host::{HostEngine as _, HostOpaque, ProviderPolicy};
 
 /// The logger use line the harness appends so the original spans of
 /// `src` stay put. Appended only when `src` does not already spell it —
@@ -33,88 +18,30 @@ fn with_logger_use(src: &str) -> String {
 }
 
 fn run_case(src: &str, fuel: u64) -> (Vec<String>, Option<String>, u64) {
-    let (lines, trap, vm) = run_case_keep_vm(src, fuel);
-    let out = lines.borrow().clone();
-    (out, trap, vm.fuel_used())
-}
-
-/// The `run_case` shape, handing back the live Vm (and the shared line
-/// sink) — for the cases that must drive a SECOND call on the same
-/// interpreter after the first one trapped.
-fn run_case_keep_vm(
-    src: &str,
-    fuel: u64,
-) -> (Rc<RefCell<Vec<String>>>, Option<String>, rut_vm::interp::Vm) {
-    // append the logger use so the original spans stay put
-    let combined = with_logger_use(src);
     let out = compile(src, "main");
     assert!(
-        out.graph.diags.is_empty(),
+        out.diags().is_empty(),
         "unexpected diags:\n{}",
-        rut_ast::lexer::diag::render_diags(&combined, &out.graph.diags)
+        out.render_diags()
     );
-    let plan = out.host_plan().clone();
-    let ctx = plan.context();
-    let prog = out.graph.program.expect("program");
-    let lines: Rc<RefCell<Vec<String>>> = Rc::new(RefCell::new(Vec::new()));
-    let sink = lines.clone();
-    let limits = rut_vm::interp::Limits {
-        fuel: Some(fuel),
-        heap_limit_bytes: Some(4 * 1024 * 1024),
+    let mut engine = common::build_engine(out, ProviderPolicy::new(), fuel, Some(4 * 1024 * 1024));
+    let trap = match engine.call_offer::<_, ()>("main", ()) {
+        Ok(()) => None,
+        Err(t) => Some(t.kind.name().to_string()),
     };
-    // the bindings, BEFORE the Vm; the contract check panics
-    // before any rut code runs
-    let mut hosts = rut_vm::interp::HostRegistry::new();
-    plan.install_engine(&mut hosts);
-    for h in rut_ink::pkg(move |msg| {
-        if std::env::var_os("RUT_E2E_DEBUG").is_some() {
-            let bs: Vec<u32> = msg.bytes().map(|b| b as u32).collect();
-            eprintln!("SINK: {bs:?}");
-        }
-        sink.borrow_mut().push(msg.to_string());
-    })
-    .hosts
-    {
-        let bound = plan.bind_pkg(h);
-        hosts.install_host_pkg(&ctx, bound);
+    let mut lines = engine.take_output_lines();
+    if trap.is_none() {
+        common::drive_idle(&mut engine).expect("drive to idle");
+        lines.extend(engine.take_output_lines());
     }
-    hosts.verify_against(&ctx.flatten());
-    let mut vm = rut_vm::interp::Vm::builder()
-        .program(Rc::new(prog))
-        .limits(limits)
-        .hosts(hosts)
-        .build()
-        .expect("vm");
-    let trap = match vm.call::<_, ()>("main", ()) {
-        Ok(_) => None,
-        Err(t) => Some(t.name()),
-    };
-    (lines, trap, vm)
+    let fuel_used = engine.fuel_used();
+    (lines, trap, fuel_used)
 }
 
-/// The demo-envelope lane over the case world: the same compile, plus
-/// the AST dump JSON + IR render a `CompileOutput` carries (the dump tests).
-fn compile_out(src: &str, module: &str) -> rut_compiler::CompileOutput {
-    let combined = with_logger_use(src);
-    // the recovering ENTRY is the recover choice — always a tree; the
-    // dumps slice the Doc's own normalized text
-    let p = rut_ast::parser::parse_with_recover(combined, &mut rut_ast::Interner::new());
-    let diags = p.ast().errors().to_vec();
-    let ast_json = rut_ast::AstPrinter::json_of(&p);
-    if !diags.is_empty() {
-        return rut_compiler::CompileOutput {
-            diags,
-            ast_json,
-            ir_dump: String::new(),
-        };
-    }
-    let compiled = compile(src, module);
-    let ir_dump = compiled.ir_dump();
-    rut_compiler::CompileOutput {
-        diags: compiled.graph.diags,
-        ast_json,
-        ir_dump,
-    }
+/// The demo-envelope lane over the case world: the same compile plus
+/// the AST JSON + structured dump a `Compiled` carries.
+fn compile_out(src: &str, module: &str) -> rut_driver::Compiled {
+    compile(src, module)
 }
 
 /// The labeled text dump over the same normalized parse `compile_out` builds.
@@ -135,24 +62,17 @@ fn compile(src: &str, module: &str) -> rut_driver::Compiled {
             .manifest(rut_driver::Manifest::lib(module, &["ink"]))
             .build(),
     );
-    let mounted = rut_driver::Bundle::parse(rut_ink::ZIP)
-        .expect("a package crate's zip is the packer's own bytes");
-    for p in mounted.pkgs() {
-        program = program.pkg(p.clone());
-    }
+    program = common::mount_bundle(program, &common::ink_bundle());
     program = program.root(module);
-    let mut chain = rut_driver::Session::builder().bundle(program.build());
-    for h in rut_ink::pkg(|_msg| {}).hosts {
-        chain = chain.host(h);
-    }
-    chain.build().compile().expect("compile the case")
+    rut_driver::Session::builder()
+        .bundle(program.build())
+        .build()
+        .compile()
+        .expect("compile the case")
 }
 
 /// The bare world: one source pkg over the auto core — the
-/// single-module diags the old `compile_module` lane answered (the
-/// case world's helpers above mount the logger/case libs; these sites
-/// assert the bare lane, and their sources have no `use` heads, so the
-/// program check passes).
+/// single-module diags the old `compile_module` lane answered.
 fn compile_bare(src: &str, module: &str) -> rut_driver::Compiled {
     rut_driver::Session::builder()
         .bundle(rut_driver::BundleBuilder::module(module, src).build())
@@ -585,7 +505,7 @@ offer function main() -> nil {
     let bad = "offer function main() -> nil { let x = Option<i32>::some(5); Logger::new(\"app\").info(f\"{x.value}\"); }";
     let out = compile_out(bad, "main");
     // explicit generics on the retired head stay a clear error
-    assert!(out.diags.iter().any(|d| d
+    assert!(out.diags().iter().any(|d| d
         .msg
         .contains("generic type paths (`Option<..>::some`) are not supported")));
     // and the plain (non-generic) spelling is the head stage's own
@@ -595,7 +515,7 @@ offer function main() -> nil {
         "offer function main() -> nil { let x = Option::some(5); Logger::new(\"app\").info(f\"{x}\"); }";
     let out = compile_out(unused, "main");
     assert!(out
-        .diags
+        .diags()
         .iter()
         .any(|d| d.msg.contains("unknown type `Option`")));
 }
@@ -611,7 +531,7 @@ offer function main() -> nil {
     Logger::new("app").info("allocated");
 }
 "#;
-    let (lines, trap, _) = run_case(src, 1_000_000);
+    let (lines, trap, _) = run_case(src, 20_000_000);
     assert_eq!(lines, Vec::<String>::new());
     assert_eq!(trap.as_deref(), Some("OutOfMemory"));
 }
@@ -628,14 +548,13 @@ offer function main() -> nil {
 "#;
     let out = compile(src, "main");
     assert!(
-        out.graph
-            .diags
+        out.diags()
             .iter()
             .any(|d| d.msg.contains("a `const` binding is not reassignable")),
         "want the const-law diag: {:?}",
-        out.graph.diags
+        out.diags()
     );
-    assert!(out.graph.program.is_none());
+    assert!(out.emitted().is_none());
 }
 
 #[test]
@@ -648,9 +567,9 @@ offer function main() -> nil {
 "#;
     let out = compile(src, "main");
     assert!(
-        out.graph.diags.iter().any(|d| d.msg.contains("exhaustive")),
+        out.diags().iter().any(|d| d.msg.contains("exhaustive")),
         "{:?}",
-        out.graph.diags
+        out.diags()
     );
 }
 
@@ -664,9 +583,9 @@ offer function main() -> nil {
 "#;
     let out = compile(src, "main");
     assert!(
-        out.graph.diags.iter().any(|d| d.msg.contains("Option")),
+        out.diags().iter().any(|d| d.msg.contains("Option")),
         "{:?}",
-        out.graph.diags
+        out.diags()
     );
 }
 
@@ -678,9 +597,9 @@ fn dump_is_labeled_and_spanned() {
     let src = r#"enum Flavor { Sweet, Sour }
 offer function main() -> nil { Logger::new("app").info(f"{1 + 1}"); }
 "#;
-    // the AST dumps ride CompileOutput (the demo envelope lane)
+    // the AST dumps ride Compiled (the demo envelope lane)
     let out = compile_out(src, "main");
-    assert!(out.diags.is_empty(), "{:?}", out.diags);
+    assert!(out.diags().is_empty(), "{:?}", out.diags());
     let text = ast_text(src);
     // v2 dump shapes: DFS-numbered ids (root Module @0, first item @1)
     // and EXACT item spans (the enum ends at its own `}`)
@@ -688,7 +607,7 @@ offer function main() -> nil { Logger::new("app").info(f"{1 + 1}"); }
     assert!(text.contains("@1 Enum Flavor [0,27)"), "header: {text}");
     assert!(text.contains("vis: private"), "vis label: {text}");
     assert!(text.contains("- Sour"), "member bullet: {text}");
-    let json = &out.ast_json;
+    let json = out.ast_json().expect("root AST JSON");
     let root = serde_hint_parse(json);
     assert_eq!(root.kind, "Module");
     assert!(json.contains("\"span\":[0,27]"), "span on the wire: {json}");
@@ -867,51 +786,26 @@ offer function main() -> nil {
 
 // ---- the offer surface: host-callable fns, no main ----
 
-fn offer_vm(src: &str) -> rut_vm::interp::Vm {
+fn offer_engine(src: &str) -> rut_wasmtime::Engine {
     let out = compile(src, "m");
     assert!(
-        out.graph.diags.is_empty(),
+        out.diags().is_empty(),
         "unexpected diags:\n{}",
-        rut_ast::lexer::diag::render_diags(src, &out.graph.diags)
+        out.render_diags()
     );
-    let plan = out.host_plan().clone();
-    let ctx = plan.context();
-    let prog = out.graph.program.as_ref().expect("program").clone();
-    let limits = rut_vm::interp::Limits {
-        fuel: Some(1_000_000),
-        heap_limit_bytes: Some(4 * 1024 * 1024),
-    };
-    // the compiled program carries ink's thunks (mount =
-    // declare) — install them, sink discarded
-    let mut hosts = rut_vm::interp::HostRegistry::new();
-    plan.install_engine(&mut hosts);
-    for h in rut_ink::pkg(|_msg| {}).hosts {
-        let bound = plan.bind_pkg(h);
-        hosts.install_host_pkg(&ctx, bound);
-    }
-    rut_vm::interp::Vm::builder()
-        .program(std::rc::Rc::new(prog))
-        .limits(limits)
-        .hosts(hosts)
-        .build()
-        .expect("vm")
+    common::build_engine(out, ProviderPolicy::new(), 1_000_000, Some(4 * 1024 * 1024))
 }
 
 #[test]
 fn offer_fns_compile_without_main_and_cross_values() {
     // a module with entries and NO main compiles (entries are roots) and
-    // the host drives it: opaque container in/out, primitives, bytes,
+    // the host drives it: opaque token in/out, primitives, bytes,
     // and tuples (the v1.1 error/presence convention) crossing back
     let src = r#"
-struct Row { id: i32; }
-struct Box { rows: [Row]; }
+import { create_logger } from "ink";
 
-offer function make() -> opaque { let b: ?Box = Box { rows: [] }; return opaque(b); }
-offer function put(c: opaque) -> u32 {
-    let b = opaque::downcast<?Box>(c);
-    b!!.rows.push(Row { id: 1 });
-    return b!!.rows.len() as u32;
-}
+offer function make() -> opaque { return create_logger("t"); }
+offer function echo(c: opaque) -> opaque { return c; }
 offer function echo_bytes(v: bytes) -> bytes { return v; }
 offer function maybe(v: i32) -> (i32, bool) {
     return when (v > 0) { true -> (v, true), else -> (0, false) };
@@ -920,34 +814,53 @@ offer function checked(v: i32) -> (i32, str) {
     return when (v >= 0) { true -> (v, ""), else -> (0, "negative") };
 }
 "#;
-    let mut vm = offer_vm(src);
-    let c: rut_vm::OpaqueRef = vm.call("make", ()).unwrap();
-    assert_eq!(vm.call::<_, u32>("put", (c.clone(),)).unwrap(), 1);
-    assert_eq!(vm.call::<_, u32>("put", (c.clone(),)).unwrap(), 2);
+    let mut engine = offer_engine(src);
+    let c: HostOpaque = engine.call_offer("make", ()).unwrap();
+    let back: HostOpaque = engine.call_offer("echo", (c.clone(),)).unwrap();
     assert_eq!(
-        vm.call::<_, Vec<u8>>("echo_bytes", (vec![1u8, 2, 250],))
+        back.handle().unwrap(),
+        c.handle().unwrap(),
+        "the host opaque token round-trips through the offer boundary"
+    );
+    assert_eq!(
+        engine
+            .call_offer::<_, Vec<u8>>("echo_bytes", (vec![1u8, 2, 250],))
             .unwrap(),
         vec![1, 2, 250]
     );
     assert_eq!(
-        vm.call::<_, (i32, bool)>("maybe", (7i32,)).unwrap(),
+        engine
+            .call_offer::<_, (i32, bool)>("maybe", (7i32,))
+            .unwrap(),
         (7, true)
     );
     assert_eq!(
-        vm.call::<_, (i32, bool)>("maybe", (-1i32,)).unwrap(),
+        engine
+            .call_offer::<_, (i32, bool)>("maybe", (-1i32,))
+            .unwrap(),
         (0, false)
     );
     assert_eq!(
-        vm.call::<_, (i32, String)>("checked", (3i32,)).unwrap(),
+        engine
+            .call_offer::<_, (i32, String)>("checked", (3i32,))
+            .unwrap(),
         (3, "".to_string())
     );
     assert_eq!(
-        vm.call::<_, (i32, String)>("checked", (-3i32,)).unwrap(),
+        engine
+            .call_offer::<_, (i32, String)>("checked", (-3i32,))
+            .unwrap(),
         (0, "negative".to_string())
     );
     // embedder mistakes are named traps, never silent zeros
-    let err = vm.call::<_, (i32, bool)>("maybe", ("x",)).unwrap_err();
-    assert!(err.msg.contains("argument"), "{}", err.msg);
+    let err = engine
+        .call_offer::<_, (i32, bool)>("maybe", ("x",))
+        .unwrap_err();
+    assert!(
+        err.message.contains("integer argument") || err.message.contains("shape"),
+        "{}",
+        err.message
+    );
 }
 
 #[test]
@@ -963,12 +876,11 @@ offer function bad_ret() -> [Row] { return []; }
 "#;
     let out = compile(src, "m");
     assert!(
-        out.graph
-            .diags
+        out.diags()
             .iter()
             .any(|d| d.msg.contains("returns `Array<Row>`")),
         "{:?}",
-        out.graph.diags
+        out.diags()
     );
 
     // a prim-field struct return rejects: the field types would cross
@@ -980,18 +892,14 @@ offer function get_point() -> Point { return Point { x: 1, y: 2 }; }
     let out = compile(src, "m");
     let combined = with_logger_use(src);
     let d = out
-        .graph
-        .diags
+        .diags()
         .iter()
         .find(|d| d.msg.contains("returns `Point`"))
         .expect("the named-record return rejects");
     // span'd source diagnostic: the span starts at the return type's
     // spelling (the parser's type-node span carries one trailing token
     // char, the start is the pin)
-    assert_eq!(
-        &combined[d.span.lo as usize..d.span.lo as usize + 5],
-        "Point"
-    );
+    assert_eq!(&combined[d.start as usize..d.start as usize + 5], "Point");
 
     // and the parameter side rejects the same way
     let src = r#"
@@ -1001,14 +909,13 @@ offer function put_point(p: Point) -> nil { }
     let out = compile(src, "m");
     let combined = with_logger_use(src);
     let d = out
-        .graph
-        .diags
+        .diags()
         .iter()
         .find(|d| d.msg.contains("parameter `p` is `Point`"))
         .expect("the named-record param rejects");
     // the span starts at the parameter's spelling, naming it and its type
     assert_eq!(
-        &combined[d.span.lo as usize..d.span.lo as usize + 8],
+        &combined[d.start as usize..d.start as usize + 8],
         "p: Point"
     );
 
@@ -1020,12 +927,11 @@ offer function pair() -> (Row, i32) { return (Row { id: 1 }, 2); }
 "#;
     let out = compile(src, "m");
     assert!(
-        out.graph
-            .diags
+        out.diags()
             .iter()
             .any(|d| d.msg.contains("returns `(Row, i32)`")),
         "{:?}",
-        out.graph.diags
+        out.diags()
     );
 
     // `[u8]` is a mutable sequence, not the binary type: it does not
@@ -1035,12 +941,11 @@ offer function old_buffer(v: [u8]) -> [u8] { return v; }
 "#;
     let out = compile(src, "m");
     assert!(
-        out.graph
-            .diags
+        out.diags()
             .iter()
             .any(|d| d.msg.contains("parameter `v` is `Array<u8>`")),
         "{:?}",
-        out.graph.diags
+        out.diags()
     );
 
     let src = r#"
@@ -1048,12 +953,11 @@ offer function generic<T>(v: T) -> T { return v; }
 "#;
     let out = compile(src, "m");
     assert!(
-        out.graph
-            .diags
+        out.diags()
             .iter()
             .any(|d| d.msg.contains("cannot be generic")),
         "{:?}",
-        out.graph.diags
+        out.diags()
     );
 }
 
@@ -1075,11 +979,11 @@ fn anonymous_tuples_still_cross_the_digest_shape() {
     for src in cases {
         let out = compile(src, "m");
         assert!(
-            out.graph.diags.is_empty(),
+            out.diags().is_empty(),
             "`{src}` must keep crossing:\n{:?}",
-            out.graph.diags.iter().map(|d| &d.msg).collect::<Vec<_>>()
+            out.diags().iter().map(|d| &d.msg).collect::<Vec<_>>()
         );
-        assert!(out.graph.program.is_some(), "`{src}` produces a binary");
+        assert!(out.emitted().is_some(), "`{src}` produces a binary");
     }
 }
 
@@ -1219,9 +1123,9 @@ offer function main() -> nil {
 }
 "#;
     // the dump labels member visibility (annotated members only) —
-    // the AST dumps ride CompileOutput (the demo envelope lane)
+    // the AST dumps ride Compiled (the demo envelope lane)
     let out = compile_out(src, "main");
-    assert!(out.diags.is_empty(), "{:?}", out.diags);
+    assert!(out.diags().is_empty(), "{:?}", out.diags());
     let text = ast_text(src);
     assert!(
         text.contains("vis: public(pkg)"),
@@ -1385,16 +1289,7 @@ fn array_grow_via_module_loader_runs() {
     // a consumer over the mounted world grows a builtin `[T]` in place
     // (push/pop) and runs — ink rides the same mount (with its host
     // rows).
-    // the full std shape (not just core): the load-time contract
-    // requires mount ↔ bindings to agree
-    let mut program = rut_driver::Bundle::builder();
-    for p in case_world() {
-        program = program.pkg(p); // ink — from the tree
-    }
-    program = program.pkg(
-        rut_driver::Pkg::builder(
-            "app_main",
-            r#"
+    let src = r#"
 import { Logger } from "ink";
 offer function main() -> nil {
     let v: [i32] = [];
@@ -1404,50 +1299,10 @@ offer function main() -> nil {
     let top = v.pop();
     Logger::new("app").info(f"{v.len()} {top}");
 }
-"#,
-        )
-        // the root declares the heads it names (the nameability law —
-        // mounted-but-undeclared is D5)
-        .manifest(rut_driver::Manifest::lib("app_main", &["ink"]))
-        .build(),
-    );
-    let program = program.root("app_main").build();
-    let out = rut_driver::Session::builder()
-        .bundle(program)
-        .build()
-        .compile()
-        .expect("compile the walk");
-    assert!(
-        out.graph.diags.is_empty(),
-        "diags: {:?}",
-        out.graph.diags.iter().map(|d| &d.msg).collect::<Vec<_>>()
-    );
-    let plan = out.host_plan().clone();
-    let ctx = plan.context();
-    let prog = out.graph.program.expect("program");
-
-    let lines: Rc<RefCell<Vec<String>>> = Rc::new(RefCell::new(Vec::new()));
-    let sink = lines.clone();
-    let limits = rut_vm::interp::Limits {
-        fuel: Some(2_000_000),
-        heap_limit_bytes: Some(4 * 1024 * 1024),
-    };
-    let mut hosts = rut_vm::interp::HostRegistry::new();
-    plan.install_engine(&mut hosts);
-    for h in rut_ink::pkg(move |msg| sink.borrow_mut().push(msg.to_string())).hosts {
-        let bound = plan.bind_pkg(h);
-        hosts.install_host_pkg(&ctx, bound);
-    }
-    hosts.verify_against(&ctx.flatten()); // the load-time contract
-    let mut vm = rut_vm::interp::Vm::builder()
-        .program(Rc::new(prog))
-        .limits(limits)
-        .hosts(hosts)
-        .build()
-        .expect("vm");
-    let trap = vm.call::<_, ()>("main", ()).err().map(|t| t.name());
+"#;
+    let (lines, trap, _) = run_case(src, 2_000_000);
     assert_eq!(trap, None);
-    assert_eq!(*lines.borrow(), vec!["2 30"]);
+    assert_eq!(lines, vec!["2 30"]);
 }
 
 #[test]
@@ -1455,14 +1310,7 @@ fn std_collection_via_module_loader_runs() {
     // a consumer over the mounted world uses the builtin `[str]` sequence
     // (`str::join` reads it directly), so this exercises the rut-source
     // module loader end to end
-    let mut program = rut_driver::Bundle::builder();
-    for p in case_world() {
-        program = program.pkg(p); // ink — from the tree
-    }
-    program = program.pkg(
-        rut_driver::Pkg::builder(
-            "app_main",
-            r#"
+    let src = r#"
 import { Logger } from "ink";
 offer function main() -> nil {
     let v: [str] = [];
@@ -1472,50 +1320,10 @@ offer function main() -> nil {
     let s = str::join(v);
     Logger::new("app").info(f"{s.len()} {s}");
 }
-"#,
-        )
-        // the root declares the heads it names (the nameability law —
-        // mounted-but-undeclared is D5; core rides free)
-        .manifest(rut_driver::Manifest::lib("app_main", &["ink"]))
-        .build(),
-    );
-    let program = program.root("app_main").build();
-    let out = rut_driver::Session::builder()
-        .bundle(program)
-        .build()
-        .compile()
-        .expect("compile the walk");
-    assert!(
-        out.graph.diags.is_empty(),
-        "diags: {:?}",
-        out.graph.diags.iter().map(|d| &d.msg).collect::<Vec<_>>()
-    );
-    let plan = out.host_plan().clone();
-    let ctx = plan.context();
-    let prog = out.graph.program.expect("program");
-
-    let lines: Rc<RefCell<Vec<String>>> = Rc::new(RefCell::new(Vec::new()));
-    let sink = lines.clone();
-    let limits = rut_vm::interp::Limits {
-        fuel: Some(4_000_000),
-        heap_limit_bytes: Some(4 * 1024 * 1024),
-    };
-    let mut hosts = rut_vm::interp::HostRegistry::new();
-    plan.install_engine(&mut hosts);
-    for h in rut_ink::pkg(move |msg| sink.borrow_mut().push(msg.to_string())).hosts {
-        let bound = plan.bind_pkg(h);
-        hosts.install_host_pkg(&ctx, bound);
-    }
-    hosts.verify_against(&ctx.flatten()); // the load-time contract
-    let mut vm = rut_vm::interp::Vm::builder()
-        .program(Rc::new(prog))
-        .limits(limits)
-        .hosts(hosts)
-        .build()
-        .expect("vm");
-    let trap = vm.call::<_, ()>("main", ()).err().map(|t| t.name());
+"#;
+    let (lines, trap, _) = run_case(src, 4_000_000);
     assert_eq!(trap, None);
-    assert_eq!(*lines.borrow(), vec!["11 hello world"]);
+    assert_eq!(lines, vec!["11 hello world"]);
 }
 
 #[test]
@@ -1558,7 +1366,7 @@ offer function main() -> nil {
     Logger::new("app").info(f"{s.len()} {a} {b} {base} {n}");
 }
 "#;
-    let (lines, trap, _) = run_case(src, 4_000_000);
+    let (lines, trap, _) = run_case(src, 16_000_000);
     assert_eq!(trap, None);
     assert_eq!(lines, vec!["2000 aa xy x 0,1,2,3,4,"]);
 }
@@ -1588,59 +1396,6 @@ offer function main() -> nil {
     let (lines, trap, _) = run_case(src, 8_000_000);
     assert_eq!(trap, None);
     assert_eq!(lines, vec!["200000"]);
-}
-
-#[test]
-fn fstring_accumulator_concat_lowers_with_dst_as_first_arg() {
-    // the DETERMINISTIC linearity pin. Budgets alone cannot catch the
-    // quadratic path: fuel is one per OP (both lowerings run the same op
-    // count per step) and the heap budget refunds at cell death (both
-    // paths peak at ≈ 2× the final size LIVE). The discriminator is the
-    // lowering's SHAPE: `out = f"{out}{t}"` must emit `Concat` with
-    // `dst == argv[0]` — the runtime in-place append's precondition —
-    // which `compile_fstr_into` arranges by reusing the accumulator's own
-    // register as the destination. A fresh-dst regression (copy the
-    // prefix every step) fails THIS test, not just the wall clock.
-    let src = r#"
-offer function main() -> nil {
-    let out = "";
-    let t = "xy";
-    let i = 0;
-    while (i < 4) { out = f"{out}{t}"; i += 1; }
-}
-"#;
-    let out = compile(src, "main");
-    let combined = with_logger_use(src);
-    assert!(
-        out.graph.diags.is_empty(),
-        "unexpected diags:\n{}",
-        rut_ast::lexer::diag::render_diags(&combined, &out.graph.diags)
-    );
-    let prog = out.graph.program.as_ref().expect("program").clone();
-    let (_, main_fid) = prog
-        .offers
-        .iter()
-        .find(|(id, _)| id.as_ref() == "main")
-        .expect("main offer function");
-    let f = &prog.funcs[*main_fid as usize];
-    let in_place = f.code().iter().any(|op| match op {
-        Op::CallNat {
-            nat: Nat::Concat,
-            argv_off,
-            argc,
-            dst,
-            ..
-        } if *argc >= 2 => f
-            .as_rut()
-            .is_some_and(|r| r.argv.get(*argv_off as usize) == Some(dst)),
-        _ => false,
-    });
-    assert!(
-        in_place,
-        "the f-string accumulator must lower to Concat with dst == argv[0] \
-         (the in-place append precondition); a fresh dst makes every step \
-         copy the whole prefix — quadratic"
-    );
 }
 
 #[test]
@@ -1738,7 +1493,7 @@ offer function main() -> nil {
     // syntax error
     let bad = "offer function main() -> nil { let x = 1 as str; }";
     let out = compile_bare(bad, "main");
-    assert!(out.graph.diags.iter().any(|d| d.msg.contains("expected")));
+    assert!(out.diags().iter().any(|d| d.msg.contains("expected")));
 }
 
 #[test]
@@ -1750,51 +1505,48 @@ fn unsuffixed_int_literals_must_fit_i32() {
     let ok = "offer function main() -> nil { let x: u64 = 5; let y = 2147483647; }";
     let out = compile_bare(ok, "main");
     assert!(
-        out.graph.diags.is_empty(),
+        out.diags().is_empty(),
         "diags: {:?}",
-        out.graph.diags.iter().map(|d| &d.msg).collect::<Vec<_>>()
+        out.diags().iter().map(|d| &d.msg).collect::<Vec<_>>()
     );
 
     let in_u64_ctx = "offer function main() -> nil { let x: u64 = 13503953896175478587; }";
     let out = compile_bare(in_u64_ctx, "main");
     assert!(out
-        .graph
-        .diags
+        .diags()
         .iter()
         .any(|d| d.msg.contains("exceeds the `i32` default") && d.msg.contains("u64")));
 
     let no_ctx = "offer function main() -> nil { let x = 99999999999; }";
     let out = compile_bare(no_ctx, "main");
     assert!(out
-        .graph
-        .diags
+        .diags()
         .iter()
         .any(|d| d.msg.contains("exceeds the `i32` default")));
 
     let fixed = "offer function main() -> nil { let x: u64 = 13503953896175478587u64; }";
     let out = compile_bare(fixed, "main");
     assert!(
-        out.graph.diags.is_empty(),
+        out.diags().is_empty(),
         "diags: {:?}",
-        out.graph.diags.iter().map(|d| &d.msg).collect::<Vec<_>>()
+        out.diags().iter().map(|d| &d.msg).collect::<Vec<_>>()
     );
 
     // floats: magnitude is the trigger, precision is not
     let float_ok = "offer function main() -> nil { let x: f64 = 0.1; }";
     let out = compile_bare(float_ok, "main");
-    assert!(out.graph.diags.is_empty());
+    assert!(out.diags().is_empty());
 
     let float_bad = "offer function main() -> nil { let x: f64 = 1.0e300; }";
     let out = compile_bare(float_bad, "main");
     assert!(out
-        .graph
-        .diags
+        .diags()
         .iter()
         .any(|d| d.msg.contains("exceeds the `f32` default")));
 
     let float_fixed = "offer function main() -> nil { let x: f64 = 1.0e300f64; }";
     let out = compile_bare(float_fixed, "main");
-    assert!(out.graph.diags.is_empty());
+    assert!(out.diags().is_empty());
 }
 
 #[test]
@@ -1935,12 +1687,11 @@ fn float_member_arity_and_type_refuse() {
         "main",
     );
     assert!(
-        out.graph
-            .diags
+        out.diags()
             .iter()
             .any(|d| d.msg.contains("`x.sqrt()` takes no arguments")),
         "the arity miss must be diagnosed: {:?}",
-        out.graph.diags
+        out.diags()
     );
     // wrong arg width — a genuinely `f32` argument on an `f64`
     // receiver (an unsuffixed LITERAL adapts to the receiver's width,
@@ -1950,11 +1701,11 @@ fn float_member_arity_and_type_refuse() {
         "main",
     );
     assert!(
-        out.graph.diags.iter().any(|d| d
+        out.diags().iter().any(|d| d
             .msg
             .contains("`x.pow(y)` takes one `f64` argument — the receiver's width")),
         "the width miss must be diagnosed: {:?}",
-        out.graph.diags
+        out.diags()
     );
     // unknown member — the miss names the surface
     let out = compile_bare(
@@ -1962,11 +1713,11 @@ fn float_member_arity_and_type_refuse() {
         "main",
     );
     assert!(
-        out.graph.diags.iter().any(|d| d
+        out.diags().iter().any(|d| d
             .msg
             .contains("`f64` has no method `isqrt` — its members are the float math surface:")),
         "the member miss must be diagnosed: {:?}",
-        out.graph.diags
+        out.diags()
     );
     // surplus generics — the pre-existing closed-contract gate covers
     // the float receivers (`x.sqrt<f64>()` refuses; no re-arm)
@@ -1975,12 +1726,11 @@ fn float_member_arity_and_type_refuse() {
         "main",
     );
     assert!(
-        out.graph
-            .diags
+        out.diags()
             .iter()
             .any(|d| d.msg.contains("`sqrt` takes 0 type argument(s), 1 given")),
         "the surplus generics must be diagnosed: {:?}",
-        out.graph.diags
+        out.diags()
     );
 }
 
@@ -2080,9 +1830,9 @@ offer function main() -> nil {
 "#;
     let out = compile_bare(without, "main");
     assert!(
-        out.graph.diags.iter().any(|d| d.msg.contains("NAN")),
+        out.diags().iter().any(|d| d.msg.contains("NAN")),
         "the bare name must be diagnosed: {:?}",
-        out.graph.diags
+        out.diags()
     );
 }
 
@@ -2131,12 +1881,11 @@ offer function main() -> nil {
 "#;
     let out = compile_bare(bare, "main");
     assert!(
-        out.graph
-            .diags
+        out.diags()
             .iter()
             .any(|d| d.msg.contains("`PI` is not bound — no `import` names it")),
         "the bare name must be diagnosed with the fix: {:?}",
-        out.graph.diags
+        out.diags()
     );
 
     // the negated literals ride the same machinery: the surface fold's
@@ -2263,11 +2012,11 @@ offer function main() -> nil {
         "main",
     );
     assert!(
-        out.graph.diags.iter().any(|d| d
+        out.diags().iter().any(|d| d
             .msg
             .contains("`for (let .. of ..)` needs a sequence — `CountUp` is not one")),
         "{:?}",
-        out.graph.diags
+        out.diags()
     );
 }
 
@@ -2291,10 +2040,10 @@ offer function main() -> nil {
         "main",
     );
     assert!(
-        out.graph.diags.iter().any(|d| d
+        out.diags().iter().any(|d| d
             .msg == "`CountUp` is not callable — construct through a struct method (`CountUp::new(..)`) or a record literal (`CountUp { .. }`) where every field is visible"),
         "{:?}",
-        out.graph.diags
+        out.diags()
     );
 }
 
@@ -2314,10 +2063,10 @@ offer function main() -> nil { }
         "main",
     );
     assert!(
-        out.graph.diags.iter().any(|d| d.msg
+        out.diags().iter().any(|d| d.msg
             == "`[iterable]` is not a designated surface — the only marker is `[disposal]`"),
         "{:?}",
-        out.graph.diags
+        out.diags()
     );
 }
 
@@ -2386,8 +2135,7 @@ offer function main() -> nil {
 "#;
     let out = compile(src, "main");
     let msg = out
-        .graph
-        .diags
+        .diags()
         .iter()
         .map(|d| d.msg.clone())
         .collect::<Vec<_>>()
@@ -2490,11 +2238,11 @@ offer function main() -> nil {
         "main",
     );
     assert!(
-        out.diags
+        out.diags()
             .iter()
             .any(|d| d.msg.contains("`?P` derefs only through `!`")),
         "the un-asserted read demands: {:?}",
-        out.diags
+        out.diags()
     );
     let (_, trap, _) = run_case(
         r#"
@@ -2603,9 +2351,9 @@ offer function main() -> nil {
 }
 
 #[test]
-fn the_vm_survives_a_trapping_dispose_for_the_next_call() {
-    // the trapping dispose surfaces as a trap AND leaves the Vm usable:
-    // the next call on the same interpreter runs to completion
+fn the_engine_survives_a_trapping_dispose_for_the_next_call() {
+    // the trapping dispose surfaces as a trap AND leaves the engine
+    // usable: the next call on the same engine runs to completion
     let src = r#"
 import { DisposalContext, panic } from "builtin";
 struct A { 
@@ -2619,15 +2367,27 @@ offer function next_call() -> i64 {
     return 7;
 }
 "#;
-    let (lines, trap, mut vm) = run_case_keep_vm(src, 100_000);
-    assert_eq!(lines.borrow().clone(), vec!["body done"]);
+    let out = compile(src, "main");
+    assert!(
+        out.diags().is_empty(),
+        "unexpected diags:\n{}",
+        out.render_diags()
+    );
+    let mut engine =
+        common::build_engine(out, ProviderPolicy::new(), 100_000, Some(4 * 1024 * 1024));
+    let trap = engine
+        .call_offer::<_, ()>("main", ())
+        .err()
+        .map(|t| t.kind.name().to_string());
+    assert_eq!(engine.take_output_lines(), vec!["body done".to_string()]);
     assert_eq!(trap.as_deref(), Some("Panic"));
     assert_eq!(
-        vm.call::<_, i64>("next_call", ())
-            .expect("vm survives the trapping dispose"),
+        engine
+            .call_offer::<_, i64>("next_call", ())
+            .expect("engine survives the trapping dispose"),
         7
     );
-    assert_eq!(lines.borrow().clone(), vec!["body done", "still here"]);
+    assert_eq!(engine.take_output_lines(), vec!["still here".to_string()]);
 }
 
 #[test]
@@ -2644,12 +2404,11 @@ offer function main() -> nil { }
 "#;
     let out = compile(src, "main");
     assert!(
-        out.graph
-            .diags
+        out.diags()
             .iter()
             .any(|d| d.msg.contains("`[disposal]` member takes `self` first")),
         "{:?}",
-        out.graph.diags
+        out.diags()
     );
 }
 
@@ -2663,11 +2422,11 @@ offer function main() -> nil { }
 "#;
     let out = compile(src, "main");
     assert!(
-        out.graph.diags.iter().any(|d| d
+        out.diags().iter().any(|d| d
             .msg
             .contains("a generic type has no single concrete cell type")),
         "{:?}",
-        out.graph.diags
+        out.diags()
     );
 }
 
@@ -2779,14 +2538,13 @@ offer function main() -> nil {
 "#;
     let out = compile(src, "main");
     assert!(
-        out.graph
-            .diags
+        out.diags()
             .iter()
             .any(|d| d.msg.contains("missing field `x` in the `P3` literal")),
         "{:?}",
-        out.graph.diags
+        out.diags()
     );
-    assert!(out.graph.program.is_none());
+    assert!(out.emitted().is_none());
 
     // ...and the legal omission is the declared initializer: a spelled
     // field rides beside the covered ones
@@ -2828,63 +2586,15 @@ fn dbg_digest() {
         .compile()
         .expect("compile digests");
     assert!(
-        out.graph.diags.is_empty(),
+        out.diags().is_empty(),
         "{:?}",
-        out.graph
-            .diags
+        out.diags()
             .iter()
             .map(|d| d.msg.clone())
             .collect::<Vec<_>>()
     );
-    println!("{}", out.ir_dump());
-}
-
-#[test]
-fn dbg_digest_md5() {
-    let src = r#"
-struct Row { id: i32; }
-struct Box { rows: [Row]; }
-offer function make() -> opaque { let b: ?Box = Box { rows: [] }; return opaque(b); }
-offer function put(c: opaque) -> u32 {
-    let b = opaque::downcast<?Box>(c);
-    b!!.rows.push(Row { id: 1 });
-    return b!!.rows.len() as u32;
-}
-"#;
-    let out = compile(src, "m");
-    let plan = out.host_plan().clone();
-    let ctx = plan.context();
-    let prog = out.graph.program.as_ref().expect("program").clone();
-    let limits = rut_vm::interp::Limits {
-        fuel: Some(1_000_000),
-        heap_limit_bytes: Some(8 * 1024 * 1024),
-    };
-    let mut hosts0 = rut_vm::interp::HostRegistry::new();
-    plan.install_engine(&mut hosts0);
-    for h in rut_ink::pkg(|_msg| {}).hosts {
-        let bound = plan.bind_pkg(h);
-        hosts0.install_host_pkg(&ctx, bound);
-    }
-    let mut vm = rut_vm::interp::Vm::builder()
-        .program(std::rc::Rc::new(prog.clone()))
-        .limits(limits)
-        .hosts(hosts0)
-        .build()
-        .unwrap();
-    let c: rut_vm::OpaqueRef = vm.call("make", ()).unwrap();
-    for _ in 0..2 {
-        for f in prog.funcs.iter() {
-            if f.name() == "put" {
-                for (jj, op) in f.code().iter().enumerate() {
-                    if (40..=45).contains(&jj) {
-                        println!("put op {jj}: {op:?}");
-                    }
-                }
-            }
-        }
-        let r = vm.call::<_, u32>("put", (c.clone(),));
-        println!("PUT RESULT {r:?}");
-    }
+    assert!(out.diags().is_empty(), "{}", out.render_diags());
+    assert!(out.dump().contains("wasm:"), "{}", out.dump());
 }
 
 #[test]
@@ -2902,9 +2612,11 @@ offer function main() -> nil {
 }
 "#;
     let out = compile(src, "main");
-    println!("IR:\n{}", out.ir_dump());
+    assert!(out.diags().is_empty(), "{}", out.render_diags());
+    assert!(out.dump().contains("wasm:"), "{}", out.dump());
     let (lines, trap, _) = run_case(src, 100_000);
-    println!("LINES {lines:?} TRAP {trap:?}");
+    assert_eq!(trap, None);
+    assert_eq!(lines, vec!["len=2 first=a"]);
 }
 
 #[test]
@@ -2964,15 +2676,8 @@ offer function f(s: str) -> (bytes, str) {
 }
 "#;
     let out = compile(src, "m");
-    println!("IR:\n{}", out.graph.diags.len()); // (debug lane: diags only)
-    println!(
-        "DIAGS: {:?}",
-        out.graph
-            .diags
-            .iter()
-            .map(|d| d.msg.clone())
-            .collect::<Vec<_>>()
-    );
+    assert!(out.diags().is_empty(), "{}", out.render_diags());
+    assert!(out.dump().contains("offer f ->"), "{}", out.dump());
 }
 
 #[test]
@@ -2986,14 +2691,11 @@ fn dbg_digest_diags() {
         .build()
         .compile()
     {
-        Ok(c) => c.graph.diags,
-        Err(e) => vec![rut_ast::lexer::diag::Diag::new(
-            rut_ast::lexer::span::Span::new(0, 0),
-            e.msg,
-        )],
+        Ok(c) => c,
+        Err(e) => panic!("the debug lane composes: {e}"),
     };
-    for d in &out {
-        let line = src[..d.span.lo as usize]
+    for d in out.diags() {
+        let line = src[..d.start as usize]
             .bytes()
             .filter(|&b| b == b'\n')
             .count()
@@ -3165,8 +2867,7 @@ fn retired_unit_name_is_an_ordinary_unknown_type() {
     // `nil` spelling — packages.md — is what a user writes instead)
     let out = compile_bare("offer function main() -> unit { }", "main");
     assert!(out
-        .graph
-        .diags
+        .diags()
         .iter()
         .any(|d| d.msg.contains("unknown type `unit`")));
 }
@@ -3409,21 +3110,22 @@ export function main() -> Point {
 "#;
     let out = compile(src, "main");
     assert!(
-        out.graph.diags.is_empty(),
+        out.diags().is_empty(),
         "`pub fn main` is an ordinary pub fn — it still compiles: {:?}",
-        out.graph.diags.iter().map(|d| &d.msg).collect::<Vec<_>>()
+        out.diags().iter().map(|d| &d.msg).collect::<Vec<_>>()
     );
-    let prog = out.graph.program.as_ref().expect("program").clone();
+    let emitted = out.emitted().expect("program");
     assert!(
-        prog.offer("main").is_none(),
+        emitted.offers.iter().all(|o| o.name != "main"),
         "`pub fn main` is no offer — the host cannot call it"
     );
     assert!(
-        prog.offers.is_empty(),
+        emitted.offers.is_empty(),
         "no offer fns declared — the offer table is empty: {:?}",
-        prog.offers
+        emitted
+            .offers
             .iter()
-            .map(|(n, _)| n.to_string())
+            .map(|o| o.name.clone())
             .collect::<Vec<_>>()
     );
 
@@ -3441,12 +3143,11 @@ offer function main() -> Point {
 "#;
     let out = compile(record, "main");
     assert!(
-        out.graph
-            .diags
+        out.diags()
             .iter()
             .any(|d| d.msg.contains("returns `Point`")),
         "a named-record return rejects at the declaration: {:?}",
-        out.graph.diags.iter().map(|d| &d.msg).collect::<Vec<_>>()
+        out.diags().iter().map(|d| &d.msg).collect::<Vec<_>>()
     );
 
     let good = r#"
@@ -3456,13 +3157,13 @@ offer function main() -> (i32, i32) {
 "#;
     let out = compile(good, "main");
     assert!(
-        out.graph.diags.is_empty(),
+        out.diags().is_empty(),
         "the crossable twin compiles: {:?}",
-        out.graph.diags.iter().map(|d| &d.msg).collect::<Vec<_>>()
+        out.diags().iter().map(|d| &d.msg).collect::<Vec<_>>()
     );
-    let prog = out.graph.program.as_ref().expect("program").clone();
+    let emitted = out.emitted().expect("program");
     assert!(
-        prog.offer("main").is_some(),
+        emitted.offers.iter().any(|o| o.name == "main"),
         "`offer function main` is the offer the host calls"
     );
 }
@@ -3599,11 +3300,11 @@ offer function main() -> nil {
 "#;
     let out = compile(src, "main");
     assert!(
-        out.graph.diags.is_empty(),
+        out.diags().is_empty(),
         "the field write is legal: {:?}",
-        out.graph.diags
+        out.diags()
     );
-    assert!(out.graph.program.is_some());
+    assert!(out.emitted().is_some());
 }
 
 #[test]
@@ -3620,14 +3321,13 @@ offer function main() -> nil {
 "#;
     let out = compile(src, "main");
     assert!(
-        out.graph
-            .diags
+        out.diags()
             .iter()
             .any(|d| d.msg.contains("a `const` binding is not reassignable")),
         "want the const-law diag: {:?}",
-        out.graph.diags
+        out.diags()
     );
-    assert!(out.graph.program.is_none());
+    assert!(out.emitted().is_none());
 }
 
 #[test]
@@ -3644,11 +3344,11 @@ offer function main() -> nil {
 "#;
     let out = compile(src, "main");
     assert!(
-        out.graph.diags.is_empty(),
+        out.diags().is_empty(),
         "the body assignment is legal: {:?}",
-        out.graph.diags
+        out.diags()
     );
-    assert!(out.graph.program.is_some());
+    assert!(out.emitted().is_some());
 }
 
 #[test]
@@ -3664,14 +3364,13 @@ offer function main() -> nil {
 "#;
     let out = compile(src, "main");
     assert!(
-        out.graph
-            .diags
+        out.diags()
             .iter()
             .any(|d| d.msg.contains("reassigned by the loop")),
         "want the for-c const refusal: {:?}",
-        out.graph.diags
+        out.diags()
     );
-    assert!(out.graph.program.is_none());
+    assert!(out.emitted().is_none());
 }
 
 #[test]
@@ -3714,12 +3413,11 @@ offer function main() -> nil {
 "#;
     let out = compile(src, "main");
     assert!(
-        out.graph
-            .diags
+        out.diags()
             .iter()
             .any(|d| d.msg.contains("a `const` binding is not reassignable")),
         "want the const-law refusal for the captured const: {:?}",
-        out.graph.diags
+        out.diags()
     );
-    assert!(out.graph.program.is_none());
+    assert!(out.emitted().is_none());
 }

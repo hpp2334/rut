@@ -21,6 +21,28 @@ full workspace test suite. Practical consequences:
   `#[allow(...)]` with a one-line reason is the house style (grep for
   existing examples before inventing wording).
 
+## Toolchain: stable `1.100.0` + wasm targets + preflight
+
+The workspace toolchain is **stable `1.100.0`** (`rust-toolchain.toml`,
+`channel = "1.100.0"`); nightly is not required by any crate. The fixed
+wasm targets are `wasm32-unknown-unknown` (guest/engine/compiler wasm
+builds and wasm32 clippy) and `wasm32-wasip1` (WASI provider artifacts).
+`scripts/preflight-toolchains.sh` verifies/installs the pinned stable
+toolchain, both targets, and the exact locked helper crates the runtime/
+provider lane uses (`wat = "=1.240.0"`, `wasmparser = "=0.240.0"`,
+`wasm-encoder = "=0.240.0"` in `Cargo.lock`); there is **no `wasm-tools`
+CLI** dependency. Exact build flags live in `scripts/wasm-flags.env`:
+RUNTIME flags (import-memory/no-entry, stack-first, guard transform),
+GUEST flags (import-memory/no-entry, may only re-export imported memory),
+and PROVIDER MODULE flags (own exported `memory`, max 32768 pages, no
+import-memory) — never share runtime/guest import-memory flags with
+providers; native providers ignore memory flags. Artifact lanes:
+`scripts/build-runtime-wasm.sh [--check]` (reproduces/validates the
+committed `crates/rut-runtime/artifacts/rut_runtime.wasm`),
+`rut provider build [--check] [--workspace]` (committed provider
+artifacts under package `host/<channel>/`, native digest/recipe verified
+against root `provider.lock.json` + `scripts/provider-builder.env`).
+
 ## Test-home law: tests live in `tests/`, never `src/`
 
 Test code lives in `crates/rut-*/tests/*.rs` — each top-level file is its
@@ -397,9 +419,9 @@ pipeline lives in the `Doc`.
   `FnScope` chain of frames (a lambda or async block pushes a child
   frame over its parent), and a miss at the root is the caller's
   fallthrough to `PkgScope::lookup(in, id)` (levels 1–4, precedence the
-  order of the levels); lowering reads the typed IR through the
-  `Frames` chain (a root body's frame, with a child frame pushed for
-  each lambda / async block and popped on return). `FnCompiler` holds
+  order of the levels); the private wasm backend reads the retained
+  typed IR over the linked program's tables (nested lambda/async child
+  bodies ride their parent). `FnCompiler` holds
   the actor and reads the package scope as `self.compile.scope`; a body
   never binds in the package scope (an import edge is a root item, so
   level 1 is complete before the first body). A scope maps
@@ -500,11 +522,13 @@ pipeline lives in the `Doc`.
   renumbers every reference; template `params` are `GenericParamKey`
   rows; a `CaptureCell`/`Derived` row is the only stored label; host
   rows key by their declaration (`BodyKey::Node`) and carry the
-  structured `HostKey` in `HostRowRecord`/`HostBodyCode` — the Linker
-  maps it through `HostBindings` to `Func::Host(HostFuncCode { binding:
-  HostBindingId, label, params, ret })`, whose `label` is display-only
-  (no `EngineNative`, no async-family key, no registration string). A
-  module is its file keyed by its module path (`ModuleTree::row_of_stem`
+  structured `HostKey` in `HostRowRecord`; the Linker maps it through
+  `HostBindings` to a dense `HostBindingId` and records one compiled
+  `HostDemandRow` (with the exact package `Spec`, `module_path`, leaf,
+  `row_hash`, shapes, `is_async`) — the wasm backend emits the guest's
+  uniform `h{:08x}` import (no `EngineNative`, no async-family key, no
+  registration string). A module is its file keyed by its module path
+  (`ModuleTree::row_of_stem`
   is the one stem door through `ModuleEdges::probes`; `add_row` records
   doubled spellings).
 - **The package-name-table law**: an `IdentId` is a local id of ONE
@@ -540,17 +564,23 @@ pipeline lives in the `Doc`.
   stands — no door reads a spelling back from an id, and `in_names` is a
   forward intern of the spelling the `Name` already carries (N9). The
   gate is `crates/rut-compiler/tests/local_names_gate.rs`.
-- **The typed-IR and lowering law**: the intermediate is **the typed IR**
-  (`typed/`): typed (every node carries its `TypeKey`), keyed
+- **The typed-IR and wasm-emission law**: the intermediate is **the
+  typed IR** (`typed/`): typed (every node carries its `TypeKey`), keyed
   (`LocalRef { up, binding }`, `GenericParamKey` leaves), op-free, and
-  open exactly where `T` matters; the typecheck half emits no `Op::`
-  (`rg '\bOp::' crates/rut-compiler/src/pkg/body` matches nothing). The
-  pass that makes code is **lowering** (`pkg/lower/`): it decides every
-  code-shape question from the typed IR over the compile's tables
-  (`Code`/`Lowerer`/`Frames`), once per body or specialization; the
-  Linker only numbers and renumbers. Crossing has two operations
-  (`Compile::place`/`place_iface`) and four read doors (`decl`, `template`,
-  `decl_facts`, `body_key`); no body reads another's source or IR.
+  open exactly where `T` matters; the typecheck half emits no executable
+  op references (gated). There is NO executable op-stream lowerer:
+  `pkg/lower/` collects and retains each body's typed IR (nested lambda/
+  async child bodies, field-initializer specializations, referenced body
+  keys) and `Compile::place`/`place_iface` remain the crossing/placement
+  door; the Linker only numbers/renumbers. Code shaping happens in the
+  private structured core-wasm backend (`wasm/`): `Compilation::emit_wasm`
+  places `RuntimeIntrinsic` nodes (`FuelTick`/`CancelCheck`) on an
+  emitted copy of the retained bodies (`typed/placement.rs`), lowers sync
+  bodies to structured wasm statements and async bodies to state-record
+  poll machines (`wasm/lower.rs`), builds the static image + tables
+  (`wasm/ctx.rs`), and encodes the guest module + `Emitted` metadata
+  (`wasm/emit.rs`). Crossing read doors stay `decl`/`template`/
+  `decl_facts`/`body_key`; no body reads another's source or IR.
 - **The generic law** (Law 4): the owner compiles once — a package is
   compiled exactly once, nothing is replayed or seeded into it, and its
   program is never replaced. A generic body is checked once, in its
@@ -583,83 +613,78 @@ pipeline lives in the `Doc`.
   open rows — `key.mentions_generic_param()`), lays rows and key-based
   descriptors in a second pass using both maps, maps local slot offsets
   into the program topological iface slot table, renumbers each kept
-  body's types and `Ref::Fn`/`Ref::Slot`/`Ref::Const` operands, and
-  assembles the one `Program` with mapped `DispatchRows`. One row per
-  structure (`TypeKey` is the identity; `TypeTable::intern` over the one
-  program table), one body per key (`BodyKey`; the earliest kept copy
-  ships). `finish` is the Linker's last act: L1–L4 checks,
-  `Program::unsettled_ref()`, then `Program::finish()`. A key names its
+  body's types and retained typed-IR references, and answers the
+  compiler-private `Linked` program (type/interface/dispatch tables +
+  retained typed bodies + host-row entries; no executable IR artifact).
+  One row per structure (`TypeKey` is the identity; `TypeTable::intern`
+  over the one program table), one body per key (`BodyKey`; the earliest
+  kept copy ships). The Linker's last acts are the L1–L4 checks
+  (missing body/vtable, host constraints, duplicate `HostKey`) and an
+  unsettled-reference proof; `Compilation::emit_wasm` then places
+  runtime intrinsics, transforms async bodies, encodes one structured
+  core-wasm module and answers `Emitted` + `HostDemandRow`s (with a
+  program-wide binding-id collision check). A key names its
   declaration — `(Spec, ModuleId, node)` as `NodeKey { pkg, module,
   node }` — and carries no spelling after the name is resolved; every
   `BodyKey` is `BodyKey::Node { node, type_args }` (no `EngineNative` or
   family body key), while a host row's identity is its compiler
-  `HostKey`, resolved by `HostBindings` to `HostBindingId` and emitted
-  as `Func::Host(HostFuncCode)`. A parameter is its generic's
+  `HostKey`, resolved by `HostBindings` to `HostBindingId` and one
+  `HostDemandRow`. A parameter is its generic's
   `GenericParamKey` row, asked of its declaration, never a name scan; no
   checker door compares two rows' structure. `DoubledSpelling` is on the
   crate root's public face.
-- **The unified host-row law**: host functions are ONE row model across
-  compiler, IR/VM and embedder, split by one compiler identity and one
-  runtime binding id. Beside ordinary `Linkage::Plain`, the two
-  host-related source linkages are `Linkage::Host` (`host function`/
-  `host async function`) and `Linkage::Intrinsic` (compiler-lowered
-  inline/launcher rows vs host-backed `reflect_*`/`StackTrace`/`Weak`
-  rows); `host.rs` owns only `Linkage::Host`, and
-  every host-backed intrinsic lowers as an ordinary host row through the
-  same `BodyCode::Host` → `Func::Host` path (no intrinsic-only body key
-  or registry). Compiler identity is `HostKey { spec: Spec, module:
-  ModuleId, name: Box<str> }` (a public `rut-compiler` root type;
-  `HostKey::for_decl` keeps the declaring module row and forces
-  `ModuleId(0)` only for the marked engine prelude `Pkg.engine_builtin`,
-  never a package merely named `builtin`; `HostKey::builtin(spec, leaf)`
-  spells the special flat builtin host pkg `(builtin Spec, ModuleId(0),
-  leaf)`): `Spec`/`ModuleId` stay in `rut-compiler` and never enter
-  `rut-ir`/`rut-vm`. `HostBindings` is the pure compiler pass over the
-  loaded packages mapping each distinct host key (sorted, deterministic
-  — `Linkage::Host` rows plus host-backed intrinsic rows) to one dense
-  opaque `HostBindingId` (a `rut-ir` newtype), feeding both
-  `Compilation`/`LoadedPackages::host_bindings()` and the Linker. A
-  compiled host body is `BodyKey::Node { node, type_args: [] }` carrying
-  `BodyCode::Host(HostBodyCode { host_key, params, ret })`; `HostRows`
-  (in `host.rs`) is the unit's laid rows — `HostRowEntry { row, module,
-  leaf, record, sig }` with `records()`/`entries()`/`sig(&HostKey)`
-  doors — and the Linker resolves `host_key -> HostBindingId`, remaps
-  `params`/`ret`, and emits `Func::Host(HostFuncCode { binding, label,
-  params, ret })`, where `label` is display-only, rendered once from
-  `HostKey::display` (`pkg:module:leaf` / `builtin:leaf`, never a lookup
-  key); a rut body emits `Func::Rut(FuncCode)`, which has no `host`
-  field. L4 rejects equal `HostKey`s across all host rows. Runtime
-  registry/context (`HostRegistry`, `HostPkgContext`, `BoundHostPkg`,
-  `ExpectedHostFns`) key only by `HostBindingId` + shapes and never see
-  `Spec`, `ModuleId` or `HostKey`; boot joins every `Func::Host` by its
-  binding id. The no-string-key law: no rendered `builtin::…`/
-  `pkg::module::leaf` string is ever a host key or registration; there
-  is no `FuncCode.host` field, no `ModuleEdges::name_segments`, no
-  `registration_string`/`rel_name`/`full_name`, no `::` splitting or
-  formatting of host keys, and no `EngineNative` body key or family
-  suffix row. The source gate
-  `crates/rut-compiler/tests/host_key_gate.rs` refuses those shapes.
-- **The host-binding driver law**: embedders build locator-keyed
-  `HostPkg`s from structured `(module_path, leaf)` `HostLocator`s
-  (`pkg_fn!`/`pkg_async_fn!`, or the explicit `HostBindingId` raw API
-  `register_at`/`pkg_fn_at!`/`pkg_async_fn_at!`) — exact module paths
-  (`index.rut`, `net/index.rut`), never `::` strings. The driver resolves
-  locators against the mounted package's `Spec` and
-  `ModuleTree::row_of_module_path` (refusing doubled spellings; public
-  `LoadedPackages::host_locator`/`host_key_in` and
-  `Compiled`/`Bundle::host_binding_id` answer locators). The driver owns
-  the explicit demand/plan/offer records: `HostDemand`/`HostDemandRow`
-  (pre-compile source-locator + `HostKey` + `HostBindingId` + shapes;
-  `expected()` flattens to the VM table), `HostPlan` (post-compile
-  `HostKey -> HostBindingId`, locator index, declared `HostPkgContext`,
-  `bind_pkg`/`bind_pkg_in` resolving `HostPkg` locators, and
-  `install_engine` installing the builtin rows under its planned ids),
-  and `HostOffer { spec: Spec, pkg: HostPkg }` with
-  `SessionBuilder::host_for(offer)` for an explicit package key. Bare
-  `.host(pkg)` resolves a unique loaded package name and panics on
-  ambiguity; unmounted locator rows stay in a separate inert table never
-  consulted by boot or `verify_against`, and engine binding ids are
-  skipped structurally by `verify_against`.
+- **The unified host-row / provider law**: host functions are ONE row
+  model across compiler, ABI and host, split by one compiler identity, one
+  provider SDK encoding, and one runtime binding id. Beside ordinary
+  `Linkage::Plain`, the two host-related source linkages are
+  `Linkage::Host` (`host function`/`host async function`) and
+  `Linkage::Intrinsic` (compiler-lowered inline/launcher/codec rows and
+  runtime-exported builtin rows); every builtin row lowers to a
+  `rut:runtime` call or inline wasm and **never** becomes a host demand or
+  provider row. A host row's compiler identity is `HostKey { spec: Spec,
+  module: ModuleId, name: Box<str> }` (`HostKey::for_decl` forces
+  `ModuleId(0)` only for the marked engine prelude `Pkg.engine_builtin`).
+  The demand record is `HostDemandRow { package: Spec, package_name,
+  module_path, leaf, row_hash, binding_id, type_params, params, ret
+  (answer-only inner T), is_async }`; `RowHash` is
+  `rut_abi::provider::row_hash(RowSpec { package_name, module_path, leaf,
+  type_params, params, ret, is_async })` (spec-independent; module_path is
+  the `src/`-relative file path; generic rows prepend `type_params`
+  `Shape::elem(TY_U32)` leaves); `HostBindingId = u32(hash(Spec, RowHash))`
+  with a program-wide collision check in `Compilation::emit_wasm`; the
+  guest import field is `h{:08x}(args_ptr:i32,args_len:i32)->i32`. The
+  `rut-compiler` public face carries `Emitted`/`OfferSig`/`HostDemandRow`/
+  `EmitError`/`Spec`/`HostBindings`/`HostKey`; no `Func::Host`/`FuncCode`
+  executable IR row exists. `rut-abi::provider` is the ONE hash/descriptor/
+  packet/ABI home used by both compiler demand generation and the SDK.
+- **The host-provider law**: implementations are package-local provider
+  artifacts declared in the manifest's `host.providers` (`kind: wasi |
+  native | web-wasm`, exact `target` — `wasm32-wasip1`,
+  `wasm32-unknown-unknown`, or canonical rustc triple — `artifact` under
+  the exact channel dir `host/<channel>/…`, `abi: 1`, optional `imports`
+  catalog v1 names; no `entry`/priority/glue; strict grammar on the one
+  `rut_compiler::Manifest` carrier). Provider descriptors are
+  spec-independent (`package_name` + rows `{row_hash, type_params, params,
+  ret, is_async}`); exact `Spec` binding lives in the loader's demand
+  records. `ProviderPolicy` in `rut-host` owns selection/grants: native
+  `new()` grants manifest-declared `wasi:stdio`/`proc`/`clocks`/`random`,
+  denies `wasi:fs` until `preopen` and denies all `native` until
+  `allow_native(package, spec_hash, artifact_sha256)`; `wasi` is preferred
+  over native; browser grants (`set_browser_grants`) apply catalog v1
+  browser capabilities only to mounted web-wasm packages whose manifest
+  declares them. `ProviderDriver` in `rut-host` owns result-block copy/
+  free/normalization, async host futures (eager first poll, unique
+  generation-tagged ids, cancel barriers), result tokens, the global
+  `OpaqueTable` (dedupe/refcount/generation fence), capability hosts, and
+  the ordered reset; engines (`rut-wasmi`/`rut-wasmtime`) implement only
+  instance adapters (separate Store/Memory per wasm provider, native
+  extraction/memfd+wake vtable, `rut-wasmcheck` validation). No static
+  host-body injection API, no host-crate `ZIP`/`pkg()` doors, no
+  re-entrant guest calls from providers, no string host keys/registration
+  (locator-keyed host-package registration rails are gone). Gates:
+  `host_key_gate.rs`, `packages_gate.rs`, `provider_abi.rs`, driver
+  host/manifest/pack/identity tests, CLI provider_build/publish/install
+  lanes, `rut-wasmi`/`rut-wasmtime`/`rut-wasm` tests.
 - **The describe-then-intern law** (Law 6): a shape is described before
   it exists — `TypeComposing` is a type described out of ids already in
   hand (a leaf `TypeId`; a node one of `Array`, `Opt`, `Map`, `Tuple`,
@@ -736,14 +761,15 @@ pipeline lives in the `Doc`.
   (`pkg::state::composing::TypeComposing`), the key memo
   (`pkg::state::keys::Keys`), the emit handle (`pkg::build::Build`, with
   its own code sink `ProgramCode` in the same file), the body compiler's
-  capsules (`FnScope` in `pkg/body/fn_scope.rs`, `TyEnv`, `Flow`,
-  `Recorder`) and the lowering's (`Code` in `pkg/lower/code.rs`,
-  `Lowerer`, `Frames` in `pkg/lower/frame.rs`); a capsule's initial state
-  has one home, its constructor (`Walk::collect`,
+  capsules (`FnScope` in `pkg/body/fn_scope.rs`, `TyEnv` in `tyenv.rs`,
+  `Flow` in `flow.rs`, `Recorder` in `recorder.rs`) and the private wasm
+  backend's capsules (`Ctx` in `wasm/ctx.rs`, `ProgramBuilder`/`Lowerer`
+  in `wasm/lower.rs`, `StaticImage` in `wasm/ctx.rs`); a capsule's
+  initial state has one home, its constructor (`Walk::collect`,
   `ProgramGraph::of_manifests`, `ImportHeads::new`, `ImportResolver::new`,
   `Linker::new`, `PkgScope::new`, `Types::new`, `Build::over`,
   `Compile::over`, `ProgramCode::new`, `FnScope::new`, `Flow::at`,
-  `Lowerer::new`, `Frames::new`) — no outside struct literal,
+  `ProgramBuilder::new`, `Ctx`) — no outside struct literal,
   no input written after construction; a loop's own state is a local;
   maps written
   in lockstep are one map of one record; a stage boundary passes a named
@@ -757,63 +783,72 @@ pipeline lives in the `Doc`.
   on. `FnCompiler` carries five fields — `compile`, `fn_scope`, `env`,
   `flow`, `recorder` — the actor borrowed explicitly and the four capsules
   sealed in their own leaf files (`fn_scope` / `env` / `flow` /
-  `recorder`). The lowering's `Lowerer` holds the actor and owns
-  `positions`, `code` (in `pkg/lower/code.rs`), `flow`, `frames` and
-  `body_key`; a sibling reaches state through a door, never a field, and
-  `capsule_gate.rs` pins the capsule list and `FnCompiler`'s field list.
-  The gate `crates/rut-compiler/tests/capsule_gate.rs` names a drift.
+  `recorder`). The wasm backend's lowering runs in its own private
+  capsules (`wasm/lower.rs`, `wasm/ctx.rs`, `wasm/emit.rs`, `wasm/plan.rs`)
+  over the retained typed IR; a sibling reaches state through a door,
+  never a field, and `capsule_gate.rs` pins the capsule list and
+  `FnCompiler`'s field list. The gate
+  `crates/rut-compiler/tests/capsule_gate.rs` names a drift.
 - **The body-home law**: under `pkg/body/` every concern has one home. A
   file is one concern and is named for it; a `mod.rs` is a surface; a
   dispatcher holds only its dispatch (each lane is a function in the file of
   its concern); no function exceeds 300 lines and no file 800; a concern's
   state is a capsule sealed in its own leaf file.
   `crates/rut-compiler/tests/body_home_gate.rs` names a drift.
-- **The parked-stack law:** an async body is an ordinary function and
-  `await` (`Op::Await`) parks the running task's call stack — a task
-  owns its stack (`engine/task.rs`), the machine has one active stack
-  (a drive step swaps a task's stack in and the previous one out,
-  `engine/future.rs`), cancellation is an unwind of a parked stack (its
-  frames release top-down, `[disposal]` bodies run in the drain, the
-  future settles `Cancelled` and its waiters cancel with it); a future
-  is one engine cell (`CellData::Future`) with one driver and any
-  number of waiters. A new long-lived register needs nothing — a
-  park copies no register anywhere. A `host async function` is one host
-  row answering `Future<T>` (`HostRow.ret` shape `Shape::future(answer)`);
-  async is a type fact, not a row family — one row, one async Rust
-  handler (`register_async`/`pkg_async_fn!`, or the explicit-id twins
-  `register_async_at`/`pkg_async_fn_at!`), driven by the engine through
-  the `HostFutureBox` poll door (cancellation is dropping the box); no
-  async flag on `HostRow`/`HostFuncCode`, no `HostFamily`/`HostAsyncPart`
-  or `__start`/`__yield`/`__take`/`__cancel` suffix rows, and the
-  `HostKey`/`HostBindingId`/`HostFuncCode` shape is identical for sync
-  and async host rows. An `async` declaration is a function returning
-  an async block
-  (the desugared-async law): the body mints the future, a call is an
-  ordinary call, the declaration has a value; `async` is read only where
-  sugar expands and no record carries a flag. The
-  `an_abort_after_a_park_*` / `a_fuel_park_inside_a_task_*` tests of
-  `crates/rut-vm/tests/future/` name a drift.
-- **The stub-signature law**: a bodiless intrinsic member is not a
-  declaration-stub body. `StackTrace`/`Weak` members carry
-  `DeclSpec::Method.native = Some(NativeId)` (written only when the owner
-  declaration's linkage is `Linkage::Intrinsic`); the first lowering
-  reference synthesizes one ordinary host row under the member
-  declaration's `BodyKey::Node` from the intrinsic table's `NativeEntry`
-  wire signature — `NativeTable` supplies the lowering shape/class and
-  the flat builtin host-row leaf (`capture_stacktrace`, `trace_len`,
-  `weak_new`, …), keyed `HostKey::builtin(<builtin Spec>, leaf)` =
-  `(builtin Spec, ModuleId(0), leaf)`, with body
-  `BodyCode::Host(HostBodyCode { host_key, params, ret })` — no
-  declaration-stub pass, no `fill_stub`, and a well-formed intrinsic row
-  records no diagnostic and mints no stub row. Free `reflect_*` intrinsic
-  declarations are the same ordinary host rows, synthesized at first
-  lowering reference under the declaration's `BodyKey::Node` with leaf =
-  the declaration spelling (`reflect_type_name`), never a `reflect_`
-  prefix test. Compiler-lowered inline/launcher intrinsic rows (`panic`,
-  codec, launcher) stay `CallTarget::Intrinsic(NativeId)`/`Op::CallNat`/
-  inline ops and mint no host row. There is no `BodyKey::EngineNative`
-  body key. The gate `crates/rut-compiler/tests/intrinsic_stub_sigs.rs`
-  names a drift.
+- **The stackless-future law:** an async body is a typed-IR transform
+  into a named heap state record (dynamic `init_bits` bitset),
+  a generated `release(state_ptr)` thunk, and a generated poll function
+  `(fut, state_ptr) -> i32` selected by a guest `br_table` through
+  `rut_poll`; tasks are handles (`future_handle, owner: Root|Launched|
+  InlineChild, sched, generation`), never suspended wasm stacks; there is
+  no await/make-future op or frame copy. Poll statuses are `PENDING=0,
+  DONE=1, FAILED=2, CANCELLED=3`; await returns
+  `READY=0/PENDING=1/FAILED=2/CANCELLED=3/COLD_STARTED=4`; waiters key by
+  `(owner_future, task_id, task_generation)` from the current polling
+  task; the ready queue is two-level (priority FIFO for cold children/
+  woken waiters ahead of unrelated tasks) and timers order by
+  `(deadline, seq)` with `sleep(0)=sleep(1)`. Cancellation is a flag
+  checked at poll entry/awaits/return plus detaching waiting tasks and
+  waking them to a check; a cold cancelled task never runs its body;
+  state release + `[disposal]` run through the queued drain. Catchable
+  language faults travel the runtime fault slot (`fault_pending`/
+  `fault_take`/`fault_raise`/`terminal_trap`); cleanup faults escalate
+  with the full trap handle; futures reject/re-raise; terminal traps
+  (`OutOfFuel`/`OutOfMemory`/`ShadowStackOverflow`/wasm traps) hard-reset
+  and skip guest disposal. A `host async function` is one host row with
+  `is_async: true` and answer-only inner `T` (no `HostFamily`/suffix
+  rows); the provider declaration carries one `async_row!`, the host
+  future record carries explicit wake sources (native wake / browser fetch
+  ids / timer) and `DriveOutcome::Unwakeable` becomes a terminal
+  `UnwakeablePending` reset. `async` stays sugar read only where it
+  expands. Gates: compiler wasm/async/fuel tests, runtime/engine fixture
+  tests (`rut-runtime`, `rut-wasmi`, `rut-wasmtime`), driver `async_*`/
+  `select`/`disposal`/`weak` tests, `rut-wasm` envelope tests.
+- **The instrumented-fuel law**: fuel is compiler/runtime `FuelTick { cost: 1 }`
+  checkpoints over exported mutable i64 globals `__fuel`/`__fuel_used` —
+  at every typed function entry (incl. poll functions, release thunks,
+  helpers, offer adapters) and every loop-body entry on an emitted copy,
+  plus runtime loop checkpoints — never a per-op tick. `__fuel < 0` is
+  uncapped (telemetry still saturating at `i64::MAX`); positive `__fuel`
+  decrements and calls `rut_runtime_fuel_exhausted` → unreachable on
+  shortfall. `Limits { fuel: u64, cancel_fuel: u64, heap_limit_bytes:
+  Option<u64> }`: `0` = uncapped for fuel/cancel, positive clamps to
+  `i64::MAX`, `heap_limit_bytes: None` uncapped / `Some(0)` policy error;
+  budget is per top-level invocation/session, `resume` never refuels,
+  `set_fuel` is idle-only persistent, `cancel_fuel` is saved/restored
+  around graceful cancel and not charged to `fuelUsed`. Exhaustion is a
+  terminal trap + ordered hard reset (no fuel resume). `fuelUsed` is
+  cumulative (native across calls/resets until explicit `reset`; browser
+  per session with fresh `run` resetting to 0); `heapBytes` is current
+  live runtime heap bytes from `rut_runtime_heap_used`. Docs/tests use
+  measured checkpoint counts and valid rut syntax (no `let mut`).
+- **The builtin-intrinsic law**: `StackTrace`/`Weak`/`reflect_*`/codec/
+  launcher/panic rows in `builtin` lower to `rut:runtime` exports or
+  inline wasm; they mint no host row/provider demand and no
+  `HostKey`/`HostBindingId`. `rut-abi::runtime` is the authoritative
+  symbol/signature/static-data/thunk table; builtin's source declares the
+  surface, the runtime implements it. The gate
+  `crates/rut-compiler/tests/intrinsic_stub_sigs.rs` names a drift.
 - **The reserved-NAME law** — `builtin` is a reserved BARE SPECIFIER,
   the prelude, a VIRTUAL dep (every package references it, no manifest
   row declares it). The spelling is compared in ONE home, `rut-compiler`'s
@@ -824,10 +859,10 @@ pipeline lives in the `Doc`.
   string. The prelude is the MARKED engine tree
   (`PackageTable::prelude`, a derived question — no index beside the row
   map), never "whatever is loaded under the name"; the marker alone
-  grants engine privilege (`intrinsic`, `__builtin_*`, gated-origin
-  rows, the flat `builtin` host pkg at `(builtin Spec, ModuleId(0),
-  leaf)`); the reserved NAME is verified only where bytes are visible —
-  the driver's compose door adopts or refuses. A gated export row names
+  grants engine privilege (`intrinsic`, `__builtin_*`, gated-origin rows,
+  and the engine-identity `HostKey::builtin` spelling); the reserved NAME
+  is verified only where bytes are visible — the driver's compose door
+  adopts or refuses. A gated export row names
   its capability
   (`gated: Some(key)`); the importing package's own manifest answers
   (`Builtin::declares`) and the message renders from the key.
@@ -846,8 +881,9 @@ pipeline lives in the `Doc`.
   compiled. `Compiler` is a builder of added `StagedPkg`s — no parse and
   no `load`; `Compiler::compile(self, root)` is the one terminal that
   builds the package table (each package's own name table minted at its
-  package load), parses each file once, compiles, and returns
-  `Compilation { graph, packages: LoadedPackages }`.
+  package load), parses each file once, and compiles, returning
+  `Compilation` (the parsed package/Doc view + `LoadedPackages`; its
+  doors `diags`/`render_diags`/`root_ast_json`/`emit_wasm`/`wasm_dump`).
   The compile consumes each staged `StagedPkg` into a
   crate-private `Pkg` whose `files` IS the package — every file moved in
   as its own `Doc` (`Doc::parse` at compile, in `session/files.rs`, named
@@ -918,8 +954,8 @@ pipeline lives in the `Doc`.
   gone. Bodies compile in two bands — published before the seam and
   private after it — and `Compile::enumerate_closed_unions` runs before
   the last `Compile::build_vtables` pass. `Compile::typecheck_templates`
-  records the template closure; a specialization is lowered where asked;
-  no template row or template body rides the program. The package's
+  records the template closure; a specialization is retained where asked;
+  no template row or template body rides the emitted artifact. The package's
   diagnostics are ONE list (`build.diags`): a stage answers `TcResult`,
   the list stops the pipeline, and a program leaves only with the list
   empty. `Compile::stop_on_diags` runs after each fallible stage; no
@@ -973,12 +1009,14 @@ pipeline lives in the `Doc`.
   `types.rs`, `conformance.rs`, `composing.rs`, `keys.rs`); `body/` is
   the per-function compiler (its files, functions and capsules are the
   body-home law's; `body_home_gate.rs` owns its inventory); `lower/`
-  holds lowering and placement (`place.rs` is the crossing and placement
-  door). The graph is `graph/` — `program.rs`, `walk.rs`; the package's
-  import resolution and compile inputs live in `pkg/imports.rs` and
-  `pkg/inputs.rs`; `session/` loads the packages; `keyed/` holds the key
-  algebra, compiled data and label law; `link/` holds the Linker.
-  `dump.rs` renders the program's IR pane. Nothing under `state/` imports
+  retains typed IR bodies and placement (`place.rs` is the crossing and
+  placement door). The graph is `graph/` — `program.rs`, `walk.rs`; the
+  package's import resolution and compile inputs live in `pkg/imports.rs`
+  and `pkg/inputs.rs`; `session/` loads the packages; `keyed/` holds the
+  key algebra, compiled data and label law; `link/` holds the Linker;
+  `wasm/` is the private structured core-wasm backend (`emit.rs`,
+  `lower.rs`, `ctx.rs`, `plan.rs`, `captures.rs`; `Emitted`/`wasm_dump`
+  live at `wasm/mod.rs`). Nothing under `state/` imports
   a stage module or names a stage function — the body compiler lives in
   `body/`, the dispatch-table driver in `mono.rs`, and `templates.rs`
   lowers specializations where they are asked; a move changes no field's
@@ -1007,168 +1045,223 @@ pipeline lives in the `Doc`.
   └── doc/                  Document, classifier, symbols, line index
   ```
 
-## rut-vm rings: heap ← engine ← host
+## Crates: ABI ← host ← engines; one runtime, two engines
 
-`crates/rut-vm` is three rings behind two public faces (`heap` — the
-value vocabulary, `interp` — the machine API); the heap face is the
-ring-0 vocabulary, the other two rings are private:
+The engine stack is a one-way crate matrix (the structured core-wasm law):
 
-- `heap/` (ring 0) owns bytes and death: `Slot`, `Trap`, cells, the
-  arena, blocks, the keyed table, the opaque store, the `Heap`
-  manager. It never names `Program`, `Vm`, or a host type.
-- `engine/` (ring 1) is the machine: `Vm`, frames, op bodies,
-  natives, the scheduler's tasks (`engine/task.rs`) and the future
-  lane (`engine/future.rs`) — the async driving loop — disposal,
-  traces, and the raw `RootRet`. It speaks `Slot` only — never `Value`, `Ret`,
-  `HostRegistry`, `HostPkg`, or `Opaque<T>`.
-- `host/` (ring 2) is the embedder ABI: `Value`, the typed boundary,
-  the registry/pkg builders, the future lane (`future`, `oneshot`), the
-  engine-owned rows, the boot join, and the builder.
+- `rut-abi` depends on none (no_std, alloc-free): the ONE home for
+  `Shape` + leaf ids, normalized packet/trap-packet formats and status
+  enums, provider ABI signatures/result blocks/descriptor framing/
+  `ProviderKind`, capability catalog v1 (WASI preview1 allowlists +
+  browser console/fetch tables), runtime symbol/static-data/thunk/layout/
+  feature-allowlist/builtin-export schemas, hash helpers.
+- `rut-wasmcheck` depends on `rut-abi` + `wasmparser` (wasm32-clean): the
+  ONE module validator (features, start-section refusal, import/export
+  allowlists, memory/table limits, thunk signatures, table bounds,
+  static-data headers, result blocks). Compiler, engines, provider build,
+  and the runtime artifact lane call it; no crate re-implements parsing.
+- `rut-runtime` depends on `rut-abi`: `#![no_std]` runtime core +
+  `glue.wat` + committed `artifacts/rut_runtime.wasm`
+  (`scripts/build-runtime-wasm.sh`; feature `embed` gates only the
+  include_bytes). It owns the heap/value/future/task/clock/fault/
+  queued-disposal/opaque/builtin-intrinsic/launcher exports over the
+  shared Memory + funcref Table, the exported mutable i64 globals
+  `__fuel`/`__fuel_used`, and `rut_runtime_fuel_exhausted`; runtime loops
+  carry the same fuel checkpoint (`docs/src/reference/engine.md`).
+- `rut-provider` depends on `rut-abi`: the provider-author SDK (explicit
+  imports, no prelude; `provider!`/`sync_row!`/`async_row!`/`opaque`/
+  capability `console`/`fetch`/`Wire`); no engine or driver deps.
+- `rut-host` depends on `rut-abi` (+ validation helpers; wasm32-clean):
+  neutral `EngineInput`/offer/demand/provider-record records,
+  `HostValue`/`HostOpaque`/`HostArgs`/`HostRet`/`Trap`, `ProviderPolicy`,
+  `ProviderDriver` (result-block copy/free/normalization, async host
+  futures, result tokens, opaque table, ordered reset), `HostEngine`/
+  `HostCore` turn driver, `CapabilityHost`/output capture. No fs/dlopen/
+  js_sys. Policy is the one home: native `ProviderPolicy::new()` grants
+  declared wasi stdio/proc/clocks/random, denies fs and native until
+  explicit grants/`allow_native`; `set_browser_grants` applies catalog v1
+  capabilities only to mounted web-wasm packages whose manifest declares
+  them.
+- `rut-wasmi` depends on `wasmi` (pinned) + `rut-abi`/`rut-host`/
+  `rut-runtime(embed)`/`rut-wasmcheck`: the browser engine adapters
+  (Store/Memory/Table, runtime+guest linking, feature/start validation,
+  web-wasm provider adapter, task drive/traps/reset/fuel/heap) — native
+  fixture tests too.
+- `rut-wasmtime` depends on `wasmtime` (JIT default) + `wasmtime-wasi` +
+  the same: native engine adapters (wasi sync providers, native loader
+  with memfd/`/proc/self/fd` or 0700 temp fallback + sha256 check + wake
+  vtable, task drive/traps/reset/fuel/heap).
+- `rut-compiler` depends on `rut-ast`, `rut-ir`, `rut-abi`,
+  `rut-wasmcheck` and `wasm-encoder`: front end over rut-ast, typed IR,
+  templates, private Linker, private `wasm/` backend, `Emitted`/`OfferSig`/
+  `HostDemandRow`/`EmitError`, `Spec`/`Spec::hash()`, `Manifest` provider
+  data. PURE library: no fs/paths/net/env/engine/host deps, no
+  wasm-bindgen; typed IR is the only semantic IR (no executable
+  op-stream artifact).
+- `rut-ir` depends on nothing/shared primitives: semantic/key/type
+  vocabulary + non-executable enums (`Intrinsic`, `Nat`, `Linkage`,
+  `ConstVal`, disposal markers) + `sym`/`Interner`; no executables, no
+  `Shape` duplicate (Shape lives in `rut-abi`).
+- `rut-driver` depends on `rut-compiler`/`rut-ast`/`rut-abi`/`rut-host`/
+  `rut-ir`: manifest grammar/pack/Bundle/`Session`/`Compiled` (source-only;
+  `Compiled::{diags,render_diags,ast_json,dump,provider_targets,
+  into_engine_input}`; provider records keyed exact `Spec`); no host
+  injection rails.
+- `rut-wasm` depends on `rut-compiler`/`rut-driver`/`rut-host`/
+  `rut-wasmi`/`rut-abi`/`rut-runtime(embed)` + wasm-bindgen: the ONLY
+  runtime/engine wasm-bindgen face (`RutEngine`); `rut-lsp-wasm` is the
+  separate LSP face. `rut-native` sits beside the driver (fs/depot/
+  packer/HTTP walk/provider build core/`pack_dir`/`embed_zip`/`dir_pkgs`/
+  `rut_home`). `rut-testkit` holds dev/test scaffolding plus fixture
+  provider packages under `tests/data/provider-fixtures/*/` and the
+  shared `rut-fixture-behavior` helper crate.
 
-Dependencies point one way: `heap` ← `engine` ← `host`.
-`interp.rs` is the machine face (`pub use` only, never a ring).
-`engine`/`host` are private modules; `heap` exposes only the value
-vocabulary.
+**The runtime/glue laws** (`docs/src/reference/engine.md`): engine-created
+one Memory + one funcref Table per session; guest imports
+`rut:memory.memory`/`rut:table.table`/`rut:runtime` + uniform
+`h{:08x}(args_ptr,args_len)->i32` host rows; guest active element
+segments fill `0..table_size`; runtime glue defines `__fuel`/`__fuel_used`
+and `rut_runtime_fuel_exhausted`; layout regions below
+`STATIC_BASE=0x400000` (512 KiB stack with guard, runtime data, 16 KiB
+shadow stack, fixed trap scratch/slot, guest static data, heap); heap
+pages follow `heap_start = align_up(static_end,16)` + 256 KiB initial +
+`heap_limit_bytes` cap (2 GiB/32768-page clamp); the static pool is
+immutable `str` literals + descriptors only (immortal; weak→nil);
+disposal is queued and drained at call/drive boundaries (LIFO); catchable
+faults use the runtime fault slot (take/clear/cleanup/re-escalate with
+the full trap handle); terminal traps (`OutOfFuel`/`OutOfMemory`/
+`ShadowStackOverflow`/host wasm trap) encode bounded `TrapPacket`s into
+fixed scratch and hard-reset (guest disposal skipped); reset bumps the
+`OpaqueTable` generation as sole release authority and drops remaining
+handles/providers once. Provider selection/binding/state lives in
+`ProviderDriver` (`rut-host`); engines supply only adapters. `Shape` and
+all wire tables have ONE home (`rut-abi`); no crate re-implements them.
+The block law still holds (refcounted blocks, COW append, flat primitive
+element runs, no interior pointers).
 
-**The finished-program law:** the `Program` is the executable
-artifact and the compiler is trusted to produce it well-formed — the
-machine boots it as-is, with no `Image` and no boot-time re-check
-(the source-only law removed the wire a re-check would guard; a
-miscompile is out-of-bounds access in a native host or a wasm trap,
-by decision). The machine's tables are fields of `rut_ir::Program`:
-`disposal_impls` is born where its impl is minted; `type_repr`,
-`ref_regs`, `data_ref_fields` and
-`op_tags` are filled by `Program::finish()`, whose one production
-caller is the Linker's `link`. The VM reads them through `Code`
-and derives nothing at boot. The one op table (`op_table!`, the
-`T_*` tags, `tag_of`, `NTAGS`) lives in `rut-ir`; the compiler and
-`rut-vm-threaded` both expand it. A hand-built `Program` (a fixture)
-calls `finish()` itself before `Vm::builder().program(rc)`.
+**The stackless-future/fuel laws**: async bodies are typed-IR transforms
+into a named state record (dynamic `init_bits`), a generated release
+thunk, and a generated poll function selected by `br_table`; tasks are
+handles (no suspended wasm stack); the ready queue is two-level priority
+(cold children/woken waiters) ahead of unrelated tasks; waiter keys use
+current-task generations; cancellation is a flag checked at poll entry/
+awaits/return plus detach/wake, with queued-drain cleanup; catchable
+faults reject futures; host async rows settle via host-future records.
+Fuel is compiler/runtime `FuelTick` checkpoints over exported i64 globals,
+`0`/`-1` = uncapped, positive clamps to `i64::MAX`, per-session budget,
+`set_fuel` idle-only renewal, `cancel_fuel` save/restore for graceful
+cancel, `resume` never refuels; exhaustion is a terminal trap + reset. No
+per-op tick, no fuel resume, no wasmi internal fuel meter. Gates:
+`rut-abi`/`rut-runtime` tests, compiler wasm/fuel/async tests, engine
+fixture tests, driver async/disposal/weak tests, CLI dump/book blocks,
+`rut-wasm` envelope tests, demo smoke/e2e.
 
-**The public-face law:** a `pub` item on the machine exists for an
-embedder path (the tables in `docs/src/reference/embedding.md`); a test
-never gets a `pub` door on `Vm`/`Heap`, and there is no test-only facade
-or feature. A test asserts the protocol's answers (`pending_tasks`,
-`Idle`) or the fixture's own slots — never a queue or poll-set receipt.
+**The browser outer-module law** (`docs/src/reference/browser.md`):
+`rut-wasm` is the ONLY runtime/engine wasm-bindgen crate; it embeds
+compiler+driver+host+wasmi+runtime artifact+fixed provider-bearing package
+zips (`build.rs` `embed_zip` over `pkgs/{ink,http,flow,json}/rut`), runs
+runtime+guest inside wasmi Stores, executes only selected manifest
+`web-wasm` providers in their own Stores with catalog v1 capability
+imports implemented by `rut-wasm`'s `CapabilityHost` (browser web-sys/
+js-sys + unconditional `HeadlessCapabilityHost` non-wasm default; mocks in
+`tests/common/`), and exposes the pinned synchronous `RutEngine` API/JSON
+envelopes (`CompileResult`, `RunResult`, `mount_package`,
+`set_capabilities`, `set_wake`, `run`/`resume`/`abandon`). Shared wasmi
+state is `Send+Sync+'static` `Arc<Mutex>`/Store data with split locks; JS
+wake callbacks live in the outer handle slot, never in closures. Clock is
+`Date.now` epoch fed at start and before final drive; wake schedules a
+later `resume()`, never synchronous re-entry. The demo's LSP dependency
+pins are LSP-analysis-only; runnable packages are the fixed embedded
+provider-bearing zips or `mount_package` zips. `rut-wasm`'s envelope
+tests + demo typecheck/smoke/self-serving `e2e-browser.mjs` gate it.
 
-**The block law:** every variable-size payload — `str` octets,
-`bytes`/`[T]` element runs — lives in a refcounted block; a cell holds
-a window `Blk { block, off, len, cap }` on it. A slice shares the
-block (O(1)); a write needs sole ownership — `reserve_append` copies a
-shared block before the first append. There is no view kind: a slice
-of a `str` is an ordinary `str` cell, and a block carries its own
-charge (a cell charges its header). For arrays the write gates are
-`Heap::arr_unshare` (`set`, `pop`) and `Heap::array_reserve` (`push`);
-a slice of a `[T]` is an ordinary `[T]`. A new array-block write goes
-through the gates, never around them.
-
-Within a ring, one file is one concern and `mod.rs` is a surface
-(module decls + re-exports + the ring's primary type) — never a
-catch-all. Tests live in `crates/rut-vm/tests/` as integration crates —
-`src/` carries no test code (the test-home law, gated by
-`rut-testkit/tests/test_home_gate.rs`).
-
-## Packages: `pkgs/<name>/rut` — the rows-earn-the-crate law
+## Packages: `pkgs/<name>/rut` — the provider-artifact law
 
 `pkgs/` is the repo's ONE user-package home. A package is one directory
 named by the package (`ink` → `pkgs/ink/`) whose `rut/` is an ordinary
-package directory; the row carries a `host/` crate iff its rut source
-declares `host function` rows — the crate exists to carry their bodies,
-and nothing else earns one. `ink` and `http` carry rows and their crates
-(`rut-ink`, `rut-http`); `flow`, `json` and `sse` are pure rut — `rut/`
-alone, no crate, no door.
+package directory. A package whose rut source declares `host function`
+rows declares its implementations as package-local **provider artifacts**
+in `host.providers` (committed under `rut/host/<channel>/…`) and carries
+the provider source crate (`rut-<name>`) beside it — `pkgs/<name>/host/`
+for repo packages (existing convention), or `<package-dir>/provider/` for
+any other package directory (examples/fixtures). `ink` and `http` carry
+rows, provider crates, and committed artifacts (`wasi`+`web-wasm` for
+ink; `native`+`web-wasm` for http); `flow`, `json`, `sse` are pure rut —
+`rut/` alone, no crate, no artifacts.
 
-- **The layout**: the directory IS named by the package. `rut/` is an
-  ordinary package directory — `rut.jsonc` naming itself (`"name"` = the
-  directory) with `"version"` equal to the root `Cargo.toml`'s
-  `[workspace.package] version` (version lockstep — one bump, every
-  row), plus `src/`. `pkgs/<name>/rut` is the ONE address of a row's
-  source, whatever `rut pack`/`rut publish` name, crate or no crate;
-  inter-package `path` rows point into the sibling's rut half, two levels
-  up from the manifest's own directory (`"../../http/rut"`). `host/`
-  (beside host rows only) is the crate `rut-<name>` (lib `rut_<name>`).
+- **The layout**: `rut.jsonc` names itself (`"name"` = directory) with
+  `"version"` = root `Cargo.toml` `[workspace.package] version`
+  (lockstep), plus `src/`. `pkgs/<name>/rut` is the ONE address of a
+  row's source; inter-package `path` rows point into the sibling's rut
+  half (`"../../http/rut"`). Provider artifacts live ONLY inside the
+  package under the exact channel dirs (`host/wasi/wasm32-wasip1/…`,
+  `host/web-wasm/…`, `host/native/<triple>/…`) and are declared in
+  `host.providers` with `kind`/`target`/`artifact`/`abi`/`imports` (no
+  `entry`). Source crates use the provider SDK (`rut-provider`);
+  `rut provider build [--check] [--workspace] [--root]` builds/copies/
+  validates them; `--check` byte-compares wasm rebuilds and validates
+  native against root `provider.lock.json` + `scripts/provider-builder.env`
+  (CI verifies in the pinned container).
 - **The engine-surface home law**: `builtin` is NOT a `pkgs/` row. Its
-  source tree lives beside its carrier crate at
-  `crates/rut-driver/builtin/` in package-directory shape (`rut.jsonc` +
-  `src/`), embedded by `crates/rut-driver/src/builtin.rs`
-  (`BUILTIN_FILES`), mirrored by the CLI and LSP through `BUILTIN_FILES`,
-  and seeded by the VM. It has no crate, is never offered, published, or
-  depended on, and no production file reaches it by a `pkgs/` path. A
-  test-only package is a fixture under `crates/<crate>/tests/data/<name>/`.
+  source tree lives at `crates/rut-driver/builtin/` (`rut.jsonc` + `src/`),
+  embedded by the driver (`BUILTIN_FILES`), mirrored by CLI/LSP, and
+  auto-mounted into every package compile. It never has a crate/provider;
+  its host-backed builtin rows lower to `rut:runtime` calls, and its
+  intrinsic/launcher/codec rows lower to runtime exports/inline wasm.
 - **The artifact is the zip**: `rut pack pkgs/<name>/rut` answers the
-  source zip — what `rut publish` uploads and what every embedded
-  package zip is made of. The ONE packer is `rut_native::pack_dir`; its
-  build-time door is `rut_native::embed_zip(dir, name)` (a build script
-  writes `$OUT_DIR/<name>.zip`, `rerun-if-changed` armed on the
-  directory). A package crate's `build.rs` is exactly
-  `embed_zip(Path::new("../rut"), "pkg")` behind `pub const ZIP`. There
-  is no hand-kept embed list and no second packer.
-- **The door answers both halves** (a row with host rows): the crate's
-  whole surface is `pub const ZIP` + `pkg()` (plus `http`'s transport
-  variants), each answering a `rut_driver::Package`.
-  `Session::builder().package(p)` is a library mount + the body install
-  (first-mount-wins; the program's own bundles outrank it), with the
-  bodies bound to the package's own zip-root `Spec` (a name collision
-  with another `Spec` leaves them inert, never attaches them to the
-  wrong package). The halves stay separately reachable — a host that
-  must not mount sources (the CLI) installs `pkg.hosts` through
-  `.host(..)` (unique package name; ambiguous → panic) or
-  `.host_for(HostOffer { spec, pkg })` (explicit package key); a host
-  that compiles without a chain (the playground) reads `ZIP`. `HostPkg`
-  rows are structured `(module_path, leaf)` locators or explicit
-  `HostBindingId` raw rows, never `::` strings.
-- **A pure-rut package is mounted as SOURCE, never offered as a
-  crate**: a program's manifest names it (`path`/`url`/registry row)
-  and the walk mounts it; an embedder does the same through its
-  manifest; a host that compiles a fixed offer with no filesystem (the
-  playground `rut-wasm`, the bench probe, the rgh suite's hand world)
-  embeds the rows it offers in ITS OWN `build.rs` through
-  `rut_native::embed_zip` and reads them back with `include_bytes!`. A
-  test takes a repo package's zip through `rut_testkit::package_zip(name)`
-  — the same packer's bytes (a crate's `ZIP` is byte-identical:
-  `packages_gate` pins it).
-- **No path reaches; no second home**: no production `src/` line finds
-  a package by a tree path, and no crate but the package's own hosts its
-  bodies (`rut-std`, the tree lane, `std_pkg!` are gone — the words
-  name nothing). The tree-path reach lives in BUILD scripts only,
-  through `embed_zip`. A test may READ a package file as fixture text
-  (`include_str!`, corpus walks), take its zip through
-  `rut_testkit::package_zip`, or spell `pkgs/<name>/rut` as a consumer
-  manifest's `path` row — it never packs or walks a package directory
-  by its own path.
-- **Shipping**: the package crates ship as git dependencies like the
-  engine crates — a crates.io tarball cannot carry the sibling
-  `../rut` half (crates.io packaging is out of scope today); a
-  consumer who wants `ink::pkg()` aliases `rut-ink` in its own
-  `Cargo.toml`. A pure-rut package ships through the registry like
-  every package — the source zip is its only artifact.
-- **The gates by path**: `crates/rut-testkit/tests/packages_gate.rs`
-  (the layout — a `host/` crate iff the row declares host rows — the
-  embedded bytes == the packer's bytes, the test door's bytes == the
-  packer's, the no-path-reach law, the build-script embed door, the
-  retired vocabulary) and the test-home gate walking every
-  `pkgs/*/host` like every crate's `src/`.
+  source zip (manifest + `src/` + declared `host/…` provider files +
+  embedded `deps/`), what `rut publish` uploads and every embedded zip
+  uses. The ONE packer is `rut_native::pack_dir`; its build-time door is
+  `rut_native::embed_zip(dir, name)`. Pure-rut zips are byte-identical;
+  provider bytes join `Spec`/identity/zip digest. No hand-kept embed list
+  and no second packer.
+- **Mounting is source** (no package-crate `ZIP`/`pkg()` doors and no
+  builder injection lanes for hosts): a program's manifest names
+  packages; an embedder walks/packs/parses them with `Bundle::parse`;
+  `Compiled::provider_targets()` + `ProviderPolicy` bind the artifacts;
+  `ProviderDriver` validates descriptor rows against compiled demands by
+  exact `Spec`. A host with no filesystem (the playground `rut-wasm`, the
+  bench probe) embeds package zips in its own `build.rs` through
+  `embed_zip` and reads them with `include_bytes!`; a test takes a repo
+  package's zip through `rut_testkit::package_zip(name)`.
+- **No path reaches; no second home**: no production `src/` line finds a
+  package by a tree path; tree-path reach lives in BUILD scripts only via
+  `embed_zip`. A test may read a package file as fixture text, take its
+  zip via `rut_testkit::package_zip`, or spell `pkgs/<name>/rut` as a
+  consumer manifest's `path` row; it never packs/walks a package dir by
+  its own path. Fixture packages/providers live under
+  `crates/rut-testkit/tests/data/provider-fixtures/<pkg>/{rut,provider}`.
+- **Shipping**: engine crates and provider source crates ship as git
+  dependencies; packages publish as source zips through the registry
+  (provider artifacts included; pure-rut zips unchanged).
+- **The gates**: `crates/rut-testkit/tests/packages_gate.rs` (layout,
+  embedded bytes == packer bytes, no-path-reach, embed door, retired
+  vocabulary), `test_home_gate` (walks every crate `src/` + provider
+  crates), root `provider.lock.json` validation.
 
 ## Source-only program law: one artifact, source compiles
 
 The source zip is the ONLY package artifact. A program — in the tree, in
 the store, on the wire — is source: `rut pack <dir>` writes one
-deterministic zip (`rut.jsonc` + `src/` + the whole closure under
-`deps/<name>@<fp16>/` with its rows rewritten to point inside),
-`rut run` accepts a directory or that `.zip` and compiles it in-process
-(there is no run cache), and the store keeps `artifact.zip` under the
-bare `<name>@<pin16>` address (meta `format_version` 2). There is no
-compiled wire, no `.rutbundle`, no `.rutc`, and no symbol sidecar — no
-tool loads IR bytes; the driver's ONE load door is
-`rut_driver::Bundle::parse` over a source zip. Do not reintroduce a
-compiled lane: new behavior goes through the source zip (see
-`docs/src/reference/source-zip.md`).
+deterministic zip (`rut.jsonc` + `src/` + declared provider files under
+`host/…` + the whole closure under `deps/<name>@<fp16>/` with its rows
+rewritten to point inside), `rut run` accepts a directory or that `.zip`
+and compiles it in-process (there is no run cache), and the store keeps
+`artifact.zip` under the bare `<name>@<pin16>` address (meta
+`format_version` 2). The source-only law is amended only for manifest-
+declared provider artifacts (opaque wasm/native provider binaries under
+the exact channel dirs) — never compiled guest wasm output and never
+package JS glue. There is no compiled wire, no `.rutbundle`, no `.rutc`,
+and no symbol sidecar — no tool loads compiled guest bytes; the driver's
+ONE load door is `rut_driver::Bundle::parse` over a source zip. Do not
+reintroduce a compiled guest lane: new behavior goes through the source
+zip (see `docs/src/reference/source-zip.md`).
 
 ## Browser drives: use `agent-browser`, not hand-rolled WebDriver
 
-When a task needs a REAL browser (driving the demo playground, the
-05-todolist-web page, verifying a tunnel URL, any "open it and check"
-acceptance):
+When a task needs a REAL browser (driving the demo playground, verifying
+a tunnel URL, the demo's self-serving browser e2e, any "open it and
+check" acceptance):
 
 1. **`agent-browser` is installed** (`/usr/local/bin/agent-browser`) and
    is the default. It is headless, needs no desktop app, and takes
@@ -1188,26 +1281,24 @@ acceptance):
 
 3. Last resorts, in order:
    - the repo's own gates: `cd demo && npm run smoke` (headless, no
-     browser) and `node tests/e2e-browser.mjs` from
-     `examples/05-todolist-web` (node tier + Firefox-WebDriver tier);
+     browser) and `cd demo && node scripts/e2e-browser.mjs` (the
+     self-serving `agent-browser` page e2e);
    - raw geckodriver + headless Firefox via WebDriver HTTP only when
      EXTENDING those gates, not for ad-hoc drives.
 
 ### Practical notes
 
 - The wasm pages boot asynchronously: the playground probes
-  `GET /rut.wasm`, the todolist page mounts into `#app` after the glue
-  instantiates. Over a tunnel that is a few seconds — poll/snapshot
+  `GET /rut.wasm`. Over a tunnel that is a few seconds — poll/snapshot
   again instead of declaring the page broken on the first empty tree.
-  The playground's packages are async too: the page renders without
-  them first, then fetches the five package zips from jsDelivr at a
-  pinned commit sha
-  into an in-memory store (`demo/src/lsp/std-pins.ts` names the pins)
-  — completion/check light up when the deps panel says `mounted`, so
-  wait for that row before judging an `import {` probe.
-- Live demo lanes (rf. the READMEs): `demo/scripts/dev-channel.mjs`
-  and `examples/05-todolist-web/scripts/dev-channel.mjs` serve the page
-  on localhost and print a throwaway
+  Runnable packages (`ink`, `http`, `flow`, `json`) are fixed
+  provider-bearing zips embedded in `rut-wasm/build.rs`; the demo's LSP
+  dependency pins (in `demo/src/lsp/`) are LSP-analysis-only — the LSP
+  mounts them after fetching, and completion/check light up when the
+  deps panel says `mounted`, so wait for that row before judging an
+  `import {` probe.
+- Live demo lanes (rf. the README): `demo/scripts/dev-channel.mjs`
+  serves the page on localhost and prints a throwaway
   `https://<random>.trycloudflare.com` URL; `agent-browser` can drive
   that public URL directly, which is the closest thing to what the
   room will see.
@@ -1230,8 +1321,11 @@ The release workflow `.github/workflows/publish-package.yml` runs on
 
 1. Resolves the package directory `pkgs/<name>/rut` from `$GITHUB_REF_NAME`
    (`<name>@v<version>`).
-2. Builds `rut` and mints a GitHub OIDC token whose audience is the
-   repository variable `REGISTRY_ORIGIN`.
+2. Pins stable `1.100.0` + the wasm32 targets, **builds `rut` first**,
+   runs `rut provider build --check <package-dir>` (plus the named
+   pinned-container native verification step from
+   `scripts/provider-builder.env`), and mints a GitHub OIDC token whose
+   audience is the repository variable `REGISTRY_ORIGIN`.
 3. Runs `RUT_OIDC_TOKEN=<token> rut publish pkgs/<name>/rut --registry
    "$REGISTRY_ORIGIN" --tag "$GITHUB_REF_NAME"`.
 
@@ -1250,16 +1344,16 @@ rut-cli --test publish_lane` holds the exact-tag/version checks, the
 existence short-circuit, auth header forwarding, and the one-packer
 bytes.
 
-History: the old repo-wide `std-vNN` cut/publish scripts
-(`pack-std.cjs` / `publish-std.cjs`) are deleted; historical tags and
-their old assets remain history. The committed `dist/std`/`dist/std-vNN`
-mirrors and envelopes are removed (the `myhost.zip` test fixture lives
-under `crates/rut-lsp/tests/fixtures/`); the template's committed pins
-stay until the registry rollout input cuts them over. The source zip is
-the ONLY package artifact — no tool loads IR bytes: there is no
-compiled wire, no `.rutbundle`, no `.rutc`, and no symbol sidecar, so
-every program and every dep compiles from source with the running
-toolchain.
+History: the old repo-wide cut/publish scripts are deleted;
+historical tags and their old assets remain history. Old committed
+mirrors/envelopes are removed (the `myhost.zip` test fixture lives under
+`crates/rut-lsp/tests/fixtures/`); the template scaffolds per-package
+registry `version: "0.2.0"` rows + lock-v2 pins with the canonical
+placeholder origin. The source zip is the ONLY package artifact (plus
+manifest-declared provider artifacts inside it) — no tool loads compiled
+guest bytes: there is no compiled wire, no `.rutbundle`, no `.rutc`, and
+no symbol sidecar, so every program and every dep compiles from source
+with the running toolchain.
 
 Consumption law: a manifest may declare one canonical `registry` origin
 and `deps` rows with a `version` descriptor (`x.y.z`/`x.y`/`x`/`latest`;

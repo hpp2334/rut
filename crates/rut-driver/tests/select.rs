@@ -1,3 +1,5 @@
+mod common;
+use common::interp::{Limits, Vm};
 // The structured-competition surface (the select/completer landing):
 // `select2` / `select_all` (first-ready over engine-minted race frames;
 // the losers cancelled by library law) and `completer` (the
@@ -8,8 +10,6 @@
 use std::cell::RefCell;
 use std::rc::Rc;
 
-use rut_vm::interp::{HostRegistry, Limits, Vm};
-
 fn setup(src: &str) -> (Vm, Rc<RefCell<Vec<String>>>) {
     setup_with(src, &[])
 }
@@ -19,68 +19,26 @@ fn setup(src: &str) -> (Vm, Rc<RefCell<Vec<String>>>) {
 /// The app's manifest declares every package in the fold, so an extra
 /// pkg is one argument away from being imported.
 fn setup_with(src: &str, extra_pkgs: &[rut_driver::Pkg]) -> (Vm, Rc<RefCell<Vec<String>>>) {
-    let mut pkgs: Vec<rut_driver::Pkg> = rut_driver::Bundle::parse(rut_ink::ZIP)
-        .expect("a package crate's zip is the packer's own bytes")
-        .pkgs()
-        .to_vec();
+    let mut pkgs: Vec<rut_driver::Pkg> = common::zip_pkgs("ink");
     let mut deps: Vec<&str> = vec!["ink"];
     deps.extend(extra_pkgs.iter().map(|p| p.name()));
     pkgs.extend(extra_pkgs.iter().cloned());
-    // the root DECLARES its uses structurally (the ink world it logs
-    // through + any extra dep packages)
     pkgs.push(
         rut_driver::Pkg::builder("app", src)
             .manifest(rut_driver::Manifest::lib("app", &deps))
             .build(),
     );
-    let expected = pkgs
+    let program = pkgs
         .iter()
         .cloned()
-        .fold(rut_driver::Bundle::builder(), |b, p| b.pkg(p))
-        .build()
-        .expected_host_fns();
-    let compiled = rut_driver::Session::builder()
-        .bundle(
-            pkgs.iter()
-                .cloned()
-                .fold(rut_driver::Bundle::builder().root("app"), |b, p| b.pkg(p))
-                .build(),
-        )
-        .build()
-        .compile()
-        .unwrap();
-    assert!(
-        compiled.graph.diags.is_empty(),
-        "diags: {:?}",
-        compiled.graph.diags
-    );
-    let prog = compiled.graph.program.expect("linked program");
-    let flat = prog;
+        .fold(rut_driver::Bundle::builder().root("app"), |b, p| b.pkg(p))
+        .build();
     let sink = Rc::new(RefCell::new(Vec::<String>::new()));
-    let sink2 = sink.clone();
-    let plan = pkgs
-        .iter()
-        .cloned()
-        .fold(rut_driver::Bundle::builder(), |b, p| b.pkg(p))
-        .build()
-        .host_plan();
-    let ctx = plan.context();
-    let mut hosts = HostRegistry::new();
-    plan.install_engine(&mut hosts);
-    for h in rut_ink::pkg(move |m| sink2.borrow_mut().push(m.to_string())).hosts {
-        plan.install_pkg(&mut hosts, &ctx, h);
-    }
-    hosts.verify_against(&expected);
     let limits = Limits {
         fuel: Some(4_000_000),
         heap_limit_bytes: Some(16 * 1024 * 1024),
     };
-    let vm = Vm::builder()
-        .program(Rc::new(flat))
-        .limits(limits)
-        .hosts(hosts)
-        .build()
-        .expect("vm");
+    let vm = common::boot_program(program, limits, Some(sink.clone()));
     (vm, sink)
 }
 
@@ -140,9 +98,9 @@ offer function main() -> nil {
     vm.call::<_, ()>("main", ()).expect("main");
     run_loop(&mut vm, 100);
     assert_eq!(*sink.borrow(), vec!["quick: quick"]);
-    // the race answered at the winner's deadline; the loser's far timer
-    // drains afterwards, so the clock ends at the loser's deadline
-    assert_eq!(vm.now_ms(), 500);
+    // the race answered at the winner's deadline; the cancelled loser's
+    // far timer left the clock lane, so the clock ends at 5ms.
+    assert_eq!(vm.now_ms(), 5);
 }
 
 #[test]
@@ -292,10 +250,10 @@ offer function main() -> nil {
     vm.call::<_, ()>("main", ()).expect("main");
     run_loop(&mut vm, 100);
     // the inner race answers b (u32) first; the outer reads the inner
-    // select frame as ITS a-side. Both loser timers drain afterwards,
-    // so the clock ends at the far loser's deadline.
+    // select frame as ITS a-side. Cancelled loser timers leave the clock
+    // lane, so the clock ends at the inner winner's 10ms.
     assert_eq!(*sink.borrow(), vec!["b 7"]);
-    assert_eq!(vm.now_ms(), 500);
+    assert_eq!(vm.now_ms(), 10);
 }
 
 #[test]
@@ -341,9 +299,9 @@ offer function main() -> nil {
     vm.call::<_, ()>("main", ()).expect("main");
     run_loop(&mut vm, 100);
     // the dep future wins at its own await; the timeout side loses and
-    // its timer drains afterwards.
+    // its cancelled timer leaves the clock lane.
     assert_eq!(*sink.borrow(), vec!["dep payload"]);
-    assert_eq!(vm.now_ms(), 50);
+    assert_eq!(vm.now_ms(), 5);
 }
 
 // ---- select_all ----

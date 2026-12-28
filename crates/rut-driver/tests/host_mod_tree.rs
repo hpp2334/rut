@@ -1,28 +1,29 @@
 //! The host-row MOD TREE (the one-package law): any package organizes
-//! its module tree — `pub mod net;` in the root `src/index.rut`, the
-//! children in `NAME/index.rut` beside the declaring file, recursively,
-//! cycle-guarded — and any module may declare `pub host fn` rows
-//! beside ordinary source. Every row carries the mod path it lives
-//! under — read through the composed program's demand side
+//! its module tree — `export * as net from "./net";` in the root
+//! `src/index.rut`, the children in `NAME/index.rut` beside the
+//! declaring file, recursively, cycle-guarded — and any module may
+//! declare `export host function` rows beside ordinary source. Every
+//! row carries the module path it lives under — read through the
+//! composed program's demand side
 //! ([`rut_vm::interp::HostPkgContext`], whose scope keys and flatten
 //! spell `pkg::path::name`; flat rows are the bare-name case). The
 //! gates:
 //!
-//! - the FS mount (the loader's one mod mount);
-//! - the loud missing-child ledger row (a `mod NAME;` whose child
+//! - the FS mount (the loader's one module-edge walk);
+//! - the loud missing-child ledger row (a module edge whose child
 //!   isn't mounted records; the compile's consult names it);
-//! - path-qualified rows + the async row family expansion;
+//! - path-qualified rows + the async row shape;
 //! - the source-zip lane (the tree rides as FILES under `src/`);
-//! - flat compatibility: root rows still register (and bind through a
-//!   consumer's `use`) exactly as before.
+//! - root rows still register (and bind through a consumer's
+//!   `import`) exactly as before.
 
 mod common;
-
+use common as rut_vm;
 use std::path::Path;
 
 use common::{empty, load_path, pack_zip, pkg_named};
+use rut_abi::shape::{Shape, TY_BOOL, TY_OPAQUE, TY_STR};
 use rut_driver::bundle::Spec;
-use rut_ir::types::{Shape, TY_BOOL, TY_OPAQUE, TY_STR};
 
 /// A temp module dir from a manifest + file map (the host_pkgs
 /// fixture shape, nested paths included).
@@ -68,27 +69,46 @@ fn tree_world(base: &Path) -> std::path::PathBuf {
     )
 }
 
-/// The demand-side plan over a composed program's host pkg.
-fn host_ctx(program: &rut_driver::Bundle) -> rut_driver::HostPlan {
-    program.host_plan()
-}
-
-/// The package's demanded rows keyed by leaf name.
-fn demand_rows(
-    plan: &rut_driver::HostPlan,
+/// The emitted host demand rows of a host pkg, exercised by an app
+/// that touches the named rows: `(package_name, module_path, leaf) ->
+/// (params, ret, is_async)`.
+fn rows_with(
+    pkg: &rut_driver::Pkg,
     package: &str,
-) -> std::collections::BTreeMap<String, (Vec<Shape>, Shape)> {
-    plan.demand()
-        .rows()
+    app_src: &str,
+) -> std::collections::BTreeMap<(String, String), (Vec<Shape>, Shape, bool)> {
+    let program = rut_driver::Bundle::builder()
+        .pkg(pkg.clone())
+        .pkg(
+            rut_driver::Pkg::builder("app", app_src)
+                .manifest(rut_driver::Manifest::lib("app", &[package]))
+                .build(),
+        )
+        .root("app")
+        .build();
+    let compiled = rut_driver::Session::builder()
+        .bundle(program)
+        .build()
+        .compile()
+        .expect("composes");
+    assert!(
+        compiled.diags().is_empty(),
+        "rows compile: {:?}",
+        compiled.diags()
+    );
+    compiled
+        .emitted()
+        .expect("emitted")
+        .host_demands
         .iter()
-        .filter(|r| r.package.as_ref() == package)
-        .map(|r| (r.leaf.to_string(), (r.params.clone(), r.ret)))
+        .filter(|d| d.package_name == package)
+        .map(|d| {
+            (
+                (d.module_path.clone(), d.leaf.clone()),
+                (d.params.clone(), d.ret, d.is_async),
+            )
+        })
         .collect()
-}
-
-/// A program of exactly one pkg — the row reads' smallest world.
-fn one_pkg_program(pkg: &rut_driver::Pkg) -> rut_driver::Bundle {
-    rut_driver::Bundle::builder().pkg(pkg.clone()).build()
 }
 
 #[test]
@@ -104,29 +124,24 @@ fn the_target_shape_loads_with_path_carrying_rows() {
     );
     // every row carries the path it lives under — the scope partition
     // spells the same qualification the tree's rows ride
-    let plan = host_ctx(&one_pkg_program(m));
-    let rows = demand_rows(&plan, "myhost");
-    let mut want = std::collections::BTreeMap::new();
-    want.insert("legacy_ping".to_string(), (vec![], Shape::elem(TY_BOOL)));
-    want.insert(
-        "connect".to_string(),
-        (vec![Shape::elem(TY_STR)], Shape::elem(TY_OPAQUE)),
+    let rows = rows_with(
+        m,
+        "myhost",
+        "import { legacy_ping, net } from \"myhost\";\noffer function main() -> bool { let o = net::connect(\"x\"); let p = net::tls::handshake(o); legacy_ping() }\n",
     );
-    want.insert(
-        "handshake".to_string(),
-        (vec![Shape::elem(TY_OPAQUE)], Shape::elem(TY_OPAQUE)),
+    assert_eq!(rows.len(), 3, "the three tree rows: {rows:?}");
+    assert_eq!(
+        rows.get(&("index.rut".to_string(), "legacy_ping".to_string())),
+        Some(&(vec![], Shape::elem(TY_BOOL), false))
     );
-    assert_eq!(rows, want, "the rows come back by leaf: {rows:?}");
-    assert!(plan
-        .binding_id("myhost", "index.rut", "legacy_ping")
-        .is_some());
-    assert!(plan
-        .binding_id("myhost", "net/index.rut", "connect")
-        .is_some());
-    assert!(plan
-        .binding_id("myhost", "net/tls/index.rut", "handshake")
-        .is_some());
-    assert_eq!(plan.expected().len(), 3, "exactly the tree's rows");
+    assert_eq!(
+        rows.get(&("net/index.rut".to_string(), "connect".to_string())),
+        Some(&(vec![Shape::elem(TY_STR)], Shape::elem(TY_OPAQUE), false))
+    );
+    assert_eq!(
+        rows.get(&("net/tls/index.rut".to_string(), "handshake".to_string())),
+        Some(&(vec![Shape::elem(TY_OPAQUE)], Shape::elem(TY_OPAQUE), false))
+    );
 }
 
 #[test]
@@ -171,8 +186,10 @@ fn a_declared_child_without_its_file_is_a_ledger_row() {
         .build()
         .compile()
         .expect("the run composes; the miss is a compile diagnostic");
-    assert!(compiled.graph.program.is_none());
-    let err = &compiled.graph.diags[0].msg;
+    assert!(common::GraphOutput::from_compiled(compiled.clone())
+        .program
+        .is_none());
+    let err = &common::GraphOutput::from_compiled(compiled.clone()).diags[0].msg;
     assert!(err.contains("./net"), "{err}");
 }
 
@@ -235,8 +252,10 @@ fn a_hand_off_whose_map_disagrees_names_the_use_line() {
         .build()
         .compile()
         .expect("the run composes; the miss is a compile diagnostic");
-    assert!(compiled.graph.program.is_none());
-    let err = &compiled.graph.diags[0].msg;
+    assert!(common::GraphOutput::from_compiled(compiled.clone())
+        .program
+        .is_none());
+    let err = &common::GraphOutput::from_compiled(compiled.clone()).diags[0].msg;
     assert!(
         err.contains("no `net.rut` or `net/index.rut` resolves `./net`"),
         "{err}"
@@ -267,9 +286,11 @@ fn a_child_that_does_not_parse_is_loud_too() {
         .compile()
         .expect("the chain answers the diagnostic");
     assert!(
-        !out.graph.diags.is_empty(),
+        !common::GraphOutput::from_compiled(out.clone())
+            .diags
+            .is_empty(),
         "the broken child reports at compile: {:?}",
-        out.graph.diags
+        common::GraphOutput::from_compiled(out.clone()).diags
     );
 }
 
@@ -284,7 +305,7 @@ fn first_mount_wins_and_flat_rows_stay_in_declaration_order() {
             ("rut.jsonc", &manifest("myhost")),
             (
                 "src/index.rut",
-                "export * as net from \"./net\";\nexport * as net from \"./net\";\nexport host function legacy_ping() -> bool;\nexport host function second(x: str);\n",
+                "export * as net from \"./net\";\nexport { connect } from \"./net\";\nexport host function legacy_ping() -> bool;\nexport host function second(x: str);\n",
             ),
             (
                 "src/net/index.rut",
@@ -299,15 +320,15 @@ fn first_mount_wins_and_flat_rows_stay_in_declaration_order() {
         vec!["net/index.rut"],
         "one mount"
     );
-    let plan = host_ctx(&one_pkg_program(m));
-    let rows = demand_rows(&plan, "myhost");
+    let rows = rows_with(
+        m,
+        "myhost",
+        "import { legacy_ping, net, second } from \"myhost\";\noffer function main() { let _ = legacy_ping(); second(\"s\"); let _ = net::connect(\"u\"); }\n",
+    );
     assert_eq!(rows.len(), 3, "all three rows ride: {rows:?}");
-    assert!(rows.contains_key("legacy_ping"), "{rows:?}");
-    assert!(rows.contains_key("second"), "{rows:?}");
-    assert!(rows.contains_key("connect"), "{rows:?}");
-    assert!(plan
-        .binding_id("myhost", "net/index.rut", "connect")
-        .is_some());
+    assert!(rows.contains_key(&("index.rut".to_string(), "legacy_ping".to_string())));
+    assert!(rows.contains_key(&("index.rut".to_string(), "second".to_string())));
+    assert!(rows.contains_key(&("net/index.rut".to_string(), "connect".to_string())));
 }
 
 #[test]
@@ -331,87 +352,45 @@ fn an_async_row_is_one_row_path_qualified() {
         ],
     );
     let loaded = load_path(&dir, &empty()).expect("loads");
-    let program = one_pkg_program(pkg_named(&loaded, "fixture"));
-    let plan = host_ctx(&program);
-    let rows = demand_rows(&plan, "fixture");
-    assert!(rows.contains_key("sync_row"));
-    assert!(rows.contains_key("probe"), "{rows:?}");
-    assert_eq!(
-        rows["probe"].1,
-        Shape::future(Shape::elem(rut_ir::types::TY_I64)),
-        "probe answers Future<i64>"
+    let m = pkg_named(&loaded, "fixture");
+    let rows = rows_with(
+        m,
+        "fixture",
+        "import { launch_future } from \"builtin\";\nimport { net, sync_row } from \"fixture\";\nasync function job() { let _ = await net::probe(\"k\"); }\noffer function main() { sync_row(\"x\"); launch_future(job()); }\n",
     );
+    assert!(rows.contains_key(&("index.rut".to_string(), "sync_row".to_string())));
+    let probe = rows
+        .get(&("net/index.rut".to_string(), "probe".to_string()))
+        .expect("probe row");
+    assert_eq!(probe.0, vec![Shape::elem(TY_STR)]);
+    assert_eq!(probe.1, Shape::elem(rut_abi::shape::TY_I64));
+    assert!(probe.2, "probe is an async row");
     for suffix in ["__start", "__yield", "__take", "__cancel"] {
-        assert!(!rows.contains_key(&format!("probe{suffix}")));
+        assert!(!rows
+            .keys()
+            .any(|(_, leaf)| leaf == &format!("probe{suffix}")));
     }
-    let flat = program.expected_host_fns();
-    let id_probe = plan
-        .binding_id("fixture", "net/index.rut", "probe")
-        .expect("net/index.rut probe");
-    let id_sync = plan
-        .binding_id("fixture", "index.rut", "sync_row")
-        .expect("index.rut sync_row");
-    assert!(flat.contains_key(&id_probe));
-    assert!(flat.contains_key(&id_sync));
 }
 
 #[test]
 fn the_registration_contract_speaks_the_path_spelling() {
-    // the install lane: the builder registers the scope-relative path
-    // spelling, the mount table's keys are the same rows — the install
-    // joins them row for row (a missing one would panic here), and a
-    // consumer's FLAT use of a root row still binds (flat compatibility)
-    use rut_vm::interp::Vm;
-    use rut_vm::HostPkg;
-    let register_base = scratch("register");
-    let dir = make_pkg(
-        &register_base,
-        &[
-            ("rut.jsonc", &manifest("myhost")),
-            (
-                "src/index.rut",
-                "export * as net from \"./net\";\nexport host function legacy_ping() -> bool;\n",
-            ),
-            (
-                "src/net/index.rut",
-                "export * as tls from \"./tls\";\nexport host function connect(url: str) -> i64;\n",
-            ),
-            (
-                "src/net/tls/index.rut",
-                "export host function handshake(c: i64) -> i64;\n",
-            ),
-        ],
-    );
-    let loaded = load_path(&dir, &empty()).expect("loads");
-    let mut pkg = HostPkg::new("myhost");
-    pkg.register::<_, (), bool, _>(("index.rut", "legacy_ping"), |_vm: &mut Vm| true);
-    pkg.register::<_, (&str,), i64, _>(("net/index.rut", "connect"), |_vm: &mut Vm, _url: &str| 1);
-    pkg.register::<_, (i64,), i64, _>(("net/tls/index.rut", "handshake"), |_vm: &mut Vm, c: i64| c);
-    let mut program = rut_driver::Bundle::builder();
-    for p in loaded.pkgs().iter().cloned() {
-        program = program.pkg(p);
+    // the fixture myhost runs through the provider policy end to end
+    let mut b = rut_driver::Bundle::builder().root("app");
+    for p in common::fixture_pkgs("myhost") {
+        b = b.pkg(p.clone());
     }
-    program = program.pkg(
-        // the app DECLARES its use (the myhost host rows)
-        rut_driver::Pkg::builder(
-            "app",
-            "import { legacy_ping } from \"myhost\";\n\noffer function main() -> nil {\n    let _ = legacy_ping();\n}\n",
+    let program = b
+        .pkg(
+            rut_driver::Pkg::builder(
+                "app",
+                "import { legacy_ping, net } from \"myhost\";\noffer function main() -> i32 { if (!legacy_ping()) { return 1; } let o = net::connect(\"u\"); let _p = net::tls::handshake(o); return 6; }\n",
+            )
+            .manifest(rut_driver::Manifest::lib("app", &["myhost"]))
+            .build(),
         )
-        .manifest(rut_driver::Manifest::lib("app", &["myhost"]))
-        .build(),
-    );
-    program = program.root("app");
-    let compiled = rut_driver::Session::builder()
-        .bundle(program.build())
-        .host(pkg.build())
-        .build()
-        .compile()
-        .expect("the installer joins the path-qualified rows");
-    assert!(
-        compiled.graph.diags.is_empty(),
-        "{:?}",
-        compiled.graph.diags
-    );
+        .build();
+    let mut vm = common::boot_program(program, rut_vm::interp::Limits::default(), None);
+    assert_eq!(vm.call::<_, i32>("main", ()).expect("runs"), 6);
 }
 
 #[test]
@@ -441,12 +420,19 @@ fn flat_host_pkgs_pack_byte_identically() {
     let loaded = rut_driver::Bundle::parse(&bytes).expect("load");
     let m = pkg_named(&loaded, "flat_host");
     assert!(m.children().is_empty());
-    let plan = host_ctx(&one_pkg_program(m));
-    let rows = demand_rows(&plan, "flat_host");
-    let mut want = std::collections::BTreeMap::new();
-    want.insert("ping".to_string(), (vec![], Shape::elem(TY_BOOL)));
-    assert_eq!(rows, want, "one flat row: {rows:?}");
-    assert!(plan.binding_id("flat_host", "index.rut", "ping").is_some());
+    let rows = rows_with(
+        m,
+        "flat_host",
+        "import { ping } from \"flat_host\";\noffer function main() -> bool { ping() }\n",
+    );
+    assert_eq!(
+        rows,
+        std::collections::BTreeMap::from([(
+            ("index.rut".to_string(), "ping".to_string()),
+            (vec![], Shape::elem(TY_BOOL), false)
+        )]),
+        "one flat row: {rows:?}"
+    );
 }
 
 #[test]
@@ -493,22 +479,15 @@ fn a_host_tree_packs_as_source_files_and_loads_back() {
         "the source file modules mount: {:?}",
         m.children().keys().collect::<Vec<_>>()
     );
-    let plan = host_ctx(&one_pkg_program(m));
-    let mounted = demand_rows(&plan, "myhost");
-    let mut want = std::collections::BTreeMap::new();
-    want.insert("legacy_ping".to_string(), (vec![], Shape::elem(TY_BOOL)));
-    want.insert(
-        "connect".to_string(),
-        (vec![Shape::elem(TY_STR)], Shape::elem(TY_OPAQUE)),
+    let mounted = rows_with(
+        m,
+        "myhost",
+        "import { legacy_ping, net } from \"myhost\";\noffer function main() -> bool { let o = net::connect(\"x\"); let p = net::tls::handshake(o); legacy_ping() }\n",
     );
-    want.insert(
-        "handshake".to_string(),
-        (vec![Shape::elem(TY_OPAQUE)], Shape::elem(TY_OPAQUE)),
+    assert_eq!(
+        mounted.get(&("net/tls/index.rut".to_string(), "handshake".to_string())),
+        Some(&(vec![Shape::elem(TY_OPAQUE)], Shape::elem(TY_OPAQUE), false))
     );
-    assert_eq!(mounted, want, "the rows come back by leaf");
-    assert!(plan
-        .binding_id("myhost", "net/tls/index.rut", "handshake")
-        .is_some());
     // and the pack is deterministic
     assert_eq!(bytes, pack_zip(&dir, &empty()).unwrap(), "deterministic");
 }
@@ -535,28 +514,6 @@ fn the_same_leaf_name_in_two_mods_is_the_duplicate_law() {
         ],
     );
     let loaded = load_path(Path::new(&dir), &empty()).expect("loads");
-    let plan = host_ctx(&one_pkg_program(pkg_named(&loaded, "duo")));
-    let id_a = plan
-        .binding_id("duo", "a/index.rut", "probe")
-        .expect("a/index.rut probe");
-    let id_b = plan
-        .binding_id("duo", "b/index.rut", "probe")
-        .expect("b/index.rut probe");
-    let expected = plan.expected();
-    assert_eq!(
-        expected[&id_a],
-        (
-            vec![Shape::elem(TY_STR)],
-            Shape::elem(rut_ir::types::TY_I64)
-        )
-    );
-    assert_eq!(
-        expected[&id_b],
-        (
-            vec![Shape::elem(rut_ir::types::TY_I64)],
-            Shape::elem(rut_ir::types::TY_I64)
-        )
-    );
     // the compile refuses the pair — the ordinary duplicate law
     let mut program = rut_driver::Bundle::builder();
     for p in loaded.pkgs().iter().cloned() {
@@ -570,12 +527,11 @@ fn the_same_leaf_name_in_two_mods_is_the_duplicate_law() {
         .expect("the chain answers the diagnostic");
     assert!(
         compiled
-            .graph
-            .diags
+            .diags()
             .iter()
             .any(|d| d.msg.contains("duplicate function `probe`") && d.msg.contains("module `a`")),
         "the cross-module duplicate gate applies to host rows: {:?}",
-        compiled.graph.diags
+        common::GraphOutput::from_compiled(compiled.clone()).diags
     );
 }
 
@@ -610,27 +566,31 @@ fn the_host_rows_synthesize_the_path_qualified_surface() {
         .compile()
         .expect("compiles");
     assert!(
-        compiled.graph.diags.is_empty(),
+        common::GraphOutput::from_compiled(compiled.clone())
+            .diags
+            .is_empty(),
         "{:?}",
-        compiled.graph.diags
+        common::GraphOutput::from_compiled(compiled.clone()).diags
     );
-    let prog = compiled.graph.program.expect("linked");
-    let mut host_rows: Vec<String> = prog
-        .funcs
+    let rows: Vec<(String, String)> = compiled
+        .emitted()
+        .expect("emitted")
+        .host_demands
         .iter()
-        .filter_map(|f| {
-            let h = f.as_host()?;
-            h.label.starts_with("myhost:").then(|| h.label.to_string())
-        })
+        .filter(|d| d.package_name == "myhost")
+        .map(|d| (d.module_path.clone(), d.leaf.clone()))
         .collect();
-    host_rows.sort();
-    let mut want = vec![
-        "myhost:legacy_ping".to_string(),
-        "myhost:net:connect".to_string(),
-        "myhost:net/tls:handshake".to_string(),
-    ];
-    want.sort();
-    assert_eq!(host_rows, want, "each host row carries its display label");
+    let mut got = rows;
+    got.sort();
+    assert_eq!(
+        got,
+        vec![
+            ("index.rut".to_string(), "legacy_ping".to_string()),
+            ("net/index.rut".to_string(), "connect".to_string()),
+            ("net/tls/index.rut".to_string(), "handshake".to_string()),
+        ],
+        "each host row carries its module path"
+    );
 }
 
 #[test]

@@ -24,13 +24,14 @@
  * injects the glue script, fetches the artifact bytes, and inits with
  * them (`wasm_bindgen(bytes)` — never the glue's URL fallback); every
  * call after that is `engine.compile(src)` / `engine.run(fuel, heap)`
- * answering the JSON envelope as a string (the compiled program stays
- * in-process inside the engine instance — the compile envelope carries
- * a `runnable` flag, never binary bytes; fuel/heap are BigInts — u64s).
+ * answering the JSON envelope as a string; pending timers/host work resume
+ * asynchronously through `engine.resume()` driven by `nextDeadline` and
+ * `engine.set_wake(callback)` (the fixed provider-bearing packages ride
+ * embedded in the outer module, not the CDN dep lane).
  *
  * The artifacts are fetched from wasm/ at the BOOK ROOT (not
  * committed; scripts/deploy.cjs --book builds and stages them, and the
- * lane copies the pair into both editions). The root-relative URL
+ * lane copies the pair into the rendered book). The root-relative URL
  * comes from this script tag's own src — mdbook emits additional-js
  * with the page's correct "../theme/..." prefix, and this file always
  * lives one level under the root in theme/.
@@ -51,7 +52,7 @@
   var BUILD_CMD =
     "wasm-pack build crates/rut-wasm --target no-modules --out-dir pkg-book --release";
   var COPY_CMD =
-    "node scripts/deploy.cjs --book (stages wasm/rut.wasm + wasm/rut-wasm.js into both editions)";
+    "node scripts/deploy.cjs --book (stages wasm/rut.wasm + wasm/rut-wasm.js into the rendered book)";
 
   // ---- the module singleton (loaded lazily on first click) ------------
 
@@ -122,7 +123,9 @@
         return wasm_bindgen(new Uint8Array(bytes));
       })
       .then(function () {
-        return new wasm_bindgen.RutEngine();
+        var engine = new wasm_bindgen.RutEngine();
+        engine.set_wake(wakeBridge);
+        return engine;
       })
       .catch(function (err) {
         // poison the singleton: every button (this page's and later
@@ -147,6 +150,63 @@
     return JSON.parse(
       engine.run(BigInt(DEFAULT_FUEL), BigInt(DEFAULT_HEAP_BYTES))
     );
+  }
+
+  function resumeEngine(engine) {
+    return JSON.parse(engine.resume());
+  }
+
+  /** wake bridge: promise resolution only nudges this channel; the async
+      run loop schedules a later resume — never synchronous reentry. */
+  var wakeWaiters = [];
+  var wakeNotified = false;
+  var wakeBridge = function () {
+    wakeNotified = true;
+    var all = wakeWaiters.slice();
+    wakeWaiters = [];
+    for (var i = 0; i < all.length; i += 1) all[i](true);
+  };
+  function wakeReset() {
+    wakeNotified = false;
+    wakeWaiters = [];
+  }
+  function wakeWait(ms) {
+    if (wakeNotified) {
+      wakeNotified = false;
+      return Promise.resolve(true);
+    }
+    return new Promise(function (resolve) {
+      var done = false;
+      var timer = null;
+      function finish(v) {
+        if (done) return;
+        done = true;
+        if (timer !== null) clearTimeout(timer);
+        var at = wakeWaiters.indexOf(onWake);
+        if (at >= 0) wakeWaiters.splice(at, 1);
+        if (v) wakeNotified = false;
+        resolve(v);
+      }
+      function onWake() { finish(true); }
+      wakeWaiters.push(onWake);
+      if (ms !== undefined) {
+        timer = setTimeout(function () { finish(false); }, Math.max(0, ms));
+      }
+    });
+  }
+  async function waitPending(run) {
+    if (run.nextDeadline === null || run.nextDeadline === undefined) {
+      await wakeWait(50);
+      return;
+    }
+    var target = BigInt(run.nextDeadline);
+    for (;;) {
+      var remaining = target - BigInt(Math.floor(Date.now()));
+      if (remaining <= 0n) return;
+      var slice = remaining > 50n ? 50 : Number(remaining);
+      var woke = await wakeWait(slice);
+      if (woke) return;
+    }
   }
 
   // ---- DOM -----------------------------------------------------------
@@ -182,13 +242,39 @@
     return el;
   }
 
-  function renderRun(engine, out, src) {
+  function renderEnvelope(out, run) {
+    out.textContent = "";
+    var lines = run.lines || [];
+    lines.forEach(function (l) {
+      line(out, "rut-run-line", l);
+    });
+    if (lines.length === 0) {
+      line(out, "rut-run-muted", "(no output)");
+    }
+    if (run.pending) {
+      line(out, "rut-run-muted", "pending — waiting for timer/host work…");
+    }
+    if (run.trap) {
+      line(out, "rut-run-err", run.trap);
+    }
+    if (run.err) {
+      line(out, "rut-run-err", "err: " + run.err);
+    }
+    if (!run.trap && !run.err && typeof run.fuelUsed === "string") {
+      line(out, "rut-run-fuel", "fuel: " + run.fuelUsed);
+    }
+  }
+
+  async function renderRun(engine, out, src) {
+    wakeReset();
+    if (typeof engine.abandon === "function") engine.abandon();
     var compiled = compileSrc(engine, src);
 
     // compile diagnostics first — the loud channel, the button stays usable
     if (compiled.diags && compiled.diags.length) {
       compiled.diags.forEach(function (d) {
         var msg = d.msg || "diagnostic";
+        if (d.file) msg = d.file + ": " + msg;
         if (typeof d.start === "number" && typeof d.end === "number") {
           msg += "  ·  at " + d.start + "–" + d.end;
         }
@@ -197,26 +283,16 @@
       return;
     }
     if (!compiled.runnable) {
-      line(out, "rut-run-err", "the engine emitted no program and no diagnostics");
+      line(out, "rut-run-err", compiled.error || "the engine emitted no program and no diagnostics");
       return;
     }
 
     var run = runEngine(engine);
-    (run.output || []).forEach(function (l) {
-      line(out, "rut-run-line", l);
-    });
-    if (!run.output || run.output.length === 0) {
-      line(out, "rut-run-muted", "(no output)");
+    while (run.pending) {
+      await waitPending(run);
+      run = resumeEngine(engine);
     }
-    if (run.trap) {
-      line(out, "rut-run-err", run.trap);
-    }
-    if (run.err) {
-      line(out, "rut-run-err", "err: " + run.err);
-    }
-    if (!run.trap && !run.err && typeof run.fuelUsed === "number") {
-      line(out, "rut-run-fuel", "fuel: " + run.fuelUsed);
-    }
+    renderEnvelope(out, run);
   }
 
   function wireButton(btn, pre, out, getSrc) {
@@ -257,7 +333,7 @@
       loadEngine()
         .then(function (engine) {
           out.textContent = "";
-          renderRun(engine, out, src);
+          return renderRun(engine, out, src);
         })
         .catch(fail)
         .then(function () {

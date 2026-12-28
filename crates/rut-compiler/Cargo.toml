@@ -3,7 +3,7 @@ name = "rut-compiler"
 version.workspace = true
 edition.workspace = true
 license-file.workspace = true
-description = "the pure engine — mounted packages in, one linked IR program out: the package pipeline (declare, resolve, monomorphize, compile bodies), the package graph, the mount table, the link pass"
+description = "the pure compiler: packages in, retained typed bodies and the structured core-wasm backend out"
 
 [lib]
 name = "rut_compiler"
@@ -12,10 +12,9 @@ path = "src/lib.rs"
 [dependencies]
 rut-ir = { path = "../rut-ir" }
 rut-ast = { path = "../rut-ast" }
-
-[dev-dependencies]
-rut-driver = { path = "../rut-driver" }
-rut-vm = { path = "../rut-vm" }
+rut-abi = { path = "../rut-abi" }
+rut-wasmcheck = { path = "../rut-wasmcheck" }
+wasm-encoder = { workspace = true }
 
 # opt into the workspace lint gate (warnings = deny)
 [lints]

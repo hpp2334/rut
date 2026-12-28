@@ -19,7 +19,8 @@
 //!   through the bare single-module run chain (the no-map inertness,
 //!   in its modern form).
 
-use rut_compiler::GraphOutput;
+mod common;
+use common::GraphOutput;
 
 /// An interface pkg — LINKED into its users (its names bind as used
 /// decls carrying the exporter's spec).
@@ -34,7 +35,7 @@ const BOX: &str = "export struct Box<T> {\n    v: T;\n\n    public function new(
 
 /// One source pkg over the auto core — the chain's graph. Closure and
 /// shape refusals come back as one span-0 diagnostic.
-fn compiled(spec: &str, src: &str) -> rut_compiler::GraphOutput {
+fn compiled(spec: &str, src: &str) -> common::GraphOutput {
     graph_of(
         rut_driver::Session::builder()
             .bundle(rut_driver::BundleBuilder::module(spec, src).build())
@@ -44,14 +45,11 @@ fn compiled(spec: &str, src: &str) -> rut_compiler::GraphOutput {
 }
 
 #[allow(dead_code)]
-fn graph_of(c: Result<rut_driver::Compiled, rut_driver::RunError>) -> rut_compiler::GraphOutput {
+fn graph_of(c: Result<rut_driver::Compiled, rut_driver::RunError>) -> common::GraphOutput {
     match c {
-        Ok(c) => c.graph,
-        Err(e) => rut_compiler::GraphOutput {
-            diags: vec![rut_ast::lexer::diag::Diag::new(
-                rut_ast::lexer::span::Span::new(0, 0),
-                e.msg,
-            )],
+        Ok(c) => common::GraphOutput::from_compiled(c.clone()),
+        Err(e) => common::GraphOutput {
+            diags: vec![common::test_diag(e.msg)],
             program: None,
         },
     }
@@ -67,7 +65,7 @@ fn graph(modules: &[(&str, &str)]) -> GraphOutput {
         let heads: Vec<&str> = modules
             .iter()
             .map(|(s, _)| *s)
-            .filter(|s| *s != *spec)
+            .filter(|s| *s != *spec && src.contains(&format!("\"{s}\"")))
             .collect();
         program = program.pkg(
             rut_driver::Pkg::builder(spec, src)

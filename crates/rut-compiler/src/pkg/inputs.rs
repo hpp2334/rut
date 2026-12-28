@@ -9,7 +9,7 @@ use rut_ir::Interner;
 use crate::graph::{CompiledDeps, ReachedDep};
 use crate::identity::Spec;
 use crate::keyed::{
-    AliasTarget, BodyKey, BoundTarget, CallTarget, ConstValue, ExportTarget, IfaceKey, NodeKey,
+    AliasTarget, BodyKey, BoundTarget, CallTarget, ExportTarget, IfaceKey, NodeKey,
     PkgCompiledData, TypeKey,
 };
 use crate::pkg::{ImportIndex, ImportTarget};
@@ -151,13 +151,6 @@ pub(crate) struct CompileInputs {
     pub(crate) imports: ImportIndex,
 }
 
-/// The static facts about one declaration a call op needs.
-#[derive(Clone, Debug)]
-pub(crate) struct DeclFacts {
-    pub(crate) linkage: rut_ir::program::Linkage,
-    pub(crate) type_params: usize,
-}
-
 impl CompileInputs {
     pub(crate) fn data(&self, pkg: &Spec) -> Option<&PkgCompiledData> {
         if let Some(d) = self.declared(pkg.pkg()) {
@@ -289,12 +282,6 @@ fn collect_node_pkg(key: &NodeKey, out: &mut Vec<Spec>) {
     out.push(key.pkg.clone());
 }
 
-fn collect_const_pkg(value: &ConstValue, out: &mut Vec<Spec>) {
-    if let ConstValue::Type(k) = value {
-        collect_key_pkg(k, out);
-    }
-}
-
 fn collect_bound_pkg(b: &crate::keyed::BoundRow, out: &mut Vec<Spec>) {
     out.push(b.param.owner.pkg.clone());
     match &b.bound {
@@ -399,7 +386,8 @@ fn collect_kind_pkgs(kind: &Kind, out: &mut Vec<Spec>) {
         | Kind::Break
         | Kind::Continue
         | Kind::ErrorStmt
-        | Kind::ErrorExpr => {}
+        | Kind::ErrorExpr
+        | Kind::RuntimeIntrinsic { .. } => {}
         Kind::Path { plan } => match plan {
             crate::typed::PathPlan::ConstBits { ty, decl, .. }
             | crate::typed::PathPlan::ConstStr { ty, decl, .. } => {
@@ -588,9 +576,8 @@ fn collect_data_pkgs(data: &PkgCompiledData, out: &mut Vec<Spec>) {
                     collect_bound_pkg(r, out);
                 }
             }
-            crate::keyed::DeclSpec::Const { ty, value } => {
+            crate::keyed::DeclSpec::Const { ty, value: _ } => {
                 collect_key_pkg(ty, out);
-                collect_const_pkg(value, out);
             }
             crate::keyed::DeclSpec::Alias { target } => match target {
                 AliasTarget::Type(t) => collect_key_pkg(t, out),
@@ -613,9 +600,7 @@ fn collect_data_pkgs(data: &PkgCompiledData, out: &mut Vec<Spec>) {
             collect_key_pkg(&m.ret, out);
         }
     }
-    for c in &data.consts {
-        collect_const_pkg(&c.value, out);
-    }
+
     for b in &data.bodies {
         collect_body_pkg(&b.key, out);
     }

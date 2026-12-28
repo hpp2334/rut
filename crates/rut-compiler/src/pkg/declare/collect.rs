@@ -4,11 +4,11 @@
 //! generic instantiation is `pkg::resolve::inst`.
 
 use super::*;
+use crate::keyed::IfaceDesc;
 use crate::keyed::{DeclEntry, DeclSpec, IfaceBase, IfaceKey, TypeKey};
 use crate::pkg::scope::NameKind;
 use crate::pkg::scope::PkgScope;
 use crate::pkg::Compile;
-use rut_ir::program::IfaceDesc;
 
 impl PkgScope<'_> {
     // ---- collection ----
@@ -267,7 +267,7 @@ impl Compile<'_> {
             methods: vec![],
         };
         for (mname, ptys, rty) in tms {
-            desc.methods.push(rut_ir::program::IfaceMethod {
+            desc.methods.push(crate::keyed::IfaceMethod {
                 name: self.scope.ir_name(m, mname),
                 params: ptys,
                 ret: rty,
@@ -371,9 +371,9 @@ impl Compile<'_> {
             return;
         };
         let linkage = match linkage {
-            rut_ir::program::Linkage::Plain => Linkage::Plain,
-            rut_ir::program::Linkage::Host => Linkage::Host,
-            rut_ir::program::Linkage::Intrinsic => Linkage::Intrinsic,
+            rut_ir::Linkage::Plain => Linkage::Plain,
+            rut_ir::Linkage::Host => Linkage::Host,
+            rut_ir::Linkage::Intrinsic => Linkage::Intrinsic,
         };
         let placeholder = self.types.decl_ty(&entry);
         let mut resolved: Vec<FieldInfo> = Vec::new();
@@ -454,9 +454,9 @@ impl Compile<'_> {
             return;
         };
         let linkage = match linkage {
-            rut_ir::program::Linkage::Plain => Linkage::Plain,
-            rut_ir::program::Linkage::Host => Linkage::Host,
-            rut_ir::program::Linkage::Intrinsic => Linkage::Intrinsic,
+            rut_ir::Linkage::Plain => Linkage::Plain,
+            rut_ir::Linkage::Host => Linkage::Host,
+            rut_ir::Linkage::Intrinsic => Linkage::Intrinsic,
         };
         let generics = generics.clone();
         let ty = self.types.decl_ty(&entry);
@@ -884,21 +884,9 @@ impl Compile<'_> {
                 }
             }
         }
-        // pass 2: data-body members, fns, consts — each decl's
-        // member signatures resolve in ITS module (the filed node's
-        // own file, the loop's `m`)
-        let mut struct_names = Vec::new();
-        for m in self.scope.files().modules() {
-            let ast = self.scope.ast(m);
-            for &it in self.scope.files().items(m) {
-                if let ItemRef::Struct(h) = it {
-                    struct_names.push((m, h.get(ast).name.ident));
-                }
-            }
-        }
-        for (m, name) in struct_names {
-            self.validate_data_members(m, name);
-        }
+        // pass 2: data-body members are validated by `declare_all`
+        // after `build_methods` has laid the method DeclSpec rows the
+        // member pass reads (markers, duplicate names, contracts).
         let mut seen_fns: Vec<(rut_ir::Name, InFile<Handle<FnNode>>)> = Vec::new();
         for m in self.scope.files().modules() {
             let ast = self.scope.ast(m);

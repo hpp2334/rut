@@ -1,22 +1,20 @@
+mod common;
+use common::interp::{Limits, Vm};
 // the async/await landing: the legality diagnostics. Every pinned
 // message is the contract — `await` is legal only inside an async body
 // over a `Future<T>`, the receipt is not a Future, and the parked-stack
 // law's relaxations (a generic async fn, an async method) compile.
 
 use rut_driver::Pkg;
-use rut_vm::interp::{HostRegistry, Limits, Vm};
 
 /// The ink pkg as its crate carries it — the zip's members (the mount
-/// the compile's declared rows read; the bodies install separately
-/// through `rut_ink::pkg(..)`).
+/// reads the declared host rows and the package's committed provider
+/// artifacts).
 fn ink_pkgs() -> Vec<Pkg> {
-    rut_driver::Bundle::parse(rut_ink::ZIP)
-        .expect("a package crate's zip is the packer's own bytes")
-        .pkgs()
-        .to_vec()
+    common::zip_pkgs("ink")
 }
 
-fn graph_diags(src: &str) -> Vec<rut_ast::lexer::diag::Diag> {
+fn graph_diags(src: &str) -> Vec<rut_driver::Diag> {
     let program = rut_driver::Bundle::builder()
         .pkg(
             rut_driver::Pkg::builder("app", src)
@@ -30,7 +28,7 @@ fn graph_diags(src: &str) -> Vec<rut_ast::lexer::diag::Diag> {
         .build()
         .compile()
         .unwrap();
-    compiled.graph.diags
+    common::GraphOutput::from_compiled(compiled.clone()).diags
 }
 
 fn diags_of(src: &str) -> Vec<String> {
@@ -59,38 +57,12 @@ fn setup(src: &str) -> (Vm, std::rc::Rc<std::cell::RefCell<Vec<String>>>) {
         .cloned()
         .fold(rut_driver::Bundle::builder().root("app"), |b, p| b.pkg(p))
         .build();
-    let plan = program.host_plan();
-    let expected = plan.expected();
-    let compiled = rut_driver::Session::builder()
-        .bundle(program.clone())
-        .build()
-        .compile()
-        .unwrap();
-    assert!(
-        compiled.graph.diags.is_empty(),
-        "diags: {:?}",
-        compiled.graph.diags
-    );
-    let prog = compiled.graph.program.expect("linked program");
     let sink = Rc::new(RefCell::new(Vec::<String>::new()));
-    let sink2 = sink.clone();
-    let ctx = plan.context();
-    let mut hosts = HostRegistry::new();
-    plan.install_engine(&mut hosts);
-    for h in rut_ink::pkg(move |m| sink2.borrow_mut().push(m.to_string())).hosts {
-        plan.install_pkg(&mut hosts, &ctx, h);
-    }
-    hosts.verify_against(&expected);
     let limits = Limits {
         fuel: Some(4_000_000),
         heap_limit_bytes: Some(16 * 1024 * 1024),
     };
-    let vm = Vm::builder()
-        .program(Rc::new(prog))
-        .limits(limits)
-        .hosts(hosts)
-        .build()
-        .expect("vm");
+    let vm = common::boot_program(program, limits, Some(sink.clone()));
     (vm, sink)
 }
 

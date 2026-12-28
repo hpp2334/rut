@@ -1,0 +1,20 @@
+[package]
+name = "rut-wasmcheck"
+version.workspace = true
+edition.workspace = true
+license-file.workspace = true
+description = "the one wasm module validator for rut runtime, guest and provider modules"
+
+[lib]
+name = "rut_wasmcheck"
+path = "src/lib.rs"
+
+[dependencies]
+rut-abi = { path = "../rut-abi" }
+wasmparser = { workspace = true }
+
+[dev-dependencies]
+wat = { workspace = true }
+
+[lints]
+workspace = true

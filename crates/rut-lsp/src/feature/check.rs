@@ -260,15 +260,28 @@ fn compile_world(world: Vec<Pkg>, doc_pkg: &str) -> Option<Vec<Diag>> {
     for p in world {
         program = program.pkg(p);
     }
-    Some(
-        rut_driver::Session::builder()
-            .bundle(program.root(doc_pkg).build())
-            .build()
-            .compile()
-            .ok()?
-            .graph
-            .diags,
-    )
+    let compiled = rut_driver::Session::builder()
+        .bundle(program.root(doc_pkg).build())
+        .build()
+        .compile()
+        .ok()?;
+    let diags: Vec<Diag> = compiled
+        .diags()
+        .iter()
+        .map(|d| Diag {
+            span: rut_ast::lexer::span::Span::new(d.start, d.end),
+            msg: d.msg.clone(),
+            file: (!d.file.is_empty()).then(|| d.file.clone()),
+        })
+        .collect();
+    // An unresolved import head stops the package before its bodies are
+    // checked (the compiler's ImportResolver is the first act). Treat it
+    // as the assembly refusal the degraded retry exists for: the doc's
+    // own body errors must still surface.
+    if diags.iter().any(|d| d.msg.starts_with("cannot resolve ")) {
+        return None;
+    }
+    Some(diags)
 }
 
 /// The degraded retry (the full world's compile refused): the doc's
@@ -379,11 +392,32 @@ fn build_world(groups: &[PkgFiles]) -> Vec<Pkg> {
         let Some(root) = g.files.get("") else {
             continue;
         };
-        let deps: Vec<&str> = names
-            .iter()
-            .filter(|n| n.as_str() != g.module)
-            .map(|n| n.as_str())
-            .collect();
+        // Declare only the mounted heads this package's source actually
+        // imports (bare specifiers). Declaring every other mounted head
+        // would make any two packages mutually dependent and trip the
+        // graph's cycle gate; real import edges keep the world acyclic.
+        let mut wanted: std::collections::BTreeSet<&str> = std::collections::BTreeSet::new();
+        for f in g.files.values() {
+            let mut names_table = Interner::new();
+            let doc = crate::doc::Document::parse(f.text.clone(), &mut names_table);
+            let ast = doc.ast();
+            for it in ast.root().items(ast) {
+                let ItemRef::Import(uh) = it else {
+                    continue;
+                };
+                let u: &ImportNode = uh.get(ast);
+                if matches!(rut_ast::parser::spec_kind(&u.spec.text), Ok(SpecKind::Bare))
+                    && u.spec.text != rut_driver::BUILTIN_PKG
+                {
+                    if let Some(n) = names.iter().find(|n| n.as_str() == u.spec.text) {
+                        if n != &g.module {
+                            wanted.insert(n.as_str());
+                        }
+                    }
+                }
+            }
+        }
+        let deps: Vec<&str> = wanted.into_iter().collect();
         let mut children: BTreeMap<String, ModuleSource> = BTreeMap::new();
         for (key, f) in &g.files {
             if key.is_empty() {

@@ -9,6 +9,21 @@ use rut_driver::bundle::{write_srczip, Spec};
 mod common;
 use common::{dep_dir, empty, pack_zip};
 
+fn just_calls_http(program: &rut_driver::Bundle) -> rut_driver::Bundle {
+    // compose the real closure with a tiny app that touches an http host row
+    let app = rut_driver::BundleBuilder::module(
+        "app",
+        "import * as net from \"http\";\noffer function main() -> i32 { return 0; }\n",
+    )
+    .manifest(rut_driver::Manifest::lib("app", &["http"]))
+    .build();
+    let mut b = rut_driver::Bundle::builder().root("app");
+    for p in program.pkgs().iter().chain(app.pkgs().iter()) {
+        b = b.pkg(p.clone());
+    }
+    b.build()
+}
+
 fn entries_of(list: &[(&str, &str)]) -> Vec<(String, Vec<u8>)> {
     list.iter()
         .map(|(n, t)| (n.to_string(), t.as_bytes().to_vec()))
@@ -40,10 +55,10 @@ fn source_zip_mounts_the_real_sse_closure() {
         .expect("http's group rides sse's closure");
     // http's own source declares the host rows — the demand-side
     // read derives them
-    let rows = rut_driver::Bundle::builder()
-        .pkg(dep.clone())
-        .build()
-        .expected_host_fns();
+    let _ = dep;
+    // http's source declares host rows; a wrapper call makes one a demand
+    let app = just_calls_http(&program);
+    let rows = common::host_demands(&app);
     assert!(
         !rows.is_empty(),
         "the source derives to host rows: {rows:?}"
@@ -61,9 +76,8 @@ fn source_zip_mounts_the_real_json_alone() {
     specs.sort_unstable();
     assert_eq!(specs, vec!["json"], "the source zip is one package");
     assert!(
-        program.expected_host_fns().is_empty(),
-        "json declares no host rows: {:?}",
-        program.expected_host_fns()
+        common::host_demands(&program).is_empty(),
+        "json declares no host rows"
     );
 }
 

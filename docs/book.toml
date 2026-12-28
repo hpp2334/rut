@@ -1,7 +1,7 @@
 [book]
 title = "The rut Book"
 authors = ["hpp2334"]
-description = "rut — a small, statically typed, embeddable scripting language with a Rust-flavored surface, reified types, and a no-JIT bytecode VM"
+description = "rut — a small, statically typed, embeddable scripting language with a Rust-flavored surface, reified types, a structured core-wasm compiler, and native/browser wasm engines"
 src = "src"
 language = "en"
 

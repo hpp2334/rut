@@ -1,0 +1,34 @@
+[package]
+name = "rut-runtime"
+version.workspace = true
+edition.workspace = true
+license-file.workspace = true
+description = "the no_std core wasm guest runtime for rut: heap/values, futures/tasks, faults, builtins"
+
+[lib]
+name = "rut_runtime"
+path = "src/lib.rs"
+crate-type = ["rlib", "cdylib"]
+
+[[bin]]
+name = "runtime-build"
+path = "src/bin/runtime_build.rs"
+
+[features]
+default = []
+embed = []
+
+[dependencies]
+rut-abi = { path = "../rut-abi" }
+
+[target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+# pinned locked helper crates for the self-contained artifact build lane
+wat = { workspace = true }
+wasmparser = { workspace = true }
+wasm-encoder = { workspace = true }
+
+[dev-dependencies]
+wasmi = { workspace = true }
+
+[lints]
+workspace = true

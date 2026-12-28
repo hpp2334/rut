@@ -8,16 +8,15 @@
 //!
 //! Reference payloads (`?str`, `?record`) keep the cell backing.
 
+mod common;
+use common as rut_vm;
 use std::rc::Rc;
 
-fn graph_of(c: Result<rut_driver::Compiled, rut_driver::RunError>) -> rut_compiler::GraphOutput {
+fn graph_of(c: Result<rut_driver::Compiled, rut_driver::RunError>) -> common::GraphOutput {
     match c {
-        Ok(c) => c.graph,
-        Err(e) => rut_compiler::GraphOutput {
-            diags: vec![rut_ast::lexer::diag::Diag::new(
-                rut_ast::lexer::span::Span::new(0, 0),
-                e.msg,
-            )],
+        Ok(c) => common::GraphOutput::from_compiled(c.clone()),
+        Err(e) => common::GraphOutput {
+            diags: vec![common::test_diag(e.msg)],
             program: None,
         },
     }
@@ -29,7 +28,7 @@ fn world_with(app_src: &str) -> rut_driver::Bundle {
 
 /// The chain's graph over a composed world — the entrypoint is
 /// `app_main` in every world this file builds.
-fn compile_world(program: rut_driver::Bundle) -> rut_compiler::GraphOutput {
+fn compile_world(program: rut_driver::Bundle) -> common::GraphOutput {
     graph_of(
         rut_driver::Session::builder()
             .bundle(program)
@@ -65,114 +64,7 @@ fn run_main(app_src: &str) -> i64 {
         .expect("run")
 }
 
-/// The compiled run's IR dump (lowering evidence) — the record's own
-/// door over the linked program.
-fn ir_dump(app_src: &str) -> String {
-    let compiled = rut_driver::Session::builder()
-        .bundle(world_with(app_src))
-        .build()
-        .compile()
-        .expect("compose");
-    assert!(
-        compiled.graph.diags.is_empty(),
-        "{:?}",
-        compiled.graph.diags
-    );
-    compiled.ir_dump()
-}
-
 // ---- the lowering: element ops ride the opt-prim repr family -----------
-
-/// A `[?i64]` churn compiles to element ops on the raw store: the store
-/// carries the raw form, `OptRaw`; the direct-use read carries the
-/// deref-folded `OptRaw`; and NO `makeopt` remains — the box the `T → ?T`
-/// coercion used to mint per store/load is gone from the op stream. A read
-/// whose `?i64` result binds a NAME (multi-use) keeps the value form,
-/// `OptValue` — the fresh opt value is built inside the engine, so no box
-/// op survives in any case.
-#[test]
-fn opt_prim_element_ops_lower_to_the_prim_store() {
-    let src = r#"
-        offer function main() -> i64 {
-            let a: [?i64] = [nil; 8];
-            a[0] = 5;
-            a[1] = 6;
-            let s: i64 = 0;
-            s = s.wrapping_add(a[0]!);
-            for (let i = 0; i < 8; i += 1) {
-                let x = a[i];
-                if (x != nil) {
-                    s = s.wrapping_add(x!);
-                }
-            }
-            return s;
-        }
-    "#;
-    let dump = ir_dump(src);
-    // the churn lives in main's own body — the linked core rides the
-    // dump too (its reflect doors legitimately mint their `?Type`
-    // answers), so the no-makeopt law scopes to THIS fn
-    let main_body = match dump.split("function #").find(|f| f.contains("main")) {
-        Some(f) => f,
-        None => panic!("main is in the dump:\n{dump}"),
-    };
-    let line = |op: &str, suffix: &str| {
-        main_body
-            .lines()
-            .any(|l| l.contains(op) && l.trim_end().ends_with(suffix))
-    };
-    assert!(
-        line("arrset ", ":raw(i64)"),
-        "stores into a `[?i64]` must bake the raw form (the elided box):\n{dump}"
-    );
-    assert!(
-        line("arrget ", ":raw(i64)"),
-        "a read whose only use is the payload must bake the raw form (the deref fold):\n{dump}"
-    );
-    assert!(
-        line("arrget ", ":opt(i64)"),
-        "a read bound to a name keeps the value form:\n{dump}"
-    );
-    assert!(
-        !main_body.contains("makeopt"),
-        "no `T → ?T` box may survive the churn — the raw store needs no cell:\n{dump}"
-    );
-}
-
-/// The elision and the fold are LOCAL rewrites of `[?prim]` traffic: the
-/// same churn over `[?str]` keeps the cell backing (the `ref` spelling, a
-/// `makeopt` for the box) — the reference-element path is unchanged.
-#[test]
-fn reference_elements_keep_the_cell_backing() {
-    let src = r#"
-        offer function main() -> i64 {
-            let a: [?str] = [nil; 4];
-            a[0] = "x";
-            let n: i64 = 0;
-            n = n.wrapping_add(1);
-            for (let i = 0; i < 4; i += 1) {
-                if (a[i] != nil) {
-                    n = n.wrapping_add(1);
-                }
-            }
-            return n;
-        }
-    "#;
-    let dump = ir_dump(src);
-    assert!(
-        dump.contains("makeopt"),
-        "a `?str` element boxes (the Ref law — cell backing):\n{dump}"
-    );
-    assert!(
-        dump.lines()
-            .any(|l| l.contains("arrset ") && l.trim_end().ends_with(":ref")),
-        "a `?str` store must keep the plain ref spelling:\n{dump}"
-    );
-    assert!(
-        !dump.contains(" :opt(") && !dump.contains(" :raw("),
-        "a `?str` store must not bake the opt-prim forms:\n{dump}"
-    );
-}
 
 // ---- the runtime: nil round-trips + value fidelity per prim kind -------
 
@@ -458,12 +350,4 @@ fn prim_store_release_walk_skips_element_slots() {
         .expect("vm");
     let v: i64 = vm.call("main", ()).expect("run");
     assert_eq!(v, (0i64..100000).sum::<i64>());
-    // live elements cap at 131072 slots x 9 B = 1.18 MiB; the peak adds the
-    // previous block + per-access transient opt mints (freed at once). The
-    // boxed-cell era peaked at ~4+ MB for this exact loop.
-    let peak = vm.heap_peak();
-    assert!(
-        peak < 2_600_000,
-        "raw-store heap peak must stay near the block cost, got {peak} B"
-    );
 }

@@ -11,6 +11,7 @@ pub mod fmt;
 pub mod install;
 pub mod new;
 pub mod pack;
+pub mod provider;
 pub mod publish;
 pub mod run;
 

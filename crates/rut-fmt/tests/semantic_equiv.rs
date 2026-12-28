@@ -5,26 +5,18 @@
 //! honest compensation for the AST's absent paren nodes: only the VM
 //! can prove the re-paren table preserved meaning.
 
-use rut_vm::interp::{HostRegistry, Limits, Vm};
-use std::rc::Rc;
+use rut_host::{HostEngine, Limits};
 
-/// compile + run `main`, returning the logged lines in order
+/// compile + run `main`, returning the printed lines in order
 fn run(src: &str) -> Result<Vec<String>, String> {
-    use std::cell::RefCell;
-    let lines: Rc<RefCell<Vec<String>>> = Rc::new(RefCell::new(Vec::new()));
-    let sink_lines = Rc::clone(&lines);
-
+    let fixture = rut_testkit::fixture_package("print");
     let mut program = rut_driver::Bundle::builder();
-    let mounted = rut_driver::Bundle::parse(rut_ink::ZIP).map_err(|e| e.to_string())?;
-    for p in mounted.pkgs() {
+    for p in fixture.pkgs() {
         program = program.pkg(p.clone());
     }
     program = program.pkg(
-        // the probe DECLARES its uses structurally — the world's
-        // heads (the fmt lane must not change them, and doesn't:
-        // both texts compile over the same declaration)
         rut_driver::Pkg::builder("probe", src)
-            .manifest(rut_driver::Manifest::lib("probe", &["ink"]))
+            .manifest(rut_driver::Manifest::lib("probe", &["print"]))
             .build(),
     );
     let program = program.root("probe").build();
@@ -33,47 +25,25 @@ fn run(src: &str) -> Result<Vec<String>, String> {
         .build()
         .compile()
         .map_err(|e| format!("compile: {e}"))?;
-    if !compiled.graph.diags.is_empty() {
-        return Err(format!("compile: {}", compiled.graph.diags[0].msg));
+    if !compiled.diags().is_empty() {
+        return Err(format!("compile: {}", compiled.render_diags()));
     }
-    let plan = compiled.host_plan().clone();
-    let ctx = plan.context();
-    let prog = compiled.graph.program.as_ref().ok_or("no binary emitted")?;
-    let prog = prog.clone();
-
-    let mut hosts = HostRegistry::new();
-    plan.install_engine(&mut hosts);
-    for h in rut_ink::pkg(move |msg: &str| {
-        sink_lines.borrow_mut().push(msg.to_string());
-    })
-    .hosts
-    {
-        let bound = plan.bind_pkg(h);
-        hosts.install_host_pkg(&ctx, bound);
-    }
-    // the ink logger's rows are the world's host surface — bound here
-    // like the CLI's run chain binds them; inert for probes that never
-    // launch
-    hosts.verify_against(&ctx.flatten());
     let limits = Limits {
-        fuel: Some(10_000_000),
-        heap_limit_bytes: Some(8 << 20),
+        fuel: 200_000_000,
+        cancel_fuel: 1_000_000,
+        heap_limit_bytes: Some(64 << 20),
     };
-    let mut vm = Vm::builder()
-        .program(Rc::new(prog))
-        .limits(limits)
-        .hosts(hosts)
-        .build()
-        .map_err(|t| format!("boot: {}", t.msg))?;
-    vm.call::<_, ()>("main", ())
-        .map_err(|t| format!("run: {}", t.msg))?;
-    // the engine's driving protocol: launched futures progress only
-    // when driven — the native embedder's lane drains to idle after
-    // the entry (the CLI run lane's shape); idle is the honest return
-    vm.run_until_idle(rut_vm::interp::Wait::Block)
-        .map_err(|t| format!("drive: {}", t.msg))?;
-    let out = lines.borrow().clone();
-    Ok(out)
+    let mut engine =
+        rut_wasmtime::Engine::builder(compiled.into_engine_input().map_err(|e| e.msg)?)
+            .provider_policy(rut_testkit::fixture_policy("print"))
+            .limits(limits)
+            .build()
+            .map_err(|t| format!("boot: {}", t.message))?;
+    engine
+        .call_offer::<_, ()>("main", ())
+        .map_err(|t| format!("run: {}", t.message))?;
+    let _ = engine.drive(rut_host::Wait::Block);
+    Ok(engine.take_output_lines())
 }
 
 fn probe(name: &str, src: &str) {
@@ -94,9 +64,8 @@ fn precedence_matrix_survives_formatting() {
     probe(
         "precedence",
         r#"
-import { Logger } from "ink";
+import { print } from "print";
 offer function main() {
-    let log = Logger::new("p");
     let a = 1 + 2 * 3 - 4 / 2;          // 5
     let b = (1 + 2) * (3 - 4) / 2;      // -1.5 → int -1
     let c = 1 - 2 - 3;                  // left-assoc: -4
@@ -105,7 +74,7 @@ offer function main() {
     let f = 10 & 6 | 12 ^ 4;            // bit ladder
     let g = 1 < 2 == true;              // comparison level
     let h = 3 % 2 * 4;                  // 4
-    log.info(f"{a} {b} {c} {d} {e} {f} {g} {h}");
+    print(f"{a} {b} {c} {d} {e} {f} {g} {h}");
 }
 "#,
     );
@@ -116,16 +85,15 @@ fn unary_chains_and_as_survive_formatting() {
     probe(
         "unary-as",
         r#"
-import { Logger } from "ink";
+import { print } from "print";
 offer function main() {
-    let log = Logger::new("u");
     let x = 7;
     let a = -x + -(-x);                 // -7 + 7 = 0
     let b = !(a == 0);                  // false
     let d = 300 as u8;                   // 44 (truncate)
     let e = (1 + 2) as i64 * 2;          // 6 — the cast's operand is a GROUP
     let f = -(d as i32);                 // unary over a cast group: -44
-    log.info(f"{a} {b} {d} {e} {f}");
+    print(f"{a} {b} {d} {e} {f}");
 }
 "#,
     );
@@ -137,17 +105,16 @@ fn bool_ladder_and_type_question_survive_formatting() {
         "bool-type-question",
         r#"
 import { is_same_type } from "builtin";
-import { Logger } from "ink";
+import { print } from "print";
 struct Box {
     v: i32;
 }
 offer function main() {
-    let log = Logger::new("b");
     let bx = Box { v: 9 };
     let t = is_same_type<Box, Box>();    // the identity compare
     let y = true && false || true;       // && over ||
     let z = 1 == 2 || 3 >= 3 && 4 > 3;   // mixed ladder
-    log.info(f"{t} {y} {z}");
+    print(f"{t} {y} {z}");
 }
 "#,
     );
@@ -158,9 +125,8 @@ fn when_arms_trailing_commas_and_else_survive_formatting() {
     probe(
         "when",
         r#"
-import { Logger } from "ink";
+import { print } from "print";
 offer function main() {
-    let log = Logger::new("w");
     let describe = function (n: i32) -> str {
         return when (n) {
             0 -> "zero",
@@ -168,9 +134,9 @@ offer function main() {
             else -> "big",
         };
     };
-    log.info(describe(0));
-    log.info(describe(2));
-    log.info(describe(9));
+    print(describe(0));
+    print(describe(2));
+    print(describe(9));
 }
 "#,
     );
@@ -181,12 +147,11 @@ fn fstring_holes_and_escapes_survive_formatting() {
     probe(
         "fstring",
         r#"
-import { Logger } from "ink";
+import { print } from "print";
 offer function main() {
-    let log = Logger::new("f");
     let name = "fmt";
     let n = 42;
-    log.info(f"hi {name} n={n} sum={n + 8} braced={{literal}} tab\tend");
+    print(f"hi {name} n={n} sum={n + 8} braced={{literal}} tab\tend");
 }
 "#,
     );
@@ -197,18 +162,17 @@ fn empty_containers_and_struct_literals_survive_formatting() {
     probe(
         "containers",
         r#"
-import { Logger } from "ink";
+import { print } from "print";
 struct P {
     x: i32;
     y: i32;
 }
 offer function main() {
-    let log = Logger::new("c");
     let empty: [i32] = [];
     let xs = [1, 2, 3];
     let rep = [0; 3];
     let p = P { x: 1, y: 2 };
-    log.info(f"{empty.len()} {xs.len()} {rep[1]} {p.x + p.y}");
+    print(f"{empty.len()} {xs.len()} {rep[1]} {p.x + p.y}");
 }
 "#,
     );
@@ -221,17 +185,16 @@ fn struct_field_init_shorthand_survives_formatting() {
     // the written shorthand: round-trip, idempotence, and identical VM
     // output.
     let src = r#"
-import { Logger } from "ink";
+import { print } from "print";
 struct Task {
     id: i32;
     title: str;
     completed: bool;
 }
 offer function main() {
-    let log = Logger::new("sh");
     let id = 7;
     let t = Task { id, title: "Eat an apple", completed: false };
-    log.info(f"{t.id} {t.title} {t.completed}");
+    print(f"{t.id} {t.title} {t.completed}");
 }
 "#;
     let want = run(src).unwrap_or_else(|e| panic!("shorthand: original does not run: {e}"));
@@ -258,18 +221,17 @@ fn comments_around_everything_survive_formatting() {
         "comments",
         r#"
 // leading file comment
-import { Logger } from "ink";
+import { print } from "print";
 
 // a function with comments EVERYWHERE
 offer function main() {
     // before a statement
-    let log = Logger::new("cm"); // trailing on a statement
     /* a block comment
        spanning lines */
     let x = 1 + // inside an expression
         2;
     // before the log
-    log.info(f"{x}"); // the tail
+    print(f"{x}"); // the tail
 }
 // the file tail
 "#,
@@ -281,7 +243,7 @@ fn index_field_calls_survive_formatting() {
     probe(
         "postfix",
         r#"
-import { Logger } from "ink";
+import { print } from "print";
 export function pick(xs: [i32], i: i32) -> (i32, bool) {
     if (i >= 0 && i < xs.len()) {
         return (xs[i], true);
@@ -289,12 +251,11 @@ export function pick(xs: [i32], i: i32) -> (i32, bool) {
     return (0, false);
 }
 offer function main() {
-    let log = Logger::new("px");
     let xs: [i32] = [10, 20, 30];
     let a = xs[1] + xs.len();            // index + method
     let pair = pick(xs, 2);              // the (T, ok) record
     if (pair.1) {
-        log.info(f"{a} {pair.0}");
+        print(f"{a} {pair.0}");
     }
 }
 "#,
@@ -311,20 +272,19 @@ fn an_async_block_tail_survives_formatting() {
     probe(
         "async-tail",
         r#"
-import { Logger } from "ink";
+import { print } from "print";
 import { launch_future } from "builtin";
 struct Box {
     v: i32;
 }
 offer function main() {
-    let log = Logger::new("a");
     let b = Box { v: 0 };
     let f = async {
         let g = async {
             b.v = 1 + 2
         };
         await g;
-        log.info(f"tail {b.v}");
+        print(f"tail {b.v}");
     };
     launch_future(f);
 }
@@ -341,14 +301,13 @@ fn struct_literal_in_postfix_position_survives_formatting() {
     probe(
         "struct-postfix",
         r#"
-import { Logger } from "ink";
+import { print } from "print";
 struct P {
     a: i32;
 }
 offer function main() {
-    let log = Logger::new("sp");
     let x = (P { a: 1 }).a;
-    log.info(f"{x}");
+    print(f"{x}");
 }
 "#,
     );
@@ -369,12 +328,11 @@ fn loop_header_const_survives_formatting() {
     probe(
         "loop-const",
         r#"
-import { Logger } from "ink";
+import { print } from "print";
 struct Task {
     done: bool;
 }
 offer function main() {
-    let log = Logger::new("lm");
     const tasks = [Task { done: false }, Task { done: true }];
     for (const t of tasks) {
         t.done = !t.done;
@@ -385,7 +343,7 @@ offer function main() {
     }
     let first = tasks[0].done;
     let second = tasks[1].done;
-    log.info(f"{first} {second} {total}");
+    print(f"{first} {second} {total}");
 }
 "#,
     );
@@ -400,12 +358,11 @@ fn when_in_an_fstring_hole_survives_formatting() {
     probe(
         "when-hole",
         r#"
-import { Logger } from "ink";
+import { print } from "print";
 offer function main() {
-    let log = Logger::new("wh");
     let n = 2;
     let msg = f"n={when (n) { 1 -> 10, else -> 20 }}";
-    log.info(msg);
+    print(msg);
 }
 "#,
     );
@@ -419,7 +376,7 @@ fn impl_head_survives_formatting() {
     probe(
         "impl-head",
         r#"
-import { Logger } from "ink";
+import { print } from "print";
 interface Shape {
     function area(self) -> f64;
 }
@@ -429,9 +386,8 @@ struct Point implement Shape {
     public function area(self) -> f64 { return self.x * self.y; }
 }
 offer function main() {
-    let log = Logger::new("ih");
     let p = Point { x: 2.0, y: 3.0 };
-    log.info(f"{p.area()}");
+    print(f"{p.area()}");
 }
 "#,
     );

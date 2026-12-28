@@ -3,20 +3,22 @@ name = "rut-testkit"
 version.workspace = true
 edition.workspace = true
 license-file.workspace = true
-description = "dev-only test support: a scratch directory dies with the test"
+description = "dev-only test support: a scratch directory dies with the test, fixture packages/providers, source zip door"
 
 [dependencies]
 # the ONE packer behind `package_zip` — a test's door to a repo
 # package's source zip (feature-less: no wire)
 rut-native = { path = "../rut-native", default-features = false }
+rut-driver = { path = "../rut-driver" }
+rut-host = { path = "../rut-host" }
+rut-abi = { path = "../rut-abi" }
+rut-compiler = { path = "../rut-compiler" }
 
 [dev-dependencies]
-# the door — `Bundle::parse` answers each crate's zip
-rut-driver = { path = "../rut-driver" }
-# the packages with host rows — their crates, the package's one door
-rut-http = { path = "../../pkgs/http/host" }
-rut-ink = { path = "../../pkgs/ink/host" }
+rut-wasmtime = { path = "../rut-wasmtime" }
+rut-wasmi = { path = "../rut-wasmi" }
+rut-provider = { path = "../rut-provider" }
+rut-fixture-behavior = { path = "../rut-fixture-behavior" }
 
-# opt into the workspace lint gate (warnings = deny)
 [lints]
 workspace = true

@@ -1,6 +1,0 @@
-{
-  // fastlane/ — the crossing-fastpath phase-1 test fixture: host rows
-  // beside ordinary source; the tests bind the bodies and drive the
-  // fast lane end to end.
-  "name": "fastlane"
-}

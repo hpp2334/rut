@@ -7,6 +7,8 @@
 //! record/tuple/generic identity compares, and the identity kinds
 //! staying legal.
 
+mod common;
+use common as rut_vm;
 use std::rc::Rc;
 
 /// Compile-only harness: keeps the diagnostics (the identity
@@ -21,8 +23,7 @@ fn compile_program(src: &str) -> rut_driver::Compiled {
 
 fn diags_of(src: &str) -> Vec<String> {
     compile_program(src)
-        .graph
-        .diags
+        .diags()
         .iter()
         .map(|d| d.msg.clone())
         .collect()
@@ -52,7 +53,7 @@ fn the_identity_kinds_stay_legal() {
 
 /// One source pkg over the auto core — the chain's graph. Closure and
 /// shape refusals come back as one span-0 diagnostic.
-fn compiled(spec: &str, src: &str) -> rut_compiler::GraphOutput {
+fn compiled(spec: &str, src: &str) -> common::GraphOutput {
     graph_of(
         rut_driver::Session::builder()
             .bundle(rut_driver::BundleBuilder::module(spec, src).build())
@@ -61,14 +62,11 @@ fn compiled(spec: &str, src: &str) -> rut_compiler::GraphOutput {
     )
 }
 
-fn graph_of(c: Result<rut_driver::Compiled, rut_driver::RunError>) -> rut_compiler::GraphOutput {
+fn graph_of(c: Result<rut_driver::Compiled, rut_driver::RunError>) -> common::GraphOutput {
     match c {
-        Ok(c) => c.graph,
-        Err(e) => rut_compiler::GraphOutput {
-            diags: vec![rut_ast::lexer::diag::Diag::new(
-                rut_ast::lexer::span::Span::new(0, 0),
-                e.msg,
-            )],
+        Ok(c) => common::GraphOutput::from_compiled(c.clone()),
+        Err(e) => common::GraphOutput {
+            diags: vec![common::test_diag(e.msg)],
             program: None,
         },
     }

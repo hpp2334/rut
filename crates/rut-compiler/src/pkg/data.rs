@@ -5,7 +5,7 @@
 use crate::keyed::{
     BodyEntry, DeclEntry, DeclSpec, DispatchRows, ExportRow, HostRowRecord, IfaceBase,
     IfaceDescKeys, IfaceEntry, IfaceKey, IfaceMethodKeys, ModuleRow, ModuleSurface,
-    PkgCompiledData, PoolConst, Specialization, Template, TypeEntry, TypeKey,
+    PkgCompiledData, Specialization, Template, TypeEntry, TypeKey,
 };
 use crate::module_tree::ModuleId;
 use crate::pkg::Compile;
@@ -112,7 +112,6 @@ impl Compile<'_> {
             .collect();
 
         let bodies: Vec<BodyEntry> = self.build.bodies().to_vec();
-        let consts: Vec<PoolConst> = self.build.consts().to_vec();
         let specializations: Vec<Specialization> = self.build.specializations().to_vec();
         let templates: Vec<Template> = self.build.templates().to_vec();
         let offers = self.build.offers().to_vec();
@@ -129,7 +128,6 @@ impl Compile<'_> {
             types: types_rows,
             ifaces: ifaces_rows,
             bodies,
-            consts,
             specializations,
             templates,
             offers,

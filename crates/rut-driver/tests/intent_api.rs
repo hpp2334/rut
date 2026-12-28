@@ -8,6 +8,7 @@
 //!       once, offer many.
 
 mod common;
+use common as rut_vm;
 use common::{empty, pack_zip};
 
 use std::path::Path;
@@ -51,8 +52,11 @@ fn util_world(tag: &str) -> rut_testkit::Scratch {
 
 /// The flat linked root program — the lane-equality probe
 /// (dir vs source-zip must spell the same program).
-fn linked_program(compiled: &rut_driver::Compiled) -> rut_ir::program::Program {
-    compiled.graph.program.clone().expect("linked")
+fn linked_program(compiled: &rut_driver::Compiled) -> common::TestProgram {
+    common::GraphOutput::from_compiled(compiled.clone())
+        .program
+        .clone()
+        .expect("linked")
 }
 
 /// One run over the parsed handle: parse once, offer many. Two runs
@@ -71,7 +75,7 @@ fn bundle_parse_once_offers_many_across_runs() {
         .build()
         .compile()
         .expect("the dir lane compiles");
-    let mut last: Option<rut_ir::program::Program> = None;
+    let mut last: Option<common::TestProgram> = None;
     for _ in 0..2 {
         // the ONE door over the handle — clone per offer
         let compiled = rut_driver::Session::builder()
@@ -94,8 +98,8 @@ fn bundle_parse_once_offers_many_across_runs() {
 }
 
 /// Boot a linked program and call its offer — the run-behavior probe.
-fn run_offer(program: rut_ir::program::Program) -> i64 {
-    let hosts = common::engine_hosts(&program);
+fn run_offer(program: common::TestProgram) -> i64 {
+    let hosts = common::HostRegistry::new();
     let flat = program;
     let mut vm = rut_vm::interp::Vm::builder()
         .program(std::rc::Rc::new(flat))
@@ -112,56 +116,33 @@ fn run_offer(program: rut_ir::program::Program) -> i64 {
 /// declared rows) mounts through the data door beside it.
 #[test]
 fn pkg_host_offers_the_host_bodies() {
-    let mut sample = rut_vm::HostPkg::new("sample_host");
-    sample.register::<_, (i64,), i64, _>(
-        ("index.rut", "twice"),
-        |_vm: &mut rut_vm::interp::Vm, v: i64| v * 2,
-    );
-    // the demand side: the row derives from the pkg's own source
-    let surface = rut_driver::Pkg::builder(
-        "sample_host",
-        "export host function twice(v: i64) -> i64;\n",
-    )
-    .build();
-    let compiled = rut_driver::Session::builder()
-        .bundle(
-            rut_driver::Bundle::builder()
-                .pkg(
-                    rut_driver::Pkg::builder(
-                        "app",
-                        "import { twice } from \"sample_host\";\n\noffer function go() -> i64 {\n    return twice(20);\n}\n",
-                    )
-                    .manifest(rut_driver::Manifest::lib("app", &["sample_host"]))
-                    .build(),
-                )
-                .pkg(surface)
-                .root("app")
-                .build(),
+    let mut b = rut_driver::Bundle::builder().root("app");
+    for p in common::fixture_pkgs("myhost") {
+        b = b.pkg(p.clone());
+    }
+    let program = b
+        .pkg(
+            rut_driver::Pkg::builder(
+                "app",
+                "import { legacy_ping } from \"myhost\";\noffer function go() -> i64 { if (legacy_ping()) { return 1; } return 0; }\n",
+            )
+            .manifest(rut_driver::Manifest::lib("app", &["myhost"]))
+            .build(),
         )
-        .host(sample)
+        .build();
+    let compiled = rut_driver::Session::builder()
+        .bundle(program)
         .build()
         .compile()
         .expect("host rows bind");
-    assert!(
-        compiled.graph.diags.is_empty(),
-        "{:?}",
-        compiled
-            .graph
-            .diags
-            .iter()
-            .map(|d| d.msg.clone())
-            .collect::<Vec<_>>()
-    );
-    let flat = compiled.graph.program.expect("linked");
-    let limits = rut_vm::interp::Limits::default();
-    let mut vm = rut_vm::interp::Vm::builder()
-        .program(std::rc::Rc::new(flat))
-        .limits(limits)
-        .hosts(compiled.hosts)
+    assert!(compiled.diags().is_empty(), "{:?}", compiled.diags());
+    let mut vm = common::TestVm::new_from_compiled(compiled)
+        .expect("compiled")
+        .policy(common::fixture_policy("myhost"))
         .build()
         .expect("boot");
     let got: i64 = vm.call("go", ()).expect("run");
-    assert_eq!(got, 40);
+    assert_eq!(got, 1);
 }
 
 /// `Bundle::builder()` composes a one-member source program — no

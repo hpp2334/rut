@@ -1,11 +1,9 @@
-//! The map type's public compile laws: equal structural shapes intern to
-//! one `TypeTable` row, and key admission refuses non-keyed types at a
-//! spanned diagnostic.
+//! The map type's public compile laws: shapes compile cleanly and emit,
+//! and key admission refuses non-keyed types at a spanned diagnostic.
 
-use rut_compiler::{Compiler, GraphOutput, Manifest, ModuleSource, Spec, StagedPkg};
-use rut_ir::types::{TyKind, TypeId, TY_BYTES, TY_I32, TY_STR};
+use rut_compiler::{Compilation, Compiler, Manifest, ModuleSource, Spec, StagedPkg};
 
-fn compile(body: &str) -> GraphOutput {
+fn compile(body: &str) -> Compilation {
     let spec = Spec::of("test", 0).expect("a package name");
     let mut compiler = Compiler::new();
     compiler.add_pkg(StagedPkg {
@@ -15,73 +13,28 @@ fn compile(body: &str) -> GraphOutput {
         declared_by: None,
         engine_builtin: false,
     });
-    compiler.compile(&spec).graph
+    compiler.compile(&spec)
 }
 
-fn diag_msgs(out: &GraphOutput) -> Vec<&str> {
-    out.diags.iter().map(|d| d.msg.as_str()).collect()
+fn diag_msgs(out: &Compilation) -> Vec<&str> {
+    out.diags().iter().map(|d| d.msg.as_str()).collect()
 }
 
-fn param_of(prog: &rut_ir::program::Program, name: &str) -> TypeId {
-    prog.funcs
-        .iter()
-        .find_map(|f| match f {
-            rut_ir::program::Func::Rut(fc) if fc.name.as_ref() == name => Some(fc.params[0]),
-            _ => None,
-        })
-        .unwrap_or_else(|| panic!("function {name} compiled"))
-}
-
-/// Equal `map` shapes intern to one structural row across declarations,
-/// while a different key or value shape keeps its own row.
+/// Equal and distinct `map` shapes compile and emit one validated module.
 #[test]
-fn map_shapes_intern_to_one_structural_row() {
+fn map_shapes_compile_and_emit() {
     let out = compile(
         "function a(m: map<str, i32>) {}\n\
          function b(m: map<str, i32>) {}\n\
          function c(m: map<bytes, ?i32>) {}\n",
     );
     assert!(
-        out.diags.is_empty(),
+        out.diags().is_empty(),
         "the map signature shapes compile clean: {:?}",
         diag_msgs(&out)
     );
-    let prog = out.program.as_ref().expect("a program");
-    let a = param_of(prog, "a");
-    let b = param_of(prog, "b");
-    let c = param_of(prog, "c");
-    assert_eq!(a, b, "equal map shapes share one structural row");
-    assert_ne!(a, c, "distinct map shapes keep distinct rows");
-
-    let mut str_i32 = Vec::new();
-    let mut bytes_opt_i32 = Vec::new();
-    for (i, row) in prog.types.rows.iter().enumerate() {
-        let TyKind::Map { key, val } = &row.kind else {
-            continue;
-        };
-        let id = TypeId::from_bits(i as u32);
-        if *key == TY_STR && *val == TY_I32 {
-            str_i32.push(id);
-        }
-        if *key == TY_BYTES
-            && matches!(
-                prog.types.kind(*val),
-                TyKind::Opt { elem } if *elem == TY_I32
-            )
-        {
-            bytes_opt_i32.push(id);
-        }
-    }
-    assert_eq!(
-        str_i32,
-        vec![a],
-        "exactly one `map<str, i32>` row, shared by a and b"
-    );
-    assert_eq!(
-        bytes_opt_i32,
-        vec![c],
-        "exactly one `map<bytes, ?i32>` row, used by c"
-    );
+    let emitted = out.emit_wasm().expect("map shapes emit");
+    assert!(emitted.module.len() > 8);
 }
 
 /// A refused key kind is a spanned diagnostic naming the admission law
@@ -90,7 +43,7 @@ fn map_shapes_intern_to_one_structural_row() {
 fn map_key_admission_is_a_spanned_diag() {
     let out = compile("function keep(m: map<f64, i32>) {}\n");
     let diag = out
-        .diags
+        .diags()
         .iter()
         .find(|d| d.msg.contains("map keys are the integer primitives"))
         .unwrap_or_else(|| panic!("the float key is refused: {:?}", diag_msgs(&out)));
@@ -100,14 +53,15 @@ fn map_key_admission_is_a_spanned_diag() {
         diag.msg
     );
     assert!(
-        diag.span.hi > diag.span.lo,
-        "the refusal carries a source span: {:?}",
-        diag.span
+        diag.end > diag.start,
+        "the refusal carries a source span: {}..{}",
+        diag.start,
+        diag.end
     );
 
     let out = compile("function keep(m: map<nil, i32>) {}\n");
     let diag = out
-        .diags
+        .diags()
         .iter()
         .find(|d| d.msg.contains("map keys are the integer primitives"))
         .unwrap_or_else(|| panic!("the nil key is refused: {:?}", diag_msgs(&out)));
@@ -117,9 +71,10 @@ fn map_key_admission_is_a_spanned_diag() {
         diag.msg
     );
     assert!(
-        diag.span.hi > diag.span.lo,
-        "the refusal carries a source span: {:?}",
-        diag.span
+        diag.end > diag.start,
+        "the refusal carries a source span: {}..{}",
+        diag.start,
+        diag.end
     );
 
     for body in [
@@ -128,10 +83,10 @@ fn map_key_admission_is_a_spanned_diag() {
     ] {
         let out = compile(body);
         assert!(
-            out.diags.is_empty(),
+            out.diags().is_empty(),
             "an admitted key compiles clean ({body:?}): {:?}",
             diag_msgs(&out)
         );
-        assert!(out.program.is_some(), "a clean compile yields a program");
+        assert!(out.emit_wasm().is_ok(), "a clean compile emits a module");
     }
 }
