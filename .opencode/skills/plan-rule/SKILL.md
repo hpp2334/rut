@@ -42,6 +42,40 @@ Reject the plan (yours or a draft you are reviewing) on these tells:
   plan is creating the next bug. Every rule gets one mechanism and one file,
   and the plan names the home.
 
+## Revising a plan: findings are symptoms, not edits
+
+When a plan is reviewed or a new decision lands, **do not patch the findings
+one by one**. Every finding is evidence of the law/model that produced the
+plan; diagnose that first:
+
+1. **Cluster findings by their producing mechanism.** Several line-level
+   findings usually share one cause: two homes for a fact (two IDs, two shape
+   tables, two host registries), a stale model left beside a new one, a crate
+   ownership ambiguity, or a staging move that violates no-dual-path. Name
+   the producing law and fix that home.
+2. **Check the whole contract set before editing.** If two plans disagree on a
+   shared fact (engine split, ABI owner, manifest schema, user-facing API,
+   envelope field), the missing thing is usually one authoritative ownership
+   table or shared contract, not a different sentence in each plan. Add or
+   correct the single home, then re-derive every affected plan section from it.
+3. **Re-derive, don't append.** Rewrite the affected Current situation /
+   Expected behaviour / law cascade / phases from the corrected law and
+   **delete superseded prose, names and models outright**; a correction that
+   leaves the old description elsewhere in the same plan set fails review.
+4. **Redesign phases if a finding exposes a process violation.** A shim,
+   temporary carrier, dual engine, or interim public API introduced by a
+   phase is a finding against the law (no backward compat, one home, no
+   dual path): merge or reorder phases or plans so the new model lands as one
+   coherent cutover; never add a "for now" patch beside it.
+5. **Finish with a contradiction sweep.** Before saving a revision, grep the
+   plan set for retired terms/names and verify every changed fact appears in
+   one home and matches in all plans; every original finding must map to a
+   changed law/phase or a stated deletion (if a finding is rejected, state
+   the law that makes it wrong).
+6. **Small typo/line-number fixes are allowed**, but if they belong to a
+   cluster with a model cause, fix the cause and sweep all occurrences, not
+   the cited line alone.
+
 ## No backward compat
 
 The repo's own law is "stale bytes re-pack, they never load back" — plans
